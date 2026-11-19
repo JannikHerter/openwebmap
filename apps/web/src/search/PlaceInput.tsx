@@ -1,0 +1,213 @@
+import { type ReactNode, useEffect, useId, useRef, useState } from "react";
+import { t } from "../lib/i18n.ts";
+import { useMap } from "../map/MapView.tsx";
+import { categoryIcon } from "../ui/categories.ts";
+import { Icon } from "../ui/Icon.tsx";
+import { type Place, searchPlaces } from "./photon.ts";
+
+interface Props {
+  value: Place | null;
+  placeholder: string;
+  onChange: (place: Place | null) => void;
+  /** Shown above the results when the input is empty and focused. */
+  suggestions?: Place[];
+  allowMyLocation?: boolean;
+  autoFocus?: boolean;
+  leading?: ReactNode;
+  trailing?: ReactNode;
+  onFocusChange?: (focused: boolean) => void;
+  ariaLabel?: string;
+}
+
+function myLocationPlace(): Promise<Place> {
+  return new Promise((resolve, reject) => {
+    if (!navigator.geolocation) {
+      reject(new Error("no geolocation"));
+      return;
+    }
+    navigator.geolocation.getCurrentPosition(
+      (pos) =>
+        resolve({
+          id: "my-location",
+          name: t("myLocation"),
+          lngLat: [pos.coords.longitude, pos.coords.latitude],
+          isMyLocation: true,
+        }),
+      (err) => reject(err),
+      { enableHighAccuracy: true, timeout: 10_000, maximumAge: 30_000 },
+    );
+  });
+}
+
+function dedupe(places: Place[]): Place[] {
+  const seen = new Set<string>();
+  return places.filter((p) => !seen.has(p.id) && seen.add(p.id));
+}
+
+export function PlaceInput({
+  value,
+  placeholder,
+  onChange,
+  suggestions = [],
+  allowMyLocation,
+  autoFocus,
+  leading,
+  trailing,
+  onFocusChange,
+  ariaLabel,
+}: Props) {
+  const map = useMap();
+  const [text, setText] = useState(value?.name ?? "");
+  const [results, setResults] = useState<Place[]>([]);
+  const [status, setStatus] = useState<"idle" | "loading" | "error">("idle");
+  const [focused, setFocused] = useState(false);
+  const [active, setActive] = useState(-1);
+  const listId = useId();
+  const inputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => setText(value?.name ?? ""), [value]);
+
+  // Debounced autocomplete, biased to the visible map area
+  useEffect(() => {
+    const query = text.trim();
+    if (!focused || query.length < 2 || query === value?.name) {
+      setResults([]);
+      setStatus("idle");
+      return;
+    }
+    const controller = new AbortController();
+    const timer = setTimeout(async () => {
+      setStatus("loading");
+      try {
+        const center = map?.getCenter();
+        const places = await searchPlaces(query, {
+          ...(center ? { near: [center.lng, center.lat] as [number, number] } : {}),
+          zoom: map?.getZoom() ?? 10,
+          signal: controller.signal,
+        });
+        setResults(places);
+        setActive(places.length ? 0 : -1);
+        setStatus("idle");
+      } catch (err) {
+        if ((err as Error).name !== "AbortError") setStatus("error");
+      }
+    }, 180);
+    return () => {
+      clearTimeout(timer);
+      controller.abort();
+    };
+  }, [text, focused, map, value]);
+
+  const empty = text.trim().length === 0;
+  const myLocationOption: Place | undefined = allowMyLocation
+    ? { id: "my-location", name: t("myLocation"), lngLat: [0, 0], isMyLocation: true }
+    : undefined;
+  const options: Place[] = dedupe(
+    empty ? [...(myLocationOption ? [myLocationOption] : []), ...suggestions] : results,
+  );
+  const open =
+    focused &&
+    (options.length > 0 || (!empty && status !== "idle") || (!empty && text !== value?.name));
+
+  async function choose(place: Place) {
+    inputRef.current?.blur();
+    setFocused(false);
+    onFocusChange?.(false);
+    if (place.isMyLocation && place.lngLat[0] === 0) {
+      try {
+        onChange(await myLocationPlace());
+      } catch {
+        setStatus("error");
+      }
+      return;
+    }
+    setText(place.name);
+    onChange(place);
+  }
+
+  return (
+    <div className={`place-input${focused ? " focused" : ""}`}>
+      <div className="place-input-field">
+        {leading}
+        <input
+          ref={inputRef}
+          type="search"
+          role="combobox"
+          aria-label={ariaLabel ?? placeholder}
+          aria-expanded={open}
+          aria-controls={listId}
+          aria-autocomplete="list"
+          aria-activedescendant={active >= 0 ? `${listId}-${active}` : undefined}
+          placeholder={placeholder}
+          value={text}
+          // biome-ignore lint/a11y/noAutofocus: focusing the search field is the expected behaviour
+          autoFocus={autoFocus}
+          onChange={(e) => {
+            setText(e.target.value);
+            if (!e.target.value) onChange(null);
+          }}
+          onFocus={(e) => {
+            setFocused(true);
+            onFocusChange?.(true);
+            e.target.select();
+          }}
+          onBlur={() => {
+            // delay so clicks on results register
+            setTimeout(() => {
+              setFocused(false);
+              onFocusChange?.(false);
+              setText(value?.name ?? "");
+            }, 150);
+          }}
+          onKeyDown={(e) => {
+            if (e.key === "ArrowDown") {
+              e.preventDefault();
+              setActive((i) => Math.min(options.length - 1, i + 1));
+            } else if (e.key === "ArrowUp") {
+              e.preventDefault();
+              setActive((i) => Math.max(0, i - 1));
+            } else if (e.key === "Enter") {
+              const option = options[Math.max(active, 0)];
+              if (option) void choose(option);
+            } else if (e.key === "Escape") {
+              inputRef.current?.blur();
+            }
+          }}
+        />
+        {trailing}
+      </div>
+      {open ? (
+        <div className="place-results" id={listId} role="listbox">
+          {options.map((place, i) => (
+            <div
+              key={place.id}
+              id={`${listId}-${i}`}
+              role="option"
+              tabIndex={-1}
+              aria-selected={i === active}
+              className={i === active ? "active" : undefined}
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={() => void choose(place)}
+              onKeyDown={() => {}}
+            >
+              <Icon name={place.isMyLocation ? "locate" : categoryIcon(place.category)} />
+              <div>
+                <div className="result-name">{place.name}</div>
+                {place.address ? <div className="result-address">{place.address}</div> : null}
+              </div>
+            </div>
+          ))}
+          {!empty && status === "loading" && options.length === 0 ? (
+            <div className="result-status">{t("searching")}</div>
+          ) : null}
+          {!empty && status === "idle" && options.length === 0 && text !== value?.name ? (
+            <div className="result-status">{t("noResults")}</div>
+          ) : null}
+          {status === "error" ? (
+            <div className="result-status error">{t("searchError")}</div>
+          ) : null}
+        </div>
+      ) : null}
+    </div>
+  );
+}

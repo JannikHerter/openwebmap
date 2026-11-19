@@ -1,0 +1,43 @@
+import { locale, t } from "./i18n.ts";
+
+const numberFmt = new Intl.NumberFormat(locale, { maximumFractionDigits: 1 });
+const timeFmt = new Intl.DateTimeFormat(locale, { hour: "2-digit", minute: "2-digit" });
+const dateTimeFmt = new Intl.DateTimeFormat(locale, {
+  weekday: "short",
+  day: "numeric",
+  month: "short",
+  hour: "2-digit",
+  minute: "2-digit",
+});
+
+export function formatDistance(meters: number): string {
+  if (meters < 1000) {
+    const rounded = meters < 100 ? Math.round(meters / 10) * 10 : Math.round(meters / 50) * 50;
+    return `${rounded} m`;
+  }
+  const km = meters / 1000;
+  return `${km < 10 ? numberFmt.format(km) : Math.round(km)} km`;
+}
+
+export function formatDuration(seconds: number): string {
+  const minutes = Math.max(1, Math.round(seconds / 60));
+  if (minutes < 60) return `${minutes} min`;
+  const h = Math.floor(minutes / 60);
+  const m = minutes % 60;
+  return m ? `${h} h ${m} min` : `${h} h`;
+}
+
+export function formatTime(date: Date): string {
+  return timeFmt.format(date);
+}
+
+export function formatDateTime(iso: string): string {
+  return dateTimeFmt.format(new Date(iso));
+}
+
+export function formatAgo(iso: string, now = Date.now()): string {
+  const minutes = Math.round((now - Date.parse(iso)) / 60_000);
+  if (minutes < 1) return t("justNow");
+  if (minutes < 60) return t("minutesAgo", { n: minutes });
+  return t("hoursAgo", { n: Math.round(minutes / 60) });
+}

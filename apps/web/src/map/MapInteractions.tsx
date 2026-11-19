@@ -1,0 +1,185 @@
+import type { MapMouseEvent, MapTouchEvent } from "maplibre-gl";
+import * as maplibregl from "maplibre-gl";
+import { useEffect, useRef } from "react";
+import { distanceM, type LngLat } from "../lib/geo.ts";
+import { t } from "../lib/i18n.ts";
+import { type Place, reverseGeocode, searchPlaces } from "../search/photon.ts";
+import { type Action, useAppState, useDispatch } from "../state.tsx";
+import { useMap } from "./MapView.tsx";
+
+/** A place for a raw coordinate, named after the nearest address if one is found. */
+export async function placeAt(lngLat: LngLat): Promise<Place> {
+  const pin: Place = {
+    id: `pin:${lngLat[0].toFixed(6)},${lngLat[1].toFixed(6)}`,
+    name: `${lngLat[1].toFixed(5)}, ${lngLat[0].toFixed(5)}`,
+    lngLat,
+    isPin: true,
+  };
+  try {
+    const nearest = await reverseGeocode(lngLat);
+    if (nearest && distanceM(nearest.lngLat, lngLat) < 60) {
+      return {
+        ...pin,
+        name: nearest.name,
+        ...(nearest.address ? { address: nearest.address } : {}),
+      };
+    }
+  } catch {
+    // keep coordinates as name
+  }
+  return pin;
+}
+
+/** Looks up a basemap POI in the geocoder to get its address and OSM tags. */
+async function enrichPoi(name: string, lngLat: LngLat, kind: string | undefined): Promise<Place> {
+  const fallback: Place = {
+    id: `poi:${name}:${lngLat.join(",")}`,
+    name,
+    lngLat,
+    ...(kind ? { category: `amenity=${kind}` } : {}),
+  };
+  try {
+    const results = await searchPlaces(name, { near: lngLat, zoom: 17, limit: 5 });
+    const match = results.find((p) => distanceM(p.lngLat, lngLat) < 150);
+    return match ?? fallback;
+  } catch {
+    return fallback;
+  }
+}
+
+function menuButton(label: string, onClick: () => void): HTMLButtonElement {
+  const b = document.createElement("button");
+  b.type = "button";
+  b.textContent = label;
+  b.addEventListener("click", onClick);
+  return b;
+}
+
+export function MapInteractions() {
+  const map = useMap();
+  const { picking, waypoints, view } = useAppState();
+  const dispatch = useDispatch();
+  const stateRef = useRef({ picking, waypoints, view });
+  stateRef.current = { picking, waypoints, view };
+
+  useEffect(() => {
+    if (!map) return;
+    const menu = new maplibregl.Popup({ closeButton: false, className: "context-menu", offset: 4 });
+
+    const openMenu = (lngLat: LngLat) => {
+      const root = document.createElement("div");
+      const run = (fn: (place: Place) => Action) => async () => {
+        menu.remove();
+        dispatch(fn(await placeAt(lngLat)));
+      };
+      const { waypoints: wps, view: v } = stateRef.current;
+      const inDirections = v === "directions";
+      root.append(
+        menuButton(
+          t("directionsFromHere"),
+          run((place) =>
+            inDirections
+              ? { type: "setWaypoint", index: 0, place }
+              : { type: "openDirections", from: place },
+          ),
+        ),
+        menuButton(
+          t("directionsToHere"),
+          run((place) =>
+            inDirections
+              ? { type: "setWaypoint", index: wps.length - 1, place }
+              : { type: "openDirections", to: place },
+          ),
+        ),
+        menuButton(
+          t("whatsHere"),
+          run((place) => ({ type: "showPlace", place })),
+        ),
+      );
+      menu.setLngLat(lngLat).setDOMContent(root).addTo(map);
+    };
+
+    const onClick = async (e: MapMouseEvent) => {
+      menu.remove();
+      const lngLat: LngLat = [e.lngLat.lng, e.lngLat.lat];
+      const { picking: pickIndex } = stateRef.current;
+      if (pickIndex !== undefined) {
+        dispatch({ type: "setWaypoint", index: pickIndex, place: await placeAt(lngLat) });
+        return;
+      }
+      // ignore clicks handled by overlay layers
+      const overlays = map.queryRenderedFeatures(e.point, {
+        layers: ["owm-events-icon", "owm-flow-line", "owm-route-alt"].filter((l) =>
+          map.getLayer(l),
+        ),
+      });
+      if (overlays.length) return;
+      const poi = map
+        .queryRenderedFeatures(e.point, { layers: ["pois"].filter((l) => map.getLayer(l)) })
+        .find((f) => f.properties?.name);
+      if (poi) {
+        const coords = (poi.geometry as GeoJSON.Point).coordinates as LngLat;
+        const name = String(poi.properties.name);
+        const kind = poi.properties.kind ? String(poi.properties.kind) : undefined;
+        dispatch({
+          type: "showPlace",
+          place: {
+            id: `poi:${name}`,
+            name,
+            lngLat: coords,
+            ...(kind ? { category: `amenity=${kind}` } : {}),
+          },
+        });
+        dispatch({ type: "showPlace", place: await enrichPoi(name, coords, kind) });
+      }
+    };
+
+    const onContext = (e: MapMouseEvent) => {
+      e.preventDefault();
+      openMenu([e.lngLat.lng, e.lngLat.lat]);
+    };
+
+    // long press on touch devices
+    let pressTimer: ReturnType<typeof setTimeout> | undefined;
+    const onTouchStart = (e: MapTouchEvent) => {
+      if (e.points.length !== 1) return;
+      const lngLat: LngLat = [e.lngLat.lng, e.lngLat.lat];
+      pressTimer = setTimeout(() => openMenu(lngLat), 550);
+    };
+    const cancelPress = () => clearTimeout(pressTimer);
+
+    const onPoiEnter = () => {
+      map.getCanvas().style.cursor = "pointer";
+    };
+    const onPoiLeave = () => {
+      map.getCanvas().style.cursor = "";
+    };
+
+    map.on("click", onClick);
+    map.on("contextmenu", onContext);
+    map.on("touchstart", onTouchStart);
+    map.on("touchend", cancelPress);
+    map.on("touchmove", cancelPress);
+    map.on("movestart", cancelPress);
+    map.on("mouseenter", "pois", onPoiEnter);
+    map.on("mouseleave", "pois", onPoiLeave);
+    return () => {
+      map.off("click", onClick);
+      map.off("contextmenu", onContext);
+      map.off("touchstart", onTouchStart);
+      map.off("touchend", cancelPress);
+      map.off("touchmove", cancelPress);
+      map.off("movestart", cancelPress);
+      map.off("mouseenter", "pois", onPoiEnter);
+      map.off("mouseleave", "pois", onPoiLeave);
+      menu.remove();
+    };
+  }, [map, dispatch]);
+
+  useEffect(() => {
+    if (!map) return;
+    map.getCanvas().style.cursor = picking !== undefined ? "crosshair" : "";
+  }, [map, picking]);
+
+  return null;
+}

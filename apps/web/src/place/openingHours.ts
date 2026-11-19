@@ -1,0 +1,66 @@
+import type { LngLat } from "../lib/geo.ts";
+import { locale } from "../lib/i18n.ts";
+
+export interface OpeningInfo {
+  state: "open" | "closed" | "unknown";
+  nextChange?: Date;
+  comment?: string;
+  /** Next 7 days starting today: weekday label + "08:00–18:00, ..." */
+  week: Array<{ label: string; ranges: string; today: boolean }>;
+}
+
+const dayFmt = new Intl.DateTimeFormat(locale, { weekday: "short" });
+const timeFmt = new Intl.DateTimeFormat(locale, { hour: "2-digit", minute: "2-digit" });
+
+/**
+ * Evaluates an OSM `opening_hours` value. The parser library is ~1 MB (it contains holiday
+ * calendars), so it is only loaded when a place actually has opening hours.
+ */
+export async function evaluateOpeningHours(
+  value: string,
+  lngLat: LngLat,
+  countryCode = "de",
+): Promise<OpeningInfo | undefined> {
+  const { default: OpeningHours } = await import("opening_hours");
+  let oh: InstanceType<typeof OpeningHours>;
+  try {
+    oh = new OpeningHours(
+      value,
+      {
+        lat: String(lngLat[1]),
+        lon: String(lngLat[0]),
+        address: { country_code: countryCode, state: "" },
+      },
+      { locale: locale.split("-")[0] ?? "en", mode: 0 } as never,
+    );
+  } catch {
+    return undefined;
+  }
+
+  const now = new Date();
+  const stateString = oh.getStateString(now, true);
+  const info: OpeningInfo = {
+    state: stateString === "open" ? "open" : stateString === "closed" ? "closed" : "unknown",
+    week: [],
+  };
+  const next = oh.getNextChange(now, new Date(now.getTime() + 8 * 86_400_000));
+  if (next) info.nextChange = next;
+  const comment = oh.getComment(now);
+  if (comment) info.comment = comment;
+
+  const start = new Date(now);
+  start.setHours(0, 0, 0, 0);
+  for (let d = 0; d < 7; d++) {
+    const from = new Date(start.getTime() + d * 86_400_000);
+    const to = new Date(from.getTime() + 86_400_000);
+    const intervals = oh.getOpenIntervals(from, to);
+    const ranges = intervals
+      .map(([a, b, unknown]) => {
+        const end = b.getTime() >= to.getTime() - 60_000 ? "24:00" : timeFmt.format(b);
+        return `${timeFmt.format(a)}–${end}${unknown ? "?" : ""}`;
+      })
+      .join(", ");
+    info.week.push({ label: dayFmt.format(from), ranges: ranges || "–", today: d === 0 });
+  }
+  return info;
+}

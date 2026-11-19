@@ -1,0 +1,131 @@
+import { Readable } from "node:stream";
+import { createGunzip } from "node:zlib";
+import { SaxesParser } from "saxes";
+
+/**
+ * Minimal streaming XML helper for large DATEX II files.
+ *
+ * DATEX II publications are often hundreds of MB uncompressed, so we never build a DOM for
+ * the whole document. Instead `streamRecords` builds a small tree for each occurrence of a
+ * record element (e.g. `measurementSiteRecord`) and hands it to a callback.
+ * Namespace prefixes are stripped from element and attribute names.
+ */
+
+export interface XmlNode {
+  name: string;
+  attrs: Record<string, string>;
+  children: XmlNode[];
+  text: string;
+}
+
+const localName = (name: string): string => {
+  const i = name.indexOf(":");
+  return i === -1 ? name : name.slice(i + 1);
+};
+
+export async function streamRecords(
+  input: AsyncIterable<Uint8Array | string>,
+  recordName: string,
+  onRecord: (node: XmlNode) => void,
+): Promise<number> {
+  const parser = new SaxesParser({ xmlns: false });
+  const stack: XmlNode[] = [];
+  let depthInRecord = -1;
+  let count = 0;
+  let error: Error | undefined;
+
+  parser.on("opentag", (tag) => {
+    const name = localName(tag.name);
+    if (depthInRecord === -1 && name !== recordName) return;
+    const attrs: Record<string, string> = {};
+    for (const [key, value] of Object.entries(tag.attributes)) {
+      attrs[localName(key)] = String(value);
+    }
+    const node: XmlNode = { name, attrs, children: [], text: "" };
+    stack[stack.length - 1]?.children.push(node);
+    stack.push(node);
+    depthInRecord++;
+  });
+  parser.on("text", (text) => {
+    const top = stack[stack.length - 1];
+    if (top) top.text += text;
+  });
+  parser.on("closetag", () => {
+    if (depthInRecord === -1) return;
+    const node = stack.pop();
+    depthInRecord--;
+    if (depthInRecord === -1 && node) {
+      count++;
+      onRecord(node);
+    }
+  });
+  parser.on("error", (err) => {
+    error = err;
+  });
+
+  const decoder = new TextDecoder();
+  for await (const chunk of input) {
+    parser.write(typeof chunk === "string" ? chunk : decoder.decode(chunk, { stream: true }));
+    if (error) throw error;
+  }
+  parser.close();
+  if (error) throw error;
+  return count;
+}
+
+/** Fetches a (possibly gzipped) URL as a stream of bytes. */
+export async function fetchStream(
+  url: string,
+  init: { userAgent: string; signal?: AbortSignal },
+): Promise<AsyncIterable<Uint8Array>> {
+  const res = await fetch(url, {
+    headers: { "user-agent": init.userAgent, "accept-encoding": "gzip" },
+    ...(init.signal ? { signal: init.signal } : {}),
+  });
+  if (!res.ok || !res.body) throw new Error(`GET ${url} -> HTTP ${res.status}`);
+  const body = Readable.fromWeb(res.body as import("node:stream/web").ReadableStream);
+  return url.endsWith(".gz") ? body.pipe(createGunzip()) : body;
+}
+
+// --- tree helpers ---------------------------------------------------------------------
+
+export function child(node: XmlNode | undefined, name: string): XmlNode | undefined {
+  return node?.children.find((c) => c.name === name);
+}
+
+export function childrenNamed(node: XmlNode | undefined, name: string): XmlNode[] {
+  return node ? node.children.filter((c) => c.name === name) : [];
+}
+
+/** Follows a path of child names, e.g. path(node, "a", "b", "c"). */
+export function path(node: XmlNode | undefined, ...names: string[]): XmlNode | undefined {
+  let current = node;
+  for (const name of names) current = child(current, name);
+  return current;
+}
+
+/** Depth-first search for all descendants with the given name. */
+export function descendants(
+  node: XmlNode | undefined,
+  name: string,
+  out: XmlNode[] = [],
+): XmlNode[] {
+  if (!node) return out;
+  for (const c of node.children) {
+    if (c.name === name) out.push(c);
+    descendants(c, name, out);
+  }
+  return out;
+}
+
+export function textOf(node: XmlNode | undefined): string | undefined {
+  const t = node?.text.trim();
+  return t ? t : undefined;
+}
+
+export function numberOf(node: XmlNode | undefined): number | undefined {
+  const t = textOf(node);
+  if (t === undefined) return undefined;
+  const n = Number(t);
+  return Number.isFinite(n) ? n : undefined;
+}

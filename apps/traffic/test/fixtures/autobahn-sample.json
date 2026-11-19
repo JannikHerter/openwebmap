@@ -1,0 +1,296 @@
+{
+  "warning": [
+    {
+      "identifier": "INRIX--vi-avl.2026-11-19_12-08-00-000_014.de0",
+      "icon": "101",
+      "isBlocked": "false",
+      "future": false,
+      "extent": "51.01584674774856,6.9242351977624725,51.03590012757708,6.963318182412552",
+      "point": "51.01584674774856,6.9242351977624725",
+      "startLcPosition": "75",
+      "display_type": "WARNING",
+      "subtitle": " Euskirchen -> Dortmund",
+      "title": "A1 | Köln-Nord - Leverkusen-West",
+      "startTimestamp": "2026-11-19T12:08:00Z",
+      "delayTimeValue": "6",
+      "abnormalTrafficType": "SLOW_TRAFFIC",
+      "averageSpeed": "25",
+      "coordinate": {
+        "lat": 51.01584674774856,
+        "long": 6.9242351977624725
+      },
+      "description": [
+        "Beginn: 19.11.26 um 13:08 Uhr",
+        "",
+        "Angespannte Verkehrslage, seit 19.11.2026, 12:08",
+        "A1: Euskirchen -> Dortmund, zwischen 3.2 km hinter AK Köln-Nord und 0.1 km vor AK Leverkusen-West",
+        "",
+        "Ereignismeldung:",
+        "- Stockender Verkehr",
+        "- Durchschnittsgeschwindigkeit: 25 km/h",
+        "- Reisezeitverlust: 6 Minuten (zunehmend)"
+      ],
+      "routeRecommendation": [],
+      "footer": [],
+      "lorryParkingFeatureIcons": [],
+      "source": "inrix",
+      "geometry": {
+        "type": "LineString",
+        "coordinates": [
+          [6.924235198, 51.015846748],
+          [6.9244956, 51.015971701],
+          [6.9252388, 51.016300701],
+          [6.952813, 51.030074301],
+          [6.9626396, 51.035540301],
+          [6.963318182, 51.035900128]
+        ]
+      }
+    },
+    {
+      "identifier": "INRIX--vi-avl.2026-11-19_14-21-00-000_025.de0",
+      "icon": "101",
+      "isBlocked": "false",
+      "future": false,
+      "extent": "51.039312123120865,6.99983750003502,51.036502454763614,6.964186115845867",
+      "point": "51.039312123120865,6.99983750003502",
+      "startLcPosition": "79",
+      "display_type": "WARNING",
+      "subtitle": " Dortmund -> Köln",
+      "title": "A1 | Leverkusen - Leverkusen-West",
+      "startTimestamp": "2026-11-19T14:21:00Z",
+      "delayTimeValue": "2",
+      "abnormalTrafficType": "SLOW_TRAFFIC",
+      "averageSpeed": "35",
+      "coordinate": {
+        "lat": 51.039312123120865,
+        "long": 6.99983750003502
+      },
+      "description": [
+        "Beginn: 19.11.26 um 15:21 Uhr",
+        "",
+        "Angespannte Verkehrslage, seit 19.11.2026, 14:21",
+        "A1: Dortmund -> Köln, zwischen 0.6 km hinter AK Leverkusen und AK Leverkusen-West",
+        "",
+        "Ereignismeldung:",
+        "- Stockender Verkehr",
+        "- Durchschnittsgeschwindigkeit: 35 km/h",
+        "- Reisezeitverlust: 2 Minuten"
+      ],
+      "routeRecommendation": [],
+      "footer": [],
+      "lorryParkingFeatureIcons": [],
+      "source": "inrix",
+      "geometry": {
+        "type": "LineString",
+        "coordinates": [
+          [6.9998375, 51.039312123],
+          [6.9995568, 51.039223901],
+          [6.9986368, 51.038955301],
+          [6.9655664, 51.037156401],
+          [6.9647877, 51.036803101],
+          [6.964186116, 51.036502455]
+        ]
+      }
+    }
+  ],
+  "closure": [
+    {
+      "identifier": "2026-059672--vi-fbm.2026-11-19_01-00-00-000.devi-fbm.2026-11-19_01-00-00-000_001.de0",
+      "icon": "250",
+      "isBlocked": "false",
+      "future": false,
+      "extent": "49.6148366735437,6.954769249290579,49.61942087610282,6.943035274025663",
+      "point": "49.6148366735437,6.954769249290579",
+      "startLcPosition": "22",
+      "impact": {
+        "lower": "Steinerwald",
+        "upper": "Nonnweiler-Bierfeld",
+        "symbols": ["SEPARATE", "CLOSED", "CLOSED"]
+      },
+      "display_type": "CLOSURE",
+      "subtitle": " Saarbrücken -> Trier",
+      "title": "A1 | Nonnweiler-Bierfeld - Steinerwald",
+      "coordinate": {
+        "lat": 49.6148366735437,
+        "long": 6.954769249290579
+      },
+      "description": [
+        "Die Baustelle ist zu folgenden Zeiträumen gültig:",
+        "24.11.26 von 01:30 bis 04:30 Uhr",
+        "(Ende der Gesamtmaßnahme: 24.11.26)",
+        "",
+        "A1: Saarbrücken -> Trier, zwischen 1.0 km hinter AS Nonnweiler-Bierfeld und 2.9 km vor Steinerwald",
+        "",
+        "Länge: konnte nicht ermittelt werden",
+        "",
+        "A1 Sperrung Richtungsfahrbahn wegen GST Löstertalbrücke"
+      ],
+      "routeRecommendation": [],
+      "footer": [],
+      "lorryParkingFeatureIcons": [],
+      "geometry": {
+        "type": "LineString",
+        "coordinates": [
+          [6.954769249, 49.614836674],
+          [6.9544671, 49.615021601],
+          [6.9541601, 49.615191701],
+          [6.9483169, 49.617627801],
+          [6.9435206, 49.619250301],
+          [6.943035274, 49.619420876]
+        ]
+      }
+    },
+    {
+      "identifier": "2023-004622--vi-fbm.2026-11-20_20-00-00-000.devi-zus.2026-11-20_22-00-00-000.de2",
+      "icon": "250",
+      "isBlocked": "false",
+      "future": true,
+      "extent": "51.52228443328534,7.658212879853573,51.600932085631385,7.687334190568126",
+      "point": "51.52228443328534,7.658212879853573",
+      "startLcPosition": "103",
+      "impact": {
+        "lower": "Kamener Kreuz",
+        "upper": "Dortmund/Unna",
+        "symbols": [
+          "CLOSED",
+          "BORDER_LEFT",
+          "CLOSED",
+          "CLOSED",
+          "CLOSED",
+          "SEPARATE",
+          "CLOSED",
+          "CLOSED",
+          "CLOSED",
+          "BORDER_RIGHT",
+          "CLOSED"
+        ]
+      },
+      "display_type": "CLOSURE",
+      "subtitle": " Dortmund -> Münster",
+      "title": "A1 | Dortmund/Unna - Kamener Kreuz",
+      "startTimestamp": "2026-11-20T20:00:00+01:00",
+      "coordinate": {
+        "lat": 51.52228443328534,
+        "long": 7.658212879853573
+      },
+      "description": [
+        "Zeitraum dieser Bauphase:",
+        "Beginn: 20.11.26 um 20:00 Uhr",
+        "Ende: 23.11.26 um 05:00 Uhr",
+        "(Ende der Gesamtmaßnahme: 29.11.27)",
+        "",
+        "A1: Dortmund -> Münster, zwischen AK Dortmund/Unna und AK Kamener Kreuz",
+        "",
+        "Länge: konnte nicht ermittelt werden",
+        "",
+        "A1 - Ersatzneubau BW B1 über A1 und BW Unnaer Str. - AlD 4622"
+      ],
+      "routeRecommendation": [],
+      "footer": [],
+      "lorryParkingFeatureIcons": [],
+      "geometry": {
+        "type": "LineString",
+        "coordinates": [
+          [7.65821288, 51.522284433],
+          [7.6583571, 51.522687401],
+          [7.6585048, 51.523145201],
+          [7.6871388, 51.600132301],
+          [7.6872743, 51.600692801],
+          [7.687334191, 51.600932086]
+        ]
+      }
+    }
+  ],
+  "roadworks": [
+    {
+      "identifier": "2026-059817--vi-bs.2026-11-19_07-00-00-000_009.de0",
+      "icon": "warnkegel",
+      "isBlocked": "false",
+      "future": false,
+      "extent": "49.29557234224224,6.959202507904761,49.28188080790795,6.961835638887313",
+      "point": "49.29557234224224,6.959202507904761",
+      "startLcPosition": "4",
+      "impact": {
+        "lower": "Saarbrücken-Von-der-Heydt",
+        "upper": "Riegelsberg",
+        "symbols": ["SEPARATE", "ARROW_UP", "CLOSED", "BORDER_RIGHT", "BREAKDOWN_LANE"]
+      },
+      "display_type": "SHORT_TERM_ROADWORKS",
+      "subtitle": " Trier -> Saarbrücken",
+      "title": "A1 | Riegelsberg - Saarbrücken-Von-der-Heydt",
+      "coordinate": {
+        "lat": 49.29557234224224,
+        "long": 6.959202507904761
+      },
+      "description": [
+        "Die Baustelle ist zu folgenden Zeiträumen gültig:",
+        "19.11.26 von 07:00 bis 16:00 Uhr",
+        "",
+        "A1: Trier -> Saarbrücken, zwischen 0.1 km hinter AS Riegelsberg und 0.8 km vor AS Saarbrücken-Von-der-Heydt",
+        "",
+        "Länge: 1.7 km | Max. 80 km/h | Maximale Durchfahrtsbreite: 3.25 m",
+        "",
+        "A1 von Riegelsberg (AS) nach Saarbrücken-Von-der-Heydt (AS) Fahrbahninstandsetzung Brandschaden Beseitigung durch LFS"
+      ],
+      "routeRecommendation": [],
+      "footer": [],
+      "lorryParkingFeatureIcons": [],
+      "geometry": {
+        "type": "LineString",
+        "coordinates": [
+          [6.959202508, 49.295572342],
+          [6.9590105, 49.295206701],
+          [6.9587928, 49.294788401],
+          [6.9614283, 49.282364001],
+          [6.9617025, 49.282063201],
+          [6.961835639, 49.281880808]
+        ]
+      }
+    },
+    {
+      "identifier": "2026-058953--vi-bs.2026-11-20_08-00-00-000_005.de0",
+      "icon": "warnkegel",
+      "isBlocked": "false",
+      "future": true,
+      "extent": "49.324188949441954,6.9946965933545195,49.318384664501565,6.979724937532939",
+      "point": "49.324188949441954,6.9946965933545195",
+      "startLcPosition": "7",
+      "impact": {
+        "lower": "Neuhaus",
+        "upper": "Quierschied",
+        "symbols": ["SEPARATE", "ARROW_UP", "CLOSED", "BORDER_RIGHT", "BREAKDOWN_LANE"]
+      },
+      "display_type": "SHORT_TERM_ROADWORKS",
+      "subtitle": " Trier -> Saarbrücken",
+      "title": "A1 | Quierschied - Neuhaus",
+      "coordinate": {
+        "lat": 49.324188949441954,
+        "long": 6.9946965933545195
+      },
+      "description": [
+        "Die Baustelle ist zu folgenden Zeiträumen gültig:",
+        "20.11.26 von 08:00 bis 12:00 Uhr",
+        "",
+        "A1: Trier -> Saarbrücken, zwischen 2.2 km hinter AS Quierschied und 1.3 km vor Neuhaus",
+        "",
+        "Länge: 1.29 km | Max. 80 km/h | Maximale Durchfahrtsbreite: 3.25 m",
+        "",
+        "A1 von Holz (AS) Beseitigung Unfallfolgen 26-0235"
+      ],
+      "routeRecommendation": [],
+      "footer": [],
+      "lorryParkingFeatureIcons": [],
+      "geometry": {
+        "type": "LineString",
+        "coordinates": [
+          [6.994696593, 49.324188949],
+          [6.9939971, 49.323676101],
+          [6.9935766, 49.323381601],
+          [6.9845343, 49.319596901],
+          [6.9809114, 49.318686001],
+          [6.979724938, 49.318384665]
+        ]
+      }
+    }
+  ]
+}

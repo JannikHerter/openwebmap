@@ -1,0 +1,109 @@
+# Traffic data sources
+
+OpenWebMap only uses traffic data that is **publicly available**. This file documents every
+source: who publishes it, the licence, how often it changes, how locations are referenced
+and how we map them onto OSM.
+
+## In use
+
+### Die Autobahn GmbH des Bundes (DE) — `autobahn`
+
+| | |
+|---|---|
+| Endpoint | `https://verkehr.autobahn.de/o/autobahn/{road}/services/{warning,closure,roadworks}` |
+| Format | JSON (undocumented; community docs: [bundesAPI/autobahn-api](https://github.com/bundesAPI/autobahn-api)) |
+| Content | Roadworks, closures (carriageway, entry/exit), traffic warnings with average speed and delay |
+| Locations | GeoJSON LineString **in driving direction** + point |
+| Refresh | Warnings change every few minutes. We poll warnings + closures every 3 min, roadworks every 15 min |
+| Licence | Published on verkehr.autobahn.de; no formal open-data licence stated |
+
+Quirks:
+- `isBlocked` is always `"false"` and `future` is unreliable. Whether a closure is active is
+  derived from the German validity text (`schedule.ts`), e.g.
+  `Jeden Montag … zwischen dem 17.11.26 und dem 28.11.26 von 20:00 bis 05:00 Uhr.`
+- Warnings with `source: "inrix"` are produced by INRIX for Autobahn GmbH. ⚠️ Redistribution
+  terms for these are unclear — see "Open questions".
+- `CLOSURE_ENTRY_EXIT` describes ramps; only matched edges with `use = ramp` are closed, so a
+  bad match can't close the main carriageway.
+
+**Official alternative:** Autobahn GmbH publishes the same data as DATEX II on
+[Mobilithek](https://mobilithek.info). That needs a (free) registration and, for some offers,
+an mTLS client certificate. Once we have access, this source should move to it.
+
+### NDW loop detectors (NL) — `ndw-speed`
+
+| | |
+|---|---|
+| Endpoint | `https://opendata.ndw.nu/trafficspeed.xml.gz` + site table `measurement_current.xml.gz` |
+| Format | DATEX II 2.3 (`MeasuredDataPublication`, `MeasurementSiteTablePublication`) |
+| Content | Per-lane average speed and flow, every minute, ~20k sites |
+| Locations | ALERT-C point + **OpenLR point-along-line** (first and last LRP coordinates) |
+| Licence | NDW open data, free reuse ([terms](https://docs.ndw.nu/algemeen/data-gebruiksvoorwaarden)) |
+
+Mapping: we map-match the OpenLR line (first LRP → last LRP) and apply the detector speed to
+the edges within ±400 m of the detector. Only slow-downs (< 85 % of the speed limit) are
+written to the router.
+
+### NDW travel times (NL) — `ndw-traveltime`
+
+| | |
+|---|---|
+| Endpoint | `https://opendata.ndw.nu/traveltime.xml.gz` |
+| Content | Travel time + free-flow reference travel time per itinerary, every minute, ~68k segments (incl. urban roads, partly floating-car data) |
+| Locations | `ItineraryByIndexedLocations` of linear locations with start/end coordinates |
+
+Mapping: the start/end coordinates of all sub-locations are matched as one trace. Travel
+times include waiting at junctions, which Valhalla models separately, so instead of writing
+the raw speed we scale Valhalla's own edge speed by `reference / current`.
+
+## How locations are mapped onto OSM
+
+| Referencing in the feed | Approach | Status |
+|---|---|---|
+| Coordinates (point/line) | Valhalla map matching (`trace_attributes`, `map_snap`) | ✅ used |
+| OpenLR | We use the LRP coordinates as a trace (good enough for NDW). A real decoder (bearing, FRC) would be more precise | ✅ partial |
+| ALERT-C / TMC location codes | Needs the national location table (DE: BASt LCL; licence to check) | ❌ not needed yet |
+| Measurement-site tables | Matched once per site, cached | ✅ used |
+
+Map-matching results are cached in `data/traffic/match-cache.sqlite` keyed by the input
+geometry. **Delete the cache after rebuilding the routing graph** (edge ids change).
+
+## Verifying
+
+```bash
+# per-source status, match counts, how many edges have live speeds
+curl -s localhost:8090/v1/sources | jq
+
+# what Valhalla currently assumes for a road (current_flow = live traffic)
+curl -s localhost:8002/trace_attributes -d '{"shape":[{"lat":51.0159,"lon":6.9242},{"lat":51.0359,"lon":6.9633}],
+  "costing":"auto","shape_match":"map_snap","filters":{"attributes":["edge.speeds_faded","edge.id"],"action":"include"}}' | jq
+```
+
+## Candidate sources (next)
+
+| Country | Source | Content | Access |
+|---|---|---|---|
+| DE | Mobilithek (Autobahn GmbH, Länder) | DATEX II incidents, roadworks, flow | Registration, partly mTLS |
+| DE | Cologne, Düsseldorf, Hamburg, NRW | City traffic (flow, closures) | Open |
+| FI | Digitraffic | TMS speeds, traffic messages | Open, CC BY 4.0 |
+| FR | transport.data.gouv.fr | Speeds on national roads (6 min), events | Open |
+| AT | ASFINAG | DATEX II, traffic message RSS | Registration |
+| UK | National Highways (NTIS), NAP TDT | DATEX II | Registration |
+| US | 511 APIs, WZDx feed registry, NYC DOT speeds | Work zones, incidents, speeds | Mostly API key |
+
+The best index of open feeds: <https://github.com/graphhopper/open-traffic-collection>.
+
+**Not usable:** TomTom/HERE/INRIX free tiers (terms forbid storing or building databases),
+Waze for Cities (partner-only, no public redistribution).
+
+## Long term: our own probe data
+
+Public data covers motorways well and cities poorly. The only way to get city-wide live
+traffic is anonymous speed data from our own users (opt-in, during navigation): send
+`(edge id, speed, 5-minute bucket)` without any identifier, aggregate with k-anonymity
+thresholds, never store traces. This is on the roadmap, not built.
+
+## Open questions
+
+- Licence/redistribution of the INRIX-sourced warnings in the Autobahn feed.
+- Terms of the unofficial Autobahn JSON endpoints — migrating to Mobilithek resolves this.

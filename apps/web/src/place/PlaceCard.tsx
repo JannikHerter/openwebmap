@@ -1,0 +1,211 @@
+import { useEffect, useState } from "react";
+import { formatTime } from "../lib/format.ts";
+import { t } from "../lib/i18n.ts";
+import { useStored } from "../lib/storage.ts";
+import type { Place } from "../search/photon.ts";
+import { useDispatch } from "../state.tsx";
+import { categoryIcon } from "../ui/categories.ts";
+import { Icon } from "../ui/Icon.tsx";
+import { evaluateOpeningHours, type OpeningInfo } from "./openingHours.ts";
+
+function osmUrl(place: Place): string {
+  if (place.osm) return `https://www.openstreetmap.org/${place.osm.type}/${place.osm.id}`;
+  const [lon, lat] = place.lngLat;
+  return `https://www.openstreetmap.org/?mlat=${lat}&mlon=${lon}#map=19/${lat}/${lon}`;
+}
+
+function editUrl(place: Place): string {
+  if (place.osm) return `https://www.openstreetmap.org/edit?${place.osm.type}=${place.osm.id}`;
+  const [lon, lat] = place.lngLat;
+  return `https://www.openstreetmap.org/note/new#map=19/${lat}/${lon}`;
+}
+
+function normalizeUrl(url: string): string {
+  return /^https?:\/\//i.test(url) ? url : `https://${url}`;
+}
+
+function humanizeCategory(category: string | undefined): string | undefined {
+  const value = category?.split("=")[1];
+  if (!value || value === "yes") return undefined;
+  const text = value.replaceAll("_", " ");
+  return text.charAt(0).toUpperCase() + text.slice(1);
+}
+
+export function shareUrl(place: Place): string {
+  const url = new URL(window.location.href);
+  url.search = "";
+  url.searchParams.set("place", `${place.lngLat[0].toFixed(6)},${place.lngLat[1].toFixed(6)}`);
+  url.searchParams.set("name", place.name);
+  if (place.osm) url.searchParams.set("osm", `${place.osm.type[0]}${place.osm.id}`);
+  return url.toString();
+}
+
+export function PlaceCard({ place }: { place: Place }) {
+  const dispatch = useDispatch();
+  const [saved, setSaved] = useStored<Place[]>("saved", []);
+  const [opening, setOpening] = useState<OpeningInfo | undefined>();
+  const [copied, setCopied] = useState(false);
+  const isSaved = saved.some((p) => p.id === place.id);
+  const tags = place.tags ?? {};
+  const website = tags.website ?? tags["contact:website"];
+  const phone = tags.phone ?? tags["contact:phone"];
+
+  useEffect(() => {
+    setOpening(undefined);
+    if (!tags.opening_hours) return;
+    let cancelled = false;
+    void evaluateOpeningHours(tags.opening_hours, place.lngLat).then((info) => {
+      if (!cancelled) setOpening(info);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [tags.opening_hours, place.lngLat]);
+
+  async function share() {
+    const url = shareUrl(place);
+    if (navigator.share) {
+      try {
+        await navigator.share({ title: place.name, url });
+        return;
+      } catch {
+        // cancelled — fall back to copying
+      }
+    }
+    await navigator.clipboard?.writeText(url);
+    setCopied(true);
+    setTimeout(() => setCopied(false), 2000);
+  }
+
+  const subtitle = [humanizeCategory(place.category), tags.cuisine?.replaceAll(";", ", ")]
+    .filter(Boolean)
+    .join(" · ");
+
+  return (
+    <article className="place-card" aria-label={place.name}>
+      <header className="place-header">
+        <div className="place-icon">
+          <Icon name={place.isPin ? "pin" : categoryIcon(place.category)} size={22} />
+        </div>
+        <div>
+          <h2>{place.isPin ? t("droppedPin") : place.name}</h2>
+          {subtitle ? <p className="muted">{subtitle}</p> : null}
+          {place.isPin ? (
+            <p className="muted">
+              {place.lngLat[1].toFixed(5)}, {place.lngLat[0].toFixed(5)}
+            </p>
+          ) : null}
+        </div>
+      </header>
+
+      <div className="place-actions">
+        <button
+          type="button"
+          className="action primary"
+          onClick={() => dispatch({ type: "openDirections", to: place })}
+        >
+          <Icon name="directions" />
+          <span>{t("directions")}</span>
+        </button>
+        <button
+          type="button"
+          className={`action${isSaved ? " active" : ""}`}
+          aria-pressed={isSaved}
+          onClick={() =>
+            setSaved(
+              isSaved ? saved.filter((p) => p.id !== place.id) : [place, ...saved].slice(0, 100),
+            )
+          }
+        >
+          <Icon name="star" />
+          <span>{isSaved ? t("saved") : t("save")}</span>
+        </button>
+        <button type="button" className="action" onClick={() => void share()}>
+          <Icon name="share" />
+          <span>{copied ? t("linkCopied") : t("share")}</span>
+        </button>
+      </div>
+
+      <ul className="place-details">
+        {place.address ? (
+          <li>
+            <Icon name="pin" />
+            <span>{place.address}</span>
+          </li>
+        ) : null}
+        {tags.opening_hours ? (
+          <li>
+            <Icon name="clock" />
+            <div>
+              {opening ? (
+                <>
+                  <span className={`oh-state ${opening.state}`}>
+                    {opening.state === "open"
+                      ? t("openNow")
+                      : opening.state === "closed"
+                        ? t("closedNow")
+                        : t("openingHours")}
+                  </span>
+                  {opening.nextChange && opening.state !== "unknown" ? (
+                    <span className="muted">
+                      {" · "}
+                      {t(opening.state === "open" ? "closesAt" : "opensAt", {
+                        time: formatTime(opening.nextChange),
+                      })}
+                    </span>
+                  ) : null}
+                  <details className="oh-week">
+                    <summary>{t("openingHours")}</summary>
+                    <table>
+                      <tbody>
+                        {opening.week.map((d) => (
+                          <tr key={d.label} className={d.today ? "today" : undefined}>
+                            <th>{d.label}</th>
+                            <td>{d.ranges}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </details>
+                </>
+              ) : (
+                <span>{tags.opening_hours}</span>
+              )}
+            </div>
+          </li>
+        ) : null}
+        {website ? (
+          <li>
+            <Icon name="globe" />
+            <a href={normalizeUrl(website)} target="_blank" rel="noopener noreferrer">
+              {website.replace(/^https?:\/\/(www\.)?/i, "").replace(/\/$/, "")}
+            </a>
+          </li>
+        ) : null}
+        {phone ? (
+          <li>
+            <Icon name="phone" />
+            <a href={`tel:${phone.replaceAll(" ", "")}`}>{phone}</a>
+          </li>
+        ) : null}
+        {tags.wheelchair ? (
+          <li>
+            <Icon name="wheelchair" />
+            <span>
+              {t("wheelchair")}: {tags.wheelchair}
+            </span>
+          </li>
+        ) : null}
+      </ul>
+
+      <footer className="place-footer">
+        <a href={editUrl(place)} target="_blank" rel="noopener noreferrer">
+          <Icon name="edit" size={16} /> {place.osm ? t("editOsm") : t("reportProblem")}
+        </a>
+        <a href={osmUrl(place)} target="_blank" rel="noopener noreferrer" className="muted">
+          OpenStreetMap
+        </a>
+      </footer>
+    </article>
+  );
+}

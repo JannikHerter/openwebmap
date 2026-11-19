@@ -1,0 +1,122 @@
+import { existsSync } from "node:fs";
+import {
+  congestionFromRatio,
+  encodeTrafficSpeed,
+  TrafficArchive,
+} from "@openwebmap/valhalla-traffic";
+import type { EdgeSpeed } from "./sources/types.ts";
+
+export interface LiveTrafficStatus {
+  enabled: boolean;
+  edgesWithTraffic: number;
+  closedEdges: number;
+  lastWriteAt?: string;
+  error?: string;
+}
+
+/**
+ * Keeps Valhalla's traffic.tar in sync with the merged edge speeds of all sources.
+ * Only changed slots are written; edges that disappeared are reset to "no live data".
+ */
+export class LiveTrafficWriter {
+  private archive: TrafficArchive | undefined;
+  private written = new Map<number, bigint>();
+  private readonly tarPath: string;
+  readonly status: LiveTrafficStatus;
+
+  constructor(tarPath: string) {
+    this.tarPath = tarPath;
+    this.status = { enabled: tarPath !== "", edgesWithTraffic: 0, closedEdges: 0 };
+  }
+
+  private open(): TrafficArchive | undefined {
+    if (this.archive || !this.status.enabled) return this.archive;
+    if (!existsSync(this.tarPath)) {
+      this.status.error = `traffic archive not found at ${this.tarPath} (is Valhalla built?)`;
+      return undefined;
+    }
+    try {
+      this.archive = TrafficArchive.open(this.tarPath, "write");
+      delete this.status.error;
+      this.written.clear();
+      return this.archive;
+    } catch (err) {
+      this.status.error = `cannot open traffic archive: ${(err as Error).message}`;
+      return undefined;
+    }
+  }
+
+  /** Writes the given speeds. Returns the number of slots changed. */
+  apply(speeds: Map<number, EdgeSpeed>): number {
+    const archive = this.open();
+    if (!archive) return 0;
+
+    const next = new Map<number, bigint>();
+    let closed = 0;
+    for (const [edgeId, s] of speeds) {
+      const congestion =
+        s.closed || !s.freeFlowKph ? undefined : congestionFromRatio(s.speedKph / s.freeFlowKph);
+      const raw = encodeTrafficSpeed({
+        speedKph: s.closed ? 0 : s.speedKph,
+        ...(congestion !== undefined ? { congestion } : {}),
+      });
+      next.set(edgeId, raw);
+      if (s.closed) closed++;
+    }
+
+    let changed = 0;
+    const touched: number[] = [];
+    for (const [edgeId, raw] of next) {
+      if (this.written.get(edgeId) === raw) continue;
+      if (archive.writeRaw(edgeId, raw)) {
+        changed++;
+        touched.push(edgeId);
+      } else {
+        next.delete(edgeId); // edge not in this graph (e.g. stale cache after a rebuild)
+      }
+    }
+    for (const edgeId of this.written.keys()) {
+      if (!next.has(edgeId) && archive.clear(edgeId)) {
+        changed++;
+        touched.push(edgeId);
+      }
+    }
+    if (touched.length) archive.touch(touched);
+
+    this.written = next;
+    this.status.edgesWithTraffic = next.size;
+    this.status.closedEdges = closed;
+    this.status.lastWriteAt = new Date().toISOString();
+    return changed;
+  }
+
+  /** Resets every edge this process ever wrote (e.g. on shutdown). */
+  clearAll(): void {
+    if (!this.archive) return;
+    for (const edgeId of this.written.keys()) this.archive.clear(edgeId);
+    this.written.clear();
+  }
+
+  close(): void {
+    this.archive?.close();
+    this.archive = undefined;
+  }
+}
+
+/** Merges edge speeds of several sources: closures win, otherwise the slowest speed. */
+export function mergeEdgeSpeeds(maps: Iterable<Map<number, EdgeSpeed>>): Map<number, EdgeSpeed> {
+  const merged = new Map<number, EdgeSpeed>();
+  for (const map of maps) {
+    for (const [edgeId, speed] of map) {
+      const current = merged.get(edgeId);
+      if (!current) {
+        merged.set(edgeId, speed);
+      } else if (current.closed) {
+        // keep the closure
+      } else if (speed.closed || speed.speedKph < current.speedKph) {
+        merged.set(edgeId, speed);
+      }
+    }
+  }
+  return merged;
+}

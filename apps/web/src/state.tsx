@@ -1,0 +1,166 @@
+import { createContext, type Dispatch, type ReactNode, useContext, useReducer } from "react";
+import type { Route, RouteOptions, TravelMode } from "./directions/valhalla.ts";
+import type { Place } from "./search/photon.ts";
+
+export type CategoryId =
+  | "restaurant"
+  | "cafe"
+  | "supermarket"
+  | "fuel"
+  | "charging"
+  | "parking"
+  | "pharmacy"
+  | "hotel";
+
+export type View = "home" | "place" | "directions" | "category" | "traffic" | "navigating";
+
+export type RouteStatus = "idle" | "loading" | "ready" | "no-route" | "error";
+
+export interface AppState {
+  view: View;
+  place?: Place;
+  category?: CategoryId;
+  waypoints: Array<Place | null>;
+  mode: TravelMode;
+  options: RouteOptions;
+  routes: Route[];
+  selectedRoute: number;
+  routeStatus: RouteStatus;
+  /** Index of the waypoint the next map click will set. */
+  picking?: number;
+  trafficVisible: boolean;
+}
+
+export type Action =
+  | { type: "home" }
+  | { type: "showPlace"; place: Place }
+  | { type: "showCategory"; category: CategoryId }
+  | { type: "showTraffic" }
+  | { type: "openDirections"; to?: Place; from?: Place }
+  | { type: "setWaypoint"; index: number; place: Place | null }
+  | { type: "addWaypoint" }
+  | { type: "removeWaypoint"; index: number }
+  | { type: "swapWaypoints" }
+  | { type: "setMode"; mode: TravelMode }
+  | { type: "setOptions"; options: Partial<RouteOptions> }
+  | { type: "routesLoading" }
+  | { type: "routesLoaded"; routes: Route[] }
+  | { type: "routesFailed"; noRoute: boolean }
+  | { type: "selectRoute"; index: number }
+  | { type: "pickOnMap"; index: number | undefined }
+  | { type: "startNavigation" }
+  | { type: "stopNavigation" }
+  | { type: "setTrafficVisible"; visible: boolean };
+
+export const initialState: AppState = {
+  view: "home",
+  waypoints: [null, null],
+  mode: "auto",
+  options: { avoidTolls: false, avoidHighways: false, avoidFerries: false },
+  routes: [],
+  selectedRoute: 0,
+  routeStatus: "idle",
+  trafficVisible: true,
+};
+
+function clearRoutes(state: AppState): AppState {
+  return { ...state, routes: [], selectedRoute: 0, routeStatus: "idle" };
+}
+
+export function reducer(state: AppState, action: Action): AppState {
+  switch (action.type) {
+    case "home": {
+      const { place: _place, category: _category, picking: _picking, ...rest } = state;
+      return { ...clearRoutes(rest), view: "home", waypoints: [null, null] };
+    }
+    case "showPlace":
+      return { ...state, view: "place", place: action.place };
+    case "showCategory":
+      return { ...state, view: "category", category: action.category };
+    case "showTraffic":
+      return { ...state, view: "traffic" };
+    case "openDirections": {
+      const waypoints: Array<Place | null> = [action.from ?? null, action.to ?? null];
+      return { ...clearRoutes(state), view: "directions", waypoints };
+    }
+    case "setWaypoint": {
+      const waypoints = [...state.waypoints];
+      waypoints[action.index] = action.place;
+      const { picking: _picking, ...rest } = state;
+      return {
+        ...clearRoutes(rest),
+        view: state.view === "navigating" ? "navigating" : "directions",
+        waypoints,
+      };
+    }
+    case "addWaypoint": {
+      if (state.waypoints.length >= 6) return state;
+      const waypoints = [...state.waypoints];
+      waypoints.splice(waypoints.length - 1, 0, null);
+      return { ...state, waypoints };
+    }
+    case "removeWaypoint": {
+      if (state.waypoints.length <= 2) {
+        const waypoints = [...state.waypoints];
+        waypoints[action.index] = null;
+        return { ...clearRoutes(state), waypoints };
+      }
+      return {
+        ...clearRoutes(state),
+        waypoints: state.waypoints.filter((_, i) => i !== action.index),
+      };
+    }
+    case "swapWaypoints":
+      return { ...clearRoutes(state), waypoints: [...state.waypoints].reverse() };
+    case "setMode":
+      return { ...clearRoutes(state), mode: action.mode };
+    case "setOptions":
+      return { ...clearRoutes(state), options: { ...state.options, ...action.options } };
+    case "routesLoading":
+      return { ...state, routeStatus: "loading" };
+    case "routesLoaded":
+      return {
+        ...state,
+        routes: action.routes,
+        selectedRoute: 0,
+        routeStatus: action.routes.length ? "ready" : "no-route",
+      };
+    case "routesFailed":
+      return { ...state, routes: [], routeStatus: action.noRoute ? "no-route" : "error" };
+    case "selectRoute":
+      return { ...state, selectedRoute: action.index };
+    case "pickOnMap":
+      if (action.index === undefined) {
+        const { picking: _picking, ...rest } = state;
+        return rest;
+      }
+      return { ...state, picking: action.index };
+    case "startNavigation":
+      return state.routes.length ? { ...state, view: "navigating" } : state;
+    case "stopNavigation":
+      return { ...state, view: "directions" };
+    case "setTrafficVisible":
+      return { ...state, trafficVisible: action.visible };
+  }
+}
+
+const StateContext = createContext<AppState>(initialState);
+const DispatchContext = createContext<Dispatch<Action>>(() => {});
+
+export function AppStateProvider({
+  children,
+  initial,
+}: {
+  children: ReactNode;
+  initial?: AppState;
+}) {
+  const [state, dispatch] = useReducer(reducer, initial ?? initialState);
+  return (
+    <StateContext.Provider value={state}>
+      <DispatchContext.Provider value={dispatch}>{children}</DispatchContext.Provider>
+    </StateContext.Provider>
+  );
+}
+
+export const useAppState = () => useContext(StateContext);
+export const useDispatch = () => useContext(DispatchContext);

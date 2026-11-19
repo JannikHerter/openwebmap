@@ -1,0 +1,233 @@
+import { useMemo } from "react";
+import { formatDistance, formatDuration, formatTime } from "../lib/format.ts";
+import { t } from "../lib/i18n.ts";
+import { useStored } from "../lib/storage.ts";
+import { PlaceInput } from "../search/PlaceInput.tsx";
+import type { Place } from "../search/photon.ts";
+import { useAppState, useDispatch } from "../state.tsx";
+import { useRouteIncidents } from "../traffic/useRouteIncidents.ts";
+import { Icon } from "../ui/Icon.tsx";
+import { maneuverIcon } from "./maneuvers.ts";
+import type { Route, TravelMode } from "./valhalla.ts";
+
+const MODES: Array<{ mode: TravelMode; icon: string; label: "car" | "bike" | "walk" }> = [
+  { mode: "auto", icon: "car", label: "car" },
+  { mode: "bicycle", icon: "bike", label: "bike" },
+  { mode: "pedestrian", icon: "walk", label: "walk" },
+];
+
+function TrafficSummary({ route }: { route: Route }) {
+  if (route.baselineTimeS === undefined) return null;
+  const delayMin = Math.round((route.timeS - route.baselineTimeS) / 60);
+  if (delayMin < 1) return <p className="traffic-summary ok">{t("noTrafficDelay")}</p>;
+  return (
+    <p className={`traffic-summary ${delayMin >= 10 ? "bad" : "warn"}`}>
+      {t("trafficDelay", { min: delayMin })}
+    </p>
+  );
+}
+
+export function DirectionsPanel() {
+  const { waypoints, mode, options, routes, selectedRoute, routeStatus, picking } = useAppState();
+  const dispatch = useDispatch();
+  const [saved] = useStored<Place[]>("saved", []);
+  const [recent] = useStored<Place[]>("recent", []);
+  const suggestions = useMemo(() => [...saved, ...recent].slice(0, 6), [saved, recent]);
+  const route = routes[selectedRoute];
+  const incidents = useRouteIncidents(route);
+  const arrival = route ? new Date(Date.now() + route.timeS * 1000) : undefined;
+
+  return (
+    <section className="directions" aria-label={t("directions")}>
+      <div className="modes" role="tablist">
+        {MODES.map((m) => (
+          <button
+            key={m.mode}
+            type="button"
+            role="tab"
+            aria-selected={mode === m.mode}
+            className={mode === m.mode ? "mode active" : "mode"}
+            onClick={() => dispatch({ type: "setMode", mode: m.mode })}
+            title={t(m.label)}
+          >
+            <Icon name={m.icon} />
+            <span>{t(m.label)}</span>
+          </button>
+        ))}
+      </div>
+
+      <div className="waypoints">
+        {waypoints.map((wp, i) => {
+          const isFirst = i === 0;
+          const isLast = i === waypoints.length - 1;
+          const label = isFirst ? t("from") : isLast ? t("to") : t("via");
+          return (
+            // biome-ignore lint/suspicious/noArrayIndexKey: waypoints have no identity besides their position
+            <div className="waypoint" key={`${i}-${waypoints.length}`}>
+              <span
+                className={`waypoint-dot ${isFirst ? "start" : isLast ? "end" : "via"}`}
+                aria-hidden
+              >
+                {isFirst ? "" : isLast ? "" : i}
+              </span>
+              <PlaceInput
+                value={wp}
+                placeholder={label}
+                ariaLabel={label}
+                allowMyLocation
+                suggestions={suggestions}
+                autoFocus={!wp && !isFirst && waypoints[0] !== null}
+                onChange={(place) => dispatch({ type: "setWaypoint", index: i, place })}
+                trailing={
+                  <button
+                    type="button"
+                    className={`icon-button small${picking === i ? " active" : ""}`}
+                    title={t("chooseOnMap")}
+                    aria-label={t("chooseOnMap")}
+                    aria-pressed={picking === i}
+                    onClick={() =>
+                      dispatch({ type: "pickOnMap", index: picking === i ? undefined : i })
+                    }
+                  >
+                    <Icon name="pin" size={16} />
+                  </button>
+                }
+              />
+              {waypoints.length > 2 ? (
+                <button
+                  type="button"
+                  className="icon-button small"
+                  title={t("removeStop")}
+                  aria-label={t("removeStop")}
+                  onClick={() => dispatch({ type: "removeWaypoint", index: i })}
+                >
+                  <Icon name="close" size={16} />
+                </button>
+              ) : null}
+            </div>
+          );
+        })}
+        <div className="waypoint-tools">
+          <button
+            type="button"
+            className="link-button"
+            onClick={() => dispatch({ type: "addWaypoint" })}
+          >
+            <Icon name="plus" size={16} /> {t("addStop")}
+          </button>
+          <button
+            type="button"
+            className="icon-button small"
+            title={t("swap")}
+            aria-label={t("swap")}
+            onClick={() => dispatch({ type: "swapWaypoints" })}
+          >
+            <Icon name="swap" size={16} />
+          </button>
+        </div>
+        {picking !== undefined ? <p className="hint">{t("chooseOnMap")}</p> : null}
+      </div>
+
+      {mode === "auto" ? (
+        <details className="route-options">
+          <summary>{t("options")}</summary>
+          {(
+            [
+              ["avoidTolls", options.avoidTolls],
+              ["avoidHighways", options.avoidHighways],
+              ["avoidFerries", options.avoidFerries],
+            ] as const
+          ).map(([key, value]) => (
+            <label key={key}>
+              <input
+                type="checkbox"
+                checked={value}
+                onChange={(e) =>
+                  dispatch({ type: "setOptions", options: { [key]: e.target.checked } })
+                }
+              />
+              {t(key)}
+            </label>
+          ))}
+        </details>
+      ) : null}
+
+      {routeStatus === "loading" ? <p className="status">{t("routing")}</p> : null}
+      {routeStatus === "no-route" ? <p className="status error">{t("noRoute")}</p> : null}
+      {routeStatus === "error" ? <p className="status error">{t("routeError")}</p> : null}
+
+      {routes.length > 0 ? (
+        <ul className="route-list">
+          {routes.map((r, i) => (
+            <li key={r.id}>
+              <button
+                type="button"
+                className={`route-option${i === selectedRoute ? " selected" : ""}`}
+                onClick={() => dispatch({ type: "selectRoute", index: i })}
+              >
+                <span className="route-time">{formatDuration(r.timeS)}</span>
+                <span className="route-distance">{formatDistance(r.lengthM)}</span>
+                {r.via.length ? (
+                  <span className="route-via">
+                    {t("viaRoads")} {r.via.join(", ")}
+                  </span>
+                ) : null}
+                {i === 0 && routes.length > 1 ? (
+                  <span className="badge">{t("fastest")}</span>
+                ) : null}
+              </button>
+            </li>
+          ))}
+        </ul>
+      ) : null}
+
+      {route ? (
+        <div className="route-details">
+          <div className="route-summary">
+            <div>
+              <strong>{formatDuration(route.timeS)}</strong> · {formatDistance(route.lengthM)}
+              {arrival ? <span className="muted"> · {formatTime(arrival)}</span> : null}
+            </div>
+            <button
+              type="button"
+              className="action primary"
+              onClick={() => dispatch({ type: "startNavigation" })}
+            >
+              <Icon name="navigation" />
+              <span>{t("start")}</span>
+            </button>
+          </div>
+          {selectedRoute === 0 ? <TrafficSummary route={route} /> : null}
+          {incidents.length ? (
+            <details className="route-incidents">
+              <summary>
+                <Icon name="warning" size={16} />{" "}
+                {t("trafficIncidentsOnRoute", { n: incidents.length })}
+              </summary>
+              <ul>
+                {incidents.map((e) => (
+                  <li key={e.id}>
+                    <strong>{e.title}</strong>
+                    {e.direction ? <span className="muted"> · {e.direction}</span> : null}
+                    {e.delayMinutes ? <span> · {t("delay", { min: e.delayMinutes })}</span> : null}
+                  </li>
+                ))}
+              </ul>
+            </details>
+          ) : null}
+          <ol className="maneuvers">
+            {route.maneuvers.map((m) => (
+              <li key={`${m.beginShapeIndex}-${m.endShapeIndex}-${m.type}`}>
+                <Icon name={maneuverIcon(m.type)} />
+                <div>
+                  <div>{m.instruction}</div>
+                  {m.lengthM > 0 ? <div className="muted">{formatDistance(m.lengthM)}</div> : null}
+                </div>
+              </li>
+            ))}
+          </ol>
+        </div>
+      ) : null}
+    </section>
+  );
+}

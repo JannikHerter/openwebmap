@@ -1,0 +1,58 @@
+import type { FlowSegment, SourceStatus, TrafficEvent } from "@openwebmap/shared";
+import type { Matcher } from "../matcher.ts";
+
+/** Live speed a source wants applied to one Valhalla edge. */
+export interface EdgeSpeed {
+  speedKph: number;
+  freeFlowKph?: number;
+  closed?: boolean;
+  /** Event or flow segment this speed came from (for debugging). */
+  origin: string;
+}
+
+export interface SourceSnapshot {
+  events: TrafficEvent[];
+  flow: FlowSegment[];
+  edgeSpeeds: Map<number, EdgeSpeed>;
+  itemCount: number;
+  matchedCount: number;
+}
+
+export interface SourceContext {
+  userAgent: string;
+  matcher: Matcher;
+  log: (msg: string) => void;
+  now: () => number;
+}
+
+export type SourceInfo = Omit<
+  SourceStatus,
+  "lastSuccessAt" | "lastAttemptAt" | "lastError" | "itemCount" | "matchedCount"
+>;
+
+export interface TrafficSource {
+  info: SourceInfo;
+  poll(ctx: SourceContext): Promise<SourceSnapshot>;
+}
+
+export function emptySnapshot(): SourceSnapshot {
+  return { events: [], flow: [], edgeSpeeds: new Map(), itemCount: 0, matchedCount: 0 };
+}
+
+/** Runs `fn` over items with a fixed number of parallel workers. */
+export async function mapConcurrent<T, R>(
+  items: readonly T[],
+  concurrency: number,
+  fn: (item: T, index: number) => Promise<R>,
+): Promise<R[]> {
+  const results = new Array<R>(items.length);
+  let next = 0;
+  const workers = Array.from({ length: Math.min(concurrency, items.length) }, async () => {
+    while (next < items.length) {
+      const index = next++;
+      results[index] = await fn(items[index] as T, index);
+    }
+  });
+  await Promise.all(workers);
+  return results;
+}

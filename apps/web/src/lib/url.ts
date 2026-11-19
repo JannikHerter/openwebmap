@@ -1,0 +1,82 @@
+import type { TravelMode } from "../directions/valhalla.ts";
+import type { Place } from "../search/photon.ts";
+import { type AppState, initialState } from "../state.tsx";
+
+/**
+ * Shareable URLs. The map view lives in the hash (`#map=zoom/lat/lon`, handled by MapLibre),
+ * what is shown in the panel lives in the query string:
+ *   ?place=lon,lat&name=...&osm=n123
+ *   ?dir=lon,lat;lon,lat&mode=auto&names=A|B
+ */
+
+const MODES: TravelMode[] = ["auto", "bicycle", "pedestrian"];
+
+function parseLngLat(text: string): [number, number] | undefined {
+  const [lon, lat] = text.split(",").map(Number);
+  if (lon === undefined || lat === undefined || !Number.isFinite(lon) || !Number.isFinite(lat))
+    return undefined;
+  if (Math.abs(lon) > 180 || Math.abs(lat) > 90) return undefined;
+  return [lon, lat];
+}
+
+export function stateFromUrl(search: string): AppState {
+  const params = new URLSearchParams(search);
+  const place = params.get("place");
+  if (place) {
+    const lngLat = parseLngLat(place);
+    if (lngLat) {
+      const name = params.get("name") ?? `${lngLat[1].toFixed(5)}, ${lngLat[0].toFixed(5)}`;
+      const osm = /^([nwr])(\d+)$/.exec(params.get("osm") ?? "");
+      const p: Place = { id: osm ? `${osm[1]}${osm[2]}` : `pin:${place}`, name, lngLat };
+      if (osm) {
+        p.osm = {
+          type: osm[1] === "n" ? "node" : osm[1] === "w" ? "way" : "relation",
+          id: Number(osm[2]),
+        };
+      } else if (!params.get("name")) {
+        p.isPin = true;
+      }
+      return { ...initialState, view: "place", place: p };
+    }
+  }
+  const dir = params.get("dir");
+  if (dir) {
+    const names = (params.get("names") ?? "").split("|");
+    const waypoints = dir.split(";").map((part, i): Place | null => {
+      const lngLat = parseLngLat(part);
+      if (!lngLat) return null;
+      return {
+        id: `pin:${part}`,
+        name: names[i] || `${lngLat[1].toFixed(5)}, ${lngLat[0].toFixed(5)}`,
+        lngLat,
+        isPin: true,
+      };
+    });
+    const mode = MODES.find((m) => m === params.get("mode")) ?? "auto";
+    if (waypoints.length >= 2) return { ...initialState, view: "directions", waypoints, mode };
+  }
+  return initialState;
+}
+
+export function urlFromState(state: AppState): string {
+  const params = new URLSearchParams(window.location.search);
+  for (const key of ["place", "name", "osm", "dir", "mode", "names"]) params.delete(key);
+  if (state.view === "place" && state.place) {
+    params.set("place", `${state.place.lngLat[0].toFixed(6)},${state.place.lngLat[1].toFixed(6)}`);
+    if (!state.place.isPin) params.set("name", state.place.name);
+    if (state.place.osm) params.set("osm", `${state.place.osm.type[0]}${state.place.osm.id}`);
+  } else if (state.view === "directions" && state.waypoints.some(Boolean)) {
+    params.set(
+      "dir",
+      state.waypoints
+        .map((w) =>
+          w && !w.isMyLocation ? `${w.lngLat[0].toFixed(6)},${w.lngLat[1].toFixed(6)}` : "",
+        )
+        .join(";"),
+    );
+    params.set("names", state.waypoints.map((w) => (w && !w.isMyLocation ? w.name : "")).join("|"));
+    params.set("mode", state.mode);
+  }
+  const query = params.toString();
+  return `${window.location.pathname}${query ? `?${query}` : ""}${window.location.hash}`;
+}

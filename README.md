@@ -2,4 +2,82 @@
 
 # OpenWebMap
 
-Created in [T3 Code](https://t3.codes).
+An open-source, web-first alternative to Google Maps — built on OpenStreetMap, with
+**live traffic from public open data**.
+
+- **Map** — fast vector map (light/dark), self-hosted tiles, no tracking.
+- **Search** — addresses and places with autocomplete, categories ("cafés nearby"),
+  place details with opening hours ("open now · closes 18:00"), phone, website.
+- **Directions** — car, bike and walking; alternative routes; stops; avoid tolls,
+  motorways or ferries; drag waypoints on the map; shareable links.
+- **Live traffic** — closures, roadworks, jams and measured speeds from road authorities,
+  shown on the map *and used by the router*. Every report shows where it came from and how
+  old it is.
+- **Navigation** — turn-by-turn in the browser with voice prompts and automatic rerouting.
+- **Private by design** — no account; saved places and history stay in your browser.
+
+Current coverage: 🇩🇪 Germany and 🇳🇱 the Netherlands.
+
+## How the traffic works
+
+There is no "network effect" to copy Google's traffic from. Instead, OpenWebMap collects
+what road authorities are legally required to publish (EU ITS Directive / Delegated
+Regulation 2022/670) and similar open feeds, matches every report onto the OSM road network
+with Valhalla's map matching, and writes the resulting speeds and closures straight into
+the routing engine's live traffic memory.
+
+| Source | Country | What |
+|---|---|---|
+| Die Autobahn GmbH des Bundes | DE | Closures, roadworks, jam warnings with speeds (motorways) |
+| NDW loop detectors | NL | Measured speeds every minute (~20k sites, mostly motorways) |
+| NDW travel times | NL | Travel times vs. free flow (~68k segments, incl. urban roads) |
+
+See [docs/data-sources/traffic.md](docs/data-sources/traffic.md) for details and the list
+of sources we want to add next.
+
+## Architecture in one picture
+
+```
+ Browser (apps/web)  ──►  Gateway (Caddy)  ──►  /tiles   PMTiles basemap (Protomaps)
+                                           ├──►  /api/search   Photon (geocoding)
+                                           ├──►  /api/route    Valhalla (routing)
+                                           └──►  /api/traffic  traffic service (apps/traffic)
+                                                                   │
+                         public traffic feeds ──► map-match ──► Valhalla traffic.tar (live speeds)
+```
+
+More in [docs/architecture.md](docs/architecture.md).
+
+## Getting started
+
+Requirements: Node ≥ 24, pnpm, Docker with Compose, ~40 GB free disk, 16 GB RAM.
+
+```bash
+pnpm install
+scripts/data/download.sh        # OSM extracts, geocoder dumps, basemap, fonts (~18 GB)
+scripts/data/import-photon.sh   # build the search index (~30 min)
+pnpm infra:up                   # Valhalla builds the routing graph on first start (~1 h)
+pnpm dev:traffic                # traffic service
+pnpm dev:web                    # http://localhost:5173
+```
+
+Full guide: [docs/development.md](docs/development.md). Hosting it publicly:
+[docs/hosting.md](docs/hosting.md).
+
+## Documentation
+
+- [AGENTS.md](AGENTS.md) — conventions and commands (for humans and coding agents)
+- [docs/architecture.md](docs/architecture.md) — components and data flow
+- [docs/data-sources/traffic.md](docs/data-sources/traffic.md) — traffic feeds and how they are mapped to OSM
+- [docs/hosting.md](docs/hosting.md) — cheap and scalable deployment
+- [docs/decisions/](docs/decisions/) — architecture decision records
+- [docs/roadmap.md](docs/roadmap.md) — what's next
+
+## License
+
+[AGPL-3.0](LICENSE). If you run a modified version as a public service, you must publish
+your changes.
+
+Map data © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright) (ODbL).
+Basemap tiles by [Protomaps](https://protomaps.com). Traffic data © the respective
+publishers (see the in-app source list).

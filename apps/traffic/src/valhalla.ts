@@ -1,0 +1,131 @@
+import type { Position } from "@openwebmap/shared";
+import { decodePolyline } from "./polyline.ts";
+
+export interface MatchedEdge {
+  /** Valhalla GraphId of the directed edge. */
+  id: number;
+  wayId: number;
+  lengthM: number;
+  /** Speed Valhalla assumes for this edge (with any live traffic already applied). */
+  speedKph: number;
+  speedLimitKph?: number;
+  roadClass?: string;
+  use?: string;
+  beginShapeIndex: number;
+  endShapeIndex: number;
+}
+
+export interface MatchResult {
+  edges: MatchedEdge[];
+  shape: Position[];
+  lengthM: number;
+}
+
+export interface MatchOptions {
+  /** Max distance (m) between an input point and the road. */
+  searchRadiusM?: number;
+  /** Max distance (m) between two input points before the trace is split. */
+  breakageDistanceM?: number;
+  costing?: "auto" | "bicycle" | "pedestrian";
+}
+
+interface TraceAttributesEdge {
+  id?: number;
+  way_id?: number;
+  length?: number;
+  speed?: number;
+  speed_limit?: number | string;
+  road_class?: string;
+  use?: string;
+  begin_shape_index?: number;
+  end_shape_index?: number;
+}
+
+interface TraceAttributesResponse {
+  edges?: TraceAttributesEdge[];
+  shape?: string;
+  error?: string;
+  error_code?: number;
+}
+
+export class ValhallaClient {
+  readonly baseUrl: string;
+  private readonly userAgent: string;
+
+  constructor(baseUrl: string, userAgent = "OpenWebMap") {
+    this.baseUrl = baseUrl;
+    this.userAgent = userAgent;
+  }
+
+  async status(): Promise<unknown> {
+    const res = await fetch(`${this.baseUrl}/status`);
+    if (!res.ok) throw new Error(`Valhalla status ${res.status}`);
+    return res.json();
+  }
+
+  /**
+   * Snaps a polyline to the road network with Valhalla's map matching (Meili) and returns
+   * the directed edges it runs over. Returns undefined if no match was found.
+   */
+  async match(coords: Position[], options: MatchOptions = {}): Promise<MatchResult | undefined> {
+    const body = {
+      shape: coords.map(([lon, lat]) => ({ lat, lon })),
+      costing: options.costing ?? "auto",
+      shape_match: "map_snap",
+      trace_options: {
+        search_radius: options.searchRadiusM ?? 25,
+        breakage_distance: options.breakageDistanceM ?? 6000,
+        interpolation_distance: 10,
+      },
+      filters: {
+        attributes: [
+          "edge.id",
+          "edge.way_id",
+          "edge.length",
+          "edge.speed",
+          "edge.speed_limit",
+          "edge.road_class",
+          "edge.use",
+          "edge.begin_shape_index",
+          "edge.end_shape_index",
+          "shape",
+        ],
+        action: "include",
+      },
+    };
+
+    const res = await fetch(`${this.baseUrl}/trace_attributes`, {
+      method: "POST",
+      headers: { "content-type": "application/json", "user-agent": this.userAgent },
+      body: JSON.stringify(body),
+    });
+    const json = (await res.json()) as TraceAttributesResponse;
+    if (!res.ok) {
+      // 442/443/444: no suitable edges / no route between points — a normal "no match"
+      if (json.error_code && json.error_code >= 400 && json.error_code < 500) return undefined;
+      throw new Error(`Valhalla trace_attributes ${res.status}: ${json.error ?? "unknown error"}`);
+    }
+    if (!json.edges?.length || !json.shape) return undefined;
+
+    const edges: MatchedEdge[] = [];
+    let lengthM = 0;
+    for (const e of json.edges) {
+      if (typeof e.id !== "number") continue;
+      const edgeLength = (e.length ?? 0) * 1000;
+      lengthM += edgeLength;
+      const limit = typeof e.speed_limit === "number" ? e.speed_limit : undefined;
+      edges.push({
+        id: e.id,
+        wayId: e.way_id ?? 0,
+        lengthM: edgeLength,
+        speedKph: e.speed ?? 0,
+        ...(limit && limit > 0 ? { speedLimitKph: limit } : {}),
+        ...(e.road_class ? { roadClass: e.road_class } : {}),
+        ...(e.use ? { use: e.use } : {}),
+        beginShapeIndex: e.begin_shape_index ?? 0,
+        endShapeIndex: e.end_shape_index ?? 0,
+      });
+    }
+    return { edges, shape: decodePolyline(json.shape), lengthM };
+  }
+}

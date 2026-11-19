@@ -1,0 +1,25 @@
+# Roadmap
+
+## Now (MVP — done)
+- Vector map, search with autocomplete, place details with opening hours
+- Directions (car/bike/foot), alternatives, stops, avoid options, shareable URLs
+- Live traffic from Autobahn GmbH (DE) and NDW (NL), used in routing
+- Browser turn-by-turn navigation with voice and rerouting
+
+## Next
+- **Traffic**: migrate Autobahn to official DATEX II via Mobilithek; add city feeds (Cologne,
+  Düsseldorf, Hamburg); NDW closures (`tijdelijke_verkeersmaatregelen_afsluitingen`)
+- Route line coloured by traffic; "leave at / arrive by" with predicted speeds
+- Historical speed profiles from archived NDW/Autobahn data → `valhalla_add_predicted_traffic`
+- Public transport routing (integrate [Transitous](https://transitous.org) / MOTIS)
+- Offline-capable PWA (service worker caching the app shell + visited tiles)
+- E2E tests (Playwright) in CI against a tiny test region
+
+## Later
+- Opt-in anonymous probe data from navigating users (k-anonymous edge speeds) — the only way
+  to get city-wide live traffic
+- Incident reports by users (with moderation / confirmation by others)
+- Mobile apps (MapLibre Native + Ferrostar)
+- More regions; distributing live speeds to multiple Valhalla replicas
+- Lane guidance, speed limits and speed cameras where legal
+- Open reviews/photos via Mangrove Reviews and Panoramax/Wikimedia Commons

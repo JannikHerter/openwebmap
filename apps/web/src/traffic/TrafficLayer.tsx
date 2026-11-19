@@ -1,0 +1,322 @@
+import type { EventsResponse, TrafficEvent } from "@openwebmap/shared";
+import type { GeoJSONSource, MapLayerMouseEvent } from "maplibre-gl";
+import * as maplibregl from "maplibre-gl";
+import { useEffect } from "react";
+import { formatAgo, formatDateTime } from "../lib/format.ts";
+import { t } from "../lib/i18n.ts";
+import { useMap } from "../map/MapView.tsx";
+import { LABELS_START_LAYER } from "../map/style.ts";
+import { fetchEvents, fetchFlow } from "./api.ts";
+import { iconForKind, installTrafficIcons } from "./icons.ts";
+
+const FLOW_SOURCE = "owm-flow";
+const EVENTS_SOURCE = "owm-events";
+const EVENT_POINTS_SOURCE = "owm-event-points";
+const REFRESH_MS = 60_000;
+
+export const FLOW_COLORS = {
+  free: "#16a34a",
+  moderate: "#eab308",
+  slow: "#f97316",
+  jam: "#dc2626",
+  closed: "#7f1d1d",
+} as const;
+
+const SOURCE_NAMES: Record<string, string> = {
+  autobahn: "Die Autobahn GmbH des Bundes",
+  "ndw-speed": "NDW (Nationaal Dataportaal Wegverkeer)",
+  "ndw-traveltime": "NDW (Nationaal Dataportaal Wegverkeer)",
+};
+
+const below = { "owm:below-labels": true };
+const empty = { type: "FeatureCollection" as const, features: [] };
+
+function addLayers(map: maplibregl.Map) {
+  if (map.getSource(FLOW_SOURCE)) return;
+  const before = map.getLayer(LABELS_START_LAYER) ? LABELS_START_LAYER : undefined;
+  map.addSource(FLOW_SOURCE, { type: "geojson", data: empty });
+  map.addSource(EVENTS_SOURCE, { type: "geojson", data: empty });
+  map.addSource(EVENT_POINTS_SOURCE, { type: "geojson", data: empty });
+
+  map.addLayer(
+    {
+      id: "owm-flow-line",
+      type: "line",
+      source: FLOW_SOURCE,
+      metadata: below,
+      filter: ["in", ["get", "level"], ["literal", ["free", "moderate", "slow", "jam", "closed"]]],
+      layout: {
+        "line-cap": "round",
+        "line-join": "round",
+        "line-sort-key": ["match", ["get", "level"], "free", 0, "moderate", 1, "slow", 2, 3],
+      },
+      paint: {
+        "line-color": [
+          "match",
+          ["get", "level"],
+          "free",
+          FLOW_COLORS.free,
+          "moderate",
+          FLOW_COLORS.moderate,
+          "slow",
+          FLOW_COLORS.slow,
+          "jam",
+          FLOW_COLORS.jam,
+          FLOW_COLORS.closed,
+        ],
+        "line-width": ["interpolate", ["linear"], ["zoom"], 6, 1.5, 10, 2.5, 14, 4, 18, 8],
+        // Shapes follow the driving direction, so offsetting to the right puts each
+        // direction on its own side of the road (right-hand traffic).
+        "line-offset": ["interpolate", ["linear"], ["zoom"], 8, 0, 12, 2, 16, 5, 18, 8],
+        "line-opacity": ["interpolate", ["linear"], ["zoom"], 6, 0.75, 12, 0.9],
+      },
+    },
+    before,
+  );
+
+  map.addLayer(
+    {
+      id: "owm-events-line",
+      type: "line",
+      source: EVENTS_SOURCE,
+      metadata: below,
+      filter: [
+        "all",
+        ["==", ["geometry-type"], "LineString"],
+        ["any", ["get", "blocking"], ["in", ["get", "kind"], ["literal", ["jam", "closure"]]]],
+        ["get", "active"],
+      ],
+      layout: { "line-cap": "butt", "line-join": "round" },
+      paint: {
+        "line-color": ["case", ["get", "blocking"], FLOW_COLORS.closed, FLOW_COLORS.jam],
+        "line-width": ["interpolate", ["linear"], ["zoom"], 6, 2, 12, 4, 16, 7],
+        "line-dasharray": [1.5, 1],
+        "line-offset": ["interpolate", ["linear"], ["zoom"], 8, 0, 12, 2, 16, 5, 18, 8],
+      },
+    },
+    before,
+  );
+
+  map.addLayer({
+    id: "owm-events-icon",
+    type: "symbol",
+    source: EVENT_POINTS_SOURCE,
+    filter: ["any", ["!=", ["get", "kind"], "roadworks"], [">=", ["zoom"], 10]],
+    layout: {
+      "icon-image": ["get", "icon"],
+      "icon-size": ["interpolate", ["linear"], ["zoom"], 6, 0.6, 12, 0.9, 16, 1.1],
+      "icon-allow-overlap": ["step", ["zoom"], false, 12, true],
+      "symbol-sort-key": ["get", "priority"],
+    },
+    paint: {
+      "icon-opacity": ["case", ["get", "active"], 1, 0.55],
+    },
+  });
+}
+
+/** Point for an event icon: the middle vertex of its line. */
+function eventPoints(data: EventsResponse) {
+  return {
+    type: "FeatureCollection" as const,
+    features: data.features.map((f) => {
+      const coords =
+        f.geometry.type === "Point"
+          ? f.geometry.coordinates
+          : f.geometry.coordinates[Math.floor(f.geometry.coordinates.length / 2)];
+      const p = f.properties;
+      return {
+        type: "Feature" as const,
+        id: p.id,
+        geometry: { type: "Point" as const, coordinates: coords ?? [0, 0] },
+        properties: {
+          ...p,
+          icon: iconForKind(p.kind),
+          priority: p.blocking
+            ? 0
+            : p.kind === "jam" || p.kind === "accident"
+              ? 1
+              : p.kind === "roadworks"
+                ? 3
+                : 2,
+          description: JSON.stringify(p.description),
+        },
+      };
+    }),
+  };
+}
+
+function el(tag: string, className?: string, text?: string): HTMLElement {
+  const node = document.createElement(tag);
+  if (className) node.className = className;
+  if (text) node.textContent = text;
+  return node;
+}
+
+/** Builds the popup DOM with textContent only (feed texts are untrusted). */
+function eventPopup(p: Omit<TrafficEvent, "geometry" | "description"> & { description: string }) {
+  const root = el("div", "traffic-popup");
+  root.append(el("strong", undefined, p.title));
+  if (p.direction) root.append(el("div", "muted", p.direction));
+  const facts = el("div", "facts");
+  facts.append(
+    el("span", `chip ${p.active ? "active" : ""}`, p.active ? t("activeNow") : t("scheduled")),
+  );
+  if (p.averageSpeedKph)
+    facts.append(el("span", "chip", t("avgSpeed", { speed: p.averageSpeedKph })));
+  if (p.delayMinutes) facts.append(el("span", "chip", t("delay", { min: p.delayMinutes })));
+  if (p.maxSpeedKph) facts.append(el("span", "chip", t("maxSpeed", { speed: p.maxSpeedKph })));
+  root.append(facts);
+  if (p.blocking) root.append(el("div", "blocking", t("blocksRoute")));
+  let lines: string[] = [];
+  try {
+    lines = JSON.parse(p.description) as string[];
+  } catch {
+    // ignore
+  }
+  const desc = el("div", "description");
+  for (const line of lines.slice(0, 8)) desc.append(el("p", undefined, line));
+  root.append(desc);
+  if (p.startsAt || p.endsAt) {
+    root.append(
+      el(
+        "div",
+        "muted",
+        [
+          p.startsAt ? formatDateTime(p.startsAt) : "",
+          p.endsAt ? formatDateTime(p.endsAt) : "",
+        ].join(" – "),
+      ),
+    );
+  }
+  root.append(
+    el(
+      "div",
+      "source",
+      `${t("reportedBy", { source: SOURCE_NAMES[p.source] ?? p.source })} · ${t("lastUpdate", { ago: formatAgo(p.updatedAt) })}`,
+    ),
+  );
+  return root;
+}
+
+function flowPopup(p: Record<string, unknown>) {
+  const root = el("div", "traffic-popup");
+  root.append(el("strong", undefined, `${p.speedKph} km/h`));
+  if (p.freeFlowKph) root.append(el("div", "muted", `≈ ${p.freeFlowKph} km/h free flow`));
+  root.append(
+    el(
+      "div",
+      "source",
+      `${t("reportedBy", { source: SOURCE_NAMES[String(p.source)] ?? String(p.source) })} · ${t("lastUpdate", { ago: formatAgo(String(p.measuredAt)) })}`,
+    ),
+  );
+  return root;
+}
+
+export function TrafficLayer({ visible }: { visible: boolean }) {
+  const map = useMap();
+
+  useEffect(() => {
+    if (!map) return;
+    const removeIcons = installTrafficIcons(map);
+    addLayers(map);
+    const onStyle = () => addLayers(map);
+    map.on("style.load", onStyle);
+
+    let controller: AbortController | undefined;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const refresh = async () => {
+      controller?.abort();
+      controller = new AbortController();
+      const b = map.getBounds();
+      // pad the view a little so panning doesn't show empty roads immediately
+      const padX = (b.getEast() - b.getWest()) * 0.2;
+      const padY = (b.getNorth() - b.getSouth()) * 0.2;
+      const bbox: [number, number, number, number] = [
+        b.getWest() - padX,
+        b.getSouth() - padY,
+        b.getEast() + padX,
+        b.getNorth() + padY,
+      ];
+      try {
+        const [flow, events] = await Promise.all([
+          fetchFlow(bbox, map.getZoom(), controller.signal),
+          fetchEvents(bbox, controller.signal),
+        ]);
+        (map.getSource(FLOW_SOURCE) as GeoJSONSource | undefined)?.setData(flow as never);
+        (map.getSource(EVENTS_SOURCE) as GeoJSONSource | undefined)?.setData(events as never);
+        (map.getSource(EVENT_POINTS_SOURCE) as GeoJSONSource | undefined)?.setData(
+          eventPoints(events) as never,
+        );
+      } catch {
+        // traffic is optional; keep the last data
+      }
+    };
+    const schedule = () => {
+      clearTimeout(timer);
+      timer = setTimeout(() => void refresh(), 300);
+    };
+    void refresh();
+    const interval = setInterval(() => void refresh(), REFRESH_MS);
+    map.on("moveend", schedule);
+
+    const popup = new maplibregl.Popup({ closeButton: true, maxWidth: "320px" });
+    const onEventClick = (e: MapLayerMouseEvent) => {
+      const f = e.features?.[0];
+      if (!f) return;
+      popup
+        .setLngLat((f.geometry as GeoJSON.Point).coordinates as [number, number])
+        .setDOMContent(eventPopup(f.properties as never))
+        .addTo(map);
+    };
+    const onFlowClick = (e: MapLayerMouseEvent) => {
+      const f = e.features?.[0];
+      if (!f || map.queryRenderedFeatures(e.point, { layers: ["owm-events-icon"] }).length) return;
+      popup.setLngLat(e.lngLat).setDOMContent(flowPopup(f.properties)).addTo(map);
+    };
+    const pointer = () => {
+      map.getCanvas().style.cursor = "pointer";
+    };
+    const unpointer = () => {
+      map.getCanvas().style.cursor = "";
+    };
+    map.on("click", "owm-events-icon", onEventClick);
+    map.on("click", "owm-flow-line", onFlowClick);
+    for (const layer of ["owm-events-icon", "owm-flow-line"]) {
+      map.on("mouseenter", layer, pointer);
+      map.on("mouseleave", layer, unpointer);
+    }
+
+    return () => {
+      controller?.abort();
+      clearTimeout(timer);
+      clearInterval(interval);
+      map.off("moveend", schedule);
+      map.off("style.load", onStyle);
+      map.off("click", "owm-events-icon", onEventClick);
+      map.off("click", "owm-flow-line", onFlowClick);
+      for (const layer of ["owm-events-icon", "owm-flow-line"]) {
+        map.off("mouseenter", layer, pointer);
+        map.off("mouseleave", layer, unpointer);
+      }
+      popup.remove();
+      removeIcons();
+    };
+  }, [map]);
+
+  useEffect(() => {
+    if (!map) return;
+    const visibility = visible ? "visible" : "none";
+    const apply = () => {
+      for (const id of ["owm-flow-line", "owm-events-line", "owm-events-icon"]) {
+        if (map.getLayer(id)) map.setLayoutProperty(id, "visibility", visibility);
+      }
+    };
+    apply();
+    map.on("style.load", apply);
+    return () => {
+      map.off("style.load", apply);
+    };
+  }, [map, visible]);
+
+  return null;
+}

@@ -1,0 +1,152 @@
+/**
+ * Types shared between the web app and the traffic service. This file is the contract of
+ * the traffic API (`/api/traffic/v1/*`). Keep it backwards compatible or bump the version.
+ */
+
+export type Position = [lon: number, lat: number];
+
+export interface LineStringGeometry {
+  type: "LineString";
+  coordinates: Position[];
+}
+
+export interface PointGeometry {
+  type: "Point";
+  coordinates: Position;
+}
+
+export type SourceId = "autobahn" | "ndw-speed" | "ndw-traveltime" | "ndw-closures";
+
+export type TrafficEventKind =
+  | "closure"
+  | "roadworks"
+  | "jam"
+  | "slow-traffic"
+  | "accident"
+  | "hazard"
+  | "other";
+
+/** A discrete traffic event (closure, roadworks, jam warning, ...). */
+export interface TrafficEvent {
+  id: string;
+  source: SourceId;
+  kind: TrafficEventKind;
+  title: string;
+  description: string[];
+  /** Road reference, e.g. "A1" or "N470". */
+  road?: string;
+  /** Free-text direction, e.g. "Trier -> Saarbrücken". */
+  direction?: string;
+  startsAt?: string;
+  endsAt?: string;
+  /** Event is happening right now (as opposed to scheduled in the future). */
+  active: boolean;
+  /** Event fully blocks the road and is applied as a closure in routing. */
+  blocking: boolean;
+  averageSpeedKph?: number;
+  delayMinutes?: number;
+  maxSpeedKph?: number;
+  geometry: LineStringGeometry | PointGeometry;
+  updatedAt: string;
+}
+
+export type FlowLevel = "free" | "moderate" | "slow" | "jam" | "closed" | "unknown";
+
+/** A measured speed on a stretch of road, already matched to the OSM road network. */
+export interface FlowSegment {
+  id: string;
+  source: SourceId;
+  speedKph: number;
+  /** Typical speed without congestion (reference value from the source, or speed limit). */
+  freeFlowKph?: number;
+  level: FlowLevel;
+  measuredAt: string;
+  /** Valhalla road class of the matched road (motorway, trunk, primary, ...). */
+  roadClass?: string;
+  geometry: LineStringGeometry;
+}
+
+export interface SourceStatus {
+  id: SourceId;
+  name: string;
+  country: string;
+  publisher: string;
+  license: string;
+  attribution: string;
+  homepage: string;
+  provides: Array<"events" | "flow" | "closures">;
+  /** How often the source is polled, in seconds. */
+  pollIntervalS: number;
+  lastSuccessAt?: string;
+  lastAttemptAt?: string;
+  lastError?: string;
+  itemCount: number;
+  /** Items that could be matched to the road network (and are used for routing). */
+  matchedCount: number;
+}
+
+export interface FeatureCollection<G, P> {
+  type: "FeatureCollection";
+  features: Array<{ type: "Feature"; id?: string | number; geometry: G; properties: P }>;
+}
+
+export type EventsResponse = FeatureCollection<
+  LineStringGeometry | PointGeometry,
+  Omit<TrafficEvent, "geometry">
+>;
+export type FlowResponse = FeatureCollection<LineStringGeometry, Omit<FlowSegment, "geometry">>;
+
+export interface SourcesResponse {
+  sources: SourceStatus[];
+  liveTraffic: {
+    enabled: boolean;
+    edgesWithTraffic: number;
+    closedEdges: number;
+    lastWriteAt?: string;
+  };
+}
+
+/** Classifies a measured speed relative to free flow. */
+export function flowLevel(speedKph: number, freeFlowKph?: number): FlowLevel {
+  if (!Number.isFinite(speedKph)) return "unknown";
+  if (speedKph <= 0) return "closed";
+  if (!freeFlowKph || freeFlowKph <= 0) {
+    if (speedKph < 15) return "jam";
+    if (speedKph < 35) return "slow";
+    return "unknown";
+  }
+  const ratio = speedKph / freeFlowKph;
+  if (ratio >= 0.8) return "free";
+  if (ratio >= 0.55) return "moderate";
+  if (ratio >= 0.3) return "slow";
+  return "jam";
+}
+
+export type BBox = [west: number, south: number, east: number, north: number];
+
+export function parseBBox(value: string | null | undefined): BBox | undefined {
+  if (!value) return undefined;
+  const parts = value.split(",").map(Number);
+  if (parts.length !== 4 || parts.some((n) => !Number.isFinite(n))) return undefined;
+  const [w, s, e, n] = parts as BBox;
+  if (w >= e || s >= n) return undefined;
+  return [w, s, e, n];
+}
+
+export function bboxOfCoordinates(coords: Position[]): BBox {
+  let w = Number.POSITIVE_INFINITY;
+  let s = Number.POSITIVE_INFINITY;
+  let e = Number.NEGATIVE_INFINITY;
+  let n = Number.NEGATIVE_INFINITY;
+  for (const [x, y] of coords) {
+    if (x < w) w = x;
+    if (x > e) e = x;
+    if (y < s) s = y;
+    if (y > n) n = y;
+  }
+  return [w, s, e, n];
+}
+
+export function bboxIntersects(a: BBox, b: BBox): boolean {
+  return a[0] <= b[2] && a[2] >= b[0] && a[1] <= b[3] && a[3] >= b[1];
+}

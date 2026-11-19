@@ -1,0 +1,88 @@
+# Local development / single-server deployment of the OpenWebMap backend.
+#
+#   pnpm infra:up      start everything (first start builds the routing graph: ~30-60 min)
+#   pnpm infra:logs    follow logs
+#
+# All data lives in ../data (see scripts/data/README.md). Ports:
+#   8080  gateway (Caddy): /api/route, /api/search, /api/traffic, /tiles, /assets, web app
+#   8002  Valhalla (direct, for debugging)
+#   2322  Photon   (direct, for debugging)
+#   8090  traffic  (direct, for debugging)
+
+name: openwebmap
+
+services:
+  valhalla:
+    image: ghcr.io/valhalla/valhalla-scripted:3.9.3
+    # Run as the host user so the traffic service (and you) can write traffic.tar
+    user: "${UID:-1000}:${GID:-1000}"
+    environment:
+      # PBFs are taken from /custom_files (data/valhalla); see scripts/data/download.sh
+      use_tiles_ignore_pbf: "True"
+      build_admins: "True"
+      build_time_zones: "True"
+      build_elevation: "False"
+      # Builds traffic.tar next to the tiles; the traffic service writes live speeds into it
+      traffic_name: "traffic.tar"
+      server_threads: "${VALHALLA_THREADS:-4}"
+    volumes:
+      - ../data/valhalla:/custom_files
+    ports:
+      - "127.0.0.1:8002:8002"
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:8002/status"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      # building the graph takes a long time on the first start
+      start_period: 2h
+
+  photon:
+    build: ./photon
+    image: openwebmap/photon:local
+    user: "${UID:-1000}:${GID:-1000}"
+    command: ["serve", "-data-dir", "/photon", "-listen-ip", "0.0.0.0", "-cors-any"]
+    volumes:
+      - ../data/photon:/photon
+    ports:
+      - "127.0.0.1:2322:2322"
+    restart: unless-stopped
+    environment:
+      JAVA_OPTS: "-Xmx${PHOTON_HEAP:-4g}"
+
+  traffic:
+    build:
+      context: ..
+      dockerfile: infra/traffic/Dockerfile
+    image: openwebmap/traffic:local
+    user: "${UID:-1000}:${GID:-1000}"
+    environment:
+      TRAFFIC_HOST: "0.0.0.0"
+      VALHALLA_URL: "http://valhalla:8002"
+      TRAFFIC_TAR: "/data/valhalla/traffic.tar"
+      TRAFFIC_STATE_DIR: "/data/traffic"
+    volumes:
+      - ../data/valhalla:/data/valhalla
+      - ../data/traffic:/data/traffic
+    ports:
+      - "127.0.0.1:8090:8090"
+    restart: unless-stopped
+    profiles: ["traffic"]
+
+  gateway:
+    image: caddy:2.10
+    environment:
+      # Where the gateway finds the traffic service. Default: a dev process on the host
+      # (`pnpm dev:traffic`). In production use the container: TRAFFIC_UPSTREAM=traffic:8090
+      TRAFFIC_UPSTREAM: "${TRAFFIC_UPSTREAM:-host.docker.internal:8090}"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    volumes:
+      - ./caddy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - ../data/tiles:/srv/tiles:ro
+      - ../data/assets:/srv/assets:ro
+      - ../apps/web/dist:/srv/web:ro
+    ports:
+      - "127.0.0.1:8080:8080"
+    restart: unless-stopped

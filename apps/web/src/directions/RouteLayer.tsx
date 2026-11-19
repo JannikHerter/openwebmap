@@ -1,0 +1,147 @@
+import type * as maplibregl from "maplibre-gl";
+import type { GeoJSONSource, MapLayerMouseEvent } from "maplibre-gl";
+import { useEffect, useRef } from "react";
+import { bboxOf } from "../lib/geo.ts";
+import { useMap } from "../map/MapView.tsx";
+import { LABELS_START_LAYER } from "../map/style.ts";
+import { useAppState, useDispatch } from "../state.tsx";
+
+const SOURCE = "owm-routes";
+
+function ensureLayers(map: maplibregl.Map) {
+  if (map.getSource(SOURCE)) return;
+  const before = map.getLayer(LABELS_START_LAYER) ? LABELS_START_LAYER : undefined;
+  map.addSource(SOURCE, { type: "geojson", data: { type: "FeatureCollection", features: [] } });
+  const meta = { "owm:below-labels": true };
+  map.addLayer(
+    {
+      id: "owm-route-alt",
+      type: "line",
+      source: SOURCE,
+      metadata: meta,
+      filter: ["!", ["get", "selected"]],
+      layout: { "line-cap": "round", "line-join": "round" },
+      paint: {
+        "line-color": "#94a3b8",
+        "line-width": ["interpolate", ["linear"], ["zoom"], 6, 4, 14, 8],
+        "line-opacity": 0.9,
+      },
+    },
+    before,
+  );
+  map.addLayer(
+    {
+      id: "owm-route-casing",
+      type: "line",
+      source: SOURCE,
+      metadata: meta,
+      filter: ["get", "selected"],
+      layout: { "line-cap": "round", "line-join": "round" },
+      paint: {
+        "line-color": "#1e40af",
+        "line-width": ["interpolate", ["linear"], ["zoom"], 6, 6, 14, 11],
+      },
+    },
+    before,
+  );
+  map.addLayer(
+    {
+      id: "owm-route",
+      type: "line",
+      source: SOURCE,
+      metadata: meta,
+      filter: ["get", "selected"],
+      layout: { "line-cap": "round", "line-join": "round" },
+      paint: {
+        "line-color": "#3b82f6",
+        "line-width": ["interpolate", ["linear"], ["zoom"], 6, 4, 14, 8],
+      },
+    },
+    before,
+  );
+}
+
+/** Draws the routes and fits the map to them when new routes arrive. */
+export function RouteLayer() {
+  const map = useMap();
+  const { routes, selectedRoute, view } = useAppState();
+  const dispatch = useDispatch();
+  const fittedFor = useRef<string | undefined>(undefined);
+
+  useEffect(() => {
+    if (!map) return;
+    ensureLayers(map);
+    const onStyle = () => ensureLayers(map);
+    const onClick = (e: MapLayerMouseEvent) => {
+      const index = e.features?.[0]?.properties?.index;
+      if (typeof index === "number") dispatch({ type: "selectRoute", index });
+    };
+    const pointer = () => {
+      map.getCanvas().style.cursor = "pointer";
+    };
+    const unpointer = () => {
+      map.getCanvas().style.cursor = "";
+    };
+    map.on("style.load", onStyle);
+    map.on("click", "owm-route-alt", onClick);
+    map.on("mouseenter", "owm-route-alt", pointer);
+    map.on("mouseleave", "owm-route-alt", unpointer);
+    return () => {
+      map.off("style.load", onStyle);
+      map.off("click", "owm-route-alt", onClick);
+      map.off("mouseenter", "owm-route-alt", pointer);
+      map.off("mouseleave", "owm-route-alt", unpointer);
+    };
+  }, [map, dispatch]);
+
+  useEffect(() => {
+    if (!map) return;
+    const visible = view === "directions" || view === "navigating";
+    const data = {
+      type: "FeatureCollection" as const,
+      features: visible
+        ? routes.map((r, i) => ({
+            type: "Feature" as const,
+            properties: { index: i, selected: i === selectedRoute },
+            geometry: { type: "LineString" as const, coordinates: r.shape },
+          }))
+        : [],
+    };
+    // selected route last so it is drawn on top
+    data.features.sort((a, b) => Number(a.properties.selected) - Number(b.properties.selected));
+    (map.getSource(SOURCE) as GeoJSONSource | undefined)?.setData(data);
+
+    const first = routes[0];
+    if (visible && first && view !== "navigating") {
+      const key = routes.map((r) => r.id + r.lengthM).join("|");
+      if (fittedFor.current !== key) {
+        fittedFor.current = key;
+        const bounds = routes.reduce<[number, number, number, number]>((acc, r) => {
+          const [w, s, e, n] = bboxOf(r.shape);
+          return [
+            Math.min(acc[0], w),
+            Math.min(acc[1], s),
+            Math.max(acc[2], e),
+            Math.max(acc[3], n),
+          ];
+        }, bboxOf(first.shape));
+        const sidebar = window.innerWidth >= 768;
+        map.fitBounds(
+          [
+            [bounds[0], bounds[1]],
+            [bounds[2], bounds[3]],
+          ],
+          {
+            padding: sidebar
+              ? { top: 60, bottom: 60, left: 440, right: 60 }
+              : { top: 40, bottom: Math.round(window.innerHeight * 0.45), left: 30, right: 30 },
+            duration: 600,
+          },
+        );
+      }
+    }
+    if (!visible) fittedFor.current = undefined;
+  }, [map, routes, selectedRoute, view]);
+
+  return null;
+}

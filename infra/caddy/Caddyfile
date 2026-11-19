@@ -1,0 +1,58 @@
+# OpenWebMap gateway: one origin for the web app and all backend services.
+{
+	admin off
+	auto_https off
+}
+
+:8080 {
+	encode zstd gzip
+
+	header {
+		Access-Control-Allow-Origin *
+		X-Content-Type-Options nosniff
+		Referrer-Policy strict-origin-when-cross-origin
+		-Server
+	}
+
+	# Routing (Valhalla). Only the endpoints the app needs are exposed.
+	@route path /api/route/route /api/route/status /api/route/locate /api/route/trace_attributes /api/route/isochrone
+	handle @route {
+		uri strip_prefix /api/route
+		reverse_proxy valhalla:8002
+	}
+
+	# Geocoding (Photon)
+	handle_path /api/search/* {
+		reverse_proxy photon:2322
+	}
+
+	# Traffic service
+	handle_path /api/traffic/* {
+		reverse_proxy {$TRAFFIC_UPSTREAM}
+	}
+
+	# Basemap (PMTiles, served with HTTP range requests)
+	handle_path /tiles/* {
+		root * /srv/tiles
+		header Cache-Control "public, max-age=86400"
+		file_server
+	}
+
+	# Map fonts and sprites
+	handle_path /assets/* {
+		root * /srv/assets
+		header Cache-Control "public, max-age=604800"
+		file_server
+	}
+
+	handle /api/* {
+		respond "Not found" 404
+	}
+
+	# Web app (single-page app, built with `pnpm build`)
+	handle {
+		root * /srv/web
+		try_files {path} /index.html
+		file_server
+	}
+}

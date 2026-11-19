@@ -1,0 +1,85 @@
+# AGENTS.md
+
+Instructions for AI coding agents (and humans) working on OpenWebMap.
+
+## What this is
+
+OpenWebMap is an open-source, web-first alternative to Google Maps built on OpenStreetMap.
+Its differentiator is **live traffic from public open-data feeds**: road-authority data
+(DATEX II national access points, motorway operators) is matched onto the OSM road network
+and fed into the router, so routes avoid closures and jams.
+
+Current region: **Germany + Netherlands** (see `scripts/data/regions.sh`).
+
+## Repository layout
+
+```
+apps/web                 Web app (Vite + React + MapLibre GL). No backend of its own.
+apps/traffic             Traffic service (Node + Hono): polls feeds, map-matches them,
+                         writes live speeds into Valhalla's traffic.tar, serves /v1 API.
+packages/shared          Types shared by web + traffic (the traffic API contract).
+packages/valhalla-traffic  Reader/writer for Valhalla's live traffic archive + GraphId utils.
+infra/                   docker-compose (Valhalla, Photon, Caddy gateway, traffic), Dockerfiles.
+scripts/data/            Downloading and preparing map data (OSM, Photon, PMTiles, fonts).
+docs/                    Architecture, data sources, hosting, decisions (ADRs), research.
+data/                    Downloaded/generated data. Git-ignored. Tens of GB.
+```
+
+Read `docs/architecture.md` before larger changes.
+
+## Commands
+
+```bash
+pnpm install            # Node >= 24, pnpm 12
+pnpm check              # lint + typecheck + unit tests — run before every commit
+pnpm lint / pnpm fix    # Biome (lint + format)
+pnpm typecheck
+pnpm test               # Vitest (all workspaces)
+pnpm dev:web            # web app on http://localhost:5173 (needs the gateway on :8080)
+pnpm dev:traffic        # traffic service on :8090 with file watching
+pnpm infra:up           # Valhalla + Photon + gateway in Docker
+```
+
+First-time data setup is described in `docs/development.md`.
+
+## Conventions
+
+- TypeScript everywhere, strict mode, `noUncheckedIndexedAccess`. Node runs `.ts` files
+  directly (type stripping), so **only erasable syntax**: no `enum`, no `namespace`, no
+  constructor parameter properties. Import local files with the `.ts`/`.tsx` extension.
+- Formatting/linting is Biome. Don't add ESLint/Prettier.
+- Keep dependencies few. Every new dependency needs a reason (bundle size matters for the web
+  app; the traffic service should stay small).
+- Feed parsers are **pure functions** with unit tests against fixtures in
+  `apps/traffic/test/fixtures` (real, trimmed samples of the feeds).
+- Texts from external feeds are untrusted: never render them as HTML (use `textContent`).
+- The web app stores user data (saved places, history) only in `localStorage`. No accounts,
+  no tracking, no third-party requests at runtime.
+- UI strings go through `t()` in `apps/web/src/lib/i18n.ts` (English + German).
+
+## Verifying changes
+
+- `pnpm check` must pass.
+- Traffic service: run it against a local Valhalla (`pnpm infra:up`, then `pnpm dev:traffic`)
+  and look at `GET http://localhost:8090/v1/sources` (per-source status, match counts, live
+  traffic write stats).
+- Live traffic in routing: compare `/route` with and without `speed_types: [... "current"]`
+  on a road with an active closure (see `docs/data-sources/traffic.md#verifying`).
+- Web app: `pnpm dev:web` and open http://localhost:5173. Add `?simulate=1` to the URL to
+  simulate driving along a route in navigation mode.
+
+## Adding a traffic source
+
+1. Add a fixture of the real feed to `apps/traffic/test/fixtures/`.
+2. Write a pure parser + tests, then a `TrafficSource` in `apps/traffic/src/sources/`.
+3. Register it in `apps/traffic/src/main.ts`, add its id to `SourceId` in `packages/shared`.
+4. Document it in `docs/data-sources/traffic.md` (publisher, licence, refresh rate,
+   location referencing, quirks).
+
+## Things to be careful about
+
+- Only write to `traffic.tar` through `TrafficArchive` — the file is memory-mapped by running
+  Valhalla processes; its size must never change.
+- Edge ids (GraphIds) are only valid for one build of the routing graph. After a graph
+  rebuild the match cache (`data/traffic/match-cache.sqlite`) must be deleted.
+- Don't hammer public feeds. Respect each source's update interval (see `pollIntervalS`).

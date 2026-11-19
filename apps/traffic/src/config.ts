@@ -1,0 +1,36 @@
+import { resolve } from "node:path";
+
+function env(name: string, fallback: string): string {
+  const value = process.env[name];
+  return value === undefined || value === "" ? fallback : value;
+}
+
+function envNumber(name: string, fallback: number): number {
+  const value = Number(process.env[name]);
+  return Number.isFinite(value) && value > 0 ? value : fallback;
+}
+
+const repoRoot = resolve(import.meta.dirname, "../../..");
+
+export const config = {
+  port: envNumber("TRAFFIC_PORT", 8090),
+  // 0.0.0.0 so the Docker gateway can reach a dev process on the host (only public data is served)
+  host: env("TRAFFIC_HOST", "0.0.0.0"),
+  valhallaUrl: env("VALHALLA_URL", "http://127.0.0.1:8002"),
+  /** Path to Valhalla's traffic.tar. "off" disables writing live traffic into the router. */
+  trafficTar: ((v) => (v === "off" ? "" : v))(
+    env("TRAFFIC_TAR", resolve(repoRoot, "data/valhalla/traffic.tar")),
+  ),
+  /** Where the map-matching cache (SQLite) and snapshots are stored. */
+  stateDir: env("TRAFFIC_STATE_DIR", resolve(repoRoot, "data/traffic")),
+  /** Comma-separated source ids, or "all". */
+  sources: env("TRAFFIC_SOURCES", "all"),
+  /** Parallel map-matching requests sent to Valhalla. */
+  matchConcurrency: envNumber("TRAFFIC_MATCH_CONCURRENCY", 6),
+  userAgent: env(
+    "TRAFFIC_USER_AGENT",
+    "OpenWebMap traffic collector (+https://github.com/JannikHerter/openwebmap)",
+  ),
+};
+
+export type Config = typeof config;

@@ -1,0 +1,12 @@
+node_modules/
+dist/
+coverage/
+*.tsbuildinfo
+.env
+.env.local
+# Large downloaded / generated map data (see scripts/data)
+data/
+# Playwright
+test-results/
+playwright-report/
+.DS_Store

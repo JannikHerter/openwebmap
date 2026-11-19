@@ -1,0 +1,80 @@
+# Hosting OpenWebMap publicly
+
+Goal: cheap enough to run as a hobby/community project, and able to grow without
+re-architecting.
+
+## What needs to run
+
+| Part | Kind | Resources (DE + NL) | Scales by |
+|---|---|---|---|
+| Web app | static files (~2 MB) | — | CDN |
+| Basemap | one static file (~9 GB PMTiles) + fonts/sprites | storage only | CDN |
+| Photon | Java service | ~4–6 GB RAM, ~15 GB disk | more replicas |
+| Valhalla | C++ service | ~4–8 GB RAM (mmap), ~10 GB disk | more replicas |
+| Traffic service | Node process | ~0.5–1 GB RAM | one per graph (see below) |
+| Gateway | Caddy | tiny | — |
+
+## Recommended setup (start)
+
+```
+                 ┌──────────── Cloudflare (free plan) ────────────┐
+ users ────────► │ DNS + TLS + CDN cache + rate limiting           │
+                 └───────┬───────────────────────────┬────────────┘
+                         │ /tiles, /assets, web app  │ /api/*
+                         ▼                           ▼
+                 Cloudflare R2 / Pages        one VPS (16 GB RAM, 4–8 vCPU, 80+ GB SSD)
+                 (no egress fees)             docker compose: gateway, valhalla, photon, traffic
+```
+
+- **Static parts on Cloudflare**: the web app on Cloudflare Pages (free), `basemap.pmtiles`
+  and fonts in R2. R2 has no egress fees; storage for ~9 GB is ≈ $0.15/month, reads cost
+  ≈ $0.36 per million requests after the free 10 M/month. Put the R2 bucket behind a custom
+  domain so Cloudflare's cache serves most tile requests.
+- **APIs on one VPS** with `infra/docker-compose.yml` (+ the `traffic` profile and
+  `TRAFFIC_UPSTREAM=traffic:8090`). Cloudflare
+  proxies `api.` or `/api/*` to it.
+- **Estimated cost** for Germany + Netherlands: **≈ €20–40 / month** for the VPS (e.g. a
+  16 GB cloud server at Hetzner/Netcup/OVH — server prices rose a lot in 2026 due to RAM
+  costs, check current offers) + ~€10 / year for a domain + a few cents for R2.
+- **Whole planet** later: Valhalla ≈ 100 GB disk, Photon ≈ 95 GB disk and 64–128 GB RAM.
+  Expect a 128 GB dedicated server, **≈ €150–300 / month** at 2026 prices.
+
+## Protecting the free service
+
+- Cloudflare rate-limiting rule on `/api/route` and `/api/search` (free plan has one rule;
+  e.g. 60 requests / minute / IP).
+- Valhalla `service_limits` in `data/valhalla/valhalla.json` (max locations, max distance).
+- The gateway only exposes the Valhalla endpoints the app needs (`infra/caddy/Caddyfile`).
+- Photon and Valhalla ports are bound to `127.0.0.1` in compose.
+
+## Updating data
+
+| Data | How often | How |
+|---|---|---|
+| Traffic | continuous | traffic service |
+| Basemap | monthly | `scripts/data/download.sh tiles`, upload to R2 |
+| Search index | monthly | `scripts/data/download.sh photon && scripts/data/import-photon.sh` (atomic swap) |
+| Routing graph | monthly | `scripts/data/download.sh osm`, then restart Valhalla with `force_rebuild=True`; **delete `data/traffic/match-cache.sqlite`** |
+
+Rebuilding the graph on the production box takes ~1 h of high CPU. Better: build on a
+separate machine (or a short-lived bigger cloud server), then copy `valhalla_tiles.tar` +
+`traffic.tar` over and restart.
+
+## Growing
+
+1. **More regions**: add extracts to `scripts/data/regions.sh`. Disk and RAM grow roughly
+   with the OSM extract size.
+2. **More traffic**: more API replicas behind the gateway. Valhalla replicas each need their
+   own `traffic.tar`; the planned approach is that the traffic service publishes the merged
+   edge-speed table (a few MB) and each replica runs a tiny writer sidecar. Not built yet.
+3. **Separate regions per server** (e.g. Europe / North America) with the gateway routing by
+   bbox — the usual way to keep RAM per box bounded.
+
+## Legal checklist before going public
+
+- Imprint (Impressum) and privacy policy — required in Germany for a public website. The app
+  itself stores nothing server-side, but the gateway/Cloudflare logs IPs.
+- Attribution: OpenStreetMap (ODbL), Protomaps, each traffic publisher (the app shows them).
+- Check traffic source terms (see the open questions in `data-sources/traffic.md`).
+- Name/trademark: "OpenWebMap" had no conflicting project or registered `.com`/`.org`
+  domain as of 2026-11-19. Register the domain before announcing.
