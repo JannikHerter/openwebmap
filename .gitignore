@@ -5,7 +5,7 @@ coverage/
 .env
 .env.local
 # Large downloaded / generated map data (see scripts/data)
-data/
+/data/
 # Playwright
 test-results/
 playwright-report/
