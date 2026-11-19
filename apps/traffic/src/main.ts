@@ -6,6 +6,7 @@ import { Matcher } from "./matcher.ts";
 import { createApp } from "./server.ts";
 import { createAutobahnSource } from "./sources/autobahn.ts";
 import { createNdwSpeedSource, createNdwTravelTimeSource } from "./sources/ndw.ts";
+import { createNdwClosuresSource } from "./sources/ndw-closures.ts";
 import type { SourceContext, TrafficSource } from "./sources/types.ts";
 import { TrafficState } from "./state.ts";
 import { ValhallaClient } from "./valhalla.ts";
@@ -16,6 +17,7 @@ const allSources: TrafficSource[] = [
   createAutobahnSource(),
   createNdwSpeedSource(),
   createNdwTravelTimeSource(),
+  createNdwClosuresSource(),
 ];
 const enabled =
   config.sources === "all"

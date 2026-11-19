@@ -27,5 +27,5 @@ test("traffic sources panel lists the feeds", async ({ page }) => {
   await page.goto("/");
   await page.getByRole("button", { name: "Traffic" }).click();
   await expect(page.getByText("Traffic data sources")).toBeVisible();
-  await expect(page.locator(".sources li")).toHaveCount(3);
+  await expect(page.locator(".sources li")).toHaveCount(4);
 });

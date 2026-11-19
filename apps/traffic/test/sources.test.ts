@@ -162,3 +162,29 @@ describe("helpers", () => {
     expect(merged.get(3)?.speedKph).toBe(30);
   });
 });
+
+describe("NDW closures (DATEX II v3)", () => {
+  it("parses closures, lane closures and validity periods", async () => {
+    const { parseClosureRecord } = await import("../src/sources/ndw-closures.ts");
+    const nodes = await records("ndw-closures.xml", "situationRecord");
+    expect(nodes).toHaveLength(4);
+    const at = (iso: string) => nodes.map((n) => parseClosureRecord(n, Date.parse(iso)));
+
+    const [closure, lanes, junction, rerouting] = at("2026-11-20T12:00:00Z");
+    expect(closure?.event.kind).toBe("closure");
+    expect(closure?.event.blocking).toBe(true);
+    // GML posList is "lat lon" — we store [lon, lat]
+    const [lon, lat] = closure?.event.geometry.coordinates[0] as [number, number];
+    expect(lon).toBeCloseTo(6.879891, 5);
+    expect(lat).toBeCloseTo(52.230438, 5);
+    expect(lanes?.event.kind).toBe("roadworks");
+    expect(lanes?.event.blocking).toBe(false);
+    expect(junction?.event.kind).toBe("closure");
+    expect(rerouting).toBeUndefined();
+
+    // after the overall end time nothing blocks
+    const [later] = at("2026-12-01T12:00:00Z");
+    expect(later?.event.active).toBe(false);
+    expect(later?.event.blocking).toBe(false);
+  });
+});

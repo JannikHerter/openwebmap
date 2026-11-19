@@ -26,6 +26,7 @@ const SOURCE_NAMES: Record<string, string> = {
   autobahn: "Die Autobahn GmbH des Bundes",
   "ndw-speed": "NDW (Nationaal Dataportaal Wegverkeer)",
   "ndw-traveltime": "NDW (Nationaal Dataportaal Wegverkeer)",
+  "ndw-closures": "NDW (Nationaal Dataportaal Wegverkeer)",
 };
 
 const below = { "owm:below-labels": true };

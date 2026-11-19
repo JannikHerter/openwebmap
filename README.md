@@ -31,6 +31,7 @@ the routing engine's live traffic memory.
 | Die Autobahn GmbH des Bundes | DE | Closures, roadworks, jam warnings with speeds (motorways) |
 | NDW loop detectors | NL | Measured speeds every minute (~20k sites, mostly motorways) |
 | NDW travel times | NL | Travel times vs. free flow (~68k segments, incl. urban roads) |
+| NDW temporary closures | NL | Road and carriageway closures (Rijkswaterstaat, provinces, municipalities) |
 
 See [docs/data-sources/traffic.md](docs/data-sources/traffic.md) for details and the list
 of sources we want to add next.

@@ -3,12 +3,13 @@
 ## Now (MVP — done)
 - Vector map, search with autocomplete, place details with opening hours
 - Directions (car/bike/foot), alternatives, stops, avoid options, shareable URLs
-- Live traffic from Autobahn GmbH (DE) and NDW (NL), used in routing
+- Live traffic from Autobahn GmbH (DE) and NDW (NL: speeds, travel times, closures), used in routing
 - Browser turn-by-turn navigation with voice and rerouting
 
 ## Next
-- **Traffic**: migrate Autobahn to official DATEX II via Mobilithek; add city feeds (Cologne,
-  Düsseldorf, Hamburg); NDW closures (`tijdelijke_verkeersmaatregelen_afsluitingen`)
+- **Traffic**: decode ALERT-C via the open Dutch VILD table (+18k NDW detector sites);
+  migrate Autobahn to official DATEX II via Mobilithek; add city feeds (Cologne, Düsseldorf,
+  Hamburg)
 - Route line coloured by traffic; "leave at / arrive by" with predicted speeds
 - Historical speed profiles from archived NDW/Autobahn data → `valhalla_add_predicted_traffic`
 - Public transport routing (integrate [Transitous](https://transitous.org) / MOTIS)

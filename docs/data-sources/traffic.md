@@ -44,6 +44,11 @@ Mapping: we map-match the OpenLR line (first LRP → last LRP) and apply the det
 the edges within ±400 m of the detector. Only slow-downs (< 85 % of the speed limit) are
 written to the router.
 
+⚠️ Only ~1,800 of the ~20,600 detector sites carry an OpenLR reference; the rest are
+referenced **only by ALERT-C codes in the Dutch location table VILD 6.14**, which NDW
+publishes openly (`opendata.ndw.nu/VILD6.14.A.zip`). Supporting VILD would add ~18,000
+detector sites — the most valuable next step for Dutch coverage.
+
 ### NDW travel times (NL) — `ndw-traveltime`
 
 | | |
@@ -56,13 +61,26 @@ Mapping: the start/end coordinates of all sub-locations are matched as one trace
 times include waiting at junctions, which Valhalla models separately, so instead of writing
 the raw speed we scale Valhalla's own edge speed by `reference / current`.
 
+### NDW temporary closures (NL) — `ndw-closures`
+
+| | |
+|---|---|
+| Endpoint | `https://opendata.ndw.nu/tijdelijke_verkeersmaatregelen_afsluitingen.xml.gz` |
+| Format | DATEX II **v3** `SituationPublication` |
+| Content | Road/carriageway/lane closures from Rijkswaterstaat, provinces and municipalities (~700 records) |
+| Locations | GML LineString `posList` ("lat lon lat lon …") |
+| Validity | `overallStartTime` / `overallEndTime` + optional `validPeriod`s |
+
+`carriagewayClosures` and `roadClosed` block routing while valid; `laneClosures` are shown as
+roadworks only. Records on `entrySlipRoad`/`exitSlipRoad` only close ramp edges.
+
 ## How locations are mapped onto OSM
 
 | Referencing in the feed | Approach | Status |
 |---|---|---|
 | Coordinates (point/line) | Valhalla map matching (`trace_attributes`, `map_snap`) | ✅ used |
 | OpenLR | We use the LRP coordinates as a trace (good enough for NDW). A real decoder (bearing, FRC) would be more precise | ✅ partial |
-| ALERT-C / TMC location codes | Needs the national location table (DE: BASt LCL; licence to check) | ❌ not needed yet |
+| ALERT-C / TMC location codes | Needs the national location table (NL: VILD, open; DE: BASt LCL, licence to check) | ❌ next (VILD) |
 | Measurement-site tables | Matched once per site, cached | ✅ used |
 
 Map-matching results are cached in `data/traffic/match-cache.sqlite` keyed by the input
