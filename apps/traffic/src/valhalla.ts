@@ -101,8 +101,9 @@ export class ValhallaClient {
     });
     const json = (await res.json()) as TraceAttributesResponse;
     if (!res.ok) {
-      // 442/443/444: no suitable edges / no route between points — a normal "no match"
-      if (json.error_code && json.error_code >= 400 && json.error_code < 500) return undefined;
+      // 4xx (e.g. 171 "no suitable edges", 442/443 "no path") means this geometry can't be
+      // matched — a normal, cacheable "no match". Only 5xx are real errors worth retrying.
+      if (res.status < 500) return undefined;
       throw new Error(`Valhalla trace_attributes ${res.status}: ${json.error ?? "unknown error"}`);
     }
     if (!json.edges?.length || !json.shape) return undefined;

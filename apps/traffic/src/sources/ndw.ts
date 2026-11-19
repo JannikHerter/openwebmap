@@ -277,6 +277,7 @@ export function createNdwSpeedSource(): TrafficSource {
       const snapshot = emptySnapshot();
       snapshot.itemCount = measurements.length;
       const budget = { remaining: MATCH_BUDGET_PER_POLL };
+      let matchErrors = 0;
 
       await mapConcurrent(measurements, 8, async (m) => {
         const site = sites.get(m.siteId);
@@ -285,6 +286,7 @@ export function createNdwSpeedSource(): TrafficSource {
         try {
           match = await matchSite(ctx, site, budget);
         } catch {
+          matchErrors++;
           return;
         }
         if (!match) return;
@@ -321,6 +323,7 @@ export function createNdwSpeedSource(): TrafficSource {
           }
         }
       });
+      if (matchErrors) ctx.log(`ndw-speed: ${matchErrors} map-matching requests failed`);
       if (budget.remaining <= 0) ctx.log("ndw-speed: match budget used up, more sites next poll");
       return snapshot;
     },
@@ -348,6 +351,7 @@ export function createNdwTravelTimeSource(): TrafficSource {
       const snapshot = emptySnapshot();
       snapshot.itemCount = measurements.length;
       const budget = { remaining: MATCH_BUDGET_PER_POLL };
+      let matchErrors = 0;
 
       await mapConcurrent(measurements, 8, async (m) => {
         const site = sites.get(m.siteId);
@@ -358,6 +362,7 @@ export function createNdwTravelTimeSource(): TrafficSource {
         try {
           match = await matchSite(ctx, site, budget);
         } catch {
+          matchErrors++;
           return;
         }
         if (!match || match.shape.length < 2) return;
@@ -389,6 +394,7 @@ export function createNdwTravelTimeSource(): TrafficSource {
           });
         }
       });
+      if (matchErrors) ctx.log(`ndw-traveltime: ${matchErrors} map-matching requests failed`);
       if (budget.remaining <= 0)
         ctx.log("ndw-traveltime: match budget used up, more sites next poll");
       return snapshot;

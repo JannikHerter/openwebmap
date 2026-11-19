@@ -23,7 +23,8 @@ services:
       build_time_zones: "True"
       build_elevation: "False"
       # Builds traffic.tar next to the tiles; the traffic service writes live speeds into it
-      traffic_name: "traffic.tar"
+      # the image appends ".tar" itself → data/valhalla/traffic.tar
+      traffic_name: "traffic"
       server_threads: "${VALHALLA_THREADS:-4}"
     volumes:
       - ../data/valhalla:/custom_files

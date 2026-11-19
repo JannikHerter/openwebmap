@@ -2,8 +2,6 @@ import type { Map as MapLibreMap } from "maplibre-gl";
 
 /**
  * Traffic icons are drawn on a canvas at runtime instead of shipping a sprite sheet.
- * They are (re-)added on demand via the `styleimagemissing` event, which also covers
- * style switches (light/dark).
  */
 
 type Painter = (ctx: CanvasRenderingContext2D, s: number) => void;
@@ -80,22 +78,25 @@ const painters: Record<string, Painter> = {
 };
 
 export function installTrafficIcons(map: MapLibreMap): () => void {
-  const onMissing = (e: { id: string }) => {
-    const paint = painters[e.id];
-    if (!paint || map.hasImage(e.id)) return;
-    const ratio = 2;
-    const size = 24 * ratio;
-    const canvas = document.createElement("canvas");
-    canvas.width = size;
-    canvas.height = size;
-    const ctx = canvas.getContext("2d");
-    if (!ctx) return;
-    paint(ctx, size);
-    map.addImage(e.id, ctx.getImageData(0, 0, size, size), { pixelRatio: ratio });
+  const addAll = () => {
+    for (const [id, paint] of Object.entries(painters)) {
+      if (map.hasImage(id)) continue;
+      const ratio = 2;
+      const size = 24 * ratio;
+      const canvas = document.createElement("canvas");
+      canvas.width = size;
+      canvas.height = size;
+      const ctx = canvas.getContext("2d");
+      if (!ctx) continue;
+      paint(ctx, size);
+      map.addImage(id, ctx.getImageData(0, 0, size, size), { pixelRatio: ratio });
+    }
   };
-  map.on("styleimagemissing", onMissing);
+  addAll();
+  // images are dropped when the style is swapped (light/dark)
+  map.on("style.load", addAll);
   return () => {
-    map.off("styleimagemissing", onMissing);
+    map.off("style.load", addAll);
   };
 }
 

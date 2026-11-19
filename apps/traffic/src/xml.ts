@@ -1,4 +1,4 @@
-import { Readable } from "node:stream";
+import { pipeline, Readable } from "node:stream";
 import { createGunzip } from "node:zlib";
 import { SaxesParser } from "saxes";
 
@@ -73,18 +73,29 @@ export async function streamRecords(
   return count;
 }
 
-/** Fetches a (possibly gzipped) URL as a stream of bytes. */
+/**
+ * Fetches a (possibly gzipped) URL and returns its decompressed bytes as a stream.
+ *
+ * The compressed file is downloaded completely first (NDW files are 1–10 MB gzipped).
+ * Streaming straight from the socket into the slow XML parser applies backpressure to the
+ * HTTP connection, and some servers then close it mid-transfer.
+ */
 export async function fetchStream(
   url: string,
   init: { userAgent: string; signal?: AbortSignal },
 ): Promise<AsyncIterable<Uint8Array>> {
   const res = await fetch(url, {
-    headers: { "user-agent": init.userAgent, "accept-encoding": "gzip" },
-    ...(init.signal ? { signal: init.signal } : {}),
+    headers: { "user-agent": init.userAgent },
+    signal: init.signal ?? AbortSignal.timeout(120_000),
   });
-  if (!res.ok || !res.body) throw new Error(`GET ${url} -> HTTP ${res.status}`);
-  const body = Readable.fromWeb(res.body as import("node:stream/web").ReadableStream);
-  return url.endsWith(".gz") ? body.pipe(createGunzip()) : body;
+  if (!res.ok) throw new Error(`GET ${url} -> HTTP ${res.status}`);
+  const body = Buffer.from(await res.arrayBuffer());
+  const source = Readable.from([body]);
+  if (!url.endsWith(".gz")) return source;
+  const gunzip = createGunzip();
+  // pipeline forwards errors from both ends to the consumer instead of crashing the process
+  pipeline(source, gunzip, () => {});
+  return gunzip;
 }
 
 // --- tree helpers ---------------------------------------------------------------------

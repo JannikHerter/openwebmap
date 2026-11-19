@@ -202,7 +202,9 @@ export function DirectionsPanel() {
             <details className="route-incidents">
               <summary>
                 <Icon name="warning" size={16} />{" "}
-                {t("trafficIncidentsOnRoute", { n: incidents.length })}
+                {incidents.length === 1
+                  ? t("trafficIncidentOnRoute")
+                  : t("trafficIncidentsOnRoute", { n: incidents.length })}
               </summary>
               <ul>
                 {incidents.map((e) => (

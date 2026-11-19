@@ -1,6 +1,9 @@
 import type { Map as MapLibreMap, StyleSpecification } from "maplibre-gl";
 import * as maplibregl from "maplibre-gl";
 import "maplibre-gl/dist/maplibre-gl.css";
+// MapLibre 6 loads its web worker from a separate file; let Vite emit it and tell MapLibre
+// where it is (its own URL detection breaks with bundling).
+import workerUrl from "maplibre-gl/dist/maplibre-gl-worker.mjs?url";
 import { Protocol } from "pmtiles";
 import { createContext, type ReactNode, useContext, useEffect, useRef, useState } from "react";
 import { buildStyle, carryOverOverlays } from "./style.ts";
@@ -14,11 +17,31 @@ export function useMap(): MapLibreMap | null {
 
 let protocolRegistered = false;
 
-const DEFAULT_VIEW = { center: [8.6, 51.3] as [number, number], zoom: 5.6 };
+const DEFAULT_VIEW = { center: [8.6, 51.3] as [number, number], zoom: 5.6, bearing: 0, pitch: 0 };
+
+/**
+ * Reads `#map=zoom/lat/lon[/bearing/pitch]`. We parse it ourselves because MapLibre's hash
+ * handler strips the hash when a map is removed (which React StrictMode does in dev).
+ */
+function initialView(): typeof DEFAULT_VIEW {
+  const match = /(?:^#|&)map=([^&]+)/.exec(window.location.hash);
+  const [zoom, lat, lon, bearing, pitch] = (match?.[1] ?? "").split("/").map(Number);
+  if (zoom === undefined || lat === undefined || lon === undefined) return DEFAULT_VIEW;
+  if (![zoom, lat, lon].every(Number.isFinite)) return DEFAULT_VIEW;
+  return {
+    center: [lon, lat],
+    zoom,
+    bearing: Number.isFinite(bearing) ? (bearing as number) : 0,
+    pitch: Number.isFinite(pitch) ? (pitch as number) : 0,
+  };
+}
 
 function prefersDark(): boolean {
   return window.matchMedia?.("(prefers-color-scheme: dark)").matches ?? false;
 }
+
+// Read once at startup, before the first map instance can rewrite the hash.
+const INITIAL_VIEW = initialView();
 
 export function MapView({ children }: { children?: ReactNode }) {
   const container = useRef<HTMLDivElement>(null);
@@ -27,6 +50,7 @@ export function MapView({ children }: { children?: ReactNode }) {
   useEffect(() => {
     if (!container.current) return;
     if (!protocolRegistered) {
+      maplibregl.setWorkerUrl(workerUrl);
       const protocol = new Protocol();
       maplibregl.addProtocol("pmtiles", protocol.tile);
       protocolRegistered = true;
@@ -35,17 +59,12 @@ export function MapView({ children }: { children?: ReactNode }) {
     const instance = new maplibregl.Map({
       container: container.current,
       style: buildStyle(prefersDark()),
-      ...DEFAULT_VIEW,
+      ...INITIAL_VIEW,
       // keeps "#map=zoom/lat/lon" in the URL so links and reloads keep the view
       hash: "map",
       attributionControl: { compact: true },
       maxPitch: 70,
       dragRotate: true,
-      // Germany + Netherlands is all we have data for (for now)
-      maxBounds: [
-        [-5, 43],
-        [24, 60],
-      ],
     });
     instance.addControl(new maplibregl.ScaleControl({ unit: "metric" }), "bottom-left");
     instance.once("load", () => setMap(instance));

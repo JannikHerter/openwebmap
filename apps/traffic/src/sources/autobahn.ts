@@ -231,6 +231,8 @@ async function applyToRouting(
       (e.blocking || ((e.kind === "jam" || e.kind === "slow-traffic") && e.averageSpeedKph)),
   );
 
+  let matchErrors = 0;
+  let lastError = "";
   await mapConcurrent(relevant, 4, async (event) => {
     const coords = thinLine((event.geometry as LineStringGeometry).coordinates, 15);
     const expectedLengthM = lineLengthM(coords);
@@ -238,7 +240,8 @@ async function applyToRouting(
     try {
       match = await ctx.matcher.match({ coords, expectedLengthM });
     } catch (err) {
-      ctx.log(`autobahn match ${event.id}: ${(err as Error).message}`);
+      matchErrors++;
+      lastError = (err as Error).message;
       return;
     }
     if (!match) return;
@@ -271,4 +274,5 @@ async function applyToRouting(
       snapshot.flow.push(segment);
     }
   });
+  if (matchErrors) ctx.log(`autobahn: ${matchErrors} map-matching requests failed (${lastError})`);
 }
