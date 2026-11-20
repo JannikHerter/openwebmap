@@ -53,3 +53,20 @@ describe("place export/import", () => {
     ]);
   });
 });
+
+describe("route GPX", () => {
+  it("writes the track and the stops", async () => {
+    const { toGPXRoute } = await import("./exchange.ts");
+    const gpx = toGPXRoute(
+      "Köln → Bonn",
+      [
+        [6.96, 50.94],
+        [7.1, 50.74],
+      ],
+      [{ name: "Köln", lngLat: [6.96, 50.94] }],
+    );
+    expect(gpx).toContain('<trkpt lat="50.740000" lon="7.100000"/>');
+    expect(gpx).toContain("<name>Köln → Bonn</name>");
+    expect(parsePlaces(gpx).map((p) => p.name)).toEqual(["Köln"]);
+  });
+});

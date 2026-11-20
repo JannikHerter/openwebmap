@@ -1818,3 +1818,111 @@ h3 {
   flex: 1;
   min-width: 0;
 }
+
+/* --- route actions, QR dialog ------------------------------------------------------- */
+
+.route-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+  margin: 8px 0;
+  font-size: 0.9em;
+}
+
+.qr-dialog {
+  border: none;
+  border-radius: var(--radius);
+  padding: 20px;
+  max-width: min(360px, calc(100vw - 32px));
+  background: var(--bg-elevated);
+  color: var(--fg);
+  box-shadow: var(--shadow);
+  text-align: center;
+}
+
+.qr-dialog::backdrop {
+  background: rgb(0 0 0 / 0.45);
+}
+
+.qr-dialog h2 {
+  margin: 0 0 12px;
+  font-size: 1.1em;
+}
+
+.qr-code {
+  width: 240px;
+  height: 240px;
+  max-width: 100%;
+  /* white quiet zone also in dark mode: scanners need it */
+  border-radius: 8px;
+}
+
+.print-only {
+  display: none;
+}
+
+/* --- print: route summary, map picture and turn list, no controls ----------------- */
+
+@media print {
+  .map,
+  .map-controls,
+  .search-bar,
+  .search-chips,
+  .sheet-handle,
+  .sheet-toggle,
+  .modes,
+  .route-options,
+  .waypoint-tools,
+  .route-actions,
+  .along-route,
+  .route-list,
+  .route-summary .action,
+  .panel-header .icon-button,
+  .icon-button,
+  .maplibregl-control-container {
+    display: none !important;
+  }
+
+  html,
+  body,
+  #root,
+  .app {
+    position: static !important;
+    height: auto !important;
+    overflow: visible !important;
+    background: #fff !important;
+    color: #000 !important;
+  }
+
+  .panel,
+  .panel.directions-panel {
+    position: static !important;
+    width: auto !important;
+    max-width: none !important;
+    max-height: none !important;
+    overflow: visible !important;
+    box-shadow: none !important;
+    transform: none !important;
+  }
+
+  .panel-body {
+    overflow: visible !important;
+    max-height: none !important;
+  }
+
+  .print-only {
+    display: block;
+  }
+
+  .print-map {
+    width: 100%;
+    max-height: 60vh;
+    object-fit: contain;
+    margin: 8px 0;
+    border: 1px solid #ccc;
+  }
+
+  .maneuvers li {
+    break-inside: avoid;
+  }
+}

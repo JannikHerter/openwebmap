@@ -21,7 +21,8 @@
     "opening_hours": "3.16.0",
     "pmtiles": "4.5.0",
     "react": "19.3.1",
-    "react-dom": "19.3.1"
+    "react-dom": "19.3.1",
+    "uqr": "0.1.3"
   },
   "devDependencies": {
     "@playwright/test": "1.65.1",

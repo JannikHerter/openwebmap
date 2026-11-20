@@ -172,6 +172,13 @@ const en = {
   offRoute: "{dist} off the route",
   addAsStop: "Add as stop",
   maxStops: "At most 6 stops per trip",
+  sendToPhone: "Send to phone",
+  sendToPhoneHint:
+    "Scan the code with your phone's camera to open this on your phone. Nothing is sent through a server.",
+  qrCode: "QR code with the link",
+  exportRouteGpx: "GPX file",
+  print: "Print",
+  routeMap: "Map of the route",
 } as const;
 
 export type MessageKey = keyof typeof en;
@@ -348,6 +355,13 @@ const de: Dictionary = {
   offRoute: "{dist} abseits der Route",
   addAsStop: "Als Stopp hinzufügen",
   maxStops: "Höchstens 6 Stopps pro Route",
+  sendToPhone: "Aufs Handy senden",
+  sendToPhoneHint:
+    "Scannen Sie den Code mit der Handykamera, um dies auf dem Handy zu öffnen. Dabei wird nichts über einen Server geschickt.",
+  qrCode: "QR-Code mit dem Link",
+  exportRouteGpx: "GPX-Datei",
+  print: "Drucken",
+  routeMap: "Karte der Route",
 };
 
 const nl: Dictionary = {
@@ -521,6 +535,13 @@ const nl: Dictionary = {
   offRoute: "{dist} van de route",
   addAsStop: "Als stop toevoegen",
   maxStops: "Maximaal 6 stops per route",
+  sendToPhone: "Naar telefoon sturen",
+  sendToPhoneHint:
+    "Scan de code met de camera van je telefoon om dit daar te openen. Er gaat niets via een server.",
+  qrCode: "QR-code met de link",
+  exportRouteGpx: "GPX-bestand",
+  print: "Afdrukken",
+  routeMap: "Kaart van de route",
 };
 
 const dictionaries: Record<string, Dictionary> = { en, de, nl };

@@ -192,3 +192,21 @@ export function download(filename: string, content: string, type: string): void 
   a.click();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
+
+/** A route as a GPX track (+ its waypoints), for bike computers, navigation apps, archive. */
+export function toGPXRoute(
+  name: string,
+  shape: Array<[number, number]>,
+  waypoints: Array<{ name: string; lngLat: [number, number] }>,
+): string {
+  const wpts = waypoints
+    .map(
+      (w) =>
+        `  <wpt lat="${w.lngLat[1].toFixed(7)}" lon="${w.lngLat[0].toFixed(7)}">\n    <name>${xmlEscape(w.name)}</name>\n  </wpt>`,
+    )
+    .join("\n");
+  const pts = shape
+    .map(([lon, lat]) => `      <trkpt lat="${lat.toFixed(6)}" lon="${lon.toFixed(6)}"/>`)
+    .join("\n");
+  return `<?xml version="1.0" encoding="UTF-8"?>\n<gpx version="1.1" creator="OpenWebMap" xmlns="http://www.topografix.com/GPX/1/1">\n  <metadata><name>${xmlEscape(name)}</name></metadata>\n${wpts}\n  <trk>\n    <name>${xmlEscape(name)}</name>\n    <trkseg>\n${pts}\n    </trkseg>\n  </trk>\n</gpx>\n`;
+}

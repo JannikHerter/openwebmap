@@ -6,6 +6,7 @@ import type { Place } from "../search/photon.ts";
 import { useDispatch } from "../state.tsx";
 import { categoryIcon } from "../ui/categories.ts";
 import { Icon } from "../ui/Icon.tsx";
+import { QrDialog } from "../ui/QrDialog.tsx";
 import { evaluateOpeningHours, type OpeningInfo } from "./openingHours.ts";
 import { cuisineLabel, kindLabel, placeAttributes } from "./osmLabels.ts";
 import { PhotoGallery, usePlaceMedia } from "./PlaceMedia.tsx";
@@ -76,6 +77,8 @@ export function PlaceCard({ place }: { place: Place }) {
     };
   }, [tags.opening_hours, place.lngLat]);
 
+  const [qr, setQr] = useState(false);
+
   async function share() {
     const url = shareUrl(place);
     if (navigator.share) {
@@ -144,6 +147,10 @@ export function PlaceCard({ place }: { place: Place }) {
           <Icon name="share" />
           <span>{copied ? t("linkCopied") : t("share")}</span>
         </button>
+        <button type="button" className="action" onClick={() => setQr(true)}>
+          <Icon name="phone" />
+          <span>{t("sendToPhone")}</span>
+        </button>
         <button
           type="button"
           className="action"
@@ -153,6 +160,8 @@ export function PlaceCard({ place }: { place: Place }) {
           <span>{t("reachable")}</span>
         </button>
       </div>
+
+      {qr ? <QrDialog url={shareUrl(place)} onClose={() => setQr(false)} /> : null}
 
       {media?.description ? (
         <p className="place-description">

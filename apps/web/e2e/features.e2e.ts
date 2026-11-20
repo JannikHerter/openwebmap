@@ -219,3 +219,43 @@ test("typing a category word (in German) offers the nearby category", async ({ p
     "true",
   );
 });
+
+test("route: send to phone (QR), GPX export and print", async ({ page }) => {
+  await page.addInitScript(() => {
+    (window as unknown as { printed: number }).printed = 0;
+    window.print = () => {
+      (window as unknown as { printed: number }).printed++;
+    };
+  });
+  await page.goto(COLOGNE_DUESSELDORF);
+  await expect(page.locator(".route-option").first()).toBeVisible({ timeout: 20_000 });
+
+  await page.getByRole("button", { name: "Send to phone" }).click();
+  const dialog = page.getByRole("dialog", { name: "Send to phone" });
+  await expect(dialog.getByRole("img", { name: "QR code with the link" })).toBeVisible();
+  await dialog.getByRole("button", { name: "Close" }).click();
+  await expect(dialog).toBeHidden();
+
+  const downloadPromise = page.waitForEvent("download");
+  await page.getByRole("button", { name: "GPX file" }).click();
+  const file = await downloadPromise;
+  expect(file.suggestedFilename()).toMatch(/^openwebmap-route-.*\.gpx$/);
+
+  await page.getByRole("button", { name: "Print" }).click();
+  await expect
+    .poll(() => page.evaluate(() => (window as unknown as { printed: number }).printed))
+    .toBe(1);
+  // the printout has a picture of the map and the turn list, no map controls
+  await page.emulateMedia({ media: "print" });
+  await expect(page.locator("img.print-map")).toBeVisible();
+  await expect(page.locator(".map-controls")).toBeHidden();
+  await expect(page.locator(".maneuvers")).toBeVisible();
+  if (process.env.OWM_SHOTS)
+    await page.screenshot({ path: `${process.env.OWM_SHOTS}/print.png`, fullPage: true });
+});
+
+test("place card: send to phone shows a QR code", async ({ page }) => {
+  await page.goto("/?place=6.958300,50.941300&name=K%C3%B6lner%20Dom");
+  await page.getByRole("button", { name: "Send to phone" }).click();
+  await expect(page.getByRole("img", { name: "QR code with the link" })).toBeVisible();
+});
