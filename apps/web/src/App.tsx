@@ -26,6 +26,7 @@ import { CategoryPanel, nearbyTitle } from "./ui/CategoryPanel.tsx";
 import { HomePanel } from "./ui/HomePanel.tsx";
 import { Icon } from "./ui/Icon.tsx";
 import { MapControls } from "./ui/MapControls.tsx";
+import { SettingsPanel } from "./ui/SettingsPanel.tsx";
 
 /**
  * Keeps URL and browser history in sync with the app state: a new history entry per
@@ -80,9 +81,15 @@ function SearchBar() {
         ]}
         leading={
           view === "home" ? (
-            <span className="search-icon">
-              <Icon name="search" />
-            </span>
+            <button
+              type="button"
+              className="icon-button"
+              aria-label={t("settings")}
+              title={t("settings")}
+              onClick={() => dispatch({ type: "showSettings" })}
+            >
+              <Icon name="settings" />
+            </button>
           ) : (
             <button
               type="button"
@@ -207,6 +214,8 @@ function Panel() {
       <CategoryPanel />
     ) : view === "traffic" ? (
       <TrafficPanel />
+    ) : view === "settings" ? (
+      <SettingsPanel />
     ) : (
       <HomePanel />
     );

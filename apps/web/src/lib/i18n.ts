@@ -1,6 +1,7 @@
 /**
- * Tiny i18n: the UI language follows the browser (English, German, Dutch).
- * Add a language by adding a dictionary with the same keys.
+ * Tiny i18n: the UI language follows the browser (English, German, Dutch) unless the user
+ * picked one in the settings (stored on this device). Add a language by adding a dictionary
+ * with the same keys and an entry in LANGUAGES.
  */
 
 const en = {
@@ -117,6 +118,9 @@ const en = {
   hotel: "Hotels",
   attribution: "Map data © OpenStreetMap contributors",
   about: "About",
+  settings: "Settings",
+  language: "Language",
+  languageAuto: "Automatic (browser language)",
 } as const;
 
 export type MessageKey = keyof typeof en;
@@ -238,6 +242,9 @@ const de: Dictionary = {
   hotel: "Hotels",
   attribution: "Kartendaten © OpenStreetMap-Mitwirkende",
   about: "Über",
+  settings: "Einstellungen",
+  language: "Sprache",
+  languageAuto: "Automatisch (Browsersprache)",
 };
 
 const nl: Dictionary = {
@@ -356,11 +363,51 @@ const nl: Dictionary = {
   hotel: "Hotels",
   attribution: "Kaartgegevens © OpenStreetMap-bijdragers",
   about: "Over",
+  settings: "Instellingen",
+  language: "Taal",
+  languageAuto: "Automatisch (browsertaal)",
 };
 
 const dictionaries: Record<string, Dictionary> = { en, de, nl };
 
+/** UI languages, each named in its own language. */
+export const LANGUAGES = [
+  { id: "en", name: "English" },
+  { id: "de", name: "Deutsch" },
+  { id: "nl", name: "Nederlands" },
+] as const;
+
+export type LanguageId = (typeof LANGUAGES)[number]["id"];
+
+const LANGUAGE_KEY = "owm:language";
+
+/** The language picked in the settings, or "auto" (follow the browser). */
+export function languagePreference(): LanguageId | "auto" {
+  try {
+    const stored = JSON.parse(localStorage.getItem(LANGUAGE_KEY) ?? "null") as unknown;
+    return LANGUAGES.some((l) => l.id === stored) ? (stored as LanguageId) : "auto";
+  } catch {
+    return "auto";
+  }
+}
+
+/**
+ * Stores the choice and reloads: the language is read once at startup (map labels, search,
+ * route instructions and formatting all depend on it).
+ */
+export function setLanguagePreference(choice: LanguageId | "auto"): void {
+  try {
+    if (choice === "auto") localStorage.removeItem(LANGUAGE_KEY);
+    else localStorage.setItem(LANGUAGE_KEY, JSON.stringify(choice));
+  } catch {
+    return; // storage disabled: nothing to remember the choice in
+  }
+  window.location.reload();
+}
+
 function detectLanguage(): string {
+  const chosen = typeof localStorage === "undefined" ? "auto" : languagePreference();
+  if (chosen !== "auto") return chosen;
   const preferred =
     typeof navigator === "undefined" ? ["en"] : (navigator.languages ?? [navigator.language]);
   for (const lang of preferred) {

@@ -43,6 +43,7 @@ import {
   Route,
   ScrollText,
   Search,
+  Settings,
   Share2,
   Ship,
   ShoppingBag,
@@ -63,6 +64,7 @@ import {
  */
 const icons: Record<string, LucideIcon> = {
   search: Search,
+  settings: Settings,
   close: X,
   back: ArrowLeft,
   directions: Route,

@@ -219,3 +219,19 @@ test("mobile: the traffic button is tappable without a sheet (not under the attr
   await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
   await expect(toggle).not.toHaveAttribute("aria-pressed", before ?? "");
 });
+
+test("language setting switches the UI and is remembered", async ({ page }) => {
+  await page.goto("/");
+  await page.getByRole("button", { name: "Settings" }).click();
+  await expect(page.getByRole("radio", { name: "Automatic (browser language)" })).toBeChecked();
+  await page.getByRole("radio", { name: "Deutsch" }).click();
+  // the page reloads in the chosen language
+  await expect(page.getByRole("combobox", { name: "Orte und Adressen suchen" })).toBeVisible();
+  await expect(page.locator("html")).toHaveAttribute("lang", "de");
+  await page.reload();
+  await page.getByRole("button", { name: "Einstellungen" }).click();
+  await expect(page.getByRole("radio", { name: "Deutsch" })).toBeChecked();
+  // back to the browser language
+  await page.getByRole("radio", { name: "Automatisch (Browsersprache)" }).click();
+  await expect(page.getByRole("combobox", { name: "Search places and addresses" })).toBeVisible();
+});

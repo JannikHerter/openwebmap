@@ -12,7 +12,14 @@ export type CategoryId =
   | "pharmacy"
   | "hotel";
 
-export type View = "home" | "place" | "directions" | "category" | "traffic" | "navigating";
+export type View =
+  | "home"
+  | "place"
+  | "directions"
+  | "category"
+  | "traffic"
+  | "settings"
+  | "navigating";
 
 export type RouteStatus = "idle" | "loading" | "ready" | "no-route" | "error";
 
@@ -50,6 +57,7 @@ export type Action =
   /** Add/remove a category in the nearby view. */
   | { type: "toggleCategory"; category: CategoryId }
   | { type: "showTraffic" }
+  | { type: "showSettings" }
   | { type: "openDirections"; to?: Place; from?: Place }
   | { type: "setWaypoint"; index: number; place: Place | null }
   | { type: "addWaypoint" }
@@ -109,6 +117,8 @@ export function reducer(state: AppState, action: Action): AppState {
     }
     case "showTraffic":
       return { ...state, view: "traffic" };
+    case "showSettings":
+      return { ...state, view: "settings" };
     case "openDirections": {
       const waypoints: Array<Place | null> = [action.from ?? null, action.to ?? null];
       return { ...clearRoutes(state), view: "directions", waypoints };

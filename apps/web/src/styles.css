@@ -275,13 +275,6 @@ h3 {
   outline: none;
 }
 
-.search-icon {
-  display: grid;
-  place-items: center;
-  width: 40px;
-  color: var(--fg-muted);
-}
-
 .place-results {
   position: absolute;
   z-index: 10;
@@ -944,6 +937,43 @@ h3 {
 .maneuvers .icon {
   color: var(--fg-muted);
   margin-top: 1px;
+}
+
+/* --- settings panel --------------------------------------------------------- */
+
+.settings-panel h2 {
+  font-size: 1.3em;
+  padding-top: 8px;
+}
+
+.settings-group {
+  border: 0;
+  margin: 14px 0 0;
+  padding: 0;
+}
+
+.settings-group legend {
+  font-weight: 600;
+  padding: 0;
+  margin-bottom: 6px;
+}
+
+.settings-option {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 8px;
+  border-radius: 10px;
+  cursor: pointer;
+}
+
+.settings-option:hover {
+  background: var(--bg-hover);
+}
+
+.settings-option input {
+  accent-color: var(--accent);
+  margin: 0;
 }
 
 /* --- traffic panel ---------------------------------------------------------- */
