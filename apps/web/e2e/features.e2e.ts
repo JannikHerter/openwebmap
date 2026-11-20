@@ -125,3 +125,46 @@ test("3D view tilts the map and shows extruded buildings", async ({ page }) => {
   });
   expect(visibility).toBe("visible");
 });
+
+test("saved places can be exported and imported as files", async ({ page }) => {
+  await page.goto("/");
+  await page.evaluate(() =>
+    localStorage.setItem(
+      "owm:saved",
+      JSON.stringify([{ id: "w1", name: "Früh am Dom", lngLat: [6.9578, 50.9405] }]),
+    ),
+  );
+  await page.reload();
+  await page.getByRole("button", { name: "Settings" }).click();
+  const downloadPromise = page.waitForEvent("download");
+  await page.getByRole("button", { name: "Export saved places (GPX)" }).click();
+  const file = await downloadPromise;
+  expect(file.suggestedFilename()).toMatch(/^openwebmap-places-\d{4}-\d{2}-\d{2}\.gpx$/);
+
+  await page.getByLabel("Import places (GeoJSON, GPX, KML)").setInputFiles({
+    name: "from-another-app.gpx",
+    mimeType: "application/gpx+xml",
+    buffer: Buffer.from(
+      '<gpx><wpt lat="52.3791" lon="4.9003"><name>Amsterdam Centraal</name></wpt><wpt lat="50.9405" lon="6.9578"><name>dup</name></wpt></gpx>',
+    ),
+  });
+  await expect(page.getByRole("status")).toHaveText("2 places imported.");
+  const saved = await page.evaluate(() => JSON.parse(localStorage.getItem("owm:saved") ?? "[]"));
+  expect(saved.map((p: { name: string }) => p.name)).toContain("Amsterdam Centraal");
+});
+
+test("the parked car shows on the home screen and can be forgotten", async ({ page }) => {
+  await page.goto("/");
+  await page.evaluate(() =>
+    localStorage.setItem(
+      "owm:parking",
+      JSON.stringify({ lngLat: [6.9578, 50.9405], at: new Date().toISOString() }),
+    ),
+  );
+  await page.reload();
+  await page.getByRole("button", { name: /Parked car/ }).click();
+  await expect(page.getByRole("article", { name: "Parked car" })).toBeVisible();
+  await page.getByRole("button", { name: "Back" }).first().click();
+  await page.getByRole("button", { name: "Forget parking spot" }).click();
+  await expect(page.getByRole("button", { name: /Parked car/ })).toBeHidden();
+});

@@ -151,6 +151,18 @@ const en = {
   reachError: "Couldn't calculate the area.",
   minutesShort: "{n} min",
   view3d: "3D view",
+  yourData: "Your data",
+  dataHint:
+    "Saved places only live in this browser. Export them as a backup or to move them to another device or app.",
+  exportGeoJSON: "Export saved places (GeoJSON)",
+  exportGPX: "Export saved places (GPX)",
+  importPlaces: "Import places (GeoJSON, GPX, KML)",
+  importedN: "{n} places imported.",
+  importNone: "No new places found in this file.",
+  noSavedPlaces: "No saved places yet.",
+  parkedCar: "Parked car",
+  parkedSince: "Parked at {time}",
+  forgetParking: "Forget parking spot",
 } as const;
 
 export type MessageKey = keyof typeof en;
@@ -306,6 +318,18 @@ const de: Dictionary = {
   reachError: "Die Fläche konnte nicht berechnet werden.",
   minutesShort: "{n} Min.",
   view3d: "3D-Ansicht",
+  yourData: "Ihre Daten",
+  dataHint:
+    "Gespeicherte Orte liegen nur in diesem Browser. Exportieren Sie sie als Sicherung oder um sie auf ein anderes Gerät oder in eine andere App zu übertragen.",
+  exportGeoJSON: "Gespeicherte Orte exportieren (GeoJSON)",
+  exportGPX: "Gespeicherte Orte exportieren (GPX)",
+  importPlaces: "Orte importieren (GeoJSON, GPX, KML)",
+  importedN: "{n} Orte importiert.",
+  importNone: "In dieser Datei wurden keine neuen Orte gefunden.",
+  noSavedPlaces: "Noch keine gespeicherten Orte.",
+  parkedCar: "Geparktes Auto",
+  parkedSince: "Geparkt um {time}",
+  forgetParking: "Parkplatz vergessen",
 };
 
 const nl: Dictionary = {
@@ -458,6 +482,18 @@ const nl: Dictionary = {
   reachError: "Het gebied kon niet worden berekend.",
   minutesShort: "{n} min",
   view3d: "3D-weergave",
+  yourData: "Je gegevens",
+  dataHint:
+    "Bewaarde plaatsen staan alleen in deze browser. Exporteer ze als back-up of om ze naar een ander apparaat of andere app over te zetten.",
+  exportGeoJSON: "Bewaarde plaatsen exporteren (GeoJSON)",
+  exportGPX: "Bewaarde plaatsen exporteren (GPX)",
+  importPlaces: "Plaatsen importeren (GeoJSON, GPX, KML)",
+  importedN: "{n} plaatsen geïmporteerd.",
+  importNone: "Geen nieuwe plaatsen gevonden in dit bestand.",
+  noSavedPlaces: "Nog geen bewaarde plaatsen.",
+  parkedCar: "Geparkeerde auto",
+  parkedSince: "Geparkeerd om {time}",
+  forgetParking: "Parkeerplek vergeten",
 };
 
 const dictionaries: Record<string, Dictionary> = { en, de, nl };

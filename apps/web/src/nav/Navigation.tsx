@@ -11,6 +11,7 @@ import { isMotorised, type ManeuverSign, type Route } from "../directions/valhal
 import { formatDistance, formatDuration, formatTime } from "../lib/format.ts";
 import { bearingDeg, cumulative, type LngLat, pointAlong, snapToLine } from "../lib/geo.ts";
 import { locale, t } from "../lib/i18n.ts";
+import { writeStored } from "../lib/storage.ts";
 import { useMap } from "../map/MapView.tsx";
 import { useAppState, useDispatch } from "../state.tsx";
 import { Icon } from "../ui/Icon.tsx";
@@ -314,6 +315,14 @@ export function Navigation() {
   useEffect(() => {
     if (arrived) speak(t("arrived"), muted);
   }, [arrived, muted]);
+
+  // arrived by car/motorbike: remember where it is parked (on this device only)
+  // biome-ignore lint/correctness/useExhaustiveDependencies: once per arrival
+  useEffect(() => {
+    if (!arrived || !fix || !route || !isMotorised(route.costing) || route.costing === "truck")
+      return;
+    writeStored("parking", { lngLat: fix.lngLat, at: new Date().toISOString() });
+  }, [arrived]);
 
   const next = progress?.next;
   const destination = waypoints[waypoints.length - 1];
