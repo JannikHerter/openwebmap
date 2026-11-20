@@ -141,6 +141,15 @@ describe("TrafficArchive", () => {
 
     archive.touch([edge], new Date(1_700_000_000_000));
     archive.clear(edge);
+
+    // clearAllTiles resets every slot (e.g. leftovers of a crashed writer)
+    const other = encodeGraphId({ level: 0, tileId: 3015, id: 4 });
+    archive.writeRaw(other, encodeTrafficSpeed({ speedKph: 0 }));
+    expect(archive.read(other)?.closed).toBe(true);
+    expect(archive.clearAllTiles()).toBe(105);
+    expect(archive.read(other)?.valid).toBe(false);
+    // headers are untouched
+    expect(archive.tileFor(other)?.edgeCount).toBe(5);
     archive.close();
 
     // file size never changes and the neighbouring slots stay untouched

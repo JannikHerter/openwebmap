@@ -102,6 +102,28 @@ export class TrafficArchive {
     }
   }
 
+  /**
+   * Resets every speed slot of every tile to "no live data". Used on startup: if the previous
+   * writer crashed, its speeds and closures would otherwise stay in the router forever.
+   * Returns the number of slots reset.
+   */
+  clearAllTiles(): number {
+    const zeros = Buffer.alloc(1 << 20);
+    let slots = 0;
+    for (const tile of this.tiles.values()) {
+      let offset = tile.offset + HEADER_BYTES;
+      let remaining = tile.edgeCount * SPEED_BYTES;
+      while (remaining > 0) {
+        const n = Math.min(remaining, zeros.length);
+        writeSync(this.fd, zeros, 0, n, offset);
+        offset += n;
+        remaining -= n;
+      }
+      slots += tile.edgeCount;
+    }
+    return slots;
+  }
+
   close(): void {
     if (this.fd >= 0) {
       closeSync(this.fd);

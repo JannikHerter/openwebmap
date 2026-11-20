@@ -37,6 +37,10 @@ export class LiveTrafficWriter {
     }
     try {
       this.archive = TrafficArchive.open(this.tarPath, "write");
+      // We don't know what a previous (possibly crashed) process left in the archive, so
+      // start from a clean slate. This is the single-writer assumption: one traffic service
+      // per traffic.tar.
+      this.archive.clearAllTiles();
       delete this.status.error;
       this.written.clear();
       return this.archive;
