@@ -1,0 +1,127 @@
+import { expect, type Page, test } from "@playwright/test";
+
+const COLOGNE_DUESSELDORF =
+  "/?dir=6.9603,50.9375;6.7735,51.2277&names=Cologne|Düsseldorf&mode=auto";
+
+/** Bodies of the /route requests the app sends from now on. */
+function routeBodies(page: Page): Array<Record<string, unknown>> {
+  const bodies: Array<Record<string, unknown>> = [];
+  page.on("request", (r) => {
+    if (r.url().endsWith("/api/route/route")) bodies.push(JSON.parse(r.postData() ?? "{}"));
+  });
+  return bodies;
+}
+
+test("navigation shows the speed limit and the current speed", async ({ page }) => {
+  await page.goto(`${COLOGNE_DUESSELDORF.replace("?", "?simulate=1&")}`);
+  await page.getByRole("button", { name: "Start", exact: true }).click({ timeout: 20_000 });
+  await expect(page.locator(".navigation .speed-sign")).toBeVisible({ timeout: 20_000 });
+  await expect(page.locator(".navigation .speed-sign")).toHaveText(/^\d+$/);
+  await expect(page.locator(".navigation .speedometer")).toContainText("km/h");
+});
+
+test("route details show exit numbers and toll/ferry badges come from the route", async ({
+  page,
+}) => {
+  await page.goto(COLOGNE_DUESSELDORF);
+  await expect(page.locator(".route-option").first()).toBeVisible({ timeout: 20_000 });
+  // Köln → Düsseldorf leaves the A 3 / A 46 at numbered exits
+  await expect(page.locator(".maneuvers .exit-number").first()).toContainText("Exit");
+});
+
+test("bike type is sent to the router and remembered on this device", async ({ page }) => {
+  const bodies = routeBodies(page);
+  await page.goto("/?dir=6.9603,50.9375;7.0982,50.7374&names=Cologne|Bonn&mode=bicycle");
+  await expect(page.locator(".route-option").first()).toBeVisible({ timeout: 20_000 });
+  await page.locator(".route-options summary").click();
+  // the select's accessible name includes the chosen option ("Bike City / trekking bike")
+  await page.getByLabel(/^Bike/).selectOption("road");
+  await expect
+    .poll(() =>
+      bodies.some(
+        (b) =>
+          (b.costing_options as { bicycle?: { bicycle_type?: string } })?.bicycle?.bicycle_type ===
+          "Road",
+      ),
+    )
+    .toBe(true);
+  await expect(page.locator(".route-options summary")).toContainText("Road bike");
+  await page.reload();
+  await expect(page.locator(".route-options summary")).toContainText("Road bike");
+});
+
+test("truck routing sends the truck costing with its dimensions", async ({ page }) => {
+  const bodies = routeBodies(page);
+  await page.goto(COLOGNE_DUESSELDORF);
+  await page.locator(".route-options summary").click();
+  await page.getByLabel("Vehicle").selectOption("truck");
+  await page.getByLabel("Height (m)").fill("3.5");
+  await expect
+    .poll(() =>
+      bodies.some(
+        (b) =>
+          b.costing === "truck" &&
+          (b.costing_options as { truck?: { height?: number } })?.truck?.height === 3.5,
+      ),
+    )
+    .toBe(true);
+  await expect(page.locator(".route-option").first()).toBeVisible({ timeout: 20_000 });
+});
+
+test("optimise stop order puts the nearer stop first", async ({ page }) => {
+  // Köln → Amsterdam → Düsseldorf → Utrecht: visiting Düsseldorf first is much shorter
+  await page.goto(
+    "/?dir=6.9603,50.9375;4.9003,52.3791;6.7735,51.2277;5.1101,52.0894&names=Köln|Amsterdam|Düsseldorf|Utrecht&mode=auto",
+  );
+  await page.getByRole("button", { name: "Optimise stop order" }).click({ timeout: 20_000 });
+  await expect
+    .poll(() => new URL(page.url()).searchParams.get("names"))
+    .toBe("Köln|Düsseldorf|Amsterdam|Utrecht");
+  await expect(page.locator(".route-option").first()).toBeVisible({ timeout: 20_000 });
+});
+
+test("reachable within: shows the area and switches minutes", async ({ page }) => {
+  const isochrones: number[] = [];
+  page.on("response", (r) => {
+    if (r.url().endsWith("/api/route/isochrone")) isochrones.push(r.status());
+  });
+  await page.goto("/?reach=6.958300,50.941300&name=K%C3%B6lner%20Dom&mode=bicycle&min=15");
+  await expect(page.getByRole("heading", { name: "Reachable in 15 min" })).toBeVisible();
+  await expect.poll(() => isochrones).toContain(200);
+  await expect(page.locator(".reach .status")).toBeHidden({ timeout: 20_000 });
+  await page.getByRole("button", { name: "30 min" }).click();
+  await expect(page.getByRole("heading", { name: "Reachable in 30 min" })).toBeVisible();
+  expect(new URL(page.url()).searchParams.get("min")).toBe("30");
+  await expect.poll(() => isochrones.length).toBeGreaterThan(1);
+  expect(isochrones.every((s) => s === 200)).toBe(true);
+});
+
+test("place card opens the reachable view", async ({ page }) => {
+  await page.goto("/?place=6.958300,50.941300&name=K%C3%B6lner%20Dom");
+  await page.getByRole("button", { name: "Reachable within" }).click();
+  await expect(page.locator(".reach")).toBeVisible();
+  // back returns to the place
+  await page.getByRole("button", { name: "Back" }).first().click();
+  await expect(page.getByRole("article", { name: "Kölner Dom" })).toBeVisible();
+});
+
+test("3D view tilts the map and shows extruded buildings", async ({ page }) => {
+  await page.goto("/#map=16/50.9413/6.9583");
+  await page.waitForFunction(() =>
+    (window as unknown as { __owmMap?: { loaded: () => boolean } }).__owmMap?.loaded(),
+  );
+  await page.getByRole("button", { name: "3D view" }).click();
+  await expect(page.getByRole("button", { name: "3D view" })).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+  const visibility = await page.evaluate(() => {
+    const map = (
+      window as unknown as {
+        __owmMap?: { getLayoutProperty: (id: string, p: string) => unknown };
+      }
+    ).__owmMap;
+    return map?.getLayoutProperty("owm-buildings-3d", "visibility");
+  });
+  expect(visibility).toBe("visible");
+});

@@ -855,9 +855,69 @@ h3 {
   font-size: 0.88em;
 }
 
-.route-option .badge {
+.route-option .route-badges {
   grid-column: 3;
   grid-row: 1;
+  display: flex;
+  gap: 4px;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+
+.badge.neutral {
+  background: var(--bg-muted);
+  color: var(--fg-muted);
+}
+
+.route-options .select-row {
+  align-items: center;
+  justify-content: space-between;
+}
+
+.route-options select,
+.route-options input[type="number"] {
+  font: inherit;
+  color: var(--fg);
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 4px 8px;
+}
+
+.truck-dimensions {
+  display: flex;
+  gap: 12px;
+}
+
+.truck-dimensions label {
+  flex-direction: column;
+  gap: 2px;
+}
+
+.truck-dimensions input[type="number"] {
+  width: 6em;
+}
+
+.maneuver-sign {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin: 2px 0;
+  font-size: 0.85em;
+}
+
+.maneuver-sign .exit-number {
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  padding: 0 5px;
+}
+
+.maneuver-sign .road-shield {
+  background: #1d4ed8;
+  color: #fff;
+  font-weight: 600;
+  border-radius: 4px;
+  padding: 0 5px;
 }
 
 .route-details {
@@ -1286,6 +1346,123 @@ h3 {
   font-size: 0.92em;
 }
 
+.nav-sign {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-top: 6px;
+  font-size: 0.9em;
+}
+
+.nav-sign .exit-number {
+  background: #fff;
+  color: #166534;
+  font-weight: 700;
+  border-radius: 4px;
+  padding: 1px 6px;
+}
+
+/* German/Dutch motorway shields are blue, other road numbers yellow-ish; one neutral style */
+.nav-sign .road-shield {
+  background: #1d4ed8;
+  color: #fff;
+  font-weight: 700;
+  border-radius: 4px;
+  padding: 1px 6px;
+  border: 1px solid rgb(255 255 255 / 0.6);
+}
+
+.nav-sign .toward {
+  opacity: 0.95;
+}
+
+.nav-lanes {
+  display: flex;
+  gap: 4px;
+  margin-top: 10px;
+  padding-top: 8px;
+  border-top: 1px solid rgb(255 255 255 / 0.25);
+}
+
+.nav-lanes .lane {
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 6px;
+  background: rgb(0 0 0 / 0.18);
+  opacity: 0.45;
+}
+
+.nav-lanes .lane.valid {
+  opacity: 1;
+  background: rgb(255 255 255 / 0.22);
+}
+
+.nav-speed {
+  position: absolute;
+  left: 12px;
+  bottom: calc(max(12px, env(safe-area-inset-bottom)) + 78px);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  pointer-events: none;
+}
+
+.speed-sign {
+  display: grid;
+  place-items: center;
+  width: 52px;
+  height: 52px;
+  border-radius: 50%;
+  background: #fff;
+  color: #111;
+  border: 6px solid #dc2626;
+  font-weight: 800;
+  font-size: 1.15em;
+  box-shadow: var(--shadow);
+}
+
+/* "end of all limits": white disc with black diagonal stripes */
+.speed-sign.none {
+  border: 2px solid #111;
+  background: repeating-linear-gradient(135deg, transparent 0 9px, #111 9px 11px), #fff;
+  background-clip: padding-box;
+}
+
+.speedometer {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  min-width: 52px;
+  height: 52px;
+  border-radius: 12px;
+  background: var(--bg-elevated);
+  color: var(--fg);
+  box-shadow: var(--shadow);
+  line-height: 1;
+}
+
+.speedometer strong {
+  font-size: 1.3em;
+}
+
+.speedometer small {
+  font-size: 0.65em;
+  color: var(--fg-muted);
+}
+
+.speedometer.over {
+  background: #dc2626;
+  color: #fff;
+}
+
+.speedometer.over small {
+  color: #fff;
+}
+
 .nav-footer {
   display: flex;
   align-items: center;
@@ -1441,4 +1618,26 @@ h3 {
   .nav-footer {
     margin: 10px;
   }
+}
+
+/* --- reachable within ------------------------------------------------------------ */
+
+.reach h2 {
+  margin: 4px 0 0;
+  font-size: 1.15em;
+}
+
+.reach .modes {
+  margin-top: 12px;
+}
+
+.reach-minutes {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+  margin: 12px 0 4px;
+}
+
+.reach .action.primary {
+  margin-top: 8px;
 }

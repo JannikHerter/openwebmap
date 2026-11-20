@@ -1,7 +1,7 @@
 import * as maplibregl from "maplibre-gl";
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { t } from "../lib/i18n.ts";
-import { useMap } from "../map/MapView.tsx";
+import { TILT_3D, useMap } from "../map/MapView.tsx";
 import { useAppState, useDispatch } from "../state.tsx";
 import { Icon } from "./Icon.tsx";
 
@@ -10,6 +10,17 @@ export function MapControls() {
   const { trafficVisible } = useAppState();
   const dispatch = useDispatch();
   const geolocate = useRef<maplibregl.GeolocateControl | null>(null);
+  const [tilted, setTilted] = useState(false);
+
+  useEffect(() => {
+    if (!map) return;
+    const update = () => setTilted(map.getPitch() > TILT_3D);
+    update();
+    map.on("pitchend", update);
+    return () => {
+      map.off("pitchend", update);
+    };
+  }, [map]);
 
   useEffect(() => {
     if (!map) return;
@@ -56,6 +67,23 @@ export function MapControls() {
         onClick={() => geolocate.current?.trigger()}
       >
         <Icon name="locate" />
+      </button>
+      <button
+        type="button"
+        className={`map-button${tilted ? " active" : ""}`}
+        title={t("view3d")}
+        aria-label={t("view3d")}
+        aria-pressed={tilted}
+        onClick={() =>
+          map?.easeTo({
+            pitch: tilted ? 0 : 60,
+            // buildings only exist from z14; zoom in when tilting from far out
+            ...(!tilted && map.getZoom() < 15 ? { zoom: 16 } : {}),
+            duration: 700,
+          })
+        }
+      >
+        <Icon name="cube" />
       </button>
       <button
         type="button"

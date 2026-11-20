@@ -5,6 +5,11 @@
 - Directions (car/bike/foot), alternatives, stops, avoid options, shareable URLs
 - Live traffic from Autobahn GmbH (DE) and NDW (NL: speeds, travel times, closures), used in routing
 - Browser turn-by-turn navigation with voice and rerouting
+- Navigation: speed limits + speedometer, lane guidance, exit signs (2026-11)
+- Route profiles: motorcycle, moped, truck with dimensions, bike types, wheelchair (2026-11)
+- Optimise stop order, "reachable within" (isochrones), 3D buildings (2026-11)
+
+Feature gap analysis and the next batches: [research/2026-11-feature-gap.md](research/2026-11-feature-gap.md)
 
 ## Next
 

@@ -3,10 +3,41 @@ import { locale } from "../lib/i18n.ts";
 
 export type TravelMode = "auto" | "bicycle" | "pedestrian";
 
+/** Vehicle for the "car" tab (motorised modes share live traffic). */
+export type Vehicle = "car" | "motorcycle" | "scooter" | "truck";
+/** Bike profile; mapped to Valhalla's bicycle_type + cycling_speed. */
+export type BikeType = "city" | "road" | "mountain" | "ebike";
+
 export interface RouteOptions {
   avoidTolls: boolean;
   avoidHighways: boolean;
   avoidFerries: boolean;
+  vehicle: Vehicle;
+  /** Truck dimensions (only used for vehicle "truck"). */
+  truckHeightM: number;
+  truckWeightT: number;
+  bikeType: BikeType;
+  wheelchair: boolean;
+}
+
+export const DEFAULT_ROUTE_OPTIONS: RouteOptions = {
+  avoidTolls: false,
+  avoidHighways: false,
+  avoidFerries: false,
+  vehicle: "car",
+  truckHeightM: 4,
+  truckWeightT: 18,
+  bikeType: "city",
+  wheelchair: false,
+};
+
+/** Exit sign of a maneuver ("Exit 16 · A 3 · Oberhausen / Frankfurt"). */
+export interface ManeuverSign {
+  exitNumber?: string;
+  branch: string[];
+  toward: string[];
+  /** Name of the junction/exit ("Kreuz Köln-Ost"). */
+  name?: string;
 }
 
 export interface Maneuver {
@@ -21,10 +52,13 @@ export interface Maneuver {
   beginShapeIndex: number;
   endShapeIndex: number;
   roundaboutExit?: number;
+  sign?: ManeuverSign;
 }
 
 export interface Route {
   id: string;
+  /** Valhalla costing the route was computed with (for follow-up requests). */
+  costing: string;
   shape: LngLat[];
   maneuvers: Maneuver[];
   lengthM: number;
@@ -52,6 +86,16 @@ interface ValhallaManeuver {
   begin_shape_index: number;
   end_shape_index: number;
   roundabout_exit_count?: number;
+  sign?: {
+    exit_number_elements?: SignElement[];
+    exit_branch_elements?: SignElement[];
+    exit_toward_elements?: SignElement[];
+    exit_name_elements?: SignElement[];
+  };
+}
+
+interface SignElement {
+  text: string;
 }
 
 interface ValhallaTrip {
@@ -80,7 +124,21 @@ export class RoutingError extends Error {
   }
 }
 
-function toRoute(trip: ValhallaTrip, id: string): Route {
+function toSign(sign: ValhallaManeuver["sign"]): ManeuverSign | undefined {
+  if (!sign) return undefined;
+  const texts = (els?: SignElement[]) => (els ?? []).map((e) => e.text).filter(Boolean);
+  const out: ManeuverSign = {
+    branch: texts(sign.exit_branch_elements).slice(0, 3),
+    toward: texts(sign.exit_toward_elements).slice(0, 3),
+  };
+  const exitNumber = texts(sign.exit_number_elements)[0];
+  if (exitNumber) out.exitNumber = exitNumber;
+  const name = texts(sign.exit_name_elements)[0];
+  if (name) out.name = name;
+  return out.exitNumber || out.name || out.branch.length || out.toward.length ? out : undefined;
+}
+
+function toRoute(trip: ValhallaTrip, id: string, costing: string): Route {
   const shape: LngLat[] = [];
   const maneuvers: Maneuver[] = [];
   for (const leg of trip.legs) {
@@ -105,6 +163,8 @@ function toRoute(trip: ValhallaTrip, id: string): Route {
       if (m.verbal_post_transition_instruction)
         maneuver.verbalPost = m.verbal_post_transition_instruction;
       if (m.roundabout_exit_count) maneuver.roundaboutExit = m.roundabout_exit_count;
+      const sign = toSign(m.sign);
+      if (sign) maneuver.sign = sign;
       maneuvers.push(maneuver);
     }
   }
@@ -122,6 +182,7 @@ function toRoute(trip: ValhallaTrip, id: string): Route {
 
   return {
     id,
+    costing,
     shape,
     maneuvers,
     lengthM: trip.summary.length * 1000,
@@ -133,22 +194,61 @@ function toRoute(trip: ValhallaTrip, id: string): Route {
   };
 }
 
-function costingOptions(mode: TravelMode, options: RouteOptions, live: boolean) {
+const VEHICLE_COSTING: Record<Vehicle, string> = {
+  car: "auto",
+  motorcycle: "motorcycle",
+  scooter: "motor_scooter",
+  truck: "truck",
+};
+
+/** Valhalla costing for a travel mode + profile. */
+export function costingFor(mode: TravelMode, options: RouteOptions): string {
+  if (mode === "auto") return VEHICLE_COSTING[options.vehicle] ?? "auto";
+  return mode;
+}
+
+/** Whether a costing is motorised (live traffic, speed limits, lanes). */
+export function isMotorised(costing: string): boolean {
+  return costing !== "bicycle" && costing !== "pedestrian";
+}
+
+// Valhalla bicycle types: Road 25 km/h, Hybrid ("city") 18, Cross 20, Mountain 16 by default
+const BIKE: Record<BikeType, Record<string, unknown>> = {
+  city: { bicycle_type: "Hybrid" },
+  road: { bicycle_type: "Road", use_roads: 0.6 },
+  mountain: { bicycle_type: "Mountain", avoid_bad_surfaces: 0 },
+  // pedelecs assist up to 25 km/h; hills matter much less
+  ebike: { bicycle_type: "Hybrid", cycling_speed: 22, use_hills: 0.8 },
+};
+
+/** Valhalla `costing_options` for a request (exported for isochrones and stop optimisation). */
+export function costingOptions(mode: TravelMode, options: RouteOptions, live: boolean) {
+  // Older history entries may lack newer options
+  const o = { ...DEFAULT_ROUTE_OPTIONS, ...options };
+  const ferry = o.avoidFerries ? 0 : 0.5;
   if (mode === "auto") {
-    return {
-      auto: {
-        use_tolls: options.avoidTolls ? 0 : 0.5,
-        use_highways: options.avoidHighways ? 0 : 1,
-        use_ferry: options.avoidFerries ? 0 : 0.5,
-        // "current" = live traffic written by the traffic service into Valhalla
-        speed_types: live
-          ? ["freeflow", "constrained", "predicted", "current"]
-          : ["freeflow", "constrained", "predicted"],
-      },
+    const costing = costingFor(mode, o);
+    const vehicle: Record<string, unknown> = {
+      use_tolls: o.avoidTolls ? 0 : 0.5,
+      use_highways: o.avoidHighways ? 0 : 1,
+      use_ferry: ferry,
+      // "current" = live traffic written by the traffic service into Valhalla
+      speed_types: live
+        ? ["freeflow", "constrained", "predicted", "current"]
+        : ["freeflow", "constrained", "predicted"],
     };
+    if (o.vehicle === "truck") {
+      vehicle.height = clamp(o.truckHeightM, 1.5, 5);
+      vehicle.weight = clamp(o.truckWeightT, 2, 60);
+    }
+    return { [costing]: vehicle };
   }
-  if (mode === "bicycle") return { bicycle: { use_ferry: options.avoidFerries ? 0 : 0.5 } };
-  return { pedestrian: { use_ferry: options.avoidFerries ? 0 : 0.5 } };
+  if (mode === "bicycle") return { bicycle: { use_ferry: ferry, ...(BIKE[o.bikeType] ?? {}) } };
+  return { pedestrian: { use_ferry: ferry, ...(o.wheelchair ? { type: "wheelchair" } : {}) } };
+}
+
+function clamp(value: number, min: number, max: number): number {
+  return Number.isFinite(value) ? Math.min(max, Math.max(min, value)) : min;
 }
 
 async function request(
@@ -165,7 +265,7 @@ async function request(
       lat,
       type: i === 0 || i === waypoints.length - 1 ? "break" : "through",
     })),
-    costing: mode,
+    costing: costingFor(mode, options),
     costing_options: costingOptions(mode, options, live),
     directions_options: { units: "kilometers", language: locale },
     // Only supported for routes without intermediate stops
@@ -208,12 +308,13 @@ export async function fetchRoutes(
   const trips = [live.trip, ...(live.alternates ?? []).map((a) => a.trip)].filter(
     (t): t is ValhallaTrip => !!t,
   );
-  const routes = trips.map((trip, i) => toRoute(trip, `r${i}`));
+  const costing = costingFor(mode, options);
+  const routes = trips.map((trip, i) => toRoute(trip, `r${i}`, costing));
   const first = routes[0];
   if (first && baseline?.trip) {
     // Baseline route may differ; we only compare total times of the best routes.
     first.baselineTimeS = baseline.trip.summary.time;
-    first.baselineShape = toRoute(baseline.trip, "baseline").shape;
+    first.baselineShape = toRoute(baseline.trip, "baseline", costing).shape;
   }
   // Better "via" labels from the actual roads (best effort, falls back to maneuver names)
   await Promise.all(
@@ -223,7 +324,7 @@ export async function fetchRoutes(
       // trace_attributes is limited to 200 km (service_limits.trace); keep maneuver labels
       if (route.lengthM > 195_000) return;
       try {
-        const via = await roadsAlong(trip.legs[0].shape, mode, signal);
+        const via = await roadsAlong(trip.legs[0].shape, costing, signal);
         if (via.length) route.via = via;
       } catch {
         // keep maneuver-based labels
@@ -252,14 +353,14 @@ export function pickVia(lengthByName: Map<string, number>, total: number): strin
  * Maneuver street names are not enough: Valhalla folds long "stay on" stretches into one
  * maneuver named after the street where it begins (e.g. "K 4" for 26 km of A 57).
  */
-async function roadsAlong(encodedShape: string, mode: TravelMode, signal?: AbortSignal) {
+async function roadsAlong(encodedShape: string, costing: string, signal?: AbortSignal) {
   const res = await fetch("/api/route/trace_attributes", {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify({
       encoded_polyline: encodedShape,
       shape_match: "edge_walk",
-      costing: mode,
+      costing,
       filters: { attributes: ["edge.names", "edge.length"], action: "include" },
     }),
     ...(signal ? { signal } : {}),
@@ -302,4 +403,39 @@ export async function fetchModeDurations(
     if (time !== undefined) out[m] = time;
   });
   return out;
+}
+
+/**
+ * Best order of the intermediate stops (start and destination stay fixed), via Valhalla's
+ * optimized_route. Returns the waypoint indices in the new order.
+ */
+export async function optimizeStopOrder(
+  waypoints: LngLat[],
+  mode: TravelMode,
+  options: RouteOptions,
+  signal?: AbortSignal,
+): Promise<number[]> {
+  const res = await fetch("/api/route/optimized_route", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({
+      locations: waypoints.map(([lon, lat]) => ({ lon, lat })),
+      costing: costingFor(mode, options),
+      costing_options: costingOptions(mode, options, true),
+    }),
+    ...(signal ? { signal } : {}),
+  });
+  const data = (await res.json().catch(() => ({}))) as {
+    trip?: { locations?: Array<{ original_index?: number }> };
+  };
+  const order = (data.trip?.locations ?? []).map((l) => l.original_index);
+  if (
+    !res.ok ||
+    order.length !== waypoints.length ||
+    order.some((i) => i === undefined) ||
+    new Set(order).size !== waypoints.length
+  ) {
+    throw new RoutingError(`optimisation failed: HTTP ${res.status}`, false);
+  }
+  return order as number[];
 }

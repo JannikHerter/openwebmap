@@ -16,6 +16,7 @@ import { MapView } from "./map/MapView.tsx";
 import { Markers } from "./map/Markers.tsx";
 import { Navigation } from "./nav/Navigation.tsx";
 import { PlaceCard } from "./place/PlaceCard.tsx";
+import { ReachPanel } from "./reach/ReachPanel.tsx";
 import { PlaceInput } from "./search/PlaceInput.tsx";
 import type { Place } from "./search/photon.ts";
 import { type AppState, initialState, useAppState, useDispatch } from "./state.tsx";
@@ -97,10 +98,12 @@ function SearchBar() {
               aria-label={t("back")}
               title={t("back")}
               onClick={() =>
-                // nearby view opened from a place: back goes to that place
+                // nearby/reach view opened from a place: back goes to that place
                 view === "category" && anchor
                   ? dispatch({ type: "showPlace", place: anchor })
-                  : dispatch({ type: "home" })
+                  : view === "reach" && place
+                    ? dispatch({ type: "showPlace", place })
+                    : dispatch({ type: "home" })
               }
             >
               <Icon name="back" />
@@ -210,6 +213,8 @@ function Panel() {
   const body =
     view === "place" && place ? (
       <PlaceCard place={place} />
+    ) : view === "reach" ? (
+      <ReachPanel />
     ) : view === "category" ? (
       <CategoryPanel />
     ) : view === "traffic" ? (

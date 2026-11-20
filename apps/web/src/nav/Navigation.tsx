@@ -1,7 +1,13 @@
 import * as maplibregl from "maplibre-gl";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { isArrival, maneuverIcon } from "../directions/maneuvers.ts";
-import type { Route } from "../directions/valhalla.ts";
+import {
+  fetchRouteDetails,
+  laneIcon,
+  type RouteDetails,
+  speedLimitAt,
+} from "../directions/routeDetails.ts";
+import { isMotorised, type ManeuverSign, type Route } from "../directions/valhalla.ts";
 import { formatDistance, formatDuration, formatTime } from "../lib/format.ts";
 import { bearingDeg, cumulative, type LngLat, pointAlong, snapToLine } from "../lib/geo.ts";
 import { locale, t } from "../lib/i18n.ts";
@@ -103,6 +109,67 @@ function useWakeLock() {
   }, []);
 }
 
+/** Speed limits + lanes for the route being navigated (motorised modes only). */
+function useRouteDetails(route: Route | undefined): RouteDetails | undefined {
+  const [details, setDetails] = useState<RouteDetails | undefined>();
+  useEffect(() => {
+    setDetails(undefined);
+    if (!route || !isMotorised(route.costing)) return;
+    const controller = new AbortController();
+    fetchRouteDetails(route, controller.signal)
+      .then(setDetails)
+      .catch(() => {});
+    return () => controller.abort();
+  }, [route]);
+  return details;
+}
+
+/** "Exit 16 · A 3 A 4 · Oberhausen / Frankfurt" under the instruction. */
+function SignLine({ sign }: { sign: ManeuverSign }) {
+  return (
+    <div className="nav-sign">
+      {sign.exitNumber ? (
+        <span className="exit-number">{t("exitNumber", { n: sign.exitNumber })}</span>
+      ) : null}
+      {sign.branch.map((b) => (
+        <span key={b} className="road-shield">
+          {b}
+        </span>
+      ))}
+      {sign.toward.length ? <span className="toward">{sign.toward.join(" / ")}</span> : null}
+    </div>
+  );
+}
+
+/** Round speed-limit sign + current speed (red when clearly above the limit). */
+function SpeedDisplay({ limit, speedMps }: { limit?: number | "none"; speedMps?: number }) {
+  const kmh = speedMps !== undefined && speedMps >= 0 ? Math.round(speedMps * 3.6) : undefined;
+  const over = typeof limit === "number" && kmh !== undefined && kmh > limit * 1.05 + 2;
+  if (limit === undefined && kmh === undefined) return null;
+  return (
+    <div className="nav-speed">
+      {limit === "none" ? (
+        <span className="speed-sign none" role="img" aria-label={t("noSpeedLimit")} />
+      ) : limit !== undefined ? (
+        <span
+          className="speed-sign"
+          role="img"
+          aria-label={t("speedLimit", { speed: limit })}
+          title={t("speedLimit", { speed: limit })}
+        >
+          {limit}
+        </span>
+      ) : null}
+      {kmh !== undefined ? (
+        <span className={`speedometer${over ? " over" : ""}`} title={t("currentSpeed")}>
+          <strong>{kmh}</strong>
+          <small>km/h</small>
+        </span>
+      ) : null}
+    </div>
+  );
+}
+
 export function Navigation() {
   const map = useMap();
   const { routes, selectedRoute, waypoints, routeStatus } = useAppState();
@@ -120,6 +187,7 @@ export function Navigation() {
   const marker = useRef<maplibregl.Marker | null>(null);
   const cum = useMemo(() => (route ? cumulative(route.shape) : []), [route]);
   const total = cum[cum.length - 1] ?? 0;
+  const details = useRouteDetails(route);
 
   useWakeLock();
   useGeolocation(!simulate, setFix);
@@ -249,6 +317,12 @@ export function Navigation() {
 
   const next = progress?.next;
   const destination = waypoints[waypoints.length - 1];
+  const limit =
+    details && progress ? speedLimitAt(details.speedLimits, progress.snap.alongM) : undefined;
+  const lanes =
+    details && progress && progress.distanceToNext < 2000
+      ? details.lanes.get(progress.nextIndex)
+      : undefined;
 
   return (
     <section className="navigation" aria-label={t("start")}>
@@ -269,11 +343,25 @@ export function Navigation() {
             <div>
               <div className="nav-distance">{formatDistance(progress?.distanceToNext ?? 0)}</div>
               <div className="nav-main">{next.instruction}</div>
+              {next.sign ? <SignLine sign={next.sign} /> : null}
             </div>
           </div>
         ) : (
           <div className="nav-instruction">{t("routing")}</div>
         )}
+        {lanes && !arrived ? (
+          <div className="nav-lanes" role="img" aria-label={t("lanes")}>
+            {lanes.map((lane, i) => (
+              <span
+                // biome-ignore lint/suspicious/noArrayIndexKey: lanes are positional
+                key={i}
+                className={`lane${lane.valid ? " valid" : ""}`}
+              >
+                <Icon name={laneIcon(lane)} size={22} />
+              </span>
+            ))}
+          </div>
+        ) : null}
         {progress?.after &&
         !arrived &&
         !isArrival(next?.type ?? 0) &&
@@ -283,6 +371,8 @@ export function Navigation() {
           </div>
         ) : null}
       </div>
+
+      {!arrived ? <SpeedDisplay limit={limit} speedMps={fix?.speedMps} /> : null}
 
       <div className="nav-footer">
         {progress ? (

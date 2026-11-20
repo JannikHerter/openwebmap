@@ -1,5 +1,11 @@
 import { createContext, type Dispatch, type ReactNode, useContext, useReducer } from "react";
-import type { Route, RouteOptions, TravelMode } from "./directions/valhalla.ts";
+import {
+  DEFAULT_ROUTE_OPTIONS,
+  type Route,
+  type RouteOptions,
+  type TravelMode,
+} from "./directions/valhalla.ts";
+import { readStored, writeStored } from "./lib/storage.ts";
 import type { Place } from "./search/photon.ts";
 
 export type CategoryId =
@@ -19,6 +25,7 @@ export type View =
   | "category"
   | "traffic"
   | "settings"
+  | "reach"
   | "navigating";
 
 export type RouteStatus = "idle" | "loading" | "ready" | "no-route" | "error";
@@ -47,7 +54,11 @@ export interface AppState {
    */
   plannedWaypoints?: Array<Place | null>;
   trafficVisible: boolean;
+  /** "Reachable within" view: travel time in minutes (around `place`, by `mode`). */
+  reachMinutes: number;
 }
+
+export const REACH_MINUTES = [10, 15, 30, 60] as const;
 
 export type Action =
   | { type: "home" }
@@ -63,6 +74,10 @@ export type Action =
   | { type: "addWaypoint" }
   | { type: "removeWaypoint"; index: number }
   | { type: "swapWaypoints" }
+  /** Replace all waypoints at once (e.g. after optimising the stop order). */
+  | { type: "setWaypoints"; waypoints: Array<Place | null> }
+  | { type: "showReach"; place: Place }
+  | { type: "setReachMinutes"; minutes: number }
   | { type: "setMode"; mode: TravelMode }
   | { type: "setOptions"; options: Partial<RouteOptions> }
   | { type: "routesLoading" }
@@ -75,12 +90,20 @@ export type Action =
   | { type: "setTrafficVisible"; visible: boolean }
   | { type: "restore"; snapshot: import("./lib/url.ts").HistorySnapshot };
 
+const OPTIONS_KEY = "route-options";
+
+/** Route options (vehicle, bike type, avoid …) are remembered on this device. */
+export function storeRouteOptions(options: RouteOptions): void {
+  writeStored(OPTIONS_KEY, options);
+}
+
 export const initialState: AppState = {
   view: "home",
   waypoints: [null, null],
   categories: [],
   mode: "auto",
-  options: { avoidTolls: false, avoidHighways: false, avoidFerries: false },
+  options: { ...DEFAULT_ROUTE_OPTIONS, ...readStored<Partial<RouteOptions>>(OPTIONS_KEY, {}) },
+  reachMinutes: 15,
   routes: [],
   selectedRoute: 0,
   routeStatus: "idle",
@@ -152,6 +175,12 @@ export function reducer(state: AppState, action: Action): AppState {
     }
     case "swapWaypoints":
       return { ...clearRoutes(state), waypoints: [...state.waypoints].reverse() };
+    case "setWaypoints":
+      return { ...clearRoutes(state), waypoints: action.waypoints };
+    case "showReach":
+      return { ...state, view: "reach", place: action.place };
+    case "setReachMinutes":
+      return { ...state, reachMinutes: action.minutes };
     case "setMode":
       return { ...clearRoutes(state), mode: action.mode };
     case "setOptions":
@@ -201,7 +230,8 @@ export function reducer(state: AppState, action: Action): AppState {
         view: action.snapshot.view,
         waypoints: action.snapshot.waypoints,
         mode: action.snapshot.mode,
-        options: action.snapshot.options,
+        options: { ...DEFAULT_ROUTE_OPTIONS, ...action.snapshot.options },
+        reachMinutes: action.snapshot.reachMinutes ?? rest.reachMinutes,
       };
       if (action.snapshot.place) next.place = action.snapshot.place;
       next.categories = action.snapshot.categories ?? [];

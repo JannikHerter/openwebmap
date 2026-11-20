@@ -7,6 +7,34 @@ export const LABELS_START_LAYER = "roads_labels_minor";
 
 export const BASEMAP_SOURCE = "protomaps";
 
+/** 3D buildings; shown only while the map is tilted (see MapView). */
+export const BUILDINGS_3D_LAYER = "owm-buildings-3d";
+
+function buildings3d(dark: boolean): LayerSpecification {
+  return {
+    id: BUILDINGS_3D_LAYER,
+    type: "fill-extrusion",
+    source: BASEMAP_SOURCE,
+    "source-layer": "buildings",
+    minzoom: 14,
+    filter: ["in", ["get", "kind"], ["literal", ["building", "building_part"]]],
+    layout: { visibility: "none" },
+    paint: {
+      "fill-extrusion-color": dark ? "#2b3038" : "#d6d3cd",
+      // OSM height / building:levels via Protomaps; unknown buildings get a plausible 8 m
+      // outlines that have building:parts are drawn flat (see buildings3d.ts)
+      "fill-extrusion-height": [
+        "case",
+        ["boolean", ["feature-state", "hasParts"], false],
+        0,
+        ["coalesce", ["get", "height"], 8],
+      ],
+      "fill-extrusion-base": ["coalesce", ["get", "min_height"], 0],
+      "fill-extrusion-opacity": 0.85,
+    },
+  };
+}
+
 export function buildStyle(dark: boolean): StyleSpecification {
   const origin = window.location.origin;
   return {
@@ -21,8 +49,19 @@ export function buildStyle(dark: boolean): StyleSpecification {
           '<a href="https://protomaps.com" target="_blank" rel="noopener">Protomaps</a> © <a href="https://openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a>',
       },
     },
-    layers: layers(BASEMAP_SOURCE, namedFlavor(dark ? "dark" : "light"), { lang: language }),
+    layers: withBuildings3d(
+      layers(BASEMAP_SOURCE, namedFlavor(dark ? "dark" : "light"), { lang: language }),
+      dark,
+    ),
   };
+}
+
+/** Extruded buildings above roads and below all labels (and below our overlays). */
+function withBuildings3d(base: LayerSpecification[], dark: boolean): LayerSpecification[] {
+  const labels = base.findIndex((l) => l.id === LABELS_START_LAYER);
+  const out = [...base];
+  out.splice(labels >= 0 ? labels : out.length, 0, buildings3d(dark));
+  return out;
 }
 
 /**

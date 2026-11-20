@@ -1,0 +1,159 @@
+import type { FeatureCollection } from "geojson";
+import type { GeoJSONSource } from "maplibre-gl";
+import { useEffect, useState } from "react";
+import { t } from "../lib/i18n.ts";
+import { useMap } from "../map/MapView.tsx";
+import { LABELS_START_LAYER } from "../map/style.ts";
+import { REACH_MINUTES, useAppState, useDispatch } from "../state.tsx";
+import { Icon } from "../ui/Icon.tsx";
+import { mapPadding } from "../ui/layout.ts";
+import { fetchIsochrone } from "./isochrone.ts";
+
+const SOURCE = "owm-reach";
+const EMPTY: FeatureCollection = { type: "FeatureCollection", features: [] };
+
+const MODES = [
+  { mode: "auto", icon: "car", label: "car" },
+  { mode: "bicycle", icon: "bike", label: "bike" },
+  { mode: "pedestrian", icon: "walk", label: "walk" },
+] as const;
+
+/** Draws the reachable area; removed again when the view is left. */
+function useReachLayer(data: FeatureCollection | undefined) {
+  const map = useMap();
+  useEffect(() => {
+    if (!map) return;
+    if (!map.getSource(SOURCE)) {
+      const before = map.getLayer(LABELS_START_LAYER) ? LABELS_START_LAYER : undefined;
+      const metadata = { "owm:below-labels": true };
+      map.addSource(SOURCE, { type: "geojson", data: EMPTY });
+      map.addLayer(
+        {
+          id: "owm-reach-fill",
+          type: "fill",
+          source: SOURCE,
+          metadata,
+          paint: { "fill-color": "#16a34a", "fill-opacity": 0.18 },
+        },
+        before,
+      );
+      map.addLayer(
+        {
+          id: "owm-reach-line",
+          type: "line",
+          source: SOURCE,
+          metadata,
+          paint: { "line-color": "#15803d", "line-width": 2, "line-opacity": 0.8 },
+        },
+        before,
+      );
+    }
+    return () => {
+      for (const id of ["owm-reach-line", "owm-reach-fill"])
+        if (map.getLayer(id)) map.removeLayer(id);
+      if (map.getSource(SOURCE)) map.removeSource(SOURCE);
+    };
+  }, [map]);
+
+  useEffect(() => {
+    if (!map) return;
+    (map.getSource(SOURCE) as GeoJSONSource | undefined)?.setData(data ?? EMPTY);
+    const bbox = data && bboxOfCollection(data);
+    if (bbox) map.fitBounds(bbox, { padding: mapPadding(), duration: 600, maxZoom: 15 });
+  }, [map, data]);
+}
+
+function bboxOfCollection(fc: FeatureCollection): [number, number, number, number] | undefined {
+  let minX = Infinity;
+  let minY = Infinity;
+  let maxX = -Infinity;
+  let maxY = -Infinity;
+  const visit = (c: unknown): void => {
+    if (Array.isArray(c) && typeof c[0] === "number" && typeof c[1] === "number") {
+      minX = Math.min(minX, c[0]);
+      maxX = Math.max(maxX, c[0]);
+      minY = Math.min(minY, c[1]);
+      maxY = Math.max(maxY, c[1]);
+    } else if (Array.isArray(c)) {
+      for (const x of c) visit(x);
+    }
+  };
+  for (const f of fc.features)
+    if (f.geometry && "coordinates" in f.geometry) visit(f.geometry.coordinates);
+  return Number.isFinite(minX) ? [minX, minY, maxX, maxY] : undefined;
+}
+
+/** "Reachable within 15 min by bike" around a place. */
+export function ReachPanel() {
+  const { place, mode, options, reachMinutes } = useAppState();
+  const dispatch = useDispatch();
+  const [data, setData] = useState<FeatureCollection | undefined>();
+  const [status, setStatus] = useState<"loading" | "ready" | "error">("loading");
+  useReachLayer(data);
+
+  const key = JSON.stringify([place?.lngLat, mode, options, reachMinutes]);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: `key` captures the inputs
+  useEffect(() => {
+    if (!place) return;
+    const controller = new AbortController();
+    setStatus("loading");
+    fetchIsochrone(place.lngLat, reachMinutes, mode, options, controller.signal)
+      .then((fc) => {
+        setData(fc);
+        setStatus("ready");
+      })
+      .catch((err: unknown) => {
+        if ((err as Error).name === "AbortError") return;
+        setData(undefined);
+        setStatus("error");
+      });
+    return () => controller.abort();
+  }, [key]);
+
+  if (!place) return null;
+  return (
+    <section className="reach" aria-label={t("reachable")}>
+      <h2>{t("reachTitle", { min: reachMinutes })}</h2>
+      <p className="muted">{place.isPin ? t("droppedPin") : place.name}</p>
+      <div className="modes" role="tablist">
+        {MODES.map((m) => (
+          <button
+            key={m.mode}
+            type="button"
+            role="tab"
+            aria-selected={mode === m.mode}
+            className={mode === m.mode ? "mode active" : "mode"}
+            onClick={() => dispatch({ type: "setMode", mode: m.mode })}
+          >
+            <Icon name={m.icon} />
+            <span>{t(m.label)}</span>
+          </button>
+        ))}
+      </div>
+      <div className="chips reach-minutes">
+        {REACH_MINUTES.map((min) => (
+          <button
+            key={min}
+            type="button"
+            aria-pressed={reachMinutes === min}
+            className={`chip-button${reachMinutes === min ? " active" : ""}`}
+            onClick={() => dispatch({ type: "setReachMinutes", minutes: min })}
+          >
+            {t("minutesShort", { n: min })}
+          </button>
+        ))}
+      </div>
+      {status === "loading" ? <p className="status">{t("reachLoading")}</p> : null}
+      {status === "error" ? <p className="status error">{t("reachError")}</p> : null}
+      <p className="hint">{t("reachHint")}</p>
+      <button
+        type="button"
+        className="action primary"
+        onClick={() => dispatch({ type: "openDirections", to: place })}
+      >
+        <Icon name="directions" />
+        <span>{t("directions")}</span>
+      </button>
+    </section>
+  );
+}

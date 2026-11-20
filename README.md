@@ -8,12 +8,17 @@ An open-source, web-first alternative to Google Maps — built on OpenStreetMap,
 - **Map** — fast vector map (light/dark), self-hosted tiles, no tracking.
 - **Search** — addresses and places with autocomplete, categories ("cafés nearby"),
   place details with opening hours ("open now · closes 18:00"), phone, website.
-- **Directions** — car, bike and walking; alternative routes; stops; avoid tolls,
-  motorways or ferries; drag waypoints on the map; shareable links.
+- **Directions** — car, motorcycle, moped, truck (height/weight), bike (city, road, mountain,
+  e-bike) and walking (incl. wheelchair-accessible routes); alternative routes; stops with
+  "optimise stop order"; avoid tolls, motorways or ferries; drag waypoints on the map;
+  shareable links.
+- **Reachable within** — the area you can reach from a place in 10–60 min, per mode.
 - **Live traffic** — closures, roadworks, jams and measured speeds from road authorities,
   shown on the map *and used by the router*. Every report shows where it came from and how
   old it is.
-- **Navigation** — turn-by-turn in the browser with voice prompts and automatic rerouting.
+- **Navigation** — turn-by-turn in the browser with voice prompts, automatic rerouting,
+  speed limit and speedometer, lane guidance and exit signs.
+- **3D** — tilt the map for 3D buildings (OSM heights and building parts).
 - **Private by design** — no account; saved places and history stay in your browser.
 
 Current coverage: 🇩🇪 Germany, 🇳🇱 the Netherlands, 🇧🇪 Belgium and 🇱🇺 Luxembourg (map, search,

@@ -144,6 +144,14 @@ export function PlaceCard({ place }: { place: Place }) {
           <Icon name="share" />
           <span>{copied ? t("linkCopied") : t("share")}</span>
         </button>
+        <button
+          type="button"
+          className="action"
+          onClick={() => dispatch({ type: "showReach", place })}
+        >
+          <Icon name="reach" />
+          <span>{t("reachable")}</span>
+        </button>
       </div>
 
       {media?.description ? (

@@ -7,7 +7,18 @@ import workerUrl from "maplibre-gl/dist/maplibre-gl-worker.mjs?url";
 import { Protocol } from "pmtiles";
 import { createContext, type ReactNode, useContext, useEffect, useRef, useState } from "react";
 import { REGION_BOUNDS } from "../config.ts";
-import { buildStyle, carryOverOverlays } from "./style.ts";
+import { hideOutlinesWithParts } from "./buildings3d.ts";
+import { BUILDINGS_3D_LAYER, buildStyle, carryOverOverlays } from "./style.ts";
+
+/** Tilted = 3D: extruded buildings are only drawn when the map is pitched. */
+export const TILT_3D = 10;
+
+function syncBuildings3d(map: MapLibreMap) {
+  if (!map.getLayer(BUILDINGS_3D_LAYER)) return;
+  const want = map.getPitch() > TILT_3D ? "visible" : "none";
+  if (map.getLayoutProperty(BUILDINGS_3D_LAYER, "visibility") !== want)
+    map.setLayoutProperty(BUILDINGS_3D_LAYER, "visibility", want);
+}
 
 const MapContext = createContext<MapLibreMap | null>(null);
 
@@ -88,6 +99,11 @@ export function MapView({ children }: { children?: ReactNode }) {
     currentInstance = instance;
     instance.addControl(new maplibregl.ScaleControl({ unit: "metric" }), "bottom-left");
     instance.once("load", () => setMap(instance));
+    const onPitch = () => syncBuildings3d(instance);
+    instance.on("pitch", onPitch);
+    // the style swap (light/dark) recreates the layer hidden
+    instance.on("styledata", onPitch);
+    instance.on("idle", () => hideOutlinesWithParts(instance));
     // debugging/e2e aid in development only
     if (import.meta.env.DEV) (window as unknown as { __owmMap?: MapLibreMap }).__owmMap = instance;
 

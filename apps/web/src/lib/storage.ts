@@ -4,7 +4,7 @@ import { useCallback, useEffect, useState } from "react";
  * Per-device persistence in localStorage. OpenWebMap has no accounts: saved places and
  * history never leave the browser.
  */
-function read<T>(key: string, fallback: T): T {
+export function readStored<T>(key: string, fallback: T): T {
   try {
     const raw = localStorage.getItem(`owm:${key}`);
     return raw ? (JSON.parse(raw) as T) : fallback;
@@ -13,7 +13,7 @@ function read<T>(key: string, fallback: T): T {
   }
 }
 
-function write<T>(key: string, value: T): void {
+export function writeStored<T>(key: string, value: T): void {
   try {
     localStorage.setItem(`owm:${key}`, JSON.stringify(value));
     window.dispatchEvent(new CustomEvent("owm-storage", { detail: key }));
@@ -23,12 +23,12 @@ function write<T>(key: string, value: T): void {
 }
 
 export function useStored<T>(key: string, fallback: T): [T, (value: T | ((prev: T) => T)) => void] {
-  const [value, setValue] = useState<T>(() => read(key, fallback));
+  const [value, setValue] = useState<T>(() => readStored(key, fallback));
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: fallback is a default value, only the key matters
   useEffect(() => {
     const onChange = (e: Event) => {
-      if ((e as CustomEvent<string>).detail === key) setValue(read(key, fallback));
+      if ((e as CustomEvent<string>).detail === key) setValue(readStored(key, fallback));
     };
     window.addEventListener("owm-storage", onChange);
     return () => window.removeEventListener("owm-storage", onChange);
@@ -38,8 +38,8 @@ export function useStored<T>(key: string, fallback: T): [T, (value: T | ((prev: 
   const update = useCallback(
     (next: T | ((prev: T) => T)) => {
       const resolved =
-        typeof next === "function" ? (next as (prev: T) => T)(read(key, fallback)) : next;
-      write(key, resolved);
+        typeof next === "function" ? (next as (prev: T) => T)(readStored(key, fallback)) : next;
+      writeStored(key, resolved);
       setValue(resolved);
     },
     [key],

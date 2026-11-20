@@ -1,6 +1,6 @@
 import { useEffect } from "react";
 import type { LngLat } from "../lib/geo.ts";
-import { useAppState, useDispatch } from "../state.tsx";
+import { storeRouteOptions, useAppState, useDispatch } from "../state.tsx";
 import { fetchRoutes, RoutingError } from "./valhalla.ts";
 
 /** Fetches routes whenever waypoints, mode or options change. Renders nothing. */
@@ -11,6 +11,9 @@ export function RouteController() {
   const points = waypoints.filter((w) => w !== null).map((w) => w.lngLat);
   const complete = waypoints.every((w) => w !== null) && points.length >= 2;
   const key = JSON.stringify([points, mode, options]);
+
+  // remember vehicle, bike type, avoid options … on this device
+  useEffect(() => storeRouteOptions(options), [options]);
 
   useEffect(() => {
     if (!active || !complete) return;

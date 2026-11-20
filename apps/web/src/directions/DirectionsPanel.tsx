@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { formatDistance, formatDuration, formatTime } from "../lib/format.ts";
-import { t } from "../lib/i18n.ts";
+import { type MessageKey, t } from "../lib/i18n.ts";
 import { useStored } from "../lib/storage.ts";
 import { PlaceInput } from "../search/PlaceInput.tsx";
 import type { Place } from "../search/photon.ts";
@@ -8,7 +8,177 @@ import { useAppState, useDispatch } from "../state.tsx";
 import { useRouteIncidents } from "../traffic/useRouteIncidents.ts";
 import { Icon } from "../ui/Icon.tsx";
 import { maneuverIcon } from "./maneuvers.ts";
-import { fetchModeDurations, type Route, type RouteOptions, type TravelMode } from "./valhalla.ts";
+import {
+  type BikeType,
+  fetchModeDurations,
+  optimizeStopOrder,
+  type Route,
+  type RouteOptions,
+  type TravelMode,
+  type Vehicle,
+} from "./valhalla.ts";
+
+const VEHICLES: Array<{ id: Vehicle; label: MessageKey }> = [
+  { id: "car", label: "vehicleCar" },
+  { id: "motorcycle", label: "vehicleMotorcycle" },
+  { id: "scooter", label: "vehicleScooter" },
+  { id: "truck", label: "vehicleTruck" },
+];
+
+const BIKES: Array<{ id: BikeType; label: MessageKey }> = [
+  { id: "city", label: "bikeCity" },
+  { id: "road", label: "bikeRoad" },
+  { id: "mountain", label: "bikeMountain" },
+  { id: "ebike", label: "bikeEbike" },
+];
+
+/** Short description of the active profile for the collapsed options ("E-bike"). */
+function profileLabel(mode: TravelMode, options: RouteOptions): string | undefined {
+  if (mode === "auto" && options.vehicle !== "car")
+    return t(VEHICLES.find((v) => v.id === options.vehicle)?.label ?? "vehicleCar");
+  if (mode === "bicycle" && options.bikeType !== "city")
+    return t(BIKES.find((b) => b.id === options.bikeType)?.label ?? "bikeCity");
+  if (mode === "pedestrian" && options.wheelchair) return t("wheelchairRoute");
+  return undefined;
+}
+
+function RouteOptionsForm({ mode, options }: { mode: TravelMode; options: RouteOptions }) {
+  const dispatch = useDispatch();
+  const set = (o: Partial<RouteOptions>) => dispatch({ type: "setOptions", options: o });
+  const avoid: Array<"avoidTolls" | "avoidHighways" | "avoidFerries"> =
+    mode !== "auto"
+      ? ["avoidFerries"]
+      : options.vehicle === "scooter"
+        ? ["avoidTolls", "avoidFerries"]
+        : ["avoidTolls", "avoidHighways", "avoidFerries"];
+  const profile = profileLabel(mode, options);
+  return (
+    <details className="route-options">
+      <summary>
+        {t("options")}
+        {profile ? <span className="muted"> · {profile}</span> : null}
+      </summary>
+      {mode === "auto" ? (
+        <label className="select-row">
+          {t("vehicle")}
+          <select
+            value={options.vehicle}
+            onChange={(e) => set({ vehicle: e.target.value as Vehicle })}
+          >
+            {VEHICLES.map((v) => (
+              <option key={v.id} value={v.id}>
+                {t(v.label)}
+              </option>
+            ))}
+          </select>
+        </label>
+      ) : null}
+      {mode === "auto" && options.vehicle === "truck" ? (
+        <div className="truck-dimensions">
+          <label>
+            {t("truckHeight")}
+            <input
+              type="number"
+              inputMode="decimal"
+              min={1.5}
+              max={5}
+              step={0.1}
+              value={options.truckHeightM}
+              onChange={(e) => {
+                const v = Number(e.target.value);
+                if (Number.isFinite(v) && v > 0) set({ truckHeightM: v });
+              }}
+            />
+          </label>
+          <label>
+            {t("truckWeight")}
+            <input
+              type="number"
+              inputMode="decimal"
+              min={2}
+              max={60}
+              step={0.5}
+              value={options.truckWeightT}
+              onChange={(e) => {
+                const v = Number(e.target.value);
+                if (Number.isFinite(v) && v > 0) set({ truckWeightT: v });
+              }}
+            />
+          </label>
+        </div>
+      ) : null}
+      {mode === "bicycle" ? (
+        <label className="select-row">
+          {t("bikeType")}
+          <select
+            value={options.bikeType}
+            onChange={(e) => set({ bikeType: e.target.value as BikeType })}
+          >
+            {BIKES.map((b) => (
+              <option key={b.id} value={b.id}>
+                {t(b.label)}
+              </option>
+            ))}
+          </select>
+        </label>
+      ) : null}
+      {mode === "pedestrian" ? (
+        <label>
+          <input
+            type="checkbox"
+            checked={options.wheelchair}
+            onChange={(e) => set({ wheelchair: e.target.checked })}
+          />
+          {t("wheelchairRoute")}
+        </label>
+      ) : null}
+      {avoid.map((key) => (
+        <label key={key}>
+          <input
+            type="checkbox"
+            checked={options[key]}
+            onChange={(e) => set({ [key]: e.target.checked })}
+          />
+          {t(key)}
+        </label>
+      ))}
+    </details>
+  );
+}
+
+/** "Optimise stop order" for trips with at least two intermediate stops. */
+function OptimizeStops() {
+  const { waypoints, mode, options } = useAppState();
+  const dispatch = useDispatch();
+  const [status, setStatus] = useState<"idle" | "busy" | "failed">("idle");
+  // biome-ignore lint/correctness/useExhaustiveDependencies: reset when the trip changes
+  useEffect(() => setStatus("idle"), [waypoints, mode]);
+  if (waypoints.length < 4 || !waypoints.every(Boolean)) return null;
+  const places = waypoints as Place[];
+  const run = () => {
+    setStatus("busy");
+    optimizeStopOrder(
+      places.map((p) => p.lngLat),
+      mode,
+      options,
+    )
+      .then((order) => {
+        setStatus("idle");
+        const reordered = order.map((i) => places[i] ?? null);
+        if (order.some((i, n) => i !== n)) dispatch({ type: "setWaypoints", waypoints: reordered });
+      })
+      .catch(() => setStatus("failed"));
+  };
+  return (
+    <>
+      <button type="button" className="link-button" disabled={status === "busy"} onClick={run}>
+        <Icon name="directions" size={16} />{" "}
+        {status === "busy" ? t("optimizing") : t("optimizeStops")}
+      </button>
+      {status === "failed" ? <p className="status error">{t("optimizeFailed")}</p> : null}
+    </>
+  );
+}
 
 const MODES: Array<{ mode: TravelMode; icon: string; label: "car" | "bike" | "walk" }> = [
   { mode: "auto", icon: "car", label: "car" },
@@ -142,6 +312,7 @@ export function DirectionsPanel() {
           >
             <Icon name="plus" size={16} /> {t("addStop")}
           </button>
+          <OptimizeStops />
           <button
             type="button"
             className="icon-button small"
@@ -155,29 +326,7 @@ export function DirectionsPanel() {
         {picking !== undefined ? <p className="hint">{t("chooseOnMap")}</p> : null}
       </div>
 
-      {mode === "auto" ? (
-        <details className="route-options">
-          <summary>{t("options")}</summary>
-          {(
-            [
-              ["avoidTolls", options.avoidTolls],
-              ["avoidHighways", options.avoidHighways],
-              ["avoidFerries", options.avoidFerries],
-            ] as const
-          ).map(([key, value]) => (
-            <label key={key}>
-              <input
-                type="checkbox"
-                checked={value}
-                onChange={(e) =>
-                  dispatch({ type: "setOptions", options: { [key]: e.target.checked } })
-                }
-              />
-              {t(key)}
-            </label>
-          ))}
-        </details>
-      ) : null}
+      <RouteOptionsForm mode={mode} options={options} />
 
       {routeStatus === "loading" ? <p className="status">{t("routing")}</p> : null}
       {routeStatus === "no-route" ? <p className="status error">{t("noRoute")}</p> : null}
@@ -199,8 +348,16 @@ export function DirectionsPanel() {
                     {t("viaRoads")} {r.via.join(", ")}
                   </span>
                 ) : null}
-                {i === 0 && routes.length > 1 ? (
-                  <span className="badge">{t("fastest")}</span>
+                {(i === 0 && routes.length > 1) || r.hasToll || r.hasFerry ? (
+                  <span className="route-badges">
+                    {i === 0 && routes.length > 1 ? (
+                      <span className="badge">{t("fastest")}</span>
+                    ) : null}
+                    {r.hasToll ? <span className="badge neutral">{t("routeHasToll")}</span> : null}
+                    {r.hasFerry ? (
+                      <span className="badge neutral">{t("routeHasFerry")}</span>
+                    ) : null}
+                  </span>
                 ) : null}
               </button>
             </li>
@@ -265,6 +422,20 @@ export function DirectionsPanel() {
                 <Icon name={maneuverIcon(m.type)} />
                 <div>
                   <div>{m.instruction}</div>
+                  {m.sign?.exitNumber || m.sign?.branch.length ? (
+                    <div className="maneuver-sign">
+                      {m.sign.exitNumber ? (
+                        <span className="exit-number">
+                          {t("exitNumber", { n: m.sign.exitNumber })}
+                        </span>
+                      ) : null}
+                      {m.sign.branch.map((b) => (
+                        <span key={b} className="road-shield">
+                          {b}
+                        </span>
+                      ))}
+                    </div>
+                  ) : null}
                   {m.lengthM > 0 ? <div className="muted">{formatDistance(m.lengthM)}</div> : null}
                 </div>
               </li>
