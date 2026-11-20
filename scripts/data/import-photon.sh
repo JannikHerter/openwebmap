@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Builds the Photon search index from the downloaded country dumps.
-# All countries are merged into one index. Takes ~20-40 min for Germany + Netherlands.
+# All countries are merged into one index. ~45 min for DE + NL + BE + LU (~16k docs/s).
+# Env: PHOTON_HEAP (default 4g, 8g recommended), STALL_S, RETRIES.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
@@ -16,21 +17,69 @@ for country in "${PHOTON_COUNTRIES[@]}"; do
   files+=("/photon/$(basename "$country").jsonl.zst")
 done
 
-# Each dump starts with a header line and a country-info line. We keep them from the first
-# dump only and concatenate the features of all dumps into one stream.
-rm -rf "$DATA/photon/new"
-docker compose -f "$ROOT/infra/docker-compose.yml" run --rm --no-deps -T \
-  --entrypoint sh photon -c "
-    set -e
-    first=1
-    { for f in ${files[*]}; do
-        if [ \$first = 1 ]; then zstd -dc \"\$f\"; first=0; else zstd -dc \"\$f\" | tail -n +3; fi
-      done; } | java \$JAVA_OPTS -jar /opt/photon.jar import \
-        -import-file - -data-dir /photon/new -languages $LANGUAGES -extra-tags $EXTRA_TAGS
-  "
+# No copy-on-write for the index on btrfs (OpenSearch rewrites segments constantly)
+nocow() {
+  mkdir -p "$1"
+  chattr +C "$1" 2>/dev/null || true
+}
+
+# Stall watchdog: progress is logged every few seconds (longest gap in a good run: 7 s).
+# On 2026-11-20 an import hung for 35 minutes before failing with bulk timeouts, so we
+# abort after STALL_S seconds without output and retry from scratch.
+STALL_S="${STALL_S:-180}"
+RETRIES="${RETRIES:-1}"
+LOG="$DATA/photon/import.log"
+
+run_import() {
+  local name="owm-photon-import-$$"
+  rm -rf "$DATA/photon/new"
+  nocow "$DATA/photon/new"
+  # Each dump starts with a header line and a country-info line. We keep them from the
+  # first dump only and concatenate the features of all dumps into one stream.
+  # (subshell + pipefail: the exit status is the import's, not tee's)
+  (set -o pipefail; docker compose -f "$ROOT/infra/docker-compose.yml" run --rm --no-deps -T --name "$name" \
+    --entrypoint sh photon -c "
+      set -e
+      first=1
+      { for f in ${files[*]}; do
+          if [ \$first = 1 ]; then zstd -dc \"\$f\"; first=0; else zstd -dc \"\$f\" | tail -n +3; fi
+        done; } | java \$JAVA_OPTS -jar /opt/photon.jar import \
+          -import-file - -data-dir /photon/new -languages $LANGUAGES -extra-tags $EXTRA_TAGS
+    " 2>&1 | tee "$LOG") &
+  local pid=$! last=-1 idle=0 size
+  while kill -0 "$pid" 2>/dev/null; do
+    sleep 15
+    size=$(stat -c %s "$LOG" 2>/dev/null || echo 0)
+    if [[ "$size" == "$last" ]]; then idle=$((idle + 15)); else idle=0; last=$size; fi
+    if ((idle >= STALL_S)); then
+      echo "!! no import progress for ${STALL_S}s — killing the import" >&2
+      docker kill "$name" >/dev/null 2>&1 || true
+      wait "$pid" 2>/dev/null || true
+      return 1
+    fi
+  done
+  wait "$pid"
+}
+
+attempt=0
+until run_import; do
+  attempt=$((attempt + 1))
+  if ((attempt > RETRIES)); then
+    echo "Photon import failed (see $LOG)" >&2
+    rm -rf "$DATA/photon/new"
+    exit 1
+  fi
+  echo "==> retrying the Photon import ($attempt/$RETRIES)"
+done
+
 # swap the new index in atomically
 rm -rf "$DATA/photon/photon_data.old"
 [[ -d "$DATA/photon/photon_data" ]] && mv "$DATA/photon/photon_data" "$DATA/photon/photon_data.old"
 mv "$DATA/photon/new/photon_data" "$DATA/photon/photon_data"
-rm -rf "$DATA/photon/new" "$DATA/photon/photon_data.old"
-echo "Photon index ready. Restart with: docker compose -f infra/docker-compose.yml restart photon"
+rm -rf "$DATA/photon/new"
+# a running Photon still has the old (now moved) index open: restart it on the new one
+if [[ -n "$(docker compose -f "$ROOT/infra/docker-compose.yml" ps -q photon 2>/dev/null)" ]]; then
+  docker compose -f "$ROOT/infra/docker-compose.yml" restart photon
+fi
+rm -rf "$DATA/photon/photon_data.old"
+echo "Photon index ready."

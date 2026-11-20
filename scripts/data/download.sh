@@ -43,20 +43,30 @@ download_osm() {
 # Valhalla should be built from a single extract (separate extracts break routing across
 # their borders), so the region's extracts are merged with osmium (run in a container).
 merge_osm() {
-  echo "==> Merging OSM extracts into data/valhalla/region.osm.pbf"
-  rm -f "$DATA/valhalla/"*.pbf
+  local out="$DATA/valhalla/region.osm.pbf" stamp="$DATA/valhalla/region.inputs"
   inputs=()
-  for extract in "${GEOFABRIK_EXTRACTS[@]}"; do inputs+=("/osm/$(basename "$extract")-latest.osm.pbf"); done
-  if [[ ${#inputs[@]} -eq 1 ]]; then
-    ln -f "$DATA/osm/$(basename "${GEOFABRIK_EXTRACTS[0]}")-latest.osm.pbf" "$DATA/valhalla/region.osm.pbf"
-    return
+  for extract in "${GEOFABRIK_EXTRACTS[@]}"; do inputs+=("$(basename "$extract")-latest.osm.pbf"); done
+  # Skip when the same extracts were merged and none of them is newer than the result
+  if [[ "${FORCE:-0}" != 1 && -s "$out" && -f "$stamp" && "$(cat "$stamp")" == "${inputs[*]}" ]]; then
+    local newer=0
+    for f in "${inputs[@]}"; do [[ "$DATA/osm/$f" -nt "$out" ]] && newer=1; done
+    if [[ $newer == 0 ]]; then echo "==> region.osm.pbf is up to date (kept)"; return; fi
   fi
-  docker run --rm -u "$(id -u):$(id -g)" -v "$DATA/osm:/osm:ro" -v "$DATA/valhalla:/out" \
-    "$(docker build -q - <<'DOCKERFILE'
+  echo "==> Merging OSM extracts into data/valhalla/region.osm.pbf"
+  rm -f "$out.part"
+  if [[ ${#inputs[@]} -eq 1 ]]; then
+    ln -f "$DATA/osm/${inputs[0]}" "$out"
+  else
+    docker run --rm -u "$(id -u):$(id -g)" -v "$DATA/osm:/osm:ro" -v "$DATA/valhalla:/out" \
+      "$(docker build -q - <<'DOCKERFILE'
 FROM debian:trixie-slim
 RUN apt-get update && apt-get install -y --no-install-recommends osmium-tool && rm -rf /var/lib/apt/lists/*
 DOCKERFILE
-)" osmium merge "${inputs[@]}" -o /out/region.osm.pbf --overwrite
+)" osmium merge "${inputs[@]/#//osm/}" -o /out/region.osm.pbf.part -f pbf --overwrite
+    # replace, don't overwrite in place: a running graph build may hold a hard link to it
+    mv "$out.part" "$out"
+  fi
+  echo "${inputs[*]}" >"$stamp"
 }
 
 download_photon() {

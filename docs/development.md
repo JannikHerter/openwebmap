@@ -36,6 +36,27 @@ pnpm dev:places
 pnpm dev:web           # http://localhost:5173
 ```
 
+## Updating the data (new region, fresh OSM)
+
+```bash
+scripts/data/update-region.sh     # downloads, then tiles + Photon + routing graph in parallel
+```
+
+Each step builds next to the live data and swaps its result in when done (routing is down
+for about a minute during its swap). Measured on 12 cores / 32 GB for DE + NL + BE + LU:
+Photon ≈ 45 min, routing graph ≈ 30–40 min, so the whole update takes about as long as
+the Photon import. Speed-ups built in:
+
+- downloads younger than 7 days and an unchanged OSM merge are skipped (`FORCE=1` redoes them),
+- `timezones.sqlite` is always reused, `admins.sqlite` when the extract list is unchanged,
+- no copy-on-write (`chattr +C`) for the build directories on btrfs,
+- a watchdog aborts and retries a Photon import that stops making progress for 3 minutes.
+
+Running Photon and Valhalla at the same time peaks at ~25 GB RAM. On a 32 GB machine add
+swap/zram as a safety net (e.g. `zram-generator` with `zram-size = ram / 2`, plus a swapfile),
+or run the steps one after the other: `STEPS="tiles photon" …` then `STEPS=routing …`.
+Single steps: `scripts/data/import-photon.sh`, `scripts/data/build-routing.sh [build|swap|rollback]`.
+
 By default the gateway on `:8080` forwards `/api/traffic` to a traffic service on the host
 (`pnpm dev:traffic`). To run it in Docker instead (as in production):
 `TRAFFIC_UPSTREAM=traffic:8090 docker compose -f infra/docker-compose.yml --profile traffic up -d`.
