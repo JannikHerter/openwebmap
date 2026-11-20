@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { pickVia } from "./valhalla.ts";
+import { climb, pickVia } from "./valhalla.ts";
 
 describe("pickVia", () => {
   it("names the roads that carry most of the route, as refs", () => {
@@ -47,5 +47,12 @@ describe("maneuverIcon", () => {
     expect(maneuverIcon(24)).toBe("keep-left");
     expect(maneuverIcon(26)).toBe("roundabout-enter");
     expect(maneuverIcon(27)).toBe("roundabout-exit");
+  });
+});
+
+describe("climb", () => {
+  it("ignores small noise but counts real climbs and descents", () => {
+    expect(climb([100, 101, 100, 101, 100, 101])).toEqual({ ascentM: 0, descentM: 0 });
+    expect(climb([100, 110, 120, 115, 105, 130])).toEqual({ ascentM: 45, descentM: 15 });
   });
 });

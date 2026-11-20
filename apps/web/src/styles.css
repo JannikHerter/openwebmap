@@ -1678,3 +1678,107 @@ h3 {
   outline: 2px solid var(--accent);
   outline-offset: 2px;
 }
+
+/* --- elevation profile -------------------------------------------------------------- */
+
+.elevation {
+  margin: 12px 0 4px;
+}
+
+.elevation figcaption {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 0.9em;
+  margin-bottom: 4px;
+}
+
+.elevation-plot {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 6px;
+}
+
+/* min/max in their own gutter, so they never sit on the line */
+.elevation-y {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  font-size: 0.72em;
+  color: var(--fg-muted);
+  text-align: right;
+}
+
+.elevation-svg {
+  position: relative;
+  min-width: 0;
+}
+
+.elevation-svg svg {
+  display: block;
+  width: 100%;
+  height: 72px;
+  touch-action: pan-y;
+  cursor: crosshair;
+}
+
+.elevation-area {
+  fill: var(--route);
+  opacity: 0.12;
+}
+
+.elevation-line {
+  fill: none;
+  stroke: var(--route);
+  stroke-width: 2;
+  stroke-linejoin: round;
+}
+
+.elevation-axis {
+  stroke: var(--border);
+  stroke-width: 1;
+}
+
+.elevation-crosshair {
+  stroke: var(--fg-muted);
+  stroke-width: 1;
+}
+
+.elevation-dot {
+  fill: var(--route);
+  stroke: var(--bg-elevated);
+  stroke-width: 2;
+}
+
+/* below the plot (on the distance axis), so it never hides the hovered point */
+.elevation-tooltip {
+  position: absolute;
+  top: calc(100% + 1px);
+  transform: translateX(-50%);
+  background: var(--bg-elevated);
+  color: var(--fg);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 2px 8px;
+  font-size: 0.8em;
+  white-space: nowrap;
+  box-shadow: var(--shadow);
+  pointer-events: none;
+}
+
+.elevation-x {
+  display: flex;
+  justify-content: space-between;
+  font-size: 0.72em;
+  /* aligned with the plot, right of the y labels */
+  padding-left: 46px;
+}
+
+.elevation-marker {
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: var(--route);
+  border: 3px solid #fff;
+  box-shadow: var(--shadow);
+}

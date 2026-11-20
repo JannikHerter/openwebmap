@@ -163,6 +163,8 @@ const en = {
   parkedCar: "Parked car",
   parkedSince: "Parked at {time}",
   forgetParking: "Forget parking spot",
+  elevationProfile: "Elevation",
+  elevationSummary: "{up} m up · {down} m down",
 } as const;
 
 export type MessageKey = keyof typeof en;
@@ -330,6 +332,8 @@ const de: Dictionary = {
   parkedCar: "Geparktes Auto",
   parkedSince: "Geparkt um {time}",
   forgetParking: "Parkplatz vergessen",
+  elevationProfile: "Höhenprofil",
+  elevationSummary: "{up} m bergauf · {down} m bergab",
 };
 
 const nl: Dictionary = {
@@ -494,6 +498,8 @@ const nl: Dictionary = {
   parkedCar: "Geparkeerde auto",
   parkedSince: "Geparkeerd om {time}",
   forgetParking: "Parkeerplek vergeten",
+  elevationProfile: "Hoogteprofiel",
+  elevationSummary: "{up} m omhoog · {down} m omlaag",
 };
 
 const dictionaries: Record<string, Dictionary> = { en, de, nl };

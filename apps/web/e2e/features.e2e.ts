@@ -168,3 +168,28 @@ test("the parked car shows on the home screen and can be forgotten", async ({ pa
   await page.getByRole("button", { name: "Forget parking spot" }).click();
   await expect(page.getByRole("button", { name: /Parked car/ })).toBeHidden();
 });
+
+test("bike routes show an elevation profile with climb and a hover readout", async ({ page }) => {
+  // inject heights into the real response, so this doesn't depend on the graph's DEM data
+  await page.route("**/api/route/route", async (route) => {
+    const body = JSON.parse(route.request().postData() ?? "{}") as { elevation_interval?: number };
+    const res = await route.fetch();
+    const json = await res.json();
+    if (body.elevation_interval) {
+      for (const trip of [
+        json.trip,
+        ...(json.alternates ?? []).map((a: { trip: unknown }) => a.trip),
+      ])
+        for (const leg of trip.legs)
+          leg.elevation = leg.elevation.map((_: number, i: number) => 150 + 60 * Math.sin(i / 40));
+    }
+    await route.fulfill({ response: res, json });
+  });
+  await page.goto("/?dir=6.0839,50.7753;6.2417,50.5556&names=Aachen|Monschau&mode=bicycle");
+  const chart = page.getByRole("img", { name: /^Elevation: \d+ m up · \d+ m down/ });
+  await expect(chart).toBeVisible({ timeout: 20_000 });
+  await chart.hover();
+  await expect(page.locator(".elevation-tooltip")).toContainText(" m");
+  if (process.env.OWM_SHOTS)
+    await page.screenshot({ path: `${process.env.OWM_SHOTS}/elevation.png` });
+});

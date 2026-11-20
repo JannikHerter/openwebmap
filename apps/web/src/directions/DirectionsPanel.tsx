@@ -7,6 +7,7 @@ import type { Place } from "../search/photon.ts";
 import { useAppState, useDispatch } from "../state.tsx";
 import { useRouteIncidents } from "../traffic/useRouteIncidents.ts";
 import { Icon } from "../ui/Icon.tsx";
+import { ElevationChart } from "./ElevationChart.tsx";
 import { maneuverIcon } from "./maneuvers.ts";
 import {
   type BikeType,
@@ -382,6 +383,7 @@ export function DirectionsPanel() {
             </button>
           </div>
           {selectedRoute === 0 ? <TrafficSummary route={route} /> : null}
+          <ElevationChart route={route} />
           {mode === "auto" && options.avoidHighways && route.hasHighway ? (
             // Valhalla treats "avoid" as a strong preference, not a ban
             <p className="hint">{t("usesMotorwayAnyway")}</p>

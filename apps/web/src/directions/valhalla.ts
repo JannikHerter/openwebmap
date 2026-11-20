@@ -72,7 +72,20 @@ export interface Route {
   hasFerry: boolean;
   /** The most important street names along the route, for "via ..." labels. */
   via: string[];
+  /** Elevation profile (bike/walk), if the routing graph has elevation data. */
+  elevation?: ElevationProfile;
 }
+
+export interface ElevationProfile {
+  /** Distance along the route of each sample, in metres. */
+  distancesM: number[];
+  heightsM: number[];
+  ascentM: number;
+  descentM: number;
+}
+
+/** Sample spacing for elevation profiles (Valhalla `elevation_interval`). */
+const ELEVATION_INTERVAL_M = 30;
 
 interface ValhallaManeuver {
   type: number;
@@ -99,7 +112,13 @@ interface SignElement {
 }
 
 interface ValhallaTrip {
-  legs: Array<{ shape: string; maneuvers: ValhallaManeuver[] }>;
+  legs: Array<{
+    shape: string;
+    maneuvers: ValhallaManeuver[];
+    elevation?: number[];
+    elevation_interval?: number;
+    summary?: { length: number };
+  }>;
   summary: {
     length: number;
     time: number;
@@ -136,6 +155,46 @@ function toSign(sign: ValhallaManeuver["sign"]): ManeuverSign | undefined {
   const name = texts(sign.exit_name_elements)[0];
   if (name) out.name = name;
   return out.exitNumber || out.name || out.branch.length || out.toward.length ? out : undefined;
+}
+
+/**
+ * Climb and descent with a small hysteresis, so 1 m DEM noise on flat land doesn't add up to
+ * "200 m climbing".
+ */
+export function climb(heights: number[], thresholdM = 3): { ascentM: number; descentM: number } {
+  let ascentM = 0;
+  let descentM = 0;
+  let ref = heights[0];
+  for (const h of heights) {
+    if (ref === undefined) break;
+    const d = h - ref;
+    if (d >= thresholdM) {
+      ascentM += d;
+      ref = h;
+    } else if (d <= -thresholdM) {
+      descentM -= d;
+      ref = h;
+    }
+  }
+  return { ascentM: Math.round(ascentM), descentM: Math.round(descentM) };
+}
+
+function toElevation(trip: ValhallaTrip): ElevationProfile | undefined {
+  const distancesM: number[] = [];
+  const heightsM: number[] = [];
+  let offset = 0;
+  for (const leg of trip.legs) {
+    const interval = leg.elevation_interval ?? ELEVATION_INTERVAL_M;
+    // -500 (or less) = no elevation data for that point
+    if (!leg.elevation?.length || leg.elevation.some((h) => !(h > -400))) return undefined;
+    leg.elevation.forEach((h, i) => {
+      distancesM.push(offset + i * interval);
+      heightsM.push(h);
+    });
+    offset += (leg.summary?.length ?? 0) * 1000;
+  }
+  if (heightsM.length < 2) return undefined;
+  return { distancesM, heightsM, ...climb(heightsM) };
 }
 
 function toRoute(trip: ValhallaTrip, id: string, costing: string): Route {
@@ -180,7 +239,9 @@ function toRoute(trip: ValhallaTrip, id: string, costing: string): Route {
     .slice(0, 2)
     .map(([name]) => name);
 
+  const elevation = toElevation(trip);
   return {
+    ...(elevation ? { elevation } : {}),
     id,
     costing,
     shape,
@@ -272,6 +333,8 @@ async function request(
     ...(waypoints.length === 2 && alternates > 0 ? { alternates } : {}),
     // type 0 = "leave now": enables live and time-dependent speeds
     ...(mode === "auto" ? { date_time: { type: 0 } } : {}),
+    // hills matter for bikes and on foot: elevation profile in the route details
+    ...(mode !== "auto" && alternates > 0 ? { elevation_interval: ELEVATION_INTERVAL_M } : {}),
   };
   const res = await fetch("/api/route/route", {
     method: "POST",
