@@ -8,6 +8,8 @@
 - Navigation: speed limits + speedometer, lane guidance, exit signs (2026-11)
 - Route profiles: motorcycle, moped, truck with dimensions, bike types, wheelchair (2026-11)
 - Optimise stop order, "reachable within" (isochrones), 3D buildings (2026-11)
+- Public transport routing + station departures with realtime (self-hosted MOTIS; DE, NL, LU
+  — Belgium needs feed registrations, see data-sources/transit.md) (2026-11)
 
 Feature gap analysis and the next batches: [research/2026-11-feature-gap.md](research/2026-11-feature-gap.md)
 
@@ -20,7 +22,7 @@ Feature gap analysis and the next batches: [research/2026-11-feature-gap.md](res
   Hamburg)
 - Route line coloured by traffic; "leave at / arrive by" with predicted speeds
 - Historical speed profiles from archived NDW/Autobahn data → `valhalla_add_predicted_traffic`
-- Public transport routing (integrate [Transitous](https://transitous.org) / MOTIS)
+- **Public transport for Belgium**: register for SNCB, De Lijn, STIB, TEC open data (owner)
 - Offline-capable PWA (service worker caching the app shell + visited tiles)
 - E2E tests (Playwright) in CI against a tiny test region
 

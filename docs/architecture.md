@@ -14,6 +14,7 @@ traffic pipeline.
                     │  /api/route   ──► Valhalla      (routing, map matching)                             │
                     │  /api/traffic ──► traffic svc   (apps/traffic)                                      │
                     │  /api/places  ──► places svc    (apps/places: photos/descriptions, EV charging)     │
+                    │  /api/transit ──► MOTIS 2       (public transport: itineraries, departures)        │
                     └───────────────────────────────────────────────────────────────────────────────────┘
                                                          ▲            │ writes live speeds (pwrite)
                                                          │ trace_     ▼
@@ -34,6 +35,11 @@ traffic pipeline.
   "Nearby" categories don't call any server — they read the POIs already in the vector tiles.
 - **Routing** calls Valhalla's `/route` twice for cars: with live traffic
   (`speed_types` incl. `current`) and without, to show "X min slower due to traffic".
+- **Public transport** (`src/transit`) is a fourth travel mode: `motis.ts` calls MOTIS'
+  `/plan` and `/stoptimes` (typed against a hand-written subset of its OpenAPI) and converts
+  the responses into the app's own model; `TransitPanel` shows itineraries (lines in their
+  GTFS colours, platforms, realtime delays), `TransitLayer` draws the selected one, and place
+  cards of stations show the next departures.
 - **Traffic overlay** fetches `/v1/flow` and `/v1/events` for the visible bbox every 60 s.
 - **Navigation** (`src/nav`) snaps GPS fixes to the route, announces maneuvers with the Web
   Speech API (Valhalla provides the verbal instructions), reroutes after 3 off-route fixes,
@@ -61,6 +67,14 @@ Chosen because it supports **live traffic without restarts**: `mjolnir.traffic_e
 points at `traffic.tar`, a tar with one 8-byte `TrafficSpeed` slot per directed edge, which
 `valhalla_service` memory-maps. Writing a slot changes routing immediately. See
 [ADR 0002](decisions/0002-valhalla-for-routing.md).
+
+### Public transport: MOTIS 2
+
+Self-hosted [MOTIS](https://github.com/motis-project/motis) with the key-free GTFS feeds of
+DE (DELFI), NL (OpenOV) and LU (ATP) and their GTFS-RT feeds, which MOTIS polls itself every
+minute. Walking to and from stops uses MOTIS' own street graph built from a filtered copy of
+the region's OSM extract. See [ADR 0007](decisions/0007-motis-for-public-transport.md) and
+[data-sources/transit.md](data-sources/transit.md).
 
 ### Geocoding: Photon
 

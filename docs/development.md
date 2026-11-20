@@ -34,6 +34,12 @@ pnpm dev:traffic
 # 4b. Places service (photos/descriptions for place cards)
 pnpm dev:places
 
+# 4c. Public transport (optional): GTFS feeds (~880 MB) + MOTIS import (see
+#     docs/data-sources/transit.md for time and memory), then start the motis container
+scripts/data/download-transit.sh
+scripts/data/import-transit.sh
+docker compose -p openwebmap -f infra/docker-compose.yml up -d motis
+
 # 5. Web app
 pnpm dev:web           # http://localhost:5173
 ```
@@ -76,6 +82,16 @@ By default the gateway on `:8080` forwards `/api/traffic` to a traffic service o
 (`pnpm dev:traffic`). To run it in Docker instead (as in production):
 `TRAFFIC_UPSTREAM=traffic:8090 docker compose -f infra/docker-compose.yml --profile traffic up -d`.
 
+### Public transport
+
+`scripts/data/download-transit.sh` fetches the timetables listed in
+`scripts/data/transit-feeds.sh`, `scripts/data/import-transit.sh` builds MOTIS' data in
+`data/transit/build` and swaps it into `data/transit/live` (the `motis` container reads it,
+API on `127.0.0.1:8095`, via the gateway at `/api/transit/v6/*`). Re-run both weekly; the
+import only redoes steps whose inputs changed. The Vite dev server proxies `/api/transit`
+straight to MOTIS (`OWM_TRANSIT`, default `http://127.0.0.1:8095`), so it works without
+restarting the gateway.
+
 ### Routing graph extras
 
 - **Countries (`admins.sqlite`)** — driving side, country access defaults, border crossings.
@@ -95,6 +111,8 @@ By default the gateway on `:8080` forwards `/api/traffic` to a traffic service o
 ## Useful things
 
 - `http://localhost:8090/v1/sources` — status of every traffic source.
+- `http://localhost:8095/api/v6/plan?fromPlace=50.943,6.958&toPlace=51.22,6.794` — MOTIS
+  directly (public transport); `/api/v1/health` for its status.
 - `?simulate=1` in the web app URL — navigation mode drives along the route by itself;
   `?simulate=offroute` leaves the route once to test rerouting.
 - Right-click (long-press on touch) on the map — directions from/to here, what's here.
