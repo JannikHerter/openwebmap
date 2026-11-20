@@ -359,3 +359,37 @@ test("report a problem sends an OSM note through our service (intercepted)", asy
   await dialog.getByRole("button", { name: "Close" }).click();
   await expect(dialog).toBeHidden();
 });
+
+test("weather warnings show on place cards and along routes (injected DWD warning)", async ({
+  page,
+}) => {
+  const queries: string[] = [];
+  await page.route("**/api/places/v1/warnings?*", async (route) => {
+    queries.push(new URL(route.request().url()).searchParams.get("points") ?? "");
+    await route.fulfill({
+      json: {
+        warnings: [
+          {
+            id: "w1",
+            group: "SLIPPERINESS",
+            severity: "severe",
+            headline: "Amtliche UNWETTERWARNUNG vor GLATTEIS",
+            expires: "2099-01-01T08:00:00Z",
+            source: "dwd",
+          },
+        ],
+      },
+    });
+  });
+  await page.goto("/?place=6.958300,50.941300&name=K%C3%B6lner%20Dom");
+  const card = page.getByRole("region", { name: "Weather warnings" });
+  await expect(card).toContainText("Severe weather warning: icy roads");
+  await expect(card).toContainText("until");
+
+  await page.goto(COLOGNE_DUESSELDORF);
+  await expect(page.getByRole("region", { name: "Weather warnings" })).toContainText("icy roads", {
+    timeout: 20_000,
+  });
+  // the route is sent as up to 60 samples, not the full shape
+  expect(Math.max(...queries.map((q) => q.split(";").length))).toBeLessThanOrEqual(60);
+});

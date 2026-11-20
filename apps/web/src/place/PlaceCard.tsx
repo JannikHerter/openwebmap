@@ -8,6 +8,7 @@ import { useDispatch } from "../state.tsx";
 import { categoryIcon } from "../ui/categories.ts";
 import { Icon } from "../ui/Icon.tsx";
 import { QrDialog } from "../ui/QrDialog.tsx";
+import { WeatherWarnings } from "../weather/WeatherWarnings.tsx";
 import { evaluateOpeningHours, type OpeningInfo } from "./openingHours.ts";
 import { cuisineLabel, kindLabel, placeAttributes } from "./osmLabels.ts";
 import { PhotoGallery, usePlaceMedia } from "./PlaceMedia.tsx";
@@ -178,6 +179,7 @@ export function PlaceCard({ place }: { place: Place }) {
         </p>
       ) : null}
 
+      <WeatherWarnings points={[place.lngLat]} />
       {isChargingStation(place) ? <ChargingInfo place={place} /> : null}
 
       {attributes.length ? (

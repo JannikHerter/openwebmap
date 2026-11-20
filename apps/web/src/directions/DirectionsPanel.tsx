@@ -8,6 +8,7 @@ import type { Place } from "../search/photon.ts";
 import { useAppState, useDispatch } from "../state.tsx";
 import { useRouteIncidents } from "../traffic/useRouteIncidents.ts";
 import { Icon } from "../ui/Icon.tsx";
+import { samplesAlong, WeatherWarnings } from "../weather/WeatherWarnings.tsx";
 import { AlongRoute } from "./AlongRoute.tsx";
 import { ElevationChart } from "./ElevationChart.tsx";
 import { maneuverIcon } from "./maneuvers.ts";
@@ -388,6 +389,7 @@ export function DirectionsPanel() {
           </div>
           <RouteActions route={route} waypoints={waypoints.filter((w): w is Place => !!w)} />
           {selectedRoute === 0 ? <TrafficSummary route={route} /> : null}
+          <WeatherWarnings points={samplesAlong(route.shape)} />
           {mode === "auto" ? <RouteZones route={route} vehicle={options.vehicle} /> : null}
           {mode === "auto" && options.avoidHighways && route.hasHighway ? (
             // Valhalla treats "avoid" as a strong preference, not a ban

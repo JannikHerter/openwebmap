@@ -236,3 +236,26 @@ export interface ChargingResponse {
   /** Per source: when we last fetched it successfully (ISO). */
   fetched: Partial<Record<ChargeLocation["source"], string>>;
 }
+
+// --- Weather warnings (apps/places /v1/warnings) ------------------------------------------
+
+export type WarningSeverity = "moderate" | "severe" | "extreme";
+
+export interface WeatherWarning {
+  id: string;
+  /** DWD EC_GROUP, e.g. WIND, RAIN, FROST, SNOWFALL, THUNDERSTORM, FOG, HEAT … */
+  group: string;
+  severity: WarningSeverity;
+  /** Official headline (German for DWD). */
+  headline: string;
+  description?: string;
+  instruction?: string;
+  onset?: string;
+  expires?: string;
+  source: "dwd";
+}
+
+export interface WarningsResponse {
+  warnings: WeatherWarning[];
+  fetched?: string;
+}

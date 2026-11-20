@@ -4,6 +4,7 @@ import type { ChargingStore } from "./charging/store.ts";
 import { getMedia, type MediaDeps } from "./media.ts";
 import { createOsmNote, type NoteLimiter, validateNote } from "./notes.ts";
 import { allowedSource, type ImageCache, verify } from "./proxy.ts";
+import type { WarningStore } from "./weather/dwd.ts";
 
 const num = (v: string | undefined) => {
   const n = Number(v);
@@ -14,12 +15,14 @@ export function createApp(
   deps: MediaDeps & {
     images: ImageCache;
     charging?: ChargingStore;
+    warnings?: WarningStore;
     notes?: { limiter: NoteLimiter; osmApi: string; fetch?: typeof fetch };
   },
 ): Hono {
   const app = new Hono();
   app.use("/v1/media", compress());
   app.use("/v1/charging", compress());
+  app.use("/v1/warnings", compress());
 
   app.get("/health", (c) => c.json({ ok: true }));
 
@@ -58,6 +61,26 @@ export function createApp(
     if (!deps.charging) return c.json({ locations: [], fetched: {} });
     c.header("cache-control", "public, max-age=60");
     return c.json(deps.charging.inBbox(W, S, E, N));
+  });
+
+  /**
+   * Official weather warnings (DE: DWD) at points: `?points=lon,lat;lon,lat…` (≤ 200 points,
+   * e.g. a place or samples along a route).
+   */
+  app.get("/v1/warnings", (c) => {
+    const points = (c.req.query("points") ?? "")
+      .split(";")
+      .filter(Boolean)
+      .map((pt) => pt.split(",").map(Number) as [number, number])
+      .filter(
+        ([x, y]) =>
+          Number.isFinite(x) && Number.isFinite(y) && Math.abs(x) <= 180 && Math.abs(y) <= 90,
+      );
+    if (!points.length || points.length > 200)
+      return c.json({ error: "1–200 points required" }, 400);
+    if (!deps.warnings) return c.json({ warnings: [] });
+    c.header("cache-control", "public, max-age=120");
+    return c.json(deps.warnings.at(points));
   });
 
   /** "Report a problem": creates an anonymous OSM note (ADR 0006). */
