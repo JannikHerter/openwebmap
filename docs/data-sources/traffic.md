@@ -162,6 +162,14 @@ and re-polls every source.
   A23 near Heide (checked 2026-11-20). Routing already avoids them; nothing to do.
 - the feed geometry runs off the road, or a ramp record matches no ramp edge.
 
+Both counters only cover **routing-relevant** items (closures that block or penalise the
+road, queues); informational items (lane restrictions, works with open lanes, equipment
+faults) are shown on the map but never matched. So `matchedCount: 0, unmatchedCount: 0`
+means "nothing to apply right now", not a matching failure. That is CITA's normal state:
+on 2026-11-20 its 22 records were all informational (the one "0 operational lanes" record
+is the years-old A3 layout, see above), and all 22 lines map-match cleanly when tried
+directly (matched length within 1 % of the feed geometry).
+
 ## Verifying
 
 ```bash
