@@ -161,6 +161,7 @@ function CustomIcon({
   title?: string;
 }) {
   return (
+    // biome-ignore lint/a11y/noSvgWithoutTitle: decorative (aria-hidden) unless a title is given, then labelled via aria-label
     <svg
       className="icon"
       width={size}
