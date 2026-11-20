@@ -1,7 +1,8 @@
 import type * as maplibregl from "maplibre-gl";
 import type { GeoJSONSource, MapLayerMouseEvent } from "maplibre-gl";
 import { useCallback, useEffect, useRef } from "react";
-import { bboxOf } from "../lib/geo.ts";
+import { formatDuration } from "../lib/format.ts";
+import { bboxOf, cumulative, pointAlong } from "../lib/geo.ts";
 import { useMap } from "../map/MapView.tsx";
 import { LABELS_START_LAYER } from "../map/style.ts";
 import { useAppState, useDispatch } from "../state.tsx";
@@ -9,7 +10,30 @@ import { mapPadding, useSheetHeight } from "../ui/layout.ts";
 
 const SOURCE = "owm-routes";
 
+const LABELS = "owm-route-labels";
+
 function ensureLayers(map: maplibregl.Map) {
+  if (!map.getSource(LABELS)) {
+    map.addSource(LABELS, { type: "geojson", data: { type: "FeatureCollection", features: [] } });
+    // travel time next to each route line, so alternatives can be compared on the map
+    map.addLayer({
+      id: "owm-route-time",
+      type: "symbol",
+      source: LABELS,
+      layout: {
+        "text-field": ["get", "label"],
+        "text-font": ["Noto Sans Medium"],
+        "text-size": ["case", ["get", "selected"], 15, 13],
+        "symbol-sort-key": ["case", ["get", "selected"], 0, 1],
+        "text-allow-overlap": false,
+      },
+      paint: {
+        "text-color": ["case", ["get", "selected"], "#1d4ed8", "#475569"],
+        "text-halo-color": "#ffffff",
+        "text-halo-width": 2.5,
+      },
+    });
+  }
   if (map.getSource(SOURCE)) return;
   const before = map.getLayer(LABELS_START_LAYER) ? LABELS_START_LAYER : undefined;
   map.addSource(SOURCE, { type: "geojson", data: { type: "FeatureCollection", features: [] } });
@@ -130,6 +154,21 @@ export function RouteLayer() {
     // selected route last so it is drawn on top
     data.features.sort((a, b) => Number(a.properties.selected) - Number(b.properties.selected));
     (map.getSource(SOURCE) as GeoJSONSource | undefined)?.setData(data);
+    // labels at different points along each route so they don't sit on top of each other
+    (map.getSource(LABELS) as GeoJSONSource | undefined)?.setData({
+      type: "FeatureCollection",
+      features: visible
+        ? routes.map((r, i) => {
+            const cum = cumulative(r.shape);
+            const at = (cum[cum.length - 1] ?? 0) * [0.5, 0.35, 0.65][i % 3]!;
+            return {
+              type: "Feature" as const,
+              properties: { label: formatDuration(r.timeS), selected: i === selectedRoute },
+              geometry: { type: "Point" as const, coordinates: pointAlong(r.shape, cum, at).point },
+            };
+          })
+        : [],
+    });
 
     const first = routes[0];
     if (visible && first && view !== "navigating") {

@@ -732,6 +732,12 @@ h3 {
   color: var(--fg-muted);
 }
 
+.mode-time {
+  font-size: 0.85em;
+  font-weight: 600;
+  color: var(--fg);
+}
+
 .mode.active {
   background: var(--accent-soft);
   /* darker green on the light tint for contrast (≥ 4.5:1); dark theme keeps --accent */

@@ -278,3 +278,28 @@ async function roadsAlong(encodedShape: string, mode: TravelMode, signal?: Abort
   }
   return pickVia(byName, total);
 }
+
+/**
+ * Travel time per mode for the mode tabs ("Car 44 min · Bike 2 h 24 · Walk 8 h"). One light
+ * request per mode, in parallel; a mode that can't be routed (limits, no path) is left out.
+ */
+export async function fetchModeDurations(
+  waypoints: LngLat[],
+  options: RouteOptions,
+  signal?: AbortSignal,
+): Promise<Partial<Record<TravelMode, number>>> {
+  const modes: TravelMode[] = ["auto", "bicycle", "pedestrian"];
+  const times = await Promise.all(
+    modes.map((m) =>
+      request(waypoints, m, options, true, 0, signal)
+        .then((r) => r.trip?.summary.time)
+        .catch(() => undefined),
+    ),
+  );
+  const out: Partial<Record<TravelMode, number>> = {};
+  modes.forEach((m, i) => {
+    const time = times[i];
+    if (time !== undefined) out[m] = time;
+  });
+  return out;
+}

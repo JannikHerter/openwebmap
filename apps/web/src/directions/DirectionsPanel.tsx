@@ -1,4 +1,4 @@
-import { useMemo } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { formatDistance, formatDuration, formatTime } from "../lib/format.ts";
 import { t } from "../lib/i18n.ts";
 import { useStored } from "../lib/storage.ts";
@@ -8,7 +8,7 @@ import { useAppState, useDispatch } from "../state.tsx";
 import { useRouteIncidents } from "../traffic/useRouteIncidents.ts";
 import { Icon } from "../ui/Icon.tsx";
 import { maneuverIcon } from "./maneuvers.ts";
-import type { Route, TravelMode } from "./valhalla.ts";
+import { fetchModeDurations, type Route, type RouteOptions, type TravelMode } from "./valhalla.ts";
 
 const MODES: Array<{ mode: TravelMode; icon: string; label: "car" | "bike" | "walk" }> = [
   { mode: "auto", icon: "car", label: "car" },
@@ -27,6 +27,27 @@ function TrafficSummary({ route }: { route: Route }) {
   );
 }
 
+/** Travel time of every mode for the current waypoints (for the mode tabs). */
+function useModeDurations(
+  waypoints: Array<Place | null>,
+  options: RouteOptions,
+): Partial<Record<TravelMode, number>> {
+  const [times, setTimes] = useState<Partial<Record<TravelMode, number>>>({});
+  const points = waypoints.every(Boolean) ? waypoints.map((w) => (w as Place).lngLat) : undefined;
+  const key = JSON.stringify([points, options]);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: `key` captures points + options
+  useEffect(() => {
+    setTimes({});
+    if (!points || points.length < 2) return;
+    const controller = new AbortController();
+    fetchModeDurations(points, options, controller.signal)
+      .then(setTimes)
+      .catch(() => {});
+    return () => controller.abort();
+  }, [key]);
+  return times;
+}
+
 export function DirectionsPanel() {
   const { waypoints, mode, options, routes, selectedRoute, routeStatus, picking } = useAppState();
   const dispatch = useDispatch();
@@ -35,6 +56,7 @@ export function DirectionsPanel() {
   const suggestions = useMemo(() => [...saved, ...recent].slice(0, 6), [saved, recent]);
   const route = routes[selectedRoute];
   const { onRoute: incidents, avoided } = useRouteIncidents(route);
+  const modeTimes = useModeDurations(waypoints, options);
   const arrival = route ? new Date(Date.now() + route.timeS * 1000) : undefined;
 
   return (
@@ -52,6 +74,11 @@ export function DirectionsPanel() {
           >
             <Icon name={m.icon} />
             <span>{t(m.label)}</span>
+            <span className="mode-time">
+              {modeTimes[m.mode] !== undefined
+                ? formatDuration(modeTimes[m.mode] as number)
+                : "\u00a0"}
+            </span>
           </button>
         ))}
       </div>
