@@ -1,4 +1,5 @@
-import { readFileSync } from "node:fs";
+import { mkdtempSync, readFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { parseChargy, parseDotNl } from "../src/charging/parse.ts";
@@ -39,5 +40,21 @@ describe("charging feeds (real, trimmed samples)", () => {
     const res = store.inBbox(lon - 0.001, lat - 0.001, lon + 0.001, lat + 0.001);
     expect(res.locations).toHaveLength(1);
     expect(res.fetched.chargy).toBeDefined();
+  });
+
+  it("keeps the last good download and loads it after a restart", async () => {
+    const kml = fixture("chargy.kml");
+    const dir = mkdtempSync(join(tmpdir(), "owm-charging-"));
+    const fakeFetch = (async () => new Response(kml, { status: 200 })) as unknown as typeof fetch;
+    const feed = {
+      source: "chargy" as const,
+      url: "https://example.org/kml",
+      parse: (b: Buffer) => parseChargy(b.toString("utf8")),
+      everyS: 300,
+    };
+    await new ChargingStore("test", fakeFetch, dir).refresh(feed);
+    const restarted = new ChargingStore("test", fakeFetch, dir);
+    expect(restarted.loadCached(feed)).toBe(true);
+    expect(restarted.inBbox(5, 49, 7, 51).locations.length).toBe(3);
   });
 });

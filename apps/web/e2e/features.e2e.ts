@@ -323,6 +323,10 @@ test("car routes warn about low-emission zones (Umweltzone, ZE zones for trucks)
 test("charging stations show live availability (NL feed) in the list and on the card", async ({
   page,
 }) => {
+  // depends on the live NDW feed having been fetched by the places service at least once
+  const probe = await page.request.get("/api/places/v1/charging?bbox=4.88,52.36,4.91,52.38");
+  const { fetched } = (await probe.json()) as { fetched?: { ndw?: string } };
+  test.skip(!fetched?.ndw, "places service has no NDW charging data yet (feed unreachable?)");
   await page.goto("/#map=16/52.3739/4.8951"); // Amsterdam, Dam
   await page.getByRole("button", { name: "Charging" }).first().click();
   const badge = page.locator(".category .charging-badge").first();

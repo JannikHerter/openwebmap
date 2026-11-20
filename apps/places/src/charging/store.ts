@@ -1,3 +1,5 @@
+import { existsSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { gunzipSync } from "node:zlib";
 import type { ChargeLocation, ChargingResponse } from "@openwebmap/shared";
 import { parseChargy, parseDotNl } from "./parse.ts";
@@ -43,10 +45,33 @@ export class ChargingStore {
 
   private readonly userAgent: string;
   private readonly fetchImpl: typeof fetch;
+  /** Last good download per feed is kept here, so a restart (or a slow feed) isn't empty. */
+  private readonly cacheDir: string | undefined;
 
-  constructor(userAgent: string, fetchImpl: typeof fetch = fetch) {
+  constructor(userAgent: string, fetchImpl: typeof fetch = fetch, cacheDir?: string) {
     this.userAgent = userAgent;
     this.fetchImpl = fetchImpl;
+    this.cacheDir = cacheDir;
+  }
+
+  private cacheFile(feed: Feed): string | undefined {
+    return this.cacheDir ? join(this.cacheDir, `charging-${feed.source}.bin`) : undefined;
+  }
+
+  /** Loads the last saved download (up to a day old); its age shows as "checked … ago". */
+  loadCached(feed: Feed, maxAgeMs = 86_400_000): boolean {
+    const file = this.cacheFile(feed);
+    if (!file || !existsSync(file)) return false;
+    const mtime = statSync(file).mtime;
+    if (Date.now() - mtime.getTime() > maxAgeMs) return false;
+    try {
+      const locations = feed.parse(readFileSync(file));
+      if (!locations.length) return false;
+      this.set(feed.source, locations, mtime);
+      return true;
+    } catch {
+      return false;
+    }
   }
 
   set(source: ChargeLocation["source"], locations: ChargeLocation[], at = new Date()): void {
@@ -78,7 +103,8 @@ export class ChargingStore {
     const headers: Record<string, string> = { "user-agent": this.userAgent };
     const etag = this.etags.get(feed.url);
     if (etag) headers["if-none-match"] = etag;
-    const res = await this.fetchImpl(feed.url, { headers, signal: AbortSignal.timeout(60_000) });
+    // the NL file is ~5 MB; give slow moments of the upstream server some room
+    const res = await this.fetchImpl(feed.url, { headers, signal: AbortSignal.timeout(240_000) });
     if (res.status === 304) {
       this.fetched[feed.source] = new Date().toISOString();
       return;
@@ -88,6 +114,11 @@ export class ChargingStore {
     const locations = feed.parse(body);
     if (!locations.length) throw new Error(`${feed.source}: no locations parsed`);
     this.set(feed.source, locations);
+    const file = this.cacheFile(feed);
+    if (file) {
+      writeFileSync(`${file}.part`, body);
+      renameSync(`${file}.part`, file);
+    }
     const newTag = res.headers.get("etag");
     if (newTag) this.etags.set(feed.url, newTag);
   }
@@ -95,6 +126,10 @@ export class ChargingStore {
   /** Polls every feed on its own schedule; errors keep the previous data. */
   start(feeds = FEEDS): void {
     for (const feed of feeds) {
+      if (this.loadCached(feed))
+        console.log(
+          `${new Date().toISOString()} charging ${feed.source}: ${this.bySource.get(feed.source)?.length ?? 0} locations from cache`,
+        );
       const run = () =>
         this.refresh(feed)
           .then(() =>
