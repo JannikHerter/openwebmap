@@ -5,10 +5,14 @@ import {
   type EventsResponse,
   type FlowResponse,
   type FlowSegment,
+  type LineStringGeometry,
+  type PointGeometry,
+  type Position,
   type SourceStatus,
   type TrafficEvent,
 } from "@openwebmap/shared";
 import { mergeEdgeSpeeds } from "./live-traffic.ts";
+import { thinLine } from "./polyline.ts";
 import type { EdgeSpeed, SourceSnapshot, TrafficSource } from "./sources/types.ts";
 
 interface Indexed<T> {
@@ -39,6 +43,18 @@ const ROAD_CLASS_RANK: Record<string, number> = {
 
 export function roadClassRank(roadClass: string | undefined): number {
   return roadClass === undefined ? 5 : (ROAD_CLASS_RANK[roadClass] ?? 7);
+}
+
+/** ~1 m precision is plenty for display and keeps JSON small. */
+const round5 = ([x, y]: Position): Position => [
+  Math.round(x * 1e5) / 1e5,
+  Math.round(y * 1e5) / 1e5,
+];
+
+function midpoint(g: LineStringGeometry | PointGeometry): PointGeometry {
+  if (g.type === "Point") return g;
+  const c = g.coordinates[Math.floor(g.coordinates.length / 2)] ?? g.coordinates[0] ?? [0, 0];
+  return { type: "Point", coordinates: round5(c) };
 }
 
 /** Events that change routes right now: active closures, penalties, jams, accidents. */
@@ -118,7 +134,7 @@ export class TrafficState {
 
   events(
     bbox?: BBox,
-    opts: { activeOnly?: boolean; routingRelevantOnly?: boolean } = {},
+    opts: { activeOnly?: boolean; routingRelevantOnly?: boolean; pointsOnly?: boolean } = {},
   ): EventsResponse {
     const features: EventsResponse["features"] = [];
     for (const s of this.sources.values()) {
@@ -127,21 +143,36 @@ export class TrafficState {
         if (opts.activeOnly && !item.active) continue;
         if (opts.routingRelevantOnly && !isRoutingRelevant(item)) continue;
         const { geometry, ...properties } = item;
-        features.push({ type: "Feature", id: item.id, geometry, properties });
+        features.push({
+          type: "Feature",
+          id: item.id,
+          // zoomed out, an icon is all the map can show: send its point, not the line
+          geometry: opts.pointsOnly ? midpoint(geometry) : geometry,
+          properties,
+        });
       }
     }
     return { type: "FeatureCollection", features };
   }
 
-  flow(bbox?: BBox, opts: { maxRoadClassRank?: number } = {}): FlowResponse {
+  flow(bbox?: BBox, opts: { maxRoadClassRank?: number; simplifyM?: number } = {}): FlowResponse {
     const features: FlowResponse["features"] = [];
     const maxRank = opts.maxRoadClassRank ?? 99;
+    const simplifyM = opts.simplifyM ?? 0;
     for (const s of this.sources.values()) {
       for (const { item, bbox: b } of s.flow) {
         if (bbox && !bboxIntersects(bbox, b)) continue;
         if (roadClassRank(item.roadClass) > maxRank) continue;
         const { geometry, ...properties } = item;
-        features.push({ type: "Feature", id: item.id, geometry, properties });
+        const coordinates = (
+          simplifyM > 0 ? thinLine(geometry.coordinates, simplifyM) : geometry.coordinates
+        ).map(round5);
+        features.push({
+          type: "Feature",
+          id: item.id,
+          geometry: { type: "LineString", coordinates },
+          properties,
+        });
       }
     }
     return { type: "FeatureCollection", features };

@@ -9,7 +9,7 @@ traffic pipeline.
  Browser            │                                                                                   │
  apps/web  ───────► │  /            static web app (apps/web/dist)                                       │
  (React,            │  /tiles/*     basemap.pmtiles  (HTTP range requests, CDN-cacheable)               │
-  MapLibre)         │  /assets/*    fonts + sprites                                                     │
+  MapLibre)         │  /map-assets/* fonts + sprites                                                     │
                     │  /api/search  ──► Photon        (geocoding, OpenSearch embedded)                    │
                     │  /api/route   ──► Valhalla      (routing, map matching)                             │
                     │  /api/traffic ──► traffic svc   (apps/traffic)                                      │

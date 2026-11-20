@@ -12,11 +12,13 @@ export default defineConfig({
     proxy: {
       "/api": gateway,
       "/tiles": gateway,
-      "/assets": gateway,
+      "/map-assets": gateway,
     },
   },
   build: {
     target: "es2022",
-    sourcemap: true,
+    // No public source maps (they'd double the download size of a deployment). Use
+    // `vite build --sourcemap` locally when debugging a production build.
+    sourcemap: false,
   },
 });

@@ -118,3 +118,25 @@ describe("WriterLock", () => {
     expect(() => new WriterLock(lockPath).acquire()).toThrow(LockHeldError);
   });
 });
+
+describe("LiveTrafficWriter without data", () => {
+  it("does not crash when the archive (and its directory) don't exist yet", () => {
+    const missing = join(dir, "not-built-yet", "traffic.tar");
+    const writer = new LiveTrafficWriter(missing);
+    expect(() => writer.init()).not.toThrow();
+    expect(writer.status.error).toMatch(/not found/);
+    expect(writer.apply(new Map())).toBe(0);
+    writer.close();
+  });
+
+  it("takes the lock once the archive appears", () => {
+    const later = join(dir, "later.tar");
+    const writer = new LiveTrafficWriter(later);
+    writer.init();
+    writeFileSync(later, buildTar([["2/000/753/001.gph", trafficTile(TILE, 16)]]));
+    writer.apply(new Map([[EDGE, { speedKph: 0, closed: true, origin: "x" }]]));
+    expect(writer.status.error).toBeUndefined();
+    expect(new WriterLock(`${later}.lock`).owner()?.pid).toBe(process.pid);
+    writer.close();
+  });
+});

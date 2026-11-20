@@ -1,7 +1,7 @@
 import type { EventsResponse, TrafficEvent } from "@openwebmap/shared";
 import type { GeoJSONSource, MapLayerMouseEvent } from "maplibre-gl";
 import * as maplibregl from "maplibre-gl";
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
 import { formatAgo, formatDateTime } from "../lib/format.ts";
 import { t } from "../lib/i18n.ts";
 import { useMap } from "../map/MapView.tsx";
@@ -214,8 +214,25 @@ function flowPopup(p: Record<string, unknown>) {
   return root;
 }
 
+/** Zoom bands at which the server changes what it returns (road classes, simplification). */
+function zoomBand(zoom: number): number {
+  return [7, 8, 9, 10, 11, 12, 14].filter((z) => zoom >= z).length;
+}
+
+function contains(
+  outer: [number, number, number, number],
+  inner: [number, number, number, number],
+) {
+  return (
+    outer[0] <= inner[0] && outer[1] <= inner[1] && outer[2] >= inner[2] && outer[3] >= inner[3]
+  );
+}
+
 export function TrafficLayer({ visible }: { visible: boolean }) {
   const map = useMap();
+  const visibleRef = useRef(visible);
+  visibleRef.current = visible;
+  const refreshRef = useRef<() => void>(() => {});
 
   useEffect(() => {
     if (!map) return;
@@ -226,42 +243,69 @@ export function TrafficLayer({ visible }: { visible: boolean }) {
 
     let controller: AbortController | undefined;
     let timer: ReturnType<typeof setTimeout> | undefined;
-    const refresh = async () => {
+    /** What was fetched last: a padded bbox, the zoom band and when. */
+    let loaded: { bbox: [number, number, number, number]; band: number; at: number } | undefined;
+
+    const refresh = async (force: boolean) => {
+      if (!visibleRef.current) return; // hidden layer: no traffic requests at all
+      const b = map.getBounds();
+      const zoom = map.getZoom();
+      const band = zoomBand(zoom);
+      const view: [number, number, number, number] = [
+        b.getWest(),
+        b.getSouth(),
+        b.getEast(),
+        b.getNorth(),
+      ];
+      // Skip when the view is still inside what we loaded (e.g. the navigation camera moving
+      // every second) and the data is fresh; refetch on leaving it or crossing a zoom band.
+      if (
+        !force &&
+        loaded &&
+        loaded.band === band &&
+        contains(loaded.bbox, view) &&
+        Date.now() - loaded.at < REFRESH_MS
+      ) {
+        return;
+      }
       controller?.abort();
       controller = new AbortController();
-      const b = map.getBounds();
-      // pad the view a little so panning doesn't show empty roads immediately
-      const padX = (b.getEast() - b.getWest()) * 0.2;
-      const padY = (b.getNorth() - b.getSouth()) * 0.2;
+      // pad the view generously so panning/driving stays inside the loaded area for a while
+      const padX = (view[2] - view[0]) * 0.5;
+      const padY = (view[3] - view[1]) * 0.5;
       const bbox: [number, number, number, number] = [
-        b.getWest() - padX,
-        b.getSouth() - padY,
-        b.getEast() + padX,
-        b.getNorth() + padY,
+        view[0] - padX,
+        view[1] - padY,
+        view[2] + padX,
+        view[3] + padY,
       ];
       try {
+        const empty = { type: "FeatureCollection" as const, features: [] };
         const [flow, events] = await Promise.all([
-          fetchFlow(bbox, map.getZoom(), controller.signal),
-          fetchEvents(bbox, controller.signal, map.getZoom()),
+          // below zoom 8 flow lines are hardly visible; don't download them
+          zoom < 8 ? Promise.resolve(empty) : fetchFlow(bbox, zoom, controller.signal),
+          fetchEvents(bbox, controller.signal, zoom),
         ]);
         (map.getSource(FLOW_SOURCE) as GeoJSONSource | undefined)?.setData(flow as never);
         (map.getSource(EVENTS_SOURCE) as GeoJSONSource | undefined)?.setData(events as never);
         (map.getSource(EVENT_POINTS_SOURCE) as GeoJSONSource | undefined)?.setData(
           eventPoints(events) as never,
         );
+        loaded = { bbox, band, at: Date.now() };
       } catch {
         // traffic is optional; keep the last data
       }
     };
     const schedule = () => {
       clearTimeout(timer);
-      timer = setTimeout(() => void refresh(), 300);
+      timer = setTimeout(() => void refresh(false), 300);
     };
     // debounced first load: when a shared link fits the map to a route right after load, we
     // fetch for the fitted view instead of the whole default view
     schedule();
-    const interval = setInterval(() => void refresh(), REFRESH_MS);
+    const interval = setInterval(() => void refresh(true), REFRESH_MS);
     map.on("moveend", schedule);
+    refreshRef.current = () => void refresh(true);
 
     const popup = new maplibregl.Popup({ closeButton: true, maxWidth: "320px" });
     const onEventClick = (e: MapLayerMouseEvent) => {
@@ -310,6 +354,7 @@ export function TrafficLayer({ visible }: { visible: boolean }) {
   useEffect(() => {
     if (!map) return;
     const visibility = visible ? "visible" : "none";
+    if (visible) refreshRef.current();
     const apply = () => {
       for (const id of ["owm-flow-line", "owm-events-line", "owm-events-icon"]) {
         if (map.getLayer(id)) map.setLayoutProperty(id, "visibility", visibility);

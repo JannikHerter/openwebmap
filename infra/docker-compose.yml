@@ -4,7 +4,7 @@
 #   pnpm infra:logs    follow logs
 #
 # All data lives in ../data (see scripts/data/README.md). Ports:
-#   8080  gateway (Caddy): /api/route, /api/search, /api/traffic, /tiles, /assets, web app
+#   8080  gateway (Caddy): /api/route, /api/search, /api/traffic, /tiles, /map-assets, web app
 #   8002  Valhalla (direct, for debugging)
 #   2322  Photon   (direct, for debugging)
 #   8090  traffic  (direct, for debugging)
@@ -82,7 +82,7 @@ services:
     volumes:
       - ./caddy/Caddyfile:/etc/caddy/Caddyfile:ro
       - ../data/tiles:/srv/tiles:ro
-      - ../data/assets:/srv/assets:ro
+      - ../data/assets:/srv/map-assets:ro
       - ../apps/web/dist:/srv/web:ro
     ports:
       - "127.0.0.1:8080:8080"

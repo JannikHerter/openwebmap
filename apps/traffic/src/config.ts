@@ -1,3 +1,4 @@
+import { existsSync } from "node:fs";
 import { resolve } from "node:path";
 
 function env(name: string, fallback: string): string {
@@ -11,6 +12,11 @@ function envNumber(name: string, fallback: number): number {
 }
 
 const repoRoot = resolve(import.meta.dirname, "../../..");
+
+// Optional repo-level .env (see .env.example). Loaded here instead of `node --env-file`:
+// `node --watch` crashes when the env file it is told about doesn't exist.
+const envFile = resolve(repoRoot, ".env");
+if (existsSync(envFile)) process.loadEnvFile(envFile);
 
 export const config = {
   port: envNumber("TRAFFIC_PORT", 8090),

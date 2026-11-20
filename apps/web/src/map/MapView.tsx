@@ -43,6 +43,21 @@ function prefersDark(): boolean {
 // Read once at startup, before the first map instance can rewrite the hash.
 const INITIAL_VIEW = initialView();
 
+/** The live map instance as soon as it exists (style may still be loading). */
+let currentInstance: MapLibreMap | null = null;
+
+/**
+ * Current center/zoom, usable before the style has loaded (e.g. for search location bias
+ * when the user types right away). Falls back to the view from the URL.
+ */
+export function currentView(): { center: [number, number]; zoom: number } {
+  if (currentInstance) {
+    const c = currentInstance.getCenter();
+    return { center: [c.lng, c.lat], zoom: currentInstance.getZoom() };
+  }
+  return { center: INITIAL_VIEW.center, zoom: INITIAL_VIEW.zoom };
+}
+
 export function MapView({ children }: { children?: ReactNode }) {
   const container = useRef<HTMLDivElement>(null);
   const [map, setMap] = useState<MapLibreMap | null>(null);
@@ -66,6 +81,7 @@ export function MapView({ children }: { children?: ReactNode }) {
       maxPitch: 70,
       dragRotate: true,
     });
+    currentInstance = instance;
     instance.addControl(new maplibregl.ScaleControl({ unit: "metric" }), "bottom-left");
     instance.once("load", () => setMap(instance));
     // debugging/e2e aid in development only
@@ -83,6 +99,7 @@ export function MapView({ children }: { children?: ReactNode }) {
 
     return () => {
       media?.removeEventListener("change", onScheme);
+      if (currentInstance === instance) currentInstance = null;
       instance.remove();
       setMap(null);
     };

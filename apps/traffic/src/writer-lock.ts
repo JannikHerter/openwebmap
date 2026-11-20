@@ -61,6 +61,10 @@ export class WriterLock {
     this.staleMs = staleMs;
   }
 
+  get isHeld(): boolean {
+    return this.held;
+  }
+
   /** Reads the current owner, or undefined if there is no (readable) lock. */
   owner(): LockOwner | undefined {
     try {

@@ -43,7 +43,13 @@ export class LiveTrafficWriter {
    */
   init(): void {
     if (!this.status.enabled) return;
-    this.lock?.acquire();
+    // No archive yet (fresh checkout, Valhalla still building): nothing to protect or reset.
+    // The lock is taken on the first successful open() later.
+    if (!existsSync(this.tarPath)) {
+      this.status.error = `traffic archive not found at ${this.tarPath} (is Valhalla built?)`;
+      return;
+    }
+    this.lock?.acquire(); // throws LockHeldError → caller exits
     this.open();
   }
 
@@ -59,6 +65,8 @@ export class LiveTrafficWriter {
       return undefined;
     }
     try {
+      // archive appeared after startup: take the single-writer lock now
+      if (this.lock && !this.lock.isHeld) this.lock.acquire();
       this.archive = TrafficArchive.open(this.tarPath, "write");
       // We don't know what a previous (possibly crashed) process left in the archive, so
       // start from a clean slate. Safe because of the single-writer lock.

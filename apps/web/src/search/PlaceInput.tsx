@@ -1,6 +1,6 @@
 import { type ReactNode, useEffect, useId, useRef, useState } from "react";
 import { t } from "../lib/i18n.ts";
-import { useMap } from "../map/MapView.tsx";
+import { currentView } from "../map/MapView.tsx";
 import { categoryIcon } from "../ui/categories.ts";
 import { Icon } from "../ui/Icon.tsx";
 import { type Place, searchPlaces } from "./photon.ts";
@@ -56,7 +56,6 @@ export function PlaceInput({
   onFocusChange,
   ariaLabel,
 }: Props) {
-  const map = useMap();
   const [text, setText] = useState(value?.name ?? "");
   const [results, setResults] = useState<Place[]>([]);
   const [status, setStatus] = useState<"idle" | "loading" | "error">("idle");
@@ -79,10 +78,11 @@ export function PlaceInput({
     const timer = setTimeout(async () => {
       setStatus("loading");
       try {
-        const center = map?.getCenter();
+        // works even before the map style has loaded
+        const view = currentView();
         const places = await searchPlaces(query, {
-          ...(center ? { near: [center.lng, center.lat] as [number, number] } : {}),
-          zoom: map?.getZoom() ?? 10,
+          near: view.center,
+          zoom: view.zoom,
           signal: controller.signal,
         });
         setResults(places);
@@ -96,7 +96,7 @@ export function PlaceInput({
       clearTimeout(timer);
       controller.abort();
     };
-  }, [text, focused, map, value]);
+  }, [text, focused, value]);
 
   const empty = text.trim().length === 0;
   const myLocationOption: Place | undefined = allowMyLocation

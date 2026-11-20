@@ -1,10 +1,22 @@
-import { parseBBox, type SourcesResponse } from "@openwebmap/shared";
+import { type BBox, parseBBox, type SourcesResponse } from "@openwebmap/shared";
 import { Hono } from "hono";
 import { compress } from "hono/compress";
 import { cors } from "hono/cors";
 import type { LiveTrafficWriter } from "./live-traffic.ts";
 import type { Matcher } from "./matcher.ts";
 import type { TrafficState } from "./state.ts";
+
+/**
+ * The zoom used to decide what to send: the client's zoom, but never more than the bbox
+ * width plausibly allows (a padded browser view at zoom z is ~360/2^(z-4) degrees wide).
+ * Stops "whole country at zoom 14" requests from pulling every segment.
+ */
+export function effectiveZoom(requested: number, bbox: BBox | undefined): number {
+  const zoom = Number.isFinite(requested) ? requested : 14;
+  if (!bbox) return Math.min(zoom, 7);
+  const width = Math.max(1e-6, bbox[2] - bbox[0]);
+  return Math.min(zoom, Math.log2(360 / width) + 4);
+}
 
 export function createApp(deps: {
   state: TrafficState;
@@ -39,20 +51,25 @@ export function createApp(deps: {
     const activeOnly = c.req.query("active") === "1";
     // Zoomed out, the whole country is in view: only send what affects routes (a few hundred
     // instead of ~4,000 events incl. every roadworks site).
-    const zoom = Number(c.req.query("zoom") ?? 14);
-    const routingRelevantOnly = Number.isFinite(zoom) && zoom < 9;
+    const zoom = effectiveZoom(Number(c.req.query("zoom") ?? 14), bbox);
+    const zoomedOut = Number.isFinite(zoom) && zoom < 9;
     c.header("cache-control", "public, max-age=60");
-    return c.json(state.events(bbox, { activeOnly, routingRelevantOnly }));
+    return c.json(
+      state.events(bbox, { activeOnly, routingRelevantOnly: zoomedOut, pointsOnly: zoomedOut }),
+    );
   });
 
   app.get("/v1/flow", (c) => {
     const bbox = parseBBox(c.req.query("bbox"));
     // Clients pass the zoom level; at low zoom only major roads are returned to keep
     // payloads small.
-    const zoom = Number(c.req.query("zoom") ?? 14);
+    const zoom = effectiveZoom(Number(c.req.query("zoom") ?? 14), bbox);
     const maxRoadClassRank = zoom < 8 ? 0 : zoom < 10 ? 1 : zoom < 11 ? 2 : zoom < 12 ? 4 : 99;
+    // drop vertices closer than ~1 screen pixel at this zoom
+    const simplifyM = zoom < 10 ? 150 : zoom < 12 ? 40 : zoom < 14 ? 10 : 0;
     c.header("cache-control", "public, max-age=60");
-    return c.json(state.flow(bbox, { maxRoadClassRank }));
+    if (zoom < 7) return c.json({ type: "FeatureCollection", features: [] });
+    return c.json(state.flow(bbox, { maxRoadClassRank, simplifyM }));
   });
 
   return app;

@@ -10,7 +10,8 @@
     "preview": "vite preview",
     "typecheck": "tsc -p tsconfig.json",
     "test:e2e": "playwright test",
-    "screenshot": "node scripts/screenshot.ts"
+    "screenshot": "node scripts/screenshot.ts",
+    "test:e2e:prod": "OWM_BASE_URL=http://localhost:8080 playwright test"
   },
   "dependencies": {
     "@openwebmap/shared": "workspace:*",

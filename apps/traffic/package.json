@@ -6,7 +6,7 @@
   "license": "AGPL-3.0-only",
   "description": "Collects public traffic data, matches it to OSM and feeds it into Valhalla.",
   "scripts": {
-    "dev": "node --watch --env-file-if-exists=../../.env src/main.ts",
+    "dev": "node --watch src/main.ts",
     "start": "node src/main.ts",
     "typecheck": "tsc -p tsconfig.json",
     "match-sample": "node scripts/match-sample.ts"

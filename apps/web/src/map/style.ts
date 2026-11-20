@@ -11,8 +11,8 @@ export function buildStyle(dark: boolean): StyleSpecification {
   const origin = window.location.origin;
   return {
     version: 8,
-    glyphs: `${origin}/assets/fonts/{fontstack}/{range}.pbf`,
-    sprite: `${origin}/assets/sprites/v4/${dark ? "dark" : "light"}`,
+    glyphs: `${origin}/map-assets/fonts/{fontstack}/{range}.pbf`,
+    sprite: `${origin}/map-assets/sprites/v4/${dark ? "dark" : "light"}`,
     sources: {
       [BASEMAP_SOURCE]: {
         type: "vector",

@@ -23,3 +23,5 @@ jobs:
       - run: pnpm typecheck
       - run: pnpm test
       - run: pnpm --filter @openwebmap/web build
+      # built app served through the real gateway config (Docker is available on ubuntu runners)
+      - run: scripts/ci/smoke-gateway.sh

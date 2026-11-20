@@ -20,7 +20,7 @@ re-architecting.
                  ┌──────────── Cloudflare (free plan) ────────────┐
  users ────────► │ DNS + TLS + CDN cache + rate limiting           │
                  └───────┬───────────────────────────┬────────────┘
-                         │ /tiles, /assets, web app  │ /api/*
+                         │ /tiles, /map-assets, web app  │ /api/*
                          ▼                           ▼
                  Cloudflare R2 / Pages        one VPS (16 GB RAM, 4–8 vCPU, 80+ GB SSD)
                  (no egress fees)             docker compose: gateway, valhalla, photon, traffic

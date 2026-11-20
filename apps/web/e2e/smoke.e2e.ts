@@ -64,3 +64,31 @@ test("mobile: route and traffic toggle stay above the bottom sheet", async ({ pa
   expect((t?.y ?? 0) + (t?.height ?? 0)).toBeLessThanOrEqual(sheetTop);
   await toggle.click({ timeout: 5_000 });
 });
+
+test("search is biased to the visible map area", async ({ page }) => {
+  await page.goto("/#map=13/51.2277/6.7735"); // Düsseldorf
+  const request = page.waitForRequest((r) => r.url().includes("/api/search/api?"));
+  await page.getByRole("combobox", { name: "Search places and addresses" }).fill("Bahnhofstraße");
+  const url = new URL((await request).url());
+  expect(Number(url.searchParams.get("lat"))).toBeCloseTo(51.2277, 1);
+  expect(Number(url.searchParams.get("lon"))).toBeCloseTo(6.7735, 1);
+  // and the results reflect it: the first hit is in or near Düsseldorf
+  const first = page.getByRole("option").first();
+  await expect(first).toContainText(/Düsseldorf|Neuss|Ratingen|Meerbusch|Erkrath|Hilden/);
+});
+
+test("navigation does not poll traffic on every camera move", async ({ page }) => {
+  test.setTimeout(60_000);
+  await page.goto(
+    "/?simulate=1&dir=6.9603,50.9375;6.7735,51.2277&names=Cologne|Düsseldorf&mode=auto",
+  );
+  await page.getByRole("button", { name: "Start" }).click({ timeout: 20_000 });
+  await page.waitForTimeout(2000);
+  let requests = 0;
+  page.on("request", (r) => {
+    if (r.url().includes("/api/traffic/v1/flow")) requests++;
+  });
+  await page.waitForTimeout(15_000); // camera moves every second while "driving"
+  // was ~1 request per second before; now only when leaving the loaded area
+  expect(requests).toBeLessThanOrEqual(3);
+});
