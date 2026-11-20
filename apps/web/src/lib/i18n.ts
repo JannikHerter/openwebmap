@@ -165,6 +165,13 @@ const en = {
   forgetParking: "Forget parking spot",
   elevationProfile: "Elevation",
   elevationSummary: "{up} m up · {down} m down",
+  alongRoute: "Along the route",
+  searchingAlong: "Searching along the route…",
+  nothingAlong: "Nothing found close to this route.",
+  alongAt: "after {dist}",
+  offRoute: "{dist} off the route",
+  addAsStop: "Add as stop",
+  maxStops: "At most 6 stops per trip",
 } as const;
 
 export type MessageKey = keyof typeof en;
@@ -334,6 +341,13 @@ const de: Dictionary = {
   forgetParking: "Parkplatz vergessen",
   elevationProfile: "Höhenprofil",
   elevationSummary: "{up} m bergauf · {down} m bergab",
+  alongRoute: "Entlang der Route",
+  searchingAlong: "Suche entlang der Route …",
+  nothingAlong: "Nichts in der Nähe dieser Route gefunden.",
+  alongAt: "nach {dist}",
+  offRoute: "{dist} abseits der Route",
+  addAsStop: "Als Stopp hinzufügen",
+  maxStops: "Höchstens 6 Stopps pro Route",
 };
 
 const nl: Dictionary = {
@@ -500,6 +514,13 @@ const nl: Dictionary = {
   forgetParking: "Parkeerplek vergeten",
   elevationProfile: "Hoogteprofiel",
   elevationSummary: "{up} m omhoog · {down} m omlaag",
+  alongRoute: "Langs de route",
+  searchingAlong: "Zoeken langs de route…",
+  nothingAlong: "Niets gevonden vlak bij deze route.",
+  alongAt: "na {dist}",
+  offRoute: "{dist} van de route",
+  addAsStop: "Als stop toevoegen",
+  maxStops: "Maximaal 6 stops per route",
 };
 
 const dictionaries: Record<string, Dictionary> = { en, de, nl };

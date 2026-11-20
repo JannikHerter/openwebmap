@@ -1782,3 +1782,39 @@ h3 {
   border: 3px solid #fff;
   box-shadow: var(--shadow);
 }
+
+/* --- along the route ------------------------------------------------------------------ */
+
+.along-route {
+  margin: 12px 0;
+}
+
+.along-route h3 {
+  font-size: 0.9em;
+  margin: 0 0 6px;
+}
+
+.along-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.along-list {
+  list-style: none;
+  margin: 8px 0 0;
+  padding: 0;
+  max-height: 260px;
+  overflow-y: auto;
+}
+
+.along-list li {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.along-list .list-item {
+  flex: 1;
+  min-width: 0;
+}

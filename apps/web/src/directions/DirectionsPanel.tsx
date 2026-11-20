@@ -7,6 +7,7 @@ import type { Place } from "../search/photon.ts";
 import { useAppState, useDispatch } from "../state.tsx";
 import { useRouteIncidents } from "../traffic/useRouteIncidents.ts";
 import { Icon } from "../ui/Icon.tsx";
+import { AlongRoute } from "./AlongRoute.tsx";
 import { ElevationChart } from "./ElevationChart.tsx";
 import { maneuverIcon } from "./maneuvers.ts";
 import {
@@ -418,6 +419,7 @@ export function DirectionsPanel() {
               </ul>
             </details>
           ) : null}
+          <AlongRoute route={route} />
           <ol className="maneuvers">
             {route.maneuvers.map((m) => (
               <li key={`${m.beginShapeIndex}-${m.endShapeIndex}-${m.type}`}>

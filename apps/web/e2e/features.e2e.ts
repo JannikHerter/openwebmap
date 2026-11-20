@@ -193,3 +193,16 @@ test("bike routes show an elevation profile with climb and a hover readout", asy
   if (process.env.OWM_SHOTS)
     await page.screenshot({ path: `${process.env.OWM_SHOTS}/elevation.png` });
 });
+
+test("fuel along the route can be added as a stop", async ({ page }) => {
+  await page.goto(COLOGNE_DUESSELDORF);
+  const along = page.getByRole("region", { name: "Along the route" });
+  await along.getByRole("button", { name: "Gas stations" }).click({ timeout: 20_000 });
+  const add = along.getByRole("button", { name: /^Add as stop: / }).first();
+  await expect(add).toBeVisible({ timeout: 20_000 });
+  await add.click();
+  // the station becomes the stop between start and destination
+  await expect.poll(() => new URL(page.url()).searchParams.get("dir")?.split(";").length).toBe(3);
+  await expect(page.locator(".route-option").first()).toBeVisible({ timeout: 20_000 });
+  if (process.env.OWM_SHOTS) await page.screenshot({ path: `${process.env.OWM_SHOTS}/along.png` });
+});
