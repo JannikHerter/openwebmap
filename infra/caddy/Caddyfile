@@ -16,8 +16,16 @@
 		-Server
 	}
 
-	# Routing (Valhalla). Only the endpoints the app needs are exposed.
-	@route path /api/route/route /api/route/status /api/route/trace_attributes
+	# Routing (Valhalla). Only the endpoints the app needs are exposed — not e.g. /centroid
+	# (a 3-city car centroid takes minutes and GBs of RAM) or /expansion. Costs are bounded by
+	# Valhalla's service_limits (scripts/data/valhalla-limits.sh).
+	#   route, trace_attributes  directions, roads/speed limits along a route
+	#   trace_route              lane guidance for an exact route shape (OSRM format)
+	#   optimized_route          "optimise stop order"
+	#   isochrone                "reachable within …"
+	#   sources_to_targets       travel-time matrix
+	#   height                   elevation profiles
+	@route path /api/route/route /api/route/status /api/route/trace_attributes /api/route/trace_route /api/route/optimized_route /api/route/isochrone /api/route/sources_to_targets /api/route/height
 	handle @route {
 		uri strip_prefix /api/route
 		reverse_proxy valhalla:8002 {
