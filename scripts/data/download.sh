@@ -7,10 +7,11 @@
 #   scripts/data/download.sh boundaries  only the admin boundaries for Valhalla's admins.sqlite
 #   scripts/data/download.sh photon    only geocoder dumps
 #   scripts/data/download.sh tiles     only the basemap (PMTiles extract)
+#   scripts/data/download.sh terrain   only the terrain (Mapterhorn extract, download-terrain.sh)
 #   scripts/data/download.sh assets    only map fonts and sprites
 #   scripts/data/download.sh lez       only low-emission zones (OSM + NDW) → data/tiles/lez.geojson
 #
-# Sizes for DE + NL + BE + LU: OSM ~7.2 GB, Photon dumps ~3 GB, tiles ~10 GB.
+# Sizes for DE + NL + BE + LU: OSM ~7.2 GB, Photon dumps ~3 GB, tiles ~10 GB, terrain ~1.5 GB.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
@@ -184,7 +185,8 @@ case "$what" in
   tiles) download_tiles ;;
   assets) download_assets ;;
   lez) download_lez ;;
-  all) download_assets; download_osm; download_photon; download_tiles; download_lez ;;
+  terrain) "$ROOT/scripts/data/download-terrain.sh" ;;
+  all) download_assets; download_osm; download_photon; download_tiles; download_lez; "$ROOT/scripts/data/download-terrain.sh" ;;
   *) echo "unknown target: $what" >&2; exit 1 ;;
 esac
 echo "Done."

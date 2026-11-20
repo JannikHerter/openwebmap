@@ -18,7 +18,9 @@ An open-source, web-first alternative to Google Maps — built on OpenStreetMap,
   old it is.
 - **Navigation** — turn-by-turn in the browser with voice prompts, automatic rerouting,
   speed limit and speedometer, lane guidance and exit signs.
-- **3D** — tilt the map for 3D buildings (OSM heights and building parts).
+- **3D** — tilt the map for 3D buildings (OSM heights and building parts) and 3D relief.
+- **Map layers** — aerial photos from the official mapping agencies (8–40 cm, open data,
+  served through our own cache), terrain shading and contour lines.
 - **Private by design** — no account; saved places and history stay in your browser.
 
 Current coverage: 🇩🇪 Germany, 🇳🇱 the Netherlands, 🇧🇪 Belgium and 🇱🇺 Luxembourg (map, search,

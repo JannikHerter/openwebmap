@@ -1,0 +1,43 @@
+#!/usr/bin/env bash
+# Terrain (hillshade, 3D terrain, contour lines) for the region: a bbox extract of
+# Mapterhorn's planet.pmtiles (terrarium-encoded 512 px WebP tiles, z0–12) into
+# data/tiles/terrain.pmtiles, served by the gateway's /tiles/* file server.
+#
+#   scripts/data/download-terrain.sh
+#   TERRAIN_MAXZOOM=11 scripts/data/download-terrain.sh     smaller file
+#
+# Size for DE + NL + BE + LU (bbox in regions.sh):
+#   z10 ~135 MB · z11 ~380 MB · z12 ~1.5 GB (default)
+# z12 with 512 px tiles is ~12 m per pixel at 51° N — as sharp as hillshade/contours need
+# at street zoom (MapLibre overzooms beyond). Mapterhorn's z13–17 archives (1 m DGM, AHN)
+# would add tens of GB for little visible gain. Licences: docs/data-sources/terrain.md.
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
+DATA="$ROOT/data"
+source "$ROOT/scripts/data/regions.sh"
+PMTILES_VERSION="1.31.2"
+MAXZOOM="${TERRAIN_MAXZOOM:-12}"
+URL="${TERRAIN_URL:-https://download.mapterhorn.com/planet.pmtiles}"
+OUT="$DATA/tiles/terrain.pmtiles"
+MAX_AGE_DAYS="${MAX_AGE_DAYS:-90}"
+
+mkdir -p "$DATA/tiles" "$DATA/bin"
+if [[ ! -x "$DATA/bin/pmtiles" ]]; then
+  curl -fsSL "https://github.com/protomaps/go-pmtiles/releases/download/v${PMTILES_VERSION}/go-pmtiles_${PMTILES_VERSION}_Linux_x86_64.tar.gz" |
+    tar -xz -C "$DATA/bin" pmtiles
+fi
+
+# Terrain changes rarely (Mapterhorn releases every few months): keep a recent extract
+if [[ "${FORCE:-0}" != 1 && -s "$OUT" && -n "$(find "$OUT" -mtime -"$MAX_AGE_DAYS" 2>/dev/null)" ]]; then
+  echo "==> terrain.pmtiles is younger than $MAX_AGE_DAYS days (kept; FORCE=1 to refresh)"
+  exit 0
+fi
+
+echo "==> Terrain extract from $URL (bbox $TILES_BBOX, z0–$MAXZOOM)"
+# ~20 min at the ~1.5 MB/s Mapterhorn's server gave us (2026-11-20). pmtiles extract can't
+# resume; on failure just run again. The old file keeps serving until the new one is done.
+"$DATA/bin/pmtiles" extract "$URL" "$OUT.tmp" --bbox="$TILES_BBOX" --maxzoom="$MAXZOOM" \
+  --download-threads=8
+mv "$OUT.tmp" "$OUT"
+echo "Done: $(du -h "$OUT" | cut -f1) $OUT"

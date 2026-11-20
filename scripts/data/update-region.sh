@@ -4,6 +4,7 @@
 #   1. downloads: OSM extracts (+ merge) and Photon dumps, in parallel (network)
 #   2. then, in parallel:
 #        - basemap tiles extract        (network, starts right away — needs no OSM)
+#        - terrain extract (Mapterhorn)  (network, ~1.5 GB, kept for 90 days)
 #        - Photon search index import   (~55 min, ~8 GB heap + OpenSearch)
 #        - Valhalla routing graph build (~25 min, ~10–12 GB; +9 min the first time for
 #          the elevation tiles)
@@ -32,7 +33,7 @@ LOGS="$ROOT/data/logs"
 mkdir -p "$LOGS"
 rm -f "$LOGS"/.*.result
 # unset = everything; set (even empty) = only the steps listed
-STEPS="${STEPS-download tiles photon routing}"
+STEPS="${STEPS-download tiles terrain photon routing}"
 # Leave some cores to Photon/OpenSearch while both build
 THREADS_PARALLEL=$(($(nproc) > 6 ? $(nproc) - 4 : $(nproc)))
 
@@ -60,6 +61,7 @@ if has download; then
   run_bg download-photon "$ROOT/scripts/data/download.sh" photon
 fi
 has tiles && run_bg tiles "$ROOT/scripts/data/download.sh" tiles
+has terrain && run_bg terrain "$ROOT/scripts/data/download-terrain.sh"
 
 # Photon and routing need their downloads first; tiles keeps running meanwhile
 if has download; then

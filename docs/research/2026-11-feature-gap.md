@@ -188,9 +188,10 @@ traffic on German city streets until we have probe data (roadmap "Later").
 ### 2. Add open data (weeks each)
 
 1. **Elevation**: graph rebuild with elevation + elevation profile for bike/walk (✅ in the
-   app, shown once the graph has DEM data); Mapterhorn hillshade, contours, 3D terrain open.
+   app, shown once the graph has DEM data); ✅ Mapterhorn hillshade, contours, 3D terrain.
 2. **Transit**: self-hosted MOTIS 2 with Transitous' feed configs, then GBFS.
-3. **Satellite**: PDOK, Flanders, Wallonia, LU through the gateway; German states later.
+3. ✅ **Satellite**: PDOK, Flanders, Wallonia, LU and 14 German states through the places
+   service (Hamburg, Saarland and zoom < 11 open).
 4. **EV charging**: BNetzA, DOT-NL, Chargy, BE AFIR; live availability in NL/LU first.
 5. **Low-emission zones** in routing: NDW API + OSM boundaries.
 6. **Weather and warnings**: DWD radar + CAP, NINA, KNMI.

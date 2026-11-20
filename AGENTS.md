@@ -18,12 +18,13 @@ apps/web                 Web app (Vite + React + MapLibre GL). No backend of its
 apps/traffic             Traffic service (Node + Hono): polls feeds, map-matches them,
                          writes live speeds into Valhalla's traffic.tar, serves /v1 API.
 apps/places              Places service (Node + Hono): photos (Commons, Panoramax) and descriptions
-                         (Wikipedia) for place cards, via a signed, caching image proxy; live EV
-                         charging availability (NL, LU feeds polled every 5 min).
+                         (Wikipedia) for place cards, via a signed, caching image proxy; aerial
+                         imagery tiles from whitelisted government WMS/WMTS (ADR 0008); live EV
+                         charging availability and weather warnings (feeds polled every 5 min).
 packages/shared          Types shared by the apps (traffic + places API contracts).
 packages/valhalla-traffic  Reader/writer for Valhalla's live traffic archive + GraphId utils.
 infra/                   docker-compose (Valhalla, Photon, Caddy gateway, traffic), Dockerfiles.
-scripts/data/            Downloading and preparing map data (OSM, Photon, PMTiles, fonts).
+scripts/data/            Downloading and preparing map data (OSM, Photon, PMTiles, terrain, fonts).
 docs/                    Architecture, data sources, hosting, decisions (ADRs), research.
 data/                    Downloaded/generated data. Git-ignored. Tens of GB.
 ```
@@ -103,3 +104,6 @@ First-time data setup is described in `docs/development.md`.
   production changes with `pnpm --filter @openwebmap/web build && scripts/ci/smoke-gateway.sh`
   and `test:e2e:prod`.
 - Don't hammer public feeds. Respect each source's update interval (see `pollIntervalS`).
+  The same goes for the imagery publishers: keep the per-publisher limits in
+  `apps/places/src/imagery-cache.ts`, and check a new source's licence first
+  (`docs/data-sources/imagery.md`).

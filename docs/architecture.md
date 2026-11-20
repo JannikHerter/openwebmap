@@ -8,12 +8,12 @@ traffic pipeline.
                     ┌────────────────────────────── one origin (gateway) ─────────────────────────────┐
  Browser            │                                                                                   │
  apps/web  ───────► │  /            static web app (apps/web/dist)                                       │
- (React,            │  /tiles/*     basemap.pmtiles  (HTTP range requests, CDN-cacheable)               │
+ (React,            │  /tiles/*     basemap.pmtiles, terrain.pmtiles (HTTP range requests, CDN-cacheable) │
   MapLibre)         │  /map-assets/* fonts + sprites                                                     │
                     │  /api/search  ──► Photon        (geocoding, OpenSearch embedded)                    │
                     │  /api/route   ──► Valhalla      (routing, map matching)                             │
                     │  /api/traffic ──► traffic svc   (apps/traffic)                                      │
-                    │  /api/places  ──► places svc    (apps/places: photos/descriptions, EV charging)     │
+                    │  /api/places  ──► places svc    (photos, descriptions, aerial imagery, EV, weather) │
                     │  /api/transit ──► MOTIS 2       (public transport: itineraries, departures)        │
                     └───────────────────────────────────────────────────────────────────────────────────┘
                                                          ▲            │ writes live speeds (pwrite)
@@ -81,6 +81,17 @@ the region's OSM extract. See [ADR 0007](decisions/0007-motis-for-public-transpo
 Prebuilt per-country dumps from GraphHopper are merged into one index
 (`scripts/data/import-photon.sh`) with extra OSM tags (opening hours, phone, website, …) so
 that place details need no second lookup.
+
+### Map layers: aerial imagery and terrain
+
+- **Satellite**: open orthophotos of the national/state mapping agencies, fetched and cached
+  by the places service (`/v1/imagery/{z}/{x}/{y}`, ADR 0008, `data-sources/imagery.md`).
+  The web app draws them under translucent roads and light labels (hybrid style).
+- **Terrain**: a Mapterhorn PMTiles extract (`data/tiles/terrain.pmtiles`, z0–12, 1.5 GB):
+  hillshade, 3D relief while tilted, and contour lines computed in the browser
+  (maplibre-contour, lazy-loaded). See `data-sources/terrain.md`.
+- The layer choice is kept in `localStorage`; the style is rebuilt from one options object
+  (`map/style.ts`), and our overlays (traffic, routes) are carried over.
 
 ### Basemap: Protomaps PMTiles
 
