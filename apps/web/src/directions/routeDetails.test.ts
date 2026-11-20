@@ -97,3 +97,27 @@ describe("route profiles", () => {
     });
   });
 });
+
+describe("road breakdown", () => {
+  it("classifies surfaces and road types and sums lengths", async () => {
+    const { breakdownOf, roadClass, surfaceClass, SURFACE_KEYS } = await import(
+      "./routeDetails.ts"
+    );
+    const edges = [
+      { surface: "paved_smooth", use: "cycleway", length: 1 },
+      { surface: "gravel", use: "track", length: 0.5 },
+      { surface: "paved", road_class: "primary", use: "road", length: 2 },
+      { road_class: "residential", use: "road", length: 0.5 },
+    ];
+    expect(breakdownOf(edges, (e) => surfaceClass(e.surface), SURFACE_KEYS)).toEqual([
+      { key: "paved", meters: 3000 },
+      { key: "compacted", meters: 500 },
+      { key: "unpaved", meters: 0 },
+      { key: "unknown", meters: 500 },
+    ]);
+    expect(edges.map((e) => roadClass(e, false))).toEqual(["cycleway", "path", "main", "quiet"]);
+    // asphalt path (Vennbahn) is a cycle path, not a trail
+    expect(roadClass({ use: "path", surface: "paved_smooth" }, false)).toBe("cycleway");
+    expect(roadClass({ road_class: "trunk" }, true)).toBe("motorway");
+  });
+});

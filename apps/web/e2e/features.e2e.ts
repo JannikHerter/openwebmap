@@ -281,3 +281,13 @@ test("measure distance from the map menu", async ({ page, isMobile }) => {
   await bar.getByRole("button", { name: "Done" }).click();
   await expect(bar).toBeHidden();
 });
+
+test("bike route shows way types and surface with shares", async ({ page }) => {
+  await page.goto("/?dir=6.0839,50.7753;6.2417,50.5556&names=Aachen|Monschau&mode=bicycle");
+  const ways = page.locator("figure.breakdown").filter({ hasText: "Way types" });
+  await expect(ways).toBeVisible({ timeout: 20_000 });
+  await expect(ways.locator(".breakdown-legend li").first()).toContainText("%");
+  await expect(page.locator("figure.breakdown").filter({ hasText: "Surface" })).toContainText(
+    "Paved",
+  );
+});

@@ -16,6 +16,12 @@
   --ok: #16a34a;
   --shadow: 0 1px 2px rgb(0 0 0 / 0.08), 0 4px 16px rgb(0 0 0 / 0.12);
   --radius: 14px;
+  /* chart series (categorical, fixed order; validated for CVD + contrast per mode) */
+  --series-1: #2a78d6;
+  --series-2: #eb6834;
+  --series-3: #1baf7a;
+  --series-4: #eda100;
+  --series-neutral: #c7c9cf;
   --panel-width: 400px;
   color-scheme: light;
   font-family: system-ui, -apple-system, "Segoe UI", Roboto, "Noto Sans", sans-serif;
@@ -34,6 +40,11 @@
   --accent: #22c55e;
   --accent-fg: #052e14;
   --accent-soft: #14361f;
+  --series-1: #3987e5;
+  --series-2: #d95926;
+  --series-3: #199e70;
+  --series-4: #c98500;
+  --series-neutral: #4b525c;
   --shadow: 0 1px 2px rgb(0 0 0 / 0.4), 0 4px 16px rgb(0 0 0 / 0.5);
   color-scheme: dark;
 }
@@ -1960,4 +1971,77 @@ h3 {
     /* above the bottom sheet */
     bottom: calc(max(var(--sheet-h, 0px), 34px) + 16px);
   }
+}
+
+/* --- surface / way-type breakdown (thin segmented bars) ------------------------------- */
+
+.breakdowns {
+  display: grid;
+  gap: 10px;
+  margin: 12px 0;
+}
+
+.breakdown {
+  margin: 0;
+}
+
+.breakdown figcaption {
+  font-size: 0.9em;
+  margin-bottom: 6px;
+}
+
+.breakdown-bar {
+  display: flex;
+  gap: 2px;
+  height: 8px;
+  border-radius: 999px;
+  overflow: hidden;
+}
+
+.breakdown-bar span {
+  flex-basis: 0;
+  min-width: 2px;
+}
+
+.breakdown-legend {
+  list-style: none;
+  margin: 6px 0 0;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 14px;
+  font-size: 0.82em;
+}
+
+.breakdown-legend li {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.swatch {
+  width: 10px;
+  height: 10px;
+  border-radius: 3px;
+  flex: none;
+}
+
+.series-1 {
+  background: var(--series-1);
+}
+
+.series-2 {
+  background: var(--series-2);
+}
+
+.series-3 {
+  background: var(--series-3);
+}
+
+.series-4 {
+  background: var(--series-4);
+}
+
+.series-neutral {
+  background: var(--series-neutral);
 }

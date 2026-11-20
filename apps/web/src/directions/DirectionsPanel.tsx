@@ -10,6 +10,7 @@ import { Icon } from "../ui/Icon.tsx";
 import { AlongRoute } from "./AlongRoute.tsx";
 import { ElevationChart } from "./ElevationChart.tsx";
 import { maneuverIcon } from "./maneuvers.ts";
+import { RoadBreakdownChart } from "./RoadBreakdown.tsx";
 import { RouteActions } from "./RouteActions.tsx";
 import {
   type BikeType,
@@ -387,6 +388,7 @@ export function DirectionsPanel() {
           <RouteActions route={route} waypoints={waypoints.filter((w): w is Place => !!w)} />
           {selectedRoute === 0 ? <TrafficSummary route={route} /> : null}
           <ElevationChart route={route} />
+          <RoadBreakdownChart route={route} />
           {mode === "auto" && options.avoidHighways && route.hasHighway ? (
             // Valhalla treats "avoid" as a strong preference, not a ban
             <p className="hint">{t("usesMotorwayAnyway")}</p>

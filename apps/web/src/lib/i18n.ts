@@ -184,6 +184,18 @@ const en = {
   measureMore: "Click to add more points.",
   undo: "Undo",
   done: "Done",
+  roadTypes: "Way types",
+  surface: "Surface",
+  surfacePaved: "Paved",
+  surfaceCompacted: "Gravel / compacted",
+  surfaceUnpaved: "Unpaved",
+  surfaceUnknown: "Unknown",
+  roadCycleway: "Cycleways & paths",
+  roadQuiet: "Quiet roads",
+  roadMain: "Main roads",
+  roadPath: "Tracks & trails",
+  roadMotorway: "Motorways",
+  roadLocal: "Local roads",
 } as const;
 
 export type MessageKey = keyof typeof en;
@@ -372,6 +384,18 @@ const de: Dictionary = {
   measureMore: "Klicken für weitere Punkte.",
   undo: "Rückgängig",
   done: "Fertig",
+  roadTypes: "Wegarten",
+  surface: "Belag",
+  surfacePaved: "Asphalt / gepflastert",
+  surfaceCompacted: "Schotter / wassergebunden",
+  surfaceUnpaved: "Unbefestigt",
+  surfaceUnknown: "Unbekannt",
+  roadCycleway: "Radwege & Wege",
+  roadQuiet: "Ruhige Straßen",
+  roadMain: "Hauptstraßen",
+  roadPath: "Feld- & Waldwege",
+  roadMotorway: "Autobahnen",
+  roadLocal: "Nebenstraßen",
 };
 
 const nl: Dictionary = {
@@ -557,6 +581,18 @@ const nl: Dictionary = {
   measureMore: "Klik voor meer punten.",
   undo: "Ongedaan maken",
   done: "Klaar",
+  roadTypes: "Soorten wegen",
+  surface: "Wegdek",
+  surfacePaved: "Verhard",
+  surfaceCompacted: "Grind / halfverhard",
+  surfaceUnpaved: "Onverhard",
+  surfaceUnknown: "Onbekend",
+  roadCycleway: "Fietspaden & paden",
+  roadQuiet: "Rustige wegen",
+  roadMain: "Hoofdwegen",
+  roadPath: "Onverharde paden",
+  roadMotorway: "Snelwegen",
+  roadLocal: "Lokale wegen",
 };
 
 const dictionaries: Record<string, Dictionary> = { en, de, nl };

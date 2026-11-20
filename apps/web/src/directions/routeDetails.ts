@@ -217,3 +217,120 @@ export function laneIcon(lane: Lane): string {
       return "arrow-straight";
   }
 }
+
+/** Share of the route per category, in metres (for the surface / road-type bars). */
+export type Breakdown = Array<{ key: string; meters: number }>;
+
+export interface RoadBreakdown {
+  surface: Breakdown;
+  roads: Breakdown;
+}
+
+interface EdgeKinds {
+  surface?: string;
+  road_class?: string;
+  use?: string;
+  cycle_lane?: string;
+  length?: number;
+}
+
+export const SURFACE_KEYS = ["paved", "compacted", "unpaved", "unknown"] as const;
+export const ROAD_KEYS_BIKE = ["cycleway", "quiet", "main", "path"] as const;
+export const ROAD_KEYS_CAR = ["motorway", "main", "local"] as const;
+
+/** Valhalla surface → paved / compacted (gravel, fine) / unpaved (dirt, path) / unknown. */
+export function surfaceClass(surface: string | undefined): (typeof SURFACE_KEYS)[number] {
+  switch (surface) {
+    case "paved_smooth":
+    case "paved":
+    case "paved_rough":
+      return "paved";
+    case "compacted":
+    case "gravel":
+      return "compacted";
+    case "dirt":
+    case "path":
+    case "impassable":
+      return "unpaved";
+    default:
+      return "unknown";
+  }
+}
+
+/** What kind of way an edge is, from a cyclist's/walker's or a driver's point of view. */
+export function roadClass(e: EdgeKinds, motorised: boolean): string {
+  if (motorised) {
+    if (e.road_class === "motorway" || e.road_class === "trunk") return "motorway";
+    if (e.road_class === "primary" || e.road_class === "secondary") return "main";
+    return "local";
+  }
+  const paved = surfaceClass(e.surface) === "paved";
+  // paths/tracks: asphalt ones (e.g. the Vennbahn, mapped as highway=path) are cycle paths,
+  // unpaved ones are trails
+  if (e.use === "track" || e.use === "path" || e.use === "mountain_bike" || e.use === "steps")
+    return paved && e.use !== "steps" ? "cycleway" : "path";
+  if (
+    e.use === "cycleway" ||
+    e.cycle_lane === "dedicated" ||
+    e.cycle_lane === "separated" ||
+    e.use === "footway" ||
+    e.use === "pedestrian"
+  )
+    return "cycleway";
+  if (["primary", "secondary", "trunk", "motorway"].includes(e.road_class ?? "")) return "main";
+  return "quiet";
+}
+
+export function breakdownOf(
+  edges: EdgeKinds[],
+  classify: (e: EdgeKinds) => string,
+  keys: readonly string[],
+): Breakdown {
+  const meters = new Map<string, number>(keys.map((k) => [k, 0]));
+  for (const e of edges) {
+    const key = classify(e);
+    meters.set(key, (meters.get(key) ?? 0) + (e.length ?? 0) * 1000);
+  }
+  return keys.map((key) => ({ key, meters: meters.get(key) ?? 0 }));
+}
+
+/** Surface and road types along a route (trace_attributes over the exact shape). */
+export async function fetchRoadBreakdown(
+  route: Route,
+  signal?: AbortSignal,
+): Promise<RoadBreakdown | undefined> {
+  const parts = await Promise.all(
+    chunkShape(route.shape).map(({ points }) =>
+      post<{ edges?: EdgeKinds[] }>(
+        "trace_attributes",
+        {
+          encoded_polyline: encodePolyline6(points),
+          shape_match: "edge_walk",
+          costing: route.costing,
+          filters: {
+            attributes: [
+              "edge.surface",
+              "edge.road_class",
+              "edge.use",
+              "edge.cycle_lane",
+              "edge.length",
+            ],
+            action: "include",
+          },
+        },
+        signal,
+      ),
+    ),
+  );
+  if (parts.some((p) => !p?.edges)) return undefined;
+  const edges = parts.flatMap((p) => p?.edges ?? []);
+  const motorised = route.costing !== "bicycle" && route.costing !== "pedestrian";
+  return {
+    surface: breakdownOf(edges, (e) => surfaceClass(e.surface), SURFACE_KEYS),
+    roads: breakdownOf(
+      edges,
+      (e) => roadClass(e, motorised),
+      motorised ? ROAD_KEYS_CAR : ROAD_KEYS_BIKE,
+    ),
+  };
+}
