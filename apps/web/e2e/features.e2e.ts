@@ -206,3 +206,16 @@ test("fuel along the route can be added as a stop", async ({ page }) => {
   await expect(page.locator(".route-option").first()).toBeVisible({ timeout: 20_000 });
   if (process.env.OWM_SHOTS) await page.screenshot({ path: `${process.env.OWM_SHOTS}/along.png` });
 });
+
+test("typing a category word (in German) offers the nearby category", async ({ page }) => {
+  await page.goto("/#map=14/50.9413/6.9583");
+  await page.getByRole("combobox", { name: "Search places and addresses" }).fill("Apotheke");
+  const option = page.getByRole("option").first();
+  await expect(option).toContainText("Pharmacies");
+  await option.click();
+  await expect(page.locator(".category")).toBeVisible();
+  await expect(page.getByRole("button", { name: /Pharmacies/ }).first()).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+});

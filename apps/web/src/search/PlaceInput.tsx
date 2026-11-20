@@ -1,7 +1,8 @@
 import { type ReactNode, useEffect, useId, useRef, useState } from "react";
 import { t } from "../lib/i18n.ts";
 import { currentView } from "../map/MapView.tsx";
-import { categoryIcon } from "../ui/categories.ts";
+import type { CategoryId } from "../state.tsx";
+import { CATEGORIES, categoryIcon, matchCategory } from "../ui/categories.ts";
 import { Icon } from "../ui/Icon.tsx";
 import { type Place, searchPlaces } from "./photon.ts";
 
@@ -17,7 +18,11 @@ interface Props {
   trailing?: ReactNode;
   onFocusChange?: (focused: boolean) => void;
   ariaLabel?: string;
+  /** If set, a query naming a category ("Apotheke") offers "Pharmacies · Nearby" first. */
+  onCategory?: (category: CategoryId) => void;
 }
+
+const CATEGORY_PREFIX = "category:";
 
 function myLocationPlace(): Promise<Place> {
   return new Promise((resolve, reject) => {
@@ -55,6 +60,7 @@ export function PlaceInput({
   trailing,
   onFocusChange,
   ariaLabel,
+  onCategory,
 }: Props) {
   const [text, setText] = useState(value?.name ?? "");
   const [results, setResults] = useState<Place[]>([]);
@@ -102,8 +108,20 @@ export function PlaceInput({
   const myLocationOption: Place | undefined = allowMyLocation
     ? { id: "my-location", name: t("myLocation"), lngLat: [0, 0], isMyLocation: true }
     : undefined;
+  const categoryMatch = onCategory && !empty ? matchCategory(text) : undefined;
+  const categoryDef = categoryMatch ? CATEGORIES.find((c) => c.id === categoryMatch) : undefined;
+  const categoryOption: Place | undefined = categoryDef
+    ? {
+        id: `${CATEGORY_PREFIX}${categoryDef.id}`,
+        name: t(categoryDef.label),
+        address: t("nearby"),
+        lngLat: [0, 0],
+      }
+    : undefined;
   const options: Place[] = dedupe(
-    empty ? [...(myLocationOption ? [myLocationOption] : []), ...suggestions] : results,
+    empty
+      ? [...(myLocationOption ? [myLocationOption] : []), ...suggestions]
+      : [...(categoryOption ? [categoryOption] : []), ...results],
   );
   const open =
     focused &&
@@ -113,6 +131,11 @@ export function PlaceInput({
     inputRef.current?.blur();
     setFocused(false);
     onFocusChange?.(false);
+    if (place.id.startsWith(CATEGORY_PREFIX) && onCategory) {
+      setText("");
+      onCategory(place.id.slice(CATEGORY_PREFIX.length) as CategoryId);
+      return;
+    }
     if (place.isMyLocation && place.lngLat[0] === 0) {
       try {
         onChange(await myLocationPlace());
@@ -194,7 +217,15 @@ export function PlaceInput({
               onClick={() => void choose(place)}
               onKeyDown={() => {}}
             >
-              <Icon name={place.isMyLocation ? "locate" : categoryIcon(place.category)} />
+              <Icon
+                name={
+                  place.isMyLocation
+                    ? "locate"
+                    : place.id.startsWith(CATEGORY_PREFIX)
+                      ? (categoryDef?.icon ?? "search")
+                      : categoryIcon(place.category)
+                }
+              />
               <div>
                 <div className="result-name">{place.name}</div>
                 {place.address ? <div className="result-address">{place.address}</div> : null}

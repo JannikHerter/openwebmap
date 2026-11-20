@@ -98,3 +98,129 @@ export function categoryIcon(category: string | undefined): string {
   const value = category.split("=")[1] ?? "";
   return ICON_BY_VALUE[value] ?? "pin";
 }
+
+/**
+ * Words people type when they mean a category (English, German, Dutch), so "Apotheke" or
+ * "laadpaal" offers "Pharmacies nearby" instead of only places with that word in the name.
+ * A short curated list instead of the full iD presets: a few KB matter in the bundle.
+ */
+const TERMS: Record<CategoryId, string[]> = {
+  restaurant: [
+    "restaurant",
+    "restaurants",
+    "essen",
+    "food",
+    "eten",
+    "gaststatte",
+    "imbiss",
+    "dinner",
+    "lunch",
+    "mittagessen",
+    "abendessen",
+  ],
+  cafe: [
+    "cafe",
+    "cafes",
+    "kaffee",
+    "coffee",
+    "koffie",
+    "bakery",
+    "backerei",
+    "bakker",
+    "eiscafe",
+    "ijssalon",
+  ],
+  supermarket: [
+    "supermarkt",
+    "supermarket",
+    "supermarkets",
+    "supermarkten",
+    "lebensmittel",
+    "groceries",
+    "boodschappen",
+    "einkaufen",
+  ],
+  fuel: [
+    "tankstelle",
+    "tankstellen",
+    "tanken",
+    "gas station",
+    "gas stations",
+    "petrol",
+    "petrol station",
+    "fuel",
+    "tankstation",
+    "benzinestation",
+    "benzine",
+  ],
+  charging: [
+    "ladestation",
+    "ladestationen",
+    "ladesaule",
+    "ladesaulen",
+    "charging",
+    "charging station",
+    "ev charging",
+    "laadpaal",
+    "laadpalen",
+    "laadstation",
+    "oplaadpunt",
+  ],
+  parking: [
+    "parkplatz",
+    "parkplatze",
+    "parken",
+    "parkhaus",
+    "tiefgarage",
+    "parking",
+    "car park",
+    "parkeren",
+    "parkeerplaats",
+    "parkeergarage",
+  ],
+  pharmacy: [
+    "apotheke",
+    "apotheken",
+    "pharmacy",
+    "pharmacies",
+    "apotheek",
+    "apotheken",
+    "drogerie",
+    "drogist",
+  ],
+  hotel: [
+    "hotel",
+    "hotels",
+    "unterkunft",
+    "ubernachtung",
+    "hostel",
+    "pension",
+    "accommodation",
+    "overnachten",
+    "overnachting",
+  ],
+};
+
+const NEARBY_SUFFIX = /\s+(in der nahe|in meiner nahe|nearby|near me|in de buurt|hier)$/;
+
+function normalizeTerm(text: string): string {
+  return text
+    .toLowerCase()
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/ß/g, "ss")
+    .replace(/\s+/g, " ")
+    .trim()
+    .replace(NEARBY_SUFFIX, "");
+}
+
+/** The category a search query asks for ("Apotheke", "cafés in der Nähe", "tanks…"), if any. */
+export function matchCategory(query: string): CategoryId | undefined {
+  const q = normalizeTerm(query);
+  if (q.length < 3) return undefined;
+  for (const [id, terms] of Object.entries(TERMS) as Array<[CategoryId, string[]]>) {
+    // exact word, or the beginning of one while typing (from 4 letters: "tanks" → fuel)
+    if (terms.some((term) => term === q || (q.length >= 4 && term.startsWith(q)))) return id;
+  }
+  return undefined;
+}

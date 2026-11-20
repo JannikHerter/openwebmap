@@ -131,6 +131,14 @@ function SearchBar() {
           setRecent([p, ...recent.filter((r) => r.id !== p.id)].slice(0, 20));
           dispatch({ type: "showPlace", place: p });
         }}
+        // around the selected place if one is open, else the map centre
+        onCategory={(category) =>
+          dispatch({
+            type: "showCategory",
+            category,
+            ...(view === "place" && place ? { anchor: place } : {}),
+          })
+        }
       />
     </div>
   );
