@@ -24,10 +24,14 @@ test("directions from a shared link show a route with live traffic info", async 
 });
 
 test("traffic sources panel lists the feeds", async ({ page }) => {
+  // one entry per feed the traffic service has enabled (depends on TRAFFIC_SOURCES)
+  const res = await page.request.get("/api/traffic/v1/sources");
+  const { sources } = (await res.json()) as { sources: unknown[] };
+  expect(sources.length).toBeGreaterThan(0);
   await page.goto("/");
   await page.getByRole("button", { name: "Traffic", exact: true }).click();
   await expect(page.getByText("Traffic data sources")).toBeVisible();
-  await expect(page.locator(".sources li")).toHaveCount(4);
+  await expect(page.locator(".sources li")).toHaveCount(sources.length);
 });
 
 test("nearby category lists places from the map tiles", async ({ page }) => {

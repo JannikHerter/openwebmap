@@ -15,16 +15,16 @@ pnpm install
 #    ~18 GB, and the OSM extracts are merged with osmium (in a container).
 scripts/data/download.sh
 
-# 2. Build the search index (Photon). ~30 min.
-scripts/data/import-photon.sh
+# 2. Build the search index (Photon). ~55 min (45M documents), ~8 GB heap.
+PHOTON_HEAP=8g scripts/data/import-photon.sh
 
-# 3. Start Valhalla, Photon and the gateway. On the first start Valhalla builds the
-#    routing graph (~1 h for DE + NL with 6 threads). Follow progress with:
+# 3. Build the routing graph with all cores (~20 min) and start Valhalla with our limits.
+#    (Steps 2 and 3 can run at the same time — or use scripts/data/update-region.sh,
+#    which does download + 2 + 3 + tiles in parallel; see below.)
+scripts/data/build-routing.sh
+
+# 3b. Start Photon and the gateway (and Valhalla, if it isn't running)
 pnpm infra:up
-pnpm infra:logs
-
-# 3b. Tighten Valhalla's limits (once, after the first build)
-scripts/data/valhalla-limits.sh && docker compose -f infra/docker-compose.yml restart valhalla
 
 # 4. Traffic service on the host (writes into data/valhalla/traffic.tar)
 pnpm dev:traffic
@@ -43,9 +43,20 @@ scripts/data/update-region.sh     # downloads, then tiles + Photon + routing gra
 ```
 
 Each step builds next to the live data and swaps its result in when done (routing is down
-for about a minute during its swap). Measured on 12 cores / 32 GB for DE + NL + BE + LU:
-Photon ≈ 45 min, routing graph ≈ 30–40 min, so the whole update takes about as long as
-the Photon import. Speed-ups built in:
+for about a minute during its swap). Measured on 12 cores / 32 GB for DE + NL + BE + LU,
+all steps in parallel (2026-11-20):
+
+| Step | Time | Notes |
+| --- | --- | --- |
+| downloads | 0 min | skipped, younger than 7 days (fresh: ~10 min, ~4 GB) |
+| basemap tiles | 20 min | 9.4 GB PMTiles extract, network-bound |
+| routing graph | 21 min | 8 threads, incl. rebuilding `admins.sqlite` for the new countries |
+| Photon | ~55 min | 44.8M documents at ~13.7k/s |
+
+So the whole update takes as long as the Photon import (~55 min, one after the other it
+was ~80 min). The script keeps the machine from suspending while it runs
+(`systemd-inhibit`): a suspend pauses every step — the run above lost 65 minutes that way
+before this was added. Speed-ups built in:
 
 - downloads younger than 7 days and an unchanged OSM merge are skipped (`FORCE=1` redoes them),
 - `timezones.sqlite` is always reused, `admins.sqlite` when the extract list is unchanged,

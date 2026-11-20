@@ -7,8 +7,8 @@
 #   scripts/data/build-routing.sh swap       swap a finished build in
 #   scripts/data/build-routing.sh rollback   go back to data/valhalla-old
 #
-# Env: VALHALLA_BUILD_THREADS (default: all cores). ~30–40 min for DE + NL + BE + LU with
-# 12 threads; peak RAM ~10–12 GB.
+# Env: VALHALLA_BUILD_THREADS (default: all cores). ~20 min for DE + NL + BE + LU with
+# 8 threads (incl. admins.sqlite); peak RAM ~10–12 GB.
 #
 # Reused instead of rebuilt (each saves minutes):
 #   - timezones.sqlite — global, independent of the region
@@ -34,6 +34,8 @@ build() {
   # no copy-on-write on btrfs for the tile build (lots of rewrites)
   chattr +C "$NEXT" 2>/dev/null || true
   ln "$CUR/region.osm.pbf" "$NEXT/region.osm.pbf" 2>/dev/null || cp "$CUR/region.osm.pbf" "$NEXT/"
+  # the merge stamp of download.sh belongs to the pbf: without it the next update re-merges
+  [[ -f "$CUR/region.inputs" ]] && cp -p "$CUR/region.inputs" "$NEXT/"
 
   [[ -s "$CUR/timezones.sqlite" ]] && cp "$CUR/timezones.sqlite" "$NEXT/" && log "reusing timezones.sqlite"
   if [[ -s "$CUR/admins.sqlite" && -f "$CUR/admins.regions" && "$(cat "$CUR/admins.regions")" == "$REGION_STAMP" ]]; then

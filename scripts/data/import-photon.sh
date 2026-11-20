@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Builds the Photon search index from the downloaded country dumps.
-# All countries are merged into one index. ~45 min for DE + NL + BE + LU (~16k docs/s).
+# All countries are merged into one index. ~55 min for DE + NL + BE + LU (45M docs, ~14k/s).
 # Env: PHOTON_HEAP (default 4g, 8g recommended), STALL_S, RETRIES.
 set -euo pipefail
 

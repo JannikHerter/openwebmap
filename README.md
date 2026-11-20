@@ -72,8 +72,9 @@ Requirements: Node ≥ 24, pnpm, Docker with Compose, ~40 GB free disk, 16 GB RA
 ```bash
 pnpm install
 scripts/data/download.sh        # OSM extracts, geocoder dumps, basemap, fonts (~18 GB)
-scripts/data/import-photon.sh   # build the search index (~30 min)
-pnpm infra:up                   # Valhalla builds the routing graph on first start (~1 h)
+scripts/data/import-photon.sh   # build the search index (~55 min)
+scripts/data/build-routing.sh   # build the routing graph (~20 min) and start Valhalla
+pnpm infra:up                   # Photon + gateway
 pnpm dev:traffic                # traffic service
 pnpm dev:web                    # http://localhost:5173
 ```

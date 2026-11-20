@@ -4,8 +4,8 @@
 #   1. downloads: OSM extracts (+ merge) and Photon dumps, in parallel (network)
 #   2. then, in parallel:
 #        - basemap tiles extract        (network, starts right away — needs no OSM)
-#        - Photon search index import   (~45 min, ~8 GB heap + OpenSearch)
-#        - Valhalla routing graph build (~30–40 min, ~10–12 GB)
+#        - Photon search index import   (~55 min, ~8 GB heap + OpenSearch)
+#        - Valhalla routing graph build (~20 min, ~10–12 GB)
 #      Each step swaps its result in when done; the old data keeps serving until then.
 #
 # Running Photon and Valhalla together needs ~25 GB RAM at peak: on a 32 GB machine keep
@@ -18,11 +18,20 @@
 # Logs: data/logs/<step>.log; a timing summary is printed at the end.
 set -uo pipefail
 
+# Don't let the machine suspend mid-update: every step would just pause (on 2026-11-20 a
+# desktop idle suspend added 65 minutes). Re-run ourselves under a logind sleep/idle lock.
+if [[ -z "${OWM_NO_SLEEP:-}" ]] && command -v systemd-inhibit >/dev/null &&
+  systemd-inhibit --what=sleep:idle --who=OpenWebMap --why=test true 2>/dev/null; then
+  OWM_NO_SLEEP=1 exec systemd-inhibit --what=sleep:idle --who=OpenWebMap \
+    --why="Map data update (scripts/data/update-region.sh)" "$0" "$@"
+fi
+
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 LOGS="$ROOT/data/logs"
 mkdir -p "$LOGS"
 rm -f "$LOGS"/.*.result
-STEPS="${STEPS:-download tiles photon routing}"
+# unset = everything; set (even empty) = only the steps listed
+STEPS="${STEPS-download tiles photon routing}"
 # Leave some cores to Photon/OpenSearch while both build
 THREADS_PARALLEL=$(($(nproc) > 6 ? $(nproc) - 4 : $(nproc)))
 
