@@ -7,6 +7,8 @@ export interface CategoryDef {
   icon: string;
   /** Values of the Protomaps `pois.kind` attribute (mostly OSM tag values). */
   kinds: string[];
+  /** OSM key:value filters for the search index (Photon `osm_tag`). */
+  osmTags: string[];
 }
 
 export const CATEGORIES: CategoryDef[] = [
@@ -15,19 +17,51 @@ export const CATEGORIES: CategoryDef[] = [
     label: "restaurant",
     icon: "food",
     kinds: ["restaurant", "fast_food", "food_court"],
+    osmTags: ["amenity:restaurant", "amenity:fast_food", "amenity:food_court"],
   },
-  { id: "cafe", label: "cafe", icon: "cafe", kinds: ["cafe", "bakery", "ice_cream"] },
+  {
+    id: "cafe",
+    label: "cafe",
+    icon: "cafe",
+    kinds: ["cafe", "bakery", "ice_cream"],
+    osmTags: ["amenity:cafe", "shop:bakery", "amenity:ice_cream"],
+  },
   {
     id: "supermarket",
     label: "supermarket",
     icon: "cart",
     kinds: ["supermarket", "convenience", "grocery"],
+    osmTags: ["shop:supermarket", "shop:convenience", "shop:greengrocer"],
   },
-  { id: "fuel", label: "fuel", icon: "fuel", kinds: ["fuel"] },
-  { id: "charging", label: "charging", icon: "charging", kinds: ["charging_station"] },
-  { id: "parking", label: "parking", icon: "parking", kinds: ["parking", "parking_garage"] },
-  { id: "pharmacy", label: "pharmacy", icon: "pharmacy", kinds: ["pharmacy", "chemist"] },
-  { id: "hotel", label: "hotel", icon: "bed", kinds: ["hotel", "hostel", "guest_house", "motel"] },
+  { id: "fuel", label: "fuel", icon: "fuel", kinds: ["fuel"], osmTags: ["amenity:fuel"] },
+  {
+    id: "charging",
+    label: "charging",
+    icon: "charging",
+    kinds: ["charging_station"],
+    osmTags: ["amenity:charging_station"],
+  },
+  {
+    id: "parking",
+    label: "parking",
+    icon: "parking",
+    kinds: ["parking", "parking_garage"],
+    osmTags: ["amenity:parking"],
+  },
+  {
+    id: "pharmacy",
+    label: "pharmacy",
+    icon: "pharmacy",
+    kinds: ["pharmacy", "chemist"],
+    osmTags: ["amenity:pharmacy", "shop:chemist"],
+  },
+  {
+    id: "hotel",
+    label: "hotel",
+    icon: "bed",
+    kinds: ["hotel", "hostel", "guest_house", "motel"],
+    osmTags: ["tourism:hotel", "tourism:hostel", "tourism:guest_house", "tourism:motel"],
+  },
 ];
 
 const ICON_BY_VALUE: Record<string, string> = {

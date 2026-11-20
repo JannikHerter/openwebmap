@@ -1,0 +1,50 @@
+{
+  "entities": {
+    "Q153852": {
+      "id": "Q153852",
+      "descriptions": {
+        "de": { "language": "de", "value": "deutsche Bierbrauerei" },
+        "en": { "language": "en", "value": "German beer brewery" }
+      },
+      "claims": {
+        "P18": [
+          {
+            "mainsnak": {
+              "snaktype": "value",
+              "property": "P18",
+              "hash": "518cecc6e4d20be1491e8505d756c2dce68b6a11",
+              "datavalue": {
+                "value": "Fr\u00fch Brauhaus K\u00f6ln - Am Hof 12 und 14 (4626-28).jpg",
+                "type": "string"
+              },
+              "datatype": "commonsMedia"
+            },
+            "type": "statement",
+            "id": "Q153852$2A6C6718-40B2-4E31-B6E6-8860A008BD1F",
+            "rank": "normal"
+          }
+        ]
+      },
+      "sitelinks": {
+        "enwiki": {
+          "site": "enwiki",
+          "title": "C\u00f6lner Hofbr\u00e4u Fr\u00fch",
+          "badges": [],
+          "url": "https://en.wikipedia.org/wiki/C%C3%B6lner_Hofbr%C3%A4u_Fr%C3%BCh"
+        },
+        "dewiki": {
+          "site": "dewiki",
+          "title": "C\u00f6lner Hofbr\u00e4u Fr\u00fch",
+          "badges": [],
+          "url": "https://de.wikipedia.org/wiki/C%C3%B6lner_Hofbr%C3%A4u_Fr%C3%BCh"
+        },
+        "nlwiki": {
+          "site": "nlwiki",
+          "title": "C\u00f6lner Hofbr\u00e4u Fr\u00fch",
+          "badges": [],
+          "url": "https://nl.wikipedia.org/wiki/C%C3%B6lner_Hofbr%C3%A4u_Fr%C3%BCh"
+        }
+      }
+    }
+  }
+}

@@ -188,6 +188,18 @@ importers:
         specifier: 5.1.1
         version: 5.1.1(@types/node@26.6.6)(vite@8.3.8(@types/node@26.6.6))
 
+  apps/places:
+    dependencies:
+      '@hono/node-server':
+        specifier: 2.1.9
+        version: 2.1.9(hono@4.13.19)
+      '@openwebmap/shared':
+        specifier: workspace:*
+        version: link:../../packages/shared
+      hono:
+        specifier: 4.13.19
+        version: 4.13.19
+
   apps/traffic:
     dependencies:
       '@hono/node-server':

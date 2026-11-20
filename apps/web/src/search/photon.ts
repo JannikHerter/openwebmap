@@ -179,3 +179,30 @@ export async function reverseGeocode(
   const f = data.features[0];
   return f ? placeFromPhoton(f) : undefined;
 }
+
+/**
+ * Places of given OSM tags (e.g. "amenity:restaurant") around a point, nearest first,
+ * including their OSM details (opening hours, cuisine, …). Uses Photon's reverse search with
+ * tag filters.
+ */
+export async function nearbyPlaces(
+  center: LngLat,
+  osmTags: string[],
+  opts: { radiusKm?: number; limit?: number; signal?: AbortSignal } = {},
+): Promise<Place[]> {
+  const params = new URLSearchParams({
+    lon: center[0].toFixed(6),
+    lat: center[1].toFixed(6),
+    radius: String(opts.radiusKm ?? 1),
+    limit: String(opts.limit ?? 50),
+    lang: photonLang,
+  });
+  for (const tag of osmTags) params.append("osm_tag", tag);
+  const res = await fetch(
+    `/api/search/reverse?${params}`,
+    opts.signal ? { signal: opts.signal } : {},
+  );
+  if (!res.ok) throw new Error(`nearby search failed: ${res.status}`);
+  const data = (await res.json()) as PhotonResponse;
+  return data.features.map(placeFromPhoton).filter((p) => p.name && !/^-?\d/.test(p.name));
+}

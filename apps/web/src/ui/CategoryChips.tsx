@@ -47,16 +47,20 @@ export function CategoryChips({
   onSelect,
   selected,
   extra,
+  leading,
   label,
 }: {
   onSelect: (category: CategoryId) => void;
   selected?: CategoryId[];
+  /** Chips after / before the categories (e.g. traffic, "open now" filter). */
   extra?: ReactNode;
+  leading?: ReactNode;
   label?: string;
 }) {
   const chips = useChipScroller();
   return (
     <nav ref={chips.ref} className={chips.className} aria-label={label ?? t("categories")}>
+      {leading}
       {CATEGORIES.map((c) => {
         const active = selected?.includes(c.id) ?? false;
         return (

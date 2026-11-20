@@ -1,0 +1,122 @@
+{
+  "batchcomplete": true,
+  "query": {
+    "normalized": [
+      {
+        "fromencoded": false,
+        "from": "File:Früh_Brauhaus_Köln_-_Am_Hof_12_(4608-10).jpg",
+        "to": "File:Früh Brauhaus Köln - Am Hof 12 (4608-10).jpg"
+      },
+      {
+        "fromencoded": false,
+        "from": "File:Früh_Brauhaus_Köln_-_Am_Hof_12_und_14_(4626-28).jpg",
+        "to": "File:Früh Brauhaus Köln - Am Hof 12 und 14 (4626-28).jpg"
+      }
+    ],
+    "pages": [
+      {
+        "pageid": 7512418,
+        "ns": 6,
+        "title": "File:Früh Brauhaus Köln - Am Hof 12 (4608-10).jpg",
+        "imagerepository": "local",
+        "imageinfo": [
+          {
+            "size": 3311661,
+            "width": 2200,
+            "height": 2800,
+            "thumburl": "https://thumb.wikimedia.org/wikipedia/commons/thumb/7/7c/Fr%C3%BCh_Brauhaus_K%C3%B6ln_-_Am_Hof_12_%284608-10%29.jpg/960px-Fr%C3%BCh_Brauhaus_K%C3%B6ln_-_Am_Hof_12_%284608-10%29.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail",
+            "thumbwidth": 960,
+            "thumbheight": 1222,
+            "responsiveUrls": {
+              "2": "https://thumb.wikimedia.org/wikipedia/commons/thumb/7/7c/Fr%C3%BCh_Brauhaus_K%C3%B6ln_-_Am_Hof_12_%284608-10%29.jpg/1920px-Fr%C3%BCh_Brauhaus_K%C3%B6ln_-_Am_Hof_12_%284608-10%29.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail"
+            },
+            "thumbattribs": {
+              "src": "https://thumb.wikimedia.org/wikipedia/commons/thumb/7/7c/Fr%C3%BCh_Brauhaus_K%C3%B6ln_-_Am_Hof_12_%284608-10%29.jpg/960px-Fr%C3%BCh_Brauhaus_K%C3%B6ln_-_Am_Hof_12_%284608-10%29.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail",
+              "decoding": "async",
+              "loading": "lazy",
+              "width": 960,
+              "height": 1222,
+              "srcset": "https://thumb.wikimedia.org/wikipedia/commons/thumb/7/7c/Fr%C3%BCh_Brauhaus_K%C3%B6ln_-_Am_Hof_12_%284608-10%29.jpg/1920px-Fr%C3%BCh_Brauhaus_K%C3%B6ln_-_Am_Hof_12_%284608-10%29.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail 2x"
+            },
+            "url": "https://upload.wikimedia.org/wikipedia/commons/7/7c/Fr%C3%BCh_Brauhaus_K%C3%B6ln_-_Am_Hof_12_%284608-10%29.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
+            "descriptionurl": "https://commons.wikimedia.org/wiki/File:Fr%C3%BCh_Brauhaus_K%C3%B6ln_-_Am_Hof_12_(4608-10).jpg",
+            "descriptionshorturl": "https://commons.wikimedia.org/wiki/Special:Redirect/page/7512418",
+            "extmetadata": {
+              "ImageDescription": { "value": "Früh Brauhaus", "source": "commons-desc-page" },
+              "Credit": {
+                "value": "<span class=\"int-own-work\" lang=\"en\">Own work</span>",
+                "source": "commons-desc-page"
+              },
+              "Artist": {
+                "value": "<bdi><a href=\"https://www.wikidata.org/wiki/Q108103612\" class=\"extiw\" title=\"d:Q108103612\"><span title=\"Wikipedian and OpenStreetMap mapper from Cologne, Open Data activist\">Raimond Spekking</span></a></bdi>",
+                "source": "commons-desc-page"
+              },
+              "LicenseShortName": {
+                "value": "CC BY-SA 4.0",
+                "source": "commons-desc-page",
+                "hidden": ""
+              },
+              "LicenseUrl": {
+                "value": "https://creativecommons.org/licenses/by-sa/4.0",
+                "source": "commons-desc-page"
+              }
+            }
+          }
+        ]
+      },
+      {
+        "pageid": 7512440,
+        "ns": 6,
+        "title": "File:Früh Brauhaus Köln - Am Hof 12 und 14 (4626-28).jpg",
+        "imagerepository": "local",
+        "imageinfo": [
+          {
+            "size": 3116996,
+            "width": 2200,
+            "height": 3000,
+            "thumburl": "https://thumb.wikimedia.org/wikipedia/commons/thumb/9/9f/Fr%C3%BCh_Brauhaus_K%C3%B6ln_-_Am_Hof_12_und_14_%284626-28%29.jpg/960px-Fr%C3%BCh_Brauhaus_K%C3%B6ln_-_Am_Hof_12_und_14_%284626-28%29.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail",
+            "thumbwidth": 960,
+            "thumbheight": 1309,
+            "responsiveUrls": {
+              "2": "https://thumb.wikimedia.org/wikipedia/commons/thumb/9/9f/Fr%C3%BCh_Brauhaus_K%C3%B6ln_-_Am_Hof_12_und_14_%284626-28%29.jpg/1920px-Fr%C3%BCh_Brauhaus_K%C3%B6ln_-_Am_Hof_12_und_14_%284626-28%29.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail"
+            },
+            "thumbattribs": {
+              "src": "https://thumb.wikimedia.org/wikipedia/commons/thumb/9/9f/Fr%C3%BCh_Brauhaus_K%C3%B6ln_-_Am_Hof_12_und_14_%284626-28%29.jpg/960px-Fr%C3%BCh_Brauhaus_K%C3%B6ln_-_Am_Hof_12_und_14_%284626-28%29.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail",
+              "decoding": "async",
+              "loading": "lazy",
+              "width": 960,
+              "height": 1309,
+              "srcset": "https://thumb.wikimedia.org/wikipedia/commons/thumb/9/9f/Fr%C3%BCh_Brauhaus_K%C3%B6ln_-_Am_Hof_12_und_14_%284626-28%29.jpg/1920px-Fr%C3%BCh_Brauhaus_K%C3%B6ln_-_Am_Hof_12_und_14_%284626-28%29.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail 2x"
+            },
+            "url": "https://upload.wikimedia.org/wikipedia/commons/9/9f/Fr%C3%BCh_Brauhaus_K%C3%B6ln_-_Am_Hof_12_und_14_%284626-28%29.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
+            "descriptionurl": "https://commons.wikimedia.org/wiki/File:Fr%C3%BCh_Brauhaus_K%C3%B6ln_-_Am_Hof_12_und_14_(4626-28).jpg",
+            "descriptionshorturl": "https://commons.wikimedia.org/wiki/Special:Redirect/page/7512440",
+            "extmetadata": {
+              "ImageDescription": {
+                "value": "Früh Brauhaus, Am Hof 12 und 14, 50667 Köln",
+                "source": "commons-desc-page"
+              },
+              "Credit": {
+                "value": "<span class=\"int-own-work\" lang=\"en\">Own work</span>",
+                "source": "commons-desc-page"
+              },
+              "Artist": {
+                "value": "<bdi><a href=\"https://www.wikidata.org/wiki/Q108103612\" class=\"extiw\" title=\"d:Q108103612\"><span title=\"Wikipedian and OpenStreetMap mapper from Cologne, Open Data activist\">Raimond Spekking</span></a></bdi>",
+                "source": "commons-desc-page"
+              },
+              "LicenseShortName": {
+                "value": "CC BY-SA 3.0",
+                "source": "commons-desc-page",
+                "hidden": ""
+              },
+              "LicenseUrl": {
+                "value": "https://creativecommons.org/licenses/by-sa/3.0",
+                "source": "commons-desc-page"
+              }
+            }
+          }
+        ]
+      }
+    ]
+  }
+}

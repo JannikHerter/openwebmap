@@ -72,12 +72,30 @@ services:
     restart: unless-stopped
     profiles: ["traffic"]
 
+  places:
+    build:
+      context: ..
+      dockerfile: infra/places/Dockerfile
+    image: openwebmap/places:local
+    user: "${UID:-1000}:${GID:-1000}"
+    environment:
+      PLACES_HOST: "0.0.0.0"
+      PLACES_CACHE_DIR: "/data/places-cache"
+    volumes:
+      - ../data/places-cache:/data/places-cache
+    ports:
+      - "127.0.0.1:8091:8091"
+    restart: unless-stopped
+    profiles: ["apps"]
+
   gateway:
     image: caddy:2.10
     environment:
       # Where the gateway finds the traffic service. Default: a dev process on the host
       # (`pnpm dev:traffic`). In production use the container: TRAFFIC_UPSTREAM=traffic:8090
       TRAFFIC_UPSTREAM: "${TRAFFIC_UPSTREAM:-host.docker.internal:8090}"
+      # Same for the places service (`pnpm dev:places`); production: PLACES_UPSTREAM=places:8091
+      PLACES_UPSTREAM: "${PLACES_UPSTREAM:-host.docker.internal:8091}"
     extra_hosts:
       - "host.docker.internal:host-gateway"
     volumes:

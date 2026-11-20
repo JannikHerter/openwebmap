@@ -64,3 +64,43 @@ export async function evaluateOpeningHours(
   }
   return info;
 }
+
+export interface OpenState {
+  state: "open" | "closed" | "unknown";
+  nextChange?: Date;
+}
+
+/** Open/closed + next change for many places at once (lists). Loads the parser once. */
+export async function evaluateOpenStates(
+  items: Array<{ id: string; value: string; lngLat: LngLat }>,
+  countryCode = "de",
+): Promise<Map<string, OpenState>> {
+  const out = new Map<string, OpenState>();
+  if (!items.length) return out;
+  const { default: OpeningHours } = await import("opening_hours");
+  const now = new Date();
+  const horizon = new Date(now.getTime() + 8 * 86_400_000);
+  for (const item of items) {
+    try {
+      const oh = new OpeningHours(
+        item.value,
+        {
+          lat: String(item.lngLat[1]),
+          lon: String(item.lngLat[0]),
+          address: { country_code: countryCode, state: "" },
+        },
+        { locale: locale.split("-")[0] ?? "en", mode: 0 } as never,
+      );
+      const s = oh.getStateString(now, true);
+      const state: OpenState = {
+        state: s === "open" ? "open" : s === "closed" ? "closed" : "unknown",
+      };
+      const next = oh.getNextChange(now, horizon);
+      if (next) state.nextChange = next;
+      out.set(item.id, state);
+    } catch {
+      // unparseable opening_hours: leave out
+    }
+  }
+  return out;
+}

@@ -8,7 +8,7 @@
     "node": ">=24"
   },
   "scripts": {
-    "dev": "pnpm --parallel --filter @openwebmap/web --filter @openwebmap/traffic dev",
+    "dev": "pnpm --parallel --filter @openwebmap/web --filter @openwebmap/traffic --filter @openwebmap/places dev",
     "dev:web": "pnpm --filter @openwebmap/web dev",
     "dev:traffic": "pnpm --filter @openwebmap/traffic dev",
     "build": "pnpm -r build",
@@ -20,7 +20,8 @@
     "check": "pnpm lint && pnpm typecheck && pnpm test",
     "infra:up": "docker compose -f infra/docker-compose.yml up -d",
     "infra:down": "docker compose -f infra/docker-compose.yml down",
-    "infra:logs": "docker compose -f infra/docker-compose.yml logs -f"
+    "infra:logs": "docker compose -f infra/docker-compose.yml logs -f",
+    "dev:places": "pnpm --filter @openwebmap/places dev"
   },
   "devDependencies": {
     "@biomejs/biome": "2.6.8",

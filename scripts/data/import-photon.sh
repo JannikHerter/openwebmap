@@ -8,7 +8,7 @@ DATA="$ROOT/data"
 source "$ROOT/scripts/data/regions.sh"
 
 # OSM tags kept for place details in the app
-EXTRA_TAGS="opening_hours,phone,contact:phone,website,contact:website,email,contact:email,wheelchair,cuisine,brand,operator,wikidata,wikipedia,level,fee,internet_access,diet:vegan,diet:vegetarian,takeaway,delivery,outdoor_seating,charging_station:output,socket:type2,capacity"
+EXTRA_TAGS="opening_hours,opening_hours:kitchen,phone,contact:phone,website,contact:website,email,contact:email,website:menu,reservation,wheelchair,wheelchair:description,toilets,toilets:wheelchair,cuisine,diet:vegan,diet:vegetarian,diet:gluten_free,takeaway,delivery,outdoor_seating,indoor_seating,internet_access,internet_access:fee,smoking,payment:cash,payment:credit_cards,payment:debit_cards,payment:contactless,brand,operator,brewery,description,wikidata,wikipedia,image,wikimedia_commons,panoramax,mapillary,level,fee,charging_station:output,socket:type2,socket:type2_combo,capacity,stars,rooms"
 LANGUAGES="de,nl,en,fr"
 
 files=()

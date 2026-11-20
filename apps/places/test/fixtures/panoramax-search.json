@@ -1,0 +1,676 @@
+{
+  "features": [
+    {
+      "id": "5088d832-0845-49c7-94c9-e5112d604fee",
+      "bbox": [6.956425728, 50.940502044, 6.956425728, 50.940502044],
+      "type": "Feature",
+      "links": [
+        {
+          "rel": "license",
+          "href": "https://creativecommons.org/licenses/by-sa/4.0/",
+          "title": "License for this object (CC-BY-SA-4.0)"
+        },
+        {
+          "rel": "self",
+          "href": "https://api.panoramax.xyz/api/collections/215af462-07e9-4e85-aa62-0fb428ff1864/items/5088d832-0845-49c7-94c9-e5112d604fee",
+          "type": "application/geo+json"
+        },
+        {
+          "rel": "collection",
+          "href": "https://api.panoramax.xyz/api/collections/215af462-07e9-4e85-aa62-0fb428ff1864",
+          "type": "application/json"
+        },
+        {
+          "rel": "parent",
+          "href": "https://api.panoramax.xyz/api/collections/215af462-07e9-4e85-aa62-0fb428ff1864",
+          "type": "application/json"
+        },
+        {
+          "rel": "root",
+          "href": "https://api.panoramax.xyz/api",
+          "type": "application/json",
+          "title": "Instance catalog"
+        },
+        {
+          "rel": "next",
+          "href": "https://api.panoramax.xyz/api/collections/215af462-07e9-4e85-aa62-0fb428ff1864/items/92cd2c92-3013-44bb-b3a0-c6aaf30abbd8",
+          "type": "application/geo+json",
+          "geometry": { "type": "Point", "coordinates": [6.956409246, 50.940493007] },
+          "id": "92cd2c92-3013-44bb-b3a0-c6aaf30abbd8"
+        },
+        {
+          "rel": "via",
+          "href": "https://panoramax.openstreetmap.fr",
+          "type": "application/json",
+          "title": "Link to the original instance",
+          "instance_name": "osm-fr"
+        }
+      ],
+      "assets": {
+        "hd": {
+          "href": "https://panoramax.openstreetmap.fr/images/50/88/d8/32/0845-49c7-94c9-e5112d604fee.jpg",
+          "type": "image/jpeg",
+          "roles": ["data"],
+          "title": "HD picture",
+          "description": "Highest resolution available of this picture"
+        },
+        "sd": {
+          "href": "https://panoramax.openstreetmap.fr/derivates/50/88/d8/32/0845-49c7-94c9-e5112d604fee/sd.jpg",
+          "type": "image/jpeg",
+          "roles": ["visual"],
+          "title": "SD picture",
+          "description": "Picture in standard definition (fixed width of 2048px)"
+        },
+        "thumb": {
+          "href": "https://panoramax.openstreetmap.fr/derivates/50/88/d8/32/0845-49c7-94c9-e5112d604fee/thumb.jpg",
+          "type": "image/jpeg",
+          "roles": ["thumbnail"],
+          "title": "Thumbnail",
+          "description": "Picture in low definition (fixed width of 500px)"
+        }
+      },
+      "geometry": { "type": "Point", "coordinates": [6.956425728, 50.940502044] },
+      "providers": [
+        {
+          "id": "59efd8b7-aeb9-401e-8a28-fd4e6d58aa62",
+          "name": "motocultrice",
+          "roles": ["producer"]
+        },
+        { "name": "raymond", "roles": ["producer"] }
+      ],
+      "collection": "215af462-07e9-4e85-aa62-0fb428ff1864",
+      "properties": {
+        "exif": {
+          "Exif.Image.Make": "OnePlus",
+          "Exif.Image.Model": "ONEPLUS A5000",
+          "Exif.Image.Artist": "raymond",
+          "Exif.Image.GPSTag": "206",
+          "Exif.Image.ExifTag": "116",
+          "Exif.Image.Orientation": "1",
+          "Exif.Photo.ExifVersion": "48 50 50 48",
+          "Exif.GPSInfo.GPSAltitude": "103599/1000",
+          "Exif.GPSInfo.GPSLatitude": "50/1 56/1 2682133/103929",
+          "Exif.GPSInfo.GPSLongitude": "6/1 57/1 21719725/938922",
+          "Exif.GPSInfo.GPSAltitudeRef": "0",
+          "Exif.GPSInfo.GPSLatitudeRef": "N",
+          "Exif.Photo.DateTimeOriginal": "2019:01:20 13:54:37",
+          "Exif.GPSInfo.GPSImgDirection": "220563/1000",
+          "Exif.GPSInfo.GPSLongitudeRef": "E",
+          "Exif.Photo.OffsetTimeOriginal": "+01:00",
+          "Exif.Photo.SubSecTimeOriginal": "704000",
+          "Exif.GPSInfo.GPSImgDirectionRef": "T"
+        },
+        "created": "2025-01-30T08:45:33.396938+00:00",
+        "license": "CC-BY-SA-4.0",
+        "updated": "2025-06-03T03:02:44.485815+00:00",
+        "datetime": "2019-01-20T12:54:37.704000+00:00",
+        "semantics": [],
+        "collection": { "semantics": [] },
+        "datetimetz": "2019-01-20T13:54:37.704000+01:00",
+        "annotations": [],
+        "view:azimuth": 221,
+        "geovisio:image": "https://panoramax.openstreetmap.fr/images/50/88/d8/32/0845-49c7-94c9-e5112d604fee.jpg",
+        "geovisio:status": "ready",
+        "geovisio:producer": "motocultrice",
+        "geovisio:thumbnail": "https://panoramax.openstreetmap.fr/derivates/50/88/d8/32/0845-49c7-94c9-e5112d604fee/thumb.jpg",
+        "original_file:name": "2019-01-20_13H54mn37s704.jpg",
+        "original_file:size": 3185734,
+        "geovisio:visibility": "anyone",
+        "pers:interior_orientation": {
+          "camera_model": "ONEPLUS A5000",
+          "camera_manufacturer": "OnePlus",
+          "sensor_array_dimensions": [4608, 3456]
+        },
+        "geovisio:rank_in_collection": 1,
+        "quality:horizontal_accuracy": 5.0
+      },
+      "stac_version": "1.0.0",
+      "stac_extensions": [
+        "https://stac-extensions.github.io/view/v1.0.0/schema.json",
+        "https://stac-extensions.github.io/perspective-imagery/v1.0.0/schema.json"
+      ]
+    },
+    {
+      "id": "92cd2c92-3013-44bb-b3a0-c6aaf30abbd8",
+      "bbox": [6.956409246, 50.940493007, 6.956409246, 50.940493007],
+      "type": "Feature",
+      "links": [
+        {
+          "rel": "license",
+          "href": "https://creativecommons.org/licenses/by-sa/4.0/",
+          "title": "License for this object (CC-BY-SA-4.0)"
+        },
+        {
+          "rel": "self",
+          "href": "https://api.panoramax.xyz/api/collections/215af462-07e9-4e85-aa62-0fb428ff1864/items/92cd2c92-3013-44bb-b3a0-c6aaf30abbd8",
+          "type": "application/geo+json"
+        },
+        {
+          "rel": "collection",
+          "href": "https://api.panoramax.xyz/api/collections/215af462-07e9-4e85-aa62-0fb428ff1864",
+          "type": "application/json"
+        },
+        {
+          "rel": "parent",
+          "href": "https://api.panoramax.xyz/api/collections/215af462-07e9-4e85-aa62-0fb428ff1864",
+          "type": "application/json"
+        },
+        {
+          "rel": "root",
+          "href": "https://api.panoramax.xyz/api",
+          "type": "application/json",
+          "title": "Instance catalog"
+        },
+        {
+          "rel": "prev",
+          "href": "https://api.panoramax.xyz/api/collections/215af462-07e9-4e85-aa62-0fb428ff1864/items/5088d832-0845-49c7-94c9-e5112d604fee",
+          "type": "application/geo+json",
+          "geometry": { "type": "Point", "coordinates": [6.956425728, 50.940502044] },
+          "id": "5088d832-0845-49c7-94c9-e5112d604fee"
+        },
+        {
+          "rel": "next",
+          "href": "https://api.panoramax.xyz/api/collections/215af462-07e9-4e85-aa62-0fb428ff1864/items/f7d58879-cf9f-466f-bff2-78b71628e554",
+          "type": "application/geo+json",
+          "geometry": { "type": "Point", "coordinates": [6.956384963, 50.940489976] },
+          "id": "f7d58879-cf9f-466f-bff2-78b71628e554"
+        },
+        {
+          "rel": "via",
+          "href": "https://panoramax.openstreetmap.fr",
+          "type": "application/json",
+          "title": "Link to the original instance",
+          "instance_name": "osm-fr"
+        }
+      ],
+      "assets": {
+        "hd": {
+          "href": "https://panoramax.openstreetmap.fr/images/92/cd/2c/92/3013-44bb-b3a0-c6aaf30abbd8.jpg",
+          "type": "image/jpeg",
+          "roles": ["data"],
+          "title": "HD picture",
+          "description": "Highest resolution available of this picture"
+        },
+        "sd": {
+          "href": "https://panoramax.openstreetmap.fr/derivates/92/cd/2c/92/3013-44bb-b3a0-c6aaf30abbd8/sd.jpg",
+          "type": "image/jpeg",
+          "roles": ["visual"],
+          "title": "SD picture",
+          "description": "Picture in standard definition (fixed width of 2048px)"
+        },
+        "thumb": {
+          "href": "https://panoramax.openstreetmap.fr/derivates/92/cd/2c/92/3013-44bb-b3a0-c6aaf30abbd8/thumb.jpg",
+          "type": "image/jpeg",
+          "roles": ["thumbnail"],
+          "title": "Thumbnail",
+          "description": "Picture in low definition (fixed width of 500px)"
+        }
+      },
+      "geometry": { "type": "Point", "coordinates": [6.956409246, 50.940493007] },
+      "providers": [
+        {
+          "id": "59efd8b7-aeb9-401e-8a28-fd4e6d58aa62",
+          "name": "motocultrice",
+          "roles": ["producer"]
+        },
+        { "name": "raymond", "roles": ["producer"] }
+      ],
+      "collection": "215af462-07e9-4e85-aa62-0fb428ff1864",
+      "properties": {
+        "exif": {
+          "Exif.Image.Make": "OnePlus",
+          "Exif.Image.Model": "ONEPLUS A5000",
+          "Exif.Image.Artist": "raymond",
+          "Exif.Image.GPSTag": "206",
+          "Exif.Image.ExifTag": "116",
+          "Exif.Image.Orientation": "1",
+          "Exif.Photo.ExifVersion": "48 50 50 48",
+          "Exif.GPSInfo.GPSAltitude": "103599/1000",
+          "Exif.GPSInfo.GPSLatitude": "50/1 56/1 21738204/843389",
+          "Exif.GPSInfo.GPSLongitude": "6/1 57/1 11229053/486669",
+          "Exif.GPSInfo.GPSAltitudeRef": "0",
+          "Exif.GPSInfo.GPSLatitudeRef": "N",
+          "Exif.Photo.DateTimeOriginal": "2019:01:20 13:54:39",
+          "Exif.GPSInfo.GPSImgDirection": "232267/1000",
+          "Exif.GPSInfo.GPSLongitudeRef": "E",
+          "Exif.Photo.OffsetTimeOriginal": "+01:00",
+          "Exif.Photo.SubSecTimeOriginal": "668000",
+          "Exif.GPSInfo.GPSImgDirectionRef": "T"
+        },
+        "created": "2025-01-30T08:45:33.429730+00:00",
+        "license": "CC-BY-SA-4.0",
+        "updated": "2025-06-03T03:02:44.485815+00:00",
+        "datetime": "2019-01-20T12:54:39.668000+00:00",
+        "semantics": [],
+        "collection": { "semantics": [] },
+        "datetimetz": "2019-01-20T13:54:39.668000+01:00",
+        "annotations": [],
+        "view:azimuth": 232,
+        "geovisio:image": "https://panoramax.openstreetmap.fr/images/92/cd/2c/92/3013-44bb-b3a0-c6aaf30abbd8.jpg",
+        "geovisio:status": "ready",
+        "geovisio:producer": "motocultrice",
+        "geovisio:thumbnail": "https://panoramax.openstreetmap.fr/derivates/92/cd/2c/92/3013-44bb-b3a0-c6aaf30abbd8/thumb.jpg",
+        "original_file:name": "2019-01-20_13H54mn39s668.jpg",
+        "original_file:size": 3680156,
+        "geovisio:visibility": "anyone",
+        "pers:interior_orientation": {
+          "camera_model": "ONEPLUS A5000",
+          "camera_manufacturer": "OnePlus",
+          "sensor_array_dimensions": [4608, 3456]
+        },
+        "geovisio:rank_in_collection": 2,
+        "quality:horizontal_accuracy": 5.0
+      },
+      "stac_version": "1.0.0",
+      "stac_extensions": [
+        "https://stac-extensions.github.io/view/v1.0.0/schema.json",
+        "https://stac-extensions.github.io/perspective-imagery/v1.0.0/schema.json"
+      ]
+    },
+    {
+      "id": "c0155faa-61c8-42a6-a8ed-da9b8f0f0daa",
+      "bbox": [6.956402033, 50.940494715, 6.956402033, 50.940494715],
+      "type": "Feature",
+      "links": [
+        {
+          "rel": "license",
+          "href": "https://creativecommons.org/licenses/by-sa/4.0/",
+          "title": "License for this object (CC-BY-SA-4.0)"
+        },
+        {
+          "rel": "self",
+          "href": "https://api.panoramax.xyz/api/collections/215af462-07e9-4e85-aa62-0fb428ff1864/items/c0155faa-61c8-42a6-a8ed-da9b8f0f0daa",
+          "type": "application/geo+json"
+        },
+        {
+          "rel": "collection",
+          "href": "https://api.panoramax.xyz/api/collections/215af462-07e9-4e85-aa62-0fb428ff1864",
+          "type": "application/json"
+        },
+        {
+          "rel": "parent",
+          "href": "https://api.panoramax.xyz/api/collections/215af462-07e9-4e85-aa62-0fb428ff1864",
+          "type": "application/json"
+        },
+        {
+          "rel": "root",
+          "href": "https://api.panoramax.xyz/api",
+          "type": "application/json",
+          "title": "Instance catalog"
+        },
+        {
+          "rel": "prev",
+          "href": "https://api.panoramax.xyz/api/collections/215af462-07e9-4e85-aa62-0fb428ff1864/items/9cdcc86d-f057-4531-9aba-5e36dbc6bebb",
+          "type": "application/geo+json",
+          "geometry": { "type": "Point", "coordinates": [6.95637607, 50.940491638] },
+          "id": "9cdcc86d-f057-4531-9aba-5e36dbc6bebb"
+        },
+        {
+          "rel": "via",
+          "href": "https://panoramax.openstreetmap.fr",
+          "type": "application/json",
+          "title": "Link to the original instance",
+          "instance_name": "osm-fr"
+        }
+      ],
+      "assets": {
+        "hd": {
+          "href": "https://panoramax.openstreetmap.fr/images/c0/15/5f/aa/61c8-42a6-a8ed-da9b8f0f0daa.jpg",
+          "type": "image/jpeg",
+          "roles": ["data"],
+          "title": "HD picture",
+          "description": "Highest resolution available of this picture"
+        },
+        "sd": {
+          "href": "https://panoramax.openstreetmap.fr/derivates/c0/15/5f/aa/61c8-42a6-a8ed-da9b8f0f0daa/sd.jpg",
+          "type": "image/jpeg",
+          "roles": ["visual"],
+          "title": "SD picture",
+          "description": "Picture in standard definition (fixed width of 2048px)"
+        },
+        "thumb": {
+          "href": "https://panoramax.openstreetmap.fr/derivates/c0/15/5f/aa/61c8-42a6-a8ed-da9b8f0f0daa/thumb.jpg",
+          "type": "image/jpeg",
+          "roles": ["thumbnail"],
+          "title": "Thumbnail",
+          "description": "Picture in low definition (fixed width of 500px)"
+        }
+      },
+      "geometry": { "type": "Point", "coordinates": [6.956402033, 50.940494715] },
+      "providers": [
+        {
+          "id": "59efd8b7-aeb9-401e-8a28-fd4e6d58aa62",
+          "name": "motocultrice",
+          "roles": ["producer"]
+        },
+        { "name": "raymond", "roles": ["producer"] }
+      ],
+      "collection": "215af462-07e9-4e85-aa62-0fb428ff1864",
+      "properties": {
+        "exif": {
+          "Exif.Image.Make": "OnePlus",
+          "Exif.Image.Model": "ONEPLUS A5000",
+          "Exif.Image.Artist": "raymond",
+          "Exif.Image.GPSTag": "206",
+          "Exif.Image.ExifTag": "116",
+          "Exif.Image.Orientation": "1",
+          "Exif.Photo.ExifVersion": "48 50 50 48",
+          "Exif.GPSInfo.GPSAltitude": "103417/1000",
+          "Exif.GPSInfo.GPSLatitude": "50/1 56/1 23079050/895197",
+          "Exif.GPSInfo.GPSLongitude": "6/1 57/1 19766972/857669",
+          "Exif.GPSInfo.GPSAltitudeRef": "0",
+          "Exif.GPSInfo.GPSLatitudeRef": "N",
+          "Exif.Photo.DateTimeOriginal": "2019:01:20 13:54:49",
+          "Exif.GPSInfo.GPSImgDirection": "80025/1000",
+          "Exif.GPSInfo.GPSLongitudeRef": "E",
+          "Exif.Photo.OffsetTimeOriginal": "+01:00",
+          "Exif.Photo.SubSecTimeOriginal": "867000",
+          "Exif.GPSInfo.GPSImgDirectionRef": "T"
+        },
+        "created": "2025-01-30T08:45:33.175824+00:00",
+        "license": "CC-BY-SA-4.0",
+        "updated": "2025-06-03T03:02:44.485815+00:00",
+        "datetime": "2019-01-20T12:54:49.867000+00:00",
+        "semantics": [],
+        "collection": { "semantics": [] },
+        "datetimetz": "2019-01-20T13:54:49.867000+01:00",
+        "annotations": [],
+        "view:azimuth": 80,
+        "geovisio:image": "https://panoramax.openstreetmap.fr/images/c0/15/5f/aa/61c8-42a6-a8ed-da9b8f0f0daa.jpg",
+        "geovisio:status": "ready",
+        "geovisio:producer": "motocultrice",
+        "geovisio:thumbnail": "https://panoramax.openstreetmap.fr/derivates/c0/15/5f/aa/61c8-42a6-a8ed-da9b8f0f0daa/thumb.jpg",
+        "original_file:name": "2019-01-20_13H54mn49s867.jpg",
+        "original_file:size": 3312739,
+        "geovisio:visibility": "anyone",
+        "pers:interior_orientation": {
+          "camera_model": "ONEPLUS A5000",
+          "camera_manufacturer": "OnePlus",
+          "sensor_array_dimensions": [4608, 3456]
+        },
+        "geovisio:rank_in_collection": 5,
+        "quality:horizontal_accuracy": 5.0
+      },
+      "stac_version": "1.0.0",
+      "stac_extensions": [
+        "https://stac-extensions.github.io/view/v1.0.0/schema.json",
+        "https://stac-extensions.github.io/perspective-imagery/v1.0.0/schema.json"
+      ]
+    },
+    {
+      "id": "f7d58879-cf9f-466f-bff2-78b71628e554",
+      "bbox": [6.956384963, 50.940489976, 6.956384963, 50.940489976],
+      "type": "Feature",
+      "links": [
+        {
+          "rel": "license",
+          "href": "https://creativecommons.org/licenses/by-sa/4.0/",
+          "title": "License for this object (CC-BY-SA-4.0)"
+        },
+        {
+          "rel": "self",
+          "href": "https://api.panoramax.xyz/api/collections/215af462-07e9-4e85-aa62-0fb428ff1864/items/f7d58879-cf9f-466f-bff2-78b71628e554",
+          "type": "application/geo+json"
+        },
+        {
+          "rel": "collection",
+          "href": "https://api.panoramax.xyz/api/collections/215af462-07e9-4e85-aa62-0fb428ff1864",
+          "type": "application/json"
+        },
+        {
+          "rel": "parent",
+          "href": "https://api.panoramax.xyz/api/collections/215af462-07e9-4e85-aa62-0fb428ff1864",
+          "type": "application/json"
+        },
+        {
+          "rel": "root",
+          "href": "https://api.panoramax.xyz/api",
+          "type": "application/json",
+          "title": "Instance catalog"
+        },
+        {
+          "rel": "prev",
+          "href": "https://api.panoramax.xyz/api/collections/215af462-07e9-4e85-aa62-0fb428ff1864/items/92cd2c92-3013-44bb-b3a0-c6aaf30abbd8",
+          "type": "application/geo+json",
+          "geometry": { "type": "Point", "coordinates": [6.956409246, 50.940493007] },
+          "id": "92cd2c92-3013-44bb-b3a0-c6aaf30abbd8"
+        },
+        {
+          "rel": "next",
+          "href": "https://api.panoramax.xyz/api/collections/215af462-07e9-4e85-aa62-0fb428ff1864/items/9cdcc86d-f057-4531-9aba-5e36dbc6bebb",
+          "type": "application/geo+json",
+          "geometry": { "type": "Point", "coordinates": [6.95637607, 50.940491638] },
+          "id": "9cdcc86d-f057-4531-9aba-5e36dbc6bebb"
+        },
+        {
+          "rel": "via",
+          "href": "https://panoramax.openstreetmap.fr",
+          "type": "application/json",
+          "title": "Link to the original instance",
+          "instance_name": "osm-fr"
+        }
+      ],
+      "assets": {
+        "hd": {
+          "href": "https://panoramax.openstreetmap.fr/images/f7/d5/88/79/cf9f-466f-bff2-78b71628e554.jpg",
+          "type": "image/jpeg",
+          "roles": ["data"],
+          "title": "HD picture",
+          "description": "Highest resolution available of this picture"
+        },
+        "sd": {
+          "href": "https://panoramax.openstreetmap.fr/derivates/f7/d5/88/79/cf9f-466f-bff2-78b71628e554/sd.jpg",
+          "type": "image/jpeg",
+          "roles": ["visual"],
+          "title": "SD picture",
+          "description": "Picture in standard definition (fixed width of 2048px)"
+        },
+        "thumb": {
+          "href": "https://panoramax.openstreetmap.fr/derivates/f7/d5/88/79/cf9f-466f-bff2-78b71628e554/thumb.jpg",
+          "type": "image/jpeg",
+          "roles": ["thumbnail"],
+          "title": "Thumbnail",
+          "description": "Picture in low definition (fixed width of 500px)"
+        }
+      },
+      "geometry": { "type": "Point", "coordinates": [6.956384963, 50.940489976] },
+      "providers": [
+        {
+          "id": "59efd8b7-aeb9-401e-8a28-fd4e6d58aa62",
+          "name": "motocultrice",
+          "roles": ["producer"]
+        },
+        { "name": "raymond", "roles": ["producer"] }
+      ],
+      "collection": "215af462-07e9-4e85-aa62-0fb428ff1864",
+      "properties": {
+        "exif": {
+          "Exif.Image.Make": "OnePlus",
+          "Exif.Image.Model": "ONEPLUS A5000",
+          "Exif.Image.Artist": "raymond",
+          "Exif.Image.GPSTag": "206",
+          "Exif.Image.ExifTag": "116",
+          "Exif.Image.Orientation": "1",
+          "Exif.Photo.ExifVersion": "48 50 50 48",
+          "Exif.GPSInfo.GPSAltitude": "103599/1000",
+          "Exif.GPSInfo.GPSLatitude": "50/1 56/1 12489392/484763",
+          "Exif.GPSInfo.GPSLongitude": "6/1 57/1 8763660/381263",
+          "Exif.GPSInfo.GPSAltitudeRef": "0",
+          "Exif.GPSInfo.GPSLatitudeRef": "N",
+          "Exif.Photo.DateTimeOriginal": "2019:01:20 13:54:44",
+          "Exif.GPSInfo.GPSImgDirection": "281764/1000",
+          "Exif.GPSInfo.GPSLongitudeRef": "E",
+          "Exif.Photo.OffsetTimeOriginal": "+01:00",
+          "Exif.Photo.SubSecTimeOriginal": "330000",
+          "Exif.GPSInfo.GPSImgDirectionRef": "T"
+        },
+        "created": "2025-01-30T08:45:33.148101+00:00",
+        "license": "CC-BY-SA-4.0",
+        "updated": "2025-06-03T03:02:44.485815+00:00",
+        "datetime": "2019-01-20T12:54:44.330000+00:00",
+        "semantics": [],
+        "collection": { "semantics": [] },
+        "datetimetz": "2019-01-20T13:54:44.330000+01:00",
+        "annotations": [],
+        "view:azimuth": 282,
+        "geovisio:image": "https://panoramax.openstreetmap.fr/images/f7/d5/88/79/cf9f-466f-bff2-78b71628e554.jpg",
+        "geovisio:status": "ready",
+        "geovisio:producer": "motocultrice",
+        "geovisio:thumbnail": "https://panoramax.openstreetmap.fr/derivates/f7/d5/88/79/cf9f-466f-bff2-78b71628e554/thumb.jpg",
+        "original_file:name": "2019-01-20_13H54mn44s330.jpg",
+        "original_file:size": 3541459,
+        "geovisio:visibility": "anyone",
+        "pers:interior_orientation": {
+          "camera_model": "ONEPLUS A5000",
+          "camera_manufacturer": "OnePlus",
+          "sensor_array_dimensions": [4608, 3456]
+        },
+        "geovisio:rank_in_collection": 3,
+        "quality:horizontal_accuracy": 5.0
+      },
+      "stac_version": "1.0.0",
+      "stac_extensions": [
+        "https://stac-extensions.github.io/view/v1.0.0/schema.json",
+        "https://stac-extensions.github.io/perspective-imagery/v1.0.0/schema.json"
+      ]
+    },
+    {
+      "id": "9cdcc86d-f057-4531-9aba-5e36dbc6bebb",
+      "bbox": [6.95637607, 50.940491638, 6.95637607, 50.940491638],
+      "type": "Feature",
+      "links": [
+        {
+          "rel": "license",
+          "href": "https://creativecommons.org/licenses/by-sa/4.0/",
+          "title": "License for this object (CC-BY-SA-4.0)"
+        },
+        {
+          "rel": "self",
+          "href": "https://api.panoramax.xyz/api/collections/215af462-07e9-4e85-aa62-0fb428ff1864/items/9cdcc86d-f057-4531-9aba-5e36dbc6bebb",
+          "type": "application/geo+json"
+        },
+        {
+          "rel": "collection",
+          "href": "https://api.panoramax.xyz/api/collections/215af462-07e9-4e85-aa62-0fb428ff1864",
+          "type": "application/json"
+        },
+        {
+          "rel": "parent",
+          "href": "https://api.panoramax.xyz/api/collections/215af462-07e9-4e85-aa62-0fb428ff1864",
+          "type": "application/json"
+        },
+        {
+          "rel": "root",
+          "href": "https://api.panoramax.xyz/api",
+          "type": "application/json",
+          "title": "Instance catalog"
+        },
+        {
+          "rel": "prev",
+          "href": "https://api.panoramax.xyz/api/collections/215af462-07e9-4e85-aa62-0fb428ff1864/items/f7d58879-cf9f-466f-bff2-78b71628e554",
+          "type": "application/geo+json",
+          "geometry": { "type": "Point", "coordinates": [6.956384963, 50.940489976] },
+          "id": "f7d58879-cf9f-466f-bff2-78b71628e554"
+        },
+        {
+          "rel": "next",
+          "href": "https://api.panoramax.xyz/api/collections/215af462-07e9-4e85-aa62-0fb428ff1864/items/c0155faa-61c8-42a6-a8ed-da9b8f0f0daa",
+          "type": "application/geo+json",
+          "geometry": { "type": "Point", "coordinates": [6.956402033, 50.940494715] },
+          "id": "c0155faa-61c8-42a6-a8ed-da9b8f0f0daa"
+        },
+        {
+          "rel": "via",
+          "href": "https://panoramax.openstreetmap.fr",
+          "type": "application/json",
+          "title": "Link to the original instance",
+          "instance_name": "osm-fr"
+        }
+      ],
+      "assets": {
+        "hd": {
+          "href": "https://panoramax.openstreetmap.fr/images/9c/dc/c8/6d/f057-4531-9aba-5e36dbc6bebb.jpg",
+          "type": "image/jpeg",
+          "roles": ["data"],
+          "title": "HD picture",
+          "description": "Highest resolution available of this picture"
+        },
+        "sd": {
+          "href": "https://panoramax.openstreetmap.fr/derivates/9c/dc/c8/6d/f057-4531-9aba-5e36dbc6bebb/sd.jpg",
+          "type": "image/jpeg",
+          "roles": ["visual"],
+          "title": "SD picture",
+          "description": "Picture in standard definition (fixed width of 2048px)"
+        },
+        "thumb": {
+          "href": "https://panoramax.openstreetmap.fr/derivates/9c/dc/c8/6d/f057-4531-9aba-5e36dbc6bebb/thumb.jpg",
+          "type": "image/jpeg",
+          "roles": ["thumbnail"],
+          "title": "Thumbnail",
+          "description": "Picture in low definition (fixed width of 500px)"
+        }
+      },
+      "geometry": { "type": "Point", "coordinates": [6.95637607, 50.940491638] },
+      "providers": [
+        {
+          "id": "59efd8b7-aeb9-401e-8a28-fd4e6d58aa62",
+          "name": "motocultrice",
+          "roles": ["producer"]
+        },
+        { "name": "raymond", "roles": ["producer"] }
+      ],
+      "collection": "215af462-07e9-4e85-aa62-0fb428ff1864",
+      "properties": {
+        "exif": {
+          "Exif.Image.Make": "OnePlus",
+          "Exif.Image.Model": "ONEPLUS A5000",
+          "Exif.Image.Artist": "raymond",
+          "Exif.Image.GPSTag": "206",
+          "Exif.Image.ExifTag": "116",
+          "Exif.Image.Orientation": "1",
+          "Exif.Photo.ExifVersion": "48 50 50 48",
+          "Exif.GPSInfo.GPSAltitude": "103599/1000",
+          "Exif.GPSInfo.GPSLatitude": "50/1 56/1 14098865/547106",
+          "Exif.GPSInfo.GPSLongitude": "6/1 57/1 2958545/128891",
+          "Exif.GPSInfo.GPSAltitudeRef": "0",
+          "Exif.GPSInfo.GPSLatitudeRef": "N",
+          "Exif.Photo.DateTimeOriginal": "2019:01:20 13:54:48",
+          "Exif.GPSInfo.GPSImgDirection": "313520/1000",
+          "Exif.GPSInfo.GPSLongitudeRef": "E",
+          "Exif.Photo.OffsetTimeOriginal": "+01:00",
+          "Exif.Photo.SubSecTimeOriginal": "458000",
+          "Exif.GPSInfo.GPSImgDirectionRef": "T"
+        },
+        "created": "2025-01-30T08:45:33.122577+00:00",
+        "license": "CC-BY-SA-4.0",
+        "updated": "2025-06-03T03:02:44.485815+00:00",
+        "datetime": "2019-01-20T12:54:48.458000+00:00",
+        "semantics": [],
+        "collection": { "semantics": [] },
+        "datetimetz": "2019-01-20T13:54:48.458000+01:00",
+        "annotations": [],
+        "view:azimuth": 314,
+        "geovisio:image": "https://panoramax.openstreetmap.fr/images/9c/dc/c8/6d/f057-4531-9aba-5e36dbc6bebb.jpg",
+        "geovisio:status": "ready",
+        "geovisio:producer": "motocultrice",
+        "geovisio:thumbnail": "https://panoramax.openstreetmap.fr/derivates/9c/dc/c8/6d/f057-4531-9aba-5e36dbc6bebb/thumb.jpg",
+        "original_file:name": "2019-01-20_13H54mn48s458.jpg",
+        "original_file:size": 2611595,
+        "geovisio:visibility": "anyone",
+        "pers:interior_orientation": {
+          "camera_model": "ONEPLUS A5000",
+          "camera_manufacturer": "OnePlus",
+          "sensor_array_dimensions": [4608, 3456]
+        },
+        "geovisio:rank_in_collection": 4,
+        "quality:horizontal_accuracy": 5.0
+      },
+      "stac_version": "1.0.0",
+      "stac_extensions": [
+        "https://stac-extensions.github.io/view/v1.0.0/schema.json",
+        "https://stac-extensions.github.io/perspective-imagery/v1.0.0/schema.json"
+      ]
+    }
+  ],
+  "links": []
+}

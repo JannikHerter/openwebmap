@@ -1,0 +1,106 @@
+import type { PlaceMediaResponse, PlacePhoto } from "@openwebmap/shared";
+import { useEffect, useState } from "react";
+import { language, t } from "../lib/i18n.ts";
+import type { Place } from "../search/photon.ts";
+import { Icon } from "../ui/Icon.tsx";
+
+/**
+ * Photos and a short description for a place, from Wikimedia Commons, Wikipedia/Wikidata and
+ * Panoramax — always through our own places service (/api/places), never directly, so users'
+ * browsers don't contact third parties.
+ */
+export function usePlaceMedia(place: Place): PlaceMediaResponse | undefined {
+  const [media, setMedia] = useState<PlaceMediaResponse | undefined>();
+  const tags = place.tags ?? {};
+  const key = [place.id, tags.wikidata, tags.wikipedia, tags.image, tags.wikimedia_commons].join(
+    "|",
+  );
+
+  // biome-ignore lint/correctness/useExhaustiveDependencies: `key` captures the inputs
+  useEffect(() => {
+    setMedia(undefined);
+    const controller = new AbortController();
+    const params = new URLSearchParams({
+      lat: place.lngLat[1].toFixed(6),
+      lon: place.lngLat[0].toFixed(6),
+      lang: language,
+    });
+    if (tags.wikidata) params.set("wikidata", tags.wikidata);
+    if (tags.wikipedia) params.set("wikipedia", tags.wikipedia);
+    if (tags.image) params.set("image", tags.image);
+    if (tags.wikimedia_commons) params.set("commons", tags.wikimedia_commons);
+    fetch(`/api/places/v1/media?${params}`, { signal: controller.signal })
+      .then((r) => (r.ok ? (r.json() as Promise<PlaceMediaResponse>) : undefined))
+      .then((m) => m && setMedia(m))
+      .catch(() => {});
+    return () => controller.abort();
+  }, [key]);
+
+  return media;
+}
+
+function Attribution({ photo }: { photo: PlacePhoto }) {
+  const parts = [photo.author, photo.license].filter(Boolean).join(" · ");
+  return (
+    <a
+      className="photo-attribution"
+      href={photo.sourceUrl}
+      target="_blank"
+      rel="noopener noreferrer"
+    >
+      {photo.kind === "street" ? `${t("streetView")} · ` : ""}
+      {parts ? `© ${parts} · ` : ""}
+      {photo.source}
+    </a>
+  );
+}
+
+/** Large first photo with attribution, the others as a strip of thumbnails. */
+export function PhotoGallery({ photos, name }: { photos: PlacePhoto[]; name: string }) {
+  const [index, setIndex] = useState(0);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: start at the first photo for a new place
+  useEffect(() => setIndex(0), [photos]);
+  const current = photos[index] ?? photos[0];
+  if (!current) return null;
+  return (
+    <figure className="place-photos">
+      <div className="photo-hero">
+        <img
+          src={current.url}
+          alt={current.kind === "street" ? `${t("streetView")}: ${name}` : name}
+          loading="lazy"
+          decoding="async"
+          {...(current.width && current.height
+            ? { width: current.width, height: current.height }
+            : {})}
+        />
+        {photos.length > 1 ? (
+          <>
+            <button
+              type="button"
+              className="photo-nav prev"
+              aria-label={t("previousPhoto")}
+              onClick={() => setIndex((i) => (i - 1 + photos.length) % photos.length)}
+            >
+              <Icon name="chevron-left" />
+            </button>
+            <button
+              type="button"
+              className="photo-nav next"
+              aria-label={t("nextPhoto")}
+              onClick={() => setIndex((i) => (i + 1) % photos.length)}
+            >
+              <Icon name="chevron-right" />
+            </button>
+            <span className="photo-count">
+              {index + 1} / {photos.length}
+            </span>
+          </>
+        ) : null}
+      </div>
+      <figcaption>
+        <Attribution photo={current} />
+      </figcaption>
+    </figure>
+  );
+}

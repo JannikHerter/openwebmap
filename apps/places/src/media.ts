@@ -1,0 +1,162 @@
+import type { PlaceDescription, PlaceMediaResponse, PlacePhoto } from "@openwebmap/shared";
+import { proxyUrl } from "./proxy.ts";
+import {
+  commonsTitlesFromTags,
+  parseCommonsCategory,
+  parseCommonsImageInfo,
+  parseWikidata,
+  parseWikipediaSummary,
+  parseWikipediaTag,
+  type RawPhoto,
+  selectPanoramax,
+} from "./sources.ts";
+
+export interface MediaQuery {
+  lat?: number;
+  lon?: number;
+  wikidata?: string;
+  wikipedia?: string;
+  image?: string;
+  commons?: string;
+  lang: string;
+}
+
+export interface MediaDeps {
+  userAgent: string;
+  secret: string;
+  publicPrefix: string;
+  fetchJson?: (url: string) => Promise<unknown>;
+}
+
+const TTL_MS = 24 * 3600_000;
+const cache = new Map<string, { at: number; value: PlaceMediaResponse }>();
+
+async function defaultFetchJson(url: string, userAgent: string): Promise<unknown> {
+  const res = await fetch(url, {
+    headers: { "user-agent": userAgent, accept: "application/json" },
+    signal: AbortSignal.timeout(8000),
+  });
+  if (!res.ok) throw new Error(`${url} -> HTTP ${res.status}`);
+  return res.json();
+}
+
+/** Runs a lookup; a failing source never breaks the whole response. */
+async function attempt<T>(fn: () => Promise<T>): Promise<T | undefined> {
+  try {
+    return await fn();
+  } catch {
+    return undefined;
+  }
+}
+
+export async function getMedia(q: MediaQuery, deps: MediaDeps): Promise<PlaceMediaResponse> {
+  const key = JSON.stringify(q);
+  const hit = cache.get(key);
+  if (hit && Date.now() - hit.at < TTL_MS) return hit.value;
+
+  const fetchJson = deps.fetchJson ?? ((url: string) => defaultFetchJson(url, deps.userAgent));
+  const tagged = commonsTitlesFromTags({
+    ...(q.image ? { image: q.image } : {}),
+    ...(q.commons ? { commons: q.commons } : {}),
+  });
+  const files = [...tagged.files];
+  let wikipedia = parseWikipediaTag(q.wikipedia);
+  let wikidataDescription: string | undefined;
+
+  const wikidataId = /^Q\d+$/.test(q.wikidata ?? "") ? q.wikidata : undefined;
+  const [entity, panoramax] = await Promise.all([
+    wikidataId
+      ? attempt(() =>
+          fetchJson(`https://www.wikidata.org/wiki/Special:EntityData/${wikidataId}.json`),
+        )
+      : undefined,
+    q.lat !== undefined && q.lon !== undefined
+      ? attempt(() => {
+          const d = 0.0007;
+          const bbox = [q.lon! - d, q.lat! - d * 0.65, q.lon! + d, q.lat! + d * 0.65]
+            .map((n) => n.toFixed(6))
+            .join(",");
+          return fetchJson(`https://api.panoramax.xyz/api/search?bbox=${bbox}&limit=40`);
+        })
+      : undefined,
+  ]);
+
+  if (entity) {
+    const wd = parseWikidata(entity as Parameters<typeof parseWikidata>[0], q.lang);
+    files.push(...wd.images);
+    wikidataDescription = wd.description;
+    wikipedia ??= wd.wikipedia;
+  }
+
+  // a Commons category (e.g. "Category:Früh (brewery)") when there are no direct files
+  if (files.length < 2 && tagged.category) {
+    const cat = await attempt(() =>
+      fetchJson(
+        `https://commons.wikimedia.org/w/api.php?action=query&list=categorymembers&cmtype=file&cmlimit=6&format=json&formatversion=2&cmtitle=${encodeURIComponent(tagged.category!)}`,
+      ),
+    );
+    if (cat)
+      files.push(
+        ...parseCommonsCategory(cat as Parameters<typeof parseCommonsCategory>[0]).slice(0, 3),
+      );
+  }
+
+  const uniqueFiles = [...new Set(files)].slice(0, 5);
+  const [imageinfo, summary] = await Promise.all([
+    uniqueFiles.length
+      ? attempt(() =>
+          fetchJson(
+            `https://commons.wikimedia.org/w/api.php?action=query&prop=imageinfo&iiprop=url|extmetadata|size&iiurlwidth=960&iiextmetadatafilter=Artist|LicenseShortName|LicenseUrl|Credit&format=json&formatversion=2&titles=${encodeURIComponent(uniqueFiles.join("|"))}`,
+          ),
+        )
+      : undefined,
+    wikipedia
+      ? attempt(() =>
+          fetchJson(
+            `https://${wikipedia!.lang}.wikipedia.org/api/rest_v1/page/summary/${encodeURIComponent(wikipedia!.title.replaceAll(" ", "_"))}`,
+          ),
+        )
+      : undefined,
+  ]);
+
+  const raw: RawPhoto[] = [
+    ...(imageinfo
+      ? parseCommonsImageInfo(imageinfo as Parameters<typeof parseCommonsImageInfo>[0])
+      : []),
+    ...(panoramax && q.lat !== undefined && q.lon !== undefined
+      ? selectPanoramax(panoramax as Parameters<typeof selectPanoramax>[0], [q.lon, q.lat], 60, 2)
+      : []),
+  ];
+
+  const photos: PlacePhoto[] = raw.map((p) => {
+    const { src, ...rest } = p;
+    return { ...rest, url: proxyUrl(deps.publicPrefix, deps.secret, src) };
+  });
+
+  const result: PlaceMediaResponse = { photos };
+  const parsed = summary
+    ? parseWikipediaSummary(summary as Parameters<typeof parseWikipediaSummary>[0])
+    : undefined;
+  if (parsed && wikipedia) {
+    const description: PlaceDescription = {
+      text: parsed.text,
+      source: "Wikipedia",
+      url:
+        parsed.url ??
+        `https://${wikipedia.lang}.wikipedia.org/wiki/${encodeURIComponent(wikipedia.title)}`,
+      license: "CC BY-SA 4.0",
+    };
+    result.description = description;
+  } else if (wikidataDescription && wikidataId) {
+    result.description = {
+      text: wikidataDescription.charAt(0).toUpperCase() + wikidataDescription.slice(1),
+      source: "Wikidata",
+      url: `https://www.wikidata.org/wiki/${wikidataId}`,
+      license: "CC0",
+    };
+  }
+
+  cache.set(key, { at: Date.now(), value: result });
+  if (cache.size > 5000) cache.delete(cache.keys().next().value as string);
+  return result;
+}

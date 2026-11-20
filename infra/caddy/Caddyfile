@@ -33,6 +33,12 @@
 		}
 	}
 
+	# Places service: photos/descriptions via a caching proxy (no third-party requests from
+	# browsers). Its own image URLs are signed, so it is not an open proxy.
+	handle_path /api/places/* {
+		reverse_proxy {$PLACES_UPSTREAM}
+	}
+
 	# Traffic service
 	handle_path /api/traffic/* {
 		reverse_proxy {$TRAFFIC_UPSTREAM} {

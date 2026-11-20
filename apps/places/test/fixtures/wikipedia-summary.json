@@ -1,0 +1,47 @@
+{
+  "type": "standard",
+  "title": "Cölner Hofbräu Früh",
+  "displaytitle": "<span lang=\"de\" dir=\"ltr\"><span class=\"mw-page-title-main\">Cölner Hofbräu Früh</span></span>",
+  "namespace": { "id": 0, "text": "" },
+  "wikibase_item": "Q153852",
+  "titles": {
+    "canonical": "Cölner_Hofbräu_Früh",
+    "normalized": "Cölner Hofbräu Früh",
+    "display": "<span lang=\"de\" dir=\"ltr\"><span class=\"mw-page-title-main\">Cölner Hofbräu Früh</span></span>"
+  },
+  "pageid": 924121,
+  "thumbnail": {
+    "source": "https://thumb.wikimedia.org/wikipedia/commons/thumb/a/a6/C%C3%B6lner_Hofbr%C3%A4u_Fr%C3%BCh_Wordmark.svg/langde-330px-C%C3%B6lner_Hofbr%C3%A4u_Fr%C3%BCh_Wordmark.svg.png?utm_source=de.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+    "width": 330,
+    "height": 173
+  },
+  "originalimage": {
+    "source": "https://thumb.wikimedia.org/wikipedia/commons/thumb/a/a6/C%C3%B6lner_Hofbr%C3%A4u_Fr%C3%BCh_Wordmark.svg/langde-250px-C%C3%B6lner_Hofbr%C3%A4u_Fr%C3%BCh_Wordmark.svg.png?utm_source=de.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+    "width": 143,
+    "height": 75
+  },
+  "lang": "de",
+  "dir": "ltr",
+  "revision": "270793030",
+  "tid": "43a25923-b920-11f1-805c-4261981b8b87",
+  "timestamp": "2026-09-25T20:32:45Z",
+  "description": "deutsche Bierbrauerei",
+  "description_source": "central",
+  "coordinates": { "lat": 50.939789, "lon": 6.95709 },
+  "content_urls": {
+    "desktop": {
+      "page": "https://de.wikipedia.org/wiki/C%C3%B6lner_Hofbr%C3%A4u_Fr%C3%BCh",
+      "revisions": "https://de.wikipedia.org/wiki/C%C3%B6lner_Hofbr%C3%A4u_Fr%C3%BCh?action=history",
+      "edit": "https://de.wikipedia.org/wiki/C%C3%B6lner_Hofbr%C3%A4u_Fr%C3%BCh?action=edit",
+      "talk": "https://de.wikipedia.org/wiki/Diskussion:C%C3%B6lner_Hofbr%C3%A4u_Fr%C3%BCh"
+    },
+    "mobile": {
+      "page": "https://de.wikipedia.org/wiki/C%C3%B6lner_Hofbr%C3%A4u_Fr%C3%BCh",
+      "revisions": "https://de.wikipedia.org/wiki/Special:History/C%C3%B6lner_Hofbr%C3%A4u_Fr%C3%BCh",
+      "edit": "https://de.wikipedia.org/wiki/C%C3%B6lner_Hofbr%C3%A4u_Fr%C3%BCh?action=edit",
+      "talk": "https://de.wikipedia.org/wiki/Diskussion:C%C3%B6lner_Hofbr%C3%A4u_Fr%C3%BCh"
+    }
+  },
+  "extract": "Die Cölner Hofbräu P. Josef Früh Holding KG, kurz Früh, ist eine traditionelle Kölner Bierbrauerei. Hauptprodukt des Unternehmens ist das Früh-Kölsch.",
+  "extract_html": "<p>Die <b>Cölner Hofbräu P. Josef Früh Holding KG</b>, kurz <b>Früh</b>, ist eine traditionelle Kölner Bierbrauerei. Hauptprodukt des Unternehmens ist das Früh-Kölsch.</p>"
+}

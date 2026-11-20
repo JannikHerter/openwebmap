@@ -9,6 +9,8 @@ import { nearbyTitle } from "../ui/CategoryPanel.tsx";
 import { categoryIcon } from "../ui/categories.ts";
 import { Icon } from "../ui/Icon.tsx";
 import { evaluateOpeningHours, type OpeningInfo } from "./openingHours.ts";
+import { cuisineLabel, kindLabel, placeAttributes } from "./osmLabels.ts";
+import { PhotoGallery, usePlaceMedia } from "./PlaceMedia.tsx";
 
 function osmUrl(place: Place): string {
   if (place.osm) return `https://www.openstreetmap.org/${place.osm.type}/${place.osm.id}`;
@@ -39,13 +41,6 @@ function wheelchairLabel(value: string): string {
     default:
       return value;
   }
-}
-
-function humanizeCategory(category: string | undefined): string | undefined {
-  const value = category?.split("=")[1];
-  if (!value || value === "yes") return undefined;
-  const text = value.replaceAll("_", " ");
-  return text.charAt(0).toUpperCase() + text.slice(1);
 }
 
 export function shareUrl(place: Place): string {
@@ -98,12 +93,18 @@ export function PlaceCard({ place }: { place: Place }) {
     setTimeout(() => setCopied(false), 2000);
   }
 
-  const subtitle = [humanizeCategory(place.category), tags.cuisine?.replaceAll(";", ", ")]
+  const media = usePlaceMedia(place);
+  const attributes = placeAttributes(tags);
+  const email = tags.email ?? tags["contact:email"];
+  const menu = tags["website:menu"];
+  const wikipedia = media?.description?.source === "Wikipedia" ? media.description.url : undefined;
+  const subtitle = [kindLabel(place.category), cuisineLabel(tags.cuisine)]
     .filter(Boolean)
     .join(" · ");
 
   return (
     <article className="place-card" aria-label={place.name}>
+      {media?.photos.length ? <PhotoGallery photos={media.photos} name={place.name} /> : null}
       <header className="place-header">
         <div className="place-icon">
           <Icon name={place.isPin ? "pin" : categoryIcon(place.category)} size={22} />
@@ -147,13 +148,30 @@ export function PlaceCard({ place }: { place: Place }) {
         </button>
       </div>
 
-      <section className="place-nearby" aria-label={t("nearby")}>
-        <h3>{t("nearby")}</h3>
-        <CategoryChips
-          label={nearbyTitle(place)}
-          onSelect={(category) => dispatch({ type: "showCategory", category, anchor: place })}
-        />
-      </section>
+      {media?.description ? (
+        <p className="place-description">
+          {media.description.text}{" "}
+          <a
+            href={media.description.url}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="muted"
+          >
+            {media.description.source}
+          </a>
+        </p>
+      ) : null}
+
+      {attributes.length ? (
+        <ul className="place-attributes" aria-label={t("features")}>
+          {attributes.map((a) => (
+            <li key={a.key}>
+              <Icon name={a.icon} size={15} />
+              {a.label}
+            </li>
+          ))}
+        </ul>
+      ) : null}
 
       <ul className="place-details">
         {place.address ? (
@@ -211,10 +229,32 @@ export function PlaceCard({ place }: { place: Place }) {
             </a>
           </li>
         ) : null}
+        {menu ? (
+          <li>
+            <Icon name="menu" />
+            <a href={normalizeUrl(menu)} target="_blank" rel="noopener noreferrer">
+              {t("menuLink")}
+            </a>
+          </li>
+        ) : null}
         {phone ? (
           <li>
             <Icon name="phone" />
             <a href={`tel:${phone.replaceAll(" ", "")}`}>{phone}</a>
+          </li>
+        ) : null}
+        {email ? (
+          <li>
+            <Icon name="mail" />
+            <a href={`mailto:${email}`}>{email}</a>
+          </li>
+        ) : null}
+        {wikipedia ? (
+          <li>
+            <Icon name="wikipedia" />
+            <a href={wikipedia} target="_blank" rel="noopener noreferrer">
+              Wikipedia
+            </a>
           </li>
         ) : null}
         {tags.wheelchair ? (
@@ -226,6 +266,14 @@ export function PlaceCard({ place }: { place: Place }) {
           </li>
         ) : null}
       </ul>
+
+      <section className="place-nearby" aria-label={t("nearby")}>
+        <h3>{t("nearby")}</h3>
+        <CategoryChips
+          label={nearbyTitle(place)}
+          onSelect={(category) => dispatch({ type: "showCategory", category, anchor: place })}
+        />
+      </section>
 
       <footer className="place-footer">
         <a href={editUrl(place)} target="_blank" rel="noopener noreferrer">

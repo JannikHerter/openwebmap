@@ -89,8 +89,9 @@ test("navigation does not poll traffic on every camera move", async ({ page }) =
     if (r.url().includes("/api/traffic/v1/flow")) requests++;
   });
   await page.waitForTimeout(15_000); // camera moves every second while "driving"
-  // was ~1 request per second before; now only when leaving the loaded area
-  expect(requests).toBeLessThanOrEqual(3);
+  // was ~1 request per second (≈15) before; now only when leaving the loaded area. One extra
+  // fetch can come from the camera zooming in at the start of navigation (zoom band change).
+  expect(requests).toBeLessThanOrEqual(4);
 });
 
 test("back/forward move between views inside the app", async ({ page }) => {

@@ -1,0 +1,256 @@
+/**
+ * Parsers for the open media sources. Pure functions over the APIs' JSON, unit-tested
+ * against real responses in test/fixtures.
+ */
+
+/** A photo before its URL is turned into one of our proxy URLs. */
+export interface RawPhoto {
+  src: string;
+  width?: number;
+  height?: number;
+  kind: "photo" | "street";
+  author?: string;
+  license?: string;
+  licenseUrl?: string;
+  sourceUrl: string;
+  source: "Wikimedia Commons" | "Panoramax";
+  takenAt?: string;
+}
+
+// --- Wikimedia Commons -----------------------------------------------------------------
+
+/**
+ * Commons file titles from OSM tags. `image` may be a Commons URL, "File:…" or an arbitrary
+ * web URL; only Commons files are used (we can show their licence and author).
+ */
+export function commonsTitlesFromTags(tags: { image?: string; commons?: string }): {
+  files: string[];
+  category?: string;
+} {
+  const files: string[] = [];
+  let category: string | undefined;
+  const add = (value: string | undefined) => {
+    for (const part of (value ?? "").split(";")) {
+      const v = part.trim();
+      if (!v) continue;
+      const fromUrl = /commons\.wikimedia\.org\/wiki\/((?:File|Category):[^?#]+)/i.exec(v);
+      const title = fromUrl?.[1] ? decodeURIComponent(fromUrl[1].replaceAll("_", " ")) : v;
+      if (/^File:/i.test(title)) files.push(`File:${title.slice(5)}`);
+      else if (/^Category:/i.test(title)) category ??= `Category:${title.slice(9)}`;
+    }
+  };
+  add(tags.image);
+  add(tags.commons);
+  return { files: [...new Set(files)], ...(category ? { category } : {}) };
+}
+
+function stripHtml(html: string | undefined): string | undefined {
+  if (!html) return undefined;
+  const text = html
+    .replace(/<[^>]*>/g, "")
+    .replace(/&amp;/g, "&")
+    .replace(/&quot;/g, '"')
+    .replace(/&#0?39;/g, "'")
+    .replace(/&nbsp;/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+  return text || undefined;
+}
+
+interface CommonsImageInfoResponse {
+  query?: {
+    pages?: Array<{
+      title: string;
+      missing?: boolean;
+      imageinfo?: Array<{
+        thumburl?: string;
+        thumbwidth?: number;
+        thumbheight?: number;
+        descriptionurl?: string;
+        extmetadata?: Record<string, { value?: string }>;
+      }>;
+    }>;
+  };
+}
+
+export function parseCommonsImageInfo(json: CommonsImageInfoResponse): RawPhoto[] {
+  const out: RawPhoto[] = [];
+  for (const page of json.query?.pages ?? []) {
+    const info = page.imageinfo?.[0];
+    if (page.missing || !info?.thumburl) continue;
+    const meta = info.extmetadata ?? {};
+    const photo: RawPhoto = {
+      src: info.thumburl,
+      kind: "photo",
+      source: "Wikimedia Commons",
+      sourceUrl:
+        info.descriptionurl ??
+        `https://commons.wikimedia.org/wiki/${encodeURIComponent(page.title.replaceAll(" ", "_"))}`,
+    };
+    if (info.thumbwidth) photo.width = info.thumbwidth;
+    if (info.thumbheight) photo.height = info.thumbheight;
+    const author = stripHtml(meta.Artist?.value) ?? stripHtml(meta.Credit?.value);
+    if (author) photo.author = author.slice(0, 120);
+    const license = stripHtml(meta.LicenseShortName?.value);
+    if (license) photo.license = license;
+    const licenseUrl = meta.LicenseUrl?.value;
+    if (licenseUrl) photo.licenseUrl = licenseUrl;
+    out.push(photo);
+  }
+  return out;
+}
+
+export function parseCommonsCategory(json: {
+  query?: { categorymembers?: Array<{ title: string }> };
+}): string[] {
+  return (json.query?.categorymembers ?? [])
+    .map((m) => m.title)
+    .filter((t) => /\.(jpe?g|png|webp)$/i.test(t));
+}
+
+// --- Wikidata / Wikipedia ----------------------------------------------------------------
+
+interface WikidataEntityResponse {
+  entities?: Record<
+    string,
+    {
+      descriptions?: Record<string, { value: string }>;
+      claims?: { P18?: Array<{ mainsnak?: { datavalue?: { value?: string } } }> };
+      sitelinks?: Record<string, { title: string }>;
+    }
+  >;
+}
+
+export function parseWikidata(
+  json: WikidataEntityResponse,
+  lang: string,
+): { images: string[]; description?: string; wikipedia?: { lang: string; title: string } } {
+  const entity = Object.values(json.entities ?? {})[0];
+  if (!entity) return { images: [] };
+  const images = (entity.claims?.P18 ?? [])
+    .map((c) => c.mainsnak?.datavalue?.value)
+    .filter((v): v is string => typeof v === "string")
+    .map((v) => `File:${v}`);
+  const description =
+    entity.descriptions?.[lang]?.value ??
+    entity.descriptions?.en?.value ??
+    entity.descriptions?.de?.value;
+  const result: ReturnType<typeof parseWikidata> = { images };
+  if (description) result.description = description;
+  for (const l of [lang, "en", "de", "nl"]) {
+    const link = entity.sitelinks?.[`${l}wiki`];
+    if (link) {
+      result.wikipedia = { lang: l, title: link.title };
+      break;
+    }
+  }
+  return result;
+}
+
+/** OSM `wikipedia=de:Title` → { lang, title }. */
+export function parseWikipediaTag(
+  tag: string | undefined,
+): { lang: string; title: string } | undefined {
+  const m = /^([a-z-]{2,12}):(.+)$/.exec(tag?.trim() ?? "");
+  return m?.[1] && m[2] ? { lang: m[1], title: m[2] } : undefined;
+}
+
+export function parseWikipediaSummary(json: {
+  extract?: string;
+  type?: string;
+  content_urls?: { desktop?: { page?: string } };
+}): { text: string; url?: string } | undefined {
+  if (!json.extract || json.type === "disambiguation") return undefined;
+  // keep it short: first two sentences, max ~320 characters
+  const sentences = json.extract.match(/[^.!?]+[.!?]+(\s|$)/g) ?? [json.extract];
+  let text = "";
+  for (const s of sentences) {
+    if ((text + s).length > 320 && text) break;
+    text += s;
+  }
+  const result: { text: string; url?: string } = { text: text.trim() };
+  const url = json.content_urls?.desktop?.page;
+  if (url) result.url = url;
+  return result;
+}
+
+// --- Panoramax -----------------------------------------------------------------------------
+
+interface PanoramaxSearchResponse {
+  features?: Array<{
+    id?: string;
+    geometry?: { coordinates?: [number, number] };
+    properties?: { datetime?: string; license?: string; "view:azimuth"?: number };
+    assets?: { thumb?: { href?: string }; sd?: { href?: string } };
+    providers?: Array<{ name?: string }>;
+    links?: Array<{ rel?: string; href?: string }>;
+  }>;
+}
+
+/** "CC-BY-SA-4.0" → "CC BY-SA 4.0" */
+export function formatLicense(id: string): string {
+  return id
+    .replace(/^CC-BY-SA-/i, "CC BY-SA ")
+    .replace(/^CC-BY-/i, "CC BY ")
+    .replace(/^CC0-?1?\.?0?$/i, "CC0");
+}
+
+const rad = Math.PI / 180;
+
+function bearing(from: [number, number], to: [number, number]): number {
+  const y = Math.sin((to[0] - from[0]) * rad) * Math.cos(to[1] * rad);
+  const x =
+    Math.cos(from[1] * rad) * Math.sin(to[1] * rad) -
+    Math.sin(from[1] * rad) * Math.cos(to[1] * rad) * Math.cos((to[0] - from[0]) * rad);
+  return (Math.atan2(y, x) / rad + 360) % 360;
+}
+
+function distanceM(a: [number, number], b: [number, number]): number {
+  const dx = (b[0] - a[0]) * Math.cos(((a[1] + b[1]) / 2) * rad) * 111_320;
+  const dy = (b[1] - a[1]) * 110_540;
+  return Math.hypot(dx, dy);
+}
+
+/**
+ * Street-level photos that look at the place: taken within `maxDistanceM` and with the camera
+ * pointing at it (±45°). Closest and newest first.
+ */
+export function selectPanoramax(
+  json: PanoramaxSearchResponse,
+  target: [number, number],
+  maxDistanceM = 60,
+  limit = 3,
+): RawPhoto[] {
+  const candidates: Array<{ photo: RawPhoto; score: number }> = [];
+  for (const f of json.features ?? []) {
+    const pos = f.geometry?.coordinates;
+    const src = f.assets?.sd?.href ?? f.assets?.thumb?.href;
+    if (!pos || !src) continue;
+    const d = distanceM(pos, target);
+    if (d > maxDistanceM || d < 3) continue;
+    const azimuth = f.properties?.["view:azimuth"];
+    if (typeof azimuth === "number") {
+      const diff = Math.abs(((bearing(pos, target) - azimuth + 540) % 360) - 180);
+      if (diff > 45) continue;
+    }
+    const photo: RawPhoto = {
+      src,
+      kind: "street",
+      source: "Panoramax",
+      sourceUrl: f.id ? `https://api.panoramax.xyz/#focus=pic&pic=${f.id}` : "https://panoramax.fr",
+    };
+    const license = f.properties?.license;
+    if (license) photo.license = formatLicense(license);
+    const author = f.providers?.[0]?.name;
+    if (author) photo.author = author;
+    if (f.properties?.datetime) photo.takenAt = f.properties.datetime;
+    const ageYears = f.properties?.datetime
+      ? (Date.now() - Date.parse(f.properties.datetime)) / (365 * 86_400_000)
+      : 10;
+    candidates.push({ photo, score: d + ageYears * 5 });
+  }
+  return candidates
+    .sort((a, b) => a.score - b.score)
+    .slice(0, limit)
+    .map((c) => c.photo);
+}

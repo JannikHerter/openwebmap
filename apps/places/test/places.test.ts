@@ -1,0 +1,147 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { describe, expect, it } from "vitest";
+import { getMedia } from "../src/media.ts";
+import { allowedSource, proxyUrl, sign, verify } from "../src/proxy.ts";
+import {
+  commonsTitlesFromTags,
+  formatLicense,
+  parseCommonsCategory,
+  parseCommonsImageInfo,
+  parseWikidata,
+  parseWikipediaSummary,
+  parseWikipediaTag,
+  selectPanoramax,
+} from "../src/sources.ts";
+
+const fixture = (name: string) =>
+  JSON.parse(readFileSync(join(import.meta.dirname, "fixtures", name), "utf8")) as never;
+
+// Brauhaus Früh am Dom, Am Hof 12, Köln (OSM way 142820042)
+const FRUEH: [number, number] = [6.95665, 50.94055];
+
+describe("source parsers (real API responses)", () => {
+  it("reads Commons titles from OSM image / wikimedia_commons tags", () => {
+    expect(
+      commonsTitlesFromTags({
+        image:
+          "https://commons.wikimedia.org/wiki/File:Fr%C3%BCh_Brauhaus_K%C3%B6ln_-_Am_Hof_12_%284608-10%29.jpg",
+        commons: "Category:Früh (brewery)",
+      }),
+    ).toEqual({
+      files: ["File:Früh Brauhaus Köln - Am Hof 12 (4608-10).jpg"],
+      category: "Category:Früh (brewery)",
+    });
+    // arbitrary web images are ignored (unknown licence)
+    expect(commonsTitlesFromTags({ image: "https://example.com/a.jpg" }).files).toEqual([]);
+  });
+
+  it("parses Commons imageinfo with author and licence", () => {
+    const photos = parseCommonsImageInfo(fixture("commons-imageinfo.json"));
+    expect(photos.length).toBeGreaterThan(0);
+    const p = photos[0];
+    expect(p?.src).toMatch(/^https:\/\/(upload|thumb)\.wikimedia\.org\//);
+    expect(p?.license).toBe("CC BY-SA 4.0");
+    expect(p?.author).toBeTruthy();
+    expect(p?.author).not.toMatch(/</); // HTML stripped
+  });
+
+  it("parses category members, Wikidata and Wikipedia", () => {
+    expect(
+      parseCommonsCategory(fixture("commons-category.json")).every((t) => t.startsWith("File:")),
+    ).toBe(true);
+    const wd = parseWikidata(fixture("wikidata-entity.json"), "de");
+    expect(wd.images[0]).toMatch(/^File:Früh Brauhaus/);
+    expect(wd.description).toBe("deutsche Bierbrauerei");
+    expect(wd.wikipedia?.lang).toBe("de");
+    const summary = parseWikipediaSummary(fixture("wikipedia-summary.json"));
+    expect(summary?.text).toMatch(/Kölner Bierbrauerei/);
+    expect(summary?.text.length).toBeLessThanOrEqual(330);
+    expect(parseWikipediaTag("de:Cölner Hofbräu Früh")).toEqual({
+      lang: "de",
+      title: "Cölner Hofbräu Früh",
+    });
+  });
+
+  it("picks street-level photos that look at the place", () => {
+    const photos = selectPanoramax(fixture("panoramax-search.json"), FRUEH, 60, 3);
+    expect(photos.length).toBeGreaterThan(0);
+    expect(photos[0]?.license).toBe("CC BY-SA 4.0");
+    expect(photos[0]?.kind).toBe("street");
+    // far away target: nothing
+    expect(selectPanoramax(fixture("panoramax-search.json"), [7.5, 51.5])).toEqual([]);
+    expect(formatLicense("CC-BY-4.0")).toBe("CC BY 4.0");
+  });
+});
+
+describe("image proxy", () => {
+  it("only accepts its own signatures and allowed hosts", () => {
+    const src = "https://upload.wikimedia.org/x.jpg";
+    const sig = sign("secret", src);
+    expect(verify("secret", src, sig)).toBe(true);
+    expect(verify("secret", "https://upload.wikimedia.org/other.jpg", sig)).toBe(false);
+    expect(verify("other-secret", src, sig)).toBe(false);
+    expect(allowedSource(src)).toBe(true);
+    expect(allowedSource("https://panoramax.openstreetmap.fr/derivates/x/thumb")).toBe(true);
+    expect(allowedSource("https://evil.example.com/x.jpg")).toBe(false);
+    expect(allowedSource("http://upload.wikimedia.org/x.jpg")).toBe(false);
+    expect(proxyUrl("/api/places", "secret", src)).toMatch(
+      /^\/api\/places\/v1\/image\/[\w-]{22}\?src=/,
+    );
+  });
+});
+
+describe("getMedia", () => {
+  it("combines Commons, Wikipedia and Panoramax into proxied photos + description", async () => {
+    const responses: Record<string, string> = {
+      "wikidata.org": "wikidata-entity.json",
+      "panoramax.xyz": "panoramax-search.json",
+      "prop=imageinfo": "commons-imageinfo.json",
+      "wikipedia.org": "wikipedia-summary.json",
+      categorymembers: "commons-category.json",
+    };
+    const fetched: string[] = [];
+    const media = await getMedia(
+      {
+        lat: FRUEH[1],
+        lon: FRUEH[0],
+        wikidata: "Q153852",
+        wikipedia: "de:Cölner Hofbräu Früh",
+        image: "File:Früh Brauhaus Köln - Am Hof 12 (4608-10).jpg",
+        lang: "de",
+      },
+      {
+        userAgent: "test",
+        secret: "s",
+        publicPrefix: "/api/places",
+        fetchJson: async (url) => {
+          fetched.push(url);
+          const name = Object.entries(responses).find(([k]) => url.includes(k))?.[1];
+          if (!name) throw new Error(`unexpected ${url}`);
+          return fixture(name);
+        },
+      },
+    );
+    expect(media.photos.length).toBeGreaterThan(1);
+    expect(media.photos.every((p) => p.url.startsWith("/api/places/v1/image/"))).toBe(true);
+    expect(media.photos.some((p) => p.source === "Panoramax")).toBe(true);
+    expect(media.description?.source).toBe("Wikipedia");
+    // nothing goes to a host we don't know
+    expect(fetched.every((u) => /wikidata|wikimedia|wikipedia|panoramax/.test(u))).toBe(true);
+  });
+
+  it("survives failing sources", async () => {
+    const media = await getMedia(
+      { lat: 1, lon: 1, wikidata: "Q1", lang: "en" },
+      {
+        userAgent: "t",
+        secret: "s",
+        publicPrefix: "/p",
+        fetchJson: async () => {
+          throw new Error("down");
+        },
+      },
+    );
+    expect(media).toEqual({ photos: [] });
+  });
+});

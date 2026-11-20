@@ -1,23 +1,20 @@
-import type { GeoJSONSource, MapGeoJSONFeature } from "maplibre-gl";
+import type { GeoJSONSource, MapLayerMouseEvent, Map as MapLibreMap } from "maplibre-gl";
 import { useEffect, useMemo, useState } from "react";
-import { formatDistance } from "../lib/format.ts";
+import { formatDistance, formatTime } from "../lib/format.ts";
 import { distanceM, type LngLat } from "../lib/geo.ts";
 import { t } from "../lib/i18n.ts";
 import { useMap } from "../map/MapView.tsx";
-import { BASEMAP_SOURCE } from "../map/style.ts";
-import type { Place } from "../search/photon.ts";
+import { evaluateOpenStates, type OpenState } from "../place/openingHours.ts";
+import { cuisineLabel, kindLabel } from "../place/osmLabels.ts";
+import { nearbyPlaces, type Place } from "../search/photon.ts";
 import { useAppState, useDispatch } from "../state.tsx";
 import { CategoryChips } from "./CategoryChips.tsx";
 import { CATEGORIES, type CategoryDef } from "./categories.ts";
 import { Icon } from "./Icon.tsx";
 import { mapPadding } from "./layout.ts";
 
-const HIGHLIGHT_SOURCE = "owm-category";
-/**
- * Protomaps only puts most shops/restaurants/cafés into the zoom-15 tiles (the most detailed
- * level of the basemap), so the list needs the map at zoom ≥ 15.
- */
-const POI_DETAIL_ZOOM = 15;
+const SOURCE = "owm-nearby";
+const RADIUS_KM = 1;
 
 type Nearby = Place & { distance: number; def: CategoryDef };
 
@@ -27,117 +24,222 @@ export function nearbyTitle(anchor: Place): string {
   return unresolvedPin ? t("nearbyPin") : t("nearbyPlace", { place: anchor.name });
 }
 
+function ensureLayers(map: MapLibreMap) {
+  if (map.getSource(SOURCE)) return;
+  map.addSource(SOURCE, {
+    type: "geojson",
+    data: { type: "FeatureCollection", features: [] },
+    promoteId: "id",
+  });
+  map.addLayer({
+    id: "owm-nearby-dots",
+    type: "circle",
+    source: SOURCE,
+    paint: {
+      "circle-radius": ["case", ["boolean", ["feature-state", "hover"], false], 10, 7],
+      "circle-color": ["case", ["get", "open"], "#ea580c", "#9a6b4f"],
+      "circle-stroke-color": "#fff",
+      "circle-stroke-width": 2,
+    },
+  });
+  map.addLayer({
+    id: "owm-nearby-labels",
+    type: "symbol",
+    source: SOURCE,
+    layout: {
+      "text-field": ["get", "name"],
+      "text-font": ["Noto Sans Medium"],
+      "text-size": 12,
+      "text-offset": [0, 1.1],
+      "text-anchor": "top",
+      "text-max-width": 9,
+      "text-optional": true,
+    },
+    paint: {
+      "text-color": "#9a3412",
+      "text-halo-color": "#ffffff",
+      "text-halo-width": 1.5,
+    },
+  });
+}
+
+function removeLayers(map: MapLibreMap) {
+  for (const id of ["owm-nearby-labels", "owm-nearby-dots"])
+    if (map.getLayer(id)) map.removeLayer(id);
+  if (map.getSource(SOURCE)) map.removeSource(SOURCE);
+}
+
+function OpenLine({ state }: { state: OpenState | undefined }) {
+  if (!state || state.state === "unknown") return null;
+  const open = state.state === "open";
+  return (
+    <span className={`result-open ${state.state}`}>
+      {open ? t("openNow") : t("closedNow")}
+      {state.nextChange
+        ? ` · ${t(open ? "closesAt" : "opensAt", { time: formatTime(state.nextChange) })}`
+        : ""}
+    </span>
+  );
+}
+
 /**
- * "Restaurants and cafés nearby". Uses the POIs that are already in the basemap tiles of the
- * visible area: no server round trip. Several categories can be active at once. When opened
- * from a place (or dropped pin), results are sorted by distance from that place and the map
- * is centred on it; otherwise from the map centre.
+ * "Restaurants and cafés nearby": places of the selected categories around the selected
+ * place (or the map centre), with opening status and cuisine, nearest first. Several
+ * categories can be active at once; "open now" filters the list.
  */
 export function CategoryPanel() {
   const map = useMap();
   const dispatch = useDispatch();
   const { categories, anchor } = useAppState();
   const defs = useMemo(() => CATEGORIES.filter((c) => categories.includes(c.id)), [categories]);
-  const [places, setPlaces] = useState<Nearby[]>([]);
-  const [tooFar, setTooFar] = useState(false);
+  const [center, setCenter] = useState<LngLat | undefined>(anchor?.lngLat);
+  const [results, setResults] = useState<Nearby[]>([]);
+  const [status, setStatus] = useState<"loading" | "ready" | "error">("loading");
+  const [openStates, setOpenStates] = useState<Map<string, OpenState>>(new Map());
+  const [openOnly, setOpenOnly] = useState(false);
+  const [moved, setMoved] = useState(false);
+  const [hovered, setHovered] = useState<string | undefined>();
 
-  // Centre on the anchor once (and zoom in far enough for POIs)
+  // search centre: the anchor, or the map centre when opened from the home screen
   useEffect(() => {
-    if (!map) return;
     if (anchor) {
-      map.easeTo({
+      setCenter(anchor.lngLat);
+      map?.easeTo({
         center: anchor.lngLat,
-        zoom: Math.max(map.getZoom(), POI_DETAIL_ZOOM + 0.5),
+        zoom: Math.max(map.getZoom(), 15.5),
         padding: mapPadding(40),
         duration: 600,
       });
-    } else if (map.getZoom() < POI_DETAIL_ZOOM) {
-      map.easeTo({ zoom: POI_DETAIL_ZOOM, duration: 500 });
+    } else if (map) {
+      const c = map.getCenter();
+      setCenter([c.lng, c.lat]);
+      if (map.getZoom() < 14) map.easeTo({ zoom: 15, duration: 500 });
     }
   }, [map, anchor]);
 
+  // offer "search this area" after panning away (home-screen mode only)
+  useEffect(() => {
+    if (!map || anchor || !center) return;
+    const onMove = () => {
+      const c = map.getCenter();
+      setMoved(distanceM(center, [c.lng, c.lat]) > RADIUS_KM * 400);
+    };
+    map.on("moveend", onMove);
+    return () => {
+      map.off("moveend", onMove);
+    };
+  }, [map, anchor, center]);
+
+  // load places for the selected categories
+  useEffect(() => {
+    if (!center) return;
+    if (!defs.length) {
+      setResults([]);
+      setStatus("ready");
+      return;
+    }
+    const controller = new AbortController();
+    setStatus("loading");
+    const tagToDef = new Map<string, CategoryDef>();
+    for (const d of defs) for (const tag of d.osmTags) tagToDef.set(tag, d);
+    nearbyPlaces(center, [...tagToDef.keys()], {
+      radiusKm: RADIUS_KM,
+      limit: 50,
+      signal: controller.signal,
+    })
+      .then(async (places) => {
+        const list: Nearby[] = [];
+        for (const p of places) {
+          const def = tagToDef.get((p.category ?? "").replace("=", ":"));
+          if (def) list.push({ ...p, def, distance: distanceM(center, p.lngLat) });
+        }
+        list.sort((a, b) => a.distance - b.distance);
+        setResults(list);
+        setStatus("ready");
+        const states = await evaluateOpenStates(
+          list
+            .filter((p) => p.tags?.opening_hours)
+            .map((p) => ({ id: p.id, value: p.tags?.opening_hours ?? "", lngLat: p.lngLat })),
+        ).catch(() => new Map<string, OpenState>());
+        if (!controller.signal.aborted) setOpenStates(states);
+      })
+      .catch((err: unknown) => {
+        if ((err as Error).name !== "AbortError") setStatus("error");
+      });
+    return () => controller.abort();
+  }, [center, defs]);
+
+  const visible = useMemo(
+    () => (openOnly ? results.filter((p) => openStates.get(p.id)?.state === "open") : results),
+    [results, openOnly, openStates],
+  );
+
+  // result pins with names on the map; click opens the place
   useEffect(() => {
     if (!map) return;
-    if (!map.getSource(HIGHLIGHT_SOURCE)) {
-      map.addSource(HIGHLIGHT_SOURCE, {
-        type: "geojson",
-        data: { type: "FeatureCollection", features: [] },
-      });
-      map.addLayer({
-        id: "owm-category-dots",
-        type: "circle",
-        source: HIGHLIGHT_SOURCE,
-        paint: {
-          "circle-radius": 7,
-          "circle-color": "#ea580c",
-          "circle-stroke-color": "#fff",
-          "circle-stroke-width": 2,
-        },
-      });
-    }
-    const kindToDef = new Map<string, CategoryDef>();
-    for (const d of defs) for (const k of d.kinds) kindToDef.set(k, d);
-
-    const update = () => {
-      const origin: LngLat = anchor?.lngLat ?? [map.getCenter().lng, map.getCenter().lat];
-      const features = kindToDef.size
-        ? map.querySourceFeatures(BASEMAP_SOURCE, {
-            sourceLayer: "pois",
-            filter: ["in", ["get", "kind"], ["literal", [...kindToDef.keys()]]],
-          })
-        : [];
-      const bounds = map.getBounds();
-      const seen = new Set<string>();
-      const found: Nearby[] = [];
-      for (const f of features as MapGeoJSONFeature[]) {
-        if (f.geometry.type !== "Point") continue;
-        const lngLat = f.geometry.coordinates as LngLat;
-        const name = f.properties.name as string | undefined;
-        const def = kindToDef.get(String(f.properties.kind));
-        if (!name || !def || !bounds.contains(lngLat)) continue;
-        const id = `${name}:${lngLat[0].toFixed(4)},${lngLat[1].toFixed(4)}`;
-        if (seen.has(id)) continue; // features repeat across tile boundaries
-        seen.add(id);
-        found.push({
-          id: `poi:${id}`,
-          name,
-          lngLat,
-          category: `amenity=${String(f.properties.kind)}`,
-          distance: distanceM(origin, lngLat),
-          def,
-        });
-      }
-      found.sort((a, b) => a.distance - b.distance);
-      const top = found.slice(0, 60);
-      setPlaces(top);
-      setTooFar(map.getZoom() < POI_DETAIL_ZOOM - 0.5);
-      (map.getSource(HIGHLIGHT_SOURCE) as GeoJSONSource | undefined)?.setData({
-        type: "FeatureCollection",
-        features: top.map((p) => ({
-          type: "Feature",
-          properties: {},
-          geometry: { type: "Point", coordinates: p.lngLat },
-        })),
-      });
+    ensureLayers(map);
+    const onStyle = () => ensureLayers(map);
+    const onClick = (e: MapLayerMouseEvent) => {
+      const id = e.features?.[0]?.properties?.id;
+      const place = visible.find((p) => p.id === id);
+      if (place) dispatch({ type: "showPlace", place });
     };
-    update();
-    map.on("moveend", update);
-    map.on("idle", update);
+    const enter = () => {
+      map.getCanvas().style.cursor = "pointer";
+    };
+    const leave = () => {
+      map.getCanvas().style.cursor = "";
+    };
+    map.on("style.load", onStyle);
+    map.on("click", "owm-nearby-dots", onClick);
+    map.on("mouseenter", "owm-nearby-dots", enter);
+    map.on("mouseleave", "owm-nearby-dots", leave);
+    (map.getSource(SOURCE) as GeoJSONSource | undefined)?.setData({
+      type: "FeatureCollection",
+      features: visible.map((p) => ({
+        type: "Feature",
+        properties: { id: p.id, name: p.name, open: openStates.get(p.id)?.state !== "closed" },
+        geometry: { type: "Point", coordinates: p.lngLat },
+      })),
+    });
     return () => {
-      map.off("moveend", update);
-      map.off("idle", update);
+      map.off("style.load", onStyle);
+      map.off("click", "owm-nearby-dots", onClick);
+      map.off("mouseenter", "owm-nearby-dots", enter);
+      map.off("mouseleave", "owm-nearby-dots", leave);
     };
-  }, [map, defs, anchor]);
+  }, [map, visible, openStates, dispatch]);
 
-  // remove the highlight dots when leaving the view
+  // list hover ↔ map highlight
+  useEffect(() => {
+    if (!map || !hovered || !map.getSource(SOURCE)) return;
+    map.setFeatureState({ source: SOURCE, id: hovered }, { hover: true });
+    return () => {
+      if (map.getSource(SOURCE))
+        map.setFeatureState({ source: SOURCE, id: hovered }, { hover: false });
+    };
+  }, [map, hovered]);
+
   useEffect(
     () => () => {
-      if (!map) return;
-      if (map.getLayer("owm-category-dots")) map.removeLayer("owm-category-dots");
-      if (map.getSource(HIGHLIGHT_SOURCE)) map.removeSource(HIGHLIGHT_SOURCE);
+      if (map) removeLayers(map);
     },
     [map],
   );
+
+  // Hide the basemap's own POIs of the selected categories, so names aren't shown twice
+  useEffect(() => {
+    if (!map || !map.getLayer("pois")) return;
+    const original = map.getFilter("pois");
+    const kinds = defs.flatMap((d) => d.kinds);
+    if (kinds.length) {
+      const hide = ["!", ["in", ["get", "kind"], ["literal", kinds]]];
+      map.setFilter("pois", (original ? ["all", original, hide] : hide) as never);
+    }
+    return () => {
+      if (map.getLayer("pois")) map.setFilter("pois", original ?? null);
+    };
+  }, [map, defs]);
 
   const title = anchor ? nearbyTitle(anchor) : t("nearby");
 
@@ -147,29 +249,66 @@ export function CategoryPanel() {
       <CategoryChips
         selected={categories}
         onSelect={(category) => dispatch({ type: "toggleCategory", category })}
+        leading={
+          <button
+            type="button"
+            className={`chip-button${openOnly ? " active" : ""}`}
+            aria-pressed={openOnly}
+            onClick={() => setOpenOnly((v) => !v)}
+          >
+            <Icon name="clock" size={16} /> {t("openNow")}
+          </button>
+        }
       />
+      {moved && !anchor ? (
+        <button
+          type="button"
+          className="action search-area"
+          onClick={() => {
+            if (!map) return;
+            const c = map.getCenter();
+            setCenter([c.lng, c.lat]);
+            setMoved(false);
+          }}
+        >
+          <Icon name="search" size={16} /> {t("searchThisArea")}
+        </button>
+      ) : null}
       {defs.length === 0 ? <p className="muted">{t("chooseCategory")}</p> : null}
-      {defs.length > 0 && places.length === 0 ? (
-        <p className="muted">{tooFar ? t("zoomInForPlaces") : t("noneInView")}</p>
+      {status === "loading" && defs.length ? <p className="muted">{t("searching")}</p> : null}
+      {status === "error" ? <p className="status error">{t("searchError")}</p> : null}
+      {status === "ready" && defs.length > 0 && visible.length === 0 ? (
+        <p className="muted">{t("noneInView")}</p>
       ) : null}
       <ul className="place-list">
-        {places.map((p) => (
-          <li key={p.id}>
-            <button
-              type="button"
-              className="list-item"
-              onClick={() => dispatch({ type: "showPlace", place: p })}
+        {visible.map((p) => {
+          const detail = [kindLabel(p.category), cuisineLabel(p.tags?.cuisine)]
+            .filter(Boolean)
+            .join(" · ");
+          return (
+            <li
+              key={p.id}
+              onMouseEnter={() => setHovered(p.id)}
+              onMouseLeave={() => setHovered(undefined)}
             >
-              <Icon name={p.def.icon} />
-              <span>
-                <span className="result-name">{p.name}</span>
-                <span className="result-address">
-                  {t(p.def.label)} · {formatDistance(p.distance)}
+              <button
+                type="button"
+                className="list-item"
+                onClick={() => dispatch({ type: "showPlace", place: p })}
+              >
+                <Icon name={p.def.icon} />
+                <span>
+                  <span className="result-name">{p.name}</span>
+                  <span className="result-address">
+                    {detail ? `${detail} · ` : ""}
+                    {formatDistance(p.distance)}
+                  </span>
+                  <OpenLine state={openStates.get(p.id)} />
                 </span>
-              </span>
-            </button>
-          </li>
-        ))}
+              </button>
+            </li>
+          );
+        })}
       </ul>
     </section>
   );

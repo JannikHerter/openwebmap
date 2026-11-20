@@ -162,3 +162,36 @@ export function bboxOfCoordinates(coords: Position[]): BBox {
 export function bboxIntersects(a: BBox, b: BBox): boolean {
   return a[0] <= b[2] && a[2] >= b[0] && a[1] <= b[3] && a[3] >= b[1];
 }
+
+// --- places service (/api/places/v1/*) ---------------------------------------------------
+
+/** A photo of a place, served through our own image proxy (no third-party requests). */
+export interface PlacePhoto {
+  /** Image URL on our own origin (signed proxy URL). */
+  url: string;
+  width?: number;
+  height?: number;
+  /** "photo" = picture of the place (Commons), "street" = street-level view (Panoramax). */
+  kind: "photo" | "street";
+  /** Plain-text author / uploader for the attribution line. */
+  author?: string;
+  /** Short licence name, e.g. "CC BY-SA 4.0". */
+  license?: string;
+  licenseUrl?: string;
+  /** Page of the photo at its source (for attribution and "more"). */
+  sourceUrl: string;
+  source: "Wikimedia Commons" | "Panoramax";
+  takenAt?: string;
+}
+
+export interface PlaceDescription {
+  text: string;
+  source: "Wikipedia" | "Wikidata";
+  url: string;
+  license: string;
+}
+
+export interface PlaceMediaResponse {
+  photos: PlacePhoto[];
+  description?: PlaceDescription;
+}

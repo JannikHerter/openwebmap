@@ -1,0 +1,16 @@
+{
+  "batchcomplete": true,
+  "continue": {
+    "cmcontinue": "file|4252415548415553204652c39c4820414d20444f4d204bc3964c4e203338332d4356332e4a5047|23017917",
+    "continue": "-||"
+  },
+  "query": {
+    "categorymembers": [
+      { "pageid": 128905696, "ns": 6, "title": "File:2023-02-20-Früh Feldkassel-3888.jpg" },
+      { "pageid": 128905704, "ns": 6, "title": "File:2023-02-20-Früh Feldkassel-3889.jpg" },
+      { "pageid": 192733449, "ns": 6, "title": "File:A female staff in Frueh bis Spaet 2026.jpg" },
+      { "pageid": 95152609, "ns": 6, "title": "File:Bierbrauen in Köln.webm" },
+      { "pageid": 44177950, "ns": 6, "title": "File:Brauereiausfahrt - panoramio.jpg" }
+    ]
+  }
+}
