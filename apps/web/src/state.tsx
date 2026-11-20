@@ -50,7 +50,8 @@ export type Action =
   | { type: "pickOnMap"; index: number | undefined }
   | { type: "startNavigation" }
   | { type: "stopNavigation" }
-  | { type: "setTrafficVisible"; visible: boolean };
+  | { type: "setTrafficVisible"; visible: boolean }
+  | { type: "restore"; snapshot: import("./lib/url.ts").HistorySnapshot };
 
 export const initialState: AppState = {
   view: "home",
@@ -141,6 +142,24 @@ export function reducer(state: AppState, action: Action): AppState {
       return { ...state, view: "directions" };
     case "setTrafficVisible":
       return { ...state, trafficVisible: action.visible };
+    case "restore": {
+      const { place: _place, category: _category, picking: _picking, ...rest } = state;
+      // Same route inputs (e.g. back from navigation to directions): keep the routes, the
+      // route fetcher only runs when waypoints/mode/options change.
+      const sameRoute =
+        JSON.stringify([rest.waypoints, rest.mode, rest.options]) ===
+        JSON.stringify([action.snapshot.waypoints, action.snapshot.mode, action.snapshot.options]);
+      const next: AppState = {
+        ...(sameRoute ? rest : clearRoutes(rest)),
+        view: action.snapshot.view,
+        waypoints: action.snapshot.waypoints,
+        mode: action.snapshot.mode,
+        options: action.snapshot.options,
+      };
+      if (action.snapshot.place) next.place = action.snapshot.place;
+      if (action.snapshot.category) next.category = action.snapshot.category;
+      return next;
+    }
   }
 }
 

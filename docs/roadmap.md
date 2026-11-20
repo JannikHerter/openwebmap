@@ -7,6 +7,9 @@
 - Browser turn-by-turn navigation with voice and rerouting
 
 ## Next
+
+- **Top blocker for Germany: Mobilithek registration** (needs the project owner). Germany
+  currently gets closures and a handful of motorway jam warnings, but no measured flow.
 - **Traffic**: decode ALERT-C via the open Dutch VILD table (+18k NDW detector sites);
   migrate Autobahn to official DATEX II via Mobilithek; add city feeds (Cologne, Düsseldorf,
   Hamburg)

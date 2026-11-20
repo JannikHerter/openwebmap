@@ -1,6 +1,6 @@
 import type { SourcesResponse } from "@openwebmap/shared";
 import { useEffect, useState } from "react";
-import { formatAgo } from "../lib/format.ts";
+import { formatAgo, formatCount } from "../lib/format.ts";
 import { t } from "../lib/i18n.ts";
 import { useAppState, useDispatch } from "../state.tsx";
 import { fetchSources } from "./api.ts";
@@ -55,8 +55,8 @@ export function TrafficPanel() {
       {data?.liveTraffic.enabled ? (
         <p className="muted">
           {t("liveRouting", {
-            n: data.liveTraffic.edgesWithTraffic,
-            closed: data.liveTraffic.closedEdges,
+            n: formatCount(data.liveTraffic.edgesWithTraffic),
+            closed: formatCount(data.liveTraffic.closedEdges),
           })}
         </p>
       ) : null}
@@ -72,8 +72,8 @@ export function TrafficPanel() {
                 ? t("lastUpdate", { ago: formatAgo(s.lastSuccessAt) })
                 : t("notUpdated")}
               {" · "}
-              {t("items", { n: s.itemCount })}
-              {s.matchedCount ? ` · ${t("matched", { n: s.matchedCount })}` : ""}
+              {t("items", { n: formatCount(s.itemCount) })}
+              {s.matchedCount ? ` · ${t("matched", { n: formatCount(s.matchedCount) })}` : ""}
             </div>
             {s.lastError ? (
               <div className="status error">{t("sourceError", { error: s.lastError })}</div>

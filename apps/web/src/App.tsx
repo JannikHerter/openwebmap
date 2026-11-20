@@ -1,10 +1,16 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { DirectionsPanel } from "./directions/DirectionsPanel.tsx";
 import { RouteController } from "./directions/RouteController.tsx";
 import { RouteLayer } from "./directions/RouteLayer.tsx";
 import { t } from "./lib/i18n.ts";
 import { useStored } from "./lib/storage.ts";
-import { urlFromState } from "./lib/url.ts";
+import {
+  type HistorySnapshot,
+  pageKey,
+  snapshotOf,
+  stateFromUrl,
+  urlFromState,
+} from "./lib/url.ts";
 import { MapInteractions } from "./map/MapInteractions.tsx";
 import { MapView } from "./map/MapView.tsx";
 import { Markers } from "./map/Markers.tsx";
@@ -12,7 +18,7 @@ import { Navigation } from "./nav/Navigation.tsx";
 import { PlaceCard } from "./place/PlaceCard.tsx";
 import { PlaceInput } from "./search/PlaceInput.tsx";
 import type { Place } from "./search/photon.ts";
-import { useAppState, useDispatch } from "./state.tsx";
+import { type AppState, initialState, useAppState, useDispatch } from "./state.tsx";
 import { TrafficLayer } from "./traffic/TrafficLayer.tsx";
 import { TrafficPanel } from "./traffic/TrafficPanel.tsx";
 import { CategoryPanel } from "./ui/CategoryPanel.tsx";
@@ -20,14 +26,38 @@ import { HomePanel } from "./ui/HomePanel.tsx";
 import { Icon } from "./ui/Icon.tsx";
 import { MapControls } from "./ui/MapControls.tsx";
 
+/**
+ * Keeps URL and browser history in sync with the app state: a new history entry per
+ * "page" (place, directions, category, …) so the back button works inside the app, the URL
+ * stays shareable, and back/forward restore the exact view from history.state.
+ */
 function UrlSync() {
   const state = useAppState();
+  const dispatch = useDispatch();
+  const lastPage = useRef<string | undefined>(undefined);
+
   useEffect(() => {
     const url = urlFromState(state);
-    if (url !== `${window.location.pathname}${window.location.search}${window.location.hash}`) {
-      window.history.replaceState(window.history.state, "", url);
+    const page = pageKey(state);
+    const entry = { owm: snapshotOf(state) };
+    if (lastPage.current !== undefined && lastPage.current !== page) {
+      window.history.pushState(entry, "", url);
+    } else {
+      window.history.replaceState(entry, "", url);
     }
+    lastPage.current = page;
   }, [state]);
+
+  useEffect(() => {
+    const onPop = (e: PopStateEvent) => {
+      const snapshot = (e.state as { owm?: HistorySnapshot } | null)?.owm;
+      const restored = snapshot ?? snapshotOf(stateFromUrl(window.location.search));
+      lastPage.current = pageKey({ ...initialState, ...restored } as AppState);
+      dispatch({ type: "restore", snapshot: restored });
+    };
+    window.addEventListener("popstate", onPop);
+    return () => window.removeEventListener("popstate", onPop);
+  }, [dispatch]);
   return null;
 }
 

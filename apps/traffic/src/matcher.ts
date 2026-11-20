@@ -44,6 +44,7 @@ export class Matcher {
         result TEXT,
         created_at INTEGER NOT NULL
       );
+      CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT);
     `);
     this.getStmt = this.db.prepare("SELECT result, created_at FROM matches WHERE key = ?");
     this.putStmt = this.db.prepare(
@@ -93,6 +94,21 @@ export class Matcher {
     } finally {
       this.release();
     }
+  }
+
+  /**
+   * Ties the cache to one build of the routing graph. Edge ids (GraphIds) change when the
+   * graph is rebuilt, so cached matches of an older build must not be used: they would put
+   * speeds and closures on the wrong roads. Returns true if the cache was cleared.
+   */
+  setGraphVersion(version: string): boolean {
+    const row = this.db.prepare("SELECT value FROM meta WHERE key = 'graph'").get() as
+      | { value: string }
+      | undefined;
+    if (row?.value === version) return false;
+    this.db.exec("DELETE FROM matches");
+    this.db.prepare("INSERT OR REPLACE INTO meta (key, value) VALUES ('graph', ?)").run(version);
+    return row !== undefined;
   }
 
   close(): void {

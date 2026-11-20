@@ -7,7 +7,7 @@ re-architecting.
 
 | Part | Kind | Resources (DE + NL) | Scales by |
 |---|---|---|---|
-| Web app | static files (~2 MB) | — | CDN |
+| Web app | static files (~2.7 MB, ~560 kB gzipped on first load; no source maps) | — | CDN |
 | Basemap | one static file (~9 GB PMTiles) + fonts/sprites | storage only | CDN |
 | Photon | Java service | ~4–6 GB RAM, ~15 GB disk | more replicas |
 | Valhalla | C++ service | ~4–8 GB RAM (mmap), ~10 GB disk | more replicas |
@@ -27,7 +27,8 @@ re-architecting.
 ```
 
 - **Static parts on Cloudflare**: the web app on Cloudflare Pages (free), `basemap.pmtiles`
-  and fonts in R2. R2 has no egress fees; storage for ~9 GB is ≈ $0.15/month, reads cost
+  (served at `/tiles/`) and fonts/sprites (served at `/map-assets/` — not `/assets/`, which
+  is the app bundle) in R2. R2 has no egress fees; storage for ~9 GB is ≈ $0.15/month, reads cost
   ≈ $0.36 per million requests after the free 10 M/month. Put the R2 bucket behind a custom
   domain so Cloudflare's cache serves most tile requests.
 - **APIs on one VPS** with `infra/docker-compose.yml` (+ the `traffic` profile and
@@ -42,8 +43,12 @@ re-architecting.
 ## Protecting the free service
 
 - Cloudflare rate-limiting rule on `/api/route` and `/api/search` (free plan has one rule;
-  e.g. 60 requests / minute / IP).
-- Valhalla `service_limits` in `data/valhalla/valhalla.json` (max locations, max distance).
+  e.g. 60 requests / minute / IP). This is the real protection against people using our
+  servers as a free API.
+- Valhalla `service_limits`: run `scripts/data/valhalla-limits.sh` after the first graph
+  build (defaults allow 5,000 km car routes with 20 stops; we set 1,500 km / 10 stops).
+- No CORS: the gateway sends no `Access-Control-Allow-Origin` (and strips Valhalla's/Photon's
+  `*`), so other websites can't call our APIs from their visitors' browsers.
 - The gateway only exposes the Valhalla endpoints the app needs (`infra/caddy/Caddyfile`).
 - Photon and Valhalla ports are bound to `127.0.0.1` in compose.
 

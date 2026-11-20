@@ -1,7 +1,6 @@
 import { type BBox, parseBBox, type SourcesResponse } from "@openwebmap/shared";
 import { Hono } from "hono";
 import { compress } from "hono/compress";
-import { cors } from "hono/cors";
 import type { LiveTrafficWriter } from "./live-traffic.ts";
 import type { Matcher } from "./matcher.ts";
 import type { TrafficState } from "./state.ts";
@@ -26,7 +25,6 @@ export function createApp(deps: {
   const { state, live, matcher } = deps;
   const app = new Hono();
 
-  app.use("*", cors({ origin: "*", allowMethods: ["GET"] }));
   app.use("*", compress());
 
   app.get("/health", (c) => c.json({ ok: true }));

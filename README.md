@@ -16,7 +16,8 @@ An open-source, web-first alternative to Google Maps — built on OpenStreetMap,
 - **Navigation** — turn-by-turn in the browser with voice prompts and automatic rerouting.
 - **Private by design** — no account; saved places and history stay in your browser.
 
-Current coverage: 🇩🇪 Germany and 🇳🇱 the Netherlands.
+Current coverage: 🇩🇪 Germany and 🇳🇱 the Netherlands (map, search, routing everywhere;
+live traffic see below — **much better in the Netherlands than in Germany for now**).
 
 ## How the traffic works
 
@@ -32,6 +33,18 @@ the routing engine's live traffic memory.
 | NDW loop detectors | NL | Measured speeds every minute (~1.5k of ~20k sites matched so far, mostly motorways) |
 | NDW travel times | NL | Travel times vs. free flow (~68k segments, incl. urban roads) |
 | NDW temporary closures | NL | Road and carriageway closures (Rijkswaterstaat, provinces, municipalities) |
+
+**What this means in practice (measured 2026-11-20):**
+
+| | 🇳🇱 Netherlands | 🇩🇪 Germany |
+|---|---|---|
+| Closures avoided by routing | ✅ national + municipal | ✅ motorways (Autobahn GmbH) |
+| Live speeds / jams on the map | ✅ ~57,000 road segments, incl. cities | ⚠️ only jam *warnings* on motorways (~10 segments at a Friday rush hour) |
+| City streets | ✅ travel times + municipal closures | ❌ none yet |
+
+Germany's measured traffic flow is published as DATEX II on
+[Mobilithek](https://mobilithek.info), which needs a registration — that is the main
+missing piece for German coverage (see [docs/roadmap.md](docs/roadmap.md)).
 
 See [docs/data-sources/traffic.md](docs/data-sources/traffic.md) for details and the list
 of sources we want to add next.

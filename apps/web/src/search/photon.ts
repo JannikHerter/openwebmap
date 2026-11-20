@@ -76,7 +76,8 @@ export function placeFromPhoton(f: PhotonResponse["features"][number]): Place {
   return place;
 }
 
-const photonLang = ["de", "en", "fr"].includes(language) ? language : "default";
+// languages the search index was built with (scripts/data/import-photon.sh)
+const photonLang = ["de", "nl", "en", "fr"].includes(language) ? language : "default";
 
 export async function searchPlaces(
   query: string,

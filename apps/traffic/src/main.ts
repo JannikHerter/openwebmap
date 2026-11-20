@@ -99,7 +99,11 @@ async function runSource(source: TrafficSource) {
 async function waitForValhalla() {
   for (let attempt = 0; ; attempt++) {
     try {
-      await valhalla.status();
+      const status = await valhalla.status();
+      // a rebuilt graph has new edge ids: drop map-matching results of the old build
+      const build = String(status.tileset_last_modified ?? "unknown");
+      if (matcher.setGraphVersion(build))
+        log(`routing graph changed (build ${build}) — match cache cleared`);
       return;
     } catch {
       if (attempt === 0) log(`waiting for Valhalla at ${config.valhallaUrl} ...`);

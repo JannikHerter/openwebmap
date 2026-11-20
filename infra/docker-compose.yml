@@ -43,7 +43,8 @@ services:
     build: ./photon
     image: openwebmap/photon:local
     user: "${UID:-1000}:${GID:-1000}"
-    command: ["serve", "-data-dir", "/photon", "-listen-ip", "0.0.0.0", "-cors-any"]
+    # no -cors-any: the app reaches Photon through the gateway (same origin)
+    command: ["serve", "-data-dir", "/photon", "-listen-ip", "0.0.0.0"]
     volumes:
       - ../data/photon:/photon
     ports:

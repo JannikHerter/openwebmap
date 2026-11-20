@@ -28,13 +28,20 @@ function speak(text: string | undefined, muted: boolean) {
 }
 
 /** Simulated GPS moving along the route (for testing: add ?simulate=1 to the URL). */
+/**
+ * Simulated GPS along the route (`?simulate=1`). With `?simulate=offroute` the simulated car
+ * leaves the route once — 150 m sideways from the 6th second on — to test rerouting; after the
+ * reroute it follows the new route.
+ */
 function useSimulatedPosition(
   route: Route | undefined,
   enabled: boolean,
+  offRoute: boolean,
   onFix: (fix: Fix) => void,
 ) {
   const cb = useRef(onFix);
   cb.current = onFix;
+  const detourDone = useRef(false);
   useEffect(() => {
     if (!enabled || !route) return;
     const cum = cumulative(route.shape);
@@ -42,14 +49,24 @@ function useSimulatedPosition(
     const speedup = 4;
     const avgSpeed = route.lengthM / Math.max(1, route.timeS);
     let along = 0;
+    let tick = 0;
+    const detour = offRoute && !detourDone.current;
     const timer = setInterval(() => {
+      tick++;
       along = Math.min(total, along + avgSpeed * speedup);
       const { point } = pointAlong(route.shape, cum, along);
+      if (detour && tick >= 6) {
+        detourDone.current = true;
+        // 150 m east of the route — well beyond the 50 m off-route threshold
+        const dLon = 150 / (111_320 * Math.cos((point[1] * Math.PI) / 180));
+        cb.current({ lngLat: [point[0] + dLon, point[1]], speedMps: avgSpeed, accuracyM: 5 });
+        return;
+      }
       cb.current({ lngLat: point, speedMps: avgSpeed, accuracyM: 5 });
       if (along >= total) clearInterval(timer);
     }, 1000);
     return () => clearInterval(timer);
-  }, [route, enabled]);
+  }, [route, enabled, offRoute]);
 }
 
 function useGeolocation(enabled: boolean, onFix: (fix: Fix) => void) {
@@ -91,7 +108,11 @@ export function Navigation() {
   const { routes, selectedRoute, waypoints, routeStatus } = useAppState();
   const dispatch = useDispatch();
   const route = routes[selectedRoute];
-  const simulate = useMemo(() => new URLSearchParams(window.location.search).has("simulate"), []);
+  const simulateParam = useMemo(
+    () => new URLSearchParams(window.location.search).get("simulate"),
+    [],
+  );
+  const simulate = simulateParam !== null;
   const [fix, setFix] = useState<Fix | undefined>();
   const [muted, setMuted] = useState(false);
   const offRouteCount = useRef(0);
@@ -102,7 +123,7 @@ export function Navigation() {
 
   useWakeLock();
   useGeolocation(!simulate, setFix);
-  useSimulatedPosition(route, simulate, setFix);
+  useSimulatedPosition(route, simulate, simulateParam === "offroute", setFix);
 
   // reset per route
   // biome-ignore lint/correctness/useExhaustiveDependencies: runs when the route changes
@@ -272,16 +293,17 @@ export function Navigation() {
             </span>
           </div>
         ) : (
-          <div className="nav-eta">{simulate ? "Simulation" : t("locate")}</div>
+          <div className="nav-eta">{simulate ? t("simulation") : t("locate")}</div>
         )}
         <button
           type="button"
           className="icon-button"
           aria-pressed={muted}
-          title={muted ? "Unmute" : "Mute"}
+          aria-label={muted ? t("unmute") : t("mute")}
+          title={muted ? t("unmute") : t("mute")}
           onClick={() => setMuted((m) => !m)}
         >
-          {muted ? "🔇" : "🔊"}
+          <span aria-hidden="true">{muted ? "🔇" : "🔊"}</span>
         </button>
         <button
           type="button"

@@ -220,6 +220,8 @@ export async function fetchRoutes(
     routes.map(async (route, i) => {
       const trip = trips[i];
       if (!trip || trip.legs.length !== 1 || !trip.legs[0]) return;
+      // trace_attributes is limited to 200 km (service_limits.trace); keep maneuver labels
+      if (route.lengthM > 195_000) return;
       try {
         const via = await roadsAlong(trip.legs[0].shape, mode, signal);
         if (via.length) route.via = via;

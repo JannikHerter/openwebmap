@@ -270,9 +270,13 @@ export function TrafficLayer({ visible }: { visible: boolean }) {
       }
       controller?.abort();
       controller = new AbortController();
-      // pad the view generously so panning/driving stays inside the loaded area for a while
-      const padX = (view[2] - view[0]) * 0.5;
-      const padY = (view[3] - view[1]) * 0.5;
+      // Pad the view generously, and load at least ~4 × 4 km: when zoomed in (navigation at
+      // zoom 17 shows only a few hundred metres) this keeps refetches to about once a minute
+      // even at motorway speed.
+      const MIN_W = 0.06; // ° lon ≈ 4 km at 52° N
+      const MIN_H = 0.036; // ° lat ≈ 4 km
+      const padX = Math.max((view[2] - view[0]) * 0.5, (MIN_W - (view[2] - view[0])) / 2);
+      const padY = Math.max((view[3] - view[1]) * 0.5, (MIN_H - (view[3] - view[1])) / 2);
       const bbox: [number, number, number, number] = [
         view[0] - padX,
         view[1] - padY,

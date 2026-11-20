@@ -65,7 +65,10 @@ export function urlFromState(state: AppState): string {
     params.set("place", `${state.place.lngLat[0].toFixed(6)},${state.place.lngLat[1].toFixed(6)}`);
     if (!state.place.isPin) params.set("name", state.place.name);
     if (state.place.osm) params.set("osm", `${state.place.osm.type[0]}${state.place.osm.id}`);
-  } else if (state.view === "directions" && state.waypoints.some(Boolean)) {
+  } else if (
+    (state.view === "directions" || state.view === "navigating") &&
+    state.waypoints.some(Boolean)
+  ) {
     params.set(
       "dir",
       state.waypoints
@@ -79,4 +82,38 @@ export function urlFromState(state: AppState): string {
   }
   const query = params.toString();
   return `${window.location.pathname}${query ? `?${query}` : ""}${window.location.hash}`;
+}
+
+/** What we keep in history.state so back/forward can restore a view exactly. */
+export interface HistorySnapshot {
+  view: AppState["view"];
+  place?: AppState["place"];
+  category?: AppState["category"];
+  waypoints: AppState["waypoints"];
+  mode: AppState["mode"];
+  options: AppState["options"];
+}
+
+export function snapshotOf(state: AppState): HistorySnapshot {
+  const snap: HistorySnapshot = {
+    // a reload/back should not drop the user straight into turn-by-turn
+    view: state.view === "navigating" ? "directions" : state.view,
+    waypoints: state.waypoints,
+    mode: state.mode,
+    options: state.options,
+  };
+  if (state.place) snap.place = state.place;
+  if (state.category) snap.category = state.category;
+  return snap;
+}
+
+/**
+ * Identifies a "page" for browser history: a new entry when this changes (open a place,
+ * open directions, back to home), a replaced entry for edits within a page.
+ */
+export function pageKey(state: AppState): string {
+  if (state.view === "place") return `place:${state.place?.id ?? ""}`;
+  if (state.view === "category") return `category:${state.category ?? ""}`;
+  if (state.view === "navigating") return "navigating";
+  return state.view;
 }

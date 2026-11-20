@@ -57,10 +57,10 @@ function menuButton(label: string, onClick: () => void): HTMLButtonElement {
 
 export function MapInteractions() {
   const map = useMap();
-  const { picking, waypoints, view } = useAppState();
+  const { picking, waypoints, view, place } = useAppState();
   const dispatch = useDispatch();
-  const stateRef = useRef({ picking, waypoints, view });
-  stateRef.current = { picking, waypoints, view };
+  const stateRef = useRef({ picking, waypoints, view, place });
+  stateRef.current = { picking, waypoints, view, place };
 
   useEffect(() => {
     if (!map) return;
@@ -121,16 +121,23 @@ export function MapInteractions() {
         const coords = (poi.geometry as GeoJSON.Point).coordinates as LngLat;
         const name = String(poi.properties.name);
         const kind = poi.properties.kind ? String(poi.properties.kind) : undefined;
+        const provisionalId = `poi:${name}:${coords[0].toFixed(6)},${coords[1].toFixed(6)}`;
         dispatch({
           type: "showPlace",
           place: {
-            id: `poi:${name}`,
+            id: provisionalId,
             name,
             lngLat: coords,
             ...(kind ? { category: `amenity=${kind}` } : {}),
           },
         });
-        dispatch({ type: "showPlace", place: await enrichPoi(name, coords, kind) });
+        const enriched = await enrichPoi(name, coords, kind);
+        // The user may have clicked another POI (or closed the card) in the meantime:
+        // only replace the place this lookup was started for.
+        const now = stateRef.current;
+        if (now.view === "place" && now.place?.id === provisionalId) {
+          dispatch({ type: "showPlace", place: enriched });
+        }
       }
     };
 

@@ -57,7 +57,8 @@ First-time data setup is described in `docs/development.md`.
 - Texts from external feeds are untrusted: never render them as HTML (use `textContent`).
 - The web app stores user data (saved places, history) only in `localStorage`. No accounts,
   no tracking, no third-party requests at runtime.
-- UI strings go through `t()` in `apps/web/src/lib/i18n.ts` (English + German).
+- UI strings go through `t()` in `apps/web/src/lib/i18n.ts` (English, German, Dutch — the
+  `Dictionary` type makes a missing translation a type error).
 
 ## Verifying changes
 
@@ -89,6 +90,10 @@ First-time data setup is described in `docs/development.md`.
   (`traffic.tar.lock`, heartbeat every 30 s) and resets the whole archive. A second instance
   (e.g. `pnpm dev:traffic` while the Docker `traffic` container runs) refuses to start —
   stop the other one first. A stale lock is taken over after 90 s.
-- Edge ids (GraphIds) are only valid for one build of the routing graph. After a graph
-  rebuild the match cache (`data/traffic/match-cache.sqlite`) must be deleted.
+- Edge ids (GraphIds) are only valid for one build of the routing graph. The match cache
+  (`data/traffic/match-cache.sqlite`) is tied to Valhalla's `tileset_last_modified` and is
+  cleared automatically after a rebuild.
+- URL paths: `/assets/*` is Vite's app bundle, map fonts/sprites are `/map-assets/*`. Check
+  production changes with `pnpm --filter @openwebmap/web build && scripts/ci/smoke-gateway.sh`
+  and `test:e2e:prod`.
 - Don't hammer public feeds. Respect each source's update interval (see `pollIntervalS`).

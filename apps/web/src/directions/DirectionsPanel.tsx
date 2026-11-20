@@ -198,6 +198,10 @@ export function DirectionsPanel() {
             </button>
           </div>
           {selectedRoute === 0 ? <TrafficSummary route={route} /> : null}
+          {mode === "auto" && options.avoidHighways && route.hasHighway ? (
+            // Valhalla treats "avoid" as a strong preference, not a ban
+            <p className="hint">{t("usesMotorwayAnyway")}</p>
+          ) : null}
           {selectedRoute === 0 && avoided.length ? (
             <ul className="avoided-closures">
               {avoided.slice(0, 3).map((e) => (

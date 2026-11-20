@@ -1,6 +1,12 @@
 import { locale, t } from "./i18n.ts";
 
 const numberFmt = new Intl.NumberFormat(locale, { maximumFractionDigits: 1 });
+const integerFmt = new Intl.NumberFormat(locale, { maximumFractionDigits: 0 });
+
+/** 104831 → "104,831" / "104.831" depending on the language. */
+export function formatCount(n: number): string {
+  return integerFmt.format(n);
+}
 const timeFmt = new Intl.DateTimeFormat(locale, { hour: "2-digit", minute: "2-digit" });
 const dateTimeFmt = new Intl.DateTimeFormat(locale, {
   weekday: "short",

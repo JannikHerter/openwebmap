@@ -140,3 +140,27 @@ describe("LiveTrafficWriter without data", () => {
     writer.close();
   });
 });
+
+describe("Matcher cache and graph builds", () => {
+  it("clears cached matches when the routing graph build changes", async () => {
+    const { Matcher } = await import("../src/matcher.ts");
+    const { ValhallaClient } = await import("../src/valhalla.ts");
+    const fake = new ValhallaClient("http://unused");
+    fake.match = async () => ({ edges: [], shape: [], lengthM: 0 });
+    const matcher = new Matcher(fake, join(dir, "cache.sqlite"));
+    expect(matcher.setGraphVersion("1000")).toBe(false); // first run: nothing to clear
+    const req = {
+      coords: [
+        [5, 52],
+        [5, 52.0001],
+      ] as [number, number][],
+    };
+    await matcher.match(req);
+    expect(matcher.cached(req)).not.toBeNull();
+    expect(matcher.setGraphVersion("1000")).toBe(false); // same build: keep
+    expect(matcher.cached(req)).not.toBeNull();
+    expect(matcher.setGraphVersion("2000")).toBe(true); // rebuilt: cleared
+    expect(matcher.cached(req)).toBeNull();
+    matcher.close();
+  });
+});

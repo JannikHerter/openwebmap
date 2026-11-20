@@ -57,10 +57,10 @@ export class ValhallaClient {
     this.userAgent = userAgent;
   }
 
-  async status(): Promise<unknown> {
+  async status(): Promise<{ version?: string; tileset_last_modified?: number }> {
     const res = await fetch(`${this.baseUrl}/status`);
     if (!res.ok) throw new Error(`Valhalla status ${res.status}`);
-    return res.json();
+    return (await res.json()) as { version?: string; tileset_last_modified?: number };
   }
 
   /**

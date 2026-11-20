@@ -7,28 +7,37 @@
 :8080 {
 	encode zstd gzip
 
+	# No CORS: the web app talks to the APIs through this same origin. Without
+	# Access-Control-Allow-Origin, other websites can't use our Valhalla/Photon from their
+	# visitors' browsers. (Server-side scraping is limited by rate limiting, see hosting.md.)
 	header {
-		Access-Control-Allow-Origin *
 		X-Content-Type-Options nosniff
 		Referrer-Policy strict-origin-when-cross-origin
 		-Server
 	}
 
 	# Routing (Valhalla). Only the endpoints the app needs are exposed.
-	@route path /api/route/route /api/route/status /api/route/locate /api/route/trace_attributes /api/route/isochrone
+	@route path /api/route/route /api/route/status /api/route/trace_attributes
 	handle @route {
 		uri strip_prefix /api/route
-		reverse_proxy valhalla:8002
+		reverse_proxy valhalla:8002 {
+			# Valhalla sends "Access-Control-Allow-Origin: *" itself
+			header_down -Access-Control-Allow-Origin
+		}
 	}
 
 	# Geocoding (Photon)
 	handle_path /api/search/* {
-		reverse_proxy photon:2322
+		reverse_proxy photon:2322 {
+			header_down -Access-Control-Allow-Origin
+		}
 	}
 
 	# Traffic service
 	handle_path /api/traffic/* {
-		reverse_proxy {$TRAFFIC_UPSTREAM}
+		reverse_proxy {$TRAFFIC_UPSTREAM} {
+			header_down -Access-Control-Allow-Origin
+		}
 	}
 
 	# Basemap (PMTiles, served with HTTP range requests)
