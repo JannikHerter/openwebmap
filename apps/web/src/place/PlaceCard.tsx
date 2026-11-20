@@ -4,6 +4,8 @@ import { t } from "../lib/i18n.ts";
 import { useStored } from "../lib/storage.ts";
 import type { Place } from "../search/photon.ts";
 import { useDispatch } from "../state.tsx";
+import { CategoryChips } from "../ui/CategoryChips.tsx";
+import { nearbyTitle } from "../ui/CategoryPanel.tsx";
 import { categoryIcon } from "../ui/categories.ts";
 import { Icon } from "../ui/Icon.tsx";
 import { evaluateOpeningHours, type OpeningInfo } from "./openingHours.ts";
@@ -54,9 +56,13 @@ export function PlaceCard({ place }: { place: Place }) {
     setOpening(undefined);
     if (!tags.opening_hours) return;
     let cancelled = false;
-    void evaluateOpeningHours(tags.opening_hours, place.lngLat).then((info) => {
-      if (!cancelled) setOpening(info);
-    });
+    evaluateOpeningHours(tags.opening_hours, place.lngLat)
+      .then((info) => {
+        if (!cancelled) setOpening(info);
+      })
+      // The parser is a lazily loaded chunk; after a deploy an open tab may not find its old
+      // chunk any more. Then we simply keep showing the raw opening_hours text.
+      .catch(() => {});
     return () => {
       cancelled = true;
     };
@@ -125,6 +131,14 @@ export function PlaceCard({ place }: { place: Place }) {
           <span>{copied ? t("linkCopied") : t("share")}</span>
         </button>
       </div>
+
+      <section className="place-nearby" aria-label={t("nearby")}>
+        <h3>{t("nearby")}</h3>
+        <CategoryChips
+          label={nearbyTitle(place)}
+          onSelect={(category) => dispatch({ type: "showCategory", category, anchor: place })}
+        />
+      </section>
 
       <ul className="place-details">
         {place.address ? (

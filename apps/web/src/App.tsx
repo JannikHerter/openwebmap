@@ -62,7 +62,7 @@ function UrlSync() {
 }
 
 function SearchBar() {
-  const { view, place } = useAppState();
+  const { view, place, anchor } = useAppState();
   const dispatch = useDispatch();
   const [recent, setRecent] = useStored<Place[]>("recent", []);
   const [saved] = useStored<Place[]>("saved", []);
@@ -88,7 +88,12 @@ function SearchBar() {
               className="icon-button"
               aria-label={t("back")}
               title={t("back")}
-              onClick={() => dispatch({ type: "home" })}
+              onClick={() =>
+                // nearby view opened from a place: back goes to that place
+                view === "category" && anchor
+                  ? dispatch({ type: "showPlace", place: anchor })
+                  : dispatch({ type: "home" })
+              }
             >
               <Icon name="back" />
             </button>
@@ -121,7 +126,7 @@ function SearchBar() {
 }
 
 function Panel() {
-  const { view, place, category } = useAppState();
+  const { view, place } = useAppState();
   const dispatch = useDispatch();
   const [expanded, setExpanded] = useState(true);
 
@@ -160,8 +165,8 @@ function Panel() {
   const body =
     view === "place" && place ? (
       <PlaceCard place={place} />
-    ) : view === "category" && category ? (
-      <CategoryPanel category={category} />
+    ) : view === "category" ? (
+      <CategoryPanel />
     ) : view === "traffic" ? (
       <TrafficPanel />
     ) : (

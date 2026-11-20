@@ -19,7 +19,13 @@ export type RouteStatus = "idle" | "loading" | "ready" | "no-route" | "error";
 export interface AppState {
   view: View;
   place?: Place;
-  category?: CategoryId;
+  /** Categories shown in the "nearby" view (several can be active at once). */
+  categories: CategoryId[];
+  /**
+   * Point the nearby search is centred on: the selected place / dropped pin. Undefined = the
+   * map centre (opened from the home screen).
+   */
+  anchor?: Place;
   waypoints: Array<Place | null>;
   mode: TravelMode;
   options: RouteOptions;
@@ -34,7 +40,10 @@ export interface AppState {
 export type Action =
   | { type: "home" }
   | { type: "showPlace"; place: Place }
-  | { type: "showCategory"; category: CategoryId }
+  /** Open the nearby view with one category, optionally around a place. */
+  | { type: "showCategory"; category: CategoryId; anchor?: Place }
+  /** Add/remove a category in the nearby view. */
+  | { type: "toggleCategory"; category: CategoryId }
   | { type: "showTraffic" }
   | { type: "openDirections"; to?: Place; from?: Place }
   | { type: "setWaypoint"; index: number; place: Place | null }
@@ -56,6 +65,7 @@ export type Action =
 export const initialState: AppState = {
   view: "home",
   waypoints: [null, null],
+  categories: [],
   mode: "auto",
   options: { avoidTolls: false, avoidHighways: false, avoidFerries: false },
   routes: [],
@@ -71,13 +81,27 @@ function clearRoutes(state: AppState): AppState {
 export function reducer(state: AppState, action: Action): AppState {
   switch (action.type) {
     case "home": {
-      const { place: _place, category: _category, picking: _picking, ...rest } = state;
-      return { ...clearRoutes(rest), view: "home", waypoints: [null, null] };
+      const { place: _place, anchor: _anchor, picking: _picking, ...rest } = state;
+      return { ...clearRoutes(rest), view: "home", waypoints: [null, null], categories: [] };
     }
     case "showPlace":
       return { ...state, view: "place", place: action.place };
-    case "showCategory":
-      return { ...state, view: "category", category: action.category };
+    case "showCategory": {
+      const { anchor: _anchor, ...rest } = state;
+      return {
+        ...rest,
+        view: "category",
+        categories: [action.category],
+        ...(action.anchor ? { anchor: action.anchor } : {}),
+      };
+    }
+    case "toggleCategory": {
+      const has = state.categories.includes(action.category);
+      const categories = has
+        ? state.categories.filter((c) => c !== action.category)
+        : [...state.categories, action.category];
+      return { ...state, view: "category", categories };
+    }
     case "showTraffic":
       return { ...state, view: "traffic" };
     case "openDirections": {
@@ -143,7 +167,7 @@ export function reducer(state: AppState, action: Action): AppState {
     case "setTrafficVisible":
       return { ...state, trafficVisible: action.visible };
     case "restore": {
-      const { place: _place, category: _category, picking: _picking, ...rest } = state;
+      const { place: _place, anchor: _anchor, picking: _picking, ...rest } = state;
       // Same route inputs (e.g. back from navigation to directions): keep the routes, the
       // route fetcher only runs when waypoints/mode/options change.
       const sameRoute =
@@ -157,7 +181,8 @@ export function reducer(state: AppState, action: Action): AppState {
         options: action.snapshot.options,
       };
       if (action.snapshot.place) next.place = action.snapshot.place;
-      if (action.snapshot.category) next.category = action.snapshot.category;
+      next.categories = action.snapshot.categories ?? [];
+      if (action.snapshot.anchor) next.anchor = action.snapshot.anchor;
       return next;
     }
   }

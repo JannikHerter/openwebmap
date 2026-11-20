@@ -16,7 +16,7 @@ function markerElement(className: string, label?: string): HTMLElement {
 /** Selected place and route waypoints. Waypoints can be dragged. */
 export function Markers() {
   const map = useMap();
-  const { view, place, waypoints } = useAppState();
+  const { view, place, waypoints, anchor } = useAppState();
   const dispatch = useDispatch();
   const placeMarker = useRef<maplibregl.Marker | null>(null);
   const waypointMarkers = useRef<maplibregl.Marker[]>([]);
@@ -27,6 +27,16 @@ export function Markers() {
     if (!map) return;
     placeMarker.current?.remove();
     placeMarker.current = null;
+    // nearby view opened from a place: keep that place pinned (the panel centres the map)
+    if (view === "category" && anchor) {
+      placeMarker.current = new maplibregl.Marker({
+        element: markerElement("pin"),
+        anchor: "bottom",
+      })
+        .setLngLat(anchor.lngLat)
+        .addTo(map);
+      return;
+    }
     if (view !== "place" || !place) return;
     placeMarker.current = new maplibregl.Marker({ element: markerElement("pin"), anchor: "bottom" })
       .setLngLat(place.lngLat)
@@ -51,7 +61,7 @@ export function Markers() {
         });
       }
     }
-  }, [map, view, place]);
+  }, [map, view, place, anchor]);
 
   // Waypoints
   useEffect(() => {

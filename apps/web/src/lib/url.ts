@@ -88,7 +88,8 @@ export function urlFromState(state: AppState): string {
 export interface HistorySnapshot {
   view: AppState["view"];
   place?: AppState["place"];
-  category?: AppState["category"];
+  categories?: AppState["categories"];
+  anchor?: AppState["anchor"];
   waypoints: AppState["waypoints"];
   mode: AppState["mode"];
   options: AppState["options"];
@@ -103,7 +104,8 @@ export function snapshotOf(state: AppState): HistorySnapshot {
     options: state.options,
   };
   if (state.place) snap.place = state.place;
-  if (state.category) snap.category = state.category;
+  if (state.categories.length) snap.categories = state.categories;
+  if (state.anchor) snap.anchor = state.anchor;
   return snap;
 }
 
@@ -113,7 +115,8 @@ export function snapshotOf(state: AppState): HistorySnapshot {
  */
 export function pageKey(state: AppState): string {
   if (state.view === "place") return `place:${state.place?.id ?? ""}`;
-  if (state.view === "category") return `category:${state.category ?? ""}`;
+  // toggling categories replaces the entry; a different anchor is a new page
+  if (state.view === "category") return `category:${state.anchor?.id ?? "map"}`;
   if (state.view === "navigating") return "navigating";
   return state.view;
 }

@@ -43,7 +43,7 @@ test("a failing search does not cover the category chips", async ({ page }) => {
   await expect(page.getByText("Search is not available right now.")).toBeVisible();
   // must be clickable while the error is shown (no overlay on top of the chips)
   await page.getByRole("button", { name: "Restaurants" }).click({ timeout: 5_000 });
-  await expect(page.getByRole("heading", { name: /Restaurants/ })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Nearby", exact: true })).toBeVisible();
 });
 
 test("mobile: route and traffic toggle stay above the bottom sheet", async ({ page, isMobile }) => {
@@ -96,12 +96,12 @@ test("navigation does not poll traffic on every camera move", async ({ page }) =
 test("back/forward move between views inside the app", async ({ page }) => {
   await page.goto("/#map=14/50.9375/6.9603");
   await page.getByRole("button", { name: "Restaurants" }).click();
-  await expect(page.getByRole("heading", { name: /Restaurants/ })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Nearby", exact: true })).toBeVisible();
   await page.goBack();
-  await expect(page.getByRole("heading", { name: /Restaurants/ })).toBeHidden();
+  await expect(page.getByRole("heading", { name: "Nearby", exact: true })).toBeHidden();
   await expect(page.getByRole("button", { name: "Cafés" })).toBeVisible();
   await page.goForward();
-  await expect(page.getByRole("heading", { name: /Restaurants/ })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Nearby", exact: true })).toBeVisible();
 });
 
 test("the route stays in the URL while navigating", async ({ page }) => {
@@ -157,4 +157,35 @@ test("clicking a POI on the map opens its details (opening hours, website)", asy
   // details come from the Photon match (extra tags)
   await expect(card.locator(".oh-state")).toBeVisible({ timeout: 10_000 });
   await expect(card.getByRole("link").first()).toBeVisible();
+});
+
+test("nearby around a selected point: several categories, sorted from that point", async ({
+  page,
+}) => {
+  await page.goto("/#map=16/50.9375/6.9603"); // Köln Altstadt
+  await page.waitForTimeout(2500);
+  // drop a pin on an empty spot of the map (click the map centre)
+  const map = page.locator(".maplibregl-canvas");
+  const box = await map.boundingBox();
+  if (!box) throw new Error("no map");
+  await page.mouse.click(box.x + box.width * 0.6, box.y + box.height * 0.55);
+  const card = page.locator(".place-card");
+  await expect(card).toBeVisible();
+  // the card offers nearby categories for this point
+  await card.getByRole("button", { name: "Restaurants" }).click();
+  await expect(page.getByRole("heading", { name: /^Near / })).toBeVisible();
+  const restaurants = page.getByRole("button", { name: "Restaurants", pressed: true });
+  await expect(restaurants).toBeVisible();
+  // add cafés as a second category
+  await page.getByRole("button", { name: "Cafés", pressed: false }).click();
+  await expect(page.getByRole("button", { name: "Cafés", pressed: true })).toBeVisible();
+  const items = page.locator(".category .list-item");
+  await expect(items.first()).toBeVisible({ timeout: 15_000 });
+  const texts = await items.allInnerTexts();
+  expect(texts.some((x) => x.includes("Restaurant"))).toBe(true);
+  expect(texts.some((x) => x.includes("Café"))).toBe(true);
+  // the point stays pinned on the map, and back returns to it
+  await expect(page.locator(".marker.pin")).toBeVisible();
+  await page.getByRole("button", { name: "Back" }).click();
+  await expect(card).toBeVisible();
 });
