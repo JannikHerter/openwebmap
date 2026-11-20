@@ -165,7 +165,17 @@ export function MapView({ children }: { children?: ReactNode }) {
     });
     currentInstance = instance;
     instance.addControl(new maplibregl.ScaleControl({ unit: "metric" }), "bottom-left");
-    instance.once("load", () => setMap(instance));
+    instance.once("load", () => {
+      // On phones start with the attribution collapsed to its (i) button: with terrain or
+      // imagery it is several lines long and would cover the map controls. MapLibre itself
+      // only collapses it on the first drag.
+      if (window.innerWidth < 768)
+        instance
+          .getContainer()
+          .querySelector(".maplibregl-ctrl-attrib")
+          ?.classList.remove("maplibregl-compact-show");
+      setMap(instance);
+    });
     const onPitch = () => syncBuildings3d(instance);
     instance.on("pitch", onPitch);
     // the style swap (light/dark) recreates the layer hidden

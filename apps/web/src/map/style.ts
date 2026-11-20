@@ -91,8 +91,8 @@ function hillshade(dark: boolean, satellite: boolean): LayerSpecification {
     source: DEM_SOURCE,
     paint: {
       "hillshade-method": "multidirectional",
-      "hillshade-exaggeration": satellite ? 0.35 : dark ? 0.5 : 0.55,
-      "hillshade-shadow-color": dark || satellite ? "rgba(0, 0, 0, 0.6)" : "rgba(64, 52, 32, 0.6)",
+      "hillshade-exaggeration": satellite ? 0.35 : dark ? 0.45 : 0.5,
+      "hillshade-shadow-color": dark || satellite ? "rgba(0, 0, 0, 0.55)" : "rgba(64, 52, 32, 0.5)",
       "hillshade-highlight-color": dark ? "rgba(255, 255, 255, 0.07)" : "rgba(255, 255, 255, 0.35)",
       "hillshade-accent-color": dark ? "rgba(0, 0, 0, 0.35)" : "rgba(64, 52, 32, 0.3)",
     },
