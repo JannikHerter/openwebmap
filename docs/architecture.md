@@ -13,6 +13,7 @@ traffic pipeline.
                     │  /api/search  ──► Photon        (geocoding, OpenSearch embedded)                    │
                     │  /api/route   ──► Valhalla      (routing, map matching)                             │
                     │  /api/traffic ──► traffic svc   (apps/traffic)                                      │
+                    │  /api/places  ──► places svc    (apps/places: photos/descriptions, cached proxy)    │
                     └───────────────────────────────────────────────────────────────────────────────────┘
                                                          ▲            │ writes live speeds (pwrite)
                                                          │ trace_     ▼

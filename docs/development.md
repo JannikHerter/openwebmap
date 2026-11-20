@@ -29,6 +29,9 @@ scripts/data/valhalla-limits.sh && docker compose -f infra/docker-compose.yml re
 # 4. Traffic service on the host (writes into data/valhalla/traffic.tar)
 pnpm dev:traffic
 
+# 4b. Places service (photos/descriptions for place cards)
+pnpm dev:places
+
 # 5. Web app
 pnpm dev:web           # http://localhost:5173
 ```

@@ -17,7 +17,9 @@ Current region: **Germany + Netherlands** (see `scripts/data/regions.sh`).
 apps/web                 Web app (Vite + React + MapLibre GL). No backend of its own.
 apps/traffic             Traffic service (Node + Hono): polls feeds, map-matches them,
                          writes live speeds into Valhalla's traffic.tar, serves /v1 API.
-packages/shared          Types shared by web + traffic (the traffic API contract).
+apps/places              Places service (Node + Hono): photos (Commons, Panoramax) and descriptions
+                         (Wikipedia) for place cards, via a signed, caching image proxy.
+packages/shared          Types shared by the apps (traffic + places API contracts).
 packages/valhalla-traffic  Reader/writer for Valhalla's live traffic archive + GraphId utils.
 infra/                   docker-compose (Valhalla, Photon, Caddy gateway, traffic), Dockerfiles.
 scripts/data/            Downloading and preparing map data (OSM, Photon, PMTiles, fonts).
@@ -37,6 +39,7 @@ pnpm typecheck
 pnpm test               # Vitest (all workspaces)
 pnpm dev:web            # web app on http://localhost:5173 (needs the gateway on :8080)
 pnpm dev:traffic        # traffic service on :8090 with file watching
+pnpm dev:places         # places service on :8091 with file watching
 pnpm infra:up           # Valhalla + Photon + gateway in Docker
 pnpm --filter @openwebmap/web test:e2e     # Playwright e2e (needs the running stack)
 pnpm --filter @openwebmap/web screenshot <url> <out.png> [--mobile] [--dark]
@@ -56,7 +59,8 @@ First-time data setup is described in `docs/development.md`.
   `apps/traffic/test/fixtures` (real, trimmed samples of the feeds).
 - Texts from external feeds are untrusted: never render them as HTML (use `textContent`).
 - The web app stores user data (saved places, history) only in `localStorage`. No accounts,
-  no tracking, no third-party requests at runtime.
+  no tracking, no third-party requests at runtime — external media goes through
+  `apps/places` (ADR 0005), never straight from the browser.
 - UI strings go through `t()` in `apps/web/src/lib/i18n.ts` (English, German, Dutch — the
   `Dictionary` type makes a missing translation a type error).
 
