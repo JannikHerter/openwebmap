@@ -57,10 +57,10 @@ function menuButton(label: string, onClick: () => void): HTMLButtonElement {
 
 export function MapInteractions() {
   const map = useMap();
-  const { picking, waypoints, view, place } = useAppState();
+  const { picking, waypoints, view, place, measure } = useAppState();
   const dispatch = useDispatch();
-  const stateRef = useRef({ picking, waypoints, view, place });
-  stateRef.current = { picking, waypoints, view, place };
+  const stateRef = useRef({ picking, waypoints, view, place, measure });
+  stateRef.current = { picking, waypoints, view, place, measure };
 
   useEffect(() => {
     if (!map) return;
@@ -95,6 +95,10 @@ export function MapInteractions() {
           t("whatsHere"),
           run((place) => ({ type: "showPlace", place })),
         ),
+        menuButton(t("measureDistance"), () => {
+          menu.remove();
+          dispatch({ type: "startMeasure", at: lngLat });
+        }),
       );
       menu.setLngLat(lngLat).setDOMContent(root).addTo(map);
     };
@@ -102,7 +106,11 @@ export function MapInteractions() {
     const onClick = async (e: MapMouseEvent) => {
       menu.remove();
       const lngLat: LngLat = [e.lngLat.lng, e.lngLat.lat];
-      const { picking: pickIndex } = stateRef.current;
+      const { picking: pickIndex, measure: measuring } = stateRef.current;
+      if (measuring) {
+        dispatch({ type: "measureAdd", at: lngLat });
+        return;
+      }
       if (pickIndex !== undefined) {
         dispatch({ type: "setWaypoint", index: pickIndex, place: await placeAt(lngLat) });
         return;
@@ -220,8 +228,8 @@ export function MapInteractions() {
 
   useEffect(() => {
     if (!map) return;
-    map.getCanvas().style.cursor = picking !== undefined ? "crosshair" : "";
-  }, [map, picking]);
+    map.getCanvas().style.cursor = picking !== undefined || measure ? "crosshair" : "";
+  }, [map, picking, measure]);
 
   return null;
 }

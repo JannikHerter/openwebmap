@@ -1926,3 +1926,38 @@ h3 {
     break-inside: avoid;
   }
 }
+
+/* --- measure distance ---------------------------------------------------------------- */
+
+.measure-bar {
+  position: absolute;
+  z-index: 4;
+  left: 50%;
+  bottom: 24px;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  background: var(--bg-elevated);
+  color: var(--fg);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow);
+  padding: 10px 14px;
+  max-width: calc(100vw - 32px);
+}
+
+.measure-bar > div {
+  display: flex;
+  flex-direction: column;
+}
+
+.measure-total {
+  font-size: 1.2em;
+}
+
+@media (max-width: 767px) {
+  .measure-bar {
+    /* above the bottom sheet */
+    bottom: calc(max(var(--sheet-h, 0px), 34px) + 16px);
+  }
+}

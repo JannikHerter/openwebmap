@@ -179,6 +179,11 @@ const en = {
   exportRouteGpx: "GPX file",
   print: "Print",
   routeMap: "Map of the route",
+  measureDistance: "Measure distance",
+  measureHint: "Click on the map to add points.",
+  measureMore: "Click to add more points.",
+  undo: "Undo",
+  done: "Done",
 } as const;
 
 export type MessageKey = keyof typeof en;
@@ -362,6 +367,11 @@ const de: Dictionary = {
   exportRouteGpx: "GPX-Datei",
   print: "Drucken",
   routeMap: "Karte der Route",
+  measureDistance: "Entfernung messen",
+  measureHint: "Klicken Sie in die Karte, um Punkte zu setzen.",
+  measureMore: "Klicken für weitere Punkte.",
+  undo: "Rückgängig",
+  done: "Fertig",
 };
 
 const nl: Dictionary = {
@@ -542,6 +552,11 @@ const nl: Dictionary = {
   exportRouteGpx: "GPX-bestand",
   print: "Afdrukken",
   routeMap: "Kaart van de route",
+  measureDistance: "Afstand meten",
+  measureHint: "Klik op de kaart om punten toe te voegen.",
+  measureMore: "Klik voor meer punten.",
+  undo: "Ongedaan maken",
+  done: "Klaar",
 };
 
 const dictionaries: Record<string, Dictionary> = { en, de, nl };

@@ -56,6 +56,8 @@ export interface AppState {
   trafficVisible: boolean;
   /** "Reachable within" view: travel time in minutes (around `place`, by `mode`). */
   reachMinutes: number;
+  /** Points of the distance measurement while measuring (map clicks add points). */
+  measure?: Array<[number, number]>;
 }
 
 export const REACH_MINUTES = [10, 15, 30, 60] as const;
@@ -77,6 +79,10 @@ export type Action =
   /** Replace all waypoints at once (e.g. after optimising the stop order). */
   | { type: "setWaypoints"; waypoints: Array<Place | null> }
   | { type: "showReach"; place: Place }
+  | { type: "startMeasure"; at: [number, number] }
+  | { type: "measureAdd"; at: [number, number] }
+  | { type: "measureUndo" }
+  | { type: "stopMeasure" }
   | { type: "setReachMinutes"; minutes: number }
   | { type: "setMode"; mode: TravelMode }
   | { type: "setOptions"; options: Partial<RouteOptions> }
@@ -181,6 +187,18 @@ export function reducer(state: AppState, action: Action): AppState {
       return { ...state, view: "reach", place: action.place };
     case "setReachMinutes":
       return { ...state, reachMinutes: action.minutes };
+    case "startMeasure":
+      return { ...state, measure: [action.at] };
+    case "measureAdd":
+      return state.measure ? { ...state, measure: [...state.measure, action.at] } : state;
+    case "measureUndo":
+      return state.measure && state.measure.length > 1
+        ? { ...state, measure: state.measure.slice(0, -1) }
+        : state;
+    case "stopMeasure": {
+      const { measure: _measure, ...rest } = state;
+      return rest;
+    }
     case "setMode":
       return { ...clearRoutes(state), mode: action.mode };
     case "setOptions":

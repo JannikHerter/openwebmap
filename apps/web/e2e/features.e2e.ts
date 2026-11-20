@@ -259,3 +259,25 @@ test("place card: send to phone shows a QR code", async ({ page }) => {
   await page.getByRole("button", { name: "Send to phone" }).click();
   await expect(page.getByRole("img", { name: "QR code with the link" })).toBeVisible();
 });
+
+test("measure distance from the map menu", async ({ page, isMobile }) => {
+  test.skip(isMobile, "right-click menu; touch uses long press");
+  await page.goto("/#map=14/50.9413/6.9583");
+  await page.waitForFunction(() =>
+    (window as unknown as { __owmMap?: { loaded: () => boolean } }).__owmMap?.loaded(),
+  );
+  const canvas = page.locator(".maplibregl-canvas");
+  const box = await canvas.boundingBox();
+  if (!box) throw new Error("no map");
+  const y = box.y + box.height / 2;
+  await page.mouse.click(box.x + box.width / 2, y, { button: "right" });
+  await page.getByRole("button", { name: "Measure distance" }).click();
+  await page.mouse.click(box.x + box.width / 2 + 200, y);
+  const bar = page.getByRole("status", { name: "Measure distance" });
+  // 200 px at zoom 14 (512 px tiles) around 51° N ≈ 600 m
+  await expect(bar.locator(".measure-total")).toHaveText(/^[5-7]\d0 m$/);
+  await bar.getByRole("button", { name: "Undo" }).click();
+  await expect(bar.locator(".measure-total")).toHaveText("0 m");
+  await bar.getByRole("button", { name: "Done" }).click();
+  await expect(bar).toBeHidden();
+});

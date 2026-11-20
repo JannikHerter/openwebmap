@@ -14,6 +14,7 @@ import {
 import { MapInteractions } from "./map/MapInteractions.tsx";
 import { MapView } from "./map/MapView.tsx";
 import { Markers } from "./map/Markers.tsx";
+import { MeasureTool } from "./measure/MeasureTool.tsx";
 import { Navigation } from "./nav/Navigation.tsx";
 import { PlaceCard } from "./place/PlaceCard.tsx";
 import { ReachPanel } from "./reach/ReachPanel.tsx";
@@ -252,7 +253,7 @@ function Panel() {
 }
 
 export function App() {
-  const { view, trafficVisible } = useAppState();
+  const { view, trafficVisible, measure } = useAppState();
   return (
     <div className={`app view-${view}`}>
       <MapView>
@@ -261,6 +262,7 @@ export function App() {
         <Markers />
         <MapInteractions />
         <MapControls />
+        {measure ? <MeasureTool /> : null}
         {view === "navigating" ? <Navigation /> : null}
         {/* inside MapView so panels can use the map (search bias, nearby categories) */}
         <Panel />
