@@ -1,4 +1,4 @@
-import { existsSync } from "node:fs";
+import { existsSync, statSync } from "node:fs";
 import {
   congestionFromRatio,
   encodeTrafficSpeed,
@@ -23,6 +23,8 @@ export interface LiveTrafficStatus {
  */
 export class LiveTrafficWriter {
   private archive: TrafficArchive | undefined;
+  /** Identity of the opened file, to notice when a graph rebuild replaces it. */
+  private file: { ino: number; size: number } | undefined;
   private written = new Map<number, bigint>();
   private readonly tarPath: string;
   private readonly lock: WriterLock | undefined;
@@ -67,7 +69,9 @@ export class LiveTrafficWriter {
     try {
       // archive appeared after startup: take the single-writer lock now
       if (this.lock && !this.lock.isHeld) this.lock.acquire();
+      const st = statSync(this.tarPath);
       this.archive = TrafficArchive.open(this.tarPath, "write");
+      this.file = { ino: st.ino, size: st.size };
       // We don't know what a previous (possibly crashed) process left in the archive, so
       // start from a clean slate. Safe because of the single-writer lock.
       const reset = this.archive.clearAllTiles();
@@ -83,6 +87,30 @@ export class LiveTrafficWriter {
       this.status.error = `cannot open traffic archive: ${(err as Error).message}`;
       return undefined;
     }
+  }
+
+  /**
+   * True when the archive on disk is no longer the file we have open: a graph rebuild wrote
+   * a new traffic.tar (new inode, or a different size for an in-place rewrite) or removed it.
+   * Our edge ids and slots belong to the old graph then.
+   */
+  fileReplaced(): boolean {
+    if (!this.archive || !this.file) return false;
+    const st = statSync(this.tarPath, { throwIfNoEntry: false });
+    return !st || st.ino !== this.file.ino || st.size !== this.file.size;
+  }
+
+  /**
+   * Forgets the open archive and everything written into it (after a graph rebuild). The
+   * next apply() reopens the file at the same path and resets it. Keeps the writer lock.
+   */
+  reopen(): void {
+    this.archive?.close();
+    this.archive = undefined;
+    this.file = undefined;
+    this.written.clear();
+    this.status.edgesWithTraffic = 0;
+    this.status.closedEdges = 0;
   }
 
   /** Writes the given speeds. Returns the number of slots changed. */
@@ -139,6 +167,7 @@ export class LiveTrafficWriter {
   close(): void {
     this.archive?.close();
     this.archive = undefined;
+    this.file = undefined;
     this.lock?.release();
   }
 }

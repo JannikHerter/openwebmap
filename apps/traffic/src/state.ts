@@ -122,6 +122,14 @@ export class TrafficState {
     }
   }
 
+  /**
+   * Forgets all per-edge speeds (keeps events for display). After a graph rebuild the edge
+   * ids of the current snapshots point at unrelated roads; the next polls match again.
+   */
+  dropEdgeSpeeds(): void {
+    for (const s of this.sources.values()) if (s.snapshot) s.snapshot.edgeSpeeds = new Map();
+  }
+
   edgeSpeeds(): Map<number, EdgeSpeed> {
     const maps: Array<Map<number, EdgeSpeed>> = [];
     for (const s of this.sources.values()) if (s.snapshot) maps.push(s.snapshot.edgeSpeeds);

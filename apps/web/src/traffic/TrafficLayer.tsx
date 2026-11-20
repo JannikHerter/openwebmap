@@ -1,4 +1,4 @@
-import type { EventsResponse, TrafficEvent } from "@openwebmap/shared";
+import type { EventsResponse, SourceId, TrafficEvent } from "@openwebmap/shared";
 import type { GeoJSONSource, MapLayerMouseEvent } from "maplibre-gl";
 import * as maplibregl from "maplibre-gl";
 import { useEffect, useRef } from "react";
@@ -24,12 +24,15 @@ export const FLOW_COLORS = {
   closed: "#7f1d1d",
 } as const;
 
+// `satisfies`: a new SourceId without a display name is a type error
 const SOURCE_NAMES: Record<string, string> = {
   autobahn: "Die Autobahn GmbH des Bundes",
   "ndw-speed": "NDW (Nationaal Dataportaal Wegverkeer)",
   "ndw-traveltime": "NDW (Nationaal Dataportaal Wegverkeer)",
   "ndw-closures": "NDW (Nationaal Dataportaal Wegverkeer)",
-};
+  cita: "CITA Luxembourg",
+  verkeerscentrum: "Vlaams Verkeerscentrum",
+} satisfies Record<SourceId, string>;
 
 const below = { "owm:below-labels": true };
 const empty = { type: "FeatureCollection" as const, features: [] };

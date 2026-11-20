@@ -15,7 +15,13 @@ export interface PointGeometry {
   coordinates: Position;
 }
 
-export type SourceId = "autobahn" | "ndw-speed" | "ndw-traveltime" | "ndw-closures";
+export type SourceId =
+  | "autobahn"
+  | "ndw-speed"
+  | "ndw-traveltime"
+  | "ndw-closures"
+  | "cita"
+  | "verkeerscentrum";
 
 export type TrafficEventKind =
   | "closure"

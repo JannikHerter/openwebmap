@@ -11,7 +11,7 @@
 ```bash
 pnpm install
 
-# 1. Download data for the region in scripts/data/regions.sh (Germany + Netherlands).
+# 1. Download data for the region in scripts/data/regions.sh (DE, NL, BE, LU).
 #    ~18 GB, and the OSM extracts are merged with osmium (in a container).
 scripts/data/download.sh
 
@@ -47,6 +47,7 @@ By default the gateway on `:8080` forwards `/api/traffic` to a traffic service o
   `?simulate=offroute` leaves the route once to test rerouting.
 - Right-click (long-press on touch) on the map — directions from/to here, what's here.
 - `TRAFFIC_SOURCES=autobahn pnpm dev:traffic` — only run some sources.
+  `TRAFFIC_SOURCES=all,verkeerscentrum` adds the opt-in Flanders source.
 
 ## Tests
 

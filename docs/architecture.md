@@ -18,7 +18,7 @@ traffic pipeline.
                                                          ▲            │ writes live speeds (pwrite)
                                                          │ trace_     ▼
                        public feeds ──► traffic svc ─────┘ attributes  data/valhalla/traffic.tar
-                       (Autobahn, NDW, …)                              (mmap'ed by valhalla_service)
+                       (Autobahn, NDW, CITA, …)                              (mmap'ed by valhalla_service)
 ```
 
 ## Components

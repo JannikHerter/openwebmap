@@ -5,9 +5,11 @@ import { LiveTrafficWriter } from "./live-traffic.ts";
 import { Matcher } from "./matcher.ts";
 import { createApp } from "./server.ts";
 import { createAutobahnSource } from "./sources/autobahn.ts";
+import { createCitaSource } from "./sources/cita.ts";
 import { createNdwSpeedSource, createNdwTravelTimeSource } from "./sources/ndw.ts";
 import { createNdwClosuresSource } from "./sources/ndw-closures.ts";
 import type { SourceContext, TrafficSource } from "./sources/types.ts";
+import { createVerkeerscentrumSource } from "./sources/verkeerscentrum.ts";
 import { TrafficState } from "./state.ts";
 import { ValhallaClient } from "./valhalla.ts";
 
@@ -18,11 +20,14 @@ const allSources: TrafficSource[] = [
   createNdwSpeedSource(),
   createNdwTravelTimeSource(),
   createNdwClosuresSource(),
+  createCitaSource(),
+  createVerkeerscentrumSource(),
 ];
-const enabled =
-  config.sources === "all"
-    ? allSources
-    : allSources.filter((s) => config.sources.split(",").includes(s.info.id));
+// "all" = every source except opt-in ones; "all,verkeerscentrum" adds an opt-in source
+const wanted = config.sources.split(",").map((s) => s.trim());
+const enabled = allSources.filter(
+  (s) => wanted.includes(s.info.id) || (wanted.includes("all") && !s.optIn),
+);
 
 const valhalla = new ValhallaClient(config.valhallaUrl, config.userAgent);
 const matcher = new Matcher(
@@ -70,18 +75,69 @@ function scheduleLiveWrite() {
   writeTimer = setTimeout(syncLiveTraffic, 2000);
 }
 
+/**
+ * Detects a rebuilt routing graph (new tileset build, or traffic.tar replaced on disk).
+ * Edge ids of the old graph are meaningless then: drop cached matches and current edge
+ * speeds, reset the new archive, and re-poll every source so it is matched again.
+ */
+let graphGeneration = 0;
+
+async function checkGraph(): Promise<void> {
+  let build: string | undefined;
+  try {
+    build = String((await valhalla.status()).tileset_last_modified ?? "unknown");
+  } catch {
+    // Valhalla restarting: if the archive was replaced, stop writing until it is back
+  }
+  const replaced = live.fileReplaced();
+  const changed = build !== undefined && matcher.setGraphVersion(build);
+  if (!replaced && !changed) return;
+  log(
+    `routing graph changed (${[
+      changed ? `build ${build}` : "",
+      replaced ? "traffic.tar replaced" : "",
+    ]
+      .filter(Boolean)
+      .join(", ")}) — match cache cleared, live traffic reset`,
+  );
+  // Valhalla down while the archive was swapped: invalidate the cache now, so the build
+  // that comes up next counts as a change (and triggers a re-poll)
+  if (build === undefined) matcher.setGraphVersion(`pending-${Date.now()}`);
+  graphGeneration++;
+  state.dropEdgeSpeeds();
+  live.reopen();
+  if (changed) for (const source of enabled) repoll(source);
+}
+
 // Safety net independent of poll success: during a network outage every poll fails, but
 // expired snapshots (and their closures) must still be removed from the router.
-setInterval(() => {
+setInterval(async () => {
   live.heartbeat();
+  await checkGraph();
   syncLiveTraffic();
 }, 30_000).unref();
 
+const timers = new Map<string, NodeJS.Timeout>();
+const running = new Set<string>();
+
+/** Polls a source now instead of at its next scheduled time (unless a poll is running). */
+function repoll(source: TrafficSource) {
+  if (running.has(source.info.id)) return;
+  clearTimeout(timers.get(source.info.id));
+  void runSource(source);
+}
+
 async function runSource(source: TrafficSource) {
+  running.add(source.info.id);
   const started = Date.now();
+  const generation = graphGeneration;
   state.markAttempt(source.info.id, started);
+  let stale = false;
   try {
     const snapshot = await source.poll(ctx);
+    // matched against a graph that was replaced meanwhile: keep the events, not the edges
+    stale = generation !== graphGeneration;
+    if (stale) snapshot.edgeSpeeds = new Map();
     state.update(source.info.id, snapshot, Date.now());
     log(
       `${source.info.id}: ${snapshot.itemCount} items, ${snapshot.matchedCount} matched, ` +
@@ -92,7 +148,9 @@ async function runSource(source: TrafficSource) {
     state.markError(source.info.id, err as Error);
     log(`${source.info.id}: poll failed: ${(err as Error).message}`);
   } finally {
-    setTimeout(() => void runSource(source), source.info.pollIntervalS * 1000).unref();
+    running.delete(source.info.id);
+    const delayS = stale ? 5 : source.info.pollIntervalS;
+    timers.set(source.info.id, setTimeout(() => void runSource(source), delayS * 1000).unref());
   }
 }
 

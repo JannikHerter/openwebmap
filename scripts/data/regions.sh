@@ -5,10 +5,15 @@
 GEOFABRIK_EXTRACTS=(
   "europe/germany"
   "europe/netherlands"
+  "europe/belgium"
+  "europe/luxembourg"
 )
+# GraphHopper's download folder spells it "luxemburg"
 PHOTON_COUNTRIES=(
   "europe/germany"
   "europe/netherlands"
+  "europe/belgium"
+  "europe/luxemburg"
 )
 # west,south,east,north — also update REGION_BOUNDS in apps/web/src/config.ts
-TILES_BBOX="3.2,47.2,15.1,55.1"
+TILES_BBOX="2.5,47.2,15.1,55.1"

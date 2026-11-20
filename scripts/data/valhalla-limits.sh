@@ -13,7 +13,7 @@ import json, sys
 path = sys.argv[1]
 c = json.load(open(path))
 sl = c["service_limits"]
-# Region: Germany + Netherlands (longest sensible trip ≈ 1,200 km). The app allows 6 waypoints.
+# Region: DE + NL + BE + LU (longest sensible trip ≈ 1,300 km). The app allows 6 waypoints.
 sl["auto"].update(max_distance=1_500_000, max_locations=10)
 sl["bicycle"].update(max_distance=300_000, max_locations=10)
 sl["pedestrian"].update(max_distance=100_000, max_locations=10)

@@ -90,6 +90,52 @@ Rules:
   carriageways the reverse snaps to other ways and is ignored.
 - Records on `entrySlipRoad`/`exitSlipRoad` only close ramp edges.
 
+### CITA events (LU) — `cita`
+
+| | |
+|---|---|
+| Endpoint | `https://cita.lu/info_trafic/datex/situationrecord36` |
+| Format | DATEX II **v3.6** `SituationPublication` (~20 records, ~80 KB) |
+| Content | Works, obstructions, equipment faults on Luxembourg motorways, active and planned |
+| Locations | `LocationGroupByList`: a `LinearLocation` with GML LineString (EPSG:4326, "lat lon", driving direction) + road name (`A13`) + destination text, and a `PointLocation` with bearing |
+| Impact | `numberOfOperationalLanes` / `numberOfLanesRestricted`, `trafficConstrictionType` |
+| Refresh | Updated every minute; we poll every 2 min |
+| Licence | **CC0** ([data.public.lu](https://data.public.lu/en/datasets/cita-evenements-trafic-en-datex-ii-v3-6/)) |
+
+Rules: a record closes the road (hard) only when it is active, fully blocked
+(0 operational lanes, or `carriagewayBlocked`/`roadBlocked`) and **at most 30 days old**
+(start → end, or start → now when open-ended). Older ones are shown as closures but don't
+affect routing: the live feed has e.g. *A3 Leudelange, 0 operational lanes since 2023*, a
+temporary layout of the motorway works (traffic on a crossover), not a 3-year closure.
+Comments are road-crew notes in Luxembourgish/French; phone numbers in them are removed.
+
+### Verkeerscentrum Vlaanderen (BE, Flanders) — `verkeerscentrum` (opt-in)
+
+| | |
+|---|---|
+| Endpoint | `https://www.verkeerscentrum.be/uitwisseling/datex2v3` (`/situations` needs auth) |
+| Format | DATEX II **v3** `SituationPublication` (~100 records, ~260 KB) |
+| Content | Queues (with length), accidents, broken-down vehicles, roadworks and lane layouts on the Flemish motorway network |
+| Locations | **Lambert 72 (EPSG:31370)** everywhere — GML `posList` "x y", and even inside `<latitude>`/`<longitude>` of points (y/x). Converted in `src/lambert72.ts` (verified against PROJ). ALERT-C codes (table 601) are ignored |
+| Refresh | Live; we poll every 2 min |
+| Licence | Listed as public on the Flemish data catalogue, **no explicit licence** → **off by default** |
+
+**Opt-in:** `TRAFFIC_SOURCES=all,verkeerscentrum`. Keep it off in production until AWV /
+Verkeerscentrum has confirmed the terms of reuse in writing.
+
+Quirks and rules:
+- No road names or comments; titles are generic (File, Wegenwerken, …).
+- Every record is `complianceOption=advisory`, even `roadClosed`. So closures are only
+  **soft** (5 km/h penalty), and only when they last ≤ 60 days. The long `roadClosed`
+  records (months to years) belong to big works with changed layouts and are display-only.
+- Queues (`AbnormalTraffic`) are written as slow edges: stationary 10, queuing 20, slow
+  40 km/h (capped at the edge's own speed). The feed has queue lengths but no speeds.
+- Some records are `validityStatus=active` with an `overallEndTime` in the past — treated as
+  inactive. Empty `ReroutingManagement` stubs (no location) are skipped.
+
+Both are read by the generic v3 reader `src/datex3.ts` (+ `src/sources/situations.ts` for
+fetching, classifying and matching); a new v3 feed with coordinates only needs a classifier.
+
 Idea, not built: veto a closure when NDW loop detectors (real vehicle counts, not
 reconstituted travel times) measure free-flowing traffic on the same edges.
 
@@ -103,7 +149,10 @@ reconstituted travel times) measure free-flowing traffic on the same edges.
 | Measurement-site tables | Matched once per site, cached | ✅ used |
 
 Map-matching results are cached in `data/traffic/match-cache.sqlite` keyed by the input
-geometry. **Delete the cache after rebuilding the routing graph** (edge ids change).
+geometry. Edge ids change with every graph build, so the service watches for rebuilds
+(every 30 s: Valhalla's `tileset_last_modified`, and whether `traffic.tar` was replaced on
+disk). On a change it clears the cache, drops all live edge speeds, resets the new archive
+and re-polls every source.
 
 ## Observability
 
@@ -126,8 +175,12 @@ curl -s localhost:8002/trace_attributes -d '{"shape":[{"lat":51.0159,"lon":6.924
 
 ## Candidate sources (next)
 
+See also [the region expansion research](../research/2026-11-region-expansion.md).
+
 | Country | Source | Content | Access |
 |---|---|---|---|
+| BE (Wallonia, Brussels) | — | No open feed with coordinates found yet | — |
+| BE (Flanders) | Meten-in-Vlaanderen | 1-minute loop detector values | Open, licence like Verkeerscentrum |
 | DE | Mobilithek (Autobahn GmbH, Länder) | DATEX II incidents, roadworks, flow | Registration, partly mTLS |
 | DE | Cologne, Düsseldorf, Hamburg, NRW | City traffic (flow, closures) | Open |
 | FI | Digitraffic | TMS speeds, traffic messages | Open, CC BY 4.0 |
@@ -151,4 +204,5 @@ thresholds, never store traces. This is on the roadmap, not built.
 ## Open questions
 
 - Licence/redistribution of the INRIX-sourced warnings in the Autobahn feed.
+- Licence of the Verkeerscentrum Vlaanderen feed (asked AWV; source stays opt-in until then).
 - Terms of the unofficial Autobahn JSON endpoints — migrating to Mobilithek resolves this.

@@ -1,0 +1,502 @@
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<d2:payload xsi:type="sit:SituationPublication" lang="fr" modelBaseVersion="3" xmlns:com="http://datex2.eu/schema/3/common" xmlns:loc="http://datex2.eu/schema/3/locationReferencing" xmlns:d2="http://datex2.eu/schema/3/d2Payload" xmlns:sit="http://datex2.eu/schema/3/situation" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
+    <com:feedDescription>
+        <com:values>
+            <com:value lang="en">Active and planned events on Luxembourg highways</com:value>
+        </com:values>
+    </com:feedDescription>
+    <com:publicationTime>2026-11-20T11:55:02+01:00</com:publicationTime>
+    <com:publicationCreator>
+        <com:country>LU</com:country>
+        <com:nationalIdentifier>PCH</com:nationalIdentifier>
+    </com:publicationCreator>
+    <sit:situation id="238774">
+        <sit:headerInformation>
+            <com:confidentiality>noRestriction</com:confidentiality>
+            <com:informationStatus>real</com:informationStatus>
+        </sit:headerInformation>
+        <sit:situationRecord xsi:type="sit:MaintenanceWorks" id="238774-1" version="4">
+            <sit:situationRecordCreationTime>2026-11-20T08:10:59+01:00</sit:situationRecordCreationTime>
+            <sit:situationRecordVersionTime>2026-11-20T08:11:12+01:00</sit:situationRecordVersionTime>
+            <sit:probabilityOfOccurrence>certain</sit:probabilityOfOccurrence>
+            <sit:safetyRelatedMessage>true</sit:safetyRelatedMessage>
+            <sit:validity>
+                <com:validityStatus>definedByValidityTimeSpec</com:validityStatus>
+                <com:validityTimeSpecification>
+                    <com:overallStartTime>2026-11-20T08:10:59+01:00</com:overallStartTime>
+                </com:validityTimeSpecification>
+            </sit:validity>
+            <sit:impact>
+                <sit:numberOfLanesRestricted>0</sit:numberOfLanesRestricted>
+                <sit:numberOfOperationalLanes>2</sit:numberOfOperationalLanes>
+            </sit:impact>
+            <sit:locationReference xsi:type="loc:LocationGroupByList">
+                <loc:locationContainedInGroup xsi:type="loc:LinearLocation">
+                    <loc:supplementaryPositionalDescription>
+                        <loc:lengthAffected>250.0</loc:lengthAffected>
+                        <loc:locationDescription>
+                            <com:values>
+                                <com:value lang="fr">Section courante</com:value>
+                            </com:values>
+                        </loc:locationDescription>
+                        <loc:carriageway>
+                            <loc:carriageway>mainCarriageway</loc:carriageway>
+                            <loc:lane>
+                                <loc:laneUsage>hardShoulder</loc:laneUsage>
+                            </loc:lane>
+                        </loc:carriageway>
+                        <loc:roadInformation>
+                            <loc:roadDestination>Autoroute d'Arlon, vers Arlon</loc:roadDestination>
+                            <loc:roadName>A6</loc:roadName>
+                        </loc:roadInformation>
+                    </loc:supplementaryPositionalDescription>
+                    <loc:gmlLineString srsDimension="2" srsName="urn:ogc:def:crs:EPSG::4326">
+                        <loc:posList>49.635998 5.968935 49.636032 5.967428 49.636033 5.966196 49.636016 5.965477</loc:posList>
+                    </loc:gmlLineString>
+                </loc:locationContainedInGroup>
+                <loc:locationContainedInGroup xsi:type="loc:PointLocation">
+                    <loc:pointByCoordinates>
+                        <loc:bearing>273</loc:bearing>
+                        <loc:pointCoordinates>
+                            <loc:latitude>49.635998</loc:latitude>
+                            <loc:longitude>5.968935</loc:longitude>
+                        </loc:pointCoordinates>
+                    </loc:pointByCoordinates>
+                </loc:locationContainedInGroup>
+            </sit:locationReference>
+            <sit:roadMaintenanceType>maintenanceWork</sit:roadMaintenanceType>
+        </sit:situationRecord>
+    </sit:situation>
+    <sit:situation id="238487">
+        <sit:headerInformation>
+            <com:confidentiality>noRestriction</com:confidentiality>
+            <com:informationStatus>real</com:informationStatus>
+        </sit:headerInformation>
+        <sit:situationRecord xsi:type="sit:EquipmentOrSystemFault" id="238487-1" version="5">
+            <sit:situationRecordCreationTime>2026-11-09T22:31:59+01:00</sit:situationRecordCreationTime>
+            <sit:situationRecordVersionTime>2026-11-19T16:57:59+01:00</sit:situationRecordVersionTime>
+            <sit:probabilityOfOccurrence>certain</sit:probabilityOfOccurrence>
+            <sit:safetyRelatedMessage>true</sit:safetyRelatedMessage>
+            <sit:validity>
+                <com:validityStatus>definedByValidityTimeSpec</com:validityStatus>
+                <com:validityTimeSpecification>
+                    <com:overallStartTime>2026-11-09T22:00:00+01:00</com:overallStartTime>
+                </com:validityTimeSpecification>
+            </sit:validity>
+            <sit:impact>
+                <sit:numberOfLanesRestricted>0</sit:numberOfLanesRestricted>
+                <sit:numberOfOperationalLanes>2</sit:numberOfOperationalLanes>
+            </sit:impact>
+            <sit:locationReference xsi:type="loc:LocationGroupByList">
+                <loc:locationContainedInGroup xsi:type="loc:LinearLocation">
+                    <loc:supplementaryPositionalDescription>
+                        <loc:lengthAffected>499.0</loc:lengthAffected>
+                        <loc:locationDescription>
+                            <com:values>
+                                <com:value lang="fr">Section courante</com:value>
+                            </com:values>
+                        </loc:locationDescription>
+                        <loc:carriageway>
+                            <loc:carriageway>mainCarriageway</loc:carriageway>
+                        </loc:carriageway>
+                        <loc:roadInformation>
+                            <loc:roadDestination>Tunnel Grouft en direction de Friedhof</loc:roadDestination>
+                            <loc:roadName>A7</loc:roadName>
+                        </loc:roadInformation>
+                    </loc:supplementaryPositionalDescription>
+                    <loc:gmlLineString srsDimension="2" srsName="urn:ogc:def:crs:EPSG::4326">
+                        <loc:posList>49.703812 6.15688 49.704815 6.154993 49.705642 6.152896 49.706199 6.151049</loc:posList>
+                    </loc:gmlLineString>
+                </loc:locationContainedInGroup>
+                <loc:locationContainedInGroup xsi:type="loc:PointLocation">
+                    <loc:pointByCoordinates>
+                        <loc:bearing>309</loc:bearing>
+                        <loc:pointCoordinates>
+                            <loc:latitude>49.70381</loc:latitude>
+                            <loc:longitude>6.15688</loc:longitude>
+                        </loc:pointCoordinates>
+                    </loc:pointByCoordinates>
+                </loc:locationContainedInGroup>
+            </sit:locationReference>
+            <sit:equipmentOrSystemFaultType>notWorking</sit:equipmentOrSystemFaultType>
+            <sit:faultyEquipmentOrSystemType>other</sit:faultyEquipmentOrSystemType>
+        </sit:situationRecord>
+        <sit:situationRecord xsi:type="sit:EquipmentOrSystemFault" id="238487-2" version="5">
+            <sit:situationRecordCreationTime>2026-11-09T22:31:59+01:00</sit:situationRecordCreationTime>
+            <sit:situationRecordVersionTime>2026-11-19T16:57:59+01:00</sit:situationRecordVersionTime>
+            <sit:probabilityOfOccurrence>certain</sit:probabilityOfOccurrence>
+            <sit:safetyRelatedMessage>true</sit:safetyRelatedMessage>
+            <sit:validity>
+                <com:validityStatus>definedByValidityTimeSpec</com:validityStatus>
+                <com:validityTimeSpecification>
+                    <com:overallStartTime>2026-11-09T22:00:00+01:00</com:overallStartTime>
+                </com:validityTimeSpecification>
+            </sit:validity>
+            <sit:impact>
+                <sit:numberOfLanesRestricted>0</sit:numberOfLanesRestricted>
+                <sit:numberOfOperationalLanes>3</sit:numberOfOperationalLanes>
+            </sit:impact>
+            <sit:locationReference xsi:type="loc:LocationGroupByList">
+                <loc:locationContainedInGroup xsi:type="loc:LinearLocation">
+                    <loc:supplementaryPositionalDescription>
+                        <loc:lengthAffected>499.0</loc:lengthAffected>
+                        <loc:locationDescription>
+                            <com:values>
+                                <com:value lang="fr">Section courante</com:value>
+                            </com:values>
+                        </loc:locationDescription>
+                        <loc:carriageway>
+                            <loc:carriageway>mainCarriageway</loc:carriageway>
+                        </loc:carriageway>
+                        <loc:roadInformation>
+                            <loc:roadDestination>Tunnel Grouft en direction de Grunewald</loc:roadDestination>
+                            <loc:roadName>A7</loc:roadName>
+                        </loc:roadInformation>
+                    </loc:supplementaryPositionalDescription>
+                    <loc:gmlLineString srsDimension="2" srsName="urn:ogc:def:crs:EPSG::4326">
+                        <loc:posList>49.706154 6.150467 49.705508 6.152603 49.704644 6.154679 49.703761 6.156287</loc:posList>
+                    </loc:gmlLineString>
+                </loc:locationContainedInGroup>
+                <loc:locationContainedInGroup xsi:type="loc:PointLocation">
+                    <loc:pointByCoordinates>
+                        <loc:bearing>115</loc:bearing>
+                        <loc:pointCoordinates>
+                            <loc:latitude>49.706154</loc:latitude>
+                            <loc:longitude>6.150467</loc:longitude>
+                        </loc:pointCoordinates>
+                    </loc:pointByCoordinates>
+                </loc:locationContainedInGroup>
+            </sit:locationReference>
+            <sit:equipmentOrSystemFaultType>notWorking</sit:equipmentOrSystemFaultType>
+            <sit:faultyEquipmentOrSystemType>other</sit:faultyEquipmentOrSystemType>
+        </sit:situationRecord>
+    </sit:situation>
+    <sit:situation id="238465">
+        <sit:headerInformation>
+            <com:confidentiality>noRestriction</com:confidentiality>
+            <com:informationStatus>real</com:informationStatus>
+        </sit:headerInformation>
+        <sit:situationRecord xsi:type="sit:MaintenanceWorks" id="238465-2" version="10">
+            <sit:situationRecordCreationTime>2026-11-09T08:52:39+01:00</sit:situationRecordCreationTime>
+            <sit:situationRecordVersionTime>2026-11-16T09:17:20+01:00</sit:situationRecordVersionTime>
+            <sit:probabilityOfOccurrence>certain</sit:probabilityOfOccurrence>
+            <sit:safetyRelatedMessage>true</sit:safetyRelatedMessage>
+            <sit:validity>
+                <com:validityStatus>definedByValidityTimeSpec</com:validityStatus>
+                <com:validityTimeSpecification>
+                    <com:overallStartTime>2026-11-09T08:52:39+01:00</com:overallStartTime>
+                    <com:overallEndTime>2026-12-15T16:00:00+01:00</com:overallEndTime>
+                </com:validityTimeSpecification>
+            </sit:validity>
+            <sit:impact>
+                <sit:numberOfLanesRestricted>0</sit:numberOfLanesRestricted>
+                <sit:numberOfOperationalLanes>2</sit:numberOfOperationalLanes>
+            </sit:impact>
+            <sit:generalPublicComment>
+                <sit:comment>
+                    <com:values>
+                        <com:value lang="lb">CREOS an BONARIA schaffen an Accotement a maachen 3 bis 5 tranchée'en 1m bis 2m nieft der Leitplank, fir Kablen nei ze zeien. Début Traveaux prévu fir den 09/11/2026. Fin traveaux  prévu fir de 15/12/2026 Onofhängeg wei schnell Sie viru kommen.
+GSM:621298631</com:value>
+                    </com:values>
+                </sit:comment>
+                <sit:commentType>roadworksName</sit:commentType>
+            </sit:generalPublicComment>
+            <sit:locationReference xsi:type="loc:LocationGroupByList">
+                <loc:locationContainedInGroup xsi:type="loc:LinearLocation">
+                    <loc:supplementaryPositionalDescription>
+                        <loc:lengthAffected>350.0</loc:lengthAffected>
+                        <loc:locationDescription>
+                            <com:values>
+                                <com:value lang="fr">Section courante</com:value>
+                            </com:values>
+                        </loc:locationDescription>
+                        <loc:carriageway>
+                            <loc:carriageway>mainCarriageway</loc:carriageway>
+                        </loc:carriageway>
+                        <loc:roadInformation>
+                            <loc:roadDestination>Autoroute d'Esch, vers Hollerich</loc:roadDestination>
+                            <loc:roadName>A4</loc:roadName>
+                        </loc:roadInformation>
+                    </loc:supplementaryPositionalDescription>
+                    <loc:gmlLineString srsDimension="2" srsName="urn:ogc:def:crs:EPSG::4326">
+                        <loc:posList>49.559194 6.061049 49.559667 6.062399 49.559955 6.063337 49.560194 6.064172 49.560508 6.065437</loc:posList>
+                    </loc:gmlLineString>
+                </loc:locationContainedInGroup>
+                <loc:locationContainedInGroup xsi:type="loc:PointLocation">
+                    <loc:pointByCoordinates>
+                        <loc:bearing>60</loc:bearing>
+                        <loc:pointCoordinates>
+                            <loc:latitude>49.559193</loc:latitude>
+                            <loc:longitude>6.061049</loc:longitude>
+                        </loc:pointCoordinates>
+                    </loc:pointByCoordinates>
+                </loc:locationContainedInGroup>
+            </sit:locationReference>
+            <sit:roadMaintenanceType>maintenanceWork</sit:roadMaintenanceType>
+        </sit:situationRecord>
+    </sit:situation>
+    <sit:situation id="231225">
+        <sit:headerInformation>
+            <com:confidentiality>noRestriction</com:confidentiality>
+            <com:informationStatus>real</com:informationStatus>
+        </sit:headerInformation>
+        <sit:situationRecord xsi:type="sit:ConstructionWorks" id="231225-1" version="3">
+            <sit:situationRecordCreationTime>2026-02-18T05:19:16+01:00</sit:situationRecordCreationTime>
+            <sit:situationRecordVersionTime>2026-02-18T05:20:24+01:00</sit:situationRecordVersionTime>
+            <sit:probabilityOfOccurrence>certain</sit:probabilityOfOccurrence>
+            <sit:safetyRelatedMessage>true</sit:safetyRelatedMessage>
+            <sit:validity>
+                <com:validityStatus>definedByValidityTimeSpec</com:validityStatus>
+                <com:validityTimeSpecification>
+                    <com:overallStartTime>2026-02-18T05:19:16+01:00</com:overallStartTime>
+                </com:validityTimeSpecification>
+            </sit:validity>
+            <sit:impact>
+                <sit:numberOfLanesRestricted>0</sit:numberOfLanesRestricted>
+                <sit:numberOfOperationalLanes>1</sit:numberOfOperationalLanes>
+            </sit:impact>
+            <sit:generalPublicComment>
+                <sit:comment>
+                    <com:values>
+                        <com:value lang="lb">Bretell as ageengt gin fir den Ausbau vun der Sortie ze maan</com:value>
+                    </com:values>
+                </sit:comment>
+                <sit:commentType>roadworksName</sit:commentType>
+            </sit:generalPublicComment>
+            <sit:locationReference xsi:type="loc:LocationGroupByList">
+                <loc:locationContainedInGroup xsi:type="loc:LinearLocation">
+                    <loc:supplementaryPositionalDescription>
+                        <loc:lengthAffected>857.0</loc:lengthAffected>
+                        <loc:locationDescription>
+                            <com:values>
+                                <com:value lang="fr">Croix</com:value>
+                            </com:values>
+                        </loc:locationDescription>
+                        <loc:carriageway>
+                            <loc:carriageway>mainCarriageway</loc:carriageway>
+                            <loc:lane>
+                                <loc:laneUsage>hardShoulder</loc:laneUsage>
+                            </loc:lane>
+                        </loc:carriageway>
+                        <loc:roadInformation>
+                            <loc:roadDestination>Gasperich: Bettembourg vers Grunewald</loc:roadDestination>
+                            <loc:roadName>A3</loc:roadName>
+                        </loc:roadInformation>
+                    </loc:supplementaryPositionalDescription>
+                    <loc:gmlLineString srsDimension="2" srsName="urn:ogc:def:crs:EPSG::4326">
+                        <loc:posList>49.570738 6.125748 49.571231 6.12553 49.572177 6.125199 49.572551 6.125116 49.572811 6.12509 49.573036 6.125091 49.57333 6.125152 49.573565 6.125246 49.573774 6.12537 49.574013 6.125532 49.574479 6.126026 49.574786 6.126431 49.575151 6.127114 49.575333 6.127606 49.575471 6.128191 49.575541 6.128859 49.575525 6.129564 49.575402 6.13061 49.575297 6.131254</loc:posList>
+                    </loc:gmlLineString>
+                </loc:locationContainedInGroup>
+                <loc:locationContainedInGroup xsi:type="loc:PointLocation">
+                    <loc:pointByCoordinates>
+                        <loc:bearing>342</loc:bearing>
+                        <loc:pointCoordinates>
+                            <loc:latitude>49.57074</loc:latitude>
+                            <loc:longitude>6.125748</loc:longitude>
+                        </loc:pointCoordinates>
+                    </loc:pointByCoordinates>
+                </loc:locationContainedInGroup>
+            </sit:locationReference>
+            <sit:constructionWorkType>constructionWork</sit:constructionWorkType>
+        </sit:situationRecord>
+    </sit:situation>
+    <sit:situation id="225945">
+        <sit:headerInformation>
+            <com:confidentiality>noRestriction</com:confidentiality>
+            <com:informationStatus>real</com:informationStatus>
+        </sit:headerInformation>
+        <sit:situationRecord xsi:type="sit:GeneralObstruction" id="225945-1" version="7">
+            <sit:situationRecordCreationTime>2025-07-29T00:10:44+02:00</sit:situationRecordCreationTime>
+            <sit:situationRecordVersionTime>2026-09-23T16:58:21+02:00</sit:situationRecordVersionTime>
+            <sit:probabilityOfOccurrence>certain</sit:probabilityOfOccurrence>
+            <sit:safetyRelatedMessage>true</sit:safetyRelatedMessage>
+            <sit:validity>
+                <com:validityStatus>definedByValidityTimeSpec</com:validityStatus>
+                <com:validityTimeSpecification>
+                    <com:overallStartTime>2025-07-29T00:10:44+02:00</com:overallStartTime>
+                </com:validityTimeSpecification>
+            </sit:validity>
+            <sit:impact>
+                <sit:numberOfLanesRestricted>1</sit:numberOfLanesRestricted>
+                <sit:numberOfOperationalLanes>1</sit:numberOfOperationalLanes>
+            </sit:impact>
+            <sit:locationReference xsi:type="loc:LocationGroupByList">
+                <loc:locationContainedInGroup xsi:type="loc:LinearLocation">
+                    <loc:supplementaryPositionalDescription>
+                        <loc:lengthAffected>1986.0</loc:lengthAffected>
+                        <loc:locationDescription>
+                            <com:values>
+                                <com:value lang="fr">Section courante</com:value>
+                            </com:values>
+                        </loc:locationDescription>
+                        <loc:carriageway>
+                            <loc:carriageway>mainCarriageway</loc:carriageway>
+                            <loc:originalNumberOfLanes>2</loc:originalNumberOfLanes>
+                            <loc:lane>
+                                <loc:laneNumber>1</loc:laneNumber>
+                                <loc:laneUsage>rightLane</loc:laneUsage>
+                            </loc:lane>
+                        </loc:carriageway>
+                        <loc:roadInformation>
+                            <loc:roadDestination>Tunnel Markusberg en direction de Allemagne (Sarre)</loc:roadDestination>
+                            <loc:roadName>A13</loc:roadName>
+                        </loc:roadInformation>
+                    </loc:supplementaryPositionalDescription>
+                    <loc:gmlLineString srsDimension="2" srsName="urn:ogc:def:crs:EPSG::4326">
+                        <loc:posList>49.48385 6.336943 49.483185 6.337787 49.482547 6.338658 49.482174 6.339217 49.481391 6.340567 49.480627 6.342051 49.479759 6.34413 49.479156 6.345857 49.478604 6.347806 49.478173 6.349912 49.477832 6.352142 49.477642 6.354247 49.477584 6.356618 49.477639 6.358921 49.477701 6.36009 49.47784 6.361383</loc:posList>
+                    </loc:gmlLineString>
+                </loc:locationContainedInGroup>
+                <loc:locationContainedInGroup xsi:type="loc:PointLocation">
+                    <loc:pointByCoordinates>
+                        <loc:bearing>143</loc:bearing>
+                        <loc:pointCoordinates>
+                            <loc:latitude>49.48385</loc:latitude>
+                            <loc:longitude>6.336943</loc:longitude>
+                        </loc:pointCoordinates>
+                    </loc:pointByCoordinates>
+                </loc:locationContainedInGroup>
+            </sit:locationReference>
+            <sit:trafficConstrictionType>lanesBlocked</sit:trafficConstrictionType>
+            <sit:obstructionType>obstructionOnTheRoad</sit:obstructionType>
+        </sit:situationRecord>
+    </sit:situation>
+    <sit:situation id="222918">
+        <sit:headerInformation>
+            <com:confidentiality>noRestriction</com:confidentiality>
+            <com:informationStatus>real</com:informationStatus>
+        </sit:headerInformation>
+        <sit:situationRecord xsi:type="sit:MaintenanceWorks" id="222918-1" version="8">
+            <sit:situationRecordCreationTime>2025-03-30T14:20:12+02:00</sit:situationRecordCreationTime>
+            <sit:situationRecordVersionTime>2026-10-31T21:34:45+01:00</sit:situationRecordVersionTime>
+            <sit:probabilityOfOccurrence>certain</sit:probabilityOfOccurrence>
+            <sit:safetyRelatedMessage>true</sit:safetyRelatedMessage>
+            <sit:validity>
+                <com:validityStatus>definedByValidityTimeSpec</com:validityStatus>
+                <com:validityTimeSpecification>
+                    <com:overallStartTime>2023-03-24T18:30:00+01:00</com:overallStartTime>
+                </com:validityTimeSpecification>
+            </sit:validity>
+            <sit:impact>
+                <sit:numberOfLanesRestricted>2</sit:numberOfLanesRestricted>
+                <sit:numberOfOperationalLanes>1</sit:numberOfOperationalLanes>
+            </sit:impact>
+            <sit:generalPublicComment>
+                <sit:comment>
+                    <com:values>
+                        <com:value lang="lb">Chantier Léiweng</com:value>
+                    </com:values>
+                </sit:comment>
+                <sit:commentType>roadworksName</sit:commentType>
+            </sit:generalPublicComment>
+            <sit:locationReference xsi:type="loc:LocationGroupByList">
+                <loc:locationContainedInGroup xsi:type="loc:LinearLocation">
+                    <loc:supplementaryPositionalDescription>
+                        <loc:lengthAffected>2481.0</loc:lengthAffected>
+                        <loc:locationDescription>
+                            <com:values>
+                                <com:value lang="fr">Section courante</com:value>
+                            </com:values>
+                        </loc:locationDescription>
+                        <loc:carriageway>
+                            <loc:carriageway>mainCarriageway</loc:carriageway>
+                            <loc:originalNumberOfLanes>2</loc:originalNumberOfLanes>
+                            <loc:lane>
+                                <loc:laneNumber>2</loc:laneNumber>
+                                <loc:laneUsage>leftLane</loc:laneUsage>
+                            </loc:lane>
+                            <loc:lane>
+                                <loc:laneNumber>1</loc:laneNumber>
+                                <loc:laneUsage>rightLane</loc:laneUsage>
+                            </loc:lane>
+                        </loc:carriageway>
+                        <loc:roadInformation>
+                            <loc:roadDestination>Autoroute de Thionville, vers Metz</loc:roadDestination>
+                            <loc:roadName>A3</loc:roadName>
+                        </loc:roadInformation>
+                    </loc:supplementaryPositionalDescription>
+                    <loc:gmlLineString srsDimension="2" srsName="urn:ogc:def:crs:EPSG::4326">
+                        <loc:posList>49.535606 6.113873 49.53529 6.113766 49.534476 6.113544 49.533836 6.113388 49.533103 6.113278 49.532583 6.113222 49.53181 6.113171 49.530606 6.113228 49.529854 6.113326 49.528507 6.113588 49.527765 6.1138 49.527145 6.114033 49.5259 6.114581 49.523479 6.115588 49.522368 6.115988 49.521296 6.116273 49.520663 6.116397 49.520367 6.116441 49.51939 6.116542 49.518617 6.116557 49.517763 6.116527 49.517431 6.116505 49.516911 6.116445 49.516259 6.116326 49.515425 6.116113 49.514843 6.115941 49.513621 6.115541</loc:posList>
+                    </loc:gmlLineString>
+                </loc:locationContainedInGroup>
+                <loc:locationContainedInGroup xsi:type="loc:PointLocation">
+                    <loc:pointByCoordinates>
+                        <loc:bearing>192</loc:bearing>
+                        <loc:pointCoordinates>
+                            <loc:latitude>49.535606</loc:latitude>
+                            <loc:longitude>6.113873</loc:longitude>
+                        </loc:pointCoordinates>
+                    </loc:pointByCoordinates>
+                </loc:locationContainedInGroup>
+            </sit:locationReference>
+            <sit:roadMaintenanceType>maintenanceWork</sit:roadMaintenanceType>
+        </sit:situationRecord>
+        <sit:situationRecord xsi:type="sit:MaintenanceWorks" id="222918-2" version="8">
+            <sit:situationRecordCreationTime>2025-03-30T14:20:12+02:00</sit:situationRecordCreationTime>
+            <sit:situationRecordVersionTime>2026-10-31T21:34:45+01:00</sit:situationRecordVersionTime>
+            <sit:probabilityOfOccurrence>certain</sit:probabilityOfOccurrence>
+            <sit:safetyRelatedMessage>true</sit:safetyRelatedMessage>
+            <sit:validity>
+                <com:validityStatus>definedByValidityTimeSpec</com:validityStatus>
+                <com:validityTimeSpecification>
+                    <com:overallStartTime>2023-03-24T18:30:00+01:00</com:overallStartTime>
+                </com:validityTimeSpecification>
+            </sit:validity>
+            <sit:impact>
+                <sit:numberOfLanesRestricted>2</sit:numberOfLanesRestricted>
+                <sit:numberOfOperationalLanes>0</sit:numberOfOperationalLanes>
+            </sit:impact>
+            <sit:generalPublicComment>
+                <sit:comment>
+                    <com:values>
+                        <com:value lang="lb">Chantier Léiweng</com:value>
+                    </com:values>
+                </sit:comment>
+                <sit:commentType>roadworksName</sit:commentType>
+            </sit:generalPublicComment>
+            <sit:locationReference xsi:type="loc:LocationGroupByList">
+                <loc:locationContainedInGroup xsi:type="loc:LinearLocation">
+                    <loc:supplementaryPositionalDescription>
+                        <loc:lengthAffected>2481.0</loc:lengthAffected>
+                        <loc:locationDescription>
+                            <com:values>
+                                <com:value lang="fr">Section courante</com:value>
+                            </com:values>
+                        </loc:locationDescription>
+                        <loc:carriageway>
+                            <loc:carriageway>mainCarriageway</loc:carriageway>
+                            <loc:originalNumberOfLanes>2</loc:originalNumberOfLanes>
+                            <loc:lane>
+                                <loc:laneNumber>2</loc:laneNumber>
+                                <loc:laneUsage>leftLane</loc:laneUsage>
+                            </loc:lane>
+                            <loc:lane>
+                                <loc:laneNumber>1</loc:laneNumber>
+                                <loc:laneUsage>rightLane</loc:laneUsage>
+                            </loc:lane>
+                            <loc:lane>
+                                <loc:laneUsage>hardShoulder</loc:laneUsage>
+                            </loc:lane>
+                        </loc:carriageway>
+                        <loc:roadInformation>
+                            <loc:roadDestination>Autoroute de Thionville, vers Luxembourg</loc:roadDestination>
+                            <loc:roadName>A3</loc:roadName>
+                        </loc:roadInformation>
+                    </loc:supplementaryPositionalDescription>
+                    <loc:gmlLineString srsDimension="2" srsName="urn:ogc:def:crs:EPSG::4326">
+                        <loc:posList>49.513593 6.115605 49.514666 6.115952 49.515514 6.116206 49.516286 6.11639 49.516849 6.116491 49.517405 6.116558 49.518662 6.116652 49.519489 6.116619 49.520386 6.116541 49.520681 6.116492 49.521297 6.116372 49.522386 6.116084 49.52361 6.115631 49.527165 6.114137 49.527813 6.113904 49.528519 6.113697 49.529239 6.113521 49.530617 6.113318 49.531812 6.113276 49.532441 6.113307 49.533114 6.113381 49.533838 6.11349 49.535001 6.113779 49.535582 6.113965</loc:posList>
+                    </loc:gmlLineString>
+                </loc:locationContainedInGroup>
+                <loc:locationContainedInGroup xsi:type="loc:PointLocation">
+                    <loc:pointByCoordinates>
+                        <loc:bearing>12</loc:bearing>
+                        <loc:pointCoordinates>
+                            <loc:latitude>49.51359</loc:latitude>
+                            <loc:longitude>6.115605</loc:longitude>
+                        </loc:pointCoordinates>
+                    </loc:pointByCoordinates>
+                </loc:locationContainedInGroup>
+            </sit:locationReference>
+            <sit:roadMaintenanceType>maintenanceWork</sit:roadMaintenanceType>
+        </sit:situationRecord>
+    </sit:situation>
+</d2:payload>

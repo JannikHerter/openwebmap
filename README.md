@@ -16,8 +16,9 @@ An open-source, web-first alternative to Google Maps — built on OpenStreetMap,
 - **Navigation** — turn-by-turn in the browser with voice prompts and automatic rerouting.
 - **Private by design** — no account; saved places and history stay in your browser.
 
-Current coverage: 🇩🇪 Germany and 🇳🇱 the Netherlands (map, search, routing everywhere;
-live traffic see below — **much better in the Netherlands than in Germany for now**).
+Current coverage: 🇩🇪 Germany, 🇳🇱 the Netherlands, 🇧🇪 Belgium and 🇱🇺 Luxembourg (map, search,
+routing everywhere; live traffic see below — **much better in the Netherlands than in
+Germany for now**).
 
 ## How the traffic works
 
@@ -33,6 +34,8 @@ the routing engine's live traffic memory.
 | NDW loop detectors | NL | Measured speeds every minute (~1.5k of ~20k sites matched so far, mostly motorways) |
 | NDW travel times | NL | Travel times vs. free flow (~68k segments, incl. urban roads) |
 | NDW temporary closures | NL | Road and carriageway closures (Rijkswaterstaat, provinces, municipalities) |
+| CITA | LU | Works, obstructions and closures on the motorways (CC0) |
+| Verkeerscentrum Vlaanderen | BE (Flanders) | Queues, accidents, roadworks on motorways — **off by default** until the licence is confirmed |
 
 **What this means in practice (measured 2026-11-20):**
 

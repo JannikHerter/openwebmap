@@ -8,7 +8,7 @@
 #   scripts/data/download.sh tiles     only the basemap (PMTiles extract)
 #   scripts/data/download.sh assets    only map fonts and sprites
 #
-# Sizes for Germany + Netherlands: OSM ~6.3 GB, Photon dumps ~2.5 GB, tiles ~9 GB.
+# Sizes for DE + NL + BE + LU: OSM ~7.2 GB, Photon dumps ~3 GB, tiles ~10 GB.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
@@ -19,12 +19,23 @@ what="${1:-all}"
 
 mkdir -p "$DATA"/{osm,valhalla,photon,tiles,bin,traffic}
 
+# Files younger than this are kept (set FORCE=1 to download everything again)
+MAX_AGE_DAYS="${MAX_AGE_DAYS:-7}"
+fresh() {
+  [[ "${FORCE:-0}" != "1" && -s "$1" && -n "$(find "$1" -mtime -"$MAX_AGE_DAYS" 2>/dev/null)" ]]
+}
+
 download_osm() {
   for extract in "${GEOFABRIK_EXTRACTS[@]}"; do
     name="$(basename "$extract")"
+    if fresh "$DATA/osm/$name-latest.osm.pbf"; then echo "==> OSM extract $extract (fresh, kept)"; continue; fi
     echo "==> OSM extract $extract"
-    curl -fL --retry 5 -C - -o "$DATA/osm/$name-latest.osm.pbf" \
-      "https://download.geofabrik.de/$extract-latest.osm.pbf"
+    # Geofabrik first; the openstreetmap.fr mirror (same layout) if Geofabrik fails
+    curl -fL --retry 3 --max-redirs 5 -o "$DATA/osm/$name-latest.osm.pbf.part" \
+      "https://download.geofabrik.de/$extract-latest.osm.pbf" ||
+      curl -fL --retry 3 --max-redirs 5 -o "$DATA/osm/$name-latest.osm.pbf.part" \
+        "https://download.openstreetmap.fr/extracts/$extract-latest.osm.pbf"
+    mv "$DATA/osm/$name-latest.osm.pbf.part" "$DATA/osm/$name-latest.osm.pbf"
   done
   merge_osm
 }
@@ -51,9 +62,11 @@ DOCKERFILE
 download_photon() {
   for country in "${PHOTON_COUNTRIES[@]}"; do
     name="$(basename "$country")"
+    if fresh "$DATA/photon/$name.jsonl.zst"; then echo "==> Photon dump $country (fresh, kept)"; continue; fi
     echo "==> Photon dump $country"
-    curl -fL --retry 5 -C - -o "$DATA/photon/$name.jsonl.zst" \
+    curl -fL --retry 5 -o "$DATA/photon/$name.jsonl.zst.part" \
       "https://download1.graphhopper.com/public/$country/photon-dump-$name-1.0-latest.jsonl.zst"
+    mv "$DATA/photon/$name.jsonl.zst.part" "$DATA/photon/$name.jsonl.zst"
   done
 }
 
