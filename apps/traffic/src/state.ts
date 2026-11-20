@@ -41,6 +41,12 @@ export function roadClassRank(roadClass: string | undefined): number {
   return roadClass === undefined ? 5 : (ROAD_CLASS_RANK[roadClass] ?? 7);
 }
 
+/** Events that change routes right now: active closures, penalties, jams, accidents. */
+export function isRoutingRelevant(e: TrafficEvent): boolean {
+  if (!e.active) return false;
+  return e.blocking || e.penalized === true || e.kind === "jam" || e.kind === "accident";
+}
+
 /** In-memory view of everything the sources currently report. */
 export class TrafficState {
   private readonly sources = new Map<string, SourceState>();
@@ -82,6 +88,8 @@ export class TrafficState {
     s.status.lastSuccessAt = new Date(at).toISOString();
     s.status.itemCount = snapshot.itemCount;
     s.status.matchedCount = snapshot.matchedCount;
+    s.status.unmatchedCount = snapshot.unmatched.length;
+    s.status.unmatchedSample = snapshot.unmatched.slice(0, 20);
     delete s.status.lastError;
   }
 
@@ -108,12 +116,16 @@ export class TrafficState {
     return [...this.sources.values()].map((s) => s.status);
   }
 
-  events(bbox?: BBox, opts: { activeOnly?: boolean } = {}): EventsResponse {
+  events(
+    bbox?: BBox,
+    opts: { activeOnly?: boolean; routingRelevantOnly?: boolean } = {},
+  ): EventsResponse {
     const features: EventsResponse["features"] = [];
     for (const s of this.sources.values()) {
       for (const { item, bbox: b } of s.events) {
         if (bbox && !bboxIntersects(bbox, b)) continue;
         if (opts.activeOnly && !item.active) continue;
+        if (opts.routingRelevantOnly && !isRoutingRelevant(item)) continue;
         const { geometry, ...properties } = item;
         features.push({ type: "Feature", id: item.id, geometry, properties });
       }

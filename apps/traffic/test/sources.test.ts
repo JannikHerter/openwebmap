@@ -164,27 +164,161 @@ describe("helpers", () => {
 });
 
 describe("NDW closures (DATEX II v3)", () => {
-  it("parses closures, lane closures and validity periods", async () => {
+  it("parses closures, lane closures, validity, compliance and suspension", async () => {
     const { parseClosureRecord } = await import("../src/sources/ndw-closures.ts");
     const nodes = await records("ndw-closures.xml", "situationRecord");
-    expect(nodes).toHaveLength(4);
+    expect(nodes).toHaveLength(6);
     const at = (iso: string) => nodes.map((n) => parseClosureRecord(n, Date.parse(iso)));
 
-    const [closure, lanes, junction, rerouting] = at("2026-11-20T12:00:00Z");
-    expect(closure?.event.kind).toBe("closure");
-    expect(closure?.event.blocking).toBe(true);
+    const [closure, lanes, junction, rerouting, advisory, suspended] = at("2026-11-20T12:00:00Z");
+    if (!closure) throw new Error("closure record not parsed");
+    expect(closure.event.kind).toBe("closure");
+    expect(closure.event.blocking).toBe(true);
     // GML posList is "lat lon" — we store [lon, lat]
-    const [lon, lat] = closure?.event.geometry.coordinates[0] as [number, number];
+    const [lon, lat] = closure.event.geometry.coordinates[0] as [number, number];
     expect(lon).toBeCloseTo(6.879891, 5);
     expect(lat).toBeCloseTo(52.230438, 5);
     expect(lanes?.event.kind).toBe("roadworks");
     expect(lanes?.event.blocking).toBe(false);
     expect(junction?.event.kind).toBe("closure");
+    // advisory rerouting (real record) is not a closure at all
     expect(rerouting).toBeUndefined();
+    // advisory closure: shown, but never blocks or penalizes routing
+    expect(advisory?.event.kind).toBe("closure");
+    expect(advisory?.event.active).toBe(true);
+    expect(advisory?.event.blocking).toBe(false);
+    expect(advisory?.event.penalized).toBeUndefined();
+    // suspended measure: not active
+    expect(suspended?.event.active).toBe(false);
+    expect(suspended?.event.blocking).toBe(false);
 
     // after the overall end time nothing blocks
     const [later] = at("2026-12-01T12:00:00Z");
     expect(later?.event.active).toBe(false);
     expect(later?.event.blocking).toBe(false);
+  });
+
+  it("trusts national records, penalizes multi-year and long public-event municipal records", async () => {
+    const { trustOf } = await import("../src/sources/ndw-closures.ts");
+    const day = 86_400_000;
+    const t0 = Date.parse("2026-11-20T00:00:00Z");
+    // Rijkswaterstaat: hard, even open-ended (incident closures)
+    expect(trustOf("NLRWS_0005421208_1", "NLRWS", "accident", t0, Number.NaN)).toBe("hard");
+    expect(
+      trustOf(
+        "RWS01_M1",
+        "MN-N [RWS Midden-Nederland District Noord]",
+        "roadMaintenance",
+        t0,
+        t0 + 800 * day,
+      ),
+    ).toBe("hard");
+    // municipality: a few weeks of roadworks is hard, years (or open-ended) is soft
+    expect(trustOf("NDW18_a", "Gemeente Enschede", "roadMaintenance", t0, t0 + 30 * day)).toBe(
+      "hard",
+    );
+    expect(trustOf("NDW18_b", "Gemeente Enschede", "roadMaintenance", t0, t0 + 800 * day)).toBe(
+      "soft",
+    );
+    expect(trustOf("NDW18_c", "Gemeente X", "roadMaintenance", t0, Number.NaN)).toBe("soft");
+    // e.g. "Raadhuisplein, publicEvent until 2040" — a recurring market, not a 24/7 closure
+    expect(
+      trustOf("NDW18_925ce939", "Gemeente Drimmelen", "publicEvent", t0, Date.parse("2040-12-26")),
+    ).toBe("soft");
+    expect(trustOf("NDW18_d", "Gemeente Y", "publicEvent", t0, t0 + 2 * day)).toBe("hard");
+  });
+});
+
+describe("closureEdges (two-way streets)", () => {
+  type Edge = import("../src/valhalla.ts").MatchedEdge;
+  const edge = (id: number, wayId: number, use = "road"): Edge => ({
+    id,
+    wayId,
+    lengthM: 100,
+    speedKph: 50,
+    use,
+    beginShapeIndex: 0,
+    endShapeIndex: 1,
+  });
+  const line: [number, number][] = [
+    [5.0, 52.0],
+    [5.0, 52.001],
+    [5.0, 52.002],
+  ];
+  /** Fake matcher: answers depending on whether the trace runs north (forward) or south. */
+  function fakeMatcher(forward: Edge[], reverse: Edge[] | undefined) {
+    const calls: string[] = [];
+    return {
+      calls,
+      async match(req: { coords: [number, number][] }) {
+        const north = (req.coords[req.coords.length - 1]?.[1] ?? 0) > (req.coords[0]?.[1] ?? 0);
+        calls.push(north ? "forward" : "reverse");
+        const edges = north ? forward : reverse;
+        return edges ? { edges, shape: req.coords, lengthM: 200 } : undefined;
+      },
+    };
+  }
+  async function closureFor(rampOnly = false, blocking = true) {
+    const { closureEdges } = await import("../src/sources/ndw-closures.ts");
+    const closure = {
+      event: {
+        id: "ndw-closures:test",
+        source: "ndw-closures" as const,
+        kind: "closure" as const,
+        title: "t",
+        description: [],
+        active: true,
+        blocking,
+        ...(blocking ? {} : { penalized: true }),
+        geometry: { type: "LineString" as const, coordinates: line },
+        updatedAt: "",
+      },
+      lines: [line],
+      rampOnly,
+    };
+    return { closure, closureEdges };
+  }
+
+  it("closes both directions of a two-way street (same OSM ways)", async () => {
+    const { closure, closureEdges } = await closureFor();
+    const m = fakeMatcher([edge(1, 100), edge(2, 101)], [edge(11, 101), edge(12, 100)]);
+    const r = await closureEdges(closure, m);
+    expect([...r.edges.keys()].sort((a, b) => a - b)).toEqual([1, 2, 11, 12]);
+    expect([...r.edges.values()].every((s) => s.closed && s.speedKph === 0)).toBe(true);
+    expect(m.calls).toEqual(["forward", "reverse"]);
+  });
+
+  it("keeps the other carriageway of a dual carriageway open (different OSM ways)", async () => {
+    const { closure, closureEdges } = await closureFor();
+    const r = await closureEdges(closure, fakeMatcher([edge(1, 100)], [edge(21, 200)]));
+    expect([...r.edges.keys()]).toEqual([1]);
+  });
+
+  it("handles one-way streets (reverse trace doesn't match)", async () => {
+    const { closure, closureEdges } = await closureFor();
+    const r = await closureEdges(closure, fakeMatcher([edge(1, 100)], undefined));
+    expect([...r.edges.keys()]).toEqual([1]);
+    expect(r.applied).toBe(true);
+  });
+
+  it("ramp-only records close only ramp edges and don't count as matched otherwise", async () => {
+    const { closure, closureEdges } = await closureFor(true);
+    const none = await closureEdges(closure, fakeMatcher([edge(1, 100)], undefined));
+    expect(none.edges.size).toBe(0);
+    expect(none.applied).toBe(false);
+    const ramp = await closureEdges(
+      closure,
+      fakeMatcher([edge(1, 100), edge(2, 101, "ramp")], undefined),
+    );
+    expect([...ramp.edges.keys()]).toEqual([2]);
+    expect(ramp.applied).toBe(true);
+  });
+
+  it("soft (penalized) closures slow edges down instead of closing them", async () => {
+    const { closure, closureEdges } = await closureFor(false, false);
+    const { PENALTY_SPEED_KPH } = await import("../src/sources/ndw-closures.ts");
+    const r = await closureEdges(closure, fakeMatcher([edge(1, 100)], undefined));
+    expect(r.edges.get(1)).toMatchObject({ speedKph: PENALTY_SPEED_KPH });
+    expect(r.edges.get(1)?.closed).toBeUndefined();
   });
 });

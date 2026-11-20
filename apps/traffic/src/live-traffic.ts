@@ -5,12 +5,15 @@ import {
   TrafficArchive,
 } from "@openwebmap/valhalla-traffic";
 import type { EdgeSpeed } from "./sources/types.ts";
+import { WriterLock } from "./writer-lock.ts";
 
 export interface LiveTrafficStatus {
   enabled: boolean;
   edgesWithTraffic: number;
   closedEdges: number;
   lastWriteAt?: string;
+  /** Result of the reset when the archive was opened (leftovers of a previous writer). */
+  lastReset?: { at: string; slotsCleared: number; bytesWritten: number };
   error?: string;
 }
 
@@ -22,11 +25,31 @@ export class LiveTrafficWriter {
   private archive: TrafficArchive | undefined;
   private written = new Map<number, bigint>();
   private readonly tarPath: string;
+  private readonly lock: WriterLock | undefined;
   readonly status: LiveTrafficStatus;
 
   constructor(tarPath: string) {
     this.tarPath = tarPath;
     this.status = { enabled: tarPath !== "", edgesWithTraffic: 0, closedEdges: 0 };
+    this.lock = tarPath ? new WriterLock(`${tarPath}.lock`) : undefined;
+  }
+
+  /**
+   * Call once at startup, before any feed is polled: takes the single-writer lock (throws
+   * LockHeldError if another service owns the archive) and immediately resets whatever a
+   * previous, possibly crashed, writer left in the archive. Doing this eagerly matters: if
+   * no feed can be polled after a reboot (no network, Valhalla down), stale closures would
+   * otherwise stay in the router indefinitely.
+   */
+  init(): void {
+    if (!this.status.enabled) return;
+    this.lock?.acquire();
+    this.open();
+  }
+
+  /** Refreshes the lock heartbeat. Call regularly (see WriterLock). */
+  heartbeat(): void {
+    this.lock?.heartbeat();
   }
 
   private open(): TrafficArchive | undefined {
@@ -38,9 +61,13 @@ export class LiveTrafficWriter {
     try {
       this.archive = TrafficArchive.open(this.tarPath, "write");
       // We don't know what a previous (possibly crashed) process left in the archive, so
-      // start from a clean slate. This is the single-writer assumption: one traffic service
-      // per traffic.tar.
-      this.archive.clearAllTiles();
+      // start from a clean slate. Safe because of the single-writer lock.
+      const reset = this.archive.clearAllTiles();
+      this.status.lastReset = {
+        at: new Date().toISOString(),
+        slotsCleared: reset.slotsCleared,
+        bytesWritten: reset.bytesWritten,
+      };
       delete this.status.error;
       this.written.clear();
       return this.archive;
@@ -104,6 +131,7 @@ export class LiveTrafficWriter {
   close(): void {
     this.archive?.close();
     this.archive = undefined;
+    this.lock?.release();
   }
 }
 

@@ -244,12 +244,16 @@ async function applyToRouting(
       lastError = (err as Error).message;
       return;
     }
-    if (!match) return;
-    snapshot.matchedCount++;
+    if (!match) {
+      snapshot.unmatched.push(event.id);
+      return;
+    }
 
     const rampOnly = event.title.endsWith("(Anschlussstelle)");
+    let applied = 0;
     for (const edge of match.edges) {
       if (rampOnly && edge.use !== "ramp" && edge.use !== "turn_channel") continue;
+      applied++;
       const speed: EdgeSpeed = event.blocking
         ? { speedKph: 0, closed: true, origin: event.id }
         : {
@@ -259,6 +263,12 @@ async function applyToRouting(
           };
       snapshot.edgeSpeeds.set(edge.id, speed);
     }
+    // ramp-only records whose match contains no ramp edge did not reach the router
+    if (applied === 0) {
+      snapshot.unmatched.push(event.id);
+      return;
+    }
+    snapshot.matchedCount++;
 
     if (!event.blocking && event.averageSpeedKph) {
       const freeFlowKph = match.edges[0]?.speedLimitKph ?? match.edges[0]?.speedKph;

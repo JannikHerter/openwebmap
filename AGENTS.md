@@ -38,6 +38,8 @@ pnpm test               # Vitest (all workspaces)
 pnpm dev:web            # web app on http://localhost:5173 (needs the gateway on :8080)
 pnpm dev:traffic        # traffic service on :8090 with file watching
 pnpm infra:up           # Valhalla + Photon + gateway in Docker
+pnpm --filter @openwebmap/web test:e2e     # Playwright e2e (needs the running stack)
+pnpm --filter @openwebmap/web screenshot <url> <out.png> [--mobile] [--dark]
 ```
 
 First-time data setup is described in `docs/development.md`.
@@ -59,7 +61,10 @@ First-time data setup is described in `docs/development.md`.
 
 ## Verifying changes
 
-- `pnpm check` must pass.
+- `pnpm check` must pass — run the full command, not only the tests (Biome catches things
+  Vitest doesn't).
+- Web app changes: run the e2e tests (desktop + mobile). In dev builds the map instance is
+  available as `window.__owmMap` for debugging.
 - Traffic service: run it against a local Valhalla (`pnpm infra:up`, then `pnpm dev:traffic`)
   and look at `GET http://localhost:8090/v1/sources` (per-source status, match counts, live
   traffic write stats).
@@ -80,6 +85,10 @@ First-time data setup is described in `docs/development.md`.
 
 - Only write to `traffic.tar` through `TrafficArchive` — the file is memory-mapped by running
   Valhalla processes; its size must never change.
+- **One traffic service per `traffic.tar`.** On startup the writer takes a lock
+  (`traffic.tar.lock`, heartbeat every 30 s) and resets the whole archive. A second instance
+  (e.g. `pnpm dev:traffic` while the Docker `traffic` container runs) refuses to start —
+  stop the other one first. A stale lock is taken over after 90 s.
 - Edge ids (GraphIds) are only valid for one build of the routing graph. After a graph
   rebuild the match cache (`data/traffic/match-cache.sqlite`) must be deleted.
 - Don't hammer public feeds. Respect each source's update interval (see `pollIntervalS`).

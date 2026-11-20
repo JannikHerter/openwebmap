@@ -36,20 +36,46 @@ for (const source of enabled) state.register(source);
 
 const ctx: SourceContext = { userAgent: config.userAgent, matcher, log, now: Date.now };
 
+// Take the writer lock and reset the archive *before* anything else, so leftovers of a
+// crashed previous run are gone even if no feed can be polled right now.
+try {
+  live.init();
+} catch (err) {
+  log(`fatal: ${(err as Error).message}`);
+  process.exit(1);
+}
+if (live.status.lastReset) {
+  const r = live.status.lastReset;
+  log(
+    `live traffic: reset archive (${r.slotsCleared} stale slots, ${r.bytesWritten} bytes written)`,
+  );
+}
+
+/** Expires stale sources and writes the merged speeds into traffic.tar. */
+function syncLiveTraffic() {
+  state.expire(Date.now());
+  const speeds = state.edgeSpeeds();
+  const changed = live.apply(speeds);
+  if (live.status.error) log(`live traffic: ${live.status.error}`);
+  else if (changed)
+    log(
+      `live traffic: ${speeds.size} edges (${live.status.closedEdges} closed), ${changed} changed`,
+    );
+}
+
 let writeTimer: NodeJS.Timeout | undefined;
+/** Debounced sync right after a successful poll. */
 function scheduleLiveWrite() {
   clearTimeout(writeTimer);
-  writeTimer = setTimeout(() => {
-    state.expire(Date.now());
-    const speeds = state.edgeSpeeds();
-    const changed = live.apply(speeds);
-    if (live.status.error) log(`live traffic: ${live.status.error}`);
-    else
-      log(
-        `live traffic: ${speeds.size} edges (${live.status.closedEdges} closed), ${changed} changed`,
-      );
-  }, 2000);
+  writeTimer = setTimeout(syncLiveTraffic, 2000);
 }
+
+// Safety net independent of poll success: during a network outage every poll fails, but
+// expired snapshots (and their closures) must still be removed from the router.
+setInterval(() => {
+  live.heartbeat();
+  syncLiveTraffic();
+}, 30_000).unref();
 
 async function runSource(source: TrafficSource) {
   const started = Date.now();

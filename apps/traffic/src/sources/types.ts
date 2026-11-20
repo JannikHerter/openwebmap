@@ -16,6 +16,8 @@ export interface SourceSnapshot {
   edgeSpeeds: Map<number, EdgeSpeed>;
   itemCount: number;
   matchedCount: number;
+  /** Ids of routing-relevant items that could not be matched (see SourceStatus). */
+  unmatched: string[];
 }
 
 export interface SourceContext {
@@ -27,7 +29,13 @@ export interface SourceContext {
 
 export type SourceInfo = Omit<
   SourceStatus,
-  "lastSuccessAt" | "lastAttemptAt" | "lastError" | "itemCount" | "matchedCount"
+  | "lastSuccessAt"
+  | "lastAttemptAt"
+  | "lastError"
+  | "itemCount"
+  | "matchedCount"
+  | "unmatchedCount"
+  | "unmatchedSample"
 >;
 
 export interface TrafficSource {
@@ -36,7 +44,14 @@ export interface TrafficSource {
 }
 
 export function emptySnapshot(): SourceSnapshot {
-  return { events: [], flow: [], edgeSpeeds: new Map(), itemCount: 0, matchedCount: 0 };
+  return {
+    events: [],
+    flow: [],
+    edgeSpeeds: new Map(),
+    itemCount: 0,
+    matchedCount: 0,
+    unmatched: [],
+  };
 }
 
 /** Runs `fn` over items with a fixed number of parallel workers. */

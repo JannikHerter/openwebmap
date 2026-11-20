@@ -1,0 +1,120 @@
+import { mkdtempSync, rmSync, utimesSync, writeFileSync } from "node:fs";
+import { hostname, tmpdir } from "node:os";
+import { join } from "node:path";
+import { encodeGraphId, encodeTrafficSpeed, TrafficArchive } from "@openwebmap/valhalla-traffic";
+import { buildTar, trafficTile } from "@openwebmap/valhalla-traffic/testing";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { LiveTrafficWriter } from "../src/live-traffic.ts";
+import { emptySnapshot, type TrafficSource } from "../src/sources/types.ts";
+import { TrafficState } from "../src/state.ts";
+import { LockHeldError, WriterLock } from "../src/writer-lock.ts";
+
+const TILE = encodeGraphId({ level: 2, tileId: 753001, id: 0 });
+const EDGE = encodeGraphId({ level: 2, tileId: 753001, id: 7 });
+
+let dir: string;
+let tarPath: string;
+
+beforeEach(() => {
+  dir = mkdtempSync(join(tmpdir(), "owm-live-"));
+  tarPath = join(dir, "traffic.tar");
+  writeFileSync(tarPath, buildTar([["2/000/753/001.gph", trafficTile(TILE, 16)]]));
+});
+afterEach(() => rmSync(dir, { recursive: true, force: true }));
+
+function readEdge() {
+  const a = TrafficArchive.open(tarPath, "read");
+  const v = a.read(EDGE);
+  a.close();
+  return v;
+}
+
+describe("LiveTrafficWriter", () => {
+  it("resets leftovers of a crashed writer at init, before any poll succeeds", () => {
+    // a previous process wrote a closure and died without cleaning up
+    const crashed = TrafficArchive.open(tarPath);
+    crashed.writeRaw(EDGE, encodeTrafficSpeed({ speedKph: 0 }));
+    crashed.close();
+    expect(readEdge()?.closed).toBe(true);
+
+    const writer = new LiveTrafficWriter(tarPath);
+    writer.init(); // no apply() — e.g. no network after a reboot
+    expect(readEdge()?.valid).toBe(false);
+    expect(writer.status.lastReset?.slotsCleared).toBe(1);
+    writer.close();
+  });
+
+  it("removes closures of expired sources from the router (outage: every poll fails)", () => {
+    const source: TrafficSource = {
+      info: {
+        id: "autobahn",
+        name: "test",
+        country: "DE",
+        publisher: "test",
+        license: "test",
+        attribution: "test",
+        homepage: "https://example.org",
+        provides: ["closures"],
+        pollIntervalS: 60,
+      },
+      poll: async () => emptySnapshot(),
+    };
+    const state = new TrafficState();
+    state.register(source);
+    const snapshot = emptySnapshot();
+    snapshot.edgeSpeeds.set(EDGE, { speedKph: 0, closed: true, origin: "x" });
+    const t0 = Date.parse("2026-11-20T08:00:00Z");
+    state.update("autobahn", snapshot, t0);
+
+    const writer = new LiveTrafficWriter(tarPath);
+    writer.init();
+    writer.apply(state.edgeSpeeds());
+    expect(readEdge()?.closed).toBe(true);
+
+    // 10 minutes later, no successful poll since: what the periodic sync does
+    state.expire(t0 + 10 * 60_000);
+    writer.apply(state.edgeSpeeds());
+    expect(readEdge()?.valid).toBe(false);
+    writer.close();
+  });
+});
+
+describe("WriterLock", () => {
+  it("refuses a second writer on the same archive", () => {
+    const first = new LiveTrafficWriter(tarPath);
+    first.init();
+    // a different live process on this host owns it (simulated with our parent process)
+    writeFileSync(
+      `${tarPath}.lock`,
+      JSON.stringify({ pid: process.ppid, host: hostname(), startedAt: "x" }),
+    );
+    const second = new LiveTrafficWriter(tarPath);
+    expect(() => second.init()).toThrow(LockHeldError);
+    first.close();
+  });
+
+  it("takes over stale locks", () => {
+    const lockPath = `${tarPath}.lock`;
+    // heartbeat too old (e.g. crashed container on another host)
+    writeFileSync(lockPath, JSON.stringify({ pid: 1, host: "other-host", startedAt: "x" }));
+    const old = new Date(Date.now() - 10 * 60_000);
+    utimesSync(lockPath, old, old);
+    const lock = new WriterLock(lockPath);
+    expect(() => lock.acquire()).not.toThrow();
+    expect(lock.owner()?.pid).toBe(process.pid);
+    lock.release();
+
+    // fresh heartbeat but the process is gone on this host
+    writeFileSync(
+      lockPath,
+      JSON.stringify({ pid: 2 ** 22 + 12345, host: hostname(), startedAt: "x" }),
+    );
+    expect(() => new WriterLock(lockPath).acquire()).not.toThrow();
+  });
+
+  it("respects a fresh lock from another host (container vs. host PID namespaces)", () => {
+    const lockPath = `${tarPath}.lock`;
+    writeFileSync(lockPath, JSON.stringify({ pid: 1, host: "some-container", startedAt: "x" }));
+    expect(() => new WriterLock(lockPath).acquire()).toThrow(LockHeldError);
+  });
+});

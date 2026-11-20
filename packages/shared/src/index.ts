@@ -43,6 +43,11 @@ export interface TrafficEvent {
   active: boolean;
   /** Event fully blocks the road and is applied as a closure in routing. */
   blocking: boolean;
+  /**
+   * Closure we don't fully trust (e.g. multi-year municipal records): routing avoids the
+   * road with a heavy penalty instead of making it impassable.
+   */
+  penalized?: boolean;
   averageSpeedKph?: number;
   delayMinutes?: number;
   maxSpeedKph?: number;
@@ -83,6 +88,13 @@ export interface SourceStatus {
   itemCount: number;
   /** Items that could be matched to the road network (and are used for routing). */
   matchedCount: number;
+  /**
+   * Routing-relevant items (closures, jams) that could not be placed on the road network —
+   * e.g. the road is already closed in OSM (access=no) or the feed geometry is off the road.
+   */
+  unmatchedCount?: number;
+  /** Up to 20 ids of unmatched items, for debugging. */
+  unmatchedSample?: string[];
 }
 
 export interface FeatureCollection<G, P> {

@@ -105,23 +105,47 @@ export class TrafficArchive {
   /**
    * Resets every speed slot of every tile to "no live data". Used on startup: if the previous
    * writer crashed, its speeds and closures would otherwise stay in the router forever.
-   * Returns the number of slots reset.
+   *
+   * Chunks are read first and only written if they contain data, so a clean archive is not
+   * rewritten (the file is mmap'ed MAP_SHARED by Valhalla; rewriting ~600 MB would dirty
+   * every page for nothing).
    */
-  clearAllTiles(): number {
-    const zeros = Buffer.alloc(1 << 20);
-    let slots = 0;
+  clearAllTiles(): { slotsScanned: number; slotsCleared: number; bytesWritten: number } {
+    const CHUNK = 1 << 20; // multiple of SPEED_BYTES
+    const zeros = Buffer.alloc(CHUNK);
+    const buf = Buffer.alloc(CHUNK);
+    let slotsScanned = 0;
+    let slotsCleared = 0;
+    let bytesWritten = 0;
     for (const tile of this.tiles.values()) {
       let offset = tile.offset + HEADER_BYTES;
       let remaining = tile.edgeCount * SPEED_BYTES;
+      slotsScanned += tile.edgeCount;
       while (remaining > 0) {
-        const n = Math.min(remaining, zeros.length);
-        writeSync(this.fd, zeros, 0, n, offset);
+        const n = Math.min(remaining, CHUNK);
+        const read = readSync(this.fd, buf, 0, n, offset);
+        const chunk = buf.subarray(0, read);
+        if (!chunk.equals(zeros.subarray(0, read))) {
+          for (let i = 0; i + SPEED_BYTES <= read; i += SPEED_BYTES) {
+            if (chunk.readBigUInt64LE(i) !== NO_TRAFFIC) slotsCleared++;
+          }
+          writeSync(this.fd, zeros, 0, read, offset);
+          bytesWritten += read;
+        }
         offset += n;
         remaining -= n;
       }
-      slots += tile.edgeCount;
     }
-    return slots;
+    return { slotsScanned, slotsCleared, bytesWritten };
+  }
+
+  /** `last_update` (seconds since epoch) from the on-disk header of the tile of an edge. */
+  lastUpdate(edgeId: number): number | undefined {
+    const tile = this.tileFor(edgeId);
+    if (!tile) return undefined;
+    const buf = Buffer.alloc(8);
+    readSync(this.fd, buf, 0, 8, tile.offset + 8);
+    return Number(buf.readBigUInt64LE(0));
   }
 
   close(): void {

@@ -67,12 +67,31 @@ the raw speed we scale Valhalla's own edge speed by `reference / current`.
 |---|---|
 | Endpoint | `https://opendata.ndw.nu/tijdelijke_verkeersmaatregelen_afsluitingen.xml.gz` |
 | Format | DATEX II **v3** `SituationPublication` |
-| Content | Road/carriageway/lane closures from Rijkswaterstaat, provinces and municipalities (~700 records) |
+| Content | Road/carriageway/lane closures from Rijkswaterstaat, provinces and municipalities (~730 records) |
 | Locations | GML LineString `posList` ("lat lon lat lon …") |
-| Validity | `overallStartTime` / `overallEndTime` + optional `validPeriod`s |
+| Validity | `overallStartTime` / `overallEndTime` + optional `validPeriod`s; `validityStatus=suspended` = inactive |
+| Refresh | File regenerated every few minutes; we poll every 5 min |
+| Licence | NDW open data, free reuse with attribution ([terms](https://docs.ndw.nu/algemeen/data-gebruiksvoorwaarden)) |
 
-`carriagewayClosures` and `roadClosed` block routing while valid; `laneClosures` are shown as
-roadworks only. Records on `entrySlipRoad`/`exitSlipRoad` only close ramp edges.
+Rules:
+- Only `complianceOption=mandatory` `carriagewayClosures` / `roadClosed` affect routing.
+  `laneClosures` are shown as roadworks; advisory records (e.g. `ReroutingManagement`) are
+  shown or ignored, never applied.
+- **Trust levels.** Rijkswaterstaat records (incl. open-ended incident closures) and other
+  records shorter than a year are **hard** closures. Municipal records lasting ≥ 1 year (or
+  open-ended), and `publicEvent` records lasting ≥ 7 days, are **soft**: edges get 5 km/h, so
+  routing avoids them but addresses stay reachable. Reason: spot checks (2026-11-20) found
+  e.g. *Raadhuisplein, Drimmelen — publicEvent until 2040* and *Rijksweg, Beesel (secondary
+  through-road) — publicEvent until 2029*: recurring markets/events entered as one permanent
+  record. (Long-term RWS records such as the Afsluitdijk works only close ramps; measured
+  NDW speeds on the A7 itself confirmed it is open.)
+- **Both directions.** Matching yields edges in the `posList` direction only; the reversed
+  line is matched too and closed when it lies on the same OSM ways (two-way street). On dual
+  carriageways the reverse snaps to other ways and is ignored.
+- Records on `entrySlipRoad`/`exitSlipRoad` only close ramp edges.
+
+Idea, not built: veto a closure when NDW loop detectors (real vehicle counts, not
+reconstituted travel times) measure free-flowing traffic on the same edges.
 
 ## How locations are mapped onto OSM
 
@@ -85,6 +104,14 @@ roadworks only. Records on `entrySlipRoad`/`exitSlipRoad` only close ramp edges.
 
 Map-matching results are cached in `data/traffic/match-cache.sqlite` keyed by the input
 geometry. **Delete the cache after rebuilding the routing graph** (edge ids change).
+
+## Observability
+
+`/v1/sources` reports per source `matchedCount`, `unmatchedCount` and `unmatchedSample`
+(event ids of closures/jams that could not be placed on the network). Typical reasons:
+- the road is **already closed in OSM** (`access=no`): e.g. the A565 Nordbrücke in Bonn and the
+  A23 near Heide (checked 2026-11-20). Routing already avoids them; nothing to do.
+- the feed geometry runs off the road, or a ramp record matches no ramp edge.
 
 ## Verifying
 

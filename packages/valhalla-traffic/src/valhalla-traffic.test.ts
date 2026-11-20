@@ -13,6 +13,7 @@ import {
   tileKeyFromPath,
   tileKeyOf,
 } from "./index.ts";
+import { buildTar, trafficTile } from "./testing.ts";
 
 describe("GraphId", () => {
   it("round-trips level, tile and id", () => {
@@ -72,43 +73,6 @@ describe("TrafficSpeed", () => {
 
 // --- TrafficArchive -----------------------------------------------------------------------
 
-function tarHeader(name: string, size: number): Buffer {
-  const h = Buffer.alloc(512);
-  h.write(name, 0, "utf8");
-  h.write("0000644\0", 100);
-  h.write("0000000\0", 108);
-  h.write("0000000\0", 116);
-  h.write(`${size.toString(8).padStart(11, "0")}\0`, 124);
-  h.write("00000000000\0", 136);
-  h.write("        ", 148); // checksum placeholder
-  h.write("0", 156);
-  h.write("ustar\0", 257);
-  h.write("00", 263);
-  let sum = 0;
-  for (const b of h) sum += b;
-  h.write(`${sum.toString(8).padStart(6, "0")}\0 `, 148);
-  return h;
-}
-
-function trafficTile(tileId: number, edgeCount: number): Buffer {
-  const buf = Buffer.alloc(32 + edgeCount * 8);
-  buf.writeBigUInt64LE(BigInt(tileId), 0);
-  buf.writeUInt32LE(edgeCount, 16);
-  buf.writeUInt32LE(3, 20);
-  return buf;
-}
-
-function buildTar(entries: Array<[string, Buffer]>): Buffer {
-  const parts: Buffer[] = [];
-  for (const [name, data] of entries) {
-    parts.push(tarHeader(name, data.length), data);
-    const pad = (512 - (data.length % 512)) % 512;
-    parts.push(Buffer.alloc(pad));
-  }
-  parts.push(Buffer.alloc(1024));
-  return Buffer.concat(parts);
-}
-
 describe("TrafficArchive", () => {
   let dir: string | undefined;
   afterEach(() => {
@@ -146,16 +110,28 @@ describe("TrafficArchive", () => {
     const other = encodeGraphId({ level: 0, tileId: 3015, id: 4 });
     archive.writeRaw(other, encodeTrafficSpeed({ speedKph: 0 }));
     expect(archive.read(other)?.closed).toBe(true);
-    expect(archive.clearAllTiles()).toBe(105);
+    const cleared = archive.clearAllTiles();
+    expect(cleared.slotsScanned).toBe(105);
+    expect(cleared.slotsCleared).toBe(1);
+    expect(cleared.bytesWritten).toBe(5 * 8); // only the one dirty chunk (tile B's slots)
     expect(archive.read(other)?.valid).toBe(false);
-    // headers are untouched
-    expect(archive.tileFor(other)?.edgeCount).toBe(5);
+    // a clean archive is scanned but not written
+    expect(archive.clearAllTiles()).toEqual({
+      slotsScanned: 105,
+      slotsCleared: 0,
+      bytesWritten: 0,
+    });
     archive.close();
 
-    // file size never changes and the neighbouring slots stay untouched
+    // file size never changes and the headers on disk survive the reset
     const after = readFileSync(path);
     expect(after.length).toBe(tar.length);
     const reopened = TrafficArchive.open(path, "read");
+    expect(reopened.tileCount).toBe(2);
+    expect(reopened.tileFor(edge)?.edgeCount).toBe(100);
+    expect(reopened.tileFor(other)?.edgeCount).toBe(5);
+    expect(reopened.tileFor(edge)?.version).toBe(3);
+    expect(reopened.lastUpdate(edge)).toBe(1_700_000_000);
     expect(reopened.read(edge)?.valid).toBe(false);
     reopened.close();
   });
