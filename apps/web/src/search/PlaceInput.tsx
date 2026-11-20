@@ -177,7 +177,11 @@ export function PlaceInput({
         {trailing}
       </div>
       {open ? (
-        <div className="place-results" id={listId} role="listbox">
+        <div
+          className={`place-results${options.length === 0 ? " inline" : ""}`}
+          id={listId}
+          role="listbox"
+        >
           {options.map((place, i) => (
             <div
               key={place.id}

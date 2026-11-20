@@ -34,7 +34,7 @@ export function DirectionsPanel() {
   const [recent] = useStored<Place[]>("recent", []);
   const suggestions = useMemo(() => [...saved, ...recent].slice(0, 6), [saved, recent]);
   const route = routes[selectedRoute];
-  const incidents = useRouteIncidents(route);
+  const { onRoute: incidents, avoided } = useRouteIncidents(route);
   const arrival = route ? new Date(Date.now() + route.timeS * 1000) : undefined;
 
   return (
@@ -198,6 +198,17 @@ export function DirectionsPanel() {
             </button>
           </div>
           {selectedRoute === 0 ? <TrafficSummary route={route} /> : null}
+          {selectedRoute === 0 && avoided.length ? (
+            <ul className="avoided-closures">
+              {avoided.slice(0, 3).map((e) => (
+                <li key={e.id}>
+                  <Icon name="warning" size={16} />{" "}
+                  {t("avoidsClosure", { road: e.road ?? e.title.split("|")[0]?.trim() ?? "" })}
+                  {e.direction ? <span className="muted"> · {e.direction}</span> : null}
+                </li>
+              ))}
+            </ul>
+          ) : null}
           {incidents.length ? (
             <details className="route-incidents">
               <summary>

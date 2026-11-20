@@ -168,6 +168,7 @@ function eventPopup(p: Omit<TrafficEvent, "geometry" | "description"> & { descri
   if (p.maxSpeedKph) facts.append(el("span", "chip", t("maxSpeed", { speed: p.maxSpeedKph })));
   root.append(facts);
   if (p.blocking) root.append(el("div", "blocking", t("blocksRoute")));
+  else if (p.penalized) root.append(el("div", "muted", t("penalizedRoute")));
   let lines: string[] = [];
   try {
     lines = JSON.parse(p.description) as string[];
@@ -241,7 +242,7 @@ export function TrafficLayer({ visible }: { visible: boolean }) {
       try {
         const [flow, events] = await Promise.all([
           fetchFlow(bbox, map.getZoom(), controller.signal),
-          fetchEvents(bbox, controller.signal),
+          fetchEvents(bbox, controller.signal, map.getZoom()),
         ]);
         (map.getSource(FLOW_SOURCE) as GeoJSONSource | undefined)?.setData(flow as never);
         (map.getSource(EVENTS_SOURCE) as GeoJSONSource | undefined)?.setData(events as never);
@@ -256,7 +257,9 @@ export function TrafficLayer({ visible }: { visible: boolean }) {
       clearTimeout(timer);
       timer = setTimeout(() => void refresh(), 300);
     };
-    void refresh();
+    // debounced first load: when a shared link fits the map to a route right after load, we
+    // fetch for the fitted view instead of the whole default view
+    schedule();
     const interval = setInterval(() => void refresh(), REFRESH_MS);
     map.on("moveend", schedule);
 

@@ -11,6 +11,11 @@ import { CATEGORIES } from "./categories.ts";
 import { Icon } from "./Icon.tsx";
 
 const HIGHLIGHT_SOURCE = "owm-category";
+/**
+ * Protomaps only puts most shops/restaurants/cafés into the zoom-15 tiles (the most detailed
+ * level of the basemap), so the list needs the map at zoom ≥ 15.
+ */
+const POI_DETAIL_ZOOM = 15;
 
 /**
  * "Restaurants nearby" etc. Uses the POIs that are already in the basemap tiles of the
@@ -21,6 +26,7 @@ export function CategoryPanel({ category }: { category: CategoryId }) {
   const dispatch = useDispatch();
   const def = CATEGORIES.find((c) => c.id === category);
   const [places, setPlaces] = useState<Array<Place & { distance: number }>>([]);
+  const [tooFar, setTooFar] = useState(false);
 
   useEffect(() => {
     if (!map || !def) return;
@@ -70,6 +76,7 @@ export function CategoryPanel({ category }: { category: CategoryId }) {
       found.sort((a, b) => a.distance - b.distance);
       const top = found.slice(0, 50);
       setPlaces(top);
+      setTooFar(map.getZoom() < POI_DETAIL_ZOOM - 0.5);
       (map.getSource(HIGHLIGHT_SOURCE) as GeoJSONSource).setData({
         type: "FeatureCollection",
         features: top.map((p) => ({
@@ -79,7 +86,7 @@ export function CategoryPanel({ category }: { category: CategoryId }) {
         })),
       });
     };
-    if (map.getZoom() < 13) map.easeTo({ zoom: 14, duration: 500 });
+    if (map.getZoom() < POI_DETAIL_ZOOM) map.easeTo({ zoom: POI_DETAIL_ZOOM, duration: 500 });
     update();
     map.on("moveend", update);
     map.on("idle", update);
@@ -97,7 +104,9 @@ export function CategoryPanel({ category }: { category: CategoryId }) {
       <h2>
         <Icon name={def.icon} /> {t(def.label)} · {t("nearby")}
       </h2>
-      {places.length === 0 ? <p className="muted">{t("noneInView")}</p> : null}
+      {places.length === 0 ? (
+        <p className="muted">{tooFar ? t("zoomInForPlaces") : t("noneInView")}</p>
+      ) : null}
       <ul className="place-list">
         {places.map((p) => (
           <li key={p.id}>

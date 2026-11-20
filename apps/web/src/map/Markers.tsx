@@ -2,6 +2,7 @@ import * as maplibregl from "maplibre-gl";
 import { useEffect, useRef } from "react";
 import type { LngLat } from "../lib/geo.ts";
 import { useAppState, useDispatch } from "../state.tsx";
+import { mapPadding } from "../ui/layout.ts";
 import { placeAt } from "./MapInteractions.tsx";
 import { useMap } from "./MapView.tsx";
 
@@ -32,10 +33,7 @@ export function Markers() {
       .addTo(map);
     if (lastFlown.current !== place.id) {
       lastFlown.current = place.id;
-      const sidebar = window.innerWidth >= 768;
-      const padding = sidebar
-        ? { top: 40, bottom: 40, left: 420, right: 40 }
-        : { top: 40, bottom: Math.round(window.innerHeight * 0.5), left: 20, right: 20 };
+      const padding = mapPadding(40);
       if (place.bbox && place.bbox[2] - place.bbox[0] > 0.01) {
         map.fitBounds(
           [

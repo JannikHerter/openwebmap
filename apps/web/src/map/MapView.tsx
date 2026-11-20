@@ -68,6 +68,8 @@ export function MapView({ children }: { children?: ReactNode }) {
     });
     instance.addControl(new maplibregl.ScaleControl({ unit: "metric" }), "bottom-left");
     instance.once("load", () => setMap(instance));
+    // debugging/e2e aid in development only
+    if (import.meta.env.DEV) (window as unknown as { __owmMap?: MapLibreMap }).__owmMap = instance;
 
     const media = window.matchMedia?.("(prefers-color-scheme: dark)");
     const onScheme = () => {
@@ -89,7 +91,9 @@ export function MapView({ children }: { children?: ReactNode }) {
   return (
     <MapContext.Provider value={map}>
       <div ref={container} className="map" />
-      {map ? children : null}
+      {/* Children render immediately (search works before the style has loaded); map-dependent
+          components get null from useMap() until then and must handle it. */}
+      {children}
     </MapContext.Provider>
   );
 }

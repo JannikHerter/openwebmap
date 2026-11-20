@@ -1,0 +1,67 @@
+import type { PaddingOptions } from "maplibre-gl";
+import { useEffect } from "react";
+
+/** Same breakpoint as the CSS (sidebar ≥ 768 px, bottom sheet below). */
+export const isMobile = () => window.innerWidth < 768;
+
+function panelRect(): DOMRect | undefined {
+  const el = document.querySelector<HTMLElement>(".panel");
+  if (!el) return undefined;
+  const rect = el.getBoundingClientRect();
+  return rect.width > 0 && rect.height > 0 ? rect : undefined;
+}
+
+/**
+ * Map padding that keeps content clear of the UI that covers the map: the sidebar on
+ * desktop, the bottom sheet (and the search bar above it) on mobile. Measured from the DOM,
+ * so it is right whatever size the sheet currently has.
+ */
+export function mapPadding(extra = 40): PaddingOptions {
+  const rect = panelRect();
+  const vh = window.innerHeight;
+  if (!isMobile()) {
+    return { top: extra, bottom: extra, right: extra + 50, left: (rect ? rect.right : 0) + extra };
+  }
+  if (!rect) return { top: 80, bottom: extra, left: 24, right: 24 };
+  // home view: the panel is the search bar at the top
+  const atTop = rect.top < vh / 3 && rect.bottom < vh / 2;
+  if (atTop) return { top: rect.bottom + 16, bottom: extra, left: 24, right: 24 };
+  return { top: 80, bottom: Math.max(extra, vh - rect.top + 16), left: 24, right: 60 };
+}
+
+/**
+ * Publishes the height of the mobile bottom sheet as the CSS variable `--sheet-h` (so the map
+ * controls can sit above it) and calls `onChange` when the sheet changes size.
+ */
+export function useSheetHeight(onChange?: () => void): void {
+  useEffect(() => {
+    const root = document.documentElement;
+    let observed: HTMLElement | null = null;
+    const update = () => {
+      const rect = panelRect();
+      const vh = window.innerHeight;
+      const sheet = isMobile() && rect && rect.top > vh / 3 ? vh - rect.top : 0;
+      root.style.setProperty("--sheet-h", `${Math.round(sheet)}px`);
+      onChange?.();
+    };
+    const resize = new ResizeObserver(update);
+    // the panel element is replaced when the view changes, so re-attach on DOM changes
+    const attach = () => {
+      const el = document.querySelector<HTMLElement>(".panel");
+      if (el === observed) return;
+      if (observed) resize.unobserve(observed);
+      observed = el;
+      if (el) resize.observe(el);
+      update();
+    };
+    const mutations = new MutationObserver(attach);
+    mutations.observe(document.body, { childList: true, subtree: true });
+    window.addEventListener("resize", update);
+    attach();
+    return () => {
+      mutations.disconnect();
+      resize.disconnect();
+      window.removeEventListener("resize", update);
+    };
+  }, [onChange]);
+}

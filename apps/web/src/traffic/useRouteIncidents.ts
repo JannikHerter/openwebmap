@@ -30,28 +30,48 @@ export function eventOnRoute(event: Pick<TrafficEvent, "geometry">, route: LngLa
   return angleDiff(eventBearing, routeBearing) < 60;
 }
 
-/** Active traffic events along the given route. */
-export function useRouteIncidents(route: Route | undefined): TrafficEvent[] {
-  const [events, setEvents] = useState<TrafficEvent[]>([]);
+export interface RouteIncidents {
+  /** Active events on the route itself (jams, accidents, penalized closures, ...). */
+  onRoute: TrafficEvent[];
+  /** Closures the route without live traffic would have used and this route avoids. */
+  avoided: TrafficEvent[];
+}
+
+/** Active traffic events along the given route, and the closures it avoids. */
+export function useRouteIncidents(route: Route | undefined): RouteIncidents {
+  const [result, setResult] = useState<RouteIncidents>({ onRoute: [], avoided: [] });
 
   useEffect(() => {
-    setEvents([]);
+    setResult({ onRoute: [], avoided: [] });
     if (!route) return;
     const controller = new AbortController();
-    const [w, s, e, n] = bboxOf(route.shape);
+    const shapes = route.baselineShape ? [route.shape, route.baselineShape] : [route.shape];
+    const boxes = shapes.map(bboxOf);
+    const w = Math.min(...boxes.map((b) => b[0]));
+    const s = Math.min(...boxes.map((b) => b[1]));
+    const e = Math.max(...boxes.map((b) => b[2]));
+    const n = Math.max(...boxes.map((b) => b[3]));
     fetchEvents([w - 0.01, s - 0.01, e + 0.01, n + 0.01], controller.signal)
       .then((data) => {
-        const found: TrafficEvent[] = [];
+        const onRoute: TrafficEvent[] = [];
+        const avoided: TrafficEvent[] = [];
         for (const f of data.features) {
           const event = { ...f.properties, geometry: f.geometry } as TrafficEvent;
           if (!event.active || event.kind === "roadworks") continue;
-          if (eventOnRoute(event, route.shape)) found.push(event);
+          if (eventOnRoute(event, route.shape)) onRoute.push(event);
+          else if (
+            event.blocking &&
+            route.baselineShape &&
+            eventOnRoute(event, route.baselineShape)
+          ) {
+            avoided.push(event);
+          }
         }
-        setEvents(found);
+        setResult({ onRoute, avoided });
       })
       .catch(() => {});
     return () => controller.abort();
   }, [route]);
 
-  return events;
+  return result;
 }

@@ -166,10 +166,11 @@ export function App() {
         <MapInteractions />
         <MapControls />
         {view === "navigating" ? <Navigation /> : null}
+        {/* inside MapView so panels can use the map (search bias, nearby categories) */}
+        <Panel />
+        <RouteController />
+        <UrlSync />
       </MapView>
-      <Panel />
-      <RouteController />
-      <UrlSync />
     </div>
   );
 }

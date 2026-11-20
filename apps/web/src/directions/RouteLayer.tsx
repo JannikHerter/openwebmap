@@ -1,10 +1,11 @@
 import type * as maplibregl from "maplibre-gl";
 import type { GeoJSONSource, MapLayerMouseEvent } from "maplibre-gl";
-import { useEffect, useRef } from "react";
+import { useCallback, useEffect, useRef } from "react";
 import { bboxOf } from "../lib/geo.ts";
 import { useMap } from "../map/MapView.tsx";
 import { LABELS_START_LAYER } from "../map/style.ts";
 import { useAppState, useDispatch } from "../state.tsx";
+import { mapPadding, useSheetHeight } from "../ui/layout.ts";
 
 const SOURCE = "owm-routes";
 
@@ -67,6 +68,25 @@ export function RouteLayer() {
   const { routes, selectedRoute, view } = useAppState();
   const dispatch = useDispatch();
   const fittedFor = useRef<string | undefined>(undefined);
+  const fittedBounds = useRef<[number, number, number, number] | undefined>(undefined);
+  const viewRef = useRef(view);
+  viewRef.current = view;
+
+  /** Fits the map to the current routes, keeping them clear of the panel / bottom sheet. */
+  const fit = useCallback(
+    (duration: number) => {
+      const b = fittedBounds.current;
+      if (!map || !b) return;
+      map.fitBounds(
+        [
+          [b[0], b[1]],
+          [b[2], b[3]],
+        ],
+        { padding: mapPadding(40), duration },
+      );
+    },
+    [map],
+  );
 
   useEffect(() => {
     if (!map) return;
@@ -125,23 +145,25 @@ export function RouteLayer() {
             Math.max(acc[3], n),
           ];
         }, bboxOf(first.shape));
-        const sidebar = window.innerWidth >= 768;
-        map.fitBounds(
-          [
-            [bounds[0], bounds[1]],
-            [bounds[2], bounds[3]],
-          ],
-          {
-            padding: sidebar
-              ? { top: 60, bottom: 60, left: 440, right: 60 }
-              : { top: 40, bottom: Math.round(window.innerHeight * 0.45), left: 30, right: 30 },
-            duration: 600,
-          },
-        );
+        fittedBounds.current = bounds;
+        fit(600);
       }
     }
-    if (!visible) fittedFor.current = undefined;
-  }, [map, routes, selectedRoute, view]);
+    if (!visible) {
+      fittedFor.current = undefined;
+      fittedBounds.current = undefined;
+    }
+  }, [map, routes, selectedRoute, view, fit]);
+
+  // Refit when the sidebar/bottom sheet changes size (e.g. route list appears, sheet collapsed)
+  const refitTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const onSheetChange = useCallback(() => {
+    clearTimeout(refitTimer.current);
+    refitTimer.current = setTimeout(() => {
+      if (viewRef.current === "directions") fit(300);
+    }, 150);
+  }, [fit]);
+  useSheetHeight(onSheetChange);
 
   return null;
 }

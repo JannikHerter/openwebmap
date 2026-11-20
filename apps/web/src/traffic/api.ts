@@ -20,8 +20,12 @@ export async function fetchFlow(
 export async function fetchEvents(
   bbox?: [number, number, number, number],
   signal?: AbortSignal,
+  zoom?: number,
 ): Promise<EventsResponse> {
-  const query = bbox ? `?bbox=${bbox.map((n) => n.toFixed(4)).join(",")}` : "";
+  const params = new URLSearchParams();
+  if (bbox) params.set("bbox", bbox.map((n) => n.toFixed(4)).join(","));
+  if (zoom !== undefined) params.set("zoom", String(Math.floor(zoom)));
+  const query = params.size ? `?${params}` : "";
   const res = await fetch(`${BASE}/events${query}`, { ...(signal ? { signal } : {}) });
   if (!res.ok) throw new Error(`traffic events: HTTP ${res.status}`);
   return (await res.json()) as EventsResponse;

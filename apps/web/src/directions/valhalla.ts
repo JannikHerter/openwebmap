@@ -31,6 +31,8 @@ export interface Route {
   timeS: number;
   /** Duration without live traffic, if it could be computed. */
   baselineTimeS?: number;
+  /** Shape of the best route *without* live traffic (to tell which closures we avoid). */
+  baselineShape?: LngLat[];
   hasToll: boolean;
   hasHighway: boolean;
   hasFerry: boolean;
@@ -211,6 +213,66 @@ export async function fetchRoutes(
   if (first && baseline?.trip) {
     // Baseline route may differ; we only compare total times of the best routes.
     first.baselineTimeS = baseline.trip.summary.time;
+    first.baselineShape = toRoute(baseline.trip, "baseline").shape;
   }
+  // Better "via" labels from the actual roads (best effort, falls back to maneuver names)
+  await Promise.all(
+    routes.map(async (route, i) => {
+      const trip = trips[i];
+      if (!trip || trip.legs.length !== 1 || !trip.legs[0]) return;
+      try {
+        const via = await roadsAlong(trip.legs[0].shape, mode, signal);
+        if (via.length) route.via = via;
+      } catch {
+        // keep maneuver-based labels
+      }
+    }),
+  );
   return routes;
+}
+
+const REF = /^(A|B|E|N|L|K|S|St|R|M) ?\d+[a-z]?$/;
+
+/** Picks the most important roads for a "via …" label from per-road lengths. */
+export function pickVia(lengthByName: Map<string, number>, total: number): string[] {
+  const entries = [...lengthByName.entries()].sort((a, b) => b[1] - a[1]);
+  // European route numbers (E 35) duplicate the national ref (A 3) — use them only if alone
+  const national = entries.filter(([name]) => !/^E ?\d/.test(name));
+  const pool = national.length ? national : entries;
+  return pool
+    .filter(([, len], i) => i === 0 || len >= total * 0.1)
+    .slice(0, 2)
+    .map(([name]) => (REF.test(name) ? name.replace(" ", "") : name));
+}
+
+/**
+ * Lengths of the named roads along a route shape (edge-walk over the exact Valhalla shape).
+ * Maneuver street names are not enough: Valhalla folds long "stay on" stretches into one
+ * maneuver named after the street where it begins (e.g. "K 4" for 26 km of A 57).
+ */
+async function roadsAlong(encodedShape: string, mode: TravelMode, signal?: AbortSignal) {
+  const res = await fetch("/api/route/trace_attributes", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({
+      encoded_polyline: encodedShape,
+      shape_match: "edge_walk",
+      costing: mode,
+      filters: { attributes: ["edge.names", "edge.length"], action: "include" },
+    }),
+    ...(signal ? { signal } : {}),
+  });
+  if (!res.ok) return [];
+  const data = (await res.json()) as { edges?: Array<{ names?: string[]; length?: number }> };
+  const byName = new Map<string, number>();
+  let total = 0;
+  for (const e of data.edges ?? []) {
+    const len = e.length ?? 0;
+    total += len;
+    // prefer the road number (A 57) over a street name when an edge has both
+    const names = e.names ?? [];
+    const name = names.find((n) => REF.test(n)) ?? names[0];
+    if (name) byName.set(name, (byName.get(name) ?? 0) + len);
+  }
+  return pickVia(byName, total);
 }
