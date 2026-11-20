@@ -1,0 +1,76 @@
+#!/usr/bin/env bash
+# Downloads the public transport timetables (GTFS) listed in scripts/data/transit-feeds.sh
+# into data/transit/feeds/<id>.gtfs.zip. Then run scripts/data/import-transit.sh.
+#
+#   scripts/data/download-transit.sh          all feeds
+#   scripts/data/download-transit.sh nl lu    only these feeds
+#
+# Feeds are only downloaded again when the server has a newer file (If-Modified-Since),
+# so running this daily is cheap. ~880 MB for DE + NL + LU (DELFI alone is ~590 MB).
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
+OUT="$ROOT/data/transit/feeds"
+source "$ROOT/scripts/data/transit-feeds.sh"
+mkdir -p "$OUT"
+UA="OpenWebMap-data-scripts"
+
+# data.public.lu: the dataset API lists resources newest first
+resolve_url() {
+  local url=$1
+  if [[ $url == data.public.lu:* ]]; then
+    curl -fsS --retry 3 -A "$UA" "https://data.public.lu/api/1/datasets/${url#data.public.lu:}/" |
+      python3 -I -c '
+import json, sys
+res = [r for r in json.load(sys.stdin)["resources"] if r.get("format", "").lower() in ("zip", "gtfs") or r["url"].endswith(".zip")]
+res.sort(key=lambda r: r.get("last_modified") or r.get("created_at") or "", reverse=True)
+print(res[0]["url"])'
+  else
+    echo "$url"
+  fi
+}
+
+# a GTFS zip must at least contain these
+valid_gtfs() {
+  python3 -I -c '
+import sys, zipfile
+names = set(zipfile.ZipFile(sys.argv[1]).namelist())
+missing = {"stops.txt", "routes.txt", "trips.txt", "stop_times.txt"} - names
+sys.exit(f"missing {sorted(missing)}" if missing else 0)' "$1"
+}
+
+failed=0
+for line in "${TRANSIT_FEEDS[@]}"; do
+  IFS='|' read -r id url licence publisher <<<"$line"
+  if [[ $# -gt 0 && " $* " != *" $id "* ]]; then continue; fi
+  file="$OUT/$id.gtfs.zip"
+  echo "==> $id: $publisher ($licence)"
+  if ! real="$(resolve_url "$url")"; then
+    echo "    could not resolve $url" >&2
+    failed=1
+    continue
+  fi
+  args=(-fsSL --retry 3 --retry-delay 10 -A "$UA" -o "$file.part" --remote-time)
+  [[ -s "$file" && "${FORCE:-0}" != 1 ]] && args+=(-z "$file")
+  if ! curl "${args[@]}" -w '    HTTP %{http_code}, %{size_download} bytes\n' "$real"; then
+    echo "    download failed (an older file is kept)" >&2
+    rm -f "$file.part"
+    failed=1
+    continue
+  fi
+  if [[ ! -s "$file.part" ]]; then
+    echo "    not modified since $(date -r "$file" +%F), kept"
+    rm -f "$file.part"
+    continue
+  fi
+  if ! err="$(valid_gtfs "$file.part" 2>&1)"; then
+    echo "    not a valid GTFS feed ($err) — keeping the old file" >&2
+    rm -f "$file.part"
+    failed=1
+    continue
+  fi
+  mv "$file.part" "$file"
+  echo "$real" >"$OUT/$id.source"
+done
+ls -la "$OUT"
+exit $failed

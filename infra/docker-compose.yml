@@ -8,6 +8,7 @@
 #   8002  Valhalla (direct, for debugging)
 #   2322  Photon   (direct, for debugging)
 #   8090  traffic  (direct, for debugging)
+#   8095  MOTIS    (public transport, direct, for debugging)
 
 name: openwebmap
 
@@ -93,6 +94,18 @@ services:
     restart: unless-stopped
     profiles: ["apps"]
 
+  # Public transport routing. Data: scripts/data/download-transit.sh + import-transit.sh
+  # (docs/data-sources/transit.md). Reads data/transit/live, which import-transit.sh swaps.
+  motis:
+    image: ghcr.io/motis-project/motis:2.11.4
+    user: "${UID:-1000}:${GID:-1000}"
+    command: ["/motis", "server", "-d", "/transit/live"]
+    volumes:
+      - ../data/transit:/transit:ro
+    ports:
+      - "127.0.0.1:8095:8080"
+    restart: unless-stopped
+
   gateway:
     image: caddy:2.10
     environment:
@@ -101,6 +114,8 @@ services:
       TRAFFIC_UPSTREAM: "${TRAFFIC_UPSTREAM:-host.docker.internal:8090}"
       # Same for the places service (`pnpm dev:places`); production: PLACES_UPSTREAM=places:8091
       PLACES_UPSTREAM: "${PLACES_UPSTREAM:-host.docker.internal:8091}"
+      # Public transport (MOTIS container)
+      TRANSIT_UPSTREAM: "${TRANSIT_UPSTREAM:-motis:8080}"
     extra_hosts:
       - "host.docker.internal:host-gateway"
     volumes:

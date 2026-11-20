@@ -47,6 +47,20 @@
 		reverse_proxy {$PLACES_UPSTREAM}
 	}
 
+	# Public transport routing (MOTIS 2). Only what the app uses — not MOTIS' own web UI,
+	# /api/debug/*, one-to-all (isochrones over the whole network) or the GTFS-RT export.
+	# Costs are bounded by the `limits` in data/transit/live/config.yml
+	# (scripts/data/import-transit.sh).
+	#   v6/plan        itineraries          v6/stoptimes   departures at a stop
+	#   v6/trip        one trip's stops     v6/map/stops   stops in a map section
+	@transit path /api/transit/v6/plan /api/transit/v6/stoptimes /api/transit/v6/trip /api/transit/v6/map/stops /api/transit/v1/health
+	handle @transit {
+		uri replace /api/transit/ /api/ 1
+		reverse_proxy {$TRANSIT_UPSTREAM} {
+			header_down -Access-Control-Allow-Origin
+		}
+	}
+
 	# Traffic service
 	handle_path /api/traffic/* {
 		reverse_proxy {$TRAFFIC_UPSTREAM} {
