@@ -280,7 +280,8 @@ export function reducer(state: AppState, action: Action): AppState {
         routes: [],
         itineraries: action.itineraries,
         ...(action.cursors ? { transitCursors: action.cursors } : {}),
-        selectedRoute: 0,
+        // "arrive by": the latest connection that is still in time
+        selectedRoute: state.transitTime.arriveBy ? Math.max(0, action.itineraries.length - 1) : 0,
         routeStatus: action.itineraries.length ? "ready" : "no-route",
       };
     }

@@ -8,6 +8,7 @@ import {
   contrastText,
   cssColor,
   decodePolyline,
+  headsignOf,
   lineLabel,
   type MotisPlanResponse,
   type MotisStopTimesResponse,
@@ -121,6 +122,13 @@ describe("helpers", () => {
     expect(lineLabel({ mode: "HIGHSPEED_RAIL", displayName: "THA" })).toBe("THA");
     expect(lineLabel({ mode: "BUS", displayName: "132" })).toBe("132");
     expect(lineLabel({ mode: "REGIONAL_RAIL", displayName: "Intercity" })).toBe("Intercity");
+  });
+
+  it("replaces vague headsigns with the trip's last stop", () => {
+    expect(headsignOf("Hauptbahnhof", "Mainz, Hauptbahnhof")).toBe("Mainz, Hauptbahnhof");
+    expect(headsignOf("Nijmegen", "Nijmegen")).toBe("Nijmegen");
+    expect(headsignOf("", "Gein")).toBe("Gein");
+    expect(headsignOf("Hbf", undefined)).toBe("Hbf");
   });
 
   it("picks the platform people see", () => {

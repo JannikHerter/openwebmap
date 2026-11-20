@@ -84,6 +84,7 @@ export interface MotisLeg {
   distance?: number;
   interlineWithPreviousLeg?: boolean;
   headsign?: string;
+  tripTo?: Pick<MotisPlace, "name">;
   routeColor?: string;
   routeTextColor?: string;
   routeType?: number;
@@ -118,7 +119,7 @@ export interface MotisStopTime {
   mode: MotisMode;
   realTime: boolean;
   headsign: string;
-  tripTo?: MotisPlace;
+  tripTo?: Pick<MotisPlace, "name">;
   routeColor?: string;
   routeTextColor?: string;
   routeShortName?: string;
@@ -331,6 +332,16 @@ export function platformOf(
   return track;
 }
 
+/** Headsigns that don't say where the vehicle goes (DELFI: "Hauptbahnhof"). */
+const VAGUE_HEADSIGN = /^(hauptbahnhof|hbf|bahnhof|bf|centraal|centrum|zentrum|zob)$/i;
+
+/** The headsign, or the trip's last stop when the headsign alone is ambiguous. */
+export function headsignOf(headsign: string | undefined, tripTo: string | undefined): string {
+  const h = (headsign ?? "").trim();
+  if (tripTo && (!h || VAGUE_HEADSIGN.test(h))) return tripTo;
+  return h;
+}
+
 /** Decodes an encoded polyline with the given precision (MOTIS: 6 or 7) into [lon, lat]. */
 export function decodePolyline(encoded: string, precision: number): LngLat[] {
   const factor = 10 ** precision;
@@ -414,7 +425,8 @@ export function parseLeg(leg: MotisLeg): TransitLeg {
     out.vehicle = vehicle;
     const line = lineLabel(leg);
     if (line) out.line = line;
-    if (leg.headsign) out.headsign = leg.headsign;
+    const headsign = headsignOf(leg.headsign, leg.tripTo?.name);
+    if (headsign) out.headsign = headsign;
     if (leg.agencyName) out.agency = leg.agencyName;
     const color = cssColor(leg.routeColor) ?? DEFAULT_LINE_COLORS[vehicle];
     out.color = color;
@@ -476,7 +488,7 @@ export function parseDepartures(res: MotisStopTimesResponse): Departure[] {
       expected,
       realTime: st.realTime,
       line: lineLabel(st) || "?",
-      headsign: st.headsign || st.tripTo?.name || "",
+      headsign: headsignOf(st.headsign, st.tripTo?.name),
       vehicle,
       color,
       textColor: cssColor(st.routeTextColor) ?? contrastText(color),
