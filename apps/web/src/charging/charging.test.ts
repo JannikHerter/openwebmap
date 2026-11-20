@@ -1,0 +1,39 @@
+import type { ChargeLocation } from "@openwebmap/shared";
+import { describe, expect, it } from "vitest";
+import { availability, boxAround, nearestLocation } from "./charging.ts";
+
+const loc = (id: string, lngLat: [number, number], available?: number): ChargeLocation => ({
+  id,
+  lngLat,
+  source: "ndw",
+  connectors: [
+    {
+      plug: "type2",
+      powerKw: 11,
+      dc: false,
+      total: 2,
+      ...(available !== undefined ? { available } : {}),
+    },
+  ],
+});
+
+describe("charging helpers", () => {
+  it("matches the nearest feed location within 60 m", () => {
+    const at: [number, number] = [4.9, 52.37];
+    const near = loc("near", [4.9003, 52.37]); // ~20 m
+    const far = loc("far", [4.902, 52.37]); // ~140 m
+    expect(nearestLocation([far, near], at)?.id).toBe("near");
+    expect(nearestLocation([far], at)).toBeUndefined();
+  });
+
+  it("sums availability only when live data is there", () => {
+    expect(availability(loc("a", [0, 0], 1))).toEqual({ free: 1, total: 2 });
+    expect(availability(loc("b", [0, 0]))).toBeUndefined();
+  });
+
+  it("builds a box around a point", () => {
+    const [w, s, e, n] = boxAround([4.9, 52.37], 150);
+    expect(e - w).toBeCloseTo(0.0044, 3);
+    expect(n - s).toBeCloseTo(0.0027, 3);
+  });
+});

@@ -203,3 +203,36 @@ export interface PlaceMediaResponse {
   photos: PlacePhoto[];
   description?: PlaceDescription;
 }
+
+// --- EV charging (apps/places /v1/charging) ---------------------------------------------
+
+/** Plug standard, simplified for display. */
+export type PlugType = "type2" | "ccs" | "chademo" | "type1" | "other";
+
+export interface ChargeConnectors {
+  plug: PlugType;
+  /** kW */
+  powerKw: number;
+  dc: boolean;
+  total: number;
+  /** Live: connectors free right now (undefined = no live data). */
+  available?: number;
+}
+
+export interface ChargeLocation {
+  id: string;
+  lngLat: Position;
+  name?: string;
+  operator?: string;
+  address?: string;
+  connectors: ChargeConnectors[];
+  /** When the operator last reported (ISO). */
+  updated?: string;
+  source: "ndw" | "chargy";
+}
+
+export interface ChargingResponse {
+  locations: ChargeLocation[];
+  /** Per source: when we last fetched it successfully (ISO). */
+  fetched: Partial<Record<ChargeLocation["source"], string>>;
+}

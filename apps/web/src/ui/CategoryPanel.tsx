@@ -1,5 +1,6 @@
 import type { GeoJSONSource, MapLayerMouseEvent, Map as MapLibreMap } from "maplibre-gl";
 import { useEffect, useMemo, useState } from "react";
+import { availability, fetchCharging, nearestLocation } from "../charging/charging.ts";
 import { formatDistance, formatTime } from "../lib/format.ts";
 import { distanceM, type LngLat } from "../lib/geo.ts";
 import { t } from "../lib/i18n.ts";
@@ -67,6 +68,38 @@ function removeLayers(map: MapLibreMap) {
   for (const id of ["owm-nearby-labels", "owm-nearby-dots"])
     if (map.getLayer(id)) map.removeLayer(id);
   if (map.getSource(SOURCE)) map.removeSource(SOURCE);
+}
+
+/** Live "2 of 4 free" for the charging stations in the list (NL/LU feeds). */
+function useChargingAvailability(places: Array<Place & { def: CategoryDef }>) {
+  const [byId, setById] = useState<Map<string, { free: number; total: number }>>(new Map());
+  const chargers = places.filter((p) => p.def.id === "charging");
+  const key = chargers.map((p) => p.id).join("|");
+  // biome-ignore lint/correctness/useExhaustiveDependencies: `key` captures the stations
+  useEffect(() => {
+    setById(new Map());
+    if (!chargers.length) return;
+    const xs = chargers.map((p) => p.lngLat[0]);
+    const ys = chargers.map((p) => p.lngLat[1]);
+    const pad = 0.002;
+    const controller = new AbortController();
+    fetchCharging(
+      [Math.min(...xs) - pad, Math.min(...ys) - pad, Math.max(...xs) + pad, Math.max(...ys) + pad],
+      controller.signal,
+    )
+      .then((res) => {
+        const map = new Map<string, { free: number; total: number }>();
+        for (const p of chargers) {
+          const loc = nearestLocation(res.locations, p.lngLat);
+          const a = loc ? availability(loc) : undefined;
+          if (a) map.set(p.id, a);
+        }
+        setById(map);
+      })
+      .catch(() => {});
+    return () => controller.abort();
+  }, [key]);
+  return byId;
 }
 
 function OpenLine({ state }: { state: OpenState | undefined }) {
@@ -173,6 +206,7 @@ export function CategoryPanel() {
     () => (openOnly ? results.filter((p) => openStates.get(p.id)?.state === "open") : results),
     [results, openOnly, openStates],
   );
+  const charging = useChargingAvailability(visible);
 
   // result pins with names on the map; click opens the place
   useEffect(() => {
@@ -304,6 +338,18 @@ export function CategoryPanel() {
                     {formatDistance(p.distance)}
                   </span>
                   <OpenLine state={openStates.get(p.id)} />
+                  {charging.get(p.id) ? (
+                    <span
+                      className={`charging-badge ${(charging.get(p.id)?.free ?? 0) > 0 ? "free" : "busy"}`}
+                    >
+                      {(charging.get(p.id)?.free ?? 0) > 0
+                        ? t("chargingFree", {
+                            n: charging.get(p.id)?.free ?? 0,
+                            total: charging.get(p.id)?.total ?? 0,
+                          })
+                        : t("chargingBusy", { total: charging.get(p.id)?.total ?? 0 })}
+                    </span>
+                  ) : null}
                 </span>
               </button>
             </li>

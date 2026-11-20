@@ -1,0 +1,85 @@
+import type { ChargeLocation, PlugType } from "@openwebmap/shared";
+import { useEffect, useState } from "react";
+import { formatAgo } from "../lib/format.ts";
+import { type MessageKey, t } from "../lib/i18n.ts";
+import type { Place } from "../search/photon.ts";
+import { Icon } from "../ui/Icon.tsx";
+import { boxAround, fetchCharging, nearestLocation } from "./charging.ts";
+
+const PLUGS: Record<PlugType, MessageKey> = {
+  type2: "plugType2",
+  ccs: "plugCcs",
+  chademo: "plugChademo",
+  type1: "plugType1",
+  other: "plugOther",
+};
+
+const SOURCES: Record<ChargeLocation["source"], string> = {
+  ndw: "NDW (DOT-NL)",
+  chargy: "Chargy",
+};
+
+export function isChargingStation(place: Place): boolean {
+  return place.category === "amenity=charging_station";
+}
+
+/** Live availability for a charging station (NL/LU feeds), refreshed every minute. */
+export function ChargingInfo({ place }: { place: Place }) {
+  const [loc, setLoc] = useState<ChargeLocation | undefined>();
+  const [fetched, setFetched] = useState<string | undefined>();
+  useEffect(() => {
+    setLoc(undefined);
+    const controller = new AbortController();
+    const load = () =>
+      fetchCharging(boxAround(place.lngLat, 150), controller.signal)
+        .then((res) => {
+          const found = nearestLocation(res.locations, place.lngLat);
+          setLoc(found);
+          setFetched(found ? res.fetched[found.source] : undefined);
+        })
+        .catch(() => {});
+    void load();
+    const timer = setInterval(load, 60_000);
+    return () => {
+      clearInterval(timer);
+      controller.abort();
+    };
+  }, [place.lngLat]);
+
+  if (!loc) return null;
+  return (
+    <section className="charging-info" aria-label={t("chargingLive")}>
+      <h3>
+        <Icon name="charging" size={16} /> {t("chargingLive")}
+      </h3>
+      <ul>
+        {loc.connectors.map((c) => (
+          <li key={`${c.plug}-${c.powerKw}-${c.dc}`}>
+            <span className="plug">
+              {t(PLUGS[c.plug])} · {c.powerKw} kW{c.dc ? " DC" : ""}
+            </span>
+            {c.available === undefined ? (
+              <span className="muted">{c.total} ×</span>
+            ) : (
+              <span className={c.available > 0 ? "free" : "busy"}>
+                {c.available > 0
+                  ? t("chargingFree", { n: c.available, total: c.total })
+                  : t("chargingBusy", { total: c.total })}
+              </span>
+            )}
+          </li>
+        ))}
+      </ul>
+      <p className="muted small">
+        {[
+          loc.operator,
+          loc.updated ? t("chargingReported", { ago: formatAgo(loc.updated) }) : undefined,
+          `${t("chargingSource")}: ${SOURCES[loc.source]}`,
+          fetched ? t("chargingChecked", { ago: formatAgo(fetched) }) : undefined,
+        ]
+          .filter(Boolean)
+          .join(" · ")}
+      </p>
+    </section>
+  );
+}

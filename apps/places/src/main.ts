@@ -1,11 +1,16 @@
 import { serve } from "@hono/node-server";
+import { ChargingStore } from "./charging/store.ts";
 import { config } from "./config.ts";
 import { ImageCache } from "./proxy.ts";
 import { createApp } from "./server.ts";
 
 const images = new ImageCache(config.cacheDir, config.cacheMaxBytes, config.userAgent);
 images.prune();
+// live EV charging availability; PLACES_CHARGING=0 disables polling the feeds
+const charging = new ChargingStore(config.userAgent);
+if (process.env.PLACES_CHARGING !== "0") charging.start();
 const app = createApp({
+  charging,
   userAgent: config.userAgent,
   secret: config.secret,
   publicPrefix: config.publicPrefix,

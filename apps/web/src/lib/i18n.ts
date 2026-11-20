@@ -202,6 +202,17 @@ const en = {
   lezZeroEmission: "zero-emission zone for vans and trucks",
   lezCheckVehicle: "check whether your vehicle may enter",
   lezInfo: "Rules",
+  chargingLive: "Charging points",
+  chargingFree: "{n} of {total} free",
+  chargingBusy: "all {total} in use",
+  chargingReported: "reported {ago}",
+  chargingChecked: "checked {ago}",
+  chargingSource: "Source",
+  plugType2: "Type 2",
+  plugCcs: "CCS",
+  plugChademo: "CHAdeMO",
+  plugType1: "Type 1",
+  plugOther: "Other plug",
 } as const;
 
 export type MessageKey = keyof typeof en;
@@ -408,6 +419,17 @@ const de: Dictionary = {
   lezZeroEmission: "Null-Emissions-Zone für Transporter und Lkw",
   lezCheckVehicle: "prüfen Sie, ob Ihr Fahrzeug einfahren darf",
   lezInfo: "Regeln",
+  chargingLive: "Ladepunkte",
+  chargingFree: "{n} von {total} frei",
+  chargingBusy: "alle {total} belegt",
+  chargingReported: "gemeldet {ago}",
+  chargingChecked: "abgerufen {ago}",
+  chargingSource: "Quelle",
+  plugType2: "Typ 2",
+  plugCcs: "CCS",
+  plugChademo: "CHAdeMO",
+  plugType1: "Typ 1",
+  plugOther: "Anderer Stecker",
 };
 
 const nl: Dictionary = {
@@ -611,6 +633,17 @@ const nl: Dictionary = {
   lezZeroEmission: "zero-emissiezone voor bestel- en vrachtauto's",
   lezCheckVehicle: "controleer of je voertuig erin mag",
   lezInfo: "Regels",
+  chargingLive: "Laadpunten",
+  chargingFree: "{n} van {total} vrij",
+  chargingBusy: "alle {total} bezet",
+  chargingReported: "gemeld {ago}",
+  chargingChecked: "opgehaald {ago}",
+  chargingSource: "Bron",
+  plugType2: "Type 2",
+  plugCcs: "CCS",
+  plugChademo: "CHAdeMO",
+  plugType1: "Type 1",
+  plugOther: "Andere stekker",
 };
 
 const dictionaries: Record<string, Dictionary> = { en, de, nl };

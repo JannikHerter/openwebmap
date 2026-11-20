@@ -2067,3 +2067,62 @@ h3 {
   margin-top: 2px;
   color: var(--ok);
 }
+
+/* --- EV charging availability ------------------------------------------------------------ */
+
+.charging-info {
+  margin: 12px 0;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+}
+
+.charging-info h3 {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0 0 6px;
+  font-size: 0.95em;
+}
+
+.charging-info ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.charging-info li {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 3px 0;
+}
+
+.charging-info .free {
+  color: var(--ok);
+  font-weight: 600;
+}
+
+.charging-info .busy {
+  color: var(--danger);
+  font-weight: 600;
+}
+
+.charging-info .small {
+  font-size: 0.8em;
+  margin: 6px 0 0;
+}
+
+.charging-badge {
+  display: block;
+  font-size: 0.85em;
+  font-weight: 600;
+}
+
+.charging-badge.free {
+  color: var(--ok);
+}
+
+.charging-badge.busy {
+  color: var(--danger);
+}

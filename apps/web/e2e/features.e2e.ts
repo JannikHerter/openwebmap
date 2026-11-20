@@ -319,3 +319,21 @@ test("car routes warn about low-emission zones (Umweltzone, ZE zones for trucks)
   // reset the remembered profile for other tests
   await page.getByLabel("Vehicle").selectOption("car");
 });
+
+test("charging stations show live availability (NL feed) in the list and on the card", async ({
+  page,
+}) => {
+  await page.goto("/#map=16/52.3739/4.8951"); // Amsterdam, Dam
+  await page.getByRole("button", { name: "Charging" }).first().click();
+  const badge = page.locator(".category .charging-badge").first();
+  await expect(badge).toHaveText(/(\d+ of \d+ free|all \d+ in use)/, { timeout: 20_000 });
+  await page
+    .locator(".category .list-item")
+    .filter({ has: page.locator(".charging-badge") })
+    .first()
+    .click();
+  const card = page.getByRole("region", { name: "Charging points" });
+  await expect(card).toBeVisible({ timeout: 20_000 });
+  await expect(card).toContainText("kW");
+  await expect(card).toContainText("NDW (DOT-NL)");
+});

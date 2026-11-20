@@ -18,7 +18,8 @@ apps/web                 Web app (Vite + React + MapLibre GL). No backend of its
 apps/traffic             Traffic service (Node + Hono): polls feeds, map-matches them,
                          writes live speeds into Valhalla's traffic.tar, serves /v1 API.
 apps/places              Places service (Node + Hono): photos (Commons, Panoramax) and descriptions
-                         (Wikipedia) for place cards, via a signed, caching image proxy.
+                         (Wikipedia) for place cards, via a signed, caching image proxy; live EV
+                         charging availability (NL, LU feeds polled every 5 min).
 packages/shared          Types shared by the apps (traffic + places API contracts).
 packages/valhalla-traffic  Reader/writer for Valhalla's live traffic archive + GraphId utils.
 infra/                   docker-compose (Valhalla, Photon, Caddy gateway, traffic), Dockerfiles.

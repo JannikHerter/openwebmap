@@ -1,0 +1,133 @@
+{
+ "type": "FeatureCollection",
+ "features": [
+  {
+   "id": "NL-ENE-8BC17FF3-6B4F-441E-ADD6-2E12066F52C4",
+   "type": "Feature",
+   "geometry": {
+    "type": "Point",
+    "coordinates": [
+     5.441056,
+     52.490021
+    ]
+   },
+   "properties": {
+    "cpo_id": "ENE",
+    "address": "Ranonkellaan 1",
+    "country": "NLD",
+    "owner_name": "Eneco",
+    "last_updated": "2026-11-20T17:25:16Z",
+    "operator_name": "Eneco",
+    "availabilities": [
+     {
+      "total": 2,
+      "available": 1,
+      "power_max": 150000.0,
+      "power_type": "DC",
+      "tariff_ids": [
+       "WF062"
+      ],
+      "connector_type": "IEC_62196_T2_COMBO",
+      "connector_format": "CABLE"
+     }
+    ],
+    "suboperator_name": "Eneco"
+   }
+  },
+  {
+   "id": "NL-AGO-55612852",
+   "type": "Feature",
+   "geometry": {
+    "type": "Point",
+    "coordinates": [
+     4.314743,
+     51.394573
+    ]
+   },
+   "properties": {
+    "cpo_id": "AGO",
+    "address": "Aanwas 17",
+    "country": "NLD",
+    "owner_name": "Agrisnellaad",
+    "last_updated": "2026-11-20T17:28:07Z",
+    "operator_name": "Agrisnellaad",
+    "availabilities": [
+     {
+      "total": 2,
+      "available": 2,
+      "power_max": 50400.0,
+      "power_type": "DC",
+      "tariff_ids": [
+       "295534393"
+      ],
+      "connector_type": "IEC_62196_T2_COMBO",
+      "connector_format": "CABLE"
+     }
+    ],
+    "suboperator_name": "Agrisnellaad"
+   }
+  },
+  {
+   "id": "NL-TCB-29DF311C-8250-4C59-AFB1-A139E0CE719C",
+   "type": "Feature",
+   "geometry": {
+    "type": "Point",
+    "coordinates": [
+     4.351205,
+     52.079613
+    ]
+   },
+   "properties": {
+    "cpo_id": "TCB",
+    "address": "4 Jacob van Lennepstraat",
+    "country": "NLD",
+    "owner_name": "TotalEnergies",
+    "last_updated": "2026-11-20T17:47:53Z",
+    "operator_name": "TotalEnergies",
+    "availabilities": [
+     {
+      "total": 2,
+      "available": 1,
+      "power_max": 11000.0,
+      "power_type": "AC3",
+      "tariff_ids": [],
+      "connector_type": "IEC_62196_T2",
+      "connector_format": "SOCKET"
+     }
+    ],
+    "suboperator_name": null
+   }
+  },
+  {
+   "id": "NL-TCB-592A2216-A08E-4C93-8523-B7A9D1783F54",
+   "type": "Feature",
+   "geometry": {
+    "type": "Point",
+    "coordinates": [
+     4.936118,
+     52.333084
+    ]
+   },
+   "properties": {
+    "cpo_id": "TCB",
+    "address": "33 Saturnus",
+    "country": "NLD",
+    "owner_name": "TotalEnergies",
+    "last_updated": "2026-11-20T16:51:53Z",
+    "operator_name": "TotalEnergies",
+    "availabilities": [
+     {
+      "total": 2,
+      "available": 0,
+      "power_max": 17000.0,
+      "power_type": "AC3",
+      "tariff_ids": [],
+      "connector_type": "IEC_62196_T2",
+      "connector_format": "SOCKET"
+     }
+    ],
+    "suboperator_name": null
+   }
+  }
+ ]
+}

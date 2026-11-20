@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { ChargingInfo, isChargingStation } from "../charging/ChargingInfo.tsx";
 import { formatTime } from "../lib/format.ts";
 import { t } from "../lib/i18n.ts";
 import { useStored } from "../lib/storage.ts";
@@ -176,6 +177,8 @@ export function PlaceCard({ place }: { place: Place }) {
           </a>
         </p>
       ) : null}
+
+      {isChargingStation(place) ? <ChargingInfo place={place} /> : null}
 
       {attributes.length ? (
         <ul className="place-attributes" aria-label={t("features")}>
