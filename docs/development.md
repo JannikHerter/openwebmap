@@ -4,7 +4,7 @@
 
 - Node ≥ 24 and pnpm 12 (`npm i -g pnpm`)
 - Docker with the Compose plugin (`docker compose version`)
-- ~40 GB free disk, 16 GB RAM (32 GB recommended while building the routing graph)
+- ~45 GB free disk, 16 GB RAM (32 GB recommended while building the routing graph)
 
 ## First-time setup
 
@@ -18,7 +18,9 @@ scripts/data/download.sh
 # 2. Build the search index (Photon). ~55 min (45M documents), ~8 GB heap.
 PHOTON_HEAP=8g scripts/data/import-photon.sh
 
-# 3. Build the routing graph with all cores (~20 min) and start Valhalla with our limits.
+# 3. Build the routing graph with all cores (~25 min) and start Valhalla with our limits.
+#    Includes elevation: the first build downloads 94 SRTM tiles (~1 GB download, 2.3 GB
+#    on disk in data/valhalla-elevation, ~9 min), later builds reuse them.
 #    (Steps 2 and 3 can run at the same time — or use scripts/data/update-region.sh,
 #    which does download + 2 + 3 + tiles in parallel; see below.)
 scripts/data/build-routing.sh
@@ -51,6 +53,7 @@ all steps in parallel (2026-11-20):
 | downloads | 0 min | skipped, younger than 7 days (fresh: ~10 min, ~4 GB) |
 | basemap tiles | 20 min | 9.4 GB PMTiles extract, network-bound |
 | routing graph | 21 min | 8 threads, incl. rebuilding `admins.sqlite` for the new countries |
+| routing graph + elevation | 24 min | 6 threads, alone; first elevation download (94 tiles, 2.3 GB) took 9 of them |
 | Photon | ~55 min | 44.8M documents at ~13.7k/s |
 
 So the whole update takes as long as the Photon import (~55 min, one after the other it
@@ -60,6 +63,7 @@ before this was added. Speed-ups built in:
 
 - downloads younger than 7 days and an unchanged OSM merge are skipped (`FORCE=1` redoes them),
 - `timezones.sqlite` is always reused, `admins.sqlite` when the extract list is unchanged,
+  elevation tiles (`data/valhalla-elevation`) are downloaded once and kept across graph swaps,
 - no copy-on-write (`chattr +C`) for the build directories on btrfs,
 - a watchdog aborts and retries a Photon import that stops making progress for 3 minutes.
 
@@ -71,6 +75,22 @@ Single steps: `scripts/data/import-photon.sh`, `scripts/data/build-routing.sh [b
 By default the gateway on `:8080` forwards `/api/traffic` to a traffic service on the host
 (`pnpm dev:traffic`). To run it in Docker instead (as in production):
 `TRAFFIC_UPSTREAM=traffic:8090 docker compose -f infra/docker-compose.yml --profile traffic up -d`.
+
+### Routing graph extras
+
+- **Countries (`admins.sqlite`)** — driving side, country access defaults, border crossings.
+  Built from `data/osm/admin-boundaries.osm.pbf` (`scripts/data/download.sh boundaries`):
+  the boundaries of the merged extract plus complete copies of the country relations in
+  `COUNTRY_RELATIONS` (`regions.sh`), fetched from the OSM API (cached 30 days, ~55 MB).
+  Geofabrik extracts cut boundary relations at their edge, and Valhalla drops a country
+  whose outline doesn't close: the Netherlands' relation (2323309) includes the Caribbean
+  islands, so NL roads had no country until 2026-11-20. Check:
+  `sqlite3 data/valhalla/admins.sqlite "select name from admins where admin_level=2"` —
+  `build-routing.sh` warns when a country is missing.
+- **Elevation** — `/height`, `elevation_interval` on routes, `use_hills` for bike/foot.
+  Skadi tiles from the public AWS bucket `elevation-tiles-prod`, stored in
+  `data/valhalla-elevation` (mounted read-only into the Valhalla container).
+  `BUILD_ELEVATION=0 scripts/data/build-routing.sh` builds without.
 
 ## Useful things
 

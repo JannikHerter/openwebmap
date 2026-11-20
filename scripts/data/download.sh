@@ -4,6 +4,7 @@
 #   scripts/data/download.sh           download everything
 #   scripts/data/download.sh osm       only OSM extracts (routing), merged into one file
 #   scripts/data/download.sh merge     only re-merge already downloaded extracts
+#   scripts/data/download.sh boundaries  only the admin boundaries for Valhalla's admins.sqlite
 #   scripts/data/download.sh photon    only geocoder dumps
 #   scripts/data/download.sh tiles     only the basemap (PMTiles extract)
 #   scripts/data/download.sh assets    only map fonts and sprites
@@ -17,7 +18,8 @@ source "$ROOT/scripts/data/regions.sh"
 PMTILES_VERSION="1.31.2"
 what="${1:-all}"
 
-mkdir -p "$DATA"/{osm,valhalla,photon,tiles,bin,traffic}
+# valhalla-elevation is created here so that Docker doesn't create it (as root) on mount
+mkdir -p "$DATA"/{osm,valhalla,valhalla-elevation,photon,tiles,bin,traffic}
 
 # Files younger than this are kept (set FORCE=1 to download everything again)
 MAX_AGE_DAYS="${MAX_AGE_DAYS:-7}"
@@ -38,6 +40,19 @@ download_osm() {
     mv "$DATA/osm/$name-latest.osm.pbf.part" "$DATA/osm/$name-latest.osm.pbf"
   done
   merge_osm
+  download_boundaries
+}
+
+# osmium-tool in a container (the host doesn't need it): osmium_run <docker args...> -- <osmium args...>
+osmium_run() {
+  local args=()
+  while [[ $1 != -- ]]; do args+=("$1"); shift; done
+  shift
+  docker run --rm -u "$(id -u):$(id -g)" "${args[@]}" "$(docker build -q - <<'DOCKERFILE'
+FROM debian:trixie-slim
+RUN apt-get update && apt-get install -y --no-install-recommends osmium-tool && rm -rf /var/lib/apt/lists/*
+DOCKERFILE
+)" "$@"
 }
 
 # Valhalla should be built from a single extract (separate extracts break routing across
@@ -57,16 +72,58 @@ merge_osm() {
   if [[ ${#inputs[@]} -eq 1 ]]; then
     ln -f "$DATA/osm/${inputs[0]}" "$out"
   else
-    docker run --rm -u "$(id -u):$(id -g)" -v "$DATA/osm:/osm:ro" -v "$DATA/valhalla:/out" \
-      "$(docker build -q - <<'DOCKERFILE'
-FROM debian:trixie-slim
-RUN apt-get update && apt-get install -y --no-install-recommends osmium-tool && rm -rf /var/lib/apt/lists/*
-DOCKERFILE
-)" osmium merge "${inputs[@]/#//osm/}" -o /out/region.osm.pbf.part -f pbf --overwrite
+    osmium_run -v "$DATA/osm:/osm:ro" -v "$DATA/valhalla:/out" -- \
+      osmium merge "${inputs[@]/#//osm/}" -o /out/region.osm.pbf.part -f pbf --overwrite
     # replace, don't overwrite in place: a running graph build may hold a hard link to it
     mv "$out.part" "$out"
   fi
   echo "${inputs[*]}" >"$stamp"
+}
+
+# Input for Valhalla's admins.sqlite (country/state polygons → driving side, country access
+# defaults, border crossings): the boundary relations of region.osm.pbf, with the country
+# relations of regions.sh replaced by complete copies from the OSM API. Geofabrik extracts
+# cut relations at their edge, and Valhalla drops a country whose outline doesn't close —
+# the Netherlands (2323309, incl. the Caribbean islands) was missing that way.
+# The relations are re-fetched after 30 days (FORCE=1: now); ~1 min, ~55 MB XML.
+download_boundaries() {
+  local dir="$DATA/osm/boundaries" out="$DATA/osm/admin-boundaries.osm.pbf"
+  local region="$DATA/valhalla/region.osm.pbf"
+  [[ -s "$region" ]] || { echo "no $region — run: $0 osm" >&2; exit 1; }
+  mkdir -p "$dir"
+  local rebuild=0 files=() id f
+  for id in "${COUNTRY_RELATIONS[@]}"; do
+    f="$dir/relation-$id.osm"
+    files+=("/boundaries/relation-$id.osm")
+    if MAX_AGE_DAYS=30 fresh "$f"; then continue; fi
+    echo "==> OSM boundary relation $id (complete, from the OSM API)"
+    if curl -fsS --retry 3 --max-time 900 -A "OpenWebMap-data-scripts" -o "$f.part" \
+      "https://api.openstreetmap.org/api/0.6/relation/$id/full" &&
+      grep -q "<relation id=\"$id\"" "$f.part"; then
+      mv "$f.part" "$f"
+    elif [[ -s "$f" ]]; then
+      echo "    download failed — keeping the copy from $(date -r "$f" +%F)" >&2
+      rm -f "$f.part"
+    else
+      rm -f "$f.part"
+      echo "download of boundary relation $id failed" >&2
+      return 1
+    fi
+  done
+  if [[ "${FORCE:-0}" != 1 && -s "$out" && "$out" -nt "$region" ]]; then
+    for f in "${files[@]}"; do [[ "$DATA/osm$f" -nt "$out" ]] && rebuild=1; done
+    [[ $rebuild == 0 ]] && { echo "==> admin-boundaries.osm.pbf is up to date (kept)"; return; }
+  fi
+  echo "==> Building data/osm/admin-boundaries.osm.pbf"
+  # apply-changes: the newer version of each object wins (the API copy is newer)
+  osmium_run -v "$DATA/valhalla:/in:ro" -v "$DATA/osm:/osm" -v "$dir:/boundaries:ro" -- sh -c '
+    set -e
+    osmium tags-filter /in/region.osm.pbf r/boundary=administrative,political \
+      -o /osm/.admin-extract.osm.pbf --overwrite
+    osmium apply-changes /osm/.admin-extract.osm.pbf "$@" -o /osm/admin-boundaries.osm.pbf.part \
+      -f pbf --overwrite
+    rm /osm/.admin-extract.osm.pbf' sh "${files[@]}"
+  mv "$out.part" "$out"
 }
 
 download_photon() {
@@ -104,6 +161,7 @@ download_assets() {
 case "$what" in
   osm) download_osm ;;
   merge) merge_osm ;;
+  boundaries) download_boundaries ;;
   photon) download_photon ;;
   tiles) download_tiles ;;
   assets) download_assets ;;

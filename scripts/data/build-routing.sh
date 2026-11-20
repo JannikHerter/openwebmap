@@ -7,12 +7,24 @@
 #   scripts/data/build-routing.sh swap       swap a finished build in
 #   scripts/data/build-routing.sh rollback   go back to data/valhalla-old
 #
-# Env: VALHALLA_BUILD_THREADS (default: all cores). ~20 min for DE + NL + BE + LU with
-# 8 threads (incl. admins.sqlite); peak RAM ~10–12 GB.
+# Env: VALHALLA_BUILD_THREADS (default: all cores), BUILD_ELEVATION=0 to build without
+# elevation. 24 min for DE + NL + BE + LU with 6 threads (incl. the first elevation
+# download); peak RAM ~10–12 GB.
+#
+# Elevation (SRTM-based Skadi tiles, 1°×1°, from the public AWS "elevation-tiles-prod"
+# bucket) is stored in data/valhalla-elevation, outside the graph directory, so it survives
+# graph swaps and is downloaded only once: 94 tiles for DE + NL + BE + LU, 2.3 GB on disk
+# (uncompressed .hgt, 25.9 MB each), ≈1 GB download, 9 min. Valhalla mounts it at
+# /custom_files/elevation_data (infra/docker-compose.yml); it gives edges grades (bicycle
+# and pedestrian use_hills), /height and route elevation_interval.
 #
 # Reused instead of rebuilt (each saves minutes):
 #   - timezones.sqlite — global, independent of the region
-#   - admins.sqlite    — only if the list of OSM extracts is unchanged (stamp file)
+#   - admins.sqlite    — only if extracts, country relations and ADMINS_VERSION are
+#                        unchanged (stamp file admins.regions)
+#   - elevation tiles  — see above
+# admins.sqlite is built here (not by the image) from data/osm/admin-boundaries.osm.pbf:
+# the region's boundaries with complete country relations (download.sh boundaries).
 # The live traffic service notices the swap (new traffic.tar, new tileset build) and
 # re-matches all feeds by itself.
 set -euo pipefail
@@ -23,7 +35,12 @@ source "$ROOT/scripts/data/regions.sh"
 COMPOSE=(docker compose -f "$ROOT/infra/docker-compose.yml")
 IMAGE="ghcr.io/valhalla/valhalla-scripted:3.9.3"
 CUR="$DATA/valhalla" NEXT="$DATA/valhalla-next" OLD="$DATA/valhalla-old"
-REGION_STAMP="$(printf '%s\n' "${GEOFABRIK_EXTRACTS[@]}")"
+ELEVATION="$DATA/valhalla-elevation"
+# Bump when the way admins.sqlite is built changes, to force one rebuild
+# (2: complete country relations from download.sh boundaries)
+ADMINS_VERSION=2
+REGION_STAMP="$(printf '%s\n' "admins v$ADMINS_VERSION" "${GEOFABRIK_EXTRACTS[@]}" "${COUNTRY_RELATIONS[@]}")"
+HGT_SIZE=25934402 # 3601 × 3601 × 2 bytes
 
 log() { echo "==> $(date +%H:%M:%S) $*"; }
 
@@ -38,21 +55,33 @@ build() {
   [[ -f "$CUR/region.inputs" ]] && cp -p "$CUR/region.inputs" "$NEXT/"
 
   [[ -s "$CUR/timezones.sqlite" ]] && cp "$CUR/timezones.sqlite" "$NEXT/" && log "reusing timezones.sqlite"
+  local admins_stamp="$REGION_STAMP"
   if [[ -s "$CUR/admins.sqlite" && -f "$CUR/admins.regions" && "$(cat "$CUR/admins.regions")" == "$REGION_STAMP" ]]; then
     cp "$CUR/admins.sqlite" "$NEXT/" && log "reusing admins.sqlite (same extracts)"
   else
-    log "building admins.sqlite (extracts changed)"
+    build_admins || admins_stamp="incomplete" # retried by the next build
+  fi
+
+  local elevation=() elev_env=False
+  if [[ "${BUILD_ELEVATION:-1}" == 1 ]]; then
+    mkdir -p "$ELEVATION" "$NEXT/elevation_data"
+    # an interrupted download leaves a short file that the downloader would skip from then on
+    find "$ELEVATION" -name '*.hgt' ! -size "${HGT_SIZE}c" -print -delete
+    log "elevation tiles: $(find "$ELEVATION" -name '*.hgt' | wc -l) present in data/valhalla-elevation, missing ones are downloaded"
+    elevation=(-v "$ELEVATION:/custom_files/elevation_data")
+    elev_env=True
   fi
 
   local threads="${VALHALLA_BUILD_THREADS:-$(nproc)}"
   log "building the routing graph with $threads threads"
   local started=$SECONDS
   docker rm -f owm-valhalla-build >/dev/null 2>&1 || true
-  # serve_tiles=False: the container exits after the build instead of starting the service
+  # serve_tiles=False: the container exits after the build instead of starting the service.
+  # build_admins=True with admins.sqlite present = use it (falls back to the pbf without).
   docker run --name owm-valhalla-build --user "$(id -u):$(id -g)" \
     -e use_tiles_ignore_pbf=False -e build_admins=True -e build_time_zones=True \
-    -e build_elevation=False -e traffic_name=traffic -e server_threads="$threads" \
-    -e serve_tiles=False -v "$NEXT:/custom_files" "$IMAGE"
+    -e build_elevation="$elev_env" -e traffic_name=traffic -e server_threads="$threads" \
+    -e serve_tiles=False -v "$NEXT:/custom_files" "${elevation[@]}" "$IMAGE"
   local code
   code="$(docker inspect -f '{{.State.ExitCode}}' owm-valhalla-build)"
   docker rm owm-valhalla-build >/dev/null
@@ -60,8 +89,40 @@ build() {
     echo "routing graph build failed (exit $code); the current graph is untouched" >&2
     exit 1
   fi
-  echo "$REGION_STAMP" >"$NEXT/admins.regions"
+  echo "$admins_stamp" >"$NEXT/admins.regions"
+  check_admins "$NEXT/admins.sqlite"
+  if [[ $elev_env == True ]]; then
+    log "elevation: $(find "$ELEVATION" -name '*.hgt' | wc -l) tiles, $(du -sh "$ELEVATION" | cut -f1)"
+  fi
   log "graph built in $(((SECONDS - started) / 60)) min"
+}
+
+# admins.sqlite from the region's boundaries + complete country relations (see header)
+build_admins() {
+  log "building admins.sqlite (extracts, country relations or ADMINS_VERSION changed)"
+  if ! "$ROOT/scripts/data/download.sh" boundaries; then
+    echo "WARNING: no complete country boundaries — the image builds admins.sqlite from" \
+      "region.osm.pbf; countries cut by their extract (NL) will be missing" >&2
+    return 1
+  fi
+  docker run --rm --user "$(id -u):$(id -g)" -v "$DATA/osm:/osm:ro" -v "$NEXT:/custom_files" \
+    --entrypoint valhalla_build_admins "$IMAGE" \
+    -i '{"mjolnir":{"admin":"/custom_files/admins.sqlite"}}' /osm/admin-boundaries.osm.pbf |
+    grep -v -E "admin_access.admin_id|is missing way member" || true
+  [[ -s "$NEXT/admins.sqlite" ]] || { echo "valhalla_build_admins failed" >&2; exit 1; }
+}
+
+# Warns if a country of the region is missing in admins.sqlite (wrong driving side,
+# access defaults and no border crossings for its roads)
+check_admins() {
+  python3 -I - "$1" "${#COUNTRY_RELATIONS[@]}" <<'PY'
+import sqlite3, sys
+names = [r[0] for r in sqlite3.connect(sys.argv[1]).execute(
+    "select coalesce(name_en, name) from admins where admin_level = 2 order by 1")]
+print(f"==> admins.sqlite: {len(names)} countries ({', '.join(names)})")
+if len(names) < int(sys.argv[2]):
+    print(f"WARNING: expected {sys.argv[2]} countries (COUNTRY_RELATIONS in regions.sh)", file=sys.stderr)
+PY
 }
 
 wait_for_valhalla() {
@@ -80,8 +141,9 @@ swap() {
   rm -rf "$OLD"
   mv "$CUR" "$OLD"
   mv "$NEXT" "$CUR"
-  # Valhalla's config of the new build has default limits: apply ours
-  "$ROOT/scripts/data/valhalla-limits.sh"
+  # Valhalla's config of the new build has default limits: apply ours (Valhalla must come
+  # back up even if that fails)
+  "$ROOT/scripts/data/valhalla-limits.sh" || echo "WARNING: valhalla-limits.sh failed — default limits" >&2
   "${COMPOSE[@]}" up -d valhalla
   wait_for_valhalla
   log "new graph is live (previous one kept in data/valhalla-old for '$0 rollback')"

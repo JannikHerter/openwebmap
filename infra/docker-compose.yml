@@ -21,6 +21,9 @@ services:
       use_tiles_ignore_pbf: "True"
       build_admins: "True"
       build_time_zones: "True"
+      # Elevation tiles come from scripts/data/build-routing.sh (data/valhalla-elevation,
+      # mounted below). Keep "False" here: with "True" and an empty elevation directory the
+      # image would rebuild the whole graph on start.
       build_elevation: "False"
       # Builds traffic.tar next to the tiles; the traffic service writes live speeds into it
       # the image appends ".tar" itself → data/valhalla/traffic.tar
@@ -28,6 +31,8 @@ services:
       server_threads: "${VALHALLA_THREADS:-4}"
     volumes:
       - ../data/valhalla:/custom_files
+      # /height, route elevation_interval (valhalla.json additional_data.elevation)
+      - ../data/valhalla-elevation:/custom_files/elevation_data:ro
     ports:
       - "127.0.0.1:8002:8002"
     restart: unless-stopped

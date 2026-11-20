@@ -5,7 +5,8 @@
 #   2. then, in parallel:
 #        - basemap tiles extract        (network, starts right away — needs no OSM)
 #        - Photon search index import   (~55 min, ~8 GB heap + OpenSearch)
-#        - Valhalla routing graph build (~20 min, ~10–12 GB)
+#        - Valhalla routing graph build (~25 min, ~10–12 GB; +9 min the first time for
+#          the elevation tiles)
 #      Each step swaps its result in when done; the old data keeps serving until then.
 #
 # Running Photon and Valhalla together needs ~25 GB RAM at peak: on a 32 GB machine keep
