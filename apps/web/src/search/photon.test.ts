@@ -24,7 +24,8 @@ describe("mergeResults (search bias)", () => {
   it("puts the exact city match first and keeps the local results", () => {
     const merged = mergeResults(biased, global, "Amsterdam", 8);
     expect(merged[0]?.name).toBe("Amsterdam");
-    expect(merged.filter((p) => p.name === "Amsterdamer Straße")).toHaveLength(3);
+    // local results are kept (identical-looking ones merged into one)
+    expect(merged.filter((p) => p.name === "Amsterdamer Straße")).toHaveLength(1);
     // non-settlement, non-exact global results (airport) are not mixed in
     expect(merged.some((p) => p.id === "N3")).toBe(false);
   });
@@ -38,6 +39,25 @@ describe("mergeResults (search bias)", () => {
     );
     expect(merged).toHaveLength(1);
     expect(mergeResults(biased, global, "amsterdam", 2)).toHaveLength(2);
+  });
+
+  it("merges results that look identical (city node + boundary, split street ways)", () => {
+    const a = { ...place("N1", "Amsterdam", "city"), address: "North Holland, Netherlands" };
+    const b = { ...place("R1", "Amsterdam", "city"), address: "North Holland, Netherlands" };
+    expect(mergeResults([], [a, b], "Amsterdam", 8)).toHaveLength(1);
+  });
+
+  it("trusts Photon's global ranking for cities even when the localized name differs", () => {
+    // en: "München" → Munich (city) first, villages named München are type district
+    const global = [
+      place("R1", "Munich", "city"),
+      place("R2", "München", "district"),
+      place("R3", "München", "district"),
+    ];
+    const local = [place("W1", "Münchener Straße", "street")];
+    const merged = mergeResults(local, global, "München", 8);
+    expect(merged[0]?.id).toBe("R1");
+    expect(merged[1]?.id).toBe("W1");
   });
 
   it("never lets a far-away street with the same name jump ahead of local results", () => {

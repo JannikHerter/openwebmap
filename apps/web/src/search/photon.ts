@@ -82,15 +82,9 @@ export function placeFromPhoton(f: PhotonResponse["features"][number]): Place {
 // languages the search index was built with (scripts/data/import-photon.sh)
 const photonLang = ["de", "nl", "en", "fr"].includes(language) ? language : "default";
 
-const SETTLEMENT_KINDS = new Set([
-  "city",
-  "town",
-  "village",
-  "county",
-  "state",
-  "country",
-  "district",
-]);
+/** Photon types of places people search for by name from far away. */
+const MAJOR_KINDS = new Set(["city", "state", "country"]);
+const SETTLEMENT_KINDS = new Set([...MAJOR_KINDS, "county", "district", "locality"]);
 
 const normalize = (s: string) =>
   s
@@ -101,9 +95,12 @@ const normalize = (s: string) =>
 /**
  * Combines location-biased results (what's near the map view) with results of the same query
  * without bias. The bias is strong when zoomed in, so typing "Amsterdam" in Berlin would
- * otherwise only show "Amsterdamer Straße". From the unbiased results we keep settlements and
- * exact name matches — the things people mean when they type a city — and put exact matches
- * first. Pure, unit-tested.
+ * otherwise only show "Amsterdamer Straße". Pure, unit-tested.
+ *
+ * Order: Photon's top unbiased hit if it is a city/state/country (its global ranking knows
+ * that "München" means Munich, even when the English name differs), other exact-name
+ * cities, then the local results, then one more settlement. Far-away streets never jump
+ * ahead of local ones.
  */
 export function mergeResults(
   biased: Place[],
@@ -112,20 +109,22 @@ export function mergeResults(
   limit: number,
 ): Place[] {
   const q = normalize(query.trim());
-  const important = global.filter(
-    (p) => SETTLEMENT_KINDS.has(p.kind ?? "") || normalize(p.name) === q,
-  );
-  // only settlements jump ahead of local results: an exact "Hauptstraße" in another city
-  // must not push the local Hauptstraße down
-  const exact = important
-    .filter((p) => SETTLEMENT_KINDS.has(p.kind ?? "") && normalize(p.name) === q)
+  const lead = global[0] && MAJOR_KINDS.has(global[0].kind ?? "") ? [global[0]] : [];
+  const exact = global
+    .filter((p) => MAJOR_KINDS.has(p.kind ?? "") && normalize(p.name) === q)
     .slice(0, 2);
-  const others = important.filter((p) => !exact.includes(p)).slice(0, 1);
+  const others = global
+    .filter((p) => SETTLEMENT_KINDS.has(p.kind ?? "") && !exact.includes(p) && !lead.includes(p))
+    .slice(0, 1);
+  // dedupe by id and by what the user sees: OSM often has a city as node *and* boundary,
+  // and long streets as several ways ("Amsterdamer Straße, 13347 Berlin" twice)
   const seen = new Set<string>();
   const out: Place[] = [];
-  for (const p of [...exact, ...biased, ...others]) {
-    if (seen.has(p.id)) continue;
+  for (const p of [...lead, ...exact, ...biased, ...others]) {
+    const looks = `${normalize(p.name)}|${p.address ?? ""}`;
+    if (seen.has(p.id) || seen.has(looks)) continue;
     seen.add(p.id);
+    seen.add(looks);
     out.push(p);
   }
   return out.slice(0, limit);
