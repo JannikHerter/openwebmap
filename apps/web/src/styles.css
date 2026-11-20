@@ -351,8 +351,35 @@ h3 {
   display: flex;
   gap: 8px;
   overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scroll-behavior: smooth;
   padding: 2px 2px 8px;
-  scrollbar-width: none;
+  scrollbar-width: thin;
+  scrollbar-color: transparent transparent;
+  --fade: 36px;
+}
+
+.chips:hover {
+  scrollbar-color: var(--border) transparent;
+}
+
+/* fade out only where more chips are hidden (set from JS) */
+.chips.fade-right {
+  mask-image: linear-gradient(to right, #000 calc(100% - var(--fade)), transparent);
+}
+
+.chips.fade-left {
+  mask-image: linear-gradient(to left, #000 calc(100% - var(--fade)), transparent);
+}
+
+.chips.fade-left.fade-right {
+  mask-image: linear-gradient(
+    to right,
+    transparent,
+    #000 var(--fade),
+    #000 calc(100% - var(--fade)),
+    transparent
+  );
 }
 
 .chip-button {

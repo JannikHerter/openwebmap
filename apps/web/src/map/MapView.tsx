@@ -6,6 +6,7 @@ import "maplibre-gl/dist/maplibre-gl.css";
 import workerUrl from "maplibre-gl/dist/maplibre-gl-worker.mjs?url";
 import { Protocol } from "pmtiles";
 import { createContext, type ReactNode, useContext, useEffect, useRef, useState } from "react";
+import { REGION_BOUNDS } from "../config.ts";
 import { buildStyle, carryOverOverlays } from "./style.ts";
 
 const MapContext = createContext<MapLibreMap | null>(null);
@@ -80,6 +81,9 @@ export function MapView({ children }: { children?: ReactNode }) {
       attributionControl: { compact: true },
       maxPitch: 70,
       dragRotate: true,
+      // We only have tiles for this region: don't let the view leave it (zooming out beyond
+      // it showed an empty, half-loaded world).
+      maxBounds: REGION_BOUNDS,
     });
     currentInstance = instance;
     instance.addControl(new maplibregl.ScaleControl({ unit: "metric" }), "bottom-left");

@@ -1,3 +1,4 @@
+import { useEffect, useRef, useState } from "react";
 import { t } from "../lib/i18n.ts";
 import { useStored } from "../lib/storage.ts";
 import type { Place } from "../search/photon.ts";
@@ -50,14 +51,50 @@ function PlaceList({
   );
 }
 
+/**
+ * Horizontally scrollable chip row: the mouse wheel scrolls it sideways, and a soft fade
+ * appears on the side(s) where more chips are hidden.
+ */
+function useChipScroller() {
+  const ref = useRef<HTMLElement>(null);
+  const [edges, setEdges] = useState({ left: false, right: false });
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const update = () =>
+      setEdges({
+        left: el.scrollLeft > 2,
+        right: el.scrollLeft + el.clientWidth < el.scrollWidth - 2,
+      });
+    const onWheel = (e: WheelEvent) => {
+      if (Math.abs(e.deltaY) <= Math.abs(e.deltaX) || el.scrollWidth <= el.clientWidth) return;
+      e.preventDefault();
+      el.scrollBy({ left: e.deltaY, behavior: "auto" });
+    };
+    update();
+    el.addEventListener("scroll", update, { passive: true });
+    el.addEventListener("wheel", onWheel, { passive: false });
+    const resize = new ResizeObserver(update);
+    resize.observe(el);
+    return () => {
+      el.removeEventListener("scroll", update);
+      el.removeEventListener("wheel", onWheel);
+      resize.disconnect();
+    };
+  }, []);
+  const className = `chips${edges.left ? " fade-left" : ""}${edges.right ? " fade-right" : ""}`;
+  return { ref, className };
+}
+
 export function HomePanel() {
   const dispatch = useDispatch();
+  const chips = useChipScroller();
   const [saved, setSaved] = useStored<Place[]>("saved", []);
   const [recent, setRecent] = useStored<Place[]>("recent", []);
 
   return (
     <div className="home">
-      <nav className="chips" aria-label={t("categories")}>
+      <nav ref={chips.ref} className={chips.className} aria-label={t("categories")}>
         {CATEGORIES.map((c) => (
           <button
             key={c.id}

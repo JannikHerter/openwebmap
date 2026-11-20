@@ -77,6 +77,21 @@ const painters: Record<string, Painter> = {
   },
 };
 
+/** Renders one traffic icon to a canvas (also used by the dev icon sheet). */
+export function drawTrafficIcon(id: string, size: number): HTMLCanvasElement | undefined {
+  const paint = painters[id];
+  if (!paint) return undefined;
+  const canvas = document.createElement("canvas");
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext("2d");
+  if (!ctx) return undefined;
+  paint(ctx, size);
+  return canvas;
+}
+
+export const TRAFFIC_ICON_IDS = Object.keys(painters);
+
 export function installTrafficIcons(map: MapLibreMap): () => void {
   const addAll = () => {
     for (const [id, paint] of Object.entries(painters)) {

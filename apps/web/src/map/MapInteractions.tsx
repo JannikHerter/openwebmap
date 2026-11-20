@@ -114,9 +114,44 @@ export function MapInteractions() {
         ),
       });
       if (overlays.length) return;
+      const { view: currentView, waypoints: wps } = stateRef.current;
+      if (currentView === "navigating") return;
       const poi = map
         .queryRenderedFeatures(e.point, { layers: ["pois"].filter((l) => map.getLayer(l)) })
         .find((f) => f.properties?.name);
+
+      // Directions: a click fills the next empty field (start, then destination). Filled
+      // fields are not overwritten by a stray click — use the pin buttons or drag markers.
+      if (currentView === "directions") {
+        const index = wps.findIndex((w) => w === null);
+        if (index === -1) return;
+        const place: Place = poi
+          ? {
+              id: `poi:${String(poi.properties.name)}:${lngLat.join(",")}`,
+              name: String(poi.properties.name),
+              lngLat: (poi.geometry as GeoJSON.Point).coordinates as LngLat,
+            }
+          : await placeAt(lngLat);
+        dispatch({ type: "setWaypoint", index, place });
+        return;
+      }
+
+      if (!poi) {
+        // Empty spot: drop a pin and show what's here (address resolves a moment later)
+        const pin: Place = {
+          id: `pin:${lngLat[0].toFixed(6)},${lngLat[1].toFixed(6)}`,
+          name: `${lngLat[1].toFixed(5)}, ${lngLat[0].toFixed(5)}`,
+          lngLat,
+          isPin: true,
+        };
+        dispatch({ type: "showPlace", place: pin });
+        const resolved = await placeAt(lngLat);
+        const now = stateRef.current;
+        if (now.view === "place" && now.place?.id === pin.id) {
+          dispatch({ type: "showPlace", place: { ...resolved, id: pin.id } });
+        }
+        return;
+      }
       if (poi) {
         const coords = (poi.geometry as GeoJSON.Point).coordinates as LngLat;
         const name = String(poi.properties.name);

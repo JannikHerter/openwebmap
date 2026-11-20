@@ -13,6 +13,8 @@ const FLOW_SOURCE = "owm-flow";
 const EVENTS_SOURCE = "owm-events";
 const EVENT_POINTS_SOURCE = "owm-event-points";
 const REFRESH_MS = 60_000;
+/** Below this zoom no traffic events are shown (or downloaded). */
+const EVENTS_MIN_ZOOM = 9;
 
 export const FLOW_COLORS = {
   free: "#16a34a",
@@ -81,6 +83,7 @@ function addLayers(map: maplibregl.Map) {
       type: "line",
       source: EVENTS_SOURCE,
       metadata: below,
+      minzoom: EVENTS_MIN_ZOOM,
       filter: [
         "all",
         ["==", ["geometry-type"], "LineString"],
@@ -102,11 +105,21 @@ function addLayers(map: maplibregl.Map) {
     id: "owm-events-icon",
     type: "symbol",
     source: EVENT_POINTS_SOURCE,
-    filter: ["any", ["!=", ["get", "kind"], "roadworks"], [">=", ["zoom"], 10]],
+    // Like other map apps: no traffic icons when looking at a whole country. Jams and
+    // accidents from zoom 9, closures from 11, roadworks only when zoomed into a town.
+    minzoom: EVENTS_MIN_ZOOM,
+    filter: [
+      "case",
+      ["in", ["get", "kind"], ["literal", ["jam", "accident", "slow-traffic"]]],
+      true,
+      ["==", ["get", "kind"], "roadworks"],
+      [">=", ["zoom"], 13],
+      [">=", ["zoom"], 11],
+    ],
     layout: {
       "icon-image": ["get", "icon"],
-      "icon-size": ["interpolate", ["linear"], ["zoom"], 6, 0.6, 12, 0.9, 16, 1.1],
-      "icon-allow-overlap": ["step", ["zoom"], false, 12, true],
+      "icon-size": ["interpolate", ["linear"], ["zoom"], 9, 0.7, 12, 0.9, 16, 1.1],
+      "icon-allow-overlap": ["step", ["zoom"], false, 13, true],
       "symbol-sort-key": ["get", "priority"],
     },
     paint: {
@@ -288,7 +301,9 @@ export function TrafficLayer({ visible }: { visible: boolean }) {
         const [flow, events] = await Promise.all([
           // below zoom 8 flow lines are hardly visible; don't download them
           zoom < 8 ? Promise.resolve(empty) : fetchFlow(bbox, zoom, controller.signal),
-          fetchEvents(bbox, controller.signal, zoom),
+          zoom < EVENTS_MIN_ZOOM
+            ? Promise.resolve(empty)
+            : fetchEvents(bbox, controller.signal, zoom),
         ]);
         (map.getSource(FLOW_SOURCE) as GeoJSONSource | undefined)?.setData(flow as never);
         (map.getSource(EVENTS_SOURCE) as GeoJSONSource | undefined)?.setData(events as never);
