@@ -1,6 +1,7 @@
 import { serve } from "@hono/node-server";
 import { ChargingStore } from "./charging/store.ts";
 import { config } from "./config.ts";
+import { NoteLimiter } from "./notes.ts";
 import { ImageCache } from "./proxy.ts";
 import { createApp } from "./server.ts";
 
@@ -11,6 +12,7 @@ const charging = new ChargingStore(config.userAgent);
 if (process.env.PLACES_CHARGING !== "0") charging.start();
 const app = createApp({
   charging,
+  notes: { limiter: new NoteLimiter(), osmApi: config.osmApi },
   userAgent: config.userAgent,
   secret: config.secret,
   publicPrefix: config.publicPrefix,

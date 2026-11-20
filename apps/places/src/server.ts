@@ -2,6 +2,7 @@ import { Hono } from "hono";
 import { compress } from "hono/compress";
 import type { ChargingStore } from "./charging/store.ts";
 import { getMedia, type MediaDeps } from "./media.ts";
+import { createOsmNote, type NoteLimiter, validateNote } from "./notes.ts";
 import { allowedSource, type ImageCache, verify } from "./proxy.ts";
 
 const num = (v: string | undefined) => {
@@ -10,7 +11,11 @@ const num = (v: string | undefined) => {
 };
 
 export function createApp(
-  deps: MediaDeps & { images: ImageCache; charging?: ChargingStore },
+  deps: MediaDeps & {
+    images: ImageCache;
+    charging?: ChargingStore;
+    notes?: { limiter: NoteLimiter; osmApi: string; fetch?: typeof fetch };
+  },
 ): Hono {
   const app = new Hono();
   app.use("/v1/media", compress());
@@ -53,6 +58,28 @@ export function createApp(
     if (!deps.charging) return c.json({ locations: [], fetched: {} });
     c.header("cache-control", "public, max-age=60");
     return c.json(deps.charging.inBbox(W, S, E, N));
+  });
+
+  /** "Report a problem": creates an anonymous OSM note (ADR 0006). */
+  app.post("/v1/notes", async (c) => {
+    if (!deps.notes) return c.json({ error: "notes disabled" }, 503);
+    const input = validateNote(await c.req.json().catch(() => undefined));
+    if (typeof input === "string") return c.json({ error: input }, 400);
+    // behind the gateway: the client is the first X-Forwarded-For entry
+    const ip = (c.req.header("x-forwarded-for") ?? "").split(",")[0]?.trim() || "unknown";
+    if (!deps.notes.limiter.take(ip)) return c.json({ error: "too many notes, try later" }, 429);
+    try {
+      const id = await createOsmNote(deps.notes.osmApi, input, deps.userAgent, deps.notes.fetch);
+      // the dev API host serves its website too
+      const site =
+        deps.notes.osmApi === "https://api.openstreetmap.org"
+          ? "https://www.openstreetmap.org"
+          : deps.notes.osmApi;
+      return c.json({ id, url: `${site}/note/${id}` });
+    } catch (err) {
+      console.warn(`${new Date().toISOString()} note failed: ${String(err)}`);
+      return c.json({ error: "OpenStreetMap did not accept the note" }, 502);
+    }
   });
 
   /** Signed image proxy (see proxy.ts). */

@@ -2126,3 +2126,65 @@ h3 {
 .charging-badge.busy {
   color: var(--danger);
 }
+
+/* --- report a problem (OSM note) -------------------------------------------------------- */
+
+.report-dialog {
+  border: none;
+  border-radius: var(--radius);
+  padding: 20px;
+  width: min(440px, calc(100vw - 32px));
+  background: var(--bg-elevated);
+  color: var(--fg);
+  box-shadow: var(--shadow);
+}
+
+.report-dialog::backdrop {
+  background: rgb(0 0 0 / 0.45);
+}
+
+.report-dialog h2 {
+  margin: 0 0 4px;
+  font-size: 1.1em;
+}
+
+.report-text {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 10px;
+}
+
+.report-text textarea {
+  font: inherit;
+  color: var(--fg);
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 8px;
+  resize: vertical;
+}
+
+.report-actions {
+  display: flex;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 12px;
+}
+
+.place-footer .link-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.dialog-note {
+  font-size: 0.85em;
+  color: var(--fg-muted);
+  margin: 8px 0 12px;
+}
+
+.action:disabled {
+  opacity: 0.5;
+  cursor: default;
+}

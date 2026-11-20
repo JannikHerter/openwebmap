@@ -58,6 +58,8 @@ export interface AppState {
   reachMinutes: number;
   /** Points of the distance measurement while measuring (map clicks add points). */
   measure?: Array<[number, number]>;
+  /** "Report a problem" dialog open for this spot. */
+  report?: { lngLat: [number, number]; name?: string };
 }
 
 export const REACH_MINUTES = [10, 15, 30, 60] as const;
@@ -83,6 +85,8 @@ export type Action =
   | { type: "measureAdd"; at: [number, number] }
   | { type: "measureUndo" }
   | { type: "stopMeasure" }
+  | { type: "openReport"; lngLat: [number, number]; name?: string }
+  | { type: "closeReport" }
   | { type: "setReachMinutes"; minutes: number }
   | { type: "setMode"; mode: TravelMode }
   | { type: "setOptions"; options: Partial<RouteOptions> }
@@ -195,6 +199,15 @@ export function reducer(state: AppState, action: Action): AppState {
       return state.measure && state.measure.length > 1
         ? { ...state, measure: state.measure.slice(0, -1) }
         : state;
+    case "openReport":
+      return {
+        ...state,
+        report: { lngLat: action.lngLat, ...(action.name ? { name: action.name } : {}) },
+      };
+    case "closeReport": {
+      const { report: _report, ...rest } = state;
+      return rest;
+    }
     case "stopMeasure": {
       const { measure: _measure, ...rest } = state;
       return rest;

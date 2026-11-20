@@ -286,9 +286,24 @@ export function PlaceCard({ place }: { place: Place }) {
       </ul>
 
       <footer className="place-footer">
-        <a href={editUrl(place)} target="_blank" rel="noopener noreferrer">
-          <Icon name="edit" size={16} /> {place.osm ? t("editOsm") : t("reportProblem")}
-        </a>
+        <button
+          type="button"
+          className="link-button"
+          onClick={() =>
+            dispatch({
+              type: "openReport",
+              lngLat: place.lngLat,
+              ...(place.isPin ? {} : { name: place.name }),
+            })
+          }
+        >
+          <Icon name="warning" size={16} /> {t("reportProblem")}
+        </button>
+        {place.osm ? (
+          <a href={editUrl(place)} target="_blank" rel="noopener noreferrer">
+            <Icon name="edit" size={16} /> {t("editOsm")}
+          </a>
+        ) : null}
         <a href={osmUrl(place)} target="_blank" rel="noopener noreferrer" className="muted">
           OpenStreetMap
         </a>

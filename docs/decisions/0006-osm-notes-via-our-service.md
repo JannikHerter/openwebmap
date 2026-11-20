@@ -1,0 +1,38 @@
+# 0006 — "Report a problem" as OpenStreetMap notes, sent by our service
+
+Status: accepted (2026-11-20)
+
+## Context
+Users find wrong or missing map data (closed shops, missing paths). OpenStreetMap is the
+place to fix it, and OSM notes are how non-mappers report problems: a public text at a
+position that local volunteers resolve. The OSM API accepts anonymous notes
+(`POST /api/0.6/notes.json`). Linking to openstreetmap.org works, but most people won't
+finish the flow on another site.
+
+There are three ways to send a note:
+1. **From the browser to api.openstreetmap.org.** Each user has their own IP for OSM's
+   limits, but the user's IP and position go to a third party, against ADR 0004.
+2. **Through our service.** Keeps ADR 0004. All users share our server's IP towards OSM.
+   OSM's December 2025 limits for anonymous notes are cookie-based and apply to the website
+   form; we found no documented API limit, but a shared IP is what a future limit would
+   hit.
+3. **With the user's OSM login (OAuth 2).** Notes get an author and can be followed. It
+   needs an account, which most users don't have.
+
+## Decision
+Option 2: `POST /api/places/v1/notes` in `apps/places` creates an anonymous note.
+- **Our own limits, to stay a good citizen:** 5 notes per client per hour, 300 per day in
+  total. Clients are counted by a day-salted hash of the IP, held in memory only; no IPs
+  are stored.
+- **Validation:** 10–1000 characters, position inside our region. The text is prefixed
+  with the place name and ends with `#OpenWebMap`, so mappers know where notes come from.
+- **The UI says plainly** that the note is published anonymously on OSM, and asks people
+  not to include personal data.
+- `PLACES_OSM_API` points at the OSM dev API (`master.apis.dev.openstreetmap.org`) for
+  testing. e2e tests intercept the request and never create real notes.
+
+## Consequences
+- If OSM starts rejecting or limiting our server, add option 3 (OAuth 2 PKCE, e.g.
+  osm-auth) as "send with my OSM account", and keep anonymous notes for low volumes.
+- Spam can reach OSM through us. Our limits and the region check reduce it; if abuse shows
+  up, add a simple challenge (e.g. proof-of-work) before sending.

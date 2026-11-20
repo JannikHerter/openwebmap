@@ -28,6 +28,7 @@ import { CategoryPanel, nearbyTitle } from "./ui/CategoryPanel.tsx";
 import { HomePanel } from "./ui/HomePanel.tsx";
 import { Icon } from "./ui/Icon.tsx";
 import { MapControls } from "./ui/MapControls.tsx";
+import { ReportDialog } from "./ui/ReportDialog.tsx";
 import { SettingsPanel } from "./ui/SettingsPanel.tsx";
 
 /**
@@ -253,7 +254,7 @@ function Panel() {
 }
 
 export function App() {
-  const { view, trafficVisible, measure } = useAppState();
+  const { view, trafficVisible, measure, report } = useAppState();
   return (
     <div className={`app view-${view}`}>
       <MapView>
@@ -263,6 +264,7 @@ export function App() {
         <MapInteractions />
         <MapControls />
         {measure ? <MeasureTool /> : null}
+        {report ? <ReportDialog /> : null}
         {view === "navigating" ? <Navigation /> : null}
         {/* inside MapView so panels can use the map (search bias, nearby categories) */}
         <Panel />

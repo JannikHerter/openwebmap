@@ -213,6 +213,18 @@ const en = {
   plugChademo: "CHAdeMO",
   plugType1: "Type 1",
   plugOther: "Other plug",
+  reportMapProblem: "Report a map problem here",
+  reportWhat: "What is wrong or missing here?",
+  reportPlaceholder: 'e.g. "The café closed in 2026" or "The path continues to the river"',
+  reportHint:
+    "Your note is published anonymously on OpenStreetMap at this spot, so that local volunteers can fix the map. Don't include personal data.",
+  reportSend: "Send to OpenStreetMap",
+  reportSending: "Sending…",
+  reportSent: "Thank you! Your note is on OpenStreetMap now.",
+  reportView: "View the note",
+  reportFailed: "The note could not be sent. Please try again later.",
+  reportTooMany: "Too many notes from here in a short time. Please try again later.",
+  cancel: "Cancel",
 } as const;
 
 export type MessageKey = keyof typeof en;
@@ -430,6 +442,19 @@ const de: Dictionary = {
   plugChademo: "CHAdeMO",
   plugType1: "Typ 1",
   plugOther: "Anderer Stecker",
+  reportMapProblem: "Kartenfehler hier melden",
+  reportWhat: "Was ist hier falsch oder fehlt?",
+  reportPlaceholder:
+    "z. B. „Das Café hat 2026 geschlossen“ oder „Der Weg führt weiter bis zum Fluss“",
+  reportHint:
+    "Ihr Hinweis wird anonym an dieser Stelle auf OpenStreetMap veröffentlicht, damit Freiwillige vor Ort die Karte korrigieren können. Bitte keine persönlichen Daten angeben.",
+  reportSend: "An OpenStreetMap senden",
+  reportSending: "Wird gesendet …",
+  reportSent: "Danke! Ihr Hinweis ist jetzt auf OpenStreetMap.",
+  reportView: "Hinweis ansehen",
+  reportFailed: "Der Hinweis konnte nicht gesendet werden. Bitte später erneut versuchen.",
+  reportTooMany: "Zu viele Hinweise in kurzer Zeit. Bitte später erneut versuchen.",
+  cancel: "Abbrechen",
 };
 
 const nl: Dictionary = {
@@ -644,6 +669,18 @@ const nl: Dictionary = {
   plugChademo: "CHAdeMO",
   plugType1: "Type 1",
   plugOther: "Andere stekker",
+  reportMapProblem: "Kaartfout hier melden",
+  reportWhat: "Wat klopt er niet of ontbreekt hier?",
+  reportPlaceholder: "bijv. ‘Het café is in 2026 gesloten’ of ‘Het pad loopt door tot de rivier’",
+  reportHint:
+    "Je melding wordt anoniem op deze plek op OpenStreetMap gepubliceerd, zodat vrijwilligers de kaart kunnen verbeteren. Vermeld geen persoonsgegevens.",
+  reportSend: "Naar OpenStreetMap sturen",
+  reportSending: "Bezig met verzenden…",
+  reportSent: "Bedankt! Je melding staat nu op OpenStreetMap.",
+  reportView: "Melding bekijken",
+  reportFailed: "De melding kon niet worden verzonden. Probeer het later opnieuw.",
+  reportTooMany: "Te veel meldingen in korte tijd. Probeer het later opnieuw.",
+  cancel: "Annuleren",
 };
 
 const dictionaries: Record<string, Dictionary> = { en, de, nl };

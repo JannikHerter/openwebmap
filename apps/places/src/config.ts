@@ -34,6 +34,8 @@ export const config = {
   secret: loadSecret(),
   /** Path prefix under which the gateway exposes this service (for proxy URLs). */
   publicPrefix: env("PLACES_PUBLIC_PREFIX", "/api/places"),
+  /** OSM API for "report a problem" notes (the dev API for testing: master.apis.dev.openstreetmap.org). */
+  osmApi: env("PLACES_OSM_API", "https://api.openstreetmap.org"),
   // Wikimedia asks for a descriptive User-Agent with a way to contact the operator
   userAgent: env(
     "PLACES_USER_AGENT",

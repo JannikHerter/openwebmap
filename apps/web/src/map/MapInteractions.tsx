@@ -99,6 +99,10 @@ export function MapInteractions() {
           menu.remove();
           dispatch({ type: "startMeasure", at: lngLat });
         }),
+        menuButton(t("reportMapProblem"), () => {
+          menu.remove();
+          dispatch({ type: "openReport", lngLat });
+        }),
       );
       menu.setLngLat(lngLat).setDOMContent(root).addTo(map);
     };

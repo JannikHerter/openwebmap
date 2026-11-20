@@ -43,7 +43,7 @@ export function QrDialog({ url, onClose }: { url: string; onClose: () => void })
     >
       <h2>{t("sendToPhone")}</h2>
       <QrCode text={url} />
-      <p className="hint">{t("sendToPhoneHint")}</p>
+      <p className="dialog-note">{t("sendToPhoneHint")}</p>
       <button type="button" className="action" onClick={() => ref.current?.close()}>
         {t("close")}
       </button>

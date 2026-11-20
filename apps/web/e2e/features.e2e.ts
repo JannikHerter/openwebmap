@@ -337,3 +337,25 @@ test("charging stations show live availability (NL feed) in the list and on the 
   await expect(card).toContainText("kW");
   await expect(card).toContainText("NDW (DOT-NL)");
 });
+
+test("report a problem sends an OSM note through our service (intercepted)", async ({ page }) => {
+  const sent: Array<{ lat: number; lon: number; text: string }> = [];
+  await page.route("**/api/places/v1/notes", async (route) => {
+    sent.push(JSON.parse(route.request().postData() ?? "{}"));
+    await route.fulfill({ json: { id: 1, url: "https://www.openstreetmap.org/note/1" } });
+  });
+  await page.goto("/?place=6.958300,50.941300&name=K%C3%B6lner%20Dom");
+  await page.getByRole("button", { name: "Report a problem" }).click();
+  const dialog = page.getByRole("dialog", { name: "Report a problem" });
+  const send = dialog.getByRole("button", { name: "Send to OpenStreetMap" });
+  await expect(send).toBeDisabled();
+  await dialog
+    .getByLabel("What is wrong or missing here?")
+    .fill("The south portal entrance is closed for works.");
+  await send.click();
+  await expect(dialog.getByRole("status")).toHaveText(/Thank you/);
+  expect(sent[0]).toMatchObject({ lat: 50.9413, lon: 6.9583 });
+  expect(sent[0]?.text).toBe("Kölner Dom: The south portal entrance is closed for works.");
+  await dialog.getByRole("button", { name: "Close" }).click();
+  await expect(dialog).toBeHidden();
+});
