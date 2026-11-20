@@ -1,0 +1,100 @@
+import type { LayerSpecification, StyleSpecification } from "maplibre-gl";
+import { beforeAll, describe, expect, it, vi } from "vitest";
+import {
+  BUILDINGS_3D_LAYER,
+  buildStyle,
+  CONTOUR_SOURCE,
+  carryOverOverlays,
+  DEM_SOURCE,
+  HILLSHADE_LAYER,
+  IMAGERY_LAYER,
+  IMAGERY_SOURCE,
+  LABELS_START_LAYER,
+  type StyleOptions,
+  TERRAIN_SOURCE,
+} from "./style.ts";
+
+beforeAll(() => {
+  vi.stubGlobal("window", { location: { origin: "https://owm.test" } });
+});
+
+const base: StyleOptions = { dark: false, base: "map", terrain: false, terrain3d: false };
+const ids = (s: StyleSpecification) => s.layers.map((l) => l.id);
+const index = (s: StyleSpecification, id: string) => ids(s).indexOf(id);
+
+describe("buildStyle", () => {
+  it("plain map: no imagery, terrain or contours", () => {
+    const style = buildStyle(base);
+    expect(Object.keys(style.sources)).toEqual(["protomaps"]);
+    expect(style.terrain).toBeUndefined();
+    expect(ids(style)).toContain("buildings");
+    expect(index(style, BUILDINGS_3D_LAYER)).toBeLessThan(index(style, LABELS_START_LAYER));
+  });
+
+  it("satellite: imagery from our own origin under roads and labels, no area fills", () => {
+    const style = buildStyle({ ...base, base: "satellite" });
+    const imagery = style.sources[IMAGERY_SOURCE];
+    expect(imagery?.type).toBe("raster");
+    expect(imagery && "tiles" in imagery ? imagery.tiles : []).toEqual([
+      "https://owm.test/api/places/v1/imagery/{z}/{x}/{y}",
+    ]);
+    const at = index(style, IMAGERY_LAYER);
+    expect(at).toBeGreaterThan(index(style, "water"));
+    expect(at).toBeLessThan(index(style, "roads_major"));
+    expect(ids(style)).not.toContain("buildings");
+    expect(ids(style).some((id) => id.includes("casing"))).toBe(false);
+    // labels readable over photos: light text, dark halo
+    const label = style.layers.find((l) => l.id === "places_locality") as LayerSpecification & {
+      paint: Record<string, unknown>;
+    };
+    expect(label.paint["text-color"]).toBe("#ffffff");
+    expect(style.sprite).toMatch(/dark$/);
+  });
+
+  it("terrain: hillshade on the ground, separate source for 3D relief", () => {
+    const flat = buildStyle({ ...base, terrain: true });
+    expect(flat.sources[DEM_SOURCE]).toMatchObject({
+      type: "raster-dem",
+      url: "pmtiles://https://owm.test/tiles/terrain.pmtiles",
+      encoding: "terrarium",
+    });
+    expect(index(flat, HILLSHADE_LAYER)).toBeLessThan(index(flat, "roads_major"));
+    expect(flat.terrain).toBeUndefined();
+    const tilted = buildStyle({ ...base, terrain: true, terrain3d: true });
+    expect(tilted.terrain).toEqual({ source: TERRAIN_SOURCE, exaggeration: 1.3 });
+    expect(tilted.sources[TERRAIN_SOURCE]).toBeDefined();
+  });
+
+  it("contours only with a contour tile URL", () => {
+    const style = buildStyle({ ...base, contoursUrl: "dem-contour://{z}/{x}/{y}" });
+    expect(style.sources[CONTOUR_SOURCE]).toBeDefined();
+    expect(ids(style)).toContain("owm-contour-lines");
+  });
+});
+
+describe("carryOverOverlays", () => {
+  it("keeps app overlays but not the previous style's own layers", () => {
+    const previous = buildStyle({ ...base, base: "satellite", terrain: true });
+    previous.sources["owm-flow"] = {
+      type: "geojson",
+      data: { type: "FeatureCollection", features: [] },
+    };
+    previous.layers.push(
+      {
+        id: "owm-flow-line",
+        type: "line",
+        source: "owm-flow",
+        metadata: { "owm:below-labels": true },
+      },
+      { id: "owm-route-label", type: "symbol", source: "owm-flow" },
+    );
+    const next = carryOverOverlays(previous, buildStyle(base));
+    expect(next.sources[IMAGERY_SOURCE]).toBeUndefined();
+    expect(next.sources[DEM_SOURCE]).toBeUndefined();
+    expect(ids(next)).not.toContain(IMAGERY_LAYER);
+    expect(ids(next)).not.toContain(HILLSHADE_LAYER);
+    expect(next.sources["owm-flow"]).toBeDefined();
+    expect(index(next, "owm-flow-line")).toBe(index(next, LABELS_START_LAYER) - 1);
+    expect(ids(next).at(-1)).toBe("owm-route-label");
+  });
+});

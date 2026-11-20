@@ -1,0 +1,172 @@
+import type { ImagerySourcesResponse } from "@openwebmap/shared";
+import { useEffect, useRef, useState } from "react";
+import { t } from "../lib/i18n.ts";
+import { useMapLayers } from "../map/layers.ts";
+import { useMap } from "../map/MapView.tsx";
+import { useAppState, useDispatch } from "../state.tsx";
+import { Icon } from "./Icon.tsx";
+
+/**
+ * Layer picker: base map (map / aerial photos) and overlays. Opened from the "Map layers"
+ * button in the map controls; a popover on desktop, a bottom sheet on mobile.
+ */
+export function LayersPanel({
+  onClose,
+  tilted,
+  onToggle3d,
+}: {
+  onClose: () => void;
+  tilted: boolean;
+  onToggle3d: () => void;
+}) {
+  const [layers, setLayers] = useMapLayers();
+  const { trafficVisible } = useAppState();
+  const dispatch = useDispatch();
+  const ref = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
+    const onPointer = (e: PointerEvent) => {
+      const target = e.target as Element | null;
+      if (ref.current?.contains(target) || target?.closest(".layers-button")) return;
+      onClose();
+    };
+    window.addEventListener("keydown", onKey);
+    window.addEventListener("pointerdown", onPointer);
+    return () => {
+      window.removeEventListener("keydown", onKey);
+      window.removeEventListener("pointerdown", onPointer);
+    };
+  }, [onClose]);
+
+  const satellite = layers.base === "satellite";
+  const toggles = [
+    {
+      id: "terrain",
+      icon: "mountain",
+      label: t("layerTerrain"),
+      on: layers.terrain,
+      toggle: () => setLayers({ terrain: !layers.terrain }),
+    },
+    {
+      id: "contours",
+      icon: "contours",
+      label: t("layerContours"),
+      on: layers.contours,
+      toggle: () => setLayers({ contours: !layers.contours }),
+    },
+    {
+      id: "traffic",
+      icon: "traffic",
+      label: t("layerTraffic"),
+      on: trafficVisible,
+      toggle: () => dispatch({ type: "setTrafficVisible", visible: !trafficVisible }),
+    },
+    { id: "3d", icon: "cube", label: t("layer3d"), on: tilted, toggle: onToggle3d },
+  ];
+
+  return (
+    <div ref={ref} className="layers-panel" role="dialog" aria-label={t("layers")}>
+      <div className="layers-head">
+        <h2>{t("layers")}</h2>
+        <button
+          type="button"
+          className="icon-button"
+          aria-label={t("close")}
+          title={t("close")}
+          onClick={onClose}
+        >
+          <Icon name="close" />
+        </button>
+      </div>
+      <h3 className="layers-title">{t("layersBase")}</h3>
+      <div className="layers-base">
+        {(["map", "satellite"] as const).map((base) => (
+          <button
+            key={base}
+            type="button"
+            className={`layer-tile layer-${base}`}
+            aria-pressed={layers.base === base}
+            onClick={() => setLayers({ base })}
+          >
+            <span className="layer-thumb">
+              <Icon name={base} size={22} />
+            </span>
+            {base === "map" ? t("layerMap") : t("layerSatellite")}
+          </button>
+        ))}
+      </div>
+      {satellite ? <p className="layers-note">{t("imageryNote")}</p> : null}
+      <h3 className="layers-title">{t("layersOverlays")}</h3>
+      <div className="layers-overlays">
+        {toggles.map((o) => (
+          <button
+            key={o.id}
+            type="button"
+            className="layer-toggle"
+            aria-pressed={o.on}
+            onClick={o.toggle}
+          >
+            <span className="layer-thumb">
+              <Icon name={o.icon} size={20} />
+            </span>
+            {o.label}
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+/**
+ * "Imagery: …" credit line for the aerial photos in view (several publishers ask for a
+ * visible source note). The list comes from the places service, which knows the coverage.
+ */
+export function ImageryCredit() {
+  const map = useMap();
+  const [layers] = useMapLayers();
+  const [text, setText] = useState<string>();
+  const satellite = layers.base === "satellite";
+
+  useEffect(() => {
+    if (!map || !satellite) return;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let controller: AbortController | undefined;
+    const update = () => {
+      clearTimeout(timer);
+      timer = setTimeout(async () => {
+        const zoom = map.getZoom();
+        const b = map.getBounds();
+        const bbox = [b.getWest(), b.getSouth(), b.getEast(), b.getNorth()]
+          .map((v) => v.toFixed(2))
+          .join(",");
+        controller?.abort();
+        controller = new AbortController();
+        try {
+          const res = await fetch(
+            `/api/places/v1/imagery/sources?bbox=${bbox}&zoom=${Math.floor(zoom)}`,
+            { signal: controller.signal },
+          );
+          if (!res.ok) throw new Error(String(res.status));
+          const body = (await res.json()) as ImagerySourcesResponse;
+          if (zoom < body.minZoom) setText(t("imageryZoomIn"));
+          else if (!body.sources.length) setText(undefined);
+          else
+            setText(`${t("imageryCredit")}: ${body.sources.map((s) => s.attribution).join(" · ")}`);
+        } catch (err) {
+          if ((err as Error).name !== "AbortError") setText(undefined);
+        }
+      }, 300);
+    };
+    update();
+    map.on("moveend", update);
+    return () => {
+      clearTimeout(timer);
+      controller?.abort();
+      map.off("moveend", update);
+    };
+  }, [map, satellite]);
+
+  if (!satellite || !text) return null;
+  return <div className="imagery-credit">{text}</div>;
+}

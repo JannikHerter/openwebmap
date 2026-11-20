@@ -1,9 +1,11 @@
 import * as maplibregl from "maplibre-gl";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { t } from "../lib/i18n.ts";
+import { useMapLayers } from "../map/layers.ts";
 import { TILT_3D, useMap } from "../map/MapView.tsx";
 import { useAppState, useDispatch } from "../state.tsx";
 import { Icon } from "./Icon.tsx";
+import { LayersPanel } from "./LayersPanel.tsx";
 
 export function MapControls() {
   const map = useMap();
@@ -11,6 +13,19 @@ export function MapControls() {
   const dispatch = useDispatch();
   const geolocate = useRef<maplibregl.GeolocateControl | null>(null);
   const [tilted, setTilted] = useState(false);
+  const [layersOpen, setLayersOpen] = useState(false);
+  const [layers] = useMapLayers();
+  const closeLayers = useCallback(() => setLayersOpen(false), []);
+
+  const toggle3d = () =>
+    map?.easeTo({
+      pitch: tilted ? 0 : 60,
+      // buildings only exist from z14: zoom in when tilting from far out — unless the
+      // terrain layer is on, where a tilted overview of the hills is the point
+      ...(!tilted && map.getZoom() < 15 && !layers.terrain ? { zoom: 16 } : {}),
+      ...(!tilted && layers.terrain && map.getZoom() < 10 ? { zoom: 10 } : {}),
+      duration: 700,
+    });
 
   useEffect(() => {
     if (!map) return;
@@ -40,7 +55,20 @@ export function MapControls() {
   }, [map]);
 
   return (
-    <div className="map-controls">
+    <div className={`map-controls${layersOpen ? " layers-open" : ""}`}>
+      {layersOpen ? (
+        <LayersPanel onClose={closeLayers} tilted={tilted} onToggle3d={toggle3d} />
+      ) : null}
+      <button
+        type="button"
+        className={`map-button layers-button${layersOpen ? " active" : ""}`}
+        title={t("layers")}
+        aria-label={t("layers")}
+        aria-expanded={layersOpen}
+        onClick={() => setLayersOpen((open) => !open)}
+      >
+        <Icon name="layers" />
+      </button>
       <button
         type="button"
         className="map-button"
@@ -74,14 +102,7 @@ export function MapControls() {
         title={t("view3d")}
         aria-label={t("view3d")}
         aria-pressed={tilted}
-        onClick={() =>
-          map?.easeTo({
-            pitch: tilted ? 0 : 60,
-            // buildings only exist from z14; zoom in when tilting from far out
-            ...(!tilted && map.getZoom() < 15 ? { zoom: 16 } : {}),
-            duration: 700,
-          })
-        }
+        onClick={toggle3d}
       >
         <Icon name="cube" />
       </button>

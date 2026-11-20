@@ -4,11 +4,13 @@ import "maplibre-gl/dist/maplibre-gl.css";
 // MapLibre 6 loads its web worker from a separate file; let Vite emit it and tell MapLibre
 // where it is (its own URL detection breaks with bundling).
 import workerUrl from "maplibre-gl/dist/maplibre-gl-worker.mjs?url";
-import { Protocol } from "pmtiles";
 import { createContext, type ReactNode, useContext, useEffect, useRef, useState } from "react";
 import { REGION_BOUNDS } from "../config.ts";
 import { hideOutlinesWithParts } from "./buildings3d.ts";
-import { BUILDINGS_3D_LAYER, buildStyle, carryOverOverlays } from "./style.ts";
+import { loadContours } from "./contours.ts";
+import { readMapLayers, useMapLayers } from "./layers.ts";
+import { pmtilesProtocol } from "./pmtiles.ts";
+import { BUILDINGS_3D_LAYER, buildStyle, carryOverOverlays, type StyleOptions } from "./style.ts";
 
 /** Tilted = 3D: extruded buildings are only drawn when the map is pitched. */
 export const TILT_3D = 10;
@@ -52,6 +54,72 @@ function prefersDark(): boolean {
   return window.matchMedia?.("(prefers-color-scheme: dark)").matches ?? false;
 }
 
+function initialStyleOptions(): StyleOptions {
+  const layers = readMapLayers();
+  return {
+    dark: prefersDark(),
+    base: layers.base,
+    terrain: layers.terrain,
+    terrain3d: layers.terrain && INITIAL_VIEW.pitch > TILT_3D,
+    // contours load lazily once the map is up (MapStyle)
+  };
+}
+
+/** Rebuilds the style when the colour scheme, the chosen layers or the tilt change. */
+function MapStyle({ map }: { map: MapLibreMap }) {
+  const [layers] = useMapLayers();
+  const [dark, setDark] = useState(prefersDark);
+  const [tilted, setTilted] = useState(() => map.getPitch() > TILT_3D);
+  const [contoursUrl, setContoursUrl] = useState<string>();
+  const applied = useRef<string>(JSON.stringify(initialStyleOptions()));
+
+  useEffect(() => {
+    const media = window.matchMedia?.("(prefers-color-scheme: dark)");
+    const onScheme = () => setDark(media.matches);
+    media?.addEventListener("change", onScheme);
+    // Only after the camera has settled: changing the style (terrain) mid-animation would
+    // interrupt the 3D button's easeTo.
+    const onPitch = () => setTilted(map.getPitch() > TILT_3D);
+    map.on("pitchend", onPitch);
+    return () => {
+      media?.removeEventListener("change", onScheme);
+      map.off("pitchend", onPitch);
+    };
+  }, [map]);
+
+  useEffect(() => {
+    if (!layers.contours || contoursUrl) return;
+    let cancelled = false;
+    loadContours()
+      .then((url) => !cancelled && setContoursUrl(url))
+      .catch((err: unknown) => console.warn("contour lines unavailable", err));
+    return () => {
+      cancelled = true;
+    };
+  }, [layers.contours, contoursUrl]);
+
+  useEffect(() => {
+    document.documentElement.dataset.theme = dark ? "dark" : "light";
+    const options: StyleOptions = {
+      dark,
+      base: layers.base,
+      terrain: layers.terrain,
+      terrain3d: layers.terrain && tilted,
+      contoursUrl: layers.contours ? contoursUrl : undefined,
+    };
+    const key = JSON.stringify(options);
+    if (key === applied.current) return;
+    applied.current = key;
+    // diffed by MapLibre: toggling a layer doesn't reload the whole map
+    map.setStyle(buildStyle(options), {
+      transformStyle: (previous: StyleSpecification | undefined, next: StyleSpecification) =>
+        carryOverOverlays(previous, next),
+    });
+  }, [map, dark, layers.base, layers.terrain, layers.contours, tilted, contoursUrl]);
+
+  return null;
+}
+
 // Read once at startup, before the first map instance can rewrite the hash.
 const INITIAL_VIEW = initialView();
 
@@ -78,14 +146,13 @@ export function MapView({ children }: { children?: ReactNode }) {
     if (!container.current) return;
     if (!protocolRegistered) {
       maplibregl.setWorkerUrl(workerUrl);
-      const protocol = new Protocol();
-      maplibregl.addProtocol("pmtiles", protocol.tile);
+      maplibregl.addProtocol("pmtiles", pmtilesProtocol.tile);
       protocolRegistered = true;
     }
 
     const instance = new maplibregl.Map({
       container: container.current,
-      style: buildStyle(prefersDark()),
+      style: buildStyle(initialStyleOptions()),
       ...INITIAL_VIEW,
       // keeps "#map=zoom/lat/lon" in the URL so links and reloads keep the view
       hash: "map",
@@ -107,18 +174,7 @@ export function MapView({ children }: { children?: ReactNode }) {
     // debugging/e2e aid in development only
     if (import.meta.env.DEV) (window as unknown as { __owmMap?: MapLibreMap }).__owmMap = instance;
 
-    const media = window.matchMedia?.("(prefers-color-scheme: dark)");
-    const onScheme = () => {
-      instance.setStyle(buildStyle(media.matches), {
-        transformStyle: (previous: StyleSpecification | undefined, next: StyleSpecification) =>
-          carryOverOverlays(previous, next),
-      });
-      document.documentElement.dataset.theme = media.matches ? "dark" : "light";
-    };
-    media?.addEventListener("change", onScheme);
-
     return () => {
-      media?.removeEventListener("change", onScheme);
       if (currentInstance === instance) currentInstance = null;
       instance.remove();
       setMap(null);
@@ -128,6 +184,7 @@ export function MapView({ children }: { children?: ReactNode }) {
   return (
     <MapContext.Provider value={map}>
       <div ref={container} className="map" />
+      {map ? <MapStyle map={map} /> : null}
       {/* Children render immediately (search works before the style has loaded); map-dependent
           components get null from useMap() until then and must handle it. */}
       {children}

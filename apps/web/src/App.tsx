@@ -28,6 +28,7 @@ import { CategoryChips } from "./ui/CategoryChips.tsx";
 import { CategoryPanel, nearbyTitle } from "./ui/CategoryPanel.tsx";
 import { HomePanel } from "./ui/HomePanel.tsx";
 import { Icon } from "./ui/Icon.tsx";
+import { ImageryCredit } from "./ui/LayersPanel.tsx";
 import { MapControls } from "./ui/MapControls.tsx";
 import { ReportDialog } from "./ui/ReportDialog.tsx";
 import { SettingsPanel } from "./ui/SettingsPanel.tsx";
@@ -267,6 +268,7 @@ export function App() {
         <MapControls />
         {measure ? <MeasureTool /> : null}
         {report ? <ReportDialog /> : null}
+        <ImageryCredit />
         {view === "navigating" ? <Navigation /> : null}
         {/* inside MapView so panels can use the map (search bias, nearby categories) */}
         <Panel />

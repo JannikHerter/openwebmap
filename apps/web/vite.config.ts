@@ -7,6 +7,9 @@ const gateway = process.env.OWM_GATEWAY ?? "http://127.0.0.1:8080";
 // Public transport (MOTIS, `motis` service in infra/docker-compose.yml) — same paths as the
 // gateway: /api/transit/v6/plan → MOTIS /api/v6/plan. Override with OWM_TRANSIT.
 const transit = process.env.OWM_TRANSIT ?? "http://127.0.0.1:8095";
+// Optional: a places service of your own (e.g. `PLACES_PORT=8092 pnpm dev:places`) instead
+// of the one behind the gateway, e.g. OWM_PLACES=http://127.0.0.1:8092
+const places = process.env.OWM_PLACES;
 
 export default defineConfig({
   plugins: [react()],
@@ -18,6 +21,14 @@ export default defineConfig({
         target: transit,
         rewrite: (path) => path.replace(/^\/api\/transit\//, "/api/"),
       },
+      ...(places
+        ? {
+            "/api/places": {
+              target: places,
+              rewrite: (path: string) => path.replace(/^\/api\/places/, ""),
+            },
+          }
+        : {}),
       "/api": gateway,
       "/tiles": gateway,
       "/map-assets": gateway,

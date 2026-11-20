@@ -1,0 +1,161 @@
+import { expect, type Page, test } from "@playwright/test";
+
+/** Map layers: aerial imagery (places service proxy), terrain, contours, persistence. */
+
+type DevMap = {
+  loaded: () => boolean;
+  getLayer: (id: string) => unknown;
+  getLayoutProperty: (id: string, p: string) => unknown;
+  getTerrain: () => { source: string } | null;
+  getPitch: () => number;
+  jumpTo: (o: { center: [number, number]; zoom: number }) => void;
+  isSourceLoaded: (id: string) => boolean;
+  querySourceFeatures: (id: string, o: { sourceLayer: string }) => unknown[];
+};
+
+async function mapReady(page: Page) {
+  await page.waitForFunction(
+    () => (window as unknown as { __owmMap?: DevMap }).__owmMap?.loaded(),
+    undefined,
+    { timeout: 30_000 },
+  );
+}
+
+function hasLayer(page: Page, id: string) {
+  return page.evaluate(
+    (layer) => Boolean((window as unknown as { __owmMap?: DevMap }).__owmMap?.getLayer(layer)),
+    id,
+  );
+}
+
+async function openLayers(page: Page) {
+  await page.getByRole("button", { name: "Map layers" }).click();
+  await expect(page.getByRole("dialog", { name: "Map layers" })).toBeVisible();
+}
+
+const imageryTile = /\/api\/places\/v1\/imagery\/\d+\/\d+\/\d+$/;
+
+test("satellite layer loads aerial imagery tiles for Amsterdam and Köln", async ({ page }) => {
+  await page.goto("/#map=15/52.373/4.893");
+  await mapReady(page);
+  await openLayers(page);
+  const amsterdam = page.waitForResponse((r) => imageryTile.test(r.url()) && r.status() === 200);
+  await page.getByRole("button", { name: "Satellite", exact: true }).click();
+  const res = await amsterdam;
+  expect(res.headers()["content-type"]).toMatch(/^image\//);
+  expect(res.headers()["x-imagery-source"]).toBe("nl");
+  await expect(page.getByRole("button", { name: "Satellite", exact: true })).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+  await expect(page.locator(".imagery-credit")).toContainText("PDOK");
+
+  const koeln = page.waitForResponse(
+    (r) => imageryTile.test(r.url()) && r.headers()["x-imagery-source"] === "de-nw",
+  );
+  await page.evaluate(() =>
+    (window as unknown as { __owmMap: DevMap }).__owmMap.jumpTo({
+      center: [6.9583, 50.9413],
+      zoom: 16,
+    }),
+  );
+  const tile = await koeln;
+  expect(tile.status()).toBe(200);
+  expect(tile.headers()["content-type"]).toMatch(/^image\//);
+  await expect(page.locator(".imagery-credit")).toContainText("Land NRW");
+});
+
+test("terrain hillshade and contour lines appear", async ({ page }) => {
+  await page.goto("/#map=12/47.47/11.06"); // Garmisch-Partenkirchen
+  await mapReady(page);
+  await openLayers(page);
+  const dem = page.waitForResponse(
+    (r) => r.url().includes("/tiles/terrain.pmtiles") && r.status() < 300,
+  );
+  await page.getByRole("button", { name: "Terrain", exact: true }).click();
+  await dem;
+  await expect.poll(() => hasLayer(page, "owm-hillshade")).toBe(true);
+  await page.getByRole("button", { name: "Contour lines", exact: true }).click();
+  await expect.poll(() => hasLayer(page, "owm-contour-lines"), { timeout: 15_000 }).toBe(true);
+  // contours are generated in the browser from the terrain tiles
+  await expect
+    .poll(
+      () =>
+        page.evaluate(
+          () =>
+            (window as unknown as { __owmMap: DevMap }).__owmMap.querySourceFeatures(
+              "owm-contours",
+              { sourceLayer: "contours" },
+            ).length,
+        ),
+      { timeout: 20_000 },
+    )
+    .toBeGreaterThan(0);
+});
+
+test("layer choice is remembered after a reload", async ({ page }) => {
+  await page.goto("/#map=14/52.373/4.893");
+  await mapReady(page);
+  await openLayers(page);
+  await page.getByRole("button", { name: "Satellite", exact: true }).click();
+  await page.getByRole("button", { name: "Terrain", exact: true }).click();
+  await expect.poll(() => hasLayer(page, "owm-imagery")).toBe(true);
+  await page.reload();
+  await mapReady(page);
+  expect(await hasLayer(page, "owm-imagery")).toBe(true);
+  expect(await hasLayer(page, "owm-hillshade")).toBe(true);
+  await openLayers(page);
+  await expect(page.getByRole("button", { name: "Satellite", exact: true })).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+  // back to the map
+  await page.getByRole("button", { name: "Map", exact: true }).click();
+  await expect.poll(() => hasLayer(page, "owm-imagery")).toBe(false);
+  expect(await hasLayer(page, "owm-hillshade")).toBe(true);
+});
+
+test("3D view with terrain tilts the map onto the relief", async ({ page }) => {
+  await page.goto("/#map=12/47.47/11.06");
+  await mapReady(page);
+  await openLayers(page);
+  await page.getByRole("button", { name: "Terrain", exact: true }).click();
+  await page.getByRole("button", { name: "Close" }).click();
+  await page.getByRole("button", { name: "3D view" }).click();
+  await expect(page.getByRole("button", { name: "3D view" })).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+  await expect
+    .poll(() =>
+      page.evaluate(() => (window as unknown as { __owmMap: DevMap }).__owmMap.getTerrain()),
+    )
+    .toEqual(expect.objectContaining({ source: "owm-terrain" }));
+  // without terrain the 3D button zooms to street level for the buildings; with it, not
+  const zoom = await page.evaluate(() =>
+    Number(window.location.hash.match(/map=([\d.]+)/)?.[1] ?? 0),
+  );
+  expect(zoom).toBeLessThan(14);
+  await page.getByRole("button", { name: "3D view" }).click();
+  await expect
+    .poll(() =>
+      page.evaluate(() => (window as unknown as { __owmMap: DevMap }).__owmMap.getTerrain()),
+    )
+    .toBeNull();
+});
+
+test("light/dark switch keeps satellite, terrain and traffic layers", async ({ page }) => {
+  await page.goto("/#map=13/50.9413/6.9583");
+  await mapReady(page);
+  await expect.poll(() => hasLayer(page, "owm-flow-line"), { timeout: 15_000 }).toBe(true);
+  await openLayers(page);
+  await page.getByRole("button", { name: "Satellite", exact: true }).click();
+  await page.getByRole("button", { name: "Terrain", exact: true }).click();
+  await expect.poll(() => hasLayer(page, "owm-hillshade")).toBe(true);
+  await page.emulateMedia({ colorScheme: "dark" });
+  await expect.poll(() => page.evaluate(() => document.documentElement.dataset.theme)).toBe("dark");
+  await mapReady(page);
+  for (const id of ["owm-imagery", "owm-hillshade", "owm-flow-line"]) {
+    expect(await hasLayer(page, id), id).toBe(true);
+  }
+});

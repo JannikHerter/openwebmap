@@ -17,6 +17,7 @@
     "@openwebmap/shared": "workspace:*",
     "@protomaps/basemaps": "5.7.2",
     "lucide-react": "1.77.0",
+    "maplibre-contour": "0.1.1",
     "maplibre-gl": "6.19.0",
     "opening_hours": "3.16.0",
     "pmtiles": "4.5.0",

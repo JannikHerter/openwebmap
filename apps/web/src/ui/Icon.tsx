@@ -35,9 +35,11 @@ import {
   LocateFixed,
   type LucideIcon,
   Mail,
+  Map as MapIcon,
   MapPin,
   Merge,
   Minus,
+  Mountain,
   Navigation,
   Pencil,
   Phone,
@@ -47,6 +49,7 @@ import {
   Plus,
   Printer,
   Route,
+  Satellite,
   ScrollText,
   Search,
   Settings,
@@ -94,6 +97,9 @@ const icons: Record<string, LucideIcon> = {
   minus: Minus,
   locate: LocateFixed,
   layers: Layers,
+  map: MapIcon,
+  satellite: Satellite,
+  mountain: Mountain,
   star: Star,
   share: Share2,
   phone: Phone,
@@ -149,6 +155,16 @@ const icons: Record<string, LucideIcon> = {
  * not taken at a fork). Maneuver geometry follows the Codex icon review (2026-11-20).
  */
 const custom: Record<string, Array<{ d: string; faded?: boolean; filled?: boolean }>> = {
+  // contour lines: nested closed isolines around a summit
+  contours: [
+    {
+      d: "M3.5 14.5c0-5 4.2-9.5 9.5-9.5 4.6 0 7.5 3 7.5 6.5 0 4.3-3.9 8.5-9.5 8.5-4.4 0-7.5-1.7-7.5-5.5z",
+    },
+    {
+      d: "M7.5 14c0-2.8 2.3-5 5.2-5 2.3 0 3.8 1.4 3.8 3.2 0 2.3-2 4.3-4.9 4.3-2.4 0-4.1-.8-4.1-2.5z",
+    },
+    { d: "M12 12.6h.01", filled: true },
+  ],
   // traffic light: housing + three filled lamps
   traffic: [
     { d: "M10 2h4a3 3 0 0 1 3 3v14a3 3 0 0 1-3 3h-4a3 3 0 0 1-3-3V5a3 3 0 0 1 3-3z" },
