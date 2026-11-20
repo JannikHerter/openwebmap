@@ -2,7 +2,6 @@ import { t } from "../lib/i18n.ts";
 import { useStored } from "../lib/storage.ts";
 import type { Place } from "../search/photon.ts";
 import { useDispatch } from "../state.tsx";
-import { CategoryChips } from "./CategoryChips.tsx";
 import { categoryIcon } from "./categories.ts";
 import { Icon } from "./Icon.tsx";
 
@@ -52,24 +51,11 @@ function PlaceList({
 }
 
 export function HomePanel() {
-  const dispatch = useDispatch();
   const [saved, setSaved] = useStored<Place[]>("saved", []);
   const [recent, setRecent] = useStored<Place[]>("recent", []);
 
   return (
     <div className="home">
-      <CategoryChips
-        onSelect={(category) => dispatch({ type: "showCategory", category })}
-        extra={
-          <button
-            type="button"
-            className="chip-button"
-            onClick={() => dispatch({ type: "showTraffic" })}
-          >
-            <Icon name="traffic" size={16} /> {t("traffic")}
-          </button>
-        }
-      />
       <PlaceList
         title={t("savedPlaces")}
         places={saved}

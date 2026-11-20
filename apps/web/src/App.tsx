@@ -21,7 +21,8 @@ import type { Place } from "./search/photon.ts";
 import { type AppState, initialState, useAppState, useDispatch } from "./state.tsx";
 import { TrafficLayer } from "./traffic/TrafficLayer.tsx";
 import { TrafficPanel } from "./traffic/TrafficPanel.tsx";
-import { CategoryPanel } from "./ui/CategoryPanel.tsx";
+import { CategoryChips } from "./ui/CategoryChips.tsx";
+import { CategoryPanel, nearbyTitle } from "./ui/CategoryPanel.tsx";
 import { HomePanel } from "./ui/HomePanel.tsx";
 import { Icon } from "./ui/Icon.tsx";
 import { MapControls } from "./ui/MapControls.tsx";
@@ -125,6 +126,43 @@ function SearchBar() {
   );
 }
 
+/**
+ * Category chips next to the search bar (right of it on desktop, below it on mobile), so
+ * they never sit inside a card or collide with the search results. On a place they search
+ * around that place.
+ */
+function SearchChips() {
+  const { view, place } = useAppState();
+  const dispatch = useDispatch();
+  if (view === "place" && place) {
+    return (
+      <div className="search-chips">
+        <CategoryChips
+          label={nearbyTitle(place)}
+          onSelect={(category) => dispatch({ type: "showCategory", category, anchor: place })}
+        />
+      </div>
+    );
+  }
+  if (view !== "home") return null;
+  return (
+    <div className="search-chips">
+      <CategoryChips
+        onSelect={(category) => dispatch({ type: "showCategory", category })}
+        extra={
+          <button
+            type="button"
+            className="chip-button"
+            onClick={() => dispatch({ type: "showTraffic" })}
+          >
+            <Icon name="traffic" size={16} /> {t("traffic")}
+          </button>
+        }
+      />
+    </div>
+  );
+}
+
 function Panel() {
   const { view, place } = useAppState();
   const dispatch = useDispatch();
@@ -178,6 +216,7 @@ function Panel() {
       className={`panel${view === "home" ? " home-panel" : ""}${expanded ? "" : " collapsed"}`}
     >
       <SearchBar />
+      <SearchChips />
       <button
         type="button"
         className="sheet-handle"

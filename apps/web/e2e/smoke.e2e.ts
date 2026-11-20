@@ -182,8 +182,11 @@ test("nearby around a selected point: several categories, sorted from that point
   await page.mouse.click(box.x + box.width * 0.6, box.y + box.height * 0.55);
   const card = page.locator(".place-card");
   await expect(card).toBeVisible();
-  // the card offers nearby categories for this point
-  await card.getByRole("button", { name: "Restaurants" }).click();
+  // the chips next to the search now search around this point
+  await page
+    .getByRole("navigation", { name: /^Near / })
+    .getByRole("button", { name: "Restaurants" })
+    .click();
   await expect(page.getByRole("heading", { name: /^Near / })).toBeVisible();
   const restaurants = page.getByRole("button", { name: "Restaurants", pressed: true });
   await expect(restaurants).toBeVisible();

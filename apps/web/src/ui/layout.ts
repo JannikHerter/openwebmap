@@ -19,14 +19,23 @@ function panelRect(): DOMRect | undefined {
 export function mapPadding(extra = 40): PaddingOptions {
   const rect = panelRect();
   const vh = window.innerHeight;
+  // category chips next to the search bar (home and place views)
+  const chips = document.querySelector(".search-chips .chips")?.getBoundingClientRect();
+  const chipsBottom = chips && chips.height > 0 ? chips.bottom : 0;
   if (!isMobile()) {
-    return { top: extra, bottom: extra, right: extra + 50, left: (rect ? rect.right : 0) + extra };
+    return {
+      top: Math.max(extra, chipsBottom + 12),
+      bottom: extra,
+      right: extra + 50,
+      left: (rect ? rect.right : 0) + extra,
+    };
   }
-  if (!rect) return { top: 80, bottom: extra, left: 24, right: 24 };
-  // home view: the panel is the search bar at the top
+  const top = Math.max(80, chipsBottom + 16);
+  if (!rect) return { top, bottom: extra, left: 24, right: 24 };
+  // home view: the panel is the search bar (and chips) at the top
   const atTop = rect.top < vh / 3 && rect.bottom < vh / 2;
-  if (atTop) return { top: rect.bottom + 16, bottom: extra, left: 24, right: 24 };
-  return { top: 80, bottom: Math.max(extra, vh - rect.top + 16), left: 24, right: 60 };
+  if (atTop) return { top: Math.max(top, rect.bottom + 16), bottom: extra, left: 24, right: 24 };
+  return { top, bottom: Math.max(extra, vh - rect.top + 16), left: 24, right: 60 };
 }
 
 /**

@@ -347,6 +347,22 @@ h3 {
 
 /* --- home -------------------------------------------------------------------- */
 
+/* category chips beside the search bar: to its right on desktop (over the map, outside the
+   panel), below it on mobile. Only the chips themselves take clicks, not the empty row. */
+.search-chips {
+  position: absolute;
+  top: 8px;
+  left: calc(100% + 12px);
+  width: calc(100vw - var(--panel-width) - 48px);
+  pointer-events: none;
+}
+
+.search-chips .chips {
+  width: fit-content;
+  max-width: 100%;
+  pointer-events: auto;
+}
+
 .chips {
   display: flex;
   gap: 8px;
@@ -429,11 +445,6 @@ h3 {
   margin: 4px 0 8px;
 }
 
-.place-nearby {
-  margin: 0 0 12px;
-}
-
-.place-nearby h3,
 .category h2 {
   font-size: 0.85em;
   text-transform: uppercase;
@@ -442,7 +453,6 @@ h3 {
   margin: 0 0 6px;
 }
 
-.place-nearby .chip-button,
 .category .chip-button {
   box-shadow: none;
 }
@@ -1294,6 +1304,27 @@ h3 {
 
   .panel.home-panel .panel-body {
     overflow: visible;
+    padding: 0;
+  }
+
+  .search-chips {
+    position: static;
+    width: auto;
+    margin-top: 10px;
+  }
+
+  /* place view: the search bar is pinned to the top, the card is the bottom sheet */
+  .panel:not(.home-panel) .search-chips {
+    position: fixed;
+    top: 72px;
+    left: 10px;
+    right: 10px;
+    margin: 0;
+  }
+
+  /* while typing, the results take that space */
+  .panel:not(.home-panel):has(.search-bar:focus-within) .search-chips {
+    display: none;
   }
 
   .panel.home-panel .place-list {

@@ -4,8 +4,6 @@ import { t } from "../lib/i18n.ts";
 import { useStored } from "../lib/storage.ts";
 import type { Place } from "../search/photon.ts";
 import { useDispatch } from "../state.tsx";
-import { CategoryChips } from "../ui/CategoryChips.tsx";
-import { nearbyTitle } from "../ui/CategoryPanel.tsx";
 import { categoryIcon } from "../ui/categories.ts";
 import { Icon } from "../ui/Icon.tsx";
 import { evaluateOpeningHours, type OpeningInfo } from "./openingHours.ts";
@@ -266,14 +264,6 @@ export function PlaceCard({ place }: { place: Place }) {
           </li>
         ) : null}
       </ul>
-
-      <section className="place-nearby" aria-label={t("nearby")}>
-        <h3>{t("nearby")}</h3>
-        <CategoryChips
-          label={nearbyTitle(place)}
-          onSelect={(category) => dispatch({ type: "showCategory", category, anchor: place })}
-        />
-      </section>
 
       <footer className="place-footer">
         <a href={editUrl(place)} target="_blank" rel="noopener noreferrer">
