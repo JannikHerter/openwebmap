@@ -58,6 +58,13 @@ export function stateFromUrl(search: string): AppState {
   return initialState;
 }
 
+/** The trip to share/restore: while navigating, the planned one (not the live reroute). */
+function tripOf(state: AppState): AppState["waypoints"] {
+  return state.view === "navigating" && state.plannedWaypoints
+    ? state.plannedWaypoints
+    : state.waypoints;
+}
+
 export function urlFromState(state: AppState): string {
   const params = new URLSearchParams(window.location.search);
   for (const key of ["place", "name", "osm", "dir", "mode", "names"]) params.delete(key);
@@ -67,17 +74,18 @@ export function urlFromState(state: AppState): string {
     if (state.place.osm) params.set("osm", `${state.place.osm.type[0]}${state.place.osm.id}`);
   } else if (
     (state.view === "directions" || state.view === "navigating") &&
-    state.waypoints.some(Boolean)
+    tripOf(state).some(Boolean)
   ) {
+    const trip = tripOf(state);
     params.set(
       "dir",
-      state.waypoints
+      trip
         .map((w) =>
           w && !w.isMyLocation ? `${w.lngLat[0].toFixed(6)},${w.lngLat[1].toFixed(6)}` : "",
         )
         .join(";"),
     );
-    params.set("names", state.waypoints.map((w) => (w && !w.isMyLocation ? w.name : "")).join("|"));
+    params.set("names", trip.map((w) => (w && !w.isMyLocation ? w.name : "")).join("|"));
     params.set("mode", state.mode);
   }
   const query = params.toString();
@@ -99,7 +107,7 @@ export function snapshotOf(state: AppState): HistorySnapshot {
   const snap: HistorySnapshot = {
     // a reload/back should not drop the user straight into turn-by-turn
     view: state.view === "navigating" ? "directions" : state.view,
-    waypoints: state.waypoints,
+    waypoints: tripOf(state),
     mode: state.mode,
     options: state.options,
   };

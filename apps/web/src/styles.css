@@ -1245,7 +1245,8 @@ h3 {
   /* --sheet-h = current height of the bottom sheet (set from JS, ui/layout.ts), so the
      controls always sit just above it, whatever size the sheet has */
   .map-controls {
-    bottom: calc(var(--sheet-h, 0px) + 12px);
+    /* at least clear of the map attribution in the bottom-right corner */
+    bottom: calc(max(var(--sheet-h, 0px), 34px) + 12px);
     gap: 6px;
   }
 

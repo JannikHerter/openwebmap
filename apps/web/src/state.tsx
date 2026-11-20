@@ -34,6 +34,11 @@ export interface AppState {
   routeStatus: RouteStatus;
   /** Index of the waypoint the next map click will set. */
   picking?: number;
+  /**
+   * The itinerary as planned when navigation started. Rerouting replaces the start with the
+   * live position; URL, history and "end navigation" use this so the planned trip survives.
+   */
+  plannedWaypoints?: Array<Place | null>;
   trafficVisible: boolean;
 }
 
@@ -161,9 +166,17 @@ export function reducer(state: AppState, action: Action): AppState {
       }
       return { ...state, picking: action.index };
     case "startNavigation":
-      return state.routes.length ? { ...state, view: "navigating" } : state;
-    case "stopNavigation":
-      return { ...state, view: "directions" };
+      return state.routes.length
+        ? { ...state, view: "navigating", plannedWaypoints: state.waypoints }
+        : state;
+    case "stopNavigation": {
+      const { plannedWaypoints, ...rest } = state;
+      // back to the trip as planned (a reroute replaced the start with the live position)
+      const rerouted = plannedWaypoints && plannedWaypoints !== state.waypoints;
+      return rerouted
+        ? { ...clearRoutes(rest), view: "directions", waypoints: plannedWaypoints }
+        : { ...rest, view: "directions" };
+    }
     case "setTrafficVisible":
       return { ...state, trafficVisible: action.visible };
     case "restore": {

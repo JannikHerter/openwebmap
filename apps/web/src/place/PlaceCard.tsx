@@ -26,6 +26,21 @@ function normalizeUrl(url: string): string {
   return /^https?:\/\//i.test(url) ? url : `https://${url}`;
 }
 
+/** OSM wheelchair=yes|limited|no|designated → localized text (unknown values shown as-is). */
+function wheelchairLabel(value: string): string {
+  switch (value) {
+    case "yes":
+    case "designated":
+      return t("yes");
+    case "limited":
+      return t("limited");
+    case "no":
+      return t("no");
+    default:
+      return value;
+  }
+}
+
 function humanizeCategory(category: string | undefined): string | undefined {
   const value = category?.split("=")[1];
   if (!value || value === "yes") return undefined;
@@ -206,7 +221,7 @@ export function PlaceCard({ place }: { place: Place }) {
           <li>
             <Icon name="wheelchair" />
             <span>
-              {t("wheelchair")}: {tags.wheelchair}
+              {t("wheelchair")}: {wheelchairLabel(tags.wheelchair)}
             </span>
           </li>
         ) : null}

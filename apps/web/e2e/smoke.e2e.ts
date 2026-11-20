@@ -133,6 +133,12 @@ test("navigation reroutes after leaving the route (?simulate=offroute)", async (
   const body = JSON.parse(routeRequests[0] ?? "{}") as { locations: Array<{ lon: number }> };
   expect(body.locations[0]?.lon).not.toBeCloseTo(6.9603, 3);
   await expect(page.locator(".nav-instruction")).toBeVisible();
+  // the shared/reloadable URL still has the planned start, not the live reroute position
+  await expect
+    .poll(() => new URL(page.url()).searchParams.get("dir") ?? "", { timeout: 10_000 })
+    .toContain("6.960300,50.937500");
+  await page.reload();
+  await expect(page.locator(".route-option").first()).toBeVisible({ timeout: 20_000 });
 });
 
 test("clicking a POI on the map opens its details (opening hours, website)", async ({ page }) => {
@@ -188,4 +194,20 @@ test("nearby around a selected point: several categories, sorted from that point
   await expect(page.locator(".marker.pin")).toBeVisible();
   await page.getByRole("button", { name: "Back" }).click();
   await expect(card).toBeVisible();
+});
+
+test("mobile: the traffic button is tappable without a sheet (not under the attribution)", async ({
+  page,
+  isMobile,
+}) => {
+  test.skip(!isMobile, "mobile layout only");
+  await page.goto("/#map=11/51.2/7.1");
+  await page.waitForTimeout(2000);
+  const toggle = page.getByRole("button", { name: "Show live traffic" });
+  const before = await toggle.getAttribute("aria-pressed");
+  // a real tap at the button centre must reach the button (no trial/force)
+  const box = await toggle.boundingBox();
+  if (!box) throw new Error("no button");
+  await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+  await expect(toggle).not.toHaveAttribute("aria-pressed", before ?? "");
 });
