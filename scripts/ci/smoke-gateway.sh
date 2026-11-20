@@ -26,6 +26,7 @@ check() {
 }
 check /
 check /manifest.webmanifest
+for f in icon.svg icon-192.png icon-512.png icon-maskable-512.png apple-touch-icon.png; do check "/$f"; done
 for f in "$DIST"/assets/*; do check "/assets/$(basename "$f")"; done
 # the SPA fallback must not swallow API misses
 code="$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:18080/api/nope)"
