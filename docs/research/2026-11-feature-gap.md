@@ -172,23 +172,23 @@ traffic on German city streets until we have probe data (roadmap "Later").
 
 ### 1. Use what the backend already returns (days each, no new data)
 
-1. Gateway: forward `/isochrone`, `/optimized_route`, `/sources_to_targets` (later
-   `/height`) with rate limits. Keep `/centroid` closed.
-2. Navigation: speed limit sign + speedometer, lane guidance (OSRM format), exit signs.
-3. Route profiles: bike type (road / e-bike / MTB), wheelchair, motorcycle/scooter, truck
+1. ✅ Gateway: forward `/isochrone`, `/optimized_route`, `/sources_to_targets`, `/height`,
+   `/trace_route`. Keep `/centroid` closed.
+2. ✅ Navigation: speed limit sign + speedometer, lane guidance (OSRM format), exit signs.
+3. ✅ Route profiles: bike type (road / e-bike / MTB), wheelchair, motorcycle/scooter, truck
    with dimensions.
-4. Route details: surface and road-class breakdown, toll/ferry/tunnel flags.
-5. "Optimise stop order" and "reverse route".
-6. Isochrones: "reachable in 15/30 min" for every mode.
-7. 3D buildings and globe.
-8. Remember parked car, measure distance, QR send-to-phone, print.
-9. Import/export saved places and routes (GPX/GeoJSON).
-10. Category search through iD preset terms; search along route.
+4. Route details: surface and road-class breakdown (open), toll/ferry badges ✅.
+5. ✅ "Optimise stop order" (reverse = the existing swap button).
+6. ✅ Isochrones: "reachable in 10/15/30/60 min" for every mode.
+7. ✅ 3D buildings (building parts respected). Globe: skipped, little value for a 4-country region.
+8. ✅ Remember parked car. Open: measure distance, QR send-to-phone, print.
+9. ✅ Import/export saved places (GeoJSON/GPX, KML import). Open: routes as GPX.
+10. ✅ Category words in EN/DE/NL (curated list, not iD presets); ✅ search along route.
 
 ### 2. Add open data (weeks each)
 
-1. **Elevation**: Mapterhorn extract → hillshade, contours, 3D terrain, elevation
-   profiles, `use_hills` (graph rebuild with elevation).
+1. **Elevation**: graph rebuild with elevation + elevation profile for bike/walk (✅ in the
+   app, shown once the graph has DEM data); Mapterhorn hillshade, contours, 3D terrain open.
 2. **Transit**: self-hosted MOTIS 2 with Transitous' feed configs, then GBFS.
 3. **Satellite**: PDOK, Flanders, Wallonia, LU through the gateway; German states later.
 4. **EV charging**: BNetzA, DOT-NL, Chargy, BE AFIR; live availability in NL/LU first.
