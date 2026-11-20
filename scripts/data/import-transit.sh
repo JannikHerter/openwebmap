@@ -32,8 +32,6 @@ MEM="${TRANSIT_IMPORT_MEM:-11g}"
 what="${1:-all}"
 
 mkdir -p "$T/build" "$T/feeds" "$T/osm" "$DATA/logs"
-# no copy-on-write for the (large, rewritten) MOTIS files on btrfs
-chattr +C "$T/build" 2>/dev/null || true
 
 write_config() { # file, with_timetable (1/0)
   local out=$1 with_tt=$2
@@ -44,6 +42,9 @@ server:
   port: 8080
   web_folder: /nonexistent
 user_agent: OpenWebMap-transit
+logging:
+  # "debug" logs every realtime update that can't be matched to a trip (thousands/minute)
+  log_level: info
 osm: /osm/region.osm.pbf
 street_routing: true
 osr_footpath: false

@@ -58,6 +58,8 @@
 		uri replace /api/transit/ /api/ 1
 		reverse_proxy {$TRANSIT_UPSTREAM} {
 			header_down -Access-Control-Allow-Origin
+			header_down -Access-Control-Allow-Headers
+			header_down -Access-Control-Allow-Methods
 		}
 	}
 
