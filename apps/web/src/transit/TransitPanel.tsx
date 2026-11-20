@@ -1,0 +1,415 @@
+import { Fragment, useState } from "react";
+import { formatDistance, formatDuration, formatTime } from "../lib/format.ts";
+import { t } from "../lib/i18n.ts";
+import { type TransitTime, useAppState, useDispatch } from "../state.tsx";
+import { Icon } from "../ui/Icon.tsx";
+import {
+  planTransit,
+  type TransitItinerary,
+  type TransitLeg,
+  type TransitStop,
+  type VehicleKind,
+} from "./motis.ts";
+import { TRANSIT_SOURCES } from "./sources.ts";
+import { fromLocalInput, minutesBetween, toLocalInput } from "./time.ts";
+
+export const VEHICLE_ICON: Record<VehicleKind, string> = {
+  train: "train",
+  subway: "subway",
+  tram: "tram",
+  bus: "bus",
+  ferry: "ferry",
+  plane: "plane",
+  cable: "cable",
+};
+
+/** "Pl. 4" for trains and metros; bus/tram bays and ferry piers just show their code. */
+export function trackLabel(track: string, vehicle: VehicleKind | undefined): string {
+  return vehicle === "train" || vehicle === "subway" ? t("platform", { track }) : track;
+}
+
+type When = "now" | "depart" | "arrive";
+
+/** "Leave now / Depart at / Arrive by" + date and time. */
+export function TransitTimeForm() {
+  const { transitTime } = useAppState();
+  const dispatch = useDispatch();
+  const when: When =
+    transitTime.time === undefined ? "now" : transitTime.arriveBy ? "arrive" : "depart";
+  const set = (time: TransitTime) => dispatch({ type: "setTransitTime", time });
+  return (
+    <div className="transit-time">
+      <select
+        aria-label={t("transitWhen")}
+        value={when}
+        onChange={(e) => {
+          const w = e.target.value as When;
+          if (w === "now") set({ arriveBy: false });
+          // keep a chosen time when switching between "depart at" and "arrive by"
+          else set({ arriveBy: w === "arrive", time: transitTime.time ?? roundedNow() });
+        }}
+      >
+        <option value="now">{t("leaveNow")}</option>
+        <option value="depart">{t("departAt")}</option>
+        <option value="arrive">{t("arriveBy")}</option>
+      </select>
+      {transitTime.time !== undefined ? (
+        <input
+          type="datetime-local"
+          aria-label={t("transitDateTime")}
+          value={toLocalInput(transitTime.time)}
+          onChange={(e) => {
+            const time = fromLocalInput(e.target.value);
+            if (time !== undefined) set({ arriveBy: transitTime.arriveBy, time });
+          }}
+        />
+      ) : null}
+    </div>
+  );
+}
+
+/** Now, rounded up to the next 5 minutes (a nicer default in the time field). */
+function roundedNow(): number {
+  const step = 5 * 60_000;
+  return Math.ceil(Date.now() / step) * step;
+}
+
+/** Departure/arrival time, coloured when realtime data says on time / late. */
+function RtTime({ ms, delayMin, realTime }: { ms: number; delayMin?: number; realTime: boolean }) {
+  const late = delayMin !== undefined && delayMin >= 2;
+  const cls = realTime ? (late ? "rt-time late" : "rt-time on-time") : "rt-time";
+  return (
+    <span className={cls}>
+      {formatTime(new Date(ms))}
+      {late ? <span className="delay"> +{delayMin}</span> : null}
+    </span>
+  );
+}
+
+export function LineChip({
+  leg,
+}: {
+  leg: Pick<TransitLeg, "vehicle" | "line" | "color" | "textColor">;
+}) {
+  const label = leg.line ?? "";
+  return (
+    <span
+      className="line-chip"
+      style={{ background: leg.color, color: leg.textColor, borderColor: leg.color }}
+    >
+      <Icon name={VEHICLE_ICON[leg.vehicle ?? "train"]} size={14} />
+      {label ? <span>{label}</span> : null}
+    </span>
+  );
+}
+
+/** Compact leg summary for the list: 🚶 4 › RE 1 › S 6 › 🚶 7. */
+function LegChips({ itinerary }: { itinerary: TransitItinerary }) {
+  const legs = itinerary.legs.filter((l) => l.kind !== "walk" || l.durationS >= 120);
+  return (
+    <span className="leg-chips">
+      {legs.map((l, i) => (
+        <Fragment key={`${l.start}-${l.kind}-${l.line ?? ""}`}>
+          {i > 0 ? (
+            <span className="leg-sep" aria-hidden>
+              ›
+            </span>
+          ) : null}
+          {l.kind === "transit" ? (
+            <LineChip leg={l} />
+          ) : (
+            <span className="walk-chip" title={t("walk")}>
+              <Icon name="walk" size={14} />
+              <span>{Math.round(l.durationS / 60)}</span>
+            </span>
+          )}
+        </Fragment>
+      ))}
+    </span>
+  );
+}
+
+function firstTransit(it: TransitItinerary): TransitLeg | undefined {
+  return it.legs.find((l) => l.kind === "transit");
+}
+
+function ItineraryOption({
+  itinerary,
+  selected,
+  onSelect,
+}: {
+  itinerary: TransitItinerary;
+  selected: boolean;
+  onSelect: () => void;
+}) {
+  const first = firstTransit(itinerary);
+  return (
+    <button
+      type="button"
+      className={`route-option itinerary-option${selected ? " selected" : ""}`}
+      aria-pressed={selected}
+      onClick={onSelect}
+    >
+      <span className="itinerary-times">
+        {formatTime(new Date(itinerary.start))} – {formatTime(new Date(itinerary.end))}
+      </span>
+      <span className="route-time">{formatDuration(itinerary.durationS)}</span>
+      <LegChips itinerary={itinerary} />
+      {first ? (
+        <span className="itinerary-meta muted">
+          {t("transitFromStop", { time: formatTime(new Date(first.start)), stop: first.from.name })}
+          {first.from.track ? ` · ${trackLabel(first.from.track, first.vehicle)}` : ""}
+          {" · "}
+          {itinerary.transfers === 0
+            ? t("noTransfers")
+            : itinerary.transfers === 1
+              ? t("oneTransfer")
+              : t("transfers", { n: itinerary.transfers })}
+          {first.departureDelayMin !== undefined && first.departureDelayMin >= 2 ? (
+            <span className="delay"> · {t("delayMin", { min: first.departureDelayMin })}</span>
+          ) : null}
+          {itinerary.cancelled ? <span className="delay"> · {t("cancelled")}</span> : null}
+        </span>
+      ) : null}
+    </button>
+  );
+}
+
+function StopRow({
+  stop,
+  ms,
+  delayMin,
+  realTime,
+  color,
+  vehicle,
+}: {
+  stop: TransitStop;
+  ms: number;
+  delayMin?: number | undefined;
+  realTime: boolean;
+  color?: string | undefined;
+  vehicle?: VehicleKind | undefined;
+}) {
+  return (
+    <div className="leg-stop">
+      <span className="leg-stop-time">
+        <RtTime ms={ms} realTime={realTime} {...(delayMin !== undefined ? { delayMin } : {})} />
+      </span>
+      <span className="leg-stop-dot" style={color ? { borderColor: color } : undefined} />
+      <span className="leg-stop-name">
+        {stop.name}
+        {stop.track ? (
+          <span className={`track${stop.trackChanged ? " changed" : ""}`}>
+            {trackLabel(stop.track, vehicle)}
+          </span>
+        ) : null}
+        {stop.cancelled ? <span className="delay"> · {t("cancelled")}</span> : null}
+      </span>
+    </div>
+  );
+}
+
+function TransitLegView({ leg }: { leg: TransitLeg }) {
+  const n = leg.intermediateStops.length;
+  return (
+    <li className="leg transit-leg" style={{ ["--line" as string]: leg.color }}>
+      <StopRow
+        stop={leg.from}
+        ms={leg.start}
+        delayMin={leg.departureDelayMin}
+        realTime={leg.realTime}
+        color={leg.color}
+        vehicle={leg.vehicle}
+      />
+      <div className="leg-body">
+        <div className="leg-line">
+          <LineChip leg={leg} />
+          {leg.headsign ? <span className="headsign">{leg.headsign}</span> : null}
+        </div>
+        {leg.agency ? <div className="muted small">{leg.agency}</div> : null}
+        {leg.stayOn ? <div className="hint">{t("stayOnBoard")}</div> : null}
+        {leg.alerts.map((a) => (
+          <p key={a} className="leg-alert">
+            <Icon name="warning" size={14} /> {a}
+          </p>
+        ))}
+        <details className="leg-stops">
+          <summary>
+            {n === 0 ? t("noIntermediateStops") : n === 1 ? t("oneStop") : t("stops", { n })}
+            {" · "}
+            {formatDuration(leg.durationS)}
+          </summary>
+          {n ? (
+            <ol>
+              {leg.intermediateStops.map((s) => (
+                <li key={`${s.name}-${s.time ?? ""}`}>
+                  <span className="leg-stop-time muted">
+                    {s.time !== undefined ? formatTime(new Date(s.time)) : ""}
+                  </span>
+                  <span className={s.cancelled ? "cancelled" : undefined}>{s.name}</span>
+                </li>
+              ))}
+            </ol>
+          ) : null}
+        </details>
+      </div>
+      <StopRow
+        stop={leg.to}
+        ms={leg.end}
+        delayMin={leg.arrivalDelayMin}
+        realTime={leg.realTime}
+        color={leg.color}
+        vehicle={leg.vehicle}
+      />
+    </li>
+  );
+}
+
+function WalkLegView({ leg }: { leg: TransitLeg }) {
+  return (
+    <li className="leg walk-leg">
+      <Icon name={leg.kind === "bike" ? "bike" : leg.kind === "car" ? "car" : "walk"} size={18} />
+      <span>
+        {t("walkFor", { duration: formatDuration(leg.durationS) })}
+        {leg.distanceM ? <span className="muted"> · {formatDistance(leg.distanceM)}</span> : null}
+      </span>
+    </li>
+  );
+}
+
+export function ItineraryDetails({ itinerary }: { itinerary: TransitItinerary }) {
+  return (
+    <ol className="legs">
+      {itinerary.legs.map((leg, i) => {
+        const prev = itinerary.legs[i - 1];
+        // waiting/changing time between two vehicles (no walk leg in between)
+        const transfer =
+          prev && prev.kind === "transit" && leg.kind === "transit" && !leg.stayOn
+            ? minutesBetween(prev.end, leg.start)
+            : undefined;
+        return (
+          <Fragment key={`${leg.start}-${leg.kind}-${leg.line ?? ""}`}>
+            {transfer !== undefined ? (
+              <li className="leg walk-leg">
+                <Icon name="clock" size={18} />
+                <span>{t("transferMin", { min: transfer })}</span>
+              </li>
+            ) : null}
+            {leg.kind === "transit" ? <TransitLegView leg={leg} /> : <WalkLegView leg={leg} />}
+          </Fragment>
+        );
+      })}
+    </ol>
+  );
+}
+
+export function TransitAttribution() {
+  return (
+    <p className="transit-attribution muted">
+      {t("timetableData")}{" "}
+      {TRANSIT_SOURCES.map((s, i) => (
+        <Fragment key={s.name}>
+          {i > 0 ? " · " : ""}
+          <a href={s.url} target="_blank" rel="noopener noreferrer">
+            {s.name}
+          </a>{" "}
+          ({s.licence})
+        </Fragment>
+      ))}
+    </p>
+  );
+}
+
+/** Earlier / later connections (MOTIS paging cursors). */
+function usePaging() {
+  const { waypoints, transitTime, transitCursors } = useAppState();
+  const dispatch = useDispatch();
+  const [busy, setBusy] = useState<"earlier" | "later" | undefined>();
+  const from = waypoints[0];
+  const to = waypoints[waypoints.length - 1];
+  const load = (page: "earlier" | "later") => {
+    const cursor = transitCursors?.[page];
+    if (!from || !to || !cursor) return;
+    setBusy(page);
+    planTransit({
+      from: from.lngLat,
+      to: to.lngLat,
+      arriveBy: transitTime.arriveBy,
+      cursor,
+      ...(transitTime.time !== undefined ? { time: transitTime.time } : {}),
+    })
+      .then((plan) =>
+        dispatch({
+          type: "itinerariesLoaded",
+          itineraries: plan.itineraries,
+          cursors: { earlier: plan.earlierCursor, later: plan.laterCursor },
+          page,
+        }),
+      )
+      .catch(() => {})
+      .finally(() => setBusy(undefined));
+  };
+  return { busy, load, cursors: transitCursors };
+}
+
+export function TransitResults() {
+  const { itineraries, selectedRoute, waypoints } = useAppState();
+  const dispatch = useDispatch();
+  const { busy, load, cursors } = usePaging();
+  const selected = itineraries[selectedRoute];
+  return (
+    <div className="transit-results">
+      {waypoints.length > 2 ? <p className="hint">{t("transitNoStops")}</p> : null}
+      {itineraries.length ? (
+        <>
+          {cursors?.earlier ? (
+            <button
+              type="button"
+              className="link-button"
+              disabled={busy !== undefined}
+              onClick={() => load("earlier")}
+            >
+              {busy === "earlier" ? t("routing") : t("earlierConnections")}
+            </button>
+          ) : null}
+          <ul className="route-list">
+            {itineraries.map((it, i) => (
+              <li key={it.id}>
+                <ItineraryOption
+                  itinerary={it}
+                  selected={i === selectedRoute}
+                  onSelect={() => dispatch({ type: "selectRoute", index: i })}
+                />
+              </li>
+            ))}
+          </ul>
+          {cursors?.later ? (
+            <button
+              type="button"
+              className="link-button"
+              disabled={busy !== undefined}
+              onClick={() => load("later")}
+            >
+              {busy === "later" ? t("routing") : t("laterConnections")}
+            </button>
+          ) : null}
+        </>
+      ) : null}
+      {selected ? (
+        <div className="route-details">
+          <div className="route-summary">
+            <div>
+              <strong>{formatDuration(selected.durationS)}</strong>
+              <span className="muted">
+                {" · "}
+                {formatTime(new Date(selected.start))} – {formatTime(new Date(selected.end))}
+              </span>
+            </div>
+          </div>
+          <ItineraryDetails itinerary={selected} />
+        </div>
+      ) : null}
+      {itineraries.length ? <TransitAttribution /> : null}
+    </div>
+  );
+}

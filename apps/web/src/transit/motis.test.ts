@@ -1,0 +1,171 @@
+import { describe, expect, it } from "vitest";
+// Real MOTIS 2.11 responses (2026-11-20), trimmed: 3 itineraries / 8 stop times each.
+import amsterdam from "./fixtures/plan-amsterdam-utrecht.json";
+import koeln from "./fixtures/plan-koeln-duesseldorf.json";
+import departuresAmsterdam from "./fixtures/stoptimes-amsterdam-centraal.json";
+import departuresKoeln from "./fixtures/stoptimes-koeln-hbf.json";
+import {
+  contrastText,
+  cssColor,
+  decodePolyline,
+  lineLabel,
+  type MotisPlanResponse,
+  type MotisStopTimesResponse,
+  parseDepartures,
+  parsePlan,
+  planUrl,
+  platformOf,
+  vehicleKind,
+} from "./motis.ts";
+
+const plan = (json: unknown) => parsePlan(json as MotisPlanResponse);
+
+describe("parsePlan", () => {
+  it("Köln Hbf → Düsseldorf Hbf: lines, colours, platforms, walks", () => {
+    const { itineraries, laterCursor, earlierCursor } = plan(koeln);
+    expect(itineraries).toHaveLength(3);
+    expect(laterCursor).toMatch(/^LATER\|/);
+    expect(earlierCursor).toMatch(/^EARLIER\|/);
+
+    // RB 48 to Köln Messe/Deutz, then ICE 118 to Düsseldorf
+    const [first] = itineraries;
+    const transit = first?.legs.filter((l) => l.kind === "transit") ?? [];
+    expect(first?.transfers).toBe(1);
+    expect(transit.map((l) => l.line)).toEqual(["RB 48", "ICE 118"]);
+    expect(transit[0]).toMatchObject({
+      vehicle: "train",
+      color: "#ffc82e",
+      textColor: "#000000",
+      headsign: "Wuppertal Oberbarmen Bf",
+      agency: "National Express",
+    });
+    // DELFI's platform_code "85" is internal; the description says "Bahnsteig Gleis 1"
+    expect(transit[0]?.to).toMatchObject({ name: "Köln Messe/Deutz Bf", track: "1" });
+    // ICE without a GTFS colour gets the default train colour, readable text
+    expect(transit[1]?.color).toBe("#475569");
+    expect(transit[1]?.textColor).toBe("#ffffff");
+    expect(transit[1]?.to.name).toMatch(/^Düsseldorf/);
+    // times and geometry
+    expect(first?.start).toBe(Date.parse("2026-11-20T17:50:00Z"));
+    expect(first?.durationS).toBe(2160);
+    for (const l of first?.legs ?? []) expect(l.shape.length).toBeGreaterThanOrEqual(2);
+    expect(first?.legs[0]?.kind).toBe("walk");
+    expect(first?.realTime).toBe(false);
+  });
+
+  it("Amsterdam Centraal → Utrecht Centraal: NS realtime delay and platform", () => {
+    const { itineraries } = plan(amsterdam);
+    const ic = itineraries[0]?.legs.find((l) => l.kind === "transit");
+    expect(ic).toMatchObject({
+      line: "Intercity",
+      headsign: "Nijmegen",
+      agency: "NS",
+      realTime: true,
+      departureDelayMin: 3,
+    });
+    expect(ic?.from.track).toBe("5");
+    expect(ic?.intermediateStops.length).toBeGreaterThan(0);
+  });
+
+  it("drops 0-minute walks between two legs at the same stop", () => {
+    const res = koeln as unknown as MotisPlanResponse;
+    const legs = res.itineraries[0]?.legs ?? [];
+    const withZeroWalk: MotisPlanResponse = {
+      ...res,
+      itineraries: [
+        {
+          ...(res.itineraries[0] as MotisPlanResponse["itineraries"][number]),
+          legs: [
+            ...legs.slice(0, 2),
+            { ...(legs[2] as (typeof legs)[number]), mode: "WALK", duration: 0 },
+            ...legs.slice(3),
+          ],
+        },
+      ],
+    };
+    expect(parsePlan(withZeroWalk).itineraries[0]?.legs).toHaveLength(legs.length - 1);
+  });
+});
+
+describe("parseDepartures", () => {
+  it("Köln Hbf: trains and trams of the station and its tram stop", () => {
+    const deps = parseDepartures(departuresKoeln as unknown as MotisStopTimesResponse);
+    expect(deps).toHaveLength(8);
+    const tram = deps.find((d) => d.vehicle === "tram");
+    expect(tram?.stopName).toBe("Köln Dom/Hbf");
+    expect(tram?.track).toMatch(/^[12]$/);
+    expect(deps.map((d) => d.line)).toContain("S 12");
+    // DELFI: line "55", train number 002440 → "IC 2440"
+    expect(deps.find((d) => d.line.startsWith("IC"))?.line).toBe("IC 2440");
+  });
+
+  it("Amsterdam Centraal: realtime and cancellations", () => {
+    const deps = parseDepartures(departuresAmsterdam as unknown as MotisStopTimesResponse);
+    expect(deps.some((d) => d.realTime)).toBe(true);
+    expect(deps.some((d) => d.cancelled)).toBe(true);
+    const ferry = deps.find((d) => d.vehicle === "ferry");
+    expect(ferry?.line).toBe("F 2");
+  });
+});
+
+describe("helpers", () => {
+  it("labels lines", () => {
+    expect(lineLabel({ mode: "REGIONAL_RAIL", displayName: "RE5" })).toBe("RE 5");
+    expect(lineLabel({ mode: "SUBURBAN", displayName: "S6" })).toBe("S 6");
+    expect(lineLabel({ mode: "HIGHSPEED_RAIL", displayName: "43", tripShortName: "000104" })).toBe(
+      "ICE 104",
+    );
+    expect(lineLabel({ mode: "LONG_DISTANCE", displayName: "55", tripShortName: "" })).toBe(
+      "IC 55",
+    );
+    expect(lineLabel({ mode: "HIGHSPEED_RAIL", displayName: "THA" })).toBe("THA");
+    expect(lineLabel({ mode: "BUS", displayName: "132" })).toBe("132");
+    expect(lineLabel({ mode: "REGIONAL_RAIL", displayName: "Intercity" })).toBe("Intercity");
+  });
+
+  it("picks the platform people see", () => {
+    expect(platformOf({ track: "85", description: "Bahnsteig Gleis 1" })).toBe("1");
+    expect(platformOf({ track: "87", description: "Bahnsteig Gleis 4+5" })).toBe("4/5");
+    expect(platformOf({ track: "18", description: "Gleis 17+18" })).toBe("18");
+    expect(platformOf({ scheduledTrack: "4b" })).toBe("4b");
+    expect(platformOf({})).toBeUndefined();
+  });
+
+  it("decodes polylines with precision 6 and 7", () => {
+    // "_p~iF~ps|U" = (38.5, -120.2) in precision 5 (Google's example)
+    expect(decodePolyline("_p~iF~ps|U", 5)).toEqual([[-120.2, 38.5]]);
+    const p7 = decodePolyline("_p~iF~ps|U", 7)[0];
+    expect(p7?.[0]).toBeCloseTo(-1.202, 6);
+  });
+
+  it("validates GTFS colours and picks readable text", () => {
+    expect(cssColor("FFC82E")).toBe("#ffc82e");
+    expect(cssColor("#00a")).toBeUndefined();
+    expect(cssColor("red;background:url(x)")).toBeUndefined();
+    expect(contrastText("#fff200")).toBe("#000000");
+    expect(contrastText("#1d4ed8")).toBe("#ffffff");
+  });
+
+  it("maps MOTIS modes to vehicle classes", () => {
+    expect(vehicleKind("SUBURBAN")).toBe("train");
+    expect(vehicleKind("SUBWAY")).toBe("subway");
+    expect(vehicleKind("COACH")).toBe("bus");
+    expect(vehicleKind("AERIAL_LIFT")).toBe("cable");
+  });
+
+  it("builds plan URLs for the gateway", () => {
+    const url = new URL(
+      planUrl({
+        from: [6.9583, 50.943],
+        to: [6.7942, 51.2199],
+        arriveBy: true,
+        time: Date.parse("2026-11-23T07:30:00Z"),
+      }),
+      "http://x",
+    );
+    expect(url.pathname).toBe("/api/transit/v6/plan");
+    expect(url.searchParams.get("fromPlace")).toBe("50.943000,6.958300");
+    expect(url.searchParams.get("arriveBy")).toBe("true");
+    expect(url.searchParams.get("time")).toBe("2026-11-23T07:30:00.000Z");
+  });
+});

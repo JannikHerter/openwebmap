@@ -5,6 +5,8 @@ import { t } from "../lib/i18n.ts";
 import { useStored } from "../lib/storage.ts";
 import type { Place } from "../search/photon.ts";
 import { useDispatch } from "../state.tsx";
+import { Departures } from "../transit/Departures.tsx";
+import { isTransitStop } from "../transit/stops.ts";
 import { categoryIcon } from "../ui/categories.ts";
 import { Icon } from "../ui/Icon.tsx";
 import { QrDialog } from "../ui/QrDialog.tsx";
@@ -50,6 +52,7 @@ export function shareUrl(place: Place): string {
   url.searchParams.set("place", `${place.lngLat[0].toFixed(6)},${place.lngLat[1].toFixed(6)}`);
   url.searchParams.set("name", place.name);
   if (place.osm) url.searchParams.set("osm", `${place.osm.type[0]}${place.osm.id}`);
+  if (place.category) url.searchParams.set("cat", place.category);
   return url.toString();
 }
 
@@ -164,6 +167,8 @@ export function PlaceCard({ place }: { place: Place }) {
       </div>
 
       {qr ? <QrDialog url={shareUrl(place)} onClose={() => setQr(false)} /> : null}
+
+      {isTransitStop(place) ? <Departures lngLat={place.lngLat} /> : null}
 
       {media?.description ? (
         <p className="place-description">

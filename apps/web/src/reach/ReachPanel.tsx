@@ -85,7 +85,9 @@ function bboxOfCollection(fc: FeatureCollection): [number, number, number, numbe
 
 /** "Reachable within 15 min by bike" around a place. */
 export function ReachPanel() {
-  const { place, mode, options, reachMinutes } = useAppState();
+  const { place, mode: travelMode, options, reachMinutes } = useAppState();
+  // isochrones are street-network only; coming from transit directions, show walking
+  const mode = travelMode === "transit" ? "pedestrian" : travelMode;
   const dispatch = useDispatch();
   const [data, setData] = useState<FeatureCollection | undefined>();
   const [status, setStatus] = useState<"loading" | "ready" | "error">("loading");

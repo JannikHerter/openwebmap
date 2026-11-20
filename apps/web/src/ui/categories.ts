@@ -90,6 +90,14 @@ const ICON_BY_VALUE: Record<string, string> = {
   guest_house: "bed",
   motel: "bed",
   ferry_terminal: "ferry",
+  station: "train",
+  train_station: "train",
+  halt: "train",
+  subway_station: "subway",
+  subway_entrance: "subway",
+  tram_stop: "tram",
+  bus_stop: "bus",
+  bus_station: "bus",
 };
 
 /** Icon for an OSM "key=value" category. */

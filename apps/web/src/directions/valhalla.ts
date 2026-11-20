@@ -1,7 +1,10 @@
 import { decodePolyline6, type LngLat } from "../lib/geo.ts";
 import { locale } from "../lib/i18n.ts";
 
-export type TravelMode = "auto" | "bicycle" | "pedestrian";
+/** Modes Valhalla routes (street network). */
+export type StreetMode = "auto" | "bicycle" | "pedestrian";
+/** Travel modes of the directions panel; "transit" is routed by MOTIS (src/transit). */
+export type TravelMode = StreetMode | "transit";
 
 /** Vehicle for the "car" tab (motorised modes share live traffic). */
 export type Vehicle = "car" | "motorcycle" | "scooter" | "truck";
@@ -263,7 +266,7 @@ const VEHICLE_COSTING: Record<Vehicle, string> = {
 };
 
 /** Valhalla costing for a travel mode + profile. */
-export function costingFor(mode: TravelMode, options: RouteOptions): string {
+export function costingFor(mode: StreetMode, options: RouteOptions): string {
   if (mode === "auto") return VEHICLE_COSTING[options.vehicle] ?? "auto";
   return mode;
 }
@@ -283,7 +286,7 @@ const BIKE: Record<BikeType, Record<string, unknown>> = {
 };
 
 /** Valhalla `costing_options` for a request (exported for isochrones and stop optimisation). */
-export function costingOptions(mode: TravelMode, options: RouteOptions, live: boolean) {
+export function costingOptions(mode: StreetMode, options: RouteOptions, live: boolean) {
   // Older history entries may lack newer options
   const o = { ...DEFAULT_ROUTE_OPTIONS, ...options };
   const ferry = o.avoidFerries ? 0 : 0.5;
@@ -314,7 +317,7 @@ function clamp(value: number, min: number, max: number): number {
 
 async function request(
   waypoints: LngLat[],
-  mode: TravelMode,
+  mode: StreetMode,
   options: RouteOptions,
   live: boolean,
   alternates: number,
@@ -358,7 +361,7 @@ async function request(
 
 export async function fetchRoutes(
   waypoints: LngLat[],
-  mode: TravelMode,
+  mode: StreetMode,
   options: RouteOptions,
   signal?: AbortSignal,
 ): Promise<Route[]> {
@@ -452,7 +455,7 @@ export async function fetchModeDurations(
   options: RouteOptions,
   signal?: AbortSignal,
 ): Promise<Partial<Record<TravelMode, number>>> {
-  const modes: TravelMode[] = ["auto", "bicycle", "pedestrian"];
+  const modes: StreetMode[] = ["auto", "bicycle", "pedestrian"];
   const times = await Promise.all(
     modes.map((m) =>
       request(waypoints, m, options, true, 0, signal)
@@ -474,7 +477,7 @@ export async function fetchModeDurations(
  */
 export async function optimizeStopOrder(
   waypoints: LngLat[],
-  mode: TravelMode,
+  mode: StreetMode,
   options: RouteOptions,
   signal?: AbortSignal,
 ): Promise<number[]> {

@@ -1,0 +1,97 @@
+import { expect, type Page, test } from "@playwright/test";
+
+/**
+ * Public transport (needs the `motis` service with imported timetables, see
+ * docs/data-sources/transit.md). Coordinates are the station buildings.
+ */
+const KOELN_DUESSELDORF =
+  "/?dir=6.9583,50.9430;6.7942,51.2199&names=Köln Hbf|Düsseldorf Hbf&mode=transit";
+const AMSTERDAM_UTRECHT =
+  "/?dir=4.9003,52.3791;5.1101,52.0894&names=Amsterdam Centraal|Utrecht Centraal&mode=transit";
+
+/** URLs of the transit plan requests the app sends from now on. */
+function planRequests(page: Page): URL[] {
+  const urls: URL[] = [];
+  page.on("request", (r) => {
+    if (r.url().includes("/api/transit/v6/plan")) urls.push(new URL(r.url()));
+  });
+  return urls;
+}
+
+test("Köln Hbf → Düsseldorf Hbf by public transport lists itineraries with lines", async ({
+  page,
+}) => {
+  await page.goto(KOELN_DUESSELDORF);
+  await expect(page.getByRole("tab", { name: /Transit/ })).toHaveAttribute("aria-selected", "true");
+  const first = page.locator(".itinerary-option").first();
+  await expect(first).toBeVisible({ timeout: 30_000 });
+  // a train line (RE/RB/S/ICE/IC …) with a label
+  await expect(first.locator(".line-chip").first()).toHaveText(/\S/);
+  await expect(page.locator(".itinerary-option")).not.toHaveCount(1);
+  // details of the selected itinerary: departure stop + line + arrival stop
+  await expect(page.locator(".legs .transit-leg").first()).toContainText("Köln");
+  await expect(page.locator(".legs .transit-leg").last()).toContainText("Düsseldorf");
+  await expect(page.locator(".transit-attribution")).toContainText("DELFI");
+  // the selected itinerary is drawn on the map (data of the transit line source)
+  await expect
+    .poll(() =>
+      page.evaluate(() => {
+        const map = (window as unknown as { __owmMap?: import("maplibre-gl").Map }).__owmMap;
+        const source = map?.getSource("owm-transit") as
+          | { serialize(): { data?: { features?: unknown[] } } }
+          | undefined;
+        return source?.serialize().data?.features?.length ?? 0;
+      }),
+    )
+    .toBeGreaterThan(0);
+});
+
+test("Amsterdam Centraal → Utrecht Centraal by public transport", async ({ page }) => {
+  await page.goto(AMSTERDAM_UTRECHT);
+  const first = page.locator(".itinerary-option").first();
+  await expect(first).toBeVisible({ timeout: 30_000 });
+  await expect(first.locator(".line-chip").first()).toBeVisible();
+  await expect(page.locator(".legs .transit-leg").first()).toContainText("Amsterdam");
+  await expect(page.locator(".legs .transit-leg").last()).toContainText("Utrecht");
+});
+
+test("a shared transit link restores mode and 'arrive by' time", async ({ page }) => {
+  const plans = planRequests(page);
+  // next Monday 08:30 local time — inside the imported timetable window
+  const at = new Date();
+  at.setDate(at.getDate() + ((8 - at.getDay()) % 7 || 7));
+  at.setHours(8, 30, 0, 0);
+  await page.goto(`${KOELN_DUESSELDORF}&at=${encodeURIComponent(at.toISOString())}&arrive=1`);
+  await expect(page.getByLabel("When")).toHaveValue("arrive");
+  await expect(page.getByLabel("Date and time")).toHaveValue(/T08:30$/);
+  await expect(page.locator(".itinerary-option").first()).toBeVisible({ timeout: 30_000 });
+  const plan = plans.find((u) => u.searchParams.get("arriveBy") === "true");
+  expect(plan?.searchParams.get("time")).toBe(at.toISOString());
+
+  // switching to "leave now" drops the time from the URL
+  await page.getByLabel("When").selectOption("now");
+  await expect.poll(() => new URL(page.url()).searchParams.get("at")).toBeNull();
+  await expect(page.locator(".itinerary-option").first()).toBeVisible({ timeout: 30_000 });
+});
+
+test("a station's place card shows the next departures", async ({ page }) => {
+  await page.goto("/?place=6.958300,50.943000&name=Köln Hbf&cat=railway=station");
+  const departures = page.locator(".departures");
+  await expect(departures.getByRole("heading", { name: "Departures" })).toBeVisible();
+  const rows = departures.locator(".departure-list li");
+  await expect(rows.first()).toBeVisible({ timeout: 30_000 });
+  expect(await rows.count()).toBeGreaterThan(3);
+  await expect(rows.first().locator(".line-chip")).toHaveText(/\S/);
+  await expect(rows.first().locator(".departure-headsign")).toHaveText(/\S/);
+});
+
+test("other place cards don't ask for departures", async ({ page }) => {
+  const requests: string[] = [];
+  page.on("request", (r) => {
+    if (r.url().includes("/api/transit/")) requests.push(r.url());
+  });
+  await page.goto("/?place=6.957800,50.940500&name=Brauhaus Früh&cat=amenity=restaurant");
+  await expect(page.locator(".place-card h2")).toHaveText("Brauhaus Früh");
+  await expect(page.locator(".departures")).toHaveCount(0);
+  expect(requests).toEqual([]);
+});

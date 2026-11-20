@@ -23,6 +23,7 @@ import type { Place } from "./search/photon.ts";
 import { type AppState, initialState, useAppState, useDispatch } from "./state.tsx";
 import { TrafficLayer } from "./traffic/TrafficLayer.tsx";
 import { TrafficPanel } from "./traffic/TrafficPanel.tsx";
+import { TransitLayer } from "./transit/TransitLayer.tsx";
 import { CategoryChips } from "./ui/CategoryChips.tsx";
 import { CategoryPanel, nearbyTitle } from "./ui/CategoryPanel.tsx";
 import { HomePanel } from "./ui/HomePanel.tsx";
@@ -260,6 +261,7 @@ export function App() {
       <MapView>
         <TrafficLayer visible={trafficVisible} />
         <RouteLayer />
+        <TransitLayer />
         <Markers />
         <MapInteractions />
         <MapControls />

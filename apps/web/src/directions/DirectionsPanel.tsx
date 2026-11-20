@@ -7,6 +7,8 @@ import { PlaceInput } from "../search/PlaceInput.tsx";
 import type { Place } from "../search/photon.ts";
 import { useAppState, useDispatch } from "../state.tsx";
 import { useRouteIncidents } from "../traffic/useRouteIncidents.ts";
+import { planTransit } from "../transit/motis.ts";
+import { TransitResults, TransitTimeForm } from "../transit/TransitPanel.tsx";
 import { Icon } from "../ui/Icon.tsx";
 import { samplesAlong, WeatherWarnings } from "../weather/WeatherWarnings.tsx";
 import { AlongRoute } from "./AlongRoute.tsx";
@@ -20,6 +22,7 @@ import {
   optimizeStopOrder,
   type Route,
   type RouteOptions,
+  type StreetMode,
   type TravelMode,
   type Vehicle,
 } from "./valhalla.ts";
@@ -39,7 +42,7 @@ const BIKES: Array<{ id: BikeType; label: MessageKey }> = [
 ];
 
 /** Short description of the active profile for the collapsed options ("E-bike"). */
-function profileLabel(mode: TravelMode, options: RouteOptions): string | undefined {
+function profileLabel(mode: StreetMode, options: RouteOptions): string | undefined {
   if (mode === "auto" && options.vehicle !== "car")
     return t(VEHICLES.find((v) => v.id === options.vehicle)?.label ?? "vehicleCar");
   if (mode === "bicycle" && options.bikeType !== "city")
@@ -48,7 +51,7 @@ function profileLabel(mode: TravelMode, options: RouteOptions): string | undefin
   return undefined;
 }
 
-function RouteOptionsForm({ mode, options }: { mode: TravelMode; options: RouteOptions }) {
+function RouteOptionsForm({ mode, options }: { mode: StreetMode; options: RouteOptions }) {
   const dispatch = useDispatch();
   const set = (o: Partial<RouteOptions>) => dispatch({ type: "setOptions", options: o });
   const avoid: Array<"avoidTolls" | "avoidHighways" | "avoidFerries"> =
@@ -159,7 +162,7 @@ function OptimizeStops() {
   const [status, setStatus] = useState<"idle" | "busy" | "failed">("idle");
   // biome-ignore lint/correctness/useExhaustiveDependencies: reset when the trip changes
   useEffect(() => setStatus("idle"), [waypoints, mode]);
-  if (waypoints.length < 4 || !waypoints.every(Boolean)) return null;
+  if (mode === "transit" || waypoints.length < 4 || !waypoints.every(Boolean)) return null;
   const places = waypoints as Place[];
   const run = () => {
     setStatus("busy");
@@ -186,8 +189,13 @@ function OptimizeStops() {
   );
 }
 
-const MODES: Array<{ mode: TravelMode; icon: string; label: "car" | "bike" | "walk" }> = [
+const MODES: Array<{
+  mode: TravelMode;
+  icon: string;
+  label: "car" | "bike" | "walk" | "transit";
+}> = [
   { mode: "auto", icon: "car", label: "car" },
+  { mode: "transit", icon: "transit", label: "transit" },
   { mode: "bicycle", icon: "bike", label: "bike" },
   { mode: "pedestrian", icon: "walk", label: "walk" },
 ];
@@ -217,8 +225,18 @@ function useModeDurations(
     if (!points || points.length < 2) return;
     const controller = new AbortController();
     fetchModeDurations(points, options, controller.signal)
-      .then(setTimes)
+      .then((d) => setTimes((prev) => ({ ...prev, ...d })))
       .catch(() => {});
+    // public transport: duration of the next connection from start to destination
+    const from = points[0];
+    const to = points[points.length - 1];
+    if (from && to)
+      planTransit({ from, to, arriveBy: false, quick: true }, controller.signal)
+        .then((plan) => {
+          const first = plan.itineraries[0];
+          if (first) setTimes((prev) => ({ ...prev, transit: first.durationS }));
+        })
+        .catch(() => {});
     return () => controller.abort();
   }, [key]);
   return times;
@@ -311,13 +329,17 @@ export function DirectionsPanel() {
           );
         })}
         <div className="waypoint-tools">
-          <button
-            type="button"
-            className="link-button"
-            onClick={() => dispatch({ type: "addWaypoint" })}
-          >
-            <Icon name="plus" size={16} /> {t("addStop")}
-          </button>
+          {mode !== "transit" ? (
+            <button
+              type="button"
+              className="link-button"
+              onClick={() => dispatch({ type: "addWaypoint" })}
+            >
+              <Icon name="plus" size={16} /> {t("addStop")}
+            </button>
+          ) : (
+            <span />
+          )}
           <OptimizeStops />
           <button
             type="button"
@@ -332,11 +354,17 @@ export function DirectionsPanel() {
         {picking !== undefined ? <p className="hint">{t("chooseOnMap")}</p> : null}
       </div>
 
-      <RouteOptionsForm mode={mode} options={options} />
+      {mode === "transit" ? (
+        <TransitTimeForm />
+      ) : (
+        <RouteOptionsForm mode={mode} options={options} />
+      )}
 
       {routeStatus === "loading" ? <p className="status">{t("routing")}</p> : null}
       {routeStatus === "no-route" ? <p className="status error">{t("noRoute")}</p> : null}
       {routeStatus === "error" ? <p className="status error">{t("routeError")}</p> : null}
+
+      {mode === "transit" ? <TransitResults /> : null}
 
       {routes.length > 0 ? (
         <ul className="route-list">

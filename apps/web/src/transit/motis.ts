@@ -1,0 +1,571 @@
+import type { LngLat } from "../lib/geo.ts";
+import { language } from "../lib/i18n.ts";
+
+/**
+ * Client for public transport routing (MOTIS 2, self-hosted behind /api/transit, see
+ * docs/data-sources/transit.md). Typed against a hand-written subset of MOTIS' OpenAPI
+ * (v2.11, `/api/v6/*`): only the fields the app reads. Responses are converted into the
+ * app's own model below, so the UI doesn't depend on MOTIS' field names.
+ *
+ * All texts in responses (stop names, headsigns, alerts) come from the operators' feeds:
+ * untrusted, only ever rendered as text.
+ */
+
+/** Gateway prefix: /api/transit/v6/plan → MOTIS /api/v6/plan (infra/caddy/Caddyfile). */
+const BASE = "/api/transit";
+
+// ---- MOTIS API subset ------------------------------------------------------------------
+
+/** MOTIS `Mode` (street and transit modes). */
+export type MotisMode =
+  | "WALK"
+  | "BIKE"
+  | "RENTAL"
+  | "CAR"
+  | "CAR_PARKING"
+  | "CAR_DROPOFF"
+  | "ODM"
+  | "RIDE_SHARING"
+  | "FLEX"
+  | "TRANSIT"
+  | "TRAM"
+  | "SUBWAY"
+  | "FERRY"
+  | "AIRPLANE"
+  | "BUS"
+  | "COACH"
+  | "RAIL"
+  | "HIGHSPEED_RAIL"
+  | "LONG_DISTANCE"
+  | "NIGHT_RAIL"
+  | "REGIONAL_FAST_RAIL"
+  | "REGIONAL_RAIL"
+  | "SUBURBAN"
+  | "FUNICULAR"
+  | "AERIAL_LIFT"
+  | "OTHER"
+  | "METRO"
+  | "CABLE_CAR"
+  | "AREAL_LIFT";
+
+export interface MotisPlace {
+  name: string;
+  stopId?: string;
+  parentId?: string;
+  lat: number;
+  lon: number;
+  arrival?: string;
+  departure?: string;
+  scheduledArrival?: string;
+  scheduledDeparture?: string;
+  scheduledTrack?: string;
+  track?: string;
+  /** e.g. "Bahnsteig Gleis 1" (DELFI) */
+  description?: string;
+  cancelled?: boolean;
+  alerts?: MotisAlert[];
+}
+
+export interface MotisAlert {
+  headerText?: string;
+  descriptionText?: string;
+}
+
+export interface MotisLeg {
+  mode: MotisMode;
+  from: MotisPlace;
+  to: MotisPlace;
+  duration: number;
+  startTime: string;
+  endTime: string;
+  scheduledStartTime: string;
+  scheduledEndTime: string;
+  realTime: boolean;
+  distance?: number;
+  interlineWithPreviousLeg?: boolean;
+  headsign?: string;
+  routeColor?: string;
+  routeTextColor?: string;
+  routeType?: number;
+  agencyName?: string;
+  tripId?: string;
+  routeShortName?: string;
+  tripShortName?: string;
+  displayName?: string;
+  cancelled?: boolean;
+  intermediateStops?: MotisPlace[];
+  legGeometry: { points: string; precision: number; length: number };
+  alerts?: MotisAlert[];
+}
+
+export interface MotisItinerary {
+  duration: number;
+  startTime: string;
+  endTime: string;
+  transfers: number;
+  legs: MotisLeg[];
+}
+
+export interface MotisPlanResponse {
+  itineraries: MotisItinerary[];
+  direct: MotisItinerary[];
+  previousPageCursor?: string;
+  nextPageCursor?: string;
+}
+
+export interface MotisStopTime {
+  place: MotisPlace;
+  mode: MotisMode;
+  realTime: boolean;
+  headsign: string;
+  tripTo?: MotisPlace;
+  routeColor?: string;
+  routeTextColor?: string;
+  routeShortName?: string;
+  tripShortName?: string;
+  displayName?: string;
+  agencyName?: string;
+  tripId: string;
+  cancelled: boolean;
+  tripCancelled: boolean;
+}
+
+export interface MotisStopTimesResponse {
+  stopTimes: MotisStopTime[];
+  place: MotisPlace;
+  previousPageCursor?: string;
+  nextPageCursor?: string;
+}
+
+// ---- App model -------------------------------------------------------------------------
+
+/** Coarse vehicle class for icons and default colours. */
+export type VehicleKind = "train" | "subway" | "tram" | "bus" | "ferry" | "plane" | "cable";
+
+export interface TransitStop {
+  name: string;
+  lngLat: LngLat;
+  stopId?: string;
+  /** Platform / track (realtime if known, else from the timetable). */
+  track?: string;
+  /** The track changed compared with the timetable. */
+  trackChanged: boolean;
+  cancelled: boolean;
+  /** Departure (else arrival) time at this stop, epoch ms. */
+  time?: number;
+}
+
+export interface TransitLeg {
+  kind: "walk" | "transit" | "bike" | "car";
+  vehicle?: VehicleKind;
+  from: TransitStop;
+  to: TransitStop;
+  /** Epoch milliseconds (realtime when known). */
+  start: number;
+  end: number;
+  /** Delay at departure / arrival in minutes (only with realtime data). */
+  departureDelayMin?: number;
+  arrivalDelayMin?: number;
+  realTime: boolean;
+  durationS: number;
+  distanceM?: number;
+  /** Line label, e.g. "RE 1", "S 6", "ICE 23", "Bus 132". */
+  line?: string;
+  headsign?: string;
+  agency?: string;
+  /** CSS colours (#rrggbb). */
+  color?: string;
+  textColor?: string;
+  /** Stay seated: the vehicle continues as another line. */
+  stayOn: boolean;
+  intermediateStops: TransitStop[];
+  shape: LngLat[];
+  cancelled: boolean;
+  alerts: string[];
+}
+
+export interface TransitItinerary {
+  id: string;
+  start: number;
+  end: number;
+  durationS: number;
+  transfers: number;
+  legs: TransitLeg[];
+  /** Any leg has realtime data. */
+  realTime: boolean;
+  cancelled: boolean;
+}
+
+export interface TransitPlan {
+  itineraries: TransitItinerary[];
+  /** Walking the whole way (if MOTIS found that reasonable). */
+  walk?: TransitItinerary;
+  earlierCursor?: string;
+  laterCursor?: string;
+}
+
+export interface Departure {
+  id: string;
+  /** Planned and expected departure (epoch ms). */
+  scheduled: number;
+  expected: number;
+  delayMin?: number;
+  realTime: boolean;
+  line: string;
+  headsign: string;
+  vehicle: VehicleKind;
+  color?: string;
+  textColor?: string;
+  track?: string;
+  trackChanged: boolean;
+  cancelled: boolean;
+  /** Name of the stop/platform group it leaves from (stations have several). */
+  stopName: string;
+}
+
+// ---- Parsing (pure) --------------------------------------------------------------------
+
+const STREET_MODES: Partial<Record<MotisMode, TransitLeg["kind"]>> = {
+  WALK: "walk",
+  BIKE: "bike",
+  RENTAL: "bike",
+  CAR: "car",
+  CAR_PARKING: "car",
+  CAR_DROPOFF: "car",
+};
+
+export function vehicleKind(mode: MotisMode): VehicleKind {
+  switch (mode) {
+    case "SUBWAY":
+    case "METRO":
+      return "subway";
+    case "TRAM":
+      return "tram";
+    case "BUS":
+    case "COACH":
+    case "ODM":
+    case "RIDE_SHARING":
+    case "FLEX":
+      return "bus";
+    case "FERRY":
+      return "ferry";
+    case "AIRPLANE":
+      return "plane";
+    case "FUNICULAR":
+    case "AERIAL_LIFT":
+    case "AREAL_LIFT":
+    case "CABLE_CAR":
+      return "cable";
+    default:
+      return "train";
+  }
+}
+
+/** Colours for lines without a GTFS route_color (one per vehicle class). */
+export const DEFAULT_LINE_COLORS: Record<VehicleKind, string> = {
+  train: "#475569",
+  subway: "#1d4ed8",
+  tram: "#be123c",
+  bus: "#7c3aed",
+  ferry: "#0e7490",
+  plane: "#334155",
+  cable: "#a16207",
+};
+
+/** GTFS colours come as "RRGGBB" (sometimes with "#"); anything else is ignored. */
+export function cssColor(gtfs: string | undefined): string | undefined {
+  if (!gtfs) return undefined;
+  const hex = gtfs.replace(/^#/, "");
+  return /^[0-9a-f]{6}$/i.test(hex) ? `#${hex.toLowerCase()}` : undefined;
+}
+
+/** Readable text colour on a line colour (when the feed has none). */
+export function contrastText(bg: string): string {
+  const n = Number.parseInt(bg.slice(1), 16);
+  const r = (n >> 16) & 255;
+  const g = (n >> 8) & 255;
+  const b = n & 255;
+  // relative luminance (sRGB, approximate)
+  const l = (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255;
+  return l > 0.6 ? "#000000" : "#ffffff";
+}
+
+const TRAIN_CLASS: Partial<Record<MotisMode, string>> = {
+  HIGHSPEED_RAIL: "ICE",
+  LONG_DISTANCE: "IC",
+};
+
+/**
+ * Line label as people know it: "RE 1", "S 6", "ICE 104", "Intercity", "132".
+ * - DELFI gives DB long-distance trains only their line number ("43"); passengers know the
+ *   train number ("ICE 104", from trip_short_name "000104") from the departure boards.
+ * - Short codes are spaced like on the trains: "RB48" → "RB 48", "S12" → "S 12".
+ */
+export function lineLabel(
+  leg: Pick<MotisLeg, "displayName" | "routeShortName" | "tripShortName" | "mode">,
+): string {
+  const raw = (leg.displayName || leg.routeShortName || leg.tripShortName || "").trim();
+  const cls = TRAIN_CLASS[leg.mode];
+  if (cls && /^\d+$/.test(raw)) {
+    const train = leg.tripShortName?.replace(/^0+/, "");
+    return `${cls} ${train && /^\d+$/.test(train) ? train : raw}`;
+  }
+  const code = /^([A-Z]{1,3})(\d{1,4})$/.exec(raw);
+  return code ? `${code[1]} ${code[2]}` : raw;
+}
+
+/**
+ * Platform to show. DELFI's platform_code is sometimes an internal number ("85") while the
+ * stop's description has the real one ("Bahnsteig Gleis 1"); "Gleis 17+18" with track 18
+ * keeps the more precise "18".
+ */
+export function platformOf(
+  p: Pick<MotisPlace, "track" | "scheduledTrack" | "description">,
+): string | undefined {
+  const track = p.track || p.scheduledTrack || undefined;
+  const m = /\bGleis\s+(\d+[a-z]?(?:\s*[+/]\s*\d+[a-z]?)*)/i.exec(p.description ?? "");
+  if (m?.[1]) {
+    const named = m[1].split(/\s*[+/]\s*/);
+    if (!track || !named.includes(track)) return named.join("/");
+  }
+  return track;
+}
+
+/** Decodes an encoded polyline with the given precision (MOTIS: 6 or 7) into [lon, lat]. */
+export function decodePolyline(encoded: string, precision: number): LngLat[] {
+  const factor = 10 ** precision;
+  const coords: LngLat[] = [];
+  let index = 0;
+  let lat = 0;
+  let lon = 0;
+  const next = () => {
+    let result = 0;
+    let shift = 0;
+    let byte: number;
+    do {
+      byte = encoded.charCodeAt(index++) - 63;
+      result += (byte & 0x1f) * 2 ** shift;
+      shift += 5;
+    } while (byte >= 0x20);
+    return result % 2 ? -(result + 1) / 2 : result / 2;
+  };
+  while (index < encoded.length) {
+    lat += next();
+    lon += next();
+    coords.push([lon / factor, lat / factor]);
+  }
+  return coords;
+}
+
+function delayMin(actual: string | undefined, scheduled: string | undefined): number | undefined {
+  if (!actual || !scheduled) return undefined;
+  return Math.round((Date.parse(actual) - Date.parse(scheduled)) / 60_000);
+}
+
+function stopOf(p: MotisPlace): TransitStop {
+  const stop: TransitStop = {
+    name: p.name,
+    lngLat: [p.lon, p.lat],
+    trackChanged: Boolean(p.track && p.scheduledTrack && p.track !== p.scheduledTrack),
+    cancelled: p.cancelled === true,
+  };
+  if (p.stopId) stop.stopId = p.stopId;
+  const time = Date.parse(p.departure ?? p.arrival ?? "");
+  if (Number.isFinite(time)) stop.time = time;
+  const track = platformOf(p);
+  if (track) stop.track = track;
+  return stop;
+}
+
+function alertTexts(...lists: Array<MotisAlert[] | undefined>): string[] {
+  const out = new Set<string>();
+  for (const list of lists)
+    for (const a of list ?? []) {
+      const text = (a.headerText || a.descriptionText || "").trim();
+      if (text) out.add(text);
+    }
+  return [...out];
+}
+
+export function parseLeg(leg: MotisLeg): TransitLeg {
+  const street = STREET_MODES[leg.mode];
+  const out: TransitLeg = {
+    kind: street ?? "transit",
+    from: stopOf(leg.from),
+    to: stopOf(leg.to),
+    start: Date.parse(leg.startTime),
+    end: Date.parse(leg.endTime),
+    realTime: leg.realTime,
+    durationS: leg.duration,
+    stayOn: leg.interlineWithPreviousLeg === true,
+    intermediateStops: (leg.intermediateStops ?? []).map(stopOf),
+    shape: leg.legGeometry.points
+      ? decodePolyline(leg.legGeometry.points, leg.legGeometry.precision)
+      : [
+          [leg.from.lon, leg.from.lat],
+          [leg.to.lon, leg.to.lat],
+        ],
+    cancelled: leg.cancelled === true,
+    alerts: alertTexts(leg.alerts),
+  };
+  if (leg.distance !== undefined) out.distanceM = leg.distance;
+  if (!street) {
+    const vehicle = vehicleKind(leg.mode);
+    out.vehicle = vehicle;
+    const line = lineLabel(leg);
+    if (line) out.line = line;
+    if (leg.headsign) out.headsign = leg.headsign;
+    if (leg.agencyName) out.agency = leg.agencyName;
+    const color = cssColor(leg.routeColor) ?? DEFAULT_LINE_COLORS[vehicle];
+    out.color = color;
+    out.textColor = cssColor(leg.routeTextColor) ?? contrastText(color);
+    if (leg.realTime) {
+      const dep = delayMin(leg.startTime, leg.scheduledStartTime);
+      const arr = delayMin(leg.endTime, leg.scheduledEndTime);
+      if (dep !== undefined) out.departureDelayMin = dep;
+      if (arr !== undefined) out.arrivalDelayMin = arr;
+    }
+  }
+  return out;
+}
+
+export function parseItinerary(it: MotisItinerary): TransitItinerary {
+  // MOTIS adds 0-minute walks between two legs at the same stop; they only add noise
+  const legs = it.legs
+    .map(parseLeg)
+    .filter((l, i, all) => !(l.kind === "walk" && l.durationS < 60 && all.length > 1 && i > 0));
+  const start = Date.parse(it.startTime);
+  const end = Date.parse(it.endTime);
+  return {
+    // departure + the trips used identify an itinerary well enough for list keys
+    id: [it.startTime, ...it.legs.map((l) => l.tripId ?? l.mode)].join("|"),
+    start,
+    end,
+    durationS: it.duration,
+    transfers: it.transfers,
+    legs,
+    realTime: legs.some((l) => l.realTime),
+    cancelled: legs.some((l) => l.cancelled),
+  };
+}
+
+export function parsePlan(res: MotisPlanResponse): TransitPlan {
+  const plan: TransitPlan = {
+    itineraries: res.itineraries
+      .map(parseItinerary)
+      // only itineraries that use transit; walking the whole way is `walk`
+      .filter((it) => it.legs.some((l) => l.kind === "transit")),
+  };
+  const walk = res.direct.find((d) => d.legs.every((l) => l.mode === "WALK"));
+  if (walk) plan.walk = parseItinerary(walk);
+  if (res.previousPageCursor) plan.earlierCursor = res.previousPageCursor;
+  if (res.nextPageCursor) plan.laterCursor = res.nextPageCursor;
+  return plan;
+}
+
+export function parseDepartures(res: MotisStopTimesResponse): Departure[] {
+  return res.stopTimes.map((st) => {
+    const p = st.place;
+    const scheduled = Date.parse(p.scheduledDeparture ?? p.departure ?? "");
+    const expected = Date.parse(p.departure ?? p.scheduledDeparture ?? "");
+    const vehicle = vehicleKind(st.mode);
+    const color = cssColor(st.routeColor) ?? DEFAULT_LINE_COLORS[vehicle];
+    const dep: Departure = {
+      id: `${st.tripId}|${p.scheduledDeparture ?? ""}|${p.stopId ?? ""}`,
+      scheduled,
+      expected,
+      realTime: st.realTime,
+      line: lineLabel(st) || "?",
+      headsign: st.headsign || st.tripTo?.name || "",
+      vehicle,
+      color,
+      textColor: cssColor(st.routeTextColor) ?? contrastText(color),
+      trackChanged: Boolean(p.track && p.scheduledTrack && p.track !== p.scheduledTrack),
+      cancelled: st.cancelled || st.tripCancelled,
+      stopName: p.name,
+    };
+    const track = platformOf(p);
+    if (track) dep.track = track;
+    if (st.realTime) {
+      const d = delayMin(p.departure, p.scheduledDeparture);
+      if (d !== undefined) dep.delayMin = d;
+    }
+    return dep;
+  });
+}
+
+// ---- Requests --------------------------------------------------------------------------
+
+export class TransitError extends Error {
+  readonly noRoute: boolean;
+  constructor(message: string, noRoute: boolean) {
+    super(message);
+    this.name = "TransitError";
+    this.noRoute = noRoute;
+  }
+}
+
+export interface TransitQuery {
+  from: LngLat;
+  to: LngLat;
+  /** Epoch ms; undefined = now. */
+  time?: number;
+  arriveBy: boolean;
+  /** Paging cursor from a previous plan (earlier/later connections). */
+  cursor?: string;
+  /** Fewer, cheaper results (for the duration on the mode tab). */
+  quick?: boolean;
+}
+
+const latLon = ([lon, lat]: LngLat) => `${lat.toFixed(6)},${lon.toFixed(6)}`;
+
+export function planUrl(q: TransitQuery): string {
+  const params = new URLSearchParams({
+    fromPlace: latLon(q.from),
+    toPlace: latLon(q.to),
+    arriveBy: String(q.arriveBy),
+    // walk up to 15 min to the first and from the last stop
+    maxPreTransitTime: "900",
+    maxPostTransitTime: "900",
+    directModes: "WALK",
+    maxDirectTime: "3600",
+    // stop names, track numbers … in the UI language where feeds have translations
+    language,
+    numItineraries: q.quick ? "1" : "5",
+    searchWindow: q.quick ? "1800" : "3600",
+    detailedTransfers: "false",
+    joinInterlinedLegs: "false",
+  });
+  if (q.time !== undefined) params.set("time", new Date(q.time).toISOString());
+  if (q.cursor) params.set("pageCursor", q.cursor);
+  return `${BASE}/v6/plan?${params}`;
+}
+
+async function getJson<T>(url: string, signal?: AbortSignal): Promise<T> {
+  const res = await fetch(url, signal ? { signal } : {});
+  if (!res.ok) {
+    // MOTIS answers 4xx when a place can't be matched to the network / is outside the data
+    throw new TransitError(`transit ${res.status}`, res.status >= 400 && res.status < 500);
+  }
+  return (await res.json()) as T;
+}
+
+export async function planTransit(q: TransitQuery, signal?: AbortSignal): Promise<TransitPlan> {
+  return parsePlan(await getJson<MotisPlanResponse>(planUrl(q), signal));
+}
+
+/** Next departures at the stop(s) around a point: a station's platforms are grouped. */
+export async function fetchDepartures(
+  at: LngLat,
+  signal?: AbortSignal,
+  n = 12,
+): Promise<{ stopName: string; departures: Departure[] }> {
+  const params = new URLSearchParams({
+    center: latLon(at),
+    radius: "150",
+    n: String(n),
+    language,
+  });
+  const res = await getJson<MotisStopTimesResponse>(`${BASE}/v6/stoptimes?${params}`, signal);
+  return { stopName: res.place.name, departures: parseDepartures(res) };
+}

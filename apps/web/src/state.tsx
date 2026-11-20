@@ -7,6 +7,7 @@ import {
 } from "./directions/valhalla.ts";
 import { readStored, writeStored } from "./lib/storage.ts";
 import type { Place } from "./search/photon.ts";
+import type { TransitItinerary } from "./transit/motis.ts";
 
 export type CategoryId =
   | "restaurant"
@@ -44,6 +45,12 @@ export interface AppState {
   mode: TravelMode;
   options: RouteOptions;
   routes: Route[];
+  /** Public transport itineraries (mode "transit"); `selectedRoute` indexes into them. */
+  itineraries: TransitItinerary[];
+  /** Paging cursors of the current transit plan (earlier / later connections). */
+  transitCursors?: { earlier?: string | undefined; later?: string | undefined };
+  /** Departure / arrival time for public transport (undefined time = now). */
+  transitTime: TransitTime;
   selectedRoute: number;
   routeStatus: RouteStatus;
   /** Index of the waypoint the next map click will set. */
@@ -60,6 +67,12 @@ export interface AppState {
   measure?: Array<[number, number]>;
   /** "Report a problem" dialog open for this spot. */
   report?: { lngLat: [number, number]; name?: string };
+}
+
+export interface TransitTime {
+  arriveBy: boolean;
+  /** Epoch ms; undefined = leave now. */
+  time?: number;
 }
 
 export const REACH_MINUTES = [10, 15, 30, 60] as const;
@@ -93,6 +106,14 @@ export type Action =
   | { type: "routesLoading" }
   | { type: "routesLoaded"; routes: Route[] }
   | { type: "routesFailed"; noRoute: boolean }
+  | {
+      type: "itinerariesLoaded";
+      itineraries: TransitItinerary[];
+      cursors?: { earlier?: string | undefined; later?: string | undefined };
+      /** Earlier/later page: add to the list instead of replacing it. */
+      page?: "earlier" | "later";
+    }
+  | { type: "setTransitTime"; time: TransitTime }
   | { type: "selectRoute"; index: number }
   | { type: "pickOnMap"; index: number | undefined }
   | { type: "startNavigation" }
@@ -115,13 +136,16 @@ export const initialState: AppState = {
   options: { ...DEFAULT_ROUTE_OPTIONS, ...readStored<Partial<RouteOptions>>(OPTIONS_KEY, {}) },
   reachMinutes: 15,
   routes: [],
+  itineraries: [],
+  transitTime: { arriveBy: false },
   selectedRoute: 0,
   routeStatus: "idle",
   trafficVisible: true,
 };
 
 function clearRoutes(state: AppState): AppState {
-  return { ...state, routes: [], selectedRoute: 0, routeStatus: "idle" };
+  const { transitCursors: _cursors, ...rest } = state;
+  return { ...rest, routes: [], itineraries: [], selectedRoute: 0, routeStatus: "idle" };
 }
 
 export function reducer(state: AppState, action: Action): AppState {
@@ -226,7 +250,42 @@ export function reducer(state: AppState, action: Action): AppState {
         routeStatus: action.routes.length ? "ready" : "no-route",
       };
     case "routesFailed":
-      return { ...state, routes: [], routeStatus: action.noRoute ? "no-route" : "error" };
+      return {
+        ...state,
+        routes: [],
+        itineraries: [],
+        routeStatus: action.noRoute ? "no-route" : "error",
+      };
+    case "itinerariesLoaded": {
+      if (action.page) {
+        // keep the selection on the same itinerary while the list grows
+        const selected = state.itineraries[state.selectedRoute];
+        const merged = mergeItineraries(state.itineraries, action.itineraries);
+        const cursors = { ...state.transitCursors };
+        if (action.page === "earlier") cursors.earlier = action.cursors?.earlier;
+        else cursors.later = action.cursors?.later;
+        return {
+          ...state,
+          itineraries: merged,
+          transitCursors: cursors,
+          selectedRoute: Math.max(
+            0,
+            merged.findIndex((i) => i.id === selected?.id),
+          ),
+          routeStatus: merged.length ? "ready" : "no-route",
+        };
+      }
+      return {
+        ...state,
+        routes: [],
+        itineraries: action.itineraries,
+        ...(action.cursors ? { transitCursors: action.cursors } : {}),
+        selectedRoute: 0,
+        routeStatus: action.itineraries.length ? "ready" : "no-route",
+      };
+    }
+    case "setTransitTime":
+      return { ...clearRoutes(state), transitTime: action.time };
     case "selectRoute":
       return { ...state, selectedRoute: action.index };
     case "pickOnMap":
@@ -253,9 +312,15 @@ export function reducer(state: AppState, action: Action): AppState {
       const { place: _place, anchor: _anchor, picking: _picking, ...rest } = state;
       // Same route inputs (e.g. back from navigation to directions): keep the routes, the
       // route fetcher only runs when waypoints/mode/options change.
+      const transitTime = action.snapshot.transitTime ?? initialState.transitTime;
       const sameRoute =
-        JSON.stringify([rest.waypoints, rest.mode, rest.options]) ===
-        JSON.stringify([action.snapshot.waypoints, action.snapshot.mode, action.snapshot.options]);
+        JSON.stringify([rest.waypoints, rest.mode, rest.options, rest.transitTime]) ===
+        JSON.stringify([
+          action.snapshot.waypoints,
+          action.snapshot.mode,
+          action.snapshot.options,
+          transitTime,
+        ]);
       const next: AppState = {
         ...(sameRoute ? rest : clearRoutes(rest)),
         view: action.snapshot.view,
@@ -263,6 +328,7 @@ export function reducer(state: AppState, action: Action): AppState {
         mode: action.snapshot.mode,
         options: { ...DEFAULT_ROUTE_OPTIONS, ...action.snapshot.options },
         reachMinutes: action.snapshot.reachMinutes ?? rest.reachMinutes,
+        transitTime,
       };
       if (action.snapshot.place) next.place = action.snapshot.place;
       next.categories = action.snapshot.categories ?? [];
@@ -270,6 +336,12 @@ export function reducer(state: AppState, action: Action): AppState {
       return next;
     }
   }
+}
+
+/** Itineraries of two pages, without duplicates, sorted by departure. */
+function mergeItineraries(a: TransitItinerary[], b: TransitItinerary[]): TransitItinerary[] {
+  const byId = new Map([...a, ...b].map((i) => [i.id, i]));
+  return [...byId.values()].sort((x, y) => x.start - y.start || x.end - y.end);
 }
 
 const StateContext = createContext<AppState>(initialState);

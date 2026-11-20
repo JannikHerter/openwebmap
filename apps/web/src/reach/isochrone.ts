@@ -4,7 +4,7 @@ import {
   costingOptions,
   type RouteOptions,
   RoutingError,
-  type TravelMode,
+  type StreetMode,
 } from "../directions/valhalla.ts";
 import type { LngLat } from "../lib/geo.ts";
 
@@ -15,7 +15,7 @@ import type { LngLat } from "../lib/geo.ts";
 export async function fetchIsochrone(
   [lon, lat]: LngLat,
   minutes: number,
-  mode: TravelMode,
+  mode: StreetMode,
   options: RouteOptions,
   signal?: AbortSignal,
 ): Promise<FeatureCollection> {

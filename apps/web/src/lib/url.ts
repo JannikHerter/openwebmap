@@ -1,16 +1,27 @@
-import type { TravelMode } from "../directions/valhalla.ts";
+import type { StreetMode, TravelMode } from "../directions/valhalla.ts";
 import type { Place } from "../search/photon.ts";
-import { type AppState, initialState, REACH_MINUTES } from "../state.tsx";
+import { type AppState, initialState, REACH_MINUTES, type TransitTime } from "../state.tsx";
 
 /**
  * Shareable URLs. The map view lives in the hash (`#map=zoom/lat/lon`, handled by MapLibre),
  * what is shown in the panel lives in the query string:
- *   ?place=lon,lat&name=...&osm=n123
+ *   ?place=lon,lat&name=...&osm=n123&cat=railway=station   (cat: OSM category, optional)
  *   ?dir=lon,lat;lon,lat&mode=auto&names=A|B
+ *   ?dir=…&mode=transit&at=2026-11-20T08:15:00.000Z&arrive=1   (public transport: depart
+ *                                       at / arrive by; without `at` = leave now)
  *   ?reach=lon,lat&name=...&mode=bicycle&min=15     ("reachable within")
  */
 
-const MODES: TravelMode[] = ["auto", "bicycle", "pedestrian"];
+const MODES: TravelMode[] = ["auto", "bicycle", "pedestrian", "transit"];
+/** "Reachable within" is street-network only. */
+const REACH_MODES: StreetMode[] = ["auto", "bicycle", "pedestrian"];
+
+function transitTimeFrom(params: URLSearchParams): TransitTime {
+  const at = Date.parse(params.get("at") ?? "");
+  const time: TransitTime = { arriveBy: params.get("arrive") === "1" };
+  if (Number.isFinite(at)) time.time = at;
+  return time;
+}
 
 function parseLngLat(text: string): [number, number] | undefined {
   const [lon, lat] = text.split(",").map(Number);
@@ -32,7 +43,7 @@ export function stateFromUrl(search: string): AppState {
       return {
         ...base,
         view: "reach",
-        mode: MODES.find((m) => m === params.get("mode")) ?? "auto",
+        mode: REACH_MODES.find((m) => m === params.get("mode")) ?? "auto",
         reachMinutes: REACH_MINUTES.find((m) => m === minutes) ?? initialState.reachMinutes,
       };
     }
@@ -52,6 +63,9 @@ export function stateFromUrl(search: string): AppState {
       } else if (!params.get("name")) {
         p.isPin = true;
       }
+      // the category decides the icon and e.g. whether a station shows departures
+      const cat = params.get("cat");
+      if (cat && /^[a-z_:]+=[a-z0-9_;:-]+$/i.test(cat)) p.category = cat;
       return { ...initialState, view: "place", place: p };
     }
   }
@@ -69,7 +83,15 @@ export function stateFromUrl(search: string): AppState {
       };
     });
     const mode = MODES.find((m) => m === params.get("mode")) ?? "auto";
-    if (waypoints.length >= 2) return { ...initialState, view: "directions", waypoints, mode };
+    if (waypoints.length >= 2) {
+      return {
+        ...initialState,
+        view: "directions",
+        waypoints,
+        mode,
+        transitTime: transitTimeFrom(params),
+      };
+    }
   }
   return initialState;
 }
@@ -89,13 +111,26 @@ function tripOf(state: AppState): AppState["waypoints"] {
 
 export function urlFromState(state: AppState): string {
   const params = new URLSearchParams(window.location.search);
-  for (const key of ["place", "name", "osm", "dir", "mode", "names", "reach", "min"])
+  for (const key of [
+    "place",
+    "name",
+    "osm",
+    "dir",
+    "mode",
+    "names",
+    "reach",
+    "min",
+    "at",
+    "arrive",
+    "cat",
+  ])
     params.delete(key);
   if ((state.view === "place" || state.view === "reach") && state.place) {
     const key = state.view === "reach" ? "reach" : "place";
     params.set(key, `${state.place.lngLat[0].toFixed(6)},${state.place.lngLat[1].toFixed(6)}`);
     if (!state.place.isPin) params.set("name", state.place.name);
     if (state.place.osm) params.set("osm", `${state.place.osm.type[0]}${state.place.osm.id}`);
+    if (state.place.category && state.view === "place") params.set("cat", state.place.category);
     if (state.view === "reach") {
       params.set("mode", state.mode);
       params.set("min", String(state.reachMinutes));
@@ -115,6 +150,11 @@ export function urlFromState(state: AppState): string {
     );
     params.set("names", trip.map((w) => (w && !w.isMyLocation ? w.name : "")).join("|"));
     params.set("mode", state.mode);
+    if (state.mode === "transit") {
+      const { time, arriveBy } = state.transitTime;
+      if (time !== undefined) params.set("at", new Date(time).toISOString());
+      if (arriveBy) params.set("arrive", "1");
+    }
   }
   const query = params.toString();
   return `${window.location.pathname}${query ? `?${query}` : ""}${window.location.hash}`;
@@ -130,6 +170,7 @@ export interface HistorySnapshot {
   mode: AppState["mode"];
   options: AppState["options"];
   reachMinutes?: number;
+  transitTime?: TransitTime;
 }
 
 export function snapshotOf(state: AppState): HistorySnapshot {
@@ -140,6 +181,7 @@ export function snapshotOf(state: AppState): HistorySnapshot {
     mode: state.mode,
     options: state.options,
     reachMinutes: state.reachMinutes,
+    transitTime: state.transitTime,
   };
   if (state.place) snap.place = state.place;
   if (state.categories.length) snap.categories = state.categories;

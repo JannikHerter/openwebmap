@@ -1,0 +1,502 @@
+{
+  "itineraries": [
+    {
+      "duration": 2160,
+      "startTime": "2026-11-20T17:56:00Z",
+      "endTime": "2026-11-20T18:32:00Z",
+      "transfers": 0,
+      "id": "Ck0h8fRKWYYwSkAp7lpCPuiZE0AyCm5sXzI5OTIxOTA51+GcX3swSkBBo/ekGRSaE0BIsJOC2AZQ7JOC2AZaBFdBTEtgAXEAAAAAAAAIwAqTAQoJSW50ZXJjaXR5EhsyMDI2MTEyMF8xODowMl9ubF8zOTQyNjYyODUaCm5sXzI5OTIxOTAh1+GcX3swSkApo/ekGRSaE0AyCm5sXzI5OTQwMDA5vjnKW3kLSkBBRrx+ToZvFEBIuJKC2AZQjJ+C2AZaDVJFR0lPTkFMX1JBSUxgAWkAAAAAAAAIwHEAAAAAAAAAAApNGgpubF8yOTk0MDAwIb45ylt5C0pAKUa8fk6GbxRAOZYhjnVxC0pAQY0o7Q2+cBRASISggtgGUKCkgtgGWgRXQUxLYAFpAAAAAAAAAAA=",
+      "legs": [
+        {
+          "mode": "WALK",
+          "from": {
+            "name": "START",
+            "lat": 52.3791,
+            "lon": 4.9003,
+            "departure": "2026-11-20T17:56:00Z",
+            "scheduledDeparture": "2026-11-20T17:56:00Z"
+          },
+          "to": {
+            "name": "Amsterdam Centraal",
+            "stopId": "nl_2992190",
+            "parentId": "nl_stoparea:18188",
+            "lat": 52.37876506004584,
+            "lon": 4.900467301076705,
+            "arrival": "2026-11-20T17:57:00Z",
+            "scheduledArrival": "2026-11-20T17:57:00Z",
+            "scheduledTrack": "5",
+            "track": "5"
+          },
+          "duration": 60,
+          "startTime": "2026-11-20T17:56:00Z",
+          "endTime": "2026-11-20T17:57:00Z",
+          "scheduledStartTime": "2026-11-20T17:56:00Z",
+          "scheduledEndTime": "2026-11-20T17:57:00Z",
+          "realTime": false,
+          "scheduled": false,
+          "distance": 26.0,
+          "legGeometry": {
+            "points": "ou}{bB{nbjHfKlK",
+            "precision": 6,
+            "length": 2
+          }
+        },
+        {
+          "mode": "REGIONAL_RAIL",
+          "from": {
+            "name": "Amsterdam Centraal",
+            "stopId": "nl_2992190",
+            "parentId": "nl_stoparea:18188",
+            "lat": 52.37876506004584,
+            "lon": 4.900467301076705,
+            "departure": "2026-11-20T17:57:00Z",
+            "scheduledDeparture": "2026-11-20T17:54:00Z",
+            "scheduledTrack": "5",
+            "track": "5",
+            "cancelled": false,
+            "arrivalTimestampReason": "PREDICTED",
+            "departureTimestampReason": "PREDICTED"
+          },
+          "to": {
+            "name": "Utrecht Centraal",
+            "stopId": "nl_2994000",
+            "parentId": "nl_stoparea:17843",
+            "lat": 52.08964106916709,
+            "lon": 5.108910776601141,
+            "arrival": "2026-11-20T18:23:00Z",
+            "scheduledArrival": "2026-11-20T18:21:00Z",
+            "scheduledTrack": "19",
+            "track": "19",
+            "cancelled": false,
+            "arrivalTimestampReason": "PREDICTED",
+            "departureTimestampReason": "PREDICTED"
+          },
+          "duration": 1560,
+          "startTime": "2026-11-20T17:57:00Z",
+          "endTime": "2026-11-20T18:23:00Z",
+          "scheduledStartTime": "2026-11-20T17:54:00Z",
+          "scheduledEndTime": "2026-11-20T18:21:00Z",
+          "realTime": true,
+          "scheduled": true,
+          "interlineWithPreviousLeg": false,
+          "headsign": "Nijmegen",
+          "tripTo": {
+            "name": "Nijmegen"
+          },
+          "routeId": "nl_165276",
+          "routeUrl": "",
+          "directionId": "0",
+          "routeType": 2,
+          "agencyName": "NS",
+          "agencyUrl": "http://www.ns.nl",
+          "agencyFareUrl": "",
+          "agencyId": "IFF:NS",
+          "tripId": "20261120_18:02_nl_394266285",
+          "routeShortName": "Intercity",
+          "routeLongName": "Den Helder <-> Nijmegen IC3000",
+          "tripShortName": "3069",
+          "displayName": "Intercity",
+          "cancelled": false,
+          "intermediateStops": [
+            {
+              "name": "Amsterdam Amstel",
+              "stopId": "nl_2992155",
+              "parentId": "nl_stoparea:18186",
+              "lat": 52.346584007599986,
+              "lon": 4.91718113422,
+              "arrival": "2026-11-20T18:03:00Z",
+              "departure": "2026-11-20T18:04:00Z",
+              "scheduledArrival": "2026-11-20T18:01:00Z",
+              "scheduledDeparture": "2026-11-20T18:02:00Z",
+              "scheduledTrack": "4",
+              "track": "4",
+              "cancelled": false,
+              "arrivalTimestampReason": "PREDICTED",
+              "departureTimestampReason": "PREDICTED"
+            }
+          ],
+          "legGeometry": {
+            "points": "yg}{bBefbjHyKhFf|@sdD~\\knAjWguAvGsl@fEgh@jCwj@f@gm@SwwAgEc|A_DkxA?cVz@gc@z@oP~Cka@vLwwAzYopDbL_yAnF{m@fTk`Cjk@gbHbG{c@fEoUnKsg@jMgc@fO_b@rI_SjHkMnK{ObVc[vGkHjf@od@bLkHzJoFbLgEnUwGja@_I~RwBrS{@vj@z@~Hz@zOvB~RvGbt@~\\zr@n_@bmAfm@v[jMrIvBbQjCvGz@bQf@~Wg@r]Sv`@_DvLRvVnAR?S?bVvBb[nAb[zEbLjCbLrDnZ~MjWvQvLbLzJnKvQrXvV~a@bQn_@zE~M~HvVfEvQ~Rv~@n`BjhIzm@rdDzJbe@rNbj@~M~a@jRb`@bVr]vVbVjRzOzO~H~f@vLj\\jCby@wGns@k\\~p@ce@fr@ce@jgBseA~RoKzpA_q@ns@oZrv@oP~u@{Yvt@oZbt@{^zr@o_@fr@ce@rq@sg@vaBwrAfqCohCvo@kk@bo@sl@vo@_l@bo@wo@bo@sl@jp@kk@bo@sl@jp@_l@vo@{m@vo@kk@zm@gr@bo@_q@zzAwfBjHsInd@kf@bo@kp@z_Bc|Ajp@kk@rbE_sDrq@{h@z_B{zAf_B_~Ajf@sb@ziBwaB~p@gh@jbBcwAbaBkxAbo@sl@zqCocCfcEgtD~vBwkB~{BwpBvo@sl@jp@wj@jp@_l@bsCo~BvaB_yAvo@wj@fcEssDjp@wj@~p@oi@~p@sg@fr@_g@~p@od@jkE{{Cv[cVzTcQ~p@oi@jbBcwAvo@_l@jp@kk@rbEgtDjp@kk@baB_yAnrCkeC~p@kk@zqCkeCjp@wj@~oWgkUjp@wj@jp@{h@~p@we@zr@gc@ns@{^bt@w[vt@sXju@{T~u@oPfw@sN~u@sIfw@oF~u@wBzw@f@fw@vBrv@zErv@fJ~u@vLvbDjk@bgD~k@rv@fOrv@jMzxL~vBzpUbeE~u@nPz|EfaAzbRfeDrv@bLrmB~\\zeDrl@rv@nPrv@fOrv@jMjaJf_BvuBja@z~D~z@fw@jMfw@fJfw@nFfw@fEve@f@vhARfw@kCrv@g@fw@oFrv@kHfw@{Ez^oFjWsD~u@wQz^oKbVkHju@sXzYkMzY_Nns@c`@nZkRvVoP~p@sg@nZwVzTsSbo@wo@zTwVrXw[~k@sv@nUs]rSw[ni@{|@jRg^fT_b@ve@wcAfT{h@~p@scBvcA{lCrb@{fAfc@_eAnd@ccAnhM__XnlA{bC~qBsgEzsBodEjbB{jDrlJ{lRvvIotQve@gaAjf@s`A~nAk`Cve@_`Ajf@gaArj_@kfw@jp@{uAr`AwpBve@s`Ajf@_`A~f@w~@rdDguF~Wce@rSka@rI{TnKc[rDsNjH{YvGs]~Mkz@~H{^fJk\\zOsb@jMwVbGgJfEwG~H{J~RoUfw@ku@rg@ce@bo@kp@ve@cj@jWkW~lBwfBag@phB",
+            "precision": 6,
+            "length": 282
+          },
+          "bikesAllowed": true,
+          "wheelchairAccessible": "NOT_ACCESSIBLE",
+          "reservation": "NONE"
+        },
+        {
+          "mode": "WALK",
+          "from": {
+            "name": "Utrecht Centraal",
+            "stopId": "nl_2994000",
+            "parentId": "nl_stoparea:17843",
+            "lat": 52.08964106916709,
+            "lon": 5.108910776601141,
+            "arrival": "2026-11-20T18:23:00Z",
+            "departure": "2026-11-20T18:23:00Z",
+            "scheduledArrival": "2026-11-20T18:21:00Z",
+            "scheduledDeparture": "2026-11-20T18:23:00Z",
+            "scheduledTrack": "19",
+            "track": "19",
+            "cancelled": false,
+            "arrivalTimestampReason": "PREDICTED",
+            "departureTimestampReason": "PREDICTED"
+          },
+          "to": {
+            "name": "END",
+            "lat": 52.0894,
+            "lon": 5.1101,
+            "arrival": "2026-11-20T18:32:00Z",
+            "scheduledArrival": "2026-11-20T18:32:00Z"
+          },
+          "duration": 540,
+          "startTime": "2026-11-20T18:23:00Z",
+          "endTime": "2026-11-20T18:32:00Z",
+          "scheduledStartTime": "2026-11-20T18:23:00Z",
+          "scheduledEndTime": "2026-11-20T18:32:00Z",
+          "realTime": false,
+          "scheduled": false,
+          "distance": 581.0,
+          "legGeometry": {
+            "points": "kqhjbBiiyvHyF|DmAz@{CjBiAr@wC|AOy@eEhCO_AbEiC??d@[??fIwF??dL}I??Nl@??xCmC??NO??{EwR??yEoR??YV??iD|C??kFtE??_DrC??yH~G??_K`J??_^`[??Mk@uBjBJb@??cInG??]yAfBaBtGcGj_@g]zJaJvHaH??`DwCx]q[fD{C",
+            "precision": 6,
+            "length": 57
+          }
+        }
+      ]
+    },
+    {
+      "duration": 2160,
+      "startTime": "2026-11-20T18:08:00Z",
+      "endTime": "2026-11-20T18:44:00Z",
+      "transfers": 0,
+      "id": "Ck0h8fRKWYYwSkAp7lpCPuiZE0AyCm5sXzI5OTIxODc5zmT5NXowSkBBZPa/UfeZE0BIgJmC2AZQvJmC2AZaBFdBTEtgAXEAAAAAAAAIwAqTAQoJSW50ZXJjaXR5EhsyMDI2MTEyMF8xODowOV9ubF8zODk1MDI4MjgaCm5sXzI5OTIxODchzmT5NXowSkApZPa/UfeZE0AyCm5sXzI5OTM5OTc5VvWZ0XoLSkBBPWRBta1vFEBIvJmC2AZQkKaC2AZaDVJFR0lPTkFMX1JBSUxgAWkAAAAAAAAIwHEAAAAAAAAAAApNGgpubF8yOTkzOTk3IVb1mdF6C0pAKT1kQbWtbxRAOZYhjnVxC0pAQY0o7Q2+cBRASJCmgtgGUPCpgtgGWgRXQUxLYAFpAAAAAAAAAAA=",
+      "legs": [
+        {
+          "mode": "WALK",
+          "from": {
+            "name": "START",
+            "lat": 52.3791,
+            "lon": 4.9003,
+            "departure": "2026-11-20T18:08:00Z",
+            "scheduledDeparture": "2026-11-20T18:08:00Z"
+          },
+          "to": {
+            "name": "Amsterdam Centraal",
+            "stopId": "nl_2992187",
+            "parentId": "nl_stoparea:18188",
+            "lat": 52.37872957875662,
+            "lon": 4.900357510892352,
+            "arrival": "2026-11-20T18:09:00Z",
+            "scheduledArrival": "2026-11-20T18:09:00Z",
+            "scheduledTrack": "4",
+            "track": "4"
+          },
+          "duration": 60,
+          "startTime": "2026-11-20T18:08:00Z",
+          "endTime": "2026-11-20T18:09:00Z",
+          "scheduledStartTime": "2026-11-20T18:08:00Z",
+          "scheduledEndTime": "2026-11-20T18:09:00Z",
+          "realTime": false,
+          "scheduled": false,
+          "distance": 33.0,
+          "legGeometry": {
+            "points": "ou}{bB{nbjHvN|N",
+            "precision": 6,
+            "length": 2
+          }
+        },
+        {
+          "mode": "REGIONAL_RAIL",
+          "from": {
+            "name": "Amsterdam Centraal",
+            "stopId": "nl_2992187",
+            "parentId": "nl_stoparea:18188",
+            "lat": 52.37872957875662,
+            "lon": 4.900357510892352,
+            "departure": "2026-11-20T18:09:00Z",
+            "scheduledDeparture": "2026-11-20T18:09:00Z",
+            "scheduledTrack": "4",
+            "track": "4",
+            "cancelled": false,
+            "arrivalTimestampReason": "PREDICTED",
+            "departureTimestampReason": "PREDICTED"
+          },
+          "to": {
+            "name": "Utrecht Centraal",
+            "stopId": "nl_2993997",
+            "parentId": "nl_stoparea:17843",
+            "lat": 52.08968563096521,
+            "lon": 5.109061081043419,
+            "arrival": "2026-11-20T18:36:00Z",
+            "scheduledArrival": "2026-11-20T18:36:00Z",
+            "scheduledTrack": "18",
+            "track": "18",
+            "cancelled": false,
+            "arrivalTimestampReason": "PREDICTED",
+            "departureTimestampReason": "PREDICTED"
+          },
+          "duration": 1620,
+          "startTime": "2026-11-20T18:09:00Z",
+          "endTime": "2026-11-20T18:36:00Z",
+          "scheduledStartTime": "2026-11-20T18:09:00Z",
+          "scheduledEndTime": "2026-11-20T18:36:00Z",
+          "realTime": true,
+          "scheduled": true,
+          "interlineWithPreviousLeg": false,
+          "headsign": "Maastricht",
+          "tripTo": {
+            "name": "Maastricht"
+          },
+          "routeId": "nl_165275",
+          "routeUrl": "",
+          "directionId": "0",
+          "routeType": 2,
+          "agencyName": "NS",
+          "agencyUrl": "http://www.ns.nl",
+          "agencyFareUrl": "",
+          "agencyId": "IFF:NS",
+          "tripId": "20261120_18:09_nl_389502828",
+          "routeShortName": "Intercity",
+          "routeLongName": "Enkhuizen <-> Maastricht IC2900",
+          "tripShortName": "2971",
+          "displayName": "Intercity",
+          "cancelled": false,
+          "intermediateStops": [
+            {
+              "name": "Amsterdam Amstel",
+              "stopId": "nl_2992155",
+              "parentId": "nl_stoparea:18186",
+              "lat": 52.346584007599986,
+              "lon": 4.91718113422,
+              "arrival": "2026-11-20T18:17:00Z",
+              "departure": "2026-11-20T18:17:00Z",
+              "scheduledArrival": "2026-11-20T18:17:00Z",
+              "scheduledDeparture": "2026-11-20T18:17:00Z",
+              "scheduledTrack": "4",
+              "track": "4",
+              "cancelled": false,
+              "arrivalTimestampReason": "PREDICTED",
+              "departureTimestampReason": "PREDICTED"
+            }
+          ],
+          "legGeometry": {
+            "points": "se}{bBk_bjH_NNf|@sdD~\\knAjWguAvGsl@fEgh@jCwj@f@gm@SwwAgEc|A_DkxA?cVz@gc@z@oP~Cka@vLwwAzYopDbL_yAnF{m@fTk`Cjk@gbHbG{c@fEoUnKsg@jMgc@fO_b@rI_SjHkMnK{ObVc[vGkHjf@od@bLkHzJoFbLgEnUwGja@_I~RwBrS{@vj@z@~Hz@zOvB~RvGbt@~\\zr@n_@bmAfm@v[jMrIvBbQjCvGz@bQf@~Wg@r]Sv`@_DvLRvVnAR?S?bVvBb[nAb[zEbLjCbLrDnZ~MjWvQvLbLzJnKvQrXvV~a@bQn_@zE~M~HvVfEvQ~Rv~@n`BjhIzm@rdDzJbe@rNbj@~M~a@jRb`@bVr]vVbVjRzOzO~H~f@vLj\\jCby@wGns@k\\~p@ce@fr@ce@jgBseA~RoKzpA_q@ns@oZrv@oP~u@{Yvt@oZbt@{^zr@o_@fr@ce@rq@sg@vaBwrAfqCohCvo@kk@bo@sl@vo@_l@bo@wo@bo@sl@jp@kk@bo@sl@jp@_l@vo@{m@vo@kk@zm@gr@bo@_q@zzAwfBjHsInd@kf@bo@kp@z_Bc|Ajp@kk@rbE_sDrq@{h@z_B{zAf_B_~Ajf@sb@ziBwaB~p@gh@jbBcwAbaBkxAbo@sl@zqCocCfcEgtD~vBwkB~{BwpBvo@sl@jp@wj@jp@_l@bsCo~BvaB_yAvo@wj@fcEssDjp@wj@~p@oi@~p@sg@fr@_g@~p@od@jkE{{Cv[cVzTcQ~p@oi@jbBcwAvo@_l@jp@kk@rbEgtDjp@kk@baB_yAnrCkeC~p@kk@zqCkeCjp@wj@~oWgkUjp@wj@jp@{h@~p@we@zr@gc@ns@{^bt@w[vt@sXju@{T~u@oPfw@sN~u@sIfw@oF~u@wBzw@f@fw@vBrv@zErv@fJ~u@vLvbDjk@bgD~k@rv@fOrv@jMzxL~vBzpUbeE~u@nPz|EfaAzbRfeDrv@bLrmB~\\zeDrl@rv@nPrv@fOrv@jMjaJf_BvuBja@z~D~z@fw@jMfw@fJfw@nFfw@fEve@f@vhARfw@kCrv@g@fw@oFrv@kHfw@{Ez^oFjWsD~u@wQz^oKbVkHju@sXzYkMzY_Nns@c`@nZkRvVoP~p@sg@nZwVzTsSbo@wo@zTwVrXw[~k@sv@nUs]rSw[ni@{|@jRg^fT_b@ve@wcAfT{h@~p@scBvcA{lCrb@{fAfc@_eAnd@ccAnhM__XnlA{bC~qBsgEzsBodEjbB{jDrlJ{lRvvIotQve@gaAjf@s`A~nAk`Cve@_`Ajf@gaArj_@kfw@jp@{uAr`AwpBve@s`Ajf@_`A~f@w~@rdDguF~Wce@rSka@rI{TnKc[rDsNjH{YvGs]~Mkz@~H{^fJk\\zOsb@jMwVbGgJfEwG~H{J~RoUfw@ku@rg@ce@bo@kp@ve@cj@jWkW~lBwfB{i@d_B",
+            "precision": 6,
+            "length": 282
+          },
+          "bikesAllowed": true,
+          "wheelchairAccessible": "NOT_ACCESSIBLE",
+          "reservation": "NONE"
+        },
+        {
+          "mode": "WALK",
+          "from": {
+            "name": "Utrecht Centraal",
+            "stopId": "nl_2993997",
+            "parentId": "nl_stoparea:17843",
+            "lat": 52.08968563096521,
+            "lon": 5.109061081043419,
+            "arrival": "2026-11-20T18:36:00Z",
+            "departure": "2026-11-20T18:36:00Z",
+            "scheduledArrival": "2026-11-20T18:36:00Z",
+            "scheduledDeparture": "2026-11-20T18:36:00Z",
+            "scheduledTrack": "18",
+            "track": "18",
+            "cancelled": false,
+            "arrivalTimestampReason": "PREDICTED",
+            "departureTimestampReason": "PREDICTED"
+          },
+          "to": {
+            "name": "END",
+            "lat": 52.0894,
+            "lon": 5.1101,
+            "arrival": "2026-11-20T18:44:00Z",
+            "scheduledArrival": "2026-11-20T18:44:00Z"
+          },
+          "duration": 480,
+          "startTime": "2026-11-20T18:36:00Z",
+          "endTime": "2026-11-20T18:44:00Z",
+          "scheduledStartTime": "2026-11-20T18:36:00Z",
+          "scheduledEndTime": "2026-11-20T18:44:00Z",
+          "realTime": false,
+          "scheduled": false,
+          "distance": 557.0,
+          "legGeometry": {
+            "points": "qthjbB_tyvH}BpB}AvAoB|AqD`DcDjC^|B??d@[??fIwF??dL}I??Nl@??xCmC??NO??{EwR??yEoR??YV??iD|C??kFtE??_DrC??yH~G??_K`J??_^`[??Mk@uBjBJb@??cInG??]yAfBaBtGcGj_@g]zJaJvHaH??`DwCx]q[fD{C",
+            "precision": 6,
+            "length": 54
+          }
+        }
+      ]
+    },
+    {
+      "duration": 2220,
+      "startTime": "2026-11-20T18:23:00Z",
+      "endTime": "2026-11-20T19:00:00Z",
+      "transfers": 0,
+      "id": "Ck0h8fRKWYYwSkAp7lpCPuiZE0AyCm5sXzI5OTIxODc5zmT5NXowSkBBZPa/UfeZE0BIhKCC2AZQwKCC2AZaBFdBTEtgAXEAAAAAAAAIwAqTAQoJSW50ZXJjaXR5EhsyMDI2MTEyMF8xODozMl9ubF8zOTQyNjgxNjQaCm5sXzI5OTIxODchzmT5NXowSkApZPa/UfeZE0AyCm5sXzI5OTQwMDA5vjnKW3kLSkBBRrx+ToZvFEBIwKCC2AZQlK2C2AZaDVJFR0lPTkFMX1JBSUxgAWkAAAAAAAAIwHEAAAAAAAAAAApNGgpubF8yOTk0MDAwIb45ylt5C0pAKUa8fk6GbxRAOZYhjnVxC0pAQY0o7Q2+cBRASJStgtgGULCxgtgGWgRXQUxLYAFpAAAAAAAAAAA=",
+      "legs": [
+        {
+          "mode": "WALK",
+          "from": {
+            "name": "START",
+            "lat": 52.3791,
+            "lon": 4.9003,
+            "departure": "2026-11-20T18:23:00Z",
+            "scheduledDeparture": "2026-11-20T18:23:00Z"
+          },
+          "to": {
+            "name": "Amsterdam Centraal",
+            "stopId": "nl_2992187",
+            "parentId": "nl_stoparea:18188",
+            "lat": 52.37872957875662,
+            "lon": 4.900357510892352,
+            "arrival": "2026-11-20T18:24:00Z",
+            "scheduledArrival": "2026-11-20T18:24:00Z",
+            "scheduledTrack": "4",
+            "track": "4"
+          },
+          "duration": 60,
+          "startTime": "2026-11-20T18:23:00Z",
+          "endTime": "2026-11-20T18:24:00Z",
+          "scheduledStartTime": "2026-11-20T18:23:00Z",
+          "scheduledEndTime": "2026-11-20T18:24:00Z",
+          "realTime": false,
+          "scheduled": false,
+          "distance": 33.0,
+          "legGeometry": {
+            "points": "ou}{bB{nbjHvN|N",
+            "precision": 6,
+            "length": 2
+          }
+        },
+        {
+          "mode": "REGIONAL_RAIL",
+          "from": {
+            "name": "Amsterdam Centraal",
+            "stopId": "nl_2992187",
+            "parentId": "nl_stoparea:18188",
+            "lat": 52.37872957875662,
+            "lon": 4.900357510892352,
+            "departure": "2026-11-20T18:24:00Z",
+            "scheduledDeparture": "2026-11-20T18:24:00Z",
+            "scheduledTrack": "4",
+            "track": "4",
+            "cancelled": false,
+            "arrivalTimestampReason": "PREDICTED",
+            "departureTimestampReason": "PREDICTED"
+          },
+          "to": {
+            "name": "Utrecht Centraal",
+            "stopId": "nl_2994000",
+            "parentId": "nl_stoparea:17843",
+            "lat": 52.08964106916709,
+            "lon": 5.108910776601141,
+            "arrival": "2026-11-20T18:51:00Z",
+            "scheduledArrival": "2026-11-20T18:51:00Z",
+            "scheduledTrack": "19",
+            "track": "19",
+            "cancelled": false,
+            "arrivalTimestampReason": "PREDICTED",
+            "departureTimestampReason": "PREDICTED"
+          },
+          "duration": 1620,
+          "startTime": "2026-11-20T18:24:00Z",
+          "endTime": "2026-11-20T18:51:00Z",
+          "scheduledStartTime": "2026-11-20T18:24:00Z",
+          "scheduledEndTime": "2026-11-20T18:51:00Z",
+          "realTime": true,
+          "scheduled": true,
+          "interlineWithPreviousLeg": false,
+          "headsign": "Nijmegen",
+          "tripTo": {
+            "name": "Nijmegen"
+          },
+          "routeId": "nl_165276",
+          "routeUrl": "",
+          "directionId": "0",
+          "routeType": 2,
+          "agencyName": "NS",
+          "agencyUrl": "http://www.ns.nl",
+          "agencyFareUrl": "",
+          "agencyId": "IFF:NS",
+          "tripId": "20261120_18:32_nl_394268164",
+          "routeShortName": "Intercity",
+          "routeLongName": "Den Helder <-> Nijmegen IC3000",
+          "tripShortName": "3071",
+          "displayName": "Intercity",
+          "cancelled": false,
+          "intermediateStops": [
+            {
+              "name": "Amsterdam Amstel",
+              "stopId": "nl_2992155",
+              "parentId": "nl_stoparea:18186",
+              "lat": 52.346584007599986,
+              "lon": 4.91718113422,
+              "arrival": "2026-11-20T18:31:00Z",
+              "departure": "2026-11-20T18:32:00Z",
+              "scheduledArrival": "2026-11-20T18:31:00Z",
+              "scheduledDeparture": "2026-11-20T18:32:00Z",
+              "scheduledTrack": "4",
+              "track": "4",
+              "cancelled": false,
+              "arrivalTimestampReason": "PREDICTED",
+              "departureTimestampReason": "PREDICTED"
+            }
+          ],
+          "legGeometry": {
+            "points": "se}{bBk_bjH_NNf|@sdD~\\knAjWguAvGsl@fEgh@jCwj@f@gm@SwwAgEc|A_DkxA?cVz@gc@z@oP~Cka@vLwwAzYopDbL_yAnF{m@fTk`Cjk@gbHbG{c@fEoUnKsg@jMgc@fO_b@rI_SjHkMnK{ObVc[vGkHjf@od@bLkHzJoFbLgEnUwGja@_I~RwBrS{@vj@z@~Hz@zOvB~RvGbt@~\\zr@n_@bmAfm@v[jMrIvBbQjCvGz@bQf@~Wg@r]Sv`@_DvLRvVnAR?S?bVvBb[nAb[zEbLjCbLrDnZ~MjWvQvLbLzJnKvQrXvV~a@bQn_@zE~M~HvVfEvQ~Rv~@n`BjhIzm@rdDzJbe@rNbj@~M~a@jRb`@bVr]vVbVjRzOzO~H~f@vLj\\jCby@wGns@k\\~p@ce@fr@ce@jgBseA~RoKzpA_q@ns@oZrv@oP~u@{Yvt@oZbt@{^zr@o_@fr@ce@rq@sg@vaBwrAfqCohCvo@kk@bo@sl@vo@_l@bo@wo@bo@sl@jp@kk@bo@sl@jp@_l@vo@{m@vo@kk@zm@gr@bo@_q@zzAwfBjHsInd@kf@bo@kp@z_Bc|Ajp@kk@rbE_sDrq@{h@z_B{zAf_B_~Ajf@sb@ziBwaB~p@gh@jbBcwAbaBkxAbo@sl@zqCocCfcEgtD~vBwkB~{BwpBvo@sl@jp@wj@jp@_l@bsCo~BvaB_yAvo@wj@fcEssDjp@wj@~p@oi@~p@sg@fr@_g@~p@od@jkE{{Cv[cVzTcQ~p@oi@jbBcwAvo@_l@jp@kk@rbEgtDjp@kk@baB_yAnrCkeC~p@kk@zqCkeCjp@wj@~oWgkUjp@wj@jp@{h@~p@we@zr@gc@ns@{^bt@w[vt@sXju@{T~u@oPfw@sN~u@sIfw@oF~u@wBzw@f@fw@vBrv@zErv@fJ~u@vLvbDjk@bgD~k@rv@fOrv@jMzxL~vBzpUbeE~u@nPz|EfaAzbRfeDrv@bLrmB~\\zeDrl@rv@nPrv@fOrv@jMjaJf_BvuBja@z~D~z@fw@jMfw@fJfw@nFfw@fEve@f@vhARfw@kCrv@g@fw@oFrv@kHfw@{Ez^oFjWsD~u@wQz^oKbVkHju@sXzYkMzY_Nns@c`@nZkRvVoP~p@sg@nZwVzTsSbo@wo@zTwVrXw[~k@sv@nUs]rSw[ni@{|@jRg^fT_b@ve@wcAfT{h@~p@scBvcA{lCrb@{fAfc@_eAnd@ccAnhM__XnlA{bC~qBsgEzsBodEjbB{jDrlJ{lRvvIotQve@gaAjf@s`A~nAk`Cve@_`Ajf@gaArj_@kfw@jp@{uAr`AwpBve@s`Ajf@_`A~f@w~@rdDguF~Wce@rSka@rI{TnKc[rDsNjH{YvGs]~Mkz@~H{^fJk\\zOsb@jMwVbGgJfEwG~H{J~RoUfw@ku@rg@ce@bo@kp@ve@cj@jWkW~lBwfBag@phB",
+            "precision": 6,
+            "length": 282
+          },
+          "bikesAllowed": true,
+          "wheelchairAccessible": "NOT_ACCESSIBLE",
+          "reservation": "NONE"
+        },
+        {
+          "mode": "WALK",
+          "from": {
+            "name": "Utrecht Centraal",
+            "stopId": "nl_2994000",
+            "parentId": "nl_stoparea:17843",
+            "lat": 52.08964106916709,
+            "lon": 5.108910776601141,
+            "arrival": "2026-11-20T18:51:00Z",
+            "departure": "2026-11-20T18:51:00Z",
+            "scheduledArrival": "2026-11-20T18:51:00Z",
+            "scheduledDeparture": "2026-11-20T18:51:00Z",
+            "scheduledTrack": "19",
+            "track": "19",
+            "cancelled": false,
+            "arrivalTimestampReason": "PREDICTED",
+            "departureTimestampReason": "PREDICTED"
+          },
+          "to": {
+            "name": "END",
+            "lat": 52.0894,
+            "lon": 5.1101,
+            "arrival": "2026-11-20T19:00:00Z",
+            "scheduledArrival": "2026-11-20T19:00:00Z"
+          },
+          "duration": 540,
+          "startTime": "2026-11-20T18:51:00Z",
+          "endTime": "2026-11-20T19:00:00Z",
+          "scheduledStartTime": "2026-11-20T18:51:00Z",
+          "scheduledEndTime": "2026-11-20T19:00:00Z",
+          "realTime": false,
+          "scheduled": false,
+          "distance": 581.0,
+          "legGeometry": {
+            "points": "kqhjbBiiyvHyF|DmAz@{CjBiAr@wC|AOy@eEhCO_AbEiC??d@[??fIwF??dL}I??Nl@??xCmC??NO??{EwR??yEoR??YV??iD|C??kFtE??_DrC??yH~G??_K`J??_^`[??Mk@uBjBJb@??cInG??]yAfBaBtGcGj_@g]zJaJvHaH??`DwCx]q[fD{C",
+            "precision": 6,
+            "length": 57
+          }
+        }
+      ]
+    }
+  ],
+  "direct": [],
+  "previousPageCursor": "EARLIER|1795197000",
+  "nextPageCursor": "LATER|1795200600"
+}

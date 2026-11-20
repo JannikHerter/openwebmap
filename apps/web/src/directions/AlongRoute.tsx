@@ -8,12 +8,12 @@ import { type CategoryId, useAppState, useDispatch } from "../state.tsx";
 import { CATEGORIES } from "../ui/categories.ts";
 import { Icon } from "../ui/Icon.tsx";
 import { type AlongPlace, insertIndex, searchAlongRoute } from "./alongRoute.ts";
-import type { Route, TravelMode } from "./valhalla.ts";
+import type { Route, StreetMode } from "./valhalla.ts";
 
 const SOURCE = "owm-along";
 const MAX_WAYPOINTS = 6;
 
-const BY_MODE: Record<TravelMode, CategoryId[]> = {
+const BY_MODE: Record<StreetMode, CategoryId[]> = {
   auto: ["fuel", "charging", "restaurant", "cafe", "parking"],
   bicycle: ["cafe", "restaurant", "supermarket"],
   pedestrian: ["cafe", "restaurant", "supermarket", "pharmacy"],
@@ -128,7 +128,7 @@ export function AlongRoute({ route }: { route: Route }) {
     <section className="along-route" aria-label={t("alongRoute")}>
       <h3>{t("alongRoute")}</h3>
       <div className="chips along-chips">
-        {BY_MODE[mode].map((id) => {
+        {BY_MODE[mode === "transit" ? "pedestrian" : mode].map((id) => {
           const def = CATEGORIES.find((c) => c.id === id);
           if (!def) return null;
           return (

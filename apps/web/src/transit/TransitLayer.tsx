@@ -1,0 +1,192 @@
+import type * as maplibregl from "maplibre-gl";
+import type { GeoJSONSource } from "maplibre-gl";
+import { useCallback, useEffect, useRef } from "react";
+import { bboxOf } from "../lib/geo.ts";
+import { useMap } from "../map/MapView.tsx";
+import { LABELS_START_LAYER } from "../map/style.ts";
+import { useAppState } from "../state.tsx";
+import { mapPadding, useSheetHeight } from "../ui/layout.ts";
+import type { TransitItinerary } from "./motis.ts";
+
+const SOURCE = "owm-transit";
+const STOPS = "owm-transit-stops";
+const EMPTY = { type: "FeatureCollection" as const, features: [] };
+
+function ensureLayers(map: maplibregl.Map) {
+  if (map.getSource(SOURCE)) return;
+  const before = map.getLayer(LABELS_START_LAYER) ? LABELS_START_LAYER : undefined;
+  const meta = { "owm:below-labels": true };
+  map.addSource(SOURCE, { type: "geojson", data: EMPTY });
+  map.addSource(STOPS, { type: "geojson", data: EMPTY });
+  // walking: dashed grey
+  map.addLayer(
+    {
+      id: "owm-transit-walk",
+      type: "line",
+      source: SOURCE,
+      metadata: meta,
+      filter: ["==", ["get", "kind"], "walk"],
+      layout: { "line-cap": "round", "line-join": "round" },
+      paint: {
+        "line-color": "#64748b",
+        "line-width": ["interpolate", ["linear"], ["zoom"], 8, 2.5, 15, 5],
+        "line-dasharray": [0.1, 1.8],
+      },
+    },
+    before,
+  );
+  // vehicles: the line's colour on a white casing, so dark and light colours both show
+  map.addLayer(
+    {
+      id: "owm-transit-casing",
+      type: "line",
+      source: SOURCE,
+      metadata: meta,
+      filter: ["==", ["get", "kind"], "transit"],
+      layout: { "line-cap": "round", "line-join": "round" },
+      paint: {
+        "line-color": "#ffffff",
+        "line-width": ["interpolate", ["linear"], ["zoom"], 6, 6, 14, 11],
+      },
+    },
+    before,
+  );
+  map.addLayer(
+    {
+      id: "owm-transit-line",
+      type: "line",
+      source: SOURCE,
+      metadata: meta,
+      filter: ["==", ["get", "kind"], "transit"],
+      layout: { "line-cap": "round", "line-join": "round" },
+      paint: {
+        "line-color": ["get", "color"],
+        "line-width": ["interpolate", ["linear"], ["zoom"], 6, 4, 14, 7],
+      },
+    },
+    before,
+  );
+  // where you get on, change and get off
+  map.addLayer({
+    id: "owm-transit-stops",
+    type: "circle",
+    source: STOPS,
+    paint: {
+      "circle-radius": ["interpolate", ["linear"], ["zoom"], 8, 3.5, 15, 6],
+      "circle-color": "#ffffff",
+      "circle-stroke-color": ["get", "color"],
+      "circle-stroke-width": 2.5,
+    },
+  });
+  map.addLayer({
+    id: "owm-transit-stop-labels",
+    type: "symbol",
+    source: STOPS,
+    minzoom: 11,
+    layout: {
+      "text-field": ["get", "name"],
+      "text-font": ["Noto Sans Medium"],
+      "text-size": 12,
+      "text-anchor": "left",
+      "text-offset": [0.9, 0],
+      "text-optional": true,
+    },
+    paint: { "text-color": "#1f2937", "text-halo-color": "#ffffff", "text-halo-width": 2 },
+  });
+}
+
+/** GeoJSON of an itinerary's legs (exported for tests). */
+export function itineraryFeatures(it: TransitItinerary | undefined) {
+  if (!it) return { lines: EMPTY, stops: EMPTY };
+  const lines = {
+    type: "FeatureCollection" as const,
+    features: it.legs
+      .filter((l) => l.shape.length >= 2)
+      .map((l) => ({
+        type: "Feature" as const,
+        properties: {
+          kind: l.kind === "transit" ? "transit" : "walk",
+          color: l.color ?? "#64748b",
+        },
+        geometry: { type: "LineString" as const, coordinates: l.shape },
+      })),
+  };
+  const stops = {
+    type: "FeatureCollection" as const,
+    features: it.legs
+      .filter((l) => l.kind === "transit")
+      .flatMap((l) =>
+        [l.from, l.to].map((s) => ({
+          type: "Feature" as const,
+          properties: { name: s.name, color: l.color ?? "#475569" },
+          geometry: { type: "Point" as const, coordinates: s.lngLat },
+        })),
+      ),
+  };
+  return { lines, stops };
+}
+
+/** Draws the selected public transport itinerary and fits the map to it. */
+export function TransitLayer() {
+  const map = useMap();
+  const { itineraries, selectedRoute, view, mode } = useAppState();
+  const fittedFor = useRef<string | undefined>(undefined);
+  const bounds = useRef<[number, number, number, number] | undefined>(undefined);
+  const viewRef = useRef(view);
+  viewRef.current = view;
+
+  const fit = useCallback(
+    (duration: number) => {
+      const b = bounds.current;
+      if (!map || !b) return;
+      map.fitBounds(
+        [
+          [b[0], b[1]],
+          [b[2], b[3]],
+        ],
+        { padding: mapPadding(40), duration },
+      );
+    },
+    [map],
+  );
+
+  useEffect(() => {
+    if (!map) return;
+    ensureLayers(map);
+    const onStyle = () => ensureLayers(map);
+    map.on("style.load", onStyle);
+    return () => {
+      map.off("style.load", onStyle);
+    };
+  }, [map]);
+
+  useEffect(() => {
+    if (!map) return;
+    const visible = view === "directions" && mode === "transit";
+    const it = visible ? itineraries[selectedRoute] : undefined;
+    const { lines, stops } = itineraryFeatures(it);
+    (map.getSource(SOURCE) as GeoJSONSource | undefined)?.setData(lines);
+    (map.getSource(STOPS) as GeoJSONSource | undefined)?.setData(stops);
+    if (!it) {
+      fittedFor.current = undefined;
+      bounds.current = undefined;
+      return;
+    }
+    if (fittedFor.current === it.id) return;
+    fittedFor.current = it.id;
+    bounds.current = bboxOf(it.legs.flatMap((l) => l.shape));
+    fit(600);
+  }, [map, itineraries, selectedRoute, view, mode, fit]);
+
+  // refit when the sidebar / bottom sheet changes size
+  const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const onSheetChange = useCallback(() => {
+    clearTimeout(timer.current);
+    timer.current = setTimeout(() => {
+      if (viewRef.current === "directions") fit(300);
+    }, 150);
+  }, [fit]);
+  useSheetHeight(onSheetChange);
+
+  return null;
+}
