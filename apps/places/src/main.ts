@@ -1,6 +1,10 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { serve } from "@hono/node-server";
 import { ChargingStore } from "./charging/store.ts";
 import { config } from "./config.ts";
+import { type Coverage, IMAGERY_SOURCES, resolveSources } from "./imagery.ts";
+import { TileCache } from "./imagery-cache.ts";
 import { NoteLimiter } from "./notes.ts";
 import { ImageCache } from "./proxy.ts";
 import { createApp } from "./server.ts";
@@ -14,6 +18,18 @@ if (process.env.PLACES_CHARGING !== "0") charging.start();
 // official weather warnings (DE: DWD); PLACES_WARNINGS=0 disables polling
 const warnings = new WarningStore(config.userAgent);
 if (process.env.PLACES_WARNINGS !== "0") warnings.start();
+const coverage = JSON.parse(
+  readFileSync(join(import.meta.dirname, "imagery-coverage.json"), "utf8"),
+) as Coverage;
+const tiles = new TileCache({
+  dir: join(config.cacheDir, "imagery"),
+  maxBytes: config.imagery.cacheMaxBytes,
+  ttlMs: config.imagery.ttlMs,
+  userAgent: config.userAgent,
+  concurrency: config.imagery.concurrency,
+  ratePerSecond: config.imagery.ratePerSecond,
+});
+void tiles.prune();
 const app = createApp({
   charging,
   warnings,
@@ -22,6 +38,7 @@ const app = createApp({
   secret: config.secret,
   publicPrefix: config.publicPrefix,
   images,
+  imagery: { sources: resolveSources(IMAGERY_SOURCES, coverage, config.imagery.enable), tiles },
 });
 
 serve({ fetch: app.fetch, port: config.port, hostname: config.host }, (info) =>

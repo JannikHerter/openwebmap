@@ -1,0 +1,501 @@
+import type { ImagerySourceInfo } from "@openwebmap/shared";
+
+/**
+ * Aerial imagery ("Satellite" layer) from open government orthophotos. The browser loads
+ * `/v1/imagery/{z}/{x}/{y}` from us; we pick the publisher whose area contains the tile and
+ * fetch the tile from its WMTS/WMS (only from the whitelisted services below, so this is
+ * not an open proxy). Licences and sources: docs/data-sources/imagery.md.
+ */
+
+/** Below this zoom the web app shows the vector basemap (state-sized WMS tiles would be
+ * expensive for the publishers and show white gaps at their borders). */
+export const IMAGERY_MIN_ZOOM = 11;
+/** DOP20 (20 cm) ≈ z19; the web app overzooms beyond. */
+export const IMAGERY_MAX_ZOOM = 19;
+export const TILE_SIZE = 256;
+
+type Upstream =
+  /** Tile template with {z}/{x}/{y} in Web Mercator (EPSG:3857, GoogleMapsCompatible). */
+  | { kind: "wmts"; template: string; contentType: "image/jpeg" | "image/png" }
+  /** WMS 1.3.0 GetMap in EPSG:3857. */
+  | { kind: "wms"; url: string; layers: string; format?: "image/jpeg" | "image/png" };
+
+export interface ImagerySource extends ImagerySourceInfo {
+  /** Coverage: region codes in imagery-coverage.json (ISO 3166-2 / 3166-1). */
+  regions: string[];
+  upstream: Upstream;
+  /** Off by default (e.g. licence not confirmed); enable with IMAGERY_ENABLE=id,id. */
+  disabled?: string;
+}
+
+const DL_BY = "https://www.govdata.de/dl-de/by-2-0";
+const DL_ZERO = "https://www.govdata.de/dl-de/zero-2-0";
+const CC_BY = "https://creativecommons.org/licenses/by/4.0/";
+
+/**
+ * Checked in this order (the coverage polygons have no holes, so enclosed city states come
+ * before the state around them). `{year}` in an attribution is the current year (several
+ * publishers ask for the year the data was obtained).
+ */
+export const IMAGERY_SOURCES: ImagerySource[] = [
+  {
+    id: "nl",
+    regions: ["NL"],
+    name: "Beeldmateriaal Nederland / PDOK",
+    attribution: "Luchtfoto: Beeldmateriaal Nederland / PDOK (CC BY 4.0)",
+    license: "CC BY 4.0",
+    licenseUrl: CC_BY,
+    url: "https://www.pdok.nl/introductie/-/article/pdok-luchtfoto-rgb-open-",
+    upstream: {
+      kind: "wmts",
+      template:
+        "https://service.pdok.nl/hwh/luchtfotorgb/wmts/v1_0/Actueel_orthoHR/EPSG:3857/{z}/{x}/{y}.jpeg",
+      contentType: "image/jpeg",
+    },
+  },
+  {
+    id: "be-vlg",
+    // the Flemish mosaic also covers the Brussels-Capital Region
+    regions: ["BE-VLG", "BE-BRU"],
+    name: "Digitaal Vlaanderen",
+    attribution: "Bron: Luchtopnamen Digitaal Vlaanderen",
+    license: "Modellicentie gratis hergebruik v1.0",
+    licenseUrl: "https://data.vlaanderen.be/id/licentie/modellicentie-gratis-hergebruik/v1.0",
+    url: "https://www.vlaanderen.be/datavindplaats/catalogus/orthofotomozaiek-middenschalig-winteropnamen-kleur-meest-recent-vlaanderen",
+    upstream: {
+      kind: "wmts",
+      template:
+        "https://geo.api.vlaanderen.be/OMWRGBMRVL/wmts?SERVICE=WMTS&REQUEST=GetTile&VERSION=1.0.0&LAYER=omwrgbmrvl&STYLE=&FORMAT=image/png&TILEMATRIXSET=GoogleMapsVL&TILEMATRIX={z}&TILEROW={y}&TILECOL={x}",
+      contentType: "image/png",
+    },
+  },
+  {
+    id: "be-wal",
+    regions: ["BE-WAL"],
+    name: "Service public de Wallonie (SPW)",
+    attribution: "Orthophotos: Service public de Wallonie (SPW) (CC BY 4.0)",
+    license: "CC BY 4.0",
+    licenseUrl: CC_BY,
+    url: "https://geoportail.wallonie.be/catalogue/dfc9f3a2-adff-4b7f-ab77-8a890c4cabbb.html",
+    upstream: {
+      kind: "wms",
+      url: "https://geoservices.wallonie.be/arcgis/services/IMAGERIE/ORTHO_LAST/MapServer/WMSServer",
+      layers: "0",
+    },
+  },
+  {
+    id: "lu",
+    regions: ["LU"],
+    name: "Administration du cadastre et de la topographie",
+    attribution: "Orthophoto: ACT Luxembourg (CC0)",
+    license: "CC0 1.0",
+    licenseUrl: "https://creativecommons.org/publicdomain/zero/1.0/",
+    url: "https://data.public.lu/fr/datasets/orthophoto-officielle-du-grand-duche-de-luxembourg-edition-ete-2025/",
+    upstream: {
+      kind: "wmts",
+      template:
+        "https://wmts1.geoportail.lu/opendata/wmts/ortho_latest/GLOBAL_WEBMERCATOR_4_V3/{z}/{x}/{y}.jpeg",
+      contentType: "image/jpeg",
+    },
+  },
+  {
+    id: "de-be",
+    regions: ["DE-BE"],
+    name: "Geoportal Berlin",
+    attribution: "Geoportal Berlin / TrueDOP 2024 (dl-de/zero-2-0)",
+    license: "dl-de/zero-2-0",
+    licenseUrl: DL_ZERO,
+    url: "https://gdi.berlin.de/geonetwork/srv/ger/catalog.search#/search?any=truedop",
+    upstream: {
+      kind: "wms",
+      url: "https://gdi.berlin.de/services/wms/truedop_2024",
+      layers: "truedop_2024",
+    },
+  },
+  {
+    id: "de-hb",
+    regions: ["DE-HB"],
+    name: "Landesamt GeoInformation Bremen",
+    attribution: "Landesamt GeoInformation Bremen (CC BY 4.0)",
+    license: "CC BY 4.0",
+    licenseUrl: CC_BY,
+    url: "https://www.geo.bremen.de/",
+    upstream: {
+      kind: "wms",
+      url: "https://geodienste.bremen.de/wms_dop20_2023",
+      layers: "DOP20_2023_HB,DOP20_2023_BHV",
+    },
+  },
+  {
+    id: "de-hh",
+    regions: ["DE-HH"],
+    name: "Landesbetrieb Geoinformation und Vermessung Hamburg",
+    attribution: "Freie und Hansestadt Hamburg, LGV (dl-de/by-2-0)",
+    license: "dl-de/by-2-0",
+    licenseUrl: DL_BY,
+    url: "https://www.hamburg.de/politik-und-verwaltung/behoerden/behoerde-fuer-stadtentwicklung-und-wohnen/aemter-und-landesbetrieb/landesbetrieb-geoinformation-und-vermessung",
+    // The documented WMS (geodienste.hamburg.de/HH_WMS_DOP) answers 404 since 2026.
+    disabled: "no working open WMS/WMTS found",
+    upstream: { kind: "wms", url: "https://geodienste.hamburg.de/HH_WMS_DOP", layers: "DOP" },
+  },
+  {
+    id: "de-nw",
+    regions: ["DE-NW"],
+    name: "Geobasis NRW",
+    attribution: "Land NRW ({year}), dl-de/zero-2-0",
+    license: "dl-de/zero-2-0",
+    licenseUrl: DL_ZERO,
+    url: "https://www.bezreg-koeln.nrw.de/geobasis-nrw/produkte-und-dienste/luftbild-und-satellitenbildinformationen",
+    upstream: {
+      kind: "wms",
+      url: "https://www.wms.nrw.de/geobasis/wms_nw_dop",
+      layers: "nw_dop_rgb",
+    },
+  },
+  {
+    id: "de-ni",
+    regions: ["DE-NI"],
+    name: "LGLN",
+    attribution: "LGLN ({year}), CC BY 4.0",
+    license: "CC BY 4.0",
+    licenseUrl: CC_BY,
+    url: "https://www.lgln.niedersachsen.de/startseite/geodaten_karten/luftbilder_satellitenbilder/",
+    upstream: {
+      kind: "wms",
+      url: "https://opendata.lgln.niedersachsen.de/doorman/noauth/dop_wms",
+      layers: "ni_dop20",
+    },
+  },
+  {
+    id: "de-sh",
+    regions: ["DE-SH"],
+    name: "LVermGeo Schleswig-Holstein",
+    attribution: "© GeoBasis-DE/LVermGeo SH/CC BY 4.0",
+    license: "CC BY 4.0",
+    licenseUrl: CC_BY,
+    url: "https://www.schleswig-holstein.de/DE/landesregierung/ministerien-behoerden/LVERMGEOSH/",
+    upstream: {
+      kind: "wms",
+      url: "https://dienste.gdi-sh.de/WMS_SH_DOP20col_OpenGBD",
+      layers: "sh_dop20_rgb",
+    },
+  },
+  {
+    id: "de-mv",
+    regions: ["DE-MV"],
+    name: "LAiV Mecklenburg-Vorpommern",
+    attribution: "© GeoBasis-DE/M-V {year}",
+    license: "free use with source note (LAiV M-V)",
+    url: "https://www.laiv-mv.de/Geoinformation/Geobasisdaten/Luftbilder-und-Orthophotos/",
+    upstream: { kind: "wms", url: "https://www.geodaten-mv.de/dienste/adv_dop", layers: "mv_dop" },
+  },
+  {
+    id: "de-bb",
+    // the Brandenburg service also covers Berlin; Berlin's own TrueDOP comes first
+    regions: ["DE-BB"],
+    name: "LGB Brandenburg",
+    attribution: "© GeoBasis-DE/LGB, dl-de/by-2-0",
+    license: "dl-de/by-2-0",
+    licenseUrl: DL_BY,
+    url: "https://geobasis-bb.de/lgb/de/geodaten/luftbilder/",
+    upstream: {
+      kind: "wms",
+      url: "https://isk.geobasis-bb.de/mapproxy/dop20c/service/wms",
+      layers: "bebb_dop20c",
+    },
+  },
+  {
+    id: "de-st",
+    regions: ["DE-ST"],
+    name: "LVermGeo Sachsen-Anhalt",
+    attribution: "© GeoBasis-DE / LVermGeo ST, dl-de/by-2-0",
+    license: "dl-de/by-2-0",
+    licenseUrl: DL_BY,
+    url: "https://www.lvermgeo.sachsen-anhalt.de/de/gdp-open-data.html",
+    upstream: {
+      kind: "wms",
+      url: "https://www.geodatenportal.sachsen-anhalt.de/wss/service/ST_LVermGeo_DOP_WMS_OpenData/guest",
+      layers: "lsa_lvermgeo_dop20_2",
+    },
+  },
+  {
+    id: "de-sn",
+    regions: ["DE-SN"],
+    name: "GeoSN",
+    attribution: "Quelle: GeoSN, dl-de/by-2-0",
+    license: "dl-de/by-2-0",
+    licenseUrl: DL_BY,
+    url: "https://www.geodaten.sachsen.de/luftbild-produkte-3995.html",
+    upstream: {
+      kind: "wms",
+      url: "https://geodienste.sachsen.de/wms_geosn_dop-rgb/guest",
+      layers: "sn_dop_020",
+    },
+  },
+  {
+    id: "de-th",
+    regions: ["DE-TH"],
+    name: "GDI-Th",
+    attribution: "© GDI-Th (CC BY 4.0)",
+    license: "CC BY 4.0",
+    licenseUrl: CC_BY,
+    url: "https://tlbg.thueringen.de/geobasisdaten/luftbilder-und-orthophotos",
+    upstream: {
+      kind: "wms",
+      url: "https://www.geoproxy.geoportal-th.de/geoproxy/services/DOP",
+      layers: "th_dop",
+    },
+  },
+  {
+    id: "de-he",
+    regions: ["DE-HE"],
+    name: "HVBG Hessen",
+    attribution: "HVBG Hessen (Daten bearbeitet)",
+    license: "free use without conditions (§ 18, 24 HVGG)",
+    url: "https://gds.hessen.de/",
+    upstream: {
+      kind: "wms",
+      url: "https://www.gds-srv.hessen.de/cgi-bin/lika-services/ogc-free-images.ows",
+      layers: "he_dop_rgb",
+    },
+  },
+  {
+    id: "de-rp",
+    regions: ["DE-RP"],
+    name: "LVermGeo Rheinland-Pfalz",
+    attribution: "©GeoBasis-DE / LVermGeoRP ({year}), dl-de/by-2-0, www.lvermgeo.rlp.de",
+    license: "dl-de/by-2-0",
+    licenseUrl: DL_BY,
+    url: "https://lvermgeo.rlp.de/geodaten-geoshop/open-data",
+    upstream: {
+      kind: "wms",
+      url: "https://geo4.service24.rlp.de/wms/rp_dop20.fcgi",
+      layers: "rp_dop20",
+    },
+  },
+  {
+    id: "de-sl",
+    regions: ["DE-SL"],
+    name: "LVGL Saarland",
+    attribution: "GeoBasis DE/LVGL-SL ({year})",
+    license: "dl-de/by-2-0 (to be confirmed)",
+    licenseUrl: DL_BY,
+    url: "https://geoportal.saarland.de/",
+    disabled: "licence not stated by the service (capabilities say only 'noLimitations')",
+    upstream: {
+      kind: "wms",
+      url: "https://geoportal.saarland.de/freewms/dop2023",
+      layers: "sl_dop20_rgb",
+    },
+  },
+  {
+    id: "de-bw",
+    regions: ["DE-BW"],
+    name: "LGL Baden-Württemberg",
+    attribution: "LGL-BW ({year}) dl-de/by-2-0, www.lgl-bw.de",
+    license: "dl-de/by-2-0",
+    licenseUrl: DL_BY,
+    url: "https://www.lgl-bw.de/Produkte/Open-Data/",
+    upstream: {
+      kind: "wms",
+      url: "https://owsproxy.lgl-bw.de/owsproxy/ows/WMS_LGL-BW_ATKIS_DOP_20_C",
+      layers: "IMAGES_DOP_20_RGB",
+    },
+  },
+  {
+    id: "de-by",
+    regions: ["DE-BY"],
+    name: "Bayerische Vermessungsverwaltung",
+    attribution: "Bayerische Vermessungsverwaltung – www.geodaten.bayern.de (CC BY 4.0)",
+    license: "CC BY 4.0",
+    licenseUrl: CC_BY,
+    url: "https://geodaten.bayern.de/opengeodata/OpenDataDetail.html?pn=dop40",
+    upstream: {
+      kind: "wms",
+      url: "https://geoservices.bayern.de/od/wms/dop/v1/dop40",
+      layers: "by_dop40c",
+    },
+  },
+];
+
+// --- geometry ------------------------------------------------------------------------------
+
+export type Ring = Array<[number, number]>;
+export type Coverage = Record<string, Ring[]>;
+
+interface IndexedRing {
+  ring: Ring;
+  bbox: [number, number, number, number];
+}
+
+/** A source with its coverage rings resolved (and their bounding boxes for speed). */
+export interface ResolvedSource {
+  source: ImagerySource;
+  rings: IndexedRing[];
+}
+
+export function resolveSources(
+  sources: ImagerySource[],
+  coverage: Coverage,
+  enable: string[] = [],
+): ResolvedSource[] {
+  return sources
+    .filter((s) => !s.disabled || enable.includes(s.id))
+    .map((source) => ({
+      source,
+      rings: source.regions.flatMap((code) => {
+        const rings = coverage[code];
+        if (!rings) throw new Error(`imagery source ${source.id}: no coverage for ${code}`);
+        return rings.map((ring) => ({ ring, bbox: ringBbox(ring) }));
+      }),
+    }));
+}
+
+function ringBbox(ring: Ring): [number, number, number, number] {
+  const b: [number, number, number, number] = [Infinity, Infinity, -Infinity, -Infinity];
+  for (const [x, y] of ring) {
+    b[0] = Math.min(b[0], x);
+    b[1] = Math.min(b[1], y);
+    b[2] = Math.max(b[2], x);
+    b[3] = Math.max(b[3], y);
+  }
+  return b;
+}
+
+function inRing([x, y]: [number, number], ring: Ring): boolean {
+  let inside = false;
+  for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+    const a = ring[i];
+    const b = ring[j];
+    if (!a || !b) continue;
+    if (a[1] > y !== b[1] > y && x < ((b[0] - a[0]) * (y - a[1])) / (b[1] - a[1]) + a[0])
+      inside = !inside;
+  }
+  return inside;
+}
+
+function covers(s: ResolvedSource, p: [number, number]): boolean {
+  return s.rings.some(
+    ({ ring, bbox }) =>
+      p[0] >= bbox[0] && p[0] <= bbox[2] && p[1] >= bbox[1] && p[1] <= bbox[3] && inRing(p, ring),
+  );
+}
+
+// --- tiles ---------------------------------------------------------------------------------
+
+const EARTH = 20037508.342789244;
+
+export function validTile(z: number, x: number, y: number): boolean {
+  return (
+    Number.isInteger(z) &&
+    Number.isInteger(x) &&
+    Number.isInteger(y) &&
+    z >= 0 &&
+    z <= 22 &&
+    x >= 0 &&
+    y >= 0 &&
+    x < 2 ** z &&
+    y < 2 ** z
+  );
+}
+
+/** Longitude/latitude of the tile's centre. */
+export function tileCenter(z: number, x: number, y: number): [number, number] {
+  const n = 2 ** z;
+  const lon = ((x + 0.5) / n) * 360 - 180;
+  const lat = (Math.atan(Math.sinh(Math.PI * (1 - (2 * (y + 0.5)) / n))) * 180) / Math.PI;
+  return [lon, lat];
+}
+
+/** Tile bounds in EPSG:3857 metres: [minX, minY, maxX, maxY]. */
+export function tileBbox3857(z: number, x: number, y: number): [number, number, number, number] {
+  const size = (2 * EARTH) / 2 ** z;
+  return [-EARTH + x * size, EARTH - (y + 1) * size, -EARTH + (x + 1) * size, EARTH - y * size];
+}
+
+/** The source for a tile: the first one whose area contains the tile's centre. */
+export function selectSource(
+  sources: ResolvedSource[],
+  z: number,
+  x: number,
+  y: number,
+): ImagerySource | undefined {
+  if (z < IMAGERY_MIN_ZOOM || z > IMAGERY_MAX_ZOOM || !validTile(z, x, y)) return undefined;
+  const center = tileCenter(z, x, y);
+  return sources.find((s) => covers(s, center))?.source;
+}
+
+/** Upstream URL of a tile. Only built from our own source list (no user input but z/x/y). */
+export function upstreamUrl(source: ImagerySource, z: number, x: number, y: number): string {
+  const up = source.upstream;
+  if (up.kind === "wmts") {
+    return up.template
+      .replace("{z}", String(z))
+      .replace("{x}", String(x))
+      .replace("{y}", String(y));
+  }
+  const bbox = tileBbox3857(z, x, y)
+    .map((v) => v.toFixed(2))
+    .join(",");
+  const params = new URLSearchParams({
+    SERVICE: "WMS",
+    VERSION: "1.3.0",
+    REQUEST: "GetMap",
+    LAYERS: up.layers,
+    STYLES: "",
+    CRS: "EPSG:3857",
+    BBOX: bbox,
+    WIDTH: String(TILE_SIZE),
+    HEIGHT: String(TILE_SIZE),
+    FORMAT: up.format ?? "image/jpeg",
+  });
+  return `${up.url}?${params}`;
+}
+
+/** The attribution/licence info we publish for a source. */
+export function publicInfo(source: ImagerySource, year: number): ImagerySourceInfo {
+  return {
+    id: source.id,
+    name: source.name,
+    attribution: source.attribution.replace("{year}", String(year)),
+    license: source.license,
+    ...(source.licenseUrl ? { licenseUrl: source.licenseUrl } : {}),
+    url: source.url,
+  };
+}
+
+/**
+ * Sources with imagery in a view (for the attribution line). Approximates "a tile of this
+ * source is visible" by sampling a grid over the view plus the coverage vertices inside it.
+ */
+export function sourcesInView(
+  sources: ResolvedSource[],
+  bbox: [number, number, number, number],
+  zoom: number,
+): ImagerySource[] {
+  if (zoom < IMAGERY_MIN_ZOOM - 0.5) return [];
+  const [w, s, e, n] = bbox;
+  const steps = 8;
+  const samples: Array<[number, number]> = [];
+  for (let i = 0; i <= steps; i++)
+    for (let j = 0; j <= steps; j++)
+      samples.push([w + ((e - w) * i) / steps, s + ((n - s) * j) / steps]);
+  const found = new Set<ResolvedSource>();
+  for (const p of samples) {
+    const first = sources.find((src) => covers(src, p));
+    if (first) found.add(first);
+  }
+  // small areas between the samples: a source whose border runs through the view
+  for (const src of sources) {
+    const border = src.rings.some(
+      ({ ring, bbox: b }) =>
+        b[0] <= e &&
+        b[2] >= w &&
+        b[1] <= n &&
+        b[3] >= s &&
+        ring.some(([x, y]) => x >= w && x <= e && y >= s && y <= n),
+    );
+    if (border) found.add(src);
+  }
+  return sources.filter((src) => found.has(src)).map((r) => r.source);
+}

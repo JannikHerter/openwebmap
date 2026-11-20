@@ -32,6 +32,20 @@ export const config = {
   /** Max size of the on-disk image cache. */
   cacheMaxBytes: Number(env("PLACES_CACHE_MAX_MB", "2048")) * 1024 * 1024,
   secret: loadSecret(),
+  imagery: {
+    /** Max size of the on-disk aerial imagery tile cache. */
+    cacheMaxBytes: Number(env("IMAGERY_CACHE_MAX_MB", "4096")) * 1024 * 1024,
+    /** Orthophotos are flown every 1–3 years; refetch a tile after this many days. */
+    ttlMs: Number(env("IMAGERY_TTL_DAYS", "30")) * 86_400_000,
+    /** Per publisher: parallel requests and average requests per second. */
+    concurrency: Number(env("IMAGERY_UPSTREAM_CONCURRENCY", "6")),
+    ratePerSecond: Number(env("IMAGERY_UPSTREAM_RPS", "10")),
+    /** Sources that are off by default (see imagery.ts `disabled`), e.g. "de-sl". */
+    enable: env("IMAGERY_ENABLE", "")
+      .split(",")
+      .map((s) => s.trim())
+      .filter(Boolean),
+  },
   /** Path prefix under which the gateway exposes this service (for proxy URLs). */
   publicPrefix: env("PLACES_PUBLIC_PREFIX", "/api/places"),
   /** OSM API for "report a problem" notes (the dev API for testing: master.apis.dev.openstreetmap.org). */

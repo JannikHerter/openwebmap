@@ -1,6 +1,16 @@
+import type { ImagerySourcesResponse } from "@openwebmap/shared";
 import { Hono } from "hono";
 import { compress } from "hono/compress";
 import type { ChargingStore } from "./charging/store.ts";
+import {
+  IMAGERY_MAX_ZOOM,
+  IMAGERY_MIN_ZOOM,
+  publicInfo,
+  type ResolvedSource,
+  selectSource,
+  sourcesInView,
+} from "./imagery.ts";
+import type { TileCache } from "./imagery-cache.ts";
 import { getMedia, type MediaDeps } from "./media.ts";
 import { createOsmNote, type NoteLimiter, validateNote } from "./notes.ts";
 import { allowedSource, type ImageCache, verify } from "./proxy.ts";
@@ -11,9 +21,15 @@ const num = (v: string | undefined) => {
   return v !== undefined && v !== "" && Number.isFinite(n) ? n : undefined;
 };
 
+export interface ImageryDeps {
+  sources: ResolvedSource[];
+  tiles: Pick<TileCache, "get">;
+}
+
 export function createApp(
   deps: MediaDeps & {
     images: ImageCache;
+    imagery?: ImageryDeps;
     charging?: ChargingStore;
     warnings?: WarningStore;
     notes?: { limiter: NoteLimiter; osmApi: string; fetch?: typeof fetch };
@@ -23,6 +39,7 @@ export function createApp(
   app.use("/v1/media", compress());
   app.use("/v1/charging", compress());
   app.use("/v1/warnings", compress());
+  app.use("/v1/imagery/sources", compress());
 
   app.get("/health", (c) => c.json({ ok: true }));
 
@@ -118,6 +135,53 @@ export function createApp(
       "cache-control": "public, max-age=604800, immutable",
     });
   });
+
+  const imagery = deps.imagery;
+  if (imagery) {
+    /**
+     * Imagery publishers + attribution. With `bbox=w,s,e,n&zoom=z` only those in that view
+     * (the web app shows their attribution while the satellite layer is on).
+     */
+    app.get("/v1/imagery/sources", (c) => {
+      const year = new Date().getFullYear();
+      const bbox = (c.req.query("bbox") ?? "").split(",").map(Number);
+      const zoom = num(c.req.query("zoom"));
+      const inView =
+        bbox.length === 4 && bbox.every(Number.isFinite) && zoom !== undefined
+          ? sourcesInView(imagery.sources, bbox as [number, number, number, number], zoom)
+          : imagery.sources.map((s) => s.source);
+      const body: ImagerySourcesResponse = {
+        sources: inView.map((s) => publicInfo(s, year)),
+        minZoom: IMAGERY_MIN_ZOOM,
+        maxZoom: IMAGERY_MAX_ZOOM,
+      };
+      c.header("cache-control", "public, max-age=3600");
+      return c.json(body);
+    });
+
+    /** Aerial imagery tile from the publisher covering it (cached on disk). */
+    app.get("/v1/imagery/:z{[0-9]+}/:x{[0-9]+}/:y{[0-9]+}", async (c) => {
+      const z = Number(c.req.param("z"));
+      const x = Number(c.req.param("x"));
+      const y = Number(c.req.param("y"));
+      const source = selectSource(imagery.sources, z, x, y);
+      if (!source) {
+        // no open imagery here (or zoomed out): the map shows the basemap instead
+        c.header("cache-control", "public, max-age=86400");
+        return c.text("no imagery", 404);
+      }
+      const result = await imagery.tiles.get(source, z, x, y);
+      if (result.status !== "ok") {
+        c.header("retry-after", "5");
+        return c.text(result.status === "busy" ? "busy" : "upstream error", 503);
+      }
+      return c.body(new Uint8Array(result.tile.body), 200, {
+        "content-type": result.tile.contentType,
+        "cache-control": "public, max-age=604800",
+        "x-imagery-source": source.id,
+      });
+    });
+  }
 
   return app;
 }

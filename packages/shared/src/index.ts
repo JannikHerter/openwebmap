@@ -259,3 +259,26 @@ export interface WarningsResponse {
   warnings: WeatherWarning[];
   fetched?: string;
 }
+
+// --- aerial imagery (/api/places/v1/imagery/*) ------------------------------------------
+
+/** One aerial imagery provider, as listed by `/v1/imagery/sources`. */
+export interface ImagerySourceInfo {
+  id: string;
+  /** Publisher, e.g. "Beeldmateriaal Nederland / PDOK". */
+  name: string;
+  /** Plain-text attribution line the map must show while this source is in view. */
+  attribution: string;
+  license: string;
+  licenseUrl?: string;
+  /** Page of the dataset at the publisher. */
+  url: string;
+}
+
+export interface ImagerySourcesResponse {
+  /** Sources whose imagery is in the requested view (all sources without `bbox`). */
+  sources: ImagerySourceInfo[];
+  /** Tiles below this zoom are not served (the vector basemap shows instead). */
+  minZoom: number;
+  maxZoom: number;
+}
