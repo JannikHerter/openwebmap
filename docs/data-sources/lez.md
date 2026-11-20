@@ -1,0 +1,31 @@
+# Low-emission zones
+
+Car routes show which low-emission zones they pass through ("Passes through Umweltzone Köln ·
+green sticker required"). The zones are built into one static file,
+`data/tiles/lez.geojson` (~0.75 MB, gzipped by the gateway), served at `/tiles/lez.geojson`
+and loaded by the app only when it shows a car route.
+
+```bash
+scripts/data/download.sh lez     # ~1.5 min; also part of update-region.sh (step "lez")
+```
+
+| Country | Source | Licence | Notes |
+|---|---|---|---|
+| DE, BE, LU | OpenStreetMap `boundary=low_emission_zone` (from the merged region extract, osmium in a container) | ODbL | German Umweltzonen: green sticker required (motorcycles exempt). Belgian LEZ (Antwerpen, Gent, Brussel) with `motor_vehicle:conditional` rules. Zones tagged only with `hgv:conditional` / `low_emission_zone=hgv` count as goods-vehicle zones. LU has no LEZ. |
+| NL | [NDW emission zones API](https://docs.ndw.nu/en/producten/emissiezones/) `https://data.ndw.nu/api/rest/static-road-data/emission-zones/v1/map` (GeoJSON, no key) | CC0 | Official: environmental zones (milieuzones) and the 2025+ zero-emission zones (vans and trucks), with `validFrom`/`validTo`. OSM's Dutch zones are dropped in favour of NDW. |
+
+Normalisation (shared by the build script and the app): `packages/shared/src/lez.ts`. The app
+shows only zones in force today and relevant to the chosen vehicle
+(`apps/web/src/lez/lez.ts`):
+
+- car: all-vehicle zones
+- motorcycle / moped: the same minus German Umweltzonen
+- truck: also zero-emission and goods-vehicle zones
+
+## Limits
+
+- The NDW map endpoint has no per-vehicle rules (Euro class, fuel). Dutch milieuzones
+  therefore say "check whether your vehicle may enter", with a link to the municipality's
+  rules.
+- Routing doesn't avoid zones yet. That needs the vehicle's sticker/Euro class as an option,
+  plus avoid polygons or penalised edges in Valhalla.

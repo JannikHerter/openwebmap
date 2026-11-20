@@ -1,0 +1,48 @@
+import type { LezProperties } from "@openwebmap/shared";
+import { useEffect, useState } from "react";
+import type { Route, Vehicle } from "../directions/valhalla.ts";
+import { t } from "../lib/i18n.ts";
+import { Icon } from "../ui/Icon.tsx";
+import { loadZones, zonesOnRoute } from "./lez.ts";
+
+function rule(z: LezProperties): string {
+  if (z.sticker === "green") return t("lezGreenSticker");
+  if (z.kind === "zero_emission") return t("lezZeroEmission");
+  return t("lezCheckVehicle");
+}
+
+/** "This route passes through Umweltzone Köln — green sticker required". */
+export function RouteZones({ route, vehicle }: { route: Route; vehicle: Vehicle }) {
+  const [zones, setZones] = useState<LezProperties[]>([]);
+  useEffect(() => {
+    let cancelled = false;
+    setZones([]);
+    loadZones().then((all) => {
+      if (!cancelled) setZones(zonesOnRoute(route.shape, all, vehicle));
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [route, vehicle]);
+  if (!zones.length) return null;
+  return (
+    <ul className="route-zones" aria-label={t("lowEmissionZones")}>
+      {zones.slice(0, 4).map((z) => (
+        <li key={z.name}>
+          <Icon name="leaf" size={16} />
+          <span>
+            {t("lezOnRoute", { zone: z.name })} <span className="muted">· {rule(z)}</span>
+            {z.url ? (
+              <>
+                {" "}
+                <a href={z.url} target="_blank" rel="noopener noreferrer">
+                  {t("lezInfo")}
+                </a>
+              </>
+            ) : null}
+          </span>
+        </li>
+      ))}
+    </ul>
+  );
+}

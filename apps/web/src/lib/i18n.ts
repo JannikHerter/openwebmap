@@ -196,6 +196,12 @@ const en = {
   roadPath: "Tracks & trails",
   roadMotorway: "Motorways",
   roadLocal: "Local roads",
+  lowEmissionZones: "Low-emission zones",
+  lezOnRoute: "Passes through {zone}",
+  lezGreenSticker: "green sticker required",
+  lezZeroEmission: "zero-emission zone for vans and trucks",
+  lezCheckVehicle: "check whether your vehicle may enter",
+  lezInfo: "Rules",
 } as const;
 
 export type MessageKey = keyof typeof en;
@@ -396,6 +402,12 @@ const de: Dictionary = {
   roadPath: "Feld- & Waldwege",
   roadMotorway: "Autobahnen",
   roadLocal: "Nebenstraßen",
+  lowEmissionZones: "Umweltzonen",
+  lezOnRoute: "Führt durch {zone}",
+  lezGreenSticker: "grüne Plakette nötig",
+  lezZeroEmission: "Null-Emissions-Zone für Transporter und Lkw",
+  lezCheckVehicle: "prüfen Sie, ob Ihr Fahrzeug einfahren darf",
+  lezInfo: "Regeln",
 };
 
 const nl: Dictionary = {
@@ -593,6 +605,12 @@ const nl: Dictionary = {
   roadPath: "Onverharde paden",
   roadMotorway: "Snelwegen",
   roadLocal: "Lokale wegen",
+  lowEmissionZones: "Milieuzones",
+  lezOnRoute: "Gaat door {zone}",
+  lezGreenSticker: "groene milieusticker nodig",
+  lezZeroEmission: "zero-emissiezone voor bestel- en vrachtauto's",
+  lezCheckVehicle: "controleer of je voertuig erin mag",
+  lezInfo: "Regels",
 };
 
 const dictionaries: Record<string, Dictionary> = { en, de, nl };

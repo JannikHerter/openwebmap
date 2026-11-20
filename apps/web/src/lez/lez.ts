@@ -1,0 +1,70 @@
+import { type LezFeature, type LezProperties, lezActive } from "@openwebmap/shared";
+import type { Vehicle } from "../directions/valhalla.ts";
+import { inPolygon, type LngLat } from "../lib/geo.ts";
+
+/** Low-emission zones (built by scripts/data/download.sh lez), loaded once when needed. */
+let zones: Promise<LezFeature[]> | undefined;
+
+export function loadZones(): Promise<LezFeature[]> {
+  zones ??= fetch("/tiles/lez.geojson")
+    .then((r) => (r.ok ? (r.json() as Promise<{ features: LezFeature[] }>) : { features: [] }))
+    .then((fc) => fc.features)
+    .catch(() => {
+      zones = undefined; // try again next time
+      return [];
+    });
+  return zones;
+}
+
+/** Whether a zone matters for this vehicle (rules per country, see packages/shared/src/lez.ts). */
+export function relevantFor(p: LezProperties, vehicle: Vehicle): boolean {
+  if (vehicle === "truck") return true;
+  if (p.vehicles === "goods") return false;
+  // motorcycles and mopeds are exempt from German Umweltzonen
+  if ((vehicle === "motorcycle" || vehicle === "scooter") && p.sticker === "green") return false;
+  return true;
+}
+
+function polygonsOf(g: LezFeature["geometry"]) {
+  return g.type === "Polygon" ? [g.coordinates] : g.coordinates;
+}
+
+/** Zones the route passes through (in route order, one entry per zone name). */
+export function zonesOnRoute(
+  shape: LngLat[],
+  all: LezFeature[],
+  vehicle: Vehicle,
+  day = new Date().toISOString().slice(0, 10),
+): LezProperties[] {
+  const candidates = all
+    .filter((z) => lezActive(z.properties, day) && relevantFor(z.properties, vehicle))
+    .map((z) => {
+      const polys = polygonsOf(z.geometry);
+      let [w, s, e, n] = [Infinity, Infinity, -Infinity, -Infinity];
+      for (const rings of polys)
+        for (const [x, y] of rings[0] ?? []) {
+          w = Math.min(w, x);
+          e = Math.max(e, x);
+          s = Math.min(s, y);
+          n = Math.max(n, y);
+        }
+      return { z, polys, bbox: [w, s, e, n] as const };
+    });
+  const hits: Array<{ index: number; p: LezProperties }> = [];
+  for (const c of candidates) {
+    const index = shape.findIndex(
+      ([x, y]) =>
+        x >= c.bbox[0] &&
+        x <= c.bbox[2] &&
+        y >= c.bbox[1] &&
+        y <= c.bbox[3] &&
+        c.polys.some((rings) => inPolygon([x, y], rings)),
+    );
+    if (index >= 0) hits.push({ index, p: c.z.properties });
+  }
+  const seen = new Set<string>();
+  return hits
+    .sort((a, b) => a.index - b.index)
+    .map((h) => h.p)
+    .filter((p) => !seen.has(p.name) && seen.add(p.name));
+}

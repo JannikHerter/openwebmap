@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import { RouteZones } from "../lez/RouteZones.tsx";
 import { formatDistance, formatDuration, formatTime } from "../lib/format.ts";
 import { type MessageKey, t } from "../lib/i18n.ts";
 import { useStored } from "../lib/storage.ts";
@@ -387,8 +388,7 @@ export function DirectionsPanel() {
           </div>
           <RouteActions route={route} waypoints={waypoints.filter((w): w is Place => !!w)} />
           {selectedRoute === 0 ? <TrafficSummary route={route} /> : null}
-          <ElevationChart route={route} />
-          <RoadBreakdownChart route={route} />
+          {mode === "auto" ? <RouteZones route={route} vehicle={options.vehicle} /> : null}
           {mode === "auto" && options.avoidHighways && route.hasHighway ? (
             // Valhalla treats "avoid" as a strong preference, not a ban
             <p className="hint">{t("usesMotorwayAnyway")}</p>
@@ -423,6 +423,8 @@ export function DirectionsPanel() {
               </ul>
             </details>
           ) : null}
+          <ElevationChart route={route} />
+          <RoadBreakdownChart route={route} />
           <AlongRoute route={route} />
           <ol className="maneuvers">
             {route.maneuvers.map((m) => (

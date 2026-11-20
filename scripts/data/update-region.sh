@@ -69,6 +69,8 @@ if has download; then
   [[ $osm_code == 0 && $photon_code == 0 ]] || { echo "downloads failed — stopping"; wait; exit 1; }
 fi
 has photon && run_bg photon env PHOTON_HEAP="${PHOTON_HEAP:-8g}" "$ROOT/scripts/data/import-photon.sh"
+# low-emission zones from the fresh extract (~1 min)
+has download && run_bg lez "$ROOT/scripts/data/download.sh" lez
 if has routing; then
   threads=$(has photon && echo "$THREADS_PARALLEL" || nproc)
   run_bg routing env VALHALLA_BUILD_THREADS="${VALHALLA_BUILD_THREADS:-$threads}" "$ROOT/scripts/data/build-routing.sh"

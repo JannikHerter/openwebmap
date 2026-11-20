@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { inPolygon } from "./buildings3d.ts";
+import { inPolygon } from "../lib/geo.ts";
 
 describe("inPolygon", () => {
   const square: Array<[number, number]> = [

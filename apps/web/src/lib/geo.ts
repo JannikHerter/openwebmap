@@ -166,3 +166,21 @@ export function bboxOf(line: LngLat[]): [number, number, number, number] {
   }
   return [w, s, e, n];
 }
+
+/** Even-odd ray casting over all rings (holes included). */
+export function inPolygon(
+  [x, y]: [number, number],
+  rings: Array<Array<[number, number]>>,
+): boolean {
+  let inside = false;
+  for (const ring of rings) {
+    for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+      const a = ring[i];
+      const b = ring[j];
+      if (!a || !b) continue;
+      if (a[1] > y !== b[1] > y && x < ((b[0] - a[0]) * (y - a[1])) / (b[1] - a[1]) + a[0])
+        inside = !inside;
+    }
+  }
+  return inside;
+}

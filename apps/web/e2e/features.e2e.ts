@@ -241,6 +241,10 @@ test("route: send to phone (QR), GPX export and print", async ({ page }) => {
   const file = await downloadPromise;
   expect(file.suggestedFilename()).toMatch(/^openwebmap-route-.*\.gpx$/);
 
+  // the picture needs the map (under load the route can be there before the map style)
+  await page.waitForFunction(() =>
+    (window as unknown as { __owmMap?: { loaded: () => boolean } }).__owmMap?.loaded(),
+  );
   await page.getByRole("button", { name: "Print" }).click();
   await expect
     .poll(() => page.evaluate(() => (window as unknown as { printed: number }).printed))
@@ -290,4 +294,28 @@ test("bike route shows way types and surface with shares", async ({ page }) => {
   await expect(page.locator("figure.breakdown").filter({ hasText: "Surface" })).toContainText(
     "Paved",
   );
+});
+
+test("car routes warn about low-emission zones (Umweltzone, ZE zones for trucks)", async ({
+  page,
+}) => {
+  await page.goto(COLOGNE_DUESSELDORF);
+  const zones = page.getByRole("list", { name: "Low-emission zones" });
+  await expect(zones).toContainText("Umweltzone Köln", { timeout: 20_000 });
+  await expect(zones).toContainText("green sticker required");
+
+  // Dutch zero-emission zones only concern vans and trucks
+  await page.goto(
+    "/?dir=4.9003,52.3791;5.1101,52.0894&names=Amsterdam%20Centraal|Utrecht%20Centraal&mode=auto",
+  );
+  await expect(page.locator(".route-option").first()).toBeVisible({ timeout: 20_000 });
+  await expect(page.getByRole("list", { name: "Low-emission zones" })).not.toContainText("ZE ");
+  await page.locator(".route-options summary").click();
+  await page.getByLabel("Vehicle").selectOption("truck");
+  await expect(page.getByRole("list", { name: "Low-emission zones" })).toContainText(
+    "zero-emission zone",
+    { timeout: 20_000 },
+  );
+  // reset the remembered profile for other tests
+  await page.getByLabel("Vehicle").selectOption("car");
 });

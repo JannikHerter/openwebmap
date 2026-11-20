@@ -16,6 +16,7 @@ async function snapshotRoute(
   map: ReturnType<typeof useMap>,
   route: Route,
 ): Promise<string | undefined> {
+  // map style not loaded yet: print without the picture
   if (!map) return undefined;
   const before = {
     center: map.getCenter(),

@@ -8,6 +8,7 @@
 #   scripts/data/download.sh photon    only geocoder dumps
 #   scripts/data/download.sh tiles     only the basemap (PMTiles extract)
 #   scripts/data/download.sh assets    only map fonts and sprites
+#   scripts/data/download.sh lez       only low-emission zones (OSM + NDW) → data/tiles/lez.geojson
 #
 # Sizes for DE + NL + BE + LU: OSM ~7.2 GB, Photon dumps ~3 GB, tiles ~10 GB.
 set -euo pipefail
@@ -149,6 +150,23 @@ download_tiles() {
   mv "$DATA/tiles/basemap.pmtiles.tmp" "$DATA/tiles/basemap.pmtiles"
 }
 
+# Low-emission zones for route warnings: OSM boundary=low_emission_zone (DE/BE/LU, ODbL) from
+# the merged region extract, plus the official NDW emission zones API for NL (CC0). ~1 min.
+download_lez() {
+  [[ -s "$DATA/valhalla/region.osm.pbf" ]] || { echo "no region.osm.pbf — run '$0 osm' first" >&2; exit 1; }
+  mkdir -p "$DATA/lez"
+  echo "==> Low-emission zones from OSM"
+  osmium_run -v "$DATA/valhalla:/in:ro" -v "$DATA/lez:/out" -- sh -c '
+    osmium tags-filter /in/region.osm.pbf r/boundary=low_emission_zone w/boundary=low_emission_zone \
+      -o /out/osm-lez.osm.pbf --overwrite &&
+    osmium export /out/osm-lez.osm.pbf -o /out/osm-lez.geojson -f geojson --overwrite --geometry-types=polygon'
+  echo "==> Emission zones from NDW (NL)"
+  curl -fsS --retry 3 -A "OpenWebMap data pipeline" -o "$DATA/lez/ndw.json.part" \
+    "https://data.ndw.nu/api/rest/static-road-data/emission-zones/v1/map"
+  mv "$DATA/lez/ndw.json.part" "$DATA/lez/ndw.json"
+  node "$ROOT/scripts/data/build-lez.ts" "$DATA/lez/osm-lez.geojson" "$DATA/lez/ndw.json" "$DATA/tiles/lez.geojson"
+}
+
 download_assets() {
   echo "==> Map fonts and sprites"
   if [[ -d "$DATA/assets/.git" ]]; then
@@ -165,7 +183,8 @@ case "$what" in
   photon) download_photon ;;
   tiles) download_tiles ;;
   assets) download_assets ;;
-  all) download_assets; download_osm; download_photon; download_tiles ;;
+  lez) download_lez ;;
+  all) download_assets; download_osm; download_photon; download_tiles; download_lez ;;
   *) echo "unknown target: $what" >&2; exit 1 ;;
 esac
 echo "Done."
