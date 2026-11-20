@@ -1,46 +1,56 @@
-/** Icon for a Valhalla maneuver type (see Valhalla's TripLeg.Maneuver.Type). */
+/**
+ * Icon for a Valhalla maneuver type (valhalla/proto/descriptors/directions.proto,
+ * TripLeg.Maneuver.Type). Right-hand traffic (DE/NL): roundabouts are driven
+ * counter-clockwise.
+ */
 export function maneuverIcon(type: number): string {
   switch (type) {
-    case 1:
-    case 2:
-    case 3:
+    case 1: // start
+    case 2: // start right
+    case 3: // start left
       return "depart";
-    case 4:
+    case 4: // destination
     case 5:
     case 6:
       return "arrive";
-    case 9:
-    case 18:
-    case 20:
-    case 23:
+    case 9: // slight right
+    case 18: // ramp right
+    case 20: // exit right
       return "arrow-slight-right";
     case 10:
       return "arrow-right";
     case 11:
       return "arrow-sharp-right";
-    case 12:
-    case 13:
-      return "arrow-uturn";
+    case 12: // u-turn right
+      return "uturn-right";
+    case 13: // u-turn left
+      return "uturn-left";
     case 14:
       return "arrow-sharp-left";
     case 15:
       return "arrow-left";
-    case 16:
-    case 19:
-    case 21:
-    case 24:
+    case 16: // slight left
+    case 19: // ramp left
+    case 21: // exit left
       return "arrow-slight-left";
+    case 23: // stay right (fork)
+      return "keep-right";
+    case 24: // stay left (fork)
+      return "keep-left";
     case 25:
-    case 37:
-    case 38:
       return "merge";
-    case 26:
-    case 27:
-      return "roundabout";
-    case 28:
-    case 29:
+    case 37:
+      return "merge-right";
+    case 38:
+      return "merge-left";
+    case 26: // roundabout enter
+      return "roundabout-enter";
+    case 27: // roundabout exit
+      return "roundabout-exit";
+    case 28: // ferry enter
+    case 29: // ferry exit
       return "ferry";
-    default:
+    default: // continue, becomes, stay straight, ramp straight, ...
       return "arrow-straight";
   }
 }

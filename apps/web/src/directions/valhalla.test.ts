@@ -37,3 +37,15 @@ describe("pickVia", () => {
     ).toEqual(["Hauptstraße"]);
   });
 });
+
+describe("maneuverIcon", () => {
+  it("maps u-turns and forks to the correct side (Valhalla: 12 = right, 13 = left)", async () => {
+    const { maneuverIcon } = await import("./maneuvers.ts");
+    expect(maneuverIcon(12)).toBe("uturn-right");
+    expect(maneuverIcon(13)).toBe("uturn-left");
+    expect(maneuverIcon(23)).toBe("keep-right");
+    expect(maneuverIcon(24)).toBe("keep-left");
+    expect(maneuverIcon(26)).toBe("roundabout-enter");
+    expect(maneuverIcon(27)).toBe("roundabout-exit");
+  });
+});

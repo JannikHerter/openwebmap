@@ -9,71 +9,102 @@ type Painter = (ctx: CanvasRenderingContext2D, s: number) => void;
 const RED = "#dc2626";
 const ORANGE = "#ea580c";
 const AMBER = "#f59e0b";
+/** Dark ink for glyphs on amber (white on amber is ~2:1 contrast) and for the outer keyline. */
+const INK = "#111827";
 
+/**
+ * Filled circle with a white rim and a thin dark keyline outside it, so the marker stands
+ * out on light and on dark map styles.
+ */
 function circle(ctx: CanvasRenderingContext2D, s: number, fill: string) {
+  const u = s / 32;
   ctx.beginPath();
-  ctx.arc(s / 2, s / 2, s / 2 - 1.5 * (s / 32), 0, Math.PI * 2);
+  ctx.arc(s / 2, s / 2, s / 2 - 1 * u, 0, Math.PI * 2);
+  ctx.fillStyle = INK;
+  ctx.fill(); // keyline
+  ctx.beginPath();
+  ctx.arc(s / 2, s / 2, s / 2 - 2 * u, 0, Math.PI * 2);
+  ctx.fillStyle = "#ffffff";
+  ctx.fill(); // white rim
+  ctx.beginPath();
+  ctx.arc(s / 2, s / 2, s / 2 - 4 * u, 0, Math.PI * 2);
   ctx.fillStyle = fill;
   ctx.fill();
-  ctx.lineWidth = 2 * (s / 32);
-  ctx.strokeStyle = "#ffffff";
-  ctx.stroke();
+}
+
+function dots(ctx: CanvasRenderingContext2D, s: number, xs: number[], color: string) {
+  ctx.fillStyle = color;
+  for (const x of xs) {
+    ctx.beginPath();
+    ctx.arc(s * x, s / 2, s * 0.075, 0, Math.PI * 2);
+    ctx.fill();
+  }
 }
 
 const painters: Record<string, Painter> = {
+  // red disc with a white bar — the "no entry" sign everybody knows
   "owm-closure": (ctx, s) => {
     circle(ctx, s, RED);
     ctx.fillStyle = "#fff";
-    ctx.fillRect(s * 0.25, s * 0.42, s * 0.5, s * 0.16);
+    ctx.fillRect(s * 0.27, s * 0.42, s * 0.46, s * 0.16);
   },
   "owm-roadworks": (ctx, s) => {
-    ctx.beginPath();
-    ctx.moveTo(s / 2, s * 0.08);
-    ctx.lineTo(s * 0.94, s * 0.88);
-    ctx.lineTo(s * 0.06, s * 0.88);
-    ctx.closePath();
+    const u = s / 32;
+    const triangle = (inset: number) => {
+      ctx.beginPath();
+      ctx.moveTo(s / 2, s * 0.06 + inset * 1.6);
+      ctx.lineTo(s * 0.96 - inset * 1.4, s * 0.9 - inset * 0.7);
+      ctx.lineTo(s * 0.04 + inset * 1.4, s * 0.9 - inset * 0.7);
+      ctx.closePath();
+    };
+    ctx.lineJoin = "round";
+    triangle(0);
+    ctx.fillStyle = INK;
+    ctx.fill();
+    triangle(1 * u);
+    ctx.fillStyle = "#fff";
+    ctx.fill();
+    triangle(2.6 * u);
     ctx.fillStyle = ORANGE;
     ctx.fill();
-    ctx.lineWidth = 2 * (s / 32);
-    ctx.strokeStyle = "#fff";
-    ctx.stroke();
     ctx.fillStyle = "#fff";
-    ctx.fillRect(s * 0.3, s * 0.62, s * 0.4, s * 0.1);
-    ctx.fillRect(s * 0.44, s * 0.38, s * 0.12, s * 0.26);
+    ctx.fillRect(s * 0.32, s * 0.64, s * 0.36, s * 0.09);
+    ctx.fillRect(s * 0.445, s * 0.4, s * 0.11, s * 0.26);
   },
+  // jam: three packed dots (queue); slow: two spread dots
   "owm-jam": (ctx, s) => {
     circle(ctx, s, RED);
-    ctx.fillStyle = "#fff";
-    for (const x of [0.3, 0.5, 0.7]) {
-      ctx.beginPath();
-      ctx.arc(s * x, s / 2, s * 0.07, 0, Math.PI * 2);
-      ctx.fill();
-    }
+    dots(ctx, s, [0.32, 0.5, 0.68], "#fff");
   },
   "owm-slow": (ctx, s) => {
     circle(ctx, s, AMBER);
-    ctx.fillStyle = "#fff";
-    for (const x of [0.35, 0.65]) {
-      ctx.beginPath();
-      ctx.arc(s * x, s / 2, s * 0.07, 0, Math.PI * 2);
-      ctx.fill();
-    }
+    dots(ctx, s, [0.28, 0.72], INK);
   },
+  // accident: white diagonal cross (distinct shape, not just colour)
   "owm-accident": (ctx, s) => {
     circle(ctx, s, RED);
-    ctx.fillStyle = "#fff";
-    ctx.font = `bold ${s * 0.6}px sans-serif`;
-    ctx.textAlign = "center";
-    ctx.textBaseline = "middle";
-    ctx.fillText("!", s / 2, s * 0.54);
+    ctx.strokeStyle = "#fff";
+    ctx.lineWidth = s * 0.085;
+    ctx.lineCap = "round";
+    const a = s * 0.3;
+    const b = s * 0.7;
+    ctx.beginPath();
+    ctx.moveTo(a, a);
+    ctx.lineTo(b, b);
+    ctx.moveTo(b, a);
+    ctx.lineTo(a, b);
+    ctx.stroke();
   },
+  // other hazard: dark exclamation mark on amber
   "owm-hazard": (ctx, s) => {
     circle(ctx, s, AMBER);
-    ctx.fillStyle = "#fff";
-    ctx.font = `bold ${s * 0.6}px sans-serif`;
-    ctx.textAlign = "center";
-    ctx.textBaseline = "middle";
-    ctx.fillText("!", s / 2, s * 0.54);
+    ctx.fillStyle = INK;
+    ctx.beginPath();
+    ctx.roundRect(s * 0.455, s * 0.25, s * 0.09, s * 0.32, s * 0.045);
+    ctx.fill();
+    ctx.beginPath();
+    ctx.arc(s / 2, s * 0.69, s * 0.055, 0, Math.PI * 2);
+    ctx.fill();
   },
 };
 

@@ -12,14 +12,13 @@ import {
   Clock,
   Coffee,
   Copy,
-  CornerDownLeft,
-  CornerDownRight,
   CornerUpLeft,
   CornerUpRight,
   Flag,
   Footprints,
   Fuel,
   Globe,
+  Hospital,
   Info,
   Layers,
   LocateFixed,
@@ -33,7 +32,6 @@ import {
   Pill,
   PlugZap,
   Plus,
-  RotateCw,
   Route,
   Search,
   Share2,
@@ -43,7 +41,6 @@ import {
   Star,
   Sun,
   TriangleAlert,
-  Undo2,
   Utensils,
   X,
 } from "lucide-react";
@@ -81,6 +78,7 @@ const icons: Record<string, LucideIcon> = {
   parking: SquareParking,
   pharmacy: Pill,
   bed: BedDouble,
+  hospital: Hospital,
   edit: Pencil,
   warning: TriangleAlert,
   info: Info,
@@ -91,10 +89,6 @@ const icons: Record<string, LucideIcon> = {
   "arrow-right": CornerUpRight,
   "arrow-slight-left": ArrowUpLeft,
   "arrow-slight-right": ArrowUpRight,
-  "arrow-sharp-left": CornerDownLeft,
-  "arrow-sharp-right": CornerDownRight,
-  "arrow-uturn": Undo2,
-  roundabout: RotateCw,
   arrive: Flag,
   depart: CircleDot,
   merge: Merge,
@@ -103,8 +97,69 @@ const icons: Record<string, LucideIcon> = {
   copy: Copy,
 };
 
-/** Lucide has no traffic light; drawn in the same style (24 grid, 2px round strokes). */
-function TrafficLightIcon({ size }: { size: number }) {
+/**
+ * Icons Lucide doesn't have, drawn on the same 24-unit grid with the same round strokes.
+ * Each entry is a list of paths; `faded` paths are drawn at reduced opacity (e.g. the branch
+ * not taken at a fork). Maneuver geometry follows the Codex icon review (2026-11-20).
+ */
+const custom: Record<string, Array<{ d: string; faded?: boolean; filled?: boolean }>> = {
+  // traffic light: housing + three filled lamps
+  traffic: [
+    { d: "M10 2h4a3 3 0 0 1 3 3v14a3 3 0 0 1-3 3h-4a3 3 0 0 1-3-3V5a3 3 0 0 1 3-3z" },
+    { d: "M12 5.75a1.25 1.25 0 1 0 0 2.5a1.25 1.25 0 1 0 0-2.5z", filled: true },
+    { d: "M12 10.75a1.25 1.25 0 1 0 0 2.5a1.25 1.25 0 1 0 0-2.5z", filled: true },
+    { d: "M12 15.75a1.25 1.25 0 1 0 0 2.5a1.25 1.25 0 1 0 0-2.5z", filled: true },
+  ],
+  // u-turns: enter from below, hairpin over the top, arrow pointing back down
+  "uturn-left": [{ d: "M19 21V9a7 7 0 0 0-14 0v10" }, { d: "M2 16l3 3 3-3" }],
+  "uturn-right": [{ d: "M5 21V9a7 7 0 0 1 14 0v10" }, { d: "M16 16l3 3 3-3" }],
+  // sharp turns: enter from below, turn back down-sideways
+  "arrow-sharp-left": [{ d: "M17 21V6L5 17" }, { d: "M5 10v7h7" }],
+  "arrow-sharp-right": [{ d: "M7 21V6l12 11" }, { d: "M19 10v7h-7" }],
+  // roundabout (counter-clockwise for right-hand traffic): enter from below, arc around
+  // (via right, top, left) with the arrow showing the direction of travel
+  "roundabout-enter": [{ d: "M12 21v-5A6 6 0 1 0 6 10" }, { d: "M3 7l3 3 3-3" }],
+  // leave the roundabout: from below a quarter around and out to the right; rest of the ring faded
+  "roundabout-exit": [
+    { d: "M18 10A6 6 0 1 0 12 16", faded: true },
+    { d: "M12 21v-5A6 6 0 0 0 18 10h4" },
+    { d: "M19 7l3 3-3 3" },
+  ],
+  // merges: a lane joins the main stem
+  "merge-right": [
+    { d: "M5 21c0-6 10-6 10-11V3" },
+    { d: "M11 7l4-4 4 4" },
+    { d: "M15 21v-8", faded: true },
+  ],
+  "merge-left": [
+    { d: "M19 21c0-6-10-6-10-11V3" },
+    { d: "M5 7l4-4 4 4" },
+    { d: "M9 21v-8", faded: true },
+  ],
+  // forks: shared stem, arrow only on the branch to take
+  "keep-right": [
+    { d: "M12 21v-8" },
+    { d: "M12 13L5 5", faded: true },
+    { d: "M12 13l7-8" },
+    { d: "M14 5h5v5" },
+  ],
+  "keep-left": [
+    { d: "M12 21v-8" },
+    { d: "M12 13l7-8", faded: true },
+    { d: "M12 13L5 5" },
+    { d: "M5 10V5h5" },
+  ],
+};
+
+function CustomIcon({
+  paths,
+  size,
+  title,
+}: {
+  paths: (typeof custom)[string];
+  size: number;
+  title?: string;
+}) {
   return (
     <svg
       className="icon"
@@ -113,26 +168,32 @@ function TrafficLightIcon({ size }: { size: number }) {
       viewBox="0 0 24 24"
       fill="none"
       stroke="currentColor"
-      strokeWidth={2}
+      strokeWidth={1.75}
       strokeLinecap="round"
       strokeLinejoin="round"
-      aria-hidden="true"
+      aria-hidden={title ? undefined : true}
+      {...(title ? { "aria-label": title, role: "img" } : {})}
     >
-      <rect x="7" y="2" width="10" height="20" rx="3" />
-      <circle cx="12" cy="7" r="1.6" />
-      <circle cx="12" cy="12" r="1.6" />
-      <circle cx="12" cy="17" r="1.6" />
+      {paths.map((p) => (
+        <path
+          key={p.d}
+          d={p.d}
+          {...(p.faded ? { opacity: 0.4 } : {})}
+          {...(p.filled ? { fill: "currentColor", stroke: "none" } : {})}
+        />
+      ))}
     </svg>
   );
 }
 
-export type IconName = keyof typeof icons | "traffic";
+export type IconName = keyof typeof icons | keyof typeof custom;
 
 /** All icon names (for the dev icon sheet). */
-export const ICON_NAMES: string[] = [...Object.keys(icons), "traffic"];
+export const ICON_NAMES: string[] = [...Object.keys(icons), ...Object.keys(custom)];
 
 export function Icon({ name, size = 20, title }: { name: string; size?: number; title?: string }) {
-  if (name === "traffic") return <TrafficLightIcon size={size} />;
+  const drawn = custom[name];
+  if (drawn) return <CustomIcon paths={drawn} size={size} {...(title ? { title } : {})} />;
   const Component = icons[name] ?? MapPin;
   return (
     <Component

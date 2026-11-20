@@ -588,8 +588,13 @@ h3 {
 
 .mode.active {
   background: var(--accent-soft);
-  color: var(--accent);
+  /* darker green on the light tint for contrast (≥ 4.5:1); dark theme keeps --accent */
+  color: #166534;
   font-weight: 600;
+}
+
+[data-theme="dark"] .mode.active {
+  color: var(--accent);
 }
 
 .waypoints {
@@ -863,8 +868,14 @@ h3 {
   background: var(--bg-hover);
 }
 
-.map-button.active {
+/* "on" state shown by more than hue: tinted background + ring */
+.map-button.active,
+.map-button[aria-pressed="true"] {
   color: var(--accent);
+  background: var(--accent-soft);
+  box-shadow:
+    inset 0 0 0 2px currentColor,
+    var(--shadow);
 }
 
 /* MapLibre's own geolocate button is triggered from our UI */
