@@ -2104,6 +2104,47 @@ h3 {
   color: var(--fg-muted);
 }
 
+.offline-progress {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.offline-progress progress {
+  flex: 1;
+  min-width: 0;
+}
+
+.offline-areas {
+  list-style: none;
+  margin: 8px 0 0;
+  padding: 0;
+}
+
+.offline-areas li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 0;
+  border-top: 1px solid var(--border);
+}
+
+.offline-notice {
+  position: absolute;
+  z-index: 30;
+  top: 12px;
+  left: 50%;
+  max-width: min(520px, calc(100vw - 32px));
+  transform: translateX(-50%);
+  padding: 8px 14px;
+  border-radius: var(--radius);
+  background: var(--bg-elevated);
+  color: var(--fg);
+  box-shadow: var(--shadow);
+  font-size: 0.9em;
+}
+
 .street-dialog {
   border: none;
   border-radius: var(--radius);

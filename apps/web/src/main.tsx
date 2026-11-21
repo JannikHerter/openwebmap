@@ -14,6 +14,11 @@ document.documentElement.dataset.theme = window.matchMedia?.("(prefers-color-sch
 const root = document.getElementById("root");
 if (!root) throw new Error("#root missing");
 
+// the app shell and saved map areas (public/sw.js); not in dev, where it would cache Vite's files
+if (import.meta.env.PROD && "serviceWorker" in navigator) {
+  void navigator.serviceWorker.register("/sw.js").catch(() => {});
+}
+
 createRoot(root).render(
   <StrictMode>
     <AppStateProvider initial={stateFromUrl(window.location.search)}>

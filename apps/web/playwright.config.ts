@@ -18,6 +18,8 @@ export default defineConfig({
     locale: "en-US",
     geolocation: { latitude: 52.52, longitude: 13.405 },
     permissions: ["geolocation"],
+    // the offline test turns it on; everywhere else `page.route` must see every request
+    serviceWorkers: "block",
     // headless Chromium has no GPU: test the normal map, not the lite one it would detect
     storageState: {
       cookies: [],

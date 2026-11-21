@@ -10,6 +10,7 @@ import {
 } from "../lib/i18n.ts";
 import { useStored } from "../lib/storage.ts";
 import { type MapDetail, useMapDetail, usesSoftwareRendering } from "../map/renderer.ts";
+import { OfflineMaps } from "../offline/OfflineMaps.tsx";
 import type { Place } from "../search/photon.ts";
 
 /** Backup/transfer of saved places as files (there is no account to sync them). */
@@ -125,6 +126,7 @@ export function SettingsPanel() {
           <p className="dialog-note">{t("softwareRendering")}</p>
         ) : null}
       </fieldset>
+      <OfflineMaps />
       <DataSettings />
     </section>
   );

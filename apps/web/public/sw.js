@@ -1,0 +1,109 @@
+/*
+ * Service worker: keeps the app and the areas saved for offline use available.
+ * Live data (search, routing, traffic, photos) is never cached here.
+ *
+ * Saved map tiles live in one Cache per area ("owm-area-<id>", written by src/offline/). The
+ * basemap is a PMTiles archive read with HTTP range requests, and the Cache API can't store
+ * 206 responses, so each range is stored as a 200 under a URL containing the range.
+ */
+const SHELL_CACHE = "owm-shell-v1";
+const SHELL = ["/", "/manifest.webmanifest", "/icon.svg", "/icon-192.png"];
+const MAX_SHELL_ENTRIES = 150;
+
+const rangeKey = (url, range) => `${url}?owm-range=${encodeURIComponent(range)}`;
+
+self.addEventListener("install", (event) => {
+  event.waitUntil(
+    caches
+      .open(SHELL_CACHE)
+      .then((cache) => cache.addAll(SHELL))
+      .then(() => self.skipWaiting()),
+  );
+});
+
+self.addEventListener("activate", (event) => {
+  event.waitUntil(
+    caches
+      .keys()
+      .then((names) =>
+        Promise.all(
+          names
+            .filter((name) => name.startsWith("owm-shell-") && name !== SHELL_CACHE)
+            .map((name) => caches.delete(name)),
+        ),
+      )
+      .then(() => self.clients.claim()),
+  );
+});
+
+/** Keeps the app cache from growing with every release (hashed file names). */
+async function trim(cache) {
+  const keys = await cache.keys();
+  const extra = keys.length - MAX_SHELL_ENTRIES;
+  const removable = keys.filter((k) => !SHELL.includes(new URL(k.url).pathname));
+  await Promise.all(removable.slice(0, Math.max(0, extra)).map((k) => cache.delete(k)));
+}
+
+async function networkFirstPage(request) {
+  const cache = await caches.open(SHELL_CACHE);
+  try {
+    const response = await fetch(request);
+    if (response.ok) await cache.put("/", response.clone());
+    return response;
+  } catch {
+    return (await cache.match("/")) ?? Response.error();
+  }
+}
+
+async function cacheFirst(request) {
+  const hit = await caches.match(request);
+  if (hit) return hit;
+  const response = await fetch(request);
+  if (response.ok) {
+    const cache = await caches.open(SHELL_CACHE);
+    await cache.put(request, response.clone());
+    await trim(cache);
+  }
+  return response;
+}
+
+async function savedRange(request, range) {
+  const url = new URL(request.url);
+  const hit = await caches.match(rangeKey(url.origin + url.pathname, range));
+  if (!hit) return undefined;
+  return new Response(hit.body, {
+    status: 206,
+    statusText: "Partial Content",
+    headers: hit.headers,
+  });
+}
+
+/** Online the archive may have been updated, so saved tiles are the fallback. */
+async function tileRange(request, range) {
+  if (self.navigator.onLine === false) {
+    const saved = await savedRange(request, range);
+    if (saved) return saved;
+  }
+  try {
+    return await fetch(request);
+  } catch (error) {
+    const saved = await savedRange(request, range);
+    if (saved) return saved;
+    throw error;
+  }
+}
+
+self.addEventListener("fetch", (event) => {
+  const { request } = event;
+  if (request.method !== "GET") return;
+  const url = new URL(request.url);
+  if (url.origin !== self.location.origin) return;
+  if (request.mode === "navigate") {
+    event.respondWith(networkFirstPage(request));
+  } else if (url.pathname.startsWith("/assets/") || url.pathname.startsWith("/map-assets/")) {
+    event.respondWith(cacheFirst(request));
+  } else if (url.pathname.endsWith(".pmtiles")) {
+    const range = request.headers.get("range");
+    if (range) event.respondWith(tileRange(request, range));
+  }
+});

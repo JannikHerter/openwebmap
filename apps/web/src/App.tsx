@@ -16,6 +16,7 @@ import { MapView } from "./map/MapView.tsx";
 import { Markers } from "./map/Markers.tsx";
 import { MeasureTool } from "./measure/MeasureTool.tsx";
 import { Navigation } from "./nav/Navigation.tsx";
+import { OfflineNotice } from "./offline/OfflineMaps.tsx";
 import { PlaceCard } from "./place/PlaceCard.tsx";
 import { ReachPanel } from "./reach/ReachPanel.tsx";
 import { PlaceInput } from "./search/PlaceInput.tsx";
@@ -269,6 +270,7 @@ export function App() {
         {measure ? <MeasureTool /> : null}
         {report ? <ReportDialog /> : null}
         <ImageryCredit />
+        <OfflineNotice />
         {view === "navigating" ? <Navigation /> : null}
         {/* inside MapView so panels can use the map (search bias, nearby categories) */}
         <Panel />
