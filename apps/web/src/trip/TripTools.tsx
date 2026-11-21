@@ -207,7 +207,7 @@ function FollowTrack() {
 /** Round trips, a fair place to meet and following a GPX file, for street modes. */
 export function TripTools({ mode, options }: { mode: StreetMode; options: RouteOptions }) {
   return (
-    <details className="route-options trip-tools">
+    <details className="trip-tools">
       <summary>{t("tripTools")}</summary>
       <RoundTrip mode={mode} />
       <MeetingPoint mode={mode} options={options} />

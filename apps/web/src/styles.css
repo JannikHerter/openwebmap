@@ -807,17 +807,20 @@ h3 {
   padding-left: 26px;
 }
 
-.route-options {
+.route-options,
+.trip-tools {
   margin: 8px 0;
   font-size: 0.92em;
 }
 
-.route-options summary {
+.route-options summary,
+.trip-tools summary {
   cursor: pointer;
   color: var(--fg-muted);
 }
 
-.route-options label {
+.route-options label,
+.trip-tools label {
   display: flex;
   gap: 8px;
   padding: 4px 0;
@@ -880,13 +883,16 @@ h3 {
   color: var(--fg-muted);
 }
 
-.route-options .select-row {
+.route-options .select-row,
+.trip-tools .select-row {
   align-items: center;
   justify-content: space-between;
 }
 
 .route-options select,
-.route-options input[type="number"] {
+.trip-tools select,
+.route-options input[type="number"],
+.trip-tools input[type="number"] {
   font: inherit;
   color: var(--fg);
   background: var(--bg);
