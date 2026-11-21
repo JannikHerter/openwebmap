@@ -7,6 +7,12 @@ import { useAppState, useDispatch } from "../state.tsx";
 import { Icon } from "./Icon.tsx";
 import { LayersPanel } from "./LayersPanel.tsx";
 
+/**
+ * Just above 60°, where MapLibre starts lowering tile detail towards the horizon: at exactly
+ * 60° it loads about three times the tiles and draw calls and misses 60 frames/s on a mid-range GPU.
+ */
+const VIEW_3D_PITCH = 61;
+
 export function MapControls() {
   const map = useMap();
   const { trafficVisible } = useAppState();
@@ -19,7 +25,7 @@ export function MapControls() {
 
   const toggle3d = () =>
     map?.easeTo({
-      pitch: tilted ? 0 : 60,
+      pitch: tilted ? 0 : VIEW_3D_PITCH,
       // buildings only exist from z14: zoom in when tilting from far out — unless the
       // terrain layer is on, where a tilted overview of the hills is the point
       ...(!tilted && map.getZoom() < 15 && !layers.terrain ? { zoom: 16 } : {}),

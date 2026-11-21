@@ -182,6 +182,14 @@ function forSatellite(layer: LayerSpecification): LayerSpecification | undefined
 }
 
 /**
+ * MapLibre's style diff ignores a missing `minzoom`, so going back from the lite style would
+ * keep its zoom limits: the normal style has to state them.
+ */
+function explicitZoomRange(layer: LayerSpecification): LayerSpecification {
+  return layer.id.startsWith("landuse") ? { ...layer, minzoom: layer.minzoom ?? 0 } : layer;
+}
+
+/**
  * Measured on software WebGL: polygons are the bottleneck. Their antialiased outlines and the
  * many small land-use areas of zoomed-out tiles took the map from about 10 to 30 frames/s.
  */
@@ -225,7 +233,7 @@ export function buildStyle(options: StyleOptions): StyleSpecification {
     ground.push(imageryLayer());
     baseLayers = baseLayers.flatMap((l) => forSatellite(l) ?? []);
   }
-  if (lite) baseLayers = baseLayers.map(lighten);
+  baseLayers = baseLayers.map(lite ? lighten : explicitZoomRange);
   const dem = (): SourceSpecification => ({
     type: "raster-dem",
     url: `pmtiles://${origin}/tiles/terrain.pmtiles`,
@@ -250,11 +258,14 @@ export function buildStyle(options: StyleOptions): StyleSpecification {
     glyphs: `${origin}/map-assets/fonts/{fontstack}/{range}.pbf`,
     sprite: `${origin}/map-assets/sprites/v4/${flavorDark ? "dark" : "light"}`,
     sources,
-    layers: withBuildings3d(
-      insertAfter(baseLayers, LAST_GROUND_LAYER, ground),
-      flavorDark && !satellite,
-      satellite,
-    ),
+    // extruded buildings halve the frame rate on the CPU; the lite map stays flat there
+    layers: lite
+      ? insertAfter(baseLayers, LAST_GROUND_LAYER, ground)
+      : withBuildings3d(
+          insertAfter(baseLayers, LAST_GROUND_LAYER, ground),
+          flavorDark && !satellite,
+          satellite,
+        ),
   };
   if (terrain3d) style.terrain = { source: TERRAIN_SOURCE, exaggeration: 1.3 };
   return style;

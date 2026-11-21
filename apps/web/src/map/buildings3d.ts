@@ -12,8 +12,7 @@ type Ring = Point[];
  * them geometrically in the loaded tiles and mark them with feature-state `hasParts`, which
  * the extrusion layer draws flat.
  */
-export function hideOutlinesWithParts(map: MapLibreMap): void {
-  if (map.getLayoutProperty(BUILDINGS_3D_LAYER, "visibility") !== "visible") return;
+function hideOutlinesWithParts(map: MapLibreMap): void {
   const features = map.querySourceFeatures(BASEMAP_SOURCE, { sourceLayer: "buildings" });
   const parts: Point[] = [];
   const outlines: GeoJSONFeature[] = [];
@@ -33,6 +32,31 @@ export function hideOutlinesWithParts(map: MapLibreMap): void {
     const target = { source: BASEMAP_SOURCE, sourceLayer: "buildings", id: outline.id };
     if (!map.getFeatureState(target).hasParts) map.setFeatureState(target, { hasParts: true });
   }
+}
+
+/**
+ * Runs the matching when the map is at rest and new building tiles have arrived. Scanning all
+ * loaded buildings takes tens of milliseconds, so it never runs during a movement.
+ */
+export function trackBuildingParts(map: MapLibreMap): void {
+  let stale = true;
+  let scheduled = false;
+  const idleSoon = window.requestIdleCallback ?? ((run: () => void) => setTimeout(run, 0));
+  const scan = () => {
+    scheduled = false;
+    if (!stale || map.isMoving() || !map.getLayer(BUILDINGS_3D_LAYER)) return;
+    if (map.getLayoutProperty(BUILDINGS_3D_LAYER, "visibility") !== "visible") return;
+    stale = false;
+    hideOutlinesWithParts(map);
+  };
+  map.on("sourcedata", (event) => {
+    if (event.sourceId === BASEMAP_SOURCE && event.tile) stale = true;
+  });
+  map.on("idle", () => {
+    if (!stale || scheduled) return;
+    scheduled = true;
+    idleSoon(scan);
+  });
 }
 
 /** About 150–220 m here: most buildings touch one or two cells. */

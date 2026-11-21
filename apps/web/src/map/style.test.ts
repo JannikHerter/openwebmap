@@ -109,6 +109,15 @@ describe("lite style for software WebGL", () => {
     expect(fills(false).some((l) => l.paint?.["fill-antialias"] === false)).toBe(false);
   });
 
+  it("has no extruded buildings, and the normal style states land-use zooms for the style diff", () => {
+    expect(buildStyle({ ...options, lite: true }).layers.map((l) => l.id)).not.toContain(
+      BUILDINGS_3D_LAYER,
+    );
+    const landuse = buildStyle(options).layers.filter((l) => l.id.startsWith("landuse"));
+    expect(landuse.length).toBeGreaterThan(0);
+    expect(landuse.every((l) => l.minzoom !== undefined)).toBe(true);
+  });
+
   it("shows land use from zoom 11, forests and parks from 10, water at every zoom", () => {
     const layers = buildStyle({ ...options, lite: true }).layers;
     const landuse = layers.filter((l) => l.type === "fill" && l.id.startsWith("landuse"));

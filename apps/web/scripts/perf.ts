@@ -48,7 +48,7 @@ const SCENARIOS: Scenario[] = [
   },
   {
     name: "3D z16",
-    view: { center: [6.9583, 50.9413], zoom: 16, pitch: 60, bearing: 20 },
+    view: { center: [6.9583, 50.9413], zoom: 16, pitch: 61, bearing: 20 },
     radiusDeg: 0.004,
     ms: 6000,
   },

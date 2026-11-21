@@ -6,7 +6,7 @@ import "maplibre-gl/dist/maplibre-gl.css";
 import workerUrl from "maplibre-gl/dist/maplibre-gl-worker.mjs?url";
 import { createContext, type ReactNode, useContext, useEffect, useRef, useState } from "react";
 import { REGION_BOUNDS } from "../config.ts";
-import { hideOutlinesWithParts } from "./buildings3d.ts";
+import { trackBuildingParts } from "./buildings3d.ts";
 import { loadContours } from "./contours.ts";
 import { readMapLayers, useMapLayers } from "./layers.ts";
 import { pmtilesProtocol } from "./pmtiles.ts";
@@ -123,16 +123,23 @@ function MapStyle({ map }: { map: MapLibreMap }) {
     });
   }, [map, dark, layers.base, layers.terrain, layers.contours, tilted, contoursUrl, lite]);
 
-  // from the settings: the initial value is already set when the map is created
+  // Lite resolution, kept up to date with the window size and the setting.
   useEffect(() => {
-    const container = map.getContainer();
-    const ratio = lite
-      ? litePixelRatio(container.clientWidth, container.clientHeight, window.devicePixelRatio)
-      : undefined;
-    const wanted = ratio ?? window.devicePixelRatio;
-    if (map.getPixelRatio() !== wanted)
-      // MapLibre follows the screen again when the override is cleared
-      map.setPixelRatio((ratio ?? null) as number);
+    const apply = () => {
+      const container = map.getContainer();
+      const ratio = lite
+        ? litePixelRatio(container.clientWidth, container.clientHeight, window.devicePixelRatio)
+        : undefined;
+      // setPixelRatio fires "resize" again: this comparison ends that loop
+      if (map.getPixelRatio() !== (ratio ?? window.devicePixelRatio))
+        // MapLibre follows the screen again when the override is cleared
+        map.setPixelRatio((ratio ?? null) as number);
+    };
+    apply();
+    map.on("resize", apply);
+    return () => {
+      map.off("resize", apply);
+    };
   }, [map, lite]);
 
   return null;
@@ -229,7 +236,7 @@ export function MapView({ children }: { children?: ReactNode }) {
     instance.on("pitch", onPitch);
     // the style swap (light/dark) recreates the layer hidden
     instance.on("styledata", onPitch);
-    instance.on("idle", () => hideOutlinesWithParts(instance));
+    trackBuildingParts(instance);
     // debugging/e2e aid in development only
     if (import.meta.env.DEV) (window as unknown as { __owmMap?: MapLibreMap }).__owmMap = instance;
 
