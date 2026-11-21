@@ -1,6 +1,9 @@
-import { decodePolyline6, type LngLat } from "../lib/geo.ts";
+import type { TrafficEvent } from "@openwebmap/shared";
+import { bboxOf, bearingDeg, decodePolyline6, type LngLat } from "../lib/geo.ts";
 import { locale } from "../lib/i18n.ts";
 import type { TransitTime } from "../state.tsx";
+import { fetchEvents } from "../traffic/api.ts";
+import { eventOnRoute } from "../traffic/useRouteIncidents.ts";
 
 /** Modes Valhalla routes (street network). */
 export type StreetMode = "auto" | "bicycle" | "pedestrian";
@@ -22,6 +25,8 @@ export interface RouteOptions {
   truckWeightT: number;
   bikeType: BikeType;
   wheelchair: boolean;
+  /** On a trip planned ahead: route around closures scheduled for that time. */
+  avoidPlanned: boolean;
 }
 
 export const DEFAULT_ROUTE_OPTIONS: RouteOptions = {
@@ -33,6 +38,7 @@ export const DEFAULT_ROUTE_OPTIONS: RouteOptions = {
   truckWeightT: 18,
   bikeType: "city",
   wheelchair: false,
+  avoidPlanned: false,
 };
 
 /** Exit sign of a maneuver ("Exit 16 · A 3 · Oberhausen / Frankfurt"). */
@@ -318,6 +324,10 @@ function clamp(value: number, min: number, max: number): number {
   return Number.isFinite(value) ? Math.min(max, Math.max(min, value)) : min;
 }
 
+const MAX_TRACK_POINTS = 1500;
+/** Valhalla's default limit is 50; a planned trip rarely meets more than a few closures. */
+const MAX_EXCLUDED = 20;
+
 /**
  * Valhalla reads `date_time` as local time at the start of the route. All countries we
  * cover share one time zone, whatever zone the browser is in.
@@ -350,6 +360,7 @@ async function request(
   alternates: number,
   signal?: AbortSignal,
   when?: TransitTime,
+  exclude: ExcludedSpot[] = [],
 ): Promise<ValhallaResponse> {
   const body = {
     locations: waypoints.map(([lon, lat], i) => ({
@@ -360,6 +371,7 @@ async function request(
     costing: costingFor(mode, options),
     costing_options: costingOptions(mode, options, live),
     directions_options: { units: "kilometers", language: locale },
+    ...(exclude.length ? { exclude_locations: exclude } : {}),
     // Only supported for routes without intermediate stops
     ...(waypoints.length === 2 && alternates > 0 ? { alternates } : {}),
     ...(mode === "auto" ? { date_time: dateTime(when) } : {}),
@@ -386,6 +398,98 @@ async function request(
   return data;
 }
 
+/** Roads along an imported track (map matching). Long tracks are thinned for the request. */
+export async function fetchTrackRoute(
+  track: LngLat[],
+  mode: StreetMode,
+  options: RouteOptions,
+  signal?: AbortSignal,
+): Promise<Route> {
+  const step = Math.max(1, Math.ceil(track.length / MAX_TRACK_POINTS));
+  const shape = track.filter((_, i) => i % step === 0 || i === track.length - 1);
+  const res = await fetch("/api/route/trace_route", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({
+      shape: shape.map(([lon, lat]) => ({ lon, lat })),
+      costing: costingFor(mode, options),
+      costing_options: costingOptions(mode, options, false),
+      shape_match: "map_snap",
+      directions_options: { units: "kilometers", language: locale },
+    }),
+    ...(signal ? { signal } : {}),
+  });
+  const data = (await res.json().catch(() => ({}))) as ValhallaResponse;
+  if (!res.ok || !data.trip) {
+    throw new RoutingError(data.error ?? `track: HTTP ${res.status}`, res.status === 400);
+  }
+  return toRoute(data.trip, "track", costingFor(mode, options));
+}
+
+interface ExcludedSpot {
+  lon: number;
+  lat: number;
+  /** Only this driving direction (a closure often leaves the other carriageway open). */
+  heading?: number;
+  heading_tolerance?: number;
+}
+
+/** A spot in the middle of a scheduled closure, for Valhalla's `exclude_locations`. */
+export function closureSpot(event: Pick<TrafficEvent, "geometry">): ExcludedSpot | undefined {
+  if (event.geometry.type === "Point") {
+    const [lon, lat] = event.geometry.coordinates;
+    return { lon, lat };
+  }
+  const line = event.geometry.coordinates;
+  const middle = Math.floor((line.length - 1) / 2);
+  const a = line[middle];
+  const b = line[middle + 1];
+  if (!a) return undefined;
+  const [lon, lat] = a;
+  if (!b) return { lon, lat };
+  return { lon, lat, heading: Math.round(bearingDeg(a, b)), heading_tolerance: 45 };
+}
+
+/**
+ * Closures scheduled at the trip's time that the normal route would run into. The new route
+ * can meet others, so this looks a few times.
+ */
+async function closuresToAvoid(
+  waypoints: LngLat[],
+  mode: StreetMode,
+  options: RouteOptions,
+  time: number,
+  when: TransitTime | undefined,
+  signal?: AbortSignal,
+): Promise<ExcludedSpot[]> {
+  const spots = new Map<string, ExcludedSpot>();
+  for (let round = 0; round < 3 && spots.size < MAX_EXCLUDED; round++) {
+    const data = await request(waypoints, mode, options, false, 0, signal, when, [
+      ...spots.values(),
+    ]).catch(() => undefined);
+    if (!data?.trip) break;
+    const shape = toRoute(data.trip, "probe", costingFor(mode, options)).shape;
+    const [w, s, e, n] = bboxOf(shape);
+    const events = await fetchEvents(
+      [w - 0.01, s - 0.01, e + 0.01, n + 0.01],
+      signal,
+      undefined,
+      time,
+    ).catch(() => undefined);
+    let added = 0;
+    for (const f of events?.features ?? []) {
+      if (f.properties.kind !== "closure" || spots.has(String(f.properties.id))) continue;
+      if (!eventOnRoute({ geometry: f.geometry }, shape)) continue;
+      const spot = closureSpot({ geometry: f.geometry });
+      if (!spot) continue;
+      spots.set(String(f.properties.id), spot);
+      added += 1;
+    }
+    if (!added) break;
+  }
+  return [...spots.values()].slice(0, MAX_EXCLUDED);
+}
+
 export async function fetchRoutes(
   waypoints: LngLat[],
   mode: StreetMode,
@@ -396,8 +500,12 @@ export async function fetchRoutes(
   // today's jams and closures say nothing about a later trip
   const plannedTime = mode === "auto" ? when?.time : undefined;
   const planned = plannedTime !== undefined;
+  const exclude =
+    plannedTime !== undefined && options.avoidPlanned
+      ? await closuresToAvoid(waypoints, mode, options, plannedTime, when, signal)
+      : [];
   const [live, baseline] = await Promise.all([
-    request(waypoints, mode, options, !planned, 2, signal, when),
+    request(waypoints, mode, options, !planned, exclude.length ? 0 : 2, signal, when, exclude),
     mode === "auto" && !planned
       ? request(waypoints, mode, options, false, 0, signal).catch(() => undefined)
       : Promise.resolve(undefined),

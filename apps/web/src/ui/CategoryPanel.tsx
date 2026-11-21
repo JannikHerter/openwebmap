@@ -1,6 +1,7 @@
 import type { GeoJSONSource, MapLayerMouseEvent, Map as MapLibreMap } from "maplibre-gl";
 import { useEffect, useMemo, useState } from "react";
 import { availability, fetchCharging, nearestLocation } from "../charging/charging.ts";
+import { type ChargerFilter, matchesCharger } from "../charging/filters.ts";
 import { formatDistance, formatTime } from "../lib/format.ts";
 import { distanceM, type LngLat } from "../lib/geo.ts";
 import { t } from "../lib/i18n.ts";
@@ -115,6 +116,13 @@ function OpenLine({ state }: { state: OpenState | undefined }) {
   );
 }
 
+const CHARGER_FILTERS: Array<{ id: ChargerFilter; label: string }> = [
+  { id: "type2", label: "Type 2" },
+  { id: "ccs", label: "CCS" },
+  { id: "chademo", label: "CHAdeMO" },
+  { id: "fast", label: "chargerFast" },
+];
+
 /**
  * "Restaurants and cafés nearby": places of the selected categories around the selected
  * place (or the map centre), with opening status and cuisine, nearest first. Several
@@ -132,6 +140,7 @@ export function CategoryPanel() {
   const [openOnly, setOpenOnly] = useState(false);
   const [moved, setMoved] = useState(false);
   const [hovered, setHovered] = useState<string | undefined>();
+  const [chargerFilters, setChargerFilters] = useState<ReadonlySet<ChargerFilter>>(new Set());
 
   // search centre: the anchor, or the map centre when opened from the home screen
   useEffect(() => {
@@ -203,8 +212,13 @@ export function CategoryPanel() {
   }, [center, defs]);
 
   const visible = useMemo(
-    () => (openOnly ? results.filter((p) => openStates.get(p.id)?.state === "open") : results),
-    [results, openOnly, openStates],
+    () =>
+      results.filter(
+        (p) =>
+          (!openOnly || openStates.get(p.id)?.state === "open") &&
+          (p.def.id !== "charging" || matchesCharger(p.tags, chargerFilters)),
+      ),
+    [results, openOnly, openStates, chargerFilters],
   );
   const charging = useChargingAvailability(visible);
 
@@ -294,6 +308,28 @@ export function CategoryPanel() {
           </button>
         }
       />
+      {categories.includes("charging") ? (
+        <fieldset className="charger-filters">
+          <legend>{t("chargerFilters")}</legend>
+          {CHARGER_FILTERS.map(({ id, label }) => (
+            <button
+              key={id}
+              type="button"
+              className={`chip-button${chargerFilters.has(id) ? " active" : ""}`}
+              aria-pressed={chargerFilters.has(id)}
+              onClick={() =>
+                setChargerFilters((prev) => {
+                  const next = new Set(prev);
+                  if (!next.delete(id)) next.add(id);
+                  return next;
+                })
+              }
+            >
+              {label === "chargerFast" ? t("chargerFast") : label}
+            </button>
+          ))}
+        </fieldset>
+      ) : null}
       {moved && !anchor ? (
         <button
           type="button"

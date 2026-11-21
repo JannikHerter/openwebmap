@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { climb, pickVia, valhallaDateTime } from "./valhalla.ts";
+import { climb, closureSpot, pickVia, valhallaDateTime } from "./valhalla.ts";
 
 describe("pickVia", () => {
   it("names the roads that carry most of the route, as refs", () => {
@@ -64,5 +64,28 @@ describe("valhallaDateTime", () => {
   });
   it("writes midnight as 00:00 and rolls over the date", () => {
     expect(valhallaDateTime(Date.parse("2026-12-31T23:00:00Z"))).toBe("2027-01-01T00:00");
+  });
+});
+
+describe("closureSpot", () => {
+  it("takes the middle of a closed stretch with its driving direction", () => {
+    const spot = closureSpot({
+      geometry: {
+        type: "LineString",
+        coordinates: [
+          [7, 51],
+          [7.001, 51],
+          [7.002, 51],
+          [7.003, 51],
+        ],
+      },
+    });
+    expect(spot).toMatchObject({ lon: 7.001, lat: 51, heading: 90, heading_tolerance: 45 });
+  });
+  it("uses a point as it is, for both directions", () => {
+    expect(closureSpot({ geometry: { type: "Point", coordinates: [7, 51] } })).toEqual({
+      lon: 7,
+      lat: 51,
+    });
   });
 });

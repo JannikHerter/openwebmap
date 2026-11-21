@@ -504,6 +504,85 @@ test("street photos: says so when there are none", async ({ page }) => {
   );
 });
 
+test("trip tools: a round trip from the start", async ({ page }) => {
+  await page.goto(`/?dir=6.9603,50.9375;&names=K%C3%B6ln|&mode=bicycle`);
+  await page.getByText("Trip tools").click();
+  await page.getByRole("button", { name: "Plan a loop" }).click();
+  await expect(page.locator(".route-option").first()).toBeVisible({ timeout: 25_000 });
+  await expect.poll(() => new URL(page.url()).searchParams.get("dir")?.split(";").length).toBe(5);
+  const dir = new URL(page.url()).searchParams.get("dir")?.split(";") ?? [];
+  expect(dir[0]).toBe(dir[4]);
+  await expect(page.getByRole("button", { name: "Try another" })).toBeVisible();
+});
+
+test("trip tools: a meeting point with travel times for both people", async ({ page }) => {
+  await page.goto(COLOGNE_DUESSELDORF);
+  await expect(page.locator(".route-option").first()).toBeVisible({ timeout: 25_000 });
+  await page.getByText("Trip tools").click();
+  await page.getByRole("button", { name: "Find a fair place to meet" }).click();
+  const first = page.locator(".meeting-list li").first();
+  await expect(first).toBeVisible({ timeout: 25_000 });
+  await expect(first).toContainText("Cologne:");
+  await expect(first).toContainText("Düsseldorf:");
+});
+
+test("trip tools: follows a GPX track along the roads", async ({ page }) => {
+  await page.goto("/?dir=;&mode=bicycle");
+  await page.getByText("Trip tools").click();
+  const gpx = `<gpx><trk><trkseg>${[
+    [50.9375, 6.9603],
+    [50.9389, 6.9587],
+    [50.9402, 6.9571],
+    [50.9413, 6.9583],
+  ]
+    .map(([lat, lon]) => `<trkpt lat="${lat}" lon="${lon}"/>`)
+    .join("")}</trkseg></trk></gpx>`;
+  const traced = page.waitForResponse((r) => r.url().endsWith("/api/route/trace_route"));
+  await page
+    .locator('.trip-tools input[type="file"]')
+    .setInputFiles({ name: "walk.gpx", mimeType: "application/gpx+xml", buffer: Buffer.from(gpx) });
+  expect((await traced).status()).toBe(200);
+  await expect(page.locator(".route-option").first()).toBeVisible({ timeout: 20_000 });
+  await expect(page.getByText("Following your GPX track.")).toBeVisible();
+  await page.getByRole("button", { name: "Stop", exact: true }).click();
+  await expect(page.getByText("Following your GPX track.")).toBeHidden();
+});
+
+test("charging list filters by plug", async ({ page }) => {
+  const station = (id: number, name: string, extra: Record<string, string>) => ({
+    type: "Feature",
+    geometry: { type: "Point", coordinates: [6.958 + id / 10_000, 50.941] },
+    properties: {
+      osm_type: "N",
+      osm_id: id,
+      osm_key: "amenity",
+      osm_value: "charging_station",
+      name,
+      extra,
+    },
+  });
+  await page.route("**/api/search/reverse?*", (route) =>
+    route.fulfill({
+      json: {
+        type: "FeatureCollection",
+        features: [
+          station(1, "Fast CCS", {
+            "socket:type2_combo": "2",
+            "socket:type2_combo:output": "150 kW",
+          }),
+          station(2, "Slow AC", { "socket:type2": "2", "socket:type2:output": "11 kW" }),
+        ],
+      },
+    }),
+  );
+  await page.goto("/#map=15/50.941/6.958");
+  await page.getByRole("button", { name: "Charging", exact: true }).first().click();
+  await expect(page.locator(".place-list")).toContainText("Slow AC", { timeout: 15_000 });
+  await page.getByRole("button", { name: "CCS", exact: true }).click();
+  await expect(page.locator(".place-list")).toContainText("Fast CCS");
+  await expect(page.locator(".place-list")).not.toContainText("Slow AC");
+});
+
 /** First coordinate of a Valhalla polyline6 shape. */
 function firstPoint(shape: string): [number, number] {
   let index = 0;

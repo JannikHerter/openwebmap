@@ -1,12 +1,20 @@
 import { useEffect } from "react";
 import type { LngLat } from "../lib/geo.ts";
-import { storeRouteOptions, type TransitTime, useAppState, useDispatch } from "../state.tsx";
+import {
+  activeTrack,
+  storeRouteOptions,
+  type TransitTime,
+  useAppState,
+  useDispatch,
+} from "../state.tsx";
 import { planTransit, TransitError } from "../transit/motis.ts";
-import { fetchRoutes, type RouteOptions, RoutingError } from "./valhalla.ts";
+import { fetchRoutes, fetchTrackRoute, type RouteOptions, RoutingError } from "./valhalla.ts";
 
 /** Fetches routes whenever waypoints, mode or options change. Renders nothing. */
 export function RouteController() {
-  const { waypoints, mode, options, view, transitTime } = useAppState();
+  const state = useAppState();
+  const { waypoints, mode, options, view, transitTime } = state;
+  const track = mode === "transit" ? undefined : activeTrack(state);
   const dispatch = useDispatch();
   const active = view === "directions" || view === "navigating";
   const points = waypoints.filter((w) => w !== null).map((w) => w.lngLat);
@@ -59,13 +67,17 @@ export function RouteController() {
           }),
         )
         .catch(failed);
+    } else if (track) {
+      fetchTrackRoute(track, m, opts, controller.signal)
+        .then((route) => dispatch({ type: "routesLoaded", routes: [route] }))
+        .catch(failed);
     } else {
       fetchRoutes(pts, m, opts, controller.signal, when ?? undefined)
         .then((routes) => dispatch({ type: "routesLoaded", routes }))
         .catch(failed);
     }
     return () => controller.abort();
-  }, [active, complete, key, dispatch]);
+  }, [active, complete, key, track, dispatch]);
 
   return null;
 }

@@ -2044,6 +2044,60 @@ h3 {
   display: none;
 }
 
+.trip-tools .trip-tool {
+  padding: 8px 0 4px;
+}
+
+.trip-tools h3 {
+  margin: 0 0 6px;
+  font-size: 0.9em;
+  font-weight: 600;
+}
+
+.trip-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.trip-row select {
+  padding: 6px 8px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg-elevated);
+  color: var(--fg);
+}
+
+.meeting-list {
+  list-style: none;
+  margin: 8px 0 0;
+  padding: 0;
+}
+
+.planned-avoid {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 6px 0;
+  font-size: 0.92em;
+}
+
+.charger-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 8px 0 0;
+  padding: 0;
+  border: 0;
+}
+
+.charger-filters legend {
+  padding: 0 0 4px;
+  font-size: 0.82em;
+  color: var(--fg-muted);
+}
+
 .street-dialog {
   border: none;
   border-radius: var(--radius);

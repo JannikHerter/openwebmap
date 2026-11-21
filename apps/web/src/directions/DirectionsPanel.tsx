@@ -10,6 +10,7 @@ import { type TransitTime, useAppState, useDispatch } from "../state.tsx";
 import { useRouteIncidents } from "../traffic/useRouteIncidents.ts";
 import { planTransit } from "../transit/motis.ts";
 import { TransitResults, TransitTimeForm } from "../transit/TransitPanel.tsx";
+import { TripTools } from "../trip/TripTools.tsx";
 import { Icon } from "../ui/Icon.tsx";
 import { samplesAlong, WeatherWarnings } from "../weather/WeatherWarnings.tsx";
 import { AlongRoute } from "./AlongRoute.tsx";
@@ -254,10 +255,24 @@ function useModeDurations(
 }
 
 /** For a trip planned ahead: no live traffic, but the roadworks scheduled for that time. */
-function PlannedWorks({ events }: { events: TrafficEvent[] }) {
+function PlannedWorks({ events, options }: { events: TrafficEvent[]; options: RouteOptions }) {
+  const dispatch = useDispatch();
+  const closures = events.some((e) => e.kind === "closure");
   return (
     <>
       <p className="hint">{t("plannedTimeHint")}</p>
+      {closures || options.avoidPlanned ? (
+        <label className="planned-avoid">
+          <input
+            type="checkbox"
+            checked={options.avoidPlanned}
+            onChange={(e) =>
+              dispatch({ type: "setOptions", options: { avoidPlanned: e.target.checked } })
+            }
+          />
+          {t("avoidPlanned")}
+        </label>
+      ) : null}
       {events.length ? (
         <details className="route-incidents planned-works">
           <summary>
@@ -401,6 +416,7 @@ export function DirectionsPanel() {
 
       {mode === "transit" || mode === "auto" ? <TransitTimeForm /> : null}
       {mode !== "transit" ? <RouteOptionsForm mode={mode} options={options} /> : null}
+      {mode !== "transit" ? <TripTools mode={mode} options={options} /> : null}
 
       {routeStatus === "loading" ? <p className="status">{t("routing")}</p> : null}
       {routeStatus === "no-route" ? <p className="status error">{t("noRoute")}</p> : null}
@@ -502,7 +518,9 @@ export function DirectionsPanel() {
               </ul>
             </details>
           ) : null}
-          {route.departAt !== undefined ? <PlannedWorks events={planned} /> : null}
+          {route.departAt !== undefined ? (
+            <PlannedWorks events={planned} options={options} />
+          ) : null}
           <ElevationChart route={route} />
           <RoadBreakdownChart route={route} />
           <AlongRoute route={route} />

@@ -5,6 +5,7 @@ import {
   type RouteOptions,
   type TravelMode,
 } from "./directions/valhalla.ts";
+import type { LngLat } from "./lib/geo.ts";
 import { readStored, writeStored } from "./lib/storage.ts";
 import type { Place } from "./search/photon.ts";
 import type { TransitItinerary } from "./transit/motis.ts";
@@ -51,6 +52,8 @@ export interface AppState {
   transitCursors?: { earlier?: string | undefined; later?: string | undefined };
   /** Departure / arrival time for public transport (undefined time = now). */
   transitTime: TransitTime;
+  /** Imported GPX track to follow; see `activeTrack`. */
+  track?: LngLat[];
   selectedRoute: number;
   routeStatus: RouteStatus;
   /** Index of the waypoint the next map click will set. */
@@ -93,6 +96,9 @@ export type Action =
   | { type: "swapWaypoints" }
   /** Replace all waypoints at once (e.g. after optimising the stop order). */
   | { type: "setWaypoints"; waypoints: Array<Place | null> }
+  /** Follow an imported GPX track between its two ends instead of routing freely. */
+  | { type: "setTrack"; track: LngLat[]; waypoints: Place[] }
+  | { type: "clearTrack" }
   | { type: "showReach"; place: Place }
   | { type: "startMeasure"; at: [number, number] }
   | { type: "measureAdd"; at: [number, number] }
@@ -142,6 +148,17 @@ export const initialState: AppState = {
   routeStatus: "idle",
   trafficVisible: true,
 };
+
+/** The GPX track, as long as the trip still runs between its two ends. */
+export function activeTrack(state: AppState): LngLat[] | undefined {
+  const { track, waypoints } = state;
+  if (!track || waypoints.length !== 2) return undefined;
+  const same = (a: LngLat | undefined, b: LngLat | undefined) =>
+    !!a && !!b && a[0] === b[0] && a[1] === b[1];
+  return same(waypoints[0]?.lngLat, track[0]) && same(waypoints[1]?.lngLat, track[track.length - 1])
+    ? track
+    : undefined;
+}
 
 function clearRoutes(state: AppState): AppState {
   const { transitCursors: _cursors, ...rest } = state;
@@ -211,6 +228,17 @@ export function reducer(state: AppState, action: Action): AppState {
       return { ...clearRoutes(state), waypoints: [...state.waypoints].reverse() };
     case "setWaypoints":
       return { ...clearRoutes(state), waypoints: action.waypoints };
+    case "setTrack":
+      return {
+        ...clearRoutes(state),
+        view: "directions",
+        waypoints: action.waypoints,
+        track: action.track,
+      };
+    case "clearTrack": {
+      const { track: _track, ...rest } = state;
+      return clearRoutes(rest);
+    }
     case "showReach":
       return { ...state, view: "reach", place: action.place };
     case "setReachMinutes":

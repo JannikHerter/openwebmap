@@ -1,4 +1,5 @@
 import type { Place } from "../search/photon.ts";
+import type { LngLat } from "./geo.ts";
 
 /**
  * Export/import of saved places. There are no accounts, so files are how people back up
@@ -173,6 +174,18 @@ export function parsePlaces(text: string): Place[] {
 }
 
 /** Adds imported places to the saved ones, skipping duplicates (same id). */
+/** Points of the tracks and routes in a GPX file, in order. */
+export function parseTrack(text: string): LngLat[] {
+  const points: LngLat[] = [];
+  for (const m of text.matchAll(/<(?:trkpt|rtept)\b([^>]*)>?/gi)) {
+    const attrs = m[1] ?? "";
+    const lat = Number(/\blat\s*=\s*["']([^"']+)["']/i.exec(attrs)?.[1]);
+    const lon = Number(/\blon\s*=\s*["']([^"']+)["']/i.exec(attrs)?.[1]);
+    if (validLngLat(lon, lat)) points.push([lon, lat]);
+  }
+  return points;
+}
+
 export function mergePlaces(saved: Place[], imported: Place[]): Place[] {
   const ids = new Set(saved.map((p) => p.id));
   const added = imported.filter((p) => {
