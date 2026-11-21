@@ -1266,14 +1266,21 @@ h3 {
   color: var(--fg-muted);
 }
 
-/* source note of the aerial photos in view (bottom centre, above the attribution) */
+/* the scale sits beside the side panel and above the attribution, which can get wide */
+@media (min-width: 768px) {
+  .maplibregl-ctrl-bottom-left {
+    left: calc(var(--panel-width) + 12px);
+    bottom: 26px;
+  }
+}
+
+/* source note of the aerial photos in view (above the attribution, left of the controls) */
 .imagery-credit {
   position: absolute;
   z-index: 1;
-  left: 50%;
-  bottom: 6px;
-  max-width: min(60vw, 720px);
-  transform: translateX(-50%);
+  right: 64px;
+  bottom: 36px;
+  max-width: calc(100vw - var(--panel-width) - 200px);
   padding: 2px 8px;
   border-radius: 6px;
   overflow: hidden;
@@ -1796,7 +1803,6 @@ h3 {
     right: 64px;
     bottom: calc(max(var(--sheet-h, 0px), 34px) + 4px);
     max-width: none;
-    transform: none;
     white-space: normal;
   }
 

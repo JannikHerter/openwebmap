@@ -65,6 +65,68 @@ test("satellite layer loads aerial imagery tiles for Amsterdam and Köln", async
   await expect(page.locator(".imagery-credit")).toContainText("Land NRW");
 });
 
+test("an aerial tile the publisher was too busy for is loaded again", async ({ page }) => {
+  const refused = new Set<string>();
+  const retried: string[] = [];
+  await page.route(imageryTile, async (route) => {
+    const url = route.request().url();
+    // every tile once: a single one might already be out of the view when its retry is due
+    if (!refused.has(url)) {
+      refused.add(url);
+      await route.fulfill({ status: 503, headers: { "retry-after": "5" }, body: "busy" });
+    } else {
+      retried.push(url);
+      await route.continue();
+    }
+  });
+  await page.goto("/#map=15/52.373/4.893");
+  await mapReady(page);
+  await openLayers(page);
+  await page.getByRole("button", { name: "Satellite", exact: true }).click();
+  await expect.poll(() => refused.size, { timeout: 15_000 }).toBeGreaterThan(0);
+  await expect.poll(() => retried.length, { timeout: 15_000 }).toBeGreaterThan(0);
+});
+
+test("the map stays usable while aerial tiles are still loading", async ({ page }) => {
+  await page.goto("/#map=15/52.373/4.893");
+  await mapReady(page);
+  await openLayers(page);
+  await page.getByRole("button", { name: "Satellite", exact: true }).click();
+  await expect.poll(() => hasLayer(page, "owm-imagery")).toBe(true);
+  // a publisher that doesn't answer at all during the next page load
+  let release = () => {};
+  const held = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await page.route(imageryTile, async (route) => {
+    await held;
+    await route.abort().catch(() => {});
+  });
+  try {
+    await page.reload();
+    await expect(page.locator(".imagery-credit")).toContainText("PDOK", { timeout: 10_000 });
+    await openLayers(page);
+    await page.getByRole("button", { name: "Map", exact: true }).click();
+    await expect.poll(() => hasLayer(page, "owm-imagery")).toBe(false);
+  } finally {
+    release();
+  }
+});
+
+test("phones start with the attribution collapsed, the (i) button opens it", async ({
+  page,
+  isMobile,
+}) => {
+  test.skip(!isMobile, "mobile layout only");
+  await page.goto("/#map=12/47.47/11.06");
+  await mapReady(page);
+  const attribution = page.locator(".maplibregl-ctrl-attrib");
+  await expect(attribution).toHaveClass(/maplibregl-compact/);
+  await expect(attribution).not.toHaveClass(/maplibregl-compact-show/);
+  await attribution.locator("summary").click();
+  await expect(attribution).toHaveClass(/maplibregl-compact-show/);
+});
+
 test("terrain hillshade and contour lines appear", async ({ page }) => {
   await page.goto("/#map=12/47.47/11.06"); // Garmisch-Partenkirchen
   await mapReady(page);

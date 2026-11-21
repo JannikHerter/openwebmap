@@ -10,6 +10,7 @@ import { hideOutlinesWithParts } from "./buildings3d.ts";
 import { loadContours } from "./contours.ts";
 import { readMapLayers, useMapLayers } from "./layers.ts";
 import { pmtilesProtocol } from "./pmtiles.ts";
+import { retryBusyImagery } from "./retryImagery.ts";
 import { BUILDINGS_3D_LAYER, buildStyle, carryOverOverlays, type StyleOptions } from "./style.ts";
 
 /** Tilted = 3D: extruded buildings are only drawn when the map is pitched. */
@@ -148,6 +149,24 @@ function reserveConnections() {
   if (nav?.nextHopProtocol === "http/1.1") maplibregl.setMaxParallelImageRequests(4);
 }
 
+/**
+ * On phones start with the attribution collapsed to its (i) button: with terrain or imagery
+ * it is several lines long and would cover the map controls. MapLibre opens it as soon as the
+ * first source reports its attribution and only collapses it on the first drag.
+ */
+function collapseAttributionOnPhones(map: MapLibreMap) {
+  if (window.innerWidth >= 768) return;
+  const attribution = map.getContainer().querySelector(".maplibregl-ctrl-attrib");
+  if (!attribution) return;
+  const observer = new MutationObserver(() => {
+    if (!attribution.classList.contains("maplibregl-compact-show")) return;
+    attribution.classList.remove("maplibregl-compact-show");
+    observer.disconnect(); // from here on the (i) button is the user's
+  });
+  observer.observe(attribution, { attributes: true, attributeFilter: ["class"] });
+  map.once("remove", () => observer.disconnect());
+}
+
 export function MapView({ children }: { children?: ReactNode }) {
   const container = useRef<HTMLDivElement>(null);
   const [map, setMap] = useState<MapLibreMap | null>(null);
@@ -176,17 +195,11 @@ export function MapView({ children }: { children?: ReactNode }) {
     });
     currentInstance = instance;
     instance.addControl(new maplibregl.ScaleControl({ unit: "metric" }), "bottom-left");
-    instance.once("load", () => {
-      // On phones start with the attribution collapsed to its (i) button: with terrain or
-      // imagery it is several lines long and would cover the map controls. MapLibre itself
-      // only collapses it on the first drag.
-      if (window.innerWidth < 768)
-        instance
-          .getContainer()
-          .querySelector(".maplibregl-ctrl-attrib")
-          ?.classList.remove("maplibregl-compact-show");
-      setMap(instance);
-    });
+    // not "load": that waits for every tile in view, and one slow aerial photo publisher
+    // would keep the layer picker, traffic and routes off the map until it answers
+    instance.once("style.load", () => setMap(instance));
+    collapseAttributionOnPhones(instance);
+    retryBusyImagery(instance);
     const onPitch = () => syncBuildings3d(instance);
     instance.on("pitch", onPitch);
     // the style swap (light/dark) recreates the layer hidden
