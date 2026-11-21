@@ -138,6 +138,16 @@ export function currentView(): { center: [number, number]; zoom: number } {
   return { center: INITIAL_VIEW.center, zoom: INITIAL_VIEW.zoom };
 }
 
+/**
+ * Browsers open only six HTTP/1.1 connections per host. Slow aerial tiles would take all of
+ * them, and search, routing and traffic requests would wait behind the whole tile queue.
+ * HTTP/2 multiplexes, so the limit only applies without it.
+ */
+function reserveConnections() {
+  const [nav] = performance.getEntriesByType("navigation") as PerformanceNavigationTiming[];
+  if (nav?.nextHopProtocol === "http/1.1") maplibregl.setMaxParallelImageRequests(4);
+}
+
 export function MapView({ children }: { children?: ReactNode }) {
   const container = useRef<HTMLDivElement>(null);
   const [map, setMap] = useState<MapLibreMap | null>(null);
@@ -147,6 +157,7 @@ export function MapView({ children }: { children?: ReactNode }) {
     if (!protocolRegistered) {
       maplibregl.setWorkerUrl(workerUrl);
       maplibregl.addProtocol("pmtiles", pmtilesProtocol.tile);
+      reserveConnections();
       protocolRegistered = true;
     }
 
