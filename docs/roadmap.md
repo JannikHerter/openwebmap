@@ -20,7 +20,8 @@ Feature gap analysis and the next batches: [research/2026-11-feature-gap.md](res
 - **Traffic**: decode ALERT-C via the open Dutch VILD table (+18k NDW detector sites);
   migrate Autobahn to official DATEX II via Mobilithek; add city feeds (Cologne, Düsseldorf,
   Hamburg)
-- Route line coloured by traffic; "leave at / arrive by" with predicted speeds
+- Route line coloured by traffic; predicted speeds for trips planned ahead (depart at / arrive
+  by and scheduled roadworks are in, durations are still typical speeds)
 - Historical speed profiles from archived NDW/Autobahn data → `valhalla_add_predicted_traffic`
 - **Public transport for Belgium**: register for SNCB, De Lijn, STIB, TEC open data (owner)
 - Offline-capable PWA (service worker caching the app shell + visited tiles)
@@ -33,4 +34,4 @@ Feature gap analysis and the next batches: [research/2026-11-feature-gap.md](res
 - Mobile apps (MapLibre Native + Ferrostar)
 - More regions; distributing live speeds to multiple Valhalla replicas
 - Lane guidance, speed limits and speed cameras where legal
-- Open reviews/photos via Mangrove Reviews and Panoramax/Wikimedia Commons
+- Open reviews via Mangrove Reviews

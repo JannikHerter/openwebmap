@@ -204,6 +204,34 @@ export interface PlaceMediaResponse {
   description?: PlaceDescription;
 }
 
+// --- Street-level pictures (apps/places /v1/street) ------------------------------------
+
+export interface StreetPictureRef {
+  collection: string;
+  id: string;
+}
+
+export interface StreetPicture extends StreetPictureRef {
+  lngLat: [number, number];
+  /** Through our image proxy. */
+  url: string;
+  /** 360° picture (equirectangular). */
+  panorama: boolean;
+  takenAt?: string;
+  /** Camera heading in degrees. */
+  azimuth?: number;
+  author?: string;
+  license?: string;
+  sourceUrl: string;
+  /** Neighbours in the same photo sequence. */
+  prev?: StreetPictureRef;
+  next?: StreetPictureRef;
+}
+
+export interface StreetPictureResponse {
+  picture: StreetPicture | null;
+}
+
 // --- EV charging (apps/places /v1/charging) ---------------------------------------------
 
 /** Plug standard, simplified for display. */

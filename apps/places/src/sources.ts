@@ -205,7 +205,7 @@ function bearing(from: [number, number], to: [number, number]): number {
   return (Math.atan2(y, x) / rad + 360) % 360;
 }
 
-function distanceM(a: [number, number], b: [number, number]): number {
+export function distanceM(a: [number, number], b: [number, number]): number {
   const dx = (b[0] - a[0]) * Math.cos(((a[1] + b[1]) / 2) * rad) * 111_320;
   const dy = (b[1] - a[1]) * 110_540;
   return Math.hypot(dx, dy);

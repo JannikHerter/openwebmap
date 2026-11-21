@@ -5,6 +5,7 @@ import { t } from "../lib/i18n.ts";
 import { useStored } from "../lib/storage.ts";
 import type { Place } from "../search/photon.ts";
 import { useDispatch } from "../state.tsx";
+import { StreetViewer } from "../street/StreetViewer.tsx";
 import { Departures } from "../transit/Departures.tsx";
 import { isTransitStop } from "../transit/stops.ts";
 import { categoryIcon } from "../ui/categories.ts";
@@ -83,6 +84,7 @@ export function PlaceCard({ place }: { place: Place }) {
   }, [tags.opening_hours, place.lngLat]);
 
   const [qr, setQr] = useState(false);
+  const [streetPhotos, setStreetPhotos] = useState(false);
 
   async function share() {
     const url = shareUrl(place);
@@ -164,9 +166,20 @@ export function PlaceCard({ place }: { place: Place }) {
           <Icon name="reach" />
           <span>{t("reachable")}</span>
         </button>
+        <button type="button" className="action" onClick={() => setStreetPhotos(true)}>
+          <Icon name="camera" />
+          <span>{t("streetPhotos")}</span>
+        </button>
       </div>
 
       {qr ? <QrDialog url={shareUrl(place)} onClose={() => setQr(false)} /> : null}
+      {streetPhotos ? (
+        <StreetViewer
+          lngLat={place.lngLat}
+          name={place.name}
+          onClose={() => setStreetPhotos(false)}
+        />
+      ) : null}
 
       {isTransitStop(place) ? <Departures lngLat={place.lngLat} /> : null}
 

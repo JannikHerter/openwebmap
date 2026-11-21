@@ -21,6 +21,9 @@ An open-source, web-first alternative to Google Maps — built on OpenStreetMap,
 - **3D** — tilt the map for 3D buildings (OSM heights and building parts) and 3D relief.
 - **Map layers** — aerial photos from the official mapping agencies (8–40 cm, open data,
   served through our own cache), terrain shading and contour lines.
+- **Street photos** — open street-level pictures from Panoramax on every place card.
+- **Plan ahead** — depart at / arrive by for car and public transport, with the roadworks
+  and closures scheduled for that time.
 - **Private by design** — no account; saved places and history stay in your browser.
 
 Current coverage: 🇩🇪 Germany, 🇳🇱 the Netherlands, 🇧🇪 Belgium and 🇱🇺 Luxembourg (map, search,

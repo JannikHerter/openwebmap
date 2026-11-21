@@ -2044,6 +2044,120 @@ h3 {
   display: none;
 }
 
+.street-dialog {
+  border: none;
+  border-radius: var(--radius);
+  padding: 0;
+  width: min(960px, calc(100vw - 32px));
+  max-height: calc(100dvh - 32px);
+  overflow: hidden;
+  background: var(--bg-elevated);
+  color: var(--fg);
+  box-shadow: var(--shadow);
+}
+
+.street-dialog[open] {
+  display: flex;
+  flex-direction: column;
+}
+
+.street-dialog::backdrop {
+  background: rgb(0 0 0 / 0.6);
+}
+
+.street-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 6px 8px 6px 16px;
+}
+
+.street-header h2 {
+  margin: 0;
+  font-size: 1.05em;
+}
+
+.street-stage {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: min(62dvh, 560px);
+  background: #111;
+}
+
+.street-stage > img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+.street-pano {
+  width: 100%;
+  height: 100%;
+  overflow-x: auto;
+  overflow-y: hidden;
+  cursor: grab;
+  scrollbar-width: thin;
+}
+
+.street-pano:active {
+  cursor: grabbing;
+}
+
+.street-pano img {
+  display: block;
+  height: 100%;
+  width: auto;
+  /* wider than the stage, so there is always something to drag to */
+  min-width: 200%;
+  max-width: none;
+  object-fit: cover;
+  user-select: none;
+}
+
+.street-note {
+  margin: 0;
+  padding: 24px;
+  color: #eee;
+  text-align: center;
+}
+
+.street-stage .photo-nav:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+
+.street-footer {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 2px 12px;
+  padding: 8px 16px;
+  font-size: 0.82em;
+  color: var(--fg-muted);
+}
+
+.street-footer a {
+  color: inherit;
+}
+
+@media (max-width: 767px) {
+  .street-dialog {
+    width: 100vw;
+    max-width: 100vw;
+    height: 100dvh;
+    max-height: 100dvh;
+    border-radius: 0;
+  }
+
+  .street-stage {
+    flex: 1;
+    height: auto;
+    min-height: 0;
+  }
+}
+
 /* --- print: route summary, map picture and turn list, no controls ----------------- */
 
 @media print {

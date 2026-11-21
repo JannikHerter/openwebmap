@@ -71,7 +71,7 @@ openly · **N** = native app only.
 | Ratings & reviews | G, A, H, Mapy, CoMaps | C | Mangrove Reviews (CC BY 4.0, keypair on device, no account). Use the REST API: the TS SDK is GPL-2.0-only, incompatible with AGPL-3.0. Very sparse data |
 | Popular times / live busyness | G | D | Needs location telemetry |
 | Reservations, hotel prices, booking | G | D | Commercial partners; link OSM `reservation` / website instead |
-| Street-level imagery | G, A, Mapy | B | Panoramax via `apps/places`; `@panoramax/web-viewer` or Photo Sphere Viewer (MIT) |
+| Street-level imagery | G, A, Mapy | B | ✅ Panoramax viewer on the place card, through `apps/places`. 360° photos are shown flat (no extra dependency). Open: coverage layer on the map, true sphere view (Photo Sphere Viewer, MIT) |
 | Suggest an edit / report a problem | G, A, H, ME | A | OSM Notes API. Anonymous notes are rate-limited per browser since Dec 2025; proxying shares one IP. Needs an ADR |
 | Structured attributes, translated | OsmAPP | A | iD tagging schema fields |
 | Wikivoyage travel snippets | OsmAnd | A | Through `apps/places` (CC BY-SA) |
@@ -196,7 +196,7 @@ traffic on German city streets until we have probe data (roadmap "Later").
 5. ✅ **Low-emission zones** on the route: NDW API + OSM boundaries.
 6. ✅ **Weather warnings**: DWD. Open: radar, NINA, KNMI.
 7. ✅ **Planned roadworks**: Autobahn roadworks, NDW Melvin. Open: GIPOD.
-8. **Street-level imagery**: Panoramax viewer behind `apps/places`.
+8. ✅ **Street-level imagery**: Panoramax viewer behind `apps/places`.
 9. ✅ **Report a problem** as an OSM note (ADR 0006).
 10. **Offline region** download (tiles first).
 

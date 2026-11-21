@@ -1,4 +1,4 @@
-import type { ImagerySourcesResponse } from "@openwebmap/shared";
+import type { ImagerySourcesResponse, StreetPictureResponse } from "@openwebmap/shared";
 import { Hono } from "hono";
 import { compress } from "hono/compress";
 import type { ChargingStore } from "./charging/store.ts";
@@ -14,6 +14,7 @@ import type { TileCache } from "./imagery-cache.ts";
 import { getMedia, type MediaDeps } from "./media.ts";
 import { createOsmNote, type NoteLimiter, validateNote } from "./notes.ts";
 import { allowedSource, type ImageCache, verify } from "./proxy.ts";
+import { StreetPictures, validRef } from "./street.ts";
 import type { WarningStore } from "./weather/dwd.ts";
 
 const num = (v: string | undefined) => {
@@ -40,6 +41,8 @@ export function createApp(
   app.use("/v1/charging", compress());
   app.use("/v1/warnings", compress());
   app.use("/v1/imagery/sources", compress());
+  app.use("/v1/street/*", compress());
+  const street = new StreetPictures(deps);
 
   app.get("/health", (c) => c.json({ ok: true }));
 
@@ -123,6 +126,34 @@ export function createApp(
   });
 
   /** Signed image proxy (see proxy.ts). */
+  /** Best street-level picture within 150 m of a point. */
+  app.get("/v1/street", async (c) => {
+    const lat = num(c.req.query("lat"));
+    const lon = num(c.req.query("lon"));
+    if (lat === undefined || lon === undefined || Math.abs(lat) > 90 || Math.abs(lon) > 180)
+      return c.json({ error: "lat and lon required" }, 400);
+    try {
+      const picture = await street.near(lon, lat);
+      c.header("cache-control", "public, max-age=3600");
+      return c.json({ picture } satisfies StreetPictureResponse);
+    } catch {
+      return c.json({ error: "street pictures unavailable" }, 502);
+    }
+  });
+
+  /** One picture by id: the neighbours in its sequence. */
+  app.get("/v1/street/:collection/:id", async (c) => {
+    const { collection, id } = c.req.param();
+    if (!validRef(collection, id)) return c.json({ error: "bad id" }, 400);
+    try {
+      const picture = await street.byId({ collection, id });
+      c.header("cache-control", "public, max-age=3600");
+      return c.json({ picture } satisfies StreetPictureResponse);
+    } catch {
+      return c.json({ error: "street pictures unavailable" }, 502);
+    }
+  });
+
   app.get("/v1/image/:sig", async (c) => {
     const src = c.req.query("src") ?? "";
     if (!verify(deps.secret, src, c.req.param("sig")) || !allowedSource(src)) {

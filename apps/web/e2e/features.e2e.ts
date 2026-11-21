@@ -454,6 +454,53 @@ test("a car trip planned ahead uses that time and lists the roadworks scheduled 
   await expect(page.locator(".planned-works")).toContainText("Planned test closure");
 });
 
+test("street photos: opens the nearest picture and steps through the sequence", async ({
+  page,
+}) => {
+  const ref = (id: string) => ({ collection: "c0000000-0000-4000-8000-000000000000", id });
+  const first = ref("a0000000-0000-4000-8000-000000000001");
+  const second = ref("a0000000-0000-4000-8000-000000000002");
+  const picture = (r: typeof first, extra: object) => ({
+    ...r,
+    lngLat: [6.9583, 50.9413],
+    url: "/icon.svg",
+    panorama: false,
+    takenAt: "2025-06-01T10:00:00Z",
+    author: "Test Author",
+    license: "CC BY-SA 4.0",
+    sourceUrl: "https://example.org/pic",
+    ...extra,
+  });
+  await page.route("**/api/places/v1/street?*", (route) =>
+    route.fulfill({ json: { picture: picture(first, { next: second }) } }),
+  );
+  await page.route(`**/api/places/v1/street/${second.collection}/${second.id}`, (route) =>
+    route.fulfill({ json: { picture: picture(second, { prev: first, author: "Second Author" }) } }),
+  );
+  await page.goto("/?place=6.958300,50.941300&name=K%C3%B6lner%20Dom");
+  await page.getByRole("button", { name: "Street photos" }).click();
+  const dialog = page.getByRole("dialog", { name: "Street photos" });
+  await expect(dialog.getByRole("img", { name: "Street view: Kölner Dom" })).toBeVisible();
+  await expect(dialog).toContainText("© Test Author · CC BY-SA 4.0 · Panoramax");
+  await expect(dialog.getByRole("button", { name: "Previous photo" })).toBeDisabled();
+  await dialog.getByRole("button", { name: "Next photo" }).click();
+  await expect(dialog).toContainText("Second Author");
+  await expect(dialog.getByRole("button", { name: "Next photo" })).toBeDisabled();
+  await dialog.getByRole("button", { name: "Close" }).click();
+  await expect(dialog).toBeHidden();
+});
+
+test("street photos: says so when there are none", async ({ page }) => {
+  await page.route("**/api/places/v1/street?*", (route) =>
+    route.fulfill({ json: { picture: null } }),
+  );
+  await page.goto("/?place=6.958300,50.941300&name=K%C3%B6lner%20Dom");
+  await page.getByRole("button", { name: "Street photos" }).click();
+  await expect(page.getByRole("dialog", { name: "Street photos" })).toContainText(
+    "No street photos near this place yet.",
+  );
+});
+
 /** First coordinate of a Valhalla polyline6 shape. */
 function firstPoint(shape: string): [number, number] {
   let index = 0;
