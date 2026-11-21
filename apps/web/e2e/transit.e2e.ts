@@ -21,6 +21,7 @@ function planRequests(page: Page): URL[] {
 test("Köln Hbf → Düsseldorf Hbf by public transport lists itineraries with lines", async ({
   page,
 }) => {
+  test.skip(Boolean(process.env.OWM_BASE_URL), "needs window.__owmMap of the dev build");
   await page.goto(KOELN_DUESSELDORF);
   await expect(page.getByRole("tab", { name: /Transit/ })).toHaveAttribute("aria-selected", "true");
   const first = page.locator(".itinerary-option").first();

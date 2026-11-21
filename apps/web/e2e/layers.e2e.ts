@@ -2,6 +2,8 @@ import { expect, type Page, test } from "@playwright/test";
 
 /** Map layers: aerial imagery (places service proxy), terrain, contours, persistence. */
 
+test.skip(Boolean(process.env.OWM_BASE_URL), "needs window.__owmMap of the dev build");
+
 type DevMap = {
   loaded: () => boolean;
   getLayer: (id: string) => unknown;
