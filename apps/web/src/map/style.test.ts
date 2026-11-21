@@ -98,3 +98,22 @@ describe("carryOverOverlays", () => {
     expect(ids(next).at(-1)).toBe("owm-route-label");
   });
 });
+
+describe("lite style for software WebGL", () => {
+  const options = { dark: false, base: "map", terrain: false, terrain3d: false } as const;
+
+  it("turns off polygon antialiasing and leaves the normal style alone", () => {
+    const fills = (lite: boolean) =>
+      buildStyle({ ...options, lite }).layers.filter((l) => l.type === "fill");
+    expect(fills(true).every((l) => l.paint?.["fill-antialias"] === false)).toBe(true);
+    expect(fills(false).some((l) => l.paint?.["fill-antialias"] === false)).toBe(false);
+  });
+
+  it("shows land use only from zoom 11, water at every zoom", () => {
+    const layers = buildStyle({ ...options, lite: true }).layers;
+    const landuse = layers.filter((l) => l.type === "fill" && l.id.startsWith("landuse"));
+    expect(landuse.length).toBeGreaterThan(0);
+    expect(landuse.every((l) => (l.minzoom ?? 0) >= 11)).toBe(true);
+    expect(layers.find((l) => l.id === "water")?.minzoom ?? 0).toBeLessThan(11);
+  });
+});

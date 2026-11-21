@@ -43,6 +43,8 @@ export interface StyleOptions {
   terrain3d: boolean;
   /** Tile URL of the contour lines (maplibre-contour protocol); undefined = no contours. */
   contoursUrl?: string | undefined;
+  /** WebGL runs on the CPU: skip what costs the most there (see `lighten`). */
+  lite?: boolean;
 }
 
 /**
@@ -179,8 +181,19 @@ function forSatellite(layer: LayerSpecification): LayerSpecification | undefined
   return { ...layer, paint: { ...layer.paint, "line-color": color } };
 }
 
+/**
+ * Measured on software WebGL: polygons are the bottleneck. Their antialiased outlines and the
+ * many small land-use areas of zoomed-out tiles took the map from about 10 to 30 frames/s.
+ */
+function lighten(layer: LayerSpecification): LayerSpecification {
+  if (layer.type !== "fill") return layer;
+  const paint = { ...layer.paint, "fill-antialias": false };
+  if (!layer.id.startsWith("landuse")) return { ...layer, paint };
+  return { ...layer, paint, minzoom: Math.max(layer.minzoom ?? 0, 11) };
+}
+
 export function buildStyle(options: StyleOptions): StyleSpecification {
-  const { dark, base, terrain, terrain3d, contoursUrl } = options;
+  const { dark, base, terrain, terrain3d, contoursUrl, lite } = options;
   const satellite = base === "satellite";
   const origin = window.location.origin;
   // over imagery the dark flavour's labels (light text, dark halo) read best
@@ -210,6 +223,7 @@ export function buildStyle(options: StyleOptions): StyleSpecification {
     ground.push(imageryLayer());
     baseLayers = baseLayers.flatMap((l) => forSatellite(l) ?? []);
   }
+  if (lite) baseLayers = baseLayers.map(lighten);
   const dem = (): SourceSpecification => ({
     type: "raster-dem",
     url: `pmtiles://${origin}/tiles/terrain.pmtiles`,

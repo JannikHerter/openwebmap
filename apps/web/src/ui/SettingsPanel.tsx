@@ -8,6 +8,7 @@ import {
   t,
 } from "../lib/i18n.ts";
 import { useStored } from "../lib/storage.ts";
+import { usesSoftwareRendering } from "../map/renderer.ts";
 import type { Place } from "../search/photon.ts";
 
 /** Backup/transfer of saved places as files (there is no account to sync them). */
@@ -99,6 +100,7 @@ export function SettingsPanel() {
         ))}
       </fieldset>
       <DataSettings />
+      {usesSoftwareRendering() ? <p className="dialog-note">{t("softwareRendering")}</p> : null}
     </section>
   );
 }

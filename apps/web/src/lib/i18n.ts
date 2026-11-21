@@ -64,6 +64,8 @@ const en = {
   opensAt: "opens {time}",
   wheelchair: "Wheelchair access",
   streetView: "Street view",
+  softwareRendering:
+    "Your browser draws this map without the graphics card, so a lighter map is shown. Turning on hardware acceleration makes it smoother.",
   streetPhotos: "Street photos",
   streetLoading: "Looking for photos…",
   streetNone: "No street photos near this place yet.",
@@ -356,6 +358,8 @@ const de: Dictionary = {
   opensAt: "öffnet um {time}",
   wheelchair: "Rollstuhlgerecht",
   streetView: "Straßenansicht",
+  softwareRendering:
+    "Dein Browser zeichnet die Karte ohne Grafikkarte, daher wird eine leichtere Karte angezeigt. Mit Hardwarebeschleunigung läuft sie flüssiger.",
   streetPhotos: "Straßenfotos",
   streetLoading: "Fotos werden gesucht…",
   streetNone: "Hier gibt es noch keine Straßenfotos.",
@@ -647,6 +651,8 @@ const nl: Dictionary = {
   opensAt: "opent om {time}",
   wheelchair: "Rolstoeltoegankelijk",
   streetView: "Straatbeeld",
+  softwareRendering:
+    "Je browser tekent de kaart zonder videokaart, daarom zie je een lichtere kaart. Met hardwareversnelling loopt hij soepeler.",
   streetPhotos: "Straatfoto's",
   streetLoading: "Foto's zoeken…",
   streetNone: "Hier zijn nog geen straatfoto's.",

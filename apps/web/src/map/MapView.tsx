@@ -10,6 +10,7 @@ import { hideOutlinesWithParts } from "./buildings3d.ts";
 import { loadContours } from "./contours.ts";
 import { readMapLayers, useMapLayers } from "./layers.ts";
 import { pmtilesProtocol } from "./pmtiles.ts";
+import { usesSoftwareRendering } from "./renderer.ts";
 import { retryBusyImagery } from "./retryImagery.ts";
 import { BUILDINGS_3D_LAYER, buildStyle, carryOverOverlays, type StyleOptions } from "./style.ts";
 
@@ -62,6 +63,7 @@ function initialStyleOptions(): StyleOptions {
     base: layers.base,
     terrain: layers.terrain,
     terrain3d: layers.terrain && INITIAL_VIEW.pitch > TILT_3D,
+    lite: usesSoftwareRendering(),
     // contours load lazily once the map is up (MapStyle)
   };
 }
@@ -106,6 +108,7 @@ function MapStyle({ map }: { map: MapLibreMap }) {
       base: layers.base,
       terrain: layers.terrain,
       terrain3d: layers.terrain && tilted,
+      lite: usesSoftwareRendering(),
       contoursUrl: layers.contours ? contoursUrl : undefined,
     };
     const key = JSON.stringify(options);
@@ -184,6 +187,8 @@ export function MapView({ children }: { children?: ReactNode }) {
       container: container.current,
       style: buildStyle(initialStyleOptions()),
       ...INITIAL_VIEW,
+      // on the CPU every extra pixel counts: no high-DPI rendering
+      ...(usesSoftwareRendering() ? { pixelRatio: Math.min(window.devicePixelRatio, 1) } : {}),
       // keeps "#map=zoom/lat/lon" in the URL so links and reloads keep the view
       hash: "map",
       attributionControl: { compact: true },
