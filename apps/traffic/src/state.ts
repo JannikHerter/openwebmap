@@ -63,6 +63,21 @@ export function isRoutingRelevant(e: TrafficEvent): boolean {
   return e.blocking || e.penalized === true || e.kind === "jam" || e.kind === "accident";
 }
 
+/**
+ * Whether roadworks or a closure can be in place at `at` (epoch ms), going by its overall
+ * schedule. Without a start time only sites that are active now count.
+ */
+export function plannedAt(
+  e: Pick<TrafficEvent, "kind" | "active" | "startsAt" | "endsAt">,
+  at: number,
+): boolean {
+  if (e.kind !== "roadworks" && e.kind !== "closure") return false;
+  const start = Date.parse(e.startsAt ?? "");
+  const end = Date.parse(e.endsAt ?? "");
+  if (Number.isFinite(end) && at > end) return false;
+  return Number.isFinite(start) ? at >= start : e.active;
+}
+
 /** In-memory view of everything the sources currently report. */
 export class TrafficState {
   private readonly sources = new Map<string, SourceState>();
@@ -142,7 +157,13 @@ export class TrafficState {
 
   events(
     bbox?: BBox,
-    opts: { activeOnly?: boolean; routingRelevantOnly?: boolean; pointsOnly?: boolean } = {},
+    opts: {
+      activeOnly?: boolean;
+      routingRelevantOnly?: boolean;
+      pointsOnly?: boolean;
+      /** Only roadworks and closures scheduled for this time (epoch ms). */
+      plannedAt?: number;
+    } = {},
   ): EventsResponse {
     const features: EventsResponse["features"] = [];
     for (const s of this.sources.values()) {
@@ -150,6 +171,7 @@ export class TrafficState {
         if (bbox && !bboxIntersects(bbox, b)) continue;
         if (opts.activeOnly && !item.active) continue;
         if (opts.routingRelevantOnly && !isRoutingRelevant(item)) continue;
+        if (opts.plannedAt !== undefined && !plannedAt(item, opts.plannedAt)) continue;
         const { geometry, ...properties } = item;
         features.push({
           type: "Feature",

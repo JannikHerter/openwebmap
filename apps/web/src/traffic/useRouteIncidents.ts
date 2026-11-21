@@ -35,14 +35,18 @@ export interface RouteIncidents {
   onRoute: TrafficEvent[];
   /** Closures the route without live traffic would have used and this route avoids. */
   avoided: TrafficEvent[];
+  /** For a trip planned ahead: roadworks and closures scheduled at its departure time. */
+  planned: TrafficEvent[];
 }
+
+const NONE: RouteIncidents = { onRoute: [], avoided: [], planned: [] };
 
 /** Active traffic events along the given route, and the closures it avoids. */
 export function useRouteIncidents(route: Route | undefined): RouteIncidents {
-  const [result, setResult] = useState<RouteIncidents>({ onRoute: [], avoided: [] });
+  const [result, setResult] = useState<RouteIncidents>(NONE);
 
   useEffect(() => {
-    setResult({ onRoute: [], avoided: [] });
+    setResult(NONE);
     if (!route) return;
     const controller = new AbortController();
     const shapes = route.baselineShape ? [route.shape, route.baselineShape] : [route.shape];
@@ -51,8 +55,17 @@ export function useRouteIncidents(route: Route | undefined): RouteIncidents {
     const s = Math.min(...boxes.map((b) => b[1]));
     const e = Math.max(...boxes.map((b) => b[2]));
     const n = Math.max(...boxes.map((b) => b[3]));
-    fetchEvents([w - 0.01, s - 0.01, e + 0.01, n + 0.01], controller.signal)
+    const at = route.departAt;
+    fetchEvents([w - 0.01, s - 0.01, e + 0.01, n + 0.01], controller.signal, undefined, at)
       .then((data) => {
+        if (at !== undefined) {
+          const planned = data.features
+            .map((f) => ({ ...f.properties, geometry: f.geometry }) as TrafficEvent)
+            .filter((event) => eventOnRoute(event, route.shape))
+            .sort((a, b) => Number(b.kind === "closure") - Number(a.kind === "closure"));
+          setResult({ ...NONE, planned });
+          return;
+        }
         const onRoute: TrafficEvent[] = [];
         const avoided: TrafficEvent[] = [];
         for (const f of data.features) {
@@ -67,7 +80,7 @@ export function useRouteIncidents(route: Route | undefined): RouteIncidents {
             avoided.push(event);
           }
         }
-        setResult({ onRoute, avoided });
+        setResult({ onRoute, avoided, planned: [] });
       })
       .catch(() => {});
     return () => controller.abort();

@@ -21,10 +21,14 @@ export async function fetchEvents(
   bbox?: [number, number, number, number],
   signal?: AbortSignal,
   zoom?: number,
+  /** Roadworks and closures scheduled for this time (epoch ms) instead of the current view. */
+  at?: number,
 ): Promise<EventsResponse> {
   const params = new URLSearchParams();
   if (bbox) params.set("bbox", bbox.map((n) => n.toFixed(4)).join(","));
   if (zoom !== undefined) params.set("zoom", String(Math.floor(zoom)));
+  // to the minute, so that trips planned for the same time share the HTTP cache
+  if (at !== undefined) params.set("at", new Date(Math.floor(at / 60_000) * 60_000).toISOString());
   const query = params.size ? `?${params}` : "";
   const res = await fetch(`${BASE}/events${query}`, { ...(signal ? { signal } : {}) });
   if (!res.ok) throw new Error(`traffic events: HTTP ${res.status}`);

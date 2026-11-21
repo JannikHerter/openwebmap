@@ -11,8 +11,13 @@ export function RouteController() {
   const active = view === "directions" || view === "navigating";
   const points = waypoints.filter((w) => w !== null).map((w) => w.lngLat);
   const complete = waypoints.every((w) => w !== null) && points.length >= 2;
-  // public transport depends on the time, not on the street routing options
-  const key = JSON.stringify([points, mode, mode === "transit" ? transitTime : options]);
+  // public transport ignores the street options; bike and walking times don't depend on the clock
+  const key = JSON.stringify([
+    points,
+    mode,
+    mode === "transit" ? null : options,
+    mode === "transit" || mode === "auto" ? transitTime : null,
+  ]);
 
   // remember vehicle, bike type, avoid options … on this device
   useEffect(() => storeRouteOptions(options), [options]);
@@ -28,9 +33,14 @@ export function RouteController() {
         noRoute: (err instanceof RoutingError || err instanceof TransitError) && err.noRoute,
       });
     };
-    const [pts, m, extra] = JSON.parse(key) as [LngLat[], typeof mode, unknown];
+    const [pts, m, opts, when] = JSON.parse(key) as [
+      LngLat[],
+      typeof mode,
+      RouteOptions,
+      TransitTime | null,
+    ];
     if (m === "transit") {
-      const { time, arriveBy } = extra as TransitTime;
+      const { time, arriveBy } = when as TransitTime;
       // MOTIS plans start → destination; intermediate stops are ignored for transit
       planTransit(
         {
@@ -50,7 +60,7 @@ export function RouteController() {
         )
         .catch(failed);
     } else {
-      fetchRoutes(pts, m, extra as RouteOptions, controller.signal)
+      fetchRoutes(pts, m, opts, controller.signal, when ?? undefined)
         .then((routes) => dispatch({ type: "routesLoaded", routes }))
         .catch(failed);
     }

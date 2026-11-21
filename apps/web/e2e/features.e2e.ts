@@ -74,8 +74,9 @@ test("optimise stop order puts the nearer stop first", async ({ page }) => {
     "/?dir=6.9603,50.9375;4.9003,52.3791;6.7735,51.2277;5.1101,52.0894&names=Köln|Amsterdam|Düsseldorf|Utrecht&mode=auto",
   );
   await page.getByRole("button", { name: "Optimise stop order" }).click({ timeout: 20_000 });
+  // the router may be busy with the other parallel tests' long multi-stop routes
   await expect
-    .poll(() => new URL(page.url()).searchParams.get("names"))
+    .poll(() => new URL(page.url()).searchParams.get("names"), { timeout: 20_000 })
     .toBe("Köln|Düsseldorf|Amsterdam|Utrecht");
   await expect(page.locator(".route-option").first()).toBeVisible({ timeout: 20_000 });
 });
@@ -397,3 +398,76 @@ test("weather warnings show on place cards and along routes (injected DWD warnin
   // the route is sent as up to 60 samples, not the full shape
   expect(Math.max(...queries.map((q) => q.split(";").length))).toBeLessThanOrEqual(60);
 });
+
+test("a car trip planned ahead uses that time and lists the roadworks scheduled then", async ({
+  page,
+}) => {
+  const bodies = routeBodies(page);
+  const isPlannedCar = (body: Record<string, unknown>) =>
+    body.costing === "auto" && (body.date_time as { type?: number } | undefined)?.type === 1;
+  const firstRoute = page.waitForResponse(
+    (r) =>
+      r.url().endsWith("/api/route/route") &&
+      isPlannedCar(JSON.parse(r.request().postData() ?? "{}")) &&
+      JSON.parse(r.request().postData() ?? "{}").alternates === 2,
+  );
+  await page.route("**/api/traffic/v1/events?*", async (route) => {
+    if (!new URL(route.request().url()).searchParams.has("at")) return route.continue();
+    // a site on the route itself: the first point of the shape Valhalla returned
+    const data = (await (await firstRoute).json()) as { trip: { legs: Array<{ shape: string }> } };
+    const coordinates = firstPoint(data.trip.legs[0]?.shape ?? "");
+    await route.fulfill({
+      json: {
+        type: "FeatureCollection",
+        features: [
+          {
+            type: "Feature",
+            id: "planned-1",
+            geometry: { type: "Point", coordinates },
+            properties: {
+              id: "planned-1",
+              source: "autobahn",
+              kind: "closure",
+              title: "Planned test closure",
+              description: [],
+              active: false,
+              blocking: false,
+              startsAt: "2026-12-01T06:00:00.000Z",
+              endsAt: "2026-12-01T12:00:00.000Z",
+              updatedAt: "2026-11-21T06:00:00.000Z",
+            },
+          },
+        ],
+      },
+    });
+  });
+  await page.goto(`${COLOGNE_DUESSELDORF}&at=2026-12-01T07:00:00.000Z`);
+  await expect(page.locator(".route-option").first()).toBeVisible({ timeout: 20_000 });
+  const body = bodies.find(isPlannedCar) as {
+    date_time: unknown;
+    costing_options: { auto: { speed_types: string[] } };
+  };
+  expect(body.date_time).toEqual({ type: 1, value: "2026-12-01T08:00" });
+  expect(body.costing_options.auto.speed_types).not.toContain("current");
+  await expect(page.locator(".planned-works")).toContainText("1 roadworks site or closure");
+  await page.locator(".planned-works summary").click();
+  await expect(page.locator(".planned-works")).toContainText("Planned test closure");
+});
+
+/** First coordinate of a Valhalla polyline6 shape. */
+function firstPoint(shape: string): [number, number] {
+  let index = 0;
+  const next = () => {
+    let result = 0;
+    let shift = 0;
+    let byte: number;
+    do {
+      byte = shape.charCodeAt(index++) - 63;
+      result |= (byte & 0x1f) << shift;
+      shift += 5;
+    } while (byte >= 0x20);
+    return (result & 1 ? ~(result >> 1) : result >> 1) / 1e6;
+  };
+  const lat = next();
+  return [next(), lat];
+}

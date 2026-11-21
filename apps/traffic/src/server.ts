@@ -47,11 +47,14 @@ export function createApp(deps: {
   app.get("/v1/events", (c) => {
     const bbox = parseBBox(c.req.query("bbox"));
     const activeOnly = c.req.query("active") === "1";
+    c.header("cache-control", "public, max-age=60");
+    // `?at=<ISO time>`: what is scheduled then, in full detail, for a trip planned ahead
+    const at = Date.parse(c.req.query("at") ?? "");
+    if (Number.isFinite(at)) return c.json(state.events(bbox, { plannedAt: at }));
     // Zoomed out, the whole country is in view: only send what affects routes (a few hundred
     // instead of ~4,000 events incl. every roadworks site).
     const zoom = effectiveZoom(Number(c.req.query("zoom") ?? 14), bbox);
     const zoomedOut = Number.isFinite(zoom) && zoom < 9;
-    c.header("cache-control", "public, max-age=60");
     return c.json(
       state.events(bbox, { activeOnly, routingRelevantOnly: zoomedOut, pointsOnly: zoomedOut }),
     );

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { climb, pickVia } from "./valhalla.ts";
+import { climb, pickVia, valhallaDateTime } from "./valhalla.ts";
 
 describe("pickVia", () => {
   it("names the roads that carry most of the route, as refs", () => {
@@ -54,5 +54,15 @@ describe("climb", () => {
   it("ignores small noise but counts real climbs and descents", () => {
     expect(climb([100, 101, 100, 101, 100, 101])).toEqual({ ascentM: 0, descentM: 0 });
     expect(climb([100, 110, 120, 115, 105, 130])).toEqual({ ascentM: 45, descentM: 15 });
+  });
+});
+
+describe("valhallaDateTime", () => {
+  it("gives local time in the region, in winter and summer", () => {
+    expect(valhallaDateTime(Date.parse("2026-12-01T07:00:00Z"))).toBe("2026-12-01T08:00");
+    expect(valhallaDateTime(Date.parse("2026-07-01T07:00:00Z"))).toBe("2026-07-01T09:00");
+  });
+  it("writes midnight as 00:00 and rolls over the date", () => {
+    expect(valhallaDateTime(Date.parse("2026-12-31T23:00:00Z"))).toBe("2027-01-01T00:00");
   });
 });

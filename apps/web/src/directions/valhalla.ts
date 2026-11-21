@@ -1,5 +1,6 @@
 import { decodePolyline6, type LngLat } from "../lib/geo.ts";
 import { locale } from "../lib/i18n.ts";
+import type { TransitTime } from "../state.tsx";
 
 /** Modes Valhalla routes (street network). */
 export type StreetMode = "auto" | "bicycle" | "pedestrian";
@@ -77,6 +78,8 @@ export interface Route {
   via: string[];
   /** Elevation profile (bike/walk), if the routing graph has elevation data. */
   elevation?: ElevationProfile;
+  /** Departure (epoch ms) of a car trip planned ahead; unset = leaving now. */
+  departAt?: number;
 }
 
 export interface ElevationProfile {
@@ -315,6 +318,30 @@ function clamp(value: number, min: number, max: number): number {
   return Number.isFinite(value) ? Math.min(max, Math.max(min, value)) : min;
 }
 
+/**
+ * Valhalla reads `date_time` as local time at the start of the route. All countries we
+ * cover share one time zone, whatever zone the browser is in.
+ */
+export function valhallaDateTime(ms: number): string {
+  return new Intl.DateTimeFormat("sv-SE", {
+    timeZone: "Europe/Berlin",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    hourCycle: "h23",
+  })
+    .format(ms)
+    .replace(" ", "T");
+}
+
+/** type 0 = leave now (live and time-dependent speeds), 1 = depart at, 2 = arrive by. */
+function dateTime(when: TransitTime | undefined) {
+  if (when?.time === undefined) return { type: 0 };
+  return { type: when.arriveBy ? 2 : 1, value: valhallaDateTime(when.time) };
+}
+
 async function request(
   waypoints: LngLat[],
   mode: StreetMode,
@@ -322,6 +349,7 @@ async function request(
   live: boolean,
   alternates: number,
   signal?: AbortSignal,
+  when?: TransitTime,
 ): Promise<ValhallaResponse> {
   const body = {
     locations: waypoints.map(([lon, lat], i) => ({
@@ -334,8 +362,7 @@ async function request(
     directions_options: { units: "kilometers", language: locale },
     // Only supported for routes without intermediate stops
     ...(waypoints.length === 2 && alternates > 0 ? { alternates } : {}),
-    // type 0 = "leave now": enables live and time-dependent speeds
-    ...(mode === "auto" ? { date_time: { type: 0 } } : {}),
+    ...(mode === "auto" ? { date_time: dateTime(when) } : {}),
     // hills matter for bikes and on foot: elevation profile in the route details
     ...(mode !== "auto" && alternates > 0 ? { elevation_interval: ELEVATION_INTERVAL_M } : {}),
   };
@@ -364,10 +391,14 @@ export async function fetchRoutes(
   mode: StreetMode,
   options: RouteOptions,
   signal?: AbortSignal,
+  when?: TransitTime,
 ): Promise<Route[]> {
+  // today's jams and closures say nothing about a later trip
+  const plannedTime = mode === "auto" ? when?.time : undefined;
+  const planned = plannedTime !== undefined;
   const [live, baseline] = await Promise.all([
-    request(waypoints, mode, options, true, 2, signal),
-    mode === "auto"
+    request(waypoints, mode, options, !planned, 2, signal, when),
+    mode === "auto" && !planned
       ? request(waypoints, mode, options, false, 0, signal).catch(() => undefined)
       : Promise.resolve(undefined),
   ]);
@@ -376,6 +407,9 @@ export async function fetchRoutes(
   );
   const costing = costingFor(mode, options);
   const routes = trips.map((trip, i) => toRoute(trip, `r${i}`, costing));
+  if (plannedTime !== undefined)
+    for (const route of routes)
+      route.departAt = when?.arriveBy ? plannedTime - route.timeS * 1000 : plannedTime;
   const first = routes[0];
   if (first && baseline?.trip) {
     // Baseline route may differ; we only compare total times of the best routes.
@@ -454,11 +488,12 @@ export async function fetchModeDurations(
   waypoints: LngLat[],
   options: RouteOptions,
   signal?: AbortSignal,
+  when?: TransitTime,
 ): Promise<Partial<Record<TravelMode, number>>> {
   const modes: StreetMode[] = ["auto", "bicycle", "pedestrian"];
   const times = await Promise.all(
     modes.map((m) =>
-      request(waypoints, m, options, true, 0, signal)
+      request(waypoints, m, options, when?.time === undefined, 0, signal, when)
         .then((r) => r.trip?.summary.time)
         .catch(() => undefined),
     ),

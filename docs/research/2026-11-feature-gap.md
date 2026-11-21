@@ -103,9 +103,9 @@ openly · **N** = native app only.
 | Truck / camper with dimensions | H | A | `truck` costing; height/weight restrictions work |
 | Motorcycle / scooter | G (not DE/NL), W, ME | A | `motorcycle`, `motor_scooter` costing |
 | Optimise stop order, reverse route | OM (Sep/Nov 2026), OsmAnd | A | `optimized_route` (0.6 s for 6 stops) |
-| Depart at / arrive by | G, A, H, Mapy | A (UI) / B (value) | Works, but durations stay constant until we have historical speeds from our own archived feeds (roadmap) |
+| Depart at / arrive by | G, A, H, Mapy | A (UI) / B (value) | ✅ done for car and transit. Car durations stay constant until we have historical speeds from our own archived feeds (roadmap) |
 | Low-emission zone warnings | G, ME | B | NDW emission zones API (NL, CC0, incl. 2025 ZE zones), OSM `boundary=low_emission_zone` (DE/BE). UBA data is from 2010 |
-| Planned roadworks for a date | – | B | Autobahn `roadworks` (planned), NDW Melvin, GIPOD (Flanders) |
+| Planned roadworks for a date | – | B | ✅ listed for the chosen departure time from the feeds we already poll (Autobahn, NDW Melvin). Not avoided in routing yet. GIPOD (Flanders) open |
 | Eco / fuel-efficient routing | G (DE since 2022) | B | Consumption model + DEM |
 | Toll costs | G | B / D | Few car tolls here. NL truck toll network is CC0 (started Jul 2026); BE toll network not published |
 | GPX import / export, follow a GPX track | K, Mapy, OsmAnd; top OM request | A | `@tmcw/togeojson`; Valhalla `trace_route` |
@@ -177,27 +177,27 @@ traffic on German city streets until we have probe data (roadmap "Later").
 2. ✅ Navigation: speed limit sign + speedometer, lane guidance (OSRM format), exit signs.
 3. ✅ Route profiles: bike type (road / e-bike / MTB), wheelchair, motorcycle/scooter, truck
    with dimensions.
-4. Route details: surface and road-class breakdown (open), toll/ferry badges ✅.
+4. ✅ Route details: surface and road-class breakdown, toll/ferry badges.
 5. ✅ "Optimise stop order" (reverse = the existing swap button).
 6. ✅ Isochrones: "reachable in 10/15/30/60 min" for every mode.
 7. ✅ 3D buildings (building parts respected). Globe: skipped, little value for a 4-country region.
-8. ✅ Remember parked car. Open: measure distance, QR send-to-phone, print.
-9. ✅ Import/export saved places (GeoJSON/GPX, KML import). Open: routes as GPX.
+8. ✅ Remember parked car, measure distance, QR send-to-phone, print.
+9. ✅ Import/export saved places (GeoJSON/GPX, KML import), routes as GPX.
 10. ✅ Category words in EN/DE/NL (curated list, not iD presets); ✅ search along route.
 
 ### 2. Add open data (weeks each)
 
 1. **Elevation**: graph rebuild with elevation + elevation profile for bike/walk (✅ in the
    app, shown once the graph has DEM data); ✅ Mapterhorn hillshade, contours, 3D terrain.
-2. **Transit**: self-hosted MOTIS 2 with Transitous' feed configs, then GBFS.
+2. ✅ **Transit**: self-hosted MOTIS 2 with Transitous' feed configs. Open: GBFS.
 3. ✅ **Satellite**: PDOK, Flanders, Wallonia, LU and 14 German states through the places
    service (Hamburg, Saarland and zoom < 11 open).
-4. **EV charging**: BNetzA, DOT-NL, Chargy, BE AFIR; live availability in NL/LU first.
-5. **Low-emission zones** in routing: NDW API + OSM boundaries.
-6. **Weather and warnings**: DWD radar + CAP, NINA, KNMI.
-7. **Planned roadworks**: Autobahn roadworks, NDW Melvin, GIPOD.
+4. ✅ **EV charging**: live availability in NL (DOT-NL) and LU (Chargy). Open: BNetzA, BE AFIR.
+5. ✅ **Low-emission zones** on the route: NDW API + OSM boundaries.
+6. ✅ **Weather warnings**: DWD. Open: radar, NINA, KNMI.
+7. ✅ **Planned roadworks**: Autobahn roadworks, NDW Melvin. Open: GIPOD.
 8. **Street-level imagery**: Panoramax viewer behind `apps/places`.
-9. **Report a problem** as an OSM note (ADR first).
+9. ✅ **Report a problem** as an OSM note (ADR 0006).
 10. **Offline region** download (tiles first).
 
 Parking occupancy, DB elevator status, fuel prices, Mangrove reviews and hiking/cycling

@@ -7,7 +7,7 @@ import { type AppState, initialState, REACH_MINUTES, type TransitTime } from "..
  * what is shown in the panel lives in the query string:
  *   ?place=lon,lat&name=...&osm=n123&cat=railway=station   (cat: OSM category, optional)
  *   ?dir=lon,lat;lon,lat&mode=auto&names=A|B
- *   ?dir=…&mode=transit&at=2026-11-20T08:15:00.000Z&arrive=1   (public transport: depart
+ *   ?dir=…&mode=transit&at=2026-11-20T08:15:00.000Z&arrive=1   (transit and car: depart
  *                                       at / arrive by; without `at` = leave now)
  *   ?reach=lon,lat&name=...&mode=bicycle&min=15     ("reachable within")
  */
@@ -150,7 +150,7 @@ export function urlFromState(state: AppState): string {
     );
     params.set("names", trip.map((w) => (w && !w.isMyLocation ? w.name : "")).join("|"));
     params.set("mode", state.mode);
-    if (state.mode === "transit") {
+    if (state.mode === "transit" || state.mode === "auto") {
       const { time, arriveBy } = state.transitTime;
       if (time !== undefined) params.set("at", new Date(time).toISOString());
       if (arriveBy) params.set("arrive", "1");

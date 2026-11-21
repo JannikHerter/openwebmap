@@ -1,11 +1,12 @@
+import type { TrafficEvent } from "@openwebmap/shared";
 import { useEffect, useMemo, useState } from "react";
 import { RouteZones } from "../lez/RouteZones.tsx";
-import { formatDistance, formatDuration, formatTime } from "../lib/format.ts";
+import { formatDateTime, formatDistance, formatDuration, formatTime } from "../lib/format.ts";
 import { type MessageKey, t } from "../lib/i18n.ts";
 import { useStored } from "../lib/storage.ts";
 import { PlaceInput } from "../search/PlaceInput.tsx";
 import type { Place } from "../search/photon.ts";
-import { useAppState, useDispatch } from "../state.tsx";
+import { type TransitTime, useAppState, useDispatch } from "../state.tsx";
 import { useRouteIncidents } from "../traffic/useRouteIncidents.ts";
 import { planTransit } from "../transit/motis.ts";
 import { TransitResults, TransitTimeForm } from "../transit/TransitPanel.tsx";
@@ -215,23 +216,33 @@ function TrafficSummary({ route }: { route: Route }) {
 function useModeDurations(
   waypoints: Array<Place | null>,
   options: RouteOptions,
+  when: TransitTime,
 ): Partial<Record<TravelMode, number>> {
   const [times, setTimes] = useState<Partial<Record<TravelMode, number>>>({});
   const points = waypoints.every(Boolean) ? waypoints.map((w) => (w as Place).lngLat) : undefined;
-  const key = JSON.stringify([points, options]);
-  // biome-ignore lint/correctness/useExhaustiveDependencies: `key` captures points + options
+  const key = JSON.stringify([points, options, when]);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: `key` captures all inputs
   useEffect(() => {
     setTimes({});
     if (!points || points.length < 2) return;
     const controller = new AbortController();
-    fetchModeDurations(points, options, controller.signal)
+    fetchModeDurations(points, options, controller.signal, when)
       .then((d) => setTimes((prev) => ({ ...prev, ...d })))
       .catch(() => {});
     // public transport: duration of the next connection from start to destination
     const from = points[0];
     const to = points[points.length - 1];
     if (from && to)
-      planTransit({ from, to, arriveBy: false, quick: true }, controller.signal)
+      planTransit(
+        {
+          from,
+          to,
+          arriveBy: when.arriveBy,
+          quick: true,
+          ...(when.time !== undefined ? { time: when.time } : {}),
+        },
+        controller.signal,
+      )
         .then((plan) => {
           const first = plan.itineraries[0];
           if (first) setTimes((prev) => ({ ...prev, transit: first.durationS }));
@@ -242,16 +253,50 @@ function useModeDurations(
   return times;
 }
 
+/** For a trip planned ahead: no live traffic, but the roadworks scheduled for that time. */
+function PlannedWorks({ events }: { events: TrafficEvent[] }) {
+  return (
+    <>
+      <p className="hint">{t("plannedTimeHint")}</p>
+      {events.length ? (
+        <details className="route-incidents planned-works">
+          <summary>
+            <Icon name="warning" size={16} />{" "}
+            {events.length === 1
+              ? t("plannedOneOnRoute")
+              : t("plannedOnRoute", { n: events.length })}
+          </summary>
+          <ul>
+            {events.slice(0, 20).map((e) => (
+              <li key={e.id}>
+                <strong>{e.title}</strong>
+                {e.direction ? <span className="muted"> · {e.direction}</span> : null}
+                {e.endsAt ? (
+                  <span className="muted">
+                    {" · "}
+                    {t("plannedUntil", { date: formatDateTime(e.endsAt) })}
+                  </span>
+                ) : null}
+              </li>
+            ))}
+          </ul>
+        </details>
+      ) : null}
+    </>
+  );
+}
+
 export function DirectionsPanel() {
-  const { waypoints, mode, options, routes, selectedRoute, routeStatus, picking } = useAppState();
+  const { waypoints, mode, options, routes, selectedRoute, routeStatus, picking, transitTime } =
+    useAppState();
   const dispatch = useDispatch();
   const [saved] = useStored<Place[]>("saved", []);
   const [recent] = useStored<Place[]>("recent", []);
   const suggestions = useMemo(() => [...saved, ...recent].slice(0, 6), [saved, recent]);
   const route = routes[selectedRoute];
-  const { onRoute: incidents, avoided } = useRouteIncidents(route);
-  const modeTimes = useModeDurations(waypoints, options);
-  const arrival = route ? new Date(Date.now() + route.timeS * 1000) : undefined;
+  const { onRoute: incidents, avoided, planned } = useRouteIncidents(route);
+  const modeTimes = useModeDurations(waypoints, options, transitTime);
+  const arrival = route ? new Date((route.departAt ?? Date.now()) + route.timeS * 1000) : undefined;
 
   return (
     <section className="directions" aria-label={t("directions")}>
@@ -354,11 +399,8 @@ export function DirectionsPanel() {
         {picking !== undefined ? <p className="hint">{t("chooseOnMap")}</p> : null}
       </div>
 
-      {mode === "transit" ? (
-        <TransitTimeForm />
-      ) : (
-        <RouteOptionsForm mode={mode} options={options} />
-      )}
+      {mode === "transit" || mode === "auto" ? <TransitTimeForm /> : null}
+      {mode !== "transit" ? <RouteOptionsForm mode={mode} options={options} /> : null}
 
       {routeStatus === "loading" ? <p className="status">{t("routing")}</p> : null}
       {routeStatus === "no-route" ? <p className="status error">{t("noRoute")}</p> : null}
@@ -404,7 +446,14 @@ export function DirectionsPanel() {
           <div className="route-summary">
             <div>
               <strong>{formatDuration(route.timeS)}</strong> · {formatDistance(route.lengthM)}
-              {arrival ? <span className="muted"> · {formatTime(arrival)}</span> : null}
+              {arrival ? (
+                <span className="muted">
+                  {" · "}
+                  {route.departAt !== undefined
+                    ? `${formatTime(new Date(route.departAt))}–${formatTime(arrival)}`
+                    : formatTime(arrival)}
+                </span>
+              ) : null}
             </div>
             <button
               type="button"
@@ -453,6 +502,7 @@ export function DirectionsPanel() {
               </ul>
             </details>
           ) : null}
+          {route.departAt !== undefined ? <PlannedWorks events={planned} /> : null}
           <ElevationChart route={route} />
           <RoadBreakdownChart route={route} />
           <AlongRoute route={route} />
