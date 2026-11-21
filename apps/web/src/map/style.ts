@@ -189,7 +189,9 @@ function lighten(layer: LayerSpecification): LayerSpecification {
   if (layer.type !== "fill") return layer;
   const paint = { ...layer.paint, "fill-antialias": false };
   if (!layer.id.startsWith("landuse")) return { ...layer, paint };
-  return { ...layer, paint, minzoom: Math.max(layer.minzoom ?? 0, 11) };
+  // forests and parks carry the look of the map, so they stay a zoom level longer
+  const from = layer.id === "landuse_park" ? 10 : 11;
+  return { ...layer, paint, minzoom: Math.max(layer.minzoom ?? 0, from) };
 }
 
 export function buildStyle(options: StyleOptions): StyleSpecification {

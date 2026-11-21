@@ -2,7 +2,8 @@ import type { GeoJSONFeature, Map as MapLibreMap } from "maplibre-gl";
 import { inPolygon } from "../lib/geo.ts";
 import { BASEMAP_SOURCE, BUILDINGS_3D_LAYER } from "./style.ts";
 
-type Ring = Array<[number, number]>;
+type Point = [number, number];
+type Ring = Point[];
 
 /**
  * OSM convention for 3D buildings: when a building has `building:part`s, only the parts are
@@ -14,7 +15,7 @@ type Ring = Array<[number, number]>;
 export function hideOutlinesWithParts(map: MapLibreMap): void {
   if (map.getLayoutProperty(BUILDINGS_3D_LAYER, "visibility") !== "visible") return;
   const features = map.querySourceFeatures(BASEMAP_SOURCE, { sourceLayer: "buildings" });
-  const parts: Array<[number, number]> = [];
+  const parts: Point[] = [];
   const outlines: GeoJSONFeature[] = [];
   for (const f of features) {
     if (f.properties.kind === "building_part") {
@@ -25,21 +26,53 @@ export function hideOutlinesWithParts(map: MapLibreMap): void {
     }
   }
   if (!parts.length) return;
+  const grid = indexPoints(parts);
   for (const outline of outlines) {
-    const target = { source: BASEMAP_SOURCE, sourceLayer: "buildings", id: outline.id };
-    if (map.getFeatureState(target).hasParts) continue;
     const polygons = polygonsOf(outline);
-    const bbox = bboxOf(polygons);
-    const contains = parts.some(
-      (p) =>
-        p[0] >= bbox[0] &&
-        p[0] <= bbox[2] &&
-        p[1] >= bbox[1] &&
-        p[1] <= bbox[3] &&
-        polygons.some((rings) => inPolygon(p, rings)),
-    );
-    if (contains) map.setFeatureState(target, { hasParts: true });
+    if (!containsAny(polygons, grid)) continue;
+    const target = { source: BASEMAP_SOURCE, sourceLayer: "buildings", id: outline.id };
+    if (!map.getFeatureState(target).hasParts) map.setFeatureState(target, { hasParts: true });
   }
+}
+
+/** About 150–220 m here: most buildings touch one or two cells. */
+const CELL_DEG = 0.002;
+const cellOf = (v: number) => Math.floor(v / CELL_DEG);
+const cellKey = (x: number, y: number) => x * 1_000_000 + y;
+
+type PointGrid = Map<number, Point[]>;
+
+/** Tens of thousands of outlines meet thousands of parts: compare only what is close. */
+export function indexPoints(points: Point[]): PointGrid {
+  const grid: PointGrid = new Map();
+  for (const p of points) {
+    const key = cellKey(cellOf(p[0]), cellOf(p[1]));
+    const cell = grid.get(key);
+    if (cell) cell.push(p);
+    else grid.set(key, [p]);
+  }
+  return grid;
+}
+
+/** Whether any indexed point lies inside the (multi)polygon. */
+export function containsAny(polygons: Ring[][], grid: PointGrid): boolean {
+  const bbox = bboxOf(polygons);
+  if (!Number.isFinite(bbox[0])) return false;
+  for (let x = cellOf(bbox[0]); x <= cellOf(bbox[2]); x++) {
+    for (let y = cellOf(bbox[1]); y <= cellOf(bbox[3]); y++) {
+      for (const p of grid.get(cellKey(x, y)) ?? []) {
+        if (
+          p[0] >= bbox[0] &&
+          p[0] <= bbox[2] &&
+          p[1] >= bbox[1] &&
+          p[1] <= bbox[3] &&
+          polygons.some((rings) => inPolygon(p, rings))
+        )
+          return true;
+      }
+    }
+  }
+  return false;
 }
 
 function polygonsOf(f: GeoJSONFeature): Ring[][] {
@@ -50,7 +83,7 @@ function polygonsOf(f: GeoJSONFeature): Ring[][] {
 }
 
 /** Average of the outer ring's vertices (inside for the compact shapes parts usually are). */
-function representativePoint(f: GeoJSONFeature): [number, number] | undefined {
+function representativePoint(f: GeoJSONFeature): Point | undefined {
   const ring = polygonsOf(f)[0]?.[0];
   if (!ring?.length) return undefined;
   let x = 0;

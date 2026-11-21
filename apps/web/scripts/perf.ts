@@ -6,6 +6,7 @@
  *   pnpm --filter @openwebmap/web perf                 Firefox from PATH
  *   pnpm --filter @openwebmap/web perf zen             Zen (Flatpak)
  *   pnpm --filter @openwebmap/web perf firefox <url>
+ *   SIZE=2560x1440 pnpm --filter @openwebmap/web perf zen
  */
 import { type ChildProcess, spawn } from "node:child_process";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
@@ -180,23 +181,29 @@ function launch(browser: string, profile: string, port: number): ChildProcess {
 const browser = process.argv[2] ?? "firefox";
 const url = process.argv[3] ?? "http://localhost:5173/#map=14/50.9413/6.9583";
 const port = browser === "zen" ? 19233 : 19234;
+const [width = 1920, height = 1080] = (process.env.SIZE ?? "1920x1080").split("x").map(Number);
 // a Flatpak browser can only see its own data directory
 const parent = browser === "zen" ? join(homedir(), ".var/app/app.zen_browser.zen/cache") : tmpdir();
 mkdirSync(parent, { recursive: true });
 const profile = mkdtempSync(join(parent, "owm-perf-"));
 writeFileSync(join(profile, "user.js"), 'user_pref("webgl.sanitize-unmasked-renderer", false);\n');
 const child = launch(browser, profile, port);
+// a browser that dies mid-run must not leave this script waiting forever
+const browserExited = new Promise<never>((_, reject) => {
+  child.once("exit", (code) => reject(new Error(`the browser exited early (code ${code})`)));
+});
+browserExited.catch(() => {});
 
 let bidi: Bidi | undefined;
 try {
-  bidi = await connect(port);
+  bidi = await Promise.race([connect(port), browserExited]);
   await bidi.send("session.new", { capabilities: { alwaysMatch: {} } });
   const { context } = await bidi.send<{ context: string }>("browsingContext.create", {
     type: "tab",
   });
   await bidi.send("browsingContext.setViewport", {
     context,
-    viewport: { width: 1920, height: 1080 },
+    viewport: { width, height },
   });
   await bidi.send("browsingContext.navigate", { context, url, wait: "complete" });
   for (let attempt = 0; attempt < 160; attempt++) {
@@ -212,10 +219,13 @@ try {
       return gl.getParameter(info ? info.UNMASKED_RENDERER_WEBGL : gl.RENDERER);
     })()`,
   );
-  console.log(`${browser}: ${renderer}, 1920x1080`);
+  console.log(`${browser}: ${renderer}, ${width}x${height}`);
   console.log("scenario        fps    p50    p95    p99  >50ms  frames");
   for (const scenario of SCENARIOS) {
-    const raw = await bidi.evaluate(context, `(${panAndMeasure})(${JSON.stringify(scenario)})`);
+    const raw = await Promise.race([
+      bidi.evaluate(context, `(${panAndMeasure})(${JSON.stringify(scenario)})`),
+      browserExited,
+    ]);
     const r = JSON.parse(String(raw)) as Record<string, string | number>;
     const cells = [r.fps, r.p50, r.p95, r.p99, r.over50ms, r.frames];
     console.log(scenario.name.padEnd(12), cells.map((cell) => String(cell).padStart(6)).join(" "));

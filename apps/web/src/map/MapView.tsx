@@ -10,7 +10,7 @@ import { hideOutlinesWithParts } from "./buildings3d.ts";
 import { loadContours } from "./contours.ts";
 import { readMapLayers, useMapLayers } from "./layers.ts";
 import { pmtilesProtocol } from "./pmtiles.ts";
-import { usesSoftwareRendering } from "./renderer.ts";
+import { isLite, litePixelRatio, readMapDetail, useMapDetail } from "./renderer.ts";
 import { retryBusyImagery } from "./retryImagery.ts";
 import { BUILDINGS_3D_LAYER, buildStyle, carryOverOverlays, type StyleOptions } from "./style.ts";
 
@@ -63,7 +63,7 @@ function initialStyleOptions(): StyleOptions {
     base: layers.base,
     terrain: layers.terrain,
     terrain3d: layers.terrain && INITIAL_VIEW.pitch > TILT_3D,
-    lite: usesSoftwareRendering(),
+    lite: isLite(readMapDetail()),
     // contours load lazily once the map is up (MapStyle)
   };
 }
@@ -71,6 +71,8 @@ function initialStyleOptions(): StyleOptions {
 /** Rebuilds the style when the colour scheme, the chosen layers or the tilt change. */
 function MapStyle({ map }: { map: MapLibreMap }) {
   const [layers] = useMapLayers();
+  const [detail] = useMapDetail();
+  const lite = isLite(detail);
   const [dark, setDark] = useState(prefersDark);
   const [tilted, setTilted] = useState(() => map.getPitch() > TILT_3D);
   const [contoursUrl, setContoursUrl] = useState<string>();
@@ -108,7 +110,7 @@ function MapStyle({ map }: { map: MapLibreMap }) {
       base: layers.base,
       terrain: layers.terrain,
       terrain3d: layers.terrain && tilted,
-      lite: usesSoftwareRendering(),
+      lite,
       contoursUrl: layers.contours ? contoursUrl : undefined,
     };
     const key = JSON.stringify(options);
@@ -119,7 +121,19 @@ function MapStyle({ map }: { map: MapLibreMap }) {
       transformStyle: (previous: StyleSpecification | undefined, next: StyleSpecification) =>
         carryOverOverlays(previous, next),
     });
-  }, [map, dark, layers.base, layers.terrain, layers.contours, tilted, contoursUrl]);
+  }, [map, dark, layers.base, layers.terrain, layers.contours, tilted, contoursUrl, lite]);
+
+  // from the settings: the initial value is already set when the map is created
+  useEffect(() => {
+    const container = map.getContainer();
+    const ratio = lite
+      ? litePixelRatio(container.clientWidth, container.clientHeight, window.devicePixelRatio)
+      : undefined;
+    const wanted = ratio ?? window.devicePixelRatio;
+    if (map.getPixelRatio() !== wanted)
+      // MapLibre follows the screen again when the override is cleared
+      map.setPixelRatio((ratio ?? null) as number);
+  }, [map, lite]);
 
   return null;
 }
@@ -183,12 +197,18 @@ export function MapView({ children }: { children?: ReactNode }) {
       protocolRegistered = true;
     }
 
+    const startRatio = isLite(readMapDetail())
+      ? litePixelRatio(
+          container.current.clientWidth,
+          container.current.clientHeight,
+          window.devicePixelRatio,
+        )
+      : undefined;
     const instance = new maplibregl.Map({
       container: container.current,
       style: buildStyle(initialStyleOptions()),
       ...INITIAL_VIEW,
-      // on the CPU every extra pixel counts: no high-DPI rendering
-      ...(usesSoftwareRendering() ? { pixelRatio: Math.min(window.devicePixelRatio, 1) } : {}),
+      ...(startRatio !== undefined ? { pixelRatio: startRatio } : {}),
       // keeps "#map=zoom/lat/lon" in the URL so links and reloads keep the view
       hash: "map",
       attributionControl: { compact: true },

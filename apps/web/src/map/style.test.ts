@@ -109,11 +109,13 @@ describe("lite style for software WebGL", () => {
     expect(fills(false).some((l) => l.paint?.["fill-antialias"] === false)).toBe(false);
   });
 
-  it("shows land use only from zoom 11, water at every zoom", () => {
+  it("shows land use from zoom 11, forests and parks from 10, water at every zoom", () => {
     const layers = buildStyle({ ...options, lite: true }).layers;
     const landuse = layers.filter((l) => l.type === "fill" && l.id.startsWith("landuse"));
     expect(landuse.length).toBeGreaterThan(0);
-    expect(landuse.every((l) => (l.minzoom ?? 0) >= 11)).toBe(true);
+    expect(landuse.every((l) => (l.minzoom ?? 0) >= (l.id === "landuse_park" ? 10 : 11))).toBe(
+      true,
+    );
     expect(layers.find((l) => l.id === "water")?.minzoom ?? 0).toBeLessThan(11);
   });
 });

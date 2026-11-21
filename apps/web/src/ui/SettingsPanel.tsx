@@ -4,11 +4,12 @@ import {
   LANGUAGES,
   type LanguageId,
   languagePreference,
+  type MessageKey,
   setLanguagePreference,
   t,
 } from "../lib/i18n.ts";
 import { useStored } from "../lib/storage.ts";
-import { usesSoftwareRendering } from "../map/renderer.ts";
+import { type MapDetail, useMapDetail, usesSoftwareRendering } from "../map/renderer.ts";
 import type { Place } from "../search/photon.ts";
 
 /** Backup/transfer of saved places as files (there is no account to sync them). */
@@ -75,8 +76,15 @@ function DataSettings() {
 }
 
 /** App settings, stored on this device only (no accounts). */
+const details: Array<{ id: MapDetail; label: MessageKey }> = [
+  { id: "auto", label: "mapDetailAuto" },
+  { id: "full", label: "mapDetailFull" },
+  { id: "light", label: "mapDetailLight" },
+];
+
 export function SettingsPanel() {
   const current = languagePreference();
+  const [detail, setDetail] = useMapDetail();
   const options: Array<{ id: LanguageId | "auto"; name: string }> = [
     { id: "auto", name: t("languageAuto") },
     ...LANGUAGES,
@@ -99,8 +107,25 @@ export function SettingsPanel() {
           </label>
         ))}
       </fieldset>
+      <fieldset>
+        <legend>{t("mapDetail")}</legend>
+        {details.map((o) => (
+          <label key={o.id} className="settings-option">
+            <input
+              type="radio"
+              name="map-detail"
+              value={o.id}
+              checked={detail === o.id}
+              onChange={() => setDetail(o.id)}
+            />
+            <span>{t(o.label)}</span>
+          </label>
+        ))}
+        {detail === "auto" && usesSoftwareRendering() ? (
+          <p className="dialog-note">{t("softwareRendering")}</p>
+        ) : null}
+      </fieldset>
       <DataSettings />
-      {usesSoftwareRendering() ? <p className="dialog-note">{t("softwareRendering")}</p> : null}
     </section>
   );
 }

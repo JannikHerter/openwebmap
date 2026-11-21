@@ -129,6 +129,24 @@ test("phones start with the attribution collapsed, the (i) button opens it", asy
   await expect(attribution).toHaveClass(/maplibregl-compact-show/);
 });
 
+test("the light map detail applies at once and is remembered", async ({ page }) => {
+  const antialias = () =>
+    page.evaluate(() =>
+      (
+        window as unknown as { __owmMap: { getPaintProperty(id: string, p: string): unknown } }
+      ).__owmMap.getPaintProperty("water", "fill-antialias"),
+    );
+  await page.goto("/#map=12/50.9413/6.9583");
+  await mapReady(page);
+  expect(await antialias()).not.toBe(false);
+  await page.getByRole("button", { name: "Settings" }).click();
+  await page.getByRole("radio", { name: /^Light/ }).check();
+  await expect.poll(antialias).toBe(false);
+  await page.reload();
+  await mapReady(page);
+  expect(await antialias()).toBe(false);
+});
+
 test("terrain hillshade and contour lines appear", async ({ page }) => {
   await page.goto("/#map=12/47.47/11.06"); // Garmisch-Partenkirchen
   await mapReady(page);

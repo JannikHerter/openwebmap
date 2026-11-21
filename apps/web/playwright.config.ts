@@ -18,6 +18,11 @@ export default defineConfig({
     locale: "en-US",
     geolocation: { latitude: 52.52, longitude: 13.405 },
     permissions: ["geolocation"],
+    // headless Chromium has no GPU: test the normal map, not the lite one it would detect
+    storageState: {
+      cookies: [],
+      origins: [{ origin: baseURL, localStorage: [{ name: "owm:map-detail", value: '"full"' }] }],
+    },
   },
   projects: [
     { name: "desktop", use: { ...devices["Desktop Chrome"] } },
