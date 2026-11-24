@@ -20,6 +20,24 @@ test("navigation shows the speed limit and the current speed", async ({ page }) 
   await expect(page.locator(".navigation .speedometer")).toContainText("km/h");
 });
 
+test("navigation keeps the speed limit when the exact route match fails", async ({ page }) => {
+  const matches: string[] = [];
+  await page.route("**/api/route/trace_attributes", async (route) => {
+    const body = JSON.parse(route.request().postData() ?? "{}") as { shape_match?: string };
+    matches.push(body.shape_match ?? "");
+    if (body.shape_match === "edge_walk")
+      return route.fulfill({
+        status: 400,
+        json: { error_code: 443, error: "Exact route match algorithm failed to find path" },
+      });
+    return route.continue();
+  });
+  await page.goto(`${COLOGNE_DUESSELDORF.replace("?", "?simulate=1&")}`);
+  await page.getByRole("button", { name: "Start", exact: true }).click({ timeout: 20_000 });
+  await expect(page.locator(".navigation .speed-sign")).toBeVisible({ timeout: 20_000 });
+  expect(matches).toContain("map_snap");
+});
+
 test("route details show exit numbers and toll/ferry badges come from the route", async ({
   page,
 }) => {

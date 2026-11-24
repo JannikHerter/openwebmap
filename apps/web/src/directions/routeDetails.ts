@@ -53,13 +53,29 @@ export function chunkShape(
   return chunks;
 }
 
-async function post<T>(path: string, body: unknown, signal?: AbortSignal): Promise<T | undefined> {
-  const res = await fetch(`/api/route/${path}`, {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify(body),
-    ...(signal ? { signal } : {}),
-  });
+/** Valhalla's "exact route match failed" (edge walk) error. */
+const EDGE_WALK_FAILED = 443;
+
+async function post<T>(
+  path: string,
+  body: Record<string, unknown>,
+  signal?: AbortSignal,
+): Promise<T | undefined> {
+  const send = (payload: Record<string, unknown>) =>
+    fetch(`/api/route/${path}`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(payload),
+      ...(signal ? { signal } : {}),
+    });
+  let res = await send(body);
+  // The exact walk along the route's edges sometimes fails (seen on routes that changed with
+  // live traffic). Matching the shape to the roads gives the same answer for a route shape.
+  if (res.status === 400 && body.shape_match === "edge_walk") {
+    const error = (await res.json().catch(() => ({}))) as { error_code?: number };
+    if (error.error_code === EDGE_WALK_FAILED)
+      res = await send({ ...body, shape_match: "map_snap" });
+  }
   if (!res.ok) return undefined;
   return (await res.json()) as T;
 }
