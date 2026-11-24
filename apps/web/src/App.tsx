@@ -33,6 +33,7 @@ import { ImageryCredit } from "./ui/LayersPanel.tsx";
 import { MapControls } from "./ui/MapControls.tsx";
 import { ReportDialog } from "./ui/ReportDialog.tsx";
 import { SettingsPanel } from "./ui/SettingsPanel.tsx";
+import { RadarLayer } from "./weather/RadarLayer.tsx";
 
 /**
  * Keeps URL and browser history in sync with the app state: a new history entry per
@@ -271,6 +272,7 @@ export function App() {
         {report ? <ReportDialog /> : null}
         <ImageryCredit />
         <OfflineNotice />
+        <RadarLayer />
         {view === "navigating" ? <Navigation /> : null}
         {/* inside MapView so panels can use the map (search bias, nearby categories) */}
         <Panel />

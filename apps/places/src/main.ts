@@ -7,6 +7,7 @@ import { type Coverage, IMAGERY_SOURCES, resolveSources } from "./imagery.ts";
 import { TileCache } from "./imagery-cache.ts";
 import { NoteLimiter } from "./notes.ts";
 import { ImageCache } from "./proxy.ts";
+import { RadarService } from "./radar.ts";
 import { createApp } from "./server.ts";
 import { WarningStore } from "./weather/dwd.ts";
 
@@ -34,6 +35,7 @@ const app = createApp({
   charging,
   warnings,
   notes: { limiter: new NoteLimiter(), osmApi: config.osmApi },
+  radar: new RadarService(config.userAgent),
   userAgent: config.userAgent,
   secret: config.secret,
   publicPrefix: config.publicPrefix,

@@ -49,6 +49,13 @@ export function LayersPanel({
       toggle: () => setLayers({ terrain: !layers.terrain }),
     },
     {
+      id: "radar",
+      icon: "rain",
+      label: t("layerRadar"),
+      on: layers.radar,
+      toggle: () => setLayers({ radar: !layers.radar }),
+    },
+    {
       id: "contours",
       icon: "contours",
       label: t("layerContours"),

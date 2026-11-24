@@ -14,6 +14,7 @@ import type { TileCache } from "./imagery-cache.ts";
 import { getMedia, type MediaDeps } from "./media.ts";
 import { createOsmNote, type NoteLimiter, validateNote } from "./notes.ts";
 import { allowedSource, type ImageCache, verify } from "./proxy.ts";
+import type { RadarService } from "./radar.ts";
 import { StreetPictures, validRef } from "./street.ts";
 import type { WarningStore } from "./weather/dwd.ts";
 
@@ -34,6 +35,7 @@ export function createApp(
     charging?: ChargingStore;
     warnings?: WarningStore;
     notes?: { limiter: NoteLimiter; osmApi: string; fetch?: typeof fetch };
+    radar?: RadarService;
   },
 ): Hono {
   const app = new Hono();
@@ -126,6 +128,32 @@ export function createApp(
   });
 
   /** Signed image proxy (see proxy.ts). */
+  /** Rain radar frames (DWD): the last hour and the two-hour forecast. */
+  app.get("/v1/radar/frames", async (c) => {
+    if (!deps.radar) return c.json({ error: "radar disabled" }, 503);
+    try {
+      c.header("cache-control", "public, max-age=60");
+      return c.json(await deps.radar.frames());
+    } catch {
+      return c.json({ error: "radar unavailable" }, 502);
+    }
+  });
+
+  app.get("/v1/radar/:frame{[0-9]{12}}/:z{[0-9]+}/:x{[0-9]+}/:y{[0-9]+}", async (c) => {
+    if (!deps.radar) return c.text("radar disabled", 503);
+    const z = Number(c.req.param("z"));
+    const x = Number(c.req.param("x"));
+    const y = Number(c.req.param("y"));
+    const result = await deps.radar.tile(c.req.param("frame"), z, x, y).catch(() => undefined);
+    if (result?.status === "unknown-frame") return c.text("no such frame", 404);
+    if (result?.status !== "ok") return c.text("radar unavailable", 503);
+    return c.body(new Uint8Array(result.body), 200, {
+      "content-type": "image/png",
+      // a forecast frame is recomputed every few minutes
+      "cache-control": "public, max-age=300",
+    });
+  });
+
   /** Best street-level picture within 150 m of a point. */
   app.get("/v1/street", async (c) => {
     const lat = num(c.req.query("lat"));

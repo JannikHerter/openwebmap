@@ -2145,6 +2145,55 @@ h3 {
   font-size: 0.9em;
 }
 
+.radar-bar {
+  position: absolute;
+  z-index: 2;
+  left: 50%;
+  bottom: 64px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: min(420px, calc(100vw - var(--panel-width) - 120px));
+  padding: 6px 12px 6px 6px;
+  transform: translateX(-50%);
+  border-radius: 999px;
+  background: var(--bg-elevated);
+  color: var(--fg);
+  box-shadow: var(--shadow);
+}
+
+.radar-bar input[type="range"] {
+  flex: 1;
+  min-width: 0;
+}
+
+.radar-time {
+  min-width: 7.5em;
+  font-size: 0.85em;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.radar-time.forecast {
+  color: var(--fg-muted);
+}
+
+@media (min-width: 768px) {
+  .radar-bar {
+    left: calc(50% + var(--panel-width) / 2);
+  }
+}
+
+@media (max-width: 767px) {
+  .radar-bar {
+    left: 8px;
+    right: 64px;
+    width: auto;
+    transform: none;
+    bottom: calc(max(var(--sheet-h, 0px), 34px) + 40px);
+  }
+}
+
 .street-dialog {
   border: none;
   border-radius: var(--radius);

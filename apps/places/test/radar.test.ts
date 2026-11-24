@@ -1,0 +1,75 @@
+import { describe, expect, it } from "vitest";
+import {
+  frameId,
+  frameTime,
+  parseRadarEnd,
+  RadarService,
+  radarFrames,
+  radarTileUrl,
+} from "../src/radar.ts";
+
+const CAPS = `<Layer queryable="1"><Name>Niederschlagsradar</Name>
+<Dimension name="time" default="current" units="ISO8601">2026-11-21T00:00:00.000Z/2026-11-24T17:15:00.000Z/PT5M</Dimension></Layer>`;
+
+describe("radar frames", () => {
+  it("reads the end of the time dimension", () => {
+    expect(parseRadarEnd(CAPS)).toBe(Date.parse("2026-11-24T17:15:00.000Z"));
+    expect(parseRadarEnd("<Layer/>")).toBeUndefined();
+  });
+
+  it("covers the last hour and the two-hour forecast every 15 minutes", () => {
+    const r = radarFrames(Date.parse("2026-11-24T17:15:00.000Z"));
+    expect(r.now).toBe("202611241515");
+    expect(r.frames[0]?.time).toBe("2026-11-24T14:15:00.000Z");
+    expect(r.frames.at(-1)?.time).toBe("2026-11-24T17:15:00.000Z");
+    expect(r.frames).toHaveLength(13);
+    expect(
+      r.frames
+        .filter((f) => !f.forecast)
+        .map((f) => f.id)
+        .at(-1),
+    ).toBe(r.now);
+  });
+
+  it("frame ids round-trip", () => {
+    expect(frameId("2026-11-24T15:05:00.000Z")).toBe("202611241505");
+    expect(frameTime("202611241505")).toBe("2026-11-24T15:05:00.000Z");
+  });
+
+  it("asks DWD for a transparent PNG of the tile at that time", () => {
+    const url = new URL(radarTileUrl("2026-11-24T15:00:00.000Z", 7, 66, 42));
+    expect(url.searchParams.get("LAYERS")).toBe("dwd:Niederschlagsradar");
+    expect(url.searchParams.get("TIME")).toBe("2026-11-24T15:00:00.000Z");
+    expect(url.searchParams.get("TRANSPARENT")).toBe("true");
+  });
+});
+
+describe("RadarService", () => {
+  const png = Buffer.from([0x89, 0x50, 0x4e, 0x47]);
+  const end = new Date(Date.now() + 2 * 3600_000).toISOString().slice(0, 16);
+  const fake = () => {
+    const calls: string[] = [];
+    const fetchImpl = (async (url: string) => {
+      calls.push(url);
+      if (url.includes("GetCapabilities"))
+        return new Response(CAPS.replace("2026-11-24T17:15", end), { status: 200 });
+      return new Response(png, { status: 200, headers: { "content-type": "image/png" } });
+    }) as typeof fetch;
+    return { calls, service: new RadarService("test", fetchImpl) };
+  };
+
+  it("only serves announced frames and caches tiles", async () => {
+    const { calls, service } = fake();
+    const { now } = await service.frames();
+    expect((await service.tile(now, 7, 66, 42)).status).toBe("ok");
+    expect((await service.tile(now, 7, 66, 42)).status).toBe("ok");
+    expect(calls.filter((u) => u.includes("GetMap"))).toHaveLength(1);
+    expect((await service.tile("199901010000", 7, 66, 42)).status).toBe("unknown-frame");
+  });
+
+  it("refuses zoom levels without more detail", async () => {
+    const { service } = fake();
+    const { now } = await service.frames();
+    expect((await service.tile(now, 14, 8000, 5000)).status).toBe("unknown-frame");
+  });
+});

@@ -15,3 +15,19 @@ samples along a route). Browsers never contact the weather services.
 Only warnings of severity "moderate" or stronger are shown; "minor" ones (light frost,
 light snow) are left out as noise. DWD's texts are German: the German UI shows the
 headline, description and instructions; English and Dutch show the warning type and time.
+
+## Rain radar (DWD)
+
+- **Layer:** `dwd:Niederschlagsradar` from the DWD GeoServer WMS (`https://maps.dwd.de/geoserver/dwd/wms`),
+  the German radar composite (RV product): 1 km, every 5 minutes, measured values plus a
+  two-hour nowcast. The time dimension's end is the last forecast step, two hours after the
+  last measurement.
+- **Licence:** DWD Open Data, GeoNutzV / CC BY 4.0. Attribution "Deutscher Wetterdienst"
+  (shown in the map attribution while the layer is on).
+- **Coverage:** Germany and the border areas of NL, BE and LU. Outside the composite the tiles
+  are grey with a magenta coverage line — that is DWD's rendering, not an error.
+- **How we use it:** `apps/places/src/radar.ts` reads the layer's own capabilities (37 KB,
+  every 2 minutes), offers 13 frames (last hour and the forecast, 15-minute steps) and proxies
+  tiles for zoom 4–10 only, at most 4 requests to DWD at a time, cached in memory. Only
+  announced frames can be requested, so the proxy can't be used for arbitrary DWD requests.
+- **Speed:** DWD renders a tile in 2–6 s; cached tiles come back in a few milliseconds.

@@ -283,6 +283,25 @@ export interface WeatherWarning {
   source: "dwd";
 }
 
+// --- Rain radar (apps/places /v1/radar) ---------------------------------------------------
+
+export interface RadarFrame {
+  /** "202611241500": used in tile URLs. */
+  id: string;
+  time: string;
+  /** Nowcast rather than measured. */
+  forecast: boolean;
+}
+
+export interface RadarFramesResponse {
+  frames: RadarFrame[];
+  /** The latest measured frame. */
+  now: string;
+  minZoom: number;
+  maxZoom: number;
+  bounds: [number, number, number, number];
+}
+
 export interface WarningsResponse {
   warnings: WeatherWarning[];
   fetched?: string;

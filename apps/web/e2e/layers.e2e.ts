@@ -147,6 +147,27 @@ test("the light map detail applies at once and is remembered", async ({ page }) 
   expect(await antialias()).toBe(false);
 });
 
+test("rain radar shows DWD tiles with a time slider", async ({ page }) => {
+  await page.goto("/#map=8/51.0/7.0");
+  await mapReady(page);
+  await openLayers(page);
+  const tile = page.waitForResponse(
+    (r) => /\/api\/places\/v1\/radar\/\d{12}\/\d+\/\d+\/\d+$/.test(r.url()) && r.status() === 200,
+    { timeout: 40_000 },
+  );
+  await page.getByRole("button", { name: "Rain radar", exact: true }).click();
+  expect((await tile).headers()["content-type"]).toBe("image/png");
+  await expect.poll(() => hasLayer(page, "owm-radar")).toBe(true);
+  const slider = page.getByRole("slider", { name: "Radar time" });
+  await expect(slider).toBeVisible();
+  const last = await slider.getAttribute("max");
+  await slider.fill(String(last));
+  await expect(page.locator(".radar-time")).toContainText("forecast");
+  await page.getByRole("button", { name: "Rain radar", exact: true }).click();
+  await expect.poll(() => hasLayer(page, "owm-radar")).toBe(false);
+  await expect(slider).toBeHidden();
+});
+
 test("terrain hillshade and contour lines appear", async ({ page }) => {
   await page.goto("/#map=12/47.47/11.06"); // Garmisch-Partenkirchen
   await mapReady(page);
