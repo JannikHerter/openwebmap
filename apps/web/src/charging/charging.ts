@@ -1,5 +1,7 @@
 import type { ChargeLocation, ChargingResponse } from "@openwebmap/shared";
 import { distanceM, type LngLat } from "../lib/geo.ts";
+import { withTimeout } from "../lib/http.ts";
+import type { Place } from "../search/photon.ts";
 
 /** Live charging locations in a bbox (our places service; NL and LU only for now). */
 export async function fetchCharging(
@@ -7,9 +9,42 @@ export async function fetchCharging(
   signal?: AbortSignal,
 ): Promise<ChargingResponse> {
   const bbox = [w, s, e, n].map((v) => v.toFixed(5)).join(",");
-  const res = await fetch(`/api/places/v1/charging?bbox=${bbox}`, signal ? { signal } : {});
+  const res = await fetch(`/api/places/v1/charging?bbox=${bbox}`, { signal: withTimeout(signal) });
   if (!res.ok) return { locations: [], fetched: {} };
   return (await res.json()) as ChargingResponse;
+}
+
+const SOCKET_TAG: Record<string, string> = {
+  type2: "socket:type2",
+  ccs: "socket:type2_combo",
+  chademo: "socket:chademo",
+  type1: "socket:type1",
+};
+
+/**
+ * A feed location as a place for the charging list: many stations in the NL/LU feeds have no
+ * name in OSM and so aren't in the search index. Plugs and power become OSM-style tags, so
+ * the plug filters work for them too.
+ */
+export function placeFromLocation(loc: ChargeLocation, fallbackName: string): Place {
+  const tags: Record<string, string> = {};
+  for (const c of loc.connectors) {
+    const key = SOCKET_TAG[c.plug];
+    if (!key) continue;
+    tags[key] = String(Number(tags[key] ?? 0) + c.total);
+    const output = `${key}:output`;
+    const kw = Math.max(c.powerKw, Number.parseFloat(tags[output] ?? "0"));
+    tags[output] = `${kw} kW`;
+  }
+  if (loc.operator) tags.operator = loc.operator;
+  return {
+    id: `charging:${loc.source}:${loc.id}`,
+    name: loc.name || loc.operator || fallbackName,
+    lngLat: [loc.lngLat[0], loc.lngLat[1]],
+    category: "amenity=charging_station",
+    tags,
+    ...(loc.address ? { address: loc.address } : {}),
+  };
 }
 
 /** The feed location for an OSM charging station: the nearest one within `maxM`. */

@@ -632,8 +632,10 @@ export async function fetchModeDurations(
   options: RouteOptions,
   signal?: AbortSignal,
   when?: TransitTime,
+  /** A mode whose route is being fetched anyway. */
+  skip?: TravelMode,
 ): Promise<Partial<Record<TravelMode, number>>> {
-  const modes: StreetMode[] = ["auto", "bicycle", "pedestrian"];
+  const modes = (["auto", "bicycle", "pedestrian"] as StreetMode[]).filter((m) => m !== skip);
   const times = await Promise.all(
     modes.map((m) =>
       request(waypoints, m, options, when?.time === undefined, 0, signal, when)

@@ -2,6 +2,7 @@ import type { WarningsResponse, WeatherWarning } from "@openwebmap/shared";
 import { useEffect, useState } from "react";
 import { formatDateTime } from "../lib/format.ts";
 import { cumulative, type LngLat, pointAlong } from "../lib/geo.ts";
+import { withTimeout } from "../lib/http.ts";
 import { language, type MessageKey, t } from "../lib/i18n.ts";
 import { Icon } from "../ui/Icon.tsx";
 
@@ -28,7 +29,7 @@ const SEVERITY: Record<WeatherWarning["severity"], MessageKey> = {
 
 async function fetchWarnings(points: LngLat[], signal: AbortSignal): Promise<WeatherWarning[]> {
   const q = points.map(([x, y]) => `${x.toFixed(4)},${y.toFixed(4)}`).join(";");
-  const res = await fetch(`/api/places/v1/warnings?points=${q}`, { signal });
+  const res = await fetch(`/api/places/v1/warnings?points=${q}`, { signal: withTimeout(signal) });
   if (!res.ok) return [];
   return ((await res.json()) as WarningsResponse).warnings;
 }

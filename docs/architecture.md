@@ -32,7 +32,9 @@ traffic pipeline.
 - **State** is a single reducer (`src/state.tsx`): which panel is shown, the selected place,
   waypoints, routes. URL ⇄ state sync in `src/lib/url.ts` makes every view shareable.
 - **Search** calls Photon with a location bias towards the visible map area.
-  "Nearby" categories don't call any server — they read the POIs already in the vector tiles.
+  "Nearby" categories ask Photon's tag search around the place; for charging stations the
+  live feeds (NL, LU) are added, since many stations have no name in OSM and are missing
+  from the search index.
 - **Routing** calls Valhalla's `/route` twice for cars: with live traffic
   (`speed_types` incl. `current`) and without, to show "X min slower due to traffic".
 - **Public transport** (`src/transit`) is a fourth travel mode: `motis.ts` calls MOTIS'

@@ -524,7 +524,8 @@ test("street photos: says so when there are none", async ({ page }) => {
 
 test("trip tools: a round trip from the start", async ({ page }) => {
   await page.goto(`/?dir=6.9603,50.9375;&names=K%C3%B6ln|&mode=bicycle`);
-  // the empty destination is focused and shows its suggestions over the tools
+  // the empty destination gets focus and shows its suggestions over the tools
+  await expect(page.getByRole("combobox", { name: "Destination" })).toBeFocused();
   await page.keyboard.press("Escape");
   await page.getByText("Trip tools").click();
   await page.getByRole("button", { name: "Plan a loop" }).click();
@@ -733,6 +734,27 @@ test("saved places move to another device with a link", async ({ page, browser }
   } finally {
     await other.close();
   }
+});
+
+test("navigation keeps its route when a reroute fails, and retries", async ({ page }) => {
+  test.setTimeout(90_000);
+  await page.goto(`${COLOGNE_DUESSELDORF.replace("?", "?simulate=offroute&")}`);
+  await page.getByRole("button", { name: "Start", exact: true }).click({ timeout: 20_000 });
+  await expect(page.locator(".nav-instruction .nav-main")).toBeVisible({ timeout: 20_000 });
+  // no connection to the router from now on
+  let blocked = true;
+  let attempts = 0;
+  await page.route("**/api/route/route", (route) => {
+    if (!blocked) return route.continue();
+    attempts += 1;
+    return route.abort("internetdisconnected");
+  });
+  await expect(page.locator(".nav-status")).toContainText("trying again", { timeout: 30_000 });
+  // still something to follow
+  await expect(page.locator(".nav-instruction .nav-main")).toBeVisible();
+  blocked = false;
+  await expect(page.locator(".nav-status")).toBeHidden({ timeout: 30_000 });
+  expect(attempts).toBeGreaterThan(0);
 });
 
 /** First coordinate of a Valhalla polyline6 shape. */

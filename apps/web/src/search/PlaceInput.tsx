@@ -1,6 +1,7 @@
 import { type ReactNode, useEffect, useId, useRef, useState } from "react";
 import { t } from "../lib/i18n.ts";
 import { currentView } from "../map/MapView.tsx";
+import { kindLabel } from "../place/osmLabels.ts";
 import type { CategoryId } from "../state.tsx";
 import { CATEGORIES, categoryIcon, matchCategory } from "../ui/categories.ts";
 import { Icon } from "../ui/Icon.tsx";
@@ -118,10 +119,15 @@ export function PlaceInput({
         lngLat: [0, 0],
       }
     : undefined;
+  // typed text that matches a saved or recent place puts it first
+  const query = text.trim().toLocaleLowerCase();
+  const ownMatches = empty
+    ? []
+    : suggestions.filter((p) => p.name.toLocaleLowerCase().includes(query)).slice(0, 3);
   const options: Place[] = dedupe(
     empty
       ? [...(myLocationOption ? [myLocationOption] : []), ...suggestions]
-      : [...(categoryOption ? [categoryOption] : []), ...results],
+      : [...(categoryOption ? [categoryOption] : []), ...ownMatches, ...results],
   );
   const open =
     focused &&
@@ -228,7 +234,11 @@ export function PlaceInput({
               />
               <div>
                 <div className="result-name">{place.name}</div>
-                {place.address ? <div className="result-address">{place.address}</div> : null}
+                {place.address || kindLabel(place.category) ? (
+                  <div className="result-address">
+                    {[kindLabel(place.category), place.address].filter(Boolean).join(" · ")}
+                  </div>
+                ) : null}
               </div>
             </div>
           ))}

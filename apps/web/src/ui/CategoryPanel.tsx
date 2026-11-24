@@ -1,6 +1,11 @@
 import type { GeoJSONSource, MapLayerMouseEvent, Map as MapLibreMap } from "maplibre-gl";
 import { useEffect, useMemo, useState } from "react";
-import { availability, fetchCharging, nearestLocation } from "../charging/charging.ts";
+import {
+  availability,
+  fetchCharging,
+  nearestLocation,
+  placeFromLocation,
+} from "../charging/charging.ts";
 import { type ChargerFilter, hasChargerData, matchesCharger } from "../charging/filters.ts";
 import { formatDistance, formatTime } from "../lib/format.ts";
 import { distanceM, type LngLat } from "../lib/geo.ts";
@@ -194,6 +199,24 @@ export function CategoryPanel() {
         for (const p of places) {
           const def = tagToDef.get((p.category ?? "").replace("=", ":"));
           if (def) list.push({ ...p, def, distance: distanceM(center, p.lngLat) });
+        }
+        const chargingDef = defs.find((d) => d.id === "charging");
+        if (chargingDef) {
+          // stations of the live feeds (NL, LU) that the search index doesn't know
+          const dLat = RADIUS_KM / 111;
+          const dLon = dLat / Math.cos((center[1] * Math.PI) / 180);
+          const feed = await fetchCharging(
+            [center[0] - dLon, center[1] - dLat, center[0] + dLon, center[1] + dLat],
+            controller.signal,
+          ).catch(() => undefined);
+          const known = list.filter((p) => p.def.id === "charging");
+          for (const loc of feed?.locations ?? []) {
+            const at: LngLat = [loc.lngLat[0], loc.lngLat[1]];
+            const distance = distanceM(center, at);
+            if (distance > RADIUS_KM * 1000) continue;
+            if (known.some((p) => distanceM(p.lngLat, at) < 40)) continue;
+            list.push({ ...placeFromLocation(loc, t("charging")), def: chargingDef, distance });
+          }
         }
         list.sort((a, b) => a.distance - b.distance);
         setResults(list);

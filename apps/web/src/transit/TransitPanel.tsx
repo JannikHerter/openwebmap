@@ -78,8 +78,14 @@ function roundedNow(): number {
 function RtTime({ ms, delayMin, realTime }: { ms: number; delayMin?: number; realTime: boolean }) {
   const late = delayMin !== undefined && delayMin >= 2;
   const cls = realTime ? (late ? "rt-time late" : "rt-time on-time") : "rt-time";
+  // late: the timetable time struck through, then the expected one
   return (
     <span className={cls}>
+      {late && delayMin !== undefined ? (
+        <>
+          <s className="scheduled">{formatTime(new Date(ms - delayMin * 60_000))}</s>{" "}
+        </>
+      ) : null}
       {formatTime(new Date(ms))}
       {late ? <span className="delay"> +{delayMin}</span> : null}
     </span>

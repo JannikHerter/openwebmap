@@ -49,7 +49,37 @@ async function attempt<T>(fn: () => Promise<T>): Promise<T | undefined> {
   }
 }
 
-export async function getMedia(q: MediaQuery, deps: MediaDeps): Promise<PlaceMediaResponse> {
+/** At most this many lookups run against Wikimedia/Panoramax at once; more wait in line. */
+const PARALLEL = 4;
+const MAX_WAITING = 40;
+let active = 0;
+const waiting: Array<() => void> = [];
+
+async function limited<T>(run: () => Promise<T>): Promise<T> {
+  if (active >= PARALLEL && waiting.length >= MAX_WAITING) throw new Error("media: busy");
+  while (active >= PARALLEL) await new Promise<void>((resolve) => waiting.push(resolve));
+  active += 1;
+  try {
+    return await run();
+  } finally {
+    active -= 1;
+    waiting.shift()?.();
+  }
+}
+
+export function getMedia(q: MediaQuery, deps: MediaDeps): Promise<PlaceMediaResponse> {
+  // ~10 m: slightly different coordinates of the same place share one cache entry
+  const rounded = {
+    ...q,
+    ...(q.lat !== undefined ? { lat: Math.round(q.lat * 1e4) / 1e4 } : {}),
+    ...(q.lon !== undefined ? { lon: Math.round(q.lon * 1e4) / 1e4 } : {}),
+  };
+  const hit = cache.get(JSON.stringify(rounded));
+  if (hit && Date.now() - hit.at < TTL_MS) return Promise.resolve(hit.value);
+  return limited(() => loadMedia(rounded, deps));
+}
+
+async function loadMedia(q: MediaQuery, deps: MediaDeps): Promise<PlaceMediaResponse> {
   const key = JSON.stringify(q);
   const hit = cache.get(key);
   if (hit && Date.now() - hit.at < TTL_MS) return hit.value;
@@ -86,7 +116,8 @@ export async function getMedia(q: MediaQuery, deps: MediaDeps): Promise<PlaceMed
     const wd = parseWikidata(entity as Parameters<typeof parseWikidata>[0], q.lang);
     files.push(...wd.images);
     wikidataDescription = wd.description;
-    wikipedia ??= wd.wikipedia;
+    // the article in the user's language beats the OSM tag's (often the local language)
+    if (wd.wikipedia && (wd.wikipedia.lang === q.lang || !wikipedia)) wikipedia = wd.wikipedia;
     wikivoyage = wd.wikivoyage;
   }
 

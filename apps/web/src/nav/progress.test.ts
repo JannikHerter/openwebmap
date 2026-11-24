@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { LngLat } from "../lib/geo.ts";
 import type { Place } from "../search/photon.ts";
-import { passedStops, rerouteWaypoints, snapAhead } from "./progress.ts";
+import { passedStops, remainingTime, rerouteWaypoints, snapAhead } from "./progress.ts";
 
 const at = (lon: number, name = `p${lon}`): Place => ({ id: name, name, lngLat: [lon, 52] });
 // a straight route east along 52° N, about 685 m per 0.01°
@@ -47,5 +47,27 @@ describe("snapAhead", () => {
   });
   it("searches the whole route when nothing near the last spot fits", () => {
     expect(snapAhead(outAndBack, [13.005, 52], 2700, 50)?.index).toBe(0);
+  });
+});
+
+describe("remainingTime", () => {
+  // 10 km of motorway in 5 min, then 2 km of town in 6 min
+  const route = {
+    timeS: 660,
+    maneuvers: [
+      { lengthM: 10_000, timeS: 300 },
+      { lengthM: 2_000, timeS: 360 },
+      { lengthM: 0, timeS: 0 },
+    ],
+  } as unknown as Parameters<typeof remainingTime>[0];
+
+  it("uses each stretch's own time", () => {
+    // half way down the motorway: 2.5 min left of it, plus the town
+    expect(remainingTime(route, 1, 5_000, 7_000, 12_000)).toBe(510);
+    // by distance it would have said 385 s
+    expect(Math.round(660 * (7_000 / 12_000))).toBe(385);
+  });
+  it("falls back to the distance share before the first maneuver", () => {
+    expect(remainingTime(route, 0, 0, 12_000, 12_000)).toBe(660);
   });
 });

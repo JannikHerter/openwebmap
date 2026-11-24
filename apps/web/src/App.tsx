@@ -84,8 +84,9 @@ function SearchBar() {
       <PlaceInput
         value={value}
         placeholder={t("searchPlaceholder")}
+        // all saved places: on phones this list is the way to reach them
         suggestions={[
-          ...saved.slice(0, 3),
+          ...saved.slice(0, 50),
           ...recent.filter((r) => !saved.some((s) => s.id === r.id)).slice(0, 4),
         ]}
         leading={
@@ -263,6 +264,16 @@ export function App() {
   const { view, trafficVisible, measure, report } = useAppState();
   return (
     <div className={`app view-${view}`}>
+      {/* keyboard users reach the search without tabbing through every map control */}
+      <button
+        type="button"
+        className="skip-link"
+        onClick={() => document.querySelector<HTMLInputElement>(".search-bar input")?.focus()}
+      >
+        {t("skipToSearch")}
+      </button>
+      {/* other views have their panel title as the page heading */}
+      {view === "home" ? <h1 className="visually-hidden">OpenWebMap</h1> : null}
       <MapView>
         <TrafficLayer visible={trafficVisible} />
         <RouteLayer />

@@ -3,7 +3,7 @@ import { ChargingInfo, isChargingStation } from "../charging/ChargingInfo.tsx";
 import { formatTime } from "../lib/format.ts";
 import { t } from "../lib/i18n.ts";
 import { useStored } from "../lib/storage.ts";
-import type { Place } from "../search/photon.ts";
+import { lookupPlace, type Place } from "../search/photon.ts";
 import { useDispatch } from "../state.tsx";
 import { StreetViewer } from "../street/StreetViewer.tsx";
 import { Departures } from "../transit/Departures.tsx";
@@ -68,6 +68,22 @@ export function PlaceCard({ place }: { place: Place }) {
   const tags = place.tags ?? {};
   const website = tags.website ?? tags["contact:website"];
   const phone = tags.phone ?? tags["contact:phone"];
+
+  // from a link or a reload only the name, position and OSM id are known: look up the rest
+  useEffect(() => {
+    if (place.tags || !place.osm || place.isPin) return;
+    const controller = new AbortController();
+    lookupPlace(place, controller.signal)
+      .then((full) => {
+        if (full)
+          dispatch({
+            type: "enrichPlace",
+            place: { ...full, id: place.id, lngLat: place.lngLat, name: place.name },
+          });
+      })
+      .catch(() => {});
+    return () => controller.abort();
+  }, [place, dispatch]);
 
   useEffect(() => {
     setOpening(undefined);

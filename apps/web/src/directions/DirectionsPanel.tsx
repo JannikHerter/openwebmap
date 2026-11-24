@@ -1,5 +1,5 @@
 import type { TrafficEvent } from "@openwebmap/shared";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { RouteZones } from "../lez/RouteZones.tsx";
 import { formatDateTime, formatDistance, formatDuration, formatTime } from "../lib/format.ts";
 import { type MessageKey, t } from "../lib/i18n.ts";
@@ -218,18 +218,29 @@ function useModeDurations(
   waypoints: Array<Place | null>,
   options: RouteOptions,
   when: TransitTime,
+  mode: TravelMode,
+  /** The current mode's own result: not asked for a second time. */
+  currentS: number | undefined,
 ): Partial<Record<TravelMode, number>> {
   const [times, setTimes] = useState<Partial<Record<TravelMode, number>>>({});
   const points = waypoints.every(Boolean) ? waypoints.map((w) => (w as Place).lngLat) : undefined;
   const key = JSON.stringify([points, options, when]);
+  const modeRef = useRef(mode);
+  modeRef.current = mode;
+  // keep the current mode's time when switching to another mode
+  useEffect(() => {
+    if (currentS !== undefined) setTimes((prev) => ({ ...prev, [mode]: currentS }));
+  }, [mode, currentS]);
   // biome-ignore lint/correctness/useExhaustiveDependencies: `key` captures all inputs
   useEffect(() => {
     setTimes({});
     if (!points || points.length < 2) return;
     const controller = new AbortController();
-    fetchModeDurations(points, options, controller.signal, when)
+    const current = modeRef.current;
+    fetchModeDurations(points, options, controller.signal, when, current)
       .then((d) => setTimes((prev) => ({ ...prev, ...d })))
       .catch(() => {});
+    if (current === "transit") return () => controller.abort();
     // public transport: duration of the next connection from start to destination
     const from = points[0];
     const to = points[points.length - 1];
@@ -327,7 +338,14 @@ export function DirectionsPanel() {
   const suggestions = useMemo(() => [...saved, ...recent].slice(0, 6), [saved, recent]);
   const route = routes[selectedRoute];
   const { onRoute: incidents, avoided, planned } = useRouteIncidents(route);
-  const durations = useModeDurations(waypoints, options, transitTime);
+  const { itineraries } = state;
+  const durations = useModeDurations(
+    waypoints,
+    options,
+    transitTime,
+    mode,
+    mode === "transit" ? itineraries[0]?.durationS : routes[0]?.timeS,
+  );
   // along a GPX track the other modes' times would be for the direct route
   const modeTimes: Partial<Record<TravelMode, number>> = following
     ? routes[0]

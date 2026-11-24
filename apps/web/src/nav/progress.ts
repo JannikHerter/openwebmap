@@ -1,3 +1,4 @@
+import type { Route } from "../directions/valhalla.ts";
 import { type LngLat, type Snap, snapToLine } from "../lib/geo.ts";
 import type { Place } from "../search/photon.ts";
 
@@ -82,4 +83,26 @@ export function rerouteWaypoints(
   const passed = new Set(passedStops(shape, waypoints, alongM));
   const ahead = waypoints.slice(1, -1).filter((_, i) => !passed.has(i + 1));
   return [here, ...ahead, waypoints[waypoints.length - 1] ?? null];
+}
+
+/**
+ * Time left from Valhalla's time per maneuver (motorway and town stretches differ), not
+ * from the distance: what is left of the current maneuver plus all later ones.
+ */
+export function remainingTime(
+  route: Route,
+  nextIndex: number,
+  distanceToNextM: number,
+  remainingM: number,
+  totalM: number,
+): number {
+  const byDistance = route.timeS * (remainingM / Math.max(1, totalM));
+  if (nextIndex < 1) return byDistance;
+  const current = route.maneuvers[nextIndex - 1];
+  if (!current || current.lengthM <= 0) return byDistance;
+  const share = Math.min(1, distanceToNextM / current.lengthM);
+  let seconds = current.timeS * share;
+  for (let i = nextIndex; i < route.maneuvers.length; i++)
+    seconds += route.maneuvers[i]?.timeS ?? 0;
+  return seconds;
 }

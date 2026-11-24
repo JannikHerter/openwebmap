@@ -16,11 +16,18 @@ import { useMap } from "../map/MapView.tsx";
 import type { Place } from "../search/photon.ts";
 import { useAppState, useDispatch } from "../state.tsx";
 import { Icon } from "../ui/Icon.tsx";
-import { passedStops, rerouteWaypoints, STOP_REACHED_M, snapAhead } from "./progress.ts";
+import {
+  passedStops,
+  remainingTime,
+  rerouteWaypoints,
+  STOP_REACHED_M,
+  snapAhead,
+} from "./progress.ts";
 
 const OFF_ROUTE_M = 50;
 const OFF_ROUTE_FIXES = 3;
 const ARRIVAL_M = 25;
+const RETRY_MS = [5_000, 10_000, 20_000, 40_000, 60_000];
 /** "End" this close to the destination still remembers where the car is parked. */
 const PARK_ON_END_M = 300;
 
@@ -98,16 +105,26 @@ function useGeolocation(enabled: boolean, onFix: (fix: Fix) => void) {
   }, [enabled]);
 }
 
+/** Keeps the screen on; the browser drops the lock when the tab is hidden, so take it again. */
 function useWakeLock() {
   useEffect(() => {
     let lock: WakeLockSentinel | undefined;
-    navigator.wakeLock
-      ?.request("screen")
-      .then((l) => {
-        lock = l;
-      })
-      .catch(() => {});
+    let done = false;
+    const take = () => {
+      if (done || document.hidden || (lock && !lock.released)) return;
+      navigator.wakeLock
+        ?.request("screen")
+        .then((l) => {
+          if (done) void l.release();
+          else lock = l;
+        })
+        .catch(() => {});
+    };
+    take();
+    document.addEventListener("visibilitychange", take);
     return () => {
+      done = true;
+      document.removeEventListener("visibilitychange", take);
       void lock?.release();
     };
   }, []);
@@ -185,6 +202,8 @@ export function Navigation() {
   );
   const simulate = simulateParam !== null;
   const [fix, setFix] = useState<Fix | undefined>();
+  const fixRef = useRef<Fix | undefined>(undefined);
+  fixRef.current = fix;
   const [muted, setMuted] = useState(false);
   const offRouteCount = useRef(0);
   const lastAlong = useRef<number | undefined>(undefined);
@@ -232,7 +251,7 @@ export function Navigation() {
       ? Math.max(0, (cum[next.beginShapeIndex] ?? total) - snap.alongM)
       : 0;
     const remainingM = Math.max(0, total - snap.alongM);
-    const remainingS = route.timeS * (remainingM / Math.max(1, total));
+    const remainingS = remainingTime(route, nextIndex, distanceToNext, remainingM, total);
     const a = route.shape[snap.index] as LngLat;
     const b = (route.shape[snap.index + 1] ?? a) as LngLat;
     return {
@@ -323,7 +342,7 @@ export function Navigation() {
         };
         // stops already passed stay behind
         dispatch({
-          type: "setWaypoints",
+          type: "reroute",
           waypoints: route
             ? rerouteWaypoints(here, route.shape, waypoints, progress.snap.alongM)
             : [here, ...waypoints.slice(1)],
@@ -346,6 +365,28 @@ export function Navigation() {
         speak(t("stopReached", { name: waypoints[i]?.name ?? "" }), muted);
     }
   }, [route, progress, waypoints, muted]);
+
+  // a reroute that failed (no connection): try again from where we are now, less and less often
+  const retries = useRef(0);
+  useEffect(() => {
+    if (routeStatus === "ready") retries.current = 0;
+    if (routeStatus !== "error" && routeStatus !== "no-route") return;
+    const delay = RETRY_MS[Math.min(retries.current, RETRY_MS.length - 1)];
+    const timer = setTimeout(() => {
+      retries.current += 1;
+      const here = fixRef.current;
+      if (here)
+        dispatch({
+          type: "reroute",
+          waypoints: [
+            { id: "my-location", name: t("myLocation"), lngLat: here.lngLat, isMyLocation: true },
+            ...waypoints.slice(1),
+          ],
+        });
+      dispatch({ type: "retryRoutes" });
+    }, delay);
+    return () => clearTimeout(timer);
+  }, [routeStatus, dispatch, waypoints]);
 
   const arrived = progress !== undefined && progress.remainingM < ARRIVAL_M;
   useEffect(() => {
@@ -373,6 +414,11 @@ export function Navigation() {
     <section className="navigation" aria-label={t("start")}>
       <div className="nav-banner" aria-live="polite">
         {routeStatus !== "ready" ? (
+          <div className="nav-status" role="status">
+            {routeStatus === "loading" ? t("rerouting") : t("rerouteFailed")}
+          </div>
+        ) : null}
+        {!route ? (
           <div className="nav-instruction">{t("rerouting")}</div>
         ) : arrived ? (
           <div className="nav-instruction">

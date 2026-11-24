@@ -98,18 +98,23 @@ export function createApp(
     const q = c.req.query();
     const lat = num(q.lat);
     const lon = num(q.lon);
-    const media = await getMedia(
-      {
-        ...(lat !== undefined ? { lat } : {}),
-        ...(lon !== undefined ? { lon } : {}),
-        ...(q.wikidata ? { wikidata: q.wikidata } : {}),
-        ...(q.wikipedia ? { wikipedia: q.wikipedia } : {}),
-        ...(q.image ? { image: q.image } : {}),
-        ...(q.commons ? { commons: q.commons } : {}),
-        lang: /^[a-z]{2}$/.test(q.lang ?? "") ? (q.lang as string) : "en",
-      },
-      deps,
-    );
+    let media: Awaited<ReturnType<typeof getMedia>>;
+    try {
+      media = await getMedia(
+        {
+          ...(lat !== undefined ? { lat } : {}),
+          ...(lon !== undefined ? { lon } : {}),
+          ...(q.wikidata ? { wikidata: q.wikidata } : {}),
+          ...(q.wikipedia ? { wikipedia: q.wikipedia } : {}),
+          ...(q.image ? { image: q.image } : {}),
+          ...(q.commons ? { commons: q.commons } : {}),
+          lang: /^[a-z]{2}$/.test(q.lang ?? "") ? (q.lang as string) : "en",
+        },
+        deps,
+      );
+    } catch {
+      return c.json({ photos: [] }, 503);
+    }
     c.header("cache-control", "public, max-age=3600");
     return c.json(media);
   });

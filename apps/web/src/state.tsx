@@ -115,6 +115,10 @@ export type Action =
   | { type: "setMode"; mode: TravelMode }
   | { type: "setOptions"; options: Partial<RouteOptions> }
   | { type: "routesLoading" }
+  /** More about the place being shown (looked up after it came from a link). */
+  | { type: "enrichPlace"; place: Place }
+  /** While navigating: a new trip from here, keeping the current route until the new one is in. */
+  | { type: "reroute"; waypoints: Array<Place | null> }
   /** After a failure: ask the router again with the same trip. */
   | { type: "retryRoutes" }
   | { type: "routesLoaded"; routes: Route[] }
@@ -218,6 +222,11 @@ export function reducer(state: AppState, action: Action): AppState {
     }
     case "showPlace":
       return { ...state, view: "place", place: action.place };
+    case "enrichPlace":
+      // only if the card still shows that place
+      return state.place?.id === action.place.id
+        ? { ...state, place: { ...action.place, ...state.place, tags: action.place.tags ?? {} } }
+        : state;
     case "showCategory": {
       const { anchor: _anchor, ...rest } = state;
       return {
@@ -327,10 +336,12 @@ export function reducer(state: AppState, action: Action): AppState {
     case "routesFailed":
       return {
         ...state,
-        routes: [],
-        itineraries: [],
+        // while navigating, the old route is better than nothing until a retry works
+        ...(state.view === "navigating" ? {} : { routes: [], itineraries: [] }),
         routeStatus: action.noRoute ? "no-route" : "error",
       };
+    case "reroute":
+      return { ...state, waypoints: action.waypoints, routeStatus: "loading" };
     case "itinerariesLoaded": {
       if (action.page) {
         // keep the selection on the same itinerary while the list grows

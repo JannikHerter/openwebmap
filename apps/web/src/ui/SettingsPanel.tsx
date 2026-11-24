@@ -131,7 +131,7 @@ export function SettingsPanel() {
           </label>
         ))}
       </fieldset>
-      <fieldset>
+      <fieldset className="settings-group">
         <legend>{t("mapDetail")}</legend>
         {details.map((o) => (
           <label key={o.id} className="settings-option">

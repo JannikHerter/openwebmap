@@ -2,6 +2,7 @@ import type { AirQuality, AirQualityResponse } from "@openwebmap/shared";
 import { useEffect, useState } from "react";
 import { formatDistance, formatTime } from "../lib/format.ts";
 import type { LngLat } from "../lib/geo.ts";
+import { withTimeout } from "../lib/http.ts";
 import { type MessageKey, t } from "../lib/i18n.ts";
 
 const LEVELS: MessageKey[] = ["airVeryGood", "airGood", "airModerate", "airPoor", "airVeryPoor"];
@@ -15,7 +16,7 @@ export function AirQualityInfo({ lngLat }: { lngLat: LngLat }) {
     setAir(undefined);
     const controller = new AbortController();
     fetch(`/api/places/v1/air?lat=${lngLat[1].toFixed(5)}&lon=${lngLat[0].toFixed(5)}`, {
-      signal: controller.signal,
+      signal: withTimeout(controller.signal),
     })
       .then((r) => (r.ok ? (r.json() as Promise<AirQualityResponse>) : undefined))
       .then((d) => d?.air && setAir(d.air))

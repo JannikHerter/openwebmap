@@ -138,6 +138,25 @@ async function photonSearch(params: URLSearchParams, signal?: AbortSignal): Prom
   return data.features.map(placeFromPhoton);
 }
 
+/**
+ * The full search entry (address, opening hours, website …) of a place known only by name,
+ * position and OSM id, as when it comes from a shared link: the same OSM object near there.
+ */
+export async function lookupPlace(place: Place, signal?: AbortSignal): Promise<Place | undefined> {
+  if (!place.osm) return undefined;
+  const params = new URLSearchParams({
+    q: place.name,
+    limit: "15",
+    lang: photonLang,
+    lon: place.lngLat[0].toFixed(5),
+    lat: place.lngLat[1].toFixed(5),
+    zoom: "16",
+    location_bias_scale: "0.1",
+  });
+  const found = await photonSearch(params, signal);
+  return found.find((p) => p.osm?.type === place.osm?.type && p.osm?.id === place.osm?.id);
+}
+
 export async function searchPlaces(
   query: string,
   opts: { near?: LngLat; zoom?: number; limit?: number; signal?: AbortSignal } = {},

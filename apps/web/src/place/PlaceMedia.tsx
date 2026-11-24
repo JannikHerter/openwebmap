@@ -1,5 +1,6 @@
 import type { PlaceMediaResponse, PlacePhoto } from "@openwebmap/shared";
 import { useEffect, useState } from "react";
+import { withTimeout } from "../lib/http.ts";
 import { language, t } from "../lib/i18n.ts";
 import type { Place } from "../search/photon.ts";
 import { Icon } from "../ui/Icon.tsx";
@@ -29,7 +30,7 @@ export function usePlaceMedia(place: Place): PlaceMediaResponse | undefined {
     if (tags.wikipedia) params.set("wikipedia", tags.wikipedia);
     if (tags.image) params.set("image", tags.image);
     if (tags.wikimedia_commons) params.set("commons", tags.wikimedia_commons);
-    fetch(`/api/places/v1/media?${params}`, { signal: controller.signal })
+    fetch(`/api/places/v1/media?${params}`, { signal: withTimeout(controller.signal) })
       .then((r) => (r.ok ? (r.json() as Promise<PlaceMediaResponse>) : undefined))
       .then((m) => m && setMedia(m))
       .catch(() => {});

@@ -195,9 +195,13 @@ test("nearby around a selected point: several categories, sorted from that point
   await expect(page.getByRole("button", { name: "Cafés", pressed: true })).toBeVisible();
   const items = page.locator(".category .list-item");
   await expect(items.first()).toBeVisible({ timeout: 15_000 });
-  const texts = await items.allInnerTexts();
-  expect(texts.some((x) => x.includes("Restaurant"))).toBe(true);
-  expect(texts.some((x) => x.includes("Café"))).toBe(true);
+  // both categories arrive in one list, but not necessarily in the first render
+  await expect
+    .poll(async () => {
+      const texts = await items.allInnerTexts();
+      return texts.some((x) => x.includes("Restaurant")) && texts.some((x) => x.includes("Café"));
+    })
+    .toBe(true);
   // the point stays pinned on the map, and back returns to it
   await expect(page.locator(".marker.pin")).toBeVisible();
   await page.getByRole("button", { name: "Back" }).click();

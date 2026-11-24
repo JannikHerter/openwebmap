@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { withTimeout } from "../lib/http.ts";
 import { t } from "../lib/i18n.ts";
 import { useAppState, useDispatch } from "../state.tsx";
 
@@ -32,6 +33,7 @@ export function ReportDialog() {
     try {
       const res = await fetch("/api/places/v1/notes", {
         method: "POST",
+        signal: withTimeout(),
         headers: { "content-type": "application/json" },
         body: JSON.stringify({
           lat: report.lngLat[1],

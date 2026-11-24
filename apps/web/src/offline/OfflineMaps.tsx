@@ -1,6 +1,6 @@
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { formatDistance } from "../lib/format.ts";
-import { t } from "../lib/i18n.ts";
+import { locale, t } from "../lib/i18n.ts";
 import { useStored } from "../lib/storage.ts";
 import { useMap } from "../map/MapView.tsx";
 import { reverseGeocode } from "../search/photon.ts";
@@ -17,8 +17,10 @@ import {
 } from "./offline.ts";
 
 function formatBytes(bytes: number): string {
-  if (bytes < 1024 * 1024) return `${Math.max(1, Math.round(bytes / 1024))} KB`;
-  return `${(bytes / (1024 * 1024)).toFixed(bytes < 100 * 1024 * 1024 ? 1 : 0)} MB`;
+  const number = (n: number, digits: number) =>
+    new Intl.NumberFormat(locale, { maximumFractionDigits: digits }).format(n);
+  if (bytes < 1024 * 1024) return `${number(Math.max(1, Math.round(bytes / 1024)), 0)} KB`;
+  return `${number(bytes / (1024 * 1024), bytes < 100 * 1024 * 1024 ? 1 : 0)} MB`;
 }
 
 function widthOf(bbox: Bbox): number {
@@ -64,7 +66,7 @@ export function OfflineMaps() {
   };
 
   return (
-    <fieldset className="offline-maps">
+    <fieldset className="settings-group offline-maps">
       <legend>{t("offlineMaps")}</legend>
       <p className="dialog-note">{t("offlineHint")}</p>
       {progress ? (

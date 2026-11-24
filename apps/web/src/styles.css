@@ -1502,6 +1502,12 @@ h3 {
   justify-content: space-between;
 }
 
+.nav-status {
+  padding: 4px 12px;
+  font-size: 0.85em;
+  color: var(--fg-muted);
+}
+
 .nav-banner,
 .nav-footer {
   pointer-events: auto;
@@ -2273,8 +2279,10 @@ h3 {
 }
 
 @media (min-width: 768px) {
+  /* centred between the side panel and the layer picker on the right */
   .radar-bar {
-    left: calc(50% + var(--panel-width) / 2);
+    left: calc(var(--panel-width) + (100vw - var(--panel-width) - 360px) / 2);
+    width: min(420px, calc(100vw - var(--panel-width) - 400px));
   }
 }
 
@@ -2358,6 +2366,17 @@ h3 {
 }
 .air-4 {
   background: #960032;
+}
+
+.settings-panel .hint,
+.reach .hint {
+  margin-left: 0;
+  color: var(--fg-muted);
+}
+
+.rt-time .scheduled {
+  color: var(--fg-muted);
+  font-weight: normal;
 }
 
 .settings-live {
@@ -3185,4 +3204,31 @@ details.live-share summary {
 }
 .departure-list .track {
   margin-left: 0;
+}
+
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.skip-link {
+  position: absolute;
+  z-index: 100;
+  top: 8px;
+  left: 8px;
+  padding: 8px 14px;
+  border: 0;
+  border-radius: var(--radius);
+  background: var(--accent);
+  color: var(--accent-fg);
+  font: inherit;
+  transform: translateY(-200%);
+}
+
+.skip-link:focus-visible {
+  transform: none;
 }

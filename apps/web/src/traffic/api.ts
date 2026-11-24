@@ -1,4 +1,5 @@
 import type { EventsResponse, FlowResponse, SourcesResponse } from "@openwebmap/shared";
+import { withTimeout } from "../lib/http.ts";
 
 const BASE = "/api/traffic/v1";
 
@@ -9,9 +10,7 @@ export async function fetchFlow(
 ): Promise<FlowResponse> {
   const res = await fetch(
     `${BASE}/flow?bbox=${bbox.map((n) => n.toFixed(4)).join(",")}&zoom=${Math.floor(zoom)}`,
-    {
-      ...(signal ? { signal } : {}),
-    },
+    { signal: withTimeout(signal) },
   );
   if (!res.ok) throw new Error(`traffic flow: HTTP ${res.status}`);
   return (await res.json()) as FlowResponse;
@@ -30,13 +29,13 @@ export async function fetchEvents(
   // to the minute, so that trips planned for the same time share the HTTP cache
   if (at !== undefined) params.set("at", new Date(Math.floor(at / 60_000) * 60_000).toISOString());
   const query = params.size ? `?${params}` : "";
-  const res = await fetch(`${BASE}/events${query}`, { ...(signal ? { signal } : {}) });
+  const res = await fetch(`${BASE}/events${query}`, { signal: withTimeout(signal) });
   if (!res.ok) throw new Error(`traffic events: HTTP ${res.status}`);
   return (await res.json()) as EventsResponse;
 }
 
 export async function fetchSources(): Promise<SourcesResponse> {
-  const res = await fetch(`${BASE}/sources`);
+  const res = await fetch(`${BASE}/sources`, { signal: withTimeout() });
   if (!res.ok) throw new Error(`traffic sources: HTTP ${res.status}`);
   return (await res.json()) as SourcesResponse;
 }

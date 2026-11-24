@@ -178,6 +178,8 @@ const en = {
   reachHintCar:
     "The coloured area shows how far you get from here. Car times include live traffic.",
   travelMode: "Travel mode",
+  rerouteFailed: "No new route yet: trying again…",
+  skipToSearch: "Skip to search",
   streetPhotos: "Street photos",
   streetLoading: "Looking for photos…",
   streetNone: "No street photos near this place yet.",
@@ -588,6 +590,8 @@ const de: Dictionary = {
   reachHintCar:
     "Die farbige Fläche zeigt, wie weit Sie von hier aus kommen. Autofahrzeiten berücksichtigen den aktuellen Verkehr.",
   travelMode: "Verkehrsmittel",
+  rerouteFailed: "Noch keine neue Route: neuer Versuch …",
+  skipToSearch: "Zur Suche springen",
   streetPhotos: "Straßenfotos",
   streetLoading: "Fotos werden gesucht…",
   streetNone: "Hier gibt es noch keine Straßenfotos.",
@@ -698,7 +702,7 @@ const de: Dictionary = {
   reachHint: "Die farbige Fläche zeigt, wie weit Sie von hier aus kommen.",
   reachLoading: "Fläche wird berechnet …",
   reachError: "Die Fläche konnte nicht berechnet werden.",
-  minutesShort: "{n} Min.",
+  minutesShort: "{n} min",
   view3d: "3D-Ansicht",
   yourData: "Ihre Daten",
   dataHint:
@@ -996,6 +1000,8 @@ const nl: Dictionary = {
   reachHintCar:
     "Het gekleurde gebied toont hoe ver je van hier komt. Autotijden houden rekening met actueel verkeer.",
   travelMode: "Vervoermiddel",
+  rerouteFailed: "Nog geen nieuwe route: opnieuw proberen…",
+  skipToSearch: "Naar zoeken",
   streetPhotos: "Straatfoto's",
   streetLoading: "Foto's zoeken…",
   streetNone: "Hier zijn nog geen straatfoto's.",
