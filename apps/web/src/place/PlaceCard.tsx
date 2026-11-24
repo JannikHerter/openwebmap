@@ -15,6 +15,7 @@ import { WeatherWarnings } from "../weather/WeatherWarnings.tsx";
 import { evaluateOpeningHours, type OpeningInfo } from "./openingHours.ts";
 import { cuisineLabel, kindLabel, placeAttributes } from "./osmLabels.ts";
 import { PhotoGallery, usePlaceMedia } from "./PlaceMedia.tsx";
+import { PlaceReviews } from "./PlaceReviews.tsx";
 
 function osmUrl(place: Place): string {
   if (place.osm) return `https://www.openstreetmap.org/${place.osm.type}/${place.osm.id}`;
@@ -197,6 +198,15 @@ export function PlaceCard({ place }: { place: Place }) {
         </p>
       ) : null}
 
+      {media?.travel ? (
+        <p className="place-description place-travel">
+          <strong>{t("travelGuide")}:</strong> {media.travel.text}{" "}
+          <a href={media.travel.url} target="_blank" rel="noopener noreferrer" className="muted">
+            {media.travel.source}
+          </a>
+        </p>
+      ) : null}
+
       <WeatherWarnings points={[place.lngLat]} />
       {isChargingStation(place) ? <ChargingInfo place={place} /> : null}
 
@@ -304,6 +314,8 @@ export function PlaceCard({ place }: { place: Place }) {
           </li>
         ) : null}
       </ul>
+
+      <PlaceReviews place={place} />
 
       <footer className="place-footer">
         <button

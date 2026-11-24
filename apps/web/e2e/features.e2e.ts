@@ -601,6 +601,50 @@ test("charging list filters by plug", async ({ page }) => {
   await expect(page.locator(".place-list")).not.toContainText("Slow AC");
 });
 
+test("place card shows open reviews and the travel guide as plain text", async ({ page }) => {
+  await page.route("**/api/places/v1/reviews?*", (route) =>
+    route.fulfill({
+      json: {
+        reviews: [
+          {
+            rating: 80,
+            opinion: "<b>Lovely</b> beer",
+            nickname: "Ann",
+            date: "2026-05-01T00:00:00Z",
+          },
+        ],
+        count: 1,
+        average: 80,
+        source: "Mangrove Reviews",
+        license: "CC BY 4.0",
+        writeUrl: "https://mangrove.reviews/search?q=x",
+      },
+    }),
+  );
+  await page.route("**/api/places/v1/media?*", (route) =>
+    route.fulfill({
+      json: {
+        photos: [],
+        travel: {
+          text: "Cologne is a city on the Rhine.",
+          source: "Wikivoyage",
+          url: "https://en.wikivoyage.org/wiki/Cologne",
+          license: "CC BY-SA 4.0",
+        },
+      },
+    }),
+  );
+  await page.goto("/?place=6.958300,50.941300&name=K%C3%B6lner%20Dom");
+  const reviews = page.getByRole("region", { name: "Reviews" });
+  await expect(reviews).toContainText("<b>Lovely</b> beer");
+  await expect(reviews.getByRole("img", { name: "4.0 of 5 stars" })).toBeVisible();
+  await expect(reviews.getByRole("link", { name: "Write a review" })).toHaveAttribute(
+    "href",
+    "https://mangrove.reviews/search?q=x",
+  );
+  await expect(page.locator(".place-travel")).toContainText("Cologne is a city on the Rhine.");
+});
+
 /** First coordinate of a Valhalla polyline6 shape. */
 function firstPoint(shape: string): [number, number] {
   let index = 0;

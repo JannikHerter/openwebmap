@@ -15,6 +15,7 @@ import { getMedia, type MediaDeps } from "./media.ts";
 import { createOsmNote, type NoteLimiter, validateNote } from "./notes.ts";
 import { allowedSource, type ImageCache, verify } from "./proxy.ts";
 import type { RadarService } from "./radar.ts";
+import { Reviews } from "./reviews.ts";
 import { StreetPictures, validRef } from "./street.ts";
 import type { WarningStore } from "./weather/dwd.ts";
 
@@ -45,6 +46,8 @@ export function createApp(
   app.use("/v1/imagery/sources", compress());
   app.use("/v1/street/*", compress());
   const street = new StreetPictures(deps);
+  const reviews = new Reviews(deps.userAgent, deps.fetchJson);
+  app.use("/v1/reviews", compress());
 
   app.get("/health", (c) => c.json({ ok: true }));
 
@@ -128,6 +131,34 @@ export function createApp(
   });
 
   /** Signed image proxy (see proxy.ts). */
+  /** Open reviews of a place (Mangrove): `?name=&lat=&lon=[&osm=node/123]`. */
+  app.get("/v1/reviews", async (c) => {
+    const name = (c.req.query("name") ?? "").trim().slice(0, 120);
+    const lat = num(c.req.query("lat"));
+    const lon = num(c.req.query("lon"));
+    const osm = c.req.query("osm");
+    if (
+      !name ||
+      lat === undefined ||
+      lon === undefined ||
+      Math.abs(lat) > 90 ||
+      Math.abs(lon) > 180
+    )
+      return c.json({ error: "name, lat and lon required" }, 400);
+    try {
+      const result = await reviews.forPlace({
+        name,
+        lat,
+        lon,
+        ...(osm && /^(node|way|relation)\/\d+$/.test(osm) ? { osm } : {}),
+      });
+      c.header("cache-control", "public, max-age=1800");
+      return c.json(result);
+    } catch {
+      return c.json({ error: "reviews unavailable" }, 502);
+    }
+  });
+
   /** Rain radar frames (DWD): the last hour and the two-hour forecast. */
   app.get("/v1/radar/frames", async (c) => {
     if (!deps.radar) return c.json({ error: "radar disabled" }, 503);

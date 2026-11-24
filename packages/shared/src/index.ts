@@ -194,7 +194,7 @@ export interface PlacePhoto {
 
 export interface PlaceDescription {
   text: string;
-  source: "Wikipedia" | "Wikidata";
+  source: "Wikipedia" | "Wikidata" | "Wikivoyage";
   url: string;
   license: string;
 }
@@ -202,6 +202,29 @@ export interface PlaceDescription {
 export interface PlaceMediaResponse {
   photos: PlacePhoto[];
   description?: PlaceDescription;
+  /** Travel guide snippet (Wikivoyage) for towns and sights that have an article. */
+  travel?: PlaceDescription;
+}
+
+// --- Reviews (apps/places /v1/reviews) -----------------------------------------------------
+
+export interface PlaceReview {
+  /** 0–100 */
+  rating?: number;
+  opinion?: string;
+  nickname?: string;
+  date?: string;
+}
+
+export interface ReviewsResponse {
+  reviews: PlaceReview[];
+  count: number;
+  /** 0–100 */
+  average?: number;
+  source: "Mangrove Reviews";
+  license: string;
+  /** Where people can write one (Mangrove's own site, no account needed). */
+  writeUrl: string;
 }
 
 // --- Street-level pictures (apps/places /v1/street) ------------------------------------

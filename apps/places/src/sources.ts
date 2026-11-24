@@ -124,7 +124,12 @@ interface WikidataEntityResponse {
 export function parseWikidata(
   json: WikidataEntityResponse,
   lang: string,
-): { images: string[]; description?: string; wikipedia?: { lang: string; title: string } } {
+): {
+  images: string[];
+  description?: string;
+  wikipedia?: { lang: string; title: string };
+  wikivoyage?: { lang: string; title: string };
+} {
   const entity = Object.values(json.entities ?? {})[0];
   if (!entity) return { images: [] };
   const images = (entity.claims?.P18 ?? [])
@@ -141,6 +146,13 @@ export function parseWikidata(
     const link = entity.sitelinks?.[`${l}wiki`];
     if (link) {
       result.wikipedia = { lang: l, title: link.title };
+      break;
+    }
+  }
+  for (const l of [lang, "en", "de", "nl"]) {
+    const link = entity.sitelinks?.[`${l}wikivoyage`];
+    if (link) {
+      result.wikivoyage = { lang: l, title: link.title };
       break;
     }
   }

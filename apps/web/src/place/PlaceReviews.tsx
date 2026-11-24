@@ -1,0 +1,88 @@
+import type { ReviewsResponse } from "@openwebmap/shared";
+import { useEffect, useState } from "react";
+import { locale, t } from "../lib/i18n.ts";
+import type { Place } from "../search/photon.ts";
+
+const stars = (rating: number) => {
+  const full = Math.round(rating / 20);
+  return "★".repeat(full) + "☆".repeat(5 - full);
+};
+
+/** Open reviews (Mangrove) through the places service; texts are shown as plain text. */
+export function PlaceReviews({ place }: { place: Place }) {
+  const [data, setData] = useState<ReviewsResponse>();
+  useEffect(() => {
+    setData(undefined);
+    if (place.isPin || !place.name) return;
+    const controller = new AbortController();
+    const params = new URLSearchParams({
+      name: place.name,
+      lat: place.lngLat[1].toFixed(6),
+      lon: place.lngLat[0].toFixed(6),
+    });
+    if (place.osm) params.set("osm", `${place.osm.type}/${place.osm.id}`);
+    fetch(`/api/places/v1/reviews?${params}`, { signal: controller.signal })
+      .then((r) => (r.ok ? (r.json() as Promise<ReviewsResponse>) : undefined))
+      .then((d) => d && setData(d))
+      .catch(() => {});
+    return () => controller.abort();
+  }, [place]);
+
+  if (!data) return null;
+  return (
+    <section className="place-reviews" aria-label={t("reviews")}>
+      <h3>
+        {t("reviews")}
+        {data.average !== undefined ? (
+          <span
+            className="review-stars"
+            role="img"
+            aria-label={t("reviewAverage", { n: (data.average / 20).toFixed(1) })}
+          >
+            {" "}
+            {stars(data.average)}
+          </span>
+        ) : null}
+        {data.count ? <span className="muted"> · {data.count}</span> : null}
+      </h3>
+      {data.reviews.length ? (
+        <ul>
+          {data.reviews.slice(0, 3).map((r, i) => (
+            // biome-ignore lint/suspicious/noArrayIndexKey: reviews have no stable id here
+            <li key={i}>
+              {r.rating !== undefined ? (
+                <span className="review-stars" aria-hidden>
+                  {stars(r.rating)}{" "}
+                </span>
+              ) : null}
+              {r.opinion ? <span>{r.opinion}</span> : null}
+              <span className="muted">
+                {" "}
+                ·{" "}
+                {[
+                  r.nickname,
+                  r.date
+                    ? new Date(r.date).toLocaleDateString(locale, {
+                        month: "short",
+                        year: "numeric",
+                      })
+                    : undefined,
+                ]
+                  .filter(Boolean)
+                  .join(", ")}
+              </span>
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <p className="muted">{t("noReviews")}</p>
+      )}
+      <p className="muted review-source">
+        <a href={data.writeUrl} target="_blank" rel="noopener noreferrer">
+          {t("writeReview")}
+        </a>{" "}
+        · {data.source} ({data.license})
+      </p>
+    </section>
+  );
+}

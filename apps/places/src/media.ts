@@ -62,6 +62,7 @@ export async function getMedia(q: MediaQuery, deps: MediaDeps): Promise<PlaceMed
   const files = [...tagged.files];
   let wikipedia = parseWikipediaTag(q.wikipedia);
   let wikidataDescription: string | undefined;
+  let wikivoyage: { lang: string; title: string } | undefined;
 
   const wikidataId = /^Q\d+$/.test(q.wikidata ?? "") ? q.wikidata : undefined;
   const [entity, panoramax] = await Promise.all([
@@ -86,6 +87,7 @@ export async function getMedia(q: MediaQuery, deps: MediaDeps): Promise<PlaceMed
     files.push(...wd.images);
     wikidataDescription = wd.description;
     wikipedia ??= wd.wikipedia;
+    wikivoyage = wd.wikivoyage;
   }
 
   // a Commons category (e.g. "Category:Früh (brewery)") when there are no direct files
@@ -102,7 +104,7 @@ export async function getMedia(q: MediaQuery, deps: MediaDeps): Promise<PlaceMed
   }
 
   const uniqueFiles = [...new Set(files)].slice(0, 5);
-  const [imageinfo, summary] = await Promise.all([
+  const [imageinfo, summary, guide] = await Promise.all([
     uniqueFiles.length
       ? attempt(() =>
           fetchJson(
@@ -114,6 +116,13 @@ export async function getMedia(q: MediaQuery, deps: MediaDeps): Promise<PlaceMed
       ? attempt(() =>
           fetchJson(
             `https://${wikipedia!.lang}.wikipedia.org/api/rest_v1/page/summary/${encodeURIComponent(wikipedia!.title.replaceAll(" ", "_"))}`,
+          ),
+        )
+      : undefined,
+    wikivoyage
+      ? attempt(() =>
+          fetchJson(
+            `https://${wikivoyage!.lang}.wikivoyage.org/api/rest_v1/page/summary/${encodeURIComponent(wikivoyage!.title.replaceAll(" ", "_"))}`,
           ),
         )
       : undefined,
@@ -153,6 +162,20 @@ export async function getMedia(q: MediaQuery, deps: MediaDeps): Promise<PlaceMed
       source: "Wikidata",
       url: `https://www.wikidata.org/wiki/${wikidataId}`,
       license: "CC0",
+    };
+  }
+
+  const travel = guide
+    ? parseWikipediaSummary(guide as Parameters<typeof parseWikipediaSummary>[0])
+    : undefined;
+  if (travel && wikivoyage) {
+    result.travel = {
+      text: travel.text,
+      source: "Wikivoyage",
+      url:
+        travel.url ??
+        `https://${wikivoyage.lang}.wikivoyage.org/wiki/${encodeURIComponent(wikivoyage.title)}`,
+      license: "CC BY-SA 4.0",
     };
   }
 
