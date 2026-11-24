@@ -31,3 +31,16 @@ headline, description and instructions; English and Dutch show the warning type 
   tiles for zoom 4–10 only, at most 4 requests to DWD at a time, cached in memory. Only
   announced frames can be requested, so the proxy can't be used for arbitrary DWD requests.
 - **Speed:** DWD renders a tile in 2–6 s; cached tiles come back in a few milliseconds.
+
+## Air quality (Umweltbundesamt)
+
+- **API:** Luftdaten API v4, `https://luftdaten.umweltbundesamt.de/api/air-data/v4`
+  (`/stations/json` daily, `/airquality/json` for the last four hours, hourly). v3 is being
+  switched off (410 "brownout" responses since November 2026).
+- **Licence:** Datenlizenz Deutschland – Namensnennung – 2.0. Attribution "Umweltbundesamt mit
+  Daten der Messnetze der Länder und des Bundes".
+- **What we show:** the UBA air quality index (0 very good … 4 very poor) and the measured
+  components of the nearest active station within 15 km, if its reading is at most 4 h old.
+  Times in the API are German local time.
+- **Not included yet:** Netherlands (Luchtmeetnet: the API works, but we found no stated
+  licence — ask RIVM before adding it), Belgium (IRCEL-CELINE) and Luxembourg.

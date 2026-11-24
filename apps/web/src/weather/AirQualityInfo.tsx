@@ -1,0 +1,44 @@
+import type { AirQuality, AirQualityResponse } from "@openwebmap/shared";
+import { useEffect, useState } from "react";
+import { formatDistance, formatTime } from "../lib/format.ts";
+import type { LngLat } from "../lib/geo.ts";
+import { type MessageKey, t } from "../lib/i18n.ts";
+
+const LEVELS: MessageKey[] = ["airVeryGood", "airGood", "airModerate", "airPoor", "airVeryPoor"];
+
+/** "Air quality: Good" from the nearest German measuring station (Umweltbundesamt). */
+export function AirQualityInfo({ lngLat }: { lngLat: LngLat }) {
+  const [air, setAir] = useState<AirQuality>();
+  const key = `${lngLat[0].toFixed(3)},${lngLat[1].toFixed(3)}`;
+  // biome-ignore lint/correctness/useExhaustiveDependencies: `key` captures the position
+  useEffect(() => {
+    setAir(undefined);
+    const controller = new AbortController();
+    fetch(`/api/places/v1/air?lat=${lngLat[1].toFixed(5)}&lon=${lngLat[0].toFixed(5)}`, {
+      signal: controller.signal,
+    })
+      .then((r) => (r.ok ? (r.json() as Promise<AirQualityResponse>) : undefined))
+      .then((d) => d?.air && setAir(d.air))
+      .catch(() => {});
+    return () => controller.abort();
+  }, [key]);
+
+  if (!air) return null;
+  const level = LEVELS[air.index] ?? "airModerate";
+  return (
+    <details className="air-quality">
+      <summary>
+        <span className={`air-dot air-${air.index}`} aria-hidden />
+        {t("airQuality")}: <strong>{t(level)}</strong>
+        <span className="muted"> · {formatTime(new Date(air.measuredAt))}</span>
+      </summary>
+      <p className="muted">
+        {air.components.map((c) => `${c.code} ${c.value} ${c.unit}`).join(" · ")}
+      </p>
+      <p className="muted">
+        {t("airStation", { station: air.station, distance: formatDistance(air.distanceM) })} ·{" "}
+        {air.source} ({air.license})
+      </p>
+    </details>
+  );
+}

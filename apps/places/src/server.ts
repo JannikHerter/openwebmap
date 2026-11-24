@@ -1,6 +1,7 @@
 import type { ImagerySourcesResponse, StreetPictureResponse } from "@openwebmap/shared";
 import { Hono } from "hono";
 import { compress } from "hono/compress";
+import type { AirQualityStore } from "./air/uba.ts";
 import type { ChargingStore } from "./charging/store.ts";
 import {
   IMAGERY_MAX_ZOOM,
@@ -37,6 +38,7 @@ export function createApp(
     warnings?: WarningStore;
     notes?: { limiter: NoteLimiter; osmApi: string; fetch?: typeof fetch };
     radar?: RadarService;
+    air?: AirQualityStore;
   },
 ): Hono {
   const app = new Hono();
@@ -157,6 +159,17 @@ export function createApp(
     } catch {
       return c.json({ error: "reviews unavailable" }, 502);
     }
+  });
+
+  /** Air quality at the nearest measuring station (DE, hourly), or `{}` if none is close. */
+  app.get("/v1/air", (c) => {
+    const lat = num(c.req.query("lat"));
+    const lon = num(c.req.query("lon"));
+    if (lat === undefined || lon === undefined || Math.abs(lat) > 90 || Math.abs(lon) > 180)
+      return c.json({ error: "lat and lon required" }, 400);
+    const air = deps.air?.at(lon, lat);
+    c.header("cache-control", "public, max-age=600");
+    return c.json(air ? { air } : {});
   });
 
   /** Rain radar frames (DWD): the last hour and the two-hour forecast. */

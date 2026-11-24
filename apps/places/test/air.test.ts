@@ -1,0 +1,108 @@
+import { describe, expect, it } from "vitest";
+import {
+  AirQualityStore,
+  airQualityUrl,
+  berlinToIso,
+  parseAirQuality,
+  parseStations,
+} from "../src/air/uba.ts";
+
+// trimmed from the real v4 responses (2026-11-24)
+const stations = {
+  data: {
+    DENW212: [
+      "2201",
+      "DENW212",
+      "Köln-Chorweiler",
+      "Köln",
+      "",
+      "1990-01-01",
+      null,
+      "6.8869",
+      "51.0193",
+    ],
+    DENW053: [
+      "666",
+      "DENW053",
+      "Köln-Rodenkirchen",
+      "Köln",
+      "",
+      "1988-01-01",
+      null,
+      "6.9810",
+      "50.8889",
+    ],
+    DEBB003: [
+      "3",
+      "DEBB003",
+      "Brandenburg, Gertrud-Pieter-Platz",
+      "Brandenburg",
+      "",
+      "1991-03-01",
+      "2001-06-07",
+      "12.5444",
+      "52.4121",
+    ],
+  },
+};
+const readings = {
+  data: {
+    "2201": {
+      "2026-11-24 12:00:00": ["2026-11-24 13:00:00", 2, 0, [9, 30, 2, "1"]],
+      "2026-11-24 13:00:00": [
+        "2026-11-24 14:00:00",
+        1,
+        0,
+        [9, 6, 1, "1"],
+        [5, 11, 1, "1"],
+        [3, 44, 1, "1.4"],
+      ],
+    },
+    "666": { "2026-11-24 13:00:00": ["2026-11-24 14:00:00", 0, 0, [1, 8, 0, "0.3"]] },
+  },
+};
+
+describe("UBA air quality", () => {
+  it("keeps active stations only", () => {
+    expect(parseStations(stations).map((s) => s.id)).toEqual(["2201", "666"]);
+  });
+
+  it("reads German time in winter and summer", () => {
+    expect(berlinToIso("2026-11-24 14:00:00")).toBe("2026-11-24T13:00:00.000Z");
+    expect(berlinToIso("2026-07-01 14:00:00")).toBe("2026-07-01T12:00:00.000Z");
+  });
+
+  it("takes each station's latest hour with its components", () => {
+    const r = parseAirQuality(readings).get("2201");
+    expect(r?.index).toBe(1);
+    expect(r?.components.map((c) => c.code)).toEqual(["PM2.5", "NO2", "O3"]);
+  });
+
+  it("asks for the last hours in German time", () => {
+    const url = new URL(airQualityUrl(Date.parse("2026-11-24T15:30:00Z")));
+    expect(url.searchParams.get("date_to")).toBe("2026-11-24");
+    expect(url.searchParams.get("time_to")).toBe("16");
+    expect(url.searchParams.get("time_from")).toBe("12");
+  });
+
+  it("answers with the nearest station within 15 km, if its reading is recent", async () => {
+    const now = Date.parse("2026-11-24T14:00:00Z");
+    const store = new AirQualityStore(
+      "test",
+      async (url) => (url.includes("/stations/") ? stations : readings),
+      () => now,
+    );
+    await store.refresh();
+    const nearChorweiler = store.at(6.89, 51.01);
+    expect(nearChorweiler?.station).toBe("Köln-Chorweiler");
+    expect(nearChorweiler?.distanceM).toBeLessThan(2000);
+    expect(store.at(13.4, 52.5)).toBeUndefined(); // Berlin: no station in the fixture
+    const later = new AirQualityStore(
+      "test",
+      async (url) => (url.includes("/stations/") ? stations : readings),
+      () => now + 6 * 3600_000,
+    );
+    await later.refresh();
+    expect(later.at(6.89, 51.01)).toBeUndefined();
+  });
+});

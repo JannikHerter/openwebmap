@@ -11,6 +11,7 @@ import { isTransitStop } from "../transit/stops.ts";
 import { categoryIcon } from "../ui/categories.ts";
 import { Icon } from "../ui/Icon.tsx";
 import { QrDialog } from "../ui/QrDialog.tsx";
+import { AirQualityInfo } from "../weather/AirQualityInfo.tsx";
 import { WeatherWarnings } from "../weather/WeatherWarnings.tsx";
 import { evaluateOpeningHours, type OpeningInfo } from "./openingHours.ts";
 import { cuisineLabel, kindLabel, placeAttributes } from "./osmLabels.ts";
@@ -208,6 +209,7 @@ export function PlaceCard({ place }: { place: Place }) {
       ) : null}
 
       <WeatherWarnings points={[place.lngLat]} />
+      <AirQualityInfo lngLat={place.lngLat} />
       {isChargingStation(place) ? <ChargingInfo place={place} /> : null}
 
       {attributes.length ? (

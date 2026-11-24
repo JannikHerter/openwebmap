@@ -306,6 +306,29 @@ export interface WeatherWarning {
   source: "dwd";
 }
 
+// --- Air quality (apps/places /v1/air) ----------------------------------------------------
+
+export interface AirComponent {
+  code: string;
+  value: number;
+  unit: string;
+}
+
+export interface AirQuality {
+  /** 0 very good, 1 good, 2 moderate, 3 poor, 4 very poor (UBA air quality index). */
+  index: number;
+  measuredAt: string;
+  station: string;
+  distanceM: number;
+  components: AirComponent[];
+  source: string;
+  license: string;
+}
+
+export interface AirQualityResponse {
+  air?: AirQuality;
+}
+
 // --- Rain radar (apps/places /v1/radar) ---------------------------------------------------
 
 export interface RadarFrame {

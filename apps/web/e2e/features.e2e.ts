@@ -645,6 +645,30 @@ test("place card shows open reviews and the travel guide as plain text", async (
   await expect(page.locator(".place-travel")).toContainText("Cologne is a city on the Rhine.");
 });
 
+test("place card shows air quality from the nearest station", async ({ page }) => {
+  await page.route("**/api/places/v1/air?*", (route) =>
+    route.fulfill({
+      json: {
+        air: {
+          index: 1,
+          measuredAt: "2026-11-24T14:00:00.000Z",
+          station: "Köln Turiner Straße",
+          distanceM: 665,
+          components: [{ code: "NO2", value: 21, unit: "µg/m³" }],
+          source: "Umweltbundesamt",
+          license: "dl-de/by-2-0",
+        },
+      },
+    }),
+  );
+  await page.goto("/?place=6.958300,50.941300&name=K%C3%B6lner%20Dom");
+  const air = page.locator(".air-quality");
+  await expect(air).toContainText("Air quality: Good");
+  await air.locator("summary").click();
+  await expect(air).toContainText("NO2 21 µg/m³");
+  await expect(air).toContainText("Köln Turiner Straße");
+});
+
 /** First coordinate of a Valhalla polyline6 shape. */
 function firstPoint(shape: string): [number, number] {
   let index = 0;

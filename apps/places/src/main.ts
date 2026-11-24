@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { serve } from "@hono/node-server";
+import { AirQualityStore } from "./air/uba.ts";
 import { ChargingStore } from "./charging/store.ts";
 import { config } from "./config.ts";
 import { type Coverage, IMAGERY_SOURCES, resolveSources } from "./imagery.ts";
@@ -19,6 +20,10 @@ if (process.env.PLACES_CHARGING !== "0") charging.start();
 // official weather warnings (DE: DWD); PLACES_WARNINGS=0 disables polling
 const warnings = new WarningStore(config.userAgent);
 if (process.env.PLACES_WARNINGS !== "0") warnings.start();
+// air quality (DE: Umweltbundesamt), hourly; PLACES_AIR=0 disables polling
+const air = new AirQualityStore(config.userAgent);
+if (process.env.PLACES_AIR !== "0")
+  air.start((msg) => console.log(`${new Date().toISOString()} ${msg}`));
 const coverage = JSON.parse(
   readFileSync(join(import.meta.dirname, "imagery-coverage.json"), "utf8"),
 ) as Coverage;
@@ -34,6 +39,7 @@ void tiles.prune();
 const app = createApp({
   charging,
   warnings,
+  air,
   notes: { limiter: new NoteLimiter(), osmApi: config.osmApi },
   radar: new RadarService(config.userAgent),
   userAgent: config.userAgent,
