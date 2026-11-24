@@ -83,3 +83,12 @@ separate machine (or a short-lived bigger cloud server), then copy `valhalla_til
 - Check traffic source terms (see the open questions in `data-sources/traffic.md`).
 - Name/trademark: "OpenWebMap" had no conflicting project or registered `.com`/`.org`
   domain as of 2026-11-19. Register the domain before announcing.
+
+## Client addresses behind a CDN
+
+The places service limits notes and live-location shares per client. It takes the client from
+the first `X-Forwarded-For` entry, and only when the request comes from the gateway's network.
+The gateway (Caddy) only passes on an `X-Forwarded-For` from proxies it trusts
+(`TRUSTED_PROXIES`, default: private ranges); for everyone else it replaces the header with
+the connecting address. Behind Cloudflare set `TRUSTED_PROXIES` to Cloudflare's published
+ranges (https://www.cloudflare.com/ips/), space-separated, or all users would share one limit.

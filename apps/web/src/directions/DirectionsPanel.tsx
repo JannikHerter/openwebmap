@@ -443,7 +443,18 @@ export function DirectionsPanel() {
 
       {routeStatus === "loading" ? <p className="status">{t("routing")}</p> : null}
       {routeStatus === "no-route" ? <p className="status error">{t("noRoute")}</p> : null}
-      {routeStatus === "error" ? <p className="status error">{t("routeError")}</p> : null}
+      {routeStatus === "error" ? (
+        <p className="status error">
+          {t("routeError")}{" "}
+          <button
+            type="button"
+            className="link-button"
+            onClick={() => dispatch({ type: "retryRoutes" })}
+          >
+            {t("tryAgain")}
+          </button>
+        </p>
+      ) : null}
 
       {mode === "transit" ? <TransitResults /> : null}
 

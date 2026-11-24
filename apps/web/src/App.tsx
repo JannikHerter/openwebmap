@@ -136,7 +136,7 @@ function SearchBar() {
         }
         onChange={(p) => {
           if (!p) return;
-          setRecent([p, ...recent.filter((r) => r.id !== p.id)].slice(0, 20));
+          setRecent((prev) => [p, ...prev.filter((r) => r.id !== p.id)].slice(0, 20));
           dispatch({ type: "showPlace", place: p });
         }}
         // around the selected place if one is open, else the map centre

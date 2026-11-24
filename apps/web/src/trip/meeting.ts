@@ -5,6 +5,7 @@ import {
   type StreetMode,
 } from "../directions/valhalla.ts";
 import { distanceM, type LngLat } from "../lib/geo.ts";
+import { withTimeout } from "../lib/http.ts";
 import { nearbyPlaces, type Place } from "../search/photon.ts";
 
 /** A place to meet and how long each person needs to get there. */
@@ -72,7 +73,7 @@ async function travelTimes(
       costing: costingFor(mode, options),
       costing_options: costingOptions(mode, options, true),
     }),
-    ...(signal ? { signal } : {}),
+    signal: withTimeout(signal),
   });
   if (!res.ok) throw new Error(`meeting point: HTTP ${res.status}`);
   const data = (await res.json()) as {

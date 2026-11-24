@@ -31,12 +31,31 @@ export interface ImageryDeps {
   tiles: Pick<TileCache, "get">;
 }
 
+/** Loopback, private and link-local IPv4/IPv6 (Docker networks, a LAN reverse proxy). */
+export function isPrivateAddress(address: string): boolean {
+  const a = address.replace(/^::ffff:/, "");
+  return (
+    /^(127\.|10\.|192\.168\.|169\.254\.)/.test(a) ||
+    /^172\.(1[6-9]|2\d|3[01])\./.test(a) ||
+    a === "::1" ||
+    /^f[cd][0-9a-f]{2}:/i.test(a) ||
+    /^fe80:/i.test(a)
+  );
+}
+
+function remoteOf(c: { env?: unknown }): string | undefined {
+  return (c.env as { incoming?: { socket?: { remoteAddress?: string } } } | undefined)?.incoming
+    ?.socket?.remoteAddress;
+}
+
 /**
  * The client for rate limits: the first X-Forwarded-For entry (set by our gateway). IPv6
  * clients get a whole /64, so one host can't dodge the limit by rotating addresses.
  */
-export function clientKey(forwardedFor: string | undefined): string {
-  const ip = (forwardedFor ?? "").split(",")[0]?.trim() || "unknown";
+export function clientKey(forwardedFor: string | undefined, remote?: string): string {
+  // only our gateway (local or private network) may say who the client is
+  const fromGateway = remote === undefined || isPrivateAddress(remote);
+  const ip = (fromGateway ? (forwardedFor ?? "").split(",")[0]?.trim() : remote) || "unknown";
   if (!ip.includes(":")) return ip;
   const [head = "", tail = ""] = ip.split("::");
   const left = head ? head.split(":") : [];
@@ -136,7 +155,7 @@ export function createApp(
     if (!deps.notes) return c.json({ error: "notes disabled" }, 503);
     const input = validateNote(await c.req.json().catch(() => undefined));
     if (typeof input === "string") return c.json({ error: input }, 400);
-    if (!deps.notes.limiter.take(clientKey(c.req.header("x-forwarded-for"))))
+    if (!deps.notes.limiter.take(clientKey(c.req.header("x-forwarded-for"), remoteOf(c))))
       return c.json({ error: "too many notes, try later" }, 429);
     try {
       const id = await createOsmNote(deps.notes.osmApi, input, deps.userAgent, deps.notes.fetch);
@@ -191,7 +210,7 @@ export function createApp(
       const body = (await c.req.json().catch(() => ({}))) as { minutes?: unknown };
       const minutes = Number(body.minutes);
       if (!live.shares.validDuration(minutes)) return c.json({ error: "unknown duration" }, 400);
-      if (!live.limiter.take(clientKey(c.req.header("x-forwarded-for"))))
+      if (!live.limiter.take(clientKey(c.req.header("x-forwarded-for"), remoteOf(c))))
         return c.json({ error: "too many shares, try later" }, 429);
       const created = live.shares.create(minutes);
       if (!created.ok) return c.json({ error: "cannot start sharing" }, created.status);

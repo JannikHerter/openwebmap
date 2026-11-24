@@ -114,12 +114,12 @@ export function HomePanel() {
       <PlaceList
         title={t("savedPlaces")}
         places={saved}
-        onRemove={(p) => setSaved(saved.filter((s) => s.id !== p.id))}
+        onRemove={(p) => setSaved((prev) => prev.filter((s) => s.id !== p.id))}
       />
       <PlaceList
         title={t("recent")}
         places={recent.slice(0, 5)}
-        onRemove={(p) => setRecent(recent.filter((s) => s.id !== p.id))}
+        onRemove={(p) => setRecent((prev) => prev.filter((s) => s.id !== p.id))}
       />
     </div>
   );

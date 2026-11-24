@@ -1,0 +1,85 @@
+import { type LngLat, type Snap, snapToLine } from "../lib/geo.ts";
+import type { Place } from "../search/photon.ts";
+
+/** Within this of a stop counts as having reached it. */
+export const STOP_REACHED_M = 40;
+/** The next position may lie this far behind the last one (GPS jitter) … */
+const SNAP_BACK_M = 100;
+/** … or this far ahead (a gap between fixes at motorway speed). */
+const SNAP_AHEAD_M = 2000;
+/** Metres of distance from the line one metre along the route is worth: prefer the spot
+ * the driver is most likely at when two parts of the route are both close. */
+const ALONG_WEIGHT = 0.02;
+const R = 6_371_000;
+const rad = Math.PI / 180;
+
+/**
+ * Where the position is on the route, looking only near the last known spot along it, so a
+ * route that passes near itself (out and back, a loop) doesn't make the position jump to the
+ * other part. Falls back to the whole route when nothing near fits (e.g. after a long gap).
+ */
+export function snapAhead(
+  shape: LngLat[],
+  p: LngLat,
+  lastAlongM: number | undefined,
+  maxDistanceM: number,
+): Snap | undefined {
+  if (lastAlongM === undefined) return snapToLine(shape, p);
+  const kx = Math.cos(p[1] * rad) * R * rad;
+  const ky = R * rad;
+  let best: Snap | undefined;
+  let bestScore = Number.POSITIVE_INFINITY;
+  let along = 0;
+  for (let i = 0; i < shape.length - 1; i++) {
+    const a = shape[i] as LngLat;
+    const b = shape[i + 1] as LngLat;
+    const ax = (a[0] - p[0]) * kx;
+    const ay = (a[1] - p[1]) * ky;
+    const dx = (b[0] - p[0]) * kx - ax;
+    const dy = (b[1] - p[1]) * ky - ay;
+    const len2 = dx * dx + dy * dy;
+    const segLen = Math.sqrt(len2);
+    // only the part of the segment inside the window along the route
+    const lo = Math.max(0, (lastAlongM - SNAP_BACK_M - along) / (segLen || 1));
+    const hi = Math.min(1, (lastAlongM + SNAP_AHEAD_M - along) / (segLen || 1));
+    if (lo <= hi) {
+      const tt = len2 === 0 ? lo : Math.max(lo, Math.min(hi, -(ax * dx + ay * dy) / len2));
+      const px = ax + dx * tt;
+      const py = ay + dy * tt;
+      const d = Math.hypot(px, py);
+      const alongM = along + segLen * tt;
+      const score = d + Math.abs(alongM - lastAlongM) * ALONG_WEIGHT;
+      if (score < bestScore) {
+        bestScore = score;
+        best = { index: i, point: [p[0] + px / kx, p[1] + py / ky], distanceM: d, alongM };
+      }
+    }
+    along += segLen;
+  }
+  if (best && best.distanceM <= maxDistanceM) return best;
+  return snapToLine(shape, p);
+}
+
+/** Indices of the intermediate stops that lie behind `alongM` on the route. */
+export function passedStops(shape: LngLat[], waypoints: Array<Place | null>, alongM: number) {
+  const passed: number[] = [];
+  for (let i = 1; i < waypoints.length - 1; i++) {
+    const stop = waypoints[i];
+    if (!stop) continue;
+    const at = snapToLine(shape, stop.lngLat);
+    if (at && at.alongM <= alongM + STOP_REACHED_M) passed.push(i);
+  }
+  return passed;
+}
+
+/** The trip from here: the stops still ahead and the destination. */
+export function rerouteWaypoints(
+  here: Place,
+  shape: LngLat[],
+  waypoints: Array<Place | null>,
+  alongM: number,
+): Array<Place | null> {
+  const passed = new Set(passedStops(shape, waypoints, alongM));
+  const ahead = waypoints.slice(1, -1).filter((_, i) => !passed.has(i + 1));
+  return [here, ...ahead, waypoints[waypoints.length - 1] ?? null];
+}

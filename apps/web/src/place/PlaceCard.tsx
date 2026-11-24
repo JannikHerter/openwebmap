@@ -144,8 +144,10 @@ export function PlaceCard({ place }: { place: Place }) {
           className={`action${isSaved ? " active" : ""}`}
           aria-pressed={isSaved}
           onClick={() =>
-            setSaved(
-              isSaved ? saved.filter((p) => p.id !== place.id) : [place, ...saved].slice(0, 100),
+            setSaved((prev) =>
+              prev.some((p) => p.id === place.id)
+                ? prev.filter((p) => p.id !== place.id)
+                : [place, ...prev].slice(0, 100),
             )
           }
         >

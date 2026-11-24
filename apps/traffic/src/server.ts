@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { type BBox, parseBBox, type SourcesResponse } from "@openwebmap/shared";
 import { Hono } from "hono";
 import { compress } from "hono/compress";
@@ -26,6 +27,17 @@ export function createApp(deps: {
   const app = new Hono();
 
   app.use("*", compress());
+
+  /**
+   * Flow and events change only when a feed was polled: an ETag of the data version and the
+   * query lets browsers (and a CDN) revalidate for a few bytes instead of downloading again.
+   */
+  app.use("/v1/:kind{flow|events}", async (c, next) => {
+    const tag = `W/"${state.version}-${createHash("sha1").update(c.req.url).digest("base64url").slice(0, 12)}"`;
+    if (c.req.header("if-none-match") === tag) return c.body(null, 304, { etag: tag });
+    await next();
+    c.header("etag", tag);
+  });
 
   app.get("/health", (c) => c.json({ ok: true }));
 

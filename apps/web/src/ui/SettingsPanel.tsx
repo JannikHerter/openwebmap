@@ -8,7 +8,7 @@ import {
   setLanguagePreference,
   t,
 } from "../lib/i18n.ts";
-import { useStored } from "../lib/storage.ts";
+import { readStored, useStored } from "../lib/storage.ts";
 import { MAX_QR_LENGTH, transferLink } from "../lib/transfer.ts";
 import { LiveShare } from "../live/LiveShare.tsx";
 import { type MapDetail, useMapDetail, usesSoftwareRendering } from "../map/renderer.ts";
@@ -28,9 +28,10 @@ function DataSettings() {
     if (!file) return;
     // a few MB at most; anything bigger is not a list of saved places
     const text = file.size < 10_000_000 ? await file.text() : "";
-    const merged = mergePlaces(saved, parsePlaces(text));
-    const added = merged.length - saved.length;
-    if (added > 0) setSaved(merged);
+    const imported = parsePlaces(text);
+    const before = readStored<Place[]>("saved", []);
+    const added = mergePlaces(before, imported).length - before.length;
+    if (added > 0) setSaved((prev) => mergePlaces(prev, imported));
     setMessage(added > 0 ? t("importedN", { n: added }) : t("importNone"));
     if (input.current) input.current.value = "";
   };

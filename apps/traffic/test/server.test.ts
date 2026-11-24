@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { effectiveZoom } from "../src/server.ts";
-import { plannedAt } from "../src/state.ts";
+import { createApp, effectiveZoom } from "../src/server.ts";
+import { plannedAt, TrafficState } from "../src/state.ts";
 
 describe("effectiveZoom", () => {
   it("keeps the client zoom for browser-sized views", () => {
@@ -42,5 +42,33 @@ describe("plannedAt", () => {
   });
   it("ignores jams and accidents, which can't be planned", () => {
     expect(plannedAt({ ...works, kind: "jam" }, at)).toBe(false);
+  });
+});
+
+describe("ETags on flow and events", () => {
+  const state = new TrafficState();
+  const app = createApp({
+    state,
+    live: { status: { enabled: false, edgesWithTraffic: 0, closedEdges: 0 } } as never,
+    matcher: { stats: {} } as never,
+  });
+
+  it("answers 304 while nothing changed, 200 again after a feed update", async () => {
+    const first = await app.request("/v1/flow?bbox=6,50,7,51&zoom=12");
+    const tag = first.headers.get("etag");
+    expect(tag).toMatch(/^W\/"/);
+    const again = await app.request("/v1/flow?bbox=6,50,7,51&zoom=12", {
+      headers: { "if-none-match": tag ?? "" },
+    });
+    expect(again.status).toBe(304);
+    const other = await app.request("/v1/flow?bbox=6,50,8,51&zoom=12", {
+      headers: { "if-none-match": tag ?? "" },
+    });
+    expect(other.status).toBe(200);
+    state.version += 1;
+    const changed = await app.request("/v1/flow?bbox=6,50,7,51&zoom=12", {
+      headers: { "if-none-match": tag ?? "" },
+    });
+    expect(changed.status).toBe(200);
   });
 });

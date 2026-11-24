@@ -1,4 +1,5 @@
 import type { LngLat } from "../lib/geo.ts";
+import { withTimeout } from "../lib/http.ts";
 import { language } from "../lib/i18n.ts";
 
 /**
@@ -554,7 +555,7 @@ export function planUrl(q: TransitQuery): string {
 }
 
 async function getJson<T>(url: string, signal?: AbortSignal): Promise<T> {
-  const res = await fetch(url, signal ? { signal } : {});
+  const res = await fetch(url, { signal: withTimeout(signal) });
   if (!res.ok) {
     // MOTIS answers 4xx when a place can't be matched to the network / is outside the data
     throw new TransitError(`transit ${res.status}`, res.status >= 400 && res.status < 500);

@@ -1,0 +1,51 @@
+import { describe, expect, it } from "vitest";
+import type { LngLat } from "../lib/geo.ts";
+import type { Place } from "../search/photon.ts";
+import { passedStops, rerouteWaypoints, snapAhead } from "./progress.ts";
+
+const at = (lon: number, name = `p${lon}`): Place => ({ id: name, name, lngLat: [lon, 52] });
+// a straight route east along 52° N, about 685 m per 0.01°
+const shape: LngLat[] = Array.from({ length: 11 }, (_, i) => [13 + i * 0.01, 52]);
+
+describe("passedStops", () => {
+  it("counts the stops behind the position", () => {
+    const trip = [at(13), at(13.02, "via1"), at(13.08, "via2"), at(13.1)];
+    expect(passedStops(shape, trip, 2000)).toEqual([1]);
+    expect(passedStops(shape, trip, 100)).toEqual([]);
+  });
+});
+
+describe("rerouteWaypoints", () => {
+  it("drops the stops already passed and keeps the destination", () => {
+    const trip = [at(13), at(13.02, "via1"), at(13.08, "via2"), at(13.1, "goal")];
+    const here = at(13.03, "here");
+    expect(rerouteWaypoints(here, shape, trip, 2100).map((p) => p?.name)).toEqual([
+      "here",
+      "via2",
+      "goal",
+    ]);
+  });
+});
+
+describe("snapAhead", () => {
+  // out and back on the same street: the way back runs 10 m north of the way out
+  const outAndBack: LngLat[] = [
+    [13, 52],
+    [13.01, 52],
+    [13.02, 52],
+    [13.02, 52.0001],
+    [13.01, 52.0001],
+    [13, 52.0001],
+  ];
+  // ~686 m per 0.01° of longitude here; the turn is at ~1372 m
+  it("stays on the way back, though the way out is closer", () => {
+    const onTheWayBack: LngLat = [13.0105, 52.00004];
+    expect(snapAhead(outAndBack, onTheWayBack, 1500, 50)?.index).toBe(3);
+  });
+  it("stays on the way out, though the way back is closer", () => {
+    expect(snapAhead(outAndBack, [13.0105, 52.00007], 700, 50)?.index).toBe(1);
+  });
+  it("searches the whole route when nothing near the last spot fits", () => {
+    expect(snapAhead(outAndBack, [13.005, 52], 2700, 50)?.index).toBe(0);
+  });
+});

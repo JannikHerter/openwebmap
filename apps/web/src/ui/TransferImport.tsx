@@ -23,7 +23,7 @@ const incoming = (() => {
 /** Asks before adding places from a transfer link to the saved ones. */
 export function TransferImport() {
   const [places, setPlaces] = useState<Place[]>([]);
-  const [saved, setSaved] = useStored<Place[]>("saved", []);
+  const [, setSaved] = useStored<Place[]>("saved", []);
   const ref = useRef<HTMLDialogElement>(null);
 
   useEffect(() => {
@@ -59,7 +59,7 @@ export function TransferImport() {
           type="button"
           className="action primary"
           onClick={() => {
-            setSaved(mergePlaces(saved, places));
+            setSaved((prev) => mergePlaces(prev, places));
             close();
           }}
         >

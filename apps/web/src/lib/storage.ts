@@ -30,8 +30,16 @@ export function useStored<T>(key: string, fallback: T): [T, (value: T | ((prev: 
     const onChange = (e: Event) => {
       if ((e as CustomEvent<string>).detail === key) setValue(readStored(key, fallback));
     };
+    // another tab of the app changed it
+    const onOtherTab = (e: StorageEvent) => {
+      if (e.key === `owm:${key}`) setValue(readStored(key, fallback));
+    };
     window.addEventListener("owm-storage", onChange);
-    return () => window.removeEventListener("owm-storage", onChange);
+    window.addEventListener("storage", onOtherTab);
+    return () => {
+      window.removeEventListener("owm-storage", onChange);
+      window.removeEventListener("storage", onOtherTab);
+    };
   }, [key]);
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: fallback is a default value, only the key matters

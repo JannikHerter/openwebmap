@@ -81,6 +81,8 @@ export function plannedAt(
 /** In-memory view of everything the sources currently report. */
 export class TrafficState {
   private readonly sources = new Map<string, SourceState>();
+  /** Changes whenever any data changes: part of the API's ETags. */
+  version = 0;
 
   register(source: TrafficSource): void {
     this.sources.set(source.info.id, {
@@ -104,6 +106,7 @@ export class TrafficState {
   update(id: string, snapshot: SourceSnapshot, at: number): void {
     const s = this.sources.get(id);
     if (!s) return;
+    this.version += 1;
     s.snapshot = snapshot;
     s.snapshotAt = at;
     s.events = snapshot.events.map((item) => ({
@@ -129,6 +132,7 @@ export class TrafficState {
     for (const s of this.sources.values()) {
       const maxAge = s.status.pollIntervalS * 1000 * 4;
       if (s.snapshotAt !== undefined && now - s.snapshotAt > maxAge) {
+        this.version += 1;
         delete s.snapshot;
         delete s.snapshotAt;
         s.events = [];

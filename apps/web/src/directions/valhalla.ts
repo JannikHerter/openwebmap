@@ -1,5 +1,6 @@
 import type { TrafficEvent } from "@openwebmap/shared";
 import { bboxOf, bearingDeg, decodePolyline6, type LngLat } from "../lib/geo.ts";
+import { withTimeout } from "../lib/http.ts";
 import { locale } from "../lib/i18n.ts";
 import type { TransitTime } from "../state.tsx";
 import { fetchEvents } from "../traffic/api.ts";
@@ -384,7 +385,7 @@ async function request(
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify(body),
-    ...(signal ? { signal } : {}),
+    signal: withTimeout(signal),
   });
   let data: ValhallaResponse;
   try {
@@ -419,7 +420,7 @@ export async function fetchTrackRoute(
       shape_match: "map_snap",
       directions_options: { units: "kilometers", language: locale },
     }),
-    ...(signal ? { signal } : {}),
+    signal: withTimeout(signal),
   });
   const data = (await res.json().catch(() => ({}))) as ValhallaResponse;
   if (!res.ok || !data.trip) {
@@ -595,7 +596,7 @@ async function roadsAlong(encodedShape: string, costing: string, signal?: AbortS
       costing,
       filters: { attributes: ["edge.names", "edge.length"], action: "include" },
     }),
-    ...(signal ? { signal } : {}),
+    signal: withTimeout(signal),
   });
   if (!res.ok) return [];
   const data = (await res.json()) as { edges?: Array<{ names?: string[]; length?: number }> };
@@ -656,7 +657,7 @@ export async function optimizeStopOrder(
       costing: costingFor(mode, options),
       costing_options: costingOptions(mode, options, true),
     }),
-    ...(signal ? { signal } : {}),
+    signal: withTimeout(signal),
   });
   const data = (await res.json().catch(() => ({}))) as {
     trip?: { locations?: Array<{ original_index?: number }> };

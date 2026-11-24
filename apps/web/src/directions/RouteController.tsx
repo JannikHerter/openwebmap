@@ -27,6 +27,7 @@ export function RouteController() {
     mode,
     mode === "transit" ? null : options,
     mode === "transit" || mode === "auto" ? transitTime : null,
+    state.routeAttempt ?? 0,
   ]);
 
   // remember vehicle, bike type, avoid options … on this device

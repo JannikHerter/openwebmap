@@ -31,3 +31,40 @@ describe("stateFromUrl (public transport)", () => {
     expect(stateFromUrl("?reach=6.95,50.94&name=Köln&mode=transit&min=15").mode).toBe("auto");
   });
 });
+
+describe("route options in links", () => {
+  it("a wheelchair walk and a truck route keep their options", async () => {
+    const { routeOptionParams, routeOptionsFrom } = await import("./url.ts");
+    const { DEFAULT_ROUTE_OPTIONS } = await import("../directions/valhalla.ts");
+    const walk = routeOptionParams({ ...DEFAULT_ROUTE_OPTIONS, wheelchair: true }, "pedestrian");
+    expect(walk.toString()).toBe("wc=1");
+    expect(routeOptionsFrom(walk, "pedestrian").wheelchair).toBe(true);
+    const truck = routeOptionParams(
+      { ...DEFAULT_ROUTE_OPTIONS, vehicle: "truck", truckHeightM: 3.8, avoidTolls: true },
+      "auto",
+    );
+    expect(Object.fromEntries(truck)).toEqual({
+      veh: "truck",
+      th: "3.8",
+      tw: "18",
+      avoid: "tolls",
+    });
+    expect(routeOptionsFrom(truck, "auto")).toMatchObject({
+      vehicle: "truck",
+      truckHeightM: 3.8,
+      avoidTolls: true,
+      avoidHighways: false,
+    });
+  });
+  it("adds nothing for the defaults and ignores nonsense", async () => {
+    const { routeOptionParams, routeOptionsFrom } = await import("./url.ts");
+    const { DEFAULT_ROUTE_OPTIONS } = await import("../directions/valhalla.ts");
+    expect(routeOptionParams(DEFAULT_ROUTE_OPTIONS, "auto").toString()).toBe("");
+    expect(routeOptionsFrom(new URLSearchParams("veh=tank&th=99"), "auto")).toMatchObject({
+      vehicle: "car",
+    });
+    expect(
+      routeOptionsFrom(new URLSearchParams("veh=tank&th=99"), "auto").truckHeightM,
+    ).toBeUndefined();
+  });
+});

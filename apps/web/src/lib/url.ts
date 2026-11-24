@@ -1,4 +1,10 @@
-import type { StreetMode, TravelMode } from "../directions/valhalla.ts";
+import type {
+  BikeType,
+  RouteOptions,
+  StreetMode,
+  TravelMode,
+  Vehicle,
+} from "../directions/valhalla.ts";
 import type { Place } from "../search/photon.ts";
 import { type AppState, initialState, REACH_MINUTES, type TransitTime } from "../state.tsx";
 
@@ -89,11 +95,57 @@ export function stateFromUrl(search: string): AppState {
         view: "directions",
         waypoints,
         mode,
+        options: { ...initialState.options, ...routeOptionsFrom(params, mode) },
         transitTime: transitTimeFrom(params),
       };
     }
   }
   return initialState;
+}
+
+const VEHICLES: Vehicle[] = ["car", "motorcycle", "scooter", "truck"];
+const BIKES: BikeType[] = ["city", "road", "mountain", "ebike"];
+const OPTION_KEYS = ["veh", "th", "tw", "bike", "wc", "avoid"];
+
+/**
+ * The route options that change the route, so a shared wheelchair, truck or road-bike route
+ * opens as one: `veh=truck&th=4&tw=18`, `bike=road`, `wc=1`, `avoid=tolls,highways,ferries`.
+ */
+export function routeOptionParams(options: RouteOptions, mode: TravelMode): URLSearchParams {
+  const p = new URLSearchParams();
+  const avoid = [
+    mode === "auto" && options.avoidTolls ? "tolls" : "",
+    mode === "auto" && options.avoidHighways ? "highways" : "",
+    mode !== "transit" && options.avoidFerries ? "ferries" : "",
+  ].filter(Boolean);
+  if (mode === "auto" && options.vehicle !== "car") p.set("veh", options.vehicle);
+  if (mode === "auto" && options.vehicle === "truck") {
+    p.set("th", String(options.truckHeightM));
+    p.set("tw", String(options.truckWeightT));
+  }
+  if (mode === "bicycle" && options.bikeType !== "city") p.set("bike", options.bikeType);
+  if (mode === "pedestrian" && options.wheelchair) p.set("wc", "1");
+  if (avoid.length) p.set("avoid", avoid.join(","));
+  return p;
+}
+
+export function routeOptionsFrom(params: URLSearchParams, mode: TravelMode): Partial<RouteOptions> {
+  if (!OPTION_KEYS.some((k) => params.has(k))) return {};
+  const avoid = new Set((params.get("avoid") ?? "").split(","));
+  const out: Partial<RouteOptions> = { avoidFerries: avoid.has("ferries") };
+  if (mode === "auto") {
+    const veh = VEHICLES.find((v) => v === params.get("veh"));
+    out.vehicle = veh ?? "car";
+    out.avoidTolls = avoid.has("tolls");
+    out.avoidHighways = avoid.has("highways");
+    const h = Number(params.get("th"));
+    const w = Number(params.get("tw"));
+    if (Number.isFinite(h) && h >= 1.5 && h <= 5) out.truckHeightM = h;
+    if (Number.isFinite(w) && w >= 2 && w <= 60) out.truckWeightT = w;
+  }
+  if (mode === "bicycle") out.bikeType = BIKES.find((b) => b === params.get("bike")) ?? "city";
+  if (mode === "pedestrian") out.wheelchair = params.get("wc") === "1";
+  return out;
 }
 
 function paramsWithout(params: URLSearchParams, key: string): string {
@@ -123,6 +175,7 @@ export function urlFromState(state: AppState): string {
     "at",
     "arrive",
     "cat",
+    ...OPTION_KEYS,
   ])
     params.delete(key);
   if ((state.view === "place" || state.view === "reach") && state.place) {
@@ -150,6 +203,7 @@ export function urlFromState(state: AppState): string {
     );
     params.set("names", trip.map((w) => (w && !w.isMyLocation ? w.name : "")).join("|"));
     params.set("mode", state.mode);
+    for (const [k, v] of routeOptionParams(state.options, state.mode)) params.set(k, v);
     if (state.mode === "transit" || state.mode === "auto") {
       const { time, arriveBy } = state.transitTime;
       if (time !== undefined) params.set("at", new Date(time).toISOString());

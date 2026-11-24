@@ -9,12 +9,14 @@ import {
 } from "../directions/routeDetails.ts";
 import { isMotorised, type ManeuverSign, type Route } from "../directions/valhalla.ts";
 import { formatDistance, formatDuration, formatTime } from "../lib/format.ts";
-import { bearingDeg, cumulative, type LngLat, pointAlong, snapToLine } from "../lib/geo.ts";
+import { bearingDeg, cumulative, type LngLat, pointAlong } from "../lib/geo.ts";
 import { locale, t } from "../lib/i18n.ts";
 import { writeStored } from "../lib/storage.ts";
 import { useMap } from "../map/MapView.tsx";
+import type { Place } from "../search/photon.ts";
 import { useAppState, useDispatch } from "../state.tsx";
 import { Icon } from "../ui/Icon.tsx";
+import { passedStops, rerouteWaypoints, STOP_REACHED_M, snapAhead } from "./progress.ts";
 
 const OFF_ROUTE_M = 50;
 const OFF_ROUTE_FIXES = 3;
@@ -184,6 +186,8 @@ export function Navigation() {
   const [fix, setFix] = useState<Fix | undefined>();
   const [muted, setMuted] = useState(false);
   const offRouteCount = useRef(0);
+  const lastAlong = useRef<number | undefined>(undefined);
+  const [following, setFollowing] = useState(true);
   const spoken = useRef(new Set<string>());
   const marker = useRef<maplibregl.Marker | null>(null);
   const cum = useMemo(() => (route ? cumulative(route.shape) : []), [route]);
@@ -199,12 +203,26 @@ export function Navigation() {
   useEffect(() => {
     spoken.current.clear();
     offRouteCount.current = 0;
+    lastAlong.current = undefined;
   }, [route]);
+
+  // looking around (dragging the map) pauses the camera until "Re-centre"
+  useEffect(() => {
+    if (!map) return;
+    const onDrag = (e: { originalEvent?: unknown }) => {
+      if (e.originalEvent) setFollowing(false);
+    };
+    map.on("dragstart", onDrag);
+    return () => {
+      map.off("dragstart", onDrag);
+    };
+  }, [map]);
 
   const progress = useMemo(() => {
     if (!route || !fix) return undefined;
-    const snap = snapToLine(route.shape, fix.lngLat);
+    const snap = snapAhead(route.shape, fix.lngLat, lastAlong.current, OFF_ROUTE_M);
     if (!snap) return undefined;
+    if (snap.distanceM <= OFF_ROUTE_M) lastAlong.current = snap.alongM;
     const nextIndex = route.maneuvers.findIndex((m) => m.beginShapeIndex > snap.index);
     const next =
       nextIndex >= 0 ? route.maneuvers[nextIndex] : route.maneuvers[route.maneuvers.length - 1];
@@ -241,6 +259,7 @@ export function Navigation() {
         .addTo(map);
     }
     marker.current.setLngLat(position).setRotation(progress?.bearing ?? 0);
+    if (!following) return;
     const fast = (fix.speedMps ?? 0) > 22;
     map.easeTo({
       center: position,
@@ -250,7 +269,7 @@ export function Navigation() {
       padding: { top: Math.round(window.innerHeight * 0.45), bottom: 80, left: 0, right: 0 },
       duration: 900,
     });
-  }, [map, fix, progress]);
+  }, [map, fix, progress, following]);
 
   useEffect(
     () => () => {
@@ -295,21 +314,37 @@ export function Navigation() {
       if (offRouteCount.current >= OFF_ROUTE_FIXES) {
         offRouteCount.current = 0;
         speak(t("rerouting"), muted);
+        const here: Place = {
+          id: "my-location",
+          name: t("myLocation"),
+          lngLat: fix.lngLat,
+          isMyLocation: true,
+        };
+        // stops already passed stay behind
         dispatch({
-          type: "setWaypoint",
-          index: 0,
-          place: {
-            id: "my-location",
-            name: t("myLocation"),
-            lngLat: fix.lngLat,
-            isMyLocation: true,
-          },
+          type: "setWaypoints",
+          waypoints: route
+            ? rerouteWaypoints(here, route.shape, waypoints, progress.snap.alongM)
+            : [here, ...waypoints.slice(1)],
         });
       }
     } else {
       offRouteCount.current = 0;
     }
-  }, [progress, fix, routeStatus, dispatch, muted]);
+  }, [progress, fix, routeStatus, dispatch, muted, route, waypoints]);
+
+  // "Stop reached" for each intermediate stop on the way
+  useEffect(() => {
+    if (!route || !progress) return;
+    for (const i of passedStops(route.shape, waypoints, progress.snap.alongM)) {
+      const key = `${route.id}:stop:${i}`;
+      if (spoken.current.has(key)) continue;
+      spoken.current.add(key);
+      // stops behind the start of this route (after a reroute) were announced before
+      if (progress.snap.alongM > STOP_REACHED_M)
+        speak(t("stopReached", { name: waypoints[i]?.name ?? "" }), muted);
+    }
+  }, [route, progress, waypoints, muted]);
 
   const arrived = progress !== undefined && progress.remainingM < ARRIVAL_M;
   useEffect(() => {
@@ -394,6 +429,12 @@ export function Navigation() {
         ) : (
           <div className="nav-eta">{simulate ? t("simulation") : t("locate")}</div>
         )}
+        {!following ? (
+          <button type="button" className="action" onClick={() => setFollowing(true)}>
+            <Icon name="locate" size={16} />
+            <span>{t("recenter")}</span>
+          </button>
+        ) : null}
         <button
           type="button"
           className="icon-button"
@@ -402,7 +443,7 @@ export function Navigation() {
           title={muted ? t("unmute") : t("mute")}
           onClick={() => setMuted((m) => !m)}
         >
-          <span aria-hidden="true">{muted ? "🔇" : "🔊"}</span>
+          <Icon name={muted ? "volume-off" : "volume"} />
         </button>
         <button
           type="button"

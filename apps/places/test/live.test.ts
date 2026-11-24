@@ -104,6 +104,12 @@ describe("clientKey", () => {
     expect(clientKey("2001:db8::1")).toBe("2001:db8:0:0::/64");
     expect(clientKey(undefined)).toBe("unknown");
   });
+  it("believes X-Forwarded-For only from the gateway's network", () => {
+    expect(clientKey("198.51.100.7", "172.18.0.5")).toBe("198.51.100.7");
+    expect(clientKey("198.51.100.7", "::ffff:127.0.0.1")).toBe("198.51.100.7");
+    // straight from the internet: its own address, whatever the header says
+    expect(clientKey("198.51.100.7", "203.0.113.20")).toBe("203.0.113.20");
+  });
 });
 
 describe("unused shares", () => {

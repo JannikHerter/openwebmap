@@ -52,6 +52,8 @@ export interface AppState {
   transitCursors?: { earlier?: string | undefined; later?: string | undefined };
   /** Departure / arrival time for public transport (undefined time = now). */
   transitTime: TransitTime;
+  /** Bumped by "Try again", so the same trip is requested once more. */
+  routeAttempt?: number;
   /** Imported GPX track to follow; see `activeTrack`. */
   track?: LngLat[];
   selectedRoute: number;
@@ -110,6 +112,8 @@ export type Action =
   | { type: "setMode"; mode: TravelMode }
   | { type: "setOptions"; options: Partial<RouteOptions> }
   | { type: "routesLoading" }
+  /** After a failure: ask the router again with the same trip. */
+  | { type: "retryRoutes" }
   | { type: "routesLoaded"; routes: Route[] }
   | { type: "routesFailed"; noRoute: boolean }
   | {
@@ -306,6 +310,8 @@ export function reducer(state: AppState, action: Action): AppState {
       return { ...clearRoutes(state), mode: action.mode };
     case "setOptions":
       return { ...clearRoutes(state), options: { ...state.options, ...action.options } };
+    case "retryRoutes":
+      return { ...state, routeAttempt: (state.routeAttempt ?? 0) + 1 };
     case "routesLoading":
       return { ...state, routeStatus: "loading" };
     case "routesLoaded":

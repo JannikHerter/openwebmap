@@ -1,4 +1,5 @@
 import { cumulative, distanceM, encodePolyline6, type LngLat } from "../lib/geo.ts";
+import { withTimeout } from "../lib/http.ts";
 import { locale } from "../lib/i18n.ts";
 import type { Route } from "./valhalla.ts";
 
@@ -66,7 +67,7 @@ async function post<T>(
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify(payload),
-      ...(signal ? { signal } : {}),
+      signal: withTimeout(signal),
     });
   let res = await send(body);
   // `walk_or_snap` falls back to map matching inside Valhalla; if even that fails, try plain

@@ -69,6 +69,8 @@ import {
   TramFront,
   TriangleAlert,
   Utensils,
+  Volume2,
+  VolumeX,
   Wifi,
   X,
 } from "lucide-react";
@@ -144,6 +146,8 @@ const icons: Record<string, LucideIcon> = {
   calendar: CalendarCheck,
   wifi: Wifi,
   play: Play,
+  volume: Volume2,
+  "volume-off": VolumeX,
   pause: Pause,
   rain: CloudRain,
   card: CreditCard,

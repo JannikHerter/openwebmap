@@ -7,6 +7,7 @@ import { t } from "../lib/i18n.ts";
 import { useMap } from "../map/MapView.tsx";
 import { LABELS_START_LAYER } from "../map/style.ts";
 import { fetchEvents, fetchFlow } from "./api.ts";
+import { snapToGrid } from "./grid.ts";
 import { iconForKind, installTrafficIcons } from "./icons.ts";
 
 const FLOW_SOURCE = "owm-flow";
@@ -264,6 +265,7 @@ export function TrafficLayer({ visible }: { visible: boolean }) {
 
     const refresh = async (force: boolean) => {
       if (!visibleRef.current) return; // hidden layer: no traffic requests at all
+      if (document.hidden) return; // background tab: catch up when it is shown again
       const b = map.getBounds();
       const zoom = map.getZoom();
       const band = zoomBand(zoom);
@@ -291,14 +293,13 @@ export function TrafficLayer({ visible }: { visible: boolean }) {
       // even at motorway speed.
       const MIN_W = 0.06; // ° lon ≈ 4 km at 52° N
       const MIN_H = 0.036; // ° lat ≈ 4 km
-      const padX = Math.max((view[2] - view[0]) * 0.5, (MIN_W - (view[2] - view[0])) / 2);
-      const padY = Math.max((view[3] - view[1]) * 0.5, (MIN_H - (view[3] - view[1])) / 2);
-      const bbox: [number, number, number, number] = [
-        view[0] - padX,
-        view[1] - padY,
-        view[2] + padX,
-        view[3] + padY,
-      ];
+      const padX = Math.max((view[2] - view[0]) * 0.25, (MIN_W - (view[2] - view[0])) / 2);
+      const padY = Math.max((view[3] - view[1]) * 0.25, (MIN_H - (view[3] - view[1])) / 2);
+      // on a grid: panning within it asks for the same URL, which the HTTP cache answers
+      const bbox = snapToGrid(
+        [view[0] - padX, view[1] - padY, view[2] + padX, view[3] + padY],
+        zoom,
+      );
       try {
         const empty = { type: "FeatureCollection" as const, features: [] };
         const [flow, events] = await Promise.all([
@@ -326,6 +327,10 @@ export function TrafficLayer({ visible }: { visible: boolean }) {
     // fetch for the fitted view instead of the whole default view
     schedule();
     const interval = setInterval(() => void refresh(true), REFRESH_MS);
+    const onVisible = () => {
+      if (!document.hidden && (!loaded || Date.now() - loaded.at >= REFRESH_MS)) void refresh(true);
+    };
+    document.addEventListener("visibilitychange", onVisible);
     map.on("moveend", schedule);
     refreshRef.current = () => void refresh(true);
 
@@ -360,6 +365,7 @@ export function TrafficLayer({ visible }: { visible: boolean }) {
       controller?.abort();
       clearTimeout(timer);
       clearInterval(interval);
+      document.removeEventListener("visibilitychange", onVisible);
       map.off("moveend", schedule);
       map.off("style.load", onStyle);
       map.off("click", "owm-events-icon", onEventClick);

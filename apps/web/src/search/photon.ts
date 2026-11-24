@@ -1,4 +1,5 @@
 import type { LngLat } from "../lib/geo.ts";
+import { withTimeout } from "../lib/http.ts";
 import { language } from "../lib/i18n.ts";
 
 /** A place shown in the UI (search result, POI, dropped pin, ...). */
@@ -131,7 +132,7 @@ export function mergeResults(
 }
 
 async function photonSearch(params: URLSearchParams, signal?: AbortSignal): Promise<Place[]> {
-  const res = await fetch(`/api/search/api?${params}`, signal ? { signal } : {});
+  const res = await fetch(`/api/search/api?${params}`, { signal: withTimeout(signal) });
   if (!res.ok) throw new Error(`search failed: ${res.status}`);
   const data = (await res.json()) as PhotonResponse;
   return data.features.map(placeFromPhoton);
@@ -173,7 +174,7 @@ export async function reverseGeocode(
     lang: photonLang,
     radius: "0.3",
   });
-  const res = await fetch(`/api/search/reverse?${params}`, signal ? { signal } : {});
+  const res = await fetch(`/api/search/reverse?${params}`, { signal: withTimeout(signal) });
   if (!res.ok) return undefined;
   const data = (await res.json()) as PhotonResponse;
   const f = data.features[0];
@@ -198,10 +199,7 @@ export async function nearbyPlaces(
     lang: photonLang,
   });
   for (const tag of osmTags) params.append("osm_tag", tag);
-  const res = await fetch(
-    `/api/search/reverse?${params}`,
-    opts.signal ? { signal: opts.signal } : {},
-  );
+  const res = await fetch(`/api/search/reverse?${params}`, { signal: withTimeout(opts.signal) });
   if (!res.ok) throw new Error(`nearby search failed: ${res.status}`);
   const data = (await res.json()) as PhotonResponse;
   return data.features.map(placeFromPhoton).filter((p) => p.name && !/^-?\d/.test(p.name));
