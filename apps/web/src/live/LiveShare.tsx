@@ -114,7 +114,9 @@ const opened = (() => {
   const id = new URLSearchParams(window.location.search).get("live");
   const hash = new URLSearchParams(window.location.hash.slice(1));
   const key = hash.get("k");
-  if (!id || !key) return undefined;
+  if (!id) return undefined;
+  // copied without the part after "#": the position can't be decrypted
+  if (!key) return { id, key: "" };
   // keep the key out of what the map writes into the URL later
   hash.delete("k");
   const rest = hash.toString();
