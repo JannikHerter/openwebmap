@@ -669,6 +669,69 @@ test("place card shows air quality from the nearest station", async ({ page }) =
   await expect(air).toContainText("Köln Turiner Straße");
 });
 
+test("live location: the link shows the sharer's position, then the end", async ({
+  page,
+  browser,
+  isMobile,
+}) => {
+  await page.goto("/#map=12/52.52/13.405");
+  // phones start it from the settings, the home screen there is the map
+  if (isMobile) await page.getByRole("button", { name: "Settings" }).click();
+  await page.getByRole("button", { name: "Start sharing" }).click();
+  await expect(page.getByText(/^Last update/)).toBeVisible({ timeout: 20_000 });
+  await page.getByRole("button", { name: "Copy link" }).click();
+  const link = await page.evaluate(
+    () => document.querySelector<HTMLElement>(".live-share")?.dataset.url ?? "",
+  );
+  expect(link).toMatch(/\?live=[\w-]{16}#k=[\w-]{43}$/);
+
+  const viewer = await browser.newPage();
+  try {
+    await viewer.goto(link.replace(/^https?:\/\/[^/]+/, ""));
+    await expect(viewer.locator(".live-banner")).toContainText("updated", { timeout: 20_000 });
+    await expect(viewer.locator(".live-marker")).toBeVisible();
+    // the key never stays in the address bar
+    expect(viewer.url()).not.toContain("k=");
+    await page.getByRole("button", { name: "Stop", exact: true }).click();
+    await expect(viewer.locator(".live-banner")).toContainText("Sharing has ended", {
+      timeout: 20_000,
+    });
+  } finally {
+    await viewer.close();
+  }
+});
+
+test("saved places move to another device with a link", async ({ page, browser }) => {
+  await page.addInitScript(() =>
+    localStorage.setItem(
+      "owm:saved",
+      JSON.stringify([{ id: "n1", name: "Kölner Dom", lngLat: [6.958, 50.941] }]),
+    ),
+  );
+  await page.goto("/");
+  await page.getByRole("button", { name: "Settings" }).click();
+  await page.getByRole("button", { name: "Send to another device" }).click();
+  await expect(page.getByRole("dialog", { name: "Send to phone" })).toBeVisible();
+  const link = await page.evaluate(
+    () => document.querySelector<HTMLElement>(".qr-dialog")?.dataset.url ?? "",
+  );
+  expect(link).toContain("#import=");
+
+  const other = await browser.newPage();
+  try {
+    await other.goto(link.replace(/^https?:\/\/[^/]+/, ""));
+    const ask = other.getByRole("dialog", { name: "Places from another device" });
+    await expect(ask).toContainText("Add 1 places");
+    await ask.getByRole("button", { name: "Add" }).click();
+    await expect
+      .poll(() => other.evaluate(() => localStorage.getItem("owm:saved") ?? ""))
+      .toContain("Kölner Dom");
+    expect(other.url()).not.toContain("import=");
+  } finally {
+    await other.close();
+  }
+});
+
 /** First coordinate of a Valhalla polyline6 shape. */
 function firstPoint(shape: string): [number, number] {
   let index = 0;

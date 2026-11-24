@@ -1,0 +1,206 @@
+import * as maplibregl from "maplibre-gl";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { formatAgo, formatTime } from "../lib/format.ts";
+import { t } from "../lib/i18n.ts";
+import { useMap } from "../map/MapView.tsx";
+import { Icon } from "../ui/Icon.tsx";
+import { QrDialog } from "../ui/QrDialog.tsx";
+import { decryptPosition, importKey, type LivePosition } from "./crypto.ts";
+import { currentLive, startLive, stopLive, subscribeLive } from "./session.ts";
+
+const DURATIONS = [15, 60, 240];
+const POLL_MS = 10_000;
+
+/** "Share my live location": an end-to-end encrypted link that ends by itself. */
+export function LiveShare() {
+  const session = useSyncExternalStore(subscribeLive, currentLive);
+  const [minutes, setMinutes] = useState(60);
+  const [error, setError] = useState(false);
+  const [qr, setQr] = useState(false);
+  const [copied, setCopied] = useState(false);
+
+  if (!("geolocation" in navigator) || !("subtle" in crypto)) return null;
+
+  if (!session || session.status === "ended") {
+    return (
+      <section className="place-list live-share">
+        <h3>{t("liveShare")}</h3>
+        <p className="hint">{t("liveShareHint")}</p>
+        {session?.status === "ended" ? <p className="muted">{t("liveEnded")}</p> : null}
+        <div className="trip-row">
+          <select
+            aria-label={t("liveDuration")}
+            value={minutes}
+            onChange={(e) => setMinutes(Number(e.target.value))}
+          >
+            {DURATIONS.map((m) => (
+              <option key={m} value={m}>
+                {m < 60 ? `${m} min` : `${m / 60} h`}
+              </option>
+            ))}
+          </select>
+          <button
+            type="button"
+            className="action"
+            onClick={() => {
+              setError(false);
+              startLive(minutes).catch(() => setError(true));
+            }}
+          >
+            <Icon name="share" size={16} />
+            <span>{t("liveStart")}</span>
+          </button>
+        </div>
+        {error ? <p className="status error">{t("liveFailed")}</p> : null}
+      </section>
+    );
+  }
+
+  return (
+    <section className="place-list live-share active" aria-live="polite" data-url={session.url}>
+      <h3>{t("liveSharing", { time: formatTime(new Date(session.expiresAt)) })}</h3>
+      <p className="hint">
+        {session.status === "no-location"
+          ? t("liveNoLocation")
+          : session.lastSentAt
+            ? t("liveLastSent", { ago: formatAgo(new Date(session.lastSentAt).toISOString()) })
+            : t("liveWaiting")}
+      </p>
+      <div className="trip-row">
+        <button
+          type="button"
+          className="action"
+          onClick={() => {
+            void navigator.clipboard?.writeText(session.url);
+            setCopied(true);
+          }}
+        >
+          <Icon name="copy" size={16} />
+          <span>{copied ? t("linkCopied") : t("copyLink")}</span>
+        </button>
+        <button type="button" className="action" onClick={() => setQr(true)}>
+          <Icon name="phone" size={16} />
+          <span>{t("sendToPhone")}</span>
+        </button>
+        <button type="button" className="action" onClick={stopLive}>
+          <Icon name="close" size={16} />
+          <span>{t("liveStop")}</span>
+        </button>
+      </div>
+      {qr ? <QrDialog url={session.url} onClose={() => setQr(false)} /> : null}
+    </section>
+  );
+}
+
+/** The share this page was opened with (`?live=<id>#k=<key>`), read once at startup. */
+const opened = (() => {
+  const id = new URLSearchParams(window.location.search).get("live");
+  const hash = new URLSearchParams(window.location.hash.slice(1));
+  const key = hash.get("k");
+  if (!id || !key) return undefined;
+  // keep the key out of what the map writes into the URL later
+  hash.delete("k");
+  const rest = hash.toString();
+  window.history.replaceState(
+    window.history.state,
+    "",
+    `${window.location.pathname}${window.location.search}${rest ? `#${rest}` : ""}`,
+  );
+  return { id, key };
+})();
+
+/** Someone's shared live location on the map, updated every 10 seconds. */
+export function LiveViewer() {
+  const map = useMap();
+  const [position, setPosition] = useState<LivePosition>();
+  const [status, setStatus] = useState<"loading" | "live" | "ended" | "invalid">("loading");
+  const [closed, setClosed] = useState(false);
+  const marker = useRef<maplibregl.Marker | undefined>(undefined);
+  const centred = useRef(false);
+
+  useEffect(() => {
+    if (!opened || closed) return;
+    let cancelled = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const poll = async () => {
+      const key = await importKey(opened.key);
+      if (!key) return setStatus("invalid");
+      try {
+        const res = await fetch(`/api/places/v1/live/${encodeURIComponent(opened.id)}`);
+        if (res.status === 404) return !cancelled && setStatus("ended");
+        if (res.ok) {
+          const blob = (await res.json()) as { iv?: string; data?: string };
+          if (blob.iv && blob.data) {
+            const p = await decryptPosition(key, { iv: blob.iv, data: blob.data });
+            if (!p) return !cancelled && setStatus("invalid");
+            if (!cancelled) {
+              setPosition(p);
+              setStatus("live");
+            }
+          }
+        }
+      } catch {
+        // try again with the next poll
+      }
+      if (!cancelled) timer = setTimeout(() => void poll(), POLL_MS);
+    };
+    void poll();
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [closed]);
+
+  useEffect(() => {
+    if (!map || !position || closed) return;
+    if (!marker.current) {
+      const el = document.createElement("div");
+      el.className = "live-marker";
+      el.setAttribute("aria-label", t("liveLocation"));
+      marker.current = new maplibregl.Marker({ element: el })
+        .setLngLat([position.lon, position.lat])
+        .addTo(map);
+    } else marker.current.setLngLat([position.lon, position.lat]);
+    if (!centred.current) {
+      centred.current = true;
+      map.easeTo({ center: [position.lon, position.lat], zoom: Math.max(map.getZoom(), 15) });
+    }
+  }, [map, position, closed]);
+
+  useEffect(
+    () => () => {
+      marker.current?.remove();
+    },
+    [],
+  );
+
+  if (!opened || closed) return null;
+  const text =
+    status === "ended"
+      ? t("liveViewerEnded")
+      : status === "invalid"
+        ? t("liveViewerInvalid")
+        : position
+          ? t("liveViewerUpdated", { ago: formatAgo(new Date(position.t).toISOString()) })
+          : t("liveViewerWaiting");
+  return (
+    <div className="live-banner" role="status">
+      <span className={`live-dot${status === "live" ? " on" : ""}`} aria-hidden />
+      <span>
+        <strong>{t("liveLocation")}</strong> · {text}
+      </span>
+      <button
+        type="button"
+        className="icon-button small"
+        aria-label={t("close")}
+        onClick={() => {
+          marker.current?.remove();
+          marker.current = undefined;
+          setClosed(true);
+        }}
+      >
+        <Icon name="close" size={16} />
+      </button>
+    </div>
+  );
+}

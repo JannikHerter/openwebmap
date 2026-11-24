@@ -2,6 +2,7 @@ import { formatTime } from "../lib/format.ts";
 import type { LngLat } from "../lib/geo.ts";
 import { t } from "../lib/i18n.ts";
 import { useStored } from "../lib/storage.ts";
+import { LiveShare } from "../live/LiveShare.tsx";
 import type { Place } from "../search/photon.ts";
 import { useDispatch } from "../state.tsx";
 import { categoryIcon } from "./categories.ts";
@@ -109,6 +110,7 @@ export function HomePanel() {
   return (
     <div className="home">
       <ParkedCar />
+      <LiveShare />
       <PlaceList
         title={t("savedPlaces")}
         places={saved}

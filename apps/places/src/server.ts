@@ -12,6 +12,7 @@ import {
   sourcesInView,
 } from "./imagery.ts";
 import type { TileCache } from "./imagery-cache.ts";
+import type { LiveShares } from "./live.ts";
 import { getMedia, type MediaDeps } from "./media.ts";
 import { createOsmNote, type NoteLimiter, validateNote } from "./notes.ts";
 import { allowedSource, type ImageCache, verify } from "./proxy.ts";
@@ -39,6 +40,7 @@ export function createApp(
     notes?: { limiter: NoteLimiter; osmApi: string; fetch?: typeof fetch };
     radar?: RadarService;
     air?: AirQualityStore;
+    live?: { shares: LiveShares; limiter: NoteLimiter };
   },
 ): Hono {
   const app = new Hono();
@@ -160,6 +162,38 @@ export function createApp(
       return c.json({ error: "reviews unavailable" }, 502);
     }
   });
+
+  // Live location sharing: an end-to-end encrypted relay (ADR 0009). Never cached.
+  const live = deps.live;
+  if (live) {
+    const bearer = (header: string | undefined) => /^Bearer (\S{20,80})$/.exec(header ?? "")?.[1];
+    app.post("/v1/live", async (c) => {
+      const ip = (c.req.header("x-forwarded-for") ?? "").split(",")[0]?.trim() || "unknown";
+      const body = (await c.req.json().catch(() => ({}))) as { minutes?: unknown };
+      if (!live.limiter.take(ip)) return c.json({ error: "too many shares, try later" }, 429);
+      const created = live.shares.create(Number(body.minutes));
+      if (!created.ok) return c.json({ error: "cannot start sharing" }, created.status);
+      return c.json(created.value, 201);
+    });
+    app.put("/v1/live/:id{[A-Za-z0-9_-]{16}}", async (c) => {
+      const body = await c.req.json().catch(() => undefined);
+      const result = live.shares.update(
+        c.req.param("id"),
+        bearer(c.req.header("authorization")),
+        body,
+      );
+      return result.ok ? c.body(null, 204) : c.json({ error: "rejected" }, result.status);
+    });
+    app.get("/v1/live/:id{[A-Za-z0-9_-]{16}}", (c) => {
+      c.header("cache-control", "no-store");
+      const snapshot = live.shares.get(c.req.param("id"));
+      return snapshot ? c.json(snapshot) : c.json({ error: "ended" }, 404);
+    });
+    app.delete("/v1/live/:id{[A-Za-z0-9_-]{16}}", (c) => {
+      const result = live.shares.stop(c.req.param("id"), bearer(c.req.header("authorization")));
+      return result.ok ? c.body(null, 204) : c.json({ error: "rejected" }, result.status);
+    });
+  }
 
   /** Air quality at the nearest measuring station (DE, hourly), or `{}` if none is close. */
   app.get("/v1/air", (c) => {

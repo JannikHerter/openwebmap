@@ -11,6 +11,7 @@ import {
   stateFromUrl,
   urlFromState,
 } from "./lib/url.ts";
+import { LiveViewer } from "./live/LiveShare.tsx";
 import { MapInteractions } from "./map/MapInteractions.tsx";
 import { MapView } from "./map/MapView.tsx";
 import { Markers } from "./map/Markers.tsx";
@@ -33,6 +34,7 @@ import { ImageryCredit } from "./ui/LayersPanel.tsx";
 import { MapControls } from "./ui/MapControls.tsx";
 import { ReportDialog } from "./ui/ReportDialog.tsx";
 import { SettingsPanel } from "./ui/SettingsPanel.tsx";
+import { TransferImport } from "./ui/TransferImport.tsx";
 import { RadarLayer } from "./weather/RadarLayer.tsx";
 
 /**
@@ -273,6 +275,8 @@ export function App() {
         <ImageryCredit />
         <OfflineNotice />
         <RadarLayer />
+        <LiveViewer />
+        <TransferImport />
         {view === "navigating" ? <Navigation /> : null}
         {/* inside MapView so panels can use the map (search bias, nearby categories) */}
         <Panel />

@@ -6,6 +6,7 @@ import { ChargingStore } from "./charging/store.ts";
 import { config } from "./config.ts";
 import { type Coverage, IMAGERY_SOURCES, resolveSources } from "./imagery.ts";
 import { TileCache } from "./imagery-cache.ts";
+import { LiveShares } from "./live.ts";
 import { NoteLimiter } from "./notes.ts";
 import { ImageCache } from "./proxy.ts";
 import { RadarService } from "./radar.ts";
@@ -40,6 +41,8 @@ const app = createApp({
   charging,
   warnings,
   air,
+  // at most 10 new shares per client and hour
+  live: { shares: new LiveShares(), limiter: new NoteLimiter(10, 20_000) },
   notes: { limiter: new NoteLimiter(), osmApi: config.osmApi },
   radar: new RadarService(config.userAgent),
   userAgent: config.userAgent,

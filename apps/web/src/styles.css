@@ -1706,7 +1706,8 @@ h3 {
     display: none;
   }
 
-  .panel.home-panel .place-list.parked-car {
+  .panel.home-panel .place-list.parked-car,
+  .panel.home-panel .place-list.live-share.active {
     display: block;
     margin-top: 8px;
     background: var(--bg-elevated);
@@ -2264,6 +2265,66 @@ h3 {
 }
 .air-4 {
   background: #960032;
+}
+
+.settings-live {
+  display: none;
+}
+
+@media (max-width: 767px) {
+  /* phones: the home screen is the map, so sharing starts from the settings */
+  .settings-live {
+    display: block;
+  }
+}
+
+.live-share.active h3 {
+  color: var(--accent, inherit);
+}
+
+.live-banner {
+  position: absolute;
+  z-index: 25;
+  top: 76px;
+  left: 50%;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  max-width: min(520px, calc(100vw - 32px));
+  padding: 6px 6px 6px 14px;
+  transform: translateX(-50%);
+  border-radius: 999px;
+  background: var(--bg-elevated);
+  color: var(--fg);
+  box-shadow: var(--shadow);
+  font-size: 0.9em;
+}
+
+.live-dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--fg-muted);
+  flex: none;
+}
+
+.live-dot.on {
+  background: #1baf7a;
+}
+
+.live-marker {
+  width: 20px;
+  height: 20px;
+  border: 3px solid #fff;
+  border-radius: 50%;
+  background: #eb6834;
+  box-shadow: 0 0 0 6px rgb(235 104 52 / 0.25);
+}
+
+.transfer-list {
+  margin: 0 0 12px;
+  padding-left: 18px;
+  text-align: left;
 }
 
 .street-dialog {

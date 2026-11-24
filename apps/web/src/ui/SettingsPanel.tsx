@@ -9,14 +9,18 @@ import {
   t,
 } from "../lib/i18n.ts";
 import { useStored } from "../lib/storage.ts";
+import { MAX_QR_LENGTH, transferLink } from "../lib/transfer.ts";
+import { LiveShare } from "../live/LiveShare.tsx";
 import { type MapDetail, useMapDetail, usesSoftwareRendering } from "../map/renderer.ts";
 import { OfflineMaps } from "../offline/OfflineMaps.tsx";
 import type { Place } from "../search/photon.ts";
+import { QrDialog } from "./QrDialog.tsx";
 
 /** Backup/transfer of saved places as files (there is no account to sync them). */
 function DataSettings() {
   const [saved, setSaved] = useStored<Place[]>("saved", []);
   const [message, setMessage] = useState<string | undefined>();
+  const [transfer, setTransfer] = useState<string>();
   const input = useRef<HTMLInputElement>(null);
   const date = new Date().toISOString().slice(0, 10);
 
@@ -56,6 +60,22 @@ function DataSettings() {
         >
           {t("exportGPX")}
         </button>
+        <button
+          type="button"
+          className="link-button"
+          disabled={!saved.length}
+          onClick={() => {
+            void transferLink(saved).then((link) => {
+              if (link.length <= MAX_QR_LENGTH) setTransfer(link);
+              else {
+                void navigator.clipboard?.writeText(link);
+                setMessage(t("transferCopied"));
+              }
+            });
+          }}
+        >
+          {t("transferSend")}
+        </button>
         <label className="link-button file-button">
           {t("importPlaces")}
           <input
@@ -66,6 +86,7 @@ function DataSettings() {
           />
         </label>
       </div>
+      {transfer ? <QrDialog url={transfer} onClose={() => setTransfer(undefined)} /> : null}
       {!saved.length ? <p className="muted">{t("noSavedPlaces")}</p> : null}
       {message ? (
         <p className="status" role="status">
@@ -126,6 +147,9 @@ export function SettingsPanel() {
           <p className="dialog-note">{t("softwareRendering")}</p>
         ) : null}
       </fieldset>
+      <div className="settings-live">
+        <LiveShare />
+      </div>
       <OfflineMaps />
       <DataSettings />
     </section>

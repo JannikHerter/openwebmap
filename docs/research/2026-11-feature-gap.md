@@ -153,10 +153,10 @@ openly · **N** = native app only.
 | Feature | Who has it | Feasibility | How / notes |
 |---|---|---|---|
 | Import/export saved places (backup) | OM, OsmAnd | A | GPX/KML/GeoJSON file; our substitute for sync |
-| Sync between devices without accounts | G, A, OsmAnd Cloud | C | Encrypted blob, key in URL fragment; or QR transfer |
-| Live location / ETA sharing | G, A, W, H | C | Ephemeral relay through our gateway, end-to-end encrypted |
+| Sync between devices without accounts | G, A, OsmAnd Cloud | C | ✅ one-off transfer of saved places by link or QR code (data in the URL fragment, no server). Continuous sync open |
+| Live location / ETA sharing | G, A, W, H | C | ✅ location sharing through an end-to-end encrypted relay in `apps/places` (ADR 0009). ETA sharing open |
 | Collaborative lists | G | C | Same relay pattern |
-| Offline maps | G, A, H, ME, Mapy, OM, OsmAnd | B | PWA: PMTiles region extract in OPFS + service-worker cache. Offline routing: `valhalla-wasm` is experimental. Offline search: no mature option |
+| Offline maps | G, A, H, ME, Mapy, OM, OsmAnd | B | ✅ save the current view (basemap tiles, labels, icons) via a service worker; installable app shell. Offline routing and search open |
 | Track recording | OM, OsmAnd, K | N | The browser stops GPS when the screen is off |
 | Timeline / visited places | G, A (on-device) | N | Background location is native only |
 | Commute learning, proactive delay alerts | A, G | N | On-device, native; web push goes through Google/Apple servers |

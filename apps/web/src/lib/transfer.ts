@@ -1,0 +1,54 @@
+import type { Place } from "../search/photon.ts";
+import { parsePlaces, toGeoJSON } from "./exchange.ts";
+
+/**
+ * Moving saved places to another device without a server: the places travel compressed in
+ * the link's #fragment (`#import=…`), which browsers never send anywhere.
+ */
+export const TRANSFER_PARAM = "import";
+/** Above this a QR code gets too dense to scan reliably; the link still works. */
+export const MAX_QR_LENGTH = 1800;
+
+const b64 = (bytes: Uint8Array) => {
+  let text = "";
+  for (let i = 0; i < bytes.length; i += 0x8000)
+    text += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  return btoa(text).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+};
+
+const unb64 = (text: string): Uint8Array<ArrayBuffer> => {
+  const padded = text.replace(/-/g, "+").replace(/_/g, "/");
+  return Uint8Array.from(atob(padded + "=".repeat((4 - (padded.length % 4)) % 4)), (c) =>
+    c.charCodeAt(0),
+  );
+};
+
+async function pipe(
+  bytes: Uint8Array<ArrayBuffer>,
+  stream: CompressionStream | DecompressionStream,
+) {
+  const out = new Response(new Blob([bytes]).stream().pipeThrough(stream));
+  return new Uint8Array(await out.arrayBuffer());
+}
+
+export async function transferLink(
+  places: Place[],
+  origin = window.location.origin,
+): Promise<string> {
+  const packed = await pipe(
+    new TextEncoder().encode(toGeoJSON(places)),
+    new CompressionStream("deflate-raw"),
+  );
+  return `${origin}/#${TRANSFER_PARAM}=${b64(packed)}`;
+}
+
+/** The places in a transfer value; empty for anything broken (it's user input). */
+export async function readTransfer(value: string): Promise<Place[]> {
+  if (!/^[A-Za-z0-9_-]{8,2000000}$/.test(value)) return [];
+  try {
+    const json = await pipe(unb64(value), new DecompressionStream("deflate-raw"));
+    return parsePlaces(new TextDecoder().decode(json));
+  } catch {
+    return [];
+  }
+}

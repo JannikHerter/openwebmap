@@ -33,6 +33,7 @@ export function QrDialog({ url, onClose }: { url: string; onClose: () => void })
     <dialog
       ref={ref}
       className="qr-dialog"
+      data-url={url}
       aria-label={t("sendToPhone")}
       onClose={onClose}
       onClick={(e) => {
