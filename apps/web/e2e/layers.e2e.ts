@@ -148,6 +148,25 @@ test("the light map detail applies at once and is remembered", async ({ page }) 
 });
 
 test("rain radar shows DWD tiles with a time slider", async ({ page }) => {
+  // DWD renders tiles in seconds and is not ours to load-test: frames and tiles are canned
+  const base = Date.parse("2026-11-24T15:00:00Z");
+  const frames = Array.from({ length: 13 }, (_, i) => {
+    const time = new Date(base + (i - 4) * 15 * 60_000).toISOString();
+    return { id: time.slice(0, 16).replace(/[-:T]/g, ""), time, forecast: i > 4 };
+  });
+  await page.route("**/api/places/v1/radar/frames", (route) =>
+    route.fulfill({
+      json: { frames, now: frames[4]?.id, minZoom: 4, maxZoom: 10, bounds: [1.5, 45.5, 18.5, 56] },
+    }),
+  );
+  // 1×1 transparent PNG
+  const png = Buffer.from(
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==",
+    "base64",
+  );
+  await page.route(/\/api\/places\/v1\/radar\/\d{12}\//, (route) =>
+    route.fulfill({ status: 200, contentType: "image/png", body: png }),
+  );
   await page.goto("/#map=8/51.0/7.0");
   await mapReady(page);
   await openLayers(page);
@@ -163,6 +182,8 @@ test("rain radar shows DWD tiles with a time slider", async ({ page }) => {
   const last = await slider.getAttribute("max");
   await slider.fill(String(last));
   await expect(page.locator(".radar-time")).toContainText("forecast");
+  await slider.fill("4");
+  await expect(page.locator(".radar-time")).toContainText("Now");
   await page.getByRole("button", { name: "Rain radar", exact: true }).click();
   await expect.poll(() => hasLayer(page, "owm-radar")).toBe(false);
   await expect(slider).toBeHidden();

@@ -13,7 +13,8 @@ export function PlaceReviews({ place }: { place: Place }) {
   const [data, setData] = useState<ReviewsResponse>();
   useEffect(() => {
     setData(undefined);
-    if (place.isPin || !place.name) return;
+    // towns and areas get no reviews section: reviews are about places you visit
+    if (place.isPin || !place.name || /^(place|boundary)[:=]/.test(place.category ?? "")) return;
     const controller = new AbortController();
     const params = new URLSearchParams({
       name: place.name,
@@ -21,6 +22,8 @@ export function PlaceReviews({ place }: { place: Place }) {
       lon: place.lngLat[0].toFixed(6),
     });
     if (place.osm) params.set("osm", `${place.osm.type}/${place.osm.id}`);
+    const native = place.tags?.name;
+    if (native && native !== place.name) params.set("alt", native);
     fetch(`/api/places/v1/reviews?${params}`, { signal: controller.signal })
       .then((r) => (r.ok ? (r.json() as Promise<ReviewsResponse>) : undefined))
       .then((d) => d && setData(d))
@@ -29,6 +32,15 @@ export function PlaceReviews({ place }: { place: Place }) {
   }, [place]);
 
   if (!data) return null;
+  if (!data.count)
+    return (
+      <p className="muted review-source">
+        <a href={data.writeUrl} target="_blank" rel="noopener noreferrer">
+          {t("writeFirstReview")}
+        </a>{" "}
+        · {data.source}
+      </p>
+    );
   return (
     <section className="place-reviews" aria-label={t("reviews")}>
       <h3>

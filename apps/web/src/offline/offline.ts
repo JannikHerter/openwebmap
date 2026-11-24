@@ -136,9 +136,17 @@ class SavingSource implements Source {
   }
 }
 
-/** Labels and icons, so the saved map isn't drawn without text. */
+/** Labels and icons, so the saved map isn't drawn without text; and the app itself. */
 async function saveStyleAssets(cache: Cache): Promise<void> {
+  // the app's own files as loaded now, including chunks loaded later than the page
+  const app = performance
+    .getEntriesByType("resource")
+    .map((e) => new URL(e.name, window.location.origin))
+    .filter((u) => u.origin === window.location.origin && u.pathname.startsWith("/assets/"))
+    .map((u) => u.pathname);
   const urls = [
+    "/",
+    ...new Set(app),
     ...FONTS.flatMap((font) =>
       GLYPH_RANGES.map((r) => `/map-assets/fonts/${encodeURIComponent(font)}/${r}.pbf`),
     ),

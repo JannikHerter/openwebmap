@@ -17,10 +17,12 @@ Current region: **Germany, Netherlands, Belgium, Luxembourg** (see `scripts/data
 apps/web                 Web app (Vite + React + MapLibre GL). No backend of its own.
 apps/traffic             Traffic service (Node + Hono): polls feeds, map-matches them,
                          writes live speeds into Valhalla's traffic.tar, serves /v1 API.
-apps/places              Places service (Node + Hono): photos (Commons, Panoramax) and descriptions
-                         (Wikipedia) for place cards, via a signed, caching image proxy; aerial
-                         imagery tiles from whitelisted government WMS/WMTS (ADR 0008); live EV
-                         charging availability and weather warnings (feeds polled every 5 min).
+apps/places              Places service (Node + Hono): photos (Commons, Panoramax), descriptions,
+                         travel guides (Wikipedia, Wikivoyage) and reviews (Mangrove) for place
+                         cards, via a signed, caching image proxy; aerial imagery tiles from
+                         whitelisted government WMS/WMTS (ADR 0008); rain radar (DWD); live EV
+                         charging, weather warnings and air quality (polled feeds); the
+                         end-to-end encrypted live-location relay (ADR 0009, in memory only).
 packages/shared          Types shared by the apps (traffic + places API contracts).
 packages/valhalla-traffic  Reader/writer for Valhalla's live traffic archive + GraphId utils.
 infra/                   docker-compose (Valhalla, Photon, Caddy gateway, traffic), Dockerfiles.

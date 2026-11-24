@@ -23,8 +23,9 @@ export const RADAR_MAX_ZOOM = 10;
 export const RADAR_BOUNDS: [number, number, number, number] = [1.5, 45.5, 18.5, 56];
 
 const CAPS_TTL_MS = 2 * 60_000;
-const MAX_TILES = 3000;
-const PARALLEL = 4;
+const MAX_TILES = 6000;
+const PARALLEL = 6;
+const FORECAST_TTL_MS = 5 * 60_000;
 
 /** "2026-11-24T15:00:00.000Z" ↔ frame id "202611241500". */
 export function frameId(iso: string): string {
@@ -42,14 +43,23 @@ export function parseRadarEnd(capabilities: string): number | undefined {
   return Number.isFinite(end) ? end : undefined;
 }
 
-/** The last hour and the forecast, every 15 minutes, aligned to the latest measurement. */
+const STEP_MS = 5 * 60_000;
+
+/**
+ * Frames on fixed quarter hours (so their ids stay the same from one update to the next),
+ * plus the latest measurement as "now". The last hour and the two-hour forecast.
+ */
 export function radarFrames(end: number): RadarFramesResponse {
-  const observed = end - NOWCAST_MS;
-  const frames: RadarFramesResponse["frames"] = [];
-  for (let t = observed - HISTORY_MS; t <= end; t += FRAME_STEP_MS) {
-    const iso = new Date(t).toISOString();
-    frames.push({ id: frameId(iso), time: iso, forecast: t > observed });
-  }
+  const observed = Math.floor((end - NOWCAST_MS) / STEP_MS) * STEP_MS;
+  const times = new Set<number>([observed]);
+  const first = Math.ceil((observed - HISTORY_MS) / FRAME_STEP_MS) * FRAME_STEP_MS;
+  for (let t = first; t <= end; t += FRAME_STEP_MS) times.add(t);
+  const frames = [...times]
+    .sort((a, b) => a - b)
+    .map((t) => {
+      const iso = new Date(t).toISOString();
+      return { id: frameId(iso), time: iso, forecast: t > observed };
+    });
   return {
     frames,
     now: frameId(new Date(observed).toISOString()),
@@ -57,6 +67,23 @@ export function radarFrames(end: number): RadarFramesResponse {
     maxZoom: RADAR_MAX_ZOOM,
     bounds: RADAR_BOUNDS,
   };
+}
+
+/**
+ * Any 5-minute time in the product's window is a valid tile request, so browsers that still
+ * hold the previous list of frames keep getting tiles.
+ */
+export function frameInWindow(
+  id: string,
+  end: number,
+): { time: string; forecast: boolean } | undefined {
+  if (!/^\d{12}$/.test(id)) return undefined;
+  const time = frameTime(id);
+  const t = Date.parse(time);
+  if (!Number.isFinite(t) || t % STEP_MS !== 0) return undefined;
+  const observed = end - NOWCAST_MS;
+  if (t < observed - HISTORY_MS - 30 * 60_000 || t > end) return undefined;
+  return { time, forecast: t > observed };
 }
 
 export function radarTileUrl(time: string, z: number, x: number, y: number): string {
@@ -84,7 +111,8 @@ export type RadarTile = { status: "ok"; body: Buffer } | { status: "unknown-fram
 
 export class RadarService {
   private capabilities: { at: number; frames: RadarFramesResponse } | undefined;
-  private readonly tiles = new Map<string, Buffer>();
+  private readonly tiles = new Map<string, { body: Buffer; at: number; forecast: boolean }>();
+  private end = 0;
   private readonly inflight = new Map<string, Promise<RadarTile>>();
   private active = 0;
   private readonly waiting: Array<() => void> = [];
@@ -109,22 +137,21 @@ export class RadarService {
     if (end === undefined) throw new Error("radar capabilities without a time dimension");
     const frames = radarFrames(end);
     this.capabilities = { at: now, frames };
-    // tiles of frames that are gone (or forecasts that have been recomputed) are dropped
-    const keep = new Set(frames.frames.filter((f) => !f.forecast).map((f) => f.id));
-    for (const key of this.tiles.keys())
-      if (!keep.has(key.split("/")[0] ?? "")) this.tiles.delete(key);
+    this.end = end;
     return frames;
   }
 
   async tile(id: string, z: number, x: number, y: number): Promise<RadarTile> {
     if (z < RADAR_MIN_ZOOM || z > RADAR_MAX_ZOOM || !validTile(z, x, y))
       return { status: "unknown-frame" };
-    const frames = await this.frames();
-    const frame = frames.frames.find((f) => f.id === id);
+    await this.frames();
+    const frame = frameInWindow(id, this.end);
     if (!frame) return { status: "unknown-frame" };
     const key = `${id}/${z}/${x}/${y}`;
     const cached = this.tiles.get(key);
-    if (cached) return { status: "ok", body: cached };
+    // a forecast is recomputed every 5 minutes, a measurement never changes
+    if (cached && (!cached.forecast || Date.now() - cached.at < FORECAST_TTL_MS))
+      return { status: "ok", body: cached.body };
     let pending = this.inflight.get(key);
     if (!pending) {
       pending = this.download(frame.time, z, x, y).finally(() => this.inflight.delete(key));
@@ -132,22 +159,24 @@ export class RadarService {
     }
     const result = await pending;
     if (result.status === "ok") {
+      this.tiles.delete(key);
       if (this.tiles.size >= MAX_TILES) {
         const oldest = this.tiles.keys().next().value;
         if (oldest !== undefined) this.tiles.delete(oldest);
       }
-      this.tiles.set(key, result.body);
+      this.tiles.set(key, { body: result.body, at: Date.now(), forecast: frame.forecast });
     }
     return result;
   }
 
   private async download(time: string, z: number, x: number, y: number): Promise<RadarTile> {
-    if (this.active >= PARALLEL) await new Promise<void>((resolve) => this.waiting.push(resolve));
+    while (this.active >= PARALLEL)
+      await new Promise<void>((resolve) => this.waiting.push(resolve));
     this.active += 1;
     try {
       const res = await this.fetchImpl(radarTileUrl(time, z, x, y), {
         headers: { "user-agent": this.userAgent },
-        signal: AbortSignal.timeout(20_000),
+        signal: AbortSignal.timeout(30_000),
       });
       const type = res.headers.get("content-type") ?? "";
       if (!res.ok || !type.startsWith("image/png")) return { status: "error" };

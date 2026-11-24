@@ -86,6 +86,8 @@ export interface Route {
   elevation?: ElevationProfile;
   /** Departure (epoch ms) of a car trip planned ahead; unset = leaving now. */
   departAt?: number;
+  /** Trip planned ahead with "route around planned closures": how many it avoids. */
+  plannedAvoided?: number | "impossible";
 }
 
 export interface ElevationProfile {
@@ -434,20 +436,27 @@ interface ExcludedSpot {
   heading_tolerance?: number;
 }
 
-/** A spot in the middle of a scheduled closure, for Valhalla's `exclude_locations`. */
-export function closureSpot(event: Pick<TrafficEvent, "geometry">): ExcludedSpot | undefined {
+/**
+ * Spots along a scheduled closure for Valhalla's `exclude_locations`, in its driving
+ * direction: a quarter, half and three quarters in, since one spot only excludes the road it
+ * snaps to and a closure can run over several.
+ */
+export function closureSpots(event: Pick<TrafficEvent, "geometry">): ExcludedSpot[] {
   if (event.geometry.type === "Point") {
     const [lon, lat] = event.geometry.coordinates;
-    return { lon, lat };
+    return [{ lon, lat }];
   }
   const line = event.geometry.coordinates;
-  const middle = Math.floor((line.length - 1) / 2);
-  const a = line[middle];
-  const b = line[middle + 1];
-  if (!a) return undefined;
-  const [lon, lat] = a;
-  if (!b) return { lon, lat };
-  return { lon, lat, heading: Math.round(bearingDeg(a, b)), heading_tolerance: 45 };
+  if (line.length < 2) return [];
+  const picks = new Set(
+    [0.25, 0.5, 0.75].map((f) => Math.min(line.length - 2, Math.floor((line.length - 1) * f))),
+  );
+  return [...picks].flatMap((i) => {
+    const a = line[i];
+    const b = line[i + 1];
+    if (!a || !b) return [];
+    return [{ lon: a[0], lat: a[1], heading: Math.round(bearingDeg(a, b)), heading_tolerance: 45 }];
+  });
 }
 
 /**
@@ -461,8 +470,9 @@ async function closuresToAvoid(
   time: number,
   when: TransitTime | undefined,
   signal?: AbortSignal,
-): Promise<ExcludedSpot[]> {
+): Promise<{ spots: ExcludedSpot[]; closures: number }> {
   const spots = new Map<string, ExcludedSpot>();
+  const closures = new Set<string>();
   for (let round = 0; round < 3 && spots.size < MAX_EXCLUDED; round++) {
     const data = await request(waypoints, mode, options, false, 0, signal, when, [
       ...spots.values(),
@@ -478,16 +488,18 @@ async function closuresToAvoid(
     ).catch(() => undefined);
     let added = 0;
     for (const f of events?.features ?? []) {
-      if (f.properties.kind !== "closure" || spots.has(String(f.properties.id))) continue;
+      if (f.properties.kind !== "closure" || closures.has(String(f.properties.id))) continue;
       if (!eventOnRoute({ geometry: f.geometry }, shape)) continue;
-      const spot = closureSpot({ geometry: f.geometry });
-      if (!spot) continue;
-      spots.set(String(f.properties.id), spot);
-      added += 1;
+      const found = closureSpots({ geometry: f.geometry });
+      for (const [i, spot] of found.entries()) spots.set(`${f.properties.id}#${i}`, spot);
+      if (found.length) {
+        closures.add(String(f.properties.id));
+        added += 1;
+      }
     }
     if (!added) break;
   }
-  return [...spots.values()].slice(0, MAX_EXCLUDED);
+  return { spots: [...spots.values()].slice(0, MAX_EXCLUDED), closures: closures.size };
 }
 
 export async function fetchRoutes(
@@ -500,12 +512,22 @@ export async function fetchRoutes(
   // today's jams and closures say nothing about a later trip
   const plannedTime = mode === "auto" ? when?.time : undefined;
   const planned = plannedTime !== undefined;
-  const exclude =
+  const avoid =
     plannedTime !== undefined && options.avoidPlanned
       ? await closuresToAvoid(waypoints, mode, options, plannedTime, when, signal)
-      : [];
+      : { spots: [], closures: 0 };
+  const exclude = avoid.spots;
+  // closures that can't be avoided (the only way in): the normal route, and say so
+  let avoidFailed = false;
+  const main = exclude.length
+    ? request(waypoints, mode, options, !planned, 0, signal, when, exclude).catch((err) => {
+        if (!(err instanceof RoutingError) || !err.noRoute) throw err;
+        avoidFailed = true;
+        return request(waypoints, mode, options, !planned, 2, signal, when);
+      })
+    : request(waypoints, mode, options, !planned, 2, signal, when);
   const [live, baseline] = await Promise.all([
-    request(waypoints, mode, options, !planned, exclude.length ? 0 : 2, signal, when, exclude),
+    main,
     mode === "auto" && !planned
       ? request(waypoints, mode, options, false, 0, signal).catch(() => undefined)
       : Promise.resolve(undefined),
@@ -516,8 +538,10 @@ export async function fetchRoutes(
   const costing = costingFor(mode, options);
   const routes = trips.map((trip, i) => toRoute(trip, `r${i}`, costing));
   if (plannedTime !== undefined)
-    for (const route of routes)
+    for (const route of routes) {
       route.departAt = when?.arriveBy ? plannedTime - route.timeS * 1000 : plannedTime;
+      if (options.avoidPlanned) route.plannedAvoided = avoidFailed ? "impossible" : avoid.closures;
+    }
   const first = routes[0];
   if (first && baseline?.trip) {
     // Baseline route may differ; we only compare total times of the best routes.
@@ -567,7 +591,7 @@ async function roadsAlong(encodedShape: string, costing: string, signal?: AbortS
     headers: { "content-type": "application/json" },
     body: JSON.stringify({
       encoded_polyline: encodedShape,
-      shape_match: "edge_walk",
+      shape_match: "walk_or_snap",
       costing,
       filters: { attributes: ["edge.names", "edge.length"], action: "include" },
     }),

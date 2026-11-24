@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { climb, closureSpot, pickVia, valhallaDateTime } from "./valhalla.ts";
+import { climb, closureSpots, pickVia, valhallaDateTime } from "./valhalla.ts";
 
 describe("pickVia", () => {
   it("names the roads that carry most of the route, as refs", () => {
@@ -67,9 +67,9 @@ describe("valhallaDateTime", () => {
   });
 });
 
-describe("closureSpot", () => {
-  it("takes the middle of a closed stretch with its driving direction", () => {
-    const spot = closureSpot({
+describe("closureSpots", () => {
+  it("takes spots along a closed stretch with its driving direction", () => {
+    const spots = closureSpots({
       geometry: {
         type: "LineString",
         coordinates: [
@@ -77,15 +77,29 @@ describe("closureSpot", () => {
           [7.001, 51],
           [7.002, 51],
           [7.003, 51],
+          [7.004, 51],
         ],
       },
     });
-    expect(spot).toMatchObject({ lon: 7.001, lat: 51, heading: 90, heading_tolerance: 45 });
+    expect(spots.map((s) => s.lon)).toEqual([7.001, 7.002, 7.003]);
+    expect(spots.every((s) => s.heading === 90 && s.heading_tolerance === 45)).toBe(true);
   });
   it("uses a point as it is, for both directions", () => {
-    expect(closureSpot({ geometry: { type: "Point", coordinates: [7, 51] } })).toEqual({
-      lon: 7,
-      lat: 51,
-    });
+    expect(closureSpots({ geometry: { type: "Point", coordinates: [7, 51] } })).toEqual([
+      { lon: 7, lat: 51 },
+    ]);
+  });
+  it("handles a two-point line", () => {
+    expect(
+      closureSpots({
+        geometry: {
+          type: "LineString",
+          coordinates: [
+            [7, 51],
+            [7.001, 51],
+          ],
+        },
+      }),
+    ).toHaveLength(1);
   });
 });

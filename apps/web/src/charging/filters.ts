@@ -34,9 +34,29 @@ export function maxPowerKw(tags: Record<string, string>): number {
   return best;
 }
 
+/** Whether a station's tags say anything about this filter at all. */
+export function hasChargerData(tags: Record<string, string> | undefined, filter: ChargerFilter) {
+  if (!tags) return false;
+  if (filter === "fast") return maxPowerKw(tags) > 0 || isDcPlug(tags);
+  return PLUG_TAGS[filter].some((key) => tags[key] !== undefined);
+}
+
+function isDcPlug(tags: Record<string, string>): boolean {
+  return hasSocket(tags["socket:type2_combo"]) || hasSocket(tags["socket:chademo"]);
+}
+
 /**
- * Any of the chosen plugs, and at least fast-charging power if asked for. Stations that don't
- * state their plugs or power are hidden while such a filter is on.
+ * Fast: at least 50 kW where the power is tagged; without a power tag, a DC plug (CCS,
+ * CHAdeMO) counts as fast. Few stations in OSM state their power.
+ */
+export function isFastCharger(tags: Record<string, string>): boolean {
+  const kw = maxPowerKw(tags);
+  return kw > 0 ? kw >= FAST_CHARGING_KW : isDcPlug(tags);
+}
+
+/**
+ * Any of the chosen plugs, and fast charging if asked for. Stations that don't state their
+ * plugs or power are hidden while such a filter is on.
  */
 export function matchesCharger(
   tags: Record<string, string> | undefined,
@@ -44,7 +64,7 @@ export function matchesCharger(
 ): boolean {
   if (!filters.size) return true;
   if (!tags) return false;
-  if (filters.has("fast") && maxPowerKw(tags) < FAST_CHARGING_KW) return false;
+  if (filters.has("fast") && !isFastCharger(tags)) return false;
   const plugs = (["type2", "ccs", "chademo"] as const).filter((p) => filters.has(p));
   return !plugs.length || plugs.some((p) => PLUG_TAGS[p].some((key) => hasSocket(tags[key])));
 }

@@ -149,6 +149,44 @@ export const initialState: AppState = {
   trafficVisible: true,
 };
 
+const TRACK_KEY = "owm:track";
+
+/** A followed GPX track survives a reload of the tab (it's too long for the URL). */
+export function restoredTrack(): LngLat[] | undefined {
+  try {
+    const raw = JSON.parse(sessionStorage.getItem(TRACK_KEY) ?? "null") as unknown;
+    if (!Array.isArray(raw) || raw.length < 2) return undefined;
+    const ok = raw.every(
+      (p) => Array.isArray(p) && p.length === 2 && p.every((n) => typeof n === "number"),
+    );
+    return ok ? (raw as LngLat[]) : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+export function rememberTrack(track: LngLat[] | undefined): void {
+  try {
+    if (track) sessionStorage.setItem(TRACK_KEY, JSON.stringify(track));
+    else sessionStorage.removeItem(TRACK_KEY);
+  } catch {
+    // storage blocked: the track lasts until the next reload
+  }
+}
+
+/** True for a round trip: back at the start, with stops in between. */
+export function isLoop(waypoints: Array<Place | null>): boolean {
+  const first = waypoints[0];
+  const last = waypoints[waypoints.length - 1];
+  return (
+    waypoints.length >= 4 &&
+    !!first &&
+    !!last &&
+    first.lngLat[0] === last.lngLat[0] &&
+    first.lngLat[1] === last.lngLat[1]
+  );
+}
+
 /** The GPX track, as long as the trip still runs between its two ends. */
 export function activeTrack(state: AppState): LngLat[] | undefined {
   const { track, waypoints } = state;

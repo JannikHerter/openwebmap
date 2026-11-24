@@ -12,13 +12,18 @@ const MAX_SHELL_ENTRIES = 150;
 
 const rangeKey = (url, range) => `${url}?owm-range=${encodeURIComponent(range)}`;
 
+/** The page and the bundle files it references (on a first visit they load before we run). */
+async function cacheShell() {
+  const cache = await caches.open(SHELL_CACHE);
+  await cache.addAll(SHELL);
+  const page = await cache.match("/");
+  const html = page ? await page.text() : "";
+  const assets = [...new Set(html.match(/\/assets\/[\w.-]+/g) ?? [])];
+  await Promise.all(assets.map((url) => cache.add(url).catch(() => {})));
+}
+
 self.addEventListener("install", (event) => {
-  event.waitUntil(
-    caches
-      .open(SHELL_CACHE)
-      .then((cache) => cache.addAll(SHELL))
-      .then(() => self.skipWaiting()),
-  );
+  event.waitUntil(cacheShell().then(() => self.skipWaiting()));
 });
 
 self.addEventListener("activate", (event) => {

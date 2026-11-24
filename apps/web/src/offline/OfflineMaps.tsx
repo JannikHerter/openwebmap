@@ -1,10 +1,11 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState, useSyncExternalStore } from "react";
 import { formatDistance } from "../lib/format.ts";
 import { t } from "../lib/i18n.ts";
 import { useStored } from "../lib/storage.ts";
 import { useMap } from "../map/MapView.tsx";
 import { reverseGeocode } from "../search/photon.ts";
 import { Icon } from "../ui/Icon.tsx";
+import { cancelDownload, currentDownload, startDownload, subscribeDownload } from "./downloads.ts";
 import {
   type AreaPlan,
   areasKey,
@@ -13,7 +14,6 @@ import {
   estimateBytes,
   type OfflineArea,
   planArea,
-  saveArea,
 } from "./offline.ts";
 
 function formatBytes(bytes: number): string {
@@ -31,9 +31,9 @@ export function OfflineMaps() {
   const map = useMap();
   const [areas] = useStored<OfflineArea[]>(areasKey, []);
   const [view, setView] = useState<{ bbox: Bbox; plan: AreaPlan }>();
-  const [progress, setProgress] = useState<{ done: number; total: number }>();
-  const [failed, setFailed] = useState(false);
-  const download = useRef<AbortController | undefined>(undefined);
+  const download = useSyncExternalStore(subscribeDownload, currentDownload);
+  const progress = download && !download.failed ? download : undefined;
+  const failed = download?.failed === true;
 
   useEffect(() => {
     if (!map) return;
@@ -49,38 +49,18 @@ export function OfflineMaps() {
     };
   }, [map]);
 
-  useEffect(() => () => download.current?.abort(), []);
-
   if (!("caches" in window) || !("serviceWorker" in navigator)) return null;
 
   const save = async () => {
     if (!view) return;
-    const controller = new AbortController();
-    download.current = controller;
-    setFailed(false);
-    setProgress({ done: 0, total: view.plan.tiles });
-    try {
-      // storage quota: ask the browser not to evict saved maps first
-      await navigator.storage?.persist?.().catch(() => false);
-      const center: [number, number] = [
-        (view.bbox[0] + view.bbox[2]) / 2,
-        (view.bbox[1] + view.bbox[3]) / 2,
-      ];
-      const place = await reverseGeocode(center).catch(() => undefined);
-      const name =
-        place?.address || place?.name || `${center[1].toFixed(3)}, ${center[0].toFixed(3)}`;
-      await saveArea(
-        name,
-        view.bbox,
-        view.plan,
-        (done, total) => setProgress({ done, total }),
-        controller.signal,
-      );
-    } catch (error) {
-      if ((error as Error).name !== "AbortError") setFailed(true);
-    } finally {
-      setProgress(undefined);
-    }
+    const center: [number, number] = [
+      (view.bbox[0] + view.bbox[2]) / 2,
+      (view.bbox[1] + view.bbox[3]) / 2,
+    ];
+    const place = await reverseGeocode(center).catch(() => undefined);
+    const name =
+      place?.address || place?.name || `${center[1].toFixed(3)}, ${center[0].toFixed(3)}`;
+    await startDownload(name, view.bbox, view.plan);
   };
 
   return (
@@ -93,7 +73,7 @@ export function OfflineMaps() {
           <span className="muted">
             {progress.done} / {progress.total}
           </span>
-          <button type="button" className="link-button" onClick={() => download.current?.abort()}>
+          <button type="button" className="link-button" onClick={cancelDownload}>
             {t("cancel")}
           </button>
         </div>

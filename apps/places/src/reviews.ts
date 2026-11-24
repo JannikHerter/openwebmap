@@ -13,6 +13,8 @@ const MAX_CACHED = 2000;
 
 export interface ReviewQuery {
   name: string;
+  /** The OSM `name` when the shown name is a translation ("Cologne Cathedral" / "Kölner Dom"). */
+  altName?: string;
   lat: number;
   lon: number;
   /** "node/123", "way/45" */
@@ -78,8 +80,27 @@ export function selectReviews(
   return result;
 }
 
+/** Mangrove is a small community service: a few requests at a time from us. */
+const PARALLEL = 3;
+const MAX_WAITING = 20;
+
 export class Reviews {
   private readonly cache = new Map<string, { at: number; value: ReviewsResponse }>();
+  private active = 0;
+  private readonly waiting: Array<() => void> = [];
+
+  private async limited<T>(run: () => Promise<T>): Promise<T> {
+    if (this.active >= PARALLEL && this.waiting.length >= MAX_WAITING)
+      throw new Error("reviews: too many requests");
+    while (this.active >= PARALLEL) await new Promise<void>((r) => this.waiting.push(r));
+    this.active += 1;
+    try {
+      return await run();
+    } finally {
+      this.active -= 1;
+      this.waiting.shift()?.();
+    }
+  }
   private readonly fetchJson: (url: string) => Promise<unknown>;
 
   constructor(userAgent: string, fetchJson?: (url: string) => Promise<unknown>) {
@@ -96,13 +117,31 @@ export class Reviews {
   }
 
   async forPlace(q: ReviewQuery): Promise<ReviewsResponse> {
-    const key = `${q.name}|${q.lat.toFixed(4)}|${q.lon.toFixed(4)}|${q.osm ?? ""}`;
+    const key = `${q.name}|${q.altName ?? ""}|${q.lat.toFixed(4)}|${q.lon.toFixed(4)}|${q.osm ?? ""}`;
     const hit = this.cache.get(key);
     if (hit && Date.now() - hit.at < TTL_MS) return hit.value;
-    const json = (await this.fetchJson(
-      `${MANGROVE_API}/reviews?q=${encodeURIComponent(q.name)}&limit=100`,
-    )) as { reviews?: MangroveReview[] };
-    const value = selectReviews(json, q);
+    const names = [...new Set([q.name, q.altName].filter((n): n is string => !!n))];
+    const found = await Promise.all(
+      names.map((name) =>
+        this.limited(
+          () =>
+            this.fetchJson(
+              `${MANGROVE_API}/reviews?q=${encodeURIComponent(name)}&limit=100`,
+            ) as Promise<{ reviews?: MangroveReview[] }>,
+        ),
+      ),
+    );
+    // the same review can match both names
+    const seen = new Set<string>();
+    const reviews = found
+      .flatMap((json) => json.reviews ?? [])
+      .filter((r) => {
+        const id = JSON.stringify(r.payload ?? {});
+        if (seen.has(id)) return false;
+        seen.add(id);
+        return true;
+      });
+    const value = selectReviews({ reviews }, q);
     if (this.cache.size >= MAX_CACHED) {
       const oldest = this.cache.keys().next().value;
       if (oldest !== undefined) this.cache.delete(oldest);

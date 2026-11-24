@@ -23,6 +23,9 @@ const unb64 = (text: string): Uint8Array<ArrayBuffer> => {
   );
 };
 
+/** Far more than 1000 saved places need; a crafted link can't exhaust the tab's memory. */
+const MAX_UNPACKED = 2_000_000;
+
 async function pipe(
   bytes: Uint8Array<ArrayBuffer>,
   stream: CompressionStream | DecompressionStream,
@@ -46,7 +49,28 @@ export async function transferLink(
 export async function readTransfer(value: string): Promise<Place[]> {
   if (!/^[A-Za-z0-9_-]{8,2000000}$/.test(value)) return [];
   try {
-    const json = await pipe(unb64(value), new DecompressionStream("deflate-raw"));
+    const reader = new Blob([unb64(value)])
+      .stream()
+      .pipeThrough(new DecompressionStream("deflate-raw"))
+      .getReader();
+    const parts: Uint8Array[] = [];
+    let size = 0;
+    for (;;) {
+      const { done, value: chunk } = await reader.read();
+      if (done) break;
+      size += chunk.byteLength;
+      if (size > MAX_UNPACKED) {
+        await reader.cancel();
+        return [];
+      }
+      parts.push(chunk);
+    }
+    const json = new Uint8Array(size);
+    let offset = 0;
+    for (const part of parts) {
+      json.set(part, offset);
+      offset += part.byteLength;
+    }
     return parsePlaces(new TextDecoder().decode(json));
   } catch {
     return [];

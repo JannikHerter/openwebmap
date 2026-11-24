@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   frameId,
+  frameInWindow,
   frameTime,
   parseRadarEnd,
   RadarService,
@@ -17,18 +18,34 @@ describe("radar frames", () => {
     expect(parseRadarEnd("<Layer/>")).toBeUndefined();
   });
 
-  it("covers the last hour and the two-hour forecast every 15 minutes", () => {
+  it("covers the last hour and the two-hour forecast on fixed quarter hours", () => {
     const r = radarFrames(Date.parse("2026-11-24T17:15:00.000Z"));
     expect(r.now).toBe("202611241515");
     expect(r.frames[0]?.time).toBe("2026-11-24T14:15:00.000Z");
     expect(r.frames.at(-1)?.time).toBe("2026-11-24T17:15:00.000Z");
     expect(r.frames).toHaveLength(13);
-    expect(
-      r.frames
-        .filter((f) => !f.forecast)
-        .map((f) => f.id)
-        .at(-1),
-    ).toBe(r.now);
+  });
+
+  it("keeps frame ids when the product moves on by 5 minutes", () => {
+    const a = radarFrames(Date.parse("2026-11-24T17:15:00.000Z"));
+    const b = radarFrames(Date.parse("2026-11-24T17:20:00.000Z"));
+    const ids = (r: typeof a) => r.frames.filter((f) => f.id !== r.now).map((f) => f.id);
+    expect(ids(b).filter((id) => ids(a).includes(id)).length).toBeGreaterThanOrEqual(11);
+    // the latest measurement is always there
+    expect(b.now).toBe("202611241520");
+    expect(b.frames.some((f) => f.id === "202611241520" && !f.forecast)).toBe(true);
+  });
+
+  it("accepts any 5-minute time in the window, nothing else", () => {
+    const end = Date.parse("2026-11-24T17:20:00.000Z");
+    expect(frameInWindow("202611241515", end)).toEqual({
+      time: "2026-11-24T15:15:00.000Z",
+      forecast: false,
+    });
+    expect(frameInWindow("202611241605", end)?.forecast).toBe(true);
+    expect(frameInWindow("202611241517", end)).toBeUndefined();
+    expect(frameInWindow("202611231500", end)).toBeUndefined();
+    expect(frameInWindow("202611241730", end)).toBeUndefined();
   });
 
   it("frame ids round-trip", () => {

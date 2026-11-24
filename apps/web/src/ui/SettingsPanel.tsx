@@ -67,10 +67,11 @@ function DataSettings() {
           onClick={() => {
             void transferLink(saved).then((link) => {
               if (link.length <= MAX_QR_LENGTH) setTransfer(link);
-              else {
-                void navigator.clipboard?.writeText(link);
-                setMessage(t("transferCopied"));
-              }
+              else
+                navigator.clipboard
+                  ?.writeText(link)
+                  .then(() => setMessage(t("transferCopied")))
+                  .catch(() => setMessage(t("transferTooLong")));
             });
           }}
         >

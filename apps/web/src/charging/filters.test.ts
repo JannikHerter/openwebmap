@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { type ChargerFilter, matchesCharger, maxPowerKw } from "./filters.ts";
+import { type ChargerFilter, hasChargerData, matchesCharger, maxPowerKw } from "./filters.ts";
 
 const on = (...f: ChargerFilter[]) => new Set(f);
 
@@ -34,6 +34,17 @@ describe("matchesCharger", () => {
   it("combines plug and fast charging", () => {
     expect(matchesCharger(dc, on("ccs", "fast"))).toBe(true);
     expect(matchesCharger(ac, on("type2", "fast"))).toBe(false);
+  });
+  it("counts a DC plug without a power tag as fast, a tagged slow one not", () => {
+    expect(matchesCharger({ "socket:type2_combo": "2" }, on("fast"))).toBe(true);
+    expect(
+      matchesCharger({ "socket:type2_combo": "1", "charging_station:output": "24 kW" }, on("fast")),
+    ).toBe(false);
+  });
+  it("knows which filters the data can answer", () => {
+    expect(hasChargerData({ "socket:type2": "2" }, "type2")).toBe(true);
+    expect(hasChargerData({ "socket:type2": "2" }, "chademo")).toBe(false);
+    expect(hasChargerData({ "socket:type2": "2" }, "fast")).toBe(false);
   });
   it("hides stations without data while a filter is on", () => {
     expect(matchesCharger({}, on("fast"))).toBe(false);

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { LiveShares } from "../src/live.ts";
 import { NoteLimiter } from "../src/notes.ts";
-import { createApp } from "../src/server.ts";
+import { clientKey, createApp } from "../src/server.ts";
 
 const blob = { iv: "A".repeat(16), data: "B".repeat(40) };
 
@@ -93,5 +93,30 @@ describe("/v1/live", () => {
     expect((await create()).status).toBe(201);
     expect((await create()).status).toBe(201);
     expect((await create()).status).toBe(429);
+  });
+});
+
+describe("clientKey", () => {
+  it("keeps IPv4 addresses and groups IPv6 by /64", () => {
+    expect(clientKey("203.0.113.9, 10.0.0.1")).toBe("203.0.113.9");
+    expect(clientKey("2001:db8:aa:bb:1:2:3:4")).toBe("2001:db8:aa:bb::/64");
+    expect(clientKey("2001:db8:aa:bb::9")).toBe(clientKey("2001:db8:aa:bb:ffff::1"));
+    expect(clientKey("2001:db8::1")).toBe("2001:db8:0:0::/64");
+    expect(clientKey(undefined)).toBe("unknown");
+  });
+});
+
+describe("unused shares", () => {
+  it("are dropped when they never sent a position", () => {
+    let now = 0;
+    const live = new LiveShares(() => now);
+    const unused = live.create(240);
+    const used = live.create(240);
+    if (!unused.ok || !used.ok) throw new Error("create failed");
+    expect(live.update(used.value.id, used.value.token, blob).ok).toBe(true);
+    now += 4 * 60_000;
+    live.sweep();
+    expect(live.get(unused.value.id)).toBeUndefined();
+    expect(live.get(used.value.id)).toBeDefined();
   });
 });

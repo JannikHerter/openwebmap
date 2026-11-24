@@ -1,4 +1,4 @@
-import { createHash } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 
 /**
  * "Report a problem" → an anonymous OpenStreetMap note, sent by this service so the user's
@@ -39,6 +39,8 @@ export class NoteLimiter {
   private todayCount = 0;
   private readonly perHour: number;
   private readonly perDay: number;
+  /** Random per process: the hashes can't be turned back into addresses by trying them all. */
+  private readonly salt = randomBytes(16).toString("hex");
 
   constructor(perHour = 5, perDay = 300) {
     this.perHour = perHour;
@@ -55,7 +57,10 @@ export class NoteLimiter {
     }
     if (this.todayCount >= this.perDay) return false;
     // never keep IPs: only a short hash for the hour window
-    const key = createHash("sha256").update(`${day}:${clientIp}`).digest("hex").slice(0, 16);
+    const key = createHash("sha256")
+      .update(`${this.salt}:${day}:${clientIp}`)
+      .digest("hex")
+      .slice(0, 16);
     const recent = (this.perClient.get(key) ?? []).filter((t) => now - t < 3_600_000);
     if (recent.length >= this.perHour) return false;
     recent.push(now);

@@ -47,7 +47,7 @@ export function TransferImport() {
       onClose={() => setPlaces([])}
     >
       <h2>{t("transferTitle")}</h2>
-      <p>{t("transferAsk", { n: places.length })}</p>
+      <p>{places.length === 1 ? t("transferAskOne") : t("transferAsk", { n: places.length })}</p>
       <ul className="transfer-list">
         {places.slice(0, 5).map((p) => (
           <li key={p.id}>{p.name}</li>

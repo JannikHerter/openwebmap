@@ -23,7 +23,16 @@ function QrCode({ text }: { text: string }) {
 }
 
 /** "Send to phone": the link as a QR code to scan (nothing goes through a server). */
-export function QrDialog({ url, onClose }: { url: string; onClose: () => void }) {
+export function QrDialog({
+  url,
+  note,
+  onClose,
+}: {
+  url: string;
+  /** Replaces the default "nothing goes through a server" note. */
+  note?: string;
+  onClose: () => void;
+}) {
   const ref = useRef<HTMLDialogElement>(null);
   useEffect(() => {
     const dialog = ref.current;
@@ -44,7 +53,7 @@ export function QrDialog({ url, onClose }: { url: string; onClose: () => void })
     >
       <h2>{t("sendToPhone")}</h2>
       <QrCode text={url} />
-      <p className="dialog-note">{t("sendToPhoneHint")}</p>
+      <p className="dialog-note">{note ?? t("sendToPhoneHint")}</p>
       <button type="button" className="action" onClick={() => ref.current?.close()}>
         {t("close")}
       </button>

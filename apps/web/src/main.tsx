@@ -3,7 +3,14 @@ import { createRoot } from "react-dom/client";
 import { App } from "./App.tsx";
 import { language } from "./lib/i18n.ts";
 import { stateFromUrl } from "./lib/url.ts";
-import { AppStateProvider } from "./state.tsx";
+import { type AppState, AppStateProvider, restoredTrack } from "./state.tsx";
+
+/** A GPX track this tab followed before a reload (used only if the trip still matches it). */
+function withTrack(state: AppState): AppState {
+  const track = restoredTrack();
+  return track ? { ...state, track } : state;
+}
+
 import "./styles.css";
 
 document.documentElement.lang = language;
@@ -21,7 +28,7 @@ if (import.meta.env.PROD && "serviceWorker" in navigator) {
 
 createRoot(root).render(
   <StrictMode>
-    <AppStateProvider initial={stateFromUrl(window.location.search)}>
+    <AppStateProvider initial={withTrack(stateFromUrl(window.location.search))}>
       <App />
     </AppStateProvider>
   </StrictMode>,

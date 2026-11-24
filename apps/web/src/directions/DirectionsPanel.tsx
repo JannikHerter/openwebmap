@@ -6,7 +6,7 @@ import { type MessageKey, t } from "../lib/i18n.ts";
 import { useStored } from "../lib/storage.ts";
 import { PlaceInput } from "../search/PlaceInput.tsx";
 import type { Place } from "../search/photon.ts";
-import { type TransitTime, useAppState, useDispatch } from "../state.tsx";
+import { activeTrack, type TransitTime, useAppState, useDispatch } from "../state.tsx";
 import { useRouteIncidents } from "../traffic/useRouteIncidents.ts";
 import { planTransit } from "../transit/motis.ts";
 import { TransitResults, TransitTimeForm } from "../transit/TransitPanel.tsx";
@@ -255,7 +255,15 @@ function useModeDurations(
 }
 
 /** For a trip planned ahead: no live traffic, but the roadworks scheduled for that time. */
-function PlannedWorks({ events, options }: { events: TrafficEvent[]; options: RouteOptions }) {
+function PlannedWorks({
+  events,
+  options,
+  avoided,
+}: {
+  events: TrafficEvent[];
+  options: RouteOptions;
+  avoided: Route["plannedAvoided"];
+}) {
   const dispatch = useDispatch();
   const closures = events.some((e) => e.kind === "closure");
   return (
@@ -272,6 +280,13 @@ function PlannedWorks({ events, options }: { events: TrafficEvent[]; options: Ro
           />
           {t("avoidPlanned")}
         </label>
+      ) : null}
+      {avoided === "impossible" ? (
+        <p className="status error">{t("avoidPlannedImpossible")}</p>
+      ) : typeof avoided === "number" && avoided > 0 ? (
+        <p className="traffic-summary ok">
+          {avoided === 1 ? t("avoidPlannedOne") : t("avoidPlannedN", { n: avoided })}
+        </p>
       ) : null}
       {events.length ? (
         <details className="route-incidents planned-works">
@@ -302,15 +317,23 @@ function PlannedWorks({ events, options }: { events: TrafficEvent[]; options: Ro
 }
 
 export function DirectionsPanel() {
+  const state = useAppState();
   const { waypoints, mode, options, routes, selectedRoute, routeStatus, picking, transitTime } =
-    useAppState();
+    state;
+  const following = mode !== "transit" && activeTrack(state) !== undefined;
   const dispatch = useDispatch();
   const [saved] = useStored<Place[]>("saved", []);
   const [recent] = useStored<Place[]>("recent", []);
   const suggestions = useMemo(() => [...saved, ...recent].slice(0, 6), [saved, recent]);
   const route = routes[selectedRoute];
   const { onRoute: incidents, avoided, planned } = useRouteIncidents(route);
-  const modeTimes = useModeDurations(waypoints, options, transitTime);
+  const durations = useModeDurations(waypoints, options, transitTime);
+  // along a GPX track the other modes' times would be for the direct route
+  const modeTimes: Partial<Record<TravelMode, number>> = following
+    ? routes[0]
+      ? { [mode]: routes[0].timeS }
+      : {}
+    : durations;
   const arrival = route ? new Date((route.departAt ?? Date.now()) + route.timeS * 1000) : undefined;
 
   return (
@@ -519,7 +542,7 @@ export function DirectionsPanel() {
             </details>
           ) : null}
           {route.departAt !== undefined ? (
-            <PlannedWorks events={planned} options={options} />
+            <PlannedWorks events={planned} options={options} avoided={route.plannedAvoided} />
           ) : null}
           <ElevationChart route={route} />
           <RoadBreakdownChart route={route} />

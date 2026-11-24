@@ -173,11 +173,18 @@ export function parsePlaces(text: string): Place[] {
   return places.slice(0, 1000);
 }
 
-/** Adds imported places to the saved ones, skipping duplicates (same id). */
-/** Points of the tracks and routes in a GPX file, in order. */
+/**
+ * Points of the track in a GPX file, in order; a route (`rtept`) only if there is no track,
+ * since files often carry both for the same way.
+ */
 export function parseTrack(text: string): LngLat[] {
+  const track = pointsOf(text, "trkpt");
+  return track.length >= 2 ? track : pointsOf(text, "rtept");
+}
+
+function pointsOf(text: string, tag: "trkpt" | "rtept"): LngLat[] {
   const points: LngLat[] = [];
-  for (const m of text.matchAll(/<(?:trkpt|rtept)\b([^>]*)>?/gi)) {
+  for (const m of text.matchAll(new RegExp(`<${tag}\\b([^>]*)>?`, "gi"))) {
     const attrs = m[1] ?? "";
     const lat = Number(/\blat\s*=\s*["']([^"']+)["']/i.exec(attrs)?.[1]);
     const lon = Number(/\blon\s*=\s*["']([^"']+)["']/i.exec(attrs)?.[1]);
@@ -186,6 +193,7 @@ export function parseTrack(text: string): LngLat[] {
   return points;
 }
 
+/** Adds imported places to the saved ones, skipping duplicates (same id). */
 export function mergePlaces(saved: Place[], imported: Place[]): Place[] {
   const ids = new Set(saved.map((p) => p.id));
   const added = imported.filter((p) => {

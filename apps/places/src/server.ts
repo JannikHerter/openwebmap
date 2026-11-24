@@ -31,6 +31,25 @@ export interface ImageryDeps {
   tiles: Pick<TileCache, "get">;
 }
 
+/**
+ * The client for rate limits: the first X-Forwarded-For entry (set by our gateway). IPv6
+ * clients get a whole /64, so one host can't dodge the limit by rotating addresses.
+ */
+export function clientKey(forwardedFor: string | undefined): string {
+  const ip = (forwardedFor ?? "").split(",")[0]?.trim() || "unknown";
+  if (!ip.includes(":")) return ip;
+  const [head = "", tail = ""] = ip.split("::");
+  const left = head ? head.split(":") : [];
+  const right = tail ? tail.split(":") : [];
+  const groups = ip.includes("::")
+    ? [...left, ...Array(Math.max(0, 8 - left.length - right.length)).fill("0"), ...right]
+    : left;
+  return `${groups
+    .slice(0, 4)
+    .map((g) => g.toLowerCase().replace(/^0+(?=.)/, ""))
+    .join(":")}::/64`;
+}
+
 export function createApp(
   deps: MediaDeps & {
     images: ImageCache;
@@ -117,9 +136,8 @@ export function createApp(
     if (!deps.notes) return c.json({ error: "notes disabled" }, 503);
     const input = validateNote(await c.req.json().catch(() => undefined));
     if (typeof input === "string") return c.json({ error: input }, 400);
-    // behind the gateway: the client is the first X-Forwarded-For entry
-    const ip = (c.req.header("x-forwarded-for") ?? "").split(",")[0]?.trim() || "unknown";
-    if (!deps.notes.limiter.take(ip)) return c.json({ error: "too many notes, try later" }, 429);
+    if (!deps.notes.limiter.take(clientKey(c.req.header("x-forwarded-for"))))
+      return c.json({ error: "too many notes, try later" }, 429);
     try {
       const id = await createOsmNote(deps.notes.osmApi, input, deps.userAgent, deps.notes.fetch);
       // the dev API host serves its website too
@@ -141,6 +159,7 @@ export function createApp(
     const lat = num(c.req.query("lat"));
     const lon = num(c.req.query("lon"));
     const osm = c.req.query("osm");
+    const alt = (c.req.query("alt") ?? "").trim().slice(0, 120);
     if (
       !name ||
       lat === undefined ||
@@ -154,6 +173,7 @@ export function createApp(
         name,
         lat,
         lon,
+        ...(alt && alt !== name ? { altName: alt } : {}),
         ...(osm && /^(node|way|relation)\/\d+$/.test(osm) ? { osm } : {}),
       });
       c.header("cache-control", "public, max-age=1800");
@@ -168,10 +188,12 @@ export function createApp(
   if (live) {
     const bearer = (header: string | undefined) => /^Bearer (\S{20,80})$/.exec(header ?? "")?.[1];
     app.post("/v1/live", async (c) => {
-      const ip = (c.req.header("x-forwarded-for") ?? "").split(",")[0]?.trim() || "unknown";
       const body = (await c.req.json().catch(() => ({}))) as { minutes?: unknown };
-      if (!live.limiter.take(ip)) return c.json({ error: "too many shares, try later" }, 429);
-      const created = live.shares.create(Number(body.minutes));
+      const minutes = Number(body.minutes);
+      if (!live.shares.validDuration(minutes)) return c.json({ error: "unknown duration" }, 400);
+      if (!live.limiter.take(clientKey(c.req.header("x-forwarded-for"))))
+        return c.json({ error: "too many shares, try later" }, 429);
+      const created = live.shares.create(minutes);
       if (!created.ok) return c.json({ error: "cannot start sharing" }, created.status);
       return c.json(created.value, 201);
     });

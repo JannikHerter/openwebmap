@@ -25,7 +25,7 @@ test("navigation keeps the speed limit when the exact route match fails", async 
   await page.route("**/api/route/trace_attributes", async (route) => {
     const body = JSON.parse(route.request().postData() ?? "{}") as { shape_match?: string };
     matches.push(body.shape_match ?? "");
-    if (body.shape_match === "edge_walk")
+    if (body.shape_match === "walk_or_snap")
       return route.fulfill({
         status: 400,
         json: { error_code: 443, error: "Exact route match algorithm failed to find path" },
@@ -721,7 +721,7 @@ test("saved places move to another device with a link", async ({ page, browser }
   try {
     await other.goto(link.replace(/^https?:\/\/[^/]+/, ""));
     const ask = other.getByRole("dialog", { name: "Places from another device" });
-    await expect(ask).toContainText("Add 1 places");
+    await expect(ask).toContainText("Add 1 place to your saved places");
     await ask.getByRole("button", { name: "Add" }).click();
     await expect
       .poll(() => other.evaluate(() => localStorage.getItem("owm:saved") ?? ""))

@@ -11,10 +11,13 @@ const MAX_SHARES = 5000;
 const IV = /^[A-Za-z0-9_-]{16}$/;
 const DATA = /^[A-Za-z0-9_-]{16,1400}$/;
 const MIN_UPDATE_GAP_MS = 2500;
+/** A share that hasn't sent its first position by then was abandoned. */
+const UNUSED_AFTER_MS = 3 * 60_000;
 
 interface Share {
   tokenHash: Buffer;
   expiresAt: number;
+  createdAt: number;
   updatedAt?: number;
   iv?: string;
   data?: string;
@@ -41,15 +44,19 @@ export class LiveShares {
     this.now = now;
   }
 
+  validDuration(minutes: number): boolean {
+    return (LIVE_DURATIONS_MIN as readonly number[]).includes(minutes);
+  }
+
   create(minutes: number): LiveResult<{ id: string; token: string; expiresAt: string }> {
-    if (!(LIVE_DURATIONS_MIN as readonly number[]).includes(minutes))
-      return { ok: false, status: 400 };
+    if (!this.validDuration(minutes)) return { ok: false, status: 400 };
     this.sweep();
     if (this.shares.size >= MAX_SHARES) return { ok: false, status: 503 };
     const id = randomBytes(12).toString("base64url");
     const token = randomBytes(24).toString("base64url");
-    const expiresAt = this.now() + minutes * 60_000;
-    this.shares.set(id, { tokenHash: hash(token), expiresAt });
+    const now = this.now();
+    const expiresAt = now + minutes * 60_000;
+    this.shares.set(id, { tokenHash: hash(token), expiresAt, createdAt: now });
     return { ok: true, value: { id, token, expiresAt: new Date(expiresAt).toISOString() } };
   }
 
@@ -95,8 +102,12 @@ export class LiveShares {
     return { ok: true, value: null };
   }
 
+  /** Expired shares, and shares that never sent a position (they only take up room). */
   sweep(): void {
     const now = this.now();
-    for (const [id, share] of this.shares) if (share.expiresAt <= now) this.shares.delete(id);
+    for (const [id, share] of this.shares) {
+      const unused = share.updatedAt === undefined && now - share.createdAt > UNUSED_AFTER_MS;
+      if (share.expiresAt <= now || unused) this.shares.delete(id);
+    }
   }
 }

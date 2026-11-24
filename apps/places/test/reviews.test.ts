@@ -78,3 +78,24 @@ describe("GET /v1/reviews", () => {
     expect(((await res.json()) as { count: number }).count).toBe(1);
   });
 });
+
+describe("Reviews with a translated name", () => {
+  it("also searches the OSM name and merges the results", async () => {
+    const urls: string[] = [];
+    const { Reviews } = await import("../src/reviews.ts");
+    const reviews = new Reviews("test", async (url) => {
+      urls.push(url);
+      return url.includes("K%C3%B6lner")
+        ? { reviews: [review("geo:50.9413,6.9583?q=K%C3%B6lner%20Dom")] }
+        : { reviews: [] };
+    });
+    const r = await reviews.forPlace({
+      name: "Cologne Cathedral",
+      altName: "Kölner Dom",
+      lat: 50.9413,
+      lon: 6.9583,
+    });
+    expect(urls).toHaveLength(2);
+    expect(r.count).toBe(1);
+  });
+});

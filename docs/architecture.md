@@ -13,7 +13,7 @@ traffic pipeline.
                     │  /api/search  ──► Photon        (geocoding, OpenSearch embedded)                    │
                     │  /api/route   ──► Valhalla      (routing, map matching)                             │
                     │  /api/traffic ──► traffic svc   (apps/traffic)                                      │
-                    │  /api/places  ──► places svc    (photos, descriptions, aerial imagery, EV, weather) │
+                    │  /api/places  ──► places svc    (media, reviews, imagery, radar, EV, air, live)     │
                     │  /api/transit ──► MOTIS 2       (public transport: itineraries, departures)        │
                     └───────────────────────────────────────────────────────────────────────────────────┘
                                                          ▲            │ writes live speeds (pwrite)
@@ -44,6 +44,20 @@ traffic pipeline.
 - **Navigation** (`src/nav`) snaps GPS fixes to the route, announces maneuvers with the Web
   Speech API (Valhalla provides the verbal instructions), reroutes after 3 off-route fixes,
   and keeps the screen awake with the Wake Lock API.
+- **Trip tools** (`src/trip`): round trips (three generated stops on a circle), a meeting
+  point (Photon candidates around the middle, ranked with one `sources_to_targets` matrix)
+  and following a GPX track (`trace_route`). Trips planned ahead list and optionally avoid
+  scheduled closures (`/v1/events?at=`, Valhalla `exclude_locations`).
+- **Offline** (`public/sw.js`, `src/offline`): a service worker keeps the app shell and
+  answers basemap range requests from areas saved in the Cache API (one cache per area; a
+  range is stored as a 200 under a URL containing it). Live data is never cached.
+- **Live location** (`src/live`): positions are AES-GCM-encrypted in the browser; the key
+  only travels in the link's fragment, the places service relays ciphertext (ADR 0009).
+  Saved places move between devices in a link fragment, without a server.
+- **Rendering on the CPU** (`src/map/renderer.ts`): when WebGL runs in software, or with
+  "Map detail: light", the style skips polygon antialiasing, small land use below zoom 11,
+  extruded buildings and high-DPI. `pnpm --filter @openwebmap/web perf` measures frame
+  times in a real Firefox-engine browser.
 
 ### Traffic service (`apps/traffic`)
 
@@ -90,8 +104,10 @@ that place details need no second lookup.
 - **Terrain**: a Mapterhorn PMTiles extract (`data/tiles/terrain.pmtiles`, z0–12, 1.5 GB):
   hillshade, 3D relief while tilted, and contour lines computed in the browser
   (maplibre-contour, lazy-loaded). See `data-sources/terrain.md`.
+- **Rain radar**: the DWD composite with its two-hour nowcast, proxied and cached by the
+  places service (`/v1/radar/…`, `data-sources/weather.md`), with a time slider.
 - The layer choice is kept in `localStorage`; the style is rebuilt from one options object
-  (`map/style.ts`), and our overlays (traffic, routes) are carried over.
+  (`map/style.ts`), and our overlays (traffic, routes, radar) are carried over.
 
 ### Basemap: Protomaps PMTiles
 

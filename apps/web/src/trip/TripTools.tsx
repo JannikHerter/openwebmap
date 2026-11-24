@@ -1,11 +1,13 @@
+import * as maplibregl from "maplibre-gl";
 import { useEffect, useRef, useState } from "react";
 import type { RouteOptions, StreetMode } from "../directions/valhalla.ts";
 import { parseTrack } from "../lib/exchange.ts";
 import { formatDuration } from "../lib/format.ts";
 import { type LngLat, lineLength } from "../lib/geo.ts";
 import { t } from "../lib/i18n.ts";
+import { useMap } from "../map/MapView.tsx";
 import type { Place } from "../search/photon.ts";
-import { activeTrack, useAppState, useDispatch } from "../state.tsx";
+import { activeTrack, isLoop, useAppState, useDispatch } from "../state.tsx";
 import { Icon } from "../ui/Icon.tsx";
 import { findMeetingPlaces, type MeetingPlace } from "./meeting.ts";
 import { roundTripPoints } from "./roundTrip.ts";
@@ -35,6 +37,8 @@ function RoundTrip({ mode }: { mode: StreetMode }) {
   // biome-ignore lint/correctness/useExhaustiveDependencies: a sensible length for the new mode
   useEffect(() => setKm(choices[1] ?? 10), [mode]);
   const start = waypoints[0];
+  const loop = isLoop(waypoints);
+  const replaces = !loop && waypoints.slice(1).some(Boolean);
 
   const plan = () => {
     if (!start) return;
@@ -63,31 +67,56 @@ function RoundTrip({ mode }: { mode: StreetMode }) {
         </select>
         <button type="button" className="action" disabled={!start} onClick={plan}>
           <Icon name="directions" size={16} />
-          <span>{waypoints.length > 2 ? t("roundTripAnother") : t("roundTripPlan")}</span>
+          <span>{loop ? t("roundTripAnother") : t("roundTripPlan")}</span>
         </button>
       </div>
       {!start ? <p className="hint">{t("roundTripNeedsStart")}</p> : null}
+      {start && replaces ? <p className="hint">{t("roundTripReplaces")}</p> : null}
     </div>
   );
 }
 
+/** Results survive opening one of them and coming back to the directions. */
+const meetingResults = new Map<string, MeetingPlace[]>();
+
+function useMeetingMarkers(results: MeetingPlace[]) {
+  const map = useMap();
+  useEffect(() => {
+    if (!map) return;
+    const markers = results.map(({ place }, i) => {
+      const el = document.createElement("div");
+      el.className = "meeting-marker";
+      el.textContent = String(i + 1);
+      el.setAttribute("aria-hidden", "true");
+      return new maplibregl.Marker({ element: el }).setLngLat(place.lngLat).addTo(map);
+    });
+    return () => {
+      for (const m of markers) m.remove();
+    };
+  }, [map, results]);
+}
+
 function MeetingPoint({ mode, options }: { mode: StreetMode; options: RouteOptions }) {
-  const { waypoints } = useAppState();
+  const state = useAppState();
+  const { waypoints } = state;
+  const following = activeTrack(state) !== undefined;
   const dispatch = useDispatch();
   const [status, setStatus] = useState<"idle" | "busy" | "none" | "failed">("idle");
-  const [results, setResults] = useState<MeetingPlace[]>([]);
-  const request = useRef<AbortController | undefined>(undefined);
   const people = waypoints.filter((w): w is Place => !!w);
   const key = JSON.stringify([people.map((p) => p.lngLat), mode]);
+  const [results, setResults] = useState<MeetingPlace[]>(() => meetingResults.get(key) ?? []);
+  const request = useRef<AbortController | undefined>(undefined);
+  useMeetingMarkers(results);
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: `key` captures the people and mode
   useEffect(() => {
-    setResults([]);
+    setResults(meetingResults.get(key) ?? []);
     setStatus("idle");
     return () => request.current?.abort();
   }, [key]);
 
-  if (people.length < 2) return null;
+  // a loop or a GPX track is one person's trip, not several people meeting
+  if (people.length < 2 || isLoop(waypoints) || following) return null;
 
   const find = () => {
     request.current?.abort();
@@ -101,6 +130,7 @@ function MeetingPoint({ mode, options }: { mode: StreetMode; options: RouteOptio
       controller.signal,
     )
       .then((found) => {
+        meetingResults.set(key, found);
         setResults(found);
         setStatus(found.length ? "idle" : "none");
       })
@@ -120,14 +150,16 @@ function MeetingPoint({ mode, options }: { mode: StreetMode; options: RouteOptio
       {status === "failed" ? <p className="status error">{t("meetingFailed")}</p> : null}
       {results.length ? (
         <ul className="meeting-list">
-          {results.map(({ place, timesS }) => (
+          {results.map(({ place, timesS }, i) => (
             <li key={place.id}>
               <button
                 type="button"
                 className="list-item"
                 onClick={() => dispatch({ type: "showPlace", place })}
               >
-                <Icon name="cafe" />
+                <span className="meeting-number" aria-hidden>
+                  {i + 1}
+                </span>
                 <span>
                   <span className="result-name">{place.name}</span>
                   <span className="result-address">
@@ -172,7 +204,9 @@ function FollowTrack() {
       <h3>{t("trackFollow")}</h3>
       {following ? (
         <div className="trip-row">
-          <span className="hint">{t("trackActive")}</span>
+          <span className="hint">
+            {t("trackActive")} {t("trackNotShared")}
+          </span>
           <button
             type="button"
             className="link-button"

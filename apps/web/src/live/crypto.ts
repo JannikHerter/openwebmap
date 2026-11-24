@@ -34,11 +34,14 @@ export async function newKey(): Promise<{ key: CryptoKey; text: string }> {
   return { key, text: b64(raw) };
 }
 
-export async function importKey(text: string): Promise<CryptoKey | undefined> {
+export async function importKey(
+  text: string,
+  usage: KeyUsage = "decrypt",
+): Promise<CryptoKey | undefined> {
   try {
     const raw = unb64(text);
     if (raw.length !== 32) return undefined;
-    return await crypto.subtle.importKey("raw", raw, "AES-GCM", false, ["decrypt"]);
+    return await crypto.subtle.importKey("raw", raw, "AES-GCM", false, [usage]);
   } catch {
     return undefined;
   }

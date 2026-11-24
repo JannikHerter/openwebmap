@@ -37,7 +37,7 @@ export function AirQualityInfo({ lngLat }: { lngLat: LngLat }) {
       </p>
       <p className="muted">
         {t("airStation", { station: air.station, distance: formatDistance(air.distanceM) })} ·{" "}
-        {air.source} ({air.license})
+        {t("airAttribution")} ({air.license})
       </p>
     </details>
   );

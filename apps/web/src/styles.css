@@ -2076,6 +2076,32 @@ h3 {
   color: var(--fg);
 }
 
+.meeting-marker,
+.meeting-number {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: #7c3aed;
+  color: #fff;
+  font-size: 13px;
+  font-weight: 600;
+  flex: none;
+}
+
+.meeting-marker {
+  border: 2px solid #fff;
+  box-shadow: var(--shadow);
+}
+
+/* hints inside the tools and the live share read as text, not links */
+.trip-tool .hint,
+.live-share .hint {
+  margin-left: 0;
+  color: var(--fg-muted);
+}
+
 .meeting-list {
   list-style: none;
   margin: 8px 0 0;
@@ -2134,7 +2160,7 @@ h3 {
 .offline-notice {
   position: absolute;
   z-index: 30;
-  top: 12px;
+  top: 72px;
   left: 50%;
   max-width: min(520px, calc(100vw - 32px));
   transform: translateX(-50%);
@@ -2157,15 +2183,53 @@ h3 {
   width: min(420px, calc(100vw - var(--panel-width) - 120px));
   padding: 6px 12px 6px 6px;
   transform: translateX(-50%);
-  border-radius: 999px;
+  border-radius: 18px;
   background: var(--bg-elevated);
   color: var(--fg);
   box-shadow: var(--shadow);
 }
 
-.radar-bar input[type="range"] {
+.radar-scale {
+  display: flex;
   flex: 1;
   min-width: 0;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.radar-scale input[type="range"] {
+  width: 100%;
+  margin: 0;
+}
+
+.radar-legend {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.72em;
+  color: var(--fg-muted);
+}
+
+/* DWD's rain colours, light to heavy */
+.radar-gradient {
+  flex: 1;
+  height: 6px;
+  border-radius: 3px;
+  background: linear-gradient(
+    90deg,
+    #b4f0fa,
+    #5ac8fa,
+    #2878d2,
+    #32b432,
+    #f0e628,
+    #f08c14,
+    #e61e1e,
+    #b414c8
+  );
+}
+
+.radar-loading {
+  color: var(--fg-muted);
 }
 
 .radar-time {
@@ -2285,7 +2349,7 @@ h3 {
 .live-banner {
   position: absolute;
   z-index: 25;
-  top: 76px;
+  top: 72px;
   left: 50%;
   display: flex;
   align-items: center;
@@ -2319,6 +2383,21 @@ h3 {
   border-radius: 50%;
   background: #eb6834;
   box-shadow: 0 0 0 6px rgb(235 104 52 / 0.25);
+}
+
+@media (min-width: 768px) {
+  /* beside the side panel, under the category chips */
+  .offline-notice,
+  .live-banner {
+    left: calc(50% + var(--panel-width) / 2);
+  }
+}
+
+@media (max-width: 767px) {
+  .offline-notice,
+  .live-banner {
+    top: calc(env(safe-area-inset-top) + 136px);
+  }
 }
 
 .transfer-list {

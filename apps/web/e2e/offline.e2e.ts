@@ -3,31 +3,34 @@ import { expect, test } from "@playwright/test";
 /** The service worker only exists in the production build (test:e2e:prod). */
 test.skip(!process.env.OWM_BASE_URL, "needs the production build's service worker");
 test.use({ serviceWorkers: "allow" });
+// clearing the HTTP cache needs the Chrome DevTools protocol
+test.skip(({ browserName }) => browserName !== "chromium", "Chromium only");
 
 test("a saved area opens and draws without a connection, and can be deleted", async ({
   page,
   context,
 }) => {
   test.setTimeout(120_000);
+  // saved on the very first visit, before the service worker controlled the page
   await page.goto("/#map=14/50.9413/6.9583");
   await page.evaluate(() => navigator.serviceWorker.ready.then(() => undefined));
-  // the first load isn't controlled yet
-  await page.reload();
-  await expect
-    .poll(() => page.evaluate(() => Boolean(navigator.serviceWorker.controller)))
-    .toBe(true);
 
   await page.getByRole("button", { name: "Settings" }).click();
   await page.getByRole("button", { name: /^Save this view/ }).click();
   const saved = page.locator(".offline-areas li");
   await expect(saved).toHaveCount(1, { timeout: 90_000 });
 
+  // nothing from the HTTP cache: only what the service worker kept
+  const cdp = await context.newCDPSession(page);
+  await cdp.send("Network.clearBrowserCache");
+  await cdp.detach();
   await context.setOffline(true);
   try {
     await page.reload();
-    await expect(page.locator(".offline-notice")).toContainText("You're offline");
     const canvas = page.locator("canvas.maplibregl-canvas");
     await expect(canvas).toBeVisible({ timeout: 20_000 });
+    expect(await page.evaluate(() => navigator.onLine)).toBe(false);
+    await expect(page.locator(".offline-notice")).toContainText("You're offline");
     const status = await page.evaluate(
       async () =>
         (await fetch("/tiles/basemap.pmtiles", { headers: { range: "bytes=0-16383" } })).status,

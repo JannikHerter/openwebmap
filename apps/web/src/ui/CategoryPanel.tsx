@@ -1,7 +1,7 @@
 import type { GeoJSONSource, MapLayerMouseEvent, Map as MapLibreMap } from "maplibre-gl";
 import { useEffect, useMemo, useState } from "react";
 import { availability, fetchCharging, nearestLocation } from "../charging/charging.ts";
-import { type ChargerFilter, matchesCharger } from "../charging/filters.ts";
+import { type ChargerFilter, hasChargerData, matchesCharger } from "../charging/filters.ts";
 import { formatDistance, formatTime } from "../lib/format.ts";
 import { distanceM, type LngLat } from "../lib/geo.ts";
 import { t } from "../lib/i18n.ts";
@@ -311,7 +311,11 @@ export function CategoryPanel() {
       {categories.includes("charging") ? (
         <fieldset className="charger-filters">
           <legend>{t("chargerFilters")}</legend>
-          {CHARGER_FILTERS.map(({ id, label }) => (
+          {CHARGER_FILTERS.filter(
+            ({ id }) =>
+              chargerFilters.has(id) ||
+              results.some((p) => p.def.id === "charging" && hasChargerData(p.tags, id)),
+          ).map(({ id, label }) => (
             <button
               key={id}
               type="button"

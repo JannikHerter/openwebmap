@@ -2,6 +2,7 @@ import { useEffect } from "react";
 import type { LngLat } from "../lib/geo.ts";
 import {
   activeTrack,
+  rememberTrack,
   storeRouteOptions,
   type TransitTime,
   useAppState,
@@ -15,6 +16,7 @@ export function RouteController() {
   const state = useAppState();
   const { waypoints, mode, options, view, transitTime } = state;
   const track = mode === "transit" ? undefined : activeTrack(state);
+  useEffect(() => rememberTrack(state.track), [state.track]);
   const dispatch = useDispatch();
   const active = view === "directions" || view === "navigating";
   const points = waypoints.filter((w) => w !== null).map((w) => w.lngLat);

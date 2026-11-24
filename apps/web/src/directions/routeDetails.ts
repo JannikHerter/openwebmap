@@ -69,9 +69,9 @@ async function post<T>(
       ...(signal ? { signal } : {}),
     });
   let res = await send(body);
-  // The exact walk along the route's edges sometimes fails (seen on routes that changed with
-  // live traffic). Matching the shape to the roads gives the same answer for a route shape.
-  if (res.status === 400 && body.shape_match === "edge_walk") {
+  // `walk_or_snap` falls back to map matching inside Valhalla; if even that fails, try plain
+  // map matching once more (the shape is a route, so it always lies on roads).
+  if (res.status === 400 && body.shape_match === "walk_or_snap") {
     const error = (await res.json().catch(() => ({}))) as { error_code?: number };
     if (error.error_code === EDGE_WALK_FAILED)
       res = await send({ ...body, shape_match: "map_snap" });
@@ -122,7 +122,7 @@ async function speedLimitsOf(route: Route, signal?: AbortSignal): Promise<SpeedL
         "trace_attributes",
         {
           encoded_polyline: encodePolyline6(points),
-          shape_match: "edge_walk",
+          shape_match: "walk_or_snap",
           costing: route.costing,
           filters: { attributes: ["edge.speed_limit", "edge.length"], action: "include" },
         },
@@ -156,7 +156,7 @@ async function lanesOf(route: Route, signal?: AbortSignal): Promise<Map<number, 
         "trace_route",
         {
           encoded_polyline: encodePolyline6(points),
-          shape_match: "edge_walk",
+          shape_match: "walk_or_snap",
           costing: route.costing,
           format: "osrm",
           directions_options: { language: locale },
@@ -321,7 +321,7 @@ export async function fetchRoadBreakdown(
         "trace_attributes",
         {
           encoded_polyline: encodePolyline6(points),
-          shape_match: "edge_walk",
+          shape_match: "walk_or_snap",
           costing: route.costing,
           filters: {
             attributes: [

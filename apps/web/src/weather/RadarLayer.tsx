@@ -1,6 +1,6 @@
 import type { RadarFramesResponse } from "@openwebmap/shared";
-import type { RasterTileSource } from "maplibre-gl";
-import { useEffect, useMemo, useState } from "react";
+import type { ErrorEvent as MapErrorEvent, RasterTileSource } from "maplibre-gl";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { formatTime } from "../lib/format.ts";
 import { t } from "../lib/i18n.ts";
 import { useMapLayers } from "../map/layers.ts";
@@ -10,49 +10,50 @@ import { Icon } from "../ui/Icon.tsx";
 const SOURCE = "owm-radar";
 const LAYER = "owm-radar";
 const REFRESH_MS = 5 * 60_000;
-const PLAY_STEP_MS = 900;
+/** Shortest time a frame stays on screen while playing. */
+const PLAY_STEP_MS = 1000;
+/** DWD renders new tiles in seconds; playing waits for them, but not forever. */
+const MAX_FRAME_WAIT_MS = 8000;
 const ATTRIBUTION = "Radar: Deutscher Wetterdienst";
 
 const tilesOf = (frame: string) => [
   `${window.location.origin}/api/places/v1/radar/${frame}/{z}/{x}/{y}`,
 ];
 
-function useRadarFrames(on: boolean): RadarFramesResponse | undefined {
+function useRadarFrames(on: boolean): [RadarFramesResponse | undefined, () => void] {
   const [frames, setFrames] = useState<RadarFramesResponse>();
+  const controller = useRef<AbortController | undefined>(undefined);
+  const load = useCallback(() => {
+    controller.current?.abort();
+    const c = new AbortController();
+    controller.current = c;
+    fetch("/api/places/v1/radar/frames", { signal: c.signal })
+      .then((r) => (r.ok ? (r.json() as Promise<RadarFramesResponse>) : undefined))
+      .then((f) => f && setFrames(f))
+      .catch(() => {});
+  }, []);
   useEffect(() => {
     if (!on) return;
-    let controller: AbortController | undefined;
-    const load = () => {
-      controller?.abort();
-      controller = new AbortController();
-      fetch("/api/places/v1/radar/frames", { signal: controller.signal })
-        .then((r) => (r.ok ? (r.json() as Promise<RadarFramesResponse>) : undefined))
-        .then((f) => f && setFrames(f))
-        .catch(() => {});
-    };
     load();
     const timer = setInterval(load, REFRESH_MS);
     return () => {
       clearInterval(timer);
-      controller?.abort();
+      controller.current?.abort();
     };
-  }, [on]);
-  return on ? frames : undefined;
+  }, [on, load]);
+  return [on ? frames : undefined, load];
 }
 
 /** Rain radar overlay (DWD) with a time slider: last hour and two-hour forecast. */
 export function RadarLayer() {
   const map = useMap();
   const [layers] = useMapLayers();
-  const frames = useRadarFrames(layers.radar);
+  const [frames, reload] = useRadarFrames(layers.radar);
   const [selected, setSelected] = useState<string>();
   const [playing, setPlaying] = useState(false);
+  const [loading, setLoading] = useState(false);
   const list = frames?.frames ?? [];
   const frame = selected && list.some((f) => f.id === selected) ? selected : frames?.now;
-
-  // a new set of frames (every 5 minutes) starts at the current one again
-  // biome-ignore lint/correctness/useExhaustiveDependencies: reset when the frames change
-  useEffect(() => setSelected(undefined), [frames?.now]);
 
   useEffect(() => {
     if (!map || !frames || !frame) return;
@@ -87,33 +88,69 @@ export function RadarLayer() {
     };
   }, [map, frames, frame]);
 
+  // loading state, and a fresh list of frames when a tile's frame is no longer offered
+  useEffect(() => {
+    if (!map || !layers.radar) return;
+    const update = () => setLoading(Boolean(map.getSource(SOURCE)) && !map.isSourceLoaded(SOURCE));
+    const onError = (e: MapErrorEvent & { sourceId?: string }) => {
+      if (e.sourceId === SOURCE && (e.error as { status?: number })?.status === 404) reload();
+    };
+    map.on("sourcedata", update);
+    map.on("idle", update);
+    map.on("error", onError);
+    return () => {
+      map.off("sourcedata", update);
+      map.off("idle", update);
+      map.off("error", onError);
+    };
+  }, [map, layers.radar, reload]);
+
   // off: remove the overlay
   useEffect(() => {
     if (!map || layers.radar) return;
+    setPlaying(false);
     if (map.getLayer(LAYER)) map.removeLayer(LAYER);
     if (map.getSource(SOURCE)) map.removeSource(SOURCE);
   }, [map, layers.radar]);
 
+  // playing: the next frame only once this one is drawn (or after a while)
+  // biome-ignore lint/correctness/useExhaustiveDependencies: restarts the wait for every frame
   useEffect(() => {
-    if (!playing || !list.length) return;
-    const timer = setInterval(() => {
-      setSelected((current) => {
-        const index = list.findIndex((f) => f.id === (current ?? frames?.now));
-        return list[(index + 1) % list.length]?.id;
-      });
-    }, PLAY_STEP_MS);
-    return () => clearInterval(timer);
-  }, [playing, list, frames?.now]);
+    if (!playing || !map || !list.length) return;
+    let cancelled = false;
+    let timer: ReturnType<typeof setTimeout>;
+    const started = Date.now();
+    const step = () => {
+      if (cancelled) return;
+      const ready = !map.getSource(SOURCE) || map.isSourceLoaded(SOURCE);
+      const waited = Date.now() - started;
+      if (waited >= PLAY_STEP_MS && (ready || waited >= MAX_FRAME_WAIT_MS)) {
+        setSelected((current) => {
+          const index = list.findIndex((f) => f.id === (current ?? frames?.now));
+          return list[(index + 1) % list.length]?.id;
+        });
+        return;
+      }
+      timer = setTimeout(step, 150);
+    };
+    timer = setTimeout(step, 150);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [playing, map, list, frame, frames?.now]);
 
   const index = useMemo(() => list.findIndex((f) => f.id === frame), [list, frame]);
   if (!layers.radar || !frames || index < 0) return null;
   const current = list[index];
   const label = current
-    ? `${formatTime(new Date(current.time))}${current.forecast ? ` · ${t("radarForecast")}` : ""}`
+    ? current.id === frames.now
+      ? `${t("radarNow")} · ${formatTime(new Date(current.time))}`
+      : `${formatTime(new Date(current.time))}${current.forecast ? ` · ${t("radarForecast")}` : ""}`
     : "";
 
   return (
-    <div className="radar-bar">
+    <div className="radar-bar" aria-busy={loading}>
       <button
         type="button"
         className="icon-button small"
@@ -123,19 +160,29 @@ export function RadarLayer() {
       >
         <Icon name={playing ? "pause" : "play"} size={16} />
       </button>
-      <input
-        type="range"
-        min={0}
-        max={list.length - 1}
-        value={index}
-        aria-label={t("radarTime")}
-        aria-valuetext={label}
-        onChange={(e) => {
-          setPlaying(false);
-          setSelected(list[Number(e.target.value)]?.id);
-        }}
-      />
-      <span className={`radar-time${current?.forecast ? " forecast" : ""}`}>{label}</span>
+      <div className="radar-scale">
+        <input
+          type="range"
+          min={0}
+          max={list.length - 1}
+          value={index}
+          aria-label={t("radarTime")}
+          aria-valuetext={label}
+          onChange={(e) => {
+            setPlaying(false);
+            setSelected(list[Number(e.target.value)]?.id);
+          }}
+        />
+        <div className="radar-legend" role="img" aria-label={t("radarLegend")}>
+          <span>{t("radarLight")}</span>
+          <span className="radar-gradient" aria-hidden />
+          <span>{t("radarHeavy")}</span>
+        </div>
+      </div>
+      <span className={`radar-time${current?.forecast ? " forecast" : ""}`}>
+        {label}
+        {loading ? <span className="radar-loading"> · {t("radarLoading")}</span> : null}
+      </span>
     </div>
   );
 }

@@ -18,8 +18,10 @@ the most sensitive data the app handles.
   on the device and only travels in the link's `#fragment`, which browsers don't send to
   servers. The relay stores ciphertext it can't read; the viewer removes the key from its
   address bar right away.
-- Limits: 10 new shares per client per hour (client keyed by a daily-salted hash, never the
-  IP), at most 5,000 live shares, one update every 2.5 s, blobs up to 1,400 characters.
+- Limits: 10 new shares per client per hour (the client is keyed by a hash with a random
+  per-process salt, never stored as an IP; IPv6 clients by their /64), at most 5,000 live
+  shares, shares without a first position after 3 minutes are dropped, one update every
+  2.5 s, blobs up to 1,400 characters.
   The write token is stored as a SHA-256 hash and compared in constant time.
 - Saved places move between devices without any server: they are compressed into the
   link's fragment (`#import=…`), shown as a QR code when short enough.
@@ -31,3 +33,6 @@ the most sensitive data the app handles.
 - No history: the viewer only gets the latest position, and a viewer opened after the end
   sees nothing.
 - Browsers stop GPS for background tabs, so the viewer shows "updated … ago" growing then.
+- The sharing tab keeps the share's id, write token and key in `sessionStorage`, so a reload
+  continues the share (and it can still be stopped). Closing the tab leaves the share running
+  until it expires, without new positions.

@@ -18,6 +18,13 @@ export function LiveShare() {
   const [error, setError] = useState(false);
   const [qr, setQr] = useState(false);
   const [copied, setCopied] = useState(false);
+  const [starting, setStarting] = useState(false);
+
+  useEffect(() => {
+    if (!copied) return;
+    const timer = setTimeout(() => setCopied(false), 2000);
+    return () => clearTimeout(timer);
+  }, [copied]);
 
   if (!("geolocation" in navigator) || !("subtle" in crypto)) return null;
 
@@ -42,9 +49,13 @@ export function LiveShare() {
           <button
             type="button"
             className="action"
+            disabled={starting}
             onClick={() => {
               setError(false);
-              startLive(minutes).catch(() => setError(true));
+              setStarting(true);
+              startLive(minutes)
+                .catch(() => setError(true))
+                .finally(() => setStarting(false));
             }}
           >
             <Icon name="share" size={16} />
@@ -71,8 +82,10 @@ export function LiveShare() {
           type="button"
           className="action"
           onClick={() => {
-            void navigator.clipboard?.writeText(session.url);
-            setCopied(true);
+            navigator.clipboard
+              ?.writeText(session.url)
+              .then(() => setCopied(true))
+              .catch(() => {});
           }}
         >
           <Icon name="copy" size={16} />
@@ -87,7 +100,9 @@ export function LiveShare() {
           <span>{t("liveStop")}</span>
         </button>
       </div>
-      {qr ? <QrDialog url={session.url} onClose={() => setQr(false)} /> : null}
+      {qr ? (
+        <QrDialog url={session.url} note={t("liveQrNote")} onClose={() => setQr(false)} />
+      ) : null}
     </section>
   );
 }

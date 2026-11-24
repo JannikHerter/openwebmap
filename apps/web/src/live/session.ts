@@ -1,9 +1,10 @@
 import { distanceM } from "../lib/geo.ts";
-import { encryptPosition, newKey } from "./crypto.ts";
+import { encryptPosition, importKey, newKey } from "./crypto.ts";
 
 /**
  * The one live-location share this tab can run. It keeps going while the app is open (the
- * browser stops GPS in the background, so the viewer sees "last updated" grow then).
+ * browser stops GPS in the background, so the viewer sees "last updated" grow then), and a
+ * reload of the tab picks it up again, so it can still be stopped.
  */
 export interface LiveSession {
   id: string;
@@ -13,12 +14,22 @@ export interface LiveSession {
   lastSentAt?: number;
 }
 
+interface Stored {
+  id: string;
+  token: string;
+  key: string;
+  expiresAt: number;
+}
+
 const API = "/api/places/v1/live";
+const STORE_KEY = "owm:live-share";
 const SEND_EVERY_MS = 10_000;
 const SEND_AFTER_M = 25;
 
 let session: LiveSession | undefined;
 let stopCurrent: (() => void) | undefined;
+/** Bumped by every start and stop: a slower, older start must not take over. */
+let generation = 0;
 const listeners = new Set<() => void>();
 
 function set(next: LiveSession | undefined) {
@@ -35,23 +46,28 @@ export function currentLive(): LiveSession | undefined {
   return session;
 }
 
-export async function startLive(minutes: number): Promise<void> {
-  stopLive();
-  const res = await fetch(API, {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify({ minutes }),
-  });
-  if (!res.ok) throw new Error(`live share: HTTP ${res.status}`);
-  const { id, token, expiresAt } = (await res.json()) as {
-    id: string;
-    token: string;
-    expiresAt: string;
-  };
-  const { key, text } = await newKey();
-  const url = `${window.location.origin}/?live=${encodeURIComponent(id)}#k=${text}`;
-  const ends = Date.parse(expiresAt);
-  set({ id, url, expiresAt: ends, status: "starting" });
+function remember(stored: Stored | undefined) {
+  try {
+    if (stored) sessionStorage.setItem(STORE_KEY, JSON.stringify(stored));
+    else sessionStorage.removeItem(STORE_KEY);
+  } catch {
+    // storage blocked: a reload ends the share on this side (the relay expires it)
+  }
+}
+
+function stopOnServer(id: string, token: string, keepalive = false) {
+  void fetch(`${API}/${encodeURIComponent(id)}`, {
+    method: "DELETE",
+    headers: { authorization: `Bearer ${token}` },
+    keepalive,
+  }).catch(() => {});
+}
+
+function run(stored: Stored, key: CryptoKey) {
+  const { id, token, expiresAt } = stored;
+  const url = `${window.location.origin}/?live=${encodeURIComponent(id)}#k=${stored.key}`;
+  set({ id, url, expiresAt, status: "starting" });
+  remember(stored);
 
   let last: { lat: number; lon: number; at: number } | undefined;
   let sending = false;
@@ -78,7 +94,7 @@ export async function startLive(minutes: number): Promise<void> {
         headers: { "content-type": "application/json", authorization: `Bearer ${token}` },
         body: JSON.stringify(blob),
       });
-      if (put.status === 404) return finish("ended");
+      if (put.status === 404 || put.status === 403) return finish(false);
       if (put.ok) {
         last = { lat, lon, at: now };
         if (session?.id === id) set({ ...session, status: "live", lastSentAt: now });
@@ -95,24 +111,56 @@ export async function startLive(minutes: number): Promise<void> {
     () => session?.id === id && set({ ...session, status: "no-location" }),
     { enableHighAccuracy: true, maximumAge: 5000 },
   );
-  const timer = setTimeout(() => finish("ended"), Math.max(0, ends - Date.now()));
+  const timer = setTimeout(() => finish(false), Math.max(0, expiresAt - Date.now()));
 
-  function finish(status: "ended", tellServer = false) {
+  function finish(byUser: boolean) {
     if (watch !== undefined) navigator.geolocation.clearWatch(watch);
     clearTimeout(timer);
-    if (tellServer)
-      void fetch(`${API}/${encodeURIComponent(id)}`, {
-        method: "DELETE",
-        headers: { authorization: `Bearer ${token}` },
-      }).catch(() => {});
-    if (session?.id === id)
-      set(status === "ended" && tellServer ? undefined : { ...session, status });
+    remember(undefined);
+    if (byUser) stopOnServer(id, token);
+    if (session?.id === id) set(byUser ? undefined : { ...session, status: "ended" });
     stopCurrent = undefined;
   }
-  stopCurrent = () => finish("ended", true);
+  stopCurrent = () => finish(true);
+}
+
+export async function startLive(minutes: number): Promise<void> {
+  stopLive();
+  const mine = ++generation;
+  const res = await fetch(API, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ minutes }),
+  });
+  if (!res.ok) throw new Error(`live share: HTTP ${res.status}`);
+  const { id, token, expiresAt } = (await res.json()) as {
+    id: string;
+    token: string;
+    expiresAt: string;
+  };
+  const { key, text } = await newKey();
+  // stopped or started again while this one was being created: end it right away
+  if (mine !== generation) return stopOnServer(id, token);
+  run({ id, token, key: text, expiresAt: Date.parse(expiresAt) }, key);
 }
 
 export function stopLive(): void {
+  generation += 1;
   stopCurrent?.();
   set(undefined);
 }
+
+/** A share this tab started before a reload. */
+async function resume() {
+  let stored: Stored | undefined;
+  try {
+    stored = JSON.parse(sessionStorage.getItem(STORE_KEY) ?? "null") ?? undefined;
+  } catch {
+    return;
+  }
+  if (!stored || stored.expiresAt <= Date.now()) return remember(undefined);
+  const key = await importKey(stored.key, "encrypt");
+  if (key && !session) run(stored, key);
+}
+
+if (typeof window !== "undefined" && "geolocation" in navigator) void resume();
