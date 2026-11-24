@@ -62,6 +62,21 @@ export const CATEGORIES: CategoryDef[] = [
     kinds: ["hotel", "hostel", "guest_house", "motel"],
     osmTags: ["tourism:hotel", "tourism:hostel", "tourism:guest_house", "tourism:motel"],
   },
+  { id: "atm", label: "atm", icon: "atm", kinds: ["atm"], osmTags: ["amenity:atm"] },
+  {
+    id: "toilets",
+    label: "toilets",
+    icon: "toilets",
+    kinds: ["toilets"],
+    osmTags: ["amenity:toilets"],
+  },
+  {
+    id: "post",
+    label: "post",
+    icon: "post",
+    kinds: ["post_office", "post_box"],
+    osmTags: ["amenity:post_office"],
+  },
 ];
 
 const ICON_BY_VALUE: Record<string, string> = {
@@ -90,6 +105,10 @@ const ICON_BY_VALUE: Record<string, string> = {
   guest_house: "bed",
   motel: "bed",
   ferry_terminal: "ferry",
+  atm: "atm",
+  bank: "atm",
+  toilets: "toilets",
+  post_office: "post",
   station: "train",
   train_station: "train",
   halt: "train",
@@ -207,6 +226,20 @@ const TERMS: Record<CategoryId, string[]> = {
     "overnachten",
     "overnachting",
   ],
+  atm: [
+    "atm",
+    "atms",
+    "cash machine",
+    "cashpoint",
+    "geldautomat",
+    "geldautomaten",
+    "bankautomat",
+    "pinautomaat",
+    "pinautomaten",
+    "geldautomaat",
+  ],
+  toilets: ["toilet", "toilets", "wc", "toilette", "toiletten", "restroom", "openbaar toilet"],
+  post: ["post office", "post", "postamt", "postfiliale", "postkantoor", "postnl", "dhl"],
 };
 
 const NEARBY_SUFFIX = /\s+(in der nahe|in meiner nahe|nearby|near me|in de buurt|hier)$/;

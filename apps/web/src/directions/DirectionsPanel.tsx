@@ -437,9 +437,12 @@ export function DirectionsPanel() {
         {picking !== undefined ? <p className="hint">{t("chooseOnMap")}</p> : null}
       </div>
 
-      {mode === "transit" || mode === "auto" ? <TransitTimeForm /> : null}
-      {mode !== "transit" ? <RouteOptionsForm mode={mode} options={options} /> : null}
-      {mode !== "transit" ? <TripTools mode={mode} options={options} /> : null}
+      {/* one wrapping row: closed they take one line, an opened one takes the full width */}
+      <div className="route-extras">
+        {mode === "transit" || mode === "auto" ? <TransitTimeForm /> : null}
+        {mode !== "transit" ? <RouteOptionsForm mode={mode} options={options} /> : null}
+        {mode !== "transit" ? <TripTools mode={mode} options={options} /> : null}
+      </div>
 
       {routeStatus === "loading" ? <p className="status">{t("routing")}</p> : null}
       {routeStatus === "no-route" ? <p className="status error">{t("noRoute")}</p> : null}

@@ -172,6 +172,14 @@ function toSign(sign: ValhallaManeuver["sign"]): ManeuverSign | undefined {
   return out.exitNumber || out.name || out.branch.length || out.toward.length ? out : undefined;
 }
 
+/** Median of 5 neighbouring samples (150 m at our interval): removes one- or two-sample spikes. */
+export function smoothHeights(heights: number[]): number[] {
+  return heights.map((_, i) => {
+    const window = heights.slice(Math.max(0, i - 2), i + 3).sort((a, b) => a - b);
+    return window[Math.floor(window.length / 2)] ?? heights[i] ?? 0;
+  });
+}
+
 /**
  * Climb and descent with a small hysteresis, so 1 m DEM noise on flat land doesn't add up to
  * "200 m climbing".
@@ -209,7 +217,9 @@ function toElevation(trip: ValhallaTrip): ElevationProfile | undefined {
     offset += (leg.summary?.length ?? 0) * 1000;
   }
   if (heightsM.length < 2) return undefined;
-  return { distancesM, heightsM, ...climb(heightsM) };
+  // DEM spikes (bridges over a valley read as the valley floor) and noise on flat land would
+  // add up to "125 m climbing" between Amsterdam and Utrecht
+  return { distancesM, heightsM, ...climb(smoothHeights(heightsM), 5) };
 }
 
 function toRoute(trip: ValhallaTrip, id: string, costing: string): Route {

@@ -18,7 +18,10 @@ export type CategoryId =
   | "charging"
   | "parking"
   | "pharmacy"
-  | "hotel";
+  | "hotel"
+  | "atm"
+  | "toilets"
+  | "post";
 
 export type View =
   | "home"

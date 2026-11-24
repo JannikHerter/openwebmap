@@ -9,6 +9,10 @@ describe("matchCategory", () => {
     expect(matchCategory("gas station")).toBe("fuel");
     expect(matchCategory("Cafés in der Nähe")).toBe("cafe");
     expect(matchCategory("parkeergarage")).toBe("parking");
+    expect(matchCategory("pinautomaat")).toBe("atm");
+    expect(matchCategory("Geldautomat")).toBe("atm");
+    expect(matchCategory("toiletten")).toBe("toilets");
+    expect(matchCategory("postkantoor")).toBe("post");
   });
 
   it("matches while typing, but not names or short input", () => {

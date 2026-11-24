@@ -30,8 +30,10 @@ export function LiveShare() {
 
   if (!session || session.status === "ended") {
     return (
-      <section className="place-list live-share">
-        <h3>{t("liveShare")}</h3>
+      <details className="place-list live-share" open={session?.status === "ended" || undefined}>
+        <summary>
+          <Icon name="share" size={16} /> {t("liveShare")}
+        </summary>
         <p className="hint">{t("liveShareHint")}</p>
         {session?.status === "ended" ? <p className="muted">{t("liveEnded")}</p> : null}
         <div className="trip-row">
@@ -63,7 +65,7 @@ export function LiveShare() {
           </button>
         </div>
         {error ? <p className="status error">{t("liveFailed")}</p> : null}
-      </section>
+      </details>
     );
   }
 

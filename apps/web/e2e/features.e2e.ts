@@ -524,6 +524,8 @@ test("street photos: says so when there are none", async ({ page }) => {
 
 test("trip tools: a round trip from the start", async ({ page }) => {
   await page.goto(`/?dir=6.9603,50.9375;&names=K%C3%B6ln|&mode=bicycle`);
+  // the empty destination is focused and shows its suggestions over the tools
+  await page.keyboard.press("Escape");
   await page.getByText("Trip tools").click();
   await page.getByRole("button", { name: "Plan a loop" }).click();
   await expect(page.locator(".route-option").first()).toBeVisible({ timeout: 25_000 });
@@ -677,6 +679,7 @@ test("live location: the link shows the sharer's position, then the end", async 
   await page.goto("/#map=12/52.52/13.405");
   // phones start it from the settings, the home screen there is the map
   if (isMobile) await page.getByRole("button", { name: "Settings" }).click();
+  await page.locator("details.live-share:visible summary").click();
   await page.getByRole("button", { name: "Start sharing" }).click();
   await expect(page.getByText(/^Last update/)).toBeVisible({ timeout: 20_000 });
   await page.getByRole("button", { name: "Copy link" }).click();

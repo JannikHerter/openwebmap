@@ -110,7 +110,6 @@ export function HomePanel() {
   return (
     <div className="home">
       <ParkedCar />
-      <LiveShare />
       <PlaceList
         title={t("savedPlaces")}
         places={saved}
@@ -121,6 +120,7 @@ export function HomePanel() {
         places={recent.slice(0, 5)}
         onRemove={(p) => setRecent((prev) => prev.filter((s) => s.id !== p.id))}
       />
+      <LiveShare />
     </div>
   );
 }

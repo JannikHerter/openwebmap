@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { climb, closureSpots, pickVia, valhallaDateTime } from "./valhalla.ts";
+import { climb, closureSpots, pickVia, smoothHeights, valhallaDateTime } from "./valhalla.ts";
 
 describe("pickVia", () => {
   it("names the roads that carry most of the route, as refs", () => {
@@ -101,5 +101,31 @@ describe("closureSpots", () => {
         },
       }),
     ).toHaveLength(1);
+  });
+});
+
+describe("smoothHeights", () => {
+  it("removes a bridge spike on flat land", () => {
+    const flat = [2, 2, 3, 2, 2, -8, -9, 2, 3, 2, 2, 2];
+    expect(climb(smoothHeights(flat), 5)).toEqual({ ascentM: 0, descentM: 0 });
+    // without smoothing the dip counts as 11 m down and 11 m up
+    expect(climb(flat, 5).ascentM).toBeGreaterThan(5);
+  });
+  it("keeps a real hill", () => {
+    const hill = [0, 10, 20, 30, 40, 50, 60, 50, 40, 30, 20, 10, 0];
+    const { ascentM, descentM } = climb(smoothHeights(hill), 5);
+    expect(ascentM).toBeGreaterThanOrEqual(40);
+    expect(descentM).toBeGreaterThanOrEqual(40);
+  });
+});
+
+describe("climb with smoothing on a long flat route", () => {
+  it("stays small for DEM noise of a couple of metres", () => {
+    // ±2 m noise over 40 km at 30 m spacing
+    const noisy = Array.from(
+      { length: 1300 },
+      (_, i) => 5 + 2 * Math.sin(i * 1.7) + (i % 7 === 0 ? 2 : 0),
+    );
+    expect(climb(smoothHeights(noisy), 5).ascentM).toBeLessThan(10);
   });
 });
