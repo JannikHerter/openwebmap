@@ -59,6 +59,15 @@ export interface TrafficEvent {
   averageSpeedKph?: number;
   delayMinutes?: number;
   maxSpeedKph?: number;
+  /**
+   * Language-neutral details for feeds that only send codes (NDW DATEX II), translated by the
+   * app: the measure (`carriagewayClosures`, `roadClosed`, `laneClosures`), the cause
+   * (`roadMaintenance`, …), whether only ramps are affected, and advisory (not mandatory).
+   */
+  measure?: string;
+  cause?: string;
+  rampOnly?: boolean;
+  advisory?: boolean;
   geometry: LineStringGeometry | PointGeometry;
   updatedAt: string;
 }

@@ -35,7 +35,7 @@ function useRadarFrames(on: boolean): [RadarFramesResponse | undefined, () => vo
   useEffect(() => {
     if (!on) return;
     load();
-    const timer = setInterval(load, REFRESH_MS);
+    const timer = setInterval(() => !document.hidden && load(), REFRESH_MS);
     return () => {
       clearInterval(timer);
       controller.current?.abort();

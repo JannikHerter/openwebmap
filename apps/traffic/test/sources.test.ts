@@ -188,6 +188,13 @@ describe("NDW closures (DATEX II v3)", () => {
     expect(advisory?.event.active).toBe(true);
     expect(advisory?.event.blocking).toBe(false);
     expect(advisory?.event.penalized).toBeUndefined();
+    // codes, not Dutch texts: the app translates them
+    expect(closure.event.measure).toBe("carriagewayClosures");
+    expect(closure.event.cause).toBe("roadMaintenance");
+    expect(closure.event.description).toEqual(["Gemeente Enschede"]);
+    expect(junction?.event.rampOnly).toBe(true);
+    expect(advisory?.event.advisory).toBe(true);
+    expect(closure.event.advisory).toBeUndefined();
     // suspended measure: not active
     expect(suspended?.event.active).toBe(false);
     expect(suspended?.event.blocking).toBe(false);

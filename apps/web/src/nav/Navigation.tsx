@@ -21,6 +21,8 @@ import { passedStops, rerouteWaypoints, STOP_REACHED_M, snapAhead } from "./prog
 const OFF_ROUTE_M = 50;
 const OFF_ROUTE_FIXES = 3;
 const ARRIVAL_M = 25;
+/** "End" this close to the destination still remembers where the car is parked. */
+const PARK_ON_END_M = 300;
 
 interface Fix {
   lngLat: LngLat;
@@ -36,7 +38,6 @@ function speak(text: string | undefined, muted: boolean) {
   speechSynthesis.speak(utterance);
 }
 
-/** Simulated GPS moving along the route (for testing: add ?simulate=1 to the URL). */
 /**
  * Simulated GPS along the route (`?simulate=1`). With `?simulate=offroute` the simulated car
  * leaves the route once — 150 m sideways from the 6th second on — to test rerouting; after the
@@ -448,7 +449,19 @@ export function Navigation() {
         <button
           type="button"
           className="action danger"
-          onClick={() => dispatch({ type: "stopNavigation" })}
+          onClick={() => {
+            // ended near the destination by car: that's where it's parked
+            if (
+              fix &&
+              route &&
+              progress &&
+              progress.remainingM < PARK_ON_END_M &&
+              isMotorised(route.costing) &&
+              route.costing !== "truck"
+            )
+              writeStored("parking", { lngLat: fix.lngLat, at: new Date().toISOString() });
+            dispatch({ type: "stopNavigation" });
+          }}
         >
           {t("stopNavigation")}
         </button>

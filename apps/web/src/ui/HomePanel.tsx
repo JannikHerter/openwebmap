@@ -40,7 +40,7 @@ function PlaceList({
               <button
                 type="button"
                 className="icon-button small"
-                aria-label={`${t("close")}: ${p.name}`}
+                aria-label={t("removePlace", { name: p.name })}
                 onClick={() => onRemove(p)}
               >
                 <Icon name="close" size={14} />

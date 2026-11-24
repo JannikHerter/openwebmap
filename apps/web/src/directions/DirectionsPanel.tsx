@@ -338,12 +338,31 @@ export function DirectionsPanel() {
 
   return (
     <section className="directions" aria-label={t("directions")}>
-      <div className="modes" role="tablist">
+      <div
+        className="modes"
+        role="tablist"
+        aria-label={t("travelMode")}
+        onKeyDown={(e) => {
+          // arrow keys move between the tabs, as for any tab list
+          const step = e.key === "ArrowRight" ? 1 : e.key === "ArrowLeft" ? -1 : 0;
+          if (!step) return;
+          const index = MODES.findIndex((m) => m.mode === mode);
+          const next = MODES[(index + step + MODES.length) % MODES.length];
+          if (!next) return;
+          e.preventDefault();
+          dispatch({ type: "setMode", mode: next.mode });
+          (
+            e.currentTarget.querySelector(`[data-mode="${next.mode}"]`) as HTMLElement | null
+          )?.focus();
+        }}
+      >
         {MODES.map((m) => (
           <button
             key={m.mode}
             type="button"
             role="tab"
+            data-mode={m.mode}
+            tabIndex={mode === m.mode ? 0 : -1}
             aria-selected={mode === m.mode}
             className={mode === m.mode ? "mode active" : "mode"}
             onClick={() => dispatch({ type: "setMode", mode: m.mode })}

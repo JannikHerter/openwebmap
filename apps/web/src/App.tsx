@@ -250,7 +250,7 @@ function Panel() {
       <button
         type="button"
         className="sheet-handle"
-        aria-label={expanded ? t("close") : t("options")}
+        aria-label={expanded ? t("collapsePanel") : t("expandPanel")}
         aria-expanded={expanded}
         onClick={() => setExpanded((e) => !e)}
       />

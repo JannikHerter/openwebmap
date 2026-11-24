@@ -25,7 +25,7 @@ export function TrafficPanel() {
         })
         .catch(() => !cancelled && setError(true));
     void load();
-    const timer = setInterval(load, 30_000);
+    const timer = setInterval(() => !document.hidden && load(), 30_000);
     return () => {
       cancelled = true;
       clearInterval(timer);

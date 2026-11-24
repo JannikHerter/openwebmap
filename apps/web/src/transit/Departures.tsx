@@ -43,7 +43,7 @@ export function Departures({ lngLat }: { lngLat: LngLat }) {
         });
     };
     load();
-    const timer = setInterval(load, REFRESH_MS);
+    const timer = setInterval(() => !document.hidden && load(), REFRESH_MS);
     return () => {
       clearInterval(timer);
       controller.abort();

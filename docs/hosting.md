@@ -12,7 +12,14 @@ re-architecting.
 | Photon | Java service | ~4–6 GB RAM, ~15 GB disk | more replicas |
 | Valhalla | C++ service | ~4–8 GB RAM (mmap), ~10 GB disk | more replicas |
 | Traffic service | Node process | ~0.5–1 GB RAM | one per graph (see below) |
+| Places service | Node process (media, imagery, radar, EV, air, live relay) | ~0.3 GB RAM, up to 4 GB imagery cache + image cache on disk | one (in-memory live shares) |
+| Public transport | MOTIS 2 | ~3–5 GB RAM, ~20 GB disk (timetables + street graph) | more replicas |
+| Terrain | one static file (~1.5 GB PMTiles) | storage only | CDN |
 | Gateway | Caddy | tiny | — |
+
+Measured on the DE + NL + BE + LU stack (2026-11-24): Valhalla 4.9 GB, MOTIS 3.0 GB,
+Photon 1.2 GB, traffic 1.0 GB, places 0.2 GB of RAM — about 10.5 GB together, so plan
+**24–32 GB RAM** for one server with headroom, or move MOTIS to a second machine.
 
 ## Recommended setup (start)
 
@@ -22,8 +29,9 @@ re-architecting.
                  └───────┬───────────────────────────┬────────────┘
                          │ /tiles, /map-assets, web app  │ /api/*
                          ▼                           ▼
-                 Cloudflare R2 / Pages        one VPS (16 GB RAM, 4–8 vCPU, 80+ GB SSD)
-                 (no egress fees)             docker compose: gateway, valhalla, photon, traffic
+                 Cloudflare R2 / Pages        one VPS (32 GB RAM, 4–8 vCPU, 120+ GB SSD)
+                 (no egress fees)             docker compose: gateway, valhalla, photon,
+                                              motis, traffic, places
 ```
 
 - **Static parts on Cloudflare**: the web app on Cloudflare Pages (free), `basemap.pmtiles`
@@ -31,11 +39,11 @@ re-architecting.
   is the app bundle) in R2. R2 has no egress fees; storage for ~9 GB is ≈ $0.15/month, reads cost
   ≈ $0.36 per million requests after the free 10 M/month. Put the R2 bucket behind a custom
   domain so Cloudflare's cache serves most tile requests.
-- **APIs on one VPS** with `infra/docker-compose.yml` (+ the `traffic` profile and
-  `TRAFFIC_UPSTREAM=traffic:8090`). Cloudflare
-  proxies `api.` or `/api/*` to it.
-- **Estimated cost** for Germany + Netherlands: **≈ €20–40 / month** for the VPS (e.g. a
-  16 GB cloud server at Hetzner/Netcup/OVH — server prices rose a lot in 2026 due to RAM
+- **APIs on one VPS** with `infra/docker-compose.yml` (+ the `traffic` and `apps` profiles,
+  `TRAFFIC_UPSTREAM=traffic:8090` and `PLACES_UPSTREAM=places:8091`). Cloudflare proxies
+  `api.` or `/api/*` to it; set `TRUSTED_PROXIES` (see below).
+- **Estimated cost** for the four countries: **≈ €35–60 / month** for the VPS (e.g. a
+  32 GB cloud server at Hetzner/Netcup/OVH — server prices rose a lot in 2026 due to RAM
   costs, check current offers) + ~€10 / year for a domain + a few cents for R2.
 - **Whole planet** later: Valhalla ≈ 100 GB disk, Photon ≈ 95 GB disk and 64–128 GB RAM.
   Expect a 128 GB dedicated server, **≈ €150–300 / month** at 2026 prices.

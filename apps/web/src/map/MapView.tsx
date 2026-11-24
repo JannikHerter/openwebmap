@@ -232,6 +232,11 @@ export function MapView({ children }: { children?: ReactNode }) {
     instance.once("style.load", () => setMap(instance));
     collapseAttributionOnPhones(instance);
     retryBusyImagery(instance);
+    // the basemap style names a few icons its sprite doesn't have (e.g. "townhall")
+    instance.on("styleimagemissing", (e: { id: string }) => {
+      if (!instance.hasImage(e.id))
+        instance.addImage(e.id, { width: 1, height: 1, data: new Uint8Array(4) });
+    });
     const onPitch = () => syncBuildings3d(instance);
     instance.on("pitch", onPitch);
     // the style swap (light/dark) recreates the layer hidden

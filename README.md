@@ -68,6 +68,10 @@ of sources we want to add next.
  Browser (apps/web)  ──►  Gateway (Caddy)  ──►  /tiles   PMTiles basemap (Protomaps)
                                            ├──►  /api/search   Photon (geocoding)
                                            ├──►  /api/route    Valhalla (routing)
+                                           ├──►  /api/transit  MOTIS (public transport)
+                                           ├──►  /api/places   places service (apps/places):
+                                           │                   photos, reviews, imagery, radar,
+                                           │                   EV, air, live-location relay
                                            └──►  /api/traffic  traffic service (apps/traffic)
                                                                    │
                          public traffic feeds ──► map-match ──► Valhalla traffic.tar (live speeds)
@@ -77,15 +81,17 @@ More in [docs/architecture.md](docs/architecture.md).
 
 ## Getting started
 
-Requirements: Node ≥ 24, pnpm, Docker with Compose, ~40 GB free disk, 16 GB RAM.
+Requirements: Node ≥ 24, pnpm, Docker with Compose, ~80 GB free disk, 16 GB RAM (32 GB with
+public transport).
 
 ```bash
 pnpm install
 scripts/data/download.sh        # OSM extracts, geocoder dumps, basemap, fonts (~18 GB)
 scripts/data/import-photon.sh   # build the search index (~55 min)
 scripts/data/build-routing.sh   # build the routing graph (~20 min) and start Valhalla
-pnpm infra:up                   # Photon + gateway
+pnpm infra:up                   # Photon + gateway (+ MOTIS once transit data is imported)
 pnpm dev:traffic                # traffic service
+pnpm dev:places                 # places service (photos, imagery, radar, EV, live sharing)
 pnpm dev:web                    # http://localhost:5173
 ```
 

@@ -39,7 +39,7 @@ export function ChargingInfo({ place }: { place: Place }) {
         })
         .catch(() => {});
     void load();
-    const timer = setInterval(load, 60_000);
+    const timer = setInterval(() => !document.hidden && load(), 60_000);
     return () => {
       clearInterval(timer);
       controller.abort();

@@ -147,7 +147,7 @@ export function ReachPanel() {
       </div>
       {status === "loading" ? <p className="status">{t("reachLoading")}</p> : null}
       {status === "error" ? <p className="status error">{t("reachError")}</p> : null}
-      <p className="hint">{t("reachHint")}</p>
+      <p className="hint">{mode === "auto" ? t("reachHintCar") : t("reachHint")}</p>
       <button
         type="button"
         className="action primary"

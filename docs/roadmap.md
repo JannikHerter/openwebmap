@@ -10,6 +10,13 @@
 - Optimise stop order, "reachable within" (isochrones), 3D buildings (2026-11)
 - Public transport routing + station departures with realtime (self-hosted MOTIS; DE, NL, LU
   — Belgium needs feed registrations, see data-sources/transit.md) (2026-11)
+- Map layers: aerial photos, terrain and contours, rain radar (2026-11)
+- Trips planned ahead (depart at / arrive by, scheduled roadworks, optionally avoided), round
+  trips, meeting point, following GPX tracks (2026-11)
+- Offline maps (saved areas, installable app), live location sharing (end-to-end encrypted),
+  sending saved places to another device (2026-11)
+- Place cards: street photos (Panoramax), reviews (Mangrove), travel guide (Wikivoyage), air
+  quality (DE), live charging (NL, LU) (2026-11)
 
 Feature gap analysis and the next batches: [research/2026-11-feature-gap.md](research/2026-11-feature-gap.md)
 
@@ -24,7 +31,7 @@ Feature gap analysis and the next batches: [research/2026-11-feature-gap.md](res
   by and scheduled roadworks are in, durations are still typical speeds)
 - Historical speed profiles from archived NDW/Autobahn data → `valhalla_add_predicted_traffic`
 - **Public transport for Belgium**: register for SNCB, De Lijn, STIB, TEC open data (owner)
-- Offline-capable PWA (service worker caching the app shell + visited tiles)
+- Offline routing and search for saved areas
 - E2E tests (Playwright) in CI against a tiny test region
 
 ## Later
@@ -33,5 +40,5 @@ Feature gap analysis and the next batches: [research/2026-11-feature-gap.md](res
 - Incident reports by users (with moderation / confirmation by others)
 - Mobile apps (MapLibre Native + Ferrostar)
 - More regions; distributing live speeds to multiple Valhalla replicas
-- Lane guidance, speed limits and speed cameras where legal
-- Open reviews via Mangrove Reviews
+- Speed cameras where legal (not in Germany, §23 StVO)
+- Writing open reviews in the app (Mangrove, keys on the device)

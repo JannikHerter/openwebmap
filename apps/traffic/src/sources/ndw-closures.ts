@@ -66,10 +66,11 @@ function inPeriods(validity: XmlNode | undefined, now: number): boolean {
   });
 }
 
+/** English fallback titles; the app shows the translated measure (`measure`). */
 const TITLES: Record<string, string> = {
-  carriagewayClosures: "Rijbaanafsluiting",
-  roadClosed: "Wegafsluiting",
-  laneClosures: "Rijstrookafsluiting",
+  carriagewayClosures: "Carriageway closed",
+  roadClosed: "Road closed",
+  laneClosures: "Lanes closed",
 };
 
 /** Speed for closures we avoid but don't treat as impassable (see `trustOf`). */
@@ -151,18 +152,18 @@ export function parseClosureRecord(record: XmlNode, now: number): NdwClosure | u
     id: `ndw-closures:${recordId}`,
     source: "ndw-closures",
     kind: BLOCKING_TYPES.has(type) ? "closure" : "roadworks",
-    title: `${TITLES[type]}${rampOnly ? " (afrit/oprit)" : ""}${sourceName ? ` – ${sourceName}` : ""}`,
-    description: [
-      cause ? `Oorzaak: ${cause}` : "",
-      carriageways.length ? `Rijbaan: ${carriageways.join(", ")}` : "",
-      mandatory ? "" : "Advies (niet verplicht)",
-    ].filter(Boolean),
+    title: `${TITLES[type]}${rampOnly ? " (ramp)" : ""}${sourceName ? ` – ${sourceName}` : ""}`,
+    description: sourceName ? [sourceName] : [],
+    measure: type,
     active,
     blocking: closesRoad && trust === "hard",
     geometry: { type: "LineString", coordinates: first },
     updatedAt: new Date(now).toISOString(),
   };
   if (closesRoad && trust === "soft") event.penalized = true;
+  if (cause) event.cause = cause;
+  if (rampOnly) event.rampOnly = true;
+  if (!mandatory) event.advisory = true;
   if (startsAt) event.startsAt = startsAt;
   if (endsAt) event.endsAt = endsAt;
   return { event, lines, rampOnly };

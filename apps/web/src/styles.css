@@ -1462,6 +1462,30 @@ h3 {
   color: var(--fg-muted);
 }
 
+/* MapLibre's own controls follow the theme too */
+[data-theme="dark"] .maplibregl-ctrl-scale {
+  background: color-mix(in srgb, var(--bg) 80%, transparent);
+  border-color: var(--fg-muted);
+  color: var(--fg);
+}
+
+[data-theme="dark"] .maplibregl-ctrl-attrib-button {
+  filter: invert(1);
+}
+
+[data-theme="dark"] .maplibregl-ctrl-attrib.maplibregl-compact {
+  background: var(--bg-elevated);
+}
+
+@media (pointer: coarse) {
+  /* big enough to hit with a finger */
+  .route-options input[type="checkbox"],
+  .planned-avoid input[type="checkbox"] {
+    width: 20px;
+    height: 20px;
+  }
+}
+
 .maplibregl-ctrl-attrib a {
   color: var(--fg-muted);
 }
