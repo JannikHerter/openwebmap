@@ -62,19 +62,19 @@ openly · **N** = native app only.
 | Natural-language search ("quiet café with terrace open now") | G Ask Maps, A, W | B | Presets first; optional self-hosted open-weights LLM that only emits OSM tag filters |
 | Isochrones, "reachable in 15 min" | none of the big ones | A | Valhalla `/isochrone`, 0.1–0.3 s; gateway route needed |
 | Explore / trending / guides | G, A | B / D | Trending needs telemetry (D). Wikivoyage + Wikidata "notable" (B) |
-| Meeting point for several people | – | A | Matrix over candidate POIs or isochrone intersection (not `/centroid`) |
+| Meeting point for several people | – | A | ✅ fair meeting place (lowest longest journey) for everyone on the trip. Matrix over candidate POIs or isochrone intersection (not `/centroid`) |
 
 ### Place info
 
 | Feature | Who has it | Feasibility | How / notes |
 |---|---|---|---|
-| Ratings & reviews | G, A, H, Mapy, CoMaps | C | Mangrove Reviews (CC BY 4.0, keypair on device, no account). Use the REST API: the TS SDK is GPL-2.0-only, incompatible with AGPL-3.0. Very sparse data |
+| Ratings & reviews | G, A, H, Mapy, CoMaps | C | ✅ reading Mangrove reviews on place cards, writing links to Mangrove. Mangrove Reviews (CC BY 4.0, keypair on device, no account). Use the REST API: the TS SDK is GPL-2.0-only, incompatible with AGPL-3.0. Very sparse data |
 | Popular times / live busyness | G | D | Needs location telemetry |
 | Reservations, hotel prices, booking | G | D | Commercial partners; link OSM `reservation` / website instead |
 | Street-level imagery | G, A, Mapy | B | ✅ Panoramax viewer on the place card, through `apps/places`. 360° photos are shown flat (no extra dependency). Open: coverage layer on the map, true sphere view (Photo Sphere Viewer, MIT) |
 | Suggest an edit / report a problem | G, A, H, ME | A | OSM Notes API. Anonymous notes are rate-limited per browser since Dec 2025; proxying shares one IP. Needs an ADR |
 | Structured attributes, translated | OsmAPP | A | iD tagging schema fields |
-| Wikivoyage travel snippets | OsmAnd | A | Through `apps/places` (CC BY-SA) |
+| Wikivoyage travel snippets | OsmAnd | A | ✅ on place cards with a Wikivoyage article. Through `apps/places` (CC BY-SA) |
 | Indoor maps (stations, malls) | G, A | B | OSM Simple Indoor Tagging; sparse. Top request in every open tracker |
 | Station elevator/escalator status | – | B | DB FaSta (CC BY 4.0, free key). NL/BE: not available |
 
@@ -87,8 +87,8 @@ openly · **N** = native app only.
 | Terrain, hillshade, contour lines | G, Mapy, OsmAnd, OM (Nov 2026) | B | Mapterhorn PMTiles extract (1 m DGM for DE states, Flanders, 0.5 m Wallonia/LU, AHN5 NL) + `maplibre-contour` |
 | Satellite / aerial | G, A, H, Mapy, OM (bring your own URL) | B | PDOK Luchtfoto (NL, CC BY 4.0, 8 cm), Flanders OMWRGBMRVL, Wallonia ORTHO, LU ACT (CC0), German DOP20 per Land. Sentinel-2 cloudless after 2016 is NC → not usable |
 | Transit / cycling / hiking route overlays | G, A, Mapy, K, OM, OsmAnd | B | OSM route relations → our own PMTiles layer (Planetiler) |
-| Rain radar, weather warnings | Mapy, OsmAnd | B | DWD Open Data (radar, CAP), NINA warnings (DE), KNMI (NL, key), MeteoLux. BE radar is not open |
-| Air quality | G | B | UBA, Luchtmeetnet, IRCEL-CELINE (CC BY 4.0) |
+| Rain radar, weather warnings | Mapy, OsmAnd | B | ✅ DWD radar with forecast slider and DWD warnings. NINA, KNMI open. DWD Open Data (radar, CAP), NINA warnings (DE), KNMI (NL, key), MeteoLux. BE radar is not open |
+| Air quality | G | B | ✅ Germany (UBA, dl-de/by-2-0). NL needs a licence check (Luchtmeetnet), BE open. UBA, Luchtmeetnet, IRCEL-CELINE (CC BY 4.0) |
 | Historic maps / photos | – | B | PDOK yearly orthophotos, NRW historical DOP, Flanders historical WMTS |
 | Measure distance, print, embed, send to phone (QR) | G web | A | terra-draw / Turf; `uqr` for QR (few KB) |
 
@@ -108,8 +108,8 @@ openly · **N** = native app only.
 | Planned roadworks for a date | – | B | ✅ listed for the chosen departure time from the feeds we already poll (Autobahn, NDW Melvin). Not avoided in routing yet. GIPOD (Flanders) open |
 | Eco / fuel-efficient routing | G (DE since 2022) | B | Consumption model + DEM |
 | Toll costs | G | B / D | Few car tolls here. NL truck toll network is CC0 (started Jul 2026); BE toll network not published |
-| GPX import / export, follow a GPX track | K, Mapy, OsmAnd; top OM request | A | `@tmcw/togeojson`; Valhalla `trace_route` |
-| Round-trip generator | K, ORS | A | Valhalla with via points / isochrone |
+| GPX import / export, follow a GPX track | K, Mapy, OsmAnd; top OM request | A | ✅ export, import of places, following a track (trace_route). `@tmcw/togeojson`; Valhalla `trace_route` |
+| Round-trip generator | K, ORS | A | ✅ loops of a chosen length for car, bike and foot. Valhalla with via points / isochrone |
 
 ### Navigation
 
@@ -142,7 +142,7 @@ openly · **N** = native app only.
 
 | Feature | Who has it | Feasibility | How / notes |
 |---|---|---|---|
-| Charger plug/power filters | G, A, H | A | OSM `socket:*`, `charging_station:output` (already in Photon `extra`) |
+| Charger plug/power filters | G, A, H | A | ✅ plug and fast-charging filters in the charging list. OSM `socket:*`, `charging_station:output` (already in Photon `extra`) |
 | Live charger availability + ad-hoc price | G (predicted) | B | AFIR obliges operators to publish this on national access points. NL: NDW DOT-NL (OCPI, incl. tariffs). LU: Chargy (CC0, live). BE: transportdata.be DATEX II (selected operators). DE: BNetzA register (static, CC BY 4.0); live data is per operator on Mobilithek |
 | EV route planning with charging stops | G, A (built-in cars) | B | Valhalla + AFIR data + consumption model |
 | Fuel prices | G (DE app), W, ME | B / D | DE: register as an MTS-K consumer information service (Tankerkönig's terms don't allow a public proxy). BE/LU: official maximum prices. NL: no open per-station prices |
