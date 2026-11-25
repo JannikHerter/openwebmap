@@ -29,6 +29,8 @@ export interface RouteOptions {
   wheelchair: boolean;
   /** On a trip planned ahead: route around closures scheduled for that time. */
   avoidPlanned: boolean;
+  /** Public transport: shared bikes and scooters for the first/last stretch, or all the way. */
+  sharing: boolean;
 }
 
 export const DEFAULT_ROUTE_OPTIONS: RouteOptions = {
@@ -41,6 +43,7 @@ export const DEFAULT_ROUTE_OPTIONS: RouteOptions = {
   bikeType: "city",
   wheelchair: false,
   avoidPlanned: false,
+  sharing: false,
 };
 
 /** Exit sign of a maneuver ("Exit 16 · A 3 · Oberhausen / Frankfurt"). */

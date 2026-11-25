@@ -35,6 +35,22 @@ function ensureLayers(map: maplibregl.Map) {
     },
     before,
   );
+  // shared bike or scooter: solid teal
+  map.addLayer(
+    {
+      id: "owm-transit-rental",
+      type: "line",
+      source: SOURCE,
+      metadata: meta,
+      filter: ["==", ["get", "kind"], "rental"],
+      layout: { "line-cap": "round", "line-join": "round" },
+      paint: {
+        "line-color": "#0d9488",
+        "line-width": ["interpolate", ["linear"], ["zoom"], 8, 3, 15, 6],
+      },
+    },
+    before,
+  );
   // vehicles: the line's colour on a white casing, so dark and light colours both show
   map.addLayer(
     {
@@ -105,7 +121,7 @@ export function itineraryFeatures(it: TransitItinerary | undefined) {
       .map((l) => ({
         type: "Feature" as const,
         properties: {
-          kind: l.kind === "transit" ? "transit" : "walk",
+          kind: l.kind === "transit" || l.kind === "rental" ? l.kind : "walk",
           color: l.color ?? "#64748b",
         },
         geometry: { type: "LineString" as const, coordinates: l.shape },

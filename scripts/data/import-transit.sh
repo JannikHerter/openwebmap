@@ -33,6 +33,20 @@ what="${1:-all}"
 
 mkdir -p "$T/build" "$T/feeds" "$T/osm" "$DATA/logs"
 
+write_gbfs() { # the gbfs: section (TRANSIT_GBFS_FEEDS), empty when there are none
+  [[ ${#TRANSIT_GBFS_FEEDS[@]} -gt 0 && "${TRANSIT_GBFS:-1}" != 0 ]] || return 0
+  echo "gbfs:"
+  echo "  update_interval: 60"
+  echo "  http_timeout: 30"
+  echo "  feeds:"
+  local line id url licence publisher
+  for line in "${TRANSIT_GBFS_FEEDS[@]}"; do
+    IFS='|' read -r id url licence publisher <<<"$line"
+    echo "    $id:"
+    echo "      url: $url"
+  done
+}
+
 write_config() { # file, with_timetable (1/0)
   local out=$1 with_tt=$2
   {
@@ -64,6 +78,7 @@ limits:
   street_routing_max_direct_seconds: 7200
   max_max_matching_distance: 250
 YAML
+    write_gbfs
     [[ $with_tt == 1 ]] || return 0
     cat <<YAML
 timetable:

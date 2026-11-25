@@ -13,6 +13,7 @@ import {
   type MotisPlanResponse,
   type MotisStopTimesResponse,
   parseDepartures,
+  parseLeg,
   parsePlan,
   planUrl,
   platformOf,
@@ -175,5 +176,49 @@ describe("helpers", () => {
     expect(url.searchParams.get("fromPlace")).toBe("50.943000,6.958300");
     expect(url.searchParams.get("arriveBy")).toBe("true");
     expect(url.searchParams.get("time")).toBe("2026-11-23T07:30:00.000Z");
+  });
+});
+
+describe("shared bikes and scooters", () => {
+  it("asks MOTIS for rental legs only when wanted", () => {
+    const url = new URL(
+      planUrl({ from: [13.41, 52.52], to: [13.39, 52.5], arriveBy: false, sharing: true }),
+      "http://x",
+    );
+    expect(url.searchParams.get("preTransitModes")).toBe("WALK,RENTAL");
+    expect(url.searchParams.get("directModes")).toBe("WALK,RENTAL");
+    const plain = new URL(
+      planUrl({ from: [13.41, 52.52], to: [13.39, 52.5], arriveBy: false }),
+      "http://x",
+    );
+    expect(plain.searchParams.get("preTransitModes")).toBeNull();
+  });
+  it("reads the system, station and the operator's page of a rental leg", () => {
+    const leg = parseLeg({
+      mode: "RENTAL",
+      from: { name: "Alexanderplatz", lat: 52.52, lon: 13.41 },
+      to: { name: "Ziel", lat: 52.5, lon: 13.39 },
+      duration: 720,
+      startTime: "2026-11-25T13:00:00Z",
+      endTime: "2026-11-25T13:12:00Z",
+      scheduledStartTime: "2026-11-25T13:00:00Z",
+      scheduledEndTime: "2026-11-25T13:12:00Z",
+      realTime: false,
+      distance: 2400,
+      legGeometry: { points: "", precision: 6, length: 0 },
+      rental: {
+        systemName: "nextbike Berlin",
+        formFactor: "BICYCLE",
+        fromStationName: "Alexanderplatz",
+        rentalUriWeb: "https://nxtb.it/p/1",
+      },
+    } as never);
+    expect(leg.kind).toBe("rental");
+    expect(leg.rental).toEqual({
+      system: "nextbike Berlin",
+      formFactor: "BICYCLE",
+      station: "Alexanderplatz",
+      url: "https://nxtb.it/p/1",
+    });
   });
 });

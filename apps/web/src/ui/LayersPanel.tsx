@@ -77,6 +77,41 @@ export function LayersPanel({
       toggle: () => dispatch({ type: "setTrafficVisible", visible: !trafficVisible }),
     },
     { id: "3d", icon: "cube", label: t("layer3d"), on: tilted, toggle: onToggle3d },
+    {
+      id: "hiking",
+      icon: "hiking",
+      label: t("layerHiking"),
+      on: layers.hiking,
+      toggle: () => setLayers({ hiking: !layers.hiking }),
+    },
+    {
+      id: "cycling",
+      icon: "bike",
+      label: t("layerCycling"),
+      on: layers.cycling,
+      toggle: () => setLayers({ cycling: !layers.cycling }),
+    },
+    {
+      id: "street-photos",
+      icon: "camera",
+      label: t("layerStreetPhotos"),
+      on: layers.streetPhotos,
+      toggle: () => setLayers({ streetPhotos: !layers.streetPhotos }),
+    },
+    {
+      id: "indoor",
+      icon: "indoor",
+      label: t("layerIndoor"),
+      on: layers.indoor,
+      toggle: () => setLayers({ indoor: !layers.indoor }),
+    },
+    {
+      id: "globe",
+      icon: "globe",
+      label: t("layerGlobe"),
+      on: layers.globe,
+      toggle: () => setLayers({ globe: !layers.globe }),
+    },
   ];
 
   return (

@@ -1,5 +1,11 @@
 import { layers, namedFlavor } from "@protomaps/basemaps";
-import type { LayerSpecification, SourceSpecification, StyleSpecification } from "maplibre-gl";
+import type {
+  ExpressionSpecification,
+  FilterSpecification,
+  LayerSpecification,
+  SourceSpecification,
+  StyleSpecification,
+} from "maplibre-gl";
 import { REGION_BOUNDS } from "../config.ts";
 import { language, t } from "../lib/i18n.ts";
 
@@ -23,6 +29,10 @@ export const BUILDINGS_3D_LAYER = "owm-buildings-3d";
 /** Layers of the base style are drawn over these: imagery and hillshade go right above. */
 const LAST_GROUND_LAYER = "landuse_pier";
 
+/** Our own OSM layers (scripts/data/build-overlays.sh): hiking/cycling routes, indoor. */
+export const OVERLAY_SOURCE = "owm-overlays";
+export const INDOOR_LAYERS = ["owm-indoor-fill", "owm-indoor-line", "owm-indoor-labels"];
+
 /** Sources that belong to the style itself (rebuilt by buildStyle, not carried over). */
 const STYLE_SOURCES = new Set([
   BASEMAP_SOURCE,
@@ -30,6 +40,7 @@ const STYLE_SOURCES = new Set([
   DEM_SOURCE,
   TERRAIN_SOURCE,
   CONTOUR_SOURCE,
+  OVERLAY_SOURCE,
 ]);
 
 export type BaseLayer = "map" | "satellite";
@@ -45,6 +56,126 @@ export interface StyleOptions {
   contoursUrl?: string | undefined;
   /** WebGL runs on the CPU: skip what costs the most there (see `lighten`). */
   lite?: boolean;
+  /** Waymarked route networks on the map. */
+  hiking?: boolean;
+  cycling?: boolean;
+  /** Rooms and corridors at high zoom (one level at a time, see IndoorLevels). */
+  indoor?: boolean;
+}
+
+const ROUTE_KINDS = {
+  hiking: { routes: ["hiking", "foot"], color: "#c2410c", dark: "#fb923c" },
+  cycling: { routes: ["bicycle", "mtb"], color: "#7c3aed", dark: "#c4b5fd" },
+} as const;
+
+/** Line width by network: international/national thick, local thin. */
+const NETWORK_WIDTH = (scale: number): ExpressionSpecification => [
+  "*",
+  scale,
+  ["match", ["get", "network"], ["iwn", "icn", "nwn", "ncn"], 2.4, ["rwn", "rcn"], 1.8, 1.2],
+];
+
+function routeLayers(kind: keyof typeof ROUTE_KINDS, dark: boolean): LayerSpecification[] {
+  const { routes, color, dark: darkColor } = ROUTE_KINDS[kind];
+  const filter: FilterSpecification = ["in", ["get", "route"], ["literal", routes]];
+  return [
+    {
+      id: `owm-routes-${kind}`,
+      type: "line",
+      source: OVERLAY_SOURCE,
+      "source-layer": "routes",
+      filter,
+      layout: { "line-join": "round", "line-cap": "round" },
+      paint: {
+        "line-color": dark ? darkColor : color,
+        "line-opacity": 0.8,
+        "line-width": [
+          "interpolate",
+          ["linear"],
+          ["zoom"],
+          6,
+          NETWORK_WIDTH(0.8),
+          12,
+          NETWORK_WIDTH(1.5),
+          16,
+          NETWORK_WIDTH(2.5),
+        ],
+      },
+    },
+    {
+      id: `owm-routes-${kind}-labels`,
+      type: "symbol",
+      source: OVERLAY_SOURCE,
+      "source-layer": "routes",
+      filter,
+      minzoom: 11,
+      layout: {
+        "symbol-placement": "line",
+        "text-field": ["coalesce", ["get", "ref"], ["get", "name"]],
+        "text-font": ["Noto Sans Medium"],
+        "text-size": 11,
+        "symbol-spacing": 350,
+        "text-max-angle": 30,
+      },
+      paint: {
+        "text-color": dark ? darkColor : color,
+        "text-halo-color": dark ? "#111418" : "#ffffff",
+        "text-halo-width": 1.5,
+      },
+    },
+  ];
+}
+
+/** Rooms, areas and corridors; IndoorLevels sets which level is shown. */
+function indoorLayers(dark: boolean): LayerSpecification[] {
+  const level: FilterSpecification = ["==", ["get", "level"], "0"];
+  return [
+    {
+      id: "owm-indoor-fill",
+      type: "fill",
+      source: OVERLAY_SOURCE,
+      "source-layer": "indoor",
+      minzoom: 17,
+      filter: ["all", level, ["==", ["geometry-type"], "Polygon"]],
+      paint: {
+        "fill-color": [
+          "match",
+          ["get", "indoor"],
+          "corridor",
+          dark ? "#2a3340" : "#eef2f7",
+          dark ? "#33302a" : "#fbf4e6",
+        ],
+        "fill-outline-color": dark ? "#6b7280" : "#a8a29e",
+      },
+    },
+    {
+      id: "owm-indoor-line",
+      type: "line",
+      source: OVERLAY_SOURCE,
+      "source-layer": "indoor",
+      minzoom: 17,
+      filter: level,
+      paint: { "line-color": dark ? "#9ca3af" : "#78716c", "line-width": 1 },
+    },
+    {
+      id: "owm-indoor-labels",
+      type: "symbol",
+      source: OVERLAY_SOURCE,
+      "source-layer": "indoor",
+      minzoom: 18,
+      filter: level,
+      layout: {
+        "text-field": ["coalesce", ["get", "name"], ["get", "ref"]],
+        "text-font": ["Noto Sans Regular"],
+        "text-size": 11,
+      },
+      paint: {
+        "text-color": dark ? "#e5e7eb" : "#44403c",
+        "text-halo-color": dark ? "#111418" : "#ffffff",
+        "text-halo-width": 1.2,
+      },
+    },
+  ];
 }
 
 /**
@@ -202,7 +333,7 @@ function lighten(layer: LayerSpecification): LayerSpecification {
 }
 
 export function buildStyle(options: StyleOptions): StyleSpecification {
-  const { dark, base, terrain, terrain3d, contoursUrl, lite } = options;
+  const { dark, base, terrain, terrain3d, contoursUrl, lite, hiking, cycling, indoor } = options;
   const satellite = base === "satellite";
   const origin = window.location.origin;
   // over imagery the dark flavour's labels (light text, dark halo) read best
@@ -252,19 +383,34 @@ export function buildStyle(options: StyleOptions): StyleSpecification {
     };
     ground.push(...contourLayers(flavorDark, satellite));
   }
+  // over the roads, under the labels
+  const overlays: LayerSpecification[] = [];
+  if (hiking || cycling || indoor)
+    sources[OVERLAY_SOURCE] = {
+      type: "vector",
+      url: `pmtiles://${origin}/tiles/overlays.pmtiles`,
+      attribution:
+        '© <a href="https://openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a>',
+    };
+  if (indoor) overlays.push(...indoorLayers(flavorDark));
+  if (hiking) overlays.push(...routeLayers("hiking", flavorDark));
+  if (cycling) overlays.push(...routeLayers("cycling", flavorDark));
   const style: StyleSpecification = {
     version: 8,
     glyphs: `${origin}/map-assets/fonts/{fontstack}/{range}.pbf`,
     sprite: `${origin}/map-assets/sprites/v4/${flavorDark ? "dark" : "light"}`,
     sources,
     // extruded buildings halve the frame rate on the CPU; the lite map stays flat there
-    layers: lite
-      ? insertAfter(baseLayers, LAST_GROUND_LAYER, ground)
-      : withBuildings3d(
-          insertAfter(baseLayers, LAST_GROUND_LAYER, ground),
-          flavorDark && !satellite,
-          satellite,
-        ),
+    layers: beforeLabels(
+      lite
+        ? insertAfter(baseLayers, LAST_GROUND_LAYER, ground)
+        : withBuildings3d(
+            insertAfter(baseLayers, LAST_GROUND_LAYER, ground),
+            flavorDark && !satellite,
+            satellite,
+          ),
+      overlays,
+    ),
   };
   if (terrain3d) style.terrain = { source: TERRAIN_SOURCE, exaggeration: 1.3 };
   return style;
@@ -279,6 +425,14 @@ function insertAfter(
   const index = list.findIndex((l) => l.id === id);
   const out = [...list];
   out.splice(index >= 0 ? index + 1 : 1, 0, ...extra);
+  return out;
+}
+
+function beforeLabels(list: LayerSpecification[], extra: LayerSpecification[]) {
+  if (!extra.length) return list;
+  const labels = list.findIndex((l) => l.id === LABELS_START_LAYER);
+  const out = [...list];
+  out.splice(labels >= 0 ? labels : out.length, 0, ...extra);
   return out;
 }
 

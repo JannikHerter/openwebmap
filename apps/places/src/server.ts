@@ -21,6 +21,7 @@ import { allowedSource, type ImageCache, verify } from "./proxy.ts";
 import type { RadarService } from "./radar.ts";
 import { Reviews } from "./reviews.ts";
 import { StreetPictures, validRef } from "./street.ts";
+import { StreetTiles } from "./street-tiles.ts";
 import type { WarningStore } from "./weather/dwd.ts";
 
 const num = (v: string | undefined) => {
@@ -138,9 +139,14 @@ export function createApp(
         onError: (c) => c.json({ error: "request too large" }, 413),
       }),
     );
-  for (const path of ["/v1/media", "/v1/reviews", "/v1/street", "/v1/street/*"])
+  for (const path of ["/v1/media", "/v1/reviews", "/v1/street", "/v1/street/:collection/:id"])
     app.use(path, limited(limits.lookups));
-  for (const path of ["/v1/imagery/:z/*", "/v1/radar/:frame/*", "/v1/image/*"])
+  for (const path of [
+    "/v1/imagery/:z/*",
+    "/v1/radar/:frame/*",
+    "/v1/image/*",
+    "/v1/street/tiles/*",
+  ])
     app.use(path, limited(limits.tiles));
   app.use("/v1/media", compress());
   app.use("/v1/charging", compress());
@@ -148,6 +154,7 @@ export function createApp(
   app.use("/v1/imagery/sources", compress());
   app.use("/v1/street/*", compress());
   const street = new StreetPictures(deps);
+  const streetTiles = new StreetTiles(deps.userAgent);
   const reviews = new Reviews(deps.userAgent, deps.fetchJson);
   app.use("/v1/reviews", compress());
 
@@ -339,6 +346,23 @@ export function createApp(
       "content-type": "image/png",
       // a forecast frame is recomputed every few minutes
       "cache-control": "public, max-age=300",
+    });
+  });
+
+  /** Where street-level pictures exist (Panoramax vector tiles), for the map layer. */
+  app.get("/v1/street/tiles/:z{[0-9]+}/:x{[0-9]+}/:y{[0-9]+}", async (c) => {
+    const [z, x, y] = [c.req.param("z"), c.req.param("x"), c.req.param("y")].map(Number) as [
+      number,
+      number,
+      number,
+    ];
+    const tile = await streetTiles.get(z, x, y);
+    if (tile.status === "none")
+      return c.body(null, 204, { "cache-control": "public, max-age=86400" });
+    if (tile.status !== "ok") return c.text("street photos unavailable", 503);
+    return c.body(tile.body as Uint8Array<ArrayBuffer>, 200, {
+      "content-type": "application/vnd.mapbox-vector-tile",
+      "cache-control": "public, max-age=21600",
     });
   });
 

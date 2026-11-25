@@ -10,7 +10,7 @@ import {
   type TransitStop,
   type VehicleKind,
 } from "./motis.ts";
-import { TRANSIT_SOURCES } from "./sources.ts";
+import { SHARING_SOURCES, TRANSIT_SOURCES } from "./sources.ts";
 import { fromLocalInput, minutesBetween, toLocalInput } from "./time.ts";
 
 export const VEHICLE_ICON: Record<VehicleKind, string> = {
@@ -124,8 +124,11 @@ function LegChips({ itinerary }: { itinerary: TransitItinerary }) {
           {l.kind === "transit" ? (
             <LineChip leg={l} />
           ) : (
-            <span className="walk-chip" title={t("walk")}>
-              <Icon name="walk" size={14} />
+            <span
+              className={`walk-chip${l.kind === "rental" ? " rental-chip" : ""}`}
+              title={l.kind === "rental" ? (l.rental?.system ?? "") : t("walk")}
+            >
+              <Icon name={l.kind === "rental" ? "bike" : "walk"} size={14} />
               <span>{Math.round(l.durationS / 60)}</span>
             </span>
           )}
@@ -271,6 +274,51 @@ function TransitLegView({ leg }: { leg: TransitLeg }) {
   );
 }
 
+/** "Ride a nextbike Berlin bike from Alexanderplatz · 12 min · 2.4 km", and the operator's page. */
+function RentalLegView({ leg }: { leg: TransitLeg }) {
+  const r = leg.rental;
+  const scooter = r?.formFactor?.startsWith("SCOOTER") || r?.formFactor === "MOPED";
+  const car = r?.formFactor === "CAR";
+  return (
+    <li className="leg walk-leg rental-leg">
+      <Icon name={car ? "car" : scooter ? "scooter" : "bike"} size={18} />
+      <span>
+        {t(car ? "rentCar" : scooter ? "rentScooter" : "rentBike", { system: r?.system ?? "" })}
+        {r?.station ? <span className="muted"> · {r.station}</span> : null}
+        <span className="muted">
+          {" · "}
+          {formatDuration(leg.durationS)}
+          {leg.distanceM ? ` · ${formatDistance(leg.distanceM)}` : ""}
+        </span>
+        {r?.url ? (
+          <>
+            {" · "}
+            <a href={r.url} target="_blank" rel="noopener noreferrer">
+              {t("rentOpen")}
+            </a>
+          </>
+        ) : null}
+      </span>
+    </li>
+  );
+}
+
+/** Shared bikes and scooters in the connections (GBFS through MOTIS). */
+export function SharingOption() {
+  const { options } = useAppState();
+  const dispatch = useDispatch();
+  return (
+    <label className="sharing-option">
+      <input
+        type="checkbox"
+        checked={options.sharing}
+        onChange={(e) => dispatch({ type: "setOptions", options: { sharing: e.target.checked } })}
+      />{" "}
+      {t("useSharing")}
+    </label>
+  );
+}
+
 function WalkLegView({ leg }: { leg: TransitLeg }) {
   return (
     <li className="leg walk-leg">
@@ -301,7 +349,13 @@ export function ItineraryDetails({ itinerary }: { itinerary: TransitItinerary })
                 <span>{t("transferMin", { min: transfer })}</span>
               </li>
             ) : null}
-            {leg.kind === "transit" ? <TransitLegView leg={leg} /> : <WalkLegView leg={leg} />}
+            {leg.kind === "transit" ? (
+              <TransitLegView leg={leg} />
+            ) : leg.kind === "rental" ? (
+              <RentalLegView leg={leg} />
+            ) : (
+              <WalkLegView leg={leg} />
+            )}
           </Fragment>
         );
       })}
@@ -309,7 +363,7 @@ export function ItineraryDetails({ itinerary }: { itinerary: TransitItinerary })
   );
 }
 
-export function TransitAttribution() {
+export function TransitAttribution({ sharing = false }: { sharing?: boolean }) {
   return (
     <p className="transit-attribution muted">
       {t("timetableData")}{" "}
@@ -322,13 +376,28 @@ export function TransitAttribution() {
           ({s.licence})
         </Fragment>
       ))}
+      {sharing ? (
+        <>
+          <br />
+          {t("sharingData")}{" "}
+          {SHARING_SOURCES.map((src, k) => (
+            <Fragment key={src.name}>
+              {k > 0 ? " · " : ""}
+              <a href={src.url} target="_blank" rel="noopener noreferrer">
+                {src.name}
+              </a>{" "}
+              ({src.licence})
+            </Fragment>
+          ))}
+        </>
+      ) : null}
     </p>
   );
 }
 
 /** Earlier / later connections (MOTIS paging cursors). */
 function usePaging() {
-  const { waypoints, transitTime, transitCursors } = useAppState();
+  const { waypoints, transitTime, transitCursors, options } = useAppState();
   const dispatch = useDispatch();
   const [busy, setBusy] = useState<"earlier" | "later" | undefined>();
   const from = waypoints[0];
@@ -361,6 +430,7 @@ function usePaging() {
         arriveBy: transitTime.arriveBy,
         cursor,
         ...(transitTime.time !== undefined ? { time: transitTime.time } : {}),
+        ...(options.sharing ? { sharing: true } : {}),
       },
       controller.signal,
     )
@@ -437,7 +507,11 @@ export function TransitResults() {
           <ItineraryDetails itinerary={selected} />
         </div>
       ) : null}
-      {itineraries.length ? <TransitAttribution /> : null}
+      {itineraries.length ? (
+        <TransitAttribution
+          sharing={itineraries.some((it) => it.legs.some((l) => l.kind === "rental"))}
+        />
+      ) : null}
     </div>
   );
 }

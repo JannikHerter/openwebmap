@@ -13,9 +13,11 @@ import {
   urlFromState,
 } from "./lib/url.ts";
 import { LiveViewer, useViewingLive } from "./live/LiveShare.tsx";
+import { IndoorLevels } from "./map/IndoorLevels.tsx";
 import { MapInteractions } from "./map/MapInteractions.tsx";
 import { MapView } from "./map/MapView.tsx";
 import { Markers } from "./map/Markers.tsx";
+import { RoutePopups } from "./map/RoutePopups.tsx";
 import { MeasureTool } from "./measure/MeasureTool.tsx";
 import { Navigation } from "./nav/Navigation.tsx";
 import { OfflineNotice } from "./offline/OfflineMaps.tsx";
@@ -24,6 +26,7 @@ import { ReachPanel } from "./reach/ReachPanel.tsx";
 import { PlaceInput } from "./search/PlaceInput.tsx";
 import type { Place } from "./search/photon.ts";
 import { type AppState, initialState, useAppState, useDispatch } from "./state.tsx";
+import { StreetPhotosLayer } from "./street/StreetPhotosLayer.tsx";
 import { TrafficLayer } from "./traffic/TrafficLayer.tsx";
 import { TrafficPanel } from "./traffic/TrafficPanel.tsx";
 import { TransitLayer } from "./transit/TransitLayer.tsx";
@@ -341,6 +344,9 @@ export function App() {
         <ImageryCredit />
         <OfflineNotice />
         <RadarLayer />
+        <StreetPhotosLayer />
+        <IndoorLevels />
+        <RoutePopups />
         <LiveViewer />
         <TransferImport />
         {view === "navigating" ? <Navigation /> : null}

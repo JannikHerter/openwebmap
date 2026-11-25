@@ -241,6 +241,8 @@ export type Breakdown = Array<{ key: string; meters: number }>;
 export interface RoadBreakdown {
   surface: Breakdown;
   roads: Breakdown;
+  /** Traffic lights on the way, in metres along the route. */
+  signals: number[];
 }
 
 interface EdgeKinds {
@@ -249,6 +251,18 @@ interface EdgeKinds {
   use?: string;
   cycle_lane?: string;
   length?: number;
+  end_node?: { traffic_signal?: boolean };
+}
+
+/** Where the edges end at a traffic light, in metres along the route (from `offsetM`). */
+export function signalPositions(edges: EdgeKinds[], offsetM: number): number[] {
+  const out: number[] = [];
+  let along = offsetM;
+  for (const e of edges) {
+    along += (e.length ?? 0) * 1000;
+    if (e.end_node?.traffic_signal) out.push(along);
+  }
+  return out;
 }
 
 export const SURFACE_KEYS = ["paved", "compacted", "unpaved", "unknown"] as const;
@@ -316,8 +330,10 @@ export async function fetchRoadBreakdown(
   route: Route,
   signal?: AbortSignal,
 ): Promise<RoadBreakdown | undefined> {
+  const cum = cumulative(route.shape);
+  const chunks = chunkShape(route.shape);
   const parts = await Promise.all(
-    chunkShape(route.shape).map(({ points }) =>
+    chunks.map(({ points }) =>
       post<{ edges?: EdgeKinds[] }>(
         "trace_attributes",
         {
@@ -331,6 +347,7 @@ export async function fetchRoadBreakdown(
               "edge.use",
               "edge.cycle_lane",
               "edge.length",
+              "node.traffic_signal",
             ],
             action: "include",
           },
@@ -343,6 +360,9 @@ export async function fetchRoadBreakdown(
   const edges = parts.flatMap((p) => p?.edges ?? []);
   const motorised = route.costing !== "bicycle" && route.costing !== "pedestrian";
   return {
+    signals: parts.flatMap((p, i) =>
+      signalPositions(p?.edges ?? [], cum[chunks[i]?.start ?? 0] ?? 0),
+    ),
     surface: breakdownOf(edges, (e) => surfaceClass(e.surface), SURFACE_KEYS),
     roads: breakdownOf(
       edges,

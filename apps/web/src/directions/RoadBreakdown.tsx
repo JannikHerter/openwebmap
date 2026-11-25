@@ -1,6 +1,10 @@
+import type { GeoJSONSource } from "maplibre-gl";
 import { useEffect, useState } from "react";
 import { formatDistance } from "../lib/format.ts";
+import { cumulative, pointAlong } from "../lib/geo.ts";
 import { type MessageKey, t } from "../lib/i18n.ts";
+import { useMap } from "../map/MapView.tsx";
+import { Icon } from "../ui/Icon.tsx";
 import { type Breakdown, fetchRoadBreakdown, type RoadBreakdown } from "./routeDetails.ts";
 import { isMotorised, type Route } from "./valhalla.ts";
 
@@ -68,12 +72,71 @@ export function RoadBreakdownChart({ route }: { route: Route }) {
       .catch(() => {});
     return () => controller.abort();
   }, [route]);
+  useRouteSignals(route, data?.signals);
   if (!data) return null;
   const motorised = isMotorised(route.costing);
   return (
     <div className="breakdowns">
+      {data.signals.length && route.costing !== "pedestrian" ? (
+        <p className="muted route-signals">
+          <Icon name="traffic-light" size={16} />{" "}
+          {data.signals.length === 1
+            ? t("trafficLightOne")
+            : t("trafficLights", { n: data.signals.length })}
+        </p>
+      ) : null}
       <SegmentedBar title={t("roadTypes")} parts={data.roads} />
       {!motorised ? <SegmentedBar title={t("surface")} parts={data.surface} /> : null}
     </div>
   );
+}
+
+const SIGNALS_SOURCE = "owm-route-signals";
+
+/** The traffic lights of the selected route as small dots on the map (from zoom 13). */
+function useRouteSignals(route: Route, signals: number[] | undefined) {
+  const map = useMap();
+  useEffect(() => {
+    if (!map || !signals?.length || route.costing === "pedestrian") return;
+    const cum = cumulative(route.shape);
+    const data = {
+      type: "FeatureCollection" as const,
+      features: signals.flatMap((m) => {
+        const p = pointAlong(route.shape, cum, m)?.point;
+        return p
+          ? [
+              {
+                type: "Feature" as const,
+                properties: {},
+                geometry: { type: "Point" as const, coordinates: p },
+              },
+            ]
+          : [];
+      }),
+    };
+    const add = () => {
+      const source = map.getSource(SIGNALS_SOURCE) as GeoJSONSource | undefined;
+      if (source) return source.setData(data);
+      map.addSource(SIGNALS_SOURCE, { type: "geojson", data });
+      map.addLayer({
+        id: SIGNALS_SOURCE,
+        type: "circle",
+        source: SIGNALS_SOURCE,
+        minzoom: 13,
+        paint: {
+          "circle-radius": ["interpolate", ["linear"], ["zoom"], 13, 3, 17, 6],
+          "circle-color": "#dc2626",
+          "circle-stroke-color": "#fde047",
+          "circle-stroke-width": ["interpolate", ["linear"], ["zoom"], 13, 1, 17, 2],
+        },
+      });
+    };
+    add();
+    map.on("style.load", add);
+    return () => {
+      map.off("style.load", add);
+      if (map.getLayer(SIGNALS_SOURCE)) map.removeLayer(SIGNALS_SOURCE);
+      if (map.getSource(SIGNALS_SOURCE)) map.removeSource(SIGNALS_SOURCE);
+    };
+  }, [map, route, signals]);
 }

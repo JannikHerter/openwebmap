@@ -68,6 +68,7 @@ export function RouteController() {
           to: pts[pts.length - 1] as LngLat,
           arriveBy,
           ...(time !== undefined ? { time } : {}),
+          ...(opts.sharing ? { sharing: true } : {}),
         },
         controller.signal,
       )

@@ -9,6 +9,15 @@ export interface MapLayers {
   contours: boolean;
   /** Rain radar overlay (DWD). */
   radar: boolean;
+  /** Waymarked hiking and cycling routes (OSM route relations). */
+  hiking: boolean;
+  cycling: boolean;
+  /** Indoor maps (rooms and corridors by level) at high zoom. */
+  indoor: boolean;
+  /** Where open street-level photos exist (Panoramax). */
+  streetPhotos: boolean;
+  /** The whole earth as a globe when zoomed out. */
+  globe: boolean;
 }
 
 const KEY = "map-layers";
@@ -17,26 +26,34 @@ export const DEFAULT_LAYERS: MapLayers = {
   terrain: false,
   contours: false,
   radar: false,
+  hiking: false,
+  cycling: false,
+  indoor: false,
+  streetPhotos: false,
+  globe: false,
 };
 
-/** Stored choice, tolerant of older/garbled values. */
-export function readMapLayers(): MapLayers {
-  const stored = readStored<Partial<MapLayers>>(KEY, {});
+function fromStored(stored: Partial<MapLayers>): MapLayers {
   return {
     base: stored.base === "satellite" ? "satellite" : "map",
     terrain: stored.terrain === true,
     contours: stored.contours === true,
     radar: stored.radar === true,
+    hiking: stored.hiking === true,
+    cycling: stored.cycling === true,
+    indoor: stored.indoor === true,
+    streetPhotos: stored.streetPhotos === true,
+    globe: stored.globe === true,
   };
+}
+
+/** Stored choice, tolerant of older/garbled values. */
+export function readMapLayers(): MapLayers {
+  return fromStored(readStored<Partial<MapLayers>>(KEY, {}));
 }
 
 export function useMapLayers(): [MapLayers, (change: Partial<MapLayers>) => void] {
   const [stored, setStored] = useStored<Partial<MapLayers>>(KEY, {});
-  const layers: MapLayers = {
-    base: stored.base === "satellite" ? "satellite" : "map",
-    terrain: stored.terrain === true,
-    contours: stored.contours === true,
-    radar: stored.radar === true,
-  };
+  const layers = fromStored(stored);
   return [layers, (change) => setStored((prev) => ({ ...prev, ...change }))];
 }

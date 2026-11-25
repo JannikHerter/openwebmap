@@ -98,6 +98,15 @@ export interface MotisLeg {
   intermediateStops?: MotisPlace[];
   legGeometry: { points: string; precision: number; length: number };
   alerts?: MotisAlert[];
+  /** Shared vehicle (GBFS) for a RENTAL leg. */
+  rental?: {
+    systemName?: string;
+    formFactor?: string;
+    fromStationName?: string;
+    toStationName?: string;
+    rentalUriWeb?: string;
+    url?: string;
+  };
 }
 
 export interface MotisItinerary {
@@ -158,7 +167,16 @@ export interface TransitStop {
 }
 
 export interface TransitLeg {
-  kind: "walk" | "transit" | "bike" | "car";
+  kind: "walk" | "transit" | "bike" | "car" | "rental";
+  /** A shared bike, scooter or car (kind "rental"). */
+  rental?: {
+    system: string;
+    /** GBFS form factor: BICYCLE, CARGO_BICYCLE, SCOOTER_STANDING, SCOOTER_SEATED, CAR, MOPED … */
+    formFactor?: string;
+    station?: string;
+    /** The operator's page for this vehicle or station (opened by the user). */
+    url?: string;
+  };
   vehicle?: VehicleKind;
   from: TransitStop;
   to: TransitStop;
@@ -230,7 +248,7 @@ export interface Departure {
 const STREET_MODES: Partial<Record<MotisMode, TransitLeg["kind"]>> = {
   WALK: "walk",
   BIKE: "bike",
-  RENTAL: "bike",
+  RENTAL: "rental",
   CAR: "car",
   CAR_PARKING: "car",
   CAR_DROPOFF: "car",
@@ -421,6 +439,16 @@ export function parseLeg(leg: MotisLeg): TransitLeg {
     alerts: alertTexts(leg.alerts),
   };
   if (leg.distance !== undefined) out.distanceM = leg.distance;
+  if (leg.mode === "RENTAL") {
+    const r = leg.rental ?? {};
+    const url = [r.rentalUriWeb, r.url].find((u) => u?.startsWith("https://"));
+    out.rental = {
+      system: r.systemName ?? "",
+      ...(r.formFactor ? { formFactor: r.formFactor } : {}),
+      ...(r.fromStationName ? { station: r.fromStationName } : {}),
+      ...(url ? { url } : {}),
+    };
+  }
   if (!street) {
     const vehicle = vehicleKind(leg.mode);
     out.vehicle = vehicle;
@@ -471,6 +499,14 @@ export function parsePlan(res: MotisPlanResponse): TransitPlan {
   };
   const walk = res.direct.find((d) => d.legs.every((l) => l.mode === "WALK"));
   if (walk) plan.walk = parseItinerary(walk);
+  // a shared bike or scooter the whole way is a real option next to the connections
+  const rideBest = res.direct
+    .filter((d) => d.legs.some((l) => l.mode === "RENTAL"))
+    .sort((a, b) => a.duration - b.duration)[0];
+  if (rideBest) {
+    plan.itineraries.push(parseItinerary(rideBest));
+    plan.itineraries.sort((a, b) => a.end - b.end || a.start - b.start);
+  }
   if (res.previousPageCursor) plan.earlierCursor = res.previousPageCursor;
   if (res.nextPageCursor) plan.laterCursor = res.nextPageCursor;
   return plan;
@@ -528,6 +564,8 @@ export interface TransitQuery {
   cursor?: string;
   /** Fewer, cheaper results (for the duration on the mode tab). */
   quick?: boolean;
+  /** Shared bikes and scooters (GBFS) before, after or instead of transit. */
+  sharing?: boolean;
 }
 
 const latLon = ([lon, lat]: LngLat) => `${lat.toFixed(6)},${lon.toFixed(6)}`;
@@ -540,7 +578,7 @@ export function planUrl(q: TransitQuery): string {
     // walk up to 15 min to the first and from the last stop
     maxPreTransitTime: "900",
     maxPostTransitTime: "900",
-    directModes: "WALK",
+    directModes: q.sharing ? "WALK,RENTAL" : "WALK",
     maxDirectTime: "3600",
     // stop names, track numbers … in the UI language where feeds have translations
     language,
@@ -551,6 +589,10 @@ export function planUrl(q: TransitQuery): string {
   });
   if (q.time !== undefined) params.set("time", new Date(q.time).toISOString());
   if (q.cursor) params.set("pageCursor", q.cursor);
+  if (q.sharing) {
+    params.set("preTransitModes", "WALK,RENTAL");
+    params.set("postTransitModes", "WALK,RENTAL");
+  }
   return `${BASE}/v6/plan?${params}`;
 }
 

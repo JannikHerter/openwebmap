@@ -14,7 +14,7 @@ import { eventTitle } from "../traffic/labels.ts";
 import { useRouteIncidents } from "../traffic/useRouteIncidents.ts";
 import { outsideTransitCoverage } from "../transit/coverage.ts";
 import { planTransit } from "../transit/motis.ts";
-import { TransitResults, TransitTimeForm } from "../transit/TransitPanel.tsx";
+import { SharingOption, TransitResults, TransitTimeForm } from "../transit/TransitPanel.tsx";
 import { TripTools } from "../trip/TripTools.tsx";
 import { Icon } from "../ui/Icon.tsx";
 import { samplesAlong, WeatherWarnings } from "../weather/WeatherWarnings.tsx";
@@ -298,6 +298,7 @@ function useModeDurations(
           arriveBy: when.arriveBy,
           quick: true,
           ...(when.time !== undefined ? { time: when.time } : {}),
+          ...(options.sharing ? { sharing: true } : {}),
         },
         controller.signal,
       )
@@ -556,6 +557,7 @@ export function DirectionsPanel() {
       {/* one wrapping row: closed they take one line, an opened one takes the full width */}
       <div className="route-extras">
         {mode === "transit" || mode === "auto" ? <TransitTimeForm /> : null}
+        {mode === "transit" ? <SharingOption /> : null}
         {mode !== "transit" ? <RouteOptionsForm mode={mode} options={options} /> : null}
         {mode !== "transit" ? <TripTools mode={mode} options={options} /> : null}
         {/* on the way somewhere is when people share where they are */}

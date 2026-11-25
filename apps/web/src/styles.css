@@ -3347,3 +3347,63 @@ details.live-share summary {
     font-size: 1.3em;
   }
 }
+
+/* indoor maps: floor picker on the left, above the scale */
+.indoor-levels {
+  position: absolute;
+  z-index: 2;
+  left: 12px;
+  bottom: 70px;
+  display: flex;
+  flex-direction: column;
+  border-radius: var(--radius);
+  overflow: hidden;
+  box-shadow: var(--shadow);
+  background: var(--bg-elevated);
+}
+@media (min-width: 768px) {
+  .indoor-levels {
+    left: calc(var(--panel-width) + 24px);
+  }
+}
+@media (max-width: 767px) {
+  .indoor-levels {
+    bottom: calc(var(--sheet-h, 0px) + 70px);
+  }
+}
+.indoor-levels button {
+  min-width: 40px;
+  min-height: 36px;
+  border: 0;
+  background: none;
+  color: var(--fg);
+  font-weight: 600;
+  cursor: pointer;
+}
+.indoor-levels button[aria-pressed="true"] {
+  background: var(--accent);
+  color: #fff;
+}
+
+.route-popup {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 6px;
+}
+
+.rental-chip {
+  color: #0f766e;
+}
+.sharing-option {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.92em;
+}
+fieldset.indoor-levels {
+  margin: 0;
+  padding: 0;
+  border: 0;
+}

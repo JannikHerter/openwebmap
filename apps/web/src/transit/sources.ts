@@ -12,3 +12,12 @@ export const TRANSIT_SOURCES: Array<{ name: string; licence: string; url: string
   },
   { name: "MOTIS", licence: "MIT", url: "https://github.com/motis-project/motis" },
 ];
+
+/** Shared bikes and scooters (GBFS), shown when a connection uses one. */
+export const SHARING_SOURCES: Array<{ name: string; licence: string; url: string }> = [
+  { name: "MobiData BW", licence: "DL-DE-BY-2.0", url: "https://mobidata-bw.de" },
+  { name: "nextbike", licence: "CC0", url: "https://www.nextbike.de" },
+  { name: "JCDecaux", licence: "Licence Ouverte", url: "https://developer.jcdecaux.com" },
+  { name: "Donkey Republic", licence: "CC0", url: "https://www.donkey.bike" },
+  { name: "esel.ac", licence: "CC BY 4.0", url: "https://esel.ac" },
+];

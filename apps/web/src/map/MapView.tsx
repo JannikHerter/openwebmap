@@ -71,6 +71,9 @@ function initialStyleOptions(): StyleOptions {
     terrain: layers.terrain,
     terrain3d: layers.terrain && INITIAL_VIEW.pitch > TILT_3D,
     lite: isLite(readMapDetail()),
+    hiking: layers.hiking,
+    cycling: layers.cycling,
+    indoor: layers.indoor,
     // contours load lazily once the map is up (MapStyle)
   };
 }
@@ -119,6 +122,9 @@ function MapStyle({ map }: { map: MapLibreMap }) {
       terrain3d: layers.terrain && tilted,
       lite,
       contoursUrl: layers.contours ? contoursUrl : undefined,
+      hiking: layers.hiking,
+      cycling: layers.cycling,
+      indoor: layers.indoor,
     };
     const key = JSON.stringify(options);
     if (key === applied.current) return;
@@ -128,7 +134,29 @@ function MapStyle({ map }: { map: MapLibreMap }) {
       transformStyle: (previous: StyleSpecification | undefined, next: StyleSpecification) =>
         carryOverOverlays(previous, next),
     });
-  }, [map, dark, layers.base, layers.terrain, layers.contours, tilted, contoursUrl, lite]);
+  }, [
+    map,
+    dark,
+    layers.base,
+    layers.terrain,
+    layers.contours,
+    layers.hiking,
+    layers.cycling,
+    layers.indoor,
+    tilted,
+    contoursUrl,
+    lite,
+  ]);
+
+  // the globe when zoomed out (MapLibre switches to flat by itself as you zoom in)
+  useEffect(() => {
+    const apply = () => map.setProjection({ type: layers.globe ? "globe" : "mercator" });
+    apply();
+    map.on("style.load", apply);
+    return () => {
+      map.off("style.load", apply);
+    };
+  }, [map, layers.globe]);
 
   // Lite resolution, kept up to date with the window size and the setting.
   useEffect(() => {
