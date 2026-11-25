@@ -534,7 +534,18 @@ export function DirectionsPanel() {
                 suggestions={suggestions}
                 // the first field still to fill in (keyboard users land there)
                 autoFocus={i === waypoints.findIndex((w) => !w)}
-                onChange={(place) => dispatch({ type: "setWaypoint", index: i, place })}
+                onChange={(place) => {
+                  dispatch({ type: "setWaypoint", index: i, place });
+                  // on to the next field still empty (after the list has closed)
+                  if (!place) return;
+                  const next = waypoints.findIndex((w, j) => j !== i && !w);
+                  if (next >= 0)
+                    setTimeout(() => {
+                      document
+                        .querySelectorAll<HTMLInputElement>(".waypoints .place-input input")
+                        [next]?.focus();
+                    }, 200);
+                }}
                 trailing={
                   <button
                     type="button"
@@ -640,6 +651,12 @@ export function DirectionsPanel() {
         </p>
       ) : null}
 
+      {mode === "transit" &&
+      routeStatus !== "no-route" &&
+      outsideTransitCoverage(waypoints.flatMap((w) => (w ? [w.lngLat] : []))) ? (
+        // some trains from the Dutch feed may show: say that Belgium's own lines are missing
+        <p className="hint">{t("transitPartlyBelgium")}</p>
+      ) : null}
       {mode === "transit" ? <TransitResults /> : null}
 
       {routes.length > 0 ? (
@@ -712,6 +729,9 @@ export function DirectionsPanel() {
           ) : null}
           <WeatherWarnings points={samplesAlong(route.shape)} />
           {mode === "auto" ? <RouteZones route={route} vehicle={options.vehicle} /> : null}
+          {mode === "auto" && route.timeRestricted ? (
+            <p className="hint">{t("routeTimeRestricted")}</p>
+          ) : null}
           {mode === "auto" && options.avoidHighways && route.hasHighway ? (
             // Valhalla treats "avoid" as a strong preference, not a ban
             <p className="hint">{t("usesMotorwayAnyway")}</p>

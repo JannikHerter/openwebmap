@@ -288,6 +288,7 @@ export function TrafficLayer({ visible }: { visible: boolean }) {
   const visibleRef = useRef(visible);
   visibleRef.current = visible;
   const refreshRef = useRef<() => void>(() => {});
+  const wasVisible = useRef<boolean | undefined>(undefined);
   /** The traffic service didn't answer: say so, an empty map would read as "no jams". */
   const [failed, setFailed] = useState(false);
 
@@ -447,7 +448,9 @@ export function TrafficLayer({ visible }: { visible: boolean }) {
   useEffect(() => {
     if (!map) return;
     const visibility = visible ? "visible" : "none";
-    if (visible) refreshRef.current();
+    // switched on: fetch now (the first load at start is the debounced one, not this)
+    if (visible && wasVisible.current === false) refreshRef.current();
+    wasVisible.current = visible;
     const apply = () => {
       for (const id of ["owm-flow-line", "owm-events-line", "owm-events-icon"]) {
         if (map.getLayer(id)) map.setLayoutProperty(id, "visibility", visibility);

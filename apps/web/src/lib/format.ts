@@ -37,7 +37,9 @@ export function formatDuration(seconds: number): string {
   if (minutes < 60) return `${minutes} min`;
   const h = Math.floor(minutes / 60);
   const m = minutes % 60;
-  return m ? `${h} h ${m} min` : `${h} h`;
+  // "2 h 23 min", "2 Std. 23 min", "2 u 23 min"
+  const unit = t("hourAbbr");
+  return m ? `${h} ${unit} ${m} min` : `${h} ${unit}`;
 }
 
 export function formatTime(date: Date): string {

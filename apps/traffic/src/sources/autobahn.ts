@@ -162,16 +162,32 @@ async function getJson<T>(url: string, userAgent: string): Promise<T> {
   return (await res.json()) as T;
 }
 
-export function createAutobahnSource(): TrafficSource {
+/** How long a road's last answer stands in when its request fails. */
+export const KEEP_LAST_MS = 30 * 60_000;
+
+/**
+ * Warnings the Autobahn GmbH gets from INRIX (`source: "inrix"`): a commercial provider's data
+ * whose redistribution terms are unclear (ADR 0010). Left out unless TRAFFIC_AUTOBAHN_INRIX=1.
+ */
+export const INRIX_ALLOWED = process.env.TRAFFIC_AUTOBAHN_INRIX === "1";
+
+export function createAutobahnSource(includeInrix = INRIX_ALLOWED): TrafficSource {
   let polls = 0;
   let roadworksCache: TrafficEvent[] = [];
+  /**
+   * The last answer per road and service. One road's request failing (a 503 for the A4's
+   * closures) must not drop its active closures from routing: its last answer is used again
+   * for up to `KEEP_LAST_MS`.
+   */
+  const lastGood = new Map<string, { events: TrafficEvent[]; at: number }>();
 
   const info: TrafficSource["info"] = {
     id: "autobahn",
     name: "Autobahn GmbH – Verkehrsmeldungen",
     country: "DE",
     publisher: "Die Autobahn GmbH des Bundes",
-    license: "Public information (verkehr.autobahn.de); terms not formally published",
+    license:
+      "Public road authority information (verkehr.autobahn.de), no formal licence; INRIX warnings left out (ADR 0010)",
     attribution: "© Die Autobahn GmbH des Bundes",
     homepage: "https://verkehr.autobahn.de",
     provides: ["events", "closures", "flow"],
@@ -181,20 +197,33 @@ export function createAutobahnSource(): TrafficSource {
   async function fetchService(ctx: SourceContext, roads: string[], service: Service) {
     const events: TrafficEvent[] = [];
     const now = ctx.now();
+    let failed = 0;
     await mapConcurrent(roads, 4, async (road) => {
+      const key = `${road}/${service}`;
       try {
         const data = await getJson<Record<string, AutobahnItem[]>>(
           `${BASE}/${encodeURIComponent(road)}/services/${service}`,
           ctx.userAgent,
         );
+        const found: TrafficEvent[] = [];
         for (const item of Object.values(data)[0] ?? []) {
+          if (!includeInrix && item.source === "inrix") continue;
           const event = parseAutobahnItem(item, service, now, road);
-          if (event) events.push(event);
+          if (event) found.push(event);
         }
+        lastGood.set(key, { events: found, at: now });
+        events.push(...found);
       } catch (err) {
-        ctx.log(`autobahn ${road}/${service}: ${(err as Error).message}`);
+        failed++;
+        ctx.log(`autobahn ${key}: ${(err as Error).message}`);
+        const last = lastGood.get(key);
+        // still in force by the last answer: keep it a while rather than open the road
+        if (last && now - last.at <= KEEP_LAST_MS)
+          events.push(...last.events.filter((e) => !e.endsAt || Date.parse(e.endsAt) > now));
       }
     });
+    if (failed)
+      ctx.log(`autobahn ${service}: ${failed} of ${roads.length} roads kept from the last answer`);
     return events;
   }
 

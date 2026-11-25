@@ -36,6 +36,6 @@ export function freeLabel(site: ParkingSite): { free: number; total?: number } |
 }
 
 export const PARKING_SOURCES: Record<ParkingSite["source"], string> = {
-  "mobidata-bw": "MobiData BW (DL-DE-BY-2.0)",
+  "mobidata-bw": "MobiData BW and its publishers (DL-DE-BY-2.0, CC BY 4.0, CC0)",
   rdw: "RDW (CC0)",
 };

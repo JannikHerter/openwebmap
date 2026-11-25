@@ -32,6 +32,8 @@ const SEND_EVERY_MS = 10_000;
 const SEND_AFTER_M = 25;
 
 let session: LiveSession | undefined;
+/** How often a share that isn't moving says "still here". */
+const STILL_RESEND_MS = 60_000;
 let stopCurrent: (() => void) | undefined;
 /** Bumped by every start and stop: a slower, older start must not take over. */
 let generation = 0;
@@ -137,14 +139,17 @@ function run(stored: Stored, key: CryptoKey) {
   remember(stored);
 
   let last: { lat: number; lon: number; at: number } | undefined;
+  let lastPos: GeolocationPosition | undefined;
   let sending = false;
   let finished = false;
-  const send = async (pos: GeolocationPosition) => {
+  const send = async (pos: GeolocationPosition, force = false) => {
     if (finished) return;
+    lastPos = pos;
     const { latitude: lat, longitude: lon, accuracy } = pos.coords;
     const now = Date.now();
     if (sending) return;
     if (
+      !force &&
       last &&
       now - last.at < SEND_EVERY_MS &&
       distanceM([last.lon, last.lat], [lon, lat]) < SEND_AFTER_M
@@ -156,7 +161,8 @@ function run(stored: Stored, key: CryptoKey) {
         lat,
         lon,
         accuracy: Math.round(accuracy),
-        t: pos.timestamp,
+        // a phone lying still gets no new fixes: then the last one, confirmed now
+        t: force ? now : pos.timestamp,
       });
       const put = await fetch(`${API}/${encodeURIComponent(id)}`, {
         method: "PUT",
@@ -184,12 +190,17 @@ function run(stored: Stored, key: CryptoKey) {
     { enableHighAccuracy: true, maximumAge: 5000 },
   );
   const timer = setTimeout(() => finish(false), Math.max(0, expiresAt - Date.now()));
+  // not moving: no callbacks, and the viewer would see "updated 20 min ago" on a live share
+  const keepAlive = setInterval(() => {
+    if (lastPos && (!last || Date.now() - last.at >= STILL_RESEND_MS)) void send(lastPos, true);
+  }, STILL_RESEND_MS);
 
   function finish(byUser: boolean) {
     if (finished) return;
     finished = true;
     if (watch !== undefined) navigator.geolocation.clearWatch(watch);
     clearTimeout(timer);
+    clearInterval(keepAlive);
     // only this share's own state: a newer one may already be running
     forgetIfMine(id);
     if (stopCurrent === stop) stopCurrent = undefined;

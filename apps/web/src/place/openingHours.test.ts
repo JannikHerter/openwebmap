@@ -50,3 +50,25 @@ describe("opening hours on the place's clock", () => {
     }
   });
 });
+
+describe("the week the clocks change", () => {
+  it("lists seven different days", async () => {
+    const { vi } = await import("vitest");
+    const { evaluateOpeningHours } = await import("./openingHours.ts");
+    const tz = process.env.TZ;
+    process.env.TZ = "Europe/Berlin";
+    vi.useFakeTimers({ toFake: ["Date"] });
+    // Friday before the end of summer time (Sunday 25 October 2026)
+    vi.setSystemTime(new Date("2026-10-23T10:00:00+02:00"));
+    try {
+      // not a simple value (PH): the library's path
+      const info = await evaluateOpeningHours("Mo-Su 09:00-17:00; PH off", [6.95, 50.94]);
+      const labels = info?.week.map((d) => d.label) ?? [];
+      expect(new Set(labels).size).toBe(7);
+      expect(info?.week.every((d) => d.ranges !== "–" || d.label)).toBe(true);
+    } finally {
+      vi.useRealTimers();
+      process.env.TZ = tz;
+    }
+  });
+});

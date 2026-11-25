@@ -1,4 +1,5 @@
 import type { AirQuality, ImagerySourcesResponse, StreetPictureResponse } from "@openwebmap/shared";
+import { clientKey, isPrivateAddress } from "@openwebmap/shared/limits";
 import { Hono, type MiddlewareHandler } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { compress } from "hono/compress";
@@ -14,6 +15,9 @@ import {
 } from "./imagery.ts";
 import type { TileCache } from "./imagery-cache.ts";
 import { defaultLimits, type RateLimiter } from "./limits.ts";
+
+export { clientKey, isPrivateAddress };
+
 import type { LiveShares } from "./live.ts";
 import { getMedia, type MediaDeps } from "./media.ts";
 import { createOsmNote, type NoteLimiter, validateNote } from "./notes.ts";
@@ -38,44 +42,9 @@ export interface ImageryDeps {
 }
 
 /** Loopback, private and link-local IPv4/IPv6 (Docker networks, a LAN reverse proxy). */
-export function isPrivateAddress(address: string): boolean {
-  const a = address.replace(/^::ffff:/, "");
-  return (
-    /^(127\.|10\.|192\.168\.|169\.254\.)/.test(a) ||
-    /^172\.(1[6-9]|2\d|3[01])\./.test(a) ||
-    a === "::1" ||
-    /^f[cd][0-9a-f]{2}:/i.test(a) ||
-    /^fe80:/i.test(a)
-  );
-}
-
 function remoteOf(c: { env?: unknown }): string | undefined {
   return (c.env as { incoming?: { socket?: { remoteAddress?: string } } } | undefined)?.incoming
     ?.socket?.remoteAddress;
-}
-
-/**
- * The client for rate limits: `X-Client-IP`, which our gateway sets from the connecting
- * address (or a trusted proxy's view of it) and overwrites whatever a client sends. Believed
- * only from the gateway's network. IPv6 clients get a whole /64, so one host can't dodge the
- * limit by rotating addresses. (Not X-Forwarded-For: its first entry is whatever the client
- * wrote, and Cloudflare appends to it.)
- */
-export function clientKey(clientIp: string | undefined, remote?: string): string {
-  // only our gateway (local or private network) may say who the client is
-  const fromGateway = remote === undefined || isPrivateAddress(remote);
-  const ip = (fromGateway ? clientIp?.trim() : remote) || "unknown";
-  if (!ip.includes(":")) return ip;
-  const [head = "", tail = ""] = ip.split("::");
-  const left = head ? head.split(":") : [];
-  const right = tail ? tail.split(":") : [];
-  const groups = ip.includes("::")
-    ? [...left, ...Array(Math.max(0, 8 - left.length - right.length)).fill("0"), ...right]
-    : left;
-  return `${groups
-    .slice(0, 4)
-    .map((g) => g.toLowerCase().replace(/^0+(?=.)/, ""))
-    .join(":")}::/64`;
 }
 
 /** A 1 × 1 transparent PNG. */

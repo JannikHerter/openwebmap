@@ -26,6 +26,8 @@
 			header Content-Type application/xhtml+xml*
 			header Content-Type application/wasm*
 			header Content-Type image/svg+xml*
+			# street-photo coverage tiles from the places service (3.2 → 2.2 kB a tile)
+			header Content-Type application/vnd.mapbox-vector-tile*
 			header Content-Type application/x-protobuf*
 			header Content-Type application/geo+json*
 		}

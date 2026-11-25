@@ -133,23 +133,49 @@ function useSimulatedPosition(
   }, [route, enabled, offRoute]);
 }
 
-function useGeolocation(enabled: boolean, onFix: (fix: Fix) => void) {
+/** Why there is no position: access refused, no signal, or none for a while. */
+export type GpsProblem = "denied" | "unavailable" | "waiting";
+
+function useGeolocation(
+  enabled: boolean,
+  onFix: (fix: Fix) => void,
+): { problem: GpsProblem | undefined; retry: () => void } {
   const cb = useRef(onFix);
   cb.current = onFix;
+  const [problem, setProblem] = useState<GpsProblem>();
+  const [attempt, setAttempt] = useState(0);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: `attempt` starts watching again
   useEffect(() => {
-    if (!enabled || !navigator.geolocation) return;
+    setProblem(undefined);
+    if (!enabled) return;
+    if (!navigator.geolocation) {
+      setProblem("unavailable");
+      return;
+    }
+    let last = Date.now();
     const id = navigator.geolocation.watchPosition(
-      (pos) =>
+      (pos) => {
+        last = Date.now();
+        setProblem(undefined);
         cb.current({
           lngLat: [pos.coords.longitude, pos.coords.latitude],
           ...(pos.coords.speed !== null ? { speedMps: pos.coords.speed } : {}),
           accuracyM: pos.coords.accuracy,
-        }),
-      () => {},
+        });
+      },
+      (err) => setProblem(err.code === err.PERMISSION_DENIED ? "denied" : "unavailable"),
       { enableHighAccuracy: true, maximumAge: 1000, timeout: 20_000 },
     );
-    return () => navigator.geolocation.clearWatch(id);
-  }, [enabled]);
+    // no fix for 15 s (tunnel, indoors, a phone that hasn't found satellites yet)
+    const check = setInterval(() => {
+      if (Date.now() - last > 15_000) setProblem((p) => p ?? "waiting");
+    }, 5000);
+    return () => {
+      navigator.geolocation.clearWatch(id);
+      clearInterval(check);
+    };
+  }, [enabled, attempt]);
+  return { problem, retry: () => setAttempt((n) => n + 1) };
 }
 
 /** Keeps the screen on; the browser drops the lock when the tab is hidden, so take it again. */
@@ -266,7 +292,7 @@ export function Navigation() {
   const details = useRouteDetails(route);
 
   useWakeLock();
-  useGeolocation(!simulate, setFix);
+  const gps = useGeolocation(!simulate, setFix);
   useSimulatedPosition(route, simulate, simulateParam === "offroute", setFix);
 
   // reset per route
@@ -490,6 +516,22 @@ export function Navigation() {
   return (
     <section className="navigation" aria-label={t("start")}>
       <div className="nav-banner" aria-live="polite">
+        {gps.problem ? (
+          <div className="nav-gps" role="alert">
+            {t(
+              gps.problem === "denied"
+                ? "gpsDenied"
+                : gps.problem === "unavailable"
+                  ? "gpsUnavailable"
+                  : "gpsWaiting",
+            )}{" "}
+            {gps.problem !== "waiting" ? (
+              <button type="button" className="link-button" onClick={gps.retry}>
+                {t("tryAgain")}
+              </button>
+            ) : null}
+          </div>
+        ) : null}
         {voice === null && !muted ? <div className="nav-status">{t("noLocalVoice")}</div> : null}
         {routeStatus !== "ready" ? (
           <div className="nav-status" role="status">

@@ -15,14 +15,14 @@ and how we map them onto OSM.
 | Content | Roadworks, closures (carriageway, entry/exit), traffic warnings with average speed and delay |
 | Locations | GeoJSON LineString **in driving direction** + point |
 | Refresh | Warnings change every few minutes. We poll warnings + closures every 3 min, roadworks every 15 min |
-| Licence | Published on verkehr.autobahn.de; no formal open-data licence stated |
+| Licence | Published on verkehr.autobahn.de; no formal open-data licence stated — see [ADR 0010](../decisions/0010-autobahn-traffic-feed.md): closures and roadworks on, INRIX warnings off by default (`TRAFFIC_AUTOBAHN_INRIX=1`) |
 
 Quirks:
 - `isBlocked` is always `"false"` and `future` is unreliable. Whether a closure is active is
   derived from the German validity text (`schedule.ts`), e.g.
   `Jeden Montag … zwischen dem 17.11.26 und dem 28.11.26 von 20:00 bis 05:00 Uhr.`
 - Warnings with `source: "inrix"` are produced by INRIX for Autobahn GmbH. ⚠️ Redistribution
-  terms for these are unclear — see "Open questions".
+  terms for these are unclear, so they are left out unless `TRAFFIC_AUTOBAHN_INRIX=1`.
 - `CLOSURE_ENTRY_EXIT` describes ramps; only matched edges with `use = ramp` are closed, so a
   bad match can't close the main carriageway.
 

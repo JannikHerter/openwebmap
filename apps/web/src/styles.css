@@ -1248,7 +1248,20 @@ summary {
 }
 
 .layers-overlays {
-  grid-template-columns: repeat(4, 1fr);
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+
+/* narrow phones: three columns, so the labels fit (Dutch is long) */
+@media (max-width: 359px) {
+  .layers-overlays {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+.layer-toggle {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  hyphens: auto;
 }
 
 .layer-tile,
@@ -1816,8 +1829,9 @@ summary {
   .sheet-handle {
     display: block;
     align-self: center;
-    width: 48px;
-    height: 18px;
+    /* a 48×24 target around the visible bar (touch targets of at least 24 px, WCAG 2.5.8) */
+    width: 64px;
+    height: 24px;
     border: 0;
     background: none;
     cursor: pointer;
@@ -1827,9 +1841,9 @@ summary {
   .sheet-handle::after {
     content: "";
     position: absolute;
-    left: 8px;
-    right: 8px;
-    top: 7px;
+    left: 16px;
+    right: 16px;
+    top: 10px;
     height: 4px;
     border-radius: 999px;
     background: var(--border);
@@ -3525,4 +3539,20 @@ fieldset.indoor-levels {
   align-items: center;
   gap: 6px;
   margin: 4px 0;
+}
+
+/* no position in navigation: say why, above the instruction */
+.nav-gps {
+  margin: 0 0 6px;
+  padding: 6px 10px;
+  border-radius: 10px;
+  background: var(--danger);
+  color: #fff;
+  font-size: 0.9em;
+}
+
+.nav-gps .link-button {
+  color: #fff;
+  text-decoration: underline;
+  padding: 0;
 }

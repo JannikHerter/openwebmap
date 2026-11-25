@@ -156,6 +156,10 @@ function MapStyle({ map }: { map: MapLibreMap }) {
 
   // the globe when zoomed out (MapLibre switches to flat by itself as you zoom in)
   useEffect(() => {
+    // the globe shows the whole world (world overview tiles below zoom 6), so the region's
+    // camera bounds don't apply; zoomed out further than 1 it is a dot on white
+    map.setMaxBounds(layers.globe ? null : REGION_BOUNDS);
+    map.setMinZoom(layers.globe ? 1 : null);
     const apply = () => map.setProjection({ type: layers.globe ? "globe" : "mercator" });
     apply();
     map.on("style.load", apply);

@@ -61,7 +61,7 @@ the routing engine's live traffic memory.
 
 | Source | Country | What |
 |---|---|---|
-| Die Autobahn GmbH des Bundes | DE | Closures, roadworks, jam warnings with speeds (motorways) |
+| Die Autobahn GmbH des Bundes | DE | Closures and roadworks on motorways (no formal licence: see [ADR 0010](docs/decisions/0010-autobahn-traffic-feed.md); INRIX jam warnings off by default) |
 | NDW loop detectors | NL | Measured speeds every minute (~1.5k of ~20k sites matched so far, mostly motorways) |
 | NDW travel times | NL | Travel times vs. free flow (~68k segments, incl. urban roads) |
 | NDW temporary closures | NL | Road and carriageway closures (Rijkswaterstaat, provinces, municipalities) |
@@ -74,7 +74,7 @@ the routing engine's live traffic memory.
 | | 🇳🇱 Netherlands | 🇩🇪 Germany |
 |---|---|---|
 | Closures avoided by routing | ✅ national + municipal | ✅ motorways (Autobahn GmbH) |
-| Live speeds / jams on the map | ✅ ~57,000 road segments, incl. cities | ⚠️ only jam *warnings* on motorways (~10 segments at a Friday rush hour) |
+| Live speeds / jams on the map | ✅ ~57,000 road segments, incl. cities | ❌ none yet (the few motorway jam warnings come from INRIX and are off by default, ADR 0010) |
 | City streets | ✅ travel times + municipal closures | ❌ none yet |
 
 Germany's measured traffic flow is published as DATEX II on

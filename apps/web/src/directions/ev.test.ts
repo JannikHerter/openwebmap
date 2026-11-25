@@ -66,3 +66,13 @@ describe("chargingMinutes", () => {
     ).toEqual([19, 28]);
   });
 });
+
+describe("planChargingStops with stops already on the route", () => {
+  it("charges at them instead of suggesting new ones", async () => {
+    const { planChargingStops } = await import("./ev.ts");
+    // 300 km straight east, 250 km range (200 km usable), a charger already at 150 km
+    const long: LngLat[] = Array.from({ length: 301 }, (_, i) => [6 + i * 0.0142, 50.94]);
+    const stops = await planChargingStops(long, 250, undefined, [150_000]);
+    expect(stops).toEqual([]);
+  });
+});

@@ -43,8 +43,13 @@ export function ParkingInfo({ place }: { place: Place }) {
       <p className={label.free > 0 ? "free" : "busy"}>
         {label.free > 0
           ? label.total
-            ? t("parkingFreeOf", { n: label.free, total: label.total })
-            : t("parkingFree", { n: label.free })
+            ? t(label.free === 1 ? "parkingFreeOneOf" : "parkingFreeOf", {
+                n: label.free,
+                total: label.total,
+              })
+            : label.free === 1
+              ? t("parkingFreeOne")
+              : t("parkingFree", { n: label.free })
           : t("parkingFull")}
         {site.open === false ? ` · ${t("closedNow")}` : ""}
       </p>

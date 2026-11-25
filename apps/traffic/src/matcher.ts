@@ -27,6 +27,8 @@ export class Matcher {
   private readonly getStmt: StatementSync;
   private readonly putStmt: StatementSync;
   private active = 0;
+  /** Bumped when the graph changes: a match started before then is for the old graph. */
+  private generation = 0;
   private readonly waiting: Array<() => void> = [];
   readonly stats = { cacheHits: 0, matched: 0, failed: 0, rejected: 0, errors: 0 };
   private readonly valhalla: ValhallaClient;
@@ -81,8 +83,12 @@ export class Matcher {
     }
     const key = Matcher.keyFor(req);
     await this.acquire();
+    const generation = this.generation;
     try {
       const result = await this.valhalla.match(req.coords, req.options);
+      // the graph was rebuilt meanwhile: these edge ids are the old graph's, neither cache
+      // nor use them
+      if (generation !== this.generation) return undefined;
       const accepted = result && this.plausible(req, result) ? result : undefined;
       if (result && !accepted) this.stats.rejected++;
       if (accepted) this.stats.matched++;
@@ -108,6 +114,7 @@ export class Matcher {
       | { value: string }
       | undefined;
     if (row?.value === version) return false;
+    this.generation++;
     this.db.exec("DELETE FROM matches");
     this.db.prepare("INSERT OR REPLACE INTO meta (key, value) VALUES ('graph', ?)").run(version);
     return row !== undefined;

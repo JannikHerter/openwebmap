@@ -127,8 +127,11 @@ export async function evaluateOpeningHours(
   const start = new Date(now);
   start.setHours(0, 0, 0, 0);
   for (let d = 0; d < 7; d++) {
-    const from = new Date(start.getTime() + d * 86_400_000);
-    const to = new Date(from.getTime() + 86_400_000);
+    // calendar days, not 24 h steps: the week the clocks change has a 23 h and a 25 h day
+    const from = new Date(start);
+    from.setDate(start.getDate() + d);
+    const to = new Date(from);
+    to.setDate(from.getDate() + 1);
     const intervals = oh.getOpenIntervals(from, to);
     const ranges = intervals
       .map(([a, b, unknown]) => {

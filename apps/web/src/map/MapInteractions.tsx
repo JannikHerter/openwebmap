@@ -8,6 +8,9 @@ import { type Action, useAppState, useDispatch } from "../state.tsx";
 import { useMap } from "./MapView.tsx";
 
 /** A place for a raw coordinate, named after the nearest address if one is found. */
+/** Town, region and country names of the basemap (Protomaps layers). */
+const PLACE_LABELS = ["places_locality", "places_subplace", "places_region", "places_country"];
+
 export async function placeAt(lngLat: LngLat): Promise<Place> {
   const pin: Place = {
     id: `pin:${lngLat[0].toFixed(6)},${lngLat[1].toFixed(6)}`,
@@ -154,6 +157,27 @@ export function MapInteractions() {
         dispatch({ type: "setWaypoint", index, place });
         return;
       }
+
+      // A town's name on the map: that town (searched by its name there), not a pin next to it
+      const label = poi
+        ? undefined
+        : map
+            .queryRenderedFeatures(e.point, {
+              layers: PLACE_LABELS.filter((l) => map.getLayer(l)),
+            })
+            .find((f) => f.properties?.name);
+      if (label && label.geometry.type === "Point") {
+        const at = label.geometry.coordinates as LngLat;
+        const name = String(label.properties.name);
+        const found = await searchPlaces(name, { near: at, zoom: 10, limit: 3 }).catch(
+          () => [] as Place[],
+        );
+        const town = found.find((p) => distanceM(p.lngLat, at) < 20_000);
+        dispatch({ type: "showPlace", place: town ?? { id: `label:${name}`, name, lngLat: at } });
+        return;
+      }
+      // zoomed out to a country, a pin "here" is a random field: nothing to show
+      if (!poi && map.getZoom() < 9) return;
 
       if (!poi) {
         // Empty spot: drop a pin and show what's here (address resolves a moment later)

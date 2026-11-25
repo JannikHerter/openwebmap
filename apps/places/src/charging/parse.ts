@@ -228,17 +228,82 @@ export function parseBnetza(text: string): ChargeLocation[] {
       source: "bnetza",
     };
     // a private person running a charger is named in the register; we show the charger, not them
-    const operator = row[1]?.trim();
+    const operator = row[1]?.replace(/\s+/g, " ").trim();
     const person = !!operator && looksLikePerson(operator);
     if (operator && !person) loc.operator = operator;
-    const name = row[17]?.trim() || row[2]?.trim();
+    const name = (row[17] || row[2])?.replace(/\s+/g, " ").trim();
     if (name && name !== operator && !(person && looksLikePerson(name))) loc.name = name;
     const address = [street, place].filter(Boolean).join(", ");
     if (address) loc.address = address;
     const postcode = row[11]?.trim();
     out.push(postcode ? { ...loc, postcode } : loc);
   }
-  return dropMisplaced(out);
+  return mergeSameSite(dropStacked(dropMisplaced(out)));
+}
+
+const streetOf = (address: string | undefined) =>
+  (address ?? "")
+    .split(",")[0]
+    ?.replace(/\s*\d.*$/, "")
+    .toLowerCase()
+    .replace(/str\.?$/, "straße")
+    .trim() ?? "";
+
+/**
+ * Many different streets on one coordinate: a city's centre point used for chargers whose
+ * operator gave no position (Berlin: 13.4049, 52.52; 34 Olympiapark chargers on Munich's
+ * Marienplatz). Those coordinates are left out.
+ */
+export function dropStacked(list: ChargeLocation[]): ChargeLocation[] {
+  const streets = new Map<string, Set<string>>();
+  const key = (l: ChargeLocation) => `${l.lngLat[0].toFixed(4)},${l.lngLat[1].toFixed(4)}`;
+  for (const l of list) {
+    const k = key(l);
+    const set = streets.get(k) ?? new Set();
+    set.add(streetOf(l.address));
+    streets.set(k, set);
+  }
+  return list.filter((l) => (streets.get(key(l))?.size ?? 0) < 3);
+}
+
+/**
+ * The register has a row per charging device: "Wallbox 1" … "Wallbox 7" of one car park are
+ * one place to charge. Rows of the same operator at the same address (within 50 m) become
+ * one location with all their points.
+ */
+export function mergeSameSite(list: ChargeLocation[]): ChargeLocation[] {
+  const sites = new Map<string, ChargeLocation[]>();
+  const out: ChargeLocation[] = [];
+  for (const l of list) {
+    const k = `${l.operator ?? ""}|${(l.address ?? "").toLowerCase().replace(/\s+/g, " ")}`;
+    const candidates = sites.get(k) ?? [];
+    const near = candidates.find(
+      (c) =>
+        Math.hypot(
+          (c.lngLat[0] - l.lngLat[0]) * Math.cos((l.lngLat[1] * Math.PI) / 180),
+          c.lngLat[1] - l.lngLat[1],
+        ) *
+          111_320 <
+        50,
+    );
+    if (!near || !l.address) {
+      const copy = { ...l, connectors: l.connectors.map((c) => ({ ...c })) };
+      candidates.push(copy);
+      sites.set(k, candidates);
+      out.push(copy);
+      continue;
+    }
+    for (const c of l.connectors) {
+      const same = near.connectors.find(
+        (x) => x.plug === c.plug && x.powerKw === c.powerKw && x.dc === c.dc,
+      );
+      if (same) same.total += c.total;
+      else near.connectors.push({ ...c });
+    }
+    // "Wallbox 1", "Wallbox 3" name devices, not the site: keep a name only if all agree
+    if (near.name !== l.name) delete near.name;
+  }
+  return out;
 }
 
 /** Words that mark a business, an authority or an association rather than a person. */

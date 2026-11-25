@@ -98,6 +98,18 @@ describe("Matcher", () => {
     expect(matcher.cached({ coords })).toBeNull();
   });
 
+  it("doesn't keep a match that was running while the graph changed", async () => {
+    matcher.setGraphVersion("build-1");
+    let finish: (r: MatchResult) => void = () => {};
+    answer = () => new Promise<MatchResult>((resolve) => (finish = resolve));
+    const pending = matcher.match({ coords });
+    await new Promise((r) => setTimeout(r, 0));
+    matcher.setGraphVersion("build-2");
+    finish(result(1112));
+    expect(await pending).toBeUndefined();
+    expect(matcher.cached({ coords })).toBeNull();
+  });
+
   it("runs at most `concurrency` matches at once", async () => {
     let running = 0;
     let peak = 0;

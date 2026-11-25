@@ -78,6 +78,12 @@ export function PhotoGallery({ photos: all, name }: { photos: PlacePhoto[]; name
       <div className="photo-hero">
         <img
           src={current.url}
+          {...(current.smallUrl
+            ? {
+                srcSet: `${current.smallUrl} 480w, ${current.url} 960w`,
+                sizes: "(max-width: 767px) 100vw, 400px",
+              }
+            : {})}
           alt={current.kind === "street" ? `${t("streetView")}: ${name}` : name}
           loading="lazy"
           decoding="async"

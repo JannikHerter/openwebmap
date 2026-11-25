@@ -1,4 +1,5 @@
 import { type BBox, parseBBox, type SourcesResponse } from "@openwebmap/shared";
+import { clientKey, RateLimiter } from "@openwebmap/shared/limits";
 import { Hono } from "hono";
 import { compress } from "hono/compress";
 import { etag } from "hono/etag";
@@ -14,19 +15,40 @@ import type { TrafficState } from "./state.ts";
 export function effectiveZoom(requested: number, bbox: BBox | undefined): number {
   const zoom = Number.isFinite(requested) ? requested : 14;
   if (!bbox) return Math.min(zoom, 7);
-  const width = Math.max(1e-6, bbox[2] - bbox[0]);
-  return Math.min(zoom, Math.log2(360 / width) + 4);
+  // the larger side (a tall box is as much data as a wide one), against a wide screen with
+  // the client's padding
+  const width = bbox[2] - bbox[0];
+  const height = bbox[3] - bbox[1];
+  const span = Math.max(1e-6, width, height * 1.6);
+  // more than a browser shows at street level (~0.7 square degrees at zoom 12, padded):
+  // motorway and trunk detail at most, whatever zoom is asked for
+  const cap = width * height > 2 ? 9 : Number.POSITIVE_INFINITY;
+  return Math.min(zoom, Math.log2(360 / span) + 4, cap);
 }
+
+/** A trip planned ahead asks for its own area; Köln → München is about 20 square degrees. */
+const MAX_PLANNED_AREA = 30;
 
 export function createApp(deps: {
   state: TrafficState;
   live: LiveTrafficWriter;
   matcher: Matcher;
+  limiter?: RateLimiter;
 }): Hono {
   const { state, live, matcher } = deps;
   const app = new Hono();
 
   app.use("*", compress());
+
+  // per client, like the places service (map moves come in bursts of three requests)
+  const limiter = deps.limiter ?? new RateLimiter(180, 3);
+  app.use("/v1/*", async (c, next) => {
+    const remote = (c.env as { incoming?: { socket?: { remoteAddress?: string } } } | undefined)
+      ?.incoming?.socket?.remoteAddress;
+    if (!limiter.take(clientKey(c.req.header("x-client-ip"), remote)))
+      return c.json({ error: "too many requests, try later" }, 429, { "retry-after": "10" });
+    await next();
+  });
 
   /**
    * An ETag of the body: when a poll brought nothing new for this view (road shapes nearly
@@ -62,6 +84,8 @@ export function createApp(deps: {
     if (Number.isFinite(at)) {
       // the whole region's schedule is megabytes: a trip asks for its own area
       if (!bbox) return c.json({ error: "at= needs a bbox" }, 400);
+      if ((bbox[2] - bbox[0]) * (bbox[3] - bbox[1]) > MAX_PLANNED_AREA)
+        return c.json({ error: "bbox too large for at=" }, 400);
       return c.json(state.events(bbox, { plannedAt: at }));
     }
     // Zoomed out, the whole country is in view: only send what affects routes (a few hundred

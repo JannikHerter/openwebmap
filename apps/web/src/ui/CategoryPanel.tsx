@@ -541,7 +541,9 @@ export function CategoryPanel() {
                       className={`charging-badge ${(parking.get(p.id)?.free ?? 0) > 0 ? "free" : "busy"}`}
                     >
                       {(parking.get(p.id)?.free ?? 0) > 0
-                        ? t("parkingFree", { n: parking.get(p.id)?.free ?? 0 })
+                        ? parking.get(p.id)?.free === 1
+                          ? t("parkingFreeOne")
+                          : t("parkingFree", { n: parking.get(p.id)?.free ?? 0 })
                         : t("parkingFull")}
                     </span>
                   ) : null}

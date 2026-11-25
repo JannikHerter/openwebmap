@@ -13,6 +13,7 @@ import { distanceM } from "./sources.ts";
  */
 
 const MOBIDATA = "https://api.mobidata-bw.de/park-api/api/public/v3/parking-sites";
+const MOBIDATA_SOURCES = "https://api.mobidata-bw.de/park-api/api/public/v3/sources";
 const RDW = "https://npropendata.rdw.nl/parkingdata/v2/";
 const LIVE_TTL_MS = 5 * 60_000;
 const PARALLEL = 4;
@@ -31,6 +32,27 @@ interface MobiDataSite {
   realtime_opening_status?: string;
   public_url?: string;
   purpose?: string;
+  source_id?: number;
+}
+
+interface MobiDataSource {
+  id: number;
+  uid?: string;
+  attribution_license?: string | null;
+}
+
+/** Licences we may republish under (with attribution): Datenlizenz Deutschland, CC BY, CC0. */
+const OPEN_LICENCE =
+  /datenlizenz deutschland|dl-de\/(by|zero)|cc[ -]?by|creative commons namensnennung|cc ?0/i;
+
+/**
+ * ParkAPI aggregates 71 publishers; 50 of them state no licence (e.g. "pbw", "apcoa"). Only
+ * sites of publishers with an open licence are used.
+ */
+export function openSources(sources: MobiDataSource[]): Set<number> {
+  return new Set(
+    sources.filter((s) => OPEN_LICENCE.test(s.attribution_license ?? "")).map((s) => s.id),
+  );
 }
 
 /**
@@ -157,6 +179,8 @@ export class ParkingStore {
   }
 
   async refreshGermany(): Promise<void> {
+    const sources: { items?: MobiDataSource[] } = await this.json(MOBIDATA_SOURCES);
+    const open = openSources(sources.items ?? []);
     const all: MobiDataSite[] = [];
     let start: number | undefined;
     for (let page = 0; page < 30; page++) {
@@ -167,7 +191,9 @@ export class ParkingStore {
       if (data.next_id === undefined || data.next_id === null || !data.items?.length) break;
       start = data.next_id;
     }
-    this.de = dedupeSites(parseMobiData(all));
+    this.de = dedupeSites(
+      parseMobiData(all.filter((s) => s.source_id !== undefined && open.has(s.source_id))),
+    );
   }
 
   /** Locations of the Dutch facilities with live counts (index + one static file each). */

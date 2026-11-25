@@ -1,0 +1,72 @@
+import { createHash, randomBytes } from "node:crypto";
+
+// Node-only helpers shared by the places and traffic services (not for the web app).
+
+/**
+ * Per-client token bucket: `burst` requests at once, then `perSecond`. Clients are kept as
+ * short salted hashes, never as addresses, and forgotten once their bucket is full again.
+ */
+export class RateLimiter {
+  private readonly buckets = new Map<string, { tokens: number; at: number }>();
+  private readonly salt = randomBytes(16).toString("hex");
+  private readonly burst: number;
+  private readonly perSecond: number;
+
+  constructor(burst: number, perSecond: number) {
+    this.burst = burst;
+    this.perSecond = perSecond;
+  }
+
+  take(client: string, now = Date.now()): boolean {
+    const key = createHash("sha256").update(`${this.salt}:${client}`).digest("hex").slice(0, 16);
+    const b = this.buckets.get(key) ?? { tokens: this.burst, at: now };
+    const tokens = Math.min(this.burst, b.tokens + ((now - b.at) / 1000) * this.perSecond);
+    if (tokens < 1) {
+      this.buckets.set(key, { tokens, at: now });
+      return false;
+    }
+    this.buckets.set(key, { tokens: tokens - 1, at: now });
+    if (this.buckets.size > 10_000) this.sweep(now);
+    return true;
+  }
+
+  private sweep(now: number) {
+    const full = this.burst / this.perSecond;
+    for (const [key, b] of this.buckets) if ((now - b.at) / 1000 >= full) this.buckets.delete(key);
+  }
+}
+
+export function isPrivateAddress(address: string): boolean {
+  const a = address.replace(/^::ffff:/, "");
+  return (
+    /^(127\.|10\.|192\.168\.|169\.254\.)/.test(a) ||
+    /^172\.(1[6-9]|2\d|3[01])\./.test(a) ||
+    a === "::1" ||
+    /^f[cd][0-9a-f]{2}:/i.test(a) ||
+    /^fe80:/i.test(a)
+  );
+}
+
+/**
+ * The client for rate limits: `X-Client-IP`, which our gateway sets from the connecting
+ * address (or a trusted proxy's view of it) and overwrites whatever a client sends. Believed
+ * only from the gateway's network. IPv6 clients get a whole /64, so one host can't dodge the
+ * limit by rotating addresses. (Not X-Forwarded-For: its first entry is whatever the client
+ * wrote, and Cloudflare appends to it.)
+ */
+export function clientKey(clientIp: string | undefined, remote?: string): string {
+  // only our gateway (local or private network) may say who the client is
+  const fromGateway = remote === undefined || isPrivateAddress(remote);
+  const ip = (fromGateway ? clientIp?.trim() : remote) || "unknown";
+  if (!ip.includes(":")) return ip;
+  const [head = "", tail = ""] = ip.split("::");
+  const left = head ? head.split(":") : [];
+  const right = tail ? tail.split(":") : [];
+  const groups = ip.includes("::")
+    ? [...left, ...Array(Math.max(0, 8 - left.length - right.length)).fill("0"), ...right]
+    : left;
+  return `${groups
+    .slice(0, 4)
+    .map((g) => g.toLowerCase().replace(/^0+(?=.)/, ""))
+    .join(":")}::/64`;
+}

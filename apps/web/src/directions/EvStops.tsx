@@ -52,13 +52,25 @@ export function EvStops({ route, rangeKm }: { route: Route; rangeKm: number }) {
   const [stops, setStops] = useState<ChargingStop[] | null | undefined>();
   const [unavailable, setUnavailable] = useState(false);
   const needed = route.lengthM > rangeKm * 1000 * 0.8;
+  // charging stations already among the stops (added from here before, or by hand)
+  const chargedKey = waypoints
+    .slice(1, -1)
+    .filter((w) => w?.category === "amenity=charging_station")
+    .map((w) => w?.lngLat.join(","))
+    .join(";");
 
   useEffect(() => {
     setStops(undefined);
     setUnavailable(false);
     if (!needed) return;
     const controller = new AbortController();
-    planChargingStops(route.shape, rangeKm, controller.signal)
+    const cum = cumulative(route.shape);
+    const chargedAt = chargedKey
+      ? chargedKey
+          .split(";")
+          .map((p) => alongOf(route.shape, cum, p.split(",").map(Number) as LngLat))
+      : [];
+    planChargingStops(route.shape, rangeKm, controller.signal, chargedAt)
       .then((s) => setStops(s ?? null))
       .catch((err: unknown) => {
         if ((err as Error).name === "AbortError") return;
@@ -66,7 +78,7 @@ export function EvStops({ route, rangeKm }: { route: Route; rangeKm: number }) {
         setStops(null);
       });
     return () => controller.abort();
-  }, [route, rangeKm, needed]);
+  }, [route, rangeKm, needed, chargedKey]);
 
   if (!needed) return <p className="muted ev-note">{t("evNoStop")}</p>;
   if (stops === undefined) return <p className="muted ev-note">{t("evPlanning")}</p>;
@@ -74,6 +86,7 @@ export function EvStops({ route, rangeKm }: { route: Route; rangeKm: number }) {
     return (
       <p className="status error ev-note">{t(unavailable ? "evUnavailable" : "evNoCharger")}</p>
     );
+  if (!stops.length) return <p className="muted ev-note">{t("evCovered")}</p>;
   const minutes = chargingMinutes(stops);
   const totalMin = minutes.reduce((a, b) => a + b, 0);
 

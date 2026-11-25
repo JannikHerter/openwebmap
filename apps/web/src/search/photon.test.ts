@@ -215,3 +215,32 @@ describe("mergeResults (near before far)", () => {
     expect(merged[0]?.id).toBe("k");
   });
 });
+
+describe("station names", () => {
+  it("expands the usual abbreviations", async () => {
+    const { expandAbbreviations } = await import("./photon.ts");
+    expect(expandAbbreviations("Köln Hbf")).toBe("Köln Hauptbahnhof");
+    expect(expandAbbreviations("Utrecht CS")).toBe("Utrecht Centraal");
+    expect(expandAbbreviations("Bf. Siegburg")).toBe("Bahnhof Siegburg");
+    expect(expandAbbreviations("Hbfstraße")).toBe("Hbfstraße");
+  });
+
+  it("ranks the station above its platforms and entrances", () => {
+    const at: [number, number] = [6.958, 50.943];
+    const entrance = {
+      ...place("e", "Dom/Hauptbahnhof", "other"),
+      lngLat: at,
+      category: "railway=subway_entrance",
+    };
+    const station = {
+      ...place("s", "Köln Hauptbahnhof", "other"),
+      lngLat: at,
+      category: "railway=station",
+    };
+    const merged = mergeResults([entrance, station], [], "Hauptbahnhof", 8, {
+      center: at,
+      radiusKm: 10,
+    });
+    expect(merged[0]?.id).toBe("s");
+  });
+});

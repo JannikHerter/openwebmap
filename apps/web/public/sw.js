@@ -12,13 +12,29 @@ const MAX_SHELL_ENTRIES = 150;
 
 const rangeKey = (url, range) => `${url}?owm-range=${encodeURIComponent(range)}`;
 
+/**
+ * The bundle files a page needs. With an area saved for offline use, all of them (the build
+ * lists every file, views loaded on first use included); otherwise only what the page loads at
+ * start: a first visit shouldn't download every view (the rest is cached when opened).
+ */
+async function assetsOf(html) {
+  const all = [...new Set(html.match(/\/assets\/[\w.-]+/g) ?? [])];
+  const offline = (await caches.keys()).some((name) => name.startsWith("owm-area-"));
+  if (offline) return all;
+  const page = html.replace(
+    /<script type="application\/json" id="owm-app-files">[^<]*<\/script>/,
+    "",
+  );
+  return [...new Set(page.match(/\/assets\/[\w.-]+/g) ?? [])];
+}
+
 /** The page and the bundle files it references (on a first visit they load before we run). */
 async function cacheShell() {
   const cache = await caches.open(SHELL_CACHE);
   await cache.addAll(SHELL);
   const page = await cache.match("/");
   const html = page ? await page.text() : "";
-  const assets = [...new Set(html.match(/\/assets\/[\w.-]+/g) ?? [])];
+  const assets = await assetsOf(html);
   await Promise.all(assets.map((url) => cache.add(url).catch(() => {})));
 }
 
@@ -64,7 +80,7 @@ async function trim(cache) {
 async function promotePage(response) {
   const cache = await caches.open(SHELL_CACHE);
   const html = await response.clone().text();
-  const assets = [...new Set(html.match(/\/assets\/[\w.-]+/g) ?? [])];
+  const assets = await assetsOf(html);
   for (const url of assets) {
     if (await cache.match(url)) continue;
     const asset = await fetch(url);

@@ -2,7 +2,8 @@
 
 What other map apps offer that OpenWebMap doesn't, and whether each feature can be rebuilt
 with open data under our constraints (no accounts, no tracking, no third-party requests from
-the browser, open licences only).
+the browser, open licences only; the one exception, the Autobahn GmbH feed, is recorded in
+[ADR 0010](../decisions/0010-autobahn-traffic-feed.md)).
 
 Compared: Google Maps (app + web), Apple Maps (iOS 26/27 + web beta), HERE WeGo, Magic Earth,
 Waze, Mapy.com, Komoot; open apps Organic Maps, CoMaps, OsmAnd (incl. osmand.net/map);

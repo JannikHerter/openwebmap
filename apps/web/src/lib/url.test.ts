@@ -91,3 +91,22 @@ describe("shared route options", () => {
     expect(routeOptionsFrom(new URLSearchParams(""), "bicycle").bikeType).toBe("city");
   });
 });
+
+describe("planned closures in shared links", () => {
+  it("keeps 'route around planned closures'", async () => {
+    const { routeOptionParams, routeOptionsFrom } = await import("./url.ts");
+    const { DEFAULT_ROUTE_OPTIONS } = await import("../directions/valhalla.ts");
+    const p = routeOptionParams({ ...DEFAULT_ROUTE_OPTIONS, avoidPlanned: true }, "auto");
+    expect(p.get("avoid")).toBe("planned");
+    expect(routeOptionsFrom(p, "auto").avoidPlanned).toBe(true);
+  });
+});
+
+describe("broken coordinates in links", () => {
+  it("ignores empty parts instead of reading them as 0", async () => {
+    const { stateFromUrl } = await import("./url.ts");
+    const state = stateFromUrl("?dir=,;6.7735,51.2277&mode=auto");
+    expect(state.waypoints[0]).toBeNull();
+    expect(state.waypoints[1]?.lngLat).toEqual([6.7735, 51.2277]);
+  });
+});

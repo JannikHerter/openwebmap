@@ -25,9 +25,12 @@ test("search finds a city", async ({ page }) => {
 
 test("public transport in Belgium says why there is no connection", async ({ page }) => {
   await page.goto("/?dir=4.3517,50.8503;4.4025,51.2194&names=Brussels|Antwerp&mode=transit");
-  await expect(page.getByText("Public transport in Belgium is not available yet")).toBeVisible({
-    timeout: 20_000,
-  });
+  // no connection at all, or only cross-border trains: either way it says why
+  await expect(
+    page
+      .getByText("Public transport in Belgium is not available yet")
+      .or(page.getByText("Belgian buses, trams and trains aren't included yet")),
+  ).toBeVisible({ timeout: 20_000 });
 });
 
 test("directions from a shared link show a route with live traffic info", async ({ page }) => {

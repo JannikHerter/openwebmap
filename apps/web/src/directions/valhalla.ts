@@ -93,6 +93,11 @@ export interface Route {
   /** Shape of the best route *without* live traffic (to tell which closures we avoid). */
   baselineShape?: LngLat[];
   hasToll: boolean;
+  /**
+   * Part of the route is closed to cars at the chosen time (a pedestrian zone with delivery
+   * hours): this is the route outside those hours.
+   */
+  timeRestricted?: boolean;
   hasHighway: boolean;
   hasFerry: boolean;
   /** The most important street names along the route, for "via ..." labels. */
@@ -159,6 +164,8 @@ interface ValhallaTrip {
 }
 
 interface ValhallaResponse {
+  /** Set by us: the car route only exists outside the time restrictions in force now. */
+  ignoredTime?: boolean;
   trip?: ValhallaTrip;
   alternates?: Array<{ trip: ValhallaTrip }>;
   error?: string;
@@ -407,6 +414,7 @@ async function request(
   signal?: AbortSignal,
   when?: TransitTime,
   exclude: ExcludedSpot[] = [],
+  timed = true,
 ): Promise<ValhallaResponse> {
   const body = {
     locations: waypoints.map(([lon, lat], i) => ({
@@ -422,7 +430,7 @@ async function request(
     ...(exclude.length ? { exclude_locations: exclude } : {}),
     // Only supported for routes without intermediate stops
     ...(waypoints.length === 2 && alternates > 0 ? { alternates } : {}),
-    ...(mode === "auto" ? { date_time: dateTime(when) } : {}),
+    ...(mode === "auto" && timed ? { date_time: dateTime(when) } : {}),
     // hills matter for bikes and on foot: elevation profile in the route details
     ...(mode !== "auto" && alternates > 0 ? { elevation_interval: ELEVATION_INTERVAL_M } : {}),
   };
@@ -437,6 +445,22 @@ async function request(
     data = (await res.json()) as ValhallaResponse;
   } catch {
     throw new RoutingError(`routing failed: HTTP ${res.status}`, false);
+  }
+  // a start or destination in a pedestrian zone only open to cars at certain hours: no path
+  // now. The route outside those hours, with a note, beats "no route found".
+  if (data.error_code === 442 && mode === "auto" && timed) {
+    const untimed = await request(
+      waypoints,
+      mode,
+      options,
+      live,
+      alternates,
+      signal,
+      when,
+      exclude,
+      false,
+    ).catch(() => undefined);
+    if (untimed?.trip) return { ...untimed, ignoredTime: true };
   }
   if (!res.ok || !data.trip) {
     // 442 = no path, 171 = no suitable edges near location
@@ -548,6 +572,10 @@ async function withoutSteps(
   return best;
 }
 
+function tripHasSteps(trip: ValhallaTrip): boolean {
+  return trip.legs.some((leg) => leg.maneuvers.some((m) => STEPS.has(m.type)));
+}
+
 /** Whether a route still has steps or escalators (no step-free way was found). */
 export function hasSteps(route: Pick<Route, "maneuvers">): boolean {
   return route.maneuvers.some((m) => STEPS.has(m.type));
@@ -638,7 +666,13 @@ export async function fetchRoutes(
     (t): t is ValhallaTrip => !!t,
   );
   const costing = costingFor(mode, options);
-  const routes = trips.map((trip, i) => toRoute(trip, `r${i}`, costing));
+  // wheelchair: an alternative over steps or an escalator is no alternative
+  const usable =
+    mode === "pedestrian" && options.wheelchair
+      ? trips.filter((trip, i) => i === 0 || !tripHasSteps(trip))
+      : trips;
+  const routes = usable.map((trip, i) => toRoute(trip, `r${i}`, costing));
+  if (live.ignoredTime) for (const route of routes) route.timeRestricted = true;
   if (plannedTime !== undefined)
     for (const route of routes) {
       route.departAt = when?.arriveBy ? plannedTime - route.timeS * 1000 : plannedTime;

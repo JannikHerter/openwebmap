@@ -178,7 +178,11 @@ async function loadMedia(q: MediaQuery, deps: MediaDeps): Promise<PlaceMediaResp
     .filter((p) => allowedSource(p.src))
     .map((p) => {
       const { src, ...rest } = p;
-      return { ...rest, url: proxyUrl(deps.publicPrefix, deps.secret, src) };
+      const photo: PlacePhoto = { ...rest, url: proxyUrl(deps.publicPrefix, deps.secret, src) };
+      // Commons thumbnails name their width: a phone-sized one for the card (a third the bytes)
+      const small = src.includes("/960px-") ? src.replace("/960px-", "/480px-") : undefined;
+      if (small) photo.smallUrl = proxyUrl(deps.publicPrefix, deps.secret, small);
+      return photo;
     });
 
   const result: PlaceMediaResponse = { photos };

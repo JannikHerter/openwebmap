@@ -221,6 +221,8 @@ export function bboxIntersects(a: BBox, b: BBox): boolean {
 export interface PlacePhoto {
   /** Image URL on our own origin (signed proxy URL). */
   url: string;
+  /** A smaller version (480 px wide) of the same image, where the source offers one. */
+  smallUrl?: string;
   width?: number;
   height?: number;
   /** "photo" = picture of the place (Commons), "street" = street-level view (Panoramax). */

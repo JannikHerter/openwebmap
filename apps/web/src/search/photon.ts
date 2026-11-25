@@ -123,6 +123,33 @@ function wholeWord(text: string, q: string): boolean {
  * near the view has that word in its name: near Cologne, "Hauptbahnhof" means Köln
  * Hauptbahnhof, not Halle's; near Amsterdam "Albert Heijn" means the shop round the corner.
  */
+/** How long the far and native-name queries may hold up suggestions. */
+const OPTIONAL_DEADLINE_MS = 1200;
+
+const PART_OF_STATION = new Set([
+  "railway=site",
+  "railway=platform",
+  "public_transport=platform",
+  "public_transport=stop_position",
+  "railway=stop",
+  "railway=subway_entrance",
+  "railway=train_station_entrance",
+  "railway=yard",
+  "railway=service_station",
+  "building=train_station",
+]);
+
+/**
+ * How people write station names → how OSM names them: "Köln Hbf" is "Köln Hauptbahnhof",
+ * "Utrecht CS" is "Utrecht Centraal". Photon doesn't know these abbreviations.
+ */
+export function expandAbbreviations(query: string): string {
+  return query
+    .replace(/\bHbf\b\.?/gi, "Hauptbahnhof")
+    .replace(/\b(Bhf|Bf)\b\.?/gi, "Bahnhof")
+    .replace(/\bCS\b/g, "Centraal");
+}
+
 export function mergeResults(
   biased: Place[],
   global: Place[],
@@ -152,11 +179,14 @@ export function mergeResults(
     q.length >= 2 && words.every((w) => wholeWord(normalize(p.name), w));
   const wellKnown = (p: Place) => !!p.tags?.wikidata && !isStreet(p);
   const near = (p: Place) => !view || distanceM(p.lngLat, view.center) <= view.radiusKm * 1000;
+  // parts of a station (platforms, entrances, stop positions, the railway "site") come after
+  // the station itself and everything else with that name
+  const part = (p: Place) => (PART_OF_STATION.has(p.category ?? "") ? 1 : 0);
   // within a group, places near the view before far ones (Photon's bias can still put Halle's
   // Hauptbahnhof before Cologne's), then Photon's order
   const score = (p: Place) => (hasWord(p) ? 2 : 0) + (hasWord(p) && wellKnown(p) ? 1 : 0);
   const ranked = biased
-    .map((p, i) => ({ p, i, s: score(p), far: near(p) ? 0 : 1 }))
+    .map((p, i) => ({ p, i, s: score(p) - part(p) * 2, far: near(p) ? 0 : 1 }))
     .sort((a, b) => b.s - a.s || a.far - b.far || a.i - b.i)
     .map(({ p }) => p);
   const free = (p: Place | undefined) => !!p && !lead.includes(p) && !exact.includes(p);
@@ -239,7 +269,8 @@ export async function searchPlaces(
   opts: { near?: LngLat; zoom?: number; limit?: number; signal?: AbortSignal } = {},
 ): Promise<Place[]> {
   const limit = opts.limit ?? 8;
-  const base = { q: query, limit: String(limit), lang: photonLang };
+  const q = expandAbbreviations(query);
+  const base = { q, limit: String(limit), lang: photonLang };
   if (!opts.near) return photonSearch(new URLSearchParams(base), opts.signal);
 
   const biased = new URLSearchParams(base);
@@ -251,11 +282,15 @@ export async function searchPlaces(
   biased.set("zoom", String(Math.round(Math.min(16, Math.max(4, (opts.zoom ?? 12) + 2)))));
   biased.set("location_bias_scale", "0.3");
   // the unbiased queries are best effort: if they fail, local results are still shown
+  // … and don't hold up the local ones: after 1.2 s they're left out of this round
   const bestEffort = (params: URLSearchParams) =>
-    photonSearch(params, opts.signal).catch((err) => {
-      if ((err as Error).name === "AbortError") throw err;
-      return [] as Place[];
-    });
+    Promise.race([
+      photonSearch(params, opts.signal).catch((err) => {
+        if ((err as Error).name === "AbortError") throw err;
+        return [] as Place[];
+      }),
+      new Promise<Place[]>((resolve) => setTimeout(() => resolve([]), OPTIONAL_DEADLINE_MS)),
+    ]);
   // far and native-name matches need a few letters to mean anything: one request per round
   // until then (typing on a phone makes a round per key)
   const wide = query.trim().length >= 3;
@@ -267,7 +302,7 @@ export async function searchPlaces(
   ]);
   // about half the width of the view: what the user is looking at
   const radiusKm = Math.max(10, 40_000 / 2 ** (opts.zoom ?? 12));
-  return mergeResults(near, global, query, limit, { center: opts.near, radiusKm }, native);
+  return mergeResults(near, global, q, limit, { center: opts.near, radiusKm }, native);
 }
 
 export async function reverseGeocode(

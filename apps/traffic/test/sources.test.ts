@@ -368,3 +368,40 @@ describe("flow shapes across a gap", () => {
     expect(splitFlow({ id: "a", geometry: { coordinates: shape } }, [shape])[0]?.id).toBe("a");
   });
 });
+
+describe("Autobahn: a road whose request fails", () => {
+  it("keeps the road's last closures instead of opening it", async () => {
+    const { vi } = await import("vitest");
+    const { createAutobahnSource } = await import("../src/sources/autobahn.ts");
+    const sample = JSON.parse(readFileSync(fixture("autobahn-sample.json"), "utf8")) as Record<
+      "warning" | "closure" | "roadworks",
+      AutobahnItem[]
+    >;
+    let closureDown = false;
+    vi.stubGlobal("fetch", async (url: string) => {
+      if (url.endsWith("/autobahn/")) return Response.json({ roads: ["A1"] });
+      if (url.includes("/closure")) {
+        if (closureDown) return new Response("busy", { status: 503 });
+        return Response.json({ closure: sample.closure });
+      }
+      return Response.json({ items: [] });
+    });
+    try {
+      const source = createAutobahnSource();
+      const ctx = {
+        userAgent: "test",
+        matcher: { match: async () => undefined },
+        log: () => {},
+        now: () => Date.parse("2026-11-19T13:00:00Z"),
+      } as never;
+      const first = await source.poll(ctx);
+      const closures = first.events.filter((e) => e.kind === "closure").length;
+      expect(closures).toBeGreaterThan(0);
+      closureDown = true;
+      const second = await source.poll(ctx);
+      expect(second.events.filter((e) => e.kind === "closure").length).toBe(closures);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+});

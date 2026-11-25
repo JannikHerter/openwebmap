@@ -115,3 +115,33 @@ describe("BNetzA register clean-up", () => {
     expect(kept[0]).not.toHaveProperty("postcode");
   });
 });
+
+describe("BNetzA: one place per site", () => {
+  it("merges the rows of one site and drops coordinates shared by many streets", async () => {
+    const { mergeSameSite, dropStacked } = await import("../src/charging/parse.ts");
+    const row = (id: string, address: string, lon = 6.95, name?: string) => ({
+      id,
+      lngLat: [lon, 50.94] as [number, number],
+      connectors: [{ plug: "type2" as const, powerKw: 11, dc: false, total: 2 }],
+      source: "bnetza" as const,
+      operator: "Contipark",
+      address,
+      ...(name ? { name } : {}),
+    });
+    const merged = mergeSameSite([
+      row("1", "Domstr. 1, 50668 Köln", 6.95, "Wallbox 1"),
+      row("2", "Domstr. 1, 50668 Köln", 6.9501, "Wallbox 2"),
+      row("3", "Ringstr. 9, 50668 Köln", 6.96),
+    ]);
+    expect(merged).toHaveLength(2);
+    expect(merged[0]?.connectors[0]?.total).toBe(4);
+    expect(merged[0]?.name).toBeUndefined();
+    const stacked = dropStacked([
+      row("a", "Alpha 1, Berlin", 13.4049),
+      row("b", "Beta 2, Berlin", 13.4049),
+      row("c", "Gamma 3, Berlin", 13.4049),
+      row("d", "Delta 4, Berlin", 13.41),
+    ]);
+    expect(stacked.map((l) => l.id)).toEqual(["d"]);
+  });
+});

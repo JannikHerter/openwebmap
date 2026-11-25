@@ -98,3 +98,25 @@ describe("dedupeSites", () => {
     expect(kept.map((s) => s.id).sort()).toEqual(["41798", "other"]);
   });
 });
+
+describe("openSources", () => {
+  it("keeps publishers with an open licence only", async () => {
+    const { openSources } = await import("../src/parking.ts");
+    const open = openSources([
+      {
+        id: 1,
+        uid: "karlsruhe",
+        attribution_license: "Creative Commons Namensnennung - 4.0 International (CC-BY 4.0)",
+      },
+      { id: 2, uid: "freiburg", attribution_license: "dl-de/by-2-0" },
+      { id: 3, uid: "pbw", attribution_license: null },
+      {
+        id: 4,
+        uid: "tollcollect",
+        attribution_license: "Nutzungsbedingungen der Toll Collect GmbH",
+      },
+      { id: 5, uid: "herrenberg", attribution_license: "CC 0 1.0" },
+    ]);
+    expect([...open].sort()).toEqual([1, 2, 5]);
+  });
+});

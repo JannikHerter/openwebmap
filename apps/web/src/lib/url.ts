@@ -30,7 +30,10 @@ function transitTimeFrom(params: URLSearchParams): TransitTime {
 }
 
 function parseLngLat(text: string): [number, number] | undefined {
-  const [lon, lat] = text.split(",").map(Number);
+  // Number("") is 0: an empty part (",", "6.9,") is no coordinate
+  const parts = text.split(",");
+  if (parts.length !== 2 || parts.some((p) => !p.trim())) return undefined;
+  const [lon, lat] = parts.map(Number);
   if (lon === undefined || lat === undefined || !Number.isFinite(lon) || !Number.isFinite(lat))
     return undefined;
   if (Math.abs(lon) > 180 || Math.abs(lat) > 90) return undefined;
@@ -109,7 +112,8 @@ const OPTION_KEYS = ["veh", "th", "tw", "bike", "wc", "avoid", "rent", "ev", "ec
 
 /**
  * The route options that change the route, so a shared wheelchair, truck or road-bike route
- * opens as one: `veh=truck&th=4&tw=18`, `bike=road`, `wc=1`, `avoid=tolls,highways,ferries`.
+ * opens as one: `veh=truck&th=4&tw=18`, `bike=road`, `wc=1`,
+ * `avoid=tolls,highways,ferries,planned` (planned: around closures scheduled for the trip).
  */
 export function routeOptionParams(options: RouteOptions, mode: TravelMode): URLSearchParams {
   const p = new URLSearchParams();
@@ -117,6 +121,7 @@ export function routeOptionParams(options: RouteOptions, mode: TravelMode): URLS
     mode === "auto" && options.avoidTolls ? "tolls" : "",
     mode === "auto" && options.avoidHighways ? "highways" : "",
     mode !== "transit" && options.avoidFerries ? "ferries" : "",
+    mode === "auto" && options.avoidPlanned ? "planned" : "",
   ].filter(Boolean);
   if (mode === "auto" && options.vehicle !== "car") p.set("veh", options.vehicle);
   if (mode === "auto" && options.vehicle === "truck") {
@@ -145,6 +150,7 @@ export function routeOptionsFrom(params: URLSearchParams, mode: TravelMode): Par
     out.vehicle = veh ?? "car";
     out.avoidTolls = avoid.has("tolls");
     out.avoidHighways = avoid.has("highways");
+    out.avoidPlanned = avoid.has("planned");
     const h = Number(params.get("th"));
     const w = Number(params.get("tw"));
     if (Number.isFinite(h) && h >= 1.5 && h <= 5) out.truckHeightM = h;

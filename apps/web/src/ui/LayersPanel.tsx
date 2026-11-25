@@ -1,5 +1,5 @@
 import type { ImagerySourcesResponse } from "@openwebmap/shared";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { withTimeout } from "../lib/http.ts";
 import { t } from "../lib/i18n.ts";
 import { useViewingLive } from "../live/LiveShare.tsx";
@@ -45,6 +45,17 @@ export function LayersPanel({
       window.removeEventListener("pointerdown", onPointer);
     };
   }, [onClose]);
+
+  // keyboard users land in the picker, and back on its button when it closes (a layout
+  // effect: its clean-up runs while the focus is still inside)
+  useLayoutEffect(() => {
+    const opener = document.activeElement as HTMLElement | null;
+    const panel = ref.current;
+    panel?.querySelector<HTMLElement>("button[aria-pressed]")?.focus({ preventScroll: true });
+    return () => {
+      if (opener?.isConnected && panel?.contains(document.activeElement)) opener.focus();
+    };
+  }, []);
 
   const satellite = layers.base === "satellite";
   const toggles = [
