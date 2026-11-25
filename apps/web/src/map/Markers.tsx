@@ -1,8 +1,8 @@
 import * as maplibregl from "maplibre-gl";
-import { useEffect, useRef } from "react";
+import { useCallback, useEffect, useRef } from "react";
 import type { LngLat } from "../lib/geo.ts";
 import { useAppState, useDispatch } from "../state.tsx";
-import { mapPadding } from "../ui/layout.ts";
+import { mapPadding, useSheetHeight } from "../ui/layout.ts";
 import { placeAt } from "./MapInteractions.tsx";
 import { useMap } from "./MapView.tsx";
 
@@ -72,6 +72,26 @@ export function Markers() {
       }
     }
   }, [map, view, place, anchor]);
+
+  // On phones the sheet grows to its height after the camera moved: if it now covers the
+  // place's pin, bring the pin back into the part of the map that is still visible.
+  const shownPlace = useRef<{ view: string; lngLat?: LngLat }>({ view });
+  shownPlace.current = { view, ...(place ? { lngLat: place.lngLat } : {}) };
+  const recentreTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const onSheetChange = useCallback(() => {
+    clearTimeout(recentreTimer.current);
+    recentreTimer.current = setTimeout(() => {
+      const { view: v, lngLat } = shownPlace.current;
+      if (!map || v !== "place" || !lngLat) return;
+      const padding = mapPadding(40);
+      const { x, y } = map.project(lngLat);
+      const { clientWidth: w, clientHeight: h } = map.getContainer();
+      const { top = 0, bottom = 0, left = 0, right = 0 } = padding;
+      const hidden = y > h - bottom || y < top || x < left || x > w - right;
+      if (hidden) map.easeTo({ center: lngLat, padding, duration: 300 });
+    }, 150);
+  }, [map]);
+  useSheetHeight(onSheetChange);
 
   // Waypoints
   useEffect(() => {

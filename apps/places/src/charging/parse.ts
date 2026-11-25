@@ -198,7 +198,7 @@ function bnetzaPlug(text: string): { plug: ChargeConnectors["plug"]; dc: boolean
  * comma), then per charge point (up to 6) plug types, power, EVSE id, public key.
  */
 export function parseBnetza(text: string): ChargeLocation[] {
-  const out: ChargeLocation[] = [];
+  const out: Array<ChargeLocation & { postcode?: string }> = [];
   for (const row of csvRows(text)) {
     const id = row[0]?.trim();
     if (!id || !/^\d+$/.test(id) || row[3] !== "In Betrieb") continue;
@@ -227,13 +227,58 @@ export function parseBnetza(text: string): ChargeLocation[] {
       connectors: [...groups.values()],
       source: "bnetza",
     };
+    // a private person running a charger is named in the register; we show the charger, not them
     const operator = row[1]?.trim();
-    if (operator) loc.operator = operator;
+    const person = !!operator && looksLikePerson(operator);
+    if (operator && !person) loc.operator = operator;
     const name = row[17]?.trim() || row[2]?.trim();
-    if (name && name !== operator) loc.name = name;
+    if (name && name !== operator && !(person && looksLikePerson(name))) loc.name = name;
     const address = [street, place].filter(Boolean).join(", ");
     if (address) loc.address = address;
-    out.push(loc);
+    const postcode = row[11]?.trim();
+    out.push(postcode ? { ...loc, postcode } : loc);
   }
-  return out;
+  return dropMisplaced(out);
+}
+
+/** Words that mark a business, an authority or an association rather than a person. */
+const ORGANISATION =
+  /\b(gmbh|mbh|ag|kg|ohg|se|ug|gbr|e\.?\s?v|eg|ltd|b\.?v|inc|co|stadt|gemeinde|kreis|amt|verband|werke?|energie|strom|netz|service|tankstelle|hotel|pension|gasthof|autohaus|gruppe|group|holding|genossenschaft|stiftung|kirche|klinik|schule|bank|sparkasse|markt|zentrum|center)\b|&|\d/i;
+
+/** "Thomas Decker", "Anna-Lena von Berg": two to four name words and nothing else. */
+export function looksLikePerson(text: string): boolean {
+  const t = text.trim();
+  if (ORGANISATION.test(t)) return false;
+  return /^\p{Lu}[\p{Ll}'-]+(?: (?:von|van|de|der|zu|vom) )?(?: ?\p{Lu}[\p{Ll}'-]+){1,3}$/u.test(t);
+}
+
+/**
+ * Some register entries carry a wrong coordinate (a Böblingen address in the North Sea): each
+ * postcode's chargers give its typical position, and entries more than 15 km from it are left
+ * out (a German postcode area is rarely wider; chargers cluster, so a tighter rule based on
+ * their spread dropped real rural sites).
+ */
+const MISPLACED_M = 15_000;
+
+export function dropMisplaced(
+  list: Array<ChargeLocation & { postcode?: string }>,
+): ChargeLocation[] {
+  const byCode = new Map<string, Array<ChargeLocation & { postcode?: string }>>();
+  for (const loc of list)
+    if (loc.postcode) byCode.set(loc.postcode, [...(byCode.get(loc.postcode) ?? []), loc]);
+  const median = (xs: number[]) => {
+    const s = [...xs].sort((a, b) => a - b);
+    return s[Math.floor(s.length / 2)] ?? 0;
+  };
+  const bad = new Set<ChargeLocation>();
+  for (const group of byCode.values()) {
+    if (group.length < 5) continue;
+    const lon = median(group.map((l) => l.lngLat[0]));
+    const lat = median(group.map((l) => l.lngLat[1]));
+    const kx = Math.cos((lat * Math.PI) / 180);
+    const dist = (l: ChargeLocation) =>
+      Math.hypot((l.lngLat[0] - lon) * kx, l.lngLat[1] - lat) * 111_320;
+    for (const l of group) if (dist(l) > MISPLACED_M) bad.add(l);
+  }
+  return list.filter((l) => !bad.has(l)).map(({ postcode: _postcode, ...loc }) => loc);
 }

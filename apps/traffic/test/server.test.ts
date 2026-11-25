@@ -150,6 +150,34 @@ describe("report times", () => {
     poll(event("2026-11-25T08:10:00.000Z", "A1 | Closure, now both directions"));
     expect(first()).toBe("2026-11-25T08:10:00.000Z");
   });
+
+  it("doesn't call a closure avoided when it couldn't be placed on the road network", () => {
+    const state = new TrafficState();
+    state.register({
+      info: { id: "autobahn", pollIntervalS: 60 },
+      poll: async () => emptySnapshot(),
+    } as unknown as TrafficSource);
+    const event = {
+      id: "autobahn:1",
+      source: "autobahn" as const,
+      kind: "closure" as const,
+      title: "A1 | Closure",
+      description: [],
+      active: true,
+      blocking: true,
+      geometry: { type: "Point" as const, coordinates: [7, 51] as [number, number] },
+      updatedAt: "2026-11-25T08:00:00.000Z",
+    };
+    state.update(
+      "autobahn",
+      { ...emptySnapshot(), events: [event], unmatched: ["autobahn:1"] },
+      Date.now(),
+    );
+    expect(state.events().features[0]?.properties).toMatchObject({
+      blocking: false,
+      notPlaced: true,
+    });
+  });
 });
 
 describe("bad input", () => {

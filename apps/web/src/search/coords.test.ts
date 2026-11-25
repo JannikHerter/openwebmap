@@ -18,3 +18,14 @@ describe("parseCoordinates", () => {
     expect(parseCoordinates("95.0, 13.0")).toBeUndefined();
   });
 });
+
+describe("degrees and decimal minutes", () => {
+  it("reads hemisphere-first coordinates", async () => {
+    const { parseCoordinates } = await import("./coords.ts");
+    const [lon, lat] = parseCoordinates("N 50° 56.4 E 6° 57.5") ?? [0, 0];
+    expect(lat).toBeCloseTo(50.94, 3);
+    expect(lon).toBeCloseTo(6.9583, 3);
+    expect(parseCoordinates("N50 56.400 E006 57.500")).toBeDefined();
+    expect(parseCoordinates("N 50 Straße")).toBeUndefined();
+  });
+});

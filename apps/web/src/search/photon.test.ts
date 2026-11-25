@@ -197,3 +197,21 @@ describe("mergeResults (search bias)", () => {
     expect(ids[0]).toBe("W4532022");
   });
 });
+
+describe("mergeResults (near before far)", () => {
+  it("puts the local Hauptbahnhof before a far one of the same rank", () => {
+    const halle = {
+      ...place("h", "Halle (Saale) Hauptbahnhof", "station"),
+      lngLat: [11.98, 51.48] as [number, number],
+    };
+    const koeln = {
+      ...place("k", "Köln Hauptbahnhof", "station"),
+      lngLat: [6.958, 50.943] as [number, number],
+    };
+    const merged = mergeResults([halle, koeln], [halle], "Hauptbahnhof", 8, {
+      center: [6.95, 50.94],
+      radiusKm: 20,
+    });
+    expect(merged[0]?.id).toBe("k");
+  });
+});

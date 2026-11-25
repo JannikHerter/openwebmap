@@ -44,13 +44,27 @@ export function formatTime(date: Date): string {
   return timeFmt.format(date);
 }
 
-export function formatDateTime(iso: string): string {
-  return dateTimeFmt.format(new Date(iso));
+const dateTimeYearFmt = new Intl.DateTimeFormat(locale, {
+  weekday: "short",
+  day: "numeric",
+  month: "short",
+  year: "numeric",
+  hour: HOUR,
+  minute: "2-digit",
+});
+
+/** "Mon, Nov 12, 10:00"; with the year when it isn't this year ("until Mon, Nov 12, 2029"). */
+export function formatDateTime(iso: string, now = new Date()): string {
+  const date = new Date(iso);
+  return (date.getFullYear() === now.getFullYear() ? dateTimeFmt : dateTimeYearFmt).format(date);
 }
 
 export function formatAgo(iso: string, now = Date.now()): string {
   const minutes = Math.round((now - Date.parse(iso)) / 60_000);
   if (minutes < 1) return t("justNow");
   if (minutes < 60) return t("minutesAgo", { n: minutes });
-  return t("hoursAgo", { n: Math.round(minutes / 60) });
+  const hours = Math.round(minutes / 60);
+  if (hours < 36) return t("hoursAgo", { n: hours });
+  const days = Math.round(hours / 24);
+  return days < 2 ? t("dayAgo") : t("daysAgo", { n: days });
 }

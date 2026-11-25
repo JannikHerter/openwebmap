@@ -1,6 +1,6 @@
 import { createHash, createHmac, timingSafeEqual } from "node:crypto";
 import { mkdirSync } from "node:fs";
-import { readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
+import { readdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
 /**
@@ -133,9 +133,14 @@ export class ImageCache {
     }
     const body = await readCapped(res, MAX_IMAGE_BYTES);
     if (!body) return undefined;
-    await writeFile(`${file}.type`, contentType);
-    await writeFile(`${file}.bin`, body);
-    if (++this.writes % 50 === 0) void this.prune().catch(() => {});
+    // each file appears whole (temp file + rename), the body last: a reader that finds both
+    // never gets half an image (served with a long cache lifetime)
+    const tmp = `${file}.${process.pid}.${++this.writes}.tmp`;
+    await writeFile(tmp, contentType);
+    await rename(tmp, `${file}.type`);
+    await writeFile(tmp, body);
+    await rename(tmp, `${file}.bin`);
+    if (this.writes % 50 === 0) void this.prune().catch(() => {});
     return { body, contentType };
   }
 

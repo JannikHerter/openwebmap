@@ -83,7 +83,7 @@ export function nextChange(week: WeekSchedule, now: Date, days = 8): Date | unde
   for (let d = 0; d <= days; d++) {
     const day = new Date(start);
     day.setDate(start.getDate() + d);
-    const boundaries = (week[weekday(day)] ?? []).flatMap(([a, b]) => [a, b]).sort((x, y) => x - y);
+    const boundaries = (week[weekday(day)] ?? []).flat().sort((x, y) => x - y);
     for (const minute of boundaries) {
       const t = new Date(day);
       t.setHours(0, minute, 0, 0);

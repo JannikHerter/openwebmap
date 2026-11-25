@@ -3,6 +3,9 @@ import type { LngLat } from "../lib/geo.ts";
 const NUM = String.raw`(-?\d{1,3}(?:[.,]\d+)?)`;
 const DMS = String.raw`(\d{1,3})°\s*(?:(\d{1,2})['′]\s*)?(?:(\d{1,2}(?:[.,]\d+)?)["″]\s*)?([NSEWO])`;
 
+/** Hemisphere first, degrees and decimal minutes (geocaching): "N 50° 56.4 E 6° 57.5". */
+const HDM = String.raw`([NSEWO])\s*(\d{1,3})°?\s+(\d{1,2}(?:[.,]\d+)?)['′]?`;
+
 const num = (s: string) => Number(s.replace(",", "."));
 const valid = (lat: number, lon: number) =>
   Number.isFinite(lat) && Number.isFinite(lon) && Math.abs(lat) <= 90 && Math.abs(lon) <= 180;
@@ -14,7 +17,8 @@ function dms(deg: string, min = "0", sec = "0", hemi: string): number {
 
 /**
  * Coordinates typed into the search box, as people copy them: "52.5163, 13.3777" (latitude
- * first, like most map apps), "52,5163 13,3777", or 52°30′59″N 13°22′40″E. Undefined if
+ * first, like most map apps), "52,5163 13,3777", 52°30′59″N 13°22′40″E, or "N 50° 56.4
+ * E 6° 57.5" (geocaching). Undefined if
  * the text isn't coordinates.
  */
 export function parseCoordinates(text: string): LngLat | undefined {
@@ -36,6 +40,21 @@ export function parseCoordinates(text: string): LngLat | undefined {
     for (const [, d, m, s, h] of parts) {
       if (!d || !h) return undefined;
       const v = dms(d, m, s, h);
+      if (h === "N" || h === "S") lat = v;
+      else lon = v;
+    }
+    if (lat !== undefined && lon !== undefined && valid(lat, lon)) return [lon, lat];
+  }
+  const hdm = new RegExp(String.raw`^${HDM}\s*[,;]?\s*${HDM}$`).exec(t);
+  if (hdm) {
+    let lat: number | undefined;
+    let lon: number | undefined;
+    for (const [h, d, m] of [
+      [hdm[1], hdm[2], hdm[3]],
+      [hdm[4], hdm[5], hdm[6]],
+    ]) {
+      if (!h || !d || !m || num(m) >= 60) return undefined;
+      const v = dms(d, m, "0", h);
       if (h === "N" || h === "S") lat = v;
       else lon = v;
     }

@@ -121,9 +121,16 @@ export function MapInteractions() {
       }
       // ignore clicks handled by overlay layers
       const overlays = map.queryRenderedFeatures(e.point, {
-        layers: ["owm-events-icon", "owm-flow-line", "owm-route-alt"].filter((l) =>
-          map.getLayer(l),
-        ),
+        layers: [
+          "owm-events-icon",
+          "owm-flow-line",
+          "owm-route-alt",
+          // they open the street photo viewer / the route's popup themselves
+          "owm-street-sequences",
+          "owm-street-pictures",
+          "owm-routes-hiking",
+          "owm-routes-cycling",
+        ].filter((l) => map.getLayer(l)),
       });
       if (overlays.length) return;
       const { view: currentView, waypoints: wps } = stateRef.current;

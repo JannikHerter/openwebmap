@@ -30,3 +30,23 @@ describe("opening hours on public holidays", () => {
     expect(await state(berlin, day, { state: "Berlin" })).toBe("open");
   });
 });
+
+describe("opening hours on the place's clock", () => {
+  it("is open at 13:00 in Cologne also for someone in Los Angeles", async () => {
+    const tz = process.env.TZ;
+    process.env.TZ = "America/Los_Angeles";
+    try {
+      // Wednesday 12:00 UTC = 13:00 in Cologne, 04:00 in Los Angeles
+      const at = new Date("2026-11-25T12:00:00Z");
+      const states = await evaluateOpenStates(
+        [{ id: "cafe", value: "Mo-Fr 09:00-17:00", lngLat: [6.95, 50.94] }],
+        at,
+      );
+      expect(states.get("cafe")?.state).toBe("open");
+      // shown as the place's own time
+      expect(states.get("cafe")?.nextChange?.getHours()).toBe(17);
+    } finally {
+      process.env.TZ = tz;
+    }
+  });
+});

@@ -25,7 +25,7 @@ import {
   snapAhead,
 } from "./progress.ts";
 import { useVoice } from "./voice.ts";
-import { LANDMARK_KINDS, withOneLanguage } from "./wording.ts";
+import { LANDMARK_KINDS, withDistance, withOneLanguage } from "./wording.ts";
 
 const OFF_ROUTE_M = 50;
 const OFF_ROUTE_FIXES = 3;
@@ -387,11 +387,11 @@ export function Navigation() {
       !spoken.current.has(`${key}:alert`)
     ) {
       spoken.current.add(`${key}:alert`);
-      speak(
-        next.verbalAlert && withOneLanguage(next.verbalAlert, next.streetNames, language),
-        muted,
-        voiceRef.current,
-      );
+      const alert =
+        next.verbalAlert && withOneLanguage(next.verbalAlert, next.streetNames, language);
+      // the early prompt says how far: the same words as at the turn could make drivers turn
+      // into an earlier street
+      speak(alert && withDistance(alert, distanceToNext), muted, voiceRef.current);
     }
   }, [progress, route, fix, muted]);
 

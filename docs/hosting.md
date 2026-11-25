@@ -51,7 +51,7 @@ Photon 1.2 GB, traffic 1.0 GB, places 0.2 GB of RAM — about 10.5 GB together, 
 ## Protecting the free service
 
 - Cloudflare rate-limiting rule on `/api/route`, `/api/search` and `/api/transit` (free plan
-  has one rule; e.g. 60 requests / minute / IP). This is the real protection against people
+  has one rule; e.g. 240 requests / minute / IP: a search round is up to three requests, one per keystroke pause). This is the real protection against people
   using our servers as a free API.
 - The places service limits each client itself (`apps/places/src/limits.ts`, by the same
   client key as notes and live sharing, see below): place lookups (media,
@@ -70,9 +70,9 @@ Photon 1.2 GB, traffic 1.0 GB, places 0.2 GB of RAM — about 10.5 GB together, 
 | Data | How often | How |
 |---|---|---|
 | Traffic | continuous | traffic service |
-| Basemap | monthly | `scripts/data/download.sh tiles`, upload to R2 |
+| Basemap | monthly | `scripts/data/download.sh tiles` (also the world overview for the globe), upload to R2 |
 | Search index | monthly | `scripts/data/download.sh photon && scripts/data/import-photon.sh` (atomic swap) |
-| Routing graph | monthly | `scripts/data/download.sh osm`, then restart Valhalla with `force_rebuild=True`; **delete `data/traffic/match-cache.sqlite`** |
+| Routing graph | monthly | `scripts/data/download.sh osm`, then restart Valhalla with `force_rebuild=True` (the traffic service notices the new graph and clears its match cache itself) |
 
 Rebuilding the graph on the production box takes ~1 h of high CPU. Better: build on a
 separate machine (or a short-lived bigger cloud server), then copy `valhalla_tiles.tar` +

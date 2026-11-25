@@ -77,3 +77,41 @@ describe("BNetzA register", () => {
     expect(first?.connectors).toEqual([{ plug: "type2", dc: false, powerKw: 22, total: 2 }]);
   });
 });
+
+describe("BNetzA register clean-up", () => {
+  it("recognises private persons, not businesses", async () => {
+    const { looksLikePerson } = await import("../src/charging/parse.ts");
+    for (const p of ["Thomas Decker", "Anna-Lena Berg", "Ridwan Adesina", "Jan van Dijk"])
+      expect(looksLikePerson(p), p).toBe(true);
+    for (const b of [
+      "EnBW mobility+ AG & Co. KG",
+      "Stadtwerke München GmbH",
+      "Pension Engel",
+      "Autohaus Meier",
+      "Albwerk",
+    ])
+      expect(looksLikePerson(b), b).toBe(false);
+  });
+
+  it("drops entries far from their postcode's other chargers", async () => {
+    const { dropMisplaced } = await import("../src/charging/parse.ts");
+    const at = (id: string, lon: number, lat: number) => ({
+      id,
+      lngLat: [lon, lat] as [number, number],
+      connectors: [],
+      source: "bnetza" as const,
+      postcode: "71032",
+    });
+    const list = [
+      at("a", 9.01, 48.68),
+      at("b", 9.02, 48.69),
+      at("c", 9.0, 48.67),
+      at("d", 9.03, 48.68),
+      at("e", 9.05, 48.7),
+      at("sea", 7.364, 54.325),
+    ];
+    const kept = dropMisplaced(list);
+    expect(kept.map((l) => l.id)).toEqual(["a", "b", "c", "d", "e"]);
+    expect(kept[0]).not.toHaveProperty("postcode");
+  });
+});

@@ -56,13 +56,34 @@ async function trim(cache) {
   await Promise.all(removable.slice(0, Math.max(0, extra)).map((k) => cache.delete(k)));
 }
 
-async function networkFirstPage(request) {
+/**
+ * A new release's page replaces the cached one only once every bundle file it names is
+ * cached too (the build lists all of them, views loaded on first use included): until then
+ * the previous release, complete, stays the offline app.
+ */
+async function promotePage(response) {
+  const cache = await caches.open(SHELL_CACHE);
+  const html = await response.clone().text();
+  const assets = [...new Set(html.match(/\/assets\/[\w.-]+/g) ?? [])];
+  for (const url of assets) {
+    if (await cache.match(url)) continue;
+    const asset = await fetch(url);
+    const type = asset.headers.get("content-type") ?? "";
+    if (!asset.ok || type.startsWith("text/html")) return; // incomplete: keep the old release
+    await cache.put(url, asset);
+  }
+  await cache.put("/", response);
+  await trim(cache);
+}
+
+async function networkFirstPage(event) {
+  const { request } = event;
   const cache = await caches.open(SHELL_CACHE);
   try {
     const response = await fetch(request);
     // only the app's page is the app: not a JSON or GeoJSON file opened in a tab
     const html = (response.headers.get("content-type") ?? "").startsWith("text/html");
-    if (response.ok && html) await cache.put("/", response.clone());
+    if (response.ok && html) event.waitUntil(promotePage(response.clone()).catch(() => {}));
     return response;
   } catch {
     return (await cache.match("/")) ?? Response.error();
@@ -185,7 +206,7 @@ self.addEventListener("fetch", (event) => {
   const url = new URL(request.url);
   if (url.origin !== self.location.origin) return;
   if (request.mode === "navigate" && !/^\/(api|tiles|assets|map-assets)\//.test(url.pathname)) {
-    event.respondWith(networkFirstPage(request));
+    event.respondWith(networkFirstPage(event));
   } else if (url.pathname.startsWith("/assets/")) {
     event.respondWith(cacheFirst(request));
   } else if (url.pathname.startsWith("/map-assets/")) {

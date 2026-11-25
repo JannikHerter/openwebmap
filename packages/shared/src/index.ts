@@ -57,6 +57,12 @@ export interface TrafficEvent {
    * road with a heavy penalty instead of making it impassable.
    */
   penalized?: boolean;
+  /**
+   * A closure (or penalty) the traffic service couldn't place on the road network (e.g. the
+   * feed's geometry is off the road): routes may still use the road, so `blocking` and
+   * `penalized` are off and the app says so.
+   */
+  notPlaced?: boolean;
   averageSpeedKph?: number;
   delayMinutes?: number;
   maxSpeedKph?: number;

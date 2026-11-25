@@ -23,9 +23,9 @@ export const VEHICLE_ICON: Record<VehicleKind, string> = {
   cable: "cable",
 };
 
-/** "Pl. 4" for trains and metros; bus/tram bays and ferry piers just show their code. */
+/** "Pl. 4" for trains and metros, "Stop 3" for bus and tram bays (a bare "3" reads as a count). */
 export function trackLabel(track: string, vehicle: VehicleKind | undefined): string {
-  return vehicle === "train" || vehicle === "subway" ? t("platform", { track }) : track;
+  return t(vehicle === "train" || vehicle === "subway" ? "platform" : "stopPosition", { track });
 }
 
 type When = "now" | "depart" | "arrive";

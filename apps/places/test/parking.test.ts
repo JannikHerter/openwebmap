@@ -78,3 +78,23 @@ describe("parking", () => {
     expect(calls).toBe(1);
   });
 });
+
+describe("dedupeSites", () => {
+  it("keeps one of two sites with the same capacity at the same place", async () => {
+    const { dedupeSites } = await import("../src/parking.ts");
+    const site = (id: string, lon: number, capacity: number, free?: number) => ({
+      id,
+      name: id,
+      lngLat: [lon, 48.78] as [number, number],
+      capacity,
+      ...(free !== undefined ? { free } : {}),
+      source: "mobidata-bw" as const,
+    });
+    const kept = dedupeSites([
+      site("402", 9.18, 266),
+      site("41798", 9.1801, 266, 40),
+      site("other", 9.1801, 120),
+    ]);
+    expect(kept.map((s) => s.id).sort()).toEqual(["41798", "other"]);
+  });
+});

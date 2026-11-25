@@ -9,6 +9,7 @@ import {
 } from "@openwebmap/shared";
 import { lineLengthM, thinLine } from "../polyline.ts";
 import { parseSchedule, scheduleActive } from "../schedule.ts";
+import { connectedParts, splitFlow } from "../valhalla.ts";
 import {
   type EdgeSpeed,
   emptySnapshot,
@@ -286,7 +287,7 @@ async function applyToRouting(
         geometry: { type: "LineString", coordinates: match.shape },
       };
       if (freeFlowKph) segment.freeFlowKph = freeFlowKph;
-      snapshot.flow.push(segment);
+      snapshot.flow.push(...splitFlow(segment, connectedParts(match)));
     }
   });
   if (matchErrors) ctx.log(`autobahn: ${matchErrors} map-matching requests failed (${lastError})`);

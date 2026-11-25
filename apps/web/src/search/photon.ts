@@ -152,11 +152,12 @@ export function mergeResults(
     q.length >= 2 && words.every((w) => wholeWord(normalize(p.name), w));
   const wellKnown = (p: Place) => !!p.tags?.wikidata && !isStreet(p);
   const near = (p: Place) => !view || distanceM(p.lngLat, view.center) <= view.radiusKm * 1000;
-  // stable: Photon's order within each group
+  // within a group, places near the view before far ones (Photon's bias can still put Halle's
+  // Hauptbahnhof before Cologne's), then Photon's order
   const score = (p: Place) => (hasWord(p) ? 2 : 0) + (hasWord(p) && wellKnown(p) ? 1 : 0);
   const ranked = biased
-    .map((p, i) => ({ p, i, s: score(p) }))
-    .sort((a, b) => b.s - a.s || a.i - b.i)
+    .map((p, i) => ({ p, i, s: score(p), far: near(p) ? 0 : 1 }))
+    .sort((a, b) => b.s - a.s || a.far - b.far || a.i - b.i)
     .map(({ p }) => p);
   const free = (p: Place | undefined) => !!p && !lead.includes(p) && !exact.includes(p);
   // Photon's own best unbiased guess, when it is a well-known place: it matches every
@@ -255,10 +256,14 @@ export async function searchPlaces(
       if ((err as Error).name === "AbortError") throw err;
       return [] as Place[];
     });
+  // far and native-name matches need a few letters to mean anything: one request per round
+  // until then (typing on a phone makes a round per key)
+  const wide = query.trim().length >= 3;
+  const none = Promise.resolve([] as Place[]);
   const [near, global, native] = await Promise.all([
     photonSearch(biased, opts.signal),
-    bestEffort(new URLSearchParams({ ...base, limit: "5" })),
-    bestEffort(new URLSearchParams({ ...base, limit: "3", lang: "default" })),
+    wide ? bestEffort(new URLSearchParams({ ...base, limit: "5" })) : none,
+    wide ? bestEffort(new URLSearchParams({ ...base, limit: "3", lang: "default" })) : none,
   ]);
   // about half the width of the view: what the user is looking at
   const radiusKm = Math.max(10, 40_000 / 2 ** (opts.zoom ?? 12));

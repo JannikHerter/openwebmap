@@ -44,6 +44,35 @@ export function geoSubject(sub: string): { lat: number; lon: number } | undefine
 const clean = (text: unknown, max: number) =>
   typeof text === "string" ? text.replace(/\s+/g, " ").trim().slice(0, max) : undefined;
 
+const fold = (s: string) =>
+  s
+    .normalize("NFD")
+    .replace(/\p{M}/gu, "")
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}]+/gu, " ")
+    .trim();
+
+function subjectName(sub: string): string {
+  try {
+    return new URL(sub).searchParams.get("q") ?? "";
+  } catch {
+    return "";
+  }
+}
+
+/**
+ * One name contains the other ("Früh am Dom" / "Brauhaus Früh am Dom"). A subject without a
+ * name can't be compared: its position decides.
+ */
+export function sameName(subject: string, names: Array<string | undefined>): boolean {
+  const a = fold(subject);
+  if (!a) return true;
+  return names.some((n) => {
+    const b = fold(n ?? "");
+    return !!b && (a.includes(b) || b.includes(a));
+  });
+}
+
 /** Reviews of this place, newest first. Ratings are 0–100 in Mangrove. */
 export function selectReviews(
   json: { reviews?: MangroveReview[] },
@@ -56,7 +85,8 @@ export function selectReviews(
     const byOsm = q.osm !== undefined && p.metadata?.osm_id === q.osm;
     const at = geoSubject(p.sub);
     const near = at !== undefined && distanceM([at.lon, at.lat], [q.lon, q.lat]) <= MAX_DISTANCE_M;
-    if (!byOsm && !near) continue;
+    // near and named alike: the café next door with a similar name isn't this place
+    if (!byOsm && !(near && sameName(subjectName(p.sub), [q.name, q.altName]))) continue;
     const rating = typeof p.rating === "number" ? Math.max(0, Math.min(100, p.rating)) : undefined;
     const review: PlaceReview = {};
     if (rating !== undefined) review.rating = rating;

@@ -135,7 +135,14 @@ export class TrafficState {
     // A report the feed sends again unchanged keeps its time: "updated 2 min ago" on a closure
     // that has been there for a year would be wrong (feeds without version times, Autobahn).
     const before = new Map(s.events.map(({ item }) => [item.id, item]));
+    // only what reached the router may be shown as "avoided by routing"
+    const unmatched = new Set(snapshot.unmatched);
     for (const event of snapshot.events) {
+      if (unmatched.has(event.id) && (event.blocking || event.penalized)) {
+        event.blocking = false;
+        delete event.penalized;
+        event.notPlaced = true;
+      }
       const old = before.get(event.id);
       if (old && old.updatedAt < event.updatedAt && sameReport(old, event))
         event.updatedAt = old.updatedAt;

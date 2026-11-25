@@ -336,3 +336,35 @@ describe("closureEdges (two-way streets)", () => {
     expect(r.edges.get(1)?.closed).toBeUndefined();
   });
 });
+
+describe("flow shapes across a gap", () => {
+  it("splits a match whose edges don't meet into separate segments", async () => {
+    const { connectedParts, splitFlow } = await import("../src/valhalla.ts");
+    // two stretches 2.5 km apart (a site on both banks of the IJ)
+    const shape: Array<[number, number]> = [
+      [4.9, 52.38],
+      [4.901, 52.38],
+      [4.902, 52.38],
+      [4.9, 52.4],
+      [4.901, 52.4],
+    ];
+    const edge = (id: number, b: number, e: number) => ({
+      id,
+      wayId: id,
+      lengthM: 70,
+      speedKph: 50,
+      beginShapeIndex: b,
+      endShapeIndex: e,
+    });
+    const match = { edges: [edge(1, 0, 1), edge(2, 1, 2), edge(3, 3, 4)], shape, lengthM: 210 };
+    const parts = connectedParts(match);
+    expect(parts.map((p) => p.length)).toEqual([3, 2]);
+    const segments = splitFlow(
+      { id: "ndw-traveltime:x", geometry: { type: "LineString" as const, coordinates: shape } },
+      parts,
+    );
+    expect(segments.map((s) => s.id)).toEqual(["ndw-traveltime:x~1", "ndw-traveltime:x~2"]);
+    // one connected piece keeps its id
+    expect(splitFlow({ id: "a", geometry: { coordinates: shape } }, [shape])[0]?.id).toBe("a");
+  });
+});

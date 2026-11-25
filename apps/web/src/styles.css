@@ -300,6 +300,20 @@ summary {
   outline: none;
 }
 
+/* long placeholders on narrow phones end in "…" rather than mid-word */
+.place-input input::placeholder {
+  text-overflow: ellipsis;
+}
+
+.place-input input {
+  text-overflow: ellipsis;
+}
+
+/* results of the previous query while the new ones load */
+.place-results.stale [role="option"] {
+  opacity: 0.55;
+}
+
 .place-results {
   position: absolute;
   z-index: 10;
@@ -1419,11 +1433,12 @@ summary {
   color: var(--fg-muted);
 }
 
+/* MapLibre's popups start from 12 px: set the sizes, not fractions of that */
 .traffic-popup {
   display: flex;
   flex-direction: column;
   gap: 4px;
-  font-size: 0.92em;
+  font-size: 14px;
   max-height: 50vh;
   overflow-y: auto;
 }
@@ -1440,7 +1455,7 @@ summary {
 }
 
 .traffic-popup .chip {
-  font-size: 0.85em;
+  font-size: 12px;
   padding: 1px 8px;
   border-radius: 999px;
   background: var(--bg-muted);
@@ -1461,7 +1476,7 @@ summary {
 }
 
 .traffic-popup .source {
-  font-size: 0.82em;
+  font-size: 12px;
   color: var(--fg-muted);
   border-top: 1px solid var(--border);
   padding-top: 6px;
@@ -3396,6 +3411,11 @@ details.live-share summary {
   background: var(--bg-elevated);
   color: var(--fg);
   text-align: center;
+}
+
+.map-loading {
+  color: var(--fg-muted);
+  pointer-events: none;
 }
 
 /* public transport: intermediate stops are left out (directions panel says so) */

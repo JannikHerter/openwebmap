@@ -114,7 +114,7 @@ export function PlaceInput({
       } catch (err) {
         if ((err as Error).name !== "AbortError") setStatus("error");
       }
-    }, 180);
+    }, 250);
     return () => {
       clearTimeout(timer);
       controller.abort();
@@ -238,11 +238,9 @@ export function PlaceInput({
               setActive((i) => Math.max(0, i - 1));
             } else if (e.key === "Enter") {
               const option = options[Math.max(active, 0)];
-              const stale =
-                resultsFor.current !== text.trim() &&
-                text.trim().length >= 2 &&
-                !!option &&
-                results.includes(option);
+              const waiting = resultsFor.current !== text.trim() && text.trim().length >= 2;
+              // results for an older query, or none yet: take the first one when they come
+              const stale = waiting && (!option || results.includes(option));
               if (stale) enterPending.current = true;
               else if (option) void choose(option);
             } else if (e.key === "Escape") {
@@ -259,9 +257,12 @@ export function PlaceInput({
       ) : null}
       {open ? (
         <div
-          className={`place-results${options.length === 0 ? " inline" : ""}`}
+          className={`place-results${options.length === 0 ? " inline" : ""}${
+            status === "loading" && resultsFor.current !== text.trim() ? " stale" : ""
+          }`}
           id={listId}
           role="listbox"
+          aria-busy={status === "loading"}
         >
           {options.map((place, i) => (
             <div

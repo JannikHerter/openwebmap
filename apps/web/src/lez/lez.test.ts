@@ -35,6 +35,18 @@ describe("zonesOnRoute", () => {
     zone("Off route", 10),
   ];
 
+  it("doesn't count motorway stretches through a German Umweltzone", () => {
+    // points 20–36 (x 2.0–3.6) are motorway: zone B (x 2.2–3.2) only on the motorway
+    const maneuvers = [
+      { beginShapeIndex: 0, endShapeIndex: 20 },
+      { beginShapeIndex: 20, endShapeIndex: 36, highway: true },
+      { beginShapeIndex: 36, endShapeIndex: 40 },
+    ];
+    expect(zonesOnRoute(route, zones, "car", "2026-11-20", maneuvers).map((z) => z.name)).toEqual([
+      "A",
+    ]);
+  });
+
   it("lists active zones on the route in route order for cars", () => {
     expect(zonesOnRoute(route, zones, "car", "2026-11-20").map((z) => z.name)).toEqual(["A", "B"]);
   });

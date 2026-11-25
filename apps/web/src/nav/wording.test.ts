@@ -22,3 +22,13 @@ describe("oneLanguage", () => {
     ).toBe("Sla rechtsaf naar Wetstraat.");
   });
 });
+
+describe("withDistance", () => {
+  it("puts the rounded distance in front of the instruction", async () => {
+    const { withDistance } = await import("./wording.ts");
+    expect(withDistance("Turn right onto Heumarkt.", 412)).toBe(
+      "In 400 metres, turn right onto Heumarkt.",
+    );
+    expect(withDistance("Turn left.", 238)).toBe("In 250 metres, turn left.");
+  });
+});

@@ -18,7 +18,7 @@ export function RouteZones({ route, vehicle }: { route: Route; vehicle: Vehicle 
     let cancelled = false;
     setZones([]);
     loadZones().then((all) => {
-      if (!cancelled) setZones(zonesOnRoute(route.shape, all, vehicle));
+      if (!cancelled) setZones(zonesOnRoute(route.shape, all, vehicle, undefined, route.maneuvers));
     });
     return () => {
       cancelled = true;

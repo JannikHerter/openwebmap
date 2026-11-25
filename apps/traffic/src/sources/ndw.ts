@@ -1,5 +1,5 @@
 import { type FlowSegment, flowLevel, type Position } from "@openwebmap/shared";
-import type { MatchResult } from "../valhalla.ts";
+import { connectedParts, type MatchResult, splitFlow } from "../valhalla.ts";
 import {
   childrenNamed,
   descendants,
@@ -380,7 +380,7 @@ export function createNdwTravelTimeSource(): TrafficSource {
         };
         if (freeFlowKph) segment.freeFlowKph = Math.round(freeFlowKph);
         if (match.edges[0]?.roadClass) segment.roadClass = match.edges[0].roadClass;
-        snapshot.flow.push(segment);
+        snapshot.flow.push(...splitFlow(segment, connectedParts(match)));
 
         // Travel times include waiting at junctions, which Valhalla models separately. So we
         // don't write the raw speed; we scale Valhalla's own edge speed by the slow-down ratio.

@@ -19,8 +19,39 @@ const BOX_DEG = 0.03;
 const SAMPLE_EVERY_M = 4000;
 const MAX_BOXES = 30;
 
+/** The fastest CCS charging point: the plug every electric car sold in Europe takes. */
 export function fastestPower(loc: ChargeLocation): number {
-  return Math.max(0, ...loc.connectors.filter((c) => c.dc).map((c) => c.powerKw));
+  return Math.max(0, ...loc.connectors.filter(fastCcs).map((c) => c.powerKw));
+}
+
+const fastCcs = (c: ChargeLocation["connectors"][number]) =>
+  c.dc && c.plug === "ccs" && c.powerKw >= MIN_POWER_KW;
+
+/** Every fast CCS point reported as taken (live feeds): a last resort. */
+function allTaken(loc: ChargeLocation): boolean {
+  const fast = loc.connectors.filter(fastCcs);
+  return fast.length > 0 && fast.every((c) => c.available === 0);
+}
+
+/** The charging API didn't answer for a stretch of the route (not: no charger there). */
+export class ChargersUnavailableError extends Error {
+  override name = "ChargersUnavailableError";
+}
+
+/** Battery use for the time estimate (kWh per km, a mid-size car on a motorway). */
+const KWH_PER_KM = 0.2;
+
+/**
+ * About how long each stop takes: the energy used since the last charge at the charger's
+ * power (capped at 150 kW: few cars charge faster on average) and 85 % efficiency.
+ */
+export function chargingMinutes(stops: ChargingStop[]): number[] {
+  let from = 0;
+  return stops.map((s) => {
+    const kwh = ((s.alongM - from) / 1000) * KWH_PER_KM;
+    from = s.alongM;
+    return Math.max(10, Math.round((kwh / (Math.min(s.powerKw, 150) * 0.85)) * 60));
+  });
 }
 
 /**
@@ -51,11 +82,16 @@ export function pickCharger(
       }
     }
     if (nearest > MAX_DETOUR_M || alongM < 0) continue;
-    // further along is better; between two at the same spot, the more powerful one
+    // one with a free point before a full one; then further along; between two at the same
+    // spot, the more powerful one
+    const taken = allTaken(loc);
+    const bestTaken = best ? allTaken(best.location) : true;
     if (
       !best ||
-      alongM > best.alongM + 2000 ||
-      (Math.abs(alongM - best.alongM) <= 2000 && powerKw > best.powerKw)
+      (bestTaken && !taken) ||
+      (taken === bestTaken &&
+        (alongM > best.alongM + 2000 ||
+          (Math.abs(alongM - best.alongM) <= 2000 && powerKw > best.powerKw)))
     )
       best = { location: loc, alongM, powerKw };
   }
@@ -91,12 +127,18 @@ export async function planChargingStops(
       const [lon, lat] = shape[i] as LngLat;
       boxes.push([lon - BOX_DEG, lat - BOX_DEG, lon + BOX_DEG, lat + BOX_DEG]);
     }
-    const found = (
-      await Promise.all(
-        boxes.map((b) => fetchCharging(b, signal, MIN_POWER_KW).catch(() => undefined)),
-      )
-    ).flatMap((r) => r?.locations ?? []);
+    const answers = await Promise.all(
+      boxes.map((b) =>
+        fetchCharging(b, signal, MIN_POWER_KW).catch((err: unknown) => {
+          if ((err as Error).name === "AbortError") throw err;
+          return undefined;
+        }),
+      ),
+    );
+    const found = answers.flatMap((r) => r?.locations ?? []);
     const stop = pickCharger(found, shape, cum, windowFrom, windowTo);
+    // nothing found because the service didn't answer is not "no charger there"
+    if (!stop && answers.some((a) => a === undefined)) throw new ChargersUnavailableError();
     if (!stop) return undefined;
     stops.push(stop);
     from = stop.alongM;

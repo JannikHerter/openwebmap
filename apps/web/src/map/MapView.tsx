@@ -240,6 +240,18 @@ export function MapView({ children }: { children?: ReactNode }) {
   const [map, setMap] = useState<MapLibreMap | null>(null);
   const [failed, setFailed] = useState(false);
   const [tilesFailed, setTilesFailed] = useState(false);
+  /** The basemap has drawn: until then (and after a second) say that it's coming. */
+  const [tilesLoaded, setTilesLoaded] = useState(false);
+  const [slow, setSlow] = useState(false);
+  useEffect(() => {
+    const timer = setTimeout(() => setSlow(true), 1500);
+    // a hint, not a state to get stuck in
+    const done = setTimeout(() => setTilesLoaded(true), 20_000);
+    return () => {
+      clearTimeout(timer);
+      clearTimeout(done);
+    };
+  }, []);
 
   useEffect(() => {
     if (!container.current) return;
@@ -292,10 +304,14 @@ export function MapView({ children }: { children?: ReactNode }) {
       if (e.sourceId === BASEMAP_SOURCE) setTilesFailed(true);
     };
     const onData = (e: maplibregl.MapSourceDataEvent) => {
-      if (e.sourceId === BASEMAP_SOURCE && e.isSourceLoaded) setTilesFailed(false);
+      if (e.sourceId === BASEMAP_SOURCE && e.isSourceLoaded) {
+        setTilesFailed(false);
+        setTilesLoaded(true);
+      }
     };
     instance.on("error", onError);
     instance.on("sourcedata", onData);
+    instance.once("idle", () => setTilesLoaded(true));
     instance.addControl(new maplibregl.ScaleControl({ unit: "metric" }), "bottom-left");
     // not "load": that waits for every tile in view, and one slow aerial photo publisher
     // would keep the layer picker, traffic and routes off the map until it answers
@@ -341,6 +357,10 @@ export function MapView({ children }: { children?: ReactNode }) {
           <button type="button" className="link-button" onClick={() => window.location.reload()}>
             {t("tryAgain")}
           </button>
+        </p>
+      ) : slow && !tilesLoaded ? (
+        <p className="map-failed map-loading" aria-live="polite">
+          {t("mapLoading")}
         </p>
       ) : null}
       {map ? <MapStyle map={map} /> : null}

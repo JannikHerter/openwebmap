@@ -1,3 +1,5 @@
+import { language, t } from "../lib/i18n.ts";
+
 /**
  * Small improvements to what navigation says and shows: street names in one language in
  * Belgium, and a landmark at the turn.
@@ -57,3 +59,11 @@ export const LANDMARK_KINDS = new Set([
   "train_station",
   "bus_station",
 ]);
+
+/** "In 400 metres, turn right onto Heumarkt." (rounded to 50 m, 100 m from 500 m on). */
+export function withDistance(text: string, metres: number): string {
+  const n = metres >= 500 ? Math.round(metres / 100) * 100 : Math.round(metres / 50) * 50;
+  // English joins with a comma and goes on in lower case; German and Dutch use a colon
+  const rest = language === "en" ? text.charAt(0).toLowerCase() + text.slice(1) : text;
+  return t("inDistance", { distance: t("spokenMetres", { n }), text: rest });
+}

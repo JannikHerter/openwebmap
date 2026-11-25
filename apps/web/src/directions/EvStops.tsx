@@ -1,11 +1,16 @@
 import { useEffect, useState } from "react";
-import { formatDecimal, formatDistance } from "../lib/format.ts";
+import { formatDecimal, formatDistance, formatDuration } from "../lib/format.ts";
 import { cumulative, distanceM, type LngLat } from "../lib/geo.ts";
 import { t } from "../lib/i18n.ts";
 import type { Place } from "../search/photon.ts";
 import { useAppState, useDispatch } from "../state.tsx";
 import { Icon } from "../ui/Icon.tsx";
-import { type ChargingStop, planChargingStops } from "./ev.ts";
+import {
+  ChargersUnavailableError,
+  type ChargingStop,
+  chargingMinutes,
+  planChargingStops,
+} from "./ev.ts";
 import { energyEstimate } from "./fuel.ts";
 import type { Route } from "./valhalla.ts";
 
@@ -45,21 +50,32 @@ export function EvStops({ route, rangeKm }: { route: Route; rangeKm: number }) {
   const { waypoints } = useAppState();
   const dispatch = useDispatch();
   const [stops, setStops] = useState<ChargingStop[] | null | undefined>();
+  const [unavailable, setUnavailable] = useState(false);
   const needed = route.lengthM > rangeKm * 1000 * 0.8;
 
   useEffect(() => {
     setStops(undefined);
+    setUnavailable(false);
     if (!needed) return;
     const controller = new AbortController();
     planChargingStops(route.shape, rangeKm, controller.signal)
       .then((s) => setStops(s ?? null))
-      .catch(() => setStops(null));
+      .catch((err: unknown) => {
+        if ((err as Error).name === "AbortError") return;
+        setUnavailable(err instanceof ChargersUnavailableError);
+        setStops(null);
+      });
     return () => controller.abort();
   }, [route, rangeKm, needed]);
 
   if (!needed) return <p className="muted ev-note">{t("evNoStop")}</p>;
   if (stops === undefined) return <p className="muted ev-note">{t("evPlanning")}</p>;
-  if (stops === null) return <p className="status error ev-note">{t("evNoCharger")}</p>;
+  if (stops === null)
+    return (
+      <p className="status error ev-note">{t(unavailable ? "evUnavailable" : "evNoCharger")}</p>
+    );
+  const minutes = chargingMinutes(stops);
+  const totalMin = minutes.reduce((a, b) => a + b, 0);
 
   const add = () => {
     const cum = cumulative(route.shape);
@@ -93,16 +109,23 @@ export function EvStops({ route, rangeKm }: { route: Route; rangeKm: number }) {
         <Icon name="charging" size={16} /> {t("evStopsN", { n: stops.length })}
       </h3>
       <ol>
-        {stops.map((s) => (
+        {stops.map((s, i) => (
           <li key={s.location.id}>
             <strong>{s.location.name ?? s.location.operator ?? t("charging")}</strong>
             <span className="muted">
               {" · "}
-              {s.powerKw} kW · {t("evAfter", { distance: formatDistance(s.alongM) })}
+              {s.powerKw} kW · {t("evAfter", { distance: formatDistance(s.alongM) })} ·{" "}
+              {t("evChargeMin", { n: minutes[i] ?? 0 })}
             </span>
           </li>
         ))}
       </ol>
+      <p className="ev-total">
+        {t("evTotal", {
+          charge: formatDuration(totalMin * 60),
+          total: formatDuration(route.timeS + totalMin * 60),
+        })}
+      </p>
       <button type="button" className="action" onClick={add}>
         <Icon name="plus" size={16} />
         <span>{t("evAddStops")}</span>

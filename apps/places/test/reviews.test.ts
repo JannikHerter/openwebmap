@@ -158,3 +158,18 @@ describe("POST /v1/reviews", () => {
     expect((await post({ jwt })).status).toBe(429);
   });
 });
+
+describe("review matching by name", () => {
+  it("leaves out a nearby review of a place with another name", () => {
+    const r = selectReviews(
+      {
+        reviews: [
+          review("geo:50.9413,6.9583?q=Brauhaus%20Fr%C3%BCh%20am%20Dom&u=30"),
+          review("geo:50.9414,6.9584?q=Caf%C3%A9%20Reichard&u=30"),
+        ],
+      },
+      place,
+    );
+    expect(r.count).toBe(1);
+  });
+});

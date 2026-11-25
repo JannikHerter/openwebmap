@@ -137,10 +137,28 @@ export class RadarService {
     this.fetchImpl = fetchImpl;
   }
 
+  private refreshing: Promise<RadarFramesResponse> | undefined;
+
+  /**
+   * The frame list. Once there is one, a stale list (within the product's window) is answered
+   * at once and refreshed in the background: DWD's capabilities can take 8 s.
+   */
   async frames(): Promise<RadarFramesResponse> {
     const now = Date.now();
     if (this.capabilities && now - this.capabilities.at < CAPS_TTL_MS)
       return this.capabilities.frames;
+    this.refreshing ??= this.loadFrames().finally(() => {
+      this.refreshing = undefined;
+    });
+    if (this.capabilities && now - this.capabilities.at < 10 * 60_000) {
+      this.refreshing.catch(() => {});
+      return this.capabilities.frames;
+    }
+    return this.refreshing;
+  }
+
+  private async loadFrames(): Promise<RadarFramesResponse> {
+    const now = Date.now();
     let end: number | undefined;
     try {
       const res = await this.fetchImpl(RADAR_CAPABILITIES, {

@@ -223,3 +223,14 @@ describe("shared bikes and scooters", () => {
     });
   });
 });
+
+describe("line badge text colour", () => {
+  it("replaces a feed text colour that can't be read on the line colour", async () => {
+    const { lineTextColor, contrastRatio } = await import("./motis.ts");
+    // an orange line with white text: 2.35:1
+    expect(contrastRatio("#f39200", "#ffffff")).toBeLessThan(3);
+    expect(lineTextColor("#f39200", "#ffffff")).toBe("#000000");
+    expect(lineTextColor("#0a3d91", "#ffffff")).toBe("#ffffff");
+    expect(lineTextColor("#ffd800", undefined)).toBe("#000000");
+  });
+});

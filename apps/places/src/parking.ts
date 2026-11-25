@@ -1,6 +1,7 @@
 import { existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { ParkingResponse, ParkingSite } from "@openwebmap/shared";
+import { distanceM } from "./sources.ts";
 
 /**
  * Live free spaces in car parks.
@@ -30,6 +31,28 @@ interface MobiDataSite {
   realtime_opening_status?: string;
   public_url?: string;
   purpose?: string;
+}
+
+/**
+ * The same car park reported twice (MobiData BW aggregates several publishers: "Parkgarage
+ * Landesbibliothek" as sites 402 and 41798): same capacity within 100 m. The one with live
+ * counts is kept.
+ */
+export function dedupeSites(sites: ParkingSite[]): ParkingSite[] {
+  const ordered = [...sites].sort(
+    (a, b) => Number(b.free !== undefined) - Number(a.free !== undefined),
+  );
+  const kept: ParkingSite[] = [];
+  for (const site of ordered) {
+    const twin = kept.find(
+      (k) =>
+        k.capacity !== undefined &&
+        k.capacity === site.capacity &&
+        distanceM(k.lngLat, site.lngLat) <= 100,
+    );
+    if (!twin) kept.push(site);
+  }
+  return kept;
 }
 
 export function parseMobiData(items: MobiDataSite[]): ParkingSite[] {
@@ -144,7 +167,7 @@ export class ParkingStore {
       if (data.next_id === undefined || data.next_id === null || !data.items?.length) break;
       start = data.next_id;
     }
-    this.de = parseMobiData(all);
+    this.de = dedupeSites(parseMobiData(all));
   }
 
   /** Locations of the Dutch facilities with live counts (index + one static file each). */

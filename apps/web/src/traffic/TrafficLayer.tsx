@@ -221,6 +221,7 @@ function eventPopup(p: Omit<TrafficEvent, "geometry" | "description"> & { descri
   root.append(facts);
   if (p.blocking) root.append(el("div", "blocking", t("blocksRoute")));
   else if (p.penalized) root.append(el("div", "muted", t("penalizedRoute")));
+  else if (p.notPlaced) root.append(el("div", "muted", t("notPlacedRoute")));
   let lines: string[] = [];
   try {
     lines = JSON.parse(p.description) as string[];

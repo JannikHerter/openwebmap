@@ -183,6 +183,11 @@ export function parseKnmi(json: { warnings?: KnmiWarning[] }): Area[] {
 export class WarningStore {
   private areas: Area[] = [];
   private knmi: Area[] = [];
+  /** The KNMI file the warnings came from: a newer one is fetched, the same one isn't. */
+  private knmiFile: string | undefined;
+  /** Polls to skip after a 429 (the anonymous key's quota is shared by everyone). */
+  private knmiPause = 0;
+  private knmiBackoff = 1;
   private fetched: string | undefined;
   private readonly userAgent: string;
   private readonly fetchImpl: typeof fetch;
@@ -244,7 +249,8 @@ export class WarningStore {
       );
     const files = ((await list.json()) as { files?: Array<{ filename: string }> }).files ?? [];
     const newest = files.find((f) => f.filename.endsWith(".json"));
-    if (!newest) return;
+    // KNMI publishes a new file only when the warnings change: one request a poll till then
+    if (!newest || newest.filename === this.knmiFile) return;
     const link = await this.fetchImpl(
       `${KNMI_DATASET}/files/${encodeURIComponent(newest.filename)}/url`,
       {
@@ -261,18 +267,30 @@ export class WarningStore {
     });
     if (!file.ok) throw new Error(`KNMI warnings file: HTTP ${file.status}`);
     this.knmi = parseKnmi((await file.json()) as { warnings?: KnmiWarning[] });
+    this.knmiFile = newest.filename;
   }
 
   /** DWD updates warnings continuously; every 5 minutes is plenty (KNMI every 10, 3 calls). */
   start(everyS = 300): void {
-    const knmi = () =>
-      this.refreshKnmi()
-        .then(() =>
-          console.log(`${new Date().toISOString()} KNMI warnings: ${this.knmi.length} areas`),
-        )
-        .catch((err: unknown) =>
-          console.warn(`${new Date().toISOString()} KNMI warnings failed: ${String(err)}`),
-        );
+    const knmi = () => {
+      if (this.knmiPause > 0) {
+        this.knmiPause--;
+        return Promise.resolve();
+      }
+      return this.refreshKnmi()
+        .then(() => {
+          this.knmiBackoff = 1;
+          console.log(`${new Date().toISOString()} KNMI warnings: ${this.knmi.length} areas`);
+        })
+        .catch((err: unknown) => {
+          // over the shared quota: wait 10, 20, 40 … up to 60 minutes (the last warnings stay)
+          if (String(err).includes("HTTP 429")) {
+            this.knmiPause = this.knmiBackoff;
+            this.knmiBackoff = Math.min(6, this.knmiBackoff * 2);
+          }
+          console.warn(`${new Date().toISOString()} KNMI warnings failed: ${String(err)}`);
+        });
+    };
     void knmi();
     setInterval(knmi, 600_000).unref();
     const run = () =>

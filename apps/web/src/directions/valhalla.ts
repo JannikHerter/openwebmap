@@ -76,6 +76,8 @@ export interface Maneuver {
   endShapeIndex: number;
   roundaboutExit?: number;
   sign?: ManeuverSign;
+  /** On a motorway (Valhalla's `highway`). */
+  highway?: boolean;
 }
 
 export interface Route {
@@ -124,6 +126,7 @@ interface ValhallaManeuver {
   length: number;
   time: number;
   begin_shape_index: number;
+  highway?: boolean;
   end_shape_index: number;
   roundabout_exit_count?: number;
   sign?: {
@@ -258,6 +261,7 @@ function toRoute(trip: ValhallaTrip, id: string, costing: string): Route {
         beginShapeIndex: m.begin_shape_index + offset,
         endShapeIndex: m.end_shape_index + offset,
       };
+      if (m.highway) maneuver.highway = true;
       if (m.verbal_pre_transition_instruction)
         maneuver.verbalPre = m.verbal_pre_transition_instruction;
       if (m.verbal_transition_alert_instruction)

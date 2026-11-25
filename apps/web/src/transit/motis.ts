@@ -299,15 +299,32 @@ export function cssColor(gtfs: string | undefined): string | undefined {
   return /^[0-9a-f]{6}$/i.test(hex) ? `#${hex.toLowerCase()}` : undefined;
 }
 
-/** Readable text colour on a line colour (when the feed has none). */
+function luminance(hex: string): number {
+  const n = Number.parseInt(hex.slice(1), 16);
+  const lin = (c: number) => {
+    const v = c / 255;
+    return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4;
+  };
+  return 0.2126 * lin((n >> 16) & 255) + 0.7152 * lin((n >> 8) & 255) + 0.0722 * lin(n & 255);
+}
+
+/** WCAG contrast ratio of two "#rrggbb" colours (1–21). */
+export function contrastRatio(a: string, b: string): number {
+  const [hi, lo] = [luminance(a), luminance(b)].sort((x, y) => y - x) as [number, number];
+  return (hi + 0.05) / (lo + 0.05);
+}
+
+/** Black or white, whichever reads better on `bg`. */
 export function contrastText(bg: string): string {
-  const n = Number.parseInt(bg.slice(1), 16);
-  const r = (n >> 16) & 255;
-  const g = (n >> 8) & 255;
-  const b = n & 255;
-  // relative luminance (sRGB, approximate)
-  const l = (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255;
-  return l > 0.6 ? "#000000" : "#ffffff";
+  return contrastRatio(bg, "#000000") >= contrastRatio(bg, "#ffffff") ? "#000000" : "#ffffff";
+}
+
+/**
+ * The feed's text colour if it can be read on the line colour (small badge text: WCAG's
+ * 4.5:1), else black or white. White on an orange "RE 5" badge measured 2.96:1.
+ */
+export function lineTextColor(bg: string, feed: string | undefined): string {
+  return feed && contrastRatio(bg, feed) >= 4.5 ? feed : contrastText(bg);
 }
 
 const TRAIN_CLASS: Partial<Record<MotisMode, string>> = {
@@ -459,7 +476,7 @@ export function parseLeg(leg: MotisLeg): TransitLeg {
     if (leg.agencyName) out.agency = leg.agencyName;
     const color = cssColor(leg.routeColor) ?? DEFAULT_LINE_COLORS[vehicle];
     out.color = color;
-    out.textColor = cssColor(leg.routeTextColor) ?? contrastText(color);
+    out.textColor = lineTextColor(color, cssColor(leg.routeTextColor));
     if (leg.realTime) {
       const dep = delayMin(leg.startTime, leg.scheduledStartTime);
       const arr = delayMin(leg.endTime, leg.scheduledEndTime);
@@ -528,7 +545,7 @@ export function parseDepartures(res: MotisStopTimesResponse): Departure[] {
       headsign: headsignOf(st.headsign, st.tripTo?.name),
       vehicle,
       color,
-      textColor: cssColor(st.routeTextColor) ?? contrastText(color),
+      textColor: lineTextColor(color, cssColor(st.routeTextColor)),
       trackChanged: Boolean(p.track && p.scheduledTrack && p.track !== p.scheduledTrack),
       cancelled: st.cancelled || st.tripCancelled,
       stopName: p.name,

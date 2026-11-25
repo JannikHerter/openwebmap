@@ -29,13 +29,24 @@ function polygonsOf(g: LezFeature["geometry"]) {
   return g.type === "Polygon" ? [g.coordinates] : g.coordinates;
 }
 
-/** Zones the route passes through (in route order, one entry per zone name). */
+/**
+ * Zones the route passes through (in route order, one entry per zone name). German
+ * Umweltzonen don't apply on motorways (Bundesautobahnen are exempt): with the route's
+ * maneuvers, motorway stretches don't count for sticker zones.
+ */
 export function zonesOnRoute(
   shape: LngLat[],
   all: LezFeature[],
   vehicle: Vehicle,
   day = new Date().toISOString().slice(0, 10),
+  maneuvers: Array<{ beginShapeIndex: number; endShapeIndex: number; highway?: boolean }> = [],
 ): LezProperties[] {
+  const motorway = new Uint8Array(shape.length);
+  for (const m of maneuvers)
+    if (m.highway)
+      // the ends are where the route joins and leaves the motorway: those count
+      for (let i = m.beginShapeIndex + 1; i < m.endShapeIndex && i < shape.length; i++)
+        motorway[i] = 1;
   const candidates = all
     .filter((z) => lezActive(z.properties, day) && relevantFor(z.properties, vehicle))
     .map((z) => {
@@ -52,8 +63,10 @@ export function zonesOnRoute(
     });
   const hits: Array<{ index: number; p: LezProperties }> = [];
   for (const c of candidates) {
+    const sticker = c.z.properties.sticker !== undefined;
     const index = shape.findIndex(
-      ([x, y]) =>
+      ([x, y], i) =>
+        !(sticker && motorway[i]) &&
         x >= c.bbox[0] &&
         x <= c.bbox[2] &&
         y >= c.bbox[1] &&

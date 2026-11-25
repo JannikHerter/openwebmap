@@ -60,6 +60,17 @@ function remember(stored: Stored | undefined) {
   }
 }
 
+/** Forgets the stored share only if it is this one (a newer share may have replaced it). */
+function forgetIfMine(id: string) {
+  try {
+    const raw = sessionStorage.getItem(STORE_KEY);
+    if (raw && (JSON.parse(raw) as { id?: string }).id !== id) return;
+    sessionStorage.removeItem(STORE_KEY);
+  } catch {
+    // storage blocked: a reload ends the share on this side (the relay expires it)
+  }
+}
+
 interface Revocation {
   id: string;
   token: string;
@@ -127,7 +138,9 @@ function run(stored: Stored, key: CryptoKey) {
 
   let last: { lat: number; lon: number; at: number } | undefined;
   let sending = false;
+  let finished = false;
   const send = async (pos: GeolocationPosition) => {
+    if (finished) return;
     const { latitude: lat, longitude: lon, accuracy } = pos.coords;
     const now = Date.now();
     if (sending) return;
@@ -151,6 +164,8 @@ function run(stored: Stored, key: CryptoKey) {
         body: JSON.stringify(blob),
         signal: withTimeout(),
       });
+      // an answer for a share that has been stopped meanwhile changes nothing
+      if (finished) return;
       if (put.status === 404 || put.status === 403) return finish(false);
       if (put.ok) {
         last = { lat, lon, at: now };
@@ -171,10 +186,13 @@ function run(stored: Stored, key: CryptoKey) {
   const timer = setTimeout(() => finish(false), Math.max(0, expiresAt - Date.now()));
 
   function finish(byUser: boolean) {
+    if (finished) return;
+    finished = true;
     if (watch !== undefined) navigator.geolocation.clearWatch(watch);
     clearTimeout(timer);
-    remember(undefined);
-    stopCurrent = undefined;
+    // only this share's own state: a newer one may already be running
+    forgetIfMine(id);
+    if (stopCurrent === stop) stopCurrent = undefined;
     if (!byUser) {
       if (session?.id === id) set({ ...session, status: "ended" });
       return;
@@ -184,7 +202,8 @@ function run(stored: Stored, key: CryptoKey) {
       if (session?.id === id) set(undefined);
     });
   }
-  stopCurrent = () => finish(true);
+  const stop = () => finish(true);
+  stopCurrent = stop;
 }
 
 /** Thrown when there is no position to share (not allowed, or no fix). */

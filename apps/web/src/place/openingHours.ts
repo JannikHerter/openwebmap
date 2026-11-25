@@ -29,6 +29,36 @@ export interface OpeningInfo {
   week: Array<{ label: string; ranges: string; today: boolean }>;
 }
 
+/** All four countries keep Central European time (with the same summer time). */
+const PLACE_ZONE = "Europe/Brussels";
+const zoneParts = new Intl.DateTimeFormat("en-US", {
+  timeZone: PLACE_ZONE,
+  hourCycle: "h23",
+  year: "numeric",
+  month: "numeric",
+  day: "numeric",
+  hour: "numeric",
+  minute: "numeric",
+  second: "numeric",
+});
+
+/**
+ * "Now" on the place's clock, as a Date whose local fields show that time: opening hours
+ * are wall-clock times of the place, also for someone planning from another time zone.
+ * Times derived from it (the next change, the week) are shown as the place's local time.
+ */
+export function placeNow(now = new Date()): Date {
+  const p = Object.fromEntries(zoneParts.formatToParts(now).map((x) => [x.type, Number(x.value)]));
+  return new Date(
+    p.year ?? 0,
+    (p.month ?? 1) - 1,
+    p.day ?? 1,
+    p.hour ?? 0,
+    p.minute ?? 0,
+    p.second ?? 0,
+  );
+}
+
 const dayFmt = new Intl.DateTimeFormat(locale, { weekday: "short" });
 const timeFmt = new Intl.DateTimeFormat(locale, { hour: HOUR, minute: "2-digit" });
 
@@ -67,7 +97,7 @@ export async function evaluateOpeningHours(
   region?: HolidayRegion,
 ): Promise<OpeningInfo | undefined> {
   const simple = simpleSchedule(value);
-  if (simple) return simpleInfo(simple, new Date());
+  if (simple) return simpleInfo(simple, placeNow());
   const { default: OpeningHours } = await import("opening_hours");
   let oh: InstanceType<typeof OpeningHours>;
   try {
@@ -83,7 +113,7 @@ export async function evaluateOpeningHours(
     return undefined;
   }
 
-  const now = new Date();
+  const now = placeNow();
   const stateString = oh.getStateString(now, true);
   const info: OpeningInfo = {
     state: stateString === "open" ? "open" : stateString === "closed" ? "closed" : "unknown",
@@ -119,8 +149,9 @@ export interface OpenState {
 /** Open/closed + next change for many places at once (lists). Loads the parser once. */
 export async function evaluateOpenStates(
   items: Array<{ id: string; value: string; lngLat: LngLat; region?: HolidayRegion }>,
-  now = new Date(),
+  at = new Date(),
 ): Promise<Map<string, OpenState>> {
+  const now = placeNow(at);
   const out = new Map<string, OpenState>();
   // most values are simple: only load the library for the others
   const rest: typeof items = [];

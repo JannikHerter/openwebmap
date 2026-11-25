@@ -168,6 +168,13 @@ export function RadarLayer() {
         </button>
       </div>
     );
+  // DWD's frame list can take seconds: say that it's coming instead of an empty map
+  if (layers.radar && !frames && !framesFailed)
+    return (
+      <div className="radar-bar" role="status">
+        <span className="muted">{t("radarFramesLoading")}</span>
+      </div>
+    );
   if (!layers.radar || !frames || index < 0) return null;
   const current = list[index];
   const label = current

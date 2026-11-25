@@ -356,6 +356,14 @@ function PlannedWorks({
   avoided: Route["plannedAvoided"];
 }) {
   const dispatch = useDispatch();
+  // feeds list one site per direction or stretch: the same title and dates once in the list
+  const seen = new Set<string>();
+  const shown = events.filter((e) => {
+    const k = `${eventTitle(e)}|${e.direction ?? ""}|${e.endsAt ?? ""}`;
+    if (seen.has(k)) return false;
+    seen.add(k);
+    return true;
+  });
   const closures = events.some((e) => e.kind === "closure");
   return (
     <>
@@ -379,16 +387,14 @@ function PlannedWorks({
           {avoided === 1 ? t("avoidPlannedOne") : t("avoidPlannedN", { n: avoided })}
         </p>
       ) : null}
-      {events.length ? (
+      {shown.length ? (
         <details className="route-incidents planned-works">
           <summary>
             <Icon name="warning" size={16} />{" "}
-            {events.length === 1
-              ? t("plannedOneOnRoute")
-              : t("plannedOnRoute", { n: events.length })}
+            {shown.length === 1 ? t("plannedOneOnRoute") : t("plannedOnRoute", { n: shown.length })}
           </summary>
           <ul>
-            {events.slice(0, 20).map((e) => (
+            {shown.slice(0, 20).map((e) => (
               <li key={e.id}>
                 <strong>{eventTitle(e)}</strong>
                 {e.direction ? <span className="muted"> · {e.direction}</span> : null}
@@ -417,7 +423,10 @@ function fastestIndex(routes: Array<{ timeS: number }>): number {
   routes.forEach((r, i) => {
     if (r.timeS < (routes[best]?.timeS ?? Infinity)) best = i;
   });
-  return best;
+  // "fastest" next to the same displayed time would say nothing: a minute at least
+  const bestS = routes[best]?.timeS ?? 0;
+  const next = Math.min(...routes.filter((_, i) => i !== best).map((r) => r.timeS));
+  return next - bestS >= 60 ? best : -1;
 }
 
 export function DirectionsPanel() {

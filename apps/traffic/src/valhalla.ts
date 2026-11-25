@@ -1,5 +1,5 @@
 import type { Position } from "@openwebmap/shared";
-import { decodePolyline } from "./polyline.ts";
+import { decodePolyline, haversineM, lineLengthM } from "./polyline.ts";
 
 export interface MatchedEdge {
   /** Valhalla GraphId of the directed edge. */
@@ -129,4 +129,43 @@ export class ValhallaClient {
     }
     return { edges, shape: decodePolyline(json.shape), lengthM };
   }
+}
+
+/**
+ * The matched road as connected pieces. Where Valhalla couldn't follow the input (breakage)
+ * it returns the pieces as one shape, which drew straight lines across water and blocks;
+ * consecutive edges whose shapes don't meet (more than `joinM` apart) start a new piece.
+ */
+export function connectedParts(match: MatchResult, joinM = 30): Position[][] {
+  const parts: Position[][] = [];
+  let current: Position[] = [];
+  for (const e of match.edges) {
+    const piece = match.shape.slice(e.beginShapeIndex, e.endShapeIndex + 1);
+    if (piece.length < 2) continue;
+    const last = current[current.length - 1];
+    if (last && haversineM(last, piece[0] as Position) < joinM) current.push(...piece.slice(1));
+    else {
+      if (current.length >= 2) parts.push(current);
+      current = [...piece];
+    }
+  }
+  if (current.length >= 2) parts.push(current);
+  return parts.length ? parts : [match.shape];
+}
+
+/** A flow segment per connected piece (`id~1`, `id~2` … when there are several). */
+export function splitFlow<T extends { id: string; geometry: { coordinates: Position[] } }>(
+  segment: T,
+  parts: Position[][],
+): T[] {
+  const kept = parts.filter((p) => lineLengthM(p) >= 20);
+  if (kept.length <= 1)
+    return [
+      { ...segment, geometry: { ...segment.geometry, coordinates: kept[0] ?? parts[0] ?? [] } },
+    ];
+  return kept.map((coordinates, k) => ({
+    ...segment,
+    id: `${segment.id}~${k + 1}`,
+    geometry: { ...segment.geometry, coordinates },
+  }));
 }

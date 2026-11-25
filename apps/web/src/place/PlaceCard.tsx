@@ -128,9 +128,15 @@ export function PlaceCard({ place }: { place: Place }) {
         // cancelled — fall back to copying
       }
     }
-    await navigator.clipboard?.writeText(url);
-    setCopied(true);
-    setTimeout(() => setCopied(false), 2000);
+    try {
+      if (!navigator.clipboard) throw new Error("no clipboard");
+      await navigator.clipboard.writeText(url);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2000);
+    } catch {
+      // copying not allowed here (permissions, insecure context): show it to copy by hand
+      window.prompt(t("copyThisLink"), url);
+    }
   }
 
   const media = usePlaceMedia(place);

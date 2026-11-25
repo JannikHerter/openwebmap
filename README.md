@@ -31,7 +31,7 @@ An open-source, web-first alternative to Google Maps — built on OpenStreetMap,
   (Mangrove — read and write, signed on your device, no account), air quality, street-level
   pictures from Panoramax and free spaces in car parks.
 - **Weather** — rain radar (DWD) and official weather warnings (DWD, KNMI), also along your
-  route.
+  route. (KNMI needs a free API key in production: the anonymous one's quota is shared.)
 - **EV charging** — live availability (NL, LU), the German charger register, filters for
   plug type and fast charging, and charging stops planned on long drives.
 - **Outdoors and indoors** — hiking and cycling route networks, indoor floor plans with a

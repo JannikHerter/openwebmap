@@ -27,6 +27,7 @@ import { TrafficLayer } from "./traffic/TrafficLayer.tsx";
 import { TransitLayer } from "./transit/TransitLayer.tsx";
 import { CategoryChips } from "./ui/CategoryChips.tsx";
 import { CategoryPanel, nearbyTitle } from "./ui/CategoryPanel.tsx";
+import { ErrorBoundary } from "./ui/ErrorBoundary.tsx";
 import { HomePanel } from "./ui/HomePanel.tsx";
 import { Icon } from "./ui/Icon.tsx";
 import { ImageryCredit } from "./ui/LayersPanel.tsx";
@@ -276,9 +277,11 @@ function Panel() {
           />
         </header>
         <div className="panel-body">
-          <Suspense fallback={null}>
-            <DirectionsPanel />
-          </Suspense>
+          <ErrorBoundary inline>
+            <Suspense fallback={null}>
+              <DirectionsPanel />
+            </Suspense>
+          </ErrorBoundary>
         </div>
       </aside>
     );
@@ -313,7 +316,10 @@ function Panel() {
         onClick={() => setExpanded((e) => !e)}
       />
       <div className="panel-body">
-        <Suspense fallback={null}>{body}</Suspense>
+        {/* a new key per view: after a failed view the next one gets a fresh boundary */}
+        <ErrorBoundary inline key={view}>
+          <Suspense fallback={null}>{body}</Suspense>
+        </ErrorBoundary>
       </div>
     </aside>
   );
@@ -350,11 +356,13 @@ export function App() {
         <Markers />
         <MapInteractions />
         <MapControls />
-        <Suspense fallback={null}>
-          {measure ? <MeasureTool /> : null}
-          {report ? <ReportDialog /> : null}
-          {view === "navigating" ? <Navigation /> : null}
-        </Suspense>
+        <ErrorBoundary>
+          <Suspense fallback={null}>
+            {measure ? <MeasureTool /> : null}
+            {report ? <ReportDialog /> : null}
+            {view === "navigating" ? <Navigation /> : null}
+          </Suspense>
+        </ErrorBoundary>
         <ImageryCredit />
         <OfflineNotice />
         <RadarLayer />

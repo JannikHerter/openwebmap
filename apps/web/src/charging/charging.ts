@@ -14,7 +14,8 @@ export async function fetchCharging(
   const res = await fetch(`/api/places/v1/charging?bbox=${bbox}${minKw ? `&minKw=${minKw}` : ""}`, {
     signal: withTimeout(signal),
   });
-  if (!res.ok) return { locations: [], fetched: {} };
+  // an error isn't "no chargers here": callers decide what to say
+  if (!res.ok) throw new Error(`charging: HTTP ${res.status}`);
   return (await res.json()) as ChargingResponse;
 }
 
