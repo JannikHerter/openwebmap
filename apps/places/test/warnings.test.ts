@@ -42,3 +42,26 @@ describe("DWD weather warnings (real, trimmed sample)", () => {
     );
   });
 });
+
+describe("KNMI warnings", () => {
+  it("reads warnings in force with their area and both languages, not expired ones", async () => {
+    const { readFileSync } = await import("node:fs");
+    const { join } = await import("node:path");
+    const { parseKnmi } = await import("../src/weather/dwd.ts");
+    const json = JSON.parse(
+      readFileSync(join(import.meta.dirname, "fixtures/knmi-warnings.json"), "utf8"),
+    );
+    // the fixture's only warning has expired
+    expect(parseKnmi(json)).toEqual([]);
+    json.warnings[0].status = "active";
+    const [area] = parseKnmi(json);
+    expect(area?.warning).toMatchObject({
+      source: "knmi",
+      group: "SLIPPERINESS",
+      severity: "moderate",
+      lang: "nl",
+    });
+    expect(area?.warning.translations?.en?.headline).toMatch(/icy road/);
+    expect(area?.polygons.length).toBeGreaterThan(0);
+  });
+});

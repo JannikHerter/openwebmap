@@ -1,4 +1,4 @@
-import type { ImagerySourcesResponse, StreetPictureResponse } from "@openwebmap/shared";
+import type { AirQuality, ImagerySourcesResponse, StreetPictureResponse } from "@openwebmap/shared";
 import { Hono, type MiddlewareHandler } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { compress } from "hono/compress";
@@ -17,9 +17,10 @@ import { defaultLimits, type RateLimiter } from "./limits.ts";
 import type { LiveShares } from "./live.ts";
 import { getMedia, type MediaDeps } from "./media.ts";
 import { createOsmNote, type NoteLimiter, validateNote } from "./notes.ts";
+import type { ParkingStore } from "./parking.ts";
 import { allowedSource, type ImageCache, verify } from "./proxy.ts";
 import type { RadarService } from "./radar.ts";
-import { Reviews } from "./reviews.ts";
+import { Reviews, submitToMangrove, validateReviewJwt } from "./reviews.ts";
 import { StreetPictures, validRef } from "./street.ts";
 import { StreetTiles } from "./street-tiles.ts";
 import type { WarningStore } from "./weather/dwd.ts";
@@ -32,6 +33,8 @@ const num = (v: string | undefined) => {
 export interface ImageryDeps {
   sources: ResolvedSource[];
   tiles: Pick<TileCache, "get">;
+  /** Earlier years (HISTORIC_SOURCES), by year. */
+  history?: Map<number, ResolvedSource>;
 }
 
 /** Loopback, private and link-local IPv4/IPv6 (Docker networks, a LAN reverse proxy). */
@@ -97,10 +100,14 @@ export function createApp(
     images: ImageCache;
     imagery?: ImageryDeps;
     charging?: ChargingStore;
+    parking?: ParkingStore;
     warnings?: WarningStore;
     notes?: { limiter: NoteLimiter; osmApi: string; fetch?: typeof fetch };
+    /** Writing reviews (Mangrove); without it POST /v1/reviews answers 503. */
+    reviewWrites?: { limiter: NoteLimiter; fetch?: typeof fetch };
     radar?: RadarService;
-    air?: AirQualityStore;
+    /** Air quality providers (one per country); the nearest station wins. */
+    air?: Array<Pick<AirQualityStore, "at">>;
     live?: { shares: LiveShares; limiter: NoteLimiter };
     /** Per-client limits on the endpoints that can make us call other services. */
     limits?: { lookups: RateLimiter; tiles: RateLimiter };
@@ -119,7 +126,7 @@ export function createApp(
   // post notes or start shares (a text/plain POST needs no CORS preflight). Browsers say
   // where a request comes from (Sec-Fetch-Site); JSON is required, which a plain form or
   // no-cors fetch can't send.
-  for (const path of ["/v1/notes", "/v1/live", "/v1/live/*"])
+  for (const path of ["/v1/notes", "/v1/reviews", "/v1/live", "/v1/live/*"])
     app.use(path, async (c, next) => {
       if (c.req.method === "GET" || c.req.method === "HEAD") return next();
       const site = c.req.header("sec-fetch-site");
@@ -131,7 +138,7 @@ export function createApp(
       await next();
     });
   // bodies are read before they're checked: cap them first (the gateway does too)
-  for (const path of ["/v1/notes", "/v1/live", "/v1/live/*"])
+  for (const path of ["/v1/notes", "/v1/reviews", "/v1/live", "/v1/live/*"])
     app.use(
       path,
       bodyLimit({
@@ -139,7 +146,13 @@ export function createApp(
         onError: (c) => c.json({ error: "request too large" }, 413),
       }),
     );
-  for (const path of ["/v1/media", "/v1/reviews", "/v1/street", "/v1/street/:collection/:id"])
+  for (const path of [
+    "/v1/media",
+    "/v1/reviews",
+    "/v1/street",
+    "/v1/street/:collection/:id",
+    "/v1/parking",
+  ])
     app.use(path, limited(limits.lookups));
   for (const path of [
     "/v1/imagery/:z/*",
@@ -150,6 +163,7 @@ export function createApp(
     app.use(path, limited(limits.tiles));
   app.use("/v1/media", compress());
   app.use("/v1/charging", compress());
+  app.use("/v1/parking", compress());
   app.use("/v1/warnings", compress());
   app.use("/v1/imagery/sources", compress());
   app.use("/v1/street/*", compress());
@@ -201,6 +215,19 @@ export function createApp(
     if (!deps.charging) return c.json({ locations: [], fetched: {} });
     c.header("cache-control", "public, max-age=60");
     return c.json(deps.charging.inBbox(W, S, E, N));
+  });
+
+  /** Live free spaces in car parks (DE: MobiData BW, NL: RDW) in a bbox of at most a city. */
+  app.get("/v1/parking", async (c) => {
+    const [w, s, e, n] = (c.req.query("bbox") ?? "").split(",").map(Number);
+    if ([w, s, e, n].some((v) => v === undefined || !Number.isFinite(v)))
+      return c.json({ error: "bbox=w,s,e,n required" }, 400);
+    const [W, S, E, N] = [w, s, e, n] as [number, number, number, number];
+    if (E <= W || N <= S || (E - W) * (N - S) > 0.25)
+      return c.json({ error: "bbox too large" }, 400);
+    if (!deps.parking) return c.json({ sites: [] });
+    c.header("cache-control", "public, max-age=120");
+    return c.json(await deps.parking.inBbox(W, S, E, N));
   });
 
   /**
@@ -276,6 +303,27 @@ export function createApp(
     }
   });
 
+  /**
+   * Publishes a review the app signed on the device (Mangrove, CC BY 4.0): checked here, then
+   * passed on, so browsers don't contact Mangrove. `{ jwt }`.
+   */
+  app.post("/v1/reviews", async (c) => {
+    if (!deps.reviewWrites) return c.json({ error: "reviews disabled" }, 503);
+    const body = (await c.req.json().catch(() => undefined)) as { jwt?: unknown } | undefined;
+    const review = validateReviewJwt(body?.jwt);
+    if (typeof review === "string") return c.json({ error: review }, 400);
+    if (!deps.reviewWrites.limiter.take(clientKey(c.req.header("x-client-ip"), remoteOf(c))))
+      return c.json({ error: "too many reviews, try later" }, 429);
+    try {
+      await submitToMangrove(review, deps.userAgent, deps.reviewWrites.fetch);
+      reviews.forget(review.lat, review.lon);
+      return c.json({ ok: true });
+    } catch (err) {
+      logUpstream("review submit", err);
+      return c.json({ error: "Mangrove did not accept the review" }, 502);
+    }
+  });
+
   // Live location sharing: an end-to-end encrypted relay (ADR 0009). Never cached.
   const live = deps.live;
   if (live) {
@@ -310,13 +358,18 @@ export function createApp(
     });
   }
 
-  /** Air quality at the nearest measuring station (DE, hourly), or `{}` if none is close. */
+  /** Air quality at the nearest measuring station (DE, BE; hourly), or `{}` if none is close. */
   app.get("/v1/air", (c) => {
     const lat = num(c.req.query("lat"));
     const lon = num(c.req.query("lon"));
     if (lat === undefined || lon === undefined || Math.abs(lat) > 90 || Math.abs(lon) > 180)
       return c.json({ error: "lat and lon required" }, 400);
-    const air = deps.air?.at(lon, lat);
+    const air = (deps.air ?? [])
+      .map((store) => store.at(lon, lat))
+      .reduce<AirQuality | undefined>(
+        (best, a) => (a && (!best || a.distanceM < best.distanceM) ? a : best),
+        undefined,
+      );
     c.header("cache-control", "public, max-age=600");
     return c.json(air ? { air } : {});
   });
@@ -430,6 +483,35 @@ export function createApp(
       };
       c.header("cache-control", "public, max-age=3600");
       return c.json(body);
+    });
+
+    /** An earlier year's aerial photo (NL only), for the layer's year picker. */
+    app.get("/v1/imagery/history/:year{[0-9]{4}}/:z{[0-9]+}/:x{[0-9]+}/:y{[0-9]+}", async (c) => {
+      const [year, z, x, y] = ["year", "z", "x", "y"].map((k) => Number(c.req.param(k))) as [
+        number,
+        number,
+        number,
+        number,
+      ];
+      const entry = imagery.history?.get(year);
+      const source = entry ? selectSource([entry], z, x, y) : undefined;
+      if (!source)
+        return c.body(EMPTY_PNG, 200, {
+          "content-type": "image/png",
+          "cache-control": "public, max-age=86400",
+          "x-imagery-source": "none",
+        });
+      const result = await imagery.tiles.get(source, z, x, y);
+      if (result.status !== "ok") {
+        c.header("retry-after", "5");
+        return c.text(result.status === "busy" ? "busy" : "upstream error", 503);
+      }
+      return c.body(new Uint8Array(result.tile.body), 200, {
+        "content-type": result.tile.contentType,
+        // a past year's photos don't change
+        "cache-control": "public, max-age=2592000",
+        "x-imagery-source": source.id,
+      });
     });
 
     /** Aerial imagery tile from the publisher covering it (cached on disk). */

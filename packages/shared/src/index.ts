@@ -23,7 +23,8 @@ export type SourceId =
   | "ndw-traveltime"
   | "ndw-closures"
   | "cita"
-  | "verkeerscentrum";
+  | "verkeerscentrum"
+  | "gipod";
 
 export type TrafficEventKind =
   | "closure"
@@ -260,8 +261,6 @@ export interface ReviewsResponse {
   average?: number;
   source: "Mangrove Reviews";
   license: string;
-  /** Where people can write one (Mangrove's own site, no account needed). */
-  writeUrl: string;
 }
 
 // --- Street-level pictures (apps/places /v1/street) ------------------------------------
@@ -316,13 +315,37 @@ export interface ChargeLocation {
   connectors: ChargeConnectors[];
   /** When the operator last reported (ISO). */
   updated?: string;
-  source: "ndw" | "chargy";
+  /** ndw, chargy: live availability; bnetza: the German register (locations, no live state). */
+  source: "ndw" | "chargy" | "bnetza";
 }
 
 export interface ChargingResponse {
   locations: ChargeLocation[];
   /** Per source: when we last fetched it successfully (ISO). */
   fetched: Partial<Record<ChargeLocation["source"], string>>;
+}
+
+// --- Parking occupancy (apps/places /v1/parking) ------------------------------------------
+
+export interface ParkingSite {
+  id: string;
+  name: string;
+  lngLat: Position;
+  /** Spaces in total and free right now (free undefined = no live count). */
+  capacity?: number;
+  free?: number;
+  /** Closed now, or reported full. */
+  open?: boolean;
+  full?: boolean;
+  /** When the operator last counted (ISO). */
+  updated?: string;
+  /** The operator's page. */
+  url?: string;
+  source: "mobidata-bw" | "rdw";
+}
+
+export interface ParkingResponse {
+  sites: ParkingSite[];
 }
 
 // --- Weather warnings (apps/places /v1/warnings) ------------------------------------------
@@ -340,7 +363,11 @@ export interface WeatherWarning {
   instruction?: string;
   onset?: string;
   expires?: string;
-  source: "dwd";
+  source: "dwd" | "knmi";
+  /** Texts in the language they're in ("de" for DWD; "nl" and "en" for KNMI). */
+  lang?: string;
+  /** The same texts in other languages, where the publisher provides them. */
+  translations?: Partial<Record<string, { headline: string; description?: string }>>;
 }
 
 // --- Air quality (apps/places /v1/air) ----------------------------------------------------

@@ -10,7 +10,7 @@ export const DWD_WARNINGS_URL =
   "https://maps.dwd.de/geoserver/dwd/ows?service=WFS&version=2.0.0&request=GetFeature&typeName=dwd:Warnungen_Gemeinden_vereinigt&outputFormat=application/json";
 
 type Ring = Array<[number, number]>;
-interface Area {
+export interface Area {
   warning: WeatherWarning;
   polygons: Ring[][];
   bbox: [number, number, number, number];
@@ -59,6 +59,7 @@ export function parseDwd(fc: { features?: DwdFeature[] }): Area[] {
       severity,
       headline: text(p.HEADLINE, 200) ?? String(p.EVENT ?? ""),
       source: "dwd",
+      lang: "de",
     };
     const description = text(p.DESCRIPTION, 1000);
     if (description) warning.description = description;
@@ -86,8 +87,102 @@ function inRings([x, y]: [number, number], rings: Ring[]): boolean {
 
 const ORDER: Record<WarningSeverity, number> = { extreme: 0, severe: 1, moderate: 2 };
 
+/**
+ * KNMI's public weather warnings for the Netherlands (KNMI Data Platform, CC BY 4.0), with
+ * the warned area as a polygon and texts in Dutch and English. Through the Open Data API
+ * with KNMI's published anonymous key (KNMI_API_KEY to use a registered one).
+ */
+export const KNMI_DATASET =
+  "https://api.dataplatform.knmi.nl/open-data/v1/datasets/KNMI-public-weather-warnings/versions/1.0";
+/** Published on developer.dataplatform.knmi.nl/open-data-api, valid until 2027-08-01. */
+export const KNMI_ANONYMOUS_KEY =
+  "eyJvcmciOiI1ZTU1NGUxOTI3NGE5NjAwMDEyYTNlYjEiLCJpZCI6IjUzYTg1ZDBhMmQ5YzRkYzJiYWNlNzQ4NTQ2Zjk4ODExIiwiaCI6Im11cm11cjEyOCJ9";
+
+const KNMI_GROUP: Record<string, string> = {
+  "road-ice": "SLIPPERINESS",
+  ice: "SLIPPERINESS",
+  snow: "SNOWFALL",
+  "snow-drift": "SNOWDRIFT",
+  rain: "RAIN",
+  "heavy-rain": "RAIN",
+  wind: "WIND",
+  "wind-gusts": "WIND",
+  thunderstorm: "THUNDERSTORM",
+  fog: "FOG",
+  heat: "HEAT",
+  cold: "FROST",
+  frost: "FROST",
+};
+
+interface KnmiWarning {
+  phenomenon?: string;
+  onset?: string;
+  expires?: string;
+  status?: string;
+  operational_status?: string;
+  warning_type?: string;
+  texts?: Record<string, { headline?: string; description?: string }>;
+  parts?: Array<{
+    part_uuid?: string;
+    severity?: string;
+    area?: { type?: string; coordinates?: unknown };
+  }>;
+}
+
+/** Warnings in force (code yellow and up), one area per part. "Potentially dangerous" is left out. */
+export function parseKnmi(json: { warnings?: KnmiWarning[] }): Area[] {
+  const out: Area[] = [];
+  for (const w of json.warnings ?? []) {
+    if (w.operational_status !== "Actual" || w.warning_type !== "warning") continue;
+    if (w.status === "expired" || w.status === "cancelled") continue;
+    const nl = w.texts?.nl;
+    const en = w.texts?.en;
+    for (const part of w.parts ?? []) {
+      const severity = SEVERITY[String(part.severity)];
+      const g = part.area;
+      const polygons =
+        g?.type === "Polygon"
+          ? [g.coordinates as Ring[]]
+          : g?.type === "MultiPolygon"
+            ? (g.coordinates as Ring[][])
+            : [];
+      if (!severity || !polygons.length) continue;
+      const bbox: [number, number, number, number] = [Infinity, Infinity, -Infinity, -Infinity];
+      for (const rings of polygons)
+        for (const [x, y] of rings[0] ?? []) {
+          bbox[0] = Math.min(bbox[0], x);
+          bbox[1] = Math.min(bbox[1], y);
+          bbox[2] = Math.max(bbox[2], x);
+          bbox[3] = Math.max(bbox[3], y);
+        }
+      const warning: WeatherWarning = {
+        id: `knmi:${part.part_uuid ?? `${w.phenomenon}-${w.onset}`}`,
+        group: KNMI_GROUP[w.phenomenon ?? ""] ?? "OTHER",
+        severity,
+        headline: text(nl?.headline, 200) ?? "",
+        source: "knmi",
+        lang: "nl",
+      };
+      const description = text(nl?.description, 1000);
+      if (description) warning.description = description;
+      const enHeadline = text(en?.headline, 200);
+      if (enHeadline) {
+        const enDescription = text(en?.description, 1000);
+        warning.translations = {
+          en: { headline: enHeadline, ...(enDescription ? { description: enDescription } : {}) },
+        };
+      }
+      if (w.onset) warning.onset = w.onset;
+      if (w.expires) warning.expires = w.expires;
+      out.push({ warning, polygons, bbox });
+    }
+  }
+  return out;
+}
+
 export class WarningStore {
   private areas: Area[] = [];
+  private knmi: Area[] = [];
   private fetched: string | undefined;
   private readonly userAgent: string;
   private readonly fetchImpl: typeof fetch;
@@ -105,7 +200,7 @@ export class WarningStore {
   /** Warnings in force (not expired) at any of the points, most severe first. */
   at(points: Array<[number, number]>, now = Date.now()): WarningsResponse {
     const found = new Map<string, WeatherWarning>();
-    for (const area of this.areas) {
+    for (const area of [...this.areas, ...this.knmi]) {
       if (found.has(area.warning.id)) continue;
       if (area.warning.expires && Date.parse(area.warning.expires) < now) continue;
       const [w, s, e, n] = area.bbox;
@@ -132,8 +227,54 @@ export class WarningStore {
     this.set(parseDwd((await res.json()) as { features?: DwdFeature[] }));
   }
 
-  /** DWD updates warnings continuously; every 5 minutes is plenty. */
+  /** The newest JSON file of the KNMI dataset (the API lists files, newest first). */
+  async refreshKnmi(key = process.env.KNMI_API_KEY || KNMI_ANONYMOUS_KEY): Promise<void> {
+    const headers = { authorization: key, "user-agent": this.userAgent };
+    const list = await this.fetchImpl(
+      `${KNMI_DATASET}/files?orderBy=created&sorting=desc&maxKeys=6`,
+      {
+        headers,
+        signal: AbortSignal.timeout(30_000),
+      },
+    );
+    // The anonymous key's quota is shared by everyone using it: a 429 keeps the last warnings.
+    if (!list.ok)
+      throw new Error(
+        `KNMI warnings: HTTP ${list.status}${list.status === 429 ? " (shared anonymous key; set KNMI_API_KEY)" : ""}`,
+      );
+    const files = ((await list.json()) as { files?: Array<{ filename: string }> }).files ?? [];
+    const newest = files.find((f) => f.filename.endsWith(".json"));
+    if (!newest) return;
+    const link = await this.fetchImpl(
+      `${KNMI_DATASET}/files/${encodeURIComponent(newest.filename)}/url`,
+      {
+        headers,
+        signal: AbortSignal.timeout(30_000),
+      },
+    );
+    if (!link.ok) throw new Error(`KNMI warnings: HTTP ${link.status}`);
+    const { temporaryDownloadUrl } = (await link.json()) as { temporaryDownloadUrl?: string };
+    if (!temporaryDownloadUrl?.startsWith("https://"))
+      throw new Error("KNMI warnings: no download URL");
+    const file = await this.fetchImpl(temporaryDownloadUrl, {
+      signal: AbortSignal.timeout(30_000),
+    });
+    if (!file.ok) throw new Error(`KNMI warnings file: HTTP ${file.status}`);
+    this.knmi = parseKnmi((await file.json()) as { warnings?: KnmiWarning[] });
+  }
+
+  /** DWD updates warnings continuously; every 5 minutes is plenty (KNMI every 10, 3 calls). */
   start(everyS = 300): void {
+    const knmi = () =>
+      this.refreshKnmi()
+        .then(() =>
+          console.log(`${new Date().toISOString()} KNMI warnings: ${this.knmi.length} areas`),
+        )
+        .catch((err: unknown) =>
+          console.warn(`${new Date().toISOString()} KNMI warnings failed: ${String(err)}`),
+        );
+    void knmi();
+    setInterval(knmi, 600_000).unref();
     const run = () =>
       this.refresh()
         .then(() =>

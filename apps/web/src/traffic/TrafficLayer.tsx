@@ -42,6 +42,7 @@ const SOURCE_NAMES: Record<string, string> = {
   "ndw-closures": "NDW (Nationaal Dataportaal Wegverkeer)",
   cita: "CITA Luxembourg",
   verkeerscentrum: "Vlaams Verkeerscentrum",
+  gipod: "Digitaal Vlaanderen (GIPOD)",
 } satisfies Record<SourceId, string>;
 
 const below = { "owm:below-labels": true };

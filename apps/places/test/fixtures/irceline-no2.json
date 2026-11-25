@@ -1,0 +1,82 @@
+[
+  {
+    "id": "100019",
+    "label": "Nitrogen dioxide 100019 -  - procedure, 42R842 - Mechelen (Hendrik Speecqvest)",
+    "uom": "µg/m³",
+    "lastValue": {
+      "timestamp": 1795611600000,
+      "value": 24.0
+    },
+    "station": {
+      "properties": {
+        "id": 1744,
+        "label": "42R842 - Mechelen (Hendrik Speecqvest)"
+      },
+      "geometry": {
+        "coordinates": [4.4832553341975006, 51.02037444432797, "NaN"],
+        "type": "Point"
+      },
+      "type": "Feature"
+    }
+  },
+  {
+    "id": "100026",
+    "label": "Nitrogen dioxide 100026 - THIS 42C - procedure, 43R202 - Liège (Av M Destenay)",
+    "uom": "µg/m³",
+    "lastValue": {
+      "timestamp": 1795608000000,
+      "value": 41.0
+    },
+    "station": {
+      "properties": {
+        "id": 1740,
+        "label": "43R202 - Liège (Av M Destenay)"
+      },
+      "geometry": {
+        "coordinates": [5.571781423606144, 50.6379783110154, "NaN"],
+        "type": "Point"
+      },
+      "type": "Feature"
+    }
+  },
+  {
+    "id": "100032",
+    "label": "Nitrogen dioxide 100032 - vanaf 970317 AC-31M (Environneme - procedure, 41REG1 - Brussel (Bld du Régent)",
+    "uom": "µg/m³",
+    "lastValue": {
+      "timestamp": 1795611600000,
+      "value": 32.5
+    },
+    "station": {
+      "properties": {
+        "id": 1741,
+        "label": "41REG1 - Brussel (Bld du Régent)"
+      },
+      "geometry": {
+        "coordinates": [4.367005785367071, 50.84356660320536, "NaN"],
+        "type": "Point"
+      },
+      "type": "Feature"
+    }
+  },
+  {
+    "id": "100036",
+    "label": "Nitrogen dioxide 100036 - vanaf 970317 AC-31M (Environneme - procedure, 41CHA1 - Brussel (Ganshoren)",
+    "uom": "µg/m³",
+    "lastValue": {
+      "timestamp": 1795611600000,
+      "value": 43.5
+    },
+    "station": {
+      "properties": {
+        "id": 1742,
+        "label": "41CHA1 - Brussel (Ganshoren)"
+      },
+      "geometry": {
+        "coordinates": [4.306158790881908, 50.87036591661661, "NaN"],
+        "type": "Point"
+      },
+      "type": "Feature"
+    }
+  }
+]

@@ -1,3 +1,4 @@
+import { createPublicKey, verify, type webcrypto } from "node:crypto";
 import type { PlaceReview, ReviewsResponse } from "@openwebmap/shared";
 import { distanceM } from "./sources.ts";
 
@@ -73,7 +74,6 @@ export function selectReviews(
     count: reviews.length,
     source: "Mangrove Reviews",
     license: "CC BY 4.0",
-    writeUrl: `https://mangrove.reviews/search?q=${encodeURIComponent(q.name)}`,
   };
   if (rated.length)
     result.average = rated.reduce((sum, r) => sum + (r.rating ?? 0), 0) / rated.length;
@@ -116,6 +116,12 @@ export class Reviews {
       });
   }
 
+  /** After a review was written: the place's next lookup asks Mangrove again. */
+  forget(lat: number, lon: number): void {
+    const near = `|${lat.toFixed(4)}|${lon.toFixed(4)}|`;
+    for (const key of this.cache.keys()) if (key.includes(near)) this.cache.delete(key);
+  }
+
   async forPlace(q: ReviewQuery): Promise<ReviewsResponse> {
     const key = `${q.name}|${q.altName ?? ""}|${q.lat.toFixed(4)}|${q.lon.toFixed(4)}|${q.osm ?? ""}`;
     const hit = this.cache.get(key);
@@ -149,4 +155,130 @@ export class Reviews {
     this.cache.set(key, { at: Date.now(), value });
     return value;
   }
+}
+
+// --- Writing reviews ------------------------------------------------------------------------
+
+/** Where we accept reviews of places: the map's region (DE, NL, BE, LU) with a margin. */
+const REVIEW_BOUNDS = { west: 2.3, south: 47.1, east: 15.3, north: 55.2 };
+const MAX_JWT_LENGTH = 6000;
+const MAX_OPINION = 500;
+
+export interface SignedReview {
+  jwt: string;
+  sub: string;
+  lat: number;
+  lon: number;
+  name: string;
+}
+
+const b64urlJson = (part: string): unknown => {
+  try {
+    return JSON.parse(Buffer.from(part, "base64url").toString("utf8"));
+  } catch {
+    return undefined;
+  }
+};
+
+/**
+ * Checks a review the app signed (ES256 JWT per the Mangrove Review Standard) before we pass
+ * it on: well-formed, a place in our region, a rating 0–100 and/or a short opinion, made
+ * just now, and the signature matches the key in its header. Returns the review or an error.
+ */
+export function validateReviewJwt(jwt: unknown, now = Date.now()): SignedReview | string {
+  if (typeof jwt !== "string" || jwt.length > MAX_JWT_LENGTH) return "review too long";
+  const parts = jwt.split(".");
+  if (parts.length !== 3 || parts.some((p) => !/^[A-Za-z0-9_-]+$/.test(p))) return "not a JWT";
+  const [h = "", p = "", s = ""] = parts;
+  const header = b64urlJson(h) as { alg?: string; kid?: string; jwk?: string } | undefined;
+  const payload = b64urlJson(p) as
+    | {
+        sub?: unknown;
+        rating?: unknown;
+        opinion?: unknown;
+        iat?: unknown;
+        action?: unknown;
+        images?: unknown;
+        metadata?: Record<string, unknown>;
+      }
+    | undefined;
+  if (header?.alg !== "ES256" || typeof header.kid !== "string" || typeof header.jwk !== "string")
+    return "unsupported header";
+  if (!payload) return "bad payload";
+  if (payload.action !== undefined || payload.images !== undefined) return "reviews only";
+  if (typeof payload.sub !== "string") return "subject required";
+  const at = geoSubject(payload.sub);
+  if (!at) return "geo subject required";
+  if (
+    at.lon < REVIEW_BOUNDS.west ||
+    at.lon > REVIEW_BOUNDS.east ||
+    at.lat < REVIEW_BOUNDS.south ||
+    at.lat > REVIEW_BOUNDS.north
+  )
+    return "place outside the map";
+  const name = new URL(payload.sub).searchParams.get("q")?.trim() ?? "";
+  if (!name || name.length > 200) return "place name required";
+  const { rating, opinion, iat } = payload;
+  if (
+    rating !== undefined &&
+    (!Number.isInteger(rating) || (rating as number) < 0 || (rating as number) > 100)
+  )
+    return "rating must be 0–100";
+  if (opinion !== undefined && (typeof opinion !== "string" || opinion.length > MAX_OPINION))
+    return "opinion too long";
+  if (rating === undefined && !(typeof opinion === "string" && opinion.trim()))
+    return "rating or opinion required";
+  if (typeof iat !== "number" || Math.abs(iat - now / 1000) > 600) return "stale review";
+  const meta = payload.metadata ?? {};
+  for (const [k, v] of Object.entries(meta))
+    if (typeof v !== "string" || v.length > 200 || !/^[a-z_]{1,40}$/.test(k)) return "bad metadata";
+
+  try {
+    const jwk = JSON.parse(header.jwk) as webcrypto.JsonWebKey;
+    if (jwk.kty !== "EC" || jwk.crv !== "P-256" || "d" in jwk) return "bad key";
+    const key = createPublicKey({ key: jwk, format: "jwk" });
+    // kid is the same key as PEM (SPKI, one line): they must agree
+    const spki = key.export({ type: "spki", format: "der" }).toString("base64");
+    if (header.kid !== `-----BEGIN PUBLIC KEY-----${spki}-----END PUBLIC KEY-----`)
+      return "key mismatch";
+    const ok = verify(
+      "sha256",
+      Buffer.from(`${h}.${p}`),
+      { key, dsaEncoding: "ieee-p1363" },
+      Buffer.from(s, "base64url"),
+    );
+    if (!ok) return "bad signature";
+  } catch {
+    return "bad key";
+  }
+  return { jwt, sub: payload.sub, lat: at.lat, lon: at.lon, name };
+}
+
+/**
+ * Sends a checked review to Mangrove: the JWT as the plain-text body of POST /submit (the
+ * current API), or in the path of PUT /submit/{jwt} where a server lacks that route.
+ */
+export async function submitToMangrove(
+  review: SignedReview,
+  userAgent: string,
+  fetchImpl: typeof fetch = fetch,
+): Promise<void> {
+  const res = await fetchImpl(`${MANGROVE_API}/submit`, {
+    method: "POST",
+    headers: { "content-type": "text/plain", "user-agent": userAgent },
+    body: review.jwt,
+    signal: AbortSignal.timeout(15_000),
+  });
+  if (res.ok) return;
+  const body = (await res.text().catch(() => "")).slice(0, 200);
+  if ((res.status === 404 || res.status === 405) && !body) {
+    const put = await fetchImpl(`${MANGROVE_API}/submit/${review.jwt}`, {
+      method: "PUT",
+      headers: { "user-agent": userAgent },
+      signal: AbortSignal.timeout(15_000),
+    });
+    if (put.ok) return;
+    throw new Error(`Mangrove: HTTP ${put.status}`);
+  }
+  throw new Error(`Mangrove: HTTP ${res.status}${body ? ` ${body}` : ""}`);
 }

@@ -11,6 +11,7 @@ import { formatDistance, formatTime } from "../lib/format.ts";
 import { bboxOf, distanceM, type LngLat } from "../lib/geo.ts";
 import { t } from "../lib/i18n.ts";
 import { useMap } from "../map/MapView.tsx";
+import { fetchParking, freeLabel, nearestSite } from "../parking/parking.ts";
 import { evaluateOpenStates, type OpenState } from "../place/openingHours.ts";
 import { cuisineLabel, kindLabel } from "../place/osmLabels.ts";
 import { nearbyPlaces, type Place } from "../search/photon.ts";
@@ -74,6 +75,38 @@ function removeLayers(map: MapLibreMap) {
   for (const id of ["owm-nearby-labels", "owm-nearby-dots"])
     if (map.getLayer(id)) map.removeLayer(id);
   if (map.getSource(SOURCE)) map.removeSource(SOURCE);
+}
+
+/** Live free spaces for the car parks in the list (DE: MobiData BW, NL: RDW). */
+function useParkingAvailability(places: Array<Place & { def: CategoryDef }>) {
+  const [byId, setById] = useState<Map<string, { free: number; total?: number }>>(new Map());
+  const parks = places.filter((p) => p.def.id === "parking");
+  const key = parks.map((p) => p.id).join("|");
+  // biome-ignore lint/correctness/useExhaustiveDependencies: `key` captures the car parks
+  useEffect(() => {
+    setById(new Map());
+    if (!parks.length) return;
+    const xs = parks.map((p) => p.lngLat[0]);
+    const ys = parks.map((p) => p.lngLat[1]);
+    const pad = 0.002;
+    const controller = new AbortController();
+    fetchParking(
+      [Math.min(...xs) - pad, Math.min(...ys) - pad, Math.max(...xs) + pad, Math.max(...ys) + pad],
+      controller.signal,
+    )
+      .then((res) => {
+        const map = new Map<string, { free: number; total?: number }>();
+        for (const p of parks) {
+          const site = nearestSite(res.sites, p.lngLat);
+          const label = site ? freeLabel(site) : undefined;
+          if (label) map.set(p.id, label);
+        }
+        setById(map);
+      })
+      .catch(() => {});
+    return () => controller.abort();
+  }, [key]);
+  return byId;
 }
 
 /** Live "2 of 4 free" for the charging stations in the list (NL/LU feeds). */
@@ -281,6 +314,31 @@ export function CategoryPanel() {
             list.push({ ...placeFromLocation(loc, t("charging")), def: chargingDef, distance });
           }
         }
+        const parkingDef = defs.find((d) => d.id === "parking");
+        if (parkingDef) {
+          // car parks with live counts that the search index doesn't have
+          const dLat = RADIUS_KM / 111;
+          const dLon = dLat / Math.cos((center[1] * Math.PI) / 180);
+          const feed = await fetchParking(
+            [center[0] - dLon, center[1] - dLat, center[0] + dLon, center[1] + dLat],
+            controller.signal,
+          ).catch(() => undefined);
+          const known = list.filter((p) => p.def.id === "parking");
+          for (const site of feed?.sites ?? []) {
+            const at: LngLat = [site.lngLat[0], site.lngLat[1]];
+            const distance = distanceM(center, at);
+            if (distance > RADIUS_KM * 1000) continue;
+            if (known.some((p) => distanceM(p.lngLat, at) < 120)) continue;
+            list.push({
+              id: site.id,
+              name: site.name,
+              lngLat: at,
+              category: "amenity=parking",
+              def: parkingDef,
+              distance,
+            });
+          }
+        }
         list.sort((a, b) => a.distance - b.distance);
         setResults(list);
         setStatus("ready");
@@ -316,6 +374,7 @@ export function CategoryPanel() {
     [results, openOnly, openStates, chargerFilters],
   );
   const charging = useChargingAvailability(visible);
+  const parking = useParkingAvailability(visible);
 
   // result pins with names on the map; click opens the place
   useEffect(() => {
@@ -475,6 +534,15 @@ export function CategoryPanel() {
                     {formatDistance(p.distance)}
                   </span>
                   <OpenLine state={openStates.get(p.id)} />
+                  {parking.get(p.id) ? (
+                    <span
+                      className={`charging-badge ${(parking.get(p.id)?.free ?? 0) > 0 ? "free" : "busy"}`}
+                    >
+                      {(parking.get(p.id)?.free ?? 0) > 0
+                        ? t("parkingFree", { n: parking.get(p.id)?.free ?? 0 })
+                        : t("parkingFull")}
+                    </span>
+                  ) : null}
                   {charging.get(p.id) ? (
                     <span
                       className={`charging-badge ${(charging.get(p.id)?.free ?? 0) > 0 ? "free" : "busy"}`}

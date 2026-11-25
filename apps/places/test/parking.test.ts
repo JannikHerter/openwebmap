@@ -1,0 +1,80 @@
+import { describe, expect, it } from "vitest";
+import { applyRdwDynamic, ParkingStore, parseMobiData, parseRdwStatic } from "../src/parking.ts";
+
+// trimmed real records (RDW Groningen "Forum", MobiData BW Esslingen)
+const rdwStatic = {
+  parkingFacilityInformation: {
+    name: "parkeergarage Forum",
+    specifications: [{ chargingPointCapacity: 10 }],
+    accessPoints: [
+      {
+        isVehicleEntrance: true,
+        accessPointLocation: [{ latitude: 53.219207, longitude: 6.57081 }],
+      },
+    ],
+  },
+};
+const rdwDynamic = {
+  parkingFacilityDynamicInformation: {
+    facilityActualStatus: {
+      open: true,
+      full: true,
+      parkingCapacity: 344,
+      vacantSpaces: 0,
+      lastUpdated: 1795612262,
+    },
+  },
+};
+
+describe("parking", () => {
+  it("reads RDW facilities and their live count", () => {
+    const site = parseRdwStatic("9f89a6c7", rdwStatic);
+    expect(site?.lngLat).toEqual([6.57081, 53.219207]);
+    expect(site?.live).toBe("https://npropendata.rdw.nl/parkingdata/v2/dynamic/9f89a6c7");
+    const live = applyRdwDynamic(site as never, rdwDynamic);
+    expect(live).toMatchObject({ capacity: 344, free: 0, full: true, open: true });
+    expect(live.updated).toBe("2026-11-25T13:11:02.000Z");
+  });
+  it("keeps MobiData BW car parks with live counts only", () => {
+    const sites = parseMobiData([
+      {
+        id: 1,
+        name: "Parkhaus A",
+        lat: 48.74,
+        lon: 9.32,
+        capacity: 337,
+        has_realtime_data: true,
+        realtime_free_capacity: 111,
+        purpose: "CAR",
+      },
+      { id: 2, name: "Parkhaus B", lat: 48.7, lon: 9.3, capacity: 459, has_realtime_data: false },
+    ]);
+    expect(sites).toEqual([
+      {
+        id: "mobidata-bw:1",
+        name: "Parkhaus A",
+        lngLat: [9.32, 48.74],
+        capacity: 337,
+        free: 111,
+        source: "mobidata-bw",
+      },
+    ]);
+  });
+  it("fetches Dutch live counts only for the area asked, and caches them", async () => {
+    let calls = 0;
+    const store = new ParkingStore("test", (async (url: string) => {
+      calls++;
+      return new Response(JSON.stringify(String(url).includes("dynamic") ? rdwDynamic : {}), {
+        status: 200,
+      });
+    }) as unknown as typeof fetch);
+    (store as unknown as { nl: unknown[] }).nl = [
+      { ...(parseRdwStatic("a", rdwStatic) as object) },
+      { ...(parseRdwStatic("b", rdwStatic) as object), lngLat: [4.9, 52.37] },
+    ];
+    const groningen = await store.inBbox(6.5, 53.2, 6.6, 53.25);
+    expect(groningen.sites.map((s) => s.id)).toEqual(["rdw:a"]);
+    await store.inBbox(6.5, 53.2, 6.6, 53.25);
+    expect(calls).toBe(1);
+  });
+});

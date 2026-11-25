@@ -137,6 +137,25 @@ has it for a leg/departure: times in green (on time) or red with "+N" (late), ch
 platforms outlined in red, cancelled trips struck through, service alerts (as plain text —
 feed texts are untrusted) on the affected leg.
 
+## Bike and scooter sharing (GBFS)
+
+Public transport trips can include **shared bikes and scooters** ("Use shared bikes and
+scooters", URL `rent=1`): MOTIS reads GBFS feeds and plans rental legs before, after or
+instead of transit (`preTransitModes`/`postTransitModes`/`directModes` = `WALK,RENTAL`). A
+rental leg shows the system, the vehicle type, the pick-up station and the operator's web
+link; the map shows docks and free-floating vehicles near the trip.
+
+- Feeds are listed in `TRANSIT_GBFS_FEEDS` in `scripts/data/transit-feeds.sh`
+  (`id|url|licence|publisher`), 62 systems: MobiData BW (DL-DE-BY-2.0; Call a Bike,
+  RegioRad, stadtmobil, and the Baden-Württemberg fleets of Dott, Lime and Bolt, which
+  MobiData BW republishes under its licence), nextbike (CC0), Donkey Republic (CC0),
+  esel.ac (CC BY 4.0), JCDecaux Villo/Vel'OH (Licence Ouverte). `import-transit.sh` writes
+  them into MOTIS' `gbfs:` config; MOTIS polls them itself, honouring each feed's `ttl`.
+- **Not included:** the operators' own feeds of Lime (own terms), Dott and Zeus (no licence
+  stated) outside Baden-Württemberg, and De Lijn's Blue-bike (no licence stated).
+- Attribution of the sharing operators is shown under results that use them
+  (`SHARING_SOURCES` in `apps/web/src/transit/sources.ts`).
+
 ## Limitations
 
 - **Leg geometry** comes from the feeds' `shapes.txt`; trips without a shape are drawn as

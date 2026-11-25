@@ -38,6 +38,16 @@ EPSG:3857 up to z19 (~0.2 m/px here) and the app overzooms beyond.
 | `de-bw` | Baden-Württemberg | LGL-BW | WMS `owsproxy.lgl-bw.de/owsproxy/ows/WMS_LGL-BW_ATKIS_DOP_20_C`, `IMAGES_DOP_20_RGB` | dl-de/by-2-0 | LGL-BW ({year}) dl-de/by-2-0, www.lgl-bw.de | 20 cm |
 | `de-by` | Bayern | Bayerische Vermessungsverwaltung | WMS `geoservices.bayern.de/od/wms/dop/v1/dop40`, `by_dop40c` | CC BY 4.0 ([terms](https://www.geodaten.bayern.de/odd/m/3/html/nutzungsbedingungen.html)) | Bayerische Vermessungsverwaltung – www.geodaten.bayern.de | 40 cm (open DOP40; DOP20 is not open) |
 
+### Historic aerial photos (NL)
+
+The Layers panel's year picker (with the "Satellite" map) shows PDOK's yearly Dutch
+orthophotos: `/api/places/v1/imagery/history/{year}/{z}/{x}/{y}`, WMTS
+`service.pdok.nl/hwh/luchtfotorgb/wmts/v1_0` layers `{year}_ortho25` (2016–2020, 25 cm) and
+`{year}_orthoHR` (2021+, 8 cm), CC BY 4.0, credit "Beeldmateriaal Nederland / PDOK".
+Offered years: 2016, 2018, 2020, 2022, 2024 (`HISTORIC_YEARS`), cached and limited like the
+current imagery. Germany's states publish historic DOP only as separate services per state
+and year, Belgium's and Luxembourg's not as open tiles — not included.
+
 ### Not available (yet)
 
 - **Hamburg** (`de-hh`, off): the documented WMS `geodienste.hamburg.de/HH_WMS_DOP` (and the

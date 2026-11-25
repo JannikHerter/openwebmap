@@ -136,14 +136,30 @@ class SavingSource implements Source {
   }
 }
 
+/** Every bundle file of this release, from the list the build puts in the page. */
+function appFiles(): string[] {
+  try {
+    const list = JSON.parse(document.getElementById("owm-app-files")?.textContent ?? "[]");
+    return Array.isArray(list)
+      ? list.filter((f): f is string => typeof f === "string" && f.startsWith("/assets/"))
+      : [];
+  } catch {
+    return [];
+  }
+}
+
 /** Labels and icons, so the saved map isn't drawn without text; and the app itself. */
 async function saveStyleAssets(cache: Cache): Promise<void> {
-  // the app's own files as loaded now, including chunks loaded later than the page
-  const app = performance
-    .getEntriesByType("resource")
-    .map((e) => new URL(e.name, window.location.origin))
-    .filter((u) => u.origin === window.location.origin && u.pathname.startsWith("/assets/"))
-    .map((u) => u.pathname);
+  // the app's own files: all of them as the build lists them (views that load on first use
+  // too), and whatever is loaded now (the dev server has no list)
+  const app = [
+    ...appFiles(),
+    ...performance
+      .getEntriesByType("resource")
+      .map((e) => new URL(e.name, window.location.origin))
+      .filter((u) => u.origin === window.location.origin && u.pathname.startsWith("/assets/"))
+      .map((u) => u.pathname),
+  ];
   const urls = [
     "/",
     ...new Set(app),

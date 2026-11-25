@@ -1,5 +1,35 @@
 import react from "@vitejs/plugin-react";
-import { defineConfig } from "vite";
+import { defineConfig, type Plugin } from "vite";
+
+/**
+ * Lists every bundle file in the page (`<script type="application/json" id="owm-app-files">`)
+ * so the service worker, which caches the /assets/ files the page names, keeps the views that
+ * load on first use too: the app then works offline even in a view not opened before.
+ * Nothing is downloaded by browsers without the service worker.
+ */
+function listAppFiles(): Plugin {
+  return {
+    name: "owm-list-app-files",
+    apply: "build",
+    transformIndexHtml: {
+      order: "post",
+      handler(_html, ctx) {
+        const files = Object.values(ctx.bundle ?? {})
+          .filter((f) => f.fileName.startsWith("assets/"))
+          .map((f) => `/${f.fileName}`)
+          .sort();
+        return [
+          {
+            tag: "script",
+            attrs: { type: "application/json", id: "owm-app-files" },
+            children: JSON.stringify(files),
+            injectTo: "body",
+          },
+        ];
+      },
+    },
+  };
+}
 
 // In development all backend requests go to the local gateway started with
 // `pnpm infra:up` (see infra/docker-compose.yml). Override with OWM_GATEWAY.
@@ -12,7 +42,7 @@ const transit = process.env.OWM_TRANSIT;
 const places = process.env.OWM_PLACES;
 
 export default defineConfig({
-  plugins: [react()],
+  plugins: [react(), listAppFiles()],
   server: {
     port: 5173,
     proxy: {
@@ -43,5 +73,17 @@ export default defineConfig({
     // No public source maps (they'd double the download size of a deployment). Use
     // `vite build --sourcemap` locally when debugging a production build.
     sourcemap: false,
+    rolldownOptions: {
+      output: {
+        // The libraries change less often than the app: their own files stay cached across
+        // releases, and they download in parallel with the app's code.
+        codeSplitting: {
+          groups: [
+            { name: "maplibre", test: /node_modules[\\/].*maplibre-gl/ },
+            { name: "react", test: /node_modules[\\/].*[\\/](react|react-dom|scheduler)[\\/]/ },
+          ],
+        },
+      },
+    },
   },
 });

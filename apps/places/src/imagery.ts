@@ -499,3 +499,23 @@ export function sourcesInView(
   }
   return sources.filter((src) => found.has(src)).map((r) => r.source);
 }
+
+/**
+ * Earlier years of the Dutch national aerial photos (PDOK keeps each year's flight, CC BY
+ * 4.0), for the "year" picker of the aerial layer. 25 cm before 2021, 8 cm since.
+ */
+export const HISTORIC_YEARS = [2016, 2018, 2020, 2022, 2024] as const;
+export const HISTORIC_SOURCES: ImagerySource[] = HISTORIC_YEARS.map((year) => ({
+  id: `nl-${year}`,
+  regions: ["NL"],
+  name: `Beeldmateriaal Nederland / PDOK (${year})`,
+  attribution: `Luchtfoto ${year}: Beeldmateriaal Nederland / PDOK (CC BY 4.0)`,
+  license: "CC BY 4.0",
+  licenseUrl: CC_BY,
+  url: "https://www.pdok.nl/introductie/-/article/pdok-luchtfoto-rgb-open-",
+  upstream: {
+    kind: "wmts" as const,
+    template: `https://service.pdok.nl/hwh/luchtfotorgb/wmts/v1_0/${year}_${year < 2021 ? "ortho25" : "orthoHR"}/EPSG:3857/{z}/{x}/{y}.jpeg`,
+    contentType: "image/jpeg",
+  },
+}));

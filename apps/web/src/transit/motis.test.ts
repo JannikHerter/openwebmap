@@ -187,6 +187,7 @@ describe("shared bikes and scooters", () => {
     );
     expect(url.searchParams.get("preTransitModes")).toBe("WALK,RENTAL");
     expect(url.searchParams.get("directModes")).toBe("WALK,RENTAL");
+    expect(url.searchParams.get("maxDirectTime")).toBe("1800");
     const plain = new URL(
       planUrl({ from: [13.41, 52.52], to: [13.39, 52.5], arriveBy: false }),
       "http://x",

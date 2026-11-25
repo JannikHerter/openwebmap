@@ -61,6 +61,8 @@ export interface StyleOptions {
   cycling?: boolean;
   /** Rooms and corridors at high zoom (one level at a time, see IndoorLevels). */
   indoor?: boolean;
+  /** Aerial photos of an earlier year (NL), 0/undefined = current. */
+  imageryYear?: number;
 }
 
 const ROUTE_KINDS = {
@@ -353,7 +355,11 @@ export function buildStyle(options: StyleOptions): StyleSpecification {
   if (satellite) {
     sources[IMAGERY_SOURCE] = {
       type: "raster",
-      tiles: [`${origin}/api/places/v1/imagery/{z}/{x}/{y}`],
+      tiles: [
+        options.imageryYear
+          ? `${origin}/api/places/v1/imagery/history/${options.imageryYear}/{z}/{x}/{y}`
+          : `${origin}/api/places/v1/imagery/{z}/{x}/{y}`,
+      ],
       tileSize: 256,
       minzoom: 11,
       maxzoom: 19,

@@ -10,9 +10,10 @@ import {
 import { isMotorised, type ManeuverSign, type Route } from "../directions/valhalla.ts";
 import { formatDistance, formatDuration, formatTime } from "../lib/format.ts";
 import { bearingDeg, cumulative, distanceM, type LngLat, pointAlong } from "../lib/geo.ts";
-import { locale, t } from "../lib/i18n.ts";
+import { language, locale, t } from "../lib/i18n.ts";
 import { writeStored } from "../lib/storage.ts";
 import { useMap } from "../map/MapView.tsx";
+import { BASEMAP_SOURCE } from "../map/style.ts";
 import type { Place } from "../search/photon.ts";
 import { useAppState, useDispatch } from "../state.tsx";
 import { Icon } from "../ui/Icon.tsx";
@@ -24,6 +25,7 @@ import {
   snapAhead,
 } from "./progress.ts";
 import { useVoice } from "./voice.ts";
+import { LANDMARK_KINDS, withOneLanguage } from "./wording.ts";
 
 const OFF_ROUTE_M = 50;
 const OFF_ROUTE_FIXES = 3;
@@ -50,6 +52,44 @@ function speak(text: string | undefined, muted: boolean, voice?: SpeechSynthesis
   if (voice) utterance.voice = voice;
   speechSynthesis.cancel();
   speechSynthesis.speak(utterance);
+}
+
+/** Within this of a turn, a named POI of a landmark kind is worth mentioning. */
+const LANDMARK_M = 40;
+
+function useLandmark(
+  map: maplibregl.Map | null,
+  route: Route | undefined,
+  nextIndex: number | undefined,
+): string | undefined {
+  const [name, setName] = useState<string>();
+  useEffect(() => {
+    setName(undefined);
+    if (!map || !route || nextIndex === undefined) return;
+    const m = route.maneuvers[nextIndex];
+    const at = m ? route.shape[m.beginShapeIndex] : undefined;
+    if (!m || !at || isArrival(m.type) || m.type === 1 || m.type === 2 || m.type === 3) return;
+    const find = () => {
+      if (!map.getSource(BASEMAP_SOURCE)) return;
+      let best: { name: string; d: number } | undefined;
+      for (const f of map.querySourceFeatures(BASEMAP_SOURCE, { sourceLayer: "pois" })) {
+        const kind = String(f.properties.kind ?? "");
+        const label = f.properties.name;
+        if (!LANDMARK_KINDS.has(kind) || typeof label !== "string" || !label) continue;
+        if (f.geometry.type !== "Point") continue;
+        const d = distanceM(f.geometry.coordinates as LngLat, at);
+        if (d <= LANDMARK_M && (!best || d < best.d)) best = { name: label, d };
+      }
+      setName(best?.name);
+    };
+    find();
+    // the tiles around the turn may still be loading
+    map.once("idle", find);
+    return () => {
+      map.off("idle", find);
+    };
+  }, [map, route, nextIndex]);
+  return name;
 }
 
 /**
@@ -317,6 +357,14 @@ export function Navigation() {
     [map],
   );
 
+  // a landmark at the next turn ("at Aral"), from the map's own POIs around it
+  const landmark = useLandmark(map, route, progress?.nextIndex);
+  const landmarkRef = useRef(landmark);
+  landmarkRef.current = landmark;
+  const lastManeuver = route?.maneuvers[route.maneuvers.length - 1];
+  const arrivalSide =
+    lastManeuver?.type === 5 ? "right" : lastManeuver?.type === 6 ? "left" : undefined;
+
   // voice prompts
   useEffect(() => {
     if (!progress?.next || !route) return;
@@ -326,14 +374,24 @@ export function Navigation() {
     if (distanceToNext < Math.max(60, speed * 7) && !spoken.current.has(`${key}:pre`)) {
       spoken.current.add(`${key}:pre`);
       spoken.current.add(`${key}:alert`);
-      speak(next.verbalPre ?? next.instruction, muted, voiceRef.current);
+      const text = withOneLanguage(next.verbalPre ?? next.instruction, next.streetNames, language);
+      const near = landmarkRef.current;
+      speak(
+        near ? `${text} ${t("landmarkSpoken", { name: near })}` : text,
+        muted,
+        voiceRef.current,
+      );
     } else if (
       distanceToNext < Math.max(400, speed * 25) &&
       distanceToNext > 150 &&
       !spoken.current.has(`${key}:alert`)
     ) {
       spoken.current.add(`${key}:alert`);
-      speak(next.verbalAlert, muted, voiceRef.current);
+      speak(
+        next.verbalAlert && withOneLanguage(next.verbalAlert, next.streetNames, language),
+        muted,
+        voiceRef.current,
+      );
     }
   }, [progress, route, fix, muted]);
 
@@ -445,7 +503,20 @@ export function Navigation() {
             <Icon name="arrive" size={36} />
             <div>
               <div className="nav-main">{t("arrived")}</div>
-              {destination ? <div className="nav-sub">{destination.name}</div> : null}
+              {destination ? (
+                <div className="nav-sub">
+                  {[
+                    destination.name,
+                    arrivalSide === "right"
+                      ? t("destinationRight")
+                      : arrivalSide === "left"
+                        ? t("destinationLeft")
+                        : undefined,
+                  ]
+                    .filter(Boolean)
+                    .join(" · ")}
+                </div>
+              ) : null}
             </div>
           </div>
         ) : next ? (
@@ -453,7 +524,12 @@ export function Navigation() {
             <Icon name={maneuverIcon(next.type)} size={40} />
             <div>
               <div className="nav-distance">{formatDistance(progress?.distanceToNext ?? 0)}</div>
-              <div className="nav-main">{next.instruction}</div>
+              <div className="nav-main">
+                {withOneLanguage(next.instruction, next.streetNames, language)}
+              </div>
+              {landmark ? (
+                <div className="nav-sub">{t("landmarkAt", { name: landmark })}</div>
+              ) : null}
               {next.sign ? <SignLine sign={next.sign} /> : null}
             </div>
           </div>

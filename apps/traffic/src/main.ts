@@ -6,6 +6,7 @@ import { Matcher } from "./matcher.ts";
 import { createApp } from "./server.ts";
 import { createAutobahnSource } from "./sources/autobahn.ts";
 import { createCitaSource } from "./sources/cita.ts";
+import { createGipodSource } from "./sources/gipod.ts";
 import { createNdwSpeedSource, createNdwTravelTimeSource } from "./sources/ndw.ts";
 import { createNdwClosuresSource } from "./sources/ndw-closures.ts";
 import type { SourceContext, TrafficSource } from "./sources/types.ts";
@@ -22,6 +23,7 @@ const allSources: TrafficSource[] = [
   createNdwClosuresSource(),
   createCitaSource(),
   createVerkeerscentrumSource(),
+  createGipodSource(),
 ];
 // "all" = every source except opt-in ones; "all,verkeerscentrum" adds an opt-in source
 const wanted = config.sources.split(",").map((s) => s.trim());

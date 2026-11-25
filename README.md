@@ -28,9 +28,15 @@ An open-source, web-first alternative to Google Maps — built on OpenStreetMap,
 - **Map layers** — aerial photos from the official mapping agencies (8–40 cm, open data,
   served through our own cache), terrain shading and contour lines.
 - **Place cards** — photos (Wikimedia Commons), Wikipedia and Wikivoyage, open reviews
-  (Mangrove), air quality, and street-level pictures from Panoramax.
-- **Weather** — rain radar (DWD) and official weather warnings, also along your route.
-- **EV charging** — live availability (NL, LU) and filters for plug type and fast charging.
+  (Mangrove — read and write, signed on your device, no account), air quality, street-level
+  pictures from Panoramax and free spaces in car parks.
+- **Weather** — rain radar (DWD) and official weather warnings (DWD, KNMI), also along your
+  route.
+- **EV charging** — live availability (NL, LU), the German charger register, filters for
+  plug type and fast charging, and charging stops planned on long drives.
+- **Outdoors and indoors** — hiking and cycling route networks, indoor floor plans with a
+  floor picker, historic aerial photos (NL), where street photos exist, and a globe view.
+- **Sharing** — bikes and scooters from 62 sharing systems as part of public transport trips.
 - **Offline maps** — save an area; the map opens and draws without a connection.
 - **Live location sharing** — end-to-end encrypted link that expires; the relay can't read
   the positions it passes on (map tiles still show the area being looked at, like any map —
@@ -61,6 +67,7 @@ the routing engine's live traffic memory.
 | NDW temporary closures | NL | Road and carriageway closures (Rijkswaterstaat, provinces, municipalities) |
 | CITA | LU | Works, obstructions and closures on the motorways (CC0) |
 | Verkeerscentrum Vlaanderen | BE (Flanders) | Queues, accidents, roadworks on motorways — **off by default** until the licence is confirmed |
+| GIPOD | BE (Flanders) | Planned closures of municipal and regional roads (roadworks, markets, events) |
 
 **What this means in practice (measured 2026-11-20):**
 

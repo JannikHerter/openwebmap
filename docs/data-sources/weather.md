@@ -1,4 +1,4 @@
-# Weather warnings
+# Weather warnings and air quality
 
 Place cards and routes show official severe-weather warnings ("Severe weather warning: icy
 roads · until Sat 08:00"). The places service polls the feed every 5 minutes and answers
@@ -8,13 +8,31 @@ samples along a route). Browsers never contact the weather services.
 | Country | Source | Licence | Status |
 |---|---|---|---|
 | DE | DWD Open Data, GeoServer WFS `dwd:Warnungen_Gemeinden_vereinigt` (merged municipality areas, CAP fields) | GeoNutzV / CC BY 4.0, attribution "Deutscher Wetterdienst" (shown with every warning) | ✅ |
-| NL | KNMI Data Platform (warnings) | CC BY 4.0 | ❌ needs a registered API key (the anonymous key expires yearly) |
+| NL | KNMI Data Platform, dataset `KNMI-public-weather-warnings` v1.0 (JSON, warned area as polygons, texts in Dutch and English) | CC BY 4.0, attribution "KNMI" | ✅ |
+| DE | NINA (BBK, `warnung.bund.de/api31`: civil protection alerts, MoWaS/KATWARN/BIWAPP) | **no stated licence** | ❌ not included — the API is public, but we found no terms of reuse; ask BBK first |
 | BE | KMI/IRM | not open | ❌ |
 | LU | MeteoLux warnings (data.public.lu, HVD, CSV per region) | CC0 (verify) | not integrated yet |
 
 Only warnings of severity "moderate" or stronger are shown; "minor" ones (light frost,
-light snow) are left out as noise. DWD's texts are German: the German UI shows the
-headline, description and instructions; English and Dutch show the warning type and time.
+light snow) are left out as noise. The publisher's texts are shown when they are in the UI
+language — DWD's in German, KNMI's in Dutch and English; otherwise the card shows the
+translated warning type and time only.
+
+### KNMI (NL)
+
+- **Access:** the KNMI Open Data API lists the dataset's files, newest first
+  (`/open-data/v1/datasets/KNMI-public-weather-warnings/versions/1.0/files`), then asks for
+  a temporary download URL of the newest `.json` file: three requests every 10 minutes.
+  The older `waarschuwingen_nederland_48h` dataset stopped updating on 2026-11-02.
+- **Key:** without `KNMI_API_KEY` the service uses KNMI's published **anonymous key**
+  (valid until 2027-08-01). Its quota (50 requests/min, 3000/h) is shared by everyone who
+  uses it, so it answers 429 at busy times; the service then keeps the last warnings and
+  logs the hint. Production should set a free registered key
+  (<https://developer.dataplatform.knmi.nl/open-data-api#token>).
+- **Content:** one warning per phenomenon (`road-ice`, `wind`, `thunderstorm`, …) with
+  `onset`/`expires`, `status` and parts per severity (yellow `Moderate`, orange `Severe`,
+  red `Extreme`), each with a MultiPolygon area. Only `operational_status: Actual`,
+  `warning_type: warning` and parts that aren't expired or cancelled are used.
 
 ## Rain radar (DWD)
 
@@ -36,7 +54,7 @@ headline, description and instructions; English and Dutch show the warning type 
 - **Speed:** DWD renders the whole-area image in about 8 s (tile by tile, at 0.4–4 s each, the
   overlay took ~20 s to appear); cached frames come back in milliseconds.
 
-## Air quality (Umweltbundesamt)
+## Air quality
 
 - **API:** Luftdaten API v4, `https://luftdaten.umweltbundesamt.de/api/air-data/v4`
   (`/stations/json` daily, `/airquality/json` for the last four hours, hourly). v3 is being
@@ -46,5 +64,15 @@ headline, description and instructions; English and Dutch show the warning type 
 - **What we show:** the UBA air quality index (0 very good … 4 very poor) and the measured
   components of the nearest active station within 15 km, if its reading is at most 4 h old.
   Times in the API are German local time.
-- **Not included yet:** Netherlands (Luchtmeetnet: the API works, but we found no stated
-  licence — ask RIVM before adding it), Belgium (IRCEL-CELINE) and Luxembourg.
+- **Belgium: IRCEL-CELINE**, SOS REST API `https://geo.irceline.be/sos/api/v1/timeseries?phenomenon=…&expanded=true`
+  (latest value of every station for NO2 `8`, O3 `7`, PM10 `5`, PM2.5 `6001`; four
+  requests an hour). Licence CC BY 4.0 ("All data on this website is published via open
+  data endpoints under the Creative Commons Attribution 4.0 license",
+  irceline.be/en/documentation/open-data). IRCEL's own index (BelAQI) has ten levels;
+  we compute UBA's five levels from the same thresholds so the card reads the same on both
+  sides of the border (UBA applies the PM limits to 24 h means, we to the hourly value).
+- The nearest station of either country within 15 km wins.
+- **Not included:** Netherlands — Luchtmeetnet's API works (`api.luchtmeetnet.nl/open_api`,
+  fair use 100 requests / 5 min), but neither the API docs nor luchtmeetnet.nl state a
+  licence (checked 2026-11-25; RIVM's StatLine tables of the same network are CC BY 4.0).
+  Ask RIVM before adding it. Luxembourg: no open real-time feed found.

@@ -18,7 +18,12 @@ export interface MapLayers {
   streetPhotos: boolean;
   /** The whole earth as a globe when zoomed out. */
   globe: boolean;
+  /** Aerial photos of an earlier year (Netherlands only), 0 = the current ones. */
+  imageryYear: number;
 }
+
+/** Years the Dutch aerial photo archive offers (apps/places HISTORIC_YEARS). */
+export const IMAGERY_YEARS = [2016, 2018, 2020, 2022, 2024] as const;
 
 const KEY = "map-layers";
 export const DEFAULT_LAYERS: MapLayers = {
@@ -31,6 +36,7 @@ export const DEFAULT_LAYERS: MapLayers = {
   indoor: false,
   streetPhotos: false,
   globe: false,
+  imageryYear: 0,
 };
 
 function fromStored(stored: Partial<MapLayers>): MapLayers {
@@ -44,6 +50,9 @@ function fromStored(stored: Partial<MapLayers>): MapLayers {
     indoor: stored.indoor === true,
     streetPhotos: stored.streetPhotos === true,
     globe: stored.globe === true,
+    imageryYear: IMAGERY_YEARS.includes(stored.imageryYear as never)
+      ? (stored.imageryYear as number)
+      : 0,
   };
 }
 

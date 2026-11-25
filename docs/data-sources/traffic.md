@@ -135,7 +135,34 @@ Quirks and rules:
 - Some records are `validityStatus=active` with an `overallEndTime` in the past — treated as
   inactive. Empty `ReroutingManagement` stubs (no location) are skipped.
 
-Both are read by the generic v3 reader `src/datex3.ts` (+ `src/sources/situations.ts` for
+### GIPOD planned closures (BE, Flanders) — `gipod`
+
+| | |
+|---|---|
+| Endpoint | WFS `https://geo.api.vlaanderen.be/GIPOD/wfs`, layer `GIPOD:HINDERGEVOLG` (consequences of planned mobility hindrance), GeoJSON in EPSG:4326 |
+| Content | Planned closures on municipal and regional roads: roadworks, markets, events — ~1,800 zones in force on a weekday (1,400 full closures to motor traffic) |
+| Locations | Polygons around the street (zones), not lines |
+| Refresh | Planned measures; we poll every 15 min (~4–5 MB) |
+| Licence | **Modellicentie Gratis Hergebruik v1.0** (service metadata `2b4b3bb7-cadc-41a0-b5ae-796a84a20b52`), free reuse with attribution "Digitaal Vlaanderen – GIPOD" |
+
+Rules:
+- The WFS answers at most 10,000 features, so the request filters on the server (FES
+  filter): `ConsequenceTreeLevel1` starts with "Geen doorgang voor gemotoriseerd verkeer"
+  (closed to motor traffic) or "Afgesloten in 1 rijrichting" (closed one way), and the
+  hindrance is in force now.
+- **Full closures** block the road (hard). "… uitgezonderd plaatselijk verkeer" (except
+  local traffic) and records of a year or more get only the 5 km/h penalty, as for NDW.
+- **One-way closures** are shown but not routed: the data doesn't say which direction.
+- A centre line is derived from each zone (`centreLine` in `src/sources/gipod.ts`): split
+  the outline at its two farthest-apart points (the ends of the street) and average the two
+  sides. Zones shorter than 30 m or wider than 40 m on average (squares, junctions) get no
+  line and are shown as a point. The line is matched like an NDW closure (both directions,
+  same OSM ways), and the matcher's length check rejects implausible matches.
+- First live run (2026-11-25): 990 routing-relevant closures, 837 placed on the road
+  network (7,971 edges); 1.5 s per poll once the match cache is warm.
+- The legacy API `api.gipod.vlaanderen.be` was switched off on 2024-07-30.
+
+Both DATEX II v3 feeds are read by the generic v3 reader `src/datex3.ts` (+ `src/sources/situations.ts` for
 fetching, classifying and matching); a new v3 feed with coordinates only needs a classifier.
 
 Idea, not built: veto a closure when NDW loop detectors (real vehicle counts, not
@@ -190,6 +217,7 @@ See also [the region expansion research](../research/2026-11-region-expansion.md
 | Country | Source | Content | Access |
 |---|---|---|---|
 | BE (Wallonia, Brussels) | — | No open feed with coordinates found yet | — |
+| BE (Flanders) | GIPOD | Planned closures (municipal roads) | ✅ in use (`gipod`) |
 | BE (Flanders) | Meten-in-Vlaanderen | 1-minute loop detector values | Open, licence like Verkeerscentrum |
 | DE | Mobilithek (Autobahn GmbH, Länder) | DATEX II incidents, roadworks, flow | Registration, partly mTLS |
 | DE | Cologne, Düsseldorf, Hamburg, NRW | City traffic (flow, closures) | Open |

@@ -2,7 +2,7 @@ import { existsSync, readFileSync, renameSync, statSync, writeFileSync } from "n
 import { join } from "node:path";
 import { gunzipSync } from "node:zlib";
 import type { ChargeLocation, ChargingResponse } from "@openwebmap/shared";
-import { parseChargy, parseDotNl } from "./parse.ts";
+import { parseBnetza, parseChargy, parseDotNl } from "./parse.ts";
 
 /**
  * Live charging data in memory, refreshed in the background (feeds are small: NL ~5 MB gz,
@@ -15,6 +15,8 @@ const cellKey = (lon: number, lat: number) => `${Math.floor(lon / CELL)}:${Math.
 interface Feed {
   source: ChargeLocation["source"];
   url: string;
+  /** The current file's address, when it changes with each release (read from `url`). */
+  resolve?: (page: string) => string | undefined;
   parse: (body: Buffer) => ChargeLocation[];
   /** Seconds between fetches (the feeds update every few minutes). */
   everyS: number;
@@ -34,6 +36,16 @@ export const FEEDS: Feed[] = [
     url: "https://my.chargy.lu/b2bev-external-services/resources/kml?API-KEY=486ac6e4-93b8-4369-9c6a-28f7c4e1a81f",
     parse: (body) => parseChargy(body.toString("utf8")),
     everyS: 300,
+  },
+  {
+    // Germany: the Bundesnetzagentur's register (CC BY 4.0), ~120k charge points, updated
+    // every few weeks under a new file name, which the register's page links to
+    source: "bnetza",
+    url: "https://www.bundesnetzagentur.de/DE/Fachthemen/ElektrizitaetundGas/E-Mobilitaet/Ladesaeulenkarte/start.html",
+    resolve: (page) =>
+      /https:\/\/data\.bundesnetzagentur\.de\/[^"]*Ladesaeulenregister[^"]*\.csv/.exec(page)?.[0],
+    parse: (body) => parseBnetza(new TextDecoder("latin1").decode(body)),
+    everyS: 86_400,
   },
 ];
 
@@ -58,8 +70,8 @@ export class ChargingStore {
     return this.cacheDir ? join(this.cacheDir, `charging-${feed.source}.bin`) : undefined;
   }
 
-  /** Loads the last saved download (up to a day old); its age shows as "checked … ago". */
-  loadCached(feed: Feed, maxAgeMs = 86_400_000): boolean {
+  /** Loads the last saved download (up to a day old, the register a month); its age shows. */
+  loadCached(feed: Feed, maxAgeMs = feed.everyS >= 86_400 ? 30 * 86_400_000 : 86_400_000): boolean {
     const file = this.cacheFile(feed);
     if (!file || !existsSync(file)) return false;
     const mtime = statSync(file).mtime;
@@ -101,10 +113,18 @@ export class ChargingStore {
 
   async refresh(feed: Feed): Promise<void> {
     const headers: Record<string, string> = { "user-agent": this.userAgent };
-    const etag = this.etags.get(feed.url);
+    let url = feed.url;
+    if (feed.resolve) {
+      const page = await this.fetchImpl(feed.url, { headers, signal: AbortSignal.timeout(60_000) });
+      if (!page.ok) throw new Error(`${feed.source}: page HTTP ${page.status}`);
+      const found = feed.resolve(await page.text());
+      if (!found) throw new Error(`${feed.source}: no download link on the page`);
+      url = found;
+    }
+    const etag = this.etags.get(url);
     if (etag) headers["if-none-match"] = etag;
-    // the NL file is ~5 MB; give slow moments of the upstream server some room
-    const res = await this.fetchImpl(feed.url, { headers, signal: AbortSignal.timeout(240_000) });
+    // the NL file is ~5 MB, the German register ~60 MB; give slow moments some room
+    const res = await this.fetchImpl(url, { headers, signal: AbortSignal.timeout(240_000) });
     if (res.status === 304) {
       this.fetched[feed.source] = new Date().toISOString();
       return;
@@ -120,7 +140,7 @@ export class ChargingStore {
       renameSync(`${file}.part`, file);
     }
     const newTag = res.headers.get("etag");
-    if (newTag) this.etags.set(feed.url, newTag);
+    if (newTag) this.etags.set(url, newTag);
   }
 
   /** Polls every feed on its own schedule; errors keep the previous data. */

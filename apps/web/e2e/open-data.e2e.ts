@@ -1,0 +1,269 @@
+import { expect, type Page, test } from "@playwright/test";
+
+/**
+ * Features built on further open data: our own route/indoor tiles, globe, historic imagery,
+ * street-photo coverage, EV charging stops, eco routing, traffic lights, parking, sharing,
+ * KNMI warnings and writing reviews.
+ */
+
+type DevMap = {
+  loaded: () => boolean;
+  getLayer: (id: string) => unknown;
+  getProjection: () => { type?: string } | undefined;
+  getSource: (id: string) => { tiles?: string[] } | undefined;
+  isSourceLoaded: (id: string) => boolean;
+  querySourceFeatures: (id: string, o: { sourceLayer: string }) => unknown[];
+  getStyle: () => { sources: Record<string, { tiles?: string[]; url?: string }> };
+};
+
+const devMap = (page: Page) =>
+  page.evaluate(() => Boolean((window as never as { __owmMap?: DevMap }).__owmMap));
+
+async function mapReady(page: Page) {
+  await page.waitForFunction(
+    () => (window as unknown as { __owmMap?: DevMap }).__owmMap?.loaded(),
+    undefined,
+    { timeout: 30_000 },
+  );
+}
+
+async function openLayers(page: Page) {
+  await page.getByRole("button", { name: "Map layers" }).click();
+  await expect(page.getByRole("dialog", { name: "Map layers" })).toBeVisible();
+}
+
+const hasLayer = (page: Page, id: string) =>
+  page.evaluate(
+    (layer) => Boolean((window as unknown as { __owmMap?: DevMap }).__owmMap?.getLayer(layer)),
+    id,
+  );
+
+/** Bodies of the /route requests the app sends from now on. */
+function routeBodies(page: Page): Array<Record<string, unknown>> {
+  const bodies: Array<Record<string, unknown>> = [];
+  page.on("request", (r) => {
+    if (r.url().endsWith("/api/route/route")) bodies.push(JSON.parse(r.postData() ?? "{}"));
+  });
+  return bodies;
+}
+
+test("hiking and cycling routes come from our own tiles and are remembered", async ({ page }) => {
+  await page.goto("/#map=12/50.73/7.20"); // Siebengebirge: dense hiking network
+  if (!(await devMap(page))) test.skip(true, "needs window.__owmMap of the dev build");
+  await mapReady(page);
+  await openLayers(page);
+  const overlays = page.waitForResponse((r) => r.url().includes("/tiles/overlays.pmtiles"));
+  await page.getByRole("button", { name: "Hiking routes" }).click();
+  expect((await overlays).status()).toBeLessThan(400);
+  await expect(page.getByRole("button", { name: "Hiking routes" })).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+  await expect.poll(() => hasLayer(page, "owm-routes-hiking")).toBe(true);
+  await expect
+    .poll(
+      () =>
+        page.evaluate(
+          () =>
+            (window as unknown as { __owmMap: DevMap }).__owmMap.querySourceFeatures(
+              "owm-overlays",
+              { sourceLayer: "routes" },
+            ).length,
+        ),
+      { timeout: 20_000 },
+    )
+    .toBeGreaterThan(0);
+  await page.getByRole("button", { name: "Cycle routes" }).click();
+  await expect.poll(() => hasLayer(page, "owm-routes-cycling")).toBe(true);
+  await page.reload();
+  await mapReady(page);
+  await expect.poll(() => hasLayer(page, "owm-routes-hiking")).toBe(true);
+});
+
+test("indoor maps show a floor picker where buildings have levels", async ({ page }) => {
+  await page.goto("/#map=17/52.5250/13.3694"); // Berlin Hauptbahnhof
+  if (!(await devMap(page))) test.skip(true, "needs window.__owmMap of the dev build");
+  await mapReady(page);
+  await openLayers(page);
+  await page.getByRole("button", { name: "Indoor maps" }).click();
+  await expect.poll(() => hasLayer(page, "owm-indoor-fill")).toBe(true);
+  const picker = page.getByRole("group", { name: /Floor|Level/i });
+  await expect(picker).toBeVisible({ timeout: 20_000 });
+  const levels = picker.getByRole("button");
+  expect(await levels.count()).toBeGreaterThan(1);
+});
+
+test("globe view switches the projection", async ({ page }) => {
+  await page.goto("/#map=4/51/8");
+  if (!(await devMap(page))) test.skip(true, "needs window.__owmMap of the dev build");
+  await mapReady(page);
+  await openLayers(page);
+  await page.getByRole("button", { name: "Globe" }).click();
+  await expect
+    .poll(() =>
+      page.evaluate(
+        () => (window as unknown as { __owmMap: DevMap }).__owmMap.getProjection()?.type,
+      ),
+    )
+    .toBe("globe");
+});
+
+test("historic aerial photos (NL) load the chosen year through our proxy", async ({ page }) => {
+  await page.goto("/#map=16/52.373/4.893");
+  if (!(await devMap(page))) test.skip(true, "needs window.__owmMap of the dev build");
+  await mapReady(page);
+  await openLayers(page);
+  await page.getByRole("button", { name: "Satellite", exact: true }).click();
+  const year = page.waitForResponse((r) =>
+    /\/api\/places\/v1\/imagery\/history\/2018\/\d+\/\d+\/\d+$/.test(r.url()),
+  );
+  await page.getByLabel("Year (Netherlands)").selectOption("2018");
+  const tile = await year;
+  expect(tile.status()).toBe(200);
+  expect(tile.headers()["content-type"]).toMatch(/^image\//);
+});
+
+test("street photo coverage is drawn from Panoramax tiles through our service", async ({
+  page,
+}) => {
+  await page.goto("/#map=15/50.9413/6.9583");
+  if (!(await devMap(page))) test.skip(true, "needs window.__owmMap of the dev build");
+  await mapReady(page);
+  await openLayers(page);
+  const tile = page.waitForResponse((r) =>
+    /\/api\/places\/v1\/street\/tiles\/\d+\/\d+\/\d+$/.test(r.url()),
+  );
+  await page.getByRole("button", { name: "Street photos" }).click();
+  expect([200, 204]).toContain((await tile).status());
+  await expect.poll(() => hasLayer(page, "owm-street-sequences")).toBe(true);
+});
+
+test("an electric car gets charging stops on a long drive, and can add them", async ({ page }) => {
+  const probe = await page.request.get("/api/places/v1/charging?bbox=8.9,51.9,9.2,52.1");
+  const { fetched } = (await probe.json()) as { fetched?: { bnetza?: string } };
+  test.skip(!fetched?.bnetza, "places service has no BNetzA charger register yet");
+  const bodies = routeBodies(page);
+  await page.goto("/?dir=6.9603,50.9375;13.3777,52.5163&names=Köln|Berlin&mode=auto&ev=250");
+  const stops = page.getByRole("region", { name: "Charging stops" });
+  await expect(stops).toContainText(/Charging stops: [1-9]/, { timeout: 60_000 });
+  await expect(stops).toContainText("kW");
+  await stops.getByRole("button", { name: "Add them to the route" }).click();
+  await expect
+    .poll(() => Math.max(...bodies.map((b) => (b.locations as unknown[] | undefined)?.length ?? 0)))
+    .toBeGreaterThan(2);
+});
+
+test("fuel-saving routes cap the speed at 100 km/h", async ({ page }) => {
+  const bodies = routeBodies(page);
+  await page.goto("/?dir=6.9603,50.9375;6.7735,51.2277&names=Cologne|Düsseldorf&mode=auto&eco=1");
+  await expect(page.locator(".route-option").first()).toBeVisible({ timeout: 30_000 });
+  const auto = bodies
+    .map((b) => (b.costing_options as Record<string, Record<string, unknown>> | undefined)?.auto)
+    .find(Boolean);
+  expect(auto?.top_speed).toBe(100);
+});
+
+test("a city route counts the traffic lights on the way", async ({ page }) => {
+  // Köln Neumarkt → Ehrenfeld: through city streets with many signals
+  await page.goto("/?dir=6.9475,50.9361;6.9150,50.9500&names=Neumarkt|Ehrenfeld&mode=auto");
+  await expect(page.locator(".route-signals")).toContainText(/\d+ traffic lights on the way/, {
+    timeout: 30_000,
+  });
+});
+
+test("car parks show free spaces from the operators' feeds", async ({ page }) => {
+  const probe = await page.request.get("/api/places/v1/parking?bbox=9.15,48.76,9.20,48.79");
+  const { sites } = (await probe.json()) as { sites?: Array<{ free?: number }> };
+  test.skip(!sites?.some((s) => s.free !== undefined), "no live parking data for Stuttgart yet");
+  await page.goto("/#map=16/48.7770/9.1780"); // Stuttgart centre
+  await page.getByRole("button", { name: "Parking" }).first().click();
+  await expect(page.locator(".category .charging-badge").first()).toHaveText(
+    /(\d+ spaces free|Full)/,
+    { timeout: 20_000 },
+  );
+});
+
+test("public transport can use shared bikes (GBFS through MOTIS)", async ({ page }) => {
+  test.slow();
+  // Berlin, Alexanderplatz → Görlitzer Park: nextbike/Call a Bike cover it
+  await page.goto(
+    "/?dir=13.4132,52.5219;13.4370,52.4968&names=Alexanderplatz|Görlitzer Park&mode=transit&rent=1",
+  );
+  await expect(page.getByLabel("Shared bikes and scooters")).toBeChecked();
+  const options = page.locator(".itinerary-option");
+  const failed = page.getByRole("alert").filter({ hasText: "not available" });
+  // planning with rental vehicles takes MOTIS several seconds; a busy moment answers 5xx
+  await expect(options.first().or(failed)).toBeVisible({ timeout: 45_000 });
+  if (await failed.isVisible()) {
+    await failed.getByRole("button", { name: "Try again" }).click();
+    await expect(options.first()).toBeVisible({ timeout: 45_000 });
+  }
+  const rental = page.locator(".itinerary-option .rental-chip");
+  test.skip((await rental.count()) === 0, "no rental itinerary right now (GBFS feeds?)");
+  await rental.first().click();
+  await expect(page.locator(".rental-leg").first()).toBeVisible();
+  await expect(page.locator(".transit-attribution")).toContainText(/nextbike|MobiData BW/);
+});
+
+test("KNMI warnings show the publisher's text in the UI language", async ({ page }) => {
+  await page.route("**/api/places/v1/warnings?*", (route) =>
+    route.fulfill({
+      json: {
+        warnings: [
+          {
+            id: "knmi:1",
+            group: "SLIPPERINESS",
+            severity: "moderate",
+            headline: "Code geel: gladheid",
+            lang: "nl",
+            translations: { en: { headline: "Code yellow: icy roads", description: "Take care." } },
+            expires: "2099-01-01T08:00:00Z",
+            source: "knmi",
+          },
+        ],
+      },
+    }),
+  );
+  await page.goto("/?place=4.8951,52.3731&name=Dam");
+  const card = page.getByRole("region", { name: "Weather warnings" });
+  await card.locator("summary").click();
+  await expect(card).toContainText("Code yellow: icy roads");
+  await expect(card).not.toContainText("Code geel");
+  await expect(card).toContainText("KNMI");
+});
+
+test("a review is signed on the device and sent through our service (intercepted)", async ({
+  page,
+}) => {
+  const sent: string[] = [];
+  await page.route("**/api/places/v1/reviews?*", (route) =>
+    route.fulfill({
+      json: {
+        reviews: [],
+        count: 0,
+        source: "Mangrove Reviews",
+        license: "CC BY 4.0",
+      },
+    }),
+  );
+  await page.route("**/api/places/v1/reviews", async (route) => {
+    sent.push((JSON.parse(route.request().postData() ?? "{}") as { jwt: string }).jwt);
+    await route.fulfill({ json: { ok: true } });
+  });
+  await page.goto("/?place=6.958300,50.941300&name=K%C3%B6lner%20Dom");
+  await page.getByRole("button", { name: "Write the first open review" }).click();
+  await page.getByRole("radio", { name: "4 stars" }).check({ force: true });
+  await page.getByLabel("What was it like? (optional)").fill("Worth the climb.");
+  await page.getByRole("button", { name: "Publish review" }).click();
+  await expect(page.getByRole("status").filter({ hasText: "review is published" })).toBeVisible();
+  const [jwt] = sent;
+  expect(jwt?.split(".")).toHaveLength(3);
+  const payload = JSON.parse(
+    Buffer.from((jwt ?? "").split(".")[1] ?? "", "base64url").toString("utf8"),
+  );
+  expect(payload).toMatchObject({ rating: 75, opinion: "Worth the climb." });
+  expect(payload.sub).toMatch(/^geo:50\.941300,6\.958300\?q=/);
+  // the key stays on this device
+  const key = await page.evaluate(() => localStorage.getItem("owm:mangrove-key"));
+  expect(key).toContain('"d"');
+});

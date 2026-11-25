@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import { withTimeout } from "../lib/http.ts";
 import { t } from "../lib/i18n.ts";
 import { useViewingLive } from "../live/LiveShare.tsx";
-import { useMapLayers } from "../map/layers.ts";
+import { IMAGERY_YEARS, useMapLayers } from "../map/layers.ts";
 import { useMap } from "../map/MapView.tsx";
 import { useAppState, useDispatch } from "../state.tsx";
 import { Icon } from "./Icon.tsx";
@@ -146,6 +146,22 @@ export function LayersPanel({
         ))}
       </div>
       {satellite ? <p className="layers-note">{t("imageryNote")}</p> : null}
+      {satellite ? (
+        <label className="select-row layers-year">
+          {t("imageryYear")}
+          <select
+            value={layers.imageryYear}
+            onChange={(e) => setLayers({ imageryYear: Number(e.target.value) })}
+          >
+            <option value={0}>{t("imageryCurrent")}</option>
+            {IMAGERY_YEARS.map((y) => (
+              <option key={y} value={y}>
+                {y}
+              </option>
+            ))}
+          </select>
+        </label>
+      ) : null}
       <h3 className="layers-title">{t("layersOverlays")}</h3>
       <div className="layers-overlays">
         {toggles.map((o) => (

@@ -1,6 +1,12 @@
 import { describe, expect, it } from "vitest";
 import { cumulative, decodePolyline6, encodePolyline6, type LngLat } from "../lib/geo.ts";
-import { chunkShape, laneIcon, speedLimitAt, speedLimitSpans } from "./routeDetails.ts";
+import {
+  chunkShape,
+  laneIcon,
+  signalPositions,
+  speedLimitAt,
+  speedLimitSpans,
+} from "./routeDetails.ts";
 import { costingFor, costingOptions, DEFAULT_ROUTE_OPTIONS } from "./valhalla.ts";
 
 describe("encodePolyline6", () => {
@@ -119,5 +125,19 @@ describe("road breakdown", () => {
     // asphalt path (Vennbahn) is a cycle path, not a trail
     expect(roadClass({ use: "path", surface: "paved_smooth" }, false)).toBe("cycleway");
     expect(roadClass({ road_class: "trunk" }, true)).toBe("motorway");
+  });
+});
+
+describe("signalPositions", () => {
+  it("finds traffic lights on edges (and nodes), one per junction", () => {
+    const edges = [
+      { length: 0.1, traffic_signal: true },
+      { length: 0.2 },
+      // both halves of a dual carriageway, 20 m apart: one junction
+      { length: 0.05, traffic_signal: true },
+      { length: 0.02, traffic_signal: true },
+      { length: 0.3, end_node: { traffic_signal: true } },
+    ];
+    expect(signalPositions(edges, 1000).map(Math.round)).toEqual([1100, 1350, 1670]);
   });
 });

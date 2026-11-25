@@ -8,6 +8,7 @@
 #        - Photon search index import   (~55 min, ~8 GB heap + OpenSearch)
 #        - Valhalla routing graph build (~25 min, ~10–12 GB; +9 min the first time for
 #          the elevation tiles)
+#        - our hiking/cycling/indoor tiles (~5 min, build-overlays.sh)
 #      Each step swaps its result in when done; the old data keeps serving until then.
 #
 # Running Photon and Valhalla together needs ~25 GB RAM at peak: on a 32 GB machine keep
@@ -33,7 +34,7 @@ LOGS="$ROOT/data/logs"
 mkdir -p "$LOGS"
 rm -f "$LOGS"/.*.result
 # unset = everything; set (even empty) = only the steps listed
-STEPS="${STEPS-download tiles terrain photon routing}"
+STEPS="${STEPS-download tiles terrain photon routing overlays}"
 # Leave some cores to Photon/OpenSearch while both build
 THREADS_PARALLEL=$(($(nproc) > 6 ? $(nproc) - 4 : $(nproc)))
 
@@ -73,6 +74,8 @@ fi
 has photon && run_bg photon env PHOTON_HEAP="${PHOTON_HEAP:-8g}" "$ROOT/scripts/data/import-photon.sh"
 # low-emission zones from the fresh extract (~1 min)
 has download && run_bg lez "$ROOT/scripts/data/download.sh" lez
+# hiking/cycling routes and indoor maps from the same extract (~5 min)
+has overlays && run_bg overlays "$ROOT/scripts/data/build-overlays.sh"
 if has routing; then
   threads=$(has photon && echo "$THREADS_PARALLEL" || nproc)
   run_bg routing env VALHALLA_BUILD_THREADS="${VALHALLA_BUILD_THREADS:-$threads}" "$ROOT/scripts/data/build-routing.sh"

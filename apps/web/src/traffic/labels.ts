@@ -60,8 +60,8 @@ export function eventTitle(p: {
   } catch {
     // no lines
   }
-  // NDW's first line is the road authority that set the measure
-  const authority = p.source === "ndw-closures" ? lines[0] : undefined;
+  // NDW's and GIPOD's first line is the road authority that set the measure
+  const authority = p.source === "ndw-closures" || p.source === "gipod" ? lines[0] : undefined;
   const label = `${t(key)}${p.rampOnly ? ` (${t("measureRamp")})` : ""}`;
   return `${p.road ? `${p.road} – ` : ""}${label}${authority ? ` – ${authority}` : ""}`;
 }

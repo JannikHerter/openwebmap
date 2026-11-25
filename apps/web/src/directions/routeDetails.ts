@@ -251,16 +251,29 @@ interface EdgeKinds {
   use?: string;
   cycle_lane?: string;
   length?: number;
+  /** A traffic light at the end of the edge, in the direction of travel. */
+  traffic_signal?: boolean;
   end_node?: { traffic_signal?: boolean };
 }
 
-/** Where the edges end at a traffic light, in metres along the route (from `offsetM`). */
+/** Signals this close together are one junction (e.g. both halves of a dual carriageway). */
+const SAME_JUNCTION_M = 30;
+
+/**
+ * Where the route meets a traffic light, in metres along it (from `offsetM`). Valhalla marks
+ * the edge that ends at a light in the direction of travel (`edge.traffic_signal`; OSM
+ * `highway=traffic_signals`, also with `traffic_signals:direction`); the node flag is
+ * rarely set, but read too.
+ */
 export function signalPositions(edges: EdgeKinds[], offsetM: number): number[] {
   const out: number[] = [];
   let along = offsetM;
   for (const e of edges) {
     along += (e.length ?? 0) * 1000;
-    if (e.end_node?.traffic_signal) out.push(along);
+    if (!e.traffic_signal && !e.end_node?.traffic_signal) continue;
+    const last = out.at(-1);
+    if (last !== undefined && along - last < SAME_JUNCTION_M) continue;
+    out.push(along);
   }
   return out;
 }
@@ -347,6 +360,7 @@ export async function fetchRoadBreakdown(
               "edge.use",
               "edge.cycle_lane",
               "edge.length",
+              "edge.traffic_signal",
               "node.traffic_signal",
             ],
             action: "include",

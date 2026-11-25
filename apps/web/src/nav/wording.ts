@@ -1,0 +1,59 @@
+/**
+ * Small improvements to what navigation says and shows: street names in one language in
+ * Belgium, and a landmark at the turn.
+ */
+
+const FR =
+  /^(rue|avenue|av\.|boulevard|bd|place|chaussée|square|quai|chemin|allée|impasse|rond-point|drève|parvis|galerie|sentier)\b|\b(de la|du|des)\b/i;
+const NL =
+  /(straat|laan|plein|steenweg|kaai|weg|dreef|lei|markt|brug|gracht|singel|dijk|pad|hof|park)$/i;
+
+/**
+ * Bilingual names in Brussels and other Belgian places are tagged "Rue de la Loi - Wetstraat".
+ * Speak and show the part in the UI language (the first part otherwise), not both.
+ */
+export function oneLanguage(name: string, language: string): string {
+  const parts = name.split(" - ");
+  if (parts.length !== 2) return name;
+  const [a, b] = parts as [string, string];
+  const aIsFr = FR.test(a) && !NL.test(a);
+  const bIsNl = NL.test(b);
+  const aIsNl = NL.test(a);
+  const bIsFr = FR.test(b) && !NL.test(b);
+  const fr = aIsFr && bIsNl ? a : aIsNl && bIsFr ? b : undefined;
+  const nl = aIsFr && bIsNl ? b : aIsNl && bIsFr ? a : undefined;
+  if (!fr || !nl) return name;
+  if (language === "nl") return nl;
+  if (language === "fr") return fr;
+  return a;
+}
+
+/** Replaces every bilingual street name of a maneuver in its instruction text. */
+export function withOneLanguage(text: string, streetNames: string[], language: string): string {
+  let out = text;
+  for (const n of streetNames) {
+    const one = oneLanguage(n, language);
+    if (one !== n) out = out.split(n).join(one);
+  }
+  return out;
+}
+
+/** Map POI kinds that make a good landmark at a turn (visible, named, rarely moving). */
+export const LANDMARK_KINDS = new Set([
+  "fuel",
+  "place_of_worship",
+  "supermarket",
+  "fast_food",
+  "pharmacy",
+  "hospital",
+  "school",
+  "townhall",
+  "bank",
+  "post_office",
+  "hotel",
+  "museum",
+  "theatre",
+  "cinema",
+  "train_station",
+  "bus_station",
+]);

@@ -58,3 +58,22 @@ describe("charging feeds (real, trimmed samples)", () => {
     expect(restarted.inBbox(5, 49, 7, 51).locations.length).toBe(3);
   });
 });
+
+describe("BNetzA register", () => {
+  it("reads locations, plugs and power from the CSV (Latin-1, decimal commas)", async () => {
+    const { readFileSync } = await import("node:fs");
+    const { join } = await import("node:path");
+    const { parseBnetza } = await import("../src/charging/parse.ts");
+    const text = new TextDecoder("latin1").decode(
+      readFileSync(join(import.meta.dirname, "fixtures/bnetza-register.csv")),
+    );
+    const list = parseBnetza(text);
+    expect(list.length).toBeGreaterThan(2);
+    const first = list[0];
+    expect(first?.id).toBe("bnetza:1010338");
+    expect(first?.lngLat).toEqual([9.659075, 48.442398]);
+    expect(first?.operator).toMatch(/Albwerk/);
+    expect(first?.address).toBe("Am Berg 1, 72535 Heroldstatt");
+    expect(first?.connectors).toEqual([{ plug: "type2", dc: false, powerKw: 22, total: 2 }]);
+  });
+});

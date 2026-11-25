@@ -74,6 +74,7 @@ function initialStyleOptions(): StyleOptions {
     hiking: layers.hiking,
     cycling: layers.cycling,
     indoor: layers.indoor,
+    imageryYear: layers.imageryYear,
     // contours load lazily once the map is up (MapStyle)
   };
 }
@@ -125,6 +126,7 @@ function MapStyle({ map }: { map: MapLibreMap }) {
       hiking: layers.hiking,
       cycling: layers.cycling,
       indoor: layers.indoor,
+      imageryYear: layers.imageryYear,
     };
     const key = JSON.stringify(options);
     if (key === applied.current) return;
@@ -143,6 +145,7 @@ function MapStyle({ map }: { map: MapLibreMap }) {
     layers.hiking,
     layers.cycling,
     layers.indoor,
+    layers.imageryYear,
     tilted,
     contoursUrl,
     lite,

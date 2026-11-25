@@ -17,6 +17,14 @@
   sending saved places to another device (2026-11)
 - Place cards: street photos (Panoramax), reviews (Mangrove), travel guide (Wikivoyage), air
   quality (DE), live charging (NL, LU) (2026-11)
+- Hiking, cycling and indoor layers from our own OSM tiles; globe view; historic aerial
+  photos (NL); street-photo coverage (2026-11)
+- Shared bikes and scooters in transit trips (GBFS); EV charging stops (BNetzA register);
+  eco routing and energy estimate; parking occupancy (MobiData BW, RDW) (2026-11)
+- Navigation: landmarks at turns, side of the street on arrival, traffic lights on the route,
+  Belgian street names in one language (2026-11)
+- KNMI weather warnings (NL), GIPOD closures (Flanders), air quality in Belgium, writing open
+  reviews in the app (2026-11)
 
 Feature gap analysis and the next batches: [research/2026-11-feature-gap.md](research/2026-11-feature-gap.md)
 
@@ -41,4 +49,5 @@ Feature gap analysis and the next batches: [research/2026-11-feature-gap.md](res
 - Mobile apps (MapLibre Native + Ferrostar)
 - More regions; distributing live speeds to multiple Valhalla replicas
 - Speed cameras where legal (not in Germany, §23 StVO)
-- Writing open reviews in the app (Mangrove, keys on the device)
+- Civil protection alerts (NINA, DE) and Dutch air quality (Luchtmeetnet) once their
+  publishers state a licence

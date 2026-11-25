@@ -1,0 +1,24 @@
+import { describe, expect, it } from "vitest";
+import { oneLanguage, withOneLanguage } from "./wording.ts";
+
+describe("oneLanguage", () => {
+  it("keeps the part of a Brussels street name in the UI language", () => {
+    expect(oneLanguage("Rue de la Loi - Wetstraat", "nl")).toBe("Wetstraat");
+    expect(oneLanguage("Rue de la Loi - Wetstraat", "fr")).toBe("Rue de la Loi");
+    expect(oneLanguage("Boulevard Anspach - Anspachlaan", "en")).toBe("Boulevard Anspach");
+    expect(oneLanguage("Nieuwstraat - Rue Neuve", "nl")).toBe("Nieuwstraat");
+  });
+  it("leaves other names with a dash alone", () => {
+    expect(oneLanguage("Konrad-Adenauer-Ufer", "de")).toBe("Konrad-Adenauer-Ufer");
+    expect(oneLanguage("A3 - Köln", "de")).toBe("A3 - Köln");
+  });
+  it("rewrites instructions", () => {
+    expect(
+      withOneLanguage(
+        "Sla rechtsaf naar Rue de la Loi - Wetstraat.",
+        ["Rue de la Loi - Wetstraat"],
+        "nl",
+      ),
+    ).toBe("Sla rechtsaf naar Wetstraat.");
+  });
+});

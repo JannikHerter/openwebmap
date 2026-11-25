@@ -579,7 +579,9 @@ export function planUrl(q: TransitQuery): string {
     maxPreTransitTime: "900",
     maxPostTransitTime: "900",
     directModes: q.sharing ? "WALK,RENTAL" : "WALK",
-    maxDirectTime: "3600",
+    // with rental vehicles MOTIS searches every bike/scooter route up to this long, which is
+    // slow (7 s for 60 min, 3 s for 30 min in Berlin); a longer ride by shared bike is rare
+    maxDirectTime: q.sharing ? "1800" : "3600",
     // stop names, track numbers … in the UI language where feeds have translations
     language,
     numItineraries: q.quick ? "1" : "5",

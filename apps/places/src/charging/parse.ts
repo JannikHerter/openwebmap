@@ -150,3 +150,90 @@ export function parseChargy(kml: string): ChargeLocation[] {
   }
   return out;
 }
+
+/** One CSV record per row, `;`-separated with "quoted" fields (RFC 4180, as Excel writes it). */
+export function* csvRows(text: string, sep = ";"): Generator<string[]> {
+  let row: string[] = [];
+  let field = "";
+  let quoted = false;
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i];
+    if (quoted) {
+      if (ch === '"') {
+        if (text[i + 1] === '"') {
+          field += '"';
+          i++;
+        } else quoted = false;
+      } else field += ch;
+    } else if (ch === '"') quoted = true;
+    else if (ch === sep) {
+      row.push(field);
+      field = "";
+    } else if (ch === "\n" || ch === "\r") {
+      if (ch === "\r" && text[i + 1] === "\n") i++;
+      row.push(field);
+      yield row;
+      row = [];
+      field = "";
+    } else field += ch;
+  }
+  if (field || row.length) {
+    row.push(field);
+    yield row;
+  }
+}
+
+function bnetzaPlug(text: string): { plug: ChargeConnectors["plug"]; dc: boolean } | undefined {
+  if (/combo|ccs/i.test(text)) return { plug: "ccs", dc: true };
+  if (/chademo/i.test(text)) return { plug: "chademo", dc: true };
+  if (/typ 2/i.test(text)) return { plug: "type2", dc: false };
+  if (/typ 1/i.test(text)) return { plug: "type1", dc: false };
+  return undefined;
+}
+
+/**
+ * The Bundesnetzagentur's charging register (Ladesäulenregister, CC BY 4.0): every public
+ * charger in Germany whose operator completed the notification. Locations, plugs and power;
+ * no live availability. Columns: 0 id, 1 operator, 8–12 address, 15/16 lat/lon (decimal
+ * comma), then per charge point (up to 6) plug types, power, EVSE id, public key.
+ */
+export function parseBnetza(text: string): ChargeLocation[] {
+  const out: ChargeLocation[] = [];
+  for (const row of csvRows(text)) {
+    const id = row[0]?.trim();
+    if (!id || !/^\d+$/.test(id) || row[3] !== "In Betrieb") continue;
+    const lat = Number((row[15] ?? "").replace(",", "."));
+    const lon = Number((row[16] ?? "").replace(",", "."));
+    if (!Number.isFinite(lat) || !Number.isFinite(lon) || !lat || !lon) continue;
+    const groups = new Map<string, ChargeConnectors>();
+    for (let k = 0; k < 6; k++) {
+      const types = row[23 + 4 * k];
+      if (!types) continue;
+      const kw = Number((row[24 + 4 * k] ?? "").replace(",", ".")) || 0;
+      // a point with "Typ 2 socket; Schuko" is one point: count its best plug
+      const plug = types.split(";").map(bnetzaPlug).find(Boolean);
+      if (!plug) continue;
+      const key = `${plug.plug}:${kw}`;
+      const entry = groups.get(key) ?? { ...plug, powerKw: kw, total: 0 };
+      entry.total += 1;
+      groups.set(key, entry);
+    }
+    if (!groups.size) continue;
+    const street = [row[8], row[9]].filter(Boolean).join(" ");
+    const place = [row[11], row[12]].filter(Boolean).join(" ");
+    const loc: ChargeLocation = {
+      id: `bnetza:${id}`,
+      lngLat: [lon, lat],
+      connectors: [...groups.values()],
+      source: "bnetza",
+    };
+    const operator = row[1]?.trim();
+    if (operator) loc.operator = operator;
+    const name = row[17]?.trim() || row[2]?.trim();
+    if (name && name !== operator) loc.name = name;
+    const address = [street, place].filter(Boolean).join(", ");
+    if (address) loc.address = address;
+    out.push(loc);
+  }
+  return out;
+}

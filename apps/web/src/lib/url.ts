@@ -105,7 +105,7 @@ export function stateFromUrl(search: string): AppState {
 
 const VEHICLES: Vehicle[] = ["car", "motorcycle", "scooter", "truck"];
 const BIKES: BikeType[] = ["city", "road", "mountain", "ebike"];
-const OPTION_KEYS = ["veh", "th", "tw", "bike", "wc", "avoid", "rent"];
+const OPTION_KEYS = ["veh", "th", "tw", "bike", "wc", "avoid", "rent", "ev", "eco"];
 
 /**
  * The route options that change the route, so a shared wheelchair, truck or road-bike route
@@ -126,6 +126,9 @@ export function routeOptionParams(options: RouteOptions, mode: TravelMode): URLS
   if (mode === "bicycle" && options.bikeType !== "city") p.set("bike", options.bikeType);
   if (mode === "pedestrian" && options.wheelchair) p.set("wc", "1");
   if (mode === "transit" && options.sharing) p.set("rent", "1");
+  if (mode === "auto" && options.vehicle === "car" && options.evRangeKm)
+    p.set("ev", String(options.evRangeKm));
+  if (mode === "auto" && options.eco) p.set("eco", "1");
   if (avoid.length) p.set("avoid", avoid.join(","));
   return p;
 }
@@ -146,6 +149,9 @@ export function routeOptionsFrom(params: URLSearchParams, mode: TravelMode): Par
     const w = Number(params.get("tw"));
     if (Number.isFinite(h) && h >= 1.5 && h <= 5) out.truckHeightM = h;
     if (Number.isFinite(w) && w >= 2 && w <= 60) out.truckWeightT = w;
+    const ev = Number(params.get("ev"));
+    out.evRangeKm = Number.isFinite(ev) && ev >= 50 && ev <= 1000 ? ev : 0;
+    out.eco = params.get("eco") === "1";
   }
   if (mode === "bicycle") out.bikeType = BIKES.find((b) => b === params.get("bike")) ?? "city";
   if (mode === "pedestrian") out.wheelchair = params.get("wc") === "1";

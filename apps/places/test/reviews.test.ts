@@ -99,3 +99,62 @@ describe("Reviews with a translated name", () => {
     expect(r.count).toBe(1);
   });
 });
+
+describe("POST /v1/reviews", () => {
+  /** A review signed like the app does (ES256 over header.payload, key in the header). */
+  async function signed(payload: Record<string, unknown>) {
+    const { generateKeyPairSync, sign } = await import("node:crypto");
+    const { publicKey, privateKey } = generateKeyPairSync("ec", { namedCurve: "P-256" });
+    const jwk = publicKey.export({ format: "jwk" });
+    const spki = publicKey.export({ type: "spki", format: "der" }).toString("base64");
+    const header = {
+      alg: "ES256",
+      typ: "JWT",
+      kid: `-----BEGIN PUBLIC KEY-----${spki}-----END PUBLIC KEY-----`,
+      jwk: JSON.stringify(jwk),
+    };
+    const enc = (o: unknown) => Buffer.from(JSON.stringify(o)).toString("base64url");
+    const data = `${enc(header)}.${enc(payload)}`;
+    const sig = sign("sha256", Buffer.from(data), { key: privateKey, dsaEncoding: "ieee-p1363" });
+    return `${data}.${sig.toString("base64url")}`;
+  }
+
+  it("checks a signed review and passes it on to Mangrove", async () => {
+    const { NoteLimiter } = await import("../src/notes.ts");
+    const calls: Array<{ url: string; body: unknown; method?: string }> = [];
+    const fakeFetch = (async (url: string, init?: RequestInit) => {
+      calls.push({ url, body: init?.body, method: init?.method });
+      return new Response("true", { status: 200 });
+    }) as typeof fetch;
+    const app = createApp({
+      userAgent: "test",
+      secret: "s",
+      publicPrefix: "/api/places",
+      images: {} as never,
+      reviewWrites: { limiter: new NoteLimiter(1, 10), fetch: fakeFetch },
+    });
+    const jwt = await signed({
+      sub: "geo:50.941300,6.958300?q=Fr%C3%BCh%20am%20Dom&u=30",
+      rating: 75,
+      iat: Math.floor(Date.now() / 1000),
+      metadata: { client_id: "https://openwebmap.example" },
+    });
+    const post = (body: unknown, headers: Record<string, string> = {}) =>
+      app.request("/v1/reviews", {
+        method: "POST",
+        headers: { "content-type": "application/json", "x-client-ip": "1.2.3.4", ...headers },
+        body: JSON.stringify(body),
+      });
+
+    // another site can't make its visitors post reviews
+    expect((await post({ jwt }, { "sec-fetch-site": "cross-site" })).status).toBe(403);
+    expect((await post({ jwt: "a.b.c" })).status).toBe(400);
+    const res = await post({ jwt });
+    expect(res.status).toBe(200);
+    expect(calls).toEqual([
+      { url: "https://api.mangrove.reviews/submit", body: jwt, method: "POST" },
+    ]);
+    // one per hour for this client in the test limiter
+    expect((await post({ jwt })).status).toBe(429);
+  });
+});

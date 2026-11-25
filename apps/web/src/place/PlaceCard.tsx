@@ -3,6 +3,7 @@ import { ChargingInfo, isChargingStation } from "../charging/ChargingInfo.tsx";
 import { formatTime } from "../lib/format.ts";
 import { t } from "../lib/i18n.ts";
 import { useStored } from "../lib/storage.ts";
+import { isCarPark, ParkingInfo } from "../parking/ParkingInfo.tsx";
 import { lookupPlace, type Place } from "../search/photon.ts";
 import { useDispatch } from "../state.tsx";
 import { StreetViewer } from "../street/StreetViewer.tsx";
@@ -245,6 +246,7 @@ export function PlaceCard({ place }: { place: Place }) {
       <WeatherWarnings points={[place.lngLat]} />
       <AirQualityInfo lngLat={place.lngLat} />
       {isChargingStation(place) ? <ChargingInfo place={place} /> : null}
+      {isCarPark(place) ? <ParkingInfo place={place} /> : null}
 
       {attributes.length ? (
         <ul className="place-attributes" aria-label={t("features")}>

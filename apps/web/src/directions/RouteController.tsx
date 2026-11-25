@@ -25,7 +25,8 @@ export function RouteController() {
   const key = JSON.stringify([
     points,
     mode,
-    mode === "transit" ? null : options,
+    // transit uses only the sharing option: other changes mustn't plan the trip again
+    mode === "transit" ? { sharing: options.sharing } : options,
     mode === "transit" || mode === "auto" ? transitTime : null,
     state.routeAttempt ?? 0,
   ]);
@@ -56,6 +57,7 @@ export function RouteController() {
     const [pts, m, opts, when] = JSON.parse(key) as [
       LngLat[],
       typeof mode,
+      // for transit only `{ sharing }` (see `key`)
       RouteOptions,
       TransitTime | null,
     ];

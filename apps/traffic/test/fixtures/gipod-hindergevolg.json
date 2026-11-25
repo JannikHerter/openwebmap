@@ -1,0 +1,285 @@
+{
+  "type": "FeatureCollection",
+  "features": [
+    {
+      "type": "Feature",
+      "id": "HINDERGEVOLG.4981fd46-9536-415b-bd30-e53c0cedd799-1cc2594f-bf02-4bba-bc92-58e8b8b7b81b-2611250700",
+      "geometry": {
+        "type": "MultiPolygon",
+        "coordinates": [
+          [
+            [
+              [5.16481656, 50.94046189],
+              [5.16581583, 50.94055399],
+              [5.16577104, 50.94073976],
+              [5.16608816, 50.94077132],
+              [5.16607289, 50.94081862],
+              [5.16592149, 50.94080166],
+              [5.16590972, 50.94084552],
+              [5.16549117, 50.94080683],
+              [5.16550278, 50.94076181],
+              [5.16522849, 50.94073894],
+              [5.16522028, 50.94077496],
+              [5.16479641, 50.94073333],
+              [5.16393139, 50.94077138],
+              [5.16392628, 50.94072179],
+              [5.16471733, 50.94070169],
+              [5.16476708, 50.94069038],
+              [5.16481656, 50.94046189]
+            ]
+          ]
+        ]
+      },
+      "geometry_name": "Geometry",
+      "properties": {
+        "ZoneId": "1cc2594f-bf02-4bba-bc92-58e8b8b7b81b",
+        "Uri": "https://gipod.api.vlaanderen.be/api/v1/mobility-hindrances/18073367/zones/1cc2594f-bf02-4bba-bc92-58e8b8b7b81b",
+        "ZoneType": "HinderZone",
+        "SevereHindrance": true,
+        "Consequence": "Geen doorgang voor gemotoriseerd verkeer uitgezonderd hulpdiensten",
+        "ConsequenceTreeLevel0": "Gemotoriseerd verkeer",
+        "ConsequenceTreeLevel1": "Geen doorgang voor gemotoriseerd verkeer uitgezonderd hulpdiensten",
+        "ConsequenceTreeLevel2": null,
+        "ConsequenceTreeLevel3": null,
+        "HeightLimitation": null,
+        "WidthLimitation": null,
+        "HindranceStatus": "Gevalideerd",
+        "HindranceGipodId": 18073367,
+        "HindranceOwner": "Stad Herk-de-Stad",
+        "HindranceDescription": "Wekelijkse markt van 13:45 tot 17:30.\nHet marktplein is afgesloten van 12:00 tot 18:30.\nDe Diestsestraat is afgesloten van 12:45 tot 18:30.",
+        "HindranceUri": "https://gipod.api.vlaanderen.be/api/v1/mobility-hindrances/18073367",
+        "HindranceCreatedOn": "2025-04-16T15:00:04.521Z",
+        "HindranceLastModifiedOn": "2025-04-16T15:00:04.521Z",
+        "HindranceEnd": "2026-11-25T18:00:00Z",
+        "HindranceStart": "2026-11-25T07:00:00Z"
+      },
+      "bbox": [5.16392628, 50.94046189, 5.16608816, 50.94084552]
+    },
+    {
+      "type": "Feature",
+      "id": "HINDERGEVOLG.4981fd46-9536-415b-bd30-e53c0cedd799-2b6ef90e-45ed-4396-893f-9b404f758409-2604270800",
+      "geometry": {
+        "type": "MultiPolygon",
+        "coordinates": [
+          [
+            [
+              [5.37292597, 51.03009864],
+              [5.37341955, 51.0301864],
+              [5.37368774, 51.03028758],
+              [5.37374135, 51.03030115],
+              [5.37366634, 51.03044616],
+              [5.37324792, 51.0304394],
+              [5.37324784, 51.03083414],
+              [5.3740579, 51.03086111],
+              [5.37488403, 51.03096571],
+              [5.37522193, 51.03101298],
+              [5.37512538, 51.03111081],
+              [5.37414913, 51.03101972],
+              [5.37338198, 51.03099275],
+              [5.37256657, 51.03099611],
+              [5.37258263, 51.03083415],
+              [5.37321027, 51.03083078],
+              [5.37319951, 51.03042929],
+              [5.37280794, 51.03036521],
+              [5.37292597, 51.03009864]
+            ]
+          ]
+        ]
+      },
+      "geometry_name": "Geometry",
+      "properties": {
+        "ZoneId": "2b6ef90e-45ed-4396-893f-9b404f758409",
+        "Uri": "https://gipod.api.vlaanderen.be/api/v1/mobility-hindrances/19908888/zones/2b6ef90e-45ed-4396-893f-9b404f758409",
+        "ZoneType": "HinderZone",
+        "SevereHindrance": true,
+        "Consequence": "Geen doorgang voor gemotoriseerd verkeer uitgezonderd hulpdiensten",
+        "ConsequenceTreeLevel0": "Gemotoriseerd verkeer",
+        "ConsequenceTreeLevel1": "Geen doorgang voor gemotoriseerd verkeer uitgezonderd hulpdiensten",
+        "ConsequenceTreeLevel2": null,
+        "ConsequenceTreeLevel3": null,
+        "HeightLimitation": null,
+        "WidthLimitation": null,
+        "HindranceStatus": "Gevalideerd",
+        "HindranceGipodId": 19908888,
+        "HindranceOwner": "Gemeente Houthalen-Helchteren",
+        "HindranceDescription": null,
+        "HindranceUri": "https://gipod.api.vlaanderen.be/api/v1/mobility-hindrances/19908888",
+        "HindranceCreatedOn": "2026-04-17T09:17:01.110Z",
+        "HindranceLastModifiedOn": "2026-04-27T07:49:03.037Z",
+        "HindranceEnd": "2026-12-24T16:00:00Z",
+        "HindranceStart": "2026-04-27T08:00:00Z"
+      },
+      "bbox": [5.37256657, 51.03009864, 5.37522193, 51.03111081]
+    },
+    {
+      "type": "Feature",
+      "id": "HINDERGEVOLG.23c9463a-c199-4db3-a8ce-40a088066cb3-0361d142-850f-46e8-9688-152a5760590d-2611030600",
+      "geometry": {
+        "type": "MultiPolygon",
+        "coordinates": [
+          [
+            [
+              [4.57890714, 51.12683999],
+              [4.57893986, 51.12693665],
+              [4.57890488, 51.12694138],
+              [4.57888852, 51.12689305],
+              [4.57887216, 51.12684472],
+              [4.57890714, 51.12683999]
+            ]
+          ],
+          [
+            [
+              [4.57862971, 51.1266777],
+              [4.57864847, 51.12671811],
+              [4.57876656, 51.12674172],
+              [4.57893546, 51.12672147],
+              [4.57895154, 51.12683595],
+              [4.57886043, 51.12684106],
+              [4.57872085, 51.12677371],
+              [4.57856529, 51.12674001],
+              [4.57844193, 51.12669124],
+              [4.57862971, 51.1266777]
+            ]
+          ]
+        ]
+      },
+      "geometry_name": "Geometry",
+      "properties": {
+        "ZoneId": "0361d142-850f-46e8-9688-152a5760590d",
+        "Uri": "https://gipod.api.vlaanderen.be/api/v1/mobility-hindrances/20927291/zones/0361d142-850f-46e8-9688-152a5760590d",
+        "ZoneType": "HinderZone",
+        "SevereHindrance": true,
+        "Consequence": "Geen doorgang voor gemotoriseerd verkeer uitgezonderd plaatselijk verkeer",
+        "ConsequenceTreeLevel0": "Gemotoriseerd verkeer",
+        "ConsequenceTreeLevel1": "Geen doorgang voor gemotoriseerd verkeer uitgezonderd plaatselijk verkeer",
+        "ConsequenceTreeLevel2": null,
+        "ConsequenceTreeLevel3": null,
+        "HeightLimitation": null,
+        "WidthLimitation": null,
+        "HindranceStatus": "Gevalideerd",
+        "HindranceGipodId": 20927291,
+        "HindranceOwner": "Stad Lier",
+        "HindranceDescription": null,
+        "HindranceUri": "https://gipod.api.vlaanderen.be/api/v1/mobility-hindrances/20927291",
+        "HindranceCreatedOn": "2026-10-29T14:37:40.080Z",
+        "HindranceLastModifiedOn": "2026-10-29T14:54:59.414Z",
+        "HindranceEnd": "2026-12-18T17:00:00Z",
+        "HindranceStart": "2026-11-03T06:00:00Z"
+      },
+      "bbox": [4.57844193, 51.1266777, 4.57895154, 51.12694138]
+    },
+    {
+      "type": "Feature",
+      "id": "HINDERGEVOLG.23c9463a-c199-4db3-a8ce-40a088066cb3-00fee1f6-8f2b-45aa-979c-1487a54ce72d-2611200600",
+      "geometry": {
+        "type": "MultiPolygon",
+        "coordinates": [
+          [
+            [
+              [4.72536419, 50.89121352],
+              [4.72539329, 50.89122655],
+              [4.72519278, 50.89143761],
+              [4.72514019, 50.89147426],
+              [4.72504262, 50.8915027],
+              [4.72437894, 50.89162472],
+              [4.72436992, 50.89161522],
+              [4.72453272, 50.89158668],
+              [4.7248746, 50.89151921],
+              [4.72513526, 50.89146124],
+              [4.72522116, 50.89137477],
+              [4.72536419, 50.89121352]
+            ]
+          ],
+          [
+            [
+              [4.72555863, 50.89115854],
+              [4.72560427, 50.89116056],
+              [4.72524816, 50.89150567],
+              [4.72522361, 50.89152975],
+              [4.72463529, 50.89165451],
+              [4.72443173, 50.89170772],
+              [4.72434881, 50.89162491],
+              [4.72423472, 50.89157401],
+              [4.72417367, 50.89154552],
+              [4.72419956, 50.89152917],
+              [4.72436983, 50.89162259],
+              [4.72444755, 50.89169383],
+              [4.72451612, 50.89166458],
+              [4.72466282, 50.8916306],
+              [4.72501465, 50.89156292],
+              [4.72519782, 50.89152083],
+              [4.72550438, 50.89120095],
+              [4.72555863, 50.89115854]
+            ]
+          ]
+        ]
+      },
+      "geometry_name": "Geometry",
+      "properties": {
+        "ZoneId": "00fee1f6-8f2b-45aa-979c-1487a54ce72d",
+        "Uri": "https://gipod.api.vlaanderen.be/api/v1/mobility-hindrances/21020917/zones/00fee1f6-8f2b-45aa-979c-1487a54ce72d",
+        "ZoneType": "HinderZone",
+        "SevereHindrance": true,
+        "Consequence": "Geen doorgang voor gemotoriseerd verkeer uitgezonderd plaatselijk verkeer",
+        "ConsequenceTreeLevel0": "Gemotoriseerd verkeer",
+        "ConsequenceTreeLevel1": "Geen doorgang voor gemotoriseerd verkeer uitgezonderd plaatselijk verkeer",
+        "ConsequenceTreeLevel2": null,
+        "ConsequenceTreeLevel3": null,
+        "HeightLimitation": null,
+        "WidthLimitation": null,
+        "HindranceStatus": "Gevalideerd",
+        "HindranceGipodId": 21020917,
+        "HindranceOwner": "Stad Leuven",
+        "HindranceDescription": null,
+        "HindranceUri": "https://gipod.api.vlaanderen.be/api/v1/mobility-hindrances/21020917",
+        "HindranceCreatedOn": "2026-11-19T10:21:35.082Z",
+        "HindranceLastModifiedOn": "2026-11-19T10:42:16.757Z",
+        "HindranceEnd": "2026-12-18T17:00:00Z",
+        "HindranceStart": "2026-11-20T06:00:00Z"
+      },
+      "bbox": [4.72417367, 50.89115854, 4.72560427, 50.89170772]
+    },
+    {
+      "type": "Feature",
+      "id": "HINDERGEVOLG.5e5a1a0b-eaab-4b98-a5c8-6a4664cdb909-2ce4fdb6-6bd1-423d-9a64-1746f210e732-2610310600",
+      "geometry": {
+        "type": "MultiPolygon",
+        "coordinates": [
+          [
+            [
+              [4.64645036, 50.80137564],
+              [4.6464836, 50.8013832],
+              [4.64633956, 50.80163696],
+              [4.64630618, 50.8016294],
+              [4.64645036, 50.80137564]
+            ]
+          ]
+        ]
+      },
+      "geometry_name": "Geometry",
+      "properties": {
+        "ZoneId": "2ce4fdb6-6bd1-423d-9a64-1746f210e732",
+        "Uri": "https://gipod.api.vlaanderen.be/api/v1/mobility-hindrances/20931701/zones/2ce4fdb6-6bd1-423d-9a64-1746f210e732",
+        "ZoneType": "HinderZone",
+        "SevereHindrance": true,
+        "Consequence": "Afgesloten in 1 rijrichting uitgezonderd hulpdiensten",
+        "ConsequenceTreeLevel0": "Gemotoriseerd verkeer",
+        "ConsequenceTreeLevel1": "Afgesloten in 1 rijrichting uitgezonderd hulpdiensten",
+        "ConsequenceTreeLevel2": null,
+        "ConsequenceTreeLevel3": null,
+        "HeightLimitation": null,
+        "WidthLimitation": null,
+        "HindranceStatus": "Gevalideerd",
+        "HindranceGipodId": 20931701,
+        "HindranceOwner": "Gemeente Oud-Heverlee",
+        "HindranceDescription": "Niet nodig op zon- en feestdagen (zoals op 27/9/2026)",
+        "HindranceUri": "https://gipod.api.vlaanderen.be/api/v1/mobility-hindrances/20931701",
+        "HindranceCreatedOn": "2026-10-30T11:53:36.541Z",
+        "HindranceLastModifiedOn": "2026-10-30T11:53:36.542Z",
+        "HindranceEnd": "2026-12-31T17:00:00Z",
+        "HindranceStart": "2026-10-31T06:00:00Z"
+      },
+      "bbox": [4.64630618, 50.80137564, 4.6464836, 50.80163696]
+    }
+  ]
+}

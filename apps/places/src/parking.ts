@@ -1,0 +1,232 @@
+import { existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import type { ParkingResponse, ParkingSite } from "@openwebmap/shared";
+
+/**
+ * Live free spaces in car parks.
+ * - Germany: MobiData BW's ParkAPI (Baden-Württemberg and some other cities, Datenlizenz
+ *   Deutschland – Namensnennung 2.0), one paged list, polled every 5 minutes.
+ * - Netherlands: RDW's open parking data (SPDP, CC0): ~550 facilities publish live
+ *   counts, each at its own URL. Their locations are loaded once a day; the counts only
+ *   for the area someone looks at, at most every 5 minutes per facility.
+ */
+
+const MOBIDATA = "https://api.mobidata-bw.de/park-api/api/public/v3/parking-sites";
+const RDW = "https://npropendata.rdw.nl/parkingdata/v2/";
+const LIVE_TTL_MS = 5 * 60_000;
+const PARALLEL = 4;
+/** Facilities whose live count one request may fetch (a city view has a few dozen). */
+const MAX_LIVE_PER_REQUEST = 40;
+
+interface MobiDataSite {
+  id: number;
+  name?: string;
+  lat?: number;
+  lon?: number;
+  capacity?: number;
+  has_realtime_data?: boolean;
+  realtime_free_capacity?: number;
+  realtime_data_updated_at?: string;
+  realtime_opening_status?: string;
+  public_url?: string;
+  purpose?: string;
+}
+
+export function parseMobiData(items: MobiDataSite[]): ParkingSite[] {
+  const out: ParkingSite[] = [];
+  for (const s of items) {
+    if (!s.has_realtime_data || s.lat === undefined || s.lon === undefined) continue;
+    if (s.purpose && s.purpose !== "CAR") continue;
+    const site: ParkingSite = {
+      id: `mobidata-bw:${s.id}`,
+      name: s.name?.trim() || "Parking",
+      lngLat: [s.lon, s.lat],
+      source: "mobidata-bw",
+    };
+    if (s.capacity !== undefined) site.capacity = s.capacity;
+    if (s.realtime_free_capacity !== undefined) site.free = s.realtime_free_capacity;
+    if (s.realtime_data_updated_at) site.updated = s.realtime_data_updated_at;
+    if (s.realtime_opening_status === "CLOSED") site.open = false;
+    if (s.public_url?.startsWith("https://")) site.url = s.public_url;
+    out.push(site);
+  }
+  return out;
+}
+
+interface RdwStatic {
+  parkingFacilityInformation?: {
+    name?: string;
+    accessPoints?: Array<{
+      isVehicleEntrance?: boolean;
+      accessPointLocation?: Array<{ latitude?: number; longitude?: number }>;
+    }>;
+    specifications?: Array<{ capacity?: number; chargingPointCapacity?: number }>;
+  };
+}
+
+/** A facility's place: its first vehicle entrance (or any access point). */
+export function parseRdwStatic(
+  id: string,
+  json: RdwStatic,
+): (ParkingSite & { live: string }) | undefined {
+  const info = json.parkingFacilityInformation;
+  const points = info?.accessPoints ?? [];
+  const entrance = points.find((p) => p.isVehicleEntrance) ?? points[0];
+  const at = entrance?.accessPointLocation?.[0];
+  if (at?.latitude === undefined || at.longitude === undefined) return undefined;
+  const site: ParkingSite & { live: string } = {
+    id: `rdw:${id}`,
+    name: info?.name?.trim() || "Parking",
+    lngLat: [at.longitude, at.latitude],
+    source: "rdw",
+    live: `${RDW}dynamic/${id}`,
+  };
+  const capacity = info?.specifications?.find((s) => s.capacity)?.capacity;
+  if (capacity) site.capacity = capacity;
+  return site;
+}
+
+interface RdwDynamic {
+  parkingFacilityDynamicInformation?: {
+    facilityActualStatus?: {
+      open?: boolean;
+      full?: boolean;
+      parkingCapacity?: number;
+      vacantSpaces?: number;
+      lastUpdated?: number;
+    };
+  };
+}
+
+export function applyRdwDynamic(site: ParkingSite, json: RdwDynamic): ParkingSite {
+  const status = json.parkingFacilityDynamicInformation?.facilityActualStatus;
+  if (!status) return site;
+  const next: ParkingSite = { ...site };
+  if (status.parkingCapacity) next.capacity = status.parkingCapacity;
+  if (status.vacantSpaces !== undefined) next.free = Math.max(0, status.vacantSpaces);
+  if (status.open !== undefined) next.open = status.open;
+  if (status.full) next.full = true;
+  if (status.lastUpdated) next.updated = new Date(status.lastUpdated * 1000).toISOString();
+  return next;
+}
+
+export class ParkingStore {
+  private de: ParkingSite[] = [];
+  private nl: Array<ParkingSite & { live: string }> = [];
+  private readonly live = new Map<string, { at: number; site: ParkingSite }>();
+  private readonly userAgent: string;
+  private readonly fetchImpl: typeof fetch;
+  private readonly cacheDir: string | undefined;
+
+  constructor(userAgent: string, fetchImpl: typeof fetch = fetch, cacheDir?: string) {
+    this.userAgent = userAgent;
+    this.fetchImpl = fetchImpl;
+    this.cacheDir = cacheDir;
+  }
+
+  private async json<T>(url: string, timeoutMs = 20_000): Promise<T> {
+    const res = await this.fetchImpl(url, {
+      headers: { "user-agent": this.userAgent, accept: "application/json" },
+      signal: AbortSignal.timeout(timeoutMs),
+    });
+    if (!res.ok) throw new Error(`${url}: HTTP ${res.status}`);
+    return (await res.json()) as T;
+  }
+
+  async refreshGermany(): Promise<void> {
+    const all: MobiDataSite[] = [];
+    let start: number | undefined;
+    for (let page = 0; page < 30; page++) {
+      const url = `${MOBIDATA}?purpose=CAR&limit=1000${start !== undefined ? `&start=${start}` : ""}`;
+      const data: { items?: MobiDataSite[]; next_id?: number } = await this.json(url);
+      all.push(...(data.items ?? []));
+      // next_path is relative to the API's root, not to /park-api: page by next_id
+      if (data.next_id === undefined || data.next_id === null || !data.items?.length) break;
+      start = data.next_id;
+    }
+    this.de = parseMobiData(all);
+  }
+
+  /** Locations of the Dutch facilities with live counts (index + one static file each). */
+  async refreshNetherlands(): Promise<void> {
+    const index: {
+      ParkingFacilities?: Array<{
+        identifier: string;
+        dynamicDataUrl?: string;
+        staticDataUrl: string;
+      }>;
+    } = await this.json(RDW, 60_000);
+    const live = (index.ParkingFacilities ?? []).filter((f) => f.dynamicDataUrl);
+    const sites: Array<ParkingSite & { live: string }> = [];
+    let next = 0;
+    const worker = async () => {
+      while (next < live.length) {
+        const f = live[next++];
+        if (!f) break;
+        const site = await this.json<RdwStatic>(f.staticDataUrl)
+          .then((s) => parseRdwStatic(f.identifier, s))
+          .catch(() => undefined);
+        if (site) sites.push(site);
+      }
+    };
+    await Promise.all(Array.from({ length: PARALLEL }, worker));
+    if (!sites.length) throw new Error("rdw: no facilities");
+    this.nl = sites;
+    if (this.cacheDir) {
+      const file = join(this.cacheDir, "parking-rdw.json");
+      writeFileSync(`${file}.part`, JSON.stringify(sites));
+      renameSync(`${file}.part`, file);
+    }
+  }
+
+  async inBbox(w: number, s: number, e: number, n: number): Promise<ParkingResponse> {
+    const inside = (p: ParkingSite) =>
+      p.lngLat[0] >= w && p.lngLat[0] <= e && p.lngLat[1] >= s && p.lngLat[1] <= n;
+    const nl = this.nl.filter(inside).slice(0, MAX_LIVE_PER_REQUEST);
+    let next = 0;
+    const current: ParkingSite[] = [];
+    const worker = async () => {
+      while (next < nl.length) {
+        const f = nl[next++];
+        if (!f) break;
+        const hit = this.live.get(f.id);
+        if (hit && Date.now() - hit.at < LIVE_TTL_MS) {
+          current.push(hit.site);
+          continue;
+        }
+        const { live: _live, ...site } = f;
+        const updated = await this.json<RdwDynamic>(f.live, 10_000)
+          .then((d) => applyRdwDynamic(site, d))
+          .catch(() => hit?.site ?? site);
+        this.live.set(f.id, { at: Date.now(), site: updated });
+        current.push(updated);
+      }
+    };
+    await Promise.all(Array.from({ length: PARALLEL }, worker));
+    return { sites: [...this.de.filter(inside), ...current] };
+  }
+
+  start(log: (msg: string) => void): void {
+    if (this.cacheDir) {
+      const file = join(this.cacheDir, "parking-rdw.json");
+      if (existsSync(file))
+        try {
+          this.nl = JSON.parse(readFileSync(file, "utf8")) as typeof this.nl;
+        } catch {
+          // a broken cache is refetched below
+        }
+    }
+    const de = () =>
+      this.refreshGermany()
+        .then(() => log(`parking mobidata-bw: ${this.de.length} car parks with live counts`))
+        .catch((err: unknown) => log(`parking mobidata-bw failed: ${String(err)}`));
+    const nl = () =>
+      this.refreshNetherlands()
+        .then(() => log(`parking rdw: ${this.nl.length} facilities with live counts`))
+        .catch((err: unknown) => log(`parking rdw failed: ${String(err)}`));
+    void de();
+    void nl();
+    setInterval(de, 5 * 60_000).unref();
+    setInterval(nl, 24 * 3600_000).unref();
+  }
+}

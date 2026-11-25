@@ -31,6 +31,10 @@ export interface RouteOptions {
   avoidPlanned: boolean;
   /** Public transport: shared bikes and scooters for the first/last stretch, or all the way. */
   sharing: boolean;
+  /** Car: range of an electric car on a full battery in km (0 = not electric). */
+  evRangeKm: number;
+  /** Car: drive at most 100 km/h, which saves fuel (or battery) on motorways. */
+  eco: boolean;
 }
 
 export const DEFAULT_ROUTE_OPTIONS: RouteOptions = {
@@ -44,6 +48,8 @@ export const DEFAULT_ROUTE_OPTIONS: RouteOptions = {
   wheelchair: false,
   avoidPlanned: false,
   sharing: false,
+  evRangeKm: 0,
+  eco: false,
 };
 
 /** Exit sign of a maneuver ("Exit 16 · A 3 · Oberhausen / Frankfurt"). */
@@ -344,6 +350,8 @@ export function costingOptions(mode: StreetMode, options: RouteOptions, live: bo
         ? ["freeflow", "constrained", "predicted", "current"]
         : ["freeflow", "constrained", "predicted"],
     };
+    // fuel-saving: Valhalla plans (and times) the trip at no more than 100 km/h
+    if (o.eco && o.vehicle !== "truck") vehicle.top_speed = 100;
     if (o.vehicle === "truck") {
       vehicle.height = clamp(o.truckHeightM, 1.5, 5);
       vehicle.weight = clamp(o.truckWeightT, 2, 60);

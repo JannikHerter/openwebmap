@@ -2,10 +2,11 @@ import type { TrafficEvent } from "@openwebmap/shared";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { RouteZones } from "../lez/RouteZones.tsx";
 import { formatDateTime, formatDistance, formatDuration, formatTime } from "../lib/format.ts";
-import { type MessageKey, t } from "../lib/i18n.ts";
+import { language, type MessageKey, t } from "../lib/i18n.ts";
 import { countryAt, inCountries } from "../lib/region.ts";
 import { useStored } from "../lib/storage.ts";
 import { LiveShare } from "../live/LiveShare.tsx";
+import { withOneLanguage } from "../nav/wording.ts";
 import { PlaceInput } from "../search/PlaceInput.tsx";
 import type { Place } from "../search/photon.ts";
 import { activeTrack, type TransitTime, useAppState, useDispatch } from "../state.tsx";
@@ -20,6 +21,7 @@ import { Icon } from "../ui/Icon.tsx";
 import { samplesAlong, WeatherWarnings } from "../weather/WeatherWarnings.tsx";
 import { AlongRoute } from "./AlongRoute.tsx";
 import { ElevationChart } from "./ElevationChart.tsx";
+import { EnergyLine, EvStops } from "./EvStops.tsx";
 import { maneuverIcon } from "./maneuvers.ts";
 import { RoadBreakdownChart } from "./RoadBreakdown.tsx";
 import { RouteActions } from "./RouteActions.tsx";
@@ -88,6 +90,34 @@ function RouteOptionsForm({ mode, options }: { mode: StreetMode; options: RouteO
               </option>
             ))}
           </select>
+        </label>
+      ) : null}
+      {mode === "auto" && options.vehicle === "car" ? (
+        <label className="select-row">
+          {t("evRange")}
+          <input
+            type="number"
+            inputMode="numeric"
+            min={0}
+            max={1000}
+            step={10}
+            placeholder={t("evRangeNone")}
+            value={options.evRangeKm || ""}
+            onChange={(e) => {
+              const v = Number(e.target.value);
+              set({ evRangeKm: Number.isFinite(v) && v >= 50 ? Math.min(1000, v) : 0 });
+            }}
+          />
+        </label>
+      ) : null}
+      {mode === "auto" && options.vehicle !== "truck" ? (
+        <label>
+          <input
+            type="checkbox"
+            checked={options.eco}
+            onChange={(e) => set({ eco: e.target.checked })}
+          />
+          {t("ecoRoute")}
         </label>
       ) : null}
       {mode === "auto" && options.vehicle === "truck" ? (
@@ -659,6 +689,15 @@ export function DirectionsPanel() {
           </div>
           <RouteActions route={route} waypoints={waypoints.filter((w): w is Place => !!w)} />
           {selectedRoute === 0 ? <TrafficSummary route={route} /> : null}
+          {mode === "auto" && options.vehicle !== "truck" ? (
+            <EnergyLine
+              route={route}
+              electric={options.vehicle === "car" && options.evRangeKm > 0}
+            />
+          ) : null}
+          {mode === "auto" && options.vehicle === "car" && options.evRangeKm > 0 ? (
+            <EvStops route={route} rangeKm={options.evRangeKm} />
+          ) : null}
           {mode === "pedestrian" && options.wheelchair && hasSteps(route) ? (
             <p className="status error">{t("wheelchairSteps")}</p>
           ) : null}
@@ -711,7 +750,7 @@ export function DirectionsPanel() {
               <li key={`${m.beginShapeIndex}-${m.endShapeIndex}-${m.type}`}>
                 <Icon name={maneuverIcon(m.type)} />
                 <div>
-                  <div>{m.instruction}</div>
+                  <div>{withOneLanguage(m.instruction, m.streetNames, language)}</div>
                   {m.sign?.exitNumber || m.sign?.branch.length ? (
                     <div className="maneuver-sign">
                       {m.sign.exitNumber ? (

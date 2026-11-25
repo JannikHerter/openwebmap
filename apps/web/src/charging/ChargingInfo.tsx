@@ -17,6 +17,7 @@ const PLUGS: Record<PlugType, MessageKey> = {
 const SOURCES: Record<ChargeLocation["source"], string> = {
   ndw: "NDW (DOT-NL)",
   chargy: "Chargy",
+  bnetza: "Bundesnetzagentur (CC BY 4.0)",
 };
 
 export function isChargingStation(place: Place): boolean {
@@ -47,10 +48,12 @@ export function ChargingInfo({ place }: { place: Place }) {
   }, [place.lngLat]);
 
   if (!loc) return null;
+  // the German register has plugs and power, no live state
+  const live = loc.connectors.some((c) => c.available !== undefined);
   return (
-    <section className="charging-info" aria-label={t("chargingLive")}>
+    <section className="charging-info" aria-label={live ? t("chargingLive") : t("chargingPoints")}>
       <h3>
-        <Icon name="charging" size={16} /> {t("chargingLive")}
+        <Icon name="charging" size={16} /> {live ? t("chargingLive") : t("chargingPoints")}
       </h3>
       <ul>
         {loc.connectors.map((c) => (

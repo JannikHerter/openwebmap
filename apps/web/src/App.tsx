@@ -1,9 +1,9 @@
-import { useEffect, useRef, useState } from "react";
-import { DirectionsPanel } from "./directions/DirectionsPanel.tsx";
+import { Suspense, useEffect, useRef, useState } from "react";
 import { RouteController } from "./directions/RouteController.tsx";
 import { RouteLayer } from "./directions/RouteLayer.tsx";
 import { distanceM, type LngLat } from "./lib/geo.ts";
 import { t } from "./lib/i18n.ts";
+import { lazyNamed } from "./lib/lazy.ts";
 import { useStored } from "./lib/storage.ts";
 import {
   type HistorySnapshot,
@@ -18,17 +18,12 @@ import { MapInteractions } from "./map/MapInteractions.tsx";
 import { MapView } from "./map/MapView.tsx";
 import { Markers } from "./map/Markers.tsx";
 import { RoutePopups } from "./map/RoutePopups.tsx";
-import { MeasureTool } from "./measure/MeasureTool.tsx";
-import { Navigation } from "./nav/Navigation.tsx";
 import { OfflineNotice } from "./offline/OfflineMaps.tsx";
-import { PlaceCard } from "./place/PlaceCard.tsx";
-import { ReachPanel } from "./reach/ReachPanel.tsx";
 import { PlaceInput } from "./search/PlaceInput.tsx";
 import type { Place } from "./search/photon.ts";
 import { type AppState, initialState, useAppState, useDispatch } from "./state.tsx";
 import { StreetPhotosLayer } from "./street/StreetPhotosLayer.tsx";
 import { TrafficLayer } from "./traffic/TrafficLayer.tsx";
-import { TrafficPanel } from "./traffic/TrafficPanel.tsx";
 import { TransitLayer } from "./transit/TransitLayer.tsx";
 import { CategoryChips } from "./ui/CategoryChips.tsx";
 import { CategoryPanel, nearbyTitle } from "./ui/CategoryPanel.tsx";
@@ -36,10 +31,22 @@ import { HomePanel } from "./ui/HomePanel.tsx";
 import { Icon } from "./ui/Icon.tsx";
 import { ImageryCredit } from "./ui/LayersPanel.tsx";
 import { MapControls } from "./ui/MapControls.tsx";
-import { ReportDialog } from "./ui/ReportDialog.tsx";
-import { SettingsPanel } from "./ui/SettingsPanel.tsx";
 import { TransferImport } from "./ui/TransferImport.tsx";
 import { RadarLayer } from "./weather/RadarLayer.tsx";
+
+// Views a visit may never open load on first use (their own files; the service worker keeps
+// them for offline use). The home panel, search and map stay in the main bundle.
+const DirectionsPanel = lazyNamed(
+  () => import("./directions/DirectionsPanel.tsx"),
+  "DirectionsPanel",
+);
+const PlaceCard = lazyNamed(() => import("./place/PlaceCard.tsx"), "PlaceCard");
+const ReachPanel = lazyNamed(() => import("./reach/ReachPanel.tsx"), "ReachPanel");
+const TrafficPanel = lazyNamed(() => import("./traffic/TrafficPanel.tsx"), "TrafficPanel");
+const SettingsPanel = lazyNamed(() => import("./ui/SettingsPanel.tsx"), "SettingsPanel");
+const MeasureTool = lazyNamed(() => import("./measure/MeasureTool.tsx"), "MeasureTool");
+const ReportDialog = lazyNamed(() => import("./ui/ReportDialog.tsx"), "ReportDialog");
+const Navigation = lazyNamed(() => import("./nav/Navigation.tsx"), "Navigation");
 
 /**
  * Keeps URL and browser history in sync with the app state: a new history entry per
@@ -269,7 +276,9 @@ function Panel() {
           />
         </header>
         <div className="panel-body">
-          <DirectionsPanel />
+          <Suspense fallback={null}>
+            <DirectionsPanel />
+          </Suspense>
         </div>
       </aside>
     );
@@ -303,7 +312,9 @@ function Panel() {
         aria-expanded={expanded}
         onClick={() => setExpanded((e) => !e)}
       />
-      <div className="panel-body">{body}</div>
+      <div className="panel-body">
+        <Suspense fallback={null}>{body}</Suspense>
+      </div>
     </aside>
   );
 }
@@ -339,8 +350,11 @@ export function App() {
         <Markers />
         <MapInteractions />
         <MapControls />
-        {measure ? <MeasureTool /> : null}
-        {report ? <ReportDialog /> : null}
+        <Suspense fallback={null}>
+          {measure ? <MeasureTool /> : null}
+          {report ? <ReportDialog /> : null}
+          {view === "navigating" ? <Navigation /> : null}
+        </Suspense>
         <ImageryCredit />
         <OfflineNotice />
         <RadarLayer />
@@ -349,7 +363,6 @@ export function App() {
         <RoutePopups />
         <LiveViewer />
         <TransferImport />
-        {view === "navigating" ? <Navigation /> : null}
         {/* inside MapView so panels can use the map (search bias, nearby categories) */}
         <Panel />
         <RouteController />

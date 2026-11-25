@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import {
   AirQualityStore,
@@ -104,5 +106,61 @@ describe("UBA air quality", () => {
     );
     await later.refresh();
     expect(later.at(6.89, 51.01)).toBeUndefined();
+  });
+});
+
+describe("IRCEL-CELINE (Belgium)", () => {
+  const no2 = JSON.parse(
+    readFileSync(join(import.meta.dirname, "fixtures/irceline-no2.json"), "utf8"),
+  );
+  const now = 1795611600000 + 30 * 60_000;
+
+  it("maps values to the five UBA levels", async () => {
+    const { levelOf } = await import("../src/air/irceline.ts");
+    expect(levelOf("NO2", 15)).toBe(0);
+    expect(levelOf("NO2", 40)).toBe(1);
+    expect(levelOf("NO2", 41)).toBe(2);
+    expect(levelOf("O3", 250)).toBe(4);
+    expect(levelOf("PM2.5", 22)).toBe(2);
+    expect(levelOf("XX", 1)).toBeUndefined();
+  });
+
+  it("keeps the latest value per station and the worst level as the index", async () => {
+    const { IrcelStore } = await import("../src/air/irceline.ts");
+    const pm10 = [
+      {
+        ...no2[0],
+        lastValue: { timestamp: 1795611600000, value: 60 },
+      },
+    ];
+    const store = new IrcelStore(
+      "test",
+      async (url) =>
+        url.includes("phenomenon=8&") ? no2 : url.includes("phenomenon=5&") ? pm10 : [],
+      () => now,
+    );
+    await store.refresh();
+    const mechelen = store.at(4.4833, 51.0204);
+    expect(mechelen).toMatchObject({
+      station: "Mechelen (Hendrik Speecqvest)",
+      source: "IRCEL-CELINE",
+      license: "CC BY 4.0",
+      // NO2 24 → good (1), PM10 60 → poor (3)
+      index: 3,
+    });
+    expect(mechelen?.components.map((c) => c.code).sort()).toEqual(["NO2", "PM10"]);
+    // nothing within 15 km of Ostend
+    expect(store.at(2.92, 51.23)).toBeUndefined();
+  });
+
+  it("drops readings older than four hours", async () => {
+    const { IrcelStore } = await import("../src/air/irceline.ts");
+    const store = new IrcelStore(
+      "test",
+      async () => no2,
+      () => now + 5 * 3600_000,
+    );
+    await store.refresh();
+    expect(store.at(4.4833, 51.0204)).toBeUndefined();
   });
 });

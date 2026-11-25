@@ -43,8 +43,9 @@ export function samplesAlong(shape: LngLat[], n = 60): LngLat[] {
 }
 
 /**
- * Official weather warnings (Germany: Deutscher Wetterdienst) at a place or along a route.
- * DWD's own texts are German; they are shown in the German UI, the others get the type only.
+ * Official weather warnings at a place or along a route, from Germany (Deutscher Wetterdienst)
+ * and the Netherlands (KNMI). The publisher's texts are shown when they are in the UI
+ * language (DWD: German; KNMI: Dutch and English); otherwise only the translated type.
  */
 export function WeatherWarnings({ points }: { points: LngLat[] }) {
   const [warnings, setWarnings] = useState<WeatherWarning[]>([]);
@@ -78,16 +79,23 @@ export function WeatherWarnings({ points }: { points: LngLat[] }) {
               ) : null}
             </span>
           </summary>
-          {language === "de" ? (
-            <>
-              <p>{w.headline}</p>
-              {w.description ? <p>{w.description}</p> : null}
-              {w.instruction ? <p className="muted">{w.instruction}</p> : null}
-            </>
-          ) : null}
-          <p className="muted small">{t("wxSource")}</p>
+          <WarningText warning={w} />
+          <p className="muted small">{t(w.source === "knmi" ? "wxSourceKnmi" : "wxSource")}</p>
         </details>
       ))}
     </section>
+  );
+}
+
+function WarningText({ warning: w }: { warning: WeatherWarning }) {
+  const own = (w.lang ?? "de") === language;
+  const text = own ? w : w.translations?.[language];
+  if (!text?.headline) return null;
+  return (
+    <>
+      <p>{text.headline}</p>
+      {text.description ? <p>{text.description}</p> : null}
+      {own && w.instruction ? <p className="muted">{w.instruction}</p> : null}
+    </>
   );
 }
