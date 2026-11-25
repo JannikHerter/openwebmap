@@ -204,13 +204,16 @@ traffic on German city streets until we have probe data (roadmap "Later").
 9. ✅ **Report a problem** as an OSM note (ADR 0006).
 10. ✅ **Offline region** download (basemap tiles, labels, icons).
 
-Parking occupancy, DB elevator status, fuel prices, Mangrove reviews and hiking/cycling
-route layers come after these.
+Since shipped as well: ✅ reading open reviews (Mangrove) on place cards, ✅ Wikivoyage
+guides, ✅ air quality (UBA), ✅ trip tools (round trips, meeting point, GPX). Still to come:
+parking occupancy, DB elevator status, fuel prices, writing reviews in the app and
+hiking/cycling route layers.
 
 ### 3. Later / native
 
 CarPlay/Android Auto via Ferrostar, track recording, on-device timeline, watch support,
-encrypted location sharing, user incident reports.
+user incident reports. (✅ End-to-end encrypted live location sharing shipped in the web app,
+ADR 0009.)
 
 ## Registrations the project owner would need
 

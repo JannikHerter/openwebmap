@@ -208,7 +208,8 @@ export function urlFromState(state: AppState): string {
     params.set("mode", state.mode);
     for (const [k, v] of routeOptionParams(state.options, state.mode)) params.set(k, v);
     if (state.mode === "transit" || state.mode === "auto") {
-      const { time, arriveBy } = state.transitTime;
+      // while a planned trip is driven now, the link stays the planned trip
+      const { time, arriveBy } = state.plannedTransitTime ?? state.transitTime;
       if (time !== undefined) params.set("at", new Date(time).toISOString());
       if (arriveBy) params.set("arrive", "1");
     }
@@ -238,7 +239,7 @@ export function snapshotOf(state: AppState): HistorySnapshot {
     mode: state.mode,
     options: state.options,
     reachMinutes: state.reachMinutes,
-    transitTime: state.transitTime,
+    transitTime: state.plannedTransitTime ?? state.transitTime,
   };
   if (state.place) snap.place = state.place;
   if (state.categories.length) snap.categories = state.categories;

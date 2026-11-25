@@ -304,7 +304,12 @@ export function App() {
       <button
         type="button"
         className="skip-link"
-        onClick={() => document.querySelector<HTMLInputElement>(".search-bar input")?.focus()}
+        // the search box, or in views without one (directions) the panel's first field
+        onClick={() =>
+          document
+            .querySelector<HTMLInputElement>(".search-bar input, .panel input, .panel select")
+            ?.focus()
+        }
       >
         {t("skipToSearch")}
       </button>

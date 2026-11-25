@@ -22,7 +22,9 @@
 	# visitors' browsers. (Server-side scraping is limited by rate limiting, see hosting.md.)
 	header {
 		X-Content-Type-Options nosniff
-		Referrer-Policy strict-origin-when-cross-origin
+		# No referrer at all, not even to ourselves: the page address can carry a live-share id
+		# (?live=) that API requests must not tie to the area they ask about.
+		Referrer-Policy no-referrer
 		# The browser enforces what the app promises: no third-party requests at all, and no
 		# embedding (e.g. to trick someone into "Start sharing"). Blob workers: maplibre-contour.
 		Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self'; worker-src 'self' blob:; frame-ancestors 'none'; base-uri 'self'; form-action 'self'; object-src 'none'"

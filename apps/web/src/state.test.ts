@@ -85,3 +85,18 @@ describe("routes and their extras", () => {
     expect(reducer(picked, { type: "routesEnriched", routes: [route("r0", 999)] })).toBe(picked);
   });
 });
+
+describe("driving a trip planned for later", () => {
+  it("navigates with today's traffic and returns to the planned time afterwards", () => {
+    const later = { arriveBy: false, time: Date.parse("2026-12-01T07:00:00Z") };
+    const planned = {
+      ...initialState,
+      view: "directions" as const,
+      transitTime: later,
+      routes: [{ id: "r0", timeS: 600 } as never],
+    };
+    const driving = reducer(planned, { type: "startNavigation" });
+    expect(driving.transitTime.time).toBeUndefined();
+    expect(reducer(driving, { type: "stopNavigation" }).transitTime).toEqual(later);
+  });
+});

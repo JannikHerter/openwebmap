@@ -68,6 +68,8 @@ export interface AppState {
    * live position; URL, history and "end navigation" use this so the planned trip survives.
    */
   plannedWaypoints?: Array<Place | null>;
+  /** A trip planned for later that is being driven now: its time, to return to afterwards. */
+  plannedTransitTime?: TransitTime;
   trafficVisible: boolean;
   /** "Reachable within" view: travel time in minutes (around `place`, by `mode`). */
   reachMinutes: number;
@@ -391,17 +393,30 @@ export function reducer(state: AppState, action: Action): AppState {
         return rest;
       }
       return { ...state, picking: action.index };
-    case "startNavigation":
-      return state.routes.length
-        ? { ...state, view: "navigating", plannedWaypoints: state.waypoints }
-        : state;
+    case "startNavigation": {
+      if (!state.routes.length) return state;
+      const navigating = {
+        ...state,
+        view: "navigating" as const,
+        plannedWaypoints: state.waypoints,
+      };
+      // Driving now: the route (and every reroute) must use today's traffic and closures, not
+      // those of the time the trip was planned for. The new route replaces it when it's there.
+      if (state.transitTime.time === undefined) return navigating;
+      return {
+        ...navigating,
+        plannedTransitTime: state.transitTime,
+        transitTime: { arriveBy: false },
+      };
+    }
     case "stopNavigation": {
-      const { plannedWaypoints, ...rest } = state;
+      const { plannedWaypoints, plannedTransitTime, ...rest } = state;
       // back to the trip as planned (a reroute replaced the start with the live position)
       const rerouted = plannedWaypoints && plannedWaypoints !== state.waypoints;
-      return rerouted
-        ? { ...clearRoutes(rest), view: "directions", waypoints: plannedWaypoints }
-        : { ...rest, view: "directions" };
+      const back = rerouted
+        ? { ...clearRoutes(rest), view: "directions" as const, waypoints: plannedWaypoints }
+        : { ...rest, view: "directions" as const };
+      return plannedTransitTime ? { ...back, transitTime: plannedTransitTime } : back;
     }
     case "setTrafficVisible":
       return { ...state, trafficVisible: action.visible };

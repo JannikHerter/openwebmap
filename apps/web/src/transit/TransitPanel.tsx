@@ -382,13 +382,12 @@ function usePaging() {
 }
 
 export function TransitResults() {
-  const { itineraries, selectedRoute, waypoints } = useAppState();
+  const { itineraries, selectedRoute } = useAppState();
   const dispatch = useDispatch();
   const { busy, load, cursors } = usePaging();
   const selected = itineraries[selectedRoute];
   return (
     <div className="transit-results">
-      {waypoints.length > 2 ? <p className="hint">{t("transitNoStops")}</p> : null}
       {itineraries.length ? (
         <>
           {cursors?.earlier ? (

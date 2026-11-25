@@ -40,5 +40,6 @@ the most sensitive data the app handles.
   token (also across a reload) and retries; it shows "Stopping…" meanwhile. GPS is off at once.
 - The viewer's map follows the shared position, so the map **tiles** it loads show roughly
   where that is, to whoever serves the tiles (the CDN in production, the gateway locally), as
-  any map view shows what is looked at. Overlays that query our APIs by area (live traffic)
-  stay off while a share is being watched, so the API server doesn't get the area that way.
+  any map view shows what is looked at. Requests to our APIs that name the area in view (live
+  traffic, the aerial-photo credit, the search bias) are not made while a share is being
+  watched, and pages send no referrer, so no API request carries the share id either.

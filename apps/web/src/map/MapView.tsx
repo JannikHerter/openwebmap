@@ -13,7 +13,13 @@ import { readMapLayers, useMapLayers } from "./layers.ts";
 import { pmtilesProtocol } from "./pmtiles.ts";
 import { isLite, litePixelRatio, readMapDetail, useMapDetail } from "./renderer.ts";
 import { retryBusyImagery } from "./retryImagery.ts";
-import { BUILDINGS_3D_LAYER, buildStyle, carryOverOverlays, type StyleOptions } from "./style.ts";
+import {
+  BASEMAP_SOURCE,
+  BUILDINGS_3D_LAYER,
+  buildStyle,
+  carryOverOverlays,
+  type StyleOptions,
+} from "./style.ts";
 
 /** Tilted = 3D: extruded buildings are only drawn when the map is pitched. */
 export const TILT_3D = 10;
@@ -199,6 +205,7 @@ export function MapView({ children }: { children?: ReactNode }) {
   const container = useRef<HTMLDivElement>(null);
   const [map, setMap] = useState<MapLibreMap | null>(null);
   const [failed, setFailed] = useState(false);
+  const [tilesFailed, setTilesFailed] = useState(false);
 
   useEffect(() => {
     if (!container.current) return;
@@ -226,6 +233,13 @@ export function MapView({ children }: { children?: ReactNode }) {
         // keeps "#map=zoom/lat/lon" in the URL so links and reloads keep the view
         hash: "map",
         attributionControl: { compact: true },
+        // MapLibre's own labels (screen readers read them) in the UI language
+        locale: {
+          "AttributionControl.ToggleAttribution": t("toggleAttribution"),
+          "Map.Title": t("map"),
+          "Marker.Title": t("mapMarker"),
+          "Popup.Close": t("close"),
+        },
         maxPitch: 70,
         dragRotate: true,
         // We only have tiles for this region: don't let the view leave it (zooming out beyond
@@ -238,6 +252,16 @@ export function MapView({ children }: { children?: ReactNode }) {
       return;
     }
     currentInstance = instance;
+    // the basemap not loading (server down, offline without a saved area) shouldn't look like
+    // a blank map
+    const onError = (e: maplibregl.ErrorEvent & { sourceId?: string }) => {
+      if (e.sourceId === BASEMAP_SOURCE) setTilesFailed(true);
+    };
+    const onData = (e: maplibregl.MapSourceDataEvent) => {
+      if (e.sourceId === BASEMAP_SOURCE && e.isSourceLoaded) setTilesFailed(false);
+    };
+    instance.on("error", onError);
+    instance.on("sourcedata", onData);
     instance.addControl(new maplibregl.ScaleControl({ unit: "metric" }), "bottom-left");
     // not "load": that waits for every tile in view, and one slow aerial photo publisher
     // would keep the layer picker, traffic and routes off the map until it answers
@@ -276,6 +300,13 @@ export function MapView({ children }: { children?: ReactNode }) {
       {failed ? (
         <p className="map-failed" role="alert">
           {t("mapUnavailable")}
+        </p>
+      ) : tilesFailed ? (
+        <p className="map-failed" role="alert">
+          {navigator.onLine ? t("tilesUnavailable") : t("tilesOffline")}{" "}
+          <button type="button" className="link-button" onClick={() => window.location.reload()}>
+            {t("tryAgain")}
+          </button>
         </p>
       ) : null}
       {map ? <MapStyle map={map} /> : null}

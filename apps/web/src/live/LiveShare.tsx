@@ -153,6 +153,8 @@ function setViewing(on: boolean) {
   viewing = on;
   for (const l of viewingListeners) l();
 }
+export const isViewingLive = () => viewing;
+
 export function useViewingLive(): boolean {
   return useSyncExternalStore(
     (l) => {
@@ -171,6 +173,7 @@ export function LiveViewer() {
   const [closed, setClosed] = useState(false);
   const marker = useRef<maplibregl.Marker | undefined>(undefined);
   const centred = useRef(false);
+  const [following, setFollowing] = useState(true);
 
   useEffect(() => {
     setViewing(Boolean(opened) && !closed);
@@ -222,11 +225,23 @@ export function LiveViewer() {
         .setLngLat([position.lon, position.lat])
         .addTo(map);
     } else marker.current.setLngLat([position.lon, position.lat]);
+    // follow the shared position until the viewer moves the map themselves
     if (!centred.current) {
       centred.current = true;
       map.easeTo({ center: [position.lon, position.lat], zoom: Math.max(map.getZoom(), 15) });
-    }
-  }, [map, position, closed]);
+    } else if (following) map.easeTo({ center: [position.lon, position.lat], duration: 800 });
+  }, [map, position, closed, following]);
+
+  useEffect(() => {
+    if (!map || closed) return;
+    const stop = (e: { originalEvent?: unknown }) => {
+      if (e.originalEvent) setFollowing(false);
+    };
+    map.on("dragstart", stop);
+    return () => {
+      map.off("dragstart", stop);
+    };
+  }, [map, closed]);
 
   useEffect(
     () => () => {
@@ -250,6 +265,18 @@ export function LiveViewer() {
       <span>
         <strong>{t("liveLocation")}</strong> · {text}
       </span>
+      {!following && position ? (
+        <button
+          type="button"
+          className="link-button"
+          onClick={() => {
+            setFollowing(true);
+            map?.easeTo({ center: [position.lon, position.lat] });
+          }}
+        >
+          {t("recenter")}
+        </button>
+      ) : null}
       <button
         type="button"
         className="icon-button small"

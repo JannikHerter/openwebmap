@@ -3300,3 +3300,8 @@ details.live-share summary {
   color: var(--fg);
   text-align: center;
 }
+
+/* public transport: intermediate stops are left out (directions panel says so) */
+.waypoint.skipped {
+  opacity: 0.45;
+}

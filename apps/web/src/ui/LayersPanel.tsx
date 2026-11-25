@@ -1,6 +1,7 @@
 import type { ImagerySourcesResponse } from "@openwebmap/shared";
 import { useEffect, useRef, useState } from "react";
 import { t } from "../lib/i18n.ts";
+import { useViewingLive } from "../live/LiveShare.tsx";
 import { useMapLayers } from "../map/layers.ts";
 import { useMap } from "../map/MapView.tsx";
 import { useAppState, useDispatch } from "../state.tsx";
@@ -139,9 +140,11 @@ export function ImageryCredit() {
   const [layers] = useMapLayers();
   const [text, setText] = useState<string>();
   const satellite = layers.base === "satellite";
+  // while someone's live location is watched, the view follows them: no area to our APIs
+  const watchingLive = useViewingLive();
 
   useEffect(() => {
-    if (!map || !satellite) return;
+    if (!map || !satellite || watchingLive) return;
     let timer: ReturnType<typeof setTimeout> | undefined;
     let controller: AbortController | undefined;
     const update = () => {
@@ -177,7 +180,7 @@ export function ImageryCredit() {
       controller?.abort();
       map.off("moveend", update);
     };
-  }, [map, satellite]);
+  }, [map, satellite, watchingLive]);
 
   if (!satellite || !text) return null;
   return <div className="imagery-credit">{text}</div>;

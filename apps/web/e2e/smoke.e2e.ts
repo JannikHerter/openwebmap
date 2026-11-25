@@ -273,3 +273,9 @@ test("without WebGL the map says so and search still works", async ({ page }) =>
   await page.getByRole("option").filter({ hasText: "Amsterdam" }).first().click();
   await expect(page.getByRole("article", { name: /Amsterdam/ })).toBeVisible();
 });
+
+test("a failing basemap says so instead of a blank map", async ({ page }) => {
+  await page.route("**/tiles/basemap.pmtiles", (route) => route.fulfill({ status: 503, body: "" }));
+  await page.goto("/#map=12/50.94/6.96");
+  await expect(page.getByRole("alert")).toContainText("The map can't be loaded right now");
+});

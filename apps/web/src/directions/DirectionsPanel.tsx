@@ -3,12 +3,13 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { RouteZones } from "../lez/RouteZones.tsx";
 import { formatDateTime, formatDistance, formatDuration, formatTime } from "../lib/format.ts";
 import { type MessageKey, t } from "../lib/i18n.ts";
-import { inCountries } from "../lib/region.ts";
+import { countryAt, inCountries } from "../lib/region.ts";
 import { useStored } from "../lib/storage.ts";
 import { LiveShare } from "../live/LiveShare.tsx";
 import { PlaceInput } from "../search/PlaceInput.tsx";
 import type { Place } from "../search/photon.ts";
 import { activeTrack, type TransitTime, useAppState, useDispatch } from "../state.tsx";
+import { fetchSources } from "../traffic/api.ts";
 import { eventTitle } from "../traffic/labels.ts";
 import { useRouteIncidents } from "../traffic/useRouteIncidents.ts";
 import { outsideTransitCoverage } from "../transit/coverage.ts";
@@ -206,9 +207,45 @@ const MODES: Array<{
   { mode: "pedestrian", icon: "walk", label: "walk" },
 ];
 
+/** Countries with a working live traffic feed (from the traffic service), loaded once. */
+let coverage: Promise<Set<string>> | undefined;
+function useTrafficCountries(): Set<string> | undefined {
+  const [countries, setCountries] = useState<Set<string>>();
+  useEffect(() => {
+    coverage ??= fetchSources()
+      .then(
+        (r) =>
+          new Set(
+            r.sources
+              .filter((s) => s.lastSuccessAt && !s.lastError)
+              .map((s) => s.country.toLowerCase()),
+          ),
+      )
+      .catch((err) => {
+        coverage = undefined;
+        throw err;
+      });
+    let cancelled = false;
+    coverage.then((c) => !cancelled && setCountries(c)).catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+  return countries;
+}
+
 function TrafficSummary({ route }: { route: Route }) {
+  const covered = useTrafficCountries();
+  const uncovered = useMemo(() => {
+    if (!covered) return false;
+    const step = Math.max(1, Math.floor(route.shape.length / 40));
+    return route.shape.some((p, i) => i % step === 0 && !covered.has(countryAt(p)));
+  }, [covered, route.shape]);
   if (route.baselineTimeS === undefined) return null;
   const delayMin = Math.round((route.timeS - route.baselineTimeS) / 60);
+  // "no delays" only where we'd know: without a feed for part of the route we can't say
+  if (delayMin < 1 && uncovered)
+    return <p className="traffic-summary">{t("trafficPartlyUnknown")}</p>;
   if (delayMin < 1) return <p className="traffic-summary ok">{t("noTrafficDelay")}</p>;
   return (
     <p className={`traffic-summary ${delayMin >= 10 ? "bad" : "warn"}`}>
@@ -426,8 +463,12 @@ export function DirectionsPanel() {
           const isLast = i === waypoints.length - 1;
           const label = isFirst ? t("from") : isLast ? t("to") : t("via");
           return (
-            // biome-ignore lint/suspicious/noArrayIndexKey: waypoints have no identity besides their position
-            <div className="waypoint" key={`${i}-${waypoints.length}`}>
+            <div
+              // public transport goes start → destination: stops in between are left out
+              className={`waypoint${mode === "transit" && i > 0 && i < waypoints.length - 1 ? " skipped" : ""}`}
+              // biome-ignore lint/suspicious/noArrayIndexKey: waypoints have no identity besides their position
+              key={`${i}-${waypoints.length}`}
+            >
               <span
                 className={`waypoint-dot ${isFirst ? "start" : isLast ? "end" : "via"}`}
                 aria-hidden
@@ -495,6 +536,9 @@ export function DirectionsPanel() {
           </button>
         </div>
         {picking !== undefined ? <p className="hint">{t("chooseOnMap")}</p> : null}
+        {mode === "transit" && waypoints.length > 2 ? (
+          <p className="hint">{t("transitNoStops")}</p>
+        ) : null}
       </div>
 
       {/* one wrapping row: closed they take one line, an opened one takes the full width */}

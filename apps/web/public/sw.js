@@ -79,9 +79,29 @@ async function cacheFirst(request) {
   return response;
 }
 
+/**
+ * Areas saved at different times can hold different versions of the archive (it is rebuilt
+ * monthly). Byte ranges of two versions don't fit together, so offline reads stick to one:
+ * the version of the first range served (the header), per archive, until we're online again.
+ */
+const pinnedVersion = new Map();
+
 async function savedRange(request, range) {
   const url = new URL(request.url);
-  const hit = await caches.match(rangeKey(url.origin + url.pathname, range));
+  const archive = url.origin + url.pathname;
+  const key = rangeKey(archive, range);
+  const names = (await caches.keys()).filter((n) => n.startsWith("owm-area-"));
+  let hit;
+  for (const name of names) {
+    const candidate = await (await caches.open(name)).match(key);
+    if (!candidate) continue;
+    const version = candidate.headers.get("etag") ?? "";
+    const pinned = pinnedVersion.get(archive);
+    if (pinned === undefined) pinnedVersion.set(archive, version);
+    else if (pinned !== version) continue;
+    hit = candidate;
+    break;
+  }
   if (!hit) return undefined;
   return new Response(hit.body, {
     status: 206,
@@ -97,7 +117,10 @@ async function tileRange(request, range) {
     if (saved) return saved;
   }
   try {
-    return await fetch(request);
+    const response = await fetch(request);
+    // online again: the next offline session may pick another saved version
+    pinnedVersion.delete(new URL(request.url).origin + new URL(request.url).pathname);
+    return response;
   } catch (error) {
     const saved = await savedRange(request, range);
     if (saved) return saved;

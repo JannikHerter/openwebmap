@@ -1,5 +1,6 @@
 import { type ReactNode, useEffect, useId, useRef, useState } from "react";
 import { t } from "../lib/i18n.ts";
+import { isViewingLive } from "../live/LiveShare.tsx";
 import { currentView } from "../map/MapView.tsx";
 import { kindLabel } from "../place/osmLabels.ts";
 import type { CategoryId } from "../state.tsx";
@@ -68,6 +69,7 @@ export function PlaceInput({
   const [status, setStatus] = useState<"idle" | "loading" | "error">("idle");
   const [focused, setFocused] = useState(false);
   const [active, setActive] = useState(-1);
+  const [locationError, setLocationError] = useState(false);
   const listId = useId();
   const inputRef = useRef<HTMLInputElement>(null);
   /** The query the shown results are for; Enter on older ones would pick the wrong place. */
@@ -93,9 +95,9 @@ export function PlaceInput({
       try {
         // works even before the map style has loaded
         const view = currentView();
+        // the view follows a watched live share: don't tell the search server where that is
         const places = await searchPlaces(query, {
-          near: view.center,
-          zoom: view.zoom,
+          ...(isViewingLive() ? {} : { near: view.center, zoom: view.zoom }),
           signal: controller.signal,
         });
         setResults(places);
@@ -160,9 +162,12 @@ export function PlaceInput({
     }
     if (place.isMyLocation && place.lngLat[0] === 0) {
       try {
+        setLocationError(false);
         onChange(await myLocationPlace());
       } catch {
-        setStatus("error");
+        // denied or no fix: say so next to the field, and stay in it to type a place instead
+        setLocationError(true);
+        inputRef.current?.focus();
       }
       return;
     }
@@ -190,6 +195,7 @@ export function PlaceInput({
           onChange={(e) => {
             setText(e.target.value);
             setActive(-1);
+            setLocationError(false);
             enterPending.current = false;
             if (!e.target.value) onChange(null);
           }}
@@ -229,6 +235,11 @@ export function PlaceInput({
         />
         {trailing}
       </div>
+      {locationError ? (
+        <p className="status error place-input-error" role="alert">
+          {t("locationUnavailable")}
+        </p>
+      ) : null}
       {open ? (
         <div
           className={`place-results${options.length === 0 ? " inline" : ""}`}
