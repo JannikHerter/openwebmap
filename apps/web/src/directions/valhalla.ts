@@ -163,7 +163,10 @@ export class RoutingError extends Error {
 
 function toSign(sign: ValhallaManeuver["sign"]): ManeuverSign | undefined {
   if (!sign) return undefined;
-  const texts = (els?: SignElement[]) => (els ?? []).map((e) => e.text).filter(Boolean);
+  // the same road can be listed twice ("B 75", "B 75"): once is enough
+  const texts = (els?: SignElement[]) => [
+    ...new Set((els ?? []).map((e) => e.text).filter(Boolean)),
+  ];
   const out: ManeuverSign = {
     branch: texts(sign.exit_branch_elements).slice(0, 3),
     toward: texts(sign.exit_toward_elements).slice(0, 3),

@@ -1,4 +1,4 @@
-import type { LngLat } from "../lib/geo.ts";
+import { distanceM, type LngLat } from "../lib/geo.ts";
 import { withTimeout } from "../lib/http.ts";
 import { language } from "../lib/i18n.ts";
 
@@ -99,6 +99,14 @@ const normalize = (s: string) =>
     .normalize("NFKD")
     .replace(/[\u0300-\u036f]/g, "");
 
+/** `q` as whole word(s) in `text` (both normalized): "kolner zoo" has "zoo", "zoobrucke" not. */
+function wholeWord(text: string, q: string): boolean {
+  const boundary = (ch: string | undefined) => ch === undefined || !/[\p{L}\p{N}]/u.test(ch);
+  for (let at = text.indexOf(q); at >= 0; at = text.indexOf(q, at + 1))
+    if (boundary(text[at - 1]) && boundary(text[at + q.length])) return true;
+  return false;
+}
+
 /**
  * Combines location-biased results (what's near the map view) with results of the same query
  * without bias. The bias is strong when zoomed in, so typing "Amsterdam" in Berlin would
@@ -107,15 +115,21 @@ const normalize = (s: string) =>
  * Order: Photon's top unbiased hit if it is a city/state/country (its global ranking knows
  * that "München" means Munich, even when the English name differs), other exact-name
  * cities, then the local results, then one more settlement. Far-away streets never jump
- * ahead of local ones. A well-known place of exactly that name ("Brandenburger Tor": it has
- * a Wikidata entry) comes before the local results, unless a local one is well known too
- * ("Hauptbahnhof" near Solingen: the local one is meant, not Halle's).
+ * ahead of local ones.
+ *
+ * Local results that have the query as a whole word come first ("Kölner Zoo" before
+ * "Zoobrücke"), well-known ones (Wikidata) first among those. A well-known place far away of
+ * exactly that name ("Brandenburger Tor") comes before the local results only when nothing
+ * near the view has that word in its name: near Cologne, "Hauptbahnhof" means Köln
+ * Hauptbahnhof, not Halle's; near Amsterdam "Albert Heijn" means the shop round the corner.
  */
 export function mergeResults(
   biased: Place[],
   global: Place[],
   query: string,
   limit: number,
+  /** The map view: results within `radiusKm` of `center` count as near. */
+  view?: { center: LngLat; radiusKm: number },
 ): Place[] {
   const q = normalize(query.trim());
   const lead = global[0] && MAJOR_KINDS.has(global[0].kind ?? "") ? [global[0]] : [];
@@ -125,15 +139,21 @@ export function mergeResults(
   const others = global
     .filter((p) => SETTLEMENT_KINDS.has(p.kind ?? "") && !exact.includes(p) && !lead.includes(p))
     .slice(0, 1);
-  const wellKnown = (p: Place) =>
-    normalize(p.name) === q && !!p.tags?.wikidata && !p.category?.startsWith("highway=");
-  const landmark = global.find((p) => wellKnown(p) && !lead.includes(p) && !exact.includes(p));
-  // a well-known local namesake: that's what the user means; the far one goes last
-  const local = !landmark
-    ? biased
-    : biased.some(wellKnown)
-      ? [...biased, landmark]
-      : [landmark, ...biased];
+  const isStreet = (p: Place) => p.category?.startsWith("highway=") ?? false;
+  const hasWord = (p: Place) => q.length >= 2 && wholeWord(normalize(p.name), q);
+  const wellKnown = (p: Place) => !!p.tags?.wikidata && !isStreet(p);
+  const near = (p: Place) => !view || distanceM(p.lngLat, view.center) <= view.radiusKm * 1000;
+  // stable: Photon's order within each group
+  const score = (p: Place) => (hasWord(p) ? 2 : 0) + (hasWord(p) && wellKnown(p) ? 1 : 0);
+  const ranked = biased
+    .map((p, i) => ({ p, i, s: score(p) }))
+    .sort((a, b) => b.s - a.s || a.i - b.i)
+    .map(({ p }) => p);
+  const landmark = global.find(
+    (p) => normalize(p.name) === q && wellKnown(p) && !lead.includes(p) && !exact.includes(p),
+  );
+  const localMatch = biased.some((p) => hasWord(p) && !isStreet(p) && near(p));
+  const local = !landmark ? ranked : localMatch ? [...ranked, landmark] : [landmark, ...ranked];
   // dedupe by id and by what the user sees: OSM often has a city as node *and* boundary,
   // and long streets as several ways ("Amsterdamer Straße, 13347 Berlin" twice)
   const seen = new Set<string>();
@@ -212,7 +232,9 @@ export async function searchPlaces(
       return [] as Place[];
     }),
   ]);
-  return mergeResults(near, global, query, limit);
+  // about half the width of the view: what the user is looking at
+  const radiusKm = Math.max(10, 40_000 / 2 ** (opts.zoom ?? 12));
+  return mergeResults(near, global, query, limit, { center: opts.near, radiusKm });
 }
 
 export async function reverseGeocode(

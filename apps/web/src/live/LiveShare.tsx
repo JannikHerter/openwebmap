@@ -12,8 +12,11 @@ import { currentLive, startLive, stopLive, subscribeLive } from "./session.ts";
 const DURATIONS = [15, 60, 240];
 const POLL_MS = 10_000;
 
-/** "Share my live location": an end-to-end encrypted link that ends by itself. */
-export function LiveShare() {
+/**
+ * "Share my live location": an end-to-end encrypted link that ends by itself. `onlyActive`:
+ * just the running share (the home screen), started from Settings or Directions.
+ */
+export function LiveShare({ onlyActive = false }: { onlyActive?: boolean }) {
   const session = useSyncExternalStore(subscribeLive, currentLive);
   const [minutes, setMinutes] = useState(60);
   const [error, setError] = useState(false);
@@ -28,6 +31,7 @@ export function LiveShare() {
   }, [copied]);
 
   if (!("geolocation" in navigator) || !("subtle" in crypto)) return null;
+  if (onlyActive && (!session || session.status === "ended")) return null;
 
   if (!session || session.status === "ended") {
     return (

@@ -120,7 +120,7 @@ export function HomePanel() {
         places={recent.slice(0, 5)}
         onRemove={(p) => setRecent((prev) => prev.filter((s) => s.id !== p.id))}
       />
-      <LiveShare />
+      <LiveShare onlyActive />
     </div>
   );
 }

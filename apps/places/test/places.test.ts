@@ -46,6 +46,32 @@ describe("source parsers (real API responses)", () => {
     expect(p?.author).not.toMatch(/</); // HTML stripped
   });
 
+  it("keeps the asked-for order and drops logos and banners", () => {
+    const page = (title: string, w = 960, h = 640) => ({
+      title,
+      imageinfo: [
+        { thumburl: `https://upload.wikimedia.org/${title}`, thumbwidth: w, thumbheight: h },
+      ],
+    });
+    const photos = parseCommonsImageInfo(
+      {
+        query: {
+          pages: [
+            page("File:A building.jpg"),
+            page("File:Rijksmuseum logo.svg", 960, 113),
+            page("File:Rijksmuseum Amsterdam.jpg"),
+            page("File:Wappen Köln.png", 600, 700),
+          ],
+        },
+      },
+      ["File:Rijksmuseum_Amsterdam.jpg", "File:Rijksmuseum logo.svg", "File:A building.jpg"],
+    );
+    expect(photos.map((p) => p.src.split("/").pop())).toEqual([
+      "File:Rijksmuseum Amsterdam.jpg",
+      "File:A building.jpg",
+    ]);
+  });
+
   it("parses category members, Wikidata and Wikipedia", () => {
     expect(
       parseCommonsCategory(fixture("commons-category.json")).every((t) => t.startsWith("File:")),

@@ -2,6 +2,7 @@ import { useState } from "react";
 import { download, toGPXRoute } from "../lib/exchange.ts";
 import { bboxOf } from "../lib/geo.ts";
 import { t } from "../lib/i18n.ts";
+import { shareableUrl } from "../lib/url.ts";
 import { useMap } from "../map/MapView.tsx";
 import type { Place } from "../search/photon.ts";
 import { Icon } from "../ui/Icon.tsx";
@@ -88,7 +89,7 @@ export function RouteActions({ route, waypoints }: { route: Route; waypoints: Pl
   const title = waypoints.map((w) => w.name).join(" → ");
 
   const share = async () => {
-    const url = window.location.href;
+    const url = shareableUrl();
     if (navigator.share) {
       try {
         await navigator.share({ title, url });
@@ -137,7 +138,7 @@ export function RouteActions({ route, waypoints }: { route: Route; waypoints: Pl
           <Icon name="print" size={16} /> {t("print")}
         </button>
       </div>
-      {qr ? <QrDialog url={window.location.href} onClose={() => setQr(false)} /> : null}
+      {qr ? <QrDialog url={shareableUrl()} onClose={() => setQr(false)} /> : null}
     </>
   );
 }

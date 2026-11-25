@@ -151,3 +151,16 @@ describe("report times", () => {
     expect(first()).toBe("2026-11-25T08:10:00.000Z");
   });
 });
+
+describe("bad input", () => {
+  const app = createApp({
+    state: new TrafficState(),
+    live: { status: { enabled: false, edgesWithTraffic: 0, closedEdges: 0 } } as never,
+    matcher: { stats: {} } as never,
+  });
+  it("answers 400 for a bbox it can't read instead of sending everything", async () => {
+    for (const path of ["/v1/events", "/v1/flow/shapes", "/v1/flow/speeds"])
+      for (const bbox of ["abc", "1,2,3", "7,51,6,50"])
+        expect((await app.request(`${path}?bbox=${bbox}`)).status).toBe(400);
+  });
+});

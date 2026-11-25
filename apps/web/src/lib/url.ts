@@ -255,3 +255,13 @@ export function pageKey(state: AppState): string {
   if (state.view === "navigating") return "navigating";
   return state.view;
 }
+
+/**
+ * This page's address for sharing: without a live-location share someone is watching
+ * (`live`, its id) or a test drive (`simulate`), which aren't the sender's to pass on.
+ */
+export function shareableUrl(href: string = window.location.href): string {
+  const url = new URL(href);
+  for (const key of ["live", "simulate"]) url.searchParams.delete(key);
+  return url.toString();
+}

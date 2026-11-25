@@ -27,10 +27,14 @@ headline, description and instructions; English and Dutch show the warning type 
 - **Coverage:** Germany and the border areas of NL, BE and LU. Outside the composite the tiles
   are grey with a magenta coverage line — that is DWD's rendering, not an error.
 - **How we use it:** `apps/places/src/radar.ts` reads the layer's own capabilities (37 KB,
-  every 2 minutes), offers 13 frames (last hour and the forecast, 15-minute steps) and proxies
-  tiles for zoom 4–10 only, at most 4 requests to DWD at a time, cached in memory. Only
-  announced frames can be requested, so the proxy can't be used for arbitrary DWD requests.
-- **Speed:** DWD renders a tile in 2–6 s; cached tiles come back in a few milliseconds.
+  every 2 minutes) and offers 13 frames (last hour and the forecast, 15-minute steps). Each
+  frame is **one image of the whole radar area** (1200 px wide, Web Mercator, ~80 KB),
+  fetched once for all users and cached in memory (measurements for good, forecast frames for
+  5 minutes); the map shows it as an image source. While someone has the radar open, the
+  service fetches the missing frames ahead, two at a time. Only frames in the product's window
+  can be requested, so the proxy can't be used for arbitrary DWD requests.
+- **Speed:** DWD renders the whole-area image in about 8 s (tile by tile, at 0.4–4 s each, the
+  overlay took ~20 s to appear); cached frames come back in milliseconds.
 
 ## Air quality (Umweltbundesamt)
 

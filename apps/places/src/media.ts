@@ -122,9 +122,10 @@ async function loadMedia(q: MediaQuery, deps: MediaDeps): Promise<PlaceMediaResp
     wikivoyage = wd.wikivoyage;
   }
 
-  // a Commons category (e.g. "Category:Früh (brewery)") when there are no direct files
+  // A Commons category (e.g. "Category:Früh (brewery)") only without any picture of its own:
+  // a category's first files are arbitrary (the Rijksmuseum's: its logo, collection prints)
   const category = tagged.category;
-  if (files.length < 2 && category) {
+  if (files.length === 0 && category) {
     const cat = await attempt(() =>
       fetchJson(
         `https://commons.wikimedia.org/w/api.php?action=query&list=categorymembers&cmtype=file&cmlimit=6&format=json&formatversion=2&cmtitle=${encodeURIComponent(category)}`,
@@ -165,7 +166,7 @@ async function loadMedia(q: MediaQuery, deps: MediaDeps): Promise<PlaceMediaResp
 
   const raw: RawPhoto[] = [
     ...(imageinfo
-      ? parseCommonsImageInfo(imageinfo as Parameters<typeof parseCommonsImageInfo>[0])
+      ? parseCommonsImageInfo(imageinfo as Parameters<typeof parseCommonsImageInfo>[0], uniqueFiles)
       : []),
     ...(panoramax && q.lat !== undefined && q.lon !== undefined
       ? selectPanoramax(panoramax as Parameters<typeof selectPanoramax>[0], [q.lon, q.lat], 60, 2)

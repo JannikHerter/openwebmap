@@ -4,7 +4,7 @@ import type {
   SourceId,
   TrafficEvent,
 } from "@openwebmap/shared";
-import type { GeoJSONSource, MapLayerMouseEvent } from "maplibre-gl";
+import type { ExpressionSpecification, GeoJSONSource, MapLayerMouseEvent } from "maplibre-gl";
 import * as maplibregl from "maplibre-gl";
 import { useEffect, useRef } from "react";
 import { formatAgo, formatDateTime } from "../lib/format.ts";
@@ -45,6 +45,7 @@ const SOURCE_NAMES: Record<string, string> = {
 } satisfies Record<SourceId, string>;
 
 const below = { "owm:below-labels": true };
+const FREE: ExpressionSpecification = ["==", ["get", "level"], "free"];
 const empty = { type: "FeatureCollection" as const, features: [] };
 
 function addLayers(map: maplibregl.Map) {
@@ -80,11 +81,33 @@ function addLayers(map: maplibregl.Map) {
           FLOW_COLORS.jam,
           FLOW_COLORS.closed,
         ],
-        "line-width": ["interpolate", ["linear"], ["zoom"], 6, 1.5, 10, 2.5, 14, 4, 18, 8],
+        // free-flowing roads thinner and lighter: in Dutch cities nearly every road is
+        // measured, and a sea of green hid the jams
+        "line-width": [
+          "interpolate",
+          ["linear"],
+          ["zoom"],
+          6,
+          ["case", FREE, 1, 1.5],
+          10,
+          ["case", FREE, 1.5, 2.5],
+          14,
+          ["case", FREE, 2.5, 4],
+          18,
+          ["case", FREE, 5, 8],
+        ],
         // Shapes follow the driving direction, so offsetting to the right puts each
         // direction on its own side of the road (right-hand traffic).
         "line-offset": ["interpolate", ["linear"], ["zoom"], 8, 0, 12, 2, 16, 5, 18, 8],
-        "line-opacity": ["interpolate", ["linear"], ["zoom"], 6, 0.75, 12, 0.9],
+        "line-opacity": [
+          "interpolate",
+          ["linear"],
+          ["zoom"],
+          6,
+          ["case", FREE, 0.45, 0.75],
+          12,
+          ["case", FREE, 0.55, 0.9],
+        ],
       },
     },
     before,

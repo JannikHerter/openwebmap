@@ -14,7 +14,7 @@ import { createApp } from "./server.ts";
 import { WarningStore } from "./weather/dwd.ts";
 
 const images = new ImageCache(config.cacheDir, config.cacheMaxBytes, config.userAgent);
-images.prune();
+void images.prune().catch(() => {});
 // live EV charging availability; PLACES_CHARGING=0 disables polling the feeds
 const charging = new ChargingStore(config.userAgent, fetch, config.cacheDir);
 if (process.env.PLACES_CHARGING !== "0") charging.start();

@@ -101,6 +101,8 @@ export function parseAutobahnItem(
   item: AutobahnItem,
   service: Service,
   now: number,
+  /** The road the item was listed under ("A1"): more reliable than the title. */
+  roadId?: string,
 ): TrafficEvent | undefined {
   const geometry = geometryOf(item);
   if (!geometry) return undefined;
@@ -115,7 +117,9 @@ export function parseAutobahnItem(
 
   const maxSpeedMatch = /Max\.\s*(\d{2,3})\s*km\/h/i.exec(description.join(" "));
   const title = item.title?.trim() ?? "";
-  const road = title.split("|")[0]?.trim();
+  // titles are "A1 | Köln-Nord - Leverkusen", but ramp items read "BW-Prüfung (Anschlussstelle)"
+  const fromTitle = title.split("|")[0]?.trim();
+  const road = roadId ?? (fromTitle && /^[AB]\s?\d+/.test(fromTitle) ? fromTitle : undefined);
   const blocking =
     active &&
     kind === "closure" &&
@@ -182,7 +186,7 @@ export function createAutobahnSource(): TrafficSource {
           ctx.userAgent,
         );
         for (const item of Object.values(data)[0] ?? []) {
-          const event = parseAutobahnItem(item, service, now);
+          const event = parseAutobahnItem(item, service, now, road);
           if (event) events.push(event);
         }
       } catch (err) {

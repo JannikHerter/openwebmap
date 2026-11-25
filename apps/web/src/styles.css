@@ -537,6 +537,32 @@ summary {
   padding-top: 8px;
 }
 
+/* Phones: the half-open sheet shows the name and actions first, then a smaller photo (a
+   16:10 hero filled the sheet and pushed them out of view). */
+@media (max-width: 767px) {
+  .place-card {
+    display: flex;
+    flex-direction: column;
+  }
+  .place-card > * {
+    order: 3;
+  }
+  .place-card > .place-header {
+    order: 0;
+  }
+  .place-card > .place-actions {
+    order: 1;
+  }
+  .place-card > .place-photos {
+    order: 2;
+    margin-top: 0;
+  }
+  .place-card .photo-hero {
+    aspect-ratio: auto;
+    height: min(26vh, 200px);
+  }
+}
+
 /* photo gallery: edge to edge inside the panel */
 .place-photos {
   margin: 4px -16px 12px;
@@ -1828,9 +1854,16 @@ summary {
 
   /* --sheet-h = current height of the bottom sheet (set from JS, ui/layout.ts), so the
      controls always sit just above it, whatever size the sheet has */
+  /* the map attribution (required by the OSM licence) and the scale sit on top of the sheet,
+     not behind it; everything else above them */
+  .maplibregl-ctrl-bottom-right,
+  .maplibregl-ctrl-bottom-left {
+    bottom: var(--sheet-h, 0px);
+  }
+
   .map-controls {
-    /* at least clear of the map attribution in the bottom-right corner */
-    bottom: calc(max(var(--sheet-h, 0px), 34px) + 12px);
+    /* clear of the map attribution in the bottom-right corner */
+    bottom: calc(var(--sheet-h, 0px) + 34px + 12px);
     gap: 6px;
   }
 
@@ -1854,7 +1887,7 @@ summary {
   .imagery-credit {
     left: 8px;
     right: 64px;
-    bottom: calc(max(var(--sheet-h, 0px), 34px) + 4px);
+    bottom: calc(var(--sheet-h, 0px) + 34px + 4px);
     max-width: none;
     white-space: normal;
   }
@@ -2303,7 +2336,7 @@ summary {
     right: 64px;
     width: auto;
     transform: none;
-    bottom: calc(max(var(--sheet-h, 0px), 34px) + 40px);
+    bottom: calc(var(--sheet-h, 0px) + 34px + 40px);
   }
 }
 
@@ -2388,17 +2421,6 @@ summary {
 .rt-time .scheduled {
   color: var(--fg-muted);
   font-weight: normal;
-}
-
-.settings-live {
-  display: none;
-}
-
-@media (max-width: 767px) {
-  /* phones: the home screen is the map, so sharing starts from the settings */
-  .settings-live {
-    display: block;
-  }
 }
 
 .live-share.active h3 {
@@ -2676,7 +2698,7 @@ summary {
 @media (max-width: 767px) {
   .measure-bar {
     /* above the bottom sheet */
-    bottom: calc(max(var(--sheet-h, 0px), 34px) + 16px);
+    bottom: calc(var(--sheet-h, 0px) + 34px + 16px);
   }
 }
 
@@ -3247,4 +3269,15 @@ details.live-share summary {
 
 .skip-link:focus-visible {
   transform: none;
+}
+
+/* Map camera moves already respect this (MapLibre); the UI's own transitions too. */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    transition-duration: 0.01ms !important;
+    animation-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
 }

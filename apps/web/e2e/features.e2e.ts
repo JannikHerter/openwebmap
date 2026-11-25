@@ -675,11 +675,10 @@ test("place card shows air quality from the nearest station", async ({ page }) =
 test("live location: the link shows the sharer's position, then the end", async ({
   page,
   browser,
-  isMobile,
 }) => {
   await page.goto("/#map=12/52.52/13.405");
-  // phones start it from the settings, the home screen there is the map
-  if (isMobile) await page.getByRole("button", { name: "Settings" }).click();
+  // started from the settings (or directions); the home screen only shows a running share
+  await page.getByRole("button", { name: "Settings" }).click();
   await page.locator("details.live-share:visible summary").click();
   await page.getByRole("button", { name: "Start sharing" }).click();
   await expect(page.getByText(/^Last update/)).toBeVisible({ timeout: 20_000 });

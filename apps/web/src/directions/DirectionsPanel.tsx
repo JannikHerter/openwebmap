@@ -520,7 +520,7 @@ export function DirectionsPanel() {
       ) : null}
       {routeStatus === "error" ? (
         <p className="status error">
-          {t("routeError")}{" "}
+          {mode === "transit" ? t("transitError") : t("routeError")}{" "}
           <button
             type="button"
             className="link-button"

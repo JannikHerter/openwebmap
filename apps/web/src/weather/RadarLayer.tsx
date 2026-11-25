@@ -1,5 +1,5 @@
 import type { RadarFramesResponse } from "@openwebmap/shared";
-import type { ErrorEvent as MapErrorEvent, RasterTileSource } from "maplibre-gl";
+import type { ImageSource, ErrorEvent as MapErrorEvent } from "maplibre-gl";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { formatTime } from "../lib/format.ts";
 import { t } from "../lib/i18n.ts";
@@ -12,13 +12,21 @@ const LAYER = "owm-radar";
 const REFRESH_MS = 5 * 60_000;
 /** Shortest time a frame stays on screen while playing. */
 const PLAY_STEP_MS = 1000;
-/** DWD renders new tiles in seconds; playing waits for them, but not forever. */
+/** A frame DWD hasn't rendered for us yet takes seconds; playing waits, but not forever. */
 const MAX_FRAME_WAIT_MS = 8000;
 const ATTRIBUTION = `${t("attrRadar")} Deutscher Wetterdienst`;
 
-const tilesOf = (frame: string) => [
-  `${window.location.origin}/api/places/v1/radar/${frame}/{z}/{x}/{y}`,
-];
+/** One image per frame, covering the whole radar area (apps/places/src/radar.ts). */
+const imageOf = (frame: string) => `${window.location.origin}/api/places/v1/radar/${frame}/image`;
+
+/** Image corners: top left, top right, bottom right, bottom left. */
+const cornersOf = ([w, s, e, n]: [number, number, number, number]) =>
+  [
+    [w, n],
+    [e, n],
+    [e, s],
+    [w, s],
+  ] as [[number, number], [number, number], [number, number], [number, number]];
 
 function useRadarFrames(on: boolean): [RadarFramesResponse | undefined, () => void] {
   const [frames, setFrames] = useState<RadarFramesResponse>();
@@ -60,20 +68,20 @@ export function RadarLayer() {
     const add = () => {
       if (map.getSource(SOURCE)) return;
       map.addSource(SOURCE, {
-        type: "raster",
-        tiles: tilesOf(frame),
-        tileSize: 256,
-        minzoom: frames.minZoom,
-        maxzoom: frames.maxZoom,
-        bounds: frames.bounds,
-        attribution: ATTRIBUTION,
+        type: "image",
+        url: imageOf(frame),
+        coordinates: cornersOf(frames.bounds),
       });
+      // image sources carry no attribution of their own
+      const source = map.getSource(SOURCE) as (ImageSource & { attribution?: string }) | undefined;
+      if (source) source.attribution = ATTRIBUTION;
       const labels = map.getStyle().layers.find((l) => l.type === "symbol")?.id;
       map.addLayer(
         {
           id: LAYER,
           type: "raster",
           source: SOURCE,
+          minzoom: frames.minZoom,
           metadata: { "owm:below-labels": true },
           paint: { "raster-opacity": 0.75, "raster-fade-duration": 0 },
         },
@@ -81,7 +89,9 @@ export function RadarLayer() {
       );
     };
     add();
-    (map.getSource(SOURCE) as RasterTileSource | undefined)?.setTiles(tilesOf(frame));
+    const source = map.getSource(SOURCE) as ImageSource | undefined;
+    if (source && source.url !== imageOf(frame))
+      source.updateImage({ url: imageOf(frame), coordinates: cornersOf(frames.bounds) });
     map.on("style.load", add);
     return () => {
       map.off("style.load", add);

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { stateFromUrl } from "./url.ts";
+import { shareableUrl, stateFromUrl } from "./url.ts";
 
 describe("stateFromUrl (public transport)", () => {
   it("restores mode=transit with a departure / arrival time", () => {
@@ -66,5 +66,15 @@ describe("route options in links", () => {
     expect(
       routeOptionsFrom(new URLSearchParams("veh=tank&th=99"), "auto").truckHeightM,
     ).toBeUndefined();
+  });
+});
+
+describe("shareableUrl", () => {
+  it("drops a watched live share and the test drive, keeps the trip and view", () => {
+    expect(
+      shareableUrl(
+        "https://example.org/?dir=6.96,50.94;6.77,51.23&mode=auto&live=abcdefghijklmnop&simulate=1#map=12/51/7",
+      ),
+    ).toBe("https://example.org/?dir=6.96%2C50.94%3B6.77%2C51.23&mode=auto#map=12/51/7");
   });
 });

@@ -283,18 +283,17 @@ export function createApp(
     if (!deps.radar) return c.json({ error: "radar disabled" }, 503);
     try {
       c.header("cache-control", "public, max-age=60");
-      return c.json(await deps.radar.frames());
+      const frames = await deps.radar.frames();
+      deps.radar.warm();
+      return c.json(frames);
     } catch {
       return c.json({ error: "radar unavailable" }, 502);
     }
   });
 
-  app.get("/v1/radar/:frame{[0-9]{12}}/:z{[0-9]+}/:x{[0-9]+}/:y{[0-9]+}", async (c) => {
+  app.get("/v1/radar/:frame{[0-9]{12}}/image", async (c) => {
     if (!deps.radar) return c.text("radar disabled", 503);
-    const z = Number(c.req.param("z"));
-    const x = Number(c.req.param("x"));
-    const y = Number(c.req.param("y"));
-    const result = await deps.radar.tile(c.req.param("frame"), z, x, y).catch(() => undefined);
+    const result = await deps.radar.image(c.req.param("frame")).catch(() => undefined);
     if (result?.status === "unknown-frame") return c.text("no such frame", 404);
     if (result?.status !== "ok") return c.text("radar unavailable", 503);
     return c.body(new Uint8Array(result.body), 200, {

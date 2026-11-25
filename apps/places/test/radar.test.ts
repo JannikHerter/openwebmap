@@ -6,7 +6,7 @@ import {
   parseRadarEnd,
   RadarService,
   radarFrames,
-  radarTileUrl,
+  radarImageUrl,
 } from "../src/radar.ts";
 
 const CAPS = `<Layer queryable="1"><Name>Niederschlagsradar</Name>
@@ -53,11 +53,15 @@ describe("radar frames", () => {
     expect(frameTime("202611241505")).toBe("2026-11-24T15:05:00.000Z");
   });
 
-  it("asks DWD for a transparent PNG of the tile at that time", () => {
-    const url = new URL(radarTileUrl("2026-11-24T15:00:00.000Z", 7, 66, 42));
-    expect(url.searchParams.get("LAYERS")).toBe("dwd:Niederschlagsradar");
+  it("asks DWD for one transparent PNG of the whole radar area at that time", () => {
+    const url = new URL(radarImageUrl("2026-11-24T15:00:00.000Z"));
     expect(url.searchParams.get("TIME")).toBe("2026-11-24T15:00:00.000Z");
+    expect(url.searchParams.get("CRS")).toBe("EPSG:3857");
     expect(url.searchParams.get("TRANSPARENT")).toBe("true");
+    const [w, s, e, n] = (url.searchParams.get("BBOX") ?? "").split(",").map(Number);
+    // the image keeps the area's aspect ratio, so the map doesn't stretch it
+    const ratio = Number(url.searchParams.get("HEIGHT")) / Number(url.searchParams.get("WIDTH"));
+    expect(ratio).toBeCloseTo(((n as number) - (s as number)) / ((e as number) - (w as number)), 2);
   });
 });
 
@@ -75,18 +79,22 @@ describe("RadarService", () => {
     return { calls, service: new RadarService("test", fetchImpl) };
   };
 
-  it("only serves announced frames and caches tiles", async () => {
+  it("only serves frames of the product's window and caches them", async () => {
     const { calls, service } = fake();
     const { now } = await service.frames();
-    expect((await service.tile(now, 7, 66, 42)).status).toBe("ok");
-    expect((await service.tile(now, 7, 66, 42)).status).toBe("ok");
+    expect((await service.image(now)).status).toBe("ok");
+    expect((await service.image(now)).status).toBe("ok");
     expect(calls.filter((u) => u.includes("GetMap"))).toHaveLength(1);
-    expect((await service.tile("199901010000", 7, 66, 42)).status).toBe("unknown-frame");
+    expect((await service.image("199901010000")).status).toBe("unknown-frame");
   });
 
-  it("refuses zoom levels without more detail", async () => {
-    const { service } = fake();
-    const { now } = await service.frames();
-    expect((await service.tile(now, 14, 8000, 5000)).status).toBe("unknown-frame");
+  it("fetches all frames ahead while the radar is in use", async () => {
+    const { calls, service } = fake();
+    const { frames } = await service.frames();
+    service.warm();
+    await expect.poll(() => calls.filter((u) => u.includes("GetMap")).length).toBe(frames.length);
+    const before = calls.length;
+    for (const f of frames) expect((await service.image(f.id)).status).toBe("ok");
+    expect(calls.length).toBe(before);
   });
 });

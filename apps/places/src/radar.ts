@@ -1,13 +1,13 @@
 import type { RadarFramesResponse } from "@openwebmap/shared";
-import { TILE_SIZE, tileBbox3857, validTile } from "./imagery.ts";
 
 /**
  * Rain radar from DWD Open Data: the German radar composite with its two-hour nowcast
  * (`dwd:Niederschlagsradar`, 1 km, every 5 minutes). Licence: GeoNutzV / CC BY 4.0, source
  * "Deutscher Wetterdienst". The composite reaches into NL, BE and LU near the border.
  *
- * Browsers only see our frames and tiles; only frames we announced can be requested, so the
- * proxy can't be used to fetch arbitrary times from DWD.
+ * Browsers only see our frames, each one image of the whole radar area (DWD takes seconds
+ * per request, tile by tile the overlay took ~20 s to appear). Only frames in the product's
+ * window can be requested, so the proxy can't fetch arbitrary times from DWD.
  */
 export const RADAR_WMS = "https://maps.dwd.de/geoserver/dwd/wms";
 export const RADAR_CAPABILITIES =
@@ -18,14 +18,20 @@ const NOWCAST_MS = 2 * 3600_000;
 const FRAME_STEP_MS = 15 * 60_000;
 const HISTORY_MS = 60 * 60_000;
 export const RADAR_MIN_ZOOM = 4;
-/** 1 km pixels: more zoom only makes the tiles bigger. */
+/** 1 km pixels: more zoom only makes them bigger (the client's layer zoom range). */
 export const RADAR_MAX_ZOOM = 10;
 export const RADAR_BOUNDS: [number, number, number, number] = [1.5, 45.5, 18.5, 56];
 
 const CAPS_TTL_MS = 2 * 60_000;
-const MAX_TILES = 6000;
-const PARALLEL = 6;
+/** Frames of the last hour, the forecast and some slack after the product moved on. */
+const MAX_IMAGES = 40;
+/** DWD answers one image at a time in seconds; two at once is plenty. */
+const PARALLEL = 2;
 const FORECAST_TTL_MS = 5 * 60_000;
+/** While someone looked at the radar this recently, new frames are fetched ahead. */
+const WARM_WHILE_USED_MS = 10 * 60_000;
+/** ~1 km per pixel over the area: the radar's own resolution. */
+export const RADAR_IMAGE_WIDTH = 1200;
 
 /** "2026-11-24T15:00:00.000Z" ↔ frame id "202611241500". */
 export function frameId(iso: string): string {
@@ -70,8 +76,8 @@ export function radarFrames(end: number): RadarFramesResponse {
 }
 
 /**
- * Any 5-minute time in the product's window is a valid tile request, so browsers that still
- * hold the previous list of frames keep getting tiles.
+ * Any 5-minute time in the product's window is a valid frame, so browsers that still hold
+ * the previous list of frames keep getting images.
  */
 export function frameInWindow(
   id: string,
@@ -86,10 +92,16 @@ export function frameInWindow(
   return { time, forecast: t > observed };
 }
 
-export function radarTileUrl(time: string, z: number, x: number, y: number): string {
-  const bbox = tileBbox3857(z, x, y)
-    .map((v) => v.toFixed(2))
-    .join(",");
+const mercX = (lon: number) => (lon * 20037508.34) / 180;
+const mercY = (lat: number) =>
+  (Math.log(Math.tan(((90 + lat) * Math.PI) / 360)) * 20037508.34) / Math.PI;
+
+/** The whole radar area (RADAR_BOUNDS) in Web Mercator, as the map draws it. */
+export function radarImageUrl(time: string): string {
+  const [w, s, e, n] = RADAR_BOUNDS;
+  const [x0, y0, x1, y1] = [mercX(w), mercY(s), mercX(e), mercY(n)];
+  const bbox = [x0, y0, x1, y1];
+  const height = Math.round(RADAR_IMAGE_WIDTH * ((y1 - y0) / (x1 - x0)));
   const params = new URLSearchParams({
     SERVICE: "WMS",
     VERSION: "1.3.0",
@@ -97,9 +109,9 @@ export function radarTileUrl(time: string, z: number, x: number, y: number): str
     LAYERS: LAYER,
     STYLES: "",
     CRS: "EPSG:3857",
-    BBOX: bbox,
-    WIDTH: String(TILE_SIZE),
-    HEIGHT: String(TILE_SIZE),
+    BBOX: bbox.map((v) => v.toFixed(0)).join(","),
+    WIDTH: String(RADAR_IMAGE_WIDTH),
+    HEIGHT: String(height),
     FORMAT: "image/png",
     TRANSPARENT: "true",
     TIME: time,
@@ -107,13 +119,14 @@ export function radarTileUrl(time: string, z: number, x: number, y: number): str
   return `${RADAR_WMS}?${params}`;
 }
 
-export type RadarTile = { status: "ok"; body: Buffer } | { status: "unknown-frame" | "error" };
+export type RadarImage = { status: "ok"; body: Buffer } | { status: "unknown-frame" | "error" };
 
 export class RadarService {
   private capabilities: { at: number; frames: RadarFramesResponse } | undefined;
-  private readonly tiles = new Map<string, { body: Buffer; at: number; forecast: boolean }>();
+  private readonly images = new Map<string, { body: Buffer; at: number; forecast: boolean }>();
   private end = 0;
-  private readonly inflight = new Map<string, Promise<RadarTile>>();
+  private usedAt = 0;
+  private readonly inflight = new Map<string, Promise<RadarImage>>();
   private active = 0;
   private readonly waiting: Array<() => void> = [];
   private readonly fetchImpl: typeof fetch;
@@ -141,42 +154,51 @@ export class RadarService {
     return frames;
   }
 
-  async tile(id: string, z: number, x: number, y: number): Promise<RadarTile> {
-    if (z < RADAR_MIN_ZOOM || z > RADAR_MAX_ZOOM || !validTile(z, x, y))
-      return { status: "unknown-frame" };
+  /**
+   * Starts fetching the frames that aren't cached yet, in the background: by the time someone
+   * plays the animation, most are there. Only while the radar is being looked at.
+   */
+  warm(): void {
+    this.usedAt = Date.now();
+    const frames = this.capabilities?.frames.frames ?? [];
+    for (const f of [...frames].reverse()) void this.image(f.id, false).catch(() => {});
+  }
+
+  async image(id: string, used = true): Promise<RadarImage> {
+    if (used) this.usedAt = Date.now();
     await this.frames();
     const frame = frameInWindow(id, this.end);
     if (!frame) return { status: "unknown-frame" };
-    const key = `${id}/${z}/${x}/${y}`;
-    const cached = this.tiles.get(key);
+    const cached = this.images.get(id);
     // a forecast is recomputed every 5 minutes, a measurement never changes
     if (cached && (!cached.forecast || Date.now() - cached.at < FORECAST_TTL_MS))
       return { status: "ok", body: cached.body };
-    let pending = this.inflight.get(key);
+    if (!used && Date.now() - this.usedAt > WARM_WHILE_USED_MS) return { status: "error" };
+    let pending = this.inflight.get(id);
     if (!pending) {
-      pending = this.download(frame.time, z, x, y).finally(() => this.inflight.delete(key));
-      this.inflight.set(key, pending);
+      pending = this.download(frame.time).finally(() => this.inflight.delete(id));
+      this.inflight.set(id, pending);
     }
     const result = await pending;
     if (result.status === "ok") {
-      this.tiles.delete(key);
-      if (this.tiles.size >= MAX_TILES) {
-        const oldest = this.tiles.keys().next().value;
-        if (oldest !== undefined) this.tiles.delete(oldest);
+      this.images.delete(id);
+      if (this.images.size >= MAX_IMAGES) {
+        const oldest = this.images.keys().next().value;
+        if (oldest !== undefined) this.images.delete(oldest);
       }
-      this.tiles.set(key, { body: result.body, at: Date.now(), forecast: frame.forecast });
+      this.images.set(id, { body: result.body, at: Date.now(), forecast: frame.forecast });
     }
     return result;
   }
 
-  private async download(time: string, z: number, x: number, y: number): Promise<RadarTile> {
+  private async download(time: string): Promise<RadarImage> {
     while (this.active >= PARALLEL)
       await new Promise<void>((resolve) => this.waiting.push(resolve));
     this.active += 1;
     try {
-      const res = await this.fetchImpl(radarTileUrl(time, z, x, y), {
+      const res = await this.fetchImpl(radarImageUrl(time), {
         headers: { "user-agent": this.userAgent },
-        signal: AbortSignal.timeout(30_000),
+        signal: AbortSignal.timeout(45_000),
       });
       const type = res.headers.get("content-type") ?? "";
       if (!res.ok || !type.startsWith("image/png")) return { status: "error" };

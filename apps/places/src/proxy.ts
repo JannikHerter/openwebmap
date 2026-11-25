@@ -1,13 +1,6 @@
 import { createHash, createHmac, timingSafeEqual } from "node:crypto";
-import {
-  existsSync,
-  mkdirSync,
-  readdirSync,
-  readFileSync,
-  rmSync,
-  statSync,
-  writeFileSync,
-} from "node:fs";
+import { mkdirSync } from "node:fs";
+import { readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
 /**
@@ -99,12 +92,12 @@ export class ImageCache {
   async get(src: string): Promise<CachedImage | undefined> {
     const key = createHash("sha256").update(src).digest("hex");
     const file = join(this.dir, key);
-    if (existsSync(`${file}.bin`)) {
-      return {
-        body: readFileSync(`${file}.bin`),
-        contentType: readFileSync(`${file}.type`, "utf8"),
-      };
-    }
+    // async: a burst of photo requests must not stall everything else on disk reads
+    const hit = await Promise.all([
+      readFile(`${file}.bin`),
+      readFile(`${file}.type`, "utf8"),
+    ]).catch(() => undefined);
+    if (hit) return { body: hit[0], contentType: hit[1] };
     let pending = this.inflight.get(key);
     if (!pending) {
       pending = this.fetchAndStore(src, file).finally(() => this.inflight.delete(key));
@@ -138,26 +131,30 @@ export class ImageCache {
     }
     const body = await readCapped(res, MAX_IMAGE_BYTES);
     if (!body) return undefined;
-    writeFileSync(`${file}.bin`, body);
-    writeFileSync(`${file}.type`, contentType);
-    if (++this.writes % 50 === 0) this.prune();
+    await writeFile(`${file}.type`, contentType);
+    await writeFile(`${file}.bin`, body);
+    if (++this.writes % 50 === 0) void this.prune().catch(() => {});
     return { body, contentType };
   }
 
   /** Deletes the oldest files when the cache is over its size limit. */
-  prune(): void {
-    const files = readdirSync(this.dir)
-      .filter((f) => f.endsWith(".bin"))
-      .map((f) => {
-        const st = statSync(join(this.dir, f));
-        return { f, size: st.size, at: st.mtimeMs };
-      })
+  async prune(): Promise<void> {
+    const names = (await readdir(this.dir)).filter((f) => f.endsWith(".bin"));
+    const files = (
+      await Promise.all(
+        names.map(async (f) => {
+          const st = await stat(join(this.dir, f)).catch(() => undefined);
+          return st ? { f, size: st.size, at: st.mtimeMs } : undefined;
+        }),
+      )
+    )
+      .filter((x) => x !== undefined)
       .sort((a, b) => a.at - b.at);
     let total = files.reduce((s, x) => s + x.size, 0);
     for (const x of files) {
       if (total <= this.maxBytes) break;
-      rmSync(join(this.dir, x.f), { force: true });
-      rmSync(join(this.dir, x.f.replace(/\.bin$/, ".type")), { force: true });
+      await rm(join(this.dir, x.f), { force: true });
+      await rm(join(this.dir, x.f.replace(/\.bin$/, ".type")), { force: true });
       total -= x.size;
     }
   }

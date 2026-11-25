@@ -147,8 +147,8 @@ test("the light map detail applies at once and is remembered", async ({ page }) 
   expect(await antialias()).toBe(false);
 });
 
-test("rain radar shows DWD tiles with a time slider", async ({ page }) => {
-  // DWD renders tiles in seconds and is not ours to load-test: frames and tiles are canned
+test("rain radar shows one DWD image per frame with a time slider", async ({ page }) => {
+  // DWD renders images in seconds and is not ours to load-test: frames and images are canned
   const base = Date.parse("2026-11-24T15:00:00Z");
   const frames = Array.from({ length: 13 }, (_, i) => {
     const time = new Date(base + (i - 4) * 15 * 60_000).toISOString();
@@ -170,13 +170,14 @@ test("rain radar shows DWD tiles with a time slider", async ({ page }) => {
   await page.goto("/#map=8/51.0/7.0");
   await mapReady(page);
   await openLayers(page);
-  const tile = page.waitForResponse(
-    (r) => /\/api\/places\/v1\/radar\/\d{12}\/\d+\/\d+\/\d+$/.test(r.url()) && r.status() === 200,
+  const image = page.waitForResponse(
+    (r) => /\/api\/places\/v1\/radar\/\d{12}\/image$/.test(r.url()) && r.status() === 200,
     { timeout: 40_000 },
   );
   await page.getByRole("button", { name: "Rain radar", exact: true }).click();
-  expect((await tile).headers()["content-type"]).toBe("image/png");
+  expect((await image).headers()["content-type"]).toBe("image/png");
   await expect.poll(() => hasLayer(page, "owm-radar")).toBe(true);
+  await expect(page.locator(".maplibregl-ctrl-attrib")).toContainText("Deutscher Wetterdienst");
   const slider = page.getByRole("slider", { name: "Radar time" });
   await expect(slider).toBeVisible();
   const last = await slider.getAttribute("max");

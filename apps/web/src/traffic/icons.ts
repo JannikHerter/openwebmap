@@ -123,19 +123,34 @@ export function drawTrafficIcon(id: string, size: number): HTMLCanvasElement | u
 
 export const TRAFFIC_ICON_IDS = Object.keys(painters);
 
+/**
+ * Drawn once per page, not on every style swap: reading pixels back from a canvas is slow
+ * (a GPU canvas stalls until the drawing is done; `willReadFrequently` keeps it on the CPU).
+ */
+const drawn = new Map<string, ImageData>();
+const ICON_RATIO = 2;
+
+function iconImage(id: string, paint: (ctx: CanvasRenderingContext2D, size: number) => void) {
+  const cached = drawn.get(id);
+  if (cached) return cached;
+  const size = 24 * ICON_RATIO;
+  const canvas = document.createElement("canvas");
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext("2d", { willReadFrequently: true });
+  if (!ctx) return undefined;
+  paint(ctx, size);
+  const image = ctx.getImageData(0, 0, size, size);
+  drawn.set(id, image);
+  return image;
+}
+
 export function installTrafficIcons(map: MapLibreMap): () => void {
   const addAll = () => {
     for (const [id, paint] of Object.entries(painters)) {
       if (map.hasImage(id)) continue;
-      const ratio = 2;
-      const size = 24 * ratio;
-      const canvas = document.createElement("canvas");
-      canvas.width = size;
-      canvas.height = size;
-      const ctx = canvas.getContext("2d");
-      if (!ctx) continue;
-      paint(ctx, size);
-      map.addImage(id, ctx.getImageData(0, 0, size, size), { pixelRatio: ratio });
+      const image = iconImage(id, paint);
+      if (image) map.addImage(id, image, { pixelRatio: ICON_RATIO });
     }
   };
   addAll();

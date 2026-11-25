@@ -89,8 +89,10 @@ describe("mergeResults (search bias)", () => {
       ...place("N6", "Brandenburger Tor", "house"),
       category: "amenity=restaurant",
       address: "Bad Pyrmont",
+      lngLat: [9.25, 51.99], // ~200 km from the view
     };
-    const merged = mergeResults([street, restaurant], [famous], "Brandenburger Tor", 8);
+    const cologne = { center: [6.96, 50.94] as [number, number], radiusKm: 10 };
+    const merged = mergeResults([street, restaurant], [famous], "Brandenburger Tor", 8, cologne);
     expect(merged.map((p) => p.id)).toEqual(["W518071791", "W5", "N6"]);
     // looking at Potsdam's own gate (also on Wikidata): the local results stay first
     const potsdam: Place = { ...famous, id: "W7", address: "Potsdam", tags: { wikidata: "Q1" } };
@@ -110,5 +112,68 @@ describe("mergeResults (search bias)", () => {
     const merged = mergeResults(local, [station("9", "Halle (Saale)")], "Hauptbahnhof", 8);
     expect(merged[0]?.address).toBe("Solingen");
     expect(merged.findIndex((p) => p.address === "Halle (Saale)")).toBe(2);
+  });
+
+  // real Photon answers (trimmed) for the map at Cologne and Amsterdam
+  const at = (id: string, name: string, lngLat: [number, number], extra: Partial<Place> = {}) => ({
+    ...place(id, name, "house"),
+    lngLat,
+    address: id,
+    ...extra,
+  });
+  const cologne = { center: [6.9583, 50.9413] as [number, number], radiusKm: 10 };
+
+  it("near Cologne, 'Zoo' is Cologne's zoo, not a far district called Zoo", () => {
+    const biased = [
+      at("bridge", "Zoobrücke", [6.976, 50.954], {
+        category: "man_made=bridge",
+        tags: { wikidata: "Q1" },
+      }),
+      at("tickets", "Zoo-Tickets", [6.973, 50.958], { category: "shop=ticket" }),
+      at("road", "Zoobrücke", [6.98, 50.951], { category: "highway=trunk" }),
+      at("zoo", "Kölner Zoo", [6.977, 50.961], {
+        category: "tourism=zoo",
+        tags: { wikidata: "Q2" },
+      }),
+    ];
+    const global = [
+      at("hannover", "Zoo", [9.77, 52.39], {
+        kind: "district",
+        category: "boundary=administrative",
+        tags: { wikidata: "Q3" },
+      }),
+    ];
+    const ids = mergeResults(biased, global, "Zoo", 8, cologne).map((p) => p.id);
+    expect(ids[0]).toBe("zoo");
+    expect(ids.indexOf("hannover")).toBeGreaterThan(ids.indexOf("bridge"));
+  });
+
+  it("near Cologne, 'Hauptbahnhof' is Köln Hauptbahnhof", () => {
+    const biased = [
+      at("koeln", "Köln Hauptbahnhof", [6.959, 50.943], {
+        category: "railway=station",
+        tags: { wikidata: "Q4" },
+      }),
+      at("bonn", "Hauptbahnhof", [7.097, 50.732], { category: "railway=tram_stop" }),
+    ];
+    const global = [
+      at("halle", "Hauptbahnhof", [11.98, 51.48], {
+        category: "historic=railway_station",
+        tags: { wikidata: "Q5" },
+      }),
+    ];
+    expect(mergeResults(biased, global, "Hauptbahnhof", 8, cologne)[0]?.id).toBe("koeln");
+  });
+
+  it("near Amsterdam, 'Albert Heijn' is the shop round the corner", () => {
+    const amsterdam = { center: [4.9, 52.37] as [number, number], radiusKm: 10 };
+    const biased = [at("ams", "Albert Heijn", [4.904, 52.369], { category: "shop=supermarket" })];
+    const global = [
+      at("heerlen", "Albert Heijn", [5.97, 50.886], {
+        category: "shop=supermarket",
+        tags: { wikidata: "Q6" },
+      }),
+    ];
+    expect(mergeResults(biased, global, "Albert Heijn", 8, amsterdam)[0]?.id).toBe("ams");
   });
 });

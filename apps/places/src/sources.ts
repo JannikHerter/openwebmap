@@ -73,11 +73,36 @@ interface CommonsImageInfoResponse {
   };
 }
 
-export function parseCommonsImageInfo(json: CommonsImageInfoResponse): RawPhoto[] {
+/** Files that show no photo of the place: logos, coats of arms, maps, plans, flags … */
+const NOT_A_PHOTO =
+  /(^|[\s_(:-])(logo|wappen|coat[\s_]of[\s_]arms|blason|wapen|map|karte|kaart|plan|grundriss|plattegrond|signature|icon|flag|flagge|vlag|diagram|schema)([\s_).,-]|$)/i;
+
+const fileKey = (title: string) =>
+  title
+    .replace(/^File:/i, "")
+    .replaceAll("_", " ")
+    .trim();
+
+/**
+ * Photos from a Commons imageinfo answer, in the order the files were asked for (`order`;
+ * the API sorts by title), without logos, maps and the like, nor very wide or tall images
+ * (banners, panoramas that show up as a strip).
+ */
+export function parseCommonsImageInfo(
+  json: CommonsImageInfoResponse,
+  order: string[] = [],
+): RawPhoto[] {
   const out: RawPhoto[] = [];
-  for (const page of json.query?.pages ?? []) {
+  const rank = new Map(order.map((t, i) => [fileKey(t), i]));
+  const pages = [...(json.query?.pages ?? [])].sort(
+    (a, b) => (rank.get(fileKey(a.title)) ?? 99) - (rank.get(fileKey(b.title)) ?? 99),
+  );
+  for (const page of pages) {
     const info = page.imageinfo?.[0];
     if (page.missing || !info?.thumburl) continue;
+    if (NOT_A_PHOTO.test(fileKey(page.title))) continue;
+    const ratio = info.thumbwidth && info.thumbheight ? info.thumbwidth / info.thumbheight : 1;
+    if (ratio > 3 || ratio < 1 / 3) continue;
     const meta = info.extmetadata ?? {};
     const photo: RawPhoto = {
       src: info.thumburl,

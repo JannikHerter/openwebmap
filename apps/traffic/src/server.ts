@@ -54,6 +54,7 @@ export function createApp(deps: {
 
   app.get("/v1/events", (c) => {
     const bbox = parseBBox(c.req.query("bbox"));
+    if (c.req.query("bbox") !== undefined && !bbox) return c.json({ error: "bad bbox" }, 400);
     const activeOnly = c.req.query("active") === "1";
     c.header("cache-control", "public, max-age=60");
     // `?at=<ISO time>`: what is scheduled then, in full detail, for a trip planned ahead
@@ -82,6 +83,7 @@ export function createApp(deps: {
   // client downloads them once per view and then only the speeds (a few % of the size).
   app.get("/v1/flow/shapes", (c) => {
     const { bbox, zoom, opts } = flowView(c);
+    if (c.req.query("bbox") !== undefined && !bbox) return c.json({ error: "bad bbox" }, 400);
     c.header("cache-control", "public, max-age=300");
     if (zoom < 7) return c.json({ type: "FeatureCollection", epoch: state.epoch, features: [] });
     return c.json(state.flowShapes(bbox, opts));
@@ -89,6 +91,7 @@ export function createApp(deps: {
 
   app.get("/v1/flow/speeds", (c) => {
     const { bbox, zoom, opts } = flowView(c);
+    if (c.req.query("bbox") !== undefined && !bbox) return c.json({ error: "bad bbox" }, 400);
     c.header("cache-control", "public, max-age=30");
     if (zoom < 7) return c.json({ epoch: state.epoch, speeds: [], measuredAt: {} });
     return c.json(state.flowSpeeds(bbox, opts));

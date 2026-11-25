@@ -39,6 +39,7 @@ const en = {
   transitNotInBelgium:
     "Public transport in Belgium is not available yet: its timetables are not in OpenWebMap.",
   routeError: "Routing is not available right now.",
+  transitError: "Public transport planning is not available right now.",
   fastest: "Fastest",
   viaRoads: "via",
   trafficDelay: "{min} min slower due to traffic",
@@ -474,6 +475,7 @@ const de: Dictionary = {
   transitNotInBelgium:
     "Öffentlicher Verkehr in Belgien ist noch nicht verfügbar: die Fahrpläne fehlen in OpenWebMap.",
   routeError: "Routenplanung ist gerade nicht verfügbar.",
+  transitError: "Die ÖPNV-Verbindungssuche ist gerade nicht verfügbar.",
   fastest: "Schnellste",
   viaRoads: "über",
   trafficDelay: "{min} Min. langsamer wegen Verkehr",
@@ -907,6 +909,7 @@ const nl: Dictionary = {
   transitNotInBelgium:
     "Openbaar vervoer in België is nog niet beschikbaar: de dienstregelingen ontbreken in OpenWebMap.",
   routeError: "Routeplanning is nu niet beschikbaar.",
+  transitError: "OV-reisplanning is nu niet beschikbaar.",
   fastest: "Snelste",
   viaRoads: "via",
   trafficDelay: "{min} min langzamer door verkeer",

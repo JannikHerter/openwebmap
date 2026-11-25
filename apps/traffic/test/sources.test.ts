@@ -82,6 +82,13 @@ describe("Autobahn parser", () => {
     expect(event?.geometry.type).toBe("LineString");
   });
 
+  it("takes the road from the list it came from, not from a ramp item's title", () => {
+    const item = { ...(sample.warning[0] as AutobahnItem), title: "BW-Prüfung (Anschlussstelle)" };
+    const at = Date.parse("2026-11-19T13:00:00Z");
+    expect(parseAutobahnItem(item, "warning", at, "A3")?.road).toBe("A3");
+    expect(parseAutobahnItem(item, "warning", at)?.road).toBeUndefined();
+  });
+
   it("only blocks closures while their time window is active", () => {
     const item = sample.closure[0] as AutobahnItem;
     const during = parseAutobahnItem(item, "closure", Date.parse("2026-11-24T01:00:00Z"));

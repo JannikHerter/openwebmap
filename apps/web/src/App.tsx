@@ -292,7 +292,11 @@ function Panel() {
 }
 
 export function App() {
-  const { view, trafficVisible, measure, report } = useAppState();
+  const { view, trafficVisible, measure, report, mode } = useAppState();
+  // by bike, on foot or by public transport road traffic is beside the point (and its green
+  // blended into a bike isochrone)
+  const unmotorised =
+    mode !== "auto" && (view === "directions" || view === "navigating" || view === "reach");
   return (
     <div className={`app view-${view}`}>
       {/* keyboard users reach the search without tabbing through every map control */}
@@ -306,7 +310,7 @@ export function App() {
       {/* other views have their panel title as the page heading */}
       {view === "home" ? <h1 className="visually-hidden">OpenWebMap</h1> : null}
       <MapView>
-        <TrafficLayer visible={trafficVisible} />
+        <TrafficLayer visible={trafficVisible && !unmotorised} />
         <RouteLayer />
         <TransitLayer />
         <Markers />

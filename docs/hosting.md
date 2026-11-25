@@ -7,7 +7,7 @@ re-architecting.
 
 | Part | Kind | Resources (DE + NL) | Scales by |
 |---|---|---|---|
-| Web app | static files (~2.7 MB, ~560 kB gzipped on first load; no source maps) | — | CDN |
+| Web app | static files (~2.7 MB, ~700 kB gzipped on first load: ~485 kB app and MapLibre, ~170 kB map worker; no source maps) | — | CDN |
 | Basemap | one static file (~9 GB PMTiles) + fonts/sprites | storage only | CDN |
 | Photon | Java service | ~4–6 GB RAM, ~15 GB disk | more replicas |
 | Valhalla | C++ service | ~4–8 GB RAM (mmap), ~10 GB disk | more replicas |
@@ -111,3 +111,8 @@ trusted proxy saw. Behind Cloudflare set `TRUSTED_PROXIES` to Cloudflare's publi
 (https://www.cloudflare.com/ips/), space-separated, or all users would share one limit. Don't
 set it to private ranges on a Docker host: Docker's userland proxy (used for IPv6 clients, for
 example) connects from a private address, and anyone could then pick their own identity.
+
+That same proxy means that, without a CDN in front, **all IPv6 clients look like one** (the
+Docker bridge address) and share one limit. Serve IPv6 straight to the gateway instead: run
+it with `network_mode: host`, or enable IPv6 in Docker with `"userland-proxy": false` (and
+`ip6tables`) in `/etc/docker/daemon.json`, so the real client address reaches Caddy.
