@@ -26,6 +26,7 @@ import { RouteActions } from "./RouteActions.tsx";
 import {
   type BikeType,
   fetchModeDurations,
+  hasSteps,
   optimizeStopOrder,
   type Route,
   type RouteOptions,
@@ -569,7 +570,11 @@ export function DirectionsPanel() {
       ) : null}
       {routeStatus === "error" ? (
         <p className="status error">
-          {mode === "transit" ? t("transitError") : t("routeError")}{" "}
+          {!navigator.onLine
+            ? t("routeOffline")
+            : mode === "transit"
+              ? t("transitError")
+              : t("routeError")}{" "}
           <button
             type="button"
             className="link-button"
@@ -638,6 +643,9 @@ export function DirectionsPanel() {
           </div>
           <RouteActions route={route} waypoints={waypoints.filter((w): w is Place => !!w)} />
           {selectedRoute === 0 ? <TrafficSummary route={route} /> : null}
+          {mode === "pedestrian" && options.wheelchair && hasSteps(route) ? (
+            <p className="status error">{t("wheelchairSteps")}</p>
+          ) : null}
           <WeatherWarnings points={samplesAlong(route.shape)} />
           {mode === "auto" ? <RouteZones route={route} vehicle={options.vehicle} /> : null}
           {mode === "auto" && options.avoidHighways && route.hasHighway ? (

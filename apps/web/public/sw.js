@@ -94,7 +94,9 @@ async function cacheFirst(request) {
   const hit = await caches.match(request);
   if (hit) return hit;
   const response = await fetch(request);
-  if (response.ok) {
+  // a missing bundle file answered with the page must not be kept as that file
+  const html = (response.headers.get("content-type") ?? "").startsWith("text/html");
+  if (response.ok && !html) {
     const cache = await caches.open(SHELL_CACHE);
     await cache.put(request, response.clone());
     await trim(cache);

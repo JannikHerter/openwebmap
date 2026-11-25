@@ -13,7 +13,8 @@ An open-source, web-first alternative to Google Maps — built on OpenStreetMap,
   "optimise stop order"; avoid tolls, motorways or ferries; drag waypoints on the map;
   shareable links.
 - **Public transport** — connections and departures for Germany, the Netherlands and
-  Luxembourg (live delays in the Netherlands); Belgium is not covered yet (its timetables need
+  Luxembourg (live delays for Dutch trains; for buses, trams and metros
+  only partly, the operators' feed often fails to parse); Belgium is not covered yet (its timetables need
   a registration).
 - **Trip tools** — round trips of a chosen length, a fair meeting point for several people,
   routes along a GPX track.

@@ -1,10 +1,11 @@
 import type { TrafficEvent } from "@openwebmap/shared";
 import { bboxOf, bearingDeg, decodePolyline6, type LngLat } from "../lib/geo.ts";
 import { withTimeout } from "../lib/http.ts";
-import { locale } from "../lib/i18n.ts";
+import { locale, t } from "../lib/i18n.ts";
 import type { TransitTime } from "../state.tsx";
 import { fetchEvents } from "../traffic/api.ts";
 import { eventOnRoute } from "../traffic/useRouteIncidents.ts";
+import { isArrival } from "./maneuvers.ts";
 
 /** Modes Valhalla routes (street network). */
 export type StreetMode = "auto" | "bicycle" | "pedestrian";
@@ -54,6 +55,8 @@ export interface ManeuverSign {
 export interface Maneuver {
   type: number;
   instruction: string;
+  /** Arrival at a stop on the way (1 = the first stop); the trip goes on from there. */
+  stop?: number;
   verbalPre?: string;
   verbalAlert?: string;
   verbalPost?: string;
@@ -231,12 +234,12 @@ function toElevation(trip: ValhallaTrip): ElevationProfile | undefined {
 function toRoute(trip: ValhallaTrip, id: string, costing: string): Route {
   const shape: LngLat[] = [];
   const maneuvers: Maneuver[] = [];
-  for (const leg of trip.legs) {
+  trip.legs.forEach((leg, legIndex) => {
+    const lastLeg = legIndex === trip.legs.length - 1;
     const offset = shape.length > 0 ? shape.length - 1 : 0;
     const legShape = decodePolyline6(leg.shape);
     shape.push(...(shape.length > 0 ? legShape.slice(1) : legShape));
     for (const m of leg.maneuvers) {
-      // drop intermediate "arrive" maneuvers of via points except the last leg's
       const maneuver: Maneuver = {
         type: m.type,
         instruction: m.instruction,
@@ -255,9 +258,18 @@ function toRoute(trip: ValhallaTrip, id: string, costing: string): Route {
       if (m.roundabout_exit_count) maneuver.roundaboutExit = m.roundabout_exit_count;
       const sign = toSign(m.sign);
       if (sign) maneuver.sign = sign;
+      // the end of a leg before the last is a stop, not "you have arrived at your destination"
+      // (navigation announces stops itself)
+      if (!lastLeg && isArrival(m.type)) {
+        maneuver.instruction = t("arriveAtStop", { n: legIndex + 1 });
+        delete maneuver.verbalPre;
+        delete maneuver.verbalAlert;
+        delete maneuver.verbalPost;
+        maneuver.stop = legIndex + 1;
+      }
       maneuvers.push(maneuver);
     }
-  }
+  });
 
   // "via" = names of the longest stretches
   const byName = new Map<string, number>();
@@ -385,7 +397,9 @@ async function request(
     locations: waypoints.map(([lon, lat], i) => ({
       lon,
       lat,
-      type: i === 0 || i === waypoints.length - 1 ? "break" : "through",
+      // stops are stops: a leg ends there (with its own arrival step), and turning round is
+      // allowed (a stop in a dead end); "through" would route past it
+      type: i === 0 || i === waypoints.length - 1 ? "break" : "break_through",
     })),
     costing: costingFor(mode, options),
     costing_options: costingOptions(mode, options, live),
@@ -481,6 +495,49 @@ export function closureSpots(event: Pick<TrafficEvent, "geometry">): ExcludedSpo
   });
 }
 
+/** Valhalla maneuver types a wheelchair can't take (elevators, type 39, are fine). */
+const STEPS = new Set([40, 41]); // steps, escalator
+
+/**
+ * Valhalla's wheelchair profile still takes escalators (and sometimes steps): route again
+ * around them, a few times. If there's no way round, the route keeps them and says so.
+ */
+async function withoutSteps(
+  first: ValhallaResponse,
+  waypoints: LngLat[],
+  mode: StreetMode,
+  options: RouteOptions,
+  exclude: ExcludedSpot[],
+  signal?: AbortSignal,
+  when?: TransitTime,
+): Promise<ValhallaResponse> {
+  let best = first;
+  const avoided = [...exclude];
+  for (let round = 0; round < 3; round++) {
+    const spots: ExcludedSpot[] = [];
+    for (const leg of best.trip?.legs ?? []) {
+      const shape = decodePolyline6(leg.shape);
+      for (const m of leg.maneuvers) {
+        const at = STEPS.has(m.type) ? shape[m.begin_shape_index] : undefined;
+        if (at) spots.push({ lon: at[0], lat: at[1] });
+      }
+    }
+    if (!spots.length || avoided.length + spots.length > MAX_EXCLUDED) return best;
+    avoided.push(...spots);
+    const next = await request(waypoints, mode, options, true, 0, signal, when, avoided).catch(
+      () => undefined,
+    );
+    if (!next?.trip) return best;
+    best = next;
+  }
+  return best;
+}
+
+/** Whether a route still has steps or escalators (no step-free way was found). */
+export function hasSteps(route: Pick<Route, "maneuvers">): boolean {
+  return route.maneuvers.some((m) => STEPS.has(m.type));
+}
+
 /**
  * Closures scheduled at the trip's time that the normal route would run into. The new route
  * can meet others, so this looks a few times.
@@ -559,7 +616,9 @@ export async function fetchRoutes(
     mode === "auto" && !planned
       ? request(waypoints, mode, options, false, 0, signal).catch(() => undefined)
       : Promise.resolve(undefined);
-  const live = await main;
+  let live = await main;
+  if (mode === "pedestrian" && options.wheelchair)
+    live = await withoutSteps(live, waypoints, mode, options, exclude, signal, when);
   const trips = [live.trip, ...(live.alternates ?? []).map((a) => a.trip)].filter(
     (t): t is ValhallaTrip => !!t,
   );

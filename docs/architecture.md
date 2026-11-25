@@ -72,7 +72,7 @@ A small Node process, designed to run as a **single instance per routing graph**
    to the shared model (`TrafficEvent`, `FlowSegment`). Parsers are pure and unit-tested.
 2. **Matcher** (`src/matcher.ts`) map-matches each location (line or point) with Valhalla's
    `trace_attributes` and caches the result (edge GraphIds + shape) in SQLite. Implausible
-   matches (length off by > 40 %) are rejected.
+   matches are rejected: shorter than 0.6× or longer than 1.6× the expected length.
 3. **State** (`src/state.ts`) keeps the latest snapshot of every source; stale snapshots
    expire after 4 missed polls.
 4. **Live traffic writer** (`src/live-traffic.ts`) merges the per-edge speeds of all sources

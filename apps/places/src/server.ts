@@ -1,5 +1,6 @@
 import type { ImagerySourcesResponse, StreetPictureResponse } from "@openwebmap/shared";
 import { Hono, type MiddlewareHandler } from "hono";
+import { bodyLimit } from "hono/body-limit";
 import { compress } from "hono/compress";
 import type { AirQualityStore } from "./air/uba.ts";
 import type { ChargingStore } from "./charging/store.ts";
@@ -113,6 +114,15 @@ export function createApp(
         return c.json({ error: "too many requests, try later" }, 429, { "retry-after": "10" });
       await next();
     };
+  // bodies are read before they're checked: cap them first (the gateway does too)
+  for (const path of ["/v1/notes", "/v1/live", "/v1/live/*"])
+    app.use(
+      path,
+      bodyLimit({
+        maxSize: 16 * 1024,
+        onError: (c) => c.json({ error: "request too large" }, 413),
+      }),
+    );
   for (const path of ["/v1/media", "/v1/reviews", "/v1/street", "/v1/street/*"])
     app.use(path, limited(limits.lookups));
   for (const path of ["/v1/imagery/:z/*", "/v1/radar/:frame/*", "/v1/image/*"])

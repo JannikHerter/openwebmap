@@ -13,6 +13,13 @@ scripts/data/import-transit.sh        # MOTIS import → data/transit/build, swa
 docker compose -p openwebmap -f infra/docker-compose.yml up -d motis
 ```
 
+> **Keep the static timetables fresh.** OpenOV rebuilds the Dutch GTFS every day with new
+> trip ids; with a static feed a few days old, MOTIS can't match a third of the realtime
+> trip updates (`trip_resolve_error` in its log) and delays go missing. Run
+> `download-transit.sh && import-transit.sh` daily (it only re-imports what changed). The
+> same log shows occasional `parser_error=1` for `tripUpdates.pb`/`alerts.pb` when a poll
+> catches the file while OpenOV rewrites it; the next poll is fine.
+
 ## In use
 
 | Feed id | Publisher | Coverage | Licence | Static refresh | Realtime |

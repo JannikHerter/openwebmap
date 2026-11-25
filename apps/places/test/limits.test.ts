@@ -46,3 +46,19 @@ describe("limits on lookups", () => {
     expect((await get("198.51.100.78")).status).toBe(429);
   });
 });
+
+describe("request bodies", () => {
+  it("refuses a huge body before reading it", async () => {
+    const app = createApp({
+      userAgent: "test",
+      fetchJson: async () => ({}),
+      images: {} as never,
+    } as never);
+    const res = await app.request("/v1/notes", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ text: "x".repeat(100_000) }),
+    });
+    expect(res.status).toBe(413);
+  });
+});

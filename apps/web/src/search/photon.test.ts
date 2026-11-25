@@ -176,4 +176,24 @@ describe("mergeResults (search bias)", () => {
     ];
     expect(mergeResults(biased, global, "Albert Heijn", 8, amsterdam)[0]?.id).toBe("ams");
   });
+
+  it("finds a landmark by its own-language name when the UI language names it otherwise", () => {
+    const cathedral = at("W4532022", "Cologne Cathedral", [6.958, 50.941], {
+      category: "amenity=place_of_worship",
+      tags: { wikidata: "Q4176" },
+    });
+    const ticket = at("N1", "Kölner Dom - Zentralkasse", [6.958, 50.942], {
+      category: "shop=ticket",
+    });
+    const native = [{ ...cathedral, name: "Kölner Dom" }];
+    const ids = mergeResults(
+      [ticket, cathedral],
+      [cathedral],
+      "Kölner Dom",
+      8,
+      cologne,
+      native,
+    ).map((p) => p.id);
+    expect(ids[0]).toBe("W4532022");
+  });
 });

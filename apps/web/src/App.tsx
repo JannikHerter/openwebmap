@@ -103,7 +103,10 @@ function SearchBar() {
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== "Escape" || e.defaultPrevented) return;
       const target = e.target as Element | null;
-      if (target?.closest("input, textarea, select, [role=dialog], .maplibregl-popup")) return;
+      if (target?.closest("input, textarea, select, dialog, [role=dialog], .maplibregl-popup"))
+        return;
+      // a native dialog closes on Escape itself; the card behind it stays
+      if (document.querySelector("dialog[open]")) return;
       dispatch({ type: "home" });
     };
     window.addEventListener("keydown", onKey);

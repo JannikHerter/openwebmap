@@ -6,6 +6,7 @@ import { kindLabel } from "../place/osmLabels.ts";
 import type { CategoryId } from "../state.tsx";
 import { CATEGORIES, categoryIcon, matchCategory } from "../ui/categories.ts";
 import { Icon } from "../ui/Icon.tsx";
+import { parseCoordinates } from "./coords.ts";
 import { type Place, searchPlaces } from "./photon.ts";
 
 interface Props {
@@ -134,6 +135,17 @@ export function PlaceInput({
         lngLat: [0, 0],
       }
     : undefined;
+  // typed coordinates: a pin there, first
+  const coords = empty ? undefined : parseCoordinates(text);
+  const coordsOption: Place | undefined = coords
+    ? {
+        id: `pin:${coords[0].toFixed(6)},${coords[1].toFixed(6)}`,
+        name: `${coords[1].toFixed(5)}, ${coords[0].toFixed(5)}`,
+        address: t("coordinates"),
+        lngLat: coords,
+        isPin: true,
+      }
+    : undefined;
   // typed text that matches a saved or recent place puts it first
   const query = text.trim().toLocaleLowerCase();
   const ownMatches = empty
@@ -142,7 +154,12 @@ export function PlaceInput({
   const options: Place[] = dedupe(
     empty
       ? [...(myLocationOption ? [myLocationOption] : []), ...suggestions]
-      : [...(categoryOption ? [categoryOption] : []), ...ownMatches, ...results],
+      : [
+          ...(coordsOption ? [coordsOption] : []),
+          ...(categoryOption ? [categoryOption] : []),
+          ...ownMatches,
+          ...results,
+        ],
   );
   const open =
     focused &&

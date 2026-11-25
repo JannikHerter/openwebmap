@@ -3319,7 +3319,31 @@ details.live-share summary {
   opacity: 0.45;
 }
 
-/* focused from code (after choosing a search result), not a control: no focus ring */
-.place-header h2:focus:not(:focus-visible) {
+/* focused from code (after choosing a search result); a heading, not a control: no ring */
+.place-header h2:focus {
   outline: none;
+}
+
+/* phone on its side: instruction and trip bar side by side in the left half, the map with
+   the position on the right (stacked, they covered almost all of a 360 px tall screen) */
+@media (max-height: 480px) and (orientation: landscape) {
+  .navigation {
+    flex-direction: row;
+    align-items: flex-start;
+    justify-content: flex-start;
+  }
+  .navigation > .nav-banner,
+  .navigation > .nav-footer {
+    width: min(46vw, 420px);
+    margin: 8px;
+  }
+  .navigation > .nav-footer {
+    align-self: flex-end;
+  }
+  .navigation .nav-banner {
+    padding: 10px 12px;
+  }
+  .navigation .nav-distance {
+    font-size: 1.3em;
+  }
 }

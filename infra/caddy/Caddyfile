@@ -68,6 +68,8 @@
 	@search path /api/search/api /api/search/reverse
 	handle @search {
 		uri strip_prefix /api/search
+		# no raw index data for anyone
+		uri query -debug
 		reverse_proxy photon:2322 {
 			header_down -Access-Control-Allow-Origin
 		}
@@ -76,6 +78,10 @@
 	# Places service: photos/descriptions via a caching proxy (no third-party requests from
 	# browsers). Its own image URLs are signed, so it is not an open proxy.
 	handle_path /api/places/* {
+		# notes and encrypted positions are small; nothing here takes uploads
+		request_body {
+			max_size 32KB
+		}
 		reverse_proxy {$PLACES_UPSTREAM} {
 			# who the client is, as decided above; replaces anything the client sent
 			header_up X-Client-IP {client_ip}
@@ -127,11 +133,18 @@
 	}
 
 	# Web app (single-page app, built with `pnpm build`). Files in /assets are content-hashed.
-	@hashed path /assets/*
-	header @hashed Cache-Control "public, max-age=31536000, immutable"
 	# the page and the service worker name the current bundle: always ask before using a copy
 	@page path / /index.html /sw.js
 	header @page Cache-Control "no-cache"
+	# a bundle file that isn't there (an old page after a deploy) is a 404, never the page:
+	# served as JavaScript with "immutable", the HTML would stick in caches for a year
+	handle /assets/* {
+		root * /srv/web
+		# immutable only for files that exist (not for the 404 of a missing one)
+		@exists file
+		header @exists Cache-Control "public, max-age=31536000, immutable"
+		file_server
+	}
 	handle {
 		root * /srv/web
 		try_files {path} /index.html

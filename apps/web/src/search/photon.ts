@@ -130,6 +130,11 @@ export function mergeResults(
   limit: number,
   /** The map view: results within `radiusKm` of `center` count as near. */
   view?: { center: LngLat; radiusKm: number },
+  /**
+   * The unbiased query with names in their own language (OSM `name`): "Kölner Dom" is the
+   * cathedral even where the UI calls it "Cologne Cathedral" or "Dom van Keulen".
+   */
+  native: Place[] = [],
 ): Place[] {
   const q = normalize(query.trim());
   const lead = global[0] && MAJOR_KINDS.has(global[0].kind ?? "") ? [global[0]] : [];
@@ -149,11 +154,27 @@ export function mergeResults(
     .map((p, i) => ({ p, i, s: score(p) }))
     .sort((a, b) => b.s - a.s || a.i - b.i)
     .map(({ p }) => p);
-  const landmark = global.find(
-    (p) => normalize(p.name) === q && wellKnown(p) && !lead.includes(p) && !exact.includes(p),
-  );
-  const localMatch = biased.some((p) => hasWord(p) && !isStreet(p) && near(p));
-  const local = !landmark ? ranked : localMatch ? [...ranked, landmark] : [landmark, ...ranked];
+  const free = (p: Place | undefined) => !!p && !lead.includes(p) && !exact.includes(p);
+  // Photon's own best unbiased guess, when it is a well-known place: it matches every
+  // language's name, so it finds "Kölner Dom" in an English UI (shown as "Cologne
+  // Cathedral", which our word match can't see)
+  const top = global[0] && wellKnown(global[0]) && free(global[0]) ? global[0] : undefined;
+  const exactFar = global.find((p) => normalize(p.name) === q && wellKnown(p) && free(p));
+  const nearWord = biased.filter((p) => hasWord(p) && !isStreet(p) && near(p));
+  // the well-known place named exactly so in its own language, as the UI names it if we can
+  const nativeHit = native.find((p) => normalize(p.name) === q && wellKnown(p));
+  const shown = nativeHit && [...global, ...biased].find((p) => p.id === nativeHit.id);
+  const nativeLandmark = nativeHit && free(shown ?? nativeHit) ? (shown ?? nativeHit) : undefined;
+  const strong = nativeLandmark ?? top;
+  const landmark =
+    // in the view anyway, or nothing near the view has that word: what the user means
+    strong && ((!!view && near(strong)) || !nearWord.length)
+      ? strong
+      : exactFar && !nearWord.length
+        ? exactFar
+        : undefined;
+  const fallback = landmark ? undefined : (nativeLandmark ?? exactFar);
+  const local = landmark ? [landmark, ...ranked] : fallback ? [...ranked, fallback] : ranked;
   // dedupe by id and by what the user sees: OSM often has a city as node *and* boundary,
   // and long streets as several ways ("Amsterdamer Straße, 13347 Berlin" twice)
   const seen = new Set<string>();
@@ -224,17 +245,20 @@ export async function searchPlaces(
   // beats "Köln Hauptbahnhof" in the middle of the map. Far places come from the global query.
   biased.set("zoom", String(Math.round(Math.min(16, Math.max(4, (opts.zoom ?? 12) + 2)))));
   biased.set("location_bias_scale", "0.3");
-  const [near, global] = await Promise.all([
-    photonSearch(biased, opts.signal),
-    // the unbiased query is best effort: if it fails, local results are still shown
-    photonSearch(new URLSearchParams({ ...base, limit: "5" }), opts.signal).catch((err) => {
+  // the unbiased queries are best effort: if they fail, local results are still shown
+  const bestEffort = (params: URLSearchParams) =>
+    photonSearch(params, opts.signal).catch((err) => {
       if ((err as Error).name === "AbortError") throw err;
       return [] as Place[];
-    }),
+    });
+  const [near, global, native] = await Promise.all([
+    photonSearch(biased, opts.signal),
+    bestEffort(new URLSearchParams({ ...base, limit: "5" })),
+    bestEffort(new URLSearchParams({ ...base, limit: "3", lang: "default" })),
   ]);
   // about half the width of the view: what the user is looking at
   const radiusKm = Math.max(10, 40_000 / 2 ** (opts.zoom ?? 12));
-  return mergeResults(near, global, query, limit, { center: opts.near, radiusKm });
+  return mergeResults(near, global, query, limit, { center: opts.near, radiusKm }, native);
 }
 
 export async function reverseGeocode(

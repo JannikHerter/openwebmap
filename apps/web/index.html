@@ -12,7 +12,29 @@
     <title>OpenWebMap</title>
   </head>
   <body>
-    <div id="root"></div>
+    <!-- shown until the app has loaded (replaced by React): not a blank page on a slow line -->
+    <style>
+      .boot {
+        position: fixed;
+        inset: 0;
+        display: grid;
+        place-items: center;
+        align-content: center;
+        gap: 12px;
+        font: 500 1.1rem system-ui, sans-serif;
+        color: #475569;
+        background: #f1f5f4;
+      }
+      @media (prefers-color-scheme: dark) {
+        .boot {
+          color: #cbd5e1;
+          background: #0f172a;
+        }
+      }
+    </style>
+    <div id="root">
+      <div class="boot"><img src="/icon.svg" width="56" height="56" alt="" /><span>OpenWebMap</span></div>
+    </div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>
