@@ -13,6 +13,10 @@ import { language, t } from "../lib/i18n.ts";
 export const LABELS_START_LAYER = "roads_labels_minor";
 
 export const BASEMAP_SOURCE = "protomaps";
+/** The whole world at zoom 0–5 (15 MB), for the globe view: our basemap covers only the region. */
+const WORLD_SOURCE = "protomaps-world";
+/** From this zoom the region's own tiles take over. */
+const WORLD_MAX_ZOOM = 6;
 /** Aerial imagery through the places service (ADR 0005). */
 export const IMAGERY_SOURCE = "owm-imagery";
 export const IMAGERY_LAYER = "owm-imagery";
@@ -36,6 +40,7 @@ export const INDOOR_LAYERS = ["owm-indoor-fill", "owm-indoor-line", "owm-indoor-
 /** Sources that belong to the style itself (rebuilt by buildStyle, not carried over). */
 const STYLE_SOURCES = new Set([
   BASEMAP_SOURCE,
+  WORLD_SOURCE,
   IMAGERY_SOURCE,
   DEM_SOURCE,
   TERRAIN_SOURCE,
@@ -63,6 +68,31 @@ export interface StyleOptions {
   indoor?: boolean;
   /** Aerial photos of an earlier year (NL), 0/undefined = current. */
   imageryYear?: number;
+  /** Globe projection: zoomed out, the world beyond the region is drawn too. */
+  globe?: boolean;
+}
+
+/**
+ * Below WORLD_MAX_ZOOM every basemap layer is drawn from the world archive instead (same
+ * Protomaps schema, same look), each copy right below its original so the order stays.
+ */
+function withWorld(list: LayerSpecification[]): LayerSpecification[] {
+  const out: LayerSpecification[] = [];
+  for (const layer of list) {
+    if (!("source" in layer) || layer.source !== BASEMAP_SOURCE) {
+      out.push(layer);
+      continue;
+    }
+    if ((layer.minzoom ?? 0) < WORLD_MAX_ZOOM)
+      out.push({
+        ...layer,
+        id: `world-${layer.id}`,
+        source: WORLD_SOURCE,
+        maxzoom: Math.min(layer.maxzoom ?? 24, WORLD_MAX_ZOOM),
+      } as LayerSpecification);
+    out.push({ ...layer, minzoom: Math.max(layer.minzoom ?? 0, WORLD_MAX_ZOOM) });
+  }
+  return out;
 }
 
 const ROUTE_KINDS = {
@@ -370,6 +400,14 @@ export function buildStyle(options: StyleOptions): StyleSpecification {
     baseLayers = baseLayers.flatMap((l) => forSatellite(l) ?? []);
   }
   baseLayers = baseLayers.map(lite ? lighten : explicitZoomRange);
+  if (options.globe) {
+    sources[WORLD_SOURCE] = {
+      type: "vector",
+      url: `pmtiles://${origin}/tiles/world-low.pmtiles`,
+      attribution: (sources[BASEMAP_SOURCE] as { attribution?: string }).attribution ?? "",
+    };
+    baseLayers = withWorld(baseLayers);
+  }
   const dem = (): SourceSpecification => ({
     type: "raster-dem",
     url: `pmtiles://${origin}/tiles/terrain.pmtiles`,

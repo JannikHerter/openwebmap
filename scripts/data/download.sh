@@ -149,6 +149,11 @@ download_tiles() {
   "$DATA/bin/pmtiles" extract "https://build.protomaps.com/$build" "$DATA/tiles/basemap.pmtiles.tmp" \
     --bbox="$TILES_BBOX" --download-threads=8
   mv "$DATA/tiles/basemap.pmtiles.tmp" "$DATA/tiles/basemap.pmtiles"
+  # the whole world at zoom 0–5 (~15 MB) for the globe view, which shows beyond the region
+  echo "==> World overview (zoom 0–5) for the globe"
+  "$DATA/bin/pmtiles" extract "https://build.protomaps.com/$build" "$DATA/tiles/world-low.pmtiles.tmp" \
+    --maxzoom=5 --download-threads=4
+  mv "$DATA/tiles/world-low.pmtiles.tmp" "$DATA/tiles/world-low.pmtiles"
 }
 
 # Low-emission zones for route warnings: OSM boundary=low_emission_zone (DE/BE/LU, ODbL) from

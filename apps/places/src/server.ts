@@ -214,7 +214,9 @@ export function createApp(
       return c.json({ error: "bbox too large" }, 400);
     if (!deps.charging) return c.json({ locations: [], fetched: {} });
     c.header("cache-control", "public, max-age=60");
-    return c.json(deps.charging.inBbox(W, S, E, N));
+    // the EV planner wants fast chargers only (`minKw=50`)
+    const minKw = Math.max(0, Math.min(400, Number(c.req.query("minKw") ?? 0) || 0));
+    return c.json(deps.charging.inBbox(W, S, E, N, 500, minKw));
   });
 
   /** Live free spaces in car parks (DE: MobiData BW, NL: RDW) in a bbox of at most a city. */

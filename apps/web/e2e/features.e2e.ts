@@ -641,7 +641,7 @@ test("place card shows open reviews and the travel guide as plain text", async (
   await page.goto("/?place=6.958300,50.941300&name=K%C3%B6lner%20Dom");
   const reviews = page.getByRole("region", { name: "Reviews" });
   await expect(reviews).toContainText("<b>Lovely</b> beer");
-  await expect(reviews.getByRole("img", { name: "4.0 of 5 stars" })).toBeVisible();
+  await expect(reviews.getByRole("img", { name: "4 of 5 stars" })).toBeVisible();
   // written in the app (signed on the device), not on Mangrove's site
   await expect(reviews.getByRole("button", { name: "Write a review" })).toBeVisible();
   await expect(page.locator(".place-travel")).toContainText("Cologne is a city on the Rhine.");

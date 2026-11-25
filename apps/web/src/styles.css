@@ -2287,6 +2287,11 @@ summary {
   box-shadow: var(--shadow);
 }
 
+/* above the radar's time bar when both are shown */
+.radar-bar.traffic-alert {
+  bottom: 116px;
+}
+
 .radar-scale {
   display: flex;
   flex: 1;
@@ -2356,6 +2361,10 @@ summary {
     width: auto;
     transform: none;
     bottom: calc(var(--sheet-h, 0px) + 34px + 40px);
+  }
+
+  .radar-bar.traffic-alert {
+    bottom: calc(var(--sheet-h, 0px) + 34px + 92px);
   }
 }
 

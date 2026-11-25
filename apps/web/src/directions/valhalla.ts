@@ -1,5 +1,5 @@
 import type { TrafficEvent } from "@openwebmap/shared";
-import { bboxOf, bearingDeg, decodePolyline6, type LngLat } from "../lib/geo.ts";
+import { bboxOf, bearingDeg, decodePolyline6, distanceM, type LngLat } from "../lib/geo.ts";
 import { withTimeout } from "../lib/http.ts";
 import { locale, t } from "../lib/i18n.ts";
 import type { TransitTime } from "../state.tsx";
@@ -725,6 +725,15 @@ async function roadsAlong(encodedShape: string, costing: string, signal?: AbortS
  * Travel time per mode for the mode tabs ("Car 44 min · Bike 2 h 24 · Walk 8 h"). One light
  * request per mode, in parallel; a mode that can't be routed (limits, no path) is left out.
  */
+/**
+ * Valhalla's `max_distance` per costing (scripts/data/valhalla-limits.sh): the sum of the
+ * straight-line distances between the waypoints.
+ */
+const MODE_LIMIT_M: Partial<Record<StreetMode, number>> = {
+  bicycle: 300_000,
+  pedestrian: 100_000,
+};
+
 export async function fetchModeDurations(
   waypoints: LngLat[],
   options: RouteOptions,
@@ -734,11 +743,18 @@ export async function fetchModeDurations(
   skip?: TravelMode,
 ): Promise<Partial<Record<TravelMode, number | null>>> {
   const modes = (["auto", "bicycle", "pedestrian"] as StreetMode[]).filter((m) => m !== skip);
+  const straight = waypoints.reduce(
+    (sum, p, i) => (i ? sum + distanceM(waypoints[i - 1] as LngLat, p) : 0),
+    0,
+  );
   const times = await Promise.all(
     modes.map((m) =>
-      request(waypoints, m, options, when?.time === undefined, 0, signal, when)
-        .then((r) => r.trip?.summary.time)
-        .catch(() => undefined),
+      // beyond the router's limit for this mode it answers 400 anyway: don't ask
+      straight > (MODE_LIMIT_M[m] ?? Number.POSITIVE_INFINITY)
+        ? undefined
+        : request(waypoints, m, options, when?.time === undefined, 0, signal, when)
+            .then((r) => r.trip?.summary.time)
+            .catch(() => undefined),
     ),
   );
   // null: no route in this mode (e.g. walking 300 km), so the tab can say so

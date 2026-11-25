@@ -26,7 +26,7 @@ plans charging stops (`apps/web/src/directions/ev.ts`):
   looked for when the battery would fall below that, between 60 % and 100 % of the usable
   range driven since the last charge.
 - Candidates come from `/v1/charging` (DOT-NL, Chargy, BNetzA) in small boxes (±0.03°)
-  every 4 km along that stretch of the route, at most 30 requests per plan: fast chargers
+  every 4 km along that stretch of the route, at most 30 requests per stop (only locations with ≥ 50 kW, `minKw=50`): fast chargers
   (≥ 50 kW DC) within 1.5 km of the route, the most powerful first, then the nearest.
 - "Add them to the route" inserts the stops as via points in order, so Valhalla routes
   through them and the times include the detour (charging time itself isn't modelled).

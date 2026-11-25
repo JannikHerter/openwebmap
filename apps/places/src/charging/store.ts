@@ -99,16 +99,25 @@ export class ChargingStore {
       }
   }
 
-  inBbox(w: number, s: number, e: number, n: number, limit = 500): ChargingResponse {
-    const out: ChargeLocation[] = [];
-    for (let x = Math.floor(w / CELL); x <= Math.floor(e / CELL) && out.length < limit; x++)
-      for (let y = Math.floor(s / CELL); y <= Math.floor(n / CELL) && out.length < limit; y++)
+  /**
+   * Locations in the box, nearest to its centre first, at most `limit` (dense Dutch cities
+   * have thousands in a small box). `minKw`: only those with a connector at least this fast.
+   */
+  inBbox(w: number, s: number, e: number, n: number, limit = 500, minKw = 0): ChargingResponse {
+    const found: Array<{ loc: ChargeLocation; d: number }> = [];
+    const cx = (w + e) / 2;
+    const cy = (s + n) / 2;
+    const kx = Math.cos((cy * Math.PI) / 180);
+    for (let x = Math.floor(w / CELL); x <= Math.floor(e / CELL); x++)
+      for (let y = Math.floor(s / CELL); y <= Math.floor(n / CELL); y++)
         for (const loc of this.grid.get(`${x}:${y}`) ?? []) {
           const [lon, lat] = loc.lngLat;
-          if (lon >= w && lon <= e && lat >= s && lat <= n) out.push(loc);
-          if (out.length >= limit) break;
+          if (lon < w || lon > e || lat < s || lat > n) continue;
+          if (minKw > 0 && !loc.connectors.some((c) => c.powerKw >= minKw)) continue;
+          found.push({ loc, d: ((lon - cx) * kx) ** 2 + (lat - cy) ** 2 });
         }
-    return { locations: out, fetched: { ...this.fetched } };
+    if (found.length > limit) found.sort((a, b) => a.d - b.d);
+    return { locations: found.slice(0, limit).map((f) => f.loc), fetched: { ...this.fetched } };
   }
 
   async refresh(feed: Feed): Promise<void> {

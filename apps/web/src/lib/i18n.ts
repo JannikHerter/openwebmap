@@ -174,6 +174,7 @@ const en = {
   radarHeavy: "heavy",
   radarLoading: "loading",
   radarUnavailable: "The rain radar can't be loaded right now.",
+  trafficUnavailable: "Live traffic can't be loaded right now.",
   liveQrNote: "Anyone who scans this sees your live location until sharing ends.",
   writeFirstReview: "Write the first open review",
   avoidPlannedImpossible:
@@ -685,6 +686,7 @@ const de: Dictionary = {
   radarHeavy: "stark",
   radarLoading: "lädt",
   radarUnavailable: "Das Regenradar kann gerade nicht geladen werden.",
+  trafficUnavailable: "Die Verkehrslage kann gerade nicht geladen werden.",
   liveQrNote: "Wer diesen Code scannt, sieht Ihren Live-Standort, bis das Teilen endet.",
   writeFirstReview: "Erste offene Bewertung schreiben",
   avoidPlannedImpossible:
@@ -1193,6 +1195,7 @@ const nl: Dictionary = {
   radarHeavy: "zwaar",
   radarLoading: "laden",
   radarUnavailable: "De buienradar kan nu niet worden geladen.",
+  trafficUnavailable: "De actuele verkeersinformatie kan nu niet worden geladen.",
   liveQrNote: "Wie deze code scant, ziet je live locatie tot het delen stopt.",
   writeFirstReview: "Eerste open beoordeling schrijven",
   avoidPlannedImpossible:

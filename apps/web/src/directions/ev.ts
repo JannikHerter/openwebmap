@@ -92,7 +92,9 @@ export async function planChargingStops(
       boxes.push([lon - BOX_DEG, lat - BOX_DEG, lon + BOX_DEG, lat + BOX_DEG]);
     }
     const found = (
-      await Promise.all(boxes.map((b) => fetchCharging(b, signal).catch(() => undefined)))
+      await Promise.all(
+        boxes.map((b) => fetchCharging(b, signal, MIN_POWER_KW).catch(() => undefined)),
+      )
     ).flatMap((r) => r?.locations ?? []);
     const stop = pickCharger(found, shape, cum, windowFrom, windowTo);
     if (!stop) return undefined;

@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { formatDistance } from "../lib/format.ts";
+import { formatDecimal, formatDistance } from "../lib/format.ts";
 import { cumulative, distanceM, type LngLat } from "../lib/geo.ts";
 import { t } from "../lib/i18n.ts";
 import type { Place } from "../search/photon.ts";
@@ -19,7 +19,7 @@ export function EnergyLine({ route, electric }: { route: Route; electric: boolea
       {electric
         ? t("energyKwh", { n: Math.round(e.amount) })
         : t("energyPetrol", {
-            n: e.amount.toFixed(1),
+            n: formatDecimal(e.amount),
             co2: Math.round(e.co2Kg ?? 0),
           })}
     </p>

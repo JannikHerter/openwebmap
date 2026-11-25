@@ -3,6 +3,7 @@ import { useEffect, useMemo, useState } from "react";
 import {
   availability,
   fetchCharging,
+  freshStatus,
   nearestLocation,
   placeFromLocation,
 } from "../charging/charging.ts";
@@ -130,7 +131,8 @@ function useChargingAvailability(places: Array<Place & { def: CategoryDef }>) {
         const map = new Map<string, { free: number; total: number }>();
         for (const p of chargers) {
           const loc = nearestLocation(res.locations, p.lngLat);
-          const a = loc ? availability(loc) : undefined;
+          // a status not reported for a day isn't shown as live (the card says how old it is)
+          const a = loc && freshStatus(loc) ? availability(loc) : undefined;
           if (a) map.set(p.id, a);
         }
         setById(map);

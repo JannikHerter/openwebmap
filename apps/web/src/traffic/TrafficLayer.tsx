@@ -6,7 +6,7 @@ import type {
 } from "@openwebmap/shared";
 import type { ExpressionSpecification, GeoJSONSource, MapLayerMouseEvent } from "maplibre-gl";
 import * as maplibregl from "maplibre-gl";
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { formatAgo, formatDateTime } from "../lib/format.ts";
 import { t } from "../lib/i18n.ts";
 import { useMap } from "../map/MapView.tsx";
@@ -287,6 +287,8 @@ export function TrafficLayer({ visible }: { visible: boolean }) {
   const visibleRef = useRef(visible);
   visibleRef.current = visible;
   const refreshRef = useRef<() => void>(() => {});
+  /** The traffic service didn't answer: say so, an empty map would read as "no jams". */
+  const [failed, setFailed] = useState(false);
 
   useEffect(() => {
     if (!map) return;
@@ -375,8 +377,10 @@ export function TrafficLayer({ visible }: { visible: boolean }) {
           shapesAt,
           ...(shapes ? { shapes } : {}),
         };
-      } catch {
-        // traffic is optional; keep the last data
+        setFailed(false);
+      } catch (err) {
+        // traffic is optional; keep the last data, but tell the user it isn't live
+        if ((err as Error).name !== "AbortError") setFailed(true);
       }
     };
     const schedule = () => {
@@ -455,5 +459,13 @@ export function TrafficLayer({ visible }: { visible: boolean }) {
     };
   }, [map, visible]);
 
-  return null;
+  if (!visible || !failed) return null;
+  return (
+    <div className="radar-bar traffic-alert" role="status">
+      <span>{t("trafficUnavailable")}</span>{" "}
+      <button type="button" className="link-button" onClick={() => refreshRef.current()}>
+        {t("tryAgain")}
+      </button>
+    </div>
+  );
 }

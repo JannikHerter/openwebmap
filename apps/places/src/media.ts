@@ -1,5 +1,5 @@
 import type { PlaceDescription, PlaceMediaResponse, PlacePhoto } from "@openwebmap/shared";
-import { proxyUrl } from "./proxy.ts";
+import { allowedSource, proxyUrl } from "./proxy.ts";
 import {
   commonsTitlesFromTags,
   parseCommonsCategory,
@@ -173,10 +173,13 @@ async function loadMedia(q: MediaQuery, deps: MediaDeps): Promise<PlaceMediaResp
       : []),
   ];
 
-  const photos: PlacePhoto[] = raw.map((p) => {
-    const { src, ...rest } = p;
-    return { ...rest, url: proxyUrl(deps.publicPrefix, deps.secret, src) };
-  });
+  // only pictures our image proxy will fetch (a Panoramax instance we haven't checked is left out)
+  const photos: PlacePhoto[] = raw
+    .filter((p) => allowedSource(p.src))
+    .map((p) => {
+      const { src, ...rest } = p;
+      return { ...rest, url: proxyUrl(deps.publicPrefix, deps.secret, src) };
+    });
 
   const result: PlaceMediaResponse = { photos };
   const parsed = summary

@@ -37,3 +37,21 @@ describe("charging helpers", () => {
     expect(n - s).toBeCloseTo(0.0027, 3);
   });
 });
+
+describe("freshStatus", () => {
+  it("treats a status older than a day as stale", async () => {
+    const { freshStatus } = await import("./charging.ts");
+    const now = Date.parse("2026-11-25T12:00:00Z");
+    const loc = (updated?: string) =>
+      ({
+        id: "x",
+        lngLat: [0, 0],
+        connectors: [],
+        source: "ndw",
+        ...(updated ? { updated } : {}),
+      }) as never;
+    expect(freshStatus(loc("2026-11-25T08:00:00Z"), now)).toBe(true);
+    expect(freshStatus(loc("2026-11-13T08:00:00Z"), now)).toBe(false);
+    expect(freshStatus(loc(), now)).toBe(true);
+  });
+});

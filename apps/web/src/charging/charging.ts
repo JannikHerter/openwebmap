@@ -7,9 +7,13 @@ import type { Place } from "../search/photon.ts";
 export async function fetchCharging(
   [w, s, e, n]: [number, number, number, number],
   signal?: AbortSignal,
+  /** Only locations with a connector at least this fast (kW). */
+  minKw = 0,
 ): Promise<ChargingResponse> {
   const bbox = [w, s, e, n].map((v) => v.toFixed(5)).join(",");
-  const res = await fetch(`/api/places/v1/charging?bbox=${bbox}`, { signal: withTimeout(signal) });
+  const res = await fetch(`/api/places/v1/charging?bbox=${bbox}${minKw ? `&minKw=${minKw}` : ""}`, {
+    signal: withTimeout(signal),
+  });
   if (!res.ok) return { locations: [], fetched: {} };
   return (await res.json()) as ChargingResponse;
 }
@@ -72,6 +76,15 @@ export function availability(loc: ChargeLocation): { free: number; total: number
     free: loc.connectors.reduce((n, c) => n + (c.available ?? 0), 0),
     total: loc.connectors.reduce((n, c) => n + c.total, 0),
   };
+}
+
+/** A status this old (a station that stopped reporting) is no "free" in a list. */
+const STALE_MS = 24 * 3600_000;
+
+/** Whether the operator reported the status recently (or the feed has no times at all). */
+export function freshStatus(loc: ChargeLocation, now = Date.now()): boolean {
+  const t = Date.parse(loc.updated ?? "");
+  return !Number.isFinite(t) || now - t <= STALE_MS;
 }
 
 /** Box of ±`m` metres around a point. */

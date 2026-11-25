@@ -3,6 +3,11 @@ import { locale, t } from "./i18n.ts";
 const numberFmt = new Intl.NumberFormat(locale, { maximumFractionDigits: 1 });
 const integerFmt = new Intl.NumberFormat(locale, { maximumFractionDigits: 0 });
 
+/** 3.46 → "3.5" / "3,5" depending on the language (one decimal at most). */
+export function formatDecimal(n: number): string {
+  return numberFmt.format(n);
+}
+
 /** 104831 → "104,831" / "104.831" depending on the language. */
 export function formatCount(n: number): string {
   return integerFmt.format(n);

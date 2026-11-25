@@ -35,6 +35,8 @@ const ALLOWED_HOSTS = [
   /(^|\.)panoramax\.xyz$/,
   /^panoramax\.openstreetmap\.fr$/,
   /^panoramax\.ign\.fr$/,
+  // MapComplete's instance (federated with panoramax.xyz; licence per picture, as elsewhere)
+  /^panoramax\.mapcomplete\.org$/,
 ];
 const MAX_IMAGE_BYTES = 8 * 1024 * 1024;
 

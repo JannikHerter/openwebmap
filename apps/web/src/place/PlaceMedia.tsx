@@ -57,12 +57,22 @@ function Attribution({ photo }: { photo: PlacePhoto }) {
 }
 
 /** Large first photo with attribution, the others as a strip of thumbnails. */
-export function PhotoGallery({ photos, name }: { photos: PlacePhoto[]; name: string }) {
+export function PhotoGallery({ photos: all, name }: { photos: PlacePhoto[]; name: string }) {
   const [index, setIndex] = useState(0);
+  /** Photos whose image didn't load (publisher down, removed): left out, not a grey box. */
+  const [broken, setBroken] = useState<ReadonlySet<string>>(new Set());
   // biome-ignore lint/correctness/useExhaustiveDependencies: start at the first photo for a new place
-  useEffect(() => setIndex(0), [photos]);
+  useEffect(() => {
+    setIndex(0);
+    setBroken(new Set());
+  }, [all]);
+  const photos = all.filter((p) => !broken.has(p.url));
   const current = photos[index] ?? photos[0];
   if (!current) return null;
+  const drop = (url: string) => {
+    setBroken((b) => new Set(b).add(url));
+    setIndex(0);
+  };
   return (
     <figure className="place-photos">
       <div className="photo-hero">
@@ -71,6 +81,7 @@ export function PhotoGallery({ photos, name }: { photos: PlacePhoto[]; name: str
           alt={current.kind === "street" ? `${t("streetView")}: ${name}` : name}
           loading="lazy"
           decoding="async"
+          onError={() => drop(current.url)}
           {...(current.width && current.height
             ? { width: current.width, height: current.height }
             : {})}

@@ -24,13 +24,16 @@ function ensureLayers(map: maplibregl.Map) {
         "text-field": ["get", "label"],
         "text-font": ["Noto Sans Medium"],
         "text-size": ["case", ["get", "selected"], 15, 13],
+        "text-padding": 6,
         "symbol-sort-key": ["case", ["get", "selected"], 0, 1],
         "text-allow-overlap": false,
       },
       paint: {
-        "text-color": ["case", ["get", "selected"], "#1d4ed8", "#475569"],
-        "text-halo-color": "#ffffff",
-        "text-halo-width": 2.5,
+        // a pill in the route's colour: readable on the line, on the map and on aerial photos
+        "text-color": "#ffffff",
+        "text-halo-color": ["case", ["get", "selected"], "#1d4ed8", "#475569"],
+        "text-halo-width": 4,
+        "text-halo-blur": 0,
       },
     });
   }

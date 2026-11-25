@@ -19,3 +19,13 @@ basemap. Licence: © OpenStreetMap contributors, ODbL.
 - Traffic lights on a route come from the routing graph (Valhalla's `traffic_signal` on
   the route's nodes), not from these tiles.
 - `update-region.sh` runs it after the downloads (step `overlays`).
+
+## World overview for the globe
+
+The basemap is an extract of our region, so the globe view would show an empty sphere when
+zoomed out. `download.sh tiles` also extracts the **whole world at zoom 0–5** from the same
+Protomaps build (`data/tiles/world-low.pmtiles`, ~15 MB). With the globe on, the style draws
+every basemap layer from that file below zoom 6 and from the region's own file above
+(`withWorld` in `apps/web/src/map/style.ts`); the flat map and saved offline areas don't use
+it. (Merging both into one archive with `pmtiles merge` needs about as much memory as the
+9 GB basemap.)

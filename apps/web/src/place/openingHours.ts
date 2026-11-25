@@ -2,6 +2,7 @@ import { HOUR } from "../lib/format.ts";
 import type { LngLat } from "../lib/geo.ts";
 import { locale } from "../lib/i18n.ts";
 import { countryAt, germanStateCode } from "../lib/region.ts";
+import { nextChange, openAt, simpleSchedule, type WeekSchedule } from "./simpleHours.ts";
 
 /** Where a place is, for its public and school holidays: country, and the state if known. */
 export interface HolidayRegion {
@@ -31,15 +32,42 @@ export interface OpeningInfo {
 const dayFmt = new Intl.DateTimeFormat(locale, { weekday: "short" });
 const timeFmt = new Intl.DateTimeFormat(locale, { hour: HOUR, minute: "2-digit" });
 
+const clock = (minutes: number, day: Date) => {
+  if (minutes >= 24 * 60) return "24:00";
+  const t = new Date(day);
+  t.setHours(0, minutes, 0, 0);
+  return timeFmt.format(t);
+};
+
+/** The card's view of a simple schedule (see simpleHours.ts), without the library. */
+function simpleInfo(week: WeekSchedule, now: Date): OpeningInfo {
+  const info: OpeningInfo = { state: openAt(week, now) ? "open" : "closed", week: [] };
+  const next = nextChange(week, now);
+  if (next) info.nextChange = next;
+  const start = new Date(now);
+  start.setHours(0, 0, 0, 0);
+  for (let d = 0; d < 7; d++) {
+    const day = new Date(start);
+    day.setDate(start.getDate() + d);
+    const ranges = (week[(day.getDay() + 6) % 7] ?? [])
+      .map(([a, b]) => `${clock(a, day)}–${clock(b, day)}`)
+      .join(", ");
+    info.week.push({ label: dayFmt.format(day), ranges: ranges || "–", today: d === 0 });
+  }
+  return info;
+}
+
 /**
- * Evaluates an OSM `opening_hours` value. The parser library is ~1 MB (it contains holiday
- * calendars), so it is only loaded when a place actually has opening hours.
+ * Evaluates an OSM `opening_hours` value. Simple values are read here; for the rest the parser
+ * library (~1 MB, with holiday calendars) is loaded, only when a place needs it.
  */
 export async function evaluateOpeningHours(
   value: string,
   lngLat: LngLat,
   region?: HolidayRegion,
 ): Promise<OpeningInfo | undefined> {
+  const simple = simpleSchedule(value);
+  if (simple) return simpleInfo(simple, new Date());
   const { default: OpeningHours } = await import("opening_hours");
   let oh: InstanceType<typeof OpeningHours>;
   try {
@@ -94,10 +122,23 @@ export async function evaluateOpenStates(
   now = new Date(),
 ): Promise<Map<string, OpenState>> {
   const out = new Map<string, OpenState>();
-  if (!items.length) return out;
+  // most values are simple: only load the library for the others
+  const rest: typeof items = [];
+  for (const item of items) {
+    const week = simpleSchedule(item.value);
+    if (!week) {
+      rest.push(item);
+      continue;
+    }
+    const state: OpenState = { state: openAt(week, now) ? "open" : "closed" };
+    const next = nextChange(week, now);
+    if (next) state.nextChange = next;
+    out.set(item.id, state);
+  }
+  if (!rest.length) return out;
   const { default: OpeningHours } = await import("opening_hours");
   const horizon = new Date(now.getTime() + 8 * 86_400_000);
-  for (const item of items) {
+  for (const item of rest) {
     try {
       const oh = new OpeningHours(
         item.value,

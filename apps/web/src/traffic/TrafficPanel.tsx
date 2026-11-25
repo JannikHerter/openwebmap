@@ -51,7 +51,7 @@ export function TrafficPanel() {
 
       <h3>{t("trafficSources")}</h3>
       <p className="muted">{t("trafficSourcesIntro")}</p>
-      {error ? <p className="status error">{t("routeError")}</p> : null}
+      {error ? <p className="status error">{t("trafficUnavailable")}</p> : null}
       {data?.liveTraffic.enabled ? (
         <p className="muted">
           {t("liveRouting", {

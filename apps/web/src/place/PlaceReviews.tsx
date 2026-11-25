@@ -1,5 +1,6 @@
 import type { ReviewsResponse } from "@openwebmap/shared";
 import { type FormEvent, useEffect, useState } from "react";
+import { formatDecimal } from "../lib/format.ts";
 import { withTimeout } from "../lib/http.ts";
 import { locale, t } from "../lib/i18n.ts";
 import { useStored } from "../lib/storage.ts";
@@ -90,14 +91,15 @@ export function PlaceReviews({ place }: { place: Place }) {
   return (
     <section className="place-reviews" aria-label={t("reviews")}>
       <h3>
-        {t("reviews")}
+        {t("reviews")}{" "}
         {data.average !== undefined ? (
           <span
             className="review-stars"
             role="img"
-            aria-label={t("reviewAverage", { n: ratingToStars(data.average).toFixed(1) })}
+            aria-label={t("reviewAverage", {
+              n: formatDecimal(Math.round(ratingToStars(data.average) * 10) / 10),
+            })}
           >
-            {" "}
             {stars(data.average)}
           </span>
         ) : null}
@@ -109,7 +111,13 @@ export function PlaceReviews({ place }: { place: Place }) {
             // biome-ignore lint/suspicious/noArrayIndexKey: reviews have no stable id here
             <li key={i}>
               {r.rating !== undefined ? (
-                <span className="review-stars" aria-hidden>
+                <span
+                  className="review-stars"
+                  role="img"
+                  aria-label={t("reviewStarsN", {
+                    n: formatDecimal(Math.round(ratingToStars(r.rating) * 10) / 10),
+                  })}
+                >
                   {stars(r.rating)}{" "}
                 </span>
               ) : null}
