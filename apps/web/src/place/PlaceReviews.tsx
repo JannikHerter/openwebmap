@@ -9,6 +9,15 @@ const stars = (rating: number) => {
   return "★".repeat(full) + "☆".repeat(5 - full);
 };
 
+/** Who wrote it and when: "Anna, Nov 2026". */
+const meta = (r: ReviewsResponse["reviews"][number]) =>
+  [
+    r.nickname,
+    r.date ? new Date(r.date).toLocaleDateString(locale, { month: "short", year: "numeric" }) : "",
+  ]
+    .filter(Boolean)
+    .join(", ");
+
 /** Open reviews (Mangrove) through the places service; texts are shown as plain text. */
 export function PlaceReviews({ place }: { place: Place }) {
   const [data, setData] = useState<ReviewsResponse>();
@@ -69,21 +78,12 @@ export function PlaceReviews({ place }: { place: Place }) {
                 </span>
               ) : null}
               {r.opinion ? <span>{r.opinion}</span> : null}
-              <span className="muted">
-                {" "}
-                ·{" "}
-                {[
-                  r.nickname,
-                  r.date
-                    ? new Date(r.date).toLocaleDateString(locale, {
-                        month: "short",
-                        year: "numeric",
-                      })
-                    : undefined,
-                ]
-                  .filter(Boolean)
-                  .join(", ")}
-              </span>
+              {meta(r) ? (
+                <span className="muted">
+                  {r.opinion ? " · " : " "}
+                  {meta(r)}
+                </span>
+              ) : null}
             </li>
           ))}
         </ul>

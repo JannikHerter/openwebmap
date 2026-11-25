@@ -1,0 +1,33 @@
+import { describe, expect, it } from "vitest";
+import { RateLimiter } from "../src/limits.ts";
+import { createApp } from "../src/server.ts";
+
+describe("RateLimiter", () => {
+  it("allows a burst, then refills over time, per client", () => {
+    const limiter = new RateLimiter(3, 1);
+    const t0 = 1_000_000;
+    expect([1, 2, 3, 4].map(() => limiter.take("a", t0))).toEqual([true, true, true, false]);
+    expect(limiter.take("b", t0)).toBe(true);
+    expect(limiter.take("a", t0 + 999)).toBe(false);
+    expect(limiter.take("a", t0 + 2000)).toBe(true);
+  });
+});
+
+describe("limits on lookups", () => {
+  it("answers 429 once a client has used its share", async () => {
+    const app = createApp({
+      userAgent: "test",
+      fetchJson: async () => ({}),
+      images: {} as never,
+      limits: { lookups: new RateLimiter(2, 0.001), tiles: new RateLimiter(2, 0.001) },
+    } as never);
+    const get = (ip: string) =>
+      app.request("/v1/reviews?name=x&lat=50&lon=6", { headers: { "x-forwarded-for": ip } });
+    await get("203.0.113.5");
+    await get("203.0.113.5");
+    const third = await get("203.0.113.5");
+    expect(third.status).toBe(429);
+    expect(third.headers.get("retry-after")).toBe("10");
+    expect((await get("203.0.113.6")).status).not.toBe(429);
+  });
+});

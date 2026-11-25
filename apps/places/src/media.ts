@@ -95,16 +95,17 @@ async function loadMedia(q: MediaQuery, deps: MediaDeps): Promise<PlaceMediaResp
   let wikivoyage: { lang: string; title: string } | undefined;
 
   const wikidataId = /^Q\d+$/.test(q.wikidata ?? "") ? q.wikidata : undefined;
+  const { lat, lon } = q;
   const [entity, panoramax] = await Promise.all([
     wikidataId
       ? attempt(() =>
           fetchJson(`https://www.wikidata.org/wiki/Special:EntityData/${wikidataId}.json`),
         )
       : undefined,
-    q.lat !== undefined && q.lon !== undefined
+    lat !== undefined && lon !== undefined
       ? attempt(() => {
           const d = 0.0007;
-          const bbox = [q.lon! - d, q.lat! - d * 0.65, q.lon! + d, q.lat! + d * 0.65]
+          const bbox = [lon - d, lat - d * 0.65, lon + d, lat + d * 0.65]
             .map((n) => n.toFixed(6))
             .join(",");
           return fetchJson(`https://api.panoramax.xyz/api/search?bbox=${bbox}&limit=40`);
@@ -122,10 +123,11 @@ async function loadMedia(q: MediaQuery, deps: MediaDeps): Promise<PlaceMediaResp
   }
 
   // a Commons category (e.g. "Category:Früh (brewery)") when there are no direct files
-  if (files.length < 2 && tagged.category) {
+  const category = tagged.category;
+  if (files.length < 2 && category) {
     const cat = await attempt(() =>
       fetchJson(
-        `https://commons.wikimedia.org/w/api.php?action=query&list=categorymembers&cmtype=file&cmlimit=6&format=json&formatversion=2&cmtitle=${encodeURIComponent(tagged.category!)}`,
+        `https://commons.wikimedia.org/w/api.php?action=query&list=categorymembers&cmtype=file&cmlimit=6&format=json&formatversion=2&cmtitle=${encodeURIComponent(category)}`,
       ),
     );
     if (cat)
@@ -135,6 +137,8 @@ async function loadMedia(q: MediaQuery, deps: MediaDeps): Promise<PlaceMediaResp
   }
 
   const uniqueFiles = [...new Set(files)].slice(0, 5);
+  const article = wikipedia;
+  const guideArticle = wikivoyage;
   const [imageinfo, summary, guide] = await Promise.all([
     uniqueFiles.length
       ? attempt(() =>
@@ -143,17 +147,17 @@ async function loadMedia(q: MediaQuery, deps: MediaDeps): Promise<PlaceMediaResp
           ),
         )
       : undefined,
-    wikipedia
+    article
       ? attempt(() =>
           fetchJson(
-            `https://${wikipedia!.lang}.wikipedia.org/api/rest_v1/page/summary/${encodeURIComponent(wikipedia!.title.replaceAll(" ", "_"))}`,
+            `https://${article.lang}.wikipedia.org/api/rest_v1/page/summary/${encodeURIComponent(article.title.replaceAll(" ", "_"))}`,
           ),
         )
       : undefined,
-    wikivoyage
+    guideArticle
       ? attempt(() =>
           fetchJson(
-            `https://${wikivoyage!.lang}.wikivoyage.org/api/rest_v1/page/summary/${encodeURIComponent(wikivoyage!.title.replaceAll(" ", "_"))}`,
+            `https://${guideArticle.lang}.wikivoyage.org/api/rest_v1/page/summary/${encodeURIComponent(guideArticle.title.replaceAll(" ", "_"))}`,
           ),
         )
       : undefined,

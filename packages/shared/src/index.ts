@@ -123,7 +123,29 @@ export type EventsResponse = FeatureCollection<
   LineStringGeometry | PointGeometry,
   Omit<TrafficEvent, "geometry">
 >;
-export type FlowResponse = FeatureCollection<LineStringGeometry, Omit<FlowSegment, "geometry">>;
+/**
+ * Road shapes of the measured segments, without speeds. They change only when a source adds or
+ * drops measuring sites, so clients keep them and refresh only the speeds. Feature ids are the
+ * numbers used in `FlowSpeedsResponse`, valid for one `epoch` (one run of the service).
+ */
+export type FlowShapesResponse = FeatureCollection<LineStringGeometry, { source: SourceId }> & {
+  epoch: string;
+};
+
+/** Levels in the order `FlowSpeed` refers to them by index. */
+export const FLOW_LEVELS = ["free", "moderate", "slow", "jam", "closed"] as const;
+export type DrawnFlowLevel = (typeof FLOW_LEVELS)[number];
+
+/** `[segment id, speed km/h, free-flow km/h or 0, index into FLOW_LEVELS]` */
+export type FlowSpeed = [id: number, speedKph: number, freeFlowKph: number, level: number];
+
+/** The current speeds of the segments in view; segments without a known level are left out. */
+export interface FlowSpeedsResponse {
+  epoch: string;
+  speeds: FlowSpeed[];
+  /** Newest measurement per source. */
+  measuredAt: Partial<Record<SourceId, string>>;
+}
 
 export interface SourcesResponse {
   sources: SourceStatus[];

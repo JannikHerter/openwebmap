@@ -15,6 +15,7 @@
   --link: #1d4ed8;
   --danger: #dc2626;
   --warn: #b45309;
+  --star: #a16207;
   --ok: #15803d;
   --shadow: 0 1px 2px rgb(0 0 0 / 0.08), 0 4px 16px rgb(0 0 0 / 0.12);
   --radius: 14px;
@@ -44,6 +45,7 @@
   --accent-soft: #14361f;
   --link: #60a5fa;
   --warn: #f59e0b;
+  --star: #fbbf24;
   --ok: #22c55e;
   --series-1: #3987e5;
   --series-2: #d95926;
@@ -127,6 +129,13 @@ h3 {
 
 .icon-button.accent {
   color: var(--accent);
+}
+
+/* disclosure toggles: at least 24 px tall to hit (WCAG 2.5.8) */
+summary {
+  min-height: 24px;
+  padding-block: 3px;
+  cursor: pointer;
 }
 
 .link-button {
@@ -1457,7 +1466,9 @@ h3 {
   background: var(--bg-hover);
 }
 
-.maplibregl-ctrl-attrib {
+/* .maplibregl-map in front: MapLibre's own (0,2,0) rules would win otherwise (black © on dark) */
+.maplibregl-map .maplibregl-ctrl.maplibregl-ctrl-attrib,
+.maplibregl-map .maplibregl-ctrl-attrib.maplibregl-compact {
   background: color-mix(in srgb, var(--bg) 80%, transparent);
   color: var(--fg-muted);
 }
@@ -1473,7 +1484,7 @@ h3 {
   filter: invert(1);
 }
 
-[data-theme="dark"] .maplibregl-ctrl-attrib.maplibregl-compact {
+[data-theme="dark"] .maplibregl-map .maplibregl-ctrl-attrib.maplibregl-compact {
   background: var(--bg-elevated);
 }
 
@@ -1486,7 +1497,7 @@ h3 {
   }
 }
 
-.maplibregl-ctrl-attrib a {
+.maplibregl-map .maplibregl-ctrl-attrib a {
   color: var(--fg-muted);
 }
 
@@ -2318,7 +2329,7 @@ h3 {
 }
 
 .review-stars {
-  color: #c98500;
+  color: var(--star);
   letter-spacing: 1px;
 }
 
@@ -2952,8 +2963,13 @@ h3 {
   flex-basis: 100%;
 }
 
-.route-extras > details[open] {
+.route-extras > details[open],
+.route-extras > section {
   flex-basis: 100%;
+}
+
+.route-extras > .live-share {
+  margin: 0;
 }
 
 details.live-share summary {

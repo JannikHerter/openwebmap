@@ -1,7 +1,7 @@
 import { layers, namedFlavor } from "@protomaps/basemaps";
 import type { LayerSpecification, SourceSpecification, StyleSpecification } from "maplibre-gl";
 import { REGION_BOUNDS } from "../config.ts";
-import { language } from "../lib/i18n.ts";
+import { language, t } from "../lib/i18n.ts";
 
 /** Layer that our overlays (traffic, routes) are inserted below, so labels stay readable. */
 export const LABELS_START_LAYER = "roads_labels_minor";
@@ -52,13 +52,12 @@ export interface StyleOptions {
  * docs/data-sources/terrain.md (linked), the publishers are named here.
  */
 export const TERRAIN_ATTRIBUTION =
-  'Relief: <a href="https://mapterhorn.com/attribution" target="_blank" rel="noopener">Mapterhorn</a> ' +
+  `${t("attrRelief")} <a href="https://mapterhorn.com/attribution" target="_blank" rel="noopener">Mapterhorn</a> ` +
   "(AHN, Digitaal Vlaanderen, SPW, ACT, " +
   '<a href="https://github.com/JannikHerter/openwebmap/blob/main/docs/data-sources/terrain.md" target="_blank" rel="noopener">GeoBasis-DE / Länder</a>, ' +
   "Copernicus GLO-30 © DLR, Airbus)";
 
-const IMAGERY_ATTRIBUTION =
-  'Aerial imagery: national and state mapping agencies (<a href="https://github.com/JannikHerter/openwebmap/blob/main/docs/data-sources/imagery.md" target="_blank" rel="noopener">sources</a>)';
+const IMAGERY_ATTRIBUTION = `${t("attrImagery")} (<a href="https://github.com/JannikHerter/openwebmap/blob/main/docs/data-sources/imagery.md" target="_blank" rel="noopener">${t("attrSources")}</a>)`;
 
 function buildings3d(dark: boolean, satellite: boolean): LayerSpecification {
   return {

@@ -2,7 +2,7 @@ import type * as maplibregl from "maplibre-gl";
 import type { GeoJSONSource, MapLayerMouseEvent } from "maplibre-gl";
 import { useCallback, useEffect, useRef } from "react";
 import { formatDuration } from "../lib/format.ts";
-import { bboxOf, cumulative, pointAlong } from "../lib/geo.ts";
+import { bboxOf, cumulative, type LngLat, pointAlong } from "../lib/geo.ts";
 import { useMap } from "../map/MapView.tsx";
 import { LABELS_START_LAYER } from "../map/style.ts";
 import { useAppState, useDispatch } from "../state.tsx";
@@ -89,7 +89,7 @@ function ensureLayers(map: maplibregl.Map) {
 /** Draws the routes and fits the map to them when new routes arrive. */
 export function RouteLayer() {
   const map = useMap();
-  const { routes, selectedRoute, view } = useAppState();
+  const { routes, selectedRoute, view, routeStatus, waypoints } = useAppState();
   const dispatch = useDispatch();
   const fittedFor = useRef<string | undefined>(undefined);
   const fittedBounds = useRef<[number, number, number, number] | undefined>(undefined);
@@ -111,6 +111,23 @@ export function RouteLayer() {
     },
     [map],
   );
+
+  // no route: still show where the trip goes, so the user sees what was asked for
+  const ends = waypoints.flatMap((w) => (w ? [w.lngLat] : []));
+  const endsKey = JSON.stringify(ends);
+  useEffect(() => {
+    if (!map || (routeStatus !== "no-route" && routeStatus !== "too-far")) return;
+    const pts = JSON.parse(endsKey) as LngLat[];
+    if (pts.length < 2) return;
+    const [w, s, e, n] = bboxOf(pts);
+    map.fitBounds(
+      [
+        [w, s],
+        [e, n],
+      ],
+      { padding: mapPadding(60), duration: 600, maxZoom: 14 },
+    );
+  }, [map, routeStatus, endsKey]);
 
   useEffect(() => {
     if (!map) return;
@@ -160,7 +177,7 @@ export function RouteLayer() {
       features: visible
         ? routes.map((r, i) => {
             const cum = cumulative(r.shape);
-            const at = (cum[cum.length - 1] ?? 0) * [0.5, 0.35, 0.65][i % 3]!;
+            const at = (cum[cum.length - 1] ?? 0) * ([0.5, 0.35, 0.65][i % 3] ?? 0.5);
             return {
               type: "Feature" as const,
               properties: { label: formatDuration(r.timeS), selected: i === selectedRoute },

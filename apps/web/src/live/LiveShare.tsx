@@ -1,6 +1,7 @@
 import * as maplibregl from "maplibre-gl";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { formatAgo, formatTime } from "../lib/format.ts";
+import { withTimeout } from "../lib/http.ts";
 import { t } from "../lib/i18n.ts";
 import { useMap } from "../map/MapView.tsx";
 import { Icon } from "../ui/Icon.tsx";
@@ -145,7 +146,9 @@ export function LiveViewer() {
       const key = await importKey(opened.key);
       if (!key) return setStatus("invalid");
       try {
-        const res = await fetch(`/api/places/v1/live/${encodeURIComponent(opened.id)}`);
+        const res = await fetch(`/api/places/v1/live/${encodeURIComponent(opened.id)}`, {
+          signal: withTimeout(),
+        });
         if (res.status === 404) return !cancelled && setStatus("ended");
         if (res.ok) {
           const blob = (await res.json()) as { iv?: string; data?: string };

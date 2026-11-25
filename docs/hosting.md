@@ -50,9 +50,14 @@ Photon 1.2 GB, traffic 1.0 GB, places 0.2 GB of RAM — about 10.5 GB together, 
 
 ## Protecting the free service
 
-- Cloudflare rate-limiting rule on `/api/route` and `/api/search` (free plan has one rule;
-  e.g. 60 requests / minute / IP). This is the real protection against people using our
-  servers as a free API.
+- Cloudflare rate-limiting rule on `/api/route`, `/api/search` and `/api/transit` (free plan
+  has one rule; e.g. 60 requests / minute / IP). This is the real protection against people
+  using our servers as a free API.
+- The places service limits each client itself (`apps/places/src/limits.ts`, by the same
+  client key as notes and live sharing, so set `TRUSTED_PROXIES`): place lookups (media,
+  reviews, street photos) to a burst of 60 then 1 / s, tiles and images to a burst of 1,200
+  then 20 / s. Above that it answers 429, so one client can't keep Wikimedia, Mangrove or
+  Panoramax busy for everyone.
 - Valhalla `service_limits`: run `scripts/data/valhalla-limits.sh` after the first graph
   build (defaults allow 5,000 km car routes with 20 stops; we set 1,500 km / 10 stops).
 - No CORS: the gateway sends no `Access-Control-Allow-Origin` (and strips Valhalla's/Photon's

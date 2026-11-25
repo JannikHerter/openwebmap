@@ -12,6 +12,11 @@ An open-source, web-first alternative to Google Maps — built on OpenStreetMap,
   e-bike) and walking (incl. wheelchair-accessible routes); alternative routes; stops with
   "optimise stop order"; avoid tolls, motorways or ferries; drag waypoints on the map;
   shareable links.
+- **Public transport** — connections and departures for Germany, the Netherlands and
+  Luxembourg (live delays in the Netherlands); Belgium is not covered yet (its timetables need
+  a registration).
+- **Trip tools** — round trips of a chosen length, a fair meeting point for several people,
+  routes along a GPX track.
 - **Reachable within** — the area you can reach from a place in 10–60 min, per mode.
 - **Live traffic** — closures, roadworks, jams and measured speeds from road authorities,
   shown on the map *and used by the router*. Every report shows where it came from and how
@@ -21,14 +26,22 @@ An open-source, web-first alternative to Google Maps — built on OpenStreetMap,
 - **3D** — tilt the map for 3D buildings (OSM heights and building parts) and 3D relief.
 - **Map layers** — aerial photos from the official mapping agencies (8–40 cm, open data,
   served through our own cache), terrain shading and contour lines.
-- **Street photos** — open street-level pictures from Panoramax on every place card.
+- **Place cards** — photos (Wikimedia Commons), Wikipedia and Wikivoyage, open reviews
+  (Mangrove), air quality, and street-level pictures from Panoramax.
+- **Weather** — rain radar (DWD) and official weather warnings, also along your route.
+- **EV charging** — live availability (NL, LU) and filters for plug type and fast charging.
+- **Offline maps** — save an area; the map opens and draws without a connection.
+- **Live location sharing** — end-to-end encrypted link that expires; the server never sees
+  where you are.
 - **Plan ahead** — depart at / arrive by for car and public transport, with the roadworks
   and closures scheduled for that time.
-- **Private by design** — no account; saved places and history stay in your browser.
+- **Private by design** — no account; saved places and history stay in your browser (move
+  them to another device with a QR code). All map data, photos and feeds come through our
+  own servers, so your browser talks to no one else.
 
 Current coverage: 🇩🇪 Germany, 🇳🇱 the Netherlands, 🇧🇪 Belgium and 🇱🇺 Luxembourg (map, search,
-routing everywhere; live traffic see below — **much better in the Netherlands than in
-Germany for now**).
+and routing by car, bike and on foot everywhere; public transport except Belgium; live
+traffic see below — **much better in the Netherlands than in Germany for now**).
 
 ## How the traffic works
 

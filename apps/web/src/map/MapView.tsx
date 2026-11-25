@@ -168,6 +168,9 @@ export function currentView(): { center: [number, number]; zoom: number } {
  * them, and search, routing and traffic requests would wait behind the whole tile queue.
  * HTTP/2 multiplexes, so the limit only applies without it.
  */
+/** Icons the basemap style asks for that its sprite lacks → a sprite icon that fits. */
+const SIMILAR_ICONS: Record<string, string> = { townhall: "building" };
+
 function reserveConnections() {
   const [nav] = performance.getEntriesByType("navigation") as PerformanceNavigationTiming[];
   if (nav?.nextHopProtocol === "http/1.1") maplibregl.setMaxParallelImageRequests(4);
@@ -232,10 +235,16 @@ export function MapView({ children }: { children?: ReactNode }) {
     instance.once("style.load", () => setMap(instance));
     collapseAttributionOnPhones(instance);
     retryBusyImagery(instance);
-    // the basemap style names a few icons its sprite doesn't have (e.g. "townhall")
-    instance.on("styleimagemissing", (e: { id: string }) => {
-      if (!instance.hasImage(e.id))
-        instance.addImage(e.id, { width: 1, height: 1, data: new Uint8Array(4) });
+    // the basemap style names a few icons its sprite doesn't have: a similar one, or nothing
+    instance.setMissingStyleImageResolver((id) => {
+      if (instance.hasImage(id)) return;
+      const similar = SIMILAR_ICONS[id] ? instance.getImage(SIMILAR_ICONS[id]) : undefined;
+      if (similar)
+        instance.addImage(id, similar.data, {
+          pixelRatio: similar.pixelRatio,
+          ...(similar.sdf ? { sdf: true } : {}),
+        });
+      else instance.addImage(id, { width: 1, height: 1, data: new Uint8Array(4) });
     });
     const onPitch = () => syncBuildings3d(instance);
     instance.on("pitch", onPitch);

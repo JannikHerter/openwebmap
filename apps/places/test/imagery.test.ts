@@ -230,14 +230,16 @@ describe("imagery HTTP API", () => {
     },
   });
 
-  it("serves tiles with the source and 404 outside coverage", async () => {
+  it("serves tiles with the source, and an empty tile outside coverage", async () => {
     const [z, x, y] = tileAt(4.9, 52.37, 16);
     const res = await app.request(`/v1/imagery/${z}/${x}/${y}`);
     expect(res.status).toBe(200);
     expect(res.headers.get("content-type")).toBe("image/jpeg");
     expect(res.headers.get("x-imagery-source")).toBe("nl");
     const [pz, px, py] = tileAt(2.35, 48.86, 16);
-    expect((await app.request(`/v1/imagery/${pz}/${px}/${py}`)).status).toBe(404);
+    const outside = await app.request(`/v1/imagery/${pz}/${px}/${py}`);
+    expect(outside.status).toBe(200);
+    expect(outside.headers.get("x-imagery-source")).toBe("none");
     expect((await app.request("/v1/imagery/16/abc/1")).status).toBe(404);
   });
 

@@ -1,5 +1,5 @@
 import type { ImagerySourcesResponse, StreetPictureResponse } from "@openwebmap/shared";
-import { Hono } from "hono";
+import { Hono, type MiddlewareHandler } from "hono";
 import { compress } from "hono/compress";
 import type { AirQualityStore } from "./air/uba.ts";
 import type { ChargingStore } from "./charging/store.ts";
@@ -12,6 +12,7 @@ import {
   sourcesInView,
 } from "./imagery.ts";
 import type { TileCache } from "./imagery-cache.ts";
+import { defaultLimits, type RateLimiter } from "./limits.ts";
 import type { LiveShares } from "./live.ts";
 import { getMedia, type MediaDeps } from "./media.ts";
 import { createOsmNote, type NoteLimiter, validateNote } from "./notes.ts";
@@ -69,6 +70,14 @@ export function clientKey(forwardedFor: string | undefined, remote?: string): st
     .join(":")}::/64`;
 }
 
+/** A 1 × 1 transparent PNG. */
+const EMPTY_PNG = Uint8Array.from(
+  atob(
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=",
+  ),
+  (ch) => ch.charCodeAt(0),
+);
+
 export function createApp(
   deps: MediaDeps & {
     images: ImageCache;
@@ -79,9 +88,23 @@ export function createApp(
     radar?: RadarService;
     air?: AirQualityStore;
     live?: { shares: LiveShares; limiter: NoteLimiter };
+    /** Per-client limits on the endpoints that can make us call other services. */
+    limits?: { lookups: RateLimiter; tiles: RateLimiter };
   },
 ): Hono {
   const app = new Hono();
+  const limits = deps.limits ?? defaultLimits();
+  const limited =
+    (limiter: RateLimiter): MiddlewareHandler =>
+    async (c, next) => {
+      if (!limiter.take(clientKey(c.req.header("x-forwarded-for"), remoteOf(c))))
+        return c.json({ error: "too many requests, try later" }, 429, { "retry-after": "10" });
+      await next();
+    };
+  for (const path of ["/v1/media", "/v1/reviews", "/v1/street", "/v1/street/*"])
+    app.use(path, limited(limits.lookups));
+  for (const path of ["/v1/imagery/:z/*", "/v1/radar/:frame/*", "/v1/image/*"])
+    app.use(path, limited(limits.tiles));
   app.use("/v1/media", compress());
   app.use("/v1/charging", compress());
   app.use("/v1/warnings", compress());
@@ -349,9 +372,13 @@ export function createApp(
       const y = Number(c.req.param("y"));
       const source = selectSource(imagery.sources, z, x, y);
       if (!source) {
-        // no open imagery here (or zoomed out): the map shows the basemap instead
-        c.header("cache-control", "public, max-age=86400");
-        return c.text("no imagery", 404);
+        // No open imagery here (or zoomed out): an empty tile, and the map shows what's below.
+        // Not a 404: MapLibre logs every failed tile as an error.
+        return c.body(EMPTY_PNG, 200, {
+          "content-type": "image/png",
+          "cache-control": "public, max-age=86400",
+          "x-imagery-source": "none",
+        });
       }
       const result = await imagery.tiles.get(source, z, x, y);
       if (result.status !== "ok") {

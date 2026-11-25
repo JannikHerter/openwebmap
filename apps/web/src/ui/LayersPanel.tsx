@@ -25,16 +25,21 @@ export function LayersPanel({
   const ref = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
+    // on document, so it runs before (and stops) the place card's Escape on window
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      e.preventDefault();
+      onClose();
+    };
     const onPointer = (e: PointerEvent) => {
       const target = e.target as Element | null;
       if (ref.current?.contains(target) || target?.closest(".layers-button")) return;
       onClose();
     };
-    window.addEventListener("keydown", onKey);
+    document.addEventListener("keydown", onKey);
     window.addEventListener("pointerdown", onPointer);
     return () => {
-      window.removeEventListener("keydown", onKey);
+      document.removeEventListener("keydown", onKey);
       window.removeEventListener("pointerdown", onPointer);
     };
   }, [onClose]);

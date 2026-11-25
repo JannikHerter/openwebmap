@@ -1,5 +1,7 @@
+import type { FlowSegment } from "@openwebmap/shared";
 import { describe, expect, it } from "vitest";
 import { createApp, effectiveZoom } from "../src/server.ts";
+import { emptySnapshot, type TrafficSource } from "../src/sources/types.ts";
 import { plannedAt, TrafficState } from "../src/state.ts";
 
 describe("effectiveZoom", () => {
@@ -45,30 +47,78 @@ describe("plannedAt", () => {
   });
 });
 
-describe("ETags on flow and events", () => {
+describe("flow shapes and speeds", () => {
   const state = new TrafficState();
+  state.register({
+    info: { id: "ndw-speed", pollIntervalS: 60 },
+    poll: async () => emptySnapshot(),
+  } as unknown as TrafficSource);
+  const segment = (id: string, speedKph: number, level: FlowSegment["level"]): FlowSegment => ({
+    id,
+    source: "ndw-speed",
+    speedKph,
+    freeFlowKph: 100,
+    level,
+    measuredAt: "2026-11-25T08:00:00Z",
+    roadClass: "motorway",
+    geometry: {
+      type: "LineString",
+      coordinates: [
+        [6.123456, 50.5],
+        [6.2, 50.6],
+      ],
+    },
+  });
+  const poll = (speed: number) =>
+    state.update(
+      "ndw-speed",
+      {
+        ...emptySnapshot(),
+        flow: [segment("a", speed, speed > 80 ? "free" : "slow"), segment("b", 0, "unknown")],
+      },
+      Date.now(),
+    );
   const app = createApp({
     state,
     live: { status: { enabled: false, edgesWithTraffic: 0, closedEdges: 0 } } as never,
     matcher: { stats: {} } as never,
   });
+  const get = (path: string, tag?: string | null) =>
+    app.request(path, tag ? { headers: { "if-none-match": tag } } : {});
 
-  it("answers 304 while nothing changed, 200 again after a feed update", async () => {
-    const first = await app.request("/v1/flow?bbox=6,50,7,51&zoom=12");
-    const tag = first.headers.get("etag");
-    expect(tag).toMatch(/^W\/"/);
-    const again = await app.request("/v1/flow?bbox=6,50,7,51&zoom=12", {
-      headers: { "if-none-match": tag ?? "" },
-    });
-    expect(again.status).toBe(304);
-    const other = await app.request("/v1/flow?bbox=6,50,8,51&zoom=12", {
-      headers: { "if-none-match": tag ?? "" },
-    });
-    expect(other.status).toBe(200);
-    state.version += 1;
-    const changed = await app.request("/v1/flow?bbox=6,50,7,51&zoom=12", {
-      headers: { "if-none-match": tag ?? "" },
-    });
-    expect(changed.status).toBe(200);
+  it("sends shapes and speeds with the same numeric ids, without unknown levels", async () => {
+    poll(90);
+    const shapes = (await (await get("/v1/flow/shapes?bbox=6,50,7,51&zoom=14")).json()) as {
+      epoch: string;
+      features: Array<{ id: number; properties: unknown }>;
+    };
+    const speeds = (await (await get("/v1/flow/speeds?bbox=6,50,7,51&zoom=14")).json()) as {
+      epoch: string;
+      speeds: number[][];
+    };
+    expect(shapes.features.map((f) => f.properties)).toEqual([
+      { source: "ndw-speed" },
+      { source: "ndw-speed" },
+    ]);
+    expect(speeds.epoch).toBe(shapes.epoch);
+    expect(speeds.speeds).toEqual([[shapes.features[0]?.id, 90, 100, 0]]);
+  });
+
+  it("keeps the shapes' ETag across polls; speeds change when the data does", async () => {
+    poll(90);
+    const shapes = await get("/v1/flow/shapes?bbox=6,50,7,51&zoom=12");
+    const speeds = await get("/v1/flow/speeds?bbox=6,50,7,51&zoom=12");
+    expect(shapes.headers.get("etag")).toMatch(/^W\/"/);
+    poll(90);
+    expect(
+      (await get("/v1/flow/speeds?bbox=6,50,7,51&zoom=12", speeds.headers.get("etag"))).status,
+    ).toBe(304);
+    poll(50);
+    expect(
+      (await get("/v1/flow/shapes?bbox=6,50,7,51&zoom=12", shapes.headers.get("etag"))).status,
+    ).toBe(304);
+    expect(
+      (await get("/v1/flow/speeds?bbox=6,50,7,51&zoom=12", speeds.headers.get("etag"))).status,
+    ).toBe(200);
   });
 });

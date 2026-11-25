@@ -3,8 +3,11 @@ import {
   bboxIntersects,
   bboxOfCoordinates,
   type EventsResponse,
-  type FlowResponse,
+  FLOW_LEVELS,
   type FlowSegment,
+  type FlowShapesResponse,
+  type FlowSpeed,
+  type FlowSpeedsResponse,
   type LineStringGeometry,
   type PointGeometry,
   type Position,
@@ -51,6 +54,17 @@ const round5 = ([x, y]: Position): Position => [
   Math.round(y * 1e5) / 1e5,
 ];
 
+/** ~10 m: under a pixel at the zooms where lines are thinned (below 14). */
+const round4 = ([x, y]: Position): Position => [
+  Math.round(x * 1e4) / 1e4,
+  Math.round(y * 1e4) / 1e4,
+];
+
+interface FlowOptions {
+  maxRoadClassRank?: number;
+  simplifyM?: number;
+}
+
 function midpoint(g: LineStringGeometry | PointGeometry): PointGeometry {
   if (g.type === "Point") return g;
   const c = g.coordinates[Math.floor(g.coordinates.length / 2)] ?? g.coordinates[0] ?? [0, 0];
@@ -81,8 +95,10 @@ export function plannedAt(
 /** In-memory view of everything the sources currently report. */
 export class TrafficState {
   private readonly sources = new Map<string, SourceState>();
-  /** Changes whenever any data changes: part of the API's ETags. */
-  version = 0;
+  /** Short numeric ids for flow segments, stable for the life of the process. */
+  private readonly segmentIds = new Map<string, number>();
+  /** Identifies this run: segment ids from another run mean nothing. */
+  readonly epoch = Math.random().toString(36).slice(2, 10);
 
   register(source: TrafficSource): void {
     this.sources.set(source.info.id, {
@@ -106,7 +122,6 @@ export class TrafficState {
   update(id: string, snapshot: SourceSnapshot, at: number): void {
     const s = this.sources.get(id);
     if (!s) return;
-    this.version += 1;
     s.snapshot = snapshot;
     s.snapshotAt = at;
     s.events = snapshot.events.map((item) => ({
@@ -132,7 +147,6 @@ export class TrafficState {
     for (const s of this.sources.values()) {
       const maxAge = s.status.pollIntervalS * 1000 * 4;
       if (s.snapshotAt !== undefined && now - s.snapshotAt > maxAge) {
-        this.version += 1;
         delete s.snapshot;
         delete s.snapshotAt;
         s.events = [];
@@ -189,26 +203,61 @@ export class TrafficState {
     return { type: "FeatureCollection", features };
   }
 
-  flow(bbox?: BBox, opts: { maxRoadClassRank?: number; simplifyM?: number } = {}): FlowResponse {
-    const features: FlowResponse["features"] = [];
+  private segmentId(id: string): number {
+    let n = this.segmentIds.get(id);
+    if (n === undefined) {
+      n = this.segmentIds.size + 1;
+      this.segmentIds.set(id, n);
+    }
+    return n;
+  }
+
+  private *flowInView(bbox: BBox | undefined, opts: FlowOptions) {
     const maxRank = opts.maxRoadClassRank ?? 99;
-    const simplifyM = opts.simplifyM ?? 0;
     for (const s of this.sources.values()) {
       for (const { item, bbox: b } of s.flow) {
         if (bbox && !bboxIntersects(bbox, b)) continue;
         if (roadClassRank(item.roadClass) > maxRank) continue;
-        const { geometry, ...properties } = item;
-        const coordinates = (
-          simplifyM > 0 ? thinLine(geometry.coordinates, simplifyM) : geometry.coordinates
-        ).map(round5);
-        features.push({
-          type: "Feature",
-          id: item.id,
-          geometry: { type: "LineString", coordinates },
-          properties,
-        });
+        yield item;
       }
     }
-    return { type: "FeatureCollection", features };
+  }
+
+  /** Road shapes of the flow segments in view (see `FlowShapesResponse`). */
+  flowShapes(bbox?: BBox, opts: FlowOptions = {}): FlowShapesResponse {
+    const simplifyM = opts.simplifyM ?? 0;
+    const round = simplifyM > 0 ? round4 : round5;
+    const features: FlowShapesResponse["features"] = [];
+    for (const item of this.flowInView(bbox, opts)) {
+      const coordinates = (
+        simplifyM > 0 ? thinLine(item.geometry.coordinates, simplifyM) : item.geometry.coordinates
+      ).map(round);
+      features.push({
+        type: "Feature",
+        id: this.segmentId(item.id),
+        geometry: { type: "LineString", coordinates },
+        properties: { source: item.source },
+      });
+    }
+    return { type: "FeatureCollection", epoch: this.epoch, features };
+  }
+
+  /** Current speeds of the same segments as `flowShapes` (see `FlowSpeedsResponse`). */
+  flowSpeeds(bbox?: BBox, opts: FlowOptions = {}): FlowSpeedsResponse {
+    const speeds: FlowSpeed[] = [];
+    const measuredAt: FlowSpeedsResponse["measuredAt"] = {};
+    for (const item of this.flowInView(bbox, opts)) {
+      const level = FLOW_LEVELS.indexOf(item.level as (typeof FLOW_LEVELS)[number]);
+      if (level < 0) continue;
+      speeds.push([
+        this.segmentId(item.id),
+        Math.round(item.speedKph),
+        Math.round(item.freeFlowKph ?? 0),
+        level,
+      ]);
+      const newest = measuredAt[item.source];
+      if (!newest || item.measuredAt > newest) measuredAt[item.source] = item.measuredAt;
+    }
+    return { epoch: this.epoch, speeds, measuredAt };
   }
 }

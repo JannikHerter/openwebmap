@@ -41,11 +41,18 @@ self.addEventListener("activate", (event) => {
   );
 });
 
-/** Keeps the app cache from growing with every release (hashed file names). */
+/**
+ * Keeps the app cache from growing with every release (hashed file names). Oldest first, but
+ * never the page or the bundle it references: without those the app can't start offline.
+ */
 async function trim(cache) {
   const keys = await cache.keys();
   const extra = keys.length - MAX_SHELL_ENTRIES;
-  const removable = keys.filter((k) => !SHELL.includes(new URL(k.url).pathname));
+  if (extra <= 0) return;
+  const page = await cache.match("/");
+  const html = page ? await page.text() : "";
+  const keep = new Set([...SHELL, ...(html.match(/\/assets\/[\w.-]+/g) ?? [])]);
+  const removable = keys.filter((k) => !keep.has(new URL(k.url).pathname));
   await Promise.all(removable.slice(0, Math.max(0, extra)).map((k) => cache.delete(k)));
 }
 

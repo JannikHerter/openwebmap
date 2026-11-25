@@ -1,4 +1,5 @@
 import { distanceM } from "../lib/geo.ts";
+import { withTimeout } from "../lib/http.ts";
 import { encryptPosition, importKey, newKey } from "./crypto.ts";
 
 /**
@@ -93,6 +94,7 @@ function run(stored: Stored, key: CryptoKey) {
         method: "PUT",
         headers: { "content-type": "application/json", authorization: `Bearer ${token}` },
         body: JSON.stringify(blob),
+        signal: withTimeout(),
       });
       if (put.status === 404 || put.status === 403) return finish(false);
       if (put.ok) {
@@ -131,6 +133,7 @@ export async function startLive(minutes: number): Promise<void> {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify({ minutes }),
+    signal: withTimeout(),
   });
   if (!res.ok) throw new Error(`live share: HTTP ${res.status}`);
   const { id, token, expiresAt } = (await res.json()) as {

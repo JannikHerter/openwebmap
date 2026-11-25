@@ -101,7 +101,8 @@ const normalize = (s: string) =>
  * Order: Photon's top unbiased hit if it is a city/state/country (its global ranking knows
  * that "München" means Munich, even when the English name differs), other exact-name
  * cities, then the local results, then one more settlement. Far-away streets never jump
- * ahead of local ones.
+ * ahead of local ones. A well-known place of exactly that name ("Brandenburger Tor": it has
+ * a Wikidata entry) comes before the local results, unless a local one is well known too.
  */
 export function mergeResults(
   biased: Place[],
@@ -117,11 +118,18 @@ export function mergeResults(
   const others = global
     .filter((p) => SETTLEMENT_KINDS.has(p.kind ?? "") && !exact.includes(p) && !lead.includes(p))
     .slice(0, 1);
+  const wellKnown = (p: Place) =>
+    normalize(p.name) === q && !!p.tags?.wikidata && !p.category?.startsWith("highway=");
+  const landmark = global.find((p) => wellKnown(p) && !lead.includes(p) && !exact.includes(p));
+  // local well-known namesakes first (the user is probably looking at them)
+  let split = 0;
+  while (biased[split] && wellKnown(biased[split] as Place)) split++;
+  const local = landmark ? [...biased.slice(0, split), landmark, ...biased.slice(split)] : biased;
   // dedupe by id and by what the user sees: OSM often has a city as node *and* boundary,
   // and long streets as several ways ("Amsterdamer Straße, 13347 Berlin" twice)
   const seen = new Set<string>();
   const out: Place[] = [];
-  for (const p of [...lead, ...exact, ...biased, ...others]) {
+  for (const p of [...lead, ...exact, ...local, ...others]) {
     const looks = `${normalize(p.name)}|${p.address ?? ""}`;
     if (seen.has(p.id) || seen.has(looks)) continue;
     seen.add(p.id);

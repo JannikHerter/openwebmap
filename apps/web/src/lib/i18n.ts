@@ -27,6 +27,15 @@ const en = {
   options: "Options",
   routing: "Finding routes…",
   noRoute: "No route found.",
+  routeTooFar: "Too far for this way of travelling. Try another one.",
+  attrRelief: "Relief:",
+  attrImagery: "Aerial imagery: national and state mapping agencies",
+  attrSources: "sources",
+  attrRadar: "Radar:",
+  noLocalVoice:
+    "No spoken directions: this browser only has online voices, which would send them to another company.",
+  transitNotInBelgium:
+    "Public transport in Belgium is not available yet: its timetables are not in OpenWebMap.",
   routeError: "Routing is not available right now.",
   fastest: "Fastest",
   viaRoads: "via",
@@ -438,6 +447,15 @@ const de: Dictionary = {
   options: "Optionen",
   routing: "Suche Routen…",
   noRoute: "Keine Route gefunden.",
+  routeTooFar: "Zu weit für diese Fortbewegungsart. Versuchen Sie eine andere.",
+  attrRelief: "Relief:",
+  attrImagery: "Luftbilder: staatliche Vermessungsverwaltungen",
+  attrSources: "Quellen",
+  attrRadar: "Radar:",
+  noLocalVoice:
+    "Keine Sprachansagen: dieser Browser hat nur Online-Stimmen, die die Ansagen an eine andere Firma senden würden.",
+  transitNotInBelgium:
+    "Öffentlicher Verkehr in Belgien ist noch nicht verfügbar: die Fahrpläne fehlen in OpenWebMap.",
   routeError: "Routenplanung ist gerade nicht verfügbar.",
   fastest: "Schnellste",
   viaRoads: "über",
@@ -848,6 +866,15 @@ const nl: Dictionary = {
   options: "Opties",
   routing: "Routes zoeken…",
   noRoute: "Geen route gevonden.",
+  routeTooFar: "Te ver voor deze manier van reizen. Probeer een andere.",
+  attrRelief: "Reliëf:",
+  attrImagery: "Luchtfoto's: nationale en regionale karteringsdiensten",
+  attrSources: "bronnen",
+  attrRadar: "Radar:",
+  noLocalVoice:
+    "Geen gesproken aanwijzingen: deze browser heeft alleen online stemmen, die de aanwijzingen naar een ander bedrijf zouden sturen.",
+  transitNotInBelgium:
+    "Openbaar vervoer in België is nog niet beschikbaar: de dienstregelingen ontbreken in OpenWebMap.",
   routeError: "Routeplanning is nu niet beschikbaar.",
   fastest: "Snelste",
   viaRoads: "via",

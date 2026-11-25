@@ -108,7 +108,6 @@ function MeetingPoint({ mode, options }: { mode: StreetMode; options: RouteOptio
   const request = useRef<AbortController | undefined>(undefined);
   useMeetingMarkers(results);
 
-  // biome-ignore lint/correctness/useExhaustiveDependencies: `key` captures the people and mode
   useEffect(() => {
     setResults(meetingResults.get(key) ?? []);
     setStatus("idle");

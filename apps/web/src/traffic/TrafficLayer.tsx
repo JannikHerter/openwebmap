@@ -1,4 +1,9 @@
-import type { EventsResponse, SourceId, TrafficEvent } from "@openwebmap/shared";
+import type {
+  EventsResponse,
+  FlowShapesResponse,
+  SourceId,
+  TrafficEvent,
+} from "@openwebmap/shared";
 import type { GeoJSONSource, MapLayerMouseEvent } from "maplibre-gl";
 import * as maplibregl from "maplibre-gl";
 import { useEffect, useRef } from "react";
@@ -6,7 +11,8 @@ import { formatAgo, formatDateTime } from "../lib/format.ts";
 import { type MessageKey, t } from "../lib/i18n.ts";
 import { useMap } from "../map/MapView.tsx";
 import { LABELS_START_LAYER } from "../map/style.ts";
-import { fetchEvents, fetchFlow } from "./api.ts";
+import { fetchEvents, fetchFlowShapes, fetchFlowSpeeds } from "./api.ts";
+import { joinFlow, needsNewShapes } from "./flow.ts";
 import { snapToGrid } from "./grid.ts";
 import { iconForKind, installTrafficIcons } from "./icons.ts";
 
@@ -14,6 +20,8 @@ const FLOW_SOURCE = "owm-flow";
 const EVENTS_SOURCE = "owm-events";
 const EVENT_POINTS_SOURCE = "owm-event-points";
 const REFRESH_MS = 60_000;
+/** Road shapes are kept this long for an unchanged view, then revalidated (new sites). */
+const SHAPES_MS = 10 * 60_000;
 /** Below this zoom no traffic events are shown (or downloaded). */
 const EVENTS_MIN_ZOOM = 9;
 
@@ -274,7 +282,9 @@ function flowPopup(p: Record<string, unknown>) {
     el(
       "div",
       "source",
-      `${t("reportedBy", { source: SOURCE_NAMES[String(p.source)] ?? String(p.source) })} · ${t("lastUpdate", { ago: formatAgo(String(p.measuredAt)) })}`,
+      p.measuredAt
+        ? `${t("reportedBy", { source: SOURCE_NAMES[String(p.source)] ?? String(p.source) })} · ${t("lastUpdate", { ago: formatAgo(String(p.measuredAt)) })}`
+        : t("reportedBy", { source: SOURCE_NAMES[String(p.source)] ?? String(p.source) }),
     ),
   );
   return root;
@@ -309,8 +319,20 @@ export function TrafficLayer({ visible }: { visible: boolean }) {
 
     let controller: AbortController | undefined;
     let timer: ReturnType<typeof setTimeout> | undefined;
-    /** What was fetched last: a padded bbox, the zoom band and when. */
-    let loaded: { bbox: [number, number, number, number]; band: number; at: number } | undefined;
+    /**
+     * What was fetched last: a padded bbox, the zoom band and zoom it was asked for, when, and
+     * the road shapes for it (kept: later refreshes only download the speeds).
+     */
+    let loaded:
+      | {
+          bbox: [number, number, number, number];
+          band: number;
+          zoom: number;
+          at: number;
+          shapes?: FlowShapesResponse;
+          shapesAt: number;
+        }
+      | undefined;
 
     const refresh = async (force: boolean) => {
       if (!visibleRef.current) return; // hidden layer: no traffic requests at all
@@ -326,17 +348,14 @@ export function TrafficLayer({ visible }: { visible: boolean }) {
       ];
       // Skip when the view is still inside what we loaded (e.g. the navigation camera moving
       // every second) and the data is fresh; refetch on leaving it or crossing a zoom band.
-      if (
-        !force &&
-        loaded &&
-        loaded.band === band &&
-        contains(loaded.bbox, view) &&
-        Date.now() - loaded.at < REFRESH_MS
-      ) {
-        return;
-      }
+      const inLoaded = loaded && loaded.band === band && contains(loaded.bbox, view);
+      if (!force && inLoaded && loaded && Date.now() - loaded.at < REFRESH_MS) return;
       controller?.abort();
       controller = new AbortController();
+      const { signal } = controller;
+      const now = Date.now();
+      // same view as before: same bbox and zoom, so only the speeds need downloading
+      const keep = inLoaded && loaded && now - loaded.shapesAt < SHAPES_MS ? loaded : undefined;
       // Pad the view generously, and load at least ~4 × 4 km: when zoomed in (navigation at
       // zoom 17 shows only a few hundred metres) this keeps refetches to about once a minute
       // even at motorway speed.
@@ -345,25 +364,39 @@ export function TrafficLayer({ visible }: { visible: boolean }) {
       const padX = Math.max((view[2] - view[0]) * 0.25, (MIN_W - (view[2] - view[0])) / 2);
       const padY = Math.max((view[3] - view[1]) * 0.25, (MIN_H - (view[3] - view[1])) / 2);
       // on a grid: panning within it asks for the same URL, which the HTTP cache answers
-      const bbox = snapToGrid(
-        [view[0] - padX, view[1] - padY, view[2] + padX, view[3] + padY],
-        zoom,
-      );
+      const bbox =
+        keep?.bbox ??
+        snapToGrid([view[0] - padX, view[1] - padY, view[2] + padX, view[3] + padY], zoom);
+      const atZoom = keep?.zoom ?? zoom;
       try {
         const empty = { type: "FeatureCollection" as const, features: [] };
-        const [flow, events] = await Promise.all([
-          // below zoom 8 flow lines are hardly visible; don't download them
-          zoom < 8 ? Promise.resolve(empty) : fetchFlow(bbox, zoom, controller.signal),
-          zoom < EVENTS_MIN_ZOOM
-            ? Promise.resolve(empty)
-            : fetchEvents(bbox, controller.signal, zoom),
+        // below zoom 8 flow lines are hardly visible; don't download them
+        const withFlow = atZoom >= 8;
+        const [cachedShapes, speeds, events] = await Promise.all([
+          withFlow ? (keep?.shapes ?? fetchFlowShapes(bbox, atZoom, signal)) : undefined,
+          withFlow ? fetchFlowSpeeds(bbox, atZoom, signal) : undefined,
+          atZoom < EVENTS_MIN_ZOOM ? Promise.resolve(empty) : fetchEvents(bbox, signal, atZoom),
         ]);
+        let shapes = cachedShapes;
+        let shapesAt = keep?.shapesAt ?? now;
+        if (shapes && speeds && needsNewShapes(shapes, speeds)) {
+          shapes = await fetchFlowShapes(bbox, atZoom, signal, true);
+          shapesAt = now;
+        }
+        const flow = shapes && speeds ? joinFlow(shapes, speeds) : empty;
         (map.getSource(FLOW_SOURCE) as GeoJSONSource | undefined)?.setData(flow as never);
         (map.getSource(EVENTS_SOURCE) as GeoJSONSource | undefined)?.setData(events as never);
         (map.getSource(EVENT_POINTS_SOURCE) as GeoJSONSource | undefined)?.setData(
           eventPoints(events) as never,
         );
-        loaded = { bbox, band, at: Date.now() };
+        loaded = {
+          bbox,
+          band,
+          zoom: atZoom,
+          at: Date.now(),
+          shapesAt,
+          ...(shapes ? { shapes } : {}),
+        };
       } catch {
         // traffic is optional; keep the last data
       }

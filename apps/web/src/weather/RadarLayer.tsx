@@ -14,7 +14,7 @@ const REFRESH_MS = 5 * 60_000;
 const PLAY_STEP_MS = 1000;
 /** DWD renders new tiles in seconds; playing waits for them, but not forever. */
 const MAX_FRAME_WAIT_MS = 8000;
-const ATTRIBUTION = "Radar: Deutscher Wetterdienst";
+const ATTRIBUTION = `${t("attrRadar")} Deutscher Wetterdienst`;
 
 const tilesOf = (frame: string) => [
   `${window.location.origin}/api/places/v1/radar/${frame}/{z}/{x}/{y}`,

@@ -152,9 +152,12 @@ interface ValhallaResponse {
 
 export class RoutingError extends Error {
   readonly noRoute: boolean;
-  constructor(message: string, noRoute: boolean) {
+  /** Longer than the router allows for this mode (e.g. walking more than 100 km). */
+  readonly tooFar: boolean;
+  constructor(message: string, noRoute: boolean, tooFar = false) {
     super(message);
     this.noRoute = noRoute;
+    this.tooFar = tooFar;
   }
 }
 
@@ -406,7 +409,12 @@ async function request(
   if (!res.ok || !data.trip) {
     // 442 = no path, 171 = no suitable edges near location
     const noRoute = data.error_code === 442 || data.error_code === 171 || data.error_code === 443;
-    throw new RoutingError(data.error ?? `routing failed: HTTP ${res.status}`, noRoute);
+    // 154 = path distance exceeds the limit for this costing (scripts/data/valhalla-limits.sh)
+    throw new RoutingError(
+      data.error ?? `routing failed: HTTP ${res.status}`,
+      noRoute,
+      data.error_code === 154,
+    );
   }
   return data;
 }
@@ -562,12 +570,13 @@ export async function fetchRoutes(
   // Better "via" labels from the actual roads (best effort, falls back to maneuver names)
   await Promise.all(
     routes.map(async (route, i) => {
-      const trip = trips[i];
-      if (!trip || trip.legs.length !== 1 || !trip.legs[0]) return;
+      const legs = trips[i]?.legs;
+      const leg = legs?.length === 1 ? legs[0] : undefined;
+      if (!leg) return;
       // trace_attributes is limited to 200 km (service_limits.trace); keep maneuver labels
       if (route.lengthM > 195_000) return;
       try {
-        const via = await roadsAlong(trip.legs[0].shape, costing, signal);
+        const via = await roadsAlong(leg.shape, costing, signal);
         if (via.length) route.via = via;
       } catch {
         // keep maneuver-based labels

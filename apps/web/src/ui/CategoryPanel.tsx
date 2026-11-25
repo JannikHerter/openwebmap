@@ -8,7 +8,7 @@ import {
 } from "../charging/charging.ts";
 import { type ChargerFilter, hasChargerData, matchesCharger } from "../charging/filters.ts";
 import { formatDistance, formatTime } from "../lib/format.ts";
-import { distanceM, type LngLat } from "../lib/geo.ts";
+import { bboxOf, distanceM, type LngLat } from "../lib/geo.ts";
 import { t } from "../lib/i18n.ts";
 import { useMap } from "../map/MapView.tsx";
 import { evaluateOpenStates, type OpenState } from "../place/openingHours.ts";
@@ -129,6 +129,35 @@ const CHARGER_FILTERS: Array<{ id: ChargerFilter; label: string }> = [
 ];
 
 /**
+ * Moves the map so the nearest results are in the part not covered by the panel or the
+ * bottom sheet (on phones they'd often sit behind it). Leaves the map alone if they already are.
+ */
+function showNearest(map: MapLibreMap, center: LngLat, list: Array<{ lngLat: LngLat }>) {
+  const nearest = list.slice(0, 10).map((p) => p.lngLat);
+  if (!nearest.length) return;
+  // mirrored around the centre, so the search centre stays in the middle
+  const pts = nearest.flatMap(([lon, lat]): LngLat[] => [
+    [lon, lat],
+    [2 * center[0] - lon, 2 * center[1] - lat],
+  ]);
+  const { top = 0, bottom = 0, left = 0, right = 0 } = mapPadding(24);
+  const { width, height } = map.getCanvas().getBoundingClientRect();
+  const inView = pts.every((p) => {
+    const { x, y } = map.project(p);
+    return x >= left && x <= width - right && y >= top && y <= height - bottom;
+  });
+  if (inView) return;
+  const [w, s, e, n] = bboxOf(pts);
+  map.fitBounds(
+    [
+      [w, s],
+      [e, n],
+    ],
+    { padding: mapPadding(40), maxZoom: 16, duration: 600 },
+  );
+}
+
+/**
  * "Restaurants and cafés nearby": places of the selected categories around the selected
  * place (or the map centre), with opening status and cuisine, nearest first. Several
  * categories can be active at once; "open now" filters the list.
@@ -167,7 +196,8 @@ export function CategoryPanel() {
   // offer "search this area" after panning away (home-screen mode only)
   useEffect(() => {
     if (!map || anchor || !center) return;
-    const onMove = () => {
+    const onMove = (e: { originalEvent?: unknown }) => {
+      if (!e.originalEvent) return; // our own moves (fitting the results) don't count
       const c = map.getCenter();
       setMoved(distanceM(center, [c.lng, c.lat]) > RADIUS_KM * 400);
     };
@@ -221,6 +251,7 @@ export function CategoryPanel() {
         list.sort((a, b) => a.distance - b.distance);
         setResults(list);
         setStatus("ready");
+        if (map) showNearest(map, center, list);
         const states = await evaluateOpenStates(
           list
             .filter((p) => p.tags?.opening_hours)
@@ -232,7 +263,7 @@ export function CategoryPanel() {
         if ((err as Error).name !== "AbortError") setStatus("error");
       });
     return () => controller.abort();
-  }, [center, defs]);
+  }, [center, defs, map]);
 
   const visible = useMemo(
     () =>
@@ -300,7 +331,8 @@ export function CategoryPanel() {
 
   // Hide the basemap's own POIs of the selected categories, so names aren't shown twice
   useEffect(() => {
-    if (!map || !map.getLayer("pois")) return;
+    if (!map) return;
+    if (!map.getLayer("pois")) return;
     const original = map.getFilter("pois");
     const kinds = defs.flatMap((d) => d.kinds);
     if (kinds.length) {

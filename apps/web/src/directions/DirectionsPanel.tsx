@@ -4,10 +4,12 @@ import { RouteZones } from "../lez/RouteZones.tsx";
 import { formatDateTime, formatDistance, formatDuration, formatTime } from "../lib/format.ts";
 import { type MessageKey, t } from "../lib/i18n.ts";
 import { useStored } from "../lib/storage.ts";
+import { LiveShare } from "../live/LiveShare.tsx";
 import { PlaceInput } from "../search/PlaceInput.tsx";
 import type { Place } from "../search/photon.ts";
 import { activeTrack, type TransitTime, useAppState, useDispatch } from "../state.tsx";
 import { useRouteIncidents } from "../traffic/useRouteIncidents.ts";
+import { outsideTransitCoverage } from "../transit/coverage.ts";
 import { planTransit } from "../transit/motis.ts";
 import { TransitResults, TransitTimeForm } from "../transit/TransitPanel.tsx";
 import { TripTools } from "../trip/TripTools.tsx";
@@ -327,6 +329,19 @@ function PlannedWorks({
   );
 }
 
+/**
+ * The quickest of several routes. The router ranks by cost (which weighs more than time), so
+ * this is not always the first one. -1 for a single route: "fastest" says nothing then.
+ */
+function fastestIndex(routes: Array<{ timeS: number }>): number {
+  if (routes.length < 2) return -1;
+  let best = 0;
+  routes.forEach((r, i) => {
+    if (r.timeS < (routes[best]?.timeS ?? Infinity)) best = i;
+  });
+  return best;
+}
+
 export function DirectionsPanel() {
   const state = useAppState();
   const { waypoints, mode, options, routes, selectedRoute, routeStatus, picking, transitTime } =
@@ -479,10 +494,20 @@ export function DirectionsPanel() {
         {mode === "transit" || mode === "auto" ? <TransitTimeForm /> : null}
         {mode !== "transit" ? <RouteOptionsForm mode={mode} options={options} /> : null}
         {mode !== "transit" ? <TripTools mode={mode} options={options} /> : null}
+        {/* on the way somewhere is when people share where they are */}
+        <LiveShare />
       </div>
 
       {routeStatus === "loading" ? <p className="status">{t("routing")}</p> : null}
-      {routeStatus === "no-route" ? <p className="status error">{t("noRoute")}</p> : null}
+      {routeStatus === "too-far" ? <p className="status error">{t("routeTooFar")}</p> : null}
+      {routeStatus === "no-route" ? (
+        <p className="status error">
+          {mode === "transit" &&
+          outsideTransitCoverage(waypoints.flatMap((w) => (w ? [w.lngLat] : [])))
+            ? t("transitNotInBelgium")
+            : t("noRoute")}
+        </p>
+      ) : null}
       {routeStatus === "error" ? (
         <p className="status error">
           {t("routeError")}{" "}
@@ -500,7 +525,7 @@ export function DirectionsPanel() {
 
       {routes.length > 0 ? (
         <ul className="route-list">
-          {routes.map((r, i) => (
+          {routes.map((r, i, all) => (
             <li key={r.id}>
               <button
                 type="button"
@@ -514,11 +539,9 @@ export function DirectionsPanel() {
                     {t("viaRoads")} {r.via.join(", ")}
                   </span>
                 ) : null}
-                {(i === 0 && routes.length > 1) || r.hasToll || r.hasFerry ? (
+                {i === fastestIndex(all) || r.hasToll || r.hasFerry ? (
                   <span className="route-badges">
-                    {i === 0 && routes.length > 1 ? (
-                      <span className="badge">{t("fastest")}</span>
-                    ) : null}
+                    {i === fastestIndex(all) ? <span className="badge">{t("fastest")}</span> : null}
                     {r.hasToll ? <span className="badge neutral">{t("routeHasToll")}</span> : null}
                     {r.hasFerry ? (
                       <span className="badge neutral">{t("routeHasFerry")}</span>

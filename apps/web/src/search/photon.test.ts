@@ -72,4 +72,30 @@ describe("mergeResults (search bias)", () => {
       mergeResults(local, [place("W9", "Bahnhofstraße", "street")], "Bahnhofstraße 1", 8)[0]?.id,
     ).toBe("N1");
   });
+
+  it("puts a well-known place of that name before local namesakes", () => {
+    const famous: Place = {
+      ...place("W518071791", "Brandenburger Tor", "house"),
+      category: "tourism=attraction",
+      address: "Berlin",
+      tags: { wikidata: "Q82425" },
+    };
+    const street: Place = {
+      ...place("W5", "Brandenburger Tor", "street"),
+      category: "highway=residential",
+      address: "Hürtgenwald",
+    };
+    const restaurant: Place = {
+      ...place("N6", "Brandenburger Tor", "house"),
+      category: "amenity=restaurant",
+      address: "Bad Pyrmont",
+    };
+    const merged = mergeResults([street, restaurant], [famous], "Brandenburger Tor", 8);
+    expect(merged.map((p) => p.id)).toEqual(["W518071791", "W5", "N6"]);
+    // looking at Potsdam's own gate (also on Wikidata): that one stays first
+    const potsdam: Place = { ...famous, id: "W7", address: "Potsdam", tags: { wikidata: "Q1" } };
+    expect(
+      mergeResults([potsdam, street], [famous], "Brandenburger Tor", 8).map((p) => p.id),
+    ).toEqual(["W7", "W518071791", "W5"]);
+  });
 });

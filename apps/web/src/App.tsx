@@ -79,6 +79,19 @@ function SearchBar() {
   const [saved] = useStored<Place[]>("saved", []);
   const value = view === "place" && place && !place.isPin ? place : null;
 
+  // Escape closes a place card, like its back button (not while typing or in a panel/popup)
+  useEffect(() => {
+    if (view !== "place") return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "Escape" || e.defaultPrevented) return;
+      const target = e.target as Element | null;
+      if (target?.closest("input, textarea, select, [role=dialog], .maplibregl-popup")) return;
+      dispatch({ type: "home" });
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [view, dispatch]);
+
   return (
     <div className="search-bar">
       <PlaceInput

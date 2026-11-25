@@ -33,7 +33,7 @@ export type View =
   | "reach"
   | "navigating";
 
-export type RouteStatus = "idle" | "loading" | "ready" | "no-route" | "error";
+export type RouteStatus = "idle" | "loading" | "ready" | "no-route" | "too-far" | "error";
 
 export interface AppState {
   view: View;
@@ -122,7 +122,7 @@ export type Action =
   /** After a failure: ask the router again with the same trip. */
   | { type: "retryRoutes" }
   | { type: "routesLoaded"; routes: Route[] }
-  | { type: "routesFailed"; noRoute: boolean }
+  | { type: "routesFailed"; noRoute: boolean; tooFar?: boolean }
   | {
       type: "itinerariesLoaded";
       itineraries: TransitItinerary[];
@@ -338,7 +338,7 @@ export function reducer(state: AppState, action: Action): AppState {
         ...state,
         // while navigating, the old route is better than nothing until a retry works
         ...(state.view === "navigating" ? {} : { routes: [], itineraries: [] }),
-        routeStatus: action.noRoute ? "no-route" : "error",
+        routeStatus: action.tooFar ? "too-far" : action.noRoute ? "no-route" : "error",
       };
     case "reroute":
       return { ...state, waypoints: action.waypoints, routeStatus: "loading" };

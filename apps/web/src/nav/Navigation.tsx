@@ -23,6 +23,7 @@ import {
   STOP_REACHED_M,
   snapAhead,
 } from "./progress.ts";
+import { useVoice } from "./voice.ts";
 
 const OFF_ROUTE_M = 50;
 const OFF_ROUTE_FIXES = 3;
@@ -37,10 +38,12 @@ interface Fix {
   accuracyM?: number;
 }
 
-function speak(text: string | undefined, muted: boolean) {
-  if (!text || muted || typeof speechSynthesis === "undefined") return;
+/** `voice`: see `useVoice`; `null` (only online voices) means silence. */
+function speak(text: string | undefined, muted: boolean, voice?: SpeechSynthesisVoice | null) {
+  if (!text || muted || voice === null || typeof speechSynthesis === "undefined") return;
   const utterance = new SpeechSynthesisUtterance(text);
   utterance.lang = locale;
+  if (voice) utterance.voice = voice;
   speechSynthesis.cancel();
   speechSynthesis.speak(utterance);
 }
@@ -205,6 +208,10 @@ export function Navigation() {
   const fixRef = useRef<Fix | undefined>(undefined);
   fixRef.current = fix;
   const [muted, setMuted] = useState(false);
+  const voice = useVoice(locale);
+  // read when speaking: voices arriving late must not repeat the last announcement
+  const voiceRef = useRef(voice);
+  voiceRef.current = voice;
   const offRouteCount = useRef(0);
   const lastAlong = useRef<number | undefined>(undefined);
   const [following, setFollowing] = useState(true);
@@ -315,14 +322,14 @@ export function Navigation() {
     if (distanceToNext < Math.max(60, speed * 7) && !spoken.current.has(`${key}:pre`)) {
       spoken.current.add(`${key}:pre`);
       spoken.current.add(`${key}:alert`);
-      speak(next.verbalPre ?? next.instruction, muted);
+      speak(next.verbalPre ?? next.instruction, muted, voiceRef.current);
     } else if (
       distanceToNext < Math.max(400, speed * 25) &&
       distanceToNext > 150 &&
       !spoken.current.has(`${key}:alert`)
     ) {
       spoken.current.add(`${key}:alert`);
-      speak(next.verbalAlert, muted);
+      speak(next.verbalAlert, muted, voiceRef.current);
     }
   }, [progress, route, fix, muted]);
 
@@ -333,7 +340,7 @@ export function Navigation() {
       offRouteCount.current++;
       if (offRouteCount.current >= OFF_ROUTE_FIXES) {
         offRouteCount.current = 0;
-        speak(t("rerouting"), muted);
+        speak(t("rerouting"), muted, voiceRef.current);
         const here: Place = {
           id: "my-location",
           name: t("myLocation"),
@@ -362,7 +369,7 @@ export function Navigation() {
       spoken.current.add(key);
       // stops behind the start of this route (after a reroute) were announced before
       if (progress.snap.alongM > STOP_REACHED_M)
-        speak(t("stopReached", { name: waypoints[i]?.name ?? "" }), muted);
+        speak(t("stopReached", { name: waypoints[i]?.name ?? "" }), muted, voiceRef.current);
     }
   }, [route, progress, waypoints, muted]);
 
@@ -370,7 +377,7 @@ export function Navigation() {
   const retries = useRef(0);
   useEffect(() => {
     if (routeStatus === "ready") retries.current = 0;
-    if (routeStatus !== "error" && routeStatus !== "no-route") return;
+    if (routeStatus !== "error" && routeStatus !== "no-route" && routeStatus !== "too-far") return;
     const delay = RETRY_MS[Math.min(retries.current, RETRY_MS.length - 1)];
     const timer = setTimeout(() => {
       retries.current += 1;
@@ -390,7 +397,7 @@ export function Navigation() {
 
   const arrived = progress !== undefined && progress.remainingM < ARRIVAL_M;
   useEffect(() => {
-    if (arrived) speak(t("arrived"), muted);
+    if (arrived) speak(t("arrived"), muted, voiceRef.current);
   }, [arrived, muted]);
 
   // arrived by car/motorbike: remember where it is parked (on this device only)
@@ -413,6 +420,7 @@ export function Navigation() {
   return (
     <section className="navigation" aria-label={t("start")}>
       <div className="nav-banner" aria-live="polite">
+        {voice === null && !muted ? <div className="nav-status">{t("noLocalVoice")}</div> : null}
         {routeStatus !== "ready" ? (
           <div className="nav-status" role="status">
             {routeStatus === "loading" ? t("rerouting") : t("rerouteFailed")}

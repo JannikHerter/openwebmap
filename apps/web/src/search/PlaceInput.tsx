@@ -70,6 +70,9 @@ export function PlaceInput({
   const [active, setActive] = useState(-1);
   const listId = useId();
   const inputRef = useRef<HTMLInputElement>(null);
+  // read when the field loses focus: by then a chosen result is the value, not the old one
+  const valueRef = useRef(value);
+  valueRef.current = value;
 
   useEffect(() => setText(value?.name ?? ""), [value]);
 
@@ -185,7 +188,7 @@ export function PlaceInput({
             setTimeout(() => {
               setFocused(false);
               onFocusChange?.(false);
-              setText(value?.name ?? "");
+              setText(valueRef.current?.name ?? "");
             }, 150);
           }}
           onKeyDown={(e) => {

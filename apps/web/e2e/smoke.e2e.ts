@@ -14,6 +14,20 @@ test("search finds a city", async ({ page }) => {
   await page.getByRole("combobox", { name: "Search places and addresses" }).fill("Amsterdam");
   await page.getByRole("option").filter({ hasText: "Amsterdam" }).first().click();
   await expect(page.getByRole("article", { name: /Amsterdam/ })).toBeVisible();
+  // the box keeps the chosen name (it used to clear itself when it lost focus)
+  const box = page.getByRole("combobox", { name: "Search places and addresses" });
+  await page.waitForTimeout(400);
+  await expect(box).toHaveValue(/Amsterdam/);
+  // Escape closes the card, like the back button
+  await page.locator("body").press("Escape");
+  await expect(page.getByRole("article", { name: /Amsterdam/ })).toBeHidden();
+});
+
+test("public transport in Belgium says why there is no connection", async ({ page }) => {
+  await page.goto("/?dir=4.3517,50.8503;4.4025,51.2194&names=Brussels|Antwerp&mode=transit");
+  await expect(page.getByText("Public transport in Belgium is not available yet")).toBeVisible({
+    timeout: 20_000,
+  });
 });
 
 test("directions from a shared link show a route with live traffic info", async ({ page }) => {
@@ -90,7 +104,7 @@ test("navigation does not poll traffic on every camera move", async ({ page }) =
   await page.waitForTimeout(2000);
   let requests = 0;
   page.on("request", (r) => {
-    if (r.url().includes("/api/traffic/v1/flow")) requests++;
+    if (r.url().includes("/api/traffic/v1/flow/speeds")) requests++;
   });
   await page.waitForTimeout(15_000); // camera moves every second while "driving"
   // was ~1 request per second (≈15) before; now only when leaving the loaded area. One extra
@@ -156,7 +170,7 @@ test("clicking a POI on the map opens its details (opening hours, website)", asy
     const f = map
       .queryRenderedFeatures({ layers: ["pois"] })
       .find((x) => ["cafe", "restaurant"].includes(String(x.properties.kind)) && x.properties.name);
-    if (!f || f.geometry.type !== "Point") return null;
+    if (f?.geometry.type !== "Point") return null;
     const p = map.project(f.geometry.coordinates as [number, number]);
     return { x: p.x, y: p.y, name: String(f.properties.name) };
   });

@@ -1,7 +1,7 @@
-import { createHash } from "node:crypto";
 import { type BBox, parseBBox, type SourcesResponse } from "@openwebmap/shared";
 import { Hono } from "hono";
 import { compress } from "hono/compress";
+import { etag } from "hono/etag";
 import type { LiveTrafficWriter } from "./live-traffic.ts";
 import type { Matcher } from "./matcher.ts";
 import type { TrafficState } from "./state.ts";
@@ -29,15 +29,11 @@ export function createApp(deps: {
   app.use("*", compress());
 
   /**
-   * Flow and events change only when a feed was polled: an ETag of the data version and the
-   * query lets browsers (and a CDN) revalidate for a few bytes instead of downloading again.
+   * An ETag of the body: when a poll brought nothing new for this view (road shapes nearly
+   * always, events often), browsers and a CDN revalidate for a few bytes.
    */
-  app.use("/v1/:kind{flow|events}", async (c, next) => {
-    const tag = `W/"${state.version}-${createHash("sha1").update(c.req.url).digest("base64url").slice(0, 12)}"`;
-    if (c.req.header("if-none-match") === tag) return c.body(null, 304, { etag: tag });
-    await next();
-    c.header("etag", tag);
-  });
+  app.use("/v1/events", etag({ weak: true }));
+  app.use("/v1/flow/*", etag({ weak: true }));
 
   app.get("/health", (c) => c.json({ ok: true }));
 
@@ -72,17 +68,30 @@ export function createApp(deps: {
     );
   });
 
-  app.get("/v1/flow", (c) => {
+  /** What to send for a view: fewer road classes and thinner lines when zoomed out. */
+  const flowView = (c: { req: { query: (k: string) => string | undefined } }) => {
     const bbox = parseBBox(c.req.query("bbox"));
-    // Clients pass the zoom level; at low zoom only major roads are returned to keep
-    // payloads small.
     const zoom = effectiveZoom(Number(c.req.query("zoom") ?? 14), bbox);
     const maxRoadClassRank = zoom < 8 ? 0 : zoom < 10 ? 1 : zoom < 11 ? 2 : zoom < 12 ? 4 : 99;
     // drop vertices closer than ~1 screen pixel at this zoom
     const simplifyM = zoom < 10 ? 150 : zoom < 12 ? 40 : zoom < 14 ? 10 : 0;
-    c.header("cache-control", "public, max-age=60");
-    if (zoom < 7) return c.json({ type: "FeatureCollection", features: [] });
-    return c.json(state.flow(bbox, { maxRoadClassRank, simplifyM }));
+    return { bbox, zoom, opts: { maxRoadClassRank, simplifyM } };
+  };
+
+  // Shapes and speeds are separate: the shapes are most of the bytes and hardly change, so a
+  // client downloads them once per view and then only the speeds (a few % of the size).
+  app.get("/v1/flow/shapes", (c) => {
+    const { bbox, zoom, opts } = flowView(c);
+    c.header("cache-control", "public, max-age=300");
+    if (zoom < 7) return c.json({ type: "FeatureCollection", epoch: state.epoch, features: [] });
+    return c.json(state.flowShapes(bbox, opts));
+  });
+
+  app.get("/v1/flow/speeds", (c) => {
+    const { bbox, zoom, opts } = flowView(c);
+    c.header("cache-control", "public, max-age=30");
+    if (zoom < 7) return c.json({ epoch: state.epoch, speeds: [], measuredAt: {} });
+    return c.json(state.flowSpeeds(bbox, opts));
   });
 
   return app;

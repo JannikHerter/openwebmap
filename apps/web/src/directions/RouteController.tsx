@@ -42,6 +42,7 @@ export function RouteController() {
       dispatch({
         type: "routesFailed",
         noRoute: (err instanceof RoutingError || err instanceof TransitError) && err.noRoute,
+        tooFar: err instanceof RoutingError && err.tooFar,
       });
     };
     const [pts, m, opts, when] = JSON.parse(key) as [

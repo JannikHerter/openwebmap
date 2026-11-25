@@ -79,12 +79,15 @@ export function MeasureTool() {
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") dispatch({ type: "stopMeasure" });
+      if (e.key === "Escape") {
+        e.preventDefault();
+        dispatch({ type: "stopMeasure" });
+      }
       if (e.key === "Backspace" && !(e.target instanceof HTMLInputElement))
         dispatch({ type: "measureUndo" });
     };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
   }, [dispatch]);
 
   if (!measure) return null;

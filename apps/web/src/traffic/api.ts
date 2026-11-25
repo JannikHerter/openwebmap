@@ -1,19 +1,41 @@
-import type { EventsResponse, FlowResponse, SourcesResponse } from "@openwebmap/shared";
+import type {
+  EventsResponse,
+  FlowShapesResponse,
+  FlowSpeedsResponse,
+  SourcesResponse,
+} from "@openwebmap/shared";
 import { withTimeout } from "../lib/http.ts";
 
 const BASE = "/api/traffic/v1";
 
-export async function fetchFlow(
+const flowQuery = (bbox: [number, number, number, number], zoom: number) =>
+  `bbox=${bbox.map((n) => n.toFixed(4)).join(",")}&zoom=${Math.floor(zoom)}`;
+
+/** Road shapes of the measured segments; `fresh` revalidates instead of using the HTTP cache. */
+export async function fetchFlowShapes(
   bbox: [number, number, number, number],
   zoom: number,
   signal?: AbortSignal,
-): Promise<FlowResponse> {
-  const res = await fetch(
-    `${BASE}/flow?bbox=${bbox.map((n) => n.toFixed(4)).join(",")}&zoom=${Math.floor(zoom)}`,
-    { signal: withTimeout(signal) },
-  );
-  if (!res.ok) throw new Error(`traffic flow: HTTP ${res.status}`);
-  return (await res.json()) as FlowResponse;
+  fresh = false,
+): Promise<FlowShapesResponse> {
+  const res = await fetch(`${BASE}/flow/shapes?${flowQuery(bbox, zoom)}`, {
+    signal: withTimeout(signal),
+    ...(fresh ? { cache: "no-cache" as const } : {}),
+  });
+  if (!res.ok) throw new Error(`traffic flow shapes: HTTP ${res.status}`);
+  return (await res.json()) as FlowShapesResponse;
+}
+
+export async function fetchFlowSpeeds(
+  bbox: [number, number, number, number],
+  zoom: number,
+  signal?: AbortSignal,
+): Promise<FlowSpeedsResponse> {
+  const res = await fetch(`${BASE}/flow/speeds?${flowQuery(bbox, zoom)}`, {
+    signal: withTimeout(signal),
+  });
+  if (!res.ok) throw new Error(`traffic flow speeds: HTTP ${res.status}`);
+  return (await res.json()) as FlowSpeedsResponse;
 }
 
 export async function fetchEvents(
