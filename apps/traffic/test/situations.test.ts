@@ -112,10 +112,13 @@ describe("CITA classification", () => {
     expect(old?.event.kind).toBe("closure");
     expect(old?.event.blocking).toBe(false);
     expect(old?.closure).toBeUndefined();
+    // nor is it one for trips planned ahead
+    expect(old?.event.routable).toBeUndefined();
     // the same record, freshly reported → hard closure
     const fresh = classifyCita({ ...record, startsAt: "2026-11-20T09:00:00+01:00" }, NOW);
     expect(fresh?.event.blocking).toBe(true);
     expect(fresh?.closure).toBe("hard");
+    expect(fresh?.event.routable).toBe(true);
     // not yet started → not blocking
     expect(classifyCita({ ...record, active: false }, NOW)?.closure).toBeUndefined();
   });

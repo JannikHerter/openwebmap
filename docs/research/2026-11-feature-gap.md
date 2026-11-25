@@ -12,6 +12,10 @@ Photon, PMTiles) to see what the backend can already do.
 
 Builds on [2026-11-ux-benchmark.md](2026-11-ux-benchmark.md) (place card, nearby list).
 
+> **Snapshot of 2026-11-20.** The key findings and the gateway/app state they describe are
+> the starting point, not today's state: most of the A and B items have shipped since. The
+> tables below mark them ✅; [docs/roadmap.md](../roadmap.md) has what's next.
+
 **Feasibility:** **A** = backend/data we already have · **B** = extra open data or a
 self-hosted service · **C** = needs crowdsourcing from our users · **D** = not feasible
 openly · **N** = native app only.

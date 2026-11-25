@@ -70,6 +70,9 @@ export function PlaceInput({
   const [active, setActive] = useState(-1);
   const listId = useId();
   const inputRef = useRef<HTMLInputElement>(null);
+  /** The query the shown results are for; Enter on older ones would pick the wrong place. */
+  const resultsFor = useRef("");
+  const enterPending = useRef(false);
   // read when the field loses focus: by then a chosen result is the value, not the old one
   const valueRef = useRef(value);
   valueRef.current = value;
@@ -96,8 +99,15 @@ export function PlaceInput({
           signal: controller.signal,
         });
         setResults(places);
+        resultsFor.current = query;
         setActive(places.length ? 0 : -1);
         setStatus("idle");
+        // Enter was pressed while these were on their way: it meant the first of them
+        if (enterPending.current) {
+          enterPending.current = false;
+          const first = places[0];
+          if (first) void chooseRef.current(first);
+        }
       } catch (err) {
         if ((err as Error).name !== "AbortError") setStatus("error");
       }
@@ -135,6 +145,9 @@ export function PlaceInput({
   const open =
     focused &&
     (options.length > 0 || (!empty && status !== "idle") || (!empty && text !== value?.name));
+
+  const chooseRef = useRef<(place: Place) => Promise<void>>(async () => {});
+  chooseRef.current = choose;
 
   async function choose(place: Place) {
     inputRef.current?.blur();
@@ -176,6 +189,8 @@ export function PlaceInput({
           autoFocus={autoFocus}
           onChange={(e) => {
             setText(e.target.value);
+            setActive(-1);
+            enterPending.current = false;
             if (!e.target.value) onChange(null);
           }}
           onFocus={(e) => {
@@ -200,7 +215,13 @@ export function PlaceInput({
               setActive((i) => Math.max(0, i - 1));
             } else if (e.key === "Enter") {
               const option = options[Math.max(active, 0)];
-              if (option) void choose(option);
+              const stale =
+                resultsFor.current !== text.trim() &&
+                text.trim().length >= 2 &&
+                !!option &&
+                results.includes(option);
+              if (stale) enterPending.current = true;
+              else if (option) void choose(option);
             } else if (e.key === "Escape") {
               inputRef.current?.blur();
             }
@@ -246,13 +267,17 @@ export function PlaceInput({
             </div>
           ))}
           {!empty && status === "loading" && options.length === 0 ? (
-            <div className="result-status">{t("searching")}</div>
+            <div className="result-status" role="status">
+              {t("searching")}
+            </div>
           ) : null}
           {!empty && status === "idle" && options.length === 0 && text !== value?.name ? (
-            <div className="result-status">{t("noResults")}</div>
+            <div className="result-status" role="status">
+              {t("noResults")}
+            </div>
           ) : null}
           {status === "error" ? (
-            <div className="result-status error">
+            <div className="result-status error" role="alert">
               {navigator.onLine ? t("searchError") : t("searchOffline")}
             </div>
           ) : null}

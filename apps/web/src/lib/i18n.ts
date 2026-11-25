@@ -142,6 +142,9 @@ const en = {
   liveLastSent: "Last update {ago}",
   liveWaiting: "Waiting for your location…",
   liveStop: "Stop",
+  liveStopping: "Stopping…",
+  liveStoppingHint:
+    "Your position is no longer sent. The link stops working as soon as the server confirms; it keeps trying.",
   liveEnded: "Your last share has ended.",
   copyLink: "Copy link",
   liveLocation: "Live location",
@@ -219,6 +222,8 @@ const en = {
   searching: "Searching…",
   searchError: "Search is not available right now.",
   searchOffline: "You're offline: search needs a connection.",
+  mapUnavailable:
+    "The map can't be shown: this browser has WebGL turned off or unavailable. Search and directions still work.",
   detailsUnavailable: "Address and opening hours can't be loaded right now.",
   nearby: "Nearby",
   nearbyPlace: "Near {place}",
@@ -579,6 +584,9 @@ const de: Dictionary = {
   liveLastSent: "Letzte Aktualisierung {ago}",
   liveWaiting: "Warte auf Ihren Standort…",
   liveStop: "Beenden",
+  liveStopping: "Wird beendet …",
+  liveStoppingHint:
+    "Ihr Standort wird nicht mehr gesendet. Der Link funktioniert nicht mehr, sobald der Server es bestätigt; es wird weiter versucht.",
   liveEnded: "Ihr letztes Teilen ist beendet.",
   copyLink: "Link kopieren",
   liveLocation: "Live-Standort",
@@ -656,6 +664,8 @@ const de: Dictionary = {
   searching: "Suche…",
   searchError: "Die Suche ist gerade nicht verfügbar.",
   searchOffline: "Sie sind offline: die Suche braucht eine Verbindung.",
+  mapUnavailable:
+    "Die Karte kann nicht angezeigt werden: WebGL ist in diesem Browser aus oder nicht verfügbar. Suche und Routenplanung funktionieren trotzdem.",
   detailsUnavailable: "Adresse und Öffnungszeiten können gerade nicht geladen werden.",
   nearby: "In der Nähe",
   nearbyPlace: "In der Nähe von {place}",
@@ -1013,6 +1023,9 @@ const nl: Dictionary = {
   liveLastSent: "Laatst bijgewerkt {ago}",
   liveWaiting: "Wachten op je locatie…",
   liveStop: "Stoppen",
+  liveStopping: "Bezig met stoppen…",
+  liveStoppingHint:
+    "Je locatie wordt niet meer verstuurd. De link werkt niet meer zodra de server dat bevestigt; het blijft proberen.",
   liveEnded: "Je laatste deelsessie is beëindigd.",
   copyLink: "Link kopiëren",
   liveLocation: "Live locatie",
@@ -1090,6 +1103,8 @@ const nl: Dictionary = {
   searching: "Zoeken…",
   searchError: "Zoeken is nu niet beschikbaar.",
   searchOffline: "Je bent offline: zoeken heeft een verbinding nodig.",
+  mapUnavailable:
+    "De kaart kan niet worden getoond: WebGL staat in deze browser uit of is niet beschikbaar. Zoeken en routeplanning werken wel.",
   detailsUnavailable: "Adres en openingstijden kunnen nu niet worden geladen.",
   nearby: "In de buurt",
   nearbyPlace: "In de buurt van {place}",

@@ -1,4 +1,4 @@
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
 import type { LngLat } from "../lib/geo.ts";
 import {
   activeTrack,
@@ -30,8 +30,16 @@ export function RouteController() {
     state.routeAttempt ?? 0,
   ]);
 
-  // remember vehicle, bike type, avoid options … on this device
-  useEffect(() => storeRouteOptions(options), [options]);
+  // remember vehicle, bike type, avoid options … on this device; not the ones a shared link
+  // opened with (on mount), only what the user changes afterwards
+  const firstOptions = useRef(true);
+  useEffect(() => {
+    if (firstOptions.current) {
+      firstOptions.current = false;
+      return;
+    }
+    storeRouteOptions(options);
+  }, [options]);
 
   useEffect(() => {
     if (!active || !complete) return;
@@ -76,7 +84,9 @@ export function RouteController() {
         .then((route) => dispatch({ type: "routesLoaded", routes: [route] }))
         .catch(failed);
     } else {
-      fetchRoutes(pts, m, opts, controller.signal, when ?? undefined)
+      fetchRoutes(pts, m, opts, controller.signal, when ?? undefined, (routes) =>
+        dispatch({ type: "routesEnriched", routes }),
+      )
         .then((routes) => dispatch({ type: "routesLoaded", routes }))
         .catch(failed);
     }

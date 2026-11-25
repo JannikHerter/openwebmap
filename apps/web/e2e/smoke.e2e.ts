@@ -254,3 +254,22 @@ test("language setting switches the UI and is remembered", async ({ page }) => {
   await page.getByRole("radio", { name: "Automatisch (Browsersprache)" }).click();
   await expect(page.getByRole("combobox", { name: "Search places and addresses" })).toBeVisible();
 });
+
+test("without WebGL the map says so and search still works", async ({ page }) => {
+  await page.addInitScript(() => {
+    const original = HTMLCanvasElement.prototype.getContext;
+    HTMLCanvasElement.prototype.getContext = function (
+      this: HTMLCanvasElement,
+      kind: string,
+      ...rest: unknown[]
+    ) {
+      if (kind.startsWith("webgl")) return null;
+      return (original as (...a: unknown[]) => unknown).call(this, kind, ...rest);
+    } as typeof original;
+  });
+  await page.goto("/");
+  await expect(page.getByRole("alert")).toContainText("WebGL");
+  await page.getByRole("combobox", { name: "Search places and addresses" }).fill("Amsterdam");
+  await page.getByRole("option").filter({ hasText: "Amsterdam" }).first().click();
+  await expect(page.getByRole("article", { name: /Amsterdam/ })).toBeVisible();
+});

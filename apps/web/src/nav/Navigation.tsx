@@ -9,7 +9,7 @@ import {
 } from "../directions/routeDetails.ts";
 import { isMotorised, type ManeuverSign, type Route } from "../directions/valhalla.ts";
 import { formatDistance, formatDuration, formatTime } from "../lib/format.ts";
-import { bearingDeg, cumulative, type LngLat, pointAlong } from "../lib/geo.ts";
+import { bearingDeg, cumulative, distanceM, type LngLat, pointAlong } from "../lib/geo.ts";
 import { locale, t } from "../lib/i18n.ts";
 import { writeStored } from "../lib/storage.ts";
 import { useMap } from "../map/MapView.tsx";
@@ -28,6 +28,10 @@ import { useVoice } from "./voice.ts";
 const OFF_ROUTE_M = 50;
 const OFF_ROUTE_FIXES = 3;
 const ARRIVAL_M = 25;
+/** How far from the destination itself a fix may be to count as arrived. */
+const ARRIVAL_RADIUS_M = 50;
+/** Fixes vaguer than this never announce arrival (or save the parking spot). */
+const ARRIVAL_MAX_ACCURACY_M = 100;
 const RETRY_MS = [5_000, 10_000, 20_000, 40_000, 60_000];
 /** "End" this close to the destination still remembers where the car is parked. */
 const PARK_ON_END_M = 300;
@@ -395,7 +399,15 @@ export function Navigation() {
     return () => clearTimeout(timer);
   }, [routeStatus, dispatch, waypoints]);
 
-  const arrived = progress !== undefined && progress.remainingM < ARRIVAL_M;
+  // Not only along the route: an off-route fix snaps to the end too (300 m past the
+  // destination is "0 m to go" on the route). The fix must really be there, and be precise.
+  const routeEnd = route?.shape[route.shape.length - 1];
+  const fromEndM = fix && routeEnd ? distanceM(fix.lngLat, routeEnd) : Number.POSITIVE_INFINITY;
+  const arrived =
+    progress !== undefined &&
+    progress.remainingM < ARRIVAL_M &&
+    (fix?.accuracyM ?? 0) <= ARRIVAL_MAX_ACCURACY_M &&
+    fromEndM <= Math.max(ARRIVAL_RADIUS_M, fix?.accuracyM ?? 0);
   useEffect(() => {
     if (arrived) speak(t("arrived"), muted, voiceRef.current);
   }, [arrived, muted]);
@@ -510,6 +522,7 @@ export function Navigation() {
               route &&
               progress &&
               progress.remainingM < PARK_ON_END_M &&
+              fromEndM < PARK_ON_END_M &&
               isMotorised(route.costing) &&
               route.costing !== "truck"
             )

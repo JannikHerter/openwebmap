@@ -11,7 +11,8 @@ export interface LiveSession {
   id: string;
   url: string;
   expiresAt: number;
-  status: "starting" | "live" | "no-location" | "ended";
+  /** "stopping": GPS is off, the relay hasn't confirmed the deletion yet (it's retried). */
+  status: "starting" | "live" | "no-location" | "stopping" | "ended";
   lastSentAt?: number;
 }
 
@@ -24,6 +25,9 @@ interface Stored {
 
 const API = "/api/places/v1/live";
 const STORE_KEY = "owm:live-share";
+/** Shares the user stopped whose deletion the relay hasn't confirmed: retried until it has. */
+const REVOKE_KEY = "owm:live-revoke";
+const REVOKE_RETRY_MS = [2_000, 5_000, 15_000, 30_000, 60_000];
 const SEND_EVERY_MS = 10_000;
 const SEND_AFTER_M = 25;
 
@@ -56,12 +60,63 @@ function remember(stored: Stored | undefined) {
   }
 }
 
-function stopOnServer(id: string, token: string, keepalive = false) {
-  void fetch(`${API}/${encodeURIComponent(id)}`, {
-    method: "DELETE",
-    headers: { authorization: `Bearer ${token}` },
-    keepalive,
-  }).catch(() => {});
+interface Revocation {
+  id: string;
+  token: string;
+  expiresAt: number;
+}
+
+function pendingRevocations(): Revocation[] {
+  try {
+    const list = JSON.parse(sessionStorage.getItem(REVOKE_KEY) ?? "[]") as Revocation[];
+    return list.filter((r) => r.expiresAt > Date.now());
+  } catch {
+    return [];
+  }
+}
+
+function storeRevocations(list: Revocation[]) {
+  try {
+    if (list.length) sessionStorage.setItem(REVOKE_KEY, JSON.stringify(list));
+    else sessionStorage.removeItem(REVOKE_KEY);
+  } catch {
+    // storage blocked: the retries below still run while the tab is open
+  }
+}
+
+/**
+ * Deletes the share on the relay, retrying until it confirms (or the share has expired by
+ * itself). Until then the token is kept, also across a reload: a stop that silently failed
+ * would leave the last position readable for whoever has the link.
+ */
+function stopOnServer(id: string, token: string, expiresAt: number): Promise<void> {
+  const others = pendingRevocations().filter((r) => r.id !== id);
+  storeRevocations([...others, { id, token, expiresAt }]);
+  return new Promise((resolve) => {
+    let attempt = 0;
+    const done = () => {
+      storeRevocations(pendingRevocations().filter((r) => r.id !== id));
+      resolve();
+    };
+    const tryOnce = async () => {
+      if (Date.now() >= expiresAt) return done();
+      try {
+        const res = await fetch(`${API}/${encodeURIComponent(id)}`, {
+          method: "DELETE",
+          headers: { authorization: `Bearer ${token}` },
+          keepalive: true,
+          signal: withTimeout(),
+        });
+        // 404: gone already (expired, or an earlier try got through)
+        if (res.ok || res.status === 404) return done();
+      } catch {
+        // offline: try again
+      }
+      const delay = REVOKE_RETRY_MS[Math.min(attempt++, REVOKE_RETRY_MS.length - 1)] ?? 60_000;
+      setTimeout(() => void tryOnce(), delay);
+    };
+    void tryOnce();
+  });
 }
 
 function run(stored: Stored, key: CryptoKey) {
@@ -119,9 +174,15 @@ function run(stored: Stored, key: CryptoKey) {
     if (watch !== undefined) navigator.geolocation.clearWatch(watch);
     clearTimeout(timer);
     remember(undefined);
-    if (byUser) stopOnServer(id, token);
-    if (session?.id === id) set(byUser ? undefined : { ...session, status: "ended" });
     stopCurrent = undefined;
+    if (!byUser) {
+      if (session?.id === id) set({ ...session, status: "ended" });
+      return;
+    }
+    if (session?.id === id) set({ ...session, status: "stopping" });
+    void stopOnServer(id, token, expiresAt).then(() => {
+      if (session?.id === id) set(undefined);
+    });
   }
   stopCurrent = () => finish(true);
 }
@@ -143,18 +204,19 @@ export async function startLive(minutes: number): Promise<void> {
   };
   const { key, text } = await newKey();
   // stopped or started again while this one was being created: end it right away
-  if (mine !== generation) return stopOnServer(id, token);
+  if (mine !== generation) return void stopOnServer(id, token, Date.parse(expiresAt));
   run({ id, token, key: text, expiresAt: Date.parse(expiresAt) }, key);
 }
 
 export function stopLive(): void {
   generation += 1;
-  stopCurrent?.();
-  set(undefined);
+  if (stopCurrent) stopCurrent();
+  else if (session?.status !== "stopping") set(undefined);
 }
 
-/** A share this tab started before a reload. */
+/** A share this tab started before a reload, and stops the relay hasn't confirmed yet. */
 async function resume() {
+  for (const r of pendingRevocations()) void stopOnServer(r.id, r.token, r.expiresAt);
   let stored: Stored | undefined;
   try {
     stored = JSON.parse(sessionStorage.getItem(STORE_KEY) ?? "null") ?? undefined;

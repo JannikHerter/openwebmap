@@ -120,10 +120,10 @@ export function parseAutobahnItem(
   // titles are "A1 | Köln-Nord - Leverkusen", but ramp items read "BW-Prüfung (Anschlussstelle)"
   const fromTitle = title.split("|")[0]?.trim();
   const road = roadId ?? (fromTitle && /^[AB]\s?\d+/.test(fromTitle) ? fromTitle : undefined);
-  const blocking =
-    active &&
+  const routable =
     kind === "closure" &&
     (item.display_type === "CLOSURE" || item.display_type === "CLOSURE_ENTRY_EXIT");
+  const blocking = active && routable;
 
   const event: TrafficEvent = {
     id: `autobahn:${item.identifier}`,
@@ -137,6 +137,7 @@ export function parseAutobahnItem(
     updatedAt: new Date(now).toISOString(),
   };
   if (road) event.road = road;
+  if (routable) event.routable = true;
   const direction = item.subtitle?.trim();
   if (direction) event.direction = direction;
   if (startsAt !== undefined && Number.isFinite(startsAt))

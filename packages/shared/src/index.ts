@@ -68,6 +68,12 @@ export interface TrafficEvent {
   cause?: string;
   rampOnly?: boolean;
   advisory?: boolean;
+  /**
+   * The router closes the road for this report while it is in force (`blocking` says whether
+   * it is now). Trips planned ahead avoid only these; display-only reports (a years-old lane
+   * layout, advisory measures) are left out.
+   */
+  routable?: boolean;
   geometry: LineStringGeometry | PointGeometry;
   updatedAt: string;
 }

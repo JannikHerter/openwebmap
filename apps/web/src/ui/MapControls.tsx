@@ -77,7 +77,7 @@ export function MapControls() {
       </button>
       <button
         type="button"
-        className="map-button"
+        className="map-button zoom"
         title={t("zoomIn")}
         aria-label={t("zoomIn")}
         onClick={() => map?.zoomIn()}
@@ -86,7 +86,7 @@ export function MapControls() {
       </button>
       <button
         type="button"
-        className="map-button"
+        className="map-button zoom"
         title={t("zoomOut")}
         aria-label={t("zoomOut")}
         onClick={() => map?.zoomOut()}
@@ -104,7 +104,7 @@ export function MapControls() {
       </button>
       <button
         type="button"
-        className={`map-button${tilted ? " active" : ""}`}
+        className={`map-button tilt${tilted ? " active" : ""}`}
         title={t("view3d")}
         aria-label={t("view3d")}
         aria-pressed={tilted}

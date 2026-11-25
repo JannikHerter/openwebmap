@@ -74,6 +74,14 @@ export function LiveShare({ onlyActive = false }: { onlyActive?: boolean }) {
     );
   }
 
+  if (session.status === "stopping")
+    return (
+      <section className="place-list live-share active" aria-live="polite">
+        <h3>{t("liveStopping")}</h3>
+        <p className="hint">{t("liveStoppingHint")}</p>
+      </section>
+    );
+
   return (
     <section className="place-list live-share active" aria-live="polite" data-url={session.url}>
       <h3>{t("liveSharing", { time: formatTime(new Date(session.expiresAt)) })}</h3>
@@ -133,6 +141,28 @@ const opened = (() => {
   return { id, key };
 })();
 
+/**
+ * Whether someone's live location is being watched. Overlays that ask our APIs about the area
+ * in view (traffic) stay off meanwhile: the view follows the sharer, so those requests would
+ * tell the server roughly where they are, which the encryption is there to hide.
+ */
+let viewing = false;
+const viewingListeners = new Set<() => void>();
+function setViewing(on: boolean) {
+  if (viewing === on) return;
+  viewing = on;
+  for (const l of viewingListeners) l();
+}
+export function useViewingLive(): boolean {
+  return useSyncExternalStore(
+    (l) => {
+      viewingListeners.add(l);
+      return () => viewingListeners.delete(l);
+    },
+    () => viewing,
+  );
+}
+
 /** Someone's shared live location on the map, updated every 10 seconds. */
 export function LiveViewer() {
   const map = useMap();
@@ -141,6 +171,11 @@ export function LiveViewer() {
   const [closed, setClosed] = useState(false);
   const marker = useRef<maplibregl.Marker | undefined>(undefined);
   const centred = useRef(false);
+
+  useEffect(() => {
+    setViewing(Boolean(opened) && !closed);
+    return () => setViewing(false);
+  }, [closed]);
 
   useEffect(() => {
     if (!opened || closed) return;

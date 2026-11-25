@@ -122,6 +122,8 @@ export type Action =
   /** After a failure: ask the router again with the same trip. */
   | { type: "retryRoutes" }
   | { type: "routesLoaded"; routes: Route[] }
+  /** The same routes with their extras (time without traffic, road labels). */
+  | { type: "routesEnriched"; routes: Route[] }
   | { type: "routesFailed"; noRoute: boolean; tooFar?: boolean }
   | {
       type: "itinerariesLoaded";
@@ -326,6 +328,14 @@ export function reducer(state: AppState, action: Action): AppState {
       return { ...state, routeAttempt: (state.routeAttempt ?? 0) + 1 };
     case "routesLoading":
       return { ...state, routeStatus: "loading" };
+    case "routesEnriched":
+      // only onto the routes they belong to (a newer request has replaced them otherwise)
+      if (
+        state.routes.length !== action.routes.length ||
+        state.routes.some((r, i) => r.timeS !== action.routes[i]?.timeS)
+      )
+        return state;
+      return { ...state, routes: action.routes };
     case "routesLoaded":
       return {
         ...state,

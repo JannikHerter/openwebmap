@@ -162,6 +162,7 @@ export function parseClosureRecord(record: XmlNode, now: number): NdwClosure | u
     updatedAt: reportTime(textOf(child(record, "situationRecordVersionTime")), now),
   };
   if (closesRoad && trust === "soft") event.penalized = true;
+  if (mandatory && BLOCKING_TYPES.has(type) && trust === "hard") event.routable = true;
   if (cause) event.cause = cause;
   if (rampOnly) event.rampOnly = true;
   if (!mandatory) event.advisory = true;

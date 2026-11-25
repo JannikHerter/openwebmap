@@ -453,6 +453,7 @@ test("a car trip planned ahead uses that time and lists the roadworks scheduled 
               description: [],
               active: false,
               blocking: false,
+              routable: true,
               startsAt: "2026-12-01T06:00:00.000Z",
               endsAt: "2026-12-01T12:00:00.000Z",
               updatedAt: "2026-11-21T06:00:00.000Z",
@@ -695,10 +696,26 @@ test("live location: the link shows the sharer's position, then the end", async 
     await expect(viewer.locator(".live-marker")).toBeVisible();
     // the key never stays in the address bar
     expect(viewer.url()).not.toContain("k=");
+    // no traffic requests around the sharer while watching (they'd tell the server where)
+    expect(
+      await viewer.evaluate(() =>
+        performance
+          .getEntriesByType("resource")
+          .some((e) => e.name.includes("/api/traffic/v1/flow")),
+      ),
+    ).toBe(false);
+    // the first stop doesn't reach the relay: it keeps trying until it does
+    let deletes = 0;
+    await page.route("**/api/places/v1/live/*", (route) => {
+      if (route.request().method() === "DELETE" && deletes++ === 0) return route.abort();
+      return route.continue();
+    });
     await page.getByRole("button", { name: "Stop", exact: true }).click();
+    await expect(page.getByText("Stopping…")).toBeVisible();
     await expect(viewer.locator(".live-banner")).toContainText("Sharing has ended", {
       timeout: 20_000,
     });
+    expect(deletes).toBeGreaterThanOrEqual(2);
   } finally {
     await viewer.close();
   }

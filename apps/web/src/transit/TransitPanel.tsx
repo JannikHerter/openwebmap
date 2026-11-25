@@ -1,4 +1,4 @@
-import { Fragment, useState } from "react";
+import { Fragment, useEffect, useRef, useState } from "react";
 import { formatDistance, formatDuration, formatTime } from "../lib/format.ts";
 import { t } from "../lib/i18n.ts";
 import { type TransitTime, useAppState, useDispatch } from "../state.tsx";
@@ -333,27 +333,50 @@ function usePaging() {
   const [busy, setBusy] = useState<"earlier" | "later" | undefined>();
   const from = waypoints[0];
   const to = waypoints[waypoints.length - 1];
+  // the trip a page belongs to: an answer for another trip (swapped ends, new time) that
+  // arrives late must not be merged into this one
+  const trip = JSON.stringify([from?.lngLat, to?.lngLat, transitTime]);
+  const current = useRef(trip);
+  current.current = trip;
+  const request = useRef<AbortController | undefined>(undefined);
+  useEffect(() => {
+    void trip;
+    return () => {
+      request.current?.abort();
+      setBusy(undefined);
+    };
+  }, [trip]);
   const load = (page: "earlier" | "later") => {
     const cursor = transitCursors?.[page];
     if (!from || !to || !cursor) return;
+    request.current?.abort();
+    const controller = new AbortController();
+    request.current = controller;
+    const asked = trip;
     setBusy(page);
-    planTransit({
-      from: from.lngLat,
-      to: to.lngLat,
-      arriveBy: transitTime.arriveBy,
-      cursor,
-      ...(transitTime.time !== undefined ? { time: transitTime.time } : {}),
-    })
-      .then((plan) =>
+    planTransit(
+      {
+        from: from.lngLat,
+        to: to.lngLat,
+        arriveBy: transitTime.arriveBy,
+        cursor,
+        ...(transitTime.time !== undefined ? { time: transitTime.time } : {}),
+      },
+      controller.signal,
+    )
+      .then((plan) => {
+        if (asked !== current.current || controller.signal.aborted) return;
         dispatch({
           type: "itinerariesLoaded",
           itineraries: plan.itineraries,
           cursors: { earlier: plan.earlierCursor, later: plan.laterCursor },
           page,
-        }),
-      )
+        });
+      })
       .catch(() => {})
-      .finally(() => setBusy(undefined));
+      .finally(() => {
+        if (request.current === controller) setBusy(undefined);
+      });
   };
   return { busy, load, cursors: transitCursors };
 }

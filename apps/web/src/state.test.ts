@@ -65,3 +65,23 @@ describe("isLoop", () => {
     expect(isLoop([place(6), place(6.1), place(6.2), place(7)])).toBe(false);
   });
 });
+
+describe("routes and their extras", () => {
+  const route = (id: string, timeS: number) =>
+    ({ id, timeS, lengthM: 1000, shape: [], maneuvers: [], via: [] }) as never;
+  it("adds the extras to the routes they belong to, keeping the selection", () => {
+    const loaded = reducer(
+      { ...initialState, view: "directions" },
+      { type: "routesLoaded", routes: [route("r0", 600), route("r1", 660)] },
+    );
+    const picked = reducer(loaded, { type: "selectRoute", index: 1 });
+    const enriched = reducer(picked, {
+      type: "routesEnriched",
+      routes: [{ ...(route("r0", 600) as object), baselineTimeS: 540 } as never, route("r1", 660)],
+    });
+    expect(enriched.selectedRoute).toBe(1);
+    expect((enriched.routes[0] as { baselineTimeS?: number }).baselineTimeS).toBe(540);
+    // extras of an older request don't land on newer routes
+    expect(reducer(picked, { type: "routesEnriched", routes: [route("r0", 999)] })).toBe(picked);
+  });
+});

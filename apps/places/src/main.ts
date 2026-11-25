@@ -42,7 +42,7 @@ const app = createApp({
   warnings,
   air,
   // at most 10 new shares per client and hour
-  live: { shares: new LiveShares(), limiter: new NoteLimiter(10, 20_000) },
+  live: { shares: new LiveShares(), limiter: new NoteLimiter(config.liveSharesPerHour, 20_000) },
   notes: { limiter: new NoteLimiter(), osmApi: config.osmApi },
   radar: new RadarService(config.userAgent),
   userAgent: config.userAgent,

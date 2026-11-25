@@ -1,6 +1,11 @@
 import type { PaddingOptions } from "maplibre-gl";
 import { useEffect } from "react";
 
+/** The map buttons on phones: gap below them (styles.css) and the height of all / all but zoom. */
+const CONTROLS_BOTTOM_GAP = 46;
+const CONTROLS_FULL_PX = 6 * 54;
+const CONTROLS_TIGHT_PX = 4 * 54;
+
 /** Same breakpoint as the CSS (sidebar ≥ 768 px, bottom sheet below). */
 export const isMobile = () => window.innerWidth < 768;
 
@@ -51,6 +56,17 @@ export function useSheetHeight(onChange?: () => void): void {
       const vh = window.innerHeight;
       const sheet = isMobile() && rect && rect.top > vh / 3 ? vh - rect.top : 0;
       root.style.setProperty("--sheet-h", `${Math.round(sheet)}px`);
+      // Room for the map buttons between the search bar (and chips) and the sheet. On a short
+      // phone they'd run off the top or under the search bar: fewer buttons then (pinch zooms,
+      // two fingers tilt).
+      const top = Math.max(
+        document.querySelector(".search-bar")?.getBoundingClientRect().bottom ?? 0,
+        document.querySelector(".search-chips")?.getBoundingClientRect().bottom ?? 0,
+      );
+      const room = vh - sheet - CONTROLS_BOTTOM_GAP - top - 8;
+      const mobile = isMobile();
+      root.classList.toggle("controls-tight", mobile && room < CONTROLS_FULL_PX);
+      root.classList.toggle("controls-min", mobile && room < CONTROLS_TIGHT_PX);
       onChange?.();
     };
     const resize = new ResizeObserver(update);

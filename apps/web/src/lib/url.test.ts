@@ -78,3 +78,16 @@ describe("shareableUrl", () => {
     ).toBe("https://example.org/?dir=6.96%2C50.94%3B6.77%2C51.23&mode=auto#map=12/51/7");
   });
 });
+
+describe("shared route options", () => {
+  it("a link without options means the defaults, not this device's preferences", async () => {
+    const { routeOptionsFrom } = await import("./url.ts");
+    expect(routeOptionsFrom(new URLSearchParams("dir=1,2;3,4"), "auto")).toMatchObject({
+      vehicle: "car",
+      avoidTolls: false,
+      avoidHighways: false,
+      avoidFerries: false,
+    });
+    expect(routeOptionsFrom(new URLSearchParams(""), "bicycle").bikeType).toBe("city");
+  });
+});

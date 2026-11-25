@@ -129,8 +129,11 @@ export function routeOptionParams(options: RouteOptions, mode: TravelMode): URLS
   return p;
 }
 
+/**
+ * The route options of a shared trip. Missing keys mean the defaults (the link was made with
+ * them), not this device's own preferences: a plain car link must not route a moped.
+ */
 export function routeOptionsFrom(params: URLSearchParams, mode: TravelMode): Partial<RouteOptions> {
-  if (!OPTION_KEYS.some((k) => params.has(k))) return {};
   const avoid = new Set((params.get("avoid") ?? "").split(","));
   const out: Partial<RouteOptions> = { avoidFerries: avoid.has("ferries") };
   if (mode === "auto") {

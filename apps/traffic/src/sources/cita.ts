@@ -50,7 +50,8 @@ export function classifyCita(record: Datex3Record, now: number): Classified | un
     record.operationalLanes === 0 ||
     record.constriction === "carriagewayBlocked" ||
     record.constriction === "roadBlocked";
-  const closes = record.active && fullyBlocked && durationMs(record, now) <= HARD_MAX_MS;
+  const routable = fullyBlocked && durationMs(record, now) <= HARD_MAX_MS;
+  const closes = record.active && routable;
   const kind = fullyBlocked ? "closure" : kindOf(record);
   const label = fullyBlocked ? "Chaussée fermée" : (TITLES[record.type] ?? "Info trafic");
   // the app shows this code in the user's language; the French title is the fallback
@@ -78,6 +79,7 @@ export function classifyCita(record: Datex3Record, now: number): Classified | un
     updatedAt: reportTime(record.versionAt, now),
   };
   if (measure) event.measure = measure;
+  if (routable) event.routable = true;
   if (record.roadName) event.road = record.roadName;
   if (record.destination) event.direction = record.destination;
   if (record.startsAt) event.startsAt = record.startsAt;

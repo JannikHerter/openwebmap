@@ -99,7 +99,8 @@ separate machine (or a short-lived bigger cloud server), then copy `valhalla_til
 
 ## Client addresses behind a CDN
 
-The places service limits notes, live-location shares and lookups per client. The client is
+The places service limits notes, live-location shares (`LIVE_SHARES_PER_HOUR`, default 10)
+and lookups per client. The client is
 the `X-Client-IP` header, which only the gateway sets (from Caddy's `{client_ip}`, replacing
 anything a client sent), and the service only believes it from the gateway's network. It
 never reads `X-Forwarded-For`: its first entry is whatever the client wrote.

@@ -11,7 +11,7 @@ import {
   stateFromUrl,
   urlFromState,
 } from "./lib/url.ts";
-import { LiveViewer } from "./live/LiveShare.tsx";
+import { LiveViewer, useViewingLive } from "./live/LiveShare.tsx";
 import { MapInteractions } from "./map/MapInteractions.tsx";
 import { MapView } from "./map/MapView.tsx";
 import { Markers } from "./map/Markers.tsx";
@@ -293,6 +293,7 @@ function Panel() {
 
 export function App() {
   const { view, trafficVisible, measure, report, mode } = useAppState();
+  const watchingLive = useViewingLive();
   // by bike, on foot or by public transport road traffic is beside the point (and its green
   // blended into a bike isochrone)
   const unmotorised =
@@ -310,7 +311,7 @@ export function App() {
       {/* other views have their panel title as the page heading */}
       {view === "home" ? <h1 className="visually-hidden">OpenWebMap</h1> : null}
       <MapView>
-        <TrafficLayer visible={trafficVisible && !unmotorised} />
+        <TrafficLayer visible={trafficVisible && !unmotorised && !watchingLive} />
         <RouteLayer />
         <TransitLayer />
         <Markers />

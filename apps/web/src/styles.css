@@ -1871,6 +1871,12 @@ summary {
     bottom: 110px;
   }
 
+  /* short screens (ui/layout.ts measures the room): zoom by pinching, tilt with two fingers */
+  .controls-tight .map-controls .zoom,
+  .controls-min .map-controls .tilt {
+    display: none;
+  }
+
   /* layer picker as a bottom sheet over everything */
   .layers-panel {
     position: fixed;
@@ -3280,4 +3286,17 @@ details.live-share summary {
     animation-duration: 0.01ms !important;
     scroll-behavior: auto !important;
   }
+}
+
+.map-failed {
+  position: absolute;
+  inset: auto 16px 50% 16px;
+  z-index: 1;
+  max-width: 28rem;
+  margin: 0 auto;
+  padding: 12px 16px;
+  border-radius: var(--radius);
+  background: var(--bg-elevated);
+  color: var(--fg);
+  text-align: center;
 }

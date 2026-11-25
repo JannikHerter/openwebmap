@@ -6,6 +6,7 @@ import "maplibre-gl/dist/maplibre-gl.css";
 import workerUrl from "maplibre-gl/dist/maplibre-gl-worker.mjs?url";
 import { createContext, type ReactNode, useContext, useEffect, useRef, useState } from "react";
 import { REGION_BOUNDS } from "../config.ts";
+import { t } from "../lib/i18n.ts";
 import { trackBuildingParts } from "./buildings3d.ts";
 import { loadContours } from "./contours.ts";
 import { readMapLayers, useMapLayers } from "./layers.ts";
@@ -197,6 +198,7 @@ function collapseAttributionOnPhones(map: MapLibreMap) {
 export function MapView({ children }: { children?: ReactNode }) {
   const container = useRef<HTMLDivElement>(null);
   const [map, setMap] = useState<MapLibreMap | null>(null);
+  const [failed, setFailed] = useState(false);
 
   useEffect(() => {
     if (!container.current) return;
@@ -214,20 +216,27 @@ export function MapView({ children }: { children?: ReactNode }) {
           window.devicePixelRatio,
         )
       : undefined;
-    const instance = new maplibregl.Map({
-      container: container.current,
-      style: buildStyle(initialStyleOptions()),
-      ...INITIAL_VIEW,
-      ...(startRatio !== undefined ? { pixelRatio: startRatio } : {}),
-      // keeps "#map=zoom/lat/lon" in the URL so links and reloads keep the view
-      hash: "map",
-      attributionControl: { compact: true },
-      maxPitch: 70,
-      dragRotate: true,
-      // We only have tiles for this region: don't let the view leave it (zooming out beyond
-      // it showed an empty, half-loaded world).
-      maxBounds: REGION_BOUNDS,
-    });
+    let instance: MapLibreMap;
+    try {
+      instance = new maplibregl.Map({
+        container: container.current,
+        style: buildStyle(initialStyleOptions()),
+        ...INITIAL_VIEW,
+        ...(startRatio !== undefined ? { pixelRatio: startRatio } : {}),
+        // keeps "#map=zoom/lat/lon" in the URL so links and reloads keep the view
+        hash: "map",
+        attributionControl: { compact: true },
+        maxPitch: 70,
+        dragRotate: true,
+        // We only have tiles for this region: don't let the view leave it (zooming out beyond
+        // it showed an empty, half-loaded world).
+        maxBounds: REGION_BOUNDS,
+      });
+    } catch {
+      // no WebGL (disabled, blocked or a broken driver): search and directions still work
+      setFailed(true);
+      return;
+    }
     currentInstance = instance;
     instance.addControl(new maplibregl.ScaleControl({ unit: "metric" }), "bottom-left");
     // not "load": that waits for every tile in view, and one slow aerial photo publisher
@@ -264,6 +273,11 @@ export function MapView({ children }: { children?: ReactNode }) {
   return (
     <MapContext.Provider value={map}>
       <div ref={container} className="map" />
+      {failed ? (
+        <p className="map-failed" role="alert">
+          {t("mapUnavailable")}
+        </p>
+      ) : null}
       {map ? <MapStyle map={map} /> : null}
       {/* Children render immediately (search works before the style has loaded); map-dependent
           components get null from useMap() until then and must handle it. */}

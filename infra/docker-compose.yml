@@ -87,6 +87,7 @@ services:
     environment:
       PLACES_HOST: "0.0.0.0"
       PLACES_CACHE_DIR: "/data/places-cache"
+      LIVE_SHARES_PER_HOUR: "${LIVE_SHARES_PER_HOUR:-10}"
     volumes:
       - ../data/places-cache:/data/places-cache
     ports:

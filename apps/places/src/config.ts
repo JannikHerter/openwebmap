@@ -46,6 +46,11 @@ export const config = {
       .map((s) => s.trim())
       .filter(Boolean),
   },
+  /**
+   * New live-location shares per client and hour. Locally every browser is one client (the
+   * Docker bridge), so a test run needs more.
+   */
+  liveSharesPerHour: Number(env("LIVE_SHARES_PER_HOUR", "10")),
   /** Path prefix under which the gateway exposes this service (for proxy URLs). */
   publicPrefix: env("PLACES_PUBLIC_PREFIX", "/api/places"),
   /** OSM API for "report a problem" notes (the dev API for testing: master.apis.dev.openstreetmap.org). */

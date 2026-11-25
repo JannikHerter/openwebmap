@@ -510,7 +510,8 @@ async function closuresToAvoid(
     ).catch(() => undefined);
     let added = 0;
     for (const f of events?.features ?? []) {
-      if (f.properties.kind !== "closure" || closures.has(String(f.properties.id))) continue;
+      // only what the router would enforce then, not display-only reports
+      if (!f.properties.routable || closures.has(String(f.properties.id))) continue;
       if (!eventOnRoute({ geometry: f.geometry }, shape)) continue;
       const found = closureSpots({ geometry: f.geometry });
       for (const [i, spot] of found.entries()) spots.set(`${f.properties.id}#${i}`, spot);
@@ -530,6 +531,11 @@ export async function fetchRoutes(
   options: RouteOptions,
   signal?: AbortSignal,
   when?: TransitTime,
+  /**
+   * Given: the routes come back as soon as the router has them, and again with the time
+   * without traffic and road labels once those are there. Otherwise all at once.
+   */
+  onEnriched?: (routes: Route[]) => void,
 ): Promise<Route[]> {
   // today's jams and closures say nothing about a later trip
   const plannedTime = mode === "auto" ? when?.time : undefined;
@@ -548,12 +554,12 @@ export async function fetchRoutes(
         return request(waypoints, mode, options, !planned, 2, signal, when);
       })
     : request(waypoints, mode, options, !planned, 2, signal, when);
-  const [live, baseline] = await Promise.all([
-    main,
+  // the comparison without live traffic is extra: it must not hold up the route itself
+  const baselineRequest =
     mode === "auto" && !planned
       ? request(waypoints, mode, options, false, 0, signal).catch(() => undefined)
-      : Promise.resolve(undefined),
-  ]);
+      : Promise.resolve(undefined);
+  const live = await main;
   const trips = [live.trip, ...(live.alternates ?? []).map((a) => a.trip)].filter(
     (t): t is ValhallaTrip => !!t,
   );
@@ -564,28 +570,38 @@ export async function fetchRoutes(
       route.departAt = when?.arriveBy ? plannedTime - route.timeS * 1000 : plannedTime;
       if (options.avoidPlanned) route.plannedAvoided = avoidFailed ? "impossible" : avoid.closures;
     }
-  const first = routes[0];
-  if (first && baseline?.trip) {
-    // Baseline route may differ; we only compare total times of the best routes.
-    first.baselineTimeS = baseline.trip.summary.time;
-    first.baselineShape = toRoute(baseline.trip, "baseline", costing).shape;
-  }
-  // Better "via" labels from the actual roads (best effort, falls back to maneuver names)
-  await Promise.all(
-    routes.map(async (route, i) => {
-      const legs = trips[i]?.legs;
-      const leg = legs?.length === 1 ? legs[0] : undefined;
-      if (!leg) return;
-      // trace_attributes is limited to 200 km (service_limits.trace); keep maneuver labels
-      if (route.lengthM > 195_000) return;
-      try {
-        const via = await roadsAlong(leg.shape, costing, signal);
-        if (via.length) route.via = via;
-      } catch {
-        // keep maneuver-based labels
+
+  /** The time without traffic and better "via" labels from the actual roads (best effort). */
+  const enrich = async (): Promise<Route[]> => {
+    const [baseline, vias] = await Promise.all([
+      baselineRequest,
+      Promise.all(
+        routes.map(async (route, i) => {
+          const legs = trips[i]?.legs;
+          const leg = legs?.length === 1 ? legs[0] : undefined;
+          // trace_attributes is limited to 200 km (service_limits.trace): maneuver labels
+          if (!leg || route.lengthM > 195_000) return undefined;
+          return roadsAlong(leg.shape, costing, signal).catch(() => undefined);
+        }),
+      ),
+    ]);
+    return routes.map((route, i) => {
+      const via = vias[i];
+      const next: Route = { ...route, ...(via?.length ? { via } : {}) };
+      // the baseline may take another road; only the best routes' total times are compared
+      if (i === 0 && baseline?.trip) {
+        next.baselineTimeS = baseline.trip.summary.time;
+        next.baselineShape = toRoute(baseline.trip, "baseline", costing).shape;
       }
-    }),
-  );
+      return next;
+    });
+  };
+  if (!onEnriched) return enrich();
+  void enrich()
+    .then((enriched) => {
+      if (!signal?.aborted) onEnriched(enriched);
+    })
+    .catch(() => {});
   return routes;
 }
 
