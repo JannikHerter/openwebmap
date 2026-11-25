@@ -92,10 +92,23 @@ describe("mergeResults (search bias)", () => {
     };
     const merged = mergeResults([street, restaurant], [famous], "Brandenburger Tor", 8);
     expect(merged.map((p) => p.id)).toEqual(["W518071791", "W5", "N6"]);
-    // looking at Potsdam's own gate (also on Wikidata): that one stays first
+    // looking at Potsdam's own gate (also on Wikidata): the local results stay first
     const potsdam: Place = { ...famous, id: "W7", address: "Potsdam", tags: { wikidata: "Q1" } };
     expect(
       mergeResults([potsdam, street], [famous], "Brandenburger Tor", 8).map((p) => p.id),
-    ).toEqual(["W7", "W518071791", "W5"]);
+    ).toEqual(["W7", "W5", "W518071791"]);
+  });
+
+  it("does not put a far-away station of a generic name above the local one", () => {
+    const station = (id: string, city: string): Place => ({
+      ...place(id, "Hauptbahnhof", "house"),
+      category: "building=train_station",
+      address: city,
+      tags: { wikidata: `Q${id}` },
+    });
+    const local = [station("1", "Solingen"), { ...station("2", "Bonn"), tags: {} }];
+    const merged = mergeResults(local, [station("9", "Halle (Saale)")], "Hauptbahnhof", 8);
+    expect(merged[0]?.address).toBe("Solingen");
+    expect(merged.findIndex((p) => p.address === "Halle (Saale)")).toBe(2);
   });
 });

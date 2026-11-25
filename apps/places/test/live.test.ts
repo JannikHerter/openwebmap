@@ -87,7 +87,7 @@ describe("/v1/live", () => {
     const create = () =>
       app.request("/v1/live", {
         method: "POST",
-        headers: { ...json, "x-forwarded-for": "203.0.113.9" },
+        headers: { ...json, "x-client-ip": "203.0.113.9" },
         body: JSON.stringify({ minutes: 15 }),
       });
     expect((await create()).status).toBe(201);
@@ -98,13 +98,13 @@ describe("/v1/live", () => {
 
 describe("clientKey", () => {
   it("keeps IPv4 addresses and groups IPv6 by /64", () => {
-    expect(clientKey("203.0.113.9, 10.0.0.1")).toBe("203.0.113.9");
+    expect(clientKey("203.0.113.9")).toBe("203.0.113.9");
     expect(clientKey("2001:db8:aa:bb:1:2:3:4")).toBe("2001:db8:aa:bb::/64");
     expect(clientKey("2001:db8:aa:bb::9")).toBe(clientKey("2001:db8:aa:bb:ffff::1"));
     expect(clientKey("2001:db8::1")).toBe("2001:db8:0:0::/64");
     expect(clientKey(undefined)).toBe("unknown");
   });
-  it("believes X-Forwarded-For only from the gateway's network", () => {
+  it("believes the gateway's X-Client-IP only from the gateway's network", () => {
     expect(clientKey("198.51.100.7", "172.18.0.5")).toBe("198.51.100.7");
     expect(clientKey("198.51.100.7", "::ffff:127.0.0.1")).toBe("198.51.100.7");
     // straight from the internet: its own address, whatever the header says

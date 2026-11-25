@@ -1,5 +1,23 @@
 import type { LngLat } from "../lib/geo.ts";
 import { locale } from "../lib/i18n.ts";
+import { countryAt, germanStateCode } from "../lib/region.ts";
+
+/** Where a place is, for its public and school holidays: country, and the state if known. */
+export interface HolidayRegion {
+  country?: string;
+  state?: string;
+}
+
+/** The location object the parser wants (Nominatim's shape). */
+function nominatim(lngLat: LngLat, region: HolidayRegion = {}) {
+  const country = region.country ?? countryAt(lngLat);
+  const iso = country === "de" ? germanStateCode(region.state) : undefined;
+  return {
+    lat: String(lngLat[1]),
+    lon: String(lngLat[0]),
+    address: { country_code: country, ...(iso ? { "ISO3166-2-lvl4": iso } : {}) },
+  };
+}
 
 export interface OpeningInfo {
   state: "open" | "closed" | "unknown";
@@ -19,19 +37,18 @@ const timeFmt = new Intl.DateTimeFormat(locale, { hour: "2-digit", minute: "2-di
 export async function evaluateOpeningHours(
   value: string,
   lngLat: LngLat,
-  countryCode = "de",
+  region?: HolidayRegion,
 ): Promise<OpeningInfo | undefined> {
   const { default: OpeningHours } = await import("opening_hours");
   let oh: InstanceType<typeof OpeningHours>;
   try {
     oh = new OpeningHours(
       value,
+      nominatim(lngLat, region) as never,
       {
-        lat: String(lngLat[1]),
-        lon: String(lngLat[0]),
-        address: { country_code: countryCode, state: "" },
-      },
-      { locale: locale.split("-")[0] ?? "en", mode: 0 } as never,
+        locale: locale.split("-")[0] ?? "en",
+        mode: 0,
+      } as never,
     );
   } catch {
     return undefined;
@@ -72,24 +89,22 @@ export interface OpenState {
 
 /** Open/closed + next change for many places at once (lists). Loads the parser once. */
 export async function evaluateOpenStates(
-  items: Array<{ id: string; value: string; lngLat: LngLat }>,
-  countryCode = "de",
+  items: Array<{ id: string; value: string; lngLat: LngLat; region?: HolidayRegion }>,
+  now = new Date(),
 ): Promise<Map<string, OpenState>> {
   const out = new Map<string, OpenState>();
   if (!items.length) return out;
   const { default: OpeningHours } = await import("opening_hours");
-  const now = new Date();
   const horizon = new Date(now.getTime() + 8 * 86_400_000);
   for (const item of items) {
     try {
       const oh = new OpeningHours(
         item.value,
+        nominatim(item.lngLat, item.region) as never,
         {
-          lat: String(item.lngLat[1]),
-          lon: String(item.lngLat[0]),
-          address: { country_code: countryCode, state: "" },
-        },
-        { locale: locale.split("-")[0] ?? "en", mode: 0 } as never,
+          locale: locale.split("-")[0] ?? "en",
+          mode: 0,
+        } as never,
       );
       const s = oh.getStateString(now, true);
       const state: OpenState = {

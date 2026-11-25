@@ -84,6 +84,8 @@ describe("image proxy", () => {
     expect(allowedSource(src)).toBe(true);
     expect(allowedSource("https://panoramax.openstreetmap.fr/derivates/x/thumb")).toBe(true);
     expect(allowedSource("https://evil.example.com/x.jpg")).toBe(false);
+    expect(allowedSource("https://panoramax.evil.com/x.jpg")).toBe(false);
+    expect(allowedSource("https://api.panoramax.xyz/api/pictures/1/hd.jpg")).toBe(true);
     expect(allowedSource("http://upload.wikimedia.org/x.jpg")).toBe(false);
     expect(proxyUrl("/api/places", "secret", src)).toMatch(
       /^\/api\/places\/v1\/image\/[\w-]{22}\?src=/,
@@ -143,5 +145,43 @@ describe("getMedia", () => {
       },
     );
     expect(media).toEqual({ photos: [] });
+  });
+});
+
+describe("image cache downloads", () => {
+  const png = (bytes: number, headers: Record<string, string> = {}) =>
+    new Response(new Uint8Array(bytes), { headers: { "content-type": "image/png", ...headers } });
+
+  it("follows a redirect only to an allowed host, and stops at 8 MB", async () => {
+    const { mkdtempSync, rmSync } = await import("node:fs");
+    const { tmpdir } = await import("node:os");
+    const { join } = await import("node:path");
+    const { ImageCache } = await import("../src/proxy.ts");
+    const dir = mkdtempSync(join(tmpdir(), "owm-img-"));
+    const real = globalThis.fetch;
+    const answers = new Map<string, () => Response>([
+      ["https://upload.wikimedia.org/a.png", () => png(10)],
+      [
+        "https://upload.wikimedia.org/moved.png",
+        () => new Response(null, { status: 302, headers: { location: "https://evil.example/x" } }),
+      ],
+      [
+        "https://upload.wikimedia.org/hop.png",
+        () => new Response(null, { status: 301, headers: { location: "/a.png" } }),
+      ],
+      ["https://upload.wikimedia.org/huge.png", () => png(9 * 1024 * 1024)],
+    ]);
+    globalThis.fetch = (async (url: string) =>
+      answers.get(String(url))?.() ?? new Response(null, { status: 404 })) as typeof fetch;
+    try {
+      const cache = new ImageCache(dir, 1e9, "test");
+      expect((await cache.get("https://upload.wikimedia.org/a.png"))?.body.length).toBe(10);
+      expect(await cache.get("https://upload.wikimedia.org/moved.png")).toBeUndefined();
+      expect((await cache.get("https://upload.wikimedia.org/hop.png"))?.body.length).toBe(10);
+      expect(await cache.get("https://upload.wikimedia.org/huge.png")).toBeUndefined();
+    } finally {
+      globalThis.fetch = real;
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });

@@ -3,11 +3,13 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { RouteZones } from "../lez/RouteZones.tsx";
 import { formatDateTime, formatDistance, formatDuration, formatTime } from "../lib/format.ts";
 import { type MessageKey, t } from "../lib/i18n.ts";
+import { inCountries } from "../lib/region.ts";
 import { useStored } from "../lib/storage.ts";
 import { LiveShare } from "../live/LiveShare.tsx";
 import { PlaceInput } from "../search/PlaceInput.tsx";
 import type { Place } from "../search/photon.ts";
 import { activeTrack, type TransitTime, useAppState, useDispatch } from "../state.tsx";
+import { eventTitle } from "../traffic/labels.ts";
 import { useRouteIncidents } from "../traffic/useRouteIncidents.ts";
 import { outsideTransitCoverage } from "../transit/coverage.ts";
 import { planTransit } from "../transit/motis.ts";
@@ -223,8 +225,8 @@ function useModeDurations(
   mode: TravelMode,
   /** The current mode's own result: not asked for a second time. */
   currentS: number | undefined,
-): Partial<Record<TravelMode, number>> {
-  const [times, setTimes] = useState<Partial<Record<TravelMode, number>>>({});
+): Partial<Record<TravelMode, number | null>> {
+  const [times, setTimes] = useState<Partial<Record<TravelMode, number | null>>>({});
   const points = waypoints.every(Boolean) ? waypoints.map((w) => (w as Place).lngLat) : undefined;
   const key = JSON.stringify([points, options, when]);
   const modeRef = useRef(mode);
@@ -259,9 +261,12 @@ function useModeDurations(
       )
         .then((plan) => {
           const first = plan.itineraries[0];
-          if (first) setTimes((prev) => ({ ...prev, transit: first.durationS }));
+          setTimes((prev) => ({ ...prev, transit: first ? first.durationS : null }));
         })
-        .catch(() => {});
+        .catch((err: unknown) => {
+          if ((err as Error).name !== "AbortError")
+            setTimes((prev) => ({ ...prev, transit: null }));
+        });
     return () => controller.abort();
   }, [key]);
   return times;
@@ -312,7 +317,7 @@ function PlannedWorks({
           <ul>
             {events.slice(0, 20).map((e) => (
               <li key={e.id}>
-                <strong>{e.title}</strong>
+                <strong>{eventTitle(e)}</strong>
                 {e.direction ? <span className="muted"> · {e.direction}</span> : null}
                 {e.endsAt ? (
                   <span className="muted">
@@ -362,11 +367,12 @@ export function DirectionsPanel() {
     mode === "transit" ? itineraries[0]?.durationS : routes[0]?.timeS,
   );
   // along a GPX track the other modes' times would be for the direct route
-  const modeTimes: Partial<Record<TravelMode, number>> = following
+  const failed = routeStatus === "error" || routeStatus === "no-route" || routeStatus === "too-far";
+  const modeTimes: Partial<Record<TravelMode, number | null>> = following
     ? routes[0]
       ? { [mode]: routes[0].timeS }
       : {}
-    : durations;
+    : { ...durations, ...(failed ? { [mode]: null } : {}) };
   const arrival = route ? new Date((route.departAt ?? Date.now()) + route.timeS * 1000) : undefined;
 
   return (
@@ -404,9 +410,11 @@ export function DirectionsPanel() {
             <Icon name={m.icon} />
             <span>{t(m.label)}</span>
             <span className="mode-time">
-              {modeTimes[m.mode] !== undefined
+              {typeof modeTimes[m.mode] === "number"
                 ? formatDuration(modeTimes[m.mode] as number)
-                : "\u00a0"}
+                : modeTimes[m.mode] === null
+                  ? "–"
+                  : "\u00a0"}
             </span>
           </button>
         ))}
@@ -502,10 +510,12 @@ export function DirectionsPanel() {
       {routeStatus === "too-far" ? <p className="status error">{t("routeTooFar")}</p> : null}
       {routeStatus === "no-route" ? (
         <p className="status error">
-          {mode === "transit" &&
-          outsideTransitCoverage(waypoints.flatMap((w) => (w ? [w.lngLat] : [])))
-            ? t("transitNotInBelgium")
-            : t("noRoute")}
+          {waypoints.some((w) => w && !inCountries(w.lngLat))
+            ? t("outsideRegion")
+            : mode === "transit" &&
+                outsideTransitCoverage(waypoints.flatMap((w) => (w ? [w.lngLat] : [])))
+              ? t("transitNotInBelgium")
+              : t("noRoute")}
         </p>
       ) : null}
       {routeStatus === "error" ? (
@@ -564,7 +574,7 @@ export function DirectionsPanel() {
                   {" · "}
                   {route.departAt !== undefined
                     ? `${formatTime(new Date(route.departAt))}–${formatTime(arrival)}`
-                    : formatTime(arrival)}
+                    : t("arriveAround", { time: formatTime(arrival) })}
                 </span>
               ) : null}
             </div>
@@ -590,7 +600,9 @@ export function DirectionsPanel() {
               {avoided.slice(0, 3).map((e) => (
                 <li key={e.id}>
                   <Icon name="warning" size={16} />{" "}
-                  {t("avoidsClosure", { road: e.road ?? e.title.split("|")[0]?.trim() ?? "" })}
+                  {e.road || !e.measure
+                    ? t("avoidsClosure", { road: e.road ?? e.title.split("|")[0]?.trim() ?? "" })
+                    : `${t("avoidsAClosure")}: ${eventTitle(e)}`}
                   {e.direction ? <span className="muted"> · {e.direction}</span> : null}
                 </li>
               ))}
@@ -607,7 +619,7 @@ export function DirectionsPanel() {
               <ul>
                 {incidents.map((e) => (
                   <li key={e.id}>
-                    <strong>{e.title}</strong>
+                    <strong>{eventTitle(e)}</strong>
                     {e.direction ? <span className="muted"> · {e.direction}</span> : null}
                     {e.delayMinutes ? <span> · {t("delay", { min: e.delayMinutes })}</span> : null}
                   </li>

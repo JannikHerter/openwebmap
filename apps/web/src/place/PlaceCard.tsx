@@ -64,6 +64,7 @@ export function PlaceCard({ place }: { place: Place }) {
   const [saved, setSaved] = useStored<Place[]>("saved", []);
   const [opening, setOpening] = useState<OpeningInfo | undefined>();
   const [copied, setCopied] = useState(false);
+  const [lookupFailed, setLookupFailed] = useState(false);
   const isSaved = saved.some((p) => p.id === place.id);
   const tags = place.tags ?? {};
   const website = tags.website ?? tags["contact:website"];
@@ -71,6 +72,7 @@ export function PlaceCard({ place }: { place: Place }) {
 
   // from a link or a reload only the name, position and OSM id are known: look up the rest
   useEffect(() => {
+    setLookupFailed(false);
     if (place.tags || !place.osm || place.isPin) return;
     const controller = new AbortController();
     lookupPlace(place, controller.signal)
@@ -81,7 +83,9 @@ export function PlaceCard({ place }: { place: Place }) {
             place: { ...full, id: place.id, lngLat: place.lngLat, name: place.name },
           });
       })
-      .catch(() => {});
+      .catch((err: unknown) => {
+        if ((err as Error).name !== "AbortError") setLookupFailed(true);
+      });
     return () => controller.abort();
   }, [place, dispatch]);
 
@@ -89,7 +93,10 @@ export function PlaceCard({ place }: { place: Place }) {
     setOpening(undefined);
     if (!tags.opening_hours) return;
     let cancelled = false;
-    evaluateOpeningHours(tags.opening_hours, place.lngLat)
+    evaluateOpeningHours(tags.opening_hours, place.lngLat, {
+      ...(place.country ? { country: place.country } : {}),
+      ...(place.state ? { state: place.state } : {}),
+    })
       .then((info) => {
         if (!cancelled) setOpening(info);
       })
@@ -99,7 +106,7 @@ export function PlaceCard({ place }: { place: Place }) {
     return () => {
       cancelled = true;
     };
-  }, [tags.opening_hours, place.lngLat]);
+  }, [tags.opening_hours, place.lngLat, place.country, place.state]);
 
   const [qr, setQr] = useState(false);
   const [streetPhotos, setStreetPhotos] = useState(false);
@@ -143,6 +150,7 @@ export function PlaceCard({ place }: { place: Place }) {
               {place.lngLat[1].toFixed(5)}, {place.lngLat[0].toFixed(5)}
             </p>
           ) : null}
+          {lookupFailed ? <p className="muted">{t("detailsUnavailable")}</p> : null}
         </div>
       </header>
 

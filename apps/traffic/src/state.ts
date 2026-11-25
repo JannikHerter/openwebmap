@@ -92,6 +92,10 @@ export function plannedAt(
   return Number.isFinite(start) ? at >= start : e.active;
 }
 
+function sameReport(a: TrafficEvent, b: TrafficEvent): boolean {
+  return JSON.stringify({ ...a, updatedAt: "" }) === JSON.stringify({ ...b, updatedAt: "" });
+}
+
 /** In-memory view of everything the sources currently report. */
 export class TrafficState {
   private readonly sources = new Map<string, SourceState>();
@@ -122,6 +126,14 @@ export class TrafficState {
   update(id: string, snapshot: SourceSnapshot, at: number): void {
     const s = this.sources.get(id);
     if (!s) return;
+    // A report the feed sends again unchanged keeps its time: "updated 2 min ago" on a closure
+    // that has been there for a year would be wrong (feeds without version times, Autobahn).
+    const before = new Map(s.events.map(({ item }) => [item.id, item]));
+    for (const event of snapshot.events) {
+      const old = before.get(event.id);
+      if (old && old.updatedAt < event.updatedAt && sameReport(old, event))
+        event.updatedAt = old.updatedAt;
+    }
     s.snapshot = snapshot;
     s.snapshotAt = at;
     s.events = snapshot.events.map((item) => ({

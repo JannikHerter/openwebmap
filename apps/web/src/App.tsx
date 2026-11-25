@@ -47,6 +47,20 @@ function UrlSync() {
   const dispatch = useDispatch();
   const lastPage = useRef<string | undefined>(undefined);
 
+  // a title per page, so history entries and tabs say what they are
+  const title =
+    state.view === "place" && state.place
+      ? state.place.name
+      : state.view === "directions" || state.view === "navigating"
+        ? state.waypoints
+            .flatMap((w) => (w ? [w.name] : []))
+            .filter((_, i, all) => i === 0 || i === all.length - 1)
+            .join(" → ") || t("directions")
+        : state.view === "category"
+          ? state.anchor
+            ? nearbyTitle(state.anchor)
+            : t("nearby")
+          : "";
   useEffect(() => {
     const url = urlFromState(state);
     const page = pageKey(state);
@@ -58,6 +72,10 @@ function UrlSync() {
     }
     lastPage.current = page;
   }, [state]);
+  // after the history entry is made, so the title goes to the new entry, not the old one
+  useEffect(() => {
+    document.title = title ? `${title} – OpenWebMap` : "OpenWebMap";
+  }, [title]);
 
   useEffect(() => {
     const onPop = (e: PopStateEvent) => {

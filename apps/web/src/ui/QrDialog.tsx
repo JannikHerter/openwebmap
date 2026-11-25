@@ -1,23 +1,30 @@
-import { useEffect, useMemo, useRef } from "react";
-import { encode } from "uqr";
+import { useEffect, useRef, useState } from "react";
 import { t } from "../lib/i18n.ts";
 
-/** QR code as SVG rects (no innerHTML): one path of all dark modules. */
+/** QR code as SVG rects (no innerHTML): one path of all dark modules. The encoder loads on use. */
 function QrCode({ text }: { text: string }) {
-  const { size, path } = useMemo(() => {
-    const qr = encode(text, { border: 2 });
-    let d = "";
-    qr.data.forEach((row, y) => {
-      row.forEach((dark, x) => {
-        if (dark) d += `M${x},${y}h1v1h-1z`;
+  const [qr, setQr] = useState<{ size: number; path: string }>();
+  useEffect(() => {
+    let cancelled = false;
+    import("uqr").then(({ encode }) => {
+      const code = encode(text, { border: 2 });
+      let d = "";
+      code.data.forEach((row, y) => {
+        row.forEach((dark, x) => {
+          if (dark) d += `M${x},${y}h1v1h-1z`;
+        });
       });
+      if (!cancelled) setQr({ size: code.size, path: d });
     });
-    return { size: qr.size, path: d };
+    return () => {
+      cancelled = true;
+    };
   }, [text]);
+  const size = qr?.size ?? 29;
   return (
     <svg viewBox={`0 0 ${size} ${size}`} className="qr-code" role="img" aria-label={t("qrCode")}>
       <rect width={size} height={size} fill="#fff" />
-      <path d={path} fill="#000" shapeRendering="crispEdges" />
+      {qr ? <path d={qr.path} fill="#000" shapeRendering="crispEdges" /> : null}
     </svg>
   );
 }

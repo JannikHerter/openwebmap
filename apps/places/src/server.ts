@@ -50,13 +50,16 @@ function remoteOf(c: { env?: unknown }): string | undefined {
 }
 
 /**
- * The client for rate limits: the first X-Forwarded-For entry (set by our gateway). IPv6
- * clients get a whole /64, so one host can't dodge the limit by rotating addresses.
+ * The client for rate limits: `X-Client-IP`, which our gateway sets from the connecting
+ * address (or a trusted proxy's view of it) and overwrites whatever a client sends. Believed
+ * only from the gateway's network. IPv6 clients get a whole /64, so one host can't dodge the
+ * limit by rotating addresses. (Not X-Forwarded-For: its first entry is whatever the client
+ * wrote, and Cloudflare appends to it.)
  */
-export function clientKey(forwardedFor: string | undefined, remote?: string): string {
+export function clientKey(clientIp: string | undefined, remote?: string): string {
   // only our gateway (local or private network) may say who the client is
   const fromGateway = remote === undefined || isPrivateAddress(remote);
-  const ip = (fromGateway ? (forwardedFor ?? "").split(",")[0]?.trim() : remote) || "unknown";
+  const ip = (fromGateway ? clientIp?.trim() : remote) || "unknown";
   if (!ip.includes(":")) return ip;
   const [head = "", tail = ""] = ip.split("::");
   const left = head ? head.split(":") : [];
@@ -97,7 +100,7 @@ export function createApp(
   const limited =
     (limiter: RateLimiter): MiddlewareHandler =>
     async (c, next) => {
-      if (!limiter.take(clientKey(c.req.header("x-forwarded-for"), remoteOf(c))))
+      if (!limiter.take(clientKey(c.req.header("x-client-ip"), remoteOf(c))))
         return c.json({ error: "too many requests, try later" }, 429, { "retry-after": "10" });
       await next();
     };
@@ -183,7 +186,7 @@ export function createApp(
     if (!deps.notes) return c.json({ error: "notes disabled" }, 503);
     const input = validateNote(await c.req.json().catch(() => undefined));
     if (typeof input === "string") return c.json({ error: input }, 400);
-    if (!deps.notes.limiter.take(clientKey(c.req.header("x-forwarded-for"), remoteOf(c))))
+    if (!deps.notes.limiter.take(clientKey(c.req.header("x-client-ip"), remoteOf(c))))
       return c.json({ error: "too many notes, try later" }, 429);
     try {
       const id = await createOsmNote(deps.notes.osmApi, input, deps.userAgent, deps.notes.fetch);
@@ -238,7 +241,7 @@ export function createApp(
       const body = (await c.req.json().catch(() => ({}))) as { minutes?: unknown };
       const minutes = Number(body.minutes);
       if (!live.shares.validDuration(minutes)) return c.json({ error: "unknown duration" }, 400);
-      if (!live.limiter.take(clientKey(c.req.header("x-forwarded-for"), remoteOf(c))))
+      if (!live.limiter.take(clientKey(c.req.header("x-client-ip"), remoteOf(c))))
         return c.json({ error: "too many shares, try later" }, 429);
       const created = live.shares.create(minutes);
       if (!created.ok) return c.json({ error: "cannot start sharing" }, created.status);

@@ -2,7 +2,7 @@ import type { ReviewsResponse } from "@openwebmap/shared";
 import { useEffect, useState } from "react";
 import { withTimeout } from "../lib/http.ts";
 import { locale, t } from "../lib/i18n.ts";
-import type { Place } from "../search/photon.ts";
+import { nativeName, type Place } from "../search/photon.ts";
 
 const stars = (rating: number) => {
   const full = Math.round(rating / 20);
@@ -26,15 +26,20 @@ export function PlaceReviews({ place }: { place: Place }) {
     // towns and areas get no reviews section: reviews are about places you visit
     if (place.isPin || !place.name || /^(place|boundary)[:=]/.test(place.category ?? "")) return;
     const controller = new AbortController();
-    const params = new URLSearchParams({
-      name: place.name,
-      lat: place.lngLat[1].toFixed(6),
-      lon: place.lngLat[0].toFixed(6),
-    });
-    if (place.osm) params.set("osm", `${place.osm.type}/${place.osm.id}`);
-    const native = place.tags?.name;
-    if (native && native !== place.name) params.set("alt", native);
-    fetch(`/api/places/v1/reviews?${params}`, { signal: withTimeout(controller.signal) })
+    // Reviews are filed under the local name ("Kölner Dom"), whatever language the UI is in
+    nativeName(place, controller.signal)
+      .then((native) => {
+        const params = new URLSearchParams({
+          name: native ?? place.name,
+          lat: place.lngLat[1].toFixed(6),
+          lon: place.lngLat[0].toFixed(6),
+        });
+        if (place.osm) params.set("osm", `${place.osm.type}/${place.osm.id}`);
+        if (native) params.set("alt", place.name);
+        return fetch(`/api/places/v1/reviews?${params}`, {
+          signal: withTimeout(controller.signal),
+        });
+      })
       .then((r) => (r.ok ? (r.json() as Promise<ReviewsResponse>) : undefined))
       .then((d) => d && setData(d))
       .catch(() => {});

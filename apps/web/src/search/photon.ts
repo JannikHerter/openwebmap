@@ -20,6 +20,9 @@ export interface Place {
   isMyLocation?: boolean;
   /** Photon result type: house, street, city, district, county, state, country, other … */
   kind?: string;
+  /** ISO country code, lower case ("de"), and the state as the search named it. */
+  country?: string;
+  state?: string;
 }
 
 interface PhotonProperties {
@@ -38,6 +41,7 @@ interface PhotonProperties {
   county?: string;
   state?: string;
   country?: string;
+  countrycode?: string;
   extent?: [number, number, number, number];
   extra?: Record<string, string>;
 }
@@ -70,6 +74,8 @@ export function placeFromPhoton(f: PhotonResponse["features"][number]): Place {
   if (address) place.address = address;
   if (p.osm_key && p.osm_value) place.category = `${p.osm_key}=${p.osm_value}`;
   if (p.type) place.kind = p.type;
+  if (p.countrycode) place.country = p.countrycode.toLowerCase();
+  if (p.state) place.state = p.state;
   if (p.osm_type && p.osm_id) place.osm = { type: OSM_TYPES[p.osm_type], id: p.osm_id };
   if (p.extra && Object.keys(p.extra).length) place.tags = p.extra;
   if (p.extent) {
@@ -102,7 +108,8 @@ const normalize = (s: string) =>
  * that "München" means Munich, even when the English name differs), other exact-name
  * cities, then the local results, then one more settlement. Far-away streets never jump
  * ahead of local ones. A well-known place of exactly that name ("Brandenburger Tor": it has
- * a Wikidata entry) comes before the local results, unless a local one is well known too.
+ * a Wikidata entry) comes before the local results, unless a local one is well known too
+ * ("Hauptbahnhof" near Solingen: the local one is meant, not Halle's).
  */
 export function mergeResults(
   biased: Place[],
@@ -121,10 +128,12 @@ export function mergeResults(
   const wellKnown = (p: Place) =>
     normalize(p.name) === q && !!p.tags?.wikidata && !p.category?.startsWith("highway=");
   const landmark = global.find((p) => wellKnown(p) && !lead.includes(p) && !exact.includes(p));
-  // local well-known namesakes first (the user is probably looking at them)
-  let split = 0;
-  while (biased[split] && wellKnown(biased[split] as Place)) split++;
-  const local = landmark ? [...biased.slice(0, split), landmark, ...biased.slice(split)] : biased;
+  // a well-known local namesake: that's what the user means; the far one goes last
+  const local = !landmark
+    ? biased
+    : biased.some(wellKnown)
+      ? [...biased, landmark]
+      : [landmark, ...biased];
   // dedupe by id and by what the user sees: OSM often has a city as node *and* boundary,
   // and long streets as several ways ("Amsterdamer Straße, 13347 Berlin" twice)
   const seen = new Set<string>();
@@ -150,12 +159,16 @@ async function photonSearch(params: URLSearchParams, signal?: AbortSignal): Prom
  * The full search entry (address, opening hours, website …) of a place known only by name,
  * position and OSM id, as when it comes from a shared link: the same OSM object near there.
  */
-export async function lookupPlace(place: Place, signal?: AbortSignal): Promise<Place | undefined> {
+export async function lookupPlace(
+  place: Place,
+  signal?: AbortSignal,
+  lang: string = photonLang,
+): Promise<Place | undefined> {
   if (!place.osm) return undefined;
   const params = new URLSearchParams({
     q: place.name,
     limit: "15",
-    lang: photonLang,
+    lang,
     lon: place.lngLat[0].toFixed(5),
     lat: place.lngLat[1].toFixed(5),
     zoom: "16",
@@ -163,6 +176,16 @@ export async function lookupPlace(place: Place, signal?: AbortSignal): Promise<P
   });
   const found = await photonSearch(params, signal);
   return found.find((p) => p.osm?.type === place.osm?.type && p.osm?.id === place.osm?.id);
+}
+
+/**
+ * The place's name in its own language (OSM `name`), when the UI shows a translation:
+ * "Cologne Cathedral" → "Kölner Dom". Undefined if it's the same or unknown.
+ */
+export async function nativeName(place: Place, signal?: AbortSignal): Promise<string | undefined> {
+  if (place.tags?.name) return place.tags.name !== place.name ? place.tags.name : undefined;
+  const found = await lookupPlace(place, signal, "default").catch(() => undefined);
+  return found && found.name !== place.name ? found.name : undefined;
 }
 
 export async function searchPlaces(
@@ -176,8 +199,10 @@ export async function searchPlaces(
   const biased = new URLSearchParams(base);
   biased.set("lon", opts.near[0].toFixed(5));
   biased.set("lat", opts.near[1].toFixed(5));
-  // Strong location bias when zoomed in, weak when looking at the whole country
-  biased.set("zoom", String(Math.round(Math.min(16, Math.max(4, opts.zoom ?? 12)))));
+  // Strong location bias when zoomed in, weak when looking at the whole country. Two levels
+  // tighter than the view: at the view's own zoom a stop called just "Hauptbahnhof" 25 km away
+  // beats "Köln Hauptbahnhof" in the middle of the map. Far places come from the global query.
+  biased.set("zoom", String(Math.round(Math.min(16, Math.max(4, (opts.zoom ?? 12) + 2)))));
   biased.set("location_bias_scale", "0.3");
   const [near, global] = await Promise.all([
     photonSearch(biased, opts.signal),

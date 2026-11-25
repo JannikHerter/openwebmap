@@ -252,7 +252,9 @@ export function PlaceInput({
             <div className="result-status">{t("noResults")}</div>
           ) : null}
           {status === "error" ? (
-            <div className="result-status error">{t("searchError")}</div>
+            <div className="result-status error">
+              {navigator.onLine ? t("searchError") : t("searchOffline")}
+            </div>
           ) : null}
         </div>
       ) : null}

@@ -45,6 +45,15 @@ export interface TrafficSource {
   poll(ctx: SourceContext): Promise<SourceSnapshot>;
 }
 
+/**
+ * When a report last changed: the feed's own version time if it has a valid one, else now
+ * (the state keeps the first-seen time while the report stays the same, see TrafficState).
+ */
+export function reportTime(version: string | undefined, now: number): string {
+  const t = Date.parse(version ?? "");
+  return new Date(Number.isFinite(t) && t <= now ? t : now).toISOString();
+}
+
 export function emptySnapshot(): SourceSnapshot {
   return {
     events: [],

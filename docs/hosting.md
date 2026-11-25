@@ -54,7 +54,7 @@ Photon 1.2 GB, traffic 1.0 GB, places 0.2 GB of RAM — about 10.5 GB together, 
   has one rule; e.g. 60 requests / minute / IP). This is the real protection against people
   using our servers as a free API.
 - The places service limits each client itself (`apps/places/src/limits.ts`, by the same
-  client key as notes and live sharing, so set `TRUSTED_PROXIES`): place lookups (media,
+  client key as notes and live sharing, see below): place lookups (media,
   reviews, street photos) to a burst of 60 then 1 / s, tiles and images to a burst of 1,200
   then 20 / s. Above that it answers 429, so one client can't keep Wikimedia, Mangrove or
   Panoramax busy for everyone.
@@ -99,9 +99,15 @@ separate machine (or a short-lived bigger cloud server), then copy `valhalla_til
 
 ## Client addresses behind a CDN
 
-The places service limits notes and live-location shares per client. It takes the client from
-the first `X-Forwarded-For` entry, and only when the request comes from the gateway's network.
-The gateway (Caddy) only passes on an `X-Forwarded-For` from proxies it trusts
-(`TRUSTED_PROXIES`, default: private ranges); for everyone else it replaces the header with
-the connecting address. Behind Cloudflare set `TRUSTED_PROXIES` to Cloudflare's published
-ranges (https://www.cloudflare.com/ips/), space-separated, or all users would share one limit.
+The places service limits notes, live-location shares and lookups per client. The client is
+the `X-Client-IP` header, which only the gateway sets (from Caddy's `{client_ip}`, replacing
+anything a client sent), and the service only believes it from the gateway's network. It
+never reads `X-Forwarded-For`: its first entry is whatever the client wrote.
+
+Caddy's `{client_ip}` is the connecting address, unless that is a proxy listed in
+`TRUSTED_PROXIES` (default: none). Then Caddy reads `X-Forwarded-For` from the right
+(`trusted_proxies_strict`) and takes the last address not in that list, which is what the
+trusted proxy saw. Behind Cloudflare set `TRUSTED_PROXIES` to Cloudflare's published ranges
+(https://www.cloudflare.com/ips/), space-separated, or all users would share one limit. Don't
+set it to private ranges on a Docker host: Docker's userland proxy (used for IPv6 clients, for
+example) connects from a private address, and anyone could then pick their own identity.

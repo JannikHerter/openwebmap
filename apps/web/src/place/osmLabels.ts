@@ -3,7 +3,8 @@ import { language } from "../lib/i18n.ts";
 /**
  * Human labels for OSM tag values (place types, cuisines) and place attributes.
  * Kept out of the UI dictionary in i18n.ts because there are many and they are data, not
- * UI copy; unknown values fall back to a humanized form of the raw value.
+ * UI copy. Unknown values fall back to a humanized form of the raw value in English and are
+ * left out in German and Dutch (an English word in a German list looks broken).
  */
 
 type Lang = "en" | "de" | "nl";
@@ -34,6 +35,20 @@ const KINDS: Record<string, Partial<Record<Lang, string>>> = {
   attraction: { en: "Attraction", de: "Sehenswürdigkeit", nl: "Bezienswaardigheid" },
   hospital: { en: "Hospital", de: "Krankenhaus", nl: "Ziekenhuis" },
   station: { en: "Station", de: "Bahnhof", nl: "Station" },
+  railway_station: { en: "Railway station", de: "Bahnhof", nl: "Station" },
+  train_station: { en: "Railway station", de: "Bahnhof", nl: "Station" },
+  bus_station: { en: "Bus station", de: "Busbahnhof", nl: "Busstation" },
+  pier: { en: "Pier", de: "Seebrücke", nl: "Pier" },
+  board: { en: "Information board", de: "Infotafel", nl: "Informatiebord" },
+  house: { en: "House", de: "Haus", nl: "Huis" },
+  residential: { en: "Street", de: "Straße", nl: "Straat" },
+  living_street: { en: "Street", de: "Spielstraße", nl: "Woonerf" },
+  pedestrian: { en: "Pedestrian street", de: "Fußgängerzone", nl: "Voetgangersgebied" },
+  primary: { en: "Main road", de: "Hauptstraße", nl: "Hoofdweg" },
+  secondary: { en: "Road", de: "Straße", nl: "Weg" },
+  tertiary: { en: "Road", de: "Straße", nl: "Weg" },
+  unclassified: { en: "Road", de: "Straße", nl: "Weg" },
+  motorway: { en: "Motorway", de: "Autobahn", nl: "Snelweg" },
   city: { en: "City", de: "Stadt", nl: "Stad" },
   town: { en: "Town", de: "Stadt", nl: "Stad" },
   village: { en: "Village", de: "Dorf", nl: "Dorp" },
@@ -146,7 +161,11 @@ function humanize(value: string): string {
 export function kindLabel(category: string | undefined): string | undefined {
   const value = category?.split("=")[1];
   if (!value || value === "yes") return undefined;
-  return KINDS[value]?.[lang] ?? humanize(value);
+  const known = KINDS[value]?.[lang];
+  if (known) return known;
+  // boundary=political, place=… etc. say nothing useful; other languages get no raw English
+  if (lang !== "en" || /^(political|administrative|yes|no)$/.test(value)) return undefined;
+  return humanize(value);
 }
 
 /** "regional;german" → "Regional, Deutsch" */

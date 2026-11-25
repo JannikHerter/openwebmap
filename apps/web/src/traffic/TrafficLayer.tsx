@@ -8,13 +8,14 @@ import type { GeoJSONSource, MapLayerMouseEvent } from "maplibre-gl";
 import * as maplibregl from "maplibre-gl";
 import { useEffect, useRef } from "react";
 import { formatAgo, formatDateTime } from "../lib/format.ts";
-import { type MessageKey, t } from "../lib/i18n.ts";
+import { t } from "../lib/i18n.ts";
 import { useMap } from "../map/MapView.tsx";
 import { LABELS_START_LAYER } from "../map/style.ts";
 import { fetchEvents, fetchFlowShapes, fetchFlowSpeeds } from "./api.ts";
 import { joinFlow, needsNewShapes } from "./flow.ts";
 import { snapToGrid } from "./grid.ts";
 import { iconForKind, installTrafficIcons } from "./icons.ts";
+import { causeLabel, eventTitle } from "./labels.ts";
 
 const FLOW_SOURCE = "owm-flow";
 const EVENTS_SOURCE = "owm-events";
@@ -179,53 +180,6 @@ function el(tag: string, className?: string, text?: string): HTMLElement {
 }
 
 /** Builds the popup DOM with textContent only (feed texts are untrusted). */
-const MEASURES: Record<string, MessageKey> = {
-  carriagewayClosures: "measureCarriageway",
-  roadClosed: "measureRoad",
-  laneClosures: "measureLanes",
-};
-
-const CAUSES: Record<string, MessageKey> = {
-  roadMaintenance: "causeMaintenance",
-  constructionWork: "causeConstruction",
-  roadworks: "causeConstruction",
-  accident: "causeAccident",
-  publicEvent: "causeEvent",
-  infrastructureDamageObstruction: "causeDamage",
-  vehicleObstruction: "causeObstruction",
-  obstruction: "causeObstruction",
-  poorEnvironmentConditions: "causeWeather",
-};
-
-/** A DATEX II code we have no words for: "roadSurfaceDamage" → "Road surface damage". */
-function humanize(code: string): string {
-  const words = code.replace(/([a-z])([A-Z])/g, "$1 $2").toLowerCase();
-  return words.charAt(0).toUpperCase() + words.slice(1);
-}
-
-function causeLabel(code: string): string {
-  const key = CAUSES[code];
-  return key ? t(key) : humanize(code);
-}
-
-/** The feed's title, or for code-only feeds the measure in the user's language. */
-function eventTitle(p: {
-  title: string;
-  measure?: string;
-  rampOnly?: boolean;
-  description: string;
-}) {
-  const key = p.measure ? MEASURES[p.measure] : undefined;
-  if (!key) return p.title;
-  let source = "";
-  try {
-    source = (JSON.parse(p.description) as string[])[0] ?? "";
-  } catch {
-    // no source name
-  }
-  return `${t(key)}${p.rampOnly ? ` (${t("measureRamp")})` : ""}${source ? ` – ${source}` : ""}`;
-}
-
 function eventPopup(p: Omit<TrafficEvent, "geometry" | "description"> & { description: string }) {
   const root = el("div", "traffic-popup");
   root.append(el("strong", undefined, eventTitle(p)));

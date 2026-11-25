@@ -24,6 +24,8 @@ export interface Datex3Record {
   endsAt?: string;
   /** In force at `now` (validity status + overall period + valid periods). */
   active: boolean;
+  /** When the publisher last changed the record (situationRecordVersionTime). */
+  versionAt?: string;
   compliance?: string;
   operationalLanes?: number;
   lanesRestricted?: number;
@@ -157,6 +159,8 @@ export function parseDatex3Record(
   };
   if (subtype) out.subtype = subtype;
   if (validityStatus) out.validityStatus = validityStatus;
+  const versionAt = textOf(child(record, "situationRecordVersionTime"));
+  if (versionAt) out.versionAt = versionAt;
   const startsAt = textOf(child(spec, "overallStartTime"));
   const endsAt = textOf(child(spec, "overallEndTime"));
   if (startsAt) out.startsAt = startsAt;

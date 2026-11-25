@@ -22,12 +22,27 @@ describe("limits on lookups", () => {
       limits: { lookups: new RateLimiter(2, 0.001), tiles: new RateLimiter(2, 0.001) },
     } as never);
     const get = (ip: string) =>
-      app.request("/v1/reviews?name=x&lat=50&lon=6", { headers: { "x-forwarded-for": ip } });
+      app.request("/v1/reviews?name=x&lat=50&lon=6", { headers: { "x-client-ip": ip } });
     await get("203.0.113.5");
     await get("203.0.113.5");
     const third = await get("203.0.113.5");
     expect(third.status).toBe(429);
     expect(third.headers.get("retry-after")).toBe("10");
     expect((await get("203.0.113.6")).status).not.toBe(429);
+  });
+
+  it("can't be dodged with a made-up X-Forwarded-For", async () => {
+    const app = createApp({
+      userAgent: "test",
+      fetchJson: async () => ({}),
+      images: {} as never,
+      limits: { lookups: new RateLimiter(1, 0.001), tiles: new RateLimiter(1, 0.001) },
+    } as never);
+    const get = (spoofed: string) =>
+      app.request("/v1/reviews?name=x&lat=50&lon=6", {
+        headers: { "x-client-ip": "203.0.113.5", "x-forwarded-for": spoofed },
+      });
+    await get("198.51.100.77");
+    expect((await get("198.51.100.78")).status).toBe(429);
   });
 });

@@ -10,7 +10,7 @@ import {
   kindOf,
   rampOnly,
 } from "./situations.ts";
-import type { TrafficSource } from "./types.ts";
+import { reportTime, type TrafficSource } from "./types.ts";
 
 /**
  * CITA (Luxembourg motorway traffic centre) — active and planned events on Luxembourg
@@ -53,6 +53,12 @@ export function classifyCita(record: Datex3Record, now: number): Classified | un
   const closes = record.active && fullyBlocked && durationMs(record, now) <= HARD_MAX_MS;
   const kind = fullyBlocked ? "closure" : kindOf(record);
   const label = fullyBlocked ? "Chaussée fermée" : (TITLES[record.type] ?? "Info trafic");
+  // the app shows this code in the user's language; the French title is the fallback
+  const measure = fullyBlocked
+    ? "carriagewayClosures"
+    : TITLES[record.type]
+      ? record.type
+      : undefined;
 
   const description = [...record.comments];
   if (record.operationalLanes !== undefined && record.lanesRestricted)
@@ -69,8 +75,9 @@ export function classifyCita(record: Datex3Record, now: number): Classified | un
     active: record.active,
     blocking: closes,
     geometry,
-    updatedAt: new Date(now).toISOString(),
+    updatedAt: reportTime(record.versionAt, now),
   };
+  if (measure) event.measure = measure;
   if (record.roadName) event.road = record.roadName;
   if (record.destination) event.direction = record.destination;
   if (record.startsAt) event.startsAt = record.startsAt;

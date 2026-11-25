@@ -122,3 +122,32 @@ describe("flow shapes and speeds", () => {
     ).toBe(200);
   });
 });
+
+describe("report times", () => {
+  it("keep the first-seen time while a feed sends a report unchanged", () => {
+    const state = new TrafficState();
+    state.register({
+      info: { id: "autobahn", pollIntervalS: 60 },
+      poll: async () => emptySnapshot(),
+    } as unknown as TrafficSource);
+    const event = (updatedAt: string, title = "A1 | Closure") => ({
+      id: "autobahn:1",
+      source: "autobahn" as const,
+      kind: "closure" as const,
+      title,
+      description: [],
+      active: true,
+      blocking: true,
+      geometry: { type: "Point" as const, coordinates: [7, 51] as [number, number] },
+      updatedAt,
+    });
+    const poll = (e: ReturnType<typeof event>) =>
+      state.update("autobahn", { ...emptySnapshot(), events: [e] }, Date.now());
+    const first = () => state.events().features[0]?.properties.updatedAt;
+    poll(event("2026-11-25T08:00:00.000Z"));
+    poll(event("2026-11-25T08:05:00.000Z"));
+    expect(first()).toBe("2026-11-25T08:00:00.000Z");
+    poll(event("2026-11-25T08:10:00.000Z", "A1 | Closure, now both directions"));
+    expect(first()).toBe("2026-11-25T08:10:00.000Z");
+  });
+});

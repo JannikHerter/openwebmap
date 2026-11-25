@@ -32,12 +32,18 @@ export function proxyUrl(prefix: string, secret: string, src: string): string {
   return `${prefix}/v1/image/${sign(secret, src)}?src=${encodeURIComponent(src)}`;
 }
 
-/** Hosts we fetch images from (defence in depth on top of the signature). */
+/**
+ * Hosts we fetch images from (defence in depth on top of the signature): Wikimedia, and the
+ * Panoramax instances whose pictures cover our region. A picture on another instance is not
+ * shown; add its host here after checking it.
+ */
 const ALLOWED_HOSTS = [
   /(^|\.)wikimedia\.org$/,
-  /(^|\.)panoramax\.[a-z]+$/,
-  /(^|\.)panoramax\.[a-z]+\.[a-z]+$/,
+  /(^|\.)panoramax\.xyz$/,
+  /^panoramax\.openstreetmap\.fr$/,
+  /^panoramax\.ign\.fr$/,
 ];
+const MAX_IMAGE_BYTES = 8 * 1024 * 1024;
 
 export function allowedSource(src: string): boolean {
   try {
@@ -46,6 +52,29 @@ export function allowedSource(src: string): boolean {
   } catch {
     return false;
   }
+}
+
+/** The body, or undefined (and the download stopped) once it passes `max` bytes. */
+async function readCapped(res: Response, max: number): Promise<Buffer | undefined> {
+  if (Number(res.headers.get("content-length") ?? 0) > max) {
+    await res.body?.cancel();
+    return undefined;
+  }
+  if (!res.body) return Buffer.alloc(0);
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  const reader = res.body.getReader();
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    size += value.byteLength;
+    if (size > max) {
+      await reader.cancel();
+      return undefined;
+    }
+    chunks.push(value);
+  }
+  return Buffer.concat(chunks);
 }
 
 export interface CachedImage {
@@ -85,14 +114,30 @@ export class ImageCache {
   }
 
   private async fetchAndStore(src: string, file: string): Promise<CachedImage | undefined> {
-    const res = await fetch(src, {
-      headers: { "user-agent": this.userAgent },
-      signal: AbortSignal.timeout(20_000),
-    });
+    // redirects are followed by hand (at most two), each target checked like the source
+    let url = src;
+    let res: Response | undefined;
+    for (let hop = 0; hop < 3; hop++) {
+      if (!allowedSource(url)) return undefined;
+      res = await fetch(url, {
+        headers: { "user-agent": this.userAgent },
+        redirect: "manual",
+        signal: AbortSignal.timeout(20_000),
+      });
+      const location = res.status >= 300 && res.status < 400 ? res.headers.get("location") : null;
+      if (!location) break;
+      await res.body?.cancel();
+      url = new URL(location, url).toString();
+      res = undefined;
+    }
+    if (!res) return undefined;
     const contentType = res.headers.get("content-type") ?? "";
-    if (!res.ok || !contentType.startsWith("image/")) return undefined;
-    const body = Buffer.from(await res.arrayBuffer());
-    if (body.length > 8 * 1024 * 1024) return undefined;
+    if (!res.ok || !contentType.startsWith("image/")) {
+      await res.body?.cancel();
+      return undefined;
+    }
+    const body = await readCapped(res, MAX_IMAGE_BYTES);
+    if (!body) return undefined;
     writeFileSync(`${file}.bin`, body);
     writeFileSync(`${file}.type`, contentType);
     if (++this.writes % 50 === 0) this.prune();

@@ -16,6 +16,7 @@ import {
   type EdgeSpeed,
   emptySnapshot,
   mapConcurrent,
+  reportTime,
   type SourceSnapshot,
   type TrafficSource,
 } from "./types.ts";
@@ -158,7 +159,7 @@ export function parseClosureRecord(record: XmlNode, now: number): NdwClosure | u
     active,
     blocking: closesRoad && trust === "hard",
     geometry: { type: "LineString", coordinates: first },
-    updatedAt: new Date(now).toISOString(),
+    updatedAt: reportTime(textOf(child(record, "situationRecordVersionTime")), now),
   };
   if (closesRoad && trust === "soft") event.penalized = true;
   if (cause) event.cause = cause;

@@ -3,10 +3,14 @@
 	admin off
 	auto_https off
 	servers {
-		# Whose X-Forwarded-For to believe. Requests from anywhere else get it replaced by
-		# their own address, so clients can't pick their rate-limit identity. Behind
-		# Cloudflare set TRUSTED_PROXIES to its ranges (docs/hosting.md).
-		trusted_proxies static {$TRUSTED_PROXIES:private_ranges}
+		# Whose X-Forwarded-For to believe for {client_ip}, which the services use for rate
+		# limits (as X-Client-IP). Default: nobody (loopback inside this container), so the
+		# client is the connecting address. Not "private_ranges": Docker's userland proxy
+		# (e.g. IPv6 clients) connects from a private address and would let anyone pick an
+		# identity. Behind Cloudflare set TRUSTED_PROXIES to its ranges (docs/hosting.md).
+		trusted_proxies static {$TRUSTED_PROXIES:127.0.0.1/8}
+		# right to left: the last address a trusted proxy saw, not what the client wrote first
+		trusted_proxies_strict
 	}
 }
 
@@ -55,7 +59,10 @@
 	# Places service: photos/descriptions via a caching proxy (no third-party requests from
 	# browsers). Its own image URLs are signed, so it is not an open proxy.
 	handle_path /api/places/* {
-		reverse_proxy {$PLACES_UPSTREAM}
+		reverse_proxy {$PLACES_UPSTREAM} {
+			# who the client is, as decided above; replaces anything the client sent
+			header_up X-Client-IP {client_ip}
+		}
 	}
 
 	# Public transport routing (MOTIS 2). Only what the app uses — not MOTIS' own web UI,

@@ -128,6 +128,26 @@ const CHARGER_FILTERS: Array<{ id: ChargerFilter; label: string }> = [
   { id: "fast", label: "chargerFast" },
 ];
 
+/** Below this zoom the map centre is no place to search around. */
+const AREA_MIN_ZOOM = 11;
+
+/** The user's position if they already allowed it (no prompt), else undefined. */
+async function knownPosition(): Promise<LngLat | undefined> {
+  try {
+    const permission = await navigator.permissions?.query({ name: "geolocation" });
+    if (permission?.state !== "granted") return undefined;
+    return await new Promise((resolve) =>
+      navigator.geolocation.getCurrentPosition(
+        (p) => resolve([p.coords.longitude, p.coords.latitude]),
+        () => resolve(undefined),
+        { maximumAge: 600_000, timeout: 5_000 },
+      ),
+    );
+  } catch {
+    return undefined;
+  }
+}
+
 /**
  * Moves the map so the nearest results are in the part not covered by the panel or the
  * bottom sheet (on phones they'd often sit behind it). Leaves the map alone if they already are.
@@ -169,7 +189,7 @@ export function CategoryPanel() {
   const defs = useMemo(() => CATEGORIES.filter((c) => categories.includes(c.id)), [categories]);
   const [center, setCenter] = useState<LngLat | undefined>(anchor?.lngLat);
   const [results, setResults] = useState<Nearby[]>([]);
-  const [status, setStatus] = useState<"loading" | "ready" | "error">("loading");
+  const [status, setStatus] = useState<"loading" | "ready" | "error" | "zoom-in">("loading");
   const [openStates, setOpenStates] = useState<Map<string, OpenState>>(new Map());
   const [openOnly, setOpenOnly] = useState(false);
   const [moved, setMoved] = useState(false);
@@ -186,19 +206,32 @@ export function CategoryPanel() {
         padding: mapPadding(40),
         duration: 600,
       });
-    } else if (map) {
+    } else if (map && map.getZoom() >= AREA_MIN_ZOOM) {
       const c = map.getCenter();
       setCenter([c.lng, c.lat]);
       if (map.getZoom() < 14) map.easeTo({ zoom: 15, duration: 500 });
+    } else if (map) {
+      // the whole country in view: its centre is nowhere in particular (a Sauerland forest)
+      let cancelled = false;
+      knownPosition().then((pos) => {
+        if (cancelled) return;
+        if (!pos) return setStatus("zoom-in");
+        setCenter(pos);
+        map.easeTo({ center: pos, zoom: 15, padding: mapPadding(40), duration: 600 });
+      });
+      return () => {
+        cancelled = true;
+      };
     }
   }, [map, anchor]);
 
   // offer "search this area" after panning away (home-screen mode only)
   useEffect(() => {
-    if (!map || anchor || !center) return;
+    if (!map || anchor) return;
     const onMove = (e: { originalEvent?: unknown }) => {
       if (!e.originalEvent) return; // our own moves (fitting the results) don't count
       const c = map.getCenter();
+      if (!center) return setMoved(map.getZoom() >= AREA_MIN_ZOOM);
       setMoved(distanceM(center, [c.lng, c.lat]) > RADIUS_KM * 400);
     };
     map.on("moveend", onMove);
@@ -255,7 +288,15 @@ export function CategoryPanel() {
         const states = await evaluateOpenStates(
           list
             .filter((p) => p.tags?.opening_hours)
-            .map((p) => ({ id: p.id, value: p.tags?.opening_hours ?? "", lngLat: p.lngLat })),
+            .map((p) => ({
+              id: p.id,
+              value: p.tags?.opening_hours ?? "",
+              lngLat: p.lngLat,
+              region: {
+                ...(p.country ? { country: p.country } : {}),
+                ...(p.state ? { state: p.state } : {}),
+              },
+            })),
         ).catch(() => new Map<string, OpenState>());
         if (!controller.signal.aborted) setOpenStates(states);
       })
@@ -404,6 +445,7 @@ export function CategoryPanel() {
         </button>
       ) : null}
       {defs.length === 0 ? <p className="muted">{t("chooseCategory")}</p> : null}
+      {status === "zoom-in" && !moved ? <p className="muted">{t("nearbyZoomIn")}</p> : null}
       {status === "loading" && defs.length ? <p className="muted">{t("searching")}</p> : null}
       {status === "error" ? <p className="status error">{t("searchError")}</p> : null}
       {status === "ready" && defs.length > 0 && visible.length === 0 ? (

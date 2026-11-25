@@ -10,7 +10,7 @@ import {
   kindOf,
   rampOnly,
 } from "./situations.ts";
-import type { TrafficSource } from "./types.ts";
+import { reportTime, type TrafficSource } from "./types.ts";
 
 /**
  * Verkeerscentrum Vlaanderen (Flemish traffic centre, AWV) — incidents, queues, roadworks
@@ -76,7 +76,7 @@ export function classifyVerkeerscentrum(record: Datex3Record, now: number): Clas
     active: record.active,
     blocking: false,
     geometry,
-    updatedAt: new Date(now).toISOString(),
+    updatedAt: reportTime(record.versionAt, now),
   };
   if (closes) event.penalized = true;
   if (record.startsAt) event.startsAt = record.startsAt;

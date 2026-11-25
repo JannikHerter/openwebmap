@@ -97,6 +97,12 @@ describe("CITA classification", () => {
     expect(works?.closure).toBeUndefined();
     expect(items.find((i) => i?.event.id === "cita:238487-1")?.event.kind).toBe("hazard");
   });
+  it("dates each report by the publisher's version time, not by our poll", async () => {
+    const records = await parsed("cita-situations.xml", "EPSG:4326");
+    const times = records.map((r) => r && classifyCita(r, NOW)?.event.updatedAt);
+    expect(times.filter(Boolean).every((t) => Date.parse(t as string) < NOW)).toBe(true);
+    expect(new Set(times).size).toBeGreaterThan(3);
+  });
 
   it("displays a years-old 'no operational lane' record as a closure but doesn't block", async () => {
     const records = await parsed("cita-situations.xml", "EPSG:4326");

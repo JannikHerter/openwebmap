@@ -50,7 +50,7 @@ describe("OSM notes (report a problem)", () => {
     });
     const res = await app.request("/v1/notes", {
       method: "POST",
-      headers: { "content-type": "application/json", "x-forwarded-for": "1.2.3.4" },
+      headers: { "content-type": "application/json", "x-client-ip": "1.2.3.4" },
       body: JSON.stringify({ lat: 50.94, lon: 6.96, text: "The café moved to Domkloster 4" }),
     });
     expect(res.status).toBe(200);

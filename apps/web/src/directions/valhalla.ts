@@ -643,7 +643,7 @@ export async function fetchModeDurations(
   when?: TransitTime,
   /** A mode whose route is being fetched anyway. */
   skip?: TravelMode,
-): Promise<Partial<Record<TravelMode, number>>> {
+): Promise<Partial<Record<TravelMode, number | null>>> {
   const modes = (["auto", "bicycle", "pedestrian"] as StreetMode[]).filter((m) => m !== skip);
   const times = await Promise.all(
     modes.map((m) =>
@@ -652,10 +652,10 @@ export async function fetchModeDurations(
         .catch(() => undefined),
     ),
   );
-  const out: Partial<Record<TravelMode, number>> = {};
+  // null: no route in this mode (e.g. walking 300 km), so the tab can say so
+  const out: Partial<Record<TravelMode, number | null>> = {};
   modes.forEach((m, i) => {
-    const time = times[i];
-    if (time !== undefined) out[m] = time;
+    out[m] = times[i] ?? null;
   });
   return out;
 }
