@@ -81,6 +81,15 @@ const EMPTY_PNG = Uint8Array.from(
   (ch) => ch.charCodeAt(0),
 );
 
+/**
+ * An outside service failed: one line in the log (no client data), so operators see outages.
+ * Returns undefined for use in `.catch()`.
+ */
+function logUpstream(what: string, err: unknown): undefined {
+  console.warn(`${what}: ${(err as Error)?.message ?? String(err)}`);
+  return undefined;
+}
+
 export function createApp(
   deps: MediaDeps & {
     images: ImageCache;
@@ -138,7 +147,8 @@ export function createApp(
         },
         deps,
       );
-    } catch {
+    } catch (err) {
+      logUpstream("media", err);
       return c.json({ photos: [] }, 503);
     }
     c.header("cache-control", "public, max-age=3600");
@@ -228,7 +238,8 @@ export function createApp(
       });
       c.header("cache-control", "public, max-age=1800");
       return c.json(result);
-    } catch {
+    } catch (err) {
+      logUpstream("reviews", err);
       return c.json({ error: "reviews unavailable" }, 502);
     }
   });
@@ -286,14 +297,17 @@ export function createApp(
       const frames = await deps.radar.frames();
       deps.radar.warm();
       return c.json(frames);
-    } catch {
+    } catch (err) {
+      logUpstream("radar", err);
       return c.json({ error: "radar unavailable" }, 502);
     }
   });
 
   app.get("/v1/radar/:frame{[0-9]{12}}/image", async (c) => {
     if (!deps.radar) return c.text("radar disabled", 503);
-    const result = await deps.radar.image(c.req.param("frame")).catch(() => undefined);
+    const result = await deps.radar
+      .image(c.req.param("frame"))
+      .catch((err: unknown) => logUpstream("radar image", err));
     if (result?.status === "unknown-frame") return c.text("no such frame", 404);
     if (result?.status !== "ok") return c.text("radar unavailable", 503);
     return c.body(new Uint8Array(result.body), 200, {
@@ -313,7 +327,8 @@ export function createApp(
       const picture = await street.near(lon, lat);
       c.header("cache-control", "public, max-age=3600");
       return c.json({ picture } satisfies StreetPictureResponse);
-    } catch {
+    } catch (err) {
+      logUpstream("street", err);
       return c.json({ error: "street pictures unavailable" }, 502);
     }
   });
@@ -326,7 +341,8 @@ export function createApp(
       const picture = await street.byId({ collection, id });
       c.header("cache-control", "public, max-age=3600");
       return c.json({ picture } satisfies StreetPictureResponse);
-    } catch {
+    } catch (err) {
+      logUpstream("street", err);
       return c.json({ error: "street pictures unavailable" }, 502);
     }
   });
@@ -336,7 +352,7 @@ export function createApp(
     if (!verify(deps.secret, src, c.req.param("sig")) || !allowedSource(src)) {
       return c.text("forbidden", 403);
     }
-    const image = await deps.images.get(src).catch(() => undefined);
+    const image = await deps.images.get(src).catch((err: unknown) => logUpstream("image", err));
     if (!image) return c.text("not found", 404);
     return c.body(new Uint8Array(image.body), 200, {
       "content-type": image.contentType,

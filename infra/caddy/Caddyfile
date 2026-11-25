@@ -15,7 +15,20 @@
 }
 
 :8080 {
-	encode zstd gzip
+	# Caddy's usual list plus the map's glyph files (protobuf). Not the PMTiles archive: its
+	# range responses must stay byte-exact.
+	encode zstd gzip {
+		match {
+			header Content-Type text/*
+			header Content-Type application/json*
+			header Content-Type application/javascript*
+			header Content-Type application/manifest+json*
+			header Content-Type application/xhtml+xml*
+			header Content-Type application/wasm*
+			header Content-Type image/svg+xml*
+			header Content-Type application/x-protobuf*
+		}
+	}
 
 	# No CORS: the web app talks to the APIs through this same origin. Without
 	# Access-Control-Allow-Origin, other websites can't use our Valhalla/Photon from their
@@ -51,8 +64,10 @@
 		}
 	}
 
-	# Geocoding (Photon)
-	handle_path /api/search/* {
+	# Geocoding (Photon): search and reverse only (not e.g. its debug output)
+	@search path /api/search/api /api/search/reverse
+	handle @search {
+		uri strip_prefix /api/search
 		reverse_proxy photon:2322 {
 			header_down -Access-Control-Allow-Origin
 		}
@@ -101,6 +116,9 @@
 	handle_path /map-assets/* {
 		root * /srv/map-assets
 		header Cache-Control "public, max-age=604800"
+		# glyphs: a type the encoder knows, so they are compressed (76 → 46 kB per range)
+		@glyphs path *.pbf
+		header @glyphs Content-Type application/x-protobuf
 		file_server
 	}
 

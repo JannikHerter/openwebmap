@@ -31,8 +31,9 @@ An open-source, web-first alternative to Google Maps — built on OpenStreetMap,
 - **Weather** — rain radar (DWD) and official weather warnings, also along your route.
 - **EV charging** — live availability (NL, LU) and filters for plug type and fast charging.
 - **Offline maps** — save an area; the map opens and draws without a connection.
-- **Live location sharing** — end-to-end encrypted link that expires; the server never sees
-  where you are.
+- **Live location sharing** — end-to-end encrypted link that expires; the relay can't read
+  the positions it passes on (map tiles still show the area being looked at, like any map —
+  see [ADR 0009](docs/decisions/0009-live-location-relay.md)).
 - **Plan ahead** — depart at / arrive by for car and public transport, with the roadworks
   and closures scheduled for that time.
 - **Private by design** — no account; saved places and history stay in your browser (move

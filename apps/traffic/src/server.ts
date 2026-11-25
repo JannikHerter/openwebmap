@@ -59,7 +59,11 @@ export function createApp(deps: {
     c.header("cache-control", "public, max-age=60");
     // `?at=<ISO time>`: what is scheduled then, in full detail, for a trip planned ahead
     const at = Date.parse(c.req.query("at") ?? "");
-    if (Number.isFinite(at)) return c.json(state.events(bbox, { plannedAt: at }));
+    if (Number.isFinite(at)) {
+      // the whole region's schedule is megabytes: a trip asks for its own area
+      if (!bbox) return c.json({ error: "at= needs a bbox" }, 400);
+      return c.json(state.events(bbox, { plannedAt: at }));
+    }
     // Zoomed out, the whole country is in view: only send what affects routes (a few hundred
     // instead of ~4,000 events incl. every roadworks site).
     const zoom = effectiveZoom(Number(c.req.query("zoom") ?? 14), bbox);
@@ -73,9 +77,9 @@ export function createApp(deps: {
   const flowView = (c: { req: { query: (k: string) => string | undefined } }) => {
     const bbox = parseBBox(c.req.query("bbox"));
     const zoom = effectiveZoom(Number(c.req.query("zoom") ?? 14), bbox);
-    const maxRoadClassRank = zoom < 8 ? 0 : zoom < 10 ? 1 : zoom < 11 ? 2 : zoom < 12 ? 4 : 99;
+    const maxRoadClassRank = zoom < 9 ? 0 : zoom < 10 ? 1 : zoom < 11 ? 2 : zoom < 12 ? 4 : 99;
     // drop vertices closer than ~1 screen pixel at this zoom
-    const simplifyM = zoom < 10 ? 150 : zoom < 12 ? 40 : zoom < 14 ? 10 : 0;
+    const simplifyM = zoom < 9 ? 300 : zoom < 10 ? 150 : zoom < 12 ? 40 : zoom < 14 ? 10 : 0;
     return { bbox, zoom, opts: { maxRoadClassRank, simplifyM } };
   };
 

@@ -1,3 +1,4 @@
+import { HOUR } from "../lib/format.ts";
 import type { LngLat } from "../lib/geo.ts";
 import { locale } from "../lib/i18n.ts";
 import { countryAt, germanStateCode } from "../lib/region.ts";
@@ -28,7 +29,7 @@ export interface OpeningInfo {
 }
 
 const dayFmt = new Intl.DateTimeFormat(locale, { weekday: "short" });
-const timeFmt = new Intl.DateTimeFormat(locale, { hour: "2-digit", minute: "2-digit" });
+const timeFmt = new Intl.DateTimeFormat(locale, { hour: HOUR, minute: "2-digit" });
 
 /**
  * Evaluates an OSM `opening_hours` value. The parser library is ~1 MB (it contains holiday

@@ -1,13 +1,14 @@
 import type { StreetPicture, StreetPictureRef, StreetPictureResponse } from "@openwebmap/shared";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { LngLat } from "../lib/geo.ts";
+import { withTimeout } from "../lib/http.ts";
 import { locale, t } from "../lib/i18n.ts";
 import { Icon } from "../ui/Icon.tsx";
 
 type Status = "loading" | "ready" | "none" | "error";
 
 async function loadPicture(url: string, signal: AbortSignal): Promise<StreetPicture | null> {
-  const res = await fetch(url, { signal });
+  const res = await fetch(url, { signal: withTimeout(signal) });
   if (!res.ok) throw new Error(`street picture: HTTP ${res.status}`);
   return ((await res.json()) as StreetPictureResponse).picture;
 }

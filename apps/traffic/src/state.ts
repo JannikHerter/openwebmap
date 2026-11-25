@@ -60,6 +60,12 @@ const round4 = ([x, y]: Position): Position => [
   Math.round(y * 1e4) / 1e4,
 ];
 
+/** ~100 m: under a pixel below zoom 10, where lines are thinned to 150 m and more. */
+const round3 = ([x, y]: Position): Position => [
+  Math.round(x * 1e3) / 1e3,
+  Math.round(y * 1e3) / 1e3,
+];
+
 interface FlowOptions {
   maxRoadClassRank?: number;
   simplifyM?: number;
@@ -238,7 +244,7 @@ export class TrafficState {
   /** Road shapes of the flow segments in view (see `FlowShapesResponse`). */
   flowShapes(bbox?: BBox, opts: FlowOptions = {}): FlowShapesResponse {
     const simplifyM = opts.simplifyM ?? 0;
-    const round = simplifyM > 0 ? round4 : round5;
+    const round = simplifyM >= 150 ? round3 : simplifyM > 0 ? round4 : round5;
     const features: FlowShapesResponse["features"] = [];
     for (const item of this.flowInView(bbox, opts)) {
       const coordinates = (

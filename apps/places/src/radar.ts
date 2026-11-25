@@ -141,13 +141,23 @@ export class RadarService {
     const now = Date.now();
     if (this.capabilities && now - this.capabilities.at < CAPS_TTL_MS)
       return this.capabilities.frames;
-    const res = await this.fetchImpl(RADAR_CAPABILITIES, {
-      headers: { "user-agent": this.userAgent },
-      signal: AbortSignal.timeout(15_000),
-    });
-    if (!res.ok) throw new Error(`radar capabilities: HTTP ${res.status}`);
-    const end = parseRadarEnd(await res.text());
-    if (end === undefined) throw new Error("radar capabilities without a time dimension");
+    let end: number | undefined;
+    try {
+      const res = await this.fetchImpl(RADAR_CAPABILITIES, {
+        headers: { "user-agent": this.userAgent },
+        signal: AbortSignal.timeout(15_000),
+      });
+      if (!res.ok) throw new Error(`radar capabilities: HTTP ${res.status}`);
+      end = parseRadarEnd(await res.text());
+      if (end === undefined) throw new Error("radar capabilities without a time dimension");
+    } catch (err) {
+      console.warn(`radar: ${(err as Error).message}`);
+      // DWD's map server has short outages: the last list (up to two hours old: its frames
+      // are still in the product's window) beats an empty overlay
+      if (this.capabilities && now - this.capabilities.at < 2 * 3600_000)
+        return this.capabilities.frames;
+      throw err;
+    }
     const frames = radarFrames(end);
     this.capabilities = { at: now, frames };
     this.end = end;

@@ -37,6 +37,16 @@ export function Markers() {
         .addTo(map);
       return;
     }
+    // "reachable within": the starting point of the area
+    if (view === "reach" && place) {
+      placeMarker.current = new maplibregl.Marker({
+        element: markerElement("pin"),
+        anchor: "bottom",
+      })
+        .setLngLat(place.lngLat)
+        .addTo(map);
+      return;
+    }
     if (view !== "place" || !place) return;
     placeMarker.current = new maplibregl.Marker({ element: markerElement("pin"), anchor: "bottom" })
       .setLngLat(place.lngLat)

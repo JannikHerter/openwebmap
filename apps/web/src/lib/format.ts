@@ -7,12 +7,14 @@ const integerFmt = new Intl.NumberFormat(locale, { maximumFractionDigits: 0 });
 export function formatCount(n: number): string {
   return integerFmt.format(n);
 }
-const timeFmt = new Intl.DateTimeFormat(locale, { hour: "2-digit", minute: "2-digit" });
+/** "09:00" in German and Dutch, "9:00 AM" in English (not "09:00 AM"). */
+export const HOUR: "numeric" | "2-digit" = locale.startsWith("en") ? "numeric" : "2-digit";
+const timeFmt = new Intl.DateTimeFormat(locale, { hour: HOUR, minute: "2-digit" });
 const dateTimeFmt = new Intl.DateTimeFormat(locale, {
   weekday: "short",
   day: "numeric",
   month: "short",
-  hour: "2-digit",
+  hour: HOUR,
   minute: "2-digit",
 });
 

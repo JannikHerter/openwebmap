@@ -1871,6 +1871,19 @@ summary {
     bottom: 110px;
   }
 
+  /* once there are routes, they come right after the fields; options, trip tools and live
+     sharing move below them (otherwise the routes and Start were below the fold) */
+  .directions:has(> .route-list) {
+    display: flex;
+    flex-direction: column;
+  }
+  .directions:has(> .route-list) > .route-extras {
+    order: 1;
+  }
+  .directions:has(> .route-list) > .route-details {
+    order: 2;
+  }
+
   /* short screens (ui/layout.ts measures the room): zoom by pinching, tilt with two fingers */
   .controls-tight .map-controls .zoom,
   .controls-min .map-controls .tilt {
@@ -3304,4 +3317,9 @@ details.live-share summary {
 /* public transport: intermediate stops are left out (directions panel says so) */
 .waypoint.skipped {
   opacity: 0.45;
+}
+
+/* focused from code (after choosing a search result), not a control: no focus ring */
+.place-header h2:focus:not(:focus-visible) {
+  outline: none;
 }

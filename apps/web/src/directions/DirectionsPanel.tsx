@@ -243,6 +243,10 @@ function TrafficSummary({ route }: { route: Route }) {
   }, [covered, route.shape]);
   if (route.baselineTimeS === undefined) return null;
   const delayMin = Math.round((route.timeS - route.baselineTimeS) / 60);
+  // Without knowing which feeds work (traffic service down) "no delays" would be a guess.
+  // Feeds don't cover every road either (in Germany only motorways), so the text says what
+  // it rests on: no delays *known*.
+  if (delayMin < 1 && !covered) return null;
   // "no delays" only where we'd know: without a feed for part of the route we can't say
   if (delayMin < 1 && uncovered)
     return <p className="traffic-summary">{t("trafficPartlyUnknown")}</p>;
@@ -481,7 +485,8 @@ export function DirectionsPanel() {
                 ariaLabel={label}
                 allowMyLocation
                 suggestions={suggestions}
-                autoFocus={!wp && !isFirst && waypoints[0] !== null}
+                // the first field still to fill in (keyboard users land there)
+                autoFocus={i === waypoints.findIndex((w) => !w)}
                 onChange={(place) => dispatch({ type: "setWaypoint", index: i, place })}
                 trailing={
                   <button

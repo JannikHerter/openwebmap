@@ -2,6 +2,7 @@ import type { RadarFramesResponse } from "@openwebmap/shared";
 import type { ImageSource, ErrorEvent as MapErrorEvent } from "maplibre-gl";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { formatTime } from "../lib/format.ts";
+import { withTimeout } from "../lib/http.ts";
 import { t } from "../lib/i18n.ts";
 import { useMapLayers } from "../map/layers.ts";
 import { useMap } from "../map/MapView.tsx";
@@ -28,17 +29,24 @@ const cornersOf = ([w, s, e, n]: [number, number, number, number]) =>
     [w, s],
   ] as [[number, number], [number, number], [number, number], [number, number]];
 
-function useRadarFrames(on: boolean): [RadarFramesResponse | undefined, () => void] {
+function useRadarFrames(on: boolean): [RadarFramesResponse | undefined, () => void, boolean] {
   const [frames, setFrames] = useState<RadarFramesResponse>();
+  const [failed, setFailed] = useState(false);
   const controller = useRef<AbortController | undefined>(undefined);
   const load = useCallback(() => {
     controller.current?.abort();
     const c = new AbortController();
     controller.current = c;
-    fetch("/api/places/v1/radar/frames", { signal: c.signal })
-      .then((r) => (r.ok ? (r.json() as Promise<RadarFramesResponse>) : undefined))
-      .then((f) => f && setFrames(f))
-      .catch(() => {});
+    setFailed(false);
+    fetch("/api/places/v1/radar/frames", { signal: withTimeout(c.signal) })
+      .then((r) => {
+        if (!r.ok) throw new Error(`radar: HTTP ${r.status}`);
+        return r.json() as Promise<RadarFramesResponse>;
+      })
+      .then((f) => setFrames(f))
+      .catch((err: unknown) => {
+        if (!c.signal.aborted && (err as Error).name !== "AbortError") setFailed(true);
+      });
   }, []);
   useEffect(() => {
     if (!on) return;
@@ -49,14 +57,14 @@ function useRadarFrames(on: boolean): [RadarFramesResponse | undefined, () => vo
       controller.current?.abort();
     };
   }, [on, load]);
-  return [on ? frames : undefined, load];
+  return [on ? frames : undefined, load, on && failed];
 }
 
 /** Rain radar overlay (DWD) with a time slider: last hour and two-hour forecast. */
 export function RadarLayer() {
   const map = useMap();
   const [layers] = useMapLayers();
-  const [frames, reload] = useRadarFrames(layers.radar);
+  const [frames, reload, framesFailed] = useRadarFrames(layers.radar);
   const [selected, setSelected] = useState<string>();
   const [playing, setPlaying] = useState(false);
   const [loading, setLoading] = useState(false);
@@ -151,6 +159,15 @@ export function RadarLayer() {
   }, [playing, map, list, frame, frames?.now]);
 
   const index = useMemo(() => list.findIndex((f) => f.id === frame), [list, frame]);
+  if (layers.radar && framesFailed && !frames)
+    return (
+      <div className="radar-bar" role="alert">
+        <span>{t("radarUnavailable")}</span>{" "}
+        <button type="button" className="link-button" onClick={reload}>
+          {t("tryAgain")}
+        </button>
+      </div>
+    );
   if (!layers.radar || !frames || index < 0) return null;
   const current = list[index];
   const label = current

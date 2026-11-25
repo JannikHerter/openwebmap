@@ -1,5 +1,6 @@
 import type { ImagerySourcesResponse } from "@openwebmap/shared";
 import { useEffect, useRef, useState } from "react";
+import { withTimeout } from "../lib/http.ts";
 import { t } from "../lib/i18n.ts";
 import { useViewingLive } from "../live/LiveShare.tsx";
 import { useMapLayers } from "../map/layers.ts";
@@ -160,7 +161,7 @@ export function ImageryCredit() {
         try {
           const res = await fetch(
             `/api/places/v1/imagery/sources?bbox=${bbox}&zoom=${Math.floor(zoom)}`,
-            { signal: controller.signal },
+            { signal: withTimeout(controller.signal) },
           );
           if (!res.ok) throw new Error(String(res.status));
           const body = (await res.json()) as ImagerySourcesResponse;

@@ -67,6 +67,29 @@ async function networkFirstPage(request) {
   }
 }
 
+/**
+ * Map fonts and sprites: unversioned names, so the cached copy is served at once and refreshed
+ * in the background (a changed sprite shows on the next load, not never).
+ */
+async function staleWhileRevalidate(event) {
+  const { request } = event;
+  const hit = await caches.match(request);
+  const refresh = fetch(request)
+    .then(async (response) => {
+      if (response.ok) {
+        const cache = await caches.open(SHELL_CACHE);
+        await cache.put(request, response.clone());
+        await trim(cache);
+      }
+      return response;
+    })
+    .catch(() => undefined);
+  // the refresh outlives the response: keep the worker alive for it
+  event.waitUntil(refresh);
+  if (hit) return hit;
+  return (await refresh) ?? Response.error();
+}
+
 async function cacheFirst(request) {
   const hit = await caches.match(request);
   if (hit) return hit;
@@ -83,8 +106,30 @@ async function cacheFirst(request) {
  * Areas saved at different times can hold different versions of the archive (it is rebuilt
  * monthly). Byte ranges of two versions don't fit together, so offline reads stick to one:
  * the version of the first range served (the header), per archive, until we're online again.
+ * Kept in a cache, not in memory: browsers stop an idle service worker, and the page still
+ * holds the header of the version it started with.
  */
-const pinnedVersion = new Map();
+const STATE_CACHE = "owm-sw-state";
+const pinKey = (archive) => `/__owm/pin?archive=${encodeURIComponent(archive)}`;
+
+async function pinnedVersion(archive) {
+  const hit = await (await caches.open(STATE_CACHE)).match(pinKey(archive));
+  return hit ? hit.text() : undefined;
+}
+
+/** Archives known to have no pin: online tile reads then skip the cache work. */
+const unpinned = new Set();
+
+async function pinVersion(archive, version) {
+  unpinned.delete(archive);
+  await (await caches.open(STATE_CACHE)).put(pinKey(archive), new Response(version));
+}
+
+async function unpinVersion(archive) {
+  if (unpinned.has(archive)) return;
+  unpinned.add(archive);
+  await (await caches.open(STATE_CACHE)).delete(pinKey(archive));
+}
 
 async function savedRange(request, range) {
   const url = new URL(request.url);
@@ -92,13 +137,15 @@ async function savedRange(request, range) {
   const key = rangeKey(archive, range);
   const names = (await caches.keys()).filter((n) => n.startsWith("owm-area-"));
   let hit;
+  let pinned = await pinnedVersion(archive);
   for (const name of names) {
     const candidate = await (await caches.open(name)).match(key);
     if (!candidate) continue;
     const version = candidate.headers.get("etag") ?? "";
-    const pinned = pinnedVersion.get(archive);
-    if (pinned === undefined) pinnedVersion.set(archive, version);
-    else if (pinned !== version) continue;
+    if (pinned === undefined) {
+      pinned = version;
+      await pinVersion(archive, version);
+    } else if (pinned !== version) continue;
     hit = candidate;
     break;
   }
@@ -119,7 +166,7 @@ async function tileRange(request, range) {
   try {
     const response = await fetch(request);
     // online again: the next offline session may pick another saved version
-    pinnedVersion.delete(new URL(request.url).origin + new URL(request.url).pathname);
+    await unpinVersion(new URL(request.url).origin + new URL(request.url).pathname);
     return response;
   } catch (error) {
     const saved = await savedRange(request, range);
@@ -135,8 +182,10 @@ self.addEventListener("fetch", (event) => {
   if (url.origin !== self.location.origin) return;
   if (request.mode === "navigate") {
     event.respondWith(networkFirstPage(request));
-  } else if (url.pathname.startsWith("/assets/") || url.pathname.startsWith("/map-assets/")) {
+  } else if (url.pathname.startsWith("/assets/")) {
     event.respondWith(cacheFirst(request));
+  } else if (url.pathname.startsWith("/map-assets/")) {
+    event.respondWith(staleWhileRevalidate(event));
   } else if (url.pathname.endsWith(".pmtiles")) {
     const range = request.headers.get("range");
     if (range) event.respondWith(tileRange(request, range));

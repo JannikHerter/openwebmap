@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ChargingInfo, isChargingStation } from "../charging/ChargingInfo.tsx";
 import { formatTime } from "../lib/format.ts";
 import { t } from "../lib/i18n.ts";
@@ -65,6 +65,12 @@ export function PlaceCard({ place }: { place: Place }) {
   const [opening, setOpening] = useState<OpeningInfo | undefined>();
   const [copied, setCopied] = useState(false);
   const [lookupFailed, setLookupFailed] = useState(false);
+  const heading = useRef<HTMLHeadingElement>(null);
+  // a chosen search result leaves focus nowhere (the field closes): continue on the card
+  // biome-ignore lint/correctness/useExhaustiveDependencies: once per place
+  useEffect(() => {
+    if (document.activeElement === document.body) heading.current?.focus({ preventScroll: true });
+  }, [place.id]);
   const isSaved = saved.some((p) => p.id === place.id);
   const tags = place.tags ?? {};
   const website = tags.website ?? tags["contact:website"];
@@ -143,7 +149,9 @@ export function PlaceCard({ place }: { place: Place }) {
           <Icon name={place.isPin ? "pin" : categoryIcon(place.category)} size={22} />
         </div>
         <div>
-          <h2>{place.isPin ? t("droppedPin") : place.name}</h2>
+          <h2 ref={heading} tabIndex={-1}>
+            {place.isPin ? t("droppedPin") : place.name}
+          </h2>
           {subtitle ? <p className="muted">{subtitle}</p> : null}
           {place.isPin ? (
             <p className="muted">
