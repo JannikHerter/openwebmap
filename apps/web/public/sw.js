@@ -60,7 +60,9 @@ async function networkFirstPage(request) {
   const cache = await caches.open(SHELL_CACHE);
   try {
     const response = await fetch(request);
-    if (response.ok) await cache.put("/", response.clone());
+    // only the app's page is the app: not a JSON or GeoJSON file opened in a tab
+    const html = (response.headers.get("content-type") ?? "").startsWith("text/html");
+    if (response.ok && html) await cache.put("/", response.clone());
     return response;
   } catch {
     return (await cache.match("/")) ?? Response.error();
@@ -182,7 +184,7 @@ self.addEventListener("fetch", (event) => {
   if (request.method !== "GET") return;
   const url = new URL(request.url);
   if (url.origin !== self.location.origin) return;
-  if (request.mode === "navigate") {
+  if (request.mode === "navigate" && !/^\/(api|tiles|assets|map-assets)\//.test(url.pathname)) {
     event.respondWith(networkFirstPage(request));
   } else if (url.pathname.startsWith("/assets/")) {
     event.respondWith(cacheFirst(request));

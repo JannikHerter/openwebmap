@@ -145,7 +145,11 @@ export function mergeResults(
     .filter((p) => SETTLEMENT_KINDS.has(p.kind ?? "") && !exact.includes(p) && !lead.includes(p))
     .slice(0, 1);
   const isStreet = (p: Place) => p.category?.startsWith("highway=") ?? false;
-  const hasWord = (p: Place) => q.length >= 2 && wholeWord(normalize(p.name), q);
+  // every typed word as a whole word, in any order ("Munich airport" → "Munich
+  // International Airport")
+  const words = q.split(/\s+/).filter(Boolean);
+  const hasWord = (p: Place) =>
+    q.length >= 2 && words.every((w) => wholeWord(normalize(p.name), w));
   const wellKnown = (p: Place) => !!p.tags?.wikidata && !isStreet(p);
   const near = (p: Place) => !view || distanceM(p.lngLat, view.center) <= view.radiusKm * 1000;
   // stable: Photon's order within each group

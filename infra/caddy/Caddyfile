@@ -27,6 +27,7 @@
 			header Content-Type application/wasm*
 			header Content-Type image/svg+xml*
 			header Content-Type application/x-protobuf*
+			header Content-Type application/geo+json*
 		}
 	}
 

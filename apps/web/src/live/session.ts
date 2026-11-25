@@ -187,9 +187,28 @@ function run(stored: Stored, key: CryptoKey) {
   stopCurrent = () => finish(true);
 }
 
+/** Thrown when there is no position to share (not allowed, or no fix). */
+export class NoLocationError extends Error {
+  override name = "NoLocationError";
+}
+
+function firstFix(): Promise<void> {
+  return new Promise((resolve, reject) => {
+    if (!navigator.geolocation) return reject(new NoLocationError("no geolocation"));
+    navigator.geolocation.getCurrentPosition(
+      () => resolve(),
+      () => reject(new NoLocationError("no position")),
+      { enableHighAccuracy: true, timeout: 15_000, maximumAge: 30_000 },
+    );
+  });
+}
+
 export async function startLive(minutes: number): Promise<void> {
   stopLive();
   const mine = ++generation;
+  // a share with nothing to show helps no one: there must be a position first
+  await firstFix();
+  if (mine !== generation) return;
   const res = await fetch(API, {
     method: "POST",
     headers: { "content-type": "application/json" },

@@ -417,6 +417,12 @@ export function DirectionsPanel() {
     : { ...durations, ...(failed ? { [mode]: null } : {}) };
   const arrival = route ? new Date((route.departAt ?? Date.now()) + route.timeS * 1000) : undefined;
 
+  // the car tab says what drives: "Truck" with truck routing on
+  const modeLabel = (mode: TravelMode, label: (typeof MODES)[number]["label"]) => {
+    const vehicle = VEHICLES.find((v) => v.id === options.vehicle);
+    return mode === "auto" && vehicle && options.vehicle !== "car" ? t(vehicle.label) : t(label);
+  };
+
   return (
     <section className="directions" aria-label={t("directions")}>
       <div
@@ -447,10 +453,10 @@ export function DirectionsPanel() {
             aria-selected={mode === m.mode}
             className={mode === m.mode ? "mode active" : "mode"}
             onClick={() => dispatch({ type: "setMode", mode: m.mode })}
-            title={t(m.label)}
+            title={modeLabel(m.mode, m.label)}
           >
             <Icon name={m.icon} />
-            <span>{t(m.label)}</span>
+            <span>{modeLabel(m.mode, m.label)}</span>
             <span className="mode-time">
               {typeof modeTimes[m.mode] === "number"
                 ? formatDuration(modeTimes[m.mode] as number)
@@ -556,10 +562,18 @@ export function DirectionsPanel() {
         <LiveShare />
       </div>
 
-      {routeStatus === "loading" ? <p className="status">{t("routing")}</p> : null}
-      {routeStatus === "too-far" ? <p className="status error">{t("routeTooFar")}</p> : null}
+      {routeStatus === "loading" ? (
+        <p className="status" role="status">
+          {t("routing")}
+        </p>
+      ) : null}
+      {routeStatus === "too-far" ? (
+        <p className="status error" role="alert">
+          {t("routeTooFar")}
+        </p>
+      ) : null}
       {routeStatus === "no-route" ? (
-        <p className="status error">
+        <p className="status error" role="alert">
           {waypoints.some((w) => w && !inCountries(w.lngLat))
             ? t("outsideRegion")
             : mode === "transit" &&
@@ -569,7 +583,7 @@ export function DirectionsPanel() {
         </p>
       ) : null}
       {routeStatus === "error" ? (
-        <p className="status error">
+        <p className="status error" role="alert">
           {!navigator.onLine
             ? t("routeOffline")
             : mode === "transit"

@@ -114,6 +114,21 @@ export function createApp(
         return c.json({ error: "too many requests, try later" }, 429, { "retry-after": "10" });
       await next();
     };
+  // Writes only from our own pages: another site could otherwise make its visitors' browsers
+  // post notes or start shares (a text/plain POST needs no CORS preflight). Browsers say
+  // where a request comes from (Sec-Fetch-Site); JSON is required, which a plain form or
+  // no-cors fetch can't send.
+  for (const path of ["/v1/notes", "/v1/live", "/v1/live/*"])
+    app.use(path, async (c, next) => {
+      if (c.req.method === "GET" || c.req.method === "HEAD") return next();
+      const site = c.req.header("sec-fetch-site");
+      if (site && site !== "same-origin" && site !== "none")
+        return c.json({ error: "cross-site request" }, 403);
+      const type = c.req.header("content-type") ?? "";
+      if (c.req.method !== "DELETE" && !type.startsWith("application/json"))
+        return c.json({ error: "JSON expected" }, 415);
+      await next();
+    });
   // bodies are read before they're checked: cap them first (the gateway does too)
   for (const path of ["/v1/notes", "/v1/live", "/v1/live/*"])
     app.use(

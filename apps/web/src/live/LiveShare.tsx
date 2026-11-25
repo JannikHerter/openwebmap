@@ -7,7 +7,7 @@ import { useMap } from "../map/MapView.tsx";
 import { Icon } from "../ui/Icon.tsx";
 import { QrDialog } from "../ui/QrDialog.tsx";
 import { decryptPosition, importKey, type LivePosition } from "./crypto.ts";
-import { currentLive, startLive, stopLive, subscribeLive } from "./session.ts";
+import { currentLive, NoLocationError, startLive, stopLive, subscribeLive } from "./session.ts";
 
 const DURATIONS = [15, 60, 240];
 const POLL_MS = 10_000;
@@ -19,7 +19,7 @@ const POLL_MS = 10_000;
 export function LiveShare({ onlyActive = false }: { onlyActive?: boolean }) {
   const session = useSyncExternalStore(subscribeLive, currentLive);
   const [minutes, setMinutes] = useState(60);
-  const [error, setError] = useState(false);
+  const [error, setError] = useState<boolean | "location">(false);
   const [qr, setQr] = useState(false);
   const [copied, setCopied] = useState(false);
   const [starting, setStarting] = useState(false);
@@ -61,7 +61,9 @@ export function LiveShare({ onlyActive = false }: { onlyActive?: boolean }) {
               setError(false);
               setStarting(true);
               startLive(minutes)
-                .catch(() => setError(true))
+                .catch((err: unknown) =>
+                  setError(err instanceof NoLocationError ? "location" : true),
+                )
                 .finally(() => setStarting(false));
             }}
           >
@@ -69,7 +71,11 @@ export function LiveShare({ onlyActive = false }: { onlyActive?: boolean }) {
             <span>{t("liveStart")}</span>
           </button>
         </div>
-        {error ? <p className="status error">{t("liveFailed")}</p> : null}
+        {error ? (
+          <p className="status error" role="alert">
+            {error === "location" ? t("liveNoLocation") : t("liveFailed")}
+          </p>
+        ) : null}
       </details>
     );
   }

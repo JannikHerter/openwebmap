@@ -3,7 +3,7 @@ import { mkdirSync } from "node:fs";
 import { dirname } from "node:path";
 import { DatabaseSync, type StatementSync } from "node:sqlite";
 import type { Position } from "@openwebmap/shared";
-import { lineLengthM } from "./polyline.ts";
+import { hasGap, lineLengthM } from "./polyline.ts";
 import type { MatchOptions, MatchResult, ValhallaClient } from "./valhalla.ts";
 
 /** Bump when matching logic changes so cached results are recomputed. */
@@ -68,7 +68,9 @@ export class Matcher {
     if (row.result === null) {
       return Date.now() - row.created_at > FAILED_TTL_MS ? null : undefined;
     }
-    return JSON.parse(row.result) as MatchResult;
+    const result = JSON.parse(row.result) as MatchResult;
+    // cached before the gap check existed: treat as no match (no full re-match needed)
+    return hasGap(result.shape, req.coords) ? undefined : result;
   }
 
   async match(req: MatchRequest): Promise<MatchResult | undefined> {
@@ -116,6 +118,8 @@ export class Matcher {
   }
 
   private plausible(req: MatchRequest, result: MatchResult): boolean {
+    // pieces of a trace Valhalla couldn't follow, joined by a straight jump
+    if (hasGap(result.shape, req.coords)) return false;
     const expected = req.expectedLengthM ?? lineLengthM(req.coords);
     if (expected < 30) return result.lengthM > 0;
     const ratio = result.lengthM / expected;

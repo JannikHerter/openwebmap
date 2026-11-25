@@ -55,6 +55,30 @@ describe("Matcher", () => {
     expect((await matcher.match(curvy))?.lengthM).toBe(2900);
   });
 
+  it("rejects a match that jumps across somewhere the input doesn't go", async () => {
+    // input along the south bank; the match leaves it and jumps 2.5 km across the water
+    const bank: Position[] = [
+      [4.88, 52.37],
+      [4.9, 52.37],
+      [4.92, 52.37],
+    ];
+    answer = async () => ({
+      edges: [],
+      shape: [
+        [4.88, 52.37],
+        [4.9, 52.37],
+        [4.9, 52.3925],
+        [4.92, 52.3925],
+      ],
+      lengthM: 2900,
+    });
+    expect(await matcher.match({ coords: bank, expectedLengthM: 2700 })).toBeUndefined();
+    // a long straight stretch along the input is fine
+    answer = async () => ({ edges: [], shape: bank, lengthM: 2700 });
+    const straight = { coords: [bank[0], bank[2]] as Position[], expectedLengthM: 2700 };
+    expect(await matcher.match(straight)).toBeDefined();
+  });
+
   it("does not cache errors: Valhalla being down is retried next time", async () => {
     answer = async () => {
       throw new Error("ECONNREFUSED");

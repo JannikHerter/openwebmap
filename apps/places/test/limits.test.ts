@@ -62,3 +62,25 @@ describe("request bodies", () => {
     expect(res.status).toBe(413);
   });
 });
+
+describe("writes from other sites", () => {
+  const app = createApp({
+    userAgent: "test",
+    fetchJson: async () => ({}),
+    images: {} as never,
+  } as never);
+  it("refuses cross-site requests and non-JSON bodies", async () => {
+    const cross = await app.request("/v1/notes", {
+      method: "POST",
+      headers: { "content-type": "application/json", "sec-fetch-site": "cross-site" },
+      body: "{}",
+    });
+    expect(cross.status).toBe(403);
+    const plain = await app.request("/v1/live", {
+      method: "POST",
+      headers: { "content-type": "text/plain" },
+      body: '{"minutes":15}',
+    });
+    expect(plain.status).toBe(415);
+  });
+});

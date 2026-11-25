@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { DirectionsPanel } from "./directions/DirectionsPanel.tsx";
 import { RouteController } from "./directions/RouteController.tsx";
 import { RouteLayer } from "./directions/RouteLayer.tsx";
+import { distanceM, type LngLat } from "./lib/geo.ts";
 import { t } from "./lib/i18n.ts";
 import { useStored } from "./lib/storage.ts";
 import {
@@ -46,6 +47,7 @@ function UrlSync() {
   const state = useAppState();
   const dispatch = useDispatch();
   const lastPage = useRef<string | undefined>(undefined);
+  const lastPlace = useRef<LngLat | undefined>(undefined);
 
   // a title per page, so history entries and tabs say what they are
   const title =
@@ -65,12 +67,21 @@ function UrlSync() {
     const url = urlFromState(state);
     const page = pageKey(state);
     const entry = { owm: snapshotOf(state) };
-    if (lastPage.current !== undefined && lastPage.current !== page) {
+    // A map POI opens at once under a provisional id and is replaced by its search entry
+    // (OSM id, address, hours) a moment later: the same place, so the same history entry.
+    const sameSpot =
+      lastPage.current?.startsWith("place:poi:") &&
+      page.startsWith("place:") &&
+      state.place !== undefined &&
+      lastPlace.current !== undefined &&
+      distanceM(lastPlace.current, state.place.lngLat) < 60;
+    if (lastPage.current !== undefined && lastPage.current !== page && !sameSpot) {
       window.history.pushState(entry, "", url);
     } else {
       window.history.replaceState(entry, "", url);
     }
     lastPage.current = page;
+    lastPlace.current = state.place?.lngLat;
   }, [state]);
   // after the history entry is made, so the title goes to the new entry, not the old one
   useEffect(() => {
