@@ -52,11 +52,47 @@ overall
   correctness under races (what a watched live share reveals, late answers merged into the
   wrong trip), which the Opus rounds hadn't found; the next Opus round went back to 7.5.
 
+## Second phase: open-data features and parallel reviews
+
+After the "doable now with open data" features (parking, EV stops, GIPOD, KNMI, Belgian air
+quality, writing reviews, the world overview, historic photos, lazy-loaded views), one Opus
+review, then rounds with three fresh reviewers at a time (GPT-6.2 Sol and Fable 5.2 up to
+three rounds each, Opus 5.5 up to six). Same rules: no reviewer saw earlier reviews or scores.
+
+| # | Stage | Reviewer | Commit | Overall | UI | UX | Features | Perf. | Code | Arch. | Main findings |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| 14 | After the open-data batch | Opus 5.5 | e88085c | 8 | 8.5 | 7.5 | 9 | 7.5 | 8.5 | 8.5 | Panoramax photos from unlisted hosts broken; traffic layer failed silently; opening hours 111 kB on first use; the globe a grey sphere; stale "free" charger badges |
+| 15 | Parallel round 1 | GPT-6.2 Sol | 9ef46dc | 8 | 8 | 7 | 8 | 7 | 8 | 8 | A late answer cleared the next live share; "avoided by routing" on unplaced closures; EV planner ignored plugs and occupancy; offline release mixed page and chunks; opening hours in the visitor's time zone |
+| 16 | Parallel round 1 | Fable 5.2 | 9ef46dc | 8 | 8 | 7.5 | 8 | 7.5 | 8.5 | 8.5 | A failed lazy chunk blanked the app; register chargers at town centres with personal names; KNMI 429s; flow lines across water; EV arrival without charging time |
+| 17 | Parallel round 1 | Opus 5.5 | 9ef46dc | 7.5 | 7.5 | 7 | 8.5 | 8 | 8 | 8.5 | Phone pin under the sheet; far exact matches above local ones; LEZ warnings on motorways; Belgian air credited to UBA; turn prompt without distance |
+| 18 | Parallel round 2 | GPT-6.2 Sol | 3bd6cd7 | 7 | 7 | 6 | 8 | 6 | 7 | 8 | A match during a graph rebuild cached old edge ids; an Autobahn outage dropped closures; navigation silent without GPS; globe still clamped; layer picker clipped at 320 px |
+| 19 | Parallel round 2 | Opus 5.5 | 3bd6cd7 | 8 | 8.5 | 7.5 | 8.5 | 7.5 | 8.5 | 8.5 | "Köln Hbf" / "Utrecht CS" didn't find the station; city label click dropped a pin; wheelchair alternatives with steps; ParkAPI sources without a licence |
+| 20 | Parallel round 2 | Fable 5.2 | 3bd6cd7 | 8 | 8.5 | 7.5 | 8.5 | 7 | 8.5 | 8.5 | Routes into time-restricted pedestrian zones failed; Belgian transit without notice; empty directions form blocked itself; Autobahn licence vs. the open-only claim (ADR 0010) |
+| 21 | Parallel round 3 | GPT-6.2 Sol | 14b90b9 | 7 | 8 | 7 | 8 | 7 | 8 | 8 | Long planned trips skipped closure checks; EV stop suggested again after a detour; parking "live" through an outage; licence filter accepted NC/ND |
+| 22 | Parallel round 3 | Fable 5.2 | 14b90b9 | 7.5 | 8.5 | 7 | 8.5 | 6.5 | 8.5 | 8 | Traffic limiter keyed on a header the gateway didn't set; 480 px Commons thumbnails don't exist; car parks matched to a neighbour's count; traffic shapes 0.6 MB per view |
+| 23 | Parallel round 3 | Opus 5.5 | 14b90b9 | 7.5 | 8 | 7.5 | 8.5 | 7 | 8 | 8 | The same thumbnail and limiter findings; current mode tab blank; street-photo layer silent with an unbounded queue |
+| 24 | Opus round 4 | Opus 5.5 | 18b973e | 8 | 8 | 7.5 | 8.5 | 7.5 | 8.5 | 9 | Utrecht CS, Luxembourg and Hamburg Hbf opened the station building (no departures); transit "no route" beyond a 15 min walk; ~50 charger requests per EV route |
+| 25 | Opus round 5 | Opus 5.5 | a7d2add | 8 | 8.5 | 7.5 | 9 | 6.5 | 8.5 | 8.5 | Traffic events 0.4–0.8 MB a minute at zoom 9–10; long routes didn't fit on phones; EV stop 8 km before arrival; route incident check ~1 MB; live viewer's URL followed the sharer |
+| 26 | Opus round 6 | Opus 5.5 | 66fad3d | 8 | 8.5 | 7.5 | 8.5 | 7 | 8.5 | 8.5 | A neighbour's review on the card; the UI waited for MapLibre; "Schiphol" missed the airport; a hung tile server left a grey map |
+
+- **Overall** stayed at 7–8 in every round; the goal of 9 was not reached. Each reviewer
+  found other things (Sol: races and failure modes; Fable: wrong data on screen; Opus:
+  ranking, matching and data volume), so fixing one round's findings didn't lift the next
+  reviewer's score much.
+- **Performance** moved most, both ways: down where a reviewer measured something new
+  (traffic events at mid zoom, 6.5) and back up after it was fixed. Since then: traffic
+  shapes as polylines (262 → 80 kB per view), brief events (794 → 115 kB, then 304s),
+  along-the-route lookups for incidents and chargers, and MapLibre loaded beside the app
+  instead of before it (with the library delayed 8 s, search usable after 0.1 s, not 8.4 s).
+  The last two were made after the final round and have not been reviewed.
+- **Features** reached 8.5–9: nearly everything the README and the feature-gap notes claim
+  works in the running stack.
+
 ## Still open after the last round
 
-- One large JavaScript chunk; lazy-loading navigation, transit, trip tools, live sharing and
-  the street viewer is the next performance step.
 - Routing, search and transit have no rate limit of their own without a CDN in front.
-- On phones the directions sheet stays small while a field is focused, so suggestions can
-  end up under the keyboard.
 - German long-distance trains are drawn as straight lines (no shapes in DELFI's feed).
+- The opening-hours parser is a 109 kB (gzip) chunk on first use.
+- Charging markers aren't coloured by availability; some prod-build e2e tests only run
+  against the dev build (they need `window.__owmMap`).
+- Mangrove reviews written by summariser bots aren't labelled.
