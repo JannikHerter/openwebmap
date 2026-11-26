@@ -187,7 +187,15 @@ test("navigation reroutes after leaving the route (?simulate=offroute)", async (
 
 test("clicking a POI on the map opens its details (opening hours, website)", async ({ page }) => {
   await page.goto("/#map=18/50.9411/6.9575"); // Köln, next to the cathedral
-  await page.waitForTimeout(3000);
+  // the dev build's map, drawn (the production build has none: skipped below)
+  await page
+    .waitForFunction(
+      () => (window as unknown as { __owmMap?: { loaded: () => boolean } }).__owmMap?.loaded(),
+      undefined,
+      { timeout: 20_000 },
+    )
+    .catch(() => {});
+  await page.waitForTimeout(500);
   // find a named POI that is rendered on screen (dev build exposes the map instance)
   const target = await page.evaluate(() => {
     const map = (window as unknown as { __owmMap?: import("maplibre-gl").Map }).__owmMap;
@@ -302,4 +310,14 @@ test("a failing basemap says so instead of a blank map", async ({ page }) => {
   await page.route("**/tiles/basemap.pmtiles", (route) => route.fulfill({ status: 503, body: "" }));
   await page.goto("/#map=12/50.94/6.96");
   await expect(page.getByRole("alert")).toContainText("The map can't be loaded right now");
+});
+
+test("a basemap that never answers says so after a while", async ({ page }) => {
+  test.setTimeout(60_000);
+  // the tile server hangs: no error event ever comes
+  await page.route("**/tiles/basemap.pmtiles", () => new Promise(() => {}));
+  await page.goto("/#map=12/50.94/6.96");
+  await expect(page.getByRole("alert")).toContainText("The map can't be loaded right now", {
+    timeout: 30_000,
+  });
 });

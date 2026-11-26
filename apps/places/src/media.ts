@@ -96,6 +96,16 @@ async function loadMedia(q: MediaQuery, deps: MediaDeps): Promise<PlaceMediaResp
 
   const wikidataId = /^Q\d+$/.test(q.wikidata ?? "") ? q.wikidata : undefined;
   const { lat, lon } = q;
+  const summaryOf = (a: { lang: string; title: string }) =>
+    attempt(() =>
+      fetchJson(
+        `https://${a.lang}.wikipedia.org/api/rest_v1/page/summary/${encodeURIComponent(a.title.replaceAll(" ", "_"))}`,
+      ),
+    );
+  // the article the OSM tags name: asked for right away, not after Wikidata (one round trip
+  // less on a cold cache); used if Wikidata doesn't name one in the user's language
+  const tagArticle = wikipedia;
+  const tagSummary = tagArticle ? summaryOf(tagArticle) : undefined;
   const [entity, panoramax] = await Promise.all([
     wikidataId
       ? attempt(() =>
@@ -148,13 +158,7 @@ async function loadMedia(q: MediaQuery, deps: MediaDeps): Promise<PlaceMediaResp
           ),
         )
       : undefined,
-    article
-      ? attempt(() =>
-          fetchJson(
-            `https://${article.lang}.wikipedia.org/api/rest_v1/page/summary/${encodeURIComponent(article.title.replaceAll(" ", "_"))}`,
-          ),
-        )
-      : undefined,
+    article ? (article === tagArticle && tagSummary ? tagSummary : summaryOf(article)) : undefined,
     guideArticle
       ? attempt(() =>
           fetchJson(

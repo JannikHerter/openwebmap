@@ -258,7 +258,7 @@ function Panel() {
 
   if (view === "directions") {
     return (
-      <aside className={`panel directions-panel${expanded ? "" : " collapsed"}`}>
+      <main className={`panel directions-panel${expanded ? "" : " collapsed"}`}>
         <header className="panel-header">
           <button
             type="button"
@@ -283,7 +283,7 @@ function Panel() {
             </Suspense>
           </ErrorBoundary>
         </div>
-      </aside>
+      </main>
     );
   }
 
@@ -303,9 +303,7 @@ function Panel() {
     );
 
   return (
-    <aside
-      className={`panel${view === "home" ? " home-panel" : ""}${expanded ? "" : " collapsed"}`}
-    >
+    <main className={`panel${view === "home" ? " home-panel" : ""}${expanded ? "" : " collapsed"}`}>
       <SearchBar />
       <SearchChips />
       <button
@@ -321,13 +319,24 @@ function Panel() {
           <Suspense fallback={null}>{body}</Suspense>
         </ErrorBoundary>
       </div>
-    </aside>
+    </main>
   );
 }
 
 export function App() {
   const { view, trafficVisible, measure, report, mode } = useAppState();
   const watchingLive = useViewingLive();
+  // A card or list closed (Escape, ×): focus would fall to the page; back to the search box,
+  // where the journey started. Not on touch screens: that would open the keyboard.
+  const previousView = useRef(view);
+  useEffect(() => {
+    const was = previousView.current;
+    previousView.current = view;
+    if (was === "home" || view !== "home") return;
+    if (document.activeElement && document.activeElement !== document.body) return;
+    if (!window.matchMedia("(pointer: fine)").matches) return;
+    document.querySelector<HTMLInputElement>(".search-bar input")?.focus({ preventScroll: true });
+  }, [view]);
   // by bike, on foot or by public transport road traffic is beside the point (and its green
   // blended into a bike isochrone)
   const unmotorised =

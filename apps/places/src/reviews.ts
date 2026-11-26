@@ -61,15 +61,21 @@ function subjectName(sub: string): string {
 }
 
 /**
- * One name contains the other ("Früh am Dom" / "Brauhaus Früh am Dom"). A subject without a
- * name can't be compared: its position decides.
+ * The review names this place: the same name, a shorter form of the place's own name (a
+ * review of "Früh am Dom" on "Brauhaus Früh am Dom"), or the name with one word in front,
+ * as people write a place's kind ("Brauhaus Früh am Dom" on "Früh am Dom"). Not a name with
+ * more around it: "Atomium Restaurant" and "Kiosk neben dem Kölner Dom" are something else
+ * at the same spot. A subject without a name can't be compared: its position decides.
  */
 export function sameName(subject: string, names: Array<string | undefined>): boolean {
   const a = fold(subject);
   if (!a) return true;
   return names.some((n) => {
     const b = fold(n ?? "");
-    return !!b && (a.includes(b) || b.includes(a));
+    if (!b) return false;
+    if (a === b || b.includes(a)) return true;
+    const before = a.endsWith(` ${b}`) ? a.slice(0, a.length - b.length).trim() : undefined;
+    return !!before && !before.includes(" ");
   });
 }
 

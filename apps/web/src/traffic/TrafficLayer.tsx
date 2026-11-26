@@ -4,11 +4,12 @@ import type {
   SourceId,
   TrafficEvent,
 } from "@openwebmap/shared";
+import type * as maplibregl from "maplibre-gl";
 import type { ExpressionSpecification, GeoJSONSource, MapLayerMouseEvent } from "maplibre-gl";
-import * as maplibregl from "maplibre-gl";
 import { useEffect, useRef, useState } from "react";
 import { formatAgo, formatDateTime } from "../lib/format.ts";
 import { t } from "../lib/i18n.ts";
+import { gl } from "../map/gl.ts";
 import { useMap } from "../map/MapView.tsx";
 import { LABELS_START_LAYER } from "../map/style.ts";
 import { fetchEvent, fetchEvents, fetchFlowShapes, fetchFlowSpeeds } from "./api.ts";
@@ -402,7 +403,7 @@ export function TrafficLayer({ visible }: { visible: boolean }) {
     map.on("moveend", schedule);
     refreshRef.current = () => void refresh(true);
 
-    const popup = new maplibregl.Popup({ closeButton: true, maxWidth: "320px" });
+    const popup = new gl.Popup({ closeButton: true, maxWidth: "320px" });
     // the layer has brief events (no texts): the popup loads the one clicked
     let popupRequest: AbortController | undefined;
     const onEventClick = (e: MapLayerMouseEvent) => {

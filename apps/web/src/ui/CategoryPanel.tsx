@@ -13,7 +13,7 @@ import { formatDistance, formatTime } from "../lib/format.ts";
 import { bboxOf, distanceM, type LngLat } from "../lib/geo.ts";
 import { t } from "../lib/i18n.ts";
 import { useMap } from "../map/MapView.tsx";
-import { assignSites, fetchParking, freeLabel } from "../parking/parking.ts";
+import { assignSites, fetchParking, freeLabel, sameCarPark } from "../parking/parking.ts";
 import { evaluateOpenStates, type OpenState } from "../place/openingHours.ts";
 import { cuisineLabel, kindLabel } from "../place/osmLabels.ts";
 import { nearbyPlaces, type Place, tidyName } from "../search/photon.ts";
@@ -301,7 +301,9 @@ export function CategoryPanel() {
         const chargingDef = defs.find((d) => d.id === "charging");
         if (chargingDef) {
           // stations of the live feeds (NL, LU) that the search index doesn't know
-          const dLat = RADIUS_KM / 111;
+          // a little more than the radius: the availability lookup for the list (its places'
+          // box, padded) then lies inside this answer and is served from it
+          const dLat = RADIUS_KM / 111 + 0.003;
           const dLon = dLat / Math.cos((center[1] * Math.PI) / 180);
           const feed = await fetchCharging(
             [center[0] - dLon, center[1] - dLat, center[0] + dLon, center[1] + dLat],
@@ -326,7 +328,9 @@ export function CategoryPanel() {
         const parkingDef = defs.find((d) => d.id === "parking");
         if (parkingDef) {
           // car parks with live counts that the search index doesn't have
-          const dLat = RADIUS_KM / 111;
+          // a little more than the radius: the availability lookup for the list (its places'
+          // box, padded) then lies inside this answer and is served from it
+          const dLat = RADIUS_KM / 111 + 0.003;
           const dLon = dLat / Math.cos((center[1] * Math.PI) / 180);
           const feed = await fetchParking(
             [center[0] - dLon, center[1] - dLat, center[0] + dLon, center[1] + dLat],
@@ -337,7 +341,15 @@ export function CategoryPanel() {
             const at: LngLat = [site.lngLat[0], site.lngLat[1]];
             const distance = distanceM(center, at);
             if (distance > RADIUS_KM * 1000) continue;
-            if (known.some((p) => distanceM(p.lngLat, at) < 120)) continue;
+            // the same car park as an OSM one: close by, or a bit further under its name
+            // ("Schwabentor" and the feed's "Schwabentor (P16)")
+            if (
+              known.some((p) => {
+                const d = distanceM(p.lngLat, at);
+                return d < 120 || (d < 300 && sameCarPark(p.name, site.name));
+              })
+            )
+              continue;
             list.push({
               id: site.id,
               name: tidyName(site.name),

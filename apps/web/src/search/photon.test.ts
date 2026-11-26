@@ -308,4 +308,24 @@ describe("station names", () => {
     );
     expect(ids.slice(0, 3)).toEqual(["N2", "N3", "N1"]);
   });
+
+  it("'Schiphol' is the airport; 'Frankfurt' the city, then its airport", () => {
+    const amsterdam = { center: [4.9, 52.37] as [number, number], radiusKm: 10 };
+    const hamlet = { ...at("R1", "Schiphol", [4.76, 52.31]), kind: "district" };
+    const station = at("N2", "Schiphol Airport", [4.761, 52.309], {
+      category: "railway=station",
+    });
+    const airport = at("W3", "Amsterdam Airport Schiphol", [4.76, 52.31], {
+      category: "aeroway=aerodrome",
+      tags: { wikidata: "Q9694" },
+    });
+    const ids = mergeResults([station], [hamlet], "Schiphol", 8, amsterdam, [], [airport]).map(
+      (p) => p.id,
+    );
+    expect(ids[0]).toBe("W3");
+    const city = { ...at("R4", "Frankfurt am Main", [8.68, 50.11]), kind: "city" };
+    const fra = at("W5", "Frankfurt Airport", [8.57, 50.04], { category: "aeroway=aerodrome" });
+    const frankfurt = mergeResults([], [city], "Frankfurt", 8, amsterdam, [], [fra]);
+    expect(frankfurt.map((p) => p.id).slice(0, 2)).toEqual(["R4", "W5"]);
+  });
 });

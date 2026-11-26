@@ -79,7 +79,9 @@ export default defineConfig({
         // releases, and they download in parallel with the app's code.
         codeSplitting: {
           groups: [
-            { name: "maplibre", test: /node_modules[\\/].*maplibre-gl/ },
+            // its JavaScript only: with its CSS in the group, the stylesheet import made the
+            // app's first chunk depend on the library's (loaded later, see src/map/gl.ts)
+            { name: "maplibre", test: /node_modules[\\/].*maplibre-gl[\\/].*\.m?js$/ },
             { name: "react", test: /node_modules[\\/].*[\\/](react|react-dom|scheduler)[\\/]/ },
           ],
         },

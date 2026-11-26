@@ -52,12 +52,23 @@ interface PhotonResponse {
 
 const OSM_TYPES = { N: "node", W: "way", R: "relation" } as const;
 
+/** "Germany" / "Deutschland" / "Duitsland" from the code, whatever language Photon answered in. */
+const countryNames = (() => {
+  try {
+    return new Intl.DisplayNames([language], { type: "region" });
+  } catch {
+    return undefined;
+  }
+})();
+
 export function formatAddress(p: PhotonProperties, includeName = false): string {
   const street = [p.street, p.housenumber].filter(Boolean).join(" ");
   const city = [p.postcode, p.city ?? p.locality ?? p.district].filter(Boolean).join(" ");
   const parts = [includeName ? p.name : undefined, street, city];
   if (!p.city && !p.street) parts.push(p.county, p.state);
-  parts.push(p.country);
+  // the own-language query answers "Deutschland" in an English UI
+  const code = p.countrycode?.toUpperCase();
+  parts.push((code && countryNames?.of(code)) || p.country);
   return [...new Set(parts.filter((x): x is string => !!x && x !== p.name))].join(", ");
 }
 
@@ -176,6 +187,11 @@ export function mergeResults(
    * cathedral even where the UI calls it "Cologne Cathedral" or "Dom van Keulen".
    */
   native: Place[] = [],
+  /**
+   * An airport for the query (a query filtered to aerodromes): "Schiphol" means Amsterdam
+   * Airport Schiphol, which Photon ranks below the hamlet, station and tunnels of that name.
+   */
+  airports: Place[] = [],
 ): Place[] {
   const q = normalize(query.trim());
   const lead = global[0] && MAJOR_KINDS.has(global[0].kind ?? "") ? [global[0]] : [];
@@ -248,7 +264,9 @@ export function mergeResults(
   // and long streets as several ways ("Amsterdamer Straße, 13347 Berlin" twice)
   const seen = new Set<string>();
   const out: Place[] = [];
-  for (const p of [...lead, ...exact, ...local, ...others].map(asStation)) {
+  // after a city of that name ("Frankfurt" is the city, then its airport), before the rest
+  const airport = airports.filter((p) => hasWord(p)).slice(0, 1);
+  for (const p of [...lead, ...exact, ...airport, ...local, ...others].map(asStation)) {
     const looks = `${normalize(p.name)}|${p.address ?? ""}`;
     if (seen.has(p.id) || seen.has(looks)) continue;
     seen.add(p.id);
@@ -372,7 +390,7 @@ export async function searchPlaces(
   // until then (typing on a phone makes a round per key)
   const wide = query.trim().length >= 3;
   const none = Promise.resolve([] as Place[]);
-  const [near, global, native] = await Promise.all([
+  const [near, global, native, airports] = await Promise.all([
     photonSearch(biased, opts.signal),
     wide ? bestEffort(new URLSearchParams({ ...base, limit: "5" })) : none,
     // biased like the local query: far landmarks still come first by their exact name
@@ -380,10 +398,14 @@ export async function searchPlaces(
     wide
       ? bestEffort(new URLSearchParams({ ...Object.fromEntries(biased), lang: "default" }))
       : none,
+    // a word of an airport's name: one small filtered lookup (fast: few aerodromes)
+    query.trim().length >= 5
+      ? bestEffort(new URLSearchParams({ ...base, limit: "1", osm_tag: "aeroway:aerodrome" }))
+      : none,
   ]);
   // about half the width of the view: what the user is looking at
   const radiusKm = Math.max(10, 40_000 / 2 ** (opts.zoom ?? 12));
-  return mergeResults(near, global, q, limit, { center: opts.near, radiusKm }, native);
+  return mergeResults(near, global, q, limit, { center: opts.near, radiusKm }, native, airports);
 }
 
 export async function reverseGeocode(

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { assignSites, freeLabel } from "./parking.ts";
+import { assignSites, freeLabel, sameCarPark } from "./parking.ts";
 
 const site = (id: string, lngLat: [number, number], free?: number) => ({
   id,
@@ -43,5 +43,15 @@ describe("assignSites", () => {
     const out = assignSites(parks, sites);
     expect(out.get("osm2")?.free).toBe(279);
     expect(out.get("osm3")?.free).toBe(285);
+  });
+});
+
+describe("sameCarPark", () => {
+  it("matches names with and without the P-number, and equal P-numbers", () => {
+    expect(sameCarPark("Schwabentor", "Schwabentor (P16)")).toBe(true);
+    expect(sameCarPark("Bahnhofsgarage", "Bahnhofsgarage (P1)")).toBe(true);
+    expect(sameCarPark("Parkhaus P5", "Konzerthaus P 5")).toBe(true);
+    expect(sameCarPark("Parkhaus P5", "Parkhaus P6")).toBe(false);
+    expect(sameCarPark("Rotteckring", "Schwabentor")).toBe(false);
   });
 });

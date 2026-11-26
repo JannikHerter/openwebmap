@@ -1,8 +1,9 @@
-import * as maplibregl from "maplibre-gl";
+import type * as maplibregl from "maplibre-gl";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { formatAgo, formatTime } from "../lib/format.ts";
 import { withTimeout } from "../lib/http.ts";
 import { t } from "../lib/i18n.ts";
+import { gl } from "../map/gl.ts";
 import { useMap } from "../map/MapView.tsx";
 import { Icon } from "../ui/Icon.tsx";
 import { QrDialog } from "../ui/QrDialog.tsx";
@@ -239,7 +240,7 @@ export function LiveViewer() {
       const el = document.createElement("div");
       el.className = "live-marker";
       el.setAttribute("aria-label", t("liveLocation"));
-      marker.current = new maplibregl.Marker({ element: el })
+      marker.current = new gl.Marker({ element: el })
         .setLngLat([position.lon, position.lat])
         .addTo(map);
     } else marker.current.setLngLat([position.lon, position.lat]);

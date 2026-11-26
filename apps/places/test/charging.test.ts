@@ -184,3 +184,13 @@ describe("dutchAddress", () => {
     expect(dutchAddress("2e Hugo de Grootstraat")).toBe("2e Hugo de Grootstraat");
   });
 });
+
+describe("looksLikeId", () => {
+  it("tells operator ids from names", async () => {
+    const { looksLikeId } = await import("../src/charging/parse.ts");
+    for (const id of ["REG-079", "McD_1835_1A", "CC_95_0002", "12345", "DE123"])
+      expect(looksLikeId(id), id).toBe(true);
+    for (const name of ["A1 Raststätte Lichtendorf", "E.ON", "Ladepark Kreuz Hilden", "IONITY"])
+      expect(looksLikeId(name), name).toBe(false);
+  });
+});

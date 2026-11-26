@@ -244,7 +244,8 @@ export function parseBnetza(text: string): ChargeLocation[] {
     const person = !!operator && looksLikePerson(operator);
     if (operator && !person) loc.operator = operator;
     const name = (row[17] || row[2])?.replace(/\s+/g, " ").trim();
-    if (name && name !== operator && !(person && looksLikePerson(name))) loc.name = name;
+    if (name && name !== operator && !(person && looksLikePerson(name)) && !looksLikeId(name))
+      loc.name = name;
     const address = [street, place].filter(Boolean).join(", ");
     if (address) loc.address = address;
     const postcode = row[11]?.trim();
@@ -323,6 +324,15 @@ const ORGANISATION =
   /\b(gmbh|mbh|ag|kg|ohg|se|ug|gbr|e\.?\s?v|eg|ltd|b\.?v|inc|co|stadt|gemeinde|kreis|amt|verband|werke?|energie|strom|netz|service|tankstelle|hotel|pension|gasthof|autohaus|gruppe|group|holding|genossenschaft|stiftung|kirche|klinik|schule|bank|sparkasse|markt|zentrum|center)\b|&|\d/i;
 
 /** "Thomas Decker", "Anna-Lena von Berg": two to four name words and nothing else. */
+/**
+ * An operator's internal id instead of a name ("REG-079", "McD_1835_1A", "CC_95_0002"):
+ * shown as the operator's name instead. Pure, unit-tested.
+ */
+export function looksLikeId(text: string): boolean {
+  if (/\s/.test(text) || !/\d/.test(text)) return false;
+  return /[_-]/.test(text) || /^[A-Za-z]{0,5}\d/.test(text);
+}
+
 export function looksLikePerson(text: string): boolean {
   const t = text.trim();
   if (ORGANISATION.test(t)) return false;

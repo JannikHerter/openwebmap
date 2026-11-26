@@ -1,9 +1,7 @@
+import type * as maplibregl from "maplibre-gl";
 import type { Map as MapLibreMap, StyleSpecification } from "maplibre-gl";
-import * as maplibregl from "maplibre-gl";
+import { gl, glLoaded, loadGl } from "./gl.ts";
 import "maplibre-gl/dist/maplibre-gl.css";
-// MapLibre 6 loads its web worker from a separate file; let Vite emit it and tell MapLibre
-// where it is (its own URL detection breaks with bundling).
-import workerUrl from "maplibre-gl/dist/maplibre-gl-worker.mjs?url";
 import { createContext, type ReactNode, useContext, useEffect, useRef, useState } from "react";
 import { CAMERA_BOUNDS, PHONE_CAMERA_BOUNDS } from "../config.ts";
 import { t } from "../lib/i18n.ts";
@@ -21,6 +19,9 @@ import {
   carryOverOverlays,
   type StyleOptions,
 } from "./style.ts";
+
+// start downloading MapLibre right away, in parallel with the app's first render
+void loadGl().catch(() => {});
 
 /** Where the camera may go (see CAMERA_BOUNDS): wider on phones, for the bottom sheet. */
 const cameraBounds = () => (isMobile() ? PHONE_CAMERA_BOUNDS : CAMERA_BOUNDS);
@@ -222,7 +223,7 @@ const SIMILAR_ICONS: Record<string, string> = { townhall: "building" };
 
 function reserveConnections() {
   const [nav] = performance.getEntriesByType("navigation") as PerformanceNavigationTiming[];
-  if (nav?.nextHopProtocol === "http/1.1") maplibregl.setMaxParallelImageRequests(4);
+  if (nav?.nextHopProtocol === "http/1.1") gl.setMaxParallelImageRequests(4);
 }
 
 /**
@@ -251,21 +252,36 @@ export function MapView({ children }: { children?: ReactNode }) {
   /** The basemap has drawn: until then (and after a second) say that it's coming. */
   const [tilesLoaded, setTilesLoaded] = useState(false);
   const [slow, setSlow] = useState(false);
+  /** Some basemap tiles have drawn (a ref: the timer below reads it). */
+  const drawn = useRef(false);
   useEffect(() => {
     const timer = setTimeout(() => setSlow(true), 1500);
-    // a hint, not a state to get stuck in
-    const done = setTimeout(() => setTilesLoaded(true), 20_000);
+    // a hint, not a state to get stuck in: after 20 s without any basemap (a tile server
+    // that doesn't answer at all) say it can't be loaded, as for an error; a late tile clears it
+    const done = setTimeout(() => {
+      if (drawn.current) setTilesLoaded(true);
+      else setTilesFailed(true);
+    }, 20_000);
     return () => {
       clearTimeout(timer);
       clearTimeout(done);
     };
   }, []);
 
+  // MapLibre comes as its own download (see gl.ts): the map is made once it's there
+  const [glReady, setGlReady] = useState(glLoaded);
   useEffect(() => {
-    if (!container.current) return;
+    if (glReady) return;
+    loadGl().then(
+      () => setGlReady(true),
+      () => setFailed(true),
+    );
+  }, [glReady]);
+
+  useEffect(() => {
+    if (!glReady || !container.current) return;
     if (!protocolRegistered) {
-      maplibregl.setWorkerUrl(workerUrl);
-      maplibregl.addProtocol("pmtiles", pmtilesProtocol.tile);
+      gl.addProtocol("pmtiles", pmtilesProtocol.tile);
       reserveConnections();
       protocolRegistered = true;
     }
@@ -279,7 +295,7 @@ export function MapView({ children }: { children?: ReactNode }) {
       : undefined;
     let instance: MapLibreMap;
     try {
-      instance = new maplibregl.Map({
+      instance = new gl.Map({
         container: container.current,
         style: buildStyle(initialStyleOptions()),
         ...INITIAL_VIEW,
@@ -314,14 +330,18 @@ export function MapView({ children }: { children?: ReactNode }) {
     };
     const onData = (e: maplibregl.MapSourceDataEvent) => {
       if (e.sourceId === BASEMAP_SOURCE && e.isSourceLoaded) {
+        drawn.current = true;
         setTilesFailed(false);
         setTilesLoaded(true);
       }
     };
     instance.on("error", onError);
     instance.on("sourcedata", onData);
-    instance.once("idle", () => setTilesLoaded(true));
-    instance.addControl(new maplibregl.ScaleControl({ unit: "metric" }), "bottom-left");
+    instance.once("idle", () => {
+      drawn.current = true;
+      setTilesLoaded(true);
+    });
+    instance.addControl(new gl.ScaleControl({ unit: "metric" }), "bottom-left");
     // not "load": that waits for every tile in view, and one slow aerial photo publisher
     // would keep the layer picker, traffic and routes off the map until it answers
     instance.once("style.load", () => setMap(instance));
@@ -351,7 +371,7 @@ export function MapView({ children }: { children?: ReactNode }) {
       instance.remove();
       setMap(null);
     };
-  }, []);
+  }, [glReady]);
 
   return (
     <MapContext.Provider value={map}>

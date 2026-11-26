@@ -1,4 +1,4 @@
-import * as maplibregl from "maplibre-gl";
+import { gl } from "./gl.ts";
 import { pmtilesArchive } from "./pmtiles.ts";
 
 /**
@@ -46,7 +46,7 @@ async function setup(): Promise<string> {
       return { data: new Blob([tile.data], { type: "image/webp" }) };
     },
   });
-  source.setupMaplibre(maplibregl);
+  source.setupMaplibre(gl);
   return source.contourProtocolUrl({
     thresholds: THRESHOLDS,
     elevationKey: "ele",

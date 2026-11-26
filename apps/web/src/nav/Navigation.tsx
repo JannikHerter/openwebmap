@@ -1,4 +1,4 @@
-import * as maplibregl from "maplibre-gl";
+import type * as maplibregl from "maplibre-gl";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { isArrival, maneuverIcon } from "../directions/maneuvers.ts";
 import {
@@ -12,6 +12,7 @@ import { formatDistance, formatDuration, formatTime } from "../lib/format.ts";
 import { bearingDeg, cumulative, distanceM, type LngLat, pointAlong } from "../lib/geo.ts";
 import { language, locale, t } from "../lib/i18n.ts";
 import { writeStored } from "../lib/storage.ts";
+import { gl } from "../map/gl.ts";
 import { useMap } from "../map/MapView.tsx";
 import { BASEMAP_SOURCE } from "../map/style.ts";
 import type { Place } from "../search/photon.ts";
@@ -352,7 +353,7 @@ export function Navigation() {
     if (!marker.current) {
       const el = document.createElement("div");
       el.className = "marker nav-position";
-      marker.current = new maplibregl.Marker({ element: el, rotationAlignment: "map" })
+      marker.current = new gl.Marker({ element: el, rotationAlignment: "map" })
         .setLngLat(position)
         .addTo(map);
     }

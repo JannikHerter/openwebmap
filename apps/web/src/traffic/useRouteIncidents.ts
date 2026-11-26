@@ -47,6 +47,15 @@ export interface RouteIncidents {
 
 const NONE: RouteIncidents = { onRoute: [], avoided: [], planned: [] };
 
+/** The route without live traffic, when it differs (often it is the same route). */
+function otherBaseline(route: Route): LngLat[] | undefined {
+  const a = route.shape;
+  const b = route.baselineShape;
+  if (!b) return undefined;
+  const same = a.length === b.length && a.every((p, i) => p[0] === b[i]?.[0] && p[1] === b[i]?.[1]);
+  return same ? undefined : b;
+}
+
 /** Active traffic events along the given route, and the closures it avoids. */
 export function useRouteIncidents(route: Route | undefined): RouteIncidents {
   const [result, setResult] = useState<RouteIncidents>(NONE);
@@ -63,8 +72,8 @@ export function useRouteIncidents(route: Route | undefined): RouteIncidents {
       at !== undefined
         ? fetchPlannedAlong(route.shape, at, signal)
         : Promise.all(
-            [route.shape, ...(route.baselineShape ? [route.baselineShape] : [])].map((shape) =>
-              fetchEventsAlong(shape, { signal, activeOnly: true }),
+            [route.shape, ...(otherBaseline(route) ? [otherBaseline(route) as LngLat[]] : [])].map(
+              (shape) => fetchEventsAlong(shape, { signal, activeOnly: true }),
             ),
           ).then((parts) => {
             const seen = new Set<string>();

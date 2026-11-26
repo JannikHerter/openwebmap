@@ -1,10 +1,10 @@
 import type { MapMouseEvent, MapTouchEvent } from "maplibre-gl";
-import * as maplibregl from "maplibre-gl";
 import { useEffect, useRef } from "react";
 import { distanceM, type LngLat } from "../lib/geo.ts";
 import { t } from "../lib/i18n.ts";
 import { type Place, reverseGeocode, searchPlaces, tidyName } from "../search/photon.ts";
 import { type Action, useAppState, useDispatch } from "../state.tsx";
+import { gl } from "./gl.ts";
 import { useMap } from "./MapView.tsx";
 
 /** A place for a raw coordinate, named after the nearest address if one is found. */
@@ -67,7 +67,7 @@ export function MapInteractions() {
 
   useEffect(() => {
     if (!map) return;
-    const menu = new maplibregl.Popup({ closeButton: false, className: "context-menu", offset: 4 });
+    const menu = new gl.Popup({ closeButton: false, className: "context-menu", offset: 4 });
 
     const openMenu = (lngLat: LngLat) => {
       const root = document.createElement("div");

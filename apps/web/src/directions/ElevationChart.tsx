@@ -1,8 +1,9 @@
-import * as maplibregl from "maplibre-gl";
+import type * as maplibregl from "maplibre-gl";
 import { type PointerEvent, useEffect, useMemo, useRef, useState } from "react";
 import { formatDistance } from "../lib/format.ts";
 import { cumulative, pointAlong } from "../lib/geo.ts";
 import { t } from "../lib/i18n.ts";
+import { gl } from "../map/gl.ts";
 import { useMap } from "../map/MapView.tsx";
 import type { Route } from "./valhalla.ts";
 
@@ -58,7 +59,7 @@ export function ElevationChart({ route }: { route: Route }) {
     if (!marker.current) {
       const el = document.createElement("div");
       el.className = "marker elevation-marker";
-      marker.current = new maplibregl.Marker({ element: el }).setLngLat(point).addTo(map);
+      marker.current = new gl.Marker({ element: el }).setLngLat(point).addTo(map);
     } else marker.current.setLngLat(point);
   }, [map, hover, profile, route, cum, geometry]);
   useEffect(

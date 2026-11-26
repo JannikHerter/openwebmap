@@ -6,14 +6,56 @@ export async function fetchParking(
   [w, s, e, n]: [number, number, number, number],
   signal?: AbortSignal,
 ): Promise<ParkingResponse> {
+  // the list's area answers the availability of its car parks and a card opened from it
+  const now = Date.now();
+  const hit = recent.find(
+    (r) =>
+      now - r.at < REUSE_MS && r.box[0] <= w && r.box[1] <= s && r.box[2] >= e && r.box[3] >= n,
+  );
+  if (hit) {
+    const res = await hit.res;
+    const sites = res.sites.filter(
+      ({ lngLat: [lon, lat] }) => lon >= w && lon <= e && lat >= s && lat <= n,
+    );
+    return { ...res, sites };
+  }
   const bbox = [w, s, e, n].map((v) => v.toFixed(5)).join(",");
-  const res = await fetch(`/api/places/v1/parking?bbox=${bbox}`, { signal: withTimeout(signal) });
-  if (!res.ok) return { sites: [] };
-  return (await res.json()) as ParkingResponse;
+  const request = fetch(`/api/places/v1/parking?bbox=${bbox}`, {
+    signal: withTimeout(signal),
+  }).then(async (res) => (res.ok ? ((await res.json()) as ParkingResponse) : undefined));
+  const entry = { box: [w, s, e, n] as const, at: now, res: request as Promise<ParkingResponse> };
+  const answer = await request;
+  if (!answer) return { sites: [] };
+  recent.unshift(entry);
+  recent.length = Math.min(recent.length, 4);
+  return answer;
 }
+
+/** Answers of the last minute (counts change every few minutes). */
+const REUSE_MS = 60_000;
+const recent: Array<{
+  box: readonly [number, number, number, number];
+  at: number;
+  res: Promise<ParkingResponse>;
+}> = [];
 
 /** "P2" in "Hoog Catharijne P2", "Parkhaus P 5": the number operators sign car parks by. */
 const pNumber = (name: string | undefined) => /\bP\s?(\d{1,2})\b/i.exec(name ?? "")?.[1];
+
+/** "Schwabentor" and "Schwabentor (P16)", or two names with the same P-number. */
+export function sameCarPark(a: string | undefined, b: string | undefined): boolean {
+  const pa = pNumber(a);
+  const pb = pNumber(b);
+  if (pa && pb) return pa === pb;
+  const bare = (s: string | undefined) =>
+    (s ?? "")
+      .replace(/\(?\bP\s?\d{1,2}\b\)?/gi, "")
+      .toLowerCase()
+      .replace(/[^\p{L}\p{N}]+/gu, " ")
+      .trim();
+  const x = bare(a);
+  return x.length >= 3 && x === bare(b);
+}
 
 /**
  * Feed sites for a list of OSM car parks, each site to at most one car park, within `maxM`

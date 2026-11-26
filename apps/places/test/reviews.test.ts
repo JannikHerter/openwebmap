@@ -34,6 +34,26 @@ describe("selectReviews", () => {
     expect(r.average).toBe(80);
   });
 
+  it("leaves out reviews of something else at the same spot", () => {
+    const at = "geo:50.894921,4.341377";
+    const r = selectReviews(
+      {
+        reviews: [
+          review(`${at}?q=Atomium&u=30`),
+          review(`${at}?q=Atomium%20Restaurant&u=30`, { opinion: "The restaurant" }),
+        ],
+      },
+      { name: "Atomium", lat: 50.894921, lon: 4.341377 },
+    );
+    expect(r.reviews.map((x) => x.opinion)).toEqual(["Good"]);
+    // a shorter form of the place's own name is still this place
+    const short = selectReviews(
+      { reviews: [review("geo:50.9414,6.9584?q=Fr%C3%BCh%20am%20Dom&u=30")] },
+      { name: "Brauhaus Früh am Dom", lat: 50.9413, lon: 6.9583 },
+    );
+    expect(short.count).toBe(1);
+  });
+
   it("cleans texts and clamps ratings", () => {
     const r = selectReviews(
       {

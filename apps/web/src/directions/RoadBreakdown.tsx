@@ -26,7 +26,15 @@ const LABELS: Record<string, MessageKey> = {
  * "unknown" neutral) and a legend with name, share and distance — the legend carries the
  * values, so colour is never the only cue.
  */
-function SegmentedBar({ title, parts }: { title: string; parts: Breakdown }) {
+function SegmentedBar({
+  title,
+  parts,
+  labels = LABELS,
+}: {
+  title: string;
+  parts: Breakdown;
+  labels?: Record<string, MessageKey>;
+}) {
   const total = parts.reduce((sum, p) => sum + p.meters, 0);
   if (total <= 0) return null;
   const shown = parts.filter((p) => p.meters / total >= 0.005);
@@ -41,7 +49,7 @@ function SegmentedBar({ title, parts }: { title: string; parts: Breakdown }) {
               key={p.key}
               className={`series-${slot(p.key, i)}`}
               style={{ flexGrow: p.meters }}
-              title={`${t(LABELS[p.key] ?? "surfaceUnknown")}: ${Math.round((p.meters / total) * 100)} %`}
+              title={`${t(labels[p.key] ?? "surfaceUnknown")}: ${Math.round((p.meters / total) * 100)} %`}
             />
           ) : null,
         )}
@@ -50,7 +58,7 @@ function SegmentedBar({ title, parts }: { title: string; parts: Breakdown }) {
         {shown.map((p) => (
           <li key={p.key}>
             <span className={`swatch series-${slot(p.key, parts.indexOf(p))}`} aria-hidden="true" />
-            {t(LABELS[p.key] ?? "surfaceUnknown")}{" "}
+            {t(labels[p.key] ?? "surfaceUnknown")}{" "}
             <span className="muted">
               {Math.round((p.meters / total) * 100)} % · {formatDistance(p.meters)}
             </span>
@@ -85,7 +93,12 @@ export function RoadBreakdownChart({ route }: { route: Route }) {
             : t("trafficLights", { n: data.signals.length })}
         </p>
       ) : null}
-      <SegmentedBar title={t("roadTypes")} parts={data.roads} />
+      <SegmentedBar
+        title={t("roadTypes")}
+        parts={data.roads}
+        // on foot the "cycleway" class is mostly footways
+        labels={route.costing === "pedestrian" ? { ...LABELS, cycleway: "roadFootway" } : LABELS}
+      />
       {!motorised ? <SegmentedBar title={t("surface")} parts={data.surface} /> : null}
     </div>
   );

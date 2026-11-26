@@ -111,7 +111,19 @@ export function LineChip({
 
 /** Compact leg summary for the list: 🚶 4 › RE 1 › S 6 › 🚶 7. */
 function LegChips({ itinerary }: { itinerary: TransitItinerary }) {
-  const legs = itinerary.legs.filter((l) => l.kind !== "walk" || l.durationS >= 120);
+  // short walks left out; a train that changes its number on the way (interlined, "S 41 ›
+  // S 41") shown once: it is one ride for the passenger
+  const legs = itinerary.legs
+    .filter((l) => l.kind !== "walk" || l.durationS >= 120)
+    .filter(
+      (l, i, all) =>
+        !(
+          l.kind === "transit" &&
+          all[i - 1]?.kind === "transit" &&
+          all[i - 1]?.line === l.line &&
+          all[i - 1]?.end === l.start
+        ),
+    );
   // read out as words ("walk 4 min, line RE 1, line S 6"), not as the chips' bare numbers
   const spoken = legs
     .map((l) => {
@@ -219,6 +231,8 @@ function StopRow({
       <span className="leg-stop-dot" style={color ? { borderColor: color } : undefined} />
       <span className="leg-stop-name">
         {stop.name}
+        {/* read as "Düsseldorf Hbf, platform 17", not "Düsseldorf HbfGl. 17" */}
+        {stop.track ? <span className="visually-hidden">, </span> : null}
         {stop.track ? (
           <span className={`track${stop.trackChanged ? " changed" : ""}`}>
             {trackLabel(stop.track, vehicle)}

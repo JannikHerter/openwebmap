@@ -1,8 +1,9 @@
-import * as maplibregl from "maplibre-gl";
+import type * as maplibregl from "maplibre-gl";
 import { useCallback, useEffect, useRef } from "react";
 import type { LngLat } from "../lib/geo.ts";
 import { useAppState, useDispatch } from "../state.tsx";
 import { mapPadding, useSheetHeight } from "../ui/layout.ts";
+import { gl } from "./gl.ts";
 import { placeAt } from "./MapInteractions.tsx";
 import { useMap } from "./MapView.tsx";
 
@@ -29,7 +30,7 @@ export function Markers() {
     placeMarker.current = null;
     // nearby view opened from a place: keep that place pinned (the panel centres the map)
     if (view === "category" && anchor) {
-      placeMarker.current = new maplibregl.Marker({
+      placeMarker.current = new gl.Marker({
         element: markerElement("pin"),
         anchor: "bottom",
       })
@@ -39,7 +40,7 @@ export function Markers() {
     }
     // "reachable within": the starting point of the area
     if (view === "reach" && place) {
-      placeMarker.current = new maplibregl.Marker({
+      placeMarker.current = new gl.Marker({
         element: markerElement("pin"),
         anchor: "bottom",
       })
@@ -48,7 +49,7 @@ export function Markers() {
       return;
     }
     if (view !== "place" || !place) return;
-    placeMarker.current = new maplibregl.Marker({ element: markerElement("pin"), anchor: "bottom" })
+    placeMarker.current = new gl.Marker({ element: markerElement("pin"), anchor: "bottom" })
       .setLngLat(place.lngLat)
       .addTo(map);
     if (lastFlown.current !== place.id) {
@@ -109,7 +110,7 @@ export function Markers() {
         : isLast
           ? markerElement("pin end")
           : markerElement("via", String(i));
-      const marker = new maplibregl.Marker({
+      const marker = new gl.Marker({
         element,
         anchor: isLast ? "bottom" : "center",
         draggable: view === "directions",

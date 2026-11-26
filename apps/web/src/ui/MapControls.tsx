@@ -1,6 +1,7 @@
-import * as maplibregl from "maplibre-gl";
+import type * as maplibregl from "maplibre-gl";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { t } from "../lib/i18n.ts";
+import { gl } from "../map/gl.ts";
 import { useMapLayers } from "../map/layers.ts";
 import { TILT_3D, useMap } from "../map/MapView.tsx";
 import { useAppState, useDispatch } from "../state.tsx";
@@ -47,7 +48,7 @@ export function MapControls() {
     if (!map) return;
     // The built-in control draws the blue dot + accuracy circle; we hide its button and
     // trigger it from our own UI.
-    const control = new maplibregl.GeolocateControl({
+    const control = new gl.GeolocateControl({
       positionOptions: { enableHighAccuracy: true },
       trackUserLocation: true,
       showAccuracyCircle: true,

@@ -1,10 +1,10 @@
-import * as maplibregl from "maplibre-gl";
 import { useEffect, useRef, useState } from "react";
 import type { RouteOptions, StreetMode } from "../directions/valhalla.ts";
 import { parseTrack } from "../lib/exchange.ts";
 import { formatDuration } from "../lib/format.ts";
 import { type LngLat, lineLength } from "../lib/geo.ts";
 import { t } from "../lib/i18n.ts";
+import { gl } from "../map/gl.ts";
 import { useMap } from "../map/MapView.tsx";
 import type { Place } from "../search/photon.ts";
 import { activeTrack, isLoop, useAppState, useDispatch } from "../state.tsx";
@@ -88,7 +88,7 @@ function useMeetingMarkers(results: MeetingPlace[]) {
       el.className = "meeting-marker";
       el.textContent = String(i + 1);
       el.setAttribute("aria-hidden", "true");
-      return new maplibregl.Marker({ element: el }).setLngLat(place.lngLat).addTo(map);
+      return new gl.Marker({ element: el }).setLngLat(place.lngLat).addTo(map);
     });
     return () => {
       for (const m of markers) m.remove();

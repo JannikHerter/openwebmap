@@ -8,13 +8,12 @@ export const REGION_BOUNDS: [[number, number], [number, number]] = [
 ];
 
 /**
- * How far the camera may go: the region with a margin. On a phone the bottom sheet covers
- * half the map, so fitting Berlin → München puts the map's lower edge far south of the
- * region; the region itself would block that fit. Beyond the region the map is empty.
+ * How far the camera may go on a desktop: the region with a small margin (a Flensburg →
+ * Konstanz route fits; beyond the region the map is empty). Phones: PHONE_CAMERA_BOUNDS.
  */
 export const CAMERA_BOUNDS: [[number, number], [number, number]] = [
-  [REGION_BOUNDS[0][0] - 4, REGION_BOUNDS[0][1] - 4],
-  [REGION_BOUNDS[1][0] + 4, REGION_BOUNDS[1][1] + 4],
+  [REGION_BOUNDS[0][0] - 1, REGION_BOUNDS[0][1] - 1],
+  [REGION_BOUNDS[1][0] + 1, REGION_BOUNDS[1][1] + 1],
 ];
 
 /**
