@@ -11,14 +11,56 @@ export async function fetchCharging(
   /** Only locations with a connector at least this fast (kW). */
   minKw = 0,
 ): Promise<ChargingResponse> {
+  // the list's area answers its stations' availability and a card opened from it
+  const now = Date.now();
+  const hit = recent.find(
+    (r) =>
+      r.minKw <= minKw &&
+      now - r.at < REUSE_MS &&
+      r.box[0] <= w &&
+      r.box[1] <= s &&
+      r.box[2] >= e &&
+      r.box[3] >= n,
+  );
+  if (hit) {
+    const res = await hit.res;
+    const locations = res.locations.filter((l) => {
+      const [lon, lat] = l.lngLat;
+      if (lon < w || lon > e || lat < s || lat > n) return false;
+      return minKw <= 0 || l.connectors.some((c) => c.powerKw >= minKw);
+    });
+    return { ...res, locations };
+  }
   const bbox = [w, s, e, n].map((v) => v.toFixed(5)).join(",");
-  const res = await fetch(`/api/places/v1/charging?bbox=${bbox}${minKw ? `&minKw=${minKw}` : ""}`, {
+  const request = fetch(`/api/places/v1/charging?bbox=${bbox}${minKw ? `&minKw=${minKw}` : ""}`, {
     signal: withTimeout(signal),
+  }).then(async (res) => {
+    // an error isn't "no chargers here": callers decide what to say
+    if (!res.ok) throw new Error(`charging: HTTP ${res.status}`);
+    return (await res.json()) as ChargingResponse;
   });
-  // an error isn't "no chargers here": callers decide what to say
-  if (!res.ok) throw new Error(`charging: HTTP ${res.status}`);
-  return (await res.json()) as ChargingResponse;
+  const entry = { box: [w, s, e, n] as const, minKw, at: now, res: request };
+  request.then(
+    // a full answer (the service sends at most 500) may have left some out: not reusable
+    (r) => {
+      if (r.locations.length < 500) {
+        recent.unshift(entry);
+        recent.length = Math.min(recent.length, 4);
+      }
+    },
+    () => {},
+  );
+  return request;
 }
+
+/** Answers of the last minute (live counts change every few minutes). */
+const REUSE_MS = 60_000;
+const recent: Array<{
+  box: readonly [number, number, number, number];
+  minKw: number;
+  at: number;
+  res: Promise<ChargingResponse>;
+}> = [];
 
 /** Chargers within `withinM` of a stretch of route (at most ~300 km), nearest to it first. */
 export async function fetchChargingAlong(

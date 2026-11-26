@@ -62,3 +62,28 @@ describe("freshStatus", () => {
     expect(freshStatus(loc(), now)).toBe(true);
   });
 });
+
+describe("fetchCharging", () => {
+  it("answers a box inside a recent complete answer without asking again", async () => {
+    const { fetchCharging } = await import("./charging.ts");
+    const calls: string[] = [];
+    const original = globalThis.fetch;
+    globalThis.fetch = (async (url: string) => {
+      calls.push(url);
+      return new Response(
+        JSON.stringify({
+          locations: [loc("in", [4.9, 52.37]), loc("out", [4.95, 52.37])],
+          fetched: {},
+        }),
+      );
+    }) as typeof fetch;
+    try {
+      await fetchCharging([4.8, 52.3, 5.0, 52.4]);
+      const inner = await fetchCharging([4.89, 52.36, 4.91, 52.38]);
+      expect(calls).toHaveLength(1);
+      expect(inner.locations.map((l) => l.id)).toEqual(["in"]);
+    } finally {
+      globalThis.fetch = original;
+    }
+  });
+});
