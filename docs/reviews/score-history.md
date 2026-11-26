@@ -84,7 +84,8 @@ three rounds each, Opus 5.5 up to six). Same rules: no reviewer saw earlier revi
   shapes as polylines (262 → 80 kB per view), brief events (794 → 115 kB, then 304s),
   along-the-route lookups for incidents and chargers, and MapLibre loaded beside the app
   instead of before it (with the library delayed 8 s, search usable after 0.1 s, not 8.4 s).
-  The last two were made after the final round and have not been reviewed.
+  That last change, and the other round-6 fixes, came after the final round and have not
+  been reviewed.
 - **Features** reached 8.5–9: nearly everything the README and the feature-gap notes claim
   works in the running stack.
 
