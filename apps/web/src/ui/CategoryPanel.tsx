@@ -25,6 +25,9 @@ import { mapPadding } from "./layout.ts";
 
 const SOURCE = "owm-nearby";
 const RADIUS_KM = 1;
+/** Wider and wider until the list has ENOUGH places (20 km: the next town or two). */
+const RADIUS_STEPS_KM = [RADIUS_KM, 3, 8, 20];
+const ENOUGH = 20;
 
 type Nearby = Place & { distance: number; def: CategoryDef };
 
@@ -287,11 +290,23 @@ export function CategoryPanel() {
     setStatus("loading");
     const tagToDef = new Map<string, CategoryDef>();
     for (const d of defs) for (const tag of d.osmTags) tagToDef.set(tag, d);
-    nearbyPlaces(center, [...tagToDef.keys()], {
-      radiusKm: RADIUS_KM,
-      limit: 50,
-      signal: controller.signal,
-    })
+    // In a city 1 km has plenty; in a small town it has two supermarkets: go wider until
+    // the list has enough to choose from (each step is one fast lookup)
+    let radiusKm = RADIUS_KM;
+    const find = async (): Promise<Place[]> => {
+      for (const km of RADIUS_STEPS_KM) {
+        radiusKm = km;
+        const found = await nearbyPlaces(center, [...tagToDef.keys()], {
+          radiusKm: km,
+          limit: 50,
+          signal: controller.signal,
+        });
+        if (found.length >= ENOUGH || km === RADIUS_STEPS_KM[RADIUS_STEPS_KM.length - 1])
+          return found;
+      }
+      return [];
+    };
+    find()
       .then(async (places) => {
         const list: Nearby[] = [];
         for (const p of places) {
@@ -303,7 +318,7 @@ export function CategoryPanel() {
           // stations of the live feeds (NL, LU) that the search index doesn't know
           // a little more than the radius: the availability lookup for the list (its places'
           // box, padded) then lies inside this answer and is served from it
-          const dLat = RADIUS_KM / 111 + 0.003;
+          const dLat = radiusKm / 111 + 0.003;
           const dLon = dLat / Math.cos((center[1] * Math.PI) / 180);
           const feed = await fetchCharging(
             [center[0] - dLon, center[1] - dLat, center[0] + dLon, center[1] + dLat],
@@ -313,7 +328,7 @@ export function CategoryPanel() {
           for (const loc of feed?.locations ?? []) {
             const at: LngLat = [loc.lngLat[0], loc.lngLat[1]];
             const distance = distanceM(center, at);
-            if (distance > RADIUS_KM * 1000) continue;
+            if (distance > radiusKm * 1000) continue;
             // the same site as an OSM one: close, or a bit further with the operator's name
             if (
               known.some((p) => {
@@ -330,7 +345,7 @@ export function CategoryPanel() {
           // car parks with live counts that the search index doesn't have
           // a little more than the radius: the availability lookup for the list (its places'
           // box, padded) then lies inside this answer and is served from it
-          const dLat = RADIUS_KM / 111 + 0.003;
+          const dLat = radiusKm / 111 + 0.003;
           const dLon = dLat / Math.cos((center[1] * Math.PI) / 180);
           const feed = await fetchParking(
             [center[0] - dLon, center[1] - dLat, center[0] + dLon, center[1] + dLat],
@@ -340,7 +355,7 @@ export function CategoryPanel() {
           for (const site of feed?.sites ?? []) {
             const at: LngLat = [site.lngLat[0], site.lngLat[1]];
             const distance = distanceM(center, at);
-            if (distance > RADIUS_KM * 1000) continue;
+            if (distance > radiusKm * 1000) continue;
             // the same car park as an OSM one: close by, or a bit further under its name
             // ("Schwabentor" and the feed's "Schwabentor (P16)")
             if (

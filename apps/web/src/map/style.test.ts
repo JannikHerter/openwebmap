@@ -25,7 +25,9 @@ const index = (s: StyleSpecification, id: string) => ids(s).indexOf(id);
 describe("buildStyle", () => {
   it("plain map: no imagery, terrain or contours", () => {
     const style = buildStyle(base);
-    expect(Object.keys(style.sources)).toEqual(["protomaps"]);
+    // the regional basemap, and the world overview as a backdrop beyond the region
+    expect(Object.keys(style.sources)).toEqual(["protomaps", "protomaps-world"]);
+    expect(ids(style).slice(0, 3)).toEqual(["background", "backdrop-earth", "backdrop-landcover"]);
     expect(style.terrain).toBeUndefined();
     expect(ids(style)).toContain("buildings");
     expect(index(style, BUILDINGS_3D_LAYER)).toBeLessThan(index(style, LABELS_START_LAYER));

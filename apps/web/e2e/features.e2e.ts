@@ -791,3 +791,62 @@ function firstPoint(shape: string): [number, number] {
   const lat = next();
   return [next(), lat];
 }
+
+type RotatableMap = {
+  loaded: () => boolean;
+  setBearing: (b: number) => void;
+  getBearing: () => number;
+};
+const devMapLoaded = (page: import("@playwright/test").Page) =>
+  page
+    .waitForFunction(
+      () => (window as unknown as { __owmMap?: RotatableMap }).__owmMap?.loaded(),
+      undefined,
+      { timeout: 30_000 },
+    )
+    .then(() => true)
+    .catch(() => false);
+
+test("a category in a small town looks further than 1 km (Riedlingen)", async ({ page }) => {
+  await page.goto("/#map=14/48.1554/9.4746");
+  await page.getByRole("button", { name: "Supermarkets" }).first().click();
+  await expect(page.locator(".result-name").first()).toBeVisible({ timeout: 20_000 });
+  await expect.poll(() => page.locator(".result-name").count()).toBeGreaterThan(10);
+});
+
+test("a rotated map gets a compass that turns it north up again", async ({ page, isMobile }) => {
+  test.skip(isMobile, "the map is rotated with two fingers there; same button");
+  await page.goto("/#map=12/50.94/6.96");
+  test.skip(!(await devMapLoaded(page)), "needs window.__owmMap of the dev build");
+  const compass = page.getByRole("button", { name: "Turn the map north up" });
+  await expect(compass).toHaveCount(0);
+  await page.evaluate(() =>
+    (window as unknown as { __owmMap: RotatableMap }).__owmMap.setBearing(40),
+  );
+  await compass.click();
+  await expect
+    .poll(() =>
+      page.evaluate(() => (window as unknown as { __owmMap: RotatableMap }).__owmMap.getBearing()),
+    )
+    .toBe(0);
+  await expect(compass).toHaveCount(0);
+});
+
+test("street photos: from the map menu, and a hint when the layer is on", async ({
+  page,
+  isMobile,
+}) => {
+  test.skip(isMobile, "right-click menu; touch uses long press");
+  await page.route(/\/api\/places\/v1\/street\/tiles\//, (r) => r.fulfill({ status: 204 }));
+  await page.goto("/#map=15/50.9413/6.9583");
+  test.skip(!(await devMapLoaded(page)), "needs window.__owmMap of the dev build");
+  const box = await page.locator(".maplibregl-canvas").boundingBox();
+  if (!box) throw new Error("no map");
+  await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2, { button: "right" });
+  await page.getByRole("button", { name: "Street photos here" }).click();
+  await expect(page.locator("dialog[open]")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await page.getByRole("button", { name: "Map layers" }).click();
+  await page.getByRole("button", { name: "Street photos", exact: true }).click();
+  await expect(page.locator(".street-hint")).toContainText("Blue lines");
+});

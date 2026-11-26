@@ -401,12 +401,15 @@ export function buildStyle(options: StyleOptions): StyleSpecification {
   }
   baseLayers = baseLayers.map(lite ? lighten : explicitZoomRange);
   if (options.globe) {
-    sources[WORLD_SOURCE] = {
-      type: "vector",
-      url: `pmtiles://${origin}/tiles/world-low.pmtiles`,
-      attribution: (sources[BASEMAP_SOURCE] as { attribution?: string }).attribution ?? "",
-    };
+    sources[WORLD_SOURCE] = worldSource(origin, sources);
     baseLayers = withWorld(baseLayers);
+  }
+  // Beyond the region there are no basemap tiles: land, water and borders from the world
+  // overview (zoom 0–5, drawn larger further in) underneath, so the edge of the data isn't a
+  // grey void. Inside the region the regional layers cover it.
+  if (!lite) {
+    sources[WORLD_SOURCE] ??= worldSource(origin, sources);
+    baseLayers = withBackdrop(baseLayers);
   }
   const dem = (): SourceSpecification => ({
     type: "raster-dem",
@@ -458,6 +461,34 @@ export function buildStyle(options: StyleOptions): StyleSpecification {
   };
   if (terrain3d) style.terrain = { source: TERRAIN_SOURCE, exaggeration: 1.3 };
   return style;
+}
+
+function worldSource(origin: string, sources: StyleSpecification["sources"]): SourceSpecification {
+  return {
+    type: "vector",
+    url: `pmtiles://${origin}/tiles/world-low.pmtiles`,
+    attribution: (sources[BASEMAP_SOURCE] as { attribution?: string }).attribution ?? "",
+  };
+}
+
+/** The basemap layers drawn from the world overview beneath everything (see buildStyle). */
+const BACKDROP = new Set(["earth", "landcover", "water", "boundaries_country"]);
+
+function withBackdrop(list: LayerSpecification[]): LayerSpecification[] {
+  const backdrop = list
+    .filter((l) => BACKDROP.has(l.id) && "source" in l && l.source === BASEMAP_SOURCE)
+    .map(
+      (l) =>
+        ({
+          ...l,
+          id: `backdrop-${l.id}`,
+          source: WORLD_SOURCE,
+          minzoom: 0,
+          maxzoom: 24,
+        }) as LayerSpecification,
+    );
+  const at = list.findIndex((l) => l.type === "background") + 1;
+  return [...list.slice(0, at), ...backdrop, ...list.slice(at)];
 }
 
 function insertAfter(

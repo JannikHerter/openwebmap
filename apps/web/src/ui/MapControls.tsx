@@ -34,6 +34,18 @@ export function MapControls() {
       duration: 700,
     });
 
+  // a rotated map (two fingers, right-drag, Ctrl+drag) gets a compass: north up again on click
+  const [bearing, setBearing] = useState(0);
+  useEffect(() => {
+    if (!map) return;
+    const update = () => setBearing(map.getBearing());
+    update();
+    map.on("rotate", update);
+    return () => {
+      map.off("rotate", update);
+    };
+  }, [map]);
+
   useEffect(() => {
     if (!map) return;
     const update = () => setTilted(map.getPitch() > TILT_3D);
@@ -76,6 +88,19 @@ export function MapControls() {
       >
         <Icon name="layers" />
       </button>
+      {Math.abs(bearing) > 0.5 ? (
+        <button
+          type="button"
+          className="map-button compass"
+          title={t("resetNorth")}
+          aria-label={t("resetNorth")}
+          onClick={() => map?.easeTo({ bearing: 0, duration: 400 })}
+        >
+          <span className="compass-needle" style={{ transform: `rotate(${-bearing}deg)` }}>
+            <Icon name="north" />
+          </span>
+        </button>
+      ) : null}
       <button
         type="button"
         className="map-button zoom"

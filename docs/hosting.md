@@ -23,34 +23,44 @@ Photon 1.2 GB, traffic 1.0 GB, places 0.2 GB of RAM — about 10.5 GB together, 
 
 ## Recommended setup (start)
 
+Prices and the reasoning behind this are in `research/2026-11-hosting-costs.md` (checked
+2026-11-26).
+
 ```
-                 ┌──────────── Cloudflare (free plan) ────────────┐
- users ────────► │ DNS + TLS + CDN cache + rate limiting           │
-                 └───────┬───────────────────────────┬────────────┘
-                         │ /tiles, /map-assets, web app  │ /api/*
-                         ▼                           ▼
-                 Cloudflare R2 / Pages        one VPS (32 GB RAM, 4–8 vCPU, 120+ GB SSD)
-                 (no egress fees)             docker compose: gateway, valhalla, photon,
-                                              motis, traffic, places
+                 ┌──── Cloudflare (optional, free plan) ────┐
+ users ────────► │ DNS, TLS, DDoS protection, rate limiting  │ ── or straight to the box
+                 └────────────────────┬──────────────────────┘
+                                      ▼
+            one dedicated server (Hetzner EX44/AX41: 64 GB RAM, 2 × 512 GB NVMe, unlimited traffic)
+            docker compose: gateway (web app, /tiles, /map-assets, /api/*), valhalla, photon,
+                            motis, traffic, places
 ```
 
-- **Static parts on Cloudflare**: the web app on Cloudflare Pages (free), `basemap.pmtiles`
-  (served at `/tiles/`) and fonts/sprites (served at `/map-assets/` — not `/assets/`, which
-  is the app bundle) in R2. R2 has no egress fees; storage for ~9 GB is ≈ $0.15/month, reads cost
-  ≈ $0.36 per million requests after the free 10 M/month. Put the R2 bucket behind a custom
-  domain so Cloudflare's cache serves most tile requests.
-- **APIs on one VPS** with `infra/docker-compose.yml` (+ the `traffic` and `apps` profiles,
-  `TRAFFIC_UPSTREAM=traffic:8090` and `PLACES_UPSTREAM=places:8091`). Cloudflare proxies
-  `api.` or `/api/*` to it; set `TRUSTED_PROXIES` (see below).
-- **Estimated cost** for the four countries: **≈ €35–60 / month** for the VPS (e.g. a
-  32 GB cloud server at Hetzner/Netcup/OVH — server prices rose a lot in 2026 due to RAM
-  costs, check current offers) + ~€10 / year for a domain + a few cents for R2.
+- **Everything on one box** with `infra/docker-compose.yml` (+ the `traffic` and `apps`
+  profiles, `TRAFFIC_UPSTREAM=traffic:8090` and `PLACES_UPSTREAM=places:8091`). The gateway
+  serves the web app, the PMTiles archives (range requests from local NVMe) and the APIs from
+  one origin, as in development.
+- **Why not tiles in R2 behind the Cloudflare cache:** the cache only holds files up to 512 MB
+  on the free/Pro/Business plans, and `basemap.pmtiles` is 9.4 GB. Every tile would then be an
+  R2 read (free up to 10 M/month, then $0.36 per million, with 500 ms+ latency). The working
+  Cloudflare variant is a Worker serving `/z/x/y` tiles ($5/month from 10 M requests), which
+  needs the app to switch from `pmtiles://` to z/x/y URLs. A session loads ~1–3 MB of tiles,
+  so the box's unlimited 1 Gbit/s covers up to roughly 100,000 sessions/day for free.
+- **Cloudflare in front is optional.** It adds DDoS protection and the free rate-limiting
+  rule, but sees all traffic (including which area people look at, see ADR 0009). With it, set
+  `TRUSTED_PROXIES` (see below). Without it, the API rate limits have to live in the gateway,
+  and IPv6 needs the Docker setting at the end of this page.
+- **Estimated cost** for the four countries: **≈ €60 / month excl. VAT** (≈ €71 incl. 19 %)
+  for a Hetzner EX44 or AX41 (no setup fee, no minimum term) + ~€10–15 / year for a domain.
+  64 GB lets the monthly rebuilds run on the same box while it serves. A 32 GB cloud server
+  (Hetzner CX53 €29.99 if orderable, netcup VPS 4000 €45.36 on 12 months) can serve the
+  stack (~11.5 GB measured) but makes rebuilds compete with live traffic.
 - **Whole planet** later: Valhalla ≈ 100 GB disk, Photon ≈ 95 GB disk and 64–128 GB RAM.
   Expect a 128 GB dedicated server, **≈ €150–300 / month** at 2026 prices.
 
 ## Protecting the free service
 
-- Cloudflare rate-limiting rule on `/api/route`, `/api/search` and `/api/transit` (free plan
+- Behind Cloudflare: a rate-limiting rule on `/api/route`, `/api/search` and `/api/transit` (free plan
   has one rule; e.g. 240 requests / minute / IP: a search round is up to three requests, one per keystroke pause). This is the real protection against people
   using our servers as a free API.
 - The places service limits each client itself (`apps/places/src/limits.ts`, by the same
@@ -70,13 +80,15 @@ Photon 1.2 GB, traffic 1.0 GB, places 0.2 GB of RAM — about 10.5 GB together, 
 | Data | How often | How |
 |---|---|---|
 | Traffic | continuous | traffic service |
-| Basemap | monthly | `scripts/data/download.sh tiles` (also the world overview for the globe), upload to R2 |
+| Basemap | monthly | `scripts/data/download.sh tiles` (also the world overview for the globe) |
 | Search index | monthly | `scripts/data/download.sh photon && scripts/data/import-photon.sh` (atomic swap) |
 | Routing graph | monthly | `scripts/data/download.sh osm`, then restart Valhalla with `force_rebuild=True` (the traffic service notices the new graph and clears its match cache itself) |
 
-Rebuilding the graph on the production box takes ~1 h of high CPU. Better: build on a
-separate machine (or a short-lived bigger cloud server), then copy `valhalla_tiles.tar` +
-`traffic.tar` over and restart.
+Rebuilding the graph takes ~1 h of high CPU. On a 64 GB box it can run next to the live
+services (at night). On a 32 GB box, build on a separate machine (or a short-lived bigger
+cloud server), then copy `valhalla_tiles.tar` + `traffic.tar` over and restart. Transit
+timetables cover only 60 days from the import, so `download-transit.sh` + `import-transit.sh`
+must run on a schedule (e.g. every two weeks).
 
 ## Growing
 

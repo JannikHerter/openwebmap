@@ -1,9 +1,12 @@
+import type * as maplibregl from "maplibre-gl";
 import type { MapMouseEvent, MapTouchEvent } from "maplibre-gl";
 import { useEffect, useRef } from "react";
 import { distanceM, type LngLat } from "../lib/geo.ts";
 import { t } from "../lib/i18n.ts";
+import { kindLabel } from "../place/osmLabels.ts";
 import { type Place, reverseGeocode, searchPlaces, tidyName } from "../search/photon.ts";
 import { type Action, useAppState, useDispatch } from "../state.tsx";
+import { openStreetPhotos } from "../street/open.ts";
 import { gl } from "./gl.ts";
 import { useMap } from "./MapView.tsx";
 
@@ -48,6 +51,43 @@ async function enrichPoi(name: string, lngLat: LngLat, kind: string | undefined)
   } catch {
     return fallback;
   }
+}
+
+/**
+ * The map POI under a click: icons are small, so a few pixels around the point count, and
+ * the nearest wins. One without a name (a bench, bicycle parking) is named by its kind; the
+ * pointer cursor shows over those too, so they have to open something.
+ */
+function poiAt(
+  map: maplibregl.Map,
+  point: { x: number; y: number },
+): { name: string; lngLat: LngLat; kind?: string; named: boolean } | undefined {
+  const r = 6;
+  const features = map.queryRenderedFeatures(
+    [
+      [point.x - r, point.y - r],
+      [point.x + r, point.y + r],
+    ],
+    { layers: ["pois"].filter((l) => map.getLayer(l)) },
+  );
+  let best: { name: string; lngLat: LngLat; kind?: string; named: boolean } | undefined;
+  let bestD = Number.POSITIVE_INFINITY;
+  for (const f of features) {
+    if (f.geometry.type !== "Point") continue;
+    const lngLat = f.geometry.coordinates as LngLat;
+    const kind = f.properties?.kind ? String(f.properties.kind) : undefined;
+    const label = f.properties?.name ? tidyName(String(f.properties.name)) : undefined;
+    const name = label ?? kindLabel(kind ? `amenity=${kind}` : undefined);
+    if (!name) continue;
+    const p = map.project(lngLat);
+    // a named one wins over a nameless one at about the same spot
+    const d = Math.hypot(p.x - point.x, p.y - point.y) + (label ? 0 : 4);
+    if (d < bestD) {
+      bestD = d;
+      best = { name, lngLat, named: !!label, ...(kind ? { kind } : {}) };
+    }
+  }
+  return best;
 }
 
 function menuButton(label: string, onClick: () => void): HTMLButtonElement {
@@ -98,6 +138,10 @@ export function MapInteractions() {
           t("whatsHere"),
           run((place) => ({ type: "showPlace", place })),
         ),
+        menuButton(t("streetPhotosHere"), () => {
+          menu.remove();
+          openStreetPhotos(lngLat);
+        }),
         menuButton(t("measureDistance"), () => {
           menu.remove();
           dispatch({ type: "startMeasure", at: lngLat });
@@ -131,6 +175,7 @@ export function MapInteractions() {
           // they open the street photo viewer / the route's popup themselves
           "owm-street-sequences",
           "owm-street-pictures",
+          "owm-street-hit",
           "owm-routes-hiking",
           "owm-routes-cycling",
         ].filter((l) => map.getLayer(l)),
@@ -138,9 +183,7 @@ export function MapInteractions() {
       if (overlays.length) return;
       const { view: currentView, waypoints: wps } = stateRef.current;
       if (currentView === "navigating") return;
-      const poi = map
-        .queryRenderedFeatures(e.point, { layers: ["pois"].filter((l) => map.getLayer(l)) })
-        .find((f) => f.properties?.name);
+      const poi = poiAt(map, e.point);
 
       // Directions: a click fills the next empty field (start, then destination). Filled
       // fields are not overwritten by a stray click — use the pin buttons or drag markers.
@@ -149,9 +192,9 @@ export function MapInteractions() {
         if (index === -1) return;
         const place: Place = poi
           ? {
-              id: `poi:${String(poi.properties.name)}:${lngLat.join(",")}`,
-              name: tidyName(String(poi.properties.name)),
-              lngLat: (poi.geometry as GeoJSON.Point).coordinates as LngLat,
+              id: `poi:${poi.name}:${lngLat.join(",")}`,
+              name: poi.name,
+              lngLat: poi.lngLat,
             }
           : await placeAt(lngLat);
         dispatch({ type: "setWaypoint", index, place });
@@ -196,9 +239,7 @@ export function MapInteractions() {
         return;
       }
       if (poi) {
-        const coords = (poi.geometry as GeoJSON.Point).coordinates as LngLat;
-        const name = tidyName(String(poi.properties.name));
-        const kind = poi.properties.kind ? String(poi.properties.kind) : undefined;
+        const { lngLat: coords, name, kind } = poi;
         const provisionalId = `poi:${name}:${coords[0].toFixed(6)},${coords[1].toFixed(6)}`;
         dispatch({
           type: "showPlace",
@@ -209,7 +250,17 @@ export function MapInteractions() {
             ...(kind ? { category: `amenity=${kind}` } : {}),
           },
         });
-        const enriched = await enrichPoi(name, coords, kind);
+        // a nameless one (a bench, bicycle parking) isn't in the search index by name: the
+        // address of the spot is what there is to add
+        const enriched = poi.named
+          ? await enrichPoi(name, coords, kind)
+          : await placeAt(coords).then((p) => ({
+              id: provisionalId,
+              name,
+              lngLat: coords,
+              ...(kind ? { category: `amenity=${kind}` } : {}),
+              ...(p.address ? { address: p.address } : !p.isPin ? { address: p.name } : {}),
+            }));
         // The user may have clicked another POI (or closed the card) in the meantime:
         // only replace the place this lookup was started for.
         const now = stateRef.current;

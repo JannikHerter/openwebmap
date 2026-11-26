@@ -3611,3 +3611,19 @@ fieldset.indoor-levels {
   background: var(--bg);
   color: var(--fg);
 }
+
+/* shown while the map is rotated; the needle points north */
+.compass-needle {
+  display: grid;
+  place-items: center;
+  transition: transform 0.1s linear;
+}
+
+.map-button.compass .icon {
+  color: #dc2626;
+}
+
+/* above the radar bar when both are on */
+.radar-bar.street-hint {
+  bottom: 112px;
+}
