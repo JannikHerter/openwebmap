@@ -67,3 +67,20 @@ export function withDistance(text: string, metres: number): string {
   const rest = language === "en" ? text.charAt(0).toLowerCase() + text.slice(1) : text;
   return t("inDistance", { distance: t("spokenMetres", { n }), text: rest });
 }
+
+/**
+ * The landmark after the sentence it belongs to: Valhalla joins close turns ("Bear right.
+ * Then Turn right."), and "near Aral" at the end would read as the second one.
+ */
+export function withLandmark(text: string, landmark: string | undefined, lang = language): string {
+  // Valhalla's English capitalises the verb after "Then"
+  const tidy =
+    lang === "en"
+      ? text.replace(/\bThen ([A-Z])(?=[a-z])/g, (_, c: string) => `Then ${c.toLowerCase()}`)
+      : text;
+  if (!landmark) return tidy;
+  const near = t("landmarkSpoken", { name: landmark });
+  const end = tidy.search(/[.!?]\s/);
+  if (end < 0) return `${tidy} ${near}`;
+  return `${tidy.slice(0, end + 1)} ${near} ${tidy.slice(end + 2)}`;
+}

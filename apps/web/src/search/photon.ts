@@ -61,10 +61,14 @@ export function formatAddress(p: PhotonProperties, includeName = false): string 
   return [...new Set(parts.filter((x): x is string => !!x && x !== p.name))].join(", ");
 }
 
+/** OSM's list values as text: "Bahnhofsgarage;Konzerthausgarage" → "Bahnhofsgarage / Konzerthausgarage". */
+export const tidyName = (name: string) => name.replace(/\s*;\s*/g, " / ").trim();
+
 export function placeFromPhoton(f: PhotonResponse["features"][number]): Place {
   const p = f.properties;
-  const name =
-    p.name ?? ([p.street, p.housenumber].filter(Boolean).join(" ") || p.city || p.country || "?");
+  const name = tidyName(
+    p.name ?? ([p.street, p.housenumber].filter(Boolean).join(" ") || p.city || p.country || "?"),
+  );
   const place: Place = {
     id: p.osm_type && p.osm_id ? `${p.osm_type}${p.osm_id}` : `${f.geometry.coordinates.join(",")}`,
     name,
@@ -139,6 +143,8 @@ const PART_OF_STATION = new Set([
   "building=train_station",
 ]);
 
+const STATION = new Set(["railway=station", "public_transport=station"]);
+
 /** Not what someone searching "IKEA" or a café's name means, unless they ask for it. */
 const BESIDE_PLACES = new Set([
   "amenity=bicycle_parking",
@@ -166,7 +172,7 @@ export function mergeResults(
   /** The map view: results within `radiusKm` of `center` count as near. */
   view?: { center: LngLat; radiusKm: number },
   /**
-   * The unbiased query with names in their own language (OSM `name`): "Kölner Dom" is the
+   * The (location-biased) query with names in their own language (OSM `name`): "Kölner Dom" is the
    * cathedral even where the UI calls it "Cologne Cathedral" or "Dom van Keulen".
    */
   native: Place[] = [],
@@ -183,8 +189,14 @@ export function mergeResults(
   // every typed word as a whole word, in any order ("Munich airport" → "Munich
   // International Airport")
   const words = q.split(/\s+/).filter(Boolean);
+  // … in the name as shown or in its own language: near Brussels "Grote Markt" is the
+  // Grand-Place ("Grand-Place - Grote Markt"), shown in English as "Grand Place"
+  const nativeName = new Map(native.map((p) => [p.id, normalize(p.name)]));
   const hasWord = (p: Place) =>
-    q.length >= 2 && words.every((w) => wholeWord(normalize(p.name), w));
+    q.length >= 2 &&
+    [normalize(p.name), nativeName.get(p.id) ?? ""].some((name) =>
+      words.every((w) => wholeWord(name, w)),
+    );
   const wellKnown = (p: Place) => !!p.tags?.wikidata && !isStreet(p);
   const near = (p: Place) => !view || distanceM(p.lngLat, view.center) <= view.radiusKm * 1000;
   // parts of a station (platforms, entrances, stop positions, the railway "site") come after
@@ -222,11 +234,21 @@ export function mergeResults(
         : undefined;
   const fallback = landmark ? undefined : (nativeLandmark ?? exactFar);
   const local = landmark ? [landmark, ...ranked] : fallback ? [...ranked, fallback] : ranked;
+  // The station itself instead of its building, heritage listing or a single stop of the same
+  // name (Hamburg Hauptbahnhof, Utrecht Centraal, Rotterdam Centraal): its card has the
+  // departures, and it is what people searching a station name mean.
+  const stations = [...global, ...biased, ...native].filter((p) => STATION.has(p.category ?? ""));
+  const asStation = (p: Place) =>
+    STATION.has(p.category ?? "") || p.category?.startsWith("highway=")
+      ? p
+      : (stations.find(
+          (s) => normalize(s.name) === normalize(p.name) && distanceM(s.lngLat, p.lngLat) < 500,
+        ) ?? p);
   // dedupe by id and by what the user sees: OSM often has a city as node *and* boundary,
   // and long streets as several ways ("Amsterdamer Straße, 13347 Berlin" twice)
   const seen = new Set<string>();
   const out: Place[] = [];
-  for (const p of [...lead, ...exact, ...local, ...others]) {
+  for (const p of [...lead, ...exact, ...local, ...others].map(asStation)) {
     const looks = `${normalize(p.name)}|${p.address ?? ""}`;
     if (seen.has(p.id) || seen.has(looks)) continue;
     seen.add(p.id);
@@ -252,7 +274,33 @@ export async function lookupPlace(
   signal?: AbortSignal,
   lang: string = photonLang,
 ): Promise<Place | undefined> {
-  if (!place.osm) return undefined;
+  const osm = place.osm;
+  if (!osm) return undefined;
+  // the card, its reviews and a re-render ask for the same object: one request
+  const key = `${osm.type}${osm.id}|${lang}`;
+  let pending = lookups.get(key);
+  if (!pending) {
+    pending = findOsm(place, osm, lang);
+    lookups.set(key, pending);
+    if (lookups.size > 30) lookups.delete(lookups.keys().next().value as string);
+    pending.catch(() => lookups.delete(key));
+  }
+  if (!signal) return pending;
+  return new Promise((resolve, reject) => {
+    const abort = () => reject(new DOMException("aborted", "AbortError"));
+    if (signal.aborted) return abort();
+    signal.addEventListener("abort", abort, { once: true });
+    pending.then(resolve, reject).finally(() => signal.removeEventListener("abort", abort));
+  });
+}
+
+const lookups = new Map<string, Promise<Place | undefined>>();
+
+async function findOsm(
+  place: Place,
+  osm: NonNullable<Place["osm"]>,
+  lang: string,
+): Promise<Place | undefined> {
   const params = new URLSearchParams({
     q: place.name,
     limit: "15",
@@ -262,8 +310,8 @@ export async function lookupPlace(
     zoom: "16",
     location_bias_scale: "0.1",
   });
-  const found = await photonSearch(params, signal);
-  return found.find((p) => p.osm?.type === place.osm?.type && p.osm?.id === place.osm?.id);
+  const found = await photonSearch(params);
+  return found.find((p) => p.osm?.type === osm.type && p.osm?.id === osm.id);
 }
 
 /**
@@ -310,7 +358,11 @@ export async function searchPlaces(
   const [near, global, native] = await Promise.all([
     photonSearch(biased, opts.signal),
     wide ? bestEffort(new URLSearchParams({ ...base, limit: "5" })) : none,
-    wide ? bestEffort(new URLSearchParams({ ...base, limit: "3", lang: "default" })) : none,
+    // biased like the local query: far landmarks still come first by their exact name
+    // ("Kölner Dom" from Amsterdam), and local places are found by their own name too
+    wide
+      ? bestEffort(new URLSearchParams({ ...Object.fromEntries(biased), lang: "default" }))
+      : none,
   ]);
   // about half the width of the view: what the user is looking at
   const radiusKm = Math.max(10, 40_000 / 2 ** (opts.zoom ?? 12));

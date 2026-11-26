@@ -147,9 +147,17 @@ test("an electric car gets charging stops on a long drive, and can add them", as
   const { fetched } = (await probe.json()) as { fetched?: { bnetza?: string } };
   test.skip(!fetched?.bnetza, "places service has no BNetzA charger register yet");
   const bodies = routeBodies(page);
+  const lookups: string[] = [];
+  page.on("request", (r) => {
+    if (r.url().includes("/api/places/v1/charging")) lookups.push(new URL(r.url()).pathname);
+  });
   await page.goto("/?dir=6.9603,50.9375;13.3777,52.5163&names=Köln|Berlin&mode=auto&ev=250");
   const stops = page.getByRole("region", { name: "Charging stops" });
   await expect(stops).toContainText(/Charging stops: [1-9]/, { timeout: 60_000 });
+  // one lookup along each stretch of the route, not a box every few km
+  expect(lookups.length).toBeGreaterThan(0);
+  expect(lookups.every((p) => p.endsWith("/charging/along"))).toBe(true);
+  expect(lookups.length).toBeLessThan(10);
   await expect(stops).toContainText("kW");
   await stops.getByRole("button", { name: "Add them to the route" }).click();
   await expect

@@ -120,6 +120,59 @@ export class ChargingStore {
     return { locations: found.slice(0, limit).map((f) => f.loc), fetched: { ...this.fetched } };
   }
 
+  /**
+   * Chargers within `withinM` of a line (a stretch of a route), nearest to the line first:
+   * one lookup instead of one bbox per few km. Only the grid cells near the line are read.
+   */
+  along(line: Array<[number, number]>, withinM: number, minKw = 0, limit = 300): ChargingResponse {
+    const lat0 = ((line[0]?.[1] ?? 50) * Math.PI) / 180;
+    const kx = 111_320 * Math.cos(lat0);
+    const ky = 110_540;
+    const padLon = withinM / kx;
+    const padLat = withinM / ky;
+    const cells = new Set<string>();
+    for (let i = 0; i < line.length; i++) {
+      const a = line[i] as [number, number];
+      const b = line[i + 1] ?? a;
+      for (
+        let x = Math.floor((Math.min(a[0], b[0]) - padLon) / CELL);
+        x <= Math.floor((Math.max(a[0], b[0]) + padLon) / CELL);
+        x++
+      )
+        for (
+          let y = Math.floor((Math.min(a[1], b[1]) - padLat) / CELL);
+          y <= Math.floor((Math.max(a[1], b[1]) + padLat) / CELL);
+          y++
+        )
+          cells.add(`${x}:${y}`);
+    }
+    // distance to the line in a local plane (metres), good enough for a few km
+    const toLine = ([lon, lat]: [number, number]) => {
+      let best = Number.POSITIVE_INFINITY;
+      for (let i = 0; i < line.length; i++) {
+        const a = line[i] as [number, number];
+        const b = line[i + 1] ?? a;
+        const ax = (a[0] - lon) * kx;
+        const ay = (a[1] - lat) * ky;
+        const dx = (b[0] - a[0]) * kx;
+        const dy = (b[1] - a[1]) * ky;
+        const len = dx * dx + dy * dy;
+        const t = len > 0 ? Math.max(0, Math.min(1, -(ax * dx + ay * dy) / len)) : 0;
+        best = Math.min(best, Math.hypot(ax + t * dx, ay + t * dy));
+      }
+      return best;
+    };
+    const found: Array<{ loc: ChargeLocation; d: number }> = [];
+    for (const cell of cells)
+      for (const loc of this.grid.get(cell) ?? []) {
+        if (minKw > 0 && !loc.connectors.some((c) => c.powerKw >= minKw)) continue;
+        const d = toLine(loc.lngLat);
+        if (d <= withinM) found.push({ loc, d });
+      }
+    found.sort((a, b) => a.d - b.d);
+    return { locations: found.slice(0, limit).map((f) => f.loc), fetched: { ...this.fetched } };
+  }
+
   async refresh(feed: Feed): Promise<void> {
     const headers: Record<string, string> = { "user-agent": this.userAgent };
     let url = feed.url;

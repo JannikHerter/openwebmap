@@ -38,6 +38,18 @@ interface DotNlFeature {
   };
 }
 
+/**
+ * Dutch order, "Jan Luijkenstraat 11": some operators send the house number first ("11 Jan
+ * Luijkenstraat", English style). Pure, unit-tested.
+ */
+export function dutchAddress(address: string): string {
+  const [street = "", ...rest] = address.split(",");
+  // not "1e Helmersstraat" (Eerste …, a street name), nor one that ends in its number already
+  const m = /^(\d+\s?[a-df-zA-DF-Z]?(?:-\d+[a-zA-Z]?)?)\s+(\D.*\D)$/.exec(street.trim());
+  if (!m) return address;
+  return [`${m[2]} ${m[1]}`, ...rest].join(",");
+}
+
 export function parseDotNl(fc: { features?: DotNlFeature[] }): ChargeLocation[] {
   const out: ChargeLocation[] = [];
   for (const [i, f] of (fc.features ?? []).entries()) {
@@ -75,7 +87,7 @@ export function parseDotNl(fc: { features?: DotNlFeature[] }): ChargeLocation[] 
     const operator = clean(p.operator_name) ?? clean(p.owner_name);
     if (operator) loc.operator = operator;
     const address = clean(p.address);
-    if (address) loc.address = address;
+    if (address) loc.address = dutchAddress(address);
     if (p.last_updated) loc.updated = p.last_updated;
     out.push(loc);
   }

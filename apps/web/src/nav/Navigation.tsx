@@ -25,7 +25,7 @@ import {
   snapAhead,
 } from "./progress.ts";
 import { useVoice } from "./voice.ts";
-import { LANDMARK_KINDS, withDistance, withOneLanguage } from "./wording.ts";
+import { LANDMARK_KINDS, withDistance, withLandmark, withOneLanguage } from "./wording.ts";
 
 const OFF_ROUTE_M = 50;
 const OFF_ROUTE_FIXES = 3;
@@ -68,7 +68,8 @@ function useLandmark(
     if (!map || !route || nextIndex === undefined) return;
     const m = route.maneuvers[nextIndex];
     const at = m ? route.shape[m.beginShapeIndex] : undefined;
-    if (!m || !at || isArrival(m.type) || m.type === 1 || m.type === 2 || m.type === 3) return;
+    // not for the start, and not again at a roundabout's exit (right by its entrance)
+    if (!m || !at || isArrival(m.type) || [1, 2, 3, 27].includes(m.type)) return;
     const find = () => {
       if (!map.getSource(BASEMAP_SOURCE)) return;
       let best: { name: string; d: number } | undefined;
@@ -401,12 +402,7 @@ export function Navigation() {
       spoken.current.add(`${key}:pre`);
       spoken.current.add(`${key}:alert`);
       const text = withOneLanguage(next.verbalPre ?? next.instruction, next.streetNames, language);
-      const near = landmarkRef.current;
-      speak(
-        near ? `${text} ${t("landmarkSpoken", { name: near })}` : text,
-        muted,
-        voiceRef.current,
-      );
+      speak(withLandmark(text, landmarkRef.current), muted, voiceRef.current);
     } else if (
       distanceToNext < Math.max(400, speed * 25) &&
       distanceToNext > 150 &&

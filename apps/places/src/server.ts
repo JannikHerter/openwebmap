@@ -1,5 +1,6 @@
 import type { AirQuality, ImagerySourcesResponse, StreetPictureResponse } from "@openwebmap/shared";
 import { clientKey, isPrivateAddress } from "@openwebmap/shared/limits";
+import { decodePolyline } from "@openwebmap/shared/polyline";
 import { Hono, type MiddlewareHandler } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { compress } from "hono/compress";
@@ -25,6 +26,7 @@ import type { ParkingStore } from "./parking.ts";
 import { allowedSource, type ImageCache, verify } from "./proxy.ts";
 import type { RadarService } from "./radar.ts";
 import { Reviews, submitToMangrove, validateReviewJwt } from "./reviews.ts";
+import { distanceM } from "./sources.ts";
 import { StreetPictures, validRef } from "./street.ts";
 import { StreetTiles } from "./street-tiles.ts";
 import type { WarningStore } from "./weather/dwd.ts";
@@ -121,6 +123,7 @@ export function createApp(
     "/v1/street",
     "/v1/street/:collection/:id",
     "/v1/parking",
+    "/v1/charging/along",
   ])
     app.use(path, limited(limits.lookups));
   for (const path of [
@@ -132,6 +135,7 @@ export function createApp(
     app.use(path, limited(limits.tiles));
   app.use("/v1/media", compress());
   app.use("/v1/charging", compress());
+  app.use("/v1/charging/along", compress());
   app.use("/v1/parking", compress());
   app.use("/v1/warnings", compress());
   app.use("/v1/imagery/sources", compress());
@@ -186,6 +190,35 @@ export function createApp(
     // the EV planner wants fast chargers only (`minKw=50`)
     const minKw = Math.max(0, Math.min(400, Number(c.req.query("minKw") ?? 0) || 0));
     return c.json(deps.charging.inBbox(W, S, E, N, 500, minKw));
+  });
+
+  /**
+   * Fast chargers along a stretch of a route, for the EV planner: `line` is an encoded
+   * polyline (precision 5) of up to ~300 km, `within` metres from it (at most 5 km).
+   */
+  app.get("/v1/charging/along", (c) => {
+    const encoded = c.req.query("line") ?? "";
+    if (!encoded || encoded.length > 8000)
+      return c.json({ error: "line required (≤ 8000 chars)" }, 400);
+    const line = decodePolyline(encoded, 5);
+    if (
+      line.length < 2 ||
+      line.length > 2000 ||
+      line.some(
+        ([x, y]) =>
+          !Number.isFinite(x) || !Number.isFinite(y) || Math.abs(x) > 180 || Math.abs(y) > 90,
+      )
+    )
+      return c.json({ error: "bad line" }, 400);
+    let lengthM = 0;
+    for (let i = 1; i < line.length; i++)
+      lengthM += distanceM(line[i - 1] as [number, number], line[i] as [number, number]);
+    if (lengthM > 300_000) return c.json({ error: "line too long" }, 400);
+    const within = Math.max(100, Math.min(5000, Number(c.req.query("within") ?? 2000) || 2000));
+    const minKw = Math.max(0, Math.min(400, Number(c.req.query("minKw") ?? 0) || 0));
+    if (!deps.charging) return c.json({ locations: [], fetched: {} });
+    c.header("cache-control", "public, max-age=60");
+    return c.json(deps.charging.along(line, within, minKw));
   });
 
   /** Live free spaces in car parks (DE: MobiData BW, NL: RDW) in a bbox of at most a city. */

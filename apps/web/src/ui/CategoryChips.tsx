@@ -36,7 +36,12 @@ function useChipScroller() {
     };
   }, []);
   const className = `chips${edges.left ? " fade-left" : ""}${edges.right ? " fade-right" : ""}`;
-  return { ref, className };
+  /** A mouse without a sideways wheel sees that there's more: one click scrolls on. */
+  const more = () => {
+    const el = ref.current;
+    if (el) el.scrollBy({ left: el.clientWidth * 0.7 });
+  };
+  return { ref, className, more, hiddenRight: edges.right };
 }
 
 /**
@@ -59,23 +64,37 @@ export function CategoryChips({
 }) {
   const chips = useChipScroller();
   return (
-    <nav ref={chips.ref} className={chips.className} aria-label={label ?? t("categories")}>
-      {leading}
-      {CATEGORIES.map((c) => {
-        const active = selected?.includes(c.id) ?? false;
-        return (
-          <button
-            key={c.id}
-            type="button"
-            className={`chip-button${active ? " active" : ""}`}
-            {...(selected ? { "aria-pressed": active } : {})}
-            onClick={() => onSelect(c.id)}
-          >
-            <Icon name={c.icon} size={16} /> {t(c.label)}
-          </button>
-        );
-      })}
-      {extra}
-    </nav>
+    <div className="chips-wrap">
+      <nav ref={chips.ref} className={chips.className} aria-label={label ?? t("categories")}>
+        {leading}
+        {CATEGORIES.map((c) => {
+          const active = selected?.includes(c.id) ?? false;
+          return (
+            <button
+              key={c.id}
+              type="button"
+              className={`chip-button${active ? " active" : ""}`}
+              {...(selected ? { "aria-pressed": active } : {})}
+              onClick={() => onSelect(c.id)}
+            >
+              <Icon name={c.icon} size={16} /> {t(c.label)}
+            </button>
+          );
+        })}
+        {extra}
+      </nav>
+      {chips.hiddenRight ? (
+        // for the mouse only: keyboard focus scrolls chips into view, touch swipes
+        <button
+          type="button"
+          className="chips-more"
+          tabIndex={-1}
+          aria-hidden="true"
+          onClick={chips.more}
+        >
+          <Icon name="chevron-right" size={16} />
+        </button>
+      ) : null}
+    </div>
   );
 }

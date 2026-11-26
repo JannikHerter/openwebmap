@@ -341,7 +341,15 @@ const TRAIN_CLASS: Partial<Record<MotisMode, string>> = {
 export function lineLabel(
   leg: Pick<MotisLeg, "displayName" | "routeShortName" | "tripShortName" | "mode">,
 ): string {
-  const raw = (leg.displayName || leg.routeShortName || leg.tripShortName || "").trim();
+  // some feeds name unknown lines "?" (trains of mode OTHER at Amsterdam Centraal): no name,
+  // the chip shows the vehicle alone
+  const name = (v: string | undefined) => (v?.trim() === "?" ? "" : v);
+  const raw = (
+    name(leg.displayName) ||
+    name(leg.routeShortName) ||
+    name(leg.tripShortName) ||
+    ""
+  ).trim();
   const cls = TRAIN_CLASS[leg.mode];
   if (cls && /^\d+$/.test(raw)) {
     const train = leg.tripShortName?.replace(/^0+/, "");
@@ -541,7 +549,7 @@ export function parseDepartures(res: MotisStopTimesResponse): Departure[] {
       scheduled,
       expected,
       realTime: st.realTime,
-      line: lineLabel(st) || "?",
+      line: lineLabel(st),
       headsign: headsignOf(st.headsign, st.tripTo?.name),
       vehicle,
       color,
@@ -583,18 +591,25 @@ export interface TransitQuery {
   quick?: boolean;
   /** Shared bikes and scooters (GBFS) before, after or instead of transit. */
   sharing?: boolean;
+  /** Walks of up to 45 min to and from the stops (see `planTransit`). */
+  longWalk?: boolean;
 }
+
+/** Marks our cursors of a plan with long walks: its pages need the same limits. */
+const LONG_WALK = "long:";
 
 const latLon = ([lon, lat]: LngLat) => `${lat.toFixed(6)},${lon.toFixed(6)}`;
 
 export function planUrl(q: TransitQuery): string {
+  const long = q.longWalk || q.cursor?.startsWith(LONG_WALK);
+  const walk = long ? "2700" : "900";
   const params = new URLSearchParams({
     fromPlace: latLon(q.from),
     toPlace: latLon(q.to),
     arriveBy: String(q.arriveBy),
-    // walk up to 15 min to the first and from the last stop
-    maxPreTransitTime: "900",
-    maxPostTransitTime: "900",
+    // walk up to 15 min to the first and from the last stop (45 min when that finds nothing)
+    maxPreTransitTime: walk,
+    maxPostTransitTime: walk,
     directModes: q.sharing ? "WALK,RENTAL" : "WALK",
     // with rental vehicles MOTIS searches every bike/scooter route up to this long, which is
     // slow (7 s for 60 min, 3 s for 30 min in Berlin, 2–3× that under load)
@@ -607,7 +622,7 @@ export function planUrl(q: TransitQuery): string {
     joinInterlinedLegs: "false",
   });
   if (q.time !== undefined) params.set("time", new Date(q.time).toISOString());
-  if (q.cursor) params.set("pageCursor", q.cursor);
+  if (q.cursor) params.set("pageCursor", q.cursor.replace(LONG_WALK, ""));
   if (q.sharing) {
     params.set("preTransitModes", "WALK,RENTAL");
     params.set("postTransitModes", "WALK,RENTAL");
@@ -624,11 +639,31 @@ async function getJson<T>(url: string, signal?: AbortSignal, timeoutMs?: number)
   return (await res.json()) as T;
 }
 
+/**
+ * Plans a trip. When no connection starts within a 15 min walk (the middle of Tempelhofer
+ * Feld, a village far from the next stop), asks again with walks of up to 45 min: a long
+ * walk to the train beats "no route".
+ */
 export async function planTransit(q: TransitQuery, signal?: AbortSignal): Promise<TransitPlan> {
   // shared bikes and scooters make MOTIS search many more ways: give it longer
-  return parsePlan(
-    await getJson<MotisPlanResponse>(planUrl(q), signal, q.sharing ? 30_000 : undefined),
-  );
+  const ask = async (query: TransitQuery) =>
+    parsePlan(
+      await getJson<MotisPlanResponse>(planUrl(query), signal, q.sharing ? 30_000 : undefined),
+    );
+  const plan = await ask(q);
+  if (plan.itineraries.length || q.cursor || q.longWalk) return plan;
+  const far = await ask({ ...q, longWalk: true });
+  if (!far.itineraries.length) return plan;
+  const mark = (cursor: string | undefined) => (cursor ? `${LONG_WALK}${cursor}` : undefined);
+  const earlierCursor = mark(far.earlierCursor);
+  const laterCursor = mark(far.laterCursor);
+  const walk = far.walk ?? plan.walk;
+  return {
+    itineraries: far.itineraries,
+    ...(walk ? { walk } : {}),
+    ...(earlierCursor ? { earlierCursor } : {}),
+    ...(laterCursor ? { laterCursor } : {}),
+  };
 }
 
 /** Next departures at the stop(s) around a point: a station's platforms are grouped. */

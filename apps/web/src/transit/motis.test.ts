@@ -123,6 +123,9 @@ describe("helpers", () => {
     expect(lineLabel({ mode: "HIGHSPEED_RAIL", displayName: "THA" })).toBe("THA");
     expect(lineLabel({ mode: "BUS", displayName: "132" })).toBe("132");
     expect(lineLabel({ mode: "REGIONAL_RAIL", displayName: "Intercity" })).toBe("Intercity");
+    expect(
+      lineLabel({ mode: "OTHER", displayName: "?", routeShortName: "?", tripShortName: "?" }),
+    ).toBe("");
   });
 
   it("replaces vague headsigns with the trip's last stop", () => {
@@ -176,6 +179,19 @@ describe("helpers", () => {
     expect(url.searchParams.get("fromPlace")).toBe("50.943000,6.958300");
     expect(url.searchParams.get("arriveBy")).toBe("true");
     expect(url.searchParams.get("time")).toBe("2026-11-23T07:30:00.000Z");
+    expect(url.searchParams.get("maxPreTransitTime")).toBe("900");
+  });
+
+  it("keeps the long walks of a retried plan when paging", () => {
+    const trip = {
+      from: [13.4, 52.47] as [number, number],
+      to: [13.32, 52.45] as [number, number],
+    };
+    const long = new URL(planUrl({ ...trip, arriveBy: false, longWalk: true }), "http://x");
+    expect(long.searchParams.get("maxPostTransitTime")).toBe("2700");
+    const page = new URL(planUrl({ ...trip, arriveBy: false, cursor: "long:abc" }), "http://x");
+    expect(page.searchParams.get("pageCursor")).toBe("abc");
+    expect(page.searchParams.get("maxPreTransitTime")).toBe("2700");
   });
 });
 

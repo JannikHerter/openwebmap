@@ -112,29 +112,41 @@ export function LineChip({
 /** Compact leg summary for the list: 🚶 4 › RE 1 › S 6 › 🚶 7. */
 function LegChips({ itinerary }: { itinerary: TransitItinerary }) {
   const legs = itinerary.legs.filter((l) => l.kind !== "walk" || l.durationS >= 120);
+  // read out as words ("walk 4 min, line RE 1, line S 6"), not as the chips' bare numbers
+  const spoken = legs
+    .map((l) => {
+      const min = Math.round(l.durationS / 60);
+      if (l.kind === "transit") return l.line ? t("legLine", { line: l.line }) : "";
+      return t(l.kind === "rental" ? "legRentalMin" : "legWalkMin", { min });
+    })
+    .filter(Boolean)
+    .join(", ");
   return (
-    <span className="leg-chips">
-      {legs.map((l, i) => (
-        <Fragment key={`${l.start}-${l.kind}-${l.line ?? ""}`}>
-          {i > 0 ? (
-            <span className="leg-sep" aria-hidden>
-              ›
-            </span>
-          ) : null}
-          {l.kind === "transit" ? (
-            <LineChip leg={l} />
-          ) : (
-            <span
-              className={`walk-chip${l.kind === "rental" ? " rental-chip" : ""}`}
-              title={l.kind === "rental" ? (l.rental?.system ?? "") : t("walk")}
-            >
-              <Icon name={l.kind === "rental" ? "bike" : "walk"} size={14} />
-              <span>{Math.round(l.durationS / 60)}</span>
-            </span>
-          )}
-        </Fragment>
-      ))}
-    </span>
+    <>
+      <span className="visually-hidden">{spoken}</span>
+      <span className="leg-chips" aria-hidden>
+        {legs.map((l, i) => (
+          <Fragment key={`${l.start}-${l.kind}-${l.line ?? ""}`}>
+            {i > 0 ? (
+              <span className="leg-sep" aria-hidden>
+                ›
+              </span>
+            ) : null}
+            {l.kind === "transit" ? (
+              <LineChip leg={l} />
+            ) : (
+              <span
+                className={`walk-chip${l.kind === "rental" ? " rental-chip" : ""}`}
+                title={l.kind === "rental" ? (l.rental?.system ?? "") : t("walk")}
+              >
+                <Icon name={l.kind === "rental" ? "bike" : "walk"} size={14} />
+                <span>{Math.round(l.durationS / 60)}</span>
+              </span>
+            )}
+          </Fragment>
+        ))}
+      </span>
+    </>
   );
 }
 

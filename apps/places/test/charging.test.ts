@@ -2,7 +2,7 @@ import { mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { parseChargy, parseDotNl } from "../src/charging/parse.ts";
+import { dutchAddress, parseChargy, parseDotNl } from "../src/charging/parse.ts";
 import { ChargingStore } from "../src/charging/store.ts";
 
 const fixture = (name: string) => readFileSync(join(import.meta.dirname, "fixtures", name), "utf8");
@@ -40,6 +40,33 @@ describe("charging feeds (real, trimmed samples)", () => {
     const res = store.inBbox(lon - 0.001, lat - 0.001, lon + 0.001, lat + 0.001);
     expect(res.locations).toHaveLength(1);
     expect(res.fetched.chargy).toBeDefined();
+  });
+
+  it("finds fast chargers along a line, nearest first", () => {
+    const store = new ChargingStore("test");
+    const at = (id: string, lngLat: [number, number], powerKw: number) => ({
+      id,
+      lngLat,
+      source: "ndw" as const,
+      connectors: [{ plug: "ccs" as const, powerKw, dc: true, total: 2 }],
+    });
+    store.set("ndw", [
+      at("on", [5.5, 52.0005], 150), // ~55 m from the line
+      at("near", [5.6, 52.01], 150), // ~1.1 km
+      at("slow", [5.5, 52.0], 11), // too slow
+      at("far", [5.7, 52.05], 150), // ~5.5 km
+    ]);
+    const line: Array<[number, number]> = [
+      [5.4, 52.0],
+      [5.8, 52.0],
+    ];
+    expect(store.along(line, 2000, 50).locations.map((l) => l.id)).toEqual(["on", "near"]);
+    expect(store.along(line, 6000, 0).locations.map((l) => l.id)).toEqual([
+      "slow",
+      "on",
+      "near",
+      "far",
+    ]);
   });
 
   it("keeps the last good download and loads it after a restart", async () => {
@@ -143,5 +170,17 @@ describe("BNetzA: one place per site", () => {
       row("d", "Delta 4, Berlin", 13.41),
     ]);
     expect(stacked.map((l) => l.id)).toEqual(["d"]);
+  });
+});
+
+describe("dutchAddress", () => {
+  it("puts the house number after the street", () => {
+    expect(dutchAddress("11 Jan Luijkenstraat")).toBe("Jan Luijkenstraat 11");
+    expect(dutchAddress("28a Johannes Vermeerstraat, Amsterdam")).toBe(
+      "Johannes Vermeerstraat 28a, Amsterdam",
+    );
+    expect(dutchAddress("Paulus Potterstraat 2")).toBe("Paulus Potterstraat 2");
+    expect(dutchAddress("1e Helmersstraat 5")).toBe("1e Helmersstraat 5");
+    expect(dutchAddress("2e Hugo de Grootstraat")).toBe("2e Hugo de Grootstraat");
   });
 });

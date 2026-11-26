@@ -15,7 +15,7 @@ import { useMap } from "../map/MapView.tsx";
 import { assignSites, fetchParking, freeLabel } from "../parking/parking.ts";
 import { evaluateOpenStates, type OpenState } from "../place/openingHours.ts";
 import { cuisineLabel, kindLabel } from "../place/osmLabels.ts";
-import { nearbyPlaces, type Place } from "../search/photon.ts";
+import { nearbyPlaces, type Place, tidyName } from "../search/photon.ts";
 import { useAppState, useDispatch } from "../state.tsx";
 import { CategoryChips } from "./CategoryChips.tsx";
 import { CATEGORIES, type CategoryDef } from "./categories.ts";
@@ -332,7 +332,7 @@ export function CategoryPanel() {
             if (known.some((p) => distanceM(p.lngLat, at) < 120)) continue;
             list.push({
               id: site.id,
-              name: site.name,
+              name: tidyName(site.name),
               lngLat: at,
               category: "amenity=parking",
               def: parkingDef,

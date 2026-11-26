@@ -3,7 +3,7 @@ import * as maplibregl from "maplibre-gl";
 import { useEffect, useRef } from "react";
 import { distanceM, type LngLat } from "../lib/geo.ts";
 import { t } from "../lib/i18n.ts";
-import { type Place, reverseGeocode, searchPlaces } from "../search/photon.ts";
+import { type Place, reverseGeocode, searchPlaces, tidyName } from "../search/photon.ts";
 import { type Action, useAppState, useDispatch } from "../state.tsx";
 import { useMap } from "./MapView.tsx";
 
@@ -150,7 +150,7 @@ export function MapInteractions() {
         const place: Place = poi
           ? {
               id: `poi:${String(poi.properties.name)}:${lngLat.join(",")}`,
-              name: String(poi.properties.name),
+              name: tidyName(String(poi.properties.name)),
               lngLat: (poi.geometry as GeoJSON.Point).coordinates as LngLat,
             }
           : await placeAt(lngLat);
@@ -197,7 +197,7 @@ export function MapInteractions() {
       }
       if (poi) {
         const coords = (poi.geometry as GeoJSON.Point).coordinates as LngLat;
-        const name = String(poi.properties.name);
+        const name = tidyName(String(poi.properties.name));
         const kind = poi.properties.kind ? String(poi.properties.kind) : undefined;
         const provisionalId = `poi:${name}:${coords[0].toFixed(6)},${coords[1].toFixed(6)}`;
         dispatch({

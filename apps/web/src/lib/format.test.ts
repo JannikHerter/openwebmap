@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { formatAgo, formatDateTime } from "./format.ts";
+import { formatAgo, formatDateTime, formatDistance } from "./format.ts";
 
 describe("formatAgo", () => {
   const now = Date.parse("2026-11-25T12:00:00Z");
@@ -18,5 +18,14 @@ describe("formatDateTime", () => {
     const now = new Date("2026-11-25T12:00:00Z");
     expect(formatDateTime("2026-12-01T09:00:00Z", now)).not.toMatch(/2026/);
     expect(formatDateTime("2029-11-12T09:00:00Z", now)).toMatch(/2029/);
+  });
+});
+
+describe("formatDistance", () => {
+  it("rounds metres and switches to km before showing '1000 m'", () => {
+    expect(formatDistance(64)).toBe("60 m");
+    expect(formatDistance(940)).toBe("950 m");
+    expect(formatDistance(980)).toBe("1 km");
+    expect(formatDistance(12_400)).toBe("12 km");
   });
 });

@@ -1,7 +1,9 @@
+import type { GeoJSONSource } from "maplibre-gl";
 import { useEffect, useState } from "react";
 import { formatDecimal, formatDistance, formatDuration } from "../lib/format.ts";
 import { cumulative, distanceM, type LngLat } from "../lib/geo.ts";
 import { t } from "../lib/i18n.ts";
+import { useMap } from "../map/MapView.tsx";
 import type { Place } from "../search/photon.ts";
 import { useAppState, useDispatch } from "../state.tsx";
 import { Icon } from "../ui/Icon.tsx";
@@ -45,6 +47,62 @@ function alongOf(shape: LngLat[], cum: number[], at: LngLat): number {
   return best;
 }
 
+const STOPS_SOURCE = "owm-ev-stops";
+
+/** The suggested stops on the map (numbered as in the list), before they are added. */
+function useStopsLayer(stops: ChargingStop[] | null | undefined) {
+  const map = useMap();
+  useEffect(() => {
+    if (!map || !stops?.length) return;
+    const data: GeoJSON.FeatureCollection = {
+      type: "FeatureCollection",
+      features: stops.map((s, i) => ({
+        type: "Feature",
+        geometry: { type: "Point", coordinates: [s.location.lngLat[0], s.location.lngLat[1]] },
+        properties: { n: String(i + 1) },
+      })),
+    };
+    const add = () => {
+      if (map.getSource(STOPS_SOURCE)) {
+        (map.getSource(STOPS_SOURCE) as GeoJSONSource).setData(data);
+        return;
+      }
+      map.addSource(STOPS_SOURCE, { type: "geojson", data });
+      map.addLayer({
+        id: "owm-ev-stops-dots",
+        type: "circle",
+        source: STOPS_SOURCE,
+        paint: {
+          "circle-radius": 10,
+          "circle-color": "#15803d",
+          "circle-stroke-color": "#fff",
+          "circle-stroke-width": 2,
+        },
+      });
+      map.addLayer({
+        id: "owm-ev-stops-n",
+        type: "symbol",
+        source: STOPS_SOURCE,
+        layout: {
+          "text-field": ["get", "n"],
+          "text-font": ["Noto Sans Medium"],
+          "text-size": 12,
+          "text-allow-overlap": true,
+        },
+        paint: { "text-color": "#fff" },
+      });
+    };
+    add();
+    map.on("style.load", add);
+    return () => {
+      map.off("style.load", add);
+      for (const id of ["owm-ev-stops-n", "owm-ev-stops-dots"])
+        if (map.getLayer(id)) map.removeLayer(id);
+      if (map.getSource(STOPS_SOURCE)) map.removeSource(STOPS_SOURCE);
+    };
+  }, [map, stops]);
+}
+
 /** Fast chargers to stop at when the range doesn't cover the trip; one tap adds them. */
 export function EvStops({ route, rangeKm }: { route: Route; rangeKm: number }) {
   const { waypoints } = useAppState();
@@ -52,6 +110,7 @@ export function EvStops({ route, rangeKm }: { route: Route; rangeKm: number }) {
   const [stops, setStops] = useState<ChargingStop[] | null | undefined>();
   const [unavailable, setUnavailable] = useState(false);
   const needed = route.lengthM > rangeKm * 1000 * 0.8;
+  useStopsLayer(stops);
   // charging stations already among the stops (added from here before, or by hand)
   const chargedKey = waypoints
     .slice(1, -1)

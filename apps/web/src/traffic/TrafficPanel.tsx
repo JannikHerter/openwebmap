@@ -1,10 +1,27 @@
-import type { SourcesResponse } from "@openwebmap/shared";
+import type { SourceId, SourceStatus, SourcesResponse } from "@openwebmap/shared";
 import { useEffect, useState } from "react";
 import { formatAgo, formatCount } from "../lib/format.ts";
-import { t } from "../lib/i18n.ts";
+import { type MessageKey, t } from "../lib/i18n.ts";
 import { useAppState, useDispatch } from "../state.tsx";
 import { fetchSources } from "./api.ts";
 import { FLOW_COLORS } from "./TrafficLayer.tsx";
+
+/** Source names in the UI language (the service names them in the publisher's). */
+const NAMES: Partial<Record<SourceId, MessageKey>> = {
+  autobahn: "srcAutobahn",
+  "ndw-speed": "srcNdwSpeed",
+  "ndw-traveltime": "srcNdwTravelTime",
+  "ndw-closures": "srcNdwClosures",
+  cita: "srcCita",
+  gipod: "srcGipod",
+};
+const sourceName = (s: SourceStatus) => {
+  const key = NAMES[s.id];
+  return key ? t(key) : s.name;
+};
+/** Licence names stay as published (CC0 1.0, Modellicentie …); descriptions are translated. */
+const sourceLicense = (s: SourceStatus) =>
+  s.id === "autobahn" ? t("licAutobahn") : s.id.startsWith("ndw-") ? t("licNdw") : s.license;
 
 /** Shows where traffic data comes from and how fresh it is ("transparent traffic"). */
 export function TrafficPanel() {
@@ -64,7 +81,7 @@ export function TrafficPanel() {
         {data?.sources.map((s) => (
           <li key={s.id}>
             <div className="source-head">
-              <strong>{s.name}</strong>
+              <strong>{sourceName(s)}</strong>
               <span className="badge">{s.country}</span>
             </div>
             <div className="muted">
@@ -82,7 +99,7 @@ export function TrafficPanel() {
               <a href={s.homepage} target="_blank" rel="noopener noreferrer">
                 {s.publisher}
               </a>{" "}
-              · {s.license}
+              · {sourceLicense(s)}
             </div>
           </li>
         ))}

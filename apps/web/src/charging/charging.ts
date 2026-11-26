@@ -1,4 +1,5 @@
 import type { ChargeLocation, ChargingResponse } from "@openwebmap/shared";
+import { encodePolyline } from "@openwebmap/shared/polyline";
 import { distanceM, type LngLat } from "../lib/geo.ts";
 import { withTimeout } from "../lib/http.ts";
 import type { Place } from "../search/photon.ts";
@@ -16,6 +17,22 @@ export async function fetchCharging(
   });
   // an error isn't "no chargers here": callers decide what to say
   if (!res.ok) throw new Error(`charging: HTTP ${res.status}`);
+  return (await res.json()) as ChargingResponse;
+}
+
+/** Chargers within `withinM` of a stretch of route (at most ~300 km), nearest to it first. */
+export async function fetchChargingAlong(
+  line: LngLat[],
+  signal?: AbortSignal,
+  minKw = 0,
+  withinM = 2000,
+): Promise<ChargingResponse> {
+  const params = new URLSearchParams({ line: encodePolyline(line, 5), within: String(withinM) });
+  if (minKw) params.set("minKw", String(minKw));
+  const res = await fetch(`/api/places/v1/charging/along?${params}`, {
+    signal: withTimeout(signal),
+  });
+  if (!res.ok) throw new Error(`charging along: HTTP ${res.status}`);
   return (await res.json()) as ChargingResponse;
 }
 

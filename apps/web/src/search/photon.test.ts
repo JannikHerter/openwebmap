@@ -243,4 +243,48 @@ describe("station names", () => {
     });
     expect(merged[0]?.id).toBe("s");
   });
+
+  const at = (id: string, name: string, lngLat: [number, number], extra: Partial<Place> = {}) => ({
+    ...place(id, name, "house"),
+    lngLat,
+    address: id,
+    ...extra,
+  });
+
+  it("near Brussels, 'Grote Markt' is the Grand-Place (found by its own-language name)", () => {
+    const brussels = { center: [4.3525, 50.8467] as [number, number], radiusKm: 10 };
+    const leuven = at("W510485147", "Grote Markt", [4.7011, 50.8791], {
+      category: "place=square",
+      tags: { wikidata: "Q1" },
+    });
+    const grandPlace = at("W3517898", "Grand Place", [4.3525, 50.8467], {
+      category: "place=square",
+      tags: { wikidata: "Q2" },
+    });
+    const native = [{ ...grandPlace, name: "Grand-Place - Grote Markt" }, leuven];
+    const merged = mergeResults([leuven, grandPlace], [leuven], "Grote Markt", 8, brussels, native);
+    expect(merged[0]?.id).toBe("W3517898");
+  });
+
+  it("opens the station itself, not its building, listing or a single stop", () => {
+    const hamburg = { center: [10.0, 53.55] as [number, number], radiusKm: 10 };
+    const heritage = at("W1", "Hamburg Hauptbahnhof", [10.0068, 53.553], {
+      category: "historic=heritage",
+      tags: { wikidata: "Q1" },
+    });
+    const station = at("N2", "Hamburg Hauptbahnhof", [10.0064, 53.5532], {
+      category: "railway=station",
+      tags: { wikidata: "Q2" },
+    });
+    const stop = at("N3", "Hamburg Hauptbahnhof", [10.007, 53.5509], { category: "railway=stop" });
+    const merged = mergeResults(
+      [heritage, station, stop],
+      [heritage, station],
+      "Hamburg Hauptbahnhof",
+      8,
+      hamburg,
+    );
+    expect(merged[0]?.id).toBe("N2");
+    expect(merged.filter((p) => p.id === "N2")).toHaveLength(1);
+  });
 });

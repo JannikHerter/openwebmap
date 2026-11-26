@@ -24,7 +24,8 @@ const dateTimeFmt = new Intl.DateTimeFormat(locale, {
 });
 
 export function formatDistance(meters: number): string {
-  if (meters < 1000) {
+  // from 975 m on, "1 km" (not "1000 m")
+  if (meters < 975) {
     const rounded = meters < 100 ? Math.round(meters / 10) * 10 : Math.round(meters / 50) * 50;
     return `${rounded} m`;
   }

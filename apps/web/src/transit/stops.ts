@@ -28,5 +28,7 @@ export function isTransitStop(place: Pick<Place, "category" | "isPin">): boolean
   const [key = "", value = ""] = place.category.split("=");
   // highway=platform etc. are fine, but e.g. highway=station doesn't exist; amenity=… covers
   // the basemap POIs (MapInteractions labels their kind as amenity=<kind>)
+  // the station building: search often finds it before the station (Utrecht Centraal)
+  if (key === "building") return value === "train_station";
   return STOP_KEYS.has(key) && STOP_VALUES.has(value);
 }

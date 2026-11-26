@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { oneLanguage, withOneLanguage } from "./wording.ts";
+import { oneLanguage, withLandmark, withOneLanguage } from "./wording.ts";
 
 describe("oneLanguage", () => {
   it("keeps the part of a Brussels street name in the UI language", () => {
@@ -30,5 +30,19 @@ describe("withDistance", () => {
       "In 400 metres, turn right onto Heumarkt.",
     );
     expect(withDistance("Turn left.", 238)).toBe("In 250 metres, turn left.");
+  });
+});
+
+describe("withLandmark", () => {
+  it("puts the landmark after the turn it belongs to", () => {
+    expect(withLandmark("Bear right. Then Turn right.", "Istanbul", "en")).toBe(
+      "Bear right. Near Istanbul. Then turn right.",
+    );
+    expect(withLandmark("Turn left onto Heumarkt.", "Aral", "en")).toBe(
+      "Turn left onto Heumarkt. Near Aral.",
+    );
+    expect(withLandmark("Bear right. Then Turn right.", undefined, "en")).toBe(
+      "Bear right. Then turn right.",
+    );
   });
 });

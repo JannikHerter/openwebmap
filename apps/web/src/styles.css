@@ -387,10 +387,46 @@ summary {
   pointer-events: none;
 }
 
-.search-chips .chips {
+.search-chips .chips-wrap {
   width: fit-content;
   max-width: 100%;
+}
+
+.search-chips .chips {
   pointer-events: auto;
+}
+
+.chips-wrap {
+  position: relative;
+  min-width: 0;
+}
+
+/* "more chips this way" for mouse users (touch swipes, keyboard focus scrolls) */
+.chips-more {
+  display: none;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .chips-more {
+    display: grid;
+    place-items: center;
+    position: absolute;
+    right: 0;
+    top: 2px;
+    width: 32px;
+    height: 32px;
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    background: var(--bg-elevated);
+    color: var(--text);
+    box-shadow: 0 1px 3px rgb(0 0 0 / 0.18);
+    cursor: pointer;
+    pointer-events: auto;
+  }
+
+  .chips-more:hover {
+    background: var(--bg-hover);
+  }
 }
 
 .chips {

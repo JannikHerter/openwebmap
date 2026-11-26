@@ -7,6 +7,10 @@ import { useStored } from "../lib/storage.ts";
 import { nativeName, type Place } from "../search/photon.ts";
 import { publishReview, ratingToStars } from "./mangrove.ts";
 
+/** "1 star", "4 stars", "3.5 stars" */
+const starsLabel = (n: number) =>
+  n === 1 ? t("reviewStar1") : t("reviewStarsN", { n: formatDecimal(n) });
+
 /** Mangrove ratings: 0 is one star, 100 is five. */
 const stars = (rating: number) => {
   const full = Math.max(1, Math.min(5, Math.round(ratingToStars(rating))));
@@ -114,9 +118,7 @@ export function PlaceReviews({ place }: { place: Place }) {
                 <span
                   className="review-stars"
                   role="img"
-                  aria-label={t("reviewStarsN", {
-                    n: formatDecimal(Math.round(ratingToStars(r.rating) * 10) / 10),
-                  })}
+                  aria-label={starsLabel(Math.round(ratingToStars(r.rating) * 10) / 10)}
                 >
                   {stars(r.rating)}{" "}
                 </span>
@@ -187,7 +189,7 @@ function ReviewForm({
               value={n}
               checked={rating === n}
               onChange={() => setRating(n)}
-              aria-label={t("reviewStarsN", { n })}
+              aria-label={starsLabel(n)}
             />
             <span aria-hidden>★</span>
           </label>

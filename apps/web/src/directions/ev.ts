@@ -1,5 +1,5 @@
 import type { ChargeLocation } from "@openwebmap/shared";
-import { fetchCharging } from "../charging/charging.ts";
+import { fetchChargingAlong } from "../charging/charging.ts";
 import { cumulative, distanceM, type LngLat } from "../lib/geo.ts";
 
 /** A charger to stop at, and where it lies along the route. */
@@ -14,10 +14,11 @@ const MIN_POWER_KW = 50;
 /** Arrive with some range left, and don't stop for the last few kilometres. */
 const USABLE = 0.8;
 const MAX_DETOUR_M = 1500;
-/** Search boxes (the charging API answers at most a city-sized box). */
-const BOX_DEG = 0.03;
-const SAMPLE_EVERY_M = 4000;
-const MAX_BOXES = 30;
+/** Chargers this far from the route are looked at (the detour check decides). */
+const ALONG_M = 2000;
+/** The stretch is sent as a line with a point every so often, in pieces of at most … */
+const POINT_EVERY_M = 500;
+const PIECE_M = 250_000;
 
 /** The fastest CCS charging point: the plug every electric car sold in Europe takes. */
 export function fastestPower(loc: ChargeLocation): number {
@@ -127,19 +128,29 @@ export async function planChargingStops(
     // look in the last 40 % before the range runs out
     const windowFrom = from + reach * 0.6;
     const windowTo = from + reach;
-    // boxes every few km along that stretch (the charging API answers city-sized boxes)
-    const boxes: Array<[number, number, number, number]> = [];
+    // that stretch as a line, in pieces the service takes (one request each, not one per
+    // few km)
+    const pieces: LngLat[][] = [];
+    let piece: LngLat[] = [];
+    let pieceFrom = windowFrom;
     let lastAt = Number.NEGATIVE_INFINITY;
-    for (let i = 0; i < shape.length && boxes.length < MAX_BOXES; i++) {
+    for (let i = 0; i < shape.length; i++) {
       const at = cum[i] ?? 0;
-      if (at < windowFrom || at > windowTo || at - lastAt < SAMPLE_EVERY_M) continue;
+      if (at < windowFrom || at > windowTo) continue;
+      if (at - lastAt < POINT_EVERY_M && cum[i + 1] !== undefined && (cum[i + 1] ?? 0) <= windowTo)
+        continue;
       lastAt = at;
-      const [lon, lat] = shape[i] as LngLat;
-      boxes.push([lon - BOX_DEG, lat - BOX_DEG, lon + BOX_DEG, lat + BOX_DEG]);
+      piece.push(shape[i] as LngLat);
+      if (at - pieceFrom >= PIECE_M) {
+        pieces.push(piece);
+        piece = [shape[i] as LngLat];
+        pieceFrom = at;
+      }
     }
+    if (piece.length >= 2) pieces.push(piece);
     const answers = await Promise.all(
-      boxes.map((b) =>
-        fetchCharging(b, signal, MIN_POWER_KW).catch((err: unknown) => {
+      pieces.map((line) =>
+        fetchChargingAlong(line, signal, MIN_POWER_KW, ALONG_M).catch((err: unknown) => {
           if ((err as Error).name === "AbortError") throw err;
           return undefined;
         }),
