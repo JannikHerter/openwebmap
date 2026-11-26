@@ -307,9 +307,13 @@ function useModeDurations(
   useEffect(() => {
     if (currentS !== undefined) setTimes((prev) => ({ ...prev, [mode]: currentS }));
   }, [mode, currentS]);
+  const currentRef = useRef(currentS);
+  currentRef.current = currentS;
   // biome-ignore lint/correctness/useExhaustiveDependencies: `key` captures all inputs
   useEffect(() => {
-    setTimes({});
+    // the current mode's own time stays (the effect above may have set it in this commit)
+    const own = currentRef.current;
+    setTimes(own !== undefined ? { [modeRef.current]: own } : {});
     if (!points || points.length < 2) return;
     const controller = new AbortController();
     const current = modeRef.current;
@@ -350,10 +354,12 @@ function PlannedWorks({
   events,
   options,
   avoided,
+  incomplete,
 }: {
   events: TrafficEvent[];
   options: RouteOptions;
   avoided: Route["plannedAvoided"];
+  incomplete: boolean;
 }) {
   const dispatch = useDispatch();
   // feeds list one site per direction or stretch: the same title and dates once in the list
@@ -368,6 +374,7 @@ function PlannedWorks({
   return (
     <>
       <p className="hint">{t("plannedTimeHint")}</p>
+      {incomplete ? <p className="status error">{t("plannedIncomplete")}</p> : null}
       {closures || options.avoidPlanned ? (
         <label className="planned-avoid">
           <input
@@ -439,7 +446,7 @@ export function DirectionsPanel() {
   const [recent] = useStored<Place[]>("recent", []);
   const suggestions = useMemo(() => [...saved, ...recent].slice(0, 6), [saved, recent]);
   const route = routes[selectedRoute];
-  const { onRoute: incidents, avoided, planned } = useRouteIncidents(route);
+  const { onRoute: incidents, avoided, planned, plannedFailed } = useRouteIncidents(route);
   const { itineraries } = state;
   const durations = useModeDurations(
     waypoints,
@@ -769,7 +776,12 @@ export function DirectionsPanel() {
             </details>
           ) : null}
           {route.departAt !== undefined ? (
-            <PlannedWorks events={planned} options={options} avoided={route.plannedAvoided} />
+            <PlannedWorks
+              events={planned}
+              options={options}
+              avoided={route.plannedAvoided}
+              incomplete={!!route.plannedIncomplete || !!plannedFailed}
+            />
           ) : null}
           <ElevationChart route={route} />
           <RoadBreakdownChart route={route} />

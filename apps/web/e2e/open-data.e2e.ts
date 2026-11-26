@@ -126,6 +126,10 @@ test("historic aerial photos (NL) load the chosen year through our proxy", async
 test("street photo coverage is drawn from Panoramax tiles through our service", async ({
   page,
 }) => {
+  // Panoramax is an outside service: the test checks our side, not whether it is up
+  await page.route(/\/api\/places\/v1\/street\/tiles\/\d+\/\d+\/\d+$/, (route) =>
+    route.fulfill({ status: 204 }),
+  );
   await page.goto("/#map=15/50.9413/6.9583");
   if (!(await devMap(page))) test.skip(true, "needs window.__owmMap of the dev build");
   await mapReady(page);

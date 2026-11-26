@@ -221,7 +221,7 @@ export function bboxIntersects(a: BBox, b: BBox): boolean {
 export interface PlacePhoto {
   /** Image URL on our own origin (signed proxy URL). */
   url: string;
-  /** A smaller version (480 px wide) of the same image, where the source offers one. */
+  /** A smaller version (500 px wide) of the same image, where the source offers one. */
   smallUrl?: string;
   width?: number;
   height?: number;
@@ -350,6 +350,8 @@ export interface ParkingSite {
   /** The operator's page. */
   url?: string;
   source: "mobidata-bw" | "rdw";
+  /** Who published it, where the licence asks to name them ("Stadt Freiburg"). */
+  publisher?: string;
 }
 
 export interface ParkingResponse {

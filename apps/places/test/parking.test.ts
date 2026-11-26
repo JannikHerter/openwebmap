@@ -116,7 +116,27 @@ describe("openSources", () => {
         attribution_license: "Nutzungsbedingungen der Toll Collect GmbH",
       },
       { id: 5, uid: "herrenberg", attribution_license: "CC 0 1.0" },
+      { id: 6, uid: "x", attribution_license: "CC BY-NC 4.0" },
+      { id: 7, uid: "y", attribution_license: "CC BY-ND 4.0" },
     ]);
     expect([...open].sort()).toEqual([1, 2, 5]);
+  });
+});
+
+describe("withoutStale", () => {
+  it("drops counts the operator reported hours ago", async () => {
+    const { withoutStale } = await import("../src/parking.ts");
+    const now = Date.parse("2026-11-25T12:00:00Z");
+    const site = {
+      id: "p",
+      name: "P1",
+      lngLat: [5.1, 52.09] as [number, number],
+      capacity: 300,
+      free: 17,
+      updated: "2026-11-23T12:00:00Z",
+      source: "rdw" as const,
+    };
+    expect(withoutStale(site, now).free).toBeUndefined();
+    expect(withoutStale({ ...site, updated: "2026-11-25T11:50:00Z" }, now).free).toBe(17);
   });
 });

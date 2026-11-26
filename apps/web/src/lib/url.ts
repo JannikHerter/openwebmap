@@ -81,6 +81,8 @@ export function stateFromUrl(search: string): AppState {
   const dir = params.get("dir");
   if (dir) {
     const names = (params.get("names") ?? "").split("|");
+    // stops that are charging stations (an electric car charges there: `chg=1,2`)
+    const charging = new Set((params.get("chg") ?? "").split(",").filter(Boolean).map(Number));
     const waypoints = dir.split(";").map((part, i): Place | null => {
       const lngLat = parseLngLat(part);
       if (!lngLat) return null;
@@ -89,6 +91,7 @@ export function stateFromUrl(search: string): AppState {
         name: names[i] || `${lngLat[1].toFixed(5)}, ${lngLat[0].toFixed(5)}`,
         lngLat,
         isPin: true,
+        ...(charging.has(i) ? { category: "amenity=charging_station" } : {}),
       };
     });
     const mode = MODES.find((m) => m === params.get("mode")) ?? "auto";
@@ -187,6 +190,7 @@ export function urlFromState(state: AppState): string {
     "dir",
     "mode",
     "names",
+    "chg",
     "reach",
     "min",
     "at",
@@ -219,6 +223,10 @@ export function urlFromState(state: AppState): string {
         .join(";"),
     );
     params.set("names", trip.map((w) => (w && !w.isMyLocation ? w.name : "")).join("|"));
+    const charging = trip.flatMap((w, i) =>
+      w?.category === "amenity=charging_station" && i > 0 && i < trip.length - 1 ? [i] : [],
+    );
+    if (charging.length) params.set("chg", charging.join(","));
     params.set("mode", state.mode);
     for (const [k, v] of routeOptionParams(state.options, state.mode)) params.set(k, v);
     if (state.mode === "transit" || state.mode === "auto") {

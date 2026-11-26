@@ -110,3 +110,14 @@ describe("broken coordinates in links", () => {
     expect(state.waypoints[1]?.lngLat).toEqual([6.7735, 51.2277]);
   });
 });
+
+describe("charging stops in shared links", () => {
+  it("keep being charging stations", async () => {
+    const { stateFromUrl } = await import("./url.ts");
+    const state = stateFromUrl(
+      "?dir=6.96,50.94;9.0,51.5;13.4,52.5&names=K|Ionity|B&chg=1&mode=auto&ev=250",
+    );
+    expect(state.waypoints[1]?.category).toBe("amenity=charging_station");
+    expect(state.waypoints[0]?.category).toBeUndefined();
+  });
+});

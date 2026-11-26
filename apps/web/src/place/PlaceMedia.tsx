@@ -61,33 +61,43 @@ export function PhotoGallery({ photos: all, name }: { photos: PlacePhoto[]; name
   const [index, setIndex] = useState(0);
   /** Photos whose image didn't load (publisher down, removed): left out, not a grey box. */
   const [broken, setBroken] = useState<ReadonlySet<string>>(new Set());
+  /** Photos whose small version failed: shown at full size instead. */
+  const [fullOnly, setFullOnly] = useState<ReadonlySet<string>>(new Set());
   // biome-ignore lint/correctness/useExhaustiveDependencies: start at the first photo for a new place
   useEffect(() => {
     setIndex(0);
     setBroken(new Set());
+    setFullOnly(new Set());
   }, [all]);
   const photos = all.filter((p) => !broken.has(p.url));
   const current = photos[index] ?? photos[0];
   if (!current) return null;
-  const drop = (url: string) => {
-    setBroken((b) => new Set(b).add(url));
+  const failed = (photo: PlacePhoto) => {
+    // the small size first: the full one may still be there
+    if (photo.smallUrl && !fullOnly.has(photo.url)) {
+      setFullOnly((f) => new Set(f).add(photo.url));
+      return;
+    }
+    setBroken((b) => new Set(b).add(photo.url));
     setIndex(0);
   };
   return (
     <figure className="place-photos">
       <div className="photo-hero">
         <img
+          // a new element when falling back, so the browser drops the srcset choice
+          key={`${current.url}${fullOnly.has(current.url) ? "#full" : ""}`}
           src={current.url}
-          {...(current.smallUrl
+          {...(current.smallUrl && !fullOnly.has(current.url)
             ? {
-                srcSet: `${current.smallUrl} 480w, ${current.url} 960w`,
+                srcSet: `${current.smallUrl} 500w, ${current.url} 960w`,
                 sizes: "(max-width: 767px) 100vw, 400px",
               }
             : {})}
           alt={current.kind === "street" ? `${t("streetView")}: ${name}` : name}
           loading="lazy"
           decoding="async"
-          onError={() => drop(current.url)}
+          onError={() => failed(current)}
           {...(current.width && current.height
             ? { width: current.width, height: current.height }
             : {})}

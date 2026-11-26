@@ -154,6 +154,10 @@ describe("getMedia", () => {
     expect(media.photos.every((p) => p.url.startsWith("/api/places/v1/image/"))).toBe(true);
     expect(media.photos.some((p) => p.source === "Panoramax")).toBe(true);
     expect(media.description?.source).toBe("Wikipedia");
+    // a phone-sized Commons thumbnail at one of Wikimedia's standard widths (480 px is not)
+    const commons = media.photos.find((p) => p.source === "Wikimedia Commons" && p.smallUrl);
+    const src = new URL(commons?.smallUrl ?? "", "http://x").searchParams.get("src") ?? "";
+    expect(src).toMatch(/\/500px-/);
     // nothing goes to a host we don't know
     expect(fetched.every((u) => /wikidata|wikimedia|wikipedia|panoramax/.test(u))).toBe(true);
   });

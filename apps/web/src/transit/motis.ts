@@ -597,8 +597,8 @@ export function planUrl(q: TransitQuery): string {
     maxPostTransitTime: "900",
     directModes: q.sharing ? "WALK,RENTAL" : "WALK",
     // with rental vehicles MOTIS searches every bike/scooter route up to this long, which is
-    // slow (7 s for 60 min, 3 s for 30 min in Berlin); a longer ride by shared bike is rare
-    maxDirectTime: q.sharing ? "1800" : "3600",
+    // slow (7 s for 60 min, 3 s for 30 min in Berlin, 2–3× that under load)
+    maxDirectTime: q.sharing ? "1200" : "3600",
     // stop names, track numbers … in the UI language where feeds have translations
     language,
     numItineraries: q.quick ? "1" : "5",
@@ -615,8 +615,8 @@ export function planUrl(q: TransitQuery): string {
   return `${BASE}/v6/plan?${params}`;
 }
 
-async function getJson<T>(url: string, signal?: AbortSignal): Promise<T> {
-  const res = await fetch(url, { signal: withTimeout(signal) });
+async function getJson<T>(url: string, signal?: AbortSignal, timeoutMs?: number): Promise<T> {
+  const res = await fetch(url, { signal: withTimeout(signal, timeoutMs) });
   if (!res.ok) {
     // MOTIS answers 4xx when a place can't be matched to the network / is outside the data
     throw new TransitError(`transit ${res.status}`, res.status >= 400 && res.status < 500);
@@ -625,7 +625,10 @@ async function getJson<T>(url: string, signal?: AbortSignal): Promise<T> {
 }
 
 export async function planTransit(q: TransitQuery, signal?: AbortSignal): Promise<TransitPlan> {
-  return parsePlan(await getJson<MotisPlanResponse>(planUrl(q), signal));
+  // shared bikes and scooters make MOTIS search many more ways: give it longer
+  return parsePlan(
+    await getJson<MotisPlanResponse>(planUrl(q), signal, q.sharing ? 30_000 : undefined),
+  );
 }
 
 /** Next departures at the stop(s) around a point: a station's platforms are grouped. */

@@ -1,9 +1,9 @@
 import type { TrafficEvent } from "@openwebmap/shared";
-import { bboxOf, bearingDeg, decodePolyline6, distanceM, type LngLat } from "../lib/geo.ts";
+import { bearingDeg, decodePolyline6, distanceM, type LngLat } from "../lib/geo.ts";
 import { withTimeout } from "../lib/http.ts";
 import { locale, t } from "../lib/i18n.ts";
 import type { TransitTime } from "../state.tsx";
-import { fetchEvents } from "../traffic/api.ts";
+import { fetchPlannedAlong } from "../traffic/api.ts";
 import { eventOnRoute } from "../traffic/useRouteIncidents.ts";
 import { isArrival } from "./maneuvers.ts";
 
@@ -108,6 +108,8 @@ export interface Route {
   departAt?: number;
   /** Trip planned ahead with "route around planned closures": how many it avoids. */
   plannedAvoided?: number | "impossible";
+  /** Part of the route's schedule couldn't be looked up: closures there may be missing. */
+  plannedIncomplete?: boolean;
 }
 
 export interface ElevationProfile {
@@ -592,8 +594,9 @@ async function closuresToAvoid(
   time: number,
   when: TransitTime | undefined,
   signal?: AbortSignal,
-): Promise<{ spots: ExcludedSpot[]; closures: number }> {
+): Promise<{ spots: ExcludedSpot[]; closures: number; incomplete?: boolean }> {
   const spots = new Map<string, ExcludedSpot>();
+  let incomplete = false;
   const closures = new Set<string>();
   for (let round = 0; round < 3 && spots.size < MAX_EXCLUDED; round++) {
     const data = await request(waypoints, mode, options, false, 0, signal, when, [
@@ -601,13 +604,13 @@ async function closuresToAvoid(
     ]).catch(() => undefined);
     if (!data?.trip) break;
     const shape = toRoute(data.trip, "probe", costingFor(mode, options)).shape;
-    const [w, s, e, n] = bboxOf(shape);
-    const events = await fetchEvents(
-      [w - 0.01, s - 0.01, e + 0.01, n + 0.01],
-      signal,
-      undefined,
-      time,
-    ).catch(() => undefined);
+    // what is scheduled when the car is on the road: for "arrive by", the departure
+    const at = when?.arriveBy ? time - data.trip.summary.time * 1000 : time;
+    const events = await fetchPlannedAlong(shape, at, signal).catch((err: unknown) => {
+      if ((err as Error).name === "AbortError") throw err;
+      incomplete = true;
+      return undefined;
+    });
     let added = 0;
     for (const f of events?.features ?? []) {
       // only what the router would enforce then, not display-only reports
@@ -622,7 +625,11 @@ async function closuresToAvoid(
     }
     if (!added) break;
   }
-  return { spots: [...spots.values()].slice(0, MAX_EXCLUDED), closures: closures.size };
+  return {
+    spots: [...spots.values()].slice(0, MAX_EXCLUDED),
+    closures: closures.size,
+    ...(incomplete ? { incomplete } : {}),
+  };
 }
 
 export async function fetchRoutes(
@@ -677,6 +684,7 @@ export async function fetchRoutes(
     for (const route of routes) {
       route.departAt = when?.arriveBy ? plannedTime - route.timeS * 1000 : plannedTime;
       if (options.avoidPlanned) route.plannedAvoided = avoidFailed ? "impossible" : avoid.closures;
+      if (avoid.incomplete) route.plannedIncomplete = true;
     }
 
   /** The time without traffic and better "via" labels from the actual roads (best effort). */

@@ -303,15 +303,13 @@ summary {
 /* long placeholders on narrow phones end in "…" rather than mid-word */
 .place-input input::placeholder {
   text-overflow: ellipsis;
+  /* the theme's muted text: readable in dark mode too (Chromium's default was 3.6:1) */
+  color: var(--fg-muted);
+  opacity: 1;
 }
 
 .place-input input {
   text-overflow: ellipsis;
-}
-
-/* results of the previous query while the new ones load */
-.place-results.stale [role="option"] {
-  opacity: 0.55;
 }
 
 .place-results {
@@ -1260,8 +1258,8 @@ summary {
 
 .layer-toggle {
   min-width: 0;
-  overflow-wrap: anywhere;
-  hyphens: auto;
+  /* whole words; only a word longer than the column breaks (no "Regenra-dar") */
+  overflow-wrap: break-word;
 }
 
 .layer-tile,
@@ -3555,4 +3553,23 @@ fieldset.indoor-levels {
   color: #fff;
   text-decoration: underline;
   padding: 0;
+}
+
+/* Layers panel: the year picker for historic aerial photos */
+.layers-year {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin: 8px 0 4px;
+  font-size: 0.9em;
+}
+
+.layers-year select {
+  font: inherit;
+  padding: 4px 8px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg);
+  color: var(--fg);
 }

@@ -12,21 +12,40 @@ export async function fetchParking(
   return (await res.json()) as ParkingResponse;
 }
 
+/** "P2" in "Hoog Catharijne P2", "Parkhaus P 5": the number operators sign car parks by. */
+const pNumber = (name: string | undefined) => /\bP\s?(\d{1,2})\b/i.exec(name ?? "")?.[1];
+
 /**
- * The live count for an OSM car park: the nearest feed site within `maxM` (RDW locates a
- * facility by its entrance, OSM by the car park's middle, so they can be ~100 m apart).
+ * Feed sites for a list of OSM car parks, each site to at most one car park, within `maxM`
+ * (RDW locates a facility by its entrance, OSM by the car park's middle, ~100 m apart). In a cluster
+ * (Hoog Catharijne's P2–P5 within 100 m) the nearest-per-car-park match gave one garage its
+ * neighbour's count. Pairs with the same P-number first, then the closest pairs.
  */
-export function nearestSite(sites: ParkingSite[], at: LngLat, maxM = 120): ParkingSite | undefined {
-  let best: ParkingSite | undefined;
-  let bestM = maxM;
-  for (const s of sites) {
-    const d = distanceM(s.lngLat, at);
-    if (d <= bestM) {
-      best = s;
-      bestM = d;
+export function assignSites(
+  parks: Array<{ id: string; name?: string; lngLat: LngLat }>,
+  sites: ParkingSite[],
+  maxM = 120,
+): Map<string, ParkingSite> {
+  const pairs: Array<{ park: string; site: ParkingSite; score: number }> = [];
+  for (const park of parks)
+    for (const site of sites) {
+      const d = distanceM(site.lngLat, park.lngLat);
+      if (d > maxM) continue;
+      const p = pNumber(park.name);
+      const q = pNumber(site.name);
+      // a different P-number is another car park, whatever the distance
+      if (p && q && p !== q) continue;
+      pairs.push({ park: park.id, site, score: d - (p && p === q ? 1000 : 0) });
     }
+  pairs.sort((a, b) => a.score - b.score);
+  const out = new Map<string, ParkingSite>();
+  const used = new Set<string>();
+  for (const { park, site } of pairs) {
+    if (out.has(park) || used.has(site.id)) continue;
+    out.set(park, site);
+    used.add(site.id);
   }
-  return best;
+  return out;
 }
 
 /** "Full", "123 free", or nothing when the site has no live count. */
@@ -36,6 +55,6 @@ export function freeLabel(site: ParkingSite): { free: number; total?: number } |
 }
 
 export const PARKING_SOURCES: Record<ParkingSite["source"], string> = {
-  "mobidata-bw": "MobiData BW and its publishers (DL-DE-BY-2.0, CC BY 4.0, CC0)",
+  "mobidata-bw": "via MobiData BW (DL-DE-BY-2.0, CC BY 4.0, CC0)",
   rdw: "RDW (CC0)",
 };

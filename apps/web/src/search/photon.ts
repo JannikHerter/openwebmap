@@ -139,6 +139,14 @@ const PART_OF_STATION = new Set([
   "building=train_station",
 ]);
 
+/** Not what someone searching "IKEA" or a café's name means, unless they ask for it. */
+const BESIDE_PLACES = new Set([
+  "amenity=bicycle_parking",
+  "amenity=parking",
+  "amenity=parking_entrance",
+  "highway=bus_stop",
+]);
+
 /**
  * How people write station names → how OSM names them: "Köln Hbf" is "Köln Hauptbahnhof",
  * "Utrecht CS" is "Utrecht Centraal". Photon doesn't know these abbreviations.
@@ -181,7 +189,11 @@ export function mergeResults(
   const near = (p: Place) => !view || distanceM(p.lngLat, view.center) <= view.radiusKm * 1000;
   // parts of a station (platforms, entrances, stop positions, the railway "site") come after
   // the station itself and everything else with that name
-  const part = (p: Place) => (PART_OF_STATION.has(p.category ?? "") ? 1 : 0);
+  const aboutParking = /park|halte|stop|bus/i.test(q);
+  const part = (p: Place) =>
+    PART_OF_STATION.has(p.category ?? "") || (!aboutParking && BESIDE_PLACES.has(p.category ?? ""))
+      ? 1
+      : 0;
   // within a group, places near the view before far ones (Photon's bias can still put Halle's
   // Hauptbahnhof before Cologne's), then Photon's order
   const score = (p: Place) => (hasWord(p) ? 2 : 0) + (hasWord(p) && wellKnown(p) ? 1 : 0);

@@ -158,7 +158,9 @@ export function PlaceInput({
           ...(coordsOption ? [coordsOption] : []),
           ...(categoryOption ? [categoryOption] : []),
           ...ownMatches,
-          ...results,
+          // only the results of what is typed now: a click on the previous query's would
+          // open a place the user is no longer asking for
+          ...(resultsFor.current === text.trim() ? results : []),
         ],
   );
   const open =
@@ -239,8 +241,8 @@ export function PlaceInput({
             } else if (e.key === "Enter") {
               const option = options[Math.max(active, 0)];
               const waiting = resultsFor.current !== text.trim() && text.trim().length >= 2;
-              // results for an older query, or none yet: take the first one when they come
-              const stale = waiting && (!option || results.includes(option));
+              // no results for what is typed yet: take the first one when they come
+              const stale = waiting && !option;
               if (stale) enterPending.current = true;
               else if (option) void choose(option);
             } else if (e.key === "Escape") {
@@ -257,9 +259,7 @@ export function PlaceInput({
       ) : null}
       {open ? (
         <div
-          className={`place-results${options.length === 0 ? " inline" : ""}${
-            status === "loading" && resultsFor.current !== text.trim() ? " stale" : ""
-          }`}
+          className={`place-results${options.length === 0 ? " inline" : ""}`}
           id={listId}
           role="listbox"
           aria-busy={status === "loading"}

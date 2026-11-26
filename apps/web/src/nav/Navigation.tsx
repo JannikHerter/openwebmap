@@ -575,7 +575,8 @@ export function Navigation() {
               {next.sign ? <SignLine sign={next.sign} /> : null}
             </div>
           </div>
-        ) : (
+        ) : gps.problem ? null : (
+          // without a position there's nothing being worked out: the notice above says why
           <div className="nav-instruction">{t("routing")}</div>
         )}
         {lanes && !arrived ? (

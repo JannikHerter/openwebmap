@@ -2,7 +2,7 @@ import type { TrafficEvent } from "@openwebmap/shared";
 import { useEffect, useState } from "react";
 import type { Route } from "../directions/valhalla.ts";
 import { bboxOf, bearingDeg, type LngLat, snapToLine } from "../lib/geo.ts";
-import { fetchEvents } from "./api.ts";
+import { fetchEvents, fetchPlannedAlong } from "./api.ts";
 
 const MAX_DISTANCE_M = 40;
 
@@ -11,22 +11,26 @@ function angleDiff(a: number, b: number): number {
   return d > 180 ? 360 - d : d;
 }
 
-/** Whether an event lies on the route and points in the same direction. */
+/**
+ * Whether an event lies on the route and points in the same direction. A closure the route
+ * only partly uses (it joins or leaves the closed road midway) counts too: at least two of its
+ * points on the route, in driving order.
+ */
 export function eventOnRoute(event: Pick<TrafficEvent, "geometry">, route: LngLat[]): boolean {
   const coords: LngLat[] =
     event.geometry.type === "Point" ? [event.geometry.coordinates] : event.geometry.coordinates;
-  const first = coords[0];
-  const last = coords[coords.length - 1];
-  if (!first || !last) return false;
-  const a = snapToLine(route, first);
-  if (!a || a.distanceM > MAX_DISTANCE_M) return false;
-  if (coords.length < 2) return true;
-  const b = snapToLine(route, last);
-  if (!b || b.distanceM > MAX_DISTANCE_M) return false;
+  if (!coords.length) return false;
+  const on = coords
+    .map((p, i) => ({ i, snap: snapToLine(route, p) }))
+    .filter((x) => x.snap && x.snap.distanceM <= MAX_DISTANCE_M);
+  if (coords.length < 2) return on.length > 0;
+  const a = on[0];
+  const b = on[on.length - 1];
+  if (!a?.snap || !b?.snap || a === b) return false;
   // same driving direction (excludes the opposite carriageway)
-  if (b.alongM <= a.alongM) return false;
-  const eventBearing = bearingDeg(first, coords[1] as LngLat);
-  const routeBearing = bearingDeg(route[a.index] as LngLat, route[a.index + 1] as LngLat);
+  if (b.snap.alongM <= a.snap.alongM) return false;
+  const eventBearing = bearingDeg(coords[a.i] as LngLat, coords[a.i + 1] as LngLat);
+  const routeBearing = bearingDeg(route[a.snap.index] as LngLat, route[a.snap.index + 1] as LngLat);
   return angleDiff(eventBearing, routeBearing) < 60;
 }
 
@@ -37,6 +41,8 @@ export interface RouteIncidents {
   avoided: TrafficEvent[];
   /** For a trip planned ahead: roadworks and closures scheduled at its departure time. */
   planned: TrafficEvent[];
+  /** The schedule couldn't be looked up (all or part of the route). */
+  plannedFailed?: boolean;
 }
 
 const NONE: RouteIncidents = { onRoute: [], avoided: [], planned: [] };
@@ -56,7 +62,12 @@ export function useRouteIncidents(route: Route | undefined): RouteIncidents {
     const e = Math.max(...boxes.map((b) => b[2]));
     const n = Math.max(...boxes.map((b) => b[3]));
     const at = route.departAt;
-    fetchEvents([w - 0.01, s - 0.01, e + 0.01, n + 0.01], controller.signal, undefined, at)
+    // a trip planned ahead: its schedule along the route, in sections (long trips are large)
+    const request =
+      at !== undefined
+        ? fetchPlannedAlong(route.shape, at, controller.signal)
+        : fetchEvents([w - 0.01, s - 0.01, e + 0.01, n + 0.01], controller.signal);
+    request
       .then((data) => {
         if (at !== undefined) {
           const planned = data.features
@@ -82,7 +93,10 @@ export function useRouteIncidents(route: Route | undefined): RouteIncidents {
         }
         setResult({ onRoute, avoided, planned: [] });
       })
-      .catch(() => {});
+      .catch((err: unknown) => {
+        if ((err as Error).name !== "AbortError" && at !== undefined)
+          setResult({ ...NONE, plannedFailed: true });
+      });
     return () => controller.abort();
   }, [route]);
 

@@ -179,8 +179,9 @@ async function loadMedia(q: MediaQuery, deps: MediaDeps): Promise<PlaceMediaResp
     .map((p) => {
       const { src, ...rest } = p;
       const photo: PlacePhoto = { ...rest, url: proxyUrl(deps.publicPrefix, deps.secret, src) };
-      // Commons thumbnails name their width: a phone-sized one for the card (a third the bytes)
-      const small = src.includes("/960px-") ? src.replace("/960px-", "/480px-") : undefined;
+      // Commons thumbnails name their width: a phone-sized one for the card (about a third of
+      // the bytes). Only Wikimedia's standard widths exist (480 px answers 400; 500 px is one).
+      const small = src.includes("/960px-") ? src.replace("/960px-", "/500px-") : undefined;
       if (small) photo.smallUrl = proxyUrl(deps.publicPrefix, deps.secret, small);
       return photo;
     });

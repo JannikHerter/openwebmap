@@ -12,7 +12,7 @@ import { formatDistance, formatTime } from "../lib/format.ts";
 import { bboxOf, distanceM, type LngLat } from "../lib/geo.ts";
 import { t } from "../lib/i18n.ts";
 import { useMap } from "../map/MapView.tsx";
-import { fetchParking, freeLabel, nearestSite } from "../parking/parking.ts";
+import { assignSites, fetchParking, freeLabel } from "../parking/parking.ts";
 import { evaluateOpenStates, type OpenState } from "../place/openingHours.ts";
 import { cuisineLabel, kindLabel } from "../place/osmLabels.ts";
 import { nearbyPlaces, type Place } from "../search/photon.ts";
@@ -97,10 +97,9 @@ function useParkingAvailability(places: Array<Place & { def: CategoryDef }>) {
     )
       .then((res) => {
         const map = new Map<string, { free: number; total?: number }>();
-        for (const p of parks) {
-          const site = nearestSite(res.sites, p.lngLat);
-          const label = site ? freeLabel(site) : undefined;
-          if (label) map.set(p.id, label);
+        for (const [id, site] of assignSites(parks, res.sites)) {
+          const label = freeLabel(site);
+          if (label) map.set(id, label);
         }
         setById(map);
       })

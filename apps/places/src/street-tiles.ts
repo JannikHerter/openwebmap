@@ -32,6 +32,11 @@ export function inRegion(z: number, x: number, y: number): boolean {
 
 export type StreetTile = { status: "ok"; body: Uint8Array } | { status: "none" | "error" };
 
+const MAX_WAITING = 50;
+/** Consecutive failures before pausing, and for how long. */
+const PAUSE_AFTER = 5;
+const PAUSE_MS = 60_000;
+
 export class StreetTiles {
   private readonly cache = new Map<string, { at: number; body: Uint8Array }>();
   private readonly inflight = new Map<string, Promise<StreetTile>>();
@@ -68,17 +73,33 @@ export class StreetTiles {
     return result;
   }
 
+  /** Panoramax down: answer at once for a while instead of queueing behind timeouts. */
+  private pausedUntil = 0;
+  private failures = 0;
+
   private async download(key: string): Promise<StreetTile> {
+    if (Date.now() < this.pausedUntil) return { status: "error" };
+    // a view asks for a few dozen tiles; more waiting means the upstream is stuck
+    if (this.waiting.length >= MAX_WAITING) return { status: "error" };
     while (this.active >= PARALLEL) await new Promise<void>((r) => this.waiting.push(r));
     this.active += 1;
     try {
       const res = await this.fetchImpl(`${STREET_TILES}/${key}.mvt`, {
         headers: { "user-agent": this.userAgent },
-        signal: AbortSignal.timeout(20_000),
+        signal: AbortSignal.timeout(10_000),
       });
-      if (!res.ok) return { status: "error" };
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      this.failures = 0;
       return { status: "ok", body: new Uint8Array(await res.arrayBuffer()) };
-    } catch {
+    } catch (err) {
+      this.failures += 1;
+      if (this.failures >= PAUSE_AFTER) {
+        this.pausedUntil = Date.now() + PAUSE_MS;
+        this.failures = 0;
+        console.warn(
+          `${new Date().toISOString()} street tiles: Panoramax failing (${String(err)}), pausing ${PAUSE_MS / 1000} s`,
+        );
+      }
       return { status: "error" };
     } finally {
       this.active -= 1;

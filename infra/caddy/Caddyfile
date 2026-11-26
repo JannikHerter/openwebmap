@@ -110,6 +110,8 @@
 	# Traffic service
 	handle_path /api/traffic/* {
 		reverse_proxy {$TRAFFIC_UPSTREAM} {
+			# who the client is, for the service's rate limit: set here, whatever the client sent
+			header_up X-Client-IP {client_ip}
 			header_down -Access-Control-Allow-Origin
 		}
 	}

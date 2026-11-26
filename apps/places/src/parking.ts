@@ -39,6 +39,8 @@ interface MobiDataSource {
   id: number;
   uid?: string;
   attribution_license?: string | null;
+  /** Whom the licence asks to name ("Stadt Freiburg"). */
+  attribution_contributor?: string | null;
 }
 
 /** Licences we may republish under (with attribution): Datenlizenz Deutschland, CC BY, CC0. */
@@ -51,9 +53,17 @@ const OPEN_LICENCE =
  */
 export function openSources(sources: MobiDataSource[]): Set<number> {
   return new Set(
-    sources.filter((s) => OPEN_LICENCE.test(s.attribution_license ?? "")).map((s) => s.id),
+    sources
+      .filter((s) => {
+        const licence = s.attribution_license ?? "";
+        return OPEN_LICENCE.test(licence) && !NOT_FREE.test(licence);
+      })
+      .map((s) => s.id),
   );
 }
+
+/** Variants that would match the pattern above but aren't free to reuse here. */
+const NOT_FREE = /\b(nc|nd)\b|-n[cd]\b|non-?commercial|nicht.?kommerziell|keine bearbeitung/i;
 
 /**
  * The same car park reported twice (MobiData BW aggregates several publishers: "Parkgarage
@@ -155,10 +165,23 @@ export function applyRdwDynamic(site: ParkingSite, json: RdwDynamic): ParkingSit
   return next;
 }
 
+/** How long a facility's last count stands in when its live feed fails. */
+const KEEP_FAILED_MS = 30 * 60_000;
+/** A count the operator reported longer ago than this isn't "free now". */
+const STALE_COUNT_MS = 2 * 3600_000;
+
+/** The site without its live numbers when the operator's own report is old. */
+export function withoutStale(site: ParkingSite, now = Date.now()): ParkingSite {
+  const at = Date.parse(site.updated ?? "");
+  if (!Number.isFinite(at) || now - at <= STALE_COUNT_MS) return site;
+  const { free: _free, full: _full, ...rest } = site;
+  return rest;
+}
+
 export class ParkingStore {
   private de: ParkingSite[] = [];
   private nl: Array<ParkingSite & { live: string }> = [];
-  private readonly live = new Map<string, { at: number; site: ParkingSite }>();
+  private readonly live = new Map<string, { at: number; okAt: number; site: ParkingSite }>();
   private readonly userAgent: string;
   private readonly fetchImpl: typeof fetch;
   private readonly cacheDir: string | undefined;
@@ -181,6 +204,10 @@ export class ParkingStore {
   async refreshGermany(): Promise<void> {
     const sources: { items?: MobiDataSource[] } = await this.json(MOBIDATA_SOURCES);
     const open = openSources(sources.items ?? []);
+    // CC BY and DL-DE ask to name the publisher, per site
+    const publisher = new Map(
+      (sources.items ?? []).map((s) => [s.id, s.attribution_contributor?.trim() || s.uid || ""]),
+    );
     const all: MobiDataSite[] = [];
     let start: number | undefined;
     for (let page = 0; page < 30; page++) {
@@ -191,8 +218,13 @@ export class ParkingStore {
       if (data.next_id === undefined || data.next_id === null || !data.items?.length) break;
       start = data.next_id;
     }
+    const kept = all.filter((s) => s.source_id !== undefined && open.has(s.source_id));
+    const byId = new Map(kept.map((s) => [String(s.id), publisher.get(s.source_id ?? -1) ?? ""]));
     this.de = dedupeSites(
-      parseMobiData(all.filter((s) => s.source_id !== undefined && open.has(s.source_id))),
+      parseMobiData(kept).map((site) => {
+        const by = byId.get(site.id.replace(/^mobidata-bw:/, ""));
+        return by ? { ...site, publisher: by.slice(0, 120) } : site;
+      }),
     );
   }
 
@@ -244,15 +276,21 @@ export class ParkingStore {
           continue;
         }
         const { live: _live, ...site } = f;
-        const updated = await this.json<RdwDynamic>(f.live, 10_000)
+        const now = Date.now();
+        const fresh = await this.json<RdwDynamic>(f.live, 10_000)
           .then((d) => applyRdwDynamic(site, d))
-          .catch(() => hit?.site ?? site);
-        this.live.set(f.id, { at: Date.now(), site: updated });
+          .catch(() => undefined);
+        // a failed refresh keeps the last count a while, not for ever (an outage must not
+        // look live): up to 30 min after the last successful one
+        const okAt = fresh ? now : (hit?.okAt ?? 0);
+        const updated = fresh ?? (hit && now - okAt < KEEP_FAILED_MS ? hit.site : site);
+        this.live.set(f.id, { at: now, okAt, site: updated });
         current.push(updated);
       }
     };
     await Promise.all(Array.from({ length: PARALLEL }, worker));
-    return { sites: [...this.de.filter(inside), ...current] };
+    const now = Date.now();
+    return { sites: [...this.de.filter(inside), ...current].map((s) => withoutStale(s, now)) };
   }
 
   start(log: (msg: string) => void): void {

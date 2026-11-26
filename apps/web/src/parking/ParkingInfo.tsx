@@ -5,7 +5,7 @@ import { formatAgo } from "../lib/format.ts";
 import { t } from "../lib/i18n.ts";
 import type { Place } from "../search/photon.ts";
 import { Icon } from "../ui/Icon.tsx";
-import { fetchParking, freeLabel, nearestSite, PARKING_SOURCES } from "./parking.ts";
+import { assignSites, fetchParking, freeLabel, PARKING_SOURCES } from "./parking.ts";
 
 export function isCarPark(place: Place): boolean {
   return (
@@ -23,7 +23,8 @@ export function ParkingInfo({ place }: { place: Place }) {
     const controller = new AbortController();
     const load = () =>
       fetchParking(boxAround(place.lngLat, 200), controller.signal)
-        .then((res) => setSite(nearestSite(res.sites, place.lngLat)))
+        // with its name: "P2" takes P2's count, not the closer P3's
+        .then((res) => setSite(assignSites([place], res.sites).get(place.id)))
         .catch(() => {});
     void load();
     const timer = setInterval(() => !document.hidden && load(), 120_000);
@@ -31,7 +32,7 @@ export function ParkingInfo({ place }: { place: Place }) {
       clearInterval(timer);
       controller.abort();
     };
-  }, [place.lngLat]);
+  }, [place]);
 
   const label = site ? freeLabel(site) : undefined;
   if (!site || !label) return null;
@@ -56,7 +57,8 @@ export function ParkingInfo({ place }: { place: Place }) {
       <p className="muted small">
         {[
           site.updated ? t("chargingReported", { ago: formatAgo(site.updated) }) : undefined,
-          `${t("chargingSource")}: ${PARKING_SOURCES[site.source]}`,
+          // the publisher the licence asks to name, then the platform it came through
+          `${t("chargingSource")}: ${site.publisher ? `${site.publisher}, ` : ""}${PARKING_SOURCES[site.source]}`,
         ]
           .filter(Boolean)
           .join(" · ")}

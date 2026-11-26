@@ -117,8 +117,9 @@ export async function planChargingStops(
   const charged = [...chargedAt].sort((a, b) => a - b);
   let from = 0;
   while (total - from > reach) {
-    // a stop the user already added within reach: charge there and go on from it
-    const existing = charged.filter((a) => a > from && a <= from + reach).at(-1);
+    // a stop the user already added within reach: charge there and go on from it (with some
+    // slack: driving to it is a small detour the straight projection doesn't see)
+    const existing = charged.filter((a) => a > from && a <= from + reach * 1.15).at(-1);
     if (existing !== undefined) {
       from = existing;
       continue;

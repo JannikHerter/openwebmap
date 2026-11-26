@@ -179,6 +179,8 @@ export function LiveViewer() {
   const [closed, setClosed] = useState(false);
   const marker = useRef<maplibregl.Marker | undefined>(undefined);
   const centred = useRef(false);
+  /** Where the map was before it went to the shared position: back there on closing. */
+  const before = useRef<{ center: [number, number]; zoom: number } | undefined>(undefined);
   const [following, setFollowing] = useState(true);
 
   useEffect(() => {
@@ -234,6 +236,8 @@ export function LiveViewer() {
     // follow the shared position until the viewer moves the map themselves
     if (!centred.current) {
       centred.current = true;
+      const c = map.getCenter();
+      before.current = { center: [c.lng, c.lat], zoom: map.getZoom() };
       map.easeTo({ center: [position.lon, position.lat], zoom: Math.max(map.getZoom(), 15) });
     } else if (following) map.easeTo({ center: [position.lon, position.lat], duration: 800 });
   }, [map, position, closed, following]);
@@ -290,6 +294,8 @@ export function LiveViewer() {
         onClick={() => {
           marker.current?.remove();
           marker.current = undefined;
+          // leave the sharer's area before the overlays (traffic) ask about the view again
+          if (before.current) map?.jumpTo(before.current);
           setClosed(true);
         }}
       >

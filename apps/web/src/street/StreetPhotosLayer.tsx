@@ -1,4 +1,4 @@
-import type { MapLayerMouseEvent } from "maplibre-gl";
+import type { ErrorEvent, MapLayerMouseEvent, MapSourceDataEvent } from "maplibre-gl";
 import { useEffect, useState } from "react";
 import type { LngLat } from "../lib/geo.ts";
 import { t } from "../lib/i18n.ts";
@@ -15,6 +15,27 @@ export function StreetPhotosLayer() {
   const map = useMap();
   const [layers] = useMapLayers();
   const [open, setOpen] = useState<LngLat>();
+  /** Tiles failed (Panoramax down): say so, an empty layer looks like "no photos here". */
+  const [failed, setFailed] = useState(false);
+
+  useEffect(() => {
+    if (!map || !layers.streetPhotos) {
+      setFailed(false);
+      return;
+    }
+    const onError = (e: ErrorEvent & { sourceId?: string }) => {
+      if (e.sourceId === SOURCE) setFailed(true);
+    };
+    const onData = (e: MapSourceDataEvent) => {
+      if (e.sourceId === SOURCE && e.tile) setFailed(false);
+    };
+    map.on("error", onError);
+    map.on("sourcedata", onData);
+    return () => {
+      map.off("error", onError);
+      map.off("sourcedata", onData);
+    };
+  }, [map, layers.streetPhotos]);
 
   useEffect(() => {
     if (!map) return;
@@ -84,7 +105,17 @@ export function StreetPhotosLayer() {
     };
   }, [map, layers.streetPhotos]);
 
-  return open ? (
-    <StreetViewer lngLat={open} name={t("layerStreetPhotos")} onClose={() => setOpen(undefined)} />
+  if (open)
+    return (
+      <StreetViewer
+        lngLat={open}
+        name={t("layerStreetPhotos")}
+        onClose={() => setOpen(undefined)}
+      />
+    );
+  return failed ? (
+    <div className="radar-bar traffic-alert" role="status">
+      <span>{t("streetPhotosUnavailable")}</span>
+    </div>
   ) : null;
 }
