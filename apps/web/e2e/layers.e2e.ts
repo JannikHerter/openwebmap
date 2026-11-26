@@ -269,6 +269,25 @@ test("3D view with terrain tilts the map onto the relief", async ({ page }) => {
     .toBeNull();
 });
 
+test("traffic flow lines are drawn from the compact road shapes (NDW, Amsterdam)", async ({
+  page,
+}) => {
+  const shapes = page.waitForResponse((r) => r.url().includes("/api/traffic/v1/flow/shapes"));
+  await page.goto("/#map=12/52.3730/4.8900");
+  await mapReady(page);
+  expect((await shapes).url()).toContain("format=polyline");
+  await expect
+    .poll(
+      () =>
+        page.evaluate(() => {
+          const map = (window as unknown as { __owmMap: DevMap }).__owmMap;
+          return (map.querySourceFeatures as (id: string) => unknown[])("owm-flow").length;
+        }),
+      { timeout: 20_000 },
+    )
+    .toBeGreaterThan(50);
+});
+
 test("light/dark switch keeps satellite, terrain and traffic layers", async ({ page }) => {
   await page.goto("/#map=13/50.9413/6.9583");
   await mapReady(page);

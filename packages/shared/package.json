@@ -6,7 +6,8 @@
   "license": "AGPL-3.0-only",
   "exports": {
     ".": "./src/index.ts",
-    "./limits": "./src/limits.ts"
+    "./limits": "./src/limits.ts",
+    "./polyline": "./src/polyline.ts"
   },
   "scripts": {
     "typecheck": "tsc -p tsconfig.json"

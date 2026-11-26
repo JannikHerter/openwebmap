@@ -4,6 +4,7 @@ import type {
   FlowSpeedsResponse,
   SourcesResponse,
 } from "@openwebmap/shared";
+import { type PackedFlowShapes, unpackFlowShapes } from "@openwebmap/shared/polyline";
 import { withTimeout } from "../lib/http.ts";
 
 const BASE = "/api/traffic/v1";
@@ -18,12 +19,13 @@ export async function fetchFlowShapes(
   signal?: AbortSignal,
   fresh = false,
 ): Promise<FlowShapesResponse> {
-  const res = await fetch(`${BASE}/flow/shapes?${flowQuery(bbox, zoom)}`, {
+  // as polylines: a third of the bytes and an eighth of the JSON of GeoJSON
+  const res = await fetch(`${BASE}/flow/shapes?${flowQuery(bbox, zoom)}&format=polyline`, {
     signal: withTimeout(signal),
     ...(fresh ? { cache: "no-cache" as const } : {}),
   });
   if (!res.ok) throw new Error(`traffic flow shapes: HTTP ${res.status}`);
-  return (await res.json()) as FlowShapesResponse;
+  return unpackFlowShapes((await res.json()) as PackedFlowShapes);
 }
 
 export async function fetchFlowSpeeds(

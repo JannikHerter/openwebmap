@@ -1,4 +1,5 @@
 import type { FlowSegment } from "@openwebmap/shared";
+import { type PackedFlowShapes, unpackFlowShapes } from "@openwebmap/shared/polyline";
 import { describe, expect, it } from "vitest";
 import { createApp, effectiveZoom } from "../src/server.ts";
 import { emptySnapshot, type TrafficSource } from "../src/sources/types.ts";
@@ -102,6 +103,23 @@ describe("flow shapes and speeds", () => {
     ]);
     expect(speeds.epoch).toBe(shapes.epoch);
     expect(speeds.speeds).toEqual([[shapes.features[0]?.id, 90, 100, 0]]);
+  });
+
+  it("sends the same shapes as polylines on request", async () => {
+    poll(90);
+    const geojson = (await (await get("/v1/flow/shapes?bbox=6,50,7,51&zoom=14")).json()) as {
+      features: Array<{ id: number; geometry: { coordinates: number[][] } }>;
+    };
+    const packed = (await (
+      await get("/v1/flow/shapes?bbox=6,50,7,51&zoom=14&format=polyline")
+    ).json()) as PackedFlowShapes;
+    expect(packed.precision).toBe(4); // a 1° box: thinned like zoom 11
+    expect(packed.sources).toEqual(["ndw-speed"]);
+    const back = unpackFlowShapes(packed);
+    expect(back.features.map((f) => f.id)).toEqual(geojson.features.map((f) => f.id));
+    expect(back.features.map((f) => f.geometry.coordinates)).toEqual(
+      geojson.features.map((f) => f.geometry.coordinates),
+    );
   });
 
   it("keeps the shapes' ETag across polls; speeds change when the data does", async () => {

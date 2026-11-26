@@ -44,7 +44,8 @@ traffic pipeline.
   cards of stations show the next departures.
 - **Traffic overlay** fetches `/v1/flow/speeds` and `/v1/events` for the visible bbox every
   60 s. The road shapes (`/v1/flow/shapes`, most of the bytes) are fetched once per view and
-  kept; speeds refer to them by numeric id. Both carry body-hash ETags, so unchanged data is a
+  kept, as encoded polylines (`format=polyline`, a third of GeoJSON's gzipped size); speeds
+  refer to them by numeric id. Both carry body-hash ETags, so unchanged data is a
   304.
 - **Navigation** (`src/nav`) snaps GPS fixes to the route, announces maneuvers with the Web
   Speech API (Valhalla provides the verbal instructions), reroutes after 3 off-route fixes,

@@ -66,6 +66,9 @@ const round3 = ([x, y]: Position): Position => [
   Math.round(y * 1e3) / 1e3,
 ];
 
+/** Decimal places kept for a thinning distance (see round3 … round5). */
+export const flowPrecision = (simplifyM: number) => (simplifyM >= 150 ? 3 : simplifyM > 0 ? 4 : 5);
+
 interface FlowOptions {
   maxRoadClassRank?: number;
   simplifyM?: number;
@@ -251,7 +254,7 @@ export class TrafficState {
   /** Road shapes of the flow segments in view (see `FlowShapesResponse`). */
   flowShapes(bbox?: BBox, opts: FlowOptions = {}): FlowShapesResponse {
     const simplifyM = opts.simplifyM ?? 0;
-    const round = simplifyM >= 150 ? round3 : simplifyM > 0 ? round4 : round5;
+    const round = [round3, round4, round5][flowPrecision(simplifyM) - 3] ?? round5;
     const features: FlowShapesResponse["features"] = [];
     for (const item of this.flowInView(bbox, opts)) {
       const coordinates = (

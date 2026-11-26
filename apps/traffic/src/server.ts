@@ -1,11 +1,12 @@
 import { type BBox, parseBBox, type SourcesResponse } from "@openwebmap/shared";
 import { clientKey, RateLimiter } from "@openwebmap/shared/limits";
+import { packFlowShapes } from "@openwebmap/shared/polyline";
 import { Hono } from "hono";
 import { compress } from "hono/compress";
 import { etag } from "hono/etag";
 import type { LiveTrafficWriter } from "./live-traffic.ts";
 import type { Matcher } from "./matcher.ts";
-import type { TrafficState } from "./state.ts";
+import { flowPrecision, type TrafficState } from "./state.ts";
 
 /**
  * The zoom used to decide what to send: the client's zoom, but never more than the bbox
@@ -109,12 +110,19 @@ export function createApp(deps: {
 
   // Shapes and speeds are separate: the shapes are most of the bytes and hardly change, so a
   // client downloads them once per view and then only the speeds (a few % of the size).
+  // `format=polyline` sends them as encoded polylines (`PackedFlowShapes`), about a third of
+  // the gzipped size of GeoJSON and an eighth of the JSON to parse.
   app.get("/v1/flow/shapes", (c) => {
     const { bbox, zoom, opts } = flowView(c);
     if (c.req.query("bbox") !== undefined && !bbox) return c.json({ error: "bad bbox" }, 400);
     c.header("cache-control", "public, max-age=300");
-    if (zoom < 7) return c.json({ type: "FeatureCollection", epoch: state.epoch, features: [] });
-    return c.json(state.flowShapes(bbox, opts));
+    const shapes =
+      zoom < 7
+        ? { type: "FeatureCollection" as const, epoch: state.epoch, features: [] }
+        : state.flowShapes(bbox, opts);
+    if (c.req.query("format") === "polyline")
+      return c.json(packFlowShapes(shapes, flowPrecision(opts.simplifyM)));
+    return c.json(shapes);
   });
 
   app.get("/v1/flow/speeds", (c) => {
