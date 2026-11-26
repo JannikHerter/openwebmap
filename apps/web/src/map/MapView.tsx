@@ -18,6 +18,7 @@ import {
   buildStyle,
   carryOverOverlays,
   type StyleOptions,
+  syncBackdrop,
 } from "./style.ts";
 
 // start downloading MapLibre right away, in parallel with the app's first render
@@ -87,6 +88,15 @@ function initialStyleOptions(): StyleOptions {
 
 /** Rebuilds the style when the colour scheme, the chosen layers or the tilt change. */
 function MapStyle({ map }: { map: MapLibreMap }) {
+  // the world backdrop only while the view reaches beyond the region (see style.ts)
+  useEffect(() => {
+    const update = () => syncBackdrop(map);
+    update();
+    map.on("moveend", update);
+    return () => {
+      map.off("moveend", update);
+    };
+  }, [map]);
   const [layers] = useMapLayers();
   const [detail] = useMapDetail();
   const lite = isLite(detail);

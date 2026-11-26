@@ -149,10 +149,11 @@ download_tiles() {
   "$DATA/bin/pmtiles" extract "https://build.protomaps.com/$build" "$DATA/tiles/basemap.pmtiles.tmp" \
     --bbox="$TILES_BBOX" --download-threads=8
   mv "$DATA/tiles/basemap.pmtiles.tmp" "$DATA/tiles/basemap.pmtiles"
-  # the whole world at zoom 0–5 (~15 MB) for the globe view, which shows beyond the region
-  echo "==> World overview (zoom 0–5) for the globe"
+  # the whole world at zoom 0–8 (~560 MB: towns, main roads, rivers): drawn beyond the region
+  # and on the globe. Zoom 9 would be 1.6 GB, 7 190 MB; the browser only loads tiles in view.
+  echo "==> World overview (zoom 0–8)"
   "$DATA/bin/pmtiles" extract "https://build.protomaps.com/$build" "$DATA/tiles/world-low.pmtiles.tmp" \
-    --maxzoom=5 --download-threads=4
+    --maxzoom=8 --download-threads=4
   mv "$DATA/tiles/world-low.pmtiles.tmp" "$DATA/tiles/world-low.pmtiles"
 }
 

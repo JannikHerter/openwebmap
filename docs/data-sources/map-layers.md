@@ -20,12 +20,23 @@ basemap. Licence: © OpenStreetMap contributors, ODbL.
   the route's nodes), not from these tiles.
 - `update-region.sh` runs it after the downloads (step `overlays`).
 
-## World overview for the globe
+## World overview beyond the region
 
-The basemap is an extract of our region, so the globe view would show an empty sphere when
-zoomed out. `download.sh tiles` also extracts the **whole world at zoom 0–5** from the same
-Protomaps build (`data/tiles/world-low.pmtiles`, ~15 MB). With the globe on, the style draws
-every basemap layer from that file below zoom 6 and from the region's own file above
-(`withWorld` in `apps/web/src/map/style.ts`); the flat map and saved offline areas don't use
-it. (Merging both into one archive with `pmtiles merge` needs about as much memory as the
-9 GB basemap.)
+The basemap is an extract of our region (full detail, 9.4 GB). Beyond it, and on the globe,
+the map draws the **whole world at zoom 0–8** from the same Protomaps build
+(`data/tiles/world-low.pmtiles`, ~560 MB, extracted by `download.sh tiles`): land, water,
+towns, motorways and main roads, rivers, borders and place names. Zoomed in further than 8 it
+is drawn larger (coarser), never empty.
+
+- **Flat map:** areas and water from the world file lie under the regional basemap
+  everywhere; its roads, borders and labels are filtered to features outside the region
+  (`["!", ["within", region]]`), so nothing is drawn twice (`withBackdrop` in
+  `apps/web/src/map/style.ts`). The lite map leaves the backdrop out.
+- **Globe:** below zoom 6 every basemap layer is drawn from the world file (`withWorld`).
+- **Cost:** the browser reads both archives by range requests and only fetches tiles in
+  view, so the file's size doesn't slow the map. Inside the region a view also loads one or
+  two world tiles (at most zoom 8) for the areas under the regional ones. Saved offline areas
+  don't include the world file.
+- **Other sizes** of the same extract: zoom 7 190 MB, zoom 9 1.6 GB; all of Europe at full
+  detail would be 49 GB. (Merging region and world into one archive with `pmtiles merge`
+  needs about as much memory as the 9 GB basemap.)

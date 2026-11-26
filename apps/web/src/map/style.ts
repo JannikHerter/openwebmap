@@ -3,6 +3,7 @@ import type {
   ExpressionSpecification,
   FilterSpecification,
   LayerSpecification,
+  Map as MapLibreMap,
   SourceSpecification,
   StyleSpecification,
 } from "maplibre-gl";
@@ -13,7 +14,10 @@ import { language, t } from "../lib/i18n.ts";
 export const LABELS_START_LAYER = "roads_labels_minor";
 
 export const BASEMAP_SOURCE = "protomaps";
-/** The whole world at zoom 0–5 (15 MB), for the globe view: our basemap covers only the region. */
+/**
+ * The whole world at zoom 0–8 (~560 MB): the globe view, and what is drawn beyond the region
+ * (our basemap covers only the region).
+ */
 const WORLD_SOURCE = "protomaps-world";
 /** From this zoom the region's own tiles take over. */
 const WORLD_MAX_ZOOM = 6;
@@ -409,7 +413,8 @@ export function buildStyle(options: StyleOptions): StyleSpecification {
   // grey void. Inside the region the regional layers cover it.
   if (!lite) {
     sources[WORLD_SOURCE] ??= worldSource(origin, sources);
-    baseLayers = withBackdrop(baseLayers);
+    // the globe draws the world itself below WORLD_MAX_ZOOM (withWorld)
+    baseLayers = withBackdrop(baseLayers, options.globe ? WORLD_MAX_ZOOM : 0);
   }
   const dem = (): SourceSpecification => ({
     type: "raster-dem",
@@ -471,24 +476,136 @@ function worldSource(origin: string, sources: StyleSpecification["sources"]): So
   };
 }
 
-/** The basemap layers drawn from the world overview beneath everything (see buildStyle). */
-const BACKDROP = new Set(["earth", "landcover", "water", "boundaries_country"]);
+/**
+ * The basemap layers drawn from the world overview (zoom 0–8: towns, main roads, rivers)
+ * beneath the regional ones (see buildStyle). Areas and water everywhere (the regional
+ * layers cover them); lines and labels only outside the region, or they'd be drawn twice.
+ */
+const BACKDROP_FILLS = new Set(["earth", "landcover", "landuse_park", "water"]);
+const BACKDROP_OUTSIDE = new Set([
+  "water_river",
+  "roads_major_casing_early",
+  "roads_major",
+  "roads_highway_casing_early",
+  "roads_highway",
+  "roads_rail",
+  "boundaries_country",
+  "boundaries",
+  "water_label_lakes",
+  "roads_shields",
+  "places_locality",
+  "places_region",
+  "places_country",
+]);
 
-function withBackdrop(list: LayerSpecification[]): LayerSpecification[] {
-  const backdrop = list
-    .filter((l) => BACKDROP.has(l.id) && "source" in l && l.source === BASEMAP_SOURCE)
-    .map(
-      (l) =>
-        ({
-          ...l,
-          id: `backdrop-${l.id}`,
-          source: WORLD_SOURCE,
-          minzoom: 0,
-          maxzoom: 24,
-        }) as LayerSpecification,
-    );
+/** The region the basemap extract covers, for `within` (see scripts/data/regions.sh). */
+const REGION_POLYGON = {
+  type: "Polygon",
+  coordinates: [
+    [
+      [REGION_BOUNDS[0][0], REGION_BOUNDS[0][1]],
+      [REGION_BOUNDS[1][0], REGION_BOUNDS[0][1]],
+      [REGION_BOUNDS[1][0], REGION_BOUNDS[1][1]],
+      [REGION_BOUNDS[0][0], REGION_BOUNDS[1][1]],
+      [REGION_BOUNDS[0][0], REGION_BOUNDS[0][1]],
+    ],
+  ],
+} as const;
+
+/**
+ * An old-style filter (["==", "kind", "rail"], ["!has", "is_tunnel"], ["in", "kind", …]) as
+ * an expression, for the operators the Protomaps style uses; expressions pass unchanged.
+ * Pure, unit-tested.
+ */
+export function toExpression(filter: unknown): unknown {
+  if (!Array.isArray(filter)) return filter;
+  const [op, ...args] = filter as [string, ...unknown[]];
+  const key = args[0];
+  const get = (k: string) =>
+    k === "$type" ? ["geometry-type"] : k === "$id" ? ["id"] : ["get", k];
+  switch (op) {
+    case "all":
+    case "any":
+      return [op, ...args.map(toExpression)];
+    case "none":
+      return ["!", ["any", ...args.map(toExpression)]];
+    case "has":
+      return typeof key === "string" ? ["has", key] : filter;
+    case "!has":
+      return typeof key === "string" ? ["!", ["has", key]] : filter;
+    case "in":
+    case "!in": {
+      if (typeof key !== "string") return filter;
+      const found = ["in", get(key), ["literal", args.slice(1)]];
+      return op === "in" ? found : ["!", found];
+    }
+    case "==":
+    case "!=":
+    case "<":
+    case "<=":
+    case ">":
+    case ">=":
+      return typeof key === "string" ? [op, get(key), args[1]] : filter;
+    default:
+      return filter;
+  }
+}
+
+/**
+ * Whether the backdrop is drawn: only while the view reaches beyond the region. Inside it the
+ * regional layers cover everything, and hidden layers make MapLibre skip the world tiles
+ * (1.6 MB in a zoom-13 view of Köln). MapView keeps it up to date (`syncBackdrop`).
+ */
+let backdropShown = false;
+
+/** Shows or hides the backdrop for the current view; true if anything changed. */
+export function syncBackdrop(map: MapLibreMap): boolean {
+  const b = map.getBounds();
+  const [[w, s], [e, n]] = REGION_BOUNDS;
+  const show = !(b.getWest() >= w && b.getEast() <= e && b.getSouth() >= s && b.getNorth() <= n);
+  if (show === backdropShown) return false;
+  backdropShown = show;
+  for (const layer of map.getStyle()?.layers ?? [])
+    if (layer.id.startsWith("backdrop-"))
+      map.setLayoutProperty(layer.id, "visibility", show ? "visible" : "none");
+  return true;
+}
+
+function withBackdrop(list: LayerSpecification[], fromZoom = 0): LayerSpecification[] {
+  const regional = (l: LayerSpecification) => "source" in l && l.source === BASEMAP_SOURCE;
+  const copy = (l: LayerSpecification, outsideOnly: boolean): LayerSpecification => {
+    const legacy = (l as { filter?: FilterSpecification }).filter;
+    // the basemap's filters use the old syntax, which can't be combined with `within`
+    const filter = legacy ? (toExpression(legacy) as FilterSpecification) : undefined;
+    const outside = ["!", ["within", REGION_POLYGON]] as unknown as FilterSpecification;
+    return {
+      ...l,
+      id: `backdrop-${l.id}`,
+      source: WORLD_SOURCE,
+      layout: {
+        ...(l as { layout?: Record<string, unknown> }).layout,
+        visibility: backdropShown ? "visible" : "none",
+      },
+      minzoom: fromZoom,
+      maxzoom: 24,
+      ...(outsideOnly
+        ? { filter: filter ? (["all", filter, outside] as FilterSpecification) : outside }
+        : {}),
+    } as LayerSpecification;
+  };
+  // fills right above the background, lines and labels right below their regional originals
+  const fills = list
+    .filter((l) => regional(l) && BACKDROP_FILLS.has(l.id))
+    .map((l) => copy(l, false));
   const at = list.findIndex((l) => l.type === "background") + 1;
-  return [...list.slice(0, at), ...backdrop, ...list.slice(at)];
+  const out: LayerSpecification[] = [];
+  for (const [i, l] of list.entries()) {
+    if (i === at) out.push(...fills);
+    if (regional(l) && BACKDROP_OUTSIDE.has(l.id)) out.push(copy(l, true));
+    out.push(l);
+  }
+  if (at >= list.length) out.push(...fills);
+  return out;
 }
 
 function insertAfter(

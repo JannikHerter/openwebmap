@@ -130,3 +130,27 @@ describe("lite style for software WebGL", () => {
     expect(layers.find((l) => l.id === "water")?.minzoom ?? 0).toBeLessThan(11);
   });
 });
+
+describe("toExpression", () => {
+  it("turns the basemap's old-style filters into expressions", async () => {
+    const { toExpression } = await import("./style.ts");
+    expect(
+      toExpression([
+        "all",
+        ["!has", "is_tunnel"],
+        ["==", "kind", "major_road"],
+        ["in", "kind", "river", "canal"],
+        ["<=", "kind_detail", 2],
+      ]),
+    ).toEqual([
+      "all",
+      ["!", ["has", "is_tunnel"]],
+      ["==", ["get", "kind"], "major_road"],
+      ["in", ["get", "kind"], ["literal", ["river", "canal"]]],
+      ["<=", ["get", "kind_detail"], 2],
+    ]);
+    // an expression stays as it is
+    const expression = ["==", ["get", "kind"], "rail"];
+    expect(toExpression(expression)).toEqual(expression);
+  });
+});
