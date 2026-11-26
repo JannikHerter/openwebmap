@@ -1,0 +1,154 @@
+#!/usr/bin/env bash
+# Serve-host half of remote-build.sh: swaps fetched results into service. remote-build.sh
+# sends this file along (so the serve host's checkout may be older) and runs it detached;
+# it can also be run by hand:
+#
+#   scripts/data/swap-staged.sh <checkout> [tiles] [search] [routing] [transit]
+#
+#   tiles    nothing to swap (the fetch renamed the files into data/tiles); checks the
+#            map fonts/sprites (data/assets) are there
+#   search   data/$SEARCH_DATA.next → data/$SEARCH_DATA, restart $SEARCH_SERVICE
+#   routing  data/valhalla-next → data/valhalla with build-routing.sh swap (applies
+#            valhalla-limits.sh, restarts Valhalla and the traffic container)
+#   transit  data/$TRANSIT_DATA.next → data/$TRANSIT_DATA, restart $TRANSIT_SERVICE
+#
+# Only complete fetches are swapped: remote-build.sh copies into X.next.partial and renames
+# it to X.next when rsync succeeded. Each swap is two renames on the same file system. The
+# restarted service must pass a health check (a real query, up to HEALTH_TIMEOUT s) before
+# the previous version is deleted; otherwise the previous version is put back and restarted
+# (the new one stays as X.failed / data/valhalla-next). A swap interrupted between the
+# renames is repaired on the next run (X.old back to X).
+#
+# Environment: SEARCH_DATA (default photon/photon_data), SEARCH_SERVICE (photon),
+# TRANSIT_DATA (transit/live), TRANSIT_SERVICE (motis), HEALTH_TIMEOUT (600),
+# SEARCH_URL (http://127.0.0.1:2322 for the geocoder, :2323 for Photon), MOTIS_URL
+# (http://127.0.0.1:8095), VALHALLA_URL (http://127.0.0.1:8002), HEALTH_QUERY (Berlin),
+# HEALTH_FROM / HEALTH_TO (lat,lon; Berlin Hbf / Potsdam Hbf), DRY_RUN=1 (only print),
+# VALHALLA_CLEAR_RESERVED_MEMORY (passed on to valhalla-limits.sh). For tests: ROUTING_SWAP,
+# ROUTING_ROLLBACK and COMPOSE (default: docker compose -f <checkout>/infra/docker-compose.yml).
+set -euo pipefail
+
+[[ $# -ge 1 ]] || { echo "usage: $0 <checkout> [tiles] [search] [routing] [transit]" >&2; exit 1; }
+cd "$1"
+shift
+DATA="$PWD/data"
+DRY_RUN="${DRY_RUN:-0}"
+HEALTH_TIMEOUT="${HEALTH_TIMEOUT:-600}"
+FROM="${HEALTH_FROM:-52.5251,13.3694}" TO="${HEALTH_TO:-52.3916,13.0670}"
+read -r -a COMPOSE <<<"${COMPOSE:-docker compose -f $PWD/infra/docker-compose.yml}"
+log() { echo "==> $(date +%H:%M:%S) [$(hostname)] $*"; }
+fail() { echo "ERROR: $*" >&2; return 1; }
+run() {
+  if [[ $DRY_RUN == 1 ]]; then echo "[dry-run] $*"; else "$@"; fi
+}
+running() { [[ -n "$("${COMPOSE[@]}" ps -q "$1" 2>/dev/null)" ]]; }
+
+# health <name>: one real query against the service, retried until HEALTH_TIMEOUT
+check_once() {
+  case $1 in
+    geocoder | photon)
+      local url="${SEARCH_URL:-http://127.0.0.1:$([[ $1 == photon ]] && echo 2323 || echo 2322)}"
+      curl -fsS --max-time 10 "$url/status" >/dev/null &&
+        curl -fsS --max-time 10 "$url/api?q=${HEALTH_QUERY:-Berlin}&limit=1" | grep -q '"features":\[{'
+      ;;
+    motis)
+      curl -fsS --max-time 30 "${MOTIS_URL:-http://127.0.0.1:8095}/api/v6/plan?fromPlace=$FROM&toPlace=$TO" |
+        grep -q '"itineraries":\[{'
+      ;;
+    valhalla)
+      local url="${VALHALLA_URL:-http://127.0.0.1:8002}" body
+      body="{\"locations\":[{\"lat\":${FROM%,*},\"lon\":${FROM#*,}},{\"lat\":${TO%,*},\"lon\":${TO#*,}}],\"costing\":\"auto\"}"
+      curl -fsS --max-time 10 "$url/status" >/dev/null &&
+        curl -fsS --max-time 30 -H 'content-type: application/json' -d "$body" "$url/route" | grep -q '"trip"'
+      ;;
+    *) return 0 ;; # no check known: trust the restart
+  esac
+}
+healthy() {
+  [[ $DRY_RUN == 1 ]] && { echo "[dry-run] health check $1"; return 0; }
+  local deadline=$((SECONDS + HEALTH_TIMEOUT))
+  until check_once "$1"; do
+    ((SECONDS < deadline)) || { echo "$1 failed its health check for ${HEALTH_TIMEOUT}s" >&2; return 1; }
+    sleep 5
+  done
+  log "$1 is healthy"
+}
+
+# swap_dir <path below data/> <compose service>
+swap_dir() {
+  local live="$DATA/$1" service=$2
+  # repair a swap that was interrupted between its two renames
+  if [[ ! -e $live && -d $live.old ]]; then
+    log "data/$1 missing, data/$1.old present: restoring it (interrupted swap)"
+    run mv "$live.old" "$live" || return 1
+  fi
+  if [[ ! -d "$live.next" ]]; then
+    [[ -d "$live.next.partial" ]] && echo "data/$1.next.partial: the fetch didn't finish" >&2
+    echo "no staged data/$1.next — skipped" >&2
+    # a dry run before the fetch has nothing staged yet
+    [[ $DRY_RUN == 1 ]] && return 0
+    return 1
+  fi
+  log "data/$1.next → data/$1 ($(du -sh "$live.next" | cut -f1))"
+  run rm -rf "$live.old" || return 1
+  if [[ -d $live ]]; then run mv "$live" "$live.old" || return 1; fi
+  run mv "$live.next" "$live" || { [[ -d $live.old ]] && mv "$live.old" "$live"; return 1; }
+  if ! running "$service"; then
+    log "$service is not running — not restarted, not checked"
+    run rm -rf "$live.old"
+    return 0
+  fi
+  # a running service still has the old (moved) files open: restart it on the new ones
+  log "restarting $service"
+  if run "${COMPOSE[@]}" restart "$service" && healthy "$service"; then
+    run rm -rf "$live.old"
+    return 0
+  fi
+  log "rolling back data/$1 (the new version stays in data/$1.failed)"
+  run rm -rf "$live.failed"
+  run mv "$live" "$live.failed" || return 1
+  if [[ -d $live.old ]]; then run mv "$live.old" "$live" || return 1; fi
+  run "${COMPOSE[@]}" restart "$service" || true
+  healthy "$service" || echo "WARNING: $service is unhealthy after the rollback too" >&2
+  return 1
+}
+
+swap_routing() {
+  read -r -a routing_swap <<<"${ROUTING_SWAP:-scripts/data/build-routing.sh swap}"
+  read -r -a routing_rollback <<<"${ROUTING_ROLLBACK:-scripts/data/build-routing.sh rollback}"
+  if [[ ! -e $DATA/valhalla && -d $DATA/valhalla-old ]]; then
+    log "data/valhalla missing, data/valhalla-old present: rolling back (interrupted swap)"
+    run "${routing_rollback[@]}" || return 1
+  fi
+  if [[ ! -s "$DATA/valhalla-next/valhalla_tiles.tar" ]]; then
+    [[ -d "$DATA/valhalla-next.partial" ]] && echo "data/valhalla-next.partial: the fetch didn't finish" >&2
+    echo "no staged data/valhalla-next/valhalla_tiles.tar — skipped" >&2
+    [[ $DRY_RUN == 1 ]] && return 0
+    return 1
+  fi
+  log "routing graph: ${routing_swap[*]}"
+  if run "${routing_swap[@]}" && healthy valhalla; then
+    # the previous graph (~10 GB) is only needed until the new one has proved itself
+    run rm -rf "$DATA/valhalla-old"
+    return 0
+  fi
+  log "rolling back the routing graph (the new one stays in data/valhalla-next)"
+  run "${routing_rollback[@]}" || true
+  return 1
+}
+
+status=0
+for part in "$@"; do
+  case $part in
+    tiles)
+      log "tiles: in place (data/tiles)"
+      [[ -d "$DATA/assets" ]] ||
+        echo "WARNING: no data/assets (map fonts and sprites): run scripts/data/download.sh assets once" >&2
+      ;;
+    search) swap_dir "${SEARCH_DATA:-photon/photon_data}" "${SEARCH_SERVICE:-photon}" || status=1 ;;
+    routing) swap_routing || status=1 ;;
+    transit) swap_dir "${TRANSIT_DATA:-transit/live}" "${TRANSIT_SERVICE:-motis}" || status=1 ;;
+    *) fail "unknown part: $part" || status=1 ;;
+  esac
+done
+exit $status

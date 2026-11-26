@@ -145,9 +145,10 @@ download_tiles() {
       | tar -xz -C "$DATA/bin" pmtiles
   fi
   build="$(curl -fsSL https://build-metadata.protomaps.dev/builds.json | python3 -c 'import json,sys; print(json.load(sys.stdin)[-1]["key"])')"
-  echo "==> Basemap extract from Protomaps build $build (bbox $TILES_BBOX)"
+  area="$(tiles_area)"
+  echo "==> Basemap extract from Protomaps build $build (${area#--})"
   "$DATA/bin/pmtiles" extract "https://build.protomaps.com/$build" "$DATA/tiles/basemap.pmtiles.tmp" \
-    --bbox="$TILES_BBOX" --download-threads=8
+    "$area" --download-threads=8
   mv "$DATA/tiles/basemap.pmtiles.tmp" "$DATA/tiles/basemap.pmtiles"
   # the whole world at zoom 0–8 (~560 MB: towns, main roads, rivers): drawn beyond the region
   # and on the globe. Zoom 9 would be 1.6 GB, 7 190 MB; the browser only loads tiles in view.

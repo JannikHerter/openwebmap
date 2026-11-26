@@ -23,10 +23,14 @@ apps/places              Places service (Node + Hono): photos (Commons, Panorama
                          whitelisted government WMS/WMTS (ADR 0008); rain radar (DWD); live EV
                          charging, weather warnings and air quality (polled feeds); the
                          end-to-end encrypted live-location relay (ADR 0009, in memory only).
+apps/geocoder            Search (/api/search): our geocoder in Rust on tantivy with Photon's HTTP
+                         API (ADR 0011), built from the Photon dumps; eval/ compares it with
+                         Photon per category (TypeScript).
 packages/shared          Types shared by the apps (traffic + places API contracts).
 packages/valhalla-traffic  Reader/writer for Valhalla's live traffic archive + GraphId utils.
-infra/                   docker-compose (Valhalla, Photon, Caddy gateway, traffic), Dockerfiles.
-scripts/data/            Downloading and preparing map data (OSM, Photon, PMTiles, terrain, fonts).
+infra/                   docker-compose (Valhalla, geocoder, Caddy gateway, traffic, …), Dockerfiles.
+scripts/data/            Downloading and preparing map data (OSM, Photon dumps → geocoder index,
+                         PMTiles, terrain, fonts).
 docs/                    Architecture, data sources, hosting, decisions (ADRs), research.
 data/                    Downloaded/generated data. Git-ignored. Tens of GB.
 ```
@@ -44,11 +48,15 @@ pnpm test               # Vitest (all workspaces)
 pnpm dev:web            # web app on http://localhost:5173 (needs the gateway on :8080)
 pnpm dev:traffic        # traffic service on :8090 with file watching
 pnpm dev:places         # places service on :8091 with file watching
-pnpm infra:up           # Valhalla + Photon + gateway in Docker
+pnpm infra:up           # Valhalla + geocoder + gateway in Docker
 pnpm --filter @openwebmap/web test:e2e     # Playwright e2e (needs the running stack)
 pnpm --filter @openwebmap/web screenshot <url> <out.png> [--mobile] [--dark]
 pnpm --filter @openwebmap/web perf [firefox|zen]   # map frame times in a real Firefox-engine browser
-scripts/data/update-region.sh   # refresh/extend map data: tiles + Photon + routing in parallel
+scripts/data/update-region.sh   # refresh/extend map data: tiles + search + routing in parallel
+scripts/data/import-geocoder.sh # (re)build only the search index (data/geocoder/index)
+pnpm --filter @openwebmap/geocoder test:rust   # the geocoder's Rust unit tests (in Docker)
+node apps/geocoder/eval/run.ts --queries data/geocoder-eval/queries.jsonl \
+  --engine new=http://localhost:2322 [--engine photon=http://localhost:2323]   # search quality
 ```
 
 First-time data setup is described in `docs/development.md`.
@@ -58,6 +66,9 @@ First-time data setup is described in `docs/development.md`.
 - TypeScript everywhere, strict mode, `noUncheckedIndexedAccess`. Node runs `.ts` files
   directly (type stripping), so **only erasable syntax**: no `enum`, no `namespace`, no
   constructor parameter properties. Import local files with the `.ts`/`.tsx` extension.
+- The one exception is `apps/geocoder` (Rust, ADR 0011). It builds in Docker
+  (`rust:1-slim-bookworm`, `infra/geocoder/Dockerfile`), no local toolchain needed. After a
+  ranking change, rerun its eval against Photon: every category must stay at least as good.
 - Formatting/linting is Biome. Don't add ESLint/Prettier.
 - Keep dependencies few. Every new dependency needs a reason (bundle size matters for the web
   app; the traffic service should stay small).

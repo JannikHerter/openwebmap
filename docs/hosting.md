@@ -9,31 +9,64 @@ re-architecting.
 |---|---|---|---|
 | Web app | static files (~2.7 MB, ~700 kB gzipped on first load: ~485 kB app and MapLibre, ~170 kB map worker; no source maps) | — | CDN |
 | Basemap | one static file (~9 GB PMTiles) + fonts/sprites | storage only | CDN |
-| Photon | Java service | ~4–6 GB RAM, ~15 GB disk | more replicas |
-| Valhalla | C++ service | ~4–8 GB RAM (mmap), ~10 GB disk | more replicas |
-| Traffic service | Node process | ~0.5–1 GB RAM | one per graph (see below) |
-| Places service | Node process (media, imagery, radar, EV, air, live relay) | ~0.3 GB RAM, up to 4 GB imagery cache + image cache on disk | one (in-memory live shares) |
-| Public transport | MOTIS 2 | ~3–5 GB RAM, ~20 GB disk (timetables + street graph) | more replicas |
+| Search | geocoder service | see `research/2026-11-cost-reduction.md` | more replicas |
+| Valhalla | C++ service | ~3 GB RAM: 0.5–1 GB process + page cache for the mmap'd tiles; ~10 GB disk | more replicas |
+| Traffic service | Node process | ~0.5 GB RAM (heap cap 512 MB) | one per graph (see below) |
+| Places service | Node process (media, imagery, radar, EV, air, live relay) | ~0.2–0.3 GB RAM (heap cap 384 MB), up to 4 GB imagery cache + image cache on disk | one (in-memory live shares) |
+| Public transport | MOTIS 2 | see `research/2026-11-cost-reduction.md` | more replicas |
 | Terrain | one static file (~1.5 GB PMTiles) | storage only | CDN |
 | Gateway | Caddy | tiny | — |
 
-Measured on the DE + NL + BE + LU stack (2026-11-24): Valhalla 4.9 GB, MOTIS 3.0 GB,
-Photon 1.2 GB, traffic 1.0 GB, places 0.2 GB of RAM — about 10.5 GB together, so plan
-**24–32 GB RAM** for one server with headroom, or move MOTIS to a second machine.
+Sizing for DE + NL + BE + LU (measurements in `research/2026-11-cost-reduction.md`): the
+serving stack fits a **16 GB RAM** box with **~120 GB disk or more** as long as the monthly
+rebuilds run **on another machine** (they peak at ~18 GB RAM and need ~30 GB of inputs).
+The live data is ~40–55 GB; during a fetch the new versions sit next to the live ones, so
+expect a peak of **~80–90 GB** (see [Updating data](#updating-data)). The 64 GB of the
+earlier plan were rebuild headroom, not serving.
+
+- **Valhalla** needs ~3 GB: its process (0.5–1 GB) plus the page cache for the parts of
+  `valhalla_tiles.tar` that requests touch. With less, routes get slower (2 GB: p50 22 ms
+  instead of 6 ms in our benchmark; 1 GB is unusable with parallel requests). A memory limit
+  must leave that much page cache above the process (5.25 GB in `infra/compose.16gb.yml`,
+  see [A 16 GB box](#a-16-gb-box)). `scripts/data/valhalla-limits.sh` sets
+  `thor.clear_reserved_memory`, so that search memory is freed after each request instead
+  of piling up to 1–2.7 GB in a long-running process (build-routing.sh applies it on every
+  graph swap; on an existing graph run the script once and restart Valhalla). With 3 GB for
+  Valhalla that made it ~26 % faster; with RAM to spare it costs ~5 % throughput under
+  parallel load (`VALHALLA_CLEAR_RESERVED_MEMORY=0` turns it off).
+  `mjolnir.max_cache_size` doesn't matter (the tiles are read from the mmap'd tar).
+- **Search and public transport:** see the research note; they are the larger part.
+- **traffic, places, gateway:** ~1 GB together. Traffic uses ~0.5 GB (peak ~0.65 GB during the
+  NDW polls; ~145 MB live JS heap plus ~70 MB of packed match results outside it), places
+  ~0.2–0.3 GB (peak ~0.5 GB while re-reading the German charging register).
+  - Both run with a V8 heap cap (`TRAFFIC_HEAP_MB`, default 512; `PLACES_HEAP_MB`, default
+    384; set in the shell or `.env` for compose). Rule of thumb: **cap ≈ 3.5 × the live heap**.
+    Much tighter and the polls get expensive (traffic: 384 MB doubled the CPU of a poll,
+    256 MB made it ~8×); too small and V8 stops the process (traffic then resets its live
+    traffic until the next polls).
+  - The live heap of traffic is in `/v1/sources` (`memory.heap.used_heap_size`, after a poll;
+    `heap_size_limit` is the cap). It grows with the number of matched locations and flow
+    segments: raise the cap when adding countries or another NDW-sized source. For places
+    it grows with the charging feeds (~75 MB for NL, LU and the German register).
+  - A container memory limit should leave room above the cap: traffic ~800 MB, places ~640 MB.
 
 ## Recommended setup (start)
 
-Prices and the reasoning behind this are in `research/2026-11-hosting-costs.md` (checked
-2026-11-26).
+Prices and the reasoning behind this are in `research/2026-11-hosting-costs.md` and
+`research/2026-11-cost-reduction.md` (checked 2026-11-26).
 
 ```
                  ┌──── Cloudflare (optional, free plan) ────┐
  users ────────► │ DNS, TLS, DDoS protection, rate limiting  │ ── or straight to the box
                  └────────────────────┬──────────────────────┘
                                       ▼
-            one dedicated server (Hetzner EX44/AX41: 64 GB RAM, 2 × 512 GB NVMe, unlimited traffic)
-            docker compose: gateway (web app, /tiles, /map-assets, /api/*), valhalla, photon,
+            one VPS, serving only (16 GB RAM, ≥ 120 GB disk, e.g. netcup VPS Lite 3)
+            docker compose: gateway (web app, /tiles, /map-assets, /api/*), valhalla, search,
                             motis, traffic, places
+                                      ▲ pulls the results (~40 GB), atomic swaps
+            once a month, for ~2 h: a temporary build server (32 GB, billed hourly)
+            scripts/data/remote-build.sh: OSM/tiles downloads, search index, routing graph,
+                                          MOTIS import
 ```
 
 - **Everything on one box** with `infra/docker-compose.yml` (+ the `traffic` and `apps`
@@ -50,13 +83,50 @@ Prices and the reasoning behind this are in `research/2026-11-hosting-costs.md` 
   rule, but sees all traffic (including which area people look at, see ADR 0009). With it, set
   `TRUSTED_PROXIES` (see below). Without it, the API rate limits have to live in the gateway,
   and IPv6 needs the Docker setting at the end of this page.
-- **Estimated cost** for the four countries: **≈ €60 / month excl. VAT** (≈ €71 incl. 19 %)
-  for a Hetzner EX44 or AX41 (no setup fee, no minimum term) + ~€10–15 / year for a domain.
-  64 GB lets the monthly rebuilds run on the same box while it serves. A 32 GB cloud server
-  (Hetzner CX53 €29.99 if orderable, netcup VPS 4000 €45.36 on 12 months) can serve the
-  stack (~11.5 GB measured) but makes rebuilds compete with live traffic.
-- **Whole planet** later: Valhalla ≈ 100 GB disk, Photon ≈ 95 GB disk and 64–128 GB RAM.
-  Expect a 128 GB dedicated server, **≈ €150–300 / month** at 2026 prices.
+- **Builds elsewhere:** `scripts/data/remote-build.sh <build-host> <serve-host>` runs the
+  monthly update on a separate machine and copies only the results to the box (see
+  [Updating data](#updating-data)). `scripts/data/hcloud-build-server.sh` creates and deletes
+  a Hetzner hourly server for it (CPX62, 32 GB, ~€0.18/h: **< €1 per month**).
+- **Estimated cost** for the four countries: **≈ €14 / month excl. VAT** for a 16 GB VPS
+  (netcup VPS Lite 3: 8 vCPU, 16 GB, 320 GB) + < €1 for builds + ~€10–15 / year for a domain.
+  The alternative without a build server is a 64 GB dedicated box that rebuilds while it
+  serves: Hetzner EX44 or AX41, **≈ €59 / month** (no setup fee, no minimum term).
+- **Whole planet** later: Valhalla ≈ 100 GB disk; the geocoder ~36 GB index with little RAM
+  (a few hundred MB of process, the rest page cache; extrapolated in
+  `architecture.md#geocoding-appsgeocoder`) instead of Photon's 95 GB and 64–128 GB RAM.
+  RAM is then set by Valhalla's and MOTIS' page caches, not by search: a 64 GB dedicated
+  server (≈ €59 / month) is the likely size _(estimate, not measured)_. Builds stay off the
+  box with `remote-build.sh`; a planet build needs a bigger hourly server for longer
+  (64–128 GB RAM for Valhalla, ~140 GB temporary disk for the geocoder, several hours
+  _(estimate)_), still a few euros a month.
+
+### A 16 GB box
+
+Start the stack with `infra/compose.16gb.yml`, which gives every service a hard memory
+limit without swap (`mem_limit` = `memswap_limit`):
+
+```bash
+docker compose -f infra/docker-compose.yml -f infra/compose.16gb.yml \
+  --profile traffic --profile apps up -d
+```
+
+| Service | Limit | Variable |
+|---|---|---|
+| MOTIS | 7 GB | `MOTIS_MEMORY` |
+| Valhalla | 5.25 GB | `VALHALLA_MEMORY` |
+| geocoder | 1280 MB | `GEOCODER_MEMORY` |
+| traffic | 768 MB | `TRAFFIC_MEMORY` |
+| places | 640 MB | `PLACES_MEMORY` |
+| gateway | 128 MB | `GATEWAY_MEMORY` |
+
+Together 15 GB, ~1 GB for the OS. Why hard limits: a container's limit also covers the page
+cache of the files it reads, so Valhalla's tiles, MOTIS' timetable and street graph and the
+geocoder's index each keep their share of the cache. Without limits these caches evict each
+other under load. Soft limits (`mem_reservation`, cgroup `memory.low`) would be the gentler
+tool, but they have no effect here: Docker's containers live under `system.slice`, which has
+no `memory.low` of its own, and a child's protection can't exceed its parent's. The data
+scripts restart services with `docker compose start`/`restart`, which keep the limits (an
+`up` without the override file would drop them).
 
 ## Protecting the free service
 
@@ -73,22 +143,81 @@ Prices and the reasoning behind this are in `research/2026-11-hosting-costs.md` 
 - No CORS: the gateway sends no `Access-Control-Allow-Origin` (and strips Valhalla's/Photon's
   `*`), so other websites can't call our APIs from their visitors' browsers.
 - The gateway only exposes the Valhalla endpoints the app needs (`infra/caddy/Caddyfile`).
-- Photon and Valhalla ports are bound to `127.0.0.1` in compose.
+- The services' own ports are bound to `127.0.0.1` in compose: Valhalla 8002, geocoder 2322,
+  Photon (fallback) 2323, traffic 8090, places 8091, MOTIS 8095. Only the gateway is meant to
+  be reachable from outside.
 
 ## Updating data
 
 | Data | How often | How |
 |---|---|---|
 | Traffic | continuous | traffic service |
-| Basemap | monthly | `scripts/data/download.sh tiles` (also the world overview for the globe) |
-| Search index | monthly | `scripts/data/download.sh photon && scripts/data/import-photon.sh` (atomic swap) |
-| Routing graph | monthly | `scripts/data/download.sh osm`, then restart Valhalla with `force_rebuild=True` (the traffic service notices the new graph and clears its match cache itself) |
+| Basemap, terrain, overlays | monthly | `scripts/data/download.sh tiles`, `download-terrain.sh`, `build-overlays.sh` |
+| Search index | monthly | the search import script (atomic swap) |
+| Routing graph | monthly | `scripts/data/download.sh osm && scripts/data/build-routing.sh` (builds next to the live graph, then swaps and restarts Valhalla and the traffic container, whose bind mount would otherwise keep the old directory; the traffic service then re-matches its feeds against the new graph by itself) |
+| Public transport | every two weeks | timetables cover only 60 days from the import: `download-transit.sh` + `import-transit.sh` |
 
-Rebuilding the graph takes ~1 h of high CPU. On a 64 GB box it can run next to the live
-services (at night). On a 32 GB box, build on a separate machine (or a short-lived bigger
-cloud server), then copy `valhalla_tiles.tar` + `traffic.tar` over and restart. Transit
-timetables cover only 60 days from the import, so `download-transit.sh` + `import-transit.sh`
-must run on a schedule (e.g. every two weeks).
+`scripts/data/update-region.sh` runs all of these (except transit, unless listed in `STEPS`),
+in parallel where possible. It peaks at ~18 GB RAM (Valhalla build + geocoder import; ~25 GB
+with Photon's import), so on a 16 GB serving box run it **on another machine**:
+
+```bash
+host=$(scripts/data/hcloud-build-server.sh create)   # optional; needs HCLOUD_TOKEN, HCLOUD_SSH_KEY
+BUILD_KNOWN_HOSTS=$(scripts/data/hcloud-build-server.sh known-hosts) \
+  scripts/data/remote-build.sh "owm@$host" owm@maps.example.org
+scripts/data/hcloud-build-server.sh delete
+```
+
+`remote-build.sh` (phases `push seed build fetch swap`, options in its header, `DRY_RUN=1`
+prints everything it would do):
+
+1. **push** copies this checkout to the build host: the files git would commit (tracked and
+   untracked, not ignored), never `.env` files or `data/`.
+2. **seed**: the serve host gives the build host its terrain extract and elevation tiles, so
+   that they aren't downloaded again (terrain is kept for 90 days, elevation for good).
+3. **build** runs `update-region.sh` with `SWAP=0` on the build host, detached (`setsid
+   nohup`, log in `data/jobs/`): a dropped ssh connection doesn't stop it, and running the
+   phase again follows the running job.
+4. **fetch**: the serve host **pulls** the results (detached as well). It first checks its
+   free disk against the size of the results. Its own key (`~/.ssh/owm_build_pull`, created
+   on first use) is added to the build host's `authorized_keys` as
+   `restrict,command="rrsync <checkout>/data"`, so it can only rsync in that directory, and
+   removed after the fetch; the build host's host key is pinned for it, read over your own
+   connection. No agent forwarding, and the build host never gets access to the serve host.
+   Directories arrive in `X.partial` and are renamed to the staged name (`X.next`,
+   `valhalla-next`) only when complete; the tiles wait in `data/.incoming-tiles` (not served)
+   and are renamed into `data/tiles` together at the end.
+5. **swap** (`swap-staged.sh`, detached): the search index, the routing graph
+   (`build-routing.sh swap`, which also applies `valhalla-limits.sh`) and the MOTIS data are
+   renamed into place and their service restarted (a short restart each, as with the local
+   swaps). The restarted service must answer a real query (search, a route, a transit plan)
+   within `HEALTH_TIMEOUT`; only then is the previous version deleted (including
+   `data/valhalla-old`). Otherwise the previous version is put back and restarted, and the
+   new one is kept as `X.failed` / `data/valhalla-next`. A swap interrupted between its two
+   renames is repaired on the next run.
+
+The build host needs Docker with compose, rsync (with `rrsync`, part of rsync ≥ 3.2.4),
+python3 and Node ≥ 24, ~32 GB RAM and ~150 GB disk for the four countries; it must be
+reachable from the serve host over ssh. **Disk on the serve host:** live data ~40–55 GB
+(Valhalla ~10, geocoder ~5.5, MOTIS ~8.4, tiles ~12, places caches up to ~4, feeds ~1; the
+Photon fallback adds ~15 if kept); a fetch stages ~35 GB next to it (routing graph ~7.5,
+geocoder ~5.5, MOTIS ~8.4, tiles ~12 while `--delay-updates` holds both versions) and the
+previous graph stays until the new one is verified: **~80–90 GB peak**.
+
+**A new serve host** also needs the map fonts and sprites once:
+`scripts/data/download.sh assets` (a git clone into `data/assets`, served under
+`/map-assets`). The swap warns when they are missing.
+
+**Moving from Photon to the geocoder** (an existing setup): the old `photon` container still
+holds `127.0.0.1:2322`, which the geocoder now uses. Build the geocoder index first
+(`scripts/data/import-geocoder.sh`, or a `remote-build.sh` run), then stop the old
+container (`docker compose -f infra/docker-compose.yml stop photon && docker compose -f
+infra/docker-compose.yml rm -f photon`), or recreate it as the fallback on 2323 with
+`--profile photon up -d photon`, and only then `up -d` the rest.
+
+Free GitHub Actions runners (public repos: 4 vCPU, 16 GB RAM, 14 GB SSD) could run each build
+as its own job, but the disk is too small for most of them without cleanup, and the results
+would still have to be pushed to the box with rsync; the hourly server is simpler.
 
 ## Growing
 

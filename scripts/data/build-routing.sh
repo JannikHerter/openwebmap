@@ -25,8 +25,11 @@
 #   - elevation tiles  — see above
 # admins.sqlite is built here (not by the image) from data/osm/admin-boundaries.osm.pbf:
 # the region's boundaries with complete country relations (download.sh boundaries).
-# The live traffic service notices the swap (new traffic.tar, new tileset build) and
-# re-matches all feeds by itself.
+# After a swap (or rollback) the traffic service re-matches all feeds against the new graph
+# by itself (new traffic.tar, new tileset build). Its Docker container is restarted by swap
+# and rollback: its bind mount of data/valhalla would otherwise keep pointing at the moved
+# directory (data/valhalla-old) and write live speeds into the old traffic.tar. A traffic
+# service on the host (`pnpm dev:traffic`) opens the path anew and needs nothing.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
@@ -125,6 +128,25 @@ if len(names) < int(sys.argv[2]):
 PY
 }
 
+# Start Valhalla again. `start` keeps the container's settings (e.g. memory limits from an
+# override file such as infra/compose.16gb.yml, which `up` with only the base file would drop);
+# `up` only if there is no container yet.
+start_valhalla() {
+  if [[ -n "$("${COMPOSE[@]}" ps -aq valhalla 2>/dev/null)" ]]; then
+    "${COMPOSE[@]}" start valhalla
+  else
+    "${COMPOSE[@]}" up -d valhalla
+  fi
+}
+
+# The traffic container mounts data/valhalla: after a swap it must mount the new directory
+restart_traffic() {
+  if [[ -n "$("${COMPOSE[@]}" ps -q traffic 2>/dev/null)" ]]; then
+    log "restarting the traffic container on the new data/valhalla"
+    "${COMPOSE[@]}" restart traffic
+  fi
+}
+
 wait_for_valhalla() {
   for _ in $(seq 1 120); do
     curl -fsS localhost:8002/status >/dev/null 2>&1 && return 0
@@ -144,19 +166,25 @@ swap() {
   # Valhalla's config of the new build has default limits: apply ours (Valhalla must come
   # back up even if that fails)
   "$ROOT/scripts/data/valhalla-limits.sh" || echo "WARNING: valhalla-limits.sh failed — default limits" >&2
-  "${COMPOSE[@]}" up -d valhalla
+  start_valhalla
   wait_for_valhalla
+  restart_traffic
   log "new graph is live (previous one kept in data/valhalla-old for '$0 rollback')"
 }
 
 rollback() {
   [[ -d "$OLD" ]] || { echo "no $OLD" >&2; exit 1; }
   "${COMPOSE[@]}" stop valhalla
-  rm -rf "$NEXT"
-  mv "$CUR" "$NEXT"
+  # (no data/valhalla after an interrupted swap: just bring the old one back and keep the
+  # staged data/valhalla-next for the next try)
+  if [[ -d "$CUR" ]]; then
+    rm -rf "$NEXT"
+    mv "$CUR" "$NEXT"
+  fi
   mv "$OLD" "$CUR"
-  "${COMPOSE[@]}" up -d valhalla
+  start_valhalla
   wait_for_valhalla
+  restart_traffic
   log "rolled back; the newer graph is in data/valhalla-next"
 }
 

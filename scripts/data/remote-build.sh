@@ -1,0 +1,360 @@
+#!/usr/bin/env bash
+# Monthly data update on a separate (temporary) build machine: only the results go to the
+# serving box, which then never needs the build's RAM (~18 GB peak) or inputs (~30 GB).
+#
+#   scripts/data/remote-build.sh <build-host> <serve-host> [phase ...]
+#
+# Hosts are anything ssh accepts (user@host, an ~/.ssh/config alias). Phases, in this
+# order (default: all five):
+#   push    rsync this checkout to the build host (tracked and untracked files that git
+#           doesn't ignore; never .env files or data/)
+#   seed    the serve host copies its terrain extract and elevation tiles to the build host,
+#           so that they are not downloaded again (they are kept for 90 days / for good)
+#   build   update-region.sh on the build host with SWAP=0 (nothing is swapped in or started
+#           there); runs detached, so a dropped ssh connection doesn't stop it
+#   fetch   the serve host pulls the results from the build host (detached) into
+#           X.next.partial and renames each to X.next once its rsync succeeded; tiles are
+#           renamed into data/tiles at the end (rsync --delay-updates, temporary files
+#           outside data/tiles). Checks the free disk space on the serve host first.
+#   swap    swap-staged.sh on the serve host (detached): search index, routing graph and
+#           MOTIS data are renamed into place and their service restarted, health-checked
+#           and rolled back if unhealthy; the previous version is deleted once healthy
+#
+# Re-running a phase continues a detached job that is still running instead of starting a
+# second one. If the build fails, nothing is fetched; re-run single phases with a narrower
+# STEPS, e.g.  STEPS=routing scripts/data/remote-build.sh build-box serve-box fetch swap
+#
+# Access (no agent forwarding): you need ssh access to both hosts. For seed and fetch the
+# serve host gets its own key (SERVE_KEY, created on first use), which this script adds to
+# the build host's authorized_keys restricted to rsync in its data/ directory
+# (restrict,command="rrsync <data>"; rrsync ships with rsync ≥ 3.2.4) and removes again
+# after the fetch. The serve host checks the build host's key against the build host's own
+# /etc/ssh/ssh_host_ed25519_key.pub, read here over your authenticated connection.
+#
+# The build host needs Docker with compose, rsync (with rrsync), python3, curl and
+# Node >= 24, and should run the build as uid 1000 (the compose file runs containers as
+# ${UID:-1000}); for DE + NL + BE + LU ~32 GB RAM (peak ~18 GB: Valhalla build + geocoder
+# import in parallel, MOTIS import ~11 GB after them) and ~150 GB disk.
+# hcloud-build-server.sh creates such a machine by the hour. The serve host runs the stack
+# from its own checkout (SERVE_DIR), needs rsync, and must reach the build host over ssh.
+#
+# Environment:
+#   STEPS        update-region.sh steps (default: download tiles terrain search routing
+#                overlays transit); only their results are fetched and swapped
+#   BUILD_DIR    checkout on the build host (default: openwebmap, relative to its home)
+#   SERVE_DIR    checkout on the serve host (default: openwebmap, relative to its home)
+#   BUILD_FROM_SERVE  the build host as the serve host reaches it, user@address (default:
+#                the <build-host> argument; e.g. a private network address)
+#   BUILD_KNOWN_HOSTS  known_hosts file for the build host (hcloud-build-server.sh
+#                known-hosts prints the pinned one); default: your usual known_hosts
+#   SERVE_KEY    the serve host's key for pulling (default: ~/.ssh/owm_build_pull there)
+#   SEARCH_DATA, SEARCH_SERVICE  search index below data/ and its compose service
+#                (default: geocoder/index and geocoder when scripts/data/import-geocoder.sh
+#                exists, else photon/photon_data and photon)
+#   TRANSIT_IMPORT_MEM  memory limit of the MOTIS import on the build host (default 20g)
+#   BUILD_ENV    extra environment for update-region.sh, e.g. "GEOCODER_THREADS=6"
+#   RSYNC_OPTS   extra rsync options for seed and fetch, e.g. "--bwlimit=50m"
+#   DISK_MARGIN_GB  free space to keep on the serve host after a fetch (default 5)
+#   VALHALLA_CLEAR_RESERVED_MEMORY  passed on to the swap (valhalla-limits.sh)
+#   SWAP_ENV     extra environment for swap-staged.sh, e.g. "HEALTH_TIMEOUT=900"
+#   DRY_RUN=1    print what would run on which host (the scripts of the detached jobs
+#                included) without changing anything; swap-staged.sh runs with DRY_RUN=1
+#   SSH          ssh command used from here (default: ssh -o BatchMode=yes)
+#   POLL_S       how often to look at a detached job (default 30)
+#   For tests: PULL_SSH (ssh command of the serve host's rsync), BUILD_AUTH_KEYS (build host authorized_keys, default ~/.ssh/authorized_keys),
+#   BUILD_HOST_KEY (default /etc/ssh/ssh_host_ed25519_key.pub)
+#
+# Example with a Hetzner hourly server (~2 h, < €1):
+#   host=$(scripts/data/hcloud-build-server.sh create)
+#   BUILD_KNOWN_HOSTS=$(scripts/data/hcloud-build-server.sh known-hosts) \
+#     scripts/data/remote-build.sh "owm@$host" owm@maps.example.org
+#   scripts/data/hcloud-build-server.sh delete
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
+usage() {
+  sed -n '2,/^set -euo/p' "$0" | sed '$d; s/^# \{0,1\}//' >&2
+  exit 1
+}
+[[ $# -ge 2 ]] || usage
+BUILD=$1 SERVE=$2
+shift 2
+PHASES=("$@")
+[[ ${#PHASES[@]} -gt 0 ]] || PHASES=(push seed build fetch swap)
+for p in "${PHASES[@]}"; do
+  [[ $p =~ ^(push|seed|build|fetch|swap)$ ]] || { echo "unknown phase: $p" >&2; usage; }
+done
+
+STEPS=" ${STEPS:-download tiles terrain search routing overlays transit} "
+STEPS="${STEPS// photon / search }"
+BUILD_DIR="${BUILD_DIR:-openwebmap}"
+SERVE_DIR="${SERVE_DIR:-openwebmap}"
+BUILD_FROM_SERVE="${BUILD_FROM_SERVE:-$BUILD}"
+SERVE_KEY="${SERVE_KEY:-.ssh/owm_build_pull}"
+BUILD_AUTH_KEYS="${BUILD_AUTH_KEYS:-.ssh/authorized_keys}"
+BUILD_HOST_KEY="${BUILD_HOST_KEY:-/etc/ssh/ssh_host_ed25519_key.pub}"
+DRY_RUN="${DRY_RUN:-0}"
+POLL_S="${POLL_S:-30}"
+read -r -a SSH <<<"${SSH:-ssh -o BatchMode=yes -o ServerAliveInterval=60}"
+SSH_BUILD=("${SSH[@]}")
+[[ -n "${BUILD_KNOWN_HOSTS:-}" ]] &&
+  SSH_BUILD+=(-o "UserKnownHostsFile=$BUILD_KNOWN_HOSTS" -o StrictHostKeyChecking=yes)
+# Same choice as update-region.sh, made from this checkout (which push copies there)
+if [[ -x "$ROOT/scripts/data/import-geocoder.sh" ]]; then
+  SEARCH_DATA="${SEARCH_DATA:-geocoder/index}" SEARCH_SERVICE="${SEARCH_SERVICE:-geocoder}"
+else
+  SEARCH_DATA="${SEARCH_DATA:-photon/photon_data}" SEARCH_SERVICE="${SEARCH_SERVICE:-photon}"
+fi
+TRANSIT_BUILD_DATA=transit/build/data TRANSIT_DATA=transit/live
+TILE_FILES=(basemap.pmtiles world-low.pmtiles terrain.pmtiles overlays.pmtiles lez.geojson)
+PULL_TAG="owm-serve-pull"
+
+has() { [[ "$STEPS" == *" $1 "* ]]; }
+has_tiles() { has tiles || has terrain || has overlays || has download; }
+log() { echo "==> $(date +%H:%M:%S) $*"; }
+q() { printf '%q ' "$@"; } # quotes words for a remote shell
+q1() { printf '%q' "$1"; }  # one word, no trailing space
+
+# on build|serve <script>: runs a short script with bash on that host
+on() {
+  local which=$1 host ssh
+  shift
+  if [[ $which == build ]]; then host=$BUILD ssh=("${SSH_BUILD[@]}"); else host=$SERVE ssh=("${SSH[@]}"); fi
+  if [[ $DRY_RUN == 1 && ${ON_READONLY:-0} != 1 ]]; then
+    echo "[dry-run] on $which ($host): $*"
+  else
+    "${ssh[@]}" "$host" "bash -c $(printf '%q' "$*")"
+  fi
+}
+# read-only queries also run in a dry run
+peek() { ON_READONLY=1 on "$@"; }
+
+# job build|serve <name> <dir> <script>: runs the script detached (setsid nohup) in <dir>
+# on the host, with its output in <dir>/data/jobs/<name>.log, and follows it until it ends.
+# If a job of that name still runs (e.g. after a dropped connection), it is followed instead.
+job() {
+  local which=$1 name=$2 dir=$3 script=$4
+  local j="$dir/data/jobs"
+  if [[ $DRY_RUN == 1 ]]; then
+    printf '[dry-run] detached job %s on %s, script:\n%s\n' "$name" "$which" "$script" | sed 's/^/    /'
+    return 0
+  fi
+  on "$which" "set -e; cd; mkdir -p $(q "$j"); J=\$(cd $(q "$j") && pwd)
+    if [ -f \"\$J/$name.pid\" ] && kill -0 \"\$(cat \"\$J/$name.pid\")\" 2>/dev/null; then
+      echo '==> job $name is still running there: following it'; exit 0
+    fi
+    rm -f \"\$J/$name.exit\"; : > \"\$J/$name.log\"
+    printf '%s\n' $(q "$script") > \"\$J/$name.sh\"
+    J=\"\$J\" setsid nohup bash -c 'cd; bash \"\$J/$name.sh\" >> \"\$J/$name.log\" 2>&1; echo \$? > \"\$J/$name.exit\"' </dev/null >/dev/null 2>&1 &
+    echo \$! > \"\$J/$name.pid\""
+  local offset=0 out size code text
+  while :; do
+    # exit code first, then the log up to its current size: nothing is missed at the end
+    if out="$(on "$which" "cd; cd $(q "$j") && e=\$(cat $name.exit 2>/dev/null || true); n=\$(wc -c < $name.log)
+        echo \"@@size \$n\"; tail -c +$((offset + 1)) $name.log | head -c \$((n - $offset)); echo; echo \"@@exit \$e\"")"; then
+      size="${out%%$'\n'*}" size="${size#@@size }"
+      text="${out#*$'\n'}" text="${text%$'\n'@@exit*}"
+      [[ -n $text ]] && printf '%s\n' "$text"
+      [[ $size =~ ^[0-9]+$ ]] && offset=$size
+      code="${out##*@@exit }"
+      if [[ -n $code ]]; then
+        log "job $name on the $which host ended with exit code $code"
+        return "$code"
+      fi
+    else
+      echo "(no connection to the $which host — retrying; the job keeps running there)" >&2
+    fi
+    sleep "$POLL_S"
+  done
+}
+
+push() {
+  log "push: $ROOT → $BUILD:$BUILD_DIR"
+  local list
+  # what git would commit (tracked + untracked, not ignored), minus any .env file
+  list="$(cd "$ROOT" && git ls-files -co --exclude-standard | grep -vE '(^|/)\.env($|\.)' || true)"
+  [[ -n $list ]] || { echo "push: no file list from git (not a git checkout?)" >&2; return 1; }
+  if [[ $DRY_RUN == 1 ]]; then
+    echo "[dry-run] rsync $(wc -l <<<"$list") files to $BUILD:$BUILD_DIR/, e.g. $(head -3 <<<"$list" | tr '\n' ' ')"
+    return 0
+  fi
+  on build "mkdir -p $(q "$BUILD_DIR")"
+  # files that are gone here stay there; a build host is usually fresh
+  rsync -a --files-from=- -e "${SSH_BUILD[*]}" "$ROOT/" "$BUILD:$BUILD_DIR/" <<<"$list"
+}
+
+# Lets the serve host's key rsync in the build host's data directory (and nothing else)
+grant() {
+  log "granting the serve host rsync access to $BUILD:$BUILD_DIR/data"
+  local pub hostkey data
+  pub="$(on serve "k=~/$(q1 "$SERVE_KEY"); mkdir -p \"\$(dirname \"\$k\")\"
+    test -f \"\$k\" || ssh-keygen -q -t ed25519 -N '' -C $PULL_TAG -f \"\$k\"; cat \"\$k.pub\"")"
+  hostkey="$(on build "cat $(q1 "$BUILD_HOST_KEY")")"
+  data="$(on build "mkdir -p $(q1 "$BUILD_DIR/data") && cd $(q1 "$BUILD_DIR/data") && pwd")"
+  [[ $DRY_RUN == 1 ]] && return 0
+  [[ $pub == ssh-* && $hostkey == ssh-* ]] || { echo "could not read the serve key or the build host key" >&2; return 1; }
+  on build "command -v rrsync >/dev/null || { echo 'rrsync is missing on the build host (rsync >= 3.2.4)' >&2; exit 1; }
+    f=~/$(q1 "$BUILD_AUTH_KEYS"); mkdir -p \"\$(dirname \"\$f\")\"; chmod 700 \"\$(dirname \"\$f\")\"; touch \"\$f\"
+    { grep -v $PULL_TAG \"\$f\" || true; printf '%s\n' $(q1 "restrict,command=\"rrsync $data\" $pub"); } > \"\$f.tmp\"
+    mv \"\$f.tmp\" \"\$f\"; chmod 600 \"\$f\""
+  # the build host's key, pinned under an alias (whatever address the serve host uses)
+  on serve "printf '%s\n' $(q1 "owm-build $hostkey") > ~/$(q1 "$SERVE_KEY.known_hosts")"
+}
+
+revoke() {
+  log "removing the serve host's key from the build host"
+  on build "f=~/$(q1 "$BUILD_AUTH_KEYS"); [ -f \"\$f\" ] || exit 0
+    { grep -v $PULL_TAG \"\$f\" || true; } > \"\$f.tmp\"; mv \"\$f.tmp\" \"\$f\""
+}
+
+# Header of the serve host's seed/fetch scripts: rsync from the build host (as restricted
+# by rrsync, so paths are relative to the build host's data/)
+pull_header() {
+  cat <<EOF
+set -euo pipefail
+cd $(q "$SERVE_DIR"); D=\$PWD/data
+KEY=~/$(q "$SERVE_KEY")
+RS=(rsync -a --partial --human-readable --info=stats1
+  -e "${PULL_SSH:-ssh} -i \$KEY -o IdentitiesOnly=yes -o BatchMode=yes -o HostKeyAlias=owm-build -o StrictHostKeyChecking=yes -o UserKnownHostsFile=\$KEY.known_hosts -o ServerAliveInterval=60"
+  ${RSYNC_OPTS:-})
+B=$(q "$BUILD_FROM_SERVE")
+EOF
+}
+
+seed() {
+  local script
+  script="$(pull_header)
+# terrain is kept for 90 days, elevation tiles for good: give the build host ours
+if [ -s \$D/tiles/terrain.pmtiles ]; then \"\${RS[@]}\" \$D/tiles/terrain.pmtiles \"\$B:tiles/\"; fi
+if [ -d \$D/valhalla-elevation ]; then \"\${RS[@]}\" --size-only \$D/valhalla-elevation/ \"\$B:valhalla-elevation/\"; fi
+echo seeded"
+  { has terrain || has routing; } || { log "seed: nothing to seed for these STEPS"; return 0; }
+  log "seed: terrain + elevation from $SERVE to $BUILD"
+  grant
+  # rrsync needs the target directories (it only writes below data/)
+  on build "mkdir -p $(q "$BUILD_DIR/data/tiles" "$BUILD_DIR/data/valhalla-elevation")"
+  job serve seed "$SERVE_DIR" "$script"
+}
+
+build() {
+  log "build on $BUILD (STEPS:${STEPS% }; logs in $BUILD_DIR/data/logs/)"
+  job build build "$BUILD_DIR" "cd $(q "$BUILD_DIR") && env SWAP=0 STEPS=$(q "${STEPS# }") TRANSIT_IMPORT_MEM=$(q "${TRANSIT_IMPORT_MEM:-20g}") ${BUILD_ENV:-} scripts/data/update-region.sh"
+}
+
+# What fetch copies, as "kind source target" (below data/ on each host):
+#   dir   directory → target.partial, renamed to target once complete (the staged name that
+#         swap-staged.sh looks for)
+#   files rarely changed files, updated in place at the end of their transfer (rsync
+#         --delay-updates); a running service keeps reading its open copies
+transfers() {
+  if has routing; then
+    echo "files valhalla-elevation valhalla-elevation"
+    echo "dir valhalla-next valhalla-next"
+  fi
+  if has search; then echo "dir $SEARCH_DATA $SEARCH_DATA.next"; fi
+  if has transit; then
+    echo "files transit/feeds transit/feeds"
+    echo "dir $TRANSIT_BUILD_DATA $TRANSIT_DATA.next"
+  fi
+}
+
+# Serve-host disk: everything is staged next to the live data before the swap
+check_disk() {
+  local srcs=() kind src dst need avail staged
+  while read -r kind src dst; do srcs+=("$src"); done < <(transfers)
+  has_tiles && for f in "${TILE_FILES[@]}"; do srcs+=("tiles/$f"); done
+  [[ ${#srcs[@]} -gt 0 ]] || return 0
+  need="$(peek build "cd $(q "$BUILD_DIR/data") && du -scb --exclude=region.osm.pbf --exclude=valhalla_tiles $(q "${srcs[@]}") 2>/dev/null | tail -1 | cut -f1")" || need=0
+  avail="$(peek serve "mkdir -p $(q "$SERVE_DIR/data") && df -B1 --output=avail $(q "$SERVE_DIR/data") | tail -1")" || avail=0
+  staged="$(peek serve "cd $(q "$SERVE_DIR/data") && du -scb ./*.partial ./*/*.partial ./*.next ./*/*.next ./valhalla-next 2>/dev/null | tail -1 | cut -f1")" || staged=0
+  local gb=$((1024 ** 3)) margin=$((${DISK_MARGIN_GB:-5} * 1024 ** 3))
+  log "disk: fetch needs $((${need:-0} / gb)) GB, serve host has $((${avail:-0} / gb)) GB free (+ $((${staged:-0} / gb)) GB already staged)"
+  if ((${need:-0} + margin > ${avail:-0} + ${staged:-0})); then
+    echo "not enough disk on the serve host (keep DISK_MARGIN_GB=${DISK_MARGIN_GB:-5} free); delete e.g. data/valhalla-old or an old *.failed" >&2
+    [[ $DRY_RUN == 1 ]] || return 1
+  fi
+}
+
+fetch() {
+  log "fetch: $SERVE pulls from $BUILD (as $BUILD_FROM_SERVE)"
+  peek build "test ! -d $(q "$BUILD_DIR/data/$TRANSIT_BUILD_DATA") || test -f $(q "$BUILD_DIR/data/$TRANSIT_BUILD_DATA/.import-done")" ||
+    { echo "the MOTIS import on the build host didn't finish" >&2; return 1; }
+  check_disk
+  grant
+  local script kind src dst
+  script="$(pull_header)
+# into <target>.partial (a finished but not yet swapped <target> is reused as the basis),
+# renamed to <target> only once rsync succeeded
+pull_dir() {
+  local src=\$1 name=\$2 dst=\$D/\$2; shift 2
+  if [ -d \"\$dst\" ]; then
+    if [ -d \"\$dst.partial\" ]; then rm -rf \"\$dst\"; else mv \"\$dst\" \"\$dst.partial\"; fi
+  fi
+  mkdir -p \"\$dst.partial\"
+  echo \"==> \$src/ → data/\$name\"
+  \"\${RS[@]}\" --delete \"\$@\" \"\$B:\$src/\" \"\$dst.partial/\"
+  mv \"\$dst.partial\" \"\$dst\"
+}"
+  if has_tiles; then
+    # into data/tiles at the very end; until then the new files wait in data/.incoming-tiles,
+    # which the gateway doesn't serve (only data/tiles is mounted there)
+    local inc=() f
+    for f in "${TILE_FILES[@]}"; do inc+=("--include=$f"); done
+    script+="
+echo '==> tiles → data/tiles'
+mkdir -p \$D/tiles \$D/.incoming-tiles
+\"\${RS[@]}\" --delay-updates --partial-dir=\$D/.incoming-tiles $(q "${inc[@]}") --exclude='*' \"\$B:tiles/\" \$D/tiles/"
+  fi
+  while read -r kind src dst; do
+    case $kind in
+      dir)
+        local extra=()
+        # without the input extract (7 GB) and Valhalla's loose tile directory
+        [[ $src == valhalla-next ]] && extra=(--exclude=/region.osm.pbf --exclude=/valhalla_tiles/ --exclude=/file_hashes.txt)
+        script+="
+pull_dir $(q "$src" "$dst" "${extra[@]}")" ;;
+      # no --delete: a build without elevation must not remove the serve host's tiles
+      files)
+        # elevation tiles never change: sizes only (a re-download has new mtimes, same content)
+        local cmp=""
+        [[ $src == valhalla-elevation ]] && cmp=--size-only
+        script+="
+echo '==> $src/ → data/$dst/'
+mkdir -p \$D/$dst; \"\${RS[@]}\" --delay-updates $cmp \"\$B:$src/\" \$D/$dst/" ;;
+    esac
+  done < <(transfers)
+  script+="
+echo fetched"
+  local code=0
+  job serve fetch "$SERVE_DIR" "$script" || code=$?
+  [[ $DRY_RUN == 1 ]] || revoke
+  return $code
+}
+
+swap() {
+  log "swap on $SERVE"
+  local parts=() script
+  has_tiles && parts+=(tiles)
+  has search && parts+=(search)
+  has routing && parts+=(routing)
+  has transit && parts+=(transit)
+  # swap-staged.sh is sent along, so the serve host's checkout may be older than this one
+  script="cat > $(q "$SERVE_DIR/data/jobs/swap-staged.sh") <<'SWAP_STAGED_EOF'
+$(cat "$ROOT/scripts/data/swap-staged.sh")
+SWAP_STAGED_EOF
+env DRY_RUN=$DRY_RUN SEARCH_DATA=$(q "$SEARCH_DATA") SEARCH_SERVICE=$(q "$SEARCH_SERVICE") TRANSIT_DATA=$TRANSIT_DATA \\
+  ${VALHALLA_CLEAR_RESERVED_MEMORY:+VALHALLA_CLEAR_RESERVED_MEMORY=$VALHALLA_CLEAR_RESERVED_MEMORY} ${SWAP_ENV:-} \\
+  bash $(q "$SERVE_DIR/data/jobs/swap-staged.sh" "$SERVE_DIR" "${parts[@]}")"
+  if [[ $DRY_RUN == 1 ]]; then
+    # a dry run of the swap itself: what it would do with what is staged now
+    echo "[dry-run] swap-staged.sh on serve (DRY_RUN=1):"
+    "${SSH[@]}" "$SERVE" "env DRY_RUN=1 SEARCH_DATA=$(q "$SEARCH_DATA") SEARCH_SERVICE=$(q "$SEARCH_SERVICE") TRANSIT_DATA=$TRANSIT_DATA ${SWAP_ENV:-} bash -s -- $(q "$SERVE_DIR" "${parts[@]}")" \
+      <"$ROOT/scripts/data/swap-staged.sh"
+    return
+  fi
+  job serve swap "$SERVE_DIR" "$script"
+}
+
+started=$SECONDS
+for p in "${PHASES[@]}"; do "$p"; done
+log "done after $(((SECONDS - started) / 60)) min: ${PHASES[*]}"

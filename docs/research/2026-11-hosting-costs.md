@@ -2,7 +2,9 @@
 
 What it takes to run the public OpenWebMap (DE + NL + BE + LU) and what it costs at today's
 prices. Prices are excl. VAT unless marked; a private customer in Germany pays 19 % on top.
-Server prices rose two to three times in 2026 (DRAM), so re-check before ordering. Facts
+Server prices rose two to three times in 2026 (DRAM), so re-check before ordering.
+(Corrected 2026-11-26: the netcup prices were first copied with VAT included; they are net
+now.) A cheaper serve-only setup with builds elsewhere: `2026-11-cost-reduction.md`. Facts
 marked _(verify)_ come from secondary sources.
 
 ## What production needs (measured)
@@ -63,9 +65,9 @@ sees which area a user looks at.
 | Hetzner CAX41 (cloud, ARM, shared) | 16 vCPU | 32 GB | 320 GB | 20 TB | 41.49 | also shown unavailable; ARM images needed |
 | Hetzner CPX62 (cloud, shared) | 16 vCPU | 32 GB | 640 GB | 20 TB | 130.49 (NBG) / 110.99 (HEL) | |
 | Hetzner CCX33 (cloud, dedicated) | 8 vCPU | 32 GB | 240 GB | 30 TB | 138.99 (NBG) / 117.99 (HEL) | |
-| netcup VPS 4000 G12.5 (shared) | 12 vCore | 32 GB | 512 GB | included | 45.36 (12-month term) | |
-| netcup VPS 8000 G12.5 (shared) | 16 vCore | 64 GB | 1 TB | included | 67.11 (12-month term) | |
-| netcup RS 4000 G12.5 (dedicated cores) | 12 | 32 GB | 512 GB | included | 77.83 (12-month term) | |
+| netcup VPS 4000 G12.5 (shared) | 12 vCore | 32 GB | 512 GB | included | 38.12 (12-month term) | netcup shows 45.36 incl. 19 % VAT |
+| netcup VPS 8000 G12.5 (shared) | 16 vCore | 64 GB | 1 TB | included | 56.39 (12-month term) | 67.11 incl. VAT |
+| netcup RS 4000 G12.5 (dedicated cores) | 12 | 32 GB | 512 GB | included | 65.40 (12-month term) | 77.83 incl. VAT |
 | OVH VPS-4 | 8 vCore | 24 GB | 200 GB | unlimited, 3 Gbit/s | from 23.75 incl. VAT | 24 GB is too tight for rebuilds; 2026 table also lists a 48 GB VPS-4 at €36.99 _(verify)_ |
 
 Hetzner's server auction (no setup fees) starts at €80.70/month, so it no longer undercuts the
@@ -93,7 +95,7 @@ reproducible from public downloads, so that matters little.
   for `/api/route`, `/api/search` and `/api/transit` have to live in the gateway (still an
   open item) and IPv6 needs the Docker fix in `docs/hosting.md`.
 
-**Cheaper, if available:** Hetzner CX53 (32 GB, €29.99) or netcup VPS 4000 (32 GB, €45.36 on a
+**Cheaper, if available:** Hetzner CX53 (32 GB, €29.99) or netcup VPS 4000 (32 GB, €38.12 on a
 12-month term). Enough to serve; rebuilds then compete with live traffic for CPU and RAM, so
 either run them at night or build on another machine and copy the results over.
 
@@ -106,10 +108,10 @@ changes. One origin on one box is simpler.
 | Stage | Setup | €/month excl. VAT |
 |---|---|---|
 | Launch (DE/NL/BE/LU) | 1 × EX44, own domain, optional Storage Box | **≈ 60–65** |
-| Launch on a budget | 1 × CX53 or netcup VPS 4000, build elsewhere | ≈ 30–45 |
+| Launch on a budget | 1 × CX53 or netcup VPS 4000, build elsewhere | ≈ 30–38 |
 | Redundancy / more users | 2 × EX44 (second serves read-only replicas, DNS or Cloudflare failover); needs the not-yet-built traffic.tar sidecar for Valhalla replicas | ≈ 120 |
 | + France / more neighbours | same box; +50–100 % disk and RAM, still fits 64 GB | ≈ 60–120 |
-| Whole planet | 128 GB dedicated (Photon 64–128 GB RAM, Valhalla ~100 GB disk, planet basemap ~120 GB) | ≈ 150–300 (e.g. AX102 €259 + €129 setup _(verify RAM)_) |
+| Whole planet | 64 GB dedicated, builds on an hourly server (Valhalla ~100 GB disk, own geocoder ~36 GB index with little RAM instead of Photon's 64–128 GB, planet basemap ~120 GB) _(estimate)_ | ≈ 60–150 (e.g. EX44/AX41 €59; 128 GB only if Valhalla/MOTIS need it) |
 
 Running costs besides servers are zero today: all feeds (Autobahn, NDW, Flanders, DWD,
 Mobilithek, Commons, Panoramax, imagery WMS) are free, and nothing is billed per request.

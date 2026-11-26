@@ -1,0 +1,15 @@
+{
+  "name": "@openwebmap/geocoder",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "license": "AGPL-3.0-only",
+  "description": "Photon-compatible geocoder (Rust, tantivy; see docs/decisions/0011-own-geocoder.md). This package holds its evaluation harness; the Rust crate builds with Docker.",
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json",
+    "test:rust": "docker run --rm -v \"$PWD\":/src -w /src -e CARGO_TARGET_DIR=/tmp/target rust:1-slim-bookworm cargo test --release --locked -j 6",
+    "eval:gen": "node eval/gen.ts",
+    "eval": "node eval/run.ts",
+    "bench": "node eval/bench.ts"
+  }
+}

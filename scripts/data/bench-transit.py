@@ -1,0 +1,235 @@
+#!/usr/bin/env python3
+"""Benchmark and result check for a MOTIS server (docs/data-sources/transit.md#memory).
+
+  scripts/data/bench-transit.py run http://localhost:8095/api OUT_DIR [PASSES] [DATA_DIR]
+      Saves one response per query to OUT_DIR (for `compare`) and times every query
+      PASSES more times (default 3). Prints p50/p95 per query kind. Fails (exit 1) on a
+      non-200 answer or an empty result.
+      Departure time: 07:30 Berlin time on the first Wednesday at least 3 days after the
+      timetable starts (DATA_DIR/timetable_metrics.json, e.g. data/transit/live), so runs on
+      the same data use the same time; without DATA_DIR the next Wednesday from today.
+  scripts/data/bench-transit.py compare DIR_A DIR_B
+      Compares two runs (same files, same departure time); only `debugOutput` (timings)
+      may differ.
+
+Results only compare between servers with the same data and without realtime/GBFS
+(their updates change answers from minute to minute): use a copy of the data with the
+`rt:` lists and the `gbfs:` section removed from its config.yml.
+"""
+
+import datetime as dt
+import json
+import os
+import sys
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+import zoneinfo
+
+# plans that may legitimately find nothing (the 15 min walk reaches no stop; the
+# plan-long-village query covers the same start with 45 min)
+MAY_BE_EMPTY = {"plan-village-tempelhof", "quick-village-tempelhof"}
+PAIRS = {
+    "berlin-hamburg": ("52.5251,13.3694", "53.5527,10.0067"),
+    "ams-utrecht": ("52.3791,4.9003", "52.0894,5.1101"),
+    "koeln-bonn": ("50.9430,6.9583", "50.7320,7.0966"),
+    "bxl-lux": ("50.8357,4.3365", "49.6000,6.1335"),
+    "lux-bus-kirchberg": ("49.6000,6.1335", "49.6280,6.1630"),
+    "berlin-bus-local": ("52.4870,13.4250", "52.4560,13.3840"),
+    "muenchen-augsburg": ("48.1402,11.5600", "48.3655,10.8856"),
+    "berlin-muenchen": ("52.5251,13.3694", "48.1402,11.5600"),
+    "ams-koeln": ("52.3791,4.9003", "50.9430,6.9583"),
+    "lux-koeln": ("49.6000,6.1335", "50.9430,6.9583"),
+    "hamburg-bremen": ("53.5527,10.0067", "53.0831,8.8133"),
+    "essen-dortmund": ("51.4513,7.0138", "51.5178,7.4593"),
+    "aachen-ams": ("50.7678,6.0915", "52.3791,4.9003"),
+    "freiburg-konstanz": ("47.9977,7.8412", "47.6589,9.1774"),
+    "dresden-leipzig": ("51.0405,13.7320", "51.3455,12.3820"),
+    "rotterdam-denhaag": ("51.9244,4.4690", "52.0802,4.3249"),
+    "groningen-zwolle": ("53.2105,6.5642", "52.5050,6.0910"),
+    "stuttgart-local": ("48.7840,9.1820", "48.7480,9.1060"),
+    "village-tempelhof": ("52.4730,13.4030", "52.5219,13.4132"),
+    "rural-eifel": ("50.3960,6.6280", "50.7320,7.0966"),
+}
+STOPS = {
+    "ams-centraal": "52.3791,4.9003",
+    "berlin-alex": "52.5219,13.4132",
+    "koeln-hbf": "50.9430,6.9583",
+    "lux-gare": "49.6000,6.1335",
+    "muenchen-hbf": "48.1402,11.5600",
+    "utrecht": "52.0894,5.1101",
+    "village": "50.3897,6.6316",  # Blankenheim Ahrmühle (Eifel)
+}
+
+
+def departure(data_dir):
+    """07:30 Berlin time on a Wednesday inside the timetable, as UTC ISO string."""
+    if data_dir:
+        metrics = json.load(open(os.path.join(data_dir, "timetable_metrics.json")))
+        first = max(dt.date.fromisoformat(m["firstDay"]) for m in metrics)
+        last = min(dt.date.fromisoformat(m["lastDay"]) for m in metrics)
+        day = first + dt.timedelta(days=3)
+    else:
+        last = None
+        day = dt.date.today() + dt.timedelta(days=1)
+    day += dt.timedelta(days=(2 - day.weekday()) % 7)  # Wednesday
+    if last is not None and day > last:
+        sys.exit(f"timetable ends {last}: no Wednesday to benchmark")
+    t = dt.datetime.combine(day, dt.time(7, 30), zoneinfo.ZoneInfo("Europe/Berlin"))
+    return t.astimezone(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def plan(base, a, b, t, long=False, quick=False):
+    """The app's request (apps/web/src/transit/motis.ts planUrl)."""
+    walk = "2700" if long else "900"
+    q = dict(fromPlace=a, toPlace=b, arriveBy="false", maxPreTransitTime=walk,
+             maxPostTransitTime=walk, directModes="WALK", maxDirectTime="3600", language="en",
+             numItineraries="1" if quick else "5", searchWindow="1800" if quick else "3600",
+             detailedTransfers="false", joinInterlinedLegs="false", time=t)
+    return f"{base}/v6/plan?{urllib.parse.urlencode(q)}"
+
+
+def queries(base, t):
+    qs = {}
+    for k, (a, b) in PAIRS.items():
+        qs[f"plan-{k}"] = plan(base, a, b, t)
+        qs[f"quick-{k}"] = plan(base, a, b, t, quick=True)
+    qs["plan-long-village"] = plan(base, "52.4730,13.4030", "52.5219,13.4132", t, long=True)
+    for k, c in STOPS.items():
+        q = dict(center=c, radius="150", n="12", language="en", time=t)
+        qs[f"stop-{k}"] = f"{base}/v6/stoptimes?{urllib.parse.urlencode(q)}"
+    qs["mapstops-berlin"] = f"{base}/v6/map/stops?min=52.50,13.36&max=52.54,13.44"
+    return qs
+
+
+def get(url):
+    """(seconds, HTTP status or 0 for no answer, body)"""
+    t = time.perf_counter()
+    try:
+        with urllib.request.urlopen(url, timeout=120) as r:
+            body, status = r.read(), r.status
+    except urllib.error.HTTPError as e:
+        body, status = e.read(), e.code
+    except (urllib.error.URLError, TimeoutError) as e:
+        body, status = str(e).encode(), 0
+    return time.perf_counter() - t, status, body
+
+
+def problem(key, status, body):
+    """Why this answer doesn't count, or None."""
+    if status != 200:
+        return f"HTTP {status}"
+    try:
+        j = json.loads(body)
+    except ValueError:
+        return "no JSON"
+    if key.startswith(("plan-", "quick-")):
+        if not j.get("itineraries") and key not in MAY_BE_EMPTY:
+            return "no itineraries"
+    elif key.startswith("stop-"):
+        if not j.get("stopTimes"):
+            return "no stop times"
+    elif key == "trip":
+        if not j.get("legs"):
+            return "no legs"
+    elif not j:
+        return "empty"
+    return None
+
+
+def pct(xs, p):
+    xs = sorted(xs)
+    return xs[max(0, min(len(xs) - 1, round(p / 100 * (len(xs) - 1))))]
+
+
+def run(base, out, passes, data_dir=None):
+    os.makedirs(out, exist_ok=True)
+    base = base.rstrip("/")
+    t = departure(data_dir)
+    print("departure", t)
+    qs = queries(base, t)
+    failures = []
+
+    def fetch(k, u):
+        _, status, body = get(u)
+        open(os.path.join(out, f"{k}.json"), "wb").write(body)
+        if why := problem(k, status, body):
+            failures.append(f"{k}: {why}")
+
+    for k, u in qs.items():
+        fetch(k, u)
+    try:  # a trip from the first itinerary
+        j = json.load(open(os.path.join(out, "plan-berlin-hamburg.json")))
+        tid = next(leg["tripId"] for leg in j["itineraries"][0]["legs"] if leg.get("tripId"))
+        qs["trip"] = f"{base}/v6/trip?{urllib.parse.urlencode(dict(tripId=tid, language='en'))}"
+        fetch("trip", qs["trip"])
+    except (KeyError, IndexError, StopIteration, ValueError) as e:
+        failures.append(f"trip: no trip id ({e!r})")
+    times = {}
+    for _ in range(passes):
+        for k, u in qs.items():
+            secs, status, _ = get(u)
+            times.setdefault(k, []).append(secs)
+            if status != 200:
+                failures.append(f"{k}: HTTP {status} on a repeat")
+    json.dump({"departure": t, "times": times}, open(os.path.join(out, "_times.json"), "w"),
+              indent=1)
+    for kind in ("plan-", "quick-", "stop-", "trip", "mapstops"):
+        xs = [x for k, v in times.items() if k.startswith(kind) for x in v]
+        if xs:
+            print(f"{kind:9} n={len(xs):3} p50={pct(xs, 50) * 1000:7.1f} ms"
+                  f"  p95={pct(xs, 95) * 1000:7.1f} ms  max={max(xs) * 1000:7.1f} ms")
+    for f in failures:
+        print("FAIL", f)
+    return not failures
+
+
+def compare(a, b):
+    def norm(raw):
+        try:
+            j = json.loads(raw)
+        except ValueError:
+            return raw
+        if isinstance(j, dict):
+            j.pop("debugOutput", None)
+        return j
+
+    def departure_of(d):
+        try:
+            return json.load(open(os.path.join(d, "_times.json"))).get("departure")
+        except (OSError, ValueError, AttributeError):
+            return None
+
+    same = diff = 0
+    if departure_of(a) != departure_of(b):
+        print(f"DIFF departure time: {departure_of(a)} vs {departure_of(b)}")
+        diff += 1
+    names = {f for d in (a, b) for f in os.listdir(d) if not f.startswith("_")}
+    for f in sorted(names):
+        pa, pb = os.path.join(a, f), os.path.join(b, f)
+        if not (os.path.exists(pa) and os.path.exists(pb)):
+            print("DIFF", f, "only in", a if os.path.exists(pa) else b)
+            diff += 1
+            continue
+        ra = norm(open(pa, "rb").read())
+        rb = norm(open(pb, "rb").read())
+        if ra == rb:
+            same += 1
+        else:
+            diff += 1
+            print("DIFF", f)
+    print(f"identical {same}, different {diff}")
+    return diff == 0
+
+
+if __name__ == "__main__":
+    if 4 <= len(sys.argv) <= 6 and sys.argv[1] == "run":
+        ok = run(sys.argv[2], sys.argv[3], int(sys.argv[4]) if len(sys.argv) > 4 else 3,
+                 sys.argv[5] if len(sys.argv) > 5 else None)
+        sys.exit(0 if ok else 1)
+    elif len(sys.argv) == 4 and sys.argv[1] == "compare":
+        sys.exit(0 if compare(sys.argv[2], sys.argv[3]) else 1)
+    else:
+        print(__doc__)
+        sys.exit(2)

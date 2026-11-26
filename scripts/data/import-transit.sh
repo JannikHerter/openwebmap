@@ -17,13 +17,21 @@
 #   TRANSIT_IMPORT_MEM  memory limit of the import container (default 11g, + 12g swap)
 #   TRANSIT_RT=0        leave realtime (GTFS-RT) feeds out of the config
 #   TRANSIT_DAYS        days of timetable to import, from today (default 60)
+#   MOTIS_IMAGE         MOTIS image: the shell variable, else MOTIS_IMAGE= in infra/.env (what
+#                       compose uses for the motis service), else the upstream release
+#                       (patched build: build-transit-motis.sh)
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 DATA="$ROOT/data"
 T="$DATA/transit"
 source "$ROOT/scripts/data/transit-feeds.sh"
-MOTIS_IMAGE="ghcr.io/motis-project/motis:2.11.4"
+# same image as the motis service: compose interpolates MOTIS_IMAGE from the shell or
+# infra/.env (not the repo-root .env)
+if [[ -z ${MOTIS_IMAGE:-} && -f "$ROOT/infra/.env" ]]; then
+  MOTIS_IMAGE="$(sed -n 's/^MOTIS_IMAGE=//p' "$ROOT/infra/.env" | tail -n 1 | tr -d "\"'")"
+fi
+MOTIS_IMAGE="${MOTIS_IMAGE:-ghcr.io/motis-project/motis:2.11.4}"
 REGION_OSM="$DATA/valhalla/region.osm.pbf"
 # street network for MOTIS: region.osm.pbf without duplicates and reduced to what walking
 # to/from stops needs (see prepare_osm)

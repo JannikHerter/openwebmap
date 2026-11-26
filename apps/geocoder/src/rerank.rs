@@ -1,0 +1,264 @@
+//! Port of Photon 1.3's QueryReranker: how much of the query a result's name and address
+//! explain. Returns 0..1 (1 = the localized name is the query). Strings are compared after
+//! `text::norm_phrase`, so "Köln" matches "koeln" and punctuation doesn't matter.
+
+use crate::text::norm_phrase;
+
+#[derive(Default, Debug)]
+pub struct View {
+    /// name in the request language (with Photon's fallbacks), normalized
+    pub name: Option<String>,
+    /// default and alt names (normalized, split at ';')
+    pub secondary: Vec<String>,
+    /// the names in the other indexed languages (normalized)
+    pub others: Vec<String>,
+    pub housenumber: Option<String>,
+    pub street: Option<String>,
+    /// city, state, county, district (request language), postcode (+ without space), city,
+    /// state, county (default language): normalized
+    pub terms: Vec<String>,
+    pub country_code: String,
+    pub country_names: Vec<String>,
+    pub importance: f64,
+}
+
+pub struct Query {
+    pub norm: String,
+    pub multi_term: bool,
+    pub full: bool,
+}
+
+impl Query {
+    pub fn new(raw: &str) -> Query {
+        Query { norm: norm_phrase(raw), multi_term: raw.contains(','), full: raw.ends_with(' ') }
+    }
+}
+
+fn len(s: &str) -> f64 {
+    s.chars().count() as f64
+}
+
+/// Removes " term " (keeping one space) from todo if present.
+fn take(todo: &mut String, term: &str) -> bool {
+    if term.is_empty() {
+        return false;
+    }
+    let pat = format!(" {term} ");
+    if let Some(i) = todo.find(&pat) {
+        todo.replace_range(i + 1..i + pat.len(), "");
+        true
+    } else {
+        false
+    }
+}
+
+fn blank(todo: &str) -> bool {
+    todo.trim().is_empty()
+}
+
+fn match_main(todo: &mut String, name: Option<&str>) -> f64 {
+    let Some(name) = name else { return 0.0 };
+    if take(todo, name) {
+        return len(name);
+    }
+    let words: Vec<&str> = name.split(' ').filter(|w| !w.is_empty()).collect();
+    let mut m = 0.0;
+    if words.len() > 1 {
+        for w in words {
+            if take(todo, w) {
+                m += len(w);
+            }
+        }
+    }
+    m * 0.6
+}
+
+fn match_country(todo: &mut String, name: &str) -> f64 {
+    if name.is_empty() {
+        return 0.0;
+    }
+    let pat = format!(" {name} ");
+    if pat.len() < todo.len() {
+        if todo.starts_with(&pat) {
+            todo.replace_range(0..pat.len() - 1, "");
+            return len(name);
+        }
+        if todo.ends_with(&pat) {
+            let at = todo.len() - pat.len() + 1;
+            todo.replace_range(at.., "");
+            return len(name);
+        }
+    }
+    0.0
+}
+
+fn match_housenumber(todo: &mut String, hn: Option<&str>) -> f64 {
+    let Some(hn) = hn else { return 0.0 };
+    if take(todo, hn) {
+        return len(hn);
+    }
+    if let Some(sp) = hn.find(' ') {
+        let pat = format!(" {} ", &hn[..sp]);
+        if let Some(i) = todo.find(&pat) {
+            if i > 0 {
+                todo.replace_range(i + 1..i + 1 + sp, "");
+                return 0.5 * sp as f64;
+            }
+        }
+    }
+    0.0
+}
+
+pub fn rerank(q: &Query, r: &View) -> f64 {
+    let query = q.norm.as_str();
+    if query.is_empty() {
+        return 0.0;
+    }
+    if let Some(name) = &r.name {
+        if !q.multi_term {
+            if query == name {
+                return 1.0;
+            }
+            if let Some(rest) = name.strip_prefix(query) {
+                if rest.starts_with(' ') {
+                    return 0.9;
+                }
+                if !q.full {
+                    return 0.8;
+                }
+            }
+        }
+    }
+    // the query is the name in another language or the local name (not in Photon's
+    // reranker, which gets this from OpenSearch's text score)
+    if !q.multi_term {
+        for n in r.secondary.iter().chain(&r.others) {
+            if query == n {
+                return 0.95;
+            }
+            if let Some(rest) = n.strip_prefix(query) {
+                if rest.starts_with(' ') {
+                    return 0.85;
+                }
+                if !q.full {
+                    return 0.75;
+                }
+            }
+        }
+    }
+    let qlen = len(query);
+    let mut matches = 0.0;
+    let mut todo = format!(" {query} ");
+    let mut cc = match_country(&mut todo, &r.country_code);
+    for c in &r.country_names {
+        if cc > 0.0 {
+            break;
+        }
+        cc = match_country(&mut todo, c);
+    }
+    matches += 0.85 * cc;
+    let mut result_terms: Vec<&str> = Vec::new();
+    let hn = match_housenumber(&mut todo, r.housenumber.as_deref());
+    if hn > 0.0 {
+        matches += hn;
+        matches += match_main(&mut todo, r.street.as_deref());
+        if let Some(n) = &r.name {
+            result_terms.push(n);
+        }
+        result_terms.extend(r.secondary.iter().map(String::as_str));
+    } else {
+        let mut main = match_main(&mut todo, r.name.as_deref());
+        for n in &r.secondary {
+            if main > 0.0 {
+                break;
+            }
+            main = match_main(&mut todo, Some(n)) * 0.9;
+        }
+        matches += main;
+        if let Some(s) = &r.street {
+            result_terms.push(s);
+        }
+    }
+    if blank(&todo) {
+        return 0.8 * matches / qlen;
+    }
+    result_terms.extend(r.terms.iter().map(String::as_str));
+    let mut rematch: Vec<&str> = Vec::new();
+    for term in result_terms {
+        if term.is_empty() {
+            continue;
+        }
+        if take(&mut todo, term) {
+            matches += 0.8 * len(term);
+            if blank(&todo) {
+                return 0.8 * matches / qlen;
+            }
+            continue;
+        }
+        rematch.extend(term.split(' ').filter(|w| !w.is_empty()));
+    }
+    for w in todo.split(' ').filter(|w| !w.is_empty()) {
+        if rematch.iter().any(|t| t.starts_with(w)) {
+            matches += 0.4 * len(w);
+        }
+    }
+    if matches == 0.0 {
+        return 0.5 * r.importance;
+    }
+    0.8 * matches / qlen
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn view(name: &str) -> View {
+        View { name: Some(norm_phrase(name)), ..Default::default() }
+    }
+
+    #[test]
+    fn exact_and_prefix_names() {
+        assert_eq!(rerank(&Query::new("Berlin"), &view("Berlin")), 1.0);
+        assert_eq!(rerank(&Query::new("berlin"), &view("Berlin Hauptbahnhof")), 0.9);
+        assert_eq!(rerank(&Query::new("Berl"), &view("Berlin")), 0.8);
+        assert!(rerank(&Query::new("Hauptbahnhof Berlin"), &view("Berlin Hauptbahnhof")) > 0.4);
+    }
+
+    #[test]
+    fn names_in_other_languages() {
+        let v =
+            View { name: Some("dam square".into()), others: vec!["damplatz".into()], ..Default::default() };
+        assert_eq!(rerank(&Query::new("Damplatz"), &v), 0.95);
+        assert_eq!(rerank(&Query::new("Dampl"), &v), 0.75);
+    }
+
+    #[test]
+    fn addresses() {
+        let v = View {
+            housenumber: Some("5".into()),
+            street: Some(norm_phrase("Hauptstraße")),
+            terms: vec![norm_phrase("Köln"), "50667".into()],
+            ..Default::default()
+        };
+        let full = rerank(&Query::new("Hauptstraße 5 Köln"), &v);
+        let partial = rerank(&Query::new("Hauptstraße 7 Köln"), &v);
+        assert!(full > 0.65, "{full}");
+        assert!(partial < full);
+        // typed prefix of the city
+        assert!(rerank(&Query::new("Hauptstraße 5 Kö"), &v) > partial);
+    }
+
+    #[test]
+    fn country_and_city_terms() {
+        let v = View {
+            name: Some("hauptbahnhof".into()),
+            terms: vec!["koln".into()],
+            country_code: "de".into(),
+            country_names: vec!["deutschland".into()],
+            ..Default::default()
+        };
+        assert!(rerank(&Query::new("Hauptbahnhof Köln"), &v) > 0.7);
+        assert!(rerank(&Query::new("Hauptbahnhof Köln Deutschland"), &v) > 0.65);
+        assert_eq!(rerank(&Query::new("xyz"), &View { importance: 0.4, ..Default::default() }), 0.2);
+    }
+}

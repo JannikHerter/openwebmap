@@ -6,11 +6,19 @@
 # All data lives in ../data (see scripts/data/README.md). Ports:
 #   8080  gateway (Caddy): /api/route, /api/search, /api/traffic, /tiles, /map-assets, web app
 #   8002  Valhalla (direct, for debugging)
-#   2322  Photon   (direct, for debugging)
+#   2322  geocoder (search, direct, for debugging; Photon fallback: 2323 with --profile photon)
 #   8090  traffic  (direct, for debugging)
 #   8095  MOTIS    (public transport, direct, for debugging)
 
 name: openwebmap
+
+# Container logs stay small and short-lived: slow-request lines can contain parts of what
+# people search for (docs/decisions/0004-privacy-no-accounts.md).
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
 
 services:
   valhalla:
@@ -37,6 +45,7 @@ services:
     ports:
       - "127.0.0.1:8002:8002"
     restart: unless-stopped
+    logging: *logging
     healthcheck:
       test: ["CMD", "curl", "-fsS", "http://localhost:8002/status"]
       interval: 30s
@@ -45,6 +54,33 @@ services:
       # building the graph takes a long time on the first start
       start_period: 2h
 
+  # Search (/api/search): our geocoder (apps/geocoder, ADR 0011), Photon-compatible API.
+  # Index: scripts/data/import-geocoder.sh → data/geocoder/index (mmap'd; the page cache
+  # holds what's hot, so the memory limit covers process + cache).
+  geocoder:
+    build:
+      context: ../apps/geocoder
+      dockerfile: ../../infra/geocoder/Dockerfile
+    image: openwebmap/geocoder:local
+    user: "${UID:-1000}:${GID:-1000}"
+    command: ["serve", "--index", "/data/index", "--listen", "0.0.0.0:2322"]
+    volumes:
+      - ../data/geocoder:/data:ro
+    ports:
+      - "127.0.0.1:2322:2322"
+    mem_limit: "${GEOCODER_MEMORY:-1536m}"
+    restart: unless-stopped
+    logging: *logging
+    # exits at once with a clear error if data/geocoder/index is missing
+    healthcheck:
+      test: ["CMD", "geocoder", "health", "127.0.0.1:2322"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
+
+  # Photon, the previous search backend: fallback only (`--profile photon`, index from
+  # scripts/data/import-photon.sh). The gateway uses it when the geocoder is down.
   photon:
     build: ./photon
     image: openwebmap/photon:local
@@ -54,10 +90,13 @@ services:
     volumes:
       - ../data/photon:/photon
     ports:
-      - "127.0.0.1:2322:2322"
+      - "127.0.0.1:2323:2322"
     restart: unless-stopped
+    logging: *logging
     environment:
-      JAVA_OPTS: "-Xmx${PHOTON_HEAP:-4g}"
+      # 1 GB is enough; latency depends on ~6 GB of page cache (docs/research/2026-11-cost-reduction.md)
+      JAVA_OPTS: "-Xmx${PHOTON_HEAP:-1g}"
+    profiles: ["photon"]
 
   traffic:
     build:
@@ -70,6 +109,9 @@ services:
       VALHALLA_URL: "http://valhalla:8002"
       TRAFFIC_TAR: "/data/valhalla/traffic.tar"
       TRAFFIC_STATE_DIR: "/data/traffic"
+      # V8 heap cap (MB). ~3.5 × the live heap (`memory.heap.used_heap_size` in /v1/sources,
+      # ~145 MB for DE+NL+BE+LU); raise it with more sources or countries (docs/hosting.md)
+      NODE_OPTIONS: "--max-old-space-size=${TRAFFIC_HEAP_MB:-512}"
     # Settings from the repo .env (e.g. TRAFFIC_SOURCES=all,verkeerscentrum for the opt-in
     # Flanders feed). Compose's own .env lookup only checks infra/. The keys above win.
     env_file:
@@ -81,6 +123,7 @@ services:
     ports:
       - "127.0.0.1:8090:8090"
     restart: unless-stopped
+    logging: *logging
     profiles: ["traffic"]
 
   places:
@@ -93,17 +136,25 @@ services:
       PLACES_HOST: "0.0.0.0"
       PLACES_CACHE_DIR: "/data/places-cache"
       LIVE_SHARES_PER_HOUR: "${LIVE_SHARES_PER_HOUR:-10}"
+      # V8 heap cap (MB), ~3.5 × the live heap (~90 MB, mostly the charging feeds; docs/hosting.md)
+      NODE_OPTIONS: "--max-old-space-size=${PLACES_HEAP_MB:-384}"
     volumes:
       - ../data/places-cache:/data/places-cache
     ports:
       - "127.0.0.1:8091:8091"
     restart: unless-stopped
+    logging: *logging
     profiles: ["apps"]
 
   # Public transport routing. Data: scripts/data/download-transit.sh + import-transit.sh
   # (docs/data-sources/transit.md). Reads data/transit/live, which import-transit.sh swaps.
+  # MOTIS_IMAGE=localhost/openwebmap-motis:2.11.4-mmap (built by
+  # scripts/data/build-transit-motis.sh on this host, never pulled) has ~3 GB less heap,
+  # same results and speed. Set it in the shell or infra/.env (the repo-root .env isn't
+  # used for interpolation); import-transit.sh reads the same two places.
+  # docs/data-sources/transit.md#memory
   motis:
-    image: ghcr.io/motis-project/motis:2.11.4
+    image: "${MOTIS_IMAGE:-ghcr.io/motis-project/motis:2.11.4}"
     user: "${UID:-1000}:${GID:-1000}"
     command: ["/motis", "server", "-d", "/transit/live"]
     volumes:
@@ -111,6 +162,7 @@ services:
     ports:
       - "127.0.0.1:8095:8080"
     restart: unless-stopped
+    logging: *logging
 
   gateway:
     image: caddy:2.10
@@ -132,3 +184,4 @@ services:
     ports:
       - "127.0.0.1:8080:8080"
     restart: unless-stopped
+    logging: *logging

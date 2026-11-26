@@ -1,8 +1,11 @@
 #!/usr/bin/env bash
 # Builds the Photon search index from the downloaded country dumps.
 # All countries are merged into one index. ~55 min for DE + NL + BE + LU (45M docs, ~14k/s).
-# Env: PHOTON_HEAP (default 4g, 8g recommended), STALL_S, RETRIES.
+# Env: PHOTON_HEAP (import heap, default 8g), STALL_S, RETRIES.
 set -euo pipefail
+# The import needs a bigger heap than serving (the compose default, 1g): `docker compose run`
+# below takes JAVA_OPTS from it
+export PHOTON_HEAP="${PHOTON_HEAP:-8g}"
 
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 DATA="$ROOT/data"

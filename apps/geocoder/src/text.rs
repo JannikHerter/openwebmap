@@ -1,0 +1,308 @@
+//! Text normalization and tokenization, shared by the index builder and the query parser so
+//! both sides see exactly the same terms.
+//!
+//! - lower case, diacritics removed (NFKD), ß → ss
+//! - German digraphs like Lucene's GermanNormalizationFilter (which Photon uses): "Koeln" and
+//!   "Köln" both become "koln", "Muenchen" and "München" both "munchen"
+//! - words are split at everything that isn't a letter or digit; a word written with inner
+//!   punctuation ("Saint-Denis", "St.-Johann") is also indexed joined ("saintdenis")
+//! - CJK ideographs, kana and hangul become one token per character (no spaces in those
+//!   scripts), so the planet can be indexed without a dictionary-based segmenter
+
+use unicode_normalization::UnicodeNormalization;
+use unicode_normalization::char::is_combining_mark;
+
+/// Longest prefix that gets its own index term. Longer words still match exactly and by any
+/// prefix up to this length.
+pub const MAX_PREFIX: usize = 20;
+
+/// Latin, Greek and Cyrillic letters: the scripts whose diacritics are dropped ("é" = "e").
+/// In other scripts combining marks are letters' vowels or tones (Devanagari दिल्ली, Thai,
+/// the voicing mark of Japanese ガ) and must stay.
+fn strips_marks(c: char) -> bool {
+    matches!(c as u32, 0x0041..=0x024F | 0x0370..=0x03FF | 0x0400..=0x052F | 0x1E00..=0x1FFF | 0x2C60..=0x2C7F | 0xA720..=0xA7FF)
+}
+
+/// Lower case, without diacritics of Latin/Greek/Cyrillic letters, ß → ss, German digraphs
+/// folded. Keeps all other characters (CJK and Hangul as they are, not decomposed).
+pub fn fold(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    let mut strip = false;
+    for orig in s.chars() {
+        if orig.is_ascii() {
+            // nothing to decompose (most of the text): skip the NFKD machinery
+            strip = strips_marks(orig);
+            out.push(orig.to_ascii_lowercase());
+            continue;
+        }
+        if is_cjk(orig) {
+            out.push(orig);
+            strip = false;
+            continue;
+        }
+        for c in std::iter::once(orig).nfkd() {
+            if is_combining_mark(c) {
+                if !strip {
+                    out.push(c);
+                }
+                continue;
+            }
+            strip = strips_marks(c);
+            match c {
+                'ß' | 'ẞ' => out.push_str("ss"),
+                'ø' | 'Ø' => out.push('o'),
+                'æ' | 'Æ' => out.push_str("ae"),
+                'œ' | 'Œ' => out.push_str("oe"),
+                'đ' | 'Đ' => out.push('d'),
+                'ł' | 'Ł' => out.push('l'),
+                'ı' => out.push('i'),
+                _ => {
+                    for l in c.to_lowercase() {
+                        out.push(l);
+                    }
+                }
+            }
+        }
+    }
+    german_digraphs(&out)
+}
+
+/// Lucene's GermanNormalizationFilter state machine, applied after diacritics folding:
+/// "ae", "oe", "ue" lose the "e" unless the vowel before belongs to a diphthong ("au", "eu").
+fn german_digraphs(s: &str) -> String {
+    #[derive(PartialEq)]
+    enum St {
+        N,
+        V,
+        U,
+    }
+    let mut out = String::with_capacity(s.len());
+    let mut st = St::N;
+    for c in s.chars() {
+        match c {
+            'a' | 'o' => {
+                st = St::U;
+                out.push(c);
+            }
+            'u' => {
+                st = if st == St::N { St::U } else { St::V };
+                out.push(c);
+            }
+            'e' => {
+                if st != St::U {
+                    out.push(c);
+                }
+                st = St::V;
+            }
+            'i' | 'q' | 'y' => {
+                st = St::V;
+                out.push(c);
+            }
+            _ => {
+                st = St::N;
+                out.push(c);
+            }
+        }
+    }
+    out
+}
+
+/// Scripts written without spaces between words that we index one character per token:
+/// Hangul (jamo and syllables), kana, CJK ideographs incl. extensions A–H and compatibility.
+fn is_cjk(c: char) -> bool {
+    matches!(c as u32,
+        0x1100..=0x11FF | 0x3040..=0x30FF | 0x3130..=0x318F | 0x31F0..=0x31FF | 0x3400..=0x4DBF
+        | 0x4E00..=0x9FFF | 0xA960..=0xA97F | 0xAC00..=0xD7AF | 0xD7B0..=0xD7FF | 0xF900..=0xFAFF
+        | 0x20000..=0x2FA1F | 0x30000..=0x323AF)
+}
+
+/// Words of a text that has already been folded. Inner punctuation (one of `-'’.`, between two
+/// alphanumerics) splits the word, and the joined form is added after its parts when
+/// `joined` is set.
+pub fn words_folded(s: &str, joined: bool) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut cur = String::new();
+    let mut parts: Vec<String> = Vec::new();
+    let chars: Vec<char> = s.chars().collect();
+    let flush = |cur: &mut String, parts: &mut Vec<String>, out: &mut Vec<String>| {
+        if !cur.is_empty() {
+            parts.push(std::mem::take(cur));
+        }
+        if parts.len() > 1 && joined {
+            let j: String = parts.concat();
+            out.append(parts);
+            out.push(j);
+        } else {
+            out.append(parts);
+        }
+    };
+    for (i, &c) in chars.iter().enumerate() {
+        if is_cjk(c) {
+            flush(&mut cur, &mut parts, &mut out);
+            out.push(c.to_string());
+        } else if c.is_alphanumeric() || is_combining_mark(c) {
+            cur.push(c);
+        } else {
+            let inner = matches!(c, '-' | '\'' | '’' | '.' | '/')
+                && !cur.is_empty()
+                && chars.get(i + 1).is_some_and(|n| n.is_alphanumeric());
+            if inner {
+                parts.push(std::mem::take(&mut cur));
+            } else {
+                flush(&mut cur, &mut parts, &mut out);
+            }
+        }
+    }
+    flush(&mut cur, &mut parts, &mut out);
+    out
+}
+
+/// Words of a raw text (folds first).
+pub fn words(s: &str) -> Vec<String> {
+    words_folded(&fold(s), true)
+}
+
+/// Edge n-grams of a word: its prefixes of 1..=MAX_PREFIX characters (the word itself
+/// included when it is short enough).
+pub fn prefixes(word: &str, out: &mut Vec<String>) {
+    let mut end = 0;
+    for (n, c) in word.chars().enumerate() {
+        if n >= MAX_PREFIX {
+            break;
+        }
+        end += c.len_utf8();
+        out.push(word[..end].to_string());
+    }
+}
+
+/// The term used to look up a (possibly partial) query word in an n-gram field: words longer
+/// than MAX_PREFIX are cut, the rest of the match is checked when rescoring.
+pub fn prefix_term(word: &str) -> &str {
+    match word.char_indices().nth(MAX_PREFIX) {
+        Some((i, _)) => &word[..i],
+        None => word,
+    }
+}
+
+/// House numbers compare without spaces and case: "12 a" = "12A".
+pub fn norm_housenumber(s: &str) -> String {
+    s.chars().filter(|c| !c.is_whitespace()).flat_map(char::to_lowercase).collect()
+}
+
+/// Postcodes compare without spaces and dashes: "1012 AB" = "1012ab".
+pub fn norm_postcode(s: &str) -> String {
+    s.chars().filter(|c| c.is_alphanumeric()).flat_map(char::to_lowercase).collect()
+}
+
+/// Folded text with words separated by single spaces (for whole-string comparisons).
+pub fn norm_phrase(s: &str) -> String {
+    words_folded(&fold(s), false).join(" ")
+}
+
+/// Levenshtein distance (with adjacent transpositions) of `a` and `b`, or of `a` and the
+/// closest prefix of `b` when `prefix` is set; None if above `max`.
+pub fn edit_distance(a: &str, b: &str, max: usize, prefix: bool) -> Option<usize> {
+    let a: Vec<char> = a.chars().collect();
+    let b: Vec<char> = b.chars().collect();
+    if !prefix && a.len().abs_diff(b.len()) > max {
+        return None;
+    }
+    let mut prev2: Vec<usize> = Vec::new();
+    let mut prev: Vec<usize> = (0..=b.len()).collect();
+    for i in 1..=a.len() {
+        let mut cur = vec![i; b.len() + 1];
+        for j in 1..=b.len() {
+            let cost = usize::from(a[i - 1] != b[j - 1]);
+            cur[j] = (prev[j] + 1).min(cur[j - 1] + 1).min(prev[j - 1] + cost);
+            if i > 1 && j > 1 && a[i - 1] == b[j - 2] && a[i - 2] == b[j - 1] {
+                cur[j] = cur[j].min(prev2[j - 2] + 1);
+            }
+        }
+        if cur.iter().min().copied().unwrap_or(0) > max {
+            return None;
+        }
+        prev2 = std::mem::replace(&mut prev, cur);
+    }
+    let d = if prefix { prev.iter().copied().min().unwrap_or(0) } else { prev[b.len()] };
+    (d <= max).then_some(d)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn folds_diacritics_and_german_spellings() {
+        assert_eq!(fold("Köln"), "koln");
+        assert_eq!(fold("Koeln"), "koln");
+        assert_eq!(fold("München"), "munchen");
+        assert_eq!(fold("Muenchen"), "munchen");
+        assert_eq!(fold("Straße"), "strasse");
+        assert_eq!(fold("Bauer"), "bauer");
+        assert_eq!(fold("Brüssel"), "brussel");
+        assert_eq!(fold("Liège"), "liege");
+        assert_eq!(fold("Zürich"), fold("Zuerich"));
+    }
+
+    #[test]
+    fn keeps_marks_of_other_scripts() {
+        // Devanagari vowel signs and virama, Thai vowels, Japanese voicing marks stay
+        assert_eq!(fold("दिल्ली"), "दिल्ली");
+        // the virama is a mark inside the word, not a word break
+        assert_eq!(words("नई दिल्ली"), vec!["नई", "दिल्ली"]);
+        assert_eq!(fold("กรุงเทพ"), "กรุงเทพ");
+        assert_eq!(fold("ガス"), "ガス");
+        assert_ne!(fold("ガス"), fold("カス"));
+        // Hangul syllables are not split into jamo, and are one token each
+        assert_eq!(fold("서울"), "서울");
+        assert_eq!(words("서울역"), vec!["서", "울", "역"]);
+        // CJK extension B is CJK too
+        assert_eq!(words("𠀋𠀍"), vec!["𠀋", "𠀍"]);
+        // Greek and Cyrillic lose their accents like Latin
+        assert_eq!(fold("Αθήνα"), "αθηνα");
+        assert_eq!(fold("Йошкар"), fold("Иошкар"));
+        // a separate combining accent after a Latin letter goes too
+        assert_eq!(fold("Cafe\u{301}"), "cafe");
+    }
+
+    #[test]
+    fn splits_words_and_joins_inner_punctuation() {
+        assert_eq!(words("Saint-Denis"), vec!["saint", "denis", "saintdenis"]);
+        assert_eq!(words("Hauptstr. 5, Köln"), vec!["hauptstr", "5", "koln"]);
+        assert_eq!(words("St.-Johann"), vec!["st", "johann"]);
+        assert_eq!(words("Sankt-Johann"), vec!["sankt", "johann", "sanktjohann"]);
+        assert_eq!(words("'s-Hertogenbosch"), vec!["s", "hertogenbosch", "shertogenbosch"]);
+        assert_eq!(words("1012 AB"), vec!["1012", "ab"]);
+        assert_eq!(words("東京駅"), vec!["東", "京", "駅"]);
+        assert!(words("  ,; ").is_empty());
+    }
+
+    #[test]
+    fn makes_prefixes() {
+        let mut v = Vec::new();
+        prefixes("köln", &mut v);
+        assert_eq!(v, vec!["k", "kö", "köl", "köln"]);
+        let long = "a".repeat(30);
+        v.clear();
+        prefixes(&long, &mut v);
+        assert_eq!(v.len(), MAX_PREFIX);
+        assert_eq!(prefix_term(&long).len(), MAX_PREFIX);
+    }
+
+    #[test]
+    fn edit_distances() {
+        assert_eq!(edit_distance("echternah", "echternach", 2, false), Some(1));
+        assert_eq!(edit_distance("ehcternach", "echternach", 1, false), Some(1));
+        assert_eq!(edit_distance("amsterdm", "amsterdam", 1, false), Some(1));
+        assert_eq!(edit_distance("amstedr", "amsterdam", 1, true), Some(1));
+        assert_eq!(edit_distance("berlin", "bern", 1, false), None);
+    }
+
+    #[test]
+    fn normalizes_numbers_and_postcodes() {
+        assert_eq!(norm_housenumber("12 A"), "12a");
+        assert_eq!(norm_postcode("1012 AB"), "1012ab");
+        // like Lucene's GermanNormalizationFilter (Photon), "ue" loses its "e" in every language
+        assert_eq!(norm_phrase("Rue de la Loi - Wetstraat"), "ru de la loi wetstraat");
+    }
+}

@@ -28,3 +28,18 @@ COUNTRY_RELATIONS=(
 )
 # west,south,east,north — also update REGION_BOUNDS in apps/web/src/config.ts
 TILES_BBOX="2.5,47.2,15.1,55.1"
+# Opt-in, off by default: TILES_REGION=<GeoJSON Polygon/MultiPolygon file> makes the basemap
+# and terrain extracts (download.sh tiles, download-terrain.sh) follow that outline instead
+# of the bbox, e.g. the four countries + 10 km: basemap 9.4 → 7.6 GB, terrain 1.5 → 1.1 GB.
+# Beyond the outline only the zoom 0–8 world overview remains (less detail across the
+# border), so keep the bbox unless disk is really short.
+TILES_REGION="${TILES_REGION:-}"
+# pmtiles extract area arguments for the above
+tiles_area() {
+  if [[ -n $TILES_REGION ]]; then
+    [[ -s $TILES_REGION ]] || { echo "TILES_REGION: no file $TILES_REGION" >&2; return 1; }
+    echo "--region=$TILES_REGION"
+  else
+    echo "--bbox=$TILES_BBOX"
+  fi
+}

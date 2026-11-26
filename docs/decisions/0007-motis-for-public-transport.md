@@ -41,7 +41,16 @@ data steps.
   motis.ts`) and converts to our own model, so a MOTIS API version bump touches one file.
 - MOTIS has its own OSM street graph (osr) besides Valhalla's. Walking legs in transit
   itineraries come from it, not from Valhalla — they can differ slightly from a pure walking
-  route.
+  route. It's also most of MOTIS' memory and disk. MOTIS 2.11.4 already accepts first/last-mile
+  times computed elsewhere (`POST /api/v6/plan` with `fromOffsets`/`toOffsets`), so Valhalla
+  could replace osr at the cost of bike/scooter sharing. Researched, not built; recommended
+  before going beyond Europe (docs/data-sources/transit.md#memory).
+- Upstream MOTIS reads the timetable and osr's `routing.bin` into the heap (3.2 GB that can't
+  be reclaimed without swap). We build a patched image that maps them copy-on-write
+  (`scripts/data/build-transit-motis.sh`, patches + upstream PR draft in
+  `scripts/data/transit-motis/`). It gives identical results at the same speed, with ~3 GB
+  less heap. Full speed needs a 7 GB container limit with realtime and sharing (6 GB without);
+  upstream is slower at the same limit. Drop it once upstream has the change.
 - SNCB, De Lijn, STIB, TEC (all of domestic Belgium) and DELFI's realtime delays need a
   registration/API key; they are documented as "owner must register" and can be added to
   transit-feeds.sh once keys exist.

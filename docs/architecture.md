@@ -10,7 +10,7 @@ traffic pipeline.
  apps/web  ───────► │  /            static web app (apps/web/dist)                                       │
  (React,            │  /tiles/*     basemap.pmtiles, terrain.pmtiles (HTTP range requests, CDN-cacheable) │
   MapLibre)         │  /map-assets/* fonts + sprites                                                     │
-                    │  /api/search  ──► Photon        (geocoding, OpenSearch embedded)                    │
+                    │  /api/search  ──► geocoder      (apps/geocoder: Rust + tantivy, Photon API)         │
                     │  /api/route   ──► Valhalla      (routing, map matching)                             │
                     │  /api/traffic ──► traffic svc   (apps/traffic)                                      │
                     │  /api/places  ──► places svc    (media, reviews, imagery, radar, EV, air, live)     │
@@ -34,8 +34,8 @@ traffic pipeline.
   navigation …) are lazy chunks too (`src/lib/lazy.ts`).
 - **State** is a single reducer (`src/state.tsx`): which panel is shown, the selected place,
   waypoints, routes. URL ⇄ state sync in `src/lib/url.ts` makes every view shareable.
-- **Search** calls Photon with a location bias towards the visible map area.
-  "Nearby" categories ask Photon's tag search around the place; for charging stations the
+- **Search** calls the geocoder (Photon's API) with a location bias towards the visible map
+  area. "Nearby" categories ask its tag search around the place; for charging stations the
   live feeds (NL, LU) are added, since many stations have no name in OSM and are missing
   from the search index.
 - **Routing** calls Valhalla's `/route` twice for cars: with live traffic
@@ -57,7 +57,7 @@ traffic pipeline.
   Speech API (Valhalla provides the verbal instructions), reroutes after 3 off-route fixes,
   and keeps the screen awake with the Wake Lock API.
 - **Trip tools** (`src/trip`): round trips (three generated stops on a circle), a meeting
-  point (Photon candidates around the middle, ranked with one `sources_to_targets` matrix)
+  point (search candidates around the middle, ranked with one `sources_to_targets` matrix)
   and following a GPX track (`trace_route`). Trips planned ahead list and optionally avoid
   scheduled closures (`/v1/events?at=`, Valhalla `exclude_locations`).
 - **Offline** (`public/sw.js`, `src/offline`): a service worker keeps the app shell and
@@ -103,11 +103,132 @@ minute. Walking to and from stops uses MOTIS' own street graph built from a filt
 the region's OSM extract. See [ADR 0007](decisions/0007-motis-for-public-transport.md) and
 [data-sources/transit.md](data-sources/transit.md).
 
-### Geocoding: Photon
+### Geocoding (`apps/geocoder`)
 
-Prebuilt per-country dumps from GraphHopper are merged into one index
-(`scripts/data/import-photon.sh`) with extra OSM tags (opening hours, phone, website, …) so
-that place details need no second lookup.
+Our own geocoder (ADR 0011) with Photon's HTTP API (`/api`, `/reverse`, `/status`: the
+parameters and GeoJSON properties the web app uses, incl. `osm_tag` filters, `lang`,
+`zoom`/`location_bias_scale`, `bbox`, `layer`). Photon stays available as the compose profile
+`photon`; the gateway uses it only when the geocoder is down.
+
+**Index** (`scripts/data/import-geocoder.sh` → `data/geocoder/index`), built from the same
+GraphHopper/Nominatim dumps Photon imports, so names, the address hierarchy and importance
+are Nominatim's:
+
+- Named places, streets and postcodes are documents of a tantivy index: edge n-grams and whole
+  words of all names (default, de/nl/en/fr, alt/old/…) and of the address (street for POIs,
+  district, city, county, state, postcode, country), tags (`kv:amenity=cafe`, type, flags)
+  and map cells at z4/7/10/12/14. Unnamed shops, ATMs … with an address are documents too.
+- House numbers are no text documents (in Photon they are 80 % of the index): each is 32
+  bytes in `hn.bin`, grouped under its street and looked up by number once the street
+  matched. A street whose houses name it but that has no named way of its own becomes a
+  hidden street document. The OSM ways of a street (same name and city, touching) are merged.
+- Document ids are ranks by importance; besides tantivy everything is a fixed-size or offset
+  table: `docs.bin` (32 bytes per document), `info.bin` (output fields as JSON), `rev.bin`
+  (16-byte points sorted by z16 cell, for reverse geocoding), interned address parts.
+- A house number of a named place or of an unnamed shop (a café with an address) points to
+  that place's document instead of carrying its own OSM id: an address search returns the
+  café, once, as Photon does.
+- The build streams the dumps through external sorts; the sort buffers, the indexing heap
+  and the string tables are fractions of `GEOCODER_MEM_MB`, so memory is bounded (measured
+  below; parsing runs on several threads). It fails on a truncated or broken dump (more than
+  0.1 % unparseable or non-UTF-8 lines) and never writes into an existing index.
+  `import-geocoder.sh` then checks the new index (document count at least 90 % of the live
+  one, a test search and reverse lookup), swaps it in with one rename exchange, recreates the
+  container, and puts the previous index back if the geocoder doesn't answer; the previous
+  index stays as `index.old`. The server checks file sizes and counts when it opens an index
+  and reads every record through bounds-checked accessors.
+
+**Search**: candidates come from cheap queries whose matches are read in id (= importance)
+order and cut after a few dozen: all words as name prefixes, all as whole name words, every
+word in name or address — each globally, in the 3×3 cells around the location bias and right
+around the point — plus streets with house numbers for "street number" readings. A query
+whose global matches are fewer than asked for skips its per-cell variants (they can't add
+anything), which keeps full addresses fast. A name too common for the global cut
+("Bahnhofstraße": thousands) with fewer than three matches in those cells is looked up in
+wider blocks around the point (±15, ±40, ±60, ±110, ±300 km) until the nearest few are in.
+Scoring is
+Photon's in two steps: a selection score (BM25-like text + importance + location, weighted
+like Photon's function score) keeps `limit × 1.5` candidates, which are ranked by text match,
+Photon's reranker (ported), importance and its location-bias formula. Typos: like Photon's
+lenient retry (fuzzy words, one word may be missing), when nothing matched well near the map.
+While a word is being typed (no trailing space) it counts as a prefix even where it is a
+whole word ("Haupt" in "Landpension Haupt" is no better than in "Hauptstraße"); names that
+start with the query get a selection bonus like Photon's `name.prefix` field, a name that is
+exactly the query a bigger one; and for a few typed letters near the map, importance counts a
+quarter (except for exact names), so that nearby places come before well-known far ones.
+Duplicates: Photon's `StreetDupesRemover`, the same OSM object under two tags, and ways or
+areas of one feature (same name and class — street, waterway, railway, place/boundary, land
+use, water …) within 1 km of each other or of the other's extent are shown once; further
+candidates in selection order fill the freed places. A street merged from several ways is
+shown at the way nearest to the map. A query that names the result's city, locality or
+district (not just its county or state) gives it a bonus, and results of the same name in
+the named city share their importance, so the nearest wins (likewise, from zoom 13 on, the
+streets named exactly what was typed that are near the map); a place whose name is the
+typed address comes before the bare house. Address results carry the house's own locality and
+district (`hnparts.*`), not the street's. Weights can be overridden for tuning:
+`GEOCODER_WEIGHTS="text_idf=0.6,fuzzy=0.5"`; add `debug=1` to see score parts.
+
+**Reverse**: the points of `rev.bin` (documents and house numbers) are scanned in rings of
+z16 cells around the point, nearest ring first, keeping only the `limit` nearest, until no
+ring can hold anything nearer or the radius is exhausted (Photon's distance sort). With an
+include `osm_tag` filter (other than `place:…`), or a `layer` without houses, the index's tag
+or type terms in the 3×3 or 5×5 cells of the finest map level that covers the radius are used
+instead (at most 50,000 matches, the nearest `limit` kept). Rings are capped (64 rings,
+300,000 points), so a point near a pole or in an empty sea costs no more than one in a city.
+
+**Limits**: radius ≤ 50 km (the app asks for at most 25), queries are cut at 200 characters
+and 20 words, list parameters (`layer`, `osm_tag`) at 16 values, unknown layers and bad
+`bbox`/coordinates are a 400. The HTTP server (own, HTTP/1.1 keep-alive) accepts only plain
+GETs: request lines up to 8 KB (414), 100 headers of up to 8 KB (431), all headers within
+10 s (408), and no request body, `Transfer-Encoding`, folded or duplicate framing headers
+(400, connection closed), so nothing can be smuggled past the gateway. Idle connections close
+after 15 s (the gateway reuses them for 10 s), at most 512 are open (then 503). At most one
+request per core is worked on at a time (`--workers`; others wait up to 5 s, then 503), and
+after 1.5 s (`--deadline-ms`) a request stops optional work (more candidate queries, the
+typo search, wider rings) and answers with what it has. Slow requests are logged with the
+path and parameter names only, never the query. `geocoder health` is the container's health
+check; a missing or damaged index is a clear startup error.
+
+**Measured** (2026-11-26, DE + NL + BE + LU; eval: `apps/geocoder/eval`, a tuning set of 3,177
+queries and a holdout of 3,177 generated with another seed; geocoder in its 1.5 GB container
+limit, Photon 1.3 with 4 GB heap and no limit):
+
+| | Photon | geocoder |
+|---|---|---|
+| index on disk | 14.7 GB (+ 3.3 GB dumps) | 5.7 GB |
+| memory | 2.6–3.8 GB process + 5–6 GB page cache for good latency | ~10–130 MB process, the rest of the limit is page cache |
+| typing round (up to 4 parallel requests), 1 client, p50 / p95 / p99 | 12.6 / 32.1 / 48.3 ms | 3.9 / 15.1 / 33.9 ms |
+| `/reverse` and nearby (`osm_tag`), 1 client, p95 | 9.8 / 9.4 ms | 4.6 / 6.0 ms |
+| throughput, 8 clients | 413 req/s | 1,905 req/s (2,450–2,630 when its index stays in the page cache) |
+| build (DE+NL+BE+LU) | ~55 min, 8 GB heap | 18 min, peak RSS 3.8 GB (`GEOCODER_MEM_MB=2500`), ~16 GB temporary disk |
+
+Recall (R@1 / R@5, %), same queries and hit rules, tuning set | holdout:
+
+| category | Photon | geocoder |
+|---|---|---|
+| full name | 80.5 / 92.8 \| 84.9 / 94.0 | 81.7 / 94.8 \| 84.9 / 96.0 |
+| well-known place from far away | 88.0 / 93.0 \| 88.5 / 93.5 | 92.5 / 96.0 \| 89.0 / 97.0 |
+| typed prefix, 3 characters | 11.0 / 29.5 \| 15.0 / 33.0 | 16.0 / 43.0 \| 15.0 / 44.5 |
+| typed prefix, 5 characters | 30.5 / 60.0 \| 23.0 / 50.5 | 34.0 / 71.5 \| 27.0 / 65.5 |
+| typed prefix, 8 characters | 50.5 / 71.5 \| 45.5 / 76.0 | 55.5 / 84.0 \| 51.0 / 81.5 |
+| typed prefix, 60 % of the name | 57.0 / 77.0 \| 52.5 / 75.5 | 58.0 / 83.5 \| 56.5 / 81.5 |
+| name + city | 95.6 / 99.2 \| 94.8 / 99.2 | 97.6 / 99.2 \| 96.0 / 99.2 |
+| address with house number | 94.2 / 98.2 \| 94.0 / 99.5 | 95.0 / 99.0 \| 95.5 / 99.8 |
+| postcode | 74.9 / 99.2 \| 76.1 / 98.0 | 99.6 / 100 \| 98.8 / 100 |
+| name in another language | 77.5 / 91.1 \| 74.5 / 91.7 | 78.8 / 95.0 \| 80.8 / 94.0 |
+| typo (one edit) | 67.7 / 83.3 \| 64.9 / 80.1 | 72.1 / 86.1 \| 78.5 / 91.6 |
+| category near a point (`osm_tag`) | 100 / 100 \| 100 / 100 | 100 / 100 \| 100 / 100 |
+| reverse geocoding | 100 / 100 \| 100 / 100 | 100 / 100 \| 100 / 100 |
+| common name near the map (`common_near`, own set of 300) | 90.0 / 96.7 | 91.0 / 99.3 |
+
+Where the geocoder is behind (a few variants), it is by one or two queries, mostly ties
+between distinct objects of the same name (which of two equal "Pizza Hut"s comes first) and
+one bilingual street ("Malmedyer Straße" answered with its French name "Route de Malmedy"). Photon was warm for hours; the geocoder ran a
+warm-up pass after a cold start. **Planet** (not built yet; extrapolated from Photon's 95 GB
+planet index, ×6.5): ~36 GB index, ~2.5 h build on 5 threads, ~140 GB disk while building.
+Its memory should stay near the measured ~1.5× `GEOCODER_MEM_MB` (the sort buffers, the
+indexing heap and the string tables are fractions of it; what isn't — one street's houses at a
+time, the country names — is small), but that is a design bound, not a measurement.
 
 ### Map layers: aerial imagery and terrain
 
@@ -142,7 +263,7 @@ cacheable by any CDN; no tile server process.
 ## Scaling notes
 
 - Web app, tiles and assets are static → CDN.
-- Valhalla and Photon are stateless read-only services → replicate horizontally. Each
+- Valhalla and the geocoder are stateless read-only services → replicate horizontally. Each
   Valhalla replica needs its own `traffic.tar`; the traffic service would then publish the
   merged speed table and a small sidecar per replica writes it (not built yet, see roadmap).
 - The traffic service's heavy part is the first map matching of ~90k locations; afterwards

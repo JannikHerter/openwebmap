@@ -5,6 +5,7 @@
 #
 #   scripts/data/download-terrain.sh
 #   TERRAIN_MAXZOOM=11 scripts/data/download-terrain.sh     smaller file
+#   TILES_REGION=<geojson> ...    outline instead of bbox (opt-in, see regions.sh)
 #
 # Size for DE + NL + BE + LU (bbox in regions.sh):
 #   z10 ~135 MB · z11 ~380 MB · z12 ~1.5 GB (default)
@@ -34,10 +35,11 @@ if [[ "${FORCE:-0}" != 1 && -s "$OUT" && -n "$(find "$OUT" -mtime -"$MAX_AGE_DAY
   exit 0
 fi
 
-echo "==> Terrain extract from $URL (bbox $TILES_BBOX, z0–$MAXZOOM)"
+area="$(tiles_area)"
+echo "==> Terrain extract from $URL (${area#--}, z0–$MAXZOOM)"
 # ~20 min at the ~1.5 MB/s Mapterhorn's server gave us (2026-11-20). pmtiles extract can't
 # resume; on failure just run again. The old file keeps serving until the new one is done.
-"$DATA/bin/pmtiles" extract "$URL" "$OUT.tmp" --bbox="$TILES_BBOX" --maxzoom="$MAXZOOM" \
+"$DATA/bin/pmtiles" extract "$URL" "$OUT.tmp" "$area" --maxzoom="$MAXZOOM" \
   --download-threads=8
 mv "$OUT.tmp" "$OUT"
 echo "Done: $(du -h "$OUT" | cut -f1) $OUT"

@@ -1,0 +1,13 @@
+diff --git a/src/timetable.cc b/src/timetable.cc
+index d2cc952a..a6a164b6 100644
+--- a/src/timetable.cc
++++ b/src/timetable.cc
+@@ -273,7 +273,7 @@ day_list timetable::days(bitfield const& bf) const {
+ }
+ 
+ cista::wrapped<timetable> timetable::read(std::filesystem::path const& p) {
+-  return cista::read<timetable>(p);
++  return cista::read_mmap<timetable>(p, cista::mmap::protection::PRIVATE);
+ }
+ 
+ void timetable::write(std::filesystem::path const& p) const {

@@ -15,8 +15,11 @@ pnpm install
 #    ~20 GB (incl. 1.5 GB terrain), and the OSM extracts are merged with osmium (in a container).
 scripts/data/download.sh
 
-# 2. Build the search index (Photon). ~55 min (45M documents), ~8 GB heap.
-PHOTON_HEAP=8g scripts/data/import-photon.sh
+# 2. Build the search index (our geocoder, apps/geocoder) from the Photon dumps:
+#    ~18 min, peak RSS ~3.8 GB (GEOCODER_MEM_MB=2500), ~16 GB temporary disk, index 5.7 GB;
+#    checks the new index, swaps it in and keeps the previous one as data/geocoder/index.old.
+#    (The Photon fallback: PHOTON_HEAP=8g scripts/data/import-photon.sh, ~55 min.)
+scripts/data/import-geocoder.sh
 
 # 3. Build the routing graph with all cores (~25 min) and start Valhalla with our limits.
 #    Includes elevation: the first build downloads 94 SRTM tiles (~1 GB download, 2.3 GB
@@ -25,7 +28,7 @@ PHOTON_HEAP=8g scripts/data/import-photon.sh
 #    which does download + 2 + 3 + tiles in parallel; see below.)
 scripts/data/build-routing.sh
 
-# 3b. Start Photon and the gateway (and Valhalla, if it isn't running)
+# 3b. Start the geocoder and the gateway (and Valhalla, if it isn't running)
 pnpm infra:up
 
 # 4. Traffic service on the host (writes into data/valhalla/traffic.tar)
@@ -47,7 +50,7 @@ pnpm dev:web           # http://localhost:5173
 ## Updating the data (new region, fresh OSM)
 
 ```bash
-scripts/data/update-region.sh     # downloads, then tiles + Photon + routing graph in parallel
+scripts/data/update-region.sh     # downloads, then tiles + search index + routing graph in parallel
 ```
 
 Each step builds next to the live data and swaps its result in when done (routing is down
@@ -61,9 +64,10 @@ all steps in parallel (2026-11-20):
 | terrain | 19 min | 1.5 GB Mapterhorn extract z0–12, network-bound; kept for 90 days |
 | routing graph | 21 min | 8 threads, incl. rebuilding `admins.sqlite` for the new countries |
 | routing graph + elevation | 24 min | 6 threads, alone; first elevation download (94 tiles, 2.3 GB) took 9 of them |
-| Photon | ~55 min | 44.8M documents at ~13.7k/s |
+| Photon | ~55 min | 44.8M documents at ~13.7k/s (before the own geocoder) |
+| geocoder | ~22 min | 44.8M dump lines → 7.0M documents + 35.6M house numbers, 5 parser threads (2026-11-26) |
 
-So the whole update takes as long as the Photon import (~55 min, one after the other it
+With Photon the whole update took as long as its import (~55 min, one after the other it
 was ~80 min). The script keeps the machine from suspending while it runs
 (`systemd-inhibit`): a suspend pauses every step — the run above lost 65 minutes that way
 before this was added. Speed-ups built in:
@@ -74,14 +78,44 @@ before this was added. Speed-ups built in:
 - no copy-on-write (`chattr +C`) for the build directories on btrfs,
 - a watchdog aborts and retries a Photon import that stops making progress for 3 minutes.
 
-Running Photon and Valhalla at the same time peaks at ~25 GB RAM. On a 32 GB machine add
-swap/zram as a safety net (e.g. `zram-generator` with `zram-size = ram / 2`, plus a swapfile),
-or run the steps one after the other: `STEPS="tiles photon" …` then `STEPS=routing …`.
-Single steps: `scripts/data/import-photon.sh`, `scripts/data/build-routing.sh [build|swap|rollback]`.
+The geocoder import (≤ 6 GB, container limit `GEOCODER_BUILD_MEMORY`) and the Valhalla build
+(~10–12 GB) at the same time peak at ~18 GB RAM; with Photon's import instead it was ~25 GB.
+On a 32 GB machine that fits; on a smaller one add swap/zram as a safety net (e.g.
+`zram-generator` with `zram-size = ram / 2`, plus a swapfile), or run the steps one after the
+other: `STEPS="tiles search" …` then `STEPS=routing …`. On a serving box, run the whole update
+on another machine with `scripts/data/remote-build.sh` (docs/hosting.md#updating-data).
+Single steps: `scripts/data/import-geocoder.sh` (`import-photon.sh` for the Photon fallback),
+`scripts/data/build-routing.sh [build|swap|rollback]`.
 
 By default the gateway on `:8080` forwards `/api/traffic` to a traffic service on the host
 (`pnpm dev:traffic`). To run it in Docker instead (as in production):
 `TRAFFIC_UPSTREAM=traffic:8090 docker compose -f infra/docker-compose.yml --profile traffic up -d`.
+
+### Search (geocoder)
+
+The geocoder (`apps/geocoder`, Rust) is built and run in Docker only; no local Rust needed.
+
+```bash
+scripts/data/import-geocoder.sh                       # index → data/geocoder/index, restarts the container
+docker compose -f infra/docker-compose.yml up -d --build geocoder   # :2322 on the host
+curl 'localhost:2322/api?q=Köln Hbf&lang=de&debug=1'  # debug=1: score parts per result
+pnpm --filter @openwebmap/geocoder test:rust          # unit tests (cargo test in rust:1-slim)
+```
+
+Changing the ranking: rerun the evaluation and compare with Photon per category (start
+Photon with `docker compose -f infra/docker-compose.yml --profile photon up -d photon`, it
+listens on :2323):
+
+```bash
+node apps/geocoder/eval/gen.ts --dumps data/photon       # query set (~7 min), data/geocoder-eval/
+node apps/geocoder/eval/run.ts --queries data/geocoder-eval/queries.jsonl \
+  --engine photon=http://localhost:2323 --engine new=http://localhost:2322
+node apps/geocoder/eval/run.ts --report data/geocoder-eval/report.json --show-misses address
+node apps/geocoder/eval/bench.ts --engine new=http://localhost:2322 --clients 1,8,16
+```
+
+Weights can be tried without rebuilding: `GEOCODER_WEIGHTS="text_idf=0.6,fuzzy=0.5"` in the
+container's environment (names in `apps/geocoder/src/search.rs`, `Weights`).
 
 ### Public transport
 

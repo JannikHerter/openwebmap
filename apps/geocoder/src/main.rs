@@ -1,0 +1,143 @@
+//! OpenWebMap geocoder: a Photon-compatible search server on a tantivy index.
+//!
+//!   zstd -dc a.jsonl.zst b.jsonl.zst | geocoder build --out DIR [--tmp DIR] [--mem-mb 2048]
+//!       [--threads 2] [--languages de,nl,en,fr] [--extra-tags name,opening_hours,...]
+//!   geocoder serve --index DIR [--listen 0.0.0.0:2322] [--workers N] [--deadline-ms 1500] [--log-slow-ms 1000]
+//!   geocoder health [127.0.0.1:2322]                (exit 0 if /status answers)
+//!   geocoder query --index DIR 'q=Berlin&lang=de'      (one /api request, for debugging)
+//!   geocoder reverse --index DIR 'lat=52.5&lon=13.4'
+
+mod build;
+mod dump;
+#[cfg(test)]
+mod e2e_tests;
+mod engine;
+mod extsort;
+mod format;
+mod rerank;
+mod search;
+mod server;
+mod store;
+mod text;
+
+use std::io::{self, BufReader};
+use std::path::PathBuf;
+use std::sync::Arc;
+
+fn arg(args: &[String], name: &str) -> Option<String> {
+    args.iter().position(|a| a == name).and_then(|i| args.get(i + 1).cloned())
+}
+
+fn list(s: Option<String>, default: &str) -> Vec<String> {
+    s.unwrap_or_else(|| default.to_string())
+        .split(',')
+        .map(|x| x.trim().to_string())
+        .filter(|x| !x.is_empty())
+        .collect()
+}
+
+fn health(addr: &str) -> io::Result<()> {
+    use std::io::{Read, Write};
+    let mut s = std::net::TcpStream::connect(addr)?;
+    s.set_read_timeout(Some(std::time::Duration::from_secs(3)))?;
+    s.write_all(b"GET /status HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n")?;
+    let mut buf = String::new();
+    s.read_to_string(&mut buf)?;
+    if buf.starts_with("HTTP/1.1 200") {
+        Ok(())
+    } else {
+        Err(io::Error::other(buf.lines().next().unwrap_or("").to_string()))
+    }
+}
+
+fn usage() -> ! {
+    eprintln!(
+        "usage:\n  geocoder build --out DIR [--tmp DIR] [--mem-mb N] [--threads N] [--languages de,nl,en,fr] [--extra-tags a,b] [--max-bad-ratio 0.001] < dump.jsonl\n  geocoder serve --index DIR [--listen ADDR] [--workers N] [--deadline-ms N] [--log-slow-ms N]\n  geocoder health [ADDR]\n  geocoder query|reverse --index DIR 'QUERYSTRING'"
+    );
+    std::process::exit(2)
+}
+
+fn main() -> io::Result<()> {
+    let args: Vec<String> = std::env::args().collect();
+    let Some(cmd) = args.get(1) else { usage() };
+    match cmd.as_str() {
+        "build" => {
+            let out = PathBuf::from(arg(&args, "--out").unwrap_or_else(|| usage()));
+            let opts = build::Options {
+                tmp: arg(&args, "--tmp").map(PathBuf::from).unwrap_or_else(|| out.join("tmp")),
+                out,
+                mem_mb: arg(&args, "--mem-mb").and_then(|s| s.parse().ok()).unwrap_or(2048),
+                threads: arg(&args, "--threads").and_then(|s| s.parse().ok()).unwrap_or(2),
+                languages: list(arg(&args, "--languages"), "de,nl,en,fr"),
+                extra_tags: list(arg(&args, "--extra-tags"), ""),
+                max_bad_ratio: arg(&args, "--max-bad-ratio").and_then(|s| s.parse().ok()).unwrap_or(0.001),
+            };
+            let stdin = io::stdin();
+            build::build(BufReader::with_capacity(1 << 20, stdin.lock()), &opts)?;
+            let _ = std::fs::remove_dir_all(&opts.tmp);
+            Ok(())
+        }
+        "serve" => {
+            let dir = PathBuf::from(arg(&args, "--index").unwrap_or_else(|| usage()));
+            if !dir.join("meta.json").is_file() {
+                eprintln!(
+                    "error: no geocoder index in {} (meta.json missing). Build it with scripts/data/import-geocoder.sh",
+                    dir.display()
+                );
+                std::process::exit(1);
+            }
+            let engine = match engine::Engine::open(&dir) {
+                Ok(e) => Arc::new(e),
+                Err(e) => {
+                    eprintln!("error: cannot open the index in {}: {e}", dir.display());
+                    std::process::exit(1);
+                }
+            };
+            let listen = arg(&args, "--listen").unwrap_or_else(|| "0.0.0.0:2322".into());
+            let mut limits = server::Limits::default();
+            let num = |name: &str| arg(&args, name).and_then(|s| s.parse::<u64>().ok());
+            if let Some(v) = num("--log-slow-ms") {
+                limits.log_slow_ms = v as u128;
+            }
+            if let Some(v) = num("--workers") {
+                limits.workers = v.max(1) as usize;
+            }
+            if let Some(v) = num("--deadline-ms") {
+                limits.deadline = std::time::Duration::from_millis(v);
+            }
+            server::serve(engine, &listen, limits)
+        }
+        "health" => {
+            // for the container health check: GET /status on the given address
+            let addr = args.get(2).cloned().unwrap_or_else(|| "127.0.0.1:2322".into());
+            match health(&addr) {
+                Ok(()) => Ok(()),
+                Err(e) => {
+                    eprintln!("unhealthy: {e}");
+                    std::process::exit(1);
+                }
+            }
+        }
+        "query" | "reverse" => {
+            let dir = PathBuf::from(arg(&args, "--index").unwrap_or_else(|| usage()));
+            let q = args.last().cloned().unwrap_or_default();
+            let engine = engine::Engine::open(&dir)?;
+            let t = std::time::Instant::now();
+            let out = if cmd == "query" {
+                server::handle_search(&engine, &q)
+            } else {
+                server::handle_reverse(&engine, &q)
+            };
+            eprintln!("{:.1} ms", t.elapsed().as_secs_f64() * 1000.0);
+            match out {
+                Ok(s) => println!("{s}"),
+                Err(e) => {
+                    eprintln!("error: {e}");
+                    std::process::exit(1);
+                }
+            }
+            Ok(())
+        }
+        _ => usage(),
+    }
+}

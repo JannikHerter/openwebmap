@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Tightens Valhalla's service limits for a public deployment (defaults allow e.g. 5,000 km
-# car routes with 20 stops). Run once after the first graph build, then restart Valhalla:
+# car routes with 20 stops) and sets the memory settings below. Run once after the first
+# graph build (build-routing.sh runs it on every swap), then restart Valhalla:
 #   scripts/data/valhalla-limits.sh && docker compose -f infra/docker-compose.yml restart valhalla
 # The Valhalla image keeps existing values on restart (valhalla_build_config --merge-config).
 set -euo pipefail
@@ -9,7 +10,7 @@ CONFIG="$ROOT/data/valhalla/valhalla.json"
 [[ -f "$CONFIG" ]] || { echo "no $CONFIG — build the graph first (pnpm infra:up)" >&2; exit 1; }
 
 python3 -I - "$CONFIG" <<'PY'
-import json, sys
+import json, os, sys
 path = sys.argv[1]
 c = json.load(open(path))
 sl = c["service_limits"]
@@ -27,6 +28,15 @@ for costing in ("auto", "truck", "motorcycle", "motor_scooter", "bicycle", "pede
 sl["trace"].update(max_distance=200_000, max_shape=16_000, max_search_radius=100)
 sl["isochrone"].update(max_contours=2, max_time_contour=60, max_distance=25_000)
 sl["max_alternates"] = 2
+# Free the per-thread search memory (edge labels, reserved for up to millions of labels per
+# algorithm) after each request instead of keeping it: a long-running Valhalla otherwise
+# holds 1-2.7 GB of anonymous memory that it never uses again, which squeezes out the tile
+# page cache on a small box. Benchmark (367 app-like requests, 2026-11-26): with a 3 GB
+# limit 26 % faster (p50 16 vs 28 ms) and 0.6 GB less memory; with unlimited RAM the same
+# for one client, ~5 % less throughput with 4 parallel clients (memory is re-allocated per
+# request). VALHALLA_CLEAR_RESERVED_MEMORY=0 keeps Valhalla's default (false).
+c["thor"]["clear_reserved_memory"] = os.environ.get("VALHALLA_CLEAR_RESERVED_MEMORY", "1") != "0"
 json.dump(c, open(path, "w"), indent=2)
 print("service_limits updated:", {k: sl[k] for k in ("auto", "bicycle", "pedestrian")})
+print("thor.clear_reserved_memory:", c["thor"]["clear_reserved_memory"])
 PY

@@ -67,14 +67,34 @@
 		}
 	}
 
-	# Geocoding (Photon): search and reverse only (not e.g. its debug output)
+	# Geocoding (apps/geocoder, Photon API): search and reverse only (not e.g. debug output)
 	@search path /api/search/api /api/search/reverse
 	handle @search {
 		uri strip_prefix /api/search
 		# no raw index data for anyone
 		uri query -debug
-		reverse_proxy photon:2322 {
+		# our geocoder; Photon (compose profile "photon") only if the geocoder is down.
+		# Active health checks decide which one is up (Photon usually isn't running: its name
+		# doesn't resolve and it just stays unhealthy). A failed request marks an upstream down
+		# for only 3 s, so a restarted geocoder serves again within ~2 s instead of 30.
+		reverse_proxy geocoder:2322 photon:2322 {
+			lb_policy first
+			lb_try_duration 2s
+			lb_try_interval 100ms
+			fail_duration 3s
+			health_uri /status
+			health_interval 2s
+			health_timeout 1s
 			header_down -Access-Control-Allow-Origin
+			# the geocoder closes idle connections after 15 s: reuse them for less than that.
+			# Setting keepalive drops Caddy's idle pool to Go's default of 2 connections per
+			# host; with more parallel searches, every extra connection was closed after one
+			# request, and under load the gateway ran out of local ports (502s). So set it back.
+			transport http {
+				keepalive 10s
+				keepalive_idle_conns 256
+				keepalive_idle_conns_per_host 128
+			}
 		}
 	}
 
@@ -118,6 +138,9 @@
 
 	# Basemap (PMTiles, served with HTTP range requests)
 	handle_path /tiles/* {
+		# nothing hidden (e.g. rsync's temporary copies while new tiles arrive)
+		@hidden path */.*
+		respond @hidden 404
 		root * /srv/tiles
 		header Cache-Control "public, max-age=86400"
 		file_server

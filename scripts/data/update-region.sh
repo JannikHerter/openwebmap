@@ -5,18 +5,28 @@
 #   2. then, in parallel:
 #        - basemap tiles extract        (network, starts right away — needs no OSM)
 #        - terrain extract (Mapterhorn)  (network, ~1.5 GB, kept for 90 days)
-#        - Photon search index import   (~55 min, ~8 GB heap + OpenSearch)
+#        - search index import          (import-geocoder.sh: ~22 min, ≤ 6 GB; or Photon's
+#                                        import-photon.sh: ~55 min, ~8 GB heap + OpenSearch)
 #        - Valhalla routing graph build (~25 min, ~10–12 GB; +9 min the first time for
 #          the elevation tiles)
 #        - our hiking/cycling/indoor tiles (~5 min, build-overlays.sh)
+#   3. transit (only if listed in STEPS): GTFS downloads + MOTIS import (~10–15 min,
+#      ~11 GB), after the parallel steps so that the peaks don't add up
 #      Each step swaps its result in when done; the old data keeps serving until then.
 #
-# Running Photon and Valhalla together needs ~25 GB RAM at peak: on a 32 GB machine keep
-# some swap/zram as a safety net (docs/development.md). Without it, use STEPS to run them
-# one after the other, e.g. STEPS="tiles photon" then STEPS=routing.
+# The geocoder import and the Valhalla build together peak at ~18 GB RAM (with Photon's
+# import instead ~25 GB); keep some swap/zram as a safety net (docs/development.md), or run
+# them one after the other with STEPS, e.g. STEPS="tiles search" then STEPS=routing.
 #
-#   scripts/data/update-region.sh                 everything
-#   STEPS="photon routing" scripts/data/update-region.sh
+#   scripts/data/update-region.sh                 everything except transit
+#   STEPS="search routing" scripts/data/update-region.sh
+#   STEPS="download tiles terrain search routing overlays transit" ...   with transit
+#   SWAP=0 scripts/data/update-region.sh          build host (remote-build.sh): leave the
+#        new routing graph in data/valhalla-next and the MOTIS build in data/transit/build
+#        instead of swapping them in (and starting Valhalla/MOTIS) here
+#
+# "photon" is accepted as an old name of the "search" step. SEARCH_IMPORT overrides the
+# search import script.
 #
 # Logs: data/logs/<step>.log; a timing summary is printed at the end.
 set -uo pipefail
@@ -34,7 +44,14 @@ LOGS="$ROOT/data/logs"
 mkdir -p "$LOGS"
 rm -f "$LOGS"/.*.result
 # unset = everything; set (even empty) = only the steps listed
-STEPS="${STEPS-download tiles terrain photon routing overlays}"
+STEPS="${STEPS-download tiles terrain search routing overlays}"
+STEPS=" ${STEPS} "
+STEPS="${STEPS// photon / search }"
+# The search index: the own geocoder once it exists, Photon until then
+if [[ -z "${SEARCH_IMPORT:-}" ]]; then
+  SEARCH_IMPORT="$ROOT/scripts/data/import-photon.sh"
+  [[ -x "$ROOT/scripts/data/import-geocoder.sh" ]] && SEARCH_IMPORT="$ROOT/scripts/data/import-geocoder.sh"
+fi
 # Leave some cores to Photon/OpenSearch while both build
 THREADS_PARALLEL=$(($(nproc) > 6 ? $(nproc) - 4 : $(nproc)))
 
@@ -71,16 +88,25 @@ if has download; then
   read -r _ photon_code <"$LOGS/.download-photon.result"
   [[ $osm_code == 0 && $photon_code == 0 ]] || { echo "downloads failed — stopping"; wait; exit 1; }
 fi
-has photon && run_bg photon env PHOTON_HEAP="${PHOTON_HEAP:-8g}" "$ROOT/scripts/data/import-photon.sh"
+has search && run_bg search "$SEARCH_IMPORT"
 # low-emission zones from the fresh extract (~1 min)
 has download && run_bg lez "$ROOT/scripts/data/download.sh" lez
 # hiking/cycling routes and indoor maps from the same extract (~5 min)
 has overlays && run_bg overlays "$ROOT/scripts/data/build-overlays.sh"
 if has routing; then
-  threads=$(has photon && echo "$THREADS_PARALLEL" || nproc)
+  if has search; then threads=$THREADS_PARALLEL; else threads=$(nproc); fi
   run_bg routing env VALHALLA_BUILD_THREADS="${VALHALLA_BUILD_THREADS:-$threads}" "$ROOT/scripts/data/build-routing.sh"
 fi
 wait
+
+# Public transport last: the MOTIS import (~11 GB) would add to the Valhalla + search peak
+if has transit; then
+  # shellcheck disable=SC2329 # called by step
+  transit() { "$ROOT/scripts/data/download-transit.sh" && "$ROOT/scripts/data/import-transit.sh" "$1"; }
+  if [[ "${SWAP:-1}" == 0 ]]; then transit_target=build; else transit_target=all; fi
+  step transit transit "$transit_target"
+  echo "${took[transit]} ${status[transit]}" >"$LOGS/.transit.result"
+fi
 
 echo
 echo "Summary (total $(((SECONDS - total) / 60)) min):"

@@ -117,8 +117,8 @@ The import fits next to the running services with the default container limit
 (`TRANSIT_IMPORT_MEM=11g`, +12 GB swap allowed). Disk: feeds + OSM copy + build + live ≈
 19 GB (the swap is a reflink copy on btrfs/xfs, a full copy elsewhere).
 
-**Server** (`motis` container): 4.7 GB resident after warm-up (mostly the memory-mapped data),
-starts in ~5 s. Response times, warm, 5 itineraries within a 1 h window:
+**Server** (`motis` container): 4.7 GB resident after warm-up, 3.2 GB of it heap (see
+[Memory](#memory)), starts in ~5 s. Response times, warm, 5 itineraries within a 1 h window:
 
 | Query | Time |
 |---|---|
@@ -155,6 +155,129 @@ link; the map shows docks and free-floating vehicles near the trip.
   stated) outside Baden-Württemberg, and De Lijn's Blue-bike (no licence stated).
 - Attribution of the sharing operators is shown under results that use them
   (`SHARING_SOURCES` in `apps/web/src/transit/sources.ts`).
+
+## Memory
+
+What the server holds (DE + NL + LU, 60 days): the timetable `tt.bin` (1.4 GB), the street
+graph `osr/` (5.4 GB, of which `routing.bin` 1.7 GB), stop↔street matches
+(`way_matches.bin`, 1 GB) and shapes (0.7 GB). The last two are hardly touched at runtime.
+MOTIS 2.11.4 reads `tt.bin` and `routing.bin` into the **heap**: 3.2 GB of anonymous
+memory right after start, 3.5 GB after the benchmark below. Without swap, the kernel can't
+reclaim any of it. Everything else is `mmap`ed page cache. No newer release changes this
+(2.11.4 is the latest; `master` on 2026-11-18 didn't either).
+
+**Patched image.** `scripts/data/build-transit-motis.sh` builds
+`localhost/openwebmap-motis:2.11.4-mmap` with the patches in `scripts/data/transit-motis/` (and
+an upstream PR draft there): both files are mapped copy-on-write instead. The build checks
+afterwards that all three patches are still applied, and refuses to make the image if not.
+
+- **Getting it onto the server:** the `localhost/` name can't be pulled from any registry,
+  so a host without it fails instead of fetching a stranger's image. Either run the build
+  script on the serving host (~1 h, 6 GB), or build elsewhere (e.g. the remote build host)
+  and copy it: `docker save localhost/openwebmap-motis:2.11.4-mmap | ssh SERVER docker load`.
+- **Selecting it:** `MOTIS_IMAGE=localhost/openwebmap-motis:2.11.4-mmap`, exported in the
+  shell or as a line in `infra/.env`. Compose interpolates the `motis` service's image from
+  those two only; the repo-root `.env` isn't used for that. `import-transit.sh` reads the
+  same: the shell variable first, then `MOTIS_IMAGE=` in `infra/.env`. Imports with the
+  patched image were tested on Luxembourg. The answers were identical to an upstream-image
+  import; the files differ in bytes, but two upstream imports differ the same way.
+
+- Heap: **0.2 GB** after start and 0.5 GB after the benchmark, instead of 3.2 / 3.5 GB. The
+  rest is page cache the kernel can drop and re-read.
+- **Same results:** 50 responses are byte-identical apart from `debugOutput` timings (plan,
+  quick plan, stoptimes, trip, map/stops; 340 itineraries + stop times), at every memory
+  limit below. With GTFS-RT and the 62 GBFS feeds on the live data, realtime matching and
+  rental legs work as before.
+- **Same speed:** 6 runs each, alternating, no limit, nothing swapped: plan p50 / p95 127.5 /
+  346.8 ms (2.11.4) vs 122.8 / 343.7 ms (patched); stoptimes 1.9 / 3.9 ms for both. Single
+  runs on this busy host vary by ±10–15 %.
+
+**How much RAM MOTIS needs.** Container limit, no swap, the data evicted from the page
+cache before each run (otherwise pages cached by earlier containers aren't counted against
+the limit). Benchmark `scripts/data/bench-transit.py` (`run` times it and saves the
+responses, `compare` diffs two runs): 21 city pairs (plan with 5 + with 1 itinerary), 7
+stoptimes, trip, map/stops; 3 passes. Plan p50 / p95 in ms:
+
+| Limit | 2.11.4 | patched |
+|---|---|---|
+| none (uses 7.4 GB incl. page cache) | 142 / 370 | 147 / 404 |
+| 7 GB | 154 / 361 | 174 / 416 |
+| 6 GB | 370 / 893 | **144 / 388** |
+| 5 GB | 851 / 1,157 | 516 / 1,237 |
+| 4 GB | 3,603 / 4,958 | 1,230 / 1,955 |
+| 3 GB | out of memory at start | 2,189 / 4,405 |
+| 2 GB | out of memory at start | 4,279 / 6,108 |
+
+The data a broad query mix keeps touching is ~5–6 GB either way: the timetable, plus
+the street graph for walking to and from the stops. The patch brings full speed down from
+7 GB to 6 GB. Below that it slows down gradually instead of failing, and on a shared server
+the kernel can lend MOTIS' cache to Valhalla and Photon while transit is idle. Most of the
+remaining ~4 GB is the street graph. Without it (`street_routing: false`, crow-fly
+`radius` offsets; not usable as is, see below), MOTIS needs 1.9 GB and runs at full speed
+with a 1.5 GB limit.
+
+**Full speed assumes the working set stays resident.** The table above has no realtime and
+no sharing. With the live config, GTFS-RT rebuilds the realtime timetable every minute and the
+62 GBFS feeds are polled. That brings the heap of the patched image to 0.5–0.9 GB, and the
+working set to **≈ 6–7 GB**. Measured on a copy of the live data: page cache evicted before
+start, 3 benchmark passes, then 5 min idle while the updates continue, then the first call
+of each plan again. Plan p50 / p95 in ms:
+
+| | warm | first call after 5 min idle (very first) | sharing plan, Berlin | heap |
+|---|---|---|---|---|
+| patched, 7 GB | 162 / 396 | 135 / 354 (220) | 5.5 s | 0.5–0.9 GB |
+| patched, 6 GB | 185 / 577 | 181 / 494 (315) | 9.4 s | 0.5–0.9 GB |
+| 2.11.4, 7 GB | 202 / 491 | 206 / 501 (457) | 7.2 s | 3.5–3.9 GB |
+
+So the production limit for the `motis` container is **7 GB** with the patched image. At 6 GB
+the p95 is ~45 % worse and sharing plans are slower. Upstream at 7 GB is slower than the
+patched image at 7 GB. Not one of these runs hit the out-of-memory killer.
+
+**Settings that don't help** (measured): `n_threads: 4` instead of one per core (12) saves
+~100 MB (~10 MB per thread) and caps parallel requests, so it stays `0`. A shorter
+`num_days` doesn't shrink `tt.bin`: each trip's operating days are a fixed 512-day bit set
+(Luxembourg: 8,605 KB for 60 days, 8,604 KB for 14). Dropping shapes only saves disk
+(0.7 GB).
+
+### Dropping MOTIS' street graph (research, not built)
+
+Valhalla already has the same OSM network, so MOTIS could leave out its own (`osr`: 5.4 GB
+disk, ~4 GB of the working set above). Findings:
+
+- **API:** MOTIS 2.11.4 already takes precomputed first/last-mile times without a patch.
+  `POST /api/v6/plan` accepts `{"fromOffsets": [{stopId, duration, mode}], "toOffsets": […]}`
+  (same query parameters as GET). It works with `street_routing: false`: tested on a
+  Luxembourg import, 3 itineraries. With `street_routing: false`, plans from coordinates
+  return nothing unless offsets (or `radius`) are given. Stoptimes by `center` and map/stops
+  still work.
+- **What we'd build:** a small server-side step: candidate stops around start and
+  destination (`/v6/map/stops`), a Valhalla pedestrian `sources_to_targets`, the POST plan,
+  then Valhalla routes for the walk legs' geometry (MOTIS returns WALK legs without one), and
+  the direct walk from Valhalla. About 3–5 days with tests. The gateway route list and the
+  app's client (`apps/web/src/transit/motis.ts`) change accordingly.
+- **What we'd lose:** bike and scooter sharing. GBFS rental legs, vehicle matching and
+  geofencing run on osr, and rebuilding them would be a project of its own. Also
+  platform-level stop positions and indoor levels from osr (Valhalla snaps to the nearest
+  edge), and wheelchair / elevator routing (not used today). Footpaths between stops are
+  unaffected: they already come from the feeds and distances (`osr_footpath: false`).
+- **Latency, measured on Valhalla here (Alexanderplatz, 163 stops within ~1.1 km):**
+  - matrix 1×10: 18 ms; 1×25: 35 ms; 1×50: 414 ms (`thor.costmatrix.max_reserved_locations`
+    is 25)
+  - more than 100 pairs are refused (`max_matrix_location_pairs`), so this needs batches
+    of 25, in parallel
+  - a walking route: 16 ms
+  - for comparison, MOTIS' own first + last mile takes 17–56 ms per side
+  - Without osr, MOTIS answered the benchmark in 115 ms p50 at 1.5 GB. Overall latency
+    would likely be about the same, but that is not measured end to end.
+- **Whole world:** osr scales with the OSM network. At our ratio (5.4 GB of osr from a
+  1.7 GB filtered extract) a planet graph would be roughly 60–80 GB of disk and tens of
+  GB of hot cache, on top of Valhalla's own planet tiles (~100 GB), which car and walking
+  routing need anyway. Dropping osr removes that duplicate. The timetable then dominates
+  MOTIS' size.
+- **Recommendation:** use the patched image now (no feature loss). Replace osr with Valhalla
+  when the region grows beyond Europe, or earlier if sharing can go or be rebuilt. It saves
+  ~4 GB RAM and 6.4 GB disk today. Gate it on an end-to-end latency comparison with this
+  benchmark (`scripts/data/bench-transit.py`).
 
 ## Limitations
 

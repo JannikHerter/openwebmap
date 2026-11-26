@@ -1,0 +1,99 @@
+diff --git a/include/cista/io.h b/include/cista/io.h
+index 431fd5a..f22325b 100644
+--- a/include/cista/io.h
++++ b/include/cista/io.h
+@@ -37,10 +37,15 @@ cista::wrapped<T> read(std::filesystem::path const& p) {
+   return cista::wrapped{std::move(mem), ptr};
+ }
+ 
++// protection::READ works for offset data structures only: raw data structures
++// are rewritten in place during deserialization. Use protection::PRIVATE for
++// them: a copy-on-write mapping whose unmodified pages stay file-backed (the
++// kernel can drop and re-read them) instead of a heap copy of the whole file.
+ template <typename T, mode Mode = kDefaultMode>
+-cista::wrapped<T> read_mmap(std::filesystem::path const& p) {
+-  auto mmap =
+-      cista::mmap{p.generic_string().c_str(), cista::mmap::protection::READ};
++cista::wrapped<T> read_mmap(
++    std::filesystem::path const& p,
++    cista::mmap::protection const prot = cista::mmap::protection::READ) {
++  auto mmap = cista::mmap{p.generic_string().c_str(), prot};
+   auto const ptr = cista::deserialize<T, Mode>(mmap);
+   auto mem = cista::memory_holder{buf{std::move(mmap)}};
+   return cista::wrapped{std::move(mem), ptr};
+diff --git a/include/cista/mmap.h b/include/cista/mmap.h
+index 777f4f6..1c1de8e 100755
+--- a/include/cista/mmap.h
++++ b/include/cista/mmap.h
+@@ -35,7 +35,8 @@ struct mmap {
+     READ,
+     WRITE,
+     MODIFY,
+-    TMPFILE  // requires directory path
++    TMPFILE,  // requires directory path
++    PRIVATE  // copy-on-write: writes stay in memory, the file is never changed
+   };
+ 
+   static constexpr bool is_writable(protection const p) noexcept {
+@@ -46,7 +47,8 @@ struct mmap {
+   static char const* fopen_mode(protection const p) noexcept {
+     switch (p) {
+       case protection::MODIFY: return "r+";
+-      case protection::READ: return "r";
++      case protection::READ:
++      case protection::PRIVATE: return "r";
+       case protection::WRITE:
+       case protection::TMPFILE: return "w+";
+     }
+@@ -209,14 +211,20 @@ private:
+     auto const size_high = static_cast<DWORD>(0U);
+ #endif
+     const auto fm = ::CreateFileMapping(
+-        f_.f_, 0, prot_ == protection::READ ? PAGE_READONLY : PAGE_READWRITE,
++        f_.f_, 0,
++        prot_ == protection::READ      ? PAGE_READONLY
++        : prot_ == protection::PRIVATE ? PAGE_WRITECOPY
++                                       : PAGE_READWRITE,
+         size_high, size_low, 0);
+     verify(fm != NULL, "file mapping error");
+     file_mapping_ = fm;
+ 
+-    auto const addr = ::MapViewOfFile(
+-        fm, prot_ == protection::READ ? FILE_MAP_READ : FILE_MAP_WRITE, OFFSET,
+-        OFFSET, size_);
++    auto const addr = ::MapViewOfFile(fm,
++                                      prot_ == protection::READ ? FILE_MAP_READ
++                                      : prot_ == protection::PRIVATE
++                                          ? FILE_MAP_COPY
++                                          : FILE_MAP_WRITE,
++                                      OFFSET, OFFSET, size_);
+     verify(addr != nullptr, "map error");
+ 
+     return addr;
+@@ -224,14 +232,15 @@ private:
+     auto const addr =
+         ::mmap(nullptr, size_,
+                prot_ == protection::READ ? PROT_READ : PROT_READ | PROT_WRITE,
+-               MAP_SHARED, f_.fd(), OFFSET);
++               prot_ == protection::PRIVATE ? MAP_PRIVATE : MAP_SHARED, f_.fd(),
++               OFFSET);
+     verify(addr != MAP_FAILED, "map error");
+     return addr;
+ #endif
+   }
+ 
+   void resize_file() {
+-    if (prot_ == protection::READ) {
++    if (prot_ == protection::READ || prot_ == protection::PRIVATE) {
+       return;
+     }
+ 
+@@ -251,7 +260,7 @@ private:
+   }
+ 
+   void resize_map(std::size_t const new_size) {
+-    if (prot_ == protection::READ) {
++    if (prot_ == protection::READ || prot_ == protection::PRIVATE) {
+       return;
+     }
+ 
