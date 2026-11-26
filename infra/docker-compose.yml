@@ -70,6 +70,11 @@ services:
       VALHALLA_URL: "http://valhalla:8002"
       TRAFFIC_TAR: "/data/valhalla/traffic.tar"
       TRAFFIC_STATE_DIR: "/data/traffic"
+    # Settings from the repo .env (e.g. TRAFFIC_SOURCES=all,verkeerscentrum for the opt-in
+    # Flanders feed). Compose's own .env lookup only checks infra/. The keys above win.
+    env_file:
+      - path: ../.env
+        required: false
     volumes:
       - ../data/valhalla:/data/valhalla
       - ../data/traffic:/data/traffic
