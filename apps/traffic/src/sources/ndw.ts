@@ -11,6 +11,7 @@ import {
   type XmlNode,
 } from "../xml.ts";
 import {
+  compactFlow,
   emptySnapshot,
   mapConcurrent,
   type SourceContext,
@@ -309,7 +310,7 @@ export function createNdwSpeedSource(): TrafficSource {
         };
         if (freeFlowKph) segment.freeFlowKph = freeFlowKph;
         if (edges[0]?.roadClass) segment.roadClass = edges[0].roadClass;
-        snapshot.flow.push(segment);
+        snapshot.flow.push(compactFlow(segment));
 
         for (const edge of edges) {
           const limit = edge.speedLimitKph ?? edge.speedKph;
@@ -380,7 +381,8 @@ export function createNdwTravelTimeSource(): TrafficSource {
         };
         if (freeFlowKph) segment.freeFlowKph = Math.round(freeFlowKph);
         if (match.edges[0]?.roadClass) segment.roadClass = match.edges[0].roadClass;
-        snapshot.flow.push(...splitFlow(segment, connectedParts(match)));
+        for (const part of splitFlow(segment, connectedParts(match)))
+          snapshot.flow.push(compactFlow(part));
 
         // Travel times include waiting at junctions, which Valhalla models separately. So we
         // don't write the raw speed; we scale Valhalla's own edge speed by the slow-down ratio.

@@ -14,6 +14,11 @@ COPY packages/shared packages/shared
 COPY apps/places apps/places
 
 ENV NODE_ENV=production
+# Heap cap. Measured: ~90 MB live (the charging feeds ~75 MB); re-parsing the German register
+# while the old copy is still served needs ~220 MB; parse times are unchanged at this cap.
+# Without a cap V8 sizes the heap from the host's RAM and lets garbage pile up.
+# Compose sets it from PLACES_HEAP_MB (docs/hosting.md: cap ≈ 3.5 × the live heap).
+ENV NODE_OPTIONS=--max-old-space-size=384
 EXPOSE 8091
 # Node runs the TypeScript sources directly (type stripping), no build step needed.
 CMD ["node", "apps/places/src/main.ts"]

@@ -1,3 +1,4 @@
+import { getHeapStatistics, type HeapInfo } from "node:v8";
 import { type BBox, parseBBox, type SourcesResponse } from "@openwebmap/shared";
 import { clientKey, RateLimiter } from "@openwebmap/shared/limits";
 import { decodePolyline, packFlowShapes } from "@openwebmap/shared/polyline";
@@ -68,7 +69,11 @@ export function createApp(deps: {
   app.get("/health", (c) => c.json({ ok: true }));
 
   app.get("/v1/sources", (c) => {
-    const body: SourcesResponse & { matcher: typeof matcher.stats; liveTrafficError?: string } = {
+    const body: SourcesResponse & {
+      matcher: typeof matcher.stats;
+      liveTrafficError?: string;
+      memory: { usage: NodeJS.MemoryUsage; heap: HeapInfo };
+    } = {
       sources: state.statuses(),
       liveTraffic: {
         enabled: live.status.enabled,
@@ -78,6 +83,9 @@ export function createApp(deps: {
       },
       matcher: matcher.stats,
       ...(live.status.error ? { liveTrafficError: live.status.error } : {}),
+      // bytes; `heap.used_heap_size` against `heap.heap_size_limit` shows how close the heap
+      // cap (NODE_OPTIONS=--max-old-space-size, TRAFFIC_HEAP_MB in compose) is
+      memory: { usage: process.memoryUsage(), heap: getHeapStatistics() },
     };
     return c.json(body);
   });

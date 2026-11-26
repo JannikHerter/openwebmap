@@ -49,13 +49,17 @@ export class LineIndex {
 
   /** Whether `p` lies within `withinM` of the line. */
   near(p: Position): boolean {
-    const segments = this.cells.get(`${Math.floor(p[0] / CELL)}:${Math.floor(p[1] / CELL)}`);
+    return this.nearLonLat(p[0], p[1]);
+  }
+
+  nearLonLat(lon: number, lat: number): boolean {
+    const segments = this.cells.get(`${Math.floor(lon / CELL)}:${Math.floor(lat / CELL)}`);
     if (!segments) return false;
     for (const i of segments) {
       const a = this.line[i] as Position;
       const b = this.line[i + 1] as Position;
-      const ax = (p[0] - a[0]) * this.kx;
-      const ay = (p[1] - a[1]) * this.ky;
+      const ax = (lon - a[0]) * this.kx;
+      const ay = (lat - a[1]) * this.ky;
       const dx = (b[0] - a[0]) * this.kx;
       const dy = (b[1] - a[1]) * this.ky;
       const len = dx * dx + dy * dy;

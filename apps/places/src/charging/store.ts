@@ -1,8 +1,17 @@
-import { existsSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
+import {
+  closeSync,
+  existsSync,
+  openSync,
+  readFileSync,
+  readSync,
+  renameSync,
+  rmSync,
+  statSync,
+  writeSync,
+} from "node:fs";
 import { join } from "node:path";
-import { gunzipSync } from "node:zlib";
 import type { ChargeLocation, ChargingResponse } from "@openwebmap/shared";
-import { parseBnetza, parseChargy, parseDotNl } from "./parse.ts";
+import { BnetzaParser, parseBnetzaBytes, parseChargy, parseDotNlGzip } from "./parse.ts";
 
 /**
  * Live charging data in memory, refreshed in the background (feeds are small: NL ~5 MB gz,
@@ -18,15 +27,24 @@ interface Feed {
   /** The current file's address, when it changes with each release (read from `url`). */
   resolve?: (page: string) => string | undefined;
   parse: (body: Buffer) => ChargeLocation[];
+  /**
+   * For big files: the same parse, fed piece by piece, so neither the download nor the cached
+   * file has to be in memory at once.
+   */
+  parser?: () => { push(chunk: Uint8Array): void; end(): ChargeLocation[] };
   /** Seconds between fetches (the feeds update every few minutes). */
   everyS: number;
 }
+
+/** Pieces of a file read for a `parser`. */
+const READ_CHUNK = 1 << 20;
 
 export const FEEDS: Feed[] = [
   {
     source: "ndw",
     url: "https://opendata.ndw.nu/charging_point_locations.geojson.gz",
-    parse: (body) => parseDotNl(JSON.parse(gunzipSync(body).toString("utf8"))),
+    // 5 MB gzipped: read whole, but parsed feature by feature (37 MB of JSON)
+    parse: (body) => parseDotNlGzip(body),
     everyS: 300,
   },
   {
@@ -44,7 +62,8 @@ export const FEEDS: Feed[] = [
     url: "https://www.bundesnetzagentur.de/DE/Fachthemen/ElektrizitaetundGas/E-Mobilitaet/Ladesaeulenkarte/start.html",
     resolve: (page) =>
       /https:\/\/data\.bundesnetzagentur\.de\/[^"]*Ladesaeulenregister[^"]*\.csv/.exec(page)?.[0],
-    parse: (body) => parseBnetza(new TextDecoder("latin1").decode(body)),
+    parse: (body) => parseBnetzaBytes(body),
+    parser: () => new BnetzaParser(),
     everyS: 86_400,
   },
 ];
@@ -77,7 +96,9 @@ export class ChargingStore {
     const mtime = statSync(file).mtime;
     if (Date.now() - mtime.getTime() > maxAgeMs) return false;
     try {
-      const locations = feed.parse(readFileSync(file));
+      const locations = feed.parser
+        ? readInPieces(file, feed.parser())
+        : feed.parse(readFileSync(file));
       if (!locations.length) return false;
       this.set(feed.source, locations, mtime);
       return true;
@@ -192,14 +213,34 @@ export class ChargingStore {
       return;
     }
     if (!res.ok) throw new Error(`${feed.source}: HTTP ${res.status}`);
-    const body = Buffer.from(await res.arrayBuffer());
-    const locations = feed.parse(body);
-    if (!locations.length) throw new Error(`${feed.source}: no locations parsed`);
-    this.set(feed.source, locations);
     const file = this.cacheFile(feed);
-    if (file) {
-      writeFileSync(`${file}.part`, body);
-      renameSync(`${file}.part`, file);
+    // the cache is a convenience: a read-only or full disk must not cost the fresh data
+    if (feed.parser && res.body) {
+      // parsed as it arrives and written to the cache next to it; kept only if it parses
+      const parser = feed.parser();
+      const part = file ? CachePart.open(file) : undefined;
+      let locations: ChargeLocation[];
+      try {
+        for await (const chunk of res.body) {
+          parser.push(chunk);
+          part?.write(chunk);
+        }
+        locations = parser.end();
+        if (!locations.length) throw new Error(`${feed.source}: no locations parsed`);
+      } catch (err) {
+        part?.discard();
+        throw err;
+      }
+      this.set(feed.source, locations);
+      part?.commit();
+    } else {
+      const body = Buffer.from(await res.arrayBuffer());
+      const locations = feed.parse(body);
+      if (!locations.length) throw new Error(`${feed.source}: no locations parsed`);
+      this.set(feed.source, locations);
+      const part = file ? CachePart.open(file) : undefined;
+      part?.write(body);
+      part?.commit();
     }
     const newTag = res.headers.get("etag");
     if (newTag) this.etags.set(url, newTag);
@@ -226,6 +267,83 @@ export class ChargingStore {
           );
       void run();
       setInterval(run, feed.everyS * 1000).unref();
+    }
+  }
+}
+
+/** Feeds a file to a parser in pieces of 1 MB. */
+function readInPieces(
+  file: string,
+  parser: { push(chunk: Uint8Array): void; end(): ChargeLocation[] },
+): ChargeLocation[] {
+  const fd = openSync(file, "r");
+  try {
+    const buf = Buffer.alloc(READ_CHUNK);
+    for (;;) {
+      const n = readSync(fd, buf, 0, READ_CHUNK, null);
+      if (n === 0) break;
+      parser.push(buf.subarray(0, n));
+    }
+  } finally {
+    closeSync(fd);
+  }
+  return parser.end();
+}
+
+/**
+ * A download on its way into the cache: written to `<file>.part`, renamed over `<file>` when
+ * complete. Any write error (read-only directory, full disk) just ends the caching for this
+ * download — the `.part` file is removed and the data is used anyway.
+ */
+class CachePart {
+  private fd: number | undefined;
+  private readonly file: string;
+
+  private constructor(file: string, fd: number) {
+    this.file = file;
+    this.fd = fd;
+  }
+
+  static open(file: string): CachePart | undefined {
+    try {
+      return new CachePart(file, openSync(`${file}.part`, "w"));
+    } catch {
+      return undefined;
+    }
+  }
+
+  write(chunk: Uint8Array): void {
+    if (this.fd === undefined) return;
+    try {
+      for (let off = 0; off < chunk.length; )
+        off += writeSync(this.fd, chunk, off, chunk.length - off);
+    } catch {
+      this.discard();
+    }
+  }
+
+  commit(): void {
+    if (this.fd === undefined) return;
+    try {
+      closeSync(this.fd);
+      this.fd = undefined;
+      renameSync(`${this.file}.part`, this.file);
+    } catch {
+      this.discard();
+    }
+  }
+
+  discard(): void {
+    try {
+      if (this.fd !== undefined) closeSync(this.fd);
+    } catch {
+      // closing failed: nothing more to do with it
+    }
+    this.fd = undefined;
+    try {
+      rmSync(`${this.file}.part`, { force: true });
+    } catch {
+      // a directory we can't write to has no .part file either
     }
   }
 }

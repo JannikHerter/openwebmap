@@ -25,7 +25,8 @@ export class LiveTrafficWriter {
   private archive: TrafficArchive | undefined;
   /** Identity of the opened file, to notice when a graph rebuild replaces it. */
   private file: { ino: number; size: number } | undefined;
-  private written = new Map<number, bigint>();
+  /** What this process wrote into the archive, by edge (see `EdgeValues`). */
+  private written = EdgeValues.empty;
   private readonly tarPath: string;
   private readonly lock: WriterLock | undefined;
   readonly status: LiveTrafficStatus;
@@ -81,7 +82,7 @@ export class LiveTrafficWriter {
         bytesWritten: reset.bytesWritten,
       };
       delete this.status.error;
-      this.written.clear();
+      this.written = EdgeValues.empty;
       return this.archive;
     } catch (err) {
       this.status.error = `cannot open traffic archive: ${(err as Error).message}`;
@@ -108,7 +109,7 @@ export class LiveTrafficWriter {
     this.archive?.close();
     this.archive = undefined;
     this.file = undefined;
-    this.written.clear();
+    this.written = EdgeValues.empty;
     this.status.edgesWithTraffic = 0;
     this.status.closedEdges = 0;
   }
@@ -118,32 +119,43 @@ export class LiveTrafficWriter {
     const archive = this.open();
     if (!archive) return 0;
 
-    const next = new Map<number, bigint>();
+    const ids = new Float64Array(speeds.size);
+    let n = 0;
+    for (const edgeId of speeds.keys()) ids[n++] = edgeId;
+    ids.sort();
+    const raws = new BigUint64Array(n);
     let closed = 0;
-    for (const [edgeId, s] of speeds) {
+    for (let k = 0; k < n; k++) {
+      const s = speeds.get(ids[k] as number) as EdgeSpeed;
       const congestion =
         s.closed || !s.freeFlowKph ? undefined : congestionFromRatio(s.speedKph / s.freeFlowKph);
-      const raw = encodeTrafficSpeed({
+      raws[k] = encodeTrafficSpeed({
         speedKph: s.closed ? 0 : s.speedKph,
         ...(congestion !== undefined ? { congestion } : {}),
       });
-      next.set(edgeId, raw);
       if (s.closed) closed++;
     }
 
     let changed = 0;
     const touched: number[] = [];
-    for (const [edgeId, raw] of next) {
-      if (this.written.get(edgeId) === raw) continue;
-      if (archive.writeRaw(edgeId, raw)) {
-        changed++;
-        touched.push(edgeId);
-      } else {
-        next.delete(edgeId); // edge not in this graph (e.g. stale cache after a rebuild)
+    let kept = 0;
+    for (let k = 0; k < n; k++) {
+      const edgeId = ids[k] as number;
+      const raw = raws[k] as bigint;
+      if (this.written.get(edgeId) !== raw) {
+        if (archive.writeRaw(edgeId, raw)) {
+          changed++;
+          touched.push(edgeId);
+        } else continue; // edge not in this graph (e.g. stale cache after a rebuild)
       }
+      ids[kept] = edgeId;
+      raws[kept] = raw;
+      kept++;
     }
-    for (const edgeId of this.written.keys()) {
-      if (!next.has(edgeId) && archive.clear(edgeId)) {
+    const next = new EdgeValues(ids.subarray(0, kept), raws.subarray(0, kept));
+    for (let k = 0; k < this.written.size; k++) {
+      const edgeId = this.written.idAt(k);
+      if (next.get(edgeId) === undefined && archive.clear(edgeId)) {
         changed++;
         touched.push(edgeId);
       }
@@ -160,8 +172,8 @@ export class LiveTrafficWriter {
   /** Resets every edge this process ever wrote (e.g. on shutdown). */
   clearAll(): void {
     if (!this.archive) return;
-    for (const edgeId of this.written.keys()) this.archive.clear(edgeId);
-    this.written.clear();
+    for (let k = 0; k < this.written.size; k++) this.archive.clear(this.written.idAt(k));
+    this.written = EdgeValues.empty;
   }
 
   close(): void {
@@ -169,6 +181,44 @@ export class LiveTrafficWriter {
     this.archive = undefined;
     this.file = undefined;
     this.lock?.release();
+  }
+}
+
+/**
+ * Raw speed values by edge id, as two sorted typed arrays: 16 bytes per edge instead of ~70
+ * for a Map of bigints (this is rebuilt whole on every write anyway). Lookups are a binary
+ * search.
+ */
+export class EdgeValues {
+  static readonly empty = new EdgeValues(new Float64Array(0), new BigUint64Array(0));
+  private readonly ids: Float64Array;
+  private readonly raws: BigUint64Array;
+
+  /** `ids` sorted ascending, without duplicates; `raws[k]` belongs to `ids[k]`. */
+  constructor(ids: Float64Array, raws: BigUint64Array) {
+    this.ids = ids;
+    this.raws = raws;
+  }
+
+  get size(): number {
+    return this.ids.length;
+  }
+
+  idAt(k: number): number {
+    return this.ids[k] as number;
+  }
+
+  get(edgeId: number): bigint | undefined {
+    let lo = 0;
+    let hi = this.ids.length - 1;
+    while (lo <= hi) {
+      const mid = (lo + hi) >>> 1;
+      const v = this.ids[mid] as number;
+      if (v === edgeId) return this.raws[mid];
+      if (v < edgeId) lo = mid + 1;
+      else hi = mid - 1;
+    }
+    return undefined;
   }
 }
 

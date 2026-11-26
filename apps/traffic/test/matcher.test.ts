@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Position } from "@openwebmap/shared";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Matcher } from "../src/matcher.ts";
 import type { MatchResult, ValhallaClient } from "../src/valhalla.ts";
 
@@ -108,6 +108,82 @@ describe("Matcher", () => {
     finish(result(1112));
     expect(await pending).toBeUndefined();
     expect(matcher.cached({ coords })).toBeNull();
+  });
+
+  it("answers repeats from memory, and from SQLite after a restart or a long pause", async () => {
+    const shaped = (): MatchResult => ({
+      edges: [
+        {
+          id: 1,
+          wayId: 2,
+          lengthM: 1112,
+          speedKph: 50,
+          roadClass: "primary",
+          beginShapeIndex: 0,
+          endShapeIndex: 1,
+        },
+      ],
+      shape: coords,
+      lengthM: 1112,
+    });
+    answer = async () => shaped();
+    await matcher.match({ coords });
+    const a = matcher.cached({ coords });
+    const b = matcher.cached({ coords });
+    expect(a).toStrictEqual(shaped());
+    expect(b).toStrictEqual(a);
+    expect(b).not.toBe(a); // fresh objects: callers may change them
+    // another process (a restart) reads the same from SQLite
+    const again = new Matcher({} as ValhallaClient, join(dir, "cache.sqlite"));
+    expect(again.cached({ coords })).toStrictEqual(shaped());
+    again.close();
+    // unused for hours: dropped from memory, still in SQLite
+    vi.useFakeTimers({ now: Date.now() + 3 * 3600_000, toFake: ["Date"] });
+    try {
+      expect(matcher.cached({ coords })).toStrictEqual(shaped());
+      expect(calls).toBe(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("retries a failed match after a day, in memory as in SQLite", async () => {
+    answer = async () => undefined;
+    expect(await matcher.match({ coords })).toBeUndefined();
+    expect(matcher.cached({ coords })).toBeUndefined();
+    vi.useFakeTimers({ now: Date.now() + 25 * 3600_000, toFake: ["Date"] });
+    try {
+      expect(matcher.cached({ coords })).toBeNull();
+      answer = async () => result(1112);
+      expect((await matcher.match({ coords }))?.lengthM).toBe(1112);
+      expect(calls).toBe(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("hands out a copy of a result it couldn't pack, each time", async () => {
+    // 9 decimals: not a Valhalla shape, kept as an object
+    const odd = (): MatchResult => ({
+      edges: [],
+      shape: [
+        [6.900000001, 50.9],
+        [6.9, 50.910000001],
+      ],
+      lengthM: 1112,
+    });
+    answer = async () => odd();
+    await matcher.match({ coords });
+    const a = matcher.cached({ coords });
+    expect(a).toStrictEqual(odd());
+    a?.shape.push([0, 0]);
+    expect(matcher.cached({ coords })).toStrictEqual(odd());
+  });
+
+  it("keys a request by its coordinates and options", () => {
+    const a = Matcher.keyFor({ coords });
+    expect(Matcher.keyFor({ coords: [...coords] })).toBe(a);
+    expect(Matcher.keyFor({ coords, options: { searchRadiusM: 30 } })).not.toBe(a);
   });
 
   it("runs at most `concurrency` matches at once", async () => {

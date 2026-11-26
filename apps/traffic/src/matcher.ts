@@ -3,6 +3,7 @@ import { mkdirSync } from "node:fs";
 import { dirname } from "node:path";
 import { DatabaseSync, type StatementSync } from "node:sqlite";
 import type { Position } from "@openwebmap/shared";
+import { type PackedMatch, packMatch, unpackMatch } from "./packed-match.ts";
 import { hasGap, lineLengthM } from "./polyline.ts";
 import type { MatchOptions, MatchResult, ValhallaClient } from "./valhalla.ts";
 
@@ -10,6 +11,18 @@ import type { MatchOptions, MatchResult, ValhallaClient } from "./valhalla.ts";
 const MATCH_VERSION = 1;
 /** Failed matches are retried after this long (e.g. after the routing graph was updated). */
 const FAILED_TTL_MS = 24 * 3600_000;
+/** Matches nobody asked for this long are dropped from memory (SQLite keeps them). */
+const MEMORY_TTL_MS = 3600_000;
+const SWEEP_EVERY_MS = 10 * 60_000;
+
+/**
+ * A cache entry in memory: a match (packed, or as is when it can't be packed exactly), or "no
+ * match" since `failedAt` (Infinity: a cached match that fails today's checks, never retried).
+ */
+type MemoryEntry =
+  | { packed: PackedMatch; usedAt: number }
+  | { result: MatchResult; usedAt: number }
+  | { failedAt: number; usedAt: number };
 
 export interface MatchRequest {
   coords: Position[];
@@ -30,6 +43,14 @@ export class Matcher {
   /** Bumped when the graph changes: a match started before then is for the old graph. */
   private generation = 0;
   private readonly waiting: Array<() => void> = [];
+  /**
+   * The matches in use, in memory: the sources ask for the same ~60k locations every poll,
+   * and reading and parsing them from SQLite each time was most of a poll's work.
+   */
+  private readonly memory = new Map<string, MemoryEntry>();
+  private lastSweep = Date.now();
+  /** Cache keys of long-lived coordinate arrays (site tables): hashing them is not free. */
+  private readonly keys = new WeakMap<Position[], { options: string; key: string }>();
   readonly stats = { cacheHits: 0, matched: 0, failed: 0, rejected: 0, errors: 0 };
   private readonly valhalla: ValhallaClient;
   private readonly concurrency: number;
@@ -55,24 +76,56 @@ export class Matcher {
   }
 
   static keyFor(req: MatchRequest): string {
-    const hash = createHash("sha1");
-    hash.update(`v${MATCH_VERSION}|${JSON.stringify(req.options ?? {})}|`);
-    for (const [lon, lat] of req.coords) hash.update(`${lon.toFixed(5)},${lat.toFixed(5)};`);
-    return hash.digest("hex");
+    return keyOf(req, JSON.stringify(req.options ?? {}));
+  }
+
+  private key(req: MatchRequest): string {
+    const options = JSON.stringify(req.options ?? {});
+    const known = this.keys.get(req.coords);
+    if (known?.options === options) return known.key;
+    const key = keyOf(req, options);
+    this.keys.set(req.coords, { options, key });
+    return key;
   }
 
   /** Returns a cached result without contacting Valhalla (undefined = not cached / failed). */
   cached(req: MatchRequest): MatchResult | undefined | null {
-    const row = this.getStmt.get(Matcher.keyFor(req)) as
-      | { result: string | null; created_at: number }
-      | undefined;
-    if (!row) return null;
-    if (row.result === null) {
-      return Date.now() - row.created_at > FAILED_TTL_MS ? null : undefined;
+    const now = Date.now();
+    if (now - this.lastSweep > SWEEP_EVERY_MS) this.sweep(now);
+    const key = this.key(req);
+    let entry = this.memory.get(key);
+    if (!entry) {
+      entry = this.load(key, req);
+      if (!entry) return null;
+      this.memory.set(key, entry);
     }
+    entry.usedAt = now;
+    if ("packed" in entry) return unpackMatch(entry.packed);
+    // a copy each time, as unpacking gives: callers may keep or change what they get
+    if ("result" in entry) return structuredClone(entry.result);
+    return now - entry.failedAt > FAILED_TTL_MS ? null : undefined;
+  }
+
+  /** The SQLite row of a key as a memory entry (undefined = not cached). */
+  private load(key: string, req: MatchRequest): MemoryEntry | undefined {
+    const row = this.getStmt.get(key) as { result: string | null; created_at: number } | undefined;
+    if (!row) return undefined;
+    if (row.result === null) return { failedAt: row.created_at, usedAt: 0 };
     const result = JSON.parse(row.result) as MatchResult;
     // cached before the gap check existed: treat as no match (no full re-match needed)
-    return hasGap(result.shape, req.coords) ? undefined : result;
+    if (hasGap(result.shape, req.coords)) return { failedAt: Number.POSITIVE_INFINITY, usedAt: 0 };
+    return this.entryOf(result);
+  }
+
+  private entryOf(result: MatchResult): MemoryEntry {
+    const packed = packMatch(result);
+    return packed ? { packed, usedAt: 0 } : { result, usedAt: 0 };
+  }
+
+  private sweep(now: number): void {
+    this.lastSweep = now;
+    for (const [key, entry] of this.memory)
+      if (now - entry.usedAt > MEMORY_TTL_MS) this.memory.delete(key);
   }
 
   async match(req: MatchRequest): Promise<MatchResult | undefined> {
@@ -81,7 +134,7 @@ export class Matcher {
       this.stats.cacheHits++;
       return cached;
     }
-    const key = Matcher.keyFor(req);
+    const key = this.key(req);
     await this.acquire();
     const generation = this.generation;
     try {
@@ -93,7 +146,11 @@ export class Matcher {
       if (result && !accepted) this.stats.rejected++;
       if (accepted) this.stats.matched++;
       else this.stats.failed++;
-      this.putStmt.run(key, accepted ? JSON.stringify(accepted) : null, Date.now());
+      const at = Date.now();
+      this.putStmt.run(key, accepted ? JSON.stringify(accepted) : null, at);
+      const entry = accepted ? this.entryOf(accepted) : { failedAt: at, usedAt: 0 };
+      entry.usedAt = at;
+      this.memory.set(key, entry);
       return accepted;
     } catch (err) {
       // Valhalla unavailable etc. — don't cache, try again next cycle
@@ -115,6 +172,7 @@ export class Matcher {
       | undefined;
     if (row?.value === version) return false;
     this.generation++;
+    this.memory.clear();
     this.db.exec("DELETE FROM matches");
     this.db.prepare("INSERT OR REPLACE INTO meta (key, value) VALUES ('graph', ?)").run(version);
     return row !== undefined;
@@ -146,4 +204,11 @@ export class Matcher {
     this.active--;
     this.waiting.shift()?.();
   }
+}
+
+function keyOf(req: MatchRequest, options: string): string {
+  const hash = createHash("sha1");
+  hash.update(`v${MATCH_VERSION}|${options}|`);
+  for (const [lon, lat] of req.coords) hash.update(`${lon.toFixed(5)},${lat.toFixed(5)};`);
+  return hash.digest("hex");
 }

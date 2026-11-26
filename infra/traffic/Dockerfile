@@ -16,6 +16,11 @@ COPY packages/valhalla-traffic packages/valhalla-traffic
 COPY apps/traffic apps/traffic
 
 ENV NODE_ENV=production
+# Heap cap. Measured (DE+NL+BE+LU feeds): ~145 MB live, up to ~400 MB committed during the NDW
+# polls. Without a cap V8 sizes the heap from the host's RAM; below ~450 MB it collects so
+# often that a poll costs up to twice the CPU (384 MB: 2x, 256 MB: 8x).
+# Compose sets it from TRAFFIC_HEAP_MB (docs/hosting.md: cap ≈ 3.5 × the live heap).
+ENV NODE_OPTIONS=--max-old-space-size=512
 EXPOSE 8090
 # Node runs the TypeScript sources directly (type stripping), no build step needed.
 CMD ["node", "apps/traffic/src/main.ts"]

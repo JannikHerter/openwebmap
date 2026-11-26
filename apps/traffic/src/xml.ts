@@ -18,6 +18,18 @@ export interface XmlNode {
   text: string;
 }
 
+/**
+ * A copy of `s` that doesn't share memory with the parser's input. V8 keeps a substring of 13
+ * or more characters as a view of its parent string, and the parser hands out substrings of
+ * the decoded input chunk: one site id kept from a record would keep the whole 16 kB chunk
+ * alive (NDW's site table pinned ~350 MB of XML text that way). Use it for every string that
+ * outlives the record (`textOf` and attribute values do).
+ */
+export function copyString(s: string): string {
+  // the concatenation is flattened into a new string by slice(); short strings are copies anyway
+  return s.length < 13 ? s : ` ${s}`.slice(1);
+}
+
 const localName = (name: string): string => {
   const i = name.indexOf(":");
   return i === -1 ? name : name.slice(i + 1);
@@ -39,7 +51,7 @@ export async function streamRecords(
     if (depthInRecord === -1 && name !== recordName) return;
     const attrs: Record<string, string> = {};
     for (const [key, value] of Object.entries(tag.attributes)) {
-      attrs[localName(key)] = String(value);
+      attrs[localName(key)] = copyString(String(value));
     }
     const node: XmlNode = { name, attrs, children: [], text: "" };
     stack[stack.length - 1]?.children.push(node);
@@ -129,13 +141,15 @@ export function descendants(
   return out;
 }
 
+/** The trimmed text of a node (a copy, see `copyString`), or undefined when empty. */
 export function textOf(node: XmlNode | undefined): string | undefined {
   const t = node?.text.trim();
-  return t ? t : undefined;
+  return t ? copyString(t) : undefined;
 }
 
 export function numberOf(node: XmlNode | undefined): number | undefined {
-  const t = textOf(node);
+  // parsed right away: no need for a copy of the text
+  const t = node?.text.trim() || undefined;
   if (t === undefined) return undefined;
   const n = Number(t);
   return Number.isFinite(n) ? n : undefined;

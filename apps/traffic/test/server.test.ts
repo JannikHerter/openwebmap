@@ -6,7 +6,7 @@ import {
 } from "@openwebmap/shared/polyline";
 import { describe, expect, it } from "vitest";
 import { createApp, effectiveZoom } from "../src/server.ts";
-import { emptySnapshot, type TrafficSource } from "../src/sources/types.ts";
+import { compactFlow, emptySnapshot, type TrafficSource } from "../src/sources/types.ts";
 import { plannedAt, TrafficState } from "../src/state.ts";
 
 describe("effectiveZoom", () => {
@@ -79,7 +79,9 @@ describe("flow shapes and speeds", () => {
       "ndw-speed",
       {
         ...emptySnapshot(),
-        flow: [segment("a", speed, speed > 80 ? "free" : "slow"), segment("b", 0, "unknown")],
+        flow: [segment("a", speed, speed > 80 ? "free" : "slow"), segment("b", 0, "unknown")].map(
+          compactFlow,
+        ),
       },
       Date.now(),
     );
@@ -173,6 +175,43 @@ describe("report times", () => {
     expect(first()).toBe("2026-11-25T08:10:00.000Z");
   });
 
+  it("count a moved report as changed, and send geometries as they came", () => {
+    const state = new TrafficState();
+    state.register({
+      info: { id: "autobahn", pollIntervalS: 60 },
+      poll: async () => emptySnapshot(),
+    } as unknown as TrafficSource);
+    const line = (lat: number) => ({
+      type: "LineString" as const,
+      coordinates: [
+        [7.123456789, lat],
+        [7.2, lat + 0.01],
+      ] as [number, number][],
+    });
+    const event = (updatedAt: string, lat: number) => ({
+      id: "autobahn:2",
+      source: "autobahn" as const,
+      kind: "roadworks" as const,
+      title: "A2",
+      description: ["a", "b"],
+      active: true,
+      blocking: false,
+      geometry: line(lat),
+      updatedAt,
+    });
+    const poll = (e: ReturnType<typeof event>) =>
+      state.update("autobahn", { ...emptySnapshot(), events: [e] }, Date.now());
+    poll(event("2026-11-25T08:00:00.000Z", 51));
+    poll(event("2026-11-25T08:05:00.000Z", 51));
+    const sent = state.events().features[0];
+    expect(sent?.properties.updatedAt).toBe("2026-11-25T08:00:00.000Z");
+    expect(sent?.geometry).toEqual(line(51));
+    expect(state.event("autobahn:2")).toEqual(sent);
+    poll(event("2026-11-25T08:10:00.000Z", 51.5));
+    expect(state.events().features[0]?.properties.updatedAt).toBe("2026-11-25T08:10:00.000Z");
+    expect(state.events().features[0]?.geometry).toEqual(line(51.5));
+  });
+
   it("doesn't call a closure avoided when it couldn't be placed on the road network", () => {
     const state = new TrafficState();
     state.register({
@@ -212,6 +251,15 @@ describe("bad input", () => {
     for (const path of ["/v1/events", "/v1/flow/shapes", "/v1/flow/speeds"])
       for (const bbox of ["abc", "1,2,3", "7,51,6,50"])
         expect((await app.request(`${path}?bbox=${bbox}`)).status).toBe(400);
+  });
+
+  it("reports the process's memory next to the sources (to size the heap cap)", async () => {
+    const body = (await (await app.request("/v1/sources")).json()) as {
+      memory: { usage: { rss: number; heapUsed: number }; heap: { heap_size_limit: number } };
+    };
+    expect(body.memory.usage.rss).toBeGreaterThan(0);
+    expect(body.memory.usage.heapUsed).toBeGreaterThan(0);
+    expect(body.memory.heap.heap_size_limit).toBeGreaterThan(body.memory.usage.heapUsed);
   });
 });
 

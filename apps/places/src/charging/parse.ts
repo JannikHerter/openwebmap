@@ -1,3 +1,4 @@
+import { gunzipSync } from "node:zlib";
 import type { ChargeConnectors, ChargeLocation, PlugType } from "@openwebmap/shared";
 
 /**
@@ -53,45 +54,131 @@ export function dutchAddress(address: string): string {
 export function parseDotNl(fc: { features?: DotNlFeature[] }): ChargeLocation[] {
   const out: ChargeLocation[] = [];
   for (const [i, f] of (fc.features ?? []).entries()) {
-    const c = f.geometry?.coordinates;
-    const p = f.properties;
-    if (
-      f.geometry?.type !== "Point" ||
-      !c ||
-      !p ||
-      !Number.isFinite(c[0]) ||
-      !Number.isFinite(c[1])
-    )
-      continue;
-    const connectors: ChargeConnectors[] = (p.availabilities ?? [])
-      .filter((a) => (a.total ?? 0) > 0)
-      .map((a) => {
-        const dc = a.power_type === "DC";
-        const conn: ChargeConnectors = {
-          plug: OCPI_PLUGS[a.connector_type ?? ""] ?? "other",
-          powerKw: Math.round((a.power_max ?? 0) / 100) / 10,
-          dc,
-          total: a.total ?? 0,
-        };
-        if (typeof a.available === "number")
-          conn.available = Math.max(0, Math.min(conn.total, a.available));
-        return conn;
-      });
-    if (!connectors.length) continue;
-    const loc: ChargeLocation = {
-      id: `ndw:${String(f.id ?? `${p.cpo_id ?? ""}-${i}`)}`,
-      lngLat: [c[0], c[1]],
-      connectors,
-      source: "ndw",
-    };
-    const operator = clean(p.operator_name) ?? clean(p.owner_name);
-    if (operator) loc.operator = operator;
-    const address = clean(p.address);
-    if (address) loc.address = dutchAddress(address);
-    if (p.last_updated) loc.updated = p.last_updated;
-    out.push(loc);
+    const loc = parseDotNlFeature(f, i);
+    if (loc) out.push(loc);
   }
   return out;
+}
+
+/**
+ * `parseDotNl(JSON.parse(text))` for the gzipped file, without the whole document in memory at
+ * once: each feature is parsed on its own (the 37 MB string and its full object tree took
+ * ~200 MB every five minutes).
+ */
+export function parseDotNlGzip(gz: Uint8Array): ChargeLocation[] {
+  const out: ChargeLocation[] = [];
+  let i = 0;
+  forEachJsonArrayItem(gunzipSync(gz), "features", (text) => {
+    const loc = parseDotNlFeature(JSON.parse(text) as DotNlFeature, i++);
+    if (loc) out.push(loc);
+  });
+  return out;
+}
+
+/** One feature of the DOT-NL file (`i`: its index, for the id of features without one). */
+export function parseDotNlFeature(f: DotNlFeature, i: number): ChargeLocation | undefined {
+  const c = f.geometry?.coordinates;
+  const p = f.properties;
+  if (f.geometry?.type !== "Point" || !c || !p || !Number.isFinite(c[0]) || !Number.isFinite(c[1]))
+    return undefined;
+  const connectors: ChargeConnectors[] = (p.availabilities ?? [])
+    .filter((a) => (a.total ?? 0) > 0)
+    .map((a) => {
+      const dc = a.power_type === "DC";
+      const conn: ChargeConnectors = {
+        plug: OCPI_PLUGS[a.connector_type ?? ""] ?? "other",
+        powerKw: Math.round((a.power_max ?? 0) / 100) / 10,
+        dc,
+        total: a.total ?? 0,
+      };
+      if (typeof a.available === "number")
+        conn.available = Math.max(0, Math.min(conn.total, a.available));
+      return conn;
+    });
+  if (!connectors.length) return undefined;
+  const loc: ChargeLocation = {
+    id: `ndw:${String(f.id ?? `${p.cpo_id ?? ""}-${i}`)}`,
+    lngLat: [c[0], c[1]],
+    connectors,
+    source: "ndw",
+  };
+  const operator = clean(p.operator_name) ?? clean(p.owner_name);
+  if (operator) loc.operator = operator;
+  const address = clean(p.address);
+  if (address) loc.address = dutchAddress(address);
+  if (p.last_updated) loc.updated = p.last_updated;
+  return loc;
+}
+
+/**
+ * Calls `onItem` with the JSON text of each item of one array in a JSON document: the array
+ * under `key` in the top-level object (GeoJSON's "features"). Only strings and nesting are
+ * tracked on the bytes (strings are skipped with indexOf); each item is decoded and handed out
+ * on its own, so the document is never one string or one object tree. Throws on a document
+ * that ends early or has text after it.
+ */
+export function forEachJsonArrayItem(
+  json: Uint8Array,
+  key: string,
+  onItem: (text: string) => void,
+): void {
+  const buf = Buffer.from(json.buffer, json.byteOffset, json.byteLength);
+  const keyBytes = Buffer.from(key);
+  const n = buf.length;
+  let depth = 0;
+  let lastKey = false; // the string just read at depth 1 is `key`
+  let phase = 0; // 0 outside, 2 after `"key":`, 3 in the array
+  let itemStart = -1;
+  let started = false;
+  const flush = (end: number) => {
+    onItem(buf.toString("utf8", itemStart, end));
+    itemStart = -1;
+  };
+  for (let i = 0; i < n; i++) {
+    const c = buf[i] as number;
+    if (c === 0x20 || c === 0x0a || c === 0x0d || c === 0x09) continue;
+    if (started && depth === 0) throw new Error("JSON: text after the document");
+    if (phase === 3 && depth === 2 && itemStart < 0 && c !== 0x2c && c !== 0x5d) itemStart = i;
+    if (c === 0x22) {
+      // to the closing quote: one not preceded by an odd number of backslashes
+      let end = i;
+      for (;;) {
+        end = buf.indexOf(0x22, end + 1);
+        if (end < 0) throw new Error("JSON: unterminated string");
+        let k = end - 1;
+        while (buf[k] === 0x5c) k--;
+        if ((end - 1 - k) % 2 === 0) break;
+      }
+      if (depth === 1 && phase !== 3)
+        lastKey =
+          end - i - 1 === keyBytes.length &&
+          buf.compare(keyBytes, 0, keyBytes.length, i + 1, end) === 0;
+      i = end;
+    } else if (c === 0x7b || c === 0x5b) {
+      if (depth === 1 && phase === 2) phase = c === 0x5b ? 3 : 0;
+      depth++;
+      started = true;
+    } else if (c === 0x7d || c === 0x5d) {
+      depth--;
+      if (depth < 0) throw new Error("JSON: unbalanced brackets");
+      if (phase === 3 && depth === 2 && itemStart >= 0) flush(i + 1);
+      else if (phase === 3 && depth === 1) {
+        // the array closes (an item without brackets, e.g. a number, ends here)
+        if (itemStart >= 0) flush(i);
+        phase = 0;
+      }
+    } else if (c === 0x3a) {
+      if (depth === 1 && lastKey) phase = 2;
+      lastKey = false;
+    } else if (c === 0x2c) {
+      if (phase === 3 && depth === 2 && itemStart >= 0) flush(i);
+      if (depth === 1 && phase === 2) phase = 0;
+      lastKey = false;
+    } else if (depth === 1 && phase === 2) {
+      phase = 0; // a value that isn't an array (null, a number): not the list we want
+    }
+  }
+  if (!started || depth !== 0) throw new Error("JSON: incomplete document");
 }
 
 function xmlText(s: string): string {
@@ -164,34 +251,91 @@ export function parseChargy(kml: string): ChargeLocation[] {
 }
 
 /** One CSV record per row, `;`-separated with "quoted" fields (RFC 4180, as Excel writes it). */
-export function* csvRows(text: string, sep = ";"): Generator<string[]> {
-  let row: string[] = [];
-  let field = "";
-  let quoted = false;
-  for (let i = 0; i < text.length; i++) {
-    const ch = text[i];
-    if (quoted) {
-      if (ch === '"') {
-        if (text[i + 1] === '"') {
-          field += '"';
-          i++;
-        } else quoted = false;
-      } else field += ch;
-    } else if (ch === '"') quoted = true;
-    else if (ch === sep) {
-      row.push(field);
-      field = "";
-    } else if (ch === "\n" || ch === "\r") {
-      if (ch === "\r" && text[i + 1] === "\n") i++;
-      row.push(field);
-      yield row;
-      row = [];
-      field = "";
-    } else field += ch;
+export function csvRows(text: string, sep = ";"): string[][] {
+  const rows: string[][] = [];
+  const csv = new CsvRows((row) => rows.push(row), sep);
+  csv.push(text);
+  csv.end();
+  return rows;
+}
+
+/** `csvRows` for text that comes in pieces: each row goes to `onRow` as soon as it is complete. */
+export class CsvRows {
+  private readonly onRow: (row: string[]) => void;
+  private readonly sep: string;
+  private row: string[] = [];
+  private field = "";
+  private quoted = false;
+  /** A quote ended the last piece inside a quoted field: `""` or the field's end? */
+  private quoteAtEnd = false;
+  /** A row ended with "\r" at the end of the last piece: skip a "\n" that follows. */
+  private crAtEnd = false;
+
+  constructor(onRow: (row: string[]) => void, sep = ";") {
+    this.onRow = onRow;
+    this.sep = sep;
   }
-  if (field || row.length) {
-    row.push(field);
-    yield row;
+
+  push(text: string): void {
+    let i = 0;
+    if (this.crAtEnd && text.length) {
+      this.crAtEnd = false;
+      if (text[0] === "\n") i = 1;
+    }
+    if (this.quoteAtEnd && i < text.length) {
+      this.quoteAtEnd = false;
+      if (text[i] === '"') {
+        this.field += '"';
+        i++;
+      } else this.quoted = false;
+    }
+    // the state in locals while scanning (this is ~60 million characters for the register)
+    const sep = this.sep;
+    let row = this.row;
+    let field = this.field;
+    let quoted = this.quoted;
+    for (; i < text.length; i++) {
+      const ch = text[i];
+      if (quoted) {
+        if (ch === '"') {
+          if (i + 1 === text.length) this.quoteAtEnd = true;
+          else if (text[i + 1] === '"') {
+            field += '"';
+            i++;
+          } else quoted = false;
+        } else field += ch;
+      } else if (ch === '"') quoted = true;
+      else if (ch === sep) {
+        row.push(field);
+        field = "";
+      } else if (ch === "\n" || ch === "\r") {
+        if (ch === "\r") {
+          if (i + 1 === text.length) this.crAtEnd = true;
+          else if (text[i + 1] === "\n") i++;
+        }
+        row.push(field);
+        this.onRow(row);
+        row = [];
+        field = "";
+      } else field += ch;
+    }
+    this.row = row;
+    this.field = field;
+    this.quoted = quoted;
+  }
+
+  end(): void {
+    if (this.quoteAtEnd) {
+      this.quoteAtEnd = false;
+      this.quoted = false;
+    }
+    this.crAtEnd = false;
+    if (this.field || this.row.length) {
+      this.row.push(this.field);
+      this.onRow(this.row);
+    }
+    this.row = [];
+    this.field = "";
   }
 }
 
@@ -210,48 +354,84 @@ function bnetzaPlug(text: string): { plug: ChargeConnectors["plug"]; dc: boolean
  * comma), then per charge point (up to 6) plug types, power, EVSE id, public key.
  */
 export function parseBnetza(text: string): ChargeLocation[] {
-  const out: Array<ChargeLocation & { postcode?: string }> = [];
-  for (const row of csvRows(text)) {
-    const id = row[0]?.trim();
-    if (!id || !/^\d+$/.test(id) || row[3] !== "In Betrieb") continue;
-    const lat = Number((row[15] ?? "").replace(",", "."));
-    const lon = Number((row[16] ?? "").replace(",", "."));
-    if (!Number.isFinite(lat) || !Number.isFinite(lon) || !lat || !lon) continue;
-    const groups = new Map<string, ChargeConnectors>();
-    for (let k = 0; k < 6; k++) {
-      const types = row[23 + 4 * k];
-      if (!types) continue;
-      const kw = Number((row[24 + 4 * k] ?? "").replace(",", ".")) || 0;
-      // a point with "Typ 2 socket; Schuko" is one point: count its best plug
-      const plug = types.split(";").map(bnetzaPlug).find(Boolean);
-      if (!plug) continue;
-      const key = `${plug.plug}:${kw}`;
-      const entry = groups.get(key) ?? { ...plug, powerKw: kw, total: 0 };
-      entry.total += 1;
-      groups.set(key, entry);
-    }
-    if (!groups.size) continue;
-    const street = [row[8], row[9]].filter(Boolean).join(" ");
-    const place = [row[11], row[12]].filter(Boolean).join(" ");
-    const loc: ChargeLocation = {
-      id: `bnetza:${id}`,
-      lngLat: [lon, lat],
-      connectors: [...groups.values()],
-      source: "bnetza",
-    };
-    // a private person running a charger is named in the register; we show the charger, not them
-    const operator = row[1]?.replace(/\s+/g, " ").trim();
-    const person = !!operator && looksLikePerson(operator);
-    if (operator && !person) loc.operator = operator;
-    const name = (row[17] || row[2])?.replace(/\s+/g, " ").trim();
-    if (name && name !== operator && !(person && looksLikePerson(name)) && !looksLikeId(name))
-      loc.name = name;
-    const address = [street, place].filter(Boolean).join(", ");
-    if (address) loc.address = address;
-    const postcode = row[11]?.trim();
-    out.push(postcode ? { ...loc, postcode } : loc);
+  const parser = new BnetzaParser();
+  parser.push(text);
+  return parser.end();
+}
+
+/** The register's bytes as downloaded (`BnetzaParser`'s decoding, in one piece). */
+export function parseBnetzaBytes(bytes: Uint8Array): ChargeLocation[] {
+  const parser = new BnetzaParser();
+  parser.push(bytes);
+  return parser.end();
+}
+
+/**
+ * `parseBnetza` for the register as it is read or downloaded (Latin-1 bytes, ~60 MB): rows are
+ * parsed as they come, the whole text is never one string.
+ */
+export class BnetzaParser {
+  private readonly out: Array<ChargeLocation & { postcode?: string }> = [];
+  private readonly csv = new CsvRows((row) => {
+    const loc = bnetzaRow(row);
+    if (loc) this.out.push(loc);
+  });
+  // WHATWG "latin1" is windows-1252 (0x96 is "–"). Always decoded as a stream, also for a
+  // whole file: Node 25 decodes 0x80–0x9F differently without `stream` (ISO-8859-1).
+  private readonly decoder = new TextDecoder("latin1");
+
+  /** Text, or the file's bytes. */
+  push(chunk: string | Uint8Array): void {
+    this.csv.push(typeof chunk === "string" ? chunk : this.decoder.decode(chunk, { stream: true }));
   }
-  return mergeSameSite(dropStacked(dropMisplaced(out)));
+
+  end(): ChargeLocation[] {
+    const rest = this.decoder.decode();
+    if (rest) this.csv.push(rest);
+    this.csv.end();
+    return mergeSameSite(dropStacked(dropMisplaced(this.out)));
+  }
+}
+
+function bnetzaRow(row: string[]): (ChargeLocation & { postcode?: string }) | undefined {
+  const id = row[0]?.trim();
+  if (!id || !/^\d+$/.test(id) || row[3] !== "In Betrieb") return undefined;
+  const lat = Number((row[15] ?? "").replace(",", "."));
+  const lon = Number((row[16] ?? "").replace(",", "."));
+  if (!Number.isFinite(lat) || !Number.isFinite(lon) || !lat || !lon) return undefined;
+  const groups = new Map<string, ChargeConnectors>();
+  for (let k = 0; k < 6; k++) {
+    const types = row[23 + 4 * k];
+    if (!types) continue;
+    const kw = Number((row[24 + 4 * k] ?? "").replace(",", ".")) || 0;
+    // a point with "Typ 2 socket; Schuko" is one point: count its best plug
+    const plug = types.split(";").map(bnetzaPlug).find(Boolean);
+    if (!plug) continue;
+    const key = `${plug.plug}:${kw}`;
+    const entry = groups.get(key) ?? { ...plug, powerKw: kw, total: 0 };
+    entry.total += 1;
+    groups.set(key, entry);
+  }
+  if (!groups.size) return undefined;
+  const street = [row[8], row[9]].filter(Boolean).join(" ");
+  const place = [row[11], row[12]].filter(Boolean).join(" ");
+  const loc: ChargeLocation = {
+    id: `bnetza:${id}`,
+    lngLat: [lon, lat],
+    connectors: [...groups.values()],
+    source: "bnetza",
+  };
+  // a private person running a charger is named in the register; we show the charger, not them
+  const operator = row[1]?.replace(/\s+/g, " ").trim();
+  const person = !!operator && looksLikePerson(operator);
+  if (operator && !person) loc.operator = operator;
+  const name = (row[17] || row[2])?.replace(/\s+/g, " ").trim();
+  if (name && name !== operator && !(person && looksLikePerson(name)) && !looksLikeId(name))
+    loc.name = name;
+  const address = [street, place].filter(Boolean).join(", ");
+  if (address) loc.address = address;
+  const postcode = row[11]?.trim();
+  return postcode ? { ...loc, postcode } : loc;
 }
 
 const streetOf = (address: string | undefined) =>
@@ -351,8 +531,12 @@ export function dropMisplaced(
   list: Array<ChargeLocation & { postcode?: string }>,
 ): ChargeLocation[] {
   const byCode = new Map<string, Array<ChargeLocation & { postcode?: string }>>();
-  for (const loc of list)
-    if (loc.postcode) byCode.set(loc.postcode, [...(byCode.get(loc.postcode) ?? []), loc]);
+  for (const loc of list) {
+    if (!loc.postcode) continue;
+    const group = byCode.get(loc.postcode);
+    if (group) group.push(loc);
+    else byCode.set(loc.postcode, [loc]);
+  }
   const median = (xs: number[]) => {
     const s = [...xs].sort((a, b) => a - b);
     return s[Math.floor(s.length / 2)] ?? 0;

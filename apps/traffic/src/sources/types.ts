@@ -1,5 +1,6 @@
 import type { FlowSegment, SourceStatus, TrafficEvent } from "@openwebmap/shared";
 import type { Matcher } from "../matcher.ts";
+import { type Coords, toCoords } from "../polyline.ts";
 
 /** Live speed a source wants applied to one Valhalla edge. */
 export interface EdgeSpeed {
@@ -10,9 +11,20 @@ export interface EdgeSpeed {
   origin: string;
 }
 
+/**
+ * A flow segment as a snapshot keeps it: the road shape as compact `Coords` instead of a
+ * GeoJSON `Position[]` (tens of thousands of segments stay in memory between polls).
+ */
+export type SnapshotFlow = Omit<FlowSegment, "geometry"> & { coords: Coords };
+
+/** Coordinates are 2D: `[lon, lat]`; a third value (altitude) would be dropped. */
+export function compactFlow({ geometry, ...rest }: FlowSegment): SnapshotFlow {
+  return { ...rest, coords: toCoords(geometry.coordinates) };
+}
+
 export interface SourceSnapshot {
   events: TrafficEvent[];
-  flow: FlowSegment[];
+  flow: SnapshotFlow[];
   edgeSpeeds: Map<number, EdgeSpeed>;
   itemCount: number;
   matchedCount: number;

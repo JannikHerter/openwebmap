@@ -11,6 +11,7 @@ import { lineLengthM, thinLine } from "../polyline.ts";
 import { parseSchedule, scheduleActive } from "../schedule.ts";
 import { connectedParts, splitFlow } from "../valhalla.ts";
 import {
+  compactFlow,
   type EdgeSpeed,
   emptySnapshot,
   mapConcurrent,
@@ -316,7 +317,8 @@ async function applyToRouting(
         geometry: { type: "LineString", coordinates: match.shape },
       };
       if (freeFlowKph) segment.freeFlowKph = freeFlowKph;
-      snapshot.flow.push(...splitFlow(segment, connectedParts(match)));
+      for (const part of splitFlow(segment, connectedParts(match)))
+        snapshot.flow.push(compactFlow(part));
     }
   });
   if (matchErrors) ctx.log(`autobahn: ${matchErrors} map-matching requests failed (${lastError})`);

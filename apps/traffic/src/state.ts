@@ -1,14 +1,10 @@
 import {
   type BBox,
-  bboxIntersects,
-  bboxOfCoordinates,
   type EventsResponse,
   FLOW_LEVELS,
-  type FlowSegment,
   type FlowShapesResponse,
   type FlowSpeed,
   type FlowSpeedsResponse,
-  type LineStringGeometry,
   type PointGeometry,
   type Position,
   type SourceStatus,
@@ -16,21 +12,66 @@ import {
 } from "@openwebmap/shared";
 import type { LineIndex } from "./along.ts";
 import { mergeEdgeSpeeds } from "./live-traffic.ts";
-import { thinLine } from "./polyline.ts";
-import type { EdgeSpeed, SourceSnapshot, TrafficSource } from "./sources/types.ts";
+import {
+  type Coords,
+  coordsBBox,
+  sameCoords,
+  thinCoords,
+  toCoords,
+  toPositions,
+} from "./polyline.ts";
+import type { EdgeSpeed, SnapshotFlow, SourceSnapshot, TrafficSource } from "./sources/types.ts";
 
-interface Indexed<T> {
-  item: T;
-  bbox: BBox;
+/** An event as the state keeps it: its geometry compact (see `Coords`). */
+interface StoredEvent {
+  /** Everything but the geometry, in the event's key order: the GeoJSON `properties`. */
+  props: Omit<TrafficEvent, "geometry">;
+  point: boolean;
+  coords: Coords;
 }
 
 interface SourceState {
   source: TrafficSource;
   status: SourceStatus;
-  snapshot?: SourceSnapshot;
+  /** Per-edge speeds of the last snapshot (until it expires). */
+  edgeSpeeds?: Map<number, EdgeSpeed>;
   snapshotAt?: number;
-  events: Array<Indexed<TrafficEvent>>;
-  flow: Array<Indexed<FlowSegment>>;
+  events: StoredEvent[];
+  /** Bounding box of event k at [4k, 4k + 4). */
+  eventBoxes: Float64Array;
+  flow: SnapshotFlow[];
+  flowBoxes: Float64Array;
+}
+
+const NO_BOXES = new Float64Array(0);
+
+function boxesOf<T>(items: readonly T[], coords: (item: T) => Coords): Float64Array {
+  const out = new Float64Array(items.length * 4);
+  for (let k = 0; k < items.length; k++) out.set(coordsBBox(coords(items[k] as T)), 4 * k);
+  return out;
+}
+
+/** `bboxIntersects(bbox, box k)` for boxes packed by `boxesOf`. */
+const boxIntersects = (bbox: BBox, boxes: Float64Array, k: number) =>
+  bbox[0] <= (boxes[4 * k + 2] as number) &&
+  bbox[2] >= (boxes[4 * k] as number) &&
+  bbox[1] <= (boxes[4 * k + 3] as number) &&
+  bbox[3] >= (boxes[4 * k + 1] as number);
+
+/**
+ * Coordinates are 2D (`[lon, lat]`, what every source builds): a third value (altitude)
+ * would be dropped, so the event would no longer go out as it came in.
+ */
+function storeEvent({ geometry, ...props }: TrafficEvent): StoredEvent {
+  return geometry.type === "Point"
+    ? { props, point: true, coords: toCoords([geometry.coordinates]) }
+    : { props, point: false, coords: toCoords(geometry.coordinates) };
+}
+
+function geometryOf(e: StoredEvent): TrafficEvent["geometry"] {
+  return e.point
+    ? { type: "Point", coordinates: [e.coords[0] as number, e.coords[1] as number] }
+    : { type: "LineString", coordinates: toPositions(e.coords) };
 }
 
 /** Valhalla road classes from most to least important. */
@@ -50,19 +91,19 @@ export function roadClassRank(roadClass: string | undefined): number {
 }
 
 /** ~1 m precision is plenty for display and keeps JSON small. */
-const round5 = ([x, y]: Position): Position => [
+const round5 = (x: number, y: number): Position => [
   Math.round(x * 1e5) / 1e5,
   Math.round(y * 1e5) / 1e5,
 ];
 
 /** ~10 m: under a pixel at the zooms where lines are thinned (below 14). */
-const round4 = ([x, y]: Position): Position => [
+const round4 = (x: number, y: number): Position => [
   Math.round(x * 1e4) / 1e4,
   Math.round(y * 1e4) / 1e4,
 ];
 
 /** ~100 m: under a pixel below zoom 10, where lines are thinned to 150 m and more. */
-const round3 = ([x, y]: Position): Position => [
+const round3 = (x: number, y: number): Position => [
   Math.round(x * 1e3) / 1e3,
   Math.round(y * 1e3) / 1e3,
 ];
@@ -75,10 +116,15 @@ interface FlowOptions {
   simplifyM?: number;
 }
 
-function midpoint(g: LineStringGeometry | PointGeometry): PointGeometry {
-  if (g.type === "Point") return g;
-  const c = g.coordinates[Math.floor(g.coordinates.length / 2)] ?? g.coordinates[0] ?? [0, 0];
-  return { type: "Point", coordinates: round5(c) };
+function midpoint(e: StoredEvent): PointGeometry {
+  if (e.point) return geometryOf(e) as PointGeometry;
+  const n = e.coords.length / 2;
+  if (n === 0) return { type: "Point", coordinates: round5(0, 0) };
+  const i = Math.floor(n / 2);
+  return {
+    type: "Point",
+    coordinates: round5(e.coords[2 * i] as number, e.coords[2 * i + 1] as number),
+  };
 }
 
 /** The fields of an event the map's styling and filters use (`brief` lists). */
@@ -95,14 +141,14 @@ const BRIEF_KEYS = [
 
 export type BriefEvent = Pick<TrafficEvent, (typeof BRIEF_KEYS)[number]>;
 
-function briefOf(e: TrafficEvent): BriefEvent {
+function briefOf(e: Omit<TrafficEvent, "geometry">): BriefEvent {
   const out: Record<string, unknown> = {};
   for (const k of BRIEF_KEYS) if (e[k] !== undefined) out[k] = e[k];
   return out as BriefEvent;
 }
 
 /** Events that change routes right now: active closures, penalties, jams, accidents. */
-export function isRoutingRelevant(e: TrafficEvent): boolean {
+export function isRoutingRelevant(e: Omit<TrafficEvent, "geometry">): boolean {
   if (!e.active) return false;
   return e.blocking || e.penalized === true || e.kind === "jam" || e.kind === "accident";
 }
@@ -122,8 +168,20 @@ export function plannedAt(
   return Number.isFinite(start) ? at >= start : e.active;
 }
 
-function sameReport(a: TrafficEvent, b: TrafficEvent): boolean {
-  return JSON.stringify({ ...a, updatedAt: "" }) === JSON.stringify({ ...b, updatedAt: "" });
+/** The same report apart from its update time (as JSON would tell them apart). */
+function sameReport(a: StoredEvent, b: StoredEvent): boolean {
+  return (
+    a.point === b.point &&
+    sameCoords(a.coords, b.coords) &&
+    JSON.stringify({ ...a.props, updatedAt: "" }) === JSON.stringify({ ...b.props, updatedAt: "" })
+  );
+}
+
+/** Whether any point of the line lies near the indexed line. */
+function nearLine(index: LineIndex, coords: Coords): boolean {
+  for (let i = 0; i < coords.length; i += 2)
+    if (index.nearLonLat(coords[i] as number, coords[i + 1] as number)) return true;
+  return false;
 }
 
 /** In-memory view of everything the sources currently report. */
@@ -139,7 +197,9 @@ export class TrafficState {
       source,
       status: { ...source.info, itemCount: 0, matchedCount: 0 },
       events: [],
+      eventBoxes: NO_BOXES,
       flow: [],
+      flowBoxes: NO_BOXES,
     });
   }
 
@@ -158,31 +218,29 @@ export class TrafficState {
     if (!s) return;
     // A report the feed sends again unchanged keeps its time: "updated 2 min ago" on a closure
     // that has been there for a year would be wrong (feeds without version times, Autobahn).
-    const before = new Map(s.events.map(({ item }) => [item.id, item]));
+    const before = new Map(s.events.map((e) => [e.props.id, e]));
     // only what reached the router may be shown as "avoided by routing"
     const unmatched = new Set(snapshot.unmatched);
+    const events: StoredEvent[] = [];
     for (const event of snapshot.events) {
       if (unmatched.has(event.id) && (event.blocking || event.penalized)) {
         event.blocking = false;
         delete event.penalized;
         event.notPlaced = true;
       }
+      const stored = storeEvent(event);
       const old = before.get(event.id);
-      if (old && old.updatedAt < event.updatedAt && sameReport(old, event))
-        event.updatedAt = old.updatedAt;
+      if (old && old.props.updatedAt < event.updatedAt && sameReport(old, stored))
+        stored.props.updatedAt = old.props.updatedAt;
+      events.push(stored);
     }
-    s.snapshot = snapshot;
+    // the snapshot itself is not kept: its events hold their geometry as Position[]
+    s.edgeSpeeds = snapshot.edgeSpeeds;
     s.snapshotAt = at;
-    s.events = snapshot.events.map((item) => ({
-      item,
-      bbox: bboxOfCoordinates(
-        item.geometry.type === "Point" ? [item.geometry.coordinates] : item.geometry.coordinates,
-      ),
-    }));
-    s.flow = snapshot.flow.map((item) => ({
-      item,
-      bbox: bboxOfCoordinates(item.geometry.coordinates),
-    }));
+    s.events = events;
+    s.eventBoxes = boxesOf(events, (e) => e.coords);
+    s.flow = snapshot.flow;
+    s.flowBoxes = boxesOf(snapshot.flow, (f) => f.coords);
     s.status.lastSuccessAt = new Date(at).toISOString();
     s.status.itemCount = snapshot.itemCount;
     s.status.matchedCount = snapshot.matchedCount;
@@ -196,10 +254,12 @@ export class TrafficState {
     for (const s of this.sources.values()) {
       const maxAge = s.status.pollIntervalS * 1000 * 4;
       if (s.snapshotAt !== undefined && now - s.snapshotAt > maxAge) {
-        delete s.snapshot;
+        delete s.edgeSpeeds;
         delete s.snapshotAt;
         s.events = [];
+        s.eventBoxes = NO_BOXES;
         s.flow = [];
+        s.flowBoxes = NO_BOXES;
       }
     }
   }
@@ -209,12 +269,12 @@ export class TrafficState {
    * ids of the current snapshots point at unrelated roads; the next polls match again.
    */
   dropEdgeSpeeds(): void {
-    for (const s of this.sources.values()) if (s.snapshot) s.snapshot.edgeSpeeds = new Map();
+    for (const s of this.sources.values()) if (s.edgeSpeeds) s.edgeSpeeds = new Map();
   }
 
   edgeSpeeds(): Map<number, EdgeSpeed> {
     const maps: Array<Map<number, EdgeSpeed>> = [];
-    for (const s of this.sources.values()) if (s.snapshot) maps.push(s.snapshot.edgeSpeeds);
+    for (const s of this.sources.values()) if (s.edgeSpeeds) maps.push(s.edgeSpeeds);
     return mergeEdgeSpeeds(maps);
   }
 
@@ -243,21 +303,20 @@ export class TrafficState {
     const simplifyM = opts.simplifyM ?? 0;
     const round = [round3, round4, round5][flowPrecision(simplifyM) - 3] ?? round5;
     for (const s of this.sources.values()) {
-      for (const { item, bbox: b } of s.events) {
-        if (bbox && !bboxIntersects(bbox, b)) continue;
+      for (let k = 0; k < s.events.length; k++) {
+        if (bbox && !boxIntersects(bbox, s.eventBoxes, k)) continue;
+        const stored = s.events[k] as StoredEvent;
+        const item = stored.props;
         if (opts.activeOnly && !item.active) continue;
         if (opts.routingRelevantOnly && !isRoutingRelevant(item)) continue;
         if (opts.plannedAt !== undefined && !plannedAt(item, opts.plannedAt)) continue;
-        const { geometry, ...properties } = item;
+        const properties = item;
         // zoomed out, an icon is all the map can show: send its point, not the line
         const shape: EventsResponse["features"][number]["geometry"] = opts.pointsOnly
-          ? midpoint(geometry)
-          : simplifyM > 0 && geometry.type === "LineString"
-            ? {
-                type: "LineString",
-                coordinates: thinLine(geometry.coordinates, simplifyM).map(round),
-              }
-            : geometry;
+          ? midpoint(stored)
+          : simplifyM > 0 && !stored.point
+            ? { type: "LineString", coordinates: thinCoords(stored.coords, simplifyM, round) }
+            : geometryOf(stored);
         // brief: the id once (MapLibre ignores string feature ids anyway), and no update
         // time, which changes with each poll and would defeat the ETag
         features.push(
@@ -284,15 +343,19 @@ export class TrafficState {
   ): EventsResponse {
     const features: EventsResponse["features"] = [];
     for (const s of this.sources.values())
-      for (const { item, bbox: b } of s.events) {
-        if (!bboxIntersects(index.bbox, b)) continue;
+      for (let k = 0; k < s.events.length; k++) {
+        if (!boxIntersects(index.bbox, s.eventBoxes, k)) continue;
+        const stored = s.events[k] as StoredEvent;
+        const item = stored.props;
         if (opts.activeOnly && !item.active) continue;
         if (opts.plannedAt !== undefined && !plannedAt(item, opts.plannedAt)) continue;
-        const g = item.geometry;
-        const points = g.type === "Point" ? [g.coordinates] : g.coordinates;
-        if (!points.some((p) => index.near(p))) continue;
-        const { geometry, ...properties } = item;
-        features.push({ type: "Feature", id: item.id, geometry, properties });
+        if (!nearLine(index, stored.coords)) continue;
+        features.push({
+          type: "Feature",
+          id: item.id,
+          geometry: geometryOf(stored),
+          properties: item,
+        });
       }
     return { type: "FeatureCollection", features };
   }
@@ -300,11 +363,9 @@ export class TrafficState {
   /** One event in full (for the popup of a brief event), or undefined when it is gone. */
   event(id: string): EventsResponse["features"][number] | undefined {
     for (const s of this.sources.values())
-      for (const { item } of s.events)
-        if (item.id === id) {
-          const { geometry, ...properties } = item;
-          return { type: "Feature", id: item.id, geometry, properties };
-        }
+      for (const stored of s.events)
+        if (stored.props.id === id)
+          return { type: "Feature", id, geometry: geometryOf(stored), properties: stored.props };
     return undefined;
   }
 
@@ -320,8 +381,9 @@ export class TrafficState {
   private *flowInView(bbox: BBox | undefined, opts: FlowOptions) {
     const maxRank = opts.maxRoadClassRank ?? 99;
     for (const s of this.sources.values()) {
-      for (const { item, bbox: b } of s.flow) {
-        if (bbox && !bboxIntersects(bbox, b)) continue;
+      for (let k = 0; k < s.flow.length; k++) {
+        if (bbox && !boxIntersects(bbox, s.flowBoxes, k)) continue;
+        const item = s.flow[k] as SnapshotFlow;
         if (roadClassRank(item.roadClass) > maxRank) continue;
         yield item;
       }
@@ -334,9 +396,7 @@ export class TrafficState {
     const round = [round3, round4, round5][flowPrecision(simplifyM) - 3] ?? round5;
     const features: FlowShapesResponse["features"] = [];
     for (const item of this.flowInView(bbox, opts)) {
-      const coordinates = (
-        simplifyM > 0 ? thinLine(item.geometry.coordinates, simplifyM) : item.geometry.coordinates
-      ).map(round);
+      const coordinates = thinCoords(item.coords, simplifyM, round);
       features.push({
         type: "Feature",
         id: this.segmentId(item.id),

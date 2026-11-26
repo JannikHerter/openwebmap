@@ -1,6 +1,15 @@
 import type { Position } from "@openwebmap/shared";
 import { lambert72ToWgs84 } from "./lambert72.ts";
-import { child, childrenNamed, descendants, numberOf, path, textOf, type XmlNode } from "./xml.ts";
+import {
+  child,
+  childrenNamed,
+  copyString,
+  descendants,
+  numberOf,
+  path,
+  textOf,
+  type XmlNode,
+} from "./xml.ts";
 
 /**
  * Generic reader for DATEX II v3 `SituationPublication` records with coordinate geometry
@@ -93,7 +102,8 @@ function inPeriods(spec: XmlNode | undefined, now: number): boolean {
 const PHONE = /\b(GSM|Tel|Tél|Tél\.|Phone)\s*[:.]?\s*\+?\d[\d\s/.-]{5,}\d/gi;
 
 function cleanComment(text: string): string {
-  return text.replace(PHONE, "").replace(/\s+/g, " ").trim();
+  // replace() returns its input when nothing matched: copy, it outlives the record
+  return copyString(text.replace(PHONE, "").replace(/\s+/g, " ").trim());
 }
 
 export interface ParseOptions {

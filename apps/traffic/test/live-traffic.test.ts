@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { encodeGraphId, encodeTrafficSpeed, TrafficArchive } from "@openwebmap/valhalla-traffic";
 import { buildTar, trafficTile } from "@openwebmap/valhalla-traffic/testing";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { LiveTrafficWriter } from "../src/live-traffic.ts";
+import { EdgeValues, LiveTrafficWriter } from "../src/live-traffic.ts";
 import { emptySnapshot, type TrafficSource } from "../src/sources/types.ts";
 import { TrafficState } from "../src/state.ts";
 import { LockHeldError, WriterLock } from "../src/writer-lock.ts";
@@ -76,6 +76,84 @@ describe("LiveTrafficWriter", () => {
     writer.apply(state.edgeSpeeds());
     expect(readEdge()?.valid).toBe(false);
     writer.close();
+  });
+});
+
+describe("LiveTrafficWriter.apply", () => {
+  const edge = (id: number) => encodeGraphId({ level: 2, tileId: 753001, id });
+  const read = (id: number) => {
+    const a = TrafficArchive.open(tarPath, "read");
+    const v = a.read(edge(id));
+    a.close();
+    return v;
+  };
+
+  it("writes only what changed, clears what's gone, skips edges the archive lacks", () => {
+    const writer = new LiveTrafficWriter(tarPath);
+    writer.init();
+    const speeds = (entries: Array<[number, number, boolean?]>) =>
+      new Map(
+        entries.map(([id, kph, closed]) => [
+          id < 100 ? edge(id) : encodeGraphId({ level: 2, tileId: 753002, id: 1 }),
+          closed
+            ? { speedKph: 0, closed, origin: "t" }
+            : { speedKph: kph, freeFlowKph: 100, origin: "t" },
+        ]),
+      );
+    // tile 753002 isn't in the archive: not counted, not kept
+    expect(
+      writer.apply(
+        speeds([
+          [3, 40],
+          [9, 0, true],
+          [1, 80],
+          [100, 10],
+        ]),
+      ),
+    ).toBe(3);
+    expect(writer.status).toMatchObject({ edgesWithTraffic: 3, closedEdges: 1 });
+    expect(read(3)?.overallSpeedKph).toBe(40);
+    expect(read(9)?.closed).toBe(true);
+    // unchanged: nothing written; one changed, one gone, one new
+    expect(
+      writer.apply(
+        speeds([
+          [3, 40],
+          [9, 0, true],
+          [1, 80],
+        ]),
+      ),
+    ).toBe(0);
+    expect(
+      writer.apply(
+        speeds([
+          [3, 20],
+          [9, 0, true],
+          [5, 60],
+        ]),
+      ),
+    ).toBe(3);
+    expect(read(3)?.overallSpeedKph).toBe(20);
+    expect(read(1)?.valid).toBe(false);
+    expect(read(5)?.overallSpeedKph).toBe(60);
+    writer.clearAll();
+    for (const id of [3, 5, 9]) expect(read(id)?.valid).toBe(false);
+    writer.close();
+  });
+});
+
+describe("EdgeValues", () => {
+  it("finds values by edge id", () => {
+    const ids = [2, 21501814268896, 5, 9007199254740991, 0];
+    const sorted = Float64Array.from(ids).sort();
+    const values = new EdgeValues(
+      sorted,
+      BigUint64Array.from(sorted, (id) => BigInt(id) + 1n),
+    );
+    for (const id of ids) expect(values.get(id)).toBe(BigInt(id) + 1n);
+    for (const id of [1, 3, 21501814268895, -1]) expect(values.get(id)).toBeUndefined();
+    expect(values.size).toBe(5);
+    expect(EdgeValues.empty.get(0)).toBeUndefined();
   });
 });
 

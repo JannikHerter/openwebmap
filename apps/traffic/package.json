@@ -9,6 +9,7 @@
     "dev": "node --watch src/main.ts",
     "start": "node src/main.ts",
     "typecheck": "tsc -p tsconfig.json",
+    "test": "vitest run",
     "match-sample": "node scripts/match-sample.ts"
   },
   "dependencies": {
