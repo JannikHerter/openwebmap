@@ -94,6 +94,8 @@ describe("source parsers (real API responses)", () => {
     expect(photos.length).toBeGreaterThan(0);
     expect(photos[0]?.license).toBe("CC BY-SA 4.0");
     expect(photos[0]?.kind).toBe("street");
+    // the card loads the 500 px thumbnail, not the 2048 px picture
+    expect(photos[0]?.smallSrc).toMatch(/\/thumb\.jpg$/);
     // far away target: nothing
     expect(selectPanoramax(fixture("panoramax-search.json"), [7.5, 51.5])).toEqual([]);
     expect(formatLicense("CC-BY-4.0")).toBe("CC BY 4.0");

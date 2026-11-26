@@ -6,6 +6,8 @@
 /** A photo before its URL is turned into one of our proxy URLs. */
 export interface RawPhoto {
   src: string;
+  /** A smaller version for the card, where the source has one (Panoramax's thumbnail). */
+  smallSrc?: string;
   width?: number;
   height?: number;
   kind: "photo" | "street";
@@ -263,6 +265,9 @@ export function selectPanoramax(
     const pos = f.geometry?.coordinates;
     const src = f.assets?.sd?.href ?? f.assets?.thumb?.href;
     if (!pos || !src) continue;
+    // MapComplete's uploads are close-ups of the object someone mapped (a defibrillator, a
+    // bench), not a view of the street: not the photo of another place nearby
+    if (/^https:\/\/panoramax\.mapcomplete\.org\//.test(src)) continue;
     const d = distanceM(pos, target);
     if (d > maxDistanceM || d < 3) continue;
     const azimuth = f.properties?.["view:azimuth"];
@@ -270,8 +275,10 @@ export function selectPanoramax(
       const diff = Math.abs(((bearing(pos, target) - azimuth + 540) % 360) - 180);
       if (diff > 45) continue;
     }
+    const thumb = f.assets?.thumb?.href;
     const photo: RawPhoto = {
       src,
+      ...(thumb && thumb !== src ? { smallSrc: thumb } : {}),
       kind: "street",
       source: "Panoramax",
       sourceUrl: f.id ? `https://api.panoramax.xyz/#focus=pic&pic=${f.id}` : "https://panoramax.fr",

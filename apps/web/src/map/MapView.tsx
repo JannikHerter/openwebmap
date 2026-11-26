@@ -5,8 +5,9 @@ import "maplibre-gl/dist/maplibre-gl.css";
 // where it is (its own URL detection breaks with bundling).
 import workerUrl from "maplibre-gl/dist/maplibre-gl-worker.mjs?url";
 import { createContext, type ReactNode, useContext, useEffect, useRef, useState } from "react";
-import { REGION_BOUNDS } from "../config.ts";
+import { CAMERA_BOUNDS, PHONE_CAMERA_BOUNDS } from "../config.ts";
 import { t } from "../lib/i18n.ts";
+import { isMobile } from "../ui/layout.ts";
 import { trackBuildingParts } from "./buildings3d.ts";
 import { loadContours } from "./contours.ts";
 import { readMapLayers, useMapLayers } from "./layers.ts";
@@ -20,6 +21,9 @@ import {
   carryOverOverlays,
   type StyleOptions,
 } from "./style.ts";
+
+/** Where the camera may go (see CAMERA_BOUNDS): wider on phones, for the bottom sheet. */
+const cameraBounds = () => (isMobile() ? PHONE_CAMERA_BOUNDS : CAMERA_BOUNDS);
 
 /** Tilted = 3D: extruded buildings are only drawn when the map is pitched. */
 export const TILT_3D = 10;
@@ -158,7 +162,7 @@ function MapStyle({ map }: { map: MapLibreMap }) {
   useEffect(() => {
     // the globe shows the whole world (world overview tiles below zoom 6), so the region's
     // camera bounds don't apply; zoomed out further than 1 it is a dot on white
-    map.setMaxBounds(layers.globe ? null : REGION_BOUNDS);
+    map.setMaxBounds(layers.globe ? null : cameraBounds());
     map.setMinZoom(layers.globe ? 1 : null);
     const apply = () => map.setProjection({ type: layers.globe ? "globe" : "mercator" });
     apply();
@@ -293,8 +297,9 @@ export function MapView({ children }: { children?: ReactNode }) {
         maxPitch: 70,
         dragRotate: true,
         // We only have tiles for this region: don't let the view leave it (zooming out beyond
-        // it showed an empty, half-loaded world).
-        maxBounds: REGION_BOUNDS,
+        // it showed an empty, half-loaded world). The globe shows the world: no bounds, so a
+        // link's "#map=2/…" keeps its zoom.
+        ...(readMapLayers().globe ? { minZoom: 1 } : { maxBounds: cameraBounds() }),
       });
     } catch {
       // no WebGL (disabled, blocked or a broken driver): search and directions still work

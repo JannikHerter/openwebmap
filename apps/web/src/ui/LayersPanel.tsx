@@ -228,7 +228,8 @@ export function ImageryCredit() {
           if (!res.ok) throw new Error(String(res.status));
           const body = (await res.json()) as ImagerySourcesResponse;
           if (zoom < body.minZoom) setText(t("imageryZoomIn"));
-          else if (!body.sources.length) setText(undefined);
+          // not every state publishes its aerial photos openly (docs/data-sources/imagery.md)
+          else if (!body.sources.length) setText(t("imageryNoneHere"));
           else
             setText(`${t("imageryCredit")}: ${body.sources.map((s) => s.attribution).join(" · ")}`);
         } catch (err) {

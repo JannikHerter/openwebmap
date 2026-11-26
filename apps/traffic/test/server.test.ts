@@ -1,5 +1,9 @@
 import type { FlowSegment } from "@openwebmap/shared";
-import { type PackedFlowShapes, unpackFlowShapes } from "@openwebmap/shared/polyline";
+import {
+  encodePolyline,
+  type PackedFlowShapes,
+  unpackFlowShapes,
+} from "@openwebmap/shared/polyline";
 import { describe, expect, it } from "vitest";
 import { createApp, effectiveZoom } from "../src/server.ts";
 import { emptySnapshot, type TrafficSource } from "../src/sources/types.ts";
@@ -208,5 +212,96 @@ describe("bad input", () => {
     for (const path of ["/v1/events", "/v1/flow/shapes", "/v1/flow/speeds"])
       for (const bbox of ["abc", "1,2,3", "7,51,6,50"])
         expect((await app.request(`${path}?bbox=${bbox}`)).status).toBe(400);
+  });
+});
+
+describe("brief events for the map", () => {
+  const state = new TrafficState();
+  state.register({
+    info: { id: "ndw-closures", pollIntervalS: 60 },
+    poll: async () => emptySnapshot(),
+  } as unknown as TrafficSource);
+  const line: Array<[number, number]> = Array.from({ length: 50 }, (_, i) => [5 + i * 0.0001, 52]);
+  state.update(
+    "ndw-closures",
+    {
+      ...emptySnapshot(),
+      events: [
+        {
+          id: "ndw:a/1",
+          source: "ndw-closures",
+          kind: "closure",
+          title: "Afsluiting",
+          description: ["Gemeente Utrecht", "Long text ".repeat(50)],
+          active: true,
+          blocking: true,
+          measure: "roadClosed",
+          geometry: { type: "LineString", coordinates: line },
+          updatedAt: "2026-11-25T08:00:00.000Z",
+        },
+      ],
+    },
+    Date.now(),
+  );
+  const app = createApp({
+    state,
+    live: { status: { enabled: false, edgesWithTraffic: 0, closedEdges: 0 } } as never,
+    matcher: { stats: {} } as never,
+  });
+
+  it("sends what the map draws, without texts, with thinned lines", async () => {
+    const res = await app.request("/v1/events?bbox=4.9,51.9,5.1,52.1&zoom=10&brief=1");
+    const body = (await res.json()) as {
+      features: Array<{
+        properties: Record<string, unknown>;
+        geometry: { coordinates: unknown[] };
+      }>;
+    };
+    const f = body.features[0];
+    expect(f?.properties).toEqual({
+      id: "ndw:a/1",
+      source: "ndw-closures",
+      kind: "closure",
+      active: true,
+      blocking: true,
+      measure: "roadClosed",
+    });
+    expect(f?.geometry.coordinates.length).toBeLessThan(15); // of 50, ~340 m at 40 m
+  });
+
+  it("answers the events near a route, in full", async () => {
+    const near = encodePolyline(
+      [
+        [5.0, 51.999],
+        [5.01, 51.999],
+      ],
+      5,
+    );
+    const far = encodePolyline(
+      [
+        [5.0, 52.05],
+        [5.01, 52.05],
+      ],
+      5,
+    );
+    const hit = (await (await app.request(`/v1/events/along?line=${near}&within=200`)).json()) as {
+      features: Array<{ properties: { description: string[] } }>;
+    };
+    expect(hit.features).toHaveLength(1);
+    expect(hit.features[0]?.properties.description[0]).toBe("Gemeente Utrecht");
+    const miss = (await (await app.request(`/v1/events/along?line=${far}`)).json()) as {
+      features: unknown[];
+    };
+    expect(miss.features).toHaveLength(0);
+    expect((await app.request("/v1/events/along?line=")).status).toBe(400);
+  });
+
+  it("answers one event in full by id, 404 when it is gone", async () => {
+    const res = await app.request(`/v1/events/${encodeURIComponent("ndw:a/1")}`);
+    expect(res.status).toBe(200);
+    const f = (await res.json()) as { properties: { title: string; description: string[] } };
+    expect(f.properties.title).toBe("Afsluiting");
+    expect(f.properties.description[0]).toBe("Gemeente Utrecht");
+    expect((await app.request("/v1/events/nope")).status).toBe(404);
   });
 });

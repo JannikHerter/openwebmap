@@ -1,11 +1,13 @@
 import { type BBox, parseBBox, type SourcesResponse } from "@openwebmap/shared";
 import { clientKey, RateLimiter } from "@openwebmap/shared/limits";
-import { packFlowShapes } from "@openwebmap/shared/polyline";
+import { decodePolyline, packFlowShapes } from "@openwebmap/shared/polyline";
 import { Hono } from "hono";
 import { compress } from "hono/compress";
 import { etag } from "hono/etag";
+import { LineIndex } from "./along.ts";
 import type { LiveTrafficWriter } from "./live-traffic.ts";
 import type { Matcher } from "./matcher.ts";
+import { haversineM } from "./polyline.ts";
 import { flowPrecision, type TrafficState } from "./state.ts";
 
 /**
@@ -26,6 +28,10 @@ export function effectiveZoom(requested: number, bbox: BBox | undefined): number
   const cap = width * height > 2 ? 9 : Number.POSITIVE_INFINITY;
   return Math.min(zoom, Math.log2(360 / span) + 4, cap);
 }
+
+/** Drop line vertices closer than ~1 screen pixel at this zoom (metres). */
+const simplifyFor = (zoom: number) =>
+  zoom < 9 ? 300 : zoom < 10 ? 150 : zoom < 12 ? 40 : zoom < 14 ? 10 : 0;
 
 /** A trip planned ahead asks for its own area; Köln → München is about 20 square degrees. */
 const MAX_PLANNED_AREA = 30;
@@ -56,6 +62,7 @@ export function createApp(deps: {
    * always, events often), browsers and a CDN revalidate for a few bytes.
    */
   app.use("/v1/events", etag({ weak: true }));
+  app.use("/v1/events/*", etag({ weak: true }));
   app.use("/v1/flow/*", etag({ weak: true }));
 
   app.get("/health", (c) => c.json({ ok: true }));
@@ -93,9 +100,58 @@ export function createApp(deps: {
     // instead of ~4,000 events incl. every roadworks site).
     const zoom = effectiveZoom(Number(c.req.query("zoom") ?? 14), bbox);
     const zoomedOut = Number.isFinite(zoom) && zoom < 9;
+    // `brief=1`: what the map draws, without texts and with lines thinned for the zoom (the
+    // map's layer; the popup asks /v1/events/:id). A view over the Netherlands at zoom 9 is
+    // 0.8 MB gzipped in full, mostly description texts.
+    const brief = c.req.query("brief") === "1";
     return c.json(
-      state.events(bbox, { activeOnly, routingRelevantOnly: zoomedOut, pointsOnly: zoomedOut }),
+      state.events(bbox, {
+        activeOnly,
+        routingRelevantOnly: zoomedOut,
+        pointsOnly: zoomedOut,
+        ...(brief ? { brief, simplifyM: simplifyFor(zoom) } : {}),
+      }),
     );
+  });
+
+  /**
+   * Events near a route: `line` is an encoded polyline (precision 5, up to ~1,500 km;
+   * simplify it first), `within` metres (≤ 500). `active=1` and `at=<ISO time>` as above.
+   */
+  app.get("/v1/events/along", (c) => {
+    const encoded = c.req.query("line") ?? "";
+    if (!encoded || encoded.length > 20_000)
+      return c.json({ error: "line required (≤ 20,000 chars)" }, 400);
+    const line = decodePolyline(encoded, 5);
+    if (
+      line.length < 2 ||
+      line.length > 5000 ||
+      line.some(
+        ([x, y]) =>
+          !Number.isFinite(x) || !Number.isFinite(y) || Math.abs(x) > 180 || Math.abs(y) > 90,
+      )
+    )
+      return c.json({ error: "bad line" }, 400);
+    let lengthM = 0;
+    for (let i = 1; i < line.length; i++)
+      lengthM += haversineM(line[i - 1] as [number, number], line[i] as [number, number]);
+    if (lengthM > 1_500_000) return c.json({ error: "line too long" }, 400);
+    const within = Math.max(20, Math.min(500, Number(c.req.query("within") ?? 100) || 100));
+    const at = Date.parse(c.req.query("at") ?? "");
+    c.header("cache-control", "public, max-age=60");
+    return c.json(
+      state.eventsAlong(new LineIndex(line, within), {
+        activeOnly: c.req.query("active") === "1",
+        ...(Number.isFinite(at) ? { plannedAt: at } : {}),
+      }),
+    );
+  });
+
+  app.get("/v1/events/:id", (c) => {
+    const event = state.event(c.req.param("id"));
+    if (!event) return c.json({ error: "no such event (it may have ended)" }, 404);
+    c.header("cache-control", "public, max-age=60");
+    return c.json(event);
   });
 
   /** What to send for a view: fewer road classes and thinner lines when zoomed out. */
@@ -103,9 +159,7 @@ export function createApp(deps: {
     const bbox = parseBBox(c.req.query("bbox"));
     const zoom = effectiveZoom(Number(c.req.query("zoom") ?? 14), bbox);
     const maxRoadClassRank = zoom < 9 ? 0 : zoom < 10 ? 1 : zoom < 11 ? 2 : zoom < 12 ? 4 : 99;
-    // drop vertices closer than ~1 screen pixel at this zoom
-    const simplifyM = zoom < 9 ? 300 : zoom < 10 ? 150 : zoom < 12 ? 40 : zoom < 14 ? 10 : 0;
-    return { bbox, zoom, opts: { maxRoadClassRank, simplifyM } };
+    return { bbox, zoom, opts: { maxRoadClassRank, simplifyM: simplifyFor(zoom) } };
   };
 
   // Shapes and speeds are separate: the shapes are most of the bytes and hardly change, so a

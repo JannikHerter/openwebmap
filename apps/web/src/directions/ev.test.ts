@@ -14,7 +14,7 @@ const charger = (id: string, lon: number, kw: number, dc = true): ChargeLocation
 });
 
 describe("pickCharger", () => {
-  it("takes the fast charger furthest along within reach, near the route", () => {
+  it("takes a high-power charger over a slower one further along, near the route", () => {
     const stop = pickCharger(
       [
         charger("slow", 7.6, 22, false),
@@ -28,7 +28,13 @@ describe("pickCharger", () => {
       30_000,
       70_000,
     );
-    expect(stop?.location.id).toBe("late");
+    expect(stop?.location.id).toBe("early");
+  });
+
+  it("among chargers of one class, the one furthest along; for the last stop, the middle", () => {
+    const options = [charger("a", 7.4, 150), charger("b", 7.6, 175), charger("c", 7.8, 150)];
+    expect(pickCharger(options, shape, cum, 30_000, 70_000)?.location.id).toBe("c");
+    expect(pickCharger(options, shape, cum, 30_000, 70_000, "middle")?.location.id).toBe("b");
   });
 });
 
@@ -55,15 +61,24 @@ describe("pickCharger: plugs and occupancy", () => {
 });
 
 describe("chargingMinutes", () => {
-  it("estimates each stop from the energy used since the last one", () => {
+  it("charges what the next leg needs", () => {
     const loc = charger("a", 7, 150);
-    // 200 km at 0.2 kWh/km = 40 kWh at 127.5 kW ≈ 19 min; then 100 km at 50 kW ≈ 28 min
+    // 400 km with 200 km usable: empty at 200 km, the next 100 km need 20 kWh at 127.5 kW
+    // ≈ 9 min; empty again at 300 km, 100 km more at 50 kW (42.5 kW) ≈ 28 min
     expect(
-      chargingMinutes([
-        { location: loc, alongM: 200_000, powerKw: 150 },
-        { location: loc, alongM: 300_000, powerKw: 50 },
-      ]),
-    ).toEqual([19, 28]);
+      chargingMinutes(
+        [
+          { location: loc, alongM: 200_000, powerKw: 150 },
+          { location: loc, alongM: 300_000, powerKw: 50 },
+        ],
+        400_000,
+        200_000,
+      ),
+    ).toEqual([9, 28]);
+    // the last stop 8 km short: a short top-up, not a full charge
+    expect(
+      chargingMinutes([{ location: loc, alongM: 195_000, powerKw: 150 }], 208_000, 200_000),
+    ).toEqual([5]);
   });
 });
 

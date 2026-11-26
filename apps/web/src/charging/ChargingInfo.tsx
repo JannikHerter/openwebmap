@@ -32,9 +32,9 @@ export function ChargingInfo({ place }: { place: Place }) {
     setLoc(undefined);
     const controller = new AbortController();
     const load = () =>
-      fetchCharging(boxAround(place.lngLat, 150), controller.signal)
+      fetchCharging(boxAround(place.lngLat, 250), controller.signal)
         .then((res) => {
-          const found = nearestLocation(res.locations, place.lngLat);
+          const found = nearestLocation(res.locations, place.lngLat, 60, place.name);
           setLoc(found);
           setFetched(found ? res.fetched[found.source] : undefined);
         })
@@ -45,7 +45,7 @@ export function ChargingInfo({ place }: { place: Place }) {
       clearInterval(timer);
       controller.abort();
     };
-  }, [place.lngLat]);
+  }, [place.lngLat, place.name]);
 
   if (!loc) return null;
   // the German register has plugs and power, no live state

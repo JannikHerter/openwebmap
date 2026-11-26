@@ -255,7 +255,24 @@ export function mergeResults(
     seen.add(looks);
     out.push(p);
   }
-  return out.slice(0, limit);
+  return addressFirst(out, query, near).slice(0, limit);
+}
+
+/**
+ * "Alexanderplatz 1", "Damrak 1, Amsterdam": someone typing a house number wants that
+ * address, not the station or canal of the street's name that Photon ranks first. Results at
+ * exactly that address come first (the address itself before shops in it), near before far.
+ */
+function addressFirst(places: Place[], query: string, near: (p: Place) => boolean): Place[] {
+  const m = /^(.*\D)\s+(\d+\s?[a-z]?)\s*(?:,.*)?$/i.exec(query.trim());
+  if (!m?.[1] || !m[2]) return places;
+  const target = normalize(`${m[1].trim()} ${m[2].replace(/\s+/g, "")}`);
+  const at = (p: Place) =>
+    normalize(p.name) === target || normalize((p.address ?? "").split(",")[0] ?? "") === target;
+  const rank = (p: Place) =>
+    (p.category === "place=house" || normalize(p.name) === target ? 0 : 1) + (near(p) ? 0 : 2);
+  const hits = places.filter(at).sort((a, b) => rank(a) - rank(b));
+  return hits.length ? [...hits, ...places.filter((p) => !at(p))] : places;
 }
 
 async function photonSearch(params: URLSearchParams, signal?: AbortSignal): Promise<Place[]> {

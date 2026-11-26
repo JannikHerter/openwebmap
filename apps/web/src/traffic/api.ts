@@ -4,7 +4,12 @@ import type {
   FlowSpeedsResponse,
   SourcesResponse,
 } from "@openwebmap/shared";
-import { type PackedFlowShapes, unpackFlowShapes } from "@openwebmap/shared/polyline";
+import {
+  encodePolyline,
+  type PackedFlowShapes,
+  simplifyLine,
+  unpackFlowShapes,
+} from "@openwebmap/shared/polyline";
 import { withTimeout } from "../lib/http.ts";
 
 const BASE = "/api/traffic/v1";
@@ -46,10 +51,13 @@ export async function fetchEvents(
   zoom?: number,
   /** Roadworks and closures scheduled for this time (epoch ms) instead of the current view. */
   at?: number,
+  /** Only what the map draws (no texts, thinned lines): see `fetchEvent` for the rest. */
+  brief = false,
 ): Promise<EventsResponse> {
   const params = new URLSearchParams();
   if (bbox) params.set("bbox", bbox.map((n) => n.toFixed(4)).join(","));
   if (zoom !== undefined) params.set("zoom", String(Math.floor(zoom)));
+  if (brief) params.set("brief", "1");
   // to the minute, so that trips planned for the same time share the HTTP cache
   if (at !== undefined) params.set("at", new Date(Math.floor(at / 60_000) * 60_000).toISOString());
   const query = params.size ? `?${params}` : "";
@@ -58,43 +66,50 @@ export async function fetchEvents(
   return (await res.json()) as EventsResponse;
 }
 
-/** The service answers `at=` for at most 30 square degrees; sections stay well below. */
-const SECTION_AREA = 16;
-
-/**
- * Boxes along a route, each small enough for a planned-events lookup: a trip across the
- * region (Groningen → Passau) is one box of 50 square degrees, its sections a few each.
- */
-export function sectionBoxes(
-  shape: Array<[number, number]>,
-  pad = 0.01,
-): Array<[number, number, number, number]> {
-  const boxes: Array<[number, number, number, number]> = [];
-  let box: [number, number, number, number] | undefined;
-  for (const [x, y] of shape) {
-    const next: [number, number, number, number] = box
-      ? [Math.min(box[0], x), Math.min(box[1], y), Math.max(box[2], x), Math.max(box[3], y)]
-      : [x, y, x, y];
-    if (box && (next[2] - next[0] + 2 * pad) * (next[3] - next[1] + 2 * pad) > SECTION_AREA) {
-      boxes.push(box);
-      box = [x, y, x, y];
-    } else box = next;
-  }
-  if (box) boxes.push(box);
-  return boxes.map(([w, s, e, n]) => [w - pad, s - pad, e + pad, n + pad]);
+/** One event in full (title, texts, times), e.g. for the popup of a brief one. */
+export async function fetchEvent(
+  id: string,
+  signal?: AbortSignal,
+): Promise<EventsResponse["features"][number]> {
+  const res = await fetch(`${BASE}/events/${encodeURIComponent(id)}`, {
+    signal: withTimeout(signal),
+  });
+  if (!res.ok) throw new Error(`traffic event: HTTP ${res.status}`);
+  return (await res.json()) as EventsResponse["features"][number];
 }
 
+/** Up to this many points per request (the service takes 20,000 characters of polyline). */
+const ALONG_POINTS = 1500;
+
 /**
- * Roadworks and closures scheduled at `at` along a route, in sections (see sectionBoxes).
- * Throws if a section can't be looked up: an incomplete check must not read as "none".
+ * Traffic events near a route, in full (the service checks each event against the line):
+ * a 600 km trip needs a few kB of request, not the megabyte of its bounding box. The shape
+ * is simplified to 20 m and sent in pieces if it is long.
  */
-export async function fetchPlannedAlong(
+export async function fetchEventsAlong(
   shape: Array<[number, number]>,
-  at: number,
-  signal?: AbortSignal,
+  opts: { signal?: AbortSignal; activeOnly?: boolean; at?: number; withinM?: number } = {},
 ): Promise<EventsResponse> {
+  const line = simplifyLine(shape, 20);
+  const pieces: Array<Array<[number, number]>> = [];
+  for (let i = 0; i < line.length - 1; i += ALONG_POINTS - 1)
+    pieces.push(line.slice(i, i + ALONG_POINTS));
   const parts = await Promise.all(
-    sectionBoxes(shape).map((b) => fetchEvents(b, signal, undefined, at)),
+    pieces.map(async (piece) => {
+      const params = new URLSearchParams({
+        line: encodePolyline(piece, 5),
+        within: String(opts.withinM ?? 100),
+      });
+      if (opts.activeOnly) params.set("active", "1");
+      // to the minute, so that trips planned for the same time share the HTTP cache
+      if (opts.at !== undefined)
+        params.set("at", new Date(Math.floor(opts.at / 60_000) * 60_000).toISOString());
+      const res = await fetch(`${BASE}/events/along?${params}`, {
+        signal: withTimeout(opts.signal),
+      });
+      if (!res.ok) throw new Error(`traffic events along: HTTP ${res.status}`);
+      return (await res.json()) as EventsResponse;
+    }),
   );
   const seen = new Set<string>();
   const features = parts
@@ -105,7 +120,19 @@ export async function fetchPlannedAlong(
       seen.add(id);
       return true;
     });
-  return { ...(parts[0] ?? { type: "FeatureCollection" }), features } as EventsResponse;
+  return { type: "FeatureCollection", features };
+}
+
+/**
+ * Roadworks and closures scheduled at `at` along a route. Throws if a piece can't be looked
+ * up: an incomplete check must not read as "none".
+ */
+export function fetchPlannedAlong(
+  shape: Array<[number, number]>,
+  at: number,
+  signal?: AbortSignal,
+): Promise<EventsResponse> {
+  return fetchEventsAlong(shape, { at, ...(signal ? { signal } : {}) });
 }
 
 export async function fetchSources(): Promise<SourcesResponse> {

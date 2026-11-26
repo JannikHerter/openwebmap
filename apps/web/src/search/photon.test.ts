@@ -287,4 +287,25 @@ describe("station names", () => {
     expect(merged[0]?.id).toBe("N2");
     expect(merged.filter((p) => p.id === "N2")).toHaveLength(1);
   });
+
+  it("a house number means that address, not the station of the street's name", () => {
+    const berlin = { center: [13.41, 52.52] as [number, number], radiusKm: 10 };
+    const station = at("N1", "Alexanderplatz", [13.411, 52.521], {
+      category: "railway=station",
+      address: "Dircksenstraße 2, 10178 Berlin",
+      tags: { wikidata: "Q1" },
+    });
+    const house = at("N2", "Alexanderplatz 1", [13.413, 52.522], {
+      category: "place=house",
+      address: "Alexanderplatz 1, 10178 Berlin",
+    });
+    const shop = at("N3", "dm", [13.413, 52.522], {
+      category: "shop=chemist",
+      address: "Alexanderplatz 1, 10178 Berlin",
+    });
+    const ids = mergeResults([station, house, shop], [station], "Alexanderplatz 1", 8, berlin).map(
+      (p) => p.id,
+    );
+    expect(ids.slice(0, 3)).toEqual(["N2", "N3", "N1"]);
+  });
 });

@@ -97,3 +97,45 @@ export function unpackFlowShapes(packed: PackedFlowShapes): FlowShapesResponse {
   }
   return { type: "FeatureCollection", epoch: packed.epoch, features };
 }
+
+/**
+ * Douglas–Peucker: the fewest points that keep the line within `toleranceM` of the original
+ * (a 600 km motorway route of ~10,000 points becomes a few hundred). Iterative, so long
+ * routes don't overflow the stack.
+ */
+export function simplifyLine(coords: Position[], toleranceM: number): Position[] {
+  if (coords.length <= 2) return coords;
+  const lat0 = ((coords[0]?.[1] ?? 0) * Math.PI) / 180;
+  const kx = 111_320 * Math.cos(lat0);
+  const ky = 110_540;
+  const keep = new Uint8Array(coords.length);
+  keep[0] = 1;
+  keep[coords.length - 1] = 1;
+  const stack: Array<[number, number]> = [[0, coords.length - 1]];
+  while (stack.length) {
+    const [a, b] = stack.pop() as [number, number];
+    const A = coords[a] as Position;
+    const B = coords[b] as Position;
+    const dx = (B[0] - A[0]) * kx;
+    const dy = (B[1] - A[1]) * ky;
+    const len = dx * dx + dy * dy;
+    let worst = -1;
+    let worstD = toleranceM;
+    for (let i = a + 1; i < b; i++) {
+      const P = coords[i] as Position;
+      const px = (P[0] - A[0]) * kx;
+      const py = (P[1] - A[1]) * ky;
+      const t = len > 0 ? Math.max(0, Math.min(1, (px * dx + py * dy) / len)) : 0;
+      const d = Math.hypot(px - t * dx, py - t * dy);
+      if (d > worstD) {
+        worstD = d;
+        worst = i;
+      }
+    }
+    if (worst > 0) {
+      keep[worst] = 1;
+      stack.push([a, worst], [worst, b]);
+    }
+  }
+  return coords.filter((_, i) => keep[i]);
+}

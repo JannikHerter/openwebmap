@@ -356,7 +356,9 @@ export function costingOptions(mode: StreetMode, options: RouteOptions, live: bo
     const costing = costingFor(mode, o);
     const vehicle: Record<string, unknown> = {
       use_tolls: o.avoidTolls ? 0 : 0.5,
-      use_highways: o.avoidHighways ? 0 : 1,
+      // Valhalla's neutral default; 1 made it leave and rejoin motorways at exits
+      // (Berlin → Hamburg on the A24) to stay "on the motorway" by its cost model
+      use_highways: o.avoidHighways ? 0 : 0.5,
       use_ferry: ferry,
       // "current" = live traffic written by the traffic service into Valhalla
       speed_types: live

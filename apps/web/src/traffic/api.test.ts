@@ -1,27 +1,55 @@
-import { describe, expect, it } from "vitest";
-import { sectionBoxes } from "./api.ts";
+import { decodePolyline } from "@openwebmap/shared/polyline";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { fetchEventsAlong } from "./api.ts";
 
-describe("sectionBoxes", () => {
-  it("splits a long trip into boxes the planned-events API accepts", () => {
-    // Groningen → Passau, roughly
-    const shape: Array<[number, number]> = Array.from({ length: 200 }, (_, i) => [
-      6.57 + (13.43 - 6.57) * (i / 199),
-      53.22 + (48.57 - 53.22) * (i / 199),
+describe("fetchEventsAlong", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("sends a long route in pieces and merges the events once each", async () => {
+    // a zigzag across the region: thousands of points that simplification can't drop
+    const shape: Array<[number, number]> = Array.from({ length: 4000 }, (_, i) => [
+      6 + i * 0.002,
+      51 + (i % 2) * 0.01,
     ]);
-    const boxes = sectionBoxes(shape);
-    expect(boxes.length).toBeGreaterThan(1);
-    for (const [w, s, e, n] of boxes) expect((e - w) * (n - s)).toBeLessThan(30);
-    // together they cover the whole route
-    expect(Math.min(...boxes.map((b) => b[0]))).toBeLessThanOrEqual(6.57);
-    expect(Math.max(...boxes.map((b) => b[2]))).toBeGreaterThanOrEqual(13.43);
+    const urls: URL[] = [];
+    vi.stubGlobal("fetch", async (input: string) => {
+      const url = new URL(input, "http://x");
+      urls.push(url);
+      const body = {
+        type: "FeatureCollection",
+        features: [{ type: "Feature", id: "a", properties: { id: "a" }, geometry: null }],
+      };
+      return new Response(JSON.stringify(body));
+    });
+    const res = await fetchEventsAlong(shape, { activeOnly: true });
+    expect(urls.length).toBeGreaterThan(1);
+    for (const url of urls) {
+      expect(url.pathname).toBe("/api/traffic/v1/events/along");
+      expect(url.searchParams.get("active")).toBe("1");
+      expect((url.searchParams.get("line") ?? "").length).toBeLessThanOrEqual(20_000);
+    }
+    // the pieces join up: the last point of one is the first of the next
+    const first = decodePolyline(urls[0]?.searchParams.get("line") ?? "", 5);
+    const second = decodePolyline(urls[1]?.searchParams.get("line") ?? "", 5);
+    expect(second[0]).toEqual(first[first.length - 1]);
+    expect(res.features).toHaveLength(1);
   });
 
-  it("keeps a city trip in one box", () => {
-    expect(
-      sectionBoxes([
-        [6.9, 50.9],
-        [7.0, 50.95],
-      ]),
-    ).toHaveLength(1);
+  it("asks for a straight city trip in one request", async () => {
+    const urls: string[] = [];
+    vi.stubGlobal("fetch", async (input: string) => {
+      urls.push(input);
+      return new Response(JSON.stringify({ type: "FeatureCollection", features: [] }));
+    });
+    const line: Array<[number, number]> = Array.from({ length: 300 }, (_, i) => [
+      6.9 + i * 0.0003,
+      50.9,
+    ]);
+    await fetchEventsAlong(line, { at: Date.parse("2026-12-01T08:00:30Z") });
+    expect(urls).toHaveLength(1);
+    const url = new URL(urls[0] ?? "", "http://x");
+    // a straight line simplifies to its two ends
+    expect(decodePolyline(url.searchParams.get("line") ?? "", 5)).toHaveLength(2);
+    expect(url.searchParams.get("at")).toBe("2026-12-01T08:00:00.000Z");
   });
 });

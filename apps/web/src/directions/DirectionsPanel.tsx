@@ -37,6 +37,10 @@ import {
   type Vehicle,
 } from "./valhalla.ts";
 
+/** The quickest of a list of connections (seconds), if any. */
+const shortest = (list: Array<{ durationS: number }>) =>
+  list.length ? Math.min(...list.map((i) => i.durationS)) : undefined;
+
 const VEHICLES: Array<{ id: Vehicle; label: MessageKey }> = [
   { id: "car", label: "vehicleCar" },
   { id: "motorcycle", label: "vehicleMotorcycle" },
@@ -337,8 +341,8 @@ function useModeDurations(
         controller.signal,
       )
         .then((plan) => {
-          const first = plan.itineraries[0];
-          setTimes((prev) => ({ ...prev, transit: first ? first.durationS : null }));
+          const quickest = shortest(plan.itineraries);
+          setTimes((prev) => ({ ...prev, transit: quickest ?? null }));
         })
         .catch((err: unknown) => {
           if ((err as Error).name !== "AbortError")
@@ -453,7 +457,8 @@ export function DirectionsPanel() {
     options,
     transitTime,
     mode,
-    mode === "transit" ? itineraries[0]?.durationS : routes[0]?.timeS,
+    // the quickest connection listed, not the next one (it may wait or go round)
+    mode === "transit" ? shortest(itineraries) : routes[0]?.timeS,
   );
   // along a GPX track the other modes' times would be for the direct route
   const failed = routeStatus === "error" || routeStatus === "no-route" || routeStatus === "too-far";

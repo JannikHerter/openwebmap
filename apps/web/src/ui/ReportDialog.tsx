@@ -95,6 +95,11 @@ export function ReportDialog() {
             />
           </label>
           <p className="dialog-note">{t("reportHint")}</p>
+          {text.trim().length > 0 && text.trim().length < 10 ? (
+            <p className="muted small" aria-live="polite">
+              {t("reportTooShort")}
+            </p>
+          ) : null}
           {status.kind === "error" ? <p className="status error">{status.message}</p> : null}
           <div className="report-actions">
             <button type="button" className="link-button" onClick={close}>

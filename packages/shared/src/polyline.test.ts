@@ -1,6 +1,12 @@
 import { describe, expect, it } from "vitest";
 import type { FlowShapesResponse } from "./index.ts";
-import { decodePolyline, encodePolyline, packFlowShapes, unpackFlowShapes } from "./polyline.ts";
+import {
+  decodePolyline,
+  encodePolyline,
+  packFlowShapes,
+  simplifyLine,
+  unpackFlowShapes,
+} from "./polyline.ts";
 
 describe("polylines", () => {
   it("round-trips coordinates at the given precision", () => {
@@ -51,5 +57,19 @@ describe("polylines", () => {
       [7, 1],
     ]);
     expect(unpackFlowShapes(JSON.parse(JSON.stringify(packed)))).toEqual(shapes);
+  });
+});
+
+describe("simplifyLine", () => {
+  it("drops points on a straight line and keeps corners", () => {
+    const line: Array<[number, number]> = [
+      ...Array.from({ length: 50 }, (_, i) => [6 + i * 0.001, 51] as [number, number]),
+      ...Array.from({ length: 50 }, (_, i) => [6.049, 51 + (i + 1) * 0.001] as [number, number]),
+    ];
+    expect(simplifyLine(line, 5)).toEqual([
+      [6, 51],
+      [6.049, 51],
+      [6.049, 51.05],
+    ]);
   });
 });

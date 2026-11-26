@@ -4,6 +4,7 @@ import {
   availability,
   fetchCharging,
   freshStatus,
+  namesOperator,
   nearestLocation,
   placeFromLocation,
 } from "../charging/charging.ts";
@@ -129,7 +130,7 @@ function useChargingAvailability(places: Array<Place & { def: CategoryDef }>) {
       .then((res) => {
         const map = new Map<string, { free: number; total: number }>();
         for (const p of chargers) {
-          const loc = nearestLocation(res.locations, p.lngLat);
+          const loc = nearestLocation(res.locations, p.lngLat, 60, p.name);
           // a status not reported for a day isn't shown as live (the card says how old it is)
           const a = loc && freshStatus(loc) ? availability(loc) : undefined;
           if (a) map.set(p.id, a);
@@ -311,7 +312,14 @@ export function CategoryPanel() {
             const at: LngLat = [loc.lngLat[0], loc.lngLat[1]];
             const distance = distanceM(center, at);
             if (distance > RADIUS_KM * 1000) continue;
-            if (known.some((p) => distanceM(p.lngLat, at) < 40)) continue;
+            // the same site as an OSM one: close, or a bit further with the operator's name
+            if (
+              known.some((p) => {
+                const d = distanceM(p.lngLat, at);
+                return d < 40 || (d < 200 && namesOperator(p.name, loc));
+              })
+            )
+              continue;
             list.push({ ...placeFromLocation(loc, t("charging")), def: chargingDef, distance });
           }
         }

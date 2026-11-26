@@ -177,12 +177,15 @@ async function loadMedia(q: MediaQuery, deps: MediaDeps): Promise<PlaceMediaResp
   const photos: PlacePhoto[] = raw
     .filter((p) => allowedSource(p.src))
     .map((p) => {
-      const { src, ...rest } = p;
+      const { src, smallSrc, ...rest } = p;
       const photo: PlacePhoto = { ...rest, url: proxyUrl(deps.publicPrefix, deps.secret, src) };
       // Commons thumbnails name their width: a phone-sized one for the card (about a third of
       // the bytes). Only Wikimedia's standard widths exist (480 px answers 400; 500 px is one).
-      const small = src.includes("/960px-") ? src.replace("/960px-", "/500px-") : undefined;
-      if (small) photo.smallUrl = proxyUrl(deps.publicPrefix, deps.secret, small);
+      // Panoramax has a thumbnail of its own (the full picture is 2048 px, ~0.5 MB).
+      const small =
+        smallSrc ?? (src.includes("/960px-") ? src.replace("/960px-", "/500px-") : undefined);
+      if (small && allowedSource(small))
+        photo.smallUrl = proxyUrl(deps.publicPrefix, deps.secret, small);
       return photo;
     });
 

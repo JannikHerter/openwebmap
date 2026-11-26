@@ -11,6 +11,7 @@ import {
   ChargersUnavailableError,
   type ChargingStop,
   chargingMinutes,
+  EV_USABLE,
   planChargingStops,
 } from "./ev.ts";
 import { energyEstimate } from "./fuel.ts";
@@ -146,7 +147,7 @@ export function EvStops({ route, rangeKm }: { route: Route; rangeKm: number }) {
       <p className="status error ev-note">{t(unavailable ? "evUnavailable" : "evNoCharger")}</p>
     );
   if (!stops.length) return <p className="muted ev-note">{t("evCovered")}</p>;
-  const minutes = chargingMinutes(stops);
+  const minutes = chargingMinutes(stops, route.lengthM, rangeKm * 1000 * EV_USABLE);
   const totalMin = minutes.reduce((a, b) => a + b, 0);
 
   const add = () => {

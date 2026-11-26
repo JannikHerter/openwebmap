@@ -432,7 +432,8 @@ test("a car trip planned ahead uses that time and lists the roadworks scheduled 
       isPlannedCar(JSON.parse(r.request().postData() ?? "{}")) &&
       JSON.parse(r.request().postData() ?? "{}").alternates === 2,
   );
-  await page.route("**/api/traffic/v1/events?*", async (route) => {
+  // the schedule along the route (`/events/along?line=…&at=…`)
+  await page.route("**/api/traffic/v1/events/along?*", async (route) => {
     if (!new URL(route.request().url()).searchParams.has("at")) return route.continue();
     // a site on the route itself: the first point of the shape Valhalla returned
     const data = (await (await firstRoute).json()) as { trip: { legs: Array<{ shape: string }> } };
@@ -692,8 +693,10 @@ test("live location: the link shows the sharer's position, then the end", async 
     await viewer.goto(link.replace(/^https?:\/\/[^/]+/, ""));
     await expect(viewer.locator(".live-banner")).toContainText("updated", { timeout: 20_000 });
     await expect(viewer.locator(".live-marker")).toBeVisible();
-    // the key never stays in the address bar
+    // the key never stays in the address bar, nor does the sharer's position (map hash)
     expect(viewer.url()).not.toContain("k=");
+    await viewer.waitForTimeout(1000);
+    expect(viewer.url()).not.toContain("map=");
     // no traffic requests around the sharer while watching (they'd tell the server where)
     expect(
       await viewer.evaluate(() =>

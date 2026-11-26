@@ -1,8 +1,8 @@
 import type { TrafficEvent } from "@openwebmap/shared";
 import { useEffect, useState } from "react";
 import type { Route } from "../directions/valhalla.ts";
-import { bboxOf, bearingDeg, type LngLat, snapToLine } from "../lib/geo.ts";
-import { fetchEvents, fetchPlannedAlong } from "./api.ts";
+import { bearingDeg, type LngLat, snapToLine } from "../lib/geo.ts";
+import { fetchEventsAlong, fetchPlannedAlong } from "./api.ts";
 
 const MAX_DISTANCE_M = 40;
 
@@ -55,18 +55,26 @@ export function useRouteIncidents(route: Route | undefined): RouteIncidents {
     setResult(NONE);
     if (!route) return;
     const controller = new AbortController();
-    const shapes = route.baselineShape ? [route.shape, route.baselineShape] : [route.shape];
-    const boxes = shapes.map(bboxOf);
-    const w = Math.min(...boxes.map((b) => b[0]));
-    const s = Math.min(...boxes.map((b) => b[1]));
-    const e = Math.max(...boxes.map((b) => b[2]));
-    const n = Math.max(...boxes.map((b) => b[3]));
     const at = route.departAt;
-    // a trip planned ahead: its schedule along the route, in sections (long trips are large)
+    const { signal } = controller;
+    // only events near the route (and near the route it would be without live traffic, for
+    // the closures avoided), not the whole area around it
     const request =
       at !== undefined
-        ? fetchPlannedAlong(route.shape, at, controller.signal)
-        : fetchEvents([w - 0.01, s - 0.01, e + 0.01, n + 0.01], controller.signal);
+        ? fetchPlannedAlong(route.shape, at, signal)
+        : Promise.all(
+            [route.shape, ...(route.baselineShape ? [route.baselineShape] : [])].map((shape) =>
+              fetchEventsAlong(shape, { signal, activeOnly: true }),
+            ),
+          ).then((parts) => {
+            const seen = new Set<string>();
+            return {
+              type: "FeatureCollection" as const,
+              features: parts
+                .flatMap((p) => p.features)
+                .filter((f) => !seen.has(String(f.id)) && !!seen.add(String(f.id))),
+            };
+          });
     request
       .then((data) => {
         if (at !== undefined) {

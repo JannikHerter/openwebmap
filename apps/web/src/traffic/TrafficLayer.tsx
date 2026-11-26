@@ -11,7 +11,7 @@ import { formatAgo, formatDateTime } from "../lib/format.ts";
 import { t } from "../lib/i18n.ts";
 import { useMap } from "../map/MapView.tsx";
 import { LABELS_START_LAYER } from "../map/style.ts";
-import { fetchEvents, fetchFlowShapes, fetchFlowSpeeds } from "./api.ts";
+import { fetchEvent, fetchEvents, fetchFlowShapes, fetchFlowSpeeds } from "./api.ts";
 import { joinFlow, needsNewShapes } from "./flow.ts";
 import { snapToGrid } from "./grid.ts";
 import { iconForKind, installTrafficIcons } from "./icons.ts";
@@ -357,7 +357,9 @@ export function TrafficLayer({ visible }: { visible: boolean }) {
         const [cachedShapes, speeds, events] = await Promise.all([
           withFlow ? (keep?.shapes ?? fetchFlowShapes(bbox, atZoom, signal)) : undefined,
           withFlow ? fetchFlowSpeeds(bbox, atZoom, signal) : undefined,
-          atZoom < EVENTS_MIN_ZOOM ? Promise.resolve(empty) : fetchEvents(bbox, signal, atZoom),
+          atZoom < EVENTS_MIN_ZOOM
+            ? Promise.resolve(empty)
+            : fetchEvents(bbox, signal, atZoom, undefined, true),
         ]);
         let shapes = cachedShapes;
         let shapesAt = keep?.shapesAt ?? now;
@@ -401,13 +403,31 @@ export function TrafficLayer({ visible }: { visible: boolean }) {
     refreshRef.current = () => void refresh(true);
 
     const popup = new maplibregl.Popup({ closeButton: true, maxWidth: "320px" });
+    // the layer has brief events (no texts): the popup loads the one clicked
+    let popupRequest: AbortController | undefined;
     const onEventClick = (e: MapLayerMouseEvent) => {
       const f = e.features?.[0];
-      if (!f) return;
+      const id = f?.properties?.id;
+      if (!f || typeof id !== "string") return;
+      popupRequest?.abort();
+      const request = new AbortController();
+      popupRequest = request;
       popup
         .setLngLat((f.geometry as GeoJSON.Point).coordinates as [number, number])
-        .setDOMContent(eventPopup(f.properties as never))
+        .setDOMContent(el("div", "traffic-popup muted", t("loading")))
         .addTo(map);
+      fetchEvent(id, request.signal)
+        .then((full) => {
+          if (request.signal.aborted) return;
+          const p = full.properties;
+          popup.setDOMContent(
+            eventPopup({ ...p, description: JSON.stringify(p.description ?? []) }),
+          );
+        })
+        .catch((err: unknown) => {
+          if ((err as Error).name === "AbortError" || request.signal.aborted) return;
+          popup.setDOMContent(el("div", "traffic-popup muted", t("trafficEventGone")));
+        });
     };
     const onFlowClick = (e: MapLayerMouseEvent) => {
       const f = e.features?.[0];
@@ -440,6 +460,7 @@ export function TrafficLayer({ visible }: { visible: boolean }) {
         map.off("mouseenter", layer, pointer);
         map.off("mouseleave", layer, unpointer);
       }
+      popupRequest?.abort();
       popup.remove();
       removeIcons();
     };

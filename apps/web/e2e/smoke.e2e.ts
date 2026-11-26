@@ -67,6 +67,27 @@ test("a failing search does not cover the category chips", async ({ page }) => {
   await expect(page.getByRole("heading", { name: "Nearby", exact: true })).toBeVisible();
 });
 
+test("mobile: a long route fits above the bottom sheet (Flensburg → Konstanz)", async ({
+  page,
+  isMobile,
+}) => {
+  test.skip(!isMobile, "mobile layout only");
+  await page.goto("/?dir=9.4370,54.7836;9.1750,47.6600&names=Flensburg|Konstanz&mode=auto");
+  await expect(page.locator(".route-option").first()).toBeVisible({ timeout: 60_000 });
+  const ends = () =>
+    page.evaluate(() => {
+      const map = (window as unknown as { __owmMap?: { project: (c: number[]) => { y: number } } })
+        .__owmMap;
+      const top = document.querySelector(".panel")?.getBoundingClientRect().top ?? 0;
+      if (!map) return null;
+      return [map.project([9.437, 54.7836]).y, map.project([9.175, 47.66]).y].every(
+        (y) => y > 0 && y < top,
+      );
+    });
+  test.skip((await ends()) === null, "needs the dev build (window.__owmMap)");
+  await expect.poll(ends, { timeout: 10_000 }).toBe(true);
+});
+
 test("mobile: route and traffic toggle stay above the bottom sheet", async ({ page, isMobile }) => {
   test.skip(!isMobile, "mobile layout only");
   await page.goto("/?dir=9.9858,53.4600;10.0517,53.4012&names=Harburg|Seevetal&mode=auto");

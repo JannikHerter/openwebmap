@@ -35,12 +35,14 @@ export function formatDistance(meters: number): string {
 
 export function formatDuration(seconds: number): string {
   const minutes = Math.max(1, Math.round(seconds / 60));
-  if (minutes < 60) return `${minutes} min`;
+  // "23 min", "23 Min.", "23 min"
+  const min = t("minAbbr");
+  if (minutes < 60) return `${minutes} ${min}`;
   const h = Math.floor(minutes / 60);
   const m = minutes % 60;
-  // "2 h 23 min", "2 Std. 23 min", "2 u 23 min"
+  // "2 h 23 min", "2 Std. 23 Min.", "2 u 23 min"
   const unit = t("hourAbbr");
-  return m ? `${h} ${unit} ${m} min` : `${h} ${unit}`;
+  return m ? `${h} ${unit} ${m} ${min}` : `${h} ${unit}`;
 }
 
 export function formatTime(date: Date): string {

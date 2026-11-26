@@ -26,6 +26,13 @@ describe("charging helpers", () => {
     expect(nearestLocation([far], at)).toBeUndefined();
   });
 
+  it("matches further when the OSM name names the operator", () => {
+    const at: [number, number] = [4.9, 52.37];
+    const total = { ...loc("total", [4.902, 52.37]), operator: "TotalEnergies" }; // ~140 m
+    expect(nearestLocation([total], at, 60, "TotalEnergies Laadstation")?.id).toBe("total");
+    expect(nearestLocation([total], at, 60, "Shell Recharge")).toBeUndefined();
+  });
+
   it("sums availability only when live data is there", () => {
     expect(availability(loc("a", [0, 0], 1))).toEqual({ free: 1, total: 2 });
     expect(availability(loc("b", [0, 0]))).toBeUndefined();

@@ -45,8 +45,11 @@ traffic pipeline.
 - **Traffic overlay** fetches `/v1/flow/speeds` and `/v1/events` for the visible bbox every
   60 s. The road shapes (`/v1/flow/shapes`, most of the bytes) are fetched once per view and
   kept, as encoded polylines (`format=polyline`, a third of GeoJSON's gzipped size); speeds
-  refer to them by numeric id. Both carry body-hash ETags, so unchanged data is a
-  304.
+  refer to them by numeric id. Events come brief (`brief=1`: kind, flags, a line thinned
+  for the zoom, no texts); a popup loads the one clicked (`/v1/events/:id`). All carry
+  body-hash ETags, so unchanged data is a 304. "Traffic on this route" and the schedule of a
+  trip planned ahead ask `/v1/events/along?line=<polyline>` for the events near the route
+  only, not its bounding box.
 - **Navigation** (`src/nav`) snaps GPS fixes to the route, announces maneuvers with the Web
   Speech API (Valhalla provides the verbal instructions), reroutes after 3 off-route fixes,
   and keeps the screen awake with the Wake Lock API.
@@ -79,8 +82,8 @@ A small Node process, designed to run as a **single instance per routing graph**
 4. **Live traffic writer** (`src/live-traffic.ts`) merges the per-edge speeds of all sources
    (closures win, otherwise the slowest speed) and writes only changed slots into
    `traffic.tar` via `packages/valhalla-traffic`.
-5. **HTTP API** (`src/server.ts`, Hono): `/v1/events`, `/v1/flow/shapes`, `/v1/flow/speeds`, `/v1/sources`,
-   `/health`.
+5. **HTTP API** (`src/server.ts`, Hono): `/v1/events` (`brief=1`, `at=`), `/v1/events/along`,
+   `/v1/events/:id`, `/v1/flow/shapes`, `/v1/flow/speeds`, `/v1/sources`, `/health`.
 
 ### Routing: Valhalla
 

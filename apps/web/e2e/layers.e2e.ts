@@ -288,6 +288,38 @@ test("traffic flow lines are drawn from the compact road shapes (NDW, Amsterdam)
     .toBeGreaterThan(50);
 });
 
+test("a traffic event's popup loads its details (the map has brief events)", async ({ page }) => {
+  await page.goto("/#map=13/52.3730/4.8900");
+  await mapReady(page);
+  const found = await page
+    .waitForFunction(
+      () => {
+        const map = (window as unknown as { __owmMap: DevMap }).__owmMap as unknown as {
+          queryRenderedFeatures: (o: { layers: string[] }) => Array<{
+            geometry: { coordinates: [number, number] };
+            properties: Record<string, unknown>;
+          }>;
+          project: (c: [number, number]) => { x: number; y: number };
+        };
+        const f = map.queryRenderedFeatures({ layers: ["owm-events-icon"] })[0];
+        if (!f) return null;
+        const p = map.project(f.geometry.coordinates);
+        return { x: p.x, y: p.y, hasText: "description" in f.properties };
+      },
+      undefined,
+      { timeout: 20_000 },
+    )
+    .then((h) => h.jsonValue())
+    .catch(() => null);
+  test.skip(!found, "no traffic events in central Amsterdam right now");
+  if (!found) return;
+  expect(found.hasText).toBe(false);
+  const box = await page.locator(".maplibregl-canvas").boundingBox();
+  await page.mouse.click((box?.x ?? 0) + found.x, (box?.y ?? 0) + found.y);
+  await expect(page.locator(".traffic-popup strong")).toBeVisible({ timeout: 10_000 });
+  await expect(page.locator(".traffic-popup .source")).toContainText("NDW");
+});
+
 test("light/dark switch keeps satellite, terrain and traffic layers", async ({ page }) => {
   await page.goto("/#map=13/50.9413/6.9583");
   await mapReady(page);

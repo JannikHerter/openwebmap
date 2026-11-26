@@ -347,8 +347,8 @@ export function App() {
       >
         {t("skipToSearch")}
       </button>
-      {/* other views have their panel title as the page heading */}
-      {view === "home" ? <h1 className="visually-hidden">OpenWebMap</h1> : null}
+      {/* directions has its panel title as the page heading; elsewhere panels start at h2 */}
+      {view !== "directions" ? <h1 className="visually-hidden">OpenWebMap</h1> : null}
       <MapView>
         <TrafficLayer visible={trafficVisible && !unmotorised && !watchingLive} />
         <RouteLayer />

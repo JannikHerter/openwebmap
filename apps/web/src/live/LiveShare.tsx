@@ -188,6 +188,16 @@ export function LiveViewer() {
     return () => setViewing(false);
   }, [closed]);
 
+  // The map keeps its view in the URL ("#map=15/52.37/4.89"); while it follows the sharer
+  // that would be their position in this browser's history and in any link copied from here.
+  // Off while watching, back on after (MapLibre's own hash; remove() also clears it).
+  useEffect(() => {
+    if (!map || !opened || closed) return;
+    const hash = (map as unknown as { _hash?: { remove(): void; addTo(m: unknown): void } })._hash;
+    hash?.remove();
+    return () => hash?.addTo(map);
+  }, [map, closed]);
+
   useEffect(() => {
     if (!opened || closed) return;
     let cancelled = false;

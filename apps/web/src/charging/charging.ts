@@ -69,17 +69,36 @@ export function placeFromLocation(loc: ChargeLocation, fallbackName: string): Pl
   };
 }
 
-/** The feed location for an OSM charging station: the nearest one within `maxM`. */
+const simple = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, "");
+
+/** Whether an OSM name ("TotalEnergies Laadpunt") names this feed location's operator. */
+export function namesOperator(name: string | undefined, loc: ChargeLocation): boolean {
+  const n = simple(name ?? "");
+  if (n.length < 3) return false;
+  return [loc.operator, loc.name].some((o) => {
+    const k = simple(o ?? "");
+    return k.length >= 3 && (n.includes(k) || k.includes(n));
+  });
+}
+
+/**
+ * The feed location for an OSM charging station: the nearest one within `maxM`, or up to
+ * `sameNameM` when the OSM name names its operator (feeds and OSM often place a site at
+ * different ends of a car park).
+ */
 export function nearestLocation(
   locations: ChargeLocation[],
   at: LngLat,
   maxM = 60,
+  name?: string,
+  sameNameM = 200,
 ): ChargeLocation | undefined {
   let best: ChargeLocation | undefined;
-  let bestD = maxM;
+  let bestD = Number.POSITIVE_INFINITY;
   for (const l of locations) {
     const d = distanceM(at, l.lngLat);
-    if (d <= bestD) {
+    const limit = namesOperator(name, l) ? sameNameM : maxM;
+    if (d <= limit && d < bestD) {
       best = l;
       bestD = d;
     }
