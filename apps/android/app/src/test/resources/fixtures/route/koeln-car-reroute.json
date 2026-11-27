@@ -1,0 +1,149 @@
+{
+  "trip": {
+    "legs": [
+      {
+        "maneuvers": [
+          {
+            "type": 3,
+            "instruction": "Drive northwest.",
+            "verbal_pre_transition_instruction": "Drive northwest. Then Turn left onto Cilly-Servé-Straße.",
+            "length": 0.033,
+            "time": 8.713,
+            "begin_shape_index": 0,
+            "end_shape_index": 2,
+            "travel_mode": "drive"
+          },
+          {
+            "type": 15,
+            "instruction": "Turn left onto Cilly-Servé-Straße.",
+            "verbal_pre_transition_instruction": "Turn left onto Cilly-Servé-Straße.",
+            "verbal_transition_alert_instruction": "Turn left onto Cilly-Servé-Straße.",
+            "street_names": ["Cilly-Servé-Straße"],
+            "length": 0.074,
+            "time": 32.042,
+            "begin_shape_index": 2,
+            "end_shape_index": 4,
+            "travel_mode": "drive"
+          },
+          {
+            "type": 15,
+            "instruction": "Turn left onto Hüttenstraße.",
+            "verbal_pre_transition_instruction": "Turn left onto Hüttenstraße.",
+            "verbal_transition_alert_instruction": "Turn left onto Hüttenstraße.",
+            "street_names": ["Hüttenstraße"],
+            "length": 1.69,
+            "time": 350.138,
+            "begin_shape_index": 4,
+            "end_shape_index": 81,
+            "travel_mode": "drive"
+          },
+          {
+            "type": 9,
+            "instruction": "Bear right onto Escher Straße.",
+            "verbal_pre_transition_instruction": "Bear right onto Escher Straße.",
+            "verbal_transition_alert_instruction": "Bear right onto Escher Straße.",
+            "street_names": ["Escher Straße"],
+            "length": 0.637,
+            "time": 121.147,
+            "begin_shape_index": 81,
+            "end_shape_index": 113,
+            "travel_mode": "drive"
+          },
+          {
+            "type": 15,
+            "instruction": "Turn left onto Innere Kanalstraße/L 100.",
+            "verbal_pre_transition_instruction": "Turn left onto Innere Kanalstraße, L 100.",
+            "verbal_transition_alert_instruction": "Turn left onto Innere Kanalstraße.",
+            "street_names": ["Innere Kanalstraße", "L 100"],
+            "length": 3.305,
+            "time": 350.889,
+            "begin_shape_index": 113,
+            "end_shape_index": 192,
+            "travel_mode": "drive"
+          },
+          {
+            "type": 20,
+            "instruction": "Take the exit toward Deutz/Koelnmesse.",
+            "verbal_pre_transition_instruction": "Take the exit toward Deutz, Koelnmesse.",
+            "verbal_transition_alert_instruction": "Take the exit toward Deutz.",
+            "length": 0.232,
+            "time": 57.195,
+            "begin_shape_index": 192,
+            "end_shape_index": 204,
+            "sign": { "exit_toward_elements": [{ "text": "Deutz" }, { "text": "Koelnmesse" }] },
+            "travel_mode": "drive"
+          },
+          {
+            "type": 24,
+            "instruction": "Keep left to take L 188 toward Messe / Deutz.",
+            "verbal_pre_transition_instruction": "Keep left to take L 188 toward Messe / Deutz.",
+            "verbal_transition_alert_instruction": "Keep left to take L 188.",
+            "street_names": ["L 188"],
+            "length": 0.507,
+            "time": 80.18,
+            "begin_shape_index": 204,
+            "end_shape_index": 232,
+            "sign": { "exit_toward_elements": [{ "text": "Messe / Deutz" }] },
+            "travel_mode": "drive"
+          },
+          {
+            "type": 9,
+            "instruction": "Bear right.",
+            "verbal_pre_transition_instruction": "Bear right.",
+            "verbal_transition_alert_instruction": "Bear right.",
+            "length": 0.081,
+            "time": 29.249,
+            "begin_shape_index": 232,
+            "end_shape_index": 237,
+            "travel_mode": "drive"
+          },
+          {
+            "type": 9,
+            "instruction": "Bear right.",
+            "verbal_pre_transition_instruction": "Bear right. Then Turn right.",
+            "verbal_transition_alert_instruction": "Bear right.",
+            "length": 0.01,
+            "time": 3.749,
+            "begin_shape_index": 237,
+            "end_shape_index": 238,
+            "travel_mode": "drive"
+          },
+          {
+            "type": 10,
+            "instruction": "Turn right.",
+            "verbal_pre_transition_instruction": "Turn right.",
+            "verbal_transition_alert_instruction": "Turn right.",
+            "length": 0.078,
+            "time": 57.207,
+            "begin_shape_index": 238,
+            "end_shape_index": 243,
+            "travel_mode": "drive"
+          },
+          {
+            "type": 4,
+            "instruction": "You have arrived at your destination.",
+            "verbal_pre_transition_instruction": "You have arrived at your destination.",
+            "verbal_transition_alert_instruction": "You will arrive at your destination.",
+            "length": 0.0,
+            "time": 0.0,
+            "begin_shape_index": 243,
+            "end_shape_index": 243,
+            "travel_mode": "drive"
+          }
+        ],
+        "shape": "au{d`BgimeLeGbScArDxGlGzYdYj@eQ[_^i@ed@g@m[u@cUkAwQk@iB]qIaBs`@W{FGcBOoBa@gGe@uGSkC]iDi@eGq@uHw@qHgAoF]cAmBqFgAeD_D}JmBmGyo@myBaByFqAoEaCoIiBiGa_@qpAMa@sCmJyDcN{CqK_AgD{F}Ts@oCwB{Fs@iCkEqNm@sBw@uCuAmFyFeReEaLoAiDqHyUgC_JkJ}\\kSsp@uEiM]}AcA}D_CoJ{K_`@oG}V{D{McGcSkBaHgDeNui@esBiKm`@aAgD{Iq[_AoDwCkKmCyKyAeHa@sCa@qC_CqWwEqw@WoIOmKf@uJ`AkRvBcDxLwMjD}DfRgSbGoFtM}JzFcErEwClC}@jCu@dTcFb@InNyD~CwA`CaCnBgDxBsFvIqYjN_d@jFgPdAaDlF{QtAoGrAiHnBmPhC_]~Ce`@|AuOlBcP`CyPrBsNfCwE_HwRqB{FmDkQcJgZ{EqRw@}C_CmJ}C{No@wD_UyqAuKwo@oBwLuEqXw\\{oB}Jml@i@uC_CwNgAuGcAoFaZ_~Ak@cDuBkKmCgMS}@eCaIgFsMyt@e|A_G{MiDqKyB}IiCwNeBwOs@}J]ePSsj@CkIEsFGsc@CoM@y]\\{b@Z_UjCkg@pBgVnDg[bCkPtCgP~GoZxG}WbNgf@xHkWlKa]vKsZlW{u@zKgY`^my@lWsj@bR_`@pBcEvRw_@~mAc|BbaAggBbcAsjBZi@zYwh@tg@{~@rT}`@nTcb@nOoZnNwUnW_^tQwU`MaNfK{KdKsJ`WgV~CwC`[wYnZi[xPkKpL}FhM_EzJ}AzDGzGWdIj@dC`@~G`CnKjElDdB|IxEjHvDjF`FtEzF|CxFlHne@~BrTx@bH^lCdA|Gz@vGt@jH`B`Sr@bGl@nDr@rD~CdLpAhD`BfD~BpDnMbNvb@f^|@h@rGjFrAhAj@f@zEfEda@`WrJ~GpCxG~GxDpRlQbAbEHfAaBvFaCZuBcAyFcEsK_IiJgH"
+      }
+    ],
+    "summary": {
+      "has_toll": false,
+      "has_highway": false,
+      "has_ferry": false,
+      "time": 1090.513,
+      "length": 6.648
+    },
+    "status_message": "Found route between points",
+    "status": 0,
+    "units": "kilometers",
+    "language": "en-US"
+  }
+}

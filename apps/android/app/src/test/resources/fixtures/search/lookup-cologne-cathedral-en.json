@@ -1,0 +1,97 @@
+{
+  "features": [
+    {
+      "geometry": { "coordinates": [6.958138, 50.9413035], "type": "Point" },
+      "properties": {
+        "city": "Cologne",
+        "country": "Germany",
+        "countrycode": "DE",
+        "district": "Altstadt-Nord",
+        "extent": [6.9570708, 50.9416969, 6.9591516, 50.9409171],
+        "extra": {
+          "fee": "yes",
+          "image": "https://commons.wikimedia.org/wiki/File:K%C3%B6lner_Dom_Westfassade_2011_%282573-75%29.jpg",
+          "level": "1",
+          "opening_hours": "06:00-20:00",
+          "phone": "+49 221 17940555",
+          "toilets:wheelchair": "yes",
+          "website": "https://www.koelner-dom.de/",
+          "wheelchair": "yes",
+          "wheelchair:description": "Behindertentoilette auf der Südseite über Aufzug zu erreichen, am Eingang zur Turmbesteigung.",
+          "wikidata": "Q4176",
+          "wikimedia_commons": "Category:Cologne Cathedral",
+          "wikipedia": "de:Kölner Dom"
+        },
+        "housenumber": "4",
+        "locality": "Andreasviertel",
+        "name": "Cologne Cathedral",
+        "osm_id": 4532022,
+        "osm_key": "amenity",
+        "osm_type": "W",
+        "osm_value": "place_of_worship",
+        "postcode": "50667",
+        "state": "North Rhine-Westphalia",
+        "street": "Domkloster",
+        "type": "house"
+      },
+      "type": "Feature"
+    },
+    {
+      "geometry": { "coordinates": [6.9585297, 50.9417086], "type": "Point" },
+      "properties": {
+        "city": "Cologne",
+        "country": "Germany",
+        "countrycode": "DE",
+        "district": "Altstadt-Nord",
+        "extent": [6.9584778, 50.9417529, 6.9585807, 50.9416881],
+        "extra": {
+          "fee": "yes",
+          "opening_hours": "Mo-Su,PH 10:00-18:00; Jan 01 off; Nov 11 off; Dec 24-25 off; Dec 31 off",
+          "phone": "+49 221 17940 300",
+          "website": "https://www.dombau-koeln.de/index.php?id=11",
+          "wheelchair": "yes",
+          "wikidata": "Q1238676",
+          "wikimedia_commons": "Category:Domschatzkammer Köln",
+          "wikipedia": "de:Domschatzkammer Köln"
+        },
+        "locality": "Andreasviertel",
+        "name": "Cologne Cathedral Treasury",
+        "osm_id": 38578888,
+        "osm_key": "tourism",
+        "osm_type": "W",
+        "osm_value": "museum",
+        "postcode": "50667",
+        "state": "North Rhine-Westphalia",
+        "street": "Domplatte",
+        "type": "house"
+      },
+      "type": "Feature"
+    },
+    {
+      "geometry": { "coordinates": [6.9153604, 50.9354569], "type": "Point" },
+      "properties": {
+        "city": "Cologne",
+        "country": "Germany",
+        "countrycode": "DE",
+        "district": "Lindenthal",
+        "extra": {
+          "opening_hours": "Mo-Fr 10:00-18:00",
+          "phone": "+49 221 9401810",
+          "website": "https://www.koelner-dommusik.de/"
+        },
+        "housenumber": "5-15",
+        "name": "Kölner Dommusik",
+        "osm_id": 1989880958,
+        "osm_key": "office",
+        "osm_type": "N",
+        "osm_value": "yes",
+        "postcode": "50931",
+        "state": "North Rhine-Westphalia",
+        "street": "Clarenbachstraße",
+        "type": "house"
+      },
+      "type": "Feature"
+    }
+  ],
+  "type": "FeatureCollection"
+}

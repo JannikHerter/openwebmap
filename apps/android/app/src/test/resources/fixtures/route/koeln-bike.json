@@ -1,0 +1,199 @@
+{
+  "trip": {
+    "legs": [
+      {
+        "maneuvers": [
+          {
+            "type": 1,
+            "instruction": "Bike east.",
+            "verbal_pre_transition_instruction": "Bike east. Then Turn left.",
+            "length": 0.058,
+            "time": 6.987,
+            "begin_shape_index": 0,
+            "end_shape_index": 2,
+            "travel_mode": "bicycle"
+          },
+          {
+            "type": 15,
+            "instruction": "Turn left.",
+            "verbal_pre_transition_instruction": "Turn left. Then Turn right.",
+            "verbal_transition_alert_instruction": "Turn left.",
+            "length": 0.026,
+            "time": 9.199,
+            "begin_shape_index": 2,
+            "end_shape_index": 4,
+            "travel_mode": "bicycle"
+          },
+          {
+            "type": 10,
+            "instruction": "Turn right.",
+            "verbal_pre_transition_instruction": "Turn right. Then Continue on Heinrich-Böll-Platz.",
+            "verbal_transition_alert_instruction": "Turn right.",
+            "length": 0.021,
+            "time": 4.2,
+            "begin_shape_index": 4,
+            "end_shape_index": 6,
+            "travel_mode": "bicycle"
+          },
+          {
+            "type": 8,
+            "instruction": "Continue on Heinrich-Böll-Platz.",
+            "verbal_pre_transition_instruction": "Continue on Heinrich-Böll-Platz.",
+            "verbal_transition_alert_instruction": "Continue on Heinrich-Böll-Platz.",
+            "street_names": ["Heinrich-Böll-Platz"],
+            "length": 0.211,
+            "time": 28.017,
+            "begin_shape_index": 6,
+            "end_shape_index": 19,
+            "travel_mode": "bicycle"
+          },
+          {
+            "type": 8,
+            "instruction": "Continue on Hohenzollernbrücke.",
+            "verbal_pre_transition_instruction": "Continue on Hohenzollernbrücke.",
+            "verbal_transition_alert_instruction": "Continue on Hohenzollernbrücke.",
+            "street_names": ["Hohenzollernbrücke"],
+            "length": 0.674,
+            "time": 135.099,
+            "begin_shape_index": 19,
+            "end_shape_index": 31,
+            "travel_mode": "bicycle"
+          },
+          {
+            "type": 15,
+            "instruction": "Turn left.",
+            "verbal_pre_transition_instruction": "Turn left.",
+            "verbal_transition_alert_instruction": "Turn left.",
+            "length": 0.074,
+            "time": 22.309,
+            "begin_shape_index": 31,
+            "end_shape_index": 38,
+            "travel_mode": "bicycle"
+          },
+          {
+            "type": 15,
+            "instruction": "Turn left.",
+            "verbal_pre_transition_instruction": "Turn left.",
+            "verbal_transition_alert_instruction": "Turn left.",
+            "length": 0.098,
+            "time": 19.6,
+            "begin_shape_index": 38,
+            "end_shape_index": 41,
+            "travel_mode": "bicycle"
+          },
+          {
+            "type": 10,
+            "instruction": "Turn right.",
+            "verbal_pre_transition_instruction": "Turn right. Then, in 30 meters, Turn left.",
+            "verbal_transition_alert_instruction": "Turn right.",
+            "length": 0.03,
+            "time": 12.0,
+            "begin_shape_index": 41,
+            "end_shape_index": 47,
+            "travel_mode": "bicycle"
+          },
+          {
+            "type": 15,
+            "instruction": "Turn left.",
+            "verbal_pre_transition_instruction": "Turn left.",
+            "verbal_transition_alert_instruction": "Turn left.",
+            "length": 0.51,
+            "time": 103.889,
+            "begin_shape_index": 47,
+            "end_shape_index": 77,
+            "travel_mode": "bicycle"
+          },
+          {
+            "type": 15,
+            "instruction": "Turn left.",
+            "verbal_pre_transition_instruction": "Turn left. Then Continue.",
+            "verbal_transition_alert_instruction": "Turn left.",
+            "length": 0.008,
+            "time": 1.6,
+            "begin_shape_index": 77,
+            "end_shape_index": 78,
+            "travel_mode": "bicycle"
+          },
+          {
+            "type": 8,
+            "instruction": "Continue.",
+            "verbal_pre_transition_instruction": "Continue.",
+            "verbal_transition_alert_instruction": "Continue.",
+            "length": 0.164,
+            "time": 33.055,
+            "begin_shape_index": 78,
+            "end_shape_index": 91,
+            "travel_mode": "bicycle"
+          },
+          {
+            "type": 10,
+            "instruction": "Turn right.",
+            "verbal_pre_transition_instruction": "Turn right. Then Turn right.",
+            "verbal_transition_alert_instruction": "Turn right.",
+            "length": 0.041,
+            "time": 8.2,
+            "begin_shape_index": 91,
+            "end_shape_index": 99,
+            "travel_mode": "bicycle"
+          },
+          {
+            "type": 10,
+            "instruction": "Turn right.",
+            "verbal_pre_transition_instruction": "Turn right. Then Turn right.",
+            "verbal_transition_alert_instruction": "Turn right.",
+            "length": 0.017,
+            "time": 3.6,
+            "begin_shape_index": 99,
+            "end_shape_index": 100,
+            "travel_mode": "bicycle"
+          },
+          {
+            "type": 10,
+            "instruction": "Turn right.",
+            "verbal_pre_transition_instruction": "Turn right. Then Turn left.",
+            "verbal_transition_alert_instruction": "Turn right.",
+            "length": 0.046,
+            "time": 9.952,
+            "begin_shape_index": 100,
+            "end_shape_index": 102,
+            "travel_mode": "bicycle"
+          },
+          {
+            "type": 15,
+            "instruction": "Turn left.",
+            "verbal_pre_transition_instruction": "Turn left. Then Your destination will be on the left.",
+            "verbal_transition_alert_instruction": "Turn left.",
+            "length": 0.017,
+            "time": 3.186,
+            "begin_shape_index": 102,
+            "end_shape_index": 105,
+            "travel_mode": "bicycle"
+          },
+          {
+            "type": 6,
+            "instruction": "Your destination is on the left.",
+            "verbal_pre_transition_instruction": "Your destination is on the left.",
+            "verbal_transition_alert_instruction": "Your destination will be on the left.",
+            "length": 0.0,
+            "time": 0.0,
+            "begin_shape_index": 105,
+            "end_shape_index": 105,
+            "travel_mode": "bicycle"
+          }
+        ],
+        "shape": "m}dd`BozugLSkp@AuAyDuAoF_FI}HCaH_@erAg@eBi@cAm@_AYc@[cB?s\\JsHR}THaH}@}FgA}G?i@|@_qJBgTZgf@hAgF~@iEd@oN|AcSrFs_@xBkJxJya@jGuStAsEwCuIcAoFgByRSyDQoDQgEl@kDaGDag@`@iFDF{D?aABgG@kA@gAByDoFzCmJhD{AR}CZ_D\\cFdAmK`BuL|@aI?aN[}EUuJqAoK{DqGuEeJqDuJqF_MiGgLqHeJsGeDkByB{BcAsAwFkDk@o@wGyHoI{HoCsBmKaIy@w@qPsOiA|D}AvEcBzFgElNaB|BuIlDwAiA_CuDKIoC{ByCiAsOhBgMdI{AhAa@gC}@iBqAaA{AOyAb@iArAs@xBUlCmHF}BsG_PmOmClD_Cd@??"
+      }
+    ],
+    "summary": {
+      "has_toll": false,
+      "has_highway": false,
+      "has_ferry": false,
+      "time": 400.897,
+      "length": 1.996
+    },
+    "status_message": "Found route between points",
+    "status": 0,
+    "units": "kilometers",
+    "language": "en-US"
+  }
+}

@@ -1,0 +1,891 @@
+{
+  "trip": {
+    "legs": [
+      {
+        "maneuvers": [
+          {
+            "type": 40,
+            "instruction": "Die Treppen nehmen.",
+            "verbal_pre_transition_instruction": "Die Treppen nehmen. Dann Weiter auf Roncalliplatz.",
+            "verbal_transition_alert_instruction": "Die Treppen nehmen.",
+            "length": 0.009,
+            "time": 6.352,
+            "begin_shape_index": 0,
+            "end_shape_index": 1,
+            "travel_mode": "pedestrian"
+          },
+          {
+            "type": 8,
+            "instruction": "Weiter auf Roncalliplatz.",
+            "verbal_pre_transition_instruction": "Weiter auf Roncalliplatz. Dann Links abbiegen um auf Roncalliplatz zu bleiben.",
+            "verbal_transition_alert_instruction": "Weiter auf Roncalliplatz.",
+            "street_names": ["Roncalliplatz"],
+            "length": 0.004,
+            "time": 2.823,
+            "begin_shape_index": 1,
+            "end_shape_index": 2,
+            "travel_mode": "pedestrian"
+          },
+          {
+            "type": 15,
+            "instruction": "Links abbiegen um auf Roncalliplatz zu bleiben.",
+            "verbal_pre_transition_instruction": "Links abbiegen um auf Roncalliplatz zu bleiben.",
+            "verbal_transition_alert_instruction": "Links abbiegen um auf Roncalliplatz zu bleiben.",
+            "street_names": ["Roncalliplatz"],
+            "length": 0.02,
+            "time": 12.988,
+            "begin_shape_index": 2,
+            "end_shape_index": 3,
+            "travel_mode": "pedestrian"
+          },
+          {
+            "type": 15,
+            "instruction": "Links auf Fußweg abbiegen.",
+            "verbal_pre_transition_instruction": "Links auf Fußweg abbiegen.",
+            "verbal_transition_alert_instruction": "Links auf Fußweg abbiegen.",
+            "length": 0.062,
+            "time": 42.6,
+            "begin_shape_index": 3,
+            "end_shape_index": 6,
+            "travel_mode": "pedestrian"
+          },
+          {
+            "type": 15,
+            "instruction": "Links auf Fußweg abbiegen.",
+            "verbal_pre_transition_instruction": "Links auf Fußweg abbiegen.",
+            "verbal_transition_alert_instruction": "Links auf Fußweg abbiegen.",
+            "length": 0.026,
+            "time": 18.352,
+            "begin_shape_index": 6,
+            "end_shape_index": 8,
+            "travel_mode": "pedestrian"
+          },
+          {
+            "type": 10,
+            "instruction": "Rechts auf Fußweg abbiegen.",
+            "verbal_pre_transition_instruction": "Rechts auf Fußweg abbiegen.",
+            "verbal_transition_alert_instruction": "Rechts auf Fußweg abbiegen.",
+            "length": 0.021,
+            "time": 14.823,
+            "begin_shape_index": 8,
+            "end_shape_index": 10,
+            "travel_mode": "pedestrian"
+          },
+          {
+            "type": 8,
+            "instruction": "Weiter auf Heinrich-Böll-Platz.",
+            "verbal_pre_transition_instruction": "Weiter auf Heinrich-Böll-Platz.",
+            "verbal_transition_alert_instruction": "Weiter auf Heinrich-Böll-Platz.",
+            "street_names": ["Heinrich-Böll-Platz"],
+            "length": 0.211,
+            "time": 138.797,
+            "begin_shape_index": 10,
+            "end_shape_index": 23,
+            "travel_mode": "pedestrian"
+          },
+          {
+            "type": 8,
+            "instruction": "Weiter auf Hohenzollernbrücke.",
+            "verbal_pre_transition_instruction": "Weiter auf Hohenzollernbrücke.",
+            "verbal_transition_alert_instruction": "Weiter auf Hohenzollernbrücke.",
+            "street_names": ["Hohenzollernbrücke"],
+            "length": 0.594,
+            "time": 427.595,
+            "begin_shape_index": 23,
+            "end_shape_index": 32,
+            "travel_mode": "pedestrian"
+          },
+          {
+            "type": 24,
+            "instruction": "Links halten an der Gabelung.",
+            "verbal_pre_transition_instruction": "Links halten an der Gabelung.",
+            "verbal_transition_alert_instruction": "Links halten an der Gabelung.",
+            "length": 0.08,
+            "time": 57.543,
+            "begin_shape_index": 32,
+            "end_shape_index": 35,
+            "travel_mode": "pedestrian"
+          },
+          {
+            "type": 15,
+            "instruction": "Links auf Fußweg abbiegen.",
+            "verbal_pre_transition_instruction": "Links auf Fußweg abbiegen.",
+            "verbal_transition_alert_instruction": "Links auf Fußweg abbiegen.",
+            "length": 0.074,
+            "time": 52.235,
+            "begin_shape_index": 35,
+            "end_shape_index": 42,
+            "travel_mode": "pedestrian"
+          },
+          {
+            "type": 15,
+            "instruction": "Links abbiegen.",
+            "verbal_pre_transition_instruction": "Links abbiegen.",
+            "verbal_transition_alert_instruction": "Links abbiegen.",
+            "length": 0.116,
+            "time": 81.882,
+            "begin_shape_index": 42,
+            "end_shape_index": 47,
+            "travel_mode": "pedestrian"
+          },
+          {
+            "type": 8,
+            "instruction": "Weiter auf Fußweg.",
+            "verbal_pre_transition_instruction": "Weiter auf Fußweg. Dann Rechts auf Fußweg abbiegen.",
+            "verbal_transition_alert_instruction": "Weiter auf Fußweg.",
+            "length": 0.011,
+            "time": 8.764,
+            "begin_shape_index": 47,
+            "end_shape_index": 48,
+            "travel_mode": "pedestrian"
+          },
+          {
+            "type": 10,
+            "instruction": "Rechts auf Fußweg abbiegen.",
+            "verbal_pre_transition_instruction": "Rechts auf Fußweg abbiegen.",
+            "verbal_transition_alert_instruction": "Rechts auf Fußweg abbiegen.",
+            "length": 0.021,
+            "time": 15.637,
+            "begin_shape_index": 48,
+            "end_shape_index": 50,
+            "travel_mode": "pedestrian"
+          },
+          {
+            "type": 15,
+            "instruction": "Links abbiegen.",
+            "verbal_pre_transition_instruction": "Links abbiegen.",
+            "verbal_transition_alert_instruction": "Links abbiegen.",
+            "length": 0.475,
+            "time": 346.955,
+            "begin_shape_index": 50,
+            "end_shape_index": 78,
+            "travel_mode": "pedestrian"
+          },
+          {
+            "type": 15,
+            "instruction": "Links abbiegen.",
+            "verbal_pre_transition_instruction": "Links abbiegen. Dann Weiter auf Fußweg.",
+            "verbal_transition_alert_instruction": "Links abbiegen.",
+            "length": 0.008,
+            "time": 5.647,
+            "begin_shape_index": 78,
+            "end_shape_index": 79,
+            "travel_mode": "pedestrian"
+          },
+          {
+            "type": 8,
+            "instruction": "Weiter auf Fußweg.",
+            "verbal_pre_transition_instruction": "Weiter auf Fußweg.",
+            "verbal_transition_alert_instruction": "Weiter auf Fußweg.",
+            "length": 0.164,
+            "time": 116.014,
+            "begin_shape_index": 79,
+            "end_shape_index": 92,
+            "travel_mode": "pedestrian"
+          },
+          {
+            "type": 10,
+            "instruction": "Rechts auf Fußweg abbiegen.",
+            "verbal_pre_transition_instruction": "Rechts auf Fußweg abbiegen.",
+            "verbal_transition_alert_instruction": "Rechts auf Fußweg abbiegen.",
+            "length": 0.041,
+            "time": 28.941,
+            "begin_shape_index": 92,
+            "end_shape_index": 100,
+            "travel_mode": "pedestrian"
+          },
+          {
+            "type": 10,
+            "instruction": "Rechts auf Fußweg abbiegen.",
+            "verbal_pre_transition_instruction": "Rechts auf Fußweg abbiegen.",
+            "verbal_transition_alert_instruction": "Rechts auf Fußweg abbiegen.",
+            "length": 0.059,
+            "time": 45.811,
+            "begin_shape_index": 100,
+            "end_shape_index": 103,
+            "travel_mode": "pedestrian"
+          },
+          {
+            "type": 10,
+            "instruction": "Rechts auf Fußweg abbiegen.",
+            "verbal_pre_transition_instruction": "Rechts auf Fußweg abbiegen.",
+            "verbal_transition_alert_instruction": "Rechts auf Fußweg abbiegen.",
+            "length": 0.035,
+            "time": 26.416,
+            "begin_shape_index": 103,
+            "end_shape_index": 107,
+            "travel_mode": "pedestrian"
+          },
+          {
+            "type": 5,
+            "instruction": "Ziel befindet sich auf der rechten Seite.",
+            "verbal_pre_transition_instruction": "Ziel befindet sich auf der rechten Seite.",
+            "verbal_transition_alert_instruction": "Das Ziel befindet sich auf der rechten Seite.",
+            "length": 0.0,
+            "time": 0.0,
+            "begin_shape_index": 107,
+            "end_shape_index": 107,
+            "travel_mode": "pedestrian"
+          }
+        ],
+        "shape": "w`ed`B}gugLfDB`A@aAmP}@i@Skp@AuAyDuAoF_FI}HCaH_@erAg@eBi@cAm@_AYc@[cB?s\\JsHR}THaH}@}FgA}G?i@|@_qJBgTZgf@hAgF~@iEd@oN|AcSrFs_@xBkJxJya@jGuStAsEwCuIcAoFgByRSyDQoDQgEl@kDaGDag@`@iFDeCx@oD@cERUcIy@yG{AR}CZ_D\\cFdAmK`BuL|@aI?aN[}EUuJqAoK{DqGuEeJqDuJqF_MiGgLqHeJsGeDkByB{BcAsAwFkDk@o@wGyHoI{HoCsBmKaIy@w@qPsOiA|D}AvEcBzFgElNaB|BuIlDwAiA_CuDKIoC{ByCiAsOhBgMdI{AhAa@gC}@iBqAaA{AOyAb@iArAs@xBUlCmHFiHrKeHdIyBqGoBaHoCaDQK"
+      }
+    ],
+    "summary": {
+      "has_toll": false,
+      "has_highway": false,
+      "has_ferry": false,
+      "time": 1450.184,
+      "length": 2.031
+    },
+    "status_message": "Found route between points",
+    "status": 0,
+    "units": "kilometers",
+    "language": "de-DE"
+  },
+  "alternates": [
+    {
+      "trip": {
+        "legs": [
+          {
+            "maneuvers": [
+              {
+                "type": 40,
+                "instruction": "Die Treppen nehmen.",
+                "verbal_pre_transition_instruction": "Die Treppen nehmen. Dann Weiter auf Roncalliplatz.",
+                "verbal_transition_alert_instruction": "Die Treppen nehmen.",
+                "length": 0.009,
+                "time": 6.352,
+                "begin_shape_index": 0,
+                "end_shape_index": 1,
+                "travel_mode": "pedestrian"
+              },
+              {
+                "type": 8,
+                "instruction": "Weiter auf Roncalliplatz.",
+                "verbal_pre_transition_instruction": "Weiter auf Roncalliplatz.",
+                "verbal_transition_alert_instruction": "Weiter auf Roncalliplatz.",
+                "street_names": ["Roncalliplatz"],
+                "length": 0.092,
+                "time": 65.251,
+                "begin_shape_index": 1,
+                "end_shape_index": 5,
+                "travel_mode": "pedestrian"
+              },
+              {
+                "type": 40,
+                "instruction": "Die Treppen nehmen.",
+                "verbal_pre_transition_instruction": "Die Treppen nehmen. Dann Weiter auf Fußweg.",
+                "verbal_transition_alert_instruction": "Die Treppen nehmen.",
+                "length": 0.006,
+                "time": 4.235,
+                "begin_shape_index": 5,
+                "end_shape_index": 6,
+                "travel_mode": "pedestrian"
+              },
+              {
+                "type": 8,
+                "instruction": "Weiter auf Fußweg.",
+                "verbal_pre_transition_instruction": "Weiter auf Fußweg. Dann Weiter auf Unter Goldschmied.",
+                "verbal_transition_alert_instruction": "Weiter auf Fußweg.",
+                "length": 0.006,
+                "time": 4.235,
+                "begin_shape_index": 6,
+                "end_shape_index": 8,
+                "travel_mode": "pedestrian"
+              },
+              {
+                "type": 8,
+                "instruction": "Weiter auf Unter Goldschmied.",
+                "verbal_pre_transition_instruction": "Weiter auf Unter Goldschmied.",
+                "verbal_transition_alert_instruction": "Weiter auf Unter Goldschmied.",
+                "street_names": ["Unter Goldschmied"],
+                "length": 0.262,
+                "time": 187.435,
+                "begin_shape_index": 8,
+                "end_shape_index": 26,
+                "travel_mode": "pedestrian"
+              },
+              {
+                "type": 15,
+                "instruction": "Links auf Obenmarspforten abbiegen.",
+                "verbal_pre_transition_instruction": "Links auf Obenmarspforten abbiegen.",
+                "verbal_transition_alert_instruction": "Links auf Obenmarspforten abbiegen.",
+                "street_names": ["Obenmarspforten"],
+                "length": 0.15,
+                "time": 95.814,
+                "begin_shape_index": 26,
+                "end_shape_index": 33,
+                "travel_mode": "pedestrian"
+              },
+              {
+                "type": 10,
+                "instruction": "Rechts auf Heumarkt abbiegen.",
+                "verbal_pre_transition_instruction": "Rechts auf Heumarkt abbiegen. Dann Links abbiegen um auf Heumarkt zu bleiben.",
+                "verbal_transition_alert_instruction": "Rechts auf Heumarkt abbiegen.",
+                "street_names": ["Heumarkt"],
+                "length": 0.005,
+                "time": 3.529,
+                "begin_shape_index": 33,
+                "end_shape_index": 34,
+                "travel_mode": "pedestrian"
+              },
+              {
+                "type": 15,
+                "instruction": "Links abbiegen um auf Heumarkt zu bleiben.",
+                "verbal_pre_transition_instruction": "Links abbiegen um auf Heumarkt zu bleiben.",
+                "verbal_transition_alert_instruction": "Links abbiegen um auf Heumarkt zu bleiben.",
+                "street_names": ["Heumarkt"],
+                "length": 0.044,
+                "time": 34.164,
+                "begin_shape_index": 34,
+                "end_shape_index": 35,
+                "travel_mode": "pedestrian"
+              },
+              {
+                "type": 10,
+                "instruction": "Rechts abbiegen um auf Heumarkt zu bleiben.",
+                "verbal_pre_transition_instruction": "Rechts abbiegen um auf Heumarkt zu bleiben.",
+                "verbal_transition_alert_instruction": "Rechts abbiegen um auf Heumarkt zu bleiben.",
+                "street_names": ["Heumarkt"],
+                "length": 0.103,
+                "time": 69.684,
+                "begin_shape_index": 35,
+                "end_shape_index": 41,
+                "travel_mode": "pedestrian"
+              },
+              {
+                "type": 16,
+                "instruction": "Leicht nach links auf Fußweg abbiegen.",
+                "verbal_pre_transition_instruction": "Leicht nach links auf Fußweg abbiegen. Dann Weiter.",
+                "verbal_transition_alert_instruction": "Leicht nach links auf Fußweg abbiegen.",
+                "length": 0.008,
+                "time": 10.647,
+                "begin_shape_index": 41,
+                "end_shape_index": 42,
+                "travel_mode": "pedestrian"
+              },
+              {
+                "type": 8,
+                "instruction": "Weiter.",
+                "verbal_pre_transition_instruction": "Weiter. Dann Links auf Fußweg abbiegen.",
+                "verbal_transition_alert_instruction": "Weiter.",
+                "length": 0.017,
+                "time": 15.0,
+                "begin_shape_index": 42,
+                "end_shape_index": 47,
+                "travel_mode": "pedestrian"
+              },
+              {
+                "type": 15,
+                "instruction": "Links auf Fußweg abbiegen.",
+                "verbal_pre_transition_instruction": "Links auf Fußweg abbiegen.",
+                "verbal_transition_alert_instruction": "Links auf Fußweg abbiegen.",
+                "length": 0.109,
+                "time": 74.103,
+                "begin_shape_index": 47,
+                "end_shape_index": 54,
+                "travel_mode": "pedestrian"
+              },
+              {
+                "type": 16,
+                "instruction": "Leicht nach links abbiegen.",
+                "verbal_pre_transition_instruction": "Leicht nach links abbiegen.",
+                "verbal_transition_alert_instruction": "Leicht nach links abbiegen.",
+                "length": 0.479,
+                "time": 349.468,
+                "begin_shape_index": 54,
+                "end_shape_index": 58,
+                "travel_mode": "pedestrian"
+              },
+              {
+                "type": 10,
+                "instruction": "Rechts abbiegen.",
+                "verbal_pre_transition_instruction": "Rechts abbiegen. Dann Links auf Deutzer Brücke abbiegen. Dann weiter auf L 111.",
+                "verbal_transition_alert_instruction": "Rechts abbiegen.",
+                "length": 0.006,
+                "time": 4.235,
+                "begin_shape_index": 58,
+                "end_shape_index": 59,
+                "travel_mode": "pedestrian"
+              },
+              {
+                "type": 15,
+                "instruction": "Links auf Deutzer Brücke/L 111 abbiegen. Dann weiter auf L 111.",
+                "verbal_pre_transition_instruction": "Links auf Deutzer Brücke, L 111 abbiegen. Dann weiter auf L 111.",
+                "verbal_transition_alert_instruction": "Links auf Deutzer Brücke abbiegen. Dann weiter auf L 111.",
+                "street_names": ["L 111"],
+                "length": 0.394,
+                "time": 308.809,
+                "begin_shape_index": 59,
+                "end_shape_index": 78,
+                "travel_mode": "pedestrian"
+              },
+              {
+                "type": 15,
+                "instruction": "Links abbiegen.",
+                "verbal_pre_transition_instruction": "Links abbiegen. Dann Rechts abbiegen.",
+                "verbal_transition_alert_instruction": "Links abbiegen.",
+                "length": 0.006,
+                "time": 4.235,
+                "begin_shape_index": 78,
+                "end_shape_index": 79,
+                "travel_mode": "pedestrian"
+              },
+              {
+                "type": 10,
+                "instruction": "Rechts abbiegen.",
+                "verbal_pre_transition_instruction": "Rechts abbiegen.",
+                "verbal_transition_alert_instruction": "Rechts abbiegen.",
+                "length": 0.093,
+                "time": 73.548,
+                "begin_shape_index": 79,
+                "end_shape_index": 86,
+                "travel_mode": "pedestrian"
+              },
+              {
+                "type": 24,
+                "instruction": "Links halten an der Gabelung.",
+                "verbal_pre_transition_instruction": "Links halten an der Gabelung.",
+                "verbal_transition_alert_instruction": "Links halten an der Gabelung.",
+                "length": 0.193,
+                "time": 146.117,
+                "begin_shape_index": 86,
+                "end_shape_index": 96,
+                "travel_mode": "pedestrian"
+              },
+              {
+                "type": 8,
+                "instruction": "Weiter auf Fußweg.",
+                "verbal_pre_transition_instruction": "Weiter auf Fußweg. Dann Rechts auf Fußweg abbiegen.",
+                "verbal_transition_alert_instruction": "Weiter auf Fußweg.",
+                "length": 0.011,
+                "time": 8.764,
+                "begin_shape_index": 96,
+                "end_shape_index": 97,
+                "travel_mode": "pedestrian"
+              },
+              {
+                "type": 10,
+                "instruction": "Rechts auf Fußweg abbiegen.",
+                "verbal_pre_transition_instruction": "Rechts auf Fußweg abbiegen.",
+                "verbal_transition_alert_instruction": "Rechts auf Fußweg abbiegen.",
+                "length": 0.021,
+                "time": 15.637,
+                "begin_shape_index": 97,
+                "end_shape_index": 99,
+                "travel_mode": "pedestrian"
+              },
+              {
+                "type": 15,
+                "instruction": "Links abbiegen.",
+                "verbal_pre_transition_instruction": "Links abbiegen.",
+                "verbal_transition_alert_instruction": "Links abbiegen.",
+                "length": 0.475,
+                "time": 346.955,
+                "begin_shape_index": 99,
+                "end_shape_index": 127,
+                "travel_mode": "pedestrian"
+              },
+              {
+                "type": 15,
+                "instruction": "Links abbiegen.",
+                "verbal_pre_transition_instruction": "Links abbiegen. Dann Weiter auf Fußweg.",
+                "verbal_transition_alert_instruction": "Links abbiegen.",
+                "length": 0.008,
+                "time": 5.647,
+                "begin_shape_index": 127,
+                "end_shape_index": 128,
+                "travel_mode": "pedestrian"
+              },
+              {
+                "type": 8,
+                "instruction": "Weiter auf Fußweg.",
+                "verbal_pre_transition_instruction": "Weiter auf Fußweg.",
+                "verbal_transition_alert_instruction": "Weiter auf Fußweg.",
+                "length": 0.164,
+                "time": 116.014,
+                "begin_shape_index": 128,
+                "end_shape_index": 141,
+                "travel_mode": "pedestrian"
+              },
+              {
+                "type": 10,
+                "instruction": "Rechts auf Fußweg abbiegen.",
+                "verbal_pre_transition_instruction": "Rechts auf Fußweg abbiegen.",
+                "verbal_transition_alert_instruction": "Rechts auf Fußweg abbiegen.",
+                "length": 0.041,
+                "time": 28.941,
+                "begin_shape_index": 141,
+                "end_shape_index": 149,
+                "travel_mode": "pedestrian"
+              },
+              {
+                "type": 10,
+                "instruction": "Rechts auf Fußweg abbiegen.",
+                "verbal_pre_transition_instruction": "Rechts auf Fußweg abbiegen.",
+                "verbal_transition_alert_instruction": "Rechts auf Fußweg abbiegen.",
+                "length": 0.059,
+                "time": 45.811,
+                "begin_shape_index": 149,
+                "end_shape_index": 152,
+                "travel_mode": "pedestrian"
+              },
+              {
+                "type": 10,
+                "instruction": "Rechts auf Fußweg abbiegen.",
+                "verbal_pre_transition_instruction": "Rechts auf Fußweg abbiegen.",
+                "verbal_transition_alert_instruction": "Rechts auf Fußweg abbiegen.",
+                "length": 0.035,
+                "time": 26.416,
+                "begin_shape_index": 152,
+                "end_shape_index": 156,
+                "travel_mode": "pedestrian"
+              },
+              {
+                "type": 5,
+                "instruction": "Ziel befindet sich auf der rechten Seite.",
+                "verbal_pre_transition_instruction": "Ziel befindet sich auf der rechten Seite.",
+                "verbal_transition_alert_instruction": "Das Ziel befindet sich auf der rechten Seite.",
+                "length": 0.0,
+                "time": 0.0,
+                "begin_shape_index": 156,
+                "end_shape_index": 156,
+                "travel_mode": "pedestrian"
+              }
+            ],
+            "shape": "w`ed`B}gugLfDB`A@lSXlKZtOArB@^AbAB^z@\\f@t@\\hB`AlNo@fOSdINjB?|NMrM_@hLiAfGu@xAStA?nPHhLHpAbAfAb@zAch@d@cSj@qOHsBf@yPbAaV@qItACCif@|GMjDEzFKpHK|R[`EyBl@uE\\}Cv@Lv@Bh@Kh@YR_EMqGGkCq@u\\G}Rl@oUtAqD{@a`@qUccJGqBk@w^fBMC{@s@_TcAiRoBcMkBeGwB_FcCoEuCgDoC_CqGuEeGyBuIsA_r@eFeH_AeEw@sKkCoKeFuLcKuMoPqAzA{I{P}AqCsFgNaAuE]_Cs@}FkDcIuFoBiAOkBWqIG{QGaGDag@`@iFDeCx@oD@cERUcIy@yG{AR}CZ_D\\cFdAmK`BuL|@aI?aN[}EUuJqAoK{DqGuEeJqDuJqF_MiGgLqHeJsGeDkByB{BcAsAwFkDk@o@wGyHoI{HoCsBmKaIy@w@qPsOiA|D}AvEcBzFgElNaB|BuIlDwAiA_CuDKIoC{ByCiAsOhBgMdI{AhAa@gC}@iBqAaA{AOyAb@iArAs@xBUlCmHFiHrKeHdIyBqGoBaHoCaDQK"
+          }
+        ],
+        "summary": {
+          "has_toll": false,
+          "has_highway": false,
+          "has_ferry": false,
+          "time": 2051.057,
+          "length": 2.799
+        },
+        "status_message": "Found route between points",
+        "status": 0,
+        "units": "kilometers",
+        "language": "de-DE"
+      }
+    },
+    {
+      "trip": {
+        "legs": [
+          {
+            "maneuvers": [
+              {
+                "type": 40,
+                "instruction": "Die Treppen nehmen.",
+                "verbal_pre_transition_instruction": "Die Treppen nehmen. Dann Weiter auf Roncalliplatz.",
+                "verbal_transition_alert_instruction": "Die Treppen nehmen.",
+                "length": 0.009,
+                "time": 6.352,
+                "begin_shape_index": 0,
+                "end_shape_index": 1,
+                "travel_mode": "pedestrian"
+              },
+              {
+                "type": 8,
+                "instruction": "Weiter auf Roncalliplatz.",
+                "verbal_pre_transition_instruction": "Weiter auf Roncalliplatz.",
+                "verbal_transition_alert_instruction": "Weiter auf Roncalliplatz.",
+                "street_names": ["Roncalliplatz"],
+                "length": 0.092,
+                "time": 65.251,
+                "begin_shape_index": 1,
+                "end_shape_index": 5,
+                "travel_mode": "pedestrian"
+              },
+              {
+                "type": 40,
+                "instruction": "Die Treppen nehmen.",
+                "verbal_pre_transition_instruction": "Die Treppen nehmen. Dann Weiter auf Fußweg.",
+                "verbal_transition_alert_instruction": "Die Treppen nehmen.",
+                "length": 0.006,
+                "time": 4.235,
+                "begin_shape_index": 5,
+                "end_shape_index": 6,
+                "travel_mode": "pedestrian"
+              },
+              {
+                "type": 8,
+                "instruction": "Weiter auf Fußweg.",
+                "verbal_pre_transition_instruction": "Weiter auf Fußweg. Dann Weiter auf Unter Goldschmied.",
+                "verbal_transition_alert_instruction": "Weiter auf Fußweg.",
+                "length": 0.006,
+                "time": 4.235,
+                "begin_shape_index": 6,
+                "end_shape_index": 8,
+                "travel_mode": "pedestrian"
+              },
+              {
+                "type": 8,
+                "instruction": "Weiter auf Unter Goldschmied.",
+                "verbal_pre_transition_instruction": "Weiter auf Unter Goldschmied.",
+                "verbal_transition_alert_instruction": "Weiter auf Unter Goldschmied.",
+                "street_names": ["Unter Goldschmied"],
+                "length": 0.262,
+                "time": 187.435,
+                "begin_shape_index": 8,
+                "end_shape_index": 26,
+                "travel_mode": "pedestrian"
+              },
+              {
+                "type": 15,
+                "instruction": "Links auf Obenmarspforten abbiegen.",
+                "verbal_pre_transition_instruction": "Links auf Obenmarspforten abbiegen.",
+                "verbal_transition_alert_instruction": "Links auf Obenmarspforten abbiegen.",
+                "street_names": ["Obenmarspforten"],
+                "length": 0.092,
+                "time": 57.148,
+                "begin_shape_index": 26,
+                "end_shape_index": 30,
+                "travel_mode": "pedestrian"
+              },
+              {
+                "type": 15,
+                "instruction": "Links auf Marsplatz abbiegen.",
+                "verbal_pre_transition_instruction": "Links auf Marsplatz abbiegen. Dann Weiter auf Alter Markt.",
+                "verbal_transition_alert_instruction": "Links auf Marsplatz abbiegen.",
+                "street_names": ["Marsplatz"],
+                "length": 0.013,
+                "time": 9.176,
+                "begin_shape_index": 30,
+                "end_shape_index": 31,
+                "travel_mode": "pedestrian"
+              },
+              {
+                "type": 8,
+                "instruction": "Weiter auf Alter Markt.",
+                "verbal_pre_transition_instruction": "Weiter auf Alter Markt.",
+                "verbal_transition_alert_instruction": "Weiter auf Alter Markt.",
+                "street_names": ["Alter Markt"],
+                "length": 0.211,
+                "time": 156.762,
+                "begin_shape_index": 31,
+                "end_shape_index": 52,
+                "travel_mode": "pedestrian"
+              },
+              {
+                "type": 15,
+                "instruction": "Links auf Mauthgasse abbiegen.",
+                "verbal_pre_transition_instruction": "Links auf Mauthgasse abbiegen.",
+                "verbal_transition_alert_instruction": "Links auf Mauthgasse abbiegen.",
+                "street_names": ["Mauthgasse"],
+                "length": 0.12,
+                "time": 86.188,
+                "begin_shape_index": 52,
+                "end_shape_index": 58,
+                "travel_mode": "pedestrian"
+              },
+              {
+                "type": 10,
+                "instruction": "Rechts auf Am Bollwerk abbiegen.",
+                "verbal_pre_transition_instruction": "Rechts auf Am Bollwerk abbiegen.",
+                "verbal_transition_alert_instruction": "Rechts auf Am Bollwerk abbiegen.",
+                "street_names": ["Am Bollwerk"],
+                "length": 0.068,
+                "time": 46.009,
+                "begin_shape_index": 58,
+                "end_shape_index": 62,
+                "travel_mode": "pedestrian"
+              },
+              {
+                "type": 15,
+                "instruction": "Links auf Frankenwerft abbiegen.",
+                "verbal_pre_transition_instruction": "Links auf Frankenwerft abbiegen.",
+                "verbal_transition_alert_instruction": "Links auf Frankenwerft abbiegen.",
+                "street_names": ["Frankenwerft"],
+                "length": 0.294,
+                "time": 211.99,
+                "begin_shape_index": 62,
+                "end_shape_index": 75,
+                "travel_mode": "pedestrian"
+              },
+              {
+                "type": 15,
+                "instruction": "Links auf Fußweg abbiegen.",
+                "verbal_pre_transition_instruction": "Links auf Fußweg abbiegen. Dann Die Treppen nehmen.",
+                "verbal_transition_alert_instruction": "Links auf Fußweg abbiegen.",
+                "length": 0.008,
+                "time": 5.647,
+                "begin_shape_index": 75,
+                "end_shape_index": 77,
+                "travel_mode": "pedestrian"
+              },
+              {
+                "type": 40,
+                "instruction": "Die Treppen nehmen.",
+                "verbal_pre_transition_instruction": "Die Treppen nehmen.",
+                "verbal_transition_alert_instruction": "Die Treppen nehmen.",
+                "length": 0.067,
+                "time": 46.221,
+                "begin_shape_index": 77,
+                "end_shape_index": 83,
+                "travel_mode": "pedestrian"
+              },
+              {
+                "type": 15,
+                "instruction": "Links auf Hohenzollernbrücke abbiegen.",
+                "verbal_pre_transition_instruction": "Links auf Hohenzollernbrücke abbiegen.",
+                "verbal_transition_alert_instruction": "Links auf Hohenzollernbrücke abbiegen.",
+                "street_names": ["Hohenzollernbrücke"],
+                "length": 0.709,
+                "time": 515.082,
+                "begin_shape_index": 83,
+                "end_shape_index": 91,
+                "travel_mode": "pedestrian"
+              },
+              {
+                "type": 15,
+                "instruction": "Links auf Fußweg abbiegen.",
+                "verbal_pre_transition_instruction": "Links auf Fußweg abbiegen. Dann Rechts auf Fußweg abbiegen.",
+                "verbal_transition_alert_instruction": "Links auf Fußweg abbiegen.",
+                "length": 0.016,
+                "time": 11.294,
+                "begin_shape_index": 91,
+                "end_shape_index": 92,
+                "travel_mode": "pedestrian"
+              },
+              {
+                "type": 10,
+                "instruction": "Rechts auf Fußweg abbiegen.",
+                "verbal_pre_transition_instruction": "Rechts auf Fußweg abbiegen. Dann Links abbiegen.",
+                "verbal_transition_alert_instruction": "Rechts auf Fußweg abbiegen.",
+                "length": 0.006,
+                "time": 4.235,
+                "begin_shape_index": 92,
+                "end_shape_index": 93,
+                "travel_mode": "pedestrian"
+              },
+              {
+                "type": 15,
+                "instruction": "Links abbiegen.",
+                "verbal_pre_transition_instruction": "Links abbiegen. Dann Weiter auf Fußweg.",
+                "verbal_transition_alert_instruction": "Links abbiegen.",
+                "length": 0.01,
+                "time": 7.058,
+                "begin_shape_index": 93,
+                "end_shape_index": 94,
+                "travel_mode": "pedestrian"
+              },
+              {
+                "type": 8,
+                "instruction": "Weiter auf Fußweg.",
+                "verbal_pre_transition_instruction": "Weiter auf Fußweg. Dann Rechts auf Fußweg abbiegen.",
+                "verbal_transition_alert_instruction": "Weiter auf Fußweg.",
+                "length": 0.011,
+                "time": 8.764,
+                "begin_shape_index": 94,
+                "end_shape_index": 95,
+                "travel_mode": "pedestrian"
+              },
+              {
+                "type": 10,
+                "instruction": "Rechts auf Fußweg abbiegen.",
+                "verbal_pre_transition_instruction": "Rechts auf Fußweg abbiegen.",
+                "verbal_transition_alert_instruction": "Rechts auf Fußweg abbiegen.",
+                "length": 0.021,
+                "time": 15.637,
+                "begin_shape_index": 95,
+                "end_shape_index": 97,
+                "travel_mode": "pedestrian"
+              },
+              {
+                "type": 15,
+                "instruction": "Links abbiegen.",
+                "verbal_pre_transition_instruction": "Links abbiegen.",
+                "verbal_transition_alert_instruction": "Links abbiegen.",
+                "length": 0.475,
+                "time": 346.955,
+                "begin_shape_index": 97,
+                "end_shape_index": 125,
+                "travel_mode": "pedestrian"
+              },
+              {
+                "type": 15,
+                "instruction": "Links abbiegen.",
+                "verbal_pre_transition_instruction": "Links abbiegen. Dann Weiter auf Fußweg.",
+                "verbal_transition_alert_instruction": "Links abbiegen.",
+                "length": 0.008,
+                "time": 5.647,
+                "begin_shape_index": 125,
+                "end_shape_index": 126,
+                "travel_mode": "pedestrian"
+              },
+              {
+                "type": 8,
+                "instruction": "Weiter auf Fußweg.",
+                "verbal_pre_transition_instruction": "Weiter auf Fußweg.",
+                "verbal_transition_alert_instruction": "Weiter auf Fußweg.",
+                "length": 0.164,
+                "time": 116.014,
+                "begin_shape_index": 126,
+                "end_shape_index": 139,
+                "travel_mode": "pedestrian"
+              },
+              {
+                "type": 10,
+                "instruction": "Rechts auf Fußweg abbiegen.",
+                "verbal_pre_transition_instruction": "Rechts auf Fußweg abbiegen.",
+                "verbal_transition_alert_instruction": "Rechts auf Fußweg abbiegen.",
+                "length": 0.041,
+                "time": 28.941,
+                "begin_shape_index": 139,
+                "end_shape_index": 147,
+                "travel_mode": "pedestrian"
+              },
+              {
+                "type": 10,
+                "instruction": "Rechts auf Fußweg abbiegen.",
+                "verbal_pre_transition_instruction": "Rechts auf Fußweg abbiegen.",
+                "verbal_transition_alert_instruction": "Rechts auf Fußweg abbiegen.",
+                "length": 0.059,
+                "time": 45.811,
+                "begin_shape_index": 147,
+                "end_shape_index": 150,
+                "travel_mode": "pedestrian"
+              },
+              {
+                "type": 10,
+                "instruction": "Rechts auf Fußweg abbiegen.",
+                "verbal_pre_transition_instruction": "Rechts auf Fußweg abbiegen.",
+                "verbal_transition_alert_instruction": "Rechts auf Fußweg abbiegen.",
+                "length": 0.035,
+                "time": 26.416,
+                "begin_shape_index": 150,
+                "end_shape_index": 154,
+                "travel_mode": "pedestrian"
+              },
+              {
+                "type": 5,
+                "instruction": "Ziel befindet sich auf der rechten Seite.",
+                "verbal_pre_transition_instruction": "Ziel befindet sich auf der rechten Seite.",
+                "verbal_transition_alert_instruction": "Das Ziel befindet sich auf der rechten Seite.",
+                "length": 0.0,
+                "time": 0.0,
+                "begin_shape_index": 154,
+                "end_shape_index": 154,
+                "travel_mode": "pedestrian"
+              }
+            ],
+            "shape": "w`ed`B}gugLfDB`A@lSXlKZtOArB@^AbAB^z@\\f@t@\\hB`AlNo@fOSdINjB?|NMrM_@hLiAfGu@xAStA?nPHhLHpAbAfAb@zAch@d@cSj@qOHsBeFi@wDcBmBcBwCwFu@_C[kAKg@cAcFm@uEi@iFc@iEe@cGGs@}@wUw@gLe@mFAQQ_BiAyJuCiSm@_IqAiT_Bw@{EByD|@aNzCe[jEyF\\PwT@oBVqRR}N}RhDkg@\\qCGqCEuSc@wKUy@CcCA]?ee@BgCnA_Cl@wF]h@fD`@FvIJ@}AqF@AjBzGDnEE\\}pJTmWX_vAR}\\Xgj@F_XoAyFv@oi@uFyFDsDoD@cERUcIy@yG{AR}CZ_D\\cFdAmK`BuL|@aI?aN[}EUuJqAoK{DqGuEeJqDuJqF_MiGgLqHeJsGeDkByB{BcAsAwFkDk@o@wGyHoI{HoCsBmKaIy@w@qPsOiA|D}AvEcBzFgElNaB|BuIlDwAiA_CuDKIoC{ByCiAsOhBgMdI{AhAa@gC}@iBqAaA{AOyAb@iArAs@xBUlCmHFiHrKeHdIyBqGoBaHoCaDQK"
+          }
+        ],
+        "summary": {
+          "has_toll": false,
+          "has_highway": false,
+          "has_ferry": false,
+          "time": 2018.513,
+          "length": 2.803
+        },
+        "status_message": "Found route between points",
+        "status": 0,
+        "units": "kilometers",
+        "language": "de-DE"
+      }
+    }
+  ]
+}

@@ -1,0 +1,232 @@
+{
+  "trip": {
+    "legs": [
+      {
+        "maneuvers": [
+          {
+            "type": 1,
+            "instruction": "Drive northwest.",
+            "verbal_pre_transition_instruction": "Drive northwest. Then Turn right onto Stammstraße.",
+            "length": 0.044,
+            "time": 46.013,
+            "begin_shape_index": 0,
+            "end_shape_index": 5,
+            "travel_mode": "drive"
+          },
+          {
+            "type": 10,
+            "instruction": "Turn right onto Stammstraße.",
+            "verbal_pre_transition_instruction": "Turn right onto Stammstraße.",
+            "verbal_transition_alert_instruction": "Turn right onto Stammstraße.",
+            "street_names": ["Stammstraße"],
+            "length": 0.096,
+            "time": 27.207,
+            "begin_shape_index": 5,
+            "end_shape_index": 10,
+            "travel_mode": "drive"
+          },
+          {
+            "type": 16,
+            "instruction": "Bear left onto Glasstraße.",
+            "verbal_pre_transition_instruction": "Bear left onto Glasstraße.",
+            "verbal_transition_alert_instruction": "Bear left onto Glasstraße.",
+            "street_names": ["Glasstraße"],
+            "length": 0.37,
+            "time": 102.869,
+            "begin_shape_index": 10,
+            "end_shape_index": 28,
+            "travel_mode": "drive"
+          },
+          {
+            "type": 10,
+            "instruction": "Turn right onto Subbelrather Straße.",
+            "verbal_pre_transition_instruction": "Turn right onto Subbelrather Straße.",
+            "verbal_transition_alert_instruction": "Turn right onto Subbelrather Straße.",
+            "street_names": ["Subbelrather Straße"],
+            "length": 1.631,
+            "time": 285.274,
+            "begin_shape_index": 28,
+            "end_shape_index": 105,
+            "travel_mode": "drive"
+          },
+          {
+            "type": 9,
+            "instruction": "Bear right onto Am Kümpchenshof.",
+            "verbal_pre_transition_instruction": "Bear right onto Am Kümpchenshof.",
+            "verbal_transition_alert_instruction": "Bear right onto Am Kümpchenshof.",
+            "street_names": ["Am Kümpchenshof"],
+            "length": 0.654,
+            "time": 107.787,
+            "begin_shape_index": 105,
+            "end_shape_index": 143,
+            "travel_mode": "drive"
+          },
+          {
+            "type": 9,
+            "instruction": "Bear right onto Tunisstraße.",
+            "verbal_pre_transition_instruction": "Bear right onto Tunisstraße. Then Bear right to stay on Tunisstraße.",
+            "verbal_transition_alert_instruction": "Bear right onto Tunisstraße.",
+            "street_names": ["Tunisstraße"],
+            "length": 0.045,
+            "time": 11.668,
+            "begin_shape_index": 143,
+            "end_shape_index": 147,
+            "travel_mode": "drive"
+          },
+          {
+            "type": 9,
+            "instruction": "Bear right to stay on Tunisstraße.",
+            "verbal_pre_transition_instruction": "Bear right to stay on Tunisstraße.",
+            "verbal_transition_alert_instruction": "Bear right to stay on Tunisstraße.",
+            "street_names": ["Tunisstraße"],
+            "length": 0.881,
+            "time": 127.061,
+            "begin_shape_index": 147,
+            "end_shape_index": 185,
+            "travel_mode": "drive"
+          },
+          {
+            "type": 20,
+            "instruction": "Take the exit.",
+            "verbal_pre_transition_instruction": "Take the exit.",
+            "verbal_transition_alert_instruction": "Take the exit.",
+            "length": 0.204,
+            "time": 50.71,
+            "begin_shape_index": 185,
+            "end_shape_index": 210,
+            "travel_mode": "drive"
+          },
+          {
+            "type": 16,
+            "instruction": "Bear left onto Cäcilienstraße/L 111. Continue on L 111.",
+            "verbal_pre_transition_instruction": "Bear left onto Cäcilienstraße, L 111.",
+            "verbal_transition_alert_instruction": "Bear left onto Cäcilienstraße.",
+            "street_names": ["L 111"],
+            "length": 0.448,
+            "time": 73.634,
+            "begin_shape_index": 210,
+            "end_shape_index": 241,
+            "travel_mode": "drive"
+          },
+          {
+            "type": 24,
+            "instruction": "Keep left to stay on L 111 toward Stadthaus/Lanxess Arena/Deutzer Brücke/Koelnmesse.",
+            "verbal_pre_transition_instruction": "Keep left to stay on L 111 toward Stadthaus, Lanxess Arena.",
+            "verbal_transition_alert_instruction": "Keep left to stay on L 111.",
+            "street_names": ["L 111"],
+            "length": 0.734,
+            "time": 120.227,
+            "begin_shape_index": 241,
+            "end_shape_index": 259,
+            "sign": {},
+            "travel_mode": "drive"
+          },
+          {
+            "type": 24,
+            "instruction": "Keep left to stay on L 111.",
+            "verbal_pre_transition_instruction": "Keep left to stay on L 111.",
+            "verbal_transition_alert_instruction": "Keep left to stay on L 111.",
+            "street_names": ["L 111"],
+            "length": 0.452,
+            "time": 74.178,
+            "begin_shape_index": 259,
+            "end_shape_index": 294,
+            "travel_mode": "drive"
+          },
+          {
+            "type": 9,
+            "instruction": "Bear right onto Opladener Straße/L 111.",
+            "verbal_pre_transition_instruction": "Bear right onto Opladener Straße, L 111.",
+            "verbal_transition_alert_instruction": "Bear right onto Opladener Straße.",
+            "street_names": ["Opladener Straße", "L 111"],
+            "length": 0.437,
+            "time": 71.649,
+            "begin_shape_index": 294,
+            "end_shape_index": 317,
+            "travel_mode": "drive"
+          },
+          {
+            "type": 15,
+            "instruction": "Turn left onto Deutz-Mülheimer Straße/L 188.",
+            "verbal_pre_transition_instruction": "Turn left onto Deutz-Mülheimer Straße, L 188.",
+            "verbal_transition_alert_instruction": "Turn left onto Deutz-Mülheimer Straße.",
+            "street_names": ["Deutz-Mülheimer Straße", "L 188"],
+            "length": 0.427,
+            "time": 69.699,
+            "begin_shape_index": 317,
+            "end_shape_index": 336,
+            "travel_mode": "drive"
+          },
+          {
+            "type": 13,
+            "instruction": "Make a left U-turn at L 188 to stay on Deutz-Mülheimer Straße/L 188.",
+            "verbal_pre_transition_instruction": "Make a left U-turn at L 188 to stay on Deutz-Mülheimer Straße, L 188.",
+            "verbal_transition_alert_instruction": "Make a left U-turn at L 188.",
+            "street_names": ["Deutz-Mülheimer Straße", "L 188"],
+            "length": 0.119,
+            "time": 31.059,
+            "begin_shape_index": 336,
+            "end_shape_index": 342,
+            "travel_mode": "drive"
+          },
+          {
+            "type": 9,
+            "instruction": "Bear right.",
+            "verbal_pre_transition_instruction": "Bear right.",
+            "verbal_transition_alert_instruction": "Bear right.",
+            "length": 0.081,
+            "time": 29.249,
+            "begin_shape_index": 342,
+            "end_shape_index": 347,
+            "travel_mode": "drive"
+          },
+          {
+            "type": 9,
+            "instruction": "Bear right.",
+            "verbal_pre_transition_instruction": "Bear right. Then Turn right.",
+            "verbal_transition_alert_instruction": "Bear right.",
+            "length": 0.01,
+            "time": 3.749,
+            "begin_shape_index": 347,
+            "end_shape_index": 348,
+            "travel_mode": "drive"
+          },
+          {
+            "type": 10,
+            "instruction": "Turn right.",
+            "verbal_pre_transition_instruction": "Turn right.",
+            "verbal_transition_alert_instruction": "Turn right.",
+            "length": 0.078,
+            "time": 57.207,
+            "begin_shape_index": 348,
+            "end_shape_index": 353,
+            "travel_mode": "drive"
+          },
+          {
+            "type": 4,
+            "instruction": "You have arrived at your destination.",
+            "verbal_pre_transition_instruction": "You have arrived at your destination.",
+            "verbal_transition_alert_instruction": "You will arrive at your destination.",
+            "length": 0.0,
+            "time": 0.0,
+            "begin_shape_index": 353,
+            "end_shape_index": 353,
+            "travel_mode": "drive"
+          }
+        ],
+        "shape": "k`yd`Bi}geLYYeFzPa@rAw@lB_E_BcBse@EuAZ_A|FkSnD_O_@iHWqD_Egi@SkCRqGqBgZiAeCoBgXR}EcEwh@yAaMiCo^KyGuAkReAaIsFev@Eu@KeClHqQ`CcGhEqKhAuCjF{Lz@}BfTii@fSwj@r@oBzEiN~@oC~BeHbDuJ~I}YzJa]rE{RlAmFrPej@z@qClE{N`H}SlAoD~B_IdCcJlF}Vn@iExAiI~HcZzGmSxAoFbAmD|AsFdCuIfA}DfE_NrDaNvMye@zC_NvLec@nMqc@~@uDdDuJlCqJxEaR`E{OdFwRpOkf@d@wAb@wAzAuGnA_Jd@yFZwGGwJY}KX}OlFmyAx@cYJqDzBgi@j@eMJ_C\\gP`@qSBuQSuJSaFk@yFwDeU_HcXmMeZwGiTsDuMm@sBw@cDYoBK{BJmC`@gCrAuBJKpL_MfLwL`CmCpCFlCsCtD{DtCwCxQyQtJiKlAqAnAsAbAyA|BkE|AuFjAoGxBeM|AqLhAgMl@wJbAoZHmC|Cs{@XgI`Bwi@HmC\\qHb@wLR{FxDm_APeCXkEVcEjA}OnFkb@rDoGvC}CtCy@|Eu@nO|GnOfGtKzChGpAhG~@|PfAxFJ`NLv]o@`p@kElUwB~K}CbLmC`QgCxIi@zFa@rVkBnTqBzE]dHLnGObEXbIl@dOdBlH`BbE~@|B`@tFzAjA`@tNbEtDbAvMpDhB\\zJfBrEb@|J\\vKPtFF|Bj@|Bp@rD^~DBrFWjMqBdHkBhCoAlDqAzAa@nBm@XMdC}@nDoAnBeAh@o@fA_BlEmGh@_Al@cAh@gA`A{BbBmDj@_Bd@{B`@qJn@gKt@uL|@oQ^eQFeLB_LAgFC}BM_Jq@cOi@gJ[kE]iE]uDkAqJiBcTo@mMSaMo@cXQsIa@eNGqBGcBOyFOgFi@oZGaESkMk@cRu@_Ya@iGg@{GcA_IoAwGyBwHqDcMoNub@sFyPcE_RQuAoAyKcA}LeAaVAc@_RugIo@sp@C_Iu@av@?gAYqQ[uLi@gKi@iEe@iD_@mBgAiEyCaIkCqEyAiBiAkAyAoAeCuB}CeB}FoAuDg@aKeAaVqAq_@aBeCYgI_AiDy@gA[_GqBiC{AcC_B}B}AsFkFsEiFeFkIsCyFaA}B{AwDuDiJy@kGwDuQg@kGK}BE_Fz@woA@eBHoK?yQDmEf@eU`Cmx@d@eRR{GXkTLgCj@qQ`BuV\\gFf@iHj@wIJ}Al@aJgG}@iK}BaDu@iKcJsAiAeYiUaTsQe@sAyAaD{PaOeB{AsK{JkQgP{B_CaCgByNyKkIuG_[wVwCqCiAxGi@xC[jBm@dFda@`WrJ~GpCxG~GxDpRlQbAbEHfAaBvFaCZuBcAyFcEsK_IiJgH"
+      }
+    ],
+    "summary": {
+      "has_toll": false,
+      "has_highway": false,
+      "has_ferry": false,
+      "time": 1289.248,
+      "length": 6.711
+    },
+    "status_message": "Found route between points",
+    "status": 0,
+    "units": "kilometers",
+    "language": "en-US"
+  }
+}

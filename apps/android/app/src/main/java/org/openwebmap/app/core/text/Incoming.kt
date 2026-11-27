@@ -15,9 +15,14 @@ sealed interface Incoming {
     data class Query(val query: String, val navigate: Boolean = false) : Incoming
 }
 
+/** A plain decimal number: not what else Kotlin's toDouble() reads ("52.37d", "1f", hex floats, "NaN"). */
+private val DECIMAL_NUMBER = Regex("^[+-]?(?:\\d+\\.?\\d*|\\.\\d+)(?:[eE][+-]?\\d+)?$")
+
+private fun number(text: String?): Double? = text?.trim()?.takeIf(DECIMAL_NUMBER::matches)?.toDoubleOrNull()
+
 private fun latLon(lat: String?, lon: String?): LngLat? {
-    val a = lat?.trim()?.toDoubleOrNull() ?: return null
-    val o = lon?.trim()?.toDoubleOrNull() ?: return null
+    val a = number(lat) ?: return null
+    val o = number(lon) ?: return null
     return LngLat(o, a).takeIf { it.isValid && !(a == 0.0 && o == 0.0) }
 }
 

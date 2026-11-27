@@ -1,0 +1,177 @@
+{
+  "features": [
+    {
+      "geometry": { "coordinates": [6.9572971, 50.9420343], "type": "Point" },
+      "properties": {
+        "city": "Cologne",
+        "country": "Germany",
+        "countrycode": "DE",
+        "district": "Altstadt-Nord",
+        "extra": {
+          "contact:email": "info@dom-apotheke-koeln.de",
+          "contact:phone": "+49 221 20050500",
+          "contact:website": "https://dom-apotheke-koeln.de/",
+          "opening_hours": "Mo-Fr 09:00-18:30; Sa 10:00-18:00; PH off",
+          "operator": "Alexandra Hewing",
+          "wheelchair": "yes"
+        },
+        "housenumber": "1",
+        "locality": "Andreasviertel",
+        "name": "Dom Apotheke",
+        "osm_id": 713717900,
+        "osm_key": "amenity",
+        "osm_type": "N",
+        "osm_value": "pharmacy",
+        "postcode": "50667",
+        "state": "North Rhine-Westphalia",
+        "street": "Bahnhofsvorplatz",
+        "type": "house"
+      },
+      "type": "Feature"
+    },
+    {
+      "geometry": { "coordinates": [6.9593637, 50.9427989], "type": "Point" },
+      "properties": {
+        "city": "Cologne",
+        "country": "Germany",
+        "countrycode": "DE",
+        "district": "Altstadt-Nord",
+        "extra": {
+          "brand": "Rossmann",
+          "contact:phone": "+49 221 1394012",
+          "contact:website": "https://www.rossmann.de",
+          "level": "0",
+          "opening_hours": "Mo-Fr 06:00-22:00; Sa 06:00-22:00; Su 08:00-22:00; PH 08:00-22:00",
+          "operator": "Dirk Rossmann GmbH",
+          "payment:cash": "yes",
+          "wheelchair": "yes"
+        },
+        "housenumber": "11",
+        "locality": "Martinsviertel",
+        "name": "Rossmann Express",
+        "osm_id": 4583480893,
+        "osm_key": "shop",
+        "osm_type": "N",
+        "osm_value": "chemist",
+        "postcode": "50667",
+        "state": "North Rhine-Westphalia",
+        "street": "Trankgasse",
+        "type": "house"
+      },
+      "type": "Feature"
+    },
+    {
+      "geometry": { "coordinates": [6.9596256, 50.9430862], "type": "Point" },
+      "properties": {
+        "city": "Cologne",
+        "country": "Germany",
+        "countrycode": "DE",
+        "district": "Altstadt-Nord",
+        "extra": {
+          "contact:email": "info@apotheke-im-hauptbahnhof-koeln.de",
+          "contact:phone": "+49 221 80111444",
+          "contact:website": "https://www.apotheke-im-hauptbahnhof-koeln.de/",
+          "level": "0",
+          "opening_hours": "Mo-Fr 07:00-20:00; Sa 09:00-20:00; Su 10:00-18:00",
+          "operator": "Alexandra Hewing",
+          "wheelchair": "yes"
+        },
+        "housenumber": "11",
+        "locality": "Martinsviertel",
+        "name": "Apotheke im Hauptbahnhof",
+        "osm_id": 1341290307,
+        "osm_key": "amenity",
+        "osm_type": "N",
+        "osm_value": "pharmacy",
+        "postcode": "50667",
+        "state": "North Rhine-Westphalia",
+        "street": "Trankgasse",
+        "type": "house"
+      },
+      "type": "Feature"
+    },
+    {
+      "geometry": { "coordinates": [6.9553986, 50.9390393], "type": "Point" },
+      "properties": {
+        "city": "Cologne",
+        "country": "Germany",
+        "countrycode": "DE",
+        "district": "Altstadt-Nord",
+        "extra": {
+          "brand": "dm",
+          "opening_hours": "Mo-Sa 09:00-20:00",
+          "phone": "+49 221 25099511",
+          "wheelchair": "yes",
+          "wheelchair:description": "Toilette Rollstuhlgerecht. Waschbecken unterfahrbar."
+        },
+        "locality": "Martinsviertel",
+        "name": "dm",
+        "osm_id": 371069815,
+        "osm_key": "shop",
+        "osm_type": "N",
+        "osm_value": "chemist",
+        "postcode": "50667",
+        "state": "North Rhine-Westphalia",
+        "street": "Minoritenstraße",
+        "type": "house"
+      },
+      "type": "Feature"
+    },
+    {
+      "geometry": { "coordinates": [6.9560822, 50.9372713], "type": "Point" },
+      "properties": {
+        "city": "Cologne",
+        "country": "Germany",
+        "countrycode": "DE",
+        "district": "Altstadt-Nord",
+        "extra": {
+          "brand": "dm",
+          "opening_hours": "Mo-Sa 10:00-20:00; Su, PH off",
+          "phone": "+49 221 25099532",
+          "wheelchair": "yes"
+        },
+        "housenumber": "73-75",
+        "locality": "Andreasviertel",
+        "name": "dm",
+        "osm_id": 613448745,
+        "osm_key": "shop",
+        "osm_type": "N",
+        "osm_value": "chemist",
+        "postcode": "50667",
+        "state": "North Rhine-Westphalia",
+        "street": "Hohe Straße",
+        "type": "house"
+      },
+      "type": "Feature"
+    },
+    {
+      "geometry": { "coordinates": [6.959126, 50.9362703], "type": "Point" },
+      "properties": {
+        "city": "Cologne",
+        "country": "Germany",
+        "countrycode": "DE",
+        "district": "Altstadt-Nord",
+        "extra": {
+          "contact:email": "augustiner-apo@web.de",
+          "contact:phone": "+49 221 2582296",
+          "contact:website": "https://www.augustiner-apotheke-koeln.de/",
+          "opening_hours": "Mo-Fr 08:00-19:00; Sa 09:00-18:00",
+          "operator": "Michael Wortmann",
+          "wheelchair": "limited"
+        },
+        "locality": "Martinsviertel",
+        "name": "Augustiner-Apotheke",
+        "osm_id": 529383121,
+        "osm_key": "amenity",
+        "osm_type": "N",
+        "osm_value": "pharmacy",
+        "postcode": "50667",
+        "state": "North Rhine-Westphalia",
+        "street": "Gürzenichstraße",
+        "type": "house"
+      },
+      "type": "Feature"
+    }
+  ],
+  "type": "FeatureCollection"
+}

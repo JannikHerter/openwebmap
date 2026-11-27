@@ -1,0 +1,53 @@
+{
+  "features": [
+    {
+      "geometry": { "coordinates": [4.8924534, 52.3730796], "type": "Point" },
+      "properties": {
+        "country": "Niederlande",
+        "countrycode": "NL",
+        "extent": [4.7287776, 52.4310638, 5.0791622, 52.2781742],
+        "extra": {
+          "website": "https://www.amsterdam.nl/",
+          "wikidata": "Q727",
+          "wikimedia_commons": "Category:Amsterdam",
+          "wikipedia": "nl:Amsterdam"
+        },
+        "name": "Amsterdam",
+        "osm_id": 271110,
+        "osm_key": "place",
+        "osm_type": "R",
+        "osm_value": "city",
+        "state": "Nordholland",
+        "type": "city"
+      },
+      "type": "Feature"
+    },
+    {
+      "geometry": { "coordinates": [4.9005805, 52.378901], "type": "Point" },
+      "properties": {
+        "city": "Amsterdam",
+        "country": "Niederlande",
+        "countrycode": "NL",
+        "district": "Centrum",
+        "extra": {
+          "internet_access": "no",
+          "wheelchair": "yes",
+          "wikidata": "Q50719",
+          "wikimedia_commons": "Category:Amsterdam Central station",
+          "wikipedia": "nl:Station Amsterdam Centraal"
+        },
+        "name": "Amsterdam Hauptbahnhof",
+        "osm_id": 4290854847,
+        "osm_key": "railway",
+        "osm_type": "N",
+        "osm_value": "station",
+        "postcode": "1012 AB",
+        "state": "Nordholland",
+        "street": "Middentunnel",
+        "type": "house"
+      },
+      "type": "Feature"
+    }
+  ],
+  "type": "FeatureCollection"
+}

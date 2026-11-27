@@ -1,0 +1,56 @@
+{
+  "type": "Feature",
+  "id": "autobahn:2026-058625--vi-fbm.2026-11-23_07-00-00-000.devi-bs.2026-11-23_00-00-00-000_001.de1",
+  "geometry": {
+    "type": "LineString",
+    "coordinates": [
+      [6.835115135, 51.273950416],
+      [6.8352982, 51.273949501],
+      [6.8354844, 51.273951801],
+      [6.8357129, 51.273963301],
+      [6.8358447, 51.273974601],
+      [6.8360308, 51.273994701],
+      [6.8362013, 51.274018501],
+      [6.8363714, 51.274049101],
+      [6.8365387, 51.274088101],
+      [6.8367198, 51.274132201],
+      [6.8369364, 51.274200701],
+      [6.8371508, 51.274280301],
+      [6.8374422, 51.274393601],
+      [6.8376719, 51.274482901],
+      [6.8378305, 51.274540901],
+      [6.8379586, 51.274583901],
+      [6.8381266, 51.274640201],
+      [6.838473, 51.274747301],
+      [6.8385129, 51.274763601],
+      [6.8385495, 51.274781701],
+      [6.8386497, 51.274848001],
+      [6.8394216, 51.275082501],
+      [6.8401806, 51.275323801],
+      [6.840880794, 51.275548087]
+    ]
+  },
+  "properties": {
+    "id": "autobahn:2026-058625--vi-fbm.2026-11-23_07-00-00-000.devi-bs.2026-11-23_00-00-00-000_001.de1",
+    "source": "autobahn",
+    "kind": "closure",
+    "title": "A44 Schallschutzarbeiten Sperrung Einfahrt Reichswaldallee (Anschlussstelle)",
+    "description": [
+      "Zeitraum dieser Bauphase:",
+      "Beginn: 23.11.26 um 07:00 Uhr",
+      "Ende: 04.12.26 um 16:00 Uhr",
+      "(Ende der Gesamtmaßnahme: 04.12.26)",
+      "Von Auffahrt auf die A44: Reichswaldallee (aus Richtung Reichswaldallee) nach A44: Düsseldorf -> Essen, zwischen AK Düsseldorf-Nord und 2.4 km vor AS Ratingen-Schwarzbach",
+      "Länge: konnte nicht ermittelt werden",
+      "A44 Schallschutzarbeiten Sperrung Einfahrt Reichswaldallee"
+    ],
+    "active": true,
+    "blocking": true,
+    "updatedAt": "2026-11-27T14:02:38.978Z",
+    "road": "A44",
+    "routable": true,
+    "direction": "Reichswaldallee (aus Richtung Reichswaldallee) nach A44",
+    "startsAt": "2026-11-23T06:00:00.000Z",
+    "endsAt": "2026-12-04T15:00:00.000Z"
+  }
+}

@@ -1,0 +1,15 @@
+{
+  "trip": {
+    "legs": [{ "summary": { "time": 1111.699, "length": 7.736 } }],
+    "summary": {
+      "has_toll": false,
+      "has_highway": false,
+      "has_ferry": false,
+      "time": 1111.699,
+      "length": 7.736
+    },
+    "status_message": "Found route between points",
+    "status": 0,
+    "units": "kilometers"
+  }
+}

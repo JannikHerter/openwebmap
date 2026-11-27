@@ -1,0 +1,56 @@
+{
+  "type": "FeatureCollection",
+  "features": [
+    {
+      "type": "Feature",
+      "geometry": { "type": "LineString", "coordinates": [[5.0619, 52.0967], [5.0624, 52.0959]] },
+      "properties": {
+        "id": "ndw-closures:NDW18_b3f9c01a-8ba6-4d4b-ae50-1fc5d0adcf27",
+        "source": "ndw-closures",
+        "kind": "closure",
+        "active": true,
+        "blocking": true,
+        "measure": "carriagewayClosures"
+      }
+    },
+    {
+      "type": "Feature",
+      "geometry": { "type": "LineString", "coordinates": [[5.2454, 52.375], [5.2448, 52.375]] },
+      "properties": {
+        "id": "ndw-closures:NDW18_e4655f08-de05-4181-8ea7-ef4c2ce7d65b",
+        "source": "ndw-closures",
+        "kind": "closure",
+        "active": false,
+        "blocking": false,
+        "measure": "carriagewayClosures"
+      }
+    },
+    {
+      "type": "Feature",
+      "geometry": {
+        "type": "LineString",
+        "coordinates": [[4.5757, 52.2276], [4.5799, 52.2278], [4.5808, 52.2279], [4.5856, 52.2281]]
+      },
+      "properties": {
+        "id": "ndw-closures:RWS01_M1181857_CLOSED_LANES_D2_WWA",
+        "source": "ndw-closures",
+        "kind": "roadworks",
+        "active": true,
+        "blocking": false,
+        "measure": "laneClosures"
+      }
+    },
+    {
+      "type": "Feature",
+      "geometry": { "type": "Point", "coordinates": [4.826202, 52.43887] },
+      "properties": {
+        "id": "ndw-bridges:BMS01_NLZAA002360562200026_771047289_01",
+        "source": "ndw-bridges",
+        "kind": "closure",
+        "active": true,
+        "blocking": true,
+        "measure": "bridgeOpen"
+      }
+    }
+  ]
+}

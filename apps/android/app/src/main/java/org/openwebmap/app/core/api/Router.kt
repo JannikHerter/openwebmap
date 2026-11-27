@@ -21,6 +21,7 @@ import org.openwebmap.app.core.geo.chunkShape
 import org.openwebmap.app.core.geo.decodePolyline
 import org.openwebmap.app.core.geo.distanceM
 import org.openwebmap.app.core.geo.encodePolyline
+import org.openwebmap.app.core.geo.lineLength
 import org.openwebmap.app.core.model.CongestionLevel
 import org.openwebmap.app.core.model.CongestionSpan
 import org.openwebmap.app.core.model.Maneuver
@@ -241,9 +242,10 @@ internal fun congestionSpans(edges: List<VEdge>, shape: List<LngLat>): List<Cong
         if (last != null && last.level == level && last.to == from) last.to = to
         else spans += Span(level, from, to)
     }
+    // an index beyond the shape: what is there of the stretch (the web app's `slice`)
     return spans
-        .filter { it.from >= 0 && it.to < shape.size }
-        .map { CongestionSpan(it.level, shape.subList(it.from, it.to + 1)) }
+        .filter { it.from >= 0 && it.from < shape.size }
+        .map { CongestionSpan(it.level, shape.subList(it.from, minOf(it.to + 1, shape.size))) }
         .filter { it.coordinates.size >= 2 }
 }
 
@@ -277,6 +279,12 @@ fun speedLimitAt(spans: List<SpeedLimitSpan>, alongM: Double): SpeedLimit {
     val span = spans.firstOrNull { alongM >= it.fromM && alongM < it.toM }
     return SpeedLimit(span != null, span?.kph)
 }
+
+/** `trip.summary.time` of an answer, if it has one (an answer without a time is not "0 s"). */
+private fun tripTime(body: String): Double? = runCatching {
+    val trip = (lenientJson.parseToJsonElement(body) as? JsonObject)?.get("trip") as? JsonObject
+    ((trip?.get("summary") as? JsonObject)?.get("time") as? JsonPrimitive)?.takeUnless { it.isString }?.doubleOrNull
+}.getOrNull()
 
 /** Valhalla's "exact route match failed" (edge walk) error. */
 private const val EDGE_WALK_FAILED = 443
@@ -507,10 +515,10 @@ class Router(
             } catch (_: ApiException) {
                 null
             }
-            val edges = data?.edges.orEmpty()
-            out += speedLimitSpans(edges, offset)
-            offset += edges.sumOf { (it.length ?: 0.0) * 1000 }.takeIf { it > 0 }
-                ?: points.zipWithNext { a, b -> distanceM(a, b) }.sum()
+            out += speedLimitSpans(data?.edges.orEmpty(), offset)
+            // the next piece starts where it starts on the route, not where the matched edges
+            // of this one add up to
+            offset += lineLength(points)
         }
         return out
     }
@@ -536,8 +544,7 @@ class Router(
                 } catch (_: ApiException) {
                     return@async null
                 }
-                if (!res.ok) null
-                else runCatching { lenientJson.decodeFromString<VResponse>(res.body).trip?.summary?.time }.getOrNull()
+                if (!res.ok) null else tripTime(res.body)
             }
         }.awaitAll()
         if (times.isEmpty() || times.any { it == null }) null else times.filterNotNull().sum()

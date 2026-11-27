@@ -1,0 +1,164 @@
+package org.openwebmap.app.core.geo
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/**
+ * The expected numbers are what the web app's lib/geo.ts gives for the same input: both must
+ * put a position on a route in the same place.
+ */
+class GeoTest {
+    private val dom = LngLat(6.9583, 50.9413)
+    private val duesseldorf = LngLat(6.7735, 51.2277)
+
+    // east along 52° N, then north: 685 m and 1112 m
+    private val corner = listOf(LngLat(13.0, 52.0), LngLat(13.01, 52.0), LngLat(13.01, 52.01))
+
+    @Test
+    fun `measures the distance between two places like the web app`() {
+        assertEquals(34_362.854, distanceM(dom, duesseldorf), 0.001)
+        assertEquals(0.0, distanceM(dom, dom), 0.0)
+    }
+
+    @Test
+    fun `gives the compass bearing from one place to another`() {
+        assertEquals(338.0077, bearingDeg(dom, duesseldorf), 0.0001)
+        assertEquals(157.8639, bearingDeg(duesseldorf, dom), 0.0001)
+        assertEquals(90.0, bearingDeg(LngLat(7.0, 51.0), LngLat(7.001, 51.0)), 0.001)
+        assertEquals(180.0, bearingDeg(LngLat(7.0, 51.0), LngLat(7.0, 50.9)), 0.0)
+    }
+
+    @Test
+    fun `takes the short way round between two bearings`() {
+        assertEquals(20.0, angleDiff(350.0, 10.0), 1e-9)
+        assertEquals(180.0, angleDiff(0.0, 180.0), 1e-9)
+        assertEquals(90.0, angleDiff(45.0, 315.0), 1e-9)
+    }
+
+    @Test
+    fun `snaps a point beside a segment onto it`() {
+        val snap = snapToLine(corner, LngLat(13.004, 52.0003))!!
+        assertEquals(0, snap.index)
+        assertEquals(13.004, snap.point.lon, 1e-9)
+        assertEquals(52.0, snap.point.lat, 1e-9)
+        assertEquals(33.3585, snap.distanceM, 0.0001)
+        assertEquals(273.8323, snap.alongM, 0.0001)
+    }
+
+    @Test
+    fun `snaps a point on the second segment with the distance along the whole line`() {
+        val snap = snapToLine(corner, LngLat(13.0102, 52.004))!!
+        assertEquals(1, snap.index)
+        assertEquals(13.6905, snap.distanceM, 0.0001)
+        assertEquals(1129.3044, snap.alongM, 0.0001)
+    }
+
+    @Test
+    fun `snaps a point before the start to the first vertex`() {
+        val snap = snapToLine(corner, LngLat(12.99, 52.0))!!
+        assertEquals(0, snap.index)
+        assertEquals(LngLat(13.0, 52.0), snap.point)
+        assertEquals(684.5853, snap.distanceM, 0.0001)
+        assertEquals(0.0, snap.alongM, 0.0)
+    }
+
+    @Test
+    fun `has nothing to snap to on a line of one point`() {
+        assertNull(snapToLine(listOf(LngLat(13.0, 52.0)), LngLat(13.0, 52.0)))
+        assertNull(snapToLine(emptyList(), LngLat(13.0, 52.0)))
+    }
+
+    @Test
+    fun `sums the distance up to each vertex`() {
+        val cum = cumulative(corner)
+        assertEquals(3, cum.size)
+        assertEquals(0.0, cum[0], 0.0)
+        assertEquals(684.5853, cum[1], 0.0001)
+        assertEquals(1796.5361, cum[2], 0.0001)
+        assertEquals(1796.5361, lineLength(corner), 0.0001)
+    }
+
+    @Test
+    fun `finds the point a given distance along a line`() {
+        val cum = cumulative(corner)
+        val onFirst = pointAlong(corner, cum, 500.0)
+        assertEquals(0, onFirst.index)
+        assertEquals(13.0073037, onFirst.point.lon, 1e-7)
+        assertEquals(52.0, onFirst.point.lat, 1e-9)
+        val onSecond = pointAlong(corner, cum, 1000.0)
+        assertEquals(1, onSecond.index)
+        assertEquals(13.01, onSecond.point.lon, 1e-9)
+        assertEquals(52.0028366, onSecond.point.lat, 1e-7)
+    }
+
+    @Test
+    fun `stays on the line when asked for a point before its start or beyond its end`() {
+        val cum = cumulative(corner)
+        assertEquals(PointOnLine(LngLat(13.0, 52.0), 0), pointAlong(corner, cum, -5.0))
+        assertEquals(PointOnLine(LngLat(13.01, 52.01), 1), pointAlong(corner, cum, 99_999.0))
+    }
+
+    @Test
+    fun `gives the box around a line as west south east north`() {
+        assertEquals(BBox(13.0, 52.0, 13.01, 52.01), bboxOf(corner))
+    }
+
+    @Test
+    fun `tells whether a box contains a point or another box`() {
+        val box = BBox(6.9, 50.9, 7.0, 51.0)
+        assertTrue(box.contains(LngLat(6.95, 50.95)))
+        assertFalse(box.contains(LngLat(7.05, 50.95)))
+        assertTrue(box.contains(BBox(6.91, 50.91, 6.99, 50.99)))
+        assertFalse(box.contains(BBox(6.91, 50.91, 7.01, 50.99)))
+    }
+
+    @Test
+    fun `accepts only coordinates on the globe`() {
+        assertTrue(LngLat(6.95, 50.94).isValid)
+        assertTrue(LngLat(-180.0, -90.0).isValid)
+        assertFalse(LngLat(6.95, 95.0).isValid)
+        assertFalse(LngLat(181.0, 50.0).isValid)
+        assertFalse(LngLat(Double.NaN, 50.0).isValid)
+        assertFalse(LngLat(6.95, Double.POSITIVE_INFINITY).isValid)
+    }
+
+    // ~111 m per 0.001° latitude
+    private val north = List(101) { LngLat(7.0, 50 + it * 0.001) }
+
+    @Test
+    fun `keeps a short shape in one piece`() {
+        val chunks = chunkShape(north, 50_000.0)
+        assertEquals(1, chunks.size)
+        assertEquals(101, chunks[0].size)
+    }
+
+    @Test
+    fun `splits a long shape into connected pieces below the limit`() {
+        val chunks = chunkShape(north, 2_000.0)
+        assertTrue(chunks.size > 4)
+        for ((i, chunk) in chunks.withIndex()) {
+            assertTrue(lineLength(chunk) <= 2_000.0)
+            // the last point of a piece is the first of the next one
+            chunks.getOrNull(i + 1)?.let { assertEquals(chunk.last(), it.first()) }
+        }
+        assertEquals(north.first(), chunks.first().first())
+        assertEquals(north.last(), chunks.last().last())
+        // every point once, apart from the shared ends
+        assertEquals(north.size + chunks.size - 1, chunks.sumOf { it.size })
+    }
+
+    @Test
+    fun `sends a segment longer than the limit as a piece of its own`() {
+        val chunks = chunkShape(listOf(LngLat(7.0, 50.0), LngLat(7.0, 51.0), LngLat(7.0, 51.001)), 2_000.0)
+        assertEquals(listOf(2, 2), chunks.map { it.size })
+    }
+
+    @Test
+    fun `has no pieces for a shape without a segment`() {
+        assertEquals(emptyList<List<LngLat>>(), chunkShape(listOf(LngLat(7.0, 50.0))))
+        assertEquals(emptyList<List<LngLat>>(), chunkShape(emptyList()))
+    }
+}

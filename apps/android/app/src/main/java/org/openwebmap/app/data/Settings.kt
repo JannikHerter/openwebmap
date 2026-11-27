@@ -38,7 +38,7 @@ data class Prefs(
  * network (a home server); anything else must be https.
  */
 fun normalizeServerUrl(input: String): String? {
-    var text = input.trim().trimEnd('/')
+    var text = input.trim()
     if (text.isEmpty()) return null
     if (!text.contains("://")) text = "https://$text"
     val uri = runCatching { java.net.URI(text) }.getOrNull() ?: return null
@@ -48,7 +48,8 @@ fun normalizeServerUrl(input: String): String? {
     if (uri.userInfo != null || uri.query != null || uri.fragment != null) return null
     if (scheme == "http" && !isLocalHost(host)) return null
     val port = if (uri.port >= 0) ":${uri.port}" else ""
-    return "$scheme://$host$port${uri.path.orEmpty().trimEnd('/')}"
+    // the path as written: an escaped character stays escaped
+    return "$scheme://$host$port${uri.rawPath.orEmpty().trimEnd('/')}"
 }
 
 private fun isLocalHost(host: String): Boolean {

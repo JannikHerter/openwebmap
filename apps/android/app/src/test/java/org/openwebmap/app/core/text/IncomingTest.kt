@@ -1,0 +1,192 @@
+package org.openwebmap.app.core.text
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Test
+import org.openwebmap.app.core.geo.LngLat
+
+/**
+ * Ports apps/web/src/lib/incoming.test.ts; `google.navigation:` links (what Android Auto and
+ * assistants send) are new on Android.
+ */
+class IncomingTest {
+    private fun spot(lon: Double, lat: Double, name: String? = null) = Incoming.Spot(LngLat(lon, lat), name)
+
+    // ---- geo: ----
+
+    @Test
+    fun `reads coordinates, labels and addresses of geo links`() {
+        assertEquals(spot(4.8926, 52.3731), parseGeoUri("geo:52.3731,4.8926"))
+        assertEquals(spot(4.8926, 52.3731), parseGeoUri("geo:52.3731,4.8926;u=35"))
+        assertEquals(spot(4.8926, 52.3731, "Dam"), parseGeoUri("geo:0,0?q=52.3731,4.8926(Dam)"))
+        assertEquals(Incoming.Query("Domkloster 4, Köln"), parseGeoUri("geo:0,0?q=Domkloster%204%2C%20K%C3%B6ln"))
+        assertEquals(spot(6.95, 50.94, "Kölner Dom"), parseGeoUri("geo:50.94,6.95?q=K%C3%B6lner%20Dom"))
+    }
+
+    @Test
+    fun `reads geo links as other apps write them`() {
+        assertEquals(spot(4.8926, 52.3731), parseGeoUri("  GEO:52.3731,4.8926?z=17 "))
+        assertEquals(Incoming.Query("Damrak 1 Amsterdam"), parseGeoUri("geo:0,0?q=Damrak+1+Amsterdam"))
+        assertEquals(spot(4.8926, 52.3731), parseGeoUri("geo:0,0?q=52.3731,4.8926"))
+        assertEquals(spot(4.8926, 52.3731, "Dam Square"), parseGeoUri("geo:0,0?q=52.3731%2C4.8926%28Dam%20Square%29"))
+        // altitude after the coordinates
+        assertEquals(spot(6.95, 50.94), parseGeoUri("geo:50.94,6.95,53"))
+        // seeing a place is not asking for the way there
+        assertEquals(false, (parseGeoUri("geo:52.3731,4.8926") as Incoming.Spot).navigate)
+        assertEquals(false, (parseGeoUri("geo:0,0?q=Dom") as Incoming.Query).navigate)
+    }
+
+    @Test
+    fun `refuses what isn't a place`() {
+        assertNull(parseGeoUri("geo:0,0"))
+        assertNull(parseGeoUri("geo:95,4"))
+        assertNull(parseGeoUri("https://example.com"))
+        assertNull(parseGeoUri("geo:"))
+        assertNull(parseGeoUri("geo:52.37"))
+        assertNull(parseGeoUri("geo:abc,def"))
+        assertNull(parseGeoUri(""))
+        // numbers as Java writes them are no coordinates (the web app's Number() refuses them too)
+        assertNull(parseGeoUri("geo:52.37d,4.89f"))
+        assertNull(parseGeoUri("geo:0x1p5,4.89"))
+        assertNull(parseGeoUri("geo:NaN,4.89"))
+    }
+
+    // ---- google.navigation: ----
+
+    @Test
+    fun `a navigation link with coordinates is a spot to navigate to`() {
+        assertEquals(
+            Incoming.Spot(LngLat(4.89, 52.37), navigate = true),
+            parseNavigationUri("google.navigation:q=52.37,4.89"),
+        )
+        assertEquals(
+            Incoming.Spot(LngLat(4.89, 52.37), navigate = true),
+            parseNavigationUri("google.navigation:q=52.37%2C4.89&mode=d"),
+        )
+        assertEquals(
+            Incoming.Spot(LngLat(-0.1276, 51.5072), navigate = true),
+            parseNavigationUri("GOOGLE.NAVIGATION:q=51.5072,+-0.1276"),
+        )
+    }
+
+    @Test
+    fun `a navigation link with an address is a search to navigate to`() {
+        assertEquals(
+            Incoming.Query("Damrak 1 Amsterdam", navigate = true),
+            parseNavigationUri("google.navigation:q=Damrak+1+Amsterdam&mode=d"),
+        )
+        assertEquals(
+            Incoming.Query("Kölner Dom", navigate = true),
+            parseNavigationUri("google.navigation:mode=w&q=K%C3%B6lner%20Dom"),
+        )
+        assertEquals(
+            Incoming.Query("Dom", navigate = true),
+            parseNavigationUri("google.navigation://?q=Dom"),
+        )
+    }
+
+    @Test
+    fun `a navigation link with labelled coordinates keeps the label as the name`() {
+        assertEquals(
+            Incoming.Spot(LngLat(4.89, 52.37), "Dam", navigate = true),
+            parseNavigationUri("google.navigation:q=52.37,4.89(Dam)"),
+        )
+        assertEquals(
+            Incoming.Spot(LngLat(4.89, 52.37), "Dam Square", navigate = true),
+            parseNavigationUri("google.navigation:q=52.37%2C4.89%28Dam+Square%29"),
+        )
+        assertEquals(
+            Incoming.Spot(LngLat(4.89, 52.37), navigate = true),
+            parseNavigationUri("google.navigation:q=52.37,4.89()"),
+        )
+    }
+
+    @Test
+    fun `a navigation link without a destination is nothing`() {
+        assertNull(parseNavigationUri("google.navigation:"))
+        assertNull(parseNavigationUri("google.navigation:q="))
+        assertNull(parseNavigationUri("google.navigation:q=+++"))
+        assertNull(parseNavigationUri("google.navigation:mode=d"))
+        assertNull(parseNavigationUri("geo:52.37,4.89"))
+        assertNull(parseNavigationUri("https://www.google.com/maps/dir/?api=1&destination=52.37,4.89"))
+        assertNull(parseNavigationUri(""))
+    }
+
+    @Test
+    fun `a malformed navigation link is searched for as it is, not a crash`() {
+        // a broken escape: the words as they came
+        assertEquals(Incoming.Query("100%zz", navigate = true), parseNavigationUri("google.navigation:q=100%zz"))
+        // coordinates that are none are words
+        assertEquals(Incoming.Query("95,200", navigate = true), parseNavigationUri("google.navigation:q=95,200"))
+        assertEquals(Incoming.Query("0,0", navigate = true), parseNavigationUri("google.navigation:q=0,0"))
+        // no novel in the search box
+        assertEquals(200, (parseNavigationUri("google.navigation:q=" + "a".repeat(500)) as Incoming.Query).query.length)
+    }
+
+    // ---- links of other map apps ----
+
+    @Test
+    fun `finds the spot in other apps' links`() {
+        assertEquals(
+            LngLat(6.9582814, 50.9412784),
+            coordinatesInLink("https://www.google.com/maps/place/K%C3%B6lner+Dom/@50.9412784,6.9582814,17z"),
+        )
+        // the place, not the middle of the view
+        assertEquals(
+            LngLat(6.9582814, 50.9412784),
+            coordinatesInLink("https://www.google.com/maps/place/X/@50.1,6.1,17z/data=!3m1!4b1!4m6!3m5!3d50.9412784!4d6.9582814"),
+        )
+        assertEquals(LngLat(4.89, 52.37), coordinatesInLink("https://maps.google.com/?q=52.37,4.89"))
+        assertEquals(LngLat(4.35, 50.85), coordinatesInLink("https://maps.apple.com/?ll=50.85,4.35&q=Grand-Place"))
+        assertEquals(LngLat(6.13, 49.61), coordinatesInLink("https://www.openstreetmap.org/?mlat=49.61&mlon=6.13#map=17/49.61/6.13"))
+        assertEquals(LngLat(4.4025, 51.2194), coordinatesInLink("https://www.openstreetmap.org/#map=15/51.2194/4.4025"))
+        assertEquals(LngLat(4.89, 52.37), coordinatesInLink("https://www.google.com/maps/dir/?api=1&destination=52.37%2C4.89"))
+        assertEquals(LngLat(4.89, 52.37), coordinatesInLink("https://osmand.net/map?pin=52.37,4.89#15/52.37/4.89"))
+    }
+
+    @Test
+    fun `can't read short links or what is no link`() {
+        assertNull(coordinatesInLink("https://maps.app.goo.gl/AbCdEf123"))
+        assertNull(coordinatesInLink("not a link"))
+        assertNull(coordinatesInLink("https://maps.google.com/?q=Kölner+Dom"))
+        assertNull(coordinatesInLink("https://www.openstreetmap.org/?mlat=95&mlon=6.13"))
+    }
+
+    // ---- shared texts ----
+
+    @Test
+    fun `uses the link's coordinates and the shared name`() {
+        assertEquals(
+            spot(6.9583, 50.9413, "Kölner Dom"),
+            parseShared("", "Kölner Dom\nDomkloster 4, 50667 Köln\nhttps://www.google.com/maps/@50.9413,6.9583,17z", ""),
+        )
+        // the title, when the sharing app gives one
+        assertEquals(
+            spot(6.9583, 50.9413, "Cathedral"),
+            parseShared(" Cathedral ", "Kölner Dom\nhttps://www.google.com/maps/@50.9413,6.9583,17z"),
+        )
+        assertEquals(spot(4.89, 52.37), parseShared("", "", "https://maps.google.com/?q=52.37,4.89"))
+    }
+
+    @Test
+    fun `searches for the name when the link is a short link`() {
+        assertEquals(Incoming.Query("Kölner Dom"), parseShared("", "Kölner Dom\nhttps://maps.app.goo.gl/AbCdEf123", ""))
+    }
+
+    @Test
+    fun `reads typed coordinates and geo links`() {
+        assertEquals(spot(13.3777, 52.5163), parseShared("", "52.5163, 13.3777", ""))
+        assertEquals(spot(13.3777, 52.5163, "Brandenburger Tor"), parseShared("Brandenburger Tor", "52.5163, 13.3777", ""))
+        assertEquals(spot(6.13, 49.61), parseShared("", "geo:49.61,6.13", ""))
+        assertEquals(spot(6.13, 49.61), parseShared("", "", "geo:49.61,6.13"))
+        assertNull(parseShared("", "", ""))
+        assertNull(parseShared("  ", " \n ", ""))
+    }
+
+    @Test
+    fun `puts a link it can't read in the search box`() {
+        assertEquals(Incoming.Query("https://maps.app.goo.gl/AbC"), parseShared("", "", "https://maps.app.goo.gl/AbC"))
+        assertEquals(Incoming.Query("Dom Köln"), parseShared("", "Dom Köln", ""))
+        assertEquals(Incoming.Query("Reiseziel"), parseShared("Reiseziel", "", ""))
+    }
+}

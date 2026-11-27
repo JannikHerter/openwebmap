@@ -1,0 +1,638 @@
+package org.openwebmap.app.core.api
+
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.test.currentTime
+import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
+import org.junit.Test
+import org.openwebmap.app.core.geo.LngLat
+import org.openwebmap.app.core.model.Place
+import org.openwebmap.app.testing.FakeHttp
+import org.openwebmap.app.testing.Request
+import org.openwebmap.app.testing.fixture
+import org.openwebmap.app.testing.fixtureJson
+import org.openwebmap.app.testing.ok
+
+/**
+ * Search: the merging of local and far results (a port of the web app's
+ * search/photon.test.ts) and the client against recorded answers of the geocoder.
+ */
+@OptIn(ExperimentalCoroutinesApi::class)
+class GeocoderTest {
+    private fun place(id: String, name: String, kind: String) = Place(id = id, name = name, kind = kind, lngLat = LngLat(0.0, 0.0))
+
+    private fun at(
+        id: String,
+        name: String,
+        lon: Double,
+        lat: Double,
+        category: String? = null,
+        wikidata: String? = null,
+        kind: String = "house",
+        address: String = id,
+    ) = Place(
+        id = id,
+        name = name,
+        kind = kind,
+        lngLat = LngLat(lon, lat),
+        address = address,
+        category = category,
+        tags = wikidata?.let { mapOf("wikidata" to it) } ?: emptyMap(),
+    )
+
+    private val cologne = SearchView(LngLat(6.9583, 50.9413), 10.0)
+    private fun ids(places: List<Place>) = places.map { it.id }
+
+    // ---- mergeResults (search bias) ----
+
+    // Berlin, typing "Amsterdam": the biased query only returns local streets
+    private val streets = listOf(
+        place("W1", "Amsterdamer Straße", "street"),
+        place("W2", "Amsterdamer Straße", "street"),
+        place("W3", "Amsterdamer Straße", "street"),
+    )
+    private val amsterdams = listOf(
+        place("R1", "Amsterdam", "city"),
+        place("R2", "Amsterdam", "city"),
+        place("N3", "Amsterdam Airport Schiphol", "house"),
+    )
+
+    @Test
+    fun `puts the exact city match first and keeps the local results`() {
+        val merged = mergeResults(streets, amsterdams, "Amsterdam", 8)
+        assertEquals("Amsterdam", merged[0].name)
+        // local results are kept (identical-looking ones merged into one)
+        assertEquals(1, merged.count { it.name == "Amsterdamer Straße" })
+        // non-settlement, non-exact global results (airport) are not mixed in
+        assertFalse(merged.any { it.id == "N3" })
+    }
+
+    @Test
+    fun `ignores case and accents, dedupes, respects the limit`() {
+        val merged = mergeResults(listOf(place("R1", "Köln", "city")), listOf(place("R1", "Köln", "city")), "koln", 8)
+        assertEquals(1, merged.size)
+        assertEquals(2, mergeResults(streets, amsterdams, "amsterdam", 2).size)
+    }
+
+    @Test
+    fun `merges results that look identical, a city as node and as boundary`() {
+        val a = place("N1", "Amsterdam", "city").copy(address = "North Holland, Netherlands")
+        val b = place("R1", "Amsterdam", "city").copy(address = "North Holland, Netherlands")
+        assertEquals(listOf("N1"), ids(mergeResults(emptyList(), listOf(a, b), "Amsterdam", 8)))
+    }
+
+    @Test
+    fun `trusts the global ranking for cities even when the localized name differs`() {
+        // en: "München" → Munich (city) first, villages named München are type district
+        val global = listOf(place("R1", "Munich", "city"), place("R2", "München", "district"), place("R3", "München", "district"))
+        val merged = mergeResults(listOf(place("W1", "Münchener Straße", "street")), global, "München", 8)
+        assertEquals(listOf("R1", "W1"), ids(merged).take(2))
+    }
+
+    @Test
+    fun `never lets a far-away street with the same name jump ahead of local results`() {
+        val merged = mergeResults(listOf(place("W1", "Hauptstraße", "street")), listOf(place("W2", "Hauptstraße", "street")), "Hauptstraße", 8)
+        assertEquals("W1", merged[0].id)
+    }
+
+    @Test
+    fun `does not disturb purely local searches`() {
+        val local = listOf(place("N1", "Bahnhofstraße 1", "house"), place("N2", "Bahnhofstraße", "street"))
+        assertEquals("N1", mergeResults(local, listOf(place("W9", "Bahnhofstraße", "street")), "Bahnhofstraße 1", 8)[0].id)
+    }
+
+    @Test
+    fun `puts a well-known place of that name before local namesakes`() {
+        val famous = at("W518071791", "Brandenburger Tor", 0.0, 0.0, "tourism=attraction", "Q82425", address = "Berlin")
+        val street = at("W5", "Brandenburger Tor", 0.0, 0.0, "highway=residential", kind = "street", address = "Hürtgenwald")
+        // ~200 km from the view
+        val restaurant = at("N6", "Brandenburger Tor", 9.25, 51.99, "amenity=restaurant", address = "Bad Pyrmont")
+        val view = SearchView(LngLat(6.96, 50.94), 10.0)
+        assertEquals(
+            listOf("W518071791", "W5", "N6"),
+            ids(mergeResults(listOf(street, restaurant), listOf(famous), "Brandenburger Tor", 8, view)),
+        )
+        // looking at Potsdam's own gate (also on Wikidata): the local results stay first
+        val potsdam = famous.copy(id = "W7", address = "Potsdam", tags = mapOf("wikidata" to "Q1"))
+        assertEquals(
+            listOf("W7", "W5", "W518071791"),
+            ids(mergeResults(listOf(potsdam, street), listOf(famous), "Brandenburger Tor", 8)),
+        )
+    }
+
+    @Test
+    fun `does not put a far-away station of a generic name above the local one`() {
+        fun station(id: String, city: String) =
+            place(id, "Hauptbahnhof", "house").copy(category = "building=train_station", address = city, tags = mapOf("wikidata" to "Q$id"))
+        val local = listOf(station("1", "Solingen"), station("2", "Bonn").copy(tags = emptyMap()))
+        val merged = mergeResults(local, listOf(station("9", "Halle (Saale)")), "Hauptbahnhof", 8)
+        assertEquals("Solingen", merged[0].address)
+        assertEquals(2, merged.indexOfFirst { it.address == "Halle (Saale)" })
+    }
+
+    @Test
+    fun `near Cologne, Zoo is Cologne's zoo, not a far district called Zoo`() {
+        val biased = listOf(
+            at("bridge", "Zoobrücke", 6.976, 50.954, "man_made=bridge", "Q1"),
+            at("tickets", "Zoo-Tickets", 6.973, 50.958, "shop=ticket"),
+            at("road", "Zoobrücke", 6.98, 50.951, "highway=trunk"),
+            at("zoo", "Kölner Zoo", 6.977, 50.961, "tourism=zoo", "Q2"),
+        )
+        val global = listOf(at("hannover", "Zoo", 9.77, 52.39, "boundary=administrative", "Q3", kind = "district"))
+        val merged = ids(mergeResults(biased, global, "Zoo", 8, cologne))
+        assertEquals("zoo", merged[0])
+        assertTrue(merged.indexOf("hannover") > merged.indexOf("bridge"))
+    }
+
+    @Test
+    fun `near Cologne, Hauptbahnhof is Köln Hauptbahnhof`() {
+        val biased = listOf(
+            at("koeln", "Köln Hauptbahnhof", 6.959, 50.943, "railway=station", "Q4"),
+            at("bonn", "Hauptbahnhof", 7.097, 50.732, "railway=tram_stop"),
+        )
+        val global = listOf(at("halle", "Hauptbahnhof", 11.98, 51.48, "historic=railway_station", "Q5"))
+        assertEquals("koeln", mergeResults(biased, global, "Hauptbahnhof", 8, cologne)[0].id)
+    }
+
+    @Test
+    fun `near Amsterdam, Albert Heijn is the shop round the corner`() {
+        val amsterdam = SearchView(LngLat(4.9, 52.37), 10.0)
+        val biased = listOf(at("ams", "Albert Heijn", 4.904, 52.369, "shop=supermarket"))
+        val global = listOf(at("heerlen", "Albert Heijn", 5.97, 50.886, "shop=supermarket", "Q6"))
+        assertEquals("ams", mergeResults(biased, global, "Albert Heijn", 8, amsterdam)[0].id)
+    }
+
+    @Test
+    fun `finds a landmark by its own-language name when the UI language names it otherwise`() {
+        val cathedral = at("W4532022", "Cologne Cathedral", 6.958, 50.941, "amenity=place_of_worship", "Q4176")
+        val ticket = at("N1", "Kölner Dom - Zentralkasse", 6.958, 50.942, "shop=ticket")
+        val native = listOf(cathedral.copy(name = "Kölner Dom"))
+        val merged = mergeResults(listOf(ticket, cathedral), listOf(cathedral), "Kölner Dom", 8, cologne, native)
+        assertEquals("W4532022", merged[0].id)
+        // as the UI names it
+        assertEquals("Cologne Cathedral", merged[0].name)
+    }
+
+    @Test
+    fun `puts the local Hauptbahnhof before a far one of the same rank`() {
+        val halle = place("h", "Halle (Saale) Hauptbahnhof", "station").copy(lngLat = LngLat(11.98, 51.48))
+        val koeln = place("k", "Köln Hauptbahnhof", "station").copy(lngLat = LngLat(6.958, 50.943))
+        val merged = mergeResults(listOf(halle, koeln), listOf(halle), "Hauptbahnhof", 8, SearchView(LngLat(6.95, 50.94), 20.0))
+        assertEquals("k", merged[0].id)
+    }
+
+    // ---- station names ----
+
+    @Test
+    fun `expands the usual abbreviations of station names`() {
+        assertEquals("Köln Hauptbahnhof", expandAbbreviations("Köln Hbf"))
+        assertEquals("Utrecht Centraal", expandAbbreviations("Utrecht CS"))
+        assertEquals("Bahnhof Siegburg", expandAbbreviations("Bf. Siegburg"))
+        assertEquals("Hbfstraße", expandAbbreviations("Hbfstraße"))
+        assertEquals("Bonn Hauptbahnhof", expandAbbreviations("Bonn hbf."))
+        assertEquals("Bahnhof Zoo", expandAbbreviations("Bhf Zoo"))
+        // "cs" in lower case is no station
+        assertEquals("cs go", expandAbbreviations("cs go"))
+    }
+
+    @Test
+    fun `ranks the station above its platforms and entrances`() {
+        val where = LngLat(6.958, 50.943)
+        val entrance = place("e", "Dom/Hauptbahnhof", "other").copy(lngLat = where, category = "railway=subway_entrance")
+        val station = place("s", "Köln Hauptbahnhof", "other").copy(lngLat = where, category = "railway=station")
+        assertEquals("s", mergeResults(listOf(entrance, station), emptyList(), "Hauptbahnhof", 8, SearchView(where, 10.0))[0].id)
+    }
+
+    @Test
+    fun `near Brussels, Grote Markt is the Grand-Place, found by its own-language name`() {
+        val brussels = SearchView(LngLat(4.3525, 50.8467), 10.0)
+        val leuven = at("W510485147", "Grote Markt", 4.7011, 50.8791, "place=square", "Q1")
+        val grandPlace = at("W3517898", "Grand Place", 4.3525, 50.8467, "place=square", "Q2")
+        val native = listOf(grandPlace.copy(name = "Grand-Place - Grote Markt"), leuven)
+        assertEquals("W3517898", mergeResults(listOf(leuven, grandPlace), listOf(leuven), "Grote Markt", 8, brussels, native)[0].id)
+    }
+
+    @Test
+    fun `opens the station itself, not its building, listing or a single stop`() {
+        val hamburg = SearchView(LngLat(10.0, 53.55), 10.0)
+        val heritage = at("W1", "Hamburg Hauptbahnhof", 10.0068, 53.553, "historic=heritage", "Q1")
+        val station = at("N2", "Hamburg Hauptbahnhof", 10.0064, 53.5532, "railway=station", "Q2")
+        val stop = at("N3", "Hamburg Hauptbahnhof", 10.007, 53.5509, "railway=stop")
+        val merged = mergeResults(listOf(heritage, station, stop), listOf(heritage, station), "Hamburg Hauptbahnhof", 8, hamburg)
+        assertEquals("N2", merged[0].id)
+        assertEquals(1, merged.count { it.id == "N2" })
+    }
+
+    @Test
+    fun `a house number means that address, not the station of the street's name`() {
+        val berlin = SearchView(LngLat(13.41, 52.52), 10.0)
+        val station = at("N1", "Alexanderplatz", 13.411, 52.521, "railway=station", "Q1", address = "Dircksenstraße 2, 10178 Berlin")
+        val house = at("N2", "Alexanderplatz 1", 13.413, 52.522, "place=house", address = "Alexanderplatz 1, 10178 Berlin")
+        val shop = at("N3", "dm", 13.413, 52.522, "shop=chemist", address = "Alexanderplatz 1, 10178 Berlin")
+        val merged = mergeResults(listOf(station, house, shop), listOf(station), "Alexanderplatz 1", 8, berlin)
+        assertEquals(listOf("N2", "N3", "N1"), ids(merged).take(3))
+        // with the town after a comma, and a letter with the number
+        assertEquals("N2", mergeResults(listOf(station, house, shop), listOf(station), "alexanderplatz 1, Berlin", 8, berlin)[0].id)
+        val houseB = house.copy(id = "N4", name = "Alexanderplatz 1b", address = "Alexanderplatz 1b, 10178 Berlin")
+        assertEquals("N4", mergeResults(listOf(station, house, houseB), listOf(station), "Alexanderplatz 1 b", 8, berlin)[0].id)
+    }
+
+    @Test
+    fun `Schiphol is the airport, Frankfurt the city and then its airport`() {
+        val amsterdam = SearchView(LngLat(4.9, 52.37), 10.0)
+        val hamlet = at("R1", "Schiphol", 4.76, 52.31, kind = "district")
+        val station = at("N2", "Schiphol Airport", 4.761, 52.309, "railway=station")
+        val airport = at("W3", "Amsterdam Airport Schiphol", 4.76, 52.31, "aeroway=aerodrome", "Q9694")
+        assertEquals("W3", mergeResults(listOf(station), listOf(hamlet), "Schiphol", 8, amsterdam, emptyList(), listOf(airport))[0].id)
+        val city = at("R4", "Frankfurt am Main", 8.68, 50.11, kind = "city")
+        val fra = at("W5", "Frankfurt Airport", 8.57, 50.04, "aeroway=aerodrome")
+        val frankfurt = mergeResults(emptyList(), listOf(city), "Frankfurt", 8, amsterdam, emptyList(), listOf(fra))
+        assertEquals(listOf("R4", "W5"), ids(frankfurt).take(2))
+    }
+
+    @Test
+    fun `car parks and bus stops of a name come after the place, unless they are asked for`() {
+        val parking = at("P", "IKEA", 6.95, 50.94, "amenity=parking")
+        val store = at("S", "IKEA", 6.951, 50.941, "shop=furniture")
+        assertEquals(listOf("S", "P"), ids(mergeResults(listOf(parking, store), emptyList(), "IKEA", 8, cologne)))
+        val garage = at("G", "Parkhaus Dom", 6.95, 50.94, "amenity=parking")
+        val cafe = at("C", "Café am Parkhaus Dom", 6.951, 50.941, "amenity=cafe")
+        assertEquals(listOf("G", "C"), ids(mergeResults(listOf(garage, cafe), emptyList(), "Parkhaus Dom", 8, cologne)))
+    }
+
+    // ---- places from the geocoder's answers ----
+
+    private fun features(path: String) = lenientJson.decodeFromString<PhotonResponse>(fixture(path)).features
+
+    @Test
+    fun `reads a place with its address, OSM object, tags and extent`() {
+        val cathedral = placeFromPhoton(features("search/reverse-koelner-dom-en.json").single(), "en")!!
+        assertEquals("W4532022", cathedral.id)
+        assertEquals("Cologne Cathedral", cathedral.name)
+        assertEquals(LngLat(6.958138, 50.9413035), cathedral.lngLat)
+        assertEquals("Domkloster 4, 50667 Cologne, Germany", cathedral.address)
+        assertEquals("amenity=place_of_worship", cathedral.category)
+        assertEquals("way", cathedral.osmType)
+        assertEquals(4532022L, cathedral.osmId)
+        assertEquals("house", cathedral.kind)
+        assertEquals("de", cathedral.country)
+        assertEquals("Q4176", cathedral.tags["wikidata"])
+        assertEquals("06:00-20:00", cathedral.tags["opening_hours"])
+        // Photon's extent is west, north, east, south
+        assertEquals(listOf(6.9570708, 50.9409171, 6.9591516, 50.9416969), cathedral.bbox)
+        assertTrue(cathedral.bounds!!.contains(cathedral.lngLat))
+        assertFalse(cathedral.isPin || cathedral.isMyLocation)
+    }
+
+    @Test
+    fun `names the country in the UI language, whatever language the geocoder answered in`() {
+        // asked in German: "Niederlande", "Nordholland"
+        val amsterdam = features("search/amsterdam-de.json").first()
+        assertEquals("Nordholland, Niederlande", placeFromPhoton(amsterdam, "de")!!.address)
+        assertEquals("Nordholland, Netherlands", placeFromPhoton(amsterdam, "en")!!.address)
+        assertEquals("Nordholland, Nederland", placeFromPhoton(amsterdam, "nl")!!.address)
+        assertEquals("Nordholland, Pays-Bas", placeFromPhoton(amsterdam, "fr")!!.address)
+        val place = placeFromPhoton(amsterdam, "de")!!
+        assertEquals("R271110", place.id)
+        assertEquals("relation", place.osmType)
+        assertEquals("city", place.kind)
+        assertEquals("nl", place.country)
+        assertEquals(listOf(4.7287776, 52.2781742, 5.0791622, 52.4310638), place.bbox)
+    }
+
+    private fun feature(properties: PhotonProperties, lon: Double = 6.95, lat: Double = 50.94) =
+        PhotonFeature(PhotonGeometry(listOf(lon, lat)), properties)
+
+    @Test
+    fun `composes an address from what is there, without repeating the name`() {
+        assertEquals("Hauptstraße 5, 10115 Berlin", formatAddress(PhotonProperties(street = "Hauptstraße", housenumber = "5", postcode = "10115", city = "Berlin"), "de"))
+        // a village without streets: with county and state
+        assertEquals(
+            "Kleinkleckersdorf, Kreis Nirgendwo, Bayern, Deutschland",
+            formatAddress(PhotonProperties(name = "Hof", locality = "Kleinkleckersdorf", county = "Kreis Nirgendwo", state = "Bayern", countrycode = "DE"), "de"),
+        )
+        // a city: not "Berlin, Berlin"
+        assertEquals("Deutschland", formatAddress(PhotonProperties(name = "Berlin", state = "Berlin", country = "Germany", countrycode = "de"), "de"))
+        // a code Java has no name for: what the geocoder said
+        assertEquals("Atlantis", formatAddress(PhotonProperties(name = "X", country = "Atlantis", countrycode = "QZ"), "en"))
+        assertEquals("", formatAddress(PhotonProperties(name = "X"), "en"))
+    }
+
+    @Test
+    fun `names a result without a name by its address, city or country`() {
+        assertEquals("Domkloster 4", placeFromPhoton(feature(PhotonProperties(street = "Domkloster", housenumber = "4", city = "Köln")), "de")!!.name)
+        assertEquals("Köln", placeFromPhoton(feature(PhotonProperties(city = "Köln")), "de")!!.name)
+        assertEquals("Belgien", placeFromPhoton(feature(PhotonProperties(country = "Belgien")), "de")!!.name)
+        assertEquals("?", placeFromPhoton(feature(PhotonProperties()), "de")!!.name)
+        // OSM's list values as text
+        assertEquals(
+            "Bahnhofsgarage / Konzerthausgarage",
+            placeFromPhoton(feature(PhotonProperties(name = "Bahnhofsgarage;Konzerthausgarage")), "de")!!.name,
+        )
+    }
+
+    @Test
+    fun `gives a result without an OSM object its coordinates as id and no address when there is none`() {
+        val place = placeFromPhoton(feature(PhotonProperties(name = "Somewhere", osm_type = "N"), 6.9583, 50.9413), "en")!!
+        assertEquals("6.9583,50.9413", place.id)
+        assertNull(place.osmType)
+        assertNull(place.osmId)
+        assertNull(place.address)
+        assertNull(place.category)
+        assertNull(place.bbox)
+        assertEquals(emptyMap<String, String>(), place.tags)
+        // without coordinates it is no place
+        assertNull(placeFromPhoton(PhotonFeature(PhotonGeometry(listOf(6.95)), PhotonProperties(name = "X")), "en"))
+    }
+
+    // ---- the client ----
+
+    private val http = FakeHttp()
+    private var language = "en"
+    private val geocoder = Geocoder(http) { language }
+    private val amsterdam = LngLat(4.9, 52.37)
+
+    private fun Request.kind() = when {
+        param("osm_tag") != null -> "airports"
+        param("lang") == "default" -> "native"
+        param("lon") != null -> "local"
+        else -> "global"
+    }
+
+    /** The four answers recorded for "Kölner Dom" in an English UI with the map on Amsterdam. */
+    private fun koelnerDom(request: Request) = ok(
+        fixture(
+            when (request.kind()) {
+                "airports" -> "search/koelner-dom-airport-en.json"
+                "native" -> "search/koelner-dom-native.json"
+                "local" -> "search/koelner-dom-local-en.json"
+                else -> "search/koelner-dom-global-en.json"
+            },
+        ),
+    )
+
+    private fun searches() = http.to("/api/search/api")
+
+    @Test
+    fun `a search near the map asks four questions and puts the landmark first`() = runTest {
+        http.on("/api/search/api", ::koelnerDom)
+        val results = geocoder.searchPlaces("Kölner Dom", near = amsterdam, zoom = 12.0)
+
+        val byKind = searches().associateBy { it.kind() }
+        assertEquals(setOf("local", "global", "native", "airports"), byKind.keys)
+        assertEquals(4, searches().size)
+        assertEquals(
+            listOf("q" to "Kölner Dom", "limit" to "8", "lang" to "en", "lon" to "4.90000", "lat" to "52.37000", "zoom" to "14", "location_bias_scale" to "0.3"),
+            byKind.getValue("local").query,
+        )
+        assertEquals(listOf("q" to "Kölner Dom", "limit" to "5", "lang" to "en"), byKind.getValue("global").query)
+        assertEquals(
+            listOf("q" to "Kölner Dom", "limit" to "8", "lang" to "default", "lon" to "4.90000", "lat" to "52.37000", "zoom" to "14", "location_bias_scale" to "0.3"),
+            byKind.getValue("native").query,
+        )
+        assertEquals(
+            listOf("q" to "Kölner Dom", "limit" to "1", "lang" to "en", "osm_tag" to "aeroway:aerodrome"),
+            byKind.getValue("airports").query,
+        )
+
+        // the cathedral, found by its German name, shown with its English one; then what has
+        // both words in its name
+        assertEquals("W4532022", results[0].id)
+        assertEquals("Cologne Cathedral", results[0].name)
+        assertEquals("Domkloster 4, 50667 Cologne, Germany", results[0].address)
+        assertEquals("Kölner Dom - Zentralkasse", results[1].name)
+        assertEquals("Zum Kölner Dom", results[2].name)
+        assertTrue(results.size <= 8)
+        assertEquals(results.map { it.id }.distinct(), results.map { it.id })
+        assertEquals(results.map { it.name to it.address }.distinct(), results.map { it.name to it.address })
+    }
+
+    @Test
+    fun `the search is biased more tightly than the view, between zoom 4 and 16`() = runTest {
+        http.on("/api/search/api", ::koelnerDom)
+        suspend fun biasAt(zoom: Double): String? {
+            http.requests.clear()
+            geocoder.searchPlaces("Kölner Dom", near = amsterdam, zoom = zoom)
+            return searches().first { it.kind() == "local" }.param("zoom")
+        }
+        assertEquals("14", biasAt(12.0))
+        assertEquals("15", biasAt(12.5))
+        assertEquals("16", biasAt(15.4))
+        assertEquals("16", biasAt(19.0))
+        assertEquals("7", biasAt(5.2))
+        assertEquals("4", biasAt(1.0))
+    }
+
+    @Test
+    fun `without a map position there is one question, in the geocoder's order`() = runTest {
+        http.on("/api/search/api", ::koelnerDom)
+        val results = geocoder.searchPlaces("Kölner Dom", limit = 5)
+        assertEquals(listOf(listOf("q" to "Kölner Dom", "limit" to "5", "lang" to "en")), searches().map { it.query })
+        assertEquals(
+            listOf("Cologne Cathedral", "Kölner Dom - Zentralkasse", "Kölner Domshop"),
+            results.take(3).map { it.name },
+        )
+        assertEquals(5, results.size)
+    }
+
+    @Test
+    fun `the far and own-language questions are asked from three letters, the airport from five`() = runTest {
+        http.on("/api/search/api", ::koelnerDom)
+        suspend fun asked(query: String): List<String> {
+            http.requests.clear()
+            geocoder.searchPlaces(query, near = amsterdam)
+            return searches().map { it.kind() }.sorted()
+        }
+        assertEquals(listOf("local"), asked("K"))
+        assertEquals(listOf("local"), asked("Kö"))
+        assertEquals(listOf("local"), asked("  Kö  "))
+        assertEquals(listOf("global", "local", "native"), asked("Köl"))
+        assertEquals(listOf("global", "local", "native"), asked("Köln"))
+        assertEquals(listOf("airports", "global", "local", "native"), asked("Kölne"))
+    }
+
+    @Test
+    fun `station abbreviations are written out in every question`() = runTest {
+        http.on("/api/search/api", ::koelnerDom)
+        geocoder.searchPlaces("Köln Hbf", near = amsterdam)
+        assertEquals(List(4) { "Köln Hauptbahnhof" }, searches().map { it.param("q") })
+    }
+
+    @Test
+    fun `a language the index does not have is asked as default`() = runTest {
+        http.on("/api/search/api", ::koelnerDom)
+        language = "es"
+        geocoder.searchPlaces("Kölner Dom")
+        geocoder.reverse(amsterdam)
+        assertEquals(listOf("default", "default"), http.requests.map { it.param("lang") })
+        for (known in listOf("de", "nl", "en", "fr")) {
+            language = known
+            http.requests.clear()
+            geocoder.searchPlaces("Kölner Dom")
+            assertEquals(known, http.requests.single().param("lang"))
+        }
+    }
+
+    @Test
+    fun `an optional question that fails does not fail the search`() = runTest {
+        http.on("/api/search/api") { request ->
+            when (request.kind()) {
+                "local" -> koelnerDom(request)
+                "global" -> HttpResponse(500, "")
+                "native" -> throw ApiException("timeout")
+                else -> ok("<html>")
+            }
+        }
+        val results = geocoder.searchPlaces("Kölner Dom", near = amsterdam)
+        // the local answer alone: what has both words in the name it is shown with comes first
+        assertEquals("Kölner Dom - Zentralkasse", results[0].name)
+        assertTrue(results.any { it.name == "Cologne Cathedral" })
+        assertEquals(0L, currentTime)
+    }
+
+    @Test
+    fun `a slow optional question holds the results up for 1,2 seconds at most`() = runTest {
+        http.on("/api/search/api") { request ->
+            if (request.kind() != "local") delay(30_000)
+            koelnerDom(request)
+        }
+        val results = geocoder.searchPlaces("Kölner Dom", near = amsterdam)
+        assertEquals(1_200L, currentTime)
+        assertEquals("Kölner Dom - Zentralkasse", results[0].name)
+        assertTrue(results.any { it.name == "Cologne Cathedral" })
+    }
+
+    @Test
+    fun `optional answers within the deadline are used`() = runTest {
+        http.on("/api/search/api") { request ->
+            if (request.kind() != "local") delay(800)
+            koelnerDom(request)
+        }
+        geocoder.searchPlaces("Kölner Dom", near = amsterdam)
+        assertEquals(800L, currentTime)
+    }
+
+    @Test
+    fun `the local question is waited for, and its failure is the search's`() = runTest {
+        http.on("/api/search/api") { request ->
+            if (request.kind() == "local") delay(5_000)
+            koelnerDom(request)
+        }
+        assertEquals("Cologne Cathedral", geocoder.searchPlaces("Kölner Dom", near = amsterdam)[0].name)
+        assertEquals(5_000L, currentTime)
+
+        for (broken in listOf<suspend () -> HttpResponse>({ HttpResponse(503, "") }, { throw ApiException("no connection") }, { ok("<html>") })) {
+            http.on("/api/search/api") { request -> if (request.kind() == "local") broken() else koelnerDom(request) }
+            try {
+                geocoder.searchPlaces("Kölner Dom", near = amsterdam)
+                fail("expected an ApiException")
+            } catch (_: ApiException) {
+            }
+        }
+    }
+
+    @Test
+    fun `a long press asks what is within 300 m of the point`() = runTest {
+        http.on("/api/search/reverse") { ok(fixture("search/reverse-koelner-dom-en.json")) }
+        val place = geocoder.reverse(LngLat(6.958138, 50.9413038))
+        assertEquals(
+            listOf("lon" to "6.958138", "lat" to "50.941304", "limit" to "1", "lang" to "en", "radius" to "0.3"),
+            http.requests.single().query,
+        )
+        assertEquals("Cologne Cathedral", place?.name)
+        assertEquals("W4532022", place?.id)
+    }
+
+    @Test
+    fun `nothing near a point is no place`() = runTest {
+        http.on("/api/search/reverse") { ok("""{"features":[],"type":"FeatureCollection"}""") }
+        assertNull(geocoder.reverse(amsterdam))
+        http.on("/api/search/reverse") { HttpResponse(500, "") }
+        assertNull(geocoder.reverse(amsterdam))
+        http.on("/api/search/reverse") { ok("<html>") }
+        assertNull(geocoder.reverse(amsterdam))
+    }
+
+    @Test
+    fun `places of a category are asked around a point, by their OSM tags`() = runTest {
+        http.on("/api/search/reverse") { ok(fixture("search/nearby-pharmacies-en.json")) }
+        val found = geocoder.nearby(LngLat(6.958138, 50.941304), listOf("amenity:pharmacy", "shop:chemist"), radiusKm = 1.0, limit = 6)
+
+        val request = http.requests.single()
+        assertEquals("6.958138", request.param("lon"))
+        assertEquals("50.941304", request.param("lat"))
+        assertEquals(1.0, request.param("radius")!!.toDouble(), 0.0)
+        assertEquals("6", request.param("limit"))
+        assertEquals("en", request.param("lang"))
+        assertEquals(listOf("amenity:pharmacy", "shop:chemist"), request.params("osm_tag"))
+        // nearest first, as the geocoder gives them
+        assertEquals(
+            listOf("Dom Apotheke", "Rossmann Express", "Apotheke im Hauptbahnhof", "dm", "dm", "Augustiner-Apotheke"),
+            found.map { it.name },
+        )
+        assertEquals("amenity=pharmacy", found[0].category)
+        assertEquals("node", found[0].osmType)
+    }
+
+    @Test
+    fun `places named by a number only are left out of a category`() = runTest {
+        // the recorded answer with the first pharmacy renamed to a house number
+        val recorded = fixtureJson("search/nearby-pharmacies-en.json")
+        val first = recorded.getValue("features").jsonArray[0].jsonObject
+        val renamed = JsonObject(first + ("properties" to JsonObject(first.getValue("properties").jsonObject + ("name" to JsonPrimitive("12a")))))
+        val features = kotlinx.serialization.json.JsonArray(listOf(renamed) + recorded.getValue("features").jsonArray.drop(1))
+        http.on("/api/search/reverse") { ok(JsonObject(recorded + ("features" to features)).toString()) }
+        val found = geocoder.nearby(amsterdam, listOf("amenity:pharmacy"))
+        assertEquals(5, found.size)
+        assertEquals("Rossmann Express", found[0].name)
+    }
+
+    @Test
+    fun `a category that can't be looked up is an error, not an empty list`() = runTest {
+        http.on("/api/search/reverse") { HttpResponse(502, "") }
+        try {
+            geocoder.nearby(amsterdam, listOf("amenity:pharmacy"))
+            fail("expected an ApiException")
+        } catch (_: ApiException) {
+        }
+    }
+
+    @Test
+    fun `the full entry of a place tapped on the map is the same OSM object near there`() = runTest {
+        http.on("/api/search/api") { ok(fixture("search/lookup-cologne-cathedral-en.json")) }
+        val tapped = Place(id = "W4532022", name = "Cologne Cathedral", lngLat = LngLat(6.958138, 50.941304), osmType = "way", osmId = 4532022)
+        val full = geocoder.lookup(tapped)
+
+        assertEquals(
+            listOf(
+                "q" to "Cologne Cathedral", "limit" to "15", "lang" to "en", "lon" to "6.95814", "lat" to "50.94130",
+                "zoom" to "16", "location_bias_scale" to "0.1",
+            ),
+            http.requests.single().query,
+        )
+        assertEquals("Domkloster 4, 50667 Cologne, Germany", full?.address)
+        assertEquals("https://www.koelner-dom.de/", full?.tags?.get("website"))
+
+        // the treasury is in the answer too: the object counts, not the name
+        val treasury = geocoder.lookup(tapped.copy(osmId = 38578888))
+        assertEquals("Cologne Cathedral Treasury", treasury?.name)
+        // a node of the same number is another object
+        assertNull(geocoder.lookup(tapped.copy(osmType = "node")))
+        assertNull(geocoder.lookup(tapped.copy(osmId = 1)))
+    }
+
+    @Test
+    fun `a place without an OSM object can't be looked up, and is not asked for`() = runTest {
+        assertNull(geocoder.lookup(Place(id = "pin", name = "Dropped pin", lngLat = amsterdam, isPin = true)))
+        assertEquals(emptyList<Request>(), http.requests)
+    }
+}

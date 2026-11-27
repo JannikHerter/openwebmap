@@ -1,0 +1,146 @@
+{
+  "features": [
+    {
+      "geometry": { "coordinates": [6.958138, 50.9413035], "type": "Point" },
+      "properties": {
+        "city": "Cologne",
+        "country": "Germany",
+        "countrycode": "DE",
+        "district": "Altstadt-Nord",
+        "extent": [6.9570708, 50.9416969, 6.9591516, 50.9409171],
+        "extra": {
+          "fee": "yes",
+          "image": "https://commons.wikimedia.org/wiki/File:K%C3%B6lner_Dom_Westfassade_2011_%282573-75%29.jpg",
+          "level": "1",
+          "opening_hours": "06:00-20:00",
+          "phone": "+49 221 17940555",
+          "toilets:wheelchair": "yes",
+          "website": "https://www.koelner-dom.de/",
+          "wheelchair": "yes",
+          "wheelchair:description": "Behindertentoilette auf der Südseite über Aufzug zu erreichen, am Eingang zur Turmbesteigung.",
+          "wikidata": "Q4176",
+          "wikimedia_commons": "Category:Cologne Cathedral",
+          "wikipedia": "de:Kölner Dom"
+        },
+        "housenumber": "4",
+        "locality": "Andreasviertel",
+        "name": "Cologne Cathedral",
+        "osm_id": 4532022,
+        "osm_key": "amenity",
+        "osm_type": "W",
+        "osm_value": "place_of_worship",
+        "postcode": "50667",
+        "state": "North Rhine-Westphalia",
+        "street": "Domkloster",
+        "type": "house"
+      },
+      "type": "Feature"
+    },
+    {
+      "geometry": { "coordinates": [6.9583441, 50.9401811], "type": "Point" },
+      "properties": {
+        "city": "Cologne",
+        "country": "Germany",
+        "countrycode": "DE",
+        "district": "Altstadt-Nord",
+        "extra": {
+          "opening_hours": "Mo-Su 09:00-17:30",
+          "website": "https://tickets.koelner-dom.de/"
+        },
+        "housenumber": "2",
+        "locality": "Martinsviertel",
+        "name": "Kölner Dom - Zentralkasse",
+        "osm_id": 13943145175,
+        "osm_key": "office",
+        "osm_type": "N",
+        "osm_value": "yes",
+        "postcode": "50667",
+        "state": "North Rhine-Westphalia",
+        "street": "Roncalliplatz",
+        "type": "house"
+      },
+      "type": "Feature"
+    },
+    {
+      "geometry": { "coordinates": [6.9574209, 50.9409322], "type": "Point" },
+      "properties": {
+        "city": "Cologne",
+        "country": "Germany",
+        "countrycode": "DE",
+        "district": "Altstadt-Nord",
+        "extra": {
+          "contact:phone": "+49 221 17940444",
+          "contact:website": "https://www.koelner-domshop.de/",
+          "opening_hours": "Mo-Sa 10:00-19:00; Su 11:00-19:00",
+          "operator": "Domkloster 4 GmbH",
+          "payment:cash": "yes",
+          "payment:credit_cards": "yes",
+          "wheelchair": "limited"
+        },
+        "locality": "Andreasviertel",
+        "name": "Kölner Domshop",
+        "osm_id": 6487913689,
+        "osm_key": "shop",
+        "osm_type": "N",
+        "osm_value": "gift",
+        "postcode": "50667",
+        "state": "North Rhine-Westphalia",
+        "street": "Domkloster",
+        "type": "house"
+      },
+      "type": "Feature"
+    },
+    {
+      "geometry": { "coordinates": [6.9152261, 50.935416], "type": "Point" },
+      "properties": {
+        "city": "Cologne",
+        "country": "Germany",
+        "countrycode": "DE",
+        "district": "Lindenthal",
+        "extent": [6.9149527, 50.9357856, 6.9159256, 50.9350569],
+        "extra": {
+          "email": "info@koelner-dommusik.de",
+          "internet_access": "wlan",
+          "operator": "Erzbistum Köln",
+          "phone": "+492219401830",
+          "website": "https://koelner-dommusik.de",
+          "wheelchair": "limited"
+        },
+        "housenumber": "5-15",
+        "name": "Kölner Domsingschule - Erzb. Grundschule für Jungen und Mädchen",
+        "osm_id": 84075985,
+        "osm_key": "amenity",
+        "osm_type": "W",
+        "osm_value": "school",
+        "postcode": "50931",
+        "state": "North Rhine-Westphalia",
+        "street": "Clarenbachstraße",
+        "type": "house"
+      },
+      "type": "Feature"
+    },
+    {
+      "geometry": { "coordinates": [6.9584514, 50.9401833], "type": "Point" },
+      "properties": {
+        "city": "Cologne",
+        "country": "Germany",
+        "countrycode": "DE",
+        "district": "Altstadt-Nord",
+        "extra": { "phone": "+49 221 17940390", "website": "https://koelner-domverlag.de/" },
+        "housenumber": "2",
+        "locality": "Martinsviertel",
+        "name": "Kölner Domverlag e.V.",
+        "osm_id": 13943145176,
+        "osm_key": "club",
+        "osm_type": "N",
+        "osm_value": "yes",
+        "postcode": "50667",
+        "state": "North Rhine-Westphalia",
+        "street": "Roncalliplatz",
+        "type": "house"
+      },
+      "type": "Feature"
+    }
+  ],
+  "type": "FeatureCollection"
+}

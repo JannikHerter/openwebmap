@@ -1,0 +1,154 @@
+{
+  "trip": {
+    "legs": [
+      {
+        "maneuvers": [
+          {
+            "type": 1,
+            "instruction": "Drive southeast.",
+            "verbal_pre_transition_instruction": "Drive southeast. Then Turn left onto Stammstraße.",
+            "length": 0.074,
+            "time": 56.639,
+            "begin_shape_index": 0,
+            "end_shape_index": 6,
+            "travel_mode": "drive"
+          },
+          {
+            "type": 15,
+            "instruction": "Turn left onto Stammstraße.",
+            "verbal_pre_transition_instruction": "Turn left onto Stammstraße. Then Turn right onto Ehrenfeldgürtel.",
+            "verbal_transition_alert_instruction": "Turn left onto Stammstraße.",
+            "street_names": ["Stammstraße"],
+            "length": 0.018,
+            "time": 11.7,
+            "begin_shape_index": 6,
+            "end_shape_index": 9,
+            "travel_mode": "drive"
+          },
+          {
+            "type": 10,
+            "instruction": "Turn right onto Ehrenfeldgürtel/K 12. Continue on K 12.",
+            "verbal_pre_transition_instruction": "Turn right onto Ehrenfeldgürtel, K 12.",
+            "verbal_transition_alert_instruction": "Turn right onto Ehrenfeldgürtel.",
+            "street_names": ["K 12"],
+            "length": 1.068,
+            "time": 180.157,
+            "begin_shape_index": 9,
+            "end_shape_index": 61,
+            "travel_mode": "drive"
+          },
+          {
+            "type": 20,
+            "instruction": "Take the A 4/A 3 exit toward Zoobrücke/Zentrum.",
+            "verbal_pre_transition_instruction": "Take the A 4, A 3 exit toward Zoobrücke, Zentrum.",
+            "verbal_transition_alert_instruction": "Take the A 4 exit.",
+            "street_names": ["K 4"],
+            "length": 1.158,
+            "time": 147.877,
+            "begin_shape_index": 61,
+            "end_shape_index": 83,
+            "sign": {
+              "exit_branch_elements": [{ "text": "A 4" }, { "text": "A 3" }],
+              "exit_toward_elements": [{ "text": "Zoobrücke" }, { "text": "Zentrum" }]
+            },
+            "travel_mode": "drive"
+          },
+          {
+            "type": 16,
+            "instruction": "Bear left toward Zoobrücke/Pferderennbahn/Koelnmesse/EXPO XXI.",
+            "verbal_pre_transition_instruction": "Bear left toward Zoobrücke, Pferderennbahn.",
+            "verbal_transition_alert_instruction": "Bear left toward Zoobrücke.",
+            "street_names": ["Innere Kanalstraße", "L 100"],
+            "length": 4.51,
+            "time": 487.749,
+            "begin_shape_index": 83,
+            "end_shape_index": 221,
+            "sign": {},
+            "travel_mode": "drive"
+          },
+          {
+            "type": 20,
+            "instruction": "Take the exit toward Deutz/Koelnmesse.",
+            "verbal_pre_transition_instruction": "Take the exit toward Deutz, Koelnmesse.",
+            "verbal_transition_alert_instruction": "Take the exit toward Deutz.",
+            "length": 0.232,
+            "time": 57.195,
+            "begin_shape_index": 221,
+            "end_shape_index": 233,
+            "sign": { "exit_toward_elements": [{ "text": "Deutz" }, { "text": "Koelnmesse" }] },
+            "travel_mode": "drive"
+          },
+          {
+            "type": 24,
+            "instruction": "Keep left to take L 188 toward Messe / Deutz.",
+            "verbal_pre_transition_instruction": "Keep left to take L 188 toward Messe / Deutz.",
+            "verbal_transition_alert_instruction": "Keep left to take L 188.",
+            "street_names": ["L 188"],
+            "length": 0.507,
+            "time": 80.18,
+            "begin_shape_index": 233,
+            "end_shape_index": 261,
+            "sign": { "exit_toward_elements": [{ "text": "Messe / Deutz" }] },
+            "travel_mode": "drive"
+          },
+          {
+            "type": 9,
+            "instruction": "Bear right.",
+            "verbal_pre_transition_instruction": "Bear right.",
+            "verbal_transition_alert_instruction": "Bear right.",
+            "length": 0.081,
+            "time": 29.249,
+            "begin_shape_index": 261,
+            "end_shape_index": 266,
+            "travel_mode": "drive"
+          },
+          {
+            "type": 9,
+            "instruction": "Bear right.",
+            "verbal_pre_transition_instruction": "Bear right. Then Turn right.",
+            "verbal_transition_alert_instruction": "Bear right.",
+            "length": 0.01,
+            "time": 3.749,
+            "begin_shape_index": 266,
+            "end_shape_index": 267,
+            "travel_mode": "drive"
+          },
+          {
+            "type": 10,
+            "instruction": "Turn right.",
+            "verbal_pre_transition_instruction": "Turn right.",
+            "verbal_transition_alert_instruction": "Turn right.",
+            "length": 0.078,
+            "time": 57.207,
+            "begin_shape_index": 267,
+            "end_shape_index": 272,
+            "travel_mode": "drive"
+          },
+          {
+            "type": 4,
+            "instruction": "You have arrived at your destination.",
+            "verbal_pre_transition_instruction": "You have arrived at your destination.",
+            "verbal_transition_alert_instruction": "You will arrive at your destination.",
+            "length": 0.0,
+            "time": 0.0,
+            "begin_shape_index": 272,
+            "end_shape_index": 272,
+            "travel_mode": "drive"
+          }
+        ],
+        "shape": "sbyd`B{hgeLfEqOyCuCeFzPa@rAw@lB_E_BB`AG`CmAzGkNwNeLsLiAiA[aAeAqCuBsD_BoCo@iA{EqE{AyAm[_ZkQqP}FaGkR}RqE{EOOaAcAW[iAkA}@cAg@k@cAkA[]ma@ka@uBsDy@uAeDcE}]{^mUgUqAqAoBgB_[u[sFsFoCgCg^y\\mAqAaDeDce@}d@WUqLuLuImI}IeI}FcHiFyH_AwAiGaLcFgLeIeTyCkIeCsH}IoWaNs]IaHeAwEO{EHkFd@oDjAcElEeGxG{CneAwg@~_@eSf^eUxTkKl\\yOpK}FnL}Id~CezChYyUvOmMng@sh@jTkUxPsS|b@ak@tBaFzGcRrB}GpA{Gz@mGh@qGZcHBcGEaGY{Fu@qGoAmGeByGaCuFsCyEuCqDwDkDaF}CuFcC}k@gSeVuHc[_LcQoGuPcFaG}BgEaD}CmDwAuAcCeDcAaBeD}G{EuLmDuKs@uCm@eDs@wGqByf@UkF{@gS[wHg@aMKcDsAub@w@s_@i@wUaAqg@k@aYmB}dAcB_r@gB{VgBoPcC_N_CmKu@mCoBiHa@gA{Q}f@oAgD{DmK_HwRqB{FmDkQcJgZ{EqRw@}C_CmJ}C{No@wD_UyqAuKwo@oBwLuEqXw\\{oB}Jml@i@uC_CwNgAuGcAoFaZ_~Ak@cDuBkKmCgMS}@eCaIgFsMyt@e|A_G{MiDqKyB}IiCwNeBwOs@}J]ePSsj@CkIEsFGsc@CoM@y]\\{b@Z_UjCkg@pBgVnDg[bCkPtCgP~GoZxG}WbNgf@xHkWlKa]vKsZlW{u@zKgY`^my@lWsj@bR_`@pBcEvRw_@~mAc|BbaAggBbcAsjBZi@zYwh@tg@{~@rT}`@nTcb@nOoZnNwUnW_^tQwU`MaNfK{KdKsJ`WgV~CwC`[wYnZi[xPkKpL}FhM_EzJ}AzDGzGWdIj@dC`@~G`CnKjElDdB|IxEjHvDjF`FtEzF|CxFlHne@~BrTx@bH^lCdA|Gz@vGt@jH`B`Sr@bGl@nDr@rD~CdLpAhD`BfD~BpDnMbNvb@f^|@h@rGjFrAhAj@f@zEfEda@`WrJ~GpCxG~GxDpRlQbAbEHfAaBvFaCZuBcAyFcEsK_IiJgH"
+      }
+    ],
+    "summary": {
+      "has_toll": false,
+      "has_highway": false,
+      "has_ferry": false,
+      "time": 1111.707,
+      "length": 7.736
+    },
+    "status_message": "Found route between points",
+    "status": 0,
+    "units": "kilometers",
+    "language": "en-US"
+  }
+}

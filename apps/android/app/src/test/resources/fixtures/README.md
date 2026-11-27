@@ -1,0 +1,29 @@
+# Fixtures of the Android unit tests
+
+Real answers of a local OpenWebMap stack (gateway on `localhost:8080`), recorded on 2026-11-27
+with `curl` and trimmed to the fields the app reads (plus a few it must ignore). The requests
+are the ones the app sends (`core/api`). Formatted with Biome (`pnpm fix`), like all JSON here.
+
+| File | Request |
+|---|---|
+| `route/koeln-car.json` | `POST /api/route/route`, car, Köln-Ehrenfeld (6.9183, 50.9512) → Koelnmesse, Deutz (6.9805, 50.9423), live traffic, English. The route of the navigation scenarios. The request without live traffic gave the same answer. |
+| `route/koeln-car-reroute.json` | the same destination from where the simulated car is after leaving that route (6.921276, 50.952444) |
+| `route/koeln-car-via-innenstadt.json` | the same trip from 30 m along the route through the city centre (a `through` point at 6.9620, 50.9360): another way to the same destination |
+| `route/koeln-car-stop.json` | the same trip with a stop at the main station (6.9573, 50.9430): two legs |
+| `route/koeln-duesseldorf-alternatives.json` | car, Köln-Ehrenfeld → Düsseldorf (6.7735, 51.2277), `alternates: 2`, **without** `date_time`: with `date_time: {type: 0}`, as the apps send it, this Valhalla answers one route and no alternatives |
+| `route/koeln-bike.json`, `route/koeln-walk-de.json` | bicycle (English) and pedestrian (German, with alternatives), Kölner Dom → Rheinpark |
+| `route/error-154.json` | walking Köln → Amsterdam |
+| `route/error-171.json` | car to a point in the North Sea |
+| `route/error-443.json` | `trace_attributes` with `shape_match: edge_walk` on a line that is no road |
+| `route/error-442.json` | **not recorded**: no "no path" could be provoked on the local data. Valhalla's message in the format of the recorded errors. |
+| `trace/koeln-car-names.json`, `…-speed-limits.json`, `…-congestion.json` | `POST /api/route/trace_attributes` on the shape of `koeln-car.json` (no live speeds on these roads at the time) |
+| `trace/koeln-car-time.json` | `POST /api/route/trace_route`, `directions_type: none`, same shape |
+| `trace/duesseldorf-speed-limits.json` | speed limits along the first route of `koeln-duesseldorf-alternatives.json` (19 km of the A 57 without a limit) |
+| `trace/utrecht-a27-congestion.json` | congestion attributes of two measured stretches of the A27 north of Utrecht (flow segments 4421 and 4422) during the evening jam |
+| `search/koelner-dom-*.json` | the four requests of a search for "Kölner Dom" in an English UI with the map on Amsterdam at zoom 12: local (biased), global, native names (`lang=default`), airports |
+| `search/reverse-koelner-dom-en.json`, `nearby-pharmacies-en.json`, `lookup-cologne-cathedral-en.json` | `GET /api/search/reverse` at the cathedral; the same with `osm_tag=amenity:pharmacy&osm_tag=shop:chemist`; the lookup of the cathedral by name |
+| `search/amsterdam-de.json` | `GET /api/search/api?q=Amsterdam&limit=2&lang=de` (a city with an extent) |
+| `traffic/events-brief-utrecht.json` | `GET /api/traffic/v1/events?bbox=4.5703,52.0313,5.2734,52.5586&zoom=10&brief=1`, one event of each kind |
+| `traffic/event-ndw-closure.json`, `event-autobahn-closure.json` | `GET /api/traffic/v1/events/{id}` |
+| `traffic/events-along-a44.json` | `GET /api/traffic/v1/events/along?within=100&active=1` with the line of the closed slip road at Düsseldorf Reichswaldallee (A44) |
+| `traffic/flow-shapes-utrecht.json`, `flow-speeds-utrecht.json` | `GET /api/traffic/v1/flow/shapes?…&format=polyline` and `/flow/speeds` for `bbox=4.9219,52.0313,5.2734,52.2070&zoom=11`, seven segments |

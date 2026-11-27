@@ -1,6 +1,8 @@
 package org.openwebmap.app.core.text
 
 import org.openwebmap.app.core.model.TrafficEvent
+import java.math.BigDecimal
+import java.math.RoundingMode
 import java.text.NumberFormat
 import java.util.Locale
 import kotlin.math.floor
@@ -46,8 +48,16 @@ fun formatDistance(meters: Double, locale: Locale): String {
         return "$rounded m"
     }
     val km = meters / 1000
-    val text = if (km < 10) NumberFormat.getNumberInstance(locale).apply { maximumFractionDigits = 1 }.format(km)
-    else km.roundToInt().toString()
+    val text = if (km < 10) {
+        // halves go up, as in the web app (Intl.NumberFormat): 1250 m is "1.3 km", 9950 m "10 km".
+        // From the decimal as written, not from the double behind it (1.65 is 1.6499…).
+        NumberFormat.getNumberInstance(locale).apply {
+            maximumFractionDigits = 1
+            roundingMode = RoundingMode.HALF_UP
+        }.format(BigDecimal.valueOf(km))
+    } else {
+        km.roundToInt().toString()
+    }
     return "$text km"
 }
 
@@ -123,9 +133,9 @@ fun eventTitle(event: TrafficEvent, strings: AppStrings): String {
     val label = event.measure?.let(strings::measure) ?: return event.title
     // NDW's and GIPOD's first line is the road authority that set the measure
     val authority = event.description.firstOrNull()
-        ?.takeIf { event.source == "ndw-closures" || event.source == "gipod" }
+        ?.takeIf { it.isNotEmpty() && (event.source == "ndw-closures" || event.source == "gipod") }
     return buildString {
-        event.road?.let { append(it).append(" – ") }
+        event.road?.takeIf { it.isNotEmpty() }?.let { append(it).append(" – ") }
         append(label)
         if (event.rampOnly) append(" (").append(strings.measureRamp).append(")")
         authority?.let { append(" – ").append(it) }

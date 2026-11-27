@@ -1,0 +1,133 @@
+package org.openwebmap.app.core.nav
+
+import org.junit.Assert.assertEquals
+import org.junit.Test
+import org.openwebmap.app.core.geo.LngLat
+import org.openwebmap.app.core.model.Maneuver
+import org.openwebmap.app.core.model.Place
+import org.openwebmap.app.core.model.Route
+import org.openwebmap.app.core.model.TravelMode
+
+/** Ports apps/web/src/nav/progress.test.ts. */
+class ProgressTest {
+    private fun at(lon: Double, name: String = "p$lon") = Place(id = name, name = name, lngLat = LngLat(lon, 52.0))
+
+    // a straight route east along 52° N, about 685 m per 0.01°
+    private val shape = List(11) { LngLat(13 + it * 0.01, 52.0) }
+
+    @Test
+    fun `counts the stops behind the position`() {
+        val trip = listOf(at(13.0), at(13.02, "via1"), at(13.08, "via2"), at(13.1))
+        assertEquals(listOf(1), passedStops(shape, trip, 2000.0))
+        assertEquals(emptyList<Int>(), passedStops(shape, trip, 100.0))
+    }
+
+    @Test
+    fun `counts a stop as reached from 40 m before it`() {
+        val trip = listOf(at(13.0), at(13.02, "via"), at(13.1))
+        // the stop is 1369 m along the route
+        assertEquals(emptyList<Int>(), passedStops(shape, trip, 1320.0))
+        assertEquals(listOf(1), passedStops(shape, trip, 1335.0))
+    }
+
+    @Test
+    fun `never counts the start or the destination as a stop`() {
+        assertEquals(emptyList<Int>(), passedStops(shape, listOf(at(13.0), at(13.1)), 99_999.0))
+    }
+
+    @Test
+    fun `drops the stops already passed and keeps the destination`() {
+        val trip = listOf(at(13.0), at(13.02, "via1"), at(13.08, "via2"), at(13.1, "goal"))
+        val here = at(13.03, "here")
+        assertEquals(listOf("here", "via2", "goal"), rerouteWaypoints(here, shape, trip, 2100.0).map { it.name })
+    }
+
+    @Test
+    fun `keeps every stop that is still ahead`() {
+        val trip = listOf(at(13.0), at(13.02, "via1"), at(13.08, "via2"), at(13.1, "goal"))
+        val here = at(13.001, "here")
+        assertEquals(listOf("here", "via1", "via2", "goal"), rerouteWaypoints(here, shape, trip, 70.0).map { it.name })
+    }
+
+    @Test
+    fun `reroutes a trip without stops from here to the destination`() {
+        val here = at(13.03, "here")
+        assertEquals(
+            listOf("here", "goal"),
+            rerouteWaypoints(here, shape, listOf(at(13.0), at(13.1, "goal")), 2100.0).map { it.name },
+        )
+    }
+
+    // out and back on the same street: the way back runs 10 m north of the way out
+    // (~686 m per 0.01° of longitude here; the turn is at ~1372 m)
+    private val outAndBack = listOf(
+        LngLat(13.0, 52.0),
+        LngLat(13.01, 52.0),
+        LngLat(13.02, 52.0),
+        LngLat(13.02, 52.0001),
+        LngLat(13.01, 52.0001),
+        LngLat(13.0, 52.0001),
+    )
+
+    @Test
+    fun `stays on the way back, though the way out is closer`() {
+        val snap = snapAhead(outAndBack, LngLat(13.0105, 52.00004), 1500.0, 50.0)!!
+        assertEquals(3, snap.index)
+        // the same spot as the web app's snapAhead
+        assertEquals(6.6717, snap.distanceM, 0.0001)
+        assertEquals(2030.6414, snap.alongM, 0.0001)
+    }
+
+    @Test
+    fun `stays on the way out, though the way back is closer`() {
+        assertEquals(1, snapAhead(outAndBack, LngLat(13.0105, 52.00007), 700.0, 50.0)?.index)
+    }
+
+    @Test
+    fun `searches the whole route when nothing near the last spot fits`() {
+        assertEquals(0, snapAhead(outAndBack, LngLat(13.005, 52.0), 2700.0, 50.0)?.index)
+    }
+
+    @Test
+    fun `takes the nearest spot on the whole route for the first position`() {
+        // nearer to the way out; without a last spot there is nothing to prefer
+        assertEquals(1, snapAhead(outAndBack, LngLat(13.0105, 52.00004), null, 50.0)?.index)
+    }
+
+    // 10 km of motorway in 5 min, then 2 km of town in 6 min
+    private fun maneuver(lengthM: Double, timeS: Double) =
+        Maneuver(type = 10, instruction = "", lengthM = lengthM, timeS = timeS, beginShapeIndex = 0, endShapeIndex = 0)
+
+    private val route = Route(
+        id = "r0",
+        mode = TravelMode.CAR,
+        shape = emptyList(),
+        maneuvers = listOf(maneuver(10_000.0, 300.0), maneuver(2_000.0, 360.0), maneuver(0.0, 0.0)),
+        lengthM = 12_000.0,
+        timeS = 660.0,
+    )
+
+    @Test
+    fun `uses each stretch's own time for the time left`() {
+        // half way down the motorway: 2.5 min left of it, plus the town; by distance it would
+        // have said 385 s
+        assertEquals(510.0, remainingTime(route, 1, 5_000.0, 7_000.0, 12_000.0), 1e-9)
+    }
+
+    @Test
+    fun `falls back to the distance share before the first maneuver`() {
+        assertEquals(660.0, remainingTime(route, 0, 0.0, 12_000.0, 12_000.0), 1e-9)
+    }
+
+    @Test
+    fun `falls back to the distance share after the last maneuver`() {
+        // navigation passes -1 when no maneuver begins ahead any more
+        assertEquals(55.0, remainingTime(route, -1, 0.0, 1_000.0, 12_000.0), 1e-9)
+    }
+
+    @Test
+    fun `never counts more than the whole of the current stretch`() {
+        // further from the next turn than the stretch is long (GPS before the start)
+        assertEquals(660.0, remainingTime(route, 1, 11_000.0, 12_000.0, 12_000.0), 1e-9)
+    }
+}

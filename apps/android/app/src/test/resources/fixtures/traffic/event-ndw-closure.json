@@ -1,0 +1,23 @@
+{
+  "type": "Feature",
+  "id": "ndw-closures:NDW18_b3f9c01a-8ba6-4d4b-ae50-1fc5d0adcf27",
+  "geometry": {
+    "type": "LineString",
+    "coordinates": [[5.061906, 52.096671], [5.062373, 52.095944]]
+  },
+  "properties": {
+    "id": "ndw-closures:NDW18_b3f9c01a-8ba6-4d4b-ae50-1fc5d0adcf27",
+    "source": "ndw-closures",
+    "kind": "closure",
+    "title": "Carriageway closed – Gemeente Utrecht",
+    "description": ["Gemeente Utrecht"],
+    "measure": "carriagewayClosures",
+    "active": true,
+    "blocking": true,
+    "updatedAt": "2026-11-24T05:04:14.486Z",
+    "routable": true,
+    "cause": "roadMaintenance",
+    "startsAt": "2026-11-24T05:04:14.486310889Z",
+    "endsAt": "2026-12-04T15:00:00Z"
+  }
+}
