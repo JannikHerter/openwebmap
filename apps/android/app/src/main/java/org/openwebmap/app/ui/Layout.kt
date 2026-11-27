@@ -34,7 +34,10 @@ sealed interface PaneLayout {
 const val SIDE_PANEL_MIN_WIDTH_DP = 600f
 private const val SIDE_PANEL_WIDTH_DP = 400f
 
-/** A side panel needs this much height too: a phone on its side keeps the sheet. */
+/**
+ * A side panel needs this much height too. Most phones on their side have it (and a sheet
+ * would leave them a strip of map); only small ones keep the sheet.
+ */
 private const val SIDE_PANEL_MIN_HEIGHT_DP = 380f
 
 fun chooseLayout(widthDp: Float, heightDp: Float, fold: Fold?): PaneLayout {

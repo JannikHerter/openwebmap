@@ -10,6 +10,9 @@ import org.openwebmap.app.core.geo.LngLat
 class CoordinatesTest {
     @Test
     fun `reads decimal coordinates, latitude first`() {
+        // copied from another app without a space after the comma
+        assertEquals(LngLat(13.3777, 52.5163), parseCoordinates("52.5163,13.3777"))
+        assertEquals(LngLat(151.2153, -33.8568), parseCoordinates("-33.8568,151.2153"))
         assertEquals(LngLat(13.3777, 52.5163), parseCoordinates("52.5163, 13.3777"))
         assertEquals(LngLat(13.3777, 52.5163), parseCoordinates("52,5163 13,3777"))
         assertEquals(LngLat(151.21, -33.86), parseCoordinates(" -33.86;151.21 "))

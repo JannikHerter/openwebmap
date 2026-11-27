@@ -1,1 +1,184 @@
-{"trip":{"locations":[{"type":"break","lat":50.9413,"lon":6.9583,"date_time":"2026-11-27T17:10","time_zone_offset":"+01:00","time_zone_name":"Europe/Berlin","side_of_street":"left","original_index":0},{"type":"break","lat":50.936596,"lon":6.940605,"date_time":"2026-11-27T17:16","time_zone_offset":"+01:00","time_zone_name":"Europe/Berlin","side_of_street":"left","original_index":1}],"legs":[{"maneuvers":[{"type":3,"instruction":"Drive west on Trankgasse.","verbal_succinct_transition_instruction":"Drive west.","verbal_pre_transition_instruction":"Drive west on Trankgasse.","verbal_post_transition_instruction":"Continue for 400 meters.","street_names":["Trankgasse"],"bearing_after":265,"time":105.53,"length":0.372,"cost":166.219,"begin_shape_index":0,"end_shape_index":31,"travel_mode":"drive","travel_type":"car"},{"type":16,"instruction":"Bear left onto Komödienstraße.","verbal_transition_alert_instruction":"Bear left onto Komödienstraße.","verbal_succinct_transition_instruction":"Bear left. Then Bear left onto Tunisstraße.","verbal_pre_transition_instruction":"Bear left onto Komödienstraße. Then Bear left onto Tunisstraße.","verbal_post_transition_instruction":"Continue for 20 meters.","street_names":["Komödienstraße"],"bearing_before":248,"bearing_after":235,"time":5.657,"length":0.019,"cost":51.307,"begin_shape_index":31,"end_shape_index":35,"verbal_multi_cue":true,"travel_mode":"drive","travel_type":"car"},{"type":16,"instruction":"Bear left onto Tunisstraße.","verbal_transition_alert_instruction":"Bear left onto Tunisstraße.","verbal_succinct_transition_instruction":"Bear left.","verbal_pre_transition_instruction":"Bear left onto Tunisstraße.","verbal_post_transition_instruction":"Continue for 500 meters.","street_names":["Tunisstraße"],"bearing_before":217,"bearing_after":177,"time":84.675,"length":0.529,"cost":170.462,"begin_shape_index":35,"end_shape_index":67,"travel_mode":"drive","travel_type":"car"},{"type":20,"instruction":"Take the exit.","verbal_transition_alert_instruction":"Take the exit.","verbal_pre_transition_instruction":"Take the exit.","bearing_before":181,"bearing_after":191,"time":38.355,"length":0.154,"cost":43.943,"begin_shape_index":67,"end_shape_index":84,"travel_mode":"drive","travel_type":"car"},{"type":9,"instruction":"Bear right onto Cäcilienstraße/L 111. Continue on L 111.","verbal_transition_alert_instruction":"Bear right onto Cäcilienstraße.","verbal_succinct_transition_instruction":"Bear right.","verbal_pre_transition_instruction":"Bear right onto Cäcilienstraße, L 111.","verbal_post_transition_instruction":"Continue on L 111 for 900 meters.","street_names":["L 111"],"begin_street_names":["Cäcilienstraße","L 111"],"bearing_before":244,"bearing_after":275,"time":157.222,"length":0.93,"cost":236.868,"begin_shape_index":84,"end_shape_index":161,"travel_mode":"drive","travel_type":"car"},{"type":10,"instruction":"Turn right onto Pfeilstraße.","verbal_transition_alert_instruction":"Turn right onto Pfeilstraße.","verbal_succinct_transition_instruction":"Turn right. Then Your destination will be on the left.","verbal_pre_transition_instruction":"Turn right onto Pfeilstraße. Then Your destination will be on the left.","verbal_post_transition_instruction":"Continue for 40 meters.","street_names":["Pfeilstraße"],"bearing_before":294,"bearing_after":354,"time":10.905,"length":0.038,"cost":20.188,"begin_shape_index":161,"end_shape_index":166,"verbal_multi_cue":true,"travel_mode":"drive","travel_type":"car"},{"type":6,"instruction":"Your destination is on the left.","verbal_transition_alert_instruction":"Your destination will be on the left.","verbal_pre_transition_instruction":"Your destination is on the left.","bearing_before":22,"time":0.0,"length":0.0,"cost":0.0,"begin_shape_index":166,"end_shape_index":166,"travel_mode":"drive","travel_type":"car"}],"summary":{"level_changes":[[0,0.0]],"has_time_restrictions":false,"has_toll":false,"has_highway":false,"has_ferry":false,"min_lat":50.93539,"min_lon":6.940702,"max_lat":50.94181,"max_lon":6.958223,"time":402.348,"length":2.043,"cost":688.989},"shape":"cvfd`B}gugL~@x`@FnHFfGV`MR~HD`BDzGJ`ELdHZtP@xA@jBC|DApEA`DE~KLzEn@dOp@rQvAh]f@vLt@lPEjJHbJ@p@@pBBxBDrCX|SBzAtAtIz@rCn@~A`ApAnA|AdGSfKgCnEkApGcAzPeBvI}@hAOhHaA~@ShDg@~JwFnTqBzE]dHLnGObEXbIl@dOdBlH`BbE~@|B`@tFzAjA`@tNbEtDbAvMpDhB\\zJfBrEb@|J\\vKPtFF|Bj@|Bp@rD^~DBrFWjMqBdHkBhCoAlDqAzAa@nBm@XMbFdBjAv@\\b@bAjCRnCO|GWrLI`CGrC?pHDzT?lL@pCI~VOlLeAnYSfFiBjg@c@dEa@zDy@bEiAhCe@v@cAZ{Ch@]@sNFyHvA_BxBw@dB{@lCYpCa@pDeCzu@OhDSjH]bKeAbb@MlF?bCPjC^hCBVv@~Ch@lA`C|F`IrIbDzCx@v@z@v@b@b@b@p@`@jAR`BJbBHpEE~E{@d_@ArV@nDFfIHfF`@pFd@rKVtUP`[ArQSrJi@tHm@`MEjAErA@zG@jEEfEg@~MY`FiAzKoBfLcB|GaBrIUlByANk@FoFw@{BaAaDoB"}],"summary":{"has_time_restrictions":false,"has_toll":false,"has_highway":false,"has_ferry":false,"min_lat":50.93539,"min_lon":6.940702,"max_lat":50.94181,"max_lon":6.958223,"time":402.348,"length":2.043,"cost":688.989},"status_message":"Found route between points","status":0,"units":"kilometers","language":"en-US"}}
+{
+  "trip": {
+    "locations": [
+      {
+        "type": "break",
+        "lat": 50.9413,
+        "lon": 6.9583,
+        "date_time": "2026-11-27T17:10",
+        "time_zone_offset": "+01:00",
+        "time_zone_name": "Europe/Berlin",
+        "side_of_street": "left",
+        "original_index": 0
+      },
+      {
+        "type": "break",
+        "lat": 50.936596,
+        "lon": 6.940605,
+        "date_time": "2026-11-27T17:16",
+        "time_zone_offset": "+01:00",
+        "time_zone_name": "Europe/Berlin",
+        "side_of_street": "left",
+        "original_index": 1
+      }
+    ],
+    "legs": [
+      {
+        "maneuvers": [
+          {
+            "type": 3,
+            "instruction": "Drive west on Trankgasse.",
+            "verbal_succinct_transition_instruction": "Drive west.",
+            "verbal_pre_transition_instruction": "Drive west on Trankgasse.",
+            "verbal_post_transition_instruction": "Continue for 400 meters.",
+            "street_names": ["Trankgasse"],
+            "bearing_after": 265,
+            "time": 105.53,
+            "length": 0.372,
+            "cost": 166.219,
+            "begin_shape_index": 0,
+            "end_shape_index": 31,
+            "travel_mode": "drive",
+            "travel_type": "car"
+          },
+          {
+            "type": 16,
+            "instruction": "Bear left onto Komödienstraße.",
+            "verbal_transition_alert_instruction": "Bear left onto Komödienstraße.",
+            "verbal_succinct_transition_instruction": "Bear left. Then Bear left onto Tunisstraße.",
+            "verbal_pre_transition_instruction": "Bear left onto Komödienstraße. Then Bear left onto Tunisstraße.",
+            "verbal_post_transition_instruction": "Continue for 20 meters.",
+            "street_names": ["Komödienstraße"],
+            "bearing_before": 248,
+            "bearing_after": 235,
+            "time": 5.657,
+            "length": 0.019,
+            "cost": 51.307,
+            "begin_shape_index": 31,
+            "end_shape_index": 35,
+            "verbal_multi_cue": true,
+            "travel_mode": "drive",
+            "travel_type": "car"
+          },
+          {
+            "type": 16,
+            "instruction": "Bear left onto Tunisstraße.",
+            "verbal_transition_alert_instruction": "Bear left onto Tunisstraße.",
+            "verbal_succinct_transition_instruction": "Bear left.",
+            "verbal_pre_transition_instruction": "Bear left onto Tunisstraße.",
+            "verbal_post_transition_instruction": "Continue for 500 meters.",
+            "street_names": ["Tunisstraße"],
+            "bearing_before": 217,
+            "bearing_after": 177,
+            "time": 84.675,
+            "length": 0.529,
+            "cost": 170.462,
+            "begin_shape_index": 35,
+            "end_shape_index": 67,
+            "travel_mode": "drive",
+            "travel_type": "car"
+          },
+          {
+            "type": 20,
+            "instruction": "Take the exit.",
+            "verbal_transition_alert_instruction": "Take the exit.",
+            "verbal_pre_transition_instruction": "Take the exit.",
+            "bearing_before": 181,
+            "bearing_after": 191,
+            "time": 38.355,
+            "length": 0.154,
+            "cost": 43.943,
+            "begin_shape_index": 67,
+            "end_shape_index": 84,
+            "travel_mode": "drive",
+            "travel_type": "car"
+          },
+          {
+            "type": 9,
+            "instruction": "Bear right onto Cäcilienstraße/L 111. Continue on L 111.",
+            "verbal_transition_alert_instruction": "Bear right onto Cäcilienstraße.",
+            "verbal_succinct_transition_instruction": "Bear right.",
+            "verbal_pre_transition_instruction": "Bear right onto Cäcilienstraße, L 111.",
+            "verbal_post_transition_instruction": "Continue on L 111 for 900 meters.",
+            "street_names": ["L 111"],
+            "begin_street_names": ["Cäcilienstraße", "L 111"],
+            "bearing_before": 244,
+            "bearing_after": 275,
+            "time": 157.222,
+            "length": 0.93,
+            "cost": 236.868,
+            "begin_shape_index": 84,
+            "end_shape_index": 161,
+            "travel_mode": "drive",
+            "travel_type": "car"
+          },
+          {
+            "type": 10,
+            "instruction": "Turn right onto Pfeilstraße.",
+            "verbal_transition_alert_instruction": "Turn right onto Pfeilstraße.",
+            "verbal_succinct_transition_instruction": "Turn right. Then Your destination will be on the left.",
+            "verbal_pre_transition_instruction": "Turn right onto Pfeilstraße. Then Your destination will be on the left.",
+            "verbal_post_transition_instruction": "Continue for 40 meters.",
+            "street_names": ["Pfeilstraße"],
+            "bearing_before": 294,
+            "bearing_after": 354,
+            "time": 10.905,
+            "length": 0.038,
+            "cost": 20.188,
+            "begin_shape_index": 161,
+            "end_shape_index": 166,
+            "verbal_multi_cue": true,
+            "travel_mode": "drive",
+            "travel_type": "car"
+          },
+          {
+            "type": 6,
+            "instruction": "Your destination is on the left.",
+            "verbal_transition_alert_instruction": "Your destination will be on the left.",
+            "verbal_pre_transition_instruction": "Your destination is on the left.",
+            "bearing_before": 22,
+            "time": 0.0,
+            "length": 0.0,
+            "cost": 0.0,
+            "begin_shape_index": 166,
+            "end_shape_index": 166,
+            "travel_mode": "drive",
+            "travel_type": "car"
+          }
+        ],
+        "summary": {
+          "level_changes": [[0, 0.0]],
+          "has_time_restrictions": false,
+          "has_toll": false,
+          "has_highway": false,
+          "has_ferry": false,
+          "min_lat": 50.93539,
+          "min_lon": 6.940702,
+          "max_lat": 50.94181,
+          "max_lon": 6.958223,
+          "time": 402.348,
+          "length": 2.043,
+          "cost": 688.989
+        },
+        "shape": "cvfd`B}gugL~@x`@FnHFfGV`MR~HD`BDzGJ`ELdHZtP@xA@jBC|DApEA`DE~KLzEn@dOp@rQvAh]f@vLt@lPEjJHbJ@p@@pBBxBDrCX|SBzAtAtIz@rCn@~A`ApAnA|AdGSfKgCnEkApGcAzPeBvI}@hAOhHaA~@ShDg@~JwFnTqBzE]dHLnGObEXbIl@dOdBlH`BbE~@|B`@tFzAjA`@tNbEtDbAvMpDhB\\zJfBrEb@|J\\vKPtFF|Bj@|Bp@rD^~DBrFWjMqBdHkBhCoAlDqAzAa@nBm@XMbFdBjAv@\\b@bAjCRnCO|GWrLI`CGrC?pHDzT?lL@pCI~VOlLeAnYSfFiBjg@c@dEa@zDy@bEiAhCe@v@cAZ{Ch@]@sNFyHvA_BxBw@dB{@lCYpCa@pDeCzu@OhDSjH]bKeAbb@MlF?bCPjC^hCBVv@~Ch@lA`C|F`IrIbDzCx@v@z@v@b@b@b@p@`@jAR`BJbBHpEE~E{@d_@ArV@nDFfIHfF`@pFd@rKVtUP`[ArQSrJi@tHm@`MEjAErA@zG@jEEfEg@~MY`FiAzKoBfLcB|GaBrIUlByANk@FoFw@{BaAaDoB"
+      }
+    ],
+    "summary": {
+      "has_time_restrictions": false,
+      "has_toll": false,
+      "has_highway": false,
+      "has_ferry": false,
+      "min_lat": 50.93539,
+      "min_lon": 6.940702,
+      "max_lat": 50.94181,
+      "max_lon": 6.958223,
+      "time": 402.348,
+      "length": 2.043,
+      "cost": 688.989
+    },
+    "status_message": "Found route between points",
+    "status": 0,
+    "units": "kilometers",
+    "language": "en-US"
+  }
+}

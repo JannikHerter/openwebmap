@@ -1,1 +1,184 @@
-{"features":[{"geometry":{"coordinates":[6.940605163574219,50.93659591674805],"type":"Point"},"properties":{"city":"Cologne","country":"Germany","countrycode":"DE","district":"Neustadt/Süd","extent":[6.9388072,50.936797,6.9409552,50.9354511],"locality":"Komponistenviertel","name":"Rudolfplatz","osm_id":59641740,"osm_key":"highway","osm_type":"W","osm_value":"secondary","postcode":"50674","state":"North Rhine-Westphalia","type":"street"},"type":"Feature"},{"geometry":{"coordinates":[6.940421,50.9359684],"type":"Point"},"properties":{"city":"Cologne","country":"Germany","countrycode":"DE","district":"Altstadt-Süd","extent":[6.9402119,50.9361234,6.9406283,50.9358095],"locality":"Mauritiusviertel","name":"Marie-Luise-Nikuta-Platz","osm_id":30164170,"osm_key":"highway","osm_type":"W","osm_value":"pedestrian","postcode":"50667","state":"North Rhine-Westphalia","type":"street"},"type":"Feature"},{"geometry":{"coordinates":[6.9400136,50.9362218],"type":"Point"},"properties":{"city":"Cologne","country":"Germany","countrycode":"DE","district":"Altstadt-Süd","extent":[6.9395768,50.9362829,6.9405802,50.9361293],"extra":{"description":"Bahnsteig Linien 1 und 7","operator":"KVB","wheelchair":"yes"},"locality":"Mauritiusviertel","name":"Rudolfplatz","osm_id":155832586,"osm_key":"railway","osm_type":"W","osm_value":"platform","postcode":"50674","state":"North Rhine-Westphalia","street":"Rudolfplatz","type":"house"},"type":"Feature"},{"geometry":{"coordinates":[6.9399481,50.9361799],"type":"Point"},"properties":{"city":"Cologne","country":"Germany","countrycode":"DE","district":"Altstadt-Süd","extra":{"website":"https://www.kvb.koeln/haltestellen/overview/27/","wheelchair":"yes","wheelchair:description":"Linien 1 (Bensberg) und 7 (Zündorf), moderne Niederflurfahrzeuge, Linie 1 rechtsrheinisch teilweise als U-Bahn, Barrierefreier Umstieg auf die Linien 12 und 15 möglich (Aufzug) sowie die Busse 136 und 146"},"locality":"Mauritiusviertel","name":"Rudolfplatz","osm_id":5245035979,"osm_key":"railway","osm_type":"N","osm_value":"tram_stop","postcode":"50674","state":"North Rhine-Westphalia","street":"Rudolfplatz","type":"house"},"type":"Feature"},{"geometry":{"coordinates":[6.9402089,50.9357423],"type":"Point"},"properties":{"city":"Cologne","country":"Germany","countrycode":"DE","district":"Altstadt-Süd","extra":{"website":"https://www.kvb.koeln/haltestellen/overview/27/","wheelchair":"yes","wheelchair:description":"Linien 1 (Bensberg) und 7 (Zündorf), moderne Niederflurfahrzeuge, Linie 1 rechtsrheinisch teilweise als U-Bahn, Barrierefreier Umstieg auf die Linien 12 und 15 möglich (Aufzug) sowie die Busse 136 und 146"},"locality":"Mauritiusviertel","name":"Rudolfplatz","osm_id":163074242,"osm_key":"railway","osm_type":"N","osm_value":"tram_stop","postcode":"50667","state":"North Rhine-Westphalia","street":"Rudolfplatz","type":"house"},"type":"Feature"},{"geometry":{"coordinates":[6.9394483,50.9365859],"type":"Point"},"properties":{"city":"Cologne","country":"Germany","countrycode":"DE","district":"Altstadt-Süd","extra":{"wheelchair":"limited"},"locality":"Mauritiusviertel","name":"Rudolfplatz","osm_id":4845596962,"osm_key":"railway","osm_type":"N","osm_value":"subway_entrance","postcode":"50674","state":"North Rhine-Westphalia","street":"Rudolfplatz","type":"house"},"type":"Feature"},{"geometry":{"coordinates":[6.9394472,50.9365688],"type":"Point"},"properties":{"city":"Cologne","country":"Germany","countrycode":"DE","district":"Altstadt-Süd","extra":{"wheelchair":"limited"},"locality":"Mauritiusviertel","name":"Rudolfplatz","osm_id":1681839963,"osm_key":"railway","osm_type":"N","osm_value":"subway_entrance","postcode":"50674","state":"North Rhine-Westphalia","street":"Rudolfplatz","type":"house"},"type":"Feature"},{"geometry":{"coordinates":[6.9394461,50.9365518],"type":"Point"},"properties":{"city":"Cologne","country":"Germany","countrycode":"DE","district":"Altstadt-Süd","extra":{"wheelchair":"limited"},"locality":"Mauritiusviertel","name":"Rudolfplatz","osm_id":4845596964,"osm_key":"railway","osm_type":"N","osm_value":"subway_entrance","postcode":"50674","state":"North Rhine-Westphalia","street":"Rudolfplatz","type":"house"},"type":"Feature"}],"type":"FeatureCollection"}
+{
+  "features": [
+    {
+      "geometry": { "coordinates": [6.940605163574219, 50.93659591674805], "type": "Point" },
+      "properties": {
+        "city": "Cologne",
+        "country": "Germany",
+        "countrycode": "DE",
+        "district": "Neustadt/Süd",
+        "extent": [6.9388072, 50.936797, 6.9409552, 50.9354511],
+        "locality": "Komponistenviertel",
+        "name": "Rudolfplatz",
+        "osm_id": 59641740,
+        "osm_key": "highway",
+        "osm_type": "W",
+        "osm_value": "secondary",
+        "postcode": "50674",
+        "state": "North Rhine-Westphalia",
+        "type": "street"
+      },
+      "type": "Feature"
+    },
+    {
+      "geometry": { "coordinates": [6.940421, 50.9359684], "type": "Point" },
+      "properties": {
+        "city": "Cologne",
+        "country": "Germany",
+        "countrycode": "DE",
+        "district": "Altstadt-Süd",
+        "extent": [6.9402119, 50.9361234, 6.9406283, 50.9358095],
+        "locality": "Mauritiusviertel",
+        "name": "Marie-Luise-Nikuta-Platz",
+        "osm_id": 30164170,
+        "osm_key": "highway",
+        "osm_type": "W",
+        "osm_value": "pedestrian",
+        "postcode": "50667",
+        "state": "North Rhine-Westphalia",
+        "type": "street"
+      },
+      "type": "Feature"
+    },
+    {
+      "geometry": { "coordinates": [6.9400136, 50.9362218], "type": "Point" },
+      "properties": {
+        "city": "Cologne",
+        "country": "Germany",
+        "countrycode": "DE",
+        "district": "Altstadt-Süd",
+        "extent": [6.9395768, 50.9362829, 6.9405802, 50.9361293],
+        "extra": {
+          "description": "Bahnsteig Linien 1 und 7",
+          "operator": "KVB",
+          "wheelchair": "yes"
+        },
+        "locality": "Mauritiusviertel",
+        "name": "Rudolfplatz",
+        "osm_id": 155832586,
+        "osm_key": "railway",
+        "osm_type": "W",
+        "osm_value": "platform",
+        "postcode": "50674",
+        "state": "North Rhine-Westphalia",
+        "street": "Rudolfplatz",
+        "type": "house"
+      },
+      "type": "Feature"
+    },
+    {
+      "geometry": { "coordinates": [6.9399481, 50.9361799], "type": "Point" },
+      "properties": {
+        "city": "Cologne",
+        "country": "Germany",
+        "countrycode": "DE",
+        "district": "Altstadt-Süd",
+        "extra": {
+          "website": "https://www.kvb.koeln/haltestellen/overview/27/",
+          "wheelchair": "yes",
+          "wheelchair:description": "Linien 1 (Bensberg) und 7 (Zündorf), moderne Niederflurfahrzeuge, Linie 1 rechtsrheinisch teilweise als U-Bahn, Barrierefreier Umstieg auf die Linien 12 und 15 möglich (Aufzug) sowie die Busse 136 und 146"
+        },
+        "locality": "Mauritiusviertel",
+        "name": "Rudolfplatz",
+        "osm_id": 5245035979,
+        "osm_key": "railway",
+        "osm_type": "N",
+        "osm_value": "tram_stop",
+        "postcode": "50674",
+        "state": "North Rhine-Westphalia",
+        "street": "Rudolfplatz",
+        "type": "house"
+      },
+      "type": "Feature"
+    },
+    {
+      "geometry": { "coordinates": [6.9402089, 50.9357423], "type": "Point" },
+      "properties": {
+        "city": "Cologne",
+        "country": "Germany",
+        "countrycode": "DE",
+        "district": "Altstadt-Süd",
+        "extra": {
+          "website": "https://www.kvb.koeln/haltestellen/overview/27/",
+          "wheelchair": "yes",
+          "wheelchair:description": "Linien 1 (Bensberg) und 7 (Zündorf), moderne Niederflurfahrzeuge, Linie 1 rechtsrheinisch teilweise als U-Bahn, Barrierefreier Umstieg auf die Linien 12 und 15 möglich (Aufzug) sowie die Busse 136 und 146"
+        },
+        "locality": "Mauritiusviertel",
+        "name": "Rudolfplatz",
+        "osm_id": 163074242,
+        "osm_key": "railway",
+        "osm_type": "N",
+        "osm_value": "tram_stop",
+        "postcode": "50667",
+        "state": "North Rhine-Westphalia",
+        "street": "Rudolfplatz",
+        "type": "house"
+      },
+      "type": "Feature"
+    },
+    {
+      "geometry": { "coordinates": [6.9394483, 50.9365859], "type": "Point" },
+      "properties": {
+        "city": "Cologne",
+        "country": "Germany",
+        "countrycode": "DE",
+        "district": "Altstadt-Süd",
+        "extra": { "wheelchair": "limited" },
+        "locality": "Mauritiusviertel",
+        "name": "Rudolfplatz",
+        "osm_id": 4845596962,
+        "osm_key": "railway",
+        "osm_type": "N",
+        "osm_value": "subway_entrance",
+        "postcode": "50674",
+        "state": "North Rhine-Westphalia",
+        "street": "Rudolfplatz",
+        "type": "house"
+      },
+      "type": "Feature"
+    },
+    {
+      "geometry": { "coordinates": [6.9394472, 50.9365688], "type": "Point" },
+      "properties": {
+        "city": "Cologne",
+        "country": "Germany",
+        "countrycode": "DE",
+        "district": "Altstadt-Süd",
+        "extra": { "wheelchair": "limited" },
+        "locality": "Mauritiusviertel",
+        "name": "Rudolfplatz",
+        "osm_id": 1681839963,
+        "osm_key": "railway",
+        "osm_type": "N",
+        "osm_value": "subway_entrance",
+        "postcode": "50674",
+        "state": "North Rhine-Westphalia",
+        "street": "Rudolfplatz",
+        "type": "house"
+      },
+      "type": "Feature"
+    },
+    {
+      "geometry": { "coordinates": [6.9394461, 50.9365518], "type": "Point" },
+      "properties": {
+        "city": "Cologne",
+        "country": "Germany",
+        "countrycode": "DE",
+        "district": "Altstadt-Süd",
+        "extra": { "wheelchair": "limited" },
+        "locality": "Mauritiusviertel",
+        "name": "Rudolfplatz",
+        "osm_id": 4845596964,
+        "osm_key": "railway",
+        "osm_type": "N",
+        "osm_value": "subway_entrance",
+        "postcode": "50674",
+        "state": "North Rhine-Westphalia",
+        "street": "Rudolfplatz",
+        "type": "house"
+      },
+      "type": "Feature"
+    }
+  ],
+  "type": "FeatureCollection"
+}

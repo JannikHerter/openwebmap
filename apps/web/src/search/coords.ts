@@ -23,15 +23,17 @@ function dms(deg: string, min = "0", sec = "0", hemi: string): number {
  */
 export function parseCoordinates(text: string): LngLat | undefined {
   const t = text.trim().toUpperCase();
-  const decimal = new RegExp(String.raw`^${NUM}\s*[,; ]\s*${NUM}$`).exec(
-    // "52,5163, 13,3777": decimal commas, then the separator
-    t.replace(/(\d),(\d)/g, "$1.$2"),
-  );
-  if (decimal?.[1] && decimal[2]) {
+  // as written first ("52.5163,13.3777", which many apps copy without a space), then with
+  // decimal commas turned into points ("52,5163 13,3777")
+  for (const candidate of [t, t.replace(/(\d),(\d)/g, "$1.$2")]) {
+    const decimal = new RegExp(String.raw`^${NUM}\s*[,; ]\s*${NUM}$`).exec(candidate);
+    if (!decimal?.[1] || !decimal[2]) continue;
     const lat = num(decimal[1]);
     const lon = num(decimal[2]);
     // both need decimals: "12 34" is more likely a house number search
-    if (decimal[1].includes(".") && decimal[2].includes(".") && valid(lat, lon)) return [lon, lat];
+    const decimals = /[.,]\d/;
+    if (decimals.test(decimal[1]) && decimals.test(decimal[2]) && valid(lat, lon))
+      return [lon, lat];
   }
   const parts = [...t.matchAll(new RegExp(DMS, "g"))];
   if (parts.length === 2) {

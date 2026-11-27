@@ -28,13 +28,14 @@ private fun dms(deg: String, min: String, sec: String, hemi: String): Double {
  */
 fun parseCoordinates(text: String): LngLat? {
     val t = text.trim().uppercase(Locale.ROOT)
-    // "52,5163, 13,3777": decimal commas, then the separator
-    DECIMAL.find(t.replace(Regex("(\\d),(\\d)"), "$1.$2"))?.let { m ->
+    // as written first ("52.5163,13.3777", which many apps copy without a space), then with
+    // decimal commas turned into points ("52,5163 13,3777")
+    for (candidate in listOf(t, t.replace(Regex("(\\d),(\\d)"), "$1.$2"))) {
+        val m = DECIMAL.find(candidate) ?: continue
         val (a, b) = m.destructured
         // both need decimals: "12 34" is more likely a house number search
-        if (a.contains('.') && b.contains('.')) {
-            LngLat(num(b), num(a)).takeIf { it.isValid }?.let { return it }
-        }
+        if (!Regex("[.,]\\d").containsMatchIn(a) || !Regex("[.,]\\d").containsMatchIn(b)) continue
+        LngLat(num(b), num(a)).takeIf { it.isValid }?.let { return it }
     }
     val parts = DMS_PART.findAll(t).toList()
     if (parts.size == 2) {

@@ -432,8 +432,8 @@ class NavigationSession(
                 retries++
                 val now = _state.value ?: return@launch
                 val at = now.fix?.lngLat ?: waypoints.first().lngLat
-                // launched from the scope, not from this job, which the retry replaces
-                scope.launch { reroute(listOf(here(at)) + now.waypoints.drop(1)) }
+                // replaces this job (which ends here: nothing suspends after this call)
+                reroute(listOf(here(at)) + now.waypoints.drop(1))
             }
         }
     }

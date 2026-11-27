@@ -1,13 +1,13 @@
 package org.openwebmap.app.car
 
 import android.app.Presentation
+import android.content.Context
 import android.graphics.PointF
 import android.graphics.Rect
 import android.hardware.display.DisplayManager
 import android.hardware.display.VirtualDisplay
 import android.util.Log
 import android.view.WindowManager
-import androidx.car.app.CarContext
 import androidx.car.app.SurfaceCallback
 import androidx.car.app.SurfaceContainer
 import org.maplibre.android.MapLibre
@@ -35,7 +35,10 @@ private const val FIT_MARGIN_DP = 40
  * The map lives exactly as long as the surface: the host takes the surface away when the app
  * leaves the car's screen and gives a new one when it comes back or its size changes.
  */
-class SurfaceMapRenderer(private val carContext: CarContext) : CarMapRenderer, SurfaceCallback {
+class SurfaceMapRenderer(
+    /** The car session's context; any context does (the on-device test has no car). */
+    private val carContext: Context,
+) : CarMapRenderer, SurfaceCallback {
     override var listener: CarMapRenderer.Listener? = null
 
     private var display: VirtualDisplay? = null

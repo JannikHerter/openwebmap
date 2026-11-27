@@ -4,6 +4,9 @@ import { parseCoordinates } from "./coords.ts";
 describe("parseCoordinates", () => {
   it("reads decimal coordinates, latitude first", () => {
     expect(parseCoordinates("52.5163, 13.3777")).toEqual([13.3777, 52.5163]);
+    // copied from another app without a space after the comma
+    expect(parseCoordinates("52.5163,13.3777")).toEqual([13.3777, 52.5163]);
+    expect(parseCoordinates("-33.8568,151.2153")).toEqual([151.2153, -33.8568]);
     expect(parseCoordinates("52,5163 13,3777")).toEqual([13.3777, 52.5163]);
     expect(parseCoordinates(" -33.86;151.21 ")).toEqual([151.21, -33.86]);
   });

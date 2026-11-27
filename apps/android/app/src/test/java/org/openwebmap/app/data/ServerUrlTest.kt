@@ -14,6 +14,14 @@ class ServerUrlTest {
     }
 
     @Test
+    fun `a bare host in the own network gets http, as a home server has no certificate`() {
+        assertEquals("http://localhost:8080", normalizeServerUrl("localhost:8080"))
+        assertEquals("http://192.168.1.20:8080", normalizeServerUrl("192.168.1.20:8080/"))
+        assertEquals("http://nas.local/owm", normalizeServerUrl("nas.local/owm"))
+        assertEquals("https://maps.example.org", normalizeServerUrl("maps.example.org"))
+    }
+
+    @Test
     fun `adds https to a bare host`() {
         assertEquals("https://maps.example.org", normalizeServerUrl("maps.example.org"))
         assertEquals("https://maps.example.org:8443", normalizeServerUrl("maps.example.org:8443"))

@@ -1,1 +1,103 @@
-{"features": [{"geometry": {"coordinates": [6.9621285, 50.9313799], "type": "Point"}, "properties": {"city": "Cologne", "country": "Germany", "countrycode": "DE", "district": "Altstadt-Süd", "extent": [6.9620267, 50.9314638, 6.962186, 50.9312658], "extra": {"brand": "TotalEnergies", "opening_hours": "24/7", "operator": "Total Deutschland GmbH", "wheelchair": "yes"}, "housenumber": "49", "locality": "Georgsviertel", "name": "Total", "osm_id": 196328598, "osm_key": "amenity", "osm_type": "W", "osm_value": "fuel", "postcode": "50676", "state": "North Rhine-Westphalia", "street": "Holzmarkt", "type": "house"}, "type": "Feature"}, {"geometry": {"coordinates": [6.9616262, 50.9523702], "type": "Point"}, "properties": {"city": "Cologne", "country": "Germany", "countrycode": "DE", "district": "Neustadt/Nord", "extent": [6.9611324, 50.9526602, 6.9620636, 50.9521064], "extra": {"brand": "Aral", "opening_hours": "24/7", "operator": "Aral", "wheelchair": "yes"}, "housenumber": "12-14", "locality": "Agnesviertel", "name": "Aral", "osm_id": 488431783, "osm_key": "amenity", "osm_type": "W", "osm_value": "fuel", "postcode": "50668", "state": "North Rhine-Westphalia", "street": "Riehler Straße", "type": "house"}, "type": "Feature"}, {"geometry": {"coordinates": [6.9835259, 50.9440047], "type": "Point"}, "properties": {"city": "Cologne", "country": "Germany", "countrycode": "DE", "district": "Deutz", "extra": {"brand": "Shell", "opening_hours": "24/7", "operator": "Shell"}, "housenumber": "1", "name": "Shell", "osm_id": 7154537431, "osm_key": "amenity", "osm_type": "N", "osm_value": "fuel", "postcode": "50679", "state": "North Rhine-Westphalia", "street": "Messe-Kreisel", "type": "house"}, "type": "Feature"}, {"geometry": {"coordinates": [6.9544662, 50.9584689], "type": "Point"}, "properties": {"city": "Cologne", "country": "Germany", "countrycode": "DE", "district": "Nippes", "extent": [6.9540252, 50.9587202, 6.9548412, 50.9582472], "extra": {"brand": "Shell", "operator": "Shell"}, "name": "Shell", "osm_id": 8491202, "osm_key": "amenity", "osm_type": "W", "osm_value": "fuel", "postcode": "50733", "state": "North Rhine-Westphalia", "street": "Neusser Straße", "type": "house"}, "type": "Feature"}], "type": "FeatureCollection"}
+{
+  "features": [
+    {
+      "geometry": { "coordinates": [6.9621285, 50.9313799], "type": "Point" },
+      "properties": {
+        "city": "Cologne",
+        "country": "Germany",
+        "countrycode": "DE",
+        "district": "Altstadt-Süd",
+        "extent": [6.9620267, 50.9314638, 6.962186, 50.9312658],
+        "extra": {
+          "brand": "TotalEnergies",
+          "opening_hours": "24/7",
+          "operator": "Total Deutschland GmbH",
+          "wheelchair": "yes"
+        },
+        "housenumber": "49",
+        "locality": "Georgsviertel",
+        "name": "Total",
+        "osm_id": 196328598,
+        "osm_key": "amenity",
+        "osm_type": "W",
+        "osm_value": "fuel",
+        "postcode": "50676",
+        "state": "North Rhine-Westphalia",
+        "street": "Holzmarkt",
+        "type": "house"
+      },
+      "type": "Feature"
+    },
+    {
+      "geometry": { "coordinates": [6.9616262, 50.9523702], "type": "Point" },
+      "properties": {
+        "city": "Cologne",
+        "country": "Germany",
+        "countrycode": "DE",
+        "district": "Neustadt/Nord",
+        "extent": [6.9611324, 50.9526602, 6.9620636, 50.9521064],
+        "extra": {
+          "brand": "Aral",
+          "opening_hours": "24/7",
+          "operator": "Aral",
+          "wheelchair": "yes"
+        },
+        "housenumber": "12-14",
+        "locality": "Agnesviertel",
+        "name": "Aral",
+        "osm_id": 488431783,
+        "osm_key": "amenity",
+        "osm_type": "W",
+        "osm_value": "fuel",
+        "postcode": "50668",
+        "state": "North Rhine-Westphalia",
+        "street": "Riehler Straße",
+        "type": "house"
+      },
+      "type": "Feature"
+    },
+    {
+      "geometry": { "coordinates": [6.9835259, 50.9440047], "type": "Point" },
+      "properties": {
+        "city": "Cologne",
+        "country": "Germany",
+        "countrycode": "DE",
+        "district": "Deutz",
+        "extra": { "brand": "Shell", "opening_hours": "24/7", "operator": "Shell" },
+        "housenumber": "1",
+        "name": "Shell",
+        "osm_id": 7154537431,
+        "osm_key": "amenity",
+        "osm_type": "N",
+        "osm_value": "fuel",
+        "postcode": "50679",
+        "state": "North Rhine-Westphalia",
+        "street": "Messe-Kreisel",
+        "type": "house"
+      },
+      "type": "Feature"
+    },
+    {
+      "geometry": { "coordinates": [6.9544662, 50.9584689], "type": "Point" },
+      "properties": {
+        "city": "Cologne",
+        "country": "Germany",
+        "countrycode": "DE",
+        "district": "Nippes",
+        "extent": [6.9540252, 50.9587202, 6.9548412, 50.9582472],
+        "extra": { "brand": "Shell", "operator": "Shell" },
+        "name": "Shell",
+        "osm_id": 8491202,
+        "osm_key": "amenity",
+        "osm_type": "W",
+        "osm_value": "fuel",
+        "postcode": "50733",
+        "state": "North Rhine-Westphalia",
+        "street": "Neusser Straße",
+        "type": "house"
+      },
+      "type": "Feature"
+    }
+  ],
+  "type": "FeatureCollection"
+}

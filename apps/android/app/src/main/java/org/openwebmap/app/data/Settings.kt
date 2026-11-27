@@ -40,7 +40,11 @@ data class Prefs(
 fun normalizeServerUrl(input: String): String? {
     var text = input.trim()
     if (text.isEmpty()) return null
-    if (!text.contains("://")) text = "https://$text"
+    if (!text.contains("://")) {
+        // "192.168.1.20:8080" typed without a scheme: a home server rarely has a certificate
+        val host = text.substringBefore('/').substringBefore(':').lowercase()
+        text = (if (isLocalHost(host)) "http://" else "https://") + text
+    }
     val uri = runCatching { java.net.URI(text) }.getOrNull() ?: return null
     val scheme = uri.scheme?.lowercase() ?: return null
     val host = uri.host?.lowercase() ?: return null
