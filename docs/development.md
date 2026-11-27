@@ -28,7 +28,8 @@ scripts/data/import-geocoder.sh
 #    which does download + 2 + 3 + tiles in parallel; see below.)
 scripts/data/build-routing.sh
 
-# 3b. Start the geocoder and the gateway (and Valhalla, if it isn't running)
+# 3b. Start the geocoder, the gateway, MOTIS and the transit service (and Valhalla, if it
+#     isn't running; MOTIS needs the transit data from 4c)
 pnpm infra:up
 
 # 4. Traffic service on the host (writes into data/valhalla/traffic.tar)
@@ -125,7 +126,8 @@ container's environment (names in `apps/geocoder/src/search.rs`, `Weights`).
 `data/transit/build` and swaps it into `data/transit/live` (the `motis` container reads it,
 API on `127.0.0.1:8095`, via the gateway at `/api/transit/v6/*`). Re-run both weekly; the
 import only redoes steps whose inputs changed. Plans go through the transit service
-(`apps/transit`, container `transit` on `127.0.0.1:8096`, or `pnpm dev:transit`): MOTIS has
+(`apps/transit`, container `transit` on `127.0.0.1:8096`, or `pnpm dev:transit` after
+`docker compose -p openwebmap stop transit`, same port): MOTIS has
 no street graph, the transit service computes the walks and shared-vehicle rides with
 Valhalla. The Vite dev server sends `/api/transit` through the gateway; `OWM_TRANSIT`
 (MOTIS, e.g. `http://127.0.0.1:8095`) and `OWM_TRANSIT_PLAN` (the transit service, e.g.

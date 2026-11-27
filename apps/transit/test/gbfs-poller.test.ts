@@ -171,7 +171,145 @@ describe("GbfsPoller", () => {
     await poller.pollDue();
     const err = store.status()[0]?.error ?? "";
     expect(err).toContain("geofencing_zones: response larger than 20000 bytes");
-    expect(err).toContain("station_status:");
+    // JSON.parse messages quote the body; we don't pass them on
+    expect(err).toContain("station_status: invalid JSON");
+    expect(err).not.toContain("nope");
+  });
+
+  it("keeps validators only of files that parsed: a broken 200 is not answered with 304 later", async () => {
+    const { clock, server, store, poller } = setup([FEEDS[1] as FeedConfig]);
+    await poller.pollDue();
+    const seen: Array<string | undefined> = [];
+    let body = "{broken";
+    server.overrides.set("nextbikele/station_status", (c) => {
+      seen.push(c.headers["If-None-Match"]);
+      // a server that answers 304 to its own ETag
+      if (c.headers["If-None-Match"] === '"v2"') return new Response(null, { status: 304 });
+      return new Response(body, { headers: { etag: '"v2"' } });
+    });
+    clock.advance(61);
+    await poller.pollDue();
+    expect(store.status()[0]?.error).toBe("station_status: invalid JSON");
+    clock.advance(61);
+    await poller.pollDue();
+    // still the ETag of the last good response, so the server sends the broken body again
+    expect(seen).toEqual(['"nextbikele-station_status"', '"nextbikele-station_status"']);
+    expect(store.status()[0]?.error).toBe("station_status: invalid JSON");
+    body = fixtureText("nextbikele", "station_status");
+    clock.advance(120);
+    await poller.pollDue();
+    expect(store.status()[0]?.error).toBeUndefined();
+    clock.advance(61);
+    await poller.pollDue();
+    expect(seen.at(-1)).toBe('"v2"');
+    expect(store.status()[0]?.error).toBeUndefined();
+  });
+
+  it("fetches file URLs only on the feed's domain (no internal hosts, IPs)", async () => {
+    const { server, store, poller } = setup([FEEDS[2] as FeedConfig]);
+    server.overrides.set(
+      "esel/gbfs",
+      () =>
+        new Response(
+          JSON.stringify({
+            last_updated: 1795765885,
+            data: {
+              feeds: [
+                { name: "system_information", url: "http://169.254.169.254/latest/meta-data" },
+                { name: "vehicle_types", url: "https://valhalla:8002/route" },
+                { name: "station_status", url: "https://esel.ac.evil.example/x" },
+                { name: "vehicle_status", url: "https://esel.ac/gbfs/vehicle_status.json" },
+              ],
+            },
+          }),
+        ),
+    );
+    await poller.pollDue();
+    const urls = server.calls.map((c) => c.url);
+    expect(urls).toEqual([
+      "https://di.esel.ac/gbfs/gbfs.json",
+      "https://esel.ac/gbfs/vehicle_status.json",
+    ]);
+    const st = store.status()[0];
+    expect(st?.vehicles).toBe(5);
+    expect(st?.error).toBe(
+      "gbfs: file URLs not allowed: system_information (http not allowed), " +
+        "vehicle_types (host not allowed), station_status (host outside esel.ac)",
+    );
+  });
+
+  it("a discovery with only disallowed file URLs is an error", async () => {
+    const { server, store, poller } = setup([FEEDS[2] as FeedConfig]);
+    server.overrides.set(
+      "esel/gbfs",
+      () =>
+        new Response(
+          JSON.stringify({
+            data: { feeds: [{ name: "vehicle_status", url: "https://127.0.0.1/x" }] },
+          }),
+        ),
+    );
+    await poller.pollDue();
+    expect(server.calls).toHaveLength(1);
+    expect(store.status()[0]?.error).toBe(
+      "gbfs: no allowed file URLs: vehicle_status (IP address not allowed)",
+    );
+  });
+
+  it("follows redirects by hand, only to allowed URLs", async () => {
+    const { server, store } = setup([FEEDS[2] as FeedConfig]);
+    const redirect = (location: string) =>
+      new Response(null, { status: 302, headers: { location } });
+    server.overrides.set("esel/vehicle_status", (c) =>
+      c.url.includes("cdn.esel.ac")
+        ? new Response(fixtureText("esel", "vehicle_status"))
+        : redirect("https://cdn.esel.ac/v2/vehicle_status.json"),
+    );
+    server.overrides.set("esel/system_information", () => redirect("https://localhost/x"));
+    server.overrides.set("esel/geofencing_zones", () => redirect("geofencing_zones.json"));
+    server.overrides.set("esel/vehicle_types", () => redirect("http://esel.ac/vehicle_types"));
+    const fetch = server.fetch;
+    const redirects: Array<RequestInit["redirect"]> = [];
+    const poller = new GbfsPoller({
+      feeds: [FEEDS[2] as FeedConfig],
+      store,
+      userAgent: "OpenWebMap-test",
+      fetch: ((url: string, init?: RequestInit) => {
+        redirects.push(init?.redirect);
+        return fetch(url, init);
+      }) as typeof globalThis.fetch,
+    });
+    await poller.pollDue();
+    expect(redirects.every((r) => r === "manual")).toBe(true);
+    const st = store.status()[0];
+    expect(st?.vehicles).toBe(5);
+    expect(st?.error).toBe(
+      "system_information: redirect not followed: host not allowed; " +
+        "vehicle_types: redirect not followed: http not allowed; " +
+        "geofencing_zones: too many redirects",
+    );
+    // a relative Location resolves against the current URL (here: a loop)
+    expect(server.calls.filter((c) => c.url.endsWith("geofencing_zones.json"))).toHaveLength(6);
+  });
+
+  it("logs a persistent error once, and when it is gone", async () => {
+    const lines: string[] = [];
+    const { clock, server, poller } = setup([FEEDS[0] as FeedConfig], {
+      log: (m) => lines.push(m),
+    });
+    await poller.pollDue();
+    server.overrides.set("callabike/station_status", () => new Response("x", { status: 503 }));
+    for (let i = 0; i < 4; i++) {
+      clock.advance(1000);
+      await poller.pollDue();
+    }
+    server.overrides.delete("callabike/station_status");
+    clock.advance(1000);
+    await poller.pollDue();
+    expect(lines).toEqual([
+      "[gbfs] callabike: station_status: HTTP 503",
+      "[gbfs] callabike: ok again",
+    ]);
   });
 
   it("a failing discovery is an error without data", async () => {

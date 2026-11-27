@@ -27,7 +27,8 @@ TRANSIT_RT_FEEDS=(
   "de|https://stc.traines.eu/mirror/german-delfi-gtfs-rt/latest.original.gtfs-sa.pbf|CC-BY-SA-4.0"
 )
 
-# Shared bikes, scooters and cars (GBFS), loaded by the MOTIS server for rental legs:
+# Shared bikes, scooters and cars (GBFS), polled by the transit service (apps/transit) for
+# rental legs (import-transit.sh writes them to data/transit/live/gbfs-feeds.json):
 #   id | auto-discovery URL | licence | publisher
 # From Transitous' feed lists, only feeds with an open licence stated by the publisher:
 # MobiData BW (Datenlizenz Deutschland – Namensnennung 2.0), nextbike and Donkey Republic

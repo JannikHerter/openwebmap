@@ -219,6 +219,25 @@ export async function directWalk(
 /** Walking access per point: the app asks for a quick and a full plan of the same trip. */
 const accessCache = new TtlCache<Promise<WalkAccess | undefined>>(64, 60_000);
 
+/**
+ * Work that outlives the request that started it (shared by requests for the same trip, so
+ * it isn't cancelled when one of them goes away). Bounded: a client that aborts every
+ * request at once must not pile it up.
+ */
+let detached = 0;
+const MAX_DETACHED = 48;
+
+function detach<T>(make: () => Promise<T>): Promise<T> {
+  if (detached >= MAX_DETACHED) throw new PlanError(503, "busy");
+  detached++;
+  const v = make();
+  const done = () => {
+    detached--;
+  };
+  v.then(done, done);
+  return v;
+}
+
 function cachedWalk(
   deps: PlanDeps,
   p: LatLon,
@@ -230,8 +249,11 @@ function cachedWalk(
   let v = accessCache.get(key);
   if (!v) {
     // not tied to this request's signal: another request may use it
-    v = walkAccess(deps.motis, deps.valhalla, p, maxS, reverse);
+    v = detach(() => walkAccess(deps.motis, deps.valhalla, p, maxS, reverse));
     v.catch(() => accessCache.delete(key));
+    // a longer walk (the app's second try) is a tree of up to ~4 MB: shared only while it
+    // is being computed, not kept
+    if (maxS > 900) v.finally(() => accessCache.delete(key)).catch(() => {});
     accessCache.set(key, v);
   }
   return signal ? raceAbort(v, signal) : v;
@@ -285,8 +307,10 @@ function cachedRental(
   let v = rentalInFlight.get(key);
   if (!v) {
     // not tied to this request's signal: another request may use it
-    v = Promise.all([walkFromP, walkToP]).then(([wf, wt]) =>
-      rental.plan({ ...q, ...(wf ? { walkFrom: wf } : {}), ...(wt ? { walkTo: wt } : {}) }),
+    v = detach(() =>
+      Promise.all([walkFromP, walkToP]).then(([wf, wt]) =>
+        rental.plan({ ...q, ...(wf ? { walkFrom: wf } : {}), ...(wt ? { walkTo: wt } : {}) }),
+      ),
     );
     const done = () => rentalInFlight.delete(key);
     v.then(done, done);
@@ -329,6 +353,10 @@ export async function plan(
   const preMax = seconds(params, "maxPreTransitTime", 900, deps.maxPrePostS);
   const postMax = seconds(params, "maxPostTransitTime", 900, deps.maxPrePostS);
   const directMax = seconds(params, "maxDirectTime", 1800, deps.maxDirectS);
+  // MOTIS returns the direct trips on the first page only
+  const firstPage = !params.get("pageCursor");
+  const factor = Number(params.get("fastestDirectFactor") ?? "1");
+  if (signal?.aborted) throw new PlanError(499, "aborted");
 
   const rentalAny =
     !!deps.rental &&
@@ -344,7 +372,7 @@ export async function plan(
   const [walkFrom, walkTo, walkDirect, rent] = await Promise.all([
     walkFromP,
     walkToP,
-    directModes.has("WALK")
+    firstPage && directModes.has("WALK")
       ? walkFromP.then((wf) =>
           directWalk(deps.valhalla, from, to, directMax, time, arriveBy, signal, wf),
         )
@@ -357,7 +385,7 @@ export async function plan(
             to,
             pre: preModes.has("RENTAL"),
             post: postModes.has("RENTAL"),
-            direct: directModes.has("RENTAL"),
+            direct: firstPage && directModes.has("RENTAL"),
             preMaxS: preMax,
             postMaxS: postMax,
             directMaxS: directMax,
@@ -367,7 +395,15 @@ export async function plan(
           walkFromP,
           walkToP,
           signal,
-        )
+        ).catch((e) => {
+          // without shared vehicles rather than no plan at all
+          if (signal?.aborted) throw e;
+          console.error(
+            `${new Date().toISOString()} sharing failed, planning on foot:`,
+            e instanceof Error ? e.message : e,
+          );
+          return undefined;
+        })
       : undefined,
   ]);
   const startSides: AccessSide[] = [];
@@ -376,21 +412,23 @@ export async function plan(
   if (postModes.has("WALK") || postModes.has("RENTAL")) destSides.push(walkSide(walkTo));
   if (rent?.start) startSides.push(rent.start);
   if (rent?.dest) destSides.push(rent.dest);
-  const fromOffsets = mergeOffsets(startSides);
-  const toOffsets = mergeOffsets(destSides);
-
   const direct = [...(walkDirect ? [walkDirect] : []), ...(rent?.direct ?? [])].sort(
     (a, b) => a.duration - b.duration,
   );
+  // As MOTIS did with its own direct trips: nothing that takes as long as going directly
+  const fast = fastestDirect(direct, Number.isFinite(factor) && factor > 0 ? factor : 1);
+  const fromOffsets = pruneOffsets(mergeOffsets(startSides), mergeOffsets(destSides), fast.all);
+  const toOffsets = pruneOffsets(mergeOffsets(destSides), mergeOffsets(startSides), fast.all);
   const query = new URLSearchParams(params);
   for (const p of STREET_PARAMS) query.delete(p);
   query.set("directModes", "");
 
   let res: MotisPlan;
-  if (fromOffsets.length && toOffsets.length) {
+  // MOTIS doesn't look for public transport when the fastest direct trip takes ≤ 5 min
+  if (fromOffsets.length && toOffsets.length && fast.all > 300) {
     res = await deps.motis.plan(query, fromOffsets, toOffsets, signal);
   } else {
-    // no stop in reach on one side: MOTIS would find nothing either
+    // no stop in reach on one side (MOTIS would find nothing either), or right next door
     res = {
       from: { name: "START", lat: from.lat, lon: from.lon, vertexType: "NORMAL" },
       to: { name: "END", lat: to.lat, lon: to.lon, vertexType: "NORMAL" },
@@ -398,13 +436,71 @@ export async function plan(
       itineraries: [],
     };
   }
+  const kept = res.itineraries.filter((it) => !slowerThanDirect(it, fast));
   return {
     ...res,
     direct,
-    itineraries: await Promise.all(
-      res.itineraries.map((it) => fillLegs(it, startSides, destSides)),
-    ),
+    itineraries: await Promise.all(kept.map((it) => fillLegs(it, startSides, destSides))),
   };
+}
+
+const minutes = (s: number) => Math.round(s / 60) * 60;
+
+/** The fastest direct trip (seconds, whole minutes) overall, on foot and by shared vehicle. */
+export function fastestDirect(
+  direct: MotisItinerary[],
+  factor = 1,
+): { all: number; walk: number; rental: number } {
+  let walk = Number.POSITIVE_INFINITY;
+  let rental = Number.POSITIVE_INFINITY;
+  for (const d of direct) {
+    const s = minutes(d.duration);
+    if (d.legs.some((l) => l.mode === "RENTAL")) rental = Math.min(rental, s);
+    else walk = Math.min(walk, s);
+  }
+  return { all: minutes(Math.min(walk, rental) * factor), walk, rental };
+}
+
+/**
+ * MOTIS' remove_slower_than_fastest_direct: an offset that, with the shortest one on the
+ * other side, takes as long as the fastest direct trip can't be part of a faster trip.
+ */
+export function pruneOffsets(
+  side: PlanOffset[],
+  other: PlanOffset[],
+  fastestS: number,
+): PlanOffset[] {
+  if (!Number.isFinite(fastestS) || !other.length) return side;
+  const minOther = Math.min(...other.map((o) => o.duration));
+  return side.filter((o) => o.duration + minOther < fastestS);
+}
+
+/**
+ * MOTIS' direct_filter and nigiri's bound: an itinerary is dropped when it takes as long as
+ * the fastest direct trip, or walks (rides) as long as walking (riding) the whole way at its
+ * start, its end or both together.
+ */
+export function slowerThanDirect(
+  it: MotisItinerary,
+  fast: { all: number; walk: number; rental: number },
+): boolean {
+  if (minutes(it.duration) >= fast.all) return true;
+  const first = it.legs[0];
+  const last = it.legs[it.legs.length - 1];
+  const offsetLeg = (l: MotisLeg | undefined, end: "START" | "END") =>
+    l &&
+    (end === "START"
+      ? l.from.name === "START" && !l.from.stopId
+      : l.to.name === "END" && !l.to.stopId)
+      ? l
+      : undefined;
+  const a = offsetLeg(first, "START");
+  const b = it.legs.length > 1 ? offsetLeg(last, "END") : undefined;
+  const directFor = (l: MotisLeg) => (l.mode === "WALK" ? fast.walk : fast.rental);
+  if (a && a.duration >= directFor(a)) return true;
+  if (b && b.duration >= directFor(b)) return true;
+  const kind = (l: MotisLeg) => (l.mode === "WALK" ? "WALK" : "RENTAL");
+  return !!a && !!b && kind(a) === kind(b) && a.duration + b.duration >= directFor(a);
 }
 
 /** One offset per stop and mode: the fastest. */

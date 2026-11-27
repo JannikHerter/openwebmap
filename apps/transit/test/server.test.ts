@@ -1,0 +1,36 @@
+import { RateLimiter } from "@openwebmap/shared/limits";
+import { describe, expect, it } from "vitest";
+import { createApp } from "../src/server.ts";
+import { FakeMotis, FakeValhalla } from "./fakes.ts";
+
+describe("server", () => {
+  const app = () =>
+    createApp({
+      motis: new FakeMotis([], () => ({ direct: [], itineraries: [] })).asMotis(),
+      valhalla: new FakeValhalla([]),
+      maxPrePostS: 1800,
+      maxDirectS: 7200,
+      limits: { plans: new RateLimiter(2, 0.001), sharing: new RateLimiter(1, 0.001) },
+    });
+  const plan = (a: ReturnType<typeof createApp>, ip: string, extra = "") =>
+    a.request(`/api/v6/plan?fromPlace=52.1,13.1&toPlace=52.2,13.2${extra}`, {
+      headers: { "x-client-ip": ip },
+    });
+
+  it("limits plans per client, and plans with shared vehicles more", async () => {
+    const a = app();
+    expect((await plan(a, "1.1.1.1", "&preTransitModes=WALK,RENTAL")).status).toBe(200);
+    expect((await plan(a, "1.1.1.1", "&directModes=RENTAL")).status).toBe(429);
+    expect((await plan(a, "1.1.1.1")).status).toBe(429);
+    expect((await plan(a, "2.2.2.2")).status).toBe(200);
+  });
+
+  it("answers 400 for places that aren't coordinates, and only GET plans", async () => {
+    const a = app();
+    expect((await a.request("/api/v6/plan?fromPlace=x&toPlace=52.2,13.2")).status).toBe(400);
+    expect(
+      (await a.request("/api/v6/plan?fromPlace=52.1,13.1&toPlace=52.2,13.2", { method: "POST" }))
+        .status,
+    ).toBe(404);
+  });
+});

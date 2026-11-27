@@ -7,17 +7,22 @@ RUN npm install -g pnpm@12.21.0
 WORKDIR /app
 
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml tsconfig.base.json ./
+COPY packages/shared/package.json packages/shared/
 COPY apps/transit/package.json apps/transit/
 RUN pnpm install --frozen-lockfile --prod --filter @openwebmap/transit...
 
-COPY apps/transit apps/transit
+COPY packages/shared packages/shared
+COPY apps/transit/src apps/transit/src
+COPY apps/transit/scripts apps/transit/scripts
 
 ENV NODE_ENV=production
-# Heap cap: ~45 MB for the 62 sharing feeds, plus a few MB per Valhalla tree while a plan with
-# shared vehicles is computed (up to ~16 trees per side). Compose sets it from TRANSIT_HEAP_MB.
 # fewer malloc arenas: freed response buffers go back to the OS sooner
 ENV MALLOC_ARENA_MAX=2
-ENV NODE_OPTIONS=--max-old-space-size=384
+# Heap cap: ~45 MB for the 62 sharing feeds, plus a few MB per Valhalla tree while a plan with
+# shared vehicles is computed (up to ~16 trees per side). V8 lets the heap grow to near the
+# cap before it collects, so the cap is most of the container's memory. Compose sets it from
+# TRANSIT_HEAP_MB (default 256; GET /health shows heapUsed).
+ENV NODE_OPTIONS=--max-old-space-size=256
 EXPOSE 8096
 # Node runs the TypeScript sources directly (type stripping), no build step needed.
 CMD ["node", "apps/transit/src/main.ts"]

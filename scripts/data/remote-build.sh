@@ -34,7 +34,7 @@
 # The build host needs Docker with compose, rsync (with rrsync), python3, curl and
 # Node >= 24, and should run the build as uid 1000 (the compose file runs containers as
 # ${UID:-1000}); for DE + NL + BE + LU ~32 GB RAM (peak ~18 GB: Valhalla build + geocoder
-# import in parallel, MOTIS import ~11 GB after them) and ~150 GB disk.
+# import in parallel, MOTIS import ~8 GB after them) and ~150 GB disk.
 # hcloud-build-server.sh creates such a machine by the hour. The serve host runs the stack
 # from its own checkout (SERVE_DIR), needs rsync, and must reach the build host over ssh.
 #

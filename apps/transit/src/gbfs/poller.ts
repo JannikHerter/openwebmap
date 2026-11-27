@@ -3,9 +3,14 @@
 // - A file is fetched again after its `ttl`, but never sooner than minIntervalS (60 s) and
 //   at the latest after maxIntervalS. Errors back off exponentially up to 15 min.
 // - Conditional requests: If-None-Match with the ETag, else If-Modified-Since with
-//   Last-Modified; a 304 keeps the parsed data.
+//   Last-Modified; a 304 keeps the parsed data. The validators of a response are kept only
+//   once it parsed, so a broken file is fetched again in full instead of answered with 304.
 // - Responses are capped (maxBytes) and time out (timeoutMs).
-// - A failing file keeps its last good data; the error is reported per feed in status().
+// - File URLs from gbfs.json and redirect targets must pass feedUrlProblem() (./urls.ts: same
+//   registrable domain as the configured URL, https, no IPs); redirects are followed by hand,
+//   at most MAX_REDIRECTS.
+// - A failing file keeps its last good data; the error is reported per feed in status() and
+//   logged when it changes.
 //   Station/vehicle status that is too old is ignored by the store (see maxStatusAgeS).
 // - A few feeds at a time (concurrency); files of one feed are fetched one after another.
 // - After a feed changed, its system is rebuilt and swapped into the store in one step.
@@ -17,6 +22,7 @@ import { join } from "node:path";
 import { applyFile, FEED_FILES, type FeedFileName, parseDiscovery } from "./parse.ts";
 import { buildSystem, type GbfsStore, type SnapshotManifest } from "./store.ts";
 import type { FeedConfig, ParsedFeed } from "./types.ts";
+import { feedUrlProblem } from "./urls.ts";
 
 export interface GbfsPollerOptions {
   feeds: FeedConfig[];
@@ -54,9 +60,38 @@ interface FeedState {
   files: Map<FeedFileName, FileState>;
   parsed: ParsedFeed;
   busy: boolean;
+  /** File URLs of gbfs.json we don't fetch (see feedUrlProblem), as an error text. */
+  rejected?: string;
+  /** The error text last logged ("" = none). */
+  logged: string;
+}
+
+interface Fetched {
+  text: string;
+  etag?: string;
+  lastModified?: string;
 }
 
 const MAX_BACKOFF_S = 900;
+const MAX_REDIRECTS = 5;
+const REDIRECT = new Set([301, 302, 303, 307, 308]);
+
+function parseJson(text: string): unknown {
+  try {
+    return JSON.parse(text);
+  } catch {
+    // JSON.parse messages quote the (untrusted) body
+    throw new Error("invalid JSON");
+  }
+}
+
+/** Keeps the validators of a response that was applied successfully. */
+function keepValidators(s: FileState, r: Fetched): void {
+  if (r.etag) s.etag = r.etag;
+  else delete s.etag;
+  if (r.lastModified) s.lastModified = r.lastModified;
+  else delete s.lastModified;
+}
 
 /** Reads and validates the feed list: [{"id": "...", "url": "https://..."}]. */
 export async function loadFeedList(path: string): Promise<FeedConfig[]> {
@@ -106,7 +141,7 @@ export class GbfsPoller {
       minIntervalS: 60,
       maxIntervalS: 3600,
       timeoutMs: 30_000,
-      maxBytes: 64 * 1024 * 1024,
+      maxBytes: 16 * 1024 * 1024, // the largest real file is ~2.3 MB
       concurrency: 4,
       tickMs: 5000,
       ...opts,
@@ -118,6 +153,7 @@ export class GbfsPoller {
         files: new Map(),
         parsed: {},
         busy: false,
+        logged: "",
       });
     }
     opts.store.registerFeeds(opts.feeds.map((f) => f.id));
@@ -180,8 +216,11 @@ export class GbfsPoller {
     }
   }
 
-  /** GET with conditional headers, size cap and timeout. Throws NotModified on 304. */
-  private async get(s: FileState): Promise<string> {
+  /**
+   * GET with conditional headers, size cap and timeout; redirects only to URLs allowed for the
+   * feed configured as `feedUrl`. Throws NotModified on 304.
+   */
+  private async get(s: FileState, feedUrl: string): Promise<Fetched> {
     const headers: Record<string, string> = {
       "User-Agent": this.opts.userAgent,
       Accept: "application/json",
@@ -189,7 +228,25 @@ export class GbfsPoller {
     if (s.etag) headers["If-None-Match"] = s.etag;
     else if (s.lastModified) headers["If-Modified-Since"] = s.lastModified;
     const signal = AbortSignal.any([this.abort.signal, AbortSignal.timeout(this.opts.timeoutMs)]);
-    const res = await this.opts.fetch(s.url, { headers, signal, redirect: "follow" });
+    let url = s.url;
+    let res: Response;
+    for (let hops = 0; ; hops++) {
+      res = await this.opts.fetch(url, { headers, signal, redirect: "manual" });
+      if (!REDIRECT.has(res.status)) break;
+      await res.body?.cancel();
+      const location = res.headers.get("location");
+      if (!location) throw new Error(`HTTP ${res.status} without Location`);
+      if (hops >= MAX_REDIRECTS) throw new Error("too many redirects");
+      let next: string;
+      try {
+        next = new URL(location, url).href;
+      } catch {
+        throw new Error("redirect to an invalid URL");
+      }
+      const problem = feedUrlProblem(feedUrl, next);
+      if (problem) throw new Error(`redirect not followed: ${problem}`);
+      url = next;
+    }
     if (res.status === 304) {
       await res.body?.cancel();
       throw new NotModified();
@@ -224,11 +281,11 @@ export class GbfsPoller {
     }
     const etag = res.headers.get("etag");
     const lastModified = res.headers.get("last-modified");
-    if (etag) s.etag = etag;
-    else delete s.etag;
-    if (lastModified) s.lastModified = lastModified;
-    else delete s.lastModified;
-    return text;
+    return {
+      text,
+      ...(etag && { etag }),
+      ...(lastModified && { lastModified }),
+    };
   }
 
   private async save(feedId: string, name: string, text: string): Promise<void> {
@@ -262,20 +319,30 @@ export class GbfsPoller {
   private async updateDiscovery(f: FeedState): Promise<void> {
     const d = f.discovery;
     try {
-      const text = await this.get(d);
-      const file = parseDiscovery(JSON.parse(text));
-      await this.save(f.cfg.id, "gbfs", text);
+      const r = await this.get(d, f.cfg.url);
+      const file = parseDiscovery(parseJson(r.text));
+      await this.save(f.cfg.id, "gbfs", r.text);
       if (file.data.feeds.size === 0) throw new Error("discovery lists no files");
-      if (file.ttlS !== undefined) d.ttlS = file.ttlS;
-      else delete d.ttlS;
       // free_bike_status only when there is no vehicle_status (MOTIS tries 3.x first)
       const urls = new Map<FeedFileName, string>();
+      const rejected: string[] = [];
       for (const name of FEED_FILES) {
         const url = file.data.feeds.get(name);
         if (!url) continue;
+        const problem = feedUrlProblem(f.cfg.url, url);
+        if (problem) {
+          rejected.push(`${name} (${problem})`);
+          continue;
+        }
         if (name === "free_bike_status" && urls.has("vehicle_status")) continue;
         urls.set(name, url);
       }
+      if (urls.size === 0 && rejected.length > 0) {
+        throw new Error(`no allowed file URLs: ${rejected.join(", ")}`);
+      }
+      keepValidators(d, r);
+      if (file.ttlS !== undefined) d.ttlS = file.ttlS;
+      else delete d.ttlS;
       for (const name of [...f.files.keys()]) {
         if (!urls.has(name)) {
           f.files.delete(name);
@@ -286,6 +353,8 @@ export class GbfsPoller {
         const old = f.files.get(name);
         if (!old || old.url !== url) f.files.set(name, { url, nextAt: 0, failures: 0 });
       }
+      if (rejected.length > 0) f.rejected = `file URLs not allowed: ${rejected.join(", ")}`;
+      else delete f.rejected;
       delete d.error;
       this.schedule(d, true);
     } catch (e) {
@@ -312,10 +381,11 @@ export class GbfsPoller {
         const s = f.files.get(name);
         if (!s || s.nextAt > this.opts.now() || this.abort.signal.aborted) continue;
         try {
-          const text = await this.get(s);
+          const res = await this.get(s, f.cfg.url);
           const fetchedAt = this.opts.now();
-          const r = applyFile(f.parsed, name, JSON.parse(text), fetchedAt);
-          await this.save(f.cfg.id, name, text);
+          const r = applyFile(f.parsed, name, parseJson(res.text), fetchedAt);
+          await this.save(f.cfg.id, name, res.text);
+          keepValidators(s, res);
           f.parsed = r.feed;
           s.ttlS = r.ttlS;
           s.lastUpdated = r.lastUpdated;
@@ -349,10 +419,16 @@ export class GbfsPoller {
       f.busy = false;
       const errors = [
         ...(f.discovery.error ? [`gbfs: ${f.discovery.error}`] : []),
+        ...(f.rejected ? [`gbfs: ${f.rejected}`] : []),
         ...[...f.files].filter(([, s]) => s.error).map(([n, s]) => `${n}: ${s.error}`),
       ];
-      this.opts.store.setError(f.cfg.id, errors.length > 0 ? errors.join("; ") : undefined);
-      if (errors.length > 0) this.opts.log?.(`[gbfs] ${f.cfg.id}: ${errors.join("; ")}`);
+      const text = errors.join("; ");
+      this.opts.store.setError(f.cfg.id, text || undefined);
+      // a persistent error is logged once, not on every poll
+      if (text !== f.logged) {
+        this.opts.log?.(`[gbfs] ${f.cfg.id}: ${text || "ok again"}`);
+        f.logged = text;
+      }
     }
   }
 }

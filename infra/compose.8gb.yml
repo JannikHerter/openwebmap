@@ -7,7 +7,9 @@
 #     --profile traffic --profile apps up -d
 #
 # Same rules as compose.16gb.yml (hard limits, no swap; a limit covers the process and the
-# page cache of its files). Together 7.6 GiB, leaving ~0.4 GiB for the OS, Docker and sshd.
+# page cache of its files). Together 7.4 GiB: an "8 GB" VPS shows ~7.6–7.8 GiB, so this
+# leaves only ~0.3 GiB for the OS, Docker and sshd. Measured with these limits on a bigger
+# host, not on a real 8 GB box.
 # Every limit can be changed in the environment.
 services:
   # timetable (tt.bin 1.4 GB) + realtime: full speed from 1.5 GB (measured)
@@ -16,14 +18,14 @@ services:
     memswap_limit: "${MOTIS_MEMORY:-1536m}"
   # routing for the app and the walks/rides of public transport; the rest is tile cache
   valhalla:
-    mem_limit: "${VALHALLA_MEMORY:-3584m}"
-    memswap_limit: "${VALHALLA_MEMORY:-3584m}"
+    mem_limit: "${VALHALLA_MEMORY:-3328m}"
+    memswap_limit: "${VALHALLA_MEMORY:-3328m}"
   geocoder:
     mem_limit: "${GEOCODER_MEMORY:-1024m}"
     memswap_limit: "${GEOCODER_MEMORY:-1024m}"
   transit:
-    mem_limit: "${TRANSIT_MEMORY:-448m}"
-    memswap_limit: "${TRANSIT_MEMORY:-448m}"
+    mem_limit: "${TRANSIT_MEMORY:-512m}"
+    memswap_limit: "${TRANSIT_MEMORY:-512m}"
   traffic:
     mem_limit: "${TRAFFIC_MEMORY:-704m}"
     memswap_limit: "${TRAFFIC_MEMORY:-704m}"

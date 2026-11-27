@@ -124,10 +124,12 @@ Without the street graph (2026-11-27): the whole import takes **~1 min**, peak 8
 
 The import fits next to the running services with the default container limit
 (`TRANSIT_IMPORT_MEM=11g`, +12 GB swap allowed). Disk: feeds + OSM copy + build + live ≈
-19 GB (the swap is a reflink copy on btrfs/xfs, a full copy elsewhere).
+19 GB with the street graph, ≈ 5 GB without (the swap is a reflink copy on btrfs/xfs, a
+full copy elsewhere). A `data/transit/osm/` left from imports with the street graph (1.7 GB)
+can be deleted.
 
-**Server** (`motis` container): 4.7 GB resident after warm-up, 3.2 GB of it heap (see
-[Memory](#memory)), starts in ~5 s. Response times, warm, 5 itineraries within a 1 h window:
+**Server, with the street graph (2026-11-20)** (`motis` container): 4.7 GB resident after
+warm-up, 3.2 GB of it heap (see [Memory](#memory)), starts in ~5 s. Response times, warm, 5 itineraries within a 1 h window:
 
 | Query | Time |
 |---|---|
@@ -162,7 +164,11 @@ vehicle type, the pick-up station and the operator's web link.
   esel.ac (CC BY 4.0), JCDecaux Villo/Vel'OH (Licence Ouverte). The transit service polls
   them (`apps/transit/src/gbfs/`, GBFS v1–v3), honouring each file's `ttl` but at most once
   a minute, with conditional requests; vehicle and station status is dropped 15 min after
-  it expired. Status per feed: `GET :8096/health`.
+  it expired (the feed's `ttl` counted up to 5 min), and while a feed's station status is
+  stale none of its stations take returns. Status per feed: `GET :8096/health` (`stale`
+  when its status is too old). Feeds are untrusted: the files a feed lists (and redirects)
+  must be https on the feed's own domain, never an IP address or internal host; responses
+  are capped at 16 MiB; implausible timestamps, coordinates and station areas are dropped.
 - **Not included:** the operators' own feeds of Lime (own terms), Dott and Zeus (no licence
   stated) outside Baden-Württemberg, and De Lijn's Blue-bike (no licence stated).
 - Attribution of the sharing operators is shown under results that use them
@@ -290,11 +296,16 @@ parameters and answer format, so the app didn't change.
   (no-parking zones), point-to-point times for shared cars and for whole trips by bike.
   Geofencing and return rules as in MOTIS' parser. Ride times: Valhalla `cycling_speed`
   18 km/h with `use_hills`/`use_roads` 1 gives osr's 4.2 m/s (median ratio 1.006 over 130
-  rides from MOTIS answers); 30 s to unlock, 30 s to return, as in osr. Shared cars use
-  Valhalla's car times (~1.6× osr's in cities, where osr ignores junctions).
+  rides from MOTIS answers); 30 s to unlock, 30 s to return, as in osr. Shared cars would use
+  Valhalla's car times (~1.6× osr's in cities, where osr ignores junctions), but every car
+  feed in our list is round-trip only (stadtmobil, teilAuto, …), so cars aren't offered.
+  MOTIS offered them for direct trips as one-way rides between two stations (e.g. stadtmobil
+  Milchhof → Heidehofstraße, `returnConstraint: ROUNDTRIP_STATION`), which the operator
+  doesn't allow.
 - **Limits:** at most 6 parallel Valhalla requests, 3 sharing plans at a time and 16 plans
-  (64 waiting, then 503). Memory: ~0.1 GB idle, 0.375 GB peak under 4 parallel sharing
-  requests.
+  (64 waiting, then 503). Memory: ~0.2 GB idle (heap ~60 MB), up to ~0.45 GB under 4
+  parallel sharing requests (heap cap 256 MB). Per client (`X-Client-IP` from the gateway):
+  30 plans at once then one per 2 s, plans with sharing 10 then one per 10 s (429 beyond).
 
 **Same results?** Measured on a copy of the timetable (no realtime) with and without the
 street graph: 250 random trips in 25 cities and between them (walk ≤ 15 min), and twice 80
@@ -303,20 +314,22 @@ trips with sharing in 15 cities on one frozen snapshot of the 62 feeds, served t
 
 | | MOTIS + osr | MOTIS + transit service |
 |---|---|---|
-| Walking time to the stops MOTIS used (377) | – | mean −5 s; same minute 183, shorter 111, longer 83, 8 not reached |
-| Walking: earliest arrival (197 trips both planned) | | same ±1 min in 147, earlier by > 2 min in 22, later in 16 |
-| Walking: planned by only one of them | 2 | 7 |
-| Sharing: earliest arrival (154 trips both planned) | | earlier by > 2 min in 35, later in 26, same ±1 min in 56, median −1 min |
+| Walking time to the stops MOTIS used (372) | – | mean +5 s; same minute 186, longer 103, shorter 83, 13 not reached |
+| Walking: earliest arrival (195 trips both planned) | | same ±1 min in 145, earlier by > 2 min in 18, later in 17 |
+| Walking: planned by only one of them | 4 | 1 |
+| Sharing: earliest arrival (154 trips both planned) | | earlier by > 2 min in 31, later in 25, same ±1 min in 66, median 0 |
 | Sharing: planned by only one of them | 4 | 2 |
-| Sharing: latency, one client, p50 / p95 | 0.6–0.7 / 3.6–3.8 s | 0.4 / 1.3 s |
+| Sharing: latency, one client, p50 / p95 | 0.6–0.7 / 3.4–3.6 s | 0.5 / 1.4–1.5 s |
 | Sharing: latency, 4 parallel clients | 1.9 / 7.3 s | 2.1–2.3 / 3.7–3.9 s |
-| Walking only: latency, one client, p50 / p95 | 158 / 1,018 ms | 191 / 973 ms |
+| Walking only: latency, one client, p50 / p95 | 145 / 967 ms | 157 / 956 ms |
 | Walking only: plan under the whole-stack load (`hosting.md#smaller-boxes`) | 220 / 673 ms | 198–209 / 463–471 ms |
 
-A plan without sharing costs ~30 ms more on an idle server (two Valhalla trees instead of
-osr's ~8 ms) and is faster under load and with limited memory. A ride must save at least a
-minute over walking the same distance (unlocking and returning included): without that rule,
-small differences between walking trees let 20–100 m "rides" win.
+A plan without sharing costs ~10–30 ms more on an idle server (two Valhalla trees instead
+of osr's ~8 ms) and is faster under load and with limited memory. Of the 4 walking trips
+only MOTIS + osr planned, two hit the 15 min walking limit by seconds, and in one our direct
+walk (16 min) is faster than its transit trip (19 min), so MOTIS' own rule drops that. A ride must beat walking the same distance (unlocking and returning included), as MOTIS'
+exact search on one graph did by itself; otherwise small differences between the walking
+and riding trees let 20–100 m "rides" win.
 
 Where single trips differ, it is mostly Valhalla and osr reading OSM differently (a path one
 of them walks and the other doesn't, an underground platform reached from another entrance)

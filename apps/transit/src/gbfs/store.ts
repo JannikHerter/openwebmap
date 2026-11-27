@@ -15,11 +15,20 @@
 // Return constraint of a vehicle type without one in the feed (MOTIS get_vehicle_type):
 // ANY_STATION when rented at a station, NONE (free floating) when rented as a vehicle.
 // Stations accept returns when is_returning (and installed) and, if the station lists
-// vehicle_docks_available, that list has free docks for the vehicle type.
+// vehicle_docks_available, that list has free docks for the vehicle type. A feed without
+// station_status accepts returns at all stations (MOTIS); when its station_status is stale,
+// no station is offered, neither for pickups nor for returns.
 
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
-import { bboxContains, distanceM, endAllowed, Geofence, multiPolygonContains } from "./geofence.ts";
+import {
+  bboxContains,
+  distanceM,
+  EARTH_RADIUS_M,
+  endAllowed,
+  Geofence,
+  multiPolygonContains,
+} from "./geofence.ts";
 import { applyFile, isFeedFile } from "./parse.ts";
 import type {
   BBox,
@@ -48,10 +57,27 @@ const DEFAULT_TYPE: VehicleType = {
 };
 
 const CELL_DEG = 0.01; // ≈1.1 km north–south
-const M_PER_DEG_LAT = 111_320;
+const RAD = Math.PI / 180;
+/** Grid cell entries of all station areas of a feed; areas beyond are checked linearly. */
+const MAX_AREA_CELL_ENTRIES = 200_000;
+/** Feed ttl counted towards the freshness of station/vehicle status at most. */
+const MAX_FRESH_TTL_S = 300;
 
 function cellKey(row: number, col: number): number {
   return (row + 20_000) * 100_000 + (col + 40_000);
+}
+
+/**
+ * Half the height and width in degrees of the lat/lon box around a circle of radiusM, for the
+ * haversine distance of distanceM (exact on the sphere, plus a hair against rounding). A
+ * circle around a pole covers all longitudes (dLon 360).
+ */
+export function circleBox(lat: number, radiusM: number): { dLat: number; dLon: number } {
+  const delta = Math.min(Math.PI, Math.max(0, radiusM) / EARTH_RADIUS_M);
+  const dLat = delta / RAD + 1e-9;
+  const x = Math.sin(Math.min(delta, Math.PI / 2)) / Math.cos(Math.min(90, Math.abs(lat)) * RAD);
+  const dLon = !(x < 1) || delta >= Math.PI / 2 ? 360 : Math.asin(x) / RAD + 1e-9;
+  return { dLat, dLon };
 }
 
 /** Points in a regular lat/lon grid; radius queries visit only the overlapping cells. */
@@ -70,19 +96,60 @@ class PointGrid<T> {
   /** Calls fn for every item in the cells overlapping the circle's bounding box. */
   candidates(lat: number, lon: number, radiusM: number, fn: (item: T) => void): void {
     if (this.size === 0) return;
-    const dLat = radiusM / M_PER_DEG_LAT;
-    const cos = Math.max(0.01, Math.cos((Math.min(89, Math.abs(lat)) * Math.PI) / 180));
-    const dLon = dLat / cos;
+    const { dLat, dLon } = circleBox(lat, radiusM);
     const r0 = Math.floor((lat - dLat) / CELL_DEG);
     const r1 = Math.floor((lat + dLat) / CELL_DEG);
     const c0 = Math.floor((lon - dLon) / CELL_DEG);
     const c1 = Math.floor((lon + dLon) / CELL_DEG);
+    // a huge circle: visiting every list is cheaper than looking up (mostly empty) cells
+    if (dLon >= 180 || (r1 - r0 + 1) * (c1 - c0 + 1) > this.cells.size) {
+      for (const list of this.cells.values()) for (const item of list) fn(item);
+      return;
+    }
     for (let r = r0; r <= r1; r++) {
       for (let c = c0; c <= c1; c++) {
         const list = this.cells.get(cellKey(r, c));
         if (list) for (const item of list) fn(item);
       }
     }
+  }
+}
+
+/** Items with a bounding box, in every grid cell the box overlaps (up to a budget). */
+class BBoxGrid {
+  private readonly cells = new Map<number, number[]>();
+  /** Items beyond the budget, checked for every point. */
+  private readonly overflow: number[] = [];
+  private entries = 0;
+
+  add(b: BBox, item: number): void {
+    const r0 = Math.floor(b[1] / CELL_DEG);
+    const r1 = Math.floor(b[3] / CELL_DEG);
+    const c0 = Math.floor(b[0] / CELL_DEG);
+    const c1 = Math.floor(b[2] / CELL_DEG);
+    const n = (r1 - r0 + 1) * (c1 - c0 + 1);
+    if (!(n > 0)) return;
+    if (this.entries + n > MAX_AREA_CELL_ENTRIES) {
+      if (this.overflow.at(-1) !== item) this.overflow.push(item);
+      return;
+    }
+    this.entries += n;
+    for (let r = r0; r <= r1; r++) {
+      for (let c = c0; c <= c1; c++) {
+        const k = cellKey(r, c);
+        const list = this.cells.get(k);
+        if (!list) this.cells.set(k, [item]);
+        else if (list.at(-1) !== item) list.push(item);
+      }
+    }
+  }
+
+  /** Calls fn for the items whose box may contain the point; stops when fn returns true. */
+  some(lat: number, lon: number, fn: (item: number) => boolean): boolean {
+    const list = this.cells.get(cellKey(Math.floor(lat / CELL_DEG), Math.floor(lon / CELL_DEG)));
+    if (list) for (const i of list) if (fn(i)) return true;
+    for (const i of this.overflow) if (fn(i)) return true;
+    return false;
   }
 }
 
@@ -123,10 +190,8 @@ export interface GbfsSystem {
   vehiclePickups: PointGrid<PickupEntry>;
   stationPickups: PointGrid<PickupEntry>;
   stationGrid: PointGrid<number>;
-  /** Stations with a station_area, by station position. */
-  areaGrid: PointGrid<number>;
-  /** Largest distance from a station to a corner of its station_area's bbox. */
-  areaReachM: number;
+  /** Stations with a station_area, in the cells their polygons' bboxes overlap. */
+  areaGrid: BBoxGrid;
   geofence: Geofence;
   vehicleCount: number;
   /** Bounding box of all stations and vehicles (pickups and returns lie inside). */
@@ -191,22 +256,13 @@ export function buildSystem(feedId: string, feed: ParsedFeed): GbfsSystem {
   const stationGrid = new PointGrid<number>();
   const stationPickups = new PointGrid<PickupEntry>();
   const docks = new Map<number, Map<string, number>>();
-  const areaGrid = new PointGrid<number>();
-  let areaReachM = 0;
+  const areaGrid = new BBoxGrid();
 
   stations.forEach((st, i) => {
     extend(bbox, st.lat, st.lon);
     if (st.area) {
       const [x0, y0, x1, y1] = st.area.bbox;
-      areaGrid.add(st.lat, st.lon, i);
-      for (const [y, x] of [
-        [y0, x0],
-        [y0, x1],
-        [y1, x0],
-        [y1, x1],
-      ] as const) {
-        areaReachM = Math.max(areaReachM, distanceM(st.lat, st.lon, y, x));
-      }
+      for (const p of st.area.polygons) areaGrid.add(p.bbox, i);
       extend(bbox, y0, x0);
       extend(bbox, y1, x1);
     }
@@ -304,7 +360,6 @@ export function buildSystem(feedId: string, feed: ParsedFeed): GbfsSystem {
     stationPickups,
     stationGrid,
     areaGrid,
-    areaReachM,
     geofence,
     vehicleCount: feed.vehicleStatus?.length ?? 0,
     bbox,
@@ -374,7 +429,13 @@ export class GbfsStore {
       for (const [name, info] of Object.entries(f.files)) {
         if (!isFeedFile(name)) continue;
         try {
-          const root: unknown = JSON.parse(await readFile(join(dir, f.id, `${name}.json`), "utf8"));
+          const text = await readFile(join(dir, f.id, `${name}.json`), "utf8");
+          let root: unknown;
+          try {
+            root = JSON.parse(text);
+          } catch {
+            throw new Error("invalid JSON");
+          }
           feed = applyFile(feed, name, root, info.fetchedAt).feed;
         } catch (e) {
           errors.push(`${name}: ${(e as Error).message}`);
@@ -412,7 +473,8 @@ export class GbfsStore {
 
   private fresh(at: number | undefined, ttlS: number | undefined): boolean {
     if (this.maxStatusAgeMs === Number.POSITIVE_INFINITY) return true;
-    return at !== undefined && this.now() - at <= this.maxStatusAgeMs + (ttlS ?? 0) * 1000;
+    const ttlMs = Math.min(ttlS ?? 0, MAX_FRESH_TTL_S) * 1000;
+    return at !== undefined && this.now() - at <= this.maxStatusAgeMs + ttlMs;
   }
 
   private stationsFresh(sys: GbfsSystem): boolean {
@@ -423,8 +485,12 @@ export class GbfsStore {
     return this.fresh(sys.vehicleStatusAt, sys.vehicleStatusTtlS);
   }
 
-  private freshStatus(sys: GbfsSystem, i: number): StationStatus | undefined {
-    return this.stationsFresh(sys) ? sys.status[i] : undefined;
+  /** Station/vehicle status was loaded but is too old to use. */
+  private stale(sys: GbfsSystem): boolean {
+    return (
+      (sys.stationStatusAt !== undefined && !this.stationsFresh(sys)) ||
+      (sys.vehicleStatusAt !== undefined && !this.vehiclesFresh(sys))
+    );
   }
 
   /** The pickup of an entry without distanceM; built once, frozen (shared between queries). */
@@ -475,8 +541,7 @@ export class GbfsStore {
   }
 
   private overlaps(sys: GbfsSystem, lat: number, lon: number, radiusM: number): boolean {
-    const dLat = radiusM / M_PER_DEG_LAT;
-    const dLon = dLat / Math.max(0.01, Math.cos((Math.abs(lat) * Math.PI) / 180));
+    const { dLat, dLon } = circleBox(lat, radiusM);
     const b = sys.bbox;
     return !(lon + dLon < b[0] || lon - dLon > b[2] || lat + dLat < b[1] || lat - dLat > b[3]);
   }
@@ -492,7 +557,7 @@ export class GbfsStore {
       const visit = (e: PickupEntry) => {
         if (ff && !ff.has(e.type.formFactor)) return;
         const d = distanceM(lat, lon, e.lat, e.lon);
-        if (d > radiusM) return;
+        if (!(d <= radiusM)) return; // also NaN
         out.push({ ...this.base(sys, e), distanceM: d });
       };
       if (this.stationsFresh(sys)) sys.stationPickups.candidates(lat, lon, radiusM, visit);
@@ -502,7 +567,9 @@ export class GbfsStore {
   }
 
   private returnable(sys: GbfsSystem, i: number, vehicleTypeId: string): boolean {
-    const s = this.freshStatus(sys, i);
+    // no station_status at all: every station accepts returns; a stale one: none does
+    if (sys.stationStatusAt !== undefined && !this.stationsFresh(sys)) return false;
+    const s = sys.status[i];
     if (s && (!s.isInstalled || !s.isReturning)) return false;
     const d = s ? sys.docks.get(i) : undefined;
     return !d || (d.get(vehicleTypeId) ?? 0) > 0;
@@ -524,7 +591,7 @@ export class GbfsStore {
     sys.stationGrid.candidates(lat, lon, radiusM, (i) => {
       const st = sys.stations[i] as StationInformation;
       const d = distanceM(lat, lon, st.lat, st.lon);
-      if (d > radiusM || !this.returnable(sys, i, vehicleTypeId)) return;
+      if (!(d <= radiusM) || !this.returnable(sys, i, vehicleTypeId)) return;
       out.push({ feedId, stationId: st.id, name: st.name, lat: st.lat, lon: st.lon, distanceM: d });
     });
     return out.sort((a, b) => a.distanceM - b.distanceM);
@@ -548,20 +615,15 @@ export class GbfsStore {
     if (!sys || !type) return false;
     const { rc, known } = returnConstraintOf(type, kind);
     if (endAllowed(sys.geofence.at(lat, lon, type.id, rc, known))) return true;
-    let inArea = false;
-    sys.areaGrid.candidates(lat, lon, sys.areaReachM, (i) => {
+    return sys.areaGrid.some(lat, lon, (i) => {
       const st = sys.stations[i] as StationInformation;
-      if (
-        !inArea &&
-        st.area &&
+      return (
+        st.area !== undefined &&
         bboxContains(st.area.bbox, lat, lon) &&
         multiPolygonContains(st.area, lat, lon) &&
         this.returnable(sys, i, type.id)
-      ) {
-        inArea = true;
-      }
+      );
     });
-    return inArea;
   }
 
   rideThroughAllowed(
@@ -582,17 +644,24 @@ export class GbfsStore {
     return this.feedIds.map((feedId) => {
       const sys = this.systems.get(feedId);
       const error = this.errors.get(feedId);
+      const lastUpdate = isoTime(sys?.lastUpdated);
       return {
         feedId,
         ...(sys && { systemName: sys.meta.systemName }),
-        ...(sys?.lastUpdated !== undefined && {
-          lastUpdate: new Date(sys.lastUpdated).toISOString(),
-        }),
+        ...(lastUpdate && { lastUpdate }),
         vehicles: sys && this.vehiclesFresh(sys) ? sys.vehicleCount : 0,
         stations: sys?.stations.length ?? 0,
         zones: sys?.geofence.zoneCount ?? 0,
+        ...(sys && this.stale(sys) && { stale: true as const }),
         ...(error && { error }),
       };
     });
   }
+}
+
+/** ISO time of ms since epoch, undefined when not a valid date. */
+function isoTime(ms: number | undefined): string | undefined {
+  if (ms === undefined) return undefined;
+  const d = new Date(ms);
+  return Number.isNaN(d.getTime()) ? undefined : d.toISOString();
 }

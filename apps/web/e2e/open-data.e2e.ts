@@ -206,7 +206,9 @@ test("car parks show free spaces from the operators' feeds", async ({ page }) =>
   );
 });
 
-test("public transport can use shared bikes (GBFS through the transit service)", async ({ page }) => {
+test("public transport can use shared bikes (GBFS through the transit service)", async ({
+  page,
+}) => {
   test.slow();
   // Berlin, Alexanderplatz → Görlitzer Park: nextbike/Call a Bike cover it
   await page.goto(

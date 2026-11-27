@@ -32,7 +32,7 @@ export interface Restrictions {
   stationParking?: boolean;
 }
 
-const EARTH_RADIUS_M = 6371008.8;
+export const EARTH_RADIUS_M = 6371008.8;
 const RAD = Math.PI / 180;
 
 /** Great-circle distance in metres (haversine). */
@@ -91,6 +91,8 @@ export function endAllowed(r: Restrictions): boolean {
 
 const CELL_DEG = 0.05;
 const MAX_CELLS_PER_ZONE = 2500;
+/** Cell entries per feed; zones beyond this budget are checked for every point instead. */
+export const MAX_CELL_ENTRIES = 200_000;
 
 function cellKey(row: number, col: number): number {
   return (row + 2000) * 10000 + (col + 4000);
@@ -105,6 +107,8 @@ export class Geofence {
   readonly zoneCount: number;
   private readonly cells = new Map<number, number[]>();
   private readonly large: number[] = [];
+  /** Zone ids stored in the grid cells (all cells together). */
+  readonly cellEntries: number;
 
   constructor(g: GeofencingZones | undefined) {
     const all = g?.zones ?? [];
@@ -116,16 +120,19 @@ export class Geofence {
       else this.zones.push(z);
     }
     this.globalRules = [...global, ...(g?.globalRules ?? [])];
+    let entries = 0;
     this.zones.forEach((z, i) => {
       const [x0, y0, x1, y1] = z.geometry.bbox;
       const r0 = Math.floor(y0 / CELL_DEG);
       const r1 = Math.floor(y1 / CELL_DEG);
       const c0 = Math.floor(x0 / CELL_DEG);
       const c1 = Math.floor(x1 / CELL_DEG);
-      if ((r1 - r0 + 1) * (c1 - c0 + 1) > MAX_CELLS_PER_ZONE) {
+      const n = (r1 - r0 + 1) * (c1 - c0 + 1);
+      if (n > MAX_CELLS_PER_ZONE || entries + n > MAX_CELL_ENTRIES) {
         this.large.push(i);
         return;
       }
+      entries += n;
       for (let r = r0; r <= r1; r++) {
         for (let c = c0; c <= c1; c++) {
           const k = cellKey(r, c);
@@ -135,6 +142,12 @@ export class Geofence {
         }
       }
     });
+    this.cellEntries = entries;
+  }
+
+  /** Zones checked at every point (too large for the grid, or beyond its budget). */
+  get largeCount(): number {
+    return this.large.length;
   }
 
   /** Restrictions outside all zones (global rules, station-parking default). */

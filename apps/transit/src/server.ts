@@ -1,3 +1,4 @@
+import { clientKey, RateLimiter } from "@openwebmap/shared/limits";
 import { Hono } from "hono";
 import { MotisError } from "./motis.ts";
 import { type PlanDeps, PlanError, plan } from "./plan.ts";
@@ -9,6 +10,22 @@ export interface AppDeps extends PlanDeps {
   /** Plans computed at once, and waiting beyond that (more: 503). */
   maxPlans?: number;
   maxQueued?: number;
+  /** Per client (X-Client-IP from the gateway): all plans, and plans with shared vehicles. */
+  limits?: { plans: RateLimiter; sharing: RateLimiter };
+}
+
+/**
+ * The app asks for a quick and a full plan per trip, sometimes a second pair with longer
+ * walks, and pages: 30 at once then one every 2 s is far above a person planning trips. A
+ * plan with shared vehicles costs Valhalla seconds of CPU: 10 at once, then one per 10 s.
+ */
+export function defaultLimits() {
+  return { plans: new RateLimiter(30, 0.5), sharing: new RateLimiter(10, 0.1) };
+}
+
+function remoteOf(c: { env?: unknown }): string | undefined {
+  return (c.env as { incoming?: { socket?: { remoteAddress?: string } } } | undefined)?.incoming
+    ?.socket?.remoteAddress;
 }
 
 /** At most `max` at once, at most `queue` waiting; undefined when even the queue is full. */
@@ -41,9 +58,16 @@ export function createApp(deps: AppDeps): Hono {
   const app = new Hono();
   // each plan with shared vehicles asks Valhalla for dozens of trees: don't pile them up
   const gate = new Gate(deps.maxPlans ?? 16, deps.maxQueued ?? 64);
+  const limits = deps.limits ?? defaultLimits();
 
   app.get("/api/v6/plan", async (c) => {
     const params = new URL(c.req.url).searchParams;
+    const client = clientKey(c.req.header("x-client-ip"), remoteOf(c));
+    const sharing = ["preTransitModes", "postTransitModes", "directModes"].some((p) =>
+      (params.get(p) ?? "").toUpperCase().includes("RENTAL"),
+    );
+    if (!limits.plans.take(client) || (sharing && !limits.sharing.take(client)))
+      return c.json({ error: "too many requests, try later" }, 429, { "retry-after": "10" });
     const leave = await gate.enter();
     if (!leave) return c.json({ error: "busy" }, 503);
     try {
@@ -55,6 +79,7 @@ export function createApp(deps: AppDeps): Hono {
       if (e instanceof MotisError && e.status >= 400 && e.status < 500)
         return c.body(e.body, e.status as 400, { "content-type": "application/json" });
       if (c.req.raw.signal.aborted) return c.body(null, 499 as 400);
+      if (e instanceof Error && e.name === "TimeoutError") return c.json({ error: "timeout" }, 504);
       console.error(`${new Date().toISOString()} plan failed:`, e instanceof Error ? e.message : e);
       const status = e instanceof ValhallaError || e instanceof MotisError ? 502 : 500;
       return c.json({ error: "plan failed" }, status);
@@ -63,6 +88,20 @@ export function createApp(deps: AppDeps): Hono {
     }
   });
 
-  app.get("/health", (c) => c.json({ ok: true, sharing: deps.sharingStatus?.() }));
+  app.get("/health", (c) => {
+    const m = process.memoryUsage();
+    const mb = (n: number) => Math.round(n / 1e5) / 10;
+    return c.json({
+      ok: true,
+      // MB; a heap cap (TRANSIT_HEAP_MB) well above heapUsed after a sharing plan is enough
+      memory: {
+        rss: mb(m.rss),
+        heapUsed: mb(m.heapUsed),
+        heapTotal: mb(m.heapTotal),
+        external: mb(m.external),
+      },
+      sharing: deps.sharingStatus?.(),
+    });
+  });
   return app;
 }

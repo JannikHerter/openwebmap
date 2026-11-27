@@ -21,7 +21,8 @@
 #
 # Environment: SEARCH_DATA (default photon/photon_data), SEARCH_SERVICE (photon),
 # TRANSIT_DATA (transit/live), TRANSIT_SERVICE ("motis transit": restarted together, the
-# first one decides "running" and is health-checked), HEALTH_TIMEOUT (600),
+# first one decides "running" and is health-checked), TRANSIT_URL (plans for the check:
+# http://127.0.0.1:8080/api/transit, the gateway), HEALTH_TIMEOUT (600),
 # SEARCH_URL (http://127.0.0.1:2322 for the geocoder, :2323 for Photon), MOTIS_URL
 # (http://127.0.0.1:8095), VALHALLA_URL (http://127.0.0.1:8002), HEALTH_QUERY (Berlin),
 # HEALTH_FROM / HEALTH_TO (lat,lon; Berlin Hbf / Potsdam Hbf), DRY_RUN=1 (only print),
@@ -53,12 +54,10 @@ check_once() {
         curl -fsS --max-time 10 "$url/api?q=${HEALTH_QUERY:-Berlin}&limit=1" | grep -q '"features":\[{'
       ;;
     motis)
-      # a plan from coordinates needs the transit service (walks to the stops): ask it; a
-      # MOTIS with its own street graph (TRANSIT_STREET_GRAPH=1) answers directly
-      local q="fromPlace=$FROM&toPlace=$TO"
-      curl -fsS --max-time 30 "${TRANSIT_URL:-http://127.0.0.1:8096}/api/v6/plan?$q" 2>/dev/null |
-        grep -q '"itineraries":\[{' ||
-        curl -fsS --max-time 30 "${MOTIS_URL:-http://127.0.0.1:8095}/api/v6/plan?$q" |
+      # a plan from coordinates as the app asks for it: through the gateway, which sends it
+      # to the transit service (walks to the stops; MOTIS alone has no street graph). A
+      # gateway still on an old Caddyfile sends it to MOTIS and gets no itinerary: fails.
+      curl -fsS --max-time 30 "${TRANSIT_URL:-http://127.0.0.1:8080/api/transit}/v6/plan?fromPlace=$FROM&toPlace=$TO" |
         grep -q '"itineraries":\[{'
       ;;
     valhalla)

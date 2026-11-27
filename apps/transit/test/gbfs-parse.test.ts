@@ -1,9 +1,12 @@
 import { describe, expect, it } from "vitest";
 import {
+  applyFile,
   cleanText,
   cleanUri,
+  nearStationArea,
   parseDiscovery,
   parseGeofencingZones,
+  parseMultiPolygon,
   parseRule,
   parseStationInformation,
   parseStationStatus,
@@ -338,6 +341,93 @@ describe("parseGeofencingZones", () => {
   });
 });
 
+describe("coordinate sanity", () => {
+  const poly = (coords: number[][]) => ({ type: "Polygon", coordinates: [coords] });
+  it("rejects rings with coordinates outside lon/lat range", () => {
+    const zones = (coords: number[][]) =>
+      parseGeofencingZones({
+        data: {
+          geofencing_zones: {
+            type: "FeatureCollection",
+            features: [{ properties: { rules: [{}] }, geometry: poly(coords) }],
+          },
+        },
+      });
+    const ok = [
+      [-180, -90],
+      [180, -90],
+      [180, 90],
+      [-180, -90],
+    ];
+    expect(zones(ok).data.zones).toHaveLength(1);
+    for (const bad of [
+      [8.7, 48.7, 8.8, 148.7],
+      [8.7, 48.7, 188.8, 48.7],
+      [8.7, 48.7, 1e308 * 10, 48.7],
+    ]) {
+      const g = zones([
+        [bad[0] as number, bad[1] as number],
+        [bad[2] as number, bad[3] as number],
+        [8.75, 48.8],
+        [bad[0] as number, bad[1] as number],
+      ]);
+      expect(g.data.zones).toHaveLength(0);
+      expect(g.skipped).toBe(1);
+    }
+  });
+
+  // like Deer DER:Station:450 "Bad Liebenzell: Freibad": one part is a circle around (0, 0)
+  const circleAt00 = [
+    [0.0005, 0],
+    [0, -0.0005],
+    [-0.0005, 0],
+    [0, 0.0005],
+    [0.0005, 0],
+  ];
+  const local = [
+    [8.7313, 48.7802],
+    [8.7318, 48.7802],
+    [8.7318, 48.7806],
+    [8.7313, 48.7806],
+    [8.7313, 48.7802],
+  ];
+  const station = (area: unknown) =>
+    parseStationInformation({
+      data: {
+        stations: [{ station_id: "450", lat: 48.780423, lon: 8.731546, station_area: area }],
+      },
+    }).data[0];
+
+  it("station_area: drops parts far from the station, keeps the near ones", () => {
+    const s = station({ type: "MultiPolygon", coordinates: [[circleAt00], [local]] });
+    expect(s?.area?.polygons).toHaveLength(1);
+    expect(s?.area?.bbox).toEqual([8.7313, 48.7802, 8.7318, 48.7806]);
+    expect(station({ type: "MultiPolygon", coordinates: [[circleAt00]] })?.area).toBeUndefined();
+    // a part 5 km away (a copy of another station's area) is dropped as well
+    const away = local.map(([x, y]) => [(x as number) + 0.07, y as number]);
+    expect(
+      station({ type: "MultiPolygon", coordinates: [[local], [away]] })?.area?.polygons,
+    ).toHaveLength(1);
+    // the station itself is kept either way
+    expect(station({ type: "MultiPolygon", coordinates: [[circleAt00]] })?.id).toBe("450");
+  });
+
+  it("station_area: a few metres beside the station is fine (myradl), huge is not", () => {
+    const beside = local.map(([x, y]) => [(x as number) + 0.0004, y as number]);
+    expect(station(poly(beside))?.area).toBeDefined();
+    const huge = [
+      [8.5, 48.6],
+      [8.9, 48.6],
+      [8.9, 48.9],
+      [8.5, 48.9],
+      [8.5, 48.6],
+    ];
+    expect(station(poly(huge))?.area).toBeUndefined();
+    const mp = parseMultiPolygon(poly(local));
+    expect(nearStationArea(mp, 48.780423, 8.731546)).toBe(mp);
+  });
+});
+
 describe("helpers", () => {
   it("parseTimestamp: POSIX seconds and RFC 3339", () => {
     expect(parseTimestamp(1795765885)).toBe(1795765885000);
@@ -346,6 +436,35 @@ describe("helpers", () => {
     expect(parseTimestamp("2026-11-26T11:23:06+01:00")).toBe(Date.UTC(2026, 10, 26, 10, 23, 6));
     expect(parseTimestamp("2026-11-26T10:23:06")).toBe(Date.UTC(2026, 10, 26, 10, 23, 6));
     expect(parseTimestamp("soon")).toBeUndefined();
+  });
+  it("parseTimestamp: ms and µs, nothing before 2000", () => {
+    expect(parseTimestamp(1795765885123)).toBe(1795765885123);
+    expect(parseTimestamp("1795765885123")).toBe(1795765885123);
+    expect(parseTimestamp(1795765885123456)).toBe(1795765885123);
+    expect(parseTimestamp(0)).toBeUndefined();
+    expect(parseTimestamp(-5)).toBeUndefined();
+    expect(parseTimestamp("1999-12-31T23:59:59Z")).toBeUndefined();
+    expect(parseTimestamp(Number.NaN)).toBeUndefined();
+  });
+  it("applyFile: an implausible last_updated falls back to the fetch time", () => {
+    const at = Date.UTC(2026, 10, 27, 8, 0, 0);
+    const file = (lastUpdated: unknown) => ({
+      last_updated: lastUpdated,
+      ttl: 60,
+      data: { stations: [{ station_id: "a", num_bikes_available: 1 }] },
+    });
+    for (const v of [0, -1, 9e15 * 1000, "+275760-09-13T00:00:00Z", at / 1000 + 2 * 86400]) {
+      const r = applyFile({}, "station_status", file(v), at);
+      expect(r.feed.stationStatusAt).toBe(at);
+      expect(r.lastUpdated).toBeUndefined();
+      expect(r.feed.lastUpdated).toBeUndefined();
+    }
+    // a little in the future (clock skew): kept as last_updated, status counts from the fetch
+    const skew = applyFile({}, "station_status", file(at / 1000 + 120), at);
+    expect(skew.lastUpdated).toBe(at + 120_000);
+    expect(skew.feed.stationStatusAt).toBe(at);
+    const old = applyFile({}, "station_status", file(at / 1000 - 600), at);
+    expect(old.feed.stationStatusAt).toBe(at - 600_000);
   });
   it("cleanUri rejects script schemes and junk", () => {
     expect(cleanUri("https://a.b/c")).toBe("https://a.b/c");

@@ -329,7 +329,7 @@ function RentalLegView({ leg }: { leg: TransitLeg }) {
   );
 }
 
-/** Shared bikes and scooters in the connections (GBFS through MOTIS). */
+/** Shared bikes and scooters in the connections (GBFS through the transit service). */
 export function SharingOption() {
   const { options } = useAppState();
   const dispatch = useDispatch();

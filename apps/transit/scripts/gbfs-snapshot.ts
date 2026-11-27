@@ -25,6 +25,12 @@ const { values } = parseArgs({
   },
 });
 
+const concurrency = Number(values.concurrency);
+if (!Number.isInteger(concurrency) || concurrency < 1) {
+  console.error(`--concurrency: expected a positive integer, got ${values.concurrency}`);
+  process.exit(2);
+}
+
 function feedsFromShell(): FeedConfig[] {
   const sh = readFileSync(
     new URL("../../../scripts/data/transit-feeds.sh", import.meta.url),
@@ -57,7 +63,7 @@ if (values.load) {
     feeds,
     store,
     userAgent: "OpenWebMap-transit",
-    concurrency: Number(values.concurrency),
+    concurrency,
     ...(values.save && { saveDir: values.save }),
   });
   await poller.pollDue();

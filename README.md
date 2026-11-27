@@ -111,7 +111,7 @@ pnpm install
 scripts/data/download.sh        # OSM extracts, geocoder dumps, basemap, fonts (~18 GB)
 scripts/data/import-photon.sh   # build the search index (~55 min)
 scripts/data/build-routing.sh   # build the routing graph (~20 min) and start Valhalla
-pnpm infra:up                   # Photon + gateway (+ MOTIS once transit data is imported)
+pnpm infra:up                   # Valhalla, geocoder, MOTIS + transit service, gateway
 pnpm dev:traffic                # traffic service
 pnpm dev:places                 # places service (photos, imagery, radar, EV, live sharing)
 pnpm dev:web                    # http://localhost:5173

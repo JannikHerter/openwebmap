@@ -9,11 +9,16 @@
 //   `bike_id`)
 // - num_vehicles_available (3.x, some 2.x) vs num_bikes_available
 // - geofencing rules: 2.x `ride_allowed` is the default of ride_start/ride_end/ride_through
-// - last_updated: POSIX seconds (1.x/2.x) or RFC 3339 (3.x)
+// - last_updated: POSIX seconds (1.x/2.x) or RFC 3339 (3.x); some feeds send ms or µs
+//
+// Untrusted numbers are sanity-checked: implausible last_updated values (before 2000, more
+// than a day after we fetched the file) are dropped (the fetch time counts then), ring
+// coordinates must be valid lon/lat, and a station_area keeps only polygons near its station.
 //
 // Texts from feeds are untrusted: they are trimmed, stripped of control characters and
 // capped in length; URIs must be absolute and not javascript:/data:/vbscript:.
 
+import { distanceM } from "./geofence.ts";
 import type {
   BBox,
   Discovery,
@@ -129,15 +134,32 @@ function bool(o: Obj, key: string, def: boolean): boolean {
   return def;
 }
 
-/** POSIX seconds (number or numeric string) or an RFC 3339 / ISO 8601 date → ms. */
+/** Earliest plausible last_updated (ms). */
+const MIN_TIME = Date.UTC(2000, 0, 1);
+/** A last_updated more than this after we fetched the file is implausible. */
+const MAX_AHEAD_MS = 86_400_000;
+
+/**
+ * POSIX seconds (number or numeric string) or an RFC 3339 / ISO 8601 date → ms. Numbers above
+ * 1e11 are taken as ms (1e11 s would be the year 5138), above 1e14 as µs. Times before 2000
+ * are undefined.
+ */
 export function parseTimestamp(v: unknown): number | undefined {
-  if (typeof v === "number") return Number.isFinite(v) ? v * 1000 : undefined;
-  if (typeof v !== "string") return undefined;
-  if (/^-?\d+$/.test(v.trim())) return Number(v) * 1000;
-  // A date-time without offset is UTC, like MOTIS' "%FT%T" fallback.
-  const s = /T\d\d:\d\d(:\d\d(\.\d+)?)?$/.test(v) ? `${v}Z` : v;
-  const t = Date.parse(s);
-  return Number.isNaN(t) ? undefined : t;
+  let t: number;
+  if (typeof v === "number" || (typeof v === "string" && /^-?\d+(\.\d+)?$/.test(v.trim()))) {
+    const n = Number(v);
+    t = n > 1e14 ? n / 1000 : n > 1e11 ? n : n * 1000;
+  } else if (typeof v === "string") {
+    // A date-time without offset is UTC, like MOTIS' "%FT%T" fallback.
+    const s = /T\d\d:\d\d(:\d\d(\.\d+)?)?$/.test(v) ? `${v}Z` : v;
+    t = Date.parse(s);
+  } else return undefined;
+  return Number.isFinite(t) && t >= MIN_TIME ? Math.round(t) : undefined;
+}
+
+/** last_updated if it is not implausibly far after the fetch time, else undefined. */
+function plausibleTime(t: number | undefined, fetchedAt: number): number | undefined {
+  return t !== undefined && t <= fetchedAt + MAX_AHEAD_MS ? t : undefined;
 }
 
 function lat(v: unknown): number | undefined {
@@ -182,8 +204,8 @@ function ringOf(v: unknown): Float64Array {
   const pts: number[] = [];
   for (const p of v) {
     if (!Array.isArray(p) || p.length < 2) throw new Error("invalid point in polygon ring");
-    const x = asNumber(p[0]);
-    const y = asNumber(p[1]);
+    const x = lon(p[0]);
+    const y = lat(p[1]);
     if (x === undefined || y === undefined) throw new Error("invalid point in polygon ring");
     pts.push(x, y);
   }
@@ -227,6 +249,51 @@ export function parseMultiPolygon(g: unknown): MultiPolygon {
   else if (g.type === "Polygon") polygons = [polygonOf(g.coordinates)];
   else throw new Error(`expected MultiPolygon, got ${String(g.type)}`);
   if (polygons.length === 0) throw new Error("empty multipolygon");
+  return { polygons, bbox: unionBBox(polygons) };
+}
+
+/** A station_area polygon whose bbox is farther than this from its station is dropped. */
+const AREA_MAX_GAP_M = 2000;
+/** … and one reaching farther than this from the station (bbox corner). */
+const AREA_MAX_REACH_M = 10_000;
+
+function bboxDistanceM(b: BBox, la: number, lo: number): number {
+  const y = Math.min(Math.max(la, b[1]), b[3]);
+  const x = Math.min(Math.max(lo, b[0]), b[2]);
+  return distanceM(la, lo, y, x);
+}
+
+function bboxReachM(b: BBox, la: number, lo: number): number {
+  return Math.max(
+    distanceM(la, lo, b[1], b[0]),
+    distanceM(la, lo, b[1], b[2]),
+    distanceM(la, lo, b[3], b[0]),
+    distanceM(la, lo, b[3], b[2]),
+  );
+}
+
+/**
+ * The polygons of a station_area near its station, or undefined if none is. Real feeds have
+ * areas with stray parts (Deer: a circle around (0, 0), copies of other stations' areas
+ * kilometres away); a few real areas lie a few metres beside their station, so the station
+ * need not be inside.
+ */
+export function nearStationArea(
+  area: MultiPolygon,
+  la: number,
+  lo: number,
+): MultiPolygon | undefined {
+  const polygons = area.polygons.filter(
+    (p) =>
+      bboxDistanceM(p.bbox, la, lo) <= AREA_MAX_GAP_M &&
+      bboxReachM(p.bbox, la, lo) <= AREA_MAX_REACH_M,
+  );
+  if (polygons.length === 0) return undefined;
+  if (polygons.length === area.polygons.length) return area;
+  return { polygons, bbox: unionBBox(polygons) };
+}
+
+function unionBBox(polygons: Polygon[]): BBox {
   const bbox: BBox = [
     Number.POSITIVE_INFINITY,
     Number.POSITIVE_INFINITY,
@@ -239,7 +306,7 @@ export function parseMultiPolygon(g: unknown): MultiPolygon {
     bbox[2] = Math.max(bbox[2], p.bbox[2]);
     bbox[3] = Math.max(bbox[3], p.bbox[3]);
   }
-  return { polygons, bbox };
+  return bbox;
 }
 
 // ---- files ----
@@ -421,7 +488,7 @@ export function parseStationInformation(root: unknown): GbfsFile<StationInformat
     let area: MultiPolygon | undefined;
     if (isObj(s.station_area)) {
       try {
-        area = parseMultiPolygon(s.station_area);
+        area = nearStationArea(parseMultiPolygon(s.station_area), la, lo);
       } catch {
         // invalid station_area: the station is still usable (MOTIS logs and goes on)
       }
@@ -651,7 +718,10 @@ export function applyFile(
     case "station_status": {
       const f = parseStationStatus(root);
       next.stationStatus = f.data;
-      next.stationStatusAt = Math.min(fetchedAt, f.lastUpdated ?? fetchedAt);
+      next.stationStatusAt = Math.min(
+        fetchedAt,
+        plausibleTime(f.lastUpdated, fetchedAt) ?? fetchedAt,
+      );
       if (f.ttlS !== undefined) next.stationStatusTtlS = f.ttlS;
       else delete next.stationStatusTtlS;
       file = f;
@@ -661,7 +731,10 @@ export function applyFile(
     case "free_bike_status": {
       const f = parseVehicleStatus(root);
       next.vehicleStatus = f.data;
-      next.vehicleStatusAt = Math.min(fetchedAt, f.lastUpdated ?? fetchedAt);
+      next.vehicleStatusAt = Math.min(
+        fetchedAt,
+        plausibleTime(f.lastUpdated, fetchedAt) ?? fetchedAt,
+      );
       if (f.ttlS !== undefined) next.vehicleStatusTtlS = f.ttlS;
       else delete next.vehicleStatusTtlS;
       file = f;
@@ -674,13 +747,14 @@ export function applyFile(
       break;
     }
   }
-  if (file.lastUpdated !== undefined) {
-    next.lastUpdated = Math.max(next.lastUpdated ?? 0, file.lastUpdated);
+  const lastUpdated = plausibleTime(file.lastUpdated, fetchedAt);
+  if (lastUpdated !== undefined) {
+    next.lastUpdated = Math.max(next.lastUpdated ?? 0, lastUpdated);
   }
   return {
     feed: next,
     ...(file.ttlS !== undefined && { ttlS: file.ttlS }),
-    ...(file.lastUpdated !== undefined && { lastUpdated: file.lastUpdated }),
+    ...(lastUpdated !== undefined && { lastUpdated }),
     skipped: file.skipped,
   };
 }

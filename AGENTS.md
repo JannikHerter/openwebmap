@@ -53,7 +53,7 @@ pnpm dev:web            # web app on http://localhost:5173 (needs the gateway on
 pnpm dev:traffic        # traffic service on :8090 with file watching
 pnpm dev:places         # places service on :8091 with file watching
 pnpm dev:transit        # transit service on :8096 (needs Valhalla :8002 and MOTIS :8095)
-pnpm infra:up           # Valhalla + geocoder + gateway in Docker
+pnpm infra:up           # Valhalla, geocoder, MOTIS, transit service, gateway in Docker
 pnpm --filter @openwebmap/web test:e2e     # Playwright e2e (needs the running stack)
 pnpm --filter @openwebmap/web screenshot <url> <out.png> [--mobile] [--dark]
 pnpm --filter @openwebmap/web perf [firefox|zen]   # map frame times in a real Firefox-engine browser

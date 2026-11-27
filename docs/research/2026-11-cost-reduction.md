@@ -7,7 +7,7 @@ The host was under heavy load during the runs (load 18–26 on 12 cores, swappin
 absolute latencies are pessimistic; comparisons between configurations hold. Experiment
 scripts and raw results: `data/experiments/` (git-ignored).
 
-## Outcome (implemented 2026-11-26)
+## Outcome, step 1 (implemented 2026-11-26; step 2 below changes the limits)
 
 The 64 GB were never needed for serving: they were headroom for **monthly rebuilds on the
 same box**. With the builds moved to a temporary hourly server and four changes below, the
@@ -71,7 +71,7 @@ sharing to and from the stops with Valhalla and gives MOTIS the times to the sto
 was rebuilt (GBFS v1–v3, geofencing, the same return rules), not dropped. MOTIS: **1.5 GB
 for full speed instead of 7 GB**, 2.1 GB of data instead of 8.4 GB, import ~1 min instead
 of ~10. Same or better trips on random samples (docs/data-sources/transit.md#streets),
-sharing plans 3× faster at p95.
+sharing plans ~2.5× faster at p95.
 
 That frees ~5 GB. Whole stack, same benchmark as above (`run-ab.sh C`, p50 / p95):
 
@@ -82,10 +82,12 @@ That frees ~5 GB. Whole stack, same benchmark as above (`run-ab.sh C`, p50 / p95
 | Routing, car long-distance | 385 / 965 ms | 358 / 910 ms | 352 / 916 ms | 495 / 1,310 ms |
 | Routing, elevation (`/height`) | 3 / 6 ms | 2 / 4 ms | 2 / 4 ms | 30 / 41 ms |
 | Search, typing round | 43 / 92 ms | 9 / 30 ms | 9 / 31 ms | 9 / 33 ms |
-| Transit, plan | 220 / 673 ms | 198 / 471 ms | 209 / 463 ms | 200 / 465 ms |
+| Transit, plan | 220 / 673 ms | 198 / 471 ms | 196–209 / 463–598 ms (¹) | 200 / 465 ms |
 | Transit, departures | 6.3 / 11.2 ms | 5.0 / 8.9 ms | 5.8 / 9.6 ms | 5.5 / 8.9 ms |
 | Errors, OOM kills, restarts | 0 | 0 | 0 | 0 |
 
+- (¹) After the review fixes (2026-11-27) the 12 GB p95 is 588–598 ms in two runs: the
+  30 min walking tree of the long-walk query is no longer cached. p50 196 ms.
 - **12 GB is enough** (`infra/compose.12gb.yml`): every row at least as good as before,
   including the `/height` tail that was the one regression of step 1. 16 GB measures the
   same (Valhalla used ~5.3 GB); the rest is headroom.
@@ -181,10 +183,9 @@ containers wasn't counted against the limit.
   - The working set itself doesn't shrink: the timetable plus the street graph for walking
     legs is touched by every broad query mix. What changes is that it is reclaimable cache,
     so MOTIS no longer gets OOM-killed.
-- Bigger lever (researched, not built): drop MOTIS' street graph and compute first/last-mile
-  times with Valhalla (`POST /api/v6/plan` with `fromOffsets`/`toOffsets`). MOTIS then needs
-  1.9 GB at full speed. Bike/scooter sharing would be lost
-  (docs/data-sources/transit.md#memory).
+- Bigger lever: drop MOTIS' street graph and compute first/last-mile times with Valhalla
+  (`POST /api/v6/plan` with `fromOffsets`/`toOffsets`). Built on 2026-11-27 as
+  `apps/transit`, sharing included (see "Step 2" above, docs/data-sources/transit.md#streets).
 
 ### traffic and places (our Node services)
 
@@ -213,7 +214,7 @@ containers wasn't counted against the limit.
 | Overlays + world-low | 0.85 GB | same |
 | Valhalla | 6.9 + 0.6 + 2.3 GB | same |
 | Photon | 14.7 GB (+ 3.3 GB dumps) | same (stage 3: ~2 GB) |
-| MOTIS | 8.4 GB | same (stage 2: 0) |
+| MOTIS | 8.4 GB | same (since step 2: 2.1 GB) |
 | OSM PBFs, dumps, build copies | ~30 GB | 0 (built elsewhere) |
 
 - Polygon extracts work with `pmtiles extract --region=<geojson>`, also on the remote

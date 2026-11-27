@@ -139,7 +139,7 @@ openly · **N** = native app only.
 | Feature | Who has it | Feasibility | How / notes |
 |---|---|---|---|
 | Transit routing with live departures/delays | G, A, H, Mapy, OM (2026, no live yet) | B | ✅ done 2026-11-20 (DE/NL/LU; BE and DE delays need registrations, see data-sources/transit.md). **Self-host MOTIS 2** (MIT) with Transitous' feed lists: DELFI GTFS + RT (DE, CC BY 4.0, registration), OVapi (NL, CC0 static), SNCB/De Lijn/STIB/TEC (BE, CC BY 4.0, keys; SNCB licence agreement), ATP (LU, no open realtime). The public Transitous API is limited to 720 plan requests/day, non-commercial, and would be a third-party dependency |
-| Bike share / scooters | G, A, H | B | ✅ 62 GBFS systems in transit trips ([transit.md](../data-sources/transit.md#bike-and-scooter-sharing-gbfs)). GBFS via MOTIS (nextbike, Dott, Lime, Donkey, Bolt; OV-fiets via community GBFS) |
+| Bike share / scooters | G, A, H | B | ✅ 62 GBFS systems in transit trips ([transit.md](../data-sources/transit.md#bike-and-scooter-sharing-gbfs)). GBFS via the transit service (was MOTIS until 2026-11-27) (nextbike, Dott, Lime, Donkey, Bolt; OV-fiets via community GBFS) |
 | Crowding | G | D | GTFS-RT occupancy is rare |
 | One routing API for all modes | Headway (travelmux) | A | Small Hono service in front of Valhalla + MOTIS |
 

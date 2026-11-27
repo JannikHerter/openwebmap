@@ -10,8 +10,8 @@
 #        - Valhalla routing graph build (~25 min, ~10–12 GB; +9 min the first time for
 #          the elevation tiles)
 #        - our hiking/cycling/indoor tiles (~5 min, build-overlays.sh)
-#   3. transit (only if listed in STEPS): GTFS downloads + MOTIS import (~10–15 min,
-#      ~11 GB), after the parallel steps so that the peaks don't add up
+#   3. transit (only if listed in STEPS): GTFS downloads + MOTIS import (~1 min plus the
+#      downloads, ~8 GB peak), after the parallel steps so that the peaks don't add up
 #      Each step swaps its result in when done; the old data keeps serving until then.
 #
 # The geocoder import and the Valhalla build together peak at ~18 GB RAM (with Photon's
@@ -99,7 +99,7 @@ if has routing; then
 fi
 wait
 
-# Public transport last: the MOTIS import (~11 GB) would add to the Valhalla + search peak
+# Public transport last: the MOTIS import (~8 GB) would add to the Valhalla + search peak
 if has transit; then
   # shellcheck disable=SC2329 # called by step
   transit() { "$ROOT/scripts/data/download-transit.sh" && "$ROOT/scripts/data/import-transit.sh" "$1"; }

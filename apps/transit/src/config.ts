@@ -30,5 +30,15 @@ export const config = {
   gbfsFeeds: env("TRANSIT_GBFS_FEEDS_FILE", resolve(repoRoot, "data/transit/live/gbfs-feeds.json")),
   /** A saved GBFS snapshot directory (scripts/gbfs-snapshot.ts --save) instead of polling. */
   gbfsSnapshot: env("TRANSIT_GBFS_SNAPSHOT", ""),
+  /**
+   * Per client: plans at once and per second, plans with shared vehicles at once and per
+   * second (server.ts defaultLimits). Locally every browser and benchmark is one client.
+   */
+  limits: {
+    planBurst: Number(env("TRANSIT_PLAN_BURST", "30")),
+    planRate: Number(env("TRANSIT_PLAN_RATE", "0.5")),
+    sharingBurst: Number(env("TRANSIT_SHARING_BURST", "10")),
+    sharingRate: Number(env("TRANSIT_SHARING_RATE", "0.1")),
+  },
   userAgent: env("TRANSIT_USER_AGENT", "OpenWebMap-transit"),
 };

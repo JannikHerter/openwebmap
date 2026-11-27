@@ -6,9 +6,9 @@ import { type LatLon, METRES_PER_DEG_LAT, metresPerDegLon, projectOnSegment } fr
  * its predecessor. From it we read the time to any point near a reached edge (stops,
  * vehicles, stations) and the path there, without one routing request per point.
  *
- * Times along an edge are interpolated linearly. An edge is stored in its direction of
- * travel: `tA` is the time at the first coordinate, `tB` at the last (forward: tA < tB;
- * reverse, i.e. times *to* the origin: tA > tB).
+ * Times along an edge are interpolated linearly. Valhalla lists each edge's geometry away
+ * from the origin, in reverse trees (times *to* the origin) too: `tA` is the time at the
+ * first coordinate, `tB` at the last, tA ≤ tB.
  */
 export interface Reach {
   /** Seconds between the tree's origin and the point (incl. the walk off the network). */
@@ -191,6 +191,9 @@ export function parseExpansion(input: string | Buffer): CompactExpansion {
     predId.push(pr);
   }
   const n = duration.n;
+  // features but none read: a layout this reader doesn't know (fall back to JSON.parse)
+  if (n === 0 && /"features"\s*:\s*\[\s*\{/.test(text))
+    throw new Error("expansion: unknown layout");
   const offs = new Int32Array(n + 1);
   offs.set(off);
   offs[n] = coords.n / 2;
@@ -204,6 +207,9 @@ export function parseExpansion(input: string | Buffer): CompactExpansion {
     predId: predId.done(),
   };
 }
+
+/** Valhalla's invalid GraphId (2^46 − 1): the predecessor of edges at the origin. */
+const INVALID_EDGE = 70368744177663;
 
 const CELL_DEG = 0.001; // ~110 m × 70 m: segments are indexed in every cell they touch
 
@@ -278,25 +284,30 @@ export class ExpansionTree {
     }
     const index = new Map<number, number>();
     for (let i = 0; i < n; i++) index.set(x.edgeId[i] as number, i);
+    // Valhalla lists every edge's geometry away from the origin, also in reverse trees (the
+    // first coordinate is where its predecessor ends): times grow along the geometry.
     for (let i = 0; i < n; i++) {
-      const pi = index.get(x.predId[i] as number);
+      const predId = x.predId[i] as number;
+      const pi = index.get(predId);
       this.pred[i] = pi ?? -1;
       const t = x.duration[i] as number;
       const d = x.distance[i] as number;
-      // pred undefined: starts (forward) or ends (reverse) at the origin, partway along
-      const tp = pi === undefined ? 0 : (x.duration[pi] as number);
-      const dp = pi === undefined ? 0 : (x.distance[pi] as number);
-      if (pi === undefined) this.originFrac[i] = this.fracOf(i, origin.lat, origin.lon);
-      if (reverse) {
-        this.tA[i] = t;
-        this.tB[i] = tp;
-        this.dA[i] = d;
-        this.dB[i] = dp;
+      this.tB[i] = t;
+      this.dB[i] = d;
+      if (pi !== undefined) {
+        this.tA[i] = x.duration[pi] as number;
+        this.dA[i] = x.distance[pi] as number;
+      } else if (predId === INVALID_EDGE) {
+        // the origin lies on this edge, partway along
+        this.originFrac[i] = this.fracOf(i, origin.lat, origin.lon);
+        this.tA[i] = 0;
+        this.dA[i] = 0;
       } else {
-        this.tA[i] = tp;
-        this.tB[i] = t;
-        this.dA[i] = dp;
-        this.dB[i] = d;
+        // its predecessor wasn't listed (skip_opposites leaves some out): the time at its
+        // start from its own length at its average speed so far
+        const len = this.len[i] as number;
+        this.tA[i] = d > 0 ? Math.max(0, t - (len * t) / d) : t;
+        this.dA[i] = Math.max(0, d - len);
       }
     }
     // the grid: for every cell the (segment, edge) pairs in it, in flat arrays sorted by
@@ -413,12 +424,12 @@ export class ExpansionTree {
     if (!this.nodes) {
       const out: Array<{ lat: number; lon: number; timeS: number }> = [];
       for (let i = 0; i < this.n; i++) {
-        // forward: the edge's end; reverse: its start (the end away from the origin)
-        const k = this.reverse ? (this.off[i] as number) : (this.off[i + 1] as number) - 1;
+        // the edge's end away from the origin
+        const k = (this.off[i + 1] as number) - 1;
         out.push({
           lat: this.coords[2 * k] as number,
           lon: this.coords[2 * k + 1] as number,
-          timeS: this.reverse ? (this.tA[i] as number) : (this.tB[i] as number),
+          timeS: this.tB[i] as number,
         });
       }
       this.nodes = out.sort((a, b) => a.timeS - b.timeS);
@@ -433,8 +444,8 @@ export class ExpansionTree {
     if (of >= 0) {
       // the origin lies on this edge: time grows with the distance from it
       const len = this.edgeLength(i);
-      const partT = this.reverse ? (this.tA[i] as number) : (this.tB[i] as number);
-      const partD = this.reverse ? (this.dA[i] as number) : (this.dB[i] as number);
+      const partT = this.tB[i] as number;
+      const partD = this.dB[i] as number;
       const speed = partT > 0 && partD > 0 ? partD / partT : this.snapSpeed;
       return (Math.abs(f - of) * len) / speed;
     }
@@ -552,34 +563,25 @@ export class ExpansionTree {
       if (chain.length > 100_000) break; // never loops in a valid tree; just in case
     }
     const pieces: Array<Array<[number, number]>> = [];
-    // chain[0] = the edge with the point, chain[last] = the origin edge
+    // chain[0] = the edge with the point, chain[last] = the edge at the origin. Built from the
+    // origin to the point (the geometry's direction), reversed for reverse trees at the end.
     for (let k = 0; k < chain.length; k++) {
       const e = chain[k] as number;
       const isPoint = k === 0;
       const isOrigin = k === chain.length - 1;
       const of = this.originFrac[e] as number;
-      let f0 = 0;
-      let f1 = 1;
-      if (this.reverse) {
-        // travel: point edge from the point to its end … origin edge from its start to the origin
-        if (isPoint) f0 = reach.frac;
-        if (isOrigin) f1 = of >= 0 ? of : 1;
-      } else {
-        // travel: origin edge from the origin … point edge from its start to the point
-        if (isOrigin) f0 = Math.max(of, 0);
-        if (isPoint) f1 = reach.frac;
-      }
+      const f0 = isOrigin ? Math.max(of, 0) : 0;
+      const f1 = isPoint ? reach.frac : 1;
       if (isPoint && isOrigin && f0 > f1) {
-        // origin and point on the same edge, walking against its direction
+        // origin and point on the same edge, the point behind the origin
         pieces.push(this.slice(e, f1, f0).reverse());
       } else pieces.push(this.slice(e, Math.min(f0, f1), Math.max(f0, f1)));
     }
-    if (!this.reverse) pieces.reverse();
-    const o: [number, number] = [this.origin.lat, this.origin.lon];
-    const p: [number, number] = [point.lat, point.lon];
-    const out: Array<[number, number]> = [this.reverse ? p : o];
+    pieces.reverse();
+    const out: Array<[number, number]> = [[this.origin.lat, this.origin.lon]];
     for (const piece of pieces) for (const q of piece) out.push(q);
-    out.push(this.reverse ? o : p);
+    out.push([point.lat, point.lon]);
+    if (this.reverse) out.reverse();
     // drop repeated points
     return out.filter((q, i) => i === 0 || q[0] !== out[i - 1]?.[0] || q[1] !== out[i - 1]?.[1]);
   }

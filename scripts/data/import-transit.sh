@@ -14,15 +14,16 @@
 #   scripts/data/import-transit.sh osr      only MOTIS' street graph (TRANSIT_STREET_GRAPH=1)
 #
 # Resumable: MOTIS remembers which import steps are done (hashes of their inputs in
-# data/transit/build/data/meta), so re-running after a crash or with unchanged OSM data
-# only redoes what changed — usually just the timetable (~10 min) after new feeds.
+# data/transit/build/data/meta), so re-running after a crash only redoes what changed. The
+# timetable takes ~1 min (plus ~10 min for the street graph with TRANSIT_STREET_GRAPH=1).
 #
 # Environment:
 #   TRANSIT_IMPORT_MEM  memory limit of the import container (default 11g, + 12g swap)
 #   TRANSIT_RT=0        leave realtime (GTFS-RT) feeds out of the config
 #   TRANSIT_DAYS        days of timetable to import, from today (default 60)
 #   TRANSIT_STREET_GRAPH=1  MOTIS with its own street graph and GBFS (the setup before
-#                       apps/transit; ~4 GB more RAM for the motis service)
+#                       apps/transit; ~5.5 GB more RAM for the motis service: 7 GB limit;
+#                       stop the transit service then, gbfs-feeds.json is written empty)
 #   MOTIS_IMAGE         MOTIS image: the shell variable, else MOTIS_IMAGE= in infra/.env (what
 #                       compose uses for the motis service), else the upstream release
 #                       (patched build: build-transit-motis.sh)
@@ -63,22 +64,20 @@ write_gbfs() { # the gbfs: section (TRANSIT_GBFS_FEEDS), empty when there are no
   done
 }
 
-# The shared-vehicle feeds for the transit service (apps/transit polls them): [{id, url}]
+# The shared-vehicle feeds for the transit service (apps/transit polls them): [{id, url}].
+# Empty when MOTIS polls them itself (TRANSIT_STREET_GRAPH=1): never poll a feed twice.
 write_gbfs_feeds() { # file
-  local out=$1 line id url licence publisher first=1
-  {
-    echo "["
-    if [[ "${TRANSIT_GBFS:-1}" != 0 ]]; then
-      for line in "${TRANSIT_GBFS_FEEDS[@]}"; do
-        IFS='|' read -r id url licence publisher <<<"$line"
-        [[ $first == 1 ]] || echo ","
-        first=0
-        printf '  {"id": "%s", "url": "%s"}' "$id" "$url"
-      done
-      echo
-    fi
-    echo "]"
-  } >"$out"
+  local out=$1
+  if [[ "${TRANSIT_GBFS:-1}" == 0 || $STREET_GRAPH == 1 ]]; then
+    echo "[]" >"$out"
+    return
+  fi
+  # JSON from python (escaping), one "id|url|licence|publisher" line per feed
+  printf '%s\n' "${TRANSIT_GBFS_FEEDS[@]}" | python3 -I -c '
+import json, sys
+feeds = [dict(zip(("id", "url"), l.rstrip("\n").split("|")[:2])) for l in sys.stdin if l.strip()]
+json.dump(feeds, sys.stdout, ensure_ascii=False, indent=1)
+print()' >"$out"
 }
 
 write_config() { # file, with_timetable (1/0)
@@ -250,8 +249,10 @@ build() {
   write_gbfs_feeds "$T/build/data/gbfs-feeds.json"
   if [[ $STREET_GRAPH != 1 ]]; then
     # a build from before (with a street graph) leaves it behind: MOTIS doesn't load it, so
-    # don't copy 6 GB of it into live/
-    rm -rf "$T/build/data/osr" "$T/build/data/way_matches.bin" "$T/build/data/way_matches_idx.bin"
+    # don't copy 6 GB of it into live/. Its step hashes go too, or a later
+    # TRANSIT_STREET_GRAPH=1 import would take the deleted files as done.
+    rm -rf "$T/build/data/osr" "$T/build/data/way_matches.bin" "$T/build/data/way_matches_idx.bin" \
+      "$T/build/data/meta/osr.json" "$T/build/data/meta/matches.json"
   fi
   date -Is >"$T/build/data/.import-done"
 }

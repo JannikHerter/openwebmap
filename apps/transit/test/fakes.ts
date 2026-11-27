@@ -4,20 +4,16 @@ import { type ExpansionGeoJson, ExpansionTree } from "../src/tree.ts";
 import { type Costing, Valhalla } from "../src/valhalla.ts";
 
 /**
- * A "star" network: one straight edge from the origin to each point (forward) or from each
- * point to the origin (reverse), traversed at `speed`. Snapping a point gives distance/speed.
+ * A "star" network: one straight edge from the origin to each point (travelled the other
+ * way in a reverse tree), at `speed`. Snapping a point gives distance/speed.
  */
-export function starGeoJson(
-  origin: LatLon,
-  points: LatLon[],
-  speed: number,
-  reverse = false,
-): ExpansionGeoJson {
+export function starGeoJson(origin: LatLon, points: LatLon[], speed: number): ExpansionGeoJson {
   return {
     features: points.map((p, i) => {
       const d = distanceM(origin, p);
-      const a = reverse ? p : origin;
-      const b = reverse ? origin : p;
+      // Valhalla lists geometry away from the origin in both directions
+      const a = origin;
+      const b = p;
       return {
         geometry: {
           coordinates: [
@@ -38,7 +34,7 @@ export function starGeoJson(
 }
 
 export const star = (origin: LatLon, points: LatLon[], speed: number, reverse = false) =>
-  new ExpansionTree(starGeoJson(origin, points, speed, reverse), origin, reverse, 1.2);
+  new ExpansionTree(starGeoJson(origin, points, speed), origin, reverse, 1.2);
 
 const SPEED: Record<Costing, number> = { pedestrian: 1.2, bicycle: 4.2, auto: 10 };
 

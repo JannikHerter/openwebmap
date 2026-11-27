@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { distanceM, endAllowed, Geofence, multiPolygonContains } from "../src/gbfs/geofence.ts";
+import {
+  distanceM,
+  endAllowed,
+  Geofence,
+  MAX_CELL_ENTRIES,
+  multiPolygonContains,
+} from "../src/gbfs/geofence.ts";
 import { parseGeofencingZones, parseMultiPolygon } from "../src/gbfs/parse.ts";
 import type { GeofencingRule, GeofencingZone } from "../src/gbfs/types.ts";
 import { fixture } from "./gbfs-fixtures.ts";
@@ -135,5 +141,26 @@ describe("Geofence", () => {
       rideEndAllowed: false,
     });
     expect(g.at(60, 60, "", "NONE", false).rideEndAllowed).toBe(true);
+  });
+
+  it("caps the grid's cell entries per feed; zones beyond are still checked", () => {
+    // 2000 zones of 0.5° × 0.5°, 11 × 11 = 121 cells of 0.05° each: 242,000 entries in all,
+    // more than MAX_CELL_ENTRIES
+    const zones: GeofencingZone[] = [];
+    for (let i = 0; i < 2000; i++) {
+      const x = (i % 40) * 0.6;
+      const y = Math.floor(i / 40) * 0.6 - 30;
+      zones.push(zone([square(x, y, x + 0.5, y + 0.5)], [rule({ rideEndAllowed: false })]));
+    }
+    const g = new Geofence({ zones, globalRules: [] });
+    expect(g.cellEntries).toBeLessThanOrEqual(MAX_CELL_ENTRIES);
+    expect(g.largeCount).toBeGreaterThan(0);
+    expect(g.largeCount).toBeLessThan(2000);
+    // the first and the last zone (one in the grid, one in the overflow list) both apply
+    expect(g.at(-29.75, 0.25, "", "NONE", false).rideEndAllowed).toBe(false);
+    expect(g.at(-30 + 49 * 0.6 + 0.25, 39 * 0.6 + 0.25, "", "NONE", false).rideEndAllowed).toBe(
+      false,
+    );
+    expect(g.at(-29.95, 0.55, "", "NONE", false).rideEndAllowed).toBe(true);
   });
 });

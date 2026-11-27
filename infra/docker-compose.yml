@@ -182,7 +182,12 @@ services:
       TRANSIT_GBFS_FEEDS_FILE: "/transit/live/gbfs-feeds.json"
       # parallel requests to Valhalla: its worker threads (VALHALLA_THREADS) plus a little queue
       TRANSIT_VALHALLA_CONCURRENCY: "${TRANSIT_VALHALLA_CONCURRENCY:-6}"
-      NODE_OPTIONS: "--max-old-space-size=${TRANSIT_HEAP_MB:-384}"
+      # per-client limits (apps/transit/src/config.ts); locally all tests are one client
+      TRANSIT_PLAN_BURST: "${TRANSIT_PLAN_BURST:-30}"
+      TRANSIT_PLAN_RATE: "${TRANSIT_PLAN_RATE:-0.5}"
+      TRANSIT_SHARING_BURST: "${TRANSIT_SHARING_BURST:-10}"
+      TRANSIT_SHARING_RATE: "${TRANSIT_SHARING_RATE:-0.1}"
+      NODE_OPTIONS: "--max-old-space-size=${TRANSIT_HEAP_MB:-256}"
     volumes:
       - ../data/transit:/transit:ro
     ports:
@@ -190,13 +195,12 @@ services:
     restart: unless-stopped
     logging: *logging
     healthcheck:
+      # bash's /dev/tcp: a second node process would cost ~75 MB in the container's limit
       test:
-        [
-          "CMD",
-          "node",
-          "-e",
-          "fetch('http://127.0.0.1:8096/health').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))",
-        ]
+        - CMD
+        - bash
+        - -c
+        - "exec 3<>/dev/tcp/127.0.0.1/8096 && printf 'GET /health HTTP/1.0\\r\\n\\r\\n' >&3 && grep -q ' 200 ' <&3"
       interval: 30s
       timeout: 5s
       retries: 3

@@ -10,8 +10,8 @@
 # other. Soft limits (mem_reservation, i.e. cgroup memory.low) don't do that here: Docker's
 # containers live under system.slice, which has no memory.low of its own, and a child's
 # protection can't exceed its parent's. Together 10.75 GB, leaving ~1.25 GB for the OS,
-# Docker and sshd. MOTIS has no street graph (apps/transit, ADR 0012); with
-# TRANSIT_STREET_GRAPH=1 it needs MOTIS_MEMORY=7g (and Valhalla gets 5.25g).
+# Docker and sshd. MOTIS has no street graph (apps/transit, ADR 0012); MOTIS with its own
+# street graph (TRANSIT_STREET_GRAPH=1, 7 GB) doesn't fit a 12 GB box.
 #
 # Every limit can be changed in the environment (e.g. VALHALLA_MEMORY=6g). The data scripts
 # restart services with `start`/`restart`, which keeps these limits.

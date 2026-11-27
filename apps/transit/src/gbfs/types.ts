@@ -83,6 +83,12 @@ export interface FeedStatus {
   vehicles: number;
   stations: number;
   zones: number;
+  /**
+   * The feed's station_status or vehicle status is older than allowed (maxStatusAgeS after
+   * its ttl): its vehicles count as 0 and its stations are offered neither for pickups nor
+   * for returns.
+   */
+  stale?: true;
   error?: string;
 }
 

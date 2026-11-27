@@ -38,6 +38,7 @@ function fakeStore(
   pickups: Pickup[],
   stations: ReturnStation[] = [],
   noParking: LatLon[] = [],
+  noRide: LatLon[] = [],
 ): GbfsStore {
   return {
     pickupsNear: (lat: number, lon: number, r: number) =>
@@ -52,6 +53,8 @@ function fakeStore(
         .filter((s) => s.distanceM <= r),
     canEndRide: (_f: string, _t: string, lat: number, lon: number) =>
       !noParking.some((z) => distanceM(z, { lat, lon }) < 50),
+    rideThroughAllowed: (_f: string, _t: string, lat: number, lon: number) =>
+      !noRide.some((z) => distanceM(z, { lat, lon }) < 100),
   } as unknown as GbfsStore;
 }
 
@@ -167,11 +170,41 @@ describe("RentalPlanner", () => {
   });
 });
 
+describe("no-ride zones", () => {
+  it("leave out a ride that would cross one", async () => {
+    const scooter = offset(O, 0, 60);
+    const stop = { stopId: "s", name: "S", ...offset(O, 0, 2500), modes: ["TRAM"] };
+    const v = new FakeValhalla([scooter, stop]);
+    const motis = new FakeMotis([stop], () => ({ direct: [], itineraries: [] }));
+    const zone = offset(O, 0, 1200); // on the straight ride
+    const planner = new RentalPlanner(
+      fakeStore([pickup(scooter)], [], [], [zone]),
+      motis.asMotis(),
+      v,
+    );
+    const walk = await walkAccess(motis.asMotis(), v, O, 900, false);
+    const trip = await planner.plan({
+      from: O,
+      to: offset(O, 9000, 0),
+      ...(walk ? { walkFrom: walk } : {}),
+      pre: true,
+      post: false,
+      direct: false,
+      preMaxS: 900,
+      postMaxS: 900,
+      directMaxS: 1200,
+      time: new Date(),
+      arriveBy: false,
+    });
+    expect(trip.start).toBeUndefined();
+  });
+});
+
 describe("worthRiding", () => {
-  it("only when the ride saves a minute over walking it, unlocking and returning included", async () => {
+  it("only when the ride beats walking it, unlocking and returning included", async () => {
     const { worthRiding } = await import("../src/rental.ts");
     expect(worthRiding({ timeS: 4, distM: 16 }, 1.2)).toBe(false);
-    expect(worthRiding({ timeS: 31, distM: 128 }, 1.2)).toBe(false);
+    expect(worthRiding({ timeS: 31, distM: 100 }, 1.2)).toBe(false);
     expect(worthRiding({ timeS: 72, distM: 300 }, 1.2)).toBe(true);
   });
 });

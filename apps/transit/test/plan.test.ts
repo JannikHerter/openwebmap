@@ -1,7 +1,14 @@
 import { describe, expect, it } from "vitest";
 import { decodePolyline } from "../src/geo.ts";
 import type { MotisLeg, MotisPlan, PlanOffset } from "../src/motis.ts";
-import { PlanError, parsePlace, plan } from "../src/plan.ts";
+import {
+  fastestDirect,
+  PlanError,
+  parsePlace,
+  plan,
+  pruneOffsets,
+  slowerThanDirect,
+} from "../src/plan.ts";
 import { FakeMotis, FakeValhalla, offset } from "./fakes.ts";
 
 const iso = (ms: number) => new Date(ms).toISOString().replace(".000Z", "Z");
@@ -143,5 +150,39 @@ describe("plan", () => {
     expect(parsePlace("52.5,13.4,0")).toEqual({ lat: 52.5, lon: 13.4 });
     expect(parsePlace("de_de:11000:900100001")).toBeUndefined();
     expect(() => parsePlace("95,13")).toThrow(PlanError);
+  });
+});
+
+describe("direct filters (as MOTIS)", () => {
+  const leg = (mode: string, from: string, to: string, duration: number) =>
+    ({
+      mode,
+      from: { name: from, lat: 0, lon: 0 },
+      to: { name: to, lat: 0, lon: 0 },
+      duration,
+    }) as never;
+  const itin = (duration: number, legs: unknown[]) =>
+    ({ duration, startTime: "", endTime: "", transfers: 0, legs }) as never;
+
+  it("drops itineraries that walk as long as walking the whole way", () => {
+    const fast = fastestDirect([itin(900, [leg("WALK", "START", "END", 900)])]);
+    expect(fast).toEqual({ all: 900, walk: 900, rental: Number.POSITIVE_INFINITY });
+    const t = (a: number, b: number, total: number) =>
+      itin(total, [
+        leg("WALK", "START", "S1", a),
+        leg("BUS", "S1", "S2", 120),
+        leg("WALK", "S2", "END", b),
+      ]);
+    expect(slowerThanDirect(t(240, 660, 899), fast)).toBe(true); // 4 + 11 min ≥ 15
+    expect(slowerThanDirect(t(240, 300, 1000), fast)).toBe(true); // longer than walking
+    expect(slowerThanDirect(t(240, 300, 700), fast)).toBe(false);
+  });
+
+  it("prunes offsets that can't beat the fastest direct trip", () => {
+    const o = (stopId: string, duration: number) => ({ stopId, duration, mode: "WALK" as const });
+    expect(
+      pruneOffsets([o("a", 300), o("b", 840)], [o("c", 120)], 900).map((x) => x.stopId),
+    ).toEqual(["a"]);
+    expect(pruneOffsets([o("a", 300)], [o("c", 120)], Number.POSITIVE_INFINITY)).toHaveLength(1);
   });
 });

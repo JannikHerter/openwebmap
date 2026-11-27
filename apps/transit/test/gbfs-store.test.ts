@@ -2,7 +2,10 @@ import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { buildSystem, GbfsStore } from "../src/gbfs/store.ts";
+import { distanceM, EARTH_RADIUS_M } from "../src/gbfs/geofence.ts";
+import { parseMultiPolygon } from "../src/gbfs/parse.ts";
+import { buildSystem, circleBox, GbfsStore } from "../src/gbfs/store.ts";
+import type { ParsedFeed, StationInformation, VehicleStatus } from "../src/gbfs/types.ts";
 import { FIXTURE_FEEDS, fixtureSystem, fixtureText, parsedFixture } from "./gbfs-fixtures.ts";
 
 const NOW = Date.UTC(2026, 10, 27, 8, 0, 0);
@@ -93,9 +96,47 @@ describe("GbfsStore.pickupsNear", () => {
   it("drops status older than maxStatusAgeS", () => {
     const later = fixtureStore(NOW + 16 * 60_000);
     expect(later.pickupsNear(51.3446, 12.3796, 300)).toEqual([]);
-    expect(later.status().find((s) => s.feedId === "dottstuttgart")?.vehicles).toBe(0);
-    // stations still accept returns (no status = defaults, like MOTIS)
-    expect(later.returnStationsNear("nextbikele", "196", 51.3446, 12.3796, 300)).toHaveLength(3);
+    expect(later.status().find((s) => s.feedId === "dottstuttgart")).toMatchObject({
+      vehicles: 0,
+      stale: true,
+    });
+    expect(store.status().some((s) => s.stale)).toBe(false);
+    // a stale station_status: no returns either (is_returning / docks unknown)
+    expect(later.returnStationsNear("nextbikele", "196", 51.3446, 12.3796, 300)).toEqual([]);
+    // … nor a free-floating end in a station_area (32097, in the business area)
+    expect(later.canEndRide("nextbikele", "196", 51.3446, 12.3796)).toBe(false);
+    expect(store.canEndRide("nextbikele", "196", 51.3446, 12.3796)).toBe(true);
+  });
+
+  it("a feed without station_status accepts returns at every station (MOTIS)", () => {
+    const {
+      stationStatus: _s,
+      stationStatusAt: _sa,
+      vehicleStatus: _v,
+      vehicleStatusAt: _va,
+      ...feed
+    } = parsedFixture("nextbikele", NOW);
+    const s = new GbfsStore({ now: () => NOW + 86_400_000 });
+    s.setSystem(buildSystem("nextbikele", feed));
+    expect(s.returnStationsNear("nextbikele", "196", 51.3446, 12.3796, 300)).toHaveLength(3);
+    expect(s.status()[0]?.stale).toBeUndefined();
+  });
+
+  it("a feed's ttl extends freshness by at most 300 s", () => {
+    const feed = parsedFixture("nextbikele", NOW);
+    const sys = buildSystem("nextbikele", {
+      ...feed,
+      stationStatusTtlS: 86_400,
+      vehicleStatusTtlS: 86_400,
+    });
+    const at = (dt: number) => {
+      const s = new GbfsStore({ now: () => NOW + dt * 1000 });
+      s.setSystem(sys);
+      return s;
+    };
+    const age = (NOW - (feed.stationStatusAt as number)) / 1000; // last_updated before NOW
+    expect(at(900 + 300 - age - 1).pickupsNear(51.3446, 12.3796, 300).length).toBeGreaterThan(0);
+    expect(at(900 + 300 - age + 1).pickupsNear(51.3446, 12.3796, 300)).toEqual([]);
   });
 
   it("rental app fallback is opt-in", () => {
@@ -146,6 +187,143 @@ describe("GbfsStore.pickupsNear", () => {
     expect(n).toBeGreaterThan(0);
     // generous bound for CI; typically ~1-3 ms with ~2000 results per query
     expect(ms).toBeLessThan(30);
+  });
+});
+
+describe("radius queries", () => {
+  const vehicle = (id: string, lat: number, lon: number): VehicleStatus => ({
+    id,
+    lat,
+    lon,
+    vehicleTypeId: "",
+    isReserved: false,
+    isDisabled: false,
+  });
+  const storeWith = (vehicles: VehicleStatus[], stations: StationInformation[] = []) => {
+    const s = new GbfsStore({ now: () => NOW });
+    const feed: ParsedFeed = {
+      vehicleStatus: vehicles,
+      vehicleStatusAt: NOW,
+      stationInformation: stations,
+    };
+    s.setSystem(buildSystem("x", feed));
+    return s;
+  };
+  const DEG = (EARTH_RADIUS_M * Math.PI) / 180;
+
+  it("finds points just inside the circle's edge (cell boundary in between)", () => {
+    // lat 50.0054: the old box (25 km / 111,320 m per degree) ended one cell too early
+    const lat = 50.0054;
+    const lon = 8.0;
+    const north = vehicle("n", lat + 24_991 / DEG, lon);
+    const south = vehicle("s", lat - 24_991 / DEG, lon);
+    // due east the circle is a little wider in longitude than r / (DEG · cos lat)
+    const east = vehicle("e", lat, lon + 0.3497);
+    for (const v of [north, south, east]) {
+      const d = distanceM(lat, lon, v.lat as number, v.lon as number);
+      expect(d).toBeLessThan(25_000);
+      expect(d).toBeGreaterThan(24_980);
+    }
+    const s = storeWith([north, south, east]);
+    expect(
+      s
+        .pickupsNear(lat, lon, 25_000)
+        .map((p) => p.lat)
+        .sort(),
+    ).toHaveLength(3);
+    expect(s.pickupsNear(lat, lon, 24_900)).toEqual([]);
+  });
+
+  it("returnStationsNear at the edge, too", () => {
+    const lat = 50.0054;
+    const st: StationInformation = {
+      id: "a",
+      name: "A",
+      lat: lat + 24_991 / DEG,
+      lon: 8,
+      isVirtual: false,
+    };
+    const s = storeWith([], [st]);
+    expect(s.returnStationsNear("x", "", lat, 8, 25_000).map((r) => r.stationId)).toEqual(["a"]);
+  });
+
+  it("circleBox: exact on the sphere, all longitudes around a pole", () => {
+    const { dLat, dLon } = circleBox(50, 25_000);
+    expect(dLat * DEG).toBeCloseTo(25_000, 3);
+    expect(distanceM(50, 0, 50, dLon)).toBeGreaterThan(24_999); // the box reaches the circle
+    expect(circleBox(89.9, 25_000).dLon).toBe(360);
+    expect(circleBox(0, 3e7).dLon).toBe(360);
+  });
+
+  it("huge radii and NaN don't hang or match everything", () => {
+    const s = storeWith([vehicle("a", 50, 8), vehicle("b", -33, 151)]);
+    expect(s.pickupsNear(50, 8, 3e7)).toHaveLength(2);
+    expect(s.pickupsNear(Number.NaN, 8, 1000)).toEqual([]);
+    expect(s.pickupsNear(50, 8, Number.NaN)).toEqual([]);
+  });
+});
+
+describe("station areas", () => {
+  it("indexed by their bbox: ends found anywhere in a large area, fast with a bad one", () => {
+    const sq = (x0: number, y0: number, x1: number, y1: number) =>
+      parseMultiPolygon({
+        type: "Polygon",
+        coordinates: [
+          [
+            [x0, y0],
+            [x1, y0],
+            [x1, y1],
+            [x0, y1],
+            [x0, y0],
+          ],
+        ],
+      });
+    // an airport-sized area (~6 km wide) and many small ones
+    const stations: StationInformation[] = [
+      {
+        id: "fra",
+        name: "",
+        lat: 50.05,
+        lon: 8.566,
+        area: sq(8.518, 50.019, 8.608, 50.059),
+        isVirtual: false,
+      },
+    ];
+    for (let i = 0; i < 2000; i++) {
+      const lat = 48 + (i % 50) * 0.01;
+      const lon = 9 + Math.floor(i / 50) * 0.01;
+      stations.push({
+        id: `s${i}`,
+        name: "",
+        lat,
+        lon,
+        area: sq(lon - 0.001, lat - 0.001, lon + 0.001, lat + 0.001),
+        isVirtual: false,
+      });
+    }
+    const s = new GbfsStore({ now: () => NOW });
+    // no zones: station-based types park at stations; "" (no type) rented as a vehicle: free
+    s.setSystem(
+      buildSystem("x", {
+        stationInformation: stations,
+        vehicleTypes: [
+          {
+            id: "bike",
+            name: "",
+            formFactor: "BICYCLE",
+            propulsionType: "HUMAN",
+            returnConstraint: "ANY_STATION",
+          },
+        ],
+      }),
+    );
+    expect(s.canEndRide("x", "bike", 50.025, 8.52)).toBe(true); // far corner of the airport
+    expect(s.canEndRide("x", "bike", 50.065, 8.52)).toBe(false);
+    expect(s.canEndRide("x", "bike", 48.2, 9.2)).toBe(true);
+    expect(s.canEndRide("x", "bike", 48.205, 9.2)).toBe(false);
+    const t0 = performance.now();
+    for (let i = 0; i < 2000; i++) s.canEndRide("x", "bike", 48 + i * 0.0002, 9.1);
+    expect((performance.now() - t0) / 2000).toBeLessThan(0.1);
   });
 });
 
@@ -233,6 +411,12 @@ describe("GbfsStore.status / fromSnapshot", () => {
       zones: 0,
       error: "gbfs: HTTP 404",
     });
+  });
+
+  it("an out-of-range last update doesn't break status()", () => {
+    const store = new GbfsStore({ now: () => NOW });
+    store.setSystem(buildSystem("x", { lastUpdated: 1e20 }));
+    expect(store.status()[0]?.lastUpdate).toBeUndefined();
   });
 
   it("loads a saved snapshot (never stale)", async () => {

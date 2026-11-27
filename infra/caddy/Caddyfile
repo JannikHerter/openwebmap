@@ -114,15 +114,22 @@
 	# Public transport routing (MOTIS 2). Only what the app uses — not MOTIS' own web UI,
 	# /api/debug/*, one-to-all (isochrones over the whole network) or the GTFS-RT export.
 	# Costs are bounded by the `limits` in data/transit/live/config.yml
-	# (scripts/data/import-transit.sh).
+	# (scripts/data/import-transit.sh) and, for plans, by the transit service's limits.
 	#   v6/plan        itineraries          v6/stoptimes   departures at a stop
 	#   v6/trip        one trip's stops     v6/map/stops   stops in a map section
 	# Plans go through the transit service (apps/transit): it computes the walks and shared
 	# vehicles to and from the stops with Valhalla and gives them to MOTIS (same API).
-	@plan path /api/transit/v6/plan
+	# GET only: offsets in a POST body would let a client skip our limits (with
+	# TRANSIT_PLAN_UPSTREAM=motis:8080 they would reach MOTIS)
+	@plan {
+		path /api/transit/v6/plan
+		method GET HEAD
+	}
 	handle @plan {
 		uri replace /api/transit/ /api/ 1
 		reverse_proxy {$TRANSIT_PLAN_UPSTREAM} {
+			# who the client is, for the per-client limits: set here, whatever the client sent
+			header_up X-Client-IP {client_ip}
 			header_down -Access-Control-Allow-Origin
 			header_down -Access-Control-Allow-Headers
 			header_down -Access-Control-Allow-Methods

@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
-"""Benchmark and result check for a MOTIS server (docs/data-sources/transit.md#memory).
+"""Benchmark and result check for public transport (docs/data-sources/transit.md#memory).
 
-  scripts/data/bench-transit.py run http://localhost:8095/api OUT_DIR [PASSES] [DATA_DIR]
+  scripts/data/bench-transit.py run http://localhost:8080/api/transit OUT_DIR [PASSES] [DATA_DIR]
+      The gateway (plans via the transit service, the rest from MOTIS). MOTIS alone
+      (:8095/api) only answers plans when it has its own street graph (TRANSIT_STREET_GRAPH=1).
       Saves one response per query to OUT_DIR (for `compare`) and times every query
       PASSES more times (default 3). Prints p50/p95 per query kind. Fails (exit 1) on a
       non-200 answer or an empty result.
@@ -14,7 +16,8 @@
 
 Results only compare between servers with the same data and without realtime/GBFS
 (their updates change answers from minute to minute): use a copy of the data with the
-`rt:` lists and the `gbfs:` section removed from its config.yml.
+`rt:` lists removed from its config.yml, and a transit service on a frozen sharing snapshot
+(TRANSIT_GBFS_SNAPSHOT, apps/transit/scripts/gbfs-snapshot.ts --save).
 """
 
 import datetime as dt

@@ -110,11 +110,17 @@ export class Motis {
       d: number,
       depth: number,
     ): Promise<void> => {
-      const list = (await this.get(
-        `/api/v6/map/stops?min=${a},${b}&max=${c},${d}`,
-        signal,
-      )) as MotisStop[];
-      if (list.length >= this.maxStops && depth < 6) {
+      let list: MotisStop[] | undefined;
+      try {
+        list = (await this.get(
+          `/api/v6/map/stops?min=${a},${b}&max=${c},${d}`,
+          signal,
+        )) as MotisStop[];
+      } catch (e) {
+        // more than stops_max_results: MOTIS answers 422 "too many stops", not a list
+        if (!(e instanceof MotisError && e.status === 422 && depth < 6)) throw e;
+      }
+      if (!list || (list.length >= this.maxStops && depth < 6)) {
         const mLat = (a + c) / 2;
         const mLon = (b + d) / 2;
         await Promise.all([

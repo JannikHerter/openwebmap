@@ -31,8 +31,8 @@ with MOTIS' query parameters and response format, so the web app is unchanged:
    vehicles within 100 m), reverse trees towards the destination and the return stations
    near it, point-to-point times for shared cars and direct trips. Ride times match osr's
    4.2 m/s (Valhalla `cycling_speed` 18 km/h, calibrated on 130 rides from MOTIS answers),
-   30 s to unlock and 30 s to return as in osr, and a ride has to save a minute over
-   walking it.
+   30 s to unlock and 30 s to return as in osr, and a ride has to beat walking
+   it.
 3. MOTIS plans the public transport part with these offsets; the service puts the walking and
    sharing legs back into its answer. Departures, trips and map stops still go straight to
    MOTIS.
@@ -46,21 +46,22 @@ isochrone limits, and the gateway doesn't expose it).
 ## Consequences
 - MOTIS needs **1.5 GB instead of 7 GB** for full speed (with realtime), its data is **2.1 GB
   instead of 8.4 GB**, and an import takes ~1 min instead of ~10 (no OSM preparation, no
-  street graph). The transit service uses ~0.1 GB idle, ~0.4 GB at most under parallel
+  street graph). The transit service uses ~0.2 GB idle, ~0.45 GB at most under parallel
   sharing requests (512 MB limit). The whole stack is as fast as before or faster on a
   **12 GB box** (`infra/compose.12gb.yml`), and on 16 GB Valhalla keeps all its data cached.
   It runs on 8 GB (`infra/compose.8gb.yml`) with ~25 % slower routing at p95 (Valhalla's
   cache is too small there); docs/hosting.md#smaller-boxes.
 - Results on random trips (same timetable, same frozen sharing data;
   docs/data-sources/transit.md#streets): walking-only plans arrive at the same time ±1 min
-  in 147 of 197 trips, earlier by more than 2 min in 22, later in 16; walking times per stop
-  −5 s on average. With sharing, earlier in 35 of 154 trips and later in 26 (median −1 min),
-  and 3× faster at p95. On an idle server a plan without sharing costs ~30 ms more; under
-  load it is faster.
+  in 145 of 195 trips, earlier by more than 2 min in 18, later in 17; walking times per stop
+  +5 s on average. With sharing, earlier in 31 of 154 trips and later in 25, and 2.5× faster
+  at p95. On an idle server a plan without sharing costs ~10–30 ms more; under load it is
+  faster.
 - Differences that remain: Valhalla and osr read OSM differently in places (a path osr walks
   that Valhalla doesn't, or the other way round), which moves single trips by minutes either
-  way; Valhalla walks slower on steep slopes and rides avoid some main roads. Shared cars use Valhalla's car times, ~1.6× osr's in cities (osr ignores junctions and
-  urban speeds); car-sharing trips are slower but more realistic. Wheelchair and elevator
+  way; Valhalla walks slower on steep slopes and rides avoid some main roads. Shared cars would use Valhalla's car times (~1.6× osr's in cities); all car
+  feeds in the list are round-trip only, so no car legs are offered — MOTIS offered them as
+  one-way direct rides, which the operators don't allow. Wheelchair and elevator
   routing and indoor levels from osr are gone (not used by the app).
 - Valhalla does more work: a plan with sharing asks for up to ~35 trees. The service limits
   its parallel Valhalla requests and sharing computations (`TRANSIT_VALHALLA_CONCURRENCY`,

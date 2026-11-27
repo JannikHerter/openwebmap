@@ -14,7 +14,7 @@ re-architecting.
 | Traffic service | Node process | ~0.5 GB RAM (heap cap 512 MB) | one per graph (see below) |
 | Places service | Node process (media, imagery, radar, EV, air, live relay) | ~0.2–0.3 GB RAM (heap cap 384 MB), up to 4 GB imagery cache + image cache on disk | one (in-memory live shares) |
 | Public transport | MOTIS 2 (timetables, no street graph) | 1.5 GB limit for full speed with realtime; 2.1 GB disk | more replicas |
-| Transit service | Node process (walks and shared vehicles for MOTIS' plans, via Valhalla; ADR 0012) | ~0.1 GB, 0.4 GB peak (heap cap 384 MB) | more replicas |
+| Transit service | Node process (walks and shared vehicles for MOTIS' plans, via Valhalla; ADR 0012) | ~0.2 GB, up to ~0.45 GB (heap cap 256 MB, `TRANSIT_HEAP_MB`) | more replicas |
 | Terrain | one static file (~1.5 GB PMTiles) | storage only | CDN |
 | Gateway | Caddy | tiny | — |
 
@@ -40,8 +40,8 @@ serving. 8 GB works with slower routing ([Smaller boxes](#smaller-boxes)).
   `mjolnir.max_cache_size` doesn't matter (the tiles are read from the mmap'd tar).
 - **Search:** ~0.1 GB process, its limit is index cache (`architecture.md`).
 - **Public transport:** MOTIS ~0.4 GB heap with realtime plus the timetable in the page
-  cache: full speed from a 1.5 GB limit, slower at 1 GB. The transit service ~0.1 GB, up to
-  ~0.4 GB while it computes plans with shared vehicles (three at a time). It asks Valhalla
+  cache: full speed from a 1.5 GB limit, slower at 1 GB. The transit service ~0.2 GB, up to
+  ~0.45 GB while it computes plans with shared vehicles (three at a time; 512 MB limit). It asks Valhalla
   for one tree per side for walks and up to ~35 for a plan with sharing, so Valhalla's CPU
   and cache are shared with it ([data-sources/transit.md#streets](data-sources/transit.md#streets)).
 - **traffic, places, gateway:** ~1 GB together. Traffic uses ~0.5 GB (peak ~0.65 GB during the
@@ -71,7 +71,7 @@ Prices and the reasoning behind this are in `research/2026-11-hosting-costs.md` 
             one VPS, serving only (12–16 GB RAM, ≥ 100 GB disk, e.g. netcup VPS Lite 3)
             docker compose: gateway (web app, /tiles, /map-assets, /api/*), valhalla, search,
                             motis, transit, traffic, places
-                                      ▲ pulls the results (~40 GB), atomic swaps
+                                      ▲ pulls the results (~30 GB), atomic swaps
             once a month, for ~2 h: a temporary build server (32 GB, billed hourly)
             scripts/data/remote-build.sh: OSM/tiles downloads, search index, routing graph,
                                           MOTIS import
@@ -142,6 +142,14 @@ scripts restart services with `docker compose start`/`restart`, which keep the l
 (`TRANSIT_STREET_GRAPH=1`, see `data-sources/transit.md#import`) MOTIS needs 7 GB: then
 `MOTIS_MEMORY=7g VALHALLA_MEMORY=5.25g` (the limits before the transit service).
 
+**Upgrading a serve host to the transit service** (MOTIS without street graph, ADR 0012):
+`git pull`, then `docker compose … up -d` with the override file (recreates `gateway` with
+the new Caddyfile and `TRANSIT_PLAN_UPSTREAM`, starts `transit`), then swap in a transit
+build from the new `import-transit.sh`. A gateway that isn't recreated keeps sending plans
+to MOTIS, which then finds nothing from coordinates (the swap's health check goes through
+the gateway and catches that). Rolling back to a transit build from before has no
+`gbfs-feeds.json`: plans work, without shared vehicles.
+
 ### Smaller boxes
 
 `infra/compose.12gb.yml` and `infra/compose.8gb.yml`, started the same way. Whole-stack
@@ -155,18 +163,24 @@ benchmark (routing, search and transit load at the same time, page caches cleare
 | Routing, car long-distance | 385 / 965 ms | 358 / 910 ms | 352 / 916 ms | 495 / 1,310 ms |
 | Elevation (`/height`) | 3 / 6 ms | 2 / 4 ms | 2 / 4 ms | 30 / 41 ms |
 | Search, typing round | 43 / 92 ms | 9 / 30 ms | 9 / 31 ms | 9 / 33 ms |
-| Transit plan | 220 / 673 ms | 198 / 471 ms | 209 / 463 ms | 200 / 465 ms |
+| Transit plan | 220 / 673 ms | 198 / 471 ms | 196–209 / 463–598 ms ¹ | 200 / 465 ms |
 | Departures | 6.3 / 11.2 ms | 5.0 / 8.9 ms | 5.8 / 9.6 ms | 5.5 / 8.9 ms |
+
+¹ 463 ms before the review fixes of 2026-11-27, 588–598 ms after (two runs): a 30-minute
+walking tree (the app's second try when nothing is in reach on foot) is no longer kept in
+the cache, so the benchmark's long-walk query computes it every time. Still below 673.
 
 - **16 GB** and **12 GB** measure the same: Valhalla used ~5.3 GB of its limit in both,
   the rest of the 16 GB is headroom (more countries, more traffic).
 - **12 GB** (Valhalla 6 GB, MOTIS 1.5 GB, geocoder 1.25 GB, transit 512 MB, traffic 768 MB,
   places 640 MB, gateway 128 MB; 10.75 GB): as fast or faster everywhere.
-- **8 GB** (Valhalla 3.5 GB, MOTIS 1.5 GB, geocoder 1 GB, transit 448 MB, traffic 704 MB,
-  places 448 MB, gateway 64 MB; 7.6 GB): works, search and transit as on 12 GB, but routing
-  is ~25 % slower at p95 and elevation profiles ~10×, because Valhalla's tiles (6.9 GB) and
-  elevation data (2.3 GB) don't stay cached in 3.5 GB. Not "at least as good"; an option if
-  the money matters more.
+- **8 GB** (measured with Valhalla 3.5 GB, MOTIS 1.5 GB, geocoder 1 GB, transit 448 MB,
+  traffic 704 MB, places 448 MB, gateway 64 MB, on a bigger host): works, search and transit
+  as on 12 GB, but routing is ~25 % slower at p95 and elevation profiles ~10×, because
+  Valhalla's tiles (6.9 GB) and elevation data (2.3 GB) don't stay cached in 3.5 GB. The
+  file now gives Valhalla 3.25 GB and transit 512 MB (7.4 GiB in all: an "8 GB" VPS shows
+  ~7.6–7.8 GiB), so routing will be a little slower still. Not "at least as good"; an
+  option if the money matters more. Not tried on a real 8 GB box.
 
 ## Protecting the free service
 

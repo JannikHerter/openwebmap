@@ -1,5 +1,6 @@
 import { existsSync } from "node:fs";
 import { serve } from "@hono/node-server";
+import { RateLimiter } from "@openwebmap/shared/limits";
 import { config } from "./config.ts";
 import { GbfsPoller, loadFeedList } from "./gbfs/poller.ts";
 import { GbfsStore } from "./gbfs/store.ts";
@@ -39,6 +40,10 @@ const app = createApp({
   ...(store
     ? { rental: new RentalPlanner(store, motis, valhalla), sharingStatus: () => store?.status() }
     : {}),
+  limits: {
+    plans: new RateLimiter(config.limits.planBurst, config.limits.planRate),
+    sharing: new RateLimiter(config.limits.sharingBurst, config.limits.sharingRate),
+  },
   maxPrePostS: config.maxPrePostS,
   maxDirectS: config.maxDirectS,
 });
