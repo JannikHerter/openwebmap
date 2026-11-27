@@ -33,7 +33,7 @@ import {
   STOP_REACHED_M,
   snapAhead,
 } from "./progress.ts";
-import { ANNOUNCE_M, eventsAhead, worthSwitching } from "./traffic.ts";
+import { ANNOUNCE_M, avoidsClosures, eventsAhead, worthSwitching } from "./traffic.ts";
 import { useVoice } from "./voice.ts";
 import { LANDMARK_KINDS, withDistance, withLandmark, withOneLanguage } from "./wording.ts";
 
@@ -553,23 +553,33 @@ export function Navigation() {
           trip.selectedRoute > 0 && fastest ? Math.max(0, route.timeS - fastest.timeS) : 0;
         const remainingShape = route.shape.slice(p.snap.index);
         remainingShape[0] = p.snap.point;
+        // a closure on the way ahead: any way round it, whatever the times say (and without
+        // them: timing the current route goes round the closed road)
+        const closures = allAheadRef.current.filter((a) => a.event.blocking).map((a) => a.event);
         // both with the traffic of now: the planned times of the current route say nothing
         // about a jam that built up on it since
         Promise.all([
           fetchLiveRoute(points, "auto", trip.options, controller.signal),
-          fetchLiveTimeS(remainingShape, route.costing, trip.options, controller.signal),
+          closures.length
+            ? Promise.resolve(undefined)
+            : fetchLiveTimeS(remainingShape, route.costing, trip.options, controller.signal),
         ])
           .then(([candidate, remainingS]) => {
             const now = progressRef.current;
-            if (!now || remainingS === undefined || tripRef.current.routeStatus !== "ready") return;
-            const saving = worthSwitching({
-              remainingS,
-              remainingShape,
-              candidateTimeS: candidate.timeS,
-              candidateShape: candidate.shape,
-              chosenGapS,
-              closedAhead: allAheadRef.current.some((a) => a.event.blocking),
-            });
+            if (!now || tripRef.current.routeStatus !== "ready") return;
+            let saving: number | undefined;
+            if (closures.length)
+              saving = avoidsClosures(closures, candidate.shape)
+                ? Number.POSITIVE_INFINITY
+                : undefined;
+            else if (remainingS !== undefined)
+              saving = worthSwitching({
+                remainingS,
+                remainingShape,
+                candidateTimeS: candidate.timeS,
+                candidateShape: candidate.shape,
+                chosenGapS,
+              });
             if (saving === undefined) return;
             // the way just looked up, as it is: asking again could bring another one
             dispatch({ type: "takeRoute", waypoints: rest, route: candidate });

@@ -162,15 +162,21 @@ export function PlaceInput({
     : undefined;
   // typed text that matches a saved or recent place puts it first
   const query = text.trim().toLocaleLowerCase();
+  // the name of one of the user's lists: all of its places (phones show lists only here)
+  const listMatches = empty
+    ? []
+    : suggestions.filter((p) => listOf(p)?.toLocaleLowerCase() === query);
   const ownMatches = empty
     ? []
-    : suggestions
-        .filter(
-          (p) =>
-            p.name.toLocaleLowerCase().includes(query) ||
-            listOf(p)?.toLocaleLowerCase().includes(query),
-        )
-        .slice(0, 3);
+    : listMatches.length
+      ? listMatches
+      : suggestions
+          .filter(
+            (p) =>
+              p.name.toLocaleLowerCase().includes(query) ||
+              listOf(p)?.toLocaleLowerCase().includes(query),
+          )
+          .slice(0, 3);
   const options: Place[] = dedupe(
     empty
       ? [...(myLocationOption ? [myLocationOption] : []), ...suggestions]

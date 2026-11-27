@@ -189,11 +189,44 @@ describe("plan", () => {
     });
     expect(late?.legs[0]?.steps).toBe(true);
     expect(late?.startTime).toBe("2026-12-02T07:33:00Z");
+    // arriving by 07:40, a direct step-free walk keeps its end and starts earlier
+    const direct = { ...it("escalator"), legs: [walk("escalator")] };
+    const [byTime] = await withoutSteps(valhalla, [direct], undefined, {
+      time: new Date("2026-12-02T07:40:00Z"),
+      arriveBy: true,
+    });
+    expect(byTime?.legs[0]?.endTime).toBe("2026-12-02T07:40:00Z");
+    expect(byTime?.legs[0]?.startTime).toBe("2026-12-02T07:26:00Z");
     const [stuck] = await withoutSteps(
       { ...valhalla, routeAvoiding: async () => ({ timeS: 900, distM: 1000, shape: "stairs" }) },
       [it("stairs")],
     );
     expect(stuck?.legs[0]?.steps).toBe(true);
+  });
+
+  it("doesn't let a walk with steps keep public transport out in a wheelchair", async () => {
+    const O = { lat: 52.65, lon: 13.3 };
+    const ask = async (profile: string, steps: boolean) => {
+      const { motis, valhalla, deps } = setup(O);
+      valhalla.stepsEverywhere = steps;
+      // 340 m (40 m past the stop): walking takes ≤ 5 min, so MOTIS isn't asked on foot
+      const X = offset(O, 0, 340);
+      const res = await plan(
+        deps,
+        new URLSearchParams({
+          fromPlace: `${O.lat},${O.lon}`,
+          toPlace: `${X.lat},${X.lon}`,
+          time: "2026-12-02T07:30:00Z",
+          pedestrianProfile: profile,
+        }),
+      );
+      return { asked: motis.lastPlan !== undefined, res };
+    };
+    expect((await ask("FOOT", false)).asked).toBe(false);
+    const stairs = await ask("WHEELCHAIR", true);
+    expect(stairs.asked).toBe(true);
+    // the walk is still offered, marked
+    expect(stairs.res.direct[0]?.legs[0]?.steps).toBe(true);
   });
 
   it("asks MOTIS nothing when no stop is in reach of a side", async () => {

@@ -59,11 +59,17 @@ export class FakeValhalla extends Valhalla {
     const d = distanceM(from, to);
     return { timeS: d / SPEED[costing], distM: d, shape: "" };
   }
-  /** Walks (polylines) that have steps on them. */
+  /** Walks (polylines) that have steps on them; `stepsEverywhere`: all of them. */
   steps = new Set<string>();
+  stepsEverywhere = false;
   override async stepsOn(polyline: string) {
     this.calls.push("stepsOn");
-    return this.steps.has(polyline) ? [{ lat: 0, lon: 0 }] : [];
+    return this.stepsEverywhere || this.steps.has(polyline) ? [{ lat: 0, lon: 0 }] : [];
+  }
+  /** No way round steps, unless a test says otherwise. */
+  override async routeAvoiding() {
+    this.calls.push("routeAvoiding");
+    return undefined;
   }
   override async matrix(sources: LatLon[], targets: LatLon[], costing: Costing) {
     this.calls.push(`matrix ${costing}`);

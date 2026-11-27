@@ -1,5 +1,6 @@
 import type { TrafficEvent } from "@openwebmap/shared";
 import { type LngLat, snapToLine } from "../lib/geo.ts";
+import { eventOnRoute } from "../traffic/useRouteIncidents.ts";
 
 /**
  * Live traffic while navigating: the next traffic report ahead on the route, and whether a
@@ -105,16 +106,19 @@ export function worthSwitching(opts: {
   candidateTimeS: number;
   candidateShape: LngLat[];
   chosenGapS: number;
-  /**
-   * A closure ahead on the current route: its live time can't say so (the timing goes round
-   * the closed road), so any other way is better. Infinity is returned then.
-   */
-  closedAhead?: boolean;
 }): number | undefined {
-  // the same roads, only with other times: nothing to switch to
-  const other = () => overlapShare(opts.candidateShape, opts.remainingShape) < 0.9;
-  if (opts.closedAhead) return other() ? Number.POSITIVE_INFINITY : undefined;
   const saving = opts.remainingS - opts.candidateTimeS;
   if (saving < minSavingS(opts.remainingS) + opts.chosenGapS) return undefined;
-  return other() ? saving : undefined;
+  // the same roads, only with other times: nothing to switch to
+  if (overlapShare(opts.candidateShape, opts.remainingShape) >= 0.9) return undefined;
+  return saving;
+}
+
+/**
+ * Whether a fresh route gets round the closures ahead on the route being driven: none of them
+ * lies on it (in its direction). Its timing can't tell (it goes round a closed road), and a
+ * short closure on a long trip leaves the way round nearly the same roads.
+ */
+export function avoidsClosures(closures: TrafficEvent[], candidateShape: LngLat[]): boolean {
+  return closures.every((c) => !eventOnRoute(c, candidateShape));
 }

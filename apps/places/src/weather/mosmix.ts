@@ -240,8 +240,10 @@ export class ForecastService {
           done();
           this.failed.delete(id);
         },
-        () => {
+        (err: unknown) => {
           done();
+          // logged here, once for all requests waiting on it, not again while it counts as failed
+          console.warn(`${new Date().toISOString()} ${(err as Error).message}`);
           this.failed.set(id, Date.now());
           // bounded like the cache: a stale entry only means one more try
           if (this.failed.size > MAX_CACHED) this.failed.clear();
@@ -255,10 +257,8 @@ export class ForecastService {
   /** The forecast of the nearest station that has one; undefined far from every station. */
   async at(lon: number, lat: number, now = Date.now()): Promise<ForecastResponse | undefined> {
     for (const s of nearestStations(lon, lat)) {
-      const forecast = await this.station(s.id).catch((err: unknown) => {
-        // logged once when it failed, not on every request in the 15 min after
-        if (err !== RECENT_FAILURE)
-          console.warn(`${new Date().toISOString()} ${(err as Error).message}`);
+      // a failure is logged by `station`, once
+      const forecast = await this.station(s.id).catch(() => {
         return undefined;
       });
       if (!forecast) continue;

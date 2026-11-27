@@ -300,7 +300,10 @@ parameters and answer format, so the app didn't change.
   `edge.use`): one with `steps` or `escalator` is routed again around them
   (`exclude_locations`, up to three rounds) and the trip starts earlier or arrives later by
   the difference; with no way round, the walk stays and is marked `steps: true`, which the
-  app shows as "No step-free way found". Kölner Dom → Köln Hbf: 969 m / 14 min instead of 451 m / 7 min round the
+  app shows as "This walk has steps or an escalator". A longer step-free walk is only used when the
+  trip still starts at or after the time asked for (arrives by it, with "arrive by"; earlier
+  and later pages are not held to it). The walk the whole way is checked before it decides
+  whether public transport is looked for at all: one with steps doesn't count. Kölner Dom → Köln Hbf: 969 m / 14 min instead of 451 m / 7 min round the
   cathedral terrace's stairs. MOTIS gets the parameter too but, without its street graph,
   ignores it (identical answers, checked 2026-11-27): changes between stops are not step-free
   planned. The feeds say little more: `wheelchair_accessible` is 0 (no information) on every

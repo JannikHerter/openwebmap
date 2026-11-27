@@ -422,11 +422,18 @@ export async function plan(
   if (postModes.has("WALK") || postModes.has("RENTAL")) destSides.push(walkSide(walkTo));
   if (rent?.start) startSides.push(rent.start);
   if (rent?.dest) destSides.push(rent.dest);
-  const direct = [...(walkDirect ? [walkDirect] : []), ...(rent?.direct ?? [])].sort(
+  let direct = [...(walkDirect ? [walkDirect] : []), ...(rent?.direct ?? [])].sort(
     (a, b) => a.duration - b.duration,
   );
+  // Only the first page is held to the time asked for: earlier and later pages are meant to
+  // start before or after it
+  const window = firstPage ? { time, arriveBy } : undefined;
+  // In a wheelchair the walk the whole way is checked for steps first: one with steps must not
+  // keep public transport out (it can't be taken), a step-free detour counts with its own time
+  if (wheelchair) direct = await withoutSteps(deps.valhalla, direct, signal, window);
+  const usable = wheelchair ? direct.filter((d) => !d.legs.some((l) => l.steps)) : direct;
   // As MOTIS did with its own direct trips: nothing that takes as long as going directly
-  const fast = fastestDirect(direct, Number.isFinite(factor) && factor > 0 ? factor : 1);
+  const fast = fastestDirect(usable, Number.isFinite(factor) && factor > 0 ? factor : 1);
   const fromOffsets = pruneOffsets(mergeOffsets(startSides), mergeOffsets(destSides), fast.all);
   const toOffsets = pruneOffsets(mergeOffsets(destSides), mergeOffsets(startSides), fast.all);
   const query = new URLSearchParams(params);
@@ -449,11 +456,7 @@ export async function plan(
   const kept = res.itineraries.filter((it) => !slowerThanDirect(it, fast));
   const filled = await Promise.all(kept.map((it) => fillLegs(it, startSides, destSides)));
   if (!wheelchair) return { ...res, direct, itineraries: filled };
-  const [itineraries, directs] = await Promise.all([
-    withoutSteps(deps.valhalla, filled, signal, { time, arriveBy }),
-    withoutSteps(deps.valhalla, direct, signal, { time, arriveBy }),
-  ]);
-  return { ...res, direct: directs, itineraries };
+  return { ...res, direct, itineraries: await withoutSteps(deps.valhalla, filled, signal, window) };
 }
 
 /** At most this many spots are routed around in a walk (Valhalla's limit is 50). */
@@ -482,13 +485,9 @@ export async function withoutSteps(
    */
   window?: { time: Date; arriveBy: boolean },
 ): Promise<MotisItinerary[]> {
-  // MOTIS' times are whole minutes
-  const slackMs = 60_000;
   const fits = (startMs: number, endMs: number) =>
     !window ||
-    (window.arriveBy
-      ? endMs <= window.time.getTime() + slackMs
-      : startMs >= window.time.getTime() - slackMs);
+    (window.arriveBy ? endMs <= window.time.getTime() : startMs >= window.time.getTime());
   const checks = new Map<string, Promise<StepFreeWalk>>();
   const check = (leg: MotisLeg): Promise<StepFreeWalk> => {
     const key = `${leg.from.lat},${leg.from.lon}|${leg.to.lat},${leg.to.lon}|${leg.legGeometry.points}`;
@@ -503,7 +502,10 @@ export async function withoutSteps(
           if (avoided.length > MAX_AVOIDED) break;
           const alt = await valhalla.routeAvoiding(leg.from, leg.to, avoided, signal);
           if (!alt) break;
-          spots = (await valhalla.stepsOn(alt.shape, signal)) ?? [];
+          const found = await valhalla.stepsOn(alt.shape, signal);
+          // a way round that can't be checked isn't known to be step-free
+          if (!found) break;
+          spots = found;
           if (!spots.length)
             return {
               ok: true,
