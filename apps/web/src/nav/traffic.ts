@@ -130,14 +130,33 @@ export function avoidsClosures(
   closures: TrafficEvent[],
   candidateShape: LngLat[],
   currentShape: LngLat[],
+  /**
+   * Whether an uncertain report (an open bridge 12–40 m away, maybe another road's) may make
+   * the switch: not when the driver is on an alternative they chose, which a fresh route
+   * leaves anyway, as if it went round the bridge.
+   */
+  uncertainOk = true,
 ): boolean {
-  return closures.every((c) => {
-    if (c.geometry.type !== "Point") return !eventOnRoute(c, candidateShape);
+  const passes = (c: TrafficEvent) => {
+    if (c.geometry.type !== "Point") return eventOnRoute(c, candidateShape);
     const spot = snapToLine(currentShape, c.geometry.coordinates)?.point;
-    if (!spot) return true;
+    if (!spot) return false;
     const pass = snapToLine(candidateShape, spot);
-    return !pass || pass.distanceM > SAME_SPOT_M;
-  });
+    return !!pass && pass.distanceM <= SAME_SPOT_M;
+  };
+  const certain = closures.filter((c) => !uncertainPoint(c, currentShape));
+  // the closures surely on our road must all be gone round; an uncertain one beside it (the
+  // N7 by the Euvelgunnerbrug) must not stop that
+  if (certain.length) return certain.every((c) => !passes(c));
+  // only uncertain ones: going round one of them is the router saying it was on our road
+  return uncertainOk && closures.some((c) => !passes(c));
+}
+
+/** An open bridge reported 12–40 m from the route: our road's or another road's. */
+function uncertainPoint(c: TrafficEvent, shape: LngLat[]): boolean {
+  if (c.geometry.type !== "Point") return false;
+  const snap = snapToLine(shape, c.geometry.coordinates);
+  return !snap || snap.distanceM > POINT_SHOWN_M;
 }
 
 /**
@@ -151,7 +170,8 @@ export function closuresAhead(ahead: EventAhead[]): TrafficEvent[] {
 /**
  * An open bridge is on our road within a few metres; one 15–40 m away may be another road's
  * (the N7 by the Euvelgunnerbrug): it isn't shown or announced as ahead. If it is our road's
- * other carriageway, the check for a way round finds that and says so when it switches.
+ * other carriageway (Leimuiden, 15 m), the check for a way round finds that and says so when
+ * it switches; with no way round it goes unannounced (open bridges close for minutes).
  */
 const POINT_SHOWN_M = 12;
 

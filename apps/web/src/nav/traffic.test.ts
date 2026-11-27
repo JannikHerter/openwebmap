@@ -91,6 +91,20 @@ describe("avoidsClosures", () => {
     expect(avoidsClosures([bridge], around, road)).toBe(true);
     // another road's bridge: the router keeps our road, nothing to switch to
     expect(avoidsClosures([bridge], road, road)).toBe(false);
+    // on an alternative the driver chose, an uncertain bridge doesn't make the switch
+    expect(avoidsClosures([bridge], around, road, false)).toBe(false);
+  });
+
+  it("doesn't let a bridge beside the road stop the way round a real closure", () => {
+    // a closure on our road at point 101, and another road's bridge 15 m beside point 150
+    // that the way round passes by too
+    const beside = {
+      ...event("n7", 0, 0),
+      blocking: true,
+      geometry: { type: "Point" as const, coordinates: [7.05, 50.90013] as LngLat },
+    };
+    expect(avoidsClosures([closure, beside], around, road)).toBe(true);
+    expect(avoidsClosures([closure, beside], road, road)).toBe(false);
   });
 });
 

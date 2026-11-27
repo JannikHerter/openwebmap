@@ -575,9 +575,14 @@ export function Navigation() {
         ])
           .then(([candidate, remainingS]) => {
             const now = progressRef.current;
+            // navigation ended (or the route changed) while asking: nothing to switch
+            if (controller.signal.aborted) return;
             if (!now || tripRef.current.routeStatus !== "ready") return;
             let saving: number | undefined;
-            if (closures.length && avoidsClosures(closures, candidate.shape, remainingShape))
+            if (
+              closures.length &&
+              avoidsClosures(closures, candidate.shape, remainingShape, chosenGapS === 0)
+            )
               saving = Number.POSITIVE_INFINITY;
             // no way round (or the bridge is beside our road): faster by the times, if at all
             else if (remainingS !== undefined)
