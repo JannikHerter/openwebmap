@@ -581,7 +581,7 @@ export function Navigation() {
             let saving: number | undefined;
             if (
               closures.length &&
-              avoidsClosures(closures, candidate.shape, remainingShape, chosenGapS === 0)
+              avoidsClosures(closures, candidate.shape, remainingShape, trip.selectedRoute === 0)
             )
               saving = Number.POSITIVE_INFINITY;
             // no way round (or the bridge is beside our road): faster by the times, if at all
