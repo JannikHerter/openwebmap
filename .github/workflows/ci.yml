@@ -25,3 +25,28 @@ jobs:
       - run: pnpm --filter @openwebmap/web build
       # built app served through the real gateway config (Docker is available on ubuntu runners)
       - run: scripts/ci/smoke-gateway.sh
+
+  # The geocoder's Rust unit tests (locally: pnpm --filter @openwebmap/geocoder test:rust).
+  geocoder:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            apps/geocoder/target
+          key: geocoder-${{ runner.os }}-${{ hashFiles('apps/geocoder/Cargo.lock') }}
+      - run: cargo test --release --locked
+        working-directory: apps/geocoder
+
+  # The service images still build: a workspace package missing from a Dockerfile shows up
+  # here instead of on the serve host.
+  images:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: >
+          docker compose -f infra/docker-compose.yml --profile traffic --profile apps
+          build traffic places transit geocoder

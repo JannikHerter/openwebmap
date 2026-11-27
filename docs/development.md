@@ -101,7 +101,9 @@ The geocoder (`apps/geocoder`, Rust) is built and run in Docker only; no local R
 scripts/data/import-geocoder.sh                       # index → data/geocoder/index, restarts the container
 docker compose -f infra/docker-compose.yml up -d --build geocoder   # :2322 on the host
 curl 'localhost:2322/api?q=Köln Hbf&lang=de&debug=1'  # debug=1: score parts per result
-pnpm --filter @openwebmap/geocoder test:rust          # unit tests (cargo test in rust:1-slim)
+pnpm --filter @openwebmap/geocoder test:rust          # unit tests (cargo test in rust:1-slim; the
+                                                      # build is kept in two Docker volumes: 38 s
+                                                      # the first time, 12 s after a change)
 ```
 
 Changing the ranking: rerun the evaluation and compare with Photon per category (start

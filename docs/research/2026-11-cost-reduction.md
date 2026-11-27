@@ -98,6 +98,41 @@ That frees ~5 GB. Whole stack, same benchmark as above (`run-ab.sh C`, p50 / p95
   (€14) stays the safe choice with headroom.
 - For the world map this removes osr's planet graph (~60–80 GB disk, tens of GB of cache).
 
+## Step 3: CPU per viewer and delivery (2026-11-27)
+
+RAM for the four countries is settled above; a look at what the stack costs per user found
+these (measured on the local stack, warm):
+
+| | Before | After |
+|---|---|---|
+| Traffic flow shapes, one view over the Randstad (`/v1/flow/shapes`) | 90–120 ms of the service's one thread per request, 55–70 ms for a 304 | under 1 ms from the second request for a view until a poll changes it |
+| Traffic flow speeds, same view, every 60 s per viewer | 18 ms, 10 ms for a 304 | under 1 ms likewise |
+| Web app text files (3.2 MB) | 825 kB gzipped by the gateway per request | 690 kB, Brotli copies written by the build |
+| TLS without a CDN | not set up (HTTP/1.1 on :8080) | `infra/compose.tls.yml`: Caddy's own certificate, HTTP/2 and HTTP/3 |
+| Geocoder unit tests (`test:rust`) | 38 s every run | 38 s once, 12 s after a change, 0.4 s unchanged |
+
+- The flow answers are kept per view (`apps/traffic/src/response-cache.ts`); the web app
+  already asked for views on a grid. NDW's set of measured roads changes a little with
+  most polls, so the shapes of a view are built about once a minute while someone looks at
+  it, not once per viewer and request.
+- Brotli copies need Caddy 2.11: 2.10 answers a precompressed file with 206, which the
+  service worker's cache refuses.
+
+**Looked at and left: the second route search for cars.** "X min slower due to traffic"
+asks Valhalla for the same trip without live speeds: over 40 random city pairs that added
+78 % to the routing time (4.2 s on top of 5.3 s). Cheaper ways don't hold up:
+
+- Re-timing the live route's own shape without live speeds (`trace_route`,
+  `shape_match: edge_walk`) takes 7–18 ms, but matched only 13 of the 40 shapes, and the
+  fallback (`walk_or_snap`) is limited to 200 km.
+- It would also change the number: where a closure makes the route take another road, the
+  delay is against the road one would have taken, not the same road without traffic
+  (one pair: 18 min against 3 min).
+- `directions_type: none` for the comparison saves 2 % of its time (42 % of its bytes).
+
+Still open from this look: e2e tests and the geocoder eval in CI need a small fixture
+region (roadmap); the images are built on the serve host instead of in CI.
+
 Below: the analysis that led here (before implementation).
 
 ## Where the memory goes (measured)
