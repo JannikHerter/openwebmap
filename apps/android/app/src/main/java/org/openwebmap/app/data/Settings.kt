@@ -1,0 +1,105 @@
+package org.openwebmap.app.data
+
+import android.content.Context
+import android.content.SharedPreferences
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
+import org.openwebmap.app.BuildConfig
+import org.openwebmap.app.core.model.RouteOptions
+import org.openwebmap.app.core.model.TravelMode
+
+enum class ThemeChoice { SYSTEM, LIGHT, DARK }
+
+enum class BaseLayer { MAP, SATELLITE }
+
+data class Prefs(
+    /** The OpenWebMap server (gateway) without a trailing slash; empty: none set yet. */
+    val serverUrl: String,
+    val theme: ThemeChoice = ThemeChoice.SYSTEM,
+    val baseLayer: BaseLayer = BaseLayer.MAP,
+    val showTraffic: Boolean = true,
+    val voiceMuted: Boolean = false,
+    val mode: TravelMode = TravelMode.CAR,
+    val routeOptions: RouteOptions = RouteOptions(),
+    /** Drive the route at a desk: navigation with a simulated position instead of GPS. */
+    val simulate: Boolean = false,
+    /** Last map view, to open where the user left off: lon, lat, zoom. */
+    val camera: Triple<Double, Double, Double>? = null,
+)
+
+/**
+ * A server address as the app uses it: scheme and host (and an optional port and path prefix),
+ * no trailing slash. Null if it can't be one. Plain http only to this device or a private
+ * network (a home server); anything else must be https.
+ */
+fun normalizeServerUrl(input: String): String? {
+    var text = input.trim().trimEnd('/')
+    if (text.isEmpty()) return null
+    if (!text.contains("://")) text = "https://$text"
+    val uri = runCatching { java.net.URI(text) }.getOrNull() ?: return null
+    val scheme = uri.scheme?.lowercase() ?: return null
+    val host = uri.host?.lowercase() ?: return null
+    if (scheme != "https" && scheme != "http") return null
+    if (uri.userInfo != null || uri.query != null || uri.fragment != null) return null
+    if (scheme == "http" && !isLocalHost(host)) return null
+    val port = if (uri.port >= 0) ":${uri.port}" else ""
+    return "$scheme://$host$port${uri.path.orEmpty().trimEnd('/')}"
+}
+
+private fun isLocalHost(host: String): Boolean {
+    if (host == "localhost" || host.endsWith(".local") || host.endsWith(".lan")) return true
+    val p = host.split('.').map { it.toIntOrNull() ?: return false }
+    if (p.size != 4 || p.any { it !in 0..255 }) return false
+    return p[0] == 10 || p[0] == 127 || (p[0] == 192 && p[1] == 168) || (p[0] == 172 && p[1] in 16..31)
+}
+
+/** The user's choices, on this device only (ADR 0004: no accounts). */
+class Settings(context: Context) {
+    private val store: SharedPreferences = context.getSharedPreferences("settings", Context.MODE_PRIVATE)
+    private val _prefs = MutableStateFlow(read())
+    val prefs: StateFlow<Prefs> = _prefs.asStateFlow()
+
+    val serverUrl: String get() = _prefs.value.serverUrl
+
+    private fun read(): Prefs {
+        val options = store.getString("routeOptions", null)
+            ?.let { runCatching { Json.decodeFromString<RouteOptions>(it) }.getOrNull() }
+        val camera = store.getString("camera", null)?.split(',')?.mapNotNull { it.toDoubleOrNull() }
+            ?.takeIf { it.size == 3 }?.let { Triple(it[0], it[1], it[2]) }
+        return Prefs(
+            serverUrl = store.getString("serverUrl", null)?.let(::normalizeServerUrl)
+                ?: BuildConfig.DEFAULT_SERVER_URL.trimEnd('/'),
+            theme = enumOr(store.getString("theme", null), ThemeChoice.SYSTEM),
+            baseLayer = enumOr(store.getString("baseLayer", null), BaseLayer.MAP),
+            showTraffic = store.getBoolean("showTraffic", true),
+            voiceMuted = store.getBoolean("voiceMuted", false),
+            mode = enumOr(store.getString("mode", null), TravelMode.CAR),
+            routeOptions = options ?: RouteOptions(),
+            simulate = store.getBoolean("simulate", false),
+            camera = camera,
+        )
+    }
+
+    private inline fun <reified T : Enum<T>> enumOr(name: String?, fallback: T): T =
+        enumValues<T>().firstOrNull { it.name == name } ?: fallback
+
+    fun update(change: (Prefs) -> Prefs) {
+        _prefs.update(change)
+        val p = _prefs.value
+        store.edit()
+            .putString("serverUrl", p.serverUrl)
+            .putString("theme", p.theme.name)
+            .putString("baseLayer", p.baseLayer.name)
+            .putBoolean("showTraffic", p.showTraffic)
+            .putBoolean("voiceMuted", p.voiceMuted)
+            .putString("mode", p.mode.name)
+            .putString("routeOptions", Json.encodeToString(p.routeOptions))
+            .putBoolean("simulate", p.simulate)
+            .putString("camera", p.camera?.let { "${it.first},${it.second},${it.third}" })
+            .apply()
+    }
+}

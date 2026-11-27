@@ -3,7 +3,14 @@
   "vcs": { "enabled": true, "clientKind": "git", "useIgnoreFile": true },
   "files": {
     "ignoreUnknown": true,
-    "includes": ["**", "!**/LICENSE", "!**/*.md", "!**/*.svg", "!**/imagery-coverage.json"]
+    "includes": [
+      "**",
+      "!**/LICENSE",
+      "!**/*.md",
+      "!**/*.svg",
+      "!**/imagery-coverage.json",
+      "!apps/android/app/src/main/assets"
+    ]
   },
   "formatter": { "enabled": true, "indentStyle": "space", "indentWidth": 2, "lineWidth": 100 },
   "linter": {

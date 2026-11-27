@@ -1,0 +1,638 @@
+package org.openwebmap.app.ui
+
+import android.app.Application
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
+import org.openwebmap.app.OwmApp
+import org.openwebmap.app.core.api.ApiException
+import org.openwebmap.app.core.api.FlowSegment
+import org.openwebmap.app.core.api.FlowShapes
+import org.openwebmap.app.core.api.RoutingException
+import org.openwebmap.app.core.api.snapToGrid
+import org.openwebmap.app.core.geo.BBox
+import org.openwebmap.app.core.geo.LngLat
+import org.openwebmap.app.core.geo.bboxOf
+import org.openwebmap.app.core.model.Category
+import org.openwebmap.app.core.model.Fix
+import org.openwebmap.app.core.model.Place
+import org.openwebmap.app.core.model.PlaceLabel
+import org.openwebmap.app.core.model.Route
+import org.openwebmap.app.core.model.RouteOptions
+import org.openwebmap.app.core.model.TrafficEvent
+import org.openwebmap.app.core.model.TravelMode
+import org.openwebmap.app.core.model.withLabel
+import org.openwebmap.app.core.model.withRecent
+import org.openwebmap.app.core.model.withSaved
+import org.openwebmap.app.core.model.withoutSaved
+import org.openwebmap.app.core.nav.Simulation
+import org.openwebmap.app.core.text.Incoming
+import org.openwebmap.app.core.text.parseCoordinates
+import org.openwebmap.app.data.BaseLayer
+import org.openwebmap.app.data.ThemeChoice
+import org.openwebmap.app.data.normalizeServerUrl
+import java.util.Locale
+import kotlin.math.max
+import kotlin.math.pow
+
+/** What the panel (bottom sheet on phones, side panel on wide screens) shows. */
+enum class Panel { HOME, SEARCH, PLACE, CATEGORY, DIRECTIONS, STEPS, EVENT, SAVED, SETTINGS }
+
+/** What a search result is used for. */
+enum class SearchTarget { EXPLORE, FROM, TO }
+
+enum class Load { IDLE, LOADING, DONE, ERROR }
+
+enum class RouteLoad { IDLE, LOADING, READY, NO_ROUTE, TOO_FAR, ERROR, NO_LOCATION }
+
+data class UiState(
+    /** The panels opened on top of each other; the last is shown, "back" drops it. */
+    val stack: List<Panel> = listOf(Panel.HOME),
+    val query: String = "",
+    val results: List<Place> = emptyList(),
+    val searchLoad: Load = Load.IDLE,
+    val searchTarget: SearchTarget = SearchTarget.EXPLORE,
+    /** The place of the place card. */
+    val place: Place? = null,
+    val category: Category? = null,
+    val categoryPlaces: List<Place> = emptyList(),
+    val categoryLoad: Load = Load.IDLE,
+    /** Start of the trip; null = the device's position. */
+    val from: Place? = null,
+    val to: Place? = null,
+    val routes: List<Route> = emptyList(),
+    val selectedRoute: Int = 0,
+    val routeLoad: RouteLoad = RouteLoad.IDLE,
+    /** Traffic reports on the selected route (cars). */
+    val incidents: List<TrafficEvent> = emptyList(),
+    val event: TrafficEvent? = null,
+    val eventLoad: Load = Load.IDLE,
+    /** The map keeps the device's position in the middle. */
+    val following: Boolean = false,
+    /** While navigating: the camera follows the trip (false after the user moved the map). */
+    val navFollowing: Boolean = true,
+    /** The sheet is folded down to its title, to see more map (phones). */
+    val collapsed: Boolean = false,
+) {
+    val panel: Panel get() = stack.last()
+    val route: Route? get() = routes.getOrNull(selectedRoute)
+}
+
+sealed interface CameraCommand {
+    data class FlyTo(val at: LngLat, val zoom: Double?) : CameraCommand
+    data class Fit(val box: BBox) : CameraCommand
+    data object ResetNorth : CameraCommand
+    data class ZoomBy(val delta: Double) : CameraCommand
+}
+
+/** One-off things to tell the user (a snackbar). */
+enum class Notice { NO_LOCATION, LOCATION_OFF, SERVER_SAVED, SERVER_INVALID }
+
+class AppViewModel(app: Application) : AndroidViewModel(app) {
+    private val c = (app as OwmApp).container
+
+    val prefs = c.settings.prefs
+    val places = c.places.places
+    val nav = c.navigation.state
+
+    /** The device's position; collected only while the screen shows (no GPS in the background). */
+    val fixes: SharedFlow<Fix> = c.location.fixes
+    val strings get() = c.strings
+
+    private val _ui = MutableStateFlow(UiState())
+    val ui: StateFlow<UiState> = _ui.asStateFlow()
+
+    private val _camera = MutableSharedFlow<CameraCommand>(extraBufferCapacity = 8)
+    val camera: SharedFlow<CameraCommand> = _camera.asSharedFlow()
+
+    private val _notices = MutableSharedFlow<Notice>(extraBufferCapacity = 4)
+    val notices: SharedFlow<Notice> = _notices.asSharedFlow()
+
+    private val _flow = MutableStateFlow<List<FlowSegment>>(emptyList())
+    val flow: StateFlow<List<FlowSegment>> = _flow.asStateFlow()
+    private val _events = MutableStateFlow<List<TrafficEvent>>(emptyList())
+    val events: StateFlow<List<TrafficEvent>> = _events.asStateFlow()
+
+    /** Where the map looks, for location-biased search (set by the map as it moves). */
+    private var viewCenter: LngLat? = null
+    private var viewZoom = 6.0
+    private var viewBounds: BBox? = null
+
+    private var searchJob: Job? = null
+    private var placeJob: Job? = null
+    private var routeJob: Job? = null
+    private var incidentsJob: Job? = null
+    private var categoryJob: Job? = null
+    private var eventJob: Job? = null
+    private var trafficJob: Job? = null
+    private var shapes: Pair<String, FlowShapes>? = null
+    private var trafficLoadedAt = 0L
+    private var trafficKey: String? = null
+
+    init {
+        // every minute: the newest speeds and reports for the view (the web app's REFRESH_MS)
+        viewModelScope.launch {
+            while (true) {
+                delay(60_000)
+                refreshTraffic(force = true)
+            }
+        }
+    }
+
+    val hasLocationPermission: Boolean get() = c.location.hasPermission
+
+    fun currentFix(): Fix? = c.location.fixes.replayCache.lastOrNull() ?: c.location.lastKnown()
+
+    private fun push(panel: Panel) = _ui.update {
+        it.copy(stack = it.stack.filterNot { p -> p == panel } + panel, collapsed = false)
+    }
+
+    /** Leaves the current panel; false if there is nothing to go back to (the system takes it). */
+    fun back(): Boolean {
+        val s = _ui.value
+        if (s.stack.size <= 1) return false
+        val left = s.panel
+        _ui.update {
+            var next = it.copy(stack = it.stack.dropLast(1), collapsed = false)
+            next = when (left) {
+                Panel.PLACE -> next.copy(place = null)
+                Panel.DIRECTIONS -> next.copy(routes = emptyList(), routeLoad = RouteLoad.IDLE, incidents = emptyList(), to = null, from = null)
+                Panel.CATEGORY -> next.copy(category = null, categoryPlaces = emptyList())
+                Panel.EVENT -> next.copy(event = null)
+                Panel.SEARCH -> next.copy(query = "", results = emptyList(), searchLoad = Load.IDLE)
+                else -> next
+            }
+            next
+        }
+        if (left == Panel.DIRECTIONS) {
+            routeJob?.cancel()
+            incidentsJob?.cancel()
+        }
+        return true
+    }
+
+    fun home() {
+        routeJob?.cancel()
+        incidentsJob?.cancel()
+        _ui.update { UiState(following = it.following) }
+    }
+
+    fun setCollapsed(collapsed: Boolean) = _ui.update { it.copy(collapsed = collapsed) }
+
+    // ---- map view -------------------------------------------------------------------------
+
+    fun onViewChanged(center: LngLat, zoom: Double, bounds: BBox) {
+        viewCenter = center
+        viewZoom = zoom
+        viewBounds = bounds
+        c.settings.update { it.copy(camera = Triple(center.lon, center.lat, zoom)) }
+        refreshTraffic(force = false)
+    }
+
+    /** The user moved the map by hand: stop keeping the position in the middle. */
+    fun onMapMovedByUser() = _ui.update {
+        if (nav.value != null) it.copy(navFollowing = false) else it.copy(following = false)
+    }
+
+    fun recenter() = _ui.update { it.copy(navFollowing = true) }
+
+    /** "Show my location": centre on it and keep following until the map is moved. */
+    fun locate() {
+        if (!c.location.hasPermission) return
+        if (!c.location.isEnabled) {
+            _notices.tryEmit(Notice.LOCATION_OFF)
+            return
+        }
+        _ui.update { it.copy(following = true) }
+        val fix = currentFix()
+        if (fix != null) {
+            _camera.tryEmit(CameraCommand.FlyTo(fix.lngLat, max(viewZoom, 15.0)))
+        } else {
+            viewModelScope.launch {
+                val first = withTimeoutOrNull(10_000) { fixes.first() }
+                if (first == null) {
+                    _notices.tryEmit(Notice.NO_LOCATION)
+                    _ui.update { it.copy(following = false) }
+                } else if (_ui.value.following) {
+                    _camera.tryEmit(CameraCommand.FlyTo(first.lngLat, max(viewZoom, 15.0)))
+                }
+            }
+        }
+    }
+
+    fun onPermissionChanged() {
+        c.navigation.onPermissionChanged()
+    }
+
+    fun resetNorth() {
+        _camera.tryEmit(CameraCommand.ResetNorth)
+    }
+
+    fun zoomBy(delta: Double) {
+        _camera.tryEmit(CameraCommand.ZoomBy(delta))
+    }
+
+    // ---- live traffic on the map --------------------------------------------------------------
+
+    private fun refreshTraffic(force: Boolean) {
+        val bounds = viewBounds ?: return
+        if (!prefs.value.showTraffic) return
+        // reports from zoom 9, as in the web app; flow from zoom 7 (motorways of a region)
+        val zoom = viewZoom
+        if (zoom < 7) {
+            trafficKey = null
+            _flow.value = emptyList()
+            _events.value = emptyList()
+            return
+        }
+        val grid = snapToGrid(bounds, zoom)
+        val key = "$grid|${zoom.toInt()}"
+        val now = System.currentTimeMillis()
+        if (!force && key == trafficKey && now - trafficLoadedAt < 60_000) return
+        if (trafficJob?.isActive == true && key == trafficKey) return
+        trafficKey = key
+        trafficJob?.cancel()
+        trafficJob = viewModelScope.launch {
+            // a moving map asks once it rests
+            if (!force) delay(300)
+            try {
+                _events.value = if (zoom >= 9) c.traffic.events(grid, zoom) else emptyList()
+            } catch (_: ApiException) {
+                // keep what is shown: a failed refresh is not "no traffic"
+            }
+            try {
+                var known = shapes?.takeIf { it.first == key }?.second
+                if (known == null) known = c.traffic.flowShapes(grid, zoom).also { shapes = key to it }
+                var joined = c.traffic.flow(grid, zoom, known)
+                if (joined == null) {
+                    // the service restarted or got new measuring sites: fresh shapes, once
+                    known = c.traffic.flowShapes(grid, zoom).also { shapes = key to it }
+                    joined = c.traffic.flow(grid, zoom, known)
+                }
+                if (joined != null) _flow.value = joined
+            } catch (_: ApiException) {
+            }
+            trafficLoadedAt = System.currentTimeMillis()
+        }
+    }
+
+    fun setShowTraffic(show: Boolean) {
+        c.settings.update { it.copy(showTraffic = show) }
+        if (show) refreshTraffic(force = true) else {
+            trafficJob?.cancel()
+            trafficKey = null
+            _flow.value = emptyList()
+            _events.value = emptyList()
+        }
+    }
+
+    fun openEvent(id: String) {
+        val brief = _events.value.firstOrNull { it.id == id } ?: return
+        _ui.update { it.copy(event = brief, eventLoad = Load.LOADING) }
+        push(Panel.EVENT)
+        eventJob?.cancel()
+        eventJob = viewModelScope.launch {
+            try {
+                val full = c.traffic.event(id)
+                _ui.update { if (it.event?.id == id) it.copy(event = full, eventLoad = Load.DONE) else it }
+            } catch (_: ApiException) {
+                // ended meanwhile, or no connection
+                _ui.update { if (it.event?.id == id) it.copy(eventLoad = Load.ERROR) else it }
+            }
+        }
+    }
+
+    // ---- search -------------------------------------------------------------------------------
+
+    fun openSearch(target: SearchTarget = SearchTarget.EXPLORE) {
+        _ui.update { it.copy(searchTarget = target, query = "", results = emptyList(), searchLoad = Load.IDLE) }
+        push(Panel.SEARCH)
+    }
+
+    fun onQueryChange(text: String) {
+        val query = text.take(200)
+        _ui.update { it.copy(query = query) }
+        searchJob?.cancel()
+        if (query.isBlank()) {
+            _ui.update { it.copy(results = emptyList(), searchLoad = Load.IDLE) }
+            return
+        }
+        parseCoordinates(query)?.let { at ->
+            _ui.update { it.copy(results = listOf(pin(at)), searchLoad = Load.DONE) }
+            return
+        }
+        searchJob = viewModelScope.launch {
+            // typing: one request per pause, not per key
+            delay(250)
+            _ui.update { it.copy(searchLoad = Load.LOADING) }
+            try {
+                val found = c.geocoder.searchPlaces(query, viewCenter, viewZoom)
+                _ui.update { it.copy(results = found, searchLoad = Load.DONE) }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                _ui.update { it.copy(searchLoad = Load.ERROR) }
+            }
+        }
+    }
+
+    private fun pin(at: LngLat, name: String? = null) = Place(
+        id = "pin:%.6f,%.6f".format(Locale.ROOT, at.lon, at.lat),
+        name = name ?: "%.5f, %.5f".format(Locale.ROOT, at.lat, at.lon),
+        lngLat = at,
+        isPin = true,
+    )
+
+    /** A search result (or saved or recent place) was chosen. */
+    fun choose(place: Place) {
+        val target = _ui.value.searchTarget.takeIf { _ui.value.panel == Panel.SEARCH } ?: SearchTarget.EXPLORE
+        if (!place.isPin) c.places.update { it.copy(recent = withRecent(it.recent, place)) }
+        when (target) {
+            SearchTarget.EXPLORE -> showPlace(place, replaceSearch = true)
+            SearchTarget.FROM -> {
+                back()
+                _ui.update { it.copy(from = place) }
+                loadRoutes()
+            }
+            SearchTarget.TO -> {
+                back()
+                _ui.update { it.copy(to = place) }
+                loadRoutes()
+            }
+        }
+    }
+
+    /** Opens the place card and moves the map there. */
+    fun showPlace(place: Place, replaceSearch: Boolean = false, moveMap: Boolean = true) {
+        _ui.update {
+            val stack = it.stack.filterNot { p -> p == Panel.PLACE || (replaceSearch && p == Panel.SEARCH) }
+            it.copy(stack = stack + Panel.PLACE, place = place, collapsed = false, following = false, query = if (replaceSearch) "" else it.query)
+        }
+        if (moveMap) {
+            val box = place.bounds
+            _camera.tryEmit(if (box != null) CameraCommand.Fit(box) else CameraCommand.FlyTo(place.lngLat, max(viewZoom, 15.0)))
+        }
+        placeJob?.cancel()
+        // a POI tapped on the map or a pin: fill in what the search index knows about it
+        if (place.isPin && place.address == null) {
+            placeJob = viewModelScope.launch {
+                val found = try {
+                    c.geocoder.reverse(place.lngLat)
+                } catch (_: ApiException) {
+                    null
+                } ?: return@launch
+                _ui.update {
+                    if (it.place?.id != place.id) it
+                    else it.copy(place = place.copy(address = listOfNotNull(found.name.takeIf { n -> n != "?" }, found.address).joinToString(", ")))
+                }
+            }
+        }
+    }
+
+    fun onMapLongPress(at: LngLat) {
+        if (nav.value != null) return
+        showPlace(pin(at), moveMap = false)
+    }
+
+    /** A named place of the basemap was tapped: its entry in the search index, if it has one. */
+    fun onPoiTapped(name: String, at: LngLat) {
+        if (nav.value != null) return
+        val shown = Place(id = "poi:%.6f,%.6f".format(Locale.ROOT, at.lon, at.lat), name = name, lngLat = at)
+        showPlace(shown, moveMap = false)
+        placeJob?.cancel()
+        placeJob = viewModelScope.launch {
+            val near = try {
+                c.geocoder.searchPlaces(name, at, 17.0, 5)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                return@launch
+            }
+            val match = near.firstOrNull { org.openwebmap.app.core.geo.distanceM(it.lngLat, at) < 150 } ?: return@launch
+            _ui.update { if (it.place?.id == shown.id) it.copy(place = match) else it }
+        }
+    }
+
+    fun openCategory(category: Category) {
+        val center = viewCenter ?: return
+        _ui.update { it.copy(category = category, categoryPlaces = emptyList(), categoryLoad = Load.LOADING) }
+        push(Panel.CATEGORY)
+        categoryJob?.cancel()
+        categoryJob = viewModelScope.launch {
+            try {
+                // about the view, at least a walk and at most the geocoder's 25 km
+                val radiusKm = (20_000 / 2.0.pow(viewZoom)).coerceIn(1.0, 25.0)
+                val found = c.geocoder.nearby(center, category.osmTags, radiusKm)
+                _ui.update { it.copy(categoryPlaces = found, categoryLoad = Load.DONE) }
+                if (found.isNotEmpty()) _camera.tryEmit(CameraCommand.Fit(bboxOf(found.take(12).map { it.lngLat } + center)))
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                _ui.update { it.copy(categoryLoad = Load.ERROR) }
+            }
+        }
+    }
+
+    // ---- saved places -------------------------------------------------------------------------
+
+    fun toggleSaved(place: Place) = c.places.update { p ->
+        if (p.saved.any { it.place.id == place.id }) p.copy(saved = withoutSaved(p.saved, place.id))
+        else p.copy(saved = withSaved(p.saved, place))
+    }
+
+    fun toggleLabel(place: Place, label: PlaceLabel) = c.places.update { it.copy(saved = withLabel(it.saved, place, label)) }
+
+    fun clearRecent() = c.places.update { it.copy(recent = emptyList()) }
+
+    fun openSaved() = push(Panel.SAVED)
+    fun openSettings() = push(Panel.SETTINGS)
+
+    // ---- directions ---------------------------------------------------------------------------
+
+    /** Directions from the device's position to a place. */
+    fun directionsTo(place: Place) {
+        _ui.update { it.copy(from = null, to = place, routes = emptyList(), selectedRoute = 0, incidents = emptyList()) }
+        push(Panel.DIRECTIONS)
+        loadRoutes()
+    }
+
+    /** "Your location" chosen as the start in the search list. */
+    fun useMyLocationAsStart() {
+        back()
+        _ui.update { it.copy(from = null) }
+        loadRoutes()
+    }
+
+    fun swap() {
+        val s = _ui.value
+        val to = s.to ?: return
+        // "my location" as the destination needs a place: where the device is now
+        val here = currentFix()?.let { Place(id = "my-location", name = c.strings.myLocation, lngLat = it.lngLat, isMyLocation = true) }
+        _ui.update { it.copy(from = to, to = s.from ?: here) }
+        loadRoutes()
+    }
+
+    fun setMode(mode: TravelMode) {
+        c.settings.update { it.copy(mode = mode) }
+        loadRoutes()
+    }
+
+    fun setOptions(options: RouteOptions) {
+        c.settings.update { it.copy(routeOptions = options) }
+        loadRoutes()
+    }
+
+    fun selectRoute(index: Int) {
+        if (index !in _ui.value.routes.indices) return
+        _ui.update { it.copy(selectedRoute = index, incidents = emptyList()) }
+        loadIncidents()
+    }
+
+    fun showSteps() = push(Panel.STEPS)
+
+    fun loadRoutes() {
+        val s = _ui.value
+        val to = s.to ?: return
+        routeJob?.cancel()
+        incidentsJob?.cancel()
+        _ui.update { it.copy(routes = emptyList(), selectedRoute = 0, routeLoad = RouteLoad.LOADING, incidents = emptyList()) }
+        val mode = prefs.value.mode
+        val options = prefs.value.routeOptions
+        routeJob = viewModelScope.launch {
+            val start = s.from?.lngLat ?: run {
+                if (!c.location.hasPermission) null
+                else currentFix()?.lngLat ?: withTimeoutOrNull(10_000) { fixes.first() }?.lngLat
+            }
+            if (start == null) {
+                _ui.update { it.copy(routeLoad = RouteLoad.NO_LOCATION) }
+                return@launch
+            }
+            try {
+                val routes = c.router.routes(listOf(start, to.lngLat), mode, options)
+                _ui.update { it.copy(routes = routes, selectedRoute = 0, routeLoad = RouteLoad.READY) }
+                routes.firstOrNull()?.let { _camera.tryEmit(CameraCommand.Fit(bboxOf(it.shape))) }
+                loadIncidents()
+            } catch (e: RoutingException) {
+                _ui.update {
+                    it.copy(
+                        routeLoad = when {
+                            e.tooFar -> RouteLoad.TOO_FAR
+                            e.noRoute -> RouteLoad.NO_ROUTE
+                            else -> RouteLoad.ERROR
+                        },
+                    )
+                }
+            }
+        }
+    }
+
+    private fun loadIncidents() {
+        incidentsJob?.cancel()
+        val route = _ui.value.route ?: return
+        if (!route.mode.motorised) return
+        incidentsJob = viewModelScope.launch {
+            try {
+                val found = c.traffic.eventsOnRoute(route.shape)
+                _ui.update { if (it.route === route) it.copy(incidents = found) else it }
+            } catch (_: ApiException) {
+                // no list rather than a wrong "none"
+            }
+        }
+    }
+
+    // ---- navigation ---------------------------------------------------------------------------
+
+    /** Starts turn-by-turn navigation on the selected route. */
+    fun startNavigation(simulate: Boolean = prefs.value.simulate) {
+        val s = _ui.value
+        val route = s.route ?: return
+        val to = s.to ?: return
+        val start = s.from ?: Place(id = "my-location", name = c.strings.myLocation, lngLat = route.shape.first(), isMyLocation = true)
+        c.places.update { it.copy(recent = withRecent(it.recent, to)) }
+        c.navigation.start(
+            route = route,
+            waypoints = listOf(start, to),
+            options = prefs.value.routeOptions,
+            // an alternative chosen on purpose is only left for a route that beats the fastest
+            fastestTimeS = s.routes.firstOrNull()?.timeS?.takeIf { s.selectedRoute > 0 },
+            simulation = if (simulate) Simulation() else null,
+        )
+        _ui.update { it.copy(navFollowing = true) }
+    }
+
+    fun stopNavigation() {
+        c.navigation.stop()
+        home()
+    }
+
+    fun setMuted(muted: Boolean) = c.navigation.setMuted(muted)
+
+    // ---- settings -----------------------------------------------------------------------------
+
+    fun setTheme(theme: ThemeChoice) = c.settings.update { it.copy(theme = theme) }
+    fun setBaseLayer(layer: BaseLayer) = c.settings.update { it.copy(baseLayer = layer) }
+    fun setSimulate(simulate: Boolean) = c.settings.update { it.copy(simulate = simulate) }
+
+    /** Saves the server address if it is one; tells the user either way. */
+    fun setServerUrl(text: String): Boolean {
+        val url = normalizeServerUrl(text)
+        if (url == null) {
+            _notices.tryEmit(Notice.SERVER_INVALID)
+            return false
+        }
+        c.settings.update { it.copy(serverUrl = url) }
+        shapes = null
+        trafficKey = null
+        _notices.tryEmit(Notice.SERVER_SAVED)
+        return true
+    }
+
+    // ---- other apps ---------------------------------------------------------------------------
+
+    /** A `geo:` link, a navigation link or shared text from another app. */
+    fun onIncoming(incoming: Incoming) {
+        if (nav.value != null) return
+        home()
+        when (incoming) {
+            is Incoming.Spot -> {
+                val place = pin(incoming.lngLat, incoming.name)
+                if (incoming.navigate) directionsTo(place) else showPlace(place)
+            }
+            is Incoming.Query -> {
+                if (!incoming.navigate) {
+                    openSearch()
+                    onQueryChange(incoming.query)
+                    return
+                }
+                // "navigate to <words>": the best match, with its route
+                openSearch()
+                onQueryChange(incoming.query)
+                viewModelScope.launch {
+                    val found = try {
+                        c.geocoder.searchPlaces(incoming.query, viewCenter, viewZoom, 1).firstOrNull()
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (_: Exception) {
+                        null
+                    }
+                    if (found != null && _ui.value.panel == Panel.SEARCH && _ui.value.query == incoming.query) {
+                        back()
+                        directionsTo(found)
+                    }
+                }
+            }
+        }
+    }
+}

@@ -1,0 +1,105 @@
+package org.openwebmap.app.core.nav
+
+import org.openwebmap.app.core.geo.LngLat
+import org.openwebmap.app.core.geo.Snap
+import org.openwebmap.app.core.geo.snapToLine
+import org.openwebmap.app.core.model.Place
+import org.openwebmap.app.core.model.Route
+import kotlin.math.PI
+import kotlin.math.abs
+import kotlin.math.cos
+import kotlin.math.hypot
+import kotlin.math.max
+import kotlin.math.min
+import kotlin.math.sqrt
+
+/* Where the driver is on the route. A port of the web app's nav/progress.ts. */
+
+/** Within this of a stop counts as having reached it. */
+const val STOP_REACHED_M = 40.0
+
+/** The next position may lie this far behind the last one (GPS jitter) … */
+private const val SNAP_BACK_M = 100.0
+
+/** … or this far ahead (a gap between fixes at motorway speed). */
+private const val SNAP_AHEAD_M = 2000.0
+
+/**
+ * Metres of distance from the line one metre along the route is worth: prefer the spot the
+ * driver is most likely at when two parts of the route are both close.
+ */
+private const val ALONG_WEIGHT = 0.02
+private const val R = 6_371_000.0
+private const val RAD = PI / 180
+
+/**
+ * Where the position is on the route, looking only near the last known spot along it, so a
+ * route that passes near itself (out and back, a loop) doesn't make the position jump to the
+ * other part. Falls back to the whole route when nothing near fits (e.g. after a long gap).
+ */
+fun snapAhead(shape: List<LngLat>, p: LngLat, lastAlongM: Double?, maxDistanceM: Double): Snap? {
+    if (lastAlongM == null) return snapToLine(shape, p)
+    val kx = cos(p.lat * RAD) * R * RAD
+    val ky = R * RAD
+    var best: Snap? = null
+    var bestScore = Double.POSITIVE_INFINITY
+    var along = 0.0
+    for (i in 0 until shape.size - 1) {
+        val a = shape[i]
+        val b = shape[i + 1]
+        val ax = (a.lon - p.lon) * kx
+        val ay = (a.lat - p.lat) * ky
+        val dx = (b.lon - p.lon) * kx - ax
+        val dy = (b.lat - p.lat) * ky - ay
+        val len2 = dx * dx + dy * dy
+        val segLen = sqrt(len2)
+        val div = if (segLen == 0.0) 1.0 else segLen
+        // only the part of the segment inside the window along the route
+        val lo = max(0.0, (lastAlongM - SNAP_BACK_M - along) / div)
+        val hi = min(1.0, (lastAlongM + SNAP_AHEAD_M - along) / div)
+        if (lo <= hi) {
+            val t = if (len2 == 0.0) lo else max(lo, min(hi, -(ax * dx + ay * dy) / len2))
+            val px = ax + dx * t
+            val py = ay + dy * t
+            val d = hypot(px, py)
+            val alongM = along + segLen * t
+            val score = d + abs(alongM - lastAlongM) * ALONG_WEIGHT
+            if (score < bestScore) {
+                bestScore = score
+                best = Snap(i, LngLat(p.lon + px / kx, p.lat + py / ky), d, alongM)
+            }
+        }
+        along += segLen
+    }
+    return best?.takeIf { it.distanceM <= maxDistanceM } ?: snapToLine(shape, p)
+}
+
+/** Indices of the intermediate stops that lie behind `alongM` on the route. */
+fun passedStops(shape: List<LngLat>, waypoints: List<Place>, alongM: Double): List<Int> =
+    (1 until waypoints.size - 1).filter { i ->
+        val at = snapToLine(shape, waypoints[i].lngLat)
+        at != null && at.alongM <= alongM + STOP_REACHED_M
+    }
+
+/** The trip from here: the stops still ahead and the destination. */
+fun rerouteWaypoints(here: Place, shape: List<LngLat>, waypoints: List<Place>, alongM: Double): List<Place> {
+    if (waypoints.size < 2) return listOf(here) + waypoints.takeLast(1)
+    val passed = passedStops(shape, waypoints, alongM).toSet()
+    val ahead = waypoints.subList(1, waypoints.size - 1).filterIndexed { i, _ -> (i + 1) !in passed }
+    return listOf(here) + ahead + waypoints.last()
+}
+
+/**
+ * Time left from Valhalla's time per maneuver (motorway and town stretches differ), not from
+ * the distance: what is left of the current maneuver plus all later ones.
+ */
+fun remainingTime(route: Route, nextIndex: Int, distanceToNextM: Double, remainingM: Double, totalM: Double): Double {
+    val byDistance = route.timeS * (remainingM / max(1.0, totalM))
+    if (nextIndex < 1) return byDistance
+    val current = route.maneuvers.getOrNull(nextIndex - 1)
+    if (current == null || current.lengthM <= 0) return byDistance
+    val share = min(1.0, distanceToNextM / current.lengthM)
+    var seconds = current.timeS * share
+    for (i in nextIndex until route.maneuvers.size) seconds += route.maneuvers[i].timeS
+    return seconds
+}

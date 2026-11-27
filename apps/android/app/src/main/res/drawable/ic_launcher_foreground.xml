@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The web app's icon (apps/web/public/icon.svg), scaled into the adaptive icon's safe zone. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <group
+        android:scaleX="1.4"
+        android:scaleY="1.4"
+        android:translateX="9.2"
+        android:translateY="9.2">
+        <path
+            android:fillColor="#FFFFFFFF"
+            android:pathData="M12 19 25.3 15v30L12 49Z"
+            android:strokeColor="#FFFFFFFF"
+            android:strokeLineJoin="round"
+            android:strokeWidth="2" />
+        <path
+            android:fillColor="#FFBBF7D0"
+            android:pathData="M25.3 15 38.7 19v30l-13.4-4Z"
+            android:strokeColor="#FFBBF7D0"
+            android:strokeLineJoin="round"
+            android:strokeWidth="2" />
+        <path
+            android:fillColor="#FFFFFFFF"
+            android:pathData="M38.7 19 52 15v30l-13.3 4Z"
+            android:strokeColor="#FFFFFFFF"
+            android:strokeLineJoin="round"
+            android:strokeWidth="2" />
+        <path
+            android:pathData="M17 41C23 41 24 34 30 35S41 36 44 30"
+            android:strokeColor="#FF2563EB"
+            android:strokeLineCap="round"
+            android:strokeWidth="3.5" />
+        <path
+            android:fillColor="#FFDC2626"
+            android:pathData="M44 30.5c-2-2.4-5-5.6-5-8.6a5 5 0 0 1 10 0c0 3-3 6.2-5 8.6Z" />
+        <path
+            android:fillColor="#FFFFFFFF"
+            android:pathData="M42.2 21.9a1.8 1.8 0 1 0 3.6 0a1.8 1.8 0 1 0 -3.6 0z" />
+    </group>
+</vector>

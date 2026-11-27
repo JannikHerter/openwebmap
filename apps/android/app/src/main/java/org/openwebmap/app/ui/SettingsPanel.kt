@@ -1,0 +1,129 @@
+package org.openwebmap.app.ui
+
+import android.content.Intent
+import android.net.Uri
+import android.os.Build
+import android.provider.Settings
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.RadioButton
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.dp
+import org.openwebmap.app.BuildConfig
+import org.openwebmap.app.R
+import org.openwebmap.app.data.BaseLayer
+import org.openwebmap.app.data.Prefs
+import org.openwebmap.app.data.ThemeChoice
+
+@Composable
+fun SettingsPanel(vm: AppViewModel, prefs: Prefs) {
+    val context = LocalContext.current
+    Column(Modifier.verticalScroll(rememberScrollState()).testTag("settingsPanel")) {
+        PanelHeader(stringResource(R.string.settings), onBack = { vm.back() })
+
+        Title(stringResource(R.string.server))
+        ServerField(prefs.serverUrl, onSave = { vm.setServerUrl(it) })
+
+        Title(stringResource(R.string.theme))
+        for ((choice, label) in listOf(
+            ThemeChoice.SYSTEM to R.string.themeSystem,
+            ThemeChoice.LIGHT to R.string.themeLight,
+            ThemeChoice.DARK to R.string.themeDark,
+        )) {
+            Row(
+                Modifier.fillMaxWidth().selectable(prefs.theme == choice, role = Role.RadioButton) { vm.setTheme(choice) }
+                    .heightIn(min = 48.dp).padding(horizontal = 16.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                RadioButton(selected = prefs.theme == choice, onClick = null)
+                Text(stringResource(label), Modifier.padding(start = 12.dp))
+            }
+        }
+
+        Title(stringResource(R.string.map))
+        SwitchRow(stringResource(R.string.layerTraffic), prefs.showTraffic) { vm.setShowTraffic(it) }
+        SwitchRow(stringResource(R.string.layerSatellite), prefs.baseLayer == BaseLayer.SATELLITE) {
+            vm.setBaseLayer(if (it) BaseLayer.SATELLITE else BaseLayer.MAP)
+        }
+
+        Title(stringResource(R.string.navigation))
+        SwitchRow(stringResource(R.string.voiceGuidance), !prefs.voiceMuted) { vm.setMuted(!it) }
+        SwitchRow(stringResource(R.string.simulation), prefs.simulate, stringResource(R.string.simulationHint)) { vm.setSimulate(it) }
+
+        // Android 13+: the language of this app alone, in the system's settings
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            Title(stringResource(R.string.language))
+            TextButton(
+                onClick = {
+                    runCatching {
+                        context.startActivity(
+                            Intent(Settings.ACTION_APP_LOCALE_SETTINGS, Uri.fromParts("package", context.packageName, null)),
+                        )
+                    }
+                },
+                Modifier.padding(horizontal = 8.dp),
+            ) { Text(stringResource(R.string.languageSystem)) }
+        }
+
+        HorizontalDivider(Modifier.padding(top = 12.dp))
+        Title(stringResource(R.string.about))
+        Column(Modifier.padding(horizontal = 16.dp)) {
+            Text("OpenWebMap ${BuildConfig.VERSION_NAME}", style = MaterialTheme.typography.bodyLarge)
+            for (line in listOf(R.string.aboutData, R.string.aboutTraffic, R.string.aboutPrivacy, R.string.aboutLicence)) {
+                Text(
+                    stringResource(line),
+                    Modifier.padding(top = 8.dp),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+        Gap(24.dp)
+    }
+}
+
+@Composable
+private fun Title(text: String) {
+    Text(
+        text,
+        Modifier.padding(start = 16.dp, end = 16.dp, top = 20.dp, bottom = 8.dp).semantics { heading() },
+        style = MaterialTheme.typography.titleSmall,
+        color = MaterialTheme.colorScheme.primary,
+    )
+}
+
+@Composable
+private fun SwitchRow(label: String, checked: Boolean, hint: String? = null, onChange: (Boolean) -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().toggleable(checked, role = Role.Switch, onValueChange = onChange).heightIn(min = 52.dp)
+            .padding(horizontal = 16.dp, vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f).padding(end = 12.dp)) {
+            Text(label)
+            hint?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+        }
+        Switch(checked = checked, onCheckedChange = null)
+    }
+}

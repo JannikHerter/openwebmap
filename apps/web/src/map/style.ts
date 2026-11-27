@@ -74,6 +74,13 @@ export interface StyleOptions {
   imageryYear?: number;
   /** Globe projection: zoomed out, the world beyond the region is drawn too. */
   globe?: boolean;
+  /**
+   * Where tiles, fonts and sprites are fetched from, and the language of the labels. The web
+   * app leaves both out (its own origin and language); the export for the Android app
+   * (scripts/export-native-style.ts) sets them.
+   */
+  origin?: string;
+  lang?: string;
 }
 
 /**
@@ -403,7 +410,7 @@ function lighten(layer: LayerSpecification): LayerSpecification {
 export function buildStyle(options: StyleOptions): StyleSpecification {
   const { dark, base, terrain, terrain3d, contoursUrl, lite, hiking, cycling, indoor } = options;
   const satellite = base === "satellite";
-  const origin = window.location.origin;
+  const origin = options.origin ?? window.location.origin;
   // over imagery the dark flavour's labels (light text, dark halo) read best
   const flavorDark = dark || satellite;
   const sources: Record<string, SourceSpecification> = {
@@ -415,7 +422,7 @@ export function buildStyle(options: StyleOptions): StyleSpecification {
     },
   };
   let baseLayers = layers(BASEMAP_SOURCE, namedFlavor(flavorDark ? "dark" : "light"), {
-    lang: language,
+    lang: options.lang ?? language,
   });
   const ground: LayerSpecification[] = [];
   if (satellite) {

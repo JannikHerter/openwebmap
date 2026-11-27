@@ -1,0 +1,264 @@
+package org.openwebmap.app.core.api
+
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.doubleOrNull
+import org.openwebmap.app.core.geo.BBox
+import org.openwebmap.app.core.geo.LngLat
+import org.openwebmap.app.core.geo.angleDiff
+import org.openwebmap.app.core.geo.bearingDeg
+import org.openwebmap.app.core.geo.decodePolyline
+import org.openwebmap.app.core.geo.encodePolyline
+import org.openwebmap.app.core.geo.simplifyLine
+import org.openwebmap.app.core.geo.snapToLine
+import org.openwebmap.app.core.model.EventGeometry
+import org.openwebmap.app.core.model.TrafficEvent
+import org.openwebmap.app.core.model.TrafficEventKind
+import java.util.Locale
+import kotlin.math.ceil
+import kotlin.math.floor
+import kotlin.math.max
+import kotlin.math.pow
+import kotlin.math.roundToInt
+
+/*
+ * The traffic service's API (/api/traffic/v1, contract: packages/shared/src/index.ts). A port
+ * of the web app's traffic/api.ts, flow.ts, grid.ts and the route matching of
+ * useRouteIncidents.ts.
+ */
+
+/** Levels in the order the speeds refer to them by index (`FLOW_LEVELS`). */
+enum class FlowLevel { FREE, MODERATE, SLOW, JAM, CLOSED }
+
+/** A measured stretch of road with its current level, for the traffic layer. */
+data class FlowSegment(val id: Long, val level: FlowLevel, val speedKph: Double, val coordinates: List<LngLat>)
+
+/** Road shapes of the measured segments in a view; they change rarely, so the app keeps them. */
+class FlowShapes(val epoch: String, val lines: Map<Long, List<LngLat>>)
+
+@Serializable
+internal data class PackedFlowShapes(
+    val epoch: String = "",
+    val precision: Int = 5,
+    /** `[segment id, index into sources, encoded line]` */
+    val features: List<JsonArray> = emptyList(),
+)
+
+@Serializable
+internal data class FlowSpeedsResponse(
+    val epoch: String = "",
+    /** `[segment id, speed km/h, free-flow km/h or 0, index into FLOW_LEVELS]` */
+    val speeds: List<List<Double>> = emptyList(),
+)
+
+/**
+ * Grows a bbox to a grid of cells about two screen tiles wide at this zoom, so nearby views
+ * share one request URL (and the traffic service's cache of finished answers).
+ */
+fun snapToGrid(bbox: BBox, zoom: Double): BBox {
+    val cell = 720 / 2.0.pow(max(0.0, floor(zoom)))
+    fun down(v: Double) = floor(v / cell) * cell
+    fun up(v: Double) = ceil(v / cell) * cell
+    fun round(v: Double) = (v * 1e4).roundToInt() / 1e4
+    return BBox(round(down(bbox.west)), round(down(bbox.south)), round(up(bbox.east)), round(up(bbox.north)))
+}
+
+private fun JsonObject.string(key: String) = (this[key] as? JsonPrimitive)?.contentOrNull
+private fun JsonObject.bool(key: String) = (this[key] as? JsonPrimitive)?.booleanOrNull ?: false
+
+private fun position(e: JsonElement): LngLat? {
+    val a = e as? JsonArray ?: return null
+    val lon = (a.getOrNull(0) as? JsonPrimitive)?.doubleOrNull ?: return null
+    val lat = (a.getOrNull(1) as? JsonPrimitive)?.doubleOrNull ?: return null
+    return LngLat(lon, lat).takeIf { it.isValid }
+}
+
+private val KINDS = mapOf(
+    "closure" to TrafficEventKind.CLOSURE,
+    "roadworks" to TrafficEventKind.ROADWORKS,
+    "jam" to TrafficEventKind.JAM,
+    "slow-traffic" to TrafficEventKind.SLOW_TRAFFIC,
+    "accident" to TrafficEventKind.ACCIDENT,
+    "hazard" to TrafficEventKind.HAZARD,
+)
+
+/** One GeoJSON feature of the events API; null if it has no usable geometry or id. */
+internal fun parseEvent(feature: JsonElement): TrafficEvent? {
+    val f = feature as? JsonObject ?: return null
+    val p = f["properties"] as? JsonObject ?: return null
+    val g = f["geometry"] as? JsonObject ?: return null
+    val geometry = when (g.string("type")) {
+        "Point" -> g["coordinates"]?.let(::position)?.let { EventGeometry.Point(it) }
+        "LineString" -> (g["coordinates"] as? JsonArray)?.mapNotNull(::position)
+            ?.takeIf { it.isNotEmpty() }?.let { EventGeometry.Line(it) }
+        else -> null
+    } ?: return null
+    val id = p.string("id") ?: return null
+    return TrafficEvent(
+        id = id,
+        source = p.string("source") ?: "",
+        kind = KINDS[p.string("kind")] ?: TrafficEventKind.OTHER,
+        title = p.string("title") ?: "",
+        description = (p["description"] as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.contentOrNull }.orEmpty(),
+        road = p.string("road"),
+        direction = p.string("direction"),
+        startsAt = p.string("startsAt"),
+        endsAt = p.string("endsAt"),
+        // brief events (the map layer) carry no `active`: they are what is in force now
+        active = (p["active"] as? JsonPrimitive)?.booleanOrNull ?: true,
+        blocking = p.bool("blocking"),
+        delayMinutes = (p["delayMinutes"] as? JsonPrimitive)?.doubleOrNull?.roundToInt(),
+        measure = p.string("measure"),
+        cause = p.string("cause"),
+        rampOnly = p.bool("rampOnly"),
+        updatedAt = p.string("updatedAt"),
+        geometry = geometry,
+    )
+}
+
+private fun parseEvents(body: String): List<TrafficEvent> {
+    val root = runCatching { lenientJson.parseToJsonElement(body) }.getOrNull() as? JsonObject
+        ?: throw ApiException("traffic events: unreadable answer")
+    return (root["features"] as? JsonArray).orEmpty().mapNotNull(::parseEvent)
+}
+
+private const val MAX_DISTANCE_M = 40.0
+
+/**
+ * Whether an event lies on the route and points in the same direction. A closure the route
+ * only partly uses (it joins or leaves the closed road midway) counts too: at least two of its
+ * points on the route, in driving order.
+ */
+fun eventOnRoute(geometry: EventGeometry, route: List<LngLat>): Boolean {
+    val coords = geometry.points
+    if (coords.isEmpty() || route.size < 2) return false
+    val on = coords.mapIndexedNotNull { i, p ->
+        snapToLine(route, p)?.takeIf { it.distanceM <= MAX_DISTANCE_M }?.let { i to it }
+    }
+    if (coords.size < 2) return on.isNotEmpty()
+    val a = on.firstOrNull() ?: return false
+    val b = on.last()
+    if (a === b) return false
+    // same driving direction (excludes the opposite carriageway)
+    if (b.second.alongM <= a.second.alongM) return false
+    val eventBearing = bearingDeg(coords[a.first], coords[a.first + 1])
+    val routeBearing = bearingDeg(route[a.second.index], route[a.second.index + 1])
+    return angleDiff(eventBearing, routeBearing) < 60
+}
+
+/** Up to this many points per request (the service takes 20,000 characters of polyline). */
+private const val ALONG_POINTS = 1500
+
+class TrafficApi(private val http: Http) {
+    private fun bboxParam(b: BBox) =
+        listOf(b.west, b.south, b.east, b.north).joinToString(",") { "%.4f".format(Locale.ROOT, it) }
+
+    /** What the map draws in a view: kind, flags and a line thinned for the zoom, no texts. */
+    suspend fun events(bbox: BBox, zoom: Double): List<TrafficEvent> {
+        val res = http.get(
+            "/api/traffic/v1/events",
+            listOf("bbox" to bboxParam(bbox), "zoom" to floor(zoom).toInt().toString(), "brief" to "1"),
+        )
+        if (!res.ok) throw ApiException("traffic events: HTTP ${res.status}")
+        return parseEvents(res.body)
+    }
+
+    /** One event in full (title, texts, times), for the details of a brief one. */
+    suspend fun event(id: String): TrafficEvent {
+        val res = http.get("/api/traffic/v1/events/${java.net.URLEncoder.encode(id, "UTF-8").replace("+", "%20")}")
+        if (!res.ok) throw ApiException("traffic event: HTTP ${res.status}")
+        return runCatching { lenientJson.parseToJsonElement(res.body) }.getOrNull()?.let(::parseEvent)
+            ?: throw ApiException("traffic event: unreadable answer")
+    }
+
+    /**
+     * Active traffic events near a route, in full (the service checks each event against the
+     * line). The shape is simplified to 20 m and sent in pieces if it is long.
+     */
+    suspend fun eventsAlong(shape: List<LngLat>, withinM: Int = 100): List<TrafficEvent> = coroutineScope {
+        val line = simplifyLine(shape, 20.0)
+        val pieces = ArrayList<List<LngLat>>()
+        var i = 0
+        while (i < line.size - 1) {
+            pieces += line.subList(i, minOf(line.size, i + ALONG_POINTS))
+            i += ALONG_POINTS - 1
+        }
+        pieces.map { piece ->
+            async {
+                val res = http.get(
+                    "/api/traffic/v1/events/along",
+                    listOf("line" to encodePolyline(piece, 5), "within" to withinM.toString(), "active" to "1"),
+                )
+                if (!res.ok) throw ApiException("traffic events along: HTTP ${res.status}")
+                parseEvents(res.body)
+            }
+        }.awaitAll().flatten().distinctBy { it.id }
+    }
+
+    /**
+     * The reports that matter for driving a route now: active, on the route in its direction,
+     * and not plain roadworks notices (the web app's "traffic on this route").
+     */
+    suspend fun eventsOnRoute(shape: List<LngLat>): List<TrafficEvent> =
+        eventsAlong(shape).filter {
+            it.active && it.kind != TrafficEventKind.ROADWORKS && eventOnRoute(it.geometry, shape)
+        }
+
+    private fun flowQuery(bbox: BBox, zoom: Double) =
+        listOf("bbox" to bboxParam(bbox), "zoom" to floor(zoom).toInt().toString())
+
+    /** Road shapes of the measured segments in a view (as polylines: a third of GeoJSON). */
+    suspend fun flowShapes(bbox: BBox, zoom: Double): FlowShapes {
+        val res = http.get("/api/traffic/v1/flow/shapes", flowQuery(bbox, zoom) + ("format" to "polyline"))
+        if (!res.ok) throw ApiException("traffic flow shapes: HTTP ${res.status}")
+        val packed = runCatching { lenientJson.decodeFromString<PackedFlowShapes>(res.body) }.getOrNull()
+            ?: throw ApiException("traffic flow shapes: unreadable answer")
+        val lines = HashMap<Long, List<LngLat>>(packed.features.size)
+        for (f in packed.features) {
+            val id = (f.getOrNull(0) as? JsonPrimitive)?.doubleOrNull?.toLong() ?: continue
+            val line = (f.getOrNull(2) as? JsonPrimitive)?.contentOrNull ?: continue
+            lines[id] = decodePolyline(line, packed.precision)
+        }
+        return FlowShapes(packed.epoch, lines)
+    }
+
+    /**
+     * The current speeds in a view, put on the shapes the app has. Null: the shapes are out of
+     * date for these speeds (the service restarted, or sources added measuring sites): fetch
+     * them again.
+     */
+    suspend fun flow(bbox: BBox, zoom: Double, shapes: FlowShapes): List<FlowSegment>? {
+        val res = http.get("/api/traffic/v1/flow/speeds", flowQuery(bbox, zoom))
+        if (!res.ok) throw ApiException("traffic flow speeds: HTTP ${res.status}")
+        val speeds = runCatching { lenientJson.decodeFromString<FlowSpeedsResponse>(res.body) }.getOrNull()
+            ?: throw ApiException("traffic flow speeds: unreadable answer")
+        return joinFlow(shapes, speeds)
+    }
+}
+
+internal fun joinFlow(shapes: FlowShapes, speeds: FlowSpeedsResponse): List<FlowSegment>? {
+    if (shapes.epoch != speeds.epoch) return null
+    val out = ArrayList<FlowSegment>()
+    var missing = 0
+    for (s in speeds.speeds) {
+        val id = s.getOrNull(0)?.toLong() ?: continue
+        val level = s.getOrNull(3)?.toInt()?.let { FlowLevel.entries.getOrNull(it) } ?: continue
+        val line = shapes.lines[id]
+        if (line == null) {
+            missing++
+            continue
+        }
+        out += FlowSegment(id, level, s.getOrNull(1) ?: 0.0, line)
+    }
+    if (missing > max(20.0, speeds.speeds.size * 0.02)) return null
+    return out
+}
+

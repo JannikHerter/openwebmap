@@ -1,0 +1,81 @@
+package org.openwebmap.app.ui
+
+import androidx.annotation.DrawableRes
+import androidx.annotation.StringRes
+import org.openwebmap.app.R
+import org.openwebmap.app.core.model.Category
+import org.openwebmap.app.core.model.TravelMode
+
+/**
+ * Icon for a Valhalla maneuver type (valhalla/proto/descriptors/directions.proto,
+ * TripLeg.Maneuver.Type). Right-hand traffic: roundabouts are driven counter-clockwise.
+ * The same mapping as the web app's directions/maneuvers.ts.
+ */
+@DrawableRes
+fun maneuverIcon(type: Int): Int = when (type) {
+    1, 2, 3 -> R.drawable.ic_depart
+    4, 5, 6 -> R.drawable.ic_arrive
+    9, 18, 20 -> R.drawable.ic_arrow_slight_right // slight right, ramp right, exit right
+    10 -> R.drawable.ic_arrow_right
+    11 -> R.drawable.ic_arrow_sharp_right
+    12 -> R.drawable.ic_uturn_right
+    13 -> R.drawable.ic_uturn_left
+    14 -> R.drawable.ic_arrow_sharp_left
+    15 -> R.drawable.ic_arrow_left
+    16, 19, 21 -> R.drawable.ic_arrow_slight_left
+    23 -> R.drawable.ic_keep_right
+    24 -> R.drawable.ic_keep_left
+    25 -> R.drawable.ic_merge
+    37 -> R.drawable.ic_merge_right
+    38 -> R.drawable.ic_merge_left
+    26 -> R.drawable.ic_roundabout_enter
+    27 -> R.drawable.ic_roundabout_exit
+    28, 29 -> R.drawable.ic_ferry
+    else -> R.drawable.ic_arrow_straight // continue, becomes, stay straight, ramp straight, ...
+}
+
+@get:DrawableRes
+val Category.icon: Int
+    get() = when (this) {
+        Category.RESTAURANT -> R.drawable.ic_food
+        Category.CAFE -> R.drawable.ic_cafe
+        Category.SUPERMARKET -> R.drawable.ic_cart
+        Category.FUEL -> R.drawable.ic_fuel
+        Category.CHARGING -> R.drawable.ic_charging
+        Category.PARKING -> R.drawable.ic_parking
+        Category.PHARMACY -> R.drawable.ic_pharmacy
+        Category.HOTEL -> R.drawable.ic_bed
+        Category.ATM -> R.drawable.ic_atm
+        Category.TOILETS -> R.drawable.ic_toilets
+    }
+
+@get:StringRes
+val Category.label: Int
+    get() = when (this) {
+        Category.RESTAURANT -> R.string.restaurant
+        Category.CAFE -> R.string.cafe
+        Category.SUPERMARKET -> R.string.supermarket
+        Category.FUEL -> R.string.fuel
+        Category.CHARGING -> R.string.charging
+        Category.PARKING -> R.string.parking
+        Category.PHARMACY -> R.string.pharmacy
+        Category.HOTEL -> R.string.hotel
+        Category.ATM -> R.string.atm
+        Category.TOILETS -> R.string.toilets
+    }
+
+@get:DrawableRes
+val TravelMode.icon: Int
+    get() = when (this) {
+        TravelMode.CAR -> R.drawable.ic_car
+        TravelMode.BIKE -> R.drawable.ic_bike
+        TravelMode.WALK -> R.drawable.ic_walk
+    }
+
+@get:StringRes
+val TravelMode.label: Int
+    get() = when (this) {
+        TravelMode.CAR -> R.string.car
+        TravelMode.BIKE -> R.string.bike
+        TravelMode.WALK -> R.string.walk
+    }

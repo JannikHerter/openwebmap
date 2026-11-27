@@ -1,0 +1,158 @@
+package org.openwebmap.app.core.model
+
+import kotlinx.serialization.Serializable
+import org.openwebmap.app.core.geo.BBox
+import org.openwebmap.app.core.geo.LngLat
+
+/** A place shown in the UI (search result, POI, dropped pin, ...). Same fields as the web app's. */
+@Serializable
+data class Place(
+    val id: String,
+    val name: String,
+    val lngLat: LngLat,
+    /** One-line address / context, e.g. "Hauptstraße 5, 10115 Berlin". */
+    val address: String? = null,
+    /** OSM main tag, e.g. "amenity=restaurant". */
+    val category: String? = null,
+    /** "node", "way" or "relation" with `osmId`. */
+    val osmType: String? = null,
+    val osmId: Long? = null,
+    val tags: Map<String, String> = emptyMap(),
+    /** west, south, east, north for areas like cities. */
+    val bbox: List<Double>? = null,
+    /** Coordinates the user picked, not a known place. */
+    val isPin: Boolean = false,
+    val isMyLocation: Boolean = false,
+    /** Photon result type: house, street, city, district, county, state, country, other … */
+    val kind: String? = null,
+    /** ISO country code, lower case ("de"). */
+    val country: String? = null,
+) {
+    val bounds: BBox?
+        get() = bbox?.takeIf { it.size == 4 }?.let { BBox(it[0], it[1], it[2], it[3]) }
+}
+
+enum class PlaceLabel { HOME, WORK }
+
+/** A saved place with what the user added to it (stored on this device only). */
+@Serializable
+data class SavedPlace(val place: Place, val label: PlaceLabel? = null)
+
+/** Modes Valhalla routes (street network); `costing` is Valhalla's name. */
+enum class TravelMode(val costing: String) {
+    CAR("auto"),
+    BIKE("bicycle"),
+    WALK("pedestrian"),
+    ;
+
+    /** Live traffic, speed limits and traffic reports apply. */
+    val motorised: Boolean get() = this == CAR
+}
+
+@Serializable
+data class RouteOptions(
+    val avoidTolls: Boolean = false,
+    val avoidHighways: Boolean = false,
+    val avoidFerries: Boolean = false,
+)
+
+/** Exit sign of a maneuver ("Exit 16 · A 3 · Oberhausen / Frankfurt"). */
+data class ManeuverSign(
+    val exitNumber: String? = null,
+    val branch: List<String> = emptyList(),
+    val toward: List<String> = emptyList(),
+    /** Name of the junction/exit ("Kreuz Köln-Ost"). */
+    val name: String? = null,
+)
+
+data class Maneuver(
+    /** Valhalla's TripLeg.Maneuver.Type. */
+    val type: Int,
+    val instruction: String,
+    /** Arrival at a stop on the way (1 = the first stop); the trip goes on from there. */
+    val stop: Int? = null,
+    val verbalPre: String? = null,
+    val verbalAlert: String? = null,
+    val streetNames: List<String> = emptyList(),
+    val lengthM: Double,
+    val timeS: Double,
+    val beginShapeIndex: Int,
+    val endShapeIndex: Int,
+    val roundaboutExit: Int? = null,
+    val sign: ManeuverSign? = null,
+) {
+    val isArrival: Boolean get() = type == 4 || type == 5 || type == 6
+}
+
+data class Route(
+    val id: String,
+    val mode: TravelMode,
+    val shape: List<LngLat>,
+    val maneuvers: List<Maneuver>,
+    val lengthM: Double,
+    val timeS: Double,
+    /** Duration without live traffic, if it could be computed (cars). */
+    val baselineTimeS: Double? = null,
+    val hasToll: Boolean = false,
+    val hasHighway: Boolean = false,
+    val hasFerry: Boolean = false,
+    /** The most important street names along the route, for "via ..." labels. */
+    val via: List<String> = emptyList(),
+) {
+    /** Seconds the live traffic costs on this route, if known and worth saying (≥ 1 min). */
+    val trafficDelayS: Double?
+        get() = baselineTimeS?.let { timeS - it }?.takeIf { it >= 60 }
+}
+
+/** A position from the device (or the simulation). */
+data class Fix(
+    val lngLat: LngLat,
+    val speedMps: Double? = null,
+    val accuracyM: Double? = null,
+    /** Direction of travel, when the device knows it. */
+    val bearingDeg: Double? = null,
+)
+
+enum class TrafficEventKind { CLOSURE, ROADWORKS, JAM, SLOW_TRAFFIC, ACCIDENT, HAZARD, OTHER }
+
+sealed interface EventGeometry {
+    data class Point(val at: LngLat) : EventGeometry
+    data class Line(val coordinates: List<LngLat>) : EventGeometry
+
+    val points: List<LngLat>
+        get() = when (this) {
+            is Point -> listOf(at)
+            is Line -> coordinates
+        }
+}
+
+/** A traffic report (closure, roadworks, jam warning, ...): the traffic API's `TrafficEvent`. */
+data class TrafficEvent(
+    val id: String,
+    val source: String,
+    val kind: TrafficEventKind,
+    val title: String,
+    val description: List<String> = emptyList(),
+    val road: String? = null,
+    val direction: String? = null,
+    val startsAt: String? = null,
+    val endsAt: String? = null,
+    val active: Boolean = true,
+    /** Fully blocks the road and is applied as a closure in routing. */
+    val blocking: Boolean = false,
+    val delayMinutes: Int? = null,
+    /** Language-neutral codes of feeds that send no texts (NDW): translated by the app. */
+    val measure: String? = null,
+    val cause: String? = null,
+    val rampOnly: Boolean = false,
+    val updatedAt: String? = null,
+    val geometry: EventGeometry,
+)
+
+/** How busy a stretch of a car route is now (for colouring the route line). */
+enum class CongestionLevel { MODERATE, SLOW, JAM }
+
+data class CongestionSpan(val level: CongestionLevel, val coordinates: List<LngLat>)
+
+/** Speed limit on a stretch of the route, in metres along it; `kph` null = no limit. */
+data class SpeedLimitSpan(val fromM: Double, val toM: Double, val kph: Int?)

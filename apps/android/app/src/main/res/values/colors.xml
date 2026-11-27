@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="launcherBackground">#16A34A</color>
+    <!-- the basemap's land colour, so the map appears without a flash -->
+    <color name="windowBackground">#E2DFDA</color>
+</resources>

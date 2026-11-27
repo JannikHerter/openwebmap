@@ -1,0 +1,81 @@
+package org.openwebmap.app.data
+
+import kotlinx.coroutines.suspendCancellableCoroutine
+import okhttp3.Call
+import okhttp3.Callback
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
+import okhttp3.Response
+import org.openwebmap.app.core.api.ApiException
+import org.openwebmap.app.core.api.Http
+import org.openwebmap.app.core.api.HttpResponse
+import java.io.IOException
+import java.util.concurrent.TimeUnit
+import kotlin.coroutines.resume
+import kotlin.coroutines.resumeWithException
+
+/** Answers larger than this aren't read (the largest we expect, flow shapes, is ~1 MB). */
+private const val MAX_BODY_BYTES = 16L * 1024 * 1024
+
+/**
+ * Requests to the configured server. Every request has a deadline, so a hanging backend shows
+ * an error with "Try again" instead of a spinner forever (the web app's 15 s).
+ */
+class OkHttpApi(private val baseUrl: () -> String) : Http {
+    private val client = OkHttpClient.Builder()
+        .callTimeout(15, TimeUnit.SECONDS)
+        // the gateway is one origin: a redirect elsewhere is not ours to follow
+        .followRedirects(false)
+        .followSslRedirects(false)
+        .build()
+
+    private fun url(path: String, query: List<Pair<String, String>>): okhttp3.HttpUrl {
+        val base = baseUrl()
+        if (base.isEmpty()) throw ApiException("no server set")
+        val builder = "$base$path".toHttpUrlOrNull()?.newBuilder() ?: throw ApiException("bad server address")
+        for ((k, v) in query) builder.addQueryParameter(k, v)
+        return builder.build()
+    }
+
+    override suspend fun get(path: String, query: List<Pair<String, String>>): HttpResponse =
+        execute(Request.Builder().url(url(path, query)).header("Accept", "application/json").build())
+
+    override suspend fun postJson(path: String, body: String): HttpResponse =
+        execute(
+            Request.Builder().url(url(path, emptyList()))
+                .post(body.toRequestBody("application/json".toMediaType()))
+                .build(),
+        )
+
+    private suspend fun execute(request: Request): HttpResponse = suspendCancellableCoroutine { cont ->
+        val call = client.newCall(request)
+        cont.invokeOnCancellation { call.cancel() }
+        call.enqueue(
+            object : Callback {
+                override fun onFailure(call: Call, e: IOException) {
+                    if (cont.isActive) cont.resumeWithException(ApiException(e.message ?: "request failed", e))
+                }
+
+                override fun onResponse(call: Call, response: Response) {
+                    val result = try {
+                        response.use {
+                            val source = it.body?.source()
+                            val text = if (source == null) "" else {
+                                if (source.request(MAX_BODY_BYTES + 1)) throw IOException("answer too large")
+                                source.readUtf8()
+                            }
+                            HttpResponse(it.code, text)
+                        }
+                    } catch (e: IOException) {
+                        if (cont.isActive) cont.resumeWithException(ApiException(e.message ?: "request failed", e))
+                        return
+                    }
+                    if (cont.isActive) cont.resume(result)
+                }
+            },
+        )
+    }
+}

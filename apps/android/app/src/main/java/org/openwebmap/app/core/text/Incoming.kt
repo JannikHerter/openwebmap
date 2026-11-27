@@ -1,0 +1,118 @@
+package org.openwebmap.app.core.text
+
+import org.openwebmap.app.core.geo.LngLat
+import java.net.URLDecoder
+
+/*
+ * What another app hands over: a `geo:` link, a `google.navigation:` link (what Android Auto
+ * and assistants send to navigation apps) or a shared text or link. Either a spot on the map,
+ * or words to search for. A port of the web app's lib/incoming.ts.
+ */
+
+sealed interface Incoming {
+    /** `navigate`: the sender asked for directions there, not just to see it. */
+    data class Spot(val lngLat: LngLat, val name: String? = null, val navigate: Boolean = false) : Incoming
+    data class Query(val query: String, val navigate: Boolean = false) : Incoming
+}
+
+private fun latLon(lat: String?, lon: String?): LngLat? {
+    val a = lat?.trim()?.toDoubleOrNull() ?: return null
+    val o = lon?.trim()?.toDoubleOrNull() ?: return null
+    return LngLat(o, a).takeIf { it.isValid && !(a == 0.0 && o == 0.0) }
+}
+
+private fun decode(s: String) = runCatching { URLDecoder.decode(s, "UTF-8") }.getOrDefault(s)
+
+/** Query parameters by name (first value wins), decoded; a malformed query gives none. */
+private fun queryParams(query: String): Map<String, String> {
+    val out = LinkedHashMap<String, String>()
+    for (pair in query.split('&')) {
+        if (pair.isEmpty()) continue
+        val key = decode(pair.substringBefore('='))
+        if (key !in out) out[key] = decode(pair.substringAfter('=', ""))
+    }
+    return out
+}
+
+private val GEO = Regex("^geo:([^?]*)(?:\\?(.*))?$", RegexOption.IGNORE_CASE)
+private val LABELLED = Regex("^(-?[\\d.]+)\\s*,\\s*(-?[\\d.]+)\\s*(?:\\((.*)\\))?$")
+
+/** `geo:52.37,4.89`, `geo:0,0?q=52.37,4.89(Dam)`, `geo:0,0?q=Damrak 1 Amsterdam` (RFC 5870 + Android). */
+fun parseGeoUri(uri: String): Incoming? {
+    val m = GEO.find(uri.trim()) ?: return null
+    val coords = m.groupValues[1]
+    val q = queryParams(m.groupValues[2])["q"]?.trim().orEmpty()
+    // "q=lat,lon(Label)": the spot and its name
+    LABELLED.find(q)?.let { l ->
+        latLon(l.groupValues[1], l.groupValues[2])?.let { at ->
+            return Incoming.Spot(at, l.groupValues[3].trim().ifEmpty { null })
+        }
+    }
+    val parts = coords.substringBefore(';').split(',')
+    val at = latLon(parts.getOrNull(0), parts.getOrNull(1))
+    if (q.isNotEmpty()) return if (at != null) Incoming.Spot(at, q) else Incoming.Query(q.take(200))
+    return at?.let { Incoming.Spot(it) }
+}
+
+private val NAVIGATION = Regex("^google\\.navigation:(.*)$", RegexOption.IGNORE_CASE)
+
+/** `google.navigation:q=52.37,4.89`, `google.navigation:q=Damrak+1+Amsterdam&mode=d`. */
+fun parseNavigationUri(uri: String): Incoming? {
+    val m = NAVIGATION.find(uri.trim()) ?: return null
+    val q = queryParams(m.groupValues[1].removePrefix("//").removePrefix("?"))["q"]?.trim().orEmpty()
+    if (q.isEmpty()) return null
+    LABELLED.find(q)?.let { l ->
+        latLon(l.groupValues[1], l.groupValues[2])?.let { at ->
+            return Incoming.Spot(at, l.groupValues[3].trim().ifEmpty { null }, navigate = true)
+        }
+    }
+    return Incoming.Query(q.take(200), navigate = true)
+}
+
+private val PLACE_IN_PATH = Regex("!3d(-?\\d+\\.\\d+)!4d(-?\\d+\\.\\d+)")
+private val AT_IN_PATH = Regex("@(-?\\d+\\.\\d+),(-?\\d+\\.\\d+)")
+private val PAIR = Regex("^\\s*(-?\\d+\\.\\d+)\\s*,\\s*(-?\\d+\\.\\d+)\\s*$")
+private val MAP_HASH = Regex("map=\\d+(?:\\.\\d+)?/(-?\\d+\\.\\d+)/(-?\\d+\\.\\d+)")
+
+/**
+ * Coordinates in a map link from another app: Google Maps (`/@lat,lon,17z`, `?q=lat,lon`,
+ * `!3dlat!4dlon`), Apple Maps (`ll=`), OpenStreetMap (`mlat`/`mlon`, `#map=z/lat/lon`), OsmAnd
+ * (`pin=`). Short links (maps.app.goo.gl) can't be read without asking their server: null.
+ */
+fun coordinatesInLink(link: String): LngLat? {
+    if (!Regex("^https?://", RegexOption.IGNORE_CASE).containsMatchIn(link)) return null
+    val hash = link.substringAfter('#', "")
+    val beforeHash = link.substringBefore('#')
+    val path = beforeHash.substringBefore('?')
+    val params = queryParams(beforeHash.substringAfter('?', ""))
+    PLACE_IN_PATH.find(path)?.let { return latLon(it.groupValues[1], it.groupValues[2]) }
+    AT_IN_PATH.find(path)?.let { return latLon(it.groupValues[1], it.groupValues[2]) }
+    for (key in listOf("q", "ll", "query", "pin", "daddr", "destination")) {
+        val m = params[key]?.let(PAIR::find) ?: continue
+        return latLon(m.groupValues[1], m.groupValues[2])
+    }
+    latLon(params["mlat"], params["mlon"])?.let { return it }
+    MAP_HASH.find(hash)?.let { return latLon(it.groupValues[1], it.groupValues[2]) }
+    return null
+}
+
+private val URL_IN_TEXT = Regex("\\bhttps?://\\S+", RegexOption.IGNORE_CASE)
+
+/** A shared title, text and link, as a share intent carries them. */
+fun parseShared(title: String, text: String, link: String = ""): Incoming? {
+    val links = (listOf(link) + URL_IN_TEXT.findAll(text).map { it.value }).filter { it.isNotEmpty() }
+    val words = URL_IN_TEXT.replace(text, " ")
+    // the first line is the name in what map apps share ("Kölner Dom\nDomkloster 4, …\nhttps://…")
+    val firstLine = words.lines().map { it.trim() }.firstOrNull { it.isNotEmpty() }.orEmpty()
+    val name = title.trim().ifEmpty { firstLine }.take(120)
+    for (l in links) {
+        if (l.startsWith("geo:", ignoreCase = true)) parseGeoUri(l)?.let { return it }
+        coordinatesInLink(l)?.let { return Incoming.Spot(it, name.ifEmpty { null }) }
+    }
+    parseCoordinates(words.trim())?.let { return Incoming.Spot(it, title.trim().ifEmpty { null }) }
+    if (text.trim().startsWith("geo:", ignoreCase = true)) return parseGeoUri(text.trim())
+    // only a link we can't read (a short link): shown in the search box, which says "no
+    // results", rather than an app that opens as if nothing was shared
+    val query = firstLine.ifEmpty { title.trim() }.ifEmpty { links.firstOrNull().orEmpty() }.take(200)
+    return if (query.isNotEmpty()) Incoming.Query(query) else null
+}

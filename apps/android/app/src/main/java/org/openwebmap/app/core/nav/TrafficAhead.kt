@@ -1,0 +1,170 @@
+package org.openwebmap.app.core.nav
+
+import org.openwebmap.app.core.api.eventOnRoute
+import org.openwebmap.app.core.geo.LngLat
+import org.openwebmap.app.core.geo.snapToLine
+import org.openwebmap.app.core.model.EventGeometry
+import org.openwebmap.app.core.model.TrafficEvent
+import kotlin.math.PI
+import kotlin.math.cos
+import kotlin.math.hypot
+import kotlin.math.max
+
+/*
+ * Live traffic while navigating: the next traffic report ahead on the route, and whether a
+ * route the router picks now (with the traffic of now) is worth switching to. A port of the
+ * web app's nav/traffic.ts; the reasons for each threshold are documented there.
+ */
+
+/** Reports further ahead than this aren't shown yet. */
+const val AHEAD_MAX_M = 30_000.0
+
+/** A report this close ahead is announced (once). */
+const val ANNOUNCE_M = 2_000.0
+
+data class EventAhead(
+    val event: TrafficEvent,
+    /** Distance from the current position to where the report starts on the route. */
+    val aheadM: Double,
+)
+
+/** Where on the route an event starts (its first point that lies on the route). */
+private fun startAlong(event: TrafficEvent, shape: List<LngLat>): Double? {
+    for (p in event.geometry.points) {
+        val snap = snapToLine(shape, p)
+        if (snap != null && snap.distanceM <= 40) return snap.alongM
+    }
+    return null
+}
+
+/**
+ * The reports on the route that start ahead of the position, nearest first. A report that has
+ * begun behind the position (we are in the jam) counts as 0 m ahead until we have passed its
+ * end.
+ */
+fun eventsAhead(events: List<TrafficEvent>, shape: List<LngLat>, alongM: Double): List<EventAhead> {
+    val out = ArrayList<EventAhead>()
+    for (event in events) {
+        val start = startAlong(event, shape) ?: continue
+        var end = start
+        (event.geometry as? EventGeometry.Line)?.coordinates?.lastOrNull()?.let { last ->
+            val snap = snapToLine(shape, last)
+            if (snap != null && snap.distanceM <= 40) end = max(start, snap.alongM)
+        }
+        if (end < alongM) continue
+        val aheadM = max(0.0, start - alongM)
+        if (aheadM <= AHEAD_MAX_M) out += EventAhead(event, aheadM)
+    }
+    return out.sortedBy { it.aheadM }
+}
+
+/** A point every `stepM` metres along a line (and its end), for comparing long routes. */
+private fun sample(line: List<LngLat>, stepM: Double): List<LngLat> {
+    val first = line.firstOrNull() ?: return emptyList()
+    val out = arrayListOf(first)
+    var carry = 0.0 // metres since the last sample
+    for (i in 1 until line.size) {
+        val a = line[i - 1]
+        val b = line[i]
+        val kx = 111_320 * cos(a.lat * PI / 180)
+        val len = hypot((b.lon - a.lon) * kx, (b.lat - a.lat) * 110_540)
+        var at = stepM - carry
+        while (at <= len) {
+            val f = at / len
+            out += LngLat(a.lon + (b.lon - a.lon) * f, a.lat + (b.lat - a.lat) * f)
+            at += stepM
+        }
+        carry = len - (at - stepM)
+    }
+    val last = line.last()
+    if (out.last() != last) out += last
+    return out
+}
+
+/** Share (0–1) of the candidate route that runs along the other one (within 30 m). */
+fun overlapShare(candidate: List<LngLat>, other: List<LngLat>): Double {
+    if (candidate.size < 2 || other.size < 2) return 0.0
+    val points = sample(candidate, 200.0)
+    val near = points.count { p -> snapToLine(other, p)?.let { it.distanceM <= 30 } ?: false }
+    return near.toDouble() / points.size
+}
+
+/** Below this a different route isn't worth the surprise of switching. */
+fun minSavingS(remainingS: Double): Double = max(180.0, remainingS * 0.1)
+
+/**
+ * Seconds a fresh route saves over the one being driven, if it is another way and saves enough
+ * to switch; null otherwise. `chosenGapS`: how much slower the driver's own choice was than
+ * the fastest route when they started (an alternative they picked on purpose isn't replaced by
+ * the fastest one at the first check).
+ */
+fun worthSwitching(
+    remainingS: Double,
+    remainingShape: List<LngLat>,
+    candidateTimeS: Double,
+    candidateShape: List<LngLat>,
+    chosenGapS: Double,
+): Double? {
+    val saving = remainingS - candidateTimeS
+    if (saving < minSavingS(remainingS) + chosenGapS) return null
+    // the same roads, only with other times: nothing to switch to
+    if (overlapShare(candidateShape, remainingShape) >= 0.9) return null
+    return saving
+}
+
+/** A fresh route passing this close to where the current route meets an open bridge uses it. */
+private const val SAME_SPOT_M = 5.0
+
+/**
+ * An open bridge is on our road within a few metres; one 15–40 m away may be another road's:
+ * it isn't shown or announced as ahead.
+ */
+private const val POINT_SHOWN_M = 12.0
+
+/** An open bridge reported 12–40 m from the route: our road's or another road's. */
+private fun uncertainPoint(c: TrafficEvent, shape: List<LngLat>): Boolean {
+    val g = c.geometry as? EventGeometry.Point ?: return false
+    val snap = snapToLine(shape, g.at)
+    return snap == null || snap.distanceM > POINT_SHOWN_M
+}
+
+/**
+ * Whether a fresh route gets round the closures ahead on the route being driven. A line
+ * closure: it doesn't lie on the fresh route (in its direction). A point closure (an open
+ * bridge): the fresh route doesn't pass the spot where the current route comes closest to it.
+ * `uncertainOk`: whether an uncertain report (an open bridge 12–40 m away, maybe another
+ * road's) may make the switch: not when the driver is on an alternative they chose.
+ */
+fun avoidsClosures(
+    closures: List<TrafficEvent>,
+    candidateShape: List<LngLat>,
+    currentShape: List<LngLat>,
+    uncertainOk: Boolean = true,
+): Boolean {
+    fun passes(c: TrafficEvent): Boolean {
+        val g = c.geometry as? EventGeometry.Point ?: return eventOnRoute(c.geometry, candidateShape)
+        val spot = snapToLine(currentShape, g.at)?.point ?: return false
+        val pass = snapToLine(candidateShape, spot)
+        return pass != null && pass.distanceM <= SAME_SPOT_M
+    }
+    val certain = closures.filterNot { uncertainPoint(it, currentShape) }
+    // the closures surely on our road must all be gone round; an uncertain one beside it must
+    // not stop that
+    if (certain.isNotEmpty()) return certain.none(::passes)
+    // only uncertain ones: going round one of them is the router saying it was on our road
+    return uncertainOk && closures.any { !passes(it) }
+}
+
+/**
+ * The closures still to come on the route being driven. Not one we are in already: there is no
+ * way round it from inside.
+ */
+fun closuresAhead(ahead: List<EventAhead>): List<TrafficEvent> =
+    ahead.filter { it.event.blocking && it.aheadM > 0 }.map { it.event }
+
+/** The reports ahead to show and announce. */
+fun shownAhead(ahead: List<EventAhead>, shape: List<LngLat>): List<EventAhead> = ahead.filter { a ->
+    val g = a.event.geometry as? EventGeometry.Point
+    if (g == null || !a.event.blocking) true
+    else snapToLine(shape, g.at)?.let { it.distanceM <= POINT_SHOWN_M } ?: false
+}

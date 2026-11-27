@@ -1,0 +1,565 @@
+package org.openwebmap.app.map
+
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Paint
+import android.graphics.Path
+import android.graphics.PointF
+import android.graphics.RectF
+import com.google.gson.JsonObject
+import org.maplibre.android.camera.CameraPosition
+import org.maplibre.android.camera.CameraUpdateFactory
+import org.maplibre.android.geometry.LatLng
+import org.maplibre.android.geometry.LatLngBounds
+import org.maplibre.android.maps.MapLibreMap
+import org.maplibre.android.maps.Style
+import org.maplibre.android.style.expressions.Expression
+import org.maplibre.android.style.expressions.Expression.eq
+import org.maplibre.android.style.expressions.Expression.exponential
+import org.maplibre.android.style.expressions.Expression.get
+import org.maplibre.android.style.expressions.Expression.interpolate
+import org.maplibre.android.style.expressions.Expression.linear
+import org.maplibre.android.style.expressions.Expression.literal
+import org.maplibre.android.style.expressions.Expression.match
+import org.maplibre.android.style.expressions.Expression.stop
+import org.maplibre.android.style.expressions.Expression.zoom
+import org.maplibre.android.style.layers.CircleLayer
+import org.maplibre.android.style.layers.Layer
+import org.maplibre.android.style.layers.LineLayer
+import org.maplibre.android.style.layers.Property
+import org.maplibre.android.style.layers.PropertyFactory.circleColor
+import org.maplibre.android.style.layers.PropertyFactory.circleOpacity
+import org.maplibre.android.style.layers.PropertyFactory.circlePitchAlignment
+import org.maplibre.android.style.layers.PropertyFactory.circleRadius
+import org.maplibre.android.style.layers.PropertyFactory.circleStrokeColor
+import org.maplibre.android.style.layers.PropertyFactory.circleStrokeWidth
+import org.maplibre.android.style.layers.PropertyFactory.iconAllowOverlap
+import org.maplibre.android.style.layers.PropertyFactory.iconIgnorePlacement
+import org.maplibre.android.style.layers.PropertyFactory.iconImage
+import org.maplibre.android.style.layers.PropertyFactory.iconRotate
+import org.maplibre.android.style.layers.PropertyFactory.iconRotationAlignment
+import org.maplibre.android.style.layers.PropertyFactory.lineCap
+import org.maplibre.android.style.layers.PropertyFactory.lineColor
+import org.maplibre.android.style.layers.PropertyFactory.lineDasharray
+import org.maplibre.android.style.layers.PropertyFactory.lineJoin
+import org.maplibre.android.style.layers.PropertyFactory.lineOpacity
+import org.maplibre.android.style.layers.PropertyFactory.lineWidth
+import org.maplibre.android.style.layers.PropertyFactory.visibility
+import org.maplibre.android.style.layers.SymbolLayer
+import org.maplibre.android.style.sources.GeoJsonSource
+import org.maplibre.geojson.Feature
+import org.maplibre.geojson.FeatureCollection
+import org.maplibre.geojson.LineString
+import org.maplibre.geojson.Point
+import org.openwebmap.app.core.api.FlowLevel
+import org.openwebmap.app.core.api.FlowSegment
+import org.openwebmap.app.core.geo.BBox
+import org.openwebmap.app.core.geo.LngLat
+import org.openwebmap.app.core.model.CongestionLevel
+import org.openwebmap.app.core.model.CongestionSpan
+import org.openwebmap.app.core.model.EventGeometry
+import org.openwebmap.app.core.model.Place
+import org.openwebmap.app.core.model.Route
+import org.openwebmap.app.core.model.TrafficEvent
+import org.openwebmap.app.core.model.TrafficEventKind
+import kotlin.math.PI
+import kotlin.math.cos
+import kotlin.math.pow
+
+/** Region the deployment has data for (apps/web/src/config.ts, scripts/data/regions.sh). */
+val REGION_BOUNDS = BBox(2.5, 47.2, 15.1, 55.1)
+
+/** The four countries themselves: the first view of a new user. */
+val COUNTRIES_BOUNDS = BBox(2.54, 49.45, 15.04, 55.06)
+
+/** Placeholders of the exported styles (apps/web/scripts/export-native-style.ts). */
+private const val STYLE_ORIGIN = "https://owm.invalid"
+private const val STYLE_LANG = "name:xx"
+
+/** Layer that our overlays (traffic, routes) are inserted below, so labels stay readable. */
+private const val LABELS_START_LAYER = "roads_labels_minor"
+private const val BUILDINGS_3D_LAYER = "owm-buildings-3d"
+
+private const val SRC_FLOW = "owm-flow"
+private const val SRC_EVENTS = "owm-events"
+private const val SRC_ROUTES = "owm-routes"
+private const val SRC_ROUTE_TRAFFIC = "owm-route-traffic"
+private const val SRC_MARKERS = "owm-markers"
+private const val SRC_ME = "owm-me"
+private const val IMG_ARROW = "owm-nav-arrow"
+
+/** Layers a tap is checked against, most specific first. */
+const val LAYER_EVENT_POINTS = "owm-event-points"
+const val LAYER_EVENT_LINES = "owm-event-lines"
+const val LAYER_ROUTE_ALT = "owm-route-alt"
+const val LAYER_MARKERS = "owm-markers"
+
+enum class MapStyleKind(val asset: String) { LIGHT("light"), DARK("dark"), SATELLITE("satellite") }
+
+/** What a tap on the map hit. */
+sealed interface MapTap {
+    data class Event(val id: String) : MapTap
+    data class AlternativeRoute(val index: Int) : MapTap
+    data class Poi(val name: String, val at: LngLat) : MapTap
+    data class Marker(val placeId: String) : MapTap
+    data object Nothing : MapTap
+}
+
+/** Where the position is drawn; `bearing` set: as a direction arrow (navigation). */
+data class MePuck(val at: LngLat, val accuracyM: Double?, val bearing: Double?)
+
+/**
+ * Our layers on a MapLibre map: live traffic, routes, markers and the position. Used by the
+ * phone's map and the car's. Everything set here survives a style change (light/dark,
+ * satellite): the data is kept and put back when the new style has loaded.
+ */
+class MapController(private val context: Context, val map: MapLibreMap) {
+    private var style: Style? = null
+    private var styleKey: String? = null
+
+    private var flow: List<FlowSegment> = emptyList()
+    private var events: List<TrafficEvent> = emptyList()
+    private var routes: List<Route> = emptyList()
+    private var selectedRoute = 0
+    private var congestion: List<CongestionSpan> = emptyList()
+    private var markers: List<Pair<Place, String>> = emptyList()
+    private var me: MePuck? = null
+    private var trafficVisible = true
+    private var backdropShown: Boolean? = null
+
+    init {
+        map.uiSettings.apply {
+            isLogoEnabled = false
+            // credits are in the app's "About": the map has no room for a second line of them
+            isAttributionEnabled = false
+            isCompassEnabled = false
+            isTiltGesturesEnabled = true
+        }
+        map.setMinZoomPreference(3.0)
+        map.setMaxZoomPreference(19.5)
+        map.addOnCameraIdleListener {
+            syncBackdrop()
+            syncBuildings()
+        }
+    }
+
+    /**
+     * Loads the style for a server, look and label language. Does nothing if that is what is
+     * shown already.
+     */
+    fun setStyle(kind: MapStyleKind, serverUrl: String, language: String) {
+        val key = "$kind|$serverUrl|$language"
+        if (key == styleKey) return
+        styleKey = key
+        style = null
+        val json = context.assets.open("style/${kind.asset}.json").bufferedReader().use { it.readText() }
+            .replace(STYLE_ORIGIN, serverUrl.ifEmpty { STYLE_ORIGIN })
+            .replace(STYLE_LANG, "name:$language")
+        map.setStyle(Style.Builder().fromJson(json)) { loaded ->
+            // a later setStyle won: this one is being replaced
+            if (key != styleKey) return@setStyle
+            style = loaded
+            backdropShown = null
+            addOverlays(loaded)
+            syncBackdrop()
+            syncBuildings()
+        }
+    }
+
+    private fun addOverlays(style: Style) {
+        fun below(layer: Layer) {
+            if (style.getLayer(LABELS_START_LAYER) != null) style.addLayerBelow(layer, LABELS_START_LAYER)
+            else style.addLayer(layer)
+        }
+        val width = { scale: Float ->
+            interpolate(linear(), zoom(), stop(6, 4f * scale), stop(14, 8f * scale), stop(18, 14f * scale))
+        }
+
+        style.addSource(GeoJsonSource(SRC_FLOW, flowFeatures()))
+        below(
+            LineLayer("owm-flow", SRC_FLOW).withProperties(
+                lineCap(Property.LINE_CAP_ROUND),
+                lineJoin(Property.LINE_JOIN_ROUND),
+                lineColor(
+                    match(
+                        get("level"), literal("#16a34a"),
+                        stop("moderate", "#eab308"), stop("slow", "#f97316"),
+                        stop("jam", "#dc2626"), stop("closed", "#7f1d1d"),
+                    ),
+                ),
+                lineWidth(interpolate(linear(), zoom(), stop(6, 1.2f), stop(12, 2.5f), stop(16, 5f))),
+                lineOpacity(0.85f),
+            ),
+        )
+
+        style.addSource(GeoJsonSource(SRC_EVENTS, eventFeatures()))
+        below(
+            LineLayer(LAYER_EVENT_LINES, SRC_EVENTS).withProperties(
+                lineColor(match(get("kind"), literal("#f97316"), stop("closure", "#b91c1c"))),
+                lineWidth(interpolate(linear(), zoom(), stop(6, 2f), stop(12, 4f), stop(16, 7f))),
+                lineDasharray(arrayOf(1.5f, 1f)),
+            ).withFilter(eq(Expression.geometryType(), literal("LineString"))).apply { minZoom = 7f },
+        )
+
+        style.addSource(GeoJsonSource(SRC_ROUTES, routeFeatures()))
+        below(
+            LineLayer(LAYER_ROUTE_ALT, SRC_ROUTES).withProperties(
+                lineCap(Property.LINE_CAP_ROUND),
+                lineJoin(Property.LINE_JOIN_ROUND),
+                lineColor("#94a3b8"),
+                lineWidth(width(1f)),
+                lineOpacity(0.9f),
+            ).withFilter(eq(get("selected"), literal(false))),
+        )
+        below(
+            LineLayer("owm-route-casing", SRC_ROUTES).withProperties(
+                lineCap(Property.LINE_CAP_ROUND),
+                lineJoin(Property.LINE_JOIN_ROUND),
+                lineColor("#1e40af"),
+                lineWidth(width(1.4f)),
+            ).withFilter(eq(get("selected"), literal(true))),
+        )
+        below(
+            LineLayer("owm-route", SRC_ROUTES).withProperties(
+                lineCap(Property.LINE_CAP_ROUND),
+                lineJoin(Property.LINE_JOIN_ROUND),
+                lineColor("#3b82f6"),
+                lineWidth(width(1f)),
+            ).withFilter(eq(get("selected"), literal(true))),
+        )
+        style.addSource(GeoJsonSource(SRC_ROUTE_TRAFFIC, congestionFeatures()))
+        below(
+            LineLayer("owm-route-traffic", SRC_ROUTE_TRAFFIC).withProperties(
+                lineCap(Property.LINE_CAP_ROUND),
+                lineJoin(Property.LINE_JOIN_ROUND),
+                // the colours of the live traffic layer
+                lineColor(match(get("level"), literal("#dc2626"), stop("moderate", "#eab308"), stop("slow", "#f97316"))),
+                lineWidth(width(1f)),
+            ),
+        )
+
+        // above the labels: what the user is looking for must not hide under a street name
+        style.addLayer(
+            CircleLayer(LAYER_EVENT_POINTS, SRC_EVENTS).withProperties(
+                circleColor(match(get("kind"), literal("#f97316"), stop("closure", "#b91c1c"))),
+                circleRadius(interpolate(linear(), zoom(), stop(7, 4f), stop(14, 8f))),
+                circleStrokeColor("#ffffff"),
+                circleStrokeWidth(2f),
+            ).apply { minZoom = 7f },
+        )
+        style.addSource(GeoJsonSource(SRC_MARKERS, markerFeatures()))
+        style.addLayer(
+            CircleLayer(LAYER_MARKERS, SRC_MARKERS).withProperties(
+                circleColor(
+                    match(
+                        get("role"), literal("#dc2626"),
+                        stop("start", "#ffffff"), stop("stop", "#1e40af"), stop("result", "#15803d"),
+                    ),
+                ),
+                circleRadius(match(get("role"), literal(9f), stop("result", 7f), stop("start", 7f))),
+                circleStrokeColor(match(get("role"), literal("#ffffff"), stop("start", "#1e40af"))),
+                circleStrokeWidth(3f),
+            ),
+        )
+
+        style.addImage(IMG_ARROW, arrowBitmap())
+        style.addSource(GeoJsonSource(SRC_ME, meFeatures()))
+        style.addLayer(
+            CircleLayer("owm-me-accuracy", SRC_ME).withProperties(
+                circleColor("#3b82f6"),
+                circleOpacity(0.15f),
+                circlePitchAlignment(Property.CIRCLE_PITCH_ALIGNMENT_MAP),
+                // metres as pixels: doubles with every zoom level
+                circleRadius(interpolate(exponential(2f), zoom(), stop(0, get("r0")), stop(22, get("r22")))),
+            ).withFilter(Expression.has("r0")),
+        )
+        style.addLayer(
+            CircleLayer("owm-me-dot", SRC_ME).withProperties(
+                circleColor("#2563eb"),
+                circleRadius(7f),
+                circleStrokeColor("#ffffff"),
+                circleStrokeWidth(3f),
+            ).withFilter(Expression.not(Expression.has("bearing"))),
+        )
+        style.addLayer(
+            SymbolLayer("owm-me-arrow", SRC_ME).withProperties(
+                iconImage(IMG_ARROW),
+                iconRotate(get("bearing")),
+                iconRotationAlignment(Property.ICON_ROTATION_ALIGNMENT_MAP),
+                iconAllowOverlap(true),
+                iconIgnorePlacement(true),
+            ).withFilter(Expression.has("bearing")),
+        )
+        applyTrafficVisibility()
+    }
+
+    /** The navigation arrow: a blue chevron with a white edge, pointing north (rotated by the layer). */
+    private fun arrowBitmap(): Bitmap {
+        val size = (44 * context.resources.displayMetrics.density).toInt()
+        val bitmap = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(bitmap)
+        val s = size.toFloat()
+        val path = Path().apply {
+            moveTo(s * 0.5f, s * 0.08f)
+            lineTo(s * 0.86f, s * 0.88f)
+            lineTo(s * 0.5f, s * 0.7f)
+            lineTo(s * 0.14f, s * 0.88f)
+            close()
+        }
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+        paint.style = Paint.Style.FILL
+        paint.color = Color.parseColor("#2563eb")
+        canvas.drawPath(path, paint)
+        paint.style = Paint.Style.STROKE
+        paint.strokeWidth = s * 0.07f
+        paint.strokeJoin = Paint.Join.ROUND
+        paint.color = Color.WHITE
+        canvas.drawPath(path, paint)
+        return bitmap
+    }
+
+    private fun line(points: List<LngLat>) = LineString.fromLngLats(points.map { Point.fromLngLat(it.lon, it.lat) })
+
+    private fun flowFeatures() = FeatureCollection.fromFeatures(
+        flow.filter { it.coordinates.size >= 2 }.map {
+            Feature.fromGeometry(line(it.coordinates), JsonObject().apply { addProperty("level", it.level.wire) })
+        },
+    )
+
+    private fun eventFeatures() = FeatureCollection.fromFeatures(
+        events.mapNotNull { e ->
+            val geometry = when (val g = e.geometry) {
+                is EventGeometry.Point -> Point.fromLngLat(g.at.lon, g.at.lat)
+                is EventGeometry.Line -> if (g.coordinates.size >= 2) line(g.coordinates) else return@mapNotNull null
+            }
+            val props = JsonObject().apply {
+                addProperty("id", e.id)
+                addProperty("kind", if (e.kind == TrafficEventKind.CLOSURE || e.blocking) "closure" else "other")
+            }
+            // a line also gets a point where it starts, so it can be tapped at any zoom
+            val start = (e.geometry as? EventGeometry.Line)?.coordinates?.first()
+            listOfNotNull(
+                Feature.fromGeometry(geometry, props),
+                start?.let { Feature.fromGeometry(Point.fromLngLat(it.lon, it.lat), props) },
+            )
+        }.flatten(),
+    )
+
+    private fun routeFeatures() = FeatureCollection.fromFeatures(
+        // the selected route last: drawn on top, and hit first
+        routes.withIndex().sortedBy { it.index == selectedRoute }.filter { it.value.shape.size >= 2 }.map { (i, r) ->
+            Feature.fromGeometry(
+                line(r.shape),
+                JsonObject().apply {
+                    addProperty("index", i)
+                    addProperty("selected", i == selectedRoute)
+                },
+            )
+        },
+    )
+
+    private fun congestionFeatures() = FeatureCollection.fromFeatures(
+        congestion.map {
+            Feature.fromGeometry(
+                line(it.coordinates),
+                JsonObject().apply {
+                    addProperty(
+                        "level",
+                        when (it.level) {
+                            CongestionLevel.MODERATE -> "moderate"
+                            CongestionLevel.SLOW -> "slow"
+                            CongestionLevel.JAM -> "jam"
+                        },
+                    )
+                },
+            )
+        },
+    )
+
+    private fun markerFeatures() = FeatureCollection.fromFeatures(
+        markers.map { (place, role) ->
+            Feature.fromGeometry(
+                Point.fromLngLat(place.lngLat.lon, place.lngLat.lat),
+                JsonObject().apply {
+                    addProperty("id", place.id)
+                    addProperty("role", role)
+                },
+            )
+        },
+    )
+
+    private fun meFeatures(): FeatureCollection {
+        val puck = me ?: return FeatureCollection.fromFeatures(emptyList())
+        val props = JsonObject()
+        puck.bearing?.let { props.addProperty("bearing", it) }
+        puck.accuracyM?.takeIf { it > 15 && puck.bearing == null }?.let { accuracy ->
+            // pixels per metre at zoom 0 at this latitude (512 px tiles)
+            val perMetre = 512 / (2 * PI * 6_378_137 * cos(puck.at.lat * PI / 180))
+            props.addProperty("r0", accuracy * perMetre)
+            props.addProperty("r22", accuracy * perMetre * 2.0.pow(22))
+        }
+        return FeatureCollection.fromFeatures(listOf(Feature.fromGeometry(Point.fromLngLat(puck.at.lon, puck.at.lat), props)))
+    }
+
+    private fun source(id: String) = style?.getSourceAs<GeoJsonSource>(id)
+
+    fun setFlow(segments: List<FlowSegment>) {
+        flow = segments
+        source(SRC_FLOW)?.setGeoJson(flowFeatures())
+    }
+
+    fun setEvents(list: List<TrafficEvent>) {
+        events = list
+        source(SRC_EVENTS)?.setGeoJson(eventFeatures())
+    }
+
+    fun setTrafficVisible(visible: Boolean) {
+        trafficVisible = visible
+        applyTrafficVisibility()
+    }
+
+    private fun applyTrafficVisibility() {
+        val value = if (trafficVisible) Property.VISIBLE else Property.NONE
+        for (id in listOf("owm-flow", LAYER_EVENT_LINES, LAYER_EVENT_POINTS)) {
+            style?.getLayer(id)?.setProperties(visibility(value))
+        }
+    }
+
+    fun setRoutes(list: List<Route>, selected: Int) {
+        routes = list
+        selectedRoute = selected
+        source(SRC_ROUTES)?.setGeoJson(routeFeatures())
+    }
+
+    fun setCongestion(spans: List<CongestionSpan>) {
+        congestion = spans
+        source(SRC_ROUTE_TRAFFIC)?.setGeoJson(congestionFeatures())
+    }
+
+    /** Places to mark, each with its role: "selected", "destination", "start", "stop" or "result". */
+    fun setMarkers(list: List<Pair<Place, String>>) {
+        markers = list
+        source(SRC_MARKERS)?.setGeoJson(markerFeatures())
+    }
+
+    fun setMe(puck: MePuck?) {
+        me = puck
+        source(SRC_ME)?.setGeoJson(meFeatures())
+    }
+
+    /**
+     * The world overview under the regional map is only drawn while the view reaches beyond the
+     * region: hidden layers make MapLibre skip its tiles (the web app's `syncBackdrop`).
+     */
+    private fun syncBackdrop() {
+        val style = style ?: return
+        val b = map.projection.visibleRegion.latLngBounds
+        val show = !REGION_BOUNDS.contains(BBox(b.longitudeWest, b.latitudeSouth, b.longitudeEast, b.latitudeNorth))
+        if (show == backdropShown) return
+        backdropShown = show
+        val value = if (show) Property.VISIBLE else Property.NONE
+        for (layer in style.layers) if (layer.id.startsWith("backdrop-")) layer.setProperties(visibility(value))
+    }
+
+    /** Extruded buildings only while the map is tilted (flat, the outlines are enough). */
+    private fun syncBuildings() {
+        val tilted = map.cameraPosition.tilt > 20
+        style?.getLayer(BUILDINGS_3D_LAYER)?.setProperties(visibility(if (tilted) Property.VISIBLE else Property.NONE))
+    }
+
+    val center: LngLat get() = map.cameraPosition.target?.let { LngLat(it.longitude, it.latitude) } ?: LngLat(10.0, 51.0)
+    val zoom: Double get() = map.cameraPosition.zoom
+
+    val visibleBounds: BBox
+        get() = map.projection.visibleRegion.latLngBounds.let {
+            BBox(it.longitudeWest, it.latitudeSouth, it.longitudeEast, it.latitudeNorth)
+        }
+
+    /** Room the panels take from the map, in pixels: the camera keeps its target clear of them. */
+    fun setPadding(left: Int, top: Int, right: Int, bottom: Int) {
+        val p = map.cameraPosition.padding
+        if (p != null && p[0].toInt() == left && p[1].toInt() == top && p[2].toInt() == right && p[3].toInt() == bottom) return
+        map.moveCamera(
+            CameraUpdateFactory.newCameraPosition(
+                CameraPosition.Builder().padding(left.toDouble(), top.toDouble(), right.toDouble(), bottom.toDouble()).build(),
+            ),
+        )
+    }
+
+    fun jumpTo(at: LngLat, zoom: Double) {
+        map.moveCamera(CameraUpdateFactory.newLatLngZoom(LatLng(at.lat, at.lon), zoom))
+    }
+
+    fun flyTo(at: LngLat, zoom: Double? = null, durationMs: Int = 700) {
+        val target = CameraPosition.Builder().target(LatLng(at.lat, at.lon))
+        zoom?.let { target.zoom(it) }
+        map.animateCamera(CameraUpdateFactory.newCameraPosition(target.build()), durationMs)
+    }
+
+    /** Fits a box into the part of the map the panels leave free, with a margin. */
+    fun fit(box: BBox, marginPx: Int, animate: Boolean = true, maxZoom: Double = 16.0) {
+        // a point (or nearly): fitting it would zoom all the way in
+        if (box.east - box.west < 1e-5 && box.north - box.south < 1e-5) {
+            flyTo(LngLat(box.west, box.south), maxZoom)
+            return
+        }
+        val bounds = LatLngBounds.from(box.north, box.east, box.south, box.west)
+        val position = map.getCameraForLatLngBounds(bounds, intArrayOf(marginPx, marginPx, marginPx, marginPx)) ?: return
+        val fitted = if (position.zoom > maxZoom) CameraPosition.Builder(position).zoom(maxZoom).build() else position
+        val update = CameraUpdateFactory.newCameraPosition(CameraPosition.Builder(fitted).bearing(0.0).tilt(0.0).build())
+        if (animate) map.animateCamera(update, 700) else map.moveCamera(update)
+    }
+
+    /** The navigation view: behind the position, looking along the route. */
+    fun follow(at: LngLat, bearing: Double?, zoom: Double, tilt: Double, durationMs: Int = 900) {
+        val position = CameraPosition.Builder().target(LatLng(at.lat, at.lon)).zoom(zoom).tilt(tilt)
+        bearing?.let { position.bearing(it) }
+        map.animateCamera(CameraUpdateFactory.newCameraPosition(position.build()), durationMs)
+    }
+
+    fun resetNorth() {
+        map.animateCamera(
+            CameraUpdateFactory.newCameraPosition(CameraPosition.Builder().bearing(0.0).tilt(0.0).build()),
+            400,
+        )
+    }
+
+    fun zoomBy(delta: Double) {
+        map.animateCamera(CameraUpdateFactory.zoomBy(delta), 250)
+    }
+
+    fun toLngLat(point: PointF): LngLat = map.projection.fromScreenLocation(point).let { LngLat(it.longitude, it.latitude) }
+
+    /** What is under a tap: our own things first, then a named place of the basemap. */
+    fun hitTest(point: PointF): MapTap {
+        val slop = 14 * context.resources.displayMetrics.density
+        val box = RectF(point.x - slop, point.y - slop, point.x + slop, point.y + slop)
+        map.queryRenderedFeatures(box, LAYER_MARKERS).firstOrNull()?.getStringProperty("id")?.let { return MapTap.Marker(it) }
+        if (trafficVisible) {
+            map.queryRenderedFeatures(box, LAYER_EVENT_POINTS, LAYER_EVENT_LINES).firstOrNull()
+                ?.getStringProperty("id")?.let { return MapTap.Event(it) }
+        }
+        map.queryRenderedFeatures(box, LAYER_ROUTE_ALT).firstOrNull()
+            ?.getNumberProperty("index")?.let { return MapTap.AlternativeRoute(it.toInt()) }
+        for (f in map.queryRenderedFeatures(box, "pois")) {
+            val at = f.geometry() as? Point ?: continue
+            // the label as the map shows it: the UI language first
+            val name = listOf("name:${styleKey?.substringAfterLast('|')}", "name")
+                .firstNotNullOfOrNull { key -> f.properties()?.get(key)?.takeIf { it.isJsonPrimitive }?.asString }
+                ?.takeIf { it.isNotBlank() } ?: continue
+            return MapTap.Poi(name, LngLat(at.longitude(), at.latitude()))
+        }
+        return MapTap.Nothing
+    }
+}
+
+private val FlowLevel.wire: String
+    get() = when (this) {
+        FlowLevel.FREE -> "free"
+        FlowLevel.MODERATE -> "moderate"
+        FlowLevel.SLOW -> "slow"
+        FlowLevel.JAM -> "jam"
+        FlowLevel.CLOSED -> "closed"
+    }

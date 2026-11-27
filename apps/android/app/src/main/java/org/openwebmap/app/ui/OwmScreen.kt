@@ -1,0 +1,380 @@
+package org.openwebmap.app.ui
+
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Surface
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import org.openwebmap.app.R
+import org.openwebmap.app.core.geo.LngLat
+import org.openwebmap.app.core.model.Fix
+import org.openwebmap.app.core.nav.NavState
+import org.openwebmap.app.data.BaseLayer
+import org.openwebmap.app.data.Prefs
+import org.openwebmap.app.map.COUNTRIES_BOUNDS
+import org.openwebmap.app.map.MapController
+import org.openwebmap.app.map.MapStyleKind
+import org.openwebmap.app.map.MapTap
+import org.openwebmap.app.map.MePuck
+import kotlin.math.roundToInt
+
+/** Panels that take the whole window on a phone (a list or a form needs the room). */
+private val FULL_SCREEN = setOf(Panel.SEARCH, Panel.SAVED, Panel.SETTINGS, Panel.STEPS)
+
+/**
+ * The whole app: the map behind everything, and the panel placed for the window (a sheet on
+ * phones, a side panel on tablets and unfolded foldables, below the fold on a half-opened one).
+ */
+@Composable
+fun OwmScreen(vm: AppViewModel, fold: Fold?, requestLocation: () -> Unit) {
+    val ui by vm.ui.collectAsStateWithLifecycle()
+    val prefs by vm.prefs.collectAsStateWithLifecycle()
+    val nav by vm.nav.collectAsStateWithLifecycle()
+    val saved by vm.places.collectAsStateWithLifecycle()
+    // lifecycle-aware: the device is not asked for its position while the app is hidden
+    val fix by vm.fixes.collectAsStateWithLifecycle(initialValue = null)
+    val flow by vm.flow.collectAsStateWithLifecycle()
+    val events by vm.events.collectAsStateWithLifecycle()
+
+    var controller by remember { mutableStateOf<MapController?>(null) }
+    var bearing by remember { mutableStateOf(0.0) }
+    val dark = isDark(prefs.theme)
+    val density = LocalDensity.current
+    val snackbar = remember { SnackbarHostState() }
+    val context = LocalContext.current
+
+    BackHandler(enabled = nav == null && ui.stack.size > 1) { vm.back() }
+
+    LaunchedEffect(Unit) {
+        vm.notices.collect { notice ->
+            snackbar.showSnackbar(
+                context.getString(
+                    when (notice) {
+                        Notice.NO_LOCATION -> R.string.locationUnavailable
+                        Notice.LOCATION_OFF -> R.string.locationOff
+                        Notice.SERVER_SAVED -> R.string.serverSaved
+                        Notice.SERVER_INVALID -> R.string.serverInvalid
+                    },
+                ),
+            )
+        }
+    }
+
+    val mapReady = { ready: MapController -> controller = ready }
+    val mapEvents = remember(vm) {
+        object : MapEvents {
+            override fun onReady(controller: MapController) {
+                val start = vm.prefs.value.camera
+                if (start != null) controller.jumpTo(LngLat(start.first, start.second), start.third)
+                else controller.fit(COUNTRIES_BOUNDS, 0, animate = false)
+                mapReady(controller)
+            }
+
+            override fun onTap(tap: MapTap, at: LngLat) {
+                when (tap) {
+                    is MapTap.Event -> vm.openEvent(tap.id)
+                    is MapTap.AlternativeRoute -> vm.selectRoute(tap.index)
+                    is MapTap.Poi -> vm.onPoiTapped(tap.name, tap.at)
+                    is MapTap.Marker -> vm.ui.value.categoryPlaces.firstOrNull { it.id == tap.placeId }?.let { vm.showPlace(it, moveMap = false) }
+                    MapTap.Nothing -> Unit
+                }
+            }
+
+            override fun onLongPress(at: LngLat) = vm.onMapLongPress(at)
+            override fun onMovedByUser() = vm.onMapMovedByUser()
+            override fun onIdle(controller: MapController) {
+                bearing = controller.map.cameraPosition.bearing
+                vm.onViewChanged(controller.center, controller.zoom, controller.visibleBounds)
+            }
+        }
+    }
+
+    BoxWithConstraints(Modifier.fillMaxSize().testTag("root")) {
+        val layout = chooseLayout(maxWidth.value, maxHeight.value, fold)
+        val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+        val windowHeight = maxHeight
+        val windowWidthPx = constraints.maxWidth
+        val windowHeightPx = constraints.maxHeight
+        var sheetHeightPx by remember { mutableIntStateOf(0) }
+        var topBarHeightPx by remember { mutableIntStateOf(0) }
+        var navTopPx by remember { mutableIntStateOf(0) }
+        var navBottomPx by remember { mutableIntStateOf(0) }
+        val insets = WindowInsets.safeDrawing.asPaddingValues()
+        val insetTopPx = with(density) { insets.calculateTopPadding().roundToPx() }
+        val insetBottomPx = with(density) { insets.calculateBottomPadding().roundToPx() }
+
+        MapSurface(mapEvents, Modifier.fillMaxSize())
+
+        MapEffects(controller, ui, prefs, nav, fix, flow, events, dark, vm.strings.language)
+        CameraCommands(vm, controller)
+
+        // the part of the map the panels leave free: the camera keeps its target in it
+        LaunchedEffect(controller, layout, sheetHeightPx, topBarHeightPx, navTopPx, navBottomPx, nav != null, ui.panel, insetTopPx, insetBottomPx) {
+            val c = controller ?: return@LaunchedEffect
+            val dp = density.density
+            val navigating = nav != null
+            var left = 0
+            var top = insetTopPx
+            var right = 0
+            var bottom = insetBottomPx
+            when (layout) {
+                PaneLayout.Sheet -> {
+                    if (navigating) {
+                        // the position sits in the lower part of what the banner leaves free
+                        top = navTopPx + ((windowHeightPx - navTopPx - navBottomPx) * 0.3).roundToInt()
+                        bottom = navBottomPx
+                    } else if (ui.panel == Panel.HOME) {
+                        top = maxOf(insetTopPx, topBarHeightPx)
+                    } else if (ui.panel in FULL_SCREEN) {
+                        // the map is hidden: keep its padding for when it shows again
+                        return@LaunchedEffect
+                    } else {
+                        bottom = maxOf(insetBottomPx, sheetHeightPx)
+                    }
+                }
+                is PaneLayout.Side -> {
+                    val start = (layout.mapStartDp * dp).roundToInt()
+                    if (rtl) right = start else left = start
+                    if (navigating) top = insetTopPx + ((windowHeightPx - insetTopPx - insetBottomPx) * 0.3).roundToInt()
+                }
+                is PaneLayout.Tabletop -> {
+                    bottom = windowHeightPx - (layout.mapBottomDp * dp).roundToInt()
+                    if (navigating) top = navTopPx
+                }
+            }
+            // never so much that nothing of the map is left to aim at
+            if (left + right > windowWidthPx * 0.8 || top + bottom > windowHeightPx * 0.8) return@LaunchedEffect
+            c.setPadding(left, top, right, bottom)
+        }
+
+        val currentNav = nav
+        if (currentNav != null) {
+            NavigationOverlay(
+                state = currentNav,
+                following = ui.navFollowing,
+                layout = layout,
+                strings = vm.strings,
+                onRecenter = vm::recenter,
+                onMute = vm::setMuted,
+                onStop = vm::stopNavigation,
+                onTopHeight = { navTopPx = it },
+                onBottomHeight = { navBottomPx = it },
+            )
+        } else {
+            val panel: @Composable () -> Unit = {
+                PanelContent(vm, ui, prefs, saved, fix, layout, requestLocation)
+            }
+            val buttons: @Composable (Modifier) -> Unit = { modifier ->
+                MapButtons(
+                    modifier = modifier,
+                    prefs = prefs,
+                    bearing = bearing,
+                    following = ui.following,
+                    showZoom = layout != PaneLayout.Sheet,
+                    onLocate = { if (vm.hasLocationPermission) vm.locate() else requestLocation() },
+                    onNorth = vm::resetNorth,
+                    onZoom = vm::zoomBy,
+                    onTraffic = vm::setShowTraffic,
+                    onBaseLayer = vm::setBaseLayer,
+                )
+            }
+            when (layout) {
+                PaneLayout.Sheet -> {
+                    val fullScreen = ui.panel in FULL_SCREEN
+                    if (ui.panel == Panel.HOME) {
+                        HomeTopBar(vm, saved, Modifier.align(Alignment.TopCenter).onSizeChanged { topBarHeightPx = it.height })
+                    }
+                    Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth()) {
+                        if (!fullScreen) buttons(Modifier.align(Alignment.End).padding(12.dp))
+                        if (ui.panel != Panel.HOME) {
+                            if (fullScreen) {
+                                Surface(Modifier.fillMaxSize().testTag("panel"), color = MaterialTheme.colorScheme.surface) {
+                                    Box(Modifier.windowInsetsPadding(WindowInsets.safeDrawing)) { panel() }
+                                }
+                            } else {
+                                BottomSheet(
+                                    collapsed = ui.collapsed,
+                                    onCollapsed = vm::setCollapsed,
+                                    maxHeight = windowHeight * 0.62f,
+                                    modifier = Modifier.onSizeChanged { sheetHeightPx = it.height },
+                                    content = panel,
+                                )
+                            }
+                        } else {
+                            // keeps the map buttons above the system's navigation bar
+                            Box(Modifier.windowInsetsPadding(WindowInsets.safeDrawing))
+                        }
+                    }
+                }
+                is PaneLayout.Side -> {
+                    Surface(
+                        Modifier.align(Alignment.CenterStart).width(layout.widthDp.dp).fillMaxHeight().testTag("panel"),
+                        color = MaterialTheme.colorScheme.surface,
+                        shadowElevation = 6.dp,
+                    ) {
+                        Box(Modifier.windowInsetsPadding(WindowInsets.safeDrawing)) { panel() }
+                    }
+                    buttons(Modifier.align(Alignment.BottomEnd).windowInsetsPadding(WindowInsets.safeDrawing).padding(16.dp))
+                }
+                is PaneLayout.Tabletop -> {
+                    Box(Modifier.fillMaxWidth().height(layout.mapBottomDp.dp)) {
+                        buttons(Modifier.align(Alignment.BottomEnd).padding(12.dp))
+                    }
+                    Surface(
+                        Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(windowHeight - layout.panelTopDp.dp).testTag("panel"),
+                        color = MaterialTheme.colorScheme.surface,
+                    ) {
+                        Box(Modifier.windowInsetsPadding(WindowInsets.safeDrawing)) { panel() }
+                    }
+                }
+            }
+        }
+
+        SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).windowInsetsPadding(WindowInsets.safeDrawing))
+
+        if (prefs.serverUrl.isEmpty() && nav == null && ui.panel != Panel.SETTINGS) {
+            NoServerCard(Modifier.align(Alignment.Center), onOpenSettings = vm::openSettings)
+        }
+    }
+}
+
+/** Puts the app's state on the map: style, traffic, routes, markers, position, camera. */
+@Composable
+private fun MapEffects(
+    controller: MapController?,
+    ui: UiState,
+    prefs: Prefs,
+    nav: NavState?,
+    fix: Fix?,
+    flow: List<org.openwebmap.app.core.api.FlowSegment>,
+    events: List<org.openwebmap.app.core.model.TrafficEvent>,
+    dark: Boolean,
+    language: String,
+) {
+    val c = controller ?: return
+    val navigating = nav != null
+    LaunchedEffect(c, dark, prefs.baseLayer, prefs.serverUrl, language) {
+        val kind = when {
+            prefs.baseLayer == BaseLayer.SATELLITE -> MapStyleKind.SATELLITE
+            dark -> MapStyleKind.DARK
+            else -> MapStyleKind.LIGHT
+        }
+        c.setStyle(kind, prefs.serverUrl, language)
+    }
+    LaunchedEffect(c, flow) { c.setFlow(flow) }
+    LaunchedEffect(c, events) { c.setEvents(events) }
+    LaunchedEffect(c, prefs.showTraffic) { c.setTrafficVisible(prefs.showTraffic) }
+    LaunchedEffect(c, ui.routes, ui.selectedRoute, nav?.route) {
+        if (nav != null) c.setRoutes(listOf(nav.route), 0) else c.setRoutes(ui.routes, ui.selectedRoute)
+    }
+    LaunchedEffect(c, nav?.congestion) { c.setCongestion(nav?.congestion ?: emptyList()) }
+    LaunchedEffect(c, ui.place, ui.to, ui.from, ui.categoryPlaces, ui.panel, nav?.destination) {
+        val markers = buildList {
+            if (nav != null) {
+                nav.destination?.let { add(it to "destination") }
+            } else {
+                if (ui.panel == Panel.CATEGORY || (ui.panel == Panel.PLACE && ui.category != null)) {
+                    ui.categoryPlaces.forEach { add(it to "result") }
+                }
+                if (ui.panel == Panel.DIRECTIONS || ui.panel == Panel.STEPS) {
+                    ui.from?.let { add(it to "start") }
+                    ui.to?.let { add(it to "destination") }
+                } else {
+                    ui.place?.let { add(it to "selected") }
+                }
+            }
+        }
+        c.setMarkers(markers)
+    }
+    // the position: on the route with its direction while navigating, the device's otherwise
+    val navPosition = nav?.position
+    LaunchedEffect(c, navPosition, nav?.progress?.bearingDeg, fix, navigating) {
+        c.setMe(
+            when {
+                nav != null -> navPosition?.let { MePuck(it, null, nav.progress?.bearingDeg ?: nav.fix?.bearingDeg ?: 0.0) }
+                else -> fix?.let { MePuck(it.lngLat, it.accuracyM, null) }
+            },
+        )
+    }
+    // camera: behind the position while navigating, on it while "following"
+    LaunchedEffect(c, navPosition, ui.navFollowing, navigating) {
+        if (nav == null || !ui.navFollowing) return@LaunchedEffect
+        val at = navPosition ?: return@LaunchedEffect
+        if (nav.arrived) return@LaunchedEffect
+        val fast = (nav.fix?.speedMps ?: 0.0) > 22
+        c.follow(at, nav.progress?.bearingDeg, if (fast) 15.5 else 17.0, 50.0)
+    }
+    LaunchedEffect(c, navigating) {
+        // back from navigation: flat and north up again
+        if (!navigating) c.resetNorth()
+    }
+    LaunchedEffect(c, fix, ui.following, navigating) {
+        if (navigating || !ui.following) return@LaunchedEffect
+        fix?.let { c.flyTo(it.lngLat, durationMs = 600) }
+    }
+}
+
+/** Runs the view model's one-off camera moves on the map. */
+@Composable
+private fun CameraCommands(vm: AppViewModel, controller: MapController?) {
+    val c = controller ?: return
+    val margin = with(LocalDensity.current) { 56.dp.roundToPx() }
+    LaunchedEffect(c) {
+        vm.camera.collect { command ->
+            when (command) {
+                is CameraCommand.FlyTo -> c.flyTo(command.at, command.zoom)
+                is CameraCommand.Fit -> c.fit(command.box, margin)
+                CameraCommand.ResetNorth -> c.resetNorth()
+                is CameraCommand.ZoomBy -> c.zoomBy(command.delta)
+            }
+        }
+    }
+}
+
+@Composable
+private fun NoServerCard(modifier: Modifier, onOpenSettings: () -> Unit) {
+    Surface(modifier.padding(24.dp), shape = MaterialTheme.shapes.large, shadowElevation = 6.dp, tonalElevation = 2.dp) {
+        Column(Modifier.padding(20.dp)) {
+            androidx.compose.material3.Text(stringResource(R.string.noServerTitle), style = MaterialTheme.typography.titleMedium)
+            androidx.compose.material3.Text(
+                stringResource(R.string.noServerText),
+                Modifier.padding(top = 8.dp, bottom = 12.dp),
+                style = MaterialTheme.typography.bodyMedium,
+            )
+            androidx.compose.material3.Button(onClick = onOpenSettings) {
+                androidx.compose.material3.Text(stringResource(R.string.settings))
+            }
+        }
+    }
+}

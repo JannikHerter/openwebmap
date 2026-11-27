@@ -1,0 +1,158 @@
+package org.openwebmap.app.core.geo
+
+import kotlinx.serialization.Serializable
+import kotlin.math.PI
+import kotlin.math.asin
+import kotlin.math.atan2
+import kotlin.math.cos
+import kotlin.math.hypot
+import kotlin.math.max
+import kotlin.math.min
+import kotlin.math.pow
+import kotlin.math.sin
+import kotlin.math.sqrt
+
+/*
+ * Geometry on WGS84 coordinates. Same formulas and constants as the web app
+ * (apps/web/src/lib/geo.ts), so both snap a position to a route the same way.
+ */
+
+@Serializable
+data class LngLat(val lon: Double, val lat: Double) {
+    val isValid: Boolean
+        get() = lon.isFinite() && lat.isFinite() && lat in -90.0..90.0 && lon in -180.0..180.0
+}
+
+/** west, south, east, north */
+data class BBox(val west: Double, val south: Double, val east: Double, val north: Double) {
+    fun contains(p: LngLat) = p.lon in west..east && p.lat in south..north
+    fun contains(other: BBox) =
+        other.west >= west && other.east <= east && other.south >= south && other.north <= north
+}
+
+private const val R = 6_371_008.8
+private const val RAD = PI / 180
+
+fun distanceM(a: LngLat, b: LngLat): Double {
+    val dLat = (b.lat - a.lat) * RAD
+    val dLon = (b.lon - a.lon) * RAD
+    val h = sin(dLat / 2).pow(2) + cos(a.lat * RAD) * cos(b.lat * RAD) * sin(dLon / 2).pow(2)
+    return 2 * R * asin(min(1.0, sqrt(h)))
+}
+
+fun bearingDeg(a: LngLat, b: LngLat): Double {
+    val y = sin((b.lon - a.lon) * RAD) * cos(b.lat * RAD)
+    val x = cos(a.lat * RAD) * sin(b.lat * RAD) -
+        sin(a.lat * RAD) * cos(b.lat * RAD) * cos((b.lon - a.lon) * RAD)
+    return (atan2(y, x) / RAD + 360) % 360
+}
+
+/** Smallest angle between two bearings, 0–180. */
+fun angleDiff(a: Double, b: Double): Double {
+    val d = kotlin.math.abs(a - b) % 360
+    return if (d > 180) 360 - d else d
+}
+
+data class Snap(
+    /** Index of the segment start in the line. */
+    val index: Int,
+    val point: LngLat,
+    /** Distance from the input point to the line in metres. */
+    val distanceM: Double,
+    /** Distance along the line from its start to the snapped point. */
+    val alongM: Double,
+)
+
+/**
+ * Snaps a point to a polyline using an equirectangular projection around the point (fine for
+ * the short distances navigation deals with).
+ */
+fun snapToLine(line: List<LngLat>, p: LngLat): Snap? {
+    if (line.size < 2) return null
+    val kx = cos(p.lat * RAD) * R * RAD
+    val ky = R * RAD
+    var best: Snap? = null
+    var along = 0.0
+    for (i in 0 until line.size - 1) {
+        val a = line[i]
+        val b = line[i + 1]
+        val ax = (a.lon - p.lon) * kx
+        val ay = (a.lat - p.lat) * ky
+        val dx = (b.lon - p.lon) * kx - ax
+        val dy = (b.lat - p.lat) * ky - ay
+        val len2 = dx * dx + dy * dy
+        val t = if (len2 == 0.0) 0.0 else max(0.0, min(1.0, -(ax * dx + ay * dy) / len2))
+        val px = ax + dx * t
+        val py = ay + dy * t
+        val d = hypot(px, py)
+        val segLen = sqrt(len2)
+        if (best == null || d < best.distanceM) {
+            best = Snap(i, LngLat(p.lon + px / kx, p.lat + py / ky), d, along + segLen * t)
+        }
+        along += segLen
+    }
+    return best
+}
+
+/** Cumulative distance at each vertex. */
+fun cumulative(line: List<LngLat>): DoubleArray {
+    val out = DoubleArray(line.size)
+    for (i in 1 until line.size) out[i] = out[i - 1] + distanceM(line[i - 1], line[i])
+    return out
+}
+
+fun lineLength(line: List<LngLat>): Double {
+    var total = 0.0
+    for (i in 1 until line.size) total += distanceM(line[i - 1], line[i])
+    return total
+}
+
+data class PointOnLine(val point: LngLat, val index: Int)
+
+/** Point at a given distance along the line. */
+fun pointAlong(line: List<LngLat>, cum: DoubleArray, meters: Double): PointOnLine {
+    if (meters <= 0) return PointOnLine(line.first(), 0)
+    for (i in 1 until line.size) {
+        val c = cum[i]
+        if (c >= meters) {
+            val prev = cum[i - 1]
+            val f = if (c == prev) 0.0 else (meters - prev) / (c - prev)
+            val a = line[i - 1]
+            val b = line[i]
+            return PointOnLine(LngLat(a.lon + (b.lon - a.lon) * f, a.lat + (b.lat - a.lat) * f), i - 1)
+        }
+    }
+    return PointOnLine(line.last(), max(0, line.size - 2))
+}
+
+fun bboxOf(line: List<LngLat>): BBox {
+    var w = 180.0
+    var s = 90.0
+    var e = -180.0
+    var n = -90.0
+    for (p in line) {
+        w = min(w, p.lon)
+        e = max(e, p.lon)
+        s = min(s, p.lat)
+        n = max(n, p.lat)
+    }
+    return BBox(w, s, e, n)
+}
+
+/**
+ * Splits a shape into pieces of at most `maxM` that share their end/start vertex: Valhalla's
+ * trace_* requests are limited to 200 km (service_limits.trace).
+ */
+fun chunkShape(shape: List<LngLat>, maxM: Double = 150_000.0): List<List<LngLat>> {
+    val cum = cumulative(shape)
+    val chunks = ArrayList<List<LngLat>>()
+    var start = 0
+    while (start < shape.size - 1) {
+        var end = start + 1
+        val limit = cum[start] + maxM
+        while (end < shape.size - 1 && cum[end + 1] <= limit) end++
+        chunks.add(shape.subList(start, end + 1))
+        start = end
+    }
+    return chunks
+}

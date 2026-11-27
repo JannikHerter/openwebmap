@@ -1,0 +1,63 @@
+package org.openwebmap.app.data
+
+import android.content.Context
+import org.openwebmap.app.R
+import org.openwebmap.app.core.text.AppStrings
+
+/** Languages the app is translated into (res/values, values-de, values-nl, values-fr). */
+private val LANGUAGES = setOf("en", "de", "nl", "fr")
+
+private val MEASURES = mapOf(
+    "carriagewayClosures" to R.string.measureCarriageway,
+    "roadClosed" to R.string.measureRoad,
+    "laneClosures" to R.string.measureLanes,
+    "MaintenanceWorks" to R.string.measureMaintenance,
+    "ConstructionWorks" to R.string.measureConstruction,
+    "GeneralObstruction" to R.string.measureObstruction,
+    "VehicleObstruction" to R.string.measureVehicle,
+    "EquipmentOrSystemFault" to R.string.measureFault,
+    "Accident" to R.string.measureAccident,
+    "AbnormalTraffic" to R.string.measureJam,
+    "RoadOrCarriagewayOrLaneManagement" to R.string.measureRestriction,
+    "bridgeOpen" to R.string.measureBridgeOpen,
+)
+
+/**
+ * The shared code's words from the string resources. Reads the resources on every call, so a
+ * language change (per-app language, system language) applies without rebuilding anything.
+ */
+class AndroidStrings(private val context: Context) : AppStrings {
+    // the language the resources actually resolve to, not the system's first choice
+    override val language: String
+        get() = context.getString(R.string.languageCode).takeIf { it in LANGUAGES } ?: "en"
+
+    override val locale: String
+        get() = when (language) {
+            "de" -> "de-DE"
+            "nl" -> "nl-NL"
+            "fr" -> "fr-FR"
+            else -> "en-US"
+        }
+
+    override val myLocation: String get() = context.getString(R.string.myLocation)
+    override val minAbbr: String get() = context.getString(R.string.minAbbr)
+    override val hourAbbr: String get() = context.getString(R.string.hourAbbr)
+    override val rerouting: String get() = context.getString(R.string.rerouting)
+    override val arrived: String get() = context.getString(R.string.arrived)
+    override val closedAheadSpoken: String get() = context.getString(R.string.closedAheadSpoken)
+    override val measureRamp: String get() = context.getString(R.string.measureRamp)
+
+    override fun arriveAtStop(n: Int): String = context.getString(R.string.arriveAtStop, n)
+
+    override fun inDistance(metres: Int, text: String): String =
+        context.getString(R.string.inDistance, context.getString(R.string.spokenMetres, metres), text)
+
+    override fun stopReached(name: String): String = context.getString(R.string.stopReached, name)
+
+    override fun trafficAhead(what: String, distance: String): String =
+        context.getString(R.string.trafficAhead, distance, what)
+
+    override fun fasterRouteSpoken(minutes: Int): String = context.getString(R.string.fasterRouteSpoken, minutes)
+
+    override fun measure(code: String): String? = MEASURES[code]?.let(context::getString)
+}

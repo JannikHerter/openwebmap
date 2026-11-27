@@ -1,0 +1,18 @@
+package org.openwebmap.app.core.api
+
+/**
+ * The few HTTP calls the app makes, all to the OpenWebMap gateway (one origin, like the web
+ * app). Paths start with "/api/…". Implementations give every request a deadline and cancel
+ * it when the coroutine is cancelled.
+ */
+interface Http {
+    suspend fun get(path: String, query: List<Pair<String, String>> = emptyList()): HttpResponse
+    suspend fun postJson(path: String, body: String): HttpResponse
+}
+
+class HttpResponse(val status: Int, val body: String) {
+    val ok: Boolean get() = status in 200..299
+}
+
+/** A request that got no usable answer (no connection, timeout, an error status). */
+class ApiException(message: String, cause: Throwable? = null) : Exception(message, cause)

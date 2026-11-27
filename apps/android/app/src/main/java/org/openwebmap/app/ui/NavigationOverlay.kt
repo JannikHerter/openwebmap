@@ -1,0 +1,346 @@
+package org.openwebmap.app.ui
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.delay
+import org.openwebmap.app.R
+import org.openwebmap.app.core.model.ManeuverSign
+import org.openwebmap.app.core.nav.GpsProblem
+import org.openwebmap.app.core.nav.NavNotice
+import org.openwebmap.app.core.nav.NavState
+import org.openwebmap.app.core.nav.RouteStatus
+import org.openwebmap.app.core.nav.Side
+import org.openwebmap.app.core.text.AppStrings
+import org.openwebmap.app.core.text.eventTitle
+import org.openwebmap.app.core.text.formatDistance
+import org.openwebmap.app.core.text.formatDuration
+import org.openwebmap.app.core.text.tidyInstruction
+import org.openwebmap.app.core.text.withOneLanguage
+import java.text.DateFormat
+import java.util.Date
+import java.util.Locale
+import kotlin.math.roundToInt
+
+/** Dark green banner: readable at a glance in daylight and at night, whatever the theme. */
+private val BannerColor = Color(0xFF14532D)
+
+/**
+ * Turn-by-turn navigation on the map: the next maneuver at the top, arrival time and "End" at
+ * the bottom, the speed in between. Mirrors the web app's Navigation view.
+ */
+@Composable
+fun BoxScope.NavigationOverlay(
+    state: NavState,
+    following: Boolean,
+    layout: PaneLayout,
+    strings: AppStrings,
+    onRecenter: () -> Unit,
+    onMute: (Boolean) -> Unit,
+    onStop: () -> Unit,
+    onTopHeight: (Int) -> Unit,
+    onBottomHeight: (Int) -> Unit,
+) {
+    // keep the screen on while navigating (the web app's wake lock)
+    val view = LocalView.current
+    DisposableEffect(view) {
+        view.keepScreenOn = true
+        onDispose { view.keepScreenOn = false }
+    }
+    // the arrival time moves with the clock, not only with the position
+    var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            delay(15_000)
+            now = System.currentTimeMillis()
+        }
+    }
+    val locale = Locale.forLanguageTag(strings.locale)
+    val banner: @Composable (Modifier) -> Unit = { modifier -> Banner(state, strings, locale, modifier) }
+    val footer: @Composable (Modifier) -> Unit = { modifier ->
+        Footer(state, following, strings, locale, now, onRecenter, onMute, onStop, modifier)
+    }
+    when (layout) {
+        PaneLayout.Sheet -> {
+            banner(
+                Modifier.align(Alignment.TopCenter).fillMaxWidth().onSizeChanged { onTopHeight(it.height) }
+                    .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal))
+                    .padding(8.dp),
+            )
+            Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().onSizeChanged { onBottomHeight(it.height) }) {
+                Speed(state, Modifier.padding(12.dp))
+                footer(Modifier.fillMaxWidth())
+            }
+        }
+        is PaneLayout.Side -> {
+            // on the panel's side of the window (and of a book-like fold): the map keeps the rest
+            Column(
+                Modifier.align(Alignment.TopStart).width(layout.widthDp.dp).fillMaxSize()
+                    .windowInsetsPadding(WindowInsets.safeDrawing).padding(12.dp),
+                verticalArrangement = Arrangement.SpaceBetween,
+            ) {
+                banner(Modifier.fillMaxWidth())
+                Column {
+                    Speed(state, Modifier.padding(bottom = 12.dp))
+                    Surface(shape = RoundedCornerShape(20.dp), shadowElevation = 6.dp) { footer(Modifier.fillMaxWidth()) }
+                }
+            }
+        }
+        is PaneLayout.Tabletop -> {
+            // the turn on the upright half with the map, the controls on the flat half
+            Column(Modifier.fillMaxSize()) {
+                Box(Modifier.fillMaxWidth().height(layout.mapBottomDp.dp)) {
+                    banner(
+                        Modifier.align(Alignment.TopCenter).widthIn(max = 520.dp).onSizeChanged { onTopHeight(it.height) }
+                            .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal))
+                            .padding(8.dp),
+                    )
+                    Speed(state, Modifier.align(Alignment.BottomStart).padding(12.dp))
+                }
+                // the fold itself stays empty
+                Box(Modifier.height((layout.panelTopDp - layout.mapBottomDp).dp))
+                Surface(Modifier.fillMaxWidth().weight(1f), color = MaterialTheme.colorScheme.surface) {
+                    Box(contentAlignment = Alignment.TopCenter) { footer(Modifier.fillMaxWidth()) }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun Banner(state: NavState, strings: AppStrings, locale: Locale, modifier: Modifier) {
+    val progress = state.progress
+    val next = progress?.next
+    Surface(modifier.testTag("navBanner"), shape = RoundedCornerShape(20.dp), color = BannerColor, contentColor = Color.White, shadowElevation = 8.dp) {
+        Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp).semantics { liveRegion = LiveRegionMode.Polite }) {
+            state.gps?.let {
+                Text(
+                    stringResource(
+                        when (it) {
+                            GpsProblem.DENIED -> R.string.gpsDenied
+                            GpsProblem.UNAVAILABLE -> R.string.gpsUnavailable
+                            GpsProblem.WAITING -> R.string.gpsWaiting
+                        },
+                    ),
+                    Modifier.padding(bottom = 6.dp).testTag("navGps"),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = Color(0xFFFDE68A),
+                )
+            }
+            if (state.status != RouteStatus.READY && !state.arrived) {
+                Text(
+                    stringResource(if (state.status == RouteStatus.REROUTING) R.string.rerouting else R.string.rerouteFailed),
+                    Modifier.padding(bottom = 6.dp).testTag("navStatus"),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = Color(0xFFFDE68A),
+                )
+            }
+            when {
+                state.arrived -> Row(verticalAlignment = Alignment.CenterVertically) {
+                    OwmIcon(R.drawable.ic_arrive, null, size = 44.dp)
+                    Column(Modifier.padding(start = 16.dp)) {
+                        Text(stringResource(R.string.arrived), Modifier.testTag("navArrived"), fontSize = 22.sp, fontWeight = FontWeight.SemiBold)
+                        val side = when (state.arrivalSide) {
+                            Side.RIGHT -> stringResource(R.string.destinationRight)
+                            Side.LEFT -> stringResource(R.string.destinationLeft)
+                            null -> null
+                        }
+                        Text(listOfNotNull(state.destination?.name, side).joinToString(" · "), maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    }
+                }
+                next != null -> Row(verticalAlignment = Alignment.CenterVertically) {
+                    OwmIcon(maneuverIcon(next.type), null, size = 52.dp)
+                    Column(Modifier.padding(start = 16.dp)) {
+                        Text(
+                            formatDistance(progress.distanceToNextM, locale),
+                            Modifier.testTag("navDistance"),
+                            fontSize = 28.sp,
+                            fontWeight = FontWeight.Bold,
+                        )
+                        Text(
+                            tidyInstruction(withOneLanguage(next.instruction, next.streetNames, strings.language), strings.language),
+                            Modifier.testTag("navInstruction"),
+                            fontSize = 18.sp,
+                            maxLines = 3,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        next.sign?.let { SignLine(it) }
+                    }
+                }
+                state.gps == null -> Text(stringResource(R.string.locating), fontSize = 18.sp)
+            }
+            if (!state.arrived) {
+                when (val notice = state.notice) {
+                    is NavNotice.Faster -> NoticeLine(R.drawable.ic_directions, stringResource(R.string.fasterRoute, (notice.savingS / 60).roundToInt()))
+                    NavNotice.ClosedAhead -> NoticeLine(R.drawable.ic_directions, stringResource(R.string.closedAhead))
+                    null -> Unit
+                }
+                state.ahead?.let { ahead ->
+                    val delay = ahead.event.delayMinutes?.takeIf { it > 0 }?.let { " · " + stringResource(R.string.delay, it) } ?: ""
+                    NoticeLine(R.drawable.ic_traffic, "${eventTitle(ahead.event, strings)}$delay · ${formatDistance(ahead.aheadM, locale)}")
+                }
+                val after = progress?.after
+                if (after != null && next != null && !next.isArrival && progress.distanceToNextM < 600) {
+                    Row(Modifier.padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text(stringResource(R.string.thenLabel), Modifier.padding(end = 6.dp), style = MaterialTheme.typography.bodyMedium)
+                        OwmIcon(maneuverIcon(after.type), null, size = 20.dp)
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** "Exit 16 · A 3 A 4 · Oberhausen / Frankfurt" under the instruction. */
+@Composable
+private fun SignLine(sign: ManeuverSign) {
+    val parts = buildList {
+        sign.exitNumber?.let { add(stringResource(R.string.exitNumber, it)) }
+        if (sign.branch.isNotEmpty()) add(sign.branch.joinToString(" "))
+        if (sign.toward.isNotEmpty()) add(sign.toward.joinToString(" / "))
+    }
+    if (parts.isNotEmpty()) {
+        Text(parts.joinToString(" · "), Modifier.padding(top = 2.dp), style = MaterialTheme.typography.bodyMedium, color = Color(0xFFBBF7D0), maxLines = 2, overflow = TextOverflow.Ellipsis)
+    }
+}
+
+@Composable
+private fun NoticeLine(icon: Int, text: String) {
+    Row(Modifier.padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        OwmIcon(icon, null, size = 18.dp)
+        Text(text, Modifier.padding(start = 8.dp), style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+    }
+}
+
+/** Round speed-limit sign and the current speed (red when clearly above the limit). */
+@Composable
+private fun Speed(state: NavState, modifier: Modifier) {
+    if (state.arrived) return
+    val kmh = state.fix?.speedMps?.takeIf { it >= 0 }?.let { (it * 3.6).roundToInt() }
+    val limit = state.speedLimit?.takeIf { it.known }
+    if (kmh == null && limit == null) return
+    val over = limit?.kph != null && kmh != null && kmh > limit.kph * 1.05 + 2
+    Row(modifier, horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+        if (limit != null) {
+            val label = limit.kph?.let { stringResource(R.string.speedLimit, it) } ?: stringResource(R.string.noSpeedLimit)
+            Box(
+                Modifier.size(52.dp).clip(CircleShape).background(if (limit.kph != null) Color(0xFFDC2626) else Color(0xFF374151))
+                    .padding(5.dp).clip(CircleShape).background(Color.White).semantics { contentDescription = label },
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(limit.kph?.toString() ?: "∕", color = Color(0xFF111827), fontWeight = FontWeight.Bold, fontSize = 18.sp)
+            }
+        }
+        if (kmh != null) {
+            Surface(shape = RoundedCornerShape(14.dp), shadowElevation = 4.dp, color = MaterialTheme.colorScheme.surface) {
+                Column(Modifier.padding(horizontal = 12.dp, vertical = 4.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text("$kmh", fontWeight = FontWeight.Bold, fontSize = 20.sp, color = if (over) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface)
+                    Text("km/h", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun Footer(
+    state: NavState,
+    following: Boolean,
+    strings: AppStrings,
+    locale: Locale,
+    now: Long,
+    onRecenter: () -> Unit,
+    onMute: (Boolean) -> Unit,
+    onStop: () -> Unit,
+    modifier: Modifier,
+) {
+    Surface(modifier.testTag("navFooter"), color = MaterialTheme.colorScheme.surface, shadowElevation = 12.dp) {
+        Row(
+            Modifier.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal))
+                .padding(start = 16.dp, end = 12.dp, top = 10.dp, bottom = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(Modifier.weight(1f)) {
+                val progress = state.progress
+                if (progress != null && !state.arrived) {
+                    val arrival = DateFormat.getTimeInstance(DateFormat.SHORT, locale).format(Date(now + (progress.remainingS * 1000).toLong()))
+                    Text(arrival, Modifier.testTag("navEta"), fontSize = 22.sp, fontWeight = FontWeight.SemiBold)
+                    Text(
+                        "${formatDuration(progress.remainingS, strings)} · ${formatDistance(progress.remainingM, locale)}",
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                } else if (!state.arrived) {
+                    Text(stringResource(if (state.simulated) R.string.simulation else R.string.locating), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                if (state.simulated && progress != null) {
+                    Text(stringResource(R.string.simulation), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+                }
+            }
+            if (!following && !state.arrived) {
+                FilledTonalButton(onClick = onRecenter, Modifier.padding(end = 4.dp).testTag("navRecenter")) {
+                    OwmIcon(R.drawable.ic_locate, null, size = 18.dp)
+                    Text(stringResource(R.string.recenter), Modifier.padding(start = 6.dp), maxLines = 1)
+                }
+            }
+            IconButton(onClick = { onMute(!state.muted) }, Modifier.testTag("navMute")) {
+                OwmIcon(
+                    if (state.muted) R.drawable.ic_volume_off else R.drawable.ic_volume,
+                    stringResource(if (state.muted) R.string.unmute else R.string.mute),
+                )
+            }
+            Button(
+                onClick = onStop,
+                Modifier.testTag("navStop"),
+                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error, contentColor = MaterialTheme.colorScheme.onError),
+            ) { Text(stringResource(R.string.stopNavigation)) }
+        }
+    }
+}
