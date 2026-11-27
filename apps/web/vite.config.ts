@@ -1,3 +1,7 @@
+import { readdir, readFile, writeFile } from "node:fs/promises";
+import { join, resolve } from "node:path";
+import { promisify } from "node:util";
+import { brotliCompress, constants } from "node:zlib";
 import react from "@vitejs/plugin-react";
 import { defineConfig, type Plugin } from "vite";
 
@@ -31,6 +35,47 @@ function listAppFiles(): Plugin {
   };
 }
 
+const brotli = promisify(brotliCompress);
+
+/** What the gateway would otherwise compress for every request (text of a kilobyte or more). */
+const COMPRESSIBLE = /\.(?:js|mjs|css|html|svg|json|webmanifest)$/;
+
+/**
+ * Writes a Brotli copy (`<file>.br`, best quality) next to every text file of the build. The
+ * gateway sends it to browsers that take Brotli (`precompressed br` in infra/caddy/Caddyfile)
+ * instead of compressing the file again for each request: MapLibre goes out as 245 kB
+ * instead of 297 kB (gzip). Written to disk only, not into the bundle: the page's file list
+ * for the service worker must not name the copies.
+ */
+function precompress(): Plugin {
+  let outDir = "";
+  return {
+    name: "owm-precompress",
+    apply: "build",
+    configResolved(config) {
+      outDir = resolve(config.root, config.build.outDir);
+    },
+    async closeBundle() {
+      const files = (await readdir(outDir, { recursive: true, withFileTypes: true }))
+        .filter((f) => f.isFile() && COMPRESSIBLE.test(f.name))
+        .map((f) => join(f.parentPath, f.name));
+      await Promise.all(
+        files.map(async (file) => {
+          const raw = await readFile(file);
+          if (raw.length < 1024) return;
+          const br = await brotli(raw, {
+            params: {
+              [constants.BROTLI_PARAM_QUALITY]: constants.BROTLI_MAX_QUALITY,
+              [constants.BROTLI_PARAM_SIZE_HINT]: raw.length,
+            },
+          });
+          await writeFile(`${file}.br`, br);
+        }),
+      );
+    },
+  };
+}
+
 // In development all backend requests go to the local gateway started with
 // `pnpm infra:up` (see infra/docker-compose.yml). Override with OWM_GATEWAY.
 const gateway = process.env.OWM_GATEWAY ?? "http://127.0.0.1:8080";
@@ -45,7 +90,7 @@ const transitPlan = process.env.OWM_TRANSIT_PLAN;
 const places = process.env.OWM_PLACES;
 
 export default defineConfig({
-  plugins: [react(), listAppFiles()],
+  plugins: [react(), listAppFiles(), precompress()],
   server: {
     port: 5173,
     proxy: {

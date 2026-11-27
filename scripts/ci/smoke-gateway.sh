@@ -8,13 +8,13 @@ DIST="$ROOT/apps/web/dist"
 [[ -f "$DIST/index.html" ]] || { echo "build the web app first" >&2; exit 1; }
 EMPTY="$(mktemp -d)"
 NAME="owm-gateway-smoke-$$"
-trap 'docker rm -f "$NAME" >/dev/null 2>&1 || true; rm -rf "$EMPTY"' EXIT
+trap 'docker rm -f "$NAME" "$NAME-tls" >/dev/null 2>&1 || true; rm -rf "$EMPTY"' EXIT
 
 docker run -d --name "$NAME" -p 127.0.0.1:18080:8080 \
   -e TRAFFIC_UPSTREAM=127.0.0.1:1 \
   -v "$ROOT/infra/caddy/Caddyfile:/etc/caddy/Caddyfile:ro" \
   -v "$DIST:/srv/web:ro" -v "$EMPTY:/srv/tiles:ro" -v "$EMPTY:/srv/map-assets:ro" \
-  caddy:2.10 >/dev/null
+  caddy:2.11 >/dev/null
 
 for _ in $(seq 1 30); do curl -sf -o /dev/null http://127.0.0.1:18080/ && break; sleep 0.5; done
 
@@ -28,6 +28,42 @@ check /
 check /manifest.webmanifest
 for f in icon.svg icon-192.png icon-512.png icon-maskable-512.png apple-touch-icon.png; do check "/$f"; done
 for f in "$DIST"/assets/*; do check "/assets/$(basename "$f")"; done
+# the build's Brotli copies go to browsers that take them, byte for byte the same file;
+# others still get the file (compressed by the gateway or not)
+brotli_check() { # url path, file
+  local enc
+  # "200 br": Caddy 2.10 answered 206 for these, which the service worker's cache refuses
+  enc="$(curl -s -o /dev/null -D - -H 'Accept-Encoding: br' "http://127.0.0.1:18080$1" |
+    tr -d '\r' | awk 'NR == 1 { printf "%s ", $2 } tolower($1) == "content-encoding:" { print $2 }')"
+  if [[ "$enc" == "200 br" ]] &&
+    curl -s --compressed -H 'Accept-Encoding: br' "http://127.0.0.1:18080$1" | cmp -s - "$2" &&
+    curl -s --compressed -H 'Accept-Encoding: gzip' "http://127.0.0.1:18080$1" | cmp -s - "$2" &&
+    curl -s "http://127.0.0.1:18080$1" | cmp -s - "$2"; then
+    echo "ok   $1 (Brotli copy)"
+  else
+    echo "FAIL $1: Brotli copy not served, or not the same bytes (status and content-encoding: ${enc:-none})"
+    fail=1
+  fi
+}
+largest="$(find "$DIST/assets" -name '*.js' -printf '%s %f\n' | sort -n | tail -1 | cut -d' ' -f2)"
+[[ -f "$DIST/assets/$largest.br" ]] || { echo "FAIL no Brotli copy of $largest in the build"; fail=1; }
+brotli_check "/assets/$largest" "$DIST/assets/$largest"
+brotli_check / "$DIST/index.html"
+# TLS mode (infra/compose.tls.yml): with a host name the same site answers on 443 over
+# HTTP/2, port 80 redirects there and plain :8080 stays. "localhost" gets a certificate from
+# Caddy's own CA (no ACME), hence -k.
+docker run -d --name "$NAME-tls" -p 127.0.0.1:18443:443 -p 127.0.0.1:18081:8080 \
+  -p 127.0.0.1:18082:80 -e OWM_SITE=localhost -e TRAFFIC_UPSTREAM=127.0.0.1:1 \
+  -v "$ROOT/infra/caddy/Caddyfile:/etc/caddy/Caddyfile:ro" \
+  -v "$DIST:/srv/web:ro" -v "$EMPTY:/srv/tiles:ro" -v "$EMPTY:/srv/map-assets:ro" \
+  caddy:2.11 >/dev/null
+for _ in $(seq 1 30); do curl -skf -o /dev/null https://localhost:18443/ && break; sleep 0.5; done
+tls="$(curl -sk -o /dev/null -w '%{http_code} HTTP/%{http_version}' https://localhost:18443/)"
+[[ "$tls" == "200 HTTP/2" ]] && echo "ok   https://localhost/ -> $tls" || { echo "FAIL https://localhost/ -> $tls"; fail=1; }
+plain="$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:18081/)"
+[[ "$plain" == "200" ]] && echo "ok   :8080 next to TLS -> 200" || { echo "FAIL :8080 next to TLS -> $plain"; fail=1; }
+redirect="$(curl -s -o /dev/null -w '%{http_code} %{redirect_url}' -H 'Host: localhost' http://127.0.0.1:18082/x)"
+[[ "$redirect" == "308 https://localhost/x" ]] && echo "ok   :80 -> $redirect" || { echo "FAIL :80 -> $redirect"; fail=1; }
 # the SPA fallback must not swallow API misses
 code="$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:18080/api/nope)"
 [[ "$code" == "404" ]] && echo "ok   /api/nope -> 404" || { echo "FAIL /api/nope -> $code"; fail=1; }

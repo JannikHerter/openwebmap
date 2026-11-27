@@ -1,7 +1,6 @@
 # OpenWebMap gateway: one origin for the web app and all backend services.
 {
 	admin off
-	auto_https off
 	servers {
 		# Whose X-Forwarded-For to believe for {client_ip}, which the services use for rate
 		# limits (as X-Client-IP). Default: nobody (loopback inside this container), so the
@@ -14,7 +13,12 @@
 	}
 }
 
-:8080 {
+# Plain HTTP on :8080 always (development, a CDN or proxy in front, the data scripts' health
+# checks). With OWM_SITE set to the public host name (infra/compose.tls.yml) the same site
+# is also served on 443 with a Let's Encrypt certificate that Caddy gets and renews itself,
+# over HTTP/2 and HTTP/3, and port 80 redirects there. Without OWM_SITE no host name is
+# known, so no certificate is asked for.
+http://:8080 {$OWM_SITE} {
 	# Caddy's usual list plus the map's glyph files (protobuf). Not the PMTiles archive: its
 	# range responses must stay byte-exact.
 	encode zstd gzip {
@@ -189,11 +193,19 @@
 		# immutable only for files that exist (not for the 404 of a missing one)
 		@exists file
 		header @exists Cache-Control "public, max-age=31536000, immutable"
-		file_server
+		# the build's Brotli copies (<file>.br, apps/web/vite.config.ts) for browsers that take
+		# them: smaller than gzip, and nothing to compress per request. Others get `encode`.
+		# Needs Caddy 2.11: 2.10 answered these with 206, which the service worker's cache
+		# (Cache API) refuses to store.
+		file_server {
+			precompressed br
+		}
 	}
 	handle {
 		root * /srv/web
 		try_files {path} /index.html
-		file_server
+		file_server {
+			precompressed br
+		}
 	}
 }

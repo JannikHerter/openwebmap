@@ -206,7 +206,7 @@ services:
       retries: 3
 
   gateway:
-    image: caddy:2.10
+    image: caddy:2.11
     environment:
       # Where the gateway finds the traffic service. Default: a dev process on the host
       # (`pnpm dev:traffic`). In production use the container: TRAFFIC_UPSTREAM=traffic:8090

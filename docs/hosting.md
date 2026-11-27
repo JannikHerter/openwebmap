@@ -7,7 +7,7 @@ re-architecting.
 
 | Part | Kind | Resources (DE + NL) | Scales by |
 |---|---|---|---|
-| Web app | static files (~2.7 MB, ~700 kB gzipped on first load: ~485 kB app and MapLibre, ~170 kB map worker; no source maps) | — | CDN |
+| Web app | static files (~3.2 MB of text; the build writes Brotli copies, ~690 kB for all of it instead of ~825 kB gzipped, which the gateway serves as they are; no source maps) | — | CDN |
 | Basemap | one static file (~9 GB PMTiles) + fonts/sprites | storage only | CDN |
 | Search | geocoder service | see `research/2026-11-cost-reduction.md` | more replicas |
 | Valhalla | C++ service | ~3 GB RAM: 0.5–1 GB process + page cache for the mmap'd tiles; ~10 GB disk | more replicas |
@@ -90,7 +90,8 @@ Prices and the reasoning behind this are in `research/2026-11-hosting-costs.md` 
 - **Cloudflare in front is optional.** It adds DDoS protection and the free rate-limiting
   rule, but sees all traffic (including which area people look at, see ADR 0009). With it, set
   `TRUSTED_PROXIES` (see below). Without it, the API rate limits have to live in the gateway,
-  and IPv6 needs the Docker setting at the end of this page.
+  IPv6 needs the Docker setting at the end of this page, and the gateway does TLS itself
+  ([TLS on the box](#tls)).
 - **Builds elsewhere:** `scripts/data/remote-build.sh <build-host> <serve-host>` runs the
   monthly update on a separate machine and copies only the results to the box (see
   [Updating data](#updating-data)). `scripts/data/hcloud-build-server.sh` creates and deletes
@@ -149,6 +150,27 @@ build from the new `import-transit.sh`. A gateway that isn't recreated keeps sen
 to MOTIS, which then finds nothing from coordinates (the swap's health check goes through
 the gateway and catches that). Rolling back to a transit build from before has no
 `gbfs-feeds.json`: plans work, without shared vehicles.
+
+### TLS
+
+Without a CDN in front, add `infra/compose.tls.yml` and name the public host:
+
+```bash
+OWM_SITE=maps.example.org docker compose -f infra/docker-compose.yml -f infra/compose.16gb.yml \
+  -f infra/compose.tls.yml --profile traffic --profile apps up -d
+```
+
+The gateway (Caddy) then gets a Let's Encrypt certificate for that name by itself and renews
+it, serves the site on 443 over HTTP/2 and HTTP/3, and redirects port 80 there. The name must
+point at the box, with ports 80 and 443 (TCP, and 443 UDP for HTTP/3) open. Certificates live
+in the `caddy-data` volume: keep it across updates. Plain HTTP stays on `127.0.0.1:8080`,
+which the data scripts' health checks use. This matters for speed, not only for the padlock:
+a map view is dozens of small tile requests at once, which browsers send six at a time over
+HTTP/1.1; and geolocation, the service worker (offline maps) and live-location encryption
+only work on HTTPS pages at all. Checked with Caddy's own CA for `localhost`
+(`scripts/ci/smoke-gateway.sh`), not yet with a real name and Let's Encrypt. Behind
+Cloudflare leave `OWM_SITE` unset: Cloudflare terminates TLS and reaches the gateway on
+`:8080` (compose binds that port to 127.0.0.1, so e.g. through a Cloudflare Tunnel).
 
 ### Smaller boxes
 
