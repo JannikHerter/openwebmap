@@ -7,6 +7,9 @@ import android.media.AudioManager
 import android.os.Bundle
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import org.openwebmap.app.core.nav.Voice
 import java.util.Locale
 import java.util.concurrent.atomic.AtomicInteger
@@ -37,6 +40,14 @@ class TtsVoice(private val context: Context, private val locale: () -> String) :
     private val speaking = AtomicInteger(0)
     private var utterance = 0
 
+    private val _unavailable = MutableStateFlow(false)
+
+    /**
+     * Nothing can be spoken: the engine didn't start, or it has no voice for the language that
+     * runs on the device. The screens say so, as a driver would otherwise wait for a voice.
+     */
+    val unavailable: StateFlow<Boolean> = _unavailable.asStateFlow()
+
     override val isSpeaking: Boolean get() = speaking.get() > 0
 
     /** The engine starts with the first instruction and is released when navigation ends. */
@@ -52,6 +63,7 @@ class TtsVoice(private val context: Context, private val locale: () -> String) :
                 for ((text, interrupt) in queued) speak(text, interrupt)
             } else {
                 pending.clear()
+                _unavailable.value = true
             }
         }
         tts = created
@@ -78,14 +90,14 @@ class TtsVoice(private val context: Context, private val locale: () -> String) :
         val result = engine.setLanguage(wanted)
         if (result == TextToSpeech.LANG_MISSING_DATA || result == TextToSpeech.LANG_NOT_SUPPORTED) return false
         val current = runCatching { engine.voice }.getOrNull()
-        if (current != null && !current.isNetworkConnectionRequired) return true
+        if (current != null && !current.isNetworkConnectionRequired && current.locale.language == wanted.language) return true
         val local = runCatching { engine.voices }.getOrNull().orEmpty()
             .filter { !it.isNetworkConnectionRequired && it.locale.language == wanted.language }
             .sortedWith(compareByDescending<android.speech.tts.Voice> { it.locale.country == wanted.country }.thenByDescending { it.quality })
             .firstOrNull()
-        // engines that don't list their voices: the language is set, which is all we can ask
-        if (local == null) return current == null
-        return engine.setVoice(local) == TextToSpeech.SUCCESS
+        // only a voice the engine itself says runs on the device: one we can't tell about
+        // might send the street names away
+        return local != null && engine.setVoice(local) == TextToSpeech.SUCCESS
     }
 
     override fun speak(text: String, interrupt: Boolean) {
@@ -100,6 +112,7 @@ class TtsVoice(private val context: Context, private val locale: () -> String) :
         if (tag != spokenLocale) {
             spokenLocale = tag
             usable = chooseVoice(engine, tag)
+            _unavailable.value = !usable
         }
         if (!usable) return
         audio.requestAudioFocus(focus)
@@ -123,5 +136,6 @@ class TtsVoice(private val context: Context, private val locale: () -> String) :
         tts = null
         ready = false
         spokenLocale = null
+        _unavailable.value = false
     }
 }

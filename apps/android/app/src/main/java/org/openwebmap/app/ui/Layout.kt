@@ -42,12 +42,14 @@ private const val SIDE_PANEL_MIN_HEIGHT_DP = 380f
 
 fun chooseLayout(widthDp: Float, heightDp: Float, fold: Fold?): PaneLayout {
     if (fold != null && fold.separating) {
-        // a book: the panel on the left page, the map on the right one
-        if (fold.vertical && fold.left >= 280f && widthDp - fold.right >= 280f) {
-            return PaneLayout.Side(widthDp = fold.left, mapStartDp = fold.right)
-        }
-        // a laptop: the map on the upright half, the panel on the flat one
-        if (!fold.vertical && fold.halfOpened && fold.top >= 200f && heightDp - fold.bottom >= 200f) {
+        if (fold.vertical) {
+            // a book: the panel on the left page, the map on the right one. With a narrow
+            // right page the map is narrow; anything else would put a panel across the hinge.
+            if (fold.left >= 280f) return PaneLayout.Side(widthDp = fold.left, mapStartDp = fold.right)
+            // a left page too narrow for a panel (no device has one): as without a fold
+        } else if (fold.top >= 200f && heightDp - fold.bottom >= 200f) {
+            // a laptop (or two screens above each other): the map on the upper half, the
+            // panel on the lower one, nothing across the fold
             return PaneLayout.Tabletop(mapBottomDp = fold.top, panelTopDp = fold.bottom)
         }
     }

@@ -55,7 +55,9 @@ class TripReporter(private val env: CarEnv) {
             },
         )
         val scope = lifecycle.coroutineScope
-        scope.launch { navigation.state.collect { sync(it != null) } }
+        // Arrived counts as ended for the host (it may hand navigation to another app then);
+        // our screen keeps showing the arrival until the driver closes it.
+        scope.launch { navigation.state.collect { sync(it != null && !it.arrived) } }
         scope.launch {
             var sent: NavState? = null
             var sentAt = 0L
@@ -99,6 +101,8 @@ class TripReporter(private val env: CarEnv) {
     }
 
     private fun update(state: NavState) {
+        // arrived: navigation has ended for the host, and it takes no trip without one running
+        if (state.arrived) return
         sync(navigating = true)
         manager.updateTrip(carTrip(env.carContext, state, env.container.strings.language))
     }

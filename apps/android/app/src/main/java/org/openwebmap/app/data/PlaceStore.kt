@@ -17,6 +17,7 @@ import kotlinx.serialization.json.Json
 import org.openwebmap.app.core.model.Place
 import org.openwebmap.app.core.model.SavedPlace
 import java.io.File
+import java.io.IOException
 
 @Serializable
 data class Places(val saved: List<SavedPlace> = emptyList(), val recent: List<Place> = emptyList())
@@ -45,11 +46,17 @@ class PlaceStore(context: Context, private val scope: CoroutineScope) {
             // one writer at a time, always with the newest state
             writing.withLock {
                 val bytes = json.encodeToString(_places.value).encodeToByteArray()
-                val out = file.startWrite()
+                // a full disk must not take the app down: the places stay in memory, and the
+                // next change writes them again
+                val out = try {
+                    file.startWrite()
+                } catch (_: IOException) {
+                    return@withLock
+                }
                 try {
                     out.write(bytes)
                     file.finishWrite(out)
-                } catch (_: Exception) {
+                } catch (_: IOException) {
                     file.failWrite(out)
                 }
             }

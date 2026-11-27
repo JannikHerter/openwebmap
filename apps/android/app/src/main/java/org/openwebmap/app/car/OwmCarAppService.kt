@@ -10,8 +10,8 @@ import org.openwebmap.app.BuildConfig
 class OwmCarAppService : CarAppService() {
     /**
      * Who may show our screens (and with them where the driver goes): the known Android Auto
-     * and Android Automotive hosts. Debug builds take any host, as the Desktop Head Unit and
-     * test hosts are not on that list.
+     * and Android Automotive hosts. Debug builds take any host (test hosts are not on that
+     * list), as the library's own samples do; a debug build is not what users install.
      */
     // the library's list of known hosts is "private" to lint, and what its documentation says to use
     @SuppressLint("PrivateResource")

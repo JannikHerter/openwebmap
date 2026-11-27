@@ -8,6 +8,8 @@
     <string name="arriveAtStop">Aankomst bij tussenstop %1$s</string>
     <string name="arrived">U bent aangekomen</string>
     <string name="atm">Pinautomaten</string>
+    <string name="attrImagery">Luchtfoto\'s: nationale en regionale karteringsdiensten</string>
+    <string name="attrImagerySources">De uitgevers en hun licenties: github.com/JannikHerter/openwebmap/blob/main/docs/data-sources/imagery.md</string>
     <string name="avoidFerries">Veerboten vermijden</string>
     <string name="avoidHighways">Snelwegen zo veel mogelijk vermijden</string>
     <string name="avoidTolls">Tol vermijden</string>
@@ -18,15 +20,17 @@
     <string name="car">Auto</string>
     <string name="carAllowLocation">Toegang tot locatie toestaan</string>
     <string name="carDestinations">Bestemmingen</string>
-    <string name="carLocationNeeded">OpenWebMap heeft je locatie nodig om te tonen waar je bent en om te navigeren. Sta dit toe op je telefoon.</string>
+    <string name="carLocationNeeded">OpenWebMap heeft je locatie nodig om te tonen waar je bent en om te navigeren. Sta dit toe op je telefoon zodra het veilig is.</string>
     <string name="carNearby">In de buurt</string>
-    <string name="carNoServerText">Open OpenWebMap op je telefoon en vul in de instellingen het adres van je server in.</string>
+    <string name="carNoServerText">Er is geen kaartserver ingesteld. Open OpenWebMap op je telefoon zodra het veilig is en vul bij de instellingen het adres van je server in.</string>
     <string name="carNothingNearby">Niets gevonden in de buurt.</string>
+    <string name="carPositionNotice">Toont uw locatie op het scherm in de auto</string>
     <string name="carRouteTooFar">De bestemming is te ver weg voor een route.</string>
     <string name="channelNavigation">Navigatie</string>
     <string name="charging">Laadpalen</string>
     <string name="clearRecent">Wissen</string>
     <string name="clearSearch">Zoekopdracht wissen</string>
+    <string name="close">Sluiten</string>
     <string name="closedAhead">Weg verderop afgesloten: nieuwe route</string>
     <string name="closedAheadSpoken">De weg verderop is afgesloten. Nieuwe route.</string>
     <string name="collapsePanel">Meer kaart tonen</string>
@@ -62,6 +66,7 @@
     <string name="locationOff">Locatie staat uit op dit apparaat. Zet deze aan in de systeeminstellingen.</string>
     <string name="locationUnavailable">Uw locatie kan nu niet worden bepaald.</string>
     <string name="map">Kaart</string>
+    <string name="mapCredits">Kaartbronnen</string>
     <string name="measureAccident">Ongeval</string>
     <string name="measureBridgeOpen">Brug open voor scheepvaart</string>
     <string name="measureCarriageway">Rijbaanafsluiting</string>
@@ -78,8 +83,11 @@
     <string name="minAbbr">min</string>
     <string name="mute">Gesproken aanwijzingen dempen</string>
     <string name="myLocation">Mijn locatie</string>
+    <string name="navServiceRefused">Open OpenWebMap op je telefoon zodra het veilig is: anders wordt de locatie mogelijk niet meer bijgewerkt.</string>
     <string name="navigation">Navigatie</string>
     <string name="navigationRunning">Navigatie is actief</string>
+    <string name="noLocalVoice">Geen gesproken aanwijzingen: dit apparaat heeft geen stem voor deze taal die zonder internet werkt. Installeer er een bij de instellingen voor tekst-naar-spraak.</string>
+    <string name="noLocalVoiceShort">Geen stem voor deze taal op de telefoon</string>
     <string name="noResults">Geen resultaten</string>
     <string name="noRoute">Geen route gevonden.</string>
     <string name="noSavedPlaces">Nog geen bewaarde plaatsen.</string>
@@ -104,6 +112,7 @@
     <string name="routeHasFerry">Veerboot</string>
     <string name="routeHasToll">Tol</string>
     <string name="routeNeedsLocation">Uw locatie is nodig als vertrekpunt. Sta locatietoegang toe of kies een vertrekpunt.</string>
+    <string name="routeTimeRestricted">Een deel van deze route is op dit moment afgesloten voor auto\'s (bijv. een voetgangersgebied met laadtijden): dit is de route buiten die tijden.</string>
     <string name="routeTooFar">Te ver voor deze manier van reizen. Probeer een andere.</string>
     <string name="routing">Routes zoeken…</string>
     <string name="save">Opslaan</string>
@@ -143,6 +152,7 @@
     <string name="trafficEventGone">Deze melding is afgelopen of kon niet worden geladen.</string>
     <string name="trafficIncidentOnRoute">1 verkeersmelding op deze route</string>
     <string name="trafficIncidentsOnRoute">%1$s verkeersmeldingen op deze route</string>
+    <string name="tripRunning">Er loopt een navigatie. Beëindig die om iets anders te openen.</string>
     <string name="tryAgain">Opnieuw proberen</string>
     <string name="unmute">Gesproken aanwijzingen aanzetten</string>
     <string name="viaRoads">via</string>

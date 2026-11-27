@@ -7,7 +7,15 @@ import androidx.core.content.ContextCompat
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import org.openwebmap.app.core.model.Place
 import org.openwebmap.app.core.model.Route
@@ -17,12 +25,15 @@ import org.openwebmap.app.core.nav.NavState
 import org.openwebmap.app.core.nav.NavigationSession
 import org.openwebmap.app.core.nav.Simulation
 import org.openwebmap.app.data.Settings
+import org.openwebmap.app.location.GUIDANCE_MAX_ACCURACY_M
+import org.openwebmap.app.location.GUIDANCE_MAX_AGE_MS
 import org.openwebmap.app.location.LocationProvider
+import org.openwebmap.app.location.ageMs
 
 /**
  * Starts and ends navigation for the phone and the car screen alike: the one session, the
  * device's position fed into it, and the foreground service that keeps both alive while the
- * app is not on the screen.
+ * app is not on the phone's screen.
  */
 class NavigationController(
     private val context: Context,
@@ -35,6 +46,60 @@ class NavigationController(
     val state: StateFlow<NavState?> get() = session.state
     private var locationJob: Job? = null
 
+    /** Car screens connected: they need the position while the phone shows something else. */
+    private val carSessions = MutableStateFlow(0)
+
+    /** Bumped when location access changes, so the need for the service is looked at again. */
+    private val permission = MutableStateFlow(0)
+
+    /**
+     * Whether the foreground service should run: during a trip by GPS (until arrival) and
+     * while a car screen is connected. Android counts an app that is only on the car's screen
+     * as in the background, where it gets no positions without such a service.
+     */
+    val serviceWanted: StateFlow<Boolean> = combine(session.state, carSessions, permission) { nav, cars, _ ->
+        location.hasPermission && (cars > 0 || (nav != null && !nav.simulated && !nav.arrived))
+    }.stateIn(scope, SharingStarted.Eagerly, false)
+
+    private val _serviceRefused = MutableStateFlow(false)
+
+    /**
+     * Android did not let the service start (begun from the background, e.g. from the car with
+     * the phone locked): navigation only runs while the app is on the phone's screen.
+     */
+    val serviceRefused: StateFlow<Boolean> = _serviceRefused.asStateFlow()
+
+    /** No voice on this device for the language: directions are shown, not spoken. */
+    val voiceUnavailable: StateFlow<Boolean> get() = voice.unavailable
+
+    init {
+        scope.launch {
+            serviceWanted.collect { wanted ->
+                if (!wanted) {
+                    _serviceRefused.value = false
+                    return@collect
+                }
+                try {
+                    ContextCompat.startForegroundService(context, Intent(context, NavigationService::class.java))
+                    _serviceRefused.value = false
+                } catch (e: RuntimeException) {
+                    Log.w("OpenWebMap", "navigation service not started", e)
+                    _serviceRefused.value = true
+                }
+            }
+        }
+        // arrived: the trip stays on the screen until it is ended, but nothing tracks the
+        // position any more
+        scope.launch {
+            session.state.map { it?.arrived == true }.distinctUntilChanged().collect { arrived ->
+                if (arrived) {
+                    locationJob?.cancel()
+                    locationJob = null
+                }
+            }
+        }
+    }
+
     fun start(
         route: Route,
         waypoints: List<Place>,
@@ -45,7 +110,14 @@ class NavigationController(
         session.start(route, waypoints, options, fastestTimeS, simulation, muted = settings.prefs.value.voiceMuted)
         locationJob?.cancel()
         locationJob = if (simulation != null) null else scope.launch {
-            launch { location.fixes.collect(session::onFix) }
+            launch {
+                location.fixes.collect { fix ->
+                    // not a position remembered from earlier (it could announce a turn, or the
+                    // arrival, before GPS has found the car), and not a vague one (a cell tower)
+                    val usable = fix.ageMs() <= GUIDANCE_MAX_AGE_MS && (fix.accuracyM ?: 0.0) <= GUIDANCE_MAX_ACCURACY_M
+                    if (usable) session.onFix(fix)
+                }
+            }
             // access can be taken away (or location switched off) in the middle of a trip
             while (true) {
                 val problem = when {
@@ -59,14 +131,6 @@ class NavigationController(
                 delay(3_000)
             }
         }
-        try {
-            ContextCompat.startForegroundService(context, Intent(context, NavigationService::class.java))
-        } catch (e: RuntimeException) {
-            // Android refuses a foreground service started from the background (e.g. a
-            // navigation intent while the phone is locked): navigation still runs while the
-            // app or the car screen is visible
-            Log.w("OpenWebMap", "navigation service not started", e)
-        }
     }
 
     fun stop() {
@@ -74,7 +138,6 @@ class NavigationController(
         locationJob = null
         session.stop()
         voice.release()
-        context.stopService(Intent(context, NavigationService::class.java))
     }
 
     fun setMuted(muted: Boolean) {
@@ -85,5 +148,10 @@ class NavigationController(
     /** Location access was just granted: fixes start flowing. */
     fun onPermissionChanged() {
         location.onPermissionChanged()
+        permission.update { it + 1 }
     }
+
+    /** A car screen connected or went away (each connect is matched by one disconnect). */
+    fun onCarConnected() = carSessions.update { it + 1 }
+    fun onCarDisconnected() = carSessions.update { maxOf(0, it - 1) }
 }

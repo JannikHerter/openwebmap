@@ -78,21 +78,28 @@ class LayoutTest {
     }
 
     @Test
-    fun `a horizontal hinge of a device lying flat does not make a tabletop`() {
-        // two screens one above the other, not standing: by the window's size
+    fun `two screens one above the other keep the panel off the hinge, also lying flat`() {
+        // a hinge with a gap separates whether or not the halves stand at an angle
         assertEquals(
-            PaneLayout.Side(widthDp = 673f * 0.45f, mapStartDp = 673f * 0.45f),
+            PaneLayout.Tabletop(mapBottomDp = 410f, panelTopDp = 431f),
             chooseLayout(673f, 841f, horizontal(top = 410f, bottom = 431f, halfOpened = false)),
         )
     }
 
     @Test
-    fun `a hinge too close to an edge leaves the window to its size`() {
+    fun `a narrow page beside the hinge gets the map, never a panel across the hinge`() {
+        // a vertical hinge 200 dp from the right: the panel fills the wide left page
+        assertEquals(
+            PaneLayout.Side(widthDp = 463f, mapStartDp = 473f),
+            chooseLayout(673f, 841f, vertical(left = 463f, right = 473f)),
+        )
+    }
+
+    @Test
+    fun `a hinge too close to an edge for a panel leaves the window to its size`() {
         // a vertical hinge 200 dp from the left: no room for a page of the panel
         assertEquals(chooseLayout(673f, 841f, null), chooseLayout(673f, 841f, vertical(left = 200f, right = 210f)))
-        // or 200 dp from the right
-        assertEquals(chooseLayout(673f, 841f, null), chooseLayout(673f, 841f, vertical(left = 463f, right = 473f)))
-        // the fold of a tabletop 150 dp from the top
+        // the fold of a tabletop 150 dp from the top, or from the bottom
         assertEquals(chooseLayout(673f, 841f, null), chooseLayout(673f, 841f, horizontal(top = 150f, bottom = 160f)))
         assertEquals(chooseLayout(673f, 841f, null), chooseLayout(673f, 841f, horizontal(top = 650f, bottom = 660f)))
         // a phone-sized window with such a hinge keeps the sheet

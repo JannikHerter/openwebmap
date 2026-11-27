@@ -5,12 +5,14 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.channels.BufferOverflow
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
@@ -42,6 +44,9 @@ import org.openwebmap.app.core.nav.Simulation
 import org.openwebmap.app.core.text.Incoming
 import org.openwebmap.app.core.text.parseCoordinates
 import org.openwebmap.app.data.BaseLayer
+import org.openwebmap.app.location.anyFix
+import org.openwebmap.app.location.awaitRecentFix
+import org.openwebmap.app.location.recentFix
 import org.openwebmap.app.data.ThemeChoice
 import org.openwebmap.app.data.normalizeServerUrl
 import java.util.Locale
@@ -99,7 +104,7 @@ sealed interface CameraCommand {
 }
 
 /** One-off things to tell the user (a snackbar). */
-enum class Notice { NO_LOCATION, LOCATION_OFF, SERVER_SAVED, SERVER_INVALID }
+enum class Notice { NO_LOCATION, LOCATION_OFF, SERVER_SAVED, SERVER_INVALID, TRIP_RUNNING }
 
 class AppViewModel(app: Application) : AndroidViewModel(app) {
     private val c = (app as OwmApp).container
@@ -108,6 +113,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     val places = c.places.places
     val nav = c.navigation.state
 
+    /** No on-device voice for the language: the navigation banner says so. */
+    val voiceUnavailable = c.navigation.voiceUnavailable
+
     /** The device's position; collected only while the screen shows (no GPS in the background). */
     val fixes: SharedFlow<Fix> = c.location.fixes
     val strings get() = c.strings
@@ -115,15 +123,21 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     private val _ui = MutableStateFlow(UiState())
     val ui: StateFlow<UiState> = _ui.asStateFlow()
 
-    private val _camera = MutableSharedFlow<CameraCommand>(extraBufferCapacity = 8)
-    val camera: SharedFlow<CameraCommand> = _camera.asSharedFlow()
+    /**
+     * Camera moves wait here until a map takes them, each once: a link that opens the app has
+     * its place chosen before the map exists.
+     */
+    private val _camera = Channel<CameraCommand>(capacity = 16, onBufferOverflow = BufferOverflow.DROP_OLDEST)
+    val camera: Flow<CameraCommand> = _camera.receiveAsFlow()
 
-    private val _notices = MutableSharedFlow<Notice>(extraBufferCapacity = 4)
-    val notices: SharedFlow<Notice> = _notices.asSharedFlow()
+    // Like the camera moves, these wait for the screen: a link that starts the app is handled
+    // before anything is composed.
+    private val _notices = Channel<Notice>(capacity = 4, onBufferOverflow = BufferOverflow.DROP_OLDEST)
+    val notices: Flow<Notice> = _notices.receiveAsFlow()
 
     /** Asked when a route needs the device's position and the app may not read it yet. */
-    private val _locationRequests = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
-    val locationRequests: SharedFlow<Unit> = _locationRequests.asSharedFlow()
+    private val _locationRequests = Channel<Unit>(capacity = Channel.CONFLATED)
+    val locationRequests: Flow<Unit> = _locationRequests.receiveAsFlow()
 
     private val _flow = MutableStateFlow<List<FlowSegment>>(emptyList())
     val flow: StateFlow<List<FlowSegment>> = _flow.asStateFlow()
@@ -158,7 +172,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     val hasLocationPermission: Boolean get() = c.location.hasPermission
 
-    fun currentFix(): Fix? = c.location.fixes.replayCache.lastOrNull() ?: c.location.lastKnown()
+    /** The newest position, however old: to centre the map. Routes start from `recentFix()`. */
+    fun currentFix(): Fix? = c.location.anyFix()
 
     private fun push(panel: Panel) = _ui.update {
         it.copy(stack = it.stack.filterNot { p -> p == panel } + panel, collapsed = false)
@@ -217,21 +232,21 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun locate() {
         if (!c.location.hasPermission) return
         if (!c.location.isEnabled) {
-            _notices.tryEmit(Notice.LOCATION_OFF)
+            _notices.trySend(Notice.LOCATION_OFF)
             return
         }
         _ui.update { it.copy(following = true) }
         val fix = currentFix()
         if (fix != null) {
-            _camera.tryEmit(CameraCommand.FlyTo(fix.lngLat, max(viewZoom, 15.0)))
+            _camera.trySend(CameraCommand.FlyTo(fix.lngLat, max(viewZoom, 15.0)))
         } else {
             viewModelScope.launch {
                 val first = withTimeoutOrNull(10_000) { fixes.first() }
                 if (first == null) {
-                    _notices.tryEmit(Notice.NO_LOCATION)
+                    _notices.trySend(Notice.NO_LOCATION)
                     _ui.update { it.copy(following = false) }
                 } else if (_ui.value.following) {
-                    _camera.tryEmit(CameraCommand.FlyTo(first.lngLat, max(viewZoom, 15.0)))
+                    _camera.trySend(CameraCommand.FlyTo(first.lngLat, max(viewZoom, 15.0)))
                 }
             }
         }
@@ -242,11 +257,11 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun resetNorth() {
-        _camera.tryEmit(CameraCommand.ResetNorth)
+        _camera.trySend(CameraCommand.ResetNorth)
     }
 
     fun zoomBy(delta: Double) {
-        _camera.tryEmit(CameraCommand.ZoomBy(delta))
+        _camera.trySend(CameraCommand.ZoomBy(delta))
     }
 
     // ---- live traffic on the map --------------------------------------------------------------
@@ -388,7 +403,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
         if (moveMap) {
             val box = place.bounds
-            _camera.tryEmit(if (box != null) CameraCommand.Fit(box) else CameraCommand.FlyTo(place.lngLat, max(viewZoom, 15.0)))
+            _camera.trySend(if (box != null) CameraCommand.Fit(box) else CameraCommand.FlyTo(place.lngLat, max(viewZoom, 15.0)))
         }
         placeJob?.cancel()
         // a POI tapped on the map or a pin: fill in what the search index knows about it
@@ -442,7 +457,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 val radiusKm = (20_000 / 2.0.pow(viewZoom)).coerceIn(1.0, 25.0)
                 val found = c.geocoder.nearby(center, category.osmTags, radiusKm)
                 _ui.update { it.copy(categoryPlaces = found, categoryLoad = Load.DONE) }
-                if (found.isNotEmpty()) _camera.tryEmit(CameraCommand.Fit(bboxOf(found.take(12).map { it.lngLat } + center)))
+                if (found.isNotEmpty()) _camera.trySend(CameraCommand.Fit(bboxOf(found.take(12).map { it.lngLat } + center)))
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
@@ -471,6 +486,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun directionsTo(place: Place) {
         _ui.update { it.copy(from = null, to = place, routes = emptyList(), selectedRoute = 0, incidents = emptyList()) }
         push(Panel.DIRECTIONS)
+        // the destination until the routes are there to fit (or if none can be found)
+        _camera.trySend(CameraCommand.FlyTo(place.lngLat, max(viewZoom, 13.0)))
         loadRoutes()
     }
 
@@ -485,7 +502,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val s = _ui.value
         val to = s.to ?: return
         // "my location" as the destination needs a place: where the device is now
-        val here = currentFix()?.let { Place(id = "my-location", name = c.strings.myLocation, lngLat = it.lngLat, isMyLocation = true) }
+        val here = c.location.recentFix()?.let { Place(id = "my-location", name = c.strings.myLocation, lngLat = it.lngLat, isMyLocation = true) }
         _ui.update { it.copy(from = to, to = s.from ?: here) }
         loadRoutes()
     }
@@ -519,17 +536,18 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         routeJob = viewModelScope.launch {
             val start = s.from?.lngLat ?: run {
                 if (!c.location.hasPermission) null
-                else currentFix()?.lngLat ?: run {
+                // not from a position of hours ago (the phone was last used at home)
+                else c.location.recentFix()?.lngLat ?: run {
                     // a first GPS fix can take a while (a cold start, indoors): say what is
                     // being waited for, and go on by itself when it is there
                     _ui.update { it.copy(routeLoad = RouteLoad.LOCATING) }
-                    withTimeoutOrNull(60_000) { fixes.first() }?.lngLat
+                    c.location.awaitRecentFix(60_000)?.lngLat
                 }
             }
             if (start != null) _ui.update { it.copy(routeLoad = RouteLoad.LOADING) }
             if (start == null) {
                 _ui.update { it.copy(routeLoad = RouteLoad.NO_LOCATION) }
-                if (!c.location.hasPermission) _locationRequests.tryEmit(Unit)
+                if (!c.location.hasPermission) _locationRequests.trySend(Unit)
                 return@launch
             }
             // the router has no roads beyond the region: say so rather than "too far"
@@ -540,7 +558,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             try {
                 val routes = c.router.routes(listOf(start, to.lngLat), mode, options)
                 _ui.update { it.copy(routes = routes, selectedRoute = 0, routeLoad = RouteLoad.READY) }
-                routes.firstOrNull()?.let { _camera.tryEmit(CameraCommand.Fit(bboxOf(it.shape))) }
+                routes.firstOrNull()?.let { _camera.trySend(CameraCommand.Fit(bboxOf(it.shape))) }
                 loadIncidents()
             } catch (e: RoutingException) {
                 _ui.update {
@@ -607,13 +625,13 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun setServerUrl(text: String): Boolean {
         val url = normalizeServerUrl(text)
         if (url == null) {
-            _notices.tryEmit(Notice.SERVER_INVALID)
+            _notices.trySend(Notice.SERVER_INVALID)
             return false
         }
         c.settings.update { it.copy(serverUrl = url) }
         shapes = null
         trafficKey = null
-        _notices.tryEmit(Notice.SERVER_SAVED)
+        _notices.trySend(Notice.SERVER_SAVED)
         return true
     }
 
@@ -621,7 +639,11 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     /** A `geo:` link, a navigation link or shared text from another app. */
     fun onIncoming(incoming: Incoming) {
-        if (nav.value != null) return
+        if (nav.value != null) {
+            // not silently nothing: the trip on the screen is why the link doesn't open
+            _notices.trySend(Notice.TRIP_RUNNING)
+            return
+        }
         home()
         when (incoming) {
             is Incoming.Spot -> {

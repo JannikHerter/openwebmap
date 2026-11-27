@@ -21,6 +21,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.callbackFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.shareIn
 import org.openwebmap.app.core.geo.LngLat
@@ -41,6 +43,29 @@ interface LocationProvider {
     /** The newest position the device remembers (may be minutes old), to centre the map. */
     fun lastKnown(): Fix?
 }
+
+/** A route may start from a position this old; older, the app waits for a new one. */
+const val ROUTE_START_MAX_AGE_MS = 60_000L
+
+/** Navigation only follows positions this young and this precise. */
+const val GUIDANCE_MAX_AGE_MS = 10_000L
+const val GUIDANCE_MAX_ACCURACY_M = 200.0
+
+/** How long ago the device took this position. */
+fun Fix.ageMs(): Long = elapsedMs?.let { SystemClock.elapsedRealtime() - it } ?: 0
+
+/** The newest position there is, however old: good enough to show the map there. */
+fun LocationProvider.anyFix(): Fix? = fixes.replayCache.lastOrNull() ?: lastKnown()
+
+/** A position young enough to start a route from; null if there is none (yet). */
+fun LocationProvider.recentFix(): Fix? = anyFix()?.takeIf { it.ageMs() <= ROUTE_START_MAX_AGE_MS }
+
+/**
+ * A position to start a route from, waiting for a new one if the last is old (the phone was
+ * last used at home; a first GPS fix can take a while). Null after `timeoutMs` without one.
+ */
+suspend fun LocationProvider.awaitRecentFix(timeoutMs: Long): Fix? =
+    recentFix() ?: withTimeoutOrNull(timeoutMs) { fixes.first { it.ageMs() <= ROUTE_START_MAX_AGE_MS } }
 
 /**
  * The device's position from the platform's own location service: no Google Play Services
@@ -71,7 +96,9 @@ class LocationSource(private val context: Context, scope: CoroutineScope) : Loca
     @OptIn(ExperimentalCoroutinesApi::class)
     override val fixes: SharedFlow<Fix> = granted
         .flatMapLatest { listen() }
-        .shareIn(scope, SharingStarted.WhileSubscribed(stopTimeoutMillis = 3_000), replay = 1)
+        // the last fix is not kept once nobody listens: hours later it would be handed out as
+        // the position
+        .shareIn(scope, SharingStarted.WhileSubscribed(stopTimeoutMillis = 3_000, replayExpirationMillis = 0), replay = 1)
 
     @SuppressLint("MissingPermission") // checked by hasPermission
     private fun listen(): Flow<Fix> = callbackFlow {
@@ -128,4 +155,5 @@ private fun Location.toFix() = Fix(
     speedMps = if (hasSpeed()) speed.toDouble() else null,
     accuracyM = if (hasAccuracy()) accuracy.toDouble() else null,
     bearingDeg = if (hasBearing()) bearing.toDouble() else null,
+    elapsedMs = elapsedRealtimeNanos / 1_000_000,
 )

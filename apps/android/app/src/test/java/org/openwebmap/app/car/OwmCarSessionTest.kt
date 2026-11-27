@@ -68,6 +68,25 @@ class OwmCarSessionTest : CarTest() {
     }
 
     @Test
+    fun `arriving ends navigation for the host, and the arrival stays on the screen`() {
+        connect()
+        val route = routes().first()
+        startTrip(route)
+        assertEquals(1, nav.navigationStartedCount)
+        driveTo(route.shape.last())
+        val state = container.navigation.state.value!!
+        assertTrue(state.arrived)
+        // the host may hand navigation to another app now
+        assertEquals(1, nav.navigationEndedCount)
+        assertTrue(screens.top is NavigationScreen)
+        // closing the arrival does not report an end a second time
+        container.navigation.stop()
+        idle()
+        assertEquals(1, nav.navigationEndedCount)
+        assertTrue(screens.top is MainScreen)
+    }
+
+    @Test
     fun `a trip started on the phone shows in the car and is reported to the host`() {
         connect()
         startTrip()

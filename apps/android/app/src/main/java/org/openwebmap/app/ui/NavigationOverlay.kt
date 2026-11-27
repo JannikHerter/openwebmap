@@ -80,6 +80,7 @@ private val BannerColor = Color(0xFF14532D)
 fun BoxScope.NavigationOverlay(
     state: NavState,
     following: Boolean,
+    voiceUnavailable: Boolean,
     layout: PaneLayout,
     strings: AppStrings,
     onRecenter: () -> Unit,
@@ -103,7 +104,7 @@ fun BoxScope.NavigationOverlay(
         }
     }
     val locale = Locale.forLanguageTag(strings.locale)
-    val banner: @Composable (Modifier) -> Unit = { modifier -> Banner(state, strings, locale, modifier) }
+    val banner: @Composable (Modifier) -> Unit = { modifier -> Banner(state, voiceUnavailable, strings, locale, modifier) }
     val footer: @Composable (Modifier) -> Unit = { modifier ->
         Footer(state, following, strings, locale, now, onRecenter, onMute, onStop, modifier)
     }
@@ -155,11 +156,19 @@ fun BoxScope.NavigationOverlay(
 }
 
 @Composable
-private fun Banner(state: NavState, strings: AppStrings, locale: Locale, modifier: Modifier) {
+private fun Banner(state: NavState, voiceUnavailable: Boolean, strings: AppStrings, locale: Locale, modifier: Modifier) {
     val progress = state.progress
     val next = progress?.next
     Surface(modifier.testTag("navBanner"), shape = RoundedCornerShape(20.dp), color = BannerColor, contentColor = Color.White, shadowElevation = 8.dp) {
-        Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp).semantics { liveRegion = LiveRegionMode.Polite }) {
+        Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
+            if (voiceUnavailable && !state.muted && !state.arrived) {
+                Text(
+                    stringResource(R.string.noLocalVoice),
+                    Modifier.padding(bottom = 6.dp).testTag("navNoVoice"),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = Color(0xFFFDE68A),
+                )
+            }
             state.gps?.let {
                 Text(
                     stringResource(
@@ -169,7 +178,7 @@ private fun Banner(state: NavState, strings: AppStrings, locale: Locale, modifie
                             GpsProblem.WAITING -> R.string.gpsWaiting
                         },
                     ),
-                    Modifier.padding(bottom = 6.dp).testTag("navGps"),
+                    Modifier.padding(bottom = 6.dp).testTag("navGps").semantics { liveRegion = LiveRegionMode.Polite },
                     style = MaterialTheme.typography.bodyMedium,
                     color = Color(0xFFFDE68A),
                 )
@@ -177,7 +186,7 @@ private fun Banner(state: NavState, strings: AppStrings, locale: Locale, modifie
             if (state.status != RouteStatus.READY && !state.arrived) {
                 Text(
                     stringResource(if (state.status == RouteStatus.REROUTING) R.string.rerouting else R.string.rerouteFailed),
-                    Modifier.padding(bottom = 6.dp).testTag("navStatus"),
+                    Modifier.padding(bottom = 6.dp).testTag("navStatus").semantics { liveRegion = LiveRegionMode.Polite },
                     style = MaterialTheme.typography.bodyMedium,
                     color = Color(0xFFFDE68A),
                 )
@@ -206,7 +215,8 @@ private fun Banner(state: NavState, strings: AppStrings, locale: Locale, modifie
                         )
                         Text(
                             tidyInstruction(withOneLanguage(next.instruction, next.streetNames, strings.language), strings.language),
-                            Modifier.testTag("navInstruction"),
+                            // read out when the instruction changes, not the distance every second
+                            Modifier.testTag("navInstruction").semantics { liveRegion = LiveRegionMode.Polite },
                             fontSize = 18.sp,
                             maxLines = 3,
                             overflow = TextOverflow.Ellipsis,
@@ -230,7 +240,12 @@ private fun Banner(state: NavState, strings: AppStrings, locale: Locale, modifie
                 if (after != null && next != null && !next.isArrival && progress.distanceToNextM < 600) {
                     Row(Modifier.padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                         Text(stringResource(R.string.thenLabel), Modifier.padding(end = 6.dp), style = MaterialTheme.typography.bodyMedium)
-                        OwmIcon(maneuverIcon(after.type), null, size = 20.dp)
+                        // for a screen reader the arrow is the instruction it stands for
+                        OwmIcon(
+                            maneuverIcon(after.type),
+                            tidyInstruction(withOneLanguage(after.instruction, after.streetNames, strings.language), strings.language),
+                            size = 20.dp,
+                        )
                     }
                 }
             }

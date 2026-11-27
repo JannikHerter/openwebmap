@@ -12,7 +12,8 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
-import org.maplibre.android.MapLibre
+import org.openwebmap.app.OwmApp
+import org.openwebmap.app.map.startMapLibre
 import org.maplibre.android.maps.MapLibreMap
 import org.maplibre.android.maps.MapView
 import org.openwebmap.app.R
@@ -40,7 +41,7 @@ fun MapSurface(events: MapEvents, modifier: Modifier = Modifier) {
     val current = rememberUpdatedState(events)
     val label = stringResource(R.string.map)
     val mapView = remember {
-        MapLibre.getInstance(context)
+        startMapLibre(context) { (context.applicationContext as OwmApp).container.settings.serverUrl }
         MapView(context).apply {
             onCreate(null)
             // lets UI tests and screen readers find the map

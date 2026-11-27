@@ -105,6 +105,28 @@ class CarMapTest : CarTest() {
     }
 
     @Test
+    fun `a preview opened during a trip shows its own routes, and the trip again when it closes`() {
+        renderer.ready()
+        startTrip()
+        map.onNav(container.navigation.state.value)
+        val trip = container.navigation.state.value!!
+        assertEquals(listOf(trip.route), renderer.routes)
+
+        // "navigate to X" arrives while driving: what the template offers is what the map shows
+        val offered = routes()
+        val other = RUDOLFPLATZ.copy(id = "other", name = "Elsewhere")
+        map.showPreview(offered, 0, other)
+        assertEquals(offered, renderer.routes)
+        assertEquals(listOf(other to "destination"), renderer.markers)
+        assertTrue(renderer.camera is Camera.Fit)
+
+        map.clearPreview()
+        assertEquals(listOf(trip.route), renderer.routes)
+        assertEquals(listOf(RUDOLFPLATZ to "destination"), renderer.markers)
+        assertEquals(trip.position, follow.at)
+    }
+
+    @Test
     fun `a trip is followed from behind, tilted, further out when fast`() {
         renderer.ready(800, 480, Rect(300, 0, 800, 400))
         assertEquals(listOf(300, 0, 0, 80), renderer.padding)

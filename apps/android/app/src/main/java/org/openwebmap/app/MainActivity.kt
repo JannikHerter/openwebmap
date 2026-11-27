@@ -3,7 +3,9 @@ package org.openwebmap.app
 import android.Manifest
 import android.content.Intent
 import android.os.Build
+import android.net.Uri
 import android.os.Bundle
+import android.provider.Settings
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -35,9 +37,18 @@ class MainActivity : ComponentActivity() {
                 AfterPermission.LOCATE -> vm.locate()
                 AfterPermission.ROUTE -> vm.loadRoutes()
             }
+        } else if (!shouldShowRequestPermissionRationale(Manifest.permission.ACCESS_FINE_LOCATION) && askedBefore) {
+            // refused for good: Android shows no dialog any more, only its settings can allow it
+            runCatching {
+                startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", packageName, null)))
+            }
         }
+        askedBefore = true
     }
     private var afterPermission = AfterPermission.LOCATE
+
+    /** The first refusal is an answer; from the second on the dialog may not even appear. */
+    private var askedBefore = false
 
     private enum class AfterPermission { LOCATE, ROUTE }
 

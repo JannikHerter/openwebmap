@@ -20,6 +20,7 @@ import org.openwebmap.app.R
 import org.openwebmap.app.core.geo.LngLat
 import org.openwebmap.app.core.model.Fix
 import org.openwebmap.app.core.model.Place
+import org.openwebmap.app.location.anyFix
 import java.util.Locale
 import kotlin.math.max
 import kotlin.math.roundToInt
@@ -34,8 +35,8 @@ class CarEnv(val carContext: CarContext, val container: AppContainer, val map: C
 
     val locale: Locale get() = Locale.forLanguageTag(container.strings.locale)
 
-    /** The newest position we have, as the phone's view model looks it up. */
-    fun currentFix(): Fix? = container.location.fixes.replayCache.lastOrNull() ?: container.location.lastKnown()
+    /** The newest position we have, however old: for search near it. Routes wait for a recent one. */
+    fun currentFix(): Fix? = container.location.anyFix()
 
     /** The start of a trip from where the car is, named like the phone names it. */
     fun myLocation(at: LngLat) =

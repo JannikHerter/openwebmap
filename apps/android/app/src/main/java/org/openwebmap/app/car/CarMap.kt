@@ -78,6 +78,12 @@ class CarMap(private val renderer: CarMapRenderer, private val settings: Setting
     private var fix: Fix? = null
     private var preview: Preview? = null
 
+    /**
+     * The trip as far as the map is concerned: none while a route preview is open (a new
+     * destination offered during a trip shows its own routes, not the trip under way).
+     */
+    private val shownNav: NavState? get() = if (preview != null) null else nav
+
     /** The camera keeps the position in view; off after the driver moved the map. */
     var following = true
         private set
@@ -197,7 +203,7 @@ class CarMap(private val renderer: CarMapRenderer, private val settings: Setting
     override fun onZoomedByUser(delta: Double, focus: PointF?) {
         when {
             // a following camera is set anew with every fix: change the zoom it is set to
-            following && nav != null && nav?.arrived == false -> {
+            following && shownNav?.arrived == false -> {
                 navZoomDelta = (navZoomDelta + delta).coerceIn(-5.0, 2.0)
                 moveCamera(animate = true)
             }
@@ -216,7 +222,7 @@ class CarMap(private val renderer: CarMapRenderer, private val settings: Setting
         val right = (width - area.right).coerceAtLeast(0)
         val bottom = (height - area.bottom).coerceAtLeast(0)
         // while navigating the position sits in the lower part of what is free: more road ahead
-        if (nav != null) top += ((height - top - bottom) * 0.3).roundToInt()
+        if (shownNav != null) top += ((height - top - bottom) * 0.3).roundToInt()
         // never so much that nothing of the map is left to aim at
         if (left + right > width * 0.8 || top + bottom > height * 0.8) return
         renderer.setPadding(left, top, right, bottom)
@@ -224,7 +230,7 @@ class CarMap(private val renderer: CarMapRenderer, private val settings: Setting
 
     private fun draw() {
         if (!ready) return
-        val nav = nav
+        val nav = shownNav
         val preview = preview
         val routes = if (nav != null) listOf(nav.route) else preview?.routes.orEmpty()
         val selected = if (nav != null) 0 else preview?.selected ?: 0
@@ -259,7 +265,7 @@ class CarMap(private val renderer: CarMapRenderer, private val settings: Setting
     /** Puts the camera where the state says; false if there is nothing to aim at (yet). */
     private fun moveCamera(animate: Boolean): Boolean {
         if (!ready) return false
-        val nav = nav
+        val nav = shownNav
         val preview = preview
         when {
             nav != null -> {

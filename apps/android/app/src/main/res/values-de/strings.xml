@@ -8,6 +8,8 @@
     <string name="arriveAtStop">Ankunft am Zwischenziel %1$s</string>
     <string name="arrived">Sie haben Ihr Ziel erreicht</string>
     <string name="atm">Geldautomaten</string>
+    <string name="attrImagery">Luftbilder: staatliche Vermessungsverwaltungen</string>
+    <string name="attrImagerySources">Die Herausgeber und ihre Lizenzen: github.com/JannikHerter/openwebmap/blob/main/docs/data-sources/imagery.md</string>
     <string name="avoidFerries">Fähren vermeiden</string>
     <string name="avoidHighways">Autobahnen möglichst meiden</string>
     <string name="avoidTolls">Maut vermeiden</string>
@@ -18,15 +20,17 @@
     <string name="car">Auto</string>
     <string name="carAllowLocation">Standortzugriff erlauben</string>
     <string name="carDestinations">Ziele</string>
-    <string name="carLocationNeeded">OpenWebMap braucht Ihren Standort, um Ihre Position zu zeigen und zu navigieren. Erlauben Sie den Zugriff auf Ihrem Telefon.</string>
+    <string name="carLocationNeeded">OpenWebMap braucht Ihren Standort, um Ihre Position zu zeigen und zu navigieren. Erlauben Sie ihn auf dem Handy, sobald es sicher ist.</string>
     <string name="carNearby">In der Nähe</string>
-    <string name="carNoServerText">Öffnen Sie OpenWebMap auf Ihrem Telefon und geben Sie in den Einstellungen die Adresse Ihres Servers ein.</string>
+    <string name="carNoServerText">Es ist kein Kartenserver eingestellt. Öffnen Sie OpenWebMap auf dem Handy, sobald es sicher ist, und tragen Sie in den Einstellungen die Adresse Ihres Servers ein.</string>
     <string name="carNothingNearby">Nichts in der Nähe gefunden.</string>
+    <string name="carPositionNotice">Zeigt Ihren Standort auf dem Display im Auto</string>
     <string name="carRouteTooFar">Das Ziel ist zu weit entfernt für eine Route.</string>
     <string name="channelNavigation">Navigation</string>
     <string name="charging">Ladestationen</string>
     <string name="clearRecent">Löschen</string>
     <string name="clearSearch">Suche leeren</string>
+    <string name="close">Schließen</string>
     <string name="closedAhead">Straße voraus gesperrt: neue Route</string>
     <string name="closedAheadSpoken">Die Straße voraus ist gesperrt. Neue Route.</string>
     <string name="collapsePanel">Mehr Karte zeigen</string>
@@ -62,6 +66,7 @@
     <string name="locationOff">Der Standort ist auf diesem Gerät ausgeschaltet. Schalten Sie ihn in den Systemeinstellungen ein.</string>
     <string name="locationUnavailable">Ihr Standort kann gerade nicht ermittelt werden.</string>
     <string name="map">Karte</string>
+    <string name="mapCredits">Kartenquellen</string>
     <string name="measureAccident">Unfall</string>
     <string name="measureBridgeOpen">Brücke für die Schifffahrt geöffnet</string>
     <string name="measureCarriageway">Fahrbahn gesperrt</string>
@@ -78,8 +83,11 @@
     <string name="minAbbr">Min.</string>
     <string name="mute">Sprachansagen stummschalten</string>
     <string name="myLocation">Mein Standort</string>
+    <string name="navServiceRefused">Öffnen Sie OpenWebMap auf dem Handy, sobald es sicher ist: Sonst wird der Standort eventuell nicht mehr aktualisiert.</string>
     <string name="navigation">Navigation</string>
     <string name="navigationRunning">Navigation läuft</string>
+    <string name="noLocalVoice">Keine Sprachansagen: Auf diesem Gerät fehlt eine Stimme für diese Sprache, die ohne Internet funktioniert. Installieren Sie eine in den Einstellungen für Sprachausgabe.</string>
+    <string name="noLocalVoiceShort">Keine Stimme für diese Sprache auf dem Handy</string>
     <string name="noResults">Keine Ergebnisse</string>
     <string name="noRoute">Keine Route gefunden.</string>
     <string name="noSavedPlaces">Noch keine gespeicherten Orte.</string>
@@ -104,6 +112,7 @@
     <string name="routeHasFerry">Fähre</string>
     <string name="routeHasToll">Maut</string>
     <string name="routeNeedsLocation">Als Start wird Ihr Standort gebraucht. Erlauben Sie den Standortzugriff oder wählen Sie einen Start.</string>
+    <string name="routeTimeRestricted">Ein Teil der Strecke ist zu dieser Zeit für Autos gesperrt (z. B. eine Fußgängerzone mit Lieferzeiten): Dies ist die Route außerhalb dieser Zeiten.</string>
     <string name="routeTooFar">Zu weit für diese Fortbewegungsart. Versuchen Sie eine andere.</string>
     <string name="routing">Suche Routen…</string>
     <string name="save">Speichern</string>
@@ -143,6 +152,7 @@
     <string name="trafficEventGone">Diese Meldung ist beendet oder konnte nicht geladen werden.</string>
     <string name="trafficIncidentOnRoute">1 Verkehrsmeldung auf dieser Route</string>
     <string name="trafficIncidentsOnRoute">%1$s Verkehrsmeldungen auf dieser Route</string>
+    <string name="tripRunning">Es läuft eine Navigation. Beenden Sie sie, um etwas anderes zu öffnen.</string>
     <string name="tryAgain">Erneut versuchen</string>
     <string name="unmute">Sprachansagen einschalten</string>
     <string name="viaRoads">über</string>

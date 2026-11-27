@@ -66,6 +66,7 @@ fun OwmScreen(vm: AppViewModel, fold: Fold?, requestLocation: () -> Unit) {
     val fix by vm.fixes.collectAsStateWithLifecycle(initialValue = null)
     val flow by vm.flow.collectAsStateWithLifecycle()
     val events by vm.events.collectAsStateWithLifecycle()
+    val voiceUnavailable by vm.voiceUnavailable.collectAsStateWithLifecycle()
 
     var controller by remember { mutableStateOf<MapController?>(null) }
     var bearing by remember { mutableStateOf(0.0) }
@@ -86,6 +87,7 @@ fun OwmScreen(vm: AppViewModel, fold: Fold?, requestLocation: () -> Unit) {
                         Notice.LOCATION_OFF -> R.string.locationOff
                         Notice.SERVER_SAVED -> R.string.serverSaved
                         Notice.SERVER_INVALID -> R.string.serverInvalid
+                        Notice.TRIP_RUNNING -> R.string.tripRunning
                     },
                 ),
             )
@@ -184,6 +186,7 @@ fun OwmScreen(vm: AppViewModel, fold: Fold?, requestLocation: () -> Unit) {
             NavigationOverlay(
                 state = currentNav,
                 following = ui.navFollowing,
+                voiceUnavailable = voiceUnavailable,
                 layout = layout,
                 strings = vm.strings,
                 onRecenter = vm::recenter,

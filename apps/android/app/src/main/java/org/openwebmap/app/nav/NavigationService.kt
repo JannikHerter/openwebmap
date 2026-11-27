@@ -7,10 +7,13 @@ import android.app.PendingIntent
 import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.os.Build
+import android.util.Log
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
 import androidx.lifecycle.LifecycleService
 import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 import org.openwebmap.app.MainActivity
 import org.openwebmap.app.OwmApp
@@ -28,94 +31,115 @@ private const val CHANNEL = "navigation"
 private const val NOTIFICATION_ID = 1
 const val ACTION_STOP_NAVIGATION = "org.openwebmap.app.STOP_NAVIGATION"
 
+/** What the notification shows: compared before posting, so it isn't posted every second. */
+private data class Shown(val icon: Int, val title: String, val text: String?, val trip: Boolean)
+
 /**
- * Keeps navigation running (position, spoken directions) while the app isn't on the screen,
- * and shows the next turn in the notification. Runs only between "Start" and "End".
+ * Keeps the position coming (and with it navigation and its spoken directions) while the app
+ * isn't on the phone's screen, and shows the next turn in its notification. Runs during a
+ * trip and while a car screen is connected (`NavigationController.serviceWanted`).
  */
 class NavigationService : LifecycleService() {
+    /** `startForeground` succeeded: only then may the service post updates or stop itself. */
+    private var promoted = false
+
+    private val navigation get() = (application as OwmApp).container.navigation
+
     override fun onCreate() {
         super.onCreate()
-        val app = application as OwmApp
-        getSystemService(NotificationManager::class.java).createNotificationChannel(
+        val manager = getSystemService(NotificationManager::class.java)
+        manager.createNotificationChannel(
             NotificationChannel(CHANNEL, getString(R.string.channelNavigation), NotificationManager.IMPORTANCE_LOW)
                 .apply { setShowBadge(false) },
         )
         lifecycleScope.launch {
-            app.container.navigation.state.collect { state ->
-                if (state == null) {
-                    stopSelf()
-                } else {
-                    getSystemService(NotificationManager::class.java).notify(NOTIFICATION_ID, notification(state))
+            combine(navigation.state, navigation.serviceWanted) { state, wanted -> if (wanted) shown(state) else null }
+                .distinctUntilChanged()
+                .collect { shown ->
+                    if (!promoted) return@collect
+                    if (shown == null) finish() else manager.notify(NOTIFICATION_ID, notification(shown))
                 }
-            }
         }
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         super.onStartCommand(intent, flags, startId)
-        val app = application as OwmApp
-        if (intent?.action == ACTION_STOP_NAVIGATION) {
-            app.container.navigation.stop()
-            stopSelf()
-            return START_NOT_STICKY
-        }
-        val state = app.container.navigation.state.value
-        if (state == null) {
-            // started again by the system after the process was killed: the trip is gone
-            stopSelf()
-            return START_NOT_STICKY
-        }
+        if (intent?.action == ACTION_STOP_NAVIGATION) navigation.stop()
+        // Always first: a service started with startForegroundService that stops without
+        // having called startForeground crashes the app (also when the trip ended in between).
         try {
             ServiceCompat.startForeground(
                 this,
                 NOTIFICATION_ID,
-                notification(state),
+                notification(shown(navigation.state.value)),
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION else 0,
             )
-        } catch (_: RuntimeException) {
-            // no location access (a simulated drive without it), or not allowed right now:
-            // navigation goes on while the app is visible
+            promoted = true
+        } catch (e: RuntimeException) {
+            // location access was taken away in this moment, or Android doesn't allow it now
+            Log.w("OpenWebMap", "navigation service not in the foreground", e)
             stopSelf()
+            return START_NOT_STICKY
         }
+        if (!navigation.serviceWanted.value) finish()
         return START_NOT_STICKY
     }
 
-    private fun notification(state: NavState): Notification {
-        val app = application as OwmApp
-        val strings = app.container.strings
+    private fun finish() {
+        promoted = false
+        ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
+        stopSelf()
+    }
+
+    override fun onDestroy() {
+        // nothing of ours may stay in the notification shade once the service is gone
+        getSystemService(NotificationManager::class.java).cancel(NOTIFICATION_ID)
+        super.onDestroy()
+    }
+
+    private fun shown(state: NavState?): Shown {
+        // no trip: the service runs for a connected car screen
+        if (state == null || state.arrived) {
+            return Shown(R.drawable.ic_navigation, getString(R.string.carPositionNotice), null, trip = false)
+        }
+        val strings = (application as OwmApp).container.strings
         val locale = Locale.forLanguageTag(strings.locale)
         val progress = state.progress
         val next = progress?.next
         val title = when {
-            state.arrived -> getString(R.string.arrived)
             state.status != RouteStatus.READY -> getString(R.string.rerouting)
             next != null -> "${formatDistance(progress.distanceToNextM, locale)} · " +
                 tidyInstruction(withOneLanguage(next.instruction, next.streetNames, strings.language), strings.language)
             else -> getString(R.string.navigationRunning)
         }
-        val text = progress?.takeUnless { state.arrived }?.let {
-            "${formatDuration(it.remainingS, strings)} · ${formatDistance(it.remainingM, locale)}"
-        } ?: state.destination?.name
+        val text = progress?.let { "${formatDuration(it.remainingS, strings)} · ${formatDistance(it.remainingM, locale)}" }
+            ?: state.destination?.name
+        return Shown(if (next == null) R.drawable.ic_navigation else maneuverIcon(next.type), title, text, trip = true)
+    }
+
+    private fun notification(shown: Shown): Notification {
         val open = PendingIntent.getActivity(
             this, 0,
             Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
-        val stop = PendingIntent.getService(
-            this, 1,
-            Intent(this, NavigationService::class.java).setAction(ACTION_STOP_NAVIGATION),
-            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
-        )
-        return NotificationCompat.Builder(this, CHANNEL)
-            .setSmallIcon(if (state.arrived || next == null) R.drawable.ic_navigation else maneuverIcon(next.type))
-            .setContentTitle(title)
-            .setContentText(text)
+        val builder = NotificationCompat.Builder(this, CHANNEL)
+            .setSmallIcon(shown.icon)
+            .setContentTitle(shown.title)
+            .setContentText(shown.text)
             .setContentIntent(open)
             .setOngoing(true)
             .setOnlyAlertOnce(true)
             .setCategory(NotificationCompat.CATEGORY_NAVIGATION)
             .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
-            .addAction(0, getString(R.string.stopNavigation), stop)
-            .build()
+        if (shown.trip) {
+            val stop = PendingIntent.getService(
+                this, 1,
+                Intent(this, NavigationService::class.java).setAction(ACTION_STOP_NAVIGATION),
+                PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+            )
+            builder.addAction(0, getString(R.string.stopNavigation), stop)
+        }
+        return builder.build()
     }
 }

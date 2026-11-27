@@ -78,7 +78,8 @@ class Settings(context: Context) {
             ?.takeIf { it.size == 3 }?.let { Triple(it[0], it[1], it[2]) }
         return Prefs(
             serverUrl = store.getString("serverUrl", null)?.let(::normalizeServerUrl)
-                ?: BuildConfig.DEFAULT_SERVER_URL.trimEnd('/'),
+                // the build's default goes through the same check as what the user types
+                ?: normalizeServerUrl(BuildConfig.DEFAULT_SERVER_URL).orEmpty(),
             theme = enumOr(store.getString("theme", null), ThemeChoice.SYSTEM),
             baseLayer = enumOr(store.getString("baseLayer", null), BaseLayer.MAP),
             showTraffic = store.getBoolean("showTraffic", true),

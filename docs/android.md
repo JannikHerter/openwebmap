@@ -31,8 +31,16 @@ OwmApp.kt      AppContainer: everything that lives as long as the process
   rerouting or to the live-traffic checks belongs in both; the unit tests are ports of the
   web tests and tell a port that drifted.
 - **One navigation session** for the phone and the car (`AppContainer.navigation`). The
-  foreground service (`nav/NavigationService`, type `location`) keeps it alive while the app is
-  not on the screen and shows the next turn in its notification.
+  foreground service (`nav/NavigationService`, type `location`) keeps positions coming while
+  the app is not on the phone's screen and shows the next turn in its notification. It runs
+  during a trip by GPS until the arrival, and for as long as a car screen is connected
+  (Android counts an app that is only on the car's screen as in the background, where it gets
+  no positions without such a service). A simulated drive needs none.
+- **Positions have an age.** A route starts from a position at most a minute old (else the
+  app waits for a new one: the phone may have last been used at home), navigation follows
+  only positions younger than 10 s and better than 200 m (`location/LocationSource.kt`).
+- **Requests stay on the configured server**, the map's own too: MapLibre gets an HTTP
+  client that follows no redirects and refuses other hosts (`data/OkHttpApi.kt`).
 - **Map style and icons are exported from the web app** and checked in:
   - `pnpm --filter @openwebmap/web export-native-style` → `app/src/main/assets/style/*.json`
     (run after changing `apps/web/src/map/style.ts` or updating `@protomaps/basemaps`; a test
@@ -77,6 +85,10 @@ adb -s <serial> install -r app/build/outputs/apk/debug/app-debug.apk
 Settings → "Simulated drive" makes navigation drive the route by itself (4× the route's
 speed), to try it at a desk.
 
+The release build is minified (R8). To try one without a release key, sign it with the debug
+key: `zipalign -f 4 app-release-unsigned.apk owm.apk && apksigner sign --ks
+~/.android/debug.keystore --ks-pass pass:android owm.apk`.
+
 ## Tests
 
 | What | Where | Needs |
@@ -106,6 +118,13 @@ then asks for a start. That is the behaviour of a Wi-Fi tablet, not a bug.
 
 ## Android Auto
 
+**Not yet run on a head unit** (as of 2026-11-27, see the obstacles below). What is tested:
+every screen's template in every state and the trip reporting (Robolectric), and the map
+drawn into a surface like the one Android Auto hands over (on devices). What only a host can
+show is open: how it throttles template updates, the surface over a real session (resize,
+leaving and coming back), starting a trip from the car with the phone locked, guidance audio
+on the car's speakers, voice commands. Do the run in the list below before relying on it.
+
 Category navigation, Car App Library 1.7, minimum car API level 2 (map buttons on the route
 preview need level 4, alerts level 5; both are guarded). Screens: map, search, destinations
 (home, work, saved, recent, nearby categories), route preview with up to three routes,
@@ -126,6 +145,12 @@ Two obstacles met on 2026-11-27:
   earlier clock (a date in 2025, e.g. with libfaketime) gets past it.
 - Android Auto on the phone must be up to date; an outdated one stops at "Update required".
 
+What to try on the first run: start a trip in the car and end it on the phone (and the other
+way round); resize the DHU window during a trip (a new surface); "navigate to …" while a trip
+runs; lock the phone, then start a trip from the car (the log says "navigation service not
+started" if Android refuses the location service, and the car screen then asks to open the
+app on the phone); drive to the arrival (`auto drive` in the DHU console simulates it).
+
 Until the app has passed Google's review for navigation apps, cars only show it with
 "Unknown sources" on.
 
@@ -136,10 +161,14 @@ Until the app has passed Google's review for navigation apps, cars only show it 
 - Notifications (Android 13+): asked when navigation starts, for the notification with the
   next turn. Navigation works without.
 - No account, no analytics, no crash reporting. Saved places and recent destinations are a
-  JSON file in the app's private storage, excluded from cloud backups and included in
-  device-to-device transfer. Requests go only to the configured server; map tiles too.
+  JSON file in the app's private storage, excluded from cloud backups; from Android 12 they
+  move to a new phone with a device-to-device transfer (older versions only have the cloud
+  backup, so nothing moves there). Requests go only to the configured server; map tiles too.
 - Voices that need the network are not used for spoken directions (they would send street
-  names to their maker). Without an on-device voice for the language there is no speech.
+  names to their maker). Without an on-device voice for the language there is no speech, and
+  the navigation banner (and the car screen) says so.
+- Credits for the map are behind the ⓘ button on the map (with aerial photos: their
+  publishers too) and under Settings → About.
 
 ## Not in the app yet
 

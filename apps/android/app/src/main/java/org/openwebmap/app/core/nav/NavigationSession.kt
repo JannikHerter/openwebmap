@@ -502,6 +502,8 @@ class NavigationSession(
             val now = _state.value ?: return
             // the route changed while asking: nothing to switch
             if (now.route !== route || now.status != RouteStatus.READY || now.arrived) continue
+            // a way that is closed to cars at this hour is not one to switch to unasked
+            if (candidate.timeRestricted && !route.timeRestricted) continue
             val saving: Double? = when {
                 closures.isNotEmpty() &&
                     avoidsClosures(closures, candidate.shape, remainingShape, !choseAlternative) ->

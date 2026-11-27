@@ -2,6 +2,8 @@ package org.openwebmap.app
 
 import android.app.Application
 import android.content.Context
+import android.util.Log
+import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -25,10 +27,16 @@ import org.openwebmap.app.nav.TtsVoice
  * shows on the other.
  */
 class AppContainer(context: Context, httpOverride: Http? = null, locationOverride: LocationProvider? = null) {
-    val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    /**
+     * An error nobody expected (an answer in a shape we didn't foresee) ends the job it
+     * happened in, not the app: a trip under way keeps its route and its voice.
+     */
+    private val unexpected = CoroutineExceptionHandler { _, e -> Log.e("OpenWebMap", "unexpected error", e) }
+    val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate + unexpected)
     val settings = Settings(context)
     val strings = AndroidStrings(context)
     val http: Http = httpOverride ?: OkHttpApi { settings.serverUrl }
+
     val geocoder = Geocoder(http) { strings.language }
     val router = Router(http, { strings.locale }, strings::arriveAtStop)
     val traffic = TrafficApi(http)

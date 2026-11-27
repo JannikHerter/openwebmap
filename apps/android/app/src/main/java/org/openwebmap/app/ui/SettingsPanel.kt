@@ -90,7 +90,10 @@ fun SettingsPanel(vm: AppViewModel, prefs: Prefs) {
         Title(stringResource(R.string.about))
         Column(Modifier.padding(horizontal = 16.dp)) {
             Text("OpenWebMap ${BuildConfig.VERSION_NAME}", style = MaterialTheme.typography.bodyLarge)
-            for (line in listOf(R.string.aboutData, R.string.aboutTraffic, R.string.aboutPrivacy, R.string.aboutLicence)) {
+            for (line in listOf(
+                R.string.aboutData, R.string.attrImagery, R.string.attrImagerySources,
+                R.string.aboutTraffic, R.string.aboutPrivacy, R.string.aboutLicence,
+            )) {
                 Text(
                     stringResource(line),
                     Modifier.padding(top = 8.dp),

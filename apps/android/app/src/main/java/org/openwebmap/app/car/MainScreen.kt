@@ -38,7 +38,7 @@ class MainScreen(private val env: CarEnv) : Screen(env.carContext) {
                 if (container.location.hasPermission) return@repeatOnLifecycle
                 // access can also be given in the phone app, which tells nobody here
                 while (!container.location.hasPermission) delay(2_000)
-                container.location.onPermissionChanged()
+                container.navigation.onPermissionChanged()
                 invalidate()
             }
         }
@@ -84,7 +84,7 @@ class MainScreen(private val env: CarEnv) : Screen(env.carContext) {
         carContext.requestPermissions(
             listOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION),
         ) { granted, _ ->
-            if (granted.isNotEmpty()) container.location.onPermissionChanged()
+            if (granted.isNotEmpty()) container.navigation.onPermissionChanged()
             invalidate()
         }
     }

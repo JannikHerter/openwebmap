@@ -14,11 +14,15 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
-import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ActivityScenario
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import androidx.window.layout.FoldingFeature
+import androidx.window.layout.WindowInfoTracker
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
@@ -29,8 +33,11 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.openwebmap.app.core.model.PlaceLabel
-import org.openwebmap.app.ui.SIDE_PANEL_MIN_WIDTH_DP
+import org.openwebmap.app.ui.Fold
+import org.openwebmap.app.ui.PaneLayout
+import org.openwebmap.app.ui.chooseLayout
 import java.io.File
+import kotlin.math.abs
 
 /**
  * The app's main journeys on a real device or emulator, with the server's answers from
@@ -142,7 +149,7 @@ class AppFlowTest {
     }
 
     @Test
-    fun turningTheDeviceKeepsTheRoute() {
+    fun turningTheDeviceAndRecreatingTheActivityKeepTheRoute() {
         launch()
         searchAndChoose("Rudolfplatz")
         waitForTag("directionsButton")
@@ -205,6 +212,11 @@ class AppFlowTest {
         launch(Intent(Intent.ACTION_VIEW, Uri.parse("geo:0,0?q=50.9413,6.9583(Cathedral)")).setClass(app, MainActivity::class.java))
         waitForTag("placePanel")
         waitForText("Cathedral")
+        // the link was read before the map existed: the map must still go to the place
+        compose.waitUntil(20_000) {
+            val camera = app.container.settings.prefs.value.camera
+            camera != null && abs(camera.first - 6.9583) < 0.002 && abs(camera.second - 50.9413) < 0.002 && camera.third >= 14.5
+        }
     }
 
     @Test
@@ -224,26 +236,51 @@ class AppFlowTest {
         waitForText("Kölner Dom")
     }
 
+    /** The fold the window has right now, as the activity reads it. */
+    private fun currentFold(density: Float): Fold? {
+        lateinit var activity: MainActivity
+        scenario!!.onActivity { activity = it }
+        // from the test's thread: the answer arrives on the main one
+        val info = runBlocking {
+            withTimeout(10_000) { WindowInfoTracker.getOrCreate(activity).windowLayoutInfo(activity).first() }
+        }
+        return info.displayFeatures.filterIsInstance<FoldingFeature>().firstOrNull()?.let {
+            Fold(
+                it.bounds.left / density, it.bounds.top / density, it.bounds.right / density, it.bounds.bottom / density,
+                vertical = it.orientation == FoldingFeature.Orientation.VERTICAL,
+                halfOpened = it.state == FoldingFeature.State.HALF_OPENED,
+                separating = it.isSeparating,
+            )
+        }
+    }
+
     @Test
-    fun thePanelSitsWhereTheWindowHasRoomForIt() {
+    fun thePanelSitsWhereTheWindowAndItsFoldPutIt() {
         launch()
         searchAndChoose("Rudolfplatz")
         waitForTag("placePanel")
         val root = compose.onNodeWithTag("root").fetchSemanticsNode()
         val panel = compose.onNodeWithTag("panel").fetchSemanticsNode()
-        val density = root.layoutInfo.density
-        val widthDp = with(density) { root.size.width.toDp() }
-        val heightDp = with(density) { root.size.height.toDp() }
+        val density = root.layoutInfo.density.density
         val bounds = panel.boundsInRoot
-        if (widthDp >= SIDE_PANEL_MIN_WIDTH_DP.dp && heightDp >= 380.dp && panel.size.width < root.size.width) {
-            // tablets and unfolded foldables: at the side, full height, the map beside it
-            assertEquals("panel starts at the window's edge", 0f, bounds.left, 1f)
-            assertTrue("panel leaves more than half the width to the map", panel.size.width < root.size.width * 0.55f)
-            assertEquals("panel is as high as the window", root.size.height, panel.size.height)
-        } else {
-            // phones (and a half-folded foldable's lower half): at the bottom, map above
-            assertEquals("sheet ends at the window's bottom", root.size.height.toFloat(), bounds.bottom, 1f)
-            assertTrue("sheet leaves map above it", bounds.top > root.size.height * 0.2f)
+        // what the layout rules say for this window and its fold (posture included): the
+        // screen must show exactly that, on a phone, a tablet and a foldable in any posture
+        val expected = chooseLayout(root.size.width / density, root.size.height / density, currentFold(density))
+        when (expected) {
+            PaneLayout.Sheet -> {
+                assertEquals("sheet spans the window", root.size.width, panel.size.width)
+                assertEquals("sheet ends at the window's bottom", root.size.height.toFloat(), bounds.bottom, 1f)
+                assertTrue("sheet leaves map above it", bounds.top > root.size.height * 0.2f)
+            }
+            is PaneLayout.Side -> {
+                assertEquals("panel starts at the window's edge", 0f, bounds.left, 1f)
+                assertEquals("panel ends where the layout says (the hinge, on a book)", expected.widthDp * density, bounds.right, 2f)
+                assertEquals("panel is as high as the window", root.size.height, panel.size.height)
+            }
+            is PaneLayout.Tabletop -> {
+                assertEquals("panel starts below the fold", expected.panelTopDp * density, bounds.top, 2f)
+                assertEquals("panel ends at the window's bottom", root.size.height.toFloat(), bounds.bottom, 1f)
+            }
         }
     }
 }

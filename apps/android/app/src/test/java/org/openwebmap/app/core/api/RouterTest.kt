@@ -305,6 +305,15 @@ class RouterTest {
         }
         val route = router.liveRoute(listOf(ehrenfeld, messe), TravelMode.CAR, RouteOptions(), "live-1")
         assertEquals(7_736.0, route.lengthM, 1e-6)
+        // and says so: the previews warn, and navigation never switches to such a route by itself
+        assertTrue(route.timeRestricted)
+        assertTrue(router.routes(listOf(ehrenfeld, messe), TravelMode.CAR, RouteOptions()).all { it.timeRestricted })
+    }
+
+    @Test
+    fun `a route open at this hour is not marked as restricted`() = runTest {
+        http.on("/api/route/route") { ok(fixture("route/koeln-car.json")) }
+        assertFalse(router.liveRoute(listOf(ehrenfeld, messe), TravelMode.CAR, RouteOptions(), "live-1").timeRestricted)
     }
 
     @Test

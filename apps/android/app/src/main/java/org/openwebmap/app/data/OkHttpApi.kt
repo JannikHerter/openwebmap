@@ -20,6 +20,30 @@ import kotlin.coroutines.resumeWithException
 /** Answers larger than this aren't read (the largest we expect, flow shapes, is ~1 MB). */
 private const val MAX_BODY_BYTES = 16L * 1024 * 1024
 
+/** Whether a URL is on the configured server: same scheme, host and port. */
+fun onServer(url: okhttp3.HttpUrl, serverUrl: String): Boolean {
+    val server = serverUrl.toHttpUrlOrNull() ?: return false
+    return url.scheme == server.scheme && url.host == server.host && url.port == server.port
+}
+
+/**
+ * The HTTP client for the map's tiles, fonts and sprites (MapLibre brings its own otherwise).
+ * Like the API client it follows no redirects, and it refuses any address that is not on the
+ * configured server: a redirect or a tampered style must not send the area someone looks at
+ * to a third party (ADR 0004).
+ */
+fun mapHttpClient(serverUrl: () -> String): OkHttpClient = OkHttpClient.Builder()
+    .followRedirects(false)
+    .followSslRedirects(false)
+    // a PMTiles archive is read in many small range requests to one host
+    .dispatcher(okhttp3.Dispatcher().apply { maxRequestsPerHost = 20 })
+    .addInterceptor { chain ->
+        val request = chain.request()
+        if (!onServer(request.url, serverUrl())) throw IOException("map request outside the configured server")
+        chain.proceed(request)
+    }
+    .build()
+
 /**
  * Requests to the configured server. Every request has a deadline, so a hanging backend shows
  * an error with "Try again" instead of a spinner forever (the web app's 15 s).

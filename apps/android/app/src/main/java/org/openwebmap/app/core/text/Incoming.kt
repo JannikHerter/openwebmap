@@ -39,6 +39,9 @@ private fun queryParams(query: String): Map<String, String> {
     return out
 }
 
+/** Names from other apps are shown as titles: bounded. */
+private const val MAX_NAME = 120
+
 private val GEO = Regex("^geo:([^?]*)(?:\\?(.*))?$", RegexOption.IGNORE_CASE)
 private val LABELLED = Regex("^(-?[\\d.]+)\\s*,\\s*(-?[\\d.]+)\\s*(?:\\((.*)\\))?$")
 
@@ -50,12 +53,12 @@ fun parseGeoUri(uri: String): Incoming? {
     // "q=lat,lon(Label)": the spot and its name
     LABELLED.find(q)?.let { l ->
         latLon(l.groupValues[1], l.groupValues[2])?.let { at ->
-            return Incoming.Spot(at, l.groupValues[3].trim().ifEmpty { null })
+            return Incoming.Spot(at, l.groupValues[3].trim().take(MAX_NAME).ifEmpty { null })
         }
     }
     val parts = coords.substringBefore(';').split(',')
     val at = latLon(parts.getOrNull(0), parts.getOrNull(1))
-    if (q.isNotEmpty()) return if (at != null) Incoming.Spot(at, q) else Incoming.Query(q.take(200))
+    if (q.isNotEmpty()) return if (at != null) Incoming.Spot(at, q.take(MAX_NAME)) else Incoming.Query(q.take(200))
     return at?.let { Incoming.Spot(it) }
 }
 
@@ -68,7 +71,7 @@ fun parseNavigationUri(uri: String): Incoming? {
     if (q.isEmpty()) return null
     LABELLED.find(q)?.let { l ->
         latLon(l.groupValues[1], l.groupValues[2])?.let { at ->
-            return Incoming.Spot(at, l.groupValues[3].trim().ifEmpty { null }, navigate = true)
+            return Incoming.Spot(at, l.groupValues[3].trim().take(MAX_NAME).ifEmpty { null }, navigate = true)
         }
     }
     return Incoming.Query(q.take(200), navigate = true)

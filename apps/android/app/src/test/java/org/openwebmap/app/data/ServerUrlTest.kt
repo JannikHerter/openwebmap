@@ -1,7 +1,10 @@
 package org.openwebmap.app.data
 
+import okhttp3.HttpUrl.Companion.toHttpUrl
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /** The server address the user types into the settings (`normalizeServerUrl`). */
@@ -19,6 +22,22 @@ class ServerUrlTest {
         assertEquals("http://192.168.1.20:8080", normalizeServerUrl("192.168.1.20:8080/"))
         assertEquals("http://nas.local/owm", normalizeServerUrl("nas.local/owm"))
         assertEquals("https://maps.example.org", normalizeServerUrl("maps.example.org"))
+    }
+
+    @Test
+    fun `the map may only ask the configured server, on its scheme, host and port`() {
+        fun url(text: String) = text.toHttpUrl()
+        val server = "https://maps.example.org"
+        assertTrue(onServer(url("https://maps.example.org/tiles/basemap.pmtiles"), server))
+        assertTrue(onServer(url("https://maps.example.org:443/map-assets/fonts/a/0-255.pbf"), server))
+        // where a redirect or a tampered style could point
+        assertFalse(onServer(url("https://tiles.example.com/tiles/basemap.pmtiles"), server))
+        assertFalse(onServer(url("http://maps.example.org/tiles/basemap.pmtiles"), server))
+        assertFalse(onServer(url("https://maps.example.org:8443/tiles/basemap.pmtiles"), server))
+        assertFalse(onServer(url("https://maps.example.org.evil.test/tiles/x"), server))
+        // no server set: nothing is asked
+        assertFalse(onServer(url("https://maps.example.org/tiles/basemap.pmtiles"), ""))
+        assertTrue(onServer(url("http://localhost:8080/tiles/basemap.pmtiles"), "http://localhost:8080"))
     }
 
     @Test

@@ -98,6 +98,11 @@ data class Route(
     val hasFerry: Boolean = false,
     /** The most important street names along the route, for "via ..." labels. */
     val via: List<String> = emptyList(),
+    /**
+     * Part of the route is closed to cars right now (a pedestrian zone with delivery hours):
+     * this is the route outside those hours. Shown with a warning, never taken by itself.
+     */
+    val timeRestricted: Boolean = false,
 ) {
     /** Seconds the live traffic costs on this route, if known and worth saying (≥ 1 min). */
     val trafficDelayS: Double?
@@ -111,6 +116,11 @@ data class Fix(
     val accuracyM: Double? = null,
     /** Direction of travel, when the device knows it. */
     val bearingDeg: Double? = null,
+    /**
+     * When the device took it, on its monotonic clock in milliseconds (Android's
+     * `elapsedRealtime`). Null: taken now (the simulation, tests).
+     */
+    val elapsedMs: Long? = null,
 )
 
 enum class TrafficEventKind { CLOSURE, ROADWORKS, JAM, SLOW_TRAFFIC, ACCIDENT, HAZARD, OTHER }

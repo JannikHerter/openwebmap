@@ -85,6 +85,8 @@ internal data class VAlternate(val trip: VTrip? = null)
 
 @Serializable
 internal data class VResponse(
+    /** Set by us: the car route only exists outside the time restrictions in force now. */
+    @kotlinx.serialization.Transient val ignoredTime: Boolean = false,
     val trip: VTrip? = null,
     val alternates: List<VAlternate>? = null,
     val error: String? = null,
@@ -346,7 +348,7 @@ class Router(
             } catch (_: RoutingException) {
                 null
             }
-            if (untimed?.trip != null) return untimed
+            if (untimed?.trip != null) return untimed.copy(ignoredTime = true)
         }
         if (!res.ok || data.trip == null) {
             // 442 = no path, 171 = no suitable edges near location, 154 = too long for the mode
@@ -406,6 +408,7 @@ class Router(
                 via = vias[i]?.takeIf { it.isNotEmpty() } ?: route.via,
                 // the baseline may take another road; only the best route's total is compared
                 baselineTimeS = if (i == 0) baselineTime else null,
+                timeRestricted = live.ignoredTime,
             )
         }
     }
@@ -417,6 +420,7 @@ class Router(
     suspend fun liveRoute(waypoints: List<LngLat>, mode: TravelMode, options: RouteOptions, id: String): Route {
         val data = request(waypoints, mode, options, live = true, alternates = 0)
         return toRoute(data.trip ?: throw RoutingException("no route", noRoute = true), id, mode, arriveAtStop)
+            .copy(timeRestricted = data.ignoredTime)
     }
 
     private suspend fun trace(path: String, body: JsonObject): VTrace? {

@@ -26,6 +26,7 @@ import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
+import org.openwebmap.app.core.api.HttpResponse
 import org.openwebmap.app.core.api.ApiException
 import org.openwebmap.app.core.api.Router
 import org.openwebmap.app.core.api.SpeedLimit
@@ -702,6 +703,21 @@ class NavigationSessionTest {
         advance(14_999)
         assertEquals(NavNotice.Faster(savingS = 500.0), state.notice)
         advance(1)
+        assertNull(state.notice)
+    }
+
+    @Test
+    fun `a faster way that is closed to cars at this hour does not replace the route`() = navTest {
+        // the router only finds the other way when it ignores the time of day
+        http.on("/api/route/route") { request ->
+            if (request.json["date_time"] != null) HttpResponse(400, fixture("route/error-442.json"))
+            else ok(withTripTime(fixture(throughTheCentre), 600.0))
+        }
+        http.on("/api/route/trace_route") { ok(withTripTime(fixture("trace/koeln-car-time.json"), 1_100.0)) }
+        session.start(route, trip, RouteOptions())
+        session.onFix(fix(onRoute(30.0)))
+        advance(180_000)
+        assertSame(route, state.route)
         assertNull(state.notice)
     }
 

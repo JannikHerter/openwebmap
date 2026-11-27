@@ -139,6 +139,13 @@ class NavigationScreen(private val env: CarEnv) : Screen(env.carContext) {
 
     private fun tripLine(state: NavState): Pair<String, CarIcon>? {
         if (state.gps != null) return carContext.getString(R.string.gpsWaiting) to carContext.icon(R.drawable.ic_warning)
+        // Android didn't let the location service start from the car: positions may stop
+        if (env.container.navigation.serviceRefused.value) {
+            return carContext.getString(R.string.navServiceRefused).forCar(110) to carContext.icon(R.drawable.ic_warning)
+        }
+        if (env.container.navigation.voiceUnavailable.value && !state.muted) {
+            return carContext.getString(R.string.noLocalVoiceShort) to carContext.icon(R.drawable.ic_volume_off)
+        }
         state.ahead?.let { ahead ->
             val delay = ahead.event.delayMinutes?.takeIf { it > 0 }?.let { " · " + carContext.getString(R.string.delay, it.toString()) }.orEmpty()
             // the title comes from a road authority's feed: plain text, and not all of a long one

@@ -12,10 +12,9 @@ import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withTimeoutOrNull
 import org.openwebmap.app.R
+import org.openwebmap.app.location.awaitRecentFix
 import org.openwebmap.app.core.api.RoutingException
 import org.openwebmap.app.core.geo.REGION_BOUNDS
 import org.openwebmap.app.core.model.Place
@@ -79,7 +78,7 @@ class RoutePreviewScreen(private val env: CarEnv, private val target: Target) : 
     private suspend fun find(): State {
         val location = container.location
         val here = if (!location.hasPermission) null
-        else (env.currentFix() ?: withTimeoutOrNull(10_000) { location.fixes.first() })?.lngLat
+        else location.awaitRecentFix(20_000)?.lngLat
         if (here == null) return State.Failed(Problem.NO_POSITION)
         val to = destination ?: try {
             container.geocoder.searchPlaces((target as Target.Query).text, here, 12.0, 1).firstOrNull()
@@ -179,7 +178,10 @@ class RoutePreviewScreen(private val env: CarEnv, private val target: Target) : 
             if (isEmpty() && index == 0) add(carContext.getString(R.string.fastest))
         }
         if (notes.isNotEmpty()) row.addText(notes.joinToString(" · ").forCar())
-        route.trafficDelayS?.let { row.addText(carContext.getString(R.string.trafficDelay, Math.round(it / 60).toString())) }
+        // a row takes two lines of text: that the road is closed at this hour matters more
+        // than the delay
+        if (route.timeRestricted) row.addText(carContext.getString(R.string.routeTimeRestricted).forCar(140))
+        else route.trafficDelayS?.let { row.addText(carContext.getString(R.string.trafficDelay, Math.round(it / 60).toString())) }
         return row.build()
     }
 }

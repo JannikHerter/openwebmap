@@ -506,6 +506,14 @@ private fun RouteCard(route: Route, index: Int, selected: Boolean, strings: AppS
                 if (route.hasFerry) add(stringResource(R.string.routeHasFerry))
             }
             if (notes.isNotEmpty()) Text(notes.joinToString(" · "), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (route.timeRestricted) {
+                Text(
+                    stringResource(R.string.routeTimeRestricted),
+                    Modifier.testTag("routeTimeRestricted"),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.error,
+                )
+            }
             route.trafficDelayS?.let {
                 Text(
                     stringResource(R.string.trafficDelay, Math.round(it / 60).toInt()),

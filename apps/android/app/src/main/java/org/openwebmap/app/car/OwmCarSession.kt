@@ -44,9 +44,14 @@ class OwmCarSession(private val createRenderer: (CarContext) -> CarMapRenderer =
         val env = CarEnv(carContext, container, map)
         this.env = env
         TripReporter(env).attach(lifecycle)
+        // while a car shows us, the position has to keep coming with the phone's screen off
+        container.navigation.onCarConnected()
         lifecycle.addObserver(
             object : DefaultLifecycleObserver {
-                override fun onDestroy(owner: LifecycleOwner) = renderer.destroy()
+                override fun onDestroy(owner: LifecycleOwner) {
+                    container.navigation.onCarDisconnected()
+                    renderer.destroy()
+                }
             },
         )
         lifecycleScope.launch { container.navigation.state.collect(map::onNav) }
@@ -97,7 +102,7 @@ class OwmCarSession(private val createRenderer: (CarContext) -> CarMapRenderer =
     }
 
     override fun onCarConfigurationChanged(newConfiguration: Configuration) {
-        // day and night; a new language also changes the map's labels
+        // day and night; setDark loads the style again, which also takes a new language's labels
         env?.map?.setDark(carContext.isDarkMode)
     }
 }

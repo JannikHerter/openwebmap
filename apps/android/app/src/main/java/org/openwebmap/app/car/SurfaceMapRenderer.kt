@@ -7,10 +7,12 @@ import android.graphics.Rect
 import android.hardware.display.DisplayManager
 import android.hardware.display.VirtualDisplay
 import android.util.Log
+import android.view.Surface
 import android.view.WindowManager
 import androidx.car.app.SurfaceCallback
 import androidx.car.app.SurfaceContainer
-import org.maplibre.android.MapLibre
+import org.openwebmap.app.OwmApp
+import org.openwebmap.app.map.startMapLibre
 import org.maplibre.android.maps.MapLibreMapOptions
 import org.maplibre.android.maps.MapView
 import org.openwebmap.app.core.geo.BBox
@@ -41,6 +43,8 @@ class SurfaceMapRenderer(
 ) : CarMapRenderer, SurfaceCallback {
     override var listener: CarMapRenderer.Listener? = null
 
+    /** The host's surface we draw into; ours to release when we are done with it. */
+    private var surface: Surface? = null
     private var display: VirtualDisplay? = null
     private var presentation: Presentation? = null
     private var mapView: MapView? = null
@@ -56,8 +60,14 @@ class SurfaceMapRenderer(
         // a surface of another size comes without the old one being taken back first; a
         // presentation doesn't survive its display changing size, so everything is built anew
         release()
-        val surface = surfaceContainer.surface?.takeIf { it.isValid } ?: return
-        if (surfaceContainer.width <= 0 || surfaceContainer.height <= 0 || surfaceContainer.dpi <= 0) return
+        // every surface handed over is ours to release (SurfaceCallback's contract), also one
+        // we can't use
+        val surface = surfaceContainer.surface ?: return
+        this.surface = surface
+        if (!surface.isValid || surfaceContainer.width <= 0 || surfaceContainer.height <= 0 || surfaceContainer.dpi <= 0) {
+            release()
+            return
+        }
         width = surfaceContainer.width
         height = surfaceContainer.height
         density = surfaceContainer.dpi / 160f
@@ -65,11 +75,15 @@ class SurfaceMapRenderer(
             val created = carContext.getSystemService(DisplayManager::class.java).createVirtualDisplay(
                 "OpenWebMap car map", width, height, surfaceContainer.dpi, surface,
                 DisplayManager.VIRTUAL_DISPLAY_FLAG_OWN_CONTENT_ONLY,
-            ) ?: return
+            )
+            if (created == null) {
+                release()
+                return
+            }
             display = created
             val window = Presentation(carContext, created.display)
             presentation = window
-            MapLibre.getInstance(carContext.applicationContext)
+            startMapLibre(carContext) { (carContext.applicationContext as OwmApp).container.settings.serverUrl }
             // a TextureView is drawn as part of the presentation's own window; the default
             // SurfaceView would be a second layer for the system to put on the virtual display
             val view = MapView(window.context, MapLibreMapOptions.createFromAttributes(window.context).textureMode(true))
@@ -200,5 +214,8 @@ class SurfaceMapRenderer(
         view?.onDestroy()
         display?.release()
         display = null
+        // after the display that drew into it
+        surface?.release()
+        surface = null
     }
 }

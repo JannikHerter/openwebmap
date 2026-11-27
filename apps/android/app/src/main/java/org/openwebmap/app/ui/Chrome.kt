@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AssistChip
@@ -207,7 +208,18 @@ fun MapButtons(
     onBaseLayer: (BaseLayer) -> Unit,
 ) {
     var layersOpen by remember { mutableStateOf(false) }
+    var creditsOpen by remember { mutableStateOf(false) }
+    if (creditsOpen) MapCreditsDialog(satellite = prefs.baseLayer == BaseLayer.SATELLITE) { creditsOpen = false }
     Column(modifier, verticalArrangement = Arrangement.spacedBy(8.dp), horizontalAlignment = Alignment.End) {
+        // who made what the map shows (MapLibre's own credits button is off: it knows nothing
+        // of the imagery and can't be placed clear of the panels)
+        SmallFloatingActionButton(
+            onClick = { creditsOpen = true },
+            modifier = Modifier.size(32.dp).testTag("mapCredits"),
+            containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.85f),
+            contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+            elevation = androidx.compose.material3.FloatingActionButtonDefaults.elevation(0.dp, 0.dp, 0.dp, 0.dp),
+        ) { OwmIcon(R.drawable.ic_info, stringResource(R.string.mapCredits), size = 18.dp) }
         if (kotlin.math.abs(bearing) > 1 && kotlin.math.abs(bearing - 360) > 1) {
             MapButton(R.drawable.ic_north, stringResource(R.string.resetNorth), onNorth, rotation = -bearing.toFloat())
         }
@@ -241,6 +253,26 @@ fun MapButtons(
             contentColor = if (following) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
         ) { OwmIcon(R.drawable.ic_locate, locateLabel) }
     }
+}
+
+/** The sources of what the map shows now; with aerial photos, their publishers too. */
+@Composable
+private fun MapCreditsDialog(satellite: Boolean, onClose: () -> Unit) {
+    androidx.compose.material3.AlertDialog(
+        onDismissRequest = onClose,
+        confirmButton = { androidx.compose.material3.TextButton(onClick = onClose) { Text(stringResource(R.string.close)) } },
+        title = { Text(stringResource(R.string.mapCredits)) },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(stringResource(R.string.aboutData))
+                if (satellite) {
+                    Text(stringResource(R.string.attrImagery))
+                    Text(stringResource(R.string.attrImagerySources))
+                }
+                Text(stringResource(R.string.aboutTraffic))
+            }
+        },
+    )
 }
 
 @Composable

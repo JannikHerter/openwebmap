@@ -16,10 +16,9 @@ import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.drop
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withTimeoutOrNull
 import org.openwebmap.app.R
+import org.openwebmap.app.location.awaitRecentFix
 import org.openwebmap.app.core.geo.LngLat
 import org.openwebmap.app.core.geo.distanceM
 import org.openwebmap.app.core.model.Category
@@ -128,7 +127,7 @@ class NearbyScreen(private val env: CarEnv, private val category: Category) : Sc
         job = lifecycleScope.launch {
             val location = env.container.location
             val here = if (!location.hasPermission) null
-            else (env.currentFix() ?: withTimeoutOrNull(10_000) { location.fixes.first() })?.lngLat
+            else location.awaitRecentFix(20_000)?.lngLat
             state = if (here == null) State.NoPosition else try {
                 val limit = carContext.contentLimit(ConstraintManager.CONTENT_LIMIT_TYPE_LIST)
                 State.Found(env.container.geocoder.nearby(here, category.osmTags, NEARBY_RADIUS_KM, limit), here)

@@ -9,6 +9,8 @@
     <string name="arriveAtStop">Arrive at stop %1$s</string>
     <string name="arrived">You have arrived</string>
     <string name="atm">Cash machines</string>
+    <string name="attrImagery">Aerial imagery: national and state mapping agencies</string>
+    <string name="attrImagerySources">The publishers and their licences: github.com/JannikHerter/openwebmap/blob/main/docs/data-sources/imagery.md</string>
     <string name="avoidFerries">Avoid ferries</string>
     <string name="avoidHighways">Prefer to avoid motorways</string>
     <string name="avoidTolls">Avoid tolls</string>
@@ -19,15 +21,17 @@
     <string name="car">Car</string>
     <string name="carAllowLocation">Allow location access</string>
     <string name="carDestinations">Destinations</string>
-    <string name="carLocationNeeded">OpenWebMap needs your location to show where you are and to navigate. Allow it on your phone.</string>
+    <string name="carLocationNeeded">OpenWebMap needs your location to show where you are and to navigate. When it is safe to do so, allow it on your phone.</string>
     <string name="carNearby">Nearby</string>
-    <string name="carNoServerText">Open OpenWebMap on your phone and enter the address of your server in the settings.</string>
+    <string name="carNoServerText">No map server is set. When it is safe to do so, open OpenWebMap on your phone and enter the address of your server in the settings.</string>
     <string name="carNothingNearby">Nothing found nearby.</string>
+    <string name="carPositionNotice">Showing your position on the car screen</string>
     <string name="carRouteTooFar">The destination is too far away for a route.</string>
     <string name="channelNavigation">Navigation</string>
     <string name="charging">Charging</string>
     <string name="clearRecent">Clear</string>
     <string name="clearSearch">Clear search</string>
+    <string name="close">Close</string>
     <string name="closedAhead">Road closed ahead: new route</string>
     <string name="closedAheadSpoken">The road ahead is closed. Taking another route.</string>
     <string name="collapsePanel">Show more map</string>
@@ -63,6 +67,7 @@
     <string name="locationOff">Location is switched off on this device. Turn it on in the system settings.</string>
     <string name="locationUnavailable">Your position can\'t be found right now.</string>
     <string name="map">Map</string>
+    <string name="mapCredits">Map credits</string>
     <string name="measureAccident">Accident</string>
     <string name="measureBridgeOpen">Bridge open for shipping</string>
     <string name="measureCarriageway">Carriageway closed</string>
@@ -79,8 +84,11 @@
     <string name="minAbbr">min</string>
     <string name="mute">Mute voice guidance</string>
     <string name="myLocation">Your location</string>
+    <string name="navServiceRefused">When it is safe, open OpenWebMap on your phone: the position may stop updating otherwise.</string>
     <string name="navigation">Navigation</string>
     <string name="navigationRunning">Navigation is running</string>
+    <string name="noLocalVoice">No spoken directions: this device has no voice for this language that works without the internet. Install one in the system\'s text-to-speech settings.</string>
+    <string name="noLocalVoiceShort">No voice for this language on the phone</string>
     <string name="noResults">No results</string>
     <string name="noRoute">No route found.</string>
     <string name="noSavedPlaces">No saved places yet.</string>
@@ -105,6 +113,7 @@
     <string name="routeHasFerry">Ferry</string>
     <string name="routeHasToll">Toll</string>
     <string name="routeNeedsLocation">Your position is needed as the start. Allow location access or choose a start.</string>
+    <string name="routeTimeRestricted">Part of this route is closed to cars at this time (e.g. a pedestrian zone with delivery hours): this is the route outside those hours.</string>
     <string name="routeTooFar">Too far for this way of travelling. Try another one.</string>
     <string name="routing">Finding routes…</string>
     <string name="save">Save</string>
@@ -144,6 +153,7 @@
     <string name="trafficEventGone">This report has ended or could not be loaded.</string>
     <string name="trafficIncidentOnRoute">1 traffic report along this route</string>
     <string name="trafficIncidentsOnRoute">%1$s traffic reports along this route</string>
+    <string name="tripRunning">A trip is running. End it to open something else.</string>
     <string name="tryAgain">Try again</string>
     <string name="unmute">Unmute voice guidance</string>
     <string name="viaRoads">via</string>
