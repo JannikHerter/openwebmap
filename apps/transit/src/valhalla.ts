@@ -1,4 +1,4 @@
-import type { LatLon } from "./geo.ts";
+import { decodePolyline, type LatLon } from "./geo.ts";
 import {
   type CompactExpansion,
   compactFromGeoJson,
@@ -276,6 +276,80 @@ export class Valhalla {
       return roadTunnel || e?.classification?.use === "ferry" ? [true, false] : [false];
     } catch (e) {
       if (e instanceof ValhallaError && e.status === 400) return [false];
+      throw e;
+    }
+  }
+
+  /**
+   * Where a walk (encoded polyline, precision 6) has steps or an escalator: the wheelchair
+   * costing still takes escalators, and sometimes steps. Empty: none. Undefined when the walk
+   * can't be matched to the network.
+   */
+  async stepsOn(polyline: string, signal?: AbortSignal): Promise<LatLon[] | undefined> {
+    try {
+      const json = (await this.post(
+        "/trace_attributes",
+        {
+          encoded_polyline: polyline,
+          shape_match: "map_snap",
+          costing: "pedestrian",
+          filters: {
+            attributes: ["shape", "edge.use", "edge.begin_shape_index", "edge.end_shape_index"],
+            action: "include",
+          },
+        },
+        signal,
+      )) as {
+        shape?: string;
+        edges?: Array<{ use?: string; begin_shape_index?: number; end_shape_index?: number }>;
+      };
+      if (!json.edges?.length || !json.shape) return undefined;
+      const shape = decodePolyline(json.shape, 6);
+      const spots: LatLon[] = [];
+      for (const e of json.edges) {
+        if (e.use !== "steps" && e.use !== "escalator") continue;
+        // the middle of the edge: an excluded location snaps to the edge it is on
+        const a = shape[e.begin_shape_index ?? 0];
+        const b = shape[e.end_shape_index ?? e.begin_shape_index ?? 0] ?? a;
+        if (a && b) spots.push({ lat: (a[0] + b[0]) / 2, lon: (a[1] + b[1]) / 2 });
+      }
+      return spots;
+    } catch (e) {
+      if (e instanceof ValhallaError && e.status === 400) return undefined;
+      throw e;
+    }
+  }
+
+  /** A step-free walk (wheelchair costing) around the given spots, or undefined. */
+  async routeAvoiding(
+    from: LatLon,
+    to: LatLon,
+    avoid: LatLon[],
+    signal?: AbortSignal,
+  ): Promise<{ timeS: number; distM: number; shape: string } | undefined> {
+    try {
+      const json = (await this.post(
+        "/route",
+        {
+          locations: [place(from, false), place(to, false)],
+          costing: "pedestrian",
+          costing_options: this.costingOptions("wheelchair"),
+          exclude_locations: avoid.map((p) => ({ lat: p.lat, lon: p.lon })),
+          directions_type: "none",
+        },
+        signal,
+      )) as {
+        trip: { summary: { time: number; length: number }; legs: Array<{ shape: string }> };
+      };
+      const leg = json.trip.legs[0];
+      if (!leg) return undefined;
+      return {
+        timeS: json.trip.summary.time,
+        distM: json.trip.summary.length * 1000,
+        shape: leg.shape,
+      };
+    } catch (e) {
+      if (e instanceof ValhallaError && e.status === 400) return undefined;
       throw e;
     }
   }

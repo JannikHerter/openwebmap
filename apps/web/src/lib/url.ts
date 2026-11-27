@@ -52,7 +52,12 @@ export function stateFromUrl(search: string): AppState {
   if (incoming && "lngLat" in incoming) {
     const [lon, lat] = incoming.lngLat;
     const name = incoming.name ?? `${lat.toFixed(5)}, ${lon.toFixed(5)}`;
-    const p: Place = { id: `pin:${lon},${lat}`, name, lngLat: incoming.lngLat };
+    // the id a reload of the rewritten URL gives (`place=` with six decimals): saved stays saved
+    const p: Place = {
+      id: `pin:${lon.toFixed(6)},${lat.toFixed(6)}`,
+      name,
+      lngLat: incoming.lngLat,
+    };
     if (!incoming.name) p.isPin = true;
     return { ...initialState, view: "place", place: p };
   }

@@ -73,6 +73,8 @@ export interface MotisAlert {
 }
 
 export interface MotisLeg {
+  /** Ours (apps/transit): a step-free walk was asked for, and there is none. */
+  steps?: boolean;
   mode: MotisMode;
   from: MotisPlace;
   to: MotisPlace;
@@ -198,6 +200,8 @@ export interface TransitLeg {
   textColor?: string;
   /** Stay seated: the vehicle continues as another line. */
   stayOn: boolean;
+  /** A walk with steps or an escalator: no step-free way (wheelchair) was found. */
+  steps?: boolean;
   intermediateStops: TransitStop[];
   shape: LngLat[];
   cancelled: boolean;
@@ -464,6 +468,7 @@ export function parseLeg(leg: MotisLeg): TransitLeg {
     alerts: alertTexts(leg.alerts),
   };
   if (leg.distance !== undefined) out.distanceM = leg.distance;
+  if (leg.steps === true) out.steps = true;
   if (leg.mode === "RENTAL") {
     const r = leg.rental ?? {};
     const url = [r.rentalUriWeb, r.url].find((u) => u?.startsWith("https://"));

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { mergePlaces, parsePlaces, toGeoJSON, toGPX } from "../lib/exchange.ts";
 import type { Place } from "../search/photon.ts";
-import { groupByList, type SavedPlace, withDetails, withLabel } from "./saved.ts";
+import { groupByList, type SavedPlace, withDetails, withLabel, withSaved } from "./saved.ts";
 
 const dom: Place = { id: "w1", name: "Kölner Dom", lngLat: [6.958, 50.941] };
 const office: Place = { id: "n2", name: "Office", lngLat: [6.9, 50.9] };
@@ -42,5 +42,21 @@ describe("export and import", () => {
     const merged = mergePlaces([{ ...office, label: "home" }], back);
     expect(merged.filter((p) => p.label === "home")).toHaveLength(1);
     expect(merged[1]?.label).toBeUndefined();
+  });
+});
+
+describe("withSaved", () => {
+  it("drops the oldest place when full, but never home or work", () => {
+    const many: SavedPlace[] = Array.from({ length: 100 }, (_, i) => ({
+      id: `n${i}`,
+      name: `P${i}`,
+      lngLat: [6, 50],
+      ...(i === 99 ? { label: "work" as const } : {}),
+    }));
+    const next = withSaved(many, dom);
+    expect(next).toHaveLength(100);
+    expect(next[0]?.id).toBe("w1");
+    expect(next.some((p) => p.label === "work")).toBe(true);
+    expect(next.some((p) => p.id === "n98")).toBe(false);
   });
 });

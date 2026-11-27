@@ -52,8 +52,6 @@ export interface Datex3Record {
   probability?: string;
   /** operatorActionStatus of network management records, e.g. "implemented". */
   actionStatus?: string;
-  /** First externalLocationCode of the location (e.g. a RIS-index bridge code). */
-  locationCode?: string;
 }
 
 const SUBTYPE_FIELDS = [
@@ -201,7 +199,5 @@ export function parseDatex3Record(
   if (probability) out.probability = probability;
   const actionStatus = textOf(child(record, "operatorActionStatus"));
   if (actionStatus) out.actionStatus = actionStatus;
-  const locationCode = textOf(descendants(location, "externalLocationCode")[0]);
-  if (locationCode) out.locationCode = locationCode;
   return out;
 }

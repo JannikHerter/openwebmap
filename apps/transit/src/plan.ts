@@ -447,11 +447,113 @@ export async function plan(
     };
   }
   const kept = res.itineraries.filter((it) => !slowerThanDirect(it, fast));
-  return {
-    ...res,
-    direct,
-    itineraries: await Promise.all(kept.map((it) => fillLegs(it, startSides, destSides))),
+  const filled = await Promise.all(kept.map((it) => fillLegs(it, startSides, destSides)));
+  if (!wheelchair) return { ...res, direct, itineraries: filled };
+  const [itineraries, directs] = await Promise.all([
+    withoutSteps(deps.valhalla, filled, signal),
+    withoutSteps(deps.valhalla, direct, signal),
+  ]);
+  return { ...res, direct: directs, itineraries };
+}
+
+/** At most this many spots are routed around in a walk (Valhalla's limit is 50). */
+const MAX_AVOIDED = 10;
+
+type StepFreeWalk =
+  | { ok: true; replacement?: { timeS: number; distM: number; shape: Array<[number, number]> } }
+  | { ok: false };
+
+/**
+ * The walks to the first and from the last stop (or the whole way) without steps or
+ * escalators. Valhalla's wheelchair costing still takes escalators and sometimes steps (the
+ * walking trees reach Köln Hbf's platforms by escalator): such a walk is routed again around
+ * them, up to three times. The trip then starts that much earlier (first walk) or arrives
+ * later (last walk); a walk with no step-free way stays, marked `steps: true` for the app.
+ * Each walk is checked once (the same walk is in several trips); one that can't be checked
+ * is kept as it is.
+ */
+export async function withoutSteps(
+  valhalla: Pick<Valhalla, "stepsOn" | "routeAvoiding">,
+  itineraries: MotisItinerary[],
+  signal?: AbortSignal,
+): Promise<MotisItinerary[]> {
+  const checks = new Map<string, Promise<StepFreeWalk>>();
+  const check = (leg: MotisLeg): Promise<StepFreeWalk> => {
+    const key = `${leg.from.lat},${leg.from.lon}|${leg.to.lat},${leg.to.lon}|${leg.legGeometry.points}`;
+    let v = checks.get(key);
+    if (!v) {
+      v = (async (): Promise<StepFreeWalk> => {
+        let spots = await valhalla.stepsOn(leg.legGeometry.points, signal);
+        if (!spots?.length) return { ok: true };
+        const avoided: LatLon[] = [];
+        for (let round = 0; round < 3 && spots.length; round++) {
+          avoided.push(...spots);
+          if (avoided.length > MAX_AVOIDED) break;
+          const alt = await valhalla.routeAvoiding(leg.from, leg.to, avoided, signal);
+          if (!alt) break;
+          spots = (await valhalla.stepsOn(alt.shape, signal)) ?? [];
+          if (!spots.length)
+            return {
+              ok: true,
+              replacement: {
+                timeS: alt.timeS,
+                distM: alt.distM,
+                shape: [
+                  [leg.from.lat, leg.from.lon],
+                  ...decodePolyline(alt.shape, 6),
+                  [leg.to.lat, leg.to.lon],
+                ],
+              },
+            };
+        }
+        return { ok: false };
+      })().catch((): StepFreeWalk => ({ ok: true }));
+      checks.set(key, v);
+    }
+    return v;
   };
+  const isWalk = (l: MotisLeg | undefined): l is MotisLeg =>
+    !!l && l.mode === "WALK" && !!l.legGeometry.points;
+  return Promise.all(
+    itineraries.map(async (it) => {
+      const legs = [...it.legs];
+      const firstIndex = 0;
+      const lastIndex = legs.length - 1;
+      for (const i of new Set([firstIndex, lastIndex])) {
+        const leg = legs[i];
+        if (!isWalk(leg)) continue;
+        const r = await check(leg);
+        if (!r.ok) {
+          legs[i] = { ...leg, steps: true };
+          continue;
+        }
+        if (!r.replacement) continue;
+        // the first walk ends when the ride starts, any other walk starts when it ends
+        const keepEnd = i === firstIndex && legs.length > 1;
+        const startMs = keepEnd
+          ? Date.parse(leg.endTime) - r.replacement.timeS * 1000
+          : Date.parse(leg.startTime);
+        legs[i] = streetLeg(
+          "WALK",
+          leg.from,
+          leg.to,
+          startMs,
+          r.replacement.timeS,
+          r.replacement.distM,
+          r.replacement.shape,
+        );
+      }
+      const s0 = legs[0]?.startTime ?? it.startTime;
+      const e0 = legs[legs.length - 1]?.endTime ?? it.endTime;
+      return {
+        ...it,
+        legs,
+        startTime: s0,
+        endTime: e0,
+        duration: Math.round((Date.parse(e0) - Date.parse(s0)) / 1000),
+      };
+    }),
+  );
 }
 
 const minutes = (s: number) => Math.round(s / 60) * 60;

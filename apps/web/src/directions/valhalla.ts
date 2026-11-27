@@ -646,7 +646,7 @@ export async function fetchLiveRoute(
 ): Promise<Route> {
   const data = await request(waypoints, mode, options, true, 0, signal);
   if (!data.trip) throw new RoutingError("no route", true);
-  return toRoute(data.trip, "check", costingFor(mode, options));
+  return toRoute(data.trip, `live-${Date.now()}`, costingFor(mode, options));
 }
 
 export async function fetchRoutes(

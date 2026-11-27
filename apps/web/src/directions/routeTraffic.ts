@@ -1,6 +1,6 @@
 import { decodePolyline6, encodePolyline6, type LngLat } from "../lib/geo.ts";
 import { chunkShape, post } from "./routeDetails.ts";
-import type { Route } from "./valhalla.ts";
+import { costingOptions, type Route, type RouteOptions } from "./valhalla.ts";
 
 /**
  * How busy each stretch of a car route is now, for colouring the route line: Valhalla's
@@ -93,4 +93,37 @@ export async function fetchRouteTraffic(
     }),
   );
   return parts.flat();
+}
+
+/**
+ * How long a car takes now for the given shape (the rest of the route being driven), with
+ * the traffic of now: Valhalla's trace_route with live speeds, per 150 km. Undefined if a
+ * piece can't be timed.
+ */
+export async function fetchLiveTimeS(
+  shape: LngLat[],
+  costing: string,
+  options: RouteOptions,
+  signal?: AbortSignal,
+): Promise<number | undefined> {
+  const times = await Promise.all(
+    chunkShape(shape).map(async ({ points }) => {
+      const data = await post<{ trip?: { summary?: { time?: number } } }>(
+        "trace_route",
+        {
+          encoded_polyline: encodePolyline6(points),
+          shape_match: "walk_or_snap",
+          costing,
+          costing_options: costingOptions("auto", options, true),
+          date_time: { type: 0 },
+          directions_type: "none",
+        },
+        signal,
+      );
+      return data?.trip?.summary?.time;
+    }),
+  );
+  return times.every((t) => typeof t === "number")
+    ? times.reduce<number>((sum, t) => sum + (t ?? 0), 0)
+    : undefined;
 }

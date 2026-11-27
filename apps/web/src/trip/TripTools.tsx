@@ -260,8 +260,20 @@ function JunctionRoute({ mode, options }: { mode: StreetMode; options: RouteOpti
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
   const network: JunctionNetwork = mode === "bicycle" ? "cycling" : "hiking";
+  // a plan still on its way when the mode changes or the panel closes is dropped
+  const run = useRef(0);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: a new mode makes the old plan stale
+  useEffect(() => {
+    run.current++;
+    setBusy(false);
+    return () => {
+      run.current++;
+    };
+  }, [mode]);
 
   const plan = async () => {
+    const mine = ++run.current;
+    const stale = () => run.current !== mine;
     setError(undefined);
     const numbers = parseJunctionNumbers(text);
     if (numbers.length < 2) return setError(t("junctionsTooFew"));
@@ -272,6 +284,7 @@ function JunctionRoute({ mode, options }: { mode: StreetMode; options: RouteOpti
     setBusy(true);
     try {
       const found = resolveJunctions(await loadJunctions(network), numbers, near);
+      if (stale()) return;
       if (!found.ok)
         return setError(
           found.after
@@ -283,6 +296,7 @@ function JunctionRoute({ mode, options }: { mode: StreetMode; options: RouteOpti
       for (let i = 0; i < found.points.length - 1; i += LOCATIONS_PER_REQUEST - 1)
         parts.push(found.points.slice(i, i + LOCATIONS_PER_REQUEST));
       const routes = await Promise.all(parts.map((pts) => fetchLiveRoute(pts, mode, options)));
+      if (stale()) return;
       const track = routes.flatMap((r, i) => (i === 0 ? r.shape : r.shape.slice(1)));
       if (lineLength(track) > MAX_TRACK_M) return setError(t("trackTooLong"));
       // the track's own ends (on the road): the trip follows the track only between them
@@ -297,9 +311,9 @@ function JunctionRoute({ mode, options }: { mode: StreetMode; options: RouteOpti
         ],
       });
     } catch {
-      setError(t("junctionsFailed"));
+      if (!stale()) setError(t("junctionsFailed"));
     } finally {
-      setBusy(false);
+      if (!stale()) setBusy(false);
     }
   };
 
@@ -315,7 +329,6 @@ function JunctionRoute({ mode, options }: { mode: StreetMode; options: RouteOpti
       >
         <input
           type="text"
-          inputMode="numeric"
           value={text}
           aria-label={t("junctionsNumbers")}
           placeholder={t("junctionsPlaceholder")}
@@ -338,7 +351,10 @@ export function TripTools({ mode, options }: { mode: StreetMode; options: RouteO
     <details className="trip-tools">
       <summary>{t("tripTools")}</summary>
       <RoundTrip mode={mode} />
-      {mode !== "auto" ? <JunctionRoute mode={mode} options={options} /> : null}
+      {/* a junction trip is routed without the check for steps a wheelchair route gets */}
+      {mode === "bicycle" || (mode === "pedestrian" && !options.wheelchair) ? (
+        <JunctionRoute mode={mode} options={options} />
+      ) : null}
       <MeetingPoint mode={mode} options={options} />
       <FollowTrack />
     </details>

@@ -3,6 +3,7 @@ import { t } from "../lib/i18n.ts";
 import { isViewingLive } from "../live/LiveShare.tsx";
 import { currentView } from "../map/MapView.tsx";
 import { kindLabel } from "../place/osmLabels.ts";
+import type { SavedPlace } from "../place/saved.ts";
 import type { CategoryId } from "../state.tsx";
 import { CATEGORIES, categoryIcon, matchCategory } from "../ui/categories.ts";
 import { Icon } from "../ui/Icon.tsx";
@@ -28,6 +29,9 @@ interface Props {
 }
 
 const CATEGORY_PREFIX = "category:";
+
+/** The user's list a saved place is on (saved places come in as suggestions). */
+const listOf = (p: Place): string | undefined => (p as SavedPlace).list;
 
 export function myLocationPlace(): Promise<Place> {
   return new Promise((resolve, reject) => {
@@ -160,7 +164,13 @@ export function PlaceInput({
   const query = text.trim().toLocaleLowerCase();
   const ownMatches = empty
     ? []
-    : suggestions.filter((p) => p.name.toLocaleLowerCase().includes(query)).slice(0, 3);
+    : suggestions
+        .filter(
+          (p) =>
+            p.name.toLocaleLowerCase().includes(query) ||
+            listOf(p)?.toLocaleLowerCase().includes(query),
+        )
+        .slice(0, 3);
   const options: Place[] = dedupe(
     empty
       ? [...(myLocationOption ? [myLocationOption] : []), ...suggestions]
@@ -297,9 +307,11 @@ export function PlaceInput({
               />
               <div>
                 <div className="result-name">{place.name}</div>
-                {place.address || kindLabel(place.category) ? (
+                {listOf(place) || place.address || kindLabel(place.category) ? (
                   <div className="result-address">
-                    {[kindLabel(place.category), place.address].filter(Boolean).join(" · ")}
+                    {[listOf(place), kindLabel(place.category), place.address]
+                      .filter(Boolean)
+                      .join(" · ")}
                   </div>
                 ) : null}
               </div>

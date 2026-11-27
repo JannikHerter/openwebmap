@@ -20,10 +20,16 @@ export function useSaved() {
   return useStored<SavedPlace[]>("saved", []);
 }
 
-/** Saves a place (first in the list) unless it is saved already. */
+/**
+ * Saves a place (first in the list) unless it is saved already. A full list drops its oldest
+ * place, never home or work.
+ */
 export function withSaved(saved: SavedPlace[], place: Place): SavedPlace[] {
   if (saved.some((p) => p.id === place.id)) return saved;
-  return [place, ...saved].slice(0, MAX_SAVED);
+  const next: SavedPlace[] = [place, ...saved];
+  for (let i = next.length - 1; next.length > MAX_SAVED && i > 0; i--)
+    if (!next[i]?.label) next.splice(i, 1);
+  return next;
 }
 
 /** Changes the note or list of a saved place; empty text removes it. */

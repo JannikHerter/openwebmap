@@ -108,6 +108,7 @@ test("home with a note: one tap from the home screen to directions", async ({ pa
 test("navigation warns of a traffic report ahead and takes a clearly faster route", async ({
   page,
 }) => {
+  test.skip(Boolean(process.env.OWM_BASE_URL), "needs window.__owmMap of the dev build");
   let shape: Array<[number, number]> = [];
   let checks = 0;
   await page.route("**/api/route/route", async (route) => {
@@ -187,12 +188,27 @@ test("navigation warns of a traffic report ahead and takes a clearly faster rout
   await expect(page.locator(".navigation .nav-traffic")).toContainText("Test jam", {
     timeout: 20_000,
   });
-  await expect(page.locator(".navigation .nav-traffic")).toContainText("+7 min");
+  await expect(page.locator(".navigation .nav-traffic")).toContainText("Delay 7 min");
   // the simulation checks for a faster way after 20 s
   await expect(page.locator(".navigation .nav-faster")).toContainText("Faster route found", {
     timeout: 40_000,
   });
   expect(checks).toBeGreaterThan(0);
+  // the way that was found is the one now driven (not a new request that could differ)
+  await expect
+    .poll(() =>
+      page.evaluate(async () => {
+        const map = (window as unknown as { __owmMap?: import("maplibre-gl").Map }).__owmMap;
+        const source = map?.getSource("owm-routes") as
+          | import("maplibre-gl").GeoJSONSource
+          | undefined;
+        const data = (await source?.getData()) as
+          | { features?: Array<{ geometry: { coordinates: unknown[] } }> }
+          | undefined;
+        return data?.features?.map((f) => f.geometry.coordinates.length);
+      }),
+    )
+    .toEqual([3]);
 });
 
 test("the route line is coloured by live traffic", async ({ page }) => {

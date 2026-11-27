@@ -7,6 +7,7 @@ import {
   type RouteDetails,
   speedLimitAt,
 } from "../directions/routeDetails.ts";
+import { fetchLiveTimeS } from "../directions/routeTraffic.ts";
 import {
   fetchLiveRoute,
   isMotorised,
@@ -485,27 +486,29 @@ export function Navigation() {
     }
   }, [route, progress, waypoints, muted]);
 
-  // the next traffic report ahead on the route, announced once when it comes close
-  const ahead = useMemo(
+  // the traffic reports ahead on the route: the nearest is shown, each announced once when it
+  // comes close (also the one after a jam we are in)
+  const allAhead = useMemo(
     () =>
-      route && progress
-        ? eventsAhead(incidents.onRoute, route.shape, progress.snap.alongM)[0]
-        : undefined,
+      route && progress ? eventsAhead(incidents.onRoute, route.shape, progress.snap.alongM) : [],
     [route, progress, incidents.onRoute],
   );
+  const ahead = allAhead[0];
   useEffect(() => {
-    if (!ahead || !progress) return;
-    const key = ahead.event.id;
-    if (announced.current.has(key) || ahead.aheadM > ANNOUNCE_M || ahead.aheadM < 100) return;
+    if (!progress) return;
+    const next = allAhead.find(
+      (a) => !announced.current.has(a.event.id) && a.aheadM >= 100 && a.aheadM <= ANNOUNCE_M,
+    );
+    if (!next) return;
     // not over a turn instruction: wait until the next turn is not about to be announced
     if (progress.distanceToNext < 400) return;
-    announced.current.add(key);
+    announced.current.add(next.event.id);
     speak(
-      t("trafficAhead", { what: eventTitle(ahead.event), distance: formatDistance(ahead.aheadM) }),
+      t("trafficAhead", { what: eventTitle(next.event), distance: formatDistance(next.aheadM) }),
       muted,
       voiceRef.current,
     );
-  }, [ahead, progress, muted]);
+  }, [allAhead, progress, muted]);
 
   // Now and then: would the router, with the traffic of now, take another way that is clearly
   // faster? Then switch to it (no tap needed while driving) and say so.
@@ -536,22 +539,30 @@ export function Navigation() {
         const fastest = trip.routes[0];
         const chosenGapS =
           trip.selectedRoute > 0 && fastest ? Math.max(0, route.timeS - fastest.timeS) : 0;
-        fetchLiveRoute(points, "auto", trip.options, controller.signal)
-          .then((candidate) => {
+        const remainingShape = route.shape.slice(p.snap.index);
+        remainingShape[0] = p.snap.point;
+        // both with the traffic of now: the planned times of the current route say nothing
+        // about a jam that built up on it since
+        Promise.all([
+          fetchLiveRoute(points, "auto", trip.options, controller.signal),
+          fetchLiveTimeS(remainingShape, route.costing, trip.options, controller.signal),
+        ])
+          .then(([candidate, remainingS]) => {
             const now = progressRef.current;
-            if (!now || tripRef.current.routeStatus !== "ready") return;
+            if (!now || remainingS === undefined || tripRef.current.routeStatus !== "ready") return;
             const saving = worthSwitching({
-              remainingS: now.remainingS,
-              remainingShape: route.shape.slice(now.snap.index),
+              remainingS,
+              remainingShape,
               candidateTimeS: candidate.timeS,
               candidateShape: candidate.shape,
               chosenGapS,
             });
             if (saving === undefined) return;
+            // the way just looked up, as it is: asking again could bring another one
+            dispatch({ type: "takeRoute", waypoints: rest, route: candidate });
             const min = Math.round(saving / 60);
             setFaster({ savingS: saving, until: Date.now() + FASTER_NOTICE_MS });
             speak(t("fasterRouteSpoken", { min }), mutedRef.current, voiceRef.current);
-            dispatch({ type: "reroute", waypoints: rest });
           })
           .catch(() => {}); // no answer: keep the route, try again next time
       },
@@ -710,7 +721,9 @@ export function Navigation() {
             <Icon name="traffic" size={18} />
             <span>
               {eventTitle(ahead.event)}
-              {ahead.event.delayMinutes ? ` · +${ahead.event.delayMinutes} min` : ""}
+              {ahead.event.delayMinutes
+                ? ` · ${t("delay", { min: ahead.event.delayMinutes })}`
+                : ""}
             </span>
             <strong>{formatDistance(ahead.aheadM)}</strong>
           </div>

@@ -77,6 +77,12 @@ describe("parseShared", () => {
     expect(parseShared("", "geo:49.61,6.13", "")).toEqual({ lngLat: [6.13, 49.61] });
     expect(parseShared("", "", "")).toBeUndefined();
   });
+
+  it("puts a link it can't read in the search box", () => {
+    expect(parseShared("", "", "https://maps.app.goo.gl/AbC")).toEqual({
+      query: "https://maps.app.goo.gl/AbC",
+    });
+  });
 });
 
 describe("incomingFromSearch", () => {

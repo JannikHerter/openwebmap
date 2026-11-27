@@ -59,6 +59,12 @@ export class FakeValhalla extends Valhalla {
     const d = distanceM(from, to);
     return { timeS: d / SPEED[costing], distM: d, shape: "" };
   }
+  /** Walks (polylines) that have steps on them. */
+  steps = new Set<string>();
+  override async stepsOn(polyline: string) {
+    this.calls.push("stepsOn");
+    return this.steps.has(polyline) ? [{ lat: 0, lon: 0 }] : [];
+  }
   override async matrix(sources: LatLon[], targets: LatLon[], costing: Costing) {
     this.calls.push(`matrix ${costing}`);
     return sources.map((s) =>

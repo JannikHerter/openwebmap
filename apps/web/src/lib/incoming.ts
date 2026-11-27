@@ -98,7 +98,9 @@ export function parseShared(title: string, text: string, link: string): Incoming
   const typed = parseCoordinates(words.trim());
   if (typed) return title.trim() ? { lngLat: typed, name: title.trim() } : { lngLat: typed };
   if (/^geo:/i.test(text.trim())) return parseGeoUri(text.trim());
-  const query = (firstLine || title.trim()).slice(0, 200);
+  // only a link we can't read (a short link): shown in the search box, which says "no
+  // results", rather than an app that opens as if nothing was shared
+  const query = (firstLine || title.trim() || links[0] || "").slice(0, 200);
   return query ? { query } : undefined;
 }
 

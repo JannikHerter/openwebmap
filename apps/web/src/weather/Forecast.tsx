@@ -65,8 +65,8 @@ export function Forecast({ lngLat }: { lngLat: LngLat }) {
       <ol className="forecast-hours" aria-label={t("forecastHours")}>
         {hours.map((h) => (
           <li key={h.time}>
-            {/* a value is for the hour before its time: the hour it starts */}
-            <span className="muted">{hourFmt.format(Date.parse(h.time) - 3_600_000)}</span>
+            {/* the temperature at that time (the sky and rain are of the hour before it) */}
+            <span className="muted">{hourFmt.format(Date.parse(h.time))}</span>
             <Icon name={`sky-${h.sky}`} size={18} />
             <span>{temp(h.tempC)}</span>
           </li>

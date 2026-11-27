@@ -294,8 +294,13 @@ parameters and answer format, so the app didn't change.
   for a minute (the app asks for a quick and a full plan of the same trip).
 - **Wheelchair:** with `pedestrianProfile=WHEELCHAIR` (the app's "Wheelchair: step-free
   walks") the walks to the first and from the last stop use Valhalla's pedestrian costing with
-  `type: "wheelchair"` (no steps, escalators or steep kerbs), with their own cached trees, and
-  no shared vehicles. Kölner Dom → Köln Hbf: 969 m / 14 min instead of 451 m / 7 min round the
+  `type: "wheelchair"`, with their own cached trees, and no shared vehicles. That costing
+  still takes escalators and sometimes steps (the trees reach Köln Hbf's platforms by
+  escalator), so every walk of the answer is matched once more (`trace_attributes`
+  `edge.use`): one with `steps` or `escalator` is routed again around them
+  (`exclude_locations`, up to three rounds) and the trip starts earlier or arrives later by
+  the difference; with no way round, the walk stays and is marked `steps: true`, which the
+  app shows as "No step-free way found". Kölner Dom → Köln Hbf: 969 m / 14 min instead of 451 m / 7 min round the
   cathedral terrace's stairs. MOTIS gets the parameter too but, without its street graph,
   ignores it (identical answers, checked 2026-11-27): changes between stops are not step-free
   planned. The feeds say little more: `wheelchair_accessible` is 0 (no information) on every

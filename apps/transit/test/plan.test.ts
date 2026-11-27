@@ -8,6 +8,7 @@ import {
   plan,
   pruneOffsets,
   slowerThanDirect,
+  withoutSteps,
 } from "../src/plan.ts";
 import { FakeMotis, FakeValhalla, offset } from "./fakes.ts";
 
@@ -131,6 +132,61 @@ describe("plan", () => {
     ]);
     expect(valhalla.calls.some((c) => c.includes("pedestrian"))).toBe(false);
     expect(res.itineraries[0]?.legs.map((l) => l.mode)).toEqual(["WALK", "BUS", "WALK"]);
+    // each walk was checked for steps
+    expect(valhalla.calls.filter((c) => c === "stepsOn")).toHaveLength(2);
+  });
+
+  it("walks round steps and escalators for wheelchairs, or says there is no way round", async () => {
+    const walk = (points: string) => ({
+      mode: "WALK",
+      from: { name: "START", lat: 50.9413, lon: 6.9583 },
+      to: { name: "A", stopId: "a", lat: 50.943, lon: 6.9583 },
+      duration: 420,
+      startTime: "2026-12-02T07:33:00Z",
+      endTime: "2026-12-02T07:40:00Z",
+      scheduledStartTime: "",
+      scheduledEndTime: "",
+      realTime: false,
+      legGeometry: { points, precision: 6, length: 2 },
+    });
+    const ride = {
+      ...walk("ride"),
+      mode: "BUS",
+      startTime: "2026-12-02T07:40:00Z",
+      endTime: "2026-12-02T08:00:00Z",
+    };
+    const it = (points: string) => ({
+      duration: 1620,
+      startTime: "2026-12-02T07:33:00Z",
+      endTime: "2026-12-02T08:00:00Z",
+      transfers: 0,
+      legs: [walk(points), ride],
+    });
+    const checked: string[] = [];
+    const valhalla = {
+      // the escalator walk and the one with steps everywhere; the detour is step-free
+      stepsOn: async (line: string) => {
+        checked.push(line);
+        return line === "escalator" || line === "stairs" ? [{ lat: 50.942, lon: 6.958 }] : [];
+      },
+      routeAvoiding: async (from: { lat: number }) =>
+        from.lat === 50.9413 && checked.includes("stairs") && !checked.includes("escalator")
+          ? { timeS: 900, distM: 1000, shape: "stairs" }
+          : { timeS: 840, distM: 969, shape: "detour" },
+    };
+    const [round, flat] = await withoutSteps(valhalla, [it("escalator"), it("flat")]);
+    // 14 min round the escalator: the trip starts 7 min earlier, the bus is the same
+    expect(round?.legs[0]?.distance).toBe(969);
+    expect(round?.legs[0]?.startTime).toBe("2026-12-02T07:26:00Z");
+    expect(round?.legs[0]?.endTime).toBe("2026-12-02T07:40:00Z");
+    expect(round?.startTime).toBe("2026-12-02T07:26:00Z");
+    expect(round?.duration).toBe(2040);
+    expect(flat?.legs[0]?.legGeometry.points).toBe("flat");
+    const [stuck] = await withoutSteps(
+      { ...valhalla, routeAvoiding: async () => ({ timeS: 900, distM: 1000, shape: "stairs" }) },
+      [it("stairs")],
+    );
+    expect(stuck?.legs[0]?.steps).toBe(true);
   });
 
   it("asks MOTIS nothing when no stop is in reach of a side", async () => {

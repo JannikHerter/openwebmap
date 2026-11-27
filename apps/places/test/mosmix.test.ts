@@ -65,6 +65,9 @@ describe("MOSMIX", () => {
     const f = await service.at(6.958, 50.941, Date.parse("2026-11-27T12:30:00Z"));
     expect(calls).toHaveLength(2);
     expect(f?.hours[0]?.time).toBe("2026-11-27T13:00:00.000Z");
+    // the station without a file isn't asked again right away
+    await service.at(6.958, 50.941, Date.parse("2026-11-27T12:30:00Z"));
+    expect(calls).toHaveLength(2);
     expect(f?.hours).toHaveLength(24);
     expect(f?.days.length).toBeGreaterThan(0);
   });

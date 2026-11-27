@@ -444,7 +444,10 @@ export type ForecastSky =
   | "thunder";
 
 export interface ForecastHour {
-  /** ISO time the hour ends (MOSMIX values are for the hour before). */
+  /**
+   * ISO time of the values: the temperature at that time; precipitation and the sky are of
+   * the hour before it (MOSMIX `RR1c`, `ww`).
+   */
   time: string;
   tempC: number;
   /** Precipitation in this hour (mm). */

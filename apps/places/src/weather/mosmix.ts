@@ -19,6 +19,8 @@ const URL_OF = (id: string) =>
 /** A place farther than this from every station gets no forecast. */
 const MAX_STATION_KM = 40;
 const TTL_MS = 60 * 60_000;
+/** A station whose file is missing or didn't load isn't asked again for this long. */
+const FAILED_TTL_MS = 15 * 60_000;
 const MAX_CACHED = 400;
 const MAX_KML_BYTES = 8 * 1024 * 1024;
 
@@ -194,6 +196,7 @@ export function daysOf(hours: ForecastHour[], maxDays = 7): ForecastDay[] {
 export class ForecastService {
   private readonly cache = new Map<string, { at: number; forecast: ParsedForecast }>();
   private readonly inflight = new Map<string, Promise<ParsedForecast>>();
+  private readonly failed = new Map<string, number>();
   private readonly userAgent: string;
   private readonly fetchImpl: typeof fetch;
 
@@ -205,6 +208,9 @@ export class ForecastService {
   private station(id: string): Promise<ParsedForecast> {
     const hit = this.cache.get(id);
     if (hit && Date.now() - hit.at < TTL_MS) return Promise.resolve(hit.forecast);
+    const failedAt = this.failed.get(id);
+    if (failedAt !== undefined && Date.now() - failedAt < FAILED_TTL_MS)
+      return Promise.reject(new Error(`MOSMIX ${id}: failed recently`));
     let v = this.inflight.get(id);
     if (!v) {
       v = (async () => {
@@ -227,7 +233,18 @@ export class ForecastService {
         return forecast;
       })();
       const done = () => this.inflight.delete(id);
-      v.then(done, done);
+      v.then(
+        () => {
+          done();
+          this.failed.delete(id);
+        },
+        () => {
+          done();
+          this.failed.set(id, Date.now());
+          // bounded like the cache: a stale entry only means one more try
+          if (this.failed.size > MAX_CACHED) this.failed.clear();
+        },
+      );
       this.inflight.set(id, v);
     }
     return v;

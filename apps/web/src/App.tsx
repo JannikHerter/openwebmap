@@ -20,6 +20,7 @@ import { MapView } from "./map/MapView.tsx";
 import { Markers } from "./map/Markers.tsx";
 import { RoutePopups } from "./map/RoutePopups.tsx";
 import { OfflineNotice } from "./offline/OfflineMaps.tsx";
+import { groupByList, useSaved } from "./place/saved.ts";
 import { PlaceInput } from "./search/PlaceInput.tsx";
 import type { Place } from "./search/photon.ts";
 import { type AppState, initialState, useAppState, useDispatch } from "./state.tsx";
@@ -117,7 +118,7 @@ function SearchBar() {
   const { view, place, anchor } = useAppState();
   const dispatch = useDispatch();
   const [recent, setRecent] = useStored<Place[]>("recent", []);
-  const [saved] = useStored<Place[]>("saved", []);
+  const [saved] = useSaved();
   const value = view === "place" && place && !place.isPin ? place : null;
   // words shared from another app (or ?q=): searched for once, when the app opens
   const [initialQuery] = useState(() => {
@@ -147,9 +148,9 @@ function SearchBar() {
         value={value}
         initialQuery={initialQuery}
         placeholder={t("searchPlaceholder")}
-        // all saved places: on phones this list is the way to reach them
+        // all saved places, by list: on phones this is the way to reach them
         suggestions={[
-          ...saved.slice(0, 50),
+          ...groupByList(saved).flatMap((g) => g.places),
           ...recent.filter((r) => !saved.some((s) => s.id === r.id)).slice(0, 4),
         ]}
         leading={

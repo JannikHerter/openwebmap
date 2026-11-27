@@ -57,6 +57,11 @@ export interface AppState {
   transitTime: TransitTime;
   /** Bumped by "Try again", so the same trip is requested once more. */
   routeAttempt?: number;
+  /**
+   * The request key (`routeRequestKey`) of routes that came in ready-made (navigation took a
+   * faster way it had already looked up): the router isn't asked again for them.
+   */
+  takenRoute?: string;
   /** Imported GPX track to follow; see `activeTrack`. */
   track?: LngLat[];
   selectedRoute: number;
@@ -123,6 +128,8 @@ export type Action =
   | { type: "enrichPlace"; place: Place }
   /** While navigating: a new trip from here, keeping the current route until the new one is in. */
   | { type: "reroute"; waypoints: Array<Place | null> }
+  /** While navigating: switch to a route already looked up (from here, with the traffic of now). */
+  | { type: "takeRoute"; waypoints: Array<Place | null>; route: Route }
   /** After a failure: ask the router again with the same trip. */
   | { type: "retryRoutes" }
   | { type: "routesLoaded"; routes: Route[] }
@@ -218,6 +225,22 @@ export function activeTrack(state: AppState): LngLat[] | undefined {
 function clearRoutes(state: AppState): AppState {
   const { transitCursors: _cursors, ...rest } = state;
   return { ...rest, routes: [], itineraries: [], selectedRoute: 0, routeStatus: "idle" };
+}
+
+/**
+ * What a route request depends on: the router is asked again when this changes. Public
+ * transport ignores the street options; bike and walking times don't depend on the clock.
+ */
+export function routeRequestKey(state: AppState): string {
+  const { waypoints, mode, options, transitTime } = state;
+  return JSON.stringify([
+    waypoints.filter((w) => w !== null).map((w) => w.lngLat),
+    mode,
+    // transit uses only these options: other changes mustn't plan the trip again
+    mode === "transit" ? { sharing: options.sharing, wheelchair: options.wheelchair } : options,
+    mode === "transit" || mode === "auto" ? transitTime : null,
+    state.routeAttempt ?? 0,
+  ]);
 }
 
 export function reducer(state: AppState, action: Action): AppState {
@@ -360,6 +383,16 @@ export function reducer(state: AppState, action: Action): AppState {
       };
     case "reroute":
       return { ...state, waypoints: action.waypoints, routeStatus: "loading" };
+    case "takeRoute": {
+      const next: AppState = {
+        ...state,
+        waypoints: action.waypoints,
+        routes: [action.route],
+        selectedRoute: 0,
+        routeStatus: "ready",
+      };
+      return { ...next, takenRoute: routeRequestKey(next) };
+    }
     case "itinerariesLoaded": {
       if (action.page) {
         // keep the selection on the same itinerary while the list grows

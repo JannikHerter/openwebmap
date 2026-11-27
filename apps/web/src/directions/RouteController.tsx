@@ -3,6 +3,7 @@ import type { LngLat } from "../lib/geo.ts";
 import {
   activeTrack,
   rememberTrack,
+  routeRequestKey,
   storeRouteOptions,
   type TransitTime,
   useAppState,
@@ -14,22 +15,16 @@ import { fetchRoutes, fetchTrackRoute, type RouteOptions, RoutingError } from ".
 /** Fetches routes whenever waypoints, mode or options change. Renders nothing. */
 export function RouteController() {
   const state = useAppState();
-  const { waypoints, mode, options, view, transitTime } = state;
+  const { waypoints, mode, options, view } = state;
   const track = mode === "transit" ? undefined : activeTrack(state);
   useEffect(() => rememberTrack(state.track), [state.track]);
   const dispatch = useDispatch();
   const active = view === "directions" || view === "navigating";
   const points = waypoints.filter((w) => w !== null).map((w) => w.lngLat);
   const complete = waypoints.every((w) => w !== null) && points.length >= 2;
-  // public transport ignores the street options; bike and walking times don't depend on the clock
-  const key = JSON.stringify([
-    points,
-    mode,
-    // transit uses only these options: other changes mustn't plan the trip again
-    mode === "transit" ? { sharing: options.sharing, wheelchair: options.wheelchair } : options,
-    mode === "transit" || mode === "auto" ? transitTime : null,
-    state.routeAttempt ?? 0,
-  ]);
+  const key = routeRequestKey(state);
+  // a route navigation took over as it is (a faster way): nothing to ask the router
+  const taken = state.takenRoute === key;
 
   // remember vehicle, bike type, avoid options … on this device; not the ones a shared link
   // opened with (on mount), only what the user changes afterwards
@@ -43,7 +38,7 @@ export function RouteController() {
   }, [options]);
 
   useEffect(() => {
-    if (!active || !complete) return;
+    if (!active || !complete || taken) return;
     const controller = new AbortController();
     dispatch({ type: "routesLoading" });
     const failed = (err: unknown) => {
@@ -95,7 +90,7 @@ export function RouteController() {
         .catch(failed);
     }
     return () => controller.abort();
-  }, [active, complete, key, track, dispatch]);
+  }, [active, complete, key, track, dispatch, taken]);
 
   return null;
 }

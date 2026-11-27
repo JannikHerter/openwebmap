@@ -52,7 +52,6 @@ describe("NDW bridge openings (DATEX II v3)", () => {
       subtype: "bridgeSwingInOperation",
       probability: "certain",
       actionStatus: "implemented",
-      locationCode: "NLLRU002120533900259",
       point: [4.669693, 52.230625],
       active: true,
     });
