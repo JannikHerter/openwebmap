@@ -423,6 +423,7 @@ private fun DirectionsPanel(vm: AppViewModel, ui: UiState, prefs: Prefs, request
         }
         when (ui.routeLoad) {
             RouteLoad.IDLE -> Unit
+            RouteLoad.LOCATING -> StatusRow(stringResource(R.string.locating), loading = true)
             RouteLoad.LOADING -> StatusRow(stringResource(R.string.routing), loading = true)
             RouteLoad.NO_ROUTE -> StatusRow(stringResource(R.string.noRoute))
             RouteLoad.TOO_FAR -> StatusRow(stringResource(R.string.routeTooFar))

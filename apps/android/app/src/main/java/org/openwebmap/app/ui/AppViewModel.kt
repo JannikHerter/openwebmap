@@ -56,7 +56,7 @@ enum class SearchTarget { EXPLORE, FROM, TO }
 
 enum class Load { IDLE, LOADING, DONE, ERROR }
 
-enum class RouteLoad { IDLE, LOADING, READY, NO_ROUTE, TOO_FAR, OUTSIDE_REGION, ERROR, NO_LOCATION }
+enum class RouteLoad { IDLE, LOCATING, LOADING, READY, NO_ROUTE, TOO_FAR, OUTSIDE_REGION, ERROR, NO_LOCATION }
 
 data class UiState(
     /** The panels opened on top of each other; the last is shown, "back" drops it. */
@@ -519,8 +519,14 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         routeJob = viewModelScope.launch {
             val start = s.from?.lngLat ?: run {
                 if (!c.location.hasPermission) null
-                else currentFix()?.lngLat ?: withTimeoutOrNull(10_000) { fixes.first() }?.lngLat
+                else currentFix()?.lngLat ?: run {
+                    // a first GPS fix can take a while (a cold start, indoors): say what is
+                    // being waited for, and go on by itself when it is there
+                    _ui.update { it.copy(routeLoad = RouteLoad.LOCATING) }
+                    withTimeoutOrNull(60_000) { fixes.first() }?.lngLat
+                }
             }
+            if (start != null) _ui.update { it.copy(routeLoad = RouteLoad.LOADING) }
             if (start == null) {
                 _ui.update { it.copy(routeLoad = RouteLoad.NO_LOCATION) }
                 if (!c.location.hasPermission) _locationRequests.tryEmit(Unit)

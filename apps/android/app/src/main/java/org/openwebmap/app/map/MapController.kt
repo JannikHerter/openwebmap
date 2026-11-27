@@ -9,6 +9,7 @@ import android.graphics.Path
 import android.graphics.PointF
 import android.graphics.RectF
 import com.google.gson.JsonObject
+import org.maplibre.android.MapLibre
 import org.maplibre.android.camera.CameraPosition
 import org.maplibre.android.camera.CameraUpdateFactory
 import org.maplibre.android.geometry.LatLng
@@ -87,6 +88,7 @@ private const val IMG_ARROW = "owm-nav-arrow"
 
 /** Layers a tap is checked against, most specific first. */
 const val LAYER_EVENT_POINTS = "owm-event-points"
+const val LAYER_EVENT_POINTS_MINOR = "owm-event-points-minor"
 const val LAYER_EVENT_LINES = "owm-event-lines"
 const val LAYER_ROUTE_ALT = "owm-route-alt"
 const val LAYER_MARKERS = "owm-markers"
@@ -149,6 +151,11 @@ class MapController(private val context: Context, val map: MapLibreMap) {
         if (key == styleKey) return
         styleKey = key
         style = null
+        // MapLibre asks for nothing while Android reports no network. A server on this device
+        // (or forwarded to it with `adb reverse`) is reachable all the same: the phone's
+        // connectivity says nothing about it.
+        val host = runCatching { java.net.URI(serverUrl).host }.getOrNull()
+        MapLibre.setConnected(if (host == "localhost" || host == "127.0.0.1") true else null)
         val json = context.assets.open("style/${kind.asset}.json").bufferedReader().use { it.readText() }
             .replace(STYLE_ORIGIN, serverUrl.ifEmpty { STYLE_ORIGIN })
             .replace(STYLE_LANG, "name:$language")
@@ -195,7 +202,7 @@ class MapController(private val context: Context, val map: MapLibreMap) {
                 lineColor(match(get("kind"), literal("#f97316"), stop("closure", "#b91c1c"))),
                 lineWidth(interpolate(linear(), zoom(), stop(6, 2f), stop(12, 4f), stop(16, 7f))),
                 lineDasharray(arrayOf(1.5f, 1f)),
-            ).withFilter(eq(Expression.geometryType(), literal("LineString"))).apply { minZoom = 7f },
+            ).withFilter(eq(Expression.geometryType(), literal("LineString"))).apply { minZoom = 9f },
         )
 
         style.addSource(GeoJsonSource(SRC_ROUTES, routeFeatures()))
@@ -236,13 +243,23 @@ class MapController(private val context: Context, val map: MapLibreMap) {
         )
 
         // above the labels: what the user is looking for must not hide under a street name
+        // closures from zoom 9 (as the web app); the many roadworks and warnings only closer
+        // in, where their dots don't bury the roads
         style.addLayer(
             CircleLayer(LAYER_EVENT_POINTS, SRC_EVENTS).withProperties(
-                circleColor(match(get("kind"), literal("#f97316"), stop("closure", "#b91c1c"))),
-                circleRadius(interpolate(linear(), zoom(), stop(7, 4f), stop(14, 8f))),
+                circleColor("#b91c1c"),
+                circleRadius(interpolate(linear(), zoom(), stop(9, 5f), stop(14, 8f))),
                 circleStrokeColor("#ffffff"),
                 circleStrokeWidth(2f),
-            ).apply { minZoom = 7f },
+            ).withFilter(eq(get("kind"), literal("closure"))).apply { minZoom = 9f },
+        )
+        style.addLayer(
+            CircleLayer(LAYER_EVENT_POINTS_MINOR, SRC_EVENTS).withProperties(
+                circleColor("#f97316"),
+                circleRadius(interpolate(linear(), zoom(), stop(12, 5f), stop(15, 8f))),
+                circleStrokeColor("#ffffff"),
+                circleStrokeWidth(2f),
+            ).withFilter(Expression.neq(get("kind"), literal("closure"))).apply { minZoom = 12f },
         )
         style.addSource(GeoJsonSource(SRC_MARKERS, markerFeatures()))
         style.addLayer(
@@ -417,7 +434,7 @@ class MapController(private val context: Context, val map: MapLibreMap) {
 
     private fun applyTrafficVisibility() {
         val value = if (trafficVisible) Property.VISIBLE else Property.NONE
-        for (id in listOf("owm-flow", LAYER_EVENT_LINES, LAYER_EVENT_POINTS)) {
+        for (id in listOf("owm-flow", LAYER_EVENT_LINES, LAYER_EVENT_POINTS, LAYER_EVENT_POINTS_MINOR)) {
             style?.getLayer(id)?.setProperties(visibility(value))
         }
     }
@@ -571,7 +588,7 @@ class MapController(private val context: Context, val map: MapLibreMap) {
         val box = RectF(point.x - slop, point.y - slop, point.x + slop, point.y + slop)
         map.queryRenderedFeatures(box, LAYER_MARKERS).firstOrNull()?.getStringProperty("id")?.let { return MapTap.Marker(it) }
         if (trafficVisible) {
-            map.queryRenderedFeatures(box, LAYER_EVENT_POINTS, LAYER_EVENT_LINES).firstOrNull()
+            map.queryRenderedFeatures(box, LAYER_EVENT_POINTS, LAYER_EVENT_POINTS_MINOR, LAYER_EVENT_LINES).firstOrNull()
                 ?.getStringProperty("id")?.let { return MapTap.Event(it) }
         }
         map.queryRenderedFeatures(box, LAYER_ROUTE_ALT).firstOrNull()
