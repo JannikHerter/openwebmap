@@ -1,14 +1,16 @@
 import { getHeapStatistics, type HeapInfo } from "node:v8";
+import { gunzipSync } from "node:zlib";
 import { type BBox, parseBBox, type SourcesResponse } from "@openwebmap/shared";
 import { clientKey, RateLimiter } from "@openwebmap/shared/limits";
 import { decodePolyline, packFlowShapes } from "@openwebmap/shared/polyline";
-import { Hono } from "hono";
+import { type Context, Hono } from "hono";
 import { compress } from "hono/compress";
 import { etag } from "hono/etag";
 import { LineIndex } from "./along.ts";
 import type { LiveTrafficWriter } from "./live-traffic.ts";
 import type { Matcher } from "./matcher.ts";
 import { haversineM } from "./polyline.ts";
+import { acceptsGzip, type CachedBody, ResponseCache } from "./response-cache.ts";
 import { flowPrecision, type TrafficState } from "./state.ts";
 
 /**
@@ -42,6 +44,7 @@ export function createApp(deps: {
   live: LiveTrafficWriter;
   matcher: Matcher;
   limiter?: RateLimiter;
+  cache?: ResponseCache;
 }): Hono {
   const { state, live, matcher } = deps;
   const app = new Hono();
@@ -174,25 +177,57 @@ export function createApp(deps: {
   // client downloads them once per view and then only the speeds (a few % of the size).
   // `format=polyline` sends them as encoded polylines (`PackedFlowShapes`), about a third of
   // the gzipped size of GeoJSON and an eighth of the JSON to parse.
-  app.get("/v1/flow/shapes", (c) => {
+  //
+  // Both are kept per view until a poll changes the data (`ResponseCache`). Scanning the
+  // segments, writing the JSON, hashing and compressing it took 90-120 ms for the shapes of
+  // a view over the Randstad and 18 ms for its speeds (55-70 ms and 10 ms when the answer
+  // was a 304), on the one thread, for every viewer; from the cache it is under 1 ms.
+  const cache = deps.cache ?? new ResponseCache();
+  const sendCached = (c: Context, body: CachedBody, maxAgeS: number) => {
+    c.header("cache-control", `public, max-age=${maxAgeS}`);
+    c.header("content-type", "application/json");
+    c.header("vary", "Accept-Encoding");
+    // the ETag middleware above answers 304 from this one instead of hashing the body
+    c.header("etag", body.etag);
+    if (!acceptsGzip(c.req.header("accept-encoding")))
+      return c.body(gunzipSync(body.gzip) as Uint8Array<ArrayBuffer>);
+    c.header("content-encoding", "gzip");
+    return c.body(body.gzip);
+  };
+  const viewKey = (bbox: BBox | undefined, opts: { maxRoadClassRank: number; simplifyM: number }) =>
+    `${bbox ? bbox.join(",") : "all"}|${opts.maxRoadClassRank}|${opts.simplifyM}`;
+
+  app.get("/v1/flow/shapes", async (c) => {
     const { bbox, zoom, opts } = flowView(c);
     if (c.req.query("bbox") !== undefined && !bbox) return c.json({ error: "bad bbox" }, 400);
-    c.header("cache-control", "public, max-age=300");
-    const shapes =
-      zoom < 7
-        ? { type: "FeatureCollection" as const, epoch: state.epoch, features: [] }
-        : state.flowShapes(bbox, opts);
-    if (c.req.query("format") === "polyline")
-      return c.json(packFlowShapes(shapes, flowPrecision(opts.simplifyM)));
-    return c.json(shapes);
+    const packed = c.req.query("format") === "polyline";
+    if (zoom < 7) {
+      c.header("cache-control", "public, max-age=300");
+      const none = { type: "FeatureCollection" as const, epoch: state.epoch, features: [] };
+      return c.json(packed ? packFlowShapes(none, flowPrecision(opts.simplifyM)) : none);
+    }
+    const body = await cache.get(
+      `shapes|${packed ? "p" : "g"}|${viewKey(bbox, opts)}`,
+      state.shapesVersion,
+      () => {
+        const shapes = state.flowShapes(bbox, opts);
+        return packed ? packFlowShapes(shapes, flowPrecision(opts.simplifyM)) : shapes;
+      },
+    );
+    return sendCached(c, body, 300);
   });
 
-  app.get("/v1/flow/speeds", (c) => {
+  app.get("/v1/flow/speeds", async (c) => {
     const { bbox, zoom, opts } = flowView(c);
     if (c.req.query("bbox") !== undefined && !bbox) return c.json({ error: "bad bbox" }, 400);
-    c.header("cache-control", "public, max-age=30");
-    if (zoom < 7) return c.json({ epoch: state.epoch, speeds: [], measuredAt: {} });
-    return c.json(state.flowSpeeds(bbox, opts));
+    if (zoom < 7) {
+      c.header("cache-control", "public, max-age=30");
+      return c.json({ epoch: state.epoch, speeds: [], measuredAt: {} });
+    }
+    const body = await cache.get(`speeds|${viewKey(bbox, opts)}`, state.flowVersion, () =>
+      state.flowSpeeds(bbox, opts),
+    );
+    return sendCached(c, body, 30);
   });
 
   return app;

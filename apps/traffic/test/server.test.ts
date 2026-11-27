@@ -1,10 +1,12 @@
+import { gunzipSync } from "node:zlib";
 import type { FlowSegment } from "@openwebmap/shared";
 import {
   encodePolyline,
   type PackedFlowShapes,
   unpackFlowShapes,
 } from "@openwebmap/shared/polyline";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+import { acceptsGzip, ResponseCache } from "../src/response-cache.ts";
 import { createApp, effectiveZoom } from "../src/server.ts";
 import { compactFlow, emptySnapshot, type TrafficSource } from "../src/sources/types.ts";
 import { plannedAt, TrafficState } from "../src/state.ts";
@@ -144,6 +146,95 @@ describe("flow shapes and speeds", () => {
     expect(
       (await get("/v1/flow/speeds?bbox=6,50,7,51&zoom=12", speeds.headers.get("etag"))).status,
     ).toBe(200);
+  });
+
+  it("answers a view from the kept bytes until its data changes", async () => {
+    const shapes = vi.spyOn(state, "flowShapes");
+    const speeds = vi.spyOn(state, "flowSpeeds");
+    const view = "bbox=6,50,6.5,51&zoom=12";
+    const both = async (headers: Record<string, string> = {}) => [
+      await app.request(`/v1/flow/shapes?${view}&format=polyline`, { headers }),
+      await app.request(`/v1/flow/speeds?${view}`, { headers }),
+    ];
+    poll(90);
+    const first = await both();
+    // a second viewer of the same view, whose browser takes gzip
+    const zipped = await both({ "accept-encoding": "gzip, deflate, br" });
+    expect(shapes).toHaveBeenCalledTimes(1);
+    expect(speeds).toHaveBeenCalledTimes(1);
+    for (const [k, res] of zipped.entries()) {
+      expect(res.headers.get("content-encoding")).toBe("gzip");
+      expect(res.headers.get("vary")).toBe("Accept-Encoding");
+      expect(res.headers.get("etag")).toBe(first[k]?.headers.get("etag"));
+      const text = gunzipSync(Buffer.from(await res.arrayBuffer())).toString();
+      expect(text).toBe(await first[k]?.text());
+    }
+    // the next poll measured the same roads: new speeds, the shapes stay
+    poll(50);
+    await both();
+    expect(shapes).toHaveBeenCalledTimes(1);
+    expect(speeds).toHaveBeenCalledTimes(2);
+    // another view is its own entry
+    await app.request("/v1/flow/shapes?bbox=6.5,50,7,51&zoom=12&format=polyline");
+    expect(shapes).toHaveBeenCalledTimes(2);
+    // a segment moved: the shapes are built again
+    state.update(
+      "ndw-speed",
+      { ...emptySnapshot(), flow: [{ ...compactFlow(segment("a", 50, "slow")), id: "c" }] },
+      Date.now(),
+    );
+    const moved = await both();
+    expect(shapes).toHaveBeenCalledTimes(3);
+    expect(moved[0]?.headers.get("etag")).not.toBe(first[0]?.headers.get("etag"));
+    vi.restoreAllMocks();
+  });
+});
+
+describe("ResponseCache", () => {
+  it("drops the views used least recently when it is full", async () => {
+    const body = (n: number) => ({
+      n,
+      noise: Array.from({ length: 400 }, (_, i) => (i * 7919 + n) % 9973),
+    });
+    // each entry counts as its compressed size plus 1 kB for the rest of it
+    const size = (await new ResponseCache().get("x", 0, () => body(0))).gzip.length + 1024;
+    const cache = new ResponseCache(size * 2.5);
+    let built = 0;
+    const get = (key: string, n: number) =>
+      cache.get(key, 0, () => {
+        built++;
+        return body(n);
+      });
+    await get("a", 1);
+    await get("b", 2);
+    await get("a", 1); // "a" was used last
+    await get("c", 3); // over the limit: "b" goes
+    await Promise.resolve();
+    expect(built).toBe(3);
+    await get("a", 1);
+    await get("c", 3);
+    expect(built).toBe(3);
+    await get("b", 2);
+    expect(built).toBe(4);
+  });
+
+  it("builds an answer again for a new version, and once for requests at the same time", async () => {
+    const cache = new ResponseCache();
+    let built = 0;
+    const get = (version: number) => cache.get("k", version, () => ({ built: ++built }));
+    const [a, b] = await Promise.all([get(1), get(1)]);
+    expect(built).toBe(1);
+    expect(a).toBe(b);
+    expect((await get(2)).etag).not.toBe(a?.etag);
+    expect(built).toBe(2);
+  });
+
+  it("reads Accept-Encoding", () => {
+    expect(acceptsGzip("gzip, deflate, br, zstd")).toBe(true);
+    expect(acceptsGzip("br;q=1.0, gzip;q=0.8")).toBe(true);
+    expect(acceptsGzip("gzip;q=0, identity")).toBe(false);
+    expect(acceptsGzip("identity")).toBe(false);
+    expect(acceptsGzip(undefined)).toBe(false);
   });
 });
 

@@ -177,6 +177,18 @@ function sameReport(a: StoredEvent, b: StoredEvent): boolean {
   );
 }
 
+/** Whether two polls measured the same roads, in the same order (what `flowShapes` sends). */
+function sameShapes(a: readonly SnapshotFlow[], b: readonly SnapshotFlow[]): boolean {
+  if (a.length !== b.length) return false;
+  for (let k = 0; k < a.length; k++) {
+    const x = a[k] as SnapshotFlow;
+    const y = b[k] as SnapshotFlow;
+    if (x.id !== y.id || x.source !== y.source || x.roadClass !== y.roadClass) return false;
+    if (!sameCoords(x.coords, y.coords)) return false;
+  }
+  return true;
+}
+
 /** Whether any point of the line lies near the indexed line. */
 function nearLine(index: LineIndex, coords: Coords): boolean {
   for (let i = 0; i < coords.length; i += 2)
@@ -191,6 +203,10 @@ export class TrafficState {
   private readonly segmentIds = new Map<string, number>();
   /** Identifies this run: segment ids from another run mean nothing. */
   readonly epoch = Math.random().toString(36).slice(2, 10);
+  /** Counts changes to what `flowSpeeds` answers: an answer kept for a view is good until then. */
+  flowVersion = 0;
+  /** The same for `flowShapes`: the roads measured change far less often than their speeds. */
+  shapesVersion = 0;
 
   register(source: TrafficSource): void {
     this.sources.set(source.info.id, {
@@ -239,6 +255,8 @@ export class TrafficState {
     s.snapshotAt = at;
     s.events = events;
     s.eventBoxes = boxesOf(events, (e) => e.coords);
+    if (s.flow.length || snapshot.flow.length) this.flowVersion++;
+    if (!sameShapes(s.flow, snapshot.flow)) this.shapesVersion++;
     s.flow = snapshot.flow;
     s.flowBoxes = boxesOf(snapshot.flow, (f) => f.coords);
     s.status.lastSuccessAt = new Date(at).toISOString();
@@ -258,6 +276,10 @@ export class TrafficState {
         delete s.snapshotAt;
         s.events = [];
         s.eventBoxes = NO_BOXES;
+        if (s.flow.length) {
+          this.flowVersion++;
+          this.shapesVersion++;
+        }
         s.flow = [];
         s.flowBoxes = NO_BOXES;
       }

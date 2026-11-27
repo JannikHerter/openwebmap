@@ -52,7 +52,9 @@ option was too heavy: the web app, the traffic pipeline, the places proxy, searc
   kept, as encoded polylines (`format=polyline`, a third of GeoJSON's gzipped size); speeds
   refer to them by numeric id. Events come brief (`brief=1`: kind, flags, a line thinned
   for the zoom, no texts); a popup loads the one clicked (`/v1/events/:id`). All carry
-  body-hash ETags, so unchanged data is a 304. "Traffic on this route" and the schedule of a
+  body-hash ETags, so unchanged data is a 304. Flow requests are snapped to a grid
+  (`src/traffic/grid.ts`), so people looking at the same city ask for the same views, which
+  the traffic service answers from memory until a poll changes them. "Traffic on this route" and the schedule of a
   trip planned ahead ask `/v1/events/along?line=<polyline>` for the events near the route
   only, not its bounding box.
 - **Navigation** (`src/nav`) snaps GPS fixes to the route, announces maneuvers with the Web
@@ -88,7 +90,10 @@ A small Node process, designed to run as a **single instance per routing graph**
    (closures win, otherwise the slowest speed) and writes only changed slots into
    `traffic.tar` via `packages/valhalla-traffic`.
 5. **HTTP API** (`src/server.ts`, Hono): `/v1/events` (`brief=1`, `at=`), `/v1/events/along`,
-   `/v1/events/:id`, `/v1/flow/shapes`, `/v1/flow/speeds`, `/v1/sources`, `/health`.
+   `/v1/events/:id`, `/v1/flow/shapes`, `/v1/flow/speeds`, `/v1/sources`, `/health`. The two
+   flow answers are kept per view, compressed, until a poll changes the data
+   (`src/response-cache.ts`, 24 MB at most): a view over the Randstad costs 90–120 ms of the
+   one thread to build (shapes) and under 1 ms from there on, a 304 included.
 
 ### Routing: Valhalla
 
