@@ -37,7 +37,10 @@ jobs:
             ~/.cargo/registry
             ~/.cargo/git
             apps/geocoder/target
-          key: geocoder-${{ runner.os }}-${{ hashFiles('apps/geocoder/Cargo.lock') }}
+          # a cache is only saved under a new key: with the sources in it, the crate's own
+          # build is kept too, and the newest cache of the same dependencies is the start
+          key: geocoder-${{ runner.os }}-${{ hashFiles('apps/geocoder/Cargo.lock') }}-${{ hashFiles('apps/geocoder/src/**') }}
+          restore-keys: geocoder-${{ runner.os }}-${{ hashFiles('apps/geocoder/Cargo.lock') }}-
       - run: cargo test --release --locked
         working-directory: apps/geocoder
 

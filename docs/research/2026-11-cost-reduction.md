@@ -108,7 +108,7 @@ these (measured on the local stack, warm):
 | Traffic flow shapes, one view over the Randstad (`/v1/flow/shapes`) | 90–120 ms of the service's one thread per request, 55–70 ms for a 304 | under 1 ms from the second request for a view until a poll changes it |
 | Traffic flow speeds, same view, every 60 s per viewer | 18 ms, 10 ms for a 304 | under 1 ms likewise |
 | Web app text files (3.2 MB) | 825 kB gzipped by the gateway per request | 690 kB, Brotli copies written by the build |
-| TLS without a CDN | not set up (HTTP/1.1 on :8080) | `infra/compose.tls.yml`: Caddy's own certificate, HTTP/2 and HTTP/3 |
+| TLS without a CDN | not set up (HTTP/1.1 on :8080) | `infra/compose.tls.yml`: a Let's Encrypt certificate Caddy gets itself, HTTP/2 and HTTP/3 |
 | Geocoder unit tests (`test:rust`) | 38 s every run | 38 s once, 12 s after a change, 0.4 s unchanged |
 
 - The flow answers are kept per view (`apps/traffic/src/response-cache.ts`); the web app

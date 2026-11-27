@@ -7,7 +7,7 @@
   "description": "Photon-compatible geocoder (Rust, tantivy; see docs/decisions/0011-own-geocoder.md). This package holds its evaluation harness; the Rust crate builds with Docker.",
   "scripts": {
     "typecheck": "tsc -p tsconfig.json",
-    "test:rust": "docker run --rm -v \"$PWD\":/src -w /src -v owm-geocoder-target:/target -v owm-cargo-registry:/usr/local/cargo/registry -e CARGO_TARGET_DIR=/target rust:1-slim-bookworm cargo test --release --locked -j 6",
+    "test:rust": "docker run --rm -v \"$PWD\":/src -w /src -v \"owm-geocoder-target-$(printf %s \"$PWD\" | cksum | cut -d' ' -f1)\":/target -v owm-cargo-registry:/usr/local/cargo/registry -e CARGO_TARGET_DIR=/target rust:1-slim-bookworm cargo test --release --locked -j 6",
     "eval:gen": "node eval/gen.ts",
     "eval": "node eval/run.ts",
     "bench": "node eval/bench.ts"

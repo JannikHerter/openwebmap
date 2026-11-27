@@ -234,6 +234,8 @@ describe("ResponseCache", () => {
     expect(acceptsGzip("br;q=1.0, gzip;q=0.8")).toBe(true);
     expect(acceptsGzip("gzip;q=0, identity")).toBe(false);
     expect(acceptsGzip("identity")).toBe(false);
+    expect(acceptsGzip("*")).toBe(true);
+    expect(acceptsGzip("*, gzip;q=0")).toBe(false);
     expect(acceptsGzip(undefined)).toBe(false);
   });
 });

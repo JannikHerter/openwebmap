@@ -92,8 +92,9 @@ A small Node process, designed to run as a **single instance per routing graph**
 5. **HTTP API** (`src/server.ts`, Hono): `/v1/events` (`brief=1`, `at=`), `/v1/events/along`,
    `/v1/events/:id`, `/v1/flow/shapes`, `/v1/flow/speeds`, `/v1/sources`, `/health`. The two
    flow answers are kept per view, compressed, until a poll changes the data
-   (`src/response-cache.ts`, 24 MB at most): a view over the Randstad costs 90–120 ms of the
-   one thread to build (shapes) and under 1 ms from there on, a 304 included.
+   (`src/response-cache.ts`, about 24 MB of finished answers): a view over the Randstad
+   costs 90–120 ms of the one thread to build (shapes) and under 1 ms from there on, a 304
+   included.
 
 ### Routing: Valhalla
 

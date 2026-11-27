@@ -81,14 +81,20 @@ export class ResponseCache {
   }
 }
 
-/** Whether a client takes gzip (`Accept-Encoding`; `gzip;q=0` and no header mean no). */
+/**
+ * Whether a client takes gzip (`Accept-Encoding`): named, or by `*`, with a weight above 0.
+ * No header means no.
+ */
 export function acceptsGzip(header: string | undefined): boolean {
   if (!header) return false;
+  let wildcard = false;
   for (const part of header.split(",")) {
-    const [name, ...params] = part.trim().toLowerCase().split(";");
-    if (name?.trim() !== "gzip") continue;
-    const q = params.map((p) => p.trim()).find((p) => p.startsWith("q="));
-    return q === undefined || Number(q.slice(2)) > 0;
+    const [name, ...params] = part.split(";").map((p) => p.trim().toLowerCase());
+    if (name !== "gzip" && name !== "*") continue;
+    const q = params.find((p) => p.startsWith("q="));
+    const accepted = q === undefined || Number(q.slice(2)) > 0;
+    if (name === "gzip") return accepted;
+    wildcard = accepted;
   }
-  return false;
+  return wildcard;
 }

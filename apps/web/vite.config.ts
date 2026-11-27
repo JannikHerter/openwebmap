@@ -1,5 +1,5 @@
 import { readdir, readFile, writeFile } from "node:fs/promises";
-import { join, resolve } from "node:path";
+import { join } from "node:path";
 import { promisify } from "node:util";
 import { brotliCompress, constants } from "node:zlib";
 import react from "@vitejs/plugin-react";
@@ -48,15 +48,13 @@ const COMPRESSIBLE = /\.(?:js|mjs|css|html|svg|json|webmanifest)$/;
  * for the service worker must not name the copies.
  */
 function precompress(): Plugin {
-  let outDir = "";
   return {
     name: "owm-precompress",
     apply: "build",
-    configResolved(config) {
-      outDir = resolve(config.root, config.build.outDir);
-    },
-    async closeBundle() {
-      const files = (await readdir(outDir, { recursive: true, withFileTypes: true }))
+    // once the files are on disk (not for a build kept in memory, `write: false`)
+    async writeBundle(options) {
+      if (!options.dir) return;
+      const files = (await readdir(options.dir, { recursive: true, withFileTypes: true }))
         .filter((f) => f.isFile() && COMPRESSIBLE.test(f.name))
         .map((f) => join(f.parentPath, f.name));
       await Promise.all(

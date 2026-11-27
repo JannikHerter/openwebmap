@@ -102,9 +102,14 @@ scripts/data/import-geocoder.sh                       # index → data/geocoder/
 docker compose -f infra/docker-compose.yml up -d --build geocoder   # :2322 on the host
 curl 'localhost:2322/api?q=Köln Hbf&lang=de&debug=1'  # debug=1: score parts per result
 pnpm --filter @openwebmap/geocoder test:rust          # unit tests (cargo test in rust:1-slim; the
-                                                      # build is kept in two Docker volumes: 38 s
+                                                      # build is kept in Docker volumes: 38 s
                                                       # the first time, 12 s after a change)
 ```
+
+The test build lives in a volume per checkout (`owm-geocoder-target-<number from the path>`,
+~0.4 GB; Cargo decides by file times what to rebuild, so two checkouts must not share one),
+the downloaded crates in `owm-cargo-registry`. After deleting a worktree, remove its volume:
+`docker volume ls -q | grep owm-geocoder-target`.
 
 Changing the ranking: rerun the evaluation and compare with Photon per category (start
 Photon with `docker compose -f infra/docker-compose.yml --profile photon up -d photon`, it
