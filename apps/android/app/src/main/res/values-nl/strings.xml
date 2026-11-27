@@ -16,6 +16,13 @@
     <string name="blocksRoute">Afgesloten – de routeplanning rijdt eromheen</string>
     <string name="cafe">Cafés</string>
     <string name="car">Auto</string>
+    <string name="carAllowLocation">Toegang tot locatie toestaan</string>
+    <string name="carDestinations">Bestemmingen</string>
+    <string name="carLocationNeeded">OpenWebMap heeft je locatie nodig om te tonen waar je bent en om te navigeren. Sta dit toe op je telefoon.</string>
+    <string name="carNearby">In de buurt</string>
+    <string name="carNoServerText">Open OpenWebMap op je telefoon en vul in de instellingen het adres van je server in.</string>
+    <string name="carNothingNearby">Niets gevonden in de buurt.</string>
+    <string name="carRouteTooFar">De bestemming is te ver weg voor een route.</string>
     <string name="channelNavigation">Navigatie</string>
     <string name="charging">Laadpalen</string>
     <string name="clearRecent">Wissen</string>

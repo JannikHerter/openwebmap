@@ -16,6 +16,13 @@
     <string name="blocksRoute">Route fermée – évitée par les itinéraires</string>
     <string name="cafe">Cafés</string>
     <string name="car">Voiture</string>
+    <string name="carAllowLocation">Autoriser l\'accès à la position</string>
+    <string name="carDestinations">Destinations</string>
+    <string name="carLocationNeeded">OpenWebMap a besoin de votre position pour l\'afficher sur la carte et pour vous guider. Autorisez l\'accès sur votre téléphone.</string>
+    <string name="carNearby">À proximité</string>
+    <string name="carNoServerText">Ouvrez OpenWebMap sur votre téléphone et saisissez l\'adresse de votre serveur dans les paramètres.</string>
+    <string name="carNothingNearby">Rien trouvé à proximité.</string>
+    <string name="carRouteTooFar">La destination est trop éloignée pour un itinéraire.</string>
     <string name="channelNavigation">Navigation</string>
     <string name="charging">Recharge</string>
     <string name="clearRecent">Effacer</string>

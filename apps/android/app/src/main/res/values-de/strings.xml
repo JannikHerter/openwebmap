@@ -16,6 +16,13 @@
     <string name="blocksRoute">Gesperrt – wird bei der Routenplanung umfahren</string>
     <string name="cafe">Cafés</string>
     <string name="car">Auto</string>
+    <string name="carAllowLocation">Standortzugriff erlauben</string>
+    <string name="carDestinations">Ziele</string>
+    <string name="carLocationNeeded">OpenWebMap braucht Ihren Standort, um Ihre Position zu zeigen und zu navigieren. Erlauben Sie den Zugriff auf Ihrem Telefon.</string>
+    <string name="carNearby">In der Nähe</string>
+    <string name="carNoServerText">Öffnen Sie OpenWebMap auf Ihrem Telefon und geben Sie in den Einstellungen die Adresse Ihres Servers ein.</string>
+    <string name="carNothingNearby">Nichts in der Nähe gefunden.</string>
+    <string name="carRouteTooFar">Das Ziel ist zu weit entfernt für eine Route.</string>
     <string name="channelNavigation">Navigation</string>
     <string name="charging">Ladestationen</string>
     <string name="clearRecent">Löschen</string>

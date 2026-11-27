@@ -1,0 +1,167 @@
+package org.openwebmap.app.car
+
+import androidx.car.app.AppManager
+import androidx.car.app.CarContext
+import androidx.car.app.Screen
+import androidx.car.app.model.Action
+import androidx.car.app.model.ActionStrip
+import androidx.car.app.model.Alert
+import androidx.car.app.model.CarColor
+import androidx.car.app.model.CarIcon
+import androidx.car.app.model.CarText
+import androidx.car.app.model.Template
+import androidx.car.app.navigation.model.MessageInfo
+import androidx.car.app.navigation.model.NavigationTemplate
+import androidx.car.app.navigation.model.RoutingInfo
+import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.launch
+import org.openwebmap.app.R
+import org.openwebmap.app.core.nav.GpsProblem
+import org.openwebmap.app.core.nav.NavNotice
+import org.openwebmap.app.core.nav.NavState
+import org.openwebmap.app.core.nav.RouteStatus
+import org.openwebmap.app.core.nav.Side
+import org.openwebmap.app.core.text.eventTitle
+import org.openwebmap.app.core.text.formatDistance
+import kotlin.math.roundToInt
+
+/** The phone's dark green banner: readable in daylight and at night. */
+private val BANNER = CarColor.createCustom(0xFF14532D.toInt(), 0xFF14532D.toInt())
+
+/** Trip texts and alerts (a line on the arrival card, a notice over the map) came with car API 5. */
+private const val API_NOTICES = 5
+private const val NOTICE_ALERT_ID = 1
+private const val NOTICE_ALERT_MS = 10_000L
+
+/** What the trip decided for the driver ("Faster route found: 6 min quicker"), as a short notice over the map. */
+fun noticeAlert(carContext: CarContext, notice: NavNotice): Alert {
+    val text = when (notice) {
+        is NavNotice.Faster -> carContext.getString(R.string.fasterRoute, (notice.savingS / 60).roundToInt().toString())
+        NavNotice.ClosedAhead -> carContext.getString(R.string.closedAhead)
+    }
+    return Alert.Builder(NOTICE_ALERT_ID, CarText.create(text), NOTICE_ALERT_MS)
+        .setIcon(carContext.icon(R.drawable.ic_directions))
+        .build()
+}
+
+/**
+ * Turn-by-turn navigation: the maneuver coming up, the arrival, mute and "End". It shows the
+ * one trip shared with the phone and leaves when that trip ends, wherever it was ended.
+ */
+class NavigationScreen(private val env: CarEnv) : Screen(env.carContext) {
+    private val navigation = env.container.navigation
+    private val strings = env.container.strings
+
+    /** The notice an alert was shown for, so each is shown once. */
+    private var alerted: NavNotice? = null
+
+    init {
+        lifecycleScope.launch {
+            navigation.state.collect { state ->
+                if (state == null) {
+                    finish()
+                } else {
+                    announce(state.notice.takeUnless { state.arrived })
+                    invalidate()
+                }
+            }
+        }
+    }
+
+    /** "Faster route found": a decision the app took for the driver, said over the map for a moment. */
+    private fun announce(notice: NavNotice?) {
+        if (notice == alerted || carContext.carAppApiLevel < API_NOTICES) return
+        alerted = notice
+        val app = carContext.getCarService(AppManager::class.java)
+        if (notice == null) {
+            app.dismissAlert(NOTICE_ALERT_ID)
+            return
+        }
+        app.showAlert(noticeAlert(carContext, notice))
+    }
+
+    override fun onGetTemplate(): Template {
+        val template = NavigationTemplate.Builder().setBackgroundColor(BANNER).setMapActionStrip(mapActionStrip(env))
+        // null only for the moment between the end of the trip and this screen leaving
+        val state = navigation.state.value ?: return template.setActionStrip(actions(null)).build()
+        template.setActionStrip(actions(state))
+        val progress = state.progress
+        val next = progress?.next
+        // without a position that will come, the step on the screen would be a stale one
+        val lost = state.gps == GpsProblem.DENIED || state.gps == GpsProblem.UNAVAILABLE
+        when {
+            state.arrived -> {
+                val side = when (state.arrivalSide) {
+                    Side.RIGHT -> carContext.getString(R.string.destinationRight)
+                    Side.LEFT -> carContext.getString(R.string.destinationLeft)
+                    null -> null
+                }
+                val where = listOfNotNull(state.destination?.name?.forCar()?.takeIf { it.isNotEmpty() }, side)
+                val info = MessageInfo.Builder(carContext.getString(R.string.arrived))
+                    .setImage(maneuverCarIcon(carContext, state.route.maneuvers.lastOrNull()?.type ?: 4))
+                if (where.isNotEmpty()) info.setText(where.joinToString(" · "))
+                template.setNavigationInfo(info.build())
+            }
+            state.status != RouteStatus.READY -> template.setNavigationInfo(
+                message(if (state.status == RouteStatus.REROUTING) R.string.rerouting else R.string.rerouteFailed),
+            )
+            lost -> template.setNavigationInfo(
+                MessageInfo.Builder(carContext.getString(R.string.gpsUnavailable))
+                    .setText(carContext.getString(if (state.gps == GpsProblem.DENIED) R.string.gpsDenied else R.string.locationOff))
+                    .setImage(carContext.icon(R.drawable.ic_warning))
+                    .build(),
+            )
+            progress != null && next != null -> {
+                val info = RoutingInfo.Builder()
+                    .setCurrentStep(carStep(carContext, next, strings.language), carDistance(progress.distanceToNextM))
+                val after = progress.after
+                if (after != null && showsNextStep(progress)) info.setNextStep(carStep(carContext, after, strings.language))
+                template.setNavigationInfo(info.build())
+            }
+            else -> template.setNavigationInfo(message(if (state.gps != null) R.string.gpsWaiting else R.string.locating))
+        }
+        if (progress != null && !state.arrived) {
+            val line = if (carContext.carAppApiLevel >= API_NOTICES) tripLine(state) else null
+            template.setDestinationTravelEstimate(
+                travelEstimate(progress.remainingM, progress.remainingS, line?.first, line?.second),
+            )
+        }
+        return template.build()
+    }
+
+    private fun message(text: Int) = MessageInfo.Builder(carContext.getString(text)).build()
+
+    /**
+     * One line next to the arrival time, the most pressing first: no GPS signal (the step
+     * shown may be behind us), the traffic report ahead, that this is a simulated drive.
+     */
+    internal fun tripLineFor(state: NavState): String? = tripLine(state)?.first
+
+    private fun tripLine(state: NavState): Pair<String, CarIcon>? {
+        if (state.gps != null) return carContext.getString(R.string.gpsWaiting) to carContext.icon(R.drawable.ic_warning)
+        state.ahead?.let { ahead ->
+            val delay = ahead.event.delayMinutes?.takeIf { it > 0 }?.let { " · " + carContext.getString(R.string.delay, it.toString()) }.orEmpty()
+            // the title comes from a road authority's feed: plain text, and not all of a long one
+            val text = "${eventTitle(ahead.event, strings).forCar(80)}$delay · ${formatDistance(ahead.aheadM, env.locale)}"
+            return text to carContext.icon(R.drawable.ic_traffic)
+        }
+        if (state.simulated) return carContext.getString(R.string.simulation) to carContext.icon(R.drawable.ic_info)
+        return null
+    }
+
+    private fun actions(state: NavState?): ActionStrip {
+        val strip = ActionStrip.Builder()
+        if (state != null && !state.arrived) {
+            strip.addAction(
+                Action.Builder()
+                    .setIcon(carContext.icon(if (state.muted) R.drawable.ic_volume_off else R.drawable.ic_volume))
+                    .setOnClickListener { navigation.setMuted(!(navigation.state.value?.muted ?: false)) }
+                    .build(),
+            )
+        }
+        strip.addAction(
+            Action.Builder().setTitle(carContext.getString(R.string.stopNavigation)).setOnClickListener(navigation::stop).build(),
+        )
+        return strip.build()
+    }
+}

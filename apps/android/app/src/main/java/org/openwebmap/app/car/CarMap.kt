@@ -1,0 +1,289 @@
+package org.openwebmap.app.car
+
+import android.graphics.PointF
+import android.graphics.Rect
+import org.openwebmap.app.core.geo.BBox
+import org.openwebmap.app.core.geo.COUNTRIES_BOUNDS
+import org.openwebmap.app.core.geo.LngLat
+import org.openwebmap.app.core.geo.bboxOf
+import org.openwebmap.app.core.model.CongestionSpan
+import org.openwebmap.app.core.model.Fix
+import org.openwebmap.app.core.model.Place
+import org.openwebmap.app.core.model.Route
+import org.openwebmap.app.core.nav.NavState
+import org.openwebmap.app.data.Settings
+import org.openwebmap.app.map.MePuck
+import kotlin.math.roundToInt
+
+/**
+ * The map on the car's screen, as far as the rest of the car code needs it. On a head unit it
+ * is a MapLibre map drawn onto the host's surface ([SurfaceMapRenderer]); tests put a recorder
+ * here, because the map itself needs a GPU.
+ *
+ * Calls made while there is no map (before the host gave us a surface, after it took it back)
+ * are dropped: [Listener.onMapReady] says when everything has to be set again.
+ */
+interface CarMapRenderer {
+    var listener: Listener?
+
+    fun setStyle(dark: Boolean, serverUrl: String, language: String)
+    fun setRoutes(routes: List<Route>, selected: Int)
+    fun setCongestion(spans: List<CongestionSpan>)
+
+    /** Places with their role, as in `MapController.setMarkers`. */
+    fun setMarkers(markers: List<Pair<Place, String>>)
+    fun setMe(puck: MePuck?)
+
+    /** Room the templates take from the map, in pixels: the camera aims at what is left. */
+    fun setPadding(left: Int, top: Int, right: Int, bottom: Int)
+    fun follow(at: LngLat, bearing: Double, zoom: Double, tilt: Double, animate: Boolean)
+    fun fit(box: BBox, animate: Boolean)
+    fun zoomBy(delta: Double, focus: PointF?)
+
+    /** The session ended: nothing may be drawn or kept after this. */
+    fun destroy()
+
+    interface Listener {
+        /** A map is there, empty (again after the host re-created its surface). */
+        fun onMapReady()
+
+        /** The size of the surface and the part of it the templates leave free. */
+        fun onAreaChanged(width: Int, height: Int, area: Rect)
+
+        /** The driver dragged the map (the renderer has moved it already). */
+        fun onMovedByUser()
+
+        /** The driver pinched or double-tapped; `focus`: where, if the host said. */
+        fun onZoomedByUser(delta: Double, focus: PointF?)
+    }
+}
+
+/** Zoom of the map while it follows the position without a trip: the streets around. */
+private const val IDLE_ZOOM = 15.0
+
+/**
+ * Decides what the car's map shows: the position and nothing else while idle, the offered
+ * routes in the preview, the trip while navigating, and where the camera looks in each. The
+ * same rules as the phone's `MapEffects`, so both screens show a trip the same way.
+ */
+class CarMap(private val renderer: CarMapRenderer, private val settings: Settings, private val language: () -> String) :
+    CarMapRenderer.Listener {
+
+    /** The routes offered before a trip, and which of them is highlighted. */
+    private data class Preview(val routes: List<Route>, val selected: Int, val destination: Place)
+
+    private var dark = false
+    private var ready = false
+    private var nav: NavState? = null
+    private var fix: Fix? = null
+    private var preview: Preview? = null
+
+    /** The camera keeps the position in view; off after the driver moved the map. */
+    var following = true
+        private set
+
+    /** The driver's zoom while the camera follows: kept instead of zooming a moving camera. */
+    private var idleZoom = IDLE_ZOOM
+    private var navZoomDelta = 0.0
+
+    private var width = 0
+    private var height = 0
+    private var area = Rect()
+
+    // what the renderer has now, so a fix every second doesn't send the whole route again
+    private var drawnRoutes: List<Route>? = null
+    private var drawnSelected = 0
+    private var drawnCongestion: List<CongestionSpan>? = null
+    private var drawnDestination: Place? = null
+    private var drawnPuck: MePuck? = null
+    private var puckDrawn = false
+    private var fittedRoutes: List<Route>? = null
+
+    init {
+        renderer.listener = this
+    }
+
+    fun setDark(dark: Boolean) {
+        this.dark = dark
+        applyStyle()
+    }
+
+    /** The server or the language changed on the phone. */
+    fun applyStyle() {
+        if (ready) renderer.setStyle(dark, settings.serverUrl, language())
+    }
+
+    /** The trip, from the session shared with the phone (null: none). */
+    fun onNav(state: NavState?) {
+        val was = nav
+        nav = state
+        if ((was == null) != (state == null)) {
+            // a trip begins or ends: back behind (or above) the position, whatever was looked at
+            following = true
+            navZoomDelta = 0.0
+            applyPadding()
+        }
+        draw()
+        // only when the position moved: a muted voice or a new notice must not restart the camera
+        if (was?.position != state?.position || (was == null) != (state == null)) moveCamera(animate = true)
+    }
+
+    /** The device's position, for the dot while no trip runs. */
+    fun onFix(fix: Fix) {
+        this.fix = fix
+        if (nav != null) return
+        draw()
+        if (preview == null) moveCamera(animate = true)
+    }
+
+    fun showPreview(routes: List<Route>, selected: Int, destination: Place) {
+        preview = Preview(routes, selected, destination)
+        draw()
+        moveCamera(animate = true)
+    }
+
+    fun clearPreview() {
+        if (preview == null) return
+        preview = null
+        fittedRoutes = null
+        following = true
+        draw()
+        moveCamera(animate = true)
+    }
+
+    /** Back to the position (or to the whole of the offered routes). */
+    fun recenter() {
+        following = true
+        fittedRoutes = null
+        moveCamera(animate = true)
+    }
+
+    /** The zoom buttons of the map action strip. */
+    fun zoomBy(delta: Double) = onZoomedByUser(delta, null)
+
+    override fun onMapReady() {
+        ready = true
+        drawnRoutes = null
+        drawnCongestion = null
+        drawnDestination = null
+        puckDrawn = false
+        fittedRoutes = null
+        // a view the driver had dragged the old map to went with it
+        following = true
+        applyStyle()
+        applyPadding()
+        draw()
+        if (!moveCamera(animate = false)) {
+            // no position yet: where the phone's map was left, or the countries we have data for
+            val last = settings.prefs.value.camera
+            if (last != null) renderer.follow(LngLat(last.first, last.second), 0.0, last.third, 0.0, animate = false)
+            else renderer.fit(COUNTRIES_BOUNDS, animate = false)
+        }
+    }
+
+    override fun onAreaChanged(width: Int, height: Int, area: Rect) {
+        this.width = width
+        this.height = height
+        this.area = Rect(area)
+        applyPadding()
+        fittedRoutes = null
+        moveCamera(animate = false)
+    }
+
+    override fun onMovedByUser() {
+        following = false
+    }
+
+    override fun onZoomedByUser(delta: Double, focus: PointF?) {
+        when {
+            // a following camera is set anew with every fix: change the zoom it is set to
+            following && nav != null && nav?.arrived == false -> {
+                navZoomDelta = (navZoomDelta + delta).coerceIn(-5.0, 2.0)
+                moveCamera(animate = true)
+            }
+            following && nav == null && preview == null && fix != null -> {
+                idleZoom = (idleZoom + delta).coerceIn(5.0, 19.0)
+                moveCamera(animate = true)
+            }
+            else -> renderer.zoomBy(delta, focus)
+        }
+    }
+
+    private fun applyPadding() {
+        if (!ready || width <= 0 || height <= 0) return
+        val left = area.left.coerceAtLeast(0)
+        var top = area.top.coerceAtLeast(0)
+        val right = (width - area.right).coerceAtLeast(0)
+        val bottom = (height - area.bottom).coerceAtLeast(0)
+        // while navigating the position sits in the lower part of what is free: more road ahead
+        if (nav != null) top += ((height - top - bottom) * 0.3).roundToInt()
+        // never so much that nothing of the map is left to aim at
+        if (left + right > width * 0.8 || top + bottom > height * 0.8) return
+        renderer.setPadding(left, top, right, bottom)
+    }
+
+    private fun draw() {
+        if (!ready) return
+        val nav = nav
+        val preview = preview
+        val routes = if (nav != null) listOf(nav.route) else preview?.routes.orEmpty()
+        val selected = if (nav != null) 0 else preview?.selected ?: 0
+        if (!sameRoutes(routes, drawnRoutes) || selected != drawnSelected) {
+            drawnRoutes = routes
+            drawnSelected = selected
+            renderer.setRoutes(routes, selected)
+        }
+        val congestion = nav?.congestion.orEmpty()
+        if (congestion !== drawnCongestion) {
+            drawnCongestion = congestion
+            renderer.setCongestion(congestion)
+        }
+        val destination = if (nav != null) nav.destination else preview?.destination
+        if (destination != drawnDestination) {
+            drawnDestination = destination
+            renderer.setMarkers(listOfNotNull(destination?.let { it to "destination" }))
+        }
+        // on the route with its direction while navigating, the device's own position otherwise
+        val puck = if (nav != null) {
+            nav.position?.let { MePuck(it, null, nav.progress?.bearingDeg ?: nav.fix?.bearingDeg ?: 0.0) }
+        } else {
+            fix?.let { MePuck(it.lngLat, it.accuracyM, null) }
+        }
+        if (!puckDrawn || puck != drawnPuck) {
+            puckDrawn = true
+            drawnPuck = puck
+            renderer.setMe(puck)
+        }
+    }
+
+    /** Puts the camera where the state says; false if there is nothing to aim at (yet). */
+    private fun moveCamera(animate: Boolean): Boolean {
+        if (!ready) return false
+        val nav = nav
+        val preview = preview
+        when {
+            nav != null -> {
+                val at = nav.position ?: return false
+                if (!following || nav.arrived) return true
+                // further out at motorway speed: the next junction comes sooner
+                val fast = (nav.fix?.speedMps ?: 0.0) > 22
+                val bearing = nav.progress?.bearingDeg ?: nav.fix?.bearingDeg ?: 0.0
+                renderer.follow(at, bearing, (if (fast) 15.5 else 17.0) + navZoomDelta, 50.0, animate)
+            }
+            preview != null && preview.routes.isNotEmpty() -> {
+                if (sameRoutes(preview.routes, fittedRoutes)) return true
+                fittedRoutes = preview.routes
+                renderer.fit(bboxOf(preview.routes.flatMap { it.shape } + preview.destination.lngLat), animate)
+            }
+            else -> {
+                val at = fix?.lngLat ?: return false
+                if (!following) return true
+                renderer.follow(at, 0.0, idleZoom, 0.0, animate)
+            }
+        }
+        return true
+    }
+
+    private fun sameRoutes(a: List<Route>, b: List<Route>?): Boolean =
+        b != null && a.size == b.size && a.indices.all { a[it] === b[it] }
+}

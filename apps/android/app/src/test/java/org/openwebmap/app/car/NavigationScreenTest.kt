@@ -1,0 +1,189 @@
+package org.openwebmap.app.car
+
+import androidx.car.app.navigation.model.MessageInfo
+import androidx.car.app.navigation.model.NavigationTemplate
+import androidx.car.app.navigation.model.RoutingInfo
+import androidx.car.app.testing.TestAppManager
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.openwebmap.app.core.geo.LngLat
+import org.openwebmap.app.core.model.EventGeometry
+import org.openwebmap.app.core.model.TrafficEvent
+import org.openwebmap.app.core.model.TrafficEventKind
+import org.openwebmap.app.core.nav.EventAhead
+import org.openwebmap.app.core.nav.GpsProblem
+import org.openwebmap.app.core.nav.NavNotice
+import org.openwebmap.app.core.nav.RouteStatus
+import androidx.car.app.navigation.model.Maneuver as CarManeuver
+
+class NavigationScreenTest : CarTest() {
+    private fun NavigationScreen.template() = onGetTemplate() as NavigationTemplate
+    private fun NavigationScreen.message() = template().navigationInfo as MessageInfo
+    private fun NavigationScreen.routing() = template().navigationInfo as RoutingInfo
+    private val state get() = container.navigation.state.value!!
+
+    /** A trip under way, with the navigation screen on the car's display. */
+    private fun navigating(): NavigationScreen {
+        startTrip()
+        return show(NavigationScreen(env))
+    }
+
+    @Test
+    fun `the maneuver coming up, how far it is, and the arrival`() {
+        val screen = navigating()
+        val template = screen.template()
+        val info = screen.routing()
+        assertEquals(CarManeuver.TYPE_TURN_SLIGHT_LEFT, info.currentStep!!.maneuver!!.type)
+        assertEquals("Bear left onto Komödienstraße.", info.currentStep!!.cue.toString())
+        assertEquals(carDistance(state.progress!!.distanceToNextM), info.currentDistance)
+        // close to the turn: the one after it shows too
+        assertEquals("Bear left onto Tunisstraße.", info.nextStep!!.cue.toString())
+        val estimate = template.destinationTravelEstimate!!
+        assertEquals(carDistance(state.progress!!.remainingM), estimate.remainingDistance)
+        assertEquals(Math.round(state.progress!!.remainingS), estimate.remainingTimeSeconds)
+        assertNull(estimate.tripText)
+        assertNotNull(template.backgroundColor)
+        assertEquals(listOf("", "End"), template.actionStrip!!.titles)
+        assertEquals(4, template.mapActionStrip!!.actions.size)
+    }
+
+    @Test
+    fun `before the first position it says it is looking for it`() {
+        location = FakeLocation(at = null)
+        container = org.openwebmap.app.AppContainer(app, http, location)
+        app.containerOverride = container
+        env = CarEnv(carContext, container, env.map)
+        container.navigation.start(routes().first(), listOf(env.myLocation(COLOGNE), RUDOLFPLATZ), org.openwebmap.app.core.model.RouteOptions())
+        val screen = show(NavigationScreen(env))
+        assertEquals("Finding your position…", screen.message().title.toString())
+        assertNull(screen.template().destinationTravelEstimate)
+        // no fix for a while
+        idle(16_000)
+        assertEquals(GpsProblem.WAITING, state.gps)
+        assertEquals("Waiting for a GPS signal…", screen.message().title.toString())
+        container.navigation.stop()
+    }
+
+    @Test
+    fun `only the turn itself while the next one is far`() {
+        val screen = navigating()
+        // on Tunisstraße, with half a kilometre to the exit, and more than 600 m after it to the next
+        driveTo(state.route.shape[36])
+        val info = screen.routing()
+        assertEquals("Take the exit.", info.currentStep!!.cue.toString())
+        assertEquals(CarManeuver.TYPE_OFF_RAMP_SLIGHT_RIGHT, info.currentStep!!.maneuver!!.type)
+        assertNotNull(info.nextStep)
+        driveTo(state.route.shape[85])
+        assertEquals("Turn right onto Pfeilstraße.", screen.routing().currentStep!!.cue.toString())
+        assertNull(screen.routing().nextStep)
+    }
+
+    @Test
+    fun `arriving says so, with the side of the road, and leaves only End`() {
+        val screen = navigating()
+        driveTo(state.route.shape.last(), speedMps = 2.0)
+        assertTrue(state.arrived)
+        val message = screen.message()
+        assertEquals("You have arrived", message.title.toString())
+        assertEquals("Rudolfplatz · on the left", message.text.toString())
+        assertNull(screen.template().destinationTravelEstimate)
+        assertEquals(listOf("End"), screen.template().actionStrip!!.titles)
+    }
+
+    @Test
+    fun `leaving the route recalculates, and says when that fails`() {
+        val screen = navigating()
+        http.offline = true
+        val away = LngLat(COLOGNE.lon, COLOGNE.lat + 0.01)
+        repeat(3) { driveTo(away) }
+        assertEquals(RouteStatus.REROUTING, state.status)
+        assertEquals("Recalculating…", screen.message().title.toString())
+        idle(100)
+        assertEquals(RouteStatus.FAILED, state.status)
+        assertEquals("No new route yet: trying again…", screen.message().title.toString())
+        // the connection is back: the next try brings a route and its first step
+        http.offline = false
+        idle(6_000)
+        assertEquals(RouteStatus.READY, state.status)
+        assertNotNull(screen.routing().currentStep)
+    }
+
+    @Test
+    fun `location access taken away replaces the stale step`() {
+        val screen = navigating()
+        location.hasPermission = false
+        idle(3_100)
+        assertEquals(GpsProblem.DENIED, state.gps)
+        assertEquals("Your position can't be found right now.", screen.message().title.toString())
+        assertTrue(screen.message().text.toString().startsWith("Location access is off"))
+
+        location.hasPermission = true
+        location.isEnabled = false
+        idle(3_100)
+        assertEquals(GpsProblem.UNAVAILABLE, state.gps)
+        assertTrue(screen.message().text.toString().startsWith("Location is switched off"))
+    }
+
+    @Test
+    fun `no GPS signal for a while keeps the step and says so beside the arrival`() {
+        val screen = navigating()
+        idle(21_000)
+        assertEquals(GpsProblem.WAITING, state.gps)
+        assertNotNull(screen.routing().currentStep)
+        assertEquals("Waiting for a GPS signal…", screen.template().destinationTravelEstimate!!.tripText.toString())
+
+        // hosts before car API 5 have no such line
+        apiLevel(2)
+        assertNull(screen.template().destinationTravelEstimate!!.tripText)
+    }
+
+    @Test
+    fun `a traffic report ahead and a simulated drive are told beside the arrival`() {
+        startTrip()
+        val screen = NavigationScreen(env)
+        val event = TrafficEvent(
+            id = "e1", source = "autobahn", kind = TrafficEventKind.ROADWORKS, title = "A 3 Roadworks " + "x".repeat(300),
+            delayMinutes = 4, geometry = EventGeometry.Point(COLOGNE),
+        )
+        val line = screen.tripLineFor(state.copy(ahead = EventAhead(event, 1_200.0)))!!
+        assertTrue(line.startsWith("A 3 Roadworks x"))
+        assertTrue(line.endsWith("… · Delay 4 min · 1.2 km"))
+        assertEquals("Simulated drive", screen.tripLineFor(state.copy(simulated = true)))
+        assertNull(screen.tripLineFor(state))
+    }
+
+    @Test
+    fun `notices of the trip make valid alerts`() {
+        assertEquals("Faster route found: 6 min quicker", noticeAlert(carContext, NavNotice.Faster(350.0)).title.toString())
+        assertEquals("Road closed ahead: new route", noticeAlert(carContext, NavNotice.ClosedAhead).title.toString())
+    }
+
+    @Test
+    fun `mute and End act on the shared trip, and the screen leaves with it`() {
+        val root = show(MainScreen(env))
+        val screen = navigating()
+        assertFalse(container.settings.prefs.value.voiceMuted.not())
+        screen.template().actionStrip!!.actions[0].click()
+        idle()
+        assertFalse(state.muted)
+        assertFalse(container.settings.prefs.value.voiceMuted)
+        screen.template().actionStrip!!.actions[0].click()
+        idle()
+        assertTrue(state.muted)
+
+        val shown = carContext.getCarService(TestAppManager::class.java).templatesReturned.size
+        driveTo(state.route.shape[5])
+        assertTrue(carContext.getCarService(TestAppManager::class.java).templatesReturned.size > shown)
+
+        screen.template().actionStrip!!.actions[1].click()
+        idle()
+        assertNull(container.navigation.state.value)
+        assertEquals(root, screens.top)
+        // asked for once more while it leaves
+        assertNull(screen.template().navigationInfo)
+    }
+}

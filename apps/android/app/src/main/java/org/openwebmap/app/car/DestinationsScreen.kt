@@ -1,0 +1,180 @@
+package org.openwebmap.app.car
+
+import android.text.SpannableString
+import android.text.Spanned
+import androidx.annotation.DrawableRes
+import androidx.car.app.Screen
+import androidx.car.app.ScreenManager
+import androidx.car.app.constraints.ConstraintManager
+import androidx.car.app.model.Action
+import androidx.car.app.model.DistanceSpan
+import androidx.car.app.model.ItemList
+import androidx.car.app.model.ListTemplate
+import androidx.car.app.model.Row
+import androidx.car.app.model.Template
+import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
+import org.openwebmap.app.R
+import org.openwebmap.app.core.geo.LngLat
+import org.openwebmap.app.core.geo.distanceM
+import org.openwebmap.app.core.model.Category
+import org.openwebmap.app.core.model.Place
+import org.openwebmap.app.core.model.PlaceLabel
+import org.openwebmap.app.ui.icon
+import org.openwebmap.app.ui.label
+
+@Suppress("DEPRECATION") // setTitle, setHeaderAction: their replacement (Header) needs car API 7
+private fun listTemplate(title: String) = ListTemplate.Builder().setTitle(title).setHeaderAction(Action.BACK)
+
+/** A place to drive to: its name (or what the driver calls it), the address under it. */
+private fun placeRow(env: CarEnv, place: Place, @DrawableRes icon: Int, title: String = place.name): Row {
+    val row = Row.Builder()
+        .setTitle(title.forCar().ifEmpty { "?" })
+        .setImage(env.carContext.icon(icon))
+        .setOnClickListener {
+            env.carContext.getCarService(ScreenManager::class.java).push(RoutePreviewScreen(env, RoutePreviewScreen.Target.Known(place)))
+        }
+    val detail = if (title == place.name) place.address else listOfNotNull(place.name, place.address).joinToString(", ")
+    detail?.forCar()?.takeIf { it.isNotEmpty() }?.let { row.addText(it) }
+    return row.build()
+}
+
+/**
+ * Where to go without typing: places near the car by kind, then home and work, the saved
+ * places and the latest destinations (all kept by the phone app, on the phone).
+ */
+class DestinationsScreen(private val env: CarEnv) : Screen(env.carContext) {
+    init {
+        // a place saved on the phone meanwhile
+        lifecycleScope.launch { env.container.places.places.drop(1).collect { invalidate() } }
+    }
+
+    override fun onGetTemplate(): Template {
+        val places = env.container.places.places.value
+        val home = places.saved.firstOrNull { it.label == PlaceLabel.HOME }?.place
+        val work = places.saved.firstOrNull { it.label == PlaceLabel.WORK }?.place
+        val rows = buildList {
+            // first: the host cuts a long list off, and this entry must not be what goes
+            add(
+                Row.Builder()
+                    .setTitle(carContext.getString(R.string.carNearby))
+                    .setImage(carContext.icon(R.drawable.ic_pin))
+                    .setBrowsable(true)
+                    .setOnClickListener { screenManager.push(CategoriesScreen(env)) }
+                    .build(),
+            )
+            home?.let { add(placeRow(env, it, R.drawable.ic_home, carContext.getString(R.string.home))) }
+            work?.let { add(placeRow(env, it, R.drawable.ic_work, carContext.getString(R.string.work))) }
+            val listed = HashSet(listOfNotNull(home?.id, work?.id))
+            for (saved in places.saved) if (listed.add(saved.place.id)) add(placeRow(env, saved.place, R.drawable.ic_star))
+            for (recent in places.recent) if (listed.add(recent.id)) add(placeRow(env, recent, R.drawable.ic_history))
+        }
+        val list = ItemList.Builder()
+        rows.take(carContext.contentLimit(ConstraintManager.CONTENT_LIMIT_TYPE_LIST)).forEach(list::addItem)
+        return listTemplate(carContext.getString(R.string.carDestinations)).setSingleList(list.build()).build()
+    }
+}
+
+/** What a driver looks for first comes first: a short list is all some hosts show. */
+private val CATEGORIES = listOf(
+    Category.FUEL, Category.CHARGING, Category.PARKING, Category.RESTAURANT, Category.CAFE, Category.SUPERMARKET,
+    Category.TOILETS, Category.HOTEL, Category.PHARMACY, Category.ATM,
+)
+
+class CategoriesScreen(private val env: CarEnv) : Screen(env.carContext) {
+    override fun onGetTemplate(): Template {
+        val list = ItemList.Builder()
+        for (category in CATEGORIES.take(carContext.contentLimit(ConstraintManager.CONTENT_LIMIT_TYPE_LIST))) {
+            list.addItem(
+                Row.Builder()
+                    .setTitle(carContext.getString(category.label))
+                    .setImage(carContext.icon(category.icon))
+                    .setBrowsable(true)
+                    .setOnClickListener { screenManager.push(NearbyScreen(env, category)) }
+                    .build(),
+            )
+        }
+        return listTemplate(carContext.getString(R.string.carNearby)).setSingleList(list.build()).build()
+    }
+}
+
+/** How far around the car places of a kind are looked for (the search index allows 25 km). */
+private const val NEARBY_RADIUS_KM = 15.0
+
+/** Places of one kind around the car, nearest first. */
+class NearbyScreen(private val env: CarEnv, private val category: Category) : Screen(env.carContext) {
+    private sealed interface State {
+        data object Loading : State
+        data class Found(val places: List<Place>, val from: LngLat) : State
+        data object NoPosition : State
+        data object Failed : State
+    }
+
+    private var state: State = State.Loading
+    private var job: Job? = null
+
+    init {
+        load()
+    }
+
+    private fun load() {
+        job?.cancel()
+        state = State.Loading
+        job = lifecycleScope.launch {
+            val location = env.container.location
+            val here = if (!location.hasPermission) null
+            else (env.currentFix() ?: withTimeoutOrNull(10_000) { location.fixes.first() })?.lngLat
+            state = if (here == null) State.NoPosition else try {
+                val limit = carContext.contentLimit(ConstraintManager.CONTENT_LIMIT_TYPE_LIST)
+                State.Found(env.container.geocoder.nearby(here, category.osmTags, NEARBY_RADIUS_KM, limit), here)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                State.Failed
+            }
+            invalidate()
+        }
+        invalidate()
+    }
+
+    override fun onGetTemplate(): Template {
+        val template = listTemplate(carContext.getString(category.label))
+        return when (val s = state) {
+            State.Loading -> template.setLoading(true).build()
+            is State.Found -> {
+                val list = ItemList.Builder().setNoItemsMessage(carContext.getString(R.string.carNothingNearby))
+                for (place in s.places) list.addItem(row(place, s.from))
+                template.setSingleList(list.build()).build()
+            }
+            // what went wrong, as a row that tries again: the same template, whatever the host's version
+            State.NoPosition -> template.setSingleList(retry(R.string.locationUnavailable)).build()
+            State.Failed -> template.setSingleList(retry(R.string.searchError)).build()
+        }
+    }
+
+    private fun retry(message: Int) = ItemList.Builder().addItem(
+        Row.Builder()
+            .setTitle(carContext.getString(R.string.tryAgain))
+            .addText(carContext.getString(message))
+            .setImage(carContext.icon(R.drawable.ic_warning))
+            .setOnClickListener(::load)
+            .build(),
+    ).build()
+
+    private fun row(place: Place, from: LngLat): Row {
+        // the distance as the crow flies, written by the host; the address after it
+        val address = place.address?.forCar().orEmpty()
+        val detail = SpannableString(if (address.isEmpty()) " " else "  ·  $address")
+        detail.setSpan(DistanceSpan.create(carDistance(distanceM(from, place.lngLat))), 0, 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        return Row.Builder()
+            .setTitle(place.name.forCar().ifEmpty { "?" })
+            .addText(detail)
+            .setOnClickListener { screenManager.push(RoutePreviewScreen(env, RoutePreviewScreen.Target.Known(place))) }
+            .build()
+    }
+}

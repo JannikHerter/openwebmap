@@ -1,0 +1,176 @@
+package org.openwebmap.app.car
+
+import android.graphics.Rect
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.openwebmap.app.core.geo.COUNTRIES_BOUNDS
+import org.openwebmap.app.core.geo.LngLat
+import org.openwebmap.app.core.model.Fix
+import org.openwebmap.app.car.RecordingRenderer.Camera
+
+class CarMapTest : CarTest() {
+    private val map get() = env.map
+    private val follow get() = renderer.camera as Camera.Follow
+
+    @Test
+    fun `nothing is drawn before the host gave a surface, everything when it does`() {
+        map.setDark(true)
+        map.onFix(Fix(COLOGNE, accuracyM = 30.0))
+        assertNull(renderer.style)
+        assertNull(renderer.camera)
+
+        renderer.ready()
+        assertEquals(Triple(true, container.settings.serverUrl, "en"), renderer.style)
+        assertEquals(COLOGNE, renderer.me?.at)
+        assertEquals(30.0, renderer.me?.accuracyM)
+        assertNull(renderer.me?.bearing)
+        // idle: above the position, north up, flat, and there at once on a new map
+        assertEquals(Camera.Follow(COLOGNE, 0.0, 15.0, 0.0, animate = false), renderer.camera)
+    }
+
+    @Test
+    fun `without a position the map shows where the phone left off, or the countries`() {
+        renderer.ready()
+        assertEquals(Camera.Fit(COUNTRIES_BOUNDS), renderer.camera)
+
+        container.settings.update { it.copy(camera = Triple(6.9, 50.9, 12.0)) }
+        renderer.ready()
+        assertEquals(Camera.Follow(LngLat(6.9, 50.9), 0.0, 12.0, 0.0, animate = false), renderer.camera)
+    }
+
+    @Test
+    fun `the idle map follows the position until the driver moves it`() {
+        renderer.ready()
+        map.onFix(Fix(COLOGNE))
+        val next = LngLat(6.96, 50.94)
+        map.onFix(Fix(next))
+        assertEquals(next, follow.at)
+        assertEquals(next, renderer.me?.at)
+
+        map.onMovedByUser()
+        assertFalse(map.following)
+        map.onFix(Fix(COLOGNE))
+        // the dot moves on, the view stays where the driver put it
+        assertEquals(COLOGNE, renderer.me?.at)
+        assertEquals(next, follow.at)
+
+        map.recenter()
+        assertTrue(map.following)
+        assertEquals(COLOGNE, follow.at)
+    }
+
+    @Test
+    fun `zooming a following map changes the zoom it follows with`() {
+        renderer.ready()
+        map.onFix(Fix(COLOGNE))
+        map.zoomBy(-2.0)
+        assertEquals(13.0, follow.zoom, 1e-9)
+        assertEquals(0.0, renderer.zoomedBy, 1e-9)
+        map.onFix(Fix(LngLat(6.96, 50.94)))
+        assertEquals(13.0, follow.zoom, 1e-9)
+
+        // a map the driver has moved is zoomed where it is
+        map.onMovedByUser()
+        map.onZoomedByUser(1.0, null)
+        assertEquals(1.0, renderer.zoomedBy, 1e-9)
+    }
+
+    @Test
+    fun `the preview shows the offered routes and fits them`() {
+        renderer.ready()
+        map.onFix(Fix(COLOGNE))
+        val routes = routes()
+        map.showPreview(routes, 0, RUDOLFPLATZ)
+        assertEquals(routes, renderer.routes)
+        assertEquals(0, renderer.selected)
+        assertEquals(listOf(RUDOLFPLATZ to "destination"), renderer.markers)
+        val box = (renderer.camera as Camera.Fit).box
+        assertTrue(routes.all { r -> r.shape.all(box::contains) })
+        assertTrue(box.contains(RUDOLFPLATZ.lngLat))
+
+        // choosing the other route highlights it and leaves the view alone
+        val moves = renderer.cameraMoves
+        map.showPreview(routes, 1, RUDOLFPLATZ)
+        assertEquals(1, renderer.selected)
+        map.onFix(Fix(COLOGNE))
+        assertEquals(moves, renderer.cameraMoves)
+
+        map.clearPreview()
+        assertTrue(renderer.routes.isEmpty())
+        assertTrue(renderer.markers.isEmpty())
+        assertEquals(COLOGNE, follow.at)
+    }
+
+    @Test
+    fun `a trip is followed from behind, tilted, further out when fast`() {
+        renderer.ready(800, 480, Rect(300, 0, 800, 400))
+        assertEquals(listOf(300, 0, 0, 80), renderer.padding)
+        container.navigation.state.value.let { assertNull(it) }
+        startTrip()
+        map.onNav(container.navigation.state.value)
+        val state = container.navigation.state.value!!
+        assertEquals(listOf(state.route), renderer.routes)
+        assertEquals(listOf(RUDOLFPLATZ to "destination"), renderer.markers)
+        // the position as an arrow along the route
+        assertEquals(state.position, renderer.me?.at)
+        assertEquals(state.progress!!.bearingDeg, renderer.me!!.bearing!!, 1e-9)
+        assertEquals(17.0, follow.zoom, 1e-9)
+        assertEquals(50.0, follow.tilt, 1e-9)
+        assertEquals(state.progress!!.bearingDeg, follow.bearing, 1e-9)
+        // the position sits in the lower part of what the templates leave free
+        assertEquals(listOf(300, 120, 0, 80), renderer.padding)
+
+        driveTo(state.route.shape[10], speedMps = 30.0)
+        map.onNav(container.navigation.state.value)
+        assertEquals(15.5, follow.zoom, 1e-9)
+
+        map.zoomBy(1.0)
+        assertEquals(16.5, follow.zoom, 1e-9)
+
+        // the route is sent once, not with every fix
+        val updates = renderer.routeUpdates
+        driveTo(state.route.shape[12], speedMps = 30.0)
+        map.onNav(container.navigation.state.value)
+        assertEquals(updates, renderer.routeUpdates)
+
+        map.onMovedByUser()
+        val moves = renderer.cameraMoves
+        driveTo(state.route.shape[14])
+        map.onNav(container.navigation.state.value)
+        assertEquals(moves, renderer.cameraMoves)
+
+        // the trip ends: flat and north up above the position again, with the idle padding
+        container.navigation.stop()
+        map.onNav(null)
+        map.onFix(Fix(COLOGNE))
+        assertTrue(renderer.routes.isEmpty())
+        assertEquals(Camera.Follow(COLOGNE, 0.0, 15.0, 0.0, animate = true), renderer.camera)
+        assertEquals(listOf(300, 0, 0, 80), renderer.padding)
+    }
+
+    @Test
+    fun `a new surface gets everything again`() {
+        renderer.ready()
+        map.onFix(Fix(COLOGNE))
+        val routes = routes()
+        map.showPreview(routes, 1, RUDOLFPLATZ)
+        map.onMovedByUser()
+        val updates = renderer.routeUpdates
+
+        renderer.ready(1280, 720)
+        assertEquals(updates + 1, renderer.routeUpdates)
+        assertEquals(1, renderer.selected)
+        assertTrue(renderer.camera is Camera.Fit)
+        assertTrue(map.following)
+    }
+
+    @Test
+    fun `an area that leaves nearly no map is not used as padding`() {
+        renderer.ready(800, 480, Rect(0, 0, 800, 480))
+        renderer.listener!!.onAreaChanged(800, 480, Rect(700, 0, 800, 480))
+        assertEquals(listOf(0, 0, 0, 0), renderer.padding)
+    }
+}

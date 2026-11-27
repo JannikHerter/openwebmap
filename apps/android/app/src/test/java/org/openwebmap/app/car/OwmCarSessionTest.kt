@@ -1,0 +1,246 @@
+package org.openwebmap.app.car
+
+import android.content.Intent
+import android.net.Uri
+import androidx.car.app.CarContext
+import androidx.car.app.testing.SessionController
+import androidx.car.app.testing.navigation.TestNavigationManager
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleRegistry
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.openwebmap.app.core.geo.LngLat
+import org.openwebmap.app.core.model.Fix
+import androidx.car.app.navigation.model.Maneuver as CarManeuver
+
+/** The session as the host runs it: screens, intents, and what the host is told about the trip. */
+class OwmCarSessionTest : CarTest() {
+    private val session = OwmCarSession { renderer }
+    private val nav get() = carContext.getCarService(TestNavigationManager::class.java)
+
+    /**
+     * Connects the session to the test host. SessionController gives it the test's car context;
+     * the lifecycle is then driven as the library's own binder drives it, through the registry
+     * the screen manager listens to (SessionController only moves the session's public one,
+     * which leaves every pushed screen uncreated, and popping such a screen throws).
+     */
+    private fun connect(intent: Intent = Intent(CarContext.ACTION_NAVIGATE)): LifecycleRegistry {
+        SessionController(session, carContext, intent)
+        val lifecycle = carContext.lifecycleOwner.registry
+        lifecycle.handleLifecycleEvent(Lifecycle.Event.ON_CREATE)
+        screens.push(session.onCreateScreen(intent))
+        lifecycle.handleLifecycleEvent(Lifecycle.Event.ON_START)
+        lifecycle.handleLifecycleEvent(Lifecycle.Event.ON_RESUME)
+        idle()
+        renderer.ready()
+        return lifecycle
+    }
+
+    private fun navigate(uri: String) = Intent(CarContext.ACTION_NAVIGATE, Uri.parse(uri))
+
+    @Test
+    fun `it opens on the map, with the position on it`() {
+        connect()
+        assertTrue(screens.top is MainScreen)
+        assertEquals(1, screens.stackSize)
+        assertEquals(COLOGNE, renderer.me?.at)
+        assertEquals(Triple(false, container.settings.serverUrl, "en"), renderer.style)
+        assertNotNull(nav.navigationManagerCallback)
+        assertEquals(0, nav.navigationStartedCount)
+
+        location.emit(Fix(LngLat(6.96, 50.94)))
+        idle()
+        assertEquals(LngLat(6.96, 50.94), renderer.me?.at)
+    }
+
+    @Test
+    fun `the position is only asked for while the car shows the app`() {
+        val lifecycle = connect()
+        lifecycle.currentState = Lifecycle.State.CREATED
+        location.emit(Fix(LngLat(6.96, 50.94)))
+        idle()
+        assertEquals(COLOGNE, renderer.me?.at)
+    }
+
+    @Test
+    fun `a trip started on the phone shows in the car and is reported to the host`() {
+        connect()
+        startTrip()
+        assertTrue(screens.top is NavigationScreen)
+        assertEquals(2, screens.stackSize)
+        assertEquals(1, nav.navigationStartedCount)
+        assertEquals(1, renderer.routes.size)
+        // the step is known with the first fix, and the host hears of it at once
+        val first = nav.tripsSent.last()
+        assertEquals(CarManeuver.TYPE_TURN_SLIGHT_LEFT, first.steps.first().maneuver?.type)
+        assertEquals("Rudolfplatz", first.destinations.single().name.toString())
+
+        // ended on the phone: back on the map, and the host knows
+        container.navigation.stop()
+        idle()
+        assertTrue(screens.top is MainScreen)
+        assertEquals(1, nav.navigationEndedCount)
+        assertTrue(renderer.routes.isEmpty())
+    }
+
+    @Test
+    fun `the host gets the trip about once a second`() {
+        connect()
+        startTrip()
+        val route = container.navigation.state.value!!.route
+        val before = nav.tripsSent.size
+        // five fixes within one second
+        for (i in 1..5) {
+            driveTo(route.shape[i])
+            idle(100)
+        }
+        assertTrue(nav.tripsSent.size - before <= 1)
+        idle(1_000)
+        val latest = nav.tripsSent.last()
+        assertEquals(
+            carDistance(container.navigation.state.value!!.progress!!.remainingM),
+            latest.destinationTravelEstimates.single().remainingDistance,
+        )
+        container.navigation.stop()
+    }
+
+    @Test
+    fun `connecting during a trip opens on the navigation screen`() {
+        startTrip()
+        connect()
+        assertTrue(screens.top is NavigationScreen)
+        assertEquals(2, screens.stackSize)
+        assertEquals(1, nav.navigationStartedCount)
+        assertFalse(nav.tripsSent.isEmpty())
+        container.navigation.stop()
+    }
+
+    @Test
+    fun `the host ending navigation ends the trip`() {
+        connect()
+        startTrip()
+        nav.onStopNavigation()
+        idle()
+        assertNull(container.navigation.state.value)
+        assertTrue(screens.top is MainScreen)
+    }
+
+    @Test
+    fun `the car going away leaves the trip running on the phone`() {
+        val lifecycle = connect()
+        startTrip()
+        lifecycle.currentState = Lifecycle.State.DESTROYED
+        idle()
+        assertNotNull(container.navigation.state.value)
+        assertEquals(1, nav.navigationEndedCount)
+        assertNull(nav.navigationManagerCallback)
+        assertTrue(renderer.destroyed)
+        // the trip moving on must not reach for the car that is gone
+        driveTo(container.navigation.state.value!!.route.shape[5])
+        idle(2_000)
+        container.navigation.stop()
+    }
+
+    @Test
+    fun `auto drive turns the trip under way into a simulated one, and later trips too`() {
+        connect()
+        startTrip()
+        val route = container.navigation.state.value!!.route
+        nav.onAutoDriveEnabled()
+        idle()
+        val trip = container.navigation.state.value!!
+        assertTrue(trip.simulated)
+        assertSame(route, trip.route)
+        assertTrue(screens.top is NavigationScreen)
+        // the simulation drives by itself
+        idle(3_000)
+        assertNotNull(container.navigation.state.value!!.progress)
+        container.navigation.stop()
+        idle()
+
+        session.onNewIntent(navigate("geo:50.936596,6.940605"))
+        idle(500)
+        (screens.top as RoutePreviewScreen).onGetTemplate()
+            .let { it as androidx.car.app.navigation.model.RoutePreviewNavigationTemplate }.navigateAction!!.click()
+        idle()
+        assertTrue(container.navigation.state.value!!.simulated)
+        container.navigation.stop()
+    }
+
+    @Test
+    fun `a geo link opens the routes to that spot`() {
+        connect(navigate("geo:0,0?q=50.936596,6.940605(Rudolfplatz)"))
+        assertTrue(screens.top is RoutePreviewScreen)
+        assertEquals(2, screens.stackSize)
+        idle(500)
+        assertEquals(2, renderer.routes.size)
+        val marker = renderer.markers.single().first
+        assertEquals("Rudolfplatz", marker.name)
+        assertEquals(LngLat(6.940605, 50.936596), marker.lngLat)
+    }
+
+    @Test
+    fun `navigate to words takes the best match, also while the app is open`() {
+        connect()
+        screens.push(DestinationsScreen(env))
+        session.onNewIntent(navigate("google.navigation:q=Rudolfplatz+K%C3%B6ln&mode=d"))
+        idle(2_500)
+        assertTrue(screens.top is RoutePreviewScreen)
+        // the list that was open is gone: the map is one step back
+        assertEquals(2, screens.stackSize)
+        assertEquals("Rudolfplatz", renderer.markers.single().first.name)
+    }
+
+    @Test
+    fun `a new destination during a trip is offered on top of it and replaces it on Start`() {
+        connect()
+        startTrip()
+        session.onNewIntent(navigate("geo:50.936596,6.940605"))
+        idle(500)
+        assertTrue(screens.top is RoutePreviewScreen)
+        assertEquals(3, screens.stackSize)
+        // the trip goes on meanwhile and doesn't take the offer off the screen
+        driveTo(container.navigation.state.value!!.route.shape[3])
+        assertTrue(screens.top is RoutePreviewScreen)
+
+        val old = container.navigation.state.value!!.route
+        (screens.top as RoutePreviewScreen).onGetTemplate()
+            .let { it as androidx.car.app.navigation.model.RoutePreviewNavigationTemplate }.navigateAction!!.click()
+        idle()
+        assertTrue(screens.top is NavigationScreen)
+        assertEquals(2, screens.stackSize)
+        assertTrue(container.navigation.state.value!!.route !== old)
+        container.navigation.stop()
+    }
+
+    @Test
+    fun `intents that are no destination change nothing`() {
+        connect()
+        session.onNewIntent(Intent(CarContext.ACTION_NAVIGATE))
+        session.onNewIntent(navigate("https://example.org/"))
+        session.onNewIntent(Intent(Intent.ACTION_VIEW, Uri.parse("geo:50.9,6.9")))
+        idle()
+        assertEquals(1, screens.stackSize)
+    }
+
+    @Test
+    fun `night in the car makes the map dark`() {
+        connect()
+        assertEquals(false, renderer.style?.first)
+        org.robolectric.RuntimeEnvironment.setQualifiers("+night")
+        session.onCarConfigurationChanged(carContext.resources.configuration)
+        assertEquals(true, renderer.style?.first)
+    }
+
+    @Test
+    fun `the service hands out sessions and accepts hosts`() {
+        val service = org.robolectric.Robolectric.setupService(OwmCarAppService::class.java)
+        assertNotNull(service.createHostValidator())
+        assertTrue(service.onCreateSession() is OwmCarSession)
+    }
+}

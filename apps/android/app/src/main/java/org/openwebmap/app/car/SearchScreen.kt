@@ -1,0 +1,103 @@
+package org.openwebmap.app.car
+
+import androidx.car.app.Screen
+import androidx.car.app.constraints.ConstraintManager
+import androidx.car.app.model.Action
+import androidx.car.app.model.ItemList
+import androidx.car.app.model.Row
+import androidx.car.app.model.SearchTemplate
+import androidx.car.app.model.Template
+import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import org.openwebmap.app.R
+import org.openwebmap.app.core.model.Place
+import org.openwebmap.app.core.text.parseCoordinates
+import kotlin.math.min
+
+/** Search results are asked for around the car as if looking at its town. */
+private const val SEARCH_ZOOM = 12.0
+
+/** Search by typing or (the host's keyboard has a microphone) by speaking. */
+class SearchScreen(private val env: CarEnv) : Screen(env.carContext) {
+    private sealed interface State {
+        data object Idle : State
+        data object Loading : State
+        data class Found(val places: List<Place>) : State
+        data object Failed : State
+    }
+
+    private var state: State = State.Idle
+    private var query = ""
+    private var job: Job? = null
+
+    private val callback = object : SearchTemplate.SearchCallback {
+        override fun onSearchTextChanged(searchText: String) = search(searchText, typing = true)
+        override fun onSearchSubmitted(searchText: String) = search(searchText, typing = false)
+    }
+
+    private fun search(text: String, typing: Boolean) {
+        val next = text.take(200)
+        // the host repeats the text now and then: nothing new to look for
+        if (typing && next == query) return
+        query = next
+        job?.cancel()
+        if (query.isBlank()) {
+            show(State.Idle)
+            return
+        }
+        parseCoordinates(query)?.let { at ->
+            show(State.Found(listOf(pinPlace(at))))
+            return
+        }
+        job = lifecycleScope.launch {
+            // typing: one request per pause, not per key
+            if (typing) delay(250)
+            show(State.Loading)
+            val limit = min(8, carContext.contentLimit(ConstraintManager.CONTENT_LIMIT_TYPE_LIST))
+            show(
+                try {
+                    State.Found(env.container.geocoder.searchPlaces(query, env.currentFix()?.lngLat, SEARCH_ZOOM, limit).take(limit))
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    State.Failed
+                },
+            )
+        }
+    }
+
+    private fun show(next: State) {
+        if (next == state) return
+        state = next
+        invalidate()
+    }
+
+    override fun onGetTemplate(): Template {
+        val template = SearchTemplate.Builder(callback)
+            .setHeaderAction(Action.BACK)
+            .setSearchHint(carContext.getString(R.string.searchPlaceholder))
+            .setShowKeyboardByDefault(true)
+        when (val s = state) {
+            State.Idle -> Unit
+            State.Loading -> template.setLoading(true)
+            is State.Found -> {
+                val list = ItemList.Builder().setNoItemsMessage(carContext.getString(R.string.noResults))
+                for (place in s.places) {
+                    val row = Row.Builder()
+                        .setTitle(place.name.forCar().ifEmpty { "?" })
+                        .setOnClickListener { screenManager.push(RoutePreviewScreen(env, RoutePreviewScreen.Target.Known(place))) }
+                    place.address?.forCar()?.takeIf { it.isNotEmpty() }?.let { row.addText(it) }
+                    list.addItem(row.build())
+                }
+                template.setItemList(list.build())
+            }
+            State.Failed -> template.setItemList(
+                ItemList.Builder().setNoItemsMessage(carContext.getString(R.string.searchError)).build(),
+            )
+        }
+        return template.build()
+    }
+}

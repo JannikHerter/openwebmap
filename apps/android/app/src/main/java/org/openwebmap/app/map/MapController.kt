@@ -575,9 +575,18 @@ class MapController(private val context: Context, val map: MapLibreMap) {
         move(CameraPosition.Builder().bearing(0.0).tilt(0.0), 400)
     }
 
-    fun zoomBy(delta: Double) {
+    /** `focus`: the point on the screen that stays where it is (a pinch); the middle otherwise. */
+    fun zoomBy(delta: Double, focus: PointF? = null) {
         intent = null
-        map.animateCamera(CameraUpdateFactory.zoomBy(delta), 250)
+        val update = if (focus == null) CameraUpdateFactory.zoomBy(delta)
+        else CameraUpdateFactory.zoomBy(delta, android.graphics.Point(focus.x.toInt(), focus.y.toInt()))
+        map.animateCamera(update, 250)
+    }
+
+    /** Moves the map by pixels, as a finger dragging it would (the car's screen sends no touches). */
+    fun scrollBy(dx: Float, dy: Float, durationMs: Long = 0) {
+        intent = null
+        map.scrollBy(dx, dy, durationMs)
     }
 
     fun toLngLat(point: PointF): LngLat = map.projection.fromScreenLocation(point).let { LngLat(it.longitude, it.latitude) }

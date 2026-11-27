@@ -1,0 +1,164 @@
+package org.openwebmap.app.car
+
+import android.graphics.Color
+import androidx.car.app.CarContext
+import androidx.car.app.model.CarColor
+import androidx.car.app.model.CarIcon
+import androidx.car.app.model.CarText
+import androidx.car.app.model.DateTimeWithZone
+import androidx.car.app.navigation.model.Destination
+import androidx.car.app.navigation.model.Step
+import androidx.car.app.navigation.model.TravelEstimate
+import androidx.car.app.navigation.model.Trip
+import org.openwebmap.app.R
+import org.openwebmap.app.core.model.Maneuver
+import org.openwebmap.app.core.model.ManeuverSign
+import org.openwebmap.app.core.nav.NavState
+import org.openwebmap.app.core.nav.Progress
+import org.openwebmap.app.core.nav.RouteStatus
+import org.openwebmap.app.core.text.oneLanguage
+import org.openwebmap.app.core.text.tidyInstruction
+import org.openwebmap.app.core.text.withOneLanguage
+import org.openwebmap.app.ui.maneuverIcon
+import java.time.ZonedDateTime
+import kotlin.math.max
+import kotlin.math.roundToLong
+import androidx.car.app.navigation.model.Maneuver as CarManeuver
+
+/*
+ * A trip in the car library's terms: what the navigation screen shows and what the host gets
+ * for the instrument cluster and head-up display.
+ */
+
+/** The car library's maneuver type and, for roundabouts, the number of the exit to take. */
+data class CarManeuverType(val type: Int, val roundaboutExit: Int? = null)
+
+/**
+ * Valhalla's maneuver type (TripLeg.Maneuver.Type, as in `ui/Icons.kt`) as the car library's.
+ * Displays that draw their own arrows (clusters, head-up displays) go by this, not by our icon.
+ * Right-hand traffic: roundabouts are driven counter-clockwise.
+ */
+fun carManeuverType(type: Int, roundaboutExit: Int? = null): CarManeuverType = when (type) {
+    1, 2, 3 -> CarManeuverType(CarManeuver.TYPE_DEPART)
+    4 -> CarManeuverType(CarManeuver.TYPE_DESTINATION)
+    5 -> CarManeuverType(CarManeuver.TYPE_DESTINATION_RIGHT)
+    6 -> CarManeuverType(CarManeuver.TYPE_DESTINATION_LEFT)
+    7 -> CarManeuverType(CarManeuver.TYPE_NAME_CHANGE)
+    9 -> CarManeuverType(CarManeuver.TYPE_TURN_SLIGHT_RIGHT)
+    10 -> CarManeuverType(CarManeuver.TYPE_TURN_NORMAL_RIGHT)
+    11 -> CarManeuverType(CarManeuver.TYPE_TURN_SHARP_RIGHT)
+    12 -> CarManeuverType(CarManeuver.TYPE_U_TURN_RIGHT)
+    13 -> CarManeuverType(CarManeuver.TYPE_U_TURN_LEFT)
+    14 -> CarManeuverType(CarManeuver.TYPE_TURN_SHARP_LEFT)
+    15 -> CarManeuverType(CarManeuver.TYPE_TURN_NORMAL_LEFT)
+    16 -> CarManeuverType(CarManeuver.TYPE_TURN_SLIGHT_LEFT)
+    18 -> CarManeuverType(CarManeuver.TYPE_ON_RAMP_SLIGHT_RIGHT)
+    19 -> CarManeuverType(CarManeuver.TYPE_ON_RAMP_SLIGHT_LEFT)
+    20 -> CarManeuverType(CarManeuver.TYPE_OFF_RAMP_SLIGHT_RIGHT)
+    21 -> CarManeuverType(CarManeuver.TYPE_OFF_RAMP_SLIGHT_LEFT)
+    23 -> CarManeuverType(CarManeuver.TYPE_KEEP_RIGHT)
+    24 -> CarManeuverType(CarManeuver.TYPE_KEEP_LEFT)
+    25 -> CarManeuverType(CarManeuver.TYPE_MERGE_SIDE_UNSPECIFIED)
+    37 -> CarManeuverType(CarManeuver.TYPE_MERGE_RIGHT)
+    38 -> CarManeuverType(CarManeuver.TYPE_MERGE_LEFT)
+    // the library's "enter and exit" must name the exit; Valhalla leaves it out now and then
+    26 -> if (roundaboutExit != null && roundaboutExit >= 1) {
+        CarManeuverType(CarManeuver.TYPE_ROUNDABOUT_ENTER_AND_EXIT_CCW, roundaboutExit)
+    } else {
+        CarManeuverType(CarManeuver.TYPE_ROUNDABOUT_ENTER_CCW)
+    }
+    27 -> CarManeuverType(CarManeuver.TYPE_ROUNDABOUT_EXIT_CCW)
+    28 -> CarManeuverType(CarManeuver.TYPE_FERRY_BOAT)
+    // continue, stay straight, ramp straight, leaving a ferry, and whatever Valhalla adds
+    else -> CarManeuverType(CarManeuver.TYPE_STRAIGHT)
+}
+
+/** White on the dark banner of the navigation screen, and on clusters, which are dark too. */
+private val MANEUVER_TINT = CarColor.createCustom(Color.WHITE, Color.WHITE)
+
+fun maneuverCarIcon(carContext: CarContext, type: Int): CarIcon = carContext.icon(maneuverIcon(type), MANEUVER_TINT)
+
+/** "Exit 16 · A 3 A 4 · Oberhausen / Frankfurt", as under the instruction on the phone. */
+fun signLine(carContext: CarContext, sign: ManeuverSign): String? {
+    val parts = buildList {
+        sign.exitNumber?.let { add(carContext.getString(R.string.exitNumber, it)) }
+        if (sign.branch.isNotEmpty()) add(sign.branch.joinToString(" "))
+        if (sign.toward.isNotEmpty()) add(sign.toward.joinToString(" / "))
+    }
+    return parts.takeIf { it.isNotEmpty() }?.joinToString(" · ")
+}
+
+/** A maneuver as the car shows it: its arrow, our instruction, and the sign or road to follow. */
+fun carStep(carContext: CarContext, maneuver: Maneuver, language: String): Step {
+    val kind = carManeuverType(maneuver.type, maneuver.roundaboutExit)
+    val carManeuver = CarManeuver.Builder(kind.type).setIcon(maneuverCarIcon(carContext, maneuver.type))
+    kind.roundaboutExit?.let { carManeuver.setRoundaboutExitNumber(it) }
+    val cue = tidyInstruction(withOneLanguage(maneuver.instruction, maneuver.streetNames, language), language).forCar(200)
+    val step = if (cue.isEmpty()) Step.Builder() else Step.Builder(cue)
+    step.setManeuver(carManeuver.build())
+    val road = maneuver.sign?.let { signLine(carContext, it) }
+        ?: maneuver.streetNames.firstOrNull()?.let { oneLanguage(it, language) }
+    road?.forCar()?.takeIf { it.isNotEmpty() }?.let { step.setRoad(it) }
+    return step.build()
+}
+
+/** How far and how long to somewhere, with the time of arrival there by the car's clock. */
+fun travelEstimate(meters: Double, seconds: Double, tripText: String? = null, tripIcon: CarIcon? = null): TravelEstimate {
+    val s = max(0.0, seconds).roundToLong()
+    val estimate = TravelEstimate.Builder(carDistance(meters), DateTimeWithZone.create(ZonedDateTime.now().plusSeconds(s)))
+        .setRemainingTimeSeconds(s)
+    tripText?.let { estimate.setTripText(CarText.create(it)) }
+    tripIcon?.let { estimate.setTripIcon(it) }
+    return estimate.build()
+}
+
+/** Seconds to the next maneuver: the share of the stretch before it that is still to drive. */
+fun secondsToNext(state: NavState, progress: Progress): Double {
+    val before = state.route.maneuvers.getOrNull(progress.nextIndex - 1) ?: return 0.0
+    if (before.lengthM <= 0) return 0.0
+    return before.timeS * (progress.distanceToNextM / before.lengthM).coerceIn(0.0, 1.0)
+}
+
+/** The second maneuver is worth showing when the first is close: "turn right, then left". */
+fun showsNextStep(progress: Progress): Boolean {
+    val next = progress.next ?: return false
+    return progress.after != null && !next.isArrival && progress.distanceToNextM < 600
+}
+
+/**
+ * The trip for the host (cluster, head-up display): the maneuver coming up, the one after it,
+ * and the destination with what is left to drive. Without a position, or while a new route is
+ * looked for, it is "loading": the library allows no steps then.
+ */
+fun carTrip(carContext: CarContext, state: NavState, language: String): Trip {
+    val trip = Trip.Builder()
+    val progress = state.progress
+    val settled = progress != null && state.status == RouteStatus.READY
+    val destination = state.destination
+    if (destination != null) {
+        val place = Destination.Builder().setName(destination.name.forCar().ifEmpty { "?" })
+        destination.address?.forCar()?.takeIf { it.isNotEmpty() }?.let { place.setAddress(it) }
+        val estimate = when {
+            state.arrived -> travelEstimate(0.0, 0.0)
+            progress != null -> travelEstimate(progress.remainingM, progress.remainingS)
+            else -> travelEstimate(state.route.lengthM, state.route.timeS)
+        }
+        trip.addDestination(place.build(), estimate)
+    }
+    if (settled && !state.arrived) {
+        val next = progress.next
+        if (next != null) {
+            val toNext = secondsToNext(state, progress)
+            trip.addStep(carStep(carContext, next, language), travelEstimate(progress.distanceToNextM, toNext))
+            val after = progress.after
+            if (after != null && !next.isArrival) {
+                trip.addStep(
+                    carStep(carContext, after, language),
+                    travelEstimate(progress.distanceToNextM + next.lengthM, toNext + next.timeS),
+                )
+            }
+        }
+    }
+    trip.setLoading(!settled && !state.arrived)
+    return trip.build()
+}

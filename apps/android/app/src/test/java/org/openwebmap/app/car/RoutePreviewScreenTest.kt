@@ -1,0 +1,170 @@
+@file:Suppress("DEPRECATION") // the template under test, see RoutePreviewScreen
+
+package org.openwebmap.app.car
+
+import androidx.car.app.OnDoneCallback
+import androidx.car.app.model.DistanceSpan
+import androidx.car.app.model.DurationSpan
+import androidx.car.app.navigation.model.RoutePreviewNavigationTemplate
+import androidx.car.app.testing.ScreenController
+import androidx.lifecycle.Lifecycle
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.openwebmap.app.core.api.HttpResponse
+import org.openwebmap.app.core.geo.LngLat
+import org.openwebmap.app.core.model.Place
+import org.openwebmap.app.car.RecordingRenderer.Camera
+import org.openwebmap.app.car.RoutePreviewScreen.Target
+
+class RoutePreviewScreenTest : CarTest() {
+    private fun RoutePreviewScreen.template() = onGetTemplate() as RoutePreviewNavigationTemplate
+    private fun preview(target: Target = Target.Known(RUDOLFPLATZ), asks: Boolean = true): RoutePreviewScreen {
+        renderer.ready()
+        val screen = show(RoutePreviewScreen(env, target))
+        // loading for as long as the server is asked
+        assertEquals(asks, screen.template().isLoading)
+        idle(500)
+        return screen
+    }
+
+    private fun RoutePreviewScreen.problem(): String {
+        val template = template()
+        assertFalse(template.isLoading)
+        assertTrue(template.itemList!!.items.isEmpty())
+        assertEquals("Try again", template.navigateAction!!.title.toString())
+        return template.itemList!!.noItemsMessage.toString()
+    }
+
+    @Test
+    fun `routes with time, distance and their roads, drawn on the map`() {
+        val screen = preview()
+        val template = screen.template()
+        assertEquals("Rudolfplatz", template.title.toString())
+        assertEquals("Start", template.navigateAction!!.title.toString())
+        assertEquals(4, template.mapActionStrip!!.actions.size)
+        val rows = template.itemList!!.rows
+        assertEquals(2, rows.size)
+        assertEquals(0, template.itemList!!.selectedIndex)
+        val title = rows[0].title!!
+        val spans = title.spans.map { it.carSpan }
+        assertEquals(402L, (spans.first { it is DurationSpan } as DurationSpan).durationSeconds)
+        assertEquals(carDistance(2043.0), (spans.first { it is DistanceSpan } as DistanceSpan).distance)
+        assertTrue(rows[0].texts.first().toString().startsWith("via "))
+
+        assertEquals(2, renderer.routes.size)
+        assertEquals(RUDOLFPLATZ, renderer.markers.single().first)
+        assertTrue(renderer.camera is Camera.Fit)
+    }
+
+    @Test
+    fun `choosing a route highlights it, and Start drives it as the phone would`() {
+        val screen = preview()
+        screen.template().itemList!!.onSelectedDelegate!!.sendSelected(1, object : OnDoneCallback {})
+        idle()
+        assertEquals(1, renderer.selected)
+        assertEquals(1, screen.template().itemList!!.selectedIndex)
+        val chosen = renderer.routes[1]
+
+        screen.template().navigateAction!!.click()
+        idle()
+        val trip = container.navigation.state.value!!
+        assertSame(chosen, trip.route)
+        assertFalse(trip.simulated)
+        assertTrue(trip.waypoints.first().isMyLocation)
+        assertEquals(chosen.shape.first(), trip.waypoints.first().lngLat)
+        assertEquals(RUDOLFPLATZ, trip.waypoints.last())
+        assertEquals(RUDOLFPLATZ, container.places.places.value.recent.first())
+        assertTrue(screens.top is NavigationScreen)
+        assertEquals(2, screens.stackSize)
+    }
+
+    @Test
+    fun `a trip started while the host drives by itself is a simulated one`() {
+        env.autoDrive = true
+        val screen = preview()
+        screen.template().navigateAction!!.click()
+        idle()
+        assertTrue(container.navigation.state.value!!.simulated)
+    }
+
+    @Test
+    fun `leaving the preview takes its routes off the map`() {
+        renderer.ready()
+        val controller = ScreenController(RoutePreviewScreen(env, Target.Known(RUDOLFPLATZ))).moveToState(Lifecycle.State.RESUMED)
+        idle(500)
+        assertEquals(2, renderer.routes.size)
+        controller.moveToState(Lifecycle.State.DESTROYED)
+        idle()
+        assertTrue(renderer.routes.isEmpty())
+        assertTrue(renderer.markers.isEmpty())
+    }
+
+    @Test
+    fun `no route and too far are said as such`() {
+        http.routeAnswer = HttpResponse(400, """{"error_code":442,"error":"No path could be found for input"}""")
+        assertEquals("No route found.", preview().problem())
+        http.routeAnswer = HttpResponse(400, """{"error_code":154,"error":"Path distance exceeds the max distance limit"}""")
+        assertEquals("The destination is too far away for a route.", preview().problem())
+        assertTrue(renderer.routes.isEmpty())
+    }
+
+    @Test
+    fun `no connection can be tried again`() {
+        http.offline = true
+        val screen = preview()
+        assertEquals("Routing is not available right now.", screen.problem())
+        http.offline = false
+        screen.template().navigateAction!!.click()
+        idle()
+        assertTrue(screen.template().isLoading)
+        idle(500)
+        assertEquals(2, screen.template().itemList!!.items.size)
+    }
+
+    @Test
+    fun `a destination outside the region is refused without asking the router`() {
+        val paris = Place(id = "test:paris", name = "Paris", lngLat = LngLat(2.3522, 48.8566))
+        assertEquals(
+            "No route: OpenWebMap covers Germany, the Netherlands, Belgium and Luxembourg.",
+            preview(Target.Known(paris), asks = false).problem(),
+        )
+        assertTrue(http.requests.isEmpty())
+    }
+
+    @Test
+    fun `without a position it says so`() {
+        location.hasPermission = false
+        assertEquals("Your position can't be found right now.", preview(asks = false).problem())
+    }
+
+    @Test
+    fun `words from another app go to their best match`() {
+        val screen = preview(Target.Query("Rudolfplatz Köln"))
+        idle(2_000)
+        val template = screen.template()
+        assertEquals("Rudolfplatz", template.title.toString())
+        assertEquals(2, template.itemList!!.items.size)
+        assertEquals("Rudolfplatz", renderer.markers.single().first.name)
+    }
+
+    @Test
+    fun `words nothing is found for`() {
+        val screen = preview(Target.Query("nowhere at all"))
+        idle(2_000)
+        assertEquals("No results", screen.problem())
+        assertEquals("nowhere at all", screen.template().title.toString())
+    }
+
+    @Test
+    fun `hosts before car API 4 get the preview without map buttons`() {
+        apiLevel(2)
+        val template = preview().template()
+        assertNull(template.mapActionStrip)
+        assertNotNull(template.navigateAction)
+    }
+}
