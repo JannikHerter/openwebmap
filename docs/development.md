@@ -108,8 +108,12 @@ pnpm --filter @openwebmap/geocoder test:rust          # unit tests (cargo test i
 
 The test build lives in a volume per checkout (`owm-geocoder-target-<number from the path>`,
 ~0.4 GB; Cargo decides by file times what to rebuild, so two checkouts must not share one),
-the downloaded crates in `owm-cargo-registry`. After deleting a worktree, remove its volume:
-`docker volume ls -q | grep owm-geocoder-target`.
+the downloaded crates in `owm-cargo-registry`. After deleting a worktree, remove its volume
+(the number is the checksum of the path of its `apps/geocoder`):
+
+```bash
+docker volume rm "owm-geocoder-target-$(printf %s /path/to/worktree/apps/geocoder | cksum | cut -d' ' -f1)"
+```
 
 Changing the ranking: rerun the evaluation and compare with Photon per category (start
 Photon with `docker compose -f infra/docker-compose.yml --profile photon up -d photon`, it
