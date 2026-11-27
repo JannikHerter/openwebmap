@@ -450,8 +450,8 @@ export async function plan(
   const filled = await Promise.all(kept.map((it) => fillLegs(it, startSides, destSides)));
   if (!wheelchair) return { ...res, direct, itineraries: filled };
   const [itineraries, directs] = await Promise.all([
-    withoutSteps(deps.valhalla, filled, signal),
-    withoutSteps(deps.valhalla, direct, signal),
+    withoutSteps(deps.valhalla, filled, signal, { time, arriveBy }),
+    withoutSteps(deps.valhalla, direct, signal, { time, arriveBy }),
   ]);
   return { ...res, direct: directs, itineraries };
 }
@@ -466,7 +466,7 @@ type StepFreeWalk =
 /**
  * The walks to the first and from the last stop (or the whole way) without steps or
  * escalators. Valhalla's wheelchair costing still takes escalators and sometimes steps (the
- * walking trees reach Köln Hbf's platforms by escalator): such a walk is routed again around
+ * walking trees reach Bonn Hbf's platforms by escalator): such a walk is routed again around
  * them, up to three times. The trip then starts that much earlier (first walk) or arrives
  * later (last walk); a walk with no step-free way stays, marked `steps: true` for the app.
  * Each walk is checked once (the same walk is in several trips); one that can't be checked
@@ -476,7 +476,19 @@ export async function withoutSteps(
   valhalla: Pick<Valhalla, "stepsOn" | "routeAvoiding">,
   itineraries: MotisItinerary[],
   signal?: AbortSignal,
+  /**
+   * The trip asked for: a longer step-free walk must not make a trip start before `time`
+   * (or, arriving by `time`, end after it). Then the walk stays as it was, marked.
+   */
+  window?: { time: Date; arriveBy: boolean },
 ): Promise<MotisItinerary[]> {
+  // MOTIS' times are whole minutes
+  const slackMs = 60_000;
+  const fits = (startMs: number, endMs: number) =>
+    !window ||
+    (window.arriveBy
+      ? endMs <= window.time.getTime() + slackMs
+      : startMs >= window.time.getTime() - slackMs);
   const checks = new Map<string, Promise<StepFreeWalk>>();
   const check = (leg: MotisLeg): Promise<StepFreeWalk> => {
     const key = `${leg.from.lat},${leg.from.lon}|${leg.to.lat},${leg.to.lon}|${leg.legGeometry.points}`;
@@ -528,11 +540,20 @@ export async function withoutSteps(
           continue;
         }
         if (!r.replacement) continue;
-        // the first walk ends when the ride starts, any other walk starts when it ends
-        const keepEnd = i === firstIndex && legs.length > 1;
+        // the first walk ends when the ride starts, any other walk starts when it ends; a
+        // walk the whole way keeps the end when arriving by a time
+        const keepEnd = i === firstIndex && (legs.length > 1 || window?.arriveBy === true);
         const startMs = keepEnd
           ? Date.parse(leg.endTime) - r.replacement.timeS * 1000
           : Date.parse(leg.startTime);
+        const endMs = startMs + r.replacement.timeS * 1000;
+        const tripStart = i === firstIndex ? startMs : Date.parse(legs[0]?.startTime ?? "");
+        const tripEnd = i === lastIndex ? endMs : Date.parse(legs[lastIndex]?.endTime ?? "");
+        if (!fits(tripStart, tripEnd)) {
+          // the step-free way is too long for this trip
+          legs[i] = { ...leg, steps: true };
+          continue;
+        }
         legs[i] = streetLeg(
           "WALK",
           leg.from,

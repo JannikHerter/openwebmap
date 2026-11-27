@@ -21,6 +21,8 @@ const MAX_STATION_KM = 40;
 const TTL_MS = 60 * 60_000;
 /** A station whose file is missing or didn't load isn't asked again for this long. */
 const FAILED_TTL_MS = 15 * 60_000;
+/** The answer for a station that failed recently (not logged again). */
+const RECENT_FAILURE = new Error("MOSMIX station failed recently");
 const MAX_CACHED = 400;
 const MAX_KML_BYTES = 8 * 1024 * 1024;
 
@@ -210,7 +212,7 @@ export class ForecastService {
     if (hit && Date.now() - hit.at < TTL_MS) return Promise.resolve(hit.forecast);
     const failedAt = this.failed.get(id);
     if (failedAt !== undefined && Date.now() - failedAt < FAILED_TTL_MS)
-      return Promise.reject(new Error(`MOSMIX ${id}: failed recently`));
+      return Promise.reject(RECENT_FAILURE);
     let v = this.inflight.get(id);
     if (!v) {
       v = (async () => {
@@ -254,7 +256,9 @@ export class ForecastService {
   async at(lon: number, lat: number, now = Date.now()): Promise<ForecastResponse | undefined> {
     for (const s of nearestStations(lon, lat)) {
       const forecast = await this.station(s.id).catch((err: unknown) => {
-        console.warn(`${new Date().toISOString()} ${(err as Error).message}`);
+        // logged once when it failed, not on every request in the 15 min after
+        if (err !== RECENT_FAILURE)
+          console.warn(`${new Date().toISOString()} ${(err as Error).message}`);
         return undefined;
       });
       if (!forecast) continue;

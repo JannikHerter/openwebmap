@@ -105,10 +105,16 @@ export function worthSwitching(opts: {
   candidateTimeS: number;
   candidateShape: LngLat[];
   chosenGapS: number;
+  /**
+   * A closure ahead on the current route: its live time can't say so (the timing goes round
+   * the closed road), so any other way is better. Infinity is returned then.
+   */
+  closedAhead?: boolean;
 }): number | undefined {
+  // the same roads, only with other times: nothing to switch to
+  const other = () => overlapShare(opts.candidateShape, opts.remainingShape) < 0.9;
+  if (opts.closedAhead) return other() ? Number.POSITIVE_INFINITY : undefined;
   const saving = opts.remainingS - opts.candidateTimeS;
   if (saving < minSavingS(opts.remainingS) + opts.chosenGapS) return undefined;
-  // the same roads, only with other times: nothing to switch to
-  if (overlapShare(opts.candidateShape, opts.remainingShape) >= 0.9) return undefined;
-  return saving;
+  return other() ? saving : undefined;
 }

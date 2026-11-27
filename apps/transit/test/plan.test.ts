@@ -182,6 +182,13 @@ describe("plan", () => {
     expect(round?.startTime).toBe("2026-12-02T07:26:00Z");
     expect(round?.duration).toBe(2040);
     expect(flat?.legs[0]?.legGeometry.points).toBe("flat");
+    // asked to leave at 07:30: starting at 07:26 misses it, the walk stays and is marked
+    const [late] = await withoutSteps(valhalla, [it("escalator")], undefined, {
+      time: new Date("2026-12-02T07:30:00Z"),
+      arriveBy: false,
+    });
+    expect(late?.legs[0]?.steps).toBe(true);
+    expect(late?.startTime).toBe("2026-12-02T07:33:00Z");
     const [stuck] = await withoutSteps(
       { ...valhalla, routeAvoiding: async () => ({ timeS: 900, distM: 1000, shape: "stairs" }) },
       [it("stairs")],

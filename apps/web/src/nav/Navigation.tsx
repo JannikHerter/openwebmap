@@ -64,14 +64,23 @@ interface Fix {
 }
 
 /** `voice`: see `useVoice`; `null` (only online voices) means silence. */
-function speak(text: string | undefined, muted: boolean, voice?: SpeechSynthesisVoice | null) {
+function speak(
+  text: string | undefined,
+  muted: boolean,
+  voice?: SpeechSynthesisVoice | null,
+  /** false: after what is being said (a notice must not cut a turn instruction short) */
+  interrupt = true,
+) {
   if (!text || muted || voice === null || typeof speechSynthesis === "undefined") return;
   const utterance = new SpeechSynthesisUtterance(text);
   utterance.lang = locale;
   if (voice) utterance.voice = voice;
-  speechSynthesis.cancel();
+  if (interrupt) speechSynthesis.cancel();
   speechSynthesis.speak(utterance);
 }
+
+/** Something is being said right now (or the browser can't tell). */
+const speaking = () => typeof speechSynthesis !== "undefined" && speechSynthesis.speaking;
 
 /** Within this of a turn, a named POI of a landmark kind is worth mentioning. */
 const LANDMARK_M = 40;
@@ -494,14 +503,17 @@ export function Navigation() {
     [route, progress, incidents.onRoute],
   );
   const ahead = allAhead[0];
+  const allAheadRef = useRef(allAhead);
+  allAheadRef.current = allAhead;
   useEffect(() => {
     if (!progress) return;
     const next = allAhead.find(
       (a) => !announced.current.has(a.event.id) && a.aheadM >= 100 && a.aheadM <= ANNOUNCE_M,
     );
     if (!next) return;
-    // not over a turn instruction: wait until the next turn is not about to be announced
-    if (progress.distanceToNext < 400) return;
+    // not over a turn instruction: wait until the next turn is not about to be announced, and
+    // until nothing else is being said (a later fix tries again)
+    if (progress.distanceToNext < 400 || (speaking() && !muted)) return;
     announced.current.add(next.event.id);
     speak(
       t("trafficAhead", { what: eventTitle(next.event), distance: formatDistance(next.aheadM) }),
@@ -556,13 +568,20 @@ export function Navigation() {
               candidateTimeS: candidate.timeS,
               candidateShape: candidate.shape,
               chosenGapS,
+              closedAhead: allAheadRef.current.some((a) => a.event.blocking),
             });
             if (saving === undefined) return;
             // the way just looked up, as it is: asking again could bring another one
             dispatch({ type: "takeRoute", waypoints: rest, route: candidate });
-            const min = Math.round(saving / 60);
             setFaster({ savingS: saving, until: Date.now() + FASTER_NOTICE_MS });
-            speak(t("fasterRouteSpoken", { min }), mutedRef.current, voiceRef.current);
+            speak(
+              Number.isFinite(saving)
+                ? t("fasterRouteSpoken", { min: Math.round(saving / 60) })
+                : t("closedAheadSpoken"),
+              mutedRef.current,
+              voiceRef.current,
+              false,
+            );
           })
           .catch(() => {}); // no answer: keep the route, try again next time
       },
@@ -713,7 +732,9 @@ export function Navigation() {
         {faster && !arrived ? (
           <div className="nav-status nav-faster" role="status">
             <Icon name="directions" size={18} />{" "}
-            {t("fasterRoute", { min: Math.round(faster.savingS / 60) })}
+            {Number.isFinite(faster.savingS)
+              ? t("fasterRoute", { min: Math.round(faster.savingS / 60) })
+              : t("closedAhead")}
           </div>
         ) : null}
         {ahead && !arrived ? (

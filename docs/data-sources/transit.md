@@ -295,7 +295,7 @@ parameters and answer format, so the app didn't change.
 - **Wheelchair:** with `pedestrianProfile=WHEELCHAIR` (the app's "Wheelchair: step-free
   walks") the walks to the first and from the last stop use Valhalla's pedestrian costing with
   `type: "wheelchair"`, with their own cached trees, and no shared vehicles. That costing
-  still takes escalators and sometimes steps (the trees reach Köln Hbf's platforms by
+  still takes escalators and sometimes steps (the trees reach Bonn Hbf's platforms by
   escalator), so every walk of the answer is matched once more (`trace_attributes`
   `edge.use`): one with `steps` or `escalator` is routed again around them
   (`exclude_locations`, up to three rounds) and the trip starts earlier or arrives later by

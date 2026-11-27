@@ -59,6 +59,13 @@ describe("worthSwitching", () => {
     ).toBeUndefined();
     // the same road with lighter traffic: nothing to switch to
     expect(worthSwitching({ ...base, candidateTimeS: 3000, candidateShape: road })).toBeUndefined();
+    // a closure ahead: another way, whatever the times say
+    expect(
+      worthSwitching({ ...base, candidateTimeS: 4000, candidateShape: detour, closedAhead: true }),
+    ).toBe(Number.POSITIVE_INFINITY);
+    expect(
+      worthSwitching({ ...base, candidateTimeS: 3000, candidateShape: road, closedAhead: true }),
+    ).toBeUndefined();
     // an alternative the driver chose that was 8 min slower: 10 min isn't enough
     expect(
       worthSwitching({ ...base, candidateTimeS: 3000, candidateShape: detour, chosenGapS: 480 }),
