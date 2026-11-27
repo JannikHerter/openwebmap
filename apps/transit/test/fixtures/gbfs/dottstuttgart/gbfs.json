@@ -1,0 +1,37 @@
+{
+  "last_updated": "2026-11-26T10:24:01Z",
+  "ttl": 3600,
+  "version": "3.0",
+  "data": {
+    "feeds": [
+      {
+        "name": "vehicle_status",
+        "url": "https://api.mobidata-bw.de/sharing/gbfs/v3/dott_stuttgart/vehicle_status"
+      },
+      {
+        "name": "geofencing_zones",
+        "url": "https://api.mobidata-bw.de/sharing/gbfs/v3/dott_stuttgart/geofencing_zones"
+      },
+      {
+        "name": "system_information",
+        "url": "https://api.mobidata-bw.de/sharing/gbfs/v3/dott_stuttgart/system_information"
+      },
+      {
+        "name": "system_pricing_plans",
+        "url": "https://api.mobidata-bw.de/sharing/gbfs/v3/dott_stuttgart/system_pricing_plans"
+      },
+      {
+        "name": "vehicle_types",
+        "url": "https://api.mobidata-bw.de/sharing/gbfs/v3/dott_stuttgart/vehicle_types"
+      },
+      {
+        "name": "station_information",
+        "url": "https://api.mobidata-bw.de/sharing/gbfs/v3/dott_stuttgart/station_information"
+      },
+      {
+        "name": "station_status",
+        "url": "https://api.mobidata-bw.de/sharing/gbfs/v3/dott_stuttgart/station_status"
+      }
+    ]
+  }
+}

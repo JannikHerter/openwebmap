@@ -26,9 +26,13 @@ apps/places              Places service (Node + Hono): photos (Commons, Panorama
 apps/geocoder            Search (/api/search): our geocoder in Rust on tantivy with Photon's HTTP
                          API (ADR 0011), built from the Photon dumps; eval/ compares it with
                          Photon per category (TypeScript).
+apps/transit             Public transport plans (/api/transit/v6/plan, Node + Hono): walks and
+                         shared bikes/scooters/cars (GBFS) to and from the stops via Valhalla,
+                         handed to MOTIS as offsets; MOTIS has no street graph (ADR 0012).
 packages/shared          Types shared by the apps (traffic + places API contracts).
 packages/valhalla-traffic  Reader/writer for Valhalla's live traffic archive + GraphId utils.
-infra/                   docker-compose (Valhalla, geocoder, Caddy gateway, traffic, …), Dockerfiles.
+infra/                   docker-compose (Valhalla, geocoder, MOTIS, transit, Caddy gateway, traffic,
+                         …), memory limits per box size (compose.8gb/12gb/16gb.yml), Dockerfiles.
 scripts/data/            Downloading and preparing map data (OSM, Photon dumps → geocoder index,
                          PMTiles, terrain, fonts).
 docs/                    Architecture, data sources, hosting, decisions (ADRs), research.
@@ -48,6 +52,7 @@ pnpm test               # Vitest (all workspaces)
 pnpm dev:web            # web app on http://localhost:5173 (needs the gateway on :8080)
 pnpm dev:traffic        # traffic service on :8090 with file watching
 pnpm dev:places         # places service on :8091 with file watching
+pnpm dev:transit        # transit service on :8096 (needs Valhalla :8002 and MOTIS :8095)
 pnpm infra:up           # Valhalla + geocoder + gateway in Docker
 pnpm --filter @openwebmap/web test:e2e     # Playwright e2e (needs the running stack)
 pnpm --filter @openwebmap/web screenshot <url> <out.png> [--mobile] [--dark]
@@ -87,6 +92,9 @@ First-time data setup is described in `docs/development.md`.
   Vitest doesn't).
 - Web app changes: run the e2e tests (desktop + mobile). In dev builds the map instance is
   available as `window.__owmMap` for debugging.
+- Transit service: compare plans with the old setup on the same data before changing how
+  walks or rides are computed (`docs/data-sources/transit.md#streets`): per-stop walking
+  times and earliest arrivals must stay at least as good.
 - Traffic service: run it against a local Valhalla (`pnpm infra:up`, then `pnpm dev:traffic`)
   and look at `GET http://localhost:8090/v1/sources` (per-source status, match counts, live
   traffic write stats).

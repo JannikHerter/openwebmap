@@ -1,0 +1,31 @@
+{
+  "version": "3.2-RC",
+  "ttl": 0,
+  "last_updated": "2026-11-27T07:51:37.068+00:00",
+  "data": {
+    "system_id": "esel.ac",
+    "name": [
+      { "text": "esel.ac Bikesharing", "language": "de" },
+      { "text": "esel.ac Bikesharing", "language": "en" }
+    ],
+    "operator": [
+      { "text": "esel.ac Bikesharing e. V.", "language": "de" },
+      { "text": "esel.ac Bikesharing e. V.", "language": "en" }
+    ],
+    "email": "hello@esel.ac",
+    "feed_contact_email": "hello@esel.ac",
+    "languages": ["de", "en"],
+    "license_id": "CC-BY-4.0",
+    "attribution_organization_name": [
+      { "text": "esel.ac Bikesharing e. V.", "language": "de" },
+      { "text": "esel.ac Bikesharing e. V.", "language": "en" }
+    ],
+    "opening_hours": "24/7",
+    "short_name": [
+      { "text": "esel.ac", "language": "de" },
+      { "text": "esel.ac", "language": "en" }
+    ],
+    "url": "https://esel.ac",
+    "timezone": "Europe/Berlin"
+  }
+}

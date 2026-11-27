@@ -13,16 +13,19 @@ re-architecting.
 | Valhalla | C++ service | ~3 GB RAM: 0.5–1 GB process + page cache for the mmap'd tiles; ~10 GB disk | more replicas |
 | Traffic service | Node process | ~0.5 GB RAM (heap cap 512 MB) | one per graph (see below) |
 | Places service | Node process (media, imagery, radar, EV, air, live relay) | ~0.2–0.3 GB RAM (heap cap 384 MB), up to 4 GB imagery cache + image cache on disk | one (in-memory live shares) |
-| Public transport | MOTIS 2 | see `research/2026-11-cost-reduction.md` | more replicas |
+| Public transport | MOTIS 2 (timetables, no street graph) | 1.5 GB limit for full speed with realtime; 2.1 GB disk | more replicas |
+| Transit service | Node process (walks and shared vehicles for MOTIS' plans, via Valhalla; ADR 0012) | ~0.1 GB, 0.4 GB peak (heap cap 384 MB) | more replicas |
 | Terrain | one static file (~1.5 GB PMTiles) | storage only | CDN |
 | Gateway | Caddy | tiny | — |
 
 Sizing for DE + NL + BE + LU (measurements in `research/2026-11-cost-reduction.md`): the
-serving stack fits a **16 GB RAM** box with **~120 GB disk or more** as long as the monthly
-rebuilds run **on another machine** (they peak at ~18 GB RAM and need ~30 GB of inputs).
-The live data is ~40–55 GB; during a fetch the new versions sit next to the live ones, so
-expect a peak of **~80–90 GB** (see [Updating data](#updating-data)). The 64 GB of the
-earlier plan were rebuild headroom, not serving.
+serving stack fits a **12 GB RAM** box (as fast as or faster than the 16 GB setup of
+2026-11-26 in every measured category; a 16 GB box gives Valhalla room for all its data)
+with **~100 GB disk or more**, as long as the monthly rebuilds run **on another machine**
+(they peak at ~18 GB RAM and need ~30 GB of inputs). The live data is ~35–50 GB; during a
+fetch the new versions sit next to the live ones, so expect a peak of **~70–80 GB** (see
+[Updating data](#updating-data)). The 64 GB of the earlier plan were rebuild headroom, not
+serving. 8 GB works with slower routing ([Smaller boxes](#smaller-boxes)).
 
 - **Valhalla** needs ~3 GB: its process (0.5–1 GB) plus the page cache for the parts of
   `valhalla_tiles.tar` that requests touch. With less, routes get slower (2 GB: p50 22 ms
@@ -35,7 +38,12 @@ earlier plan were rebuild headroom, not serving.
   Valhalla that made it ~26 % faster; with RAM to spare it costs ~5 % throughput under
   parallel load (`VALHALLA_CLEAR_RESERVED_MEMORY=0` turns it off).
   `mjolnir.max_cache_size` doesn't matter (the tiles are read from the mmap'd tar).
-- **Search and public transport:** see the research note; they are the larger part.
+- **Search:** ~0.1 GB process, its limit is index cache (`architecture.md`).
+- **Public transport:** MOTIS ~0.4 GB heap with realtime plus the timetable in the page
+  cache: full speed from a 1.5 GB limit, slower at 1 GB. The transit service ~0.1 GB, up to
+  ~0.4 GB while it computes plans with shared vehicles (three at a time). It asks Valhalla
+  for one tree per side for walks and up to ~35 for a plan with sharing, so Valhalla's CPU
+  and cache are shared with it ([data-sources/transit.md#streets](data-sources/transit.md#streets)).
 - **traffic, places, gateway:** ~1 GB together. Traffic uses ~0.5 GB (peak ~0.65 GB during the
   NDW polls; ~145 MB live JS heap plus ~70 MB of packed match results outside it), places
   ~0.2–0.3 GB (peak ~0.5 GB while re-reading the German charging register).
@@ -60,9 +68,9 @@ Prices and the reasoning behind this are in `research/2026-11-hosting-costs.md` 
  users ────────► │ DNS, TLS, DDoS protection, rate limiting  │ ── or straight to the box
                  └────────────────────┬──────────────────────┘
                                       ▼
-            one VPS, serving only (16 GB RAM, ≥ 120 GB disk, e.g. netcup VPS Lite 3)
+            one VPS, serving only (12–16 GB RAM, ≥ 100 GB disk, e.g. netcup VPS Lite 3)
             docker compose: gateway (web app, /tiles, /map-assets, /api/*), valhalla, search,
-                            motis, traffic, places
+                            motis, transit, traffic, places
                                       ▲ pulls the results (~40 GB), atomic swaps
             once a month, for ~2 h: a temporary build server (32 GB, billed hourly)
             scripts/data/remote-build.sh: OSM/tiles downloads, search index, routing graph,
@@ -89,13 +97,16 @@ Prices and the reasoning behind this are in `research/2026-11-hosting-costs.md` 
   a Hetzner hourly server for it (CPX62, 32 GB, ~€0.18/h: **< €1 per month**).
 - **Estimated cost** for the four countries: **≈ €14 / month excl. VAT** for a 16 GB VPS
   (netcup VPS Lite 3: 8 vCPU, 16 GB, 320 GB) + < €1 for builds + ~€10–15 / year for a domain.
+  A 12 GB VPS is enough ([Smaller boxes](#smaller-boxes)); offers with 12 GB start around
+  €6–8 / month _(e.g. Contabo Cloud VPS 6, verify; check disk ≥ 100 GB and the CPU count)_.
   The alternative without a build server is a 64 GB dedicated box that rebuilds while it
   serves: Hetzner EX44 or AX41, **≈ €59 / month** (no setup fee, no minimum term).
 - **Whole planet** later: Valhalla ≈ 100 GB disk; the geocoder ~36 GB index with little RAM
   (a few hundred MB of process, the rest page cache; extrapolated in
   `architecture.md#geocoding-appsgeocoder`) instead of Photon's 95 GB and 64–128 GB RAM.
-  RAM is then set by Valhalla's and MOTIS' page caches, not by search: a 64 GB dedicated
-  server (≈ €59 / month) is the likely size _(estimate, not measured)_. Builds stay off the
+  RAM is then set by Valhalla's page cache and MOTIS' timetable, not by search and no longer
+  by a second street graph in MOTIS (osr would have been ~60–80 GB for the planet): a
+  64 GB dedicated server (≈ €59 / month) is the likely size _(estimate, not measured)_. Builds stay off the
   box with `remote-build.sh`; a planet build needs a bigger hourly server for longer
   (64–128 GB RAM for Valhalla, ~140 GB temporary disk for the geocoder, several hours
   _(estimate)_), still a few euros a month.
@@ -112,21 +123,50 @@ docker compose -f infra/docker-compose.yml -f infra/compose.16gb.yml \
 
 | Service | Limit | Variable |
 |---|---|---|
-| MOTIS | 7 GB | `MOTIS_MEMORY` |
-| Valhalla | 5.25 GB | `VALHALLA_MEMORY` |
+| Valhalla | 9.5 GB | `VALHALLA_MEMORY` |
+| MOTIS | 2 GB | `MOTIS_MEMORY` |
 | geocoder | 1280 MB | `GEOCODER_MEMORY` |
 | traffic | 768 MB | `TRAFFIC_MEMORY` |
 | places | 640 MB | `PLACES_MEMORY` |
+| transit | 512 MB | `TRANSIT_MEMORY` |
 | gateway | 128 MB | `GATEWAY_MEMORY` |
 
-Together 15 GB, ~1 GB for the OS. Why hard limits: a container's limit also covers the page
-cache of the files it reads, so Valhalla's tiles, MOTIS' timetable and street graph and the
-geocoder's index each keep their share of the cache. Without limits these caches evict each
+Together 14.75 GB, ~1.25 GB for the OS. Why hard limits: a container's limit also covers the
+page cache of the files it reads, so Valhalla's tiles, MOTIS' timetable and the geocoder's
+index each keep their share of the cache. Without limits these caches evict each
 other under load. Soft limits (`mem_reservation`, cgroup `memory.low`) would be the gentler
 tool, but they have no effect here: Docker's containers live under `system.slice`, which has
 no `memory.low` of its own, and a child's protection can't exceed its parent's. The data
 scripts restart services with `docker compose start`/`restart`, which keep the limits (an
-`up` without the override file would drop them).
+`up` without the override file would drop them). With MOTIS' own street graph
+(`TRANSIT_STREET_GRAPH=1`, see `data-sources/transit.md#import`) MOTIS needs 7 GB: then
+`MOTIS_MEMORY=7g VALHALLA_MEMORY=5.25g` (the limits before the transit service).
+
+### Smaller boxes
+
+`infra/compose.12gb.yml` and `infra/compose.8gb.yml`, started the same way. Whole-stack
+benchmark (routing, search and transit load at the same time, page caches cleared before,
+`research/2026-11-cost-reduction.md`), p50 / p95:
+
+| | before (2026-11-26, no limits) | 16 GB | 12 GB | 8 GB |
+|---|---|---|---|---|
+| Valhalla limit | – | 9.5 GB | 6 GB | 3.5 GB |
+| Routing, all requests | 13 / 164 ms | 10 / 143 ms | 10 / 142 ms | 16 / 202 ms |
+| Routing, car long-distance | 385 / 965 ms | 358 / 910 ms | 352 / 916 ms | 495 / 1,310 ms |
+| Elevation (`/height`) | 3 / 6 ms | 2 / 4 ms | 2 / 4 ms | 30 / 41 ms |
+| Search, typing round | 43 / 92 ms | 9 / 30 ms | 9 / 31 ms | 9 / 33 ms |
+| Transit plan | 220 / 673 ms | 198 / 471 ms | 209 / 463 ms | 200 / 465 ms |
+| Departures | 6.3 / 11.2 ms | 5.0 / 8.9 ms | 5.8 / 9.6 ms | 5.5 / 8.9 ms |
+
+- **16 GB** and **12 GB** measure the same: Valhalla used ~5.3 GB of its limit in both,
+  the rest of the 16 GB is headroom (more countries, more traffic).
+- **12 GB** (Valhalla 6 GB, MOTIS 1.5 GB, geocoder 1.25 GB, transit 512 MB, traffic 768 MB,
+  places 640 MB, gateway 128 MB; 10.75 GB): as fast or faster everywhere.
+- **8 GB** (Valhalla 3.5 GB, MOTIS 1.5 GB, geocoder 1 GB, transit 448 MB, traffic 704 MB,
+  places 448 MB, gateway 64 MB; 7.6 GB): works, search and transit as on 12 GB, but routing
+  is ~25 % slower at p95 and elevation profiles ~10×, because Valhalla's tiles (6.9 GB) and
+  elevation data (2.3 GB) don't stay cached in 3.5 GB. Not "at least as good"; an option if
+  the money matters more.
 
 ## Protecting the free service
 
@@ -144,8 +184,13 @@ scripts restart services with `docker compose start`/`restart`, which keep the l
   `*`), so other websites can't call our APIs from their visitors' browsers.
 - The gateway only exposes the Valhalla endpoints the app needs (`infra/caddy/Caddyfile`).
 - The services' own ports are bound to `127.0.0.1` in compose: Valhalla 8002, geocoder 2322,
-  Photon (fallback) 2323, traffic 8090, places 8091, MOTIS 8095. Only the gateway is meant to
-  be reachable from outside.
+  Photon (fallback) 2323, traffic 8090, places 8091, MOTIS 8095, transit 8096. Only the
+  gateway is meant to be reachable from outside.
+- Public transport plans go only through the transit service (GET; it computes the offsets
+  itself), so nobody can hand MOTIS offsets or ask it for street routing. A plan with shared
+  vehicles costs Valhalla a few seconds of CPU: the transit service runs at most three at a
+  time and 16 plans overall (64 more wait, then 503); a rate limit on `/api/transit` still
+  helps.
 
 ## Updating data
 
@@ -198,11 +243,11 @@ prints everything it would do):
 
 The build host needs Docker with compose, rsync (with `rrsync`, part of rsync ≥ 3.2.4),
 python3 and Node ≥ 24, ~32 GB RAM and ~150 GB disk for the four countries; it must be
-reachable from the serve host over ssh. **Disk on the serve host:** live data ~40–55 GB
-(Valhalla ~10, geocoder ~5.5, MOTIS ~8.4, tiles ~12, places caches up to ~4, feeds ~1; the
-Photon fallback adds ~15 if kept); a fetch stages ~35 GB next to it (routing graph ~7.5,
-geocoder ~5.5, MOTIS ~8.4, tiles ~12 while `--delay-updates` holds both versions) and the
-previous graph stays until the new one is verified: **~80–90 GB peak**.
+reachable from the serve host over ssh. **Disk on the serve host:** live data ~35–50 GB
+(Valhalla ~10, geocoder ~5.5, MOTIS ~2.1, tiles ~12, places caches up to ~4, feeds ~1; the
+Photon fallback adds ~15 if kept); a fetch stages ~27 GB next to it (routing graph ~7.5,
+geocoder ~5.5, MOTIS ~2.1, tiles ~12 while `--delay-updates` holds both versions) and the
+previous graph stays until the new one is verified: **~70–80 GB peak**.
 
 **A new serve host** also needs the map fonts and sprites once:
 `scripts/data/download.sh assets` (a git clone into `data/assets`, served under

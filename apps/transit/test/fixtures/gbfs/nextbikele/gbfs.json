@@ -1,0 +1,87 @@
+{
+  "last_updated": 1795765885,
+  "ttl": 60,
+  "data": {
+    "de": {
+      "feeds": [
+        {
+          "name": "system_information",
+          "url": "https://gbfs.nextbike.net/maps/gbfs/v2/nextbike_le/de/system_information.json"
+        },
+        {
+          "name": "vehicle_types",
+          "url": "https://gbfs.nextbike.net/maps/gbfs/v2/nextbike_le/de/vehicle_types.json"
+        },
+        {
+          "name": "station_information",
+          "url": "https://gbfs.nextbike.net/maps/gbfs/v2/nextbike_le/de/station_information.json"
+        },
+        {
+          "name": "station_status",
+          "url": "https://gbfs.nextbike.net/maps/gbfs/v2/nextbike_le/de/station_status.json"
+        },
+        {
+          "name": "free_bike_status",
+          "url": "https://gbfs.nextbike.net/maps/gbfs/v2/nextbike_le/de/free_bike_status.json"
+        },
+        {
+          "name": "system_hours",
+          "url": "https://gbfs.nextbike.net/maps/gbfs/v2/nextbike_le/de/system_hours.json"
+        },
+        {
+          "name": "system_regions",
+          "url": "https://gbfs.nextbike.net/maps/gbfs/v2/nextbike_le/de/system_regions.json"
+        },
+        {
+          "name": "system_pricing_plans",
+          "url": "https://gbfs.nextbike.net/maps/gbfs/v2/nextbike_le/de/system_pricing_plans.json"
+        },
+        {
+          "name": "geofencing_zones",
+          "url": "https://gbfs.nextbike.net/maps/gbfs/v2/nextbike_le/de/geofencing_zones.json"
+        }
+      ]
+    },
+    "en": {
+      "feeds": [
+        {
+          "name": "system_information",
+          "url": "https://gbfs.nextbike.net/maps/gbfs/v2/nextbike_le/en/system_information.json"
+        },
+        {
+          "name": "vehicle_types",
+          "url": "https://gbfs.nextbike.net/maps/gbfs/v2/nextbike_le/en/vehicle_types.json"
+        },
+        {
+          "name": "station_information",
+          "url": "https://gbfs.nextbike.net/maps/gbfs/v2/nextbike_le/en/station_information.json"
+        },
+        {
+          "name": "station_status",
+          "url": "https://gbfs.nextbike.net/maps/gbfs/v2/nextbike_le/en/station_status.json"
+        },
+        {
+          "name": "free_bike_status",
+          "url": "https://gbfs.nextbike.net/maps/gbfs/v2/nextbike_le/en/free_bike_status.json"
+        },
+        {
+          "name": "system_hours",
+          "url": "https://gbfs.nextbike.net/maps/gbfs/v2/nextbike_le/en/system_hours.json"
+        },
+        {
+          "name": "system_regions",
+          "url": "https://gbfs.nextbike.net/maps/gbfs/v2/nextbike_le/en/system_regions.json"
+        },
+        {
+          "name": "system_pricing_plans",
+          "url": "https://gbfs.nextbike.net/maps/gbfs/v2/nextbike_le/en/system_pricing_plans.json"
+        },
+        {
+          "name": "geofencing_zones",
+          "url": "https://gbfs.nextbike.net/maps/gbfs/v2/nextbike_le/en/geofencing_zones.json"
+        }
+      ]
+    }
+  },
+  "version": "2.3"
+}

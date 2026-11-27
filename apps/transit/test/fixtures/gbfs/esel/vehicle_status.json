@@ -1,0 +1,49 @@
+{
+  "version": "3.2-RC",
+  "ttl": 0,
+  "last_updated": "2026-11-27T07:51:37.247+00:00",
+  "data": {
+    "vehicles": [
+      {
+        "vehicle_id": "3379e8cd-7d92-4dba-8846-81b11f89c5fa",
+        "vehicle_type_id": "bike",
+        "lat": 50.778477195086495,
+        "lon": 6.048504166519852,
+        "is_reserved": false,
+        "is_disabled": false
+      },
+      {
+        "vehicle_id": "b9ab0c08-a881-4bb3-8d22-aaa83f3f108c",
+        "vehicle_type_id": "bike",
+        "lat": 50.76886611023276,
+        "lon": 6.115251183771259,
+        "is_reserved": false,
+        "is_disabled": false
+      },
+      {
+        "vehicle_id": "02c2989d-52f7-43d9-b235-82b2ee0fcf84",
+        "vehicle_type_id": "bike",
+        "lat": 50.78023671370137,
+        "lon": 6.0717068247339645,
+        "is_reserved": false,
+        "is_disabled": false
+      },
+      {
+        "vehicle_id": "5e360921-a604-40c6-b48b-ce0fc7e005a3",
+        "vehicle_type_id": "bike",
+        "lat": 50.772002189399686,
+        "lon": 6.109964130153765,
+        "is_reserved": false,
+        "is_disabled": false
+      },
+      {
+        "vehicle_id": "41cf938c-b5a3-4955-a5ce-a7d165797032",
+        "vehicle_type_id": "bike",
+        "lat": 50.77168602465991,
+        "lon": 6.089256453410157,
+        "is_reserved": false,
+        "is_disabled": false
+      }
+    ]
+  }
+}

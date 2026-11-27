@@ -1,0 +1,17 @@
+{
+  "last_updated": "2026-11-27T07:14:48Z",
+  "ttl": 3600,
+  "version": "3.0",
+  "data": {
+    "vehicle_types": [
+      {
+        "vehicle_type_id": "DOJ:VehicleType:dott_scooter",
+        "form_factor": "scooter_standing",
+        "propulsion_type": "electric",
+        "max_range_meters": 30000,
+        "return_constraint": "hybrid",
+        "pricing_plan_ids": ["DOJ:PricingPlan:68f10397-538d-4785-954d-028a6dca5df4"]
+      }
+    ]
+  }
+}

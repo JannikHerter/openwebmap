@@ -1,0 +1,61 @@
+import type { LatLon } from "./geo.ts";
+import type { Motis, MotisStop, PlanOffset } from "./motis.ts";
+import type { ExpansionTree, Reach } from "./tree.ts";
+import type { Valhalla } from "./valhalla.ts";
+
+/** How a stop is reached on foot from a point (or the point from the stop). */
+export interface StopWalk {
+  stop: MotisStop;
+  /** Exact seconds; offsets use whole minutes, rounded up like MOTIS. */
+  timeS: number;
+  distM: number;
+  reach: Reach;
+}
+
+export interface WalkAccess {
+  point: LatLon;
+  /** forward: from the point to the stops; reverse: from the stops to the point */
+  reverse: boolean;
+  tree: ExpansionTree;
+  stops: Map<string, StopWalk>;
+}
+
+/** Whole minutes, rounded up: what MOTIS does with its own street routing results. */
+export const ceilMinutes = (s: number): number => Math.ceil(s / 60) * 60;
+
+/**
+ * All stops within `maxS` on foot of a point: one shortest-path tree from Valhalla, the
+ * stops from MOTIS, each stop placed on the nearest reached path.
+ */
+export async function walkAccess(
+  motis: Motis,
+  valhalla: Valhalla,
+  point: LatLon,
+  maxS: number,
+  reverse: boolean,
+  signal?: AbortSignal,
+): Promise<WalkAccess | undefined> {
+  // a stop can't be farther away (crow-fly) than one can walk in that time
+  const radius = maxS * valhalla.walkSpeed;
+  const [tree, stops] = await Promise.all([
+    valhalla.expansion(point, "pedestrian", maxS, reverse, signal),
+    motis.stopsNear(point, radius, signal),
+  ]);
+  if (!tree) return undefined;
+  const out = new Map<string, StopWalk>();
+  for (const stop of stops) {
+    const reach = tree.snap(stop.lat, stop.lon);
+    if (!reach || reach.timeS > maxS) continue;
+    out.set(stop.stopId, { stop, timeS: reach.timeS, distM: reach.distM, reach });
+  }
+  return { point, reverse, tree, stops: out };
+}
+
+export function walkOffsets(access: WalkAccess | undefined): PlanOffset[] {
+  if (!access) return [];
+  return [...access.stops.values()].map((w) => ({
+    stopId: w.stop.stopId,
+    duration: ceilMinutes(w.timeS),
+    mode: "WALK" as const,
+  }));
+}

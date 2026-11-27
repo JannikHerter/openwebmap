@@ -1,0 +1,34 @@
+import { existsSync } from "node:fs";
+import { resolve } from "node:path";
+
+const repoRoot = resolve(import.meta.dirname, "../../..");
+const envFile = resolve(repoRoot, ".env");
+if (existsSync(envFile)) process.loadEnvFile(envFile);
+
+const env = (name: string, fallback: string) => {
+  const v = process.env[name];
+  return v === undefined || v === "" ? fallback : v;
+};
+
+export const config = {
+  port: Number(env("TRANSIT_PORT", "8096")),
+  host: env("TRANSIT_HOST", "0.0.0.0"),
+  /** MOTIS (without its own street graph: street_routing: false). */
+  motisUrl: env("TRANSIT_MOTIS_URL", "http://localhost:8095"),
+  valhallaUrl: env("TRANSIT_VALHALLA_URL", "http://localhost:8002"),
+  /** Parallel requests to Valhalla (it runs VALHALLA_THREADS workers). */
+  valhallaConcurrency: Number(env("TRANSIT_VALHALLA_CONCURRENCY", "6")),
+  /** osr's (MOTIS' street router) speeds, so times stay what MOTIS showed before. */
+  walkSpeed: Number(env("TRANSIT_WALK_SPEED", "1.2")),
+  bikeSpeed: Number(env("TRANSIT_BIKE_SPEED", "4.2")),
+  /** Valhalla's cycling_speed giving osr's ride times (see valhalla.ts). */
+  bikeValhallaKmh: Number(env("TRANSIT_BIKE_VALHALLA_KMH", "18")),
+  /** MOTIS' limits (street_routing_max_prepost_transit_seconds, _max_direct_seconds). */
+  maxPrePostS: Number(env("TRANSIT_MAX_PREPOST_S", "1800")),
+  maxDirectS: Number(env("TRANSIT_MAX_DIRECT_S", "7200")),
+  /** GBFS feed list written by scripts/data/import-transit.sh; empty = no sharing. */
+  gbfsFeeds: env("TRANSIT_GBFS_FEEDS_FILE", resolve(repoRoot, "data/transit/live/gbfs-feeds.json")),
+  /** A saved GBFS snapshot directory (scripts/gbfs-snapshot.ts --save) instead of polling. */
+  gbfsSnapshot: env("TRANSIT_GBFS_SNAPSHOT", ""),
+  userAgent: env("TRANSIT_USER_AGENT", "OpenWebMap-transit"),
+};

@@ -63,10 +63,38 @@ same-name objects, one bilingual street). Typing rounds as the app sends them ar
 faster (1 client p50 / p95 ~4 / 15 ms vs ~13 / 32 ms); a single full query has a similar p95
 (25 vs 22 ms) and a better p99. The web e2e suite (desktop + mobile) passes against it.
 
-What's left for 8 GB: MOTIS' own street graph (osr) duplicates Valhalla's road network and
-is most of MOTIS' working set; replacing it with Valhalla for the walking legs would save
-~4 GB (see `docs/data-sources/transit.md#memory`), at the cost of rebuilding bike/scooter
-sharing legs. Not done.
+## Step 2: MOTIS without its street graph (implemented 2026-11-27)
+
+MOTIS' own street graph (osr) duplicated Valhalla's road network and was most of MOTIS'
+working set. `apps/transit` (ADR 0012) now computes the walks and the bike/scooter/car
+sharing to and from the stops with Valhalla and gives MOTIS the times to the stops; sharing
+was rebuilt (GBFS v1–v3, geofencing, the same return rules), not dropped. MOTIS: **1.5 GB
+for full speed instead of 7 GB**, 2.1 GB of data instead of 8.4 GB, import ~1 min instead
+of ~10. Same or better trips on random samples (docs/data-sources/transit.md#streets),
+sharing plans 3× faster at p95.
+
+That frees ~5 GB. Whole stack, same benchmark as above (`run-ab.sh C`, p50 / p95):
+
+| | Before (no limits) | 16 GB | 12 GB | 8 GB |
+|---|---|---|---|---|
+| Valhalla / MOTIS limit | – | 9.5 / 2 GB | 6 / 1.5 GB | 3.5 / 1.5 GB |
+| Routing, all 367 requests | 13 / 164 ms | 10 / 143 ms | 10 / 142 ms | 16 / 202 ms |
+| Routing, car long-distance | 385 / 965 ms | 358 / 910 ms | 352 / 916 ms | 495 / 1,310 ms |
+| Routing, elevation (`/height`) | 3 / 6 ms | 2 / 4 ms | 2 / 4 ms | 30 / 41 ms |
+| Search, typing round | 43 / 92 ms | 9 / 30 ms | 9 / 31 ms | 9 / 33 ms |
+| Transit, plan | 220 / 673 ms | 198 / 471 ms | 209 / 463 ms | 200 / 465 ms |
+| Transit, departures | 6.3 / 11.2 ms | 5.0 / 8.9 ms | 5.8 / 9.6 ms | 5.5 / 8.9 ms |
+| Errors, OOM kills, restarts | 0 | 0 | 0 | 0 |
+
+- **12 GB is enough** (`infra/compose.12gb.yml`): every row at least as good as before,
+  including the `/height` tail that was the one regression of step 1. 16 GB measures the
+  same (Valhalla used ~5.3 GB); the rest is headroom.
+- **8 GB works** (`infra/compose.8gb.yml`) but routing is ~25 % slower at p95 and elevation
+  profiles ~10×: Valhalla's 6.9 GB of tiles and 2.3 GB of elevation don't stay cached in
+  3.5 GB, and there is nothing left to take from the other services without slowing them.
+- 12 GB offers start around €6–8 / month _(verify; disk ≥ 100 GB)_; the 16 GB netcup box
+  (€14) stays the safe choice with headroom.
+- For the world map this removes osr's planet graph (~60–80 GB disk, tens of GB of cache).
 
 Below: the analysis that led here (before implementation).
 
@@ -268,4 +296,5 @@ https://docs.github.com/en/actions/reference/runners/github-hosted-runners .
 2. Run `remote-build.sh` once against a real hourly server (tested only with stand-in hosts).
 3. Offer the MOTIS mmap patch upstream (`scripts/data/transit-motis/README.md`), so we can
    go back to the official image.
-4. For 8 GB: MOTIS street legs via Valhalla (see above).
+4. ~~For 8 GB: MOTIS street legs via Valhalla~~ done (step 2); 8 GB stays slower for routing,
+   12 GB is the smallest box without regressions.

@@ -37,11 +37,12 @@ pnpm dev:traffic
 # 4b. Places service (photos/descriptions for place cards, aerial imagery tiles)
 pnpm dev:places
 
-# 4c. Public transport (optional): GTFS feeds (~880 MB) + MOTIS import (see
-#     docs/data-sources/transit.md for time and memory), then start the motis container
+# 4c. Public transport (optional): GTFS feeds (~880 MB) + MOTIS import (~1 min, see
+#     docs/data-sources/transit.md), then start MOTIS and the transit service (walks and
+#     shared vehicles for the plans, via Valhalla)
 scripts/data/download-transit.sh
 scripts/data/import-transit.sh
-docker compose -p openwebmap -f infra/docker-compose.yml up -d motis
+docker compose -p openwebmap -f infra/docker-compose.yml up -d motis transit
 
 # 5. Web app
 pnpm dev:web           # http://localhost:5173
@@ -123,9 +124,12 @@ container's environment (names in `apps/geocoder/src/search.rs`, `Weights`).
 `scripts/data/transit-feeds.sh`, `scripts/data/import-transit.sh` builds MOTIS' data in
 `data/transit/build` and swaps it into `data/transit/live` (the `motis` container reads it,
 API on `127.0.0.1:8095`, via the gateway at `/api/transit/v6/*`). Re-run both weekly; the
-import only redoes steps whose inputs changed. The Vite dev server proxies `/api/transit`
-straight to MOTIS (`OWM_TRANSIT`, default `http://127.0.0.1:8095`), so it works without
-restarting the gateway.
+import only redoes steps whose inputs changed. Plans go through the transit service
+(`apps/transit`, container `transit` on `127.0.0.1:8096`, or `pnpm dev:transit`): MOTIS has
+no street graph, the transit service computes the walks and shared-vehicle rides with
+Valhalla. The Vite dev server sends `/api/transit` through the gateway; `OWM_TRANSIT`
+(MOTIS, e.g. `http://127.0.0.1:8095`) and `OWM_TRANSIT_PLAN` (the transit service, e.g.
+`http://127.0.0.1:8096`) bypass it.
 
 ### Routing graph extras
 
@@ -146,8 +150,10 @@ restarting the gateway.
 ## Useful things
 
 - `http://localhost:8090/v1/sources` — status of every traffic source.
-- `http://localhost:8095/api/v6/plan?fromPlace=50.943,6.958&toPlace=51.22,6.794` — MOTIS
-  directly (public transport); `/api/v1/health` for its status.
+- `http://localhost:8096/api/v6/plan?fromPlace=50.943,6.958&toPlace=51.22,6.794` — a plan
+  from the transit service (MOTIS + walks); `http://localhost:8096/health` shows the sharing
+  feeds. MOTIS directly: `http://localhost:8095/api/v1/health`, departures
+  `/api/v6/stoptimes?center=…`.
 - `?simulate=1` in the web app URL — navigation mode drives along the route by itself;
   `?simulate=offroute` leaves the route once to test rerouting.
 - Right-click (long-press on touch) on the map — directions from/to here, what's here.

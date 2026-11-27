@@ -1,13 +1,17 @@
 #!/usr/bin/env bash
 # Builds the public transport routing data (MOTIS 2) from the GTFS feeds downloaded by
-# scripts/data/download-transit.sh and the region's OSM extract (data/valhalla/region.osm.pbf,
-# for walking to/from stops), then swaps it in for the `motis` service.
+# scripts/data/download-transit.sh, then swaps it in for the `motis` service.
 #
-#   scripts/data/import-transit.sh          build + swap (+ restart motis if it runs)
+# MOTIS gets no street graph of its own: walks and shared vehicles to and from the stops come
+# from the `transit` service (apps/transit, Valhalla; docs/data-sources/transit.md#streets).
+# This also writes the shared-vehicle feed list for that service (gbfs-feeds.json).
+# TRANSIT_STREET_GRAPH=1 builds the old way instead (MOTIS' own street graph from
+# data/valhalla/region.osm.pbf, GBFS in MOTIS; then route /v6/plan to MOTIS, see hosting.md).
+#
+#   scripts/data/import-transit.sh          build + swap (+ restart motis/transit if they run)
 #   scripts/data/import-transit.sh build    only build into data/transit/build
 #   scripts/data/import-transit.sh swap     only swap a finished build in
-#   scripts/data/import-transit.sh osr      only the street routing part (OSM; can run
-#                                           while the feeds are still downloading)
+#   scripts/data/import-transit.sh osr      only MOTIS' street graph (TRANSIT_STREET_GRAPH=1)
 #
 # Resumable: MOTIS remembers which import steps are done (hashes of their inputs in
 # data/transit/build/data/meta), so re-running after a crash or with unchanged OSM data
@@ -17,6 +21,8 @@
 #   TRANSIT_IMPORT_MEM  memory limit of the import container (default 11g, + 12g swap)
 #   TRANSIT_RT=0        leave realtime (GTFS-RT) feeds out of the config
 #   TRANSIT_DAYS        days of timetable to import, from today (default 60)
+#   TRANSIT_STREET_GRAPH=1  MOTIS with its own street graph and GBFS (the setup before
+#                       apps/transit; ~4 GB more RAM for the motis service)
 #   MOTIS_IMAGE         MOTIS image: the shell variable, else MOTIS_IMAGE= in infra/.env (what
 #                       compose uses for the motis service), else the upstream release
 #                       (patched build: build-transit-motis.sh)
@@ -37,12 +43,14 @@ REGION_OSM="$DATA/valhalla/region.osm.pbf"
 # to/from stops needs (see prepare_osm)
 OSM="$T/osm/transit.osm.pbf"
 MEM="${TRANSIT_IMPORT_MEM:-11g}"
+STREET_GRAPH="${TRANSIT_STREET_GRAPH:-0}"
 what="${1:-all}"
 
-mkdir -p "$T/build" "$T/feeds" "$T/osm" "$DATA/logs"
+mkdir -p "$T/build" "$T/feeds" "$DATA/logs"
+if [[ $STREET_GRAPH == 1 ]]; then mkdir -p "$T/osm"; fi
 
 write_gbfs() { # the gbfs: section (TRANSIT_GBFS_FEEDS), empty when there are none
-  [[ ${#TRANSIT_GBFS_FEEDS[@]} -gt 0 && "${TRANSIT_GBFS:-1}" != 0 ]] || return 0
+  [[ $STREET_GRAPH == 1 && ${#TRANSIT_GBFS_FEEDS[@]} -gt 0 && "${TRANSIT_GBFS:-1}" != 0 ]] || return 0
   echo "gbfs:"
   echo "  update_interval: 60"
   echo "  http_timeout: 30"
@@ -53,6 +61,24 @@ write_gbfs() { # the gbfs: section (TRANSIT_GBFS_FEEDS), empty when there are no
     echo "    $id:"
     echo "      url: $url"
   done
+}
+
+# The shared-vehicle feeds for the transit service (apps/transit polls them): [{id, url}]
+write_gbfs_feeds() { # file
+  local out=$1 line id url licence publisher first=1
+  {
+    echo "["
+    if [[ "${TRANSIT_GBFS:-1}" != 0 ]]; then
+      for line in "${TRANSIT_GBFS_FEEDS[@]}"; do
+        IFS='|' read -r id url licence publisher <<<"$line"
+        [[ $first == 1 ]] || echo ","
+        first=0
+        printf '  {"id": "%s", "url": "%s"}' "$id" "$url"
+      done
+      echo
+    fi
+    echo "]"
+  } >"$out"
 }
 
 write_config() { # file, with_timetable (1/0)
@@ -67,8 +93,9 @@ user_agent: OpenWebMap-transit
 logging:
   # "debug" logs every realtime update that can't be matched to a trip (thousands/minute)
   log_level: info
-osm: /osm/region.osm.pbf
-street_routing: true
+$([[ $STREET_GRAPH == 1 ]] && echo "osm: /osm/region.osm.pbf")
+# walks and shared vehicles to/from the stops: apps/transit (offsets in POST /api/v6/plan)
+street_routing: $([[ $STREET_GRAPH == 1 ]] && echo true || echo false)
 osr_footpath: false
 geocoding: false
 reverse_geocoding: false
@@ -175,13 +202,17 @@ prepare_osm() {
 run_import() { # config file name (in data/transit/build), extra args...
   local cfg=$1
   shift
-  prepare_osm
+  local osm_mount=()
+  if [[ $STREET_GRAPH == 1 ]]; then
+    prepare_osm
+    osm_mount=(-v "$OSM:/osm/region.osm.pbf:ro")
+  fi
   docker rm -f owm-transit-import >/dev/null 2>&1 || true
   local start
   start=$(date +%s)
   docker run -d --name owm-transit-import -u "$(id -u):$(id -g)" \
     --memory "$MEM" --memory-swap "$(( ${MEM%g} + 12 ))g" \
-    -v "$T:/transit" -v "$OSM:/osm/region.osm.pbf:ro" -w /transit/build \
+    -v "$T:/transit" "${osm_mount[@]}" -w /transit/build \
     "$MOTIS_IMAGE" /motis import -c "$cfg" -d data "$@" >/dev/null
   local id peakfile="$T/build/.peak-memory"
   id="$(docker inspect -f '{{.Id}}' owm-transit-import)"
@@ -205,16 +236,23 @@ run_import() { # config file name (in data/transit/build), extra args...
 }
 
 build_osr() {
+  [[ $STREET_GRAPH == 1 ]] || { echo "MOTIS has no street graph of its own (TRANSIT_STREET_GRAPH=1 for one)" >&2; exit 1; }
   echo "==> Street routing data (OSM) for MOTIS"
   write_config "$T/build/config-osr.yml" 0
   run_import config-osr.yml --filter osr
 }
 
 build() {
-  echo "==> MOTIS import: OSM + timetables"
+  echo "==> MOTIS import: timetables$([[ $STREET_GRAPH == 1 ]] && echo " + street graph (OSM)")"
   write_config "$T/build/config.yml" 1
   grep -E '^    [a-z]+:$' "$T/build/config.yml" | tr -d ' :' | xargs echo "    datasets:"
   run_import config.yml
+  write_gbfs_feeds "$T/build/data/gbfs-feeds.json"
+  if [[ $STREET_GRAPH != 1 ]]; then
+    # a build from before (with a street graph) leaves it behind: MOTIS doesn't load it, so
+    # don't copy 6 GB of it into live/
+    rm -rf "$T/build/data/osr" "$T/build/data/way_matches.bin" "$T/build/data/way_matches_idx.bin"
+  fi
   date -Is >"$T/build/data/.import-done"
 }
 
@@ -227,9 +265,12 @@ swap() {
   cp -a --reflink=auto "$T/build/data" "$T/live.new"
   [[ -d "$T/live" ]] && mv "$T/live" "$T/live.old"
   mv "$T/live.new" "$T/live"
-  if docker ps --format '{{.Names}}' | grep -q '^openwebmap-motis-1$'; then
-    docker restart openwebmap-motis-1 >/dev/null && echo "    restarted openwebmap-motis-1"
-  fi
+  local c
+  for c in openwebmap-motis-1 openwebmap-transit-1; do
+    if docker ps --format '{{.Names}}' | grep -q "^$c\$"; then
+      docker restart "$c" >/dev/null && echo "    restarted $c"
+    fi
+  done
   rm -rf "$T/live.old"
 }
 

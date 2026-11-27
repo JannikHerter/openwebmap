@@ -21,7 +21,8 @@
     "infra:up": "docker compose -f infra/docker-compose.yml up -d",
     "infra:down": "docker compose -f infra/docker-compose.yml down",
     "infra:logs": "docker compose -f infra/docker-compose.yml logs -f",
-    "dev:places": "pnpm --filter @openwebmap/places dev"
+    "dev:places": "pnpm --filter @openwebmap/places dev",
+    "dev:transit": "pnpm --filter @openwebmap/transit dev"
   },
   "devDependencies": {
     "@biomejs/biome": "2.6.8",

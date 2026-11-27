@@ -1,0 +1,35 @@
+# Memory limits for serving the whole stack on an 8 GB box (docs/hosting.md#smaller-boxes),
+# possible since MOTIS has no street graph of its own (apps/transit, ADR 0012). Search and
+# public transport are as fast as on 12 GB; routing is ~25 % slower at p95 and elevation
+# profiles ~10× (Valhalla's data doesn't stay cached in 3.5 GB). 12 GB: compose.12gb.yml.
+#
+#   docker compose -f infra/docker-compose.yml -f infra/compose.8gb.yml \
+#     --profile traffic --profile apps up -d
+#
+# Same rules as compose.16gb.yml (hard limits, no swap; a limit covers the process and the
+# page cache of its files). Together 7.6 GiB, leaving ~0.4 GiB for the OS, Docker and sshd.
+# Every limit can be changed in the environment.
+services:
+  # timetable (tt.bin 1.4 GB) + realtime: full speed from 1.5 GB (measured)
+  motis:
+    mem_limit: "${MOTIS_MEMORY:-1536m}"
+    memswap_limit: "${MOTIS_MEMORY:-1536m}"
+  # routing for the app and the walks/rides of public transport; the rest is tile cache
+  valhalla:
+    mem_limit: "${VALHALLA_MEMORY:-3584m}"
+    memswap_limit: "${VALHALLA_MEMORY:-3584m}"
+  geocoder:
+    mem_limit: "${GEOCODER_MEMORY:-1024m}"
+    memswap_limit: "${GEOCODER_MEMORY:-1024m}"
+  transit:
+    mem_limit: "${TRANSIT_MEMORY:-448m}"
+    memswap_limit: "${TRANSIT_MEMORY:-448m}"
+  traffic:
+    mem_limit: "${TRAFFIC_MEMORY:-704m}"
+    memswap_limit: "${TRAFFIC_MEMORY:-704m}"
+  places:
+    mem_limit: "${PLACES_MEMORY:-448m}"
+    memswap_limit: "${PLACES_MEMORY:-448m}"
+  gateway:
+    mem_limit: "${GATEWAY_MEMORY:-64m}"
+    memswap_limit: "${GATEWAY_MEMORY:-64m}"

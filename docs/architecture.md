@@ -1,8 +1,9 @@
 # Architecture
 
 OpenWebMap is a static web app plus a few self-hosted, open-source backend services behind
-one gateway. We built our own code only where nothing suitable existed: the web app and the
-traffic pipeline.
+one gateway. We built our own code only where nothing suitable existed or the existing
+option was too heavy: the web app, the traffic pipeline, the places proxy, search
+(`apps/geocoder`) and the walks/sharing for public transport (`apps/transit`).
 
 ```
                     ┌────────────────────────────── one origin (gateway) ─────────────────────────────┐
@@ -14,7 +15,8 @@ traffic pipeline.
                     │  /api/route   ──► Valhalla      (routing, map matching)                             │
                     │  /api/traffic ──► traffic svc   (apps/traffic)                                      │
                     │  /api/places  ──► places svc    (media, reviews, imagery, radar, EV, air, live)     │
-                    │  /api/transit ──► MOTIS 2       (public transport: itineraries, departures)        │
+                    │  /api/transit/v6/plan ──► transit svc (walks, sharing: Valhalla) ──► MOTIS 2        │
+                    │  /api/transit ──► MOTIS 2       (public transport: departures, trips, stops)       │
                     └───────────────────────────────────────────────────────────────────────────────────┘
                                                          ▲            │ writes live speeds (pwrite)
                                                          │ trace_     ▼
@@ -99,9 +101,19 @@ points at `traffic.tar`, a tar with one 8-byte `TrafficSpeed` slot per directed 
 
 Self-hosted [MOTIS](https://github.com/motis-project/motis) with the key-free GTFS feeds of
 DE (DELFI), NL (OpenOV) and LU (ATP) and their GTFS-RT feeds, which MOTIS polls itself every
-minute. Walking to and from stops uses MOTIS' own street graph built from a filtered copy of
-the region's OSM extract. See [ADR 0007](decisions/0007-motis-for-public-transport.md) and
-[data-sources/transit.md](data-sources/transit.md).
+minute. MOTIS has no street graph of its own: **the transit service (`apps/transit`)**
+serves plans in MOTIS' format, computes the walks to and from the stops (one Valhalla
+shortest-path tree per side, `/expansion`) and the shared bikes, scooters and cars (it polls
+the GBFS feeds, `src/gbfs/`), and gives MOTIS the times to the stops as offsets (`POST
+/api/v6/plan`). See [ADR 0007](decisions/0007-motis-for-public-transport.md),
+[ADR 0012](decisions/0012-transit-street-legs-via-valhalla.md) and
+[data-sources/transit.md](data-sources/transit.md#streets).
+
+- `src/plan.ts`: the plan endpoint (parameters, offsets, MOTIS call, legs back in).
+- `src/access.ts`, `src/tree.ts`: walking trees, placing stops on them, paths.
+- `src/rental.ts`: walk → vehicle → ride → return → walk, start side, destination side,
+  whole trip.
+- `src/gbfs/`: GBFS v1–v3 parsers, poller, store with spatial queries and geofencing.
 
 ### Geocoding (`apps/geocoder`)
 

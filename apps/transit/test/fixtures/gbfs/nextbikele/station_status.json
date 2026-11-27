@@ -1,0 +1,62 @@
+{
+  "last_updated": 1795765885,
+  "ttl": 60,
+  "data": {
+    "stations": [
+      {
+        "station_id": "8308",
+        "num_bikes_available": 5,
+        "vehicle_types_available": [
+          { "vehicle_type_id": "196", "count": 3 },
+          { "vehicle_type_id": "431", "count": 2 }
+        ],
+        "num_docks_available": 0,
+        "is_installed": true,
+        "is_renting": true,
+        "is_returning": true,
+        "last_reported": 1795765885
+      },
+      {
+        "station_id": "16337",
+        "num_bikes_available": 27,
+        "vehicle_types_available": [
+          { "vehicle_type_id": "71", "count": 1 },
+          { "vehicle_type_id": "196", "count": 14 },
+          { "vehicle_type_id": "431", "count": 12 }
+        ],
+        "num_docks_available": 2,
+        "is_installed": true,
+        "is_renting": true,
+        "is_returning": true,
+        "last_reported": 1795765885
+      },
+      {
+        "station_id": "32021",
+        "num_bikes_available": 2,
+        "vehicle_types_available": [
+          { "vehicle_type_id": "431", "count": 1 },
+          { "vehicle_type_id": "196", "count": 1 }
+        ],
+        "num_docks_available": 8,
+        "is_installed": true,
+        "is_renting": true,
+        "is_returning": true,
+        "last_reported": 1795765885
+      },
+      {
+        "station_id": "32097",
+        "num_bikes_available": 5,
+        "vehicle_types_available": [
+          { "vehicle_type_id": "196", "count": 3 },
+          { "vehicle_type_id": "431", "count": 2 }
+        ],
+        "num_docks_available": 5,
+        "is_installed": true,
+        "is_renting": true,
+        "is_returning": true,
+        "last_reported": 1795765885
+      }
+    ]
+  },
+  "version": "2.3"
+}

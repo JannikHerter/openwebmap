@@ -1,0 +1,105 @@
+{
+  "last_updated": "2026-11-27T07:48:17Z",
+  "ttl": 300,
+  "version": "3.0",
+  "data": {
+    "vehicles": [
+      {
+        "vehicle_id": "DOJ:Vehicle:10bbcb20-e7fe-40d4-93e6-3c5aa577a221",
+        "lat": 48.775961,
+        "lon": 9.183415,
+        "is_reserved": false,
+        "is_disabled": false,
+        "rental_uris": {
+          "android": "https://go.ridedott.com/vehicles/10bbcb20-e7fe-40d4-93e6-3c5aa577a221?platform=android",
+          "ios": "https://go.ridedott.com/vehicles/10bbcb20-e7fe-40d4-93e6-3c5aa577a221?platform=ios"
+        },
+        "vehicle_type_id": "DOJ:VehicleType:dott_scooter",
+        "last_reported": "2026-11-27T07:32:10Z",
+        "current_range_meters": 16434,
+        "current_fuel_percent": 0.88,
+        "pricing_plan_id": "DOJ:PricingPlan:68f10397-538d-4785-954d-028a6dca5df4"
+      },
+      {
+        "vehicle_id": "DOJ:Vehicle:6c106810-aed1-46be-8b29-46642c0c480c",
+        "lat": 48.782867,
+        "lon": 9.192742,
+        "is_reserved": false,
+        "is_disabled": false,
+        "rental_uris": {
+          "android": "https://go.ridedott.com/vehicles/6c106810-aed1-46be-8b29-46642c0c480c?platform=android",
+          "ios": "https://go.ridedott.com/vehicles/6c106810-aed1-46be-8b29-46642c0c480c?platform=ios"
+        },
+        "vehicle_type_id": "DOJ:VehicleType:dott_scooter",
+        "last_reported": "2026-11-27T07:36:26Z",
+        "current_range_meters": 5148,
+        "current_fuel_percent": 0.31,
+        "pricing_plan_id": "DOJ:PricingPlan:68f10397-538d-4785-954d-028a6dca5df4"
+      },
+      {
+        "vehicle_id": "DOJ:Vehicle:91357c73-6613-4945-8dc3-139ffb8610ee",
+        "lat": 48.773288,
+        "lon": 9.167288,
+        "is_reserved": false,
+        "is_disabled": false,
+        "rental_uris": {
+          "android": "https://go.ridedott.com/vehicles/91357c73-6613-4945-8dc3-139ffb8610ee?platform=android",
+          "ios": "https://go.ridedott.com/vehicles/91357c73-6613-4945-8dc3-139ffb8610ee?platform=ios"
+        },
+        "vehicle_type_id": "DOJ:VehicleType:dott_scooter",
+        "last_reported": "2026-11-27T07:36:24Z",
+        "current_range_meters": 2178,
+        "current_fuel_percent": 0.16,
+        "pricing_plan_id": "DOJ:PricingPlan:68f10397-538d-4785-954d-028a6dca5df4"
+      },
+      {
+        "vehicle_id": "DOJ:Vehicle:b7fa2214-a8a3-4b0d-8f61-879306257772",
+        "lat": 48.773301,
+        "lon": 9.174795,
+        "is_reserved": false,
+        "is_disabled": false,
+        "rental_uris": {
+          "android": "https://go.ridedott.com/vehicles/b7fa2214-a8a3-4b0d-8f61-879306257772?platform=android",
+          "ios": "https://go.ridedott.com/vehicles/b7fa2214-a8a3-4b0d-8f61-879306257772?platform=ios"
+        },
+        "vehicle_type_id": "DOJ:VehicleType:dott_scooter",
+        "last_reported": "2026-11-27T07:43:14Z",
+        "current_range_meters": 9900,
+        "current_fuel_percent": 0.55,
+        "pricing_plan_id": "DOJ:PricingPlan:68f10397-538d-4785-954d-028a6dca5df4"
+      },
+      {
+        "vehicle_id": "DOJ:Vehicle:bb81ffdf-0e1e-4e50-a711-f338433538a1",
+        "lat": 48.759728,
+        "lon": 9.163289,
+        "is_reserved": false,
+        "is_disabled": false,
+        "rental_uris": {
+          "android": "https://go.ridedott.com/vehicles/bb81ffdf-0e1e-4e50-a711-f338433538a1?platform=android",
+          "ios": "https://go.ridedott.com/vehicles/bb81ffdf-0e1e-4e50-a711-f338433538a1?platform=ios"
+        },
+        "vehicle_type_id": "DOJ:VehicleType:dott_scooter",
+        "last_reported": "2026-11-27T07:45:14Z",
+        "current_range_meters": 16632,
+        "current_fuel_percent": 0.89,
+        "pricing_plan_id": "DOJ:PricingPlan:68f10397-538d-4785-954d-028a6dca5df4"
+      },
+      {
+        "vehicle_id": "DOJ:Vehicle:048cee2c-e57d-40fa-8945-2f397b415cb6",
+        "lat": 48.765734,
+        "lon": 9.189668,
+        "is_reserved": false,
+        "is_disabled": false,
+        "rental_uris": {
+          "android": "https://go.ridedott.com/vehicles/048cee2c-e57d-40fa-8945-2f397b415cb6?platform=android",
+          "ios": "https://go.ridedott.com/vehicles/048cee2c-e57d-40fa-8945-2f397b415cb6?platform=ios"
+        },
+        "vehicle_type_id": "DOJ:VehicleType:dott_scooter",
+        "last_reported": "2026-11-27T07:39:22Z",
+        "current_range_meters": 16830,
+        "current_fuel_percent": 0.9,
+        "pricing_plan_id": "DOJ:PricingPlan:68f10397-538d-4785-954d-028a6dca5df4"
+      }
+    ]
+  }
+}

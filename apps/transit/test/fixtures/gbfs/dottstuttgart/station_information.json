@@ -1,0 +1,39 @@
+{
+  "last_updated": "2026-11-27T07:40:48Z",
+  "ttl": 3600,
+  "version": "3.0",
+  "data": {
+    "stations": [
+      {
+        "station_id": "DOJ:Station:6bc1584a-716c-4c01-9c4d-6225896a18a0",
+        "name": [{ "text": "Bahnhof (Hub)", "language": "en" }],
+        "lat": 48.787104,
+        "lon": 9.183031,
+        "is_virtual_station": true,
+        "vehicle_types_capacity": [
+          { "vehicle_type_ids": ["DOJ:VehicleType:dott_scooter"], "count": 5 }
+        ]
+      },
+      {
+        "station_id": "DOJ:Station:697b941b-a2f5-406a-a00d-976d7ed260cc",
+        "name": [{ "text": "Rotebühlplatz Weihnachtsmarkt", "language": "en" }],
+        "lat": 48.77433,
+        "lon": 9.172725,
+        "is_virtual_station": true,
+        "vehicle_types_capacity": [
+          { "vehicle_type_ids": ["DOJ:VehicleType:dott_scooter"], "count": 8 }
+        ]
+      },
+      {
+        "station_id": "DOJ:Station:b6333ae1-3602-41ef-93a9-69a645ba5f24",
+        "name": [{ "text": "Tattis Bar", "language": "en" }],
+        "lat": 48.774464,
+        "lon": 9.177574,
+        "is_virtual_station": true,
+        "vehicle_types_capacity": [
+          { "vehicle_type_ids": ["DOJ:VehicleType:dott_scooter"], "count": 5 }
+        ]
+      }
+    ]
+  }
+}

@@ -1,0 +1,133 @@
+{
+  "last_updated": 1795765885,
+  "ttl": 60,
+  "data": {
+    "stations": [
+      {
+        "station_id": "8308",
+        "name": "Galopprennbahn (Vorplatz/Zufahrtsstraße)",
+        "short_name": "4034",
+        "lat": 51.326737,
+        "lon": 12.358117,
+        "region_id": "1",
+        "rental_uris": {
+          "android": "https://app.nextbike.net/station?id=8308",
+          "ios": "https://app.nextbike.net/station?id=8308",
+          "web": "https://nxtb.it/p/8308"
+        },
+        "is_virtual_station": true,
+        "station_area": {
+          "type": "MultiPolygon",
+          "coordinates": [
+            [
+              [
+                [12.358117, 51.326962],
+                [12.358429, 51.326849],
+                [12.358429, 51.326625],
+                [12.358117, 51.326512],
+                [12.357805, 51.326625],
+                [12.357805, 51.326849],
+                [12.358117, 51.326962]
+              ]
+            ]
+          ]
+        },
+        "capacity": 4
+      },
+      {
+        "station_id": "16337",
+        "name": "Hauptbahnhof/LVB-Mobilitätszentrale",
+        "short_name": "4024",
+        "lat": 51.343658,
+        "lon": 12.378786,
+        "region_id": "1",
+        "rental_uris": {
+          "android": "https://app.nextbike.net/station?id=16337",
+          "ios": "https://app.nextbike.net/station?id=16337",
+          "web": "https://nxtb.it/p/16337"
+        },
+        "is_virtual_station": true,
+        "station_area": {
+          "type": "MultiPolygon",
+          "coordinates": [
+            [
+              [
+                [12.378786, 51.343883],
+                [12.379098, 51.34377],
+                [12.379098, 51.343546],
+                [12.378786, 51.343433],
+                [12.378474, 51.343546],
+                [12.378474, 51.34377],
+                [12.378786, 51.343883]
+              ]
+            ]
+          ]
+        },
+        "capacity": 30
+      },
+      {
+        "station_id": "32021",
+        "name": "Hauptbahnhof/Osthalle",
+        "short_name": "4042",
+        "lat": 51.343813,
+        "lon": 12.381495,
+        "region_id": "1",
+        "rental_uris": {
+          "android": "https://app.nextbike.net/station?id=32021",
+          "ios": "https://app.nextbike.net/station?id=32021",
+          "web": "https://nxtb.it/p/32021"
+        },
+        "is_virtual_station": true,
+        "station_area": {
+          "type": "MultiPolygon",
+          "coordinates": [
+            [
+              [
+                [12.381495, 51.344038],
+                [12.381807, 51.343925],
+                [12.381807, 51.343701],
+                [12.381495, 51.343588],
+                [12.381183, 51.343701],
+                [12.381183, 51.343925],
+                [12.381495, 51.344038]
+              ]
+            ]
+          ]
+        },
+        "capacity": 10
+      },
+      {
+        "station_id": "32097",
+        "name": "Hauptbahnhof/Westhalle (LVB Mobilitätsstation)",
+        "short_name": "4046",
+        "lat": 51.344577,
+        "lon": 12.379628,
+        "region_id": "1",
+        "rental_uris": {
+          "android": "https://app.nextbike.net/station?id=32097",
+          "ios": "https://app.nextbike.net/station?id=32097",
+          "web": "https://nxtb.it/p/32097"
+        },
+        "is_virtual_station": true,
+        "station_area": {
+          "type": "MultiPolygon",
+          "coordinates": [
+            [
+              [
+                [12.379628, 51.344802],
+                [12.37994, 51.344689],
+                [12.37994, 51.344465],
+                [12.379628, 51.344352],
+                [12.379316, 51.344465],
+                [12.379316, 51.344689],
+                [12.379628, 51.344802]
+              ]
+            ]
+          ]
+        },
+        "capacity": 10
+      }
+    ]
+  },
+  "version": "2.3"
+}

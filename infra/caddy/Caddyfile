@@ -117,7 +117,18 @@
 	# (scripts/data/import-transit.sh).
 	#   v6/plan        itineraries          v6/stoptimes   departures at a stop
 	#   v6/trip        one trip's stops     v6/map/stops   stops in a map section
-	@transit path /api/transit/v6/plan /api/transit/v6/stoptimes /api/transit/v6/trip /api/transit/v6/map/stops /api/transit/v1/health
+	# Plans go through the transit service (apps/transit): it computes the walks and shared
+	# vehicles to and from the stops with Valhalla and gives them to MOTIS (same API).
+	@plan path /api/transit/v6/plan
+	handle @plan {
+		uri replace /api/transit/ /api/ 1
+		reverse_proxy {$TRANSIT_PLAN_UPSTREAM} {
+			header_down -Access-Control-Allow-Origin
+			header_down -Access-Control-Allow-Headers
+			header_down -Access-Control-Allow-Methods
+		}
+	}
+	@transit path /api/transit/v6/stoptimes /api/transit/v6/trip /api/transit/v6/map/stops /api/transit/v1/health
 	handle @transit {
 		uri replace /api/transit/ /api/ 1
 		reverse_proxy {$TRANSIT_UPSTREAM} {

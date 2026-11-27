@@ -1,0 +1,18 @@
+{
+  "version": "3.2-RC",
+  "ttl": 0,
+  "last_updated": "2026-11-27T07:51:34.896+00:00",
+  "data": {
+    "feeds": [
+      { "name": "gbfs", "url": "https://esel.ac/gbfs/gbfs.json" },
+      { "name": "geofencing_zones", "url": "https://esel.ac/gbfs/geofencing_zones.json" },
+      { "name": "system_information", "url": "https://esel.ac/gbfs/system_information.json" },
+      { "name": "system_alerts", "url": "https://esel.ac/gbfs/system_alerts.json" },
+      { "name": "system_pricing_plans", "url": "https://esel.ac/gbfs/system_pricing_plans.json" },
+      { "name": "vehicle_types", "url": "https://esel.ac/gbfs/vehicle_types.json" },
+      { "name": "vehicle_status", "url": "https://esel.ac/gbfs/vehicle_status.json" },
+      { "name": "station_information", "url": "https://esel.ac/gbfs/station_information.json" },
+      { "name": "station_status", "url": "https://esel.ac/gbfs/station_status.json" }
+    ]
+  }
+}

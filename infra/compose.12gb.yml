@@ -1,0 +1,42 @@
+# Memory limits for serving the whole stack on a 12 GB box (docs/hosting.md#smaller-boxes),
+# the smallest that is as fast as the 16 GB setup before apps/transit (measured):
+#
+#   docker compose -f infra/docker-compose.yml -f infra/compose.12gb.yml \
+#     --profile traffic --profile apps up -d
+#
+# Hard limits per service, without swap (memswap_limit = mem_limit). A limit covers the
+# process and the page cache of the files it reads, so Valhalla's tiles, MOTIS' timetable
+# and the geocoder's index each keep their own share of the cache instead of evicting each
+# other. Soft limits (mem_reservation, i.e. cgroup memory.low) don't do that here: Docker's
+# containers live under system.slice, which has no memory.low of its own, and a child's
+# protection can't exceed its parent's. Together 10.75 GB, leaving ~1.25 GB for the OS,
+# Docker and sshd. MOTIS has no street graph (apps/transit, ADR 0012); with
+# TRANSIT_STREET_GRAPH=1 it needs MOTIS_MEMORY=7g (and Valhalla gets 5.25g).
+#
+# Every limit can be changed in the environment (e.g. VALHALLA_MEMORY=6g). The data scripts
+# restart services with `start`/`restart`, which keeps these limits.
+services:
+  # timetable + realtime: full speed from 1.5 GB (measured)
+  motis:
+    mem_limit: "${MOTIS_MEMORY:-1536m}"
+    memswap_limit: "${MOTIS_MEMORY:-1536m}"
+  # 0.5-1 GB process + page cache for what routing touches (5.25 GB was enough before)
+  valhalla:
+    mem_limit: "${VALHALLA_MEMORY:-6g}"
+    memswap_limit: "${VALHALLA_MEMORY:-6g}"
+  geocoder:
+    mem_limit: "${GEOCODER_MEMORY:-1280m}"
+    memswap_limit: "${GEOCODER_MEMORY:-1280m}"
+  traffic:
+    mem_limit: "${TRAFFIC_MEMORY:-768m}"
+    memswap_limit: "${TRAFFIC_MEMORY:-768m}"
+  places:
+    mem_limit: "${PLACES_MEMORY:-640m}"
+    memswap_limit: "${PLACES_MEMORY:-640m}"
+  # walks and shared vehicles for MOTIS' plans (apps/transit)
+  transit:
+    mem_limit: "${TRANSIT_MEMORY:-512m}"
+    memswap_limit: "${TRANSIT_MEMORY:-512m}"
+  gateway:
+    mem_limit: "${GATEWAY_MEMORY:-128m}"
+    memswap_limit: "${GATEWAY_MEMORY:-128m}"

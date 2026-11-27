@@ -1,0 +1,686 @@
+// Pure parsers for the GBFS files we use, versions 1.x, 2.x and 3.x. They mirror MOTIS'
+// motis/src/gbfs/parser.cc: lenient about types (numbers as strings, booleans as 0/1, …),
+// invalid entries are skipped and counted, a broken envelope throws.
+//
+// Version differences handled here:
+// - discovery: 3.x `data.feeds`, 1.x/2.x `data.<language>.feeds` (first language, like MOTIS)
+// - localised strings: 3.x arrays of {text, language}, older plain strings
+// - vehicle_status (3.x, `vehicles`, `vehicle_id`) vs free_bike_status (1.x/2.x, `bikes`,
+//   `bike_id`)
+// - num_vehicles_available (3.x, some 2.x) vs num_bikes_available
+// - geofencing rules: 2.x `ride_allowed` is the default of ride_start/ride_end/ride_through
+// - last_updated: POSIX seconds (1.x/2.x) or RFC 3339 (3.x)
+//
+// Texts from feeds are untrusted: they are trimmed, stripped of control characters and
+// capped in length; URIs must be absolute and not javascript:/data:/vbscript:.
+
+import type {
+  BBox,
+  Discovery,
+  FormFactor,
+  GbfsFile,
+  GeofencingRule,
+  GeofencingZone,
+  GeofencingZones,
+  MultiPolygon,
+  ParsedFeed,
+  Polygon,
+  PropulsionType,
+  RentalApp,
+  RentalUris,
+  ReturnConstraint,
+  StationInformation,
+  StationStatus,
+  SystemInformation,
+  VehicleStatus,
+  VehicleType,
+} from "./types.ts";
+
+type Obj = Record<string, unknown>;
+
+const MAX_TEXT = 300;
+const MAX_URI = 2000;
+
+function isObj(v: unknown): v is Obj {
+  return typeof v === "object" && v !== null && !Array.isArray(v);
+}
+
+function asString(v: unknown): string | undefined {
+  if (typeof v === "string") return v;
+  if (typeof v === "number" && Number.isFinite(v)) return String(v);
+  return undefined;
+}
+
+function asNumber(v: unknown): number | undefined {
+  if (typeof v === "number") return Number.isFinite(v) ? v : undefined;
+  if (typeof v === "string" && v.trim() !== "") {
+    const n = Number(v);
+    return Number.isFinite(n) ? n : undefined;
+  }
+  return undefined;
+}
+
+function asCount(v: unknown): number | undefined {
+  const n = asNumber(v);
+  return n === undefined ? undefined : Math.trunc(Math.max(0, n));
+}
+
+function str(o: Obj, key: string): string {
+  return asString(o[key]) ?? "";
+}
+
+// biome-ignore lint/suspicious/noControlCharactersInRegex: stripping them is the point
+const CONTROL = /[\u0000-\u001f\u007f-\u009f]+/g;
+// biome-ignore lint/suspicious/noControlCharactersInRegex: see above
+const HAS_CONTROL = /[\u0000-\u001f\u007f-\u009f]/;
+
+/** Untrusted display text: control characters become spaces, trimmed, capped. */
+export function cleanText(s: string): string {
+  const t = s.replace(CONTROL, " ").trim();
+  return t.length > MAX_TEXT ? t.slice(0, MAX_TEXT) : t;
+}
+
+/** An absolute URI with a harmless scheme (https, http or an app scheme), else undefined. */
+export function cleanUri(v: unknown): string | undefined {
+  const s = asString(v)?.trim();
+  if (!s || s.length > MAX_URI) return undefined;
+  const m = /^([a-z][a-z0-9+.-]*):/i.exec(s);
+  if (!m?.[1]) return undefined;
+  const scheme = m[1].toLowerCase();
+  if (scheme === "javascript" || scheme === "data" || scheme === "vbscript" || scheme === "file") {
+    return undefined;
+  }
+  return HAS_CONTROL.test(s) ? undefined : s;
+}
+
+function httpUrl(v: unknown): string | undefined {
+  const s = asString(v)?.trim();
+  if (!s) return undefined;
+  try {
+    const u = new URL(s);
+    return u.protocol === "https:" || u.protocol === "http:" ? u.href : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** 3.x: first non-empty text of [{text, language}]; older: the string itself. */
+function localized(v: unknown): string {
+  if (typeof v === "string") return cleanText(v);
+  if (Array.isArray(v)) {
+    for (const e of v) {
+      if (!isObj(e)) continue;
+      const t = cleanText(str(e, "text"));
+      if (t) return t;
+    }
+  }
+  return "";
+}
+
+/** Like MOTIS get_bool: booleans, 1/0, "true"/"1"/"yes", "false"/"0"/"no". */
+function bool(o: Obj, key: string, def: boolean): boolean {
+  const v = o[key];
+  if (typeof v === "boolean") return v;
+  if (typeof v === "number") return Math.trunc(v) === 1;
+  if (typeof v === "string") {
+    if (v === "true" || v === "1" || v === "yes") return true;
+    if (v === "false" || v === "0" || v === "no") return false;
+  }
+  return def;
+}
+
+/** POSIX seconds (number or numeric string) or an RFC 3339 / ISO 8601 date → ms. */
+export function parseTimestamp(v: unknown): number | undefined {
+  if (typeof v === "number") return Number.isFinite(v) ? v * 1000 : undefined;
+  if (typeof v !== "string") return undefined;
+  if (/^-?\d+$/.test(v.trim())) return Number(v) * 1000;
+  // A date-time without offset is UTC, like MOTIS' "%FT%T" fallback.
+  const s = /T\d\d:\d\d(:\d\d(\.\d+)?)?$/.test(v) ? `${v}Z` : v;
+  const t = Date.parse(s);
+  return Number.isNaN(t) ? undefined : t;
+}
+
+function lat(v: unknown): number | undefined {
+  const n = asNumber(v);
+  return n !== undefined && n >= -90 && n <= 90 ? n : undefined;
+}
+
+function lon(v: unknown): number | undefined {
+  const n = asNumber(v);
+  return n !== undefined && n >= -180 && n <= 180 ? n : undefined;
+}
+
+function envelope<T>(root: unknown, data: T, skipped: number): GbfsFile<T> {
+  const r = root as Obj;
+  const ttl = asNumber(r.ttl);
+  const lastUpdated = parseTimestamp(r.last_updated);
+  const version = asString(r.version);
+  return {
+    ...(lastUpdated !== undefined && { lastUpdated }),
+    ...(ttl !== undefined && ttl > 0 && { ttlS: Math.trunc(ttl) }),
+    ...(version !== undefined && { version }),
+    data,
+    skipped,
+  };
+}
+
+function dataOf(root: unknown): Obj {
+  if (!isObj(root) || !isObj(root.data)) throw new Error("not a GBFS file (no data object)");
+  return root.data;
+}
+
+function arrayAt(o: Obj, key: string): unknown[] {
+  const v = o[key];
+  if (!Array.isArray(v)) throw new Error(`missing ${key} array`);
+  return v;
+}
+
+// ---- geometry ----
+
+function ringOf(v: unknown): Float64Array {
+  if (!Array.isArray(v)) throw new Error("invalid ring");
+  const pts: number[] = [];
+  for (const p of v) {
+    if (!Array.isArray(p) || p.length < 2) throw new Error("invalid point in polygon ring");
+    const x = asNumber(p[0]);
+    const y = asNumber(p[1]);
+    if (x === undefined || y === undefined) throw new Error("invalid point in polygon ring");
+    pts.push(x, y);
+  }
+  if (pts.length <= 4) throw new Error("empty ring in polygon");
+  // close open rings (MOTIS does the same for invalid polygons)
+  if (pts[0] !== pts[pts.length - 2] || pts[1] !== pts[pts.length - 1]) {
+    pts.push(pts[0] as number, pts[1] as number);
+  }
+  return Float64Array.from(pts);
+}
+
+function bboxOfRing(r: Float64Array, b: BBox): BBox {
+  for (let i = 0; i < r.length; i += 2) {
+    const x = r[i] as number;
+    const y = r[i + 1] as number;
+    if (x < b[0]) b[0] = x;
+    if (y < b[1]) b[1] = y;
+    if (x > b[2]) b[2] = x;
+    if (y > b[3]) b[3] = y;
+  }
+  return b;
+}
+
+function polygonOf(v: unknown): Polygon {
+  if (!Array.isArray(v) || v.length === 0) throw new Error("empty polygon in multipolygon");
+  const rings = v.map(ringOf);
+  const bbox = bboxOfRing(rings[0] as Float64Array, [
+    Number.POSITIVE_INFINITY,
+    Number.POSITIVE_INFINITY,
+    Number.NEGATIVE_INFINITY,
+    Number.NEGATIVE_INFINITY,
+  ]);
+  return { rings, bbox };
+}
+
+/** A GeoJSON MultiPolygon (or Polygon, which MOTIS rejects) geometry. */
+export function parseMultiPolygon(g: unknown): MultiPolygon {
+  if (!isObj(g) || !Array.isArray(g.coordinates)) throw new Error("invalid geometry");
+  let polygons: Polygon[];
+  if (g.type === "MultiPolygon") polygons = g.coordinates.map(polygonOf);
+  else if (g.type === "Polygon") polygons = [polygonOf(g.coordinates)];
+  else throw new Error(`expected MultiPolygon, got ${String(g.type)}`);
+  if (polygons.length === 0) throw new Error("empty multipolygon");
+  const bbox: BBox = [
+    Number.POSITIVE_INFINITY,
+    Number.POSITIVE_INFINITY,
+    Number.NEGATIVE_INFINITY,
+    Number.NEGATIVE_INFINITY,
+  ];
+  for (const p of polygons) {
+    bbox[0] = Math.min(bbox[0], p.bbox[0]);
+    bbox[1] = Math.min(bbox[1], p.bbox[1]);
+    bbox[2] = Math.max(bbox[2], p.bbox[2]);
+    bbox[3] = Math.max(bbox[3], p.bbox[3]);
+  }
+  return { polygons, bbox };
+}
+
+// ---- files ----
+
+/** gbfs.json (auto-discovery). */
+export function parseDiscovery(root: unknown): GbfsFile<Discovery> {
+  const data = dataOf(root);
+  let feeds: unknown[] | undefined;
+  if (Array.isArray(data.feeds)) feeds = data.feeds;
+  else {
+    for (const lang of Object.values(data)) {
+      if (isObj(lang) && Array.isArray(lang.feeds)) {
+        feeds = lang.feeds;
+        break;
+      }
+    }
+  }
+  const out = new Map<string, string>();
+  let skipped = 0;
+  for (const f of feeds ?? []) {
+    if (!isObj(f)) {
+      skipped++;
+      continue;
+    }
+    const name = str(f, "name");
+    const url = httpUrl(f.url);
+    if (!name || !url) {
+      skipped++;
+      continue;
+    }
+    out.set(name, url);
+  }
+  return envelope(root, { feeds: out }, skipped);
+}
+
+function rentalUris(o: Obj): RentalUris | undefined {
+  const r = o.rental_uris;
+  if (!isObj(r)) return undefined;
+  const android = cleanUri(r.android);
+  const ios = cleanUri(r.ios);
+  const web = cleanUri(r.web);
+  if (!android && !ios && !web) return undefined;
+  return {
+    ...(android && { android }),
+    ...(ios && { ios }),
+    ...(web && { web }),
+  };
+}
+
+function rentalApp(v: unknown): RentalApp | undefined {
+  if (!isObj(v)) return undefined;
+  const storeUri = cleanUri(v.store_uri);
+  const discoveryUri = cleanUri(v.discovery_uri);
+  if (!storeUri && !discoveryUri) return undefined;
+  return { ...(storeUri && { storeUri }), ...(discoveryUri && { discoveryUri }) };
+}
+
+export function parseSystemInformation(root: unknown): GbfsFile<SystemInformation> {
+  const d = dataOf(root);
+  const apps = isObj(d.rental_apps) ? d.rental_apps : {};
+  const android = rentalApp(apps.android);
+  const ios = rentalApp(apps.ios);
+  const color = isObj(d.brand_assets) ? str(d.brand_assets, "color") : "";
+  return envelope(
+    root,
+    {
+      systemId: cleanText(str(d, "system_id")),
+      name: localized(d.name),
+      shortName: localized(d.short_name ?? d.name_short),
+      operator: localized(d.operator),
+      url: httpUrl(d.url) ?? "",
+      purchaseUrl: httpUrl(d.purchase_url) ?? "",
+      color: /^#[0-9a-f]{3,8}$/i.test(color) ? color : "",
+      rentalApps: { ...(android && { android }), ...(ios && { ios }) },
+    },
+    0,
+  );
+}
+
+export function parseFormFactor(s: string): FormFactor {
+  switch (s) {
+    case "bicycle":
+    case "bike": // non-standard
+      return "BICYCLE";
+    case "cargo_bicycle":
+      return "CARGO_BICYCLE";
+    case "car":
+      return "CAR";
+    case "moped":
+      return "MOPED";
+    case "scooter": // < 3.0
+    case "scooter_standing":
+      return "SCOOTER_STANDING";
+    case "scooter_seated":
+      return "SCOOTER_SEATED";
+    default:
+      return "OTHER";
+  }
+}
+
+export function parsePropulsionType(s: string): PropulsionType {
+  switch (s) {
+    case "electric_assist":
+      return "ELECTRIC_ASSIST";
+    case "electric":
+      return "ELECTRIC";
+    case "combustion":
+      return "COMBUSTION";
+    case "combustion_diesel":
+      return "COMBUSTION_DIESEL";
+    case "hybrid":
+      return "HYBRID";
+    case "plug_in_hybrid":
+      return "PLUG_IN_HYBRID";
+    case "hydrogen_fuel_cell":
+      return "HYDROGEN_FUEL_CELL";
+    default:
+      return "HUMAN";
+  }
+}
+
+/** "hybrid" (return at a station or anywhere allowed) counts as free floating, like MOTIS. */
+export function parseReturnConstraint(s: string): ReturnConstraint | undefined {
+  switch (s) {
+    case "any_station":
+      return "ANY_STATION";
+    case "roundtrip_station":
+      return "ROUNDTRIP_STATION";
+    case "free_floating":
+    case "hybrid":
+      return "NONE";
+    default:
+      return undefined;
+  }
+}
+
+export function parseVehicleTypes(root: unknown): GbfsFile<VehicleType[]> {
+  const out: VehicleType[] = [];
+  let skipped = 0;
+  for (const v of arrayAt(dataOf(root), "vehicle_types")) {
+    if (!isObj(v)) {
+      skipped++;
+      continue;
+    }
+    const id = str(v, "vehicle_type_id");
+    if (!id) {
+      skipped++;
+      continue;
+    }
+    const rc = parseReturnConstraint(str(v, "return_constraint"));
+    const range = asNumber(v.max_range_meters);
+    out.push({
+      id,
+      name: localized(v.name),
+      formFactor: parseFormFactor(str(v, "form_factor")),
+      propulsionType: parsePropulsionType(str(v, "propulsion_type")),
+      ...(rc && { returnConstraint: rc }),
+      ...(range !== undefined && range > 0 && { maxRangeMeters: range }),
+    });
+  }
+  return envelope(root, out, skipped);
+}
+
+export function parseStationInformation(root: unknown): GbfsFile<StationInformation[]> {
+  const out: StationInformation[] = [];
+  let skipped = 0;
+  for (const s of arrayAt(dataOf(root), "stations")) {
+    if (!isObj(s)) {
+      skipped++;
+      continue;
+    }
+    const id = str(s, "station_id");
+    const la = lat(s.lat);
+    const lo = lon(s.lon);
+    if (!id || la === undefined || lo === undefined) {
+      skipped++;
+      continue;
+    }
+    let area: MultiPolygon | undefined;
+    if (isObj(s.station_area)) {
+      try {
+        area = parseMultiPolygon(s.station_area);
+      } catch {
+        // invalid station_area: the station is still usable (MOTIS logs and goes on)
+      }
+    }
+    const uris = rentalUris(s);
+    out.push({
+      id,
+      name: localized(s.name),
+      lat: la,
+      lon: lo,
+      ...(uris && { rentalUris: uris }),
+      ...(area && { area }),
+      isVirtual: bool(s, "is_virtual_station", false),
+    });
+  }
+  return envelope(root, out, skipped);
+}
+
+export function parseStationStatus(root: unknown): GbfsFile<StationStatus[]> {
+  const out: StationStatus[] = [];
+  let skipped = 0;
+  for (const s of arrayAt(dataOf(root), "stations")) {
+    if (!isObj(s)) {
+      skipped++;
+      continue;
+    }
+    const id = str(s, "station_id");
+    if (!id) {
+      skipped++;
+      continue;
+    }
+    // GBFS 3.x (but some 2.x feeds use it as well), else 2.x
+    const num =
+      "num_vehicles_available" in s
+        ? (asCount(s.num_vehicles_available) ?? 0)
+        : (asCount(s.num_bikes_available) ?? 0);
+    const st: StationStatus = {
+      id,
+      numVehiclesAvailable: num,
+      isInstalled: bool(s, "is_installed", true),
+      isRenting: bool(s, "is_renting", true),
+      isReturning: bool(s, "is_returning", true),
+    };
+    if (Array.isArray(s.vehicle_types_available)) {
+      st.vehicleTypesAvailable = [];
+      for (const vt of s.vehicle_types_available) {
+        const typeId = isObj(vt) ? str(vt, "vehicle_type_id") : "";
+        if (!isObj(vt) || !typeId) {
+          skipped++;
+          continue;
+        }
+        st.vehicleTypesAvailable.push({ vehicleTypeId: typeId, count: asCount(vt.count) ?? 0 });
+      }
+    }
+    if (Array.isArray(s.vehicle_docks_available)) {
+      st.vehicleDocksAvailable = [];
+      for (const vd of s.vehicle_docks_available) {
+        if (!isObj(vd) || !Array.isArray(vd.vehicle_type_ids) || !("count" in vd)) {
+          skipped++;
+          continue;
+        }
+        const ids = vd.vehicle_type_ids.map(asString).filter((x): x is string => !!x);
+        st.vehicleDocksAvailable.push({ vehicleTypeIds: ids, count: asCount(vd.count) ?? 0 });
+      }
+    }
+    out.push(st);
+  }
+  return envelope(root, out, skipped);
+}
+
+/** vehicle_status (3.x) and free_bike_status (1.x/2.x). */
+export function parseVehicleStatus(root: unknown): GbfsFile<VehicleStatus[]> {
+  const data = dataOf(root);
+  const arr = Array.isArray(data.vehicles)
+    ? data.vehicles
+    : Array.isArray(data.bikes)
+      ? data.bikes
+      : undefined;
+  if (!arr) throw new Error("missing vehicles/bikes array");
+  const out: VehicleStatus[] = [];
+  let skipped = 0;
+  for (const v of arr) {
+    if (!isObj(v)) {
+      skipped++;
+      continue;
+    }
+    const id = str(v, "vehicle_id") || str(v, "bike_id");
+    const stationId = str(v, "station_id");
+    const hasPos = "lat" in v && "lon" in v;
+    const la = hasPos ? lat(v.lat) : undefined;
+    const lo = hasPos ? lon(v.lon) : undefined;
+    if (!id || (hasPos && (la === undefined || lo === undefined)) || (!hasPos && !stationId)) {
+      skipped++;
+      continue;
+    }
+    const homeStationId = str(v, "home_station_id");
+    const uris = rentalUris(v);
+    const range = asNumber(v.current_range_meters);
+    out.push({
+      id,
+      ...(la !== undefined && lo !== undefined && { lat: la, lon: lo }),
+      vehicleTypeId: str(v, "vehicle_type_id"),
+      ...(stationId && { stationId }),
+      ...(homeStationId && { homeStationId }),
+      isReserved: bool(v, "is_reserved", false),
+      isDisabled: bool(v, "is_disabled", false),
+      ...(uris && { rentalUris: uris }),
+      ...(range !== undefined && range >= 0 && { currentRangeMeters: range }),
+    });
+  }
+  return envelope(root, out, skipped);
+}
+
+function vehicleTypeIdsOf(v: unknown): string[] {
+  if (Array.isArray(v)) return v.map(asString).filter((x): x is string => x !== undefined);
+  const s = asString(v);
+  return s === undefined ? [] : [s];
+}
+
+export function parseRule(r: Obj): GeofencingRule {
+  let ids = vehicleTypeIdsOf(r.vehicle_type_ids);
+  if (ids.length === 0) ids = vehicleTypeIdsOf(r.vehicle_type_id);
+  const rideAllowed = bool(r, "ride_allowed", true); // 2.x
+  return {
+    vehicleTypeIds: ids,
+    rideStartAllowed: bool(r, "ride_start_allowed", rideAllowed),
+    rideEndAllowed: bool(r, "ride_end_allowed", rideAllowed),
+    rideThroughAllowed: bool(r, "ride_through_allowed", rideAllowed),
+    ...("station_parking" in r && { stationParking: bool(r, "station_parking", false) }),
+  };
+}
+
+function rulesOf(v: unknown): { rules: GeofencingRule[]; skipped: number } {
+  const rules: GeofencingRule[] = [];
+  let skipped = 0;
+  if (Array.isArray(v)) {
+    for (const r of v) {
+      if (isObj(r)) rules.push(parseRule(r));
+      else skipped++;
+    }
+  }
+  return { rules, skipped };
+}
+
+export function parseGeofencingZones(root: unknown): GbfsFile<GeofencingZones> {
+  const data = dataOf(root);
+  const fc = data.geofencing_zones;
+  if (!isObj(fc) || fc.type !== "FeatureCollection") {
+    throw new Error("geofencing_zones is not a FeatureCollection");
+  }
+  const zones: GeofencingZone[] = [];
+  let skipped = 0;
+  for (const f of arrayAt(fc, "features")) {
+    if (!isObj(f) || !isObj(f.properties) || !Array.isArray(f.properties.rules)) {
+      skipped++;
+      continue;
+    }
+    const { rules, skipped: s } = rulesOf(f.properties.rules);
+    skipped += s;
+    if (rules.length === 0) {
+      skipped++;
+      continue;
+    }
+    try {
+      zones.push({
+        name: localized(f.properties.name),
+        geometry: parseMultiPolygon(f.geometry),
+        rules,
+      });
+    } catch {
+      skipped++;
+    }
+  }
+  // required in 3.0, but some feeds don't have it
+  const g = rulesOf(data.global_rules);
+  return envelope(root, { zones, globalRules: g.rules }, skipped + g.skipped);
+}
+
+/** The files of a feed we read, in the order they are fetched. */
+export const FEED_FILES = [
+  "system_information",
+  "vehicle_types",
+  "station_information",
+  "station_status",
+  "vehicle_status", // 3.x
+  "free_bike_status", // 1.x / 2.x
+  "geofencing_zones",
+] as const;
+
+export type FeedFileName = (typeof FEED_FILES)[number];
+
+export function isFeedFile(name: string): name is FeedFileName {
+  return (FEED_FILES as readonly string[]).includes(name);
+}
+
+/**
+ * Parses one file of a feed into (a copy of) `feed`. `fetchedAt` (ms) is when we received it;
+ * a status file counts as current as of min(fetchedAt, its last_updated).
+ */
+export function applyFile(
+  feed: ParsedFeed,
+  name: FeedFileName,
+  root: unknown,
+  fetchedAt: number,
+): { feed: ParsedFeed; ttlS?: number; lastUpdated?: number; skipped: number } {
+  let file: GbfsFile<unknown>;
+  const next: ParsedFeed = { ...feed };
+  switch (name) {
+    case "system_information": {
+      const f = parseSystemInformation(root);
+      next.systemInformation = f.data;
+      file = f;
+      break;
+    }
+    case "vehicle_types": {
+      const f = parseVehicleTypes(root);
+      next.vehicleTypes = f.data;
+      file = f;
+      break;
+    }
+    case "station_information": {
+      const f = parseStationInformation(root);
+      next.stationInformation = f.data;
+      file = f;
+      break;
+    }
+    case "station_status": {
+      const f = parseStationStatus(root);
+      next.stationStatus = f.data;
+      next.stationStatusAt = Math.min(fetchedAt, f.lastUpdated ?? fetchedAt);
+      if (f.ttlS !== undefined) next.stationStatusTtlS = f.ttlS;
+      else delete next.stationStatusTtlS;
+      file = f;
+      break;
+    }
+    case "vehicle_status":
+    case "free_bike_status": {
+      const f = parseVehicleStatus(root);
+      next.vehicleStatus = f.data;
+      next.vehicleStatusAt = Math.min(fetchedAt, f.lastUpdated ?? fetchedAt);
+      if (f.ttlS !== undefined) next.vehicleStatusTtlS = f.ttlS;
+      else delete next.vehicleStatusTtlS;
+      file = f;
+      break;
+    }
+    case "geofencing_zones": {
+      const f = parseGeofencingZones(root);
+      next.geofencingZones = f.data;
+      file = f;
+      break;
+    }
+  }
+  if (file.lastUpdated !== undefined) {
+    next.lastUpdated = Math.max(next.lastUpdated ?? 0, file.lastUpdated);
+  }
+  return {
+    feed: next,
+    ...(file.ttlS !== undefined && { ttlS: file.ttlS }),
+    ...(file.lastUpdated !== undefined && { lastUpdated: file.lastUpdated }),
+    skipped: file.skipped,
+  };
+}

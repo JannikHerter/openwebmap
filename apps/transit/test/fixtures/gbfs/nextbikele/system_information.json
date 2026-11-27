@@ -1,0 +1,29 @@
+{
+  "last_updated": 1795765885,
+  "ttl": 60,
+  "data": {
+    "system_id": "nextbike_le",
+    "language": "de",
+    "name": "nextbike Leipzig",
+    "operator": "nextbike GmbH, Karl-Heine-Str. 46, 04229 Leipzig",
+    "url": "https://www.nextbike.de/leipzig/",
+    "phone_number": "00493069205046",
+    "email": "kundenservice@nextbike.de",
+    "feed_contact_email": "gbfs@nextbike.net",
+    "timezone": "Europe/Berlin",
+    "license_id": "CC0-1.0",
+    "rental_apps": {
+      "android": {
+        "store_uri": "https://play.google.com/store/apps/details?id=de.nextbike",
+        "discovery_uri": "nextbike://",
+        "x_app_link_host": "app.nextbike.net"
+      },
+      "ios": {
+        "store_uri": "https://apps.apple.com/app/id504288371",
+        "discovery_uri": "nextbike://",
+        "x_universal_link_host": "app.nextbike.net"
+      }
+    }
+  },
+  "version": "2.3"
+}

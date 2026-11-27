@@ -1,0 +1,59 @@
+{
+  "last_updated": "2026-11-26T10:22:50Z",
+  "ttl": 86400,
+  "version": "3.0",
+  "data": {
+    "stations": [
+      {
+        "station_id": "CAB:Station:b9fe97da-4de8-3eaf-854a-ecb18287bd3f",
+        "name": [{ "text": "Maarweg (Stadtbahn) / Kitschburger Str.", "language": "de" }],
+        "lat": 50.93672180175781,
+        "lon": 6.9005022048950195,
+        "rental_uris": {
+          "android": "https://www.callabike.de/app",
+          "ios": "https://www.callabike.de/app"
+        }
+      },
+      {
+        "station_id": "CAB:Station:2ad702cc-412e-349c-89ad-a0d0255a1235",
+        "name": [{ "text": "Clarenbachstift (Stadtbahn) / Aachener Str.", "language": "de" }],
+        "lat": 50.93745803833008,
+        "lon": 6.894992828369141,
+        "rental_uris": {
+          "android": "https://www.callabike.de/app",
+          "ios": "https://www.callabike.de/app"
+        }
+      },
+      {
+        "station_id": "CAB:Station:8495c528-ec06-3962-8a7c-ceaa1c62e06b",
+        "name": [{ "text": "Roman-Kühnel-Weg / Olympiaweg", "language": "de" }],
+        "lat": 50.93404769897461,
+        "lon": 6.881210803985596,
+        "rental_uris": {
+          "android": "https://www.callabike.de/app",
+          "ios": "https://www.callabike.de/app"
+        }
+      },
+      {
+        "station_id": "CAB:Station:590a13c5-485f-34ae-ae43-6908d44a4d31",
+        "name": [{ "text": "Friedrich-Schmidt-Str. / Voigtelstr.", "language": "de" }],
+        "lat": 50.93459701538086,
+        "lon": 6.894928932189941,
+        "rental_uris": {
+          "android": "https://www.callabike.de/app",
+          "ios": "https://www.callabike.de/app"
+        }
+      },
+      {
+        "station_id": "CAB:Station:1dd8e7db-c1a8-3132-9be2-a956f982f346",
+        "name": [{ "text": "Friedrich-Schmidt-Str. / Kitschburger Str.", "language": "de" }],
+        "lat": 50.93434143066406,
+        "lon": 6.901094913482666,
+        "rental_uris": {
+          "android": "https://www.callabike.de/app",
+          "ios": "https://www.callabike.de/app"
+        }
+      }
+    ]
+  }
+}

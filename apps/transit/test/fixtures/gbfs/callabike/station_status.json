@@ -1,0 +1,69 @@
+{
+  "last_updated": "2026-11-27T07:47:32Z",
+  "ttl": 240,
+  "version": "3.0",
+  "data": {
+    "stations": [
+      {
+        "station_id": "CAB:Station:b9fe97da-4de8-3eaf-854a-ecb18287bd3f",
+        "num_vehicles_available": 4,
+        "vehicle_types_available": [
+          { "vehicle_type_id": "CAB:VehicleType:885345af-ce68-30c4-b66d-10861790c4d6", "count": 4 }
+        ],
+        "num_docks_available": 36,
+        "is_installed": true,
+        "is_renting": true,
+        "is_returning": true,
+        "last_reported": "2026-11-27T07:47:31Z"
+      },
+      {
+        "station_id": "CAB:Station:2ad702cc-412e-349c-89ad-a0d0255a1235",
+        "num_vehicles_available": 3,
+        "vehicle_types_available": [
+          { "vehicle_type_id": "CAB:VehicleType:885345af-ce68-30c4-b66d-10861790c4d6", "count": 3 }
+        ],
+        "num_docks_available": 37,
+        "is_installed": true,
+        "is_renting": true,
+        "is_returning": true,
+        "last_reported": "2026-11-27T07:47:31Z"
+      },
+      {
+        "station_id": "CAB:Station:8495c528-ec06-3962-8a7c-ceaa1c62e06b",
+        "num_vehicles_available": 2,
+        "vehicle_types_available": [
+          { "vehicle_type_id": "CAB:VehicleType:885345af-ce68-30c4-b66d-10861790c4d6", "count": 2 }
+        ],
+        "num_docks_available": 38,
+        "is_installed": true,
+        "is_renting": true,
+        "is_returning": true,
+        "last_reported": "2026-11-27T07:47:31Z"
+      },
+      {
+        "station_id": "CAB:Station:590a13c5-485f-34ae-ae43-6908d44a4d31",
+        "num_vehicles_available": 1,
+        "vehicle_types_available": [
+          { "vehicle_type_id": "CAB:VehicleType:885345af-ce68-30c4-b66d-10861790c4d6", "count": 1 }
+        ],
+        "num_docks_available": 39,
+        "is_installed": true,
+        "is_renting": true,
+        "is_returning": true,
+        "last_reported": "2026-11-27T07:47:31Z"
+      },
+      {
+        "station_id": "CAB:Station:1dd8e7db-c1a8-3132-9be2-a956f982f346",
+        "num_vehicles_available": 5,
+        "vehicle_types_available": [
+          { "vehicle_type_id": "CAB:VehicleType:885345af-ce68-30c4-b66d-10861790c4d6", "count": 5 }
+        ],
+        "num_docks_available": 35,
+        "is_installed": true,
+        "is_renting": true,
+        "is_returning": true,
+        "last_reported": "2026-11-27T07:47:31Z"
+      }
+    ]
+  }
+}

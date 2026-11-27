@@ -1,0 +1,73 @@
+{
+  "ttl": 60,
+  "last_updated": 1795765946,
+  "data": {
+    "stations": [
+      {
+        "station_id": "26224",
+        "name": " Wik, Kanalfähre - Busstation",
+        "lat": 54.3655075,
+        "lon": 10.1315889,
+        "region_id": "866",
+        "is_virtual_station": true,
+        "capacity": 20,
+        "vehicle_capacity": { "bike": 20, "ebike": 20, "cargo": 20, "ecargo": 20 },
+        "rental_uris": {
+          "android": "https://dnky.bike/deeplink_hubs?hub_id=26224",
+          "ios": "https://dnky.bike/deeplink_hubs?hub_id=26224"
+        },
+        "address": ", ",
+        "post_code": ""
+      },
+      {
+        "station_id": "24374",
+        "name": "Holsten-/Hafenstrasse",
+        "lat": 54.321,
+        "lon": 10.135389,
+        "region_id": "866",
+        "is_virtual_station": true,
+        "capacity": 20,
+        "vehicle_capacity": { "bike": 20, "ebike": 20, "cargo": 20, "ecargo": 20 },
+        "rental_uris": {
+          "android": "https://dnky.bike/deeplink_hubs?hub_id=24374",
+          "ios": "https://dnky.bike/deeplink_hubs?hub_id=24374"
+        },
+        "address": ", ",
+        "post_code": ""
+      },
+      {
+        "station_id": "29663",
+        "name": "GTZ Raisdorf",
+        "lat": 54.2914887,
+        "lon": 10.2264654,
+        "region_id": "866",
+        "is_virtual_station": true,
+        "capacity": 15,
+        "vehicle_capacity": { "bike": 15, "ebike": 15, "cargo": 15, "ecargo": 15 },
+        "rental_uris": {
+          "android": "https://dnky.bike/deeplink_hubs?hub_id=29663",
+          "ios": "https://dnky.bike/deeplink_hubs?hub_id=29663"
+        },
+        "address": ", ",
+        "post_code": ""
+      },
+      {
+        "station_id": "24463",
+        "name": "Haimkrogkoppel",
+        "lat": 54.2429308,
+        "lon": 10.2994182,
+        "region_id": "866",
+        "is_virtual_station": true,
+        "capacity": 20,
+        "vehicle_capacity": { "bike": 20, "ebike": 20, "cargo": 20, "ecargo": 20 },
+        "rental_uris": {
+          "android": "https://dnky.bike/deeplink_hubs?hub_id=24463",
+          "ios": "https://dnky.bike/deeplink_hubs?hub_id=24463"
+        },
+        "address": ", ",
+        "post_code": ""
+      }
+    ]
+  },
+  "version": "2.3"
+}

@@ -9,6 +9,7 @@
 #   2322  geocoder (search, direct, for debugging; Photon fallback: 2323 with --profile photon)
 #   8090  traffic  (direct, for debugging)
 #   8095  MOTIS    (public transport, direct, for debugging)
+#   8096  transit  (walks and shared vehicles for MOTIS' plans, direct, for debugging)
 
 name: openwebmap
 
@@ -164,6 +165,42 @@ services:
     restart: unless-stopped
     logging: *logging
 
+  # Walks and shared bikes/scooters/cars to, from and instead of public transport
+  # (apps/transit): computes them with Valhalla and hands MOTIS the times to/from the stops,
+  # so MOTIS needs no street graph of its own (docs/data-sources/transit.md#streets).
+  # Serves /api/transit/v6/plan; reads the sharing feed list from data/transit/live.
+  transit:
+    build:
+      context: ..
+      dockerfile: infra/transit/Dockerfile
+    image: openwebmap/transit:local
+    user: "${UID:-1000}:${GID:-1000}"
+    environment:
+      TRANSIT_HOST: "0.0.0.0"
+      TRANSIT_MOTIS_URL: "http://motis:8080"
+      TRANSIT_VALHALLA_URL: "http://valhalla:8002"
+      TRANSIT_GBFS_FEEDS_FILE: "/transit/live/gbfs-feeds.json"
+      # parallel requests to Valhalla: its worker threads (VALHALLA_THREADS) plus a little queue
+      TRANSIT_VALHALLA_CONCURRENCY: "${TRANSIT_VALHALLA_CONCURRENCY:-6}"
+      NODE_OPTIONS: "--max-old-space-size=${TRANSIT_HEAP_MB:-384}"
+    volumes:
+      - ../data/transit:/transit:ro
+    ports:
+      - "127.0.0.1:8096:8096"
+    restart: unless-stopped
+    logging: *logging
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "node",
+          "-e",
+          "fetch('http://127.0.0.1:8096/health').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))",
+        ]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+
   gateway:
     image: caddy:2.10
     environment:
@@ -172,8 +209,11 @@ services:
       TRAFFIC_UPSTREAM: "${TRAFFIC_UPSTREAM:-host.docker.internal:8090}"
       # Same for the places service (`pnpm dev:places`); production: PLACES_UPSTREAM=places:8091
       PLACES_UPSTREAM: "${PLACES_UPSTREAM:-host.docker.internal:8091}"
-      # Public transport (MOTIS container)
+      # Public transport: MOTIS for departures, trips and stops; plans through the transit
+      # service (walks and shared vehicles). With MOTIS' own street graph
+      # (TRANSIT_STREET_GRAPH=1 import) set TRANSIT_PLAN_UPSTREAM=motis:8080.
       TRANSIT_UPSTREAM: "${TRANSIT_UPSTREAM:-motis:8080}"
+      TRANSIT_PLAN_UPSTREAM: "${TRANSIT_PLAN_UPSTREAM:-transit:8096}"
     extra_hosts:
       - "host.docker.internal:host-gateway"
     volumes:

@@ -1,0 +1,43 @@
+{
+  "ttl": 60,
+  "last_updated": 1795765946,
+  "data": {
+    "vehicle_types": [
+      {
+        "vehicle_type_id": "bike",
+        "form_factor": "bicycle",
+        "propulsion_type": "human",
+        "name": "Bike",
+        "default_pricing_plan_id": "633",
+        "pricing_plan_ids": ["633"]
+      },
+      {
+        "vehicle_type_id": "ebike",
+        "form_factor": "bicycle",
+        "propulsion_type": "electric_assist",
+        "max_range_meters": 50000,
+        "name": "Ebike",
+        "default_pricing_plan_id": "634",
+        "pricing_plan_ids": ["634"]
+      },
+      {
+        "vehicle_type_id": "cargo",
+        "form_factor": "cargo_bicycle",
+        "propulsion_type": "human",
+        "name": "Cargo",
+        "default_pricing_plan_id": "637",
+        "pricing_plan_ids": ["637"]
+      },
+      {
+        "vehicle_type_id": "ecargo",
+        "form_factor": "cargo_bicycle",
+        "propulsion_type": "electric_assist",
+        "max_range_meters": 50000,
+        "name": "Ecargo",
+        "default_pricing_plan_id": "638",
+        "pricing_plan_ids": ["638"]
+      }
+    ]
+  },
+  "version": "2.3"
+}

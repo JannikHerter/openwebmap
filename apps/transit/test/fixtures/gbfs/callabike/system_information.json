@@ -1,0 +1,26 @@
+{
+  "last_updated": "2026-11-26T10:22:50Z",
+  "ttl": 86400,
+  "version": "3.0",
+  "data": {
+    "system_id": "callabike",
+    "languages": ["de"],
+    "name": [{ "text": "Call a Bike", "language": "de" }],
+    "opening_hours": "24/7",
+    "short_name": [{ "text": "CaB", "language": "de" }],
+    "operator": [{ "text": "Deutsche Bahn Connect GmbH", "language": "de" }],
+    "url": "https://www.callabike.de",
+    "feed_contact_email": "doServices.Sirius.Team@deutschebahn.com",
+    "timezone": "Europe/Berlin",
+    "rental_apps": {
+      "android": {
+        "store_uri": "https://play.google.com/store/apps/details?id=de.bahn.callabike",
+        "discovery_uri": "callabike://"
+      },
+      "ios": {
+        "store_uri": "https://apps.apple.com/de/app/call-a-bike/id420360589",
+        "discovery_uri": "callabike://"
+      }
+    }
+  }
+}

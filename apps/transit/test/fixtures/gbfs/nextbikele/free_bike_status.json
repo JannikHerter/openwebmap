@@ -1,0 +1,185 @@
+{
+  "last_updated": 1795765885,
+  "ttl": 60,
+  "data": {
+    "bikes": [
+      {
+        "bike_id": "1RkPKr20mD3vwEJuaY4XwZgxvB4Q7XGA",
+        "is_reserved": false,
+        "is_disabled": false,
+        "rental_uris": {
+          "android": "https://app.nextbike.net/station?id=8308",
+          "ios": "https://app.nextbike.net/station?id=8308",
+          "web": "https://nxtb.it/p/8308"
+        },
+        "lat": 51.326737,
+        "lon": 12.358117,
+        "vehicle_type_id": "196",
+        "station_id": "8308",
+        "pricing_plan_id": "Rate0311"
+      },
+      {
+        "bike_id": "pdyLwe2j8gWmpq7HXAZKMGnqEvlA5NRZ",
+        "is_reserved": false,
+        "is_disabled": false,
+        "rental_uris": {
+          "android": "https://app.nextbike.net/station?id=8308",
+          "ios": "https://app.nextbike.net/station?id=8308",
+          "web": "https://nxtb.it/p/8308"
+        },
+        "lat": 51.326737,
+        "lon": 12.358117,
+        "vehicle_type_id": "431",
+        "station_id": "8308",
+        "pricing_plan_id": "Rate0311"
+      },
+      {
+        "bike_id": "904WkXwzVogAWAms7ABByYnBy1mxZLaN",
+        "is_reserved": false,
+        "is_disabled": false,
+        "rental_uris": {
+          "android": "https://app.nextbike.net/station?id=16337",
+          "ios": "https://app.nextbike.net/station?id=16337",
+          "web": "https://nxtb.it/p/16337"
+        },
+        "lat": 51.343658,
+        "lon": 12.378786,
+        "vehicle_type_id": "71",
+        "station_id": "16337",
+        "pricing_plan_id": "Rate0311"
+      },
+      {
+        "bike_id": "9Gkzo1ZE8VgadR3sLdPxao6l4NXbAYxa",
+        "is_reserved": false,
+        "is_disabled": false,
+        "rental_uris": {
+          "android": "https://app.nextbike.net/station?id=16337",
+          "ios": "https://app.nextbike.net/station?id=16337",
+          "web": "https://nxtb.it/p/16337"
+        },
+        "lat": 51.343658,
+        "lon": 12.378786,
+        "vehicle_type_id": "196",
+        "station_id": "16337",
+        "pricing_plan_id": "Rate0311"
+      },
+      {
+        "bike_id": "O1RkPKr20mD3ow9IaYN2LdDxvB4Q7XGA",
+        "is_reserved": false,
+        "is_disabled": false,
+        "rental_uris": {
+          "android": "https://app.nextbike.net/station?id=32021",
+          "ios": "https://app.nextbike.net/station?id=32021",
+          "web": "https://nxtb.it/p/32021"
+        },
+        "lat": 51.343813,
+        "lon": 12.381495,
+        "vehicle_type_id": "431",
+        "station_id": "32021",
+        "pricing_plan_id": "Rate0311"
+      },
+      {
+        "bike_id": "MbW8y2Kmdgz7aoqtP823M4DEQ5PYajOx",
+        "is_reserved": false,
+        "is_disabled": false,
+        "rental_uris": {
+          "android": "https://app.nextbike.net/station?id=32021",
+          "ios": "https://app.nextbike.net/station?id=32021",
+          "web": "https://nxtb.it/p/32021"
+        },
+        "lat": 51.343813,
+        "lon": 12.381495,
+        "vehicle_type_id": "196",
+        "station_id": "32021",
+        "pricing_plan_id": "Rate0311"
+      },
+      {
+        "bike_id": "18JX2eK4MD9QxQwiK9aZ58Dd0xrm7QPl",
+        "is_reserved": false,
+        "is_disabled": false,
+        "rental_uris": {
+          "android": "https://app.nextbike.net/station?id=32097",
+          "ios": "https://app.nextbike.net/station?id=32097",
+          "web": "https://nxtb.it/p/32097"
+        },
+        "lat": 51.344577,
+        "lon": 12.379628,
+        "vehicle_type_id": "196",
+        "station_id": "32097",
+        "pricing_plan_id": "Rate0311"
+      },
+      {
+        "bike_id": "q5A8MmkpEnPLO9Xf5WkeG1nWNKY0zjo2",
+        "is_reserved": false,
+        "is_disabled": false,
+        "rental_uris": {
+          "android": "https://app.nextbike.net/station?id=32097",
+          "ios": "https://app.nextbike.net/station?id=32097",
+          "web": "https://nxtb.it/p/32097"
+        },
+        "lat": 51.344577,
+        "lon": 12.379628,
+        "vehicle_type_id": "431",
+        "station_id": "32097",
+        "pricing_plan_id": "Rate0311"
+      },
+      {
+        "bike_id": "AvP71V3WxnvoLxqUkaPWmB65aJzbr9BM",
+        "is_reserved": false,
+        "is_disabled": false,
+        "rental_uris": {
+          "android": "https://app.nextbike.net/station?id=661044994",
+          "ios": "https://app.nextbike.net/station?id=661044994",
+          "web": "https://nxtb.it/p/661044994"
+        },
+        "lat": 51.355591,
+        "lon": 12.414517,
+        "vehicle_type_id": "431",
+        "pricing_plan_id": "Rate0311"
+      },
+      {
+        "bike_id": "MbW8y2KmdgzmZ5qSPLN10v6EQ5PYajOx",
+        "is_reserved": false,
+        "is_disabled": false,
+        "rental_uris": {
+          "android": "https://app.nextbike.net/station?id=657989497",
+          "ios": "https://app.nextbike.net/station?id=657989497",
+          "web": "https://nxtb.it/p/657989497"
+        },
+        "lat": 51.358178,
+        "lon": 12.411712,
+        "vehicle_type_id": "196",
+        "pricing_plan_id": "Rate0311"
+      },
+      {
+        "bike_id": "qmz5E8JrL6YbXPKT2GyEwvgkGbjevad2",
+        "is_reserved": false,
+        "is_disabled": false,
+        "rental_uris": {
+          "android": "https://app.nextbike.net/station?id=651304489",
+          "ios": "https://app.nextbike.net/station?id=651304489",
+          "web": "https://nxtb.it/p/651304489"
+        },
+        "lat": 51.368742,
+        "lon": 12.435062,
+        "vehicle_type_id": "71",
+        "pricing_plan_id": "Rate0311"
+      },
+      {
+        "bike_id": "EY3RdQeVNgQANMrFlqbW32g5wy2rJKk4",
+        "is_reserved": false,
+        "is_disabled": false,
+        "rental_uris": {
+          "android": "https://app.nextbike.net/station?id=650716375",
+          "ios": "https://app.nextbike.net/station?id=650716375",
+          "web": "https://nxtb.it/p/650716375"
+        },
+        "lat": 51.251133,
+        "lon": 12.315621,
+        "vehicle_type_id": "196",
+        "pricing_plan_id": "Rate0311"
+      }
+    ]
+  },
+  "version": "2.3"
+}

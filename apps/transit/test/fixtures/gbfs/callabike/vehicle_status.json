@@ -1,0 +1,123 @@
+{
+  "last_updated": "2026-11-27T07:47:32Z",
+  "ttl": 240,
+  "version": "3.0",
+  "data": {
+    "vehicles": [
+      {
+        "vehicle_id": "CAB:Vehicle:b01f6595-5480-3dc3-b0dd-01f757d440f9",
+        "lat": 50.93665313720703,
+        "lon": 6.900357246398926,
+        "is_reserved": false,
+        "is_disabled": false,
+        "rental_uris": {
+          "android": "https://www.callabike.de/bike?number=19149",
+          "ios": "https://www.callabike.de/bike?number=19149"
+        },
+        "vehicle_type_id": "CAB:VehicleType:885345af-ce68-30c4-b66d-10861790c4d6",
+        "station_id": "CAB:Station:b9fe97da-4de8-3eaf-854a-ecb18287bd3f"
+      },
+      {
+        "vehicle_id": "CAB:Vehicle:4c93e181-6641-3da6-9b1c-a433c866d9e5",
+        "lat": 50.936859130859375,
+        "lon": 6.900511264801025,
+        "is_reserved": false,
+        "is_disabled": false,
+        "rental_uris": {
+          "android": "https://www.callabike.de/bike?number=20393",
+          "ios": "https://www.callabike.de/bike?number=20393"
+        },
+        "vehicle_type_id": "CAB:VehicleType:885345af-ce68-30c4-b66d-10861790c4d6",
+        "station_id": "CAB:Station:b9fe97da-4de8-3eaf-854a-ecb18287bd3f"
+      },
+      {
+        "vehicle_id": "CAB:Vehicle:43447ae8-b987-384b-8539-68fb9f938cde",
+        "lat": 50.93643569946289,
+        "lon": 6.900708198547363,
+        "is_reserved": false,
+        "is_disabled": false,
+        "rental_uris": {
+          "android": "https://www.callabike.de/bike?number=19575",
+          "ios": "https://www.callabike.de/bike?number=19575"
+        },
+        "vehicle_type_id": "CAB:VehicleType:885345af-ce68-30c4-b66d-10861790c4d6",
+        "station_id": "CAB:Station:b9fe97da-4de8-3eaf-854a-ecb18287bd3f"
+      },
+      {
+        "vehicle_id": "CAB:Vehicle:4458707e-aea9-3785-a478-122f883f74b7",
+        "lat": 50.936824798583984,
+        "lon": 6.900631904602051,
+        "is_reserved": false,
+        "is_disabled": false,
+        "rental_uris": {
+          "android": "https://www.callabike.de/bike?number=20292",
+          "ios": "https://www.callabike.de/bike?number=20292"
+        },
+        "vehicle_type_id": "CAB:VehicleType:885345af-ce68-30c4-b66d-10861790c4d6",
+        "station_id": "CAB:Station:b9fe97da-4de8-3eaf-854a-ecb18287bd3f"
+      },
+      {
+        "vehicle_id": "CAB:Vehicle:dbb77b62-ae88-3389-942b-c4b906066292",
+        "lat": 50.93443298339844,
+        "lon": 6.901360034942627,
+        "is_reserved": false,
+        "is_disabled": false,
+        "rental_uris": {
+          "android": "https://www.callabike.de/bike?number=15301",
+          "ios": "https://www.callabike.de/bike?number=15301"
+        },
+        "vehicle_type_id": "CAB:VehicleType:885345af-ce68-30c4-b66d-10861790c4d6",
+        "station_id": "CAB:Station:1dd8e7db-c1a8-3132-9be2-a956f982f346"
+      },
+      {
+        "vehicle_id": "CAB:Vehicle:0780e8f5-d5df-3c21-9dca-fae6e0f35043",
+        "lat": 50.934326171875,
+        "lon": 6.90106201171875,
+        "is_reserved": false,
+        "is_disabled": false,
+        "rental_uris": {
+          "android": "https://www.callabike.de/bike?number=12705",
+          "ios": "https://www.callabike.de/bike?number=12705"
+        },
+        "vehicle_type_id": "CAB:VehicleType:885345af-ce68-30c4-b66d-10861790c4d6",
+        "station_id": "CAB:Station:1dd8e7db-c1a8-3132-9be2-a956f982f346"
+      },
+      {
+        "vehicle_id": "CAB:Vehicle:94a63c28-0367-3984-bb95-97e0dd7abb1c",
+        "lat": 50.8829345703125,
+        "lon": 7.057377815246582,
+        "is_reserved": false,
+        "is_disabled": false,
+        "rental_uris": {
+          "android": "https://www.callabike.de/bike?number=20141",
+          "ios": "https://www.callabike.de/bike?number=20141"
+        },
+        "vehicle_type_id": "CAB:VehicleType:885345af-ce68-30c4-b66d-10861790c4d6"
+      },
+      {
+        "vehicle_id": "CAB:Vehicle:413dbafe-dc2c-3a00-bd0f-6983affcc50b",
+        "lat": 50.928321838378906,
+        "lon": 6.928320407867432,
+        "is_reserved": false,
+        "is_disabled": false,
+        "rental_uris": {
+          "android": "https://www.callabike.de/bike?number=17679",
+          "ios": "https://www.callabike.de/bike?number=17679"
+        },
+        "vehicle_type_id": "CAB:VehicleType:885345af-ce68-30c4-b66d-10861790c4d6"
+      },
+      {
+        "vehicle_id": "CAB:Vehicle:7fbf2d8e-7b84-390f-99e2-698db2d22362",
+        "lat": 50.96961212158203,
+        "lon": 6.959378242492676,
+        "is_reserved": false,
+        "is_disabled": false,
+        "rental_uris": {
+          "android": "https://www.callabike.de/bike?number=16783",
+          "ios": "https://www.callabike.de/bike?number=16783"
+        },
+        "vehicle_type_id": "CAB:VehicleType:885345af-ce68-30c4-b66d-10861790c4d6"
+      }
+    ]
+  }
+}

@@ -1,0 +1,326 @@
+import type { LatLon } from "./geo.ts";
+import {
+  type CompactExpansion,
+  compactFromGeoJson,
+  type ExpansionGeoJson,
+  ExpansionTree,
+  parseExpansion,
+} from "./tree.ts";
+
+/** Valhalla costings we use, with the speeds MOTIS' street router (osr) assumes. */
+export type Costing = "pedestrian" | "bicycle" | "auto";
+
+export interface ValhallaOptions {
+  baseUrl: string;
+  fetch?: typeof fetch;
+  timeoutMs?: number;
+  /** Walking speed in m/s (osr's foot profile: 1.2). */
+  walkSpeed: number;
+  /** Cycling speed in m/s (osr's bike profile: 4.2), for search radii. */
+  bikeSpeed: number;
+  /**
+   * Valhalla's `cycling_speed` (km/h). Valhalla adds time at junctions and on hills, osr
+   * doesn't: 18 km/h (with use_hills/use_roads 1) gives the same ride times as osr's 4.2 m/s
+   * (median ratio 1.006 over 130 rides from MOTIS answers).
+   */
+  bikeValhallaKmh?: number;
+}
+
+/** A semaphore: Valhalla has a few worker threads, don't queue unbounded work on it. */
+export class Limiter {
+  private active = 0;
+  private readonly queue: Array<() => void> = [];
+  private readonly max: number;
+  constructor(max: number) {
+    this.max = max;
+  }
+  async run<T>(f: () => Promise<T>): Promise<T> {
+    if (this.active >= this.max) await new Promise<void>((resolve) => this.queue.push(resolve));
+    this.active++;
+    try {
+      return await f();
+    } finally {
+      this.active--;
+      this.queue.shift()?.();
+    }
+  }
+}
+
+export class Valhalla {
+  private readonly opts: ValhallaOptions;
+  private readonly fetch: typeof fetch;
+  private readonly limiter: Limiter;
+
+  constructor(opts: ValhallaOptions, limiter = new Limiter(8)) {
+    this.opts = opts;
+    this.fetch = opts.fetch ?? fetch;
+    this.limiter = limiter;
+  }
+
+  get walkSpeed(): number {
+    return this.opts.walkSpeed;
+  }
+  get bikeSpeed(): number {
+    return this.opts.bikeSpeed;
+  }
+
+  costingOptions(costing: Costing): Record<string, unknown> {
+    if (costing === "pedestrian")
+      return { pedestrian: { walking_speed: this.opts.walkSpeed * 3.6 } };
+    if (costing === "bicycle")
+      return {
+        bicycle: {
+          cycling_speed: this.opts.bikeValhallaKmh ?? 18,
+          use_hills: 1,
+          use_roads: 1,
+        },
+      };
+    return {};
+  }
+
+  private async post(path: string, body: unknown, signal?: AbortSignal): Promise<unknown> {
+    return JSON.parse((await this.postBytes(path, body, signal)).toString("utf8"));
+  }
+
+  private async postBytes(path: string, body: unknown, signal?: AbortSignal): Promise<Buffer> {
+    return this.limiter.run(async () => {
+      const timeout = AbortSignal.timeout(this.opts.timeoutMs ?? 10_000);
+      const res = await this.fetch(`${this.opts.baseUrl}${path}`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify(body),
+        signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
+      });
+      const bytes = await readLimited(res, MAX_RESPONSE_BYTES);
+      if (!res.ok) throw new ValhallaError(res.status, bytes.toString("utf8", 0, 300));
+      return bytes;
+    });
+  }
+
+  /**
+   * Travel times between points (null: no way). Split into requests of at most
+   * `pairsPerRequest` pairs (Valhalla's public matrix limit is 100).
+   */
+  async matrix(
+    sources: LatLon[],
+    targets: LatLon[],
+    costing: Costing,
+    signal?: AbortSignal,
+    pairsPerRequest = 100,
+  ): Promise<Array<Array<{ timeS: number; distM: number } | null>>> {
+    const out = sources.map(() => targets.map((): { timeS: number; distM: number } | null => null));
+    if (!sources.length || !targets.length) return out;
+    const perCall = Math.max(1, Math.floor(pairsPerRequest / targets.length));
+    const jobs: Promise<void>[] = [];
+    for (let i = 0; i < sources.length; i += perCall) {
+      const src = sources.slice(i, i + perCall);
+      for (let j = 0; j < targets.length; j += pairsPerRequest) {
+        const tgt = targets.slice(j, j + pairsPerRequest);
+        jobs.push(
+          (async () => {
+            try {
+              const json = (await this.post(
+                "/sources_to_targets",
+                {
+                  sources: src.map((p) => ({ lat: p.lat, lon: p.lon })),
+                  targets: tgt.map((p) => ({ lat: p.lat, lon: p.lon })),
+                  costing,
+                  costing_options: this.costingOptions(costing),
+                },
+                signal,
+              )) as {
+                sources_to_targets: Array<Array<{ time: number | null; distance: number | null }>>;
+              };
+              for (const [a, row] of json.sources_to_targets.entries()) {
+                const r = out[i + a];
+                if (!r) continue;
+                for (const [b, c] of row.entries())
+                  if (c.time !== null && c.distance !== null)
+                    r[j + b] = { timeS: c.time, distM: c.distance * 1000 };
+              }
+            } catch (e) {
+              if (!(e instanceof ValhallaError && e.status === 400)) throw e;
+            }
+          })(),
+        );
+      }
+    }
+    await Promise.all(jobs);
+    return out;
+  }
+
+  /**
+   * Everything reachable from `origin` (or, with `reverse`, everything from which `origin`
+   * is reachable) within `maxSeconds`. Returns undefined when Valhalla can't place the point
+   * on its network (e.g. in the sea), like MOTIS without a street match.
+   */
+  async expansion(
+    origin: LatLon,
+    costing: Costing,
+    maxSeconds: number,
+    reverse = false,
+    signal?: AbortSignal,
+  ): Promise<ExpansionTree | undefined> {
+    const minutes = Math.max(1, Math.ceil(maxSeconds / 60));
+    for (const surface of await this.placements(origin, signal)) {
+      try {
+        const bytes = await this.postBytes(
+          "/expansion",
+          {
+            locations: [place(origin, surface)],
+            costing,
+            costing_options: this.costingOptions(costing),
+            contours: [{ time: minutes }],
+            action: "isochrone",
+            reverse,
+            // walking: both directions of two-way edges, each with its own time (closer to
+            // MOTIS' own walking times, measured). Riding: one direction per edge (a 15 min
+            // bike tree in Berlin has ~60k edges; one-ways stay one-way).
+            skip_opposites: costing !== "pedestrian",
+            expansion_properties: ["duration", "distance", "edge_id", "pred_edge_id"],
+          },
+          signal,
+        );
+        let x: CompactExpansion;
+        try {
+          x = parseExpansion(bytes);
+        } catch {
+          // a layout the fast reader doesn't know: the slow way
+          x = compactFromGeoJson(JSON.parse(bytes.toString("utf8")) as ExpansionGeoJson);
+        }
+        return new ExpansionTree(x, origin, reverse, this.opts.walkSpeed);
+      } catch (e) {
+        // 171 "No suitable edges near location", 442 "No path could be found"
+        if (!(e instanceof ValhallaError && e.status === 400)) throw e;
+      }
+    }
+    return undefined;
+  }
+
+  /** A single route (geometry, seconds, metres), or undefined if there is none. */
+  async route(
+    from: LatLon,
+    to: LatLon,
+    costing: Costing,
+    signal?: AbortSignal,
+  ): Promise<{ timeS: number; distM: number; shape: string } | undefined> {
+    const [a, b] = await Promise.all([this.placements(from, signal), this.placements(to, signal)]);
+    const tries =
+      a[0] || b[0]
+        ? [
+            [a[0] as boolean, b[0] as boolean],
+            [false, false],
+          ]
+        : [[false, false]];
+    for (const [sa, sb] of tries as Array<[boolean, boolean]>) {
+      try {
+        const json = (await this.post(
+          "/route",
+          {
+            locations: [place(from, sa), place(to, sb)],
+            costing,
+            costing_options: this.costingOptions(costing),
+            directions_type: "none",
+          },
+          signal,
+        )) as {
+          trip: { summary: { time: number; length: number }; legs: Array<{ shape: string }> };
+        };
+        const leg = json.trip.legs[0];
+        if (!leg) return undefined;
+        return {
+          timeS: json.trip.summary.time,
+          distM: json.trip.summary.length * 1000,
+          shape: leg.shape,
+        };
+      } catch (e) {
+        if (!(e instanceof ValhallaError && e.status === 400)) throw e;
+      }
+    }
+    return undefined;
+  }
+
+  /**
+   * How to place a point: off the nearest edge first ([true, false]) when that is a road
+   * tunnel or a ferry, else as it is ([false]). See `place`.
+   */
+  async placements(p: LatLon, signal?: AbortSignal): Promise<boolean[]> {
+    try {
+      const res = (await this.post(
+        "/locate",
+        { locations: [{ lat: p.lat, lon: p.lon }], costing: "pedestrian", verbose: true },
+        signal,
+      )) as Array<{
+        edges?: Array<{
+          edge?: {
+            tunnel?: boolean;
+            access?: { car?: boolean };
+            classification?: { use?: string };
+          };
+        }>;
+      }>;
+      const e = res[0]?.edges?.[0]?.edge;
+      const roadTunnel = e?.tunnel && e.access?.car;
+      return roadTunnel || e?.classification?.use === "ferry" ? [true, false] : [false];
+    } catch (e) {
+      if (e instanceof ValhallaError && e.status === 400) return [false];
+      throw e;
+    }
+  }
+
+  async status(): Promise<{ tileset_last_modified?: number }> {
+    const res = await this.fetch(`${this.opts.baseUrl}/status`, {
+      signal: AbortSignal.timeout(5000),
+    });
+    if (!res.ok) throw new ValhallaError(res.status, "status");
+    return (await res.json()) as { tileset_last_modified?: number };
+  }
+}
+
+/**
+ * A location for Valhalla, optionally kept off tunnels and ferries: the nearest edge can be
+ * a road tunnel (e.g. the supply tunnel under the Reichstag) or, for a point on the water, a
+ * ferry line, from which every walk is a long detour or none at all. Placed that way only
+ * when the nearest edge is one of those (`placements`), so station passages (footway
+ * tunnels) stay allowed.
+ */
+function place(p: LatLon, surface: boolean): Record<string, unknown> {
+  return surface
+    ? { lat: p.lat, lon: p.lon, search_filter: { exclude_tunnel: true, exclude_ferry: true } }
+    : { lat: p.lat, lon: p.lon };
+}
+
+/** Expansions of long car or bike trips can be tens of MB: never parse more than this. */
+const MAX_RESPONSE_BYTES = 48 * 1024 * 1024;
+
+async function readLimited(res: Response, max: number): Promise<Buffer> {
+  const len = Number(res.headers.get("content-length") ?? 0);
+  if (len > max) {
+    await res.body?.cancel();
+    throw new ValhallaError(413, `response of ${len} bytes`);
+  }
+  if (!res.body) return Buffer.alloc(0);
+  const reader = res.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    total += value.byteLength;
+    if (total > max) {
+      await reader.cancel();
+      throw new ValhallaError(413, `response over ${max} bytes`);
+    }
+    chunks.push(value);
+  }
+  return Buffer.concat(chunks);
+}
+
+export class ValhallaError extends Error {
+  readonly status: number;
+  constructor(status: number, body: string) {
+    super(`valhalla ${status}: ${body}`);
+    this.name = "ValhallaError";
+    this.status = status;
+  }
+}

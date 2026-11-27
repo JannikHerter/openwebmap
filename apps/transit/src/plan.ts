@@ -1,0 +1,422 @@
+import { ceilMinutes, type WalkAccess, walkAccess, walkOffsets } from "./access.ts";
+import { TtlCache } from "./cache.ts";
+import { decodePolyline, distanceM, encodePolyline, type LatLon } from "./geo.ts";
+import type {
+  Motis,
+  MotisItinerary,
+  MotisLeg,
+  MotisPlace,
+  MotisPlan,
+  PlanOffset,
+} from "./motis.ts";
+import type { RentalPlanner, RentalTrip, RentalTripInput } from "./rental.ts";
+import type { Valhalla } from "./valhalla.ts";
+
+/**
+ * GET /v6/plan with MOTIS' query parameters and response format, for a MOTIS without a
+ * street graph: we compute the ways to and from the stops (and the direct ways) with
+ * Valhalla, MOTIS plans the public transport part with them as offsets (POST
+ * /api/v6/plan), and we put the walking (and shared-vehicle) legs back into its answer.
+ */
+
+/** One side of the trip (start or destination) for one kind of access (walking, sharing). */
+export interface AccessSide {
+  offsets: PlanOffset[];
+  /**
+   * The legs that replace MOTIS' leg for an offset (START → stop or stop → END, without a
+   * geometry), or undefined if this side didn't make that offset.
+   */
+  legsFor(leg: MotisLeg): MotisLeg[] | undefined | Promise<MotisLeg[] | undefined>;
+}
+
+export interface PlanDeps {
+  motis: Motis;
+  valhalla: Valhalla;
+  /** Shared vehicles (GBFS); none: plans with sharing are plans on foot. */
+  rental?: RentalPlanner;
+  /** MOTIS' street_routing_max_prepost_transit_seconds / _max_direct_seconds. */
+  maxPrePostS: number;
+  maxDirectS: number;
+  now?: () => Date;
+}
+
+export class PlanError extends Error {
+  readonly status: number;
+  constructor(status: number, message: string) {
+    super(message);
+    this.name = "PlanError";
+    this.status = status;
+  }
+}
+
+const COORD = /^\s*(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)(?:\s*,\s*-?\d+(?:\.\d+)?)?\s*$/;
+
+/** "lat,lon" or "lat,lon,level" → point; anything else (a stop id) → undefined. */
+export function parsePlace(s: string | null): LatLon | undefined {
+  if (!s) return undefined;
+  const m = COORD.exec(s);
+  if (!m) return undefined;
+  const lat = Number(m[1]);
+  const lon = Number(m[2]);
+  if (!(Math.abs(lat) <= 90 && Math.abs(lon) <= 180)) throw new PlanError(400, "invalid place");
+  return { lat, lon };
+}
+
+function modes(params: URLSearchParams, name: string): Set<string> {
+  const v = params.get(name);
+  return new Set(
+    (v ?? "WALK")
+      .split(",")
+      .map((m) => m.trim().toUpperCase())
+      .filter(Boolean),
+  );
+}
+
+function seconds(params: URLSearchParams, name: string, fallback: number, max: number): number {
+  const v = params.get(name);
+  const n = v === null || v === "" ? fallback : Number(v);
+  if (!Number.isFinite(n) || n < 0) throw new PlanError(400, `invalid ${name}`);
+  return Math.min(n, max);
+}
+
+const iso = (ms: number) =>
+  new Date(Math.floor(ms / 60_000) * 60_000).toISOString().replace(".000Z", "Z");
+
+/** A MOTIS street leg (WALK, RENTAL …) with a geometry. */
+export function streetLeg(
+  mode: string,
+  from: MotisPlace,
+  to: MotisPlace,
+  startMs: number,
+  durationS: number,
+  distM: number,
+  shape: Array<[number, number]>,
+): MotisLeg {
+  const endMs = startMs + durationS * 1000;
+  const start = iso(startMs);
+  const end = iso(endMs);
+  return {
+    mode,
+    from: { ...from, departure: start, scheduledDeparture: start },
+    to: { ...to, arrival: end, scheduledArrival: end },
+    duration: Math.round(durationS),
+    startTime: start,
+    endTime: end,
+    scheduledStartTime: start,
+    scheduledEndTime: end,
+    realTime: false,
+    scheduled: false,
+    distance: Math.round(distM),
+    legGeometry: { points: encodePolyline(shape, 6), precision: 6, length: shape.length },
+  };
+}
+
+/** The walking side: offsets to every stop in reach, and the walk legs from the tree. */
+export function walkSide(access: WalkAccess | undefined): AccessSide {
+  return {
+    offsets: walkOffsets(access),
+    legsFor(leg) {
+      if (!access || leg.mode !== "WALK") return undefined;
+      const stopPlace = access.reverse ? leg.from : leg.to;
+      const known = stopPlace.stopId ? access.stops.get(stopPlace.stopId) : undefined;
+      // MOTIS hands parent stations on to their platforms: those we place on the tree here
+      const reach = known?.reach ?? access.tree.snap(stopPlace.lat, stopPlace.lon);
+      if (!reach) return [leg];
+      const shape = access.tree.path(reach, stopPlace);
+      return [
+        {
+          ...leg,
+          distance: Math.round(reach.distM),
+          legGeometry: { points: encodePolyline(shape, 6), precision: 6, length: shape.length },
+        },
+      ];
+    },
+  };
+}
+
+/** Replaces MOTIS' first and last street legs with ours. */
+async function fillLegs(
+  it: MotisItinerary,
+  start: AccessSide[],
+  dest: AccessSide[],
+): Promise<MotisItinerary> {
+  const legs = it.legs;
+  const replace = async (leg: MotisLeg, sides: AccessSide[]): Promise<MotisLeg[]> => {
+    for (const side of sides) {
+      const r = await side.legsFor(leg);
+      if (r) return r;
+    }
+    return [leg];
+  };
+  const first = legs[0];
+  const last = legs[legs.length - 1];
+  const isStart = first && first.from.name === "START" && !first.from.stopId;
+  const isEnd = last && last !== first && last.to.name === "END" && !last.to.stopId;
+  const [head, tail] = await Promise.all([
+    isStart && first ? replace(first, start) : undefined,
+    isEnd && last ? replace(last, dest) : undefined,
+  ]);
+  const middle = legs.slice(head ? 1 : 0, tail ? legs.length - 1 : legs.length);
+  const out = [...(head ?? []), ...middle, ...(tail ?? [])];
+  const s0 = out[0]?.startTime ?? it.startTime;
+  const e0 = out[out.length - 1]?.endTime ?? it.endTime;
+  // a walk to a shared vehicle known only after planning can end a little later
+  return {
+    ...it,
+    legs: out,
+    startTime: s0,
+    endTime: e0,
+    duration: Math.round((Date.parse(e0) - Date.parse(s0)) / 1000),
+  };
+}
+
+export async function directWalk(
+  valhalla: Valhalla,
+  from: LatLon,
+  to: LatLon,
+  maxS: number,
+  time: Date,
+  arriveBy: boolean,
+  signal?: AbortSignal,
+  /** the start's walking tree: short walks come from it, like the walks to the stops */
+  walkFrom?: WalkAccess,
+): Promise<MotisItinerary | undefined> {
+  // farther than one can walk in that time: don't ask
+  if (distanceM(from, to) > maxS * valhalla.walkSpeed) return undefined;
+  let r: { timeS: number; distM: number; shape: Array<[number, number]> } | undefined;
+  const reach = walkFrom?.tree.snap(to.lat, to.lon);
+  if (walkFrom && reach)
+    r = { timeS: reach.timeS, distM: reach.distM, shape: walkFrom.tree.path(reach, to) };
+  else {
+    const routed = await valhalla.route(from, to, "pedestrian", signal);
+    if (routed)
+      r = {
+        timeS: routed.timeS,
+        distM: routed.distM,
+        shape: [[from.lat, from.lon], ...decodePolyline(routed.shape, 6), [to.lat, to.lon]],
+      };
+  }
+  if (!r || r.timeS > maxS) return undefined;
+  const startMs = arriveBy ? time.getTime() - r.timeS * 1000 : time.getTime();
+  const leg = streetLeg(
+    "WALK",
+    { name: "START", lat: from.lat, lon: from.lon, vertexType: "NORMAL" },
+    { name: "END", lat: to.lat, lon: to.lon, vertexType: "NORMAL" },
+    startMs,
+    r.timeS,
+    r.distM,
+    r.shape,
+  );
+  return {
+    duration: Math.round(r.timeS),
+    startTime: leg.startTime,
+    endTime: leg.endTime,
+    transfers: 0,
+    legs: [leg],
+  };
+}
+
+/** Walking access per point: the app asks for a quick and a full plan of the same trip. */
+const accessCache = new TtlCache<Promise<WalkAccess | undefined>>(64, 60_000);
+
+function cachedWalk(
+  deps: PlanDeps,
+  p: LatLon,
+  maxS: number,
+  reverse: boolean,
+  signal?: AbortSignal,
+): Promise<WalkAccess | undefined> {
+  const key = `${p.lat.toFixed(6)},${p.lon.toFixed(6)},${maxS},${reverse ? 1 : 0}`;
+  let v = accessCache.get(key);
+  if (!v) {
+    // not tied to this request's signal: another request may use it
+    v = walkAccess(deps.motis, deps.valhalla, p, maxS, reverse);
+    v.catch(() => accessCache.delete(key));
+    accessCache.set(key, v);
+  }
+  return signal ? raceAbort(v, signal) : v;
+}
+
+function raceAbort<T>(p: Promise<T>, signal: AbortSignal): Promise<T> {
+  if (signal.aborted) return Promise.reject(signal.reason);
+  return new Promise<T>((resolve, reject) => {
+    const onAbort = () => reject(signal.reason);
+    signal.addEventListener("abort", onAbort, { once: true });
+    p.then(
+      (v) => {
+        signal.removeEventListener("abort", onAbort);
+        resolve(v);
+      },
+      (e) => {
+        signal.removeEventListener("abort", onAbort);
+        reject(e);
+      },
+    );
+  });
+}
+
+/**
+ * Shared-vehicle options being computed, per trip: the app asks for a quick and a full plan
+ * of the same trip at once. Only while in flight: a finished one holds its Valhalla trees.
+ */
+const rentalInFlight = new Map<string, Promise<RentalTrip>>();
+
+function cachedRental(
+  rental: RentalPlanner,
+  q: Omit<RentalTripInput, "walkFrom" | "walkTo" | "signal">,
+  walkFromP: Promise<WalkAccess | undefined>,
+  walkToP: Promise<WalkAccess | undefined>,
+  signal?: AbortSignal,
+): Promise<RentalTrip> {
+  const key = [
+    q.from.lat.toFixed(6),
+    q.from.lon.toFixed(6),
+    q.to.lat.toFixed(6),
+    q.to.lon.toFixed(6),
+    q.pre,
+    q.post,
+    q.direct,
+    q.preMaxS,
+    q.postMaxS,
+    q.directMaxS,
+    q.arriveBy,
+    Math.floor(q.time.getTime() / 60_000),
+  ].join(",");
+  let v = rentalInFlight.get(key);
+  if (!v) {
+    // not tied to this request's signal: another request may use it
+    v = Promise.all([walkFromP, walkToP]).then(([wf, wt]) =>
+      rental.plan({ ...q, ...(wf ? { walkFrom: wf } : {}), ...(wt ? { walkTo: wt } : {}) }),
+    );
+    const done = () => rentalInFlight.delete(key);
+    v.then(done, done);
+    rentalInFlight.set(key, v);
+  }
+  return signal ? raceAbort(v, signal) : v;
+}
+
+/** Parameters MOTIS must not see: we do the street routing. */
+const STREET_PARAMS = [
+  "preTransitModes",
+  "postTransitModes",
+  "directModes",
+  "directRentalFormFactors",
+  "preTransitRentalFormFactors",
+  "postTransitRentalFormFactors",
+  "directRentalPropulsionTypes",
+  "preTransitRentalPropulsionTypes",
+  "postTransitRentalPropulsionTypes",
+  "directRentalProviders",
+  "preTransitRentalProviders",
+  "postTransitRentalProviders",
+];
+
+export async function plan(
+  deps: PlanDeps,
+  params: URLSearchParams,
+  signal?: AbortSignal,
+): Promise<MotisPlan> {
+  const from = parsePlace(params.get("fromPlace"));
+  const to = parsePlace(params.get("toPlace"));
+  if (!from || !to) throw new PlanError(400, "fromPlace and toPlace must be coordinates");
+  const arriveBy = params.get("arriveBy") === "true";
+  const timeParam = params.get("time");
+  const time = timeParam ? new Date(timeParam) : (deps.now ?? (() => new Date()))();
+  if (Number.isNaN(time.getTime())) throw new PlanError(400, "invalid time");
+  const preModes = modes(params, "preTransitModes");
+  const postModes = modes(params, "postTransitModes");
+  const directModes = modes(params, "directModes");
+  const preMax = seconds(params, "maxPreTransitTime", 900, deps.maxPrePostS);
+  const postMax = seconds(params, "maxPostTransitTime", 900, deps.maxPrePostS);
+  const directMax = seconds(params, "maxDirectTime", 1800, deps.maxDirectS);
+
+  const rentalAny =
+    !!deps.rental &&
+    (preModes.has("RENTAL") || postModes.has("RENTAL") || directModes.has("RENTAL"));
+  const walkFromP =
+    preModes.has("WALK") || preModes.has("RENTAL") || rentalAny
+      ? cachedWalk(deps, from, preMax, false, signal)
+      : Promise.resolve(undefined);
+  const walkToP =
+    postModes.has("WALK") || postModes.has("RENTAL") || rentalAny
+      ? cachedWalk(deps, to, postMax, true, signal)
+      : Promise.resolve(undefined);
+  const [walkFrom, walkTo, walkDirect, rent] = await Promise.all([
+    walkFromP,
+    walkToP,
+    directModes.has("WALK")
+      ? walkFromP.then((wf) =>
+          directWalk(deps.valhalla, from, to, directMax, time, arriveBy, signal, wf),
+        )
+      : undefined,
+    rentalAny && deps.rental
+      ? cachedRental(
+          deps.rental,
+          {
+            from,
+            to,
+            pre: preModes.has("RENTAL"),
+            post: postModes.has("RENTAL"),
+            direct: directModes.has("RENTAL"),
+            preMaxS: preMax,
+            postMaxS: postMax,
+            directMaxS: directMax,
+            time,
+            arriveBy,
+          },
+          walkFromP,
+          walkToP,
+          signal,
+        )
+      : undefined,
+  ]);
+  const startSides: AccessSide[] = [];
+  const destSides: AccessSide[] = [];
+  if (preModes.has("WALK") || preModes.has("RENTAL")) startSides.push(walkSide(walkFrom));
+  if (postModes.has("WALK") || postModes.has("RENTAL")) destSides.push(walkSide(walkTo));
+  if (rent?.start) startSides.push(rent.start);
+  if (rent?.dest) destSides.push(rent.dest);
+  const fromOffsets = mergeOffsets(startSides);
+  const toOffsets = mergeOffsets(destSides);
+
+  const direct = [...(walkDirect ? [walkDirect] : []), ...(rent?.direct ?? [])].sort(
+    (a, b) => a.duration - b.duration,
+  );
+  const query = new URLSearchParams(params);
+  for (const p of STREET_PARAMS) query.delete(p);
+  query.set("directModes", "");
+
+  let res: MotisPlan;
+  if (fromOffsets.length && toOffsets.length) {
+    res = await deps.motis.plan(query, fromOffsets, toOffsets, signal);
+  } else {
+    // no stop in reach on one side: MOTIS would find nothing either
+    res = {
+      from: { name: "START", lat: from.lat, lon: from.lon, vertexType: "NORMAL" },
+      to: { name: "END", lat: to.lat, lon: to.lon, vertexType: "NORMAL" },
+      direct: [],
+      itineraries: [],
+    };
+  }
+  return {
+    ...res,
+    direct,
+    itineraries: await Promise.all(
+      res.itineraries.map((it) => fillLegs(it, startSides, destSides)),
+    ),
+  };
+}
+
+/** One offset per stop and mode: the fastest. */
+function mergeOffsets(sides: AccessSide[]): PlanOffset[] {
+  const best = new Map<string, PlanOffset>();
+  for (const s of sides)
+    for (const o of s.offsets) {
+      const key = `${o.stopId}\u0000${o.mode}`;
+      const prev = best.get(key);
+      if (!prev || o.duration < prev.duration) best.set(key, o);
+    }
+  return [...best.values()];
+}
+
+export { ceilMinutes };

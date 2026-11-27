@@ -1,0 +1,92 @@
+{
+  "last_updated": 1795765885,
+  "ttl": 60,
+  "data": {
+    "vehicle_types": [
+      {
+        "vehicle_type_id": "431",
+        "vehicle_image": "https://static.nextbike.net/app/biketypes-v5/type/le/431/h500.png",
+        "name": "Fahrrad",
+        "_description": "SMARTbike 2.0 + Handyhalter  with labeling\r\n\r\n- eco frame with coverd Framelock +\r\n - analog fork with forkadapter and RFID chip\r\n - aluminum solar basket with ad panel\r\n - freewheel with rollerbrake back and front\r\n- Handyhalter",
+        "form_factor": "bicycle",
+        "rider_capacity": 1,
+        "propulsion_type": "human"
+      },
+      {
+        "vehicle_type_id": "71",
+        "vehicle_image": "https://static.nextbike.net/app/biketypes-v5/type/le/71/h500.png",
+        "name": "Fahrrad",
+        "_description": "SMARTbike 2.0",
+        "form_factor": "bicycle",
+        "rider_capacity": 1,
+        "propulsion_type": "human"
+      },
+      {
+        "vehicle_type_id": "196",
+        "vehicle_image": "https://static.nextbike.net/app/biketypes-v5/type/le/196/h500.png",
+        "name": "Fahrrad",
+        "_description": "SMARTbike 2.0 inkl. Beklebung\r\n\r\neco Rahmen inkl. Framelock\r\n - analoge Gabel mit Forkadapter und RFID Chip\r\n - Alu-Solarkorb mit Werbefläche\r\n - Freilauf, Rollerbrake vorn / hinten\r\n",
+        "form_factor": "bicycle",
+        "rider_capacity": 1,
+        "propulsion_type": "human"
+      },
+      {
+        "vehicle_type_id": "150",
+        "vehicle_image": "https://static.nextbike.net/app/biketypes-v5/type/le/150/h500.png",
+        "name": "Fahrrad",
+        "_description": "",
+        "form_factor": "bicycle",
+        "rider_capacity": 1,
+        "propulsion_type": "human"
+      },
+      {
+        "vehicle_type_id": "121",
+        "vehicle_image": "https://static.nextbike.net/app/biketypes-v5/type/le/121/h500.png",
+        "name": "e-CARGObike",
+        "_description": " - PEDALPOWER \"eHarry\" pl0072 Cargo\r\n - BROSE Mittelmotor\r\n - Schaltung NUVINCI Enviolo N380\r\n - hydraulische Scheibenbremsen PP Cargo / Beg\r\n - Nabendynamo im Vorderrad\r\n - Licht Hermanns 75 LUX Steady vorn und hinten\r\n - Schutzblech vorn und hinten\r\n - Systembox \"nextbike\" pl0052 60x80x50 cm\r\n - Plane für PIRUU pl0065\r\n - RFID-Reader\r\n - Framelock",
+        "form_factor": "cargo_bicycle",
+        "rider_capacity": 1,
+        "propulsion_type": "electric_assist",
+        "max_range_meters": 60000
+      },
+      {
+        "vehicle_type_id": "346",
+        "vehicle_image": "https://static.nextbike.net/app/biketypes-v5/type/le/346/h500.png",
+        "name": "Fahrrad",
+        "_description": "- p-nextbike frame with BL9 Framelock\r\n- Fork with integrated steering stop\r\n- DLS ready\r\n- Aluminium basket with ad panel\r\n- fully enclosed front light and solar panel\r\n- fully enclosed cockpit with mobile phone holder\r\n- Saddle with anti-theft protection\r\n- freewheel, rollerbrake rear and front\r\n- BSIOT",
+        "form_factor": "bicycle",
+        "rider_capacity": 1,
+        "propulsion_type": "human"
+      },
+      {
+        "vehicle_type_id": "227",
+        "vehicle_image": "https://static.nextbike.net/app/biketypes-v5/type/le/227/h500.png",
+        "name": "CARGObike",
+        "_description": "BAKFIETS Cargo Bike Classic Long 7G - schwarz/braun\r\n\r\n - Farbe schwarz, Box: braun\r\n - 2 Sitzplätze / Klappbank in Box\r\n - 7 Gang SHIMANO Nabenschaltung\r\n - Nabendynamo, Standlicht vorn und hinten\r\n - Bereifung: SCHWALBE Big Apple Plus Pannensicher\r\n - Ventimatte in der Box\r\n - Sattel SELLE ROYAL Ondina\r\n - Schnellspanner und Diebstahlsicherung des Sattels",
+        "form_factor": "cargo_bicycle",
+        "rider_capacity": 1,
+        "propulsion_type": "human"
+      },
+      {
+        "vehicle_type_id": "118",
+        "vehicle_image": "https://static.nextbike.net/app/biketypes-v5/type/le/118/h500.png",
+        "name": "e-CARGObike",
+        "_description": "",
+        "form_factor": "cargo_bicycle",
+        "rider_capacity": 1,
+        "propulsion_type": "human"
+      },
+      {
+        "vehicle_type_id": "120",
+        "vehicle_image": "https://static.nextbike.net/app/biketypes-v5/type/le/120/h500.png",
+        "name": "E-Bike",
+        "_description": "",
+        "form_factor": "bicycle",
+        "rider_capacity": 1,
+        "propulsion_type": "electric_assist",
+        "max_range_meters": 60000
+      }
+    ]
+  },
+  "version": "2.3"
+}

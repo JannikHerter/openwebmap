@@ -1,0 +1,23 @@
+{
+  "last_updated": "2026-11-27T07:14:48Z",
+  "ttl": 3600,
+  "version": "3.0",
+  "data": {
+    "system_id": "dott_stuttgart",
+    "languages": ["en"],
+    "name": [{ "text": "Dott stuttgart", "language": "en" }],
+    "opening_hours": "24/7",
+    "operator": [{ "text": "Dott", "language": "en" }],
+    "timezone": "Europe/Berlin",
+    "rental_apps": {
+      "android": {
+        "store_uri": "https://play.google.com/store/apps/details?id=com.ridedott.rider",
+        "discovery_uri": "com.ridedott.rider://v.ridedott.com"
+      },
+      "ios": {
+        "store_uri": "https://apps.apple.com/app/id1440301673",
+        "discovery_uri": "com.ridedott.rider://"
+      }
+    }
+  }
+}

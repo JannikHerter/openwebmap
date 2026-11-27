@@ -10,8 +10,13 @@ licence agreement** are used; the feed list is `scripts/data/transit-feeds.sh`, 
 ```bash
 scripts/data/download-transit.sh      # GTFS zips → data/transit/feeds (If-Modified-Since)
 scripts/data/import-transit.sh        # MOTIS import → data/transit/build, swap to live
-docker compose -p openwebmap -f infra/docker-compose.yml up -d motis
+docker compose -p openwebmap -f infra/docker-compose.yml up -d motis transit
 ```
+
+Plans go through the **transit service** (`apps/transit`, see [Streets](#streets)): it
+computes the walks and shared-vehicle rides to and from the stops with Valhalla and gives
+them to MOTIS, which has no street graph of its own. Departures, trips and stops come
+straight from MOTIS.
 
 > **Keep the static timetables fresh.** OpenOV rebuilds the Dutch GTFS every day with new
 > trip ids; with a static feed a few days old, MOTIS can't match a third of the realtime
@@ -86,23 +91,27 @@ registers.
 
 `scripts/data/import-transit.sh` runs `motis import` in the pinned Docker image:
 
-1. **Street network:** `data/valhalla/region.osm.pbf` → `osmium time-filter` (the merged
-   Geofabrik extracts contain some border objects twice in different versions; MOTIS' OSM
-   reader aborts on that) → `osmium tags-filter` to highways, platforms, railway, entrances,
-   elevators, turn restrictions (7.2 → 1.7 GB) → drop the ~20 ways that still reference nodes
-   missing from all extracts → `data/transit/osm/transit.osm.pbf`.
-2. **MOTIS import** (`osr` street graph, timetable, stop-to-street matching) into
-   `data/transit/build/data`. MOTIS stores hashes of each step's inputs, so a re-run only
-   redoes changed steps (new GTFS = timetable + matching only).
-3. **Swap:** reflink-copy to `data/transit/live` and restart the `motis` container.
+1. **MOTIS import** (timetable) into `data/transit/build/data`. MOTIS stores hashes of each
+   step's inputs, so a re-run only redoes what changed. No street graph: `street_routing:
+   false`, no `osm:` (see [Streets](#streets)).
+2. **Sharing feeds:** `gbfs-feeds.json` (from `TRANSIT_GBFS_FEEDS`) for the transit service.
+3. **Swap:** reflink-copy to `data/transit/live` and restart `motis` and `transit`.
 
 Settings (generated `config.yml`, see the script): 60 days of timetable from the import day
-(`TRANSIT_DAYS`), no geocoding (we have Photon), no map tiles, no OSM footpath routing between
-platforms (`osr_footpath: false`; transfer times come from the feeds + distance), and
-**limits** for a public API (`routing_max_timeout_seconds: 20`, max. 32 itineraries, 12 h search
-window, 200 stop times per request).
+(`TRANSIT_DAYS`), no geocoding (we have our own), no map tiles, and **limits** for a public
+API (`routing_max_timeout_seconds: 20`, max. 32 itineraries, 12 h search window, 200 stop
+times per request).
+
+`TRANSIT_STREET_GRAPH=1` builds the setup from before the transit service: MOTIS' own street
+graph (osr) from a filtered copy of `data/valhalla/region.osm.pbf` (`osmium time-filter`
+against duplicate border objects, `tags-filter` to highways, platforms, entrances, elevators,
+turn restrictions: 7.2 → 1.7 GB, ~4 min, then osr ~2 min), with GBFS in MOTIS. Then route
+plans to MOTIS (`TRANSIT_PLAN_UPSTREAM=motis:8080`) and give it 7 GB.
 
 ### Measurements (12 cores, 32 GB RAM, Valhalla + Photon running; 2026-11-20)
+
+Without the street graph (2026-11-27): the whole import takes **~1 min**, peak 8.3 GB, and
+`data/transit/build/data` is **2.1 GB**. The table below is the import with it.
 
 | Step | Time | Peak RAM | Output |
 |---|---|---|---|
@@ -140,17 +149,20 @@ feed texts are untrusted) on the affected leg.
 ## Bike and scooter sharing (GBFS)
 
 Public transport trips can include **shared bikes and scooters** ("Use shared bikes and
-scooters", URL `rent=1`): MOTIS reads GBFS feeds and plans rental legs before, after or
-instead of transit (`preTransitModes`/`postTransitModes`/`directModes` = `WALK,RENTAL`). A
-rental leg shows the system, the vehicle type, the pick-up station and the operator's web
-link; the map shows docks and free-floating vehicles near the trip.
+scooters", URL `rent=1`): the transit service reads the GBFS feeds and plans rental legs
+before, after or instead of transit (`preTransitModes`/`postTransitModes`/`directModes` =
+`WALK,RENTAL`), in MOTIS' format ([Streets](#streets)). A rental leg shows the system, the
+vehicle type, the pick-up station and the operator's web link.
 
 - Feeds are listed in `TRANSIT_GBFS_FEEDS` in `scripts/data/transit-feeds.sh`
-  (`id|url|licence|publisher`), 62 systems: MobiData BW (DL-DE-BY-2.0; Call a Bike,
+  (`id|url|licence|publisher`; `import-transit.sh` writes them to
+  `data/transit/live/gbfs-feeds.json`), 62 systems: MobiData BW (DL-DE-BY-2.0; Call a Bike,
   RegioRad, stadtmobil, and the Baden-Württemberg fleets of Dott, Lime and Bolt, which
   MobiData BW republishes under its licence), nextbike (CC0), Donkey Republic (CC0),
-  esel.ac (CC BY 4.0), JCDecaux Villo/Vel'OH (Licence Ouverte). `import-transit.sh` writes
-  them into MOTIS' `gbfs:` config; MOTIS polls them itself, honouring each feed's `ttl`.
+  esel.ac (CC BY 4.0), JCDecaux Villo/Vel'OH (Licence Ouverte). The transit service polls
+  them (`apps/transit/src/gbfs/`, GBFS v1–v3), honouring each file's `ttl` but at most once
+  a minute, with conditional requests; vehicle and station status is dropped 15 min after
+  it expired. Status per feed: `GET :8096/health`.
 - **Not included:** the operators' own feeds of Lime (own terms), Dott and Zeus (no licence
   stated) outside Baden-Württemberg, and De Lijn's Blue-bike (no licence stated).
 - Attribution of the sharing operators is shown under results that use them
@@ -158,7 +170,22 @@ link; the map shows docks and free-floating vehicles near the trip.
 
 ## Memory
 
-What the server holds (DE + NL + LU, 60 days): the timetable `tt.bin` (1.4 GB), the street
+**Now** (no street graph, [Streets](#streets)): MOTIS holds the timetable `tt.bin` (1.4 GB)
+and shapes (0.7 GB, hardly touched). With realtime it runs at **full speed with a 1.5 GB
+limit** (patched image, page cache evicted before each run, 3 passes of
+`scripts/data/bench-transit.py` through the transit service; plan p50 / p95):
+
+| Limit | plan | quick plan | departures |
+|---|---|---|---|
+| 4 GB (uses 1.95 GB) | 113 / 262 ms | 79 / 155 ms | 2.4 / 4.9 ms |
+| 2 GB | 107 / 273 ms | 77 / 148 ms | 2.4 / 4.4 ms |
+| 1.5 GB | 109 / 261 ms | 78 / 152 ms | 2.4 / 4.5 ms |
+| 1 GB | 183 / 438 ms | 86 / 180 ms | 33 / 217 ms |
+
+Heap ~0.4 GB with realtime, the rest page cache. The rest of this section is the history
+with MOTIS' own street graph (until 2026-11-27, `TRANSIT_STREET_GRAPH=1`).
+
+What the server held (DE + NL + LU, 60 days): the timetable `tt.bin` (1.4 GB), the street
 graph `osr/` (5.4 GB, of which `routing.bin` 1.7 GB), stop↔street matches
 (`way_matches.bin`, 1 GB) and shapes (0.7 GB). The last two are hardly touched at runtime.
 MOTIS 2.11.4 reads `tt.bin` and `routing.bin` into the **heap**: 3.2 GB of anonymous
@@ -239,45 +266,68 @@ patched image at 7 GB. Not one of these runs hit the out-of-memory killer.
 (Luxembourg: 8,605 KB for 60 days, 8,604 KB for 14). Dropping shapes only saves disk
 (0.7 GB).
 
-### Dropping MOTIS' street graph (research, not built)
+## Streets
 
-Valhalla already has the same OSM network, so MOTIS could leave out its own (`osr`: 5.4 GB
-disk, ~4 GB of the working set above). Findings:
+MOTIS has no street graph of its own: the transit service (`apps/transit`,
+[ADR 0012](../decisions/0012-transit-street-legs-via-valhalla.md)) computes the ways to and
+from the stops with Valhalla and hands them to MOTIS as offsets (`POST /api/v6/plan` with
+`fromOffsets`/`toOffsets`, MOTIS 2.11.4 has it). It serves `/api/transit/v6/plan` with MOTIS'
+parameters and answer format, so the app didn't change.
 
-- **API:** MOTIS 2.11.4 already takes precomputed first/last-mile times without a patch.
-  `POST /api/v6/plan` accepts `{"fromOffsets": [{stopId, duration, mode}], "toOffsets": […]}`
-  (same query parameters as GET). It works with `street_routing: false`: tested on a
-  Luxembourg import, 3 itineraries. With `street_routing: false`, plans from coordinates
-  return nothing unless offsets (or `radius`) are given. Stoptimes by `center` and map/stops
-  still work.
-- **What we'd build:** a small server-side step: candidate stops around start and
-  destination (`/v6/map/stops`), a Valhalla pedestrian `sources_to_targets`, the POST plan,
-  then Valhalla routes for the walk legs' geometry (MOTIS returns WALK legs without one), and
-  the direct walk from Valhalla. About 3–5 days with tests. The gateway route list and the
-  app's client (`apps/web/src/transit/motis.ts`) change accordingly.
-- **What we'd lose:** bike and scooter sharing. GBFS rental legs, vehicle matching and
-  geofencing run on osr, and rebuilding them would be a project of its own. Also
-  platform-level stop positions and indoor levels from osr (Valhalla snaps to the nearest
-  edge), and wheelchair / elevator routing (not used today). Footpaths between stops are
-  unaffected: they already come from the feeds and distances (`osr_footpath: false`).
-- **Latency, measured on Valhalla here (Alexanderplatz, 163 stops within ~1.1 km):**
-  - matrix 1×10: 18 ms; 1×25: 35 ms; 1×50: 414 ms (`thor.costmatrix.max_reserved_locations`
-    is 25)
-  - more than 100 pairs are refused (`max_matrix_location_pairs`), so this needs batches
-    of 25, in parallel
-  - a walking route: 16 ms
-  - for comparison, MOTIS' own first + last mile takes 17–56 ms per side
-  - Without osr, MOTIS answered the benchmark in 115 ms p50 at 1.5 GB. Overall latency
-    would likely be about the same, but that is not measured end to end.
-- **Whole world:** osr scales with the OSM network. At our ratio (5.4 GB of osr from a
-  1.7 GB filtered extract) a planet graph would be roughly 60–80 GB of disk and tens of
-  GB of hot cache, on top of Valhalla's own planet tiles (~100 GB), which car and walking
-  routing need anyway. Dropping osr removes that duplicate. The timetable then dominates
-  MOTIS' size.
-- **Recommendation:** use the patched image now (no feature loss). Replace osr with Valhalla
-  when the region grows beyond Europe, or earlier if sharing can go or be rebuilt. It saves
-  ~4 GB RAM and 6.4 GB disk today. Gate it on an end-to-end latency comparison with this
-  benchmark (`scripts/data/bench-transit.py`).
+- **Walks:** one Valhalla tree per start and destination (`/expansion`, action isochrone,
+  pedestrian at osr's 1.2 m/s; the destination's tree reversed), the stops around from
+  MOTIS (`/api/v6/map/stops`) placed on it; whole minutes, rounded up, like MOTIS did. The
+  walk legs' geometry is read from the same tree; a direct walk too when it fits in it, else
+  one `/route`. Start and destination points that land on a road tunnel or a ferry line
+  are placed off it first (a point next to the Reichstag landed on a supply tunnel).
+  A tree takes 15–50 ms, placing ~150 stops on it ~10 ms; both sides in parallel, cached
+  for a minute (the app asks for a quick and a full plan of the same trip).
+- **Sharing:** the service polls the GBFS feeds itself and combines walk → vehicle → ride →
+  return → walk ([Bike and scooter sharing](#bike-and-scooter-sharing-gbfs)): per operator
+  and vehicle type the nearest three vehicles or stations and the nearest in each of eight
+  directions (at most 16), one bike tree each (shared by vehicles within 100 m), reverse
+  trees towards the destination and the return stations or allowed parking spots near it
+  (no-parking zones), point-to-point times for shared cars and for whole trips by bike.
+  Geofencing and return rules as in MOTIS' parser. Ride times: Valhalla `cycling_speed`
+  18 km/h with `use_hills`/`use_roads` 1 gives osr's 4.2 m/s (median ratio 1.006 over 130
+  rides from MOTIS answers); 30 s to unlock, 30 s to return, as in osr. Shared cars use
+  Valhalla's car times (~1.6× osr's in cities, where osr ignores junctions).
+- **Limits:** at most 6 parallel Valhalla requests, 3 sharing plans at a time and 16 plans
+  (64 waiting, then 503). Memory: ~0.1 GB idle, 0.375 GB peak under 4 parallel sharing
+  requests.
+
+**Same results?** Measured on a copy of the timetable (no realtime) with and without the
+street graph: 250 random trips in 25 cities and between them (walk ≤ 15 min), and twice 80
+trips with sharing in 15 cities on one frozen snapshot of the 62 feeds, served to both
+(2026-11-27, `data/experiments/transit/`, git-ignored):
+
+| | MOTIS + osr | MOTIS + transit service |
+|---|---|---|
+| Walking time to the stops MOTIS used (377) | – | mean −5 s; same minute 183, shorter 111, longer 83, 8 not reached |
+| Walking: earliest arrival (197 trips both planned) | | same ±1 min in 147, earlier by > 2 min in 22, later in 16 |
+| Walking: planned by only one of them | 2 | 7 |
+| Sharing: earliest arrival (154 trips both planned) | | earlier by > 2 min in 35, later in 26, same ±1 min in 56, median −1 min |
+| Sharing: planned by only one of them | 4 | 2 |
+| Sharing: latency, one client, p50 / p95 | 0.6–0.7 / 3.6–3.8 s | 0.4 / 1.3 s |
+| Sharing: latency, 4 parallel clients | 1.9 / 7.3 s | 2.1–2.3 / 3.7–3.9 s |
+| Walking only: latency, one client, p50 / p95 | 158 / 1,018 ms | 191 / 973 ms |
+| Walking only: plan under the whole-stack load (`hosting.md#smaller-boxes`) | 220 / 673 ms | 198–209 / 463–471 ms |
+
+A plan without sharing costs ~30 ms more on an idle server (two Valhalla trees instead of
+osr's ~8 ms) and is faster under load and with limited memory. A ride must save at least a
+minute over walking the same distance (unlocking and returning included): without that rule,
+small differences between walking trees let 20–100 m "rides" win.
+
+Where single trips differ, it is mostly Valhalla and osr reading OSM differently (a path one
+of them walks and the other doesn't, an underground platform reached from another entrance)
+— both ways. Valhalla also walks slower on steep slopes (Heidelberg's Königstuhl: 0.8 m/s
+uphill, osr always 1.2 m/s), and rides take Valhalla's bike routes, which avoid some main
+roads osr rides on (Stuttgart's Neue Weinsteige): there whole-trip rides can pass the
+20 min limit that osr stayed under. The trips only MOTIS + osr planned start in the water of
+the Kiel Förde and on forest tracks above Heidelberg. Not rebuilt: wheelchair profiles, elevators and indoor levels from osr (the app
+doesn't use them).
+
+Comparison scripts and raw results: `data/experiments/transit/` (git-ignored).
 
 ## Limitations
 
@@ -293,7 +343,7 @@ disk, ~4 GB of the working set above). Findings:
 ## Verifying
 
 ```bash
-curl -s 'http://localhost:8095/api/v6/plan?fromPlace=50.9430,6.9583&toPlace=51.2199,6.7942' \
+curl -s 'http://localhost:8096/api/v6/plan?fromPlace=50.9430,6.9583&toPlace=51.2199,6.7942' \
   | jq '.itineraries[] | {startTime, duration, transfers, legs: [.legs[] | .displayName // .mode]}'
 curl -s 'http://localhost:8095/api/v6/stoptimes?center=52.3791,4.9003&radius=150&n=5' \
   | jq '.stopTimes[] | {displayName, headsign, realTime, dep: .place.departure, track: .place.track}'

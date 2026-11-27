@@ -1,0 +1,147 @@
+import { describe, expect, it } from "vitest";
+import { decodePolyline } from "../src/geo.ts";
+import type { MotisLeg, MotisPlan, PlanOffset } from "../src/motis.ts";
+import { PlanError, parsePlace, plan } from "../src/plan.ts";
+import { FakeMotis, FakeValhalla, offset } from "./fakes.ts";
+
+const iso = (ms: number) => new Date(ms).toISOString().replace(".000Z", "Z");
+const T0 = Date.parse("2026-12-02T07:30:00Z");
+
+/** What MOTIS answers for offsets: walk to the first stop, a bus, walk from the last stop. */
+function motisAnswer(from: PlanOffset[], to: PlanOffset[]): MotisPlan {
+  const a = from[0] as PlanOffset;
+  const b = to[0] as PlanOffset;
+  const dep = T0 + 10 * 60_000;
+  const arr = dep + 20 * 60_000;
+  const leg = (
+    mode: string,
+    f: { name: string; stopId?: string },
+    t: { name: string; stopId?: string },
+    s: number,
+    e: number,
+  ): MotisLeg => ({
+    mode,
+    from: { ...f, lat: 0, lon: 0 },
+    to: { ...t, lat: 0, lon: 0 },
+    duration: (e - s) / 1000,
+    startTime: iso(s),
+    endTime: iso(e),
+    scheduledStartTime: iso(s),
+    scheduledEndTime: iso(e),
+    realTime: false,
+    legGeometry: { points: "", precision: 7, length: 0 },
+  });
+  return {
+    direct: [],
+    itineraries: [
+      {
+        duration: 0,
+        startTime: iso(dep - a.duration * 1000),
+        endTime: iso(arr + b.duration * 1000),
+        transfers: 0,
+        legs: [
+          leg(
+            "WALK",
+            { name: "START" },
+            { name: "A", stopId: a.stopId },
+            dep - a.duration * 1000,
+            dep,
+          ),
+          leg("BUS", { name: "A", stopId: a.stopId }, { name: "B", stopId: b.stopId }, dep, arr),
+          leg(
+            "WALK",
+            { name: "B", stopId: b.stopId },
+            { name: "END" },
+            arr,
+            arr + b.duration * 1000,
+          ),
+        ],
+      },
+    ],
+  };
+}
+
+function setup(origin: { lat: number; lon: number }) {
+  const X = offset(origin, 0, 8000);
+  const S1 = { stopId: "s1", name: "S1", ...offset(origin, 0, 300), modes: ["BUS"] };
+  const S2 = { stopId: "s2", name: "S2", ...offset(X, 0, -240), modes: ["BUS"] };
+  const far = { stopId: "far", name: "far", ...offset(origin, 0, 2000), modes: ["BUS"] };
+  const motis = new FakeMotis([S1, S2, far], motisAnswer);
+  const valhalla = new FakeValhalla([S1, S2, far]);
+  const deps = { motis: motis.asMotis(), valhalla, maxPrePostS: 1800, maxDirectS: 7200 };
+  return { X, S1, S2, motis, valhalla, deps };
+}
+
+describe("plan", () => {
+  it("hands MOTIS walking offsets (whole minutes, rounded up) and fills in the walks", async () => {
+    const O = { lat: 52.5, lon: 13.3 };
+    const { X, motis, deps } = setup(O);
+    const q = new URLSearchParams({
+      fromPlace: `${O.lat},${O.lon}`,
+      toPlace: `${X.lat},${X.lon}`,
+      time: "2026-12-02T07:30:00Z",
+      preTransitModes: "WALK",
+      postTransitModes: "WALK",
+      directModes: "WALK",
+      numItineraries: "5",
+    });
+    const res = await plan(deps, q);
+    // 300 m at 1.2 m/s = 250 s → 5 min; the stop 2 km away is beyond a 15 min walk
+    expect(motis.lastPlan?.from).toEqual([{ stopId: "s1", duration: 300, mode: "WALK" }]);
+    expect(motis.lastPlan?.to).toEqual([{ stopId: "s2", duration: 240, mode: "WALK" }]);
+    // MOTIS doesn't do street routing: those parameters stay with us
+    expect(motis.lastPlan?.query.get("preTransitModes")).toBeNull();
+    expect(motis.lastPlan?.query.get("directModes")).toBe("");
+    expect(motis.lastPlan?.query.get("numItineraries")).toBe("5");
+    const it = res.itineraries[0];
+    const first = it?.legs[0];
+    const last = it?.legs[2];
+    expect(first?.distance).toBe(300);
+    const shape = decodePolyline(first?.legGeometry.points ?? "", 6);
+    expect(shape[0]?.[0]).toBeCloseTo(O.lat, 5);
+    expect(last?.distance).toBe(240);
+    // 8 km: no walk the whole way within the default 30 min
+    expect(res.direct).toEqual([]);
+  });
+
+  it("asks MOTIS nothing when no stop is in reach of a side", async () => {
+    const O = { lat: 52.6, lon: 13.3 };
+    const { motis, deps } = setup(O);
+    const res = await plan(
+      deps,
+      new URLSearchParams({
+        fromPlace: `${O.lat},${O.lon}`,
+        toPlace: "52.9,13.9",
+        time: "2026-12-02T07:30:00Z",
+      }),
+    );
+    expect(motis.lastPlan).toBeUndefined();
+    expect(res.itineraries).toEqual([]);
+  });
+
+  it("walks the whole way when that is short, ending at `time` with arriveBy", async () => {
+    const O = { lat: 52.7, lon: 13.3 };
+    const { deps } = setup(O);
+    const X = offset(O, 0, 600);
+    const res = await plan(
+      deps,
+      new URLSearchParams({
+        fromPlace: `${O.lat},${O.lon}`,
+        toPlace: `${X.lat},${X.lon}`,
+        time: "2026-12-02T07:30:00Z",
+        arriveBy: "true",
+      }),
+    );
+    expect(res.direct).toHaveLength(1);
+    expect(res.direct[0]?.legs[0]?.mode).toBe("WALK");
+    expect(res.direct[0]?.duration).toBeCloseTo(500, -1);
+    expect(res.direct[0]?.endTime).toBe("2026-12-02T07:30:00Z");
+  });
+
+  it("rejects places that are neither coordinates nor stops", () => {
+    expect(parsePlace("52.5,13.4")).toEqual({ lat: 52.5, lon: 13.4 });
+    expect(parsePlace("52.5,13.4,0")).toEqual({ lat: 52.5, lon: 13.4 });
+    expect(parsePlace("de_de:11000:900100001")).toBeUndefined();
+    expect(() => parsePlace("95,13")).toThrow(PlanError);
+  });
+});

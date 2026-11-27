@@ -35,8 +35,11 @@ function listAppFiles(): Plugin {
 // `pnpm infra:up` (see infra/docker-compose.yml). Override with OWM_GATEWAY.
 const gateway = process.env.OWM_GATEWAY ?? "http://127.0.0.1:8080";
 // Public transport goes through the gateway too (it only lets the endpoints the app uses
-// through). Set OWM_TRANSIT to talk to a MOTIS directly, e.g. http://127.0.0.1:8095.
+// through). Set OWM_TRANSIT to talk to a MOTIS directly, e.g. http://127.0.0.1:8095, and
+// OWM_TRANSIT_PLAN for plans (MOTIS has no street graph: plans from coordinates need the
+// transit service, e.g. `pnpm dev:transit` on http://127.0.0.1:8096; default: the gateway).
 const transit = process.env.OWM_TRANSIT;
+const transitPlan = process.env.OWM_TRANSIT_PLAN;
 // Optional: a places service of your own (e.g. `PLACES_PORT=8092 pnpm dev:places`) instead
 // of the one behind the gateway, e.g. OWM_PLACES=http://127.0.0.1:8092
 const places = process.env.OWM_PLACES;
@@ -47,6 +50,16 @@ export default defineConfig({
     port: 5173,
     proxy: {
       // before "/api" (the first matching prefix wins)
+      ...(transitPlan || transit
+        ? {
+            "/api/transit/v6/plan": {
+              target: transitPlan ?? gateway,
+              ...(transitPlan
+                ? { rewrite: (path: string) => path.replace(/^\/api\/transit\//, "/api/") }
+                : {}),
+            },
+          }
+        : {}),
       ...(transit
         ? {
             "/api/transit": {

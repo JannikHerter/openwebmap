@@ -1,0 +1,69 @@
+{
+  "ttl": 60,
+  "last_updated": 1795765946,
+  "data": {
+    "stations": [
+      {
+        "station_id": "26224",
+        "num_bikes_available": 9,
+        "num_docks_available": 11,
+        "is_installed": true,
+        "is_renting": true,
+        "is_returning": true,
+        "last_reported": 1795602336,
+        "vehicle_types_available": [
+          { "vehicle_type_id": "bike", "count": 9 },
+          { "vehicle_type_id": "ebike", "count": 0 },
+          { "vehicle_type_id": "cargo", "count": 0 },
+          { "vehicle_type_id": "ecargo", "count": 0 }
+        ]
+      },
+      {
+        "station_id": "24374",
+        "num_bikes_available": 14,
+        "num_docks_available": 6,
+        "is_installed": true,
+        "is_renting": true,
+        "is_returning": true,
+        "last_reported": 1795712066,
+        "vehicle_types_available": [
+          { "vehicle_type_id": "bike", "count": 13 },
+          { "vehicle_type_id": "ebike", "count": 1 },
+          { "vehicle_type_id": "cargo", "count": 0 },
+          { "vehicle_type_id": "ecargo", "count": 0 }
+        ]
+      },
+      {
+        "station_id": "29663",
+        "num_bikes_available": 2,
+        "num_docks_available": 13,
+        "is_installed": true,
+        "is_renting": true,
+        "is_returning": true,
+        "last_reported": 1795706417,
+        "vehicle_types_available": [
+          { "vehicle_type_id": "bike", "count": 2 },
+          { "vehicle_type_id": "ebike", "count": 0 },
+          { "vehicle_type_id": "cargo", "count": 0 },
+          { "vehicle_type_id": "ecargo", "count": 0 }
+        ]
+      },
+      {
+        "station_id": "24463",
+        "num_bikes_available": 8,
+        "num_docks_available": 11,
+        "is_installed": true,
+        "is_renting": true,
+        "is_returning": true,
+        "last_reported": 1795761217,
+        "vehicle_types_available": [
+          { "vehicle_type_id": "bike", "count": 8 },
+          { "vehicle_type_id": "ebike", "count": 0 },
+          { "vehicle_type_id": "cargo", "count": 0 },
+          { "vehicle_type_id": "ecargo", "count": 0 }
+        ]
+      }
+    ]
+  },
+  "version": "2.3"
+}

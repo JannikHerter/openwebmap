@@ -1,0 +1,79 @@
+{
+  "ttl": 60,
+  "last_updated": 1795765946,
+  "data": {
+    "bikes": [
+      {
+        "bike_id": "a17d8ded-7491-42a0-86c3-7e21874feb1d",
+        "lat": 54.3209631,
+        "lon": 10.1356259,
+        "is_reserved": false,
+        "is_disabled": false,
+        "last_reported": 1795761224,
+        "rental_uris": {
+          "ios": "https://dnky.bike/bike?bike_id=a17d8ded-7491-42a0-86c3-7e21874feb1d",
+          "android": "https://dnky.bike/bike?bike_id=a17d8ded-7491-42a0-86c3-7e21874feb1d"
+        },
+        "vehicle_type_id": "bike",
+        "station_id": "24374"
+      },
+      {
+        "bike_id": "4796c683-2164-4a86-8d48-f51aa4d204ce",
+        "lat": 54.3655386,
+        "lon": 10.1316518,
+        "is_reserved": false,
+        "is_disabled": false,
+        "last_reported": 1795674835,
+        "rental_uris": {
+          "ios": "https://dnky.bike/bike?bike_id=4796c683-2164-4a86-8d48-f51aa4d204ce",
+          "android": "https://dnky.bike/bike?bike_id=4796c683-2164-4a86-8d48-f51aa4d204ce"
+        },
+        "vehicle_type_id": "bike",
+        "station_id": "26224"
+      },
+      {
+        "bike_id": "59fe423d-3d41-408a-8317-0ffa11463cf7",
+        "lat": 54.3210468,
+        "lon": 10.1355049,
+        "is_reserved": false,
+        "is_disabled": false,
+        "last_reported": 1795502049,
+        "rental_uris": {
+          "ios": "https://dnky.bike/bike?bike_id=59fe423d-3d41-408a-8317-0ffa11463cf7",
+          "android": "https://dnky.bike/bike?bike_id=59fe423d-3d41-408a-8317-0ffa11463cf7"
+        },
+        "vehicle_type_id": "bike",
+        "station_id": "24374"
+      },
+      {
+        "bike_id": "fbe45986-0c68-43d3-b189-f6d933796573",
+        "lat": 54.3235031,
+        "lon": 10.1335244,
+        "is_reserved": false,
+        "is_disabled": false,
+        "last_reported": 1795628648,
+        "rental_uris": {
+          "ios": "https://dnky.bike/bike?bike_id=fbe45986-0c68-43d3-b189-f6d933796573",
+          "android": "https://dnky.bike/bike?bike_id=fbe45986-0c68-43d3-b189-f6d933796573"
+        },
+        "vehicle_type_id": "bike"
+      },
+      {
+        "bike_id": "5c29008e-2e4c-4181-88db-045f89b5bfc7",
+        "lat": 54.3688501,
+        "lon": 10.4980817,
+        "is_reserved": false,
+        "is_disabled": false,
+        "last_reported": 1795765479,
+        "rental_uris": {
+          "ios": "https://dnky.bike/bike?bike_id=5c29008e-2e4c-4181-88db-045f89b5bfc7",
+          "android": "https://dnky.bike/bike?bike_id=5c29008e-2e4c-4181-88db-045f89b5bfc7"
+        },
+        "vehicle_type_id": "ebike",
+        "current_range_meters": 35210,
+        "current_fuel_percent": 0.5103
+      }
+    ]
+  },
+  "version": "2.3"
+}

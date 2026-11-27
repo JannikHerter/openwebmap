@@ -20,7 +20,8 @@
 # renames is repaired on the next run (X.old back to X).
 #
 # Environment: SEARCH_DATA (default photon/photon_data), SEARCH_SERVICE (photon),
-# TRANSIT_DATA (transit/live), TRANSIT_SERVICE (motis), HEALTH_TIMEOUT (600),
+# TRANSIT_DATA (transit/live), TRANSIT_SERVICE ("motis transit": restarted together, the
+# first one decides "running" and is health-checked), HEALTH_TIMEOUT (600),
 # SEARCH_URL (http://127.0.0.1:2322 for the geocoder, :2323 for Photon), MOTIS_URL
 # (http://127.0.0.1:8095), VALHALLA_URL (http://127.0.0.1:8002), HEALTH_QUERY (Berlin),
 # HEALTH_FROM / HEALTH_TO (lat,lon; Berlin Hbf / Potsdam Hbf), DRY_RUN=1 (only print),
@@ -52,7 +53,12 @@ check_once() {
         curl -fsS --max-time 10 "$url/api?q=${HEALTH_QUERY:-Berlin}&limit=1" | grep -q '"features":\[{'
       ;;
     motis)
-      curl -fsS --max-time 30 "${MOTIS_URL:-http://127.0.0.1:8095}/api/v6/plan?fromPlace=$FROM&toPlace=$TO" |
+      # a plan from coordinates needs the transit service (walks to the stops): ask it; a
+      # MOTIS with its own street graph (TRANSIT_STREET_GRAPH=1) answers directly
+      local q="fromPlace=$FROM&toPlace=$TO"
+      curl -fsS --max-time 30 "${TRANSIT_URL:-http://127.0.0.1:8096}/api/v6/plan?$q" 2>/dev/null |
+        grep -q '"itineraries":\[{' ||
+        curl -fsS --max-time 30 "${MOTIS_URL:-http://127.0.0.1:8095}/api/v6/plan?$q" |
         grep -q '"itineraries":\[{'
       ;;
     valhalla)
@@ -76,7 +82,8 @@ healthy() {
 
 # swap_dir <path below data/> <compose service>
 swap_dir() {
-  local live="$DATA/$1" service=$2
+  local live="$DATA/$1" services=$2
+  local service=${services%% *}
   # repair a swap that was interrupted between its two renames
   if [[ ! -e $live && -d $live.old ]]; then
     log "data/$1 missing, data/$1.old present: restoring it (interrupted swap)"
@@ -99,8 +106,9 @@ swap_dir() {
     return 0
   fi
   # a running service still has the old (moved) files open: restart it on the new ones
-  log "restarting $service"
-  if run "${COMPOSE[@]}" restart "$service" && healthy "$service"; then
+  log "restarting $services"
+  # shellcheck disable=SC2086 # a list of services
+  if run "${COMPOSE[@]}" restart $services && healthy "$service"; then
     run rm -rf "$live.old"
     return 0
   fi
@@ -108,7 +116,8 @@ swap_dir() {
   run rm -rf "$live.failed"
   run mv "$live" "$live.failed" || return 1
   if [[ -d $live.old ]]; then run mv "$live.old" "$live" || return 1; fi
-  run "${COMPOSE[@]}" restart "$service" || true
+  # shellcheck disable=SC2086
+  run "${COMPOSE[@]}" restart $services || true
   healthy "$service" || echo "WARNING: $service is unhealthy after the rollback too" >&2
   return 1
 }
@@ -147,7 +156,7 @@ for part in "$@"; do
       ;;
     search) swap_dir "${SEARCH_DATA:-photon/photon_data}" "${SEARCH_SERVICE:-photon}" || status=1 ;;
     routing) swap_routing || status=1 ;;
-    transit) swap_dir "${TRANSIT_DATA:-transit/live}" "${TRANSIT_SERVICE:-motis}" || status=1 ;;
+    transit) swap_dir "${TRANSIT_DATA:-transit/live}" "${TRANSIT_SERVICE:-motis transit}" || status=1 ;;
     *) fail "unknown part: $part" || status=1 ;;
   esac
 done

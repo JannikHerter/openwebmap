@@ -1,0 +1,17 @@
+{
+  "last_updated": "2026-11-26T10:23:57Z",
+  "ttl": 86400,
+  "version": "3.0",
+  "data": {
+    "vehicle_types": [
+      {
+        "vehicle_type_id": "CAB:VehicleType:885345af-ce68-30c4-b66d-10861790c4d6",
+        "form_factor": "bicycle",
+        "propulsion_type": "human",
+        "name": [{ "text": "bike", "language": "de" }],
+        "return_constraint": "any_station",
+        "default_pricing_plan_id": "CAB:PricingPlan:cd69c83c-a695-3df9-bfbe-e1a967fb1f84"
+      }
+    ]
+  }
+}
