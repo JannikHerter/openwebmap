@@ -114,33 +114,52 @@ export function worthSwitching(opts: {
   return saving;
 }
 
-/**
- * Whether a fresh route gets round the closures ahead on the route being driven: none of them
- * lies on it (in its direction). Its timing can't tell (it goes round a closed road), and a
- * short closure on a long trip leaves the way round nearly the same roads.
- */
-export function avoidsClosures(closures: TrafficEvent[], candidateShape: LngLat[]): boolean {
-  return closures.every((c) => !closureOnRoute(c, candidateShape));
-}
+/** A fresh route passing this close to where the current route meets an open bridge uses it. */
+const SAME_SPOT_M = 5;
 
 /**
- * A point closure (an open bridge) lies on the bridge's road, within a few metres: a road
- * passing it at 25 m (the N7 by the Euvelgunnerbrug) is another road.
+ * Whether a fresh route gets round the closures ahead on the route being driven. Its timing
+ * can't tell (it goes round a closed road), and a short closure on a long trip leaves the way
+ * round nearly the same roads. A line closure: it doesn't lie on the fresh route (in its
+ * direction). A point closure (an open bridge): the fresh route doesn't pass the spot where
+ * the current route comes closest to it. No distance alone tells a bridge's own carriageway
+ * (15 m from the report at Leimuiden) from a road beside it (15 m at the Euvelgunnerbrug);
+ * the router, which knows which edges are closed, does: beside the bridge it keeps the road.
  */
-const POINT_CLOSURE_M = 12;
-
-function closureOnRoute(event: TrafficEvent, shape: LngLat[]): boolean {
-  if (event.geometry.type !== "Point") return eventOnRoute(event, shape);
-  const snap = snapToLine(shape, event.geometry.coordinates);
-  return !!snap && snap.distanceM <= POINT_CLOSURE_M;
+export function avoidsClosures(
+  closures: TrafficEvent[],
+  candidateShape: LngLat[],
+  currentShape: LngLat[],
+): boolean {
+  return closures.every((c) => {
+    if (c.geometry.type !== "Point") return !eventOnRoute(c, candidateShape);
+    const spot = snapToLine(currentShape, c.geometry.coordinates)?.point;
+    if (!spot) return true;
+    const pass = snapToLine(candidateShape, spot);
+    return !pass || pass.distanceM > SAME_SPOT_M;
+  });
 }
 
 /**
  * The closures still to come on the route being driven. Not one we are in already: there is no
  * way round it from inside, and the route on from here would read as "round it".
  */
-export function closuresAhead(ahead: EventAhead[], shape: LngLat[]): TrafficEvent[] {
-  return ahead
-    .filter((a) => a.event.blocking && a.aheadM > 0 && closureOnRoute(a.event, shape))
-    .map((a) => a.event);
+export function closuresAhead(ahead: EventAhead[]): TrafficEvent[] {
+  return ahead.filter((a) => a.event.blocking && a.aheadM > 0).map((a) => a.event);
+}
+
+/**
+ * An open bridge is on our road within a few metres; one 15–40 m away may be another road's
+ * (the N7 by the Euvelgunnerbrug): it isn't shown or announced as ahead. If it is our road's
+ * other carriageway, the check for a way round finds that and says so when it switches.
+ */
+const POINT_SHOWN_M = 12;
+
+/** The reports ahead to show and announce. */
+export function shownAhead(ahead: EventAhead[], shape: LngLat[]): EventAhead[] {
+  return ahead.filter((a) => {
+    if (a.event.geometry.type !== "Point" || !a.event.blocking) return true;
+    const snap = snapToLine(shape, a.event.geometry.coordinates);
+    return !!snap && snap.distanceM <= POINT_SHOWN_M;
+  });
 }

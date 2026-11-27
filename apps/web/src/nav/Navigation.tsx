@@ -38,6 +38,7 @@ import {
   avoidsClosures,
   closuresAhead,
   eventsAhead,
+  shownAhead,
   worthSwitching,
 } from "./traffic.ts";
 import { useVoice } from "./voice.ts";
@@ -508,12 +509,13 @@ export function Navigation() {
       route && progress ? eventsAhead(incidents.onRoute, route.shape, progress.snap.alongM) : [],
     [route, progress, incidents.onRoute],
   );
-  const ahead = allAhead[0];
+  const shown = useMemo(() => (route ? shownAhead(allAhead, route.shape) : []), [route, allAhead]);
+  const ahead = shown[0];
   const allAheadRef = useRef(allAhead);
   allAheadRef.current = allAhead;
   useEffect(() => {
     if (!progress) return;
-    const next = allAhead.find(
+    const next = shown.find(
       (a) => !announced.current.has(a.event.id) && a.aheadM >= 100 && a.aheadM <= ANNOUNCE_M,
     );
     if (!next) return;
@@ -526,7 +528,7 @@ export function Navigation() {
       muted,
       voiceRef.current,
     );
-  }, [allAhead, progress, muted]);
+  }, [shown, progress, muted]);
 
   // Now and then: would the router, with the traffic of now, take another way that is clearly
   // faster? Then switch to it (no tap needed while driving) and say so.
@@ -545,7 +547,7 @@ export function Navigation() {
         if (!p || !here || trip.routeStatus !== "ready" || p.snap.distanceM > OFF_ROUTE_M) return;
         // a closure on the way ahead: any way round it, whatever the times say (and without
         // them: timing the current route goes round the closed road); also close to the end
-        const closures = closuresAhead(allAheadRef.current, route.shape);
+        const closures = closuresAhead(allAheadRef.current);
         if (!closures.length && p.remainingM < FASTER_MIN_REMAINING_M) return;
         const start: Place = {
           id: "my-location",
@@ -566,18 +568,18 @@ export function Navigation() {
         // about a jam that built up on it since
         Promise.all([
           fetchLiveRoute(points, "auto", trip.options, controller.signal),
-          closures.length
-            ? Promise.resolve(undefined)
-            : fetchLiveTimeS(remainingShape, route.costing, trip.options, controller.signal),
+          // without it a closure can still be gone round
+          fetchLiveTimeS(remainingShape, route.costing, trip.options, controller.signal).catch(
+            () => undefined,
+          ),
         ])
           .then(([candidate, remainingS]) => {
             const now = progressRef.current;
             if (!now || tripRef.current.routeStatus !== "ready") return;
             let saving: number | undefined;
-            if (closures.length)
-              saving = avoidsClosures(closures, candidate.shape)
-                ? Number.POSITIVE_INFINITY
-                : undefined;
+            if (closures.length && avoidsClosures(closures, candidate.shape, remainingShape))
+              saving = Number.POSITIVE_INFINITY;
+            // no way round (or the bridge is beside our road): faster by the times, if at all
             else if (remainingS !== undefined)
               saving = worthSwitching({
                 remainingS,

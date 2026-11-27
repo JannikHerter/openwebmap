@@ -75,6 +75,8 @@ export interface MotisAlert {
 export interface MotisLeg {
   /** Ours (apps/transit): a step-free walk was asked for, and there is none. */
   steps?: boolean;
+  /** Ours: a step-free walk was asked for, and this one couldn't be checked. */
+  stepsUnchecked?: boolean;
   mode: MotisMode;
   from: MotisPlace;
   to: MotisPlace;
@@ -202,6 +204,8 @@ export interface TransitLeg {
   stayOn: boolean;
   /** A walk with steps or an escalator: no step-free way (wheelchair) was found. */
   steps?: boolean;
+  /** A walk that couldn't be checked for steps (wheelchair). */
+  stepsUnchecked?: boolean;
   intermediateStops: TransitStop[];
   shape: LngLat[];
   cancelled: boolean;
@@ -469,6 +473,7 @@ export function parseLeg(leg: MotisLeg): TransitLeg {
   };
   if (leg.distance !== undefined) out.distanceM = leg.distance;
   if (leg.steps === true) out.steps = true;
+  else if (leg.stepsUnchecked === true) out.stepsUnchecked = true;
   if (leg.mode === "RENTAL") {
     const r = leg.rental ?? {};
     const url = [r.rentalUriWeb, r.url].find((u) => u?.startsWith("https://"));

@@ -210,6 +210,26 @@ describe("shared bikes and scooters", () => {
     );
     expect(plain.searchParams.get("preTransitModes")).toBeNull();
   });
+  it("carries the step-free checks of wheelchair walks", () => {
+    const walk = (extra: Record<string, boolean>) =>
+      parseLeg({
+        mode: "WALK",
+        from: { name: "START", lat: 52.38, lon: 4.9 },
+        to: { name: "Centraal", lat: 52.381, lon: 4.9 },
+        duration: 60,
+        startTime: "2026-11-25T13:00:00Z",
+        endTime: "2026-11-25T13:01:00Z",
+        scheduledStartTime: "2026-11-25T13:00:00Z",
+        scheduledEndTime: "2026-11-25T13:01:00Z",
+        realTime: false,
+        legGeometry: { points: "", precision: 6, length: 0 },
+        ...extra,
+      } as never);
+    expect(walk({ steps: true }).steps).toBe(true);
+    expect(walk({ stepsUnchecked: true }).stepsUnchecked).toBe(true);
+    expect(walk({}).stepsUnchecked).toBeUndefined();
+  });
+
   it("reads the system, station and the operator's page of a rental leg", () => {
     const leg = parseLeg({
       mode: "RENTAL",

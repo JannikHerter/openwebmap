@@ -374,6 +374,7 @@ function WalkLegView({ leg }: { leg: TransitLeg }) {
         {t("walkFor", { duration: formatDuration(leg.durationS) })}
         {leg.distanceM ? <span className="muted"> · {formatDistance(leg.distanceM)}</span> : null}
         {leg.steps ? <span className="leg-alert">{t("walkHasSteps")}</span> : null}
+        {leg.stepsUnchecked ? <span className="leg-alert">{t("walkStepsUnchecked")}</span> : null}
       </span>
     </li>
   );

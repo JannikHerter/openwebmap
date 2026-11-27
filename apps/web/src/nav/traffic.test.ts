@@ -7,6 +7,7 @@ import {
   eventsAhead,
   minSavingS,
   overlapShare,
+  shownAhead,
   worthSwitching,
 } from "./traffic.ts";
 
@@ -53,19 +54,20 @@ describe("eventsAhead", () => {
 });
 
 describe("avoidsClosures", () => {
+  // closed: 2 points (~140 m) in the middle of the 14 km road
+  const closure = event("bridge", 100, 102);
+  const around: LngLat[] = [
+    ...road.slice(0, 99),
+    [6.999, 50.901],
+    [7.003, 50.901],
+    ...road.slice(104),
+  ];
+
   it("takes a way round a short closure on a long route, not one through it", () => {
-    // closed: 2 points (~140 m) in the middle of the 14 km road
-    const closure = event("bridge", 100, 102);
-    const around: LngLat[] = [
-      ...road.slice(0, 99),
-      [6.999, 50.901],
-      [7.003, 50.901],
-      ...road.slice(104),
-    ];
     // the way round shares nearly all of the road
     expect(overlapShare(around, road)).toBeGreaterThan(0.9);
-    expect(avoidsClosures([closure], around)).toBe(true);
-    expect(avoidsClosures([closure], road)).toBe(false);
+    expect(avoidsClosures([closure], around, road)).toBe(true);
+    expect(avoidsClosures([closure], road, road)).toBe(false);
     // the closure on the other carriageway (drawn the other way) doesn't count
     const opposite = {
       ...closure,
@@ -74,16 +76,30 @@ describe("avoidsClosures", () => {
         coordinates: [road[102] as LngLat, road[100] as LngLat],
       },
     };
-    expect(avoidsClosures([opposite], road)).toBe(true);
+    expect(avoidsClosures([opposite], road, road)).toBe(true);
+  });
+
+  it("lets the router tell an open bridge on our road from one beside it", () => {
+    // reported 15 m from our road at its point 101: our road's other carriageway (Leimuiden)
+    // or another road (the N7 by the Euvelgunnerbrug) — the same distance
+    const bridge = {
+      ...event("bridge", 0, 0),
+      blocking: true,
+      geometry: { type: "Point" as const, coordinates: [7.001, 50.90013] as LngLat },
+    };
+    // our carriageway is closed: the router goes round, and that counts
+    expect(avoidsClosures([bridge], around, road)).toBe(true);
+    // another road's bridge: the router keeps our road, nothing to switch to
+    expect(avoidsClosures([bridge], road, road)).toBe(false);
   });
 });
 
-describe("closuresAhead", () => {
-  it("leaves out closures we are in and open bridges beside the road", () => {
+describe("closuresAhead and shownAhead", () => {
+  it("leaves out closures we are in, and shows open bridges only on the road", () => {
     const along = 50 * 70.2;
     const inIt = { ...event("in", 40, 60), blocking: true };
     const later = { ...event("later", 80, 90), blocking: true };
-    // a bridge 25 m beside the road (another road), and one on it
+    // a bridge 25 m beside the road, and one on it
     const beside = {
       ...event("beside", 0, 0),
       blocking: true,
@@ -95,18 +111,18 @@ describe("closuresAhead", () => {
       geometry: { type: "Point" as const, coordinates: [6.99, 50.9] as LngLat },
     };
     const ahead = eventsAhead([inIt, later, beside, onIt], road, along);
+    // both bridges are checked for a way round (the router decides), the closure we're in isn't
     expect(
-      closuresAhead(ahead, road)
+      closuresAhead(ahead)
         .map((e) => e.id)
         .sort(),
-    ).toEqual(["later", "on"]);
-    // a road 25 m from the open bridge gets round it
+    ).toEqual(["beside", "later", "on"]);
+    // the one 25 m away isn't shown or announced
     expect(
-      avoidsClosures(
-        [onIt],
-        road.map(([x, y]) => [x, y + 0.00023] as LngLat),
-      ),
-    ).toBe(true);
+      shownAhead(ahead, road)
+        .map((a) => a.event.id)
+        .sort(),
+    ).toEqual(["in", "later", "on"]);
   });
 });
 

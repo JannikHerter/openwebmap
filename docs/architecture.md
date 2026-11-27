@@ -71,8 +71,11 @@ option was too heavy: the web app, the traffic pipeline, the places proxy, searc
   alternatives) is compared with the rest of the route, and a way that is clearly faster
   (≥ 3 min and ≥ 10 % of the remaining time, beyond what an alternative the driver chose
   cost, and not ≥ 90 % the same roads) replaces it with a spoken notice; no tap needed.
-  With a closure ahead (not one we are in; an open bridge only within 12 m of the route)
-  any route that doesn't run along it is taken, also in the last 5 km. The
+  With a closure ahead (not one we are in) any route that doesn't run along it is taken,
+  also in the last 5 km; for an open bridge (a point) that means not passing the spot where
+  the current route comes closest to it, so the router, which knows the closed edges, tells
+  the bridge's own carriageway from a road beside it. Open bridges are shown and announced
+  as ahead only within 12 m of the route. The
   route colours are refreshed every 2 minutes too.
 - **Trip tools** (`src/trip`): round trips (three generated stops on a circle), a meeting
   point (search candidates around the middle, ranked with one `sources_to_targets` matrix),
