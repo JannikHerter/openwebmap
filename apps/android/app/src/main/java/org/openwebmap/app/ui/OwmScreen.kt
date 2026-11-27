@@ -342,7 +342,8 @@ private fun MapEffects(
     }
     LaunchedEffect(c, fix, ui.following, navigating) {
         if (navigating || !ui.following) return@LaunchedEffect
-        fix?.let { c.flyTo(it.lngLat, durationMs = 600) }
+        // close enough to see where one is: "show my location" from the country view zooms in
+        fix?.let { c.flyTo(it.lngLat, zoom = maxOf(c.zoom, 15.0), durationMs = 600) }
     }
 }
 
