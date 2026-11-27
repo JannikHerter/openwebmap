@@ -120,5 +120,27 @@ export function worthSwitching(opts: {
  * short closure on a long trip leaves the way round nearly the same roads.
  */
 export function avoidsClosures(closures: TrafficEvent[], candidateShape: LngLat[]): boolean {
-  return closures.every((c) => !eventOnRoute(c, candidateShape));
+  return closures.every((c) => !closureOnRoute(c, candidateShape));
+}
+
+/**
+ * A point closure (an open bridge) lies on the bridge's road, within a few metres: a road
+ * passing it at 25 m (the N7 by the Euvelgunnerbrug) is another road.
+ */
+const POINT_CLOSURE_M = 12;
+
+function closureOnRoute(event: TrafficEvent, shape: LngLat[]): boolean {
+  if (event.geometry.type !== "Point") return eventOnRoute(event, shape);
+  const snap = snapToLine(shape, event.geometry.coordinates);
+  return !!snap && snap.distanceM <= POINT_CLOSURE_M;
+}
+
+/**
+ * The closures still to come on the route being driven. Not one we are in already: there is no
+ * way round it from inside, and the route on from here would read as "round it".
+ */
+export function closuresAhead(ahead: EventAhead[], shape: LngLat[]): TrafficEvent[] {
+  return ahead
+    .filter((a) => a.event.blocking && a.aheadM > 0 && closureOnRoute(a.event, shape))
+    .map((a) => a.event);
 }

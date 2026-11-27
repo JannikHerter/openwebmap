@@ -70,7 +70,9 @@ option was too heavy: the web app, the traffic pipeline, the places proxy, searc
   turn instruction); every 3 minutes one `/route` from the current position (live traffic, no
   alternatives) is compared with the rest of the route, and a way that is clearly faster
   (≥ 3 min and ≥ 10 % of the remaining time, beyond what an alternative the driver chose
-  cost, and not ≥ 90 % the same roads) replaces it with a spoken notice; no tap needed. The
+  cost, and not ≥ 90 % the same roads) replaces it with a spoken notice; no tap needed.
+  With a closure ahead (not one we are in; an open bridge only within 12 m of the route)
+  any route that doesn't run along it is taken, also in the last 5 km. The
   route colours are refreshed every 2 minutes too.
 - **Trip tools** (`src/trip`): round trips (three generated stops on a circle), a meeting
   point (search candidates around the middle, ranked with one `sources_to_targets` matrix),

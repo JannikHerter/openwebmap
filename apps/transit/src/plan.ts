@@ -431,7 +431,10 @@ export async function plan(
   // In a wheelchair the walk the whole way is checked for steps first: one with steps must not
   // keep public transport out (it can't be taken), a step-free detour counts with its own time
   if (wheelchair) direct = await withoutSteps(deps.valhalla, direct, signal, window);
-  const usable = wheelchair ? direct.filter((d) => !d.legs.some((l) => l.steps)) : direct;
+  // only a walk known to be step-free counts
+  const usable = wheelchair
+    ? direct.filter((d) => !d.legs.some((l) => l.steps || l.stepsUnchecked))
+    : direct;
   // As MOTIS did with its own direct trips: nothing that takes as long as going directly
   const fast = fastestDirect(usable, Number.isFinite(factor) && factor > 0 ? factor : 1);
   const fromOffsets = pruneOffsets(mergeOffsets(startSides), mergeOffsets(destSides), fast.all);
@@ -464,6 +467,8 @@ const MAX_AVOIDED = 10;
 
 type StepFreeWalk =
   | { ok: true; replacement?: { timeS: number; distM: number; shape: Array<[number, number]> } }
+  /** The walk couldn't be checked (no map match, an error): not known either way. */
+  | { ok: true; unchecked: true }
   | { ok: false };
 
 /**
@@ -473,7 +478,7 @@ type StepFreeWalk =
  * them, up to three times. The trip then starts that much earlier (first walk) or arrives
  * later (last walk); a walk with no step-free way stays, marked `steps: true` for the app.
  * Each walk is checked once (the same walk is in several trips); one that can't be checked
- * is kept as it is.
+ * is kept as it is, marked `stepsUnchecked` (it doesn't count as step-free for the cutoff).
  */
 export async function withoutSteps(
   valhalla: Pick<Valhalla, "stepsOn" | "routeAvoiding">,
@@ -485,17 +490,25 @@ export async function withoutSteps(
    */
   window?: { time: Date; arriveBy: boolean },
 ): Promise<MotisItinerary[]> {
+  // in whole minutes, as MOTIS and the legs give times: "leave now" at 14:54:30 means 14:54
+  const minute = (ms: number) => Math.floor(ms / 60_000);
   const fits = (startMs: number, endMs: number) =>
     !window ||
-    (window.arriveBy ? endMs <= window.time.getTime() : startMs >= window.time.getTime());
+    (window.arriveBy
+      ? minute(endMs) <= minute(window.time.getTime())
+      : minute(startMs) >= minute(window.time.getTime()));
   const checks = new Map<string, Promise<StepFreeWalk>>();
   const check = (leg: MotisLeg): Promise<StepFreeWalk> => {
     const key = `${leg.from.lat},${leg.from.lon}|${leg.to.lat},${leg.to.lon}|${leg.legGeometry.points}`;
     let v = checks.get(key);
     if (!v) {
+      // known to have steps: an error on the way round must not clear that
+      let stairs = false;
       v = (async (): Promise<StepFreeWalk> => {
         let spots = await valhalla.stepsOn(leg.legGeometry.points, signal);
-        if (!spots?.length) return { ok: true };
+        if (!spots) return { ok: true, unchecked: true };
+        if (!spots.length) return { ok: true };
+        stairs = true;
         const avoided: LatLon[] = [];
         for (let round = 0; round < 3 && spots.length; round++) {
           avoided.push(...spots);
@@ -521,7 +534,7 @@ export async function withoutSteps(
             };
         }
         return { ok: false };
-      })().catch((): StepFreeWalk => ({ ok: true }));
+      })().catch((): StepFreeWalk => (stairs ? { ok: false } : { ok: true, unchecked: true }));
       checks.set(key, v);
     }
     return v;
@@ -539,6 +552,10 @@ export async function withoutSteps(
         const r = await check(leg);
         if (!r.ok) {
           legs[i] = { ...leg, steps: true };
+          continue;
+        }
+        if ("unchecked" in r) {
+          legs[i] = { ...leg, stepsUnchecked: true };
           continue;
         }
         if (!r.replacement) continue;

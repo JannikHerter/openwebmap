@@ -33,7 +33,13 @@ import {
   STOP_REACHED_M,
   snapAhead,
 } from "./progress.ts";
-import { ANNOUNCE_M, avoidsClosures, eventsAhead, worthSwitching } from "./traffic.ts";
+import {
+  ANNOUNCE_M,
+  avoidsClosures,
+  closuresAhead,
+  eventsAhead,
+  worthSwitching,
+} from "./traffic.ts";
 import { useVoice } from "./voice.ts";
 import { LANDMARK_KINDS, withDistance, withLandmark, withOneLanguage } from "./wording.ts";
 
@@ -537,7 +543,10 @@ export function Navigation() {
         const here = fixRef.current;
         const trip = tripRef.current;
         if (!p || !here || trip.routeStatus !== "ready" || p.snap.distanceM > OFF_ROUTE_M) return;
-        if (p.remainingM < FASTER_MIN_REMAINING_M) return;
+        // a closure on the way ahead: any way round it, whatever the times say (and without
+        // them: timing the current route goes round the closed road); also close to the end
+        const closures = closuresAhead(allAheadRef.current, route.shape);
+        if (!closures.length && p.remainingM < FASTER_MIN_REMAINING_M) return;
         const start: Place = {
           id: "my-location",
           name: t("myLocation"),
@@ -553,9 +562,6 @@ export function Navigation() {
           trip.selectedRoute > 0 && fastest ? Math.max(0, route.timeS - fastest.timeS) : 0;
         const remainingShape = route.shape.slice(p.snap.index);
         remainingShape[0] = p.snap.point;
-        // a closure on the way ahead: any way round it, whatever the times say (and without
-        // them: timing the current route goes round the closed road)
-        const closures = allAheadRef.current.filter((a) => a.event.blocking).map((a) => a.event);
         // both with the traffic of now: the planned times of the current route say nothing
         // about a jam that built up on it since
         Promise.all([

@@ -197,6 +197,30 @@ describe("plan", () => {
     });
     expect(byTime?.legs[0]?.endTime).toBe("2026-12-02T07:40:00Z");
     expect(byTime?.legs[0]?.startTime).toBe("2026-12-02T07:26:00Z");
+    // a request time with seconds: the walk starting in that minute fits
+    const [inMinute] = await withoutSteps(valhalla, [direct], undefined, {
+      time: new Date("2026-12-02T07:33:30Z"),
+      arriveBy: false,
+    });
+    expect(inMinute?.legs[0]?.distance).toBe(969);
+    expect(inMinute?.legs[0]?.steps).toBeUndefined();
+    // steps found, and then the way round fails: the walk stays marked
+    const [failed] = await withoutSteps(
+      {
+        ...valhalla,
+        routeAvoiding: async () => {
+          throw new Error("Valhalla down");
+        },
+      },
+      [it("escalator")],
+    );
+    expect(failed?.legs[0]?.steps).toBe(true);
+    // a walk that can't be checked is kept, marked as unchecked
+    const [unknown] = await withoutSteps({ ...valhalla, stepsOn: async () => undefined }, [
+      it("flat"),
+    ]);
+    expect(unknown?.legs[0]?.stepsUnchecked).toBe(true);
+    expect(unknown?.legs[0]?.steps).toBeUndefined();
     const [stuck] = await withoutSteps(
       { ...valhalla, routeAvoiding: async () => ({ timeS: 900, distM: 1000, shape: "stairs" }) },
       [it("stairs")],

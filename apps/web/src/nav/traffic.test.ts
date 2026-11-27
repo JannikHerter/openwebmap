@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import type { LngLat } from "../lib/geo.ts";
 import {
   avoidsClosures,
+  closuresAhead,
   eventsAhead,
   minSavingS,
   overlapShare,
@@ -74,6 +75,38 @@ describe("avoidsClosures", () => {
       },
     };
     expect(avoidsClosures([opposite], road)).toBe(true);
+  });
+});
+
+describe("closuresAhead", () => {
+  it("leaves out closures we are in and open bridges beside the road", () => {
+    const along = 50 * 70.2;
+    const inIt = { ...event("in", 40, 60), blocking: true };
+    const later = { ...event("later", 80, 90), blocking: true };
+    // a bridge 25 m beside the road (another road), and one on it
+    const beside = {
+      ...event("beside", 0, 0),
+      blocking: true,
+      geometry: { type: "Point" as const, coordinates: [6.99, 50.90023] as LngLat },
+    };
+    const onIt = {
+      ...beside,
+      id: "on",
+      geometry: { type: "Point" as const, coordinates: [6.99, 50.9] as LngLat },
+    };
+    const ahead = eventsAhead([inIt, later, beside, onIt], road, along);
+    expect(
+      closuresAhead(ahead, road)
+        .map((e) => e.id)
+        .sort(),
+    ).toEqual(["later", "on"]);
+    // a road 25 m from the open bridge gets round it
+    expect(
+      avoidsClosures(
+        [onIt],
+        road.map(([x, y]) => [x, y + 0.00023] as LngLat),
+      ),
+    ).toBe(true);
   });
 });
 
