@@ -2,19 +2,32 @@
 # Serves the built web app through the real Caddyfile and checks that the page and every
 # bundle file are reachable (catches route collisions like /assets vs. map assets).
 # Usage: pnpm --filter @openwebmap/web build && scripts/ci/smoke-gateway.sh
+#        GATEWAY_IMAGE=<image> scripts/ci/smoke-gateway.sh   the gateway image with the app in
+#                                                            it (infra/gateway/Dockerfile)
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
-DIST="$ROOT/apps/web/dist"
-[[ -f "$DIST/index.html" ]] || { echo "build the web app first" >&2; exit 1; }
 EMPTY="$(mktemp -d)"
 NAME="owm-gateway-smoke-$$"
-trap 'docker rm -f "$NAME" "$NAME-tls" >/dev/null 2>&1 || true; rm -rf "$EMPTY"' EXIT
+trap 'docker rm -f "$NAME" "$NAME-tls" "$NAME-files" >/dev/null 2>&1 || true; rm -rf "$EMPTY"' EXIT
+mkdir "$EMPTY/none"
+if [[ -n "${GATEWAY_IMAGE:-}" ]]; then
+  # the image's own Caddyfile and app; its files are copied out to compare the answers with
+  IMAGE="$GATEWAY_IMAGE"
+  DIST="$EMPTY/web"
+  docker create --name "$NAME-files" "$IMAGE" >/dev/null
+  docker cp -q "$NAME-files:/srv/web" "$DIST"
+  site=()
+else
+  IMAGE=caddy:2.11
+  DIST="$ROOT/apps/web/dist"
+  site=(-v "$ROOT/infra/caddy/Caddyfile:/etc/caddy/Caddyfile:ro" -v "$DIST:/srv/web:ro")
+fi
+[[ -f "$DIST/index.html" ]] || { echo "build the web app first" >&2; exit 1; }
 
 docker run -d --name "$NAME" -p 127.0.0.1:18080:8080 \
-  -e TRAFFIC_UPSTREAM=127.0.0.1:1 \
-  -v "$ROOT/infra/caddy/Caddyfile:/etc/caddy/Caddyfile:ro" \
-  -v "$DIST:/srv/web:ro" -v "$EMPTY:/srv/tiles:ro" -v "$EMPTY:/srv/map-assets:ro" \
-  caddy:2.11 >/dev/null
+  -e TRAFFIC_UPSTREAM=127.0.0.1:1 "${site[@]}" \
+  -v "$EMPTY/none:/srv/tiles:ro" -v "$EMPTY/none:/srv/map-assets:ro" \
+  "$IMAGE" >/dev/null
 
 for _ in $(seq 1 30); do curl -sf -o /dev/null http://127.0.0.1:18080/ && break; sleep 0.5; done
 
@@ -53,10 +66,9 @@ brotli_check / "$DIST/index.html"
 # HTTP/2, port 80 redirects there and plain :8080 stays. "localhost" gets a certificate from
 # Caddy's own CA (no ACME), hence -k.
 docker run -d --name "$NAME-tls" -p 127.0.0.1:18443:443 -p 127.0.0.1:18081:8080 \
-  -p 127.0.0.1:18082:80 -e OWM_SITE=localhost -e TRAFFIC_UPSTREAM=127.0.0.1:1 \
-  -v "$ROOT/infra/caddy/Caddyfile:/etc/caddy/Caddyfile:ro" \
-  -v "$DIST:/srv/web:ro" -v "$EMPTY:/srv/tiles:ro" -v "$EMPTY:/srv/map-assets:ro" \
-  caddy:2.11 >/dev/null
+  -p 127.0.0.1:18082:80 -e OWM_SITE=localhost -e TRAFFIC_UPSTREAM=127.0.0.1:1 "${site[@]}" \
+  -v "$EMPTY/none:/srv/tiles:ro" -v "$EMPTY/none:/srv/map-assets:ro" \
+  "$IMAGE" >/dev/null
 for _ in $(seq 1 30); do curl -skf -o /dev/null https://localhost:18443/ && break; sleep 0.5; done
 tls="$(curl -sk -o /dev/null -w '%{http_code} HTTP/%{http_version}' https://localhost:18443/)"
 [[ "$tls" == "200 HTTP/2" ]] && echo "ok   https://localhost/ -> $tls" || { echo "FAIL https://localhost/ -> $tls"; fail=1; }

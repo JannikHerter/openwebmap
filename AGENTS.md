@@ -32,7 +32,8 @@ apps/transit             Public transport plans (/api/transit/v6/plan, Node + Ho
 packages/shared          Types shared by the apps (traffic + places API contracts).
 packages/valhalla-traffic  Reader/writer for Valhalla's live traffic archive + GraphId utils.
 infra/                   docker-compose (Valhalla, geocoder, MOTIS, transit, Caddy gateway, traffic,
-                         …), memory limits per box size (compose.8gb/12gb/16gb.yml), Dockerfiles.
+                         …), memory limits per box size (compose.8gb/12gb/16gb.yml), TLS
+                         (compose.tls.yml), images from CI (compose.images.yml), Dockerfiles.
 scripts/data/            Downloading and preparing map data (OSM, Photon dumps → geocoder index,
                          PMTiles, terrain, fonts).
 docs/                    Architecture, data sources, hosting, decisions (ADRs), research.

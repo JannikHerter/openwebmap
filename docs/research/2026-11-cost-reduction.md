@@ -130,8 +130,9 @@ asks Valhalla for the same trip without live speeds: over 40 random city pairs t
   (one pair: 18 min against 3 min).
 - `directions_type: none` for the comparison saves 2 % of its time (42 % of its bytes).
 
-Still open from this look: e2e tests and the geocoder eval in CI need a small fixture
-region (roadmap); the images are built on the serve host instead of in CI.
+The images no longer have to be built on the serve host: CI builds and pushes them per
+commit, the box pulls (`docs/hosting.md#deploying`). Still open from this look: e2e tests
+and the geocoder eval in CI need a small fixture region (roadmap).
 
 Below: the analysis that led here (before implementation).
 

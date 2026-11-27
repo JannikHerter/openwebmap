@@ -3,6 +3,9 @@
 #   pnpm infra:up      start everything (first start builds the routing graph: ~30-60 min)
 #   pnpm infra:logs    follow logs
 #
+# Our own services (geocoder, traffic, places, transit) are built here from the checkout.
+# A serve host can pull them instead, as CI built them: compose.images.yml.
+#
 # All data lives in ../data (see scripts/data/README.md). Ports:
 #   8080  gateway (Caddy): /api/route, /api/search, /api/traffic, /tiles, /map-assets, web app
 #   8002  Valhalla (direct, for debugging)
@@ -225,7 +228,14 @@ services:
       - ../data/tiles:/srv/tiles:ro
       - ../data/assets:/srv/map-assets:ro
       - ../apps/web/dist:/srv/web:ro
+      # Caddy's state; with TLS (compose.tls.yml) the certificates and the ACME account, which
+      # must outlive the container: every recreate would otherwise ask Let's Encrypt for a
+      # new certificate (5 per week for the same name)
+      - caddy-data:/data
     ports:
       - "127.0.0.1:8080:8080"
     restart: unless-stopped
     logging: *logging
+
+volumes:
+  caddy-data:

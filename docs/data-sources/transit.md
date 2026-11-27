@@ -208,6 +208,10 @@ afterwards that all three patches are still applied, and refuses to make the ima
   so a host without it fails instead of fetching a stranger's image. Either run the build
   script on the serving host (~1 h, 6 GB), or build elsewhere (e.g. the remote build host)
   and copy it: `docker save localhost/openwebmap-motis:2.11.4-mmap | ssh SERVER docker load`.
+  Or push it to your own registry, next to the images CI builds (`hosting.md#deploying`),
+  and select it under that name:
+  `docker tag localhost/openwebmap-motis:2.11.4-mmap ghcr.io/<owner>/openwebmap/motis:2.11.4-mmap`,
+  then `docker push` it (after `docker login ghcr.io` with a token that may write packages).
 - **Selecting it:** `MOTIS_IMAGE=localhost/openwebmap-motis:2.11.4-mmap`, exported in the
   shell or as a line in `infra/.env`. Compose interpolates the `motis` service's image from
   those two only; the repo-root `.env` isn't used for that. `import-transit.sh` reads the

@@ -7,7 +7,8 @@
 # certificate by itself (the name must point at this box, ports 80 and 443 open) and serves
 # HTTP/2 and HTTP/3. A map view is dozens of small tile requests at once, which HTTP/1.1
 # sends six at a time. Port 80 redirects to HTTPS. Plain HTTP stays on 127.0.0.1:8080 for
-# the data scripts' health checks.
+# the data scripts' health checks. The certificates live in the gateway's `caddy-data`
+# volume (docker-compose.yml): keep it.
 services:
   gateway:
     environment:
@@ -17,10 +18,3 @@ services:
       - "443:443"
       # HTTP/3 (QUIC)
       - "443:443/udp"
-    volumes:
-      # certificates and the ACME account: must outlive the container, or every recreate asks
-      # Let's Encrypt for a new certificate (5 per week for the same name)
-      - caddy-data:/data
-
-volumes:
-  caddy-data:

@@ -1,0 +1,29 @@
+# Images from a registry instead of builds on this host (docs/hosting.md#deploying): our four
+# services and the gateway with the web app in it, as CI built and tested them for one
+# commit (scripts/ci/build-images.sh, .github/workflows/ci.yml).
+#
+#   export OWM_IMAGES=ghcr.io/<owner>/openwebmap OWM_VERSION="$(git rev-parse HEAD)"
+#   docker compose -f infra/docker-compose.yml -f infra/compose.12gb.yml \
+#     -f infra/compose.images.yml --profile traffic --profile apps pull
+#   docker compose … up -d --no-build        # the same files and profiles
+#
+# The tag is a commit, never "latest": what runs is known, and going back is the previous
+# commit's id in OWM_VERSION. Needs Docker Compose 2.24.4 or newer (`!override`). The MOTIS
+# image has its own variable, MOTIS_IMAGE (docs/data-sources/transit.md#memory).
+services:
+  geocoder:
+    image: "${OWM_IMAGES:?set OWM_IMAGES, e.g. ghcr.io/owner/openwebmap}/geocoder:${OWM_VERSION:?set OWM_VERSION to the commit to run}"
+  traffic:
+    image: "${OWM_IMAGES}/traffic:${OWM_VERSION}"
+  places:
+    image: "${OWM_IMAGES}/places:${OWM_VERSION}"
+  transit:
+    image: "${OWM_IMAGES}/transit:${OWM_VERSION}"
+  gateway:
+    image: "${OWM_IMAGES}/gateway:${OWM_VERSION}"
+    # the Caddyfile and the web app are in the image: no mounts from the checkout (which
+    # needs no build of the app then), only the data and Caddy's state
+    volumes: !override
+      - ../data/tiles:/srv/tiles:ro
+      - ../data/assets:/srv/map-assets:ro
+      - caddy-data:/data

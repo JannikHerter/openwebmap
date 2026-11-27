@@ -44,12 +44,28 @@ jobs:
       - run: cargo test --release --locked
         working-directory: apps/geocoder
 
-  # The service images still build: a workspace package missing from a Dockerfile shows up
-  # here instead of on the serve host.
+  # The images of our services and of the gateway with the web app in it. Every run builds
+  # them (a workspace package missing from a Dockerfile shows up here, not on the serve host)
+  # and checks the gateway image. A commit on main that passed the jobs above is pushed as
+  # ghcr.io/<owner>/<repo>/<service>:<commit>, for hosts that pull instead of building
+  # (infra/compose.images.yml, docs/hosting.md#deploying).
   images:
+    needs: [check, geocoder]
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    env:
+      SOURCE_URL: ${{ github.server_url }}/${{ github.repository }}
     steps:
       - uses: actions/checkout@v4
-      - run: >
-          docker compose -f infra/docker-compose.yml --profile traffic --profile apps
-          build traffic places transit geocoder
+      # ghcr.io wants lower case, and the owner's name may not be
+      - run: echo "IMAGES=ghcr.io/${GITHUB_REPOSITORY,,}" >> "$GITHUB_ENV"
+      - run: scripts/ci/build-images.sh "$IMAGES" "$GITHUB_SHA"
+      - run: GATEWAY_IMAGE="$IMAGES/gateway:$GITHUB_SHA" scripts/ci/smoke-gateway.sh
+      - if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          echo "$GITHUB_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          scripts/ci/build-images.sh "$IMAGES" "$GITHUB_SHA" --push

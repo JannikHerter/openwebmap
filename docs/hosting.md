@@ -80,7 +80,7 @@ Prices and the reasoning behind this are in `research/2026-11-hosting-costs.md` 
 - **Everything on one box** with `infra/docker-compose.yml` (+ the `traffic` and `apps`
   profiles, `TRAFFIC_UPSTREAM=traffic:8090` and `PLACES_UPSTREAM=places:8091`). The gateway
   serves the web app, the PMTiles archives (range requests from local NVMe) and the APIs from
-  one origin, as in development.
+  one origin, as in development. The images come from CI ([Deploying](#deploying)).
 - **Why not tiles in R2 behind the Cloudflare cache:** the cache only holds files up to 512 MB
   on the free/Pro/Business plans, and `basemap.pmtiles` is 9.4 GB. Every tile would then be an
   R2 read (free up to 10 M/month, then $0.36 per million, with 500 ms+ latency). The working
@@ -203,6 +203,49 @@ the cache, so the benchmark's long-walk query computes it every time. Still belo
   file now gives Valhalla 3.25 GB and transit 512 MB (7.4 GiB in all: an "8 GB" VPS shows
   ~7.6–7.8 GiB), so routing will be a little slower still. Not "at least as good"; an
   option if the money matters more. Not tried on a real 8 GB box.
+
+## Deploying
+
+Our own services and the web app reach the box as **images that CI built**, not as builds
+on the box (which would compile Rust and bundle the app next to the running services).
+
+- **What CI does** (`.github/workflows/ci.yml`, job `images`): for every commit on main that
+  passed the checks, `scripts/ci/build-images.sh` builds `geocoder`, `traffic`, `places`,
+  `transit` and `gateway` (Caddy with the Caddyfile and the built web app in it), the gateway
+  image is checked with `scripts/ci/smoke-gateway.sh`, and all five are pushed as
+  `ghcr.io/<owner>/<repo>/<service>:<commit id>`. Never a moving tag like `latest`: what
+  runs is one known commit.
+- **On the box** (`infra/compose.images.yml` on top of the other files):
+
+  ```bash
+  git pull        # the compose files and data scripts still come from the checkout
+  export OWM_IMAGES=ghcr.io/<owner>/openwebmap OWM_VERSION="$(git rev-parse HEAD)"
+  files="-f infra/docker-compose.yml -f infra/compose.16gb.yml -f infra/compose.images.yml"
+  docker compose $files --profile traffic --profile apps pull
+  docker compose $files --profile traffic --profile apps up -d --no-build
+  ```
+
+  (`-f infra/compose.tls.yml` as well where the box does TLS; the owner in `OWM_IMAGES` in
+  lower case, as ghcr.io has it.) `pull` fails if CI hasn't
+  pushed that commit yet; `--no-build` keeps a missing image from being built here instead.
+  The box then needs Docker and the checkout, but no Node, pnpm or Rust.
+- **Going back**: the same two commands with the previous commit's id in `OWM_VERSION`.
+- **Access**: the packages start out private, like the repository. The box logs in once with
+  a token that may only read packages (`docker login ghcr.io -u <user>`, a classic personal
+  access token with `read:packages`). Making the packages public saves that, but publishes
+  what is in them, and the service images contain our source code: only once the repository
+  is public too.
+- **MOTIS** with the memory patches is not built by CI (an hour of C++): build it once per
+  MOTIS version with `scripts/data/build-transit-motis.sh`, push it to the same registry and
+  select it with `MOTIS_IMAGE` (`data-sources/transit.md#memory`).
+- **Cost**: storage and transfer of container images on ghcr.io are currently free, also for
+  private ones; for a private repository the CI minutes come out of the plan's allowance
+  (checked 2026-11-27, https://docs.github.com/en/billing/concepts/product-billing/github-packages).
+- **Tried** with a local registry (push, pull, `up`, the e2e suite against the pulled
+  images); the push to ghcr.io itself has not run yet.
+
+Without a registry the old way still works: leave `compose.images.yml` out and compose
+builds the images on the box (`up -d --build`).
 
 ## Protecting the free service
 
