@@ -646,7 +646,10 @@ export async function fetchLiveRoute(
 ): Promise<Route> {
   const data = await request(waypoints, mode, options, true, 0, signal);
   if (!data.trip) throw new RoutingError("no route", true);
-  return toRoute(data.trip, `live-${Date.now()}`, costingFor(mode, options));
+  const route = toRoute(data.trip, `live-${Date.now()}`, costingFor(mode, options));
+  // only found by ignoring the time of day: navigation never switches to such a route unasked
+  if (data.ignoredTime) route.timeRestricted = true;
+  return route;
 }
 
 export async function fetchRoutes(

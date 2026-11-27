@@ -187,6 +187,7 @@ fun OwmScreen(vm: AppViewModel, fold: Fold?, requestLocation: () -> Unit) {
                 state = currentNav,
                 following = ui.navFollowing,
                 voiceUnavailable = voiceUnavailable,
+                satellite = prefs.baseLayer == BaseLayer.SATELLITE,
                 layout = layout,
                 strings = vm.strings,
                 onRecenter = vm::recenter,

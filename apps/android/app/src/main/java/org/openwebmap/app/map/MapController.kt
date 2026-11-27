@@ -14,7 +14,7 @@ import com.google.gson.JsonObject
 import org.maplibre.android.MapLibre
 import org.maplibre.android.camera.CameraPosition
 import org.maplibre.android.module.http.HttpRequestUtil
-import org.openwebmap.app.data.mapHttpClient
+import okhttp3.OkHttpClient
 import org.maplibre.android.camera.CameraUpdateFactory
 import org.maplibre.android.geometry.LatLng
 import org.maplibre.android.geometry.LatLngBounds
@@ -99,11 +99,11 @@ const val LAYER_MARKERS = "owm-markers"
 
 /**
  * Starts MapLibre for a map view (the phone's or the car's), with its requests under the same
- * rule as ours: only to the configured server, no redirects (`mapHttpClient`).
+ * rule as ours: only to the configured server, no redirects (`AppContainer.mapHttp`).
  */
-fun startMapLibre(context: Context, serverUrl: () -> String) {
+fun startMapLibre(context: Context, client: OkHttpClient) {
     MapLibre.getInstance(context.applicationContext)
-    HttpRequestUtil.setOkHttpClient(mapHttpClient(serverUrl))
+    HttpRequestUtil.setOkHttpClient(client)
 }
 
 enum class MapStyleKind(val asset: String) { LIGHT("light"), DARK("dark"), SATELLITE("satellite") }

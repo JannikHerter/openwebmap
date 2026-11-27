@@ -41,7 +41,7 @@ fun MapSurface(events: MapEvents, modifier: Modifier = Modifier) {
     val current = rememberUpdatedState(events)
     val label = stringResource(R.string.map)
     val mapView = remember {
-        startMapLibre(context) { (context.applicationContext as OwmApp).container.settings.serverUrl }
+        startMapLibre(context, (context.applicationContext as OwmApp).container.mapHttp)
         MapView(context).apply {
             onCreate(null)
             // lets UI tests and screen readers find the map

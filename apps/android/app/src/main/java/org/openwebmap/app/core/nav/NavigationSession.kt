@@ -210,7 +210,10 @@ class NavigationSession(
         simulation: Simulation? = null,
         muted: Boolean = false,
     ) {
-        stop()
+        // a trip replacing a trip: straight from one to the other, without a moment of "no
+        // trip" in between (listeners would report an end and a start, screens would close)
+        cancelJobs()
+        if (_state.value != null) voice.stop()
         announced.clear()
         chosenGapS = fastestTimeS?.let { max(0.0, route.timeS - it) } ?: 0.0
         choseAlternative = fastestTimeS != null
@@ -224,13 +227,17 @@ class NavigationSession(
     }
 
     fun stop() {
+        cancelJobs()
+        if (_state.value != null) voice.stop()
+        _state.value = null
+    }
+
+    private fun cancelJobs() {
         sessionJob?.cancel()
         routeJob?.cancel()
         rerouteJob?.cancel()
         noticeJob?.cancel()
         sessionJob = null
-        if (_state.value != null) voice.stop()
-        _state.value = null
     }
 
     fun setMuted(muted: Boolean) {
@@ -422,6 +429,10 @@ class NavigationSession(
                 val route = router.liveRoute(waypoints.map { it.lngLat }, s.route.mode, s.options, "live-${++routeCounter}")
                 retries = 0
                 takeRoute(route, waypoints)
+                // The only way from here is over a road closed to cars at this hour (the
+                // destination lies in such a zone): better than no route, but said out loud.
+                // The screens show it for as long as the route is the trip's.
+                if (route.timeRestricted) say(strings.routeTimeRestricted, interrupt = false)
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
@@ -430,7 +441,13 @@ class NavigationSession(
                 _state.update { it?.copy(status = RouteStatus.FAILED) }
                 delay(RETRY_MS[min(retries, RETRY_MS.size - 1)])
                 retries++
-                val now = _state.value ?: return@launch
+                var now = _state.value ?: return@launch
+                // not from where the car was before it lost its position (a tunnel): wait
+                // until there is one again
+                while (now.gps != null) {
+                    delay(RETRY_MS[0])
+                    now = _state.value ?: return@launch
+                }
                 val at = now.fix?.lngLat ?: waypoints.first().lngLat
                 // replaces this job (which ends here: nothing suspends after this call)
                 reroute(listOf(here(at)) + now.waypoints.drop(1))
@@ -472,6 +489,8 @@ class NavigationSession(
             val s = _state.value ?: return
             val p = s.progress ?: continue
             if (s.fix == null || s.status != RouteStatus.READY || !p.onRoute || s.arrived) continue
+            // no position right now: the last one says nothing about where the car is
+            if (s.gps != null) continue
             // a closure on the way ahead: any way round it, whatever the times say; also close
             // to the end
             val closures = closuresAhead(allAhead)
@@ -502,8 +521,10 @@ class NavigationSession(
             val now = _state.value ?: return
             // the route changed while asking: nothing to switch
             if (now.route !== route || now.status != RouteStatus.READY || now.arrived) continue
-            // a way that is closed to cars at this hour is not one to switch to unasked
-            if (candidate.timeRestricted && !route.timeRestricted) continue
+            // the position was lost while asking: the answer starts where the car no longer is
+            if (now.gps != null) continue
+            // a way that is closed to cars at this hour is never one to switch to unasked
+            if (candidate.timeRestricted) continue
             val saving: Double? = when {
                 closures.isNotEmpty() &&
                     avoidsClosures(closures, candidate.shape, remainingShape, !choseAlternative) ->

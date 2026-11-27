@@ -66,6 +66,15 @@
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data android:scheme="geo" />
             </intent-filter>
+            <!--
+              Android Auto's "navigate to …" when no car is connected (its guide asks for the
+              filter on the activity; the car service has it too, as in Google's sample)
+            -->
+            <intent-filter>
+                <action android:name="androidx.car.app.action.NAVIGATE" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:scheme="geo" />
+            </intent-filter>
             <!-- "navigate to …" from other apps and assistants -->
             <intent-filter>
                 <action android:name="android.intent.action.VIEW" />

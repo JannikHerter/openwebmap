@@ -27,6 +27,9 @@ interface AppStrings {
     val rerouting: String
     val arrived: String
     val closedAheadSpoken: String
+
+    /** "Part of this route is closed to cars at this time …", shown and spoken. */
+    val routeTimeRestricted: String
     val measureRamp: String
 
     fun arriveAtStop(n: Int): String

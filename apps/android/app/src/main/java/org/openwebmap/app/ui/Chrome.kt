@@ -208,18 +208,8 @@ fun MapButtons(
     onBaseLayer: (BaseLayer) -> Unit,
 ) {
     var layersOpen by remember { mutableStateOf(false) }
-    var creditsOpen by remember { mutableStateOf(false) }
-    if (creditsOpen) MapCreditsDialog(satellite = prefs.baseLayer == BaseLayer.SATELLITE) { creditsOpen = false }
     Column(modifier, verticalArrangement = Arrangement.spacedBy(8.dp), horizontalAlignment = Alignment.End) {
-        // who made what the map shows (MapLibre's own credits button is off: it knows nothing
-        // of the imagery and can't be placed clear of the panels)
-        SmallFloatingActionButton(
-            onClick = { creditsOpen = true },
-            modifier = Modifier.size(32.dp).testTag("mapCredits"),
-            containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.85f),
-            contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
-            elevation = androidx.compose.material3.FloatingActionButtonDefaults.elevation(0.dp, 0.dp, 0.dp, 0.dp),
-        ) { OwmIcon(R.drawable.ic_info, stringResource(R.string.mapCredits), size = 18.dp) }
+        MapCreditsButton(satellite = prefs.baseLayer == BaseLayer.SATELLITE)
         if (kotlin.math.abs(bearing) > 1 && kotlin.math.abs(bearing - 360) > 1) {
             MapButton(R.drawable.ic_north, stringResource(R.string.resetNorth), onNorth, rotation = -bearing.toFloat())
         }
@@ -252,6 +242,30 @@ fun MapButtons(
             containerColor = MaterialTheme.colorScheme.surface,
             contentColor = if (following) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
         ) { OwmIcon(R.drawable.ic_locate, locateLabel) }
+    }
+}
+
+/**
+ * Who made what the map shows (MapLibre's own credits button is off: it knows nothing of the
+ * imagery and can't be placed clear of the panels). Small to look at, 48 dp to touch.
+ */
+@Composable
+fun MapCreditsButton(satellite: Boolean, modifier: Modifier = Modifier) {
+    var open by remember { mutableStateOf(false) }
+    if (open) MapCreditsDialog(satellite) { open = false }
+    val label = stringResource(R.string.mapCredits)
+    Box(
+        modifier.size(48.dp).testTag("mapCredits").clickable(role = Role.Button, onClickLabel = label) { open = true },
+        contentAlignment = Alignment.Center,
+    ) {
+        Surface(
+            Modifier.size(30.dp),
+            shape = CircleShape,
+            color = MaterialTheme.colorScheme.surface.copy(alpha = 0.85f),
+            contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+        ) {
+            Box(contentAlignment = Alignment.Center) { OwmIcon(R.drawable.ic_info, label, size = 18.dp) }
+        }
     }
 }
 

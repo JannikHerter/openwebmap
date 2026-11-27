@@ -119,7 +119,7 @@ class NavigationScreenTest : CarTest() {
         idle(3_100)
         assertEquals(GpsProblem.DENIED, state.gps)
         assertEquals("Your position can't be found right now.", screen.message().title.toString())
-        assertTrue(screen.message().text.toString().startsWith("Location access is off"))
+        assertTrue(screen.message().text.toString().startsWith("Precise location access is off"))
 
         location.hasPermission = true
         location.isEnabled = false

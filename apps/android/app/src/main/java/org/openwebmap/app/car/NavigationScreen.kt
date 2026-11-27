@@ -14,6 +14,7 @@ import androidx.car.app.navigation.model.MessageInfo
 import androidx.car.app.navigation.model.NavigationTemplate
 import androidx.car.app.navigation.model.RoutingInfo
 import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
 import org.openwebmap.app.R
 import org.openwebmap.app.core.nav.GpsProblem
@@ -66,6 +67,9 @@ class NavigationScreen(private val env: CarEnv) : Screen(env.carContext) {
                 }
             }
         }
+        // what the line beside the arrival says can change while the car stands still
+        lifecycleScope.launch { navigation.voiceUnavailable.drop(1).collect { invalidate() } }
+        lifecycleScope.launch { navigation.serviceRefused.drop(1).collect { invalidate() } }
     }
 
     /** "Faster route found": a decision the app took for the driver, said over the map for a moment. */
@@ -142,6 +146,9 @@ class NavigationScreen(private val env: CarEnv) : Screen(env.carContext) {
         // Android didn't let the location service start from the car: positions may stop
         if (env.container.navigation.serviceRefused.value) {
             return carContext.getString(R.string.navServiceRefused).forCar(110) to carContext.icon(R.drawable.ic_warning)
+        }
+        if (state.route.timeRestricted) {
+            return carContext.getString(R.string.routeTimeRestricted).forCar(110) to carContext.icon(R.drawable.ic_warning)
         }
         if (env.container.navigation.voiceUnavailable.value && !state.muted) {
             return carContext.getString(R.string.noLocalVoiceShort) to carContext.icon(R.drawable.ic_volume_off)

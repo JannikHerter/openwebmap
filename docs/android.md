@@ -39,6 +39,12 @@ OwmApp.kt      AppContainer: everything that lives as long as the process
 - **Positions have an age.** A route starts from a position at most a minute old (else the
   app waits for a new one: the phone may have last been used at home), navigation follows
   only positions younger than 10 s and better than 200 m (`location/LocationSource.kt`).
+  After 15 s without one the trip counts as without a position: no new route is asked for
+  from the old spot, and the car's instrument cluster gets no step.
+- **Roads closed to cars at this hour** (a pedestrian zone with delivery hours): the router
+  only finds such a route when it ignores the time. The previews warn; navigation never
+  switches to one as a "faster way"; if a reroute has no other way, it takes it, says so and
+  keeps the warning on the screen. The web app has the same rule for faster ways.
 - **Requests stay on the configured server**, the map's own too: MapLibre gets an HTTP
   client that follows no redirects and refuses other hosts (`data/OkHttpApi.kt`).
 - **Map style and icons are exported from the web app** and checked in:
@@ -147,9 +153,15 @@ Two obstacles met on 2026-11-27:
 
 What to try on the first run: start a trip in the car and end it on the phone (and the other
 way round); resize the DHU window during a trip (a new surface); "navigate to …" while a trip
-runs; lock the phone, then start a trip from the car (the log says "navigation service not
-started" if Android refuses the location service, and the car screen then asks to open the
-app on the phone); drive to the arrival (`auto drive` in the DHU console simulates it).
+runs; switch to another app on the car's screen during a trip (the next turn should show in
+the rail, from the notification's `CarAppExtender`); lock the phone, then start a trip from
+the car; drive to the arrival (`auto drive` in the DHU console simulates it).
+
+If Android refuses the location service (started from the background, phone locked), the log
+says "navigation service not started", the car shows a toast and a line beside the arrival
+asking to open the app on the phone, and opening it there starts the service
+(`NavigationController.retryService`). Whether today's hosts let the service start from the
+car at all is the first thing to find out.
 
 Until the app has passed Google's review for navigation apps, cars only show it with
 "Unknown sources" on.
@@ -167,8 +179,11 @@ Until the app has passed Google's review for navigation apps, cars only show it 
 - Voices that need the network are not used for spoken directions (they would send street
   names to their maker). Without an on-device voice for the language there is no speech, and
   the navigation banner (and the car screen) says so.
-- Credits for the map are behind the ⓘ button on the map (with aerial photos: their
-  publishers too) and under Settings → About.
+- Credits for the map are behind the ⓘ button on the map, also while navigating (with aerial
+  photos: their publishers too), and under Settings → About. The car's templates leave no
+  room on the map: it says "Map data © OpenStreetMap contributors" when it connects.
+- Navigation needs the precise location. With only the approximate one the map and search
+  work, and the navigation banner says what is missing.
 
 ## Not in the app yet
 

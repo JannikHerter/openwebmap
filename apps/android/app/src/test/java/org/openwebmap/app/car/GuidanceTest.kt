@@ -7,6 +7,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.openwebmap.app.core.nav.GpsProblem
 import org.openwebmap.app.core.model.Maneuver
 import org.openwebmap.app.core.model.ManeuverSign
 import org.openwebmap.app.core.nav.RouteStatus
@@ -104,6 +105,13 @@ class GuidanceTest : CarTest() {
         assertEquals(CarManeuver.TYPE_TURN_SLIGHT_LEFT, trip.steps[0].maneuver?.type)
         assertEquals("Bear left onto Komödienstraße.", trip.steps[0].cue?.toString())
         assertEquals(carDistance(state.progress!!.distanceToNextM), trip.stepTravelEstimates[0].remainingDistance)
+
+        // the position is lost (a tunnel): the step and its distance are where the car was,
+        // so the cluster gets the trip as loading, with the destination only
+        val lost = carTrip(carContext, state.copy(gps = GpsProblem.WAITING), "en")
+        assertTrue(lost.isLoading)
+        assertTrue(lost.steps.isEmpty())
+        assertEquals("Rudolfplatz", lost.destinations.single().name?.toString())
         assertEquals(carDistance(state.progress!!.remainingM), trip.destinationTravelEstimates.single().remainingDistance)
         assertTrue(trip.destinationTravelEstimates.single().remainingTimeSeconds in 300..420)
 

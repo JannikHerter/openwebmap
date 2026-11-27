@@ -87,32 +87,22 @@ class LayoutTest {
     }
 
     @Test
-    fun `a narrow page beside the hinge gets the map, never a panel across the hinge`() {
+    fun `a separating hinge always divides panel and map, however small a part gets`() {
         // a vertical hinge 200 dp from the right: the panel fills the wide left page
-        assertEquals(
-            PaneLayout.Side(widthDp = 463f, mapStartDp = 473f),
-            chooseLayout(673f, 841f, vertical(left = 463f, right = 473f)),
-        )
+        assertEquals(PaneLayout.Side(widthDp = 463f, mapStartDp = 473f), chooseLayout(673f, 841f, vertical(left = 463f, right = 473f)))
+        // 200 dp from the left: a narrow panel, but nothing across the hinge
+        assertEquals(PaneLayout.Side(widthDp = 200f, mapStartDp = 210f), chooseLayout(673f, 841f, vertical(left = 200f, right = 210f)))
+        // the fold of a tabletop near the top, or near the bottom
+        assertEquals(PaneLayout.Tabletop(mapBottomDp = 150f, panelTopDp = 160f), chooseLayout(673f, 841f, horizontal(top = 150f, bottom = 160f)))
+        assertEquals(PaneLayout.Tabletop(mapBottomDp = 650f, panelTopDp = 660f), chooseLayout(673f, 841f, horizontal(top = 650f, bottom = 660f)))
+        // also in a phone-sized window
+        assertEquals(PaneLayout.Tabletop(mapBottomDp = 100f, panelTopDp = 110f), chooseLayout(412f, 700f, horizontal(top = 100f, bottom = 110f)))
     }
 
     @Test
-    fun `a hinge too close to an edge for a panel leaves the window to its size`() {
-        // a vertical hinge 200 dp from the left: no room for a page of the panel
-        assertEquals(chooseLayout(673f, 841f, null), chooseLayout(673f, 841f, vertical(left = 200f, right = 210f)))
-        // the fold of a tabletop 150 dp from the top, or from the bottom
-        assertEquals(chooseLayout(673f, 841f, null), chooseLayout(673f, 841f, horizontal(top = 150f, bottom = 160f)))
-        assertEquals(chooseLayout(673f, 841f, null), chooseLayout(673f, 841f, horizontal(top = 650f, bottom = 660f)))
-        // a phone-sized window with such a hinge keeps the sheet
-        assertEquals(PaneLayout.Sheet, chooseLayout(412f, 700f, horizontal(top = 100f, bottom = 110f)))
+    fun `a fold that does not separate leaves the window to its size`() {
+        assertEquals(chooseLayout(673f, 841f, null), chooseLayout(673f, 841f, vertical(left = 331f, right = 341f, separating = false)))
+        assertEquals(chooseLayout(412f, 700f, null), chooseLayout(412f, 700f, horizontal(top = 345f, bottom = 355f, halfOpened = false, separating = false)))
     }
 
-    @Test
-    fun `a page of 280 dp on each side of the hinge is enough for a book`() {
-        assertEquals(
-            PaneLayout.Side(widthDp = 280f, mapStartDp = 290f),
-            chooseLayout(570f, 700f, vertical(left = 280f, right = 290f)),
-        )
-        // 279 dp is not: and 569 dp is no side panel either
-        assertEquals(PaneLayout.Sheet, chooseLayout(569f, 700f, vertical(left = 279f, right = 289f)))
-    }
 }

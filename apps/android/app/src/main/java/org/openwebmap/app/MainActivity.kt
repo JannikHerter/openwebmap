@@ -100,6 +100,13 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    override fun onStart() {
+        super.onStart()
+        // from the phone's screen Android allows what it refused in the background: the
+        // service that keeps positions coming for a trip or a connected car
+        (application as OwmApp).container.navigation.retryService()
+    }
+
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
@@ -111,13 +118,25 @@ class MainActivity : ComponentActivity() {
     }
 }
 
+/** `CarContext.ACTION_NAVIGATE`, as a constant the phone side needs no car context for. */
+private const val CAR_ACTION_NAVIGATE = "androidx.car.app.action.NAVIGATE"
+
 /** What another app asked for with this intent: a `geo:` or navigation link, or shared text. */
 fun incomingFrom(intent: Intent?): Incoming? {
     intent ?: return null
     return when (intent.action) {
-        Intent.ACTION_VIEW, "androidx.car.app.action.NAVIGATE" -> {
+        Intent.ACTION_VIEW -> {
             val uri = intent.dataString ?: return null
             parseGeoUri(uri) ?: parseNavigationUri(uri)
+        }
+        // "navigate to" from the car's side arriving on the phone: directions, not just the place
+        CAR_ACTION_NAVIGATE -> {
+            val uri = intent.dataString ?: return null
+            when (val target = parseGeoUri(uri) ?: parseNavigationUri(uri)) {
+                is Incoming.Spot -> target.copy(navigate = true)
+                is Incoming.Query -> target.copy(navigate = true)
+                null -> null
+            }
         }
         Intent.ACTION_SEND -> parseShared(
             intent.getStringExtra(Intent.EXTRA_SUBJECT).orEmpty(),

@@ -536,6 +536,11 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         routeJob = viewModelScope.launch {
             val start = s.from?.lngLat ?: run {
                 if (!c.location.hasPermission) null
+                else if (!c.location.isEnabled) {
+                    // switched off in the system settings: no use waiting a minute for a position
+                    _notices.trySend(Notice.LOCATION_OFF)
+                    null
+                }
                 // not from a position of hours ago (the phone was last used at home)
                 else c.location.recentFix()?.lngLat ?: run {
                     // a first GPS fix can take a while (a cold start, indoors): say what is

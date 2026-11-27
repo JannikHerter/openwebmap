@@ -5,6 +5,8 @@ import android.content.Context
 import android.util.Log
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
+import okhttp3.OkHttpClient
+import org.openwebmap.app.data.mapHttpClient
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import org.openwebmap.app.core.api.Geocoder
@@ -36,6 +38,9 @@ class AppContainer(context: Context, httpOverride: Http? = null, locationOverrid
     val settings = Settings(context)
     val strings = AndroidStrings(context)
     val http: Http = httpOverride ?: OkHttpApi { settings.serverUrl }
+
+    /** The one HTTP client of every map view (phone and car): see `mapHttpClient`. */
+    val mapHttp: OkHttpClient by lazy { mapHttpClient { settings.serverUrl } }
 
     val geocoder = Geocoder(http) { strings.language }
     val router = Router(http, { strings.locale }, strings::arriveAtStop)

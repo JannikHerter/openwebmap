@@ -144,6 +144,8 @@ class CarMap(private val renderer: CarMapRenderer, private val settings: Setting
 
     fun showPreview(routes: List<Route>, selected: Int, destination: Place) {
         preview = Preview(routes, selected, destination)
+        // a preview has no "road ahead" part: the routes fit into all that is free
+        applyPadding()
         draw()
         moveCamera(animate = true)
     }
@@ -153,6 +155,7 @@ class CarMap(private val renderer: CarMapRenderer, private val settings: Setting
         preview = null
         fittedRoutes = null
         following = true
+        applyPadding()
         draw()
         moveCamera(animate = true)
     }

@@ -112,15 +112,20 @@ class CarMapTest : CarTest() {
         val trip = container.navigation.state.value!!
         assertEquals(listOf(trip.route), renderer.routes)
 
+        // while navigating the position sits low in the free part (more road ahead)
+        val navigating = renderer.padding
         // "navigate to X" arrives while driving: what the template offers is what the map shows
         val offered = routes()
         val other = RUDOLFPLATZ.copy(id = "other", name = "Elsewhere")
         map.showPreview(offered, 0, other)
         assertEquals(offered, renderer.routes)
+        // the routes fit into all that is free: no "road ahead" part in a preview
+        assertTrue(renderer.padding!![1] < navigating!![1])
         assertEquals(listOf(other to "destination"), renderer.markers)
         assertTrue(renderer.camera is Camera.Fit)
 
         map.clearPreview()
+        assertEquals(navigating, renderer.padding)
         assertEquals(listOf(trip.route), renderer.routes)
         assertEquals(listOf(RUDOLFPLATZ to "destination"), renderer.markers)
         assertEquals(trip.position, follow.at)

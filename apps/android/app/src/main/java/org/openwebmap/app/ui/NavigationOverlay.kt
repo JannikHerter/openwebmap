@@ -81,6 +81,7 @@ fun BoxScope.NavigationOverlay(
     state: NavState,
     following: Boolean,
     voiceUnavailable: Boolean,
+    satellite: Boolean,
     layout: PaneLayout,
     strings: AppStrings,
     onRecenter: () -> Unit,
@@ -116,7 +117,12 @@ fun BoxScope.NavigationOverlay(
                     .padding(8.dp),
             )
             Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().onSizeChanged { onBottomHeight(it.height) }) {
-                Speed(state, Modifier.padding(12.dp))
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Bottom) {
+                    Speed(state, Modifier.padding(12.dp))
+                    Box(Modifier.weight(1f))
+                    // the map's credits stay reachable while navigating
+                    MapCreditsButton(satellite = satellite, Modifier.padding(4.dp))
+                }
                 footer(Modifier.fillMaxWidth())
             }
         }
@@ -129,6 +135,7 @@ fun BoxScope.NavigationOverlay(
             ) {
                 banner(Modifier.fillMaxWidth())
                 Column {
+                    MapCreditsButton(satellite = satellite)
                     Speed(state, Modifier.padding(bottom = 12.dp))
                     Surface(shape = RoundedCornerShape(20.dp), shadowElevation = 6.dp) { footer(Modifier.fillMaxWidth()) }
                 }
@@ -144,6 +151,7 @@ fun BoxScope.NavigationOverlay(
                             .padding(8.dp),
                     )
                     Speed(state, Modifier.align(Alignment.BottomStart).padding(12.dp))
+                    MapCreditsButton(satellite = satellite, Modifier.align(Alignment.BottomEnd).padding(4.dp))
                 }
                 // the fold itself stays empty
                 Box(Modifier.height((layout.panelTopDp - layout.mapBottomDp).dp))
@@ -227,6 +235,7 @@ private fun Banner(state: NavState, voiceUnavailable: Boolean, strings: AppStrin
                 state.gps == null -> Text(stringResource(R.string.locating), fontSize = 18.sp)
             }
             if (!state.arrived) {
+                if (state.route.timeRestricted) NoticeLine(R.drawable.ic_warning, stringResource(R.string.routeTimeRestricted))
                 when (val notice = state.notice) {
                     is NavNotice.Faster -> NoticeLine(R.drawable.ic_directions, stringResource(R.string.fasterRoute, (notice.savingS / 60).roundToInt()))
                     NavNotice.ClosedAhead -> NoticeLine(R.drawable.ic_directions, stringResource(R.string.closedAhead))

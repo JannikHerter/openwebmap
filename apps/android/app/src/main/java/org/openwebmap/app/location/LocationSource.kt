@@ -34,6 +34,9 @@ interface LocationProvider {
     val fixes: SharedFlow<Fix>
     val hasPermission: Boolean
 
+    /** The precise position may be read (not only the approximate one): navigation needs it. */
+    val hasPrecisePermission: Boolean get() = hasPermission
+
     /** Location is switched on in the system settings. */
     val isEnabled: Boolean
 
@@ -81,6 +84,10 @@ class LocationSource(private val context: Context, scope: CoroutineScope) : Loca
         get() = ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) ==
             PackageManager.PERMISSION_GRANTED ||
             ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_COARSE_LOCATION) ==
+            PackageManager.PERMISSION_GRANTED
+
+    override val hasPrecisePermission: Boolean
+        get() = ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) ==
             PackageManager.PERMISSION_GRANTED
 
     override val isEnabled: Boolean get() = LocationManagerCompat.isLocationEnabled(manager)

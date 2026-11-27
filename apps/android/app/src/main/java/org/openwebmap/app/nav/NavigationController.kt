@@ -72,21 +72,45 @@ class NavigationController(
     /** No voice on this device for the language: directions are shown, not spoken. */
     val voiceUnavailable: StateFlow<Boolean> get() = voice.unavailable
 
+    /** The service is in the foreground (it says so itself, and when it is gone). */
+    private var serviceRunning = false
+
+    private fun startService() {
+        try {
+            ContextCompat.startForegroundService(context, Intent(context, NavigationService::class.java))
+        } catch (e: RuntimeException) {
+            // Android 12+: not from the background (the car asked while the phone is locked)
+            Log.w("OpenWebMap", "navigation service not started", e)
+            onServiceRefused()
+        }
+    }
+
+    fun onServiceStarted() {
+        serviceRunning = true
+        _serviceRefused.value = false
+    }
+
+    fun onServiceStopped() {
+        serviceRunning = false
+    }
+
+    /** Android said no, here or inside the service (no location access in the background). */
+    fun onServiceRefused() {
+        serviceRunning = false
+        _serviceRefused.value = serviceWanted.value
+    }
+
+    /**
+     * Tries the service again if it is wanted and not running: called when the app comes to
+     * the phone's screen (from where Android allows the start) and when location comes back.
+     */
+    fun retryService() {
+        if (serviceWanted.value && !serviceRunning) startService()
+    }
+
     init {
         scope.launch {
-            serviceWanted.collect { wanted ->
-                if (!wanted) {
-                    _serviceRefused.value = false
-                    return@collect
-                }
-                try {
-                    ContextCompat.startForegroundService(context, Intent(context, NavigationService::class.java))
-                    _serviceRefused.value = false
-                } catch (e: RuntimeException) {
-                    Log.w("OpenWebMap", "navigation service not started", e)
-                    _serviceRefused.value = true
-                }
-            }
+            serviceWanted.collect { wanted -> if (wanted) startService() else _serviceRefused.value = false }
         }
         // arrived: the trip stays on the screen until it is ended, but nothing tracks the
         // position any more
@@ -121,13 +145,19 @@ class NavigationController(
             // access can be taken away (or location switched off) in the middle of a trip
             while (true) {
                 val problem = when {
-                    !location.hasPermission -> GpsProblem.DENIED
+                    // approximate access is not enough to guide by (its positions are
+                    // dropped as too vague): say what is missing instead of "waiting for GPS"
+                    !location.hasPrecisePermission -> GpsProblem.DENIED
                     !location.isEnabled -> GpsProblem.UNAVAILABLE
                     else -> null
                 }
                 val shown = session.state.value?.gps
                 if (problem != null) session.setGpsProblem(problem)
-                else if (shown == GpsProblem.DENIED || shown == GpsProblem.UNAVAILABLE) session.setGpsProblem(null)
+                else if (shown == GpsProblem.DENIED || shown == GpsProblem.UNAVAILABLE) {
+                    session.setGpsProblem(null)
+                    // location is back: so may be the service that needs it
+                    retryService()
+                }
                 delay(3_000)
             }
         }

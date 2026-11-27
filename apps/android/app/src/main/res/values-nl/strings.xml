@@ -10,6 +10,7 @@
     <string name="atm">Pinautomaten</string>
     <string name="attrImagery">Luchtfoto\'s: nationale en regionale karteringsdiensten</string>
     <string name="attrImagerySources">De uitgevers en hun licenties: github.com/JannikHerter/openwebmap/blob/main/docs/data-sources/imagery.md</string>
+    <string name="attribution">Kaartgegevens © OpenStreetMap-bijdragers</string>
     <string name="avoidFerries">Veerboten vermijden</string>
     <string name="avoidHighways">Snelwegen zo veel mogelijk vermijden</string>
     <string name="avoidTolls">Tol vermijden</string>
@@ -47,7 +48,7 @@
     <string name="followingLocation">Volgt uw locatie</string>
     <string name="fromPoint">Vertrekpunt</string>
     <string name="fuel">Tankstations</string>
-    <string name="gpsDenied">Geen toegang tot locatie: sta dit toe voor OpenWebMap in de systeeminstellingen.</string>
+    <string name="gpsDenied">Geen toegang tot de exacte locatie: sta dit toe voor OpenWebMap in de systeeminstellingen.</string>
     <string name="gpsUnavailable">Je locatie kan nu niet worden bepaald.</string>
     <string name="gpsWaiting">Wachten op GPS-signaal…</string>
     <string name="home">Thuis</string>

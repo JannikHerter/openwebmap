@@ -133,7 +133,9 @@ fun showsNextStep(progress: Progress): Boolean {
 fun carTrip(carContext: CarContext, state: NavState, language: String): Trip {
     val trip = Trip.Builder()
     val progress = state.progress
-    val settled = progress != null && state.status == RouteStatus.READY
+    // without a position the last step and its distance are where the car was, not where it
+    // is: the cluster shows the trip as loading instead (as while a new route is looked up)
+    val settled = progress != null && state.status == RouteStatus.READY && state.gps == null
     val destination = state.destination
     if (destination != null) {
         val place = Destination.Builder().setName(destination.name.forCar().ifEmpty { "?" })

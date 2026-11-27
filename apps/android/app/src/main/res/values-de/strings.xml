@@ -10,6 +10,7 @@
     <string name="atm">Geldautomaten</string>
     <string name="attrImagery">Luftbilder: staatliche Vermessungsverwaltungen</string>
     <string name="attrImagerySources">Die Herausgeber und ihre Lizenzen: github.com/JannikHerter/openwebmap/blob/main/docs/data-sources/imagery.md</string>
+    <string name="attribution">Kartendaten © OpenStreetMap-Mitwirkende</string>
     <string name="avoidFerries">Fähren vermeiden</string>
     <string name="avoidHighways">Autobahnen möglichst meiden</string>
     <string name="avoidTolls">Maut vermeiden</string>
@@ -47,7 +48,7 @@
     <string name="followingLocation">Folgt Ihrem Standort</string>
     <string name="fromPoint">Startpunkt</string>
     <string name="fuel">Tankstellen</string>
-    <string name="gpsDenied">Kein Standortzugriff: Erlauben Sie ihn für OpenWebMap in den Systemeinstellungen.</string>
+    <string name="gpsDenied">Kein Zugriff auf den genauen Standort: Erlauben Sie ihn für OpenWebMap in den Systemeinstellungen.</string>
     <string name="gpsUnavailable">Ihr Standort kann gerade nicht bestimmt werden.</string>
     <string name="gpsWaiting">Warte auf GPS-Signal…</string>
     <string name="home">Zuhause</string>

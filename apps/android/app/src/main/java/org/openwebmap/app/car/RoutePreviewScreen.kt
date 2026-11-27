@@ -77,7 +77,8 @@ class RoutePreviewScreen(private val env: CarEnv, private val target: Target) : 
 
     private suspend fun find(): State {
         val location = container.location
-        val here = if (!location.hasPermission) null
+        // switched off in the system settings: no use waiting for a position
+        val here = if (!location.hasPermission || !location.isEnabled) null
         else location.awaitRecentFix(20_000)?.lngLat
         if (here == null) return State.Failed(Problem.NO_POSITION)
         val to = destination ?: try {

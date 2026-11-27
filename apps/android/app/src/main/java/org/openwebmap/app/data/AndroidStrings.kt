@@ -47,6 +47,7 @@ class AndroidStrings(private val context: Context) : AppStrings {
     override val rerouting: String get() = context.getString(R.string.rerouting)
     override val arrived: String get() = context.getString(R.string.arrived)
     override val closedAheadSpoken: String get() = context.getString(R.string.closedAheadSpoken)
+    override val routeTimeRestricted: String get() = context.getString(R.string.routeTimeRestricted)
     override val measureRamp: String get() = context.getString(R.string.measureRamp)
 
     override fun arriveAtStop(n: Int): String = context.getString(R.string.arriveAtStop, n.toString())

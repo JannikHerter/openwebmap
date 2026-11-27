@@ -227,6 +227,17 @@ class AppFlowTest {
     }
 
     @Test
+    fun theCarsNavigateIntentIsOursOnThePhoneAndOpensDirections() {
+        // Android Auto's "navigate to" when no car is connected goes to the activity
+        val intent = Intent("androidx.car.app.action.NAVIGATE", Uri.parse("geo:50.936596,6.940605"))
+        val handlers = app.packageManager.queryIntentActivities(Intent(intent).setPackage(app.packageName), 0)
+        assertEquals(listOf(MainActivity::class.java.name), handlers.map { it.activityInfo.name })
+        launch(intent.setClass(app, MainActivity::class.java))
+        waitForTag("directionsPanel")
+        waitForTag("route-0")
+    }
+
+    @Test
     fun sharedTextWithAMapLinkOpensThePlace() {
         val intent = Intent(Intent.ACTION_SEND).setType("text/plain")
             .putExtra(Intent.EXTRA_TEXT, "Kölner Dom\nhttps://www.openstreetmap.org/?mlat=50.9413&mlon=6.9583#map=17/50.9413/6.9583")
@@ -265,7 +276,13 @@ class AppFlowTest {
         val bounds = panel.boundsInRoot
         // what the layout rules say for this window and its fold (posture included): the
         // screen must show exactly that, on a phone, a tablet and a foldable in any posture
-        val expected = chooseLayout(root.size.width / density, root.size.height / density, currentFold(density))
+        val fold = currentFold(density)
+        // whatever the rules say: nothing of the panel may lie on or across a separating hinge
+        if (fold != null && fold.separating) {
+            if (fold.vertical) assertTrue("panel ends before the hinge", bounds.right <= fold.left * density + 2f)
+            else assertTrue("panel starts below the hinge", bounds.top >= fold.bottom * density - 2f)
+        }
+        val expected = chooseLayout(root.size.width / density, root.size.height / density, fold)
         when (expected) {
             PaneLayout.Sheet -> {
                 assertEquals("sheet spans the window", root.size.width, panel.size.width)

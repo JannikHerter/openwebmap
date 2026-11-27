@@ -4,6 +4,8 @@ import android.content.Intent
 import android.content.res.Configuration
 import androidx.car.app.AppManager
 import androidx.car.app.CarContext
+import androidx.car.app.CarToast
+import org.openwebmap.app.R
 import androidx.car.app.Screen
 import androidx.car.app.ScreenManager
 import androidx.car.app.Session
@@ -46,6 +48,16 @@ class OwmCarSession(private val createRenderer: (CarContext) -> CarMapRenderer =
         TripReporter(env).attach(lifecycle)
         // while a car shows us, the position has to keep coming with the phone's screen off
         container.navigation.onCarConnected()
+        // whose data the map is: said once when the car connects (the templates leave no
+        // room on the map; the phone app has the full credits)
+        CarToast.makeText(carContext, R.string.attribution, CarToast.LENGTH_LONG).show()
+        lifecycleScope.launch {
+            // Android refused the location service (phone locked): said on whatever screen is
+            // up, also before any trip; the navigation screen keeps it beside the arrival
+            container.navigation.serviceRefused.collect { refused ->
+                if (refused) CarToast.makeText(carContext, R.string.navServiceRefused, CarToast.LENGTH_LONG).show()
+            }
+        }
         lifecycle.addObserver(
             object : DefaultLifecycleObserver {
                 override fun onDestroy(owner: LifecycleOwner) {

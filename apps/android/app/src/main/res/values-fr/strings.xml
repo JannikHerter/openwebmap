@@ -10,6 +10,7 @@
     <string name="atm">Distributeurs</string>
     <string name="attrImagery">Photos aériennes : instituts géographiques nationaux et régionaux</string>
     <string name="attrImagerySources">Les éditeurs et leurs licences : github.com/JannikHerter/openwebmap/blob/main/docs/data-sources/imagery.md</string>
+    <string name="attribution">Données cartographiques © contributeurs OpenStreetMap</string>
     <string name="avoidFerries">Éviter les ferries</string>
     <string name="avoidHighways">Éviter si possible les autoroutes</string>
     <string name="avoidTolls">Éviter les péages</string>
@@ -47,7 +48,7 @@
     <string name="followingLocation">Suit votre position</string>
     <string name="fromPoint">Point de départ</string>
     <string name="fuel">Stations-service</string>
-    <string name="gpsDenied">Accès à la position refusé : autorisez-le pour OpenWebMap dans les paramètres système.</string>
+    <string name="gpsDenied">Accès à la position exacte refusé : autorisez-le pour OpenWebMap dans les paramètres système.</string>
     <string name="gpsUnavailable">Votre position ne peut pas être déterminée pour le moment.</string>
     <string name="gpsWaiting">En attente du signal GPS…</string>
     <string name="home">Domicile</string>

@@ -11,6 +11,7 @@
     <string name="atm">Cash machines</string>
     <string name="attrImagery">Aerial imagery: national and state mapping agencies</string>
     <string name="attrImagerySources">The publishers and their licences: github.com/JannikHerter/openwebmap/blob/main/docs/data-sources/imagery.md</string>
+    <string name="attribution">Map data © OpenStreetMap contributors</string>
     <string name="avoidFerries">Avoid ferries</string>
     <string name="avoidHighways">Prefer to avoid motorways</string>
     <string name="avoidTolls">Avoid tolls</string>
@@ -48,7 +49,7 @@
     <string name="followingLocation">Following your location</string>
     <string name="fromPoint">Starting point</string>
     <string name="fuel">Gas stations</string>
-    <string name="gpsDenied">Location access is off: allow it for OpenWebMap in the system settings.</string>
+    <string name="gpsDenied">Precise location access is off: allow it for OpenWebMap in the system settings.</string>
     <string name="gpsUnavailable">Your position can\'t be found right now.</string>
     <string name="gpsWaiting">Waiting for a GPS signal…</string>
     <string name="home">Home</string>

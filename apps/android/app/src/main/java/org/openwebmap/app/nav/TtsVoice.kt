@@ -72,13 +72,26 @@ class TtsVoice(private val context: Context, private val locale: () -> String) :
 
     private val listener = object : UtteranceProgressListener() {
         override fun onStart(utteranceId: String?) = Unit
-        override fun onDone(utteranceId: String?) = finished()
+        override fun onDone(utteranceId: String?) {
+            // it speaks: an earlier sentence that failed is not the state of things
+            _unavailable.value = false
+            finished()
+        }
 
         @Deprecated("Deprecated in Java")
-        override fun onError(utteranceId: String?) = finished()
-        override fun onError(utteranceId: String?, errorCode: Int) = finished()
+        override fun onError(utteranceId: String?) = failed()
+        override fun onError(utteranceId: String?, errorCode: Int) = failed()
         override fun onStop(utteranceId: String?, interrupted: Boolean) = finished()
     }
+
+    /** The engine could not say it (voice data missing after all, the engine died): tell the driver. */
+    private fun failed() {
+        _unavailable.value = true
+        finished()
+    }
+
+    private fun notInstalled(voice: android.speech.tts.Voice): Boolean =
+        voice.features?.contains(TextToSpeech.Engine.KEY_FEATURE_NOT_INSTALLED) == true
 
     private fun finished() {
         if (speaking.updateAndGet { maxOf(0, it - 1) } == 0) audio.abandonAudioFocusRequest(focus)
@@ -90,9 +103,10 @@ class TtsVoice(private val context: Context, private val locale: () -> String) :
         val result = engine.setLanguage(wanted)
         if (result == TextToSpeech.LANG_MISSING_DATA || result == TextToSpeech.LANG_NOT_SUPPORTED) return false
         val current = runCatching { engine.voice }.getOrNull()
-        if (current != null && !current.isNetworkConnectionRequired && current.locale.language == wanted.language) return true
+        if (current != null && !current.isNetworkConnectionRequired && current.locale.language == wanted.language && !notInstalled(current)) return true
         val local = runCatching { engine.voices }.getOrNull().orEmpty()
-            .filter { !it.isNetworkConnectionRequired && it.locale.language == wanted.language }
+            // not one whose data still has to be downloaded: it would stay silent
+            .filter { !it.isNetworkConnectionRequired && it.locale.language == wanted.language && !notInstalled(it) }
             .sortedWith(compareByDescending<android.speech.tts.Voice> { it.locale.country == wanted.country }.thenByDescending { it.quality })
             .firstOrNull()
         // only a voice the engine itself says runs on the device: one we can't tell about

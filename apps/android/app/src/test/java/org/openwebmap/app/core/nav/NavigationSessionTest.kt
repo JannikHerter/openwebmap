@@ -1,6 +1,8 @@
 package org.openwebmap.app.core.nav
 
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
@@ -107,6 +109,20 @@ class NavigationSessionTest {
         fun advance(ms: Long) {
             test.testScheduler.advanceTimeBy(ms)
             test.testScheduler.runCurrent()
+        }
+
+        /**
+         * Time passes while the device keeps reporting the spot it reported last, as a car
+         * with GPS does (without positions the session rightly treats the car as lost).
+         */
+        fun driveOn(ms: Long) {
+            var left = ms
+            while (left > 0) {
+                val step = minOf(left, 5_000L)
+                advance(step)
+                left -= step
+                if (left > 0) session.state.value?.fix?.let(session::onFix)
+            }
         }
 
         /** Lets what was started (requests, answers) run without time passing. */
@@ -418,10 +434,10 @@ class NavigationSessionTest {
         assertEquals(RouteStatus.FAILED, state.status)
         assertSame(route, state.route)
 
-        advance(10_000)
+        driveOn(10_000)
         assertEquals(listOf(0L, 5_000L, 15_000L), routeRequestsAt)
         connected = true
-        advance(19_999)
+        driveOn(19_999)
         assertEquals(RouteStatus.FAILED, state.status)
         advance(1)
         assertEquals(listOf(0L, 5_000L, 15_000L, 35_000L), routeRequestsAt)
@@ -429,6 +445,43 @@ class NavigationSessionTest {
         assertEquals(routeFixture("route/koeln-car-reroute.json").shape, state.route.shape)
         // announced once, not at every try
         assertEquals(1, voice.texts.count { it == "Recalculating…" })
+    }
+
+    @Test
+    fun `a failed reroute is not tried again from where the car was before it lost its position`() = navTest {
+        http.on("/api/route/route") { throw ApiException("no connection") }
+        session.start(route, trip, RouteOptions())
+        repeat(3) { session.onFix(fix(beside(200.0 + it * 30))) }
+        settle()
+        assertEquals(listOf(0L), routeRequestsAt)
+        // a tunnel: no position for two minutes. Once the position counts as lost (15 s),
+        // nothing more is asked from the old spot.
+        advance(120_000)
+        assertEquals(GpsProblem.WAITING, state.gps)
+        assertTrue(routeRequestsAt.all { it <= 15_000 })
+        val asked = routeRequestsAt.size
+        // out of the tunnel: the next try starts where the car is now
+        val out = beside(900.0)
+        session.onFix(fix(out))
+        advance(5_000)
+        assertEquals(asked + 1, routeRequestsAt.size)
+        assertEquals(listOf(out, goal.lngLat), locations(http.to("/api/route/route").last()))
+    }
+
+    @Test
+    fun `a reroute over a road closed at this hour is taken, and said`() = navTest {
+        // from here the router only finds a way when it ignores the time of day
+        http.on("/api/route/route") { request ->
+            if (request.json["date_time"] != null) HttpResponse(400, fixture("route/error-442.json"))
+            else ok(fixture("route/koeln-car-reroute.json"))
+        }
+        session.start(route, trip, RouteOptions())
+        repeat(3) { session.onFix(fix(beside(200.0 + it * 30))) }
+        settle()
+        assertEquals(RouteStatus.READY, state.status)
+        assertTrue(state.route.timeRestricted)
+        assertEquals("Part of this route is closed to cars at this time.", voice.said.last().text)
+        assertFalse(voice.said.last().interrupt)
     }
 
     @Test
@@ -670,7 +723,7 @@ class NavigationSessionTest {
         routerOffers(throughTheCentre, candidateS = 600.0, restS = 1_100.0)
         session.start(route, trip, RouteOptions(avoidFerries = true))
         session.onFix(fix(onRoute(30.0)))
-        advance(179_999)
+        driveOn(179_999)
         assertSame(route, state.route)
         assertEquals(emptyList<Long>(), routeRequestsAt)
         advance(1)
@@ -716,9 +769,21 @@ class NavigationSessionTest {
         http.on("/api/route/trace_route") { ok(withTripTime(fixture("trace/koeln-car-time.json"), 1_100.0)) }
         session.start(route, trip, RouteOptions())
         session.onFix(fix(onRoute(30.0)))
-        advance(180_000)
+        driveOn(180_000)
         assertSame(route, state.route)
         assertNull(state.notice)
+    }
+
+    @Test
+    fun `without a position no faster way is looked for, and none is taken that was asked for before it was lost`() = navTest {
+        routerOffers(throughTheCentre, candidateS = 600.0, restS = 1_100.0)
+        session.start(route, trip, RouteOptions())
+        session.onFix(fix(onRoute(30.0)))
+        // three minutes without a position (a long tunnel)
+        advance(180_000)
+        assertEquals(GpsProblem.WAITING, state.gps)
+        assertEquals(emptyList<Long>(), routeRequestsAt)
+        assertSame(route, state.route)
     }
 
     @Test
@@ -726,12 +791,12 @@ class NavigationSessionTest {
         routerOffers(throughTheCentre, candidateS = 1_000.0, restS = 1_100.0)
         session.start(route, trip, RouteOptions())
         session.onFix(fix(onRoute(30.0)))
-        advance(180_000)
+        driveOn(180_000)
         assertEquals(1, routeRequestsAt.size)
         assertSame(route, state.route)
         assertNull(state.notice)
         // asked again three minutes later
-        advance(180_000)
+        driveOn(180_000)
         assertEquals(listOf(180_000L, 360_000L), routeRequestsAt)
         assertEquals(1, voice.texts.size)
     }
@@ -741,7 +806,7 @@ class NavigationSessionTest {
         routerOffers("route/koeln-car.json", candidateS = 600.0, restS = 1_100.0)
         session.start(route, trip, RouteOptions())
         session.onFix(fix(onRoute(30.0)))
-        advance(180_000)
+        driveOn(180_000)
         assertEquals(1, routeRequestsAt.size)
         assertSame(route, state.route)
         assertNull(state.notice)
@@ -763,7 +828,7 @@ class NavigationSessionTest {
         // the fastest route offered was 6 min 40 faster than this one
         session.start(route, trip, RouteOptions(), fastestTimeS = route.timeS - 400)
         session.onFix(fix(onRoute(30.0)))
-        advance(180_000)
+        driveOn(180_000)
         assertEquals(1, routeRequestsAt.size)
         // 8 min 20 saved, 3 min + 6 min 40 needed
         assertSame(route, state.route)
@@ -774,9 +839,12 @@ class NavigationSessionTest {
     fun `no faster way is looked for while the car is off the route`() = navTest {
         routerOffers(throughTheCentre, candidateS = 600.0, restS = 1_100.0)
         session.start(route, trip, RouteOptions())
-        // one position off the route: not yet a reason to reroute
+        session.onFix(fix(onRoute(30.0)))
+        driveOn(175_000)
+        // one position off the route just before the check: not yet a reason to reroute, and
+        // no spot to ask for another way from
         session.onFix(fix(beside(200.0)))
-        advance(180_000)
+        advance(5_000)
         assertEquals(emptyList<Long>(), routeRequestsAt)
     }
 
@@ -789,7 +857,7 @@ class NavigationSessionTest {
         settle()
         session.onFix(fix(onRoute(30.0)))
         assertEquals("closed", state.ahead?.event?.id)
-        advance(180_000)
+        driveOn(180_000)
 
         assertEquals(routeFixture(throughTheCentre).shape, state.route.shape)
         assertEquals(NavNotice.ClosedAhead, state.notice)
@@ -807,7 +875,7 @@ class NavigationSessionTest {
         session.start(route, trip, RouteOptions())
         settle()
         session.onFix(fix(onRoute(totalM - 4_000)))
-        advance(180_000)
+        driveOn(180_000)
         assertEquals(NavNotice.ClosedAhead, state.notice)
     }
 
@@ -818,7 +886,7 @@ class NavigationSessionTest {
         session.start(route, trip, RouteOptions())
         settle()
         session.onFix(fix(onRoute(30.0)))
-        advance(180_000)
+        driveOn(180_000)
         assertEquals(1, routeRequestsAt.size)
         assertSame(route, state.route)
         assertNull(state.notice)
@@ -861,6 +929,19 @@ class NavigationSessionTest {
         // ending twice is harmless
         session.stop()
         assertEquals(1, voice.stops)
+    }
+
+    @Test
+    fun `a trip that replaces a trip never shows "no trip" in between`() = navTest {
+        session.start(route, trip, RouteOptions())
+        session.onFix(fix(onRoute(30.0)))
+        val seen = ArrayList<NavState?>()
+        val watching = CoroutineScope(Dispatchers.Unconfined).launch { session.state.collect { seen += it } }
+        session.start(route, trip, RouteOptions(), simulation = Simulation())
+        settle()
+        watching.cancel()
+        assertTrue(seen.none { it == null })
+        assertTrue(state.simulated)
     }
 
     @Test

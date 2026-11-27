@@ -70,6 +70,9 @@ class SurfaceMapRenderer(
         }
         width = surfaceContainer.width
         height = surfaceContainer.height
+        // the areas of the old surface say nothing about this one: the host sends new ones
+        visibleArea = null
+        stableArea = null
         density = surfaceContainer.dpi / 160f
         try {
             val created = carContext.getSystemService(DisplayManager::class.java).createVirtualDisplay(
@@ -83,7 +86,7 @@ class SurfaceMapRenderer(
             display = created
             val window = Presentation(carContext, created.display)
             presentation = window
-            startMapLibre(carContext) { (carContext.applicationContext as OwmApp).container.settings.serverUrl }
+            startMapLibre(carContext, (carContext.applicationContext as OwmApp).container.mapHttp)
             // a TextureView is drawn as part of the presentation's own window; the default
             // SurfaceView would be a second layer for the system to put on the virtual display
             val view = MapView(window.context, MapLibreMapOptions.createFromAttributes(window.context).textureMode(true))

@@ -578,6 +578,9 @@ export function Navigation() {
             // navigation ended (or the route changed) while asking: nothing to switch
             if (controller.signal.aborted) return;
             if (!now || tripRef.current.routeStatus !== "ready") return;
+            // a way that is closed to cars at this hour is never one to switch to unasked
+            // (the Android app's NavigationSession has the same rule)
+            if (candidate.timeRestricted) return;
             let saving: number | undefined;
             if (
               closures.length &&

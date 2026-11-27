@@ -4,7 +4,11 @@ import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
+import android.content.ComponentName
 import android.content.Intent
+import androidx.car.app.notification.CarAppExtender
+import androidx.car.app.notification.CarPendingIntent
+import org.openwebmap.app.car.OwmCarAppService
 import android.content.pm.ServiceInfo
 import android.os.Build
 import android.util.Log
@@ -43,6 +47,9 @@ class NavigationService : LifecycleService() {
     /** `startForeground` succeeded: only then may the service post updates or stop itself. */
     private var promoted = false
 
+    /** The newest start: stopping only up to it leaves a start that is still on its way alone. */
+    private var lastStartId = 0
+
     private val navigation get() = (application as OwmApp).container.navigation
 
     override fun onCreate() {
@@ -64,6 +71,7 @@ class NavigationService : LifecycleService() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         super.onStartCommand(intent, flags, startId)
+        lastStartId = startId
         if (intent?.action == ACTION_STOP_NAVIGATION) navigation.stop()
         // Always first: a service started with startForegroundService that stops without
         // having called startForeground crashes the app (also when the trip ended in between).
@@ -75,10 +83,14 @@ class NavigationService : LifecycleService() {
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION else 0,
             )
             promoted = true
+            navigation.onServiceStarted()
         } catch (e: RuntimeException) {
-            // location access was taken away in this moment, or Android doesn't allow it now
-            Log.w("OpenWebMap", "navigation service not in the foreground", e)
-            stopSelf()
+            // Android 14+: no location in the background (started from the car with the phone
+            // locked), or location is switched off. The screens say so; opening the app on the
+            // phone tries again.
+            Log.w("OpenWebMap", "navigation service not started: not allowed in the foreground", e)
+            navigation.onServiceRefused()
+            stopSelfResult(startId)
             return START_NOT_STICKY
         }
         if (!navigation.serviceWanted.value) finish()
@@ -88,12 +100,15 @@ class NavigationService : LifecycleService() {
     private fun finish() {
         promoted = false
         ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
-        stopSelf()
+        // not a plain stopSelf(): if the service is wanted again and that start is already
+        // on its way, stopping it now would crash the app ("did not then call startForeground")
+        stopSelfResult(lastStartId)
     }
 
     override fun onDestroy() {
         // nothing of ours may stay in the notification shade once the service is gone
         getSystemService(NotificationManager::class.java).cancel(NOTIFICATION_ID)
+        navigation.onServiceStopped()
         super.onDestroy()
     }
 
@@ -133,6 +148,23 @@ class NavigationService : LifecycleService() {
             .setCategory(NotificationCompat.CATEGORY_NAVIGATION)
             .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
         if (shown.trip) {
+            // Android Auto shows the next turn from this notification while another app is
+            // on the car's screen; a tap there brings our screen back
+            builder.extend(
+                CarAppExtender.Builder()
+                    .setContentTitle(shown.title)
+                    .setContentText(shown.text ?: "")
+                    .setSmallIcon(shown.icon)
+                    .setImportance(NotificationManager.IMPORTANCE_LOW)
+                    .setContentIntent(
+                        CarPendingIntent.getCarApp(
+                            this, 2,
+                            Intent(Intent.ACTION_VIEW).setComponent(ComponentName(this, OwmCarAppService::class.java)),
+                            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+                        ),
+                    )
+                    .build(),
+            )
             val stop = PendingIntent.getService(
                 this, 1,
                 Intent(this, NavigationService::class.java).setAction(ACTION_STOP_NAVIGATION),
