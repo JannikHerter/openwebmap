@@ -20,6 +20,7 @@ import { ImageCache } from "./proxy.ts";
 import { RadarService } from "./radar.ts";
 import { createApp } from "./server.ts";
 import { WarningStore } from "./weather/dwd.ts";
+import { ForecastService } from "./weather/mosmix.ts";
 
 const images = new ImageCache(config.cacheDir, config.cacheMaxBytes, config.userAgent);
 void images.prune().catch(() => {});
@@ -63,6 +64,7 @@ const app = createApp({
   // a review is public for good: few per person, and a daily cap across everyone
   reviewWrites: { limiter: new NoteLimiter(10, 500) },
   radar: new RadarService(config.userAgent),
+  forecast: new ForecastService(config.userAgent),
   userAgent: config.userAgent,
   secret: config.secret,
   publicPrefix: config.publicPrefix,

@@ -15,6 +15,15 @@ describe("matchCategory", () => {
     expect(matchCategory("postkantoor")).toBe("post");
   });
 
+  it("understands French category words", () => {
+    expect(matchCategory("pharmacie")).toBe("pharmacy");
+    expect(matchCategory("Borne de recharge")).toBe("charging");
+    expect(matchCategory("station-service")).toBe("fuel");
+    expect(matchCategory("distributeur à proximité")).toBe("atm");
+    expect(matchCategory("chambre d'hôte")).toBe("hotel");
+    expect(matchCategory("bureau de poste")).toBe("post");
+  });
+
   it("matches while typing, but not names or short input", () => {
     expect(matchCategory("tanks")).toBe("fuel");
     expect(matchCategory("Hotel Adlon")).toBeUndefined();

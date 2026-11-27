@@ -2,6 +2,7 @@ import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { App } from "./App.tsx";
 import { language } from "./lib/i18n.ts";
+import { isDark } from "./lib/theme.ts";
 import { stateFromUrl } from "./lib/url.ts";
 import { type AppState, AppStateProvider, restoredTrack } from "./state.tsx";
 
@@ -14,9 +15,7 @@ function withTrack(state: AppState): AppState {
 import "./styles.css";
 
 document.documentElement.lang = language;
-document.documentElement.dataset.theme = window.matchMedia?.("(prefers-color-scheme: dark)").matches
-  ? "dark"
-  : "light";
+document.documentElement.dataset.theme = isDark() ? "dark" : "light";
 
 const root = document.getElementById("root");
 if (!root) throw new Error("#root missing");

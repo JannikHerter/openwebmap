@@ -1,0 +1,255 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { inflateRawSync } from "node:zlib";
+import type { ForecastDay, ForecastHour, ForecastResponse, ForecastSky } from "@openwebmap/shared";
+import { distanceM } from "../sources.ts";
+
+/**
+ * Weather forecasts for place cards: DWD MOSMIX_L, the statistical point forecast for about
+ * 5,800 stations worldwide (here: the ~2,300 in and around the region, the list from
+ * scripts/data/mosmix-stations.ts). Hourly values for 10 days, issued four times a day.
+ * Licence: DWD Open Data, GeoNutzV / CC BY 4.0 — attribution "Deutscher Wetterdienst".
+ * Fetched per station when someone asks (one 17 kB file), kept for an hour, so browsers never
+ * contact DWD.
+ */
+
+const URL_OF = (id: string) =>
+  `https://opendata.dwd.de/weather/local_forecasts/mos/MOSMIX_L/single_stations/${id}/kml/MOSMIX_L_LATEST_${id}.kmz`;
+
+/** A place farther than this from every station gets no forecast. */
+const MAX_STATION_KM = 40;
+const TTL_MS = 60 * 60_000;
+const MAX_CACHED = 400;
+const MAX_KML_BYTES = 8 * 1024 * 1024;
+
+type Station = [id: string, name: string, lon: number, lat: number];
+let stations: Station[] | undefined;
+/** Read on first use (89 kB). */
+const allStations = (): Station[] =>
+  (stations ??= JSON.parse(
+    readFileSync(join(import.meta.dirname, "mosmix-stations.json"), "utf8"),
+  ) as Station[]);
+
+/** The stations nearest to a point, nearest first (only those within `maxKm`). */
+export function nearestStations(
+  lon: number,
+  lat: number,
+  n = 3,
+  maxKm = MAX_STATION_KM,
+  list: Station[] = allStations(),
+): Array<{ id: string; name: string; km: number }> {
+  return list
+    .map(([id, name, slon, slat]) => ({ id, name, km: distanceM([lon, lat], [slon, slat]) / 1000 }))
+    .filter((s) => s.km <= maxKm)
+    .sort((a, b) => a.km - b.km)
+    .slice(0, n);
+}
+
+/** The first file of a ZIP archive (a KMZ holds one KML). */
+export function unzipFirst(zip: Buffer, maxBytes = MAX_KML_BYTES): Buffer {
+  // end of central directory: at least 22 bytes from the end (more with a comment)
+  let eocd = -1;
+  for (let i = zip.length - 22; i >= Math.max(0, zip.length - 22 - 0xffff); i--)
+    if (zip.readUInt32LE(i) === 0x06054b50) {
+      eocd = i;
+      break;
+    }
+  if (eocd < 0) throw new Error("not a zip file");
+  const central = zip.readUInt32LE(eocd + 16);
+  if (zip.readUInt32LE(central) !== 0x02014b50) throw new Error("bad zip directory");
+  const method = zip.readUInt16LE(central + 10);
+  const size = zip.readUInt32LE(central + 20);
+  const unpacked = zip.readUInt32LE(central + 24);
+  const local = zip.readUInt32LE(central + 42);
+  if (unpacked > maxBytes) throw new Error("zip entry too large");
+  if (zip.readUInt32LE(local) !== 0x04034b50) throw new Error("bad zip entry");
+  const start = local + 30 + zip.readUInt16LE(local + 26) + zip.readUInt16LE(local + 28);
+  const data = zip.subarray(start, start + size);
+  if (method === 0) return Buffer.from(data);
+  if (method !== 8) throw new Error(`zip method ${method}`);
+  return inflateRawSync(data, { maxOutputLength: maxBytes });
+}
+
+/** Values of one MOSMIX element, one per time step (undefined where DWD has "-"). */
+function element(kml: string, name: string): Array<number | undefined> {
+  const m = new RegExp(`dwd:elementName="${name}">\\s*<dwd:value>([^<]*)</dwd:value>`).exec(kml);
+  if (!m?.[1]) return [];
+  return m[1]
+    .trim()
+    .split(/\s+/)
+    .map((v) => (v === "-" ? undefined : Number(v)))
+    .map((v) => (v !== undefined && Number.isFinite(v) ? v : undefined));
+}
+
+/** DWD's significant weather (WMO code 4677) and the cloud cover → what the sky does. */
+export function skyOf(ww: number | undefined, cloudPct: number | undefined): ForecastSky {
+  if (ww !== undefined) {
+    if (ww >= 95) return "thunder";
+    if (ww === 85 || ww === 86 || (ww >= 70 && ww <= 79)) return "snow";
+    if (ww === 83 || ww === 84 || ww === 66 || ww === 67 || ww === 68 || ww === 69) return "sleet";
+    if (ww >= 80 && ww <= 82) return "showers";
+    if (ww >= 60 && ww <= 65) return "rain";
+    if (ww >= 50 && ww <= 59) return "drizzle";
+    if (ww >= 40 && ww <= 49) return "fog";
+  }
+  const n = cloudPct ?? 50;
+  return n < 30 ? "clear" : n < 75 ? "partly" : "cloudy";
+}
+
+/** Which sky stands for a day: the most notable weather that lasts two hours or more. */
+const DAY_PRIORITY: ForecastSky[] = [
+  "thunder",
+  "snow",
+  "sleet",
+  "rain",
+  "showers",
+  "drizzle",
+  "fog",
+];
+
+const dateFmt = new Intl.DateTimeFormat("sv-SE", {
+  timeZone: "Europe/Berlin",
+  year: "numeric",
+  month: "2-digit",
+  day: "2-digit",
+});
+const hourFmt = new Intl.DateTimeFormat("en-GB", {
+  timeZone: "Europe/Berlin",
+  hour: "2-digit",
+  hourCycle: "h23",
+});
+
+const round1 = (n: number) => Math.round(n * 10) / 10;
+
+export interface ParsedForecast {
+  issued: string;
+  hours: ForecastHour[];
+}
+
+/** The hourly forecast in a MOSMIX KML. */
+export function parseMosmix(kml: string): ParsedForecast {
+  const issued = /<dwd:IssueTime>([^<]+)<\/dwd:IssueTime>/.exec(kml)?.[1] ?? "";
+  const steps = [...kml.matchAll(/<dwd:TimeStep>([^<]+)<\/dwd:TimeStep>/g)].map((m) => m[1] ?? "");
+  const ttt = element(kml, "TTT");
+  const rr = element(kml, "RR1c");
+  const ww = element(kml, "ww");
+  const n = element(kml, "N");
+  const ff = element(kml, "FF");
+  const hours: ForecastHour[] = [];
+  for (const [i, time] of steps.entries()) {
+    const k = ttt[i];
+    if (k === undefined || !time) continue;
+    const hour: ForecastHour = {
+      time: new Date(time).toISOString(),
+      tempC: round1(k - 273.15),
+      sky: skyOf(ww[i], n[i]),
+    };
+    const p = rr[i];
+    if (p !== undefined) hour.precipMm = round1(p);
+    const wind = ff[i];
+    if (wind !== undefined) hour.windKph = Math.round(wind * 3.6);
+    hours.push(hour);
+  }
+  return { issued, hours };
+}
+
+/** Days (local dates) from hourly values: min, max, rain and the day's sky (07–21 h). */
+export function daysOf(hours: ForecastHour[], maxDays = 7): ForecastDay[] {
+  const byDate = new Map<string, ForecastHour[]>();
+  for (const h of hours) {
+    // a value is for the hour before its time: 00:00 belongs to the day before
+    const date = dateFmt.format(new Date(Date.parse(h.time) - 1));
+    const list = byDate.get(date) ?? [];
+    list.push(h);
+    byDate.set(date, list);
+  }
+  const days: ForecastDay[] = [];
+  for (const [date, list] of byDate) {
+    // a day only partly in the forecast (its last hours) says little about the day
+    if (list.length < 12 && days.length) continue;
+    const temps = list.map((h) => h.tempC);
+    const daytime = list.filter((h) => {
+      const hour = Number(hourFmt.format(new Date(h.time)));
+      return hour >= 7 && hour <= 21;
+    });
+    const counts = new Map<ForecastSky, number>();
+    for (const h of daytime.length ? daytime : list)
+      counts.set(h.sky, (counts.get(h.sky) ?? 0) + 1);
+    const notable = DAY_PRIORITY.find((s) => (counts.get(s) ?? 0) >= 2);
+    const plain = (["cloudy", "partly", "clear"] as const).reduce((a, b) =>
+      (counts.get(b) ?? 0) > (counts.get(a) ?? 0) ? b : a,
+    );
+    days.push({
+      date,
+      minC: Math.round(Math.min(...temps)),
+      maxC: Math.round(Math.max(...temps)),
+      precipMm: round1(list.reduce((s, h) => s + (h.precipMm ?? 0), 0)),
+      sky: notable ?? plain,
+    });
+    if (days.length >= maxDays) break;
+  }
+  return days;
+}
+
+export class ForecastService {
+  private readonly cache = new Map<string, { at: number; forecast: ParsedForecast }>();
+  private readonly inflight = new Map<string, Promise<ParsedForecast>>();
+  private readonly userAgent: string;
+  private readonly fetchImpl: typeof fetch;
+
+  constructor(userAgent: string, fetchImpl: typeof fetch = globalThis.fetch) {
+    this.userAgent = userAgent;
+    this.fetchImpl = fetchImpl;
+  }
+
+  private station(id: string): Promise<ParsedForecast> {
+    const hit = this.cache.get(id);
+    if (hit && Date.now() - hit.at < TTL_MS) return Promise.resolve(hit.forecast);
+    let v = this.inflight.get(id);
+    if (!v) {
+      v = (async () => {
+        const res = await this.fetchImpl(URL_OF(id), {
+          headers: { "user-agent": this.userAgent },
+          signal: AbortSignal.timeout(15_000),
+        });
+        if (!res.ok) throw new Error(`MOSMIX ${id}: HTTP ${res.status}`);
+        const kml = unzipFirst(Buffer.from(await res.arrayBuffer())).toString("latin1");
+        const forecast = parseMosmix(kml);
+        if (!forecast.hours.length) throw new Error(`MOSMIX ${id}: no values`);
+        this.cache.delete(id);
+        this.cache.set(id, { at: Date.now(), forecast });
+        // the oldest out (insertion order)
+        while (this.cache.size > MAX_CACHED) {
+          const oldest = this.cache.keys().next().value;
+          if (oldest === undefined) break;
+          this.cache.delete(oldest);
+        }
+        return forecast;
+      })();
+      const done = () => this.inflight.delete(id);
+      v.then(done, done);
+      this.inflight.set(id, v);
+    }
+    return v;
+  }
+
+  /** The forecast of the nearest station that has one; undefined far from every station. */
+  async at(lon: number, lat: number, now = Date.now()): Promise<ForecastResponse | undefined> {
+    for (const s of nearestStations(lon, lat)) {
+      const forecast = await this.station(s.id).catch((err: unknown) => {
+        console.warn(`${new Date().toISOString()} ${(err as Error).message}`);
+        return undefined;
+      });
+      if (!forecast) continue;
+      const ahead = forecast.hours.filter((h) => Date.parse(h.time) > now);
+      if (!ahead.length) continue;
+      return {
+        station: { name: s.name, distanceKm: Math.round(s.km) },
+        issued: forecast.issued,
+        hours: ahead.slice(0, 24),
+        days: daysOf(ahead),
+      };
+    }
+    return undefined;
+  }
+}

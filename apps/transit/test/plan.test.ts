@@ -111,6 +111,28 @@ describe("plan", () => {
     expect(res.direct).toEqual([]);
   });
 
+  it("walks step-free for the wheelchair profile, without shared vehicles", async () => {
+    const O = { lat: 52.55, lon: 13.3 };
+    const { X, valhalla, deps } = setup(O);
+    const res = await plan(
+      deps,
+      new URLSearchParams({
+        fromPlace: `${O.lat},${O.lon}`,
+        toPlace: `${X.lat},${X.lon}`,
+        time: "2026-12-02T07:30:00Z",
+        preTransitModes: "WALK,RENTAL",
+        postTransitModes: "WALK",
+        pedestrianProfile: "WHEELCHAIR",
+      }),
+    );
+    expect(valhalla.calls.filter((c) => c.startsWith("expansion")).sort()).toEqual([
+      "expansion wheelchair fwd",
+      "expansion wheelchair rev",
+    ]);
+    expect(valhalla.calls.some((c) => c.includes("pedestrian"))).toBe(false);
+    expect(res.itineraries[0]?.legs.map((l) => l.mode)).toEqual(["WALK", "BUS", "WALK"]);
+  });
+
   it("asks MOTIS nothing when no stop is in reach of a side", async () => {
     const O = { lat: 52.6, lon: 13.3 };
     const { motis, deps } = setup(O);

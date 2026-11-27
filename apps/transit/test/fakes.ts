@@ -36,7 +36,7 @@ export function starGeoJson(origin: LatLon, points: LatLon[], speed: number): Ex
 export const star = (origin: LatLon, points: LatLon[], speed: number, reverse = false) =>
   new ExpansionTree(starGeoJson(origin, points, speed), origin, reverse, 1.2);
 
-const SPEED: Record<Costing, number> = { pedestrian: 1.2, bicycle: 4.2, auto: 10 };
+const SPEED: Record<Costing, number> = { pedestrian: 1.2, wheelchair: 1.2, bicycle: 4.2, auto: 10 };
 
 /** A Valhalla whose trees are stars to `points` (only those within the time limit). */
 export class FakeValhalla extends Valhalla {

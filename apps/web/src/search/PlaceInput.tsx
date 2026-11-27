@@ -23,11 +23,13 @@ interface Props {
   ariaLabel?: string;
   /** If set, a query naming a category ("Apotheke") offers "Pharmacies · Nearby" first. */
   onCategory?: (category: CategoryId) => void;
+  /** Text to search for when the field appears (shared from another app). */
+  initialQuery?: string | undefined;
 }
 
 const CATEGORY_PREFIX = "category:";
 
-function myLocationPlace(): Promise<Place> {
+export function myLocationPlace(): Promise<Place> {
   return new Promise((resolve, reject) => {
     if (!navigator.geolocation) {
       reject(new Error("no geolocation"));
@@ -64,6 +66,7 @@ export function PlaceInput({
   onFocusChange,
   ariaLabel,
   onCategory,
+  initialQuery,
 }: Props) {
   const [text, setText] = useState(value?.name ?? "");
   const [results, setResults] = useState<Place[]>([]);
@@ -81,6 +84,13 @@ export function PlaceInput({
   valueRef.current = value;
 
   useEffect(() => setText(value?.name ?? ""), [value]);
+
+  // biome-ignore lint/correctness/useExhaustiveDependencies: only the first query counts
+  useEffect(() => {
+    if (!initialQuery) return;
+    setText(initialQuery);
+    inputRef.current?.focus();
+  }, []);
 
   // Debounced autocomplete, biased to the visible map area
   useEffect(() => {

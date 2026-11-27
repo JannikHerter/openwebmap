@@ -22,6 +22,7 @@ export type SourceId =
   | "ndw-speed"
   | "ndw-traveltime"
   | "ndw-closures"
+  | "ndw-bridges"
   | "cita"
   | "verkeerscentrum"
   | "gipod";
@@ -425,6 +426,51 @@ export interface RadarFramesResponse {
 export interface WarningsResponse {
   warnings: WeatherWarning[];
   fetched?: string;
+}
+
+// --- weather forecast (/api/places/v1/forecast) ------------------------------------------
+
+/** What the sky does in an hour or a day, for an icon and a word (from DWD's `ww` codes). */
+export type ForecastSky =
+  | "clear"
+  | "partly"
+  | "cloudy"
+  | "fog"
+  | "drizzle"
+  | "rain"
+  | "sleet"
+  | "snow"
+  | "showers"
+  | "thunder";
+
+export interface ForecastHour {
+  /** ISO time the hour ends (MOSMIX values are for the hour before). */
+  time: string;
+  tempC: number;
+  /** Precipitation in this hour (mm). */
+  precipMm?: number;
+  sky: ForecastSky;
+  windKph?: number;
+}
+
+export interface ForecastDay {
+  /** Local date, YYYY-MM-DD (Europe/Berlin: the region shares one time zone). */
+  date: string;
+  minC: number;
+  maxC: number;
+  precipMm: number;
+  sky: ForecastSky;
+}
+
+/** DWD MOSMIX point forecast of the nearest forecast station. */
+export interface ForecastResponse {
+  station: { name: string; distanceKm: number };
+  /** When DWD issued the forecast (ISO). */
+  issued: string;
+  /** The next 24 hours. */
+  hours: ForecastHour[];
+  /** Today and the next days (up to 7). */
+  days: ForecastDay[];
 }
 
 // --- aerial imagery (/api/places/v1/imagery/*) ------------------------------------------

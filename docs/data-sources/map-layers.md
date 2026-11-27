@@ -1,4 +1,4 @@
-# Our own map layers (hiking, cycling, indoor)
+# Our own map layers (hiking, cycling, junctions, indoor)
 
 `scripts/data/build-overlays.sh` builds `data/tiles/overlays.pmtiles` from the region's OSM
 extract (`data/valhalla/region.osm.pbf`) in the `infra/datatools` image (osmium, GDAL,
@@ -9,6 +9,22 @@ basemap. Licence: © OpenStreetMap contributors, ODbL.
 |---|---|---|
 | `routes` | Route relations `route=hiking/foot/bicycle/mtb` as multilinestrings with `name`, `ref`, `network`, `osmc:symbol`, `colour` | by network: international/national from z5–6, regional from z8, local from z10 (`overlay-zooms.ts`) |
 | `indoor` | `indoor=room/corridor/area/level` polygons and lines with `name`, `ref`, `level` | z15, overzoomed beyond |
+| `junctions` | Numbered junctions of the cycling and walking node networks (fietsknooppunten, wandelknooppunten, Knotenpunkte): nodes with `rcn_ref` / `rwn_ref`, as points with `network` (`cycling`/`hiking`) and `ref` | z11–15 |
+
+Every layer goes up to z15, the archive's maximum: MapLibre reads z15 tiles from z15 on, and a
+layer that stopped at z14 vanished there (routes did until 2026-11-27).
+
+**Junction routes.** The same build writes `data/tiles/junctions-cycling.json` and
+`junctions-hiking.json` (`[[lon, lat, "ref"], …]`, 0.8 and 1.3 MB, ~300 and ~500 kB gzipped,
+32k and 53k junctions in 2026-11), served at `/tiles/…`. Trip tools → "Cycle junction numbers"
+(bike) or "Walking junction numbers" (on foot) loads the network's file once and turns "31 28
+16" into a trip: the first junction is the one with that number nearest to the start (or the
+middle of the map, within 30 km), each next one the nearest to the junction before (within
+15 km). Valhalla routes junction to junction (10 locations per request, its limit), and the app
+follows the joined shape like a GPX track (≤ 195 km), so a trip can have up to 40 junctions —
+more than the 6 stops of a normal trip. Numbers repeat across a country; a junction mapped as
+several nodes is fine (the nearest wins). The route between two junctions is Valhalla's bike or
+walking route, which usually but not always follows the signposted network link.
 
 - `region.osm.pbf` joins four country extracts, so objects on the borders are in it twice:
   the build sorts and merges the filtered file first (`osmium sort` + `osmium merge`), and

@@ -162,6 +162,38 @@ function routeLayers(kind: keyof typeof ROUTE_KINDS, dark: boolean): LayerSpecif
   ];
 }
 
+/** Colours of the junction number boxes (images made by MapView when the style asks). */
+export const JUNCTION_COLORS: Record<string, string> = {
+  "owm-junction-cycling": ROUTE_KINDS.cycling.color,
+  "owm-junction-hiking": ROUTE_KINDS.hiking.color,
+};
+
+/**
+ * Numbered junctions of the node networks (knooppunten, Knotenpunkte): a number in a box in
+ * the network's colour, as on the signposts. Above the route lines.
+ */
+function junctionLayer(kind: keyof typeof ROUTE_KINDS): LayerSpecification {
+  return {
+    id: `owm-junctions-${kind}`,
+    type: "symbol",
+    source: OVERLAY_SOURCE,
+    "source-layer": "junctions",
+    filter: ["==", ["get", "network"], kind],
+    minzoom: 11,
+    layout: {
+      "text-field": ["get", "ref"],
+      "text-font": ["Noto Sans Medium"],
+      "text-size": ["interpolate", ["linear"], ["zoom"], 11, 10, 15, 13],
+      "icon-image": `owm-junction-${kind}`,
+      "icon-text-fit": "both",
+      "icon-text-fit-padding": [2, 4, 2, 4],
+      "text-allow-overlap": false,
+      "symbol-sort-key": 0,
+    },
+    paint: { "text-color": "#ffffff" },
+  };
+}
+
 /** Rooms, areas and corridors; IndoorLevels sets which level is shown. */
 function indoorLayers(dark: boolean): LayerSpecification[] {
   const level: FilterSpecification = ["==", ["get", "level"], "0"];
@@ -447,6 +479,8 @@ export function buildStyle(options: StyleOptions): StyleSpecification {
   if (indoor) overlays.push(...indoorLayers(flavorDark));
   if (hiking) overlays.push(...routeLayers("hiking", flavorDark));
   if (cycling) overlays.push(...routeLayers("cycling", flavorDark));
+  if (hiking) overlays.push(junctionLayer("hiking"));
+  if (cycling) overlays.push(junctionLayer("cycling"));
   const style: StyleSpecification = {
     version: 8,
     glyphs: `${origin}/map-assets/fonts/{fontstack}/{range}.pbf`,

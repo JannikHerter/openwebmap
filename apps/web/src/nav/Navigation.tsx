@@ -7,7 +7,12 @@ import {
   type RouteDetails,
   speedLimitAt,
 } from "../directions/routeDetails.ts";
-import { isMotorised, type ManeuverSign, type Route } from "../directions/valhalla.ts";
+import {
+  fetchLiveRoute,
+  isMotorised,
+  type ManeuverSign,
+  type Route,
+} from "../directions/valhalla.ts";
 import { formatDistance, formatDuration, formatTime } from "../lib/format.ts";
 import { bearingDeg, cumulative, distanceM, type LngLat, pointAlong } from "../lib/geo.ts";
 import { language, locale, t } from "../lib/i18n.ts";
@@ -17,6 +22,8 @@ import { useMap } from "../map/MapView.tsx";
 import { BASEMAP_SOURCE } from "../map/style.ts";
 import type { Place } from "../search/photon.ts";
 import { useAppState, useDispatch } from "../state.tsx";
+import { eventTitle } from "../traffic/labels.ts";
+import { useRouteIncidents } from "../traffic/useRouteIncidents.ts";
 import { Icon } from "../ui/Icon.tsx";
 import {
   passedStops,
@@ -25,6 +32,7 @@ import {
   STOP_REACHED_M,
   snapAhead,
 } from "./progress.ts";
+import { ANNOUNCE_M, eventsAhead, worthSwitching } from "./traffic.ts";
 import { useVoice } from "./voice.ts";
 import { LANDMARK_KINDS, withDistance, withLandmark, withOneLanguage } from "./wording.ts";
 
@@ -38,6 +46,15 @@ const ARRIVAL_MAX_ACCURACY_M = 100;
 const RETRY_MS = [5_000, 10_000, 20_000, 40_000, 60_000];
 /** "End" this close to the destination still remembers where the car is parked. */
 const PARK_ON_END_M = 300;
+/** Traffic reports on the route are looked up again this often while driving. */
+const INCIDENTS_REFRESH_MS = 120_000;
+/** How often a faster way is looked for (sooner in the simulation, to try it out). */
+const FASTER_CHECK_MS = 180_000;
+const FASTER_CHECK_SIMULATED_MS = 20_000;
+/** Close to the destination another way isn't worth looking for. */
+const FASTER_MIN_REMAINING_M = 5_000;
+/** How long "Faster route found" stays on the screen. */
+const FASTER_NOTICE_MS = 15_000;
 
 interface Fix {
   lngLat: LngLat;
@@ -268,7 +285,7 @@ function SpeedDisplay({ limit, speedMps }: { limit?: number | "none"; speedMps?:
 
 export function Navigation() {
   const map = useMap();
-  const { routes, selectedRoute, waypoints, routeStatus } = useAppState();
+  const { routes, selectedRoute, waypoints, routeStatus, options } = useAppState();
   const dispatch = useDispatch();
   const route = routes[selectedRoute];
   const simulateParam = useMemo(
@@ -280,6 +297,8 @@ export function Navigation() {
   const fixRef = useRef<Fix | undefined>(undefined);
   fixRef.current = fix;
   const [muted, setMuted] = useState(false);
+  const mutedRef = useRef(muted);
+  mutedRef.current = muted;
   const voice = useVoice(locale);
   // read when speaking: voices arriving late must not repeat the last announcement
   const voiceRef = useRef(voice);
@@ -292,6 +311,14 @@ export function Navigation() {
   const cum = useMemo(() => (route ? cumulative(route.shape) : []), [route]);
   const total = cum[cum.length - 1] ?? 0;
   const details = useRouteDetails(route);
+  const motorised = route ? isMotorised(route.costing) : false;
+  const incidents = useRouteIncidents(
+    motorised ? route : undefined,
+    motorised ? INCIDENTS_REFRESH_MS : undefined,
+  );
+  /** Traffic reports announced already (kept across reroutes: the same jam once). */
+  const announced = useRef(new Set<string>());
+  const [faster, setFaster] = useState<{ savingS: number; until: number }>();
 
   useWakeLock();
   const gps = useGeolocation(!simulate, setFix);
@@ -458,6 +485,89 @@ export function Navigation() {
     }
   }, [route, progress, waypoints, muted]);
 
+  // the next traffic report ahead on the route, announced once when it comes close
+  const ahead = useMemo(
+    () =>
+      route && progress
+        ? eventsAhead(incidents.onRoute, route.shape, progress.snap.alongM)[0]
+        : undefined,
+    [route, progress, incidents.onRoute],
+  );
+  useEffect(() => {
+    if (!ahead || !progress) return;
+    const key = ahead.event.id;
+    if (announced.current.has(key) || ahead.aheadM > ANNOUNCE_M || ahead.aheadM < 100) return;
+    // not over a turn instruction: wait until the next turn is not about to be announced
+    if (progress.distanceToNext < 400) return;
+    announced.current.add(key);
+    speak(
+      t("trafficAhead", { what: eventTitle(ahead.event), distance: formatDistance(ahead.aheadM) }),
+      muted,
+      voiceRef.current,
+    );
+  }, [ahead, progress, muted]);
+
+  // Now and then: would the router, with the traffic of now, take another way that is clearly
+  // faster? Then switch to it (no tap needed while driving) and say so.
+  const progressRef = useRef(progress);
+  progressRef.current = progress;
+  const tripRef = useRef({ waypoints, options, routeStatus, routes, selectedRoute });
+  tripRef.current = { waypoints, options, routeStatus, routes, selectedRoute };
+  useEffect(() => {
+    if (!route || !motorised || route.departAt !== undefined) return;
+    const controller = new AbortController();
+    const timer = setInterval(
+      () => {
+        const p = progressRef.current;
+        const here = fixRef.current;
+        const trip = tripRef.current;
+        if (!p || !here || trip.routeStatus !== "ready" || p.snap.distanceM > OFF_ROUTE_M) return;
+        if (p.remainingM < FASTER_MIN_REMAINING_M) return;
+        const start: Place = {
+          id: "my-location",
+          name: t("myLocation"),
+          lngLat: p.snap.point,
+          isMyLocation: true,
+        };
+        const rest = rerouteWaypoints(start, route.shape, trip.waypoints, p.snap.alongM);
+        const points = rest.flatMap((w) => (w ? [w.lngLat] : []));
+        if (points.length < 2) return;
+        // an alternative the driver picked on purpose: only a gain beyond its own extra time
+        const fastest = trip.routes[0];
+        const chosenGapS =
+          trip.selectedRoute > 0 && fastest ? Math.max(0, route.timeS - fastest.timeS) : 0;
+        fetchLiveRoute(points, "auto", trip.options, controller.signal)
+          .then((candidate) => {
+            const now = progressRef.current;
+            if (!now || tripRef.current.routeStatus !== "ready") return;
+            const saving = worthSwitching({
+              remainingS: now.remainingS,
+              remainingShape: route.shape.slice(now.snap.index),
+              candidateTimeS: candidate.timeS,
+              candidateShape: candidate.shape,
+              chosenGapS,
+            });
+            if (saving === undefined) return;
+            const min = Math.round(saving / 60);
+            setFaster({ savingS: saving, until: Date.now() + FASTER_NOTICE_MS });
+            speak(t("fasterRouteSpoken", { min }), mutedRef.current, voiceRef.current);
+            dispatch({ type: "reroute", waypoints: rest });
+          })
+          .catch(() => {}); // no answer: keep the route, try again next time
+      },
+      simulate ? FASTER_CHECK_SIMULATED_MS : FASTER_CHECK_MS,
+    );
+    return () => {
+      clearInterval(timer);
+      controller.abort();
+    };
+  }, [route, motorised, simulate, dispatch]);
+  useEffect(() => {
+    if (!faster) return;
+    const timer = setTimeout(() => setFaster(undefined), Math.max(0, faster.until - Date.now()));
+    return () => clearTimeout(timer);
+  }, [faster]);
+
   // a reroute that failed (no connection): try again from where we are now, less and less often
   const retries = useRef(0);
   useEffect(() => {
@@ -587,6 +697,22 @@ export function Navigation() {
                 <Icon name={laneIcon(lane)} size={22} />
               </span>
             ))}
+          </div>
+        ) : null}
+        {faster && !arrived ? (
+          <div className="nav-status nav-faster" role="status">
+            <Icon name="directions" size={18} />{" "}
+            {t("fasterRoute", { min: Math.round(faster.savingS / 60) })}
+          </div>
+        ) : null}
+        {ahead && !arrived ? (
+          <div className="nav-traffic" role="status">
+            <Icon name="traffic" size={18} />
+            <span>
+              {eventTitle(ahead.event)}
+              {ahead.event.delayMinutes ? ` · +${ahead.event.delayMinutes} min` : ""}
+            </span>
+            <strong>{formatDistance(ahead.aheadM)}</strong>
           </div>
         ) : null}
         {progress?.after &&

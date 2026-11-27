@@ -8,6 +8,7 @@ import { createAutobahnSource } from "./sources/autobahn.ts";
 import { createCitaSource } from "./sources/cita.ts";
 import { createGipodSource } from "./sources/gipod.ts";
 import { createNdwSpeedSource, createNdwTravelTimeSource } from "./sources/ndw.ts";
+import { createNdwBridgesSource } from "./sources/ndw-bridges.ts";
 import { createNdwClosuresSource } from "./sources/ndw-closures.ts";
 import type { SourceContext, TrafficSource } from "./sources/types.ts";
 import { createVerkeerscentrumSource } from "./sources/verkeerscentrum.ts";
@@ -21,6 +22,7 @@ const allSources: TrafficSource[] = [
   createNdwSpeedSource(),
   createNdwTravelTimeSource(),
   createNdwClosuresSource(),
+  createNdwBridgesSource(),
   createCitaSource(),
   createVerkeerscentrumSource(),
   createGipodSource(),

@@ -1,7 +1,7 @@
 import type { LatLon } from "./geo.ts";
 import type { Motis, MotisStop, PlanOffset } from "./motis.ts";
 import type { ExpansionTree, Reach } from "./tree.ts";
-import type { Valhalla } from "./valhalla.ts";
+import type { Costing, Valhalla } from "./valhalla.ts";
 
 /** How a stop is reached on foot from a point (or the point from the stop). */
 export interface StopWalk {
@@ -34,11 +34,13 @@ export async function walkAccess(
   maxS: number,
   reverse: boolean,
   signal?: AbortSignal,
+  /** "wheelchair": ways without steps (Valhalla's wheelchair pedestrian type). */
+  costing: Extract<Costing, "pedestrian" | "wheelchair"> = "pedestrian",
 ): Promise<WalkAccess | undefined> {
   // a stop can't be farther away (crow-fly) than one can walk in that time
   const radius = maxS * valhalla.walkSpeed;
   const [tree, stops] = await Promise.all([
-    valhalla.expansion(point, "pedestrian", maxS, reverse, signal),
+    valhalla.expansion(point, costing, maxS, reverse, signal),
     motis.stopsNear(point, radius, signal),
   ]);
   if (!tree) return undefined;

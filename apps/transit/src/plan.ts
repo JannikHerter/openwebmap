@@ -10,7 +10,10 @@ import type {
   PlanOffset,
 } from "./motis.ts";
 import type { RentalPlanner, RentalTrip, RentalTripInput } from "./rental.ts";
-import type { Valhalla } from "./valhalla.ts";
+import type { Costing, Valhalla } from "./valhalla.ts";
+
+/** How the walks to, from and between stops are made: on foot, or step-free. */
+type WalkCosting = Extract<Costing, "pedestrian" | "wheelchair">;
 
 /**
  * GET /v6/plan with MOTIS' query parameters and response format, for a MOTIS without a
@@ -180,6 +183,7 @@ export async function directWalk(
   signal?: AbortSignal,
   /** the start's walking tree: short walks come from it, like the walks to the stops */
   walkFrom?: WalkAccess,
+  costing: WalkCosting = "pedestrian",
 ): Promise<MotisItinerary | undefined> {
   // farther than one can walk in that time: don't ask
   if (distanceM(from, to) > maxS * valhalla.walkSpeed) return undefined;
@@ -188,7 +192,7 @@ export async function directWalk(
   if (walkFrom && reach)
     r = { timeS: reach.timeS, distM: reach.distM, shape: walkFrom.tree.path(reach, to) };
   else {
-    const routed = await valhalla.route(from, to, "pedestrian", signal);
+    const routed = await valhalla.route(from, to, costing, signal);
     if (routed)
       r = {
         timeS: routed.timeS,
@@ -244,12 +248,13 @@ function cachedWalk(
   maxS: number,
   reverse: boolean,
   signal?: AbortSignal,
+  costing: WalkCosting = "pedestrian",
 ): Promise<WalkAccess | undefined> {
-  const key = `${p.lat.toFixed(6)},${p.lon.toFixed(6)},${maxS},${reverse ? 1 : 0}`;
+  const key = `${p.lat.toFixed(6)},${p.lon.toFixed(6)},${maxS},${reverse ? 1 : 0},${costing}`;
   let v = accessCache.get(key);
   if (!v) {
     // not tied to this request's signal: another request may use it
-    v = detach(() => walkAccess(deps.motis, deps.valhalla, p, maxS, reverse));
+    v = detach(() => walkAccess(deps.motis, deps.valhalla, p, maxS, reverse, undefined, costing));
     v.catch(() => accessCache.delete(key));
     // a longer walk (the app's second try) is a tree of up to ~4 MB: shared only while it
     // is being computed, not kept
@@ -356,25 +361,30 @@ export async function plan(
   // MOTIS returns the direct trips on the first page only
   const firstPage = !params.get("pageCursor");
   const factor = Number(params.get("fastestDirectFactor") ?? "1");
+  // MOTIS' parameter: without its street graph MOTIS ignores it, so the walks (ours) are
+  // step-free here; shared bikes and scooters are no option in a wheelchair
+  const wheelchair = params.get("pedestrianProfile") === "WHEELCHAIR";
+  const walking: WalkCosting = wheelchair ? "wheelchair" : "pedestrian";
   if (signal?.aborted) throw new PlanError(499, "aborted");
 
   const rentalAny =
+    !wheelchair &&
     !!deps.rental &&
     (preModes.has("RENTAL") || postModes.has("RENTAL") || directModes.has("RENTAL"));
   const walkFromP =
     preModes.has("WALK") || preModes.has("RENTAL") || rentalAny
-      ? cachedWalk(deps, from, preMax, false, signal)
+      ? cachedWalk(deps, from, preMax, false, signal, walking)
       : Promise.resolve(undefined);
   const walkToP =
     postModes.has("WALK") || postModes.has("RENTAL") || rentalAny
-      ? cachedWalk(deps, to, postMax, true, signal)
+      ? cachedWalk(deps, to, postMax, true, signal, walking)
       : Promise.resolve(undefined);
   const [walkFrom, walkTo, walkDirect, rent] = await Promise.all([
     walkFromP,
     walkToP,
     firstPage && directModes.has("WALK")
       ? walkFromP.then((wf) =>
-          directWalk(deps.valhalla, from, to, directMax, time, arriveBy, signal, wf),
+          directWalk(deps.valhalla, from, to, directMax, time, arriveBy, signal, wf, walking),
         )
       : undefined,
     rentalAny && deps.rental

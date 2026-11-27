@@ -2,6 +2,10 @@
 # Builds our own map layers from the region's OSM extract into data/tiles/overlays.pmtiles:
 #   routes   hiking and cycling route relations (international → local, by zoom)
 #   indoor   rooms and corridors with their level (zoom 15+, overzoomed beyond)
+#   junctions  numbered junctions of the cycling and walking node networks (fietsknooppunten,
+#            wandelknooppunten, Knotenpunkte; OSM rcn_ref / rwn_ref), zoom 11–15
+# and data/tiles/junctions-{cycling,hiking}.json, the same junctions for planning a trip by
+# their numbers.
 # Licence: OpenStreetMap contributors, ODbL (same as the basemap). Traffic lights on a route
 # come from the routing graph (Valhalla), not from these tiles.
 #
@@ -22,7 +26,7 @@ run() {
 
 echo "==> filtering the OSM extract"
 run osmium tags-filter /data/valhalla/region.osm.pbf \
-  r/route=hiking,foot,bicycle,mtb nwr/indoor=room,corridor,area,level \
+  r/route=hiking,foot,bicycle,mtb nwr/indoor=room,corridor,area,level n/rcn_ref n/rwn_ref \
   -o filtered.raw.osm.pbf --overwrite
 # region.osm.pbf joins four country extracts: objects on the borders are in it twice
 run osmium sort filtered.raw.osm.pbf -o filtered.sorted.osm.pbf --overwrite
@@ -40,13 +44,22 @@ run ogr2ogr -f GeoJSONSeq indoor-lines.geojsonl filtered.osm.pbf lines \
   -where "indoor IS NOT NULL" -select osm_id,name,indoor,level -overwrite
 cat "$OUT/indoor-lines.geojsonl" >>"$OUT/indoor.geojsonl"
 
+echo "==> junctions"
+run ogr2ogr -f GeoJSONSeq junctions.raw.geojsonl filtered.osm.pbf points \
+  -where "rcn_ref IS NOT NULL OR rwn_ref IS NOT NULL" -select osm_id,rcn_ref,rwn_ref -overwrite
+node "$ROOT/scripts/data/build-junctions.ts" "$OUT/junctions.raw.geojsonl" \
+  "$OUT/junctions.geojsonl" "$DATA/tiles"
+
 echo "==> tiles"
-run tippecanoe -o routes.mbtiles -l routes -Z5 -z14 --drop-densest-as-needed \
+# every layer up to zoom 15, the archive's maximum (indoor): beyond the last zoom a layer has,
+# MapLibre finds nothing in the archive's deeper tiles (routes vanished from zoom 15 on)
+run tippecanoe -o routes.mbtiles -l routes -Z5 -z15 --drop-densest-as-needed \
   --simplification=4 --force routes.geojsonl
 run tippecanoe -o indoor.mbtiles -l indoor -Z15 -z15 --force indoor.geojsonl
-run tile-join -o overlays.mbtiles --force routes.mbtiles indoor.mbtiles
+run tippecanoe -o junctions.mbtiles -l junctions -Z11 -z15 -r1 --force junctions.geojsonl
+run tile-join -o overlays.mbtiles --force routes.mbtiles indoor.mbtiles junctions.mbtiles
 "$DATA/bin/pmtiles" convert "$OUT/overlays.mbtiles" "$DATA/tiles/overlays.pmtiles.tmp"
 mv "$DATA/tiles/overlays.pmtiles.tmp" "$DATA/tiles/overlays.pmtiles"
-ls -la "$DATA/tiles/overlays.pmtiles"
+ls -la "$DATA/tiles/overlays.pmtiles" "$DATA/tiles"/junctions-*.json
 # intermediates are several GB
 rm -f "$OUT"/*.osm.pbf "$OUT"/*.geojsonl "$OUT"/*.mbtiles

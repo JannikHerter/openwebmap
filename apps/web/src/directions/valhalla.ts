@@ -634,6 +634,21 @@ async function closuresToAvoid(
   };
 }
 
+/**
+ * One route with live traffic and nothing else (no alternatives, no extras): navigation asks
+ * for it now and then, to see whether today's traffic makes another way faster.
+ */
+export async function fetchLiveRoute(
+  waypoints: LngLat[],
+  mode: StreetMode,
+  options: RouteOptions,
+  signal?: AbortSignal,
+): Promise<Route> {
+  const data = await request(waypoints, mode, options, true, 0, signal);
+  if (!data.trip) throw new RoutingError("no route", true);
+  return toRoute(data.trip, "check", costingFor(mode, options));
+}
+
 export async function fetchRoutes(
   waypoints: LngLat[],
   mode: StreetMode,

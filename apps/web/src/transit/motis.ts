@@ -593,6 +593,8 @@ export interface TransitQuery {
   sharing?: boolean;
   /** Walks of up to 45 min to and from the stops (see `planTransit`). */
   longWalk?: boolean;
+  /** Step-free walks to the first and from the last stop (MOTIS' wheelchair profile). */
+  wheelchair?: boolean;
 }
 
 /** Marks our cursors of a plan with long walks: its pages need the same limits. */
@@ -600,7 +602,9 @@ const LONG_WALK = "long:";
 
 const latLon = ([lon, lat]: LngLat) => `${lat.toFixed(6)},${lon.toFixed(6)}`;
 
-export function planUrl(q: TransitQuery): string {
+export function planUrl(query: TransitQuery): string {
+  // shared bikes and scooters are no option in a wheelchair
+  const q = query.wheelchair ? { ...query, sharing: false } : query;
   const long = q.longWalk || q.cursor?.startsWith(LONG_WALK);
   const walk = long ? "2700" : "900";
   const params = new URLSearchParams({
@@ -627,6 +631,7 @@ export function planUrl(q: TransitQuery): string {
     params.set("preTransitModes", "WALK,RENTAL");
     params.set("postTransitModes", "WALK,RENTAL");
   }
+  if (q.wheelchair) params.set("pedestrianProfile", "WHEELCHAIR");
   return `${BASE}/v6/plan?${params}`;
 }
 

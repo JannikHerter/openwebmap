@@ -7,6 +7,7 @@ import type {
 } from "../directions/valhalla.ts";
 import type { Place } from "../search/photon.ts";
 import { type AppState, initialState, REACH_MINUTES, type TransitTime } from "../state.tsx";
+import { incomingFromSearch } from "./incoming.ts";
 
 /**
  * Shareable URLs. The map view lives in the hash (`#map=zoom/lat/lon`, handled by MapLibre),
@@ -16,6 +17,8 @@ import { type AppState, initialState, REACH_MINUTES, type TransitTime } from "..
  *   ?dir=…&mode=transit&at=2026-11-20T08:15:00.000Z&arrive=1   (transit and car: depart
  *                                       at / arrive by; without `at` = leave now)
  *   ?reach=lon,lat&name=...&mode=bicycle&min=15     ("reachable within")
+ * From other apps (read once, then replaced by the above): ?geo=<geo: URI>, the share
+ * target's ?share_title=&share_text=&share_url=, ?q=<search>, and ?view=directions|traffic.
  */
 
 const MODES: TravelMode[] = ["auto", "bicycle", "pedestrian", "transit"];
@@ -40,8 +43,23 @@ function parseLngLat(text: string): [number, number] | undefined {
   return [lon, lat];
 }
 
+/** Start URLs from the app's manifest and other apps, removed once the app has read them. */
+const INCOMING_KEYS = ["geo", "share_title", "share_text", "share_url", "q", "view"];
+
 export function stateFromUrl(search: string): AppState {
   const params = new URLSearchParams(search);
+  const incoming = incomingFromSearch(search);
+  if (incoming && "lngLat" in incoming) {
+    const [lon, lat] = incoming.lngLat;
+    const name = incoming.name ?? `${lat.toFixed(5)}, ${lon.toFixed(5)}`;
+    const p: Place = { id: `pin:${lon},${lat}`, name, lngLat: incoming.lngLat };
+    if (!incoming.name) p.isPin = true;
+    return { ...initialState, view: "place", place: p };
+  }
+  // the manifest's shortcuts
+  const view = params.get("view");
+  if (view === "traffic") return { ...initialState, view: "traffic" };
+  if (view === "directions") return { ...initialState, view: "directions" };
   const reach = params.get("reach");
   if (reach) {
     const base = stateFromUrl(
@@ -132,7 +150,7 @@ export function routeOptionParams(options: RouteOptions, mode: TravelMode): URLS
     p.set("tw", String(options.truckWeightT));
   }
   if (mode === "bicycle" && options.bikeType !== "city") p.set("bike", options.bikeType);
-  if (mode === "pedestrian" && options.wheelchair) p.set("wc", "1");
+  if ((mode === "pedestrian" || mode === "transit") && options.wheelchair) p.set("wc", "1");
   if (mode === "transit" && options.sharing) p.set("rent", "1");
   if (mode === "auto" && options.vehicle === "car" && options.evRangeKm)
     p.set("ev", String(options.evRangeKm));
@@ -163,7 +181,7 @@ export function routeOptionsFrom(params: URLSearchParams, mode: TravelMode): Par
     out.eco = params.get("eco") === "1";
   }
   if (mode === "bicycle") out.bikeType = BIKES.find((b) => b === params.get("bike")) ?? "city";
-  if (mode === "pedestrian") out.wheelchair = params.get("wc") === "1";
+  if (mode === "pedestrian" || mode === "transit") out.wheelchair = params.get("wc") === "1";
   if (mode === "transit") out.sharing = params.get("rent") === "1";
   return out;
 }
@@ -197,6 +215,7 @@ export function urlFromState(state: AppState): string {
     "arrive",
     "cat",
     ...OPTION_KEYS,
+    ...INCOMING_KEYS,
   ])
     params.delete(key);
   if ((state.view === "place" || state.view === "reach") && state.place) {

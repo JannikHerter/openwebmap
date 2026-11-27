@@ -57,7 +57,7 @@ export function chunkShape(
 /** Valhalla's "exact route match failed" (edge walk) error. */
 const EDGE_WALK_FAILED = 443;
 
-async function post<T>(
+export async function post<T>(
   path: string,
   body: Record<string, unknown>,
   signal?: AbortSignal,

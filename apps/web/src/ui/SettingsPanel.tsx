@@ -9,6 +9,7 @@ import {
   t,
 } from "../lib/i18n.ts";
 import { readStored, useStored } from "../lib/storage.ts";
+import { type ThemeChoice, useTheme } from "../lib/theme.ts";
 import { MAX_QR_LENGTH, transferLink } from "../lib/transfer.ts";
 import { LiveShare } from "../live/LiveShare.tsx";
 import { type MapDetail, useMapDetail, usesSoftwareRendering } from "../map/renderer.ts";
@@ -106,9 +107,16 @@ const details: Array<{ id: MapDetail; label: MessageKey }> = [
   { id: "light", label: "mapDetailLight" },
 ];
 
+const themes: Array<{ id: ThemeChoice; label: MessageKey }> = [
+  { id: "auto", label: "themeAuto" },
+  { id: "light", label: "themeLight" },
+  { id: "dark", label: "themeDark" },
+];
+
 export function SettingsPanel() {
   const current = languagePreference();
   const [detail, setDetail] = useMapDetail();
+  const [theme, setTheme] = useTheme();
   const options: Array<{ id: LanguageId | "auto"; name: string }> = [
     { id: "auto", name: t("languageAuto") },
     ...LANGUAGES,
@@ -128,6 +136,21 @@ export function SettingsPanel() {
               onChange={() => setLanguagePreference(o.id)}
             />
             <span lang={o.id === "auto" ? undefined : o.id}>{o.name}</span>
+          </label>
+        ))}
+      </fieldset>
+      <fieldset className="settings-group">
+        <legend>{t("theme")}</legend>
+        {themes.map((o) => (
+          <label key={o.id} className="settings-option">
+            <input
+              type="radio"
+              name="theme"
+              value={o.id}
+              checked={theme === o.id}
+              onChange={() => setTheme(o.id)}
+            />
+            <span>{t(o.label)}</span>
           </label>
         ))}
       </fieldset>

@@ -523,6 +523,36 @@ summary {
   box-shadow: none;
 }
 
+.saved-details {
+  display: grid;
+  gap: 8px;
+  margin: 4px 0 12px;
+}
+
+.saved-labels {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.saved-field {
+  display: grid;
+  gap: 4px;
+  font-size: 0.9em;
+  color: var(--fg-muted);
+}
+
+.saved-field input,
+.saved-field textarea {
+  font: inherit;
+  color: var(--fg);
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 6px 8px;
+  resize: vertical;
+}
+
 .place-list {
   list-style: none;
   margin: 0;
@@ -1638,6 +1668,35 @@ summary {
   font-weight: 500;
 }
 
+.nav-traffic {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  margin-top: 8px;
+  padding: 6px 10px;
+  border-radius: 10px;
+  background: #b45309;
+  color: #fff;
+  font-size: 0.92em;
+}
+
+.nav-traffic span {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.nav-banner .nav-faster {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  margin-top: 8px;
+  color: #fff;
+  font-weight: 600;
+}
+
 .nav-then {
   display: flex;
   gap: 6px;
@@ -1841,6 +1900,7 @@ summary {
   }
 
   .panel.home-panel .place-list.parked-car,
+  .panel.home-panel .place-list.shortcuts,
   .panel.home-panel .place-list.live-share.active {
     display: block;
     margin-top: 8px;
@@ -2535,6 +2595,53 @@ summary {
   display: flex;
   gap: 8px;
   flex-wrap: wrap;
+}
+
+.forecast {
+  margin: 8px 0;
+  font-size: 0.92em;
+}
+
+.forecast summary {
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.forecast-hours {
+  display: flex;
+  gap: 4px;
+  list-style: none;
+  margin: 8px 0 4px;
+  padding: 0;
+  overflow-x: auto;
+}
+
+.forecast-hours li {
+  display: grid;
+  justify-items: center;
+  gap: 2px;
+  min-width: 44px;
+}
+
+.forecast-days {
+  list-style: none;
+  margin: 4px 0;
+  padding: 0;
+}
+
+.forecast-days li {
+  display: grid;
+  grid-template-columns: 3.5em 24px 1fr auto;
+  align-items: center;
+  gap: 8px;
+  padding: 2px 0;
+}
+
+.forecast p {
+  margin: 4px 0 0;
 }
 
 .air-quality {

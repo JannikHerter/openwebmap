@@ -292,6 +292,16 @@ parameters and answer format, so the app didn't change.
   are placed off it first (a point next to the Reichstag landed on a supply tunnel).
   A tree takes 15–50 ms, placing ~150 stops on it ~10 ms; both sides in parallel, cached
   for a minute (the app asks for a quick and a full plan of the same trip).
+- **Wheelchair:** with `pedestrianProfile=WHEELCHAIR` (the app's "Wheelchair: step-free
+  walks") the walks to the first and from the last stop use Valhalla's pedestrian costing with
+  `type: "wheelchair"` (no steps, escalators or steep kerbs), with their own cached trees, and
+  no shared vehicles. Kölner Dom → Köln Hbf: 969 m / 14 min instead of 451 m / 7 min round the
+  cathedral terrace's stairs. MOTIS gets the parameter too but, without its street graph,
+  ignores it (identical answers, checked 2026-11-27): changes between stops are not step-free
+  planned. The feeds say little more: `wheelchair_accessible` is 0 (no information) on every
+  trip of DE, NL and LU, and `wheelchair_boarding` is known for 29k NL stops but almost no
+  German ones (MOTIS answers every leg `NOT_ACCESSIBLE`), so the app says to check with the
+  operator.
 - **Sharing:** the service polls the GBFS feeds itself and combines walk → vehicle → ride →
   return → walk ([Bike and scooter sharing](#bike-and-scooter-sharing-gbfs)): per operator
   and vehicle type the nearest three vehicles or stations and the nearest in each of eight
@@ -353,6 +363,8 @@ Comparison scripts and raw results: `data/experiments/transit/` (git-ignored).
   (`timetable.route_shapes`), at the cost of a much longer import.
 - **Belgium:** see "Not included".
 - **Via points** are ignored for public transport (start → destination only).
+- **Step-free:** only the walks to and from the stops (see Streets); transfers, stations and
+  vehicles are not checked.
 - **Fares** are not shown (no fare data in these feeds).
 - Timetables are valid until the next import; schedule a weekly
   `download-transit.sh && import-transit.sh` (e.g. Monday night, after DELFI's upload).

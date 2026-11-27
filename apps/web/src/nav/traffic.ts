@@ -1,0 +1,114 @@
+import type { TrafficEvent } from "@openwebmap/shared";
+import { type LngLat, snapToLine } from "../lib/geo.ts";
+
+/**
+ * Live traffic while navigating: the next traffic report ahead on the route, and whether a
+ * route the router picks now (with the traffic of now) is worth switching to.
+ */
+
+/** Reports further ahead than this aren't shown yet. */
+export const AHEAD_MAX_M = 30_000;
+/** A report this close ahead is announced (once). */
+export const ANNOUNCE_M = 2_000;
+
+export interface EventAhead {
+  event: TrafficEvent;
+  /** Distance from the current position to where the report starts on the route. */
+  aheadM: number;
+}
+
+/** Where on the route an event starts (its first point that lies on the route). */
+function startAlong(event: TrafficEvent, shape: LngLat[]): number | undefined {
+  const coords: LngLat[] =
+    event.geometry.type === "Point" ? [event.geometry.coordinates] : event.geometry.coordinates;
+  for (const p of coords) {
+    const snap = snapToLine(shape, p);
+    if (snap && snap.distanceM <= 40) return snap.alongM;
+  }
+  return undefined;
+}
+
+/**
+ * The reports on the route that start ahead of the position, nearest first. A report that has
+ * begun behind the position (we are in the jam) counts as 0 m ahead until we have passed its
+ * end.
+ */
+export function eventsAhead(events: TrafficEvent[], shape: LngLat[], alongM: number): EventAhead[] {
+  const out: EventAhead[] = [];
+  for (const event of events) {
+    const start = startAlong(event, shape);
+    if (start === undefined) continue;
+    let end = start;
+    if (event.geometry.type === "LineString") {
+      const last = event.geometry.coordinates[event.geometry.coordinates.length - 1];
+      const snap = last ? snapToLine(shape, last) : undefined;
+      if (snap && snap.distanceM <= 40) end = Math.max(start, snap.alongM);
+    }
+    if (end < alongM) continue;
+    const aheadM = Math.max(0, start - alongM);
+    if (aheadM <= AHEAD_MAX_M) out.push({ event, aheadM });
+  }
+  return out.sort((a, b) => a.aheadM - b.aheadM);
+}
+
+/** A point every `stepM` metres along a line (and its end), for comparing long routes. */
+function sample(line: LngLat[], stepM: number): LngLat[] {
+  const first = line[0];
+  if (!first) return [];
+  const out: LngLat[] = [first];
+  let carry = 0; // metres since the last sample
+  for (let i = 1; i < line.length; i++) {
+    const a = line[i - 1] as LngLat;
+    const b = line[i] as LngLat;
+    const kx = 111_320 * Math.cos((a[1] * Math.PI) / 180);
+    const len = Math.hypot((b[0] - a[0]) * kx, (b[1] - a[1]) * 110_540);
+    let at = stepM - carry;
+    while (at <= len) {
+      const f = at / len;
+      out.push([a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f]);
+      at += stepM;
+    }
+    carry = len - (at - stepM);
+  }
+  const last = line[line.length - 1] as LngLat;
+  const tail = out[out.length - 1];
+  if (tail && (tail[0] !== last[0] || tail[1] !== last[1])) out.push(last);
+  return out;
+}
+
+/** Share (0–1) of the candidate route that runs along the other one (within 30 m). */
+export function overlapShare(candidate: LngLat[], other: LngLat[]): number {
+  if (candidate.length < 2 || other.length < 2) return 0;
+  const points = sample(candidate, 200);
+  let near = 0;
+  for (const p of points) {
+    const snap = snapToLine(other, p);
+    if (snap && snap.distanceM <= 30) near++;
+  }
+  return near / points.length;
+}
+
+/** Below this a different route isn't worth the surprise of switching. */
+export function minSavingS(remainingS: number): number {
+  return Math.max(180, remainingS * 0.1);
+}
+
+/**
+ * Seconds a fresh route saves over the one being driven, if it is another way and saves
+ * enough to switch; undefined otherwise. `chosenGapS`: how much slower the driver's own choice
+ * was than the fastest route when they started (an alternative they picked on purpose isn't
+ * replaced by the fastest one at the first check).
+ */
+export function worthSwitching(opts: {
+  remainingS: number;
+  remainingShape: LngLat[];
+  candidateTimeS: number;
+  candidateShape: LngLat[];
+  chosenGapS: number;
+}): number | undefined {
+  const saving = opts.remainingS - opts.candidateTimeS;
+  if (saving < minSavingS(opts.remainingS) + opts.chosenGapS) return undefined;
+  // the same roads, only with other times: nothing to switch to
+  if (overlapShare(opts.candidateShape, opts.remainingShape) >= 0.9) return undefined;
+  return saving;
+}

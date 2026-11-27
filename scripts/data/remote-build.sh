@@ -106,7 +106,7 @@ else
   SEARCH_DATA="${SEARCH_DATA:-photon/photon_data}" SEARCH_SERVICE="${SEARCH_SERVICE:-photon}"
 fi
 TRANSIT_BUILD_DATA=transit/build/data TRANSIT_DATA=transit/live
-TILE_FILES=(basemap.pmtiles world-low.pmtiles terrain.pmtiles overlays.pmtiles lez.geojson)
+TILE_FILES=(basemap.pmtiles world-low.pmtiles terrain.pmtiles overlays.pmtiles lez.geojson junctions-cycling.json junctions-hiking.json)
 PULL_TAG="owm-serve-pull"
 
 has() { [[ "$STEPS" == *" $1 "* ]]; }

@@ -25,6 +25,11 @@
   Belgian street names in one language (2026-11)
 - KNMI weather warnings (NL), GIPOD closures (Flanders), air quality in Belgium, writing open
   reviews in the app (2026-11)
+- French interface; light/dark setting; live traffic while navigating (reports ahead, switch
+  to a clearly faster route); route line coloured by traffic; NDW bridge openings in routing;
+  step-free walks for public transport; cycling/walking junction numbers on the map and trips
+  by junction numbers; DWD weather forecast on place cards; home/work, notes and lists for
+  saved places; share target, `geo:` links and shortcuts for the installed app (2026-11-27)
 
 Feature gap analysis and the next batches: [research/2026-11-feature-gap.md](research/2026-11-feature-gap.md)
 
@@ -35,8 +40,9 @@ Feature gap analysis and the next batches: [research/2026-11-feature-gap.md](res
 - **Traffic**: decode ALERT-C via the open Dutch VILD table (+18k NDW detector sites);
   migrate Autobahn to official DATEX II via Mobilithek; add city feeds (Cologne, Düsseldorf,
   Hamburg)
-- Route line coloured by traffic; predicted speeds for trips planned ahead (depart at / arrive
-  by and scheduled roadworks are in, durations are still typical speeds)
+- Predicted speeds for trips planned ahead (depart at / arrive by and scheduled roadworks are
+  in, durations are still typical speeds); planned bridge openings (NDW
+  `planningsfeed_brugopeningen`) for trips planned ahead
 - Historical speed profiles from archived NDW/Autobahn data → `valhalla_add_predicted_traffic`
 - **Public transport for Belgium**: register for SNCB, De Lijn, STIB, TEC open data (owner)
 - Offline routing and search for saved areas

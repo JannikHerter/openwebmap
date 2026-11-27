@@ -140,7 +140,7 @@ test("the light map detail applies at once and is remembered", async ({ page }) 
   await mapReady(page);
   expect(await antialias()).not.toBe(false);
   await page.getByRole("button", { name: "Settings" }).click();
-  await page.getByRole("radio", { name: /^Light/ }).check();
+  await page.getByRole("radio", { name: /^Light \(/ }).check();
   await expect.poll(antialias).toBe(false);
   await page.reload();
   await mapReady(page);

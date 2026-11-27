@@ -5,10 +5,12 @@ import { DatabaseSync, type StatementSync } from "node:sqlite";
 import type { Position } from "@openwebmap/shared";
 import { type PackedMatch, packMatch, unpackMatch } from "./packed-match.ts";
 import { hasGap, lineLengthM } from "./polyline.ts";
-import type { MatchOptions, MatchResult, ValhallaClient } from "./valhalla.ts";
+import type { LocatedEdge, MatchOptions, MatchResult, ValhallaClient } from "./valhalla.ts";
 
 /** Bump when matching logic changes so cached results are recomputed. */
 const MATCH_VERSION = 1;
+/** Same for `/locate` results (the request or the fields kept from it). */
+const LOCATE_VERSION = 1;
 /** Failed matches are retried after this long (e.g. after the routing graph was updated). */
 const FAILED_TTL_MS = 24 * 3600_000;
 /** Matches nobody asked for this long are dropped from memory (SQLite keeps them). */
@@ -39,6 +41,8 @@ export class Matcher {
   private readonly db: DatabaseSync;
   private readonly getStmt: StatementSync;
   private readonly putStmt: StatementSync;
+  private readonly getLocateStmt: StatementSync;
+  private readonly putLocateStmt: StatementSync;
   private active = 0;
   /** Bumped when the graph changes: a match started before then is for the old graph. */
   private generation = 0;
@@ -51,7 +55,17 @@ export class Matcher {
   private lastSweep = Date.now();
   /** Cache keys of long-lived coordinate arrays (site tables): hashing them is not free. */
   private readonly keys = new WeakMap<Position[], { options: string; key: string }>();
-  readonly stats = { cacheHits: 0, matched: 0, failed: 0, rejected: 0, errors: 0 };
+  /** `/locate` results in use (a few hundred bridge points at most, never swept). */
+  private readonly located = new Map<string, LocatedEdge[]>();
+  readonly stats = {
+    cacheHits: 0,
+    matched: 0,
+    failed: 0,
+    rejected: 0,
+    errors: 0,
+    located: 0,
+    locateCacheHits: 0,
+  };
   private readonly valhalla: ValhallaClient;
   private readonly concurrency: number;
 
@@ -67,11 +81,20 @@ export class Matcher {
         result TEXT,
         created_at INTEGER NOT NULL
       );
+      CREATE TABLE IF NOT EXISTS locates (
+        key TEXT PRIMARY KEY,
+        result TEXT NOT NULL,
+        created_at INTEGER NOT NULL
+      );
       CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT);
     `);
     this.getStmt = this.db.prepare("SELECT result, created_at FROM matches WHERE key = ?");
     this.putStmt = this.db.prepare(
       "INSERT OR REPLACE INTO matches (key, result, created_at) VALUES (?, ?, ?)",
+    );
+    this.getLocateStmt = this.db.prepare("SELECT result FROM locates WHERE key = ?");
+    this.putLocateStmt = this.db.prepare(
+      "INSERT OR REPLACE INTO locates (key, result, created_at) VALUES (?, ?, ?)",
     );
   }
 
@@ -162,6 +185,44 @@ export class Matcher {
   }
 
   /**
+   * The edges near a point (Valhalla `/locate`), cached like matches: a point location (a
+   * bridge) is located once per graph build, not on every poll. "No road nearby" is cached
+   * too — it is a property of the graph. The result is shared: don't change it.
+   */
+  async locate(point: Position, radiusM: number): Promise<readonly LocatedEdge[]> {
+    const [lon, lat] = point;
+    const key = `v${LOCATE_VERSION}|${radiusM}|${lon.toFixed(6)},${lat.toFixed(6)}`;
+    let edges = this.located.get(key);
+    if (!edges) {
+      const row = this.getLocateStmt.get(key) as { result: string } | undefined;
+      if (row) {
+        edges = JSON.parse(row.result) as LocatedEdge[];
+        this.located.set(key, edges);
+      }
+    }
+    if (edges) {
+      this.stats.locateCacheHits++;
+      return edges;
+    }
+    await this.acquire();
+    const generation = this.generation;
+    try {
+      const found = await this.valhalla.locate(point, radiusM);
+      // the graph was rebuilt meanwhile: old edge ids, neither cache nor use them
+      if (generation !== this.generation) return [];
+      this.stats.located++;
+      this.putLocateStmt.run(key, JSON.stringify(found), Date.now());
+      this.located.set(key, found);
+      return found;
+    } catch (err) {
+      this.stats.errors++;
+      throw err;
+    } finally {
+      this.release();
+    }
+  }
+
+  /**
    * Ties the cache to one build of the routing graph. Edge ids (GraphIds) change when the
    * graph is rebuilt, so cached matches of an older build must not be used: they would put
    * speeds and closures on the wrong roads. Returns true if the cache was cleared.
@@ -173,7 +234,8 @@ export class Matcher {
     if (row?.value === version) return false;
     this.generation++;
     this.memory.clear();
-    this.db.exec("DELETE FROM matches");
+    this.located.clear();
+    this.db.exec("DELETE FROM matches; DELETE FROM locates");
     this.db.prepare("INSERT OR REPLACE INTO meta (key, value) VALUES ('graph', ?)").run(version);
     return row !== undefined;
   }

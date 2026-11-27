@@ -3,6 +3,7 @@ import { RouteController } from "./directions/RouteController.tsx";
 import { RouteLayer } from "./directions/RouteLayer.tsx";
 import { distanceM, type LngLat } from "./lib/geo.ts";
 import { t } from "./lib/i18n.ts";
+import { incomingFromSearch } from "./lib/incoming.ts";
 import { lazyNamed } from "./lib/lazy.ts";
 import { useStored } from "./lib/storage.ts";
 import {
@@ -118,6 +119,11 @@ function SearchBar() {
   const [recent, setRecent] = useStored<Place[]>("recent", []);
   const [saved] = useStored<Place[]>("saved", []);
   const value = view === "place" && place && !place.isPin ? place : null;
+  // words shared from another app (or ?q=): searched for once, when the app opens
+  const [initialQuery] = useState(() => {
+    const incoming = incomingFromSearch(window.location.search);
+    return incoming && "query" in incoming ? incoming.query : undefined;
+  });
 
   // Escape closes a place card, like its back button (not while typing or in a panel/popup)
   useEffect(() => {
@@ -139,6 +145,7 @@ function SearchBar() {
     <div className="search-bar">
       <PlaceInput
         value={value}
+        initialQuery={initialQuery}
         placeholder={t("searchPlaceholder")}
         // all saved places: on phones this list is the way to reach them
         suggestions={[

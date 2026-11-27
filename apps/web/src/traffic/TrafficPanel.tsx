@@ -12,6 +12,7 @@ const NAMES: Partial<Record<SourceId, MessageKey>> = {
   "ndw-speed": "srcNdwSpeed",
   "ndw-traveltime": "srcNdwTravelTime",
   "ndw-closures": "srcNdwClosures",
+  "ndw-bridges": "srcNdwBridges",
   cita: "srcCita",
   gipod: "srcGipod",
 };

@@ -329,19 +329,40 @@ function RentalLegView({ leg }: { leg: TransitLeg }) {
   );
 }
 
-/** Shared bikes and scooters in the connections (GBFS through the transit service). */
-export function SharingOption() {
+/**
+ * Shared bikes and scooters in the connections (GBFS through the transit service), and
+ * step-free walks for wheelchair users (no shared vehicles then).
+ */
+export function TransitOptions() {
   const { options } = useAppState();
   const dispatch = useDispatch();
   return (
-    <label className="sharing-option">
-      <input
-        type="checkbox"
-        checked={options.sharing}
-        onChange={(e) => dispatch({ type: "setOptions", options: { sharing: e.target.checked } })}
-      />{" "}
-      {t("useSharing")}
-    </label>
+    <>
+      <label className="sharing-option">
+        <input
+          type="checkbox"
+          checked={options.wheelchair}
+          onChange={(e) =>
+            dispatch({ type: "setOptions", options: { wheelchair: e.target.checked } })
+          }
+        />{" "}
+        {t("transitWheelchair")}
+      </label>
+      {options.wheelchair ? (
+        <p className="dialog-note">{t("transitWheelchairNote")}</p>
+      ) : (
+        <label className="sharing-option">
+          <input
+            type="checkbox"
+            checked={options.sharing}
+            onChange={(e) =>
+              dispatch({ type: "setOptions", options: { sharing: e.target.checked } })
+            }
+          />{" "}
+          {t("useSharing")}
+        </label>
+      )}
+    </>
   );
 }
 
@@ -457,6 +478,7 @@ function usePaging() {
         cursor,
         ...(transitTime.time !== undefined ? { time: transitTime.time } : {}),
         ...(options.sharing ? { sharing: true } : {}),
+        ...(options.wheelchair ? { wheelchair: true } : {}),
       },
       controller.signal,
     )

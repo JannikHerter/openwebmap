@@ -2,7 +2,6 @@ import { useEffect, useRef, useState } from "react";
 import { ChargingInfo, isChargingStation } from "../charging/ChargingInfo.tsx";
 import { formatTime } from "../lib/format.ts";
 import { t } from "../lib/i18n.ts";
-import { useStored } from "../lib/storage.ts";
 import { isCarPark, ParkingInfo } from "../parking/ParkingInfo.tsx";
 import { lookupPlace, type Place } from "../search/photon.ts";
 import { useDispatch } from "../state.tsx";
@@ -13,11 +12,14 @@ import { categoryIcon } from "../ui/categories.ts";
 import { Icon } from "../ui/Icon.tsx";
 import { QrDialog } from "../ui/QrDialog.tsx";
 import { AirQualityInfo } from "../weather/AirQualityInfo.tsx";
+import { Forecast } from "../weather/Forecast.tsx";
 import { WeatherWarnings } from "../weather/WeatherWarnings.tsx";
 import { evaluateOpeningHours, type OpeningInfo } from "./openingHours.ts";
 import { cuisineLabel, kindLabel, placeAttributes } from "./osmLabels.ts";
 import { PhotoGallery, usePlaceMedia } from "./PlaceMedia.tsx";
 import { PlaceReviews } from "./PlaceReviews.tsx";
+import { SavedDetails } from "./SavedDetails.tsx";
+import { useSaved, withSaved } from "./saved.ts";
 
 function osmUrl(place: Place): string {
   if (place.osm) return `https://www.openstreetmap.org/${place.osm.type}/${place.osm.id}`;
@@ -62,7 +64,7 @@ export function shareUrl(place: Place): string {
 
 export function PlaceCard({ place }: { place: Place }) {
   const dispatch = useDispatch();
-  const [saved, setSaved] = useStored<Place[]>("saved", []);
+  const [saved, setSaved] = useSaved();
   const [opening, setOpening] = useState<OpeningInfo | undefined>();
   const [copied, setCopied] = useState(false);
   const [lookupFailed, setLookupFailed] = useState(false);
@@ -186,7 +188,7 @@ export function PlaceCard({ place }: { place: Place }) {
             setSaved((prev) =>
               prev.some((p) => p.id === place.id)
                 ? prev.filter((p) => p.id !== place.id)
-                : [place, ...prev].slice(0, 100),
+                : withSaved(prev, place),
             )
           }
         >
@@ -214,6 +216,8 @@ export function PlaceCard({ place }: { place: Place }) {
           <span>{t("streetPhotos")}</span>
         </button>
       </div>
+
+      {place.isMyLocation ? null : <SavedDetails key={place.id} place={place} />}
 
       {qr ? <QrDialog url={shareUrl(place)} onClose={() => setQr(false)} /> : null}
       {streetPhotos ? (
@@ -250,6 +254,7 @@ export function PlaceCard({ place }: { place: Place }) {
       ) : null}
 
       <WeatherWarnings points={[place.lngLat]} />
+      <Forecast lngLat={place.lngLat} />
       <AirQualityInfo lngLat={place.lngLat} />
       {isChargingStation(place) ? <ChargingInfo place={place} /> : null}
       {isCarPark(place) ? <ParkingInfo place={place} /> : null}

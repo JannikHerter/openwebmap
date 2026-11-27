@@ -5,10 +5,12 @@ import "maplibre-gl/dist/maplibre-gl.css";
 import { createContext, type ReactNode, useContext, useEffect, useRef, useState } from "react";
 import { CAMERA_BOUNDS, PHONE_CAMERA_BOUNDS } from "../config.ts";
 import { t } from "../lib/i18n.ts";
+import { isDark, useDark } from "../lib/theme.ts";
 import { isMobile } from "../ui/layout.ts";
 import { trackBuildingParts } from "./buildings3d.ts";
 import { loadContours } from "./contours.ts";
 import { readMapLayers, useMapLayers } from "./layers.ts";
+import { addPill } from "./pill.ts";
 import { pmtilesProtocol } from "./pmtiles.ts";
 import { isLite, litePixelRatio, readMapDetail, useMapDetail } from "./renderer.ts";
 import { retryBusyImagery } from "./retryImagery.ts";
@@ -17,6 +19,7 @@ import {
   BUILDINGS_3D_LAYER,
   buildStyle,
   carryOverOverlays,
+  JUNCTION_COLORS,
   type StyleOptions,
   syncBackdrop,
 } from "./style.ts";
@@ -65,14 +68,10 @@ function initialView(): typeof DEFAULT_VIEW {
   };
 }
 
-function prefersDark(): boolean {
-  return window.matchMedia?.("(prefers-color-scheme: dark)").matches ?? false;
-}
-
 function initialStyleOptions(): StyleOptions {
   const layers = readMapLayers();
   return {
-    dark: prefersDark(),
+    dark: isDark(),
     base: layers.base,
     terrain: layers.terrain,
     terrain3d: layers.terrain && INITIAL_VIEW.pitch > TILT_3D,
@@ -100,21 +99,17 @@ function MapStyle({ map }: { map: MapLibreMap }) {
   const [layers] = useMapLayers();
   const [detail] = useMapDetail();
   const lite = isLite(detail);
-  const [dark, setDark] = useState(prefersDark);
+  const dark = useDark();
   const [tilted, setTilted] = useState(() => map.getPitch() > TILT_3D);
   const [contoursUrl, setContoursUrl] = useState<string>();
   const applied = useRef<string>(JSON.stringify(initialStyleOptions()));
 
   useEffect(() => {
-    const media = window.matchMedia?.("(prefers-color-scheme: dark)");
-    const onScheme = () => setDark(media.matches);
-    media?.addEventListener("change", onScheme);
     // Only after the camera has settled: changing the style (terrain) mid-animation would
     // interrupt the 3D button's easeTo.
     const onPitch = () => setTilted(map.getPitch() > TILT_3D);
     map.on("pitchend", onPitch);
     return () => {
-      media?.removeEventListener("change", onScheme);
       map.off("pitchend", onPitch);
     };
   }, [map]);
@@ -360,6 +355,11 @@ export function MapView({ children }: { children?: ReactNode }) {
     // the basemap style names a few icons its sprite doesn't have: a similar one, or nothing
     instance.setMissingStyleImageResolver((id) => {
       if (instance.hasImage(id)) return;
+      const junction = JUNCTION_COLORS[id];
+      if (junction) {
+        addPill(instance, id, junction);
+        return;
+      }
       const similar = SIMILAR_ICONS[id] ? instance.getImage(SIMILAR_ICONS[id]) : undefined;
       if (similar)
         instance.addImage(id, similar.data, {

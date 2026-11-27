@@ -48,6 +48,12 @@ export interface Datex3Record {
   lines: Position[][];
   /** First point location, if any (WGS84). */
   point?: Position;
+  /** probabilityOfOccurrence, e.g. "certain" or "riskOf". */
+  probability?: string;
+  /** operatorActionStatus of network management records, e.g. "implemented". */
+  actionStatus?: string;
+  /** First externalLocationCode of the location (e.g. a RIS-index bridge code). */
+  locationCode?: string;
 }
 
 const SUBTYPE_FIELDS = [
@@ -61,6 +67,7 @@ const SUBTYPE_FIELDS = [
   "equipmentOrSystemFaultType",
   "nonWeatherRelatedRoadConditionType",
   "poorEnvironmentType",
+  "generalNetworkManagementType",
 ];
 
 function crsOf(srsName: string | undefined, fallback: Crs): Crs {
@@ -190,5 +197,11 @@ export function parseDatex3Record(
   const queue = numberOf(child(record, "queueLength"));
   if (queue !== undefined) out.queueLengthM = queue;
   if (point) out.point = point;
+  const probability = textOf(child(record, "probabilityOfOccurrence"));
+  if (probability) out.probability = probability;
+  const actionStatus = textOf(child(record, "operatorActionStatus"));
+  if (actionStatus) out.actionStatus = actionStatus;
+  const locationCode = textOf(descendants(location, "externalLocationCode")[0]);
+  if (locationCode) out.locationCode = locationCode;
   return out;
 }

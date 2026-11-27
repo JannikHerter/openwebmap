@@ -169,14 +169,14 @@ export function parseWikidata(
     entity.descriptions?.de?.value;
   const result: ReturnType<typeof parseWikidata> = { images };
   if (description) result.description = description;
-  for (const l of [lang, "en", "de", "nl"]) {
+  for (const l of [lang, "en", "de", "nl", "fr"]) {
     const link = entity.sitelinks?.[`${l}wiki`];
     if (link) {
       result.wikipedia = { lang: l, title: link.title };
       break;
     }
   }
-  for (const l of [lang, "en", "de", "nl"]) {
+  for (const l of [lang, "en", "de", "nl", "fr"]) {
     const link = entity.sitelinks?.[`${l}wikivoyage`];
     if (link) {
       result.wikivoyage = { lang: l, title: link.title };

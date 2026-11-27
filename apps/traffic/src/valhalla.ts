@@ -48,6 +48,34 @@ interface TraceAttributesResponse {
   error_code?: number;
 }
 
+/** A directed edge near a point, from Valhalla's `/locate`. */
+export interface LocatedEdge {
+  /** Valhalla GraphId of the directed edge (same representation as `MatchedEdge.id`). */
+  id: number;
+  wayId: number;
+  /** Distance from the point to the edge (m). */
+  distanceM: number;
+  /** Where the point projects onto the edge: 0 = start node, 1 = end node. */
+  percentAlong: number;
+  /** Edge runs in the OSM way's direction. */
+  forward: boolean;
+  /**
+   * OSM `bridge=yes`/`1` only: Valhalla's tag parser ignores other bridge values, so a way
+   * tagged `bridge=movable` (how most movable bridges are mapped) is `false` here.
+   */
+  bridge: boolean;
+  names: string[];
+  roadClass?: string;
+}
+
+interface LocateEdge {
+  edge_id?: { value?: number };
+  distance?: number;
+  percent_along?: number;
+  edge?: { forward?: boolean; bridge?: boolean; classification?: { classification?: string } };
+  edge_info?: { way_id?: number; names?: string[] };
+}
+
 export class ValhallaClient {
   readonly baseUrl: string;
   private readonly userAgent: string;
@@ -128,6 +156,48 @@ export class ValhallaClient {
       });
     }
     return { edges, shape: decodePolyline(json.shape), lengthM };
+  }
+
+  /**
+   * The directed edges (both directions of two-way roads) within `radiusM` of a point that
+   * the costing can use, nearest first. Empty when there is no road nearby.
+   */
+  async locate(
+    [lon, lat]: Position,
+    radiusM: number,
+    costing: MatchOptions["costing"] = "auto",
+  ): Promise<LocatedEdge[]> {
+    const res = await fetch(`${this.baseUrl}/locate`, {
+      method: "POST",
+      headers: { "content-type": "application/json", "user-agent": this.userAgent },
+      // verbose: without it the edges carry no GraphId
+      body: JSON.stringify({ locations: [{ lat, lon, radius: radiusM }], costing, verbose: true }),
+    });
+    const json = (await res.json()) as Array<{ edges?: LocateEdge[] | null }> | { error?: string };
+    if (!res.ok) {
+      // 4xx: nothing to locate here (cacheable); 5xx: retry next poll
+      if (res.status < 500) return [];
+      const error = Array.isArray(json) ? undefined : json.error;
+      throw new Error(`Valhalla locate ${res.status}: ${error ?? "unknown error"}`);
+    }
+    const found = Array.isArray(json) ? (json[0]?.edges ?? []) : [];
+    const edges: LocatedEdge[] = [];
+    for (const e of found) {
+      const id = e.edge_id?.value;
+      if (typeof id !== "number" || typeof e.distance !== "number") continue;
+      const roadClass = e.edge?.classification?.classification;
+      edges.push({
+        id,
+        wayId: e.edge_info?.way_id ?? 0,
+        distanceM: e.distance,
+        percentAlong: e.percent_along ?? 0,
+        forward: e.edge?.forward ?? true,
+        bridge: e.edge?.bridge === true,
+        names: e.edge_info?.names ?? [],
+        ...(roadClass ? { roadClass } : {}),
+      });
+    }
+    return edges.sort((a, b) => a.distanceM - b.distanceM);
   }
 }
 

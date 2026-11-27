@@ -1,0 +1,468 @@
+{
+  "NLLRU002120533900259": [
+    {
+      "id": 8006825698272,
+      "wayId": 22760602,
+      "distanceM": 3.3,
+      "percentAlong": 0.75048,
+      "forward": true,
+      "bridge": true,
+      "names": ["Leimuiderweg", "N207"],
+      "roadClass": "primary"
+    },
+    {
+      "id": 8006892807136,
+      "wayId": 511136966,
+      "distanceM": 13.6,
+      "percentAlong": 0.0,
+      "forward": true,
+      "bridge": false,
+      "names": ["Provincialeweg", "N207"],
+      "roadClass": "primary"
+    },
+    {
+      "id": 8006959916000,
+      "wayId": 7393810,
+      "distanceM": 15.2,
+      "percentAlong": 0.25708,
+      "forward": true,
+      "bridge": true,
+      "names": ["Leimuiderweg", "N207"],
+      "roadClass": "primary"
+    },
+    {
+      "id": 8006154609632,
+      "wayId": 419899490,
+      "distanceM": 20.0,
+      "percentAlong": 1.0,
+      "forward": true,
+      "bridge": false,
+      "names": ["Provincialeweg", "N207"],
+      "roadClass": "primary"
+    }
+  ],
+  "NLTNZ130B20497600005": [
+    {
+      "id": 1307583068153,
+      "wayId": 7614718,
+      "distanceM": 1.9,
+      "percentAlong": 0.32202,
+      "forward": true,
+      "bridge": false,
+      "names": ["Buitenhaven"],
+      "roadClass": "secondary"
+    },
+    {
+      "id": 1313656420345,
+      "wayId": 7614718,
+      "distanceM": 1.9,
+      "percentAlong": 0.67797,
+      "forward": false,
+      "bridge": false,
+      "names": ["Buitenhaven"],
+      "roadClass": "secondary"
+    },
+    {
+      "id": 1307616622585,
+      "wayId": 1219632299,
+      "distanceM": 8.5,
+      "percentAlong": 0.0,
+      "forward": true,
+      "bridge": false,
+      "names": ["Buitenhaven"],
+      "roadClass": "secondary"
+    },
+    {
+      "id": 1307515959289,
+      "wayId": 1219632299,
+      "distanceM": 8.5,
+      "percentAlong": 1.0,
+      "forward": false,
+      "bridge": false,
+      "names": ["Buitenhaven"],
+      "roadClass": "secondary"
+    },
+    {
+      "id": 1313689974777,
+      "wayId": 922010024,
+      "distanceM": 17.3,
+      "percentAlong": 0.0,
+      "forward": true,
+      "bridge": false,
+      "names": ["Buitenhaven"],
+      "roadClass": "secondary"
+    },
+    {
+      "id": 1313589311481,
+      "wayId": 922010024,
+      "distanceM": 17.3,
+      "percentAlong": 1.0,
+      "forward": false,
+      "bridge": false,
+      "names": ["Buitenhaven"],
+      "roadClass": "secondary"
+    },
+    {
+      "id": 1307549513721,
+      "wayId": 1219632299,
+      "distanceM": 21.6,
+      "percentAlong": 0.0,
+      "forward": true,
+      "bridge": false,
+      "names": ["Buitenhaven"],
+      "roadClass": "secondary"
+    },
+    {
+      "id": 1307750840313,
+      "wayId": 1219632299,
+      "distanceM": 21.6,
+      "percentAlong": 1.0,
+      "forward": false,
+      "bridge": false,
+      "names": ["Buitenhaven"],
+      "roadClass": "secondary"
+    }
+  ],
+  "NLGRQ000130331500009": [
+    {
+      "id": 1134911966865,
+      "wayId": 142492375,
+      "distanceM": 0.3,
+      "percentAlong": 0.47137,
+      "forward": true,
+      "bridge": false,
+      "names": ["Osloweg"],
+      "roadClass": "tertiary"
+    },
+    {
+      "id": 12833697850336,
+      "wayId": 6393242,
+      "distanceM": 15.1,
+      "percentAlong": 0.5142,
+      "forward": true,
+      "bridge": false,
+      "names": ["N7", "E 22", "Beneluxweg"],
+      "roadClass": "trunk"
+    },
+    {
+      "id": 12833832068064,
+      "wayId": 6393194,
+      "distanceM": 24.1,
+      "percentAlong": 0.48408,
+      "forward": true,
+      "bridge": false,
+      "names": ["N7", "E 22", "Beneluxweg"],
+      "roadClass": "trunk"
+    },
+    {
+      "id": 1134811303569,
+      "wayId": 881257133,
+      "distanceM": 25.4,
+      "percentAlong": 1.0,
+      "forward": true,
+      "bridge": false,
+      "names": ["Osloweg"],
+      "roadClass": "tertiary"
+    },
+    {
+      "id": 12833899176928,
+      "wayId": 1209358129,
+      "distanceM": 25.9,
+      "percentAlong": 0.0,
+      "forward": true,
+      "bridge": false,
+      "names": ["N7", "E 22", "Beneluxweg"],
+      "roadClass": "trunk"
+    },
+    {
+      "id": 12833630741472,
+      "wayId": 736469449,
+      "distanceM": 26.8,
+      "percentAlong": 1.0,
+      "forward": true,
+      "bridge": true,
+      "names": ["N7", "E 22", "Beneluxweg"],
+      "roadClass": "trunk"
+    },
+    {
+      "id": 1135247511185,
+      "wayId": 842170108,
+      "distanceM": 28.1,
+      "percentAlong": 0.0,
+      "forward": true,
+      "bridge": false,
+      "names": ["Osloweg"],
+      "roadClass": "tertiary"
+    }
+  ],
+  "NLRTM002010545100498": [
+    {
+      "id": 3039058868225,
+      "wayId": 918231943,
+      "distanceM": 2.8,
+      "percentAlong": 0.38478,
+      "forward": true,
+      "bridge": false,
+      "names": ["Mathenesserbrug"],
+      "roadClass": "tertiary"
+    },
+    {
+      "id": 3039394412545,
+      "wayId": 918231944,
+      "distanceM": 6.4,
+      "percentAlong": 1.0,
+      "forward": true,
+      "bridge": true,
+      "names": ["Mathenesserbrug"],
+      "roadClass": "tertiary"
+    },
+    {
+      "id": 3038790432769,
+      "wayId": 918231938,
+      "distanceM": 7.6,
+      "percentAlong": 0.58537,
+      "forward": true,
+      "bridge": false,
+      "names": ["Mathenesserbrug"],
+      "roadClass": "tertiary"
+    },
+    {
+      "id": 3038991759361,
+      "wayId": 64194459,
+      "distanceM": 9.3,
+      "percentAlong": 0.0,
+      "forward": true,
+      "bridge": true,
+      "names": ["Mathenesserbrug"],
+      "roadClass": "tertiary"
+    },
+    {
+      "id": 3039125977089,
+      "wayId": 918231937,
+      "distanceM": 9.6,
+      "percentAlong": 0.0,
+      "forward": true,
+      "bridge": true,
+      "names": ["Mathenesserbrug"],
+      "roadClass": "tertiary"
+    },
+    {
+      "id": 3038924650497,
+      "wayId": 7518081,
+      "distanceM": 11.7,
+      "percentAlong": 1.0,
+      "forward": true,
+      "bridge": true,
+      "names": ["Mathenesserbrug"],
+      "roadClass": "tertiary"
+    },
+    {
+      "id": 3040971470849,
+      "wayId": 918231944,
+      "distanceM": 12.7,
+      "percentAlong": 1.0,
+      "forward": true,
+      "bridge": true,
+      "names": ["Mathenesserbrug"],
+      "roadClass": "tertiary"
+    },
+    {
+      "id": 3039260194817,
+      "wayId": 918231937,
+      "distanceM": 13.8,
+      "percentAlong": 0.0,
+      "forward": true,
+      "bridge": true,
+      "names": ["Mathenesserbrug"],
+      "roadClass": "tertiary"
+    },
+    {
+      "id": 3039528630273,
+      "wayId": 64194459,
+      "distanceM": 14.0,
+      "percentAlong": 0.0,
+      "forward": true,
+      "bridge": true,
+      "names": ["Mathenesserbrug"],
+      "roadClass": "tertiary"
+    },
+    {
+      "id": 3038656215041,
+      "wayId": 7518081,
+      "distanceM": 16.8,
+      "percentAlong": 1.0,
+      "forward": true,
+      "bridge": true,
+      "names": ["Mathenesserbrug"],
+      "roadClass": "tertiary"
+    }
+  ],
+  "NLANP002450516300181": [
+    {
+      "id": 9076037673952,
+      "wayId": 601296765,
+      "distanceM": 0.2,
+      "percentAlong": 0.0,
+      "forward": false,
+      "bridge": false,
+      "names": ["Schagerweg", "N248"],
+      "roadClass": "primary"
+    },
+    {
+      "id": 9076004119520,
+      "wayId": 601296765,
+      "distanceM": 0.2,
+      "percentAlong": 1.0,
+      "forward": true,
+      "bridge": false,
+      "names": ["Schagerweg", "N248"],
+      "roadClass": "primary"
+    },
+    {
+      "id": 9076071228384,
+      "wayId": 727995105,
+      "distanceM": 0.2,
+      "percentAlong": 0.0,
+      "forward": true,
+      "bridge": false,
+      "names": ["Havenweg", "N248"],
+      "roadClass": "primary"
+    },
+    {
+      "id": 9076138337248,
+      "wayId": 727995105,
+      "distanceM": 0.2,
+      "percentAlong": 1.0,
+      "forward": false,
+      "bridge": false,
+      "names": ["Havenweg", "N248"],
+      "roadClass": "primary"
+    },
+    {
+      "id": 9075970565088,
+      "wayId": 6614667,
+      "distanceM": 4.4,
+      "percentAlong": 0.0,
+      "forward": false,
+      "bridge": false,
+      "names": ["Schagerweg", "N248"],
+      "roadClass": "primary"
+    },
+    {
+      "id": 9075635020768,
+      "wayId": 6614667,
+      "distanceM": 4.4,
+      "percentAlong": 1.0,
+      "forward": true,
+      "bridge": false,
+      "names": ["Schagerweg", "N248"],
+      "roadClass": "primary"
+    },
+    {
+      "id": 9076104782816,
+      "wayId": 601296764,
+      "distanceM": 6.8,
+      "percentAlong": 0.0,
+      "forward": true,
+      "bridge": false,
+      "names": ["Havenweg", "N248"],
+      "roadClass": "primary"
+    },
+    {
+      "id": 9076205446112,
+      "wayId": 601296764,
+      "distanceM": 6.8,
+      "percentAlong": 1.0,
+      "forward": false,
+      "bridge": false,
+      "names": ["Havenweg", "N248"],
+      "roadClass": "primary"
+    }
+  ],
+  "NLRTM001110888700281": [
+    {
+      "id": 7234201347040,
+      "wayId": 360144174,
+      "distanceM": 5.1,
+      "percentAlong": 0.51927,
+      "forward": true,
+      "bridge": false,
+      "names": ["A15", "Rijksweg A15"],
+      "roadClass": "motorway"
+    },
+    {
+      "id": 7233664476128,
+      "wayId": 360144177,
+      "distanceM": 6.2,
+      "percentAlong": 0.48143,
+      "forward": true,
+      "bridge": false,
+      "names": ["A15", "Rijksweg A15"],
+      "roadClass": "motorway"
+    }
+  ],
+  "NLAPP000600353100068": [
+    {
+      "id": 70806458458,
+      "wayId": 51426488,
+      "distanceM": 2.4,
+      "percentAlong": 0.51926,
+      "forward": false,
+      "bridge": false,
+      "names": ["Kanaalweg"],
+      "roadClass": "unclassified"
+    },
+    {
+      "id": 71041339482,
+      "wayId": 51426488,
+      "distanceM": 2.4,
+      "percentAlong": 0.48073,
+      "forward": true,
+      "bridge": false,
+      "names": ["Kanaalweg"],
+      "roadClass": "unclassified"
+    },
+    {
+      "id": 828761329297,
+      "wayId": 6353878,
+      "distanceM": 3.3,
+      "percentAlong": 0.50673,
+      "forward": false,
+      "bridge": false,
+      "names": ["Woldweg"],
+      "roadClass": "secondary"
+    },
+    {
+      "id": 828828438161,
+      "wayId": 6353878,
+      "distanceM": 3.3,
+      "percentAlong": 0.49326,
+      "forward": true,
+      "bridge": false,
+      "names": ["Woldweg"],
+      "roadClass": "secondary"
+    }
+  ],
+  "NLUIT002200482400218": [
+    {
+      "id": 1944687210266,
+      "wayId": 7367258,
+      "distanceM": 48.4,
+      "percentAlong": 0.00363,
+      "forward": true,
+      "bridge": false,
+      "names": ["Amstelkade"],
+      "roadClass": "unclassified"
+    },
+    {
+      "id": 1978208087834,
+      "wayId": 7367258,
+      "distanceM": 48.4,
+      "percentAlong": 0.99636,
+      "forward": false,
+      "bridge": false,
+      "names": ["Amstelkade"],
+      "roadClass": "unclassified"
+    }
+  ]
+}

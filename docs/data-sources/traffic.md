@@ -90,6 +90,56 @@ Rules:
   carriageways the reverse snaps to other ways and is ignored.
 - Records on `entrySlipRoad`/`exitSlipRoad` only close ramp edges.
 
+### NDW bridge openings (NL) — `ndw-bridges`
+
+| | |
+|---|---|
+| Endpoint | `https://opendata.ndw.nu/actueel_beeld.xml.gz` (all current NDW situations, ~320 kB gz, ~1200 records) |
+| Format | DATEX II **v3** `SituationPublication` |
+| Content | Used: `GeneralNetworkManagement` records with `generalNetworkManagementType=bridgeSwingInOperation`, one per movable bridge open for shipping right now (15 on 2026-11-27 14:00 UTC) |
+| Locations | `PointLocation`: `pointByCoordinates` (WGS84) plus the bridge's RIS-index code (`externalLocationCode`, e.g. `NLLRU002120533900259`); no road names |
+| Validity | `overallStartTime`, usually no end time: the record disappears when the bridge is down again |
+| Refresh | File regenerated every minute; we poll every 60 s |
+| Licence | NDW open data, free reuse with attribution ([terms](https://docs.ndw.nu/algemeen/data-gebruiksvoorwaarden)) |
+
+Rules:
+- Counts only while in force (`validityStatus`, start/end time), with
+  `probabilityOfOccurrence=certain` and `operatorActionStatus` `implemented` or
+  `beingImplemented` (the bridge is opening). Events: `kind: "closure"`, `measure: "bridgeOpen"`
+  (translated by the app), Dutch fallback title "Brug open – <street>".
+- **Hard** closure (both directions) while the record is younger than 2 h. Openings take
+  5–20 minutes; a record open for hours is more likely a leftover (or a bridge out of order)
+  and only gets the 5 km/h penalty, so it can't make a road unroutable for good. (On
+  2026-11-27 one record, Uithoorn, had been "open" since 00:11 — it is not near a road anyway.)
+- Planned trips don't avoid bridges (`routable` is not set): openings last minutes.
+
+Placing a point on the road network (`bridgeEdges` in `apps/traffic/src/sources/ndw-bridges.ts`):
+Valhalla `/locate` (radius 30 m, `auto`, `verbose` for the GraphIds), cached per point in the
+match cache (`locates` table, cleared with the matches after a graph rebuild), then:
+1. the nearest edge, at most 15 m from the point — nothing that close (rail or cycle bridges):
+   **unmatched**, no guessing;
+2. if that way is one-way, its partner: the nearest other one-way way within 25 m with a name
+   in common whose nearest point lies inside the edge, not at a junction (dual carriageways:
+   N207 at Leimuiden, A15 Botlekbrug, Haagweg in Leiden);
+3. other ways crossing within 4 m more than the nearest (parallel bridges at the same point:
+   Appingedam, Woldweg + Kanaalweg 6 m apart);
+4. of each chosen way, the edges at its nearest point (both directions of a two-way road).
+
+Quirks:
+- **Valhalla's `edge.bridge` is useless here.** Its OSM tag parser only accepts `bridge=yes`/`1`;
+  most movable bridges are mapped as `bridge=movable` (12 of the 14 placed on 2026-11-27) and
+  are `false` in `/locate`. Closing the flagged edges near a point would pick fixed bridges nearby: at the
+  Euvelgunnerbrug in Groningen (Osloweg, 0.3 m) the only flagged edges are the N7 viaduct 27 m
+  away. On 2026-11-27, 14 of the 15 points were placed this way, every one on the way OSM tags
+  as the (movable) bridge.
+- The RIS-index also covers railway bridges; their points are far from car roads and stay
+  unmatched (step 1). A railway bridge right next to a road bridge can't be told apart by
+  position alone — the RIS code could, with a list of road bridges (not built).
+- `/v1/sources` → `matcher.located` / `locateCacheHits` count `/locate` calls and cache hits.
+- Possible follow-up: `https://opendata.ndw.nu/planningsfeed_brugopeningen.xml.gz` (planned
+  openings, `probabilityOfOccurrence=riskOf`, 5–15 minute windows, 71 bridges) — e.g. to warn
+  on a route about an opening expected when the driver gets there.
+
 ### CITA events (LU) — `cita`
 
 | | |
@@ -173,6 +223,7 @@ reconstituted travel times) measure free-flowing traffic on the same edges.
 | Referencing in the feed | Approach | Status |
 |---|---|---|
 | Coordinates (point/line) | Valhalla map matching (`trace_attributes`, `map_snap`) | ✅ used |
+| Bridge points (NDW) | Valhalla `/locate`, the road the point lies on (see `ndw-bridges`) | ✅ used |
 | OpenLR | We use the LRP coordinates as a trace (good enough for NDW). A real decoder (bearing, FRC) would be more precise | ✅ partial |
 | ALERT-C / TMC location codes | Needs the national location table (NL: VILD, open; DE: BASt LCL, licence to check) | ❌ next (VILD) |
 | Measurement-site tables | Matched once per site, cached | ✅ used |

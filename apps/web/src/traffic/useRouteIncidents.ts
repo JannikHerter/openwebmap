@@ -1,5 +1,5 @@
 import type { TrafficEvent } from "@openwebmap/shared";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { Route } from "../directions/valhalla.ts";
 import { bearingDeg, type LngLat, snapToLine } from "../lib/geo.ts";
 import { fetchEventsAlong, fetchPlannedAlong } from "./api.ts";
@@ -56,12 +56,26 @@ function otherBaseline(route: Route): LngLat[] | undefined {
   return same ? undefined : b;
 }
 
-/** Active traffic events along the given route, and the closures it avoids. */
-export function useRouteIncidents(route: Route | undefined): RouteIncidents {
+/**
+ * Active traffic events along the given route, and the closures it avoids. With `refreshMs`
+ * (navigation) they are looked up again that often, keeping the last answer meanwhile.
+ */
+export function useRouteIncidents(route: Route | undefined, refreshMs?: number): RouteIncidents {
   const [result, setResult] = useState<RouteIncidents>(NONE);
+  const [tick, setTick] = useState(0);
+  const shown = useRef<Route | undefined>(undefined);
 
   useEffect(() => {
-    setResult(NONE);
+    if (!refreshMs) return;
+    const timer = setInterval(() => setTick((n) => n + 1), refreshMs);
+    return () => clearInterval(timer);
+  }, [refreshMs]);
+
+  // biome-ignore lint/correctness/useExhaustiveDependencies: `tick` asks again for the same route
+  useEffect(() => {
+    // a refresh keeps what is shown until the answer is there; another route starts empty
+    if (shown.current !== route) setResult(NONE);
+    shown.current = route;
     if (!route) return;
     const controller = new AbortController();
     const at = route.departAt;
@@ -115,7 +129,7 @@ export function useRouteIncidents(route: Route | undefined): RouteIncidents {
           setResult({ ...NONE, plannedFailed: true });
       });
     return () => controller.abort();
-  }, [route]);
+  }, [route, tick]);
 
   return result;
 }

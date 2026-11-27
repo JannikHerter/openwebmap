@@ -1,0 +1,96 @@
+import { decodePolyline6, encodePolyline6, type LngLat } from "../lib/geo.ts";
+import { chunkShape, post } from "./routeDetails.ts";
+import type { Route } from "./valhalla.ts";
+
+/**
+ * How busy each stretch of a car route is now, for colouring the route line: Valhalla's
+ * live speed on each road (from the traffic service, `current_flow`) against its speed without
+ * traffic (`no_flow`). Only roads with live data are coloured; the rest keeps the route colour.
+ */
+
+export type CongestionLevel = "moderate" | "slow" | "jam";
+
+export interface CongestionSpan {
+  level: CongestionLevel;
+  coordinates: LngLat[];
+}
+
+/** Live speed as a share of the usual one → how busy (undefined: flowing normally). */
+export function congestionLevel(
+  currentKph: number,
+  normalKph: number,
+): CongestionLevel | undefined {
+  if (!(normalKph > 0) || !(currentKph >= 0)) return undefined;
+  const ratio = currentKph / normalKph;
+  if (ratio >= 0.75) return undefined;
+  if (ratio >= 0.5) return "moderate";
+  if (ratio >= 0.25) return "slow";
+  return "jam";
+}
+
+interface TraceEdge {
+  begin_shape_index?: number;
+  end_shape_index?: number;
+  speeds_non_faded?: { current_flow?: number; no_flow?: number };
+}
+
+/** Busy stretches from trace_attributes edges and the shape they index into. */
+export function congestionSpans(edges: TraceEdge[], shape: LngLat[]): CongestionSpan[] {
+  const spans: Array<{ level: CongestionLevel; from: number; to: number }> = [];
+  for (const e of edges) {
+    const current = e.speeds_non_faded?.current_flow;
+    const normal = e.speeds_non_faded?.no_flow;
+    const from = e.begin_shape_index;
+    const to = e.end_shape_index;
+    if (current === undefined || normal === undefined || from === undefined || to === undefined)
+      continue;
+    const level = congestionLevel(current, normal);
+    if (!level || to <= from) continue;
+    const last = spans[spans.length - 1];
+    if (last && last.level === level && last.to === from) last.to = to;
+    else spans.push({ level, from, to });
+  }
+  return spans
+    .map((s) => ({ level: s.level, coordinates: shape.slice(s.from, s.to + 1) }))
+    .filter((s) => s.coordinates.length >= 2);
+}
+
+/** The busy stretches of a car route now (empty when nothing is known or it all flows). */
+export async function fetchRouteTraffic(
+  route: Route,
+  signal?: AbortSignal,
+): Promise<CongestionSpan[]> {
+  const parts = await Promise.all(
+    chunkShape(route.shape).map(async ({ points }) => {
+      const data = await post<{ shape?: string; edges?: TraceEdge[] }>(
+        "trace_attributes",
+        {
+          encoded_polyline: encodePolyline6(points),
+          shape_match: "walk_or_snap",
+          costing: route.costing,
+          costing_options: {
+            [route.costing]: { speed_types: ["freeflow", "constrained", "predicted", "current"] },
+          },
+          date_time: { type: 0 },
+          filters: {
+            attributes: [
+              "shape",
+              "edge.speeds_non_faded",
+              "edge.begin_shape_index",
+              "edge.end_shape_index",
+            ],
+            action: "include",
+          },
+        },
+        signal,
+      ).catch((err: unknown) => {
+        if ((err as Error).name === "AbortError") throw err;
+        return undefined;
+      });
+      // the indexes refer to the matched shape (map matching may add or drop points)
+      const shape = data?.shape ? decodePolyline6(data.shape) : points;
+      return data?.edges ? congestionSpans(data.edges, shape) : [];
+    }),
+  );
+  return parts.flat();
+}

@@ -41,6 +41,7 @@ const SOURCE_NAMES: Record<string, string> = {
   "ndw-speed": "NDW (Nationaal Dataportaal Wegverkeer)",
   "ndw-traveltime": "NDW (Nationaal Dataportaal Wegverkeer)",
   "ndw-closures": "NDW (Nationaal Dataportaal Wegverkeer)",
+  "ndw-bridges": "NDW (Nationaal Dataportaal Wegverkeer)",
   cita: "CITA Luxembourg",
   verkeerscentrum: "Vlaams Verkeerscentrum",
   gipod: "Digitaal Vlaanderen (GIPOD)",

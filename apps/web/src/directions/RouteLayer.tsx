@@ -1,41 +1,23 @@
 import type * as maplibregl from "maplibre-gl";
 import type { GeoJSONSource, MapLayerMouseEvent } from "maplibre-gl";
-import { useCallback, useEffect, useRef } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { formatDuration } from "../lib/format.ts";
 import { bboxOf, cumulative, type LngLat, pointAlong } from "../lib/geo.ts";
 import { useMap } from "../map/MapView.tsx";
+import { addPill } from "../map/pill.ts";
 import { LABELS_START_LAYER } from "../map/style.ts";
 import { useAppState, useDispatch } from "../state.tsx";
 import { mapPadding, useSheetHeight } from "../ui/layout.ts";
+import { type CongestionSpan, fetchRouteTraffic } from "./routeTraffic.ts";
+import { isMotorised, type Route } from "./valhalla.ts";
 
 const SOURCE = "owm-routes";
+/** Busy stretches of the selected route, drawn over it in the traffic colours. */
+const TRAFFIC_SOURCE = "owm-route-traffic";
+/** While navigating, how often the route's traffic colours are fetched again. */
+const TRAFFIC_REFRESH_MS = 120_000;
 
 const LABELS = "owm-route-labels";
-
-/** A rounded box that stretches around the label text (`icon-text-fit`). */
-function addPill(map: maplibregl.Map, id: string, color: string) {
-  if (map.hasImage(id)) return;
-  const ratio = 2;
-  const w = 24 * ratio;
-  const h = 20 * ratio;
-  const r = 10 * ratio;
-  const canvas = document.createElement("canvas");
-  canvas.width = w;
-  canvas.height = h;
-  const ctx = canvas.getContext("2d");
-  if (!ctx) return;
-  ctx.fillStyle = color;
-  ctx.beginPath();
-  ctx.roundRect(0, 0, w, h, r);
-  ctx.fill();
-  map.addImage(id, ctx.getImageData(0, 0, w, h), {
-    pixelRatio: ratio,
-    // the straight middle stretches, the rounded ends don't
-    stretchX: [[r, w - r]],
-    stretchY: [[r - 1, r + 1]],
-    content: [r, 2 * ratio, w - r, h - 2 * ratio],
-  });
-}
 
 function ensureLayers(map: maplibregl.Map) {
   addPill(map, "owm-pill-selected", "#1d4ed8");
@@ -65,8 +47,8 @@ function ensureLayers(map: maplibregl.Map) {
       },
     });
   }
-  if (map.getSource(SOURCE)) return;
   const before = map.getLayer(LABELS_START_LAYER) ? LABELS_START_LAYER : undefined;
+  if (map.getSource(SOURCE)) return;
   map.addSource(SOURCE, { type: "geojson", data: { type: "FeatureCollection", features: [] } });
   const meta = { "owm:below-labels": true };
   map.addLayer(
@@ -115,6 +97,56 @@ function ensureLayers(map: maplibregl.Map) {
     },
     before,
   );
+  map.addSource(TRAFFIC_SOURCE, {
+    type: "geojson",
+    data: { type: "FeatureCollection", features: [] },
+  });
+  map.addLayer(
+    {
+      id: "owm-route-traffic",
+      type: "line",
+      source: TRAFFIC_SOURCE,
+      metadata: meta,
+      layout: { "line-cap": "round", "line-join": "round" },
+      paint: {
+        // the colours of the live traffic layer (traffic/TrafficLayer.tsx)
+        "line-color": [
+          "match",
+          ["get", "level"],
+          "moderate",
+          "#eab308",
+          "slow",
+          "#f97316",
+          "#dc2626",
+        ],
+        "line-width": ["interpolate", ["linear"], ["zoom"], 6, 4, 14, 8],
+      },
+    },
+    before,
+  );
+}
+
+/** The busy stretches of a car route leaving now; looked up again every `refreshMs`. */
+function useRouteTraffic(route: Route | undefined, refreshMs?: number): CongestionSpan[] {
+  const [spans, setSpans] = useState<{ route?: Route; spans: CongestionSpan[] }>({ spans: [] });
+  const [tick, setTick] = useState(0);
+  useEffect(() => {
+    if (!refreshMs) return;
+    const timer = setInterval(() => setTick((n) => n + 1), refreshMs);
+    return () => clearInterval(timer);
+  }, [refreshMs]);
+  const live = route && isMotorised(route.costing) && route.departAt === undefined;
+  // biome-ignore lint/correctness/useExhaustiveDependencies: `tick` asks again for the same route
+  useEffect(() => {
+    if (!route || !live) return;
+    const controller = new AbortController();
+    fetchRouteTraffic(route, controller.signal)
+      .then((found) => setSpans({ route, spans: found }))
+      .catch(() => {}); // no colours: the plain route line
+    return () => controller.abort();
+  }, [route, live, tick]);
+  // another route: never the colours of the one before
+  return live && spans.route === route ? spans.spans : [];
 }
 
 /** Draws the routes and fits the map to them when new routes arrive. */
@@ -123,6 +155,11 @@ export function RouteLayer() {
   const { routes, selectedRoute, view, routeStatus, waypoints } = useAppState();
   const dispatch = useDispatch();
   const fittedFor = useRef<string | undefined>(undefined);
+  const visible = view === "directions" || view === "navigating";
+  const congestion = useRouteTraffic(
+    visible ? routes[selectedRoute] : undefined,
+    view === "navigating" ? TRAFFIC_REFRESH_MS : undefined,
+  );
   const fittedBounds = useRef<[number, number, number, number] | undefined>(undefined);
   const viewRef = useRef(view);
   viewRef.current = view;
@@ -188,7 +225,20 @@ export function RouteLayer() {
 
   useEffect(() => {
     if (!map) return;
-    const visible = view === "directions" || view === "navigating";
+    (map.getSource(TRAFFIC_SOURCE) as GeoJSONSource | undefined)?.setData({
+      type: "FeatureCollection",
+      features: visible
+        ? congestion.map((c) => ({
+            type: "Feature" as const,
+            properties: { level: c.level },
+            geometry: { type: "LineString" as const, coordinates: c.coordinates },
+          }))
+        : [],
+    });
+  }, [map, congestion, visible]);
+
+  useEffect(() => {
+    if (!map) return;
     const data = {
       type: "FeatureCollection" as const,
       features: visible
@@ -240,7 +290,7 @@ export function RouteLayer() {
       fittedFor.current = undefined;
       fittedBounds.current = undefined;
     }
-  }, [map, routes, selectedRoute, view, fit]);
+  }, [map, routes, selectedRoute, view, visible, fit]);
 
   // Refit when the sidebar/bottom sheet changes size (e.g. route list appears, sheet collapsed)
   const refitTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);

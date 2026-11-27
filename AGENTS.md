@@ -84,7 +84,7 @@ First-time data setup is described in `docs/development.md`.
 - The web app stores user data (saved places, history) only in `localStorage`. No accounts,
   no tracking, no third-party requests at runtime — external media goes through
   `apps/places` (ADR 0005), never straight from the browser.
-- UI strings go through `t()` in `apps/web/src/lib/i18n.ts` (English, German, Dutch — the
+- UI strings go through `t()` in `apps/web/src/lib/i18n.ts` (English, German, Dutch, French — the
   `Dictionary` type makes a missing translation a type error).
 
 ## Verifying changes

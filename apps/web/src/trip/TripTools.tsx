@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import type { RouteOptions, StreetMode } from "../directions/valhalla.ts";
+import { fetchLiveRoute, type RouteOptions, type StreetMode } from "../directions/valhalla.ts";
 import { parseTrack } from "../lib/exchange.ts";
 import { formatDuration } from "../lib/format.ts";
 import { type LngLat, lineLength } from "../lib/geo.ts";
@@ -9,6 +9,13 @@ import { useMap } from "../map/MapView.tsx";
 import type { Place } from "../search/photon.ts";
 import { activeTrack, isLoop, useAppState, useDispatch } from "../state.tsx";
 import { Icon } from "../ui/Icon.tsx";
+import {
+  type JunctionNetwork,
+  loadJunctions,
+  MAX_JUNCTIONS,
+  parseJunctionNumbers,
+  resolveJunctions,
+} from "./junctions.ts";
 import { findMeetingPlaces, type MeetingPlace } from "./meeting.ts";
 import { roundTripPoints } from "./roundTrip.ts";
 
@@ -237,12 +244,101 @@ function FollowTrack() {
   );
 }
 
+/** Valhalla's service_limits allow 10 locations per bike or walking route. */
+const LOCATIONS_PER_REQUEST = 10;
+
+/**
+ * A bike or walking trip by junction numbers (fietsknooppunten, wandelknooppunten,
+ * Knotenpunkte): routed junction to junction and then followed like a GPX track, so it can
+ * have more junctions than a trip has stops.
+ */
+function JunctionRoute({ mode, options }: { mode: StreetMode; options: RouteOptions }) {
+  const { waypoints } = useAppState();
+  const dispatch = useDispatch();
+  const map = useMap();
+  const [text, setText] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string>();
+  const network: JunctionNetwork = mode === "bicycle" ? "cycling" : "hiking";
+
+  const plan = async () => {
+    setError(undefined);
+    const numbers = parseJunctionNumbers(text);
+    if (numbers.length < 2) return setError(t("junctionsTooFew"));
+    if (numbers.length > MAX_JUNCTIONS) return setError(t("junctionsTooMany"));
+    const center = map?.getCenter();
+    const near = waypoints[0]?.lngLat ?? (center ? ([center.lng, center.lat] as LngLat) : null);
+    if (!near) return;
+    setBusy(true);
+    try {
+      const found = resolveJunctions(await loadJunctions(network), numbers, near);
+      if (!found.ok)
+        return setError(
+          found.after
+            ? t("junctionNotNear", { n: found.missing, after: found.after })
+            : t("junctionNotFound", { n: found.missing }),
+        );
+      // junction to junction, at most 10 per request (each request starts where one ended)
+      const parts: LngLat[][] = [];
+      for (let i = 0; i < found.points.length - 1; i += LOCATIONS_PER_REQUEST - 1)
+        parts.push(found.points.slice(i, i + LOCATIONS_PER_REQUEST));
+      const routes = await Promise.all(parts.map((pts) => fetchLiveRoute(pts, mode, options)));
+      const track = routes.flatMap((r, i) => (i === 0 ? r.shape : r.shape.slice(1)));
+      if (lineLength(track) > MAX_TRACK_M) return setError(t("trackTooLong"));
+      // the track's own ends (on the road): the trip follows the track only between them
+      const first = track[0] as LngLat;
+      const last = track[track.length - 1] as LngLat;
+      dispatch({
+        type: "setTrack",
+        track,
+        waypoints: [
+          pin(first, t("junctionN", { n: numbers[0] ?? "" })),
+          pin(last, t("junctionN", { n: numbers[numbers.length - 1] ?? "" })),
+        ],
+      });
+    } catch {
+      setError(t("junctionsFailed"));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="trip-tool">
+      <h3>{t(network === "cycling" ? "junctionsCycling" : "junctionsHiking")}</h3>
+      <form
+        className="trip-row"
+        onSubmit={(e) => {
+          e.preventDefault();
+          void plan();
+        }}
+      >
+        <input
+          type="text"
+          inputMode="numeric"
+          value={text}
+          aria-label={t("junctionsNumbers")}
+          placeholder={t("junctionsPlaceholder")}
+          onChange={(e) => setText(e.target.value)}
+        />
+        <button type="submit" className="action" disabled={busy}>
+          <Icon name="directions" size={16} />
+          <span>{busy ? t("routing") : t("junctionsPlan")}</span>
+        </button>
+      </form>
+      <p className="hint">{t("junctionsHint")}</p>
+      {error ? <p className="status error">{error}</p> : null}
+    </div>
+  );
+}
+
 /** Round trips, a fair place to meet and following a GPX file, for street modes. */
 export function TripTools({ mode, options }: { mode: StreetMode; options: RouteOptions }) {
   return (
     <details className="trip-tools">
       <summary>{t("tripTools")}</summary>
       <RoundTrip mode={mode} />
+      {mode !== "auto" ? <JunctionRoute mode={mode} options={options} /> : null}
       <MeetingPoint mode={mode} options={options} />
       <FollowTrack />
     </details>

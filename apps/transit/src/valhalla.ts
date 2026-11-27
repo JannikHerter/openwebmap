@@ -7,8 +7,18 @@ import {
   parseExpansion,
 } from "./tree.ts";
 
-/** Valhalla costings we use, with the speeds MOTIS' street router (osr) assumes. */
-export type Costing = "pedestrian" | "bicycle" | "auto";
+/**
+ * Valhalla costings we use, with the speeds MOTIS' street router (osr) assumes. "wheelchair"
+ * is Valhalla's pedestrian costing with `type: "wheelchair"` (no steps, escalators or steep
+ * kerbs).
+ */
+export type Costing = "pedestrian" | "wheelchair" | "bicycle" | "auto";
+
+/** Walking, on foot or in a wheelchair. */
+export const isWalk = (c: Costing): boolean => c === "pedestrian" || c === "wheelchair";
+
+/** The costing name Valhalla knows. */
+const valhallaCosting = (c: Costing): string => (c === "wheelchair" ? "pedestrian" : c);
 
 export interface ValhallaOptions {
   baseUrl: string;
@@ -67,6 +77,8 @@ export class Valhalla {
   costingOptions(costing: Costing): Record<string, unknown> {
     if (costing === "pedestrian")
       return { pedestrian: { walking_speed: this.opts.walkSpeed * 3.6 } };
+    if (costing === "wheelchair")
+      return { pedestrian: { type: "wheelchair", walking_speed: this.opts.walkSpeed * 3.6 } };
     if (costing === "bicycle")
       return {
         bicycle: {
@@ -124,7 +136,7 @@ export class Valhalla {
                 {
                   sources: src.map((p) => ({ lat: p.lat, lon: p.lon })),
                   targets: tgt.map((p) => ({ lat: p.lat, lon: p.lon })),
-                  costing,
+                  costing: valhallaCosting(costing),
                   costing_options: this.costingOptions(costing),
                 },
                 signal,
@@ -168,7 +180,7 @@ export class Valhalla {
           "/expansion",
           {
             locations: [place(origin, surface)],
-            costing,
+            costing: valhallaCosting(costing),
             costing_options: this.costingOptions(costing),
             contours: [{ time: minutes }],
             action: "isochrone",
@@ -176,7 +188,7 @@ export class Valhalla {
             // walking: both directions of two-way edges, each with its own time (closer to
             // MOTIS' own walking times, measured). Riding: one direction per edge (a 15 min
             // bike tree in Berlin has ~60k edges; one-ways stay one-way).
-            skip_opposites: costing !== "pedestrian",
+            skip_opposites: !isWalk(costing),
             expansion_properties: ["duration", "distance", "edge_id", "pred_edge_id"],
           },
           signal,
@@ -218,7 +230,7 @@ export class Valhalla {
           "/route",
           {
             locations: [place(from, sa), place(to, sb)],
-            costing,
+            costing: valhallaCosting(costing),
             costing_options: this.costingOptions(costing),
             directions_type: "none",
           },

@@ -98,6 +98,8 @@ export type Action =
   | { type: "showSettings" }
   | { type: "openDirections"; to?: Place; from?: Place }
   | { type: "setWaypoint"; index: number; place: Place | null }
+  /** The start, unless the user has chosen one meanwhile (a position that came in late). */
+  | { type: "fillStart"; place: Place }
   | { type: "addWaypoint" }
   | { type: "removeWaypoint"; index: number }
   | { type: "swapWaypoints" }
@@ -264,6 +266,10 @@ export function reducer(state: AppState, action: Action): AppState {
         view: state.view === "navigating" ? "navigating" : "directions",
         waypoints,
       };
+    }
+    case "fillStart": {
+      if (state.view !== "directions" || state.waypoints[0]) return state;
+      return reducer(state, { type: "setWaypoint", index: 0, place: action.place });
     }
     case "addWaypoint": {
       if (state.waypoints.length >= 6) return state;

@@ -1,3 +1,4 @@
+import { MAX_LIST_NAME, MAX_NOTE, type SavedPlace } from "../place/saved.ts";
 import type { Place } from "../search/photon.ts";
 import type { LngLat } from "./geo.ts";
 
@@ -9,7 +10,7 @@ import type { LngLat } from "./geo.ts";
 
 const OSM_TYPES = { node: "n", way: "w", relation: "r" } as const;
 
-export function toGeoJSON(places: Place[]): string {
+export function toGeoJSON(places: SavedPlace[]): string {
   return JSON.stringify(
     {
       type: "FeatureCollection",
@@ -21,6 +22,9 @@ export function toGeoJSON(places: Place[]): string {
           ...(p.address ? { address: p.address } : {}),
           ...(p.category ? { category: p.category } : {}),
           ...(p.osm ? { osm: `${OSM_TYPES[p.osm.type]}${p.osm.id}` } : {}),
+          ...(p.note ? { note: p.note } : {}),
+          ...(p.list ? { list: p.list } : {}),
+          ...(p.label ? { label: p.label } : {}),
         },
       })),
     },
@@ -37,11 +41,12 @@ function xmlEscape(text: string): string {
     .replace(/"/g, "&quot;");
 }
 
-export function toGPX(places: Place[]): string {
+export function toGPX(places: SavedPlace[]): string {
   const wpts = places
     .map((p) => {
+      const cmt = p.note ? `\n    <cmt>${xmlEscape(p.note)}</cmt>` : "";
       const desc = p.address ? `\n    <desc>${xmlEscape(p.address)}</desc>` : "";
-      return `  <wpt lat="${p.lngLat[1].toFixed(7)}" lon="${p.lngLat[0].toFixed(7)}">\n    <name>${xmlEscape(p.name)}</name>${desc}\n  </wpt>`;
+      return `  <wpt lat="${p.lngLat[1].toFixed(7)}" lon="${p.lngLat[0].toFixed(7)}">\n    <name>${xmlEscape(p.name)}</name>${cmt}${desc}\n  </wpt>`;
     })
     .join("\n");
   return `<?xml version="1.0" encoding="UTF-8"?>\n<gpx version="1.1" creator="OpenWebMap" xmlns="http://www.topografix.com/GPX/1/1">\n${wpts}\n</gpx>\n`;
@@ -65,9 +70,14 @@ function validLngLat(lon: number, lat: number): boolean {
   );
 }
 
-function makePlace(lon: number, lat: number, name: string | undefined, extra: Partial<Place> = {}) {
+function makePlace(
+  lon: number,
+  lat: number,
+  name: string | undefined,
+  extra: Partial<SavedPlace> = {},
+) {
   const clean = (name ?? "").replace(/\s+/g, " ").trim().slice(0, 200);
-  const place: Place = {
+  const place: SavedPlace = {
     id: extra.osm
       ? `${OSM_TYPES[extra.osm.type]}${extra.osm.id}`
       : `pin:${lon.toFixed(6)},${lat.toFixed(6)}`,
@@ -78,12 +88,12 @@ function makePlace(lon: number, lat: number, name: string | undefined, extra: Pa
   return place;
 }
 
-function fromGeoJSON(data: unknown): Place[] {
+function fromGeoJSON(data: unknown): SavedPlace[] {
   const features =
     (data as { type?: string })?.type === "FeatureCollection"
       ? ((data as { features?: unknown[] }).features ?? [])
       : [data];
-  const out: Place[] = [];
+  const out: SavedPlace[] = [];
   for (const f of features) {
     const feature = f as {
       geometry?: { type?: string; coordinates?: unknown };
@@ -94,8 +104,13 @@ function fromGeoJSON(data: unknown): Place[] {
     const [lon, lat] = feature.geometry.coordinates.map(Number);
     if (lon === undefined || lat === undefined || !validLngLat(lon, lat)) continue;
     const props = feature.properties ?? {};
-    const extra: Partial<Place> = {};
+    const extra: Partial<SavedPlace> = {};
     if (typeof props.address === "string") extra.address = props.address.slice(0, 300);
+    if (typeof props.note === "string" && props.note.trim())
+      extra.note = props.note.trim().slice(0, MAX_NOTE);
+    if (typeof props.list === "string" && props.list.trim())
+      extra.list = props.list.replace(/\s+/g, " ").trim().slice(0, MAX_LIST_NAME);
+    if (props.label === "home" || props.label === "work") extra.label = props.label;
     if (typeof props.category === "string") extra.category = props.category.slice(0, 100);
     const osm = typeof props.osm === "string" ? /^([nwr])(\d+)$/.exec(props.osm) : null;
     if (osm?.[1] && osm[2]) {
@@ -125,8 +140,8 @@ function attr(tag: string, name: string): number {
   return m?.[1] !== undefined ? Number(m[1]) : Number.NaN;
 }
 
-function fromGPX(xml: string): Place[] {
-  const out: Place[] = [];
+function fromGPX(xml: string): SavedPlace[] {
+  const out: SavedPlace[] = [];
   for (const m of xml.matchAll(/<wpt\b([^>]*)>([\s\S]*?)<\/wpt>|<wpt\b([^>]*)\/>/gi)) {
     const head = m[1] ?? m[3] ?? "";
     const lat = attr(head, "lat");
@@ -134,8 +149,12 @@ function fromGPX(xml: string): Place[] {
     if (!validLngLat(lon, lat)) continue;
     const body = m[2] ?? "";
     const desc = tagText(body, "desc");
+    const cmt = tagText(body, "cmt");
     out.push(
-      makePlace(lon, lat, tagText(body, "name"), desc ? { address: desc.slice(0, 300) } : {}),
+      makePlace(lon, lat, tagText(body, "name"), {
+        ...(desc ? { address: desc.slice(0, 300) } : {}),
+        ...(cmt ? { note: cmt.slice(0, MAX_NOTE) } : {}),
+      }),
     );
   }
   return out;
@@ -156,9 +175,9 @@ function fromKML(xml: string): Place[] {
 }
 
 /** Places from a GeoJSON, GPX or KML file (at most 1000). */
-export function parsePlaces(text: string): Place[] {
+export function parsePlaces(text: string): SavedPlace[] {
   const trimmed = text.trimStart();
-  let places: Place[] = [];
+  let places: SavedPlace[] = [];
   if (trimmed.startsWith("{")) {
     try {
       places = fromGeoJSON(JSON.parse(trimmed));
@@ -193,13 +212,23 @@ function pointsOf(text: string, tag: "trkpt" | "rtept"): LngLat[] {
   return points;
 }
 
-/** Adds imported places to the saved ones, skipping duplicates (same id). */
-export function mergePlaces(saved: Place[], imported: Place[]): Place[] {
+/**
+ * Adds imported places to the saved ones, skipping duplicates (same id). Home and work stay
+ * where they are: an imported label only counts if no saved place has it yet.
+ */
+export function mergePlaces(saved: SavedPlace[], imported: SavedPlace[]): SavedPlace[] {
   const ids = new Set(saved.map((p) => p.id));
-  const added = imported.filter((p) => {
-    if (ids.has(p.id)) return false;
+  const labels = new Set(saved.flatMap((p) => (p.label ? [p.label] : [])));
+  const added = imported.flatMap((p) => {
+    if (ids.has(p.id)) return [];
     ids.add(p.id);
-    return true;
+    if (!p.label) return [p];
+    if (labels.has(p.label)) {
+      const { label: _label, ...rest } = p;
+      return [rest];
+    }
+    labels.add(p.label);
+    return [p];
   });
   return [...saved, ...added];
 }

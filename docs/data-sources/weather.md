@@ -1,4 +1,4 @@
-# Weather warnings and air quality
+# Weather warnings, forecasts and air quality
 
 Place cards and routes show official severe-weather warnings ("Severe weather warning: icy
 roads · until Sat 08:00"). The places service polls the feed every 5 minutes and answers
@@ -33,6 +33,28 @@ translated warning type and time only.
   `onset`/`expires`, `status` and parts per severity (yellow `Moderate`, orange `Severe`,
   red `Extreme`), each with a MultiPolygon area. Only `operational_status: Actual`,
   `warning_type: warning` and parts that aren't expired or cancelled are used.
+
+## Forecast (DWD MOSMIX)
+
+- **Product:** MOSMIX_L, DWD's statistical point forecast: hourly values for 10 days for about
+  5,800 stations worldwide, issued four times a day (03, 09, 15, 21 UTC). One file per station,
+  `https://opendata.dwd.de/weather/local_forecasts/mos/MOSMIX_L/single_stations/<id>/kml/MOSMIX_L_LATEST_<id>.kmz`
+  (a ZIP with one KML, ~17 kB; 340 kB unpacked).
+- **Licence:** DWD Open Data, GeoNutzV / CC BY 4.0, attribution "Deutscher Wetterdienst"
+  (shown under the forecast with the station's name and distance).
+- **Stations:** `apps/places/src/weather/mosmix-stations.json`, the ~2,300 stations in and
+  around the region (48.6–55.6° N, 1.8–15.8° E), built from DWD's station catalogue by
+  `node scripts/data/mosmix-stations.ts` (positions there are degrees and minutes). Committed:
+  it changes rarely, and the service needs no second site at runtime. In the Netherlands,
+  Belgium and Luxembourg there are fewer stations (De Bilt, Amsterdam, Brussels,
+  Luxembourg …): a place farther than 40 km from every station gets no forecast.
+- **How we use it:** `GET /api/places/v1/forecast?lon=&lat=` (`apps/places/src/weather/mosmix.ts`)
+  takes the nearest station (the next one if its file is missing), fetches its file when first
+  asked and keeps it for an hour (at most 400 stations in memory), and answers the next 24
+  hours (temperature `TTT`, precipitation `RR1c`, wind `FF`, sky from the significant
+  weather `ww` and cloud cover `N`) and up to 7 days (min/max, rain, the day's most notable
+  weather between 07 and 21 h, Europe/Berlin dates). A value belongs to the hour before its
+  time stamp. Place cards show it under "Weather".
 
 ## Rain radar (DWD)
 

@@ -30,6 +30,7 @@ import { distanceM } from "./sources.ts";
 import { StreetPictures, validRef } from "./street.ts";
 import { StreetTiles } from "./street-tiles.ts";
 import type { WarningStore } from "./weather/dwd.ts";
+import type { ForecastService } from "./weather/mosmix.ts";
 
 const num = (v: string | undefined) => {
   const n = Number(v);
@@ -73,6 +74,8 @@ export function createApp(
     charging?: ChargingStore;
     parking?: ParkingStore;
     warnings?: WarningStore;
+    /** Point forecasts (DWD MOSMIX); without it /v1/forecast answers 404. */
+    forecast?: Pick<ForecastService, "at">;
     notes?: { limiter: NoteLimiter; osmApi: string; fetch?: typeof fetch };
     /** Writing reviews (Mangrove); without it POST /v1/reviews answers 503. */
     reviewWrites?: { limiter: NoteLimiter; fetch?: typeof fetch };
@@ -124,6 +127,7 @@ export function createApp(
     "/v1/street/:collection/:id",
     "/v1/parking",
     "/v1/charging/along",
+    "/v1/forecast",
   ])
     app.use(path, limited(limits.lookups));
   for (const path of [
@@ -138,6 +142,7 @@ export function createApp(
   app.use("/v1/charging/along", compress());
   app.use("/v1/parking", compress());
   app.use("/v1/warnings", compress());
+  app.use("/v1/forecast", compress());
   app.use("/v1/imagery/sources", compress());
   app.use("/v1/street/*", compress());
   const street = new StreetPictures(deps);
@@ -252,6 +257,20 @@ export function createApp(
     if (!deps.warnings) return c.json({ warnings: [] });
     c.header("cache-control", "public, max-age=120");
     return c.json(deps.warnings.at(points));
+  });
+
+  /** Weather forecast of the nearest DWD MOSMIX station: `?lon=&lat=`. */
+  app.get("/v1/forecast", async (c) => {
+    const lon = Number(c.req.query("lon"));
+    const lat = Number(c.req.query("lat"));
+    if (!Number.isFinite(lon) || !Number.isFinite(lat) || Math.abs(lon) > 180 || Math.abs(lat) > 90)
+      return c.json({ error: "lon and lat required" }, 400);
+    if (!deps.forecast) return c.json({ error: "no forecast" }, 404);
+    const forecast = await deps.forecast.at(lon, lat);
+    if (!forecast) return c.json({ error: "no forecast station nearby" }, 404);
+    // DWD issues a new forecast every 6 hours; within an hour nothing changes
+    c.header("cache-control", "public, max-age=900");
+    return c.json(forecast);
   });
 
   /** "Report a problem": creates an anonymous OSM note (ADR 0006). */

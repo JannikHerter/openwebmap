@@ -167,6 +167,32 @@ openly · **N** = native app only.
 | Commute learning, proactive delay alerts | A, G | N | On-device, native; web push goes through Google/Apple servers |
 | AI assistant / trip itineraries | G Ask Maps, W | B | Only self-hosted and grounded in OSM/Photon; GPU cost; low priority |
 
+## Second round (2026-11-27)
+
+A check of the code against this list found gaps the matrix above didn't name. All shipped
+on 2026-11-27:
+
+| Gap | What shipped |
+|---|---|
+| No French, though Wallonia, Brussels and Luxembourg mostly use it | ✅ French dictionary (UI, place types, attributes, category words), `fr-FR` for Valhalla's instructions and the voice; Belgian street names spoken in French |
+| Navigation ignored live traffic | ✅ reports on the route refreshed every 2 min, the next one ahead shown and announced; every 3 min a faster way is looked for and taken (≥ 3 min and ≥ 10 % faster, other roads), with a spoken notice |
+| Route line not coloured by traffic (roadmap "Next") | ✅ from Valhalla's live vs usual speed per road (`trace_attributes`) |
+| No wheelchair option for public transport | ✅ step-free walks to and from the stops (Valhalla wheelchair costing). Transfers, stations and vehicles: no data (all GTFS trips "no information"), the app says so |
+| No cycling/walking node networks | ✅ junction numbers on the cycling and hiking layers, trips by junction numbers (up to 40) |
+| Saved places a flat list | ✅ home and work (one tap to directions), notes, named lists; kept by export/import/transfer |
+| Installed app not connected to the phone | ✅ share target, `geo:` protocol handler, shortcuts |
+| Theme only from the system; only warnings and radar for weather | ✅ light/dark/automatic setting; DWD MOSMIX forecast on place cards |
+| Bridge openings (NL) | ✅ NDW `actueel_beeld` bridge openings close the bridge road in routing while open |
+
+Found on the way: hiking and cycling routes vanished from zoom 15 on (the overlay archive's
+z15 tiles held only indoor data); fixed by building every overlay layer up to z15.
+
+Still open from the list above: offline routing and search, ETA sharing, collaborative
+lists and continuous sync, predicted speeds, DB elevator status, fuel prices, Belgian
+transit, German traffic flow (the last four need registrations, see below), a 360° street
+photo viewer, speed cameras in NL/BE/LU, translated attributes from the iD schema, more
+search categories, historic aerial photos for DE and Flanders.
+
 ## Not feasible with open data
 
 Popular times and live busyness, review and photo volume, reservations and hotel prices,

@@ -127,7 +127,7 @@ export function categoryIcon(category: string | undefined): string {
 }
 
 /**
- * Words people type when they mean a category (English, German, Dutch), so "Apotheke" or
+ * Words people type when they mean a category (English, German, Dutch, French), so "Apotheke" or
  * "laadpaal" offers "Pharmacies nearby" instead of only places with that word in the name.
  * A short curated list instead of the full iD presets: a few KB matter in the bundle.
  */
@@ -144,6 +144,11 @@ const TERMS: Record<CategoryId, string[]> = {
     "lunch",
     "mittagessen",
     "abendessen",
+    "manger",
+    "resto",
+    "friterie",
+    "diner",
+    "dejeuner",
   ],
   cafe: [
     "cafe",
@@ -156,6 +161,9 @@ const TERMS: Record<CategoryId, string[]> = {
     "bakker",
     "eiscafe",
     "ijssalon",
+    "boulangerie",
+    "glacier",
+    "salon de the",
   ],
   supermarket: [
     "supermarkt",
@@ -166,6 +174,11 @@ const TERMS: Record<CategoryId, string[]> = {
     "groceries",
     "boodschappen",
     "einkaufen",
+    "supermarche",
+    "supermarches",
+    "epicerie",
+    "courses",
+    "alimentation",
   ],
   fuel: [
     "tankstelle",
@@ -179,6 +192,12 @@ const TERMS: Record<CategoryId, string[]> = {
     "tankstation",
     "benzinestation",
     "benzine",
+    "station service",
+    "station-service",
+    "stations service",
+    "essence",
+    "carburant",
+    "pompe a essence",
   ],
   charging: [
     "ladestation",
@@ -192,6 +211,10 @@ const TERMS: Record<CategoryId, string[]> = {
     "laadpalen",
     "laadstation",
     "oplaadpunt",
+    "borne de recharge",
+    "bornes de recharge",
+    "recharge",
+    "borne electrique",
   ],
   parking: [
     "parkplatz",
@@ -204,6 +227,9 @@ const TERMS: Record<CategoryId, string[]> = {
     "parkeren",
     "parkeerplaats",
     "parkeergarage",
+    "stationnement",
+    "garer",
+    "parkings",
   ],
   pharmacy: [
     "apotheke",
@@ -214,6 +240,8 @@ const TERMS: Record<CategoryId, string[]> = {
     "apotheken",
     "drogerie",
     "drogist",
+    "pharmacie",
+    "droguerie",
   ],
   hotel: [
     "hotel",
@@ -225,6 +253,10 @@ const TERMS: Record<CategoryId, string[]> = {
     "accommodation",
     "overnachten",
     "overnachting",
+    "hebergement",
+    "auberge",
+    "chambre d'hote",
+    "logement",
   ],
   atm: [
     "atm",
@@ -237,12 +269,39 @@ const TERMS: Record<CategoryId, string[]> = {
     "pinautomaat",
     "pinautomaten",
     "geldautomaat",
+    "distributeur",
+    "distributeurs",
+    "bancontact",
+    "distributeur de billets",
   ],
-  toilets: ["toilet", "toilets", "wc", "toilette", "toiletten", "restroom", "openbaar toilet"],
-  post: ["post office", "post", "postamt", "postfiliale", "postkantoor", "postnl", "dhl"],
+  toilets: [
+    "toilet",
+    "toilets",
+    "wc",
+    "toilette",
+    "toiletten",
+    "restroom",
+    "openbaar toilet",
+    "toilettes",
+    "sanitaires",
+  ],
+  post: [
+    "post office",
+    "post",
+    "postamt",
+    "postfiliale",
+    "postkantoor",
+    "postnl",
+    "dhl",
+    "bureau de poste",
+    "la poste",
+    "bpost",
+    "point poste",
+  ],
 };
 
-const NEARBY_SUFFIX = /\s+(in der nahe|in meiner nahe|nearby|near me|in de buurt|hier)$/;
+const NEARBY_SUFFIX =
+  /\s+(in der nahe|in meiner nahe|nearby|near me|in de buurt|hier|a proximite|pres de moi|autour de moi|ici)$/;
 
 function normalizeTerm(text: string): string {
   return text

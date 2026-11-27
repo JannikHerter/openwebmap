@@ -13,6 +13,7 @@ const MEASURES: Record<string, MessageKey> = {
   Accident: "measureAccident",
   AbnormalTraffic: "measureJam",
   RoadOrCarriagewayOrLaneManagement: "measureRestriction",
+  bridgeOpen: "measureBridgeOpen",
 };
 
 const CAUSES: Record<string, MessageKey> = {
