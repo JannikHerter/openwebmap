@@ -1,0 +1,150 @@
+# Android app (`apps/android`)
+
+A native client of the same gateway as the web app: map, search, place cards, directions by
+car, bike and on foot, live traffic, turn-by-turn navigation with voice, saved places, and
+Android Auto. Kotlin, Jetpack Compose, MapLibre Native; no Google Play Services
+([ADR 0013](decisions/0013-native-android-app.md)).
+
+Minimum Android 8.0 (API 26), built against Android 17 (API 37).
+
+## How it is put together
+
+```
+app/src/main/java/org/openwebmap/app
+  core/        plain Kotlin, no Android classes: ports of the web app's modules
+    geo/         distances, snapping to a line, polylines, the region
+    api/         Http (the one I/O seam), Geocoder, Router (Valhalla), TrafficApi
+    nav/         NavigationSession (progress, voice prompts, rerouting, live traffic)
+    text/        formatting, incoming links (geo:, google.navigation:, shared text)
+    model/       Place, Route, TrafficEvent, saved places
+  data/        Settings (SharedPreferences), PlaceStore (JSON file), OkHttp client, strings
+  location/    LocationProvider: the platform's LocationManager
+  nav/         NavigationController, the foreground service, text-to-speech
+  map/         MapController: our layers on a MapLibre map (phone and car)
+  ui/          Compose screens, AppViewModel, the layout rules for phones/tablets/foldables
+  car/         Android Auto: session, screens, the map on the car's surface
+OwmApp.kt      AppContainer: everything that lives as long as the process
+```
+
+- **`core/` follows the web app file by file.** Each file's header names the TypeScript
+  module it ports. A change to search ranking, to when an instruction is spoken, to
+  rerouting or to the live-traffic checks belongs in both; the unit tests are ports of the
+  web tests and tell a port that drifted.
+- **One navigation session** for the phone and the car (`AppContainer.navigation`). The
+  foreground service (`nav/NavigationService`, type `location`) keeps it alive while the app is
+  not on the screen and shows the next turn in its notification.
+- **Map style and icons are exported from the web app** and checked in:
+  - `pnpm --filter @openwebmap/web export-native-style` → `app/src/main/assets/style/*.json`
+    (run after changing `apps/web/src/map/style.ts` or updating `@protomaps/basemaps`; a test
+    in `pnpm test` fails while they are stale). The app replaces `https://owm.invalid` with its
+    server and `name:xx` with the label language.
+  - `pnpm --filter @openwebmap/web export-native-icons` → `app/src/main/res/drawable/ic_*.xml`
+    (the list of icons is in the script).
+- **Texts** are Android string resources in English, German, Dutch and French
+  (`res/values*/strings.xml`), started from the web app's dictionary. Placeholders are all
+  `%1$s` style; numbers go in as text.
+- **Layout** (`ui/Layout.kt`, unit-tested): a sheet at the bottom on phones; a side panel
+  from 600 dp width; on a foldable held like a book the panel on the left page and the map on
+  the right; half-opened like a laptop the map above the fold and the panel below.
+
+## Server
+
+The app talks to one OpenWebMap server (the gateway), set under Settings → Server. https, or
+http for this device and private addresses (a home server). Debug builds start with
+`http://localhost:8080`, which reaches the stack on the development machine through
+
+```bash
+adb -s <serial> reverse tcp:8080 tcp:8080
+```
+
+on emulators and phones alike. A release build has no server until the user enters one, or
+is built with one: `./gradlew :app:assembleRelease -Powm.serverUrl=https://maps.example.org`.
+Signing for releases is not set up yet.
+
+## Building and running
+
+Needs the Android SDK (platform 37, build tools) and a JDK; `apps/android/local.properties`
+with `sdk.dir=…` (Android Studio writes it).
+
+```bash
+cd apps/android
+./gradlew :app:assembleDebug          # app/build/outputs/apk/debug/app-debug.apk
+./gradlew :app:testDebugUnitTest      # JVM tests: core, layout, Android Auto screens
+./gradlew :app:lintDebug              # warnings are errors
+adb -s <serial> install -r app/build/outputs/apk/debug/app-debug.apk
+```
+
+Settings → "Simulated drive" makes navigation drive the route by itself (4× the route's
+speed), to try it at a desk.
+
+## Tests
+
+| What | Where | Needs |
+|---|---|---|
+| Core logic, clients against recorded answers, navigation scenarios on virtual time | `app/src/test/…/core` | JVM |
+| Layout rules, server address | `app/src/test/…/ui`, `…/data` | JVM |
+| Android Auto screens (every template in every state), trip reporting, intents | `app/src/test/…/car` | JVM (Robolectric) |
+| Main journeys: search, save, directions, simulated drive to arrival, links from other apps, back, rotation, panel placement | `app/src/androidTest/…/AppFlowTest` | a device or emulator |
+| The car screen's map drawn into a surface, as Android Auto hands one over | `app/src/androidTest/…/CarMapSurfaceTest` | a device or emulator |
+
+Fixtures are real answers of a local stack, trimmed (`app/src/test/resources/fixtures` with
+a README, `app/src/androidTest/assets/fixtures`).
+
+The device tests answer the server from recorded files, so they need no stack:
+
+```bash
+apps/android/scripts/connected-test.sh <serial>        # one device, always named
+apps/android/scripts/connected-test.sh <serial> live   # against the local stack instead
+```
+
+Never run `./gradlew connectedDebugAndroidTest` without `ANDROID_SERIAL`: it runs on every
+connected device, a personal phone included. On a foldable emulator, run the suite once per
+posture (`adb emu posture 1|2|3`: closed, half-opened, opened).
+
+Emulators without GPS (the Pixel Tablet profile has `hw.gps=no`) never get a position: the app
+then asks for a start. That is the behaviour of a Wi-Fi tablet, not a bug.
+
+## Android Auto
+
+Category navigation, Car App Library 1.7, minimum car API level 2 (map buttons on the route
+preview need level 4, alerts level 5; both are guarded). Screens: map, search, destinations
+(home, work, saved, recent, nearby categories), route preview with up to three routes,
+navigation. Spoken directions come from the shared session.
+
+To try it without a car, use the Desktop Head Unit (DHU) with a real phone (the emulator
+images only carry a stub of Android Auto):
+
+1. Phone: Settings → Android Auto → tap "Version" until it offers developer settings.
+   In the ⋮ menu: Developer settings → "Unknown sources" on; then "Start head unit server".
+2. `sdkmanager --channel=3 "extras;google;auto"`, `adb forward tcp:5277 tcp:5277`, then
+   `$ANDROID_HOME/extras/google/auto/desktop-head-unit`.
+
+Two obstacles met on 2026-11-27:
+
+- The DHU builds the SDK manager offers (2.0 and 2.1, both from 2022) carry a certificate
+  that has expired: the phone refuses with "car cert expired". Running the DHU with an
+  earlier clock (a date in 2025, e.g. with libfaketime) gets past it.
+- Android Auto on the phone must be up to date; an outdated one stops at "Update required".
+
+Until the app has passed Google's review for navigation apps, cars only show it with
+"Unknown sources" on.
+
+## Privacy and permissions
+
+- Location: while the app is in use; during navigation through the foreground service. Never
+  in the background otherwise.
+- Notifications (Android 13+): asked when navigation starts, for the notification with the
+  next turn. Navigation works without.
+- No account, no analytics, no crash reporting. Saved places and recent destinations are a
+  JSON file in the app's private storage, excluded from cloud backups and included in
+  device-to-device transfer. Requests go only to the configured server; map tiles too.
+- Voices that need the network are not used for spoken directions (they would send street
+  names to their maker). Without an on-device voice for the language there is no speech.
+
+## Not in the app yet
+
+Public transport, intermediate stops (the session and the router handle them, the UI doesn't
+offer them), offline areas, photos/reviews/weather on place cards, the layers beyond traffic
+and satellite, live location sharing, lane guidance, landmarks in instructions, vehicle
+profiles. Car routes come without alternatives on the current stack: Valhalla answers one
+route when a departure time is sent (`date_time`), which both apps do for live traffic.

@@ -30,6 +30,8 @@
   step-free walks for public transport; cycling/walking junction numbers on the map and trips
   by junction numbers; DWD weather forecast on place cards; home/work, notes and lists for
   saved places; share target, `geo:` links and shortcuts for the installed app (2026-11-27)
+- Native Android app with Android Auto: map, search, directions, live traffic, turn-by-turn
+  navigation with voice, saved places ([android.md](android.md), ADR 0013) (2026-11-27)
 
 Feature gap analysis and the next batches: [research/2026-11-feature-gap.md](research/2026-11-feature-gap.md)
 
@@ -52,7 +54,9 @@ Feature gap analysis and the next batches: [research/2026-11-feature-gap.md](res
 - Opt-in anonymous probe data from navigating users (k-anonymous edge speeds) — the only way
   to get city-wide live traffic
 - Incident reports by users (with moderation / confirmation by others)
-- Mobile apps (MapLibre Native + Ferrostar)
+- Android app: public transport, stops, offline areas, place photos and reviews, the other
+  map layers; a release (signing, F-Droid, Google's review for Android Auto)
+- iOS app with CarPlay
 - More regions; distributing live speeds to multiple Valhalla replicas
 - Speed cameras where legal (not in Germany, §23 StVO)
 - Civil protection alerts (NINA, DE) and Dutch air quality (Luchtmeetnet) once their

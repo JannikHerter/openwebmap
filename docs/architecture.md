@@ -100,6 +100,16 @@ option was too heavy: the web app, the traffic pipeline, the places proxy, searc
   extruded buildings and high-DPI. `pnpm --filter @openwebmap/web perf` measures frame
   times in a real Firefox-engine browser.
 
+### Android app (`apps/android`)
+
+A second client of the same gateway, for what a browser can't do: navigation that goes on
+with the screen off, and Android Auto. Kotlin, Compose, MapLibre Native, no Google Play
+Services. Its `core/` package is a port of the web app's search, routing, traffic and
+navigation modules (same requests, same rules, the web tests ported with them); the map style
+and the icons are exported from the web app's sources. One navigation session serves the
+phone UI and the car screen. See [android.md](android.md) and
+[ADR 0013](decisions/0013-native-android-app.md).
+
 ### Traffic service (`apps/traffic`)
 
 A small Node process, designed to run as a **single instance per routing graph**.

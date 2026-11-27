@@ -29,6 +29,9 @@ apps/geocoder            Search (/api/search): our geocoder in Rust on tantivy w
 apps/transit             Public transport plans (/api/transit/v6/plan, Node + Hono): walks and
                          shared bikes/scooters/cars (GBFS) to and from the stops via Valhalla,
                          handed to MOTIS as offsets; MOTIS has no street graph (ADR 0012).
+apps/android             Android app with Android Auto (Kotlin, Compose, MapLibre Native; ADR 0013):
+                         a second client of the gateway. `core/` ports the web app's search,
+                         routing, traffic and navigation logic; docs/android.md.
 packages/shared          Types shared by the apps (traffic + places API contracts).
 packages/valhalla-traffic  Reader/writer for Valhalla's live traffic archive + GraphId utils.
 infra/                   docker-compose (Valhalla, geocoder, MOTIS, transit, Caddy gateway, traffic,
@@ -61,6 +64,9 @@ pnpm --filter @openwebmap/web perf [firefox|zen]   # map frame times in a real F
 scripts/data/update-region.sh   # refresh/extend map data: tiles + search + routing in parallel
 scripts/data/import-geocoder.sh # (re)build only the search index (data/geocoder/index)
 pnpm --filter @openwebmap/geocoder test:rust   # the geocoder's Rust unit tests (in Docker)
+pnpm --filter @openwebmap/web export-native-style   # the Android app's map styles, after a style change
+(cd apps/android && ./gradlew :app:lintDebug :app:testDebugUnitTest :app:assembleDebug)   # Android app
+apps/android/scripts/connected-test.sh <serial>     # its UI tests on one device or emulator
 node apps/geocoder/eval/run.ts --queries data/geocoder-eval/queries.jsonl \
   --engine new=http://localhost:2322 [--engine photon=http://localhost:2323]   # search quality
 ```
@@ -75,6 +81,10 @@ First-time data setup is described in `docs/development.md`.
 - The one exception is `apps/geocoder` (Rust, ADR 0011). It builds in Docker
   (`rust:1-slim-bookworm`, `infra/geocoder/Dockerfile`), no local toolchain needed. After a
   ranking change, rerun its eval against Photon: every category must stay at least as good.
+- The other exception is `apps/android` (Kotlin, ADR 0013). Its `core/` package follows the web
+  app's modules file by file (each file names its original): change search ranking,
+  navigation rules or the traffic checks in both, and port the test with it. Its lint treats
+  warnings as errors. Strings live in `res/values*/strings.xml` in all four languages.
 - Formatting/linting is Biome. Don't add ESLint/Prettier.
 - Keep dependencies few. Every new dependency needs a reason (bundle size matters for the web
   app; the traffic service should stay small).
@@ -101,6 +111,10 @@ First-time data setup is described in `docs/development.md`.
   traffic write stats).
 - Live traffic in routing: compare `/route` with and without `speed_types: [... "current"]`
   on a road with an active closure (see `docs/data-sources/traffic.md#verifying`).
+- Android app: the three Gradle tasks above, then the UI tests on a phone-sized and a wide
+  device (`connected-test.sh`, always with a serial: without one Gradle runs on every
+  connected device, a personal phone included). Try navigation with Settings → "Simulated
+  drive". Android Auto: `docs/android.md#android-auto`.
 - Web app: `pnpm dev:web` and open http://localhost:5173. Add `?simulate=1` to the URL to
   simulate driving along a route in navigation mode.
 

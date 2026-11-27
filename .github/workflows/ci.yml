@@ -44,6 +44,20 @@ jobs:
       - run: cargo test --release --locked
         working-directory: apps/geocoder
 
+  # The Android app: lint (warnings are errors), JVM tests (core logic, Android Auto screens),
+  # and a debug build. The UI tests need a device and run locally (docs/android.md).
+  android:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+      - uses: gradle/actions/setup-gradle@v4
+      - run: ./gradlew :app:lintDebug :app:testDebugUnitTest :app:assembleDebug
+        working-directory: apps/android
+
   # The images of our services and of the gateway with the web app in it. Every run builds
   # them (a workspace package missing from a Dockerfile shows up here, not on the serve host)
   # and checks the gateway image. A commit on main that passed the jobs above is pushed as

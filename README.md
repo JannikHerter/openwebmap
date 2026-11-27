@@ -126,6 +126,7 @@ Full guide: [docs/development.md](docs/development.md). Hosting it publicly:
 - [docs/architecture.md](docs/architecture.md) — components and data flow
 - [docs/data-sources/traffic.md](docs/data-sources/traffic.md) — traffic feeds and how they are mapped to OSM
 - [docs/hosting.md](docs/hosting.md) — cheap and scalable deployment
+- [docs/android.md](docs/android.md) — the Android app with Android Auto
 - [docs/decisions/](docs/decisions/) — architecture decision records
 - [docs/roadmap.md](docs/roadmap.md) — what's next
 
