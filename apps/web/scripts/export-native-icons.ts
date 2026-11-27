@@ -22,7 +22,6 @@ const ICONS: Record<string, string> = {
   minus: "minus",
   locate: "locate-fixed",
   layers: "layers",
-  map: "map",
   satellite: "satellite",
   star: "star",
   home: "house",
@@ -51,7 +50,6 @@ const ICONS: Record<string, string> = {
   trash: "trash-2",
   volume: "volume-2",
   volume_off: "volume-x",
-  chevron_right: "chevron-right",
   traffic: "custom:traffic",
   // maneuvers (directions/maneuvers.ts)
   arrow_straight: "arrow-up",

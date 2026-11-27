@@ -2,6 +2,7 @@ package org.openwebmap.app.ui
 
 import android.content.Intent
 import android.net.Uri
+import androidx.core.net.toUri
 import androidx.annotation.DrawableRes
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -340,7 +341,7 @@ private fun PlacePanel(vm: AppViewModel, place: Place, saved: Places, prefs: Pre
         }
         website?.let { url ->
             DetailRow(R.drawable.ic_globe, stringResource(R.string.website), url.removePrefix("https://").removePrefix("http://").trimEnd('/')) {
-                runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
+                runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, url.toUri())) }
             }
         }
         Gap(12.dp)

@@ -28,7 +28,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.onSizeChanged
-import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
@@ -72,7 +72,7 @@ fun OwmScreen(vm: AppViewModel, fold: Fold?, requestLocation: () -> Unit) {
     val dark = isDark(prefs.theme)
     val density = LocalDensity.current
     val snackbar = remember { SnackbarHostState() }
-    val context = LocalContext.current
+    val resources = LocalResources.current
 
     BackHandler(enabled = nav == null && ui.stack.size > 1) { vm.back() }
 
@@ -80,7 +80,7 @@ fun OwmScreen(vm: AppViewModel, fold: Fold?, requestLocation: () -> Unit) {
     LaunchedEffect(Unit) {
         vm.notices.collect { notice ->
             snackbar.showSnackbar(
-                context.getString(
+                resources.getString(
                     when (notice) {
                         Notice.NO_LOCATION -> R.string.locationUnavailable
                         Notice.LOCATION_OFF -> R.string.locationOff

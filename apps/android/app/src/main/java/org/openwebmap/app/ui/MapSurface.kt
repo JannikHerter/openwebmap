@@ -7,6 +7,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -14,6 +15,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import org.maplibre.android.MapLibre
 import org.maplibre.android.maps.MapLibreMap
 import org.maplibre.android.maps.MapView
+import org.openwebmap.app.R
 import org.openwebmap.app.core.geo.LngLat
 import org.openwebmap.app.map.MapController
 import org.openwebmap.app.map.MapTap
@@ -36,12 +38,13 @@ fun MapSurface(events: MapEvents, modifier: Modifier = Modifier) {
     val context = LocalContext.current
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val current = rememberUpdatedState(events)
+    val label = stringResource(R.string.map)
     val mapView = remember {
         MapLibre.getInstance(context)
         MapView(context).apply {
             onCreate(null)
             // lets UI tests and screen readers find the map
-            contentDescription = context.getString(org.openwebmap.app.R.string.map)
+            contentDescription = label
             getMapAsync { map ->
                 val controller = MapController(context, map)
                 map.addOnMapClickListener { latLng ->

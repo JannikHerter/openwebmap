@@ -4,6 +4,8 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
+import androidx.core.graphics.createBitmap
+import androidx.core.graphics.toColorInt
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.PointF
@@ -310,7 +312,7 @@ class MapController(private val context: Context, val map: MapLibreMap) {
     /** The navigation arrow: a blue chevron with a white edge, pointing north (rotated by the layer). */
     private fun arrowBitmap(): Bitmap {
         val size = (44 * context.resources.displayMetrics.density).toInt()
-        val bitmap = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+        val bitmap = createBitmap(size, size)
         val canvas = Canvas(bitmap)
         val s = size.toFloat()
         val path = Path().apply {
@@ -322,7 +324,7 @@ class MapController(private val context: Context, val map: MapLibreMap) {
         }
         val paint = Paint(Paint.ANTI_ALIAS_FLAG)
         paint.style = Paint.Style.FILL
-        paint.color = Color.parseColor("#2563eb")
+        paint.color = "#2563eb".toColorInt()
         canvas.drawPath(path, paint)
         paint.style = Paint.Style.STROKE
         paint.strokeWidth = s * 0.07f

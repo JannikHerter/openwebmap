@@ -23,7 +23,9 @@ private val MEASURES = mapOf(
 )
 
 /**
- * The shared code's words from the string resources. Reads the resources on every call, so a
+ * The shared code's words from the string resources. Numbers go in as text: the translations
+ * take every placeholder as `%s` (they come from the web app's `{n}`).
+ * Reads the resources on every call, so a
  * language change (per-app language, system language) applies without rebuilding anything.
  */
 class AndroidStrings(private val context: Context) : AppStrings {
@@ -47,17 +49,17 @@ class AndroidStrings(private val context: Context) : AppStrings {
     override val closedAheadSpoken: String get() = context.getString(R.string.closedAheadSpoken)
     override val measureRamp: String get() = context.getString(R.string.measureRamp)
 
-    override fun arriveAtStop(n: Int): String = context.getString(R.string.arriveAtStop, n)
+    override fun arriveAtStop(n: Int): String = context.getString(R.string.arriveAtStop, n.toString())
 
     override fun inDistance(metres: Int, text: String): String =
-        context.getString(R.string.inDistance, context.getString(R.string.spokenMetres, metres), text)
+        context.getString(R.string.inDistance, context.getString(R.string.spokenMetres, metres.toString()), text)
 
     override fun stopReached(name: String): String = context.getString(R.string.stopReached, name)
 
     override fun trafficAhead(what: String, distance: String): String =
         context.getString(R.string.trafficAhead, distance, what)
 
-    override fun fasterRouteSpoken(minutes: Int): String = context.getString(R.string.fasterRouteSpoken, minutes)
+    override fun fasterRouteSpoken(minutes: Int): String = context.getString(R.string.fasterRouteSpoken, minutes.toString())
 
     override fun measure(code: String): String? = MEASURES[code]?.let(context::getString)
 }

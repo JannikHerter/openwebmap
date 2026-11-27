@@ -209,7 +209,7 @@ fun MapButtons(
     var layersOpen by remember { mutableStateOf(false) }
     Column(modifier, verticalArrangement = Arrangement.spacedBy(8.dp), horizontalAlignment = Alignment.End) {
         if (kotlin.math.abs(bearing) > 1 && kotlin.math.abs(bearing - 360) > 1) {
-            MapButton(R.drawable.ic_north, stringResource(R.string.resetNorth), onNorth, iconModifier = Modifier.rotate(-bearing.toFloat()))
+            MapButton(R.drawable.ic_north, stringResource(R.string.resetNorth), onNorth, rotation = -bearing.toFloat())
         }
         if (showZoom) {
             MapButton(R.drawable.ic_plus, stringResource(R.string.zoomIn), { onZoom(1.0) })
@@ -244,13 +244,13 @@ fun MapButtons(
 }
 
 @Composable
-private fun MapButton(@DrawableRes icon: Int, label: String, onClick: () -> Unit, iconModifier: Modifier = Modifier) {
+private fun MapButton(@DrawableRes icon: Int, label: String, onClick: () -> Unit, rotation: Float = 0f) {
     SmallFloatingActionButton(
         onClick = onClick,
         modifier = Modifier.size(48.dp),
         containerColor = MaterialTheme.colorScheme.surface,
         contentColor = MaterialTheme.colorScheme.onSurface,
-    ) { OwmIcon(icon, label, iconModifier) }
+    ) { OwmIcon(icon, label, Modifier.rotate(rotation)) }
 }
 
 @Composable

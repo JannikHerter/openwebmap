@@ -61,6 +61,13 @@ android {
         includeInBundle = false
     }
 
+    lint {
+        // android.util.Log is fine here (Timber only comes along with MapLibre); new versions
+        // are a matter for dependency updates, not for every build
+        disable += setOf("LogNotTimber", "AndroidGradlePluginVersion", "NewerVersionAvailable", "GradleDependency")
+        warningsAsErrors = true
+    }
+
     testOptions {
         unitTests {
             isReturnDefaultValues = true

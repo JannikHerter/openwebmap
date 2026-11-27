@@ -2,6 +2,7 @@ package org.openwebmap.app.data
 
 import android.content.Context
 import android.content.SharedPreferences
+import androidx.core.content.edit
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -90,16 +91,16 @@ class Settings(context: Context) {
     fun update(change: (Prefs) -> Prefs) {
         _prefs.update(change)
         val p = _prefs.value
-        store.edit()
-            .putString("serverUrl", p.serverUrl)
-            .putString("theme", p.theme.name)
-            .putString("baseLayer", p.baseLayer.name)
-            .putBoolean("showTraffic", p.showTraffic)
-            .putBoolean("voiceMuted", p.voiceMuted)
-            .putString("mode", p.mode.name)
-            .putString("routeOptions", Json.encodeToString(p.routeOptions))
-            .putBoolean("simulate", p.simulate)
-            .putString("camera", p.camera?.let { "${it.first},${it.second},${it.third}" })
-            .apply()
+        store.edit {
+            putString("serverUrl", p.serverUrl)
+            putString("theme", p.theme.name)
+            putString("baseLayer", p.baseLayer.name)
+            putBoolean("showTraffic", p.showTraffic)
+            putBoolean("voiceMuted", p.voiceMuted)
+            putString("mode", p.mode.name)
+            putString("routeOptions", Json.encodeToString(p.routeOptions))
+            putBoolean("simulate", p.simulate)
+            putString("camera", p.camera?.let { "${it.first},${it.second},${it.third}" })
+        }
     }
 }
