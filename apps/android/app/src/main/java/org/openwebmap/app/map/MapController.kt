@@ -57,6 +57,7 @@ import org.openwebmap.app.core.api.FlowLevel
 import org.openwebmap.app.core.api.FlowSegment
 import org.openwebmap.app.core.geo.BBox
 import org.openwebmap.app.core.geo.LngLat
+import org.openwebmap.app.core.geo.REGION_BOUNDS
 import org.openwebmap.app.core.model.CongestionLevel
 import org.openwebmap.app.core.model.CongestionSpan
 import org.openwebmap.app.core.model.EventGeometry
@@ -67,12 +68,6 @@ import org.openwebmap.app.core.model.TrafficEventKind
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.pow
-
-/** Region the deployment has data for (apps/web/src/config.ts, scripts/data/regions.sh). */
-val REGION_BOUNDS = BBox(2.5, 47.2, 15.1, 55.1)
-
-/** The four countries themselves: the first view of a new user. */
-val COUNTRIES_BOUNDS = BBox(2.54, 49.45, 15.04, 55.06)
 
 /** Placeholders of the exported styles (apps/web/scripts/export-native-style.ts). */
 private const val STYLE_ORIGIN = "https://owm.invalid"
@@ -477,25 +472,49 @@ class MapController(private val context: Context, val map: MapLibreMap) {
             BBox(it.longitudeWest, it.latitudeSouth, it.longitudeEast, it.latitudeNorth)
         }
 
-    /** Room the panels take from the map, in pixels: the camera keeps its target clear of them. */
+    /** Room the panels take from the map, in pixels (left, top, right, bottom). */
+    private var padding = doubleArrayOf(0.0, 0.0, 0.0, 0.0)
+
+    /**
+     * The last place the app sent the camera to, until the user moves the map: sent there
+     * again when the panels change size, so a route fitted before the sheet opened is not
+     * left half under it.
+     */
+    private var intent: ((animate: Boolean) -> Unit)? = null
+
+    /** The user moved the map by hand: the camera is theirs now. */
+    fun onUserMoved() {
+        intent = null
+    }
+
+    /** Room the panels take from the map: the camera keeps what it shows clear of them. */
     fun setPadding(left: Int, top: Int, right: Int, bottom: Int) {
-        val p = map.cameraPosition.padding
-        if (p != null && p[0].toInt() == left && p[1].toInt() == top && p[2].toInt() == right && p[3].toInt() == bottom) return
-        map.moveCamera(
-            CameraUpdateFactory.newCameraPosition(
-                CameraPosition.Builder().padding(left.toDouble(), top.toDouble(), right.toDouble(), bottom.toDouble()).build(),
-            ),
-        )
+        val next = doubleArrayOf(left.toDouble(), top.toDouble(), right.toDouble(), bottom.toDouble())
+        if (next.contentEquals(padding)) return
+        padding = next
+        val again = intent
+        if (again != null) again(false)
+        else map.moveCamera(CameraUpdateFactory.newCameraPosition(CameraPosition.Builder().padding(padding).build()))
+    }
+
+    private fun move(position: CameraPosition.Builder, durationMs: Int) {
+        val update = CameraUpdateFactory.newCameraPosition(position.padding(padding).build())
+        if (durationMs > 0) map.animateCamera(update, durationMs) else map.moveCamera(update)
     }
 
     fun jumpTo(at: LngLat, zoom: Double) {
-        map.moveCamera(CameraUpdateFactory.newLatLngZoom(LatLng(at.lat, at.lon), zoom))
+        intent = null
+        move(CameraPosition.Builder().target(LatLng(at.lat, at.lon)).zoom(zoom), 0)
     }
 
     fun flyTo(at: LngLat, zoom: Double? = null, durationMs: Int = 700) {
-        val target = CameraPosition.Builder().target(LatLng(at.lat, at.lon))
-        zoom?.let { target.zoom(it) }
-        map.animateCamera(CameraUpdateFactory.newCameraPosition(target.build()), durationMs)
+        val go = { animate: Boolean ->
+            val target = CameraPosition.Builder().target(LatLng(at.lat, at.lon))
+            zoom?.let { target.zoom(it) }
+            move(target, if (animate) durationMs else 0)
+        }
+        intent = go
+        go(true)
     }
 
     /** Fits a box into the part of the map the panels leave free, with a margin. */
@@ -505,28 +524,42 @@ class MapController(private val context: Context, val map: MapLibreMap) {
             flyTo(LngLat(box.west, box.south), maxZoom)
             return
         }
-        val bounds = LatLngBounds.from(box.north, box.east, box.south, box.west)
-        val position = map.getCameraForLatLngBounds(bounds, intArrayOf(marginPx, marginPx, marginPx, marginPx)) ?: return
-        val fitted = if (position.zoom > maxZoom) CameraPosition.Builder(position).zoom(maxZoom).build() else position
-        val update = CameraUpdateFactory.newCameraPosition(CameraPosition.Builder(fitted).bearing(0.0).tilt(0.0).build())
-        if (animate) map.animateCamera(update, 700) else map.moveCamera(update)
+        val go = { animated: Boolean ->
+            val bounds = LatLngBounds.from(box.north, box.east, box.south, box.west)
+            val (l, t, r, b) = padding.map { it.toInt() + marginPx }
+            // the zoom at which the box fits what the panels leave free; the camera's own
+            // padding then puts the box's middle in the middle of that
+            val fitted = map.getCameraForLatLngBounds(bounds, intArrayOf(l, t, r, b), 0.0, 0.0)
+            val centred = map.getCameraForLatLngBounds(bounds, intArrayOf(0, 0, 0, 0), 0.0, 0.0)
+            if (fitted != null && centred?.target != null) {
+                move(
+                    CameraPosition.Builder().target(centred.target).zoom(minOf(fitted.zoom, maxZoom)).bearing(0.0).tilt(0.0),
+                    if (animated) 700 else 0,
+                )
+            }
+        }
+        intent = go
+        go(animate)
     }
 
     /** The navigation view: behind the position, looking along the route. */
     fun follow(at: LngLat, bearing: Double?, zoom: Double, tilt: Double, durationMs: Int = 900) {
-        val position = CameraPosition.Builder().target(LatLng(at.lat, at.lon)).zoom(zoom).tilt(tilt)
-        bearing?.let { position.bearing(it) }
-        map.animateCamera(CameraUpdateFactory.newCameraPosition(position.build()), durationMs)
+        val go = { animate: Boolean ->
+            val position = CameraPosition.Builder().target(LatLng(at.lat, at.lon)).zoom(zoom).tilt(tilt)
+            bearing?.let { position.bearing(it) }
+            move(position, if (animate) durationMs else 0)
+        }
+        intent = go
+        go(true)
     }
 
     fun resetNorth() {
-        map.animateCamera(
-            CameraUpdateFactory.newCameraPosition(CameraPosition.Builder().bearing(0.0).tilt(0.0).build()),
-            400,
-        )
+        intent = null
+        move(CameraPosition.Builder().bearing(0.0).tilt(0.0), 400)
     }
 
     fun zoomBy(delta: Double) {
+        intent = null
         map.animateCamera(CameraUpdateFactory.zoomBy(delta), 250)
     }
 

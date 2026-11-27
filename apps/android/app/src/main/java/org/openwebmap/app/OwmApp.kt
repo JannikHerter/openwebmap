@@ -14,6 +14,7 @@ import org.openwebmap.app.data.AndroidStrings
 import org.openwebmap.app.data.OkHttpApi
 import org.openwebmap.app.data.PlaceStore
 import org.openwebmap.app.data.Settings
+import org.openwebmap.app.location.LocationProvider
 import org.openwebmap.app.location.LocationSource
 import org.openwebmap.app.nav.NavigationController
 import org.openwebmap.app.nav.TtsVoice
@@ -23,7 +24,7 @@ import org.openwebmap.app.nav.TtsVoice
  * of each). The phone UI and the Android Auto screens share it, so a trip started on one
  * shows on the other.
  */
-class AppContainer(context: Context, httpOverride: Http? = null) {
+class AppContainer(context: Context, httpOverride: Http? = null, locationOverride: LocationProvider? = null) {
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     val settings = Settings(context)
     val strings = AndroidStrings(context)
@@ -32,7 +33,13 @@ class AppContainer(context: Context, httpOverride: Http? = null) {
     val router = Router(http, { strings.locale }, strings::arriveAtStop)
     val traffic = TrafficApi(http)
     val places = PlaceStore(context, scope)
-    val location = LocationSource(context, scope)
+    val location: LocationProvider = locationOverride ?: LocationSource(context, scope)
+
+    /** How fast a simulated drive goes, in multiples of the route's own speed (tests go faster). */
+    var simulationSpeedup = 4.0
+
+    /** Ask to show notifications when navigation starts (UI tests can't answer system dialogs). */
+    var askForNotifications = true
     private val voice = TtsVoice(context) { strings.locale }
     val navigation = NavigationController(
         context, scope, NavigationSession(scope, router, traffic, strings, voice), location, voice, settings,

@@ -42,7 +42,7 @@ import org.openwebmap.app.core.model.Fix
 import org.openwebmap.app.core.nav.NavState
 import org.openwebmap.app.data.BaseLayer
 import org.openwebmap.app.data.Prefs
-import org.openwebmap.app.map.COUNTRIES_BOUNDS
+import org.openwebmap.app.core.geo.COUNTRIES_BOUNDS
 import org.openwebmap.app.map.MapController
 import org.openwebmap.app.map.MapStyleKind
 import org.openwebmap.app.map.MapTap
@@ -76,6 +76,7 @@ fun OwmScreen(vm: AppViewModel, fold: Fold?, requestLocation: () -> Unit) {
 
     BackHandler(enabled = nav == null && ui.stack.size > 1) { vm.back() }
 
+    LaunchedEffect(Unit) { vm.locationRequests.collect { requestLocation() } }
     LaunchedEffect(Unit) {
         vm.notices.collect { notice ->
             snackbar.showSnackbar(

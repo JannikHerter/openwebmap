@@ -17,7 +17,7 @@ import org.openwebmap.app.core.nav.NavState
 import org.openwebmap.app.core.nav.NavigationSession
 import org.openwebmap.app.core.nav.Simulation
 import org.openwebmap.app.data.Settings
-import org.openwebmap.app.location.LocationSource
+import org.openwebmap.app.location.LocationProvider
 
 /**
  * Starts and ends navigation for the phone and the car screen alike: the one session, the
@@ -28,7 +28,7 @@ class NavigationController(
     private val context: Context,
     private val scope: CoroutineScope,
     private val session: NavigationSession,
-    private val location: LocationSource,
+    private val location: LocationProvider,
     private val voice: TtsVoice,
     private val settings: Settings,
 ) {

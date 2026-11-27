@@ -215,7 +215,7 @@ private fun SearchPanel(vm: AppViewModel, ui: UiState, saved: Places) {
                         stringResource(
                             when (ui.searchTarget) {
                                 SearchTarget.EXPLORE -> R.string.searchPlaceholder
-                                SearchTarget.FROM -> R.string.from
+                                SearchTarget.FROM -> R.string.fromPoint
                                 SearchTarget.TO -> R.string.to
                             },
                         ),
@@ -392,7 +392,7 @@ private fun DirectionsPanel(vm: AppViewModel, ui: UiState, prefs: Prefs, request
         PanelHeader(stringResource(R.string.directions), onBack = { vm.back() })
         Row(Modifier.padding(start = 16.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                EndpointField(stringResource(R.string.from), ui.from?.name ?: stringResource(R.string.myLocation), "fromField") { vm.openSearch(SearchTarget.FROM) }
+                EndpointField(stringResource(R.string.fromPoint), ui.from?.name ?: stringResource(R.string.myLocation), "fromField") { vm.openSearch(SearchTarget.FROM) }
                 EndpointField(stringResource(R.string.to), ui.to?.name ?: "", "toField") { vm.openSearch(SearchTarget.TO) }
             }
             IconButton(onClick = vm::swap) { OwmIcon(R.drawable.ic_swap, stringResource(R.string.swap)) }
@@ -426,6 +426,7 @@ private fun DirectionsPanel(vm: AppViewModel, ui: UiState, prefs: Prefs, request
             RouteLoad.LOADING -> StatusRow(stringResource(R.string.routing), loading = true)
             RouteLoad.NO_ROUTE -> StatusRow(stringResource(R.string.noRoute))
             RouteLoad.TOO_FAR -> StatusRow(stringResource(R.string.routeTooFar))
+            RouteLoad.OUTSIDE_REGION -> StatusRow(stringResource(R.string.outsideRegion))
             RouteLoad.ERROR -> StatusRow(stringResource(R.string.routeError), onRetry = vm::loadRoutes)
             RouteLoad.NO_LOCATION -> StatusRow(
                 stringResource(R.string.routeNeedsLocation),

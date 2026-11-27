@@ -24,6 +24,7 @@ import org.openwebmap.app.core.api.RoutingException
 import org.openwebmap.app.core.api.snapToGrid
 import org.openwebmap.app.core.geo.BBox
 import org.openwebmap.app.core.geo.LngLat
+import org.openwebmap.app.core.geo.REGION_BOUNDS
 import org.openwebmap.app.core.geo.bboxOf
 import org.openwebmap.app.core.model.Category
 import org.openwebmap.app.core.model.Fix
@@ -55,7 +56,7 @@ enum class SearchTarget { EXPLORE, FROM, TO }
 
 enum class Load { IDLE, LOADING, DONE, ERROR }
 
-enum class RouteLoad { IDLE, LOADING, READY, NO_ROUTE, TOO_FAR, ERROR, NO_LOCATION }
+enum class RouteLoad { IDLE, LOADING, READY, NO_ROUTE, TOO_FAR, OUTSIDE_REGION, ERROR, NO_LOCATION }
 
 data class UiState(
     /** The panels opened on top of each other; the last is shown, "back" drops it. */
@@ -119,6 +120,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     private val _notices = MutableSharedFlow<Notice>(extraBufferCapacity = 4)
     val notices: SharedFlow<Notice> = _notices.asSharedFlow()
+
+    /** Asked when a route needs the device's position and the app may not read it yet. */
+    private val _locationRequests = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+    val locationRequests: SharedFlow<Unit> = _locationRequests.asSharedFlow()
 
     private val _flow = MutableStateFlow<List<FlowSegment>>(emptyList())
     val flow: StateFlow<List<FlowSegment>> = _flow.asStateFlow()
@@ -352,7 +357,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         id = "pin:%.6f,%.6f".format(Locale.ROOT, at.lon, at.lat),
         name = name ?: "%.5f, %.5f".format(Locale.ROOT, at.lat, at.lon),
         lngLat = at,
-        isPin = true,
+        // a spot another app named ("Kölner Dom") is shown under that name
+        isPin = name == null,
     )
 
     /** A search result (or saved or recent place) was chosen. */
@@ -386,7 +392,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
         placeJob?.cancel()
         // a POI tapped on the map or a pin: fill in what the search index knows about it
-        if (place.isPin && place.address == null) {
+        if (place.address == null && place.osmId == null && !place.id.startsWith("poi:")) {
             placeJob = viewModelScope.launch {
                 val found = try {
                     c.geocoder.reverse(place.lngLat)
@@ -395,7 +401,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 } ?: return@launch
                 _ui.update {
                     if (it.place?.id != place.id) it
-                    else it.copy(place = place.copy(address = listOfNotNull(found.name.takeIf { n -> n != "?" }, found.address).joinToString(", ")))
+                    else it.copy(place = place.copy(address = listOfNotNull(found.name.takeIf { n -> n != "?" && n != place.name }, found.address).joinToString(", ")))
                 }
             }
         }
@@ -517,6 +523,12 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             }
             if (start == null) {
                 _ui.update { it.copy(routeLoad = RouteLoad.NO_LOCATION) }
+                if (!c.location.hasPermission) _locationRequests.tryEmit(Unit)
+                return@launch
+            }
+            // the router has no roads beyond the region: say so rather than "too far"
+            if (!REGION_BOUNDS.contains(start) || !REGION_BOUNDS.contains(to.lngLat)) {
+                _ui.update { it.copy(routeLoad = RouteLoad.OUTSIDE_REGION) }
                 return@launch
             }
             try {
@@ -567,7 +579,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             options = prefs.value.routeOptions,
             // an alternative chosen on purpose is only left for a route that beats the fastest
             fastestTimeS = s.routes.firstOrNull()?.timeS?.takeIf { s.selectedRoute > 0 },
-            simulation = if (simulate) Simulation() else null,
+            simulation = if (simulate) Simulation(speedup = c.simulationSpeedup) else null,
         )
         _ui.update { it.copy(navFollowing = true) }
     }

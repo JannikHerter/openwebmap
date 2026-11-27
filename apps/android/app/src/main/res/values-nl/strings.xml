@@ -34,7 +34,7 @@
     <string name="fasterRouteSpoken">Verkeer verderop. Nieuwe route, %1$s minuten sneller.</string>
     <string name="fastest">Snelste</string>
     <string name="followingLocation">Volgt uw locatie</string>
-    <string name="from">Start</string>
+    <string name="fromPoint">Vertrekpunt</string>
     <string name="fuel">Tankstations</string>
     <string name="gpsDenied">Geen toegang tot locatie: sta dit toe voor OpenWebMap in de systeeminstellingen.</string>
     <string name="gpsUnavailable">Je locatie kan nu niet worden bepaald.</string>
@@ -81,6 +81,7 @@
     <string name="noSpeedLimit">Geen snelheidslimiet</string>
     <string name="noneInView">Niets gevonden in dit gebied. Zoom in of verschuif de kaart.</string>
     <string name="openingHours">Openingstijden</string>
+    <string name="outsideRegion">Geen route: OpenWebMap dekt Duitsland, Nederland, België en Luxemburg.</string>
     <string name="parking">Parkeren</string>
     <string name="pharmacy">Apotheken</string>
     <string name="phone">Telefoon</string>

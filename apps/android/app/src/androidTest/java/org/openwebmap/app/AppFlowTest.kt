@@ -1,0 +1,249 @@
+package org.openwebmap.app
+
+import android.content.Intent
+import android.net.Uri
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.junit4.createEmptyComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onFirst
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.unit.dp
+import androidx.test.core.app.ActivityScenario
+import androidx.test.core.app.ApplicationProvider
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.openwebmap.app.core.model.PlaceLabel
+import org.openwebmap.app.ui.SIDE_PANEL_MIN_WIDTH_DP
+import java.io.File
+
+/**
+ * The app's main journeys on a real device or emulator, with the server's answers from
+ * recorded files (see `FakeHttp`), so they run anywhere: phones, tablets, foldables.
+ *
+ * Against a running stack instead (maps, live traffic and all):
+ *   adb reverse tcp:8080 tcp:8080
+ *   ./gradlew connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.owmLive=true
+ */
+@RunWith(AndroidJUnit4::class)
+class AppFlowTest {
+    @get:Rule
+    val compose = createEmptyComposeRule()
+
+    private val app: OwmApp get() = ApplicationProvider.getApplicationContext()
+    private val live = InstrumentationRegistry.getArguments().getString("owmLive") == "true"
+    private var scenario: ActivityScenario<MainActivity>? = null
+
+    /** The system's back key or gesture, as the activity receives it. */
+    private fun pressBack() {
+        scenario!!.onActivity { it.onBackPressedDispatcher.onBackPressed() }
+        compose.waitForIdle()
+    }
+
+    @Before
+    fun setUp() {
+        // every test starts as a fresh install
+        app.getSharedPreferences("settings", 0).edit().clear().commit()
+        File(app.filesDir, "places.json").delete()
+        InstrumentationRegistry.getInstrumentation().runOnMainSync {
+            app.containerOverride = AppContainer(
+                app,
+                httpOverride = if (live) null else FakeHttp(InstrumentationRegistry.getInstrumentation().context),
+                locationOverride = FakeLocation(COLOGNE),
+            ).also {
+                it.simulationSpeedup = 40.0
+                it.askForNotifications = false
+            }
+        }
+    }
+
+    @After
+    fun tearDown() {
+        InstrumentationRegistry.getInstrumentation().runOnMainSync { app.container.navigation.stop() }
+        scenario?.close()
+        app.containerOverride = null
+    }
+
+    private fun launch(intent: Intent? = null) {
+        scenario = if (intent == null) ActivityScenario.launch(MainActivity::class.java) else ActivityScenario.launch(intent)
+        compose.waitUntil(15_000) { compose.onAllNodesWithTag("root").fetchSemanticsNodes().isNotEmpty() }
+    }
+
+    private fun waitForTag(tag: String, timeoutMs: Long = 20_000) =
+        compose.waitUntil(timeoutMs) { compose.onAllNodesWithTag(tag).fetchSemanticsNodes().isNotEmpty() }
+
+    private fun waitForText(text: String, timeoutMs: Long = 20_000) =
+        compose.waitUntil(timeoutMs) { compose.onAllNodesWithText(text, substring = true).fetchSemanticsNodes().isNotEmpty() }
+
+    /** Types into the search box and opens the first result named like the query. */
+    private fun searchAndChoose(query: String) {
+        compose.onNodeWithTag("searchBar").performClick()
+        waitForTag("searchField")
+        compose.onNodeWithTag("searchField").performTextInput(query)
+        waitForText(query)
+        compose.waitUntil(20_000) {
+            compose.onAllNodesWithText(query, substring = true).fetchSemanticsNodes().size >= 2
+        }
+        // the first match below the text field (which holds the same text)
+        compose.onAllNodesWithText(query, substring = true)[1].performClick()
+    }
+
+    @Test
+    fun searchOpensThePlaceCardAndThePlaceCanBeSaved() {
+        launch()
+        searchAndChoose("Rudolfplatz")
+        waitForTag("placePanel")
+        compose.onNodeWithTag("directionsButton").assertIsDisplayed()
+        compose.onNodeWithTag("saveButton").performClick()
+        compose.waitUntil(5_000) { app.container.places.places.value.saved.size == 1 }
+        // looked at: first among the recent places too
+        assertEquals("Rudolfplatz", app.container.places.places.value.recent.first().name)
+
+        compose.onNodeWithText(app.getString(R.string.home)).performScrollTo().performClick()
+        compose.waitUntil(5_000) { app.container.places.places.value.saved.first().label == PlaceLabel.HOME }
+    }
+
+    @Test
+    fun directionsThenASimulatedDriveToArrival() {
+        app.container.settings.update { it.copy(simulate = true) }
+        launch()
+        searchAndChoose("Rudolfplatz")
+        waitForTag("directionsButton")
+        compose.onNodeWithTag("directionsButton").performClick()
+        waitForTag("route-0")
+        compose.onNodeWithTag("startButton").performScrollTo().performClick()
+
+        waitForTag("navBanner")
+        waitForTag("navInstruction")
+        compose.onNodeWithTag("navFooter").assertIsDisplayed()
+        assertNotNull(app.container.navigation.state.value)
+        // 2 km at forty times the route's speed: about ten seconds
+        waitForTag("navArrived", timeoutMs = 90_000)
+        assertTrue(app.container.navigation.state.value!!.arrived)
+
+        compose.onNodeWithTag("navStop").performClick()
+        waitForTag("searchBar")
+        assertNull(app.container.navigation.state.value)
+    }
+
+    @Test
+    fun turningTheDeviceKeepsTheRoute() {
+        launch()
+        searchAndChoose("Rudolfplatz")
+        waitForTag("directionsButton")
+        compose.onNodeWithTag("directionsButton").performClick()
+        waitForTag("route-0")
+        // large screens may ignore the request (Android 16+); the route must be there either way
+        scenario!!.onActivity { it.requestedOrientation = android.content.pm.ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE }
+        compose.waitForIdle()
+        waitForTag("route-0")
+        scenario!!.onActivity { it.requestedOrientation = android.content.pm.ActivityInfo.SCREEN_ORIENTATION_PORTRAIT }
+        compose.waitForIdle()
+        waitForTag("route-0")
+        // and when Android recreates the activity (language, dark mode)
+        scenario!!.recreate()
+        waitForTag("route-0")
+    }
+
+    @Test
+    fun backLeavesOnePanelAtATime() {
+        launch()
+        searchAndChoose("Rudolfplatz")
+        waitForTag("directionsButton")
+        compose.onNodeWithTag("directionsButton").performClick()
+        waitForTag("directionsPanel")
+        pressBack()
+        waitForTag("placePanel")
+        pressBack()
+        waitForTag("searchBar")
+        assertEquals(0, compose.onAllNodesWithTag("placePanel").fetchSemanticsNodes().size)
+    }
+
+    @Test
+    fun aCategoryListsPlacesNearby() {
+        launch()
+        // the map tells the app where it looks once it has drawn
+        compose.waitUntil(15_000) { app.container.settings.prefs.value.camera != null }
+        compose.onAllNodesWithText(app.getString(R.string.fuel)).onFirst().performScrollTo().performClick()
+        waitForTag("categoryResults")
+        compose.waitUntil(20_000) { compose.onAllNodesWithTag("categoryResults").fetchSemanticsNodes().first().children.isNotEmpty() }
+    }
+
+    @Test
+    fun settingsRefuseABadServerAddressAndSaveAGoodOne() {
+        launch()
+        val before = app.container.settings.serverUrl
+        compose.onNodeWithContentDescription(app.getString(R.string.settings)).performClick()
+        waitForTag("serverField")
+        compose.onNodeWithTag("serverField").performTextReplacement("ftp://maps.example.org")
+        compose.onNodeWithTag("serverSave").performClick()
+        waitForText(app.getString(R.string.serverInvalid))
+        assertEquals(before, app.container.settings.serverUrl)
+
+        compose.onNodeWithTag("serverField").performTextReplacement("https://maps.example.org/")
+        compose.onNodeWithTag("serverSave").performClick()
+        compose.waitUntil(5_000) { app.container.settings.serverUrl == "https://maps.example.org" }
+    }
+
+    @Test
+    fun aGeoLinkOpensThePlace() {
+        launch(Intent(Intent.ACTION_VIEW, Uri.parse("geo:0,0?q=50.9413,6.9583(Cathedral)")).setClass(app, MainActivity::class.java))
+        waitForTag("placePanel")
+        waitForText("Cathedral")
+    }
+
+    @Test
+    fun aNavigationLinkOpensDirections() {
+        launch(Intent(Intent.ACTION_VIEW, Uri.parse("google.navigation:q=50.936596,6.940605")).setClass(app, MainActivity::class.java))
+        waitForTag("directionsPanel")
+        waitForTag("route-0")
+    }
+
+    @Test
+    fun sharedTextWithAMapLinkOpensThePlace() {
+        val intent = Intent(Intent.ACTION_SEND).setType("text/plain")
+            .putExtra(Intent.EXTRA_TEXT, "Kölner Dom\nhttps://www.openstreetmap.org/?mlat=50.9413&mlon=6.9583#map=17/50.9413/6.9583")
+            .setClass(app, MainActivity::class.java)
+        launch(intent)
+        waitForTag("placePanel")
+        waitForText("Kölner Dom")
+    }
+
+    @Test
+    fun thePanelSitsWhereTheWindowHasRoomForIt() {
+        launch()
+        searchAndChoose("Rudolfplatz")
+        waitForTag("placePanel")
+        val root = compose.onNodeWithTag("root").fetchSemanticsNode()
+        val panel = compose.onNodeWithTag("panel").fetchSemanticsNode()
+        val density = root.layoutInfo.density
+        val widthDp = with(density) { root.size.width.toDp() }
+        val heightDp = with(density) { root.size.height.toDp() }
+        val bounds = panel.boundsInRoot
+        if (widthDp >= SIDE_PANEL_MIN_WIDTH_DP.dp && heightDp >= 380.dp && panel.size.width < root.size.width) {
+            // tablets and unfolded foldables: at the side, full height, the map beside it
+            assertEquals("panel starts at the window's edge", 0f, bounds.left, 1f)
+            assertTrue("panel leaves more than half the width to the map", panel.size.width < root.size.width * 0.55f)
+            assertEquals("panel is as high as the window", root.size.height, panel.size.height)
+        } else {
+            // phones (and a half-folded foldable's lower half): at the bottom, map above
+            assertEquals("sheet ends at the window's bottom", root.size.height.toFloat(), bounds.bottom, 1f)
+            assertTrue("sheet leaves map above it", bounds.top > root.size.height * 0.2f)
+        }
+    }
+}

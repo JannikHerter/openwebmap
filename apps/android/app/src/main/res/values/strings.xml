@@ -35,7 +35,7 @@
     <string name="fasterRouteSpoken">Traffic ahead. Taking a route that is %1$s minutes faster.</string>
     <string name="fastest">Fastest</string>
     <string name="followingLocation">Following your location</string>
-    <string name="from">Start</string>
+    <string name="fromPoint">Starting point</string>
     <string name="fuel">Gas stations</string>
     <string name="gpsDenied">Location access is off: allow it for OpenWebMap in the system settings.</string>
     <string name="gpsUnavailable">Your position can\'t be found right now.</string>
@@ -82,6 +82,7 @@
     <string name="noSpeedLimit">No speed limit</string>
     <string name="noneInView">Nothing found in this area. Zoom in or move the map.</string>
     <string name="openingHours">Opening hours</string>
+    <string name="outsideRegion">No route: OpenWebMap covers Germany, the Netherlands, Belgium and Luxembourg.</string>
     <string name="parking">Parking</string>
     <string name="pharmacy">Pharmacies</string>
     <string name="phone">Phone</string>

@@ -69,7 +69,8 @@ class MainActivity : ComponentActivity() {
             }
             // once per trip: the notification with the next turn (Android 13+ asks)
             androidx.compose.runtime.LaunchedEffect(nav != null) {
-                if (nav != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                val ask = (application as OwmApp).container.askForNotifications
+                if (nav != null && ask && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                     notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
                 }
             }

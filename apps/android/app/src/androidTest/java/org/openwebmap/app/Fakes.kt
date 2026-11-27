@@ -1,0 +1,64 @@
+package org.openwebmap.app
+
+import android.content.Context
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.SharedFlow
+import org.openwebmap.app.core.api.Http
+import org.openwebmap.app.core.api.HttpResponse
+import org.openwebmap.app.core.geo.LngLat
+import org.openwebmap.app.core.model.Fix
+import org.openwebmap.app.location.LocationProvider
+
+/** In front of Cologne Cathedral: where the test phone "is". */
+val COLOGNE = LngLat(6.9583, 50.9413)
+
+/**
+ * The gateway's answers from files recorded from a real stack (androidTest/assets/fixtures),
+ * so the UI tests need no server: search knows "Rudolfplatz", every route is the recorded one
+ * from the cathedral to Rudolfplatz.
+ */
+class FakeHttp(private val context: Context) : Http {
+    private fun fixture(name: String) =
+        context.assets.open("fixtures/$name").bufferedReader().use { it.readText() }
+
+    private val empty = """{"type":"FeatureCollection","features":[]}"""
+
+    override suspend fun get(path: String, query: List<Pair<String, String>>): HttpResponse {
+        // a little latency, as a network has: loading states get shown
+        delay(30)
+        val q = query.firstOrNull { it.first == "q" }?.second.orEmpty().lowercase()
+        val body = when {
+            path == "/api/search/api" && q.startsWith("rudolf") -> fixture("search-rudolfplatz.json")
+            path == "/api/search/api" -> """{"features":[]}"""
+            path == "/api/search/reverse" && query.any { it.first == "osm_tag" } -> fixture("nearby-fuel.json")
+            path == "/api/search/reverse" -> fixture("reverse-dom.json")
+            path == "/api/traffic/v1/flow/shapes" -> """{"epoch":"test","precision":5,"sources":[],"features":[]}"""
+            path == "/api/traffic/v1/flow/speeds" -> """{"epoch":"test","speeds":[],"measuredAt":{}}"""
+            path.startsWith("/api/traffic/v1/events") -> empty
+            else -> return HttpResponse(404, "Not found")
+        }
+        return HttpResponse(200, body)
+    }
+
+    override suspend fun postJson(path: String, body: String): HttpResponse {
+        delay(30)
+        return when (path) {
+            "/api/route/route" -> HttpResponse(200, fixture("route-car.json"))
+            "/api/route/trace_attributes" -> HttpResponse(200, """{"edges":[]}""")
+            "/api/route/trace_route" -> HttpResponse(200, """{"trip":{"summary":{"time":400}}}""")
+            else -> HttpResponse(404, "Not found")
+        }
+    }
+}
+
+/** A phone that stands still at one spot, with location access. */
+class FakeLocation(at: LngLat) : LocationProvider {
+    private val fix = Fix(at, speedMps = 0.0, accuracyM = 5.0)
+    private val flow = MutableSharedFlow<Fix>(replay = 1).apply { tryEmit(fix) }
+    override val fixes: SharedFlow<Fix> = flow
+    override val hasPermission = true
+    override val isEnabled = true
+    override fun onPermissionChanged() = Unit
+    override fun lastKnown(): Fix = fix
+}

@@ -54,7 +54,10 @@ fun MapSurface(events: MapEvents, modifier: Modifier = Modifier) {
                     true
                 }
                 map.addOnCameraMoveStartedListener { reason ->
-                    if (reason == MapLibreMap.OnCameraMoveStartedListener.REASON_API_GESTURE) current.value.onMovedByUser()
+                    if (reason == MapLibreMap.OnCameraMoveStartedListener.REASON_API_GESTURE) {
+                        controller.onUserMoved()
+                        current.value.onMovedByUser()
+                    }
                 }
                 map.addOnCameraIdleListener { current.value.onIdle(controller) }
                 current.value.onReady(controller)
