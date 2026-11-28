@@ -46,6 +46,7 @@
     <string name="departAt">Abfahrt %1$s</string>
     <string name="departLabel">Abfahrt um…</string>
     <string name="departures">Abfahrten</string>
+    <string name="departuresStale">Konnte nicht aktualisiert werden: Zeiten können sich geändert haben.</string>
     <string name="destinationLeft">links</string>
     <string name="destinationRight">rechts</string>
     <string name="directions">Route</string>
@@ -162,6 +163,7 @@
     <string name="routeHasFerry">Fähre</string>
     <string name="routeHasToll">Maut</string>
     <string name="routeNeedsLocation">Als Start wird Ihr Standort gebraucht. Erlauben Sie den Standortzugriff oder wählen Sie einen Start.</string>
+    <string name="routeOnPhone">Auf dem Handy berechnet: ohne Verkehrslage und Sperrungen.</string>
     <string name="routeTimeRestricted">Ein Teil der Strecke ist zu dieser Zeit für Autos gesperrt (z. B. eine Fußgängerzone mit Lieferzeiten): Dies ist die Route außerhalb dieser Zeiten.</string>
     <string name="routeTooFar">Zu weit für diese Fortbewegungsart. Versuchen Sie eine andere.</string>
     <string name="routing">Suche Routen…</string>

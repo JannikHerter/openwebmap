@@ -506,10 +506,17 @@ export function parseLeg(leg: MotisLeg): TransitLeg {
 }
 
 export function parseItinerary(it: MotisItinerary): TransitItinerary {
-  // MOTIS adds 0-minute walks between two legs at the same stop; they only add noise
+  // MOTIS adds 0-minute walks between two legs at the same stop; they only add noise. Not
+  // one that has steps or couldn't be checked (a step-free plan): short as it is, it is the
+  // stairs out of the station
   const legs = it.legs
     .map(parseLeg)
-    .filter((l, i, all) => !(l.kind === "walk" && l.durationS < 60 && all.length > 1 && i > 0));
+    .filter(
+      (l, i, all) =>
+        !(l.kind === "walk" && l.durationS < 60 && all.length > 1 && i > 0) ||
+        l.steps === true ||
+        l.stepsUnchecked === true,
+    );
   const start = Date.parse(it.startTime);
   const end = Date.parse(it.endTime);
   return {

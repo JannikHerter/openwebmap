@@ -52,7 +52,7 @@ class RoutingHttp(
     override suspend fun postJson(path: String, body: String): HttpResponse {
         // no region for it: the server's answer, or its failure, whatever it is
         val tiles = tilesFor(path, body) ?: return online.postJson(path, body)
-        suspend fun phone() = withContext(Dispatchers.Default) { engine.answer(tiles, path, body) }
+        suspend fun phone() = withContext(Dispatchers.Default) { engine.answer(tiles, path, body) }.let { HttpResponse(it.status, it.body, local = true) }
         if (offlineFirst() || nowMs() < serverDownUntil) return phone()
         val answer = try {
             withTimeoutOrNull(PATIENCE_MS) { online.postJson(path, body) }

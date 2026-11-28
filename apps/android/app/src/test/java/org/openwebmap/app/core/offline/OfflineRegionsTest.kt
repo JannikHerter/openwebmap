@@ -117,6 +117,7 @@ class OfflineRegionsTest {
         http.on("/api/route/route") { ok("""{"trip":"from the server"}""") }
         assertEquals("""{"trip":"from the server"}""", routing.postJson("/api/route/route", request).body)
         assertEquals(emptyList<String>(), asked)
+        assertFalse(routing.postJson("/api/route/route", request).local)
         // "no route" is an answer too: not one to ask the phone about
         http.on("/api/route/route") { HttpResponse(400, """{"error_code":442,"error":"No path could be found for input"}""") }
         assertEquals(400, routing.postJson("/api/route/route", request).status)
@@ -128,6 +129,8 @@ class OfflineRegionsTest {
         // Caddy is there, Valhalla is not
         http.on("/api/route/route") { HttpResponse(502, "") }
         assertEquals("from the phone", routing.postJson("/api/route/route", request).body)
+        // … and says who answered: a route without live traffic is told as one
+        assertTrue(routing.postJson("/api/route/route", request).local)
         // … and for the next minute the phone is asked first
         http.on("/api/route/route") { ok("""{"trip":"from the server"}""") }
         assertEquals("from the phone", routing.postJson("/api/route/route", request).body)

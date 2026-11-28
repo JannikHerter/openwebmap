@@ -94,6 +94,8 @@ internal data class VAlternate(val trip: VTrip? = null)
 internal data class VResponse(
     /** Set by us: the car route only exists outside the time restrictions in force now. */
     @kotlinx.serialization.Transient val ignoredTime: Boolean = false,
+    /** Set by us: the phone's own router answered (`HttpResponse.local`). */
+    @kotlinx.serialization.Transient val local: Boolean = false,
     val trip: VTrip? = null,
     val alternates: List<VAlternate>? = null,
     val error: String? = null,
@@ -429,7 +431,7 @@ class Router(
                 tooFar = data.error_code == 154,
             )
         }
-        return data
+        return if (res.local) data.copy(local = true) else data
     }
 
     /**
@@ -480,6 +482,7 @@ class Router(
                 // the baseline may take another road; only the best route's total is compared
                 baselineTimeS = if (i == 0) baselineTime else null,
                 timeRestricted = live.ignoredTime,
+                onPhone = live.local,
             )
         }
     }
@@ -498,7 +501,7 @@ class Router(
     ): Route {
         val data = request(waypoints, mode, options, live = true, alternates = 0, headingDeg = headingDeg)
         return toRoute(data.trip ?: throw RoutingException("no route", noRoute = true), id, mode, arriveAtStop)
-            .copy(timeRestricted = data.ignoredTime)
+            .copy(timeRestricted = data.ignoredTime, onPhone = data.local)
     }
 
     private suspend fun trace(path: String, body: JsonObject): VTrace? {
@@ -608,7 +611,8 @@ class Router(
     /**
      * How long a car takes now for the given shape (the rest of the route being driven), with
      * the traffic of now: trace_route with live speeds, per 150 km. Null if a piece can't be
-     * timed.
+     * timed, or was timed by the phone's own router (which knows no traffic): that is no time
+     * to compare a route with live traffic against.
      */
     suspend fun liveTimeS(shape: List<LngLat>, mode: TravelMode, options: RouteOptions): Double? = coroutineScope {
         val times = chunkShape(shape).map { points ->
@@ -626,7 +630,7 @@ class Router(
                 } catch (_: ApiException) {
                     return@async null
                 }
-                if (!res.ok) null else tripTime(res.body)
+                if (!res.ok || res.local) null else tripTime(res.body)
             }
         }.awaitAll()
         if (times.isEmpty() || times.any { it == null }) null else times.filterNotNull().sum()

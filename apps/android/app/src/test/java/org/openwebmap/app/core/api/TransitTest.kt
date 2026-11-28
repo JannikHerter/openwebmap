@@ -76,6 +76,25 @@ class TransitTest {
     }
 
     @Test
+    fun `keeps a short walk that has steps, or that nobody could check`() {
+        val res = lenientJson.decodeFromString<MotisPlanResponse>(fixture("transit/plan-koeln-duesseldorf.json"))
+        val legs = res.itineraries.first().legs
+        // 45 seconds from the platform to the street, by stairs
+        fun plan(steps: Boolean?, unchecked: Boolean?) = parsePlan(
+            res.copy(
+                itineraries = listOf(
+                    res.itineraries.first().copy(legs = legs.dropLast(1) + legs.last().copy(mode = "WALK", duration = 45.0, steps = steps, stepsUnchecked = unchecked)),
+                ),
+            ),
+        ).itineraries.first().legs
+        assertEquals(legs.size - 1, plan(null, null).size)
+        assertTrue(plan(true, null).last().steps)
+        assertEquals(legs.size, plan(true, null).size)
+        assertTrue(plan(null, true).last().stepsUnchecked)
+        assertEquals(legs.size, plan(null, true).size)
+    }
+
+    @Test
     fun `Köln Hbf, trains and trams of the station and its tram stop`() {
         val deps = departures("stoptimes-koeln-hbf")
         assertEquals(8, deps.size)
@@ -85,6 +104,19 @@ class TransitTest {
         assertTrue("S 12" in deps.map { it.line })
         // DELFI: line "55", train number 002440 → "IC 2440"
         assertEquals("IC 2440", deps.first { it.line.startsWith("IC") }.line)
+    }
+
+    @Test
+    fun `a board only shows what is still to come`() {
+        val deps = departures("stoptimes-koeln-hbf")
+        val first = deps.minOf { it.expected }
+        val last = deps.maxOf { it.expected }
+        assertEquals(deps, upcoming(deps, first))
+        // a minute's grace for the train that leaves "now"
+        assertEquals(deps, upcoming(deps, first + 60_000))
+        assertTrue(upcoming(deps, first + 60_001).size < deps.size)
+        // a board that could not be asked for again, hours later: nothing of it
+        assertEquals(emptyList<Departure>(), upcoming(deps, last + 3_600_000))
     }
 
     @Test

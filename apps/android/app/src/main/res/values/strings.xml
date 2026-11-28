@@ -47,6 +47,7 @@
     <string name="departAt">Depart %1$s</string>
     <string name="departLabel">Depart at…</string>
     <string name="departures">Departures</string>
+    <string name="departuresStale">Couldn\'t be updated: times may have changed.</string>
     <string name="destinationLeft">on the left</string>
     <string name="destinationRight">on the right</string>
     <string name="directions">Directions</string>
@@ -163,6 +164,7 @@
     <string name="routeHasFerry">Ferry</string>
     <string name="routeHasToll">Toll</string>
     <string name="routeNeedsLocation">Your position is needed as the start. Allow location access or choose a start.</string>
+    <string name="routeOnPhone">Calculated on the phone: without live traffic and closures.</string>
     <string name="routeTimeRestricted">Part of this route is closed to cars at this time (e.g. a pedestrian zone with delivery hours): this is the route outside those hours.</string>
     <string name="routeTooFar">Too far for this way of travelling. Try another one.</string>
     <string name="routing">Finding routes…</string>

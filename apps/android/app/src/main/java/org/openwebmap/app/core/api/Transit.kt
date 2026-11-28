@@ -402,9 +402,13 @@ internal fun parseLeg(leg: MotisLeg): TransitLeg {
 }
 
 internal fun parseItinerary(it: MotisItinerary): TransitItinerary {
-    // MOTIS adds 0-minute walks between two legs at the same stop; they only add noise
+    // MOTIS adds 0-minute walks between two legs at the same stop; they only add noise. Not
+    // one that has steps or couldn't be checked (a step-free plan): short as it is, it is the
+    // stairs out of the station
     val all = it.legs.map(::parseLeg)
-    val legs = all.filterIndexed { i, l -> !(l.kind == LegKind.WALK && l.durationS < 60 && all.size > 1 && i > 0) }
+    val legs = all.filterIndexed { i, l ->
+        !(l.kind == LegKind.WALK && l.durationS < 60 && all.size > 1 && i > 0) || l.steps || l.stepsUnchecked
+    }
     return TransitItinerary(
         // departure + the trips used identify an itinerary well enough for list keys
         id = (listOf(it.startTime) + it.legs.map { l -> l.tripId ?: l.mode }).joinToString("|"),
@@ -451,6 +455,12 @@ internal fun parseDepartures(res: MotisStopTimesResponse): List<Departure> = res
         stopName = p.name,
     )
 }
+
+/**
+ * The departures of a board that are still to come (with a minute's grace: "now"). A board
+ * that could not be asked for again must not go on showing trains that have left.
+ */
+fun upcoming(departures: List<Departure>, nowMs: Long): List<Departure> = departures.filter { it.expected >= nowMs - 60_000 }
 
 // ---- Requests ----------------------------------------------------------------------------
 

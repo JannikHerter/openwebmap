@@ -4,6 +4,8 @@ import androidx.test.core.app.ApplicationProvider
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceUntilIdle
@@ -24,6 +26,7 @@ import org.openwebmap.app.testing.FakeHttp
 import org.openwebmap.app.testing.ok
 import org.robolectric.RobolectricTestRunner
 import java.io.File
+import kotlin.coroutines.EmptyCoroutineContext
 
 /** The regions on the phone: what a download leaves behind, and what a broken one does not. */
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -46,7 +49,11 @@ class OfflineStoreTest {
             val bytes = served[path] ?: return false
             val have = if (to.exists()) to.length().toInt() else 0
             asked += path to have.toLong()
-            closing?.let { withContext(NonCancellable) { it.await() } }
+            closing?.let {
+                withContext(NonCancellable) { it.await() }
+                // … and a transfer that was stopped meanwhile ends like one: without an answer
+                currentCoroutineContext().ensureActive()
+            }
             val end = cutAfter?.let { minOf(bytes.size, have + it) } ?: bytes.size
             to.appendBytes(bytes.copyOfRange(minOf(have, end), end))
             onProgress(to.length())
@@ -67,7 +74,18 @@ class OfflineStoreTest {
         files.served["/tiles/offline/koeln.20261205T100000Z.routing.tar"] = "ROUTING".toByteArray()
     }
 
-    private fun TestScope.store() = OfflineStore(context, http, files, TestScope(StandardTestDispatcher(testScheduler)))
+    /** The folder of this test's regions (Robolectric gives every test a fresh one). */
+    private val dir = File(context.cacheDir, "offline-store-test").apply { mkdirs() }
+
+    /** What was still there of the region's routing files each time the store said "files removed". */
+    private val removals = ArrayList<List<String>>()
+
+    private fun TestScope.store() = OfflineStore(
+        context, http, files, TestScope(StandardTestDispatcher(testScheduler)), dir,
+        // on the test's clock, like everything else
+        io = EmptyCoroutineContext,
+        onRemoved = { removals += dir.list().orEmpty().filter { it.endsWith(".routing.tar") }.sorted() },
+    )
 
     @Test
     fun `lists what the server offers`() = runTest {
@@ -95,9 +113,30 @@ class OfflineStoreTest {
         assertEquals("routing", store.routingFile(koeln).readText())
         // a new start of the app reads the same list
         assertEquals(listOf(koeln), store().installed.value)
-        // a file that went missing: the region is not there any more
+        // a file that went missing: the region is not there any more, nor what is left of it
         store.routingFile(koeln).delete()
-        assertEquals(emptyList<OfflineRegion>(), store().installed.value)
+        val restarted = store()
+        assertEquals(emptyList<OfflineRegion>(), restarted.installed.value)
+        advanceUntilIdle()
+        assertFalse(store.mapFile(koeln).exists())
+    }
+
+    @Test
+    fun `a start clears away files no region of the list owns, and keeps a download that was begun`() = runTest {
+        val first = store()
+        first.start(koeln)
+        advanceUntilIdle()
+        // left behind by an update that the app's end cut short, and by a download that was stopped
+        File(dir, "koeln.20251101T000000Z.pmtiles").writeText("old map")
+        File(dir, "koeln.20251101T000000Z.routing.tar").writeText("old routing")
+        File(dir, "nrw.20261128T130000Z.routing.tar.part").writeText("half")
+        val store = store()
+        advanceUntilIdle()
+        assertEquals(listOf(koeln), store.installed.value)
+        assertEquals(
+            listOf("installed.json", "koeln.20261128T130623Z.pmtiles", "koeln.20261128T130623Z.routing.tar", "nrw.20261128T130000Z.routing.tar.part"),
+            dir.list().orEmpty().sorted(),
+        )
     }
 
     @Test
@@ -181,6 +220,29 @@ class OfflineStoreTest {
         assertEquals("MAP??", store.mapFile(rebuilt).readText())
         assertFalse(store.mapFile(koeln).exists())
         assertFalse(store.routingFile(koeln).exists())
+        // whoever had the old routing file open was told, once it was gone
+        assertEquals(listOf(listOf("koeln.20261205T100000Z.routing.tar")), removals)
+        assertEquals(listOf(rebuilt), store().installed.value)
+    }
+
+    @Test
+    fun `an update whose list can't be written leaves the region that was there`() = runTest {
+        val store = store()
+        store.start(koeln)
+        advanceUntilIdle()
+        serveRebuilt()
+        // the storage refuses the new list (here: a folder is in its way)
+        File(dir, "installed.json.tmp").mkdirs()
+        store.start(rebuilt)
+        advanceUntilIdle()
+        assertEquals(OfflineDownload.Problem.FAILED, store.download.value?.problem)
+        assertEquals(listOf(koeln), store.installed.value)
+        assertEquals("routing", store.routingFile(koeln).readText())
+        assertFalse(store.routingFile(rebuilt).exists())
+        assertTrue(removals.isEmpty())
+        // … and it is the region after a restart too
+        File(dir, "installed.json.tmp").delete()
+        assertEquals(listOf(koeln), store().installed.value)
     }
 
     @Test
@@ -199,9 +261,14 @@ class OfflineStoreTest {
         assertFalse(store.mapFile(koeln).exists())
         assertFalse(store.routingFile(koeln).exists())
         assertFalse(File(store.mapFile(rebuilt).path + ".part").exists())
+        // told when the routing file was gone (the engine can only let go of it then)
+        assertEquals(listOf(emptyList<String>()), removals)
+        assertEquals(emptyList<OfflineRegion>(), store().installed.value)
         // an id that is no file name of ours touches nothing
         store.delete("../installed")
+        advanceUntilIdle()
         assertTrue(store.installed.value.isEmpty())
+        assertTrue(File(dir, "installed.json").exists())
     }
 
     @Test
@@ -219,9 +286,16 @@ class OfflineStoreTest {
         // the first transfer still has the file: no second one beside it
         assertEquals(1, files.asked.size)
         assertEquals(koeln, store.download.value?.region)
+        // stopped again and begun a third time, while the first still has not let go
+        store.cancel()
+        store.start(koeln)
+        runCurrent()
+        assertEquals(1, files.asked.size)
         files.closing = null
         closing.complete(Unit)
         advanceUntilIdle()
+        // one more transfer per file, not two
+        assertEquals(3, files.asked.size)
         assertEquals(listOf(koeln), store.installed.value)
         assertEquals("map!!", store.mapFile(koeln).readText())
     }

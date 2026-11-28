@@ -164,7 +164,12 @@ http://:8080 {$OWM_SITE} {
 		@hidden path */.*
 		respond @hidden 404
 		root * /srv/tiles
-		header Cache-Control "public, max-age=86400"
+		# the list of offline regions names the files of the newest builds, and older builds
+		# are removed: a list from a cache would name files that are gone
+		@regions path /offline/regions.json
+		header @regions Cache-Control "no-cache"
+		@tiles not path /offline/regions.json
+		header @tiles Cache-Control "public, max-age=86400"
 		file_server
 	}
 

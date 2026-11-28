@@ -82,6 +82,8 @@ class AppFlowTest {
             ).also {
                 it.simulationSpeedup = 40.0
                 it.askForNotifications = false
+                // the recorded departure board is of that evening (17:50 to 17:54 UTC)
+                if (!live) it.clock = { java.time.Instant.parse("2026-11-20T17:45:00Z").toEpochMilli() }
             }
         }
     }

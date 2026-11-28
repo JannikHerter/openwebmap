@@ -46,6 +46,7 @@
     <string name="departAt">Départ %1$s</string>
     <string name="departLabel">Départ à…</string>
     <string name="departures">Départs</string>
+    <string name="departuresStale">Mise à jour impossible : les horaires ont pu changer.</string>
     <string name="destinationLeft">sur la gauche</string>
     <string name="destinationRight">sur la droite</string>
     <string name="directions">Itinéraire</string>
@@ -162,6 +163,7 @@
     <string name="routeHasFerry">Ferry</string>
     <string name="routeHasToll">Péage</string>
     <string name="routeNeedsLocation">Votre position est nécessaire comme départ. Autorisez l\'accès à la position ou choisissez un départ.</string>
+    <string name="routeOnPhone">Calculé sur le téléphone : sans trafic en direct ni fermetures.</string>
     <string name="routeTimeRestricted">Une partie de cet itinéraire est interdite aux voitures à cette heure (p. ex. une zone piétonne avec horaires de livraison) : voici l\'itinéraire en dehors de ces heures.</string>
     <string name="routeTooFar">Trop loin pour ce mode de déplacement. Essayez-en un autre.</string>
     <string name="routing">Recherche d\'itinéraires…</string>

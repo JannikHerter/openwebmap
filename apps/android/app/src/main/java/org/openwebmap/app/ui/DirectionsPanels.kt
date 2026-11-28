@@ -359,6 +359,15 @@ private fun RouteCard(route: Route, index: Int, selected: Boolean, strings: AppS
                     color = MaterialTheme.colorScheme.error,
                 )
             }
+            if (route.onPhone && route.mode.motorised) {
+                // the server gave no answer (or offline mode is on): no jams or closures in this one
+                Text(
+                    stringResource(R.string.routeOnPhone),
+                    Modifier.testTag("routeOnPhone"),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
             route.trafficDelayS?.let {
                 Text(
                     stringResource(R.string.trafficDelay, Math.round(it / 60).toInt()),

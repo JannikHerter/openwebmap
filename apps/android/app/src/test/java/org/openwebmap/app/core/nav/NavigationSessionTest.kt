@@ -824,6 +824,32 @@ class NavigationSessionTest {
     }
 
     @Test
+    fun `a way the phone's own router calls faster does not replace the route`() = navTest {
+        // the server gave no route in time, the downloaded region did: its 600 s are without
+        // the jams that the server's 1100 s for the rest of our route have in them
+        http.on("/api/route/route") { HttpResponse(200, otherWay(timeS = 600.0), local = true) }
+        http.on("/api/route/trace_route") { ok(withTripTime(fixture("trace/koeln-car-time.json"), 1_100.0)) }
+        session.start(route, trip, RouteOptions())
+        session.onFix(fix(onRoute(30.0)))
+        driveOn(180_000)
+        assertEquals(1, http.to("/api/route/route").size)
+        assertSame(route, state.route)
+        assertNull(state.notice)
+    }
+
+    @Test
+    fun `the rest of the route timed by the phone's own router is no time to compare with`() = navTest {
+        // the other way round: a route with traffic from the server, our rest without
+        http.on("/api/route/route") { ok(otherWay(timeS = 600.0)) }
+        http.on("/api/route/trace_route") { HttpResponse(200, withTripTime(fixture("trace/koeln-car-time.json"), 1_100.0), local = true) }
+        session.start(route, trip, RouteOptions())
+        session.onFix(fix(onRoute(30.0)))
+        driveOn(180_000)
+        assertSame(route, state.route)
+        assertNull(state.notice)
+    }
+
+    @Test
     fun `without a position no faster way is looked for`() = navTest {
         routerOffers(otherWay(timeS = 600.0), restS = 1_100.0)
         session.start(route, trip, RouteOptions())

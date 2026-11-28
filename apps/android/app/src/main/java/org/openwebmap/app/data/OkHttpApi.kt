@@ -124,7 +124,10 @@ class OkHttpApi(private val baseUrl: () -> String) : Http, FileDownloads {
     override suspend fun download(path: String, to: java.io.File, onProgress: (Long) -> Unit): Boolean = coroutineScope {
         val base = baseUrl()
         if (base.isEmpty() || !path.startsWith("/tiles/offline/")) return@coroutineScope false
-        val url = "$base$path".toHttpUrlOrNull()?.takeIf { onServer(it, base) } ?: return@coroutineScope false
+        // the address as it will be asked (`..` resolved): still one of the offline files
+        val url = "$base$path".toHttpUrlOrNull()?.takeIf { onServer(it, base) && it.encodedPath.contains("/tiles/offline/") && !it.encodedPath.contains("..") }
+            ?: return@coroutineScope false
+        if (path.contains("..")) return@coroutineScope false
         val have = if (to.exists()) to.length() else 0L
         val request = Request.Builder().url(url).apply { if (have > 0) header("Range", "bytes=$have-") }.build()
         val call = downloads.newCall(request)

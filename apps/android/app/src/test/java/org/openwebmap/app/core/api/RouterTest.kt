@@ -438,6 +438,19 @@ class RouterTest {
     // ---- one live route ----
 
     @Test
+    fun `a route says when the phone's own router answered it`() = runTest {
+        // RoutingHttp marks its own answers (no server in reach): no live traffic in those
+        http.on("/api/route/route") { HttpResponse(200, fixture("route/koeln-car.json"), local = true) }
+        assertTrue(router.liveRoute(listOf(ehrenfeld, messe), TravelMode.CAR, RouteOptions(), "x").onPhone)
+        assertTrue(router.routes(listOf(ehrenfeld, messe), TravelMode.CAR, RouteOptions()).all { it.onPhone })
+        // … and its time for a stretch is none "with the traffic of now"
+        http.on("/api/route/trace_route") { HttpResponse(200, fixture("trace/koeln-car-time.json"), local = true) }
+        assertNull(router.liveTimeS(listOf(ehrenfeld, messe), TravelMode.CAR, RouteOptions()))
+        http.on("/api/route/route") { ok(fixture("route/koeln-car.json")) }
+        assertFalse(router.liveRoute(listOf(ehrenfeld, messe), TravelMode.CAR, RouteOptions(), "x").onPhone)
+    }
+
+    @Test
     fun `a live route is one request with the traffic of now and nothing else`() = runTest {
         http.on("/api/route/route") { ok(fixture("route/koeln-car-reroute.json")) }
         val route = router.liveRoute(listOf(LngLat(6.921276, 50.952444), messe), TravelMode.CAR, RouteOptions(), "live-7")

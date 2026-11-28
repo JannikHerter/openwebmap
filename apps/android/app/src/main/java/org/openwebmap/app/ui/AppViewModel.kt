@@ -141,6 +141,8 @@ data class PlaceExtras(
     val media: PlaceMedia? = null,
     val forecast: Forecast? = null,
     val departures: DepartureBoard? = null,
+    /** The board could not be asked for again: its times are of a while ago. */
+    val departuresStale: Boolean = false,
 )
 
 /** More stops than this make no trip anyone plans on a phone (and the router's answer slow). */
@@ -517,11 +519,16 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val board = try {
             c.transit.departures(place.lngLat)
         } catch (_: TransitException) {
-            // the board that is there (or none) rather than an error on a place card
+            // the board that is there (or none) rather than an error on a place card; what is
+            // still shown of it is said to be of a while ago
+            _ui.update { if (it.placeExtras.id == place.id) it.copy(placeExtras = it.placeExtras.copy(departuresStale = it.placeExtras.departures != null)) else it }
             return
         }
-        _ui.update { if (it.placeExtras.id == place.id) it.copy(placeExtras = it.placeExtras.copy(departures = board)) else it }
+        _ui.update { if (it.placeExtras.id == place.id) it.copy(placeExtras = it.placeExtras.copy(departures = board, departuresStale = false)) else it }
     }
+
+    /** The time of day (see `AppContainer.clock`). */
+    fun now(): Long = c.clock()
 
     /** A photo of a place card; null if it can't be had. */
     suspend fun photo(path: String, maxPx: Int) = c.images.load(path, maxPx)

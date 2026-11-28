@@ -88,6 +88,35 @@ describe("parsePlan", () => {
     };
     expect(parsePlan(withZeroWalk).itineraries[0]?.legs).toHaveLength(legs.length - 1);
   });
+
+  it("keeps a short walk that has steps, or that nobody could check", () => {
+    const res = koeln as unknown as MotisPlanResponse;
+    const first = res.itineraries[0] as MotisPlanResponse["itineraries"][number];
+    // 45 seconds from the platform to the street, by stairs
+    const legsWith = (flags: { steps?: boolean; stepsUnchecked?: boolean }) =>
+      parsePlan({
+        ...res,
+        itineraries: [
+          {
+            ...first,
+            legs: [
+              ...first.legs.slice(0, -1),
+              {
+                ...(first.legs.at(-1) as (typeof first.legs)[number]),
+                mode: "WALK",
+                duration: 45,
+                ...flags,
+              },
+            ],
+          },
+        ],
+      }).itineraries[0]?.legs ?? [];
+    expect(legsWith({})).toHaveLength(first.legs.length - 1);
+    expect(legsWith({ steps: true })).toHaveLength(first.legs.length);
+    expect(legsWith({ steps: true }).at(-1)?.steps).toBe(true);
+    expect(legsWith({ stepsUnchecked: true })).toHaveLength(first.legs.length);
+    expect(legsWith({ stepsUnchecked: true }).at(-1)?.stepsUnchecked).toBe(true);
+  });
 });
 
 describe("parseDepartures", () => {

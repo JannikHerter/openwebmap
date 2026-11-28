@@ -12,6 +12,8 @@
 #   scripts/data/build-offline.sh              # all regions of offline-regions.tsv
 #   scripts/data/build-offline.sh nederland    # only these
 #   REGION="koeln	Köln	6.8,50.85,7.1,51.05" scripts/data/build-offline.sh koeln   # an extra one
+#                                              # (it stays in the list on later runs; to
+#                                              # drop it, delete its two files)
 #
 # Run it after the map and the routing graph were (re)built: routing tiles belong to one
 # build of the graph, and the app replaces a region whose build changed. The gateway
@@ -74,6 +76,13 @@ out, extra = sys.argv[1], sys.argv[2]
 lines = [l for l in open("scripts/data/offline-regions.tsv", encoding="utf-8").read().splitlines() if l and not l.startswith("#")]
 if extra:
     lines.append(extra)
+# a region built with REGION=… on an earlier run stays in the list as long as its files do
+try:
+    before = json.load(open(f"{out}/regions.json", encoding="utf-8"))["regions"]
+except (OSError, ValueError, KeyError):
+    before = []
+named = {line.split("\t")[0] for line in lines}
+lines += ["\t".join([r["id"], r["name"], ",".join(str(v) for v in r["bbox"])]) for r in before if r["id"] not in named]
 regions, keep = [], {"regions.json"}
 for line in lines:
     rid, name, bbox = line.split("\t")

@@ -1,0 +1,174 @@
+package org.openwebmap.app.data
+
+import com.sun.net.httpserver.HttpServer
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
+import org.junit.After
+import org.junit.Assert.assertArrayEquals
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+import java.io.File
+import java.net.InetSocketAddress
+import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
+
+/**
+ * A region's file on its way from a real (local) HTTP server: the whole of it, the rest of it
+ * after a cut, and the answers of servers that do something else than was asked.
+ */
+class DownloadTest {
+    @get:Rule
+    val folder = TemporaryFolder()
+
+    private val content = ByteArray(300_000) { (it % 251).toByte() }
+    private val path = "/tiles/offline/koeln.20261128T130623Z.routing.tar"
+    private lateinit var server: HttpServer
+    private val pool = Executors.newCachedThreadPool()
+
+    /** How the server treats a request: "range" (as asked), "whole" (ignores `Range`), "wrong" (another part than asked), "stall". */
+    @Volatile
+    private var behaviour = "range"
+    private val ranges = CopyOnWriteArrayList<String?>()
+    private val stalled = CountDownLatch(1)
+    private lateinit var api: OkHttpApi
+
+    @Before
+    fun startServer() {
+        server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
+        server.executor = pool
+        server.createContext("/") { exchange ->
+            exchange.use {
+                if (it.requestURI.path != path) {
+                    it.sendResponseHeaders(404, -1)
+                    return@createContext
+                }
+                val range = it.requestHeaders.getFirst("Range")
+                ranges += range
+                val from = range?.removePrefix("bytes=")?.removeSuffix("-")?.toIntOrNull() ?: 0
+                val last = content.size - 1
+                when {
+                    behaviour == "stall" -> {
+                        it.sendResponseHeaders(200, content.size.toLong())
+                        it.responseBody.write(content, 0, 100_000)
+                        it.responseBody.flush()
+                        // … and nothing more, as in a dead zone
+                        stalled.await(30, TimeUnit.SECONDS)
+                    }
+                    behaviour == "whole" || range == null -> {
+                        it.sendResponseHeaders(200, content.size.toLong())
+                        it.responseBody.write(content)
+                    }
+                    behaviour == "wrong" -> {
+                        it.responseHeaders.add("Content-Range", "bytes 0-$last/${content.size}")
+                        it.sendResponseHeaders(206, content.size.toLong())
+                        it.responseBody.write(content)
+                    }
+                    from > last -> {
+                        it.responseHeaders.add("Content-Range", "bytes */${content.size}")
+                        it.sendResponseHeaders(416, -1)
+                    }
+                    else -> {
+                        it.responseHeaders.add("Content-Range", "bytes $from-$last/${content.size}")
+                        it.sendResponseHeaders(206, (content.size - from).toLong())
+                        it.responseBody.write(content, from, content.size - from)
+                    }
+                }
+            }
+        }
+        server.start()
+        api = OkHttpApi { "http://127.0.0.1:${server.address.port}" }
+    }
+
+    @After
+    fun stopServer() {
+        stalled.countDown()
+        server.stop(0)
+        pool.shutdownNow()
+    }
+
+    private fun part(have: Int = 0, of: ByteArray = content): File =
+        folder.newFile().apply { writeBytes(of.copyOfRange(0, have)) }
+
+    @Test
+    fun `the whole file, and the rest of one that was cut off`() = runBlocking {
+        val fresh = part()
+        val progress = ArrayList<Long>()
+        assertTrue(api.download(path, fresh) { progress += it })
+        assertArrayEquals(content, fresh.readBytes())
+        assertEquals(content.size.toLong(), progress.last())
+        assertEquals(listOf<String?>(null), ranges.toList())
+
+        val cut = part(have = 100_000)
+        assertTrue(api.download(path, cut) { progress += it })
+        assertArrayEquals(content, cut.readBytes())
+        assertEquals("bytes=100000-", ranges.last())
+        // the length so far counts what was there
+        assertEquals(content.size.toLong(), progress.last())
+    }
+
+    @Test
+    fun `a file that was complete already stays as it is`() = runBlocking {
+        val whole = part(have = content.size)
+        assertTrue(api.download(path, whole) {})
+        assertArrayEquals(content, whole.readBytes())
+        assertEquals("bytes=${content.size}-", ranges.single())
+    }
+
+    @Test
+    fun `a server that sends the whole file again starts the file over`() = runBlocking {
+        behaviour = "whole"
+        // what is there is not the beginning of this file
+        val other = part(have = 100_000, of = ByteArray(100_000) { 7 })
+        assertTrue(api.download(path, other) {})
+        assertArrayEquals(content, other.readBytes())
+    }
+
+    @Test
+    fun `another part than the one asked for is not put behind what is there`() = runBlocking {
+        behaviour = "wrong"
+        val cut = part(have = 100_000)
+        assertFalse(api.download(path, cut) {})
+        // … and what is there goes: the next try starts from the beginning
+        assertFalse(cut.exists())
+    }
+
+    @Test
+    fun `only the offline files of the server are downloaded`() = runBlocking {
+        val to = part()
+        assertFalse(api.download("/tiles/offline/missing.pmtiles", to) {})
+        assertFalse(api.download("/api/search/api", to) {})
+        assertFalse(api.download("/tiles/offline/../../api/search/api", to) {})
+        assertFalse(api.download("/tiles/offline/%2e%2e/x", to) {})
+        assertEquals(0L, to.length())
+        // only the first of them was asked of the server at all
+        assertTrue(ranges.isEmpty())
+        assertFalse(OkHttpApi { "" }.download(path, to) {})
+    }
+
+    @Test
+    fun `stopping ends the transfer at once and keeps what arrived`() = runBlocking {
+        behaviour = "stall"
+        val to = part()
+        var answer: Boolean? = null
+        val job = CoroutineScope(Dispatchers.Default).launch { answer = api.download(path, to) {} }
+        // the first 100 kB arrive, then the server goes quiet
+        withTimeout(10_000) { while (to.length() < 100_000) Thread.sleep(10) }
+        // well before the 30 s after which a quiet connection would be given up
+        withTimeout(5_000) { job.cancelAndJoin() }
+        // no "failed" for the store to show: the download was stopped
+        assertEquals(null, answer)
+        assertEquals(100_000L, to.length())
+        assertArrayEquals(content.copyOfRange(0, 100_000), to.readBytes())
+    }
+}

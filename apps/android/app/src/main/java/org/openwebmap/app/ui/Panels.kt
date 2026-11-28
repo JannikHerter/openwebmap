@@ -46,6 +46,10 @@ import androidx.lifecycle.repeatOnLifecycle
 import kotlinx.coroutines.delay
 import org.openwebmap.app.core.api.DEPARTURES_REFRESH_MS
 import org.openwebmap.app.core.api.isTransitStop
+import org.openwebmap.app.core.api.upcoming
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -371,6 +375,7 @@ private fun PlacePanel(vm: AppViewModel, ui: UiState, place: Place, saved: Place
         }
         // what our servers know about it, each as it arrives
         val extras = ui.placeExtras.takeIf { it.id == place.id }
+        var boardNow by remember { mutableLongStateOf(vm.now()) }
         if (extras != null && isTransitStop(place)) {
             // a stop's board, new every minute while the card is looked at (not behind another
             // app, not after the card was closed)
@@ -379,19 +384,30 @@ private fun PlacePanel(vm: AppViewModel, ui: UiState, place: Place, saved: Place
                 owner.repeatOnLifecycle(Lifecycle.State.STARTED) {
                     while (true) {
                         vm.refreshDepartures(place)
+                        boardNow = vm.now()
                         delay(DEPARTURES_REFRESH_MS)
                     }
                 }
             }
         }
-        extras?.departures?.takeIf { it.departures.isNotEmpty() }?.let { board ->
+        // only what is still to come: a board that could not be asked for again loses its rows
+        // as they leave, and says that it is of a while ago
+        extras?.departures?.let { upcoming(it.departures, boardNow) }?.takeIf { it.isNotEmpty() }?.let { departures ->
             SectionDivider()
             Text(
                 stringResource(R.string.departures),
                 Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp).testTag("placeDepartures"),
                 style = MaterialTheme.typography.titleSmall,
             )
-            DepartureRows(board.departures)
+            if (extras.departuresStale) {
+                Text(
+                    stringResource(R.string.departuresStale),
+                    Modifier.padding(horizontal = 16.dp).testTag("departuresStale"),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.error,
+                )
+            }
+            DepartureRows(departures)
         }
         extras?.media?.takeIf { it.photos.isNotEmpty() || it.description != null }?.let { media ->
             SectionDivider()

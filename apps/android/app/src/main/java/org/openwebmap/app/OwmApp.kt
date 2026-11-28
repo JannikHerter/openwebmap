@@ -8,11 +8,8 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onStart
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import org.openwebmap.app.core.api.FileDownloads
 import org.openwebmap.app.core.offline.regionAt
@@ -69,9 +66,12 @@ class AppContainer(
 
     /** Android's view of the connection, and the regions downloaded for when there is none. */
     val connectivity = Connectivity(context, onlineOverride)
-    val offline = offlineDirOverride?.let { OfflineStore(context, http, http as? FileDownloads, scope, it) }
-        ?: OfflineStore(context, http, http as? FileDownloads, scope)
     private val offlineEngine = OfflineEngine(context)
+
+    // a region was deleted or replaced: the routing engine lets go of its file, or the storage
+    // would not get the space back while the app runs
+    val offline = offlineDirOverride?.let { OfflineStore(context, http, http as? FileDownloads, scope, it, onRemoved = offlineEngine::closeIfGone) }
+        ?: OfflineStore(context, http, http as? FileDownloads, scope, onRemoved = offlineEngine::closeIfGone)
 
     /** Offline mode is on, or the phone has no connection: maps and routes come from the phone. */
     val offlineActive: Boolean get() = settings.prefs.value.offline || !connectivity.online.value
@@ -117,6 +117,9 @@ class AppContainer(
     val places = PlaceStore(context, scope)
     val location: LocationProvider = locationOverride ?: LocationSource(context, scope)
 
+    /** The time of day, for what is shown as "still to come" (a test names the time of its recordings). */
+    var clock: () -> Long = System::currentTimeMillis
+
     /** How fast a simulated drive goes, in multiples of the route's own speed (tests go faster). */
     var simulationSpeedup = 4.0
 
@@ -126,14 +129,6 @@ class AppContainer(
     val navigation = NavigationController(
         context, scope, NavigationSession(scope, router, traffic, strings, voice), location, voice, settings,
     )
-
-    init {
-        // a region was deleted or replaced: the routing engine lets go of its file, or the
-        // storage would not get the space back while the app runs
-        scope.launch {
-            offline.installed.drop(1).collect { withContext(Dispatchers.Default) { offlineEngine.closeIfGone() } }
-        }
-    }
 }
 
 class OwmApp : Application() {

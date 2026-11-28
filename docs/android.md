@@ -281,7 +281,11 @@ the app's folder on the shared storage (Android removes them with the app):
 The server builds them with `scripts/data/build-offline.sh` (regions in
 `scripts/data/offline-regions.tsv`) into `data/tiles/offline`, which the gateway serves as
 `/tiles/offline/` with the map. Run it again after the map or the routing graph was rebuilt:
-the app offers "Update" for a region whose build changed.
+the app offers "Update" for a region whose build changed. `update-region.sh` does not run
+it ([hosting.md](hosting.md#updating-data)). The gateway serves `regions.json` uncached
+(`no-cache`), the files with the tiles' one-day lifetime (a build's files never change). A
+region built with `REGION=…` (the test region below) stays in the list on later runs until
+its two files are deleted.
 
 **A build's files never change.** `<build>` is the time of the build (`20261128T130623Z`), in
 the names on the server and on the phone. A download that was cut off goes on by asking for
@@ -289,8 +293,10 @@ the rest of the same file (`Range`), which is therefore never another build's; t
 removes older builds once `regions.json` names the new one, so a download of an old build
 ends with "failed" and starts over with the new one on the next tap (the app reads the list
 again before every download). An update is downloaded beside the region in use, which is
-replaced when both new files are complete: an update that fails leaves the old region
-working, and needs room for both for that time.
+replaced when both new files are complete and the list of regions on the phone
+(`installed.json`, written beside the old one and renamed) names them: an update that fails
+leaves the old region working, and needs room for both for that time. A start of the app
+clears away region files the list does not name; what was begun of a download stays.
 
 When they are used: in offline mode (a switch), or by itself while Android reports no
 connection. The phone's map then comes from the smallest downloaded region under the middle
@@ -299,7 +305,9 @@ unless offline. The phone's Valhalla answers instead if **one downloaded region 
 whole trip** and the server gives no answer: no connection, none within 5 s (a dead zone
 where the phone still counts as connected), a gateway whose router is down (5xx), or
 something that is no router's answer (a Wi-Fi's login page). After that the phone is asked
-first for a minute (`RoutingHttp`). Navigation reroutes the same way, so a trip that began
+first for a minute (`RoutingHttp`). A route the phone computed says so on the directions
+panel ("without live traffic and closures", `Route.onPhone`), and navigation never takes
+such a route as "faster": its time has no jams in it, the current route's has. Navigation reroutes the same way, so a trip that began
 online goes on in a dead zone. A badge on the map says "Offline", or that no region covers
 the view.
 

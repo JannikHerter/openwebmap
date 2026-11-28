@@ -103,6 +103,11 @@ data class Route(
      * this is the route outside those hours. Shown with a warning, never taken by itself.
      */
     val timeRestricted: Boolean = false,
+    /**
+     * The phone's own router answered (a downloaded region, see `RoutingHttp`): the times are
+     * without live traffic, and closures are not known to it.
+     */
+    val onPhone: Boolean = false,
     /** The heights along the route (bike and walking previews), where the router has them. */
     val elevation: ElevationProfile? = null,
 ) {

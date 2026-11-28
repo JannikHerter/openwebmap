@@ -74,6 +74,9 @@ class OfflineMapChangesTest {
         container.settings.update { it.copy(offline = true) }
         idle()
         container.offline.delete("koeln")
+        // the files go on another thread
+        val until = System.currentTimeMillis() + 5_000
+        while (container.offline.installed.value.isNotEmpty() && System.currentTimeMillis() < until) Thread.sleep(10)
         idle()
         assertEquals(listOf(null, map, null, map, null, map, null), seen)
         job.cancel()

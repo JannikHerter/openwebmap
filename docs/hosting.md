@@ -280,8 +280,12 @@ builds the images on the box (`up -d --build`).
 | Search index | monthly | the search import script (atomic swap) |
 | Routing graph | monthly | `scripts/data/download.sh osm && scripts/data/build-routing.sh` (builds next to the live graph, then swaps and restarts Valhalla and the traffic container, whose bind mount would otherwise keep the old directory; the traffic service then re-matches its feeds against the new graph by itself) |
 | Public transport | every two weeks | timetables cover only 60 days from the import: `download-transit.sh` + `import-transit.sh` |
+| Offline regions of the Android app | after every new map or routing graph | `scripts/data/build-offline.sh`, on the box that has `data/tiles` and the routing tiles ([android.md](android.md#offline)) |
 
-`scripts/data/update-region.sh` runs all of these (except transit, unless listed in `STEPS`),
+`scripts/data/update-region.sh` runs all of these (except transit, unless listed in `STEPS`,
+and except the offline regions: they are optional, 1–2 GB per federal state, and built from
+the finished map and graph, so run `build-offline.sh` afterwards where you want them; phones
+with a region of the old graph keep using it until they update),
 in parallel where possible. It peaks at ~18 GB RAM (Valhalla build + geocoder import; ~25 GB
 with Photon's import), so on a 16 GB serving box run it **on another machine**:
 

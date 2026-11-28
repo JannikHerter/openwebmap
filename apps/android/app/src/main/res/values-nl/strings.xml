@@ -46,6 +46,7 @@
     <string name="departAt">Vertrek %1$s</string>
     <string name="departLabel">Vertrek om…</string>
     <string name="departures">Vertrektijden</string>
+    <string name="departuresStale">Kon niet worden bijgewerkt: tijden kunnen gewijzigd zijn.</string>
     <string name="destinationLeft">links</string>
     <string name="destinationRight">rechts</string>
     <string name="directions">Route</string>
@@ -162,6 +163,7 @@
     <string name="routeHasFerry">Veerboot</string>
     <string name="routeHasToll">Tol</string>
     <string name="routeNeedsLocation">Uw locatie is nodig als vertrekpunt. Sta locatietoegang toe of kies een vertrekpunt.</string>
+    <string name="routeOnPhone">Op de telefoon berekend: zonder actueel verkeer en afsluitingen.</string>
     <string name="routeTimeRestricted">Een deel van deze route is op dit moment afgesloten voor auto\'s (bijv. een voetgangersgebied met laadtijden): dit is de route buiten die tijden.</string>
     <string name="routeTooFar">Te ver voor deze manier van reizen. Probeer een andere.</string>
     <string name="routing">Routes zoeken…</string>
