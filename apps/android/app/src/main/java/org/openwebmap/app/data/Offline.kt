@@ -115,7 +115,11 @@ class OfflineStore(
         }
     }
 
-    /** Looks at what is there of downloads that were begun (after anything that changes it). */
+    /**
+     * Looks at what is there of downloads that were begun (after anything that changes it).
+     * One look at a time: the last one to finish is the newest.
+     */
+    @Synchronized
     private fun noteBegun() {
         val running = _download.value?.takeIf { it.problem == null }?.region?.id
         _begun.value = dir.listFiles().orEmpty()
@@ -165,6 +169,25 @@ class OfflineStore(
             noteBegun()
         }
         return offered
+    }
+
+    /** Counts what the user asked for last: a download, or the end of one (stop, discard, delete). */
+    @Volatile
+    private var wish = 0
+
+    /**
+     * Downloads the build of a region the server has now (the list on the screen may be of a
+     * while ago; `onList`: the one just read). Stopping, discarding or deleting meanwhile takes
+     * the wish back: a region is not downloaded again behind a "Delete".
+     */
+    fun startNewest(region: OfflineRegion, onList: (List<OfflineRegion>) -> Unit = {}) {
+        if (job?.isActive == true) return
+        val mine = ++wish
+        scope.launch {
+            val list = available()
+            if (list != null) onList(list)
+            if (wish == mine) start(list?.firstOrNull { it.id == region.id } ?: region)
+        }
     }
 
     /** Downloads a region (or goes on with one that was cut off). One at a time. */
@@ -265,6 +288,7 @@ class OfflineStore(
 
     /** Stops the download; what arrived stays, to go on from later. */
     fun cancel() {
+        wish++
         val stopped = synchronized(decision) {
             // both files are there and are becoming the region this moment: too late to stop
             if (committing) return
@@ -280,6 +304,7 @@ class OfflineStore(
     /** Throws away what was begun of a download of a region; the region itself, if it is there, stays. */
     fun discard(id: String) {
         if (!isRegionId(id)) return
+        wish++
         val stopped = if (_download.value?.region?.id == id) job.also { cancel() } else null
         scope.launch(io) {
             stopped?.join()
@@ -291,6 +316,7 @@ class OfflineStore(
     /** Removes a region: its files, and what was begun of a download of it. */
     fun delete(id: String) {
         if (!isRegionId(id)) return
+        wish++
         val stopped = if (_download.value?.region?.id == id) job.also { cancel() } else null
         scope.launch(io) {
             // a download of it that was just stopped: not one to finish beside the deletion

@@ -82,7 +82,7 @@ internal fun DirectionsPanel(vm: AppViewModel, ui: UiState, prefs: Prefs, reques
     val strings = vm.strings
     val locale = Locale.forLanguageTag(strings.locale)
     // new routes are on their way while the ones of before still show (an option was changed)
-    val reloading = !prefs.transit && ui.routeLoad == RouteLoad.LOADING && ui.routes.isNotEmpty()
+    val reloading = keepsRoutesShown(ui.routeLoad, ui.routes.size, prefs.transit)
     Column(Modifier.verticalScroll(rememberScrollState()).testTag("directionsPanel")) {
         PanelHeader(stringResource(R.string.directions), onBack = { vm.back() })
         Row(Modifier.padding(start = 16.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {

@@ -193,6 +193,63 @@ class OfflineStoreTest {
     }
 
     @Test
+    fun `a download is of the build the server has now, and not begun behind a delete`() = runTest {
+        val store = store()
+        store.start(koeln)
+        advanceUntilIdle()
+        // the screen still shows the old list; the server has built the region anew
+        serveRebuilt()
+        val list = CompletableDeferred<String>()
+        http.on("/tiles/offline/regions.json") { ok(list.await()) }
+        val seen = ArrayList<List<OfflineRegion>>()
+        // "Update" is tapped, and "Delete" while the list is still on its way
+        store.startNewest(koeln) { seen += it }
+        runCurrent()
+        store.delete("koeln")
+        list.complete("""{"regions":[{"id":"koeln","name":"Köln","bbox":[6.8,50.85,7.1,51.05],"mapBytes":5,"routingBytes":7,"built":"20261205T100000Z"}]}""")
+        advanceUntilIdle()
+        assertEquals(listOf(listOf(rebuilt)), seen)
+        assertNull(store.download.value)
+        assertEquals(emptyList<OfflineRegion>(), store.installed.value)
+        assertEquals(2, files.asked.size)
+        assertTrue(dir.list().orEmpty().none { it.startsWith("koeln.") })
+
+        // without anything in between: the build of the list just read, not the one tapped
+        store.startNewest(koeln)
+        advanceUntilIdle()
+        assertEquals(listOf(rebuilt), store.installed.value)
+        assertEquals("MAP??", store.mapFile(rebuilt).readText())
+        // no list to be had: the one that was tapped
+        http.on("/tiles/offline/regions.json") { throw ApiException("no connection") }
+        store.delete("koeln")
+        advanceUntilIdle()
+        store.startNewest(koeln)
+        advanceUntilIdle()
+        assertEquals(listOf(koeln), store.installed.value)
+    }
+
+    @Test
+    fun `reading the list leaves the download that is running, whatever its build`() = runTest {
+        val store = store()
+        val closing = CompletableDeferred<Unit>()
+        files.closing = closing
+        files.cutAfter = 3
+        store.start(koeln)
+        runCurrent()
+        // the server builds the region anew while its old build is on its way
+        http.on("/tiles/offline/regions.json") {
+            ok("""{"regions":[{"id":"koeln","name":"Köln","bbox":[6.8,50.85,7.1,51.05],"mapBytes":5,"routingBytes":7,"built":"20261205T100000Z"}]}""")
+        }
+        File(dir, "koeln.20261128T130623Z.pmtiles.part").writeText("ma")
+        assertEquals(listOf(rebuilt), store.available())
+        runCurrent()
+        assertTrue(File(dir, "koeln.20261128T130623Z.pmtiles.part").exists())
+        files.closing = null
+        closing.complete(Unit)
+        advanceUntilIdle()
+    }
+
+    @Test
     fun `an answer that is no list of regions leaves what was begun`() = runTest {
         val store = store()
         files.cutAfter = 3

@@ -49,7 +49,7 @@ import org.openwebmap.app.core.model.withSaved
 import org.openwebmap.app.core.model.withoutSaved
 import org.openwebmap.app.core.nav.Simulation
 import org.openwebmap.app.core.offline.OfflineRegion
-import org.openwebmap.app.core.offline.regionAt
+import org.openwebmap.app.core.offline.regionNear
 import org.openwebmap.app.core.text.Incoming
 import org.openwebmap.app.core.text.parseCoordinates
 import org.openwebmap.app.data.BaseLayer
@@ -71,6 +71,13 @@ enum class SearchTarget { EXPLORE, FROM, TO, VIA }
 enum class Load { IDLE, LOADING, DONE, ERROR }
 
 enum class RouteLoad { IDLE, LOCATING, LOADING, READY, NO_ROUTE, TOO_FAR, OUTSIDE_REGION, ERROR, NO_LOCATION }
+
+/**
+ * Whether the routes of before stay on the panel, dimmed, while new ones are on their way (an
+ * option was changed): also while a position is waited for first, which can take a minute.
+ */
+fun keepsRoutesShown(load: RouteLoad, routes: Int, transit: Boolean): Boolean =
+    !transit && routes > 0 && (load == RouteLoad.LOADING || load == RouteLoad.LOCATING)
 
 data class UiState(
     /** The panels opened on top of each other; the last is shown, "back" drops it. */
@@ -118,8 +125,10 @@ data class UiState(
     val collapsed: Boolean = false,
     /** Maps and routes come from the phone: offline mode is on, or there is no connection. */
     val offline: Boolean = false,
-    /** The file of the downloaded region the map is drawn from while offline (none covers the view: null). */
+    /** The file of the downloaded region the map is drawn from while offline (none on the phone: null). */
     val offlineMap: String? = null,
+    /** That region contains the middle of the view (else it is the nearest one, beside the view). */
+    val offlineCovered: Boolean = false,
     /** The regions the server offers for download (null: not asked yet, or no answer). */
     val offlineAvailable: List<OfflineRegion>? = null,
     val offlineLoad: Load = Load.IDLE,
@@ -270,7 +279,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         extrasJob?.cancel()
         // everything of the panels goes; what the map is drawn from does not change with them
         _ui.update {
-            UiState(following = it.following, offline = it.offline, offlineMap = it.offlineMap, offlineAvailable = it.offlineAvailable, offlineLoad = it.offlineLoad)
+            UiState(
+                following = it.following, offline = it.offline, offlineMap = it.offlineMap, offlineCovered = it.offlineCovered,
+                offlineAvailable = it.offlineAvailable, offlineLoad = it.offlineLoad,
+            )
         }
     }
 
@@ -695,9 +707,15 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     private fun refreshOffline() {
         val active = c.offlineActive
         val at = viewCenter ?: c.location.anyFix()?.lngLat
-        val region = if (active && at != null) regionAt(c.offline.installed.value, at) else null
+        // the region under the middle of the view, or the nearest one: looking just past a
+        // region's edge must not take its map away
+        val region = if (active && at != null) regionNear(c.offline.installed.value, at) else null
         val file = region?.let { c.offline.mapFile(it).path }
-        _ui.update { if (it.offline == active && it.offlineMap == file) it else it.copy(offline = active, offlineMap = file) }
+        val covered = region != null && at != null && region.contains(at)
+        _ui.update {
+            if (it.offline == active && it.offlineMap == file && it.offlineCovered == covered) it
+            else it.copy(offline = active, offlineMap = file, offlineCovered = covered)
+        }
     }
 
     fun openOffline() {
@@ -719,12 +737,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
      * Downloads a region: the build the server has now, whatever the list on the screen says
      * (it may have been built anew since the list was read; a build's files are its own).
      */
-    fun downloadRegion(region: OfflineRegion) {
-        viewModelScope.launch {
-            val list = c.offline.available()
-            if (list != null) _ui.update { it.copy(offlineAvailable = list, offlineLoad = Load.DONE) }
-            c.offline.start(list?.firstOrNull { it.id == region.id } ?: region)
-        }
+    fun downloadRegion(region: OfflineRegion) = c.offline.startNewest(region) { list ->
+        _ui.update { it.copy(offlineAvailable = list, offlineLoad = Load.DONE) }
     }
 
     fun cancelDownload() = c.offline.cancel()

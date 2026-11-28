@@ -12,7 +12,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onStart
 import okhttp3.OkHttpClient
 import org.openwebmap.app.core.api.FileDownloads
-import org.openwebmap.app.core.offline.regionAt
+import org.openwebmap.app.core.offline.regionNear
 import org.openwebmap.app.location.anyFix
 import org.openwebmap.app.data.Connectivity
 import org.openwebmap.app.data.Images
@@ -80,7 +80,8 @@ class AppContainer(
     fun offlineMapHere(): String? {
         if (!offlineActive) return null
         val at = location.anyFix()?.lngLat ?: return null
-        return regionAt(offline.installed.value, at)?.let { offline.mapFile(it).path }
+        // the region the phone is in, or the nearest one (the server's map shows nothing now)
+        return regionNear(offline.installed.value, at)?.let { offline.mapFile(it).path }
     }
 
     /**
@@ -94,7 +95,7 @@ class AppContainer(
             connectivity.online,
             offline.installed,
             // which region the position is in, not every position
-            location.fixes.map { fix -> regionAt(offline.installed.value, fix.lngLat)?.files }.onStart { emit(null) }.distinctUntilChanged(),
+            location.fixes.map { fix -> regionNear(offline.installed.value, fix.lngLat)?.files }.onStart { emit(null) }.distinctUntilChanged(),
         ) { _, _, _, _ -> offlineMapHere() }.distinctUntilChanged()
     }
 

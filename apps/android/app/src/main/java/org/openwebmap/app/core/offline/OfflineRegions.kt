@@ -60,17 +60,19 @@ fun isBuildStamp(built: String): Boolean = BUILD_STAMP.matches(built)
 fun parseRegionList(json: String): List<OfflineRegion>? {
     val root = runCatching { lenient.parseToJsonElement(json) }.getOrNull() as? JsonObject ?: return null
     if (root["regions"] !is JsonArray) return null
-    return parseRegions(json)
+    // an entry that is no region at all (`null`, a number): not a list to draw conclusions from
+    val list = runCatching { lenient.decodeFromString<RegionList>(json) }.getOrNull() ?: return null
+    return usable(list)
 }
 
 /** As `parseRegionList`, with nothing for what can't be read (the phone's own list). */
-fun parseRegions(json: String): List<OfflineRegion> {
-    val list = runCatching { lenient.decodeFromString<RegionList>(json) }.getOrNull() ?: return emptyList()
-    return list.regions.filter { r ->
-        val b = r.bounds
-        isRegionId(r.id) && isBuildStamp(r.built) && b != null && b.west < b.east && b.south < b.north && r.mapBytes > 0 && r.routingBytes > 0
-    }.map { it.copy(name = it.name.take(80).ifBlank { it.id }) }
-}
+fun parseRegions(json: String): List<OfflineRegion> =
+    runCatching { lenient.decodeFromString<RegionList>(json) }.getOrNull()?.let(::usable).orEmpty()
+
+private fun usable(list: RegionList): List<OfflineRegion> = list.regions.filter { r ->
+    val b = r.bounds
+    isRegionId(r.id) && isBuildStamp(r.built) && b != null && b.west < b.east && b.south < b.north && r.mapBytes > 0 && r.routingBytes > 0
+}.map { it.copy(name = it.name.take(80).ifBlank { it.id }) }
 
 fun encodeRegions(regions: List<OfflineRegion>): String = lenient.encodeToString(RegionList.serializer(), RegionList(regions))
 
@@ -78,6 +80,19 @@ private fun area(r: OfflineRegion): Double = r.bounds?.let { (it.east - it.west)
 
 /** The region to draw the map from at a point: the smallest downloaded one that contains it. */
 fun regionAt(regions: List<OfflineRegion>, at: LngLat): OfflineRegion? = regions.filter { it.contains(at) }.minByOrNull(::area)
+
+/**
+ * The region to draw the map from when there is no connection: the one at the point, or the
+ * nearest one. A view whose middle is just beyond a region's edge still shows the region
+ * (the server's map would show nothing at all).
+ */
+fun regionNear(regions: List<OfflineRegion>, at: LngLat): OfflineRegion? = regionAt(regions, at) ?: regions.minByOrNull { r ->
+    val b = r.bounds ?: return@minByOrNull Double.MAX_VALUE
+    // how far outside the box, in degrees (a rough measure is enough to tell regions apart)
+    val dx = maxOf(b.west - at.lon, 0.0, at.lon - b.east)
+    val dy = maxOf(b.south - at.lat, 0.0, at.lat - b.north)
+    dx * dx + dy * dy
+}
 
 /**
  * The regions that can route between points: those that contain them all, the smallest first

@@ -106,7 +106,7 @@ OwmApp.kt      AppContainer: everything that lives as long as the process
   now, at a time or arrive by one, step-free walks, earlier and later connections). A walk of
   a step-free plan that has steps, or that the service couldn't check, says so. A
   connection is read, not navigated. Changing an option keeps the routes on the screen,
-  dimmed, until the new ones arrive.
+  dimmed, until the new ones arrive (also while a position is waited for first).
 - **Place cards** show what OpenStreetMap has (opening hours with "open now" where they are
   simple enough to work out, phone, website) and what our servers know: departures at stops
   (asked again every minute while the card is on the screen, only those still to come, and
@@ -274,7 +274,9 @@ the app's folder on the shared storage (Android removes them with the app):
 
 - `<id>.<build>.pmtiles`, the region's map (cut from the basemap, one zoom level below the
   server's). MapLibre draws it from the file (`pmtiles://file://…`); fonts and sprites come
-  from the app (`assets/offline`, copied by `scripts/copy-offline-assets.sh`).
+  from the app (`assets/offline`, copied by `scripts/copy-offline-assets.sh`: every glyph
+  range of the style's four fonts, ~9 MB in the app. A range that is missing is a failed
+  request, which can hold up all the labels of a map tile, so a subset is not enough).
 - `<id>.<build>.routing.tar`, Valhalla's routing tiles of the region. Valhalla itself runs on
   the phone (`io.github.rallista:valhalla-mobile`, Valhalla 3.9.2; 6–8 MB per processor type)
   and answers the same JSON requests as the server (`data/Offline.kt`, `core/offline`).
@@ -296,7 +298,8 @@ the names on the server and on the phone. A download that was cut off goes on by
 the rest of the same file (`Range`), which is therefore never another build's; the script
 removes older builds once `regions.json` names the new one, so a download of an old build
 ends with "failed" and starts over with the new one on the next tap (the app reads the list
-again before every download). An update is downloaded beside the region in use, which is
+again before every download, `OfflineStore.startNewest`; a "Delete", "Discard" or "Cancel"
+tapped while that list is on its way takes the download back). An update is downloaded beside the region in use, which is
 replaced when both new files are complete and the list of regions on the phone
 (`installed.json`, written beside the old one and renamed) names them: an update that fails
 leaves the old region working, and needs room for both for that time. A start of the app
@@ -311,13 +314,15 @@ exclude each other: whichever comes first happens.
 
 When they are used: in offline mode (a switch), or by itself while Android reports no
 connection. The phone's map then comes from the smallest downloaded region under the middle
-of the view, the car's from the region the car is in. A route is asked of the server first
+of the view, the car's from the region the car is in; beyond every region, from the nearest
+one (looking just past a region's edge must not take its map away: the server's would show
+nothing). A route is asked of the server first
 unless offline. The phone's Valhalla answers instead if **one downloaded region contains the
 whole trip** (the smallest such region first; if its extract has no way, a larger one
 around it) and the server gives no answer: no connection, none within 5 s (a dead zone
 where the phone still counts as connected), a gateway whose router is down (5xx), or
-something that is no router's answer (a Wi-Fi's login page, JSON without a route or a
-router's error code). After that the phone is asked
+something that is no router's answer (a Wi-Fi's login page, JSON without a route's line, a
+stretch's time, a route's edges or a router's error code: `RoutingHttp.fromRouter`). After that the phone is asked
 first for a minute (`RoutingHttp`). What the phone has no way for during that minute is
 still asked of the server. A route the phone computed says so on the directions panel
 ("without live traffic and closures", `Route.onPhone`), is not compared with the server's

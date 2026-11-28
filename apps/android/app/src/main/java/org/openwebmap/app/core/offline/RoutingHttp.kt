@@ -64,12 +64,20 @@ class RoutingHttp(
     }
 
     /**
-     * Whether this is a router's word: a route, the edges of one, or its "no" with a code.
-     * Not a gateway's error, a Wi-Fi's login page or some other JSON a box in between made up.
+     * Whether this is a router's word on what was asked: a route with its line, the time of
+     * one, the edges of one, or its "no" with a code. Not a gateway's error, a Wi-Fi's login
+     * page or some JSON a box in between made up (an answer the app could do nothing with
+     * must not stand in the way of the phone's own).
      */
-    private fun fromRouter(answer: HttpResponse): Boolean {
+    private fun fromRouter(path: String, answer: HttpResponse): Boolean {
         if (answer.status >= 500 || !answer.body.trimStart().startsWith("{")) return false
-        return if (answer.ok) ROUTER_ANSWER.containsMatchIn(answer.body) else answer.body.contains("\"error_code\"")
+        if (!answer.ok) return ROUTER_ERROR.containsMatchIn(answer.body)
+        return when (path.substringAfterLast('/')) {
+            "route" -> TRIP.containsMatchIn(answer.body) && SHAPE.containsMatchIn(answer.body)
+            "trace_route" -> TRIP.containsMatchIn(answer.body) && TIME.containsMatchIn(answer.body)
+            "trace_attributes" -> EDGES.containsMatchIn(answer.body)
+            else -> true
+        }
     }
 
     /** The server's answer if it gives one in time and it is a router's; null otherwise. */
@@ -79,7 +87,7 @@ class RoutingHttp(
         } catch (_: ApiException) {
             null
         }
-        return answer?.takeIf(::fromRouter)
+        return answer?.takeIf { fromRouter(path, it) }
     }
 
     override suspend fun postJson(path: String, body: String): HttpResponse {
@@ -99,8 +107,12 @@ class RoutingHttp(
     }
 
     companion object {
-        /** What Valhalla's answers to /route, /trace_route and /trace_attributes have in them. */
-        private val ROUTER_ANSWER = Regex("\"trip\"\\s*:\\s*\\{|\"edges\"\\s*:\\s*\\[")
+        // what Valhalla's answers have in them
+        private val TRIP = Regex("\"trip\"\\s*:\\s*\\{")
+        private val SHAPE = Regex("\"shape\"\\s*:\\s*\"[^\"]")
+        private val TIME = Regex("\"time\"\\s*:\\s*[0-9]")
+        private val EDGES = Regex("\"edges\"\\s*:\\s*\\[")
+        private val ROUTER_ERROR = Regex("\"error_code\"\\s*:\\s*[0-9]")
 
         /**
          * The phone's router computes for seconds and holds one graph: one request at a time,

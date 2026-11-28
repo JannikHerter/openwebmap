@@ -215,7 +215,7 @@ fun OwmScreen(vm: AppViewModel, fold: Fold?, requestLocation: () -> Unit) {
                     onBaseLayer = vm::setBaseLayer,
                     offlineNote = when {
                         !ui.offline -> null
-                        ui.offlineMap == null -> stringResource(R.string.offlineNoMapHere)
+                        !ui.offlineCovered -> stringResource(R.string.offlineNoMapHere)
                         else -> stringResource(R.string.offlineBadge)
                     },
                 )

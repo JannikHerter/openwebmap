@@ -29,7 +29,7 @@ class OfflineMapChangesTest {
     private fun idle() = shadowOf(Looper.getMainLooper()).idle()
 
     @Test
-    fun `the map file follows the first position, offline mode, the region and the way out of it`() {
+    fun `the map file follows the first position, offline mode and the regions on the phone`() {
         // a region on the phone, as a download leaves it
         val dir = File(app.cacheDir, "offline-map-test").apply {
             deleteRecursively()
@@ -60,16 +60,16 @@ class OfflineMapChangesTest {
         location.emit(Fix(RUDOLFPLATZ.lngLat, speedMps = 10.0, accuracyM = 5.0))
         idle()
         assertEquals(2, seen.size)
-        // out of the region, and back
+        // out of the region: still its map (the nearest there is; the server's shows nothing)
         location.emit(Fix(berlin, speedMps = 10.0, accuracyM = 5.0))
         idle()
         location.emit(Fix(COLOGNE, speedMps = 10.0, accuracyM = 5.0))
         idle()
-        assertEquals(listOf(null, map, null, map), seen)
+        assertEquals(listOf(null, map), seen)
         // offline mode off again (and a connection): the server's map
         container.settings.update { it.copy(offline = false) }
         idle()
-        assertEquals(listOf(null, map, null, map, null), seen)
+        assertEquals(listOf(null, map, null), seen)
         // the region is deleted while offline
         container.settings.update { it.copy(offline = true) }
         idle()
@@ -78,7 +78,7 @@ class OfflineMapChangesTest {
         val until = System.currentTimeMillis() + 5_000
         while (container.offline.installed.value.isNotEmpty() && System.currentTimeMillis() < until) Thread.sleep(10)
         idle()
-        assertEquals(listOf(null, map, null, map, null, map, null), seen)
+        assertEquals(listOf(null, map, null, map, null), seen)
         job.cancel()
     }
 }
