@@ -7,6 +7,7 @@ import org.openwebmap.app.core.geo.snapToLine
 import org.openwebmap.app.core.model.EventGeometry
 import org.openwebmap.app.core.model.TrafficEvent
 import kotlin.math.PI
+import kotlin.math.ceil
 import kotlin.math.cos
 import kotlin.math.hypot
 import kotlin.math.max
@@ -116,6 +117,9 @@ fun worthSwitching(
 /** Two routes this close run on the same road (their shapes there come from the same edges). */
 private const val SAME_ROAD_M = 10.0
 
+/** A long straight piece of a route is checked every so far, not only at its ends. */
+private const val SAME_ROAD_STEP_M = 20.0
+
 /**
  * Whether a car at `at`, on the route being driven, can still follow a fresh route: it is on
  * it, and for `leadM` more the fresh route runs along the driven one, onwards from the car.
@@ -130,14 +134,24 @@ fun canStillFollow(candidate: List<LngLat>, current: List<LngLat>, at: LngLat, l
     var reached = (snapToLine(current, at) ?: return false).alongM
     val until = here.alongM + leadM
     var along = 0.0
-    for (i in candidate.indices) {
-        if (i > 0) along += distanceM(candidate[i - 1], candidate[i])
-        if (along <= here.alongM) continue
-        val onCurrent = snapToLine(current, candidate[i]) ?: return false
-        if (onCurrent.distanceM > SAME_ROAD_M || onCurrent.alongM < reached - SAME_ROAD_M) return false
-        reached = max(reached, onCurrent.alongM)
-        // the first point beyond the lead is checked too: the stretch up to it is shared
-        if (along >= until) return true
+    for (i in 1 until candidate.size) {
+        val a = candidate[i - 1]
+        val b = candidate[i]
+        val length = distanceM(a, b)
+        // Along the piece, not only at its end: two routes that part at a fork and meet
+        // again 800 m on may both be one straight piece with nothing in between.
+        val steps = max(1, ceil(length / SAME_ROAD_STEP_M).toInt())
+        for (k in 1..steps) {
+            val t = k.toDouble() / steps
+            val pointAlong = along + length * t
+            if (pointAlong <= here.alongM) continue
+            val p = LngLat(a.lon + (b.lon - a.lon) * t, a.lat + (b.lat - a.lat) * t)
+            val onCurrent = snapToLine(current, p) ?: return false
+            if (onCurrent.distanceM > SAME_ROAD_M || onCurrent.alongM < reached - SAME_ROAD_M) return false
+            reached = max(reached, onCurrent.alongM)
+            if (pointAlong >= until) return true
+        }
+        along += length
     }
     // the fresh route ends before that (the destination is near): nothing to miss
     return true

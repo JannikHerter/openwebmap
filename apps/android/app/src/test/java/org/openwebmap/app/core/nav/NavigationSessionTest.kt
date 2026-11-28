@@ -886,8 +886,9 @@ class NavigationSessionTest {
         // three positions beside the route: a new one is asked for (the answer is not in yet)
         repeat(3) { session.onFix(fix(beside(200.0 + it * 30))) }
         assertEquals(RouteStatus.REROUTING, state.status)
-        // … and the driver turns back onto the route before it arrives
+        // … and the driver turns back onto the route before it arrives, driving on along it
         session.onFix(fix(onRoute(320.0)))
+        session.onFix(fix(onRoute(340.0)))
         settle()
         assertEquals(RouteStatus.READY, state.status)
         assertSame(route, state.route)
@@ -976,6 +977,7 @@ class NavigationSessionTest {
         session.start(route, trip, RouteOptions())
         repeat(3) { session.onFix(fix(beside(200.0 + it * 30))) }
         session.onFix(fix(onRoute(320.0)))
+        session.onFix(fix(onRoute(340.0)))
         // a tunnel on the route: the answer arrives while there is no position
         advance(30_000)
         assertEquals(GpsProblem.WAITING, state.gps)
@@ -1005,20 +1007,89 @@ class NavigationSessionTest {
     fun `beside the route its turns are not spoken, back on it they are`() = navTest {
         http.on("/api/route/route") { throw ApiException("no connection") }
         session.start(route, trip, RouteOptions())
-        // 50 m before a turn of the route, but on a road 150 m beside it
-        val turnM = cum[route.maneuvers[1].beginShapeIndex]
-        repeat(3) { session.onFix(fix(beside(turnM - 50))) }
+        // 60 m before a turn of the route, but on a road 150 m beside it
+        val turnM = cum[route.maneuvers.first { cum[it.beginShapeIndex] > 300 }.beginShapeIndex]
+        repeat(3) { session.onFix(fix(beside(turnM - 60))) }
         assertEquals(listOf("Recalculating…"), voice.texts)
         // on the route's line there, while a new route is asked for: this may be a road that
         // crosses the old route, so its turn is still not said
-        session.onFix(fix(onRoute(turnM - 45)))
-        session.onFix(fix(onRoute(turnM - 40)))
+        session.onFix(fix(onRoute(turnM - 60)))
+        session.onFix(fix(onRoute(turnM - 50)))
         assertEquals(listOf("Recalculating…"), voice.texts)
-        // three positions along it: back on the route, and its turn is said
-        session.onFix(fix(onRoute(turnM - 35)))
+        // three positions onwards along it: back on the route, and its turn is said
+        session.onFix(fix(onRoute(turnM - 40)))
         assertEquals(RouteStatus.READY, state.status)
         session.onFix(fix(onRoute(turnM - 30)))
         assertEquals(2, voice.texts.size)
+    }
+
+    @Test
+    fun `standing where the detour crosses the old route is not being back on it`() = navTest {
+        http.on("/api/route/route") {
+            delay(60_000)
+            ok(fixture("route/koeln-car-reroute.json"))
+        }
+        session.start(route, trip, RouteOptions())
+        repeat(3) { session.onFix(fix(beside(200.0 + it * 30))) }
+        settle()
+        // a red light on the road of the detour, a few metres from the old route's line: the
+        // same position again and again, without a direction of travel
+        val light = Fix(onRoute(320.0), speedMps = 0.0, accuracyM = 5.0)
+        repeat(6) { session.onFix(light) }
+        assertEquals(RouteStatus.REROUTING, state.status)
+        assertEquals(TurnShown.NONE, state.turnShown)
+        assertEquals(listOf("Recalculating…"), voice.texts)
+        // … and a late answer is taken: one such position says nothing about the road
+        advance(60_000)
+        assertEquals(routeFixture("route/koeln-car-reroute.json").shape, state.route.shape)
+    }
+
+    @Test
+    fun `no arrival while a new route is asked for, however close its end is`() = navTest {
+        http.on("/api/route/route") {
+            delay(60_000)
+            ok(fixture("route/koeln-car-reroute.json"))
+        }
+        session.start(route, trip, RouteOptions())
+        repeat(3) { session.onFix(fix(beside(200.0 + it * 30))) }
+        settle()
+        // the detour passes the old route's end (on the other bank, for all the app knows)
+        session.onFix(fix(route.shape.last()))
+        assertFalse(state.arrived)
+        assertEquals(RouteStatus.REROUTING, state.status)
+        assertEquals(listOf("Recalculating…"), voice.texts)
+    }
+
+    @Test
+    fun `a way round a closure that leaves the route too soon is asked for again half a minute later`() = navTest {
+        reports = listOf(report("closed", "closure", fromM = 4_000.0, toM = 4_300.0, blocking = true))
+        // leaves the route 300 m ahead: closer than a turn is first told (400 m at this speed)
+        routerOffers(otherWay(timeS = 1_500.0, sharedM = 300.0), restS = 1_100.0)
+        session.start(route, trip, RouteOptions())
+        settle()
+        session.onFix(fix(onRoute(30.0)))
+        driveOn(180_000)
+        assertSame(route, state.route)
+        driveOn(30_000)
+        assertEquals(listOf(180_000L, 210_000L), routeRequestsAt)
+        // without a closure the next check is the usual one
+        assertSame(route, state.route)
+    }
+
+    @Test
+    fun `a trip that follows a route change at once has its turns said without waiting`() = navTest {
+        routerOffers(otherWay(timeS = 600.0), restS = 1_100.0)
+        session.start(route, trip, RouteOptions())
+        session.onFix(fix(onRoute(30.0)))
+        driveOn(180_000)
+        assertNotNull(state.notice)
+        // ended within the seconds in which a turn waits behind the notice …
+        session.stop()
+        session.start(route, trip, RouteOptions())
+        val turnM = cum[route.maneuvers.first { cum[it.beginShapeIndex] > 300 }.beginShapeIndex]
+        session.onFix(fix(onRoute(turnM - 30)))
+        // … the next trip's turn cuts in as usual
+        assertTrue(voice.said.last().interrupt)
     }
 
     @Test
@@ -1050,6 +1121,11 @@ class NavigationSessionTest {
         assertEquals(TurnShown.NONE, state.turnShown)
         session.onFix(fix(onRoute(30.0)))
         assertEquals(TurnShown.LIVE, state.turnShown)
+        // beside the route, with a position too vague to ask for a new one: not its turn
+        session.onFix(fix(beside(100.0), accuracyM = 60.0))
+        assertEquals(RouteStatus.READY, state.status)
+        assertEquals(TurnShown.NONE, state.turnShown)
+        session.onFix(fix(onRoute(30.0)))
         // a tunnel: the turn of the last position, said to be that
         advance(16_000)
         assertEquals(TurnShown.LAST_KNOWN, state.turnShown)
@@ -1296,5 +1372,27 @@ class NavigationSessionTest {
         assertNull(asked.json["date_time"])
         assertEquals(TravelMode.WALK, state.route.mode)
         assertEquals(RouteStatus.READY, state.status)
+    }
+
+    @Test
+    fun `standing beside the road the route begins on, a new route is asked for once, not again and again`() = navTest {
+        // a square, a field, a large car park: the nearest road is more than 50 m away, and
+        // every route from here begins there
+        http.on("/api/route/route") { ok(fixture("route/koeln-car.json")) }
+        session.start(route, trip, RouteOptions())
+        val here = beside(0.0)
+        repeat(30) {
+            session.onFix(Fix(here, speedMps = 0.0, accuracyM = 5.0))
+            advance(1_000)
+        }
+        assertEquals(1, routeRequestsAt.size)
+        assertEquals(listOf("Recalculating…"), voice.texts)
+        assertEquals(RouteStatus.READY, state.status)
+        // driving off from there, away from the route: asked again from the new place
+        repeat(3) {
+            session.onFix(fix(beside(400.0)))
+            advance(1_000)
+        }
+        assertEquals(2, routeRequestsAt.size)
     }
 }

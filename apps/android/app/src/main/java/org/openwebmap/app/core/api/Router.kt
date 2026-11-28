@@ -320,7 +320,7 @@ class Router(
                             // a moving car: the road in its direction is preferred, so the
                             // route does not begin with a U-turn or on the opposite carriageway
                             if (i == 0 && headingDeg != null) {
-                                put("heading", Math.round(headingDeg).toInt())
+                                put("heading", Math.round(headingDeg).toInt().mod(360))
                                 put("heading_tolerance", 60)
                             }
                             // stops are stops: a leg ends there, and turning round is allowed

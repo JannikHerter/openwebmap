@@ -85,6 +85,8 @@ class NavigationScreenTest : CarTest() {
     @Test
     fun `arriving says so, with the side of the road, and leaves only End`() {
         val screen = navigating()
+        // by way of the route's middle: a position is looked for near the last one on the route
+        driveTo(state.route.shape[state.route.shape.size / 2])
         driveTo(state.route.shape.last(), speedMps = 2.0)
         assertTrue(state.arrived)
         val message = screen.message()
@@ -109,6 +111,8 @@ class NavigationScreenTest : CarTest() {
         http.offline = false
         idle(6_000)
         assertEquals(RouteStatus.READY, state.status)
+        // (the recorded answer is the route from the start: on it, its first step shows)
+        driveTo(state.route.shape.first())
         assertNotNull(screen.routing().currentStep)
     }
 

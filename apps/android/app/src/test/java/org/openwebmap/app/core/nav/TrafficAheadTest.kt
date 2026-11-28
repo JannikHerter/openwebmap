@@ -194,6 +194,19 @@ class TrafficAheadTest {
     }
 
     @Test
+    fun `a fork on a long straight piece without points in between is seen`() {
+        // the driven road bends north-east for 800 m and comes back; the other way goes
+        // straight on from the fork 20 m ahead of the car and meets it again
+        val fork = LngLat(6.91, 50.9)
+        val meet = LngLat(6.9214, 50.9)
+        val bent = listOf(LngLat(6.9, 50.9), fork, LngLat(6.9157, 50.9015), meet, LngLat(6.95, 50.9))
+        val straight = listOf(LngLat(6.9, 50.9), fork, meet, LngLat(6.95, 50.9))
+        assertFalse(canStillFollow(straight, bent, LngLat(6.9097, 50.9), 625.0))
+        // the same way far before the fork: nothing to miss within the lead
+        assertTrue(canStillFollow(straight, bent, LngLat(6.9, 50.9), 400.0))
+    }
+
+    @Test
     fun `the same road to the end can be followed, and a way that ends within the lead`() {
         assertTrue(canStillFollow(road, road, road[100], 300.0))
         assertTrue(canStillFollow(road.take(12), road, road[10], 300.0))

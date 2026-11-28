@@ -97,6 +97,9 @@ export function minSavingS(remainingS: number): number {
 /** Two routes this close run on the same road (their shapes there come from the same edges). */
 const SAME_ROAD_M = 10;
 
+/** A long straight piece of a route is checked every so far, not only at its ends. */
+const SAME_ROAD_STEP_M = 20;
+
 /**
  * Whether a car at `at`, on the route being driven, can still follow a fresh route: it is on
  * it, and for `leadM` more the fresh route runs along the driven one, onwards from the car.
@@ -117,16 +120,25 @@ export function canStillFollow(
   if (reached === undefined) return false;
   const until = here.alongM + leadM;
   let along = 0;
-  for (let i = 0; i < candidate.length; i++) {
-    const p = candidate[i] as LngLat;
-    if (i > 0) along += distanceM(candidate[i - 1] as LngLat, p);
-    if (along <= here.alongM) continue;
-    const onCurrent = snapToLine(current, p);
-    if (!onCurrent || onCurrent.distanceM > SAME_ROAD_M) return false;
-    if (onCurrent.alongM < reached - SAME_ROAD_M) return false;
-    reached = Math.max(reached, onCurrent.alongM);
-    // the first point beyond the lead is checked too: the stretch up to it is shared
-    if (along >= until) return true;
+  for (let i = 1; i < candidate.length; i++) {
+    const a = candidate[i - 1] as LngLat;
+    const b = candidate[i] as LngLat;
+    const length = distanceM(a, b);
+    // Along the piece, not only at its end: two routes that part at a fork and meet again
+    // 800 m on may both be one straight piece with nothing in between.
+    const steps = Math.max(1, Math.ceil(length / SAME_ROAD_STEP_M));
+    for (let k = 1; k <= steps; k++) {
+      const t = k / steps;
+      const pointAlong = along + length * t;
+      if (pointAlong <= here.alongM) continue;
+      const p: LngLat = [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
+      const onCurrent = snapToLine(current, p);
+      if (!onCurrent || onCurrent.distanceM > SAME_ROAD_M) return false;
+      if (onCurrent.alongM < reached - SAME_ROAD_M) return false;
+      reached = Math.max(reached, onCurrent.alongM);
+      if (pointAlong >= until) return true;
+    }
+    along += length;
   }
   // the fresh route ends before that (the destination is near): nothing to miss
   return true;

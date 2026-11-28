@@ -96,7 +96,7 @@ class GuidanceTest : CarTest() {
         assertTrue(waiting.steps.isEmpty())
         assertEquals("Rudolfplatz", waiting.destinations.single().name?.toString())
 
-        driveTo(COLOGNE)
+        driveTo(container.navigation.state.value!!.route.shape.first())
         val state = container.navigation.state.value!!
         val trip = carTrip(carContext, state, "en")
         assertFalse(trip.isLoading)

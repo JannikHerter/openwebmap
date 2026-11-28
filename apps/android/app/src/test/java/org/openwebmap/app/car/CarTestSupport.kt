@@ -284,6 +284,10 @@ abstract class CarTest {
 
     /** A trip as the phone starts it; the car has to pick it up. */
     protected fun startTrip(route: Route = routes().first()) {
+        // on the road where the route begins (the search's centre, where the phone is
+        // otherwise, is a square 57 m beside it: no turn is shown for a position beside the
+        // route)
+        location.emit(Fix(route.shape.first(), speedMps = 0.0, accuracyM = 5.0))
         container.navigation.start(route, listOf(env.myLocation(route.shape.first()), RUDOLFPLATZ), RouteOptions())
         idle()
     }

@@ -42,7 +42,8 @@ OwmApp.kt      AppContainer: everything that lives as long as the process
   After 15 s without one the trip counts as without a position: no new route is asked for
   from the old spot and no faster way is taken. The phone's banner, the car's screen and the
   notification (which feeds Android Auto's rail) follow one rule (`NavState.turnShown`): a
-  turn with its distance only while positions come and the route is the one being driven.
+  turn with its distance only while positions come, the last one is on the route (within
+  50 m), and the route is the one being driven.
   Without a position for a while they say so and tell the turn of the last position as
   words, without a distance (a fork may follow a tunnel before the signal is back); the
   car's instrument cluster gets no step. While a new route is asked for, no turn of the old
@@ -53,16 +54,21 @@ OwmApp.kt      AppContainer: everything that lives as long as the process
   and its traffic report and speed limit are not shown: a detour may cross the old route.
   Three positions back on it call the reroute off, each within 20 m of its line, in its
   direction (not across it, not on a road beside it), onwards along it and not past a stop
-  still to come: the old route holds again, also when the router never answers (no
-  network). An answer that arrives after the last position was back on the old route, and
-  not on the new one, is dropped.
+  still to come; together they must show the car driving along the route (a direction of
+  travel, or 15 m of way: standing at a red light where the detour crosses the old route
+  shows neither). The old route then holds again, also when the router never answers (no
+  network). An answer that arrives after such positions, the last of them not on the new
+  route, is dropped. No arrival is announced while a new route is asked for. A car that
+  stands beside the road its route begins on (a square, a large car park) is not sent a new
+  route again and again from the same spot.
 - **A faster way** found while driving is only taken while the car has a position, is on the
   stretch both routes share, onwards from the car, and the turn-off is at least as far ahead
   as a turn is first told (400 m, or 25 s of driving): time to hear of the change and to
   change lanes. Being near the other way is not enough: a ramp runs beside the motorway long
   after its exit (`canStillFollow`, the same in the web app). In a city, where the next
   junction is closer than that, a faster way is therefore rarely taken; the next check
-  (every three minutes) asks again from the new position.
+  (every three minutes) asks again from the new position. A way round a closure that was
+  turned down for this is asked for again after 30 s.
 - **Roads closed to cars at this hour** (a pedestrian zone with delivery hours): the router
   only finds such a route when it ignores the time. The previews warn; navigation never
   switches to one as a "faster way"; if a reroute has no other way, it takes it, says so and
@@ -114,7 +120,8 @@ Signing for releases is not set up yet.
 
 ## Building and running
 
-Needs the Android SDK (platform 37, build tools) and a JDK; `apps/android/local.properties`
+Needs the Android SDK (platform 37.2, as the SDK manager lists it: `platforms;android-37.2`;
+build tools) and a JDK; `apps/android/local.properties`
 with `sdk.dir=…` (Android Studio writes it).
 
 ```bash

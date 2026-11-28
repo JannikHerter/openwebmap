@@ -64,6 +64,10 @@ const FASTER_CHECK_SIMULATED_MS = 20_000;
 const FASTER_MIN_REMAINING_M = 5_000;
 /** How long "Faster route found" stays on the screen. */
 const FASTER_NOTICE_MS = 15_000;
+/** After "taking a faster route", the next turn waits its turn to be said instead of cutting in. */
+const NOTICE_SPEECH_MS = 8_000;
+/** After a way round a closure was turned down for its turn-off being too close: ask again soon. */
+const CLOSURE_RECHECK_MS = 30_000;
 
 interface Fix {
   lngLat: LngLat;
@@ -337,6 +341,10 @@ export function Navigation() {
   );
   /** Traffic reports announced already (kept across reroutes: the same jam once). */
   const announced = useRef(new Set<string>());
+  /** Until then a turn prompt is queued behind what is being said (see NOTICE_SPEECH_MS). */
+  const queueTurnsUntil = useRef(0);
+  /** Where the last new route was asked from, until the car is on a route again. */
+  const reroutedFrom = useRef<LngLat | undefined>(undefined);
   const [faster, setFaster] = useState<{ savingS: number; until: number }>();
 
   useWakeLock();
@@ -448,12 +456,14 @@ export function Navigation() {
     if (progress.snap.distanceM > OFF_ROUTE_M || routeStatus !== "ready") return;
     const { next, nextIndex, distanceToNext } = progress;
     const speed = fix?.speedMps ?? 13;
+    // right after "taking a faster route" the turn is said after it, not instead of it
+    const interrupt = Date.now() >= queueTurnsUntil.current;
     const key = `${route.id}:${nextIndex}`;
     if (distanceToNext < Math.max(60, speed * 7) && !spoken.current.has(`${key}:pre`)) {
       spoken.current.add(`${key}:pre`);
       spoken.current.add(`${key}:alert`);
       const text = withOneLanguage(next.verbalPre ?? next.instruction, next.streetNames, language);
-      speak(withLandmark(text, landmarkRef.current), muted, voiceRef.current);
+      speak(withLandmark(text, landmarkRef.current), muted, voiceRef.current, interrupt);
     } else if (
       distanceToNext < Math.max(400, speed * 25) &&
       distanceToNext > 150 &&
@@ -464,7 +474,7 @@ export function Navigation() {
         next.verbalAlert && withOneLanguage(next.verbalAlert, next.streetNames, language);
       // the early prompt says how far: the same words as at the turn could make drivers turn
       // into an earlier street
-      speak(alert && withDistance(alert, distanceToNext), muted, voiceRef.current);
+      speak(alert && withDistance(alert, distanceToNext), muted, voiceRef.current, interrupt);
     }
   }, [progress, route, fix, muted, routeStatus]);
 
@@ -472,9 +482,18 @@ export function Navigation() {
   useEffect(() => {
     if (!progress || !fix || routeStatus !== "ready") return;
     if (progress.snap.distanceM > OFF_ROUTE_M && (fix.accuracyM ?? 0) < OFF_ROUTE_M) {
+      // Asked from this spot already, and this route was the answer: it begins on the nearest
+      // road, and the car stands beside that (a square, a field, a large car park). Asking
+      // again would bring it again, every few seconds.
+      const asked = reroutedFrom.current;
+      if (asked && distanceM(asked, fix.lngLat) < OFF_ROUTE_M) {
+        offRouteCount.current = 0;
+        return;
+      }
       offRouteCount.current++;
       if (offRouteCount.current >= OFF_ROUTE_FIXES) {
         offRouteCount.current = 0;
+        reroutedFrom.current = fix.lngLat;
         speak(t("rerouting"), muted, voiceRef.current);
         const here: Place = {
           id: "my-location",
@@ -492,6 +511,7 @@ export function Navigation() {
       }
     } else {
       offRouteCount.current = 0;
+      if (progress.snap.distanceM <= OFF_ROUTE_M) reroutedFrom.current = undefined;
     }
   }, [progress, fix, routeStatus, dispatch, muted, route, waypoints]);
 
@@ -548,94 +568,104 @@ export function Navigation() {
   useEffect(() => {
     if (!route || !motorised || route.departAt !== undefined) return;
     const controller = new AbortController();
-    const timer = setInterval(
-      () => {
-        const p = progressRef.current;
-        const here = fixRef.current;
-        const trip = tripRef.current;
-        if (!p || !here || trip.routeStatus !== "ready" || p.snap.distanceM > OFF_ROUTE_M) return;
-        // no position right now: the last one says nothing about where the car is
-        if (gpsProblemRef.current) return;
-        // a closure on the way ahead: any way round it, whatever the times say (and without
-        // them: timing the current route goes round the closed road); also close to the end
-        const closures = closuresAhead(allAheadRef.current);
-        if (!closures.length && p.remainingM < FASTER_MIN_REMAINING_M) return;
-        const start: Place = {
-          id: "my-location",
-          name: t("myLocation"),
-          lngLat: p.snap.point,
-          isMyLocation: true,
-        };
-        const rest = rerouteWaypoints(start, route.shape, trip.waypoints, p.snap.alongM);
-        const points = rest.flatMap((w) => (w ? [w.lngLat] : []));
-        if (points.length < 2) return;
-        // an alternative the driver picked on purpose: only a gain beyond its own extra time
-        const fastest = trip.routes[0];
-        const chosenGapS =
-          trip.selectedRoute > 0 && fastest ? Math.max(0, route.timeS - fastest.timeS) : 0;
-        const remainingShape = route.shape.slice(p.snap.index);
-        remainingShape[0] = p.snap.point;
-        // both with the traffic of now: the planned times of the current route say nothing
-        // about a jam that built up on it since
-        Promise.all([
-          fetchLiveRoute(points, "auto", trip.options, controller.signal),
-          // without it a closure can still be gone round
-          fetchLiveTimeS(remainingShape, route.costing, trip.options, controller.signal).catch(
-            () => undefined,
-          ),
-        ])
-          .then(([candidate, remainingS]) => {
-            const now = progressRef.current;
-            // navigation ended (or the route changed) while asking: nothing to switch
-            if (controller.signal.aborted) return;
-            if (!now || tripRef.current.routeStatus !== "ready") return;
-            // a way that is closed to cars at this hour is never one to switch to unasked
-            // (the Android app's NavigationSession has the same rule)
-            if (candidate.timeRestricted) return;
-            // the position was lost while asking: the answer starts where the car no longer is
-            if (gpsProblemRef.current) return;
-            // … or the car left the route, or is at or past where the other way branches off:
-            // it must be on the stretch both share, onwards from here, with the turn-off as
-            // far ahead as a turn is first told: time to hear of the change and to change
-            // lanes (a ramp 30 m beside the motorway is not one the car can still take)
-            if (now.snap.distanceM > OFF_ROUTE_M) return;
-            const speed = fixRef.current?.speedMps ?? 13;
-            const lead = Math.max(400, speed * 25);
-            if (!canStillFollow(candidate.shape, route.shape, now.snap.point, lead)) return;
-            let saving: number | undefined;
-            if (
-              closures.length &&
-              avoidsClosures(closures, candidate.shape, remainingShape, trip.selectedRoute === 0)
-            )
-              saving = Number.POSITIVE_INFINITY;
-            // no way round (or the bridge is beside our road): faster by the times, if at all
-            else if (remainingS !== undefined)
-              saving = worthSwitching({
-                remainingS,
-                remainingShape,
-                candidateTimeS: candidate.timeS,
-                candidateShape: candidate.shape,
-                chosenGapS,
-              });
-            if (saving === undefined) return;
-            // the way just looked up, as it is: asking again could bring another one
-            dispatch({ type: "takeRoute", waypoints: rest, route: candidate });
-            setFaster({ savingS: saving, until: Date.now() + FASTER_NOTICE_MS });
-            speak(
-              Number.isFinite(saving)
-                ? t("fasterRouteSpoken", { min: Math.round(saving / 60) })
-                : t("closedAheadSpoken"),
-              mutedRef.current,
-              voiceRef.current,
-              false,
-            );
-          })
-          .catch(() => {}); // no answer: keep the route, try again next time
-      },
-      simulate ? FASTER_CHECK_SIMULATED_MS : FASTER_CHECK_MS,
-    );
+    let soon: ReturnType<typeof setTimeout> | undefined;
+    const check = () => {
+      const p = progressRef.current;
+      const here = fixRef.current;
+      const trip = tripRef.current;
+      if (!p || !here || trip.routeStatus !== "ready" || p.snap.distanceM > OFF_ROUTE_M) return;
+      // no position right now: the last one says nothing about where the car is
+      if (gpsProblemRef.current) return;
+      // a closure on the way ahead: any way round it, whatever the times say (and without
+      // them: timing the current route goes round the closed road); also close to the end
+      const closures = closuresAhead(allAheadRef.current);
+      if (!closures.length && p.remainingM < FASTER_MIN_REMAINING_M) return;
+      const start: Place = {
+        id: "my-location",
+        name: t("myLocation"),
+        lngLat: p.snap.point,
+        isMyLocation: true,
+      };
+      const rest = rerouteWaypoints(start, route.shape, trip.waypoints, p.snap.alongM);
+      const points = rest.flatMap((w) => (w ? [w.lngLat] : []));
+      if (points.length < 2) return;
+      // an alternative the driver picked on purpose: only a gain beyond its own extra time
+      const fastest = trip.routes[0];
+      const chosenGapS =
+        trip.selectedRoute > 0 && fastest ? Math.max(0, route.timeS - fastest.timeS) : 0;
+      const remainingShape = route.shape.slice(p.snap.index);
+      remainingShape[0] = p.snap.point;
+      // both with the traffic of now: the planned times of the current route say nothing
+      // about a jam that built up on it since
+      Promise.all([
+        fetchLiveRoute(points, "auto", trip.options, controller.signal),
+        // without it a closure can still be gone round
+        fetchLiveTimeS(remainingShape, route.costing, trip.options, controller.signal).catch(
+          () => undefined,
+        ),
+      ])
+        .then(([candidate, remainingS]) => {
+          const now = progressRef.current;
+          // navigation ended (or the route changed) while asking: nothing to switch
+          if (controller.signal.aborted) return;
+          if (!now || tripRef.current.routeStatus !== "ready") return;
+          // a way that is closed to cars at this hour is never one to switch to unasked
+          // (the Android app's NavigationSession has the same rule)
+          if (candidate.timeRestricted) return;
+          // the position was lost while asking: the answer starts where the car no longer is
+          if (gpsProblemRef.current) return;
+          // … or the car left the route, or is at or past where the other way branches off:
+          // it must be on the stretch both share, onwards from here, with the turn-off as
+          // far ahead as a turn is first told: time to hear of the change and to change
+          // lanes (a ramp 30 m beside the motorway is not one the car can still take)
+          if (now.snap.distanceM > OFF_ROUTE_M) return;
+          const speed = fixRef.current?.speedMps ?? 13;
+          const lead = Math.max(400, speed * 25);
+          if (!canStillFollow(candidate.shape, route.shape, now.snap.point, lead)) {
+            // In a town the way round a closure often leaves at the next junction: too
+            // close this time, but a closure does not wait three minutes. From further on
+            // the answer may leave the route far enough ahead.
+            if (closures.length && !simulate) {
+              clearTimeout(soon);
+              soon = setTimeout(check, CLOSURE_RECHECK_MS);
+            }
+            return;
+          }
+          let saving: number | undefined;
+          if (
+            closures.length &&
+            avoidsClosures(closures, candidate.shape, remainingShape, trip.selectedRoute === 0)
+          )
+            saving = Number.POSITIVE_INFINITY;
+          // no way round (or the bridge is beside our road): faster by the times, if at all
+          else if (remainingS !== undefined)
+            saving = worthSwitching({
+              remainingS,
+              remainingShape,
+              candidateTimeS: candidate.timeS,
+              candidateShape: candidate.shape,
+              chosenGapS,
+            });
+          if (saving === undefined) return;
+          // the way just looked up, as it is: asking again could bring another one
+          dispatch({ type: "takeRoute", waypoints: rest, route: candidate });
+          setFaster({ savingS: saving, until: Date.now() + FASTER_NOTICE_MS });
+          queueTurnsUntil.current = Date.now() + NOTICE_SPEECH_MS;
+          speak(
+            Number.isFinite(saving)
+              ? t("fasterRouteSpoken", { min: Math.round(saving / 60) })
+              : t("closedAheadSpoken"),
+            mutedRef.current,
+            voiceRef.current,
+            false,
+          );
+        })
+        .catch(() => {}); // no answer: keep the route, try again next time
+    };
+    const timer = setInterval(check, simulate ? FASTER_CHECK_SIMULATED_MS : FASTER_CHECK_MS);
     return () => {
       clearInterval(timer);
+      clearTimeout(soon);
       controller.abort();
     };
   }, [route, motorised, simulate, dispatch]);
@@ -673,6 +703,9 @@ export function Navigation() {
   const fromEndM = fix && routeEnd ? distanceM(fix.lngLat, routeEnd) : Number.POSITIVE_INFINITY;
   const arrived =
     progress !== undefined &&
+    // the route must be the one being driven: while a new one is asked for, its end may be
+    // across a canal from the road the car is on
+    routeStatus === "ready" &&
     progress.remainingM < ARRIVAL_M &&
     (fix?.accuracyM ?? 0) <= ARRIVAL_MAX_ACCURACY_M &&
     fromEndM <= Math.max(ARRIVAL_RADIUS_M, fix?.accuracyM ?? 0);

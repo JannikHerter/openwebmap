@@ -73,6 +73,8 @@ class OwmCarSessionTest : CarTest() {
         val route = routes().first()
         startTrip(route)
         assertEquals(1, nav.navigationStartedCount)
+        // by way of the route's middle: a position is looked for near the last one on the route
+        driveTo(route.shape[route.shape.size / 2])
         driveTo(route.shape.last())
         val state = container.navigation.state.value!!
         assertTrue(state.arrived)

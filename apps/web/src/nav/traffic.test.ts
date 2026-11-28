@@ -177,6 +177,19 @@ describe("canStillFollow", () => {
     expect(canStillFollow(back, road, road[10] as LngLat, 200)).toBe(false);
   });
 
+  it("sees a fork on a long straight piece without points in between", () => {
+    // the driven road bends north-east for 800 m and comes back; the other way goes
+    // straight on from the fork 20 m ahead of the car and meets it again
+    const fork: LngLat = [6.91, 50.9];
+    const meet: LngLat = [6.9214, 50.9];
+    const bent: LngLat[] = [[6.9, 50.9], fork, [6.9157, 50.9015], meet, [6.95, 50.9]];
+    const straight: LngLat[] = [[6.9, 50.9], fork, meet, [6.95, 50.9]];
+    const car: LngLat = [6.9097, 50.9];
+    expect(canStillFollow(straight, bent, car, 625)).toBe(false);
+    // the same way far before the fork: nothing to miss within the lead
+    expect(canStillFollow(straight, bent, [6.9, 50.9], 400)).toBe(true);
+  });
+
   it("holds for the same road to the end, and for a way that ends within the lead", () => {
     expect(canStillFollow(road, road, road[100] as LngLat, 300)).toBe(true);
     expect(canStillFollow(road.slice(0, 12), road, road[10] as LngLat, 300)).toBe(true);
