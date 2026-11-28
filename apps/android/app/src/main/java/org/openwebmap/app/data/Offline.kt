@@ -12,6 +12,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -20,6 +21,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import org.openwebmap.app.core.api.ApiException
 import org.openwebmap.app.core.api.FileDownloads
 import org.openwebmap.app.core.api.Http
@@ -72,6 +74,14 @@ class OfflineStore(
     private val _download = MutableStateFlow<OfflineDownload?>(null)
     val download: StateFlow<OfflineDownload?> = _download.asStateFlow()
 
+    private val _begun = MutableStateFlow<Map<String, Long>>(emptyMap())
+
+    /**
+     * What is on the phone of downloads that were stopped or cut off, by region id, in bytes:
+     * to go on from, or to throw away (`delete`).
+     */
+    val begun: StateFlow<Map<String, Long>> = _begun.asStateFlow()
+
     /** The download that was started last (it may wait for the one before it, or be over). */
     @Volatile
     private var job: Job? = null
@@ -81,6 +91,13 @@ class OfflineStore(
 
     /** The list and the files it names change together. */
     private val list = Mutex()
+
+    /**
+     * Stopping a download and its last step (both files become the region) exclude each
+     * other: whichever comes first is what happens. Guards `committing`.
+     */
+    private val decision = Any()
+    private var committing = false
 
     init {
         dir.mkdirs()
@@ -93,7 +110,18 @@ class OfflineStore(
                 val owned = _installed.value.flatMap { listOf(mapFile(it).name, routingFile(it).name) }.toSet()
                 dir.listFiles()?.filter { (it.name.endsWith(".pmtiles") || it.name.endsWith(".routing.tar")) && it.name !in owned }?.forEach { it.delete() }
             }
+            noteBegun()
         }
+    }
+
+    /** Looks at what is there of downloads that were begun (after anything that changes it). */
+    private fun noteBegun() {
+        val running = _download.value?.takeIf { it.problem == null }?.region?.id
+        _begun.value = dir.listFiles().orEmpty()
+            .filter { it.name.endsWith(".part") && it.length() > 0 }
+            .groupBy { it.name.substringBefore('.') }
+            .filterKeys { it != running && isRegionId(it) }
+            .mapValues { (_, files) -> files.sumOf { it.length() } }
     }
 
     fun mapFile(region: OfflineRegion) = File(dir, "${region.files}.pmtiles")
@@ -124,7 +152,16 @@ class OfflineStore(
         } catch (_: ApiException) {
             return null
         }
-        return if (res.ok) parseRegions(res.body) else null
+        if (!res.ok) return null
+        val offered = parseRegions(res.body)
+        // what was begun of a region the server no longer has can never be finished
+        scope.launch(io) {
+            val ids = offered.map { it.id }.toSet()
+            val running = _download.value?.region?.id
+            dir.listFiles()?.filter { it.name.endsWith(".part") && it.name.substringBefore('.').let { id -> id !in ids && id != running } }?.forEach { it.delete() }
+            noteBegun()
+        }
+        return offered
     }
 
     /** Downloads a region (or goes on with one that was cut off). One at a time. */
@@ -138,7 +175,11 @@ class OfflineStore(
             fun say(state: (OfflineDownload?) -> OfflineDownload?) {
                 if (job === me) _download.update(state)
             }
-            fun stop(done: Long, problem: OfflineDownload.Problem) = say { OfflineDownload(region, done, problem) }
+            fun stop(done: Long, problem: OfflineDownload.Problem) {
+                say { OfflineDownload(region, done, problem) }
+                noteBegun()
+            }
+            noteBegun()
             // a download that was stopped a moment ago has closed its file by then
             transfers.withLock {
                 val parts = listOf(
@@ -157,7 +198,7 @@ class OfflineStore(
                     val part = part(file)
                     if (file.length() != bytes && part.length() < bytes) {
                         val base = before
-                        val ok = downloads.download(path, part) { done -> say { it?.copy(doneBytes = base + done) } }
+                        val ok = downloads.download(path, part, bytes) { done -> say { it?.copy(doneBytes = base + done) } }
                         // stopped meanwhile: nothing more of this download, whatever arrived
                         ensureActive()
                         if (!ok || part.length() != bytes) {
@@ -168,30 +209,45 @@ class OfflineStore(
                     }
                     before += bytes
                 }
-                // both are complete: only now they become the region (and replace an older build)
-                ensureActive()
-                val replaced = list.withLock {
-                    for ((_, file, bytes) in parts) {
-                        if (file.length() != bytes && !part(file).renameTo(file)) return@launch stop(0, OfflineDownload.Problem.FAILED)
-                    }
-                    val older = _installed.value.filter { it.id == region.id && it.built != region.built }
-                    val next = _installed.value.filterNot { it.id == region.id } + region
-                    if (!saveManifest(next)) {
-                        // a region the list doesn't name would be gone with the next start:
-                        // the one that was there stays the region
-                        deleteFiles(region)
-                        return@launch stop(0, OfflineDownload.Problem.FAILED)
-                    }
-                    _installed.value = next
-                    older.forEach { deleteFiles(it) }
-                    older.isNotEmpty()
+                // both are complete: only now they become the region (and replace an older
+                // build). Stopped before this point: nothing of it; from here on it happens.
+                synchronized(decision) {
+                    ensureActive()
+                    committing = true
                 }
+                val replaced = try {
+                    withContext(NonCancellable) { commit(region, parts.map { it.second to it.third }) }
+                } finally {
+                    synchronized(decision) { committing = false }
+                }
+                if (replaced == null) return@launch stop(0, OfflineDownload.Problem.FAILED)
                 if (replaced) onRemoved()
                 say { null }
+                noteBegun()
             }
         }
         job = mine
         mine.start()
+    }
+
+    /**
+     * The files of a complete download become the region. Whether an older build was replaced
+     * by it; null if that failed (the region that was there stays the region).
+     */
+    private suspend fun commit(region: OfflineRegion, files: List<Pair<File, Long>>): Boolean? = list.withLock {
+        for ((file, bytes) in files) {
+            if (file.length() != bytes && !part(file).renameTo(file)) return null
+        }
+        val older = _installed.value.filter { it.id == region.id && it.built != region.built }
+        val next = _installed.value.filterNot { it.id == region.id } + region
+        if (!saveManifest(next)) {
+            // a region the list doesn't name would be gone with the next start
+            deleteFiles(region)
+            return null
+        }
+        _installed.value = next
+        older.forEach { deleteFiles(it) }
+        older.isNotEmpty()
     }
 
     /**
@@ -206,8 +262,16 @@ class OfflineStore(
 
     /** Stops the download; what arrived stays, to go on from later. */
     fun cancel() {
-        job?.cancel()
-        _download.value = null
+        val stopped = synchronized(decision) {
+            // both files are there and are becoming the region this moment: too late to stop
+            if (committing) return
+            _download.value = null
+            job?.also { it.cancel() }
+        }
+        scope.launch(io) {
+            stopped?.join()
+            noteBegun()
+        }
     }
 
     /** Removes a region: its files, and what was begun of a download of it. */
@@ -231,6 +295,7 @@ class OfflineStore(
             }
             if (gone.isNotEmpty()) onRemoved()
             if (_download.value?.region?.id != id) partsOf(id).forEach { it.delete() }
+            noteBegun()
         }
     }
 

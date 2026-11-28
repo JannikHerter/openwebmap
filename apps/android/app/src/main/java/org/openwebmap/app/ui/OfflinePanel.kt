@@ -33,6 +33,7 @@ internal fun OfflinePanel(vm: AppViewModel, ui: UiState, prefs: Prefs) {
     val context = LocalContext.current
     val installed by vm.offlineRegions.collectAsStateWithLifecycle()
     val download by vm.offlineDownload.collectAsStateWithLifecycle()
+    val begun by vm.offlineBegun.collectAsStateWithLifecycle()
     fun size(bytes: Long): String = Formatter.formatShortFileSize(context, bytes)
 
     Column(Modifier.verticalScroll(rememberScrollState()).testTag("offlinePanel")) {
@@ -72,13 +73,21 @@ internal fun OfflinePanel(vm: AppViewModel, ui: UiState, prefs: Prefs) {
             available.isEmpty() -> StatusRow(stringResource(R.string.offlineNoRegions))
             else -> {
                 for (region in available.filter { r -> installed.none { it.id == r.id } }) {
-                    RegionRow(region.name, size(region.bytes), "available-${region.id}") {
+                    // a download of it that was stopped: how much is there, to go on from or to throw away
+                    val there = begun[region.id]?.takeIf { download?.region?.id != region.id }
+                    val detail = if (there == null) size(region.bytes) else stringResource(R.string.offlineBegun, size(there), size(region.bytes))
+                    RegionRow(region.name, detail, "available-${region.id}") {
+                        if (there != null) {
+                            IconButton(onClick = { vm.deleteRegion(region.id) }, Modifier.testTag("discard-${region.id}")) {
+                                OwmIcon(R.drawable.ic_trash, stringResource(R.string.offlineDiscard, region.name))
+                            }
+                        }
                         TextButton(
                             onClick = { vm.downloadRegion(region) },
                             Modifier.testTag("download-${region.id}"),
                             // one at a time
                             enabled = download == null || download?.problem != null,
-                        ) { Text(stringResource(R.string.offlineDownload)) }
+                        ) { Text(stringResource(if (there != null) R.string.offlineContinue else R.string.offlineDownload)) }
                     }
                 }
                 Text(

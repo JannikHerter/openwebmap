@@ -73,11 +73,12 @@ class OfflineRegionsTest {
 
     @Test
     fun `a trip is routed by a region that holds all of it`() {
-        assertEquals(koeln, regionFor(listOf(nrw, koeln), listOf(dom, LngLat(6.94, 50.936))))
-        assertEquals(nrw, regionFor(listOf(nrw, koeln), listOf(dom, duesseldorf)))
-        assertNull(regionFor(listOf(koeln), listOf(dom, duesseldorf)))
-        assertNull(regionFor(listOf(nrw, koeln), listOf(dom, berlin)))
-        assertNull(regionFor(listOf(nrw), emptyList()))
+        // the smallest first: its graph is the quickest to load; the larger one after it
+        assertEquals(listOf(koeln, nrw), regionsFor(listOf(nrw, koeln), listOf(dom, LngLat(6.94, 50.936))))
+        assertEquals(listOf(nrw), regionsFor(listOf(nrw, koeln), listOf(dom, duesseldorf)))
+        assertEquals(emptyList<OfflineRegion>(), regionsFor(listOf(koeln), listOf(dom, duesseldorf)))
+        assertEquals(emptyList<OfflineRegion>(), regionsFor(listOf(nrw, koeln), listOf(dom, berlin)))
+        assertEquals(emptyList<OfflineRegion>(), regionsFor(listOf(nrw), emptyList()))
     }
 
     @Test
@@ -142,6 +143,16 @@ class OfflineRegionsTest {
         http.on("/api/route/route") { ok("<html>Please log in</html>") }
         assertEquals("from the phone", routing.postJson("/api/route/route", request).body)
         now += RoutingHttp.SERVER_DOWN_MS + 1
+        // … or a box in between with JSON of its own: no route in it, and no router's "no"
+        http.on("/api/route/route") { ok("{}") }
+        assertEquals("from the phone", routing.postJson("/api/route/route", request).body)
+        now += RoutingHttp.SERVER_DOWN_MS + 1
+        http.on("/api/route/route") { HttpResponse(403, """{"message":"blocked"}""") }
+        assertEquals("from the phone", routing.postJson("/api/route/route", request).body)
+        now += RoutingHttp.SERVER_DOWN_MS + 1
+        // the edges of a route are a router's answer too
+        http.on("/api/route/trace_attributes") { ok("""{"edges":[]}""") }
+        assertEquals("""{"edges":[]}""", routing.postJson("/api/route/trace_attributes", request).body)
 
         // a dead zone: connected by name, no answer in time
         http.on("/api/route/route") {
@@ -177,6 +188,39 @@ class OfflineRegionsTest {
             fail("expected an ApiException")
         } catch (_: ApiException) {
         }
+    }
+
+    @Test
+    fun `a way the small region has no roads for is asked of the larger one around it`() = runTest {
+        // both contain the trip; near the city region's edge the way needs roads beyond it
+        val seen = ArrayList<String>()
+        val both = RoutingHttp(
+            http,
+            regions = { listOf(nrw, koeln) },
+            tilesOf = { File("${it.id}.routing.tar") },
+            engine = { file, _, _ ->
+                seen += file.name
+                if (file.name.startsWith("koeln")) HttpResponse(400, """{"error_code":442,"error":"No path could be found for input"}""")
+                else HttpResponse(200, """{"trip":"through the state"}""")
+            },
+            offlineFirst = { true },
+        )
+        val answer = both.postJson("/api/route/route", request)
+        assertEquals("""{"trip":"through the state"}""", answer.body)
+        assertTrue(answer.local)
+        assertEquals(listOf("koeln.routing.tar", "nordrhein-westfalen.routing.tar"), seen)
+
+        // no region has a way: the first one's "no" is the answer
+        val none = RoutingHttp(
+            http,
+            regions = { listOf(nrw, koeln) },
+            tilesOf = { File("${it.id}.routing.tar") },
+            engine = { file, _, _ -> HttpResponse(400, """{"error_code":442,"error":"none in ${file.name}"}""") },
+            offlineFirst = { true },
+        )
+        val no = none.postJson("/api/route/route", request)
+        assertEquals(400, no.status)
+        assertTrue(no.body.contains("none in koeln.routing.tar"))
     }
 
     @Test

@@ -120,8 +120,11 @@
     <string name="noneInView">Nothing found in this area. Zoom in or move the map.</string>
     <string name="offlineAvailable">Available regions</string>
     <string name="offlineBadge">Offline</string>
+    <string name="offlineBegun">%1$s of %2$s downloaded</string>
     <string name="offlineCancel">Stop</string>
+    <string name="offlineContinue">Continue</string>
     <string name="offlineDelete">Delete %1$s</string>
+    <string name="offlineDiscard">Discard what was downloaded of %1$s</string>
     <string name="offlineDownload">Download</string>
     <string name="offlineDownloading">%1$s of %2$s</string>
     <string name="offlineFailed">The download stopped. Tap Download to go on.</string>

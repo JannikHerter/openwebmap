@@ -160,6 +160,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     /** The regions on this phone, and the one that is being downloaded. */
     val offlineRegions = c.offline.installed
     val offlineDownload = c.offline.download
+
+    /** What is on the phone of downloads that were stopped, by region id (bytes). */
+    val offlineBegun = c.offline.begun
     val nav = c.navigation.state
 
     /** No on-device voice for the language: the navigation banner says so. */
@@ -236,7 +239,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         _ui.update {
             var next = it.copy(stack = it.stack.dropLast(1), collapsed = false)
             next = when (left) {
-                Panel.PLACE -> next.copy(place = null)
+                // what the card had loaded goes with it: opened again, it asks again (the
+                // weather of this morning, or photos that didn't arrive in a dead zone)
+                Panel.PLACE -> next.copy(place = null, placeExtras = PlaceExtras())
                 Panel.DIRECTIONS -> next.copy(
                     routes = emptyList(), routeLoad = RouteLoad.IDLE, incidents = emptyList(), to = null, from = null,
                     via = emptyList(), transit = null, itinerary = null, tripTime = null, arriveBy = false,
@@ -253,6 +258,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             routeJob?.cancel()
             incidentsJob?.cancel()
         }
+        if (left == Panel.PLACE) extrasJob?.cancel()
         // back from one connection: all of them in view again
         if (left == Panel.TRANSIT_TRIP) fitTransit()
         return true
@@ -261,7 +267,11 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun home() {
         routeJob?.cancel()
         incidentsJob?.cancel()
-        _ui.update { UiState(following = it.following) }
+        extrasJob?.cancel()
+        // everything of the panels goes; what the map is drawn from does not change with them
+        _ui.update {
+            UiState(following = it.following, offline = it.offline, offlineMap = it.offlineMap, offlineAvailable = it.offlineAvailable, offlineLoad = it.offlineLoad)
+        }
     }
 
     fun setCollapsed(collapsed: Boolean) = _ui.update { it.copy(collapsed = collapsed) }
@@ -599,6 +609,15 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     // ---- directions ---------------------------------------------------------------------------
 
     /** Directions from the device's position to a place. */
+    /**
+     * "Navigate to …" from another app or the car: a route to start, not the train plan the
+     * directions were last used for (a connection is read, not navigated).
+     */
+    private fun driveTo(place: Place) {
+        if (prefs.value.transit) c.settings.update { it.copy(transit = false) }
+        directionsTo(place)
+    }
+
     fun directionsTo(place: Place) {
         _ui.update {
             it.copy(
@@ -968,7 +987,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         when (incoming) {
             is Incoming.Spot -> {
                 val place = pin(incoming.lngLat, incoming.name)
-                if (incoming.navigate) directionsTo(place) else showPlace(place)
+                if (incoming.navigate) driveTo(place) else showPlace(place)
             }
             is Incoming.Query -> {
                 if (!incoming.navigate) {
@@ -989,7 +1008,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                     }
                     if (found != null && _ui.value.panel == Panel.SEARCH && _ui.value.query == incoming.query) {
                         back()
-                        directionsTo(found)
+                        driveTo(found)
                     }
                 }
             }

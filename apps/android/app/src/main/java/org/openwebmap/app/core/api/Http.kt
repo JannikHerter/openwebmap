@@ -20,9 +20,12 @@ interface Http {
 interface FileDownloads {
     /**
      * Appends what is missing of the file behind `path` to `to` (a download that was cut off
-     * goes on where it stopped). `onProgress`: the file's length so far. False if it failed.
+     * goes on where it stopped). `bytes`: how large the whole file is, by the list it is
+     * from; a server that sends another file than that (larger, or the part of one of another
+     * size) is not written to the end of the storage. `onProgress`: the file's length so far.
+     * False if it failed.
      */
-    suspend fun download(path: String, to: java.io.File, onProgress: (Long) -> Unit): Boolean
+    suspend fun download(path: String, to: java.io.File, bytes: Long, onProgress: (Long) -> Unit): Boolean
 }
 
 class HttpResponse(

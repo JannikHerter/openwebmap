@@ -68,10 +68,14 @@ private fun area(r: OfflineRegion): Double = r.bounds?.let { (it.east - it.west)
 /** The region to draw the map from at a point: the smallest downloaded one that contains it. */
 fun regionAt(regions: List<OfflineRegion>, at: LngLat): OfflineRegion? = regions.filter { it.contains(at) }.minByOrNull(::area)
 
-/** The region that can route between points: the smallest that contains them all. */
-fun regionFor(regions: List<OfflineRegion>, points: List<LngLat>): OfflineRegion? {
-    if (points.isEmpty()) return null
-    return regions.filter { r -> points.all(r::contains) }.minByOrNull(::area)
+/**
+ * The regions that can route between points: those that contain them all, the smallest first
+ * (its graph is the quickest to load). A way near the edge of a city's region may need roads
+ * beyond it, which the state's region around it has.
+ */
+fun regionsFor(regions: List<OfflineRegion>, points: List<LngLat>): List<OfflineRegion> {
+    if (points.isEmpty()) return emptyList()
+    return regions.filter { r -> points.all(r::contains) }.sortedBy(::area)
 }
 
 private fun point(e: JsonElement): LngLat? {

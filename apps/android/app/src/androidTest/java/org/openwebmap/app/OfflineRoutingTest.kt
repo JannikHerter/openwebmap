@@ -7,6 +7,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
@@ -55,8 +56,15 @@ class OfflineRoutingTest {
             // (and here it answers)
             val far = container.router.routes(listOf(dom, LngLat(6.7735, 51.2277)), TravelMode.CAR, RouteOptions())
             assertTrue(far.first().lengthM > 20_000)
+            // the engine has the region's routing tiles open (mapped into memory) …
+            fun mapped() = java.io.File("/proc/self/maps").readLines().count { it.contains(".routing.tar") }
+            assertTrue("the routing tiles are mapped while in use", mapped() > 0)
+            // … and lets go of them when the region is deleted (its files go on another
+            // thread): the storage gets the space back while the app runs
             container.offline.delete("koeln")
-            assertTrue(container.offline.installed.value.isEmpty())
+            withTimeout(30_000) { container.offline.installed.first { it.isEmpty() } }
+            withTimeout(30_000) { while (mapped() > 0) kotlinx.coroutines.delay(100) }
+            assertFalse(container.offline.routingFile(region).exists())
         }
     }
 }

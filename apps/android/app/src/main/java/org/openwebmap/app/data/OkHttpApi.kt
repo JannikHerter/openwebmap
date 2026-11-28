@@ -27,9 +27,15 @@ import kotlin.coroutines.resumeWithException
 /** Answers larger than this aren't read (the largest we expect, flow shapes, is ~1 MB). */
 private const val MAX_BODY_BYTES = 16L * 1024 * 1024
 
-/** Where the part a server sends begins: the first number of `Content-Range: bytes 5-9/10`. */
-internal fun rangeStart(contentRange: String?): Long? =
-    Regex("^bytes (\\d+)-").find(contentRange.orEmpty().trim())?.groupValues?.get(1)?.toLongOrNull()
+/**
+ * The part of a file a server says it sends, from `Content-Range: bytes 5-9/10`: where it
+ * begins and how large the whole file is (null: a star there, the server doesn't say).
+ */
+internal fun contentRange(header: String?): Pair<Long, Long?>? {
+    val m = Regex("^bytes (\\d+)-\\d+/(\\d+|\\*)$").find(header.orEmpty().trim()) ?: return null
+    val start = m.groupValues[1].toLongOrNull() ?: return null
+    return start to m.groupValues[2].toLongOrNull()
+}
 
 /** Whether a URL is on the configured server: same scheme, host and port. */
 fun onServer(url: okhttp3.HttpUrl, serverUrl: String): Boolean {
@@ -121,13 +127,12 @@ class OkHttpApi(private val baseUrl: () -> String) : Http, FileDownloads {
         client.newBuilder().callTimeout(0, TimeUnit.SECONDS).readTimeout(30, TimeUnit.SECONDS).build()
     }
 
-    override suspend fun download(path: String, to: java.io.File, onProgress: (Long) -> Unit): Boolean = coroutineScope {
+    override suspend fun download(path: String, to: java.io.File, bytes: Long, onProgress: (Long) -> Unit): Boolean = coroutineScope {
         val base = baseUrl()
-        if (base.isEmpty() || !path.startsWith("/tiles/offline/")) return@coroutineScope false
+        if (base.isEmpty() || !path.startsWith("/tiles/offline/") || path.contains("..")) return@coroutineScope false
         // the address as it will be asked (`..` resolved): still one of the offline files
         val url = "$base$path".toHttpUrlOrNull()?.takeIf { onServer(it, base) && it.encodedPath.contains("/tiles/offline/") && !it.encodedPath.contains("..") }
             ?: return@coroutineScope false
-        if (path.contains("..")) return@coroutineScope false
         val have = if (to.exists()) to.length() else 0L
         val request = Request.Builder().url(url).apply { if (have > 0) header("Range", "bytes=$have-") }.build()
         val call = downloads.newCall(request)
@@ -141,26 +146,34 @@ class OkHttpApi(private val baseUrl: () -> String) : Http, FileDownloads {
             }
         }
         try {
-            withContext(Dispatchers.IO) { transfer(call, to, have, onProgress) }
+            withContext(Dispatchers.IO) { transfer(call, to, have, bytes, onProgress) }
         } finally {
             watcher.cancel()
         }
     }
 
-    private fun transfer(call: Call, to: java.io.File, have: Long, onProgress: (Long) -> Unit): Boolean = try {
+    /** Not the file the list named (another size): nothing of it is kept, the next try starts anew. */
+    private fun refuse(to: java.io.File): Boolean {
+        to.delete()
+        return false
+    }
+
+    private fun transfer(call: Call, to: java.io.File, have: Long, bytes: Long, onProgress: (Long) -> Unit): Boolean = try {
         call.execute().use { response ->
-            // nothing left to get: the file was complete already
-            if (response.code == 416) return true
+            // "nothing from there on": right if the file is complete, else it is another file
+            if (response.code == 416) return if (have == bytes) true else refuse(to)
             if (!response.isSuccessful) return false
             val body = response.body ?: return false
             // a server that ignores the range sends the whole file: start over
             val append = response.code == 206 && have > 0
-            if (append && rangeStart(response.header("Content-Range")) != have) {
-                // not the part that was asked for: nothing to put behind what is there
-                to.delete()
-                return false
+            if (append) {
+                // the part that was asked for, of a file of the size the list says
+                val (start, total) = contentRange(response.header("Content-Range")) ?: return refuse(to)
+                if (start != have || (total != null && total != bytes)) return refuse(to)
             }
-            java.io.FileOutputStream(to, append).use { out ->
+            val announced = body.contentLength()
+            if (announced >= 0 && announced != bytes - (if (append) have else 0L)) return refuse(to)
+            val whole = java.io.FileOutputStream(to, append).use { out ->
                 var done = if (append) have else 0L
                 val buffer = ByteArray(256 * 1024)
                 val input = body.byteStream()
@@ -168,6 +181,8 @@ class OkHttpApi(private val baseUrl: () -> String) : Http, FileDownloads {
                 while (true) {
                     val n = input.read(buffer)
                     if (n < 0) break
+                    // more than the file has: not written, however much room there is
+                    if (done + n > bytes) return@use false
                     out.write(buffer, 0, n)
                     done += n
                     if (done - lastReport >= 1024 * 1024) {
@@ -176,8 +191,9 @@ class OkHttpApi(private val baseUrl: () -> String) : Http, FileDownloads {
                     }
                 }
                 onProgress(done)
+                true
             }
-            true
+            if (whole) true else refuse(to)
         }
     } catch (_: IOException) {
         false

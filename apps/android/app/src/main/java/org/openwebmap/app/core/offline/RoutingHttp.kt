@@ -42,30 +42,60 @@ class RoutingHttp(
 
     override suspend fun getBytes(pathAndQuery: String, maxBytes: Int): ByteArray? = online.getBytes(pathAndQuery, maxBytes)
 
-    /** The routing tiles the phone can answer this request from; null if it can't. */
-    private fun tilesFor(path: String, body: String): File? {
-        if (!path.startsWith("/api/route/")) return null
-        val region = regionFor(regions(), requestPoints(body)) ?: return null
-        return tilesOf(region)
+    /** The routing tiles the phone can answer this request from, the smallest region's first. */
+    private fun tilesFor(path: String, body: String): List<File> {
+        if (!path.startsWith("/api/route/")) return emptyList()
+        return regionsFor(regions(), requestPoints(body)).mapNotNull(tilesOf)
+    }
+
+    /**
+     * The phone's answer: the first region's that is a route (or whatever was asked for); if
+     * none has one, what the first said (its "no path" is the answer then).
+     */
+    private suspend fun phone(tiles: List<File>, path: String, body: String): HttpResponse = withContext(engineThread) {
+        var first: HttpResponse? = null
+        for (file in tiles) {
+            val answer = engine.answer(file, path, body)
+            if (answer.ok) return@withContext HttpResponse(answer.status, answer.body, local = true)
+            if (first == null) first = answer
+        }
+        val no = first ?: HttpResponse(400, """{"error":"offline routing failed","error_code":0}""")
+        HttpResponse(no.status, no.body, local = true)
+    }
+
+    /**
+     * Whether this is a router's word: a route, the edges of one, or its "no" with a code.
+     * Not a gateway's error, a Wi-Fi's login page or some other JSON a box in between made up.
+     */
+    private fun fromRouter(answer: HttpResponse): Boolean {
+        if (answer.status >= 500 || !answer.body.trimStart().startsWith("{")) return false
+        return if (answer.ok) ROUTER_ANSWER.containsMatchIn(answer.body) else answer.body.contains("\"error_code\"")
     }
 
     override suspend fun postJson(path: String, body: String): HttpResponse {
         // no region for it: the server's answer, or its failure, whatever it is
-        val tiles = tilesFor(path, body) ?: return online.postJson(path, body)
-        suspend fun phone() = withContext(Dispatchers.Default) { engine.answer(tiles, path, body) }.let { HttpResponse(it.status, it.body, local = true) }
-        if (offlineFirst() || nowMs() < serverDownUntil) return phone()
+        val tiles = tilesFor(path, body).ifEmpty { return online.postJson(path, body) }
+        if (offlineFirst() || nowMs() < serverDownUntil) return phone(tiles, path, body)
         val answer = try {
             withTimeoutOrNull(PATIENCE_MS) { online.postJson(path, body) }
         } catch (_: ApiException) {
             null
         }
-        // a router's answers are JSON, also its "no route" (a 400): those are the server's word
-        if (answer != null && answer.status < 500 && answer.body.trimStart().startsWith("{")) return answer
+        if (answer != null && fromRouter(answer)) return answer
         serverDownUntil = nowMs() + SERVER_DOWN_MS
-        return phone()
+        return phone(tiles, path, body)
     }
 
     companion object {
+        /** What Valhalla's answers to /route, /trace_route and /trace_attributes have in them. */
+        private val ROUTER_ANSWER = Regex("\"(trip|edges)\"\\s*:")
+
+        /**
+         * The phone's router computes for seconds and holds one graph: one request at a time,
+         * on a thread of its own kind (not the few that everything else computes on).
+         */
+        private val engineThread = Dispatchers.IO.limitedParallelism(1)
+
         /** How long the server may take when the phone could answer itself. */
         const val PATIENCE_MS = 5_000L
 

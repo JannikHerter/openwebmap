@@ -370,6 +370,22 @@ class AppFlowTest {
     }
 
     @Test
+    fun clearingThePanelsLeavesTheMapOffline() {
+        org.junit.Assume.assumeFalse("the recorded answers", live)
+        app.container.settings.update { it.copy(offline = true) }
+        launch()
+        compose.waitUntil(10_000) { shown("offlineBadge") == 1 }
+        // what the end of a trip and a link from another app do: everything of the panels
+        // goes. The map stays where it is, so nothing would bring "offline" back by itself.
+        lateinit var vm: AppViewModel
+        scenario!!.onActivity { vm = ViewModelProvider(it)[AppViewModel::class.java] }
+        InstrumentationRegistry.getInstrumentation().runOnMainSync { vm.home() }
+        compose.waitForIdle()
+        assertEquals(1, shown("offlineBadge"))
+        assertTrue(vm.ui.value.offline)
+    }
+
+    @Test
     fun theOfflineScreenListsTheServersRegionsAndOfflineModeIsSaidOnTheMap() {
         org.junit.Assume.assumeFalse("the recorded list", live)
         launch()

@@ -119,8 +119,11 @@
     <string name="noneInView">Niets gevonden in dit gebied. Zoom in of verschuif de kaart.</string>
     <string name="offlineAvailable">Beschikbare regio\'s</string>
     <string name="offlineBadge">Offline</string>
+    <string name="offlineBegun">%1$s van %2$s gedownload</string>
     <string name="offlineCancel">Stoppen</string>
+    <string name="offlineContinue">Doorgaan</string>
     <string name="offlineDelete">%1$s verwijderen</string>
+    <string name="offlineDiscard">Het gedownloade deel van %1$s verwijderen</string>
     <string name="offlineDownload">Downloaden</string>
     <string name="offlineDownloading">%1$s van %2$s</string>
     <string name="offlineFailed">De download is gestopt. Tik op Downloaden om verder te gaan.</string>

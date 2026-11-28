@@ -109,8 +109,9 @@ OwmApp.kt      AppContainer: everything that lives as long as the process
   dimmed, until the new ones arrive.
 - **Place cards** show what OpenStreetMap has (opening hours with "open now" where they are
   simple enough to work out, phone, website) and what our servers know: departures at stops
-  (asked again every minute while the card is on the screen; which places are stops follows
-  the web app's `transit/stops.ts`), photos and a description (through the places service's image proxy, never from a third
+  (asked again every minute while the card is on the screen, only those still to come, and
+  marked when they could not be updated; which places are stops follows the web app's
+  `transit/stops.ts`), photos and a description (through the places service's image proxy, never from a third
   party; each photo with its credit), and the weather.
 - **Layout** (`ui/Layout.kt`, unit-tested): a sheet at the bottom on phones; a side panel
   from 600 dp width; on a foldable held like a book the panel on the left page and the map on
@@ -296,15 +297,21 @@ again before every download). An update is downloaded beside the region in use, 
 replaced when both new files are complete and the list of regions on the phone
 (`installed.json`, written beside the old one and renamed) names them: an update that fails
 leaves the old region working, and needs room for both for that time. A start of the app
-clears away region files the list does not name; what was begun of a download stays.
+clears away region files the list does not name; what was begun of a download stays, is
+shown on its row ("x of y downloaded") and can be continued or thrown away there. A file
+that turns out to be of another size than `regions.json` says is not written beyond that
+size and not kept. Stopping a download and its last step (the files become the region)
+exclude each other: whichever comes first happens.
 
 When they are used: in offline mode (a switch), or by itself while Android reports no
 connection. The phone's map then comes from the smallest downloaded region under the middle
 of the view, the car's from the region the car is in. A route is asked of the server first
 unless offline. The phone's Valhalla answers instead if **one downloaded region contains the
-whole trip** and the server gives no answer: no connection, none within 5 s (a dead zone
+whole trip** (the smallest such region first; if its extract has no way, a larger one
+around it) and the server gives no answer: no connection, none within 5 s (a dead zone
 where the phone still counts as connected), a gateway whose router is down (5xx), or
-something that is no router's answer (a Wi-Fi's login page). After that the phone is asked
+something that is no router's answer (a Wi-Fi's login page, JSON without a route or a
+router's error code). After that the phone is asked
 first for a minute (`RoutingHttp`). A route the phone computed says so on the directions
 panel ("without live traffic and closures", `Route.onPhone`), and navigation never takes
 such a route as "faster": its time has no jams in it, the current route's has. Navigation reroutes the same way, so a trip that began
@@ -312,7 +319,11 @@ online goes on in a dead zone. A badge on the map says "Offline", or that no reg
 the view.
 
 Sizes: routing tiles are large (a city region ~250 MB, a federal state 1–2 GB with its map).
-Downloads resume where they stopped but run only while the app is open.
+Downloads resume where they stopped but run only while the app is open. Valhalla maps a
+region's routing tiles into memory as one file: **untried on 32-bit phones**, where a
+state-sized region may not fit into the address space (the route then fails with an error;
+the map still works). `valhalla-mobile` brings Moshi with Kotlin reflection along, which is
+part of what the app grew by.
 
 Not offline: search (saved and recent places, and long-pressing the map, still work), public
 transport, live traffic, photos and weather, aerial photos, the world overview outside the

@@ -119,8 +119,11 @@
     <string name="noneInView">In diesem Bereich nichts gefunden. Zoomen oder Karte verschieben.</string>
     <string name="offlineAvailable">Verfügbare Regionen</string>
     <string name="offlineBadge">Offline</string>
+    <string name="offlineBegun">%1$s von %2$s heruntergeladen</string>
     <string name="offlineCancel">Abbrechen</string>
+    <string name="offlineContinue">Fortsetzen</string>
     <string name="offlineDelete">%1$s löschen</string>
+    <string name="offlineDiscard">Heruntergeladenes von %1$s verwerfen</string>
     <string name="offlineDownload">Herunterladen</string>
     <string name="offlineDownloading">%1$s von %2$s</string>
     <string name="offlineFailed">Der Download wurde unterbrochen. Zum Fortsetzen erneut auf Herunterladen tippen.</string>

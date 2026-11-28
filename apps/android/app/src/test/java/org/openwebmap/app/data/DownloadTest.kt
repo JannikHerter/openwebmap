@@ -32,6 +32,7 @@ class DownloadTest {
     val folder = TemporaryFolder()
 
     private val content = ByteArray(300_000) { (it % 251).toByte() }
+    private val size = content.size.toLong()
     private val path = "/tiles/offline/koeln.20261128T130623Z.routing.tar"
     private lateinit var server: HttpServer
     private val pool = Executors.newCachedThreadPool()
@@ -64,6 +65,11 @@ class DownloadTest {
                         it.responseBody.flush()
                         // … and nothing more, as in a dead zone
                         stalled.await(30, TimeUnit.SECONDS)
+                    }
+                    behaviour == "unsized" -> {
+                        // chunked: no Content-Length
+                        it.sendResponseHeaders(200, 0)
+                        it.responseBody.write(content)
                     }
                     behaviour == "whole" || range == null -> {
                         it.sendResponseHeaders(200, content.size.toLong())
@@ -104,13 +110,13 @@ class DownloadTest {
     fun `the whole file, and the rest of one that was cut off`() = runBlocking {
         val fresh = part()
         val progress = ArrayList<Long>()
-        assertTrue(api.download(path, fresh) { progress += it })
+        assertTrue(api.download(path, fresh, size) { progress += it })
         assertArrayEquals(content, fresh.readBytes())
         assertEquals(content.size.toLong(), progress.last())
         assertEquals(listOf<String?>(null), ranges.toList())
 
         val cut = part(have = 100_000)
-        assertTrue(api.download(path, cut) { progress += it })
+        assertTrue(api.download(path, cut, size) { progress += it })
         assertArrayEquals(content, cut.readBytes())
         assertEquals("bytes=100000-", ranges.last())
         // the length so far counts what was there
@@ -120,7 +126,7 @@ class DownloadTest {
     @Test
     fun `a file that was complete already stays as it is`() = runBlocking {
         val whole = part(have = content.size)
-        assertTrue(api.download(path, whole) {})
+        assertTrue(api.download(path, whole, size) {})
         assertArrayEquals(content, whole.readBytes())
         assertEquals("bytes=${content.size}-", ranges.single())
     }
@@ -130,7 +136,7 @@ class DownloadTest {
         behaviour = "whole"
         // what is there is not the beginning of this file
         val other = part(have = 100_000, of = ByteArray(100_000) { 7 })
-        assertTrue(api.download(path, other) {})
+        assertTrue(api.download(path, other, size) {})
         assertArrayEquals(content, other.readBytes())
     }
 
@@ -138,22 +144,44 @@ class DownloadTest {
     fun `another part than the one asked for is not put behind what is there`() = runBlocking {
         behaviour = "wrong"
         val cut = part(have = 100_000)
-        assertFalse(api.download(path, cut) {})
+        assertFalse(api.download(path, cut, size) {})
         // … and what is there goes: the next try starts from the beginning
         assertFalse(cut.exists())
     }
 
     @Test
+    fun `a larger file than the list says is not written to the end of the storage`() = runBlocking {
+        // the list says 200 kB, the server has 300 kB (another build, or not our server's file)
+        val fresh = part()
+        assertFalse(api.download(path, fresh, 200_000) {})
+        assertFalse(fresh.exists())
+        // … also when it doesn't say how much is coming
+        behaviour = "unsized"
+        val again = part()
+        assertFalse(api.download(path, again, 200_000) {})
+        assertFalse(again.exists())
+        // and the rest of a file of another size is not put behind what is there
+        behaviour = "range"
+        val cut = part(have = 100_000)
+        assertFalse(api.download(path, cut, 200_000) {})
+        assertFalse(cut.exists())
+        // "nothing from there on" for a file that should have more: not complete, another file
+        val long = part(have = content.size)
+        assertFalse(api.download(path, long, 400_000) {})
+        assertFalse(long.exists())
+    }
+
+    @Test
     fun `only the offline files of the server are downloaded`() = runBlocking {
         val to = part()
-        assertFalse(api.download("/tiles/offline/missing.pmtiles", to) {})
-        assertFalse(api.download("/api/search/api", to) {})
-        assertFalse(api.download("/tiles/offline/../../api/search/api", to) {})
-        assertFalse(api.download("/tiles/offline/%2e%2e/x", to) {})
+        assertFalse(api.download("/tiles/offline/missing.pmtiles", to, size) {})
+        assertFalse(api.download("/api/search/api", to, size) {})
+        assertFalse(api.download("/tiles/offline/../../api/search/api", to, size) {})
+        assertFalse(api.download("/tiles/offline/%2e%2e/x", to, size) {})
         assertEquals(0L, to.length())
         // only the first of them was asked of the server at all
         assertTrue(ranges.isEmpty())
-        assertFalse(OkHttpApi { "" }.download(path, to) {})
+        assertFalse(OkHttpApi { "" }.download(path, to, size) {})
     }
 
     @Test
@@ -161,7 +189,7 @@ class DownloadTest {
         behaviour = "stall"
         val to = part()
         var answer: Boolean? = null
-        val job = CoroutineScope(Dispatchers.Default).launch { answer = api.download(path, to) {} }
+        val job = CoroutineScope(Dispatchers.Default).launch { answer = api.download(path, to, size) {} }
         // the first 100 kB arrive, then the server goes quiet
         withTimeout(10_000) { while (to.length() < 100_000) Thread.sleep(10) }
         // well before the 30 s after which a quiet connection would be given up

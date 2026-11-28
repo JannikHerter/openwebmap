@@ -45,7 +45,13 @@ class OfflineStoreTest {
         /** While set, a transfer holds its file open until this completes, also when stopped. */
         var closing: CompletableDeferred<Unit>? = null
 
-        override suspend fun download(path: String, to: File, onProgress: (Long) -> Unit): Boolean {
+        /** Called when a file has arrived whole, before the store hears of it. */
+        var onArrived: (String) -> Unit = {}
+
+        override suspend fun download(path: String, to: File, bytes: Long, onProgress: (Long) -> Unit): Boolean =
+            fetch(path, to, onProgress).also { if (it) onArrived(path) }
+
+        private suspend fun fetch(path: String, to: File, onProgress: (Long) -> Unit): Boolean {
             val bytes = served[path] ?: return false
             val have = if (to.exists()) to.length().toInt() else 0
             asked += path to have.toLong()
@@ -156,6 +162,71 @@ class OfflineStoreTest {
         assertEquals("map!!", store.mapFile(koeln).readText())
         // the second try asked for the rest of the map only
         assertEquals("/tiles/offline/koeln.20261128T130623Z.pmtiles" to 3L, files.asked[1])
+    }
+
+    @Test
+    fun `what was begun of a download is told, and can be thrown away`() = runTest {
+        http.on("/tiles/offline/regions.json") {
+            ok("""{"regions":[{"id":"koeln","name":"Köln","bbox":[6.8,50.85,7.1,51.05],"mapBytes":5,"routingBytes":7,"built":"20261128T130623Z"}]}""")
+        }
+        val store = store()
+        files.cutAfter = 3
+        store.start(koeln)
+        advanceUntilIdle()
+        assertEquals(mapOf("koeln" to 3L), store.begun.value)
+        // stopped: still there, also for the app's next start
+        store.cancel()
+        advanceUntilIdle()
+        assertEquals(mapOf("koeln" to 3L), store.begun.value)
+        val restarted = store()
+        advanceUntilIdle()
+        assertEquals(mapOf("koeln" to 3L), restarted.begun.value)
+        // … of a region the server still has: asking for its list leaves it
+        store.available()
+        advanceUntilIdle()
+        assertEquals(mapOf("koeln" to 3L), store.begun.value)
+        // thrown away
+        store.delete("koeln")
+        advanceUntilIdle()
+        assertEquals(emptyMap<String, Long>(), store.begun.value)
+        assertTrue(dir.list().orEmpty().none { it.endsWith(".part") })
+    }
+
+    @Test
+    fun `what was begun of a region the server no longer has goes when its list is read`() = runTest {
+        val store = store()
+        files.cutAfter = 3
+        store.start(koeln)
+        advanceUntilIdle()
+        store.cancel()
+        http.on("/tiles/offline/regions.json") { ok("""{"regions":[]}""") }
+        assertEquals(emptyList<OfflineRegion>(), store.available())
+        advanceUntilIdle()
+        assertEquals(emptyMap<String, Long>(), store.begun.value)
+        assertFalse(File(store.mapFile(koeln).path + ".part").exists())
+    }
+
+    @Test
+    fun `stopped when the last file has just arrived, a download does not become a region`() = runTest {
+        val store = store()
+        // the tap on "Cancel" comes when everything is there, before the files are made the region
+        files.onArrived = { path -> if (path.endsWith(".routing.tar")) store.cancel() }
+        store.start(koeln)
+        advanceUntilIdle()
+        assertNull(store.download.value)
+        assertEquals(emptyList<OfflineRegion>(), store.installed.value)
+        assertFalse(store.routingFile(koeln).exists())
+        // what arrived is there to go on from: nothing is asked of the server again
+        assertEquals(mapOf("koeln" to 12L), store.begun.value)
+        files.onArrived = {}
+        store.start(koeln)
+        advanceUntilIdle()
+        assertEquals(listOf(koeln), store.installed.value)
+        assertEquals(2, files.asked.size)
+        // … and stopping when it is done changes nothing
+        store.cancel()
+        advanceUntilIdle()
+        assertEquals(listOf(koeln), store.installed.value)
     }
 
     @Test
