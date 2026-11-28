@@ -26,6 +26,7 @@ import org.openwebmap.app.core.model.CongestionLevel
 import org.openwebmap.app.core.model.CongestionSpan
 import org.openwebmap.app.core.model.Maneuver
 import org.openwebmap.app.core.model.ManeuverSign
+import org.openwebmap.app.core.model.ElevationProfile
 import org.openwebmap.app.core.model.Route
 import org.openwebmap.app.core.model.RouteOptions
 import org.openwebmap.app.core.model.SpeedLimitSpan
@@ -66,7 +67,13 @@ internal data class VManeuver(
 )
 
 @Serializable
-internal data class VLeg(val shape: String = "", val maneuvers: List<VManeuver> = emptyList())
+internal data class VLeg(
+    val shape: String = "",
+    val maneuvers: List<VManeuver> = emptyList(),
+    val summary: VSummary? = null,
+    val elevation: List<Double>? = null,
+    val elevation_interval: Double? = null,
+)
 
 @Serializable
 internal data class VSummary(
@@ -162,7 +169,60 @@ internal fun toRoute(trip: VTrip, id: String, mode: TravelMode, arriveAtStop: (I
         hasHighway = trip.summary.has_highway,
         hasFerry = trip.summary.has_ferry,
         via = via,
+        elevation = toElevation(trip),
     )
+}
+
+/** Sample spacing for elevation profiles (Valhalla `elevation_interval`). */
+private const val ELEVATION_INTERVAL_M = 30.0
+
+/** Median of 5 neighbouring samples (150 m at our interval): removes one- or two-sample spikes. */
+fun smoothHeights(heights: List<Double>): List<Double> = heights.indices.map { i ->
+    val window = heights.subList(maxOf(0, i - 2), minOf(heights.size, i + 3)).sorted()
+    window[window.size / 2]
+}
+
+/**
+ * Climb and descent with a small hysteresis, so 1 m of noise in the terrain model on flat
+ * land doesn't add up to "200 m climbing".
+ */
+fun climb(heights: List<Double>, thresholdM: Double = 3.0): Pair<Int, Int> {
+    var ascent = 0.0
+    var descent = 0.0
+    var ref = heights.firstOrNull() ?: return 0 to 0
+    for (h in heights) {
+        val d = h - ref
+        if (d >= thresholdM) {
+            ascent += d
+            ref = h
+        } else if (d <= -thresholdM) {
+            descent -= d
+            ref = h
+        }
+    }
+    return Math.round(ascent).toInt() to Math.round(descent).toInt()
+}
+
+internal fun toElevation(trip: VTrip): ElevationProfile? {
+    val distances = ArrayList<Double>()
+    val heights = ArrayList<Double>()
+    var offset = 0.0
+    for (leg in trip.legs) {
+        val interval = leg.elevation_interval ?: ELEVATION_INTERVAL_M
+        val samples = leg.elevation
+        // -500 (or less) = no elevation data for that point
+        if (samples.isNullOrEmpty() || samples.any { !(it > -400) }) return null
+        samples.forEachIndexed { i, h ->
+            distances += offset + i * interval
+            heights += h
+        }
+        offset += (leg.summary?.length ?: 0.0) * 1000
+    }
+    if (heights.size < 2) return null
+    // spikes (a bridge over a valley reads as the valley floor) and noise on flat land would
+    // add up to "125 m climbing" between Amsterdam and Utrecht
+    val (ascent, descent) = climb(smoothHeights(heights), 5.0)
+    return ElevationProfile(distances, heights, ascent, descent)
 }
 
 private val LIVE_SPEEDS = listOf("freeflow", "constrained", "predicted", "current")
@@ -339,6 +399,8 @@ class Router(
             }
             // only supported for routes without intermediate stops
             if (waypoints.size == 2 && alternates > 0) put("alternates", alternates)
+            // the heights along the way, for the previews of bike and walking routes
+            if (mode != TravelMode.CAR && alternates > 0) put("elevation_interval", ELEVATION_INTERVAL_M.toInt())
             // type 0 = leave now (live and time-dependent speeds)
             if (mode == TravelMode.CAR && timed) putJsonObject("date_time") { put("type", 0) }
         }

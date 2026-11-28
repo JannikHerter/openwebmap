@@ -25,6 +25,10 @@ data class Prefs(
     val showTraffic: Boolean = true,
     val voiceMuted: Boolean = false,
     val mode: TravelMode = TravelMode.CAR,
+    /** Directions by public transport (the fourth tab beside the three modes of the router). */
+    val transit: Boolean = false,
+    /** Public transport: step-free walks to and from the stops. */
+    val wheelchair: Boolean = false,
     val routeOptions: RouteOptions = RouteOptions(),
     /** Drive the route at a desk: navigation with a simulated position instead of GPS. */
     val simulate: Boolean = false,
@@ -115,6 +119,8 @@ class Settings(context: Context) {
             showTraffic = store.getBoolean("showTraffic", true),
             voiceMuted = store.getBoolean("voiceMuted", false),
             mode = enumOr(store.getString("mode", null), TravelMode.CAR),
+            transit = store.getBoolean("transit", false),
+            wheelchair = store.getBoolean("wheelchair", false),
             routeOptions = options ?: RouteOptions(),
             simulate = store.getBoolean("simulate", false),
             camera = camera,
@@ -134,6 +140,8 @@ class Settings(context: Context) {
             putBoolean("showTraffic", p.showTraffic)
             putBoolean("voiceMuted", p.voiceMuted)
             putString("mode", p.mode.name)
+            putBoolean("transit", p.transit)
+            putBoolean("wheelchair", p.wheelchair)
             putString("routeOptions", Json.encodeToString(p.routeOptions))
             putBoolean("simulate", p.simulate)
             putString("camera", p.camera?.let { "${it.first},${it.second},${it.third}" })

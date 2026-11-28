@@ -22,7 +22,15 @@ import org.openwebmap.app.OwmApp
 import org.openwebmap.app.core.api.ApiException
 import org.openwebmap.app.core.api.FlowSegment
 import org.openwebmap.app.core.api.FlowShapes
+import org.openwebmap.app.core.api.DepartureBoard
+import org.openwebmap.app.core.api.Forecast
+import org.openwebmap.app.core.api.PlaceMedia
 import org.openwebmap.app.core.api.RoutingException
+import org.openwebmap.app.core.api.isTransitStop
+import org.openwebmap.app.core.api.TransitException
+import org.openwebmap.app.core.api.TransitItinerary
+import org.openwebmap.app.core.api.TransitPlan
+import org.openwebmap.app.core.api.TransitQuery
 import org.openwebmap.app.core.api.snapToGrid
 import org.openwebmap.app.core.geo.BBox
 import org.openwebmap.app.core.geo.LngLat
@@ -54,10 +62,10 @@ import kotlin.math.max
 import kotlin.math.pow
 
 /** What the panel (bottom sheet on phones, side panel on wide screens) shows. */
-enum class Panel { HOME, SEARCH, PLACE, CATEGORY, DIRECTIONS, STEPS, EVENT, SAVED, SETTINGS }
+enum class Panel { HOME, SEARCH, PLACE, CATEGORY, DIRECTIONS, STEPS, TRANSIT_TRIP, EVENT, SAVED, SETTINGS }
 
-/** What a search result is used for. */
-enum class SearchTarget { EXPLORE, FROM, TO }
+/** What a search result is used for (`VIA`: a stop on the way, see `UiState.viaIndex`). */
+enum class SearchTarget { EXPLORE, FROM, TO, VIA }
 
 enum class Load { IDLE, LOADING, DONE, ERROR }
 
@@ -72,15 +80,31 @@ data class UiState(
     val searchTarget: SearchTarget = SearchTarget.EXPLORE,
     /** The place of the place card. */
     val place: Place? = null,
+    /** What the servers know about it: photos, a description, the weather, departures. */
+    val placeExtras: PlaceExtras = PlaceExtras(),
     val category: Category? = null,
     val categoryPlaces: List<Place> = emptyList(),
     val categoryLoad: Load = Load.IDLE,
     /** Start of the trip; null = the device's position. */
     val from: Place? = null,
     val to: Place? = null,
+    /** Stops on the way, in the order they are driven to. */
+    val via: List<Place> = emptyList(),
+    /** The stop the search replaces; null: it adds one. */
+    val viaIndex: Int? = null,
     val routes: List<Route> = emptyList(),
     val selectedRoute: Int = 0,
+    /** `LOADING` with routes: the ones on the screen are being replaced (options changed). */
     val routeLoad: RouteLoad = RouteLoad.IDLE,
+    /** Public transport: the connections found. */
+    val transit: TransitPlan? = null,
+    /** Earlier or later connections are being fetched. */
+    val transitPaging: Boolean = false,
+    /** The connection that is open (its legs are on the map). */
+    val itinerary: TransitItinerary? = null,
+    /** When to leave, or to arrive (`arriveBy`), epoch ms; null: now. */
+    val tripTime: Long? = null,
+    val arriveBy: Boolean = false,
     /** Traffic reports on the selected route (cars). */
     val incidents: List<TrafficEvent> = emptyList(),
     val event: TrafficEvent? = null,
@@ -102,6 +126,17 @@ sealed interface CameraCommand {
     data object ResetNorth : CameraCommand
     data class ZoomBy(val delta: Double) : CameraCommand
 }
+
+/** Filled in piece by piece as the answers arrive; `id` says which place they are of. */
+data class PlaceExtras(
+    val id: String? = null,
+    val media: PlaceMedia? = null,
+    val forecast: Forecast? = null,
+    val departures: DepartureBoard? = null,
+)
+
+/** More stops than this make no trip anyone plans on a phone (and the router's answer slow). */
+const val MAX_STOPS = 8
 
 /** One-off things to tell the user (a snackbar). */
 enum class Notice { NO_LOCATION, LOCATION_OFF, SERVER_SAVED, SERVER_INVALID, TRIP_RUNNING, LOCAL_NETWORK_REFUSED }
@@ -188,7 +223,11 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             var next = it.copy(stack = it.stack.dropLast(1), collapsed = false)
             next = when (left) {
                 Panel.PLACE -> next.copy(place = null)
-                Panel.DIRECTIONS -> next.copy(routes = emptyList(), routeLoad = RouteLoad.IDLE, incidents = emptyList(), to = null, from = null)
+                Panel.DIRECTIONS -> next.copy(
+                    routes = emptyList(), routeLoad = RouteLoad.IDLE, incidents = emptyList(), to = null, from = null,
+                    via = emptyList(), transit = null, itinerary = null, tripTime = null, arriveBy = false,
+                )
+                Panel.TRANSIT_TRIP -> next.copy(itinerary = null)
                 Panel.CATEGORY -> next.copy(category = null, categoryPlaces = emptyList())
                 Panel.EVENT -> next.copy(event = null)
                 Panel.SEARCH -> next.copy(query = "", results = emptyList(), searchLoad = Load.IDLE)
@@ -200,6 +239,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             routeJob?.cancel()
             incidentsJob?.cancel()
         }
+        // back from one connection: all of them in view again
+        if (left == Panel.TRANSIT_TRIP) fitTransit()
         return true
     }
 
@@ -392,6 +433,15 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 _ui.update { it.copy(to = place) }
                 loadRoutes()
             }
+            SearchTarget.VIA -> {
+                back()
+                _ui.update {
+                    val i = it.viaIndex
+                    val via = if (i != null && i in it.via.indices) it.via.toMutableList().apply { set(i, place) } else it.via + place
+                    it.copy(via = via.take(MAX_STOPS), viaIndex = null)
+                }
+                loadRoutes()
+            }
         }
     }
 
@@ -405,6 +455,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             val box = place.bounds
             _camera.trySend(if (box != null) CameraCommand.Fit(box) else CameraCommand.FlyTo(place.lngLat, max(viewZoom, 15.0)))
         }
+        loadPlaceExtras(place)
         placeJob?.cancel()
         // a POI tapped on the map or a pin: fill in what the search index knows about it
         if (place.address == null && place.osmId == null && !place.id.startsWith("poi:")) {
@@ -421,6 +472,37 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             }
         }
     }
+
+    private var extrasJob: Job? = null
+
+    /** Photos, a description, the weather and (at stops) the departures: each when it arrives. */
+    private fun loadPlaceExtras(place: Place) {
+        if (_ui.value.placeExtras.id == place.id) return
+        extrasJob?.cancel()
+        _ui.update { it.copy(placeExtras = PlaceExtras(id = place.id)) }
+        if (place.isMyLocation) return
+        fun put(change: (PlaceExtras) -> PlaceExtras) = _ui.update {
+            if (it.placeExtras.id == place.id) it.copy(placeExtras = change(it.placeExtras)) else it
+        }
+        extrasJob = viewModelScope.launch {
+            // a dropped pin has no photos of its own (nearby ones would be of something else)
+            if (!place.isPin) launch { c.placeInfo.media(place)?.let { m -> put { it.copy(media = m) } } }
+            launch { c.placeInfo.forecast(place.lngLat)?.let { f -> put { it.copy(forecast = f) } } }
+            if (isTransitStop(place)) {
+                launch {
+                    try {
+                        val board = c.transit.departures(place.lngLat)
+                        put { it.copy(departures = board) }
+                    } catch (_: TransitException) {
+                        // no board rather than an error on a place card
+                    }
+                }
+            }
+        }
+    }
+
+    /** A photo of a place card; null if it can't be had. */
+    suspend fun photo(path: String, maxPx: Int) = c.images.load(path, maxPx)
 
     fun onMapLongPress(at: LngLat) {
         if (nav.value != null) return
@@ -484,7 +566,12 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Directions from the device's position to a place. */
     fun directionsTo(place: Place) {
-        _ui.update { it.copy(from = null, to = place, routes = emptyList(), selectedRoute = 0, incidents = emptyList()) }
+        _ui.update {
+            it.copy(
+                from = null, to = place, via = emptyList(), routes = emptyList(), selectedRoute = 0, incidents = emptyList(),
+                transit = null, itinerary = null, tripTime = null, arriveBy = false,
+            )
+        }
         push(Panel.DIRECTIONS)
         // the destination until the routes are there to fit (or if none can be found)
         _camera.trySend(CameraCommand.FlyTo(place.lngLat, max(viewZoom, 13.0)))
@@ -503,18 +590,123 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val to = s.to ?: return
         // "my location" as the destination needs a place: where the device is now
         val here = c.location.recentFix()?.let { Place(id = "my-location", name = c.strings.myLocation, lngLat = it.lngLat, isMyLocation = true) }
-        _ui.update { it.copy(from = to, to = s.from ?: here) }
+        _ui.update { it.copy(from = to, to = s.from ?: here, via = it.via.reversed()) }
         loadRoutes()
     }
 
     fun setMode(mode: TravelMode) {
-        c.settings.update { it.copy(mode = mode) }
+        c.settings.update { it.copy(mode = mode, transit = false) }
+        _ui.update { it.copy(transit = null, itinerary = null) }
+        // the routes on the screen stay until the new ones are there: no empty panel in between
+        loadRoutes(keepShown = true)
+    }
+
+    /** Directions by public transport. */
+    fun setTransit() {
+        c.settings.update { it.copy(transit = true) }
+        _ui.update { it.copy(routes = emptyList(), incidents = emptyList()) }
         loadRoutes()
     }
 
     fun setOptions(options: RouteOptions) {
         c.settings.update { it.copy(routeOptions = options) }
+        loadRoutes(keepShown = true)
+    }
+
+    fun setWheelchair(on: Boolean) {
+        c.settings.update { it.copy(wheelchair = on) }
         loadRoutes()
+    }
+
+    /** When to leave (or to arrive); null: now. */
+    fun setTripTime(time: Long?, arriveBy: Boolean) {
+        _ui.update { it.copy(tripTime = time, arriveBy = arriveBy && time != null) }
+        loadRoutes()
+    }
+
+    // ---- stops on the way -----------------------------------------------------------------
+
+    /** Searches for a stop: a new one after the others, or another place for stop `index`. */
+    fun pickStop(index: Int? = null) {
+        _ui.update { it.copy(viaIndex = index) }
+        openSearch(SearchTarget.VIA)
+    }
+
+    fun removeStop(index: Int) {
+        if (index !in _ui.value.via.indices) return
+        _ui.update { it.copy(via = it.via.filterIndexed { i, _ -> i != index }) }
+        loadRoutes()
+    }
+
+    /** Moves a stop one place earlier (-1) or later (+1). */
+    fun moveStop(index: Int, by: Int) {
+        val via = _ui.value.via
+        val to = index + by
+        if (index !in via.indices || to !in via.indices) return
+        _ui.update { it.copy(via = via.toMutableList().apply { add(to, removeAt(index)) }) }
+        loadRoutes()
+    }
+
+    // ---- public transport -----------------------------------------------------------------
+
+    fun showItinerary(itinerary: TransitItinerary) {
+        _ui.update { it.copy(itinerary = itinerary) }
+        push(Panel.TRANSIT_TRIP)
+        val shape = itinerary.legs.flatMap { it.shape }
+        if (shape.size >= 2) _camera.trySend(CameraCommand.Fit(bboxOf(shape)))
+    }
+
+    private fun fitTransit() {
+        val shape = _ui.value.transit?.itineraries?.firstOrNull()?.legs?.flatMap { it.shape } ?: return
+        if (shape.size >= 2) _camera.trySend(CameraCommand.Fit(bboxOf(shape)))
+    }
+
+    /** Earlier (or later) connections than the ones on the screen. */
+    fun moreTransit(earlier: Boolean) {
+        val s = _ui.value
+        val plan = s.transit ?: return
+        val cursor = (if (earlier) plan.earlierCursor else plan.laterCursor) ?: return
+        val from = transitFrom ?: return
+        val to = s.to ?: return
+        if (s.transitPaging) return
+        _ui.update { it.copy(transitPaging = true) }
+        routeJob?.cancel()
+        routeJob = viewModelScope.launch {
+            try {
+                val page = c.transit.plan(TransitQuery(from, to.lngLat, s.tripTime, s.arriveBy, cursor, wheelchair = prefs.value.wheelchair))
+                _ui.update {
+                    val now = it.transit ?: return@update it.copy(transitPaging = false)
+                    val known = now.itineraries.map { i -> i.id }.toSet()
+                    val added = page.itineraries.filterNot { i -> i.id in known }
+                    it.copy(
+                        transitPaging = false,
+                        transit = now.copy(
+                            itineraries = if (earlier) added + now.itineraries else now.itineraries + added,
+                            earlierCursor = if (earlier) page.earlierCursor else now.earlierCursor,
+                            laterCursor = if (earlier) now.laterCursor else page.laterCursor,
+                        ),
+                    )
+                }
+            } catch (_: TransitException) {
+                // the connections on the screen stay; the button can be tapped again
+                _ui.update { it.copy(transitPaging = false) }
+            }
+        }
+    }
+
+    /** Where the connections on the screen start (the position, or the chosen start). */
+    private var transitFrom: LngLat? = null
+
+    private suspend fun loadTransit(start: LngLat, to: Place, s: UiState) {
+        try {
+            val plan = c.transit.plan(TransitQuery(start, to.lngLat, s.tripTime, s.arriveBy, wheelchair = prefs.value.wheelchair))
+            transitFrom = start
+            val found = plan.itineraries.isNotEmpty() || plan.walk != null
+            _ui.update { it.copy(transit = plan, routeLoad = if (found) RouteLoad.READY else RouteLoad.NO_ROUTE) }
+            if (found) fitTransit()
+        } catch (e: TransitException) {
+            _ui.update { it.copy(transit = null, routeLoad = if (e.noRoute) RouteLoad.NO_ROUTE else RouteLoad.ERROR) }
+        }
     }
 
     fun selectRoute(index: Int) {
@@ -525,12 +717,24 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     fun showSteps() = push(Panel.STEPS)
 
-    fun loadRoutes() {
+    /**
+     * Looks for routes (or, in the public transport tab, connections) for what the directions
+     * panel holds. `keepShown`: the routes on the screen stay there, dimmed, until the new
+     * ones arrive (a changed option must not empty the panel for a moment).
+     */
+    fun loadRoutes(keepShown: Boolean = false) {
         val s = _ui.value
         val to = s.to ?: return
         routeJob?.cancel()
         incidentsJob?.cancel()
-        _ui.update { it.copy(routes = emptyList(), selectedRoute = 0, routeLoad = RouteLoad.LOADING, incidents = emptyList()) }
+        val transit = prefs.value.transit
+        _ui.update {
+            if (keepShown && !transit && it.routes.isNotEmpty()) it.copy(routeLoad = RouteLoad.LOADING, transitPaging = false)
+            else it.copy(
+                routes = emptyList(), selectedRoute = 0, routeLoad = RouteLoad.LOADING, incidents = emptyList(),
+                transit = null, itinerary = null, transitPaging = false,
+            )
+        }
         val mode = prefs.value.mode
         val options = prefs.value.routeOptions
         routeJob = viewModelScope.launch {
@@ -551,24 +755,30 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             }
             if (start != null) _ui.update { it.copy(routeLoad = RouteLoad.LOADING) }
             if (start == null) {
-                _ui.update { it.copy(routeLoad = RouteLoad.NO_LOCATION) }
+                _ui.update { it.copy(routes = emptyList(), incidents = emptyList(), routeLoad = RouteLoad.NO_LOCATION) }
                 if (!c.location.hasPermission) _locationRequests.trySend(Unit)
                 return@launch
             }
             // the router has no roads beyond the region: say so rather than "too far"
             if (!REGION_BOUNDS.contains(start) || !REGION_BOUNDS.contains(to.lngLat)) {
-                _ui.update { it.copy(routeLoad = RouteLoad.OUTSIDE_REGION) }
+                _ui.update { it.copy(routes = emptyList(), incidents = emptyList(), routeLoad = RouteLoad.OUTSIDE_REGION) }
+                return@launch
+            }
+            if (transit) {
+                loadTransit(start, to, s)
                 return@launch
             }
             try {
-                val routes = c.router.routes(listOf(start, to.lngLat), mode, options)
+                val routes = c.router.routes(listOf(start) + s.via.map { it.lngLat } + to.lngLat, mode, options)
                 routesFrom = start
-                _ui.update { it.copy(routes = routes, selectedRoute = 0, routeLoad = RouteLoad.READY) }
+                _ui.update { it.copy(routes = routes, selectedRoute = 0, routeLoad = RouteLoad.READY, incidents = emptyList()) }
                 routes.firstOrNull()?.let { _camera.trySend(CameraCommand.Fit(bboxOf(it.shape))) }
                 loadIncidents()
             } catch (e: RoutingException) {
                 _ui.update {
                     it.copy(
+                        routes = emptyList(),
+                        incidents = emptyList(),
                         routeLoad = when {
                             e.tooFar -> RouteLoad.TOO_FAR
                             e.noRoute -> RouteLoad.NO_ROUTE
@@ -602,6 +812,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     /** Starts turn-by-turn navigation on the selected route. */
     fun startNavigation(simulate: Boolean = prefs.value.simulate) {
         val s = _ui.value
+        // not a route that is being replaced, nor a connection by train
+        if (s.routeLoad != RouteLoad.READY || prefs.value.transit) return
         val route = s.route ?: return
         val to = s.to ?: return
         // from where the route was asked for (the car, maybe in a car park), not from where the
@@ -612,7 +824,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         c.places.update { it.copy(recent = withRecent(it.recent, to)) }
         c.navigation.start(
             route = route,
-            waypoints = listOf(start, to),
+            waypoints = listOf(start) + s.via + to,
             options = prefs.value.routeOptions,
             // an alternative chosen on purpose is only left for a route that beats the fastest
             fastestTimeS = s.routes.firstOrNull()?.timeS?.takeIf { s.selectedRoute > 0 },

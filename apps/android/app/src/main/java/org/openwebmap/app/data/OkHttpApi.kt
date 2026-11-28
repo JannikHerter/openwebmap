@@ -74,6 +74,37 @@ class OkHttpApi(private val baseUrl: () -> String) : Http {
                 .build(),
         )
 
+    override suspend fun getBytes(pathAndQuery: String, maxBytes: Int): ByteArray? {
+        val base = baseUrl()
+        // a path of ours on the configured server, nothing a server's answer could turn elsewhere
+        if (base.isEmpty() || !pathAndQuery.startsWith("/api/")) return null
+        val url = "$base$pathAndQuery".toHttpUrlOrNull()?.takeIf { onServer(it, base) } ?: return null
+        return suspendCancellableCoroutine { cont ->
+            val call = client.newCall(Request.Builder().url(url).build())
+            cont.invokeOnCancellation { call.cancel() }
+            call.enqueue(
+                object : Callback {
+                    override fun onFailure(call: Call, e: IOException) {
+                        if (cont.isActive) cont.resume(null)
+                    }
+
+                    override fun onResponse(call: Call, response: Response) {
+                        val bytes = try {
+                            response.use {
+                                val source = it.body?.source()
+                                if (!it.isSuccessful || source == null || source.request(maxBytes.toLong() + 1)) null
+                                else source.readByteArray()
+                            }
+                        } catch (_: IOException) {
+                            null
+                        }
+                        if (cont.isActive) cont.resume(bytes)
+                    }
+                },
+            )
+        }
+    }
+
     private suspend fun execute(request: Request): HttpResponse = suspendCancellableCoroutine { cont ->
         val call = client.newCall(request)
         cont.invokeOnCancellation { call.cancel() }

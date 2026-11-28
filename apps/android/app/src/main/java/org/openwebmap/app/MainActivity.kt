@@ -135,7 +135,10 @@ class MainActivity : ComponentActivity() {
     }
 
     /** The navigation notification needs asking for on Android 13+; navigation works without. */
-    private val notificationPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { answered() }
+    private val notificationPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) (application as OwmApp).container.navigation.onNotificationsAllowed()
+        answered()
+    }
 
     /** Once per trip. */
     private var askedForNotifications = false

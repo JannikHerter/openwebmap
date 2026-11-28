@@ -91,10 +91,11 @@ fun PanelContent(
     when (ui.panel) {
         Panel.HOME -> HomePanel(vm, saved)
         Panel.SEARCH -> SearchPanel(vm, ui, saved)
-        Panel.PLACE -> ui.place?.let { PlacePanel(vm, it, saved, prefs, fix) }
+        Panel.PLACE -> ui.place?.let { PlacePanel(vm, ui, it, saved, prefs, fix) }
         Panel.CATEGORY -> CategoryPanel(vm, ui, fix)
         Panel.DIRECTIONS -> DirectionsPanel(vm, ui, prefs, requestLocation)
         Panel.STEPS -> ui.route?.let { StepsPanel(vm, it) }
+        Panel.TRANSIT_TRIP -> ui.itinerary?.let { TransitTripPanel(vm, it) }
         Panel.EVENT -> ui.event?.let { EventPanel(vm, it, ui.eventLoad) }
         Panel.SAVED -> SavedPanel(vm, saved)
         Panel.SETTINGS -> SettingsPanel(vm, prefs)
@@ -153,7 +154,7 @@ fun PlaceRow(
 private fun savedIcon(label: PlaceLabel?): Int = when (label) {
     PlaceLabel.HOME -> R.drawable.ic_home
     PlaceLabel.WORK -> R.drawable.ic_work
-    null -> R.drawable.ic_star
+    null -> R.drawable.ic_star_filled
 }
 
 /** Home on a wide screen: search, shortcuts and the last places, always at hand. */
@@ -218,6 +219,7 @@ private fun SearchPanel(vm: AppViewModel, ui: UiState, saved: Places) {
                                 SearchTarget.EXPLORE -> R.string.searchPlaceholder
                                 SearchTarget.FROM -> R.string.fromPoint
                                 SearchTarget.TO -> R.string.to
+                                SearchTarget.VIA -> R.string.addStop
                             },
                         ),
                     )
@@ -276,7 +278,7 @@ private fun SearchPanel(vm: AppViewModel, ui: UiState, saved: Places) {
 }
 
 @Composable
-private fun PlacePanel(vm: AppViewModel, place: Place, saved: Places, prefs: Prefs, fix: Fix?) {
+private fun PlacePanel(vm: AppViewModel, ui: UiState, place: Place, saved: Places, prefs: Prefs, fix: Fix?) {
     val context = LocalContext.current
     val locale = Locale.forLanguageTag(vm.strings.locale)
     val entry = saved.saved.firstOrNull { it.place.id == place.id }
@@ -301,7 +303,12 @@ private fun PlacePanel(vm: AppViewModel, place: Place, saved: Places, prefs: Pre
                 Text(stringResource(R.string.directions), Modifier.padding(start = 8.dp))
             }
             FilledTonalButton(onClick = { vm.toggleSaved(place) }, Modifier.testTag("saveButton")) {
-                OwmIcon(R.drawable.ic_star, null, size = 18.dp)
+                OwmIcon(
+                    if (entry != null) R.drawable.ic_star_filled else R.drawable.ic_star,
+                    null,
+                    Modifier.testTag(if (entry != null) "starFilled" else "starEmpty"),
+                    size = 18.dp,
+                )
                 Text(stringResource(if (entry != null) R.string.saved else R.string.save), Modifier.padding(start = 8.dp))
             }
             OutlinedButton(
@@ -333,7 +340,18 @@ private fun PlacePanel(vm: AppViewModel, place: Place, saved: Places, prefs: Pre
         val phone = place.tags["phone"] ?: place.tags["contact:phone"]
         val website = (place.tags["website"] ?: place.tags["contact:website"])?.takeIf { it.startsWith("https://") || it.startsWith("http://") }
         if (hours != null || phone != null || website != null) HorizontalDivider(Modifier.padding(top = 12.dp))
-        hours?.let { DetailRow(R.drawable.ic_clock, stringResource(R.string.openingHours), it.replace(";", "\n").trim(), null) }
+        hours?.let { value ->
+            // "open now" where the hours are simple enough to work out; the value itself always
+            openState(value)?.let { (open, text) ->
+                Text(
+                    text,
+                    Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp).testTag("openState"),
+                    color = if (open) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error,
+                    fontWeight = FontWeight.SemiBold,
+                )
+            }
+            DetailRow(R.drawable.ic_clock, stringResource(R.string.openingHours), value.replace(";", "\n").trim(), null)
+        }
         phone?.let { number ->
             DetailRow(R.drawable.ic_phone, stringResource(R.string.phone), number) {
                 runCatching { context.startActivity(Intent(Intent.ACTION_DIAL, Uri.fromParts("tel", number, null))) }
@@ -343,6 +361,25 @@ private fun PlacePanel(vm: AppViewModel, place: Place, saved: Places, prefs: Pre
             DetailRow(R.drawable.ic_globe, stringResource(R.string.website), url.removePrefix("https://").removePrefix("http://").trimEnd('/')) {
                 runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, url.toUri())) }
             }
+        }
+        // what our servers know about it, each as it arrives
+        val extras = ui.placeExtras.takeIf { it.id == place.id }
+        extras?.departures?.takeIf { it.departures.isNotEmpty() }?.let { board ->
+            SectionDivider()
+            Text(
+                stringResource(R.string.departures),
+                Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp).testTag("placeDepartures"),
+                style = MaterialTheme.typography.titleSmall,
+            )
+            DepartureRows(board.departures)
+        }
+        extras?.media?.takeIf { it.photos.isNotEmpty() || it.description != null }?.let { media ->
+            SectionDivider()
+            PlaceMediaSection(vm, media, place.name)
+        }
+        extras?.forecast?.let { forecast ->
+            SectionDivider()
+            ForecastSection(forecast)
         }
         Gap(12.dp)
     }
@@ -379,146 +416,6 @@ private fun CategoryPanel(vm: AppViewModel, ui: UiState, fix: Fix?) {
                     category.icon,
                     onClick = { vm.showPlace(place) },
                     trailing = fix?.let { formatDistance(distanceM(it.lngLat, place.lngLat), locale) },
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun DirectionsPanel(vm: AppViewModel, ui: UiState, prefs: Prefs, requestLocation: () -> Unit) {
-    val strings = vm.strings
-    val locale = Locale.forLanguageTag(strings.locale)
-    Column(Modifier.verticalScroll(rememberScrollState()).testTag("directionsPanel")) {
-        PanelHeader(stringResource(R.string.directions), onBack = { vm.back() })
-        Row(Modifier.padding(start = 16.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                EndpointField(stringResource(R.string.fromPoint), ui.from?.name ?: stringResource(R.string.myLocation), "fromField") { vm.openSearch(SearchTarget.FROM) }
-                EndpointField(stringResource(R.string.to), ui.to?.name ?: "", "toField") { vm.openSearch(SearchTarget.TO) }
-            }
-            IconButton(onClick = vm::swap) { OwmIcon(R.drawable.ic_swap, stringResource(R.string.swap)) }
-        }
-        SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp)) {
-            TravelMode.entries.forEachIndexed { i, mode ->
-                SegmentedButton(
-                    selected = prefs.mode == mode,
-                    onClick = { vm.setMode(mode) },
-                    shape = SegmentedButtonDefaults.itemShape(i, TravelMode.entries.size),
-                    icon = {},
-                    modifier = Modifier.testTag("mode-${mode.name}"),
-                ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        OwmIcon(mode.icon, null, size = 18.dp)
-                        Text(stringResource(mode.label), Modifier.padding(start = 6.dp), maxLines = 1)
-                    }
-                }
-            }
-        }
-        Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            val o = prefs.routeOptions
-            if (prefs.mode == TravelMode.CAR) {
-                FilterChip(o.avoidTolls, { vm.setOptions(o.copy(avoidTolls = !o.avoidTolls)) }, { Text(stringResource(R.string.avoidTolls)) })
-                FilterChip(o.avoidHighways, { vm.setOptions(o.copy(avoidHighways = !o.avoidHighways)) }, { Text(stringResource(R.string.avoidHighways)) })
-            }
-            FilterChip(o.avoidFerries, { vm.setOptions(o.copy(avoidFerries = !o.avoidFerries)) }, { Text(stringResource(R.string.avoidFerries)) })
-        }
-        when (ui.routeLoad) {
-            RouteLoad.IDLE -> Unit
-            RouteLoad.LOCATING -> StatusRow(stringResource(R.string.locating), loading = true)
-            RouteLoad.LOADING -> StatusRow(stringResource(R.string.routing), loading = true)
-            RouteLoad.NO_ROUTE -> StatusRow(stringResource(R.string.noRoute))
-            RouteLoad.TOO_FAR -> StatusRow(stringResource(R.string.routeTooFar))
-            RouteLoad.OUTSIDE_REGION -> StatusRow(stringResource(R.string.outsideRegion))
-            RouteLoad.ERROR -> StatusRow(stringResource(R.string.routeError), onRetry = vm::loadRoutes)
-            RouteLoad.NO_LOCATION -> StatusRow(
-                stringResource(R.string.routeNeedsLocation),
-                onRetry = { if (vm.hasLocationPermission) vm.loadRoutes() else requestLocation() },
-            )
-            RouteLoad.READY -> {
-                ui.routes.forEachIndexed { i, route ->
-                    RouteCard(route, i, selected = i == ui.selectedRoute, strings = strings, locale = locale) { vm.selectRoute(i) }
-                }
-                if (ui.incidents.isNotEmpty()) {
-                    Text(
-                        if (ui.incidents.size == 1) stringResource(R.string.trafficIncidentOnRoute) else stringResource(R.string.trafficIncidentsOnRoute, ui.incidents.size),
-                        Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp),
-                        style = MaterialTheme.typography.titleSmall,
-                    )
-                    for (event in ui.incidents.take(5)) {
-                        Row(Modifier.padding(horizontal = 16.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                            OwmIcon(R.drawable.ic_warning, null, size = 18.dp)
-                            Text(eventTitle(event, strings), Modifier.padding(start = 8.dp), style = MaterialTheme.typography.bodyMedium)
-                        }
-                    }
-                }
-                Row(Modifier.fillMaxWidth().padding(16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Button(onClick = { vm.startNavigation() }, Modifier.weight(1f).testTag("startButton")) {
-                        OwmIcon(R.drawable.ic_navigation, null, size = 18.dp)
-                        Text(
-                            stringResource(if (prefs.simulate) R.string.startSimulated else R.string.start),
-                            Modifier.padding(start = 8.dp),
-                            maxLines = 1,
-                        )
-                    }
-                    OutlinedButton(onClick = vm::showSteps) { Text(stringResource(R.string.steps)) }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun EndpointField(label: String, value: String, tag: String, onClick: () -> Unit) {
-    Surface(
-        Modifier.fillMaxWidth().clickable(role = Role.Button, onClickLabel = label, onClick = onClick).testTag(tag),
-        shape = MaterialTheme.shapes.medium,
-        color = MaterialTheme.colorScheme.surfaceContainerHigh,
-    ) {
-        Column(Modifier.padding(horizontal = 12.dp, vertical = 6.dp)) {
-            Text(label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Text(value.ifEmpty { "–" }, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        }
-    }
-}
-
-@Composable
-private fun RouteCard(route: Route, index: Int, selected: Boolean, strings: AppStrings, locale: Locale, onClick: () -> Unit) {
-    Surface(
-        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp).testTag("route-$index")
-            .semantics { this.selected = selected }
-            .clickable(role = Role.RadioButton, onClick = onClick),
-        shape = MaterialTheme.shapes.medium,
-        color = if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainer,
-    ) {
-        Column(Modifier.padding(12.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(formatDuration(route.timeS, strings), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-                Text(
-                    formatDistance(route.lengthM, locale),
-                    Modifier.padding(start = 12.dp).weight(1f),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                if (index == 0) Text(stringResource(R.string.fastest), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
-            }
-            val notes = buildList {
-                if (route.via.isNotEmpty()) add("${stringResource(R.string.viaRoads)} ${route.via.joinToString(", ")}")
-                if (route.hasToll) add(stringResource(R.string.routeHasToll))
-                if (route.hasFerry) add(stringResource(R.string.routeHasFerry))
-            }
-            if (notes.isNotEmpty()) Text(notes.joinToString(" · "), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            if (route.timeRestricted) {
-                Text(
-                    stringResource(R.string.routeTimeRestricted),
-                    Modifier.testTag("routeTimeRestricted"),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.error,
-                )
-            }
-            route.trafficDelayS?.let {
-                Text(
-                    stringResource(R.string.trafficDelay, Math.round(it / 60).toInt()),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.error,
                 )
             }
         }

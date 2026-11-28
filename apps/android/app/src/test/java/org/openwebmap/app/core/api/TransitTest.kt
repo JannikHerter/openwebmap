@@ -1,0 +1,224 @@
+package org.openwebmap.app.core.api
+
+import kotlinx.coroutines.test.runTest
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
+import org.junit.Test
+import org.openwebmap.app.core.geo.LngLat
+import org.openwebmap.app.testing.FakeHttp
+import org.openwebmap.app.testing.fixture
+import org.openwebmap.app.testing.ok
+import java.time.Instant
+
+/** Ports apps/web/src/transit/motis.test.ts (the fixtures are the web app's). */
+class TransitTest {
+    private fun plan(name: String) = parsePlan(lenientJson.decodeFromString<MotisPlanResponse>(fixture("transit/$name.json")))
+    private fun departures(name: String) = parseDepartures(lenientJson.decodeFromString<MotisStopTimesResponse>(fixture("transit/$name.json")))
+    private fun ms(iso: String) = Instant.parse(iso).toEpochMilli()
+
+    @Test
+    fun `Köln Hbf to Düsseldorf Hbf, lines, colours, platforms, walks`() {
+        val plan = plan("plan-koeln-duesseldorf")
+        assertEquals(3, plan.itineraries.size)
+        assertTrue(plan.laterCursor!!.startsWith("LATER|"))
+        assertTrue(plan.earlierCursor!!.startsWith("EARLIER|"))
+
+        // RB 48 to Köln Messe/Deutz, then ICE 118 to Düsseldorf
+        val first = plan.itineraries.first()
+        val transit = first.legs.filter { it.kind == LegKind.TRANSIT }
+        assertEquals(1, first.transfers)
+        assertEquals(listOf("RB 48", "ICE 118"), transit.map { it.line })
+        assertEquals(VehicleKind.TRAIN, transit[0].vehicle)
+        assertEquals("#ffc82e", transit[0].color)
+        assertEquals("#000000", transit[0].textColor)
+        assertEquals("Wuppertal Oberbarmen Bf", transit[0].headsign)
+        assertEquals("National Express", transit[0].agency)
+        // DELFI's platform_code "85" is internal; the description says "Bahnsteig Gleis 1"
+        assertEquals("Köln Messe/Deutz Bf", transit[0].to.name)
+        assertEquals("1", transit[0].to.track)
+        // ICE without a GTFS colour gets the default train colour, readable text
+        assertEquals("#475569", transit[1].color)
+        assertEquals("#ffffff", transit[1].textColor)
+        assertTrue(transit[1].to.name.startsWith("Düsseldorf"))
+        // times and geometry
+        assertEquals(ms("2026-11-20T17:50:00Z"), first.start)
+        assertEquals(2160.0, first.durationS, 0.0)
+        for (leg in first.legs) assertTrue(leg.shape.size >= 2)
+        assertEquals(LegKind.WALK, first.legs.first().kind)
+        assertFalse(first.realTime)
+    }
+
+    @Test
+    fun `Amsterdam Centraal to Utrecht Centraal, NS realtime delay and platform`() {
+        val ic = plan("plan-amsterdam-utrecht").itineraries.first().legs.first { it.kind == LegKind.TRANSIT }
+        assertEquals("Intercity", ic.line)
+        assertEquals("Nijmegen", ic.headsign)
+        assertEquals("NS", ic.agency)
+        assertTrue(ic.realTime)
+        assertEquals(3, ic.departureDelayMin)
+        assertEquals("5", ic.from.track)
+        assertTrue(ic.intermediateStops.isNotEmpty())
+    }
+
+    @Test
+    fun `drops 0-minute walks between two legs at the same stop`() {
+        val res = lenientJson.decodeFromString<MotisPlanResponse>(fixture("transit/plan-koeln-duesseldorf.json"))
+        val legs = res.itineraries.first().legs
+        val withZeroWalk = res.copy(
+            itineraries = listOf(
+                res.itineraries.first().copy(legs = legs.take(2) + legs[2].copy(mode = "WALK", duration = 0.0) + legs.drop(3)),
+            ),
+        )
+        assertEquals(legs.size - 1, parsePlan(withZeroWalk).itineraries.first().legs.size)
+    }
+
+    @Test
+    fun `Köln Hbf, trains and trams of the station and its tram stop`() {
+        val deps = departures("stoptimes-koeln-hbf")
+        assertEquals(8, deps.size)
+        val tram = deps.first { it.vehicle == VehicleKind.TRAM }
+        assertEquals("Köln Dom/Hbf", tram.stopName)
+        assertTrue(tram.track in listOf("1", "2"))
+        assertTrue("S 12" in deps.map { it.line })
+        // DELFI: line "55", train number 002440 → "IC 2440"
+        assertEquals("IC 2440", deps.first { it.line.startsWith("IC") }.line)
+    }
+
+    @Test
+    fun `Amsterdam Centraal, realtime and cancellations`() {
+        val deps = departures("stoptimes-amsterdam-centraal")
+        assertTrue(deps.any { it.realTime })
+        assertTrue(deps.any { it.cancelled })
+        assertEquals("F 2", deps.first { it.vehicle == VehicleKind.FERRY }.line)
+    }
+
+    @Test
+    fun `labels lines`() {
+        assertEquals("RE 5", lineLabel("RE5", null, null, "REGIONAL_RAIL"))
+        assertEquals("S 6", lineLabel("S6", null, null, "SUBURBAN"))
+        assertEquals("ICE 104", lineLabel("43", null, "000104", "HIGHSPEED_RAIL"))
+        assertEquals("IC 55", lineLabel("55", null, "", "LONG_DISTANCE"))
+        assertEquals("THA", lineLabel("THA", null, null, "HIGHSPEED_RAIL"))
+        assertEquals("132", lineLabel("132", null, null, "BUS"))
+        assertEquals("Intercity", lineLabel("Intercity", null, null, "REGIONAL_RAIL"))
+        assertEquals("", lineLabel("?", "?", "?", "OTHER"))
+    }
+
+    @Test
+    fun `replaces vague headsigns with the trip's last stop`() {
+        assertEquals("Mainz, Hauptbahnhof", headsignOf("Hauptbahnhof", "Mainz, Hauptbahnhof"))
+        assertEquals("Nijmegen", headsignOf("Nijmegen", "Nijmegen"))
+        assertEquals("Gein", headsignOf("", "Gein"))
+        assertEquals("Hbf", headsignOf("Hbf", null))
+    }
+
+    @Test
+    fun `picks the platform people see`() {
+        assertEquals("1", platformOf("85", null, "Bahnsteig Gleis 1"))
+        assertEquals("4/5", platformOf("87", null, "Bahnsteig Gleis 4+5"))
+        assertEquals("18", platformOf("18", null, "Gleis 17+18"))
+        assertEquals("4b", platformOf(null, "4b", null))
+        assertNull(platformOf(null, null, null))
+    }
+
+    @Test
+    fun `validates GTFS colours and picks readable text`() {
+        assertEquals("#ffc82e", cssColor("FFC82E"))
+        assertNull(cssColor("#00a"))
+        assertNull(cssColor("red;background:url(x)"))
+        assertEquals("#000000", contrastText("#fff200"))
+        assertEquals("#ffffff", contrastText("#1d4ed8"))
+        // white on an orange badge can't be read: black instead; a readable feed colour stays
+        assertEquals("#000000", lineTextColor("#f39200", "#ffffff"))
+        assertEquals("#ffff00", lineTextColor("#1d4ed8", "#ffff00"))
+    }
+
+    @Test
+    fun `maps MOTIS modes to vehicle classes`() {
+        assertEquals(VehicleKind.TRAIN, vehicleKind("SUBURBAN"))
+        assertEquals(VehicleKind.SUBWAY, vehicleKind("SUBWAY"))
+        assertEquals(VehicleKind.BUS, vehicleKind("COACH"))
+        assertEquals(VehicleKind.CABLE, vehicleKind("AERIAL_LIFT"))
+    }
+
+    @Test
+    fun `asks the gateway for a plan`() {
+        val q = planQuery(
+            TransitQuery(LngLat(6.9583, 50.943), LngLat(6.7942, 51.2199), time = ms("2026-11-23T07:30:00Z"), arriveBy = true),
+            "de",
+        ).toMap()
+        assertEquals("50.943000,6.958300", q["fromPlace"])
+        assertEquals("true", q["arriveBy"])
+        assertEquals("2026-11-23T07:30:00Z", q["time"])
+        assertEquals("900", q["maxPreTransitTime"])
+        assertEquals("de", q["language"])
+        assertNull(q["pedestrianProfile"])
+        assertEquals("WHEELCHAIR", planQuery(TransitQuery(LngLat(6.9, 50.9), LngLat(6.8, 51.2), wheelchair = true), "en").toMap()["pedestrianProfile"])
+    }
+
+    @Test
+    fun `keeps the long walks of a retried plan when paging`() {
+        val from = LngLat(13.4, 52.47)
+        val to = LngLat(13.32, 52.45)
+        assertEquals("2700", planQuery(TransitQuery(from, to, longWalk = true), "en").toMap()["maxPostTransitTime"])
+        val page = planQuery(TransitQuery(from, to, cursor = "long:abc"), "en").toMap()
+        assertEquals("abc", page["pageCursor"])
+        assertEquals("2700", page["maxPreTransitTime"])
+    }
+
+    @Test
+    fun `a plan without connections is asked for again with longer walks, and its pages keep them`() = runTest {
+        val http = FakeHttp()
+        http.on("/api/transit/v6/plan") { request ->
+            val long = request.query.toMap()["maxPreTransitTime"] == "2700"
+            if (long) ok(fixture("transit/plan-koeln-duesseldorf.json")) else ok("""{"itineraries":[],"direct":[]}""")
+        }
+        val plan = TransitApi(http) { "en" }.plan(TransitQuery(LngLat(6.9583, 50.943), LngLat(6.7942, 51.2199)))
+        assertEquals(2, http.to("/api/transit/v6/plan").size)
+        assertEquals(3, plan.itineraries.size)
+        assertTrue(plan.laterCursor!!.startsWith("long:LATER|"))
+    }
+
+    @Test
+    fun `an answer of the 400s is no connection, anything else a failure to try again`() = runTest {
+        val http = FakeHttp()
+        val api = TransitApi(http) { "en" }
+        val q = TransitQuery(LngLat(6.9583, 50.943), LngLat(6.7942, 51.2199))
+        http.on("/api/transit/v6/plan") { HttpResponse(422, "{}") }
+        try {
+            api.plan(q)
+            fail("expected a TransitException")
+        } catch (e: TransitException) {
+            assertTrue(e.noRoute)
+        }
+        http.on("/api/transit/v6/plan") { HttpResponse(502, "") }
+        try {
+            api.plan(q)
+            fail("expected a TransitException")
+        } catch (e: TransitException) {
+            assertFalse(e.noRoute)
+        }
+        http.on("/api/transit/v6/plan") { throw ApiException("no connection") }
+        try {
+            api.plan(q)
+            fail("expected a TransitException")
+        } catch (e: TransitException) {
+            assertFalse(e.noRoute)
+        }
+    }
+
+    @Test
+    fun `the departures of a stop come with its name`() = runTest {
+        val http = FakeHttp()
+        http.on("/api/transit/v6/stoptimes") { ok(fixture("transit/stoptimes-koeln-hbf.json")) }
+        val board = TransitApi(http) { "de" }.departures(LngLat(6.9589, 50.9432))
+        assertEquals(8, board.departures.size)
+        assertTrue(board.stopName.isNotEmpty())
+        val asked = http.to("/api/transit/v6/stoptimes").single().query.toMap()
+        assertEquals("50.943200,6.958900", asked["center"])
+        assertEquals("de", asked["language"])
+    }
+}

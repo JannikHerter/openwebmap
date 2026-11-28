@@ -1,0 +1,9 @@
+{
+  "station": { "name": "KOELN (BOTAN.GART.)", "distanceKm": 3 },
+  "issued": "2026-11-28T09:00:00.000Z",
+  "hours": [{ "time": "2026-11-28T13:00:00.000Z", "tempC": 2.5, "sky": "partly", "precipMm": 0 }],
+  "days": [
+    { "date": "2026-11-28", "minC": -1.2, "maxC": 3.4, "precipMm": 0.7, "sky": "snow" },
+    { "date": "2026-11-29", "minC": 0.1, "maxC": 5.2, "precipMm": 0, "sky": "clear" }
+  ]
+}

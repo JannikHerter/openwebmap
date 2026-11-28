@@ -1,0 +1,314 @@
+package org.openwebmap.app.ui
+
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.core.graphics.toColorInt
+import org.openwebmap.app.R
+import org.openwebmap.app.core.api.Departure
+import org.openwebmap.app.core.api.LegKind
+import org.openwebmap.app.core.api.TransitItinerary
+import org.openwebmap.app.core.api.TransitLeg
+import org.openwebmap.app.core.api.TransitStop
+import org.openwebmap.app.core.api.VehicleKind
+import org.openwebmap.app.core.text.formatDistance
+import org.openwebmap.app.core.text.formatDuration
+import java.util.Locale
+
+/** Texts from timetables (stop names, headsigns, alerts) are other people's: plain text, cut. */
+private fun String.forDisplay(max: Int = 120): String = if (length > max) take(max - 1).trimEnd() + "…" else this
+
+internal val VehicleKind.icon: Int
+    get() = when (this) {
+        VehicleKind.TRAIN, VehicleKind.SUBWAY -> R.drawable.ic_train
+        VehicleKind.TRAM -> R.drawable.ic_tram
+        VehicleKind.BUS -> R.drawable.ic_bus
+        VehicleKind.FERRY -> R.drawable.ic_ferry
+        VehicleKind.PLANE -> R.drawable.ic_plane
+        VehicleKind.CABLE -> R.drawable.ic_cable
+    }
+
+/** A "#rrggbb" of ours (checked when parsed) as a colour; grey for anything else. */
+private fun colorOf(hex: String?): Color = runCatching { Color(hex!!.toColorInt()) }.getOrDefault(Color(0xFF475569))
+
+/** The line as on the vehicle: its colour, its kind, its number. */
+@Composable
+internal fun LineBadge(vehicle: VehicleKind?, line: String?, color: String?, textColor: String?) {
+    val text = colorOf(textColor ?: "#ffffff")
+    Surface(color = colorOf(color), shape = MaterialTheme.shapes.small) {
+        Row(Modifier.padding(horizontal = 6.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+            OwmIcon((vehicle ?: VehicleKind.TRAIN).icon, null, size = 14.dp, tint = text)
+            if (!line.isNullOrEmpty()) {
+                Text(line.forDisplay(12), Modifier.padding(start = 4.dp), color = text, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold, maxLines = 1)
+            }
+        }
+    }
+}
+
+@Composable
+private fun delayText(minutes: Int?): String? = minutes?.takeIf { it != 0 }?.let { if (it > 0) "+$it min" else "$it min" }
+
+@Composable
+private fun transfersText(n: Int): String = when (n) {
+    0 -> stringResource(R.string.transfersNone)
+    1 -> stringResource(R.string.transfersOne)
+    else -> stringResource(R.string.transfersMany, n.toString())
+}
+
+/** The connections found, with earlier and later ones a tap away. */
+@Composable
+internal fun TransitResults(vm: AppViewModel, ui: UiState) {
+    val plan = ui.transit ?: return
+    val strings = vm.strings
+    Column(Modifier.testTag("transitResults")) {
+        if (plan.earlierCursor != null && plan.itineraries.isNotEmpty()) {
+            TextButton(onClick = { vm.moreTransit(earlier = true) }, Modifier.padding(start = 8.dp), enabled = !ui.transitPaging) {
+                Text(stringResource(R.string.transitEarlier))
+            }
+        }
+        plan.itineraries.forEachIndexed { i, itinerary ->
+            ItineraryCard(itinerary, i, strings.let { { s: Double -> formatDuration(s, it) } }) { vm.showItinerary(itinerary) }
+        }
+        Row(Modifier.padding(start = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            if (plan.laterCursor != null && plan.itineraries.isNotEmpty()) {
+                TextButton(onClick = { vm.moreTransit(earlier = false) }, enabled = !ui.transitPaging) { Text(stringResource(R.string.transitLater)) }
+            }
+            if (ui.transitPaging) CircularProgressIndicator(Modifier.padding(start = 8.dp).size(18.dp), strokeWidth = 2.dp)
+        }
+        plan.walk?.let { walk ->
+            Row(
+                Modifier.fillMaxWidth().clickable(role = Role.Button) { vm.showItinerary(walk) }.padding(horizontal = 16.dp, vertical = 12.dp).testTag("transitWalk"),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                OwmIcon(R.drawable.ic_walk, null, size = 18.dp)
+                Text(stringResource(R.string.walkOnly, formatDuration(walk.durationS, strings)), Modifier.padding(start = 8.dp))
+            }
+        }
+    }
+}
+
+@Composable
+private fun ItineraryCard(itinerary: TransitItinerary, index: Int, duration: (Double) -> String, onClick: () -> Unit) {
+    val context = LocalContext.current
+    val first = itinerary.legs.firstOrNull { it.kind == LegKind.TRANSIT }
+    Surface(
+        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp).testTag("itinerary-$index").clickable(role = Role.Button, onClick = onClick),
+        shape = MaterialTheme.shapes.medium,
+        color = MaterialTheme.colorScheme.surfaceContainer,
+    ) {
+        Column(Modifier.padding(12.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    clockSpan(context, itinerary.start, itinerary.end),
+                    Modifier.weight(1f),
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    textDecoration = if (itinerary.cancelled) TextDecoration.LineThrough else null,
+                )
+                Text(duration(itinerary.durationS), color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            Row(
+                Modifier.padding(top = 6.dp).horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                itinerary.legs.forEachIndexed { i, leg ->
+                    if (i > 0) OwmIcon(R.drawable.ic_chevron_right, null, size = 14.dp, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                    if (leg.kind == LegKind.TRANSIT) {
+                        LineBadge(leg.vehicle, leg.line, leg.color, leg.textColor)
+                    } else {
+                        OwmIcon(if (leg.kind == LegKind.WALK) R.drawable.ic_walk else R.drawable.ic_bike, null, size = 16.dp)
+                        Text("${Math.round(leg.durationS / 60)}", style = MaterialTheme.typography.labelMedium)
+                    }
+                }
+            }
+            val notes = buildList {
+                if (itinerary.cancelled) add(stringResource(R.string.cancelled))
+                add(transfersText(itinerary.transfers))
+                first?.let { leg ->
+                    add(leg.from.name.forDisplay(40))
+                    leg.from.track?.let { add(stringResource(if (leg.from.trackChanged) R.string.platformChanged else R.string.platform, it.forDisplay(8))) }
+                }
+            }
+            Row(Modifier.padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    notes.joinToString(" · "),
+                    Modifier.weight(1f, fill = false),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = if (itinerary.cancelled) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                delayText(first?.departureDelayMin)?.let {
+                    Text(it, Modifier.padding(start = 8.dp), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error)
+                }
+                if (itinerary.realTime && first?.departureDelayMin == 0) {
+                    Text(stringResource(R.string.liveTimes), Modifier.padding(start = 8.dp), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
+                }
+            }
+        }
+    }
+}
+
+/** One connection, leg by leg: where to get on, which platform, where to get off. */
+@Composable
+internal fun TransitTripPanel(vm: AppViewModel, itinerary: TransitItinerary) {
+    val context = LocalContext.current
+    val strings = vm.strings
+    val locale = Locale.forLanguageTag(strings.locale)
+    Column(Modifier.verticalScroll(rememberScrollState()).testTag("transitTripPanel")) {
+        PanelHeader(clockSpan(context, itinerary.start, itinerary.end), onBack = { vm.back() })
+        Text(
+            listOfNotNull(
+                formatDuration(itinerary.durationS, strings),
+                transfersText(itinerary.transfers).takeIf { itinerary.legs.any { it.kind == LegKind.TRANSIT } },
+                stringResource(R.string.cancelled).takeIf { itinerary.cancelled },
+            ).joinToString(" · "),
+            Modifier.padding(horizontal = 16.dp),
+            color = if (itinerary.cancelled) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        itinerary.legs.forEachIndexed { i, leg ->
+            HorizontalDivider(Modifier.padding(top = 12.dp))
+            if (leg.kind == LegKind.TRANSIT) RideLeg(leg, i) else StreetLeg(leg, strings.let { { s: Double -> formatDuration(s, it) } }, locale)
+        }
+        HorizontalDivider(Modifier.padding(top = 12.dp, bottom = 16.dp))
+    }
+}
+
+@Composable
+private fun StreetLeg(leg: TransitLeg, duration: (Double) -> String, locale: Locale) {
+    Row(Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+        OwmIcon(if (leg.kind == LegKind.WALK) R.drawable.ic_walk else R.drawable.ic_bike, null, size = 20.dp)
+        Column(Modifier.padding(start = 12.dp)) {
+            Text(
+                listOfNotNull(
+                    stringResource(if (leg.kind == LegKind.WALK) R.string.walkFor else R.string.rideLeg, duration(leg.durationS)),
+                    leg.distanceM?.let { formatDistance(it, locale) },
+                ).joinToString(" · "),
+            )
+            Text(leg.to.name.forDisplay(60), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
+}
+
+@Composable
+private fun RideLeg(leg: TransitLeg, index: Int) {
+    var open by remember(leg) { mutableStateOf(false) }
+    Column(Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp).testTag("rideLeg-$index")) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            LineBadge(leg.vehicle, leg.line, leg.color, leg.textColor)
+            leg.headsign?.let { Text(stringResource(R.string.towards, it.forDisplay(60)), Modifier.weight(1f), maxLines = 2, overflow = TextOverflow.Ellipsis) }
+        }
+        if (leg.stayOn) Text(stringResource(R.string.stayOn), Modifier.padding(top = 4.dp), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.primary)
+        if (leg.cancelled) Text(stringResource(R.string.cancelled), Modifier.padding(top = 4.dp), color = MaterialTheme.colorScheme.error, fontWeight = FontWeight.SemiBold)
+        StopLine(leg.start, leg.from, leg.departureDelayMin, strong = true)
+        if (leg.intermediateStops.isNotEmpty()) {
+            Text(
+                if (leg.intermediateStops.size == 1) stringResource(R.string.stopsBetweenOne)
+                else stringResource(R.string.stopsBetween, leg.intermediateStops.size.toString()),
+                Modifier.padding(start = 64.dp).clickable(role = Role.Button) { open = !open }.padding(vertical = 6.dp),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.primary,
+            )
+            if (open) leg.intermediateStops.forEach { stop -> StopLine(stop.time, stop, null, strong = false) }
+        }
+        StopLine(leg.end, leg.to, leg.arrivalDelayMin, strong = true)
+        for (alert in leg.alerts.take(3)) {
+            Row(Modifier.padding(top = 6.dp), verticalAlignment = Alignment.Top) {
+                OwmIcon(R.drawable.ic_warning, null, size = 16.dp, tint = MaterialTheme.colorScheme.error)
+                Text(alert.forDisplay(300), Modifier.padding(start = 8.dp), style = MaterialTheme.typography.bodyMedium)
+            }
+        }
+    }
+}
+
+/** A time, the stop, its platform. */
+@Composable
+private fun StopLine(time: Long?, stop: TransitStop, delayMin: Int?, strong: Boolean) {
+    val context = LocalContext.current
+    Row(Modifier.padding(top = 4.dp), verticalAlignment = Alignment.Top) {
+        Column(Modifier.width(64.dp)) {
+            Text(time?.let { clockTime(context, it) } ?: "", fontWeight = if (strong) FontWeight.SemiBold else null, style = MaterialTheme.typography.bodyMedium)
+            delayText(delayMin)?.let { Text(it, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.error) }
+        }
+        Column(Modifier.weight(1f)) {
+            Text(
+                stop.name.forDisplay(60),
+                fontWeight = if (strong) FontWeight.SemiBold else null,
+                style = MaterialTheme.typography.bodyMedium,
+                textDecoration = if (stop.cancelled) TextDecoration.LineThrough else null,
+            )
+            stop.track?.let {
+                Text(
+                    stringResource(if (stop.trackChanged) R.string.platformChanged else R.string.platform, it.forDisplay(8)),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = if (stop.trackChanged) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+    }
+}
+
+/** The next departures of a stop (on its place card). */
+@Composable
+internal fun DepartureRows(departures: List<Departure>) {
+    val context = LocalContext.current
+    for (d in departures.take(8)) {
+        Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.width(64.dp)) {
+                Text(
+                    clockTime(context, d.scheduled),
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    textDecoration = if (d.cancelled) TextDecoration.LineThrough else null,
+                )
+                delayText(d.delayMin)?.let { Text(it, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.error) }
+            }
+            LineBadge(d.vehicle, d.line, d.color, d.textColor)
+            Column(Modifier.weight(1f).padding(start = 8.dp)) {
+                Text(d.headsign.forDisplay(60), style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                val notes = listOfNotNull(
+                    stringResource(R.string.cancelled).takeIf { d.cancelled },
+                    d.track?.let { stringResource(if (d.trackChanged) R.string.platformChanged else R.string.platform, it.forDisplay(8)) },
+                )
+                if (notes.isNotEmpty()) {
+                    Text(
+                        notes.joinToString(" · "),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = if (d.cancelled || d.trackChanged) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+        }
+    }
+}

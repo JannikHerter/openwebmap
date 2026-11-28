@@ -1,0 +1,33 @@
+{
+  "type": "FeatureCollection",
+  "features": [
+    {
+      "geometry": {
+        "coordinates": [6.9399481, 50.9361799],
+        "type": "Point"
+      },
+      "properties": {
+        "city": "Cologne",
+        "country": "Germany",
+        "countrycode": "DE",
+        "district": "Altstadt-Süd",
+        "extra": {
+          "website": "https://www.kvb.koeln/haltestellen/overview/27/",
+          "wheelchair": "yes",
+          "wheelchair:description": "Linien 1 (Bensberg) und 7 (Zündorf), moderne Niederflurfahrzeuge, Linie 1 rechtsrheinisch teilweise als U-Bahn, Barrierefreier Umstieg auf die Linien 12 und 15 möglich (Aufzug) sowie die Busse 136 und 146"
+        },
+        "locality": "Mauritiusviertel",
+        "name": "Rudolfplatz",
+        "osm_id": 5245035979,
+        "osm_key": "railway",
+        "osm_type": "N",
+        "osm_value": "tram_stop",
+        "postcode": "50674",
+        "state": "North Rhine-Westphalia",
+        "street": "Rudolfplatz",
+        "type": "house"
+      },
+      "type": "Feature"
+    }
+  ]
+}

@@ -1,0 +1,19 @@
+{
+  "photos": [
+    {
+      "kind": "photo",
+      "source": "Wikimedia Commons",
+      "sourceUrl": "https://commons.wikimedia.org/wiki/File:Rudolfplatz.jpg",
+      "author": "A. Author",
+      "license": "CC BY-SA 4.0",
+      "url": "/api/places/v1/image/abc?src=x",
+      "smallUrl": "/api/places/v1/image/def?src=y"
+    }
+  ],
+  "description": {
+    "text": "Der Rudolfplatz ist ein Platz in der Kölner Innenstadt.",
+    "source": "Wikipedia",
+    "url": "https://de.wikipedia.org/wiki/Rudolfplatz",
+    "license": "CC BY-SA 4.0"
+  }
+}

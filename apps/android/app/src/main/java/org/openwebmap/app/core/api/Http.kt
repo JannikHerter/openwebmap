@@ -8,6 +8,12 @@ package org.openwebmap.app.core.api
 interface Http {
     suspend fun get(path: String, query: List<Pair<String, String>> = emptyList()): HttpResponse
     suspend fun postJson(path: String, body: String): HttpResponse
+
+    /**
+     * The bytes behind a path of the gateway with its query ("/api/places/v1/image/…?src=…"),
+     * for images; null when there are none (not found, too large, no connection).
+     */
+    suspend fun getBytes(pathAndQuery: String, maxBytes: Int = 6 * 1024 * 1024): ByteArray? = null
 }
 
 class HttpResponse(val status: Int, val body: String) {

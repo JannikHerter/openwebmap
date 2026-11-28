@@ -288,6 +288,44 @@ class RouterTest {
 
     // ---- no route ----
 
+    // ---- heights along the way ----
+
+    @Test
+    fun `bike and walking previews ask for the heights along the way, car routes do not`() = runTest {
+        http.on("/api/route/route") { ok(fixture("route/koeln-bike.json")) }
+        router.routes(listOf(dom, rheinpark), TravelMode.BIKE, RouteOptions())
+        assertEquals("30", routeRequests().last().json["elevation_interval"].text)
+        http.on("/api/route/route") { ok(fixture("route/koeln-car.json")) }
+        router.routes(listOf(ehrenfeld, messe), TravelMode.CAR, RouteOptions())
+        assertNull(routeRequests().last().json["elevation_interval"])
+    }
+
+    @Test
+    fun `the heights of a route become a profile with what there is to climb`() {
+        fun trip(heights: String) = lenientJson.decodeFromString<VResponse>(
+            """{"trip":{"legs":[{"shape":"_p~iF~ps|U_ulLnnqC","elevation":[$heights],"elevation_interval":30,
+            "summary":{"length":0.24,"time":60},"maneuvers":[]}],"summary":{"length":0.24,"time":60}}}""",
+        ).trip!!
+        // up to 70 m and down again to 44 m (smoothed first, so the single 70 does not count)
+        val profile = toElevation(trip("50,50,52,58,64,70,69,66,60,54,48,44,44"))!!
+        assertEquals(listOf(0.0, 30.0, 60.0), profile.distancesM.take(3))
+        assertEquals(13, profile.heightsM.size)
+        assertEquals(70.0, profile.heightsM.max(), 0.0)
+        assertEquals(14, profile.ascentM)
+        assertEquals(16, profile.descentM)
+        // a point without data (-500) is no profile, nor is a single sample
+        assertNull(toElevation(trip("50,-500,52")))
+        assertNull(toElevation(trip("50")))
+    }
+
+    @Test
+    fun `a spike of one sample and a metre of noise are not a climb`() {
+        // a bridge over a valley reads as the valley floor for one sample
+        assertEquals(listOf(100.0, 100.0, 100.0, 100.0, 100.0), smoothHeights(listOf(100.0, 100.0, 60.0, 100.0, 100.0)))
+        assertEquals(0 to 0, climb(listOf(10.0, 11.0, 10.0, 11.5, 10.0, 12.0)))
+        assertEquals(30 to 10, climb(listOf(0.0, 10.0, 20.0, 30.0, 20.0)))
+    }
+
     @Test
     fun `an answer without a line is no route`() = runTest {
         // a server that answers 200 with nothing to drive: not a route to draw, select or start

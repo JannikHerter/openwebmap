@@ -1,0 +1,105 @@
+package org.openwebmap.app.core.text
+
+import java.util.Calendar
+
+/*
+ * The common, simple `opening_hours` values ("Mo-Fr 08:00-18:00; Sa 09:00-14:00", "24/7")
+ * evaluated by hand. A port of the web app's place/simpleHours.ts. Anything else (public
+ * holidays, months, weeks, overnight ranges, comments, "+", additional-rule commas) gives
+ * null: the app then shows the value as it is, without "open now". Times are the device's.
+ */
+
+private val DAYS = listOf("Mo", "Tu", "We", "Th", "Fr", "Sa", "Su")
+private const val DAY = "(?:Mo|Tu|We|Th|Fr|Sa|Su)"
+private val DAY_SELECTOR = Regex("^$DAY(?:-$DAY)?(?:,$DAY(?:-$DAY)?)*$")
+private val RANGE = Regex("^([01]\\d|2[0-3]):([0-5]\\d)-([01]\\d|2[0-4]):([0-5]\\d)$")
+private val STARTS_WITH_DAY = Regex("^(Mo|Tu|We|Th|Fr|Sa|Su)")
+
+/** Minutes after midnight, from (inclusive) to (exclusive), per weekday, Monday first. */
+typealias WeekSchedule = List<List<IntRange>>
+
+private fun daysOf(selector: String): List<Int>? {
+    if (!DAY_SELECTOR.matches(selector)) return null
+    val out = LinkedHashSet<Int>()
+    for (part in selector.split(",")) {
+        val ends = part.split("-")
+        val from = DAYS.indexOf(ends[0])
+        val to = if (ends.size > 1) DAYS.indexOf(ends[1]) else from
+        // "Fr-Mo" wraps over the weekend
+        for (i in 0 until 7) {
+            val d = (from + i) % 7
+            out += d
+            if (d == to) break
+        }
+    }
+    return out.toList()
+}
+
+private fun rangesOf(times: String): List<IntRange>? {
+    if (times == "off" || times == "closed") return emptyList()
+    val out = ArrayList<IntRange>()
+    for (part in times.split(",")) {
+        val m = RANGE.matchEntire(part.trim()) ?: return null
+        val from = m.groupValues[1].toInt() * 60 + m.groupValues[2].toInt()
+        val to = m.groupValues[3].toInt() * 60 + m.groupValues[4].toInt()
+        if (to > 24 * 60 || to <= from) return null // overnight: rules we don't evaluate
+        out += from until to
+    }
+    return out
+}
+
+/** The weekly schedule of a simple value, or null if it is not one. */
+fun simpleSchedule(value: String): WeekSchedule? {
+    val v = value.trim()
+    if (v == "24/7") return List(7) { listOf(0 until 24 * 60) }
+    if (v.isEmpty() || v.length > 300) return null
+    val week = MutableList<List<IntRange>>(7) { emptyList() }
+    var any = false
+    for (rawRule in v.split(";")) {
+        val rule = rawRule.trim()
+        if (rule.isEmpty()) continue
+        val space = rule.indexOf(' ')
+        val head = if (space == -1) rule else rule.substring(0, space)
+        val hasDays = STARTS_WITH_DAY.containsMatchIn(head)
+        val days = if (hasDays) daysOf(head) else (0..6).toList()
+        val ranges = rangesOf(if (hasDays) rule.substring(space + 1).trim() else rule)
+        if (days == null || ranges == null || (hasDays && space == -1)) return null
+        // a later rule replaces the earlier ones for the days it names
+        for (d in days) week[d] = ranges
+        any = true
+    }
+    return if (any) week else null
+}
+
+private fun weekday(at: Calendar) = (at.get(Calendar.DAY_OF_WEEK) + 5) % 7
+private fun minuteOf(at: Calendar) = at.get(Calendar.HOUR_OF_DAY) * 60 + at.get(Calendar.MINUTE)
+
+fun openAt(week: WeekSchedule, at: Calendar): Boolean {
+    val m = minuteOf(at)
+    return week[weekday(at)].any { m in it }
+}
+
+/** The next time within `days` days at which the place opens or closes (epoch ms). */
+fun nextChange(week: WeekSchedule, now: Calendar, days: Int = 8): Long? {
+    val open = openAt(week, now)
+    val start = (now.clone() as Calendar).apply {
+        set(Calendar.HOUR_OF_DAY, 0)
+        set(Calendar.MINUTE, 0)
+        set(Calendar.SECOND, 0)
+        set(Calendar.MILLISECOND, 0)
+    }
+    for (d in 0..days) {
+        val day = (start.clone() as Calendar).apply { add(Calendar.DAY_OF_MONTH, d) }
+        val boundaries = week[weekday(day)].flatMap { listOf(it.first, it.last + 1) }.sorted()
+        for (minute in boundaries) {
+            val t = (day.clone() as Calendar).apply {
+                set(Calendar.HOUR_OF_DAY, minute / 60)
+                set(Calendar.MINUTE, minute % 60)
+            }
+            // 24:00 is the next day's 00:00 (the calendar rolls over by itself)
+            if (!t.after(now)) continue
+            if (openAt(week, t) != open) return t.timeInMillis
+        }
+    }
+    return null
+}

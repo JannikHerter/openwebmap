@@ -98,17 +98,22 @@ class AppFlowTest {
         compose.waitUntil(timeoutMs) { compose.onAllNodesWithText(text, substring = true).fetchSemanticsNodes().isNotEmpty() }
 
     /** Types into the search box and opens the first result named like the query. */
-    private fun searchAndChoose(query: String) {
-        compose.onNodeWithTag("searchBar").performClick()
+    private fun searchAndChoose(query: String, result: Int = 1, fromHome: Boolean = true) {
+        if (fromHome) compose.onNodeWithTag("searchBar").performClick()
         waitForTag("searchField")
         compose.onNodeWithTag("searchField").performTextInput(query)
         waitForText(query)
         compose.waitUntil(20_000) {
-            compose.onAllNodesWithText(query, substring = true).fetchSemanticsNodes().size >= 2
+            compose.onAllNodesWithText(query, substring = true).fetchSemanticsNodes().size > result
         }
-        // the first match below the text field (which holds the same text)
-        compose.onAllNodesWithText(query, substring = true)[1].performClick()
+        // the matches below the text field (which holds the same text)
+        compose.onAllNodesWithText(query, substring = true)[result].performClick()
     }
+
+    /** How many nodes carry the tag, also inside buttons (which read as one node otherwise). */
+    private fun shown(tag: String) = compose.onAllNodesWithTag(tag, useUnmergedTree = true).fetchSemanticsNodes().size
+
+    private fun fakeHttp() = app.container.http as FakeHttp
 
     @Test
     fun searchOpensThePlaceCardAndThePlaceCanBeSaved() {
@@ -116,8 +121,12 @@ class AppFlowTest {
         searchAndChoose("Rudolfplatz")
         waitForTag("placePanel")
         compose.onNodeWithTag("directionsButton").assertIsDisplayed()
+        // an empty star until it is saved, a filled one from then on
+        assertEquals(1, shown("starEmpty"))
         compose.onNodeWithTag("saveButton").performClick()
         compose.waitUntil(5_000) { app.container.places.places.value.saved.size == 1 }
+        compose.waitUntil(5_000) { shown("starFilled") == 1 }
+        assertEquals(0, shown("starEmpty"))
         // looked at: first among the recent places too
         assertEquals("Rudolfplatz", app.container.places.places.value.recent.first().name)
 
@@ -245,6 +254,87 @@ class AppFlowTest {
         launch(intent)
         waitForTag("placePanel")
         waitForText("Kölner Dom")
+    }
+
+    @Test
+    fun changingARouteOptionKeepsTheRoutesOnTheScreenUntilTheNewOnesAreThere() {
+        org.junit.Assume.assumeFalse("needs the slow fake router", live)
+        launch()
+        searchAndChoose("Rudolfplatz")
+        waitForTag("directionsButton")
+        compose.onNodeWithTag("directionsButton").performClick()
+        waitForTag("route-0")
+        val asked = fakeHttp().routeRequests.size
+        compose.onNodeWithText(app.getString(R.string.avoidTolls)).performScrollTo().performClick()
+        // while the router works (300 ms here) the panel is not emptied: the route stays, dimmed
+        compose.waitUntil(5_000) { shown("routesReloading") == 1 }
+        assertEquals(1, shown("route-0"))
+        compose.waitUntil(10_000) { shown("routesReloading") == 0 }
+        assertEquals(1, shown("route-0"))
+        assertTrue(fakeHttp().routeRequests.size > asked)
+        assertTrue(app.container.settings.prefs.value.routeOptions.avoidTolls)
+    }
+
+    @Test
+    fun aStopOnTheWayIsAskedOfTheRouterAndCanBeTakenOutAgain() {
+        org.junit.Assume.assumeFalse("reads the fake router's requests", live)
+        launch()
+        searchAndChoose("Rudolfplatz")
+        waitForTag("directionsButton")
+        compose.onNodeWithTag("directionsButton").performClick()
+        waitForTag("route-0")
+        compose.onNodeWithTag("addStop").performScrollTo().performClick()
+        searchAndChoose("Rudolfplatz", fromHome = false)
+        waitForTag("stopField-0")
+        compose.waitUntil(10_000) { fakeHttp().routeRequests.last().split("\"lon\"").size - 1 == 3 }
+        waitForTag("route-0")
+        compose.onNodeWithTag("removeStop-0").performScrollTo().performClick()
+        compose.waitUntil(10_000) { shown("stopField-0") == 0 }
+        compose.waitUntil(10_000) { fakeHttp().routeRequests.last().split("\"lon\"").size - 1 == 2 }
+    }
+
+    @Test
+    fun publicTransportListsConnectionsAndOpensOne() {
+        org.junit.Assume.assumeFalse("the recorded connections", live)
+        launch()
+        searchAndChoose("Rudolfplatz")
+        waitForTag("directionsButton")
+        compose.onNodeWithTag("directionsButton").performClick()
+        waitForTag("route-0")
+        compose.onNodeWithTag("mode-TRANSIT").performScrollTo().performClick()
+        waitForTag("itinerary-0")
+        assertEquals(0, shown("route-0"))
+        assertEquals(0, shown("addStop"))
+        // the recorded connections: RB 48, then ICE 118
+        waitForText("RB 48")
+        compose.onNodeWithTag("itinerary-0").performScrollTo().performClick()
+        waitForTag("transitTripPanel")
+        waitForText("Köln Messe/Deutz Bf")
+        pressBack()
+        waitForTag("itinerary-0")
+        // back to the car: its routes again
+        compose.onNodeWithTag("mode-CAR").performScrollTo().performClick()
+        waitForTag("route-0")
+        assertEquals(0, shown("itinerary-0"))
+        app.container.settings.update { it.copy(transit = false) }
+    }
+
+    @Test
+    fun aStopsCardShowsItsDeparturesAndAPlacesCardWhatIsKnownAboutIt() {
+        org.junit.Assume.assumeFalse("the recorded answers", live)
+        launch()
+        // "tram" finds the tram stop Rudolfplatz (and nothing else)
+        compose.onNodeWithTag("searchBar").performClick()
+        waitForTag("searchField")
+        compose.onNodeWithTag("searchField").performTextInput("tram")
+        waitForText("Rudolfplatz")
+        compose.onAllNodesWithText("Rudolfplatz", substring = true).onFirst().performClick()
+        waitForTag("placePanel")
+        waitForTag("placeDepartures")
+        waitForText("S 12")
+        waitForTag("placeDescription")
+        waitForTag("placePhotos")
+        waitForTag("placeForecast")
     }
 
     /** The fold the window has right now, as the activity reads it. */

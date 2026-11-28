@@ -8,7 +8,10 @@
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { custom } from "../src/ui/customIcons.ts";
 
-/** Android drawable name (without `ic_`) → Lucide icon file, or a name in customIcons.ts. */
+/**
+ * Android drawable name (without `ic_`) → Lucide icon file, or a name in customIcons.ts.
+ * `solid:` in front of a Lucide name fills its outline (a saved place's star).
+ */
 const ICONS: Record<string, string> = {
   search: "search",
   close: "x",
@@ -24,6 +27,20 @@ const ICONS: Record<string, string> = {
   layers: "layers",
   satellite: "satellite",
   star: "star",
+  star_filled: "solid:star",
+  bus: "bus",
+  train: "train-front",
+  tram: "tram-front",
+  plane: "plane",
+  cable: "cable-car",
+  chevron_right: "chevron-right",
+  arrow_up: "arrow-up",
+  arrow_down: "arrow-down",
+  mountain: "mountain",
+  image: "image",
+  cloud: "cloud-sun",
+  rain: "cloud-rain",
+  accessibility: "accessibility",
   home: "house",
   work: "briefcase-business",
   share: "share-2",
@@ -78,6 +95,8 @@ interface Path {
   d: string;
   faded?: boolean;
   filled?: boolean;
+  /** Filled and outlined: the outline keeps the shape as large as the unfilled icon. */
+  solid?: boolean;
 }
 
 const n = (v: string | number | undefined) => Number(v ?? 0);
@@ -129,6 +148,8 @@ function drawable(paths: Path[]): string {
   const body = paths
     .map((p) => {
       const alpha = p.faded ? '\n        android:strokeAlpha="0.4"' : "";
+      if (p.solid)
+        return `    <path\n        android:fillColor="#FF000000"\n        android:pathData="${p.d}"\n        android:strokeColor="#FF000000"\n        android:strokeLineCap="round"\n        android:strokeLineJoin="round"\n        android:strokeWidth="1.75" />`;
       return p.filled
         ? `    <path\n        android:fillColor="#FF000000"\n        android:pathData="${p.d}" />`
         : `    <path\n        android:pathData="${p.d}"\n        android:strokeColor="#FF000000"\n        android:strokeLineCap="round"\n        android:strokeLineJoin="round"${alpha}\n        android:strokeWidth="1.75" />`;
@@ -166,6 +187,8 @@ for (const [name, source] of Object.entries(ICONS)) {
     const drawn = custom[source.slice(7)];
     if (!drawn) throw new Error(`no custom icon "${source}"`);
     paths = drawn;
+  } else if (source.startsWith("solid:")) {
+    paths = (await lucide(source.slice(6))).map(toPath).map((path) => ({ ...path, solid: true }));
   } else {
     paths = (await lucide(source)).map(toPath);
   }

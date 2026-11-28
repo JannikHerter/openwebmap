@@ -30,19 +30,30 @@ class FakeHttp(private val context: Context) : Http {
         val q = query.firstOrNull { it.first == "q" }?.second.orEmpty().lowercase()
         val body = when {
             path == "/api/search/api" && q.startsWith("rudolf") -> fixture("search-rudolfplatz.json")
+            // the tram stop of that name alone
+            path == "/api/search/api" && q.startsWith("tram") -> fixture("search-tramstop.json")
             path == "/api/search/api" -> """{"features":[]}"""
             path == "/api/search/reverse" && query.any { it.first == "osm_tag" } -> fixture("nearby-fuel.json")
             path == "/api/search/reverse" -> fixture("reverse-dom.json")
             path == "/api/traffic/v1/flow/shapes" -> """{"epoch":"test","precision":5,"sources":[],"features":[]}"""
             path == "/api/traffic/v1/flow/speeds" -> """{"epoch":"test","speeds":[],"measuredAt":{}}"""
             path.startsWith("/api/traffic/v1/events") -> empty
+            path == "/api/transit/v6/plan" -> fixture("transit-plan.json")
+            path == "/api/transit/v6/stoptimes" -> fixture("transit-stoptimes.json")
+            path == "/api/places/v1/media" -> fixture("place-media.json")
+            path == "/api/places/v1/forecast" -> fixture("forecast.json")
             else -> return HttpResponse(404, "Not found")
         }
         return HttpResponse(200, body)
     }
 
+    /** What was asked of the router, in order (the JSON bodies). */
+    val routeRequests = java.util.concurrent.CopyOnWriteArrayList<String>()
+
     override suspend fun postJson(path: String, body: String): HttpResponse {
-        delay(30)
+        if (path == "/api/route/route") routeRequests += body
+        // long enough to see the screen while routes load
+        delay(if (path == "/api/route/route") 300 else 30)
         return when (path) {
             "/api/route/route" -> HttpResponse(200, fixture("route-car.json"))
             "/api/route/trace_attributes" -> HttpResponse(200, """{"edges":[]}""")

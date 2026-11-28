@@ -30,6 +30,8 @@ import androidx.compose.material3.AssistChip
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
+import androidx.compose.ui.graphics.Color
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SmallFloatingActionButton
@@ -65,8 +67,8 @@ import org.openwebmap.app.data.Prefs
 /* What sits on the map: the phone's search bar and chips, the sheet, the map buttons. */
 
 @Composable
-fun OwmIcon(@DrawableRes id: Int, description: String?, modifier: Modifier = Modifier, size: Dp = 22.dp) {
-    Icon(painterResource(id), description, modifier.size(size))
+fun OwmIcon(@DrawableRes id: Int, description: String?, modifier: Modifier = Modifier, size: Dp = 22.dp, tint: Color = LocalContentColor.current) {
+    Icon(painterResource(id), description, modifier.size(size), tint = tint)
 }
 
 /** The phone's home screen: a search pill over the map and one row of shortcuts. */

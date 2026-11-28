@@ -58,6 +58,8 @@ import org.maplibre.geojson.Feature
 import org.maplibre.geojson.FeatureCollection
 import org.maplibre.geojson.LineString
 import org.maplibre.geojson.Point
+import org.openwebmap.app.core.api.LegKind
+import org.openwebmap.app.core.api.TransitLeg
 import org.openwebmap.app.core.api.FlowLevel
 import org.openwebmap.app.core.api.FlowSegment
 import org.openwebmap.app.core.geo.BBox
@@ -86,6 +88,7 @@ private const val SRC_FLOW = "owm-flow"
 private const val SRC_EVENTS = "owm-events"
 private const val SRC_ROUTES = "owm-routes"
 private const val SRC_ROUTE_TRAFFIC = "owm-route-traffic"
+private const val SRC_TRANSIT = "owm-transit"
 private const val SRC_MARKERS = "owm-markers"
 private const val SRC_ME = "owm-me"
 private const val IMG_ARROW = "owm-nav-arrow"
@@ -132,6 +135,7 @@ class MapController(private val context: Context, val map: MapLibreMap) {
     private var flow: List<FlowSegment> = emptyList()
     private var events: List<TrafficEvent> = emptyList()
     private var routes: List<Route> = emptyList()
+    private var transitLegs: List<TransitLeg> = emptyList()
     private var selectedRoute = 0
     private var congestion: List<CongestionSpan> = emptyList()
     private var markers: List<Pair<Place, String>> = emptyList()
@@ -243,6 +247,40 @@ class MapController(private val context: Context, val map: MapLibreMap) {
                 lineColor("#3b82f6"),
                 lineWidth(width(1f)),
             ).withFilter(eq(get("selected"), literal(true))),
+        )
+        // a public transport connection: each leg in the colour of its line, walks dashed
+        style.addSource(GeoJsonSource(SRC_TRANSIT, transitFeatures()))
+        below(
+            LineLayer("owm-transit-casing", SRC_TRANSIT).withProperties(
+                lineCap(Property.LINE_CAP_ROUND),
+                lineJoin(Property.LINE_JOIN_ROUND),
+                lineColor("#ffffff"),
+                lineWidth(width(1.3f)),
+            ).withFilter(eq(get("kind"), literal("ride"))),
+        )
+        below(
+            LineLayer("owm-transit", SRC_TRANSIT).withProperties(
+                lineCap(Property.LINE_CAP_ROUND),
+                lineJoin(Property.LINE_JOIN_ROUND),
+                lineColor(Expression.toColor(get("color"))),
+                lineWidth(width(0.9f)),
+            ).withFilter(eq(get("kind"), literal("ride"))),
+        )
+        below(
+            LineLayer("owm-transit-walk", SRC_TRANSIT).withProperties(
+                lineColor("#3b82f6"),
+                lineWidth(width(0.6f)),
+                lineDasharray(arrayOf(0.2f, 1.6f)),
+                lineCap(Property.LINE_CAP_ROUND),
+            ).withFilter(eq(get("kind"), literal("walk"))),
+        )
+        below(
+            CircleLayer("owm-transit-stops", SRC_TRANSIT).withProperties(
+                circleRadius(interpolate(linear(), zoom(), stop(8, 3f), stop(14, 5.5f))),
+                circleColor("#ffffff"),
+                circleStrokeColor("#0f172a"),
+                circleStrokeWidth(2f),
+            ).withFilter(eq(get("kind"), literal("stop"))),
         )
         style.addSource(GeoJsonSource(SRC_ROUTE_TRAFFIC, congestionFeatures()))
         below(
@@ -385,6 +423,30 @@ class MapController(private val context: Context, val map: MapLibreMap) {
         },
     )
 
+    private fun transitFeatures(): FeatureCollection {
+        val features = ArrayList<Feature>()
+        for (leg in transitLegs) {
+            if (leg.shape.size < 2) continue
+            val ride = leg.kind == LegKind.TRANSIT
+            features += Feature.fromGeometry(
+                line(leg.shape),
+                JsonObject().apply {
+                    addProperty("kind", if (ride) "ride" else "walk")
+                    addProperty("color", leg.color ?: "#475569")
+                },
+            )
+            if (ride) {
+                for (stop in listOf(leg.from, leg.to)) {
+                    features += Feature.fromGeometry(
+                        Point.fromLngLat(stop.lngLat.lon, stop.lngLat.lat),
+                        JsonObject().apply { addProperty("kind", "stop") },
+                    )
+                }
+            }
+        }
+        return FeatureCollection.fromFeatures(features)
+    }
+
     private fun congestionFeatures() = FeatureCollection.fromFeatures(
         congestion.map {
             Feature.fromGeometry(
@@ -456,6 +518,12 @@ class MapController(private val context: Context, val map: MapLibreMap) {
         routes = list
         selectedRoute = selected
         source(SRC_ROUTES)?.setGeoJson(routeFeatures())
+    }
+
+    /** The legs of a public transport connection (none: nothing drawn). */
+    fun setTransit(legs: List<TransitLeg>) {
+        transitLegs = legs
+        source(SRC_TRANSIT)?.setGeoJson(transitFeatures())
     }
 
     fun setCongestion(spans: List<CongestionSpan>) {

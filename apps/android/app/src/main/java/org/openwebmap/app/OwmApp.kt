@@ -6,13 +6,16 @@ import android.util.Log
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import okhttp3.OkHttpClient
+import org.openwebmap.app.data.Images
 import org.openwebmap.app.data.mapHttpClient
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import org.openwebmap.app.core.api.Geocoder
 import org.openwebmap.app.core.api.Http
 import org.openwebmap.app.core.api.Router
+import org.openwebmap.app.core.api.PlacesApi
 import org.openwebmap.app.core.api.TrafficApi
+import org.openwebmap.app.core.api.TransitApi
 import org.openwebmap.app.core.nav.NavigationSession
 import org.openwebmap.app.data.AndroidStrings
 import org.openwebmap.app.data.OkHttpApi
@@ -45,6 +48,9 @@ class AppContainer(context: Context, httpOverride: Http? = null, locationOverrid
     val geocoder = Geocoder(http) { strings.language }
     val router = Router(http, { strings.locale }, strings::arriveAtStop)
     val traffic = TrafficApi(http)
+    val transit = TransitApi(http) { strings.language }
+    val placeInfo = PlacesApi(http) { strings.language }
+    val images = Images(http)
     val places = PlaceStore(context, scope)
     val location: LocationProvider = locationOverride ?: LocationSource(context, scope)
 

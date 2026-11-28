@@ -1,0 +1,414 @@
+package org.openwebmap.app.ui
+
+import android.app.DatePickerDialog
+import android.app.TimePickerDialog
+import android.content.Context
+import android.text.format.DateFormat
+import androidx.compose.foundation.Canvas
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawscope.Stroke
+import org.openwebmap.app.core.model.ElevationProfile
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Button
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import org.openwebmap.app.R
+import org.openwebmap.app.core.model.Route
+import org.openwebmap.app.core.model.TravelMode
+import org.openwebmap.app.core.text.AppStrings
+import org.openwebmap.app.core.text.eventTitle
+import org.openwebmap.app.core.text.formatDistance
+import org.openwebmap.app.core.text.formatDuration
+import org.openwebmap.app.data.Prefs
+import java.util.Calendar
+import java.util.Date
+import java.util.Locale
+
+/** The time of day as the device shows times (12 or 24 hours). */
+internal fun clockTime(context: Context, at: Long): String = DateFormat.getTimeFormat(context).format(Date(at))
+
+/**
+ * "17:50 – 18:26", with the day in front when it is not today's ("Mon 05:57 – 08:42"): the
+ * next connection from a village may be the day after tomorrow's.
+ */
+internal fun clockSpan(context: Context, start: Long, end: Long, now: Long = System.currentTimeMillis()): String {
+    val span = "${clockTime(context, start)} – ${clockTime(context, end)}"
+    val day = Calendar.getInstance().apply { timeInMillis = start }
+    val today = Calendar.getInstance().apply { timeInMillis = now }
+    val sameDay = day.get(Calendar.YEAR) == today.get(Calendar.YEAR) && day.get(Calendar.DAY_OF_YEAR) == today.get(Calendar.DAY_OF_YEAR)
+    if (sameDay) return span
+    val weekday = day.getDisplayName(Calendar.DAY_OF_WEEK, Calendar.SHORT, Locale.getDefault()).orEmpty()
+    // further than a week away the weekday alone would be the wrong one's
+    val far = kotlin.math.abs(start - now) > 6 * 24 * 3_600_000L
+    return if (far) "${DateFormat.getMediumDateFormat(context).format(Date(start))} $span" else "$weekday $span"
+}
+
+@Composable
+internal fun DirectionsPanel(vm: AppViewModel, ui: UiState, prefs: Prefs, requestLocation: () -> Unit) {
+    val strings = vm.strings
+    val locale = Locale.forLanguageTag(strings.locale)
+    // new routes are on their way while the ones of before still show (an option was changed)
+    val reloading = !prefs.transit && ui.routeLoad == RouteLoad.LOADING && ui.routes.isNotEmpty()
+    Column(Modifier.verticalScroll(rememberScrollState()).testTag("directionsPanel")) {
+        PanelHeader(stringResource(R.string.directions), onBack = { vm.back() })
+        Row(Modifier.padding(start = 16.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                EndpointField(stringResource(R.string.fromPoint), ui.from?.name ?: stringResource(R.string.myLocation), "fromField") { vm.openSearch(SearchTarget.FROM) }
+                // a connection by train has no stops on the way: they wait for the other tabs
+                if (!prefs.transit) {
+                    ui.via.forEachIndexed { i, stop ->
+                        StopField(
+                            label = stringResource(R.string.stopNumber, (i + 1).toString()),
+                            name = stop.name,
+                            index = i,
+                            last = i == ui.via.lastIndex,
+                            onPick = { vm.pickStop(i) },
+                            onMove = { by -> vm.moveStop(i, by) },
+                            onRemove = { vm.removeStop(i) },
+                        )
+                    }
+                }
+                EndpointField(stringResource(R.string.to), ui.to?.name ?: "", "toField") { vm.openSearch(SearchTarget.TO) }
+            }
+            IconButton(onClick = vm::swap) { OwmIcon(R.drawable.ic_swap, stringResource(R.string.swap)) }
+        }
+        if (!prefs.transit && ui.to != null && ui.via.size < MAX_STOPS) {
+            TextButton(onClick = { vm.pickStop() }, Modifier.padding(start = 8.dp).testTag("addStop")) {
+                OwmIcon(R.drawable.ic_plus, null, size = 18.dp)
+                Text(stringResource(R.string.addStop), Modifier.padding(start = 6.dp))
+            }
+        }
+        ModeTabs(prefs, onMode = vm::setMode, onTransit = vm::setTransit)
+        if (prefs.transit) {
+            TripTimeChips(ui.tripTime, ui.arriveBy, prefs.wheelchair, onTime = vm::setTripTime, onWheelchair = vm::setWheelchair)
+        } else {
+            Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                val o = prefs.routeOptions
+                if (prefs.mode == TravelMode.CAR) {
+                    FilterChip(o.avoidTolls, { vm.setOptions(o.copy(avoidTolls = !o.avoidTolls)) }, { Text(stringResource(R.string.avoidTolls)) })
+                    FilterChip(o.avoidHighways, { vm.setOptions(o.copy(avoidHighways = !o.avoidHighways)) }, { Text(stringResource(R.string.avoidHighways)) })
+                }
+                FilterChip(o.avoidFerries, { vm.setOptions(o.copy(avoidFerries = !o.avoidFerries)) }, { Text(stringResource(R.string.avoidFerries)) })
+            }
+        }
+        // its place is always there, so the panel keeps its height when the line comes and goes
+        Box(Modifier.fillMaxWidth().padding(top = 4.dp).height(4.dp)) {
+            if (reloading) LinearProgressIndicator(Modifier.fillMaxWidth().testTag("routesReloading"))
+        }
+        when {
+            reloading -> RouteResults(vm, ui, prefs, strings, locale, enabled = false)
+            ui.routeLoad == RouteLoad.READY && prefs.transit -> TransitResults(vm, ui)
+            ui.routeLoad == RouteLoad.READY -> RouteResults(vm, ui, prefs, strings, locale, enabled = true)
+            ui.routeLoad == RouteLoad.IDLE -> Unit
+            ui.routeLoad == RouteLoad.LOCATING -> StatusRow(stringResource(R.string.locating), loading = true)
+            ui.routeLoad == RouteLoad.LOADING ->
+                StatusRow(stringResource(if (prefs.transit) R.string.transitSearching else R.string.routing), loading = true)
+            ui.routeLoad == RouteLoad.NO_ROUTE -> StatusRow(stringResource(if (prefs.transit) R.string.transitNone else R.string.noRoute))
+            ui.routeLoad == RouteLoad.TOO_FAR -> StatusRow(stringResource(R.string.routeTooFar))
+            ui.routeLoad == RouteLoad.OUTSIDE_REGION -> StatusRow(stringResource(R.string.outsideRegion))
+            ui.routeLoad == RouteLoad.ERROR ->
+                StatusRow(stringResource(if (prefs.transit) R.string.transitError else R.string.routeError), onRetry = { vm.loadRoutes() })
+            else -> StatusRow(
+                stringResource(R.string.routeNeedsLocation),
+                onRetry = { if (vm.hasLocationPermission) vm.loadRoutes() else requestLocation() },
+            )
+        }
+    }
+}
+
+/** Car, bike, walk and public transport. The chosen one has its name beside its icon. */
+@Composable
+private fun ModeTabs(prefs: Prefs, onMode: (TravelMode) -> Unit, onTransit: () -> Unit) {
+    val count = TravelMode.entries.size + 1
+    SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp)) {
+        TravelMode.entries.forEachIndexed { i, mode ->
+            val chosen = !prefs.transit && prefs.mode == mode
+            val name = stringResource(mode.label)
+            SegmentedButton(
+                selected = chosen,
+                onClick = { onMode(mode) },
+                shape = SegmentedButtonDefaults.itemShape(i, count),
+                icon = {},
+                // the chosen one is wider: its name is written out
+                modifier = Modifier.weight(if (chosen) 1.8f else 1f).testTag("mode-${mode.name}").semantics { contentDescription = name },
+            ) { ModeLabel(mode.icon, name, chosen) }
+        }
+        val name = stringResource(R.string.transit)
+        SegmentedButton(
+            selected = prefs.transit,
+            onClick = onTransit,
+            shape = SegmentedButtonDefaults.itemShape(count - 1, count),
+            icon = {},
+            modifier = Modifier.weight(if (prefs.transit) 1.8f else 1f).testTag("mode-TRANSIT").semantics { contentDescription = name },
+        ) { ModeLabel(R.drawable.ic_train, stringResource(R.string.transitShort), prefs.transit) }
+    }
+}
+
+@Composable
+private fun ModeLabel(icon: Int, name: String, chosen: Boolean) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        OwmIcon(icon, null, size = 18.dp)
+        // four names don't fit a phone's width: the icons tell the others apart
+        if (chosen) Text(name, Modifier.padding(start = 6.dp), maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
+}
+
+/** Leave now, at a time, or arrive by one; and step-free walks. */
+@Composable
+private fun TripTimeChips(time: Long?, arriveBy: Boolean, wheelchair: Boolean, onTime: (Long?, Boolean) -> Unit, onWheelchair: (Boolean) -> Unit) {
+    val context = LocalContext.current
+    Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        FilterChip(time == null, { onTime(null, false) }, { Text(stringResource(R.string.leaveNow)) }, Modifier.testTag("timeNow"))
+        FilterChip(
+            selected = time != null && !arriveBy,
+            onClick = { pickTime(context, time) { onTime(it, false) } },
+            label = { Text(if (time != null && !arriveBy) stringResource(R.string.departAt, clockTime(context, time)) else stringResource(R.string.departLabel)) },
+            modifier = Modifier.testTag("timeDepart"),
+        )
+        FilterChip(
+            selected = time != null && arriveBy,
+            onClick = { pickTime(context, time) { onTime(it, true) } },
+            label = { Text(if (time != null && arriveBy) stringResource(R.string.arriveBy, clockTime(context, time)) else stringResource(R.string.arriveLabel)) },
+            modifier = Modifier.testTag("timeArrive"),
+        )
+        if (time != null) {
+            FilterChip(
+                selected = false,
+                onClick = { pickDate(context, time) { onTime(it, arriveBy) } },
+                label = { Text(stringResource(R.string.tripDate, DateFormat.getMediumDateFormat(context).format(Date(time)))) },
+            )
+        }
+        FilterChip(
+            selected = wheelchair,
+            onClick = { onWheelchair(!wheelchair) },
+            label = { Text(stringResource(R.string.stepFree)) },
+            leadingIcon = { OwmIcon(R.drawable.ic_accessibility, null, size = 18.dp) },
+        )
+    }
+}
+
+/** The system's clock dialog; the day stays the one of `current` (today without one). */
+private fun pickTime(context: Context, current: Long?, onPicked: (Long) -> Unit) {
+    val at = Calendar.getInstance().apply { current?.let { timeInMillis = it } }
+    TimePickerDialog(
+        context,
+        { _, hour, minute ->
+            at.set(Calendar.HOUR_OF_DAY, hour)
+            at.set(Calendar.MINUTE, minute)
+            at.set(Calendar.SECOND, 0)
+            at.set(Calendar.MILLISECOND, 0)
+            onPicked(at.timeInMillis)
+        },
+        at.get(Calendar.HOUR_OF_DAY),
+        at.get(Calendar.MINUTE),
+        DateFormat.is24HourFormat(context),
+    ).show()
+}
+
+private fun pickDate(context: Context, current: Long, onPicked: (Long) -> Unit) {
+    val at = Calendar.getInstance().apply { timeInMillis = current }
+    DatePickerDialog(
+        context,
+        { _, year, month, day ->
+            at.set(year, month, day)
+            onPicked(at.timeInMillis)
+        },
+        at.get(Calendar.YEAR),
+        at.get(Calendar.MONTH),
+        at.get(Calendar.DAY_OF_MONTH),
+    ).apply {
+        // timetables reach neither back nor far ahead
+        datePicker.minDate = System.currentTimeMillis() - 24 * 3_600_000L
+        datePicker.maxDate = System.currentTimeMillis() + 45L * 24 * 3_600_000L
+    }.show()
+}
+
+@Composable
+private fun RouteResults(vm: AppViewModel, ui: UiState, prefs: Prefs, strings: AppStrings, locale: Locale, enabled: Boolean) {
+    // dimmed while they are being replaced: still there to read, not there to start
+    Column(Modifier.alpha(if (enabled) 1f else 0.5f)) {
+        ui.routes.forEachIndexed { i, route ->
+            RouteCard(route, i, selected = i == ui.selectedRoute, strings = strings, locale = locale, enabled = enabled) { vm.selectRoute(i) }
+        }
+        ui.route?.elevation?.let { ElevationChart(it) }
+        if (ui.incidents.isNotEmpty()) {
+            Text(
+                if (ui.incidents.size == 1) stringResource(R.string.trafficIncidentOnRoute) else stringResource(R.string.trafficIncidentsOnRoute, ui.incidents.size),
+                Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp),
+                style = MaterialTheme.typography.titleSmall,
+            )
+            for (event in ui.incidents.take(5)) {
+                Row(Modifier.padding(horizontal = 16.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                    OwmIcon(R.drawable.ic_warning, null, size = 18.dp)
+                    Text(eventTitle(event, strings), Modifier.padding(start = 8.dp), style = MaterialTheme.typography.bodyMedium)
+                }
+            }
+        }
+        Row(Modifier.fillMaxWidth().padding(16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Button(onClick = { vm.startNavigation() }, Modifier.weight(1f).testTag("startButton"), enabled = enabled) {
+                OwmIcon(R.drawable.ic_navigation, null, size = 18.dp)
+                Text(
+                    stringResource(if (prefs.simulate) R.string.startSimulated else R.string.start),
+                    Modifier.padding(start = 8.dp),
+                    maxLines = 1,
+                )
+            }
+            OutlinedButton(onClick = vm::showSteps, enabled = enabled) { Text(stringResource(R.string.steps)) }
+        }
+    }
+}
+
+@Composable
+private fun EndpointField(label: String, value: String, tag: String, onClick: () -> Unit) {
+    Surface(
+        Modifier.fillMaxWidth().clickable(role = Role.Button, onClickLabel = label, onClick = onClick).testTag(tag),
+        shape = MaterialTheme.shapes.medium,
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+    ) {
+        Column(Modifier.padding(horizontal = 12.dp, vertical = 6.dp)) {
+            Text(label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(value.ifEmpty { "–" }, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+    }
+}
+
+/** A stop on the way: tap to choose another place; move it earlier or later, or take it out. */
+@Composable
+private fun StopField(label: String, name: String, index: Int, last: Boolean, onPick: () -> Unit, onMove: (Int) -> Unit, onRemove: () -> Unit) {
+    Surface(
+        Modifier.fillMaxWidth().testTag("stopField-$index"),
+        shape = MaterialTheme.shapes.medium,
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f).clickable(role = Role.Button, onClickLabel = label, onClick = onPick).padding(horizontal = 12.dp, vertical = 6.dp)) {
+                Text(label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(name, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+            if (index > 0) IconButton(onClick = { onMove(-1) }, Modifier.size(40.dp)) { OwmIcon(R.drawable.ic_arrow_up, stringResource(R.string.moveStopUp), size = 18.dp) }
+            if (!last) IconButton(onClick = { onMove(1) }, Modifier.size(40.dp)) { OwmIcon(R.drawable.ic_arrow_down, stringResource(R.string.moveStopDown), size = 18.dp) }
+            IconButton(onClick = onRemove, Modifier.size(40.dp).testTag("removeStop-$index")) { OwmIcon(R.drawable.ic_close, stringResource(R.string.removeStop), size = 18.dp) }
+        }
+    }
+}
+
+@Composable
+private fun RouteCard(route: Route, index: Int, selected: Boolean, strings: AppStrings, locale: Locale, enabled: Boolean, onClick: () -> Unit) {
+    Surface(
+        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp).testTag("route-$index")
+            .semantics { this.selected = selected }
+            .clickable(enabled = enabled, role = Role.RadioButton, onClick = onClick),
+        shape = MaterialTheme.shapes.medium,
+        color = if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainer,
+    ) {
+        Column(Modifier.padding(12.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(formatDuration(route.timeS, strings), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                Text(
+                    formatDistance(route.lengthM, locale),
+                    Modifier.padding(start = 12.dp).weight(1f),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                if (index == 0) Text(stringResource(R.string.fastest), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
+            }
+            val notes = buildList {
+                if (route.via.isNotEmpty()) add("${stringResource(R.string.viaRoads)} ${route.via.joinToString(", ")}")
+                if (route.hasToll) add(stringResource(R.string.routeHasToll))
+                if (route.hasFerry) add(stringResource(R.string.routeHasFerry))
+            }
+            if (notes.isNotEmpty()) Text(notes.joinToString(" · "), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (route.timeRestricted) {
+                Text(
+                    stringResource(R.string.routeTimeRestricted),
+                    Modifier.testTag("routeTimeRestricted"),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.error,
+                )
+            }
+            route.trafficDelayS?.let {
+                Text(
+                    stringResource(R.string.trafficDelay, Math.round(it / 60).toInt()),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.error,
+                )
+            }
+        }
+    }
+}
+
+/** The heights along a bike or walking route: one line over a light wash, and what there is to climb. */
+@Composable
+private fun ElevationChart(profile: ElevationProfile) {
+    val line = MaterialTheme.colorScheme.primary
+    val low = profile.heightsM.min()
+    val high = profile.heightsM.max()
+    val summary = stringResource(R.string.climbAndDescent, profile.ascentM.toString(), profile.descentM.toString())
+    val range = stringResource(R.string.elevationRange, Math.round(low).toString(), Math.round(high).toString())
+    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp).testTag("elevationChart")) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            OwmIcon(R.drawable.ic_mountain, null, size = 18.dp)
+            Text(
+                "${stringResource(R.string.elevationProfile)}: $summary",
+                Modifier.padding(start = 8.dp),
+                style = MaterialTheme.typography.bodyMedium,
+            )
+        }
+        // the picture says what the two lines of text say: one description for a screen reader
+        Canvas(Modifier.fillMaxWidth().padding(top = 6.dp).height(64.dp).semantics { contentDescription = range }) {
+            val total = profile.distancesM.last().takeIf { it > 0 } ?: return@Canvas
+            // at least 40 m of vertical range, so flat routes look flat, not dramatic
+            val span = maxOf(40.0, high - low)
+            val floor = low - span * 0.1
+            val top = floor + span * 1.2
+            fun x(d: Double) = (d / total * size.width).toFloat()
+            fun y(h: Double) = (size.height - (h - floor) / (top - floor) * size.height).toFloat()
+            val path = Path()
+            profile.distancesM.forEachIndexed { i, d ->
+                if (i == 0) path.moveTo(x(d), y(profile.heightsM[i])) else path.lineTo(x(d), y(profile.heightsM[i]))
+            }
+            val area = Path().apply {
+                addPath(path)
+                lineTo(size.width, size.height)
+                lineTo(0f, size.height)
+                close()
+            }
+            drawPath(area, line.copy(alpha = 0.15f))
+            drawPath(path, line, style = Stroke(width = 2.dp.toPx()))
+        }
+        Text(range, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}

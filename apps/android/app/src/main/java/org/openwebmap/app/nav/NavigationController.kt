@@ -108,6 +108,14 @@ class NavigationController(
         if (serviceWanted.value && !serviceRunning) startService()
     }
 
+    /**
+     * Notifications were just allowed: the running service shows its notification again (it
+     * was posted while they were not, and would only return with the next change of the turn).
+     */
+    fun onNotificationsAllowed() {
+        if (serviceWanted.value && serviceRunning) startService()
+    }
+
     init {
         scope.launch {
             serviceWanted.collect { wanted -> if (wanted) startService() else _serviceRefused.value = false }

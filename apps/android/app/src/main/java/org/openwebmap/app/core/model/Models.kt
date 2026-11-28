@@ -103,11 +103,16 @@ data class Route(
      * this is the route outside those hours. Shown with a warning, never taken by itself.
      */
     val timeRestricted: Boolean = false,
+    /** The heights along the route (bike and walking previews), where the router has them. */
+    val elevation: ElevationProfile? = null,
 ) {
     /** Seconds the live traffic costs on this route, if known and worth saying (≥ 1 min). */
     val trafficDelayS: Double?
         get() = baselineTimeS?.let { timeS - it }?.takeIf { it >= 60 }
 }
+
+/** Heights along a route, a sample every 30 m, with what there is to climb. */
+data class ElevationProfile(val distancesM: List<Double>, val heightsM: List<Double>, val ascentM: Int, val descentM: Int)
 
 /** A position from the device (or the simulation). */
 data class Fix(

@@ -311,8 +311,11 @@ private fun MapEffects(
     LaunchedEffect(c, ui.routes, ui.selectedRoute, nav?.route) {
         if (nav != null) c.setRoutes(listOf(nav.route), 0) else c.setRoutes(ui.routes, ui.selectedRoute)
     }
+    // public transport: the open connection, or the first of the list
+    val transitLegs = if (nav != null) emptyList() else (ui.itinerary ?: ui.transit?.itineraries?.firstOrNull() ?: ui.transit?.walk)?.legs.orEmpty()
+    LaunchedEffect(c, transitLegs) { c.setTransit(transitLegs) }
     LaunchedEffect(c, nav?.congestion) { c.setCongestion(nav?.congestion ?: emptyList()) }
-    LaunchedEffect(c, ui.place, ui.to, ui.from, ui.categoryPlaces, ui.panel, nav?.destination) {
+    LaunchedEffect(c, ui.place, ui.to, ui.from, ui.via, ui.categoryPlaces, ui.panel, nav?.destination) {
         val markers = buildList {
             if (nav != null) {
                 nav.destination?.let { add(it to "destination") }
@@ -320,8 +323,9 @@ private fun MapEffects(
                 if (ui.panel == Panel.CATEGORY || (ui.panel == Panel.PLACE && ui.category != null)) {
                     ui.categoryPlaces.forEach { add(it to "result") }
                 }
-                if (ui.panel == Panel.DIRECTIONS || ui.panel == Panel.STEPS) {
+                if (ui.panel == Panel.DIRECTIONS || ui.panel == Panel.STEPS || ui.panel == Panel.TRANSIT_TRIP) {
                     ui.from?.let { add(it to "start") }
+                    ui.via.forEach { add(it to "stop") }
                     ui.to?.let { add(it to "destination") }
                 } else {
                     ui.place?.let { add(it to "selected") }

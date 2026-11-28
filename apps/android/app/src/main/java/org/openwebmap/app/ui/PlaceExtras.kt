@@ -1,0 +1,194 @@
+package org.openwebmap.app.ui
+
+import android.content.Context
+import android.content.Intent
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.core.net.toUri
+import org.openwebmap.app.R
+import org.openwebmap.app.core.api.Forecast
+import org.openwebmap.app.core.api.PlaceMedia
+import org.openwebmap.app.core.api.PlacePhoto
+import org.openwebmap.app.core.text.nextChange
+import org.openwebmap.app.core.text.openAt
+import org.openwebmap.app.core.text.simpleSchedule
+import java.time.LocalDate
+import java.time.format.TextStyle
+import java.util.Calendar
+import java.util.Locale
+import kotlin.math.roundToInt
+
+/** Opens a page of the web in the browser; only https ones (the addresses come from servers). */
+private fun openPage(context: Context, url: String) {
+    if (!url.startsWith("https://")) return
+    runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, url.toUri())) }
+}
+
+/** "Open now · closes 18:00" for opening hours simple enough to work out; null otherwise. */
+@Composable
+internal fun openState(hours: String): Pair<Boolean, String>? {
+    val context = LocalContext.current
+    val locale = LocalConfiguration.current.locales[0]
+    val week = remember(hours) { simpleSchedule(hours) } ?: return null
+    val now = Calendar.getInstance()
+    val open = openAt(week, now)
+    val change = nextChange(week, now)
+    val word = stringResource(if (open) R.string.openNow else R.string.closedNow)
+    if (change == null) return open to word
+    // today: the time; another day: with its name
+    val at = Calendar.getInstance().apply { timeInMillis = change }
+    val sameDay = at.get(Calendar.DAY_OF_YEAR) == now.get(Calendar.DAY_OF_YEAR) && at.get(Calendar.YEAR) == now.get(Calendar.YEAR)
+    val time = clockTime(context, change)
+    val whenText = if (sameDay) time else "${at.getDisplayName(Calendar.DAY_OF_WEEK, Calendar.SHORT, locale)} $time"
+    return open to "$word · ${stringResource(if (open) R.string.closesAt else R.string.opensAt, whenText)}"
+}
+
+/** Photos with their credits, and a few sentences about the place. */
+@Composable
+internal fun PlaceMediaSection(vm: AppViewModel, media: PlaceMedia, name: String) {
+    val context = LocalContext.current
+    if (media.photos.isNotEmpty()) {
+        Row(
+            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(start = 16.dp, end = 16.dp, top = 12.dp).testTag("placePhotos"),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            for (photo in media.photos.take(6)) PhotoTile(vm, photo, name) { openPage(context, photo.sourceUrl) }
+        }
+    }
+    media.description?.let { about ->
+        var open by remember(about.text) { mutableStateOf(false) }
+        Column(Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp).testTag("placeDescription")) {
+            Text(
+                about.text.take(1200),
+                Modifier.clickable(role = Role.Button) { open = !open },
+                style = MaterialTheme.typography.bodyMedium,
+                maxLines = if (open) 30 else 4,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                listOf(stringResource(R.string.readMoreAt, about.source.take(30)), about.license.take(30)).filter { it.isNotBlank() }.joinToString(" · "),
+                Modifier.padding(top = 4.dp).clickable(role = Role.Button) { openPage(context, about.url) },
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.primary,
+            )
+        }
+    }
+}
+
+@Composable
+private fun PhotoTile(vm: AppViewModel, photo: PlacePhoto, name: String, onClick: () -> Unit) {
+    val path = photo.smallUrl ?: photo.url
+    val image by produceState<ImageBitmap?>(null, path) { value = vm.photo(path, 640)?.asImageBitmap() }
+    // its credit belongs to the photo (the licences ask for it): author, licence, where it is from
+    val credit = listOfNotNull(photo.author?.take(40), photo.license?.take(24), photo.source.take(24).takeIf { it.isNotEmpty() }).joinToString(" · ")
+    Column(Modifier.width(180.dp).clickable(role = Role.Button, onClick = onClick)) {
+        Box(Modifier.fillMaxWidth().height(120.dp).clip(RoundedCornerShape(12.dp))) {
+            Surface(Modifier.matchParentSize(), color = MaterialTheme.colorScheme.surfaceContainerHigh) {}
+            image?.let {
+                Image(it, stringResource(R.string.photoOf, name.take(60)), Modifier.matchParentSize(), contentScale = ContentScale.Crop)
+            } ?: OwmIcon(R.drawable.ic_image, null, Modifier.align(Alignment.Center), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        Text(
+            stringResource(R.string.photoCredit, credit),
+            Modifier.padding(top = 2.dp),
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+private fun skyWord(sky: String): Int = when (sky) {
+    "clear" -> R.string.skyClear
+    "partly" -> R.string.skyPartly
+    "fog" -> R.string.skyFog
+    "drizzle" -> R.string.skyDrizzle
+    "rain" -> R.string.skyRain
+    "sleet" -> R.string.skySleet
+    "snow" -> R.string.skySnow
+    "showers" -> R.string.skyShowers
+    "thunder" -> R.string.skyThunder
+    else -> R.string.skyCloudy
+}
+
+private fun skyIcon(sky: String): Int = when (sky) {
+    "drizzle", "rain", "sleet", "snow", "showers", "thunder" -> R.drawable.ic_rain
+    else -> R.drawable.ic_cloud
+}
+
+/** DWD writes station names in capitals: "KOELN/BONN" becomes "Koeln/Bonn". */
+internal fun stationName(name: String): String =
+    name.lowercase(Locale.ROOT).replace(Regex("(^|[\\s/(.-])(\\p{L})")) { it.groupValues[1] + it.groupValues[2].uppercase(Locale.ROOT) }
+
+/** The weather now and of the next days. */
+@Composable
+internal fun ForecastSection(forecast: Forecast) {
+    val now = forecast.hours.firstOrNull() ?: return
+    val locale = LocalConfiguration.current.locales[0]
+    Column(Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp).testTag("placeForecast")) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            OwmIcon(skyIcon(now.sky), null, size = 20.dp)
+            Text(
+                "${stringResource(R.string.forecast)}: ${now.tempC.roundToInt()}° ${stringResource(skyWord(now.sky))}",
+                Modifier.padding(start = 8.dp),
+                fontWeight = FontWeight.SemiBold,
+            )
+        }
+        Row(Modifier.horizontalScroll(rememberScrollState()).padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+            for (day in forecast.days.take(6)) {
+                val weekday = runCatching { LocalDate.parse(day.date).dayOfWeek.getDisplayName(TextStyle.SHORT, locale) }.getOrDefault("")
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text(weekday, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    OwmIcon(skyIcon(day.sky), stringResource(skyWord(day.sky)), size = 18.dp)
+                    Text("${day.maxC.roundToInt()}° / ${day.minC.roundToInt()}°", style = MaterialTheme.typography.bodyMedium)
+                    if (day.precipMm >= 0.5) Text("${day.precipMm.roundToInt()} mm", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+        }
+        Text(
+            stringResource(R.string.forecastSource, stationName(forecast.station.name).take(40)),
+            Modifier.padding(top = 4.dp),
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+}
+
+@Composable
+internal fun SectionDivider() = HorizontalDivider(Modifier.padding(top = 12.dp))

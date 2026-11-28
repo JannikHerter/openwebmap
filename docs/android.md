@@ -100,6 +100,16 @@ OwmApp.kt      AppContainer: everything that lives as long as the process
 - **Texts** are Android string resources in English, German, Dutch and French
   (`res/values*/strings.xml`), started from the web app's dictionary. Placeholders are all
   `%1$s` style; numbers go in as text.
+- **Directions** have four tabs: car, bike and walking (the router, with stops on the way and,
+  for bike and walking, the heights along the route) and public transport (the transit
+  service's plans, `core/api/Transit.kt`, a port of the web app's `transit/motis.ts`: leave
+  now, at a time or arrive by one, step-free walks, earlier and later connections). A
+  connection is read, not navigated. Changing an option keeps the routes on the screen,
+  dimmed, until the new ones arrive.
+- **Place cards** show what OpenStreetMap has (opening hours with "open now" where they are
+  simple enough to work out, phone, website) and what our servers know: departures at stops,
+  photos and a description (through the places service's image proxy, never from a third
+  party; each photo with its credit), and the weather.
 - **Layout** (`ui/Layout.kt`, unit-tested): a sheet at the bottom on phones; a side panel
   from 600 dp width; on a foldable held like a book the panel on the left page and the map on
   the right; half-opened like a laptop the map above the fold and the panel below.
@@ -244,8 +254,7 @@ Until the app has passed Google's review for navigation apps, cars only show it 
 
 ## Not in the app yet
 
-Public transport, intermediate stops (the session and the router handle them, the UI doesn't
-offer them), offline areas, photos/reviews/weather on place cards, the layers beyond traffic
-and satellite, live location sharing, lane guidance, landmarks in instructions, vehicle
-profiles. Car routes come without alternatives on the current stack: Valhalla answers one
+Offline areas, reviews on place cards, the layers beyond traffic and satellite, live location
+sharing, lane guidance, landmarks in instructions, vehicle profiles, shared bikes in public
+transport plans. Car routes come without alternatives on the current stack: Valhalla answers one
 route when a departure time is sent (`date_time`), which both apps do for live traffic.
