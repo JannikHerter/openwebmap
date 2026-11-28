@@ -71,7 +71,15 @@ http for this device and private addresses (a home server). Debug builds start w
 adb -s <serial> reverse tcp:8080 tcp:8080
 ```
 
-on emulators and phones alike. A release build has no server until the user enters one, or
+on emulators and phones alike.
+
+From Android 17 a server in the home network (a private address, a `.local` name, or a name
+that resolves to one) needs the "devices in your network" permission (`ACCESS_LOCAL_NETWORK`):
+without it the connections just time out. The app asks when such a server is set and at every
+start while it is missing, and says why nothing loads when it was refused. `localhost`
+(the `adb reverse` above) needs none.
+
+A release build has no server until the user enters one, or
 is built with one: `./gradlew :app:assembleRelease -Powm.serverUrl=https://maps.example.org`.
 Signing for releases is not set up yet.
 
@@ -170,6 +178,8 @@ Until the app has passed Google's review for navigation apps, cars only show it 
 
 - Location: while the app is in use; during navigation through the foreground service. Never
   in the background otherwise.
+- Devices in the network (Android 17+): only asked when the server is in the home network
+  (see [Server](#server)). The app looks for no other device.
 - Notifications (Android 13+): asked when navigation starts, for the notification with the
   next turn. Navigation works without.
 - No account, no analytics, no crash reporting. Saved places and recent destinations are a

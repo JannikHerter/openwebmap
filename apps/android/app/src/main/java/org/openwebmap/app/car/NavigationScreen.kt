@@ -2,6 +2,7 @@ package org.openwebmap.app.car
 
 import androidx.car.app.AppManager
 import androidx.car.app.CarContext
+import androidx.car.app.CarToast
 import androidx.car.app.Screen
 import androidx.car.app.model.Action
 import androidx.car.app.model.ActionStrip
@@ -115,6 +116,11 @@ class NavigationScreen(private val env: CarEnv) : Screen(env.carContext) {
                     .setImage(carContext.icon(R.drawable.ic_warning))
                     .build(),
             )
+            // no position for a while (a tunnel): the last step and its distance are where the
+            // car was. Said instead of shown, on every host; the step returns with the next fix.
+            state.gps == GpsProblem.WAITING -> template.setNavigationInfo(
+                MessageInfo.Builder(carContext.getString(R.string.gpsWaiting)).setImage(carContext.icon(R.drawable.ic_warning)).build(),
+            )
             progress != null && next != null -> {
                 val info = RoutingInfo.Builder()
                     .setCurrentStep(carStep(carContext, next, strings.language), carDistance(progress.distanceToNextM))
@@ -165,6 +171,19 @@ class NavigationScreen(private val env: CarEnv) : Screen(env.carContext) {
 
     private fun actions(state: NavState?): ActionStrip {
         val strip = ActionStrip.Builder()
+        // a route over a road closed to cars at this hour: the line beside the arrival needs a
+        // newer host and a position, a spoken warning an unmuted trip. This stays, on every
+        // host, for as long as that route is driven; tapping it says what it means.
+        if (state != null && !state.arrived && state.route.timeRestricted) {
+            strip.addAction(
+                Action.Builder()
+                    .setIcon(carContext.icon(R.drawable.ic_warning))
+                    .setOnClickListener {
+                        CarToast.makeText(carContext, R.string.routeTimeRestricted, CarToast.LENGTH_LONG).show()
+                    }
+                    .build(),
+            )
+        }
         if (state != null && !state.arrived) {
             strip.addAction(
                 Action.Builder()

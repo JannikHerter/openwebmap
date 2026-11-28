@@ -121,4 +121,33 @@ class ServerUrlTest {
         assertNull(normalizeServerUrl("https://maps.example.org:port"))
         assertNull(normalizeServerUrl("https://exa mple.org"))
     }
+
+    @Test
+    fun `a server at a private address or a home name is in the local network, this device is not`() {
+        assertTrue(isLanServer("http://192.168.1.20:8080"))
+        assertTrue(isLanServer("https://10.0.0.5"))
+        assertTrue(isLanServer("http://maps.local"))
+        assertFalse(isLanServer("http://localhost:8080"))
+        assertFalse(isLanServer("http://127.0.0.1:8080"))
+        assertFalse(isLanServer("https://maps.example.org"))
+        assertFalse(isLanServer(""))
+    }
+
+    @Test
+    fun `an address counts as local network when it is private, link-local or unique-local`() {
+        fun v4(a: Int, b: Int, c: Int, d: Int) =
+            java.net.InetAddress.getByAddress(byteArrayOf(a.toByte(), b.toByte(), c.toByte(), d.toByte()))
+        fun v6(first: Int, second: Int) =
+            java.net.InetAddress.getByAddress(ByteArray(16).also { it[0] = first.toByte(); it[1] = second.toByte(); it[15] = 1 })
+        assertTrue(isLanAddress(v4(192, 168, 1, 5)))
+        assertTrue(isLanAddress(v4(10, 1, 2, 3)))
+        assertTrue(isLanAddress(v4(172, 20, 0, 1)))
+        assertTrue(isLanAddress(v4(169, 254, 3, 4)))
+        assertTrue(isLanAddress(v6(0xfd, 0x12)))
+        assertTrue(isLanAddress(v6(0xfe, 0x80)))
+        assertFalse(isLanAddress(v4(127, 0, 0, 1)))
+        assertFalse(isLanAddress(v4(8, 8, 8, 8)))
+        assertFalse(isLanAddress(v4(172, 32, 0, 1)))
+        assertFalse(isLanAddress(v6(0x2a, 0x01)))
+    }
 }

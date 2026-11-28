@@ -15,7 +15,14 @@ import {
   type Route,
 } from "../directions/valhalla.ts";
 import { formatDistance, formatDuration, formatTime } from "../lib/format.ts";
-import { bearingDeg, cumulative, distanceM, type LngLat, pointAlong } from "../lib/geo.ts";
+import {
+  bearingDeg,
+  cumulative,
+  distanceM,
+  type LngLat,
+  pointAlong,
+  snapToLine,
+} from "../lib/geo.ts";
 import { language, locale, t } from "../lib/i18n.ts";
 import { writeStored } from "../lib/storage.ts";
 import { gl } from "../map/gl.ts";
@@ -581,6 +588,11 @@ export function Navigation() {
             // a way that is closed to cars at this hour is never one to switch to unasked
             // (the Android app's NavigationSession has the same rule)
             if (candidate.timeRestricted) return;
+            // the car left the route meanwhile, or is already past where the other way
+            // branches off: it has to be on the new way to be sent along it
+            if (now.snap.distanceM > OFF_ROUTE_M) return;
+            const onCandidate = snapToLine(candidate.shape, now.snap.point);
+            if (!onCandidate || onCandidate.distanceM > OFF_ROUTE_M) return;
             let saving: number | undefined;
             if (
               closures.length &&

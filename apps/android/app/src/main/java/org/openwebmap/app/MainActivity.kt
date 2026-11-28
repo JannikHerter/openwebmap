@@ -2,8 +2,9 @@ package org.openwebmap.app
 
 import android.Manifest
 import android.content.Intent
-import android.os.Build
+import android.content.pm.PackageManager
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
 import androidx.activity.ComponentActivity
@@ -17,11 +18,14 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.window.layout.FoldingFeature
 import androidx.window.layout.WindowInfoTracker
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.withContext
 import org.openwebmap.app.core.text.Incoming
 import org.openwebmap.app.core.text.parseGeoUri
 import org.openwebmap.app.core.text.parseNavigationUri
 import org.openwebmap.app.core.text.parseShared
+import org.openwebmap.app.data.resolvesToLan
 import org.openwebmap.app.ui.AppViewModel
 import org.openwebmap.app.ui.Fold
 import org.openwebmap.app.ui.OwmScreen
@@ -50,7 +54,26 @@ class MainActivity : ComponentActivity() {
     /** The first refusal is an answer; from the second on the dialog may not even appear. */
     private var askedBefore = false
 
+    /** What location access was when the activity last looked (see onStart). */
+    private var hadLocationPermission = false
+
     private enum class AfterPermission { LOCATE, ROUTE }
+
+    /**
+     * Android 17: a server in the home network is only reachable with the "devices in your
+     * network" permission. Asked when such a server is set (and on start while it is missing).
+     */
+    private val localNetworkPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) vm.onServerReachable() else vm.onLocalNetworkRefused()
+    }
+
+    private suspend fun askForLocalNetworkIfNeeded(serverUrl: String) {
+        if (Build.VERSION.SDK_INT < 37) return
+        if (checkSelfPermission(ACCESS_LOCAL_NETWORK) == PackageManager.PERMISSION_GRANTED) return
+        // a name may only turn out to be at home when it is looked up
+        if (!withContext(Dispatchers.IO) { resolvesToLan(serverUrl) }) return
+        localNetworkPermission.launch(ACCESS_LOCAL_NETWORK)
+    }
 
     /** The navigation notification needs asking for on Android 13+; navigation works without. */
     private val notificationPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { }
@@ -66,6 +89,8 @@ class MainActivity : ComponentActivity() {
             val prefs by vm.prefs.collectAsStateWithLifecycle()
             val nav by vm.nav.collectAsStateWithLifecycle()
             val feature by remember { folds }.collectAsStateWithLifecycle(initialValue = null)
+            // at start and whenever another server is set
+            androidx.compose.runtime.LaunchedEffect(prefs.serverUrl) { askForLocalNetworkIfNeeded(prefs.serverUrl) }
             val density = LocalDensity.current.density
             val fold = feature?.let {
                 Fold(
@@ -102,6 +127,13 @@ class MainActivity : ComponentActivity() {
 
     override fun onStart() {
         super.onStart()
+        // access may have been given (or taken) in the system settings meanwhile: listeners
+        // that started without it would wait forever
+        val allowed = vm.hasLocationPermission
+        if (allowed != hadLocationPermission) {
+            hadLocationPermission = allowed
+            vm.onPermissionChanged()
+        }
         // from the phone's screen Android allows what it refused in the background: the
         // service that keeps positions coming for a trip or a connected car
         (application as OwmApp).container.navigation.retryService()
@@ -117,6 +149,9 @@ class MainActivity : ComponentActivity() {
         incomingFrom(intent)?.let(vm::onIncoming)
     }
 }
+
+/** Android 17's permission for connections into the local network (no constant below API 37). */
+private const val ACCESS_LOCAL_NETWORK = "android.permission.ACCESS_LOCAL_NETWORK"
 
 /** `CarContext.ACTION_NAVIGATE`, as a constant the phone side needs no car context for. */
 private const val CAR_ACTION_NAVIGATE = "androidx.car.app.action.NAVIGATE"

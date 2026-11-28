@@ -52,6 +52,13 @@ class OwmCarSession(private val createRenderer: (CarContext) -> CarMapRenderer =
         // room on the map; the phone app has the full credits)
         CarToast.makeText(carContext, R.string.attribution, CarToast.LENGTH_LONG).show()
         lifecycleScope.launch {
+            // navigation had to take a road that is closed to cars at this hour: on every host,
+            // also muted (the line beside the arrival needs a newer host)
+            container.navigation.state.map { it?.route?.takeIf { r -> r.timeRestricted } }.distinctUntilChanged().collect { route ->
+                if (route != null) CarToast.makeText(carContext, R.string.routeTimeRestricted, CarToast.LENGTH_LONG).show()
+            }
+        }
+        lifecycleScope.launch {
             // Android refused the location service (phone locked): said on whatever screen is
             // up, also before any trip; the navigation screen keeps it beside the arrival
             container.navigation.serviceRefused.collect { refused ->
@@ -91,7 +98,13 @@ class OwmCarSession(private val createRenderer: (CarContext) -> CarMapRenderer =
 
     override fun onNewIntent(intent: Intent) {
         val env = env ?: return
-        val target = target(intent) ?: return
+        val target = target(intent)
+        if (target == null) {
+            // no destination: a tap on our turn in the car's rail. Back to the trip, if "back"
+            // had left its screen.
+            if (env.container.navigation.state.value != null) env.showNavigation()
+            return
+        }
         val screens = carContext.getCarService(ScreenManager::class.java)
         // on top of the map, or of the trip under way (which "Start" then replaces)
         while (screens.stackSize > 1 && screens.top !is NavigationScreen) screens.pop()

@@ -62,6 +62,7 @@
     <string name="layerTraffic">Live-Verkehr</string>
     <string name="layers">Kartenebenen</string>
     <string name="loading">Wird geladen…</string>
+    <string name="localNetworkRefused">Ohne Zugriff auf Geräte im Netzwerk ist der Kartenserver dort nicht erreichbar. Erlauben Sie ihn für OpenWebMap in den Systemeinstellungen.</string>
     <string name="locate">Meinen Standort anzeigen</string>
     <string name="locating">Standort wird ermittelt…</string>
     <string name="locationOff">Der Standort ist auf diesem Gerät ausgeschaltet. Schalten Sie ihn in den Systemeinstellungen ein.</string>

@@ -129,16 +129,18 @@ class NavigationScreenTest : CarTest() {
     }
 
     @Test
-    fun `no GPS signal for a while keeps the step and says so beside the arrival`() {
+    fun `no GPS signal for a while takes the stale step away and says so, on every host`() {
         val screen = navigating()
         idle(21_000)
         assertEquals(GpsProblem.WAITING, state.gps)
-        assertNotNull(screen.routing().currentStep)
-        assertEquals("Waiting for a GPS signal…", screen.template().destinationTravelEstimate!!.tripText.toString())
-
-        // hosts before car API 5 have no such line
+        // the last step is where the car was: a message instead, whatever the host can show
+        assertEquals("Waiting for a GPS signal…", screen.message().title.toString())
         apiLevel(2)
-        assertNull(screen.template().destinationTravelEstimate!!.tripText)
+        assertEquals("Waiting for a GPS signal…", screen.message().title.toString())
+
+        // the next position brings the step back
+        driveTo(state.route.shape[3])
+        assertNotNull(screen.routing().currentStep)
     }
 
     @Test
@@ -154,6 +156,21 @@ class NavigationScreenTest : CarTest() {
         assertTrue(line.endsWith("… · Delay 4 min · 1.2 km"))
         assertEquals("Simulated drive", screen.tripLineFor(state.copy(simulated = true)))
         assertNull(screen.tripLineFor(state))
+    }
+
+    @Test
+    fun `a route over a road closed at this hour keeps a warning on the screen, on every host`() {
+        startTrip(routes().first().copy(timeRestricted = true))
+        val screen = show(NavigationScreen(env))
+        val strip = screen.template().actionStrip!!
+        // the warning, mute, End: the first has only an icon and explains itself when tapped
+        assertEquals(listOf("", "", "End"), strip.titles)
+        strip.actions[0].click()
+        val toasts = carContext.getCarService(TestAppManager::class.java).toastsShown
+        assertTrue(toasts.last().toString().startsWith("Part of this route is closed to cars"))
+        // not on a route without such a road
+        container.navigation.stop()
+        assertEquals(listOf("", "End"), navigating().template().actionStrip!!.titles)
     }
 
     @Test

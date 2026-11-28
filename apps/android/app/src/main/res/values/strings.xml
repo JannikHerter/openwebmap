@@ -63,6 +63,7 @@
     <string name="layerTraffic">Live traffic</string>
     <string name="layers">Map layers</string>
     <string name="loading">Loading…</string>
+    <string name="localNetworkRefused">Without access to devices in your network the map server there can\'t be reached. Allow it for OpenWebMap in the system settings.</string>
     <string name="locate">Show my location</string>
     <string name="locating">Finding your position…</string>
     <string name="locationOff">Location is switched off on this device. Turn it on in the system settings.</string>

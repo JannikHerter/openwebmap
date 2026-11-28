@@ -104,7 +104,7 @@ sealed interface CameraCommand {
 }
 
 /** One-off things to tell the user (a snackbar). */
-enum class Notice { NO_LOCATION, LOCATION_OFF, SERVER_SAVED, SERVER_INVALID, TRIP_RUNNING }
+enum class Notice { NO_LOCATION, LOCATION_OFF, SERVER_SAVED, SERVER_INVALID, TRIP_RUNNING, LOCAL_NETWORK_REFUSED }
 
 class AppViewModel(app: Application) : AndroidViewModel(app) {
     private val c = (app as OwmApp).container
@@ -638,6 +638,19 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         trafficKey = null
         _notices.trySend(Notice.SERVER_SAVED)
         return true
+    }
+
+    /** Android 17: the user refused access to devices in the network, where the server is. */
+    fun onLocalNetworkRefused() {
+        _notices.trySend(Notice.LOCAL_NETWORK_REFUSED)
+    }
+
+    /** Access to the local network was just granted: what failed before can load now. */
+    fun onServerReachable() {
+        shapes = null
+        trafficKey = null
+        refreshTraffic(force = true)
+        if (_ui.value.panel == Panel.DIRECTIONS && _ui.value.routes.isEmpty()) loadRoutes()
     }
 
     // ---- other apps ---------------------------------------------------------------------------

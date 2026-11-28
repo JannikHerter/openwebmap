@@ -62,6 +62,7 @@
     <string name="layerTraffic">Trafic en direct</string>
     <string name="layers">Couches de la carte</string>
     <string name="loading">Chargement…</string>
+    <string name="localNetworkRefused">Sans accès aux appareils de votre réseau, le serveur de cartes qui s\'y trouve est injoignable. Autorisez-le pour OpenWebMap dans les paramètres système.</string>
     <string name="locate">Afficher ma position</string>
     <string name="locating">Recherche de votre position…</string>
     <string name="locationOff">La localisation est désactivée sur cet appareil. Activez-la dans les paramètres système.</string>

@@ -56,6 +56,36 @@ fun normalizeServerUrl(input: String): String? {
     return "$scheme://$host$port${uri.rawPath.orEmpty().trimEnd('/')}"
 }
 
+/**
+ * Whether the server is in the local network (a home server by its private address or a
+ * `.local`/`.lan` name), not on this device. From Android 17 such connections need the
+ * "devices in your network" permission (ACCESS_LOCAL_NETWORK); loopback does not.
+ */
+fun isLanServer(serverUrl: String): Boolean {
+    val host = runCatching { java.net.URI(serverUrl).host }.getOrNull()?.lowercase() ?: return false
+    if (host == "localhost" || host.startsWith("127.")) return false
+    return isLocalHost(host)
+}
+
+/** Whether an address is in a local network: private, link-local or IPv6's fc00::/7. */
+fun isLanAddress(address: java.net.InetAddress): Boolean {
+    if (address.isLoopbackAddress) return false
+    if (address.isSiteLocalAddress || address.isLinkLocalAddress) return true
+    val bytes = address.address
+    return bytes.size == 16 && (bytes[0].toInt() and 0xfe) == 0xfc
+}
+
+/**
+ * [isLanServer], and also true for a name that only its lookup shows to be at home
+ * (`https://maps.example.org` answered with 192.168.1.5 by the home router). Looks the name
+ * up, so not for the main thread.
+ */
+fun resolvesToLan(serverUrl: String): Boolean {
+    if (isLanServer(serverUrl)) return true
+    val host = runCatching { java.net.URI(serverUrl).host }.getOrNull() ?: return false
+    return runCatching { java.net.InetAddress.getAllByName(host).any(::isLanAddress) }.getOrDefault(false)
+}
+
 private fun isLocalHost(host: String): Boolean {
     if (host == "localhost" || host.endsWith(".local") || host.endsWith(".lan")) return true
     val p = host.split('.').map { it.toIntOrNull() ?: return false }

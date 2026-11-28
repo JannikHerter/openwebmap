@@ -88,6 +88,7 @@ fun OwmScreen(vm: AppViewModel, fold: Fold?, requestLocation: () -> Unit) {
                         Notice.SERVER_SAVED -> R.string.serverSaved
                         Notice.SERVER_INVALID -> R.string.serverInvalid
                         Notice.TRIP_RUNNING -> R.string.tripRunning
+                        Notice.LOCAL_NETWORK_REFUSED -> R.string.localNetworkRefused
                     },
                 ),
             )
@@ -269,7 +270,14 @@ fun OwmScreen(vm: AppViewModel, fold: Fold?, requestLocation: () -> Unit) {
         SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).windowInsetsPadding(WindowInsets.safeDrawing))
 
         if (prefs.serverUrl.isEmpty() && nav == null && ui.panel != Panel.SETTINGS) {
-            NoServerCard(Modifier.align(Alignment.Center), onOpenSettings = vm::openSettings)
+            // over the map's part of the window (the map has nothing to show yet), which also
+            // keeps it clear of a hinge
+            val area = when (layout) {
+                PaneLayout.Sheet -> Modifier.fillMaxSize()
+                is PaneLayout.Side -> Modifier.fillMaxSize().padding(start = layout.mapStartDp.dp)
+                is PaneLayout.Tabletop -> Modifier.fillMaxWidth().height(layout.mapBottomDp.dp)
+            }
+            Box(area, contentAlignment = Alignment.Center) { NoServerCard(Modifier, onOpenSettings = vm::openSettings) }
         }
     }
 }
@@ -370,7 +378,12 @@ private fun CameraCommands(vm: AppViewModel, controller: MapController?) {
 
 @Composable
 private fun NoServerCard(modifier: Modifier, onOpenSettings: () -> Unit) {
-    Surface(modifier.padding(24.dp), shape = MaterialTheme.shapes.large, shadowElevation = 6.dp, tonalElevation = 2.dp) {
+    Surface(
+        modifier.padding(24.dp).testTag("noServerCard"),
+        shape = MaterialTheme.shapes.large,
+        shadowElevation = 6.dp,
+        tonalElevation = 2.dp,
+    ) {
         Column(Modifier.padding(20.dp)) {
             androidx.compose.material3.Text(stringResource(R.string.noServerTitle), style = MaterialTheme.typography.titleMedium)
             androidx.compose.material3.Text(

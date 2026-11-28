@@ -300,4 +300,31 @@ class AppFlowTest {
             }
         }
     }
+
+    @Test
+    fun theFirstStartsCardStaysClearOfAHinge() {
+        // a release build starts without a server: the card that says so lies over the map
+        InstrumentationRegistry.getInstrumentation().runOnMainSync {
+            app.container.settings.update { it.copy(serverUrl = "") }
+        }
+        launch()
+        waitForTag("noServerCard")
+        val root = compose.onNodeWithTag("root").fetchSemanticsNode()
+        val card = compose.onNodeWithTag("noServerCard").fetchSemanticsNode().boundsInRoot
+        val density = root.layoutInfo.density.density
+        assertTrue("card is inside the window", card.left >= 0f && card.top >= 0f && card.right <= root.size.width && card.bottom <= root.size.height)
+        val fold = currentFold(density)
+        if (fold != null && fold.separating) {
+            // on one side of the hinge, whichever: never across it
+            val clear = if (fold.vertical) {
+                card.right <= fold.left * density + 2f || card.left >= fold.right * density - 2f
+            } else {
+                card.bottom <= fold.top * density + 2f || card.top >= fold.bottom * density - 2f
+            }
+            assertTrue("card does not lie across the hinge: $card, fold $fold", clear)
+        }
+        // and it leads to where the server is entered
+        compose.onNodeWithText(app.getString(R.string.settings)).performClick()
+        waitForTag("serverSave")
+    }
 }

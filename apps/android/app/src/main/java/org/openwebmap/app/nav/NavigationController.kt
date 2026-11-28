@@ -154,7 +154,8 @@ class NavigationController(
                 val shown = session.state.value?.gps
                 if (problem != null) session.setGpsProblem(problem)
                 else if (shown == GpsProblem.DENIED || shown == GpsProblem.UNAVAILABLE) {
-                    session.setGpsProblem(null)
+                    // allowed again, but there is no position yet: "waiting" until a fix clears it
+                    session.setGpsProblem(GpsProblem.WAITING)
                     // location is back: so may be the service that needs it
                     retryService()
                 }

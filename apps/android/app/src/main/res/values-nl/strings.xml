@@ -62,6 +62,7 @@
     <string name="layerTraffic">Live verkeer</string>
     <string name="layers">Kaartlagen</string>
     <string name="loading">Laden…</string>
+    <string name="localNetworkRefused">Zonder toegang tot apparaten in je netwerk is de kaartserver daar niet bereikbaar. Sta dit toe voor OpenWebMap in de systeeminstellingen.</string>
     <string name="locate">Mijn locatie tonen</string>
     <string name="locating">Locatie wordt bepaald…</string>
     <string name="locationOff">Locatie staat uit op dit apparaat. Zet deze aan in de systeeminstellingen.</string>

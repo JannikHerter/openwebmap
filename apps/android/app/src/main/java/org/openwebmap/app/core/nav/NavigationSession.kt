@@ -23,6 +23,7 @@ import org.openwebmap.app.core.geo.bearingDeg
 import org.openwebmap.app.core.geo.cumulative
 import org.openwebmap.app.core.geo.distanceM
 import org.openwebmap.app.core.geo.pointAlong
+import org.openwebmap.app.core.geo.snapToLine
 import org.openwebmap.app.core.model.CongestionSpan
 import org.openwebmap.app.core.model.Fix
 import org.openwebmap.app.core.model.Maneuver
@@ -428,6 +429,13 @@ class NavigationSession(
             try {
                 val route = router.liveRoute(waypoints.map { it.lngLat }, s.route.mode, s.options, "live-${++routeCounter}")
                 retries = 0
+                // The driver found the way back onto the route while the answer was on its
+                // way: the route from where they had left it is not wanted any more.
+                val now = _state.value ?: return@launch
+                if (now.gps == null && now.progress?.onRoute == true) {
+                    _state.value = now.copy(status = RouteStatus.READY, waypoints = s.waypoints)
+                    return@launch
+                }
                 takeRoute(route, waypoints)
                 // The only way from here is over a road closed to cars at this hour (the
                 // destination lies in such a zone): better than no route, but said out loud.
@@ -523,6 +531,10 @@ class NavigationSession(
             if (now.route !== route || now.status != RouteStatus.READY || now.arrived) continue
             // the position was lost while asking: the answer starts where the car no longer is
             if (now.gps != null) continue
+            // … or the car left the route, or is already past where the other way branches
+            // off: it has to be on the new way to be sent along it
+            val at = now.progress?.takeIf { it.onRoute }?.snap?.point ?: continue
+            if ((snapToLine(candidate.shape, at)?.distanceM ?: Double.POSITIVE_INFINITY) > OFF_ROUTE_M) continue
             // a way that is closed to cars at this hour is never one to switch to unasked
             if (candidate.timeRestricted) continue
             val saving: Double? = when {

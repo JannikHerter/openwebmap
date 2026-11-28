@@ -122,6 +122,9 @@ class NavigationService : LifecycleService() {
         val progress = state.progress
         val next = progress?.next
         val title = when {
+            // without a position the last turn is where the car was: not shown (also not in
+            // the car's rail, which is fed from here)
+            state.gps != null -> getString(R.string.gpsWaiting)
             state.status != RouteStatus.READY -> getString(R.string.rerouting)
             next != null -> "${formatDistance(progress.distanceToNextM, locale)} · " +
                 tidyInstruction(withOneLanguage(next.instruction, next.streetNames, strings.language), strings.language)
@@ -129,7 +132,8 @@ class NavigationService : LifecycleService() {
         }
         val text = progress?.let { "${formatDuration(it.remainingS, strings)} · ${formatDistance(it.remainingM, locale)}" }
             ?: state.destination?.name
-        return Shown(if (next == null) R.drawable.ic_navigation else maneuverIcon(next.type), title, text, trip = true)
+        val icon = if (next == null || state.gps != null) R.drawable.ic_navigation else maneuverIcon(next.type)
+        return Shown(icon, title, text, trip = true)
     }
 
     private fun notification(shown: Shown): Notification {
