@@ -16,6 +16,15 @@ interface Http {
     suspend fun getBytes(pathAndQuery: String, maxBytes: Int = 6 * 1024 * 1024): ByteArray? = null
 }
 
+/** Large files of the gateway (the regions for offline use), written to disk as they arrive. */
+interface FileDownloads {
+    /**
+     * Appends what is missing of the file behind `path` to `to` (a download that was cut off
+     * goes on where it stopped). `onProgress`: the file's length so far. False if it failed.
+     */
+    suspend fun download(path: String, to: java.io.File, onProgress: (Long) -> Unit): Boolean
+}
+
 class HttpResponse(val status: Int, val body: String) {
     val ok: Boolean get() = status in 200..299
 }

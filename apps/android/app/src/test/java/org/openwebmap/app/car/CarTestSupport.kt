@@ -167,7 +167,7 @@ class RecordingRenderer : CarMapRenderer {
         listener?.onAreaChanged(width, height, area)
     }
 
-    override fun setStyle(dark: Boolean, serverUrl: String, language: String) {
+    override fun setStyle(dark: Boolean, serverUrl: String, language: String, offlineMap: String?) {
         style = Triple(dark, serverUrl, language)
     }
 

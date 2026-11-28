@@ -160,8 +160,8 @@ class SurfaceMapRenderer(
         listener?.onZoomedByUser(delta, focus)
     }
 
-    override fun setStyle(dark: Boolean, serverUrl: String, language: String) {
-        controller?.setStyle(if (dark) MapStyleKind.DARK else MapStyleKind.LIGHT, serverUrl, language)
+    override fun setStyle(dark: Boolean, serverUrl: String, language: String, offlineMap: String?) {
+        controller?.setStyle(if (dark) MapStyleKind.DARK else MapStyleKind.LIGHT, serverUrl, language, offlineMap)
     }
 
     override fun setRoutes(routes: List<Route>, selected: Int) {

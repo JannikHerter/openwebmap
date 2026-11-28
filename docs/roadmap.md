@@ -54,8 +54,9 @@ Feature gap analysis and the next batches: [research/2026-11-feature-gap.md](res
 - Opt-in anonymous probe data from navigating users (k-anonymous edge speeds) — the only way
   to get city-wide live traffic
 - Incident reports by users (with moderation / confirmation by others)
-- Android app: public transport, stops, offline areas, place photos and reviews, the other
-  map layers; a release (signing, F-Droid, Google's review for Android Auto)
+- Android app: offline search and trips across two offline regions, downloads that go on in
+  the background, reviews, the other map layers, export and import of saved places; a
+  release (signing, F-Droid, Google's review for Android Auto)
 - iOS app with CarPlay
 - More regions; distributing live speeds to multiple Valhalla replicas
 - Speed cameras where legal (not in Germany, §23 StVO)

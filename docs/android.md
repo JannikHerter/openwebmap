@@ -141,7 +141,8 @@ Signing for releases is not set up yet.
 ## Building and running
 
 Needs the Android SDK (platform 37.2, as the SDK manager lists it: `platforms;android-37.2`;
-build tools) and a JDK; `apps/android/local.properties`
+build tools; the NDK `ndk;29.0.14206865`, only to strip the debug symbols off Valhalla's
+native code, which is 127 MB per processor type otherwise) and a JDK; `apps/android/local.properties`
 with `sdk.dir=…` (Android Studio writes it).
 
 ```bash
@@ -166,7 +167,8 @@ key: `zipalign -f 4 app-release-unsigned.apk owm.apk && apksigner sign --ks
 | Core logic, clients against recorded answers, navigation scenarios on virtual time | `app/src/test/…/core` | JVM |
 | Layout rules, server address | `app/src/test/…/ui`, `…/data` | JVM |
 | Android Auto screens (every template in every state), trip reporting, intents | `app/src/test/…/car` | JVM (Robolectric) |
-| Main journeys: search, save, directions, simulated drive to arrival, links from other apps, back, rotation, panel placement, the first start's card | `app/src/androidTest/…/AppFlowTest` | a device or emulator |
+| Offline regions: the list, the downloads, which region answers a trip, server or phone | `app/src/test/…/core/offline`, `…/data/OfflineStoreTest` | JVM (Robolectric) |
+| Main journeys: search, save, directions (stops, public transport, a changed option), place cards, the offline screen, simulated drive to arrival, links from other apps, back, rotation, panel placement, the first start's card | `app/src/androidTest/…/AppFlowTest` | a device or emulator |
 | The navigation banner in each state (turn, no position, new route on its way) | `app/src/androidTest/…/NavigationBannerTest` | a device or emulator |
 | The car screen's map drawn into a surface, as Android Auto hands one over | `app/src/androidTest/…/CarMapSurfaceTest` | a device or emulator |
 
@@ -189,12 +191,15 @@ then asks for a start. That is the behaviour of a Wi-Fi tablet, not a bug.
 
 ## Android Auto
 
-**Not yet run on a head unit** (as of 2026-11-27, see the obstacles below). What is tested:
-every screen's template in every state and the trip reporting (Robolectric), and the map
-drawn into a surface like the one Android Auto hands over (on devices). What only a host can
-show is open: how it throttles template updates, the surface over a real session (resize,
-leaving and coming back), starting a trip from the car with the phone locked, guidance audio
-on the car's speakers, voice commands. Do the run in the list below before relying on it.
+Run on the Desktop Head Unit with a real phone on 2026-11-28 (one with a current
+Android Auto). What worked there: the map on the host's surface (also in the split
+view and after day/night changes), destinations and nearby categories, the route preview,
+a trip to its arrival (the car's simulated drive), starting and ending a trip from the phone
+and from the car, and the location service starting when the car opens the app while it is
+in the background. **Not tried on a host yet:** voice commands, typing a search on the car's
+keyboard, starting a trip with the phone locked, guidance audio on a car's speakers, a real
+car. Beside that, every screen's template in every state and the trip reporting are unit
+tests (Robolectric), and the map drawn into a surface is a device test.
 
 Category navigation, Car App Library 1.7, minimum car API level 2 (map buttons on the route
 preview need level 4, alerts level 5; both are guarded). Screens: map, search, destinations
@@ -209,14 +214,21 @@ images only carry a stub of Android Auto):
 2. `sdkmanager --channel=3 "extras;google;auto"`, `adb forward tcp:5277 tcp:5277`, then
    `$ANDROID_HOME/extras/google/auto/desktop-head-unit`.
 
-Two obstacles met on 2026-11-27:
+Three obstacles met on this machine (Linux):
 
 - The DHU builds the SDK manager offers (2.0 and 2.1, both from 2022) carry a certificate
   that has expired: the phone refuses with "car cert expired". Running the DHU with an
   earlier clock (a date in 2025, e.g. with libfaketime) gets past it.
-- Android Auto on the phone must be up to date; an outdated one stops at "Update required".
+- The DHU binary needs `libc++.so.1` and `libc++abi.so.1`, which many distributions don't
+  install: put a matching pair on `LD_LIBRARY_PATH`.
+- Android Auto on the phone must be up to date; an outdated one stops at "Update required"
+  or connects without a picture.
 
-What to try on the first run: start a trip in the car and end it on the phone (and the other
+The host hides the buttons of a map screen until the screen is touched: the first tap only
+shows them. The car's simulated drive is switched on with
+`adb shell dumpsys activity service org.openwebmap.app/.car.OwmCarAppService AUTO_DRIVE`.
+
+What to try on a run: start a trip in the car and end it on the phone (and the other
 way round); resize the DHU window during a trip (a new surface); "navigate to …" while a trip
 runs; switch to another app on the car's screen during a trip (the next turn should show in
 the rail, from the notification's `CarAppExtender`); lock the phone, then start a trip from
@@ -225,8 +237,8 @@ the car; drive to the arrival (`auto drive` in the DHU console simulates it).
 If Android refuses the location service (started from the background, phone locked), the log
 says "navigation service not started", the car shows a toast and a line beside the arrival
 asking to open the app on the phone, and opening it there starts the service
-(`NavigationController.retryService`). Whether today's hosts let the service start from the
-car at all is the first thing to find out.
+(`NavigationController.retryService`). On the run above the service started from the car
+with the phone unlocked; with a locked phone it is untested.
 
 Until the app has passed Google's review for navigation apps, cars only show it with
 "Unknown sources" on.
@@ -252,9 +264,49 @@ Until the app has passed Google's review for navigation apps, cars only show it 
 - Navigation needs the precise location. With only the approximate one the map and search
   work, and the navigation banner says what is missing.
 
+## Offline
+
+A region is two files from the server, downloaded under Settings → Offline maps and kept in
+the app's folder on the shared storage (Android removes them with the app):
+
+- `<id>.pmtiles`, the region's map (cut from the basemap, one zoom level below the server's).
+  MapLibre draws it from the file (`pmtiles://file://…`); fonts and sprites come from the app
+  (`assets/offline`, copied by `scripts/copy-offline-assets.sh`).
+- `<id>.routing.tar`, Valhalla's routing tiles of the region. Valhalla itself runs on the
+  phone (`io.github.rallista:valhalla-mobile`, Valhalla 3.9.2; ~7 MB per processor type) and
+  answers the same JSON requests as the server (`data/Offline.kt`, `core/offline`).
+
+The server builds them with `scripts/data/build-offline.sh` (regions in
+`scripts/data/offline-regions.tsv`) into `data/tiles/offline`, which the gateway serves as
+`/tiles/offline/` with the map. Run it again after the map or the routing graph was rebuilt:
+the app offers "Update" for a region whose build date changed.
+
+When they are used: in offline mode (a switch), or by itself while Android reports no
+connection. The map then comes from the smallest downloaded region under the middle of the
+view. A route is asked of the server first unless offline; when the server gives no answer
+(or offline), the phone's Valhalla answers if **one downloaded region contains the whole
+trip**. Navigation reroutes the same way, so a trip that began online goes on in a dead
+zone. A badge on the map says "Offline", or that no region covers the view.
+
+Sizes: routing tiles are large (a city region ~250 MB, a federal state 1–2 GB with its map).
+Downloads resume where they stopped but run only while the app is open.
+
+Not offline: search (saved and recent places, and long-pressing the map, still work), public
+transport, live traffic, photos and weather, aerial photos, the world overview outside the
+region, trips across two regions. The routing engine on the phone is the server's of a
+slightly older version (3.9.2 against 3.9.3); the device test `OfflineRoutingTest` routes on
+real tiles and is the check to run after a Valhalla update on either side:
+
+```bash
+REGION=$'koeln\tKöln\t6.8,50.85,7.1,51.05' scripts/data/build-offline.sh koeln
+cd apps/android && ANDROID_SERIAL=<serial> ./gradlew :app:connectedDebugAndroidTest \
+  -Pandroid.testInstrumentationRunnerArguments.class=org.openwebmap.app.OfflineRoutingTest \
+  -Pandroid.testInstrumentationRunnerArguments.owmOffline=true
+```
+
 ## Not in the app yet
 
-Offline areas, reviews on place cards, the layers beyond traffic and satellite, live location
+Offline search, reviews on place cards, the layers beyond traffic and satellite, live location
 sharing, lane guidance, landmarks in instructions, vehicle profiles, shared bikes in public
 transport plans. Car routes come without alternatives on the current stack: Valhalla answers one
 route when a departure time is sent (`date_time`), which both apps do for live traffic.

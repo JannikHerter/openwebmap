@@ -163,8 +163,8 @@ class MapController(private val context: Context, val map: MapLibreMap) {
      * Loads the style for a server, look and label language. Does nothing if that is what is
      * shown already.
      */
-    fun setStyle(kind: MapStyleKind, serverUrl: String, language: String) {
-        val key = "$kind|$serverUrl|$language"
+    fun setStyle(kind: MapStyleKind, serverUrl: String, language: String, offlineMap: String? = null) {
+        val key = "$kind|$serverUrl|$language|$offlineMap"
         if (key == styleKey) return
         styleKey = key
         style = null
@@ -173,7 +173,17 @@ class MapController(private val context: Context, val map: MapLibreMap) {
         // connectivity says nothing about it.
         val host = runCatching { java.net.URI(serverUrl).host }.getOrNull()
         MapLibre.setConnected(if (host == "localhost" || host == "127.0.0.1") true else null)
-        val json = context.assets.open("style/${kind.asset}.json").bufferedReader().use { it.readText() }
+        var json = context.assets.open("style/${kind.asset}.json").bufferedReader().use { it.readText() }
+        if (offlineMap != null) {
+            // Without a connection: the map of a downloaded region from its file, the fonts and
+            // sprites from the app itself. Everything else of the style (the world overview,
+            // aerial photos) stays with the server and simply does not load.
+            json = json
+                .replace("pmtiles://$STYLE_ORIGIN/tiles/basemap.pmtiles", "pmtiles://file://$offlineMap")
+                .replace("$STYLE_ORIGIN/map-assets/fonts/", "asset://offline/fonts/")
+                .replace("$STYLE_ORIGIN/map-assets/sprites/v4/", "asset://offline/sprites/")
+        }
+        json = json
             .replace(STYLE_ORIGIN, serverUrl.ifEmpty { STYLE_ORIGIN })
             .replace(STYLE_LANG, "name:$language")
         map.setStyle(Style.Builder().fromJson(json)) { loaded ->

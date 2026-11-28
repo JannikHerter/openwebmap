@@ -49,6 +49,8 @@ import org.openwebmap.app.core.model.withRecent
 import org.openwebmap.app.core.model.withSaved
 import org.openwebmap.app.core.model.withoutSaved
 import org.openwebmap.app.core.nav.Simulation
+import org.openwebmap.app.core.offline.OfflineRegion
+import org.openwebmap.app.core.offline.regionAt
 import org.openwebmap.app.core.text.Incoming
 import org.openwebmap.app.core.text.parseCoordinates
 import org.openwebmap.app.data.BaseLayer
@@ -62,7 +64,7 @@ import kotlin.math.max
 import kotlin.math.pow
 
 /** What the panel (bottom sheet on phones, side panel on wide screens) shows. */
-enum class Panel { HOME, SEARCH, PLACE, CATEGORY, DIRECTIONS, STEPS, TRANSIT_TRIP, EVENT, SAVED, SETTINGS }
+enum class Panel { HOME, SEARCH, PLACE, CATEGORY, DIRECTIONS, STEPS, TRANSIT_TRIP, EVENT, SAVED, SETTINGS, OFFLINE }
 
 /** What a search result is used for (`VIA`: a stop on the way, see `UiState.viaIndex`). */
 enum class SearchTarget { EXPLORE, FROM, TO, VIA }
@@ -115,6 +117,13 @@ data class UiState(
     val navFollowing: Boolean = true,
     /** The sheet is folded down to its title, to see more map (phones). */
     val collapsed: Boolean = false,
+    /** Maps and routes come from the phone: offline mode is on, or there is no connection. */
+    val offline: Boolean = false,
+    /** The file of the downloaded region the map is drawn from while offline (none covers the view: null). */
+    val offlineMap: String? = null,
+    /** The regions the server offers for download (null: not asked yet, or no answer). */
+    val offlineAvailable: List<OfflineRegion>? = null,
+    val offlineLoad: Load = Load.IDLE,
 ) {
     val panel: Panel get() = stack.last()
     val route: Route? get() = routes.getOrNull(selectedRoute)
@@ -146,6 +155,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     val prefs = c.settings.prefs
     val places = c.places.places
+
+    /** The regions on this phone, and the one that is being downloaded. */
+    val offlineRegions = c.offline.installed
+    val offlineDownload = c.offline.download
     val nav = c.navigation.state
 
     /** No on-device voice for the language: the navigation banner says so. */
@@ -257,6 +270,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun onViewChanged(center: LngLat, zoom: Double, bounds: BBox) {
         viewCenter = center
         viewZoom = zoom
+        refreshOffline()
         viewBounds = bounds
         c.settings.update { it.copy(camera = Triple(center.lon, center.lat, zoom)) }
         refreshTraffic(force = false)
@@ -623,6 +637,42 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         _ui.update { it.copy(tripTime = time, arriveBy = arriveBy && time != null) }
         loadRoutes()
     }
+
+    // ---- offline ----------------------------------------------------------------------------
+
+    init {
+        // the connection comes and goes, a region arrives: the map follows
+        viewModelScope.launch { c.connectivity.online.collect { refreshOffline() } }
+        viewModelScope.launch { c.offline.installed.collect { refreshOffline() } }
+        viewModelScope.launch { c.settings.prefs.collect { refreshOffline() } }
+    }
+
+    /** Which downloaded region the map is drawn from: the one under the middle of the view. */
+    private fun refreshOffline() {
+        val active = c.offlineActive
+        val at = viewCenter ?: c.location.anyFix()?.lngLat
+        val region = if (active && at != null) regionAt(c.offline.installed.value, at) else null
+        val file = region?.let { c.offline.mapFile(it).path }
+        _ui.update { if (it.offline == active && it.offlineMap == file) it else it.copy(offline = active, offlineMap = file) }
+    }
+
+    fun openOffline() {
+        push(Panel.OFFLINE)
+        loadOfflineRegions()
+    }
+
+    fun loadOfflineRegions() {
+        _ui.update { it.copy(offlineLoad = Load.LOADING) }
+        viewModelScope.launch {
+            val list = c.offline.available()
+            _ui.update { it.copy(offlineAvailable = list, offlineLoad = if (list == null) Load.ERROR else Load.DONE) }
+        }
+    }
+
+    fun setOfflineMode(on: Boolean) = c.settings.update { it.copy(offline = on) }
+    fun downloadRegion(region: OfflineRegion) = c.offline.start(region)
+    fun cancelDownload() = c.offline.cancel()
+    fun deleteRegion(id: String) = c.offline.delete(id)
 
     // ---- stops on the way -----------------------------------------------------------------
 

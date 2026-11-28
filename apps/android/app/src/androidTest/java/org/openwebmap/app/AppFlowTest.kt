@@ -67,11 +67,15 @@ class AppFlowTest {
         // every test starts as a fresh install
         app.getSharedPreferences("settings", 0).edit().clear().commit()
         File(app.filesDir, "places.json").delete()
+        // … with a connection and no region on the phone, whatever the device has of either
+        val regions = File(app.cacheDir, "offline-test").apply { deleteRecursively() }
         InstrumentationRegistry.getInstrumentation().runOnMainSync {
             app.containerOverride = AppContainer(
                 app,
                 httpOverride = if (live) null else FakeHttp(InstrumentationRegistry.getInstrumentation().context),
                 locationOverride = FakeLocation(COLOGNE),
+                onlineOverride = true,
+                offlineDirOverride = regions,
             ).also {
                 it.simulationSpeedup = 40.0
                 it.askForNotifications = false
@@ -265,10 +269,14 @@ class AppFlowTest {
         compose.onNodeWithTag("directionsButton").performClick()
         waitForTag("route-0")
         val asked = fakeHttp().routeRequests.size
+        // the router's answer waits until the screen has been looked at
+        val held = kotlinx.coroutines.CompletableDeferred<Unit>()
+        fakeHttp().routesHeld = held
         compose.onNodeWithText(app.getString(R.string.avoidTolls)).performScrollTo().performClick()
-        // while the router works (300 ms here) the panel is not emptied: the route stays, dimmed
+        // while the router works the panel is not emptied: the route stays, with a line above it
         compose.waitUntil(5_000) { shown("routesReloading") == 1 }
         assertEquals(1, shown("route-0"))
+        held.complete(Unit)
         compose.waitUntil(10_000) { shown("routesReloading") == 0 }
         assertEquals(1, shown("route-0"))
         assertTrue(fakeHttp().routeRequests.size > asked)
@@ -335,6 +343,28 @@ class AppFlowTest {
         waitForTag("placeDescription")
         waitForTag("placePhotos")
         waitForTag("placeForecast")
+    }
+
+    @Test
+    fun theOfflineScreenListsTheServersRegionsAndOfflineModeIsSaidOnTheMap() {
+        org.junit.Assume.assumeFalse("the recorded list", live)
+        launch()
+        compose.onNodeWithContentDescription(app.getString(R.string.settings)).performClick()
+        waitForTag("settingsPanel")
+        compose.onNodeWithTag("openOffline").performScrollTo().performClick()
+        waitForTag("offlinePanel")
+        // what the server offers, with its size
+        waitForTag("available-koeln")
+        waitForText("Köln")
+        waitForText(app.getString(R.string.offlineNoneInstalled))
+        // offline mode: kept, and said on the map (here: no region is on the phone)
+        assertEquals(0, shown("offlineBadge"))
+        compose.onNodeWithText(app.getString(R.string.offlineMode)).performClick()
+        compose.waitUntil(5_000) { app.container.settings.prefs.value.offline }
+        pressBack()
+        pressBack()
+        compose.waitUntil(10_000) { shown("offlineBadge") == 1 }
+        waitForText(app.getString(R.string.offlineNoMapHere))
     }
 
     /** The fold the window has right now, as the activity reads it. */

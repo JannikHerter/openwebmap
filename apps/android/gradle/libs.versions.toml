@@ -10,6 +10,7 @@ carApp = "1.7.0"
 maplibre = "13.8.0"
 # the version MapLibre itself brings: one HTTP stack in the app
 okhttp = "4.12.0"
+valhallaMobile = "0.6.6"
 kotlinxSerialization = "1.13.0"
 kotlinxCoroutines = "1.11.0"
 junit = "4.13.2"
@@ -37,6 +38,7 @@ androidx-car-app = { group = "androidx.car.app", name = "app", version.ref = "ca
 androidx-car-app-testing = { group = "androidx.car.app", name = "app-testing", version.ref = "carApp" }
 maplibre = { group = "org.maplibre.gl", name = "android-sdk", version.ref = "maplibre" }
 okhttp = { group = "com.squareup.okhttp3", name = "okhttp", version.ref = "okhttp" }
+valhalla-mobile = { group = "io.github.rallista", name = "valhalla-mobile", version.ref = "valhallaMobile" }
 kotlinx-serialization-json = { group = "org.jetbrains.kotlinx", name = "kotlinx-serialization-json", version.ref = "kotlinxSerialization" }
 kotlinx-coroutines-android = { group = "org.jetbrains.kotlinx", name = "kotlinx-coroutines-android", version.ref = "kotlinxCoroutines" }
 kotlinx-coroutines-test = { group = "org.jetbrains.kotlinx", name = "kotlinx-coroutines-test", version.ref = "kotlinxCoroutines" }

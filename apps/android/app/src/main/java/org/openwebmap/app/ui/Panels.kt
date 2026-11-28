@@ -99,6 +99,7 @@ fun PanelContent(
         Panel.EVENT -> ui.event?.let { EventPanel(vm, it, ui.eventLoad) }
         Panel.SAVED -> SavedPanel(vm, saved)
         Panel.SETTINGS -> SettingsPanel(vm, prefs)
+        Panel.OFFLINE -> OfflinePanel(vm, ui, prefs)
     }
 }
 

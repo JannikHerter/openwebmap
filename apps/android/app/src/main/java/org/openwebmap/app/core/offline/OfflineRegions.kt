@@ -1,0 +1,86 @@
+package org.openwebmap.app.core.offline
+
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.doubleOrNull
+import org.openwebmap.app.core.geo.BBox
+import org.openwebmap.app.core.geo.LngLat
+import org.openwebmap.app.core.geo.decodePolyline
+
+/*
+ * Regions to use without a connection: a map file and Valhalla's routing tiles per region,
+ * built on the server (scripts/data/build-offline.sh) and listed in /tiles/offline/regions.json.
+ */
+
+@Serializable
+data class OfflineRegion(
+    /** Also the name of its files: `<id>.pmtiles`, `<id>.routing.tar`. */
+    val id: String = "",
+    val name: String = "",
+    /** west, south, east, north */
+    val bbox: List<Double> = emptyList(),
+    val mapBytes: Long = 0,
+    val routingBytes: Long = 0,
+    /** When the server built it (ISO): another date is another version. */
+    val built: String = "",
+) {
+    val bounds: BBox? get() = bbox.takeIf { it.size == 4 }?.let { BBox(it[0], it[1], it[2], it[3]) }
+    val bytes: Long get() = mapBytes + routingBytes
+    fun contains(p: LngLat): Boolean = bounds?.contains(p) == true
+}
+
+@Serializable
+internal data class RegionList(val regions: List<OfflineRegion> = emptyList())
+
+private val REGION_ID = Regex("^[a-z0-9][a-z0-9-]{0,63}$")
+private val lenient = Json { ignoreUnknownKeys = true }
+
+/** Ids become file names here and paths on the server: only what such a name of ours may be. */
+fun isRegionId(id: String): Boolean = REGION_ID.matches(id)
+
+/** The regions of a list, without what is no usable region (an odd id, no box, no size). */
+fun parseRegions(json: String): List<OfflineRegion> {
+    val list = runCatching { lenient.decodeFromString<RegionList>(json) }.getOrNull() ?: return emptyList()
+    return list.regions.filter { r ->
+        val b = r.bounds
+        isRegionId(r.id) && b != null && b.west < b.east && b.south < b.north && r.mapBytes > 0 && r.routingBytes > 0
+    }.map { it.copy(name = it.name.take(80).ifBlank { it.id }) }
+}
+
+fun encodeRegions(regions: List<OfflineRegion>): String = lenient.encodeToString(RegionList.serializer(), RegionList(regions))
+
+private fun area(r: OfflineRegion): Double = r.bounds?.let { (it.east - it.west) * (it.north - it.south) } ?: Double.MAX_VALUE
+
+/** The region to draw the map from at a point: the smallest downloaded one that contains it. */
+fun regionAt(regions: List<OfflineRegion>, at: LngLat): OfflineRegion? = regions.filter { it.contains(at) }.minByOrNull(::area)
+
+/** The region that can route between points: the smallest that contains them all. */
+fun regionFor(regions: List<OfflineRegion>, points: List<LngLat>): OfflineRegion? {
+    if (points.isEmpty()) return null
+    return regions.filter { r -> points.all(r::contains) }.minByOrNull(::area)
+}
+
+private fun point(e: JsonElement): LngLat? {
+    val o = e as? JsonObject ?: return null
+    val lon = (o["lon"] as? JsonPrimitive)?.doubleOrNull ?: return null
+    val lat = (o["lat"] as? JsonPrimitive)?.doubleOrNull ?: return null
+    return LngLat(lon, lat)
+}
+
+/**
+ * Where a request to the router goes: its `locations` (a route), or the ends of its `shape` or
+ * `encoded_polyline` (a trace along a route). Empty for what is no such request.
+ */
+fun requestPoints(body: String): List<LngLat> {
+    val o = runCatching { lenient.parseToJsonElement(body) }.getOrNull() as? JsonObject ?: return emptyList()
+    (o["locations"] as? JsonArray)?.mapNotNull(::point)?.takeIf { it.isNotEmpty() }?.let { return it }
+    (o["shape"] as? JsonArray)?.mapNotNull(::point)?.takeIf { it.isNotEmpty() }?.let { return listOf(it.first(), it.last()) }
+    val line = (o["encoded_polyline"] as? JsonPrimitive)?.contentOrNull?.takeIf { it.isNotEmpty() } ?: return emptyList()
+    val shape = runCatching { decodePolyline(line, 6) }.getOrNull().orEmpty()
+    return if (shape.isEmpty()) emptyList() else listOf(shape.first(), shape.last())
+}

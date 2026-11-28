@@ -50,6 +50,7 @@ class NavigationBannerTest {
         app,
         httpOverride = FakeHttp(InstrumentationRegistry.getInstrumentation().context),
         locationOverride = FakeLocation(COLOGNE),
+        onlineOverride = true,
     )
     // the recorded route is the answer whatever is asked for
     private val goal = Place(id = "goal", name = "Rudolfplatz", lngLat = LngLat(6.9389, 50.9366))

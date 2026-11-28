@@ -6,7 +6,14 @@ import android.util.Log
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import okhttp3.OkHttpClient
+import org.openwebmap.app.core.api.FileDownloads
+import org.openwebmap.app.core.offline.regionAt
+import org.openwebmap.app.location.anyFix
+import org.openwebmap.app.data.Connectivity
 import org.openwebmap.app.data.Images
+import org.openwebmap.app.data.OfflineEngine
+import org.openwebmap.app.data.OfflineStore
+import org.openwebmap.app.core.offline.RoutingHttp
 import org.openwebmap.app.data.mapHttpClient
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -31,7 +38,14 @@ import org.openwebmap.app.nav.TtsVoice
  * of each). The phone UI and the Android Auto screens share it, so a trip started on one
  * shows on the other.
  */
-class AppContainer(context: Context, httpOverride: Http? = null, locationOverride: LocationProvider? = null) {
+class AppContainer(
+    context: Context,
+    httpOverride: Http? = null,
+    locationOverride: LocationProvider? = null,
+    /** Tests: the connection as they need it, and their own folder of downloaded regions. */
+    onlineOverride: Boolean? = null,
+    offlineDirOverride: java.io.File? = null,
+) {
     /**
      * An error nobody expected (an answer in a shape we didn't foresee) ends the job it
      * happened in, not the app: a trip under way keeps its route and its voice.
@@ -45,8 +59,28 @@ class AppContainer(context: Context, httpOverride: Http? = null, locationOverrid
     /** The one HTTP client of every map view (phone and car): see `mapHttpClient`. */
     val mapHttp: OkHttpClient by lazy { mapHttpClient { settings.serverUrl } }
 
+    /** Android's view of the connection, and the regions downloaded for when there is none. */
+    val connectivity = Connectivity(context, onlineOverride)
+    val offline = offlineDirOverride?.let { OfflineStore(context, http, http as? FileDownloads, scope, it) }
+        ?: OfflineStore(context, http, http as? FileDownloads, scope)
+    private val offlineEngine = OfflineEngine(context)
+
+    /** Offline mode is on, or the phone has no connection: maps and routes come from the phone. */
+    val offlineActive: Boolean get() = settings.prefs.value.offline || !connectivity.online.value
+
+    /** The map file of the downloaded region where the phone is, while offline; null otherwise. */
+    fun offlineMapHere(): String? {
+        if (!offlineActive) return null
+        val at = location.anyFix()?.lngLat ?: return null
+        return regionAt(offline.installed.value, at)?.let { offline.mapFile(it).path }
+    }
+
     val geocoder = Geocoder(http) { strings.language }
-    val router = Router(http, { strings.locale }, strings::arriveAtStop)
+    val router = Router(
+        RoutingHttp(http, { offline.installed.value }, { offline.routingFile(it).takeIf(java.io.File::isFile) }, offlineEngine) { offlineActive },
+        { strings.locale },
+        strings::arriveAtStop,
+    )
     val traffic = TrafficApi(http)
     val transit = TransitApi(http) { strings.language }
     val placeInfo = PlacesApi(http) { strings.language }

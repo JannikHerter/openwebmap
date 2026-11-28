@@ -25,7 +25,13 @@ android {
         versionCode = 1
         versionName = "0.1.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+        // The routing engine for offline use (Valhalla) comes with native code for four
+        // kinds of processor at ~8 MB each (stripped): 64-bit ARM (phones), 32-bit ARM (old
+        // phones) and x86_64 (emulators) are enough.
+        ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a", "x86_64") }
     }
+    // needed to strip the debug symbols off that native code (127 MB per processor otherwise)
+    ndkVersion = "29.0.14206865"
 
     buildTypes {
         debug {
@@ -104,6 +110,8 @@ dependencies {
     // the map; its OkHttp is also our HTTP client
     implementation(libs.maplibre)
     implementation(libs.okhttp)
+    // routes computed on the phone, from a downloaded region (offline): Valhalla itself
+    implementation(libs.valhalla.mobile)
     implementation(libs.kotlinx.serialization.json)
     implementation(libs.kotlinx.coroutines.android)
 

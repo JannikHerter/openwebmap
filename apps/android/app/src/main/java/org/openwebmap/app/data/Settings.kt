@@ -32,6 +32,8 @@ data class Prefs(
     val routeOptions: RouteOptions = RouteOptions(),
     /** Drive the route at a desk: navigation with a simulated position instead of GPS. */
     val simulate: Boolean = false,
+    /** Maps and routes from the regions on the phone, also while there is a connection. */
+    val offline: Boolean = false,
     /** Last map view, to open where the user left off: lon, lat, zoom. */
     val camera: Triple<Double, Double, Double>? = null,
 )
@@ -123,6 +125,7 @@ class Settings(context: Context) {
             wheelchair = store.getBoolean("wheelchair", false),
             routeOptions = options ?: RouteOptions(),
             simulate = store.getBoolean("simulate", false),
+            offline = store.getBoolean("offline", false),
             camera = camera,
         )
     }
@@ -144,6 +147,7 @@ class Settings(context: Context) {
             putBoolean("wheelchair", p.wheelchair)
             putString("routeOptions", Json.encodeToString(p.routeOptions))
             putBoolean("simulate", p.simulate)
+            putBoolean("offline", p.offline)
             putString("camera", p.camera?.let { "${it.first},${it.second},${it.third}" })
         }
     }

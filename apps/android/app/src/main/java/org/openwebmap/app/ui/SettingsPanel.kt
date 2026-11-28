@@ -67,6 +67,19 @@ fun SettingsPanel(vm: AppViewModel, prefs: Prefs) {
             vm.setBaseLayer(if (it) BaseLayer.SATELLITE else BaseLayer.MAP)
         }
 
+        Title(stringResource(R.string.offlineMaps))
+        Row(
+            Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = vm::openOffline).heightIn(min = 52.dp)
+                .padding(horizontal = 16.dp, vertical = 4.dp).testTag("openOffline"),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(Modifier.weight(1f).padding(end = 12.dp)) {
+                Text(stringResource(R.string.offlineMaps))
+                Text(stringResource(R.string.offlineMapsHint), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            OwmIcon(R.drawable.ic_chevron_right, null, size = 20.dp)
+        }
+
         Title(stringResource(R.string.navigation))
         SwitchRow(stringResource(R.string.voiceGuidance), !prefs.voiceMuted) { vm.setMuted(!it) }
         SwitchRow(stringResource(R.string.simulation), prefs.simulate, stringResource(R.string.simulationHint)) { vm.setSimulate(it) }
@@ -107,7 +120,7 @@ fun SettingsPanel(vm: AppViewModel, prefs: Prefs) {
 }
 
 @Composable
-private fun Title(text: String) {
+internal fun Title(text: String) {
     Text(
         text,
         Modifier.padding(start = 16.dp, end = 16.dp, top = 20.dp, bottom = 8.dp).semantics { heading() },
@@ -117,7 +130,7 @@ private fun Title(text: String) {
 }
 
 @Composable
-private fun SwitchRow(label: String, checked: Boolean, hint: String? = null, onChange: (Boolean) -> Unit) {
+internal fun SwitchRow(label: String, checked: Boolean, hint: String? = null, onChange: (Boolean) -> Unit) {
     Row(
         Modifier.fillMaxWidth().toggleable(checked, role = Role.Switch, onValueChange = onChange).heightIn(min = 52.dp)
             .padding(horizontal = 16.dp, vertical = 4.dp),

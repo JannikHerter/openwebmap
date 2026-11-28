@@ -213,6 +213,11 @@ fun OwmScreen(vm: AppViewModel, fold: Fold?, requestLocation: () -> Unit) {
                     onZoom = vm::zoomBy,
                     onTraffic = vm::setShowTraffic,
                     onBaseLayer = vm::setBaseLayer,
+                    offlineNote = when {
+                        !ui.offline -> null
+                        ui.offlineMap == null -> stringResource(R.string.offlineNoMapHere)
+                        else -> stringResource(R.string.offlineBadge)
+                    },
                 )
             }
             when (layout) {
@@ -297,13 +302,14 @@ private fun MapEffects(
 ) {
     val c = controller ?: return
     val navigating = nav != null
-    LaunchedEffect(c, dark, prefs.baseLayer, prefs.serverUrl, language) {
+    LaunchedEffect(c, dark, prefs.baseLayer, prefs.serverUrl, language, ui.offline, ui.offlineMap) {
         val kind = when {
-            prefs.baseLayer == BaseLayer.SATELLITE -> MapStyleKind.SATELLITE
+            // aerial photos come from the server: offline it is the map
+            prefs.baseLayer == BaseLayer.SATELLITE && !ui.offline -> MapStyleKind.SATELLITE
             dark -> MapStyleKind.DARK
             else -> MapStyleKind.LIGHT
         }
-        c.setStyle(kind, prefs.serverUrl, language)
+        c.setStyle(kind, prefs.serverUrl, language, ui.offlineMap)
     }
     LaunchedEffect(c, flow) { c.setFlow(flow) }
     LaunchedEffect(c, events) { c.setEvents(events) }

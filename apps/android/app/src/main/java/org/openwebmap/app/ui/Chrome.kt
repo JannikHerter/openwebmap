@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
@@ -208,9 +209,20 @@ fun MapButtons(
     onZoom: (Double) -> Unit,
     onTraffic: (Boolean) -> Unit,
     onBaseLayer: (BaseLayer) -> Unit,
+    /** Said on the map while it is drawn from the phone (or can't be: no region here). */
+    offlineNote: String? = null,
 ) {
     var layersOpen by remember { mutableStateOf(false) }
     Column(modifier, verticalArrangement = Arrangement.spacedBy(8.dp), horizontalAlignment = Alignment.End) {
+        offlineNote?.let { note ->
+            Surface(
+                Modifier.widthIn(max = 220.dp).testTag("offlineBadge"),
+                shape = MaterialTheme.shapes.small,
+                color = MaterialTheme.colorScheme.inverseSurface,
+                contentColor = MaterialTheme.colorScheme.inverseOnSurface,
+                shadowElevation = 2.dp,
+            ) { Text(note, Modifier.padding(horizontal = 10.dp, vertical = 6.dp), style = MaterialTheme.typography.labelMedium) }
+        }
         MapCreditsButton(satellite = prefs.baseLayer == BaseLayer.SATELLITE)
         if (kotlin.math.abs(bearing) > 1 && kotlin.math.abs(bearing - 360) > 1) {
             MapButton(R.drawable.ic_north, stringResource(R.string.resetNorth), onNorth, rotation = -bearing.toFloat())

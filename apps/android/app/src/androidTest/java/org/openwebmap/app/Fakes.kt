@@ -42,6 +42,8 @@ class FakeHttp(private val context: Context) : Http {
             path == "/api/transit/v6/stoptimes" -> fixture("transit-stoptimes.json")
             path == "/api/places/v1/media" -> fixture("place-media.json")
             path == "/api/places/v1/forecast" -> fixture("forecast.json")
+            path == "/tiles/offline/regions.json" ->
+                """{"regions":[{"id":"koeln","name":"Köln","bbox":[6.8,50.85,7.1,51.05],"mapBytes":11884984,"routingBytes":241356800,"built":"2026-11-28T13:06:23Z"}]}"""
             else -> return HttpResponse(404, "Not found")
         }
         return HttpResponse(200, body)
@@ -50,10 +52,15 @@ class FakeHttp(private val context: Context) : Http {
     /** What was asked of the router, in order (the JSON bodies). */
     val routeRequests = java.util.concurrent.CopyOnWriteArrayList<String>()
 
+    /** While set, the router's answers wait for it: a test looks at the screen meanwhile. */
+    @Volatile
+    var routesHeld: kotlinx.coroutines.CompletableDeferred<Unit>? = null
+
     override suspend fun postJson(path: String, body: String): HttpResponse {
         if (path == "/api/route/route") routeRequests += body
         // long enough to see the screen while routes load
         delay(if (path == "/api/route/route") 300 else 30)
+        if (path == "/api/route/route") routesHeld?.await()
         return when (path) {
             "/api/route/route" -> HttpResponse(200, fixture("route-car.json"))
             "/api/route/trace_attributes" -> HttpResponse(200, """{"edges":[]}""")

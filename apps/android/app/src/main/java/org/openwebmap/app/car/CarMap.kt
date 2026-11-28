@@ -26,7 +26,8 @@ import kotlin.math.roundToInt
 interface CarMapRenderer {
     var listener: Listener?
 
-    fun setStyle(dark: Boolean, serverUrl: String, language: String)
+    /** `offlineMap`: the file of a downloaded region to draw the map from (no connection). */
+    fun setStyle(dark: Boolean, serverUrl: String, language: String, offlineMap: String? = null)
     fun setRoutes(routes: List<Route>, selected: Int)
     fun setCongestion(spans: List<CongestionSpan>)
 
@@ -66,8 +67,13 @@ private const val IDLE_ZOOM = 15.0
  * routes in the preview, the trip while navigating, and where the camera looks in each. The
  * same rules as the phone's `MapEffects`, so both screens show a trip the same way.
  */
-class CarMap(private val renderer: CarMapRenderer, private val settings: Settings, private val language: () -> String) :
-    CarMapRenderer.Listener {
+class CarMap(
+    private val renderer: CarMapRenderer,
+    private val settings: Settings,
+    /** The downloaded region's map file for where the car is, while there is no connection. */
+    private val offlineMap: () -> String? = { null },
+    private val language: () -> String,
+) : CarMapRenderer.Listener {
 
     /** The routes offered before a trip, and which of them is highlighted. */
     private data class Preview(val routes: List<Route>, val selected: Int, val destination: Place)
@@ -116,7 +122,7 @@ class CarMap(private val renderer: CarMapRenderer, private val settings: Setting
 
     /** The server or the language changed on the phone. */
     fun applyStyle() {
-        if (ready) renderer.setStyle(dark, settings.serverUrl, language())
+        if (ready) renderer.setStyle(dark, settings.serverUrl, language(), offlineMap())
     }
 
     /** The trip, from the session shared with the phone (null: none). */

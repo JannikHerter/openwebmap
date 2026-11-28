@@ -1,0 +1,19 @@
+# Regions the Android app can download for offline use (scripts/data/build-offline.sh).
+# id	name	west,south,east,north
+# Rectangles, generous at the borders: neighbours overlap, so a trip across a border works
+# with both downloaded. Add a line to offer another region.
+baden-wuerttemberg	Baden-Württemberg	7.4,47.5,10.6,49.9
+bayern	Bayern	8.9,47.2,13.9,50.6
+berlin-brandenburg	Berlin & Brandenburg	11.2,51.3,14.8,53.6
+hessen	Hessen	7.7,49.3,10.3,51.7
+mecklenburg-vorpommern	Mecklenburg-Vorpommern	10.5,53.0,14.5,54.8
+niedersachsen-bremen	Niedersachsen & Bremen	6.6,51.2,11.7,54.0
+nordrhein-westfalen	Nordrhein-Westfalen	5.8,50.3,9.5,52.6
+rheinland-pfalz-saarland	Rheinland-Pfalz & Saarland	6.0,48.9,8.6,51.0
+sachsen	Sachsen	11.8,50.1,15.1,51.7
+sachsen-anhalt	Sachsen-Anhalt	10.5,50.9,13.2,53.1
+schleswig-holstein-hamburg	Schleswig-Holstein & Hamburg	7.8,53.3,11.4,55.1
+thueringen	Thüringen	9.8,50.2,12.7,51.7
+nederland	Nederland	3.3,50.7,7.3,53.6
+belgie	België / Belgique	2.5,49.4,6.5,51.6
+luxembourg	Lëtzebuerg	5.7,49.4,6.6,50.2
