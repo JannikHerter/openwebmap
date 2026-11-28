@@ -712,31 +712,52 @@ class NavigationSessionTest {
     // ---- a faster way, a closure ahead ----
 
     /** What the router answers three minutes into the trip: another route, and the time of the rest. */
-    private fun routerOffers(candidate: String, candidateS: Double, restS: Double) {
-        http.on("/api/route/route") { ok(withTripTime(fixture(candidate), candidateS)) }
+    private fun routerOffers(candidate: String, candidateS: Double, restS: Double) =
+        routerOffers(withTripTime(fixture(candidate), candidateS), restS)
+
+    private fun routerOffers(answer: String, restS: Double) {
+        http.on("/api/route/route") { ok(answer) }
         http.on("/api/route/trace_route") { ok(withTripTime(fixture("trace/koeln-car-time.json"), restS)) }
     }
 
+    /**
+     * The recorded other way. It leaves the route 45 m after the trip's start: closer than a
+     * turn is told, so not a way a moving car is sent along (see `otherWay`).
+     */
     private val throughTheCentre = "route/koeln-car-via-innenstadt.json"
 
     /**
-     * A router's answer for a way from `from` to the destination that leaves the route at once
-     * (over a point 700 m to the north of the straight line), in Valhalla's format.
+     * Another way to the destination: along the route from `fromM` for `sharedM`, then off it
+     * (over a point 700 m to the north of the straight line).
      */
-    private fun Nav.detour(from: LngLat, timeS: Double): String {
+    private fun otherWayShape(fromM: Double = 30.0, sharedM: Double = 300.0): List<LngLat> {
+        val shared = generateSequence(fromM) { it + 25.0 }.takeWhile { it <= fromM + sharedM }.map { onRoute(it) }.toList()
+        val leaves = shared.last()
         val to = goal.lngLat
-        val over = LngLat((from.lon + to.lon) / 2, (from.lat + to.lat) / 2 + 700 / 110_540.0)
+        return shared + LngLat((leaves.lon + to.lon) / 2, (leaves.lat + to.lat) / 2 + 700 / 110_540.0) + to
+    }
+
+    /** The router's answer with that way, in Valhalla's format. */
+    private fun otherWay(fromM: Double = 30.0, timeS: Double = 600.0, sharedM: Double = 300.0): String {
+        val points = otherWayShape(fromM, sharedM)
+        val last = points.size - 1
         // a polyline may contain backslashes, which JSON wants escaped
-        val shape = encodePolyline(listOf(from, over, to), 6).replace("\\", "\\\\")
+        val shape = encodePolyline(points, 6).replace("\\", "\\\\")
         return """{"trip":{"legs":[{"shape":"$shape","maneuvers":[
-            {"type":1,"instruction":"Drive north.","length":3.0,"time":$timeS,"begin_shape_index":0,"end_shape_index":2},
-            {"type":4,"instruction":"You have arrived.","length":0,"time":0,"begin_shape_index":2,"end_shape_index":2}
+            {"type":1,"instruction":"Drive north.","length":3.0,"time":$timeS,"begin_shape_index":0,"end_shape_index":$last},
+            {"type":4,"instruction":"You have arrived.","length":0,"time":0,"begin_shape_index":$last,"end_shape_index":$last}
         ]}],"summary":{"length":3.0,"time":$timeS}}}"""
+    }
+
+    /** The same line, as far as a polyline keeps it (6 decimals). */
+    private fun assertSameLine(expected: List<LngLat>, actual: List<LngLat>) {
+        assertEquals(expected.size, actual.size)
+        expected.zip(actual).forEach { (e, a) -> assertSamePlace(e, a) }
     }
 
     @Test
     fun `a clearly faster way on other roads replaces the route, and says so without interrupting`() = navTest {
-        routerOffers(throughTheCentre, candidateS = 600.0, restS = 1_100.0)
+        routerOffers(otherWay(timeS = 600.0), restS = 1_100.0)
         session.start(route, trip, RouteOptions(avoidFerries = true))
         session.onFix(fix(onRoute(30.0)))
         driveOn(179_999)
@@ -744,7 +765,7 @@ class NavigationSessionTest {
         assertEquals(emptyList<Long>(), routeRequestsAt)
         advance(1)
 
-        assertEquals(routeFixture(throughTheCentre).shape, state.route.shape)
+        assertSameLine(otherWayShape(), state.route.shape)
         assertEquals(600.0, state.route.timeS, 0.0)
         assertEquals(RouteStatus.READY, state.status)
         assertEquals(NavNotice.Faster(savingS = 500.0), state.notice)
@@ -780,7 +801,7 @@ class NavigationSessionTest {
         // the router only finds the other way when it ignores the time of day
         http.on("/api/route/route") { request ->
             if (request.json["date_time"] != null) HttpResponse(400, fixture("route/error-442.json"))
-            else ok(withTripTime(fixture(throughTheCentre), 600.0))
+            else ok(otherWay(timeS = 600.0))
         }
         http.on("/api/route/trace_route") { ok(withTripTime(fixture("trace/koeln-car-time.json"), 1_100.0)) }
         session.start(route, trip, RouteOptions())
@@ -792,7 +813,7 @@ class NavigationSessionTest {
 
     @Test
     fun `without a position no faster way is looked for`() = navTest {
-        routerOffers(throughTheCentre, candidateS = 600.0, restS = 1_100.0)
+        routerOffers(otherWay(timeS = 600.0), restS = 1_100.0)
         session.start(route, trip, RouteOptions())
         session.onFix(fix(onRoute(30.0)))
         // three minutes without a position (a long tunnel)
@@ -807,7 +828,7 @@ class NavigationSessionTest {
         // a slow connection: the router's answer takes half a minute
         http.on("/api/route/route") {
             delay(30_000)
-            ok(withTripTime(fixture(throughTheCentre), 600.0))
+            ok(otherWay(timeS = 600.0))
         }
         http.on("/api/route/trace_route") { ok(withTripTime(fixture("trace/koeln-car-time.json"), 1_100.0)) }
         session.start(route, trip, RouteOptions())
@@ -823,16 +844,28 @@ class NavigationSessionTest {
         session.onFix(fix(onRoute(30.0)))
         driveOn(180_000)
         driveOn(30_000)
-        assertEquals(routeFixture(throughTheCentre).shape, state.route.shape)
+        assertSameLine(otherWayShape(), state.route.shape)
     }
 
     @Test
     fun `a faster way is not taken once the car is past where it branches off`() = navTest {
-        routerOffers(throughTheCentre, candidateS = 600.0, restS = 1_100.0)
+        routerOffers(otherWay(timeS = 600.0), restS = 1_100.0)
         session.start(route, trip, RouteOptions())
-        // the car is 2 km into the route; the other way (recorded from the start) left it
-        // after 100 m
+        // the car is 2 km into the route; the other way (asked for at 30 m, answered late)
+        // left it after 330 m
         session.onFix(fix(onRoute(2_000.0)))
+        driveOn(180_000)
+        assertEquals(1, routeRequestsAt.size)
+        assertSame(route, state.route)
+        assertNull(state.notice)
+    }
+
+    @Test
+    fun `a faster way whose turn-off is closer than a turn is told is not taken`() = navTest {
+        // at 10 m/s a turn is told 70 m ahead: this way leaves the route after 50 m
+        routerOffers(otherWay(timeS = 600.0, sharedM = 50.0), restS = 1_100.0)
+        session.start(route, trip, RouteOptions())
+        session.onFix(fix(onRoute(30.0)))
         driveOn(180_000)
         assertEquals(1, routeRequestsAt.size)
         assertSame(route, state.route)
@@ -855,8 +888,134 @@ class NavigationSessionTest {
     }
 
     @Test
+    fun `back on the route for two positions, a new route still on its way is called off`() = navTest {
+        // a slow connection: the answer would take a minute
+        http.on("/api/route/route") {
+            delay(60_000)
+            ok(fixture("route/koeln-car-reroute.json"))
+        }
+        session.start(route, trip, RouteOptions())
+        repeat(3) { session.onFix(fix(beside(200.0 + it * 30))) }
+        settle()
+        assertEquals(RouteStatus.REROUTING, state.status)
+        // one position on the route may be a road that crosses it
+        session.onFix(fix(onRoute(320.0)))
+        assertEquals(RouteStatus.REROUTING, state.status)
+        session.onFix(fix(onRoute(340.0)))
+        assertEquals(RouteStatus.READY, state.status)
+        assertEquals(trip, state.waypoints)
+        // the answer, a minute later, goes nowhere
+        driveOn(90_000)
+        assertSame(route, state.route)
+        assertEquals(RouteStatus.READY, state.status)
+        assertEquals(1, routeRequestsAt.size)
+    }
+
+    @Test
+    fun `back on the route after a new one could not be had, none is asked for again`() = navTest {
+        http.on("/api/route/route") { throw ApiException("no connection") }
+        session.start(route, trip, RouteOptions())
+        repeat(3) { session.onFix(fix(beside(200.0 + it * 30))) }
+        settle()
+        assertEquals(RouteStatus.FAILED, state.status)
+        session.onFix(fix(onRoute(320.0)))
+        session.onFix(fix(onRoute(340.0)))
+        // without a network the driver has the route they are on, with its turns
+        assertEquals(RouteStatus.READY, state.status)
+        assertEquals(trip, state.waypoints)
+        assertEquals(TurnShown.LIVE, state.turnShown)
+        driveOn(120_000)
+        assertEquals(1, routeRequestsAt.size)
+        assertEquals(RouteStatus.READY, state.status)
+    }
+
+    @Test
+    fun `a road that only crosses the route does not call the new route off`() = navTest {
+        http.on("/api/route/route") {
+            delay(60_000)
+            ok(fixture("route/koeln-car-reroute.json"))
+        }
+        session.start(route, trip, RouteOptions())
+        repeat(3) { session.onFix(fix(beside(200.0 + it * 30))) }
+        // two positions on the route's line, driving across it
+        session.onFix(fix(onRoute(320.0)))
+        val across = (state.progress!!.bearingDeg + 90) % 360
+        session.onFix(fix(onRoute(320.0)).copy(bearingDeg = across))
+        session.onFix(fix(onRoute(320.0)).copy(bearingDeg = across))
+        assertEquals(RouteStatus.REROUTING, state.status)
+    }
+
+    @Test
+    fun `last seen back on the route, then without a position, the late new route is not taken`() = navTest {
+        http.on("/api/route/route") {
+            delay(30_000)
+            ok(fixture("route/koeln-car-reroute.json"))
+        }
+        session.start(route, trip, RouteOptions())
+        repeat(3) { session.onFix(fix(beside(200.0 + it * 30))) }
+        session.onFix(fix(onRoute(320.0)))
+        // a tunnel on the route: the answer arrives while there is no position
+        advance(30_000)
+        assertEquals(GpsProblem.WAITING, state.gps)
+        assertSame(route, state.route)
+        assertEquals(RouteStatus.READY, state.status)
+        assertEquals(trip, state.waypoints)
+    }
+
+    @Test
+    fun `last seen off the route, then without a position, the new route is taken`() = navTest {
+        http.on("/api/route/route") {
+            delay(30_000)
+            ok(fixture("route/koeln-car-reroute.json"))
+        }
+        session.start(route, trip, RouteOptions())
+        repeat(3) { session.onFix(fix(beside(200.0 + it * 30))) }
+        advance(30_000)
+        // the old route is known to be wrong: the new one is the better guess. The screens
+        // say that they wait for a position, and tell its first turn as the one of the last
+        // position (which is where the new route starts)
+        assertEquals(GpsProblem.WAITING, state.gps)
+        assertEquals(routeFixture("route/koeln-car-reroute.json").shape, state.route.shape)
+        assertEquals(TurnShown.LAST_KNOWN, state.turnShown)
+    }
+
+    @Test
+    fun `beside the route its turns are not spoken, back on it they are`() = navTest {
+        http.on("/api/route/route") { throw ApiException("no connection") }
+        session.start(route, trip, RouteOptions())
+        // 30 m before a turn of the route, but on a road 150 m beside it
+        val turnM = cum[route.maneuvers[1].beginShapeIndex]
+        repeat(3) { session.onFix(fix(beside(turnM - 30))) }
+        assertEquals(listOf("Recalculating…"), voice.texts)
+        // on the route there, the turn is said
+        session.onFix(fix(onRoute(turnM - 30)))
+        assertEquals(2, voice.texts.size)
+    }
+
+    @Test
+    fun `what the screens show of the next turn follows the position and the route`() = navTest {
+        http.on("/api/route/route") { throw ApiException("no connection") }
+        session.start(route, trip, RouteOptions())
+        assertEquals(TurnShown.NONE, state.turnShown)
+        session.onFix(fix(onRoute(30.0)))
+        assertEquals(TurnShown.LIVE, state.turnShown)
+        // a tunnel: the turn of the last position, said to be that
+        advance(16_000)
+        assertEquals(TurnShown.LAST_KNOWN, state.turnShown)
+        session.onFix(fix(onRoute(200.0)))
+        assertEquals(TurnShown.LIVE, state.turnShown)
+        // location switched off: no position will come by itself
+        session.setGpsProblem(GpsProblem.UNAVAILABLE)
+        assertEquals(TurnShown.NONE, state.turnShown)
+        session.onFix(fix(onRoute(220.0)))
+        // a new route asked for: the old one's turns are not this road's
+        repeat(3) { session.onFix(fix(beside(300.0 + it * 30))) }
+        assertEquals(TurnShown.NONE, state.turnShown)
+    }
+
+    @Test
     fun `a way that saves less than three minutes does not replace the route`() = navTest {
-        routerOffers(throughTheCentre, candidateS = 1_000.0, restS = 1_100.0)
+        routerOffers(otherWay(timeS = 1_000.0), restS = 1_100.0)
         session.start(route, trip, RouteOptions())
         session.onFix(fix(onRoute(30.0)))
         driveOn(180_000)
@@ -882,7 +1041,7 @@ class NavigationSessionTest {
 
     @Test
     fun `closer than 5 km to the destination no other way is looked for`() = navTest {
-        routerOffers(throughTheCentre, candidateS = 100.0, restS = 1_100.0)
+        routerOffers(otherWay(timeS = 100.0), restS = 1_100.0)
         session.start(route, trip, RouteOptions())
         session.onFix(fix(onRoute(totalM - 4_900)))
         advance(600_000)
@@ -892,7 +1051,7 @@ class NavigationSessionTest {
 
     @Test
     fun `an alternative the driver chose is only left for a gain beyond its own extra time`() = navTest {
-        routerOffers(throughTheCentre, candidateS = 600.0, restS = 1_100.0)
+        routerOffers(otherWay(timeS = 600.0), restS = 1_100.0)
         // the fastest route offered was 6 min 40 faster than this one
         session.start(route, trip, RouteOptions(), fastestTimeS = route.timeS - 400)
         session.onFix(fix(onRoute(30.0)))
@@ -905,7 +1064,7 @@ class NavigationSessionTest {
 
     @Test
     fun `no faster way is looked for while the car is off the route`() = navTest {
-        routerOffers(throughTheCentre, candidateS = 600.0, restS = 1_100.0)
+        routerOffers(otherWay(timeS = 600.0), restS = 1_100.0)
         session.start(route, trip, RouteOptions())
         session.onFix(fix(onRoute(30.0)))
         driveOn(175_000)
@@ -920,14 +1079,14 @@ class NavigationSessionTest {
     fun `a closure ahead is gone round, whatever the times say`() = navTest {
         reports = listOf(report("closed", "closure", fromM = 4_000.0, toM = 4_300.0, blocking = true, title = "L 100 gesperrt"))
         // the way through the centre takes longer than the rest of the route would
-        routerOffers(throughTheCentre, candidateS = 1_500.0, restS = 1_100.0)
+        routerOffers(otherWay(timeS = 1_500.0), restS = 1_100.0)
         session.start(route, trip, RouteOptions())
         settle()
         session.onFix(fix(onRoute(30.0)))
         assertEquals("closed", state.ahead?.event?.id)
         driveOn(180_000)
 
-        assertEquals(routeFixture(throughTheCentre).shape, state.route.shape)
+        assertSameLine(otherWayShape(), state.route.shape)
         assertEquals(NavNotice.ClosedAhead, state.notice)
         assertEquals("The road ahead is closed. Taking another route.", voice.said.last().text)
         assertFalse(voice.said.last().interrupt)
@@ -939,10 +1098,9 @@ class NavigationSessionTest {
     @Test
     fun `a closure ahead is gone round also close to the destination`() = navTest {
         reports = listOf(report("closed", "closure", fromM = totalM - 2_000, toM = totalM - 1_800, blocking = true))
-        // the way round starts where the car is (the recorded other route starts at the trip's
-        // start, and a route the car is not on is not taken)
+        // the way round starts where the car is
         val here = onRoute(totalM - 4_000)
-        http.on("/api/route/route") { ok(detour(from = here, timeS = 1_500.0)) }
+        http.on("/api/route/route") { ok(otherWay(fromM = totalM - 4_000, timeS = 1_500.0)) }
         http.on("/api/route/trace_route") { ok(withTripTime(fixture("trace/koeln-car-time.json"), 1_100.0)) }
         session.start(route, trip, RouteOptions())
         settle()

@@ -58,6 +58,7 @@
     <string name="language">Langue</string>
     <string name="languageCode">fr</string>
     <string name="languageSystem">Modifier dans les paramètres système</string>
+    <string name="lastKnownTurn">À la dernière position, ensuite : %1$s</string>
     <string name="layerSatellite">Satellite</string>
     <string name="layerTraffic">Trafic en direct</string>
     <string name="layers">Couches de la carte</string>

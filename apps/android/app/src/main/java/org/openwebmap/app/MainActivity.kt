@@ -15,11 +15,14 @@ import androidx.activity.viewModels
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.LocalDensity
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.lifecycleScope
 import androidx.window.layout.FoldingFeature
 import androidx.window.layout.WindowInfoTracker
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.openwebmap.app.core.text.Incoming
 import org.openwebmap.app.core.text.parseGeoUri
@@ -35,6 +38,7 @@ class MainActivity : ComponentActivity() {
     private val vm: AppViewModel by viewModels()
 
     private val locationPermission = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { granted ->
+        asking = false
         if (granted.values.any { it }) {
             vm.onPermissionChanged()
             when (afterPermission) {
@@ -48,6 +52,7 @@ class MainActivity : ComponentActivity() {
             }
         }
         askedBefore = true
+        checkLocalNetwork()
     }
     private var afterPermission = AfterPermission.LOCATE
 
@@ -60,37 +65,87 @@ class MainActivity : ComponentActivity() {
     private enum class AfterPermission { LOCATE, ROUTE }
 
     /**
+     * One of our permission dialogs is open. Android answers a second request made meanwhile
+     * with "refused" at once, so the others wait their turn.
+     */
+    private var asking = false
+
+    /**
      * Android 17: a server in the home network is only reachable with the "devices in your
-     * network" permission. Asked when such a server is set (and on start while it is missing).
+     * network" permission. Asked when such a server is set, and whenever the app comes to the
+     * screen while it is missing (the same name may be a home address only at home).
      */
     private val localNetworkPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        asking = false
+        hadLocalNetwork = granted
         if (granted) vm.onServerReachable() else vm.onLocalNetworkRefused()
+        // the question for the trip's notification waited for this one
+        if (vm.nav.value != null) askForNotificationsIfNeeded()
     }
 
-    private suspend fun askForLocalNetworkIfNeeded(serverUrl: String) {
+    /** The server the question was last put for: once per server while this activity lives. */
+    private var askedLocalNetworkFor: String? = null
+
+    /** What access to the local network was when the activity last looked. */
+    private var hadLocalNetwork = false
+
+    private fun hasLocalNetwork() =
+        Build.VERSION.SDK_INT < 37 || checkSelfPermission(ACCESS_LOCAL_NETWORK) == PackageManager.PERMISSION_GRANTED
+
+    private fun checkLocalNetwork() {
         if (Build.VERSION.SDK_INT < 37) return
-        if (checkSelfPermission(ACCESS_LOCAL_NETWORK) == PackageManager.PERMISSION_GRANTED) return
-        // a name may only turn out to be at home when it is looked up
-        if (!withContext(Dispatchers.IO) { resolvesToLan(serverUrl) }) return
-        localNetworkPermission.launch(ACCESS_LOCAL_NETWORK)
+        if (hasLocalNetwork()) {
+            // allowed in the system settings meanwhile: what could not load can now
+            if (!hadLocalNetwork) vm.onServerReachable()
+            hadLocalNetwork = true
+            return
+        }
+        hadLocalNetwork = false
+        val serverUrl = vm.prefs.value.serverUrl
+        if (asking || askedLocalNetworkFor == serverUrl) return
+        lifecycleScope.launch {
+            // a name may only turn out to be at home when it is looked up
+            if (!withContext(Dispatchers.IO) { resolvesToLan(serverUrl) }) return@launch
+            if (asking || askedLocalNetworkFor == serverUrl || hasLocalNetwork()) return@launch
+            if (!lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) return@launch
+            asking = true
+            askedLocalNetworkFor = serverUrl
+            localNetworkPermission.launch(ACCESS_LOCAL_NETWORK)
+        }
     }
 
     /** The navigation notification needs asking for on Android 13+; navigation works without. */
-    private val notificationPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { }
+    private val notificationPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) {
+        asking = false
+        checkLocalNetwork()
+    }
+
+    /** Once per trip. */
+    private var askedForNotifications = false
+
+    private fun askForNotificationsIfNeeded() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU || asking || askedForNotifications) return
+        if (!(application as OwmApp).container.askForNotifications) return
+        if (checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED) return
+        asking = true
+        askedForNotifications = true
+        notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
         // only a fresh start reads its intent: after a rotation it was handled already
         if (savedInstanceState == null) handleIntent(intent)
+        hadLocalNetwork = hasLocalNetwork()
         val folds = WindowInfoTracker.getOrCreate(this).windowLayoutInfo(this)
             .map { info -> info.displayFeatures.filterIsInstance<FoldingFeature>().firstOrNull() }
         setContent {
             val prefs by vm.prefs.collectAsStateWithLifecycle()
             val nav by vm.nav.collectAsStateWithLifecycle()
             val feature by remember { folds }.collectAsStateWithLifecycle(initialValue = null)
-            // at start and whenever another server is set
-            androidx.compose.runtime.LaunchedEffect(prefs.serverUrl) { askForLocalNetworkIfNeeded(prefs.serverUrl) }
+            // whenever another server is set (and at the start, like onStart)
+            androidx.compose.runtime.LaunchedEffect(prefs.serverUrl) { checkLocalNetwork() }
             val density = LocalDensity.current.density
             val fold = feature?.let {
                 Fold(
@@ -105,10 +160,7 @@ class MainActivity : ComponentActivity() {
             }
             // once per trip: the notification with the next turn (Android 13+ asks)
             androidx.compose.runtime.LaunchedEffect(nav != null) {
-                val ask = (application as OwmApp).container.askForNotifications
-                if (nav != null && ask && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                    notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
-                }
+                if (nav != null) askForNotificationsIfNeeded() else askedForNotifications = false
             }
             OwmTheme(prefs.theme) {
                 OwmScreen(
@@ -116,6 +168,7 @@ class MainActivity : ComponentActivity() {
                     fold = fold,
                     requestLocation = {
                         afterPermission = if (vm.ui.value.to != null) AfterPermission.ROUTE else AfterPermission.LOCATE
+                        asking = true
                         locationPermission.launch(
                             arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION),
                         )
@@ -137,6 +190,7 @@ class MainActivity : ComponentActivity() {
         // from the phone's screen Android allows what it refused in the background: the
         // service that keeps positions coming for a trip or a connected car
         (application as OwmApp).container.navigation.retryService()
+        checkLocalNetwork()
     }
 
     override fun onNewIntent(intent: Intent) {

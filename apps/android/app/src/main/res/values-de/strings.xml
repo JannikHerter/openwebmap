@@ -58,6 +58,7 @@
     <string name="language">Sprache</string>
     <string name="languageCode">de</string>
     <string name="languageSystem">In den Systemeinstellungen ändern</string>
+    <string name="lastKnownTurn">An der letzten Position als Nächstes: %1$s</string>
     <string name="layerSatellite">Satellit</string>
     <string name="layerTraffic">Live-Verkehr</string>
     <string name="layers">Kartenebenen</string>

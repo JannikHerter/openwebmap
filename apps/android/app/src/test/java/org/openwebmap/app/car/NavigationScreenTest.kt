@@ -133,10 +133,13 @@ class NavigationScreenTest : CarTest() {
         val screen = navigating()
         idle(21_000)
         assertEquals(GpsProblem.WAITING, state.gps)
-        // the last step is where the car was: a message instead, whatever the host can show
+        // the last step is where the car was: a message instead, whatever the host can show,
+        // with that step as words (a fork may follow the tunnel) and without a distance
         assertEquals("Waiting for a GPS signal…", screen.message().title.toString())
+        assertEquals("At the last position, next: Bear left onto Komödienstraße.", screen.message().text.toString())
         apiLevel(2)
         assertEquals("Waiting for a GPS signal…", screen.message().title.toString())
+        assertEquals("At the last position, next: Bear left onto Komödienstraße.", screen.message().text.toString())
 
         // the next position brings the step back
         driveTo(state.route.shape[3])
@@ -159,9 +162,29 @@ class NavigationScreenTest : CarTest() {
     }
 
     @Test
+    fun `without a position that is said, not that a new route is on its way`() {
+        val screen = navigating()
+        // off the route, and no new one to be had
+        http.offline = true
+        val away = LngLat(COLOGNE.lon, COLOGNE.lat + 0.01)
+        repeat(3) { driveTo(away) }
+        idle(100)
+        assertEquals(RouteStatus.FAILED, state.status)
+        assertEquals("No new route yet: trying again…", screen.message().title.toString())
+        // … and then no position either: the retries wait for one, and so does the driver.
+        // No turn of the route that was left is told.
+        idle(21_000)
+        assertEquals(GpsProblem.WAITING, state.gps)
+        assertEquals("Waiting for a GPS signal…", screen.message().title.toString())
+        assertNull(screen.message().text)
+    }
+
+    @Test
     fun `a route over a road closed at this hour keeps a warning on the screen, on every host`() {
         startTrip(routes().first().copy(timeRestricted = true))
         val screen = show(NavigationScreen(env))
+        // also on the oldest hosts, which show no line beside the arrival
+        apiLevel(2)
         val strip = screen.template().actionStrip!!
         // the warning, mute, End: the first has only an icon and explains itself when tapped
         assertEquals(listOf("", "", "End"), strip.titles)

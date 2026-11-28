@@ -15,14 +15,7 @@ import {
   type Route,
 } from "../directions/valhalla.ts";
 import { formatDistance, formatDuration, formatTime } from "../lib/format.ts";
-import {
-  bearingDeg,
-  cumulative,
-  distanceM,
-  type LngLat,
-  pointAlong,
-  snapToLine,
-} from "../lib/geo.ts";
+import { bearingDeg, cumulative, distanceM, type LngLat, pointAlong } from "../lib/geo.ts";
 import { language, locale, t } from "../lib/i18n.ts";
 import { writeStored } from "../lib/storage.ts";
 import { gl } from "../map/gl.ts";
@@ -43,6 +36,7 @@ import {
 import {
   ANNOUNCE_M,
   avoidsClosures,
+  canStillFollow,
   closuresAhead,
   eventsAhead,
   shownAhead,
@@ -447,6 +441,9 @@ export function Navigation() {
   // voice prompts
   useEffect(() => {
     if (!progress?.next || !route) return;
+    // Only on the route: beside it the progress is the nearest spot on a road the car is not
+    // on, and its next turn is not one to say on this one (the same for stops and traffic).
+    if (progress.snap.distanceM > OFF_ROUTE_M) return;
     const { next, nextIndex, distanceToNext } = progress;
     const speed = fix?.speedMps ?? 13;
     const key = `${route.id}:${nextIndex}`;
@@ -498,7 +495,7 @@ export function Navigation() {
 
   // "Stop reached" for each intermediate stop on the way
   useEffect(() => {
-    if (!route || !progress) return;
+    if (!route || !progress || progress.snap.distanceM > OFF_ROUTE_M) return;
     for (const i of passedStops(route.shape, waypoints, progress.snap.alongM)) {
       const key = `${route.id}:stop:${i}`;
       if (spoken.current.has(key)) continue;
@@ -521,7 +518,7 @@ export function Navigation() {
   const allAheadRef = useRef(allAhead);
   allAheadRef.current = allAhead;
   useEffect(() => {
-    if (!progress) return;
+    if (!progress || progress.snap.distanceM > OFF_ROUTE_M) return;
     const next = shown.find(
       (a) => !announced.current.has(a.event.id) && a.aheadM >= 100 && a.aheadM <= ANNOUNCE_M,
     );
@@ -543,6 +540,8 @@ export function Navigation() {
   progressRef.current = progress;
   const tripRef = useRef({ waypoints, options, routeStatus, routes, selectedRoute });
   tripRef.current = { waypoints, options, routeStatus, routes, selectedRoute };
+  const gpsProblemRef = useRef(gps.problem);
+  gpsProblemRef.current = gps.problem;
   useEffect(() => {
     if (!route || !motorised || route.departAt !== undefined) return;
     const controller = new AbortController();
@@ -552,6 +551,8 @@ export function Navigation() {
         const here = fixRef.current;
         const trip = tripRef.current;
         if (!p || !here || trip.routeStatus !== "ready" || p.snap.distanceM > OFF_ROUTE_M) return;
+        // no position right now: the last one says nothing about where the car is
+        if (gpsProblemRef.current) return;
         // a closure on the way ahead: any way round it, whatever the times say (and without
         // them: timing the current route goes round the closed road); also close to the end
         const closures = closuresAhead(allAheadRef.current);
@@ -588,11 +589,15 @@ export function Navigation() {
             // a way that is closed to cars at this hour is never one to switch to unasked
             // (the Android app's NavigationSession has the same rule)
             if (candidate.timeRestricted) return;
-            // the car left the route meanwhile, or is already past where the other way
-            // branches off: it has to be on the new way to be sent along it
+            // the position was lost while asking: the answer starts where the car no longer is
+            if (gpsProblemRef.current) return;
+            // … or the car left the route, or is at or past where the other way branches off:
+            // it must be on the stretch both share, with the turn-off as far ahead as a turn
+            // is told (a ramp 30 m beside the motorway is not one the car can still take)
             if (now.snap.distanceM > OFF_ROUTE_M) return;
-            const onCandidate = snapToLine(candidate.shape, now.snap.point);
-            if (!onCandidate || onCandidate.distanceM > OFF_ROUTE_M) return;
+            const speed = fixRef.current?.speedMps ?? 13;
+            const lead = Math.max(60, speed * 7);
+            if (!canStillFollow(candidate.shape, route.shape, now.snap.point, lead)) return;
             let saving: number | undefined;
             if (
               closures.length &&
@@ -688,6 +693,11 @@ export function Navigation() {
       ? details.lanes.get(progress.nextIndex)
       : undefined;
 
+  // a turn with its distance (and its lanes, and the one after it) only while positions come.
+  // (While a new route is on its way the old one's turn stays, unlike in the Android app:
+  // back on the route it is the one to follow, and nothing here calls the reroute off.)
+  const live = !gps.problem;
+
   return (
     <section className="navigation" aria-label={t("start")}>
       <div className="nav-banner" aria-live="polite">
@@ -736,7 +746,17 @@ export function Navigation() {
               ) : null}
             </div>
           </div>
-        ) : next ? (
+        ) : next && gps.problem === "waiting" ? (
+          // no position for a while (a tunnel): where the car is on the way to that turn is
+          // not known, so it is told as the turn of the last position, without a distance
+          <div className="nav-instruction">
+            <div className="nav-main">
+              {t("lastKnownTurn", {
+                turn: withOneLanguage(next.instruction, next.streetNames, language),
+              })}
+            </div>
+          </div>
+        ) : !live ? null : next ? (
           <div className="nav-instruction">
             <Icon name={maneuverIcon(next.type)} size={40} />
             <div>
@@ -750,11 +770,11 @@ export function Navigation() {
               {next.sign ? <SignLine sign={next.sign} /> : null}
             </div>
           </div>
-        ) : gps.problem ? null : (
-          // without a position there's nothing being worked out: the notice above says why
+        ) : (
+          // (without a position there's nothing being worked out: the notice above says why)
           <div className="nav-instruction">{t("routing")}</div>
         )}
-        {lanes && !arrived ? (
+        {lanes && !arrived && live ? (
           <div className="nav-lanes" role="img" aria-label={t("lanes")}>
             {lanes.map((lane, i) => (
               <span
@@ -789,6 +809,7 @@ export function Navigation() {
         ) : null}
         {progress?.after &&
         !arrived &&
+        live &&
         !isArrival(next?.type ?? 0) &&
         progress.distanceToNext < 600 ? (
           <div className="nav-then">

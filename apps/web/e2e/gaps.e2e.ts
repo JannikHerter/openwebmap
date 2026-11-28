@@ -111,6 +111,7 @@ test("navigation warns of a traffic report ahead and takes a clearly faster rout
   test.skip(Boolean(process.env.OWM_BASE_URL), "needs window.__owmMap of the dev build");
   let shape: Array<[number, number]> = [];
   let checks = 0;
+  let fasterPoints = 0;
   await page.route("**/api/route/route", async (route) => {
     const body = JSON.parse(route.request().postData() ?? "{}") as {
       alternates?: number;
@@ -131,12 +132,25 @@ test("navigation warns of a traffic report ahead and takes a clearly faster rout
       const b = body.locations[body.locations.length - 1];
       if (a && b && checks === 1) {
         const leg = json.trip.legs[0];
-        if (leg)
+        if (leg) {
+          // along the route for its first 3 km, then off it: a way that leaves the route
+          // closer than a turn is told is not one the car is sent along
+          const real = decodePolyline6(leg.shape);
+          const shared: Array<[number, number]> = [];
+          let alongM = 0;
+          for (const [i, p] of real.entries()) {
+            const q = real[i - 1];
+            if (q) alongM += Math.hypot((p[0] - q[0]) * 70_000, (p[1] - q[1]) * 111_000);
+            shared.push(p);
+            if (alongM > 3000) break;
+          }
+          fasterPoints = shared.length + 2;
           leg.shape = encodePolyline6([
-            [a.lon, a.lat],
+            ...shared,
             [a.lon + 0.2, (a.lat + b.lat) / 2],
             [b.lon, b.lat],
           ]);
+        }
         json.trip.summary.time = 60;
       }
       return route.fulfill({ response, json });
@@ -208,7 +222,7 @@ test("navigation warns of a traffic report ahead and takes a clearly faster rout
         return data?.features?.map((f) => f.geometry.coordinates.length);
       }),
     )
-    .toEqual([3]);
+    .toEqual([fasterPoints]);
 });
 
 test("the route line is coloured by live traffic", async ({ page }) => {

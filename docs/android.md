@@ -40,11 +40,29 @@ OwmApp.kt      AppContainer: everything that lives as long as the process
   app waits for a new one: the phone may have last been used at home), navigation follows
   only positions younger than 10 s and better than 200 m (`location/LocationSource.kt`).
   After 15 s without one the trip counts as without a position: no new route is asked for
-  from the old spot, and the car's instrument cluster gets no step.
+  from the old spot and no faster way is taken. The phone's banner, the car's screen and the
+  notification (which feeds Android Auto's rail) follow one rule (`NavState.turnShown`): a
+  turn with its distance only while positions come and the route is the one being driven.
+  Without a position for a while they say so and tell the turn of the last position as
+  words, without a distance (a fork may follow a tunnel before the signal is back); the
+  car's instrument cluster gets no step. While a new route is asked for, no turn of the old
+  one is shown or spoken.
+- **Leaving the route and coming back.** Three positions off the route ask for a new one.
+  Two positions back on it, driving along it (not across it on another road), call that
+  off: the old route holds again, also when the router never answers (no network). An answer
+  that arrives after the last position was back on the route is dropped.
+- **A faster way** found while driving is only taken while the car has a position, is on the
+  stretch both routes share, and the turn-off is at least as far ahead as a turn is told
+  (60 m, or 7 s of driving). Being near the other way is not enough: a ramp runs beside the
+  motorway long after its exit (`canStillFollow`, the same in the web app).
 - **Roads closed to cars at this hour** (a pedestrian zone with delivery hours): the router
   only finds such a route when it ignores the time. The previews warn; navigation never
   switches to one as a "faster way"; if a reroute has no other way, it takes it, says so and
   keeps the warning on the screen. The web app has the same rule for faster ways.
+- **Where the web app differs for now:** it does not call a reroute off when the driver is
+  back on the route (its routes are loaded by the directions state, not by navigation), so
+  its banner keeps the old route's next turn while a new route is on its way. Without a
+  position, and for what is spoken, it follows the rules above.
 - **Requests stay on the configured server**, the map's own too: MapLibre gets an HTTP
   client that follows no redirects and refuses other hosts (`data/OkHttpApi.kt`).
 - **Map style and icons are exported from the web app** and checked in:
@@ -75,8 +93,10 @@ on emulators and phones alike.
 
 From Android 17 a server in the home network (a private address, a `.local` name, or a name
 that resolves to one) needs the "devices in your network" permission (`ACCESS_LOCAL_NETWORK`):
-without it the connections just time out. The app asks when such a server is set and at every
-start while it is missing, and says why nothing loads when it was refused. `localhost`
+without it the connections just time out. The app asks when such a server is set and when
+it comes to the screen while the permission is missing (once per server until it is
+restarted), and says why nothing loads when it was refused. Allowed later in the system
+settings, the app notices on return. `localhost`
 (the `adb reverse` above) needs none.
 
 A release build has no server until the user enters one, or
@@ -110,7 +130,8 @@ key: `zipalign -f 4 app-release-unsigned.apk owm.apk && apksigner sign --ks
 | Core logic, clients against recorded answers, navigation scenarios on virtual time | `app/src/test/…/core` | JVM |
 | Layout rules, server address | `app/src/test/…/ui`, `…/data` | JVM |
 | Android Auto screens (every template in every state), trip reporting, intents | `app/src/test/…/car` | JVM (Robolectric) |
-| Main journeys: search, save, directions, simulated drive to arrival, links from other apps, back, rotation, panel placement | `app/src/androidTest/…/AppFlowTest` | a device or emulator |
+| Main journeys: search, save, directions, simulated drive to arrival, links from other apps, back, rotation, panel placement, the first start's card | `app/src/androidTest/…/AppFlowTest` | a device or emulator |
+| The navigation banner in each state (turn, no position, new route on its way) | `app/src/androidTest/…/NavigationBannerTest` | a device or emulator |
 | The car screen's map drawn into a surface, as Android Auto hands one over | `app/src/androidTest/…/CarMapSurfaceTest` | a device or emulator |
 
 Fixtures are real answers of a local stack, trimmed (`app/src/test/resources/fixtures` with

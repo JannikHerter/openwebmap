@@ -2,6 +2,7 @@ package org.openwebmap.app.core.nav
 
 import org.openwebmap.app.core.api.eventOnRoute
 import org.openwebmap.app.core.geo.LngLat
+import org.openwebmap.app.core.geo.distanceM
 import org.openwebmap.app.core.geo.snapToLine
 import org.openwebmap.app.core.model.EventGeometry
 import org.openwebmap.app.core.model.TrafficEvent
@@ -110,6 +111,32 @@ fun worthSwitching(
     // the same roads, only with other times: nothing to switch to
     if (overlapShare(candidateShape, remainingShape) >= 0.9) return null
     return saving
+}
+
+/** Two routes this close run on the same road (their shapes there come from the same edges). */
+private const val SAME_ROAD_M = 10.0
+
+/**
+ * Whether a car at `at`, on the route being driven, can still follow a fresh route: it is on
+ * it, and for `leadM` more the fresh route stays on the driven one. Not enough: being near it.
+ * A ramp runs 30 m beside the motorway long after its exit, and a way whose turn-off is
+ * closer than its instruction would be spoken is one the driver has missed already.
+ */
+fun canStillFollow(candidate: List<LngLat>, current: List<LngLat>, at: LngLat, leadM: Double): Boolean {
+    val here = snapToLine(candidate, at) ?: return false
+    if (here.distanceM > SAME_ROAD_M) return false
+    val until = here.alongM + leadM
+    var along = 0.0
+    for (i in candidate.indices) {
+        if (i > 0) along += distanceM(candidate[i - 1], candidate[i])
+        if (along <= here.alongM) continue
+        val onCurrent = snapToLine(current, candidate[i]) ?: return false
+        if (onCurrent.distanceM > SAME_ROAD_M) return false
+        // the first point beyond the lead is checked too: the stretch up to it is shared
+        if (along >= until) return true
+    }
+    // the fresh route ends before that (the destination is near): nothing to miss
+    return true
 }
 
 /** A fresh route passing this close to where the current route meets an open bridge uses it. */

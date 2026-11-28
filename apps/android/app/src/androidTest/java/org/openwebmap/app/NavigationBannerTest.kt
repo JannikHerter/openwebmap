@@ -1,0 +1,140 @@
+package org.openwebmap.app
+
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.test.assertTextContains
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.test.core.app.ApplicationProvider
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertEquals
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.openwebmap.app.core.geo.LngLat
+import org.openwebmap.app.core.geo.Snap
+import org.openwebmap.app.core.model.Fix
+import org.openwebmap.app.core.model.Place
+import org.openwebmap.app.core.model.RouteOptions
+import org.openwebmap.app.core.model.TravelMode
+import org.openwebmap.app.core.nav.GpsProblem
+import org.openwebmap.app.core.nav.NavState
+import org.openwebmap.app.core.nav.Progress
+import org.openwebmap.app.core.nav.RouteStatus
+import org.openwebmap.app.core.text.tidyInstruction
+import org.openwebmap.app.core.text.withOneLanguage
+import org.openwebmap.app.data.ThemeChoice
+import org.openwebmap.app.ui.NavigationOverlay
+import org.openwebmap.app.ui.OwmTheme
+import org.openwebmap.app.ui.PaneLayout
+
+/**
+ * What the phone's navigation banner shows of the next turn: with its distance only while
+ * positions come and the route is the one being driven (`NavState.turnShown`, the rule the car
+ * screen and the notification follow too).
+ */
+@RunWith(AndroidJUnit4::class)
+class NavigationBannerTest {
+    @get:Rule
+    val compose = createComposeRule()
+
+    private val app: OwmApp get() = ApplicationProvider.getApplicationContext()
+    private val container = AppContainer(
+        app,
+        httpOverride = FakeHttp(InstrumentationRegistry.getInstrumentation().context),
+        locationOverride = FakeLocation(COLOGNE),
+    )
+    // the recorded route is the answer whatever is asked for
+    private val goal = Place(id = "goal", name = "Rudolfplatz", lngLat = LngLat(6.9389, 50.9366))
+    private val route = runBlocking {
+        container.router.routes(listOf(COLOGNE, goal.lngLat), TravelMode.CAR, RouteOptions()).first()
+    }
+
+    /** 120 m before the first turn of the route. */
+    private val driving = NavState(
+        route = route,
+        waypoints = listOf(Place(id = "start", name = "Start", lngLat = COLOGNE), goal),
+        options = RouteOptions(),
+        fix = Fix(route.shape.first(), speedMps = 10.0, accuracyM = 5.0),
+        progress = Progress(
+            snap = Snap(index = 0, point = route.shape.first(), distanceM = 0.0, alongM = 0.0),
+            next = route.maneuvers[1],
+            nextIndex = 1,
+            after = route.maneuvers.getOrNull(2),
+            distanceToNextM = 120.0,
+            remainingM = route.lengthM,
+            remainingS = route.timeS,
+            bearingDeg = 0.0,
+        ),
+    )
+    private val turn = route.maneuvers[1].let {
+        tidyInstruction(withOneLanguage(it.instruction, it.streetNames, container.strings.language), container.strings.language)
+    }
+
+    private var state by mutableStateOf(driving)
+
+    private fun show() = compose.setContent {
+        OwmTheme(ThemeChoice.LIGHT) {
+            Box(Modifier.fillMaxSize()) {
+                NavigationOverlay(
+                    state = state,
+                    following = true,
+                    voiceUnavailable = false,
+                    satellite = false,
+                    layout = PaneLayout.Sheet,
+                    strings = container.strings,
+                    onRecenter = {},
+                    onMute = {},
+                    onStop = {},
+                    onTopHeight = {},
+                    onBottomHeight = {},
+                )
+            }
+        }
+    }
+
+    private fun shown(tag: String) = compose.onAllNodesWithTag(tag).fetchSemanticsNodes().size
+
+    @Test
+    fun theNextTurnHasADistanceOnlyWhilePositionsComeAndTheRouteIsDriven() {
+        show()
+        compose.onNodeWithTag("navInstruction").assertTextContains(turn)
+        assertEquals(1, shown("navDistance"))
+        assertEquals(0, shown("navLastTurn"))
+
+        // a tunnel: said so, with the turn of the last position as words, without a distance
+        state = driving.copy(gps = GpsProblem.WAITING)
+        compose.waitForIdle()
+        assertEquals(1, shown("navGps"))
+        compose.onNodeWithTag("navLastTurn").assertTextContains(turn, substring = true)
+        assertEquals(0, shown("navDistance"))
+        assertEquals(0, shown("navInstruction"))
+
+        // the next position brings the turn back
+        state = driving
+        compose.waitForIdle()
+        assertEquals(1, shown("navDistance"))
+        assertEquals(0, shown("navGps"))
+
+        // no position to come by itself: nothing of the turn
+        state = driving.copy(gps = GpsProblem.DENIED)
+        compose.waitForIdle()
+        assertEquals(1, shown("navGps"))
+        assertEquals(0, shown("navDistance") + shown("navInstruction") + shown("navLastTurn"))
+
+        // off the route, a new one on its way (or not to be had): the old turns are not this road's
+        for (status in listOf(RouteStatus.REROUTING, RouteStatus.FAILED)) {
+            state = driving.copy(status = status)
+            compose.waitForIdle()
+            assertEquals(1, shown("navStatus"))
+            assertEquals(0, shown("navDistance") + shown("navInstruction") + shown("navLastTurn"))
+        }
+    }
+}

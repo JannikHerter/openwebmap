@@ -59,6 +59,7 @@
     <string name="language">Language</string>
     <string name="languageCode">en</string>
     <string name="languageSystem">Change in the system settings</string>
+    <string name="lastKnownTurn">At the last position, next: %1$s</string>
     <string name="layerSatellite">Satellite</string>
     <string name="layerTraffic">Live traffic</string>
     <string name="layers">Map layers</string>

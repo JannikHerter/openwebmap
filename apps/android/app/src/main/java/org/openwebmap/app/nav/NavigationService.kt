@@ -23,7 +23,9 @@ import org.openwebmap.app.MainActivity
 import org.openwebmap.app.OwmApp
 import org.openwebmap.app.R
 import org.openwebmap.app.core.nav.NavState
+import org.openwebmap.app.core.nav.GpsProblem
 import org.openwebmap.app.core.nav.RouteStatus
+import org.openwebmap.app.core.nav.TurnShown
 import org.openwebmap.app.core.text.formatDistance
 import org.openwebmap.app.core.text.formatDuration
 import org.openwebmap.app.core.text.tidyInstruction
@@ -121,18 +123,26 @@ class NavigationService : LifecycleService() {
         val locale = Locale.forLanguageTag(strings.locale)
         val progress = state.progress
         val next = progress?.next
+        val instruction = next?.let { tidyInstruction(withOneLanguage(it.instruction, it.streetNames, strings.language), strings.language) }
+        val turn = state.turnShown
         val title = when {
-            // without a position the last turn is where the car was: not shown (also not in
-            // the car's rail, which is fed from here)
-            state.gps != null -> getString(R.string.gpsWaiting)
-            state.status != RouteStatus.READY -> getString(R.string.rerouting)
-            next != null -> "${formatDistance(progress.distanceToNextM, locale)} · " +
-                tidyInstruction(withOneLanguage(next.instruction, next.streetNames, strings.language), strings.language)
+            // without a position the last turn is where the car was: no turn with a distance
+            // (also not in the car's rail, which is fed from here), but what is missing
+            state.gps == GpsProblem.DENIED -> getString(R.string.gpsDenied)
+            state.gps == GpsProblem.UNAVAILABLE -> getString(R.string.locationOff)
+            state.gps == GpsProblem.WAITING -> getString(R.string.gpsWaiting)
+            state.status != RouteStatus.READY ->
+                getString(if (state.status == RouteStatus.REROUTING) R.string.rerouting else R.string.rerouteFailed)
+            turn == TurnShown.LIVE && progress != null -> "${formatDistance(progress.distanceToNextM, locale)} · $instruction"
             else -> getString(R.string.navigationRunning)
         }
-        val text = progress?.let { "${formatDuration(it.remainingS, strings)} · ${formatDistance(it.remainingM, locale)}" }
-            ?: state.destination?.name
-        val icon = if (next == null || state.gps != null) R.drawable.ic_navigation else maneuverIcon(next.type)
+        val text = when {
+            // the turn of the last position, said to be that
+            turn == TurnShown.LAST_KNOWN -> getString(R.string.lastKnownTurn, instruction)
+            progress != null -> "${formatDuration(progress.remainingS, strings)} · ${formatDistance(progress.remainingM, locale)}"
+            else -> state.destination?.name
+        }
+        val icon = if (next != null && turn == TurnShown.LIVE) maneuverIcon(next.type) else R.drawable.ic_navigation
         return Shown(icon, title, text, trip = true)
     }
 

@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import type { LngLat } from "../lib/geo.ts";
 import {
   avoidsClosures,
+  canStillFollow,
   closuresAhead,
   eventsAhead,
   minSavingS,
@@ -137,6 +138,42 @@ describe("closuresAhead and shownAhead", () => {
         .map((a) => a.event.id)
         .sort(),
     ).toEqual(["in", "later", "on"]);
+  });
+});
+
+describe("canStillFollow", () => {
+  // leaves the road to the north at its 10th point (~700 m from the start)
+  const turnsOff: LngLat[] = [...road.slice(0, 11), [6.91, 50.91], [7.1, 50.91]];
+  // a ramp: leaves at the 10th point and then runs 30 m beside the road
+  const ramp: LngLat[] = [
+    ...road.slice(0, 11),
+    ...Array.from({ length: 20 }, (_, i): LngLat => [6.911 + i * 0.001, 50.90027]),
+  ];
+
+  it("holds while the turn-off is further ahead than the lead", () => {
+    // 350 m into the road, the turn-off 350 m ahead
+    expect(canStillFollow(turnsOff, road, road[5] as LngLat, 200)).toBe(true);
+    // the same way from where the car is now (the usual case: the answer starts there)
+    expect(canStillFollow(turnsOff.slice(5), road, road[5] as LngLat, 200)).toBe(true);
+  });
+
+  it("fails when the turn-off is closer than the lead, or behind the car", () => {
+    expect(canStillFollow(turnsOff, road, road[5] as LngLat, 400)).toBe(false);
+    expect(canStillFollow(turnsOff, road, road[9] as LngLat, 100)).toBe(false);
+    // past the turn-off: the car is not on the other way at all
+    expect(canStillFollow(turnsOff, road, road[14] as LngLat, 100)).toBe(false);
+  });
+
+  it("is not fooled by a ramp that stays close to the road", () => {
+    // 200 m past the exit the ramp is 30 m to the side: near, but not the car's road
+    expect(canStillFollow(ramp, road, road[13] as LngLat, 100)).toBe(false);
+    // well before the exit it can still be taken
+    expect(canStillFollow(ramp, road, road[4] as LngLat, 200)).toBe(true);
+  });
+
+  it("holds for the same road to the end, and for a way that ends within the lead", () => {
+    expect(canStillFollow(road, road, road[100] as LngLat, 300)).toBe(true);
+    expect(canStillFollow(road.slice(0, 12), road, road[10] as LngLat, 300)).toBe(true);
   });
 });
 

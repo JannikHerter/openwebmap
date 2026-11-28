@@ -77,8 +77,13 @@ suspend fun LocationProvider.awaitRecentFix(timeoutMs: Long): Fix? =
 class LocationSource(private val context: Context, scope: CoroutineScope) : LocationProvider {
     private val manager = context.getSystemService(Context.LOCATION_SERVICE) as LocationManager
 
-    /** Bumped when access was granted, so waiting collectors start listening. */
-    private val granted = MutableStateFlow(0)
+    /**
+     * The access the listeners know of: when it changes, waiting collectors start listening
+     * (anew). Told the same access again, nothing restarts: a trip keeps its listener.
+     */
+    private val access = MutableStateFlow(accessNow())
+
+    private fun accessNow(): Int = if (hasPrecisePermission) 2 else if (hasPermission) 1 else 0
 
     override val hasPermission: Boolean
         get() = ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) ==
@@ -93,7 +98,7 @@ class LocationSource(private val context: Context, scope: CoroutineScope) : Loca
     override val isEnabled: Boolean get() = LocationManagerCompat.isLocationEnabled(manager)
 
     override fun onPermissionChanged() {
-        granted.value++
+        access.value = accessNow()
     }
 
     /**
@@ -101,7 +106,7 @@ class LocationSource(private val context: Context, scope: CoroutineScope) : Loca
      * nothing is asked of the device otherwise. Empty without location access.
      */
     @OptIn(ExperimentalCoroutinesApi::class)
-    override val fixes: SharedFlow<Fix> = granted
+    override val fixes: SharedFlow<Fix> = access
         .flatMapLatest { listen() }
         // the last fix is not kept once nobody listens: hours later it would be handed out as
         // the position

@@ -155,4 +155,40 @@ class TrafficAheadTest {
         assertNull(worthSwitching(3600.0, road, 3000.0, detour, 480.0))
         assertEquals(900.0, worthSwitching(3600.0, road, 2700.0, detour, 480.0)!!, 0.0)
     }
+
+    // leaves the road to the north at its 10th point (~700 m from the start)
+    private val turnsOff = road.take(11) + LngLat(6.91, 50.91) + LngLat(7.1, 50.91)
+
+    // a ramp: leaves at the 10th point and then runs 30 m beside the road
+    private val ramp = road.take(11) + List(20) { LngLat(6.911 + it * 0.001, 50.90027) }
+
+    @Test
+    fun `another way can be followed while its turn-off is further ahead than the lead`() {
+        // 350 m into the road, the turn-off 350 m ahead
+        assertTrue(canStillFollow(turnsOff, road, road[5], 200.0))
+        // the same way from where the car is now (the usual case: the answer starts there)
+        assertTrue(canStillFollow(turnsOff.drop(5), road, road[5], 200.0))
+    }
+
+    @Test
+    fun `another way is missed when its turn-off is closer than the lead, or behind the car`() {
+        assertFalse(canStillFollow(turnsOff, road, road[5], 400.0))
+        assertFalse(canStillFollow(turnsOff, road, road[9], 100.0))
+        // past the turn-off: the car is not on the other way at all
+        assertFalse(canStillFollow(turnsOff, road, road[14], 100.0))
+    }
+
+    @Test
+    fun `a ramp that stays close to the road is not a way the car is on`() {
+        // 200 m past the exit the ramp is 30 m to the side: near, but not the car's road
+        assertFalse(canStillFollow(ramp, road, road[13], 100.0))
+        // well before the exit it can still be taken
+        assertTrue(canStillFollow(ramp, road, road[4], 200.0))
+    }
+
+    @Test
+    fun `the same road to the end can be followed, and a way that ends within the lead`() {
+        assertTrue(canStillFollow(road, road, road[100], 300.0))
+        assertTrue(canStillFollow(road.take(12), road, road[10], 300.0))
+    }
 }

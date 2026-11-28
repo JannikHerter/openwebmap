@@ -58,6 +58,7 @@
     <string name="language">Taal</string>
     <string name="languageCode">nl</string>
     <string name="languageSystem">Wijzigen in de systeeminstellingen</string>
+    <string name="lastKnownTurn">Op de laatste positie, volgende: %1$s</string>
     <string name="layerSatellite">Satelliet</string>
     <string name="layerTraffic">Live verkeer</string>
     <string name="layers">Kaartlagen</string>

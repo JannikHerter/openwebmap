@@ -1,5 +1,5 @@
 import type { TrafficEvent } from "@openwebmap/shared";
-import { type LngLat, snapToLine } from "../lib/geo.ts";
+import { distanceM, type LngLat, snapToLine } from "../lib/geo.ts";
 import { eventOnRoute } from "../traffic/useRouteIncidents.ts";
 
 /**
@@ -92,6 +92,38 @@ export function overlapShare(candidate: LngLat[], other: LngLat[]): number {
 /** Below this a different route isn't worth the surprise of switching. */
 export function minSavingS(remainingS: number): number {
   return Math.max(180, remainingS * 0.1);
+}
+
+/** Two routes this close run on the same road (their shapes there come from the same edges). */
+const SAME_ROAD_M = 10;
+
+/**
+ * Whether a car at `at`, on the route being driven, can still follow a fresh route: it is on
+ * it, and for `leadM` more the fresh route stays on the driven one. Not enough: being near it.
+ * A ramp runs 30 m beside the motorway long after its exit, and a way whose turn-off is closer
+ * than its instruction would be spoken is one the driver has missed already.
+ */
+export function canStillFollow(
+  candidate: LngLat[],
+  current: LngLat[],
+  at: LngLat,
+  leadM: number,
+): boolean {
+  const here = snapToLine(candidate, at);
+  if (!here || here.distanceM > SAME_ROAD_M) return false;
+  const until = here.alongM + leadM;
+  let along = 0;
+  for (let i = 0; i < candidate.length; i++) {
+    const p = candidate[i] as LngLat;
+    if (i > 0) along += distanceM(candidate[i - 1] as LngLat, p);
+    if (along <= here.alongM) continue;
+    const onCurrent = snapToLine(current, p);
+    if (!onCurrent || onCurrent.distanceM > SAME_ROAD_M) return false;
+    // the first point beyond the lead is checked too: the stretch up to it is shared
+    if (along >= until) return true;
+  }
+  // the fresh route ends before that (the destination is near): nothing to miss
+  return true;
 }
 
 /**

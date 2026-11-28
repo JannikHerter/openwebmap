@@ -58,6 +58,7 @@ import org.openwebmap.app.core.nav.NavNotice
 import org.openwebmap.app.core.nav.NavState
 import org.openwebmap.app.core.nav.RouteStatus
 import org.openwebmap.app.core.nav.Side
+import org.openwebmap.app.core.nav.TurnShown
 import org.openwebmap.app.core.text.AppStrings
 import org.openwebmap.app.core.text.eventTitle
 import org.openwebmap.app.core.text.formatDistance
@@ -212,7 +213,19 @@ private fun Banner(state: NavState, voiceUnavailable: Boolean, strings: AppStrin
                         Text(listOfNotNull(state.destination?.name, side).joinToString(" · "), maxLines = 2, overflow = TextOverflow.Ellipsis)
                     }
                 }
-                next != null -> Row(verticalAlignment = Alignment.CenterVertically) {
+                // no position for a while: where the car is on the way to that turn is not
+                // known, so it is told as the turn of the last position, without a distance
+                next != null && state.turnShown == TurnShown.LAST_KNOWN -> Text(
+                    stringResource(
+                        R.string.lastKnownTurn,
+                        tidyInstruction(withOneLanguage(next.instruction, next.streetNames, strings.language), strings.language),
+                    ),
+                    Modifier.testTag("navLastTurn"),
+                    fontSize = 18.sp,
+                    maxLines = 3,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                next != null && state.turnShown == TurnShown.LIVE -> Row(verticalAlignment = Alignment.CenterVertically) {
                     OwmIcon(maneuverIcon(next.type), null, size = 52.dp)
                     Column(Modifier.padding(start = 16.dp)) {
                         Text(
@@ -232,7 +245,7 @@ private fun Banner(state: NavState, voiceUnavailable: Boolean, strings: AppStrin
                         next.sign?.let { SignLine(it) }
                     }
                 }
-                state.gps == null -> Text(stringResource(R.string.locating), fontSize = 18.sp)
+                state.gps == null && state.status == RouteStatus.READY -> Text(stringResource(R.string.locating), fontSize = 18.sp)
             }
             if (!state.arrived) {
                 if (state.route.timeRestricted) NoticeLine(R.drawable.ic_warning, stringResource(R.string.routeTimeRestricted))
@@ -246,7 +259,9 @@ private fun Banner(state: NavState, voiceUnavailable: Boolean, strings: AppStrin
                     NoticeLine(R.drawable.ic_traffic, "${eventTitle(ahead.event, strings)}$delay · ${formatDistance(ahead.aheadM, locale)}")
                 }
                 val after = progress?.after
-                if (after != null && next != null && !next.isArrival && progress.distanceToNextM < 600) {
+                if (after != null && next != null && !next.isArrival && progress.distanceToNextM < 600 &&
+                    state.turnShown == TurnShown.LIVE
+                ) {
                     Row(Modifier.padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                         Text(stringResource(R.string.thenLabel), Modifier.padding(end = 6.dp), style = MaterialTheme.typography.bodyMedium)
                         // for a screen reader the arrow is the instruction it stands for

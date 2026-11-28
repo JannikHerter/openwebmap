@@ -23,8 +23,11 @@ import org.openwebmap.app.core.nav.NavNotice
 import org.openwebmap.app.core.nav.NavState
 import org.openwebmap.app.core.nav.RouteStatus
 import org.openwebmap.app.core.nav.Side
+import org.openwebmap.app.core.nav.TurnShown
 import org.openwebmap.app.core.text.eventTitle
 import org.openwebmap.app.core.text.formatDistance
+import org.openwebmap.app.core.text.tidyInstruction
+import org.openwebmap.app.core.text.withOneLanguage
 import kotlin.math.roundToInt
 
 /** The phone's dark green banner: readable in daylight and at night. */
@@ -107,19 +110,26 @@ class NavigationScreen(private val env: CarEnv) : Screen(env.carContext) {
                 if (where.isNotEmpty()) info.setText(where.joinToString(" · "))
                 template.setNavigationInfo(info.build())
             }
-            state.status != RouteStatus.READY -> template.setNavigationInfo(
-                message(if (state.status == RouteStatus.REROUTING) R.string.rerouting else R.string.rerouteFailed),
-            )
+            // the position first: without one no new route is asked for either
             lost -> template.setNavigationInfo(
                 MessageInfo.Builder(carContext.getString(R.string.gpsUnavailable))
                     .setText(carContext.getString(if (state.gps == GpsProblem.DENIED) R.string.gpsDenied else R.string.locationOff))
                     .setImage(carContext.icon(R.drawable.ic_warning))
                     .build(),
             )
-            // no position for a while (a tunnel): the last step and its distance are where the
-            // car was. Said instead of shown, on every host; the step returns with the next fix.
-            state.gps == GpsProblem.WAITING -> template.setNavigationInfo(
-                MessageInfo.Builder(carContext.getString(R.string.gpsWaiting)).setImage(carContext.icon(R.drawable.ic_warning)).build(),
+            // No position for a while (a tunnel): the step and its distance are where the car
+            // was. Said, on every host, with the turn of the last position as text (a fork may
+            // follow the tunnel before the signal is back); the step returns with the next fix.
+            state.gps == GpsProblem.WAITING -> {
+                val info = MessageInfo.Builder(carContext.getString(R.string.gpsWaiting)).setImage(carContext.icon(R.drawable.ic_warning))
+                if (next != null && state.turnShown == TurnShown.LAST_KNOWN) {
+                    val turn = tidyInstruction(withOneLanguage(next.instruction, next.streetNames, strings.language), strings.language)
+                    info.setText(carContext.getString(R.string.lastKnownTurn, turn).forCar(140))
+                }
+                template.setNavigationInfo(info.build())
+            }
+            state.status != RouteStatus.READY -> template.setNavigationInfo(
+                message(if (state.status == RouteStatus.REROUTING) R.string.rerouting else R.string.rerouteFailed),
             )
             progress != null && next != null -> {
                 val info = RoutingInfo.Builder()
