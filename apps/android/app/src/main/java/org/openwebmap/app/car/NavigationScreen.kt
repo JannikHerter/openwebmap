@@ -131,7 +131,7 @@ class NavigationScreen(private val env: CarEnv) : Screen(env.carContext) {
             state.status != RouteStatus.READY -> template.setNavigationInfo(
                 message(if (state.status == RouteStatus.REROUTING) R.string.rerouting else R.string.rerouteFailed),
             )
-            progress != null && next != null -> {
+            state.turnShown == TurnShown.LIVE && progress != null && next != null -> {
                 val info = RoutingInfo.Builder()
                     .setCurrentStep(carStep(carContext, next, strings.language), carDistance(progress.distanceToNextM))
                 val after = progress.after

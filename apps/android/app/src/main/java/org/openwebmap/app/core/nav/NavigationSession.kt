@@ -21,6 +21,7 @@ import org.openwebmap.app.core.geo.LngLat
 import org.openwebmap.app.core.geo.Snap
 import org.openwebmap.app.core.geo.angleDiff
 import org.openwebmap.app.core.geo.bearingDeg
+import org.openwebmap.app.core.geo.snapToLine
 import org.openwebmap.app.core.geo.cumulative
 import org.openwebmap.app.core.geo.distanceM
 import org.openwebmap.app.core.geo.pointAlong
@@ -53,11 +54,23 @@ import kotlin.math.min
 const val OFF_ROUTE_M = 50.0
 private const val OFF_ROUTE_FIXES = 3
 
-/** Fixes in a row back on the route, driving along it, that call a pending reroute off. */
-private const val REJOIN_FIXES = 2
+/** Fixes in a row back on the route that call a pending reroute off. */
+private const val REJOIN_FIXES = 3
+
+/**
+ * Back on the route: this close to it (a parallel road 25 m away is not it; "off the route" is
+ * 50 m), with a position at least this good.
+ */
+private const val REJOIN_M = 20.0
 
 /** Driving along the route: within this of its direction (a road that only crosses it is not). */
-private const val ALONG_ROUTE_DEG = 60.0
+private const val ALONG_ROUTE_DEG = 45.0
+
+/** A direction of travel is one from this speed on (below it a phone's compass says little). */
+private const val HEADING_MIN_MPS = 3.0
+
+/** After "taking a faster route", the next turn waits its turn to be said instead of cutting in. */
+private const val NOTICE_SPEECH_MS = 8_000L
 private const val ARRIVAL_M = 25.0
 
 /** How far from the destination itself a fix may be to count as arrived. */
@@ -214,6 +227,15 @@ class NavigationSession(
     /** While a new route is asked for: fixes in a row that are back on the old one. */
     private var rejoinCount = 0
 
+    /** Where along the route the last of them was: back on it means driving on along it. */
+    private var rejoinAlong = 0.0
+
+    /** Where along the route the car left it. */
+    private var leftAlong = 0.0
+
+    /** A turn prompt is queued behind what is being said (see NOTICE_SPEECH_MS). */
+    private var queueTurns = false
+
     /** The trip's waypoints when a new route was asked for: back on the route, they hold again. */
     private var plannedWaypoints: List<Place>? = null
     private var lastAlong: Double? = null
@@ -346,10 +368,14 @@ class NavigationSession(
         val progress = progressAt(route, fix)
         allAhead = progress?.let { eventsAhead(onRoute, route.shape, it.snap.alongM) } ?: emptyList()
         val shown = shownAhead(allAhead, route.shape)
+        // Guidance belongs to the road the car is on: beside the route, and while a new one
+        // is asked for, the progress is only the nearest spot on a road it may not be on.
+        // Its turns are then not spoken, and its traffic and speed limit not shown.
+        val guided = progress != null && progress.onRoute && s.status == RouteStatus.READY
         s = s.copy(
             progress = progress,
-            ahead = shown.firstOrNull(),
-            speedLimit = progress?.let { p -> speedLimits?.let { speedLimitAt(it, p.snap.alongM) } },
+            ahead = shown.firstOrNull().takeIf { guided },
+            speedLimit = progress?.takeIf { guided }?.let { p -> speedLimits?.let { speedLimitAt(it, p.snap.alongM) } },
         )
         if (progress == null) {
             _state.value = s
@@ -371,9 +397,7 @@ class NavigationSession(
         }
         _state.value = s
 
-        // Only on the route: beside it the progress is the nearest spot on a road the car is
-        // not on, and its next turn is not one to say on this one.
-        if (progress.onRoute) {
+        if (guided) {
             announceManeuver(route, progress, fix)
             announceStops(route, s.waypoints, progress)
             announceTraffic(shown, progress)
@@ -386,17 +410,19 @@ class NavigationSession(
                     offRouteCount = 0
                     rejoinCount = 0
                     plannedWaypoints = s.waypoints
+                    leftAlong = progress.snap.alongM
                     say(strings.rerouting)
                     // stops already passed stay behind
-                    reroute(rerouteWaypoints(here(fix.lngLat), route.shape, s.waypoints, progress.snap.alongM))
+                    reroute(rerouteWaypoints(here(fix.lngLat), route.shape, s.waypoints, progress.snap.alongM), heading(fix))
                 }
             } else {
                 offRouteCount = 0
             }
-        } else if (progress.onRoute && accuracy < OFF_ROUTE_M && drivesAlong(fix, progress)) {
+        } else if (isBackOn(route, s.waypoints, fix, progress, accuracy)) {
             // A new route is being asked for (or the asking failed), and the driver found the
             // way back onto this one: it holds again, whatever the router answers and also
             // when it never does (no network).
+            rejoinAlong = progress.snap.alongM
             if (++rejoinCount >= REJOIN_FIXES) {
                 rerouteJob?.cancel()
                 keepRoute()
@@ -406,11 +432,21 @@ class NavigationSession(
         }
     }
 
-    /** Not across the route on another road: in its direction, where the fix knows its own. */
-    private fun drivesAlong(fix: Fix, progress: Progress): Boolean {
-        val heading = fix.bearingDeg ?: return true
-        if ((fix.speedMps ?: 0.0) < 3.0) return true // a compass at walking pace says little
-        return angleDiff(heading, progress.bearingDeg) <= ALONG_ROUTE_DEG
+    /** The car's direction of travel, where the fix knows one. */
+    private fun heading(fix: Fix): Double? = fix.bearingDeg?.takeIf { (fix.speedMps ?: 0.0) >= HEADING_MIN_MPS }
+
+    /**
+     * Whether a fix is evidence that the car is back on the route it left: on its line (not on
+     * a road beside it), driving in its direction (not across it) and onwards along it, and
+     * not past a stop that was still to come.
+     */
+    private fun isBackOn(route: Route, waypoints: List<Place>, fix: Fix, progress: Progress, accuracyM: Double): Boolean {
+        if (progress.snap.distanceM > REJOIN_M || accuracyM > REJOIN_M) return false
+        val heading = heading(fix)
+        if (heading != null && angleDiff(heading, progress.bearingDeg) > ALONG_ROUTE_DEG) return false
+        if (rejoinCount > 0 && progress.snap.alongM < rejoinAlong) return false
+        val planned = plannedWaypoints ?: waypoints
+        return passedStops(route.shape, planned, progress.snap.alongM) == passedStops(route.shape, planned, leftAlong)
     }
 
     /** Ends a reroute without a new route: the one of before goes on. */
@@ -452,18 +488,23 @@ class NavigationSession(
         val d = progress.distanceToNextM
         val speed = fix.speedMps ?: 13.0
         val key = "${route.id}:${progress.nextIndex}"
+        // right after "taking a faster route" the turn is said after it, not instead of it
+        val interrupt = !queueTurns
         if (d < max(60.0, speed * 7) && spoken.add("$key:pre")) {
             spoken.add("$key:alert")
             val text = withOneLanguage(next.verbalPre ?: next.instruction, next.streetNames, strings.language)
-            say(tidyInstruction(text, strings.language))
-        } else if (d < max(400.0, speed * 25) && d > 150 && spoken.add("$key:alert")) {
+            say(tidyInstruction(text, strings.language), interrupt)
+        } else if (d < earlyPromptM(speed) && d > 150 && spoken.add("$key:alert")) {
             // the early prompt says how far: the same words as at the turn could make drivers
             // turn into an earlier street
             next.verbalAlert?.let {
-                say(withDistance(withOneLanguage(it, next.streetNames, strings.language), d, strings))
+                say(withDistance(withOneLanguage(it, next.streetNames, strings.language), d, strings), interrupt)
             }
         }
     }
+
+    /** How far ahead a turn is first told. */
+    private fun earlyPromptM(speedMps: Double) = max(400.0, speedMps * 25)
 
     /** "Stop reached" for each intermediate stop on the way. */
     private fun announceStops(route: Route, waypoints: List<Place>, progress: Progress) {
@@ -491,18 +532,21 @@ class NavigationSession(
         )
     }
 
-    private fun reroute(waypoints: List<Place>) {
+    private fun reroute(waypoints: List<Place>, headingDeg: Double?) {
         val s = _state.value ?: return
         _state.value = s.copy(status = RouteStatus.REROUTING, waypoints = waypoints)
         rerouteJob?.cancel()
         rerouteJob = scope.launch {
             try {
-                val route = router.liveRoute(waypoints.map { it.lngLat }, s.route.mode, s.options, "live-${++routeCounter}")
+                val route = router.liveRoute(waypoints.map { it.lngLat }, s.route.mode, s.options, "live-${++routeCounter}", headingDeg)
                 retries = 0
                 // The driver found the way back onto the route while the answer was on its
-                // way (the last fix was on it; whether there is a position right now does not
-                // matter): the route from where they had left it is not wanted any more.
-                if (rejoinCount > 0) {
+                // way: the last fix was on it (whether there is a position right now does not
+                // matter) and not on the new route, which starts where they had left the old
+                // one. That one is not wanted any more.
+                val last = _state.value?.fix?.lngLat
+                val onNew = last != null && (snapToLine(route.shape, last)?.distanceM ?: Double.POSITIVE_INFINITY) <= OFF_ROUTE_M
+                if (rejoinCount > 0 && !onNew) {
                     keepRoute()
                     return@launch
                 }
@@ -533,7 +577,7 @@ class NavigationSession(
                 }
                 val at = now.fix?.lngLat ?: waypoints.first().lngLat
                 // replaces this job (which ends here: nothing suspends after this call)
-                reroute(listOf(here(at)) + now.waypoints.drop(1))
+                reroute(listOf(here(at)) + now.waypoints.drop(1), now.fix?.let(::heading))
             }
         }
     }
@@ -586,7 +630,11 @@ class NavigationSession(
             // about a jam that built up on it since
             val (candidate, remainingS) = try {
                 coroutineScope {
-                    val fresh = async { router.liveRoute(rest.map { it.lngLat }, route.mode, s.options, "live-${++routeCounter}") }
+                    // in the direction the route runs here: a way that starts by turning round
+                    // is not one for a moving car
+                    val fresh = async {
+                        router.liveRoute(rest.map { it.lngLat }, route.mode, s.options, "live-${++routeCounter}", p.bearingDeg)
+                    }
                     val left = async {
                         try {
                             router.liveTimeS(remainingShape, route.mode, s.options)
@@ -607,11 +655,12 @@ class NavigationSession(
             // the position was lost while asking: the answer starts where the car no longer is
             if (now.gps != null) continue
             // … or the car left the route, or is at or past where the other way branches off:
-            // it must be on the stretch both share, with the turn-off as far ahead as a turn
-            // is told (a ramp 30 m beside the motorway is not one the car can still take)
+            // it must be on the stretch both share, onwards from here, with the turn-off as
+            // far ahead as a turn is first told: time to hear of the change and to change
+            // lanes (a ramp 30 m beside the motorway is not one the car can still take)
             val at = now.progress?.takeIf { it.onRoute }?.snap?.point ?: continue
             val speed = now.fix?.speedMps ?: 13.0
-            if (!canStillFollow(candidate.shape, route.shape, at, max(60.0, speed * 7))) continue
+            if (!canStillFollow(candidate.shape, route.shape, at, earlyPromptM(speed))) continue
             // a way that is closed to cars at this hour is never one to switch to unasked
             if (candidate.timeRestricted) continue
             val saving: Double? = when {
@@ -639,9 +688,12 @@ class NavigationSession(
 
     private fun showNotice(notice: NavNotice) {
         _state.update { it?.copy(notice = notice) }
+        queueTurns = true
         noticeJob?.cancel()
         noticeJob = scope.launch {
-            delay(FASTER_NOTICE_MS)
+            delay(NOTICE_SPEECH_MS)
+            queueTurns = false
+            delay(FASTER_NOTICE_MS - NOTICE_SPEECH_MS)
             _state.update { it?.copy(notice = null) }
         }
     }

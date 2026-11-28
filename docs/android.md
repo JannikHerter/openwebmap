@@ -47,21 +47,30 @@ OwmApp.kt      AppContainer: everything that lives as long as the process
   words, without a distance (a fork may follow a tunnel before the signal is back); the
   car's instrument cluster gets no step. While a new route is asked for, no turn of the old
   one is shown or spoken.
-- **Leaving the route and coming back.** Three positions off the route ask for a new one.
-  Two positions back on it, driving along it (not across it on another road), call that
-  off: the old route holds again, also when the router never answers (no network). An answer
-  that arrives after the last position was back on the route is dropped.
+- **Leaving the route and coming back.** Three positions off the route ask for a new one,
+  in the direction the car drives (Valhalla's `heading`: no route that starts with a U-turn
+  or on the opposite carriageway). Until it is there, nothing of the old route is spoken,
+  and its traffic report and speed limit are not shown: a detour may cross the old route.
+  Three positions back on it call the reroute off, each within 20 m of its line, in its
+  direction (not across it, not on a road beside it), onwards along it and not past a stop
+  still to come: the old route holds again, also when the router never answers (no
+  network). An answer that arrives after the last position was back on the old route, and
+  not on the new one, is dropped.
 - **A faster way** found while driving is only taken while the car has a position, is on the
-  stretch both routes share, and the turn-off is at least as far ahead as a turn is told
-  (60 m, or 7 s of driving). Being near the other way is not enough: a ramp runs beside the
-  motorway long after its exit (`canStillFollow`, the same in the web app).
+  stretch both routes share, onwards from the car, and the turn-off is at least as far ahead
+  as a turn is first told (400 m, or 25 s of driving): time to hear of the change and to
+  change lanes. Being near the other way is not enough: a ramp runs beside the motorway long
+  after its exit (`canStillFollow`, the same in the web app). In a city, where the next
+  junction is closer than that, a faster way is therefore rarely taken; the next check
+  (every three minutes) asks again from the new position.
 - **Roads closed to cars at this hour** (a pedestrian zone with delivery hours): the router
   only finds such a route when it ignores the time. The previews warn; navigation never
   switches to one as a "faster way"; if a reroute has no other way, it takes it, says so and
   keeps the warning on the screen. The web app has the same rule for faster ways.
 - **Where the web app differs for now:** it does not call a reroute off when the driver is
   back on the route (its routes are loaded by the directions state, not by navigation), so
-  its banner keeps the old route's next turn while a new route is on its way. Without a
+  its banner keeps the old route's next turn while a new route is on its way; and it asks
+  for a new route without a direction of travel (its positions carry none). Without a
   position, and for what is spoken, it follows the rules above.
 - **Requests stay on the configured server**, the map's own too: MapLibre gets an HTTP
   client that follows no redirects and refuses other hosts (`data/OkHttpApi.kt`).

@@ -38,7 +38,6 @@ class MainActivity : ComponentActivity() {
     private val vm: AppViewModel by viewModels()
 
     private val locationPermission = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { granted ->
-        asking = false
         if (granted.values.any { it }) {
             vm.onPermissionChanged()
             when (afterPermission) {
@@ -52,7 +51,7 @@ class MainActivity : ComponentActivity() {
             }
         }
         askedBefore = true
-        checkLocalNetwork()
+        answered()
     }
     private var afterPermission = AfterPermission.LOCATE
 
@@ -66,9 +65,28 @@ class MainActivity : ComponentActivity() {
 
     /**
      * One of our permission dialogs is open. Android answers a second request made meanwhile
-     * with "refused" at once, so the others wait their turn.
+     * with "refused" at once, so the three kinds (location, local network, notifications) wait
+     * their turn in `waiting`.
      */
     private var asking = false
+
+    /** Each opens its dialog if it is still needed (true), or has nothing to ask any more. */
+    private val waiting = ArrayDeque<() -> Boolean>()
+
+    private fun ask(request: () -> Boolean) {
+        waiting.addLast(request)
+        askNext()
+    }
+
+    private fun askNext() {
+        while (!asking) asking = (waiting.removeFirstOrNull() ?: return)()
+    }
+
+    /** A dialog was answered: the next one may open. */
+    private fun answered() {
+        asking = false
+        askNext()
+    }
 
     /**
      * Android 17: a server in the home network is only reachable with the "devices in your
@@ -76,11 +94,9 @@ class MainActivity : ComponentActivity() {
      * screen while it is missing (the same name may be a home address only at home).
      */
     private val localNetworkPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-        asking = false
         hadLocalNetwork = granted
         if (granted) vm.onServerReachable() else vm.onLocalNetworkRefused()
-        // the question for the trip's notification waited for this one
-        if (vm.nav.value != null) askForNotificationsIfNeeded()
+        answered()
     }
 
     /** The server the question was last put for: once per server while this activity lives. */
@@ -102,34 +118,45 @@ class MainActivity : ComponentActivity() {
         }
         hadLocalNetwork = false
         val serverUrl = vm.prefs.value.serverUrl
-        if (asking || askedLocalNetworkFor == serverUrl) return
+        if (askedLocalNetworkFor == serverUrl) return
         lifecycleScope.launch {
             // a name may only turn out to be at home when it is looked up
             if (!withContext(Dispatchers.IO) { resolvesToLan(serverUrl) }) return@launch
-            if (asking || askedLocalNetworkFor == serverUrl || hasLocalNetwork()) return@launch
-            if (!lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) return@launch
-            asking = true
-            askedLocalNetworkFor = serverUrl
-            localNetworkPermission.launch(ACCESS_LOCAL_NETWORK)
+            ask {
+                val needed = askedLocalNetworkFor != serverUrl && !hasLocalNetwork() &&
+                    lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)
+                if (needed) {
+                    askedLocalNetworkFor = serverUrl
+                    localNetworkPermission.launch(ACCESS_LOCAL_NETWORK)
+                }
+                needed
+            }
         }
     }
 
     /** The navigation notification needs asking for on Android 13+; navigation works without. */
-    private val notificationPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) {
-        asking = false
-        checkLocalNetwork()
-    }
+    private val notificationPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { answered() }
 
     /** Once per trip. */
     private var askedForNotifications = false
 
-    private fun askForNotificationsIfNeeded() {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU || asking || askedForNotifications) return
-        if (!(application as OwmApp).container.askForNotifications) return
-        if (checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED) return
-        asking = true
-        askedForNotifications = true
-        notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
+    private fun askForNotifications() = ask {
+        val needed = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !askedForNotifications &&
+            vm.nav.value != null && (application as OwmApp).container.askForNotifications &&
+            checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        if (needed) {
+            askedForNotifications = true
+            notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
+        }
+        needed
+    }
+
+    private fun askForLocation() = ask {
+        afterPermission = if (vm.ui.value.to != null) AfterPermission.ROUTE else AfterPermission.LOCATE
+        locationPermission.launch(
+            arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION),
+        )
+        true
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -160,19 +187,13 @@ class MainActivity : ComponentActivity() {
             }
             // once per trip: the notification with the next turn (Android 13+ asks)
             androidx.compose.runtime.LaunchedEffect(nav != null) {
-                if (nav != null) askForNotificationsIfNeeded() else askedForNotifications = false
+                if (nav != null) askForNotifications() else askedForNotifications = false
             }
             OwmTheme(prefs.theme) {
                 OwmScreen(
                     vm = vm,
                     fold = fold,
-                    requestLocation = {
-                        afterPermission = if (vm.ui.value.to != null) AfterPermission.ROUTE else AfterPermission.LOCATE
-                        asking = true
-                        locationPermission.launch(
-                            arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION),
-                        )
-                    },
+                    requestLocation = ::askForLocation,
                 )
             }
         }

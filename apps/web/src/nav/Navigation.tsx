@@ -181,9 +181,10 @@ function useGeolocation(
   cb.current = onFix;
   const [problem, setProblem] = useState<GpsProblem>();
   const [attempt, setAttempt] = useState(0);
-  // biome-ignore lint/correctness/useExhaustiveDependencies: `attempt` starts watching again
   useEffect(() => {
-    setProblem(undefined);
+    // "Try again" has no position yet: the one from before the problem stays unused until
+    // the browser brings a new one
+    setProblem(enabled && attempt > 0 ? "waiting" : undefined);
     if (!enabled) return;
     if (!navigator.geolocation) {
       setProblem("unavailable");
@@ -441,9 +442,10 @@ export function Navigation() {
   // voice prompts
   useEffect(() => {
     if (!progress?.next || !route) return;
-    // Only on the route: beside it the progress is the nearest spot on a road the car is not
-    // on, and its next turn is not one to say on this one (the same for stops and traffic).
-    if (progress.snap.distanceM > OFF_ROUTE_M) return;
+    // Only on the route, and not while a new one is asked for (a detour may cross the old
+    // route): there the progress is the nearest spot on a road the car is not on, and its
+    // next turn is not one to say on this one (the same for stops and traffic).
+    if (progress.snap.distanceM > OFF_ROUTE_M || routeStatus !== "ready") return;
     const { next, nextIndex, distanceToNext } = progress;
     const speed = fix?.speedMps ?? 13;
     const key = `${route.id}:${nextIndex}`;
@@ -464,7 +466,7 @@ export function Navigation() {
       // into an earlier street
       speak(alert && withDistance(alert, distanceToNext), muted, voiceRef.current);
     }
-  }, [progress, route, fix, muted]);
+  }, [progress, route, fix, muted, routeStatus]);
 
   // off-route detection → reroute from the current position
   useEffect(() => {
@@ -496,6 +498,7 @@ export function Navigation() {
   // "Stop reached" for each intermediate stop on the way
   useEffect(() => {
     if (!route || !progress || progress.snap.distanceM > OFF_ROUTE_M) return;
+    if (routeStatus !== "ready") return;
     for (const i of passedStops(route.shape, waypoints, progress.snap.alongM)) {
       const key = `${route.id}:stop:${i}`;
       if (spoken.current.has(key)) continue;
@@ -504,7 +507,7 @@ export function Navigation() {
       if (progress.snap.alongM > STOP_REACHED_M)
         speak(t("stopReached", { name: waypoints[i]?.name ?? "" }), muted, voiceRef.current);
     }
-  }, [route, progress, waypoints, muted]);
+  }, [route, progress, waypoints, muted, routeStatus]);
 
   // the traffic reports ahead on the route: the nearest is shown, each announced once when it
   // comes close (also the one after a jam we are in)
@@ -518,7 +521,7 @@ export function Navigation() {
   const allAheadRef = useRef(allAhead);
   allAheadRef.current = allAhead;
   useEffect(() => {
-    if (!progress || progress.snap.distanceM > OFF_ROUTE_M) return;
+    if (!progress || progress.snap.distanceM > OFF_ROUTE_M || routeStatus !== "ready") return;
     const next = shown.find(
       (a) => !announced.current.has(a.event.id) && a.aheadM >= 100 && a.aheadM <= ANNOUNCE_M,
     );
@@ -532,7 +535,7 @@ export function Navigation() {
       muted,
       voiceRef.current,
     );
-  }, [shown, progress, muted]);
+  }, [shown, progress, muted, routeStatus]);
 
   // Now and then: would the router, with the traffic of now, take another way that is clearly
   // faster? Then switch to it (no tap needed while driving) and say so.
@@ -592,11 +595,12 @@ export function Navigation() {
             // the position was lost while asking: the answer starts where the car no longer is
             if (gpsProblemRef.current) return;
             // … or the car left the route, or is at or past where the other way branches off:
-            // it must be on the stretch both share, with the turn-off as far ahead as a turn
-            // is told (a ramp 30 m beside the motorway is not one the car can still take)
+            // it must be on the stretch both share, onwards from here, with the turn-off as
+            // far ahead as a turn is first told: time to hear of the change and to change
+            // lanes (a ramp 30 m beside the motorway is not one the car can still take)
             if (now.snap.distanceM > OFF_ROUTE_M) return;
             const speed = fixRef.current?.speedMps ?? 13;
-            const lead = Math.max(60, speed * 7);
+            const lead = Math.max(400, speed * 25);
             if (!canStillFollow(candidate.shape, route.shape, now.snap.point, lead)) return;
             let saving: number | undefined;
             if (

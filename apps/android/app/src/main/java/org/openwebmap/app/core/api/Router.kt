@@ -308,6 +308,7 @@ class Router(
         live: Boolean,
         alternates: Int,
         timed: Boolean = true,
+        headingDeg: Double? = null,
     ): VResponse {
         val body = buildJsonObject {
             putJsonArray("locations") {
@@ -316,6 +317,12 @@ class Router(
                         buildJsonObject {
                             put("lon", p.lon)
                             put("lat", p.lat)
+                            // a moving car: the road in its direction is preferred, so the
+                            // route does not begin with a U-turn or on the opposite carriageway
+                            if (i == 0 && headingDeg != null) {
+                                put("heading", Math.round(headingDeg).toInt())
+                                put("heading_tolerance", 60)
+                            }
                             // stops are stops: a leg ends there, and turning round is allowed
                             put("type", if (i == 0 || i == waypoints.size - 1) "break" else "break_through")
                         },
@@ -344,7 +351,7 @@ class Router(
         // path now. The route outside those hours beats "no route found".
         if (data.error_code == 442 && mode == TravelMode.CAR && timed) {
             val untimed = try {
-                request(waypoints, mode, options, live, alternates, timed = false)
+                request(waypoints, mode, options, live, alternates, timed = false, headingDeg = headingDeg)
             } catch (_: RoutingException) {
                 null
             }
@@ -417,8 +424,15 @@ class Router(
      * One route with live traffic and nothing else: for rerouting, and for navigation asking
      * now and then whether today's traffic makes another way faster.
      */
-    suspend fun liveRoute(waypoints: List<LngLat>, mode: TravelMode, options: RouteOptions, id: String): Route {
-        val data = request(waypoints, mode, options, live = true, alternates = 0)
+    suspend fun liveRoute(
+        waypoints: List<LngLat>,
+        mode: TravelMode,
+        options: RouteOptions,
+        id: String,
+        /** The car's direction of travel at the first waypoint, if it is moving. */
+        headingDeg: Double? = null,
+    ): Route {
+        val data = request(waypoints, mode, options, live = true, alternates = 0, headingDeg = headingDeg)
         return toRoute(data.trip ?: throw RoutingException("no route", noRoute = true), id, mode, arriveAtStop)
             .copy(timeRestricted = data.ignoredTime)
     }

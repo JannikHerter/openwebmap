@@ -99,9 +99,10 @@ const SAME_ROAD_M = 10;
 
 /**
  * Whether a car at `at`, on the route being driven, can still follow a fresh route: it is on
- * it, and for `leadM` more the fresh route stays on the driven one. Not enough: being near it.
- * A ramp runs 30 m beside the motorway long after its exit, and a way whose turn-off is closer
- * than its instruction would be spoken is one the driver has missed already.
+ * it, and for `leadM` more the fresh route runs along the driven one, onwards from the car.
+ * Not enough: being near it. A ramp runs 30 m beside the motorway long after its exit, a way
+ * that starts by going back the way the car came lies on the driven route too, and a way
+ * whose turn-off is closer than its instruction is told is one the driver has missed already.
  */
 export function canStillFollow(
   candidate: LngLat[],
@@ -111,6 +112,9 @@ export function canStillFollow(
 ): boolean {
   const here = snapToLine(candidate, at);
   if (!here || here.distanceM > SAME_ROAD_M) return false;
+  // how far along the driven route the shared stretch has got: it may only go on
+  let reached = snapToLine(current, at)?.alongM;
+  if (reached === undefined) return false;
   const until = here.alongM + leadM;
   let along = 0;
   for (let i = 0; i < candidate.length; i++) {
@@ -119,6 +123,8 @@ export function canStillFollow(
     if (along <= here.alongM) continue;
     const onCurrent = snapToLine(current, p);
     if (!onCurrent || onCurrent.distanceM > SAME_ROAD_M) return false;
+    if (onCurrent.alongM < reached - SAME_ROAD_M) return false;
+    reached = Math.max(reached, onCurrent.alongM);
     // the first point beyond the lead is checked too: the stretch up to it is shared
     if (along >= until) return true;
   }

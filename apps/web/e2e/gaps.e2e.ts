@@ -133,8 +133,9 @@ test("navigation warns of a traffic report ahead and takes a clearly faster rout
       if (a && b && checks === 1) {
         const leg = json.trip.legs[0];
         if (leg) {
-          // along the route for its first 3 km, then off it: a way that leaves the route
-          // closer than a turn is told is not one the car is sent along
+          // along the route for its first 10 km, then off it: a way that leaves the route
+          // closer than a turn is first told (25 s of driving, and the simulation drives
+          // fast) is not one the car is sent along
           const real = decodePolyline6(leg.shape);
           const shared: Array<[number, number]> = [];
           let alongM = 0;
@@ -142,7 +143,7 @@ test("navigation warns of a traffic report ahead and takes a clearly faster rout
             const q = real[i - 1];
             if (q) alongM += Math.hypot((p[0] - q[0]) * 70_000, (p[1] - q[1]) * 111_000);
             shared.push(p);
-            if (alongM > 3000) break;
+            if (alongM > 10_000) break;
           }
           fasterPoints = shared.length + 2;
           leg.shape = encodePolyline6([

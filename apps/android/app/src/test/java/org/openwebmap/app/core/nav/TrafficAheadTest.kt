@@ -187,6 +187,13 @@ class TrafficAheadTest {
     }
 
     @Test
+    fun `a way that starts back the way the car came is not one it can follow`() {
+        // from the car at point 10 west along the same road for 350 m, then off it
+        val back = road.subList(5, 11).reversed() + LngLat(6.905, 50.91) + LngLat(7.1, 50.91)
+        assertFalse(canStillFollow(back, road, road[10], 200.0))
+    }
+
+    @Test
     fun `the same road to the end can be followed, and a way that ends within the lead`() {
         assertTrue(canStillFollow(road, road, road[100], 300.0))
         assertTrue(canStillFollow(road.take(12), road, road[10], 300.0))

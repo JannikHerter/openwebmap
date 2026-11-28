@@ -171,6 +171,12 @@ describe("canStillFollow", () => {
     expect(canStillFollow(ramp, road, road[4] as LngLat, 200)).toBe(true);
   });
 
+  it("is not fooled by a way that starts back the way the car came", () => {
+    // from the car at point 10 west along the same road for 350 m, then off it
+    const back: LngLat[] = [...road.slice(5, 11).reverse(), [6.905, 50.91], [7.1, 50.91]];
+    expect(canStillFollow(back, road, road[10] as LngLat, 200)).toBe(false);
+  });
+
   it("holds for the same road to the end, and for a way that ends within the lead", () => {
     expect(canStillFollow(road, road, road[100] as LngLat, 300)).toBe(true);
     expect(canStillFollow(road.slice(0, 12), road, road[10] as LngLat, 300)).toBe(true);

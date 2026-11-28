@@ -59,6 +59,7 @@ import org.openwebmap.app.testing.text
 import org.openwebmap.app.testing.withTripTime
 import kotlin.math.PI
 import kotlin.math.cos
+import kotlin.math.sin
 
 /**
  * Navigation on virtual time along a recorded car route through Köln (Ehrenfeld → Koelnmesse,
@@ -730,7 +731,7 @@ class NavigationSessionTest {
      * Another way to the destination: along the route from `fromM` for `sharedM`, then off it
      * (over a point 700 m to the north of the straight line).
      */
-    private fun otherWayShape(fromM: Double = 30.0, sharedM: Double = 300.0): List<LngLat> {
+    private fun otherWayShape(fromM: Double = 30.0, sharedM: Double = 600.0): List<LngLat> {
         val shared = generateSequence(fromM) { it + 25.0 }.takeWhile { it <= fromM + sharedM }.map { onRoute(it) }.toList()
         val leaves = shared.last()
         val to = goal.lngLat
@@ -738,7 +739,7 @@ class NavigationSessionTest {
     }
 
     /** The router's answer with that way, in Valhalla's format. */
-    private fun otherWay(fromM: Double = 30.0, timeS: Double = 600.0, sharedM: Double = 300.0): String {
+    private fun otherWay(fromM: Double = 30.0, timeS: Double = 600.0, sharedM: Double = 600.0): String {
         val points = otherWayShape(fromM, sharedM)
         val last = points.size - 1
         // a polyline may contain backslashes, which JSON wants escaped
@@ -760,6 +761,7 @@ class NavigationSessionTest {
         routerOffers(otherWay(timeS = 600.0), restS = 1_100.0)
         session.start(route, trip, RouteOptions(avoidFerries = true))
         session.onFix(fix(onRoute(30.0)))
+        val state0 = state
         driveOn(179_999)
         assertSame(route, state.route)
         assertEquals(emptyList<Long>(), routeRequestsAt)
@@ -781,6 +783,11 @@ class NavigationSessionTest {
         // both questions with the traffic of now: a route from here, and the time of the rest
         val asked = http.to("/api/route/route").single()
         assertSamePlace(onRoute(30.0), locations(asked)[0])
+        // … in the direction the route runs there: no way that starts by turning round
+        assertEquals(
+            Math.round(state0.progress!!.bearingDeg).toInt().toString(),
+            asked.json.getValue("locations").jsonArray[0].jsonObject["heading"].text,
+        )
         assertEquals("0.0", asked.json.at("costing_options", "auto", "use_ferry").text)
         val rest = http.to("/api/route/trace_route").single().json
         assertEquals("none", rest["directions_type"].text)
@@ -852,7 +859,7 @@ class NavigationSessionTest {
         routerOffers(otherWay(timeS = 600.0), restS = 1_100.0)
         session.start(route, trip, RouteOptions())
         // the car is 2 km into the route; the other way (asked for at 30 m, answered late)
-        // left it after 330 m
+        // left it after 630 m
         session.onFix(fix(onRoute(2_000.0)))
         driveOn(180_000)
         assertEquals(1, routeRequestsAt.size)
@@ -861,9 +868,9 @@ class NavigationSessionTest {
     }
 
     @Test
-    fun `a faster way whose turn-off is closer than a turn is told is not taken`() = navTest {
-        // at 10 m/s a turn is told 70 m ahead: this way leaves the route after 50 m
-        routerOffers(otherWay(timeS = 600.0, sharedM = 50.0), restS = 1_100.0)
+    fun `a faster way whose turn-off is closer than a turn is first told is not taken`() = navTest {
+        // at 10 m/s a turn is first told 400 m ahead: this way leaves the route after 300 m
+        routerOffers(otherWay(timeS = 600.0, sharedM = 300.0), restS = 1_100.0)
         session.start(route, trip, RouteOptions())
         session.onFix(fix(onRoute(30.0)))
         driveOn(180_000)
@@ -888,7 +895,7 @@ class NavigationSessionTest {
     }
 
     @Test
-    fun `back on the route for two positions, a new route still on its way is called off`() = navTest {
+    fun `back on the route for three positions, a new route still on its way is called off`() = navTest {
         // a slow connection: the answer would take a minute
         http.on("/api/route/route") {
             delay(60_000)
@@ -898,10 +905,11 @@ class NavigationSessionTest {
         repeat(3) { session.onFix(fix(beside(200.0 + it * 30))) }
         settle()
         assertEquals(RouteStatus.REROUTING, state.status)
-        // one position on the route may be a road that crosses it
+        // one or two positions on the route may be a road that crosses it
         session.onFix(fix(onRoute(320.0)))
-        assertEquals(RouteStatus.REROUTING, state.status)
         session.onFix(fix(onRoute(340.0)))
+        assertEquals(RouteStatus.REROUTING, state.status)
+        session.onFix(fix(onRoute(360.0)))
         assertEquals(RouteStatus.READY, state.status)
         assertEquals(trip, state.waypoints)
         // the answer, a minute later, goes nowhere
@@ -920,6 +928,7 @@ class NavigationSessionTest {
         assertEquals(RouteStatus.FAILED, state.status)
         session.onFix(fix(onRoute(320.0)))
         session.onFix(fix(onRoute(340.0)))
+        session.onFix(fix(onRoute(360.0)))
         // without a network the driver has the route they are on, with its turns
         assertEquals(RouteStatus.READY, state.status)
         assertEquals(trip, state.waypoints)
@@ -937,11 +946,24 @@ class NavigationSessionTest {
         }
         session.start(route, trip, RouteOptions())
         repeat(3) { session.onFix(fix(beside(200.0 + it * 30))) }
-        // two positions on the route's line, driving across it
-        session.onFix(fix(onRoute(320.0)))
+        settle()
+        // positions on the route's line, driving across it
+        session.onFix(fix(beside(320.0)))
         val across = (state.progress!!.bearingDeg + 90) % 360
-        session.onFix(fix(onRoute(320.0)).copy(bearingDeg = across))
-        session.onFix(fix(onRoute(320.0)).copy(bearingDeg = across))
+        repeat(4) { session.onFix(fix(onRoute(320.0)).copy(bearingDeg = across)) }
+        assertEquals(RouteStatus.REROUTING, state.status)
+        // … and a road beside it, 30 m away, in its direction
+        val along = state.progress!!.bearingDeg
+        val p = onRoute(400.0)
+        val q = onRoute(430.0)
+        val side = (along + 90) * PI / 180
+        fun aside(at: LngLat) = LngLat(at.lon + 30 * sin(side) / (111_320 * cos(at.lat * PI / 180)), at.lat + 30 * cos(side) / 110_540.0)
+        repeat(2) { session.onFix(fix(aside(p)).copy(bearingDeg = along)) }
+        repeat(2) { session.onFix(fix(aside(q)).copy(bearingDeg = along)) }
+        assertEquals(RouteStatus.REROUTING, state.status)
+        // … and back along the route the wrong way
+        repeat(2) { session.onFix(fix(onRoute(440.0))) }
+        repeat(2) { session.onFix(fix(onRoute(400.0))) }
         assertEquals(RouteStatus.REROUTING, state.status)
     }
 
@@ -983,13 +1005,42 @@ class NavigationSessionTest {
     fun `beside the route its turns are not spoken, back on it they are`() = navTest {
         http.on("/api/route/route") { throw ApiException("no connection") }
         session.start(route, trip, RouteOptions())
-        // 30 m before a turn of the route, but on a road 150 m beside it
+        // 50 m before a turn of the route, but on a road 150 m beside it
         val turnM = cum[route.maneuvers[1].beginShapeIndex]
-        repeat(3) { session.onFix(fix(beside(turnM - 30))) }
+        repeat(3) { session.onFix(fix(beside(turnM - 50))) }
         assertEquals(listOf("Recalculating…"), voice.texts)
-        // on the route there, the turn is said
+        // on the route's line there, while a new route is asked for: this may be a road that
+        // crosses the old route, so its turn is still not said
+        session.onFix(fix(onRoute(turnM - 45)))
+        session.onFix(fix(onRoute(turnM - 40)))
+        assertEquals(listOf("Recalculating…"), voice.texts)
+        // three positions along it: back on the route, and its turn is said
+        session.onFix(fix(onRoute(turnM - 35)))
+        assertEquals(RouteStatus.READY, state.status)
         session.onFix(fix(onRoute(turnM - 30)))
         assertEquals(2, voice.texts.size)
+    }
+
+    @Test
+    fun `a new route is asked for in the direction the car drives`() = navTest {
+        http.on("/api/route/route") { ok(fixture("route/koeln-car-reroute.json")) }
+        session.start(route, trip, RouteOptions())
+        repeat(3) { session.onFix(fix(beside(200.0 + it * 30)).copy(bearingDeg = 87.4)) }
+        settle()
+        val from = http.to("/api/route/route").single().json.getValue("locations").jsonArray[0].jsonObject
+        assertEquals("87", from["heading"].text)
+        assertEquals("60", from["heading_tolerance"].text)
+        // the destination has no direction
+        assertNull(http.to("/api/route/route").single().json.getValue("locations").jsonArray[1].jsonObject["heading"])
+    }
+
+    @Test
+    fun `a new route for a car that stands, or without a known direction, is asked for without one`() = navTest {
+        http.on("/api/route/route") { ok(fixture("route/koeln-car-reroute.json")) }
+        session.start(route, trip, RouteOptions())
+        repeat(3) { session.onFix(fix(beside(200.0 + it * 30)).copy(speedMps = 1.0, bearingDeg = 87.4)) }
+        settle()
+        assertNull(http.to("/api/route/route").single().json.getValue("locations").jsonArray[0].jsonObject["heading"])
     }
 
     @Test

@@ -15,7 +15,7 @@ import org.openwebmap.app.core.model.Maneuver
 import org.openwebmap.app.core.model.ManeuverSign
 import org.openwebmap.app.core.nav.NavState
 import org.openwebmap.app.core.nav.Progress
-import org.openwebmap.app.core.nav.RouteStatus
+import org.openwebmap.app.core.nav.TurnShown
 import org.openwebmap.app.core.text.oneLanguage
 import org.openwebmap.app.core.text.tidyInstruction
 import org.openwebmap.app.core.text.withOneLanguage
@@ -134,8 +134,9 @@ fun carTrip(carContext: CarContext, state: NavState, language: String): Trip {
     val trip = Trip.Builder()
     val progress = state.progress
     // without a position the last step and its distance are where the car was, not where it
-    // is: the cluster shows the trip as loading instead (as while a new route is looked up)
-    val settled = progress != null && state.status == RouteStatus.READY && state.gps == null
+    // is: the cluster shows the trip as loading instead (as while a new route is looked up).
+    // The same rule as on the screens.
+    val settled = progress != null && state.turnShown == TurnShown.LIVE
     val destination = state.destination
     if (destination != null) {
         val place = Destination.Builder().setName(destination.name.forCar().ifEmpty { "?" })
