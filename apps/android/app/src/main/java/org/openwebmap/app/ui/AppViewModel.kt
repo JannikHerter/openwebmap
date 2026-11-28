@@ -549,9 +549,14 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /** A named place of the basemap was tapped: its entry in the search index, if it has one. */
-    fun onPoiTapped(name: String, at: LngLat) {
+    fun onPoiTapped(name: String, at: LngLat, kind: String? = null) {
         if (nav.value != null) return
-        val shown = Place(id = "poi:%.6f,%.6f".format(Locale.ROOT, at.lon, at.lat), name = name, lngLat = at)
+        // what the basemap says it is, as the web app labels it: a station the search index
+        // doesn't have still gets a station's card
+        val shown = Place(
+            id = "poi:%.6f,%.6f".format(Locale.ROOT, at.lon, at.lat), name = name, lngLat = at,
+            category = kind?.let { "amenity=$it" },
+        )
         showPlace(shown, moveMap = false)
         placeJob?.cancel()
         placeJob = viewModelScope.launch {
@@ -724,6 +729,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     fun cancelDownload() = c.offline.cancel()
     fun deleteRegion(id: String) = c.offline.delete(id)
+
+    /** Throws away what was begun of a download; a region that is on the phone stays. */
+    fun discardDownload(id: String) = c.offline.discard(id)
 
     // ---- stops on the way -----------------------------------------------------------------
 

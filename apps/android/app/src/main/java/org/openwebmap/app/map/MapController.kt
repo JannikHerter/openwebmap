@@ -115,7 +115,8 @@ enum class MapStyleKind(val asset: String) { LIGHT("light"), DARK("dark"), SATEL
 sealed interface MapTap {
     data class Event(val id: String) : MapTap
     data class AlternativeRoute(val index: Int) : MapTap
-    data class Poi(val name: String, val at: LngLat) : MapTap
+    /** `kind`: what the basemap says it is ("train_station", "cafe"), if it does. */
+    data class Poi(val name: String, val at: LngLat, val kind: String? = null) : MapTap
     data class Marker(val placeId: String) : MapTap
     data object Nothing : MapTap
 }
@@ -131,6 +132,9 @@ data class MePuck(val at: LngLat, val accuracyM: Double?, val bearing: Double?)
 class MapController(private val context: Context, val map: MapLibreMap) {
     private var style: Style? = null
     private var styleKey: String? = null
+
+    /** The language the map's labels are in: a tapped place is called what the map calls it. */
+    private var labelLanguage: String? = null
 
     private var flow: List<FlowSegment> = emptyList()
     private var events: List<TrafficEvent> = emptyList()
@@ -167,6 +171,7 @@ class MapController(private val context: Context, val map: MapLibreMap) {
         val key = "$kind|$serverUrl|$language|$offlineMap"
         if (key == styleKey) return
         styleKey = key
+        labelLanguage = language
         style = null
         // MapLibre asks for nothing while Android reports no network. A server on this device
         // (or forwarded to it with `adb reverse`) is reachable all the same: the phone's
@@ -695,15 +700,19 @@ class MapController(private val context: Context, val map: MapLibreMap) {
             ?.getNumberProperty("index")?.let { return MapTap.AlternativeRoute(it.toInt()) }
         for (f in map.queryRenderedFeatures(box, "pois")) {
             val at = f.geometry() as? Point ?: continue
-            // the label as the map shows it: the UI language first
-            val name = listOf("name:${styleKey?.substringAfterLast('|')}", "name")
-                .firstNotNullOfOrNull { key -> f.properties()?.get(key)?.takeIf { it.isJsonPrimitive }?.asString }
-                ?.takeIf { it.isNotBlank() } ?: continue
-            return MapTap.Poi(name, LngLat(at.longitude(), at.latitude()))
+            val name = poiLabel(f.properties(), labelLanguage) ?: continue
+            return MapTap.Poi(name, LngLat(at.longitude(), at.latitude()), poiText(f.properties(), "kind"))
         }
         return MapTap.Nothing
     }
 }
+
+private fun poiText(properties: JsonObject?, key: String): String? =
+    properties?.get(key)?.takeIf { it.isJsonPrimitive }?.asString?.takeIf { it.isNotBlank() }
+
+/** The label of a place of the basemap as the map shows it: in the map's language first. */
+internal fun poiLabel(properties: JsonObject?, language: String?): String? =
+    language?.let { poiText(properties, "name:$it") } ?: poiText(properties, "name")
 
 private val FlowLevel.wire: String
     get() = when (this) {

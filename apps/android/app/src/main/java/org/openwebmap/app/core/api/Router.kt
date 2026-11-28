@@ -474,7 +474,9 @@ class Router(
                 }
             }
         }.awaitAll()
-        val baselineTime = baseline.await()?.trip?.summary?.time
+        // "slower than usual" compares two answers of one router: not the server's time with
+        // the phone's (another graph, no traffic), whichever of the two fell back to it
+        val baselineTime = baseline.await()?.takeIf { !it.local && !live.local }?.trip?.summary?.time
         trips.mapIndexed { i, trip ->
             val route = toRoute(trip, "r$i", mode, arriveAtStop)
             route.copy(

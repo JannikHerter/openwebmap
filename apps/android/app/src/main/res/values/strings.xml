@@ -121,6 +121,8 @@
     <string name="offlineAvailable">Available regions</string>
     <string name="offlineBadge">Offline</string>
     <string name="offlineBegun">%1$s of %2$s downloaded</string>
+    <string name="offlineBegunOnly">%1$s downloaded</string>
+    <string name="offlineBegunTitle">Begun downloads</string>
     <string name="offlineCancel">Stop</string>
     <string name="offlineContinue">Continue</string>
     <string name="offlineDelete">Delete %1$s</string>

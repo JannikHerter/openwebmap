@@ -281,7 +281,10 @@ the app's folder on the shared storage (Android removes them with the app):
 
 The server builds them with `scripts/data/build-offline.sh` (regions in
 `scripts/data/offline-regions.tsv`) into `data/tiles/offline`, which the gateway serves as
-`/tiles/offline/` with the map. Run it again after the map or the routing graph was rebuilt:
+`/tiles/offline/` with the map. It takes the routing tiles from the loose tile directory of a
+build host or, where there is none, out of the archive Valhalla serves from
+(`valhalla_tiles.tar`): it runs on the serving box too. Run it again after the map or the
+routing graph was rebuilt:
 the app offers "Update" for a region whose build changed. `update-region.sh` does not run
 it ([hosting.md](hosting.md#updating-data)). The gateway serves `regions.json` uncached
 (`no-cache`), the files with the tiles' one-day lifetime (a build's files never change). A
@@ -297,8 +300,11 @@ again before every download). An update is downloaded beside the region in use, 
 replaced when both new files are complete and the list of regions on the phone
 (`installed.json`, written beside the old one and renamed) names them: an update that fails
 leaves the old region working, and needs room for both for that time. A start of the app
-clears away region files the list does not name; what was begun of a download stays, is
-shown on its row ("x of y downloaded") and can be continued or thrown away there. A file
+clears away region files the list does not name; what was begun of a download (of a new
+region or of an update) stays and has a row of its own under "Begun downloads", to continue
+or to throw away, also without a connection. Reading the server's list removes what was
+begun of builds it no longer has; an answer that is no list (a Wi-Fi's login page) removes
+nothing. A file
 that turns out to be of another size than `regions.json` says is not written beyond that
 size and not kept. Stopping a download and its last step (the files become the region)
 exclude each other: whichever comes first happens.
@@ -312,9 +318,12 @@ around it) and the server gives no answer: no connection, none within 5 s (a dea
 where the phone still counts as connected), a gateway whose router is down (5xx), or
 something that is no router's answer (a Wi-Fi's login page, JSON without a route or a
 router's error code). After that the phone is asked
-first for a minute (`RoutingHttp`). A route the phone computed says so on the directions
-panel ("without live traffic and closures", `Route.onPhone`), and navigation never takes
-such a route as "faster": its time has no jams in it, the current route's has. Navigation reroutes the same way, so a trip that began
+first for a minute (`RoutingHttp`). What the phone has no way for during that minute is
+still asked of the server. A route the phone computed says so on the directions panel
+("without live traffic and closures", `Route.onPhone`), is not compared with the server's
+usual time ("slower than usual" needs two answers of the server), and navigation never
+takes such a route as "faster": its time has no jams in it, the current route's has. While
+the app is offline, navigation does not look for a faster way at all. Navigation reroutes the same way, so a trip that began
 online goes on in a dead zone. A badge on the map says "Offline", or that no region covers
 the view.
 

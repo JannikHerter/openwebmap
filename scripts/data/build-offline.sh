@@ -23,13 +23,16 @@ cd "$(dirname "$0")/../.."
 
 OUT=data/tiles/offline
 BASEMAP=data/tiles/basemap.pmtiles
-TILES=data/valhalla/valhalla_tiles
+# Valhalla's routing tiles: the loose files of a build host, or the archive Valhalla serves
+# from (a serving host that got its graph from remote-build.sh has only that)
+TILES="${VALHALLA_TILES:-data/valhalla/valhalla_tiles}"
+TILES_TAR="${VALHALLA_TILES_TAR:-data/valhalla/valhalla_tiles.tar}"
 # the map's detail offline: one zoom below the server's (MapLibre enlarges it), which
 # roughly halves the download
 MAP_MAXZOOM="${MAP_MAXZOOM:-14}"
 
 [[ -s $BASEMAP ]] || { echo "no $BASEMAP: build the map first (scripts/data/download.sh)" >&2; exit 1; }
-[[ -d $TILES/2 ]] || { echo "no $TILES: build the routing graph first (scripts/data/build-routing.sh)" >&2; exit 1; }
+[[ -d $TILES/2 || -s $TILES_TAR ]] || { echo "no $TILES and no $TILES_TAR: build the routing graph first (scripts/data/build-routing.sh)" >&2; exit 1; }
 mkdir -p "$OUT"
 
 regions=$(grep -v '^#' scripts/data/offline-regions.tsv | grep -v '^$')
@@ -42,25 +45,40 @@ while IFS=$'\t' read -r id name bbox; do
   build=$(date -u +%Y%m%dT%H%M%SZ)
   echo "==> $id ($name, $bbox), build $build"
   # the routing tiles first: the pair counts as a build once its map is there
-  python3 - "$TILES" "$OUT/$id.$build.routing.tar" "$bbox" <<'PY'
+  python3 - "$TILES" "$TILES_TAR" "$OUT/$id.$build.routing.tar" "$bbox" <<'PY'
 import os, sys, tarfile
-tiles, out, bbox = sys.argv[1], sys.argv[2], [float(v) for v in sys.argv[3].split(",")]
+tiles, archive, out, bbox = sys.argv[1], sys.argv[2], sys.argv[3], [float(v) for v in sys.argv[4].split(",")]
 west, south, east, north = bbox
 # Valhalla's tile grid: 4° tiles on level 0 (motorways), 1° on level 1, 0.25° on level 2;
 # a tile's id counts columns west to east, rows south to north
 SIZE = {0: 4.0, 1: 1.0, 2: 0.25}
+wanted = []
+for level, size in SIZE.items():
+    cols = round(360 / size)
+    for row in range(int((south + 90) // size), int((north + 90) // size) + 1):
+        for col in range(int((west + 180) // size), int((east + 180) // size) + 1):
+            tile = f"{row * cols + col:0{9 if level == 2 else 6}d}"
+            wanted.append(f"{level}/" + "/".join(tile[i : i + 3] for i in range(0, len(tile), 3)) + ".gph")
 count = 0
 with tarfile.open(out + ".part", "w") as tar:
-    for level, size in SIZE.items():
-        cols = round(360 / size)
-        for row in range(int((south + 90) // size), int((north + 90) // size) + 1):
-            for col in range(int((west + 180) // size), int((east + 180) // size) + 1):
-                tile = f"{row * cols + col:0{9 if level == 2 else 6}d}"
-                rel = f"{level}/" + "/".join(tile[i : i + 3] for i in range(0, len(tile), 3)) + ".gph"
-                path = os.path.join(tiles, rel)
-                if os.path.isfile(path):
-                    tar.add(path, arcname=rel)
+    if os.path.isdir(os.path.join(tiles, "2")):
+        for rel in wanted:
+            path = os.path.join(tiles, rel)
+            if os.path.isfile(path):
+                tar.add(path, arcname=rel)
+                count += 1
+    else:
+        # out of Valhalla's archive, in the order asked for (the same file as from loose tiles)
+        with tarfile.open(archive) as src:
+            members = {m.name: m for m in src if m.isfile()}
+            for rel in wanted:
+                member = members.get(rel)
+                if member is not None:
+                    tar.addfile(member, src.extractfile(member))
                     count += 1
+if count == 0:
+    os.remove(out + ".part")
+    sys.exit(f"no routing tiles for {bbox}: is the region inside the routing graph?")
 os.replace(out + ".part", out)
 print(f"    {count} routing tiles")
 PY

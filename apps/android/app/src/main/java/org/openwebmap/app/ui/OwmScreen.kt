@@ -109,7 +109,7 @@ fun OwmScreen(vm: AppViewModel, fold: Fold?, requestLocation: () -> Unit) {
                 when (tap) {
                     is MapTap.Event -> vm.openEvent(tap.id)
                     is MapTap.AlternativeRoute -> vm.selectRoute(tap.index)
-                    is MapTap.Poi -> vm.onPoiTapped(tap.name, tap.at)
+                    is MapTap.Poi -> vm.onPoiTapped(tap.name, tap.at, tap.kind)
                     is MapTap.Marker -> vm.ui.value.categoryPlaces.firstOrNull { it.id == tap.placeId }?.let { vm.showPlace(it, moveMap = false) }
                     MapTap.Nothing -> Unit
                 }

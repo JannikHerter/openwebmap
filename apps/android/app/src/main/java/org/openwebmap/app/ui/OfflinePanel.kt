@@ -65,29 +65,47 @@ internal fun OfflinePanel(vm: AppViewModel, ui: UiState, prefs: Prefs) {
             }
         }
 
-        Title(stringResource(R.string.offlineAvailable))
         val available = ui.offlineAvailable
+        // downloads that were stopped or cut off (a new region, or the update of one that is
+        // on the phone): what is there of each, to go on from or to throw away. From what is
+        // on the phone, so also without the server's list.
+        val stopped = begun.filterKeys { it != download?.region?.id }
+        if (stopped.isNotEmpty()) {
+            Title(stringResource(R.string.offlineBegunTitle))
+            for ((id, bytes) in stopped) {
+                val offered = available?.firstOrNull { it.id == id }
+                val name = offered?.name ?: installed.firstOrNull { it.id == id }?.name ?: id
+                val detail = if (offered != null) stringResource(R.string.offlineBegun, size(bytes), size(offered.bytes)) else stringResource(R.string.offlineBegunOnly, size(bytes))
+                RegionRow(name, detail, "begun-$id") {
+                    IconButton(onClick = { vm.discardDownload(id) }, Modifier.testTag("discard-$id")) {
+                        OwmIcon(R.drawable.ic_trash, stringResource(R.string.offlineDiscard, name))
+                    }
+                    if (offered != null) {
+                        TextButton(
+                            onClick = { vm.downloadRegion(offered) },
+                            Modifier.testTag("continue-$id"),
+                            enabled = download == null || download?.problem != null,
+                        ) { Text(stringResource(R.string.offlineContinue)) }
+                    }
+                }
+            }
+        }
+
+        Title(stringResource(R.string.offlineAvailable))
         when {
             ui.offlineLoad == Load.LOADING -> StatusRow(stringResource(R.string.loading), loading = true)
             available == null -> StatusRow(stringResource(R.string.offlineListFailed), onRetry = vm::loadOfflineRegions)
             available.isEmpty() -> StatusRow(stringResource(R.string.offlineNoRegions))
             else -> {
-                for (region in available.filter { r -> installed.none { it.id == r.id } }) {
-                    // a download of it that was stopped: how much is there, to go on from or to throw away
-                    val there = begun[region.id]?.takeIf { download?.region?.id != region.id }
-                    val detail = if (there == null) size(region.bytes) else stringResource(R.string.offlineBegun, size(there), size(region.bytes))
-                    RegionRow(region.name, detail, "available-${region.id}") {
-                        if (there != null) {
-                            IconButton(onClick = { vm.deleteRegion(region.id) }, Modifier.testTag("discard-${region.id}")) {
-                                OwmIcon(R.drawable.ic_trash, stringResource(R.string.offlineDiscard, region.name))
-                            }
-                        }
+                // (what was begun of one has its row above)
+                for (region in available.filter { r -> installed.none { it.id == r.id } && r.id !in stopped }) {
+                    RegionRow(region.name, size(region.bytes), "available-${region.id}") {
                         TextButton(
                             onClick = { vm.downloadRegion(region) },
                             Modifier.testTag("download-${region.id}"),
                             // one at a time
                             enabled = download == null || download?.problem != null,
-                        ) { Text(stringResource(if (there != null) R.string.offlineContinue else R.string.offlineDownload)) }
+                        ) { Text(stringResource(R.string.offlineDownload)) }
                     }
                 }
                 Text(

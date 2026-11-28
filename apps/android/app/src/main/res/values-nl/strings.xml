@@ -120,6 +120,8 @@
     <string name="offlineAvailable">Beschikbare regio\'s</string>
     <string name="offlineBadge">Offline</string>
     <string name="offlineBegun">%1$s van %2$s gedownload</string>
+    <string name="offlineBegunOnly">%1$s gedownload</string>
+    <string name="offlineBegunTitle">Begonnen downloads</string>
     <string name="offlineCancel">Stoppen</string>
     <string name="offlineContinue">Doorgaan</string>
     <string name="offlineDelete">%1$s verwijderen</string>

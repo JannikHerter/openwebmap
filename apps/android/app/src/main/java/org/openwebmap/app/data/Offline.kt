@@ -31,6 +31,7 @@ import org.openwebmap.app.core.offline.RouteEngine
 import org.openwebmap.app.core.offline.encodeRegions
 import org.openwebmap.app.core.offline.isBuildStamp
 import org.openwebmap.app.core.offline.isRegionId
+import org.openwebmap.app.core.offline.parseRegionList
 import org.openwebmap.app.core.offline.parseRegions
 import java.io.File
 import kotlin.coroutines.CoroutineContext
@@ -153,12 +154,14 @@ class OfflineStore(
             return null
         }
         if (!res.ok) return null
-        val offered = parseRegions(res.body)
-        // what was begun of a region the server no longer has can never be finished
+        // an answer that is no list (a login page) says nothing about what the server has
+        val offered = parseRegionList(res.body) ?: return null
+        // what was begun of a build the server no longer has can never be finished: of a
+        // region it dropped, or of an older build of one it built anew
         scope.launch(io) {
-            val ids = offered.map { it.id }.toSet()
+            val wanted = offered.flatMap { listOf(part(mapFile(it)).name, part(routingFile(it)).name) }.toSet()
             val running = _download.value?.region?.id
-            dir.listFiles()?.filter { it.name.endsWith(".part") && it.name.substringBefore('.').let { id -> id !in ids && id != running } }?.forEach { it.delete() }
+            dir.listFiles()?.filter { it.name.endsWith(".part") && it.name !in wanted && it.name.substringBefore('.') != running }?.forEach { it.delete() }
             noteBegun()
         }
         return offered
@@ -270,6 +273,17 @@ class OfflineStore(
         }
         scope.launch(io) {
             stopped?.join()
+            noteBegun()
+        }
+    }
+
+    /** Throws away what was begun of a download of a region; the region itself, if it is there, stays. */
+    fun discard(id: String) {
+        if (!isRegionId(id)) return
+        val stopped = if (_download.value?.region?.id == id) job.also { cancel() } else null
+        scope.launch(io) {
+            stopped?.join()
+            if (_download.value?.region?.id != id) partsOf(id).forEach { it.delete() }
             noteBegun()
         }
     }

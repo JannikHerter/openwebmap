@@ -166,8 +166,9 @@ class OkHttpApi(private val baseUrl: () -> String) : Http, FileDownloads {
             val body = response.body ?: return false
             // a server that ignores the range sends the whole file: start over
             val append = response.code == 206 && have > 0
-            if (append) {
-                // the part that was asked for, of a file of the size the list says
+            if (response.code == 206) {
+                // a part: the one that was asked for (from the beginning, if none was), of a
+                // file of the size the list says
                 val (start, total) = contentRange(response.header("Content-Range")) ?: return refuse(to)
                 if (start != have || (total != null && total != bytes)) return refuse(to)
             }

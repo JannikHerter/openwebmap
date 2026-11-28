@@ -72,23 +72,35 @@ class RoutingHttp(
         return if (answer.ok) ROUTER_ANSWER.containsMatchIn(answer.body) else answer.body.contains("\"error_code\"")
     }
 
-    override suspend fun postJson(path: String, body: String): HttpResponse {
-        // no region for it: the server's answer, or its failure, whatever it is
-        val tiles = tilesFor(path, body).ifEmpty { return online.postJson(path, body) }
-        if (offlineFirst() || nowMs() < serverDownUntil) return phone(tiles, path, body)
+    /** The server's answer if it gives one in time and it is a router's; null otherwise. */
+    private suspend fun server(path: String, body: String): HttpResponse? {
         val answer = try {
             withTimeoutOrNull(PATIENCE_MS) { online.postJson(path, body) }
         } catch (_: ApiException) {
             null
         }
-        if (answer != null && fromRouter(answer)) return answer
+        return answer?.takeIf(::fromRouter)
+    }
+
+    override suspend fun postJson(path: String, body: String): HttpResponse {
+        // no region for it: the server's answer, or its failure, whatever it is
+        val tiles = tilesFor(path, body).ifEmpty { return online.postJson(path, body) }
+        if (offlineFirst()) return phone(tiles, path, body)
+        if (nowMs() < serverDownUntil) {
+            // the server gave no answer a moment ago: the phone first. What the phone has no
+            // way for is still asked of the server, which may be back
+            val own = phone(tiles, path, body)
+            if (own.ok) return own
+            return server(path, body)?.also { serverDownUntil = 0 } ?: own
+        }
+        server(path, body)?.let { return it }
         serverDownUntil = nowMs() + SERVER_DOWN_MS
         return phone(tiles, path, body)
     }
 
     companion object {
         /** What Valhalla's answers to /route, /trace_route and /trace_attributes have in them. */
-        private val ROUTER_ANSWER = Regex("\"(trip|edges)\"\\s*:")
+        private val ROUTER_ANSWER = Regex("\"trip\"\\s*:\\s*\\{|\"edges\"\\s*:\\s*\\[")
 
         /**
          * The phone's router computes for seconds and holds one graph: one request at a time,

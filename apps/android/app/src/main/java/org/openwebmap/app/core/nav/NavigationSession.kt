@@ -242,6 +242,12 @@ class NavigationSession(
     private val traffic: TrafficApi,
     private val strings: AppStrings,
     private val voice: Voice,
+    /**
+     * Whether routes come with the traffic of now. False while the app is offline (routes are
+     * the phone's own, see `RoutingHttp`): then nothing is known that could make another way
+     * faster, and asking the phone's router every few minutes only costs battery.
+     */
+    private val trafficKnown: () -> Boolean = { true },
 ) {
     private val _state = MutableStateFlow<NavState?>(null)
 
@@ -736,6 +742,8 @@ class NavigationSession(
             if (s.fix == null || s.status != RouteStatus.READY || !p.onRoute || s.arrived) continue
             // no position right now: the last one says nothing about where the car is
             if (s.gps != null) continue
+            // offline: no jams and no closures to know of
+            if (!trafficKnown()) continue
             // a closure on the way ahead: any way round it, whatever the times say; also close
             // to the end
             val closures = closuresAhead(allAhead)

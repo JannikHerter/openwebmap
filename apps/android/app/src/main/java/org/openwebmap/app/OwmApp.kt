@@ -127,7 +127,7 @@ class AppContainer(
     var askForNotifications = true
     private val voice = TtsVoice(context) { strings.locale }
     val navigation = NavigationController(
-        context, scope, NavigationSession(scope, router, traffic, strings, voice), location, voice, settings,
+        context, scope, NavigationSession(scope, router, traffic, strings, voice) { !offlineActive }, location, voice, settings,
     )
 }
 

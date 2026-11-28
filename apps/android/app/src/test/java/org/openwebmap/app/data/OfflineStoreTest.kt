@@ -193,6 +193,66 @@ class OfflineStoreTest {
     }
 
     @Test
+    fun `an answer that is no list of regions leaves what was begun`() = runTest {
+        val store = store()
+        files.cutAfter = 3
+        store.start(koeln)
+        advanceUntilIdle()
+        store.cancel()
+        // a Wi-Fi's login page, answered with "200 OK"
+        http.on("/tiles/offline/regions.json") { ok("<html>Please log in</html>") }
+        assertNull(store.available())
+        http.on("/tiles/offline/regions.json") { ok("{}") }
+        assertNull(store.available())
+        advanceUntilIdle()
+        assertEquals(mapOf("koeln" to 3L), store.begun.value)
+        assertEquals(3L, File(store.mapFile(koeln).path + ".part").length())
+    }
+
+    @Test
+    fun `what was begun of a build the server replaced goes when its list is read`() = runTest {
+        val store = store()
+        files.cutAfter = 3
+        store.start(koeln)
+        advanceUntilIdle()
+        store.cancel()
+        // the server has built the region anew: nothing of the old build can be continued
+        http.on("/tiles/offline/regions.json") {
+            ok("""{"regions":[{"id":"koeln","name":"Köln","bbox":[6.8,50.85,7.1,51.05],"mapBytes":5,"routingBytes":7,"built":"20261205T100000Z"}]}""")
+        }
+        assertEquals(listOf(rebuilt), store.available())
+        advanceUntilIdle()
+        assertEquals(emptyMap<String, Long>(), store.begun.value)
+        assertFalse(File(store.mapFile(koeln).path + ".part").exists())
+    }
+
+    @Test
+    fun `an update that was begun can be thrown away without the region that is there`() = runTest {
+        val store = store()
+        store.start(koeln)
+        advanceUntilIdle()
+        serveRebuilt()
+        files.cutAfter = 3
+        store.start(rebuilt)
+        advanceUntilIdle()
+        // also while its "failed" is still on the screen
+        assertEquals(OfflineDownload.Problem.FAILED, store.download.value?.problem)
+        assertEquals(mapOf("koeln" to 3L), store.begun.value)
+        store.discard("koeln")
+        advanceUntilIdle()
+        assertNull(store.download.value)
+        assertEquals(emptyMap<String, Long>(), store.begun.value)
+        assertTrue(dir.list().orEmpty().none { it.endsWith(".part") })
+        // the region in use is untouched
+        assertEquals(listOf(koeln), store.installed.value)
+        assertEquals("routing", store.routingFile(koeln).readText())
+        assertTrue(removals.isEmpty())
+        store.discard("../x")
+        advanceUntilIdle()
+        assertEquals(listOf(koeln), store.installed.value)
+    }
+
+    @Test
     fun `what was begun of a region the server no longer has goes when its list is read`() = runTest {
         val store = store()
         files.cutAfter = 3

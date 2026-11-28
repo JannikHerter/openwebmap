@@ -66,6 +66,11 @@ class DownloadTest {
                         // … and nothing more, as in a dead zone
                         stalled.await(30, TimeUnit.SECONDS)
                     }
+                    behaviour == "later" -> {
+                        it.responseHeaders.add("Content-Range", "bytes 100000-$last/${content.size}")
+                        it.sendResponseHeaders(206, 200_000)
+                        it.responseBody.write(content, 100_000, 200_000)
+                    }
                     behaviour == "unsized" -> {
                         // chunked: no Content-Length
                         it.sendResponseHeaders(200, 0)
@@ -169,6 +174,16 @@ class DownloadTest {
         val long = part(have = content.size)
         assertFalse(api.download(path, long, 400_000) {})
         assertFalse(long.exists())
+    }
+
+    @Test
+    fun `a part nobody asked for is not taken for the file`() = runBlocking {
+        // a new download, and the server answers with "bytes 100000-…" of the file: as many
+        // bytes as the list says would be a file with the wrong beginning
+        behaviour = "later"
+        val fresh = part()
+        assertFalse(api.download(path, fresh, 200_000) {})
+        assertFalse(fresh.exists())
     }
 
     @Test

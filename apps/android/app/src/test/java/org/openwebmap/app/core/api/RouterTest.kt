@@ -451,6 +451,23 @@ class RouterTest {
     }
 
     @Test
+    fun `slower than usual is only said of two answers of the server`() = runTest {
+        // with live traffic from the server, the usual time from the phone (the server gave
+        // no second answer in time): two graphs, no delay to tell
+        http.on("/api/route/route") { request ->
+            if (request.live) ok(withTripTime(fixture("route/koeln-car.json"), 2_000.0))
+            else HttpResponse(200, withTripTime(fixture("route/koeln-car.json"), 1_000.0), local = true)
+        }
+        val mixed = router.routes(listOf(ehrenfeld, messe), TravelMode.CAR, RouteOptions()).first()
+        assertNull(mixed.baselineTimeS)
+        assertNull(mixed.trafficDelayS)
+        // both from the server: the delay as before
+        http.on("/api/route/route") { request -> ok(withTripTime(fixture("route/koeln-car.json"), if (request.live) 2_000.0 else 1_000.0)) }
+        val both = router.routes(listOf(ehrenfeld, messe), TravelMode.CAR, RouteOptions()).first()
+        assertEquals(1_000.0, both.baselineTimeS!!, 1e-6)
+    }
+
+    @Test
     fun `a live route is one request with the traffic of now and nothing else`() = runTest {
         http.on("/api/route/route") { ok(fixture("route/koeln-car-reroute.json")) }
         val route = router.liveRoute(listOf(LngLat(6.921276, 50.952444), messe), TravelMode.CAR, RouteOptions(), "live-7")

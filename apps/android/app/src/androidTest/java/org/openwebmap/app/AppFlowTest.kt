@@ -370,6 +370,58 @@ class AppFlowTest {
     }
 
     @Test
+    fun aStationTheSearchIndexDoesNotKnowStillGetsItsDepartures() {
+        org.junit.Assume.assumeFalse("the recorded answers", live)
+        launch()
+        // the search index has nothing of that name (the fake answers "nothing" to it): what
+        // the basemap says it is makes it a station's card all the same
+        lateinit var vm: AppViewModel
+        scenario!!.onActivity { vm = ViewModelProvider(it)[AppViewModel::class.java] }
+        InstrumentationRegistry.getInstrumentation().runOnMainSync { vm.onPoiTapped("Haltepunkt Nirgendwo", TRAM_STOP, kind = "train_station") }
+        waitForTag("placePanel")
+        waitForText("Haltepunkt Nirgendwo")
+        waitForTag("placeDepartures")
+        waitForText("S 12")
+        // … and a café is none
+        pressBack()
+        InstrumentationRegistry.getInstrumentation().runOnMainSync { vm.onPoiTapped("Café Nirgendwo", TRAM_STOP, kind = "cafe") }
+        waitForText("Café Nirgendwo")
+        waitForTag("placeForecast")
+        assertEquals(0, shown("placeDepartures"))
+    }
+
+    @Test
+    fun aDownloadThatWasBegunIsShownAndCanBeThrownAway() {
+        org.junit.Assume.assumeFalse("the recorded list", live)
+        // left on the phone by a download that was stopped (of the build the server lists)
+        val regions = File(app.cacheDir, "offline-test").apply { mkdirs() }
+        val part = File(regions, "koeln.20261128T130623Z.pmtiles.part").apply { writeBytes(ByteArray(2_000_000)) }
+        // (the store looks at its folder when it is made: a new one, as at the app's start)
+        InstrumentationRegistry.getInstrumentation().runOnMainSync {
+            app.containerOverride = AppContainer(
+                app,
+                httpOverride = FakeHttp(InstrumentationRegistry.getInstrumentation().context),
+                locationOverride = FakeLocation(COLOGNE),
+                onlineOverride = true,
+                offlineDirOverride = regions,
+            ).also { it.askForNotifications = false }
+        }
+        launch()
+        compose.onNodeWithContentDescription(app.getString(R.string.settings)).performClick()
+        waitForTag("settingsPanel")
+        compose.onNodeWithTag("openOffline").performScrollTo().performClick()
+        waitForTag("offlinePanel")
+        // its own row, with what is there of it; not a second time among what can be downloaded
+        waitForTag("begun-koeln")
+        waitForTag("continue-koeln")
+        assertEquals(0, shown("available-koeln"))
+        compose.onNodeWithTag("discard-koeln", useUnmergedTree = true).performClick()
+        compose.waitUntil(10_000) { shown("begun-koeln") == 0 && !part.exists() }
+        // back among the regions to download
+        waitForTag("available-koeln")
+    }
+
+    @Test
     fun clearingThePanelsLeavesTheMapOffline() {
         org.junit.Assume.assumeFalse("the recorded answers", live)
         app.container.settings.update { it.copy(offline = true) }

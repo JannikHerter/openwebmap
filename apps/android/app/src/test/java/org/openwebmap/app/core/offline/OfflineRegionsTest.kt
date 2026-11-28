@@ -41,6 +41,13 @@ class OfflineRegionsTest {
         assertEquals(koeln, list.first())
         assertEquals("noname", list.last().name)
         assertEquals(emptyList<OfflineRegion>(), parseRegions("not json"))
+        // the server's list: "it has none" is not "this is no list" (a Wi-Fi's login page)
+        assertEquals(emptyList<OfflineRegion>(), parseRegionList("""{"regions":[]}"""))
+        assertEquals(listOf("koeln"), parseRegionList("""{"regions":[{"id":"koeln","name":"Köln","bbox":[6.8,50.85,7.1,51.05],"mapBytes":12,"routingBytes":240,"built":"20261128T130623Z"}]}""")?.map { it.id })
+        assertNull(parseRegionList("<html>Please log in</html>"))
+        assertNull(parseRegionList("{}"))
+        assertNull(parseRegionList("""{"regions":"none"}"""))
+        assertNull(parseRegionList("[]"))
         // and back: what the phone keeps of its own regions
         assertEquals(listOf(koeln, nrw), parseRegions(encodeRegions(listOf(koeln, nrw))))
         assertEquals(252L, koeln.bytes)
@@ -115,8 +122,8 @@ class OfflineRegionsTest {
 
     @Test
     fun `with a connection the server answers`() = runTest {
-        http.on("/api/route/route") { ok("""{"trip":"from the server"}""") }
-        assertEquals("""{"trip":"from the server"}""", routing.postJson("/api/route/route", request).body)
+        http.on("/api/route/route") { ok("""{"trip":{"by":"the server"}}""") }
+        assertEquals("""{"trip":{"by":"the server"}}""", routing.postJson("/api/route/route", request).body)
         assertEquals(emptyList<String>(), asked)
         assertFalse(routing.postJson("/api/route/route", request).local)
         // "no route" is an answer too: not one to ask the phone about
@@ -133,11 +140,11 @@ class OfflineRegionsTest {
         // … and says who answered: a route without live traffic is told as one
         assertTrue(routing.postJson("/api/route/route", request).local)
         // … and for the next minute the phone is asked first
-        http.on("/api/route/route") { ok("""{"trip":"from the server"}""") }
+        http.on("/api/route/route") { ok("""{"trip":{"by":"the server"}}""") }
         assertEquals("from the phone", routing.postJson("/api/route/route", request).body)
         assertEquals(1, http.to("/api/route/route").size)
         now += RoutingHttp.SERVER_DOWN_MS + 1
-        assertEquals("""{"trip":"from the server"}""", routing.postJson("/api/route/route", request).body)
+        assertEquals("""{"trip":{"by":"the server"}}""", routing.postJson("/api/route/route", request).body)
 
         // a Wi-Fi that answers everything with its login page
         http.on("/api/route/route") { ok("<html>Please log in</html>") }
@@ -150,6 +157,10 @@ class OfflineRegionsTest {
         http.on("/api/route/route") { HttpResponse(403, """{"message":"blocked"}""") }
         assertEquals("from the phone", routing.postJson("/api/route/route", request).body)
         now += RoutingHttp.SERVER_DOWN_MS + 1
+        // … or a "route" that is none
+        http.on("/api/route/route") { ok("""{"trip":null}""") }
+        assertEquals("from the phone", routing.postJson("/api/route/route", request).body)
+        now += RoutingHttp.SERVER_DOWN_MS + 1
         // the edges of a route are a router's answer too
         http.on("/api/route/trace_attributes") { ok("""{"edges":[]}""") }
         assertEquals("""{"edges":[]}""", routing.postJson("/api/route/trace_attributes", request).body)
@@ -157,12 +168,12 @@ class OfflineRegionsTest {
         // a dead zone: connected by name, no answer in time
         http.on("/api/route/route") {
             delay(RoutingHttp.PATIENCE_MS + 1)
-            ok("""{"trip":"too late"}""")
+            ok("""{"trip":{"by":"the server, late"}}""")
         }
         assertEquals("from the phone", routing.postJson("/api/route/route", request).body)
         now += RoutingHttp.SERVER_DOWN_MS + 1
         // without a region for the trip the server gets all the time it needs, and its errors are its own
-        assertEquals("""{"trip":"too late"}""", routing.postJson("/api/route/route", farRequest).body)
+        assertEquals("""{"trip":{"by":"the server, late"}}""", routing.postJson("/api/route/route", farRequest).body)
         http.on("/api/route/route") { HttpResponse(502, "") }
         assertEquals(502, routing.postJson("/api/route/route", farRequest).status)
     }
@@ -224,12 +235,47 @@ class OfflineRegionsTest {
     }
 
     @Test
+    fun `what the phone has no way for is asked of the server again, also right after it gave no answer`() = runTest {
+        var phoneHasAWay = true
+        val routing = RoutingHttp(
+            http,
+            regions = { listOf(koeln) },
+            tilesOf = { File("koeln.routing.tar") },
+            engine = { _, _, _ ->
+                if (phoneHasAWay) HttpResponse(200, """{"trip":{"on":"the phone"}}""")
+                else HttpResponse(400, """{"error_code":442,"error":"No path could be found for input"}""")
+            },
+            offlineFirst = { false },
+            nowMs = { now },
+        )
+        // the server gives no answer: the phone's, and the phone first for a minute
+        http.on("/api/route/route") { HttpResponse(502, "") }
+        assertTrue(routing.postJson("/api/route/route", request).local)
+        // it is back, and the phone has no way for the next trip: the server's route
+        http.on("/api/route/route") { ok("""{"trip":{"on":"the server"}}""") }
+        phoneHasAWay = false
+        val answer = routing.postJson("/api/route/route", request)
+        assertEquals("""{"trip":{"on":"the server"}}""", answer.body)
+        assertFalse(answer.local)
+        // … and it is asked first again from then on
+        phoneHasAWay = true
+        assertFalse(routing.postJson("/api/route/route", request).local)
+        // neither has one: the phone's "no path" is the answer
+        http.on("/api/route/route") { HttpResponse(502, "") }
+        phoneHasAWay = false
+        assertEquals(442, Regex("\"error_code\":(\\d+)").find(routing.postJson("/api/route/route", request).body)?.groupValues?.get(1)?.toInt())
+        val again = routing.postJson("/api/route/route", request)
+        assertEquals(400, again.status)
+        assertTrue(again.local)
+    }
+
+    @Test
     fun `in offline mode the phone is asked first, the server for what it can't answer`() = runTest {
         offlineFirst = true
-        http.on("/api/route/route") { ok("""{"trip":"from the server"}""") }
+        http.on("/api/route/route") { ok("""{"trip":{"by":"the server"}}""") }
         assertEquals("from the phone", routing.postJson("/api/route/route", request).body)
         assertEquals(0, http.to("/api/route/route").size)
-        assertEquals("""{"trip":"from the server"}""", routing.postJson("/api/route/route", farRequest).body)
+        assertEquals("""{"trip":{"by":"the server"}}""", routing.postJson("/api/route/route", farRequest).body)
     }
 
     @Test

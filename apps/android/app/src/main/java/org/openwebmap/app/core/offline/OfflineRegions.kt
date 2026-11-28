@@ -52,7 +52,18 @@ fun isRegionId(id: String): Boolean = REGION_ID.matches(id)
 /** A build's name is part of file names and paths too. */
 fun isBuildStamp(built: String): Boolean = BUILD_STAMP.matches(built)
 
-/** The regions of a list, without what is no usable region (an odd id, no box, no size). */
+/**
+ * The regions of a list, without what is no usable region (an odd id, no box, no size). Null
+ * for what is no list of regions at all (a Wi-Fi's login page, some other JSON): "the server
+ * has none" is something else than "nobody could say".
+ */
+fun parseRegionList(json: String): List<OfflineRegion>? {
+    val root = runCatching { lenient.parseToJsonElement(json) }.getOrNull() as? JsonObject ?: return null
+    if (root["regions"] !is JsonArray) return null
+    return parseRegions(json)
+}
+
+/** As `parseRegionList`, with nothing for what can't be read (the phone's own list). */
 fun parseRegions(json: String): List<OfflineRegion> {
     val list = runCatching { lenient.decodeFromString<RegionList>(json) }.getOrNull() ?: return emptyList()
     return list.regions.filter { r ->

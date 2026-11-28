@@ -143,7 +143,7 @@ class NavigationSessionTest {
         val scope = CoroutineScope(StandardTestDispatcher(testScheduler))
         now = { testScheduler.currentTime }
         try {
-            Nav(this, NavigationSession(scope, router, traffic, strings, voice)).block()
+            Nav(this, NavigationSession(scope, router, traffic, strings, voice) { trafficKnown }).block()
         } finally {
             scope.cancel()
         }
@@ -726,6 +726,9 @@ class NavigationSessionTest {
         http.on("/api/route/trace_route") { ok(withTripTime(fixture("trace/koeln-car-time.json"), restS)) }
     }
 
+    /** Whether the app is online (routes with the traffic of now): see `NavigationSession.trafficKnown`. */
+    private var trafficKnown = true
+
     /**
      * The recorded other way. It leaves the route 45 m after the trip's start: closer than a
      * turn is told, so not a way a moving car is sent along (see `otherWay`).
@@ -835,6 +838,22 @@ class NavigationSessionTest {
         assertEquals(1, http.to("/api/route/route").size)
         assertSame(route, state.route)
         assertNull(state.notice)
+    }
+
+    @Test
+    fun `offline no faster way is looked for`() = navTest {
+        // routes are the phone's own then: no jams and no closures to know of
+        routerOffers(otherWay(timeS = 600.0), restS = 1_100.0)
+        trafficKnown = false
+        session.start(route, trip, RouteOptions())
+        session.onFix(fix(onRoute(30.0)))
+        driveOn(400_000)
+        assertEquals(emptyList<Long>(), routeRequestsAt)
+        assertSame(route, state.route)
+        // back online: at the next check
+        trafficKnown = true
+        driveOn(180_000)
+        assertEquals(1, routeRequestsAt.size)
     }
 
     @Test
