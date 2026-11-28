@@ -345,6 +345,8 @@ export function Navigation() {
   const queueTurnsUntil = useRef(0);
   /** Where the last new route was asked from, until the car is on a route again. */
   const reroutedFrom = useRef<LngLat | undefined>(undefined);
+  /** How far along the current route the car has been. */
+  const furthest = useRef({ id: "", alongM: 0 });
   const [faster, setFaster] = useState<{ savingS: number; until: number }>();
 
   useWakeLock();
@@ -481,6 +483,11 @@ export function Navigation() {
   // off-route detection → reroute from the current position
   useEffect(() => {
     if (!progress || !fix || routeStatus !== "ready") return;
+    if (route) {
+      if (furthest.current.id !== route.id) furthest.current = { id: route.id, alongM: 0 };
+      if (progress.snap.distanceM <= OFF_ROUTE_M)
+        furthest.current.alongM = Math.max(furthest.current.alongM, progress.snap.alongM);
+    }
     if (progress.snap.distanceM > OFF_ROUTE_M && (fix.accuracyM ?? 0) < OFF_ROUTE_M) {
       // Asked from this spot already, and this route was the answer: it begins on the nearest
       // road, and the car stands beside that (a square, a field, a large car park). Asking
@@ -505,7 +512,14 @@ export function Navigation() {
         dispatch({
           type: "reroute",
           waypoints: route
-            ? rerouteWaypoints(here, route.shape, waypoints, progress.snap.alongM)
+            ? rerouteWaypoints(
+                here,
+                route.shape,
+                waypoints,
+                // as far as the car got on this route, not where it is after turning round:
+                // a stop behind that point was reached and stays behind
+                Math.max(progress.snap.alongM, furthest.current.alongM),
+              )
             : [here, ...waypoints.slice(1)],
         });
       }
@@ -601,13 +615,19 @@ export function Navigation() {
       // both with the traffic of now: the planned times of the current route say nothing
       // about a jam that built up on it since
       asking = true;
-      Promise.all([
-        fetchLiveRoute(points, "auto", trip.options, controller.signal),
-        // without it a closure can still be gone round
-        fetchLiveTimeS(remainingShape, route.costing, trip.options, controller.signal).catch(
-          () => undefined,
-        ),
-      ])
+      const fresh = fetchLiveRoute(points, "auto", trip.options, controller.signal);
+      // without it a closure can still be gone round
+      const left = fetchLiveTimeS(
+        remainingShape,
+        route.costing,
+        trip.options,
+        controller.signal,
+      ).catch(() => undefined);
+      // the next check may ask when both of this one's requests are over
+      void Promise.allSettled([fresh, left]).then(() => {
+        asking = false;
+      });
+      Promise.all([fresh, left])
         .then(([candidate, remainingS]) => {
           const now = progressRef.current;
           // navigation ended (or the route changed) while asking: nothing to switch
@@ -664,10 +684,7 @@ export function Navigation() {
             false,
           );
         })
-        .catch(() => {}) // no answer: keep the route, try again next time
-        .finally(() => {
-          asking = false;
-        });
+        .catch(() => {}); // no answer: keep the route, try again next time
     };
     const timer = setInterval(check, simulate ? FASTER_CHECK_SIMULATED_MS : FASTER_CHECK_MS);
     return () => {
@@ -792,7 +809,10 @@ export function Navigation() {
               ) : null}
             </div>
           </div>
-        ) : next && gps.problem === "waiting" ? (
+        ) : next &&
+          gps.problem === "waiting" &&
+          progress &&
+          progress.snap.distanceM <= OFF_ROUTE_M ? (
           // no position for a while (a tunnel): where the car is on the way to that turn is
           // not known, so it is told as the turn of the last position, without a distance
           <div className="nav-instruction">

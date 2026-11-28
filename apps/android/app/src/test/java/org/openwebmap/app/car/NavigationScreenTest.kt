@@ -179,6 +179,18 @@ class NavigationScreenTest : CarTest() {
     }
 
     @Test
+    fun `positions that will not come because Android refused the service are said to need the phone`() {
+        val screen = navigating()
+        // started from the car with the phone locked: no location service, so no positions
+        container.navigation.onServiceRefused()
+        idle(21_000)
+        assertEquals(GpsProblem.WAITING, state.gps)
+        // waiting would not help, and the toast that said so is long gone
+        assertEquals("Waiting for a GPS signal…", screen.message().title.toString())
+        assertEquals(carContext.getString(org.openwebmap.app.R.string.navServiceRefused), screen.message().text.toString())
+    }
+
+    @Test
     fun `without a position that is said, not that a new route is on its way`() {
         val screen = navigating()
         // off the route, and no new one to be had

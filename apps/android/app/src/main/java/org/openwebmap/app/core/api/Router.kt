@@ -145,6 +145,8 @@ internal fun toRoute(trip: VTrip, id: String, mode: TravelMode, arriveAtStop: (I
             )
         }
     }
+    // an answer without a line (no legs, an empty shape) is no route: nothing to draw or drive
+    if (shape.size < 2) throw RoutingException("route without a shape", noRoute = true)
     // "via" = names of the longest stretches
     val byName = LinkedHashMap<String, Double>()
     for (m in maneuvers) m.streetNames.firstOrNull()?.let { byName[it] = (byName[it] ?: 0.0) + m.lengthM }

@@ -282,6 +282,12 @@ class NavigationSession(
     /** Where the last new route was asked from, until the car is on a route again. */
     private var reroutedFrom: LngLat? = null
 
+    /**
+     * How far along the current route the car has been. A stop behind that point was reached:
+     * turning round after it and driving back does not put it ahead again.
+     */
+    private var furthestAlong = 0.0
+
     /** A turn prompt is queued behind what is being said (see NOTICE_SPEECH_MS). */
     private var queueTurns = false
 
@@ -372,6 +378,7 @@ class NavigationSession(
     private fun beginRoute(route: Route) {
         spoken.clear()
         offRouteCount = 0
+        furthestAlong = 0.0
         wrongWayCount = 0
         rejoinCount = 0
         plannedWaypoints = null
@@ -463,6 +470,10 @@ class NavigationSession(
             announceTraffic(shown, progress)
         }
 
+        if (progress.onRoute) furthestAlong = max(furthestAlong, progress.snap.alongM)
+        // for what is still ahead: as far as the car got, not where it is after turning round
+        val reachedAlong = max(furthestAlong, progress.snap.alongM)
+
         if (s.status == RouteStatus.READY) {
             // On the route's road, but driving back along it (turned round on a two-way road):
             // every fix still lies on the route, and its next turn is now behind the car.
@@ -478,7 +489,7 @@ class NavigationSession(
                 say(strings.rerouting)
                 // from here in the direction the car drives: the router turns it round, or
                 // finds another way
-                reroute(rerouteWaypoints(here(fix.lngLat), route.shape, s.waypoints, progress.snap.alongM), heading(fix))
+                reroute(rerouteWaypoints(here(fix.lngLat), route.shape, s.waypoints, reachedAlong), heading(fix))
                 return
             }
             // off the route for a few fixes in a row → a new route from here
@@ -497,7 +508,7 @@ class NavigationSession(
                     leftAlong = progress.snap.alongM
                     say(strings.rerouting)
                     // stops already passed stay behind
-                    reroute(rerouteWaypoints(here(fix.lngLat), route.shape, s.waypoints, progress.snap.alongM), heading(fix))
+                    reroute(rerouteWaypoints(here(fix.lngLat), route.shape, s.waypoints, reachedAlong), heading(fix))
                 }
             } else {
                 offRouteCount = 0

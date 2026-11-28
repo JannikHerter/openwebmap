@@ -66,7 +66,9 @@ OwmApp.kt      AppContainer: everything that lives as long as the process
   (a square, a large car park) is not sent a new route again and again from the same spot.
 - **Turning round on the route's road.** Five positions in a row on the route but driving
   against it (a direction of travel more than 135° from the route's) ask for a new route
-  in the car's direction, as leaving the route does.
+  in the car's direction, as leaving the route does. A stop the car has reached stays
+  reached: what is still ahead is counted from as far as the car got on the route, not
+  from where it is after turning round.
 - **A faster way** found while driving is only taken while the car has a position, is on the
   stretch both routes share, onwards from the car, and the turn-off is at least as far ahead
   as a turn is first told (400 m, or 25 s of driving): time to hear of the change and to

@@ -562,6 +562,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             }
             try {
                 val routes = c.router.routes(listOf(start, to.lngLat), mode, options)
+                routesFrom = start
                 _ui.update { it.copy(routes = routes, selectedRoute = 0, routeLoad = RouteLoad.READY) }
                 routes.firstOrNull()?.let { _camera.trySend(CameraCommand.Fit(bboxOf(it.shape))) }
                 loadIncidents()
@@ -595,12 +596,19 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     // ---- navigation ---------------------------------------------------------------------------
 
+    /** Where the routes on the screen were asked from (the position, or the chosen start). */
+    private var routesFrom: LngLat? = null
+
     /** Starts turn-by-turn navigation on the selected route. */
     fun startNavigation(simulate: Boolean = prefs.value.simulate) {
         val s = _ui.value
         val route = s.route ?: return
         val to = s.to ?: return
-        val start = s.from ?: Place(id = "my-location", name = c.strings.myLocation, lngLat = route.shape.first(), isMyLocation = true)
+        // from where the route was asked for (the car, maybe in a car park), not from where the
+        // router put its first point (the nearest road): the session knows the spot it need not
+        // ask again from
+        val start = s.from
+            ?: Place(id = "my-location", name = c.strings.myLocation, lngLat = routesFrom ?: route.shape.first(), isMyLocation = true)
         c.places.update { it.copy(recent = withRecent(it.recent, to)) }
         c.navigation.start(
             route = route,

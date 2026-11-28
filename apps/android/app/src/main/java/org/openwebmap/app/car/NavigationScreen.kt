@@ -122,7 +122,11 @@ class NavigationScreen(private val env: CarEnv) : Screen(env.carContext) {
             // follow the tunnel before the signal is back); the step returns with the next fix.
             state.gps == GpsProblem.WAITING -> {
                 val info = MessageInfo.Builder(carContext.getString(R.string.gpsWaiting)).setImage(carContext.icon(R.drawable.ic_warning))
-                if (next != null && state.turnShown == TurnShown.LAST_KNOWN) {
+                if (navigation.serviceRefused.value) {
+                    // Android did not let the location service start from the car: positions
+                    // will not come by waiting, and the toast that said so is long gone
+                    info.setText(carContext.getString(R.string.navServiceRefused).forCar(140))
+                } else if (next != null && state.turnShown == TurnShown.LAST_KNOWN) {
                     val turn = tidyInstruction(withOneLanguage(next.instruction, next.streetNames, strings.language), strings.language)
                     info.setText(carContext.getString(R.string.lastKnownTurn, turn).forCar(140))
                 }

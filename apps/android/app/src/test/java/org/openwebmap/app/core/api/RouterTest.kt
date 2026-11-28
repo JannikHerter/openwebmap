@@ -289,6 +289,14 @@ class RouterTest {
     // ---- no route ----
 
     @Test
+    fun `an answer without a line is no route`() = runTest {
+        // a server that answers 200 with nothing to drive: not a route to draw, select or start
+        http.on("/api/route/route") { ok("""{"trip":{"legs":[],"summary":{"length":0,"time":0}}}""") }
+        assertTrue(failure { router.routes(listOf(ehrenfeld, messe), TravelMode.CAR, RouteOptions()) }.noRoute)
+        assertTrue(failure { router.liveRoute(listOf(ehrenfeld, messe), TravelMode.CAR, RouteOptions(), "live-1") }.noRoute)
+    }
+
+    @Test
     fun `no path is tried once more without the time of day, then reported as no route`() = runTest {
         http.on("/api/route/route") { error(442) }
         val e = failure { router.liveRoute(listOf(ehrenfeld, messe), TravelMode.CAR, RouteOptions(), "live-1") }
@@ -699,7 +707,8 @@ class RouterTest {
     @Test
     fun `a sign lists each road once and at most three`() {
         val trip = lenientJson.decodeFromString<VResponse>(
-            """{"trip":{"legs":[{"shape":"","maneuvers":[{"type":20,"instruction":"x","sign":{
+            // (the shape: two points, a route needs a line)
+            """{"trip":{"legs":[{"shape":"_p~iF~ps|U_ulLnnqC","maneuvers":[{"type":20,"instruction":"x","sign":{
                 "exit_number_elements":[{"text":"16"},{"text":"17"}],
                 "exit_branch_elements":[{"text":"B 75"},{"text":"B 75"},{"text":"A 1"},{"text":"A 7"},{"text":"A 255"}],
                 "exit_toward_elements":[{"text":""},{"text":"Hamburg"}],

@@ -34,6 +34,7 @@ import org.openwebmap.app.core.api.Router
 import org.openwebmap.app.core.api.SpeedLimit
 import org.openwebmap.app.core.api.TrafficApi
 import org.openwebmap.app.core.geo.LngLat
+import org.openwebmap.app.core.geo.bearingDeg
 import org.openwebmap.app.core.geo.cumulative
 import org.openwebmap.app.core.geo.decodePolyline
 import org.openwebmap.app.core.geo.encodePolyline
@@ -1452,5 +1453,33 @@ class NavigationSessionTest {
         settle()
         assertEquals(emptyList<Long>(), routeRequestsAt)
         assertEquals(RouteStatus.READY, state.status)
+    }
+
+    @Test
+    fun `a stop that was reached stays behind when the car turns round after it`() = navTest {
+        val withStop = routeFixture("route/koeln-car-stop.json")
+        val station = Place(id = "N3", name = "Hauptbahnhof", lngLat = LngLat(6.9573, 50.9430))
+        http.on("/api/route/route") { ok(fixture("route/koeln-car-reroute.json")) }
+        session.start(withStop, listOf(start, station, goal), RouteOptions())
+        val shape = withStop.shape
+        val along = cumulative(shape)
+        val stopM = snapToLine(shape, station.lngLat)!!.alongM
+        fun at(m: Double) = pointAlong(shape, along, m).point
+        // up to 15 m short of the stop: reached (someone gets out)
+        for (m in listOf(stopM - 300, stopM - 200, stopM - 100, stopM - 40, stopM - 15)) session.onFix(fix(at(m)))
+        assertEquals(1, voice.texts.count { it == "Stop reached: Hauptbahnhof" })
+        // turned round in a driveway, and back the way the car came: 60 m and more before
+        // the stop again, against the route
+        repeat(5) {
+            val m = stopM - 60 - it * 10
+            // against the direction the route has there
+            val back = (bearingDeg(at(m), at(m + 5)) + 180) % 360
+            session.onFix(fix(at(m)).copy(bearingDeg = back))
+        }
+        settle()
+        // the new route is to the destination: the stop is not asked for again
+        val asked = locations(http.to("/api/route/route").single())
+        assertEquals(2, asked.size)
+        assertSamePlace(goal.lngLat, asked[1])
     }
 }

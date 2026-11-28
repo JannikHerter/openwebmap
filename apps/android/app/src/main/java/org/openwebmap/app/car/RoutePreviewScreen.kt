@@ -15,6 +15,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import org.openwebmap.app.R
 import org.openwebmap.app.location.awaitRecentFix
+import org.openwebmap.app.core.geo.LngLat
 import org.openwebmap.app.core.api.RoutingException
 import org.openwebmap.app.core.geo.REGION_BOUNDS
 import org.openwebmap.app.core.model.Place
@@ -45,7 +46,8 @@ class RoutePreviewScreen(private val env: CarEnv, private val target: Target) : 
 
     private sealed interface State {
         data object Loading : State
-        data class Ready(val routes: List<Route>, val options: RouteOptions) : State
+        /** `from`: where the routes were asked from (the car's position, maybe beside the road). */
+        data class Ready(val routes: List<Route>, val options: RouteOptions, val from: LngLat) : State
         data class Failed(val problem: Problem) : State
     }
 
@@ -97,7 +99,7 @@ class RoutePreviewScreen(private val env: CarEnv, private val target: Target) : 
             val routes = container.router.routes(listOf(here, to.lngLat), TravelMode.CAR, options).take(limit)
             if (routes.isEmpty()) return State.Failed(Problem.NO_ROUTE)
             env.map.showPreview(routes, 0, to)
-            State.Ready(routes, options)
+            State.Ready(routes, options, here)
         } catch (e: RoutingException) {
             State.Failed(
                 when {
@@ -125,7 +127,7 @@ class RoutePreviewScreen(private val env: CarEnv, private val target: Target) : 
         container.places.update { it.copy(recent = withRecent(it.recent, to)) }
         container.navigation.start(
             route = route,
-            waypoints = listOf(env.myLocation(route.shape.first()), to),
+            waypoints = listOf(env.myLocation(s.from), to),
             options = s.options,
             // an alternative chosen on purpose is only left for a route that beats the fastest
             fastestTimeS = s.routes.first().timeS.takeIf { selected > 0 },

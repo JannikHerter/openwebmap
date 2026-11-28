@@ -76,7 +76,9 @@ class RoutePreviewScreenTest : CarTest() {
         assertSame(chosen, trip.route)
         assertFalse(trip.simulated)
         assertTrue(trip.waypoints.first().isMyLocation)
-        assertEquals(chosen.shape.first(), trip.waypoints.first().lngLat)
+        // from where the car is (the routes were asked for from there), not from the road
+        // point the route begins on
+        assertEquals(COLOGNE, trip.waypoints.first().lngLat)
         assertEquals(RUDOLFPLATZ, trip.waypoints.last())
         assertEquals(RUDOLFPLATZ, container.places.places.value.recent.first())
         assertTrue(screens.top is NavigationScreen)
