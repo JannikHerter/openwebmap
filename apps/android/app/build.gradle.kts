@@ -26,7 +26,7 @@ android {
         versionName = "0.1.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         // The routing engine for offline use (Valhalla) comes with native code for four
-        // kinds of processor at ~8 MB each (stripped): 64-bit ARM (phones), 32-bit ARM (old
+        // kinds of processor at 6–8 MB each (stripped): 64-bit ARM (phones), 32-bit ARM (old
         // phones) and x86_64 (emulators) are enough.
         ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a", "x86_64") }
     }

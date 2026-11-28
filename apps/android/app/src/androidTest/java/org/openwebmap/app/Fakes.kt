@@ -13,6 +13,9 @@ import org.openwebmap.app.location.LocationProvider
 /** In front of Cologne Cathedral: where the test phone "is". */
 val COLOGNE = LngLat(6.9583, 50.9413)
 
+/** The tram stop Rudolfplatz of `search-tramstop.json`. */
+val TRAM_STOP = LngLat(6.9399481, 50.9361799)
+
 /**
  * The gateway's answers from files recorded from a real stack (androidTest/assets/fixtures),
  * so the UI tests need no server: search knows "Rudolfplatz", every route is the recorded one
@@ -43,7 +46,7 @@ class FakeHttp(private val context: Context) : Http {
             path == "/api/places/v1/media" -> fixture("place-media.json")
             path == "/api/places/v1/forecast" -> fixture("forecast.json")
             path == "/tiles/offline/regions.json" ->
-                """{"regions":[{"id":"koeln","name":"Köln","bbox":[6.8,50.85,7.1,51.05],"mapBytes":11884984,"routingBytes":241356800,"built":"2026-11-28T13:06:23Z"}]}"""
+                """{"regions":[{"id":"koeln","name":"Köln","bbox":[6.8,50.85,7.1,51.05],"mapBytes":11884984,"routingBytes":241356800,"built":"20261128T130623Z"}]}"""
             else -> return HttpResponse(404, "Not found")
         }
         return HttpResponse(200, body)

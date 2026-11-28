@@ -28,3 +28,7 @@ are the ones the app sends (`core/api`). Formatted with Biome (`pnpm fix`), like
 | `traffic/events-along-a44.json` | `GET /api/traffic/v1/events/along?within=100&active=1` with the line of the closed slip road at Düsseldorf Reichswaldallee (A44) |
 | `traffic/flow-shapes-utrecht.json`, `flow-speeds-utrecht.json` | `GET /api/traffic/v1/flow/shapes?…&format=polyline` and `/flow/speeds` for `bbox=4.9219,52.0313,5.2734,52.2070&zoom=11`, seven segments |
 | `transit/plan-*.json`, `transit/stoptimes-*.json` | the web app's fixtures (`apps/web/src/transit/fixtures`): MOTIS answers for Köln Hbf → Düsseldorf Hbf, Amsterdam Centraal → Utrecht Centraal, and the departure boards of Köln Hbf and Amsterdam Centraal, recorded on 2026-11-20 |
+
+`androidTest/assets/fixtures/transit-plan.json` is the Köln → Düsseldorf plan with one change by
+hand: the last walk of its first connection carries `"steps": true`, as our transit service
+marks a walk of a step-free plan that has steps (`apps/transit/src/plan.ts`).

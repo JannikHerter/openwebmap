@@ -9,6 +9,7 @@ import android.os.storage.StorageManager
 import android.util.Log
 import com.valhalla.valhalla.Valhalla
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -22,6 +23,7 @@ import org.openwebmap.app.core.api.HttpResponse
 import org.openwebmap.app.core.offline.OfflineRegion
 import org.openwebmap.app.core.offline.RouteEngine
 import org.openwebmap.app.core.offline.encodeRegions
+import org.openwebmap.app.core.offline.isBuildStamp
 import org.openwebmap.app.core.offline.isRegionId
 import org.openwebmap.app.core.offline.parseRegions
 import java.io.File
@@ -39,6 +41,10 @@ data class OfflineDownload(
 /**
  * The regions on this phone: their files (the app's own folder on the shared storage, which
  * Android removes with the app), the list of what is complete, and the one download at a time.
+ *
+ * A build of a region has its own file names, on the server and here (`OfflineRegion.files`):
+ * what is on its way can only ever be continued with bytes of the same build, and a region
+ * stays usable until its newer build is complete.
  */
 class OfflineStore(
     private val context: Context,
@@ -52,7 +58,6 @@ class OfflineStore(
         dir.mkdirs()
     }
 
-
     private val manifest = File(dir, "installed.json")
     private val _installed = MutableStateFlow(readManifest())
 
@@ -61,10 +66,13 @@ class OfflineStore(
 
     private val _download = MutableStateFlow<OfflineDownload?>(null)
     val download: StateFlow<OfflineDownload?> = _download.asStateFlow()
+
+    /** The download that runs, or the stopped one that may still be closing its file. */
     private var job: Job? = null
 
-    fun mapFile(region: OfflineRegion) = File(dir, "${region.id}.pmtiles")
-    fun routingFile(region: OfflineRegion) = File(dir, "${region.id}.routing.tar")
+    fun mapFile(region: OfflineRegion) = File(dir, "${region.files}.pmtiles")
+    fun routingFile(region: OfflineRegion) = File(dir, "${region.files}.routing.tar")
+    private fun part(file: File) = File(file.path + ".part")
 
     private fun readManifest(): List<OfflineRegion> {
         val listed = runCatching { parseRegions(manifest.readText()) }.getOrDefault(emptyList())
@@ -90,45 +98,54 @@ class OfflineStore(
     /** Downloads a region (or goes on with one that was cut off). One at a time. */
     fun start(region: OfflineRegion) {
         val downloads = files ?: return
-        if (job?.isActive == true || !isRegionId(region.id)) return
+        if (job?.isActive == true || !isRegionId(region.id) || !isBuildStamp(region.built)) return
+        val stopped = job
         _download.value = OfflineDownload(region)
-        job = scope.launch {
+        val mine = scope.launch(start = CoroutineStart.LAZY) {
+            val me = coroutineContext[Job]
+            // only the download that is the current one speaks on the screen
+            fun say(state: (OfflineDownload?) -> OfflineDownload?) {
+                if (job === me) _download.update(state)
+            }
+            fun stop(done: Long, problem: OfflineDownload.Problem) = say { OfflineDownload(region, done, problem) }
+            // a download that was stopped a moment ago has closed its file by then
+            stopped?.join()
             val parts = listOf(
-                Triple("/tiles/offline/${region.id}.pmtiles", mapFile(region), region.mapBytes),
-                Triple("/tiles/offline/${region.id}.routing.tar", routingFile(region), region.routingBytes),
+                Triple("/tiles/offline/${region.files}.pmtiles", mapFile(region), region.mapBytes),
+                Triple("/tiles/offline/${region.files}.routing.tar", routingFile(region), region.routingBytes),
             )
-            // an older version of the region: its files are of another build
-            if (_installed.value.any { it.id == region.id && it.built != region.built }) remove(region.id)
+            // what was begun of another build of this region is of no use any more
+            val mineNames = parts.map { part(it.second).name }
+            dir.listFiles()?.filter { it.name.startsWith("${region.id}.") && it.name.endsWith(".part") && it.name !in mineNames }?.forEach { it.delete() }
+            for ((_, file, bytes) in parts) if (part(file).length() > bytes) part(file).delete()
+            val missing = parts.sumOf { (_, file, bytes) -> if (file.length() == bytes) 0L else bytes - part(file).length() }
+            val had = region.bytes - missing
+            if (freeBytes() < missing + SPARE_BYTES) return@launch stop(had, OfflineDownload.Problem.NO_SPACE)
             var before = 0L
             for ((path, file, bytes) in parts) {
-                val part = File(file.path + ".part")
-                // of another version than the one asked for now: larger than it can be
-                if (part.length() > bytes) part.delete()
-                if (file.length() != bytes) {
-                    file.delete()
-                    val missing = bytes - part.length()
-                    if (freeBytes() < missing + SPARE_BYTES) {
-                        _download.value = OfflineDownload(region, before + part.length(), OfflineDownload.Problem.NO_SPACE)
-                        return@launch
-                    }
+                val part = part(file)
+                if (file.length() != bytes && part.length() < bytes) {
                     val base = before
-                    val ok = downloads.download(path, part) { done -> _download.update { it?.copy(doneBytes = base + done) } }
+                    val ok = downloads.download(path, part) { done -> say { it?.copy(doneBytes = base + done) } }
                     if (!ok || part.length() != bytes) {
-                        // a file of the wrong size is of another build than the list: not one to keep
+                        // a file of another size than its list says is not one to keep
                         if (ok) part.delete()
-                        _download.value = OfflineDownload(region, before + part.length(), OfflineDownload.Problem.FAILED)
-                        return@launch
-                    }
-                    if (!part.renameTo(file)) {
-                        _download.value = OfflineDownload(region, before, OfflineDownload.Problem.FAILED)
-                        return@launch
+                        return@launch stop(before + part.length(), OfflineDownload.Problem.FAILED)
                     }
                 }
                 before += bytes
             }
+            // both are complete: only now they become the region (and replace an older build)
+            for ((_, file, bytes) in parts) {
+                if (file.length() != bytes && !part(file).renameTo(file)) return@launch stop(0, OfflineDownload.Problem.FAILED)
+            }
+            val older = _installed.value.filter { it.id == region.id && it.built != region.built }
             writeManifest(_installed.value.filterNot { it.id == region.id } + region)
-            _download.value = null
+            older.forEach { deleteFiles(it) }
+            say { null }
         }
+        job = mine
+        mine.start()
     }
 
     /**
@@ -143,20 +160,30 @@ class OfflineStore(
 
     /** Stops the download; what arrived stays, to go on from later. */
     fun cancel() {
+        // `job` stays: the next download waits until this one has let go of its file
         job?.cancel()
-        job = null
         _download.value = null
     }
 
     fun delete(id: String) {
+        if (!isRegionId(id)) return
         if (_download.value?.region?.id == id) cancel()
-        remove(id)
+        val gone = _installed.value.filter { it.id == id }
+        writeManifest(_installed.value.filterNot { it.id == id })
+        gone.forEach { deleteFiles(it) }
+        // … and what was begun of it; a download that is still closing its file goes first
+        val stopped = job
+        scope.launch {
+            stopped?.takeIf { !it.isActive }?.join()
+            if (_download.value?.region?.id != id) {
+                dir.listFiles()?.filter { it.name.startsWith("$id.") && it.name.endsWith(".part") }?.forEach { it.delete() }
+            }
+        }
     }
 
-    private fun remove(id: String) {
-        if (!isRegionId(id)) return
-        writeManifest(_installed.value.filterNot { it.id == id })
-        for (name in listOf("$id.pmtiles", "$id.routing.tar", "$id.pmtiles.part", "$id.routing.tar.part")) File(dir, name).delete()
+    private fun deleteFiles(region: OfflineRegion) {
+        mapFile(region).delete()
+        routingFile(region).delete()
     }
 
     private companion object {
@@ -201,6 +228,7 @@ class Connectivity(context: Context, fixed: Boolean? = null) {
 class OfflineEngine(private val context: Context) : RouteEngine {
     private var actor: Valhalla? = null
     private var loaded: String? = null
+    private var tilesFile: File? = null
 
     private fun actorFor(tiles: File): Valhalla {
         val key = "${tiles.path}|${tiles.length()}|${tiles.lastModified()}"
@@ -219,6 +247,7 @@ class OfflineEngine(private val context: Context) : RouteEngine {
         return Valhalla(config.path).also {
             actor = it
             loaded = key
+            tilesFile = tiles
         }
     }
 
@@ -239,10 +268,14 @@ class OfflineEngine(private val context: Context) : RouteEngine {
         HttpResponse(400, """{"error":"offline routing failed","error_code":0}""")
     }
 
+    /** Lets go of the routing tiles if their file was deleted meanwhile (a region removed). */
     @Synchronized
-    fun close() {
+    fun closeIfGone() {
+        val file = tilesFile ?: return
+        if (file.isFile) return
         runCatching { actor?.close() }
         actor = null
         loaded = null
+        tilesFile = null
     }
 }

@@ -1,5 +1,6 @@
 package org.openwebmap.app.core.offline
 
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -16,8 +17,8 @@ import org.openwebmap.app.testing.ok
 import java.io.File
 
 class OfflineRegionsTest {
-    private val nrw = OfflineRegion("nordrhein-westfalen", "Nordrhein-Westfalen", listOf(5.8, 50.3, 9.5, 52.6), 900, 800, "2026-11-28T13:00:00Z")
-    private val koeln = OfflineRegion("koeln", "Köln", listOf(6.8, 50.85, 7.1, 51.05), 12, 240, "2026-11-28T13:06:23Z")
+    private val nrw = OfflineRegion("nordrhein-westfalen", "Nordrhein-Westfalen", listOf(5.8, 50.3, 9.5, 52.6), 900, 800, "20261128T130000Z")
+    private val koeln = OfflineRegion("koeln", "Köln", listOf(6.8, 50.85, 7.1, 51.05), 12, 240, "20261128T130623Z")
     private val dom = LngLat(6.9583, 50.9413)
     private val duesseldorf = LngLat(6.7735, 51.2277)
     private val berlin = LngLat(13.4, 52.52)
@@ -26,13 +27,15 @@ class OfflineRegionsTest {
     fun `reads the server's list and leaves out what is no usable region`() {
         val list = parseRegions(
             """{"regions":[
-            {"id":"koeln","name":"Köln","bbox":[6.8,50.85,7.1,51.05],"mapBytes":12,"routingBytes":240,"built":"2026-11-28T13:06:23Z","more":1},
+            {"id":"koeln","name":"Köln","bbox":[6.8,50.85,7.1,51.05],"mapBytes":12,"routingBytes":240,"built":"20261128T130623Z","more":1},
             {"id":"../etc","name":"x","bbox":[6.8,50.85,7.1,51.05],"mapBytes":1,"routingBytes":1},
             {"id":"UPPER","name":"x","bbox":[6.8,50.85,7.1,51.05],"mapBytes":1,"routingBytes":1},
             {"id":"nobox","name":"x","bbox":[6.8,50.85],"mapBytes":1,"routingBytes":1},
             {"id":"flat","name":"x","bbox":[7.1,50.85,6.8,51.05],"mapBytes":1,"routingBytes":1},
             {"id":"empty","name":"x","bbox":[6.8,50.85,7.1,51.05],"mapBytes":0,"routingBytes":1},
-            {"id":"noname","name":"  ","bbox":[6.8,50.85,7.1,51.05],"mapBytes":1,"routingBytes":1}]}""",
+            {"id":"nobuild","name":"x","bbox":[6.8,50.85,7.1,51.05],"mapBytes":1,"routingBytes":1},
+            {"id":"oddbuild","name":"x","bbox":[6.8,50.85,7.1,51.05],"mapBytes":1,"routingBytes":1,"built":"../x"},
+            {"id":"noname","name":"  ","bbox":[6.8,50.85,7.1,51.05],"mapBytes":1,"routingBytes":1,"built":"1"}]}""",
         )
         assertEquals(listOf("koeln", "noname"), list.map { it.id })
         assertEquals(koeln, list.first())
@@ -52,6 +55,12 @@ class OfflineRegionsTest {
         assertFalse(isRegionId("a/b"))
         assertFalse(isRegionId("a.b"))
         assertFalse(isRegionId("a".repeat(65)))
+        // … and so is its build, which names the files of one version
+        assertTrue(isBuildStamp("20261128T130623Z"))
+        assertFalse(isBuildStamp(""))
+        assertFalse(isBuildStamp("2026-11-28T13:06:23Z"))
+        assertFalse(isBuildStamp("../x"))
+        assertEquals("koeln.20261128T130623Z", koeln.files)
     }
 
     @Test
@@ -99,13 +108,49 @@ class OfflineRegionsTest {
             HttpResponse(200, "from the phone")
         },
         offlineFirst = { offlineFirst },
+        nowMs = { now },
     )
+    private var now = 1_000_000L
 
     @Test
     fun `with a connection the server answers`() = runTest {
-        http.on("/api/route/route") { ok("from the server") }
-        assertEquals("from the server", routing.postJson("/api/route/route", request).body)
+        http.on("/api/route/route") { ok("""{"trip":"from the server"}""") }
+        assertEquals("""{"trip":"from the server"}""", routing.postJson("/api/route/route", request).body)
         assertEquals(emptyList<String>(), asked)
+        // "no route" is an answer too: not one to ask the phone about
+        http.on("/api/route/route") { HttpResponse(400, """{"error_code":442,"error":"No path could be found for input"}""") }
+        assertEquals(400, routing.postJson("/api/route/route", request).status)
+        assertEquals(emptyList<String>(), asked)
+    }
+
+    @Test
+    fun `a gateway without its router, a login page and a server that takes too long are no answer`() = runTest {
+        // Caddy is there, Valhalla is not
+        http.on("/api/route/route") { HttpResponse(502, "") }
+        assertEquals("from the phone", routing.postJson("/api/route/route", request).body)
+        // … and for the next minute the phone is asked first
+        http.on("/api/route/route") { ok("""{"trip":"from the server"}""") }
+        assertEquals("from the phone", routing.postJson("/api/route/route", request).body)
+        assertEquals(1, http.to("/api/route/route").size)
+        now += RoutingHttp.SERVER_DOWN_MS + 1
+        assertEquals("""{"trip":"from the server"}""", routing.postJson("/api/route/route", request).body)
+
+        // a Wi-Fi that answers everything with its login page
+        http.on("/api/route/route") { ok("<html>Please log in</html>") }
+        assertEquals("from the phone", routing.postJson("/api/route/route", request).body)
+        now += RoutingHttp.SERVER_DOWN_MS + 1
+
+        // a dead zone: connected by name, no answer in time
+        http.on("/api/route/route") {
+            delay(RoutingHttp.PATIENCE_MS + 1)
+            ok("""{"trip":"too late"}""")
+        }
+        assertEquals("from the phone", routing.postJson("/api/route/route", request).body)
+        now += RoutingHttp.SERVER_DOWN_MS + 1
+        // without a region for the trip the server gets all the time it needs, and its errors are its own
+        assertEquals("""{"trip":"too late"}""", routing.postJson("/api/route/route", farRequest).body)
+        http.on("/api/route/route") { HttpResponse(502, "") }
+        assertEquals(502, routing.postJson("/api/route/route", farRequest).status)
     }
 
     @Test
@@ -134,10 +179,10 @@ class OfflineRegionsTest {
     @Test
     fun `in offline mode the phone is asked first, the server for what it can't answer`() = runTest {
         offlineFirst = true
-        http.on("/api/route/route") { ok("from the server") }
+        http.on("/api/route/route") { ok("""{"trip":"from the server"}""") }
         assertEquals("from the phone", routing.postJson("/api/route/route", request).body)
         assertEquals(0, http.to("/api/route/route").size)
-        assertEquals("from the server", routing.postJson("/api/route/route", farRequest).body)
+        assertEquals("""{"trip":"from the server"}""", routing.postJson("/api/route/route", farRequest).body)
     }
 
     @Test

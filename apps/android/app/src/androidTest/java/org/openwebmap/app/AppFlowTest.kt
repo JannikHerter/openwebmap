@@ -1,6 +1,9 @@
 package org.openwebmap.app
 
 import android.content.Intent
+import androidx.compose.ui.test.assertTextContains
+import org.openwebmap.app.ui.AppViewModel
+import androidx.lifecycle.ViewModelProvider
 import android.net.Uri
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
@@ -318,6 +321,9 @@ class AppFlowTest {
         compose.onNodeWithTag("itinerary-0").performScrollTo().performClick()
         waitForTag("transitTripPanel")
         waitForText("Köln Messe/Deutz Bf")
+        // its last walk has steps (so the transit service says): said at that walk only
+        assertEquals(1, shown("walkSteps"))
+        compose.onNodeWithTag("walkSteps", useUnmergedTree = true).assertTextContains(app.getString(R.string.walkHasSteps))
         pressBack()
         waitForTag("itinerary-0")
         // back to the car: its routes again
@@ -341,6 +347,22 @@ class AppFlowTest {
         waitForTag("placeDepartures")
         waitForText("S 12")
         waitForTag("placeDescription")
+        waitForTag("placePhotos")
+        waitForTag("placeForecast")
+    }
+
+    @Test
+    fun aStopTappedOnTheMapGetsItsDeparturesOnceItIsKnownToBeOne() {
+        org.junit.Assume.assumeFalse("the recorded answers", live)
+        launch()
+        // the map only knows a name and a spot; the search index (asked for "Tram …") says it is
+        // the tram stop, whose card then has what a stop's card has
+        lateinit var vm: AppViewModel
+        scenario!!.onActivity { vm = ViewModelProvider(it)[AppViewModel::class.java] }
+        InstrumentationRegistry.getInstrumentation().runOnMainSync { vm.onPoiTapped("Tram Rudolfplatz", TRAM_STOP) }
+        waitForTag("placePanel")
+        waitForTag("placeDepartures")
+        waitForText("S 12")
         waitForTag("placePhotos")
         waitForTag("placeForecast")
     }

@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 // Real MOTIS 2.11 responses (2026-11-20), trimmed: 3 itineraries / 8 stop times each.
 import amsterdam from "./fixtures/plan-amsterdam-utrecht.json";
 import koeln from "./fixtures/plan-koeln-duesseldorf.json";
@@ -15,6 +15,7 @@ import {
   parseDepartures,
   parseLeg,
   parsePlan,
+  planTransit,
   planUrl,
   platformOf,
   vehicleKind,
@@ -268,5 +269,46 @@ describe("line badge text colour", () => {
     expect(lineTextColor("#f39200", "#ffffff")).toBe("#000000");
     expect(lineTextColor("#0a3d91", "#ffffff")).toBe("#ffffff");
     expect(lineTextColor("#ffd800", undefined)).toBe("#000000");
+  });
+});
+
+describe("planTransit", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("keeps the long walks of a retried plan on every page after it", async () => {
+    const asked: URL[] = [];
+    vi.stubGlobal("fetch", async (url: string) => {
+      const u = new URL(url, "http://x");
+      asked.push(u);
+      const long = u.searchParams.get("maxPreTransitTime") === "2700";
+      return new Response(JSON.stringify(long ? koeln : { itineraries: [], direct: [] }));
+    });
+    const trip = {
+      from: [6.9583, 50.943] as [number, number],
+      to: [6.7942, 51.2199] as [number, number],
+      arriveBy: false,
+    };
+    const first = await planTransit(trip);
+    expect(asked).toHaveLength(2);
+    expect(first.laterCursor).toMatch(/^long:LATER\|/);
+    // the second page, and the third: each asked with the long walks
+    const second = await planTransit({ ...trip, cursor: first.laterCursor as string });
+    expect(asked.at(-1)?.searchParams.get("maxPreTransitTime")).toBe("2700");
+    expect(second.laterCursor).toMatch(/^long:LATER\|/);
+    expect(second.earlierCursor).toMatch(/^long:EARLIER\|/);
+    await planTransit({ ...trip, cursor: second.laterCursor as string });
+    expect(asked.at(-1)?.searchParams.get("maxPreTransitTime")).toBe("2700");
+    expect(asked.at(-1)?.searchParams.get("pageCursor")).toMatch(/^LATER\|/);
+  });
+
+  it("leaves the cursors of an ordinary plan as they come", async () => {
+    vi.stubGlobal("fetch", async () => new Response(JSON.stringify(koeln)));
+    const plan = await planTransit({
+      from: [6.9583, 50.943],
+      to: [6.7942, 51.2199],
+      arriveBy: false,
+      cursor: "LATER|x",
+    });
+    expect(plan.laterCursor).toMatch(/^LATER\|/);
   });
 });

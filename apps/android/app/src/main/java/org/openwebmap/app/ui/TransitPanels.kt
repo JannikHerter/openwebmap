@@ -217,6 +217,20 @@ private fun StreetLeg(leg: TransitLeg, duration: (Double) -> String, locale: Loc
                 ).joinToString(" · "),
             )
             Text(leg.to.name.forDisplay(60), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            // asked for step-free, and this walk is not (or nobody could tell)
+            val warning = when {
+                leg.steps -> R.string.walkHasSteps
+                leg.stepsUnchecked -> R.string.walkStepsUnchecked
+                else -> null
+            }
+            warning?.let {
+                Text(
+                    stringResource(it),
+                    Modifier.padding(top = 2.dp).testTag("walkSteps"),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.error,
+                )
+            }
         }
     }
 }

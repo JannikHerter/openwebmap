@@ -1,11 +1,15 @@
 package org.openwebmap.app.data
 
 import androidx.test.core.app.ApplicationProvider
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withContext
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -27,7 +31,7 @@ import java.io.File
 class OfflineStoreTest {
     private val context = ApplicationProvider.getApplicationContext<android.content.Context>()
     private val http = FakeHttp()
-    private val koeln = OfflineRegion("koeln", "Köln", listOf(6.8, 50.85, 7.1, 51.05), mapBytes = 5, routingBytes = 7, built = "2026-11-28T13:06:23Z")
+    private val koeln = OfflineRegion("koeln", "Köln", listOf(6.8, 50.85, 7.1, 51.05), mapBytes = 5, routingBytes = 7, built = "20261128T130623Z")
 
     /** A server whose files are these bytes; a download can be cut off after some of them. */
     private class FakeFiles : FileDownloads {
@@ -35,10 +39,14 @@ class OfflineStoreTest {
         var cutAfter: Int? = null
         val asked = ArrayList<Pair<String, Long>>()
 
+        /** While set, a transfer holds its file open until this completes, also when stopped. */
+        var closing: CompletableDeferred<Unit>? = null
+
         override suspend fun download(path: String, to: File, onProgress: (Long) -> Unit): Boolean {
             val bytes = served[path] ?: return false
             val have = if (to.exists()) to.length().toInt() else 0
             asked += path to have.toLong()
+            closing?.let { withContext(NonCancellable) { it.await() } }
             val end = cutAfter?.let { minOf(bytes.size, have + it) } ?: bytes.size
             to.appendBytes(bytes.copyOfRange(minOf(have, end), end))
             onProgress(to.length())
@@ -47,8 +55,16 @@ class OfflineStoreTest {
     }
 
     private val files = FakeFiles().apply {
-        served["/tiles/offline/koeln.pmtiles"] = "map!!".toByteArray()
-        served["/tiles/offline/koeln.routing.tar"] = "routing".toByteArray()
+        served["/tiles/offline/koeln.20261128T130623Z.pmtiles"] = "map!!".toByteArray()
+        served["/tiles/offline/koeln.20261128T130623Z.routing.tar"] = "routing".toByteArray()
+    }
+
+    /** The next build of the region on the server: other files, here of the same sizes. */
+    private val rebuilt = koeln.copy(built = "20261205T100000Z")
+
+    private fun serveRebuilt() {
+        files.served["/tiles/offline/koeln.20261205T100000Z.pmtiles"] = "MAP??".toByteArray()
+        files.served["/tiles/offline/koeln.20261205T100000Z.routing.tar"] = "ROUTING".toByteArray()
     }
 
     private fun TestScope.store() = OfflineStore(context, http, files, TestScope(StandardTestDispatcher(testScheduler)))
@@ -56,7 +72,7 @@ class OfflineStoreTest {
     @Test
     fun `lists what the server offers`() = runTest {
         http.on("/tiles/offline/regions.json") {
-            ok("""{"regions":[{"id":"koeln","name":"Köln","bbox":[6.8,50.85,7.1,51.05],"mapBytes":5,"routingBytes":7,"built":"2026-11-28T13:06:23Z"}]}""")
+            ok("""{"regions":[{"id":"koeln","name":"Köln","bbox":[6.8,50.85,7.1,51.05],"mapBytes":5,"routingBytes":7,"built":"20261128T130623Z"}]}""")
         }
         val store = store()
         assertEquals(listOf(koeln), store.available())
@@ -100,13 +116,40 @@ class OfflineStoreTest {
         assertEquals(listOf(koeln), store.installed.value)
         assertEquals("map!!", store.mapFile(koeln).readText())
         // the second try asked for the rest of the map only
-        assertEquals("/tiles/offline/koeln.pmtiles" to 3L, files.asked[1])
+        assertEquals("/tiles/offline/koeln.20261128T130623Z.pmtiles" to 3L, files.asked[1])
+    }
+
+    @Test
+    fun `what was begun of one build is not continued with another`() = runTest {
+        val store = store()
+        files.cutAfter = 3
+        store.start(koeln)
+        advanceUntilIdle()
+        // the server builds the region anew, with files of the same sizes
+        serveRebuilt()
+        files.cutAfter = null
+        store.start(rebuilt)
+        advanceUntilIdle()
+        assertEquals(listOf(rebuilt), store.installed.value)
+        // nothing of the old build in it, and nothing of it left on the phone
+        assertEquals("MAP??", store.mapFile(rebuilt).readText())
+        assertEquals("ROUTING", store.routingFile(rebuilt).readText())
+        assertEquals("/tiles/offline/koeln.20261205T100000Z.pmtiles" to 0L, files.asked[1])
+        assertFalse(File(store.mapFile(koeln).path + ".part").exists())
+    }
+
+    @Test
+    fun `a build that is not named like one is not downloaded`() = runTest {
+        val store = store()
+        store.start(koeln.copy(built = "../../x"))
+        advanceUntilIdle()
+        assertNull(store.download.value)
+        assertTrue(files.asked.isEmpty())
     }
 
     @Test
     fun `a file of another size than the list says is not kept`() = runTest {
-        // the server rebuilt the region between the list and the download
-        files.served["/tiles/offline/koeln.routing.tar"] = "another build".toByteArray()
+        files.served["/tiles/offline/koeln.20261128T130623Z.routing.tar"] = "another build".toByteArray()
         val store = store()
         store.start(koeln)
         advanceUntilIdle()
@@ -116,24 +159,71 @@ class OfflineStoreTest {
     }
 
     @Test
-    fun `a newer build replaces the region, deleting removes its files`() = runTest {
+    fun `a newer build replaces the region when it is complete, not before`() = runTest {
         val store = store()
         store.start(koeln)
         advanceUntilIdle()
-        val newer = koeln.copy(mapBytes = 6, built = "2026-12-05T10:00:00Z")
-        files.served["/tiles/offline/koeln.pmtiles"] = "map!!!".toByteArray()
-        store.start(newer)
+        // the update is cut off: the region that was there is still the one to use
+        serveRebuilt()
+        files.cutAfter = 3
+        store.start(rebuilt)
         advanceUntilIdle()
-        assertEquals(listOf(newer), store.installed.value)
-        assertEquals("map!!!", store.mapFile(newer).readText())
-
-        store.delete("koeln")
-        assertEquals(emptyList<OfflineRegion>(), store.installed.value)
+        assertEquals(OfflineDownload.Problem.FAILED, store.download.value?.problem)
+        assertEquals(listOf(koeln), store.installed.value)
+        assertEquals("map!!", store.mapFile(koeln).readText())
+        assertEquals("routing", store.routingFile(koeln).readText())
+        assertEquals(listOf(koeln), store().installed.value)
+        // … and with the rest of it, the new one takes its place and the old files go
+        files.cutAfter = null
+        store.start(rebuilt)
+        advanceUntilIdle()
+        assertEquals(listOf(rebuilt), store.installed.value)
+        assertEquals("MAP??", store.mapFile(rebuilt).readText())
         assertFalse(store.mapFile(koeln).exists())
         assertFalse(store.routingFile(koeln).exists())
+    }
+
+    @Test
+    fun `deleting removes the files, also of a download that was begun`() = runTest {
+        val store = store()
+        store.start(koeln)
+        advanceUntilIdle()
+        serveRebuilt()
+        files.cutAfter = 3
+        store.start(rebuilt)
+        advanceUntilIdle()
+        store.delete("koeln")
+        advanceUntilIdle()
+        assertEquals(emptyList<OfflineRegion>(), store.installed.value)
+        assertNull(store.download.value)
+        assertFalse(store.mapFile(koeln).exists())
+        assertFalse(store.routingFile(koeln).exists())
+        assertFalse(File(store.mapFile(rebuilt).path + ".part").exists())
         // an id that is no file name of ours touches nothing
         store.delete("../installed")
         assertTrue(store.installed.value.isEmpty())
+    }
+
+    @Test
+    fun `a download begun right after stopping one waits until that has let go of its file`() = runTest {
+        val store = store()
+        val closing = CompletableDeferred<Unit>()
+        files.closing = closing
+        store.start(koeln)
+        runCurrent()
+        assertEquals(1, files.asked.size)
+        store.cancel()
+        assertNull(store.download.value)
+        store.start(koeln)
+        runCurrent()
+        // the first transfer still has the file: no second one beside it
+        assertEquals(1, files.asked.size)
+        assertEquals(koeln, store.download.value?.region)
+        files.closing = null
+        closing.complete(Unit)
+        advanceUntilIdle()
+        assertEquals(listOf(koeln), store.installed.value)
+        assertEquals("map!!", store.mapFile(koeln).readText())
     }
 
     @Test

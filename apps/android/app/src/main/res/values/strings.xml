@@ -238,7 +238,9 @@
     <string name="voiceGuidance">Spoken directions</string>
     <string name="walk">Walk</string>
     <string name="walkFor">Walk %1$s</string>
+    <string name="walkHasSteps">This walk has steps or an escalator.</string>
     <string name="walkOnly">Walk all the way: %1$s</string>
+    <string name="walkStepsUnchecked">Whether this walk is step-free couldn\'t be checked.</string>
     <string name="website">Website</string>
     <string name="work">Work</string>
     <string name="zoomIn">Zoom in</string>

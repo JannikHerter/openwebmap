@@ -237,7 +237,9 @@
     <string name="voiceGuidance">Guidage vocal</string>
     <string name="walk">À pied</string>
     <string name="walkFor">%1$s à pied</string>
+    <string name="walkHasSteps">Ce trajet à pied comporte des marches ou un escalator.</string>
     <string name="walkOnly">Tout à pied : %1$s</string>
+    <string name="walkStepsUnchecked">L\'accessibilité sans marches de ce trajet à pied n\'a pas pu être vérifiée.</string>
     <string name="website">Site web</string>
     <string name="work">Travail</string>
     <string name="zoomIn">Zoom avant</string>

@@ -40,6 +40,12 @@ import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
+import kotlinx.coroutines.delay
+import org.openwebmap.app.core.api.DEPARTURES_REFRESH_MS
+import org.openwebmap.app.core.api.isTransitStop
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -365,6 +371,19 @@ private fun PlacePanel(vm: AppViewModel, ui: UiState, place: Place, saved: Place
         }
         // what our servers know about it, each as it arrives
         val extras = ui.placeExtras.takeIf { it.id == place.id }
+        if (extras != null && isTransitStop(place)) {
+            // a stop's board, new every minute while the card is looked at (not behind another
+            // app, not after the card was closed)
+            val owner = LocalLifecycleOwner.current
+            LaunchedEffect(place.id, owner) {
+                owner.repeatOnLifecycle(Lifecycle.State.STARTED) {
+                    while (true) {
+                        vm.refreshDepartures(place)
+                        delay(DEPARTURES_REFRESH_MS)
+                    }
+                }
+            }
+        }
         extras?.departures?.takeIf { it.departures.isNotEmpty() }?.let { board ->
             SectionDivider()
             Text(

@@ -666,10 +666,20 @@ export async function planTransit(q: TransitQuery, signal?: AbortSignal): Promis
       await getJson<MotisPlanResponse>(planUrl(query), signal, q.sharing ? 30_000 : undefined),
     );
   const plan = await ask(q);
+  const mark = (cursor: string | undefined) => (cursor ? `${LONG_WALK}${cursor}` : undefined);
+  if (q.cursor?.startsWith(LONG_WALK)) {
+    // a page of a plan with long walks: the pages after it need the same limits
+    const { earlierCursor: e, laterCursor: l, ...rest } = plan;
+    const [earlier, later] = [mark(e), mark(l)];
+    return {
+      ...rest,
+      ...(earlier ? { earlierCursor: earlier } : {}),
+      ...(later ? { laterCursor: later } : {}),
+    };
+  }
   if (plan.itineraries.length || q.cursor || q.longWalk) return plan;
   const far = await ask({ ...q, longWalk: true });
   if (!far.itineraries.length) return plan;
-  const mark = (cursor: string | undefined) => (cursor ? `${LONG_WALK}${cursor}` : undefined);
   const earlierCursor = mark(far.earlierCursor);
   const laterCursor = mark(far.laterCursor);
   const walk = far.walk ?? plan.walk;

@@ -250,7 +250,8 @@
             "points": "q}du`Bepv}K`C~C??y@tB??|AvB??D`@??~@nA??gF`N??sErL??cBrE??oBdF??}B{C??[a@??kAwA??eAeA??_BsB",
             "precision": 6,
             "length": 28
-          }
+          },
+          "steps": true
         }
       ]
     },

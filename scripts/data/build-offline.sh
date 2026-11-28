@@ -1,16 +1,20 @@
 #!/usr/bin/env bash
 # Builds the packages the Android app downloads for offline use, one pair per region:
 #
-#   data/tiles/offline/<id>.pmtiles       the map of the region (cut from data/tiles/basemap.pmtiles)
-#   data/tiles/offline/<id>.routing.tar   Valhalla's routing tiles of the region
-#   data/tiles/offline/regions.json       the list the app shows, with sizes
+#   data/tiles/offline/<id>.<build>.pmtiles       the map of the region (cut from data/tiles/basemap.pmtiles)
+#   data/tiles/offline/<id>.<build>.routing.tar   Valhalla's routing tiles of the region
+#   data/tiles/offline/regions.json               the list the app shows, with sizes and builds
+#
+# <build> is the time of the build (20261128T130623Z). A build's files never change: the app
+# continues a download that was cut off by asking for the rest of the same file, which must
+# not be another build's. Older builds are removed once the list names the new one.
 #
 #   scripts/data/build-offline.sh              # all regions of offline-regions.tsv
 #   scripts/data/build-offline.sh nederland    # only these
 #   REGION="koeln	Köln	6.8,50.85,7.1,51.05" scripts/data/build-offline.sh koeln   # an extra one
 #
 # Run it after the map and the routing graph were (re)built: routing tiles belong to one
-# build of the graph, and the app replaces a region whose `built` date changed. The gateway
+# build of the graph, and the app replaces a region whose build changed. The gateway
 # serves them with the map, as /tiles/offline/ (data/tiles is its /tiles). Needs data/bin/pmtiles and python3.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
@@ -32,10 +36,11 @@ regions=$(grep -v '^#' scripts/data/offline-regions.tsv | grep -v '^$')
 while IFS=$'\t' read -r id name bbox; do
   [[ -z $id ]] && continue
   if (($# > 0)) && [[ ! " $* " == *" $id "* ]]; then continue; fi
-  echo "==> $id ($name, $bbox)"
-  data/bin/pmtiles extract "$BASEMAP" "$OUT/$id.pmtiles.part" --bbox="$bbox" --maxzoom="$MAP_MAXZOOM" >/dev/null
-  mv "$OUT/$id.pmtiles.part" "$OUT/$id.pmtiles"
-  python3 - "$TILES" "$OUT/$id.routing.tar" "$bbox" <<'PY'
+  [[ $id =~ ^[a-z0-9][a-z0-9-]{0,63}$ ]] || { echo "not a region id: $id" >&2; exit 1; }
+  build=$(date -u +%Y%m%dT%H%M%SZ)
+  echo "==> $id ($name, $bbox), build $build"
+  # the routing tiles first: the pair counts as a build once its map is there
+  python3 - "$TILES" "$OUT/$id.$build.routing.tar" "$bbox" <<'PY'
 import os, sys, tarfile
 tiles, out, bbox = sys.argv[1], sys.argv[2], [float(v) for v in sys.argv[3].split(",")]
 west, south, east, north = bbox
@@ -57,30 +62,48 @@ with tarfile.open(out + ".part", "w") as tar:
 os.replace(out + ".part", out)
 print(f"    {count} routing tiles")
 PY
+  data/bin/pmtiles extract "$BASEMAP" "$OUT/$id.$build.pmtiles.part" --bbox="$bbox" --maxzoom="$MAP_MAXZOOM" >/dev/null
+  mv "$OUT/$id.$build.pmtiles.part" "$OUT/$id.$build.pmtiles"
 done <<<"$regions"
 
-# the list for the app: what is there, how large, and from when
+# the list for the app: the newest complete build of each region, how large, and from when;
+# then away with the builds it no longer names
 python3 - "$OUT" "${REGION:-}" <<'PY'
-import json, os, sys, time
+import glob, json, os, re, sys
 out, extra = sys.argv[1], sys.argv[2]
 lines = [l for l in open("scripts/data/offline-regions.tsv", encoding="utf-8").read().splitlines() if l and not l.startswith("#")]
 if extra:
     lines.append(extra)
-regions = []
+regions, keep = [], {"regions.json"}
 for line in lines:
     rid, name, bbox = line.split("\t")
-    pm, rt = f"{out}/{rid}.pmtiles", f"{out}/{rid}.routing.tar"
-    if not (os.path.isfile(pm) and os.path.isfile(rt)):
+    builds = sorted(
+        m.group(1)
+        for m in (re.fullmatch(re.escape(rid) + r"\.([0-9A-Za-z]+)\.pmtiles", os.path.basename(p)) for p in glob.glob(f"{out}/{rid}.*.pmtiles"))
+        if m and os.path.isfile(f"{out}/{rid}.{m.group(1)}.routing.tar")
+    )
+    if not builds:
         continue
+    build = builds[-1]
+    pm, rt = f"{out}/{rid}.{build}.pmtiles", f"{out}/{rid}.{build}.routing.tar"
+    keep |= {os.path.basename(pm), os.path.basename(rt)}
     regions.append({
         "id": rid,
         "name": name,
         "bbox": [float(v) for v in bbox.split(",")],
         "mapBytes": os.path.getsize(pm),
         "routingBytes": os.path.getsize(rt),
-        # a new build of either file is a new version of the region
-        "built": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(max(os.path.getmtime(pm), os.path.getmtime(rt)))),
+        "built": build,
     })
-json.dump({"regions": regions}, open(f"{out}/regions.json", "w", encoding="utf-8"), ensure_ascii=False, indent=2)
-print(f"==> {len(regions)} region(s) in {out}/regions.json")
+tmp = f"{out}/regions.json.part"
+json.dump({"regions": regions}, open(tmp, "w", encoding="utf-8"), ensure_ascii=False, indent=2)
+os.replace(tmp, f"{out}/regions.json")
+removed = 0
+ours = re.compile(r"[a-z0-9][a-z0-9-]*(\.[0-9A-Za-z]+)?\.(pmtiles|routing\.tar)")
+for path in glob.glob(f"{out}/*"):
+    name = os.path.basename(path)
+    if os.path.isfile(path) and ours.fullmatch(name) and name not in keep:
+        os.remove(path)
+        removed += 1
+print(f"==> {len(regions)} region(s) in {out}/regions.json" + (f", {removed} older file(s) removed" if removed else ""))
 PY

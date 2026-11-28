@@ -1,7 +1,10 @@
 package org.openwebmap.app.data
 
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import okhttp3.Call
@@ -18,12 +21,15 @@ import org.openwebmap.app.core.api.Http
 import org.openwebmap.app.core.api.HttpResponse
 import java.io.IOException
 import java.util.concurrent.TimeUnit
-import kotlin.coroutines.coroutineContext
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 
 /** Answers larger than this aren't read (the largest we expect, flow shapes, is ~1 MB). */
 private const val MAX_BODY_BYTES = 16L * 1024 * 1024
+
+/** Where the part a server sends begins: the first number of `Content-Range: bytes 5-9/10`. */
+internal fun rangeStart(contentRange: String?): Long? =
+    Regex("^bytes (\\d+)-").find(contentRange.orEmpty().trim())?.groupValues?.get(1)?.toLongOrNull()
 
 /** Whether a URL is on the configured server: same scheme, host and port. */
 fun onServer(url: okhttp3.HttpUrl, serverUrl: String): Boolean {
@@ -115,48 +121,63 @@ class OkHttpApi(private val baseUrl: () -> String) : Http, FileDownloads {
         client.newBuilder().callTimeout(0, TimeUnit.SECONDS).readTimeout(30, TimeUnit.SECONDS).build()
     }
 
-    override suspend fun download(path: String, to: java.io.File, onProgress: (Long) -> Unit): Boolean = withContext(Dispatchers.IO) {
+    override suspend fun download(path: String, to: java.io.File, onProgress: (Long) -> Unit): Boolean = coroutineScope {
         val base = baseUrl()
-        if (base.isEmpty() || !path.startsWith("/tiles/offline/")) return@withContext false
-        val url = "$base$path".toHttpUrlOrNull()?.takeIf { onServer(it, base) } ?: return@withContext false
+        if (base.isEmpty() || !path.startsWith("/tiles/offline/")) return@coroutineScope false
+        val url = "$base$path".toHttpUrlOrNull()?.takeIf { onServer(it, base) } ?: return@coroutineScope false
         val have = if (to.exists()) to.length() else 0L
         val request = Request.Builder().url(url).apply { if (have > 0) header("Range", "bytes=$have-") }.build()
         val call = downloads.newCall(request)
-        val job = coroutineContext[Job]
-        // cancelling the coroutine ends the transfer (the blocking read fails)
-        val handle = job?.invokeOnCompletion { call.cancel() }
-        try {
-            call.execute().use { response ->
-                // nothing left to get: the file was complete already
-                if (response.code == 416) return@withContext true
-                if (!response.isSuccessful) return@withContext false
-                val body = response.body ?: return@withContext false
-                // a server that ignores the range sends the whole file: start over
-                val append = response.code == 206 && have > 0
-                java.io.FileOutputStream(to, append).use { out ->
-                    var done = if (append) have else 0L
-                    val buffer = ByteArray(256 * 1024)
-                    val input = body.byteStream()
-                    var lastReport = 0L
-                    while (true) {
-                        val n = input.read(buffer)
-                        if (n < 0) break
-                        out.write(buffer, 0, n)
-                        done += n
-                        if (done - lastReport >= 1024 * 1024) {
-                            lastReport = done
-                            onProgress(done)
-                        }
-                    }
-                    onProgress(done)
-                }
-                true
+        // stopping the download ends the transfer at once (its blocking read fails); this
+        // function still only returns when the file below is closed
+        val watcher = launch(start = CoroutineStart.UNDISPATCHED) {
+            try {
+                awaitCancellation()
+            } finally {
+                call.cancel()
             }
-        } catch (_: IOException) {
-            false
-        } finally {
-            handle?.dispose()
         }
+        try {
+            withContext(Dispatchers.IO) { transfer(call, to, have, onProgress) }
+        } finally {
+            watcher.cancel()
+        }
+    }
+
+    private fun transfer(call: Call, to: java.io.File, have: Long, onProgress: (Long) -> Unit): Boolean = try {
+        call.execute().use { response ->
+            // nothing left to get: the file was complete already
+            if (response.code == 416) return true
+            if (!response.isSuccessful) return false
+            val body = response.body ?: return false
+            // a server that ignores the range sends the whole file: start over
+            val append = response.code == 206 && have > 0
+            if (append && rangeStart(response.header("Content-Range")) != have) {
+                // not the part that was asked for: nothing to put behind what is there
+                to.delete()
+                return false
+            }
+            java.io.FileOutputStream(to, append).use { out ->
+                var done = if (append) have else 0L
+                val buffer = ByteArray(256 * 1024)
+                val input = body.byteStream()
+                var lastReport = 0L
+                while (true) {
+                    val n = input.read(buffer)
+                    if (n < 0) break
+                    out.write(buffer, 0, n)
+                    done += n
+                    if (done - lastReport >= 1024 * 1024) {
+                        lastReport = done
+                        onProgress(done)
+                    }
+                }
+                onProgress(done)
+            }
+            true
+        }
+    } catch (_: IOException) {
+        false
     }
 
     private suspend fun execute(request: Request): HttpResponse = suspendCancellableCoroutine { cont ->

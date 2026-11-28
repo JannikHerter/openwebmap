@@ -77,6 +77,9 @@ internal data class MotisLeg(
     val legGeometry: MotisGeometry = MotisGeometry(),
     val alerts: List<MotisAlert>? = null,
     val rental: MotisRental? = null,
+    /** Set by our transit service on walks of a step-free plan (apps/transit/src/plan.ts). */
+    val steps: Boolean? = null,
+    val stepsUnchecked: Boolean? = null,
 )
 
 @Serializable
@@ -167,6 +170,10 @@ data class TransitLeg(
     val intermediateStops: List<TransitStop> = emptyList(),
     val cancelled: Boolean = false,
     val alerts: List<String> = emptyList(),
+    /** A walk with steps or an escalator: no step-free way (wheelchair) was found. */
+    val steps: Boolean = false,
+    /** A walk that couldn't be checked for steps (wheelchair). */
+    val stepsUnchecked: Boolean = false,
 )
 
 data class TransitItinerary(
@@ -371,6 +378,8 @@ internal fun parseLeg(leg: MotisLeg): TransitLeg {
         intermediateStops = leg.intermediateStops.orEmpty().map(::stopOf),
         cancelled = leg.cancelled == true,
         alerts = alertTexts(leg.alerts),
+        steps = leg.steps == true,
+        stepsUnchecked = leg.steps != true && leg.stepsUnchecked == true,
     )
     if (leg.mode == "RENTAL") {
         out = out.copy(rentalSystem = leg.rental?.systemName.orEmpty(), rentalStation = leg.rental?.fromStationName?.takeIf { it.isNotEmpty() })
@@ -465,6 +474,8 @@ data class TransitQuery(
 /** Marks our cursors of a plan with long walks: its pages need the same limits. */
 private const val LONG_WALK = "long:"
 
+private fun long(cursor: String?) = cursor?.let { LONG_WALK + it }
+
 private fun latLon(p: LngLat) = String.format(Locale.ROOT, "%.6f,%.6f", p.lat, p.lon)
 
 internal fun planQuery(q: TransitQuery, language: String): List<Pair<String, String>> {
@@ -511,14 +522,16 @@ class TransitApi(private val http: Http, private val language: () -> String) {
     suspend fun plan(q: TransitQuery): TransitPlan {
         suspend fun ask(query: TransitQuery) = parsePlan(get<MotisPlanResponse>("/api/transit/v6/plan", planQuery(query, language())))
         val plan = ask(q)
+        // a page of a plan with long walks: the pages after it need the same limits
+        if (q.cursor?.startsWith(LONG_WALK) == true) return plan.copy(earlierCursor = long(plan.earlierCursor), laterCursor = long(plan.laterCursor))
         if (plan.itineraries.isNotEmpty() || q.cursor != null || q.longWalk) return plan
         val far = ask(q.copy(longWalk = true))
         if (far.itineraries.isEmpty()) return plan
         return TransitPlan(
             itineraries = far.itineraries,
             walk = far.walk ?: plan.walk,
-            earlierCursor = far.earlierCursor?.let { LONG_WALK + it },
-            laterCursor = far.laterCursor?.let { LONG_WALK + it },
+            earlierCursor = long(far.earlierCursor),
+            laterCursor = long(far.laterCursor),
         )
     }
 

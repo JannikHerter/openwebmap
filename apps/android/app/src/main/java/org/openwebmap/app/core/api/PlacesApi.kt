@@ -62,17 +62,32 @@ data class Forecast(
 /** Photo paths are only ever ones of the places service's image proxy. */
 fun isProxiedImage(path: String): Boolean = path.startsWith("/api/places/v1/image/") && !path.contains("..")
 
-/** Whether a place is a stop or station of public transport (its card shows departures). */
+/*
+ * Port of apps/web/src/transit/stops.ts.
+ *
+ * OSM values (of railway=*, public_transport=*, highway=*, amenity=* or the basemap's POI
+ * kind) that mark a public transport stop or station: their place card shows departures.
+ */
+private val STOP_VALUES = setOf(
+    "station", "train_station", "halt", "stop", "stop_area", "stop_position", "platform", "tram_stop", "bus_stop",
+    "bus_station", "subway_station", "subway_entrance", "light_rail_station", "ferry_terminal",
+)
+
+private val STOP_KEYS = setOf("railway", "public_transport", "highway", "amenity", "station")
+
+/** Whether a place is a stop or station of public transport. */
 fun isTransitStop(place: Place): Boolean {
-    val category = place.category ?: return place.tags["public_transport"] in setOf("station", "platform", "stop_position")
-    return category in STOP_CATEGORIES || place.tags["public_transport"] in setOf("station", "platform", "stop_position")
+    val category = place.category
+    if (place.isPin || category.isNullOrEmpty()) return false
+    val key = category.substringBefore('=')
+    val value = category.substringAfter('=', "")
+    // the station building: search often finds it before the station (Utrecht Centraal)
+    if (key == "building") return value == "train_station"
+    return key in STOP_KEYS && value in STOP_VALUES
 }
 
-private val STOP_CATEGORIES = setOf(
-    "railway=station", "railway=halt", "railway=tram_stop", "railway=stop", "railway=platform", "railway=subway_entrance",
-    "highway=bus_stop", "amenity=bus_station", "amenity=ferry_terminal",
-    "public_transport=station", "public_transport=platform", "public_transport=stop_position",
-)
+/** How often a stop's card asks for its departures while it is on the screen. */
+const val DEPARTURES_REFRESH_MS = 60_000L
 
 class PlacesApi(private val http: Http, private val language: () -> String) {
     private suspend inline fun <reified T> get(path: String, query: List<Pair<String, String>>): T? {

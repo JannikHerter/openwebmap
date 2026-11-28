@@ -36,7 +36,14 @@ describe("live location encryption", () => {
     expect(await decryptPosition(other, blob)).toBeUndefined();
     const own = await importKey(a.text);
     if (!own) throw new Error("key import failed");
-    const tampered = { ...blob, data: `${blob.data.slice(0, -2)}AA` };
+    // one character in the middle becomes another one (the last ones can decode to the same
+    // bytes: this test failed about once in a thousand runs when it changed those)
+    const mid = Math.floor(blob.data.length / 2);
+    const other6 = blob.data[mid] === "A" ? "B" : "A";
+    const tampered = {
+      ...blob,
+      data: `${blob.data.slice(0, mid)}${other6}${blob.data.slice(mid + 1)}`,
+    };
     expect(await decryptPosition(own, tampered)).toBeUndefined();
   });
 

@@ -88,16 +88,28 @@ class PlacesApiTest {
     }
 
     @Test
-    fun `knows a stop of public transport by its tags`() {
-        fun place(category: String?, tags: Map<String, String> = emptyMap()) =
-            Place(id = "x", name = "x", lngLat = LngLat(0.0, 0.0), category = category, tags = tags)
+    fun `recognises stations and stops from the search index and the basemap`() {
+        // the cases of apps/web/src/transit/stops.test.ts
+        fun place(category: String?, isPin: Boolean = false) =
+            Place(id = "x", name = "x", lngLat = LngLat(0.0, 0.0), category = category, isPin = isPin)
         assertTrue(isTransitStop(place("railway=station")))
+        assertTrue(isTransitStop(place("public_transport=station")))
         assertTrue(isTransitStop(place("highway=bus_stop")))
         assertTrue(isTransitStop(place("railway=tram_stop")))
-        assertTrue(isTransitStop(place("amenity=cafe", mapOf("public_transport" to "platform"))))
-        assertTrue(isTransitStop(place(null, mapOf("public_transport" to "station"))))
-        assertFalse(isTransitStop(place("amenity=restaurant")))
+        // basemap POI kinds are labelled amenity=<kind>
+        assertTrue(isTransitStop(place("amenity=train_station")))
+        assertTrue(isTransitStop(place("amenity=ferry_terminal")))
+        // the station building, which search often finds first (Utrecht Centraal)
+        assertTrue(isTransitStop(place("building=train_station")))
+        assertTrue(isTransitStop(place("railway=subway_entrance")))
+        assertTrue(isTransitStop(place("station=light_rail_station")))
+
+        // other places and dropped pins
+        assertFalse(isTransitStop(place("amenity=fuel")))
+        assertFalse(isTransitStop(place("amenity=charging_station")))
+        assertFalse(isTransitStop(place("building=yes")))
         assertFalse(isTransitStop(place(null)))
+        assertFalse(isTransitStop(place("railway=station", isPin = true)))
         assertFalse(isTransitStop(place("railway=level_crossing")))
     }
 

@@ -26,7 +26,6 @@ import org.openwebmap.app.core.api.DepartureBoard
 import org.openwebmap.app.core.api.Forecast
 import org.openwebmap.app.core.api.PlaceMedia
 import org.openwebmap.app.core.api.RoutingException
-import org.openwebmap.app.core.api.isTransitStop
 import org.openwebmap.app.core.api.TransitException
 import org.openwebmap.app.core.api.TransitItinerary
 import org.openwebmap.app.core.api.TransitPlan
@@ -489,11 +488,15 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     private var extrasJob: Job? = null
 
-    /** Photos, a description, the weather and (at stops) the departures: each when it arrives. */
-    private fun loadPlaceExtras(place: Place) {
+    /**
+     * Photos, a description and the weather of a place card: each when it arrives. `carried`:
+     * the weather already fetched for the same spot (a place tapped on the map, before the
+     * search index said what it is).
+     */
+    private fun loadPlaceExtras(place: Place, carried: Forecast? = null) {
         if (_ui.value.placeExtras.id == place.id) return
         extrasJob?.cancel()
-        _ui.update { it.copy(placeExtras = PlaceExtras(id = place.id)) }
+        _ui.update { it.copy(placeExtras = PlaceExtras(id = place.id, forecast = carried)) }
         if (place.isMyLocation) return
         fun put(change: (PlaceExtras) -> PlaceExtras) = _ui.update {
             if (it.placeExtras.id == place.id) it.copy(placeExtras = change(it.placeExtras)) else it
@@ -501,18 +504,23 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         extrasJob = viewModelScope.launch {
             // a dropped pin has no photos of its own (nearby ones would be of something else)
             if (!place.isPin) launch { c.placeInfo.media(place)?.let { m -> put { it.copy(media = m) } } }
-            launch { c.placeInfo.forecast(place.lngLat)?.let { f -> put { it.copy(forecast = f) } } }
-            if (isTransitStop(place)) {
-                launch {
-                    try {
-                        val board = c.transit.departures(place.lngLat)
-                        put { it.copy(departures = board) }
-                    } catch (_: TransitException) {
-                        // no board rather than an error on a place card
-                    }
-                }
-            }
+            if (carried == null) launch { c.placeInfo.forecast(place.lngLat)?.let { f -> put { it.copy(forecast = f) } } }
         }
+    }
+
+    /**
+     * The departures of a stop's card. The card asks while it is on the screen, again every
+     * minute (`PlacePanel`): a board that was right when the card was opened shows trains that
+     * have left.
+     */
+    suspend fun refreshDepartures(place: Place) {
+        val board = try {
+            c.transit.departures(place.lngLat)
+        } catch (_: TransitException) {
+            // the board that is there (or none) rather than an error on a place card
+            return
+        }
+        _ui.update { if (it.placeExtras.id == place.id) it.copy(placeExtras = it.placeExtras.copy(departures = board)) else it }
     }
 
     /** A photo of a place card; null if it can't be had. */
@@ -538,7 +546,12 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 return@launch
             }
             val match = near.firstOrNull { org.openwebmap.app.core.geo.distanceM(it.lngLat, at) < 150 } ?: return@launch
+            if (_ui.value.place?.id != shown.id) return@launch
+            // what the card had of the spot stays (the weather); the rest is asked for the
+            // place it turned out to be: its photos, and at a stop its departures
+            val weather = _ui.value.placeExtras.takeIf { it.id == shown.id }?.forecast
             _ui.update { if (it.place?.id == shown.id) it.copy(place = match) else it }
+            if (_ui.value.place?.id == match.id) loadPlaceExtras(match, weather)
         }
     }
 
@@ -670,7 +683,19 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun setOfflineMode(on: Boolean) = c.settings.update { it.copy(offline = on) }
-    fun downloadRegion(region: OfflineRegion) = c.offline.start(region)
+
+    /**
+     * Downloads a region: the build the server has now, whatever the list on the screen says
+     * (it may have been built anew since the list was read; a build's files are its own).
+     */
+    fun downloadRegion(region: OfflineRegion) {
+        viewModelScope.launch {
+            val list = c.offline.available()
+            if (list != null) _ui.update { it.copy(offlineAvailable = list, offlineLoad = Load.DONE) }
+            c.offline.start(list?.firstOrNull { it.id == region.id } ?: region)
+        }
+    }
+
     fun cancelDownload() = c.offline.cancel()
     fun deleteRegion(id: String) = c.offline.delete(id)
 

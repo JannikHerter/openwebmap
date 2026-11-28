@@ -15,7 +15,6 @@ import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import org.openwebmap.app.OwmApp
@@ -43,10 +42,10 @@ class OwmCarSession(private val createRenderer: (CarContext) -> CarMapRenderer =
         val container = (carContext.applicationContext as OwmApp).container
         val renderer = createRenderer(carContext)
         val map = CarMap(renderer, container.settings, container::offlineMapHere) { container.strings.language }
-        // the connection comes and goes, a region arrives: the map is drawn from the phone or
-        // from the server accordingly
-        lifecycleScope.launch { container.connectivity.online.drop(1).collect { map.applyStyle() } }
-        lifecycleScope.launch { container.offline.installed.drop(1).collect { map.applyStyle() } }
+        // the connection comes and goes, offline mode is switched on the phone, a region
+        // arrives, the first position does, the car drives into another region: the map is
+        // drawn from the phone or from the server accordingly
+        lifecycleScope.launch { container.offlineMapChanges.collect { map.applyStyle() } }
         map.setDark(carContext.isDarkMode)
         val env = CarEnv(carContext, container, map)
         this.env = env

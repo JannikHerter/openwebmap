@@ -180,6 +180,37 @@ class TransitTest {
         assertEquals(2, http.to("/api/transit/v6/plan").size)
         assertEquals(3, plan.itineraries.size)
         assertTrue(plan.laterCursor!!.startsWith("long:LATER|"))
+        // the page after it is asked with the long walks, and so is the one after that
+        val api = TransitApi(http) { "en" }
+        val second = api.plan(TransitQuery(LngLat(6.9583, 50.943), LngLat(6.7942, 51.2199), cursor = plan.laterCursor))
+        assertEquals("2700", http.requests.last().query.toMap()["maxPreTransitTime"])
+        assertTrue(second.laterCursor!!.startsWith("long:LATER|"))
+        assertTrue(second.earlierCursor!!.startsWith("long:EARLIER|"))
+        api.plan(TransitQuery(LngLat(6.9583, 50.943), LngLat(6.7942, 51.2199), cursor = second.laterCursor))
+        assertEquals("2700", http.requests.last().query.toMap()["maxPreTransitTime"])
+        // … while the pages of an ordinary plan keep their cursors as they come
+        val server = FakeHttp()
+        server.on("/api/transit/v6/plan") { ok(fixture("transit/plan-koeln-duesseldorf.json")) }
+        val plain = TransitApi(server) { "en" }.plan(TransitQuery(LngLat(6.9583, 50.943), LngLat(6.7942, 51.2199), cursor = "LATER|x"))
+        assertTrue(plain.laterCursor!!.startsWith("LATER|"))
+        assertEquals("900", server.requests.last().query.toMap()["maxPreTransitTime"])
+    }
+
+    @Test
+    fun `a walk of a step-free plan says when it has steps, or when nobody could tell`() {
+        fun walk(more: String) = parseLeg(
+            lenientJson.decodeFromString<MotisLeg>(
+                """{"mode":"WALK","from":{"name":"A","lat":50.94,"lon":6.95},"to":{"name":"B","lat":50.941,"lon":6.951},
+                "duration":120,"startTime":"2026-11-28T10:00:00Z","endTime":"2026-11-28T10:02:00Z","legGeometry":{"points":"","precision":6}$more}""",
+            ),
+        )
+        assertTrue(walk(""","steps":true""").steps)
+        assertFalse(walk(""","steps":true""").stepsUnchecked)
+        assertTrue(walk(""","stepsUnchecked":true""").stepsUnchecked)
+        assertFalse(walk(""","stepsUnchecked":true""").steps)
+        // known to have steps says more than "unchecked"
+        assertFalse(walk(""","steps":true,"stepsUnchecked":true""").stepsUnchecked)
+        assertFalse(walk("").steps || walk("").stepsUnchecked)
     }
 
     @Test

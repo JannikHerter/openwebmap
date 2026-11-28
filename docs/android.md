@@ -103,12 +103,14 @@ OwmApp.kt      AppContainer: everything that lives as long as the process
 - **Directions** have four tabs: car, bike and walking (the router, with stops on the way and,
   for bike and walking, the heights along the route) and public transport (the transit
   service's plans, `core/api/Transit.kt`, a port of the web app's `transit/motis.ts`: leave
-  now, at a time or arrive by one, step-free walks, earlier and later connections). A
+  now, at a time or arrive by one, step-free walks, earlier and later connections). A walk of
+  a step-free plan that has steps, or that the service couldn't check, says so. A
   connection is read, not navigated. Changing an option keeps the routes on the screen,
   dimmed, until the new ones arrive.
 - **Place cards** show what OpenStreetMap has (opening hours with "open now" where they are
-  simple enough to work out, phone, website) and what our servers know: departures at stops,
-  photos and a description (through the places service's image proxy, never from a third
+  simple enough to work out, phone, website) and what our servers know: departures at stops
+  (asked again every minute while the card is on the screen; which places are stops follows
+  the web app's `transit/stops.ts`), photos and a description (through the places service's image proxy, never from a third
   party; each photo with its credit), and the weather.
 - **Layout** (`ui/Layout.kt`, unit-tested): a sheet at the bottom on phones; a side panel
   from 600 dp width; on a foldable held like a book the panel on the left page and the map on
@@ -269,24 +271,37 @@ Until the app has passed Google's review for navigation apps, cars only show it 
 A region is two files from the server, downloaded under Settings → Offline maps and kept in
 the app's folder on the shared storage (Android removes them with the app):
 
-- `<id>.pmtiles`, the region's map (cut from the basemap, one zoom level below the server's).
-  MapLibre draws it from the file (`pmtiles://file://…`); fonts and sprites come from the app
-  (`assets/offline`, copied by `scripts/copy-offline-assets.sh`).
-- `<id>.routing.tar`, Valhalla's routing tiles of the region. Valhalla itself runs on the
-  phone (`io.github.rallista:valhalla-mobile`, Valhalla 3.9.2; ~7 MB per processor type) and
-  answers the same JSON requests as the server (`data/Offline.kt`, `core/offline`).
+- `<id>.<build>.pmtiles`, the region's map (cut from the basemap, one zoom level below the
+  server's). MapLibre draws it from the file (`pmtiles://file://…`); fonts and sprites come
+  from the app (`assets/offline`, copied by `scripts/copy-offline-assets.sh`).
+- `<id>.<build>.routing.tar`, Valhalla's routing tiles of the region. Valhalla itself runs on
+  the phone (`io.github.rallista:valhalla-mobile`, Valhalla 3.9.2; 6–8 MB per processor type)
+  and answers the same JSON requests as the server (`data/Offline.kt`, `core/offline`).
 
 The server builds them with `scripts/data/build-offline.sh` (regions in
 `scripts/data/offline-regions.tsv`) into `data/tiles/offline`, which the gateway serves as
 `/tiles/offline/` with the map. Run it again after the map or the routing graph was rebuilt:
-the app offers "Update" for a region whose build date changed.
+the app offers "Update" for a region whose build changed.
+
+**A build's files never change.** `<build>` is the time of the build (`20261128T130623Z`), in
+the names on the server and on the phone. A download that was cut off goes on by asking for
+the rest of the same file (`Range`), which is therefore never another build's; the script
+removes older builds once `regions.json` names the new one, so a download of an old build
+ends with "failed" and starts over with the new one on the next tap (the app reads the list
+again before every download). An update is downloaded beside the region in use, which is
+replaced when both new files are complete: an update that fails leaves the old region
+working, and needs room for both for that time.
 
 When they are used: in offline mode (a switch), or by itself while Android reports no
-connection. The map then comes from the smallest downloaded region under the middle of the
-view. A route is asked of the server first unless offline; when the server gives no answer
-(or offline), the phone's Valhalla answers if **one downloaded region contains the whole
-trip**. Navigation reroutes the same way, so a trip that began online goes on in a dead
-zone. A badge on the map says "Offline", or that no region covers the view.
+connection. The phone's map then comes from the smallest downloaded region under the middle
+of the view, the car's from the region the car is in. A route is asked of the server first
+unless offline. The phone's Valhalla answers instead if **one downloaded region contains the
+whole trip** and the server gives no answer: no connection, none within 5 s (a dead zone
+where the phone still counts as connected), a gateway whose router is down (5xx), or
+something that is no router's answer (a Wi-Fi's login page). After that the phone is asked
+first for a minute (`RoutingHttp`). Navigation reroutes the same way, so a trip that began
+online goes on in a dead zone. A badge on the map says "Offline", or that no region covers
+the view.
 
 Sizes: routing tiles are large (a city region ~250 MB, a federal state 1–2 GB with its map).
 Downloads resume where they stopped but run only while the app is open.

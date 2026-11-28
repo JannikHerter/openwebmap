@@ -19,16 +19,21 @@ import org.openwebmap.app.core.geo.decodePolyline
 
 @Serializable
 data class OfflineRegion(
-    /** Also the name of its files: `<id>.pmtiles`, `<id>.routing.tar`. */
     val id: String = "",
     val name: String = "",
     /** west, south, east, north */
     val bbox: List<Double> = emptyList(),
     val mapBytes: Long = 0,
     val routingBytes: Long = 0,
-    /** When the server built it (ISO): another date is another version. */
+    /**
+     * The server's build of it, as a time (`20261128T130623Z`): another one is another version,
+     * with files of its own.
+     */
     val built: String = "",
 ) {
+    /** What its files are called, on the server and on the phone: `<files>.pmtiles`, `<files>.routing.tar`. */
+    val files: String get() = "$id.$built"
+
     val bounds: BBox? get() = bbox.takeIf { it.size == 4 }?.let { BBox(it[0], it[1], it[2], it[3]) }
     val bytes: Long get() = mapBytes + routingBytes
     fun contains(p: LngLat): Boolean = bounds?.contains(p) == true
@@ -38,17 +43,21 @@ data class OfflineRegion(
 internal data class RegionList(val regions: List<OfflineRegion> = emptyList())
 
 private val REGION_ID = Regex("^[a-z0-9][a-z0-9-]{0,63}$")
+private val BUILD_STAMP = Regex("^[0-9A-Za-z]{1,32}$")
 private val lenient = Json { ignoreUnknownKeys = true }
 
 /** Ids become file names here and paths on the server: only what such a name of ours may be. */
 fun isRegionId(id: String): Boolean = REGION_ID.matches(id)
+
+/** A build's name is part of file names and paths too. */
+fun isBuildStamp(built: String): Boolean = BUILD_STAMP.matches(built)
 
 /** The regions of a list, without what is no usable region (an odd id, no box, no size). */
 fun parseRegions(json: String): List<OfflineRegion> {
     val list = runCatching { lenient.decodeFromString<RegionList>(json) }.getOrNull() ?: return emptyList()
     return list.regions.filter { r ->
         val b = r.bounds
-        isRegionId(r.id) && b != null && b.west < b.east && b.south < b.north && r.mapBytes > 0 && r.routingBytes > 0
+        isRegionId(r.id) && isBuildStamp(r.built) && b != null && b.west < b.east && b.south < b.north && r.mapBytes > 0 && r.routingBytes > 0
     }.map { it.copy(name = it.name.take(80).ifBlank { it.id }) }
 }
 

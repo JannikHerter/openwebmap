@@ -237,7 +237,9 @@
     <string name="voiceGuidance">Sprachansagen</string>
     <string name="walk">Zu Fuß</string>
     <string name="walkFor">%1$s zu Fuß</string>
+    <string name="walkHasSteps">Dieser Weg hat Stufen oder eine Rolltreppe.</string>
     <string name="walkOnly">Ganz zu Fuß: %1$s</string>
+    <string name="walkStepsUnchecked">Ob dieser Weg stufenlos ist, konnte nicht geprüft werden.</string>
     <string name="website">Webseite</string>
     <string name="work">Arbeit</string>
     <string name="zoomIn">Hineinzoomen</string>

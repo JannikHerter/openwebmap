@@ -5,6 +5,14 @@ import android.content.Context
 import android.util.Log
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.onStart
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import org.openwebmap.app.core.api.FileDownloads
 import org.openwebmap.app.core.offline.regionAt
@@ -75,9 +83,30 @@ class AppContainer(
         return regionAt(offline.installed.value, at)?.let { offline.mapFile(it).path }
     }
 
+    /**
+     * `offlineMapHere` as it changes: with offline mode, the connection, a region arriving or
+     * going, and the position (the first one, and driving from one region into another). For a
+     * map that follows the position, as the car's does.
+     */
+    val offlineMapChanges: Flow<String?> by lazy {
+        combine(
+            settings.prefs.map { it.offline }.distinctUntilChanged(),
+            connectivity.online,
+            offline.installed,
+            // which region the position is in, not every position
+            location.fixes.map { fix -> regionAt(offline.installed.value, fix.lngLat)?.files }.onStart { emit(null) }.distinctUntilChanged(),
+        ) { _, _, _, _ -> offlineMapHere() }.distinctUntilChanged()
+    }
+
     val geocoder = Geocoder(http) { strings.language }
     val router = Router(
-        RoutingHttp(http, { offline.installed.value }, { offline.routingFile(it).takeIf(java.io.File::isFile) }, offlineEngine) { offlineActive },
+        RoutingHttp(
+            http,
+            regions = { offline.installed.value },
+            tilesOf = { offline.routingFile(it).takeIf(java.io.File::isFile) },
+            engine = offlineEngine,
+            offlineFirst = { offlineActive },
+        ),
         { strings.locale },
         strings::arriveAtStop,
     )
@@ -97,6 +126,14 @@ class AppContainer(
     val navigation = NavigationController(
         context, scope, NavigationSession(scope, router, traffic, strings, voice), location, voice, settings,
     )
+
+    init {
+        // a region was deleted or replaced: the routing engine lets go of its file, or the
+        // storage would not get the space back while the app runs
+        scope.launch {
+            offline.installed.drop(1).collect { withContext(Dispatchers.Default) { offlineEngine.closeIfGone() } }
+        }
+    }
 }
 
 class OwmApp : Application() {

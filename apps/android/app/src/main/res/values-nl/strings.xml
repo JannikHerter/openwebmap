@@ -237,7 +237,9 @@
     <string name="voiceGuidance">Gesproken aanwijzingen</string>
     <string name="walk">Lopen</string>
     <string name="walkFor">%1$s lopen</string>
+    <string name="walkHasSteps">Deze looproute heeft trappen of een roltrap.</string>
     <string name="walkOnly">Helemaal lopen: %1$s</string>
+    <string name="walkStepsUnchecked">Of deze looproute drempelvrij is, kon niet worden gecontroleerd.</string>
     <string name="website">Website</string>
     <string name="work">Werk</string>
     <string name="zoomIn">Inzoomen</string>
