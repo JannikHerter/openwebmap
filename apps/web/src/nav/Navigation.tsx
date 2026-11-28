@@ -569,7 +569,10 @@ export function Navigation() {
     if (!route || !motorised || route.departAt !== undefined) return;
     const controller = new AbortController();
     let soon: ReturnType<typeof setTimeout> | undefined;
+    // one check at a time: the recheck after a closure and the regular one must not both ask
+    let asking = false;
     const check = () => {
+      if (asking) return;
       const p = progressRef.current;
       const here = fixRef.current;
       const trip = tripRef.current;
@@ -597,6 +600,7 @@ export function Navigation() {
       remainingShape[0] = p.snap.point;
       // both with the traffic of now: the planned times of the current route say nothing
       // about a jam that built up on it since
+      asking = true;
       Promise.all([
         fetchLiveRoute(points, "auto", trip.options, controller.signal),
         // without it a closure can still be gone round
@@ -660,7 +664,10 @@ export function Navigation() {
             false,
           );
         })
-        .catch(() => {}); // no answer: keep the route, try again next time
+        .catch(() => {}) // no answer: keep the route, try again next time
+        .finally(() => {
+          asking = false;
+        });
     };
     const timer = setInterval(check, simulate ? FASTER_CHECK_SIMULATED_MS : FASTER_CHECK_MS);
     return () => {
@@ -704,8 +711,10 @@ export function Navigation() {
   const arrived =
     progress !== undefined &&
     // the route must be the one being driven: while a new one is asked for, its end may be
-    // across a canal from the road the car is on
+    // across a canal from the road the car is on; and the fix must be on it (one that snaps
+    // to its end from the other bank, too vague to ask for a new route, is not an arrival)
     routeStatus === "ready" &&
+    progress.snap.distanceM <= OFF_ROUTE_M &&
     progress.remainingM < ARRIVAL_M &&
     (fix?.accuracyM ?? 0) <= ARRIVAL_MAX_ACCURACY_M &&
     fromEndM <= Math.max(ARRIVAL_RADIUS_M, fix?.accuracyM ?? 0);

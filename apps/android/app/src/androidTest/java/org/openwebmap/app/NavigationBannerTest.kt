@@ -123,6 +123,17 @@ class NavigationBannerTest {
         assertEquals(1, shown("navDistance"))
         assertEquals(0, shown("navGps"))
 
+        // a good position beside the route (the start of a trip in a car park): where to go
+        state = driving.copy(progress = driving.progress!!.copy(snap = driving.progress!!.snap.copy(distanceM = 80.0)))
+        compose.waitForIdle()
+        assertEquals(1, shown("navToRoute"))
+        assertEquals(0, shown("navDistance") + shown("navInstruction") + shown("navLastTurn"))
+        // … and when the signal goes there: not that road's turn as "the last position's"
+        state = state.copy(gps = GpsProblem.WAITING)
+        compose.waitForIdle()
+        assertEquals(1, shown("navGps"))
+        assertEquals(0, shown("navDistance") + shown("navInstruction") + shown("navLastTurn") + shown("navToRoute"))
+
         // no position to come by itself: nothing of the turn
         state = driving.copy(gps = GpsProblem.DENIED)
         compose.waitForIdle()

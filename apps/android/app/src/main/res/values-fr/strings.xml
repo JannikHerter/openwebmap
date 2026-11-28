@@ -149,6 +149,7 @@
     <string name="thenLabel">Puis</string>
     <string name="to">Destination</string>
     <string name="toilets">Toilettes</string>
+    <string name="toRoute">Rejoignez l\'itinéraire sur la carte.</string>
     <string name="traffic">Trafic</string>
     <string name="trafficAhead">Dans %1$s, info trafic : %2$s.</string>
     <string name="trafficDelay">%1$s min de plus à cause du trafic</string>

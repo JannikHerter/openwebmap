@@ -150,6 +150,7 @@
     <string name="thenLabel">Then</string>
     <string name="to">Destination</string>
     <string name="toilets">Toilets</string>
+    <string name="toRoute">Make your way to the route on the map.</string>
     <string name="traffic">Traffic</string>
     <string name="trafficAhead">Traffic report ahead in %1$s: %2$s.</string>
     <string name="trafficDelay">%1$s min slower due to traffic</string>

@@ -171,6 +171,12 @@ describe("canStillFollow", () => {
     expect(canStillFollow(ramp, road, road[4] as LngLat, 200)).toBe(true);
   });
 
+  it("is not fooled by a lane that runs 8 m beside the road", () => {
+    // behind a barrier: its entrance is behind the car
+    const lane: LngLat[] = road.map(([lon, lat]): LngLat => [lon, lat + 0.000072]);
+    expect(canStillFollow(lane, road, road[10] as LngLat, 200)).toBe(false);
+  });
+
   it("is not fooled by a way that starts back the way the car came", () => {
     // from the car at point 10 west along the same road for 350 m, then off it
     const back: LngLat[] = [...road.slice(5, 11).reverse(), [6.905, 50.91], [7.1, 50.91]];

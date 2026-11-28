@@ -94,8 +94,14 @@ export function minSavingS(remainingS: number): number {
   return Math.max(180, remainingS * 0.1);
 }
 
-/** Two routes this close run on the same road (their shapes there come from the same edges). */
-const SAME_ROAD_M = 10;
+/**
+ * Two routes this close run on the same road: their shapes there come from the same edges and
+ * lie on each other. A lane behind a barrier 8 m beside the motorway is another road.
+ */
+const SAME_ROAD_M = 3;
+
+/** "Onwards along the driven route" allows this much the other way (where a shape begins). */
+const ONWARDS_SLACK_M = 10;
 
 /** A long straight piece of a route is checked every so far, not only at its ends. */
 const SAME_ROAD_STEP_M = 20;
@@ -134,7 +140,7 @@ export function canStillFollow(
       const p: LngLat = [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
       const onCurrent = snapToLine(current, p);
       if (!onCurrent || onCurrent.distanceM > SAME_ROAD_M) return false;
-      if (onCurrent.alongM < reached - SAME_ROAD_M) return false;
+      if (onCurrent.alongM < reached - ONWARDS_SLACK_M) return false;
       reached = Math.max(reached, onCurrent.alongM);
       if (pointAlong >= until) return true;
     }

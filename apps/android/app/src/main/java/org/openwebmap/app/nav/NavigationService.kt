@@ -134,6 +134,7 @@ class NavigationService : LifecycleService() {
             state.status != RouteStatus.READY ->
                 getString(if (state.status == RouteStatus.REROUTING) R.string.rerouting else R.string.rerouteFailed)
             turn == TurnShown.LIVE && progress != null -> "${formatDistance(progress.distanceToNextM, locale)} · $instruction"
+            turn == TurnShown.TO_ROUTE -> getString(R.string.toRoute)
             else -> getString(R.string.navigationRunning)
         }
         val text = when {

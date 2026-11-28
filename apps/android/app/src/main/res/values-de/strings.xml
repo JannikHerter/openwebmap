@@ -149,6 +149,7 @@
     <string name="thenLabel">Dann</string>
     <string name="to">Ziel</string>
     <string name="toilets">Toiletten</string>
+    <string name="toRoute">Begeben Sie sich zur Route auf der Karte.</string>
     <string name="traffic">Verkehr</string>
     <string name="trafficAhead">In %1$s Verkehrsmeldung: %2$s.</string>
     <string name="trafficDelay">%1$s Min. langsamer wegen Verkehr</string>

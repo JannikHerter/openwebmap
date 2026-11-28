@@ -21,7 +21,6 @@ import org.openwebmap.app.core.geo.LngLat
 import org.openwebmap.app.core.geo.Snap
 import org.openwebmap.app.core.geo.angleDiff
 import org.openwebmap.app.core.geo.bearingDeg
-import org.openwebmap.app.core.geo.snapToLine
 import org.openwebmap.app.core.geo.cumulative
 import org.openwebmap.app.core.geo.distanceM
 import org.openwebmap.app.core.geo.pointAlong
@@ -55,7 +54,19 @@ const val OFF_ROUTE_M = 50.0
 private const val OFF_ROUTE_FIXES = 3
 
 /** Fixes in a row back on the route that call a pending reroute off. */
-private const val REJOIN_FIXES = 3
+private const val REJOIN_FIXES = 5
+
+/**
+ * … which together stay on one side of its line: a road that crosses the route at a shallow
+ * angle is near it for a while, but wanders from one side to the other.
+ */
+private const val REJOIN_DRIFT_M = 10.0
+
+/** Fixes in a row driving against the route's direction on it: the car has turned round. */
+private const val WRONG_WAY_FIXES = 5
+
+/** Against the route: this far from its direction. */
+private const val WRONG_WAY_DEG = 135.0
 
 /**
  * Back on the route: this close to it (a parallel road 25 m away is not it; "off the route" is
@@ -64,7 +75,7 @@ private const val REJOIN_FIXES = 3
 private const val REJOIN_M = 20.0
 
 /** Driving along the route: within this of its direction (a road that only crosses it is not). */
-private const val ALONG_ROUTE_DEG = 45.0
+private const val ALONG_ROUTE_DEG = 30.0
 
 /**
  * Back on the route is driving along it: this far onwards over the fixes that count, unless
@@ -147,7 +158,10 @@ enum class TurnShown {
     /** No position for a while (a tunnel): the turn of the last one, said to be that, without a distance. */
     LAST_KNOWN,
 
-    /** Arrived, beside the route, a new route on its way, or no position to come by itself. */
+    /** A good position beside the route (a car park, a square): "make your way to the route". */
+    TO_ROUTE,
+
+    /** Arrived, a vague position beside the route, a new route on its way, or no position to come by itself. */
     NONE,
 }
 
@@ -193,10 +207,14 @@ data class NavState(
     val turnShown: TurnShown
         get() = when {
             arrived || status != RouteStatus.READY || progress?.next == null -> TurnShown.NONE
-            // beside the route (also with positions too vague to ask for a new one) the
-            // nearest turn is one of a road the car is not on
-            gps == null -> if (progress.onRoute) TurnShown.LIVE else TurnShown.NONE
-            gps == GpsProblem.WAITING -> TurnShown.LAST_KNOWN
+            // the turn of the last position, if that was on the route
+            gps == GpsProblem.WAITING -> if (progress.onRoute) TurnShown.LAST_KNOWN else TurnShown.NONE
+            gps != null -> TurnShown.NONE
+            progress.onRoute -> TurnShown.LIVE
+            // Beside the route the nearest turn is one of a road the car is not on. With a
+            // good position that is a place to say where to go (the start of a trip in a
+            // car park); a vague one may be anywhere.
+            (fix?.accuracyM ?: 0.0) < OFF_ROUTE_M -> TurnShown.TO_ROUTE
             else -> TurnShown.NONE
         }
 
@@ -251,6 +269,13 @@ class NavigationSession(
     /** One of them had a direction of travel, along the route. */
     private var rejoinHeading = false
 
+    /** How far to the left and right of the route's line they were (metres, right positive). */
+    private var rejoinSideMin = 0.0
+    private var rejoinSideMax = 0.0
+
+    /** Fixes in a row on the route but driving against it. */
+    private var wrongWayCount = 0
+
     /** Where along the route the car left it. */
     private var leftAlong = 0.0
 
@@ -297,6 +322,9 @@ class NavigationSession(
         // trip" in between (listeners would report an end and a start, screens would close)
         cancelJobs()
         if (_state.value != null) voice.stop()
+        // planned from where the car is: beside the road it begins on (a car park), asking
+        // again from the same spot would only bring the same route
+        reroutedFrom = waypoints.firstOrNull()?.takeIf { it.isMyLocation }?.lngLat
         announced.clear()
         chosenGapS = fastestTimeS?.let { max(0.0, route.timeS - it) } ?: 0.0
         choseAlternative = fastestTimeS != null
@@ -344,6 +372,7 @@ class NavigationSession(
     private fun beginRoute(route: Route) {
         spoken.clear()
         offRouteCount = 0
+        wrongWayCount = 0
         rejoinCount = 0
         plannedWaypoints = null
         lastAlong = null
@@ -415,8 +444,10 @@ class NavigationSession(
         val accuracy = fix.accuracyM ?: 0.0
         // … and the route must be the one being driven: while a new one is asked for, its end
         // may be across a canal from the road the car is on.
-        if (s.status == RouteStatus.READY && progress.remainingM < ARRIVAL_M && accuracy <= ARRIVAL_MAX_ACCURACY_M &&
-            fromEndM <= max(ARRIVAL_RADIUS_M, accuracy)
+        // And the fix must be on the route: one that snaps to its end from the other bank, too
+        // vague to ask for a new route, is not an arrival.
+        if (s.status == RouteStatus.READY && progress.onRoute && progress.remainingM < ARRIVAL_M &&
+            accuracy <= ARRIVAL_MAX_ACCURACY_M && fromEndM <= max(ARRIVAL_RADIUS_M, accuracy)
         ) {
             _state.value = s.copy(arrived = true, ahead = null, notice = null)
             routeJob?.cancel()
@@ -433,6 +464,23 @@ class NavigationSession(
         }
 
         if (s.status == RouteStatus.READY) {
+            // On the route's road, but driving back along it (turned round on a two-way road):
+            // every fix still lies on the route, and its next turn is now behind the car.
+            val against = progress.onRoute && heading(fix)?.let { angleDiff(it, progress.bearingDeg) > WRONG_WAY_DEG } == true
+            wrongWayCount = if (against) wrongWayCount + 1 else 0
+            if (wrongWayCount >= WRONG_WAY_FIXES) {
+                wrongWayCount = 0
+                offRouteCount = 0
+                rejoinCount = 0
+                reroutedFrom = fix.lngLat
+                plannedWaypoints = s.waypoints
+                leftAlong = progress.snap.alongM
+                say(strings.rerouting)
+                // from here in the direction the car drives: the router turns it round, or
+                // finds another way
+                reroute(rerouteWaypoints(here(fix.lngLat), route.shape, s.waypoints, progress.snap.alongM), heading(fix))
+                return
+            }
             // off the route for a few fixes in a row → a new route from here
             if (!progress.onRoute && accuracy < OFF_ROUTE_M) {
                 val asked = reroutedFrom
@@ -459,11 +507,16 @@ class NavigationSession(
             // A new route is being asked for (or the asking failed), and the driver found the
             // way back onto this one: it holds again, whatever the router answers and also
             // when it never does (no network).
+            val side = sideOf(route, progress, fix)
             if (rejoinCount == 0) {
                 rejoinFrom = progress.snap.alongM
                 rejoinHeading = false
+                rejoinSideMin = side
+                rejoinSideMax = side
             }
             rejoinAlong = max(rejoinAlong.takeIf { rejoinCount > 0 } ?: 0.0, progress.snap.alongM)
+            rejoinSideMin = min(rejoinSideMin, side)
+            rejoinSideMax = max(rejoinSideMax, side)
             if (heading(fix) != null) rejoinHeading = true
             if (++rejoinCount >= REJOIN_FIXES && drivingAlong()) {
                 rerouteJob?.cancel()
@@ -487,6 +540,11 @@ class NavigationSession(
         val heading = heading(fix)
         if (heading != null && angleDiff(heading, progress.bearingDeg) > ALONG_ROUTE_DEG) return false
         if (rejoinCount > 0 && progress.snap.alongM < rejoinAlong - REJOIN_JITTER_M) return false
+        // wandering across the route's line: a road that crosses it at a shallow angle
+        if (rejoinCount > 0) {
+            val side = sideOf(route, progress, fix)
+            if (max(rejoinSideMax, side) - min(rejoinSideMin, side) > REJOIN_DRIFT_M) return false
+        }
         val planned = plannedWaypoints ?: waypoints
         return passedStops(route.shape, planned, progress.snap.alongM) == passedStops(route.shape, planned, leftAlong)
     }
@@ -497,6 +555,15 @@ class NavigationSession(
      * red light where the detour crosses the old route shows neither.
      */
     private fun drivingAlong() = rejoinCount > 0 && (rejoinHeading || rejoinAlong - rejoinFrom >= REJOIN_ADVANCE_M)
+
+    /** How far a fix is to the right (positive) or left of the route's line, in metres. */
+    private fun sideOf(route: Route, progress: Progress, fix: Fix): Double {
+        val a = route.shape[progress.snap.index]
+        val b = route.shape.getOrNull(progress.snap.index + 1) ?: return 0.0
+        val kx = cos(a.lat * PI / 180)
+        val cross = (b.lon - a.lon) * kx * (fix.lngLat.lat - a.lat) - (b.lat - a.lat) * (fix.lngLat.lon - a.lon) * kx
+        return if (cross > 0) -progress.snap.distanceM else progress.snap.distanceM
+    }
 
     /** Ends a reroute without a new route: the one of before goes on. */
     private fun keepRoute() {
@@ -589,16 +656,9 @@ class NavigationSession(
             try {
                 val route = router.liveRoute(waypoints.map { it.lngLat }, s.route.mode, s.options, "live-${++routeCounter}", headingDeg)
                 retries = 0
-                // The driver found the way back onto the route while the answer was on its
-                // way: the last fix was on it (whether there is a position right now does not
-                // matter) and not on the new route, which starts where they had left the old
-                // one. That one is not wanted any more.
-                val last = _state.value?.fix?.lngLat
-                val onNew = last != null && (snapToLine(route.shape, last)?.distanceM ?: Double.POSITIVE_INFINITY) <= OFF_ROUTE_M
-                if (drivingAlong() && !onNew) {
-                    keepRoute()
-                    return@launch
-                }
+                // (A driver who is back on the old route for good has called this request off
+                // in onFix. Anything less is no reason to throw the answer away: if the car is
+                // not on the new route either, the next positions ask again from where it is.)
                 takeRoute(route, waypoints)
                 // The only way from here is over a road closed to cars at this hour (the
                 // destination lies in such a zone): better than no route, but said out loud.

@@ -166,6 +166,19 @@ class NavigationScreenTest : CarTest() {
     }
 
     @Test
+    fun `a good position beside the route says where to go, not a turn of a road the car is not on`() {
+        val screen = navigating()
+        // the square beside the road the route begins on (planned from there: no new route
+        // is asked for from the same spot)
+        driveTo(COLOGNE, speedMps = 0.0)
+        assertEquals(RouteStatus.READY, state.status)
+        assertEquals("Make your way to the route on the map.", screen.message().title.toString())
+        // on the road, the first step
+        driveTo(state.route.shape.first())
+        assertNotNull(screen.routing().currentStep)
+    }
+
+    @Test
     fun `without a position that is said, not that a new route is on its way`() {
         val screen = navigating()
         // off the route, and no new one to be had

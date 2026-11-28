@@ -245,6 +245,9 @@ private fun Banner(state: NavState, voiceUnavailable: Boolean, strings: AppStrin
                         next.sign?.let { SignLine(it) }
                     }
                 }
+                // a good position beside the route (a car park, a square): where to go
+                state.turnShown == TurnShown.TO_ROUTE ->
+                    Text(stringResource(R.string.toRoute), Modifier.testTag("navToRoute"), fontSize = 18.sp)
                 state.gps == null && state.status == RouteStatus.READY -> Text(stringResource(R.string.locating), fontSize = 18.sp)
             }
             if (!state.arrived) {

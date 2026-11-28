@@ -149,6 +149,7 @@
     <string name="thenLabel">Daarna</string>
     <string name="to">Bestemming</string>
     <string name="toilets">Toiletten</string>
+    <string name="toRoute">Ga naar de route op de kaart.</string>
     <string name="traffic">Verkeer</string>
     <string name="trafficAhead">Over %1$s verkeersmelding: %2$s.</string>
     <string name="trafficDelay">%1$s min langzamer door verkeer</string>

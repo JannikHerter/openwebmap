@@ -187,6 +187,13 @@ class TrafficAheadTest {
     }
 
     @Test
+    fun `a lane that runs 8 m beside the road is not the road`() {
+        // behind a barrier: its entrance is behind the car
+        val lane = road.map { LngLat(it.lon, it.lat + 0.000072) }
+        assertFalse(canStillFollow(lane, road, road[10], 200.0))
+    }
+
+    @Test
     fun `a way that starts back the way the car came is not one it can follow`() {
         // from the car at point 10 west along the same road for 350 m, then off it
         val back = road.subList(5, 11).reversed() + LngLat(6.905, 50.91) + LngLat(7.1, 50.91)

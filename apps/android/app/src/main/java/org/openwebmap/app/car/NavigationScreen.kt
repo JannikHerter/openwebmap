@@ -138,6 +138,8 @@ class NavigationScreen(private val env: CarEnv) : Screen(env.carContext) {
                 if (after != null && showsNextStep(progress)) info.setNextStep(carStep(carContext, after, strings.language))
                 template.setNavigationInfo(info.build())
             }
+            // a good position beside the route (a car park, a square): where to go
+            state.turnShown == TurnShown.TO_ROUTE -> template.setNavigationInfo(message(R.string.toRoute))
             else -> template.setNavigationInfo(message(if (state.gps != null) R.string.gpsWaiting else R.string.locating))
         }
         if (progress != null && !state.arrived) {

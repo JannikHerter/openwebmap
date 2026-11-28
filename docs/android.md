@@ -44,23 +44,29 @@ OwmApp.kt      AppContainer: everything that lives as long as the process
   notification (which feeds Android Auto's rail) follow one rule (`NavState.turnShown`): a
   turn with its distance only while positions come, the last one is on the route (within
   50 m), and the route is the one being driven.
-  Without a position for a while they say so and tell the turn of the last position as
-  words, without a distance (a fork may follow a tunnel before the signal is back); the
-  car's instrument cluster gets no step. While a new route is asked for, no turn of the old
+  Without a position for a while they say so and tell the turn of the last position (if
+  that was on the route) as words, without a distance (a fork may follow a tunnel before
+  the signal is back); the car's instrument cluster gets no step. A good position beside
+  the route (the start of a trip in a car park) shows "Make your way to the route on the
+  map" instead of a turn. While a new route is asked for, no turn of the old
   one is shown or spoken.
 - **Leaving the route and coming back.** Three positions off the route ask for a new one,
   in the direction the car drives (Valhalla's `heading`: no route that starts with a U-turn
   or on the opposite carriageway). Until it is there, nothing of the old route is spoken,
   and its traffic report and speed limit are not shown: a detour may cross the old route.
-  Three positions back on it call the reroute off, each within 20 m of its line, in its
-  direction (not across it, not on a road beside it), onwards along it and not past a stop
-  still to come; together they must show the car driving along the route (a direction of
-  travel, or 15 m of way: standing at a red light where the detour crosses the old route
-  shows neither). The old route then holds again, also when the router never answers (no
-  network). An answer that arrives after such positions, the last of them not on the new
-  route, is dropped. No arrival is announced while a new route is asked for. A car that
-  stands beside the road its route begins on (a square, a large car park) is not sent a new
-  route again and again from the same spot.
+  Five positions back on it call the reroute off, each within 20 m of its line, in its
+  direction (within 30°: not across it), on one side of it (not wandering across, as a road
+  does that crosses at a shallow angle), onwards along it and not past a stop still to
+  come; together they must show the car driving along the route (a direction of travel, or
+  15 m of way: standing at a red light where the detour crosses the old route shows
+  neither). The old route then holds again, also when the router never answers (no
+  network). Short of that, the router's answer is taken; if the car is not on it, the next
+  positions ask again. No arrival is announced while a new route is asked for, nor for a
+  position that is not on the route. A car that stands beside the road its route begins on
+  (a square, a large car park) is not sent a new route again and again from the same spot.
+- **Turning round on the route's road.** Five positions in a row on the route but driving
+  against it (a direction of travel more than 135° from the route's) ask for a new route
+  in the car's direction, as leaving the route does.
 - **A faster way** found while driving is only taken while the car has a position, is on the
   stretch both routes share, onwards from the car, and the turn-off is at least as far ahead
   as a turn is first told (400 m, or 25 s of driving): time to hear of the change and to
@@ -75,8 +81,10 @@ OwmApp.kt      AppContainer: everything that lives as long as the process
   keeps the warning on the screen. The web app has the same rule for faster ways.
 - **Where the web app differs for now:** it does not call a reroute off when the driver is
   back on the route (its routes are loaded by the directions state, not by navigation), so
-  its banner keeps the old route's next turn while a new route is on its way; and it asks
-  for a new route without a direction of travel (its positions carry none). Without a
+  its banner keeps the old route's next turn while a new route is on its way; it asks for a
+  new route without a direction of travel and does not notice a car that has turned round
+  on the route's road (its positions carry no direction); and beside the route it shows the
+  nearest turn where the Android app says "make your way to the route". Without a
   position, and for what is spoken, it follows the rules above.
 - **Requests stay on the configured server**, the map's own too: MapLibre gets an HTTP
   client that follows no redirects and refuses other hosts (`data/OkHttpApi.kt`).

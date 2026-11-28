@@ -114,8 +114,14 @@ fun worthSwitching(
     return saving
 }
 
-/** Two routes this close run on the same road (their shapes there come from the same edges). */
-private const val SAME_ROAD_M = 10.0
+/**
+ * Two routes this close run on the same road: their shapes there come from the same edges and
+ * lie on each other. A lane behind a barrier 8 m beside the motorway is another road.
+ */
+private const val SAME_ROAD_M = 3.0
+
+/** "Onwards along the driven route" allows this much the other way (where a shape begins). */
+private const val ONWARDS_SLACK_M = 10.0
 
 /** A long straight piece of a route is checked every so far, not only at its ends. */
 private const val SAME_ROAD_STEP_M = 20.0
@@ -147,7 +153,7 @@ fun canStillFollow(candidate: List<LngLat>, current: List<LngLat>, at: LngLat, l
             if (pointAlong <= here.alongM) continue
             val p = LngLat(a.lon + (b.lon - a.lon) * t, a.lat + (b.lat - a.lat) * t)
             val onCurrent = snapToLine(current, p) ?: return false
-            if (onCurrent.distanceM > SAME_ROAD_M || onCurrent.alongM < reached - SAME_ROAD_M) return false
+            if (onCurrent.distanceM > SAME_ROAD_M || onCurrent.alongM < reached - ONWARDS_SLACK_M) return false
             reached = max(reached, onCurrent.alongM)
             if (pointAlong >= until) return true
         }
