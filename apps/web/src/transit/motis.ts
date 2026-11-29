@@ -685,7 +685,14 @@ export async function planTransit(q: TransitQuery, signal?: AbortSignal): Promis
     };
   }
   if (plan.itineraries.length || q.cursor || q.longWalk) return plan;
-  const far = await ask({ ...q, longWalk: true });
+  let far: TransitPlan;
+  try {
+    far = await ask({ ...q, longWalk: true });
+  } catch (err) {
+    // the second question failing: the walk the first one found is still a way there
+    if (plan.walk && !(err instanceof DOMException && err.name === "AbortError")) return plan;
+    throw err;
+  }
   if (!far.itineraries.length) return plan;
   const earlierCursor = mark(far.earlierCursor);
   const laterCursor = mark(far.laterCursor);

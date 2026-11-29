@@ -100,6 +100,9 @@ try:
 except (OSError, ValueError, KeyError):
     before = []
 named = {line.split("\t")[0] for line in lines}
+# what the list said of each build: a build's box and name are those it was cut with, also
+# when offline-regions.tsv has been edited since (only a new build takes the new box)
+said = {(r["id"], r["built"]): r for r in before}
 lines += ["\t".join([r["id"], r["name"], ",".join(str(v) for v in r["bbox"])]) for r in before if r["id"] not in named]
 regions, keep = [], {"regions.json"}
 for line in lines:
@@ -114,10 +117,11 @@ for line in lines:
     build = builds[-1]
     pm, rt = f"{out}/{rid}.{build}.pmtiles", f"{out}/{rid}.{build}.routing.tar"
     keep |= {os.path.basename(pm), os.path.basename(rt)}
+    old = said.get((rid, build))
     regions.append({
         "id": rid,
-        "name": name,
-        "bbox": [float(v) for v in bbox.split(",")],
+        "name": old["name"] if old else name,
+        "bbox": old["bbox"] if old else [float(v) for v in bbox.split(",")],
         "mapBytes": os.path.getsize(pm),
         "routingBytes": os.path.getsize(rt),
         "built": build,

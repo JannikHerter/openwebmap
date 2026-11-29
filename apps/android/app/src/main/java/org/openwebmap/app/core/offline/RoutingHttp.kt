@@ -6,6 +6,12 @@ import kotlinx.coroutines.withTimeoutOrNull
 import org.openwebmap.app.core.api.ApiException
 import org.openwebmap.app.core.api.Http
 import org.openwebmap.app.core.api.HttpResponse
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.jsonObject
+import org.openwebmap.app.core.geo.decodePolyline
 import java.io.File
 
 /** A router on the phone: answers Valhalla's requests from a region's routing tiles. */
@@ -73,7 +79,7 @@ class RoutingHttp(
         if (answer.status >= 500 || !answer.body.trimStart().startsWith("{")) return false
         if (!answer.ok) return ROUTER_ERROR.containsMatchIn(answer.body)
         return when (path.substringAfterLast('/')) {
-            "route" -> TRIP.containsMatchIn(answer.body) && SHAPE.containsMatchIn(answer.body)
+            "route" -> TRIP.containsMatchIn(answer.body) && hasLine(answer.body)
             "trace_route" -> TRIP.containsMatchIn(answer.body) && TIME.containsMatchIn(answer.body)
             "trace_attributes" -> EDGES.containsMatchIn(answer.body)
             else -> true
@@ -89,6 +95,15 @@ class RoutingHttp(
         }
         return answer?.takeIf { fromRouter(path, it) }
     }
+
+    /** A route whose legs' shapes make a line of two points at least, as the app reads them. */
+    private fun hasLine(body: String): Boolean = runCatching {
+        val legs = (Json.parseToJsonElement(body).jsonObject["trip"]?.jsonObject?.get("legs") as? JsonArray).orEmpty()
+        legs.sumOf { leg ->
+            val shape = (leg.jsonObject["shape"] as? JsonPrimitive)?.contentOrNull.orEmpty()
+            if (shape.isEmpty()) 0 else decodePolyline(shape, 6).size
+        } >= 2
+    }.getOrDefault(false)
 
     override suspend fun postJson(path: String, body: String): HttpResponse {
         // no region for it: the server's answer, or its failure, whatever it is
@@ -109,7 +124,6 @@ class RoutingHttp(
     companion object {
         // what Valhalla's answers have in them
         private val TRIP = Regex("\"trip\"\\s*:\\s*\\{")
-        private val SHAPE = Regex("\"shape\"\\s*:\\s*\"[^\"]")
         private val TIME = Regex("\"time\"\\s*:\\s*[0-9]")
         private val EDGES = Regex("\"edges\"\\s*:\\s*\\[")
         private val ROUTER_ERROR = Regex("\"error_code\"\\s*:\\s*[0-9]")

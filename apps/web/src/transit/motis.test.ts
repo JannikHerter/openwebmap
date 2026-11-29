@@ -330,6 +330,29 @@ describe("planTransit", () => {
     expect(asked.at(-1)?.searchParams.get("pageCursor")).toMatch(/^LATER\|/);
   });
 
+  it("keeps the walk of the first answer when the retry with long walks fails", async () => {
+    const res = koeln as unknown as MotisPlanResponse;
+    const first = res.itineraries[0] as MotisPlanResponse["itineraries"][number];
+    // no connection, but a way on foot
+    const walkOnly = {
+      ...res,
+      itineraries: [],
+      direct: [{ ...first, legs: first.legs.slice(0, 1) }],
+    };
+    vi.stubGlobal("fetch", async (url: string) => {
+      const long = new URL(url, "http://x").searchParams.get("maxPreTransitTime") === "2700";
+      return long ? new Response("", { status: 503 }) : new Response(JSON.stringify(walkOnly));
+    });
+    const trip = {
+      from: [6.9583, 50.943] as [number, number],
+      to: [6.7942, 51.2199] as [number, number],
+      arriveBy: false,
+    };
+    const plan = await planTransit(trip);
+    expect(plan.itineraries).toHaveLength(0);
+    expect(plan.walk).toBeDefined();
+  });
+
   it("leaves the cursors of an ordinary plan as they come", async () => {
     vi.stubGlobal("fetch", async () => new Response(JSON.stringify(koeln)));
     const plan = await planTransit({

@@ -62,7 +62,8 @@ fun parseRegionList(json: String): List<OfflineRegion>? {
     if (root["regions"] !is JsonArray) return null
     // an entry that is no region at all (`null`, a number): not a list to draw conclusions from
     val list = runCatching { lenient.decodeFromString<RegionList>(json) }.getOrNull() ?: return null
-    return usable(list)
+    // … and so is one entry that is no usable region (`{}`): the whole list or nothing
+    return usable(list).takeIf { it.size == list.regions.size }
 }
 
 /** As `parseRegionList`, with nothing for what can't be read (the phone's own list). */

@@ -535,7 +535,12 @@ class TransitApi(private val http: Http, private val language: () -> String) {
         // a page of a plan with long walks: the pages after it need the same limits
         if (q.cursor?.startsWith(LONG_WALK) == true) return plan.copy(earlierCursor = long(plan.earlierCursor), laterCursor = long(plan.laterCursor))
         if (plan.itineraries.isNotEmpty() || q.cursor != null || q.longWalk) return plan
-        val far = ask(q.copy(longWalk = true))
+        // the second question failing: the walk the first one found is still a way there
+        val far = try {
+            ask(q.copy(longWalk = true))
+        } catch (e: TransitException) {
+            if (plan.walk != null) return plan else throw e
+        }
         if (far.itineraries.isEmpty()) return plan
         return TransitPlan(
             itineraries = far.itineraries,

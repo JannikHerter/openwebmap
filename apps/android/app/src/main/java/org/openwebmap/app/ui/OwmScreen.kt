@@ -331,7 +331,8 @@ private fun MapEffects(
                 }
                 if (ui.panel == Panel.DIRECTIONS || ui.panel == Panel.STEPS || ui.panel == Panel.TRANSIT_TRIP) {
                     ui.from?.let { add(it to "start") }
-                    ui.via.forEach { add(it to "stop") }
+                    // a train plan goes from start to destination: the stops on the way are the car's
+                    if (!prefs.transit) ui.via.forEach { add(it to "stop") }
                     ui.to?.let { add(it to "destination") }
                 } else {
                     ui.place?.let { add(it to "selected") }

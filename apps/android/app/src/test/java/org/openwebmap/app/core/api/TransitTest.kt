@@ -3,6 +3,7 @@ package org.openwebmap.app.core.api
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
@@ -243,6 +244,32 @@ class TransitTest {
         // known to have steps says more than "unchecked"
         assertFalse(walk(""","steps":true,"stepsUnchecked":true""").stepsUnchecked)
         assertFalse(walk("").steps || walk("").stepsUnchecked)
+    }
+
+    @Test
+    fun `the walk of the first answer stays when the retry with long walks fails`() = runTest {
+        val res = lenientJson.decodeFromString<MotisPlanResponse>(fixture("transit/plan-koeln-duesseldorf.json"))
+        val first = res.itineraries.first()
+        // no connection, but a way on foot
+        val walkOnly = res.copy(itineraries = emptyList(), direct = listOf(first.copy(legs = first.legs.take(1))))
+        val http = FakeHttp()
+        http.on("/api/transit/v6/plan") { request ->
+            if (request.query.toMap()["maxPreTransitTime"] == "2700") HttpResponse(503, "")
+            else ok(lenientJson.encodeToString(MotisPlanResponse.serializer(), walkOnly))
+        }
+        val plan = TransitApi(http) { "en" }.plan(TransitQuery(LngLat(6.9583, 50.943), LngLat(6.7942, 51.2199)))
+        assertTrue(plan.itineraries.isEmpty())
+        assertNotNull(plan.walk)
+        // without a walk the failure is the answer
+        http.on("/api/transit/v6/plan") { request ->
+            if (request.query.toMap()["maxPreTransitTime"] == "2700") HttpResponse(503, "")
+            else ok("""{"itineraries":[],"direct":[]}""")
+        }
+        try {
+            TransitApi(http) { "en" }.plan(TransitQuery(LngLat(6.9583, 50.943), LngLat(6.7942, 51.2199)))
+            fail("expected a TransitException")
+        } catch (_: TransitException) {
+        }
     }
 
     @Test
