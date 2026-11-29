@@ -314,12 +314,14 @@ class OfflineStore(
                 _download.value = null
                 return@launch
             }
-            start(build, tappedOn)
+            // (without a list of the server: the tapped build, and what was begun of another
+            // build stays, as it may be the one the server has)
+            start(build, tappedOn, pruneOthers = list != null)
         }
     }
 
     /** Downloads a region (or goes on with one that was cut off). One at a time. */
-    fun start(region: OfflineRegion, server: String = serverOf()) {
+    fun start(region: OfflineRegion, server: String = serverOf(), pruneOthers: Boolean = true) {
         val downloads = files ?: return
         if (job?.isActive == true || !isRegionId(region.id) || !isBuildStamp(region.built)) return
         _download.value = OfflineDownload(region)
@@ -354,7 +356,7 @@ class OfflineStore(
                 }
                 fun have(file: File, bytes: Long) = file.length() == bytes
                 val mineNames = parts.map { part(it.second).name }
-                deleteParts(partsOf(region.id).filter { it.name !in mineNames && (serverOfPart(it) ?: server) == server })
+                if (pruneOthers) deleteParts(partsOf(region.id).filter { it.name !in mineNames && (serverOfPart(it) ?: server) == server })
                 runCatching { serverFile(region.files).writeText(server) }
                 for ((_, file, bytes) in parts) if (part(file).length() > bytes) part(file).delete()
                 val missing = parts.sumOf { (_, file, bytes) -> if (have(file, bytes)) 0L else bytes - part(file).length() }

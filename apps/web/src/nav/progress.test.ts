@@ -264,6 +264,14 @@ describe("snapAhead", () => {
     const p = long[80] as LngLat;
     const snap = snapAhead(long, p, (cum[80] ?? 0) - 20, 50);
     expect(Math.abs((snap?.alongM ?? 0) - (cum[80] ?? 0))).toBeLessThan(2);
+    // … also for the first position, and after a gap (the whole line is searched then)
+    const p90 = long[90] as LngLat;
+    expect(
+      Math.abs((snapAhead(long, p90, cum[50], 50)?.alongM ?? 0) - (cum[90] ?? 0)),
+    ).toBeLessThan(2);
+    expect(
+      Math.abs((snapAhead(long, p90, undefined, 50)?.alongM ?? 0) - (cum[90] ?? 0)),
+    ).toBeLessThan(2);
   });
   it("keeps a car that turns round 45 m short of its stop behind on the way out", () => {
     // 200 m out to the stop and back; the last fix out 45 m short of it, the next 30 m back

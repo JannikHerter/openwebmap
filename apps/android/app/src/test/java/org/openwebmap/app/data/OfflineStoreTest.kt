@@ -507,6 +507,22 @@ class OfflineStoreTest {
     }
 
     @Test
+    fun `a download of another build without a list of the server leaves what was begun of this one`() = runTest {
+        val store = store()
+        files.cutAfter = 3
+        store.start(koeln)
+        advanceUntilIdle()
+        store.cancel()
+        advanceUntilIdle()
+        // the build tapped is another (of a list on the screen before); the server's list
+        // can't be read now: the build begun here may be the one it has, and stays
+        http.on("/tiles/offline/regions.json") { throw ApiException("no connection") }
+        store.startNewest(rebuilt)
+        advanceUntilIdle()
+        assertEquals(3L, File(store.mapFile(koeln).path + ".part").length())
+    }
+
+    @Test
     fun `a retry on another server whose list can't be read leaves the first server's begun download`() = runTest {
         var server = "http://one"
         val store = OfflineStore(

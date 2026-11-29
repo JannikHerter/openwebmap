@@ -5,6 +5,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.openwebmap.app.core.geo.LngLat
 import org.openwebmap.app.core.geo.cumulative
+import org.openwebmap.app.core.geo.snapToLine
 import org.openwebmap.app.core.model.Maneuver
 import org.openwebmap.app.core.model.Place
 import org.openwebmap.app.core.model.Route
@@ -246,6 +247,10 @@ class ProgressTest {
         val cum = cumulative(long)
         val snap = snapAhead(long, long[80], cum[80] - 20, 50.0)!!
         assertEquals(cum[80], snap.alongM, 2.0)
+        // … also for the first position, and after a gap (the whole line is searched then)
+        assertEquals(cum[80], snapToLine(long, long[80])!!.alongM, 2.0)
+        assertEquals(cum[90], snapAhead(long, long[90], cum[50], 50.0)!!.alongM, 2.0)
+        assertEquals(cum[90], snapAhead(long, long[90], null, 50.0)!!.alongM, 2.0)
     }
 
     @Test

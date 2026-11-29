@@ -772,7 +772,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun loadOfflineRegions() {
         val asked = ++offlineListAsked
         val server = c.settings.serverUrl
-        _ui.update { it.copy(offlineLoad = Load.LOADING) }
+        // another server's list is none of this one's (not even while this one's loads)
+        _ui.update { it.copy(offlineLoad = Load.LOADING, offlineAvailable = it.offlineAvailable.takeIf { offlineListServer == server }) }
         viewModelScope.launch { showOfflineList(asked, c.offline.available(), server) }
     }
 

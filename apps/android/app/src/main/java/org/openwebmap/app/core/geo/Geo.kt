@@ -81,7 +81,9 @@ fun snapToLine(line: List<LngLat>, p: LngLat, fromM: Double = 0.0): Snap? {
         val dx = (b.lon - p.lon) * kx - ax
         val dy = (b.lat - p.lat) * ky - ay
         val len2 = dx * dx + dy * dy
-        val segLen = sqrt(len2)
+        // along the line in the same metres as `cumulative` (the flat projection around `p` is
+        // only for the nearest point and its distance: on a long line it is kilometres off)
+        val segLen = distanceM(a, b)
         // only the line from `fromM` on
         if (along + segLen < fromM) {
             along += segLen

@@ -45,7 +45,8 @@ class GeoTest {
         assertEquals(13.004, snap.point.lon, 1e-9)
         assertEquals(52.0, snap.point.lat, 1e-9)
         assertEquals(33.3585, snap.distanceM, 0.0001)
-        assertEquals(273.8323, snap.alongM, 0.0001)
+        // (along the line in great-circle metres, as `cumulative`)
+        assertEquals(273.8341, snap.alongM, 0.0001)
     }
 
     @Test
@@ -53,7 +54,7 @@ class GeoTest {
         val snap = snapToLine(corner, LngLat(13.0102, 52.004))!!
         assertEquals(1, snap.index)
         assertEquals(13.6905, snap.distanceM, 0.0001)
-        assertEquals(1129.3044, snap.alongM, 0.0001)
+        assertEquals(1129.3656, snap.alongM, 0.0001)
     }
 
     @Test

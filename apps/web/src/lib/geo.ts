@@ -99,7 +99,9 @@ export function snapToLine(line: LngLat[], p: LngLat, fromIndex = 0, fromM = 0):
     const dx = bx - ax;
     const dy = by - ay;
     const len2 = dx * dx + dy * dy;
-    const segLen = Math.sqrt(len2);
+    // along the line in the same metres as `cumulative` (the flat projection around `p` is
+    // only for the nearest point and its distance: on a long line it is kilometres off)
+    const segLen = distanceM(a, b);
     // only the line from `fromM` on
     if (along + segLen < fromM) {
       along += segLen;
