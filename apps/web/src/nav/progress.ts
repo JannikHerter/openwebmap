@@ -47,13 +47,17 @@ export function snapAhead(
   // (from as far before a stop as it counts as reached: 40 m, but not from before the middle
   // between it and the stop before it, or the start; see `behind`)
   let prev = 0;
-  let near = false;
-  for (const t of turnsAlongM) {
-    if (t === undefined) continue;
+  const known = turnsAlongM.filter((t): t is number => t !== undefined);
+  const at = known.findIndex((t) => {
     const before = Math.min(STOP_REACHED_M, Math.max(0, (t - prev) / 2));
     prev = t;
-    if (lastAlongM >= t - before && lastAlongM <= t + STOP_REACHED_M) near = true;
-  }
+    return lastAlongM >= t - before && lastAlongM <= t + STOP_REACHED_M;
+  });
+  const near = at >= 0;
+  // … and then only up to the next stop: the way back beyond a later stop on the same road
+  // is no turn at this one (that stop would be passed unvisited)
+  const next = near ? known[at + 1] : undefined;
+  const untilM = next ?? Number.POSITIVE_INFINITY;
   const heading = near ? headingDeg : undefined;
   // a step back costs more only there too: elsewhere a car that turns round 45 m short of a
   // stop is behind on the way out, not beyond the stop on the way back
@@ -74,7 +78,7 @@ export function snapAhead(
     const segLen = Math.sqrt(len2);
     // only the part of the segment inside the window along the route
     const lo = Math.max(0, (lastAlongM - SNAP_BACK_M - along) / (segLen || 1));
-    const hi = Math.min(1, (lastAlongM + SNAP_AHEAD_M - along) / (segLen || 1));
+    const hi = Math.min(1, (Math.min(lastAlongM + SNAP_AHEAD_M, untilM) - along) / (segLen || 1));
     if (lo <= hi) {
       const tt = len2 === 0 ? lo : Math.max(lo, Math.min(hi, -(ax * dx + ay * dy) / len2));
       const px = ax + dx * tt;

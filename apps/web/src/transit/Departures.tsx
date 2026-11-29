@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { formatTime } from "../lib/format.ts";
 import type { LngLat } from "../lib/geo.ts";
 import { t } from "../lib/i18n.ts";
+import { namesOnePlace } from "../place/saved.ts";
 import { type Departure, fetchDepartures } from "./motis.ts";
 import { LineChip, TransitAttribution, trackLabel } from "./TransitPanel.tsx";
 
@@ -21,7 +22,7 @@ function when(d: Departure, now: number): string {
 }
 
 /** Next departures at a stop/station (place card), refreshed every minute. */
-export function Departures({ lngLat }: { lngLat: LngLat }) {
+export function Departures({ lngLat, cardName = "" }: { lngLat: LngLat; cardName?: string }) {
   const [state, setState] = useState<State>({ status: "loading" });
   const [now, setNow] = useState(Date.now());
   const key = lngLat.join(",");
@@ -50,10 +51,14 @@ export function Departures({ lngLat }: { lngLat: LngLat }) {
     };
   }, [key]);
 
-  // a board of a station and its tram stop: where each one leaves from
+  // a board of a station and its tram stop: where each one leaves from; and a board of a stop
+  // nearby (all the card's own stop had none): which one that is
+  const names =
+    state.status === "ready"
+      ? [...new Set(state.departures.map((x) => x.stopName).filter((n): n is string => !!n))]
+      : [];
   const mixed =
-    state.status === "ready" &&
-    new Set(state.departures.map((x) => x.stopName).filter(Boolean)).size > 1;
+    names.length > 1 || names.some((n) => cardName !== "" && !namesOnePlace(cardName, n));
 
   return (
     <section className="departures" aria-label={t("departures")}>

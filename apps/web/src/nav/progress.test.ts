@@ -202,6 +202,16 @@ describe("snapAhead", () => {
     const next = snapAhead(turn, at(-10), first, 50, 270, [35]);
     expect(next?.alongM ?? 0).toBeLessThan(35);
   });
+  it("does not pass the second of two stops on one road when turning just past the first", () => {
+    // out past a stop at 200 m to one at 260 m, and back; turned round at 218 m
+    const at = (m: number): LngLat => [13 + m / 68_640, 52];
+    const turn: LngLat[] = [at(0), at(260), at(0)];
+    for (const heading of [270, undefined]) {
+      const back = snapAhead(turn, at(195), 218, 50, heading, [200, 260]);
+      // behind on the way out, not on the way back beyond the second stop
+      expect(Math.abs((back?.alongM ?? 0) - 195)).toBeLessThan(1.5);
+    }
+  });
   it("keeps a car that turns round 45 m short of its stop behind on the way out", () => {
     // 200 m out to the stop and back; the last fix out 45 m short of it, the next 30 m back
     const at = (m: number): LngLat => [13 + m / 68_640, 52];

@@ -66,6 +66,10 @@ class SavedTest {
         // a large place: its saved point 80 m from its label is still it
         val savedPark = Place(id = "w20", name = "Volksgarten", lngLat = LngLat(6.9405 + 80 / 70_000.0, 50.9366), category = "leisure=park")
         assertEquals(savedPark, savedTapped("Volksgarten", tapped("Volksgarten", "park"), listOf(savedPark)))
+        // … and so is the index's answer of it; a café of a name 40 m away is not the tapped one
+        assertEquals(savedPark, resolveTapped("Volksgarten", tapped("Volksgarten", "park"), listOf(savedPark)))
+        val cafe40 = Place(id = "n28", name = "Café Reichard", lngLat = LngLat(6.9405 + 40 / 70_000.0, 50.9366), category = "amenity=cafe")
+        assertNull(resolveTapped("Café Reichard", tapped("Café Reichard", "cafe"), listOf(cafe40)))
         // the stop of one direction saved, the other one tapped across the street (18 m)
         val northbound = Place(id = "n25", name = "Neumarkt", lngLat = LngLat(6.9405, 50.9366 + 18 / 110_540.0), category = "highway=bus_stop")
         assertNull(savedTapped("Neumarkt", tapped("Neumarkt", "bus_stop"), listOf(northbound)))

@@ -160,6 +160,19 @@ describe("a label tapped on the map", () => {
       category: "leisure=park",
     };
     expect(savedTapped("Volksgarten", tapped("Volksgarten", "park"), [savedPark])).toBe(savedPark);
+    // … and so is the index's answer of it; a café of a name 40 m away is not the tapped one
+    expect(resolveTapped("Volksgarten", tapped("Volksgarten", "park"), [savedPark])).toBe(
+      savedPark,
+    );
+    const cafe40: Place = {
+      id: "n28",
+      name: "Café Reichard",
+      lngLat: [6.9405 + 40 / 70_000, 50.9366],
+      category: "amenity=cafe",
+    };
+    expect(
+      resolveTapped("Café Reichard", tapped("Café Reichard", "cafe"), [cafe40]),
+    ).toBeUndefined();
     // the stop of one direction saved, the other one tapped across the street (18 m)
     const northbound: Place = {
       id: "n25",

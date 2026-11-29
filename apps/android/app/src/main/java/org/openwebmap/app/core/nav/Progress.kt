@@ -78,12 +78,16 @@ fun snapAhead(
     // (from as far before a stop as it counts as reached: 40 m, but not from before the middle
     // between it and the stop before it, or the start; see `behind`)
     var prev = 0.0
-    val near = turnsAlongM.any { t ->
-        if (t == null) return@any false
+    val known = turnsAlongM.filterNotNull()
+    val at = known.indexOfFirst { t ->
         val before = min(STOP_REACHED_M, max(0.0, (t - prev) / 2))
         prev = t
         lastAlongM >= t - before && lastAlongM <= t + STOP_REACHED_M
     }
+    val near = at >= 0
+    // … and then only up to the next stop: the way back beyond a later stop on the same road
+    // is no turn at this one (that stop would be passed unvisited)
+    val untilM = known.getOrNull(at + 1)?.takeIf { near } ?: Double.POSITIVE_INFINITY
     val heading = headingDeg?.takeIf { near }
     // a step back costs more only there too: elsewhere a car that turns round 45 m short of a
     // stop is behind on the way out, not beyond the stop on the way back
@@ -105,7 +109,7 @@ fun snapAhead(
         val div = if (segLen == 0.0) 1.0 else segLen
         // only the part of the segment inside the window along the route
         val lo = max(0.0, (lastAlongM - SNAP_BACK_M - along) / div)
-        val hi = min(1.0, (lastAlongM + SNAP_AHEAD_M - along) / div)
+        val hi = min(1.0, (min(lastAlongM + SNAP_AHEAD_M, untilM) - along) / div)
         if (lo <= hi) {
             val t = if (len2 == 0.0) lo else max(lo, min(hi, -(ax * dx + ay * dy) / len2))
             val px = ax + dx * t

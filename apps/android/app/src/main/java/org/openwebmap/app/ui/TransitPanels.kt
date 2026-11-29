@@ -44,6 +44,7 @@ import org.openwebmap.app.core.api.TransitItinerary
 import org.openwebmap.app.core.api.TransitLeg
 import org.openwebmap.app.core.api.TransitStop
 import org.openwebmap.app.core.api.VehicleKind
+import org.openwebmap.app.core.model.namesOnePlace
 import org.openwebmap.app.core.text.formatDistance
 import org.openwebmap.app.core.text.formatDuration
 import java.util.Locale
@@ -313,13 +314,15 @@ private fun StopLine(time: Long?, stop: TransitStop, delayMin: Int?, strong: Boo
     }
 }
 
-/** The next departures of a stop (on its place card). */
+/** The next departures of a stop (on its place card, named `cardName`). */
 @Composable
-internal fun DepartureRows(departures: List<Departure>) {
+internal fun DepartureRows(departures: List<Departure>, cardName: String = "") {
     val context = LocalContext.current
-    // a board of a station and its tram stop: where each one leaves from
+    // a board of a station and its tram stop: where each one leaves from; and a board of a
+    // stop nearby (all the card's own stop had none): which one that is
     val shown = departures.take(MAX_DEPARTURE_ROWS)
-    val stops = shown.map { it.stopName }.filter { it.isNotBlank() }.distinct().size > 1
+    val names = shown.map { it.stopName }.filter { it.isNotBlank() }.distinct()
+    val stops = names.size > 1 || names.any { cardName.isNotBlank() && !namesOnePlace(cardName, it) }
     for (d in shown) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.width(64.dp)) {

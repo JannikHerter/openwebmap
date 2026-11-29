@@ -407,7 +407,7 @@ private fun PlacePanel(vm: AppViewModel, ui: UiState, place: Place, saved: Place
                     color = MaterialTheme.colorScheme.error,
                 )
             }
-            DepartureRows(departures)
+            DepartureRows(departures, place.name)
             TransitAttribution()
         }
         extras?.media?.takeIf { it.photos.isNotEmpty() || it.description != null }?.let { media ->

@@ -228,7 +228,7 @@ export function PlaceCard({ place }: { place: Place }) {
         />
       ) : null}
 
-      {isTransitStop(place) ? <Departures lngLat={place.lngLat} /> : null}
+      {isTransitStop(place) ? <Departures lngLat={place.lngLat} cardName={place.name} /> : null}
 
       {media?.description ? (
         <p className="place-description">
