@@ -267,8 +267,10 @@ export function MapInteractions() {
         dispatch({ type: "showPlace", place: card });
         // a nameless one (a bench, bicycle parking) isn't in the search index by name: the
         // address of the spot is what there is to add
+        // (asked for where the label was tapped, not where a bookmark of it lies: a stop
+        // across the street is no nearer for it)
         const enriched = poi.named
-          ? await enrichPoi(card)
+          ? await enrichPoi(tapped)
           : await placeAt(coords).then((p) => ({
               id: provisionalId,
               name,
@@ -280,6 +282,8 @@ export function MapInteractions() {
         // only replace the place this lookup was started for.
         const now = stateRef.current;
         if (now.view === "place" && now.place?.id === card.id) {
+          // not surely any place of the index: the card (and a bookmark) stay as they are
+          if (poi.named && enriched === tapped) return;
           // saved while the lookup ran (or before, offline): the bookmark goes where the card goes
           setSaved((prev) => withResolved(prev, card.id, enriched));
           dispatch({ type: "showPlace", place: enriched });

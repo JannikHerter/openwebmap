@@ -134,9 +134,16 @@ internal fun readsAsRoute(body: String): Boolean = runCatching {
     val route = toRoute(trip, "check", TravelMode.CAR) { "" }
     // with its length and its turns: a line alone is nothing to navigate (a length of 0 is
     // one: a route to where one stands)
-    val summary = (lenientJson.parseToJsonElement(body) as? kotlinx.serialization.json.JsonObject)
-        ?.get("trip")?.let { it as? kotlinx.serialization.json.JsonObject }?.get("summary")
-    summary is kotlinx.serialization.json.JsonObject && route.maneuvers.isNotEmpty()
+    // (numbers the router gives: a summary or turns filled in by defaults are none)
+    fun number(e: kotlinx.serialization.json.JsonElement?) = (e as? kotlinx.serialization.json.JsonPrimitive)?.takeIf { !it.isString }?.content?.toDoubleOrNull() != null
+    val raw = (lenientJson.parseToJsonElement(body) as? kotlinx.serialization.json.JsonObject)
+        ?.get("trip") as? kotlinx.serialization.json.JsonObject ?: return false
+    val summary = raw["summary"] as? kotlinx.serialization.json.JsonObject ?: return false
+    val turns = (raw["legs"] as? kotlinx.serialization.json.JsonArray).orEmpty().flatMap { leg ->
+        ((leg as? kotlinx.serialization.json.JsonObject)?.get("maneuvers") as? kotlinx.serialization.json.JsonArray).orEmpty()
+    }
+    number(summary["length"]) && number(summary["time"]) && route.maneuvers.isNotEmpty() && turns.isNotEmpty() &&
+        turns.all { m -> (m as? kotlinx.serialization.json.JsonObject)?.let { number(it["type"]) && number(it["begin_shape_index"]) } == true }
 }.getOrDefault(false)
 
 internal fun toRoute(trip: VTrip, id: String, mode: TravelMode, arriveAtStop: (Int) -> String): Route {

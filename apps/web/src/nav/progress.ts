@@ -59,7 +59,11 @@ export function snapAhead(
   // … and then only up to the next stop ahead: the way back beyond a later stop on the same
   // road is no turn at this one (that stop would be passed unvisited)
   const next = near ? known.slice(at + 1).find((t) => t > lastAlongM) : undefined;
-  const untilM = next ?? Number.POSITIVE_INFINITY;
+  // (to where that stop's reach begins: the way back from it counts once the car got there)
+  const untilM =
+    next === undefined
+      ? Number.POSITIVE_INFINITY
+      : next - Math.min(STOP_REACHED_M, Math.max(0, (next - (known[at] ?? 0)) / 2));
   const heading = near ? headingDeg : undefined;
   // a step back costs more only there too: elsewhere a car that turns round 45 m short of a
   // stop is behind on the way out, not beyond the stop on the way back

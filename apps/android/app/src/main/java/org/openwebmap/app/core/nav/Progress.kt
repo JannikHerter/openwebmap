@@ -67,8 +67,10 @@ fun snapAhead(
     maxDistanceM: Double,
     headingDeg: Double? = null,
     /**
-     * Where along the route the trip's stops are: only within `STOP_NEAR_M` of one (where the
-     * route may turn back, and the stop counts as reached anyway) does the direction decide.
+     * Where along the route the trip's stops are: only within a stop's reach (`STOP_REACHED_M`,
+     * see `behind`: where the route may turn back, and the stop counts as reached anyway) does
+     * the direction decide, and positions are matched only up to where the next stop's reach
+     * begins.
      * A car that turns round long before its stop stays on the way out (and gets a new route
      * to the stop), not on the way back beyond the stop.
      */
@@ -89,7 +91,9 @@ fun snapAhead(
     val near = at >= 0
     // … and then only up to the next stop ahead: the way back beyond a later stop on the same
     // road is no turn at this one (that stop would be passed unvisited)
-    val untilM = if (near) known.drop(at + 1).firstOrNull { it > lastAlongM } ?: Double.POSITIVE_INFINITY else Double.POSITIVE_INFINITY
+    // (to where that stop's reach begins: the way back from it counts once the car got there)
+    val nextStop = if (near) known.drop(at + 1).firstOrNull { it > lastAlongM } else null
+    val untilM = nextStop?.let { it - min(STOP_REACHED_M, max(0.0, (it - known[at]) / 2)) } ?: Double.POSITIVE_INFINITY
     val heading = headingDeg?.takeIf { near }
     // a step back costs more only there too: elsewhere a car that turns round 45 m short of a
     // stop is behind on the way out, not beyond the stop on the way back

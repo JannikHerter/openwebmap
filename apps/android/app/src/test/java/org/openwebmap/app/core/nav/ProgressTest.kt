@@ -220,6 +220,26 @@ class ProgressTest {
     }
 
     @Test
+    fun `turning back between two close stops at a dead end does not reach the second`() {
+        // stops at 200 m and 224 m (the end of the road); turned back at 210 m
+        val turn = listOf(LngLat(13.0, 52.0), LngLat(13.0 + 224 / 68_640.0, 52.0), LngLat(13.0, 52.0))
+        fun at(m: Double) = LngLat(13.0 + m / 68_640.0, 52.0)
+        for (heading in listOf(270.0, null)) {
+            val back = snapAhead(turn, at(199.0), 210.0, 50.0, heading, listOf(200.0, 224.0))!!
+            assertTrue("heading $heading: ${back.alongM}", back.alongM < 212.0)
+        }
+    }
+
+    @Test
+    fun `stops out of order along the route (a fallback position) are driven through`() {
+        fun at(m: Double) = LngLat(13.0 + m / 68_640.0, 52.0)
+        val straight = listOf(at(0.0), at(400.0))
+        var last: Double? = null
+        for (m in (0..28).map { it * 10.0 }) last = snapAhead(straight, at(m), last, 50.0, 90.0, listOf(200.0, 150.0))!!.alongM
+        assertEquals(280.0, last!!, 1.5)
+    }
+
+    @Test
     fun `a car that turns round 45 m short of its stop is behind on the way out`() {
         // 200 m out to the stop and back; the last fix out 45 m short of it, the next 30 m back
         val turn = listOf(LngLat(13.0, 52.0), LngLat(13.0 + 200 / 68_640.0, 52.0), LngLat(13.0, 52.0))

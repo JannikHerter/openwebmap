@@ -214,6 +214,9 @@ class OfflineRegionsTest {
         // a line and nothing else (no length, no turns): nothing to navigate
         http.on("/api/route/route") { ok("""{"trip":{"legs":[{"shape":"$line"}]}}""") }
         assertEquals("from the phone", routing.postJson("/api/route/route", request).body)
+        // … nor a line with an empty summary and a turn of nothing (all filled in by defaults)
+        http.on("/api/route/route") { ok("""{"trip":{"legs":[{"shape":"$line","maneuvers":[{}]}],"summary":{}}}""") }
+        assertEquals("from the phone", routing.postJson("/api/route/route", request).body)
         now += RoutingHttp.SERVER_DOWN_MS + 1
         // a line, and a part the app can't read
         http.on("/api/route/route") { ok("""{"trip":{"legs":[{"shape":"$line","maneuvers":"none"}]}}""") }

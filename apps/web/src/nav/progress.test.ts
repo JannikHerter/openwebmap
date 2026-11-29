@@ -241,6 +241,22 @@ describe("snapAhead", () => {
       expect(Math.abs(drive(deadEnd, [200, 230], outAndBack, heading) - 410)).toBeLessThan(1.5);
     }
   });
+  it("does not reach the second of two close stops at a dead end when turning back", () => {
+    // stops at 200 m and 224 m (the end of the road); turned back at 210 m
+    const at = (m: number): LngLat => [13 + m / 68_640, 52];
+    const turn: LngLat[] = [at(0), at(224), at(0)];
+    for (const heading of [270, undefined]) {
+      const back = snapAhead(turn, at(199), 210, 50, heading, [200, 224]);
+      expect(back?.alongM ?? 0).toBeLessThan(212);
+    }
+  });
+  it("drives through stops out of order along the route (a fallback position)", () => {
+    const at = (m: number): LngLat => [13 + m / 68_640, 52];
+    let last: number | undefined;
+    for (const m of [...Array(29).keys()].map((i) => i * 10))
+      last = snapAhead([at(0), at(400)], at(m), last, 50, 90, [200, 150])?.alongM;
+    expect(Math.abs((last ?? 0) - 280)).toBeLessThan(1.5);
+  });
   it("keeps a car that turns round 45 m short of its stop behind on the way out", () => {
     // 200 m out to the stop and back; the last fix out 45 m short of it, the next 30 m back
     const at = (m: number): LngLat => [13 + m / 68_640, 52];

@@ -74,7 +74,10 @@ OwmApp.kt      AppContainer: everything that lives as long as the process
   last 10–100 m, a move larger than twice the position's error), but only near the stop,
   from where it counts as reached: a car that turns round long before it stays on the way
   out (and turns round on the route's road, above), and one with no position near the stop
-  (a gap at the turn) too. The web app does the same with the direction of its last moves.
+  (a gap at the turn) too. Near a stop, positions are matched only up to where the next
+  stop's reach begins (the way back beyond a later stop on the same road is not that stop's
+  turn); of two stops close together, the later one whose reach the car is in decides. The
+  web app does the same with the direction of its last moves.
 - **A faster way** found while driving is only taken while the car has a position, is on the
   stretch both routes share, onwards from the car, and the turn-off is at least as far ahead
   as a turn is first told (400 m, or 25 s of driving): time to hear of the change and to
