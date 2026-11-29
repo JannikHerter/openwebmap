@@ -47,6 +47,8 @@ mkdir -p "$OUT"
 # one build at a time into this folder: another's cleanup must not take this one's new files
 exec 9>"$OUT/.build.lock"
 flock -n 9 || { echo "another build-offline.sh is running into $OUT: waiting for it" >&2; flock 9; }
+# what a run cut short left half written (no other run is writing now)
+rm -f "$OUT"/*.part
 
 regions=$(grep -v '^#' scripts/data/offline-regions.tsv | grep -v '^$')
 [[ -n ${REGION:-} ]] && regions+=$'\n'"$REGION"

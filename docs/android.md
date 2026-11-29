@@ -342,8 +342,8 @@ unless offline. The phone's Valhalla answers instead if **one downloaded region 
 whole trip** (the smallest such region first; if its extract has no way, a larger one
 around it) and the server gives no answer: no connection, none within 5 s (a dead zone
 where the phone still counts as connected), a gateway whose router is down (5xx), or
-something that is no router's answer (a Wi-Fi's login page, JSON without a route's line, a
-stretch's time, a route's edges or a router's error code: `RoutingHttp.fromRouter`). After that the phone is asked
+something that is no router's answer (a Wi-Fi's login page, JSON without a route's line with
+its length and turns, a stretch's time, a route's edges or a router's error code: `RoutingHttp.fromRouter`). After that the phone is asked
 first for a minute for that kind of request (`RoutingHttp`: a failed lookup of a route's road
 names does not send routes to the phone). What the phone has no way for during that minute is
 still asked of the server. A route the phone computed says so on the directions panel and in the car's route preview

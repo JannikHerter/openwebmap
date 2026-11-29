@@ -132,8 +132,11 @@ private fun toSign(sign: VSign?): ManeuverSign? {
 internal fun readsAsRoute(body: String): Boolean = runCatching {
     val trip = lenientJson.decodeFromString<VResponse>(body).trip ?: return false
     val route = toRoute(trip, "check", TravelMode.CAR) { "" }
-    // with its length and its turns: a line alone is nothing to navigate
-    route.lengthM > 0 && route.maneuvers.isNotEmpty()
+    // with its length and its turns: a line alone is nothing to navigate (a length of 0 is
+    // one: a route to where one stands)
+    val summary = (lenientJson.parseToJsonElement(body) as? kotlinx.serialization.json.JsonObject)
+        ?.get("trip")?.let { it as? kotlinx.serialization.json.JsonObject }?.get("summary")
+    summary is kotlinx.serialization.json.JsonObject && route.maneuvers.isNotEmpty()
 }.getOrDefault(false)
 
 internal fun toRoute(trip: VTrip, id: String, mode: TravelMode, arriveAtStop: (Int) -> String): Route {

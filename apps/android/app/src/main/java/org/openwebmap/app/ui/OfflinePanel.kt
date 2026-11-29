@@ -55,7 +55,8 @@ internal fun OfflinePanel(vm: AppViewModel, ui: UiState, prefs: Prefs) {
         }
         for (region in installed) {
             // the server has a newer build of it
-            val newer = ui.offlineAvailable?.firstOrNull { it.id == region.id && it.built != region.built }
+            // the server has a newer build of it, or it is of another server than the one set
+            val newer = ui.offlineAvailable?.firstOrNull { it.id == region.id && (it.built != region.built || (region.server.isNotEmpty() && region.server != prefs.serverUrl)) }
             RegionRow(region.name, size(region.bytes), "installed-${region.id}") {
                 // one download at a time (a failed one that still shows is none)
                 if (newer != null && (download == null || download?.problem != null)) {

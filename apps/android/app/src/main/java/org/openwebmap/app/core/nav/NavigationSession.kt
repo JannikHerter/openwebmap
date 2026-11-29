@@ -799,6 +799,7 @@ class NavigationSession(
             val closures = closuresAhead(allAhead)
             if (closures.isEmpty() && p.remainingM < FASTER_MIN_REMAINING_M) continue
             val rest = tripFrom(here(p.snap.point), s.waypoints, reachedStops)
+            val reachedAsked = reachedStops
             if (rest.size < 2) continue
             val remainingShape = listOf(p.snap.point) + route.shape.drop(p.snap.index + 1)
             if (remainingShape.size < 2) continue
@@ -828,6 +829,8 @@ class NavigationSession(
             val now = _state.value ?: return
             // the route changed while asking: nothing to switch
             if (now.route !== route || now.status != RouteStatus.READY || now.arrived) continue
+            // a stop reached while asking: the answer goes to it again (asked next time)
+            if (reachedStops != reachedAsked) continue
             // gone offline while asking: the closures and times asked with are of before
             if (!trafficKnown()) continue
             // the position was lost while asking: the answer starts where the car no longer is

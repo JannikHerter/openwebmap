@@ -30,6 +30,8 @@ data class OfflineRegion(
      * with files of its own.
      */
     val built: String = "",
+    /** On the phone: the server it was downloaded from (another server's build of that name is another package). */
+    val server: String = "",
 ) {
     /** What its files are called, on the server and on the phone: `<files>.pmtiles`, `<files>.routing.tar`. */
     val files: String get() = "$id.$built"

@@ -196,6 +196,10 @@ class OfflineRegionsTest {
         http.on("/api/route/route") { ok("""{"trip":{"legs":[{"shape":"$point"},{"shape":"$point"}]}}""") }
         assertEquals("from the phone", routing.postJson("/api/route/route", request).body)
         now += RoutingHttp.SERVER_DOWN_MS + 1
+        // a route to where one stands (a length of 0, with its turns): the server's word
+        val here = """{"trip":{"legs":[{"shape":"$line","maneuvers":[{"type":1,"instruction":"Go.","length":0.0,"time":0,"begin_shape_index":0,"end_shape_index":1}]}],"summary":{"length":0.0,"time":0}}}"""
+        http.on("/api/route/route") { ok(here) }
+        assertEquals(here, routing.postJson("/api/route/route", request).body)
         // a line and nothing else (no length, no turns): nothing to navigate
         http.on("/api/route/route") { ok("""{"trip":{"legs":[{"shape":"$line"}]}}""") }
         assertEquals("from the phone", routing.postJson("/api/route/route", request).body)

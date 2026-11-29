@@ -212,7 +212,8 @@ class OfflineStoreTest {
         store.delete("koeln")
         list.complete("""{"regions":[{"id":"koeln","name":"Köln","bbox":[6.8,50.85,7.1,51.05],"mapBytes":5,"routingBytes":7,"built":"20261205T100000Z"}]}""")
         advanceUntilIdle()
-        assertEquals(listOf(listOf(rebuilt)), seen)
+        // (taken back: its list is not published either, a newer one may be on the screen)
+        assertEquals(emptyList<List<OfflineRegion>>(), seen)
         assertNull(store.download.value)
         assertEquals(emptyList<OfflineRegion>(), store.installed.value)
         assertEquals(2, files.asked.size)
@@ -443,7 +444,7 @@ class OfflineStoreTest {
         http.on("/tiles/offline/regions.json") { throw ApiException("no connection") }
         store.startNewest(koeln)
         advanceUntilIdle()
-        assertEquals(listOf(koeln), store.installed.value)
+        assertEquals(listOf(koeln), store.installed.value.map { it.copy(server = "") })
     }
 
     @Test
@@ -473,7 +474,7 @@ class OfflineStoreTest {
         // back on server one: the download goes on where it stopped
         store.startNewest(koeln)
         advanceUntilIdle()
-        assertEquals(listOf(koeln), store.installed.value)
+        assertEquals(listOf(koeln), store.installed.value.map { it.copy(server = "") })
         assertEquals("/tiles/offline/koeln.20261128T130623Z.pmtiles" to 3L, files.asked.last { it.first.endsWith(".pmtiles") })
         assertTrue(dir.list().orEmpty().none { it.endsWith(".server") || it.endsWith(".part") })
     }
@@ -494,7 +495,7 @@ class OfflineStoreTest {
         files.cutAfter = null
         store.start(koeln)
         advanceUntilIdle()
-        assertEquals(listOf(koeln), store.installed.value)
+        assertEquals(listOf(koeln), store.installed.value.map { it.copy(server = "") })
         assertEquals("/tiles/offline/koeln.20261128T130623Z.pmtiles" to 0L, files.asked.last { it.first.endsWith(".pmtiles") })
     }
 
@@ -639,6 +640,26 @@ class OfflineStoreTest {
         list.complete("""{"regions":[{"id":"koeln","name":"Köln","bbox":[6.8,50.85,7.1,51.05],"mapBytes":5,"routingBytes":7,"built":"20261128T130623Z"}]}""")
         advanceUntilIdle()
         assertEquals(listOf(koeln), store.installed.value)
+    }
+
+    @Test
+    fun `a region of another server with the same names is downloaded anew, not taken as it is`() = runTest {
+        var server = "http://one"
+        val store = OfflineStore(
+            context, http, files, TestScope(StandardTestDispatcher(testScheduler)), dir, io = EmptyCoroutineContext,
+        ) { server }
+        store.start(koeln)
+        advanceUntilIdle()
+        assertEquals("http://one", store.installed.value.single().server)
+        // server two has a region of the same id and build, with other bytes
+        server = "http://two"
+        files.served["/tiles/offline/koeln.20261128T130623Z.pmtiles"] = "MAP!!".toByteArray()
+        files.served["/tiles/offline/koeln.20261128T130623Z.routing.tar"] = "ROUTING".toByteArray()
+        store.start(koeln)
+        advanceUntilIdle()
+        assertEquals("http://two", store.installed.value.single().server)
+        assertEquals("MAP!!", store.mapFile(koeln).readText())
+        assertEquals("ROUTING", store.routingFile(koeln).readText())
     }
 
     @Test

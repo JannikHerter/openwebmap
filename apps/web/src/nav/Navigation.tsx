@@ -498,7 +498,8 @@ export function Navigation() {
         const key = `${route.id}:${route.shape.length}:stop:${i}`;
         if (spoken.current.has(key)) continue;
         spoken.current.add(key);
-        speak(t("stopReached", { name: waypoints[i]?.name ?? "" }), muted, voiceRef.current);
+        // queued behind a turn prompt of this same position, not cutting it off
+        speak(t("stopReached", { name: waypoints[i]?.name ?? "" }), muted, voiceRef.current, false);
       }
     }
     if (progress.snap.distanceM > OFF_ROUTE_M && (fix.accuracyM ?? 0) < OFF_ROUTE_M) {
@@ -600,11 +601,8 @@ export function Navigation() {
         lngLat: p.snap.point,
         isMyLocation: true,
       };
-      const rest = tripFrom(
-        start,
-        trip.waypoints,
-        reached.current.shape === route.shape ? reached.current.n : 0,
-      );
+      const reachedAsked = reached.current.shape === route.shape ? reached.current.n : 0;
+      const rest = tripFrom(start, trip.waypoints, reachedAsked);
       const points = rest.flatMap((w) => (w ? [w.lngLat] : []));
       if (points.length < 2) return;
       // an alternative the driver picked on purpose: only a gain beyond its own extra time
@@ -672,6 +670,9 @@ export function Navigation() {
               chosenGapS,
             });
           if (saving === undefined) return;
+          // a stop reached while asking: the answer goes to it again (asked next time)
+          if ((reached.current.shape === route.shape ? reached.current.n : 0) !== reachedAsked)
+            return;
           // the way just looked up, as it is: asking again could bring another one
           rerouted.current = true;
           dispatch({ type: "takeRoute", waypoints: rest, route: candidate });

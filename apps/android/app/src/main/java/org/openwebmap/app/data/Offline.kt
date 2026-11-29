@@ -285,13 +285,14 @@ class OfflineStore(
             // the newest list there is: also when this answer was overtaken by a later one, or
             // got none (an earlier one did); none ever: the region as it was tapped
             val list = newest() ?: answer
-            if (list != null) onList(list)
             if (wishes[region.id] != mine || serverOf() != tappedOn) {
                 // taken back by a stop, a discard or a delete (a newer tap has the row now), or
                 // another server was set meanwhile: nothing of it is touched
                 if (lastStart[region.id] == mine && job?.isActive != true && _download.value?.region?.id == region.id && _download.value?.problem == null) _download.value = null
                 return@launch
             }
+            // (a download taken back publishes no list: a newer one may be on the screen)
+            if (list != null) onList(list)
             val build = if (list == null) region else list.firstOrNull { it.id == region.id }
             // the server no longer offers it: nothing to download, and what was begun of it
             // stays as it is (no other build's download clears it away)
@@ -330,11 +331,15 @@ class OfflineStore(
                 // build from another server is not continued with this one's bytes
                 // (of the server the download is for; set another meanwhile: nothing touched)
                 if (serverOf() != server) return@launch stop(0, OfflineDownload.Problem.FAILED)
+                // the same names installed from another server: its files are no part of this one
+                // (one installed before servers were noted is taken as this one's)
+                val foreign = _installed.value.any { it.files == region.files && it.server.isNotEmpty() && it.server != server }
+                fun have(file: File, bytes: Long) = !foreign && file.length() == bytes
                 val mineNames = parts.map { part(it.second).name }
                 deleteParts(partsOf(region.id).filter { (it.name !in mineNames && (serverOfPart(it) ?: server) == server) || (it.name in mineNames && (serverOfPart(it) ?: server) != server) })
                 runCatching { serverFile(region.files).writeText(server) }
                 for ((_, file, bytes) in parts) if (part(file).length() > bytes) part(file).delete()
-                val missing = parts.sumOf { (_, file, bytes) -> if (file.length() == bytes) 0L else bytes - part(file).length() }
+                val missing = parts.sumOf { (_, file, bytes) -> if (have(file, bytes)) 0L else bytes - part(file).length() }
                 val had = region.bytes - missing
                 if (!reserve(missing + SPARE_BYTES)) return@launch stop(had, OfflineDownload.Problem.NO_SPACE)
                 var before = 0L
@@ -342,7 +347,7 @@ class OfflineStore(
                     // another server set meanwhile: not one file from each
                     if (serverOf() != server) return@launch stop(before, OfflineDownload.Problem.FAILED)
                     val part = part(file)
-                    if (file.length() != bytes && part.length() < bytes) {
+                    if (!have(file, bytes) && part.length() < bytes) {
                         val base = before
                         val ok = downloads.download(path, part, bytes, server) { done -> say { it?.copy(doneBytes = base + done) } }
                         // stopped meanwhile: nothing more of this download, whatever arrived
@@ -363,7 +368,7 @@ class OfflineStore(
                     committing = true
                 }
                 val replaced = try {
-                    withContext(NonCancellable) { commit(region, parts.map { it.second to it.third }) }
+                    withContext(NonCancellable) { commit(region.copy(server = server), parts.map { it.second to it.third }, foreign) }
                 } finally {
                     synchronized(decision) { committing = false }
                 }
@@ -381,9 +386,10 @@ class OfflineStore(
      * The files of a complete download become the region. Whether an older build was replaced
      * by it; null if that failed (the region that was there stays the region).
      */
-    private suspend fun commit(region: OfflineRegion, files: List<Pair<File, Long>>): Boolean? = list.withLock {
+    private suspend fun commit(region: OfflineRegion, files: List<Pair<File, Long>>, foreign: Boolean = false): Boolean? = list.withLock {
         for ((file, bytes) in files) {
-            if (file.length() != bytes && !part(file).renameTo(file)) return null
+            // (over another server's files of the same names, when it was theirs)
+            if ((foreign || file.length() != bytes) && !part(file).renameTo(file)) return null
         }
         // nothing begun of it any more
         serverFile(region.files).delete()
