@@ -91,11 +91,16 @@ private fun sameSort(tapped: Place, p: Place): Boolean {
 /**
  * The saved place a tapped label is, if one surely is: of the name and sort the label is (as
  * for the search index), where the map shows it, and the only one that could be meant. Where:
- * within 30 m (a saved branch of a chain 100 m away is another branch); for a large place (a
+ * within 30 m (a saved branch of a chain 100 m away is another branch); a stop within 10 m (the
+ * one of the other direction, across the street, has the same name); for a large place (a
  * park, a station, a zoo), whose saved point can lie far from its label, within 150 m.
  */
 fun savedTapped(label: String, tapped: Place, saved: List<Place>): Place? {
-    val withinM = if (isLarge(tapped)) LARGE_MATCH_M else SAVED_MATCH_M
+    val withinM = when {
+        isLarge(tapped) -> LARGE_MATCH_M
+        isTransitStop(tapped) -> STOP_MATCH_M
+        else -> SAVED_MATCH_M
+    }
     val candidates = saved.filter {
         distanceM(it.lngLat, tapped.lngLat) < withinM && busForBus(tapped, it) &&
             ((sameName(it.name, label) && stopForStop(tapped, it)) || (namesOnePlace(label, it.name) && sameSort(tapped, it)))
@@ -132,6 +137,9 @@ private fun sortOf(category: String?): String = when {
 
 /** How close to a tapped label a saved place must be to be it. */
 const val SAVED_MATCH_M = 30.0
+
+/** … and a stop (a point: its label is where it is saved; the other direction's is across the street). */
+const val STOP_MATCH_M = 10.0
 
 /** … and a large one (see `isLarge`). */
 const val LARGE_MATCH_M = 150.0

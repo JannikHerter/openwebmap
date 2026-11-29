@@ -221,19 +221,23 @@ class OfflineStore(
         // what was begun of a build the server no longer has can never be finished: of a
         // region it dropped, or of an older build of one it built anew
         scope.launch(io) {
-            // … unless the list was asked for again meanwhile (its answer decides then), or
-            // another server was set
-            if (asked != listsAsked || server != serverOf()) return@launch
-            val wanted = offered.flatMap { listOf(part(mapFile(it)).name, part(routingFile(it)).name) }.toSet()
-            val running = _download.value?.region?.id
-            // only what was begun of this server's builds (another server's stays for its list)
-            deleteParts(
-                dir.listFiles().orEmpty().filter {
-                    it.name.endsWith(".part") && it.name !in wanted && it.name.substringBefore('.') != running &&
-                        (serverOfPart(it) ?: server) == server
-                },
-            )
-            noteBegun()
+            // not while a download sets up or writes its files (one asked after this list
+            // has them, and this list is then not the newest any more)
+            transfers.withLock {
+                // … unless the list was asked for again meanwhile (its answer decides then), or
+                // another server was set
+                if (asked != listsAsked || server != serverOf()) return@launch
+                val wanted = offered.flatMap { listOf(part(mapFile(it)).name, part(routingFile(it)).name) }.toSet()
+                val running = _download.value?.region?.id
+                // only what was begun of this server's builds (another server's stays for its list)
+                deleteParts(
+                    dir.listFiles().orEmpty().filter {
+                        it.name.endsWith(".part") && it.name !in wanted && it.name.substringBefore('.') != running &&
+                            (serverOfPart(it) ?: server) == server
+                    },
+                )
+                noteBegun()
+            }
         }
         return offered
     }
@@ -328,12 +332,13 @@ class OfflineStore(
                 )
                 // what was begun of another build of this region is of no use any more (of
                 // this server's: another server's waits for its list); what was begun of this
-                // build from another server is not continued with this one's bytes
+                // build goes on, also when noted under another address (a build's name is its
+                // own, scripts/data/build-offline.sh: no other server has one of that name)
                 // (of the server the download is for; set another meanwhile: nothing touched)
                 if (serverOf() != server) return@launch stop(0, OfflineDownload.Problem.FAILED)
                 fun have(file: File, bytes: Long) = file.length() == bytes
                 val mineNames = parts.map { part(it.second).name }
-                deleteParts(partsOf(region.id).filter { (it.name !in mineNames && (serverOfPart(it) ?: server) == server) || (it.name in mineNames && (serverOfPart(it) ?: server) != server) })
+                deleteParts(partsOf(region.id).filter { it.name !in mineNames && (serverOfPart(it) ?: server) == server })
                 runCatching { serverFile(region.files).writeText(server) }
                 for ((_, file, bytes) in parts) if (part(file).length() > bytes) part(file).delete()
                 val missing = parts.sumOf { (_, file, bytes) -> if (have(file, bytes)) 0L else bytes - part(file).length() }

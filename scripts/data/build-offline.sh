@@ -6,7 +6,8 @@
 #   data/tiles/offline/<id>.<build>.json          what the build was cut with (name, box)
 #   data/tiles/offline/regions.json               the list the app shows, with sizes and builds
 #
-# <build> is the time of the build (20261128T130623Z). A build's files never change: the app
+# <build> is the time of the build and a random part (20261128T130623Z3f9a1c0b: no two
+# servers' builds share a name). A build's files never change: the app
 # continues a download that was cut off by asking for the rest of the same file, which must
 # not be another build's. Older builds are removed once the list names the new one.
 #
@@ -51,7 +52,14 @@ flock -n 9 || { echo "another build-offline.sh is running into $OUT: waiting for
 rm -f "$OUT"/*.part
 
 regions=$(grep -v '^#' scripts/data/offline-regions.tsv | grep -v '^$')
-[[ -n ${REGION:-} ]] && regions+=$'\n'"$REGION"
+if [[ -n ${REGION:-} ]]; then
+  # one entry per region: a second one of an id would be built and listed twice
+  if awk -F'\t' -v id="${REGION%%$'\t'*}" '$1 == id { found = 1 } END { exit !found }' <<<"$regions"; then
+    echo "REGION: ${REGION%%$'\t'*} is in scripts/data/offline-regions.tsv already (build it by its id)" >&2
+    exit 1
+  fi
+  regions+=$'\n'"$REGION"
+fi
 
 while IFS=$'\t' read -r id name bbox; do
   [[ -z $id ]] && continue

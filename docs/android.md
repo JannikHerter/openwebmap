@@ -306,7 +306,7 @@ that record (of a run cut short) is not published.
 **A build's files never change.** `<build>` is the time of the build and a random part
 (`20261128T130623Z3f9a1c0b`: no two servers' builds share a name), in the names on the server
 and on the phone; the same server under another address (a domain instead of its IP) still has
-the same builds, nothing is downloaded again. A download that was cut off goes on by asking for
+the same builds, nothing is downloaded again (and a begun download goes on). A download that was cut off goes on by asking for
 the rest of the same file (`Range`), which is therefore never another build's; the script
 removes older builds once `regions.json` names the new one, so a download of an old build
 ends with "failed" and starts over with the new one on the next tap (the app reads the list
@@ -320,10 +320,10 @@ replaced when both new files are complete and the list of regions on the phone
 leaves the old region working, and needs room for both for that time. A start of the app
 clears away region files the list does not name; what was begun of a download (of a new
 region or of an update) stays, noted with the server it came from (`<id>.<build>.server`:
-another server's list doesn't remove it, and it isn't continued from another server; while
-another server is set it is listed as "downloaded from another server", only to be thrown
-away. Changing the server during a download ends it with "failed" once the file it is on has
-arrived) and has a row of its own under "Begun downloads", to continue
+another server's list doesn't remove it; while another server is set it is listed as
+"downloaded from another server", to be thrown away, or continued when the server set lists
+that build too, as the same server under another address does. Changing the server during a
+download ends it with "failed" once the file it is on has arrived) and has a row of its own under "Begun downloads", to continue
 or to throw away, also without a connection. Reading the server's list removes what was
 begun of builds it no longer has; an answer that is no list (a Wi-Fi's login page) removes
 nothing. Room for a

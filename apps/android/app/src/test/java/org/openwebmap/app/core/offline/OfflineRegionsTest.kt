@@ -48,6 +48,12 @@ class OfflineRegionsTest {
         assertNull(parseRegionList("{}"))
         assertNull(parseRegionList("""{"regions":"none"}"""))
         assertNull(parseRegionList("[]"))
+        // an id listed twice: one region (the first entry)
+        val twice = parseRegionList(
+            """{"regions":[{"id":"koeln","name":"Köln","bbox":[6.8,50.85,7.1,51.05],"mapBytes":12,"routingBytes":240,"built":"20261128T130623Z3f9a1c0b"},
+            {"id":"koeln","name":"Köln 2","bbox":[6.8,50.85,7.1,51.05],"mapBytes":13,"routingBytes":241,"built":"20261128T130624Z0a0a0a0a"}]}""",
+        )
+        assertEquals(listOf("Köln"), twice?.map { it.name })
         // one entry that is no region at all: not a list to delete anything by
         assertNull(parseRegionList("""{"regions":[null]}"""))
         assertNull(parseRegionList("""{"regions":[{}]}"""))
@@ -69,6 +75,9 @@ class OfflineRegionsTest {
         assertFalse(isRegionId("a".repeat(65)))
         // … and so is its build, which names the files of one version
         assertTrue(isBuildStamp("20261128T130623Z"))
+        // (as build-offline.sh names them now: the time and a random part)
+        assertTrue(isBuildStamp("20261128T130623Z3f9a1c0b"))
+        assertFalse(isBuildStamp("a".repeat(33)))
         assertFalse(isBuildStamp(""))
         assertFalse(isBuildStamp("2026-11-28T13:06:23Z"))
         assertFalse(isBuildStamp("../x"))

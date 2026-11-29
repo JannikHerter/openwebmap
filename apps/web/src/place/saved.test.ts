@@ -156,6 +156,16 @@ describe("a label tapped on the map", () => {
       category: "leisure=park",
     };
     expect(savedTapped("Volksgarten", tapped("Volksgarten", "park"), [savedPark])).toBe(savedPark);
+    // the stop of one direction saved, the other one tapped across the street (18 m)
+    const northbound: Place = {
+      id: "n25",
+      name: "Neumarkt",
+      lngLat: [6.9405, 50.9366 + 18 / 110_540],
+      category: "highway=bus_stop",
+    };
+    expect(savedTapped("Neumarkt", tapped("Neumarkt", "bus_stop"), [northbound])).toBeUndefined();
+    const atStop = { ...northbound, lngLat: [6.9405, 50.9366 + 4 / 110_540] as [number, number] };
+    expect(savedTapped("Neumarkt", tapped("Neumarkt", "bus_stop"), [atStop])).toBe(atStop);
     // a station and its bus stop of one name, both saved: the one of the tapped sort
     const hbf: Place = {
       id: "n21",

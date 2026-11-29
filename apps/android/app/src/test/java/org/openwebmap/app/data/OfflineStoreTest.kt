@@ -480,8 +480,8 @@ class OfflineStoreTest {
     }
 
     @Test
-    fun `what was begun from another server is not continued from this one`() = runTest {
-        var server = "http://one"
+    fun `what was begun of a build goes on under another address of its server`() = runTest {
+        var server = "http://192.168.1.2:8080"
         val store = OfflineStore(
             context, http, files, TestScope(StandardTestDispatcher(testScheduler)), dir, io = EmptyCoroutineContext,
         ) { server }
@@ -490,13 +490,16 @@ class OfflineStoreTest {
         advanceUntilIdle()
         store.cancel()
         advanceUntilIdle()
-        // the same build's name on server two: started anew, not appended to one's bytes
-        server = "http://two"
+        // the box under its domain now: a build's name is its own (no other server has one
+        // of that name), so the bytes there are this build's
+        server = "https://maps.example.org"
         files.cutAfter = null
         store.start(koeln)
         advanceUntilIdle()
         assertEquals(listOf(koeln), store.installed.value)
-        assertEquals("/tiles/offline/koeln.20261128T130623Z.pmtiles" to 0L, files.asked.last { it.first.endsWith(".pmtiles") })
+        assertEquals("/tiles/offline/koeln.20261128T130623Z.pmtiles" to 3L, files.asked.last { it.first.endsWith(".pmtiles") })
+        assertEquals("map!!", store.mapFile(koeln).readText())
+        assertTrue(dir.list().orEmpty().none { it.endsWith(".server") || it.endsWith(".part") })
     }
 
     @Test

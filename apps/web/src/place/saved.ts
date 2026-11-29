@@ -162,6 +162,9 @@ function sameSort(tapped: Place, p: Place): boolean {
 /** How close to a tapped label a saved place must be to be it. */
 export const SAVED_MATCH_M = 30;
 
+/** … and a stop (a point: its label is where it is saved; the other direction's is across the street). */
+export const STOP_MATCH_M = 10;
+
 /** … and a large one (see `isLarge`). */
 export const LARGE_MATCH_M = 150;
 
@@ -224,12 +227,17 @@ const sortOf = (category: string | undefined) =>
 /**
  * The saved place a tapped label is, if one surely is: of the name and sort the label is (as
  * for the search index), where the map shows it, and the only one that could be meant. Where:
- * within 30 m (a saved branch of a chain 100 m away is another branch); for a large place (a
+ * within 30 m (a saved branch of a chain 100 m away is another branch); a stop within 10 m (the
+ * one of the other direction, across the street, has the same name); for a large place (a
  * park, a station, a zoo), whose saved point can lie far from its label, within 150 m. The
  * Android app's `savedTapped` does the same.
  */
 export function savedTapped(label: string, tapped: Place, saved: Place[]): Place | undefined {
-  const withinM = isLarge(tapped) ? LARGE_MATCH_M : SAVED_MATCH_M;
+  const withinM = isLarge(tapped)
+    ? LARGE_MATCH_M
+    : isTransitStop(tapped)
+      ? STOP_MATCH_M
+      : SAVED_MATCH_M;
   const candidates = saved.filter(
     (p) =>
       distanceM(p.lngLat, tapped.lngLat) < withinM &&

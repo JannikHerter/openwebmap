@@ -64,6 +64,11 @@ class SavedTest {
         // a large place: its saved point 80 m from its label is still it
         val savedPark = Place(id = "w20", name = "Volksgarten", lngLat = LngLat(6.9405 + 80 / 70_000.0, 50.9366), category = "leisure=park")
         assertEquals(savedPark, savedTapped("Volksgarten", tapped("Volksgarten", "park"), listOf(savedPark)))
+        // the stop of one direction saved, the other one tapped across the street (18 m)
+        val northbound = Place(id = "n25", name = "Neumarkt", lngLat = LngLat(6.9405, 50.9366 + 18 / 110_540.0), category = "highway=bus_stop")
+        assertNull(savedTapped("Neumarkt", tapped("Neumarkt", "bus_stop"), listOf(northbound)))
+        val atStop = northbound.copy(lngLat = LngLat(6.9405, 50.9366 + 4 / 110_540.0))
+        assertEquals(atStop, savedTapped("Neumarkt", tapped("Neumarkt", "bus_stop"), listOf(atStop)))
         // a station and its bus stop of one name, both saved: the one of the tapped sort
         val hbf = Place(id = "n21", name = "Köln Hbf", lngLat = LngLat(6.9406, 50.9366), category = "railway=station")
         val hbfBus = Place(id = "n22", name = "Köln Hbf", lngLat = LngLat(6.9404, 50.9366), category = "highway=bus_stop")
