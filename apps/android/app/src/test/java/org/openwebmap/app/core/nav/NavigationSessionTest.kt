@@ -1632,4 +1632,65 @@ class NavigationSessionTest {
         assertEquals(3, asked.size)
         assertSamePlace(station.lngLat, asked[1])
     }
+
+    @Test
+    fun `back on the old route beyond a stop not reached, the reroute is not called off`() = navTest {
+        val withStop = routeFixture("route/koeln-car-stop.json")
+        val station = Place(id = "N3", name = "Hauptbahnhof", lngLat = LngLat(6.9573, 50.9430))
+        val answer = CompletableDeferred<Unit>()
+        http.on("/api/route/route") {
+            answer.await()
+            ok(fixture("route/koeln-car-reroute.json"))
+        }
+        session.start(withStop, listOf(start, station, goal), RouteOptions())
+        val shape = withStop.shape
+        val along = cumulative(shape)
+        val stopM = snapToLine(shape, station.lngLat)!!.alongM
+        fun at(m: Double) = pointAlong(shape, along, m).point
+        for (m in listOf(stopM - 400, stopM - 300)) session.onFix(fix(at(m)))
+        // off the route before the stop (the side where no other part of the route is)
+        repeat(4) { session.onFix(fix(beside(shape, along, stopM - 280 + it * 10, -(80.0 + it * 5)))) }
+        assertEquals(RouteStatus.REROUTING, state.status)
+        // back on the old route well past the stop (and away from it), driving along it
+        for (k in 0 until 8) {
+            val m = stopM + 400 + k * 15
+            session.onFix(fix(at(m)).copy(bearingDeg = bearingDeg(at(m), at(m + 5))))
+        }
+        // the stop was skipped: the new route (with it) is still awaited
+        assertEquals(RouteStatus.REROUTING, state.status)
+        assertEquals(0, voice.texts.count { it == "Stop reached: Hauptbahnhof" })
+        answer.complete(Unit)
+        settle()
+    }
+
+    @Test
+    fun `a stop reached on the detour while the router works is not driven back to`() = navTest {
+        val withStop = routeFixture("route/koeln-car-stop.json")
+        val station = Place(id = "N3", name = "Hauptbahnhof", lngLat = LngLat(6.9573, 50.9430))
+        val first = CompletableDeferred<Unit>()
+        var asked = 0
+        http.on("/api/route/route") {
+            if (++asked == 1) first.await()
+            ok(fixture("route/koeln-car-reroute.json"))
+        }
+        session.start(withStop, listOf(start, station, goal), RouteOptions())
+        val shape = withStop.shape
+        val along = cumulative(shape)
+        val stopM = snapToLine(shape, station.lngLat)!!.alongM
+        fun at(m: Double) = pointAlong(shape, along, m).point
+        for (m in listOf(stopM - 400, stopM - 300)) session.onFix(fix(at(m)))
+        repeat(4) { session.onFix(fix(beside(shape, along, stopM - 280 + it * 10, -(80.0 + it * 5)))) }
+        assertEquals(RouteStatus.REROUTING, state.status)
+        // on the detour, at the stop itself
+        session.onFix(fix(station.lngLat))
+        assertEquals(1, voice.texts.count { it == "Stop reached: Hauptbahnhof" })
+        // the answer (with the stop) comes: asked again without it
+        first.complete(Unit)
+        settle()
+        val requests = http.to("/api/route/route")
+        assertEquals(2, requests.size)
+        val last = locations(requests.last())
+        assertEquals(2, last.size)
+        assertSamePlace(goal.lngLat, last[1])
+    }
 }

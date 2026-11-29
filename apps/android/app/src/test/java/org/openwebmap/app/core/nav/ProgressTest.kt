@@ -95,6 +95,17 @@ class ProgressTest {
         // reached stays reached
         assertEquals(1, stopsReached(route, trip, 1, 100.0, null))
         assertEquals(listOf("here", "C", "D"), tripFrom(at(13.03, "here"), trip, 1).map { it.name })
+        // on the route 500 m before B, on a stretch 30 m beside it (the other carriageway,
+        // before the turning loop back): not B
+        assertEquals(0, stopsReached(route, trip, 0, 1369.0 - 500, LngLat(13.02, 52.0 + 30 / 110_540.0)))
+        // … from 100 m before it along the route: B
+        assertEquals(1, stopsReached(route, trip, 0, 1369.0 - 100, LngLat(13.02, 52.0 + 30 / 110_540.0)))
+        // after a reroute the trip starts where the car was: the first stop's radius is the full 40 m
+        val fromHere = listOf(Place(id = "here", name = "here", lngLat = LngLat(13.02 - 50 * m, 52.0)), at(13.02, "B"), at(13.1, "D"))
+        assertEquals(1, stopsReached(route, fromHere, 0, null, LngLat(13.02 + 30 * m, 52.0)))
+        // the furthest stop behind a point, for rejoining
+        assertEquals(1, lastStopBehind(route, trip, 1400.0))
+        assertEquals(0, lastStopBehind(route, trip, 1300.0))
         // two stops 20 m apart: one after the other, not together
         val close = listOf(at(13.0, "A"), at(13.0 + 100 * m, "B"), at(13.0 + 120 * m, "C"), at(13.1, "D"))
         assertEquals(1, stopsReached(route, close, 0, null, LngLat(13.0 + 100 * m, 52.0)))

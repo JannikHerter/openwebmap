@@ -149,11 +149,35 @@ export function passedStopsOf(
 export const STOP_NEAR_M = 40;
 
 /**
+ * On the route, the next stop counts as reached by being close to it in a straight line only
+ * this far before it along the route: not from a road the route takes earlier past it (the
+ * other carriageway, before the turning loop back to it).
+ */
+export const STOP_APPROACH_M = 150;
+
+/** How many stops lead the list 1, 2, … of these indices. */
+function leadingRun(indices: number[]): number {
+  const set = new Set(indices);
+  let k = 0;
+  while (set.has(k + 1)) k++;
+  return k;
+}
+
+/** Where along the route each intermediate stop is: by the router's leg ends, else on the line. */
+function stopPositions(route: Route, waypoints: Array<Place | null>): Array<number | undefined> {
+  const legs = stopsAlong(route, waypoints.length - 2);
+  if (legs) return legs;
+  const out: Array<number | undefined> = waypoints.slice(1, -1).map(() => undefined);
+  for (const [i, m] of stopsOnLine(route.shape, waypoints)) out[i - 1] = m;
+  return out;
+}
+
+/**
  * How many of the trip's intermediate stops are reached, in order, with this position: the
- * ones the car got to on the route (`onRouteAlongM`: how far along it, only from positions on
- * it; one beside it projected onto the route says nothing), and the next one when the car came
- * close to it (`at`). Reached stays reached. Close is at most half the way from the stop
- * before: stops a few metres apart are reached one after the other. As the Android app's.
+ * ones the car got to on the route (`onRouteAlongM`: how far along it; only while the car
+ * follows the route), and the next one when the car came close to it in a straight line
+ * (`at`): off the route (a car park, a driveway), or on it shortly before the stop. Reached
+ * stays reached. Close is at most half the way from the stop before. As the Android app's.
  */
 export function stopsReached(
   route: Route,
@@ -164,14 +188,26 @@ export function stopsReached(
 ): number {
   const stops = waypoints.length - 2;
   if (stops <= 0) return 0;
+  const along = stopPositions(route, waypoints);
   let n = reached;
-  if (onRouteAlongM !== undefined)
-    n = Math.max(n, passedStopsOf(route, waypoints, onRouteAlongM).length);
+  if (onRouteAlongM !== undefined) {
+    const known = along.flatMap(
+      (m, k): Array<[number, number]> => (m === undefined ? [] : [[k + 1, m]]),
+    );
+    n = Math.max(n, leadingRun(behind(known, onRouteAlongM, STOP_REACHED_M)));
+  }
   while (n < stops && at) {
+    const ahead = along[n];
+    if (
+      onRouteAlongM !== undefined &&
+      ahead !== undefined &&
+      ahead - onRouteAlongM > STOP_APPROACH_M
+    )
+      break;
     const next = waypoints[n + 1]?.lngLat;
     const before = waypoints[n]?.lngLat;
     if (!next || !before) break;
-    const radius = Math.min(STOP_NEAR_M, distanceM(before, next) / 2);
+    const radius = n === 0 ? STOP_NEAR_M : Math.min(STOP_NEAR_M, distanceM(before, next) / 2);
     if (distanceM(at, next) > radius) break;
     n++;
   }

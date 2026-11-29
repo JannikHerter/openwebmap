@@ -96,13 +96,23 @@ private fun sameSort(tapped: Place, p: Place): Boolean {
 fun savedTapped(label: String, tapped: Place, saved: List<Place>): Place? {
     val withinM = if (isLarge(tapped)) LARGE_MATCH_M else SAVED_MATCH_M
     val candidates = saved.filter {
-        distanceM(it.lngLat, tapped.lngLat) < withinM &&
+        distanceM(it.lngLat, tapped.lngLat) < withinM && busForBus(tapped, it) &&
             ((sameName(it.name, label) && stopForStop(tapped, it)) || (namesOnePlace(label, it.name) && sameSort(tapped, it)))
     }
-    // two of them (a station and its bus stop, both "Köln Hbf"): the one of the tapped sort
+    // two of them (two "Kiosk"s side by side): the one of the tapped sort, or the tapped one itself
     return candidates.singleOrNull()
         ?: candidates.filter { sortOf(it.category) == sortOf(tapped.category) }.singleOrNull()
         ?: candidates.firstOrNull { it.id == tapped.id }
+}
+
+/**
+ * A station is no bus stop of its name, and a bus stop no station: saved, one would open (and
+ * lose its star) for the other. Unknown sorts say nothing.
+ */
+private fun busForBus(tapped: Place, p: Place): Boolean {
+    if (tapped.category == null || p.category == null) return true
+    if (!isTransitStop(tapped) || !isTransitStop(p)) return true
+    return (sortOf(tapped.category) == "bus") == (sortOf(p.category) == "bus")
 }
 
 /** A rough sort, the same for the map's kinds and the index's tags: a bus stop, or not. */

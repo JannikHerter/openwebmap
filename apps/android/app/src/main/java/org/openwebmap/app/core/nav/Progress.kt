@@ -143,25 +143,53 @@ fun passedStops(route: Route, waypoints: List<Place>, alongM: Double, toleranceM
 const val STOP_NEAR_M = 40.0
 
 /**
- * How many of the trip's intermediate stops are reached, in order, with this position: the
- * ones the car got to on the route (`onRouteAlongM`: how far along it, only from positions
- * on it; one beside it projected onto the route says nothing), and the next one when the car
- * came close to it (`at`). Reached stays reached. Close is at most half the way from the stop
- * before: stops a few metres apart are reached one after the other.
+ * On the route, the next stop counts as reached by being close to it in a straight line only
+ * this far before it along the route: not from a road the route takes earlier past it (the
+ * other carriageway, before the turning loop back to it).
+ */
+const val STOP_APPROACH_M = 150.0
+
+/** How many stops lead the list 1, 2, … of these (1-based) indices. */
+private fun leadingRun(indices: Collection<Int>): Int {
+    val set = indices.toSet()
+    var k = 0
+    while ((k + 1) in set) k++
+    return k
+}
+
+/** Where along the route each intermediate stop is: by the router's leg ends, else on the line. */
+private fun stopPositions(route: Route, waypoints: List<Place>): List<Double?> =
+    stopsAlong(route, waypoints.size - 2) ?: stopsOnLine(route.shape, waypoints)
+
+/**
+ * How many of the trip's intermediate stops are reached, in order, with this position:
+ * - the ones the car got to on the route (`onRouteAlongM`: how far along it; only while the
+ *   car follows the route, a position beside it projected onto it says nothing);
+ * - the next one when the car came close to it in a straight line (`at`): off the route (a
+ *   car park, a driveway), or on it shortly before the stop.
+ * Reached stays reached. Close is at most half the way from the stop before (stops a few
+ * metres apart are reached one after the other).
  */
 fun stopsReached(route: Route, waypoints: List<Place>, reached: Int, onRouteAlongM: Double?, at: LngLat?): Int {
     val stops = waypoints.size - 2
     if (stops <= 0) return 0
+    val along = stopPositions(route, waypoints)
     var n = reached
-    if (onRouteAlongM != null) n = max(n, passedStops(route, waypoints, onRouteAlongM).size)
+    if (onRouteAlongM != null) n = max(n, leadingRun(behind(along, onRouteAlongM, STOP_REACHED_M)))
     while (n < stops && at != null) {
+        val ahead = along.getOrNull(n)
+        if (onRouteAlongM != null && ahead != null && ahead - onRouteAlongM > STOP_APPROACH_M) break
         val next = waypoints[n + 1].lngLat
-        val radius = min(STOP_NEAR_M, distanceM(waypoints[n].lngLat, next) / 2)
+        val radius = if (n == 0) STOP_NEAR_M else min(STOP_NEAR_M, distanceM(waypoints[n].lngLat, next) / 2)
         if (distanceM(at, next) > radius) break
         n++
     }
     return min(n, stops)
 }
+
+/** The furthest stop (1-based; 0 for none) that lies behind `alongM` on the route. */
+fun lastStopBehind(route: Route, waypoints: List<Place>, alongM: Double): Int =
+    if (waypoints.size < 3) 0 else behind(stopPositions(route, waypoints), alongM, 0.0).maxOrNull() ?: 0
 
 /** The trip from here when `reached` of its stops are behind: those still ahead and the destination. */
 fun tripFrom(here: Place, waypoints: List<Place>, reached: Int): List<Place> =

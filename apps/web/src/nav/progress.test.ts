@@ -123,6 +123,13 @@ describe("rerouteWaypoints", () => {
     expect(stopsReached(route, trip, 0, undefined, [13.025, 52 + 300 / 110_540])).toBe(0);
     expect(stopsReached(route, trip, 1, 100, undefined)).toBe(1);
     expect(tripFrom(at(13.03, "here"), trip, 1).map((p) => p?.name)).toEqual(["here", "C", "D"]);
+    // on the route 500 m before B, 30 m beside it (the other carriageway): not B; from 100 m before: B
+    expect(stopsReached(route, trip, 0, 1369 - 500, [13.02, 52 + 30 / 110_540])).toBe(0);
+    expect(stopsReached(route, trip, 0, 1369 - 100, [13.02, 52 + 30 / 110_540])).toBe(1);
+    // after a reroute the trip starts where the car was: the first stop's radius is the full 40 m
+    const m = 1 / 68_500;
+    const fromHere = [at(13.02 - 50 * m, "here"), at(13.02, "B"), at(13.1, "D")];
+    expect(stopsReached(route, fromHere, 0, undefined, [13.02 + 30 * m, 52])).toBe(1);
   });
 
   it("drops the stops already passed and keeps the destination", () => {

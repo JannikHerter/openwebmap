@@ -68,6 +68,10 @@ class SavedTest {
         val hbf = Place(id = "n21", name = "Köln Hbf", lngLat = LngLat(6.9406, 50.9366), category = "railway=station")
         val hbfBus = Place(id = "n22", name = "Köln Hbf", lngLat = LngLat(6.9404, 50.9366), category = "highway=bus_stop")
         assertEquals(hbfBus, savedTapped("Köln Hbf", tapped("Köln Hbf", "bus_stop"), listOf(hbf, hbfBus)))
+        // only one of the two saved: the other tapped is not it (station for a bus stop, or the other way round)
+        assertNull(savedTapped("Köln Hbf", tapped("Köln Hbf", "bus_stop"), listOf(hbf)))
+        assertNull(savedTapped("Köln Hbf", tapped("Köln Hbf", "station"), listOf(hbfBus.copy(lngLat = LngLat(6.9405 + 100 / 70_000.0, 50.9366)))))
+        assertEquals(hbf, savedTapped("Köln Hbf", tapped("Köln Hbf", "station"), listOf(hbf)))
         // a place saved already is found among the saved ones, with no search at all
         val saved = Place(id = "n6", name = "Café Reichard", lngLat = LngLat(6.9405, 50.9367), category = "amenity=cafe")
         assertEquals(saved, savedTapped("Café Reichard", tapped("Café Reichard", "cafe"), listOf(saved)))

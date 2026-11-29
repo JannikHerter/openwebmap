@@ -342,7 +342,8 @@ export function Navigation() {
   /** How far along the current route the car has been. */
   // how many of the trip's stops are reached on this route (`stopsReached`): what "stop
   // reached" is said for and what a reroute leaves out
-  const reached = useRef({ id: "", n: 0 });
+  // (of this route's line: a new route is a new count, the same one with more details is not)
+  const reached = useRef<{ shape: unknown; n: number }>({ shape: undefined, n: 0 });
   const [faster, setFaster] = useState<{ savingS: number; until: number }>();
 
   useWakeLock();
@@ -480,7 +481,7 @@ export function Navigation() {
   useEffect(() => {
     if (!progress || !fix || routeStatus !== "ready") return;
     if (route) {
-      if (reached.current.id !== route.id) reached.current = { id: route.id, n: 0 };
+      if (reached.current.shape !== route.shape) reached.current = { shape: route.shape, n: 0 };
       const before = reached.current.n;
       reached.current.n = stopsReached(
         route,
@@ -490,13 +491,11 @@ export function Navigation() {
         (fix.accuracyM ?? 0) < OFF_ROUTE_M ? fix.lngLat : undefined,
       );
       // "Stop reached" for each stop reached with this position
-      if (routeStatus === "ready") {
-        for (let i = before + 1; i <= reached.current.n; i++) {
-          const key = `${route.id}:stop:${i}`;
-          if (spoken.current.has(key)) continue;
-          spoken.current.add(key);
-          speak(t("stopReached", { name: waypoints[i]?.name ?? "" }), muted, voiceRef.current);
-        }
+      for (let i = before + 1; i <= reached.current.n; i++) {
+        const key = `${route.id}:${route.shape.length}:stop:${i}`;
+        if (spoken.current.has(key)) continue;
+        spoken.current.add(key);
+        speak(t("stopReached", { name: waypoints[i]?.name ?? "" }), muted, voiceRef.current);
       }
     }
     if (progress.snap.distanceM > OFF_ROUTE_M && (fix.accuracyM ?? 0) < OFF_ROUTE_M) {
@@ -519,12 +518,15 @@ export function Navigation() {
           lngLat: fix.lngLat,
           isMyLocation: true,
         };
-        // stops already passed stay behind
         dispatch({
           type: "reroute",
           // the stops reached stay behind (and only those)
           waypoints: route
-            ? tripFrom(here, waypoints, reached.current.id === route.id ? reached.current.n : 0)
+            ? tripFrom(
+                here,
+                waypoints,
+                reached.current.shape === route.shape ? reached.current.n : 0,
+              )
             : [here, ...waypoints.slice(1)],
         });
       }
@@ -597,7 +599,7 @@ export function Navigation() {
       const rest = tripFrom(
         start,
         trip.waypoints,
-        reached.current.id === route.id ? reached.current.n : 0,
+        reached.current.shape === route.shape ? reached.current.n : 0,
       );
       const points = rest.flatMap((w) => (w ? [w.lngLat] : []));
       if (points.length < 2) return;

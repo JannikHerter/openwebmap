@@ -183,6 +183,16 @@ const LARGE_KINDS = new Set([
 
 const isLarge = (tapped: Place) => LARGE_KINDS.has(tapped.category?.split("=")[1] ?? "");
 
+/**
+ * A station is no bus stop of its name, and a bus stop no station: saved, one would open (and
+ * lose its star) for the other. Unknown sorts say nothing.
+ */
+function busForBus(tapped: Place, p: Place): boolean {
+  if (!tapped.category || !p.category) return true;
+  if (!isTransitStop(tapped) || !isTransitStop(p)) return true;
+  return (sortOf(tapped.category) === "bus") === (sortOf(p.category) === "bus");
+}
+
 /** A rough sort, the same for the map's kinds and the index's tags: a bus stop, or not. */
 const sortOf = (category: string | undefined) =>
   !category ? "" : category.includes("bus") ? "bus" : (category.split("=")[1] ?? "");
@@ -199,11 +209,12 @@ export function savedTapped(label: string, tapped: Place, saved: Place[]): Place
   const candidates = saved.filter(
     (p) =>
       distanceM(p.lngLat, tapped.lngLat) < withinM &&
+      busForBus(tapped, p) &&
       ((sameName(p.name, label) && stopForStop(tapped, p)) ||
         (namesOnePlace(label, p.name) && sameSort(tapped, p))),
   );
   if (candidates.length === 1) return candidates[0];
-  // two of them (a station and its bus stop, both "Köln Hbf"): the one of the tapped sort
+  // two of them (two "Kiosk"s side by side): the one of the tapped sort, or the tapped one itself
   const ofSort = candidates.filter((p) => sortOf(p.category) === sortOf(tapped.category));
   if (ofSort.length === 1) return ofSort[0];
   return candidates.find((p) => p.id === tapped.id);

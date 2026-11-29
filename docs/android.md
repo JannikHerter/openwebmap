@@ -297,7 +297,9 @@ the app offers "Update" for a region whose build changed. `update-region.sh` doe
 it ([hosting.md](hosting.md#updating-data)). The gateway serves `regions.json` uncached
 (`no-cache`), the files with the tiles' one-day lifetime (a build's files never change). A
 region built with `REGION=…` (the test region below) stays in the list on later runs until
-its two files are deleted.
+its two files are deleted. Each build writes what it was cut with beside its files
+(`<id>.<build>.json`: name and box); the list takes the box from there, and a build without
+that record (of a run cut short) is not published.
 
 **A build's files never change.** `<build>` is the time of the build (`20261128T130623Z`), in
 the names on the server and on the phone. A download that was cut off goes on by asking for

@@ -494,15 +494,21 @@ class NavigationSession(
         }
         _state.value = s
 
+        // the stops reached: along the route only while following it (a new one on its way:
+        // a position snapped to the old route beyond a stop says nothing), close to the next
+        // one also on a detour
+        val trip = plannedWaypoints ?: s.waypoints
         val reachedBefore = reachedStops
         reachedStops = stopsReached(
-            route, plannedWaypoints ?: s.waypoints, reachedStops,
-            progress.snap.alongM.takeIf { progress.onRoute }, fix.lngLat.takeIf { accuracy < OFF_ROUTE_M },
+            route, trip, reachedStops,
+            progress.snap.alongM.takeIf { progress.onRoute && s.status == RouteStatus.READY },
+            fix.lngLat.takeIf { accuracy < OFF_ROUTE_M },
         )
+        // said also from a car park beside the route (not only while guided along it)
+        announceStops(route, trip, reachedBefore, reachedStops)
 
         if (guided) {
             announceManeuver(route, progress, fix)
-            announceStops(route, s.waypoints, reachedBefore, reachedStops)
             announceTraffic(shown, progress)
         }
 
@@ -589,7 +595,7 @@ class NavigationSession(
         // no stop left out on the way back: none behind the point of rejoining that was not
         // reached (before leaving, or on the detour)
         val planned = plannedWaypoints ?: waypoints
-        return passedStops(route, planned, progress.snap.alongM, 0.0).size <= reachedStops
+        return lastStopBehind(route, planned, progress.snap.alongM) <= reachedStops
     }
 
     /**
@@ -693,11 +699,19 @@ class NavigationSession(
     private fun reroute(waypoints: List<Place>, headingDeg: Double?) {
         val s = _state.value ?: return
         _state.value = s.copy(status = RouteStatus.REROUTING, waypoints = waypoints)
+        val reachedAsked = reachedStops
         rerouteJob?.cancel()
         rerouteJob = scope.launch {
             try {
                 val route = router.liveRoute(waypoints.map { it.lngLat }, s.route.mode, s.options, "live-${++routeCounter}", headingDeg)
                 retries = 0
+                // a stop reached on the detour while the router worked: not one to go back to
+                if (reachedStops > reachedAsked) {
+                    val now = _state.value ?: return@launch
+                    val at = now.fix?.lngLat ?: waypoints.first().lngLat
+                    reroute(tripFrom(here(at), plannedWaypoints ?: now.waypoints, reachedStops), now.fix?.let(::heading))
+                    return@launch
+                }
                 // (A driver who is back on the old route for good has called this request off
                 // in onFix. Anything less is no reason to throw the answer away: if the car is
                 // not on the new route either, the next positions ask again from where it is.)
@@ -723,7 +737,8 @@ class NavigationSession(
                 }
                 val at = now.fix?.lngLat ?: waypoints.first().lngLat
                 // replaces this job (which ends here: nothing suspends after this call)
-                reroute(listOf(here(at)) + now.waypoints.drop(1), now.fix?.let(::heading))
+                // the trip as it is now: a stop reached on the detour meanwhile stays behind
+                reroute(tripFrom(here(at), plannedWaypoints ?: now.waypoints, reachedStops), now.fix?.let(::heading))
             }
         }
     }

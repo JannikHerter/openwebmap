@@ -91,6 +91,10 @@ os.replace(out + ".part", out)
 print(f"    {count} routing tiles")
 PY
   data/bin/pmtiles extract "$BASEMAP" "$OUT/$id.$build.pmtiles.part" --bbox="$bbox" --maxzoom="$MAP_MAXZOOM" >/dev/null
+  # what this build was cut with, beside it: the list takes the box from here, never from a
+  # line of offline-regions.tsv edited since
+  python3 -c 'import json,sys; json.dump({"name": sys.argv[1], "bbox": [float(v) for v in sys.argv[2].split(",")]}, open(sys.argv[3], "w", encoding="utf-8"), ensure_ascii=False)' \
+    "$name" "$bbox" "$OUT/$id.$build.json"
   mv "$OUT/$id.$build.pmtiles.part" "$OUT/$id.$build.pmtiles"
 done <<<"$regions"
 
@@ -120,16 +124,25 @@ for line in lines:
         for m in (re.fullmatch(re.escape(rid) + r"\.([0-9A-Za-z]+)\.pmtiles", os.path.basename(p)) for p in glob.glob(f"{out}/{rid}.*.pmtiles"))
         if m and os.path.isfile(f"{out}/{rid}.{m.group(1)}.routing.tar")
     )
-    if not builds:
+    # the newest build that says what it was cut with (its own record, or an earlier list's
+    # entry of it); one without either (of a run cut short) is not published
+    def cut_with(build):
+        try:
+            meta = json.load(open(f"{out}/{rid}.{build}.json", encoding="utf-8"))
+            return {"name": meta["name"], "bbox": meta["bbox"]}
+        except (OSError, ValueError, KeyError):
+            return said.get((rid, build))
+    known = [(b, cut_with(b)) for b in builds]
+    known = [(b, m) for b, m in known if m]
+    if not known:
         continue
-    build = builds[-1]
+    build, meta = known[-1]
     pm, rt = f"{out}/{rid}.{build}.pmtiles", f"{out}/{rid}.{build}.routing.tar"
-    keep |= {os.path.basename(pm), os.path.basename(rt)}
-    old = said.get((rid, build))
+    keep |= {os.path.basename(pm), os.path.basename(rt), f"{rid}.{build}.json"}
     regions.append({
         "id": rid,
-        "name": old["name"] if old else name,
-        "bbox": old["bbox"] if old else [float(v) for v in bbox.split(",")],
+        "name": meta["name"],
+        "bbox": meta["bbox"],
         "mapBytes": os.path.getsize(pm),
         "routingBytes": os.path.getsize(rt),
         "built": build,
@@ -138,7 +151,7 @@ tmp = f"{out}/regions.json.part"
 json.dump({"regions": regions}, open(tmp, "w", encoding="utf-8"), ensure_ascii=False, indent=2)
 os.replace(tmp, f"{out}/regions.json")
 removed = 0
-ours = re.compile(r"[a-z0-9][a-z0-9-]*(\.[0-9A-Za-z]+)?\.(pmtiles|routing\.tar)")
+ours = re.compile(r"[a-z0-9][a-z0-9-]*(\.[0-9A-Za-z]+)?\.(pmtiles|routing\.tar|json)")
 for path in glob.glob(f"{out}/*"):
     name = os.path.basename(path)
     if os.path.isfile(path) and ours.fullmatch(name) and name not in keep:

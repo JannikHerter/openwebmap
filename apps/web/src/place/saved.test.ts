@@ -170,6 +170,9 @@ describe("a label tapped on the map", () => {
       category: "highway=bus_stop",
     };
     expect(savedTapped("Köln Hbf", tapped("Köln Hbf", "bus_stop"), [hbf, hbfBus])).toBe(hbfBus);
+    // only one of the two saved: the other tapped is not it
+    expect(savedTapped("Köln Hbf", tapped("Köln Hbf", "bus_stop"), [hbf])).toBeUndefined();
+    expect(savedTapped("Köln Hbf", tapped("Köln Hbf", "station"), [hbf])).toBe(hbf);
     // a park is no café named after it
     const volksgartenCafe: Place = {
       id: "n5",
