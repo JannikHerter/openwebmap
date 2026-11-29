@@ -496,6 +496,60 @@ class OfflineStoreTest {
     }
 
     @Test
+    fun `a server changed while the list is on its way takes nothing of the old server`() = runTest {
+        var server = "http://one"
+        val store = OfflineStore(
+            context, http, files, TestScope(StandardTestDispatcher(testScheduler)), dir, io = EmptyCoroutineContext,
+        ) { server }
+        val answer = CompletableDeferred<String>()
+        http.on("/tiles/offline/regions.json") { ok(answer.await()) }
+        store.startNewest(koeln)
+        runCurrent()
+        server = "http://two"
+        answer.complete("""{"regions":[{"id":"koeln","name":"Köln","bbox":[6.8,50.85,7.1,51.05],"mapBytes":5,"routingBytes":7,"built":"20261128T130623Z"}]}""")
+        advanceUntilIdle()
+        // server one's answer counts for nothing now: the tapped region, from server two
+        assertEquals(listOf(koeln), store.installed.value)
+        assertTrue(files.asked.isNotEmpty())
+    }
+
+    @Test
+    fun `a server changed between the two files makes no region of both`() = runTest {
+        var server = "http://one"
+        val store = OfflineStore(
+            context, http, files, TestScope(StandardTestDispatcher(testScheduler)), dir, io = EmptyCoroutineContext,
+        ) { server }
+        files.onArrived = { path -> if (path.endsWith(".pmtiles")) server = "http://two" }
+        store.start(koeln)
+        advanceUntilIdle()
+        assertEquals(OfflineDownload.Problem.FAILED, store.download.value?.problem)
+        assertEquals(emptyList<OfflineRegion>(), store.installed.value)
+        assertEquals(1, files.asked.size)
+    }
+
+    @Test
+    fun `begun downloads of another server are not listed while this one is set`() = runTest {
+        var server = "http://one"
+        val store = OfflineStore(
+            context, http, files, TestScope(StandardTestDispatcher(testScheduler)), dir, io = EmptyCoroutineContext,
+        ) { server }
+        files.cutAfter = 3
+        store.start(koeln)
+        advanceUntilIdle()
+        store.cancel()
+        advanceUntilIdle()
+        assertEquals(mapOf("koeln" to 3L), store.begun.value)
+        server = "http://two"
+        store.discard("other")
+        advanceUntilIdle()
+        assertEquals(emptyMap<String, Long>(), store.begun.value)
+        server = "http://one"
+        store.discard("other")
+        advanceUntilIdle()
+        assertEquals(mapOf("koeln" to 3L), store.begun.value)
+    }
+
+    @Test
     fun `an answer that is no list of regions leaves what was begun`() = runTest {
         val store = store()
         files.cutAfter = 3

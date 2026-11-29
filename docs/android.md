@@ -100,7 +100,8 @@ OwmApp.kt      AppContainer: everything that lives as long as the process
 - **Texts** are Android string resources in English, German, Dutch and French
   (`res/values*/strings.xml`), started from the web app's dictionary. Placeholders are all
   `%1$s` style; numbers go in as text.
-- **Directions** have four tabs: car, bike and walking (the router, with stops on the way and,
+- **Directions** have four tabs: car, bike and walking (the router, with stops on the way —
+  each a `break`, where turning round is allowed, as in the web app — and,
   for bike and walking, the heights along the route) and public transport (the transit
   service's plans, `core/api/Transit.kt`, a port of the web app's `transit/motis.ts`: leave
   now, at a time or arrive by one, step-free walks, earlier and later connections). A walk of

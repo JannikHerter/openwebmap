@@ -1,5 +1,8 @@
 package org.openwebmap.app.core.model
 
+import org.openwebmap.app.core.api.isTransitStop
+import org.openwebmap.app.core.geo.distanceM
+
 /* Saved places and recent searches: pure list operations (the web app's place/saved.ts). */
 
 const val MAX_SAVED = 100
@@ -53,6 +56,19 @@ fun namesOnePlace(label: String, name: String): Boolean {
     if (a.isEmpty() || b.isEmpty()) return false
     if (a == b) return true
     return minOf(a.length, b.length) >= 4 && (a.contains(b) || b.contains(a))
+}
+
+/**
+ * The place of the search index that a label tapped on the map is, of what the index found
+ * near it; null if none surely is. Within 150 m; the same name first, then one name in the
+ * other; and of the same sort as the map says it is (a station is no café, and no street or
+ * square of that name). The web app's place/saved.ts does the same (`resolveTapped`).
+ */
+fun resolveTapped(label: String, tapped: Place, near: List<Place>): Place? {
+    val close = near.filter { distanceM(it.lngLat, tapped.lngLat) < 150 }
+    fun sameSort(p: Place) = tapped.category == null || isTransitStop(tapped) == isTransitStop(p)
+    return close.firstOrNull { sameName(it.name, label) && sameSort(it) }
+        ?: close.firstOrNull { namesOnePlace(label, it.name) && sameSort(it) }
 }
 
 fun withoutSaved(saved: List<SavedPlace>, id: String): List<SavedPlace> = saved.filterNot { it.place.id == id }

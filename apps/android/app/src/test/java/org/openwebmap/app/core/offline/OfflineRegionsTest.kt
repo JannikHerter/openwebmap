@@ -192,6 +192,10 @@ class OfflineRegionsTest {
         http.on("/api/route/route") { ok("""{"trip":{"legs":[{"shape":"$point"},{"shape":"$point"}]}}""") }
         assertEquals("from the phone", routing.postJson("/api/route/route", request).body)
         now += RoutingHttp.SERVER_DOWN_MS + 1
+        // a line, and a part the app can't read
+        http.on("/api/route/route") { ok("""{"trip":{"legs":[{"shape":"$line","maneuvers":"none"}]}}""") }
+        assertEquals("from the phone", routing.postJson("/api/route/route", request).body)
+        now += RoutingHttp.SERVER_DOWN_MS + 1
         http.on("/api/route/route") { ok("""{"trip":{"legs":[{"shape":"_"}]}}""") }
         assertEquals("from the phone", routing.postJson("/api/route/route", request).body)
         now += RoutingHttp.SERVER_DOWN_MS + 1

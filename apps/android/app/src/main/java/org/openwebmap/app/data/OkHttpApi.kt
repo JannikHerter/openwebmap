@@ -98,7 +98,8 @@ class OkHttpApi(private val baseUrl: () -> String) : Http, FileDownloads {
         // … also after the address is read as a URL (`%2e%2e` is `..` to a server)
         val url = "$base$pathAndQuery".toHttpUrlOrNull()?.takeIf {
             onServer(it, base) && it.pathSegments.none { s -> s == "." || s == ".." || s.contains('/') || s.contains('\\') } &&
-                it.encodedPath.startsWith("/api/") && !it.encodedPath.contains("%2e", ignoreCase = true) && !it.encodedPath.contains("%2f", ignoreCase = true)
+                // the only bytes asked for are photos of the places service's image proxy
+                it.encodedPath.startsWith("/api/places/v1/image/") && !it.encodedPath.contains("%2e", ignoreCase = true) && !it.encodedPath.contains("%2f", ignoreCase = true)
         } ?: return null
         return suspendCancellableCoroutine { cont ->
             val call = client.newCall(Request.Builder().url(url).build())

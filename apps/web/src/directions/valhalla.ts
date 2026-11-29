@@ -421,12 +421,13 @@ async function request(
   timed = true,
 ): Promise<ValhallaResponse> {
   const body = {
-    locations: waypoints.map(([lon, lat], i) => ({
+    locations: waypoints.map(([lon, lat]) => ({
       lon,
       lat,
       // stops are stops: a leg ends there (with its own arrival step), and turning round is
-      // allowed (a stop in a dead end); "through" would route past it
-      type: i === 0 || i === waypoints.length - 1 ? "break" : "break_through",
+      // allowed (a stop in a dead end). "through" would route past it, and Valhalla's
+      // "break_through" makes the leg but forbids the U-turn
+      type: "break",
     })),
     costing: costingFor(mode, options),
     costing_options: costingOptions(mode, options, live),

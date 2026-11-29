@@ -4,6 +4,7 @@ import { useEffect, useRef } from "react";
 import { distanceM, type LngLat } from "../lib/geo.ts";
 import { t } from "../lib/i18n.ts";
 import { kindLabel } from "../place/osmLabels.ts";
+import { resolveTapped, useSaved, withResolved } from "../place/saved.ts";
 import { type Place, reverseGeocode, searchPlaces, tidyName } from "../search/photon.ts";
 import { type Action, useAppState, useDispatch } from "../state.tsx";
 import { openStreetPhotos } from "../street/open.ts";
@@ -36,20 +37,16 @@ export async function placeAt(lngLat: LngLat): Promise<Place> {
   return pin;
 }
 
-/** Looks up a basemap POI in the geocoder to get its address and OSM tags. */
-async function enrichPoi(name: string, lngLat: LngLat, kind: string | undefined): Promise<Place> {
-  const fallback: Place = {
-    id: `poi:${name}:${lngLat.join(",")}`,
-    name,
-    lngLat,
-    ...(kind ? { category: `amenity=${kind}` } : {}),
-  };
+/**
+ * Looks up a basemap POI in the geocoder to get its address and OSM tags: the place the label
+ * surely is (`resolveTapped`), or the tapped one as it is.
+ */
+async function enrichPoi(tapped: Place): Promise<Place> {
   try {
-    const results = await searchPlaces(name, { near: lngLat, zoom: 17, limit: 5 });
-    const match = results.find((p) => distanceM(p.lngLat, lngLat) < 150);
-    return match ?? fallback;
+    const results = await searchPlaces(tapped.name, { near: tapped.lngLat, zoom: 17, limit: 5 });
+    return resolveTapped(tapped.name, tapped, results) ?? tapped;
   } catch {
-    return fallback;
+    return tapped;
   }
 }
 
@@ -102,6 +99,7 @@ export function MapInteractions() {
   const map = useMap();
   const { picking, waypoints, view, place, measure } = useAppState();
   const dispatch = useDispatch();
+  const [, setSaved] = useSaved();
   const stateRef = useRef({ picking, waypoints, view, place, measure });
   stateRef.current = { picking, waypoints, view, place, measure };
 
@@ -241,19 +239,17 @@ export function MapInteractions() {
       if (poi) {
         const { lngLat: coords, name, kind } = poi;
         const provisionalId = `poi:${name}:${coords[0].toFixed(6)},${coords[1].toFixed(6)}`;
-        dispatch({
-          type: "showPlace",
-          place: {
-            id: provisionalId,
-            name,
-            lngLat: coords,
-            ...(kind ? { category: `amenity=${kind}` } : {}),
-          },
-        });
+        const tapped: Place = {
+          id: provisionalId,
+          name,
+          lngLat: coords,
+          ...(kind ? { category: `amenity=${kind}` } : {}),
+        };
+        dispatch({ type: "showPlace", place: tapped });
         // a nameless one (a bench, bicycle parking) isn't in the search index by name: the
         // address of the spot is what there is to add
         const enriched = poi.named
-          ? await enrichPoi(name, coords, kind)
+          ? await enrichPoi(tapped)
           : await placeAt(coords).then((p) => ({
               id: provisionalId,
               name,
@@ -265,6 +261,8 @@ export function MapInteractions() {
         // only replace the place this lookup was started for.
         const now = stateRef.current;
         if (now.view === "place" && now.place?.id === provisionalId) {
+          // saved while the lookup ran: the bookmark goes where the card goes
+          setSaved((prev) => withResolved(prev, provisionalId, enriched));
           dispatch({ type: "showPlace", place: enriched });
         }
       }
@@ -310,7 +308,7 @@ export function MapInteractions() {
       map.off("mouseleave", "pois", onPoiLeave);
       menu.remove();
     };
-  }, [map, dispatch]);
+  }, [map, dispatch, setSaved]);
 
   useEffect(() => {
     if (!map) return;

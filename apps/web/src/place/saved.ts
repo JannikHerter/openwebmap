@@ -1,5 +1,7 @@
+import { distanceM } from "../lib/geo.ts";
 import { useStored } from "../lib/storage.ts";
 import type { Place } from "../search/photon.ts";
+import { isTransitStop } from "../transit/stops.ts";
 
 /** Home and work: one place each, reached from the home screen in one tap. */
 export type PlaceLabel = "home" | "work";
@@ -90,4 +92,69 @@ export function groupByList(saved: SavedPlace[]): Array<{ list?: string; places:
   for (const list of listNames(saved))
     groups.push({ list, places: saved.filter((p) => p.list === list) });
   return groups;
+}
+
+const plainName = (s: string) => s.toLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
+
+/** Two names of one place: the same letters, whatever the case, spaces and punctuation. */
+export function sameName(a: string, b: string): boolean {
+  const x = plainName(a);
+  return x !== "" && x === plainName(b);
+}
+
+/**
+ * Whether a place of the search index is the one a label of the map names: the same name, or
+ * one name in the other ("Tram Rudolfplatz" and "Rudolfplatz"; not "Café Reichard" and
+ * "Dom/Hbf"). Short names count only when they are the same.
+ */
+export function namesOnePlace(label: string, name: string): boolean {
+  const a = plainName(label);
+  const b = plainName(name);
+  if (!a || !b) return false;
+  if (a === b) return true;
+  return Math.min(a.length, b.length) >= 4 && (a.includes(b) || b.includes(a));
+}
+
+/**
+ * The place of the search index that a label tapped on the map is, of what the index found
+ * near it; undefined if none surely is. Within 150 m; the same name first, then one name in
+ * the other; and of the same sort as the map says it is (a station is no café, and no street
+ * or square of that name). The Android app's core/model/Saved.kt does the same.
+ */
+export function resolveTapped(label: string, tapped: Place, near: Place[]): Place | undefined {
+  const close = near.filter((p) => distanceM(p.lngLat, tapped.lngLat) < 150);
+  const sameSort = (p: Place) => !tapped.category || isTransitStop(tapped) === isTransitStop(p);
+  return (
+    close.find((p) => sameName(p.name, label) && sameSort(p)) ??
+    close.find((p) => namesOnePlace(label, p.name) && sameSort(p))
+  );
+}
+
+/**
+ * A place saved under a provisional id (a label tapped on the map, before the search index
+ * said what it is) becomes the place it turned out to be. Saved under that place already: the
+ * one entry stays, with its label, note and list (or the provisional one's, where it has none).
+ */
+export function withResolved(
+  saved: SavedPlace[],
+  provisionalId: string,
+  place: Place,
+): SavedPlace[] {
+  const provisional = saved.find((p) => p.id === provisionalId);
+  if (!provisional || provisionalId === place.id) return saved;
+  const { id: _id, name: _name, lngLat: _lngLat, ...added } = provisional;
+  const existing = saved.find((p) => p.id === place.id);
+  if (!existing)
+    return saved.map((p) => (p.id === provisionalId ? { ...place, ...pick(added) } : p));
+  const merged: SavedPlace = { ...pick(added), ...existing };
+  return saved.filter((p) => p.id !== provisionalId).map((p) => (p === existing ? merged : p));
+}
+
+/** What the user added to a saved place (its label, note and list), nothing of the place. */
+function pick(p: Partial<SavedPlace>): Partial<SavedPlace> {
+  return {
+    ...(p.label ? { label: p.label } : {}),
+    ...(p.note ? { note: p.note } : {}),
+    ...(p.list ? { list: p.list } : {}),
+  };
 }

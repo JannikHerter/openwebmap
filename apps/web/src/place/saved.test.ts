@@ -1,7 +1,17 @@
 import { describe, expect, it } from "vitest";
 import { mergePlaces, parsePlaces, toGeoJSON, toGPX } from "../lib/exchange.ts";
 import type { Place } from "../search/photon.ts";
-import { groupByList, type SavedPlace, withDetails, withLabel, withSaved } from "./saved.ts";
+import {
+  groupByList,
+  namesOnePlace,
+  resolveTapped,
+  type SavedPlace,
+  sameName,
+  withDetails,
+  withLabel,
+  withResolved,
+  withSaved,
+} from "./saved.ts";
 
 const dom: Place = { id: "w1", name: "Kölner Dom", lngLat: [6.958, 50.941] };
 const office: Place = { id: "n2", name: "Office", lngLat: [6.9, 50.9] };
@@ -58,5 +68,77 @@ describe("withSaved", () => {
     expect(next[0]?.id).toBe("w1");
     expect(next.some((p) => p.label === "work")).toBe(true);
     expect(next.some((p) => p.id === "n98")).toBe(false);
+  });
+});
+
+describe("a label tapped on the map", () => {
+  const tapped = (name: string, kind?: string): Place => ({
+    id: `poi:${name}`,
+    name,
+    lngLat: [6.9405, 50.9366],
+    ...(kind ? { category: `amenity=${kind}` } : {}),
+  });
+  const stop: Place = {
+    id: "n1",
+    name: "Rudolfplatz",
+    lngLat: [6.9406, 50.9365],
+    category: "railway=tram_stop",
+  };
+  const square: Place = {
+    id: "w2",
+    name: "Rudolfplatz",
+    lngLat: [6.9404, 50.9367],
+    category: "place=square",
+  };
+  const cafe: Place = {
+    id: "n3",
+    name: "Café Reichard",
+    lngLat: [6.9407, 50.9366],
+    category: "amenity=cafe",
+  };
+  const far: Place = {
+    id: "n4",
+    name: "Rudolfplatz",
+    lngLat: [6.96, 50.95],
+    category: "railway=tram_stop",
+  };
+
+  it("is the place of the index that names it, close by and of its sort", () => {
+    expect(sameName("Kölner Dom", "kölner  dom")).toBe(true);
+    expect(namesOnePlace("Tram Rudolfplatz", "Rudolfplatz")).toBe(true);
+    expect(namesOnePlace("Café Reichard", "Dom/Hbf")).toBe(false);
+    expect(namesOnePlace("Lidl", "Li")).toBe(false);
+    expect(resolveTapped("Tram Rudolfplatz", tapped("Tram Rudolfplatz"), [cafe, stop])).toBe(stop);
+    // a station: not the square of its name, ranked first
+    expect(resolveTapped("Rudolfplatz", tapped("Rudolfplatz", "tram_stop"), [square, stop])).toBe(
+      stop,
+    );
+    // a café whose name holds the stop's: not the stop
+    expect(
+      resolveTapped("Café am Rudolfplatz", tapped("Café am Rudolfplatz", "cafe"), [stop]),
+    ).toBeUndefined();
+    // too far, or nothing that names it: none
+    expect(resolveTapped("Rudolfplatz", tapped("Rudolfplatz"), [far])).toBeUndefined();
+    expect(resolveTapped("Kölner Dom", tapped("Kölner Dom"), [cafe])).toBeUndefined();
+  });
+
+  it("saved before it was known, its bookmark goes where its card goes", () => {
+    const provisional: SavedPlace = {
+      ...tapped("Tram Rudolfplatz"),
+      label: "work",
+      note: "Meet here",
+    };
+    // not saved yet under the index's place: the entry becomes it, with what was added
+    expect(withResolved([provisional], provisional.id, stop)).toEqual([
+      { ...stop, label: "work", note: "Meet here" },
+    ]);
+    // saved already, as home: one entry, still home, and the note joins it
+    const home: SavedPlace = { ...stop, label: "home" };
+    expect(withResolved([provisional, home], provisional.id, stop)).toEqual([
+      { ...stop, label: "home", note: "Meet here" },
+    ]);
+    // nothing under the provisional id: as it was
+    const plain = [home];
+    expect(withResolved(plain, provisional.id, stop)).toBe(plain);
   });
 });

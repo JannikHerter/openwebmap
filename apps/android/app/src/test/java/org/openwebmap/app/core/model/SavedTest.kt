@@ -26,6 +26,23 @@ class SavedTest {
     }
 
     @Test
+    fun `a tapped label is the place of the index that names it, close by and of its sort`() {
+        fun tapped(name: String, kind: String? = null) =
+            Place(id = "poi:$name", name = name, lngLat = LngLat(6.9405, 50.9366), category = kind?.let { "amenity=$it" })
+        val stop = Place(id = "n1", name = "Rudolfplatz", lngLat = LngLat(6.9406, 50.9365), category = "railway=tram_stop")
+        val square = Place(id = "w2", name = "Rudolfplatz", lngLat = LngLat(6.9404, 50.9367), category = "place=square")
+        val cafe = Place(id = "n3", name = "Café Reichard", lngLat = LngLat(6.9407, 50.9366), category = "amenity=cafe")
+        val far = Place(id = "n4", name = "Rudolfplatz", lngLat = LngLat(6.96, 50.95), category = "railway=tram_stop")
+        assertEquals(stop, resolveTapped("Tram Rudolfplatz", tapped("Tram Rudolfplatz"), listOf(cafe, stop)))
+        // a station: not the square of its name, ranked first
+        assertEquals(stop, resolveTapped("Rudolfplatz", tapped("Rudolfplatz", "tram_stop"), listOf(square, stop)))
+        // a café whose name holds the stop's: not the stop
+        assertNull(resolveTapped("Café am Rudolfplatz", tapped("Café am Rudolfplatz", "cafe"), listOf(stop)))
+        assertNull(resolveTapped("Rudolfplatz", tapped("Rudolfplatz"), listOf(far)))
+        assertNull(resolveTapped("Kölner Dom", tapped("Kölner Dom"), listOf(cafe)))
+    }
+
+    @Test
     fun `a label of the map names the place of the index, or not`() {
         assertTrue(namesOnePlace("Rudolfplatz", "Rudolfplatz"))
         assertTrue(namesOnePlace("Tram Rudolfplatz", "Rudolfplatz"))

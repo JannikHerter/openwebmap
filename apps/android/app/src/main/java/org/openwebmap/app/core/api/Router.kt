@@ -125,6 +125,16 @@ private fun toSign(sign: VSign?): ManeuverSign? {
     return out.takeIf { it.exitNumber != null || it.name != null || it.branch.isNotEmpty() || it.toward.isNotEmpty() }
 }
 
+/**
+ * Whether an answer of the router is a route the app can read and draw: the same reading as
+ * for the routes it shows (a box in between can send JSON with a line and nothing else).
+ */
+internal fun readsAsRoute(body: String): Boolean = runCatching {
+    val trip = lenientJson.decodeFromString<VResponse>(body).trip ?: return false
+    toRoute(trip, "check", TravelMode.CAR) { "" }
+    true
+}.getOrDefault(false)
+
 internal fun toRoute(trip: VTrip, id: String, mode: TravelMode, arriveAtStop: (Int) -> String): Route {
     val shape = ArrayList<LngLat>()
     val maneuvers = ArrayList<Maneuver>()
@@ -388,7 +398,9 @@ class Router(
                                 put("heading_tolerance", 60)
                             }
                             // stops are stops: a leg ends there, and turning round is allowed
-                            put("type", if (i == 0 || i == waypoints.size - 1) "break" else "break_through")
+                            // (a stop in a dead end). Valhalla's "break_through" makes the leg
+                            // but forbids the U-turn
+                            put("type", "break")
                         },
                     )
                 }

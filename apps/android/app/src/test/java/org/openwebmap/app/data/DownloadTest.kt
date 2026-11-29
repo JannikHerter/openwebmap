@@ -11,6 +11,7 @@ import org.junit.After
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
@@ -184,6 +185,17 @@ class DownloadTest {
         val fresh = part()
         assertFalse(api.download(path, fresh, 200_000) {})
         assertFalse(fresh.exists())
+    }
+
+    @Test
+    fun `photo bytes only from the image proxy, also once the address is read as a URL`() = runBlocking {
+        val asked = ranges.size
+        // the address OkHttp makes of these is not the image endpoint any more
+        assertNull(api.getBytes("/api/places/v1/image/../../route/route"))
+        assertNull(api.getBytes("/api/places/v1/image/%2e%2e/%2e%2e/route/route"))
+        assertNull(api.getBytes("/api/places/v1/image/\t../x"))
+        assertNull(api.getBytes("/api/search/api?q=x"))
+        assertEquals(asked, ranges.size)
     }
 
     @Test

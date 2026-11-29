@@ -253,7 +253,8 @@ class RouterTest {
 
         for (request in routeRequests()) {
             assertEquals(
-                listOf("break", "break_through", "break"),
+                // a stop allows turning round (break_through would forbid it)
+                listOf("break", "break", "break"),
                 request.json["locations"]!!.jsonArray.map { (it as kotlinx.serialization.json.JsonObject)["type"].text },
             )
             // Valhalla has no alternatives for trips with stops

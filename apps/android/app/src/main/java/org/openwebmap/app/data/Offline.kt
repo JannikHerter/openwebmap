@@ -128,8 +128,10 @@ class OfflineStore(
     @Synchronized
     private fun noteBegun() {
         val running = _download.value?.takeIf { it.problem == null }?.region?.id
+        val server = serverOf()
         _begun.value = dir.listFiles().orEmpty()
-            .filter { it.name.endsWith(".part") && it.length() > 0 }
+            // what was begun from this server (another's is listed while that one is set)
+            .filter { it.name.endsWith(".part") && it.length() > 0 && (serverOfPart(it) ?: server) == server }
             .groupBy { it.name.substringBefore('.') }
             .filterKeys { it != running && isRegionId(it) }
             .mapValues { (_, files) -> files.sumOf { it.length() } }
@@ -185,8 +187,9 @@ class OfflineStore(
         if (!res.ok) return null
         // an answer that is no list (a login page) says nothing about what the server has
         val offered = parseRegionList(res.body) ?: return null
-        // a server that is no longer the one set: its answer says nothing now
-        if (server != serverOf()) return offered
+        // a server that is no longer the one set: its answer says nothing now (not even to
+        // the download it was asked for)
+        if (server != serverOf()) return null
         // the newest list there is: a later question's answer counts over an earlier one's
         synchronized(this) {
             if (asked > newestAsked || newestServer != server) {
@@ -313,6 +316,8 @@ class OfflineStore(
                 if (!reserve(missing + SPARE_BYTES)) return@launch stop(had, OfflineDownload.Problem.NO_SPACE)
                 var before = 0L
                 for ((path, file, bytes) in parts) {
+                    // another server set meanwhile: not one file from each
+                    if (serverOf() != server) return@launch stop(before, OfflineDownload.Problem.FAILED)
                     val part = part(file)
                     if (file.length() != bytes && part.length() < bytes) {
                         val base = before
@@ -329,6 +334,7 @@ class OfflineStore(
                 }
                 // both are complete: only now they become the region (and replace an older
                 // build). Stopped before this point: nothing of it; from here on it happens.
+                if (serverOf() != server) return@launch stop(before, OfflineDownload.Problem.FAILED)
                 synchronized(decision) {
                     ensureActive()
                     committing = true
