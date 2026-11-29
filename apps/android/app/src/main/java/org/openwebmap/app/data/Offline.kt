@@ -344,7 +344,7 @@ class OfflineStore(
                     val part = part(file)
                     if (file.length() != bytes && part.length() < bytes) {
                         val base = before
-                        val ok = downloads.download(path, part, bytes) { done -> say { it?.copy(doneBytes = base + done) } }
+                        val ok = downloads.download(path, part, bytes, server) { done -> say { it?.copy(doneBytes = base + done) } }
                         // stopped meanwhile: nothing more of this download, whatever arrived
                         ensureActive()
                         if (!ok || part.length() != bytes) {

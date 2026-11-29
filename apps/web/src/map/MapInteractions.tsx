@@ -5,7 +5,13 @@ import { distanceM, type LngLat } from "../lib/geo.ts";
 import { t } from "../lib/i18n.ts";
 import { readStored } from "../lib/storage.ts";
 import { kindLabel } from "../place/osmLabels.ts";
-import { resolveTapped, type SavedPlace, useSaved, withResolved } from "../place/saved.ts";
+import {
+  resolveTapped,
+  type SavedPlace,
+  savedTapped,
+  useSaved,
+  withResolved,
+} from "../place/saved.ts";
 import { type Place, reverseGeocode, searchPlaces, tidyName } from "../search/photon.ts";
 import { type Action, useAppState, useDispatch } from "../state.tsx";
 import { openStreetPhotos } from "../street/open.ts";
@@ -251,7 +257,7 @@ export function MapInteractions() {
         // Saved as a bare label of the map (offline): still asked of the index below
         const savedPlaces = readStored<SavedPlace[]>("saved", []);
         const known = poi.named
-          ? resolveTapped(name, tapped, savedPlaces)
+          ? savedTapped(name, tapped, savedPlaces)
           : savedPlaces.find((p) => p.id === provisionalId);
         if (known && !known.id.startsWith("poi:")) {
           dispatch({ type: "showPlace", place: known });

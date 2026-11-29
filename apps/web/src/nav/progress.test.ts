@@ -59,13 +59,20 @@ describe("passedStops", () => {
       at(13 + 100 * m, "B"),
       at(13 + 90 * m, "D"),
     ];
+    // 40 m before the first B: it counts as reached for "stop reached", not for a reroute
     expect(passedStopsOf(legs, trip, 60)).toEqual([1]);
-    expect(rerouteWaypoints(at(13 + 101 * m, "here"), legs, trip, 60).map((p) => p?.name)).toEqual([
+    expect(rerouteWaypoints(at(13 + 60 * m, "here"), legs, trip, 60).map((p) => p?.name)).toEqual([
       "here",
+      "B",
       "C",
       "B",
       "D",
     ]);
+    // at the first B: C and the second B, 20 and 40 m on, are still ahead
+    expect(passedStopsOf(legs, trip, 100)).toEqual([1]);
+    expect(rerouteWaypoints(at(13 + 100 * m, "here"), legs, trip, 100).map((p) => p?.name)).toEqual(
+      ["here", "C", "B", "D"],
+    );
     expect(passedStopsOf(legs, trip, 140)).toEqual([1, 2, 3]);
   });
 
@@ -87,6 +94,19 @@ describe("passedStops", () => {
 });
 
 describe("rerouteWaypoints", () => {
+  it("keeps a stop nearly reached (a wrong turn 30 m before it)", () => {
+    const trip = [at(13), at(13.02, "via"), at(13.1, "goal")];
+    const stopAt = 1369;
+    expect(passedStops(shape, trip, stopAt - 30)).toEqual([1]);
+    expect(
+      rerouteWaypoints(at(13.019, "here"), shape, trip, stopAt - 30).map((p) => p?.name),
+    ).toEqual(["here", "via", "goal"]);
+    expect(rerouteWaypoints(at(13.021, "here"), shape, trip, stopAt).map((p) => p?.name)).toEqual([
+      "here",
+      "goal",
+    ]);
+  });
+
   it("drops the stops already passed and keeps the destination", () => {
     const trip = [at(13), at(13.02, "via1"), at(13.08, "via2"), at(13.1, "goal")];
     const here = at(13.03, "here");

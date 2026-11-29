@@ -217,6 +217,68 @@ test("clicking a POI on the map opens its details (opening hours, website)", asy
   await expect(card.getByRole("link").first()).toBeVisible();
 });
 
+test("a POI saved while search can't answer keeps its star, and becomes the place once it can", async ({
+  page,
+}) => {
+  await page.goto("/#map=18/50.9411/6.9575");
+  await page
+    .waitForFunction(
+      () => (window as unknown as { __owmMap?: { loaded: () => boolean } }).__owmMap?.loaded(),
+      undefined,
+      { timeout: 20_000 },
+    )
+    .catch(() => {});
+  await page.waitForTimeout(500);
+  const target = await page.evaluate(() => {
+    const map = (window as unknown as { __owmMap?: import("maplibre-gl").Map }).__owmMap;
+    if (!map) return null;
+    const f = map
+      .queryRenderedFeatures({ layers: ["pois"] })
+      .find((x) => ["cafe", "restaurant"].includes(String(x.properties.kind)) && x.properties.name);
+    if (f?.geometry.type !== "Point") return null;
+    return { at: f.geometry.coordinates as [number, number], name: String(f.properties.name) };
+  });
+  test.skip(target === null, "needs the dev build (window.__owmMap) and a POI in view");
+  if (!target) return;
+  // where it is on the screen now (the map moves when a card opens)
+  const tap = async () => {
+    const p = await page.evaluate((at) => {
+      const map = (window as unknown as { __owmMap: import("maplibre-gl").Map }).__owmMap;
+      const q = map.project(at);
+      return { x: q.x, y: q.y };
+    }, target.at);
+    await page.mouse.click(p.x, p.y);
+  };
+  const saved = () =>
+    page.evaluate(
+      () => JSON.parse(localStorage.getItem("owm:saved") ?? "[]") as Array<{ id: string }>,
+    );
+  // no search index (offline): saved as the map's label
+  await page.route("**/api/search/api**", (route) => route.abort());
+  await tap();
+  const card = page.getByRole("article", { name: target.name });
+  await expect(card).toBeVisible();
+  await card.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(card.getByRole("button", { name: "Saved" })).toBeVisible();
+  await expect
+    .poll(async () => (await saved()).map((p) => p.id.startsWith("poi:")))
+    .toEqual([true]);
+  // tapped again, still offline: the saved one, its star filled at once
+  await page.keyboard.press("Escape");
+  await tap();
+  await expect(card.getByRole("button", { name: "Saved" })).toBeVisible();
+  // online again: the bookmark becomes the place of the index, one entry, star still filled
+  await page.unroute("**/api/search/api**");
+  await page.keyboard.press("Escape");
+  await tap();
+  await expect
+    .poll(async () => (await saved()).map((p) => p.id.startsWith("poi:")), { timeout: 15_000 })
+    .toEqual([false]);
+  await expect(
+    page.getByRole("article", { name: target.name }).getByRole("button", { name: "Saved" }),
+  ).toBeVisible();
+});
+
 test("nearby around a selected point: several categories, sorted from that point", async ({
   page,
 }) => {

@@ -121,8 +121,13 @@ export function namesOnePlace(label: string, name: string): boolean {
  * the other; and of the same sort as the map says it is (a station is no café, and no street
  * or square of that name; a park is no café named after it). The Android app's core/model/Saved.kt does the same.
  */
-export function resolveTapped(label: string, tapped: Place, near: Place[]): Place | undefined {
-  const close = near.filter((p) => distanceM(p.lngLat, tapped.lngLat) < 150);
+export function resolveTapped(
+  label: string,
+  tapped: Place,
+  near: Place[],
+  withinM = 150,
+): Place | undefined {
+  const close = near.filter((p) => distanceM(p.lngLat, tapped.lngLat) < withinM);
   const sameSort = (p: Place): boolean => {
     if (!tapped.category) return true;
     if (isTransitStop(tapped) || isTransitStop(p))
@@ -138,6 +143,22 @@ export function resolveTapped(label: string, tapped: Place, near: Place[]): Plac
     close.find((p) => sameName(p.name, label) && stopForStop(p)) ??
     close.find((p) => namesOnePlace(label, p.name) && sameSort(p))
   );
+}
+
+/** How close to a tapped label a saved place must be to be it. */
+export const SAVED_MATCH_M = 30;
+
+/**
+ * The saved place a tapped label is, if one surely is: of the same name or sort as for the
+ * search index, but where the map shows it (a saved branch of a chain 100 m away is another
+ * branch), and the only one that could be meant. The Android app's `savedTapped` does the same.
+ */
+export function savedTapped(label: string, tapped: Place, saved: Place[]): Place | undefined {
+  const candidates = saved.filter(
+    (p) => distanceM(p.lngLat, tapped.lngLat) < SAVED_MATCH_M && namesOnePlace(label, p.name),
+  );
+  if (candidates.length > 1) return candidates.find((p) => p.id === tapped.id);
+  return resolveTapped(label, tapped, candidates, SAVED_MATCH_M);
 }
 
 /**

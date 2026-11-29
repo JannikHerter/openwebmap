@@ -49,8 +49,11 @@ class OfflineStoreTest {
         /** Called when a file has arrived whole, before the store hears of it. */
         var onArrived: (String) -> Unit = {}
 
-        override suspend fun download(path: String, to: File, bytes: Long, onProgress: (Long) -> Unit): Boolean =
-            fetch(path, to, onProgress).also { if (it) onArrived(path) }
+        /** The server each transfer was asked for. */
+        val servers = ArrayList<String?>()
+
+        override suspend fun download(path: String, to: File, bytes: Long, server: String?, onProgress: (Long) -> Unit): Boolean =
+            run { servers += server; fetch(path, to, onProgress) }.also { if (it) onArrived(path) }
 
         private suspend fun fetch(path: String, to: File, onProgress: (Long) -> Unit): Boolean {
             val bytes = served[path] ?: return false
@@ -541,6 +544,16 @@ class OfflineStoreTest {
         assertEquals(asked, files.asked.size)
         assertNull(store.download.value)
         assertEquals(3L, File(store.mapFile(rebuilt).path + ".part").length())
+    }
+
+    @Test
+    fun `each file is asked for from the server of the tap`() = runTest {
+        val store = OfflineStore(
+            context, http, files, TestScope(StandardTestDispatcher(testScheduler)), dir, io = EmptyCoroutineContext,
+        ) { "http://one" }
+        store.start(koeln)
+        advanceUntilIdle()
+        assertEquals(listOf<String?>("http://one", "http://one"), files.servers)
     }
 
     @Test

@@ -139,8 +139,10 @@ class OkHttpApi(private val baseUrl: () -> String) : Http, FileDownloads {
         client.newBuilder().callTimeout(0, TimeUnit.SECONDS).readTimeout(30, TimeUnit.SECONDS).build()
     }
 
-    override suspend fun download(path: String, to: java.io.File, bytes: Long, onProgress: (Long) -> Unit): Boolean = coroutineScope {
+    override suspend fun download(path: String, to: java.io.File, bytes: Long, server: String?, onProgress: (Long) -> Unit): Boolean = coroutineScope {
         val base = baseUrl()
+        // the server the file's part is of: another one's bytes are not put behind it
+        if (server != null && server != base) return@coroutineScope false
         if (base.isEmpty() || !path.startsWith("/tiles/offline/") || path.contains("..")) return@coroutineScope false
         // the address as it will be asked (`..` resolved): still one of the offline files
         val url = "$base$path".toHttpUrlOrNull()?.takeIf { onServer(it, base) && it.encodedPath.contains("/tiles/offline/") && !it.encodedPath.contains("..") }
@@ -212,12 +214,19 @@ class OkHttpApi(private val baseUrl: () -> String) : Http, FileDownloads {
         false
     }
 
+    /**
+     * For public transport plans: the transit service finds the walks first, then MOTIS has 20 s
+     * of its own, then the walks are checked for steps. The others' 15 s for the call (and
+     * OkHttp's 10 s for a read, the wait for the answer's first byte among them) would give up
+     * on plans the server finds.
+     */
+    private val planClient by lazy {
+        client.newBuilder().callTimeout(TRANSIT_PLAN_TIMEOUT_S, TimeUnit.SECONDS).readTimeout(TRANSIT_PLAN_TIMEOUT_S, TimeUnit.SECONDS).build()
+    }
+
     private suspend fun execute(request: Request): HttpResponse = suspendCancellableCoroutine { cont ->
-        val call = client.newCall(request)
-        // a public transport plan: the transit service finds the walks first, then MOTIS has
-        // 20 s of its own, then the walks are checked for steps; the 15 s of everything else
-        // would give up on plans the server finds
-        if (request.url.encodedPath.endsWith("/api/transit/v6/plan")) call.timeout().timeout(TRANSIT_PLAN_TIMEOUT_S, TimeUnit.SECONDS)
+        val call = (if (request.url.encodedPath.endsWith("/api/transit/v6/plan")) planClient else client).newCall(request)
+
         cont.invokeOnCancellation { call.cancel() }
         call.enqueue(
             object : Callback {

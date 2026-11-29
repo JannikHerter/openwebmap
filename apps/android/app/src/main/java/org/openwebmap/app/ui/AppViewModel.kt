@@ -36,6 +36,7 @@ import org.openwebmap.app.core.geo.LngLat
 import org.openwebmap.app.core.geo.REGION_BOUNDS
 import org.openwebmap.app.core.geo.bboxOf
 import org.openwebmap.app.core.model.resolveTapped
+import org.openwebmap.app.core.model.savedTapped
 import org.openwebmap.app.core.model.withResolved
 import org.openwebmap.app.core.model.Category
 import org.openwebmap.app.core.model.Fix
@@ -576,7 +577,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         )
         // saved already: that one at once (its star filled), also offline. Saved as a bare
         // label of the map (offline): still asked of the index, to become the place it is
-        val known = resolveTapped(name, shown, c.places.places.value.saved.map { it.place })
+        val known = savedTapped(name, shown, c.places.places.value.saved.map { it.place })
         if (known != null && !known.id.startsWith("poi:")) {
             placeJob?.cancel()
             showPlace(known, moveMap = false)

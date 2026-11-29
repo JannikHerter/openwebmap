@@ -64,8 +64,8 @@ fun namesOnePlace(label: String, name: String): Boolean {
  * other; and of the same sort as the map says it is (a station is no café, and no street or
  * square of that name; a park is no café named after it). The web app's place/saved.ts does the same (`resolveTapped`).
  */
-fun resolveTapped(label: String, tapped: Place, near: List<Place>): Place? {
-    val close = near.filter { distanceM(it.lngLat, tapped.lngLat) < 150 }
+fun resolveTapped(label: String, tapped: Place, near: List<Place>, withinM: Double = 150.0): Place? {
+    val close = near.filter { distanceM(it.lngLat, tapped.lngLat) < withinM }
     fun sameSort(p: Place): Boolean {
         if (tapped.category == null) return true
         if (isTransitStop(tapped) || isTransitStop(p)) return isTransitStop(tapped) == isTransitStop(p)
@@ -79,6 +79,20 @@ fun resolveTapped(label: String, tapped: Place, near: List<Place>): Place? {
     return close.firstOrNull { sameName(it.name, label) && stopForStop(it) }
         ?: close.firstOrNull { namesOnePlace(label, it.name) && sameSort(it) }
 }
+
+/**
+ * The saved place a tapped label is, if one surely is: of the same name or sort as for the
+ * search index, but where the map shows it (a saved branch of a chain 100 m away is another
+ * branch), and the only one that could be meant.
+ */
+fun savedTapped(label: String, tapped: Place, saved: List<Place>): Place? {
+    val candidates = saved.filter { distanceM(it.lngLat, tapped.lngLat) < SAVED_MATCH_M && namesOnePlace(label, it.name) }
+    if (candidates.size > 1) return candidates.firstOrNull { it.id == tapped.id }
+    return resolveTapped(label, tapped, candidates, SAVED_MATCH_M)
+}
+
+/** How close to a tapped label a saved place must be to be it. */
+const val SAVED_MATCH_M = 30.0
 
 fun withoutSaved(saved: List<SavedPlace>, id: String): List<SavedPlace> = saved.filterNot { it.place.id == id }
 

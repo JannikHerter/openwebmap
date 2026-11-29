@@ -62,23 +62,55 @@ export function snapAhead(
 }
 
 /**
- * Indices of the intermediate stops that lie behind `alongM` on the route. Each stop is
- * looked for on the route after the one before it: a stop visited twice (A, B, C, B, D) is
- * passed once at the first visit, and its second visit is still ahead.
+ * How close a stop must be for a reroute to leave it out: reached, not only nearly (a stop
+ * just past a junction, with a wrong turn 30 m before it, is still to be visited).
  */
-export function passedStops(shape: LngLat[], waypoints: Array<Place | null>, alongM: number) {
+export const STOP_LEFT_BEHIND_M = 15;
+
+/**
+ * The stops (indices into the waypoints) behind `alongM`, of their positions along the route:
+ * each counts as reached from `toleranceM` before it, but never from before the middle between
+ * it and the stop before it (stops a few metres apart are reached one after the other).
+ */
+function behind(along: Array<[number, number]>, alongM: number, toleranceM: number): number[] {
   const passed: number[] = [];
+  let prev = 0;
+  for (const [i, m] of along) {
+    const tolerance = Math.min(toleranceM, Math.max(0, (m - prev) / 2));
+    if (m <= alongM + tolerance) passed.push(i);
+    prev = m;
+  }
+  return passed;
+}
+
+/** Where each intermediate stop lies along the line, each after the one before it. */
+function stopsOnLine(shape: LngLat[], waypoints: Array<Place | null>): Array<[number, number]> {
+  const out: Array<[number, number]> = [];
   let from = 0;
   for (let i = 1; i < waypoints.length - 1; i++) {
     const stop = waypoints[i];
     if (!stop) continue;
     const at = snapToLine(shape, stop.lngLat, 0, from) ?? snapToLine(shape, stop.lngLat);
     if (!at) continue;
-    if (at.alongM <= alongM + STOP_REACHED_M) passed.push(i);
+    out.push([i, at.alongM]);
     // the next stop comes after this one (a little after: not this visit again)
     from = at.alongM + STOP_REACHED_M;
   }
-  return passed;
+  return out;
+}
+
+/**
+ * Indices of the intermediate stops that lie behind `alongM` on the route. Each stop is
+ * looked for on the route after the one before it: a stop visited twice (A, B, C, B, D) is
+ * passed once at the first visit, and its second visit is still ahead.
+ */
+export function passedStops(
+  shape: LngLat[],
+  waypoints: Array<Place | null>,
+  alongM: number,
+  toleranceM = STOP_REACHED_M,
+) {
+  return behind(stopsOnLine(shape, waypoints), alongM, toleranceM);
 }
 
 /**
@@ -101,10 +133,19 @@ export function stopsAlong(route: Route, stops: number): number[] | undefined {
  * with these stops (exact, also for a stop visited twice a few metres apart), else by where
  * each stop lies on the line.
  */
-export function passedStopsOf(route: Route, waypoints: Array<Place | null>, alongM: number) {
+export function passedStopsOf(
+  route: Route,
+  waypoints: Array<Place | null>,
+  alongM: number,
+  toleranceM = STOP_REACHED_M,
+) {
   const along = stopsAlong(route, waypoints.length - 2);
-  if (!along) return passedStops(route.shape, waypoints, alongM);
-  return along.flatMap((m, i) => (m <= alongM + STOP_REACHED_M ? [i + 1] : []));
+  if (!along) return passedStops(route.shape, waypoints, alongM, toleranceM);
+  return behind(
+    along.map((m, i): [number, number] => [i + 1, m]),
+    alongM,
+    toleranceM,
+  );
 }
 
 /** The trip from here: the stops still ahead and the destination. */
@@ -114,10 +155,11 @@ export function rerouteWaypoints(
   waypoints: Array<Place | null>,
   alongM: number,
 ): Array<Place | null> {
+  // only the stops reached: one nearly reached (a wrong turn just before it) is still ahead
   const passed = new Set(
     Array.isArray(shapeOrRoute)
-      ? passedStops(shapeOrRoute, waypoints, alongM)
-      : passedStopsOf(shapeOrRoute, waypoints, alongM),
+      ? passedStops(shapeOrRoute, waypoints, alongM, STOP_LEFT_BEHIND_M)
+      : passedStopsOf(shapeOrRoute, waypoints, alongM, STOP_LEFT_BEHIND_M),
   );
   const ahead = waypoints.slice(1, -1).filter((_, i) => !passed.has(i + 1));
   return [here, ...ahead, waypoints[waypoints.length - 1] ?? null];

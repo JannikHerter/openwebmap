@@ -459,6 +459,30 @@ class AppFlowTest {
     }
 
     @Test
+    fun aPlaceSavedOfflineAsItsLabelBecomesThePlaceOnceSearchAnswers() {
+        org.junit.Assume.assumeFalse("holds the fake search", live)
+        launch()
+        lateinit var vm: AppViewModel
+        scenario!!.onActivity { vm = ViewModelProvider(it)[AppViewModel::class.java] }
+        // no answer from the search index (offline): saved as the map's label
+        fakeHttp().searchHeld = kotlinx.coroutines.CompletableDeferred()
+        InstrumentationRegistry.getInstrumentation().runOnMainSync { vm.onPoiTapped("Rudolfplatz", LngLat(6.940605, 50.936596)) }
+        waitForTag("placePanel")
+        compose.onNodeWithTag("saveButton").performClick()
+        compose.waitUntil(5_000) { shown("starFilled") == 1 }
+        assertTrue(app.container.places.places.value.saved.single().place.id.startsWith("poi:"))
+        pressBack()
+        // tapped again, the index answering now: the bookmark becomes its place, one entry, star filled
+        fakeHttp().searchHeld = null
+        InstrumentationRegistry.getInstrumentation().runOnMainSync { vm.onPoiTapped("Rudolfplatz", LngLat(6.940605, 50.936596)) }
+        waitForTag("placePanel")
+        compose.waitUntil(10_000) { app.container.places.places.value.saved.singleOrNull()?.place?.id?.startsWith("poi:") == false }
+        compose.waitForIdle()
+        assertEquals(1, shown("starFilled"))
+        assertEquals(vm.ui.value.place?.id, app.container.places.places.value.saved.single().place.id)
+    }
+
+    @Test
     fun aStopTappedOnTheMapAndSavedBeforeItIsKnownStaysSavedUnderItsName() {
         org.junit.Assume.assumeFalse("holds the fake search", live)
         launch()

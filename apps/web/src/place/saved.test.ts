@@ -7,6 +7,7 @@ import {
   resolveTapped,
   type SavedPlace,
   sameName,
+  savedTapped,
   withDetails,
   withLabel,
   withResolved,
@@ -128,6 +129,15 @@ describe("a label tapped on the map", () => {
       category: "historic=castle",
     };
     expect(resolveTapped("Burg Satzvey", tapped("Burg Satzvey", "museum"), [castle])).toBe(castle);
+    // two branches of one name, the other one saved 100 m away: not that one
+    const branch: Place = {
+      id: "n10",
+      name: "Café Reichard",
+      lngLat: [6.9405 + 100 / 70_000, 50.9366],
+    };
+    expect(savedTapped("Café Reichard", tapped("Café Reichard", "cafe"), [branch])).toBeUndefined();
+    const near: Place = { id: "n11", name: "Café Reichard", lngLat: [6.9405, 50.93662] };
+    expect(savedTapped("Café Reichard", tapped("Café Reichard", "cafe"), [near])).toBe(near);
     // a park is no café named after it
     const volksgartenCafe: Place = {
       id: "n5",

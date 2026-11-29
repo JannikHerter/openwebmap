@@ -76,21 +76,46 @@ fun snapAhead(shape: List<LngLat>, p: LngLat, lastAlongM: Double?, maxDistanceM:
 }
 
 /**
+ * How close a stop must be for a reroute to leave it out: reached, not only nearly (a stop
+ * just past a junction, with a wrong turn 30 m before it, is still to be visited).
+ */
+const val STOP_LEFT_BEHIND_M = 15.0
+
+/**
+ * The stops (1-based) behind `alongM`, of their positions along the route: each counts as
+ * reached from `toleranceM` before it, but never from before the middle between it and the
+ * stop before it (stops a few metres apart are reached one after the other).
+ */
+private fun behind(along: List<Double?>, alongM: Double, toleranceM: Double): List<Int> {
+    val passed = ArrayList<Int>()
+    var prev = 0.0
+    along.forEachIndexed { k, m ->
+        if (m == null) return@forEachIndexed
+        val tolerance = min(toleranceM, max(0.0, (m - prev) / 2))
+        if (m <= alongM + tolerance) passed += k + 1
+        prev = m
+    }
+    return passed
+}
+
+/** Where each intermediate stop lies along the line, each after the one before it. */
+private fun stopsOnLine(shape: List<LngLat>, waypoints: List<Place>): List<Double?> {
+    var from = 0.0
+    return (1 until waypoints.size - 1).map { i ->
+        val at = snapToLine(shape, waypoints[i].lngLat, from) ?: snapToLine(shape, waypoints[i].lngLat)
+        // the next stop comes after this one (a little after: not this visit again)
+        at?.alongM?.also { from = it + STOP_REACHED_M }
+    }
+}
+
+/**
  * Indices of the intermediate stops that lie behind `alongM` on the route. Each stop is
  * looked for on the route after the one before it: a stop visited twice (A, B, C, B, D) is
  * passed once at the first visit, and its second visit is still ahead.
  */
-fun passedStops(shape: List<LngLat>, waypoints: List<Place>, alongM: Double): List<Int> {
+fun passedStops(shape: List<LngLat>, waypoints: List<Place>, alongM: Double, toleranceM: Double = STOP_REACHED_M): List<Int> {
     if (waypoints.size < 3) return emptyList()
-    val passed = ArrayList<Int>()
-    var from = 0.0
-    for (i in 1 until waypoints.size - 1) {
-        val at = snapToLine(shape, waypoints[i].lngLat, from) ?: snapToLine(shape, waypoints[i].lngLat) ?: continue
-        if (at.alongM <= alongM + STOP_REACHED_M) passed += i
-        // the next stop comes after this one (a little after: not this visit again)
-        from = at.alongM + STOP_REACHED_M
-    }
-    return passed
+    return behind(stopsOnLine(shape, waypoints), alongM, toleranceM)
 }
 
 /**
@@ -110,18 +135,19 @@ fun stopsAlong(route: Route, stops: Int): List<Double>? {
  * with these stops (exact, also for a stop visited twice a few metres apart), else by where
  * each stop lies on the line (`passedStops` of the shape).
  */
-fun passedStops(route: Route, waypoints: List<Place>, alongM: Double): List<Int> {
-    val along = stopsAlong(route, waypoints.size - 2) ?: return passedStops(route.shape, waypoints, alongM)
-    return along.withIndex().filter { (_, m) -> m <= alongM + STOP_REACHED_M }.map { it.index + 1 }
+fun passedStops(route: Route, waypoints: List<Place>, alongM: Double, toleranceM: Double = STOP_REACHED_M): List<Int> {
+    if (waypoints.size < 3) return emptyList()
+    val along = stopsAlong(route, waypoints.size - 2) ?: return passedStops(route.shape, waypoints, alongM, toleranceM)
+    return behind(along, alongM, toleranceM)
 }
 
-/** The trip from here: the stops still ahead and the destination. */
+/** The trip from here: the stops still ahead (all not yet reached) and the destination. */
 fun rerouteWaypoints(here: Place, route: Route, waypoints: List<Place>, alongM: Double): List<Place> =
-    rerouteWaypoints(here, waypoints, passedStops(route, waypoints, alongM).toSet())
+    rerouteWaypoints(here, waypoints, passedStops(route, waypoints, alongM, STOP_LEFT_BEHIND_M).toSet())
 
-/** The trip from here: the stops still ahead and the destination. */
+/** The trip from here: the stops still ahead (all not yet reached) and the destination. */
 fun rerouteWaypoints(here: Place, shape: List<LngLat>, waypoints: List<Place>, alongM: Double): List<Place> =
-    rerouteWaypoints(here, waypoints, passedStops(shape, waypoints, alongM).toSet())
+    rerouteWaypoints(here, waypoints, passedStops(shape, waypoints, alongM, STOP_LEFT_BEHIND_M).toSet())
 
 private fun rerouteWaypoints(here: Place, waypoints: List<Place>, passed: Set<Int>): List<Place> {
     if (waypoints.size < 2) return listOf(here) + waypoints.takeLast(1)

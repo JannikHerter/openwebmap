@@ -11,12 +11,14 @@ import org.junit.After
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.fail
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
+import org.openwebmap.app.core.api.ApiException
 import java.io.File
 import java.net.InetSocketAddress
 import java.util.concurrent.CopyOnWriteArrayList
@@ -122,13 +124,13 @@ class DownloadTest {
     fun `the whole file, and the rest of one that was cut off`() = runBlocking {
         val fresh = part()
         val progress = ArrayList<Long>()
-        assertTrue(api.download(path, fresh, size) { progress += it })
+        assertTrue(api.download(path, fresh, size, null) { progress += it })
         assertArrayEquals(content, fresh.readBytes())
         assertEquals(content.size.toLong(), progress.last())
         assertEquals(listOf<String?>(null), ranges.toList())
 
         val cut = part(have = 100_000)
-        assertTrue(api.download(path, cut, size) { progress += it })
+        assertTrue(api.download(path, cut, size, null) { progress += it })
         assertArrayEquals(content, cut.readBytes())
         assertEquals("bytes=100000-", ranges.last())
         // the length so far counts what was there
@@ -156,7 +158,7 @@ class DownloadTest {
     fun `another part than the one asked for is not put behind what is there`() = runBlocking {
         behaviour = "wrong"
         val cut = part(have = 100_000)
-        assertFalse(api.download(path, cut, size) {})
+        assertFalse(api.download(path, cut, size, null) {})
         // … and what is there goes: the next try starts from the beginning
         assertFalse(cut.exists())
     }
@@ -211,6 +213,44 @@ class DownloadTest {
         // … and still nothing outside it
         assertNull(prefixed.getBytes("/api/places/v1/image/../../route/route"))
         assertNull(prefixed.getBytes("/api/search/api?q=x"))
+    }
+
+    @Test
+    fun `a file is not asked of another server than the one it is of`() = runBlocking {
+        // the setting changed between the store's look and the request: nothing asked
+        val to = part()
+        assertFalse(api.download(path, to, size, server = "http://elsewhere") {})
+        assertTrue(ranges.isEmpty())
+        assertTrue(api.download(path, to, size, server = "http://127.0.0.1:${server.address.port}") {})
+    }
+
+    @Test
+    fun `a public transport plan may take longer than the others`() = runBlocking {
+        // the transit service answers after 12 s (walks, MOTIS's 20 s, step checks): more than
+        // OkHttp's 10 s for a read and the 15 s of a call of everything else
+        val slow = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
+        slow.executor = pool
+        slow.createContext("/") { exchange ->
+            exchange.use {
+                Thread.sleep(12_000)
+                val body = "{}".toByteArray()
+                it.sendResponseHeaders(200, body.size.toLong())
+                it.responseBody.write(body)
+            }
+        }
+        slow.start()
+        try {
+            val transit = OkHttpApi { "http://127.0.0.1:${slow.address.port}" }
+            assertEquals(200, transit.get("/api/transit/v6/plan", emptyList()).status)
+            // … and anything else still gives up
+            try {
+                transit.get("/api/search/api", emptyList())
+                fail("expected a timeout")
+            } catch (_: ApiException) {
+            }
+        } finally {
+            slow.stop(0)
+        }
     }
 
     @Test

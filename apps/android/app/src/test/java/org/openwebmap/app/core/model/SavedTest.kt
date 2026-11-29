@@ -48,9 +48,16 @@ class SavedTest {
         // the same name is the place, whatever sort each side gives it (a castle that is a museum)
         val castle = Place(id = "w7", name = "Burg Satzvey", lngLat = LngLat(6.9406, 50.9366), category = "historic=castle")
         assertEquals(castle, resolveTapped("Burg Satzvey", tapped("Burg Satzvey", "museum"), listOf(castle)))
+        // two branches of one name, the other one saved 100 m away: not that one
+        val branchA = Place(id = "n10", name = "Café Reichard", lngLat = LngLat(6.9405 + 100 / 70_000.0, 50.9366), category = "amenity=cafe")
+        assertNull(savedTapped("Café Reichard", tapped("Café Reichard", "cafe"), listOf(branchA)))
+        // two saved within a few metres: the tapped one only by its own id
+        val here1 = Place(id = "n11", name = "Kiosk", lngLat = LngLat(6.9405, 50.9366))
+        val here2 = Place(id = "n12", name = "Kiosk", lngLat = LngLat(6.94052, 50.9366))
+        assertNull(savedTapped("Kiosk", tapped("Kiosk"), listOf(here1, here2)))
         // a place saved already is found among the saved ones, with no search at all
         val saved = Place(id = "n6", name = "Café Reichard", lngLat = LngLat(6.9405, 50.9367), category = "amenity=cafe")
-        assertEquals(saved, resolveTapped("Café Reichard", tapped("Café Reichard", "cafe"), listOf(saved)))
+        assertEquals(saved, savedTapped("Café Reichard", tapped("Café Reichard", "cafe"), listOf(saved)))
     }
 
     @Test

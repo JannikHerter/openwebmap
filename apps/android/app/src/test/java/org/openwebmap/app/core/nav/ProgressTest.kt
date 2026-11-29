@@ -56,11 +56,25 @@ class ProgressTest {
         )
         val trip = listOf(at(13.0, "A"), at(13.0 + 100 * m, "B"), at(13.0 + 120 * m, "C"), at(13.0 + 100 * m, "B"), at(13.0 + 90 * m, "D"))
         // the first B is 100 m along, C 120 m, the second B 140 m: before C, it is still ahead
+        // 40 m before the first B: it counts as reached for "stop reached", not for a reroute
         assertEquals(listOf(1), passedStops(legs, trip, 60.0))
-        assertEquals(listOf("here", "C", "B", "D"), rerouteWaypoints(at(13.0 + 101 * m, "here"), legs, trip, 60.0).map { it.name })
+        assertEquals(listOf("here", "B", "C", "B", "D"), rerouteWaypoints(at(13.0 + 60 * m, "here"), legs, trip, 60.0).map { it.name })
+        // at the first B: C and the second B, 20 and 40 m on, are still ahead
+        assertEquals(listOf(1), passedStops(legs, trip, 100.0))
+        assertEquals(listOf("here", "C", "B", "D"), rerouteWaypoints(at(13.0 + 100 * m, "here"), legs, trip, 100.0).map { it.name })
         assertEquals(listOf(1, 2, 3), passedStops(legs, trip, 140.0))
         // a route of other stops (after a reroute): by the line, as before
         assertEquals(passedStops(line, trip, 60.0), passedStops(legs.copy(maneuvers = emptyList()), trip, 60.0))
+    }
+
+    @Test
+    fun `a stop nearly reached stays in a reroute`() {
+        // off the route 30 m before the stop (a wrong turn into the junction before it)
+        val trip = listOf(at(13.0), at(13.02, "via"), at(13.1, "goal"))
+        val stopAt = 1369.0
+        assertEquals(listOf(1), passedStops(shape, trip, stopAt - 30))
+        assertEquals(listOf("here", "via", "goal"), rerouteWaypoints(at(13.019, "here"), shape, trip, stopAt - 30).map { it.name })
+        assertEquals(listOf("here", "goal"), rerouteWaypoints(at(13.021, "here"), shape, trip, stopAt).map { it.name })
     }
 
     @Test
