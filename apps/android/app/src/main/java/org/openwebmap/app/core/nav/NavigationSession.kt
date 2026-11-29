@@ -618,9 +618,10 @@ class NavigationSession(
             if (max(rejoinSideMax, side) - min(rejoinSideMin, side) > REJOIN_DRIFT_M) return false
         }
         // no stop left out on the way back: none behind the point of rejoining that was not
-        // reached (before leaving, or on the detour)
+        // reached (before leaving, or on the detour); and none ahead of it that was reached on
+        // the detour (the old route would lead back to it)
         val planned = plannedWaypoints ?: waypoints
-        return lastStopBehind(route, planned, progress.snap.alongM) <= reachedStops
+        return lastStopBehind(route, planned, progress.snap.alongM) == reachedStops
     }
 
     /**

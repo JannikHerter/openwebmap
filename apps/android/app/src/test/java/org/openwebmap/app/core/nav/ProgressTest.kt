@@ -164,7 +164,7 @@ class ProgressTest {
         assertEquals(3, snap.index)
         // the same spot as the web app's snapAhead
         assertEquals(6.6717, snap.distanceM, 0.0001)
-        assertEquals(2030.6414, snap.alongM, 0.0001)
+        assertEquals(2030.6446, snap.alongM, 0.0001)
     }
 
     @Test
@@ -237,6 +237,15 @@ class ProgressTest {
         var last: Double? = null
         for (m in (0..28).map { it * 10.0 }) last = snapAhead(straight, at(m), last, 50.0, 90.0, listOf(200.0, 150.0))!!.alongM
         assertEquals(280.0, last!!, 1.5)
+    }
+
+    @Test
+    fun `on a long route the position is as far along as its stops and turns are`() {
+        // 200 km to the north-east, in 2 km steps: the stops are measured along it (cumulative)
+        val long = (0..100).map { LngLat(6.0 + it * 0.014, 50.0 + it * 0.009) }
+        val cum = cumulative(long)
+        val snap = snapAhead(long, long[80], cum[80] - 20, 50.0)!!
+        assertEquals(cum[80], snap.alongM, 2.0)
     }
 
     @Test

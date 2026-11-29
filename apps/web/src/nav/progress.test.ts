@@ -257,6 +257,14 @@ describe("snapAhead", () => {
       last = snapAhead([at(0), at(400)], at(m), last, 50, 90, [200, 150])?.alongM;
     expect(Math.abs((last ?? 0) - 280)).toBeLessThan(1.5);
   });
+  it("puts a position on a long route as far along as its stops and turns are", () => {
+    // 200 km to the north-east, in 2 km steps: the stops are measured along it (cumulative)
+    const long = [...Array(101).keys()].map((i): LngLat => [6 + i * 0.014, 50 + i * 0.009]);
+    const cum = cumulative(long);
+    const p = long[80] as LngLat;
+    const snap = snapAhead(long, p, (cum[80] ?? 0) - 20, 50);
+    expect(Math.abs((snap?.alongM ?? 0) - (cum[80] ?? 0))).toBeLessThan(2);
+  });
   it("keeps a car that turns round 45 m short of its stop behind on the way out", () => {
     // 200 m out to the stop and back; the last fix out 45 m short of it, the next 30 m back
     const at = (m: number): LngLat => [13 + m / 68_640, 52];

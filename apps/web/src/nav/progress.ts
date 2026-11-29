@@ -36,10 +36,12 @@ export function snapAhead(
   maxDistanceM: number,
   headingDeg?: number,
   /**
-   * Where along the route the trip's stops are: only within `STOP_REACHED_M` of one (where the
-   * route may turn back, and the stop counts as reached anyway) does the direction decide. A
-   * car that turns round long before its stop stays on the way out (and gets a new route to
-   * the stop), not on the way back beyond the stop.
+   * Where along the route the trip's stops are: only within a stop's reach (`STOP_REACHED_M`,
+   * but not from before the middle to the stop before it; see `behind`: where the route may
+   * turn back, and the stop counts as reached anyway) does the direction decide, and
+   * positions are matched only up to where the next stop's reach begins. A car that turns
+   * round long before its stop stays on the way out (and gets a new route to the stop), not
+   * on the way back beyond the stop. The Android app's `snapAhead` does the same.
    */
   turnsAlongM: Array<number | undefined> = [],
 ): Snap | undefined {
@@ -82,15 +84,19 @@ export function snapAhead(
     const dy = (b[1] - p[1]) * ky - ay;
     const len2 = dx * dx + dy * dy;
     const segLen = Math.sqrt(len2);
+    // along the route in the same metres as the stops and turns (`cumulative`): the flat
+    // projection around the fix is only for the nearest point and its distance (on a long
+    // route it would put a stop kilometres off)
+    const segM = distanceM(a, b);
     // only the part of the segment inside the window along the route
-    const lo = Math.max(0, (lastAlongM - SNAP_BACK_M - along) / (segLen || 1));
-    const hi = Math.min(1, (Math.min(lastAlongM + SNAP_AHEAD_M, untilM) - along) / (segLen || 1));
+    const lo = Math.max(0, (lastAlongM - SNAP_BACK_M - along) / (segM || 1));
+    const hi = Math.min(1, (Math.min(lastAlongM + SNAP_AHEAD_M, untilM) - along) / (segM || 1));
     if (lo <= hi) {
       const tt = len2 === 0 ? lo : Math.max(lo, Math.min(hi, -(ax * dx + ay * dy) / len2));
       const px = ax + dx * tt;
       const py = ay + dy * tt;
       const d = Math.hypot(px, py);
-      const alongM = along + segLen * tt;
+      const alongM = along + segM * tt;
       const turn =
         heading === undefined || segLen === 0
           ? 0
@@ -107,7 +113,7 @@ export function snapAhead(
         best = { index: i, point: [p[0] + px / kx, p[1] + py / ky], distanceM: d, alongM };
       }
     }
-    along += segLen;
+    along += segM;
   }
   if (best && best.distanceM <= maxDistanceM) return best;
   return snapToLine(shape, p);

@@ -753,17 +753,27 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     private var offlineListAsked = 0
     private var offlineListShown = 0
 
-    /** Shows the answer to question `asked`, unless a later question's answer is shown already. */
-    private fun showOfflineList(asked: Int, list: List<OfflineRegion>?) {
+    /** The server whose list is on the screen. */
+    private var offlineListServer: String? = null
+
+    /**
+     * Shows the answer to question `asked` (of `server`), unless a later question's answer is
+     * shown already. No answer: the error, and the list there was of that server stays (a
+     * begun download keeps its "Continue"; the download reads the list again anyway).
+     */
+    private fun showOfflineList(asked: Int, list: List<OfflineRegion>?, server: String) {
         if (asked < offlineListShown) return
         offlineListShown = asked
-        _ui.update { it.copy(offlineAvailable = list, offlineLoad = if (list == null) Load.ERROR else Load.DONE) }
+        val shown = list ?: _ui.value.offlineAvailable.takeIf { offlineListServer == server }
+        if (list != null) offlineListServer = server else if (shown == null) offlineListServer = null
+        _ui.update { it.copy(offlineAvailable = shown, offlineLoad = if (list == null) Load.ERROR else Load.DONE) }
     }
 
     fun loadOfflineRegions() {
         val asked = ++offlineListAsked
+        val server = c.settings.serverUrl
         _ui.update { it.copy(offlineLoad = Load.LOADING) }
-        viewModelScope.launch { showOfflineList(asked, c.offline.available()) }
+        viewModelScope.launch { showOfflineList(asked, c.offline.available(), server) }
     }
 
     fun setOfflineMode(on: Boolean) = c.settings.update { it.copy(offline = on) }
@@ -774,7 +784,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
      */
     fun downloadRegion(region: OfflineRegion) {
         val asked = ++offlineListAsked
-        c.offline.startNewest(region) { list -> viewModelScope.launch { showOfflineList(asked, list) } }
+        val server = c.settings.serverUrl
+        c.offline.startNewest(region) { list -> viewModelScope.launch { showOfflineList(asked, list, server) } }
     }
 
     fun cancelDownload() = c.offline.cancel()

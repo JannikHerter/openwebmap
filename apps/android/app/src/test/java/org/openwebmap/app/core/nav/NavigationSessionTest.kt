@@ -1772,6 +1772,38 @@ class NavigationSessionTest {
     }
 
     @Test
+    fun `back on the old route before a stop reached on the detour, the reroute is not called off`() = navTest {
+        val withStop = routeFixture("route/koeln-car-stop.json")
+        val station = Place(id = "N3", name = "Hauptbahnhof", lngLat = LngLat(6.9573, 50.9430))
+        val answer = CompletableDeferred<Unit>()
+        http.on("/api/route/route") {
+            answer.await()
+            ok(fixture("route/koeln-car-reroute.json"))
+        }
+        session.start(withStop, listOf(start, station, goal), RouteOptions())
+        val shape = withStop.shape
+        val along = cumulative(shape)
+        val stopM = snapToLine(shape, station.lngLat)!!.alongM
+        fun at(m: Double) = pointAlong(shape, along, m).point
+        for (m in listOf(stopM - 400, stopM - 300)) session.onFix(fix(at(m)))
+        repeat(4) { session.onFix(fix(beside(shape, along, stopM - 280 + it * 10, -(80.0 + it * 5)))) }
+        assertEquals(RouteStatus.REROUTING, state.status)
+        // on the detour, at the stop itself
+        session.onFix(fix(station.lngLat))
+        assertEquals(1, voice.texts.count { it == "Stop reached: Hauptbahnhof" })
+        // then back on the old route 95 m before the stop, driving along it: the old route
+        // would lead back to the stop, so the new one is still waited for
+        for (k in 0 until 6) {
+            val m = stopM - 95 + k * 12
+            session.onFix(fix(at(m)).copy(bearingDeg = bearingDeg(at(m), at(m + 5))))
+        }
+        assertEquals(RouteStatus.REROUTING, state.status)
+        answer.complete(Unit)
+        settle()
+        assertTrue(state.route !== withStop)
+    }
+
+    @Test
     fun `a stop reached on the detour while the router works is not driven back to`() = navTest {
         val withStop = routeFixture("route/koeln-car-stop.json")
         val station = Place(id = "N3", name = "Hauptbahnhof", lngLat = LngLat(6.9573, 50.9430))

@@ -103,6 +103,10 @@ internal fun OfflinePanel(vm: AppViewModel, ui: UiState, prefs: Prefs) {
         }
 
         Title(stringResource(R.string.offlineAvailable))
+        // the list could not be read again: said so, above the one read before
+        if (ui.offlineLoad == Load.ERROR && available != null) {
+            StatusRow(stringResource(R.string.offlineListFailed), onRetry = vm::loadOfflineRegions)
+        }
         when {
             ui.offlineLoad == Load.LOADING -> StatusRow(stringResource(R.string.loading), loading = true)
             available == null -> StatusRow(stringResource(R.string.offlineListFailed), onRetry = vm::loadOfflineRegions)

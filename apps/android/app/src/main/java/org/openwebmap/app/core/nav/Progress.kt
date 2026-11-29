@@ -112,7 +112,11 @@ fun snapAhead(
         val dy = (b.lat - p.lat) * ky - ay
         val len2 = dx * dx + dy * dy
         val segLen = sqrt(len2)
-        val div = if (segLen == 0.0) 1.0 else segLen
+        // along the route in the same metres as the stops and turns (`cumulative`): the flat
+        // projection around the fix is only for the nearest point and its distance (on a long
+        // route it would put a stop kilometres off)
+        val segM = distanceM(a, b)
+        val div = if (segM == 0.0) 1.0 else segM
         // only the part of the segment inside the window along the route
         val lo = max(0.0, (lastAlongM - SNAP_BACK_M - along) / div)
         val hi = min(1.0, (min(lastAlongM + SNAP_AHEAD_M, untilM) - along) / div)
@@ -121,7 +125,7 @@ fun snapAhead(
             val px = ax + dx * t
             val py = ay + dy * t
             val d = hypot(px, py)
-            val alongM = along + segLen * t
+            val alongM = along + segM * t
             val against = heading != null && segLen > 0 && angleDiff(heading, (atan2(dx, dy) / RAD + 360) % 360) > AGAINST_DEG
             val score = d + (if (alongM >= lastAlongM) (alongM - lastAlongM) * ALONG_WEIGHT else (lastAlongM - alongM) * backWeight) +
                 (if (against) AGAINST_M else 0.0)
@@ -130,7 +134,7 @@ fun snapAhead(
                 best = Snap(i, LngLat(p.lon + px / kx, p.lat + py / ky), d, alongM)
             }
         }
-        along += segLen
+        along += segM
     }
     return best?.takeIf { it.distanceM <= maxDistanceM } ?: snapToLine(shape, p)
 }
