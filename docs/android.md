@@ -349,8 +349,9 @@ its length and turns, a stretch's time, a route's edges or a router's error code
 first for a minute for that kind of request of that server (`RoutingHttp`; another server set
 is asked at once; a failed lookup of a route's road
 names does not send routes to the phone). What the phone has no way for during that minute is
-still asked of the server. A route the phone computed says so on the directions panel and in the car's route preview
-("without live traffic and closures", `Route.onPhone`), is not compared with the server's
+still asked of the server. A route the phone computed by car says so on the directions panel and in the car's route preview
+("without live traffic and closures", `Route.onPhone`; by bike and on foot, where live
+traffic plays no part, nothing is said), is not compared with the server's
 usual time ("slower than usual" needs two answers of the server), and navigation never
 takes such a route as "faster": its time has no jams in it, the current route's has. While
 the app is offline, navigation does not look for a faster way at all, and the traffic shown

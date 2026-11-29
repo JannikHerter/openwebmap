@@ -35,8 +35,20 @@ export function snapAhead(
   lastAlongM: number | undefined,
   maxDistanceM: number,
   headingDeg?: number,
+  /**
+   * Where along the route the trip's stops are: only within `STOP_REACHED_M` of one (where the
+   * route may turn back, and the stop counts as reached anyway) does the direction decide. A
+   * car that turns round long before its stop stays on the way out (and gets a new route to
+   * the stop), not on the way back beyond the stop.
+   */
+  turnsAlongM: Array<number | undefined> = [],
 ): Snap | undefined {
   if (lastAlongM === undefined) return snapToLine(shape, p);
+  const heading = turnsAlongM.some(
+    (t) => t !== undefined && Math.abs(lastAlongM - t) <= STOP_REACHED_M,
+  )
+    ? headingDeg
+    : undefined;
   const kx = Math.cos(p[1] * rad) * R * rad;
   const ky = R * rad;
   let best: Snap | undefined;
@@ -61,9 +73,9 @@ export function snapAhead(
       const d = Math.hypot(px, py);
       const alongM = along + segLen * tt;
       const turn =
-        headingDeg === undefined || segLen === 0
+        heading === undefined || segLen === 0
           ? 0
-          : Math.abs(((Math.atan2(dx, dy) / rad - headingDeg) % 360) + 360) % 360;
+          : Math.abs(((Math.atan2(dx, dy) / rad - heading) % 360) + 360) % 360;
       const against = Math.min(turn, 360 - turn) > AGAINST_DEG;
       const score =
         d +
@@ -185,7 +197,10 @@ function leadingRun(indices: number[]): number {
 }
 
 /** Where along the route each intermediate stop is: by the router's leg ends, else on the line. */
-function stopPositions(route: Route, waypoints: Array<Place | null>): Array<number | undefined> {
+export function stopPositions(
+  route: Route,
+  waypoints: Array<Place | null>,
+): Array<number | undefined> {
   const legs = stopsAlong(route, waypoints.length - 2);
   if (legs) return legs;
   const out: Array<number | undefined> = waypoints.slice(1, -1).map(() => undefined);

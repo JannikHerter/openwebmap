@@ -652,14 +652,20 @@ class NavigationSession(
 
     private fun progressAt(route: Route, fix: Fix): Progress? {
         // the direction the car moves: the device's, else from where it was
-        // (a jump, after a gap in the positions, says little of it)
+        // (a jump, after a gap in the positions, says little of it; nor a move within the
+        // position's error: drift while standing)
         val from = movedFrom
         val movedM = from?.let { distanceM(it, fix.lngLat) }
-        if (movedM == null || movedM >= MOVED_M) {
+        if (movedM == null || movedM >= max(MOVED_M, 2 * (fix.accuracyM ?: 0.0))) {
             movedDeg = if (from != null && movedM!! <= JUMP_M) bearingDeg(from, fix.lngLat) else null
             movedFrom = fix.lngLat
         }
-        val snap = snapAhead(route.shape, fix.lngLat, lastAlong, OFF_ROUTE_M, heading(fix) ?: movedDeg) ?: return null
+        val trip = plannedWaypoints ?: _state.value?.waypoints.orEmpty()
+        val snap = snapAhead(
+            route.shape, fix.lngLat, lastAlong, OFF_ROUTE_M, heading(fix) ?: movedDeg,
+            // (the direction decides only near a stop, where the route may turn back)
+            turnsAlongM = if (trip.size > 2) stopPositions(route, trip) else emptyList(),
+        ) ?: return null
         if (snap.distanceM <= OFF_ROUTE_M) lastAlong = snap.alongM
         val total = cum.lastOrNull() ?: 0.0
         val nextIndex = route.maneuvers.indexOfFirst { it.beginShapeIndex > snap.index }

@@ -185,11 +185,22 @@ describe("snapAhead", () => {
     const at = (m: number): LngLat => [13 + m / 68_640, 52];
     const turn: LngLat[] = [at(0), at(100), at(0)];
     let last: number | undefined;
+    // (the stop at the turn, 100 m along)
     for (const m of [0, 10, 20, 30, 40, 50, 60, 70])
-      last = snapAhead(turn, at(m), last, 50, 90)?.alongM;
+      last = snapAhead(turn, at(m), last, 50, 90, [100])?.alongM;
     for (const m of [68, 60, 52, 40, 30, 20, 10, 0])
-      last = snapAhead(turn, at(m), last, 50, 270)?.alongM;
+      last = snapAhead(turn, at(m), last, 50, 270, [100])?.alongM;
     expect(Math.abs((last ?? 0) - 200)).toBeLessThan(1.5);
+  });
+  it("keeps a car that turns round long before its stop on the way out", () => {
+    // 200 m out to the stop and back; turned round at 120 m, 80 m short of it
+    const at = (m: number): LngLat => [13 + m / 68_640, 52];
+    const turn: LngLat[] = [at(0), at(200), at(0)];
+    let last: number | undefined;
+    for (const m of [0, 40, 80, 120]) last = snapAhead(turn, at(m), last, 50, 90, [200])?.alongM;
+    const back = snapAhead(turn, at(105), last, 50, 270, [200]);
+    // behind on the way out (a wrong way, to be rerouted to the stop), not beyond the stop
+    expect(Math.abs((back?.alongM ?? 0) - 105)).toBeLessThan(1.5);
   });
   it("searches the whole route when nothing near the last spot fits", () => {
     expect(snapAhead(outAndBack, [13.005, 52], 2700, 50)?.index).toBe(0);

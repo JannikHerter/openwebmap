@@ -60,8 +60,22 @@ private const val RAD = PI / 180
  * route that passes near itself (out and back, a loop) doesn't make the position jump to the
  * other part. Falls back to the whole route when nothing near fits (e.g. after a long gap).
  */
-fun snapAhead(shape: List<LngLat>, p: LngLat, lastAlongM: Double?, maxDistanceM: Double, headingDeg: Double? = null): Snap? {
+fun snapAhead(
+    shape: List<LngLat>,
+    p: LngLat,
+    lastAlongM: Double?,
+    maxDistanceM: Double,
+    headingDeg: Double? = null,
+    /**
+     * Where along the route the trip's stops are: only within `STOP_NEAR_M` of one (where the
+     * route may turn back, and the stop counts as reached anyway) does the direction decide.
+     * A car that turns round long before its stop stays on the way out (and gets a new route
+     * to the stop), not on the way back beyond the stop.
+     */
+    turnsAlongM: List<Double?> = emptyList(),
+): Snap? {
     if (lastAlongM == null) return snapToLine(shape, p)
+    val heading = headingDeg?.takeIf { turnsAlongM.any { t -> t != null && abs(lastAlongM - t) <= STOP_NEAR_M } }
     val kx = cos(p.lat * RAD) * R * RAD
     val ky = R * RAD
     var best: Snap? = null
@@ -86,7 +100,7 @@ fun snapAhead(shape: List<LngLat>, p: LngLat, lastAlongM: Double?, maxDistanceM:
             val py = ay + dy * t
             val d = hypot(px, py)
             val alongM = along + segLen * t
-            val against = headingDeg != null && segLen > 0 && angleDiff(headingDeg, (atan2(dx, dy) / RAD + 360) % 360) > AGAINST_DEG
+            val against = heading != null && segLen > 0 && angleDiff(heading, (atan2(dx, dy) / RAD + 360) % 360) > AGAINST_DEG
             val score = d + (if (alongM >= lastAlongM) (alongM - lastAlongM) * ALONG_WEIGHT else (lastAlongM - alongM) * BACK_WEIGHT) +
                 (if (against) AGAINST_M else 0.0)
             if (score < bestScore) {
@@ -181,7 +195,7 @@ private fun leadingRun(indices: Collection<Int>): Int {
 }
 
 /** Where along the route each intermediate stop is: by the router's leg ends, else on the line. */
-private fun stopPositions(route: Route, waypoints: List<Place>): List<Double?> =
+fun stopPositions(route: Route, waypoints: List<Place>): List<Double?> =
     stopsAlong(route, waypoints.size - 2) ?: stopsOnLine(route.shape, waypoints)
 
 /**

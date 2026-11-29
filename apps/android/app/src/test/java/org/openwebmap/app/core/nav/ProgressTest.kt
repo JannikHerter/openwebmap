@@ -188,13 +188,27 @@ class ProgressTest {
         val turn = listOf(LngLat(13.0, 52.0), LngLat(13.0 + 100 / 68_640.0, 52.0), LngLat(13.0, 52.0))
         fun at(m: Double) = LngLat(13.0 + m / 68_640.0, 52.0)
         var last: Double? = null
-        for (m in listOf(0.0, 10.0, 20.0, 30.0, 40.0, 50.0, 60.0, 70.0)) last = snapAhead(turn, at(m), last, 50.0, 90.0)!!.alongM
-        for (m in listOf(68.0, 60.0, 52.0, 40.0, 30.0, 20.0, 10.0, 0.0)) last = snapAhead(turn, at(m), last, 50.0, 270.0)!!.alongM
+        // (the stop at the turn, 100 m along)
+        val stop = listOf(100.0)
+        for (m in listOf(0.0, 10.0, 20.0, 30.0, 40.0, 50.0, 60.0, 70.0)) last = snapAhead(turn, at(m), last, 50.0, 90.0, stop)!!.alongM
+        for (m in listOf(68.0, 60.0, 52.0, 40.0, 30.0, 20.0, 10.0, 0.0)) last = snapAhead(turn, at(m), last, 50.0, 270.0, stop)!!.alongM
         assertEquals(200.0, last!!, 1.5)
         // without a direction it can't be told: the way out, behind (a wrong way)
         var blind: Double? = 70.0
         for (m in listOf(68.0, 60.0)) blind = snapAhead(turn, at(m), blind, 50.0)!!.alongM
         assertEquals(60.0, blind!!, 1.5)
+    }
+
+    @Test
+    fun `a car that turns round long before its stop stays on the way out`() {
+        // 200 m out to the stop and back; turned round at 120 m, 80 m short of it
+        val turn = listOf(LngLat(13.0, 52.0), LngLat(13.0 + 200 / 68_640.0, 52.0), LngLat(13.0, 52.0))
+        fun at(m: Double) = LngLat(13.0 + m / 68_640.0, 52.0)
+        var last: Double? = null
+        for (m in listOf(0.0, 40.0, 80.0, 120.0)) last = snapAhead(turn, at(m), last, 50.0, 90.0, listOf(200.0))!!.alongM
+        val back = snapAhead(turn, at(105.0), last, 50.0, 270.0, listOf(200.0))!!
+        // behind on the way out (a wrong way, to be rerouted to the stop), not beyond the stop
+        assertEquals(105.0, back.alongM, 1.5)
     }
 
     @Test

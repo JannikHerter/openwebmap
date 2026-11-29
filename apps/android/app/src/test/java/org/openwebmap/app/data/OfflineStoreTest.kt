@@ -658,6 +658,31 @@ class OfflineStoreTest {
     }
 
     @Test
+    fun `deleting an installed region leaves another server's begun download of it`() = runTest {
+        var server = "http://one"
+        val store = OfflineStore(
+            context, http, files, TestScope(StandardTestDispatcher(testScheduler)), dir, io = EmptyCoroutineContext,
+        ) { server }
+        store.start(koeln)
+        advanceUntilIdle()
+        // another build of Köln begun from server two
+        server = "http://two"
+        serveRebuilt()
+        files.cutAfter = 3
+        store.start(rebuilt)
+        advanceUntilIdle()
+        store.cancel()
+        advanceUntilIdle()
+        // back on server one: its region deleted, server two's begun download stays (own row)
+        server = "http://one"
+        store.delete("koeln")
+        advanceUntilIdle()
+        assertEquals(emptyList<OfflineRegion>(), store.installed.value)
+        assertTrue(File(store.mapFile(rebuilt).path + ".part").exists())
+        assertEquals(mapOf("koeln" to 3L), store.begunElsewhere.value)
+    }
+
+    @Test
     fun `a discard tapped before the server changed throws away the parts its row showed`() = runTest {
         var server = "http://one"
         val store = OfflineStore(

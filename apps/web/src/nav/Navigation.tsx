@@ -26,7 +26,7 @@ import { useAppState, useDispatch } from "../state.tsx";
 import { eventTitle } from "../traffic/labels.ts";
 import { useRouteIncidents } from "../traffic/useRouteIncidents.ts";
 import { Icon } from "../ui/Icon.tsx";
-import { remainingTime, snapAhead, stopsReached, tripFrom } from "./progress.ts";
+import { remainingTime, snapAhead, stopPositions, stopsReached, tripFrom } from "./progress.ts";
 import {
   ANNOUNCE_M,
   avoidsClosures,
@@ -382,10 +382,11 @@ export function Navigation() {
   const progress = useMemo(() => {
     if (!route || !fix) return undefined;
     // the direction the car moves, from where it was (not GPS jitter)
-    // (a jump, after a gap in the positions, says little of it)
+    // (a jump, after a gap in the positions, says little of it; nor a move within the
+    // position's error: drift while standing)
     const from = moved.current.from;
     const movedM = from ? distanceM(from, fix.lngLat) : undefined;
-    if (!from || (movedM ?? 0) >= MOVED_M) {
+    if (!from || (movedM ?? 0) >= Math.max(MOVED_M, 2 * (fix.accuracyM ?? 0))) {
       const step = from && (movedM ?? 0) <= JUMP_M;
       moved.current = { from: fix.lngLat, deg: step ? bearingDeg(from, fix.lngLat) : undefined };
     }
@@ -395,6 +396,8 @@ export function Navigation() {
       lastAlong.current,
       OFF_ROUTE_M,
       moved.current.deg,
+      // (the direction decides only near a stop, where the route may turn back)
+      waypoints.length > 2 ? stopPositions(route, waypoints) : [],
     );
     if (!snap) return undefined;
     if (snap.distanceM <= OFF_ROUTE_M) lastAlong.current = snap.alongM;
@@ -419,7 +422,7 @@ export function Navigation() {
       remainingS,
       bearing: bearingDeg(a, b),
     };
-  }, [route, fix, cum, total]);
+  }, [route, fix, cum, total, waypoints]);
 
   // camera + position marker
   useEffect(() => {

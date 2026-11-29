@@ -483,6 +483,8 @@ class OfflineStore(
         if (!isRegionId(id)) return
         wish(id)
         val stopped = if (_download.value?.region?.id == id) job.also { cancel() } else null
+        // (what was begun of it from another server has its own row, and stays)
+        val server = serverOf()
         scope.launch(io) {
             // a download of it that was just stopped: not one to finish beside the deletion
             stopped?.join()
@@ -499,7 +501,7 @@ class OfflineStore(
                 gone
             }
             if (gone.isNotEmpty()) onRemoved()
-            if (_download.value?.region?.id != id) deleteParts(partsOf(id))
+            if (_download.value?.region?.id != id) deleteParts(partsOf(id).filter { (serverOfPart(it) ?: server) == server })
             noteBegun()
         }
     }

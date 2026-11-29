@@ -1615,6 +1615,28 @@ class NavigationSessionTest {
     }
 
     @Test
+    fun `without a bearing from the device, the direction comes from where the car was`() = navTest {
+        val withStop = routeFixture("route/koeln-car-stop.json")
+        val station = Place(id = "N3", name = "Hauptbahnhof", lngLat = LngLat(6.9573, 50.9430))
+        http.on("/api/route/route") { ok(fixture("route/koeln-car-reroute.json")) }
+        session.start(withStop, listOf(start, station, goal), RouteOptions())
+        val shape = withStop.shape
+        val along = cumulative(shape)
+        val stopM = snapToLine(shape, station.lngLat)!!.alongM
+        fun at(m: Double) = pointAlong(shape, along, m).point
+        // slow (the device gives no direction at walking pace) to 15 m short of the stop …
+        for (m in listOf(stopM - 300, stopM - 200, stopM - 100, stopM - 40, stopM - 15)) session.onFix(fix(at(m)).copy(speedMps = 1.0))
+        // … turned round there, and on the way the route itself takes back from the stop (it
+        // goes round a block north of it first; the way back is the other carriageway, beside
+        // the one the car came on), with no position at the turn
+        val legEnd = stopPositions(withStop, listOf(start, station, goal)).single()!!
+        for (m in listOf(190.0, 205.0, 222.0, 235.0, 250.0)) session.onFix(fix(at(legEnd + m)).copy(speedMps = 1.0))
+        settle()
+        assertEquals(emptyList<Request>(), http.to("/api/route/route"))
+        assertTrue(state.progress!!.snap.alongM > legEnd + 200)
+    }
+
+    @Test
     fun `a last stop just before the destination is heard with the fix that arrives`() = navTest {
         val bakery = Place(id = "N9", name = "Bäckerei", lngLat = onRoute(totalM - 10))
         session.start(route, listOf(start, bakery, goal), RouteOptions())
