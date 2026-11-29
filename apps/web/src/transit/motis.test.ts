@@ -118,6 +118,14 @@ describe("parsePlan", () => {
     expect(withLegs(across)).toHaveLength(legs.length);
     // a walk between two platforms of one station: left out
     expect(withLegs({ ...across, to: at(3).from as Leg["to"] })).toHaveLength(legs.length - 1);
+    // two stops of one name across the street (other ids, 40 m walked along a line): kept
+    const sameName: Leg = {
+      ...across,
+      to: { ...busStation, name: at(1).to.name },
+      distance: 40,
+      legGeometry: { points: "_ibE_seK_seK_seK", precision: 5, length: 2 },
+    };
+    expect(withLegs(sameName)).toHaveLength(legs.length);
   });
 
   it("keeps a short walk that has steps, or that nobody could check", () => {

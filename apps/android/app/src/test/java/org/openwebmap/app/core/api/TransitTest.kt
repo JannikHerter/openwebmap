@@ -90,6 +90,14 @@ class TransitTest {
         val placeholder = across.copy(to = legs[3].from)
         val dropped = parsePlan(res.copy(itineraries = listOf(first.copy(legs = legs.take(2) + placeholder + legs.drop(3))))).itineraries.first().legs
         assertEquals(legs.size - 1, dropped.size)
+        // two stops of one name across the street (other ids, 40 m walked along a line): kept
+        val sameName = across.copy(
+            to = busStation.copy(name = legs[1].to.name),
+            distance = 40.0,
+            legGeometry = MotisGeometry(points = "_ibE_seK_seK_seK", precision = 5),
+        )
+        val bothKept = parsePlan(res.copy(itineraries = listOf(first.copy(legs = legs.take(2) + sameName + legs.drop(3))))).itineraries.first().legs
+        assertEquals(legs.size, bothKept.size)
     }
 
     @Test

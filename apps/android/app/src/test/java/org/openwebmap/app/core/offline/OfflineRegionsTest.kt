@@ -152,8 +152,10 @@ class OfflineRegionsTest {
         },
         offlineFirst = { offlineFirst },
         nowMs = { now },
+        serverOf = { serverUrl },
     )
     private var now = 1_000_000L
+    private var serverUrl = "http://one"
 
     @Test
     fun `with a connection the server answers`() = runTest {
@@ -339,6 +341,17 @@ class OfflineRegionsTest {
         val again = routing.postJson("/api/route/route", request)
         assertEquals(400, again.status)
         assertTrue(again.local)
+    }
+
+    @Test
+    fun `another server set is asked at once, whatever the one before did`() = runTest {
+        http.on("/api/route/route") { throw ApiException("no connection") }
+        assertEquals("from the phone", routing.postJson("/api/route/route", request).body)
+        // the server that is set now answers: asked before the phone, not a minute later
+        serverUrl = "https://maps.example.org"
+        http.on("/api/route/route") { ok(serverRoute) }
+        assertEquals(serverRoute, routing.postJson("/api/route/route", request).body)
+        assertEquals(listOf("koeln.routing.tar /api/route/route"), asked)
     }
 
     @Test

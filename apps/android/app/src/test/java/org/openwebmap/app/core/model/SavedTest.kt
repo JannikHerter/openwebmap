@@ -29,7 +29,7 @@ class SavedTest {
     fun `a tapped label is the place of the index that names it, close by and of its sort`() {
         fun tapped(name: String, kind: String? = null) =
             Place(id = "poi:$name", name = name, lngLat = LngLat(6.9405, 50.9366), category = kind?.let { "amenity=$it" })
-        val stop = Place(id = "n1", name = "Rudolfplatz", lngLat = LngLat(6.9406, 50.9365), category = "railway=tram_stop")
+        val stop = Place(id = "n1", name = "Rudolfplatz", lngLat = LngLat(6.9406, 50.93655), category = "railway=tram_stop")
         val square = Place(id = "w2", name = "Rudolfplatz", lngLat = LngLat(6.9404, 50.9367), category = "place=square")
         val cafe = Place(id = "n3", name = "Café Reichard", lngLat = LngLat(6.9407, 50.9366), category = "amenity=cafe")
         val far = Place(id = "n4", name = "Rudolfplatz", lngLat = LngLat(6.96, 50.95), category = "railway=tram_stop")
@@ -67,6 +67,8 @@ class SavedTest {
         // the stop of one direction saved, the other one tapped across the street (18 m)
         val northbound = Place(id = "n25", name = "Neumarkt", lngLat = LngLat(6.9405, 50.9366 + 18 / 110_540.0), category = "highway=bus_stop")
         assertNull(savedTapped("Neumarkt", tapped("Neumarkt", "bus_stop"), listOf(northbound)))
+        // … nor the index's answer of only that stop
+        assertNull(resolveTapped("Neumarkt", tapped("Neumarkt", "bus_stop"), listOf(northbound)))
         val atStop = northbound.copy(lngLat = LngLat(6.9405, 50.9366 + 4 / 110_540.0))
         assertEquals(atStop, savedTapped("Neumarkt", tapped("Neumarkt", "bus_stop"), listOf(atStop)))
         // a station and its bus stop of one name, both saved: the one of the tapped sort

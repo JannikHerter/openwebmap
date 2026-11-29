@@ -82,7 +82,7 @@ describe("a label tapped on the map", () => {
   const stop: Place = {
     id: "n1",
     name: "Rudolfplatz",
-    lngLat: [6.9406, 50.9365],
+    lngLat: [6.9406, 50.93655],
     category: "railway=tram_stop",
   };
   const square: Place = {
@@ -164,6 +164,8 @@ describe("a label tapped on the map", () => {
       category: "highway=bus_stop",
     };
     expect(savedTapped("Neumarkt", tapped("Neumarkt", "bus_stop"), [northbound])).toBeUndefined();
+    // … nor the index's answer of only that stop
+    expect(resolveTapped("Neumarkt", tapped("Neumarkt", "bus_stop"), [northbound])).toBeUndefined();
     const atStop = { ...northbound, lngLat: [6.9405, 50.9366 + 4 / 110_540] as [number, number] };
     expect(savedTapped("Neumarkt", tapped("Neumarkt", "bus_stop"), [atStop])).toBe(atStop);
     // a station and its bus stop of one name, both saved: the one of the tapped sort

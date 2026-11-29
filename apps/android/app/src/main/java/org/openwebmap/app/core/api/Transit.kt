@@ -405,11 +405,14 @@ internal fun parseLeg(leg: MotisLeg): TransitLeg {
 }
 
 /**
- * A walk's two ends are one stop or station: the same id, the same name (two platforms of
- * one station: "Köln Messe/Deutz Bf" to "Köln Messe/Deutz Bf"), or a few metres apart.
+ * A walk from a stop to that same stop: the same id, a few metres apart, or (MOTIS' change of
+ * platform at one station, "Köln Messe/Deutz Bf" to "Köln Messe/Deutz Bf") the same name with
+ * no way walked (no distance, no line). Two stops of one name across the street, with a line
+ * between them, are two stops.
  */
-private fun sameStop(a: TransitStop, b: TransitStop): Boolean =
-    (a.stopId != null && a.stopId == b.stopId) || (a.name.isNotBlank() && a.name == b.name) || distanceM(a.lngLat, b.lngLat) < 10
+private fun sameStop(a: TransitStop, b: TransitStop, walk: MotisLeg): Boolean =
+    (a.stopId != null && a.stopId == b.stopId) || distanceM(a.lngLat, b.lngLat) < 10 ||
+        (a.name.isNotBlank() && a.name == b.name && walk.distance == null && walk.legGeometry.points.isEmpty())
 
 internal fun parseItinerary(it: MotisItinerary): TransitItinerary {
     // MOTIS adds 0-minute walks between two legs at the same stop; they only add noise. Not
@@ -419,7 +422,7 @@ internal fun parseItinerary(it: MotisItinerary): TransitItinerary {
     // (a placeholder walks from a stop to that same stop; a real 45 s walk across the road
     // to another stop, or from the last stop to the door, stays)
     val legs = all.filterIndexed { i, l ->
-        !(l.kind == LegKind.WALK && l.durationS < 60 && all.size > 1 && i > 0 && sameStop(l.from, l.to)) || l.steps || l.stepsUnchecked
+        !(l.kind == LegKind.WALK && l.durationS < 60 && all.size > 1 && i > 0 && sameStop(l.from, l.to, it.legs[i])) || l.steps || l.stepsUnchecked
     }
     return TransitItinerary(
         // departure + the trips used identify an itinerary well enough for list keys

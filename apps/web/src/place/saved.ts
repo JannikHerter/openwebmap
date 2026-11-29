@@ -129,7 +129,10 @@ export function resolveTapped(
 ): Place | undefined {
   // the nearest first: of two branches of one name, the one at the tap
   const away = (p: Place) => distanceM(p.lngLat, tapped.lngLat);
-  const close = near.filter((p) => away(p) < withinM).sort((a, b) => away(a) - away(b));
+  // a stop within 10 m: the one of the other direction, across the street, has the same name
+  const limit =
+    isTransitStop(tapped) && !isLarge(tapped) ? Math.min(withinM, STOP_MATCH_M) : withinM;
+  const close = near.filter((p) => away(p) < limit).sort((a, b) => away(a) - away(b));
   // (a bus stop is no rail station of its name, also in the index's answer)
   const same = close.filter(
     (p) => sameName(p.name, label) && stopForStop(tapped, p) && busForBus(tapped, p),

@@ -503,6 +503,32 @@ class OfflineStoreTest {
     }
 
     @Test
+    fun `what was begun under another address of the server is its once its list names the build`() = runTest {
+        var server = "http://192.168.1.2:8080"
+        val store = OfflineStore(
+            context, http, files, TestScope(StandardTestDispatcher(testScheduler)), dir, io = EmptyCoroutineContext,
+        ) { server }
+        files.cutAfter = 3
+        store.start(koeln)
+        advanceUntilIdle()
+        store.cancel()
+        advanceUntilIdle()
+        server = "https://maps.example.org"
+        store.refreshBegun()
+        advanceUntilIdle()
+        // not known yet: another server's, for all the phone can tell
+        assertEquals(mapOf("koeln" to 3L), store.begunElsewhere.value)
+        // the list names that build: a begun download of this server, to continue
+        http.on("/tiles/offline/regions.json") {
+            ok("""{"regions":[{"id":"koeln","name":"Köln","bbox":[6.8,50.85,7.1,51.05],"mapBytes":5,"routingBytes":7,"built":"20261128T130623Z"}]}""")
+        }
+        assertEquals(listOf(koeln), store.available())
+        advanceUntilIdle()
+        assertEquals(mapOf("koeln" to 3L), store.begun.value)
+        assertEquals(emptyMap<String, Long>(), store.begunElsewhere.value)
+    }
+
+    @Test
     fun `a server changed while the list is on its way takes nothing of the old server`() = runTest {
         var server = "http://one"
         val store = OfflineStore(

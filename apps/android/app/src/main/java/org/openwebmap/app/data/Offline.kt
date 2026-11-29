@@ -215,6 +215,16 @@ class OfflineStore(
                 newestServer = server
             }
         }
+        // a begun download of a build this server lists is this server's, also when noted
+        // under another address of it (a build's name is its own: no other server has one)
+        val listed = offered.map { it.files }.toSet()
+        val renoted = dir.listFiles().orEmpty().filter {
+            it.name.endsWith(".server") && it.name.removeSuffix(".server") in listed && runCatching { it.readText() }.getOrNull() != server
+        }
+        if (renoted.isNotEmpty()) {
+            renoted.forEach { runCatching { it.writeText(server) } }
+            noteBegun()
+        }
         // a list asked for before another one is of a while ago: it says nothing about which
         // builds are still wanted
         if (asked != listsAsked) return offered

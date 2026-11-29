@@ -34,10 +34,12 @@ class RoutingHttp(
     /** Offline mode is on, or Android reports no connection: don't wait for a timeout. */
     private val offlineFirst: () -> Boolean,
     private val nowMs: () -> Long = System::currentTimeMillis,
+    /** The server set: one that gave no answer says nothing of the next one set. */
+    private val serverOf: () -> String = { "" },
 ) : Http {
     /**
-     * Until when the server counts as not answering, per endpoint: the road names of a route
-     * (trace_attributes) failing say nothing of whether it routes.
+     * Until when the server counts as not answering, per server and endpoint: the road names of
+     * a route (trace_attributes) failing say nothing of whether it routes.
      */
     private val serverDownUntil = java.util.concurrent.ConcurrentHashMap<String, Long>()
 
@@ -97,15 +99,16 @@ class RoutingHttp(
         // no region for it: the server's answer, or its failure, whatever it is
         val tiles = tilesFor(path, body).ifEmpty { return online.postJson(path, body) }
         if (offlineFirst()) return phone(tiles, path, body)
-        if (nowMs() < (serverDownUntil[path] ?: 0L)) {
+        val key = "${serverOf()} $path"
+        if (nowMs() < (serverDownUntil[key] ?: 0L)) {
             // the server gave no answer a moment ago: the phone first. What the phone has no
             // way for is still asked of the server, which may be back
             val own = phone(tiles, path, body)
             if (own.ok) return own
-            return server(path, body)?.also { serverDownUntil.remove(path) } ?: own
+            return server(path, body)?.also { serverDownUntil.remove(key) } ?: own
         }
         server(path, body)?.let { return it }
-        serverDownUntil[path] = nowMs() + SERVER_DOWN_MS
+        serverDownUntil[key] = nowMs() + SERVER_DOWN_MS
         return phone(tiles, path, body)
     }
 

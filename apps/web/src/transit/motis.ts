@@ -508,14 +508,16 @@ export function parseLeg(leg: MotisLeg): TransitLeg {
 }
 
 /**
- * A walk's two ends are one stop or station: the same id, the same name (two platforms of one
- * station: "Köln Messe/Deutz Bf" to "Köln Messe/Deutz Bf"), or a few metres apart.
+ * A walk from a stop to that same stop: the same id, a few metres apart, or (MOTIS' change of
+ * platform at one station, "Köln Messe/Deutz Bf" to "Köln Messe/Deutz Bf") the same name with
+ * no way walked (no distance, no line). Two stops of one name across the street, with a line
+ * between them, are two stops. The Android app's `sameStop` does the same.
  */
-function sameStop(a: TransitStop, b: TransitStop): boolean {
+function sameStop(a: TransitStop, b: TransitStop, walk: MotisLeg | undefined): boolean {
   return (
     (!!a.stopId && a.stopId === b.stopId) ||
-    (!!a.name && a.name === b.name) ||
-    distanceM(a.lngLat, b.lngLat) < 10
+    distanceM(a.lngLat, b.lngLat) < 10 ||
+    (!!a.name && a.name === b.name && walk?.distance == null && !walk?.legGeometry.points)
   );
 }
 
@@ -534,7 +536,7 @@ export function parseItinerary(it: MotisItinerary): TransitItinerary {
           l.durationS < 60 &&
           all.length > 1 &&
           i > 0 &&
-          sameStop(l.from, l.to)
+          sameStop(l.from, l.to, it.legs[i])
         ) ||
         l.steps === true ||
         l.stepsUnchecked === true,

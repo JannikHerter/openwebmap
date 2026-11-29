@@ -60,13 +60,15 @@ fun namesOnePlace(label: String, name: String): Boolean {
 
 /**
  * The place of the search index that a label tapped on the map is, of what the index found
- * near it; null if none surely is. Within 150 m; the same name first, then one name in the
+ * near it; null if none surely is. Within 150 m (a stop within 10 m: the one of the other
+ * direction, across the street, has the same name); the same name first, then one name in the
  * other; and of the same sort as the map says it is (a station is no café, and no street or
  * square of that name; a park is no café named after it). The web app's place/saved.ts does the same (`resolveTapped`).
  */
 fun resolveTapped(label: String, tapped: Place, near: List<Place>, withinM: Double = 150.0): Place? {
     // the nearest first: of two branches of one name, the one at the tap
-    val close = near.filter { distanceM(it.lngLat, tapped.lngLat) < withinM }.sortedBy { distanceM(it.lngLat, tapped.lngLat) }
+    val limit = if (isTransitStop(tapped) && !isLarge(tapped)) minOf(withinM, STOP_MATCH_M) else withinM
+    val close = near.filter { distanceM(it.lngLat, tapped.lngLat) < limit }.sortedBy { distanceM(it.lngLat, tapped.lngLat) }
     // (a bus stop is no rail station of its name, also in the index's answer)
     val same = close.filter { sameName(it.name, label) && stopForStop(tapped, it) && busForBus(tapped, it) }
     // two of the name about as near as each other: no telling which (the card stays the tapped one)

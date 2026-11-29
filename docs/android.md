@@ -321,8 +321,8 @@ leaves the old region working, and needs room for both for that time. A start of
 clears away region files the list does not name; what was begun of a download (of a new
 region or of an update) stays, noted with the server it came from (`<id>.<build>.server`:
 another server's list doesn't remove it; while another server is set it is listed as
-"downloaded from another server", to be thrown away, or continued when the server set lists
-that build too, as the same server under another address does. Changing the server during a
+"downloaded from another server", to be thrown away, until the server set lists that build:
+then it is that server's (the same server under another address), to continue. Changing the server during a
 download ends it with "failed" once the file it is on has arrived) and has a row of its own under "Begun downloads", to continue
 or to throw away, also without a connection. Reading the server's list removes what was
 begun of builds it no longer has; an answer that is no list (a Wi-Fi's login page) removes
@@ -346,7 +346,8 @@ around it) and the server gives no answer: no connection, none within 5 s (a dea
 where the phone still counts as connected), a gateway whose router is down (5xx), or
 something that is no router's answer (a Wi-Fi's login page, JSON without a route's line with
 its length and turns, a stretch's time, a route's edges or a router's error code: `RoutingHttp.fromRouter`). After that the phone is asked
-first for a minute for that kind of request (`RoutingHttp`: a failed lookup of a route's road
+first for a minute for that kind of request of that server (`RoutingHttp`; another server set
+is asked at once; a failed lookup of a route's road
 names does not send routes to the phone). What the phone has no way for during that minute is
 still asked of the server. A route the phone computed says so on the directions panel and in the car's route preview
 ("without live traffic and closures", `Route.onPhone`), is not compared with the server's

@@ -109,6 +109,7 @@ class AppContainer(
             tilesOf = { offline.routingFile(it).takeIf(java.io.File::isFile) },
             engine = offlineEngine,
             offlineFirst = { offlineActive },
+            serverOf = { settings.serverUrl },
         ),
         { strings.locale },
         strings::arriveAtStop,
