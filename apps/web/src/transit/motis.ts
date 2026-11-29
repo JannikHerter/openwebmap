@@ -376,6 +376,8 @@ export function platformOf(
   p: Pick<MotisPlace, "track" | "scheduledTrack" | "description">,
 ): string | undefined {
   const track = p.track || p.scheduledTrack || undefined;
+  // moved to another platform: that one, whatever the stop's description says of the planned one
+  if (p.track && p.scheduledTrack && p.track !== p.scheduledTrack) return p.track;
   const m = /\bGleis\s+(\d+[a-z]?(?:\s*[+/]\s*\d+[a-z]?)*)/i.exec(p.description ?? "");
   if (m?.[1]) {
     const named = m[1].split(/\s*[+/]\s*/);

@@ -1,5 +1,6 @@
 package org.openwebmap.app.core.nav
 
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.Dispatchers
@@ -869,6 +870,26 @@ class NavigationSessionTest {
         trafficKnown = true
         driveOn(180_000)
         assertEquals(1, routeRequestsAt.size)
+    }
+
+    @Test
+    fun `gone offline while a faster way was asked for, it is not taken`() = navTest {
+        val answer = CompletableDeferred<Unit>()
+        http.on("/api/route/route") {
+            answer.await()
+            ok(otherWay(timeS = 600.0))
+        }
+        http.on("/api/route/trace_route") { ok(withTripTime(fixture("trace/koeln-car-time.json"), 1_100.0)) }
+        session.start(route, trip, RouteOptions())
+        session.onFix(fix(onRoute(30.0)))
+        driveOn(180_000)
+        assertEquals(1, http.to("/api/route/route").size)
+        // the connection goes while the router works; then its answer comes
+        trafficKnown = false
+        answer.complete(Unit)
+        driveOn(5_000)
+        assertSame(route, state.route)
+        assertNull(state.notice)
     }
 
     @Test

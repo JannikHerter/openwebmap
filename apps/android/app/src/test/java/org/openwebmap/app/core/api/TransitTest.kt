@@ -153,6 +153,8 @@ class TransitTest {
         assertEquals("1", platformOf("85", null, "Bahnsteig Gleis 1"))
         assertEquals("4/5", platformOf("87", null, "Bahnsteig Gleis 4+5"))
         assertEquals("18", platformOf("18", null, "Gleis 17+18"))
+        // moved from platform 1 to 2: the new one, not the description's planned one
+        assertEquals("2", platformOf("2", "1", "Bahnsteig Gleis 1"))
         assertEquals("4b", platformOf(null, "4b", null))
         assertNull(platformOf(null, null, null))
     }

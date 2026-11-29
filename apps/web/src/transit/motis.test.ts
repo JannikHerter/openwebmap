@@ -169,6 +169,10 @@ describe("helpers", () => {
     expect(platformOf({ track: "85", description: "Bahnsteig Gleis 1" })).toBe("1");
     expect(platformOf({ track: "87", description: "Bahnsteig Gleis 4+5" })).toBe("4/5");
     expect(platformOf({ track: "18", description: "Gleis 17+18" })).toBe("18");
+    // moved from platform 1 to 2: the new one, not the description's planned one
+    expect(platformOf({ track: "2", scheduledTrack: "1", description: "Bahnsteig Gleis 1" })).toBe(
+      "2",
+    );
     expect(platformOf({ scheduledTrack: "4b" })).toBe("4b");
     expect(platformOf({})).toBeUndefined();
   });

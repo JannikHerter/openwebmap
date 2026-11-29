@@ -318,6 +318,8 @@ private val GLEIS_SPLIT = Regex("\\s*[+/]\\s*")
  */
 fun platformOf(track: String?, scheduledTrack: String?, description: String?): String? {
     val known = track?.takeIf { it.isNotEmpty() } ?: scheduledTrack?.takeIf { it.isNotEmpty() }
+    // moved to another platform: that one, whatever the stop's description says of the planned one
+    if (!track.isNullOrEmpty() && !scheduledTrack.isNullOrEmpty() && track != scheduledTrack) return track
     val named = GLEIS.find(description.orEmpty())?.groupValues?.get(1)?.split(GLEIS_SPLIT)
     if (named != null && (known == null || known !in named)) return named.joinToString("/")
     return known

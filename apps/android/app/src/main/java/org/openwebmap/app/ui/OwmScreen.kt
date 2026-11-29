@@ -323,7 +323,7 @@ private fun MapEffects(
     val transitLegs = if (nav != null) emptyList() else (ui.itinerary ?: ui.transit?.itineraries?.firstOrNull() ?: ui.transit?.walk)?.legs.orEmpty()
     LaunchedEffect(c, transitLegs) { c.setTransit(transitLegs) }
     LaunchedEffect(c, nav?.congestion) { c.setCongestion(nav?.congestion ?: emptyList()) }
-    LaunchedEffect(c, ui.place, ui.to, ui.from, ui.via, ui.categoryPlaces, ui.panel, nav?.destination) {
+    LaunchedEffect(c, ui.place, ui.to, ui.from, ui.via, ui.categoryPlaces, ui.panel, nav?.destination, prefs.transit) {
         val markers = buildList {
             if (nav != null) {
                 nav.destination?.let { add(it to "destination") }

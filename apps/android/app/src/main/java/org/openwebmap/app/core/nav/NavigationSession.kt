@@ -791,6 +791,8 @@ class NavigationSession(
             val now = _state.value ?: return
             // the route changed while asking: nothing to switch
             if (now.route !== route || now.status != RouteStatus.READY || now.arrived) continue
+            // gone offline while asking: the closures and times asked with are of before
+            if (!trafficKnown()) continue
             // the position was lost while asking: the answer starts where the car no longer is
             if (now.gps != null) continue
             // … or the car left the route, or is at or past where the other way branches off:

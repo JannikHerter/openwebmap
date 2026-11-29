@@ -220,13 +220,19 @@ class OfflineStoreTest {
         advanceUntilIdle()
         assertEquals(listOf(rebuilt), store.installed.value)
         assertEquals("MAP??", store.mapFile(rebuilt).readText())
-        // no list to be had: the one that was tapped
+        // no list to be had now: the newest one there was (the build on the screen), not the
+        // older one that was tapped
         http.on("/tiles/offline/regions.json") { throw ApiException("no connection") }
         store.delete("koeln")
         advanceUntilIdle()
         store.startNewest(koeln)
         advanceUntilIdle()
-        assertEquals(listOf(koeln), store.installed.value)
+        assertEquals(listOf(rebuilt), store.installed.value)
+        // … and never any list: the one that was tapped
+        val fresh = OfflineStore(context, http, files, TestScope(StandardTestDispatcher(testScheduler)), File(context.cacheDir, "offline-other"), io = EmptyCoroutineContext)
+        fresh.startNewest(koeln)
+        advanceUntilIdle()
+        assertEquals(listOf(koeln), fresh.installed.value)
     }
 
     @Test
@@ -359,6 +365,61 @@ class OfflineStoreTest {
         assertEquals(listOf(koeln), store.installed.value)
         assertEquals(2, files.asked.size)
         assertNull(store.download.value)
+    }
+
+    @Test
+    fun `a later tap keeps its row while an earlier tap's list comes back`() = runTest {
+        val store = store()
+        val first = CompletableDeferred<String>()
+        val second = CompletableDeferred<String>()
+        var calls = 0
+        http.on("/tiles/offline/regions.json") { calls++; ok(if (calls == 1) first.await() else second.await()) }
+        val list = """{"regions":[{"id":"koeln","name":"Köln","bbox":[6.8,50.85,7.1,51.05],"mapBytes":5,"routingBytes":7,"built":"20261128T130623Z"}]}"""
+        store.startNewest(koeln)
+        runCurrent()
+        store.cancel()
+        store.startNewest(koeln)
+        runCurrent()
+        // the first tap's list answers: the second tap's row stays
+        first.complete(list)
+        runCurrent()
+        assertEquals(koeln, store.download.value?.region)
+        second.complete(list)
+        advanceUntilIdle()
+        assertEquals(listOf(koeln), store.installed.value)
+        assertEquals(2, files.asked.size)
+    }
+
+    @Test
+    fun `a failed list leaves the newest one in charge, and a region it lacks is not touched`() = runTest {
+        val store = store()
+        // a download of the new build was begun and stopped; the list said so
+        serveRebuilt()
+        files.cutAfter = 3
+        store.start(rebuilt)
+        advanceUntilIdle()
+        store.cancel()
+        http.on("/tiles/offline/regions.json") {
+            ok("""{"regions":[{"id":"koeln","name":"Köln","bbox":[6.8,50.85,7.1,51.05],"mapBytes":5,"routingBytes":7,"built":"20261205T100000Z"}]}""")
+        }
+        store.available()
+        advanceUntilIdle()
+        // "Continue" on the old row of the screen while the server can't be reached
+        http.on("/tiles/offline/regions.json") { throw ApiException("no connection") }
+        files.cutAfter = null
+        store.startNewest(koeln)
+        advanceUntilIdle()
+        // the new build is continued, not thrown away for the old one
+        assertEquals(listOf(rebuilt), store.installed.value)
+        assertEquals("/tiles/offline/koeln.20261205T100000Z.pmtiles" to 3L, files.asked[1])
+
+        // a region the newest list doesn't have: nothing downloaded, nothing begun of it removed
+        val other = koeln.copy(id = "bonn")
+        File(dir, "bonn.20261128T130623Z.pmtiles.part").writeText("ma")
+        store.startNewest(other)
+        advanceUntilIdle()
+        assertNull(store.download.value)
+        assertTrue(File(dir, "bonn.20261128T130623Z.pmtiles.part").exists())
     }
 
     @Test

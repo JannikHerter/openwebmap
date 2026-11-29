@@ -188,6 +188,10 @@ class OfflineStore(
     private var newestAsked = 0
     private var newestList: List<OfflineRegion>? = null
 
+    /** The wish of the latest tap on "Download": the row of the download is its. */
+    @Volatile
+    private var lastStart = 0
+
     /** Counts what the user asked for last: a download, or the end of one (stop, discard, delete). */
     @Volatile
     private var wish = 0
@@ -201,6 +205,7 @@ class OfflineStore(
         if (job?.isActive == true) return
         // the newest tap is the one that counts (an earlier one waiting for its list gives way)
         val mine = ++wish
+        lastStart = mine
         // said at once: the list is asked for first, which can take a while
         _download.value = OfflineDownload(region)
         scope.launch {
@@ -211,12 +216,23 @@ class OfflineStore(
             } catch (_: Exception) {
                 null
             }
-            // the newest list there is, also when this answer was overtaken by a later one; no
-            // answer at all: the region as it was tapped (from the list on the screen)
-            val list = answer?.let { synchronized(this@OfflineStore) { newestList } ?: it }
+            // the newest list there is: also when this answer was overtaken by a later one, or
+            // got none (an earlier one did); none ever: the region as it was tapped
+            val list = synchronized(this@OfflineStore) { newestList } ?: answer
             if (list != null) onList(list)
-            if (wish == mine) start(list?.firstOrNull { it.id == region.id } ?: region)
-            else if (job?.isActive != true && _download.value?.region?.id == region.id && _download.value?.problem == null) _download.value = null
+            if (wish != mine) {
+                // taken back by a stop, a discard or a delete (a newer tap has the row now)
+                if (lastStart == mine && job?.isActive != true && _download.value?.problem == null) _download.value = null
+                return@launch
+            }
+            val build = if (list == null) region else list.firstOrNull { it.id == region.id }
+            // the server no longer offers it: nothing to download, and what was begun of it
+            // stays as it is (no other build's download clears it away)
+            if (build == null) {
+                _download.value = null
+                return@launch
+            }
+            start(build)
         }
     }
 

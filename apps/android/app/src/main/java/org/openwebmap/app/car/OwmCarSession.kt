@@ -45,7 +45,9 @@ class OwmCarSession(private val createRenderer: (CarContext) -> CarMapRenderer =
         // the connection comes and goes, offline mode is switched on the phone, a region
         // arrives, the first position does, the car drives into another region: the map is
         // drawn from the phone or from the server accordingly
-        lifecycleScope.launch { container.offlineMapChanges.collect { map.applyStyle() } }
+        // (it follows the position: only while the car shows us, so the device isn't asked
+        // for one with another app on the car's screen)
+        lifecycleScope.launch { repeatOnLifecycle(Lifecycle.State.STARTED) { container.offlineMapChanges.collect { map.applyStyle() } } }
         map.setDark(carContext.isDarkMode)
         val env = CarEnv(carContext, container, map)
         this.env = env
