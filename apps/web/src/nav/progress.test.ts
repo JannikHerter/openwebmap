@@ -192,6 +192,14 @@ describe("snapAhead", () => {
       last = snapAhead(turn, at(m), last, 50, 270, [100])?.alongM;
     expect(Math.abs((last ?? 0) - 200)).toBeLessThan(1.5);
   });
+  it("does not reach a stop 35 m ahead when pulling away the other way from the start", () => {
+    const at = (m: number): LngLat => [13 + m / 68_640, 52];
+    const turn: LngLat[] = [at(0), at(35), at(0)];
+    const first = snapAhead(turn, at(0), undefined, 50, 270, [35])?.alongM;
+    // 10 m the other way (behind the start, beside the route's line)
+    const next = snapAhead(turn, at(-10), first, 50, 270, [35]);
+    expect(next?.alongM ?? 0).toBeLessThan(35);
+  });
   it("keeps a car that turns round long before its stop on the way out", () => {
     // 200 m out to the stop and back; turned round at 120 m, 80 m short of it
     const at = (m: number): LngLat => [13 + m / 68_640, 52];

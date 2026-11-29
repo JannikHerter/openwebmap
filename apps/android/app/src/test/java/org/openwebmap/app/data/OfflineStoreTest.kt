@@ -494,12 +494,43 @@ class OfflineStoreTest {
         // of that name), so the bytes there are this build's
         server = "https://maps.example.org"
         files.cutAfter = null
-        store.start(koeln)
+        // (its list names the build: read before every download)
+        http.on("/tiles/offline/regions.json") {
+            ok("""{"regions":[{"id":"koeln","name":"Köln","bbox":[6.8,50.85,7.1,51.05],"mapBytes":5,"routingBytes":7,"built":"20261128T130623Z"}]}""")
+        }
+        store.startNewest(koeln)
         advanceUntilIdle()
         assertEquals(listOf(koeln), store.installed.value)
         assertEquals("/tiles/offline/koeln.20261128T130623Z.pmtiles" to 3L, files.asked.last { it.first.endsWith(".pmtiles") })
         assertEquals("map!!", store.mapFile(koeln).readText())
         assertTrue(dir.list().orEmpty().none { it.endsWith(".server") || it.endsWith(".part") })
+    }
+
+    @Test
+    fun `a retry on another server whose list can't be read leaves the first server's begun download`() = runTest {
+        var server = "http://one"
+        val store = OfflineStore(
+            context, http, files, TestScope(StandardTestDispatcher(testScheduler)), dir, io = EmptyCoroutineContext,
+        ) { server }
+        files.cutAfter = 3
+        store.start(koeln)
+        advanceUntilIdle()
+        store.cancel()
+        advanceUntilIdle()
+        // server two set; its list can't be read, and the retry goes for the build tapped
+        server = "http://two"
+        http.on("/tiles/offline/regions.json") { throw ApiException("no connection") }
+        files.cutAfter = null
+        store.startNewest(koeln)
+        advanceUntilIdle()
+        assertEquals(emptyList<OfflineRegion>(), store.installed.value)
+        assertEquals(OfflineDownload.Problem.FAILED, store.download.value?.problem)
+        // … then a list of server two without it: server one's begun download is not its to remove
+        http.on("/tiles/offline/regions.json") { ok("""{"regions":[]}""") }
+        assertEquals(emptyList<OfflineRegion>(), store.available())
+        advanceUntilIdle()
+        assertEquals(3L, File(store.mapFile(koeln).path + ".part").length())
+        assertEquals(mapOf("koeln" to 3L), store.begunElsewhere.value)
     }
 
     @Test

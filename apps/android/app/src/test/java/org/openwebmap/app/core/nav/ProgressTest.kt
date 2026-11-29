@@ -1,6 +1,7 @@
 package org.openwebmap.app.core.nav
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.openwebmap.app.core.geo.LngLat
 import org.openwebmap.app.core.geo.cumulative
@@ -197,6 +198,26 @@ class ProgressTest {
         var blind: Double? = 70.0
         for (m in listOf(68.0, 60.0)) blind = snapAhead(turn, at(m), blind, 50.0)!!.alongM
         assertEquals(60.0, blind!!, 1.5)
+    }
+
+    @Test
+    fun `pulling away the other way from the start does not reach a stop 35 m ahead`() {
+        val turn = listOf(LngLat(13.0, 52.0), LngLat(13.0 + 35 / 68_640.0, 52.0), LngLat(13.0, 52.0))
+        fun at(m: Double) = LngLat(13.0 + m / 68_640.0, 52.0)
+        val first = snapAhead(turn, at(0.0), null, 50.0, 270.0, listOf(35.0))!!.alongM
+        // 10 m the other way (behind the start, beside the route's line)
+        val next = snapAhead(turn, at(-10.0), first, 50.0, 270.0, listOf(35.0))!!
+        assertTrue(next.alongM < 35.0)
+    }
+
+    @Test
+    fun `with no position within reach of the stop, the way back is not guessed`() {
+        // the last position 55 m short of the stop, the next one 55 m back from it (a gap at the
+        // turn): the stop was not reached, the car stays on the way out (a new route to the stop)
+        val turn = listOf(LngLat(13.0, 52.0), LngLat(13.0 + 100 / 68_640.0, 52.0), LngLat(13.0, 52.0))
+        fun at(m: Double) = LngLat(13.0 + m / 68_640.0, 52.0)
+        val back = snapAhead(turn, at(45.0), 45.0, 50.0, 270.0, listOf(100.0))!!
+        assertEquals(45.0, back.alongM, 1.5)
     }
 
     @Test

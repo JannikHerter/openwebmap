@@ -343,9 +343,15 @@ class OfflineStore(
                 // what was begun of another build of this region is of no use any more (of
                 // this server's: another server's waits for its list); what was begun of this
                 // build goes on, also when noted under another address (a build's name is its
-                // own, scripts/data/build-offline.sh: no other server has one of that name)
+                // own, scripts/data/build-offline.sh: no other server has one of that name) —
+                // once this server's list names the build; without that, another server's
+                // begun download is left as it is (not this server's to continue or prune)
                 // (of the server the download is for; set another meanwhile: nothing touched)
                 if (serverOf() != server) return@launch stop(0, OfflineDownload.Problem.FAILED)
+                val noted = serverOfPart(part(parts.first().second))
+                if (noted != null && noted != server && newest()?.any { it.files == region.files } != true) {
+                    return@launch stop(0, OfflineDownload.Problem.FAILED)
+                }
                 fun have(file: File, bytes: Long) = file.length() == bytes
                 val mineNames = parts.map { part(it.second).name }
                 deleteParts(partsOf(region.id).filter { it.name !in mineNames && (serverOfPart(it) ?: server) == server })

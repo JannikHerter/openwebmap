@@ -69,6 +69,12 @@ OwmApp.kt      AppContainer: everything that lives as long as the process
   in the car's direction, as leaving the route does. A stop the car has reached stays
   reached: what is still ahead is counted from as far as the car got on the route, not
   from where it is after turning round.
+- **A route that turns back at a stop** (out to it and back the same road): which of the
+  two the car is on is decided by the direction it moves (the device's, else that of its
+  last 10–100 m, a move larger than twice the position's error), but only near the stop,
+  from where it counts as reached: a car that turns round long before it stays on the way
+  out (and turns round on the route's road, above), and one with no position near the stop
+  (a gap at the turn) too. The web app does the same with the direction of its last moves.
 - **A faster way** found while driving is only taken while the car has a position, is on the
   stretch both routes share, onwards from the car, and the turn-off is at least as far ahead
   as a turn is first told (400 m, or 25 s of driving): time to hear of the change and to
@@ -85,7 +91,8 @@ OwmApp.kt      AppContainer: everything that lives as long as the process
   back on the route (its routes are loaded by the directions state, not by navigation), so
   its banner keeps the old route's next turn while a new route is on its way; it asks for a
   new route without a direction of travel and does not notice a car that has turned round
-  on the route's road (its positions carry no direction); and beside the route it shows the
+  on the route's road (its positions carry no direction of their own; the one of its last
+  moves only decides near a stop); and beside the route it shows the
   nearest turn where the Android app says "make your way to the route". Without a
   position, and for what is spoken, it follows the rules above.
 - **Requests stay on the configured server**, the map's own too: MapLibre gets an HTTP

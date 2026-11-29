@@ -75,7 +75,16 @@ fun snapAhead(
     turnsAlongM: List<Double?> = emptyList(),
 ): Snap? {
     if (lastAlongM == null) return snapToLine(shape, p)
-    val heading = headingDeg?.takeIf { turnsAlongM.any { t -> t != null && abs(lastAlongM - t) <= STOP_NEAR_M } }
+    // (from as far before a stop as it counts as reached: 40 m, but not from before the middle
+    // between it and the stop before it, or the start; see `behind`)
+    var prev = 0.0
+    val near = turnsAlongM.any { t ->
+        if (t == null) return@any false
+        val before = min(STOP_NEAR_M, max(0.0, (t - prev) / 2))
+        prev = t
+        lastAlongM >= t - before && lastAlongM <= t + STOP_NEAR_M
+    }
+    val heading = headingDeg?.takeIf { near }
     val kx = cos(p.lat * RAD) * R * RAD
     val ky = R * RAD
     var best: Snap? = null

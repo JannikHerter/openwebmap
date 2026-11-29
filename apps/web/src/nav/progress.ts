@@ -44,11 +44,17 @@ export function snapAhead(
   turnsAlongM: Array<number | undefined> = [],
 ): Snap | undefined {
   if (lastAlongM === undefined) return snapToLine(shape, p);
-  const heading = turnsAlongM.some(
-    (t) => t !== undefined && Math.abs(lastAlongM - t) <= STOP_REACHED_M,
-  )
-    ? headingDeg
-    : undefined;
+  // (from as far before a stop as it counts as reached: 40 m, but not from before the middle
+  // between it and the stop before it, or the start; see `behind`)
+  let prev = 0;
+  let near = false;
+  for (const t of turnsAlongM) {
+    if (t === undefined) continue;
+    const before = Math.min(STOP_REACHED_M, Math.max(0, (t - prev) / 2));
+    prev = t;
+    if (lastAlongM >= t - before && lastAlongM <= t + STOP_REACHED_M) near = true;
+  }
+  const heading = near ? headingDeg : undefined;
   const kx = Math.cos(p[1] * rad) * R * rad;
   const ky = R * rad;
   let best: Snap | undefined;
