@@ -34,6 +34,13 @@ fun withResolved(saved: List<SavedPlace>, provisionalId: String, place: Place): 
     return saved.filterNot { it.place.id == provisionalId }.map { if (it === existing) it.copy(label = label) else it }
 }
 
+/** Two names of one place: the same letters, whatever the case, spaces and punctuation. */
+fun sameName(a: String, b: String): Boolean {
+    fun plain(s: String) = s.lowercase().filter { it.isLetterOrDigit() }
+    val x = plain(a)
+    return x.isNotEmpty() && x == plain(b)
+}
+
 fun withoutSaved(saved: List<SavedPlace>, id: String): List<SavedPlace> = saved.filterNot { it.place.id == id }
 
 /**

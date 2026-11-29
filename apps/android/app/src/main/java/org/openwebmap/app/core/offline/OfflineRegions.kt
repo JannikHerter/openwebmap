@@ -119,8 +119,8 @@ private fun point(e: JsonElement): LngLat? {
 fun requestPoints(body: String): List<LngLat> {
     val o = runCatching { lenient.parseToJsonElement(body) }.getOrNull() as? JsonObject ?: return emptyList()
     (o["locations"] as? JsonArray)?.mapNotNull(::point)?.takeIf { it.isNotEmpty() }?.let { return it }
-    (o["shape"] as? JsonArray)?.mapNotNull(::point)?.takeIf { it.isNotEmpty() }?.let { return listOf(it.first(), it.last()) }
+    // a line: all of it (it may leave the region between its ends)
+    (o["shape"] as? JsonArray)?.mapNotNull(::point)?.takeIf { it.isNotEmpty() }?.let { return it }
     val line = (o["encoded_polyline"] as? JsonPrimitive)?.contentOrNull?.takeIf { it.isNotEmpty() } ?: return emptyList()
-    val shape = runCatching { decodePolyline(line, 6) }.getOrNull().orEmpty()
-    return if (shape.isEmpty()) emptyList() else listOf(shape.first(), shape.last())
+    return runCatching { decodePolyline(line, 6) }.getOrNull().orEmpty()
 }

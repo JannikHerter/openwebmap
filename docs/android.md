@@ -302,7 +302,9 @@ removes older builds once `regions.json` names the new one, so a download of an 
 ends with "failed" and starts over with the new one on the next tap (the app reads the list
 again before every download, `OfflineStore.startNewest`, and shows the download's row from
 the tap on; only the newest answer of the list removes anything; a "Delete", "Discard" or "Cancel"
-tapped while that list is on its way takes the download back). An update is downloaded beside the region in use, which is
+tapped while that list is on its way takes the download back). When the list can't be read
+then, the newest one there was of the same server decides; a region it doesn't offer is not
+started, and nothing begun of it is removed. An update is downloaded beside the region in use, which is
 replaced when both new files are complete and the list of regions on the phone
 (`installed.json`, written beside the old one and renamed) names them: an update that fails
 leaves the old region working, and needs room for both for that time. A start of the app
@@ -328,7 +330,8 @@ around it) and the server gives no answer: no connection, none within 5 s (a dea
 where the phone still counts as connected), a gateway whose router is down (5xx), or
 something that is no router's answer (a Wi-Fi's login page, JSON without a route's line, a
 stretch's time, a route's edges or a router's error code: `RoutingHttp.fromRouter`). After that the phone is asked
-first for a minute (`RoutingHttp`). What the phone has no way for during that minute is
+first for a minute for that kind of request (`RoutingHttp`: a failed lookup of a route's road
+names does not send routes to the phone). What the phone has no way for during that minute is
 still asked of the server. A route the phone computed says so on the directions panel and in the car's route preview
 ("without live traffic and closures", `Route.onPhone`), is not compared with the server's
 usual time ("slower than usual" needs two answers of the server), and navigation never

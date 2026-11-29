@@ -873,6 +873,24 @@ class NavigationSessionTest {
     }
 
     @Test
+    fun `gone offline in a tunnel, the jams of before go at once`() = navTest {
+        http.on("/api/route/trace_attributes") { request ->
+            val wanted = request.json.at("filters", "attributes")!!.jsonArray.map { it.text }
+            if ("edge.speeds_non_faded" in wanted) ok(fixture("trace/utrecht-a27-congestion.json")) else null
+        }
+        session.start(route, trip, RouteOptions())
+        settle()
+        assertTrue(state.congestion.isNotEmpty())
+        // no position comes (a tunnel), and the connection goes
+        trafficKnown = false
+        session.onTrafficKnownChanged()
+        assertEquals(emptyList<Any>(), state.congestion)
+        // the next look of the loop draws nothing again
+        advance(120_000)
+        assertEquals(emptyList<Any>(), state.congestion)
+    }
+
+    @Test
     fun `gone offline while a faster way was asked for, it is not taken`() = navTest {
         val answer = CompletableDeferred<Unit>()
         http.on("/api/route/route") {

@@ -10,6 +10,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onStart
+import kotlinx.coroutines.launch
 import okhttp3.OkHttpClient
 import org.openwebmap.app.core.api.FileDownloads
 import org.openwebmap.app.core.offline.regionNear
@@ -70,8 +71,8 @@ class AppContainer(
 
     // a region was deleted or replaced: the routing engine lets go of its file, or the storage
     // would not get the space back while the app runs
-    val offline = offlineDirOverride?.let { OfflineStore(context, http, http as? FileDownloads, scope, it, onRemoved = offlineEngine::closeIfGone) }
-        ?: OfflineStore(context, http, http as? FileDownloads, scope, onRemoved = offlineEngine::closeIfGone)
+    val offline = offlineDirOverride?.let { OfflineStore(context, http, http as? FileDownloads, scope, it, onRemoved = offlineEngine::closeIfGone) { settings.serverUrl } }
+        ?: OfflineStore(context, http, http as? FileDownloads, scope, onRemoved = offlineEngine::closeIfGone) { settings.serverUrl }
 
     /** Offline mode is on, or the phone has no connection: maps and routes come from the phone. */
     val offlineActive: Boolean get() = settings.prefs.value.offline || !connectivity.online.value
@@ -127,9 +128,17 @@ class AppContainer(
     /** Ask to show notifications when navigation starts (UI tests can't answer system dialogs). */
     var askForNotifications = true
     private val voice = TtsVoice(context) { strings.locale }
-    val navigation = NavigationController(
-        context, scope, NavigationSession(scope, router, traffic, strings, voice) { !offlineActive }, location, voice, settings,
-    )
+    private val navigationSession = NavigationSession(scope, router, traffic, strings, voice) { !offlineActive }
+    val navigation = NavigationController(context, scope, navigationSession, location, voice, settings)
+
+    init {
+        // offline mode switched, the connection gone: navigation's traffic goes with it at once
+        scope.launch {
+            combine(settings.prefs.map { it.offline }.distinctUntilChanged(), connectivity.online) { _, _ -> }.collect {
+                navigationSession.onTrafficKnownChanged()
+            }
+        }
+    }
 }
 
 class OwmApp : Application() {

@@ -66,6 +66,8 @@ class OfflineStore(
     private val io: CoroutineContext = Dispatchers.IO,
     /** Files of a region were deleted: whoever holds one open lets go of it (the routing engine). */
     private val onRemoved: () -> Unit = {},
+    /** The server asked: a list of one server's builds says nothing about another's. */
+    private val serverOf: () -> String = { "" },
 ) {
     private val manifest = File(dir, "installed.json")
     private val _installed: MutableStateFlow<List<OfflineRegion>>
@@ -154,6 +156,7 @@ class OfflineStore(
     /** What the server offers; null when it can't be asked (offline, or a server without regions). */
     suspend fun available(): List<OfflineRegion>? {
         val asked = ++listsAsked
+        val server = serverOf()
         val res = try {
             http.get("/tiles/offline/regions.json")
         } catch (_: ApiException) {
@@ -163,7 +166,13 @@ class OfflineStore(
         // an answer that is no list (a login page) says nothing about what the server has
         val offered = parseRegionList(res.body) ?: return null
         // the newest list there is: a later question's answer counts over an earlier one's
-        synchronized(this) { if (asked > newestAsked) { newestAsked = asked; newestList = offered } }
+        synchronized(this) {
+            if (asked > newestAsked || newestServer != server) {
+                newestAsked = asked
+                newestList = offered
+                newestServer = server
+            }
+        }
         // a list asked for before another one is of a while ago: it says nothing about which
         // builds are still wanted
         if (asked != listsAsked) return offered
@@ -187,6 +196,10 @@ class OfflineStore(
     /** The answer to the latest question that was answered, and which question it was. */
     private var newestAsked = 0
     private var newestList: List<OfflineRegion>? = null
+    private var newestServer: String? = null
+
+    /** The newest list there is of the server set now (none of another one). */
+    private fun newest(): List<OfflineRegion>? = synchronized(this) { newestList?.takeIf { newestServer == serverOf() } }
 
     /** The wish of the latest tap on "Download": the row of the download is its. */
     @Volatile
@@ -218,7 +231,7 @@ class OfflineStore(
             }
             // the newest list there is: also when this answer was overtaken by a later one, or
             // got none (an earlier one did); none ever: the region as it was tapped
-            val list = synchronized(this@OfflineStore) { newestList } ?: answer
+            val list = newest() ?: answer
             if (list != null) onList(list)
             if (wish != mine) {
                 // taken back by a stop, a discard or a delete (a newer tap has the row now)

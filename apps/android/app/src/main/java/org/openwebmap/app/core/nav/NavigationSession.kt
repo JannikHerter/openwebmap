@@ -415,12 +415,14 @@ class NavigationSession(
                     }
                     // a failed lookup keeps the last answer
                     try {
-                        onRoute = traffic.eventsOnRoute(route.shape)
+                        val found = traffic.eventsOnRoute(route.shape)
+                        if (trafficKnown()) onRoute = found
                     } catch (_: ApiException) {
                     }
                     try {
                         val spans = router.congestion(route)
-                        _state.update { if (it?.route === route) it.copy(congestion = spans) else it }
+                        // gone offline while asking: not drawn again
+                        if (trafficKnown()) _state.update { if (it?.route === route) it.copy(congestion = spans) else it }
                     } catch (_: ApiException) {
                     }
                     delay(INCIDENTS_REFRESH_MS)
@@ -428,6 +430,17 @@ class NavigationSession(
             }
             launch { lookForFasterWay(route) }
         }
+    }
+
+    /**
+     * The app went offline (or online): offline, the traffic known of before is not of now.
+     * Gone at once, not with the next position (a tunnel has none).
+     */
+    fun onTrafficKnownChanged() {
+        if (trafficKnown()) return
+        onRoute = emptyList()
+        allAhead = emptyList()
+        _state.update { s -> s?.takeIf { it.congestion.isNotEmpty() || it.ahead != null }?.copy(congestion = emptyList(), ahead = null) ?: s }
     }
 
     /** A fix from the device or the simulation. */

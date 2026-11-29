@@ -111,8 +111,10 @@ class OfflineRegionsTest {
         val route = """{"locations":[{"lon":6.9583,"lat":50.9413,"type":"break"},{"lon":6.9,"lat":50.95},{"lon":6.7735,"lat":51.2277}],"costing":"auto"}"""
         assertEquals(listOf(dom, LngLat(6.9, 50.95), duesseldorf), requestPoints(route))
         val line = encodePolyline(listOf(dom, LngLat(6.95, 50.94), duesseldorf), 6).replace("\\", "\\\\")
-        assertEquals(listOf(dom, duesseldorf), requestPoints("""{"encoded_polyline":"$line","shape_match":"edge_walk"}"""))
-        assertEquals(listOf(dom, duesseldorf), requestPoints("""{"shape":[{"lon":6.9583,"lat":50.9413},{"lon":6.9,"lat":51.0},{"lon":6.7735,"lat":51.2277}]}"""))
+        assertEquals(listOf(dom, LngLat(6.95, 50.94), duesseldorf), requestPoints("""{"encoded_polyline":"$line","shape_match":"edge_walk"}"""))
+        // a line: all of its points (it may leave a region between its ends)
+        assertEquals(listOf(dom, LngLat(6.9, 51.0), duesseldorf), requestPoints("""{"shape":[{"lon":6.9583,"lat":50.9413},{"lon":6.9,"lat":51.0},{"lon":6.7735,"lat":51.2277}]}"""))
+        assertEquals(emptyList<OfflineRegion>(), regionsFor(listOf(koeln), requestPoints("""{"shape":[{"lon":6.9583,"lat":50.9413},{"lon":6.7735,"lat":51.2277},{"lon":6.94,"lat":50.936}]}""")))
         assertEquals(emptyList<LngLat>(), requestPoints("""{"costing":"auto"}"""))
         assertEquals(emptyList<LngLat>(), requestPoints("nonsense"))
     }
@@ -306,6 +308,17 @@ class OfflineRegionsTest {
         val again = routing.postJson("/api/route/route", request)
         assertEquals(400, again.status)
         assertTrue(again.local)
+    }
+
+    @Test
+    fun `a failed lookup of a route's roads leaves routing with the server`() = runTest {
+        http.on("/api/route/route") { ok("""{"trip":{"legs":[{"shape":"$line"}]}}""") }
+        http.on("/api/route/trace_attributes") { HttpResponse(502, "") }
+        // the road names: from the phone, the server's answer being no answer
+        assertTrue(routing.postJson("/api/route/trace_attributes", request).local)
+        // the next route: the server's, its router being fine
+        assertFalse(routing.postJson("/api/route/route", request).local)
+        assertEquals(1, http.to("/api/route/route").size)
     }
 
     @Test

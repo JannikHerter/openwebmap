@@ -15,6 +15,17 @@ class SavedTest {
     private fun numbered(i: Int) = Place(id = "n$i", name = "P$i", lngLat = LngLat(6.0, 50.0))
 
     @Test
+    fun `two names of one place`() {
+        assertTrue(sameName("Kölner Dom", "kölner dom"))
+        assertTrue(sameName("Café Reichard", "Cafe-Reichard".replace("e-", "é ")))
+        assertTrue(sameName("St. Aposteln", "St Aposteln"))
+        // the tram stop beside the café, or nothing at all
+        assertFalse(sameName("Café Reichard", "Dom/Hbf"))
+        assertFalse(sameName("", ""))
+        assertFalse(sameName("Rudolfplatz", "Rudolfplatz 5"))
+    }
+
+    @Test
     fun `a place saved under a provisional id becomes the place it turned out to be`() {
         val tapped = Place(id = "poi:6.958000,50.941000", name = "Kölner Dom", lngLat = LngLat(6.958, 50.941))
         // not saved under its real id yet: the entry is renamed, its label kept

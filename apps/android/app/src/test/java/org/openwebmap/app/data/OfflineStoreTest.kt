@@ -423,6 +423,27 @@ class OfflineStoreTest {
     }
 
     @Test
+    fun `another server's list is not taken for this server's`() = runTest {
+        var server = "http://one"
+        val store = OfflineStore(
+            context, http, files, TestScope(StandardTestDispatcher(testScheduler)), dir, io = EmptyCoroutineContext,
+        ) { server }
+        // server one has the new build, and a download of it was begun
+        serveRebuilt()
+        http.on("/tiles/offline/regions.json") {
+            ok("""{"regions":[{"id":"koeln","name":"Köln","bbox":[6.8,50.85,7.1,51.05],"mapBytes":5,"routingBytes":7,"built":"20261205T100000Z"}]}""")
+        }
+        store.available()
+        advanceUntilIdle()
+        // another server is set, and it can't be reached: the tapped region, not server one's build
+        server = "http://two"
+        http.on("/tiles/offline/regions.json") { throw ApiException("no connection") }
+        store.startNewest(koeln)
+        advanceUntilIdle()
+        assertEquals(listOf(koeln), store.installed.value)
+    }
+
+    @Test
     fun `an answer that is no list of regions leaves what was begun`() = runTest {
         val store = store()
         files.cutAfter = 3

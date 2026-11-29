@@ -40,9 +40,11 @@ class RoutingHttp(
     private val offlineFirst: () -> Boolean,
     private val nowMs: () -> Long = System::currentTimeMillis,
 ) : Http {
-    /** Until when the server counts as not answering. */
-    @Volatile
-    private var serverDownUntil = 0L
+    /**
+     * Until when the server counts as not answering, per endpoint: the road names of a route
+     * (trace_attributes) failing say nothing of whether it routes.
+     */
+    private val serverDownUntil = java.util.concurrent.ConcurrentHashMap<String, Long>()
 
     override suspend fun get(path: String, query: List<Pair<String, String>>): HttpResponse = online.get(path, query)
 
@@ -109,15 +111,15 @@ class RoutingHttp(
         // no region for it: the server's answer, or its failure, whatever it is
         val tiles = tilesFor(path, body).ifEmpty { return online.postJson(path, body) }
         if (offlineFirst()) return phone(tiles, path, body)
-        if (nowMs() < serverDownUntil) {
+        if (nowMs() < (serverDownUntil[path] ?: 0L)) {
             // the server gave no answer a moment ago: the phone first. What the phone has no
             // way for is still asked of the server, which may be back
             val own = phone(tiles, path, body)
             if (own.ok) return own
-            return server(path, body)?.also { serverDownUntil = 0 } ?: own
+            return server(path, body)?.also { serverDownUntil.remove(path) } ?: own
         }
         server(path, body)?.let { return it }
-        serverDownUntil = nowMs() + SERVER_DOWN_MS
+        serverDownUntil[path] = nowMs() + SERVER_DOWN_MS
         return phone(tiles, path, body)
     }
 

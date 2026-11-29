@@ -35,6 +35,7 @@ import org.openwebmap.app.core.geo.BBox
 import org.openwebmap.app.core.geo.LngLat
 import org.openwebmap.app.core.geo.REGION_BOUNDS
 import org.openwebmap.app.core.geo.bboxOf
+import org.openwebmap.app.core.model.sameName
 import org.openwebmap.app.core.model.withResolved
 import org.openwebmap.app.core.model.Category
 import org.openwebmap.app.core.model.Fix
@@ -587,7 +588,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             val weather = _ui.value.placeExtras.takeIf { it.id == shown.id }?.forecast
             // saved while the search index was asked: the saved one becomes the place it is
             // (its star stays filled, and saving again makes no second entry)
-            c.places.update { it.copy(saved = withResolved(it.saved, shown.id, match)) }
+            // — only when it is surely that place: the label the map shows is its name (a
+            // bookmark must not move to the tram stop beside the café)
+            if (sameName(match.name, name)) c.places.update { it.copy(saved = withResolved(it.saved, shown.id, match)) }
             _ui.update { if (it.place?.id == shown.id) it.copy(place = match) else it }
             if (_ui.value.place?.id == match.id) loadPlaceExtras(match, weather)
         }
@@ -727,10 +730,15 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         loadOfflineRegions()
     }
 
+    /** The last time the list was asked for: an earlier question's late answer is not shown. */
+    private var offlineListAsked = 0
+
     fun loadOfflineRegions() {
+        val asked = ++offlineListAsked
         _ui.update { it.copy(offlineLoad = Load.LOADING) }
         viewModelScope.launch {
             val list = c.offline.available()
+            if (asked != offlineListAsked) return@launch
             _ui.update { it.copy(offlineAvailable = list, offlineLoad = if (list == null) Load.ERROR else Load.DONE) }
         }
     }
@@ -742,6 +750,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
      * (it may have been built anew since the list was read; a build's files are its own).
      */
     fun downloadRegion(region: OfflineRegion) = c.offline.startNewest(region) { list ->
+        // the newest list there is: an older question still on its way is not shown over it
+        offlineListAsked++
         _ui.update { it.copy(offlineAvailable = list, offlineLoad = Load.DONE) }
     }
 
