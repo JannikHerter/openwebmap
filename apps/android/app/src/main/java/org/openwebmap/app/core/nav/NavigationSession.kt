@@ -499,7 +499,9 @@ class NavigationSession(
         val reachedBefore = reachedStops
         reachedStops = stopsReached(
             route, trip, reachedStops,
-            progress.snap.alongM.takeIf { progress.onRoute && s.status == RouteStatus.READY },
+            // (a fix as vague as the route is wide says nothing of either: 100 m of error can
+            // put it beyond a stop the car is still short of)
+            progress.snap.alongM.takeIf { progress.onRoute && s.status == RouteStatus.READY && accuracy < OFF_ROUTE_M },
             fix.lngLat.takeIf { accuracy < OFF_ROUTE_M },
             fromHere = routeFromHere,
             // on a stretch of the route (also while a new one is asked): close to a stop counts

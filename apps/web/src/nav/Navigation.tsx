@@ -514,7 +514,11 @@ export function Navigation() {
         route,
         waypoints,
         before,
-        progress.snap.distanceM <= OFF_ROUTE_M ? progress.snap.alongM : undefined,
+        // (a fix as vague as the route is wide says nothing of either: 100 m of error can put
+        // it beyond a stop the car is still short of)
+        progress.snap.distanceM <= OFF_ROUTE_M && (fix.accuracyM ?? 0) < OFF_ROUTE_M
+          ? progress.snap.alongM
+          : undefined,
         (fix.accuracyM ?? 0) < OFF_ROUTE_M ? fix.lngLat : undefined,
         rerouted.current,
       );

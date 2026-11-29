@@ -1637,6 +1637,19 @@ class NavigationSessionTest {
     }
 
     @Test
+    fun `a vague fix that lands beyond a stop does not reach it`() = navTest {
+        val bakery = Place(id = "N9", name = "Bäckerei", lngLat = onRoute(1_000.0))
+        session.start(route, listOf(start, bakery, goal), RouteOptions())
+        session.onFix(fix(onRoute(900.0)))
+        // 100 m of error, snapped onto the route 10 m past the stop: says nothing of it
+        session.onFix(fix(onRoute(1_010.0), accuracyM = 100.0))
+        assertFalse(voice.texts.contains("Stop reached: Bäckerei"))
+        // a precise one there does
+        session.onFix(fix(onRoute(1_010.0)))
+        assertEquals(1, voice.texts.count { it == "Stop reached: Bäckerei" })
+    }
+
+    @Test
     fun `a last stop just before the destination is heard with the fix that arrives`() = navTest {
         val bakery = Place(id = "N9", name = "Bäckerei", lngLat = onRoute(totalM - 10))
         session.start(route, listOf(start, bakery, goal), RouteOptions())

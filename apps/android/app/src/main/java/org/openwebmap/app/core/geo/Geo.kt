@@ -64,8 +64,9 @@ data class Snap(
 )
 
 /**
- * Snaps a point to a polyline using an equirectangular projection around the point (fine for
- * the short distances navigation deals with).
+ * Snaps a point to a polyline: the nearest point and its distance in an equirectangular
+ * projection around the point (fine near it), and how far along the line in great-circle
+ * metres per stretch, as `cumulative` counts them.
  */
 fun snapToLine(line: List<LngLat>, p: LngLat, fromM: Double = 0.0): Snap? {
     if (line.size < 2) return null

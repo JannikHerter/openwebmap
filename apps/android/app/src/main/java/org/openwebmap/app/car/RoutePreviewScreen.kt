@@ -178,6 +178,9 @@ class RoutePreviewScreen(private val env: CarEnv, private val target: Target) : 
             if (route.via.isNotEmpty()) add("${carContext.getString(R.string.viaRoads)} ${route.via.joinToString(", ")}")
             if (route.hasToll) add(carContext.getString(R.string.routeHasToll))
             if (route.hasFerry) add(carContext.getString(R.string.routeHasFerry))
+            // computed on the phone, and closed at this hour (which takes the second line):
+            // both said
+            if (route.timeRestricted && route.onPhone) add(carContext.getString(R.string.routeOnPhone))
             if (isEmpty() && index == 0) add(carContext.getString(R.string.fastest))
         }
         if (notes.isNotEmpty()) row.addText(notes.joinToString(" · ").forCar())

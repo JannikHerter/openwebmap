@@ -8,6 +8,10 @@ import org.openwebmap.app.core.api.Http
 import org.openwebmap.app.core.api.HttpResponse
 import org.openwebmap.app.core.api.readsAsRoute
 import java.io.File
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 
 /** A router on the phone: answers Valhalla's requests from a region's routing tiles. */
 fun interface RouteEngine {
@@ -74,13 +78,17 @@ class RoutingHttp(
      * page or some JSON a box in between made up (an answer the app could do nothing with
      * must not stand in the way of the phone's own).
      */
+    private fun top(body: String): JsonObject? = runCatching { Json.parseToJsonElement(body) as? JsonObject }.getOrNull()
+
     private fun fromRouter(path: String, answer: HttpResponse): Boolean {
         if (answer.status >= 500 || !answer.body.trimStart().startsWith("{")) return false
         if (!answer.ok) return ROUTER_ERROR.containsMatchIn(answer.body)
         return when (path.substringAfterLast('/')) {
             "route" -> readsAsRoute(answer.body)
-            "trace_route" -> TRIP.containsMatchIn(answer.body) && TIME.containsMatchIn(answer.body)
-            "trace_attributes" -> EDGES.containsMatchIn(answer.body)
+            // (read as the route reader reads them: the trip's summary time, the top-level edges)
+            "trace_route" -> top(answer.body)?.get("trip")?.let { it as? JsonObject }?.get("summary")?.let { it as? JsonObject }
+                ?.get("time")?.let { it as? JsonPrimitive }?.takeIf { !it.isString }?.content?.toDoubleOrNull() != null
+            "trace_attributes" -> top(answer.body)?.get("edges") is JsonArray
             else -> true
         }
     }
@@ -114,9 +122,6 @@ class RoutingHttp(
 
     companion object {
         // what Valhalla's answers have in them
-        private val TRIP = Regex("\"trip\"\\s*:\\s*\\{")
-        private val TIME = Regex("\"time\"\\s*:\\s*[0-9]")
-        private val EDGES = Regex("\"edges\"\\s*:\\s*\\[")
         private val ROUTER_ERROR = Regex("\"error_code\"\\s*:\\s*[0-9]")
 
         /**

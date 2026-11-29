@@ -80,8 +80,9 @@ export interface Snap {
 }
 
 /**
- * Snaps a point to a polyline using an equirectangular projection around the point (fine for
- * the short distances navigation deals with).
+ * Snaps a point to a polyline: the nearest point and its distance in an equirectangular
+ * projection around the point (fine near it), and how far along the line in great-circle
+ * metres per stretch, as `cumulative` counts them.
  */
 export function snapToLine(line: LngLat[], p: LngLat, fromIndex = 0, fromM = 0): Snap | undefined {
   if (line.length < 2) return undefined;

@@ -236,6 +236,13 @@ class OfflineRegionsTest {
         http.on("/api/route/trace_route") { ok("""{"trip":{"summary":{}}}""") }
         assertEquals("from the phone", routing.postJson("/api/route/trace_route", request).body)
         now += RoutingHttp.SERVER_DOWN_MS + 1
+        // … not one whose time is somewhere else in it, nor edges that are not the answer's
+        http.on("/api/route/trace_route") { ok("""{"trip":{"summary":{}},"meta":{"time":400}}""") }
+        assertEquals("from the phone", routing.postJson("/api/route/trace_route", request).body)
+        now += RoutingHttp.SERVER_DOWN_MS + 1
+        http.on("/api/route/trace_attributes") { ok("""{"meta":{"edges":[]}}""") }
+        assertEquals("from the phone", routing.postJson("/api/route/trace_attributes", request).body)
+        now += RoutingHttp.SERVER_DOWN_MS + 1
         http.on("/api/route/trace_route") { ok("""{"trip":{"summary":{"time":400.5}}}""") }
         assertEquals("""{"trip":{"summary":{"time":400.5}}}""", routing.postJson("/api/route/trace_route", request).body)
         // the edges of a route are a router's answer too

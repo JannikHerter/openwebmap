@@ -324,7 +324,8 @@ again before every download, `OfflineStore.startNewest`, and shows the download'
 the tap on; only the newest answer of the list removes anything; a "Delete", "Discard" or "Cancel"
 tapped while that list is on its way takes the download back). When the list can't be read
 then, the newest one there was of the same server decides; a region it doesn't offer is not
-started, and nothing begun of it is removed. An update is downloaded beside the region in use, which is
+started, and nothing begun of it is removed; with none at all, the build tapped is
+downloaded, and nothing begun of another build of it is removed. An update is downloaded beside the region in use, which is
 replaced when both new files are complete and the list of regions on the phone
 (`installed.json`, written beside the old one and renamed) names them: an update that fails
 leaves the old region working, and needs room for both for that time. A start of the app
