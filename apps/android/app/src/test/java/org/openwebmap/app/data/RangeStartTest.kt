@@ -8,10 +8,12 @@ import org.junit.Test
 class RangeStartTest {
     @Test
     fun `reads where the part begins and how large the file is`() {
-        assertEquals(5L to 10L, contentRange("bytes 5-9/10"))
-        assertEquals(241356700L to 241356800L, contentRange("bytes 241356700-241356799/241356800"))
+        assertEquals(ContentRange(5, 9, 10), contentRange("bytes 5-9/10"))
+        assertEquals(ContentRange(241356700, 241356799, 241356800), contentRange("bytes 241356700-241356799/241356800"))
         // a server that doesn't say how large the file is
-        assertEquals(0L to null, contentRange(" bytes 0-9/*"))
+        assertEquals(ContentRange(0, 9, null), contentRange(" bytes 0-9/*"))
+        // a part that ends before it begins
+        assertNull(contentRange("bytes 9-5/10"))
         assertNull(contentRange(null))
         assertNull(contentRange(""))
         assertNull(contentRange("bytes */10"))

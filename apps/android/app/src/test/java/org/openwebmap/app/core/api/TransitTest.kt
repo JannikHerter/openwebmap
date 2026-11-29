@@ -77,6 +77,22 @@ class TransitTest {
     }
 
     @Test
+    fun `keeps a real short walk between two stops`() {
+        val res = lenientJson.decodeFromString<MotisPlanResponse>(fixture("transit/plan-koeln-duesseldorf.json"))
+        val first = res.itineraries.first()
+        val legs = first.legs
+        // a 45 s walk across the road from the station to the bus station (two stops)
+        val busStation = legs[3].from.copy(name = "Köln Messe/Deutz Busbahnhof", stopId = "de_de:bus", lat = legs[3].from.lat + 0.0005)
+        val across = legs[2].copy(mode = "WALK", duration = 45.0, from = legs[1].to, to = busStation)
+        val kept = parsePlan(res.copy(itineraries = listOf(first.copy(legs = legs.take(2) + across + legs.drop(3))))).itineraries.first().legs
+        assertEquals(legs.size, kept.size)
+        // a walk between two platforms of one station: left out
+        val placeholder = across.copy(to = legs[3].from)
+        val dropped = parsePlan(res.copy(itineraries = listOf(first.copy(legs = legs.take(2) + placeholder + legs.drop(3))))).itineraries.first().legs
+        assertEquals(legs.size - 1, dropped.size)
+    }
+
+    @Test
     fun `keeps a short walk that has steps, or that nobody could check`() {
         val res = lenientJson.decodeFromString<MotisPlanResponse>(fixture("transit/plan-koeln-duesseldorf.json"))
         val legs = res.itineraries.first().legs
@@ -88,7 +104,8 @@ class TransitTest {
                 ),
             ),
         ).itineraries.first().legs
-        assertEquals(legs.size - 1, plan(null, null).size)
+        // (unflagged it is kept too: a real walk from the last stop to the door)
+        assertEquals(legs.size, plan(null, null).size)
         assertTrue(plan(true, null).last().steps)
         assertEquals(legs.size, plan(true, null).size)
         assertTrue(plan(null, true).last().stepsUnchecked)

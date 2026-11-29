@@ -102,7 +102,9 @@ OwmApp.kt      AppContainer: everything that lives as long as the process
   `%1$s` style; numbers go in as text.
 - **Directions** have four tabs: car, bike and walking (the router, with stops on the way —
   each a `break`, where turning round is allowed, as in the web app; navigation places them
-  by the router's leg ends, and a reroute drops only the stops reached — and,
+  by the router's leg ends and counts them as reached in order: on the route from 40 m
+  before one (never before the middle from the stop before), or close to it in a straight
+  line; "stop reached" is said for that count and a reroute leaves out exactly those — and,
   for bike and walking, the heights along the route) and public transport (the transit
   service's plans, `core/api/Transit.kt`, a port of the web app's `transit/motis.ts`: leave
   now, at a time or arrive by one, step-free walks, earlier and later connections). A walk of

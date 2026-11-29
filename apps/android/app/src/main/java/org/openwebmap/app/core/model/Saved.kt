@@ -65,34 +65,69 @@ fun namesOnePlace(label: String, name: String): Boolean {
  * square of that name; a park is no café named after it). The web app's place/saved.ts does the same (`resolveTapped`).
  */
 fun resolveTapped(label: String, tapped: Place, near: List<Place>, withinM: Double = 150.0): Place? {
-    val close = near.filter { distanceM(it.lngLat, tapped.lngLat) < withinM }
-    fun sameSort(p: Place): Boolean {
-        if (tapped.category == null) return true
-        if (isTransitStop(tapped) || isTransitStop(p)) return isTransitStop(tapped) == isTransitStop(p)
-        // both of a known sort: the same one (a park is no café named after it)
-        val kind = p.category?.substringAfter('=', "") ?: return true
-        return kind == tapped.category.substringAfter('=', "")
-    }
-    // the same name: only a stop for a stop (the map and the index may name the sort of a castle
-    // that is a museum differently); one name in the other: of the same sort too
-    fun stopForStop(p: Place) = tapped.category == null || isTransitStop(tapped) == isTransitStop(p)
-    return close.firstOrNull { sameName(it.name, label) && stopForStop(it) }
-        ?: close.firstOrNull { namesOnePlace(label, it.name) && sameSort(it) }
+    // the nearest first: of two branches of one name, the one at the tap
+    val close = near.filter { distanceM(it.lngLat, tapped.lngLat) < withinM }.sortedBy { distanceM(it.lngLat, tapped.lngLat) }
+    val same = close.filter { sameName(it.name, label) && stopForStop(tapped, it) }
+    // two of the name about as near as each other: no telling which (the card stays the tapped one)
+    if (same.size > 1 && distanceM(same[1].lngLat, tapped.lngLat) - distanceM(same[0].lngLat, tapped.lngLat) < AMBIGUOUS_M) return null
+    return same.firstOrNull() ?: close.firstOrNull { namesOnePlace(label, it.name) && sameSort(tapped, it) }
+}
+
+/** Two places of one name nearer to each other's distance than this can't be told apart. */
+private const val AMBIGUOUS_M = 20.0
+
+/** The same name needs only this: a stop for a stop (the map and the index may name the sort of a castle that is a museum differently). */
+private fun stopForStop(tapped: Place, p: Place) = tapped.category == null || isTransitStop(tapped) == isTransitStop(p)
+
+/** One name in the other needs this too: both of a known sort, the same one (a park is no café named after it). */
+private fun sameSort(tapped: Place, p: Place): Boolean {
+    val category = tapped.category ?: return true
+    if (isTransitStop(tapped) || isTransitStop(p)) return isTransitStop(tapped) == isTransitStop(p)
+    val kind = p.category?.substringAfter('=', "") ?: return true
+    return kind == category.substringAfter('=', "")
 }
 
 /**
- * The saved place a tapped label is, if one surely is: of the same name or sort as for the
- * search index, but where the map shows it (a saved branch of a chain 100 m away is another
- * branch), and the only one that could be meant.
+ * The saved place a tapped label is, if one surely is: of the name and sort the label is (as
+ * for the search index), where the map shows it, and the only one that could be meant. Where:
+ * within 30 m (a saved branch of a chain 100 m away is another branch); for a large place (a
+ * park, a station, a zoo), whose saved point can lie far from its label, within 150 m.
  */
 fun savedTapped(label: String, tapped: Place, saved: List<Place>): Place? {
-    val candidates = saved.filter { distanceM(it.lngLat, tapped.lngLat) < SAVED_MATCH_M && namesOnePlace(label, it.name) }
-    if (candidates.size > 1) return candidates.firstOrNull { it.id == tapped.id }
-    return resolveTapped(label, tapped, candidates, SAVED_MATCH_M)
+    val withinM = if (isLarge(tapped)) LARGE_MATCH_M else SAVED_MATCH_M
+    val candidates = saved.filter {
+        distanceM(it.lngLat, tapped.lngLat) < withinM &&
+            ((sameName(it.name, label) && stopForStop(tapped, it)) || (namesOnePlace(label, it.name) && sameSort(tapped, it)))
+    }
+    // two of them (a station and its bus stop, both "Köln Hbf"): the one of the tapped sort
+    return candidates.singleOrNull()
+        ?: candidates.filter { sortOf(it.category) == sortOf(tapped.category) }.singleOrNull()
+        ?: candidates.firstOrNull { it.id == tapped.id }
+}
+
+/** A rough sort, the same for the map's kinds and the index's tags: a bus stop, or not. */
+private fun sortOf(category: String?): String = when {
+    category == null -> ""
+    category.contains("bus") -> "bus"
+    else -> category.substringAfter('=', "")
 }
 
 /** How close to a tapped label a saved place must be to be it. */
 const val SAVED_MATCH_M = 30.0
+
+/** … and a large one (see `isLarge`). */
+const val LARGE_MATCH_M = 150.0
+
+/** Places whose label and saved point can lie far apart: areas, and stations. */
+private val LARGE_KINDS = setOf(
+    "park", "garden", "zoo", "theme_park", "castle", "university", "college", "hospital", "stadium", "cemetery",
+    "nature_reserve", "forest", "airport", "aerodrome", "sports_centre", "campus", "station", "train_station",
+)
+
+private fun isLarge(tapped: Place): Boolean {
+    val kind = tapped.category?.substringAfter('=', "") ?: return false
+    return kind in LARGE_KINDS
+}
 
 fun withoutSaved(saved: List<SavedPlace>, id: String): List<SavedPlace> = saved.filterNot { it.place.id == id }
 

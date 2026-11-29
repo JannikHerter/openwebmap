@@ -8,6 +8,8 @@ import {
   remainingTime,
   rerouteWaypoints,
   snapAhead,
+  stopsReached,
+  tripFrom,
 } from "./progress.ts";
 
 const at = (lon: number, name = `p${lon}`): Place => ({ id: name, name, lngLat: [lon, 52] });
@@ -59,11 +61,10 @@ describe("passedStops", () => {
       at(13 + 100 * m, "B"),
       at(13 + 90 * m, "D"),
     ];
-    // 40 m before the first B: it counts as reached for "stop reached", not for a reroute
+    // 40 m before the first B: reached (told, and left out of a reroute)
     expect(passedStopsOf(legs, trip, 60)).toEqual([1]);
     expect(rerouteWaypoints(at(13 + 60 * m, "here"), legs, trip, 60).map((p) => p?.name)).toEqual([
       "here",
-      "B",
       "C",
       "B",
       "D",
@@ -94,17 +95,34 @@ describe("passedStops", () => {
 });
 
 describe("rerouteWaypoints", () => {
-  it("keeps a stop nearly reached (a wrong turn 30 m before it)", () => {
+  it("leaves out a stop told as reached (its car park 30 m before it)", () => {
     const trip = [at(13), at(13.02, "via"), at(13.1, "goal")];
     const stopAt = 1369;
     expect(passedStops(shape, trip, stopAt - 30)).toEqual([1]);
     expect(
       rerouteWaypoints(at(13.019, "here"), shape, trip, stopAt - 30).map((p) => p?.name),
+    ).toEqual(["here", "goal"]);
+    expect(
+      rerouteWaypoints(at(13.019, "here"), shape, trip, stopAt - 60).map((p) => p?.name),
     ).toEqual(["here", "via", "goal"]);
-    expect(rerouteWaypoints(at(13.021, "here"), shape, trip, stopAt).map((p) => p?.name)).toEqual([
-      "here",
-      "goal",
-    ]);
+  });
+
+  it("counts the stops reached in order, on the route or close to them", () => {
+    const line: LngLat[] = Array.from({ length: 11 }, (_, i): LngLat => [13 + i * 0.01, 52]);
+    const route = {
+      id: "r",
+      costing: "auto",
+      shape: line,
+      maneuvers: [],
+      lengthM: 6850,
+      timeS: 600,
+    } as unknown as Route;
+    const trip = [at(13, "A"), at(13.02, "B"), at(13.025, "C"), at(13.1, "D")];
+    expect(stopsReached(route, trip, 0, 1369 - 30, undefined)).toBe(1);
+    expect(stopsReached(route, trip, 0, undefined, [13.02, 52 + 30 / 110_540])).toBe(1);
+    expect(stopsReached(route, trip, 0, undefined, [13.025, 52 + 300 / 110_540])).toBe(0);
+    expect(stopsReached(route, trip, 1, 100, undefined)).toBe(1);
+    expect(tripFrom(at(13.03, "here"), trip, 1).map((p) => p?.name)).toEqual(["here", "C", "D"]);
   });
 
   it("drops the stops already passed and keeps the destination", () => {

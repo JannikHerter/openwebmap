@@ -1,5 +1,5 @@
 import type { Route } from "../directions/valhalla.ts";
-import { cumulative, type LngLat, type Snap, snapToLine } from "../lib/geo.ts";
+import { cumulative, distanceM, type LngLat, type Snap, snapToLine } from "../lib/geo.ts";
 import type { Place } from "../search/photon.ts";
 
 /** Within this of a stop counts as having reached it. */
@@ -60,12 +60,6 @@ export function snapAhead(
   if (best && best.distanceM <= maxDistanceM) return best;
   return snapToLine(shape, p);
 }
-
-/**
- * How close a stop must be for a reroute to leave it out: reached, not only nearly (a stop
- * just past a junction, with a wrong turn 30 m before it, is still to be visited).
- */
-export const STOP_LEFT_BEHIND_M = 15;
 
 /**
  * The stops (indices into the waypoints) behind `alongM`, of their positions along the route:
@@ -148,6 +142,52 @@ export function passedStopsOf(
   );
 }
 
+/**
+ * Within this straight-line distance of the next stop it counts as reached: a car park's or a
+ * driveway's entrance often lies short of where the router put the stop on the road.
+ */
+export const STOP_NEAR_M = 40;
+
+/**
+ * How many of the trip's intermediate stops are reached, in order, with this position: the
+ * ones the car got to on the route (`onRouteAlongM`: how far along it, only from positions on
+ * it; one beside it projected onto the route says nothing), and the next one when the car came
+ * close to it (`at`). Reached stays reached. Close is at most half the way from the stop
+ * before: stops a few metres apart are reached one after the other. As the Android app's.
+ */
+export function stopsReached(
+  route: Route,
+  waypoints: Array<Place | null>,
+  reached: number,
+  onRouteAlongM: number | undefined,
+  at: LngLat | undefined,
+): number {
+  const stops = waypoints.length - 2;
+  if (stops <= 0) return 0;
+  let n = reached;
+  if (onRouteAlongM !== undefined)
+    n = Math.max(n, passedStopsOf(route, waypoints, onRouteAlongM).length);
+  while (n < stops && at) {
+    const next = waypoints[n + 1]?.lngLat;
+    const before = waypoints[n]?.lngLat;
+    if (!next || !before) break;
+    const radius = Math.min(STOP_NEAR_M, distanceM(before, next) / 2);
+    if (distanceM(at, next) > radius) break;
+    n++;
+  }
+  return Math.min(n, stops);
+}
+
+/** The trip from here when `reached` of its stops are behind: those still ahead and the destination. */
+export function tripFrom(
+  here: Place,
+  waypoints: Array<Place | null>,
+  reached: number,
+): Array<Place | null> {
+  if (waypoints.length < 2) return [here, waypoints[waypoints.length - 1] ?? null];
+  return [here, ...waypoints.slice(1, -1).slice(reached), waypoints[waypoints.length - 1] ?? null];
+}
+
 /** The trip from here: the stops still ahead and the destination. */
 export function rerouteWaypoints(
   here: Place,
@@ -155,11 +195,11 @@ export function rerouteWaypoints(
   waypoints: Array<Place | null>,
   alongM: number,
 ): Array<Place | null> {
-  // only the stops reached: one nearly reached (a wrong turn just before it) is still ahead
+  // the same rule as "stop reached": a stop told as reached is not driven back to
   const passed = new Set(
     Array.isArray(shapeOrRoute)
-      ? passedStops(shapeOrRoute, waypoints, alongM, STOP_LEFT_BEHIND_M)
-      : passedStopsOf(shapeOrRoute, waypoints, alongM, STOP_LEFT_BEHIND_M),
+      ? passedStops(shapeOrRoute, waypoints, alongM)
+      : passedStopsOf(shapeOrRoute, waypoints, alongM),
   );
   const ahead = waypoints.slice(1, -1).filter((_, i) => !passed.has(i + 1));
   return [here, ...ahead, waypoints[waypoints.length - 1] ?? null];

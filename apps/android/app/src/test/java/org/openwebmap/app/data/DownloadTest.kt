@@ -75,6 +75,11 @@ class DownloadTest {
                         // … and nothing more, as in a dead zone
                         stalled.await(30, TimeUnit.SECONDS)
                     }
+                    behaviour == "short" -> {
+                        it.responseHeaders.add("Content-Range", "bytes $from-$from/${content.size}")
+                        it.sendResponseHeaders(206, (content.size - from).toLong())
+                        it.responseBody.write(content, from, content.size - from)
+                    }
                     behaviour == "later" -> {
                         it.responseHeaders.add("Content-Range", "bytes 100000-$last/${content.size}")
                         it.sendResponseHeaders(206, 200_000)
@@ -183,6 +188,15 @@ class DownloadTest {
         val long = part(have = content.size)
         assertFalse(api.download(path, long, 400_000) {})
         assertFalse(long.exists())
+    }
+
+    @Test
+    fun `a part that says it ends early is not taken for the rest of the file`() = runBlocking {
+        // the right start and total, but the server says it sends one byte of the rest
+        behaviour = "short"
+        val cut = part(have = 100_000)
+        assertFalse(api.download(path, cut, size) {})
+        assertFalse(cut.exists())
     }
 
     @Test

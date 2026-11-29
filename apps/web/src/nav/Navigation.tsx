@@ -26,13 +26,7 @@ import { useAppState, useDispatch } from "../state.tsx";
 import { eventTitle } from "../traffic/labels.ts";
 import { useRouteIncidents } from "../traffic/useRouteIncidents.ts";
 import { Icon } from "../ui/Icon.tsx";
-import {
-  passedStopsOf,
-  remainingTime,
-  rerouteWaypoints,
-  STOP_REACHED_M,
-  snapAhead,
-} from "./progress.ts";
+import { remainingTime, snapAhead, stopsReached, tripFrom } from "./progress.ts";
 import {
   ANNOUNCE_M,
   avoidsClosures,
@@ -346,7 +340,9 @@ export function Navigation() {
   /** Where the last new route was asked from, until the car is on a route again. */
   const reroutedFrom = useRef<LngLat | undefined>(undefined);
   /** How far along the current route the car has been. */
-  const furthest = useRef({ id: "", alongM: 0 });
+  // how many of the trip's stops are reached on this route (`stopsReached`): what "stop
+  // reached" is said for and what a reroute leaves out
+  const reached = useRef({ id: "", n: 0 });
   const [faster, setFaster] = useState<{ savingS: number; until: number }>();
 
   useWakeLock();
@@ -484,9 +480,24 @@ export function Navigation() {
   useEffect(() => {
     if (!progress || !fix || routeStatus !== "ready") return;
     if (route) {
-      if (furthest.current.id !== route.id) furthest.current = { id: route.id, alongM: 0 };
-      if (progress.snap.distanceM <= OFF_ROUTE_M)
-        furthest.current.alongM = Math.max(furthest.current.alongM, progress.snap.alongM);
+      if (reached.current.id !== route.id) reached.current = { id: route.id, n: 0 };
+      const before = reached.current.n;
+      reached.current.n = stopsReached(
+        route,
+        waypoints,
+        before,
+        progress.snap.distanceM <= OFF_ROUTE_M ? progress.snap.alongM : undefined,
+        (fix.accuracyM ?? 0) < OFF_ROUTE_M ? fix.lngLat : undefined,
+      );
+      // "Stop reached" for each stop reached with this position
+      if (routeStatus === "ready") {
+        for (let i = before + 1; i <= reached.current.n; i++) {
+          const key = `${route.id}:stop:${i}`;
+          if (spoken.current.has(key)) continue;
+          spoken.current.add(key);
+          speak(t("stopReached", { name: waypoints[i]?.name ?? "" }), muted, voiceRef.current);
+        }
+      }
     }
     if (progress.snap.distanceM > OFF_ROUTE_M && (fix.accuracyM ?? 0) < OFF_ROUTE_M) {
       // Asked from this spot already, and this route was the answer: it begins on the nearest
@@ -511,15 +522,9 @@ export function Navigation() {
         // stops already passed stay behind
         dispatch({
           type: "reroute",
+          // the stops reached stay behind (and only those)
           waypoints: route
-            ? rerouteWaypoints(
-                here,
-                route,
-                waypoints,
-                // as far as the car got on this route, not where it is after turning round:
-                // a stop behind that point was reached and stays behind
-                Math.max(progress.snap.alongM, furthest.current.alongM),
-              )
+            ? tripFrom(here, waypoints, reached.current.id === route.id ? reached.current.n : 0)
             : [here, ...waypoints.slice(1)],
         });
       }
@@ -528,20 +533,6 @@ export function Navigation() {
       if (progress.snap.distanceM <= OFF_ROUTE_M) reroutedFrom.current = undefined;
     }
   }, [progress, fix, routeStatus, dispatch, muted, route, waypoints]);
-
-  // "Stop reached" for each intermediate stop on the way
-  useEffect(() => {
-    if (!route || !progress || progress.snap.distanceM > OFF_ROUTE_M) return;
-    if (routeStatus !== "ready") return;
-    for (const i of passedStopsOf(route, waypoints, progress.snap.alongM)) {
-      const key = `${route.id}:stop:${i}`;
-      if (spoken.current.has(key)) continue;
-      spoken.current.add(key);
-      // stops behind the start of this route (after a reroute) were announced before
-      if (progress.snap.alongM > STOP_REACHED_M)
-        speak(t("stopReached", { name: waypoints[i]?.name ?? "" }), muted, voiceRef.current);
-    }
-  }, [route, progress, waypoints, muted, routeStatus]);
 
   // the traffic reports ahead on the route: the nearest is shown, each announced once when it
   // comes close (also the one after a jam we are in)
@@ -603,7 +594,11 @@ export function Navigation() {
         lngLat: p.snap.point,
         isMyLocation: true,
       };
-      const rest = rerouteWaypoints(start, route, trip.waypoints, p.snap.alongM);
+      const rest = tripFrom(
+        start,
+        trip.waypoints,
+        reached.current.id === route.id ? reached.current.n : 0,
+      );
       const points = rest.flatMap((w) => (w ? [w.lngLat] : []));
       if (points.length < 2) return;
       // an alternative the driver picked on purpose: only a gain beyond its own extra time

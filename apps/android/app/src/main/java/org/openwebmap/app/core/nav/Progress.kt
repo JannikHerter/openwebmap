@@ -3,6 +3,7 @@ package org.openwebmap.app.core.nav
 import org.openwebmap.app.core.geo.LngLat
 import org.openwebmap.app.core.geo.Snap
 import org.openwebmap.app.core.geo.cumulative
+import org.openwebmap.app.core.geo.distanceM
 import org.openwebmap.app.core.geo.snapToLine
 import org.openwebmap.app.core.model.Place
 import org.openwebmap.app.core.model.Route
@@ -76,12 +77,6 @@ fun snapAhead(shape: List<LngLat>, p: LngLat, lastAlongM: Double?, maxDistanceM:
 }
 
 /**
- * How close a stop must be for a reroute to leave it out: reached, not only nearly (a stop
- * just past a junction, with a wrong turn 30 m before it, is still to be visited).
- */
-const val STOP_LEFT_BEHIND_M = 15.0
-
-/**
  * The stops (1-based) behind `alongM`, of their positions along the route: each counts as
  * reached from `toleranceM` before it, but never from before the middle between it and the
  * stop before it (stops a few metres apart are reached one after the other).
@@ -141,13 +136,49 @@ fun passedStops(route: Route, waypoints: List<Place>, alongM: Double, toleranceM
     return behind(along, alongM, toleranceM)
 }
 
-/** The trip from here: the stops still ahead (all not yet reached) and the destination. */
-fun rerouteWaypoints(here: Place, route: Route, waypoints: List<Place>, alongM: Double): List<Place> =
-    rerouteWaypoints(here, waypoints, passedStops(route, waypoints, alongM, STOP_LEFT_BEHIND_M).toSet())
+/**
+ * Within this straight-line distance of the next stop it counts as reached: a car park's or a
+ * driveway's entrance often lies short of where the router put the stop on the road.
+ */
+const val STOP_NEAR_M = 40.0
 
-/** The trip from here: the stops still ahead (all not yet reached) and the destination. */
+/**
+ * How many of the trip's intermediate stops are reached, in order, with this position: the
+ * ones the car got to on the route (`onRouteAlongM`: how far along it, only from positions
+ * on it; one beside it projected onto the route says nothing), and the next one when the car
+ * came close to it (`at`). Reached stays reached. Close is at most half the way from the stop
+ * before: stops a few metres apart are reached one after the other.
+ */
+fun stopsReached(route: Route, waypoints: List<Place>, reached: Int, onRouteAlongM: Double?, at: LngLat?): Int {
+    val stops = waypoints.size - 2
+    if (stops <= 0) return 0
+    var n = reached
+    if (onRouteAlongM != null) n = max(n, passedStops(route, waypoints, onRouteAlongM).size)
+    while (n < stops && at != null) {
+        val next = waypoints[n + 1].lngLat
+        val radius = min(STOP_NEAR_M, distanceM(waypoints[n].lngLat, next) / 2)
+        if (distanceM(at, next) > radius) break
+        n++
+    }
+    return min(n, stops)
+}
+
+/** The trip from here when `reached` of its stops are behind: those still ahead and the destination. */
+fun tripFrom(here: Place, waypoints: List<Place>, reached: Int): List<Place> =
+    if (waypoints.size < 2) listOf(here) + waypoints.takeLast(1)
+    else listOf(here) + waypoints.subList(1, waypoints.size - 1).drop(reached) + waypoints.last()
+
+/**
+ * The trip from `alongM` on the route: the stops still ahead and the destination. The same
+ * rule as "stop reached" (a stop told as reached is not driven back to); navigation itself
+ * counts the stops reached as it goes (`stopsReached`, `tripFrom`).
+ */
+fun rerouteWaypoints(here: Place, route: Route, waypoints: List<Place>, alongM: Double): List<Place> =
+    rerouteWaypoints(here, waypoints, passedStops(route, waypoints, alongM).toSet())
+
+/** As above, for a line without the router's legs. */
 fun rerouteWaypoints(here: Place, shape: List<LngLat>, waypoints: List<Place>, alongM: Double): List<Place> =
-    rerouteWaypoints(here, waypoints, passedStops(shape, waypoints, alongM, STOP_LEFT_BEHIND_M).toSet())
+    rerouteWaypoints(here, waypoints, passedStops(shape, waypoints, alongM).toSet())
 
 private fun rerouteWaypoints(here: Place, waypoints: List<Place>, passed: Set<Int>): List<Place> {
     if (waypoints.size < 2) return listOf(here) + waypoints.takeLast(1)

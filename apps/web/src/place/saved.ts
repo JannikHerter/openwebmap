@@ -127,38 +127,86 @@ export function resolveTapped(
   near: Place[],
   withinM = 150,
 ): Place | undefined {
-  const close = near.filter((p) => distanceM(p.lngLat, tapped.lngLat) < withinM);
-  const sameSort = (p: Place): boolean => {
-    if (!tapped.category) return true;
-    if (isTransitStop(tapped) || isTransitStop(p))
-      return isTransitStop(tapped) === isTransitStop(p);
-    // both of a known sort: the same one (a park is no café named after it)
-    if (!p.category) return true;
-    return p.category.split("=")[1] === tapped.category.split("=")[1];
-  };
-  // the same name: only a stop for a stop (the map and the index may name the sort of a castle
-  // that is a museum differently); one name in the other: of the same sort too
-  const stopForStop = (p: Place) => !tapped.category || isTransitStop(tapped) === isTransitStop(p);
-  return (
-    close.find((p) => sameName(p.name, label) && stopForStop(p)) ??
-    close.find((p) => namesOnePlace(label, p.name) && sameSort(p))
-  );
+  // the nearest first: of two branches of one name, the one at the tap
+  const away = (p: Place) => distanceM(p.lngLat, tapped.lngLat);
+  const close = near.filter((p) => away(p) < withinM).sort((a, b) => away(a) - away(b));
+  const same = close.filter((p) => sameName(p.name, label) && stopForStop(tapped, p));
+  // two of the name about as near as each other: no telling which (the card stays the tapped one)
+  const [first, second] = same;
+  if (first && second && away(second) - away(first) < AMBIGUOUS_M) return undefined;
+  return first ?? close.find((p) => namesOnePlace(label, p.name) && sameSort(tapped, p));
+}
+
+/** Two places of one name nearer to each other's distance than this can't be told apart. */
+const AMBIGUOUS_M = 20;
+
+/** The same name needs only this: a stop for a stop (the map and the index may name the sort of a castle that is a museum differently). */
+function stopForStop(tapped: Place, p: Place): boolean {
+  return !tapped.category || isTransitStop(tapped) === isTransitStop(p);
+}
+
+/** One name in the other needs this too: both of a known sort, the same one (a park is no café named after it). */
+function sameSort(tapped: Place, p: Place): boolean {
+  if (!tapped.category) return true;
+  if (isTransitStop(tapped) || isTransitStop(p)) return isTransitStop(tapped) === isTransitStop(p);
+  if (!p.category) return true;
+  return p.category.split("=")[1] === tapped.category.split("=")[1];
 }
 
 /** How close to a tapped label a saved place must be to be it. */
 export const SAVED_MATCH_M = 30;
 
+/** … and a large one (see `isLarge`). */
+export const LARGE_MATCH_M = 150;
+
+/** Places whose label and saved point can lie far apart: areas, and stations. */
+const LARGE_KINDS = new Set([
+  "park",
+  "garden",
+  "zoo",
+  "theme_park",
+  "castle",
+  "university",
+  "college",
+  "hospital",
+  "stadium",
+  "cemetery",
+  "nature_reserve",
+  "forest",
+  "airport",
+  "aerodrome",
+  "sports_centre",
+  "campus",
+  "station",
+  "train_station",
+]);
+
+const isLarge = (tapped: Place) => LARGE_KINDS.has(tapped.category?.split("=")[1] ?? "");
+
+/** A rough sort, the same for the map's kinds and the index's tags: a bus stop, or not. */
+const sortOf = (category: string | undefined) =>
+  !category ? "" : category.includes("bus") ? "bus" : (category.split("=")[1] ?? "");
+
 /**
- * The saved place a tapped label is, if one surely is: of the same name or sort as for the
- * search index, but where the map shows it (a saved branch of a chain 100 m away is another
- * branch), and the only one that could be meant. The Android app's `savedTapped` does the same.
+ * The saved place a tapped label is, if one surely is: of the name and sort the label is (as
+ * for the search index), where the map shows it, and the only one that could be meant. Where:
+ * within 30 m (a saved branch of a chain 100 m away is another branch); for a large place (a
+ * park, a station, a zoo), whose saved point can lie far from its label, within 150 m. The
+ * Android app's `savedTapped` does the same.
  */
 export function savedTapped(label: string, tapped: Place, saved: Place[]): Place | undefined {
+  const withinM = isLarge(tapped) ? LARGE_MATCH_M : SAVED_MATCH_M;
   const candidates = saved.filter(
-    (p) => distanceM(p.lngLat, tapped.lngLat) < SAVED_MATCH_M && namesOnePlace(label, p.name),
+    (p) =>
+      distanceM(p.lngLat, tapped.lngLat) < withinM &&
+      ((sameName(p.name, label) && stopForStop(tapped, p)) ||
+        (namesOnePlace(label, p.name) && sameSort(tapped, p))),
   );
-  if (candidates.length > 1) return candidates.find((p) => p.id === tapped.id);
-  return resolveTapped(label, tapped, candidates, SAVED_MATCH_M);
+  if (candidates.length === 1) return candidates[0];
+  // two of them (a station and its bus stop, both "Köln Hbf"): the one of the tapped sort
+  const ofSort = candidates.filter((p) => sortOf(p.category) === sortOf(tapped.category));
+  if (ofSort.length === 1) return ofSort[0];
+  return candidates.find((p) => p.id === tapped.id);
 }
 
 /**

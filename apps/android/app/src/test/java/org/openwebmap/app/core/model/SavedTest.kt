@@ -55,6 +55,19 @@ class SavedTest {
         val here1 = Place(id = "n11", name = "Kiosk", lngLat = LngLat(6.9405, 50.9366))
         val here2 = Place(id = "n12", name = "Kiosk", lngLat = LngLat(6.94052, 50.9366))
         assertNull(savedTapped("Kiosk", tapped("Kiosk"), listOf(here1, here2)))
+        // the index lists a branch 100 m away before the one at the tap: the nearer one
+        val atTap = Place(id = "n13", name = "Café Reichard", lngLat = LngLat(6.94052, 50.9366), category = "amenity=cafe")
+        assertEquals(atTap, resolveTapped("Café Reichard", tapped("Café Reichard", "cafe"), listOf(branchA, atTap)))
+        // two of the name about as near: no telling which
+        val other = Place(id = "n14", name = "Café Reichard", lngLat = LngLat(6.94048, 50.9366), category = "amenity=cafe")
+        assertNull(resolveTapped("Café Reichard", tapped("Café Reichard", "cafe"), listOf(atTap, other)))
+        // a large place: its saved point 80 m from its label is still it
+        val savedPark = Place(id = "w20", name = "Volksgarten", lngLat = LngLat(6.9405 + 80 / 70_000.0, 50.9366), category = "leisure=park")
+        assertEquals(savedPark, savedTapped("Volksgarten", tapped("Volksgarten", "park"), listOf(savedPark)))
+        // a station and its bus stop of one name, both saved: the one of the tapped sort
+        val hbf = Place(id = "n21", name = "Köln Hbf", lngLat = LngLat(6.9406, 50.9366), category = "railway=station")
+        val hbfBus = Place(id = "n22", name = "Köln Hbf", lngLat = LngLat(6.9404, 50.9366), category = "highway=bus_stop")
+        assertEquals(hbfBus, savedTapped("Köln Hbf", tapped("Köln Hbf", "bus_stop"), listOf(hbf, hbfBus)))
         // a place saved already is found among the saved ones, with no search at all
         val saved = Place(id = "n6", name = "Café Reichard", lngLat = LngLat(6.9405, 50.9367), category = "amenity=cafe")
         assertEquals(saved, savedTapped("Café Reichard", tapped("Café Reichard", "cafe"), listOf(saved)))

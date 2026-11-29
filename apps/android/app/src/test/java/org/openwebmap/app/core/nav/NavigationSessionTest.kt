@@ -1581,4 +1581,55 @@ class NavigationSessionTest {
         assertEquals(2, asked.size)
         assertSamePlace(goal.lngLat, asked[1])
     }
+
+    /** A point `sideM` to the left of the route at `m` along it (a road beside it, a car park). */
+    private fun beside(shape: List<LngLat>, along: DoubleArray, m: Double, sideM: Double): LngLat {
+        val a = pointAlong(shape, along, m).point
+        val b = pointAlong(shape, along, m + 5).point
+        val left = Math.toRadians(bearingDeg(a, b) - 90)
+        return LngLat(a.lon + sideM * kotlin.math.sin(left) / (111_320 * kotlin.math.cos(Math.toRadians(a.lat))), a.lat + sideM * kotlin.math.cos(left) / 110_540)
+    }
+
+    @Test
+    fun `turned into the stop's car park short of its road point, the stop is reached and not driven back to`() = navTest {
+        val withStop = routeFixture("route/koeln-car-stop.json")
+        val station = Place(id = "N3", name = "Hauptbahnhof", lngLat = LngLat(6.9573, 50.9430))
+        http.on("/api/route/route") { ok(fixture("route/koeln-car-reroute.json")) }
+        session.start(withStop, listOf(start, station, goal), RouteOptions())
+        val shape = withStop.shape
+        val along = cumulative(shape)
+        val stopM = snapToLine(shape, station.lngLat)!!.alongM
+        fun at(m: Double) = pointAlong(shape, along, m).point
+        // on the road up to 30 m short of the stop's road point (told as reached from 40 m)
+        for (m in listOf(stopM - 300, stopM - 200, stopM - 100, stopM - 30)) session.onFix(fix(at(m)))
+        // then into its car park, away from the road (on the side where no other part of the route is)
+        repeat(5) { session.onFix(fix(beside(shape, along, stopM - 30, -(60.0 + it * 5)))) }
+        settle()
+        assertEquals(1, voice.texts.count { it == "Stop reached: Hauptbahnhof" })
+        // the new route goes on to the destination, not back to the stop's road point
+        val asked = locations(http.to("/api/route/route").single())
+        assertEquals(2, asked.size)
+        assertSamePlace(goal.lngLat, asked[1])
+    }
+
+    @Test
+    fun `on a road beside the route past the stop, the stop is still ahead`() = navTest {
+        val withStop = routeFixture("route/koeln-car-stop.json")
+        val station = Place(id = "N3", name = "Hauptbahnhof", lngLat = LngLat(6.9573, 50.9430))
+        http.on("/api/route/route") { ok(fixture("route/koeln-car-reroute.json")) }
+        session.start(withStop, listOf(start, station, goal), RouteOptions())
+        val shape = withStop.shape
+        val along = cumulative(shape)
+        val stopM = snapToLine(shape, station.lngLat)!!.alongM
+        fun at(m: Double) = pointAlong(shape, along, m).point
+        for (m in listOf(stopM - 300, stopM - 200, stopM - 120)) session.onFix(fix(at(m)))
+        // off the route 60 m before the stop, onto a road 70 m beside it: its positions lie
+        // level with points past the stop, but the car never came to the stop
+        repeat(5) { session.onFix(fix(beside(shape, along, stopM + 35 + it * 5, 70.0))) }
+        settle()
+        assertEquals(0, voice.texts.count { it == "Stop reached: Hauptbahnhof" })
+        val asked = locations(http.to("/api/route/route").single())
+        assertEquals(3, asked.size)
+        assertSamePlace(station.lngLat, asked[1])
+    }
 }

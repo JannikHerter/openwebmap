@@ -27,14 +27,15 @@ import kotlin.coroutines.resumeWithException
 /** Answers larger than this aren't read (the largest we expect, flow shapes, is ~1 MB). */
 private const val MAX_BODY_BYTES = 16L * 1024 * 1024
 
-/**
- * The part of a file a server says it sends, from `Content-Range: bytes 5-9/10`: where it
- * begins and how large the whole file is (null: a star there, the server doesn't say).
- */
-internal fun contentRange(header: String?): Pair<Long, Long?>? {
-    val m = Regex("^bytes (\\d+)-\\d+/(\\d+|\\*)$").find(header.orEmpty().trim()) ?: return null
+/** The part of a file a server says it sends (`Content-Range: bytes 5-9/10`). */
+internal data class ContentRange(val start: Long, val end: Long, /** null: a star there, the server doesn't say. */ val total: Long?)
+
+internal fun contentRange(header: String?): ContentRange? {
+    val m = Regex("^bytes (\\d+)-(\\d+)/(\\d+|\\*)$").find(header.orEmpty().trim()) ?: return null
     val start = m.groupValues[1].toLongOrNull() ?: return null
-    return start to m.groupValues[2].toLongOrNull()
+    val end = m.groupValues[2].toLongOrNull() ?: return null
+    if (end < start) return null
+    return ContentRange(start, end, m.groupValues[3].toLongOrNull())
 }
 
 /** How long a public transport plan may take (the server's own budget, and some). */
@@ -183,8 +184,9 @@ class OkHttpApi(private val baseUrl: () -> String) : Http, FileDownloads {
             if (response.code == 206) {
                 // a part: the one that was asked for (from the beginning, if none was), of a
                 // file of the size the list says
-                val (start, total) = contentRange(response.header("Content-Range")) ?: return refuse(to)
-                if (start != have || (total != null && total != bytes)) return refuse(to)
+                // … to the file's end: all that is left of it, and nothing else
+                val range = contentRange(response.header("Content-Range")) ?: return refuse(to)
+                if (range.start != have || range.end != bytes - 1 || (range.total != null && range.total != bytes)) return refuse(to)
             }
             val announced = body.contentLength()
             if (announced >= 0 && announced != bytes - (if (append) have else 0L)) return refuse(to)

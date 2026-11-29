@@ -282,17 +282,15 @@ class NavigationSession(
     /** Fixes in a row on the route but driving against it. */
     private var wrongWayCount = 0
 
-    /** Where along the route the car left it. */
-    private var leftAlong = 0.0
-
     /** Where the last new route was asked from, until the car is on a route again. */
     private var reroutedFrom: LngLat? = null
 
     /**
-     * How far along the current route the car has been. A stop behind that point was reached:
-     * turning round after it and driving back does not put it ahead again.
+     * How many of the trip's intermediate stops are reached on the current route (`stopsReached`).
+     * The same count is what "stop reached" is said for and what a reroute leaves out: reached
+     * stays reached, also after turning round, and a stop told as reached is not driven back to.
      */
-    private var furthestAlong = 0.0
+    private var reachedStops = 0
 
     /** A turn prompt is queued behind what is being said (see NOTICE_SPEECH_MS). */
     private var queueTurns = false
@@ -384,7 +382,7 @@ class NavigationSession(
     private fun beginRoute(route: Route) {
         spoken.clear()
         offRouteCount = 0
-        furthestAlong = 0.0
+        reachedStops = 0
         wrongWayCount = 0
         rejoinCount = 0
         plannedWaypoints = null
@@ -496,15 +494,17 @@ class NavigationSession(
         }
         _state.value = s
 
+        val reachedBefore = reachedStops
+        reachedStops = stopsReached(
+            route, plannedWaypoints ?: s.waypoints, reachedStops,
+            progress.snap.alongM.takeIf { progress.onRoute }, fix.lngLat.takeIf { accuracy < OFF_ROUTE_M },
+        )
+
         if (guided) {
             announceManeuver(route, progress, fix)
-            announceStops(route, s.waypoints, progress)
+            announceStops(route, s.waypoints, reachedBefore, reachedStops)
             announceTraffic(shown, progress)
         }
-
-        if (progress.onRoute) furthestAlong = max(furthestAlong, progress.snap.alongM)
-        // for what is still ahead: as far as the car got, not where it is after turning round
-        val reachedAlong = max(furthestAlong, progress.snap.alongM)
 
         if (s.status == RouteStatus.READY) {
             // On the route's road, but driving back along it (turned round on a two-way road):
@@ -517,11 +517,10 @@ class NavigationSession(
                 rejoinCount = 0
                 reroutedFrom = fix.lngLat
                 plannedWaypoints = s.waypoints
-                leftAlong = progress.snap.alongM
                 say(strings.rerouting)
                 // from here in the direction the car drives: the router turns it round, or
                 // finds another way
-                reroute(rerouteWaypoints(here(fix.lngLat), route, s.waypoints, reachedAlong), heading(fix))
+                reroute(tripFrom(here(fix.lngLat), s.waypoints, reachedStops), heading(fix))
                 return
             }
             // off the route for a few fixes in a row → a new route from here
@@ -537,10 +536,9 @@ class NavigationSession(
                     rejoinCount = 0
                     reroutedFrom = fix.lngLat
                     plannedWaypoints = s.waypoints
-                    leftAlong = progress.snap.alongM
                     say(strings.rerouting)
-                    // stops already passed stay behind
-                    reroute(rerouteWaypoints(here(fix.lngLat), route, s.waypoints, reachedAlong), heading(fix))
+                    // the stops reached stay behind (and only those)
+                    reroute(tripFrom(here(fix.lngLat), s.waypoints, reachedStops), heading(fix))
                 }
             } else {
                 offRouteCount = 0
@@ -588,8 +586,10 @@ class NavigationSession(
             val side = sideOf(route, progress, fix)
             if (max(rejoinSideMax, side) - min(rejoinSideMin, side) > REJOIN_DRIFT_M) return false
         }
+        // no stop left out on the way back: none behind the point of rejoining that was not
+        // reached (before leaving, or on the detour)
         val planned = plannedWaypoints ?: waypoints
-        return passedStops(route, planned, progress.snap.alongM) == passedStops(route, planned, leftAlong)
+        return passedStops(route, planned, progress.snap.alongM, 0.0).size <= reachedStops
     }
 
     /**
@@ -665,12 +665,11 @@ class NavigationSession(
     /** How far ahead a turn is first told. */
     private fun earlyPromptM(speedMps: Double) = max(400.0, speedMps * 25)
 
-    /** "Stop reached" for each intermediate stop on the way. */
-    private fun announceStops(route: Route, waypoints: List<Place>, progress: Progress) {
-        for (i in passedStops(route, waypoints, progress.snap.alongM)) {
+    /** "Stop reached" for each intermediate stop reached with this position. */
+    private fun announceStops(route: Route, waypoints: List<Place>, before: Int, now: Int) {
+        for (i in before + 1..now) {
             if (!spoken.add("${route.id}:stop:$i")) continue
-            // stops behind the start of this route (after a reroute) were announced before
-            if (progress.snap.alongM > STOP_REACHED_M) say(strings.stopReached(waypoints[i].name))
+            waypoints.getOrNull(i)?.let { say(strings.stopReached(it.name)) }
         }
     }
 
@@ -774,7 +773,7 @@ class NavigationSession(
             // to the end
             val closures = closuresAhead(allAhead)
             if (closures.isEmpty() && p.remainingM < FASTER_MIN_REMAINING_M) continue
-            val rest = rerouteWaypoints(here(p.snap.point), route, s.waypoints, p.snap.alongM)
+            val rest = tripFrom(here(p.snap.point), s.waypoints, reachedStops)
             if (rest.size < 2) continue
             val remainingShape = listOf(p.snap.point) + route.shape.drop(p.snap.index + 1)
             if (remainingShape.size < 2) continue

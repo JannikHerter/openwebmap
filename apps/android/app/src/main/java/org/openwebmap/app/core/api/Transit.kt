@@ -2,6 +2,7 @@ package org.openwebmap.app.core.api
 
 import kotlinx.serialization.Serializable
 import org.openwebmap.app.core.geo.LngLat
+import org.openwebmap.app.core.geo.distanceM
 import org.openwebmap.app.core.geo.decodePolyline
 import java.time.Instant
 import java.time.OffsetDateTime
@@ -403,13 +404,22 @@ internal fun parseLeg(leg: MotisLeg): TransitLeg {
     return out
 }
 
+/**
+ * A walk's two ends are one stop or station: the same id, the same name (two platforms of
+ * one station: "Köln Messe/Deutz Bf" to "Köln Messe/Deutz Bf"), or a few metres apart.
+ */
+private fun sameStop(a: TransitStop, b: TransitStop): Boolean =
+    (a.stopId != null && a.stopId == b.stopId) || (a.name.isNotBlank() && a.name == b.name) || distanceM(a.lngLat, b.lngLat) < 10
+
 internal fun parseItinerary(it: MotisItinerary): TransitItinerary {
     // MOTIS adds 0-minute walks between two legs at the same stop; they only add noise. Not
     // one that has steps or couldn't be checked (a step-free plan): short as it is, it is the
     // stairs out of the station
     val all = it.legs.map(::parseLeg)
+    // (a placeholder walks from a stop to that same stop; a real 45 s walk across the road
+    // to another stop, or from the last stop to the door, stays)
     val legs = all.filterIndexed { i, l ->
-        !(l.kind == LegKind.WALK && l.durationS < 60 && all.size > 1 && i > 0) || l.steps || l.stepsUnchecked
+        !(l.kind == LegKind.WALK && l.durationS < 60 && all.size > 1 && i > 0 && sameStop(l.from, l.to)) || l.steps || l.stepsUnchecked
     }
     return TransitItinerary(
         // departure + the trips used identify an itinerary well enough for list keys

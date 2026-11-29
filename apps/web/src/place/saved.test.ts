@@ -138,6 +138,38 @@ describe("a label tapped on the map", () => {
     expect(savedTapped("Café Reichard", tapped("Café Reichard", "cafe"), [branch])).toBeUndefined();
     const near: Place = { id: "n11", name: "Café Reichard", lngLat: [6.9405, 50.93662] };
     expect(savedTapped("Café Reichard", tapped("Café Reichard", "cafe"), [near])).toBe(near);
+    // the index lists a branch 100 m away before the one at the tap: the nearer one
+    const atTap: Place = {
+      id: "n13",
+      name: "Café Reichard",
+      lngLat: [6.94052, 50.9366],
+      category: "amenity=cafe",
+    };
+    expect(resolveTapped("Café Reichard", tapped("Café Reichard", "cafe"), [branch, atTap])).toBe(
+      atTap,
+    );
+    // a large place: its saved point 80 m from its label is still it
+    const savedPark: Place = {
+      id: "w20",
+      name: "Volksgarten",
+      lngLat: [6.9405 + 80 / 70_000, 50.9366],
+      category: "leisure=park",
+    };
+    expect(savedTapped("Volksgarten", tapped("Volksgarten", "park"), [savedPark])).toBe(savedPark);
+    // a station and its bus stop of one name, both saved: the one of the tapped sort
+    const hbf: Place = {
+      id: "n21",
+      name: "Köln Hbf",
+      lngLat: [6.9406, 50.9366],
+      category: "railway=station",
+    };
+    const hbfBus: Place = {
+      id: "n22",
+      name: "Köln Hbf",
+      lngLat: [6.9404, 50.9366],
+      category: "highway=bus_stop",
+    };
+    expect(savedTapped("Köln Hbf", tapped("Köln Hbf", "bus_stop"), [hbf, hbfBus])).toBe(hbfBus);
     // a park is no café named after it
     const volksgartenCafe: Place = {
       id: "n5",

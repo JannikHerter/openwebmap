@@ -89,6 +89,36 @@ describe("parsePlan", () => {
     expect(parsePlan(withZeroWalk).itineraries[0]?.legs).toHaveLength(legs.length - 1);
   });
 
+  it("keeps a real short walk between two stops", () => {
+    const res = koeln as unknown as MotisPlanResponse;
+    const first = res.itineraries[0] as MotisPlanResponse["itineraries"][number];
+    const legs = first.legs;
+    const at = (i: number) => legs[i] as (typeof legs)[number];
+    // a 45 s walk across the road from the station to the bus station (two stops)
+    type Leg = (typeof legs)[number];
+    const busStation: Leg["to"] = {
+      ...at(3).from,
+      name: "Köln Messe/Deutz Busbahnhof",
+      stopId: "de_de:bus",
+      lat: at(3).from.lat + 0.0005,
+    };
+    const across: Leg = {
+      ...at(2),
+      mode: "WALK" as Leg["mode"],
+      duration: 45,
+      from: at(1).to,
+      to: busStation,
+    };
+    const withLegs = (middle: Leg) =>
+      parsePlan({
+        ...res,
+        itineraries: [{ ...first, legs: [at(0), at(1), middle, ...legs.slice(3)] }],
+      }).itineraries[0]?.legs ?? [];
+    expect(withLegs(across)).toHaveLength(legs.length);
+    // a walk between two platforms of one station: left out
+    expect(withLegs({ ...across, to: at(3).from as Leg["to"] })).toHaveLength(legs.length - 1);
+  });
+
   it("keeps a short walk that has steps, or that nobody could check", () => {
     const res = koeln as unknown as MotisPlanResponse;
     const first = res.itineraries[0] as MotisPlanResponse["itineraries"][number];
@@ -111,7 +141,8 @@ describe("parsePlan", () => {
           },
         ],
       }).itineraries[0]?.legs ?? [];
-    expect(legsWith({})).toHaveLength(first.legs.length - 1);
+    // (unflagged it is kept too now: a real walk from the last stop to the door)
+    expect(legsWith({})).toHaveLength(first.legs.length);
     expect(legsWith({ steps: true })).toHaveLength(first.legs.length);
     expect(legsWith({ steps: true }).at(-1)?.steps).toBe(true);
     expect(legsWith({ stepsUnchecked: true })).toHaveLength(first.legs.length);
