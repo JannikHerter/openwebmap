@@ -130,11 +130,17 @@ export function resolveTapped(
   // the nearest first: of two branches of one name, the one at the tap
   const away = (p: Place) => distanceM(p.lngLat, tapped.lngLat);
   const close = near.filter((p) => away(p) < withinM).sort((a, b) => away(a) - away(b));
-  const same = close.filter((p) => sameName(p.name, label) && stopForStop(tapped, p));
+  // (a bus stop is no rail station of its name, also in the index's answer)
+  const same = close.filter(
+    (p) => sameName(p.name, label) && stopForStop(tapped, p) && busForBus(tapped, p),
+  );
   // two of the name about as near as each other: no telling which (the card stays the tapped one)
   const [first, second] = same;
   if (first && second && away(second) - away(first) < AMBIGUOUS_M) return undefined;
-  return first ?? close.find((p) => namesOnePlace(label, p.name) && sameSort(tapped, p));
+  return (
+    first ??
+    close.find((p) => namesOnePlace(label, p.name) && sameSort(tapped, p) && busForBus(tapped, p))
+  );
 }
 
 /** Two places of one name nearer to each other's distance than this can't be told apart. */
@@ -191,7 +197,10 @@ function busForBus(tapped: Place, p: Place): boolean {
   // only what is surely one or the other: a stop tagged as a platform or a stop position (as
   // many bus stops are, beside highway=bus_stop) says nothing
   const bus = (c: string | undefined) => !!c?.includes("bus");
-  const rail = (c: string | undefined) => RAIL_STATIONS.has(c?.split("=")[1] ?? "");
+  // (railway=…, building=train_station or the map's kinds; public_transport=station is any
+  // station, a bus station too)
+  const rail = (c: string | undefined) =>
+    !!c && !c.startsWith("public_transport=") && RAIL_STATIONS.has(c.split("=")[1] ?? "");
   return !(
     (bus(tapped.category) && rail(p.category)) ||
     (rail(tapped.category) && bus(p.category))

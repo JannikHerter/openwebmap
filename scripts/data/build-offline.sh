@@ -14,7 +14,8 @@
 #   scripts/data/build-offline.sh nederland    # only these
 #   REGION="koeln	Köln	6.8,50.85,7.1,51.05" scripts/data/build-offline.sh koeln   # an extra one
 #                                              # (it stays in the list on later runs; to
-#                                              # drop it, delete its two files)
+#                                              # drop it, delete its .pmtiles and .routing.tar:
+#                                              # the next run removes its .json)
 #
 # Run it after the map and the routing graph were (re)built: routing tiles belong to one
 # build of the graph, and the app replaces a region whose build changed. The gateway
@@ -43,6 +44,9 @@ fi
 [[ -s $BASEMAP ]] || { echo "no $BASEMAP: build the map first (scripts/data/download.sh)" >&2; exit 1; }
 [[ -d $TILES/2 || -s $TILES_TAR ]] || { echo "no $TILES and no $TILES_TAR: build the routing graph first (scripts/data/build-routing.sh)" >&2; exit 1; }
 mkdir -p "$OUT"
+# one build at a time into this folder: another's cleanup must not take this one's new files
+exec 9>"$OUT/.build.lock"
+flock -n 9 || { echo "another build-offline.sh is running into $OUT: waiting for it" >&2; flock 9; }
 
 regions=$(grep -v '^#' scripts/data/offline-regions.tsv | grep -v '^$')
 [[ -n ${REGION:-} ]] && regions+=$'\n'"$REGION"

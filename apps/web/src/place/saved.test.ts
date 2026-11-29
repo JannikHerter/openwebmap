@@ -173,6 +173,13 @@ describe("a label tapped on the map", () => {
     // only one of the two saved: the other tapped is not it
     expect(savedTapped("Köln Hbf", tapped("Köln Hbf", "bus_stop"), [hbf])).toBeUndefined();
     expect(savedTapped("Köln Hbf", tapped("Köln Hbf", "station"), [hbf])).toBe(hbf);
+    // the index's answer: a tapped bus stop is not the rail station of its name
+    expect(resolveTapped("Köln Hbf", tapped("Köln Hbf", "bus_stop"), [hbf])).toBeUndefined();
+    // public_transport=station is any station (a bus station too): not surely rail
+    const busStation: Place = { ...hbfBus, id: "n24", category: "public_transport=station" };
+    expect(savedTapped("Köln Hbf", tapped("Köln Hbf", "bus_station"), [busStation])).toBe(
+      busStation,
+    );
     // a bus stop saved with its platform tag (as many are): still the bus stop tapped
     const platform: Place = { ...hbfBus, id: "n23", category: "public_transport=platform" };
     expect(savedTapped("Köln Hbf", tapped("Köln Hbf", "bus_stop"), [platform])).toBe(platform);

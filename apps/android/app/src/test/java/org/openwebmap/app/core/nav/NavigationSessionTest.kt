@@ -1606,6 +1606,8 @@ class NavigationSessionTest {
         repeat(5) { session.onFix(fix(beside(shape, along, stopM - 30, -(60.0 + it * 5)))) }
         settle()
         assertEquals(1, voice.texts.count { it == "Stop reached: Hauptbahnhof" })
+        // queued behind whatever this position also said (a turn prompt), not cutting it off
+        assertFalse(voice.said.first { it.text == "Stop reached: Hauptbahnhof" }.interrupt)
         // the new route goes on to the destination, not back to the stop's road point
         val asked = locations(http.to("/api/route/route").single())
         assertEquals(2, asked.size)

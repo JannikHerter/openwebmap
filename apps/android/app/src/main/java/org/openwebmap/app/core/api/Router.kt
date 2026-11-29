@@ -131,8 +131,9 @@ private fun toSign(sign: VSign?): ManeuverSign? {
  */
 internal fun readsAsRoute(body: String): Boolean = runCatching {
     val trip = lenientJson.decodeFromString<VResponse>(body).trip ?: return false
-    toRoute(trip, "check", TravelMode.CAR) { "" }
-    true
+    val route = toRoute(trip, "check", TravelMode.CAR) { "" }
+    // with its length and its turns: a line alone is nothing to navigate
+    route.lengthM > 0 && route.maneuvers.isNotEmpty()
 }.getOrDefault(false)
 
 internal fun toRoute(trip: VTrip, id: String, mode: TravelMode, arriveAtStop: (Int) -> String): Route {

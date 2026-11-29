@@ -508,14 +508,18 @@ class NavigationSession(
             progress.snap.alongM.takeIf { progress.onRoute && s.status == RouteStatus.READY },
             fix.lngLat.takeIf { accuracy < OFF_ROUTE_M },
             fromHere = routeFromHere,
+            // on a stretch of the route (also while a new one is asked): close to a stop counts
+            // only shortly before it along the route, not from an earlier stretch passing by
+            onRouteM = progress.snap.alongM.takeIf { progress.onRoute },
         )
-        // said also from a car park beside the route (not only while guided along it)
-        announceStops(route, trip, reachedBefore, reachedStops)
 
         if (guided) {
             announceManeuver(route, progress, fix)
             announceTraffic(shown, progress)
         }
+        // said also from a car park beside the route; queued behind a turn prompt of this
+        // same position, not cut off by it
+        announceStops(route, trip, reachedBefore, reachedStops)
 
         if (s.status == RouteStatus.READY) {
             // On the route's road, but driving back along it (turned round on a two-way road):
@@ -680,7 +684,7 @@ class NavigationSession(
     private fun announceStops(route: Route, waypoints: List<Place>, before: Int, now: Int) {
         for (i in before + 1..now) {
             if (!spoken.add("${route.id}:stop:$i")) continue
-            waypoints.getOrNull(i)?.let { say(strings.stopReached(it.name)) }
+            waypoints.getOrNull(i)?.let { say(strings.stopReached(it.name), interrupt = false) }
         }
     }
 

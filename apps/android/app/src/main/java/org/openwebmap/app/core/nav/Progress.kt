@@ -178,6 +178,11 @@ fun stopsReached(
     at: LngLat?,
     /** The trip starts where the car was when a new route was asked: no stop lies before it. */
     fromHere: Boolean = false,
+    /**
+     * How far along the route the car is, when it is on it, whether or not that counts as
+     * progress: being close to a stop counts only from shortly before it.
+     */
+    onRouteM: Double? = onRouteAlongM,
 ): Int {
     val stops = waypoints.size - 2
     if (stops <= 0) return 0
@@ -186,7 +191,7 @@ fun stopsReached(
     if (onRouteAlongM != null) n = max(n, leadingRun(behind(along, onRouteAlongM, STOP_REACHED_M)))
     while (n < stops && at != null) {
         val ahead = along.getOrNull(n)
-        if (onRouteAlongM != null && ahead != null && ahead - onRouteAlongM > STOP_APPROACH_M) break
+        if (onRouteM != null && ahead != null && ahead - onRouteM > STOP_APPROACH_M) break
         val next = waypoints[n + 1].lngLat
         // (from the trip's start too: a shop 35 m from it is not reached before the car moves;
         // after a reroute that start is only where the car was, and the full radius holds)

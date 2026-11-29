@@ -67,10 +67,11 @@ fun namesOnePlace(label: String, name: String): Boolean {
 fun resolveTapped(label: String, tapped: Place, near: List<Place>, withinM: Double = 150.0): Place? {
     // the nearest first: of two branches of one name, the one at the tap
     val close = near.filter { distanceM(it.lngLat, tapped.lngLat) < withinM }.sortedBy { distanceM(it.lngLat, tapped.lngLat) }
-    val same = close.filter { sameName(it.name, label) && stopForStop(tapped, it) }
+    // (a bus stop is no rail station of its name, also in the index's answer)
+    val same = close.filter { sameName(it.name, label) && stopForStop(tapped, it) && busForBus(tapped, it) }
     // two of the name about as near as each other: no telling which (the card stays the tapped one)
     if (same.size > 1 && distanceM(same[1].lngLat, tapped.lngLat) - distanceM(same[0].lngLat, tapped.lngLat) < AMBIGUOUS_M) return null
-    return same.firstOrNull() ?: close.firstOrNull { namesOnePlace(label, it.name) && sameSort(tapped, it) }
+    return same.firstOrNull() ?: close.firstOrNull { namesOnePlace(label, it.name) && sameSort(tapped, it) && busForBus(tapped, it) }
 }
 
 /** Two places of one name nearer to each other's distance than this can't be told apart. */
@@ -113,7 +114,9 @@ private fun busForBus(tapped: Place, p: Place): Boolean {
     // only what is surely one or the other: a stop tagged as a platform or a stop position
     // (as many bus stops are, beside highway=bus_stop) says nothing
     fun bus(c: String?) = c?.contains("bus") == true
-    fun rail(c: String?) = c?.substringAfter('=', "") in RAIL_STATIONS
+    // (railway=…, building=train_station or the map's kinds; public_transport=station is any
+    // station, a bus station too)
+    fun rail(c: String?) = c != null && !c.startsWith("public_transport=") && c.substringAfter('=', "") in RAIL_STATIONS
     return !((bus(tapped.category) && rail(p.category)) || (rail(tapped.category) && bus(p.category)))
 }
 

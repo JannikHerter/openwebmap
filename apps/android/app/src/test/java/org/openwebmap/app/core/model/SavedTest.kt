@@ -72,6 +72,12 @@ class SavedTest {
         assertNull(savedTapped("Köln Hbf", tapped("Köln Hbf", "bus_stop"), listOf(hbf)))
         assertNull(savedTapped("Köln Hbf", tapped("Köln Hbf", "station"), listOf(hbfBus.copy(lngLat = LngLat(6.9405 + 100 / 70_000.0, 50.9366)))))
         assertEquals(hbf, savedTapped("Köln Hbf", tapped("Köln Hbf", "station"), listOf(hbf)))
+        // the index's answer: a tapped bus stop is not the rail station of its name
+        assertNull(resolveTapped("Köln Hbf", tapped("Köln Hbf", "bus_stop"), listOf(hbf)))
+        assertEquals(hbfBus, resolveTapped("Köln Hbf", tapped("Köln Hbf", "bus_stop"), listOf(hbf, hbfBus)))
+        // public_transport=station is any station (a bus station too): not surely rail
+        val busStation = hbfBus.copy(id = "n24", category = "public_transport=station")
+        assertEquals(busStation, savedTapped("Köln Hbf", tapped("Köln Hbf", "bus_station"), listOf(busStation)))
         // a bus stop saved with its platform tag (as many are): still the bus stop tapped
         val platform = hbfBus.copy(id = "n23", category = "public_transport=platform")
         assertEquals(platform, savedTapped("Köln Hbf", tapped("Köln Hbf", "bus_stop"), listOf(platform)))

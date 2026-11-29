@@ -673,6 +673,7 @@ export function Navigation() {
             });
           if (saving === undefined) return;
           // the way just looked up, as it is: asking again could bring another one
+          rerouted.current = true;
           dispatch({ type: "takeRoute", waypoints: rest, route: candidate });
           setFaster({ savingS: saving, until: Date.now() + FASTER_NOTICE_MS });
           queueTurnsUntil.current = Date.now() + NOTICE_SPEECH_MS;

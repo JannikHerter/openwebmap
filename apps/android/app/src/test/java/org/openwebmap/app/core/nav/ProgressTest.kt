@@ -98,6 +98,9 @@ class ProgressTest {
         // on the route 500 m before B, on a stretch 30 m beside it (the other carriageway,
         // before the turning loop back): not B
         assertEquals(0, stopsReached(route, trip, 0, 1369.0 - 500, LngLat(13.02, 52.0 + 30 / 110_540.0)))
+        // … also while a new route is asked (no progress counted then): on a stretch of the
+        // route 500 m before B, close to it, is not B
+        assertEquals(0, stopsReached(route, trip, 0, null, LngLat(13.02, 52.0 + 30 / 110_540.0), onRouteM = 1369.0 - 500))
         // … from 100 m before it along the route: B
         assertEquals(1, stopsReached(route, trip, 0, 1369.0 - 100, LngLat(13.02, 52.0 + 30 / 110_540.0)))
         // after a reroute the trip starts where the car was: the first stop's radius is the full 40 m
