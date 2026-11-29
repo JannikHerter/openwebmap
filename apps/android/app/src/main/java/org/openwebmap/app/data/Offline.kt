@@ -86,6 +86,20 @@ class OfflineStore(
      */
     val begun: StateFlow<Map<String, Long>> = _begun.asStateFlow()
 
+    private val _begunElsewhere = MutableStateFlow<Map<String, Long>>(emptyMap())
+
+    /**
+     * The same of downloads begun from another server than the one set now: not to be
+     * continued from this one, but taking room, so they can be thrown away (`discard(id,
+     * elsewhere = true)`).
+     */
+    val begunElsewhere: StateFlow<Map<String, Long>> = _begunElsewhere.asStateFlow()
+
+    /** Looks again at what was begun (the server setting changed: which is whose changes). */
+    fun refreshBegun() {
+        scope.launch(io) { noteBegun() }
+    }
+
     /** The download that was started last (it may wait for the one before it, or be over). */
     @Volatile
     private var job: Job? = null
@@ -129,12 +143,15 @@ class OfflineStore(
     private fun noteBegun() {
         val running = _download.value?.takeIf { it.problem == null }?.region?.id
         val server = serverOf()
-        _begun.value = dir.listFiles().orEmpty()
-            // what was begun from this server (another's is listed while that one is set)
-            .filter { it.name.endsWith(".part") && it.length() > 0 && (serverOfPart(it) ?: server) == server }
-            .groupBy { it.name.substringBefore('.') }
+        // what was begun from this server, and from others
+        val (here, elsewhere) = dir.listFiles().orEmpty()
+            .filter { it.name.endsWith(".part") && it.length() > 0 }
+            .partition { (serverOfPart(it) ?: server) == server }
+        fun bytesById(parts: List<File>) = parts.groupBy { it.name.substringBefore('.') }
             .filterKeys { it != running && isRegionId(it) }
             .mapValues { (_, files) -> files.sumOf { it.length() } }
+        _begun.value = bytesById(here)
+        _begunElsewhere.value = bytesById(elsewhere)
     }
 
     fun mapFile(region: OfflineRegion) = File(dir, "${region.files}.pmtiles")
@@ -233,13 +250,15 @@ class OfflineStore(
     /** The newest list there is of the server set now (none of another one). */
     private fun newest(): List<OfflineRegion>? = synchronized(this) { newestList?.takeIf { newestServer == serverOf() } }
 
-    /** The wish of the latest tap on "Download": the row of the download is its. */
-    @Volatile
-    private var lastStart = 0
+    /** The wish of the latest tap on "Download", per region: the row of the download is its. */
+    private val lastStart = java.util.concurrent.ConcurrentHashMap<String, Int>()
 
-    /** Counts what the user asked for last: a download, or the end of one (stop, discard, delete). */
-    @Volatile
-    private var wish = 0
+    /**
+     * Counts, per region, what the user asked for last: a download, or the end of one (stop,
+     * discard, delete). Deleting one region takes back no download of another.
+     */
+    private val wishes = java.util.concurrent.ConcurrentHashMap<String, Int>()
+    private fun wish(id: String): Int = wishes.merge(id, 1, Int::plus)!!
 
     /**
      * Downloads the build of a region the server has now (the list on the screen may be of a
@@ -249,8 +268,8 @@ class OfflineStore(
     fun startNewest(region: OfflineRegion, onList: (List<OfflineRegion>) -> Unit = {}) {
         if (job?.isActive == true) return
         // the newest tap is the one that counts (an earlier one waiting for its list gives way)
-        val mine = ++wish
-        lastStart = mine
+        val mine = wish(region.id)
+        lastStart[region.id] = mine
         // said at once: the list is asked for first, which can take a while
         _download.value = OfflineDownload(region)
         scope.launch {
@@ -265,9 +284,9 @@ class OfflineStore(
             // got none (an earlier one did); none ever: the region as it was tapped
             val list = newest() ?: answer
             if (list != null) onList(list)
-            if (wish != mine) {
+            if (wishes[region.id] != mine) {
                 // taken back by a stop, a discard or a delete (a newer tap has the row now)
-                if (lastStart == mine && job?.isActive != true && _download.value?.problem == null) _download.value = null
+                if (lastStart[region.id] == mine && job?.isActive != true && _download.value?.region?.id == region.id && _download.value?.problem == null) _download.value = null
                 return@launch
             }
             val build = if (list == null) region else list.firstOrNull { it.id == region.id }
@@ -406,7 +425,7 @@ class OfflineStore(
 
     /** Stops the download; what arrived stays, to go on from later. */
     fun cancel() {
-        wish++
+        _download.value?.region?.id?.let(::wish)
         val stopped = synchronized(decision) {
             // both files are there and are becoming the region this moment: too late to stop
             if (committing) return
@@ -419,14 +438,20 @@ class OfflineStore(
         }
     }
 
-    /** Throws away what was begun of a download of a region; the region itself, if it is there, stays. */
-    fun discard(id: String) {
+    /**
+     * Throws away what was begun of a download of a region (`elsewhere`: what was begun from
+     * another server than the one set now; else what was begun from this one). The region
+     * itself, if it is there, stays.
+     */
+    fun discard(id: String, elsewhere: Boolean = false) {
         if (!isRegionId(id)) return
-        wish++
-        val stopped = if (_download.value?.region?.id == id) job.also { cancel() } else null
+        val stopped = if (!elsewhere && _download.value?.region?.id == id) job.also { cancel() } else null
+        if (!elsewhere) wish(id)
         scope.launch(io) {
             stopped?.join()
-            if (_download.value?.region?.id != id) deleteParts(partsOf(id))
+            val server = serverOf()
+            val parts = partsOf(id).filter { ((serverOfPart(it) ?: server) == server) != elsewhere }
+            if (elsewhere || _download.value?.region?.id != id) deleteParts(parts)
             noteBegun()
         }
     }
@@ -434,7 +459,7 @@ class OfflineStore(
     /** Removes a region: its files, and what was begun of a download of it. */
     fun delete(id: String) {
         if (!isRegionId(id)) return
-        wish++
+        wish(id)
         val stopped = if (_download.value?.region?.id == id) job.also { cancel() } else null
         scope.launch(io) {
             // a download of it that was just stopped: not one to finish beside the deletion

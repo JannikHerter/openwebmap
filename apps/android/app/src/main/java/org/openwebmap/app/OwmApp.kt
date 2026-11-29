@@ -8,6 +8,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.launch
@@ -132,6 +133,8 @@ class AppContainer(
     val navigation = NavigationController(context, scope, navigationSession, location, voice, settings)
 
     init {
+        // another server set: whose begun downloads are whose changes
+        scope.launch { settings.prefs.map { it.serverUrl }.distinctUntilChanged().drop(1).collect { offline.refreshBegun() } }
         // offline mode switched, the connection gone: navigation's traffic goes with it at once
         scope.launch {
             combine(settings.prefs.map { it.offline }.distinctUntilChanged(), connectivity.online) { _, _ -> }.collect {

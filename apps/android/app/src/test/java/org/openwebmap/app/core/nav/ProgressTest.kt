@@ -31,6 +31,18 @@ class ProgressTest {
     }
 
     @Test
+    fun `a stop visited twice is passed once at each visit`() {
+        // east to C and back the same road: A, B, C, B again, D
+        val outAndBack = List(7) { LngLat(13 + it * 0.01, 52.0) } + List(6) { LngLat(13.05 - it * 0.01, 52.0) }
+        val trip = listOf(at(13.0, "A"), at(13.03, "B"), at(13.06, "C"), at(13.03, "B"), at(13.0, "D"))
+        // just after the first visit of B: only that one, and a reroute keeps C, B, D
+        assertEquals(listOf(1), passedStops(outAndBack, trip, 2_300.0))
+        assertEquals(listOf("here", "C", "B", "D"), rerouteWaypoints(at(13.035, "here"), outAndBack, trip, 2_300.0).map { it.name })
+        assertEquals(listOf(1, 2), passedStops(outAndBack, trip, 4_300.0))
+        assertEquals(listOf(1, 2, 3), passedStops(outAndBack, trip, 6_400.0))
+    }
+
+    @Test
     fun `never counts the start or the destination as a stop`() {
         assertEquals(emptyList<Int>(), passedStops(shape, listOf(at(13.0), at(13.1)), 99_999.0))
     }

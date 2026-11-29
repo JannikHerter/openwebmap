@@ -119,11 +119,18 @@ export function namesOnePlace(label: string, name: string): boolean {
  * The place of the search index that a label tapped on the map is, of what the index found
  * near it; undefined if none surely is. Within 150 m; the same name first, then one name in
  * the other; and of the same sort as the map says it is (a station is no café, and no street
- * or square of that name). The Android app's core/model/Saved.kt does the same.
+ * or square of that name; a park is no café named after it). The Android app's core/model/Saved.kt does the same.
  */
 export function resolveTapped(label: string, tapped: Place, near: Place[]): Place | undefined {
   const close = near.filter((p) => distanceM(p.lngLat, tapped.lngLat) < 150);
-  const sameSort = (p: Place) => !tapped.category || isTransitStop(tapped) === isTransitStop(p);
+  const sameSort = (p: Place): boolean => {
+    if (!tapped.category) return true;
+    if (isTransitStop(tapped) || isTransitStop(p))
+      return isTransitStop(tapped) === isTransitStop(p);
+    // both of a known sort: the same one (a park is no café named after it)
+    if (!p.category) return true;
+    return p.category.split("=")[1] === tapped.category.split("=")[1];
+  };
   return (
     close.find((p) => sameName(p.name, label) && sameSort(p)) ??
     close.find((p) => namesOnePlace(label, p.name) && sameSort(p))

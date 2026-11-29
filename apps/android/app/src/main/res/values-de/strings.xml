@@ -120,6 +120,7 @@
     <string name="offlineAvailable">Verfügbare Regionen</string>
     <string name="offlineBadge">Offline</string>
     <string name="offlineBegun">%1$s von %2$s heruntergeladen</string>
+    <string name="offlineBegunElsewhere">%1$s von einem anderen Server heruntergeladen</string>
     <string name="offlineBegunOnly">%1$s heruntergeladen</string>
     <string name="offlineBegunTitle">Begonnene Downloads</string>
     <string name="offlineCancel">Abbrechen</string>

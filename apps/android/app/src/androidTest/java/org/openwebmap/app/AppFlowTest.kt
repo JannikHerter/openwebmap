@@ -350,6 +350,8 @@ class AppFlowTest {
         waitForTag("placePanel")
         waitForTag("placeDepartures")
         waitForText("S 12")
+        // a board of the station and its tram stop: where each one leaves from
+        waitForText("Köln Dom/Hbf")
         waitForText("DELFI e.V. (CC BY 4.0)")
         waitForTag("placeDescription")
         waitForTag("placePhotos")
@@ -445,6 +447,15 @@ class AppFlowTest {
         assertEquals(1, shown("starFilled"))
         assertEquals(0, shown("starEmpty"))
         assertEquals(listOf(vm.ui.value.place?.id), app.container.places.places.value.saved.map { it.place.id })
+
+        // tapped again with the search index out of reach (offline): the saved place, its star filled
+        pressBack()
+        fakeHttp().searchHeld = kotlinx.coroutines.CompletableDeferred()
+        InstrumentationRegistry.getInstrumentation().runOnMainSync { vm.onPoiTapped("Rudolfplatz", LngLat(6.940605, 50.936596)) }
+        waitForTag("placePanel")
+        compose.waitUntil(5_000) { shown("starFilled") == 1 }
+        assertEquals(0, shown("starEmpty"))
+        fakeHttp().searchHeld = null
     }
 
     @Test

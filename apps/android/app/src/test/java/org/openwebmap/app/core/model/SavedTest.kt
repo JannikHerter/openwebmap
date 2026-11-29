@@ -40,6 +40,14 @@ class SavedTest {
         assertNull(resolveTapped("Café am Rudolfplatz", tapped("Café am Rudolfplatz", "cafe"), listOf(stop)))
         assertNull(resolveTapped("Rudolfplatz", tapped("Rudolfplatz"), listOf(far)))
         assertNull(resolveTapped("Kölner Dom", tapped("Kölner Dom"), listOf(cafe)))
+        // a park is no café named after it
+        val park = tapped("Volksgarten", "park")
+        val volksgartenCafe = Place(id = "n5", name = "Volksgarten Café", lngLat = LngLat(6.9406, 50.9366), category = "amenity=cafe")
+        assertNull(resolveTapped("Volksgarten", park, listOf(volksgartenCafe)))
+        assertEquals("w9", resolveTapped("Volksgarten", park, listOf(volksgartenCafe, Place(id = "w9", name = "Volksgarten", lngLat = LngLat(6.9404, 50.9366), category = "leisure=park")))?.id)
+        // a place saved already is found among the saved ones, with no search at all
+        val saved = Place(id = "n6", name = "Café Reichard", lngLat = LngLat(6.9405, 50.9367), category = "amenity=cafe")
+        assertEquals(saved, resolveTapped("Café Reichard", tapped("Café Reichard", "cafe"), listOf(saved)))
     }
 
     @Test

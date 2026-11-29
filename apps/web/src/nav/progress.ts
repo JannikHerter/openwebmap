@@ -61,14 +61,22 @@ export function snapAhead(
   return snapToLine(shape, p);
 }
 
-/** Indices of the intermediate stops that lie behind `alongM` on the route. */
+/**
+ * Indices of the intermediate stops that lie behind `alongM` on the route. Each stop is
+ * looked for on the route after the one before it: a stop visited twice (A, B, C, B, D) is
+ * passed once at the first visit, and its second visit is still ahead.
+ */
 export function passedStops(shape: LngLat[], waypoints: Array<Place | null>, alongM: number) {
   const passed: number[] = [];
+  let from = 0;
   for (let i = 1; i < waypoints.length - 1; i++) {
     const stop = waypoints[i];
     if (!stop) continue;
-    const at = snapToLine(shape, stop.lngLat);
-    if (at && at.alongM <= alongM + STOP_REACHED_M) passed.push(i);
+    const at = snapToLine(shape, stop.lngLat, 0, from) ?? snapToLine(shape, stop.lngLat);
+    if (!at) continue;
+    if (at.alongM <= alongM + STOP_REACHED_M) passed.push(i);
+    // the next stop comes after this one (a little after: not this visit again)
+    from = at.alongM + STOP_REACHED_M;
   }
   return passed;
 }

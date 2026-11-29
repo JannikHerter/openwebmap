@@ -34,6 +34,7 @@ internal fun OfflinePanel(vm: AppViewModel, ui: UiState, prefs: Prefs) {
     val installed by vm.offlineRegions.collectAsStateWithLifecycle()
     val download by vm.offlineDownload.collectAsStateWithLifecycle()
     val begun by vm.offlineBegun.collectAsStateWithLifecycle()
+    val begunElsewhere by vm.offlineBegunElsewhere.collectAsStateWithLifecycle()
     fun size(bytes: Long): String = Formatter.formatShortFileSize(context, bytes)
 
     Column(Modifier.verticalScroll(rememberScrollState()).testTag("offlinePanel")) {
@@ -71,8 +72,17 @@ internal fun OfflinePanel(vm: AppViewModel, ui: UiState, prefs: Prefs) {
         // on the phone): what is there of each, to go on from or to throw away. From what is
         // on the phone, so also without the server's list.
         val stopped = begun.filterKeys { it != download?.region?.id }
-        if (stopped.isNotEmpty()) {
+        if (stopped.isNotEmpty() || begunElsewhere.isNotEmpty()) {
             Title(stringResource(R.string.offlineBegunTitle))
+            // begun from another server: taking room, not to be continued from this one
+            for ((id, bytes) in begunElsewhere) {
+                val name = installed.firstOrNull { it.id == id }?.name ?: id
+                RegionRow(name, stringResource(R.string.offlineBegunElsewhere, size(bytes)), "begunElsewhere-$id") {
+                    IconButton(onClick = { vm.discardDownload(id, elsewhere = true) }, Modifier.testTag("discardElsewhere-$id")) {
+                        OwmIcon(R.drawable.ic_trash, stringResource(R.string.offlineDiscard, name))
+                    }
+                }
+            }
             for ((id, bytes) in stopped) {
                 val offered = available?.firstOrNull { it.id == id }
                 val name = offered?.name ?: installed.firstOrNull { it.id == id }?.name ?: id

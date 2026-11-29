@@ -3,8 +3,9 @@ import type { MapMouseEvent, MapTouchEvent } from "maplibre-gl";
 import { useEffect, useRef } from "react";
 import { distanceM, type LngLat } from "../lib/geo.ts";
 import { t } from "../lib/i18n.ts";
+import { readStored } from "../lib/storage.ts";
 import { kindLabel } from "../place/osmLabels.ts";
-import { resolveTapped, useSaved, withResolved } from "../place/saved.ts";
+import { resolveTapped, type SavedPlace, useSaved, withResolved } from "../place/saved.ts";
 import { type Place, reverseGeocode, searchPlaces, tidyName } from "../search/photon.ts";
 import { type Action, useAppState, useDispatch } from "../state.tsx";
 import { openStreetPhotos } from "../street/open.ts";
@@ -245,6 +246,12 @@ export function MapInteractions() {
           lngLat: coords,
           ...(kind ? { category: `amenity=${kind}` } : {}),
         };
+        // saved already: that one at once (its star filled), also offline, and nothing to ask
+        const known = resolveTapped(name, tapped, readStored<SavedPlace[]>("saved", []));
+        if (known) {
+          dispatch({ type: "showPlace", place: known });
+          return;
+        }
         dispatch({ type: "showPlace", place: tapped });
         // a nameless one (a bench, bicycle parking) isn't in the search index by name: the
         // address of the spot is what there is to add

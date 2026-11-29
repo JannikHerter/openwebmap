@@ -314,6 +314,8 @@ private fun StopLine(time: Long?, stop: TransitStop, delayMin: Int?, strong: Boo
 @Composable
 internal fun DepartureRows(departures: List<Departure>) {
     val context = LocalContext.current
+    // a board of a station and its tram stop: where each one leaves from
+    val stops = departures.map { it.stopName }.filter { it.isNotBlank() }.distinct().size > 1
     for (d in departures.take(8)) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.width(64.dp)) {
@@ -330,6 +332,7 @@ internal fun DepartureRows(departures: List<Departure>) {
                 Text(d.headsign.forDisplay(60), style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 val notes = listOfNotNull(
                     stringResource(R.string.cancelled).takeIf { d.cancelled },
+                    d.stopName.takeIf { stops && it.isNotBlank() }?.forDisplay(40),
                     d.track?.let { stringResource(if (d.trackChanged) R.string.platformChanged else R.string.platform, it.forDisplay(8)) },
                 )
                 if (notes.isNotEmpty()) {

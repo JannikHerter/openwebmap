@@ -51,6 +51,12 @@ class DownloadTest {
         server.executor = pool
         server.createContext("/") { exchange ->
             exchange.use {
+                // a photo of the image proxy, on a server under a path of its own
+                if (it.requestURI.path == "/maps/api/places/v1/image/abc") {
+                    it.sendResponseHeaders(200, 3)
+                    it.responseBody.write(byteArrayOf(1, 2, 3))
+                    return@createContext
+                }
                 if (it.requestURI.path != path) {
                     it.sendResponseHeaders(404, -1)
                     return@createContext
@@ -196,6 +202,15 @@ class DownloadTest {
         assertNull(api.getBytes("/api/places/v1/image/\t../x"))
         assertNull(api.getBytes("/api/search/api?q=x"))
         assertEquals(asked, ranges.size)
+    }
+
+    @Test
+    fun `photos come from the image proxy also on a server under a path`() = runBlocking {
+        val prefixed = OkHttpApi { "http://127.0.0.1:${server.address.port}/maps" }
+        assertArrayEquals(byteArrayOf(1, 2, 3), prefixed.getBytes("/api/places/v1/image/abc"))
+        // … and still nothing outside it
+        assertNull(prefixed.getBytes("/api/places/v1/image/../../route/route"))
+        assertNull(prefixed.getBytes("/api/search/api?q=x"))
     }
 
     @Test

@@ -37,6 +37,9 @@ internal fun contentRange(header: String?): Pair<Long, Long?>? {
     return start to m.groupValues[2].toLongOrNull()
 }
 
+/** The path of the configured server's address ("" for https://example.org, "/maps" for …/maps). */
+internal fun basePath(serverUrl: String): String = serverUrl.toHttpUrlOrNull()?.encodedPath?.trimEnd('/').orEmpty()
+
 /** Whether a URL is on the configured server: same scheme, host and port. */
 fun onServer(url: okhttp3.HttpUrl, serverUrl: String): Boolean {
     val server = serverUrl.toHttpUrlOrNull() ?: return false
@@ -98,8 +101,9 @@ class OkHttpApi(private val baseUrl: () -> String) : Http, FileDownloads {
         // … also after the address is read as a URL (`%2e%2e` is `..` to a server)
         val url = "$base$pathAndQuery".toHttpUrlOrNull()?.takeIf {
             onServer(it, base) && it.pathSegments.none { s -> s == "." || s == ".." || s.contains('/') || s.contains('\\') } &&
-                // the only bytes asked for are photos of the places service's image proxy
-                it.encodedPath.startsWith("/api/places/v1/image/") && !it.encodedPath.contains("%2e", ignoreCase = true) && !it.encodedPath.contains("%2f", ignoreCase = true)
+                // the only bytes asked for are photos of the places service's image proxy (under
+                // the server's own path, if it has one: https://example.org/maps)
+                it.encodedPath.startsWith(basePath(base) + "/api/places/v1/image/") && !it.encodedPath.contains("%2e", ignoreCase = true) && !it.encodedPath.contains("%2f", ignoreCase = true)
         } ?: return null
         return suspendCancellableCoroutine { cont ->
             val call = client.newCall(Request.Builder().url(url).build())

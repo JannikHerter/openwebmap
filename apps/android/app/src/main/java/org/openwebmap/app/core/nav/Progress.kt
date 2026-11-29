@@ -74,12 +74,22 @@ fun snapAhead(shape: List<LngLat>, p: LngLat, lastAlongM: Double?, maxDistanceM:
     return best?.takeIf { it.distanceM <= maxDistanceM } ?: snapToLine(shape, p)
 }
 
-/** Indices of the intermediate stops that lie behind `alongM` on the route. */
-fun passedStops(shape: List<LngLat>, waypoints: List<Place>, alongM: Double): List<Int> =
-    (1 until waypoints.size - 1).filter { i ->
-        val at = snapToLine(shape, waypoints[i].lngLat)
-        at != null && at.alongM <= alongM + STOP_REACHED_M
+/**
+ * Indices of the intermediate stops that lie behind `alongM` on the route. Each stop is
+ * looked for on the route after the one before it: a stop visited twice (A, B, C, B, D) is
+ * passed once at the first visit, and its second visit is still ahead.
+ */
+fun passedStops(shape: List<LngLat>, waypoints: List<Place>, alongM: Double): List<Int> {
+    val passed = ArrayList<Int>()
+    var from = 0.0
+    for (i in 1 until waypoints.size - 1) {
+        val at = snapToLine(shape, waypoints[i].lngLat, from) ?: snapToLine(shape, waypoints[i].lngLat) ?: continue
+        if (at.alongM <= alongM + STOP_REACHED_M) passed += i
+        // the next stop comes after this one (a little after: not this visit again)
+        from = at.alongM + STOP_REACHED_M
     }
+    return passed
+}
 
 /** The trip from here: the stops still ahead and the destination. */
 fun rerouteWaypoints(here: Place, shape: List<LngLat>, waypoints: List<Place>, alongM: Double): List<Place> {

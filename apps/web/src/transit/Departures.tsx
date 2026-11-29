@@ -61,7 +61,9 @@ export function Departures({ lngLat }: { lngLat: LngLat }) {
       {state.status === "ready" && state.departures.length ? (
         <>
           <ul className="departure-list">
-            {state.departures.map((d) => {
+            {state.departures.map((d, _i, all) => {
+              // a board of a station and its tram stop: where each one leaves from
+              const mixed = new Set(all.map((x) => x.stopName).filter(Boolean)).size > 1;
               const late = d.delayMin !== undefined && d.delayMin >= 2;
               return (
                 <li key={d.id} className={d.cancelled ? "cancelled" : undefined}>
@@ -83,6 +85,7 @@ export function Departures({ lngLat }: { lngLat: LngLat }) {
                   />
                   <span className="departure-headsign">
                     {d.headsign}
+                    {mixed && d.stopName ? <span className="muted"> · {d.stopName}</span> : null}
                     {d.cancelled ? <span className="delay"> · {t("cancelled")}</span> : null}
                   </span>
                   {d.track ? (

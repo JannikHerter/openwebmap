@@ -540,13 +540,62 @@ class OfflineStoreTest {
         advanceUntilIdle()
         assertEquals(mapOf("koeln" to 3L), store.begun.value)
         server = "http://two"
-        store.discard("other")
+        store.refreshBegun()
         advanceUntilIdle()
         assertEquals(emptyMap<String, Long>(), store.begun.value)
+        // … but shown as another server's, to be thrown away
+        assertEquals(mapOf("koeln" to 3L), store.begunElsewhere.value)
         server = "http://one"
-        store.discard("other")
+        store.refreshBegun()
         advanceUntilIdle()
         assertEquals(mapOf("koeln" to 3L), store.begun.value)
+        assertEquals(emptyMap<String, Long>(), store.begunElsewhere.value)
+    }
+
+    @Test
+    fun `throwing away one server's begun download leaves the other server's`() = runTest {
+        var server = "http://one"
+        val store = OfflineStore(
+            context, http, files, TestScope(StandardTestDispatcher(testScheduler)), dir, io = EmptyCoroutineContext,
+        ) { server }
+        files.cutAfter = 3
+        store.start(koeln)
+        advanceUntilIdle()
+        store.cancel()
+        // a different build of Köln begun from server two
+        server = "http://two"
+        serveRebuilt()
+        store.start(rebuilt)
+        advanceUntilIdle()
+        store.cancel()
+        advanceUntilIdle()
+        assertEquals(mapOf("koeln" to 3L), store.begun.value)
+        assertEquals(mapOf("koeln" to 3L), store.begunElsewhere.value)
+        // discarding the one of server two: server one's stays
+        store.discard("koeln")
+        advanceUntilIdle()
+        assertEquals(emptyMap<String, Long>(), store.begun.value)
+        assertEquals(mapOf("koeln" to 3L), store.begunElsewhere.value)
+        assertTrue(File(store.mapFile(koeln).path + ".part").exists())
+        // and that one, from here, as another server's
+        store.discard("koeln", elsewhere = true)
+        advanceUntilIdle()
+        assertEquals(emptyMap<String, Long>(), store.begunElsewhere.value)
+        assertTrue(dir.list().orEmpty().none { it.endsWith(".part") || it.endsWith(".server") })
+    }
+
+    @Test
+    fun `deleting another region takes no waiting download back`() = runTest {
+        val store = store()
+        val list = CompletableDeferred<String>()
+        http.on("/tiles/offline/regions.json") { ok(list.await()) }
+        store.startNewest(koeln)
+        runCurrent()
+        store.delete("bonn")
+        store.discard("bonn")
+        list.complete("""{"regions":[{"id":"koeln","name":"Köln","bbox":[6.8,50.85,7.1,51.05],"mapBytes":5,"routingBytes":7,"built":"20261128T130623Z"}]}""")
+        advanceUntilIdle()
+        assertEquals(listOf(koeln), store.installed.value)
     }
 
     @Test

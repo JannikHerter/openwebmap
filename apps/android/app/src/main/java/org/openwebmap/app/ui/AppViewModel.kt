@@ -174,6 +174,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     /** What is on the phone of downloads that were stopped, by region id (bytes). */
     val offlineBegun = c.offline.begun
+
+    /** The same of another server than the one set now: only to be thrown away here. */
+    val offlineBegunElsewhere = c.offline.begunElsewhere
     val nav = c.navigation.state
 
     /** No on-device voice for the language: the navigation banner says so. */
@@ -571,6 +574,12 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             id = "poi:%.6f,%.6f".format(Locale.ROOT, at.lon, at.lat), name = name, lngLat = at,
             category = kind?.let { "amenity=$it" },
         )
+        // saved already: that one at once (its star filled), also offline, and nothing to ask
+        resolveTapped(name, shown, c.places.places.value.saved.map { it.place })?.let {
+            placeJob?.cancel()
+            showPlace(it, moveMap = false)
+            return
+        }
         showPlace(shown, moveMap = false)
         placeJob?.cancel()
         placeJob = viewModelScope.launch {
@@ -761,7 +770,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun deleteRegion(id: String) = c.offline.delete(id)
 
     /** Throws away what was begun of a download; a region that is on the phone stays. */
-    fun discardDownload(id: String) = c.offline.discard(id)
+    fun discardDownload(id: String, elsewhere: Boolean = false) = c.offline.discard(id, elsewhere)
 
     // ---- stops on the way -----------------------------------------------------------------
 

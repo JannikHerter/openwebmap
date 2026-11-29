@@ -13,6 +13,22 @@ describe("passedStops", () => {
     expect(passedStops(shape, trip, 2000)).toEqual([1]);
     expect(passedStops(shape, trip, 100)).toEqual([]);
   });
+
+  it("a stop visited twice is passed once at each visit", () => {
+    // east to C and back the same road: A, B, C, B again, D
+    const outAndBack: LngLat[] = [
+      ...Array.from({ length: 7 }, (_, i): LngLat => [13 + i * 0.01, 52]),
+      ...Array.from({ length: 6 }, (_, i): LngLat => [13.05 - i * 0.01, 52]),
+    ];
+    const trip = [at(13, "A"), at(13.03, "B"), at(13.06, "C"), at(13.03, "B"), at(13, "D")];
+    // just after the first visit of B: only that one
+    expect(passedStops(outAndBack, trip, 2_300)).toEqual([1]);
+    expect(
+      rerouteWaypoints(at(13.035, "here"), outAndBack, trip, 2_300).map((p) => p?.name),
+    ).toEqual(["here", "C", "B", "D"]);
+    expect(passedStops(outAndBack, trip, 4_300)).toEqual([1, 2]);
+    expect(passedStops(outAndBack, trip, 6_400)).toEqual([1, 2, 3]);
+  });
 });
 
 describe("rerouteWaypoints", () => {

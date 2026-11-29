@@ -120,6 +120,16 @@ describe("a label tapped on the map", () => {
     // too far, or nothing that names it: none
     expect(resolveTapped("Rudolfplatz", tapped("Rudolfplatz"), [far])).toBeUndefined();
     expect(resolveTapped("Kölner Dom", tapped("Kölner Dom"), [cafe])).toBeUndefined();
+    // a park is no café named after it
+    const volksgartenCafe: Place = {
+      id: "n5",
+      name: "Volksgarten Café",
+      lngLat: [6.9406, 50.9366],
+      category: "amenity=cafe",
+    };
+    expect(
+      resolveTapped("Volksgarten", tapped("Volksgarten", "park"), [volksgartenCafe]),
+    ).toBeUndefined();
   });
 
   it("saved before it was known, its bookmark goes where its card goes", () => {

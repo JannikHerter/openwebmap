@@ -120,6 +120,7 @@
     <string name="offlineAvailable">Régions disponibles</string>
     <string name="offlineBadge">Hors ligne</string>
     <string name="offlineBegun">%1$s sur %2$s téléchargés</string>
+    <string name="offlineBegunElsewhere">%1$s téléchargés depuis un autre serveur</string>
     <string name="offlineBegunOnly">%1$s téléchargés</string>
     <string name="offlineBegunTitle">Téléchargements commencés</string>
     <string name="offlineCancel">Arrêter</string>

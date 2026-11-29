@@ -83,7 +83,7 @@ export interface Snap {
  * Snaps a point to a polyline using an equirectangular projection around the point (fine for
  * the short distances navigation deals with).
  */
-export function snapToLine(line: LngLat[], p: LngLat, fromIndex = 0): Snap | undefined {
+export function snapToLine(line: LngLat[], p: LngLat, fromIndex = 0, fromM = 0): Snap | undefined {
   if (line.length < 2) return undefined;
   const kx = Math.cos(p[1] * rad) * R * rad;
   const ky = R * rad;
@@ -99,11 +99,17 @@ export function snapToLine(line: LngLat[], p: LngLat, fromIndex = 0): Snap | und
     const dx = bx - ax;
     const dy = by - ay;
     const len2 = dx * dx + dy * dy;
-    const tt = len2 === 0 ? 0 : Math.max(0, Math.min(1, -(ax * dx + ay * dy) / len2));
+    const segLen = Math.sqrt(len2);
+    // only the line from `fromM` on
+    if (along + segLen < fromM) {
+      along += segLen;
+      continue;
+    }
+    const tMin = segLen === 0 ? 0 : Math.max(0, (fromM - along) / segLen);
+    const tt = len2 === 0 ? 0 : Math.max(tMin, Math.min(1, -(ax * dx + ay * dy) / len2));
     const px = ax + dx * tt;
     const py = ay + dy * tt;
     const d = Math.hypot(px, py);
-    const segLen = Math.sqrt(len2);
     if (i >= fromIndex && (!best || d < best.distanceM)) {
       best = {
         index: i,

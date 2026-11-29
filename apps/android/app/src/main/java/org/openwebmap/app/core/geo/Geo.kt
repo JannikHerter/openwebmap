@@ -67,7 +67,7 @@ data class Snap(
  * Snaps a point to a polyline using an equirectangular projection around the point (fine for
  * the short distances navigation deals with).
  */
-fun snapToLine(line: List<LngLat>, p: LngLat): Snap? {
+fun snapToLine(line: List<LngLat>, p: LngLat, fromM: Double = 0.0): Snap? {
     if (line.size < 2) return null
     val kx = cos(p.lat * RAD) * R * RAD
     val ky = R * RAD
@@ -81,11 +81,17 @@ fun snapToLine(line: List<LngLat>, p: LngLat): Snap? {
         val dx = (b.lon - p.lon) * kx - ax
         val dy = (b.lat - p.lat) * ky - ay
         val len2 = dx * dx + dy * dy
-        val t = if (len2 == 0.0) 0.0 else max(0.0, min(1.0, -(ax * dx + ay * dy) / len2))
+        val segLen = sqrt(len2)
+        // only the line from `fromM` on
+        if (along + segLen < fromM) {
+            along += segLen
+            continue
+        }
+        val tMin = if (segLen == 0.0) 0.0 else max(0.0, (fromM - along) / segLen)
+        val t = if (len2 == 0.0) 0.0 else max(tMin, min(1.0, -(ax * dx + ay * dy) / len2))
         val px = ax + dx * t
         val py = ay + dy * t
         val d = hypot(px, py)
-        val segLen = sqrt(len2)
         if (best == null || d < best.distanceM) {
             best = Snap(i, LngLat(p.lon + px / kx, p.lat + py / ky), d, along + segLen * t)
         }

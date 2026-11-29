@@ -62,11 +62,17 @@ fun namesOnePlace(label: String, name: String): Boolean {
  * The place of the search index that a label tapped on the map is, of what the index found
  * near it; null if none surely is. Within 150 m; the same name first, then one name in the
  * other; and of the same sort as the map says it is (a station is no café, and no street or
- * square of that name). The web app's place/saved.ts does the same (`resolveTapped`).
+ * square of that name; a park is no café named after it). The web app's place/saved.ts does the same (`resolveTapped`).
  */
 fun resolveTapped(label: String, tapped: Place, near: List<Place>): Place? {
     val close = near.filter { distanceM(it.lngLat, tapped.lngLat) < 150 }
-    fun sameSort(p: Place) = tapped.category == null || isTransitStop(tapped) == isTransitStop(p)
+    fun sameSort(p: Place): Boolean {
+        if (tapped.category == null) return true
+        if (isTransitStop(tapped) || isTransitStop(p)) return isTransitStop(tapped) == isTransitStop(p)
+        // both of a known sort: the same one (a park is no café named after it)
+        val kind = p.category?.substringAfter('=', "") ?: return true
+        return kind == tapped.category.substringAfter('=', "")
+    }
     return close.firstOrNull { sameName(it.name, label) && sameSort(it) }
         ?: close.firstOrNull { namesOnePlace(label, it.name) && sameSort(it) }
 }
