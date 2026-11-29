@@ -26,12 +26,10 @@ data class OfflineRegion(
     val mapBytes: Long = 0,
     val routingBytes: Long = 0,
     /**
-     * The server's build of it, as a time (`20261128T130623Z`): another one is another version,
-     * with files of its own.
+     * The server's build of it, its time and a random part (`20261128T130623Z3f9a1c0b`): another
+     * one is another version, with files of its own.
      */
     val built: String = "",
-    /** On the phone: the server it was downloaded from (another server's build of that name is another package). */
-    val server: String = "",
 ) {
     /** What its files are called, on the server and on the phone: `<files>.pmtiles`, `<files>.routing.tar`. */
     val files: String get() = "$id.$built"

@@ -18,6 +18,7 @@ import {
   planTransit,
   planUrl,
   platformOf,
+  TransitError,
   vehicleKind,
 } from "./motis.ts";
 
@@ -386,6 +387,23 @@ describe("planTransit", () => {
     const plan = await planTransit(trip);
     expect(plan.itineraries).toHaveLength(0);
     expect(plan.walk).toBeDefined();
+  });
+
+  it("takes a 4xx as no connection, but a rate limit (429) as an error to retry", async () => {
+    const trip = {
+      from: [6.9583, 50.943] as [number, number],
+      to: [6.7942, 51.2199] as [number, number],
+      arriveBy: false,
+    };
+    const noRouteOf = async (status: number) => {
+      vi.stubGlobal("fetch", async () => new Response("{}", { status }));
+      const e = await planTransit(trip).catch((e: unknown) => e);
+      expect(e).toBeInstanceOf(TransitError);
+      return (e as TransitError).noRoute;
+    };
+    expect(await noRouteOf(422)).toBe(true);
+    expect(await noRouteOf(429)).toBe(false);
+    expect(await noRouteOf(502)).toBe(false);
   });
 
   it("leaves the cursors of an ordinary plan as they come", async () => {

@@ -331,10 +331,7 @@ class OfflineStore(
                 // build from another server is not continued with this one's bytes
                 // (of the server the download is for; set another meanwhile: nothing touched)
                 if (serverOf() != server) return@launch stop(0, OfflineDownload.Problem.FAILED)
-                // the same names installed from another server: its files are no part of this one
-                // (one installed before servers were noted is taken as this one's)
-                val foreign = _installed.value.any { it.files == region.files && it.server.isNotEmpty() && it.server != server }
-                fun have(file: File, bytes: Long) = !foreign && file.length() == bytes
+                fun have(file: File, bytes: Long) = file.length() == bytes
                 val mineNames = parts.map { part(it.second).name }
                 deleteParts(partsOf(region.id).filter { (it.name !in mineNames && (serverOfPart(it) ?: server) == server) || (it.name in mineNames && (serverOfPart(it) ?: server) != server) })
                 runCatching { serverFile(region.files).writeText(server) }
@@ -368,7 +365,7 @@ class OfflineStore(
                     committing = true
                 }
                 val replaced = try {
-                    withContext(NonCancellable) { commit(region.copy(server = server), parts.map { it.second to it.third }, foreign) }
+                    withContext(NonCancellable) { commit(region, parts.map { it.second to it.third }) }
                 } finally {
                     synchronized(decision) { committing = false }
                 }
@@ -386,10 +383,9 @@ class OfflineStore(
      * The files of a complete download become the region. Whether an older build was replaced
      * by it; null if that failed (the region that was there stays the region).
      */
-    private suspend fun commit(region: OfflineRegion, files: List<Pair<File, Long>>, foreign: Boolean = false): Boolean? = list.withLock {
+    private suspend fun commit(region: OfflineRegion, files: List<Pair<File, Long>>): Boolean? = list.withLock {
         for ((file, bytes) in files) {
-            // (over another server's files of the same names, when it was theirs)
-            if ((foreign || file.length() != bytes) && !part(file).renameTo(file)) return null
+            if (file.length() != bytes && !part(file).renameTo(file)) return null
         }
         // nothing begun of it any more
         serverFile(region.files).delete()

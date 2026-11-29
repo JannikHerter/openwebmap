@@ -482,9 +482,10 @@ export function Navigation() {
   // off-route detection → reroute from the current position
   useEffect(() => {
     if (!progress || !fix || routeStatus !== "ready") return;
+    let before: number | undefined;
     if (route) {
       if (reached.current.shape !== route.shape) reached.current = { shape: route.shape, n: 0 };
-      const before = reached.current.n;
+      before = reached.current.n;
       reached.current.n = stopsReached(
         route,
         waypoints,
@@ -515,7 +516,8 @@ export function Navigation() {
       if (offRouteCount.current >= OFF_ROUTE_FIXES) {
         offRouteCount.current = 0;
         reroutedFrom.current = fix.lngLat;
-        speak(t("rerouting"), muted, voiceRef.current);
+        // after a "stop reached" of this same position, not cutting it off
+        speak(t("rerouting"), muted, voiceRef.current, before === reached.current.n);
         const here: Place = {
           id: "my-location",
           name: t("myLocation"),
@@ -670,9 +672,15 @@ export function Navigation() {
               chosenGapS,
             });
           if (saving === undefined) return;
-          // a stop reached while asking: the answer goes to it again (asked next time)
-          if ((reached.current.shape === route.shape ? reached.current.n : 0) !== reachedAsked)
+          // a stop reached while asking: the answer goes to it again (asked anew, soon if a
+          // closure waits ahead)
+          if ((reached.current.shape === route.shape ? reached.current.n : 0) !== reachedAsked) {
+            if (closures.length && !simulate) {
+              clearTimeout(soon);
+              soon = setTimeout(check, CLOSURE_RECHECK_MS);
+            }
             return;
+          }
           // the way just looked up, as it is: asking again could bring another one
           rerouted.current = true;
           dispatch({ type: "takeRoute", waypoints: rest, route: candidate });

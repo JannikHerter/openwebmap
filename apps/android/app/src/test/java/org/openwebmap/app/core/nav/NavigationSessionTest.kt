@@ -1170,6 +1170,36 @@ class NavigationSessionTest {
     }
 
     @Test
+    fun `a way round a closure asked for before a stop was reached is not taken, and asked for again soon`() = navTest {
+        reports = listOf(report("closed", "closure", fromM = 4_000.0, toM = 4_300.0, blocking = true))
+        val answer = CompletableDeferred<Unit>()
+        http.on("/api/route/route") {
+            answer.await()
+            ok(otherWay(timeS = 1_500.0, sharedM = 1_500.0))
+        }
+        http.on("/api/route/trace_route") { ok(withTripTime(fixture("trace/koeln-car-time.json"), 1_100.0)) }
+        val stop = Place(id = "N9", name = "Bäckerei", lngLat = onRoute(300.0))
+        session.start(route, listOf(start, stop, goal), RouteOptions())
+        settle()
+        session.onFix(fix(onRoute(30.0)))
+        driveOn(180_000)
+        // asked for with the stop still ahead
+        assertEquals(3, locations(http.to("/api/route/route").single()).size)
+        // the stop is reached while the router works; then its answer comes, which goes to it
+        session.onFix(fix(onRoute(300.0)))
+        assertEquals(1, voice.texts.count { it == "Stop reached: Bäckerei" })
+        answer.complete(Unit)
+        settle()
+        assertSame(route, state.route)
+        assertNull(state.notice)
+        // with the closure ahead asked again half a minute later, without the stop
+        driveOn(30_000)
+        assertEquals(listOf(180_000L, 210_000L), routeRequestsAt)
+        assertEquals(2, locations(http.to("/api/route/route").last()).size)
+        assertEquals(NavNotice.ClosedAhead, state.notice)
+    }
+
+    @Test
     fun `a trip that follows a route change at once has its turns said without waiting`() = navTest {
         routerOffers(otherWay(timeS = 600.0), restS = 1_100.0)
         session.start(route, trip, RouteOptions())
@@ -1580,6 +1610,27 @@ class NavigationSessionTest {
         val asked = locations(http.to("/api/route/route").single())
         assertEquals(2, asked.size)
         assertSamePlace(goal.lngLat, asked[1])
+    }
+
+    @Test
+    fun `a stop reached with the position that asks for a new route is still heard`() = navTest {
+        http.on("/api/route/route") { ok(fixture("route/koeln-car-reroute.json")) }
+        val shape = route.shape
+        val along = cumulative(shape)
+        // a shop 70 m off the road, in its car park
+        val shop = Place(id = "N9", name = "Bäckerei", lngLat = beside(shape, along, 2_000.0, -70.0))
+        session.start(route, listOf(start, shop, goal), RouteOptions())
+        session.onFix(fix(onRoute(1_700.0)))
+        session.onFix(fix(beside(shape, along, 1_850.0, -80.0)))
+        session.onFix(fix(beside(shape, along, 1_950.0, -80.0)))
+        // the third position off the route, at the shop: reached, and a new route asked for
+        session.onFix(fix(shop.lngLat))
+        val said = voice.said.map { it.text }
+        val stop = said.indexOf("Stop reached: Bäckerei")
+        val rerouting = said.indexOf("Recalculating…")
+        assertTrue("$said", stop >= 0 && rerouting > stop)
+        // queued after it, not cutting it off
+        assertFalse(voice.said[rerouting].interrupt)
     }
 
     /** A point `sideM` to the left of the route at `m` along it (a road beside it, a car park). */

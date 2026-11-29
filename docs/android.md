@@ -303,8 +303,10 @@ its two files are deleted. Each build writes what it was cut with beside its fil
 (`<id>.<build>.json`: name and box); the list takes the box from there, and a build without
 that record (of a run cut short) is not published.
 
-**A build's files never change.** `<build>` is the time of the build (`20261128T130623Z`), in
-the names on the server and on the phone. A download that was cut off goes on by asking for
+**A build's files never change.** `<build>` is the time of the build and a random part
+(`20261128T130623Z3f9a1c0b`: no two servers' builds share a name), in the names on the server
+and on the phone; the same server under another address (a domain instead of its IP) still has
+the same builds, nothing is downloaded again. A download that was cut off goes on by asking for
 the rest of the same file (`Range`), which is therefore never another build's; the script
 removes older builds once `regions.json` names the new one, so a download of an old build
 ends with "failed" and starts over with the new one on the next tap (the app reads the list

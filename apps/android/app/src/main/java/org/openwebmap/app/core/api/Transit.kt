@@ -545,8 +545,9 @@ class TransitApi(private val http: Http, private val language: () -> String) {
         } catch (e: ApiException) {
             throw TransitException(e.message ?: "transit failed", cause = e)
         }
-        // MOTIS answers 4xx when a place can't be matched to the network / is outside the data
-        if (!res.ok) throw TransitException("transit ${res.status}", noRoute = res.status in 400..499)
+        // MOTIS answers 4xx when a place can't be matched to the network / is outside the data;
+        // 429 is the service's "too many plans, try later": an error to retry, no "none found"
+        if (!res.ok) throw TransitException("transit ${res.status}", noRoute = res.status in 400..499 && res.status != 429)
         return runCatching { lenientJson.decodeFromString<T>(res.body) }.getOrElse { throw TransitException("transit: unreadable answer", cause = it) }
     }
 

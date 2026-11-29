@@ -292,7 +292,7 @@ class TransitTest {
     }
 
     @Test
-    fun `an answer of the 400s is no connection, anything else a failure to try again`() = runTest {
+    fun `an answer of the 400s is no connection, a rate limit and anything else a failure to try again`() = runTest {
         val http = FakeHttp()
         val api = TransitApi(http) { "en" }
         val q = TransitQuery(LngLat(6.9583, 50.943), LngLat(6.7942, 51.2199))
@@ -302,6 +302,14 @@ class TransitTest {
             fail("expected a TransitException")
         } catch (e: TransitException) {
             assertTrue(e.noRoute)
+        }
+        // the transit service's own "too many plans, try later"
+        http.on("/api/transit/v6/plan") { HttpResponse(429, "{}") }
+        try {
+            api.plan(q)
+            fail("expected a TransitException")
+        } catch (e: TransitException) {
+            assertFalse(e.noRoute)
         }
         http.on("/api/transit/v6/plan") { HttpResponse(502, "") }
         try {

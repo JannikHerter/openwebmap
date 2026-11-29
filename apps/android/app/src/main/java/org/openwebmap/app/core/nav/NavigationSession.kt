@@ -532,7 +532,8 @@ class NavigationSession(
                 rejoinCount = 0
                 reroutedFrom = fix.lngLat
                 plannedWaypoints = s.waypoints
-                say(strings.rerouting)
+                // after a "stop reached" of this same position, not cutting it off
+                say(strings.rerouting, interrupt = reachedStops == reachedBefore)
                 // from here in the direction the car drives: the router turns it round, or
                 // finds another way
                 reroute(tripFrom(here(fix.lngLat), s.waypoints, reachedStops), heading(fix))
@@ -551,7 +552,7 @@ class NavigationSession(
                     rejoinCount = 0
                     reroutedFrom = fix.lngLat
                     plannedWaypoints = s.waypoints
-                    say(strings.rerouting)
+                    say(strings.rerouting, interrupt = reachedStops == reachedBefore)
                     // the stops reached stay behind (and only those)
                     reroute(tripFrom(here(fix.lngLat), s.waypoints, reachedStops), heading(fix))
                 }
@@ -829,8 +830,12 @@ class NavigationSession(
             val now = _state.value ?: return
             // the route changed while asking: nothing to switch
             if (now.route !== route || now.status != RouteStatus.READY || now.arrived) continue
-            // a stop reached while asking: the answer goes to it again (asked next time)
-            if (reachedStops != reachedAsked) continue
+            // a stop reached while asking: the answer goes to it again (asked anew, soon if a
+            // closure waits ahead)
+            if (reachedStops != reachedAsked) {
+                soon = closures.isNotEmpty()
+                continue
+            }
             // gone offline while asking: the closures and times asked with are of before
             if (!trafficKnown()) continue
             // the position was lost while asking: the answer starts where the car no longer is

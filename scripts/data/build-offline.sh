@@ -57,7 +57,9 @@ while IFS=$'\t' read -r id name bbox; do
   [[ -z $id ]] && continue
   if (($# > 0)) && [[ ! " $* " == *" $id "* ]]; then continue; fi
   [[ $id =~ ^[a-z0-9][a-z0-9-]{0,63}$ ]] || { echo "not a region id: $id" >&2; exit 1; }
-  build=$(date -u +%Y%m%dT%H%M%SZ)
+  # the time and a random part: two servers' builds of one second are never of one name (the
+  # app takes files of the name it is downloading as that build's)
+  build=$(date -u +%Y%m%dT%H%M%SZ)$(od -An -N4 -tx1 /dev/urandom | tr -d ' \n')
   echo "==> $id ($name, $bbox), build $build"
   # the routing tiles first: the pair counts as a build once its map is there
   python3 - "$TILES" "$TILES_TAR" "$OUT/$id.$build.routing.tar" "$bbox" <<'PY'

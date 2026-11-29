@@ -444,7 +444,7 @@ class OfflineStoreTest {
         http.on("/tiles/offline/regions.json") { throw ApiException("no connection") }
         store.startNewest(koeln)
         advanceUntilIdle()
-        assertEquals(listOf(koeln), store.installed.value.map { it.copy(server = "") })
+        assertEquals(listOf(koeln), store.installed.value)
     }
 
     @Test
@@ -474,7 +474,7 @@ class OfflineStoreTest {
         // back on server one: the download goes on where it stopped
         store.startNewest(koeln)
         advanceUntilIdle()
-        assertEquals(listOf(koeln), store.installed.value.map { it.copy(server = "") })
+        assertEquals(listOf(koeln), store.installed.value)
         assertEquals("/tiles/offline/koeln.20261128T130623Z.pmtiles" to 3L, files.asked.last { it.first.endsWith(".pmtiles") })
         assertTrue(dir.list().orEmpty().none { it.endsWith(".server") || it.endsWith(".part") })
     }
@@ -495,7 +495,7 @@ class OfflineStoreTest {
         files.cutAfter = null
         store.start(koeln)
         advanceUntilIdle()
-        assertEquals(listOf(koeln), store.installed.value.map { it.copy(server = "") })
+        assertEquals(listOf(koeln), store.installed.value)
         assertEquals("/tiles/offline/koeln.20261128T130623Z.pmtiles" to 0L, files.asked.last { it.first.endsWith(".pmtiles") })
     }
 
@@ -643,23 +643,21 @@ class OfflineStoreTest {
     }
 
     @Test
-    fun `a region of another server with the same names is downloaded anew, not taken as it is`() = runTest {
-        var server = "http://one"
+    fun `the same build listed by the same server under another address is not downloaded again`() = runTest {
+        var server = "http://192.168.1.2:8080"
         val store = OfflineStore(
             context, http, files, TestScope(StandardTestDispatcher(testScheduler)), dir, io = EmptyCoroutineContext,
         ) { server }
         store.start(koeln)
         advanceUntilIdle()
-        assertEquals("http://one", store.installed.value.single().server)
-        // server two has a region of the same id and build, with other bytes
-        server = "http://two"
-        files.served["/tiles/offline/koeln.20261128T130623Z.pmtiles"] = "MAP!!".toByteArray()
-        files.served["/tiles/offline/koeln.20261128T130623Z.routing.tar"] = "ROUTING".toByteArray()
+        val asked = files.asked.size
+        // the same box, now under its domain: a build's name is its own (time and a random
+        // part, scripts/data/build-offline.sh), so the files there are this build's
+        server = "https://maps.example.org"
         store.start(koeln)
         advanceUntilIdle()
-        assertEquals("http://two", store.installed.value.single().server)
-        assertEquals("MAP!!", store.mapFile(koeln).readText())
-        assertEquals("ROUTING", store.routingFile(koeln).readText())
+        assertEquals(asked, files.asked.size)
+        assertEquals(listOf(koeln), store.installed.value)
     }
 
     @Test

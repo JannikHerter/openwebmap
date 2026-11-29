@@ -677,8 +677,12 @@ export function planUrl(query: TransitQuery): string {
 async function getJson<T>(url: string, signal?: AbortSignal, timeoutMs?: number): Promise<T> {
   const res = await fetch(url, { signal: withTimeout(signal, timeoutMs) });
   if (!res.ok) {
-    // MOTIS answers 4xx when a place can't be matched to the network / is outside the data
-    throw new TransitError(`transit ${res.status}`, res.status >= 400 && res.status < 500);
+    // MOTIS answers 4xx when a place can't be matched to the network / is outside the data;
+    // 429 is the service's "too many plans, try later": an error to retry, no "none found"
+    throw new TransitError(
+      `transit ${res.status}`,
+      res.status >= 400 && res.status < 500 && res.status !== 429,
+    );
   }
   return (await res.json()) as T;
 }
