@@ -199,6 +199,27 @@ class ProgressTest {
     }
 
     @Test
+    fun `stops close together are driven through, and a dead end after them is turned at`() {
+        fun at(m: Double) = LngLat(13.0 + m / 68_640.0, 52.0)
+        fun drive(shape: List<LngLat>, stops: List<Double>, fixes: List<Double>, heading: (Int) -> Double?): Double {
+            var last: Double? = null
+            fixes.forEachIndexed { i, m -> last = snapAhead(shape, at(m), last, 50.0, heading(i), stops)!!.alongM }
+            return last!!
+        }
+        // a straight road with stops at 200 m and 230 m (and two at the same spot): on to 280 m
+        val straight = listOf(at(0.0), at(400.0))
+        val on = (0..28).map { it * 10.0 }
+        assertEquals(280.0, drive(straight, listOf(200.0, 230.0), on) { 90.0 }, 1.5)
+        assertEquals(280.0, drive(straight, listOf(200.0, 200.0), on) { 90.0 }, 1.5)
+        // a stop at 200 m, one 30 m on at the end of a dead end, and back the same road
+        val deadEnd = listOf(at(0.0), at(230.0), at(0.0))
+        val outAndBack = (0..23).map { it * 10.0 } + (22 downTo 5).map { it * 10.0 }
+        for (heading in listOf<(Int) -> Double?>({ i -> if (i <= 23) 90.0 else 270.0 }, { null })) {
+            assertEquals(410.0, drive(deadEnd, listOf(200.0, 230.0), outAndBack, heading), 1.5)
+        }
+    }
+
+    @Test
     fun `a car that turns round 45 m short of its stop is behind on the way out`() {
         // 200 m out to the stop and back; the last fix out 45 m short of it, the next 30 m back
         val turn = listOf(LngLat(13.0, 52.0), LngLat(13.0 + 200 / 68_640.0, 52.0), LngLat(13.0, 52.0))

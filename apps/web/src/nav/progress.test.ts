@@ -212,6 +212,35 @@ describe("snapAhead", () => {
       expect(Math.abs((back?.alongM ?? 0) - 195)).toBeLessThan(1.5);
     }
   });
+  it("drives through stops close together, and turns at a dead end after them", () => {
+    const at = (m: number): LngLat => [13 + m / 68_640, 52];
+    const drive = (
+      shape: LngLat[],
+      stops: number[],
+      fixes: number[],
+      heading: (i: number) => number | undefined,
+    ) => {
+      let last: number | undefined;
+      fixes.forEach((m, i) => {
+        last = snapAhead(shape, at(m), last, 50, heading(i), stops)?.alongM;
+      });
+      return last ?? 0;
+    };
+    // a straight road with stops at 200 m and 230 m (and two at the same spot): on to 280 m
+    const straight = [at(0), at(400)];
+    const on = [...Array(29).keys()].map((i) => i * 10);
+    expect(Math.abs(drive(straight, [200, 230], on, () => 90) - 280)).toBeLessThan(1.5);
+    expect(Math.abs(drive(straight, [200, 200], on, () => 90) - 280)).toBeLessThan(1.5);
+    // a stop at 200 m, one 30 m on at the end of a dead end, and back the same road
+    const deadEnd = [at(0), at(230), at(0)];
+    const outAndBack = [
+      ...[...Array(24).keys()].map((i) => i * 10),
+      ...[...Array(18).keys()].map((i) => (22 - i) * 10),
+    ];
+    for (const heading of [(i: number) => (i <= 23 ? 90 : 270), () => undefined]) {
+      expect(Math.abs(drive(deadEnd, [200, 230], outAndBack, heading) - 410)).toBeLessThan(1.5);
+    }
+  });
   it("keeps a car that turns round 45 m short of its stop behind on the way out", () => {
     // 200 m out to the stop and back; the last fix out 45 m short of it, the next 30 m back
     const at = (m: number): LngLat => [13 + m / 68_640, 52];

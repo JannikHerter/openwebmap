@@ -79,15 +79,17 @@ fun snapAhead(
     // between it and the stop before it, or the start; see `behind`)
     var prev = 0.0
     val known = turnsAlongM.filterNotNull()
-    val at = known.indexOfFirst { t ->
+    val open = known.map { t ->
         val before = min(STOP_REACHED_M, max(0.0, (t - prev) / 2))
         prev = t
         lastAlongM >= t - before && lastAlongM <= t + STOP_REACHED_M
     }
+    // (of two stops close together, the later one whose reach the car is in)
+    val at = open.lastIndexOf(true)
     val near = at >= 0
-    // … and then only up to the next stop: the way back beyond a later stop on the same road
-    // is no turn at this one (that stop would be passed unvisited)
-    val untilM = known.getOrNull(at + 1)?.takeIf { near } ?: Double.POSITIVE_INFINITY
+    // … and then only up to the next stop ahead: the way back beyond a later stop on the same
+    // road is no turn at this one (that stop would be passed unvisited)
+    val untilM = if (near) known.drop(at + 1).firstOrNull { it > lastAlongM } ?: Double.POSITIVE_INFINITY else Double.POSITIVE_INFINITY
     val heading = headingDeg?.takeIf { near }
     // a step back costs more only there too: elsewhere a car that turns round 45 m short of a
     // stop is behind on the way out, not beyond the stop on the way back

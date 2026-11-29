@@ -48,15 +48,17 @@ export function snapAhead(
   // between it and the stop before it, or the start; see `behind`)
   let prev = 0;
   const known = turnsAlongM.filter((t): t is number => t !== undefined);
-  const at = known.findIndex((t) => {
+  const open = known.map((t) => {
     const before = Math.min(STOP_REACHED_M, Math.max(0, (t - prev) / 2));
     prev = t;
     return lastAlongM >= t - before && lastAlongM <= t + STOP_REACHED_M;
   });
+  // (of two stops close together, the later one whose reach the car is in)
+  const at = open.lastIndexOf(true);
   const near = at >= 0;
-  // … and then only up to the next stop: the way back beyond a later stop on the same road
-  // is no turn at this one (that stop would be passed unvisited)
-  const next = near ? known[at + 1] : undefined;
+  // … and then only up to the next stop ahead: the way back beyond a later stop on the same
+  // road is no turn at this one (that stop would be passed unvisited)
+  const next = near ? known.slice(at + 1).find((t) => t > lastAlongM) : undefined;
   const untilM = next ?? Number.POSITIVE_INFINITY;
   const heading = near ? headingDeg : undefined;
   // a step back costs more only there too: elsewhere a car that turns round 45 m short of a
