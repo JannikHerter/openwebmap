@@ -479,28 +479,10 @@ class NavigationSession(
             return
         }
 
-        // Not only along the route: an off-route fix snaps to the end too (300 m past the
-        // destination is "0 m to go" on the route). The fix must really be there, and precise.
-        val fromEndM = distanceM(fix.lngLat, route.shape.last())
         val accuracy = fix.accuracyM ?: 0.0
-        // … and the route must be the one being driven: while a new one is asked for, its end
-        // may be across a canal from the road the car is on.
-        // And the fix must be on the route: one that snaps to its end from the other bank, too
-        // vague to ask for a new route, is not an arrival.
-        if (s.status == RouteStatus.READY && progress.onRoute && progress.remainingM < ARRIVAL_M &&
-            accuracy <= ARRIVAL_MAX_ACCURACY_M && fromEndM <= max(ARRIVAL_RADIUS_M, accuracy)
-        ) {
-            _state.value = s.copy(arrived = true, ahead = null, notice = null)
-            routeJob?.cancel()
-            rerouteJob?.cancel()
-            say(strings.arrived)
-            return
-        }
-        _state.value = s
-
         // the stops reached: along the route only while following it (a new one on its way:
         // a position snapped to the old route beyond a stop says nothing), close to the next
-        // one also on a detour
+        // one also on a detour (also with the fix that arrives: the last stop is still said)
         val trip = plannedWaypoints ?: s.waypoints
         val reachedBefore = reachedStops
         reachedStops = stopsReached(
@@ -512,6 +494,26 @@ class NavigationSession(
             // only shortly before it along the route, not from an earlier stretch passing by
             onRouteM = progress.snap.alongM.takeIf { progress.onRoute },
         )
+
+        // Not only along the route: an off-route fix snaps to the end too (300 m past the
+        // destination is "0 m to go" on the route). The fix must really be there, and precise.
+        val fromEndM = distanceM(fix.lngLat, route.shape.last())
+        // … and the route must be the one being driven: while a new one is asked for, its end
+        // may be across a canal from the road the car is on.
+        // And the fix must be on the route: one that snaps to its end from the other bank, too
+        // vague to ask for a new route, is not an arrival.
+        if (s.status == RouteStatus.READY && progress.onRoute && progress.remainingM < ARRIVAL_M &&
+            accuracy <= ARRIVAL_MAX_ACCURACY_M && fromEndM <= max(ARRIVAL_RADIUS_M, accuracy)
+        ) {
+            _state.value = s.copy(arrived = true, ahead = null, notice = null)
+            routeJob?.cancel()
+            rerouteJob?.cancel()
+            // a stop reached with this same fix first, not cut off
+            announceStops(route, trip, reachedBefore, reachedStops)
+            say(strings.arrived, interrupt = reachedStops == reachedBefore)
+            return
+        }
+        _state.value = s
 
         if (guided) {
             announceManeuver(route, progress, fix)

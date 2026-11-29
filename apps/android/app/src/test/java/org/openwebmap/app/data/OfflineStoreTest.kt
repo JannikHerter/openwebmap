@@ -658,6 +658,30 @@ class OfflineStoreTest {
     }
 
     @Test
+    fun `a discard tapped before the server changed throws away the parts its row showed`() = runTest {
+        var server = "http://one"
+        val store = OfflineStore(
+            context, http, files, TestScope(StandardTestDispatcher(testScheduler)), dir, io = EmptyCoroutineContext,
+        ) { server }
+        files.cutAfter = 3
+        store.start(koeln)
+        advanceUntilIdle()
+        store.cancel()
+        server = "http://two"
+        serveRebuilt()
+        store.start(rebuilt)
+        advanceUntilIdle()
+        store.cancel()
+        advanceUntilIdle()
+        // server two's begun download discarded; the setting goes back to one before that runs
+        store.discard("koeln")
+        server = "http://one"
+        advanceUntilIdle()
+        assertFalse(File(store.mapFile(rebuilt).path + ".part").exists())
+        assertTrue(File(store.mapFile(koeln).path + ".part").exists())
+    }
+
+    @Test
     fun `deleting another region takes no waiting download back`() = runTest {
         val store = store()
         val list = CompletableDeferred<String>()

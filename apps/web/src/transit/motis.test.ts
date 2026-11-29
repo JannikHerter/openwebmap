@@ -126,6 +126,12 @@ describe("parsePlan", () => {
       legGeometry: { points: "_ibE_seK_seK_seK", precision: 5, length: 2 },
     };
     expect(withLegs(sameName)).toHaveLength(legs.length);
+    // two platforms 8 m apart, 45 s walked along a line between them: kept too
+    const near: Leg = {
+      ...sameName,
+      to: { ...sameName.to, lat: at(1).to.lat + 8 / 110_540, lon: at(1).to.lon },
+    };
+    expect(withLegs(near)).toHaveLength(legs.length);
   });
 
   it("keeps a short walk that has steps, or that nobody could check", () => {

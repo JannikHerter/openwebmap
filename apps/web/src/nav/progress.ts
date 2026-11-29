@@ -11,6 +11,9 @@ const SNAP_AHEAD_M = 2000;
 /** Metres of distance from the line one metre along the route is worth: prefer the spot
  * the driver is most likely at when two parts of the route are both close. */
 const ALONG_WEIGHT = 0.02;
+/** … and one metre back along it (GPS jitter only): after turning round at a stop on the same
+ * road, the way back ahead is the car's, not the way out behind it at the same distance. */
+const BACK_WEIGHT = 0.1;
 const R = 6_371_000;
 const rad = Math.PI / 180;
 
@@ -49,7 +52,11 @@ export function snapAhead(
       const py = ay + dy * tt;
       const d = Math.hypot(px, py);
       const alongM = along + segLen * tt;
-      const score = d + Math.abs(alongM - lastAlongM) * ALONG_WEIGHT;
+      const score =
+        d +
+        (alongM >= lastAlongM
+          ? (alongM - lastAlongM) * ALONG_WEIGHT
+          : (lastAlongM - alongM) * BACK_WEIGHT);
       if (score < bestScore) {
         bestScore = score;
         best = { index: i, point: [p[0] + px / kx, p[1] + py / ky], distanceM: d, alongM };

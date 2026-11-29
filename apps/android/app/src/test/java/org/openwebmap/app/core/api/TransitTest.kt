@@ -98,6 +98,10 @@ class TransitTest {
         )
         val bothKept = parsePlan(res.copy(itineraries = listOf(first.copy(legs = legs.take(2) + sameName + legs.drop(3))))).itineraries.first().legs
         assertEquals(legs.size, bothKept.size)
+        // two platforms 8 m apart, 45 s walked along a line between them: kept too
+        val near = sameName.copy(to = busStation.copy(lat = legs[1].to.lat + 8 / 110_540.0, lon = legs[1].to.lon))
+        val nearKept = parsePlan(res.copy(itineraries = listOf(first.copy(legs = legs.take(2) + near + legs.drop(3))))).itineraries.first().legs
+        assertEquals(legs.size, nearKept.size)
     }
 
     @Test

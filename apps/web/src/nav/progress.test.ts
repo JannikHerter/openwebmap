@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Route } from "../directions/valhalla.ts";
-import type { LngLat } from "../lib/geo.ts";
+import { cumulative, type LngLat } from "../lib/geo.ts";
 import type { Place } from "../search/photon.ts";
 import {
   passedStops,
@@ -163,6 +163,22 @@ describe("snapAhead", () => {
   });
   it("stays on the way out, though the way back is closer", () => {
     expect(snapAhead(outAndBack, [13.0105, 52.00007], 700, 50)?.index).toBe(1);
+  });
+  it("follows the way back after turning round at a stop on the same road", () => {
+    // to a stop at the end of a road and back the same way (Valhalla's line both ways)
+    const turn: LngLat[] = [
+      [13, 52],
+      [13.01, 52],
+      [13, 52],
+    ];
+    const steps = [...Array(11).keys()];
+    const fixes = [...steps, ...steps.slice(0, 10).reverse()].map(
+      (i): LngLat => [13 + i * 0.001, 52],
+    );
+    let last: number | undefined;
+    for (const p of fixes) last = snapAhead(turn, p, last, 50)?.alongM;
+    // at the end of the way back, not at its start
+    expect(last).toBeCloseTo(cumulative(turn).at(-1) ?? 0, 0);
   });
   it("searches the whole route when nothing near the last spot fits", () => {
     expect(snapAhead(outAndBack, [13.005, 52], 2700, 50)?.index).toBe(0);

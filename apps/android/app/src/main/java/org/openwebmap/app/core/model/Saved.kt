@@ -67,7 +67,7 @@ fun namesOnePlace(label: String, name: String): Boolean {
  */
 fun resolveTapped(label: String, tapped: Place, near: List<Place>, withinM: Double = 150.0): Place? {
     // the nearest first: of two branches of one name, the one at the tap
-    val limit = if (isTransitStop(tapped) && !isLarge(tapped)) minOf(withinM, STOP_MATCH_M) else withinM
+    val limit = if (isPointStop(tapped)) minOf(withinM, STOP_MATCH_M) else withinM
     val close = near.filter { distanceM(it.lngLat, tapped.lngLat) < limit }.sortedBy { distanceM(it.lngLat, tapped.lngLat) }
     // (a bus stop is no rail station of its name, also in the index's answer)
     val same = close.filter { sameName(it.name, label) && stopForStop(tapped, it) && busForBus(tapped, it) }
@@ -100,7 +100,7 @@ private fun sameSort(tapped: Place, p: Place): Boolean {
 fun savedTapped(label: String, tapped: Place, saved: List<Place>): Place? {
     val withinM = when {
         isLarge(tapped) -> LARGE_MATCH_M
-        isTransitStop(tapped) -> STOP_MATCH_M
+        isPointStop(tapped) -> STOP_MATCH_M
         else -> SAVED_MATCH_M
     }
     val candidates = saved.filter {
@@ -142,6 +142,15 @@ const val SAVED_MATCH_M = 30.0
 
 /** … and a stop (a point: its label is where it is saved; the other direction's is across the street). */
 const val STOP_MATCH_M = 10.0
+
+/**
+ * A stop of one direction, a point (a bus or tram stop, a platform): the other direction's
+ * stop of its name is across the street. Not a bus station or ferry terminal (often an area,
+ * its label far from its saved point).
+ */
+private fun isPointStop(tapped: Place): Boolean = tapped.category?.substringAfter('=', "") in POINT_STOPS
+
+private val POINT_STOPS = setOf("bus_stop", "tram_stop", "platform", "stop_position")
 
 /** … and a large one (see `isLarge`). */
 const val LARGE_MATCH_M = 150.0

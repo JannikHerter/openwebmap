@@ -468,9 +468,10 @@ class OfflineStore(
         if (!isRegionId(id)) return
         val stopped = if (!elsewhere && _download.value?.region?.id == id) job.also { cancel() } else null
         if (!elsewhere) wish(id)
+        // whose parts these are, as the row tapped said: of the server set at the tap
+        val server = serverOf()
         scope.launch(io) {
             stopped?.join()
-            val server = serverOf()
             val parts = partsOf(id).filter { ((serverOfPart(it) ?: server) == server) != elsewhere }
             if (elsewhere || _download.value?.region?.id != id) deleteParts(parts)
             noteBegun()

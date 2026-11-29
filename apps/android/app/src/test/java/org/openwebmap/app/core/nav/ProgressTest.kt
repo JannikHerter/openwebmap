@@ -3,6 +3,7 @@ package org.openwebmap.app.core.nav
 import org.junit.Assert.assertEquals
 import org.junit.Test
 import org.openwebmap.app.core.geo.LngLat
+import org.openwebmap.app.core.geo.cumulative
 import org.openwebmap.app.core.model.Maneuver
 import org.openwebmap.app.core.model.Place
 import org.openwebmap.app.core.model.Route
@@ -168,6 +169,17 @@ class ProgressTest {
     @Test
     fun `stays on the way out, though the way back is closer`() {
         assertEquals(1, snapAhead(outAndBack, LngLat(13.0105, 52.00007), 700.0, 50.0)?.index)
+    }
+
+    @Test
+    fun `after turning round at a stop on the same road, the way back is followed`() {
+        // to a stop at the end of a road and back the same way (Valhalla's line both ways)
+        val turn = listOf(LngLat(13.0, 52.0), LngLat(13.01, 52.0), LngLat(13.0, 52.0))
+        var last: Double? = null
+        val fixes = (0..10).map { LngLat(13.0 + it * 0.001, 52.0) } + (9 downTo 0).map { LngLat(13.0 + it * 0.001, 52.0) }
+        for (p in fixes) last = snapAhead(turn, p, last, 50.0)!!.alongM
+        // at the end of the way back, not at its start
+        assertEquals(cumulative(turn).last(), last!!, 1.0)
     }
 
     @Test

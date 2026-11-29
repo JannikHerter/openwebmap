@@ -344,6 +344,8 @@ export function Navigation() {
   // reached" is said for and what a reroute leaves out
   // (of this route's line: a new route is a new count, the same one with more details is not)
   const reached = useRef<{ shape: unknown; n: number }>({ shape: undefined, n: 0 });
+  /** The position whose "stop reached" was said last: the arrival with it is queued behind it. */
+  const stopSaidAt = useRef<Fix | undefined>(undefined);
   // the route is one asked from where the car was (a reroute), not the planned trip's
   const rerouted = useRef(false);
   const [faster, setFaster] = useState<{ savingS: number; until: number }>();
@@ -501,6 +503,7 @@ export function Navigation() {
         spoken.current.add(key);
         // queued behind a turn prompt of this same position, not cutting it off
         speak(t("stopReached", { name: waypoints[i]?.name ?? "" }), muted, voiceRef.current, false);
+        stopSaidAt.current = fix;
       }
     }
     if (progress.snap.distanceM > OFF_ROUTE_M && (fix.accuracyM ?? 0) < OFF_ROUTE_M) {
@@ -748,8 +751,11 @@ export function Navigation() {
     progress.remainingM < ARRIVAL_M &&
     (fix?.accuracyM ?? 0) <= ARRIVAL_MAX_ACCURACY_M &&
     fromEndM <= Math.max(ARRIVAL_RADIUS_M, fix?.accuracyM ?? 0);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: once per arrival, with its fix
   useEffect(() => {
-    if (arrived) speak(t("arrived"), muted, voiceRef.current);
+    // after a "stop reached" of this same position (the last stop just before the end), not
+    // cutting it off
+    if (arrived) speak(t("arrived"), muted, voiceRef.current, stopSaidAt.current !== fix);
   }, [arrived, muted]);
 
   // arrived by car/motorbike: remember where it is parked (on this device only)

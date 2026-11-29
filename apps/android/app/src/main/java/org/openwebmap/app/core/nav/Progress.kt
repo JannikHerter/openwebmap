@@ -31,6 +31,12 @@ private const val SNAP_AHEAD_M = 2000.0
  * driver is most likely at when two parts of the route are both close.
  */
 private const val ALONG_WEIGHT = 0.02
+
+/**
+ * … and one metre back along it (GPS jitter only): after turning round at a stop on the same
+ * road, the way back ahead is the car's, not the way out behind it at the same distance.
+ */
+private const val BACK_WEIGHT = 0.1
 private const val R = 6_371_000.0
 private const val RAD = PI / 180
 
@@ -65,7 +71,7 @@ fun snapAhead(shape: List<LngLat>, p: LngLat, lastAlongM: Double?, maxDistanceM:
             val py = ay + dy * t
             val d = hypot(px, py)
             val alongM = along + segLen * t
-            val score = d + abs(alongM - lastAlongM) * ALONG_WEIGHT
+            val score = d + if (alongM >= lastAlongM) (alongM - lastAlongM) * ALONG_WEIGHT else (lastAlongM - alongM) * BACK_WEIGHT
             if (score < bestScore) {
                 bestScore = score
                 best = Snap(i, LngLat(p.lon + px / kx, p.lat + py / ky), d, alongM)

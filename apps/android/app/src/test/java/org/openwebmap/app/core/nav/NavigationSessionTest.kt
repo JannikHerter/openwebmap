@@ -1613,6 +1613,22 @@ class NavigationSessionTest {
     }
 
     @Test
+    fun `a last stop just before the destination is heard with the fix that arrives`() = navTest {
+        val bakery = Place(id = "N9", name = "Bäckerei", lngLat = onRoute(totalM - 10))
+        session.start(route, listOf(start, bakery, goal), RouteOptions())
+        session.onFix(fix(onRoute(totalM - 300)))
+        // one fix past both: at the destination
+        session.onFix(fix(route.shape.last()))
+        assertTrue(state.arrived)
+        val said = voice.said.map { it.text }
+        val stop = said.indexOf("Stop reached: Bäckerei")
+        val arrived = said.indexOf("You have arrived")
+        assertTrue("$said", stop >= 0 && arrived > stop)
+        // queued after it, not cutting it off
+        assertFalse(voice.said[arrived].interrupt)
+    }
+
+    @Test
     fun `a stop reached with the position that asks for a new route is still heard`() = navTest {
         http.on("/api/route/route") { ok(fixture("route/koeln-car-reroute.json")) }
         val shape = route.shape

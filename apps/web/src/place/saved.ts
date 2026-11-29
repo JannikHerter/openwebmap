@@ -130,8 +130,7 @@ export function resolveTapped(
   // the nearest first: of two branches of one name, the one at the tap
   const away = (p: Place) => distanceM(p.lngLat, tapped.lngLat);
   // a stop within 10 m: the one of the other direction, across the street, has the same name
-  const limit =
-    isTransitStop(tapped) && !isLarge(tapped) ? Math.min(withinM, STOP_MATCH_M) : withinM;
+  const limit = isPointStop(tapped) ? Math.min(withinM, STOP_MATCH_M) : withinM;
   const close = near.filter((p) => away(p) < limit).sort((a, b) => away(a) - away(b));
   // (a bus stop is no rail station of its name, also in the index's answer)
   const same = close.filter(
@@ -167,6 +166,14 @@ export const SAVED_MATCH_M = 30;
 
 /** … and a stop (a point: its label is where it is saved; the other direction's is across the street). */
 export const STOP_MATCH_M = 10;
+
+/**
+ * A stop of one direction, a point (a bus or tram stop, a platform): the other direction's
+ * stop of its name is across the street. Not a bus station or ferry terminal (often an area,
+ * its label far from its saved point).
+ */
+const POINT_STOPS = new Set(["bus_stop", "tram_stop", "platform", "stop_position"]);
+const isPointStop = (tapped: Place) => POINT_STOPS.has(tapped.category?.split("=")[1] ?? "");
 
 /** … and a large one (see `isLarge`). */
 export const LARGE_MATCH_M = 150;
@@ -238,7 +245,7 @@ const sortOf = (category: string | undefined) =>
 export function savedTapped(label: string, tapped: Place, saved: Place[]): Place | undefined {
   const withinM = isLarge(tapped)
     ? LARGE_MATCH_M
-    : isTransitStop(tapped)
+    : isPointStop(tapped)
       ? STOP_MATCH_M
       : SAVED_MATCH_M;
   const candidates = saved.filter(

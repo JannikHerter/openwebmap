@@ -166,6 +166,15 @@ describe("a label tapped on the map", () => {
     expect(savedTapped("Neumarkt", tapped("Neumarkt", "bus_stop"), [northbound])).toBeUndefined();
     // … nor the index's answer of only that stop
     expect(resolveTapped("Neumarkt", tapped("Neumarkt", "bus_stop"), [northbound])).toBeUndefined();
+    // a bus station (often an area) saved 25 m from its label: still it
+    const zob: Place = {
+      id: "w26",
+      name: "ZOB",
+      lngLat: [6.9405, 50.9366 + 25 / 110_540],
+      category: "amenity=bus_station",
+    };
+    expect(savedTapped("ZOB", tapped("ZOB", "bus_station"), [zob])).toBe(zob);
+    expect(resolveTapped("ZOB", tapped("ZOB", "bus_station"), [zob])).toBe(zob);
     const atStop = { ...northbound, lngLat: [6.9405, 50.9366 + 4 / 110_540] as [number, number] };
     expect(savedTapped("Neumarkt", tapped("Neumarkt", "bus_stop"), [atStop])).toBe(atStop);
     // a station and its bus stop of one name, both saved: the one of the tapped sort

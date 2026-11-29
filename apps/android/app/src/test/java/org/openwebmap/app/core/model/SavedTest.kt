@@ -69,6 +69,10 @@ class SavedTest {
         assertNull(savedTapped("Neumarkt", tapped("Neumarkt", "bus_stop"), listOf(northbound)))
         // … nor the index's answer of only that stop
         assertNull(resolveTapped("Neumarkt", tapped("Neumarkt", "bus_stop"), listOf(northbound)))
+        // a bus station (often an area) saved 25 m from its label: still it
+        val zob = Place(id = "w26", name = "ZOB", lngLat = LngLat(6.9405, 50.9366 + 25 / 110_540.0), category = "amenity=bus_station")
+        assertEquals(zob, savedTapped("ZOB", tapped("ZOB", "bus_station"), listOf(zob)))
+        assertEquals(zob, resolveTapped("ZOB", tapped("ZOB", "bus_station"), listOf(zob)))
         val atStop = northbound.copy(lngLat = LngLat(6.9405, 50.9366 + 4 / 110_540.0))
         assertEquals(atStop, savedTapped("Neumarkt", tapped("Neumarkt", "bus_stop"), listOf(atStop)))
         // a station and its bus stop of one name, both saved: the one of the tapped sort
