@@ -110,10 +110,15 @@ fun savedTapped(label: String, tapped: Place, saved: List<Place>): Place? {
  * lose its star) for the other. Unknown sorts say nothing.
  */
 private fun busForBus(tapped: Place, p: Place): Boolean {
-    if (tapped.category == null || p.category == null) return true
-    if (!isTransitStop(tapped) || !isTransitStop(p)) return true
-    return (sortOf(tapped.category) == "bus") == (sortOf(p.category) == "bus")
+    // only what is surely one or the other: a stop tagged as a platform or a stop position
+    // (as many bus stops are, beside highway=bus_stop) says nothing
+    fun bus(c: String?) = c?.contains("bus") == true
+    fun rail(c: String?) = c?.substringAfter('=', "") in RAIL_STATIONS
+    return !((bus(tapped.category) && rail(p.category)) || (rail(tapped.category) && bus(p.category)))
 }
+
+/** Sorts that are surely a station of trains (or trams, the underground), never a bus stop. */
+private val RAIL_STATIONS = setOf("station", "halt", "train_station", "subway_station", "light_rail_station", "tram_stop")
 
 /** A rough sort, the same for the map's kinds and the index's tags: a bus stop, or not. */
 private fun sortOf(category: String?): String = when {

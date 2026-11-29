@@ -72,6 +72,9 @@ class SavedTest {
         assertNull(savedTapped("Köln Hbf", tapped("Köln Hbf", "bus_stop"), listOf(hbf)))
         assertNull(savedTapped("Köln Hbf", tapped("Köln Hbf", "station"), listOf(hbfBus.copy(lngLat = LngLat(6.9405 + 100 / 70_000.0, 50.9366)))))
         assertEquals(hbf, savedTapped("Köln Hbf", tapped("Köln Hbf", "station"), listOf(hbf)))
+        // a bus stop saved with its platform tag (as many are): still the bus stop tapped
+        val platform = hbfBus.copy(id = "n23", category = "public_transport=platform")
+        assertEquals(platform, savedTapped("Köln Hbf", tapped("Köln Hbf", "bus_stop"), listOf(platform)))
         // a place saved already is found among the saved ones, with no search at all
         val saved = Place(id = "n6", name = "Café Reichard", lngLat = LngLat(6.9405, 50.9367), category = "amenity=cafe")
         assertEquals(saved, savedTapped("Café Reichard", tapped("Café Reichard", "cafe"), listOf(saved)))

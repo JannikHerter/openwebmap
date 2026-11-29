@@ -344,6 +344,8 @@ export function Navigation() {
   // reached" is said for and what a reroute leaves out
   // (of this route's line: a new route is a new count, the same one with more details is not)
   const reached = useRef<{ shape: unknown; n: number }>({ shape: undefined, n: 0 });
+  // the route is one asked from where the car was (a reroute), not the planned trip's
+  const rerouted = useRef(false);
   const [faster, setFaster] = useState<{ savingS: number; until: number }>();
 
   useWakeLock();
@@ -489,6 +491,7 @@ export function Navigation() {
         before,
         progress.snap.distanceM <= OFF_ROUTE_M ? progress.snap.alongM : undefined,
         (fix.accuracyM ?? 0) < OFF_ROUTE_M ? fix.lngLat : undefined,
+        rerouted.current,
       );
       // "Stop reached" for each stop reached with this position
       for (let i = before + 1; i <= reached.current.n; i++) {
@@ -518,6 +521,7 @@ export function Navigation() {
           lngLat: fix.lngLat,
           isMyLocation: true,
         };
+        rerouted.current = true;
         dispatch({
           type: "reroute",
           // the stops reached stay behind (and only those)
@@ -705,7 +709,8 @@ export function Navigation() {
     const timer = setTimeout(() => {
       retries.current += 1;
       const here = fixRef.current;
-      if (here)
+      if (here) {
+        rerouted.current = true;
         dispatch({
           type: "reroute",
           waypoints: [
@@ -713,6 +718,7 @@ export function Navigation() {
             ...waypoints.slice(1),
           ],
         });
+      }
       dispatch({ type: "retryRoutes" });
     }, delay);
     return () => clearTimeout(timer);

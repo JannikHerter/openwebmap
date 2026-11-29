@@ -170,7 +170,15 @@ private fun stopPositions(route: Route, waypoints: List<Place>): List<Double?> =
  * Reached stays reached. Close is at most half the way from the stop before (stops a few
  * metres apart are reached one after the other).
  */
-fun stopsReached(route: Route, waypoints: List<Place>, reached: Int, onRouteAlongM: Double?, at: LngLat?): Int {
+fun stopsReached(
+    route: Route,
+    waypoints: List<Place>,
+    reached: Int,
+    onRouteAlongM: Double?,
+    at: LngLat?,
+    /** The trip starts where the car was when a new route was asked: no stop lies before it. */
+    fromHere: Boolean = false,
+): Int {
     val stops = waypoints.size - 2
     if (stops <= 0) return 0
     val along = stopPositions(route, waypoints)
@@ -180,7 +188,9 @@ fun stopsReached(route: Route, waypoints: List<Place>, reached: Int, onRouteAlon
         val ahead = along.getOrNull(n)
         if (onRouteAlongM != null && ahead != null && ahead - onRouteAlongM > STOP_APPROACH_M) break
         val next = waypoints[n + 1].lngLat
-        val radius = if (n == 0) STOP_NEAR_M else min(STOP_NEAR_M, distanceM(waypoints[n].lngLat, next) / 2)
+        // (from the trip's start too: a shop 35 m from it is not reached before the car moves;
+        // after a reroute that start is only where the car was, and the full radius holds)
+        val radius = if (n == 0 && fromHere) STOP_NEAR_M else min(STOP_NEAR_M, distanceM(waypoints[n].lngLat, next) / 2)
         if (distanceM(at, next) > radius) break
         n++
     }

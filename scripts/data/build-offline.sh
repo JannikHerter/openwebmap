@@ -3,6 +3,7 @@
 #
 #   data/tiles/offline/<id>.<build>.pmtiles       the map of the region (cut from data/tiles/basemap.pmtiles)
 #   data/tiles/offline/<id>.<build>.routing.tar   Valhalla's routing tiles of the region
+#   data/tiles/offline/<id>.<build>.json          what the build was cut with (name, box)
 #   data/tiles/offline/regions.json               the list the app shows, with sizes and builds
 #
 # <build> is the time of the build (20261128T130623Z). A build's files never change: the app

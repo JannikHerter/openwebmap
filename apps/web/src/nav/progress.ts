@@ -185,6 +185,8 @@ export function stopsReached(
   reached: number,
   onRouteAlongM: number | undefined,
   at: LngLat | undefined,
+  /** The trip starts where the car was when a new route was asked: no stop lies before it. */
+  fromHere = false,
 ): number {
   const stops = waypoints.length - 2;
   if (stops <= 0) return 0;
@@ -207,7 +209,10 @@ export function stopsReached(
     const next = waypoints[n + 1]?.lngLat;
     const before = waypoints[n]?.lngLat;
     if (!next || !before) break;
-    const radius = n === 0 ? STOP_NEAR_M : Math.min(STOP_NEAR_M, distanceM(before, next) / 2);
+    // (from the trip's start too: a shop 35 m from it is not reached before the car moves;
+    // after a reroute that start is only where the car was, and the full radius holds)
+    const radius =
+      n === 0 && fromHere ? STOP_NEAR_M : Math.min(STOP_NEAR_M, distanceM(before, next) / 2);
     if (distanceM(at, next) > radius) break;
     n++;
   }

@@ -292,6 +292,9 @@ class NavigationSession(
      */
     private var reachedStops = 0
 
+    /** The route is one asked from where the car was (a reroute, a faster way), not the planned trip's. */
+    private var routeFromHere = false
+
     /** A turn prompt is queued behind what is being said (see NOTICE_SPEECH_MS). */
     private var queueTurns = false
 
@@ -336,6 +339,7 @@ class NavigationSession(
         // again from the same spot would only bring the same route
         reroutedFrom = waypoints.firstOrNull()?.takeIf { it.isMyLocation }?.lngLat
         announced.clear()
+        routeFromHere = false
         chosenGapS = fastestTimeS?.let { max(0.0, route.timeS - it) } ?: 0.0
         choseAlternative = fastestTimeS != null
         retries = 0
@@ -503,6 +507,7 @@ class NavigationSession(
             route, trip, reachedStops,
             progress.snap.alongM.takeIf { progress.onRoute && s.status == RouteStatus.READY },
             fix.lngLat.takeIf { accuracy < OFF_ROUTE_M },
+            fromHere = routeFromHere,
         )
         // said also from a car park beside the route (not only while guided along it)
         announceStops(route, trip, reachedBefore, reachedStops)
@@ -746,6 +751,7 @@ class NavigationSession(
     /** Goes on with another route (a reroute, or a faster way found while driving). */
     private fun takeRoute(route: Route, waypoints: List<Place>) {
         val s = _state.value ?: return
+        routeFromHere = true
         // the fastest way now: an earlier choice of an alternative no longer holds it back
         chosenGapS = 0.0
         choseAlternative = false

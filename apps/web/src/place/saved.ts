@@ -188,10 +188,25 @@ const isLarge = (tapped: Place) => LARGE_KINDS.has(tapped.category?.split("=")[1
  * lose its star) for the other. Unknown sorts say nothing.
  */
 function busForBus(tapped: Place, p: Place): boolean {
-  if (!tapped.category || !p.category) return true;
-  if (!isTransitStop(tapped) || !isTransitStop(p)) return true;
-  return (sortOf(tapped.category) === "bus") === (sortOf(p.category) === "bus");
+  // only what is surely one or the other: a stop tagged as a platform or a stop position (as
+  // many bus stops are, beside highway=bus_stop) says nothing
+  const bus = (c: string | undefined) => !!c?.includes("bus");
+  const rail = (c: string | undefined) => RAIL_STATIONS.has(c?.split("=")[1] ?? "");
+  return !(
+    (bus(tapped.category) && rail(p.category)) ||
+    (rail(tapped.category) && bus(p.category))
+  );
 }
+
+/** Sorts that are surely a station of trains (or trams, the underground), never a bus stop. */
+const RAIL_STATIONS = new Set([
+  "station",
+  "halt",
+  "train_station",
+  "subway_station",
+  "light_rail_station",
+  "tram_stop",
+]);
 
 /** A rough sort, the same for the map's kinds and the index's tags: a bus stop, or not. */
 const sortOf = (category: string | undefined) =>

@@ -129,7 +129,10 @@ describe("rerouteWaypoints", () => {
     // after a reroute the trip starts where the car was: the first stop's radius is the full 40 m
     const m = 1 / 68_500;
     const fromHere = [at(13.02 - 50 * m, "here"), at(13.02, "B"), at(13.1, "D")];
-    expect(stopsReached(route, fromHere, 0, undefined, [13.02 + 30 * m, 52])).toBe(1);
+    expect(stopsReached(route, fromHere, 0, undefined, [13.02 + 30 * m, 52], true)).toBe(1);
+    // … but on the planned trip a shop 35 m from its start is not reached before the car moves
+    const shop = [at(13, "A"), at(13 + 35 * m, "shop"), at(13.1, "D")];
+    expect(stopsReached(route, shop, 0, 0, [13, 52])).toBe(0);
   });
 
   it("drops the stops already passed and keeps the destination", () => {

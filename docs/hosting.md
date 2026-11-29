@@ -285,7 +285,8 @@ builds the images on the box (`up -d --build`).
 `scripts/data/update-region.sh` runs all of these (except transit, unless listed in `STEPS`,
 and except the offline regions: they are optional, 1–2 GB per federal state, and built from
 the finished map and graph, so run `build-offline.sh` on the serving box afterwards; it
-writes a build's two files first and `regions.json` last, so the list never names files
+writes a build's two files and its record (`<id>.<build>.json`: name and box) first and
+`regions.json` last, so the list never names files
 that are not there yet. Phones with a region of the old graph keep using it until they
 update),
 in parallel where possible. It peaks at ~18 GB RAM (Valhalla build + geocoder import; ~25 GB
