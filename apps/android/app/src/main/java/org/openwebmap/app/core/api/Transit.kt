@@ -405,14 +405,16 @@ internal fun parseLeg(leg: MotisLeg): TransitLeg {
 }
 
 /**
- * A walk from a stop to that same stop: the same id, or with no way walked (no distance, no
- * line) between two ends a few metres apart or of one name (MOTIS' change of platform at one
+ * A walk from a stop to that same stop: the same id, or with no way walked (no distance and no
+ * line, or a distance under a metre: the transit service's walk to a stop as the destination) between two ends a few metres apart or of one name (MOTIS' change of platform at one
  * station, "Köln Messe/Deutz Bf" to "Köln Messe/Deutz Bf"). Two stops with a way walked between
  * them are two stops, however close and whatever they are called.
  */
 private fun sameStop(a: TransitStop, b: TransitStop, walk: MotisLeg): Boolean =
     (a.stopId != null && a.stopId == b.stopId) ||
-        (walk.distance == null && walk.legGeometry.points.isEmpty() && (distanceM(a.lngLat, b.lngLat) < 10 || (a.name.isNotBlank() && a.name == b.name)))
+        (noWay(walk) && (distanceM(a.lngLat, b.lngLat) < 10 || (a.name.isNotBlank() && a.name == b.name)))
+
+private fun noWay(walk: MotisLeg): Boolean = walk.distance?.let { it < 1 } ?: walk.legGeometry.points.isEmpty()
 
 internal fun parseItinerary(it: MotisItinerary): TransitItinerary {
     // MOTIS adds 0-minute walks between two legs at the same stop; they only add noise. Not

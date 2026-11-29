@@ -14,6 +14,13 @@ const ALONG_WEIGHT = 0.02;
 /** … and one metre back along it (GPS jitter only): after turning round at a stop on the same
  * road, the way back ahead is the car's, not the way out behind it at the same distance. */
 const BACK_WEIGHT = 0.1;
+/** … and a stretch running against the direction the car moves: where the way out and the way
+ * back of a stop share one road, the one the car drives along is the car's (also with no fix
+ * at the turn itself). */
+const AGAINST_M = 30;
+/** Against: about the opposite way (the way out of a shared road is 180° from the way back; a
+ * road just turned into is far less from the direction the car came in, also at a sharp turn). */
+const AGAINST_DEG = 150;
 const R = 6_371_000;
 const rad = Math.PI / 180;
 
@@ -27,6 +34,7 @@ export function snapAhead(
   p: LngLat,
   lastAlongM: number | undefined,
   maxDistanceM: number,
+  headingDeg?: number,
 ): Snap | undefined {
   if (lastAlongM === undefined) return snapToLine(shape, p);
   const kx = Math.cos(p[1] * rad) * R * rad;
@@ -52,11 +60,17 @@ export function snapAhead(
       const py = ay + dy * tt;
       const d = Math.hypot(px, py);
       const alongM = along + segLen * tt;
+      const turn =
+        headingDeg === undefined || segLen === 0
+          ? 0
+          : Math.abs(((Math.atan2(dx, dy) / rad - headingDeg) % 360) + 360) % 360;
+      const against = Math.min(turn, 360 - turn) > AGAINST_DEG;
       const score =
         d +
         (alongM >= lastAlongM
           ? (alongM - lastAlongM) * ALONG_WEIGHT
-          : (lastAlongM - alongM) * BACK_WEIGHT);
+          : (lastAlongM - alongM) * BACK_WEIGHT) +
+        (against ? AGAINST_M : 0);
       if (score < bestScore) {
         bestScore = score;
         best = { index: i, point: [p[0] + px / kx, p[1] + py / ky], distanceM: d, alongM };

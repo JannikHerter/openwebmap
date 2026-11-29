@@ -198,6 +198,9 @@ const LARGE_KINDS = new Set([
   "campus",
   "station",
   "train_station",
+  // (often an area, with its label far from its saved point)
+  "bus_station",
+  "ferry_terminal",
 ]);
 
 const isLarge = (tapped: Place) => LARGE_KINDS.has(tapped.category?.split("=")[1] ?? "");

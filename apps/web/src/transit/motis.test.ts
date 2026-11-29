@@ -132,6 +132,20 @@ describe("parsePlan", () => {
       to: { ...sameName.to, lat: at(1).to.lat + 8 / 110_540, lon: at(1).to.lon },
     };
     expect(withLegs(near)).toHaveLength(legs.length);
+    // to a stop as the destination: the transit service's walk of 0 m to it, left out
+    const lastStop = (legs[legs.length - 2] as Leg).to;
+    const toEnd: Leg = {
+      ...(legs[legs.length - 1] as Leg),
+      duration: 0,
+      distance: 0,
+      from: lastStop,
+      to: { ...lastStop, name: "END", stopId: undefined, lat: lastStop.lat + 3 / 110_540 },
+    };
+    const ending = parsePlan({
+      ...res,
+      itineraries: [{ ...first, legs: [...legs.slice(0, -1), toEnd] }],
+    }).itineraries[0]?.legs;
+    expect(ending).toHaveLength(legs.length - 1);
   });
 
   it("keeps a short walk that has steps, or that nobody could check", () => {

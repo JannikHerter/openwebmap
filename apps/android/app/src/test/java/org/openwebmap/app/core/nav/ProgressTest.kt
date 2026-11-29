@@ -183,6 +183,21 @@ class ProgressTest {
     }
 
     @Test
+    fun `after turning round at a stop with no position at the turn, the way back is followed`() {
+        // 100 m out and back; positions up to 70 m out, then from 68 m back (none at the turn)
+        val turn = listOf(LngLat(13.0, 52.0), LngLat(13.0 + 100 / 68_640.0, 52.0), LngLat(13.0, 52.0))
+        fun at(m: Double) = LngLat(13.0 + m / 68_640.0, 52.0)
+        var last: Double? = null
+        for (m in listOf(0.0, 10.0, 20.0, 30.0, 40.0, 50.0, 60.0, 70.0)) last = snapAhead(turn, at(m), last, 50.0, 90.0)!!.alongM
+        for (m in listOf(68.0, 60.0, 52.0, 40.0, 30.0, 20.0, 10.0, 0.0)) last = snapAhead(turn, at(m), last, 50.0, 270.0)!!.alongM
+        assertEquals(200.0, last!!, 1.5)
+        // without a direction it can't be told: the way out, behind (a wrong way)
+        var blind: Double? = 70.0
+        for (m in listOf(68.0, 60.0)) blind = snapAhead(turn, at(m), blind, 50.0)!!.alongM
+        assertEquals(60.0, blind!!, 1.5)
+    }
+
+    @Test
     fun `searches the whole route when nothing near the last spot fits`() {
         assertEquals(0, snapAhead(outAndBack, LngLat(13.005, 52.0), 2700.0, 50.0)?.index)
     }

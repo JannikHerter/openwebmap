@@ -180,6 +180,17 @@ describe("snapAhead", () => {
     // at the end of the way back, not at its start
     expect(last).toBeCloseTo(cumulative(turn).at(-1) ?? 0, 0);
   });
+  it("follows the way back after turning round with no position at the turn", () => {
+    // 100 m out and back; positions up to 70 m out, then from 68 m back (none at the turn)
+    const at = (m: number): LngLat => [13 + m / 68_640, 52];
+    const turn: LngLat[] = [at(0), at(100), at(0)];
+    let last: number | undefined;
+    for (const m of [0, 10, 20, 30, 40, 50, 60, 70])
+      last = snapAhead(turn, at(m), last, 50, 90)?.alongM;
+    for (const m of [68, 60, 52, 40, 30, 20, 10, 0])
+      last = snapAhead(turn, at(m), last, 50, 270)?.alongM;
+    expect(Math.abs((last ?? 0) - 200)).toBeLessThan(1.5);
+  });
   it("searches the whole route when nothing near the last spot fits", () => {
     expect(snapAhead(outAndBack, [13.005, 52], 2700, 50)?.index).toBe(0);
   });

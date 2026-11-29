@@ -159,6 +159,8 @@ const val LARGE_MATCH_M = 150.0
 private val LARGE_KINDS = setOf(
     "park", "garden", "zoo", "theme_park", "castle", "university", "college", "hospital", "stadium", "cemetery",
     "nature_reserve", "forest", "airport", "aerodrome", "sports_centre", "campus", "station", "train_station",
+    // (often an area, with its label far from its saved point)
+    "bus_station", "ferry_terminal",
 )
 
 private fun isLarge(tapped: Place): Boolean {

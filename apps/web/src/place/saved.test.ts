@@ -175,6 +175,16 @@ describe("a label tapped on the map", () => {
     };
     expect(savedTapped("ZOB", tapped("ZOB", "bus_station"), [zob])).toBe(zob);
     expect(resolveTapped("ZOB", tapped("ZOB", "bus_station"), [zob])).toBe(zob);
+    // … and a ferry terminal saved 50 m from it (offline: no answer of the index)
+    const ferry: Place = {
+      id: "w27",
+      name: "Fähre Mülheim",
+      lngLat: [6.9405, 50.9366 + 50 / 110_540],
+      category: "amenity=ferry_terminal",
+    };
+    expect(savedTapped("Fähre Mülheim", tapped("Fähre Mülheim", "ferry_terminal"), [ferry])).toBe(
+      ferry,
+    );
     const atStop = { ...northbound, lngLat: [6.9405, 50.9366 + 4 / 110_540] as [number, number] };
     expect(savedTapped("Neumarkt", tapped("Neumarkt", "bus_stop"), [atStop])).toBe(atStop);
     // a station and its bus stop of one name, both saved: the one of the tapped sort

@@ -102,6 +102,13 @@ class TransitTest {
         val near = sameName.copy(to = busStation.copy(lat = legs[1].to.lat + 8 / 110_540.0, lon = legs[1].to.lon))
         val nearKept = parsePlan(res.copy(itineraries = listOf(first.copy(legs = legs.take(2) + near + legs.drop(3))))).itineraries.first().legs
         assertEquals(legs.size, nearKept.size)
+        // to a stop as the destination: the transit service's walk of 0 m to it, left out
+        val toEnd = legs.last().copy(
+            duration = 0.0, from = legs[legs.size - 2].to, distance = 0.0,
+            to = legs[legs.size - 2].to.copy(name = "END", stopId = null, lat = legs[legs.size - 2].to.lat + 3 / 110_540.0),
+        )
+        val ending = parsePlan(res.copy(itineraries = listOf(first.copy(legs = legs.dropLast(1) + toEnd)))).itineraries.first().legs
+        assertEquals(legs.size - 1, ending.size)
     }
 
     @Test

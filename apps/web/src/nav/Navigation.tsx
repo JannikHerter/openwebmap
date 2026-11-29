@@ -40,6 +40,10 @@ import { useVoice } from "./voice.ts";
 import { LANDMARK_KINDS, withDistance, withLandmark, withOneLanguage } from "./wording.ts";
 
 const OFF_ROUTE_M = 50;
+/** Moved this far, the direction from where the car was says where it is going (not GPS jitter). */
+const MOVED_M = 10;
+/** … and up to this far: beyond it, from before a gap in the positions (a tunnel), it says little. */
+const JUMP_M = 100;
 const OFF_ROUTE_FIXES = 3;
 const ARRIVAL_M = 25;
 /** How far from the destination itself a fix may be to count as arrived. */
@@ -322,6 +326,8 @@ export function Navigation() {
   voiceRef.current = voice;
   const offRouteCount = useRef(0);
   const lastAlong = useRef<number | undefined>(undefined);
+  /** Where the car was when it had last moved `MOVED_M`, and in which direction it moved then. */
+  const moved = useRef<{ from?: LngLat; deg?: number }>({});
   const [following, setFollowing] = useState(true);
   const spoken = useRef(new Set<string>());
   const marker = useRef<maplibregl.Marker | null>(null);
@@ -344,8 +350,6 @@ export function Navigation() {
   // reached" is said for and what a reroute leaves out
   // (of this route's line: a new route is a new count, the same one with more details is not)
   const reached = useRef<{ shape: unknown; n: number }>({ shape: undefined, n: 0 });
-  /** The position whose "stop reached" was said last: the arrival with it is queued behind it. */
-  const stopSaidAt = useRef<Fix | undefined>(undefined);
   // the route is one asked from where the car was (a reroute), not the planned trip's
   const rerouted = useRef(false);
   const [faster, setFaster] = useState<{ savingS: number; until: number }>();
@@ -360,6 +364,7 @@ export function Navigation() {
     spoken.current.clear();
     offRouteCount.current = 0;
     lastAlong.current = undefined;
+    moved.current = {};
   }, [route]);
 
   // looking around (dragging the map) pauses the camera until "Re-centre"
@@ -376,7 +381,21 @@ export function Navigation() {
 
   const progress = useMemo(() => {
     if (!route || !fix) return undefined;
-    const snap = snapAhead(route.shape, fix.lngLat, lastAlong.current, OFF_ROUTE_M);
+    // the direction the car moves, from where it was (not GPS jitter)
+    // (a jump, after a gap in the positions, says little of it)
+    const from = moved.current.from;
+    const movedM = from ? distanceM(from, fix.lngLat) : undefined;
+    if (!from || (movedM ?? 0) >= MOVED_M) {
+      const step = from && (movedM ?? 0) <= JUMP_M;
+      moved.current = { from: fix.lngLat, deg: step ? bearingDeg(from, fix.lngLat) : undefined };
+    }
+    const snap = snapAhead(
+      route.shape,
+      fix.lngLat,
+      lastAlong.current,
+      OFF_ROUTE_M,
+      moved.current.deg,
+    );
     if (!snap) return undefined;
     if (snap.distanceM <= OFF_ROUTE_M) lastAlong.current = snap.alongM;
     const nextIndex = route.maneuvers.findIndex((m) => m.beginShapeIndex > snap.index);
@@ -503,7 +522,6 @@ export function Navigation() {
         spoken.current.add(key);
         // queued behind a turn prompt of this same position, not cutting it off
         speak(t("stopReached", { name: waypoints[i]?.name ?? "" }), muted, voiceRef.current, false);
-        stopSaidAt.current = fix;
       }
     }
     if (progress.snap.distanceM > OFF_ROUTE_M && (fix.accuracyM ?? 0) < OFF_ROUTE_M) {
@@ -751,11 +769,10 @@ export function Navigation() {
     progress.remainingM < ARRIVAL_M &&
     (fix?.accuracyM ?? 0) <= ARRIVAL_MAX_ACCURACY_M &&
     fromEndM <= Math.max(ARRIVAL_RADIUS_M, fix?.accuracyM ?? 0);
-  // biome-ignore lint/correctness/useExhaustiveDependencies: once per arrival, with its fix
   useEffect(() => {
-    // after a "stop reached" of this same position (the last stop just before the end), not
-    // cutting it off
-    if (arrived) speak(t("arrived"), muted, voiceRef.current, stopSaidAt.current !== fix);
+    // after what is being said, not cutting it off (a "stop reached" of the last stop just
+    // before the end may still be spoken)
+    if (arrived) speak(t("arrived"), muted, voiceRef.current, false);
   }, [arrived, muted]);
 
   // arrived by car/motorbike: remember where it is parked (on this device only)

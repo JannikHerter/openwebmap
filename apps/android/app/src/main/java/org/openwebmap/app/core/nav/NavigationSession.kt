@@ -93,6 +93,12 @@ private const val CLOSURE_RECHECK_MS = 30_000L
 /** A direction of travel is one from this speed on (below it a phone's compass says little). */
 private const val HEADING_MIN_MPS = 3.0
 
+/** Moved this far, the direction from where the car was says where it is going (not GPS jitter). */
+private const val MOVED_M = 10.0
+
+/** … and up to this far: beyond it, from before a gap in the positions (a tunnel), it says little. */
+private const val JUMP_M = 100.0
+
 /** After "taking a faster route", the next turn waits its turn to be said instead of cutting in. */
 private const val NOTICE_SPEECH_MS = 8_000L
 private const val ARRIVAL_M = 25.0
@@ -301,6 +307,10 @@ class NavigationSession(
     /** The trip's waypoints when a new route was asked for: back on the route, they hold again. */
     private var plannedWaypoints: List<Place>? = null
     private var lastAlong: Double? = null
+
+    /** Where the car was when it had last moved `MOVED_M`, and in which direction it moved then. */
+    private var movedFrom: LngLat? = null
+    private var movedDeg: Double? = null
     private var cum = DoubleArray(0)
     private var speedLimits: List<SpeedLimitSpan>? = null
     private var onRoute: List<TrafficEvent> = emptyList()
@@ -391,6 +401,8 @@ class NavigationSession(
         rejoinCount = 0
         plannedWaypoints = null
         lastAlong = null
+        movedFrom = null
+        movedDeg = null
         cum = cumulative(route.shape)
         speedLimits = null
         onRoute = emptyList()
@@ -508,9 +520,10 @@ class NavigationSession(
             _state.value = s.copy(arrived = true, ahead = null, notice = null)
             routeJob?.cancel()
             rerouteJob?.cancel()
-            // a stop reached with this same fix first, not cut off
+            // a stop reached with this same fix first; and nothing said is cut off by the
+            // arrival (a "stop reached" of a fix before may still be spoken)
             announceStops(route, trip, reachedBefore, reachedStops)
-            say(strings.arrived, interrupt = reachedStops == reachedBefore)
+            say(strings.arrived, interrupt = false)
             return
         }
         _state.value = s
@@ -638,7 +651,15 @@ class NavigationSession(
     private fun here(at: LngLat) = Place(id = "my-location", name = strings.myLocation, lngLat = at, isMyLocation = true)
 
     private fun progressAt(route: Route, fix: Fix): Progress? {
-        val snap = snapAhead(route.shape, fix.lngLat, lastAlong, OFF_ROUTE_M) ?: return null
+        // the direction the car moves: the device's, else from where it was
+        // (a jump, after a gap in the positions, says little of it)
+        val from = movedFrom
+        val movedM = from?.let { distanceM(it, fix.lngLat) }
+        if (movedM == null || movedM >= MOVED_M) {
+            movedDeg = if (from != null && movedM!! <= JUMP_M) bearingDeg(from, fix.lngLat) else null
+            movedFrom = fix.lngLat
+        }
+        val snap = snapAhead(route.shape, fix.lngLat, lastAlong, OFF_ROUTE_M, heading(fix) ?: movedDeg) ?: return null
         if (snap.distanceM <= OFF_ROUTE_M) lastAlong = snap.alongM
         val total = cum.lastOrNull() ?: 0.0
         val nextIndex = route.maneuvers.indexOfFirst { it.beginShapeIndex > snap.index }

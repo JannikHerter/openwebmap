@@ -508,14 +508,15 @@ export function parseLeg(leg: MotisLeg): TransitLeg {
 }
 
 /**
- * A walk from a stop to that same stop: the same id, or with no way walked (no distance, no
- * line) between two ends a few metres apart or of one name (MOTIS' change of platform at one
+ * A walk from a stop to that same stop: the same id, or with no way walked (no distance and no
+ * line, or a distance under a metre: the transit service's walk to a stop as the destination)
+ * between two ends a few metres apart or of one name (MOTIS' change of platform at one
  * station, "Köln Messe/Deutz Bf" to "Köln Messe/Deutz Bf"). Two stops with a way walked between
  * them are two stops, however close and whatever they are called. The Android app's
  * `sameStop` does the same.
  */
 function sameStop(a: TransitStop, b: TransitStop, walk: MotisLeg | undefined): boolean {
-  const noWay = walk?.distance == null && !walk?.legGeometry.points;
+  const noWay = walk?.distance == null ? !walk?.legGeometry.points : walk.distance < 1;
   return (
     (!!a.stopId && a.stopId === b.stopId) ||
     (noWay && (distanceM(a.lngLat, b.lngLat) < 10 || (!!a.name && a.name === b.name)))

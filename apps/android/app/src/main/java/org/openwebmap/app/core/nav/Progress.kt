@@ -2,6 +2,7 @@ package org.openwebmap.app.core.nav
 
 import org.openwebmap.app.core.geo.LngLat
 import org.openwebmap.app.core.geo.Snap
+import org.openwebmap.app.core.geo.angleDiff
 import org.openwebmap.app.core.geo.cumulative
 import org.openwebmap.app.core.geo.distanceM
 import org.openwebmap.app.core.geo.snapToLine
@@ -9,6 +10,7 @@ import org.openwebmap.app.core.model.Place
 import org.openwebmap.app.core.model.Route
 import kotlin.math.PI
 import kotlin.math.abs
+import kotlin.math.atan2
 import kotlin.math.cos
 import kotlin.math.hypot
 import kotlin.math.max
@@ -37,6 +39,19 @@ private const val ALONG_WEIGHT = 0.02
  * road, the way back ahead is the car's, not the way out behind it at the same distance.
  */
 private const val BACK_WEIGHT = 0.1
+
+/**
+ * … and a stretch running against the direction the car moves: where the way out and the way
+ * back of a stop share one road, the one the car drives along is the car's (also with no fix
+ * at the turn itself).
+ */
+private const val AGAINST_M = 30.0
+
+/**
+ * Against: about the opposite way (the way out of a shared road is 180° from the way back; a
+ * road just turned into is far less from the direction the car came in, also at a sharp turn).
+ */
+private const val AGAINST_DEG = 150.0
 private const val R = 6_371_000.0
 private const val RAD = PI / 180
 
@@ -45,7 +60,7 @@ private const val RAD = PI / 180
  * route that passes near itself (out and back, a loop) doesn't make the position jump to the
  * other part. Falls back to the whole route when nothing near fits (e.g. after a long gap).
  */
-fun snapAhead(shape: List<LngLat>, p: LngLat, lastAlongM: Double?, maxDistanceM: Double): Snap? {
+fun snapAhead(shape: List<LngLat>, p: LngLat, lastAlongM: Double?, maxDistanceM: Double, headingDeg: Double? = null): Snap? {
     if (lastAlongM == null) return snapToLine(shape, p)
     val kx = cos(p.lat * RAD) * R * RAD
     val ky = R * RAD
@@ -71,7 +86,9 @@ fun snapAhead(shape: List<LngLat>, p: LngLat, lastAlongM: Double?, maxDistanceM:
             val py = ay + dy * t
             val d = hypot(px, py)
             val alongM = along + segLen * t
-            val score = d + if (alongM >= lastAlongM) (alongM - lastAlongM) * ALONG_WEIGHT else (lastAlongM - alongM) * BACK_WEIGHT
+            val against = headingDeg != null && segLen > 0 && angleDiff(headingDeg, (atan2(dx, dy) / RAD + 360) % 360) > AGAINST_DEG
+            val score = d + (if (alongM >= lastAlongM) (alongM - lastAlongM) * ALONG_WEIGHT else (lastAlongM - alongM) * BACK_WEIGHT) +
+                (if (against) AGAINST_M else 0.0)
             if (score < bestScore) {
                 bestScore = score
                 best = Snap(i, LngLat(p.lon + px / kx, p.lat + py / ky), d, alongM)

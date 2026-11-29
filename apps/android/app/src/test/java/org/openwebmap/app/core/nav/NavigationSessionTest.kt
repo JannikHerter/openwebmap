@@ -218,7 +218,8 @@ class NavigationSessionTest {
         assertEquals(said.distinct(), said)
         assertEquals("You have arrived", said.last())
         assertFalse(strings.rerouting in said)
-        assertTrue(voice.said.all { it.interrupt })
+        // (only the arrival waits for what is being said)
+        assertTrue(voice.said.dropLast(1).all { it.interrupt })
     }
 
     @Test
@@ -1606,10 +1607,11 @@ class NavigationSessionTest {
             session.onFix(fix(at(m)).copy(bearingDeg = back))
         }
         settle()
-        // the new route is to the destination: the stop is not asked for again
-        val asked = locations(http.to("/api/route/route").single())
-        assertEquals(2, asked.size)
-        assertSamePlace(goal.lngLat, asked[1])
+        // the route itself goes on from the stop back along this road (round a block north of
+        // it): followed, onwards from the stop; the stop is not driven to again
+        assertEquals(emptyList<Request>(), http.to("/api/route/route"))
+        assertTrue(state.progress!!.snap.alongM > stopM + 100)
+        assertEquals(1, voice.texts.count { it == "Stop reached: Hauptbahnhof" })
     }
 
     @Test
@@ -1626,6 +1628,21 @@ class NavigationSessionTest {
         assertTrue("$said", stop >= 0 && arrived > stop)
         // queued after it, not cutting it off
         assertFalse(voice.said[arrived].interrupt)
+    }
+
+    @Test
+    fun `a last stop reached one fix before the destination is not cut off by the arrival`() = navTest {
+        val bakery = Place(id = "N9", name = "Bäckerei", lngLat = onRoute(totalM - 35))
+        session.start(route, listOf(start, bakery, goal), RouteOptions())
+        session.onFix(fix(onRoute(totalM - 300)))
+        session.onFix(fix(onRoute(totalM - 30)))
+        assertEquals("Stop reached: Bäckerei", voice.said.last().text)
+        assertFalse(state.arrived)
+        // the next fix, while that may still be spoken
+        session.onFix(fix(route.shape.last()))
+        assertTrue(state.arrived)
+        assertEquals("You have arrived", voice.said.last().text)
+        assertFalse(voice.said.last().interrupt)
     }
 
     @Test

@@ -73,6 +73,9 @@ class SavedTest {
         val zob = Place(id = "w26", name = "ZOB", lngLat = LngLat(6.9405, 50.9366 + 25 / 110_540.0), category = "amenity=bus_station")
         assertEquals(zob, savedTapped("ZOB", tapped("ZOB", "bus_station"), listOf(zob)))
         assertEquals(zob, resolveTapped("ZOB", tapped("ZOB", "bus_station"), listOf(zob)))
+        // … and a ferry terminal saved 50 m from it (offline: no answer of the index)
+        val ferry = Place(id = "w27", name = "Fähre Mülheim", lngLat = LngLat(6.9405, 50.9366 + 50 / 110_540.0), category = "amenity=ferry_terminal")
+        assertEquals(ferry, savedTapped("Fähre Mülheim", tapped("Fähre Mülheim", "ferry_terminal"), listOf(ferry)))
         val atStop = northbound.copy(lngLat = LngLat(6.9405, 50.9366 + 4 / 110_540.0))
         assertEquals(atStop, savedTapped("Neumarkt", tapped("Neumarkt", "bus_stop"), listOf(atStop)))
         // a station and its bus stop of one name, both saved: the one of the tapped sort

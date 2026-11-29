@@ -745,17 +745,25 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         loadOfflineRegions()
     }
 
-    /** The last time the list was asked for: an earlier question's late answer is not shown. */
+    /**
+     * Each question for the list (the panel's, a download's) is numbered when it is asked; the
+     * list shown is of the latest question answered so far: an earlier question's late answer
+     * is not shown over it, whichever was asked for what.
+     */
     private var offlineListAsked = 0
+    private var offlineListShown = 0
+
+    /** Shows the answer to question `asked`, unless a later question's answer is shown already. */
+    private fun showOfflineList(asked: Int, list: List<OfflineRegion>?) {
+        if (asked < offlineListShown) return
+        offlineListShown = asked
+        _ui.update { it.copy(offlineAvailable = list, offlineLoad = if (list == null) Load.ERROR else Load.DONE) }
+    }
 
     fun loadOfflineRegions() {
         val asked = ++offlineListAsked
         _ui.update { it.copy(offlineLoad = Load.LOADING) }
-        viewModelScope.launch {
-            val list = c.offline.available()
-            if (asked != offlineListAsked) return@launch
-            _ui.update { it.copy(offlineAvailable = list, offlineLoad = if (list == null) Load.ERROR else Load.DONE) }
-        }
+        viewModelScope.launch { showOfflineList(asked, c.offline.available()) }
     }
 
     fun setOfflineMode(on: Boolean) = c.settings.update { it.copy(offline = on) }
@@ -764,10 +772,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
      * Downloads a region: the build the server has now, whatever the list on the screen says
      * (it may have been built anew since the list was read; a build's files are its own).
      */
-    fun downloadRegion(region: OfflineRegion) = c.offline.startNewest(region) { list ->
-        // the newest list there is: an older question still on its way is not shown over it
-        offlineListAsked++
-        _ui.update { it.copy(offlineAvailable = list, offlineLoad = Load.DONE) }
+    fun downloadRegion(region: OfflineRegion) {
+        val asked = ++offlineListAsked
+        c.offline.startNewest(region) { list -> viewModelScope.launch { showOfflineList(asked, list) } }
     }
 
     fun cancelDownload() = c.offline.cancel()
