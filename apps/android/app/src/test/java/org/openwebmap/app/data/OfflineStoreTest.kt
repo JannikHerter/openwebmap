@@ -4,6 +4,7 @@ import androidx.test.core.app.ApplicationProvider
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.async
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.test.StandardTestDispatcher
@@ -247,6 +248,64 @@ class OfflineStoreTest {
         files.closing = null
         closing.complete(Unit)
         advanceUntilIdle()
+    }
+
+    @Test
+    fun `a list that comes back after a newer one prunes nothing`() = runTest {
+        val store = store()
+        // a download of the new build was begun and stopped
+        serveRebuilt()
+        files.cutAfter = 3
+        store.start(rebuilt)
+        advanceUntilIdle()
+        store.cancel()
+        advanceUntilIdle()
+        // two lists asked for: the first, slow one is of before the new build
+        val slow = CompletableDeferred<String>()
+        var calls = 0
+        http.on("/tiles/offline/regions.json") {
+            calls++
+            if (calls == 1) ok(slow.await())
+            else ok("""{"regions":[{"id":"koeln","name":"Köln","bbox":[6.8,50.85,7.1,51.05],"mapBytes":5,"routingBytes":7,"built":"20261205T100000Z"}]}""")
+        }
+        val first = async { store.available() }
+        runCurrent()
+        assertEquals(listOf(rebuilt), store.available())
+        slow.complete("""{"regions":[{"id":"koeln","name":"Köln","bbox":[6.8,50.85,7.1,51.05],"mapBytes":5,"routingBytes":7,"built":"20261128T130623Z"}]}""")
+        assertEquals(listOf(koeln), first.await())
+        advanceUntilIdle()
+        // what was begun of the new build is still there
+        assertEquals(mapOf("koeln" to 3L), store.begun.value)
+        assertTrue(File(store.mapFile(rebuilt).path + ".part").exists())
+    }
+
+    @Test
+    fun `a download that waits for the list is shown at once, and is the only one`() = runTest {
+        val store = store()
+        val list = CompletableDeferred<String>()
+        http.on("/tiles/offline/regions.json") { ok(list.await()) }
+        store.startNewest(koeln)
+        runCurrent()
+        assertEquals(koeln, store.download.value?.region)
+        // a second tap meanwhile: not a second download
+        store.startNewest(rebuilt)
+        list.complete("""{"regions":[{"id":"koeln","name":"Köln","bbox":[6.8,50.85,7.1,51.05],"mapBytes":5,"routingBytes":7,"built":"20261128T130623Z"}]}""")
+        advanceUntilIdle()
+        assertEquals(listOf(koeln), store.installed.value)
+        assertEquals(2, files.asked.size)
+        // stopped while it waits: nothing is shown and nothing downloaded
+        store.delete("koeln")
+        advanceUntilIdle()
+        val again = CompletableDeferred<String>()
+        http.on("/tiles/offline/regions.json") { ok(again.await()) }
+        store.startNewest(koeln)
+        runCurrent()
+        store.cancel()
+        assertNull(store.download.value)
+        again.complete("""{"regions":[]}""")
+        advanceUntilIdle()
+        assertNull(store.download.value)
+        assertEquals(2, files.asked.size)
     }
 
     @Test

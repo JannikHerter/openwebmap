@@ -118,6 +118,13 @@ class PlacesApiTest {
         assertTrue(isProxiedImage("/api/places/v1/image/6NWG37?src=https%3A%2F%2Fupload.wikimedia.org%2Fx.jpg"))
         assertFalse(isProxiedImage("https://upload.wikimedia.org/x.jpg"))
         assertFalse(isProxiedImage("/api/places/v1/image/../media"))
+        // … also not written so that only a server reads it as a way out
+        assertFalse(isProxiedImage("/api/places/v1/image/%2e%2e/media"))
+        assertFalse(isProxiedImage("/api/places/v1/image/%2E%2E%2Fmedia"))
+        assertFalse(isProxiedImage("/api/places/v1/image/x%2f..%2fmedia"))
+        assertFalse(isProxiedImage("/api/places/v1/image/..\\media"))
+        // a query may hold anything (it is the photo's address, signed)
+        assertTrue(isProxiedImage("/api/places/v1/image/6NWG37?src=https%3A%2F%2Fupload.wikimedia.org%2F..%2Fx.jpg"))
         assertFalse(isProxiedImage("/api/route/route"))
     }
 }

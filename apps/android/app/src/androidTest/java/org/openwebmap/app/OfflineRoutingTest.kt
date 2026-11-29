@@ -49,6 +49,14 @@ class OfflineRoutingTest {
             assertTrue("a route of 1–5 km, got ${route.lengthM} m", route.lengthM in 1_000.0..5_000.0)
             assertTrue(route.maneuvers.size >= 3)
             assertTrue(route.shape.size > 10)
+            // by bike and on foot too; the phone has no heights (no elevation tiles): no
+            // profile rather than one of made-up values
+            for (mode in listOf(TravelMode.BIKE, TravelMode.WALK)) {
+                val other = container.router.routes(listOf(dom, rudolfplatz), mode, RouteOptions()).first()
+                assertTrue("a $mode route of 1–5 km, got ${other.lengthM} m", other.lengthM in 1_000.0..5_000.0)
+                assertTrue(other.onPhone)
+                other.elevation?.let { e -> assertTrue("heights of $mode: ${e.heightsM.take(5)}", e.heightsM.all { it in -500.0..5_000.0 }) }
+            }
             // … and what navigation asks while driving: the speed limits along the route
             val limits = container.router.speedLimits(route)
             assertNotNull(limits)

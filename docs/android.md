@@ -298,7 +298,8 @@ the names on the server and on the phone. A download that was cut off goes on by
 the rest of the same file (`Range`), which is therefore never another build's; the script
 removes older builds once `regions.json` names the new one, so a download of an old build
 ends with "failed" and starts over with the new one on the next tap (the app reads the list
-again before every download, `OfflineStore.startNewest`; a "Delete", "Discard" or "Cancel"
+again before every download, `OfflineStore.startNewest`, and shows the download's row from
+the tap on; only the newest answer of the list removes anything; a "Delete", "Discard" or "Cancel"
 tapped while that list is on its way takes the download back). An update is downloaded beside the region in use, which is
 replaced when both new files are complete and the list of regions on the phone
 (`installed.json`, written beside the old one and renamed) names them: an update that fails
@@ -307,7 +308,9 @@ clears away region files the list does not name; what was begun of a download (o
 region or of an update) stays and has a row of its own under "Begun downloads", to continue
 or to throw away, also without a connection. Reading the server's list removes what was
 begun of builds it no longer has; an answer that is no list (a Wi-Fi's login page) removes
-nothing. A file
+nothing. Room for a
+download is asked of Android first (`StorageManager.allocateBytes`, which clears other apps'
+caches if needed): "Not enough space" rather than a download that fails halfway. A file
 that turns out to be of another size than `regions.json` says is not written beyond that
 size and not kept. Stopping a download and its last step (the files become the region)
 exclude each other: whichever comes first happens.
@@ -328,7 +331,8 @@ still asked of the server. A route the phone computed says so on the directions 
 ("without live traffic and closures", `Route.onPhone`), is not compared with the server's
 usual time ("slower than usual" needs two answers of the server), and navigation never
 takes such a route as "faster": its time has no jams in it, the current route's has. While
-the app is offline, navigation does not look for a faster way at all. Navigation reroutes the same way, so a trip that began
+the app is offline, navigation does not look for a faster way at all, and the traffic shown
+before (on the map, and ahead on the route) is hidden: it is not of now. Navigation reroutes the same way, so a trip that began
 online goes on in a dead zone. A badge on the map says "Offline", or that no region covers
 the view.
 

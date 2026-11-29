@@ -31,6 +31,14 @@ TILES_TAR="${VALHALLA_TILES_TAR:-data/valhalla/valhalla_tiles.tar}"
 # roughly halves the download
 MAP_MAXZOOM="${MAP_MAXZOOM:-14}"
 
+# the tool that cuts the map: also on a serving host that got its tiles from remote-build.sh
+# (the version download.sh installs, from the same place)
+if [[ ! -x data/bin/pmtiles ]]; then
+  version=$(sed -n 's/^PMTILES_VERSION="\(.*\)"$/\1/p' scripts/data/download.sh)
+  mkdir -p data/bin
+  curl -fsSL "https://github.com/protomaps/go-pmtiles/releases/download/v${version}/go-pmtiles_${version}_Linux_x86_64.tar.gz" \
+    | tar -xz -C data/bin pmtiles
+fi
 [[ -s $BASEMAP ]] || { echo "no $BASEMAP: build the map first (scripts/data/download.sh)" >&2; exit 1; }
 [[ -d $TILES/2 || -s $TILES_TAR ]] || { echo "no $TILES and no $TILES_TAR: build the routing graph first (scripts/data/build-routing.sh)" >&2; exit 1; }
 mkdir -p "$OUT"

@@ -60,7 +60,12 @@ data class Forecast(
 )
 
 /** Photo paths are only ever ones of the places service's image proxy. */
-fun isProxiedImage(path: String): Boolean = path.startsWith("/api/places/v1/image/") && !path.contains("..")
+fun isProxiedImage(path: String): Boolean {
+    if (!path.startsWith("/api/places/v1/image/")) return false
+    // the path part as a server reads it: no way out of the image endpoint, also not encoded
+    val p = path.substringBefore('?').lowercase()
+    return !p.contains("..") && !p.contains("%2e") && !p.contains("%2f") && !p.contains("%5c") && !p.contains('\\')
+}
 
 /*
  * Port of apps/web/src/transit/stops.ts.

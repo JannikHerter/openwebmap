@@ -27,9 +27,14 @@ class FakeHttp(private val context: Context) : Http {
 
     private val empty = """{"type":"FeatureCollection","features":[]}"""
 
+    /** While set, the search's answers wait for it: a test acts in the meantime. */
+    @Volatile
+    var searchHeld: kotlinx.coroutines.CompletableDeferred<Unit>? = null
+
     override suspend fun get(path: String, query: List<Pair<String, String>>): HttpResponse {
         // a little latency, as a network has: loading states get shown
         delay(30)
+        if (path == "/api/search/api") searchHeld?.await()
         val q = query.firstOrNull { it.first == "q" }?.second.orEmpty().lowercase()
         val body = when {
             path == "/api/search/api" && q.startsWith("rudolf") -> fixture("search-rudolfplatz.json")

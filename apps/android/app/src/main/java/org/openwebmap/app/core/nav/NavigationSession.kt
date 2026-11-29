@@ -406,6 +406,13 @@ class NavigationSession(
             }
             launch {
                 while (true) {
+                    if (!trafficKnown()) {
+                        // offline: what was known of the traffic before is not of now
+                        onRoute = emptyList()
+                        _state.update { if (it?.route === route) it.copy(congestion = emptyList()) else it }
+                        delay(INCIDENTS_REFRESH_MS)
+                        continue
+                    }
                     // a failed lookup keeps the last answer
                     try {
                         onRoute = traffic.eventsOnRoute(route.shape)

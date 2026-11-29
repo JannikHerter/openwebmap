@@ -152,6 +152,7 @@ class OfflineStore(
 
     /** What the server offers; null when it can't be asked (offline, or a server without regions). */
     suspend fun available(): List<OfflineRegion>? {
+        val asked = ++listsAsked
         val res = try {
             http.get("/tiles/offline/regions.json")
         } catch (_: ApiException) {
@@ -160,6 +161,9 @@ class OfflineStore(
         if (!res.ok) return null
         // an answer that is no list (a login page) says nothing about what the server has
         val offered = parseRegionList(res.body) ?: return null
+        // a list asked for before another that came back first is of a while ago: it says
+        // nothing about which builds are still wanted
+        if (asked != listsAsked) return offered
         // what was begun of a build the server no longer has can never be finished: of a
         // region it dropped, or of an older build of one it built anew
         scope.launch(io) {
@@ -171,6 +175,14 @@ class OfflineStore(
         return offered
     }
 
+    /** How many times the server's list was asked for: only the newest answer prunes. */
+    @Volatile
+    private var listsAsked = 0
+
+    /** A download is about to begin (the server's list is on its way): one at a time. */
+    @Volatile
+    private var preparing = false
+
     /** Counts what the user asked for last: a download, or the end of one (stop, discard, delete). */
     @Volatile
     private var wish = 0
@@ -181,10 +193,17 @@ class OfflineStore(
      * the wish back: a region is not downloaded again behind a "Delete".
      */
     fun startNewest(region: OfflineRegion, onList: (List<OfflineRegion>) -> Unit = {}) {
-        if (job?.isActive == true) return
+        if (job?.isActive == true || preparing) return
         val mine = ++wish
+        // said at once: the list is asked for first, which can take a while
+        preparing = true
+        _download.value = OfflineDownload(region)
         scope.launch {
-            val list = available()
+            val list = try {
+                available()
+            } finally {
+                preparing = false
+            }
             if (list != null) onList(list)
             if (wish == mine) start(list?.firstOrNull { it.id == region.id } ?: region)
         }
@@ -218,7 +237,7 @@ class OfflineStore(
                 for ((_, file, bytes) in parts) if (part(file).length() > bytes) part(file).delete()
                 val missing = parts.sumOf { (_, file, bytes) -> if (file.length() == bytes) 0L else bytes - part(file).length() }
                 val had = region.bytes - missing
-                if (freeBytes() < missing + SPARE_BYTES) return@launch stop(had, OfflineDownload.Problem.NO_SPACE)
+                if (!reserve(missing + SPARE_BYTES)) return@launch stop(had, OfflineDownload.Problem.NO_SPACE)
                 var before = 0L
                 for ((path, file, bytes) in parts) {
                     val part = part(file)
@@ -277,14 +296,24 @@ class OfflineStore(
     }
 
     /**
-     * What the storage can still take, counting what Android would clear for us (caches); the
-     * plain free space where Android can't say.
+     * Makes room for `bytes`: Android clears caches of other apps for it if it has to (counting
+     * on room that is only there once cleared would end in a full storage halfway). False if
+     * there is not that much. Where Android can't say, the plain free space.
      */
     @SuppressLint("UsableSpace")
-    private fun freeBytes(): Long = runCatching {
+    private fun reserve(bytes: Long): Boolean = try {
         val storage = context.getSystemService(StorageManager::class.java)
-        storage.getAllocatableBytes(storage.getUuidForPath(dir))
-    }.getOrElse { dir.usableSpace }
+        val uuid = storage.getUuidForPath(dir)
+        if (storage.getAllocatableBytes(uuid) < bytes) false
+        else {
+            storage.allocateBytes(uuid, bytes)
+            true
+        }
+    } catch (_: java.io.IOException) {
+        false
+    } catch (_: Exception) {
+        dir.usableSpace >= bytes
+    }
 
     /** Stops the download; what arrived stays, to go on from later. */
     fun cancel() {

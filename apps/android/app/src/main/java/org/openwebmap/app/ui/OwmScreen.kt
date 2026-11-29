@@ -108,7 +108,8 @@ fun OwmScreen(vm: AppViewModel, fold: Fold?, requestLocation: () -> Unit) {
             override fun onTap(tap: MapTap, at: LngLat) {
                 when (tap) {
                     is MapTap.Event -> vm.openEvent(tap.id)
-                    is MapTap.AlternativeRoute -> vm.selectRoute(tap.index)
+                    // not while the routes are being replaced (their cards can't be chosen either)
+                    is MapTap.AlternativeRoute -> if (!keepsRoutesShown(ui.routeLoad, ui.routes.size, prefs.transit)) vm.selectRoute(tap.index)
                     is MapTap.Poi -> vm.onPoiTapped(tap.name, tap.at, tap.kind)
                     is MapTap.Marker -> vm.ui.value.categoryPlaces.firstOrNull { it.id == tap.placeId }?.let { vm.showPlace(it, moveMap = false) }
                     MapTap.Nothing -> Unit
@@ -311,8 +312,9 @@ private fun MapEffects(
         }
         c.setStyle(kind, prefs.serverUrl, language, ui.offlineMap)
     }
-    LaunchedEffect(c, flow) { c.setFlow(flow) }
-    LaunchedEffect(c, events) { c.setEvents(events) }
+    // offline the traffic of before is not of now: not shown as if it were
+    LaunchedEffect(c, flow, ui.offline) { c.setFlow(if (ui.offline) emptyList() else flow) }
+    LaunchedEffect(c, events, ui.offline) { c.setEvents(if (ui.offline) emptyList() else events) }
     LaunchedEffect(c, prefs.showTraffic) { c.setTrafficVisible(prefs.showTraffic) }
     LaunchedEffect(c, ui.routes, ui.selectedRoute, nav?.route) {
         if (nav != null) c.setRoutes(listOf(nav.route), 0) else c.setRoutes(ui.routes, ui.selectedRoute)

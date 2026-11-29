@@ -584,6 +584,12 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             // what the card had of the spot stays (the weather); the rest is asked for the
             // place it turned out to be: its photos, and at a stop its departures
             val weather = _ui.value.placeExtras.takeIf { it.id == shown.id }?.forecast
+            // saved while the search index was asked: the saved one becomes the place it is
+            // (its star stays filled, and saving again makes no second entry)
+            c.places.update { places ->
+                if (places.saved.none { it.place.id == shown.id }) places
+                else places.copy(saved = places.saved.map { if (it.place.id == shown.id) it.copy(place = match) else it }.distinctBy { it.place.id })
+            }
             _ui.update { if (it.place?.id == shown.id) it.copy(place = match) else it }
             if (_ui.value.place?.id == match.id) loadPlaceExtras(match, weather)
         }
@@ -834,6 +840,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     fun selectRoute(index: Int) {
         if (index !in _ui.value.routes.indices) return
+        if (keepsRoutesShown(_ui.value.routeLoad, _ui.value.routes.size, prefs.value.transit)) return
         _ui.update { it.copy(selectedRoute = index, incidents = emptyList()) }
         loadIncidents()
     }
