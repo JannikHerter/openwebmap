@@ -135,7 +135,7 @@
     <string name="offlineMaps">Offline-Karten</string>
     <string name="offlineMapsHint">Regionen auf diesem Gerät, für unterwegs ohne Verbindung</string>
     <string name="offlineMode">Offline-Modus</string>
-    <string name="offlineModeHint">Karten und Routen kommen aus den Regionen auf diesem Gerät, auch wenn eine Verbindung besteht. Ohne Verbindung macht die App das von selbst.</string>
+    <string name="offlineModeHint">Karten und Routen kommen aus den Regionen auf diesem Gerät, auch wenn eine Verbindung besteht. Eine Route, die keine heruntergeladene Region abdeckt, wird bei bestehender Verbindung trotzdem bei Ihrem Server angefragt. Ohne Verbindung macht die App das von selbst.</string>
     <string name="offlineNoMapHere">Offline: Für diesen Kartenausschnitt ist keine Region heruntergeladen.</string>
     <string name="offlineNoneInstalled">Noch keine Region heruntergeladen.</string>
     <string name="offlineNoRegions">Dieser Server bietet keine Regionen für die Offline-Nutzung an.</string>

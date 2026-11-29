@@ -101,10 +101,15 @@ class RoutingHttp(
     /** A route whose legs' shapes make a line of two points at least, as the app reads them. */
     private fun hasLine(body: String): Boolean = runCatching {
         val legs = (Json.parseToJsonElement(body).jsonObject["trip"]?.jsonObject?.get("legs") as? JsonArray).orEmpty()
-        legs.sumOf { leg ->
+        // put together as the router's reader does: each leg after the first without its
+        // first point (the end of the one before)
+        var points = 0
+        for (leg in legs) {
             val shape = (leg.jsonObject["shape"] as? JsonPrimitive)?.contentOrNull.orEmpty()
-            if (shape.isEmpty()) 0 else decodePolyline(shape, 6).size
-        } >= 2
+            val n = if (shape.isEmpty()) 0 else decodePolyline(shape, 6).size
+            points += if (points > 0) (n - 1).coerceAtLeast(0) else n
+        }
+        points >= 2
     }.getOrDefault(false)
 
     override suspend fun postJson(path: String, body: String): HttpResponse {

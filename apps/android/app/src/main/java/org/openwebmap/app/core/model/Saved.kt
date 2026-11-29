@@ -34,11 +34,25 @@ fun withResolved(saved: List<SavedPlace>, provisionalId: String, place: Place): 
     return saved.filterNot { it.place.id == provisionalId }.map { if (it === existing) it.copy(label = label) else it }
 }
 
+private fun plainName(s: String) = s.lowercase().filter { it.isLetterOrDigit() }
+
 /** Two names of one place: the same letters, whatever the case, spaces and punctuation. */
 fun sameName(a: String, b: String): Boolean {
-    fun plain(s: String) = s.lowercase().filter { it.isLetterOrDigit() }
-    val x = plain(a)
-    return x.isNotEmpty() && x == plain(b)
+    val x = plainName(a)
+    return x.isNotEmpty() && x == plainName(b)
+}
+
+/**
+ * Whether a place of the search index is the one a label of the map names: the same name, or
+ * one name in the other ("Tram Rudolfplatz" and "Rudolfplatz"; not "Café Reichard" and
+ * "Dom/Hbf"). Short names count only when they are the same.
+ */
+fun namesOnePlace(label: String, name: String): Boolean {
+    val a = plainName(label)
+    val b = plainName(name)
+    if (a.isEmpty() || b.isEmpty()) return false
+    if (a == b) return true
+    return minOf(a.length, b.length) >= 4 && (a.contains(b) || b.contains(a))
 }
 
 fun withoutSaved(saved: List<SavedPlace>, id: String): List<SavedPlace> = saved.filterNot { it.place.id == id }

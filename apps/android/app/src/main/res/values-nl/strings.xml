@@ -135,7 +135,7 @@
     <string name="offlineMaps">Offline-kaarten</string>
     <string name="offlineMapsHint">Regio\'s op dit toestel, voor als er geen verbinding is</string>
     <string name="offlineMode">Offline-modus</string>
-    <string name="offlineModeHint">Kaarten en routes komen uit de regio\'s op dit toestel, ook als er verbinding is. Zonder verbinding doet de app dit vanzelf.</string>
+    <string name="offlineModeHint">Kaarten en routes komen uit de regio\'s op dit toestel, ook als er verbinding is. Een route die geen gedownloade regio dekt, wordt bij verbinding toch aan je server gevraagd. Zonder verbinding doet de app dit vanzelf.</string>
     <string name="offlineNoMapHere">Offline: voor dit deel van de kaart is geen regio gedownload.</string>
     <string name="offlineNoneInstalled">Nog geen regio gedownload.</string>
     <string name="offlineNoRegions">Deze server biedt geen regio\'s voor offline gebruik.</string>

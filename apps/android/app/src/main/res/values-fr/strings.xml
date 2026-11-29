@@ -135,7 +135,7 @@
     <string name="offlineMaps">Cartes hors ligne</string>
     <string name="offlineMapsHint">Régions sur cet appareil, pour quand il n\'y a pas de connexion</string>
     <string name="offlineMode">Mode hors ligne</string>
-    <string name="offlineModeHint">Les cartes et les itinéraires viennent des régions enregistrées sur cet appareil, même avec une connexion. Sans connexion, l\'application le fait d\'elle-même.</string>
+    <string name="offlineModeHint">Les cartes et les itinéraires viennent des régions enregistrées sur cet appareil, même avec une connexion. Un trajet qu\'aucune région téléchargée ne couvre est quand même demandé à votre serveur s\'il y a une connexion. Sans connexion, l\'application le fait d\'elle-même.</string>
     <string name="offlineNoMapHere">Hors ligne : aucune région téléchargée ne couvre cette partie de la carte.</string>
     <string name="offlineNoneInstalled">Aucune région téléchargée.</string>
     <string name="offlineNoRegions">Ce serveur ne propose pas de régions hors ligne.</string>

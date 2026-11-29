@@ -309,7 +309,8 @@ replaced when both new files are complete and the list of regions on the phone
 (`installed.json`, written beside the old one and renamed) names them: an update that fails
 leaves the old region working, and needs room for both for that time. A start of the app
 clears away region files the list does not name; what was begun of a download (of a new
-region or of an update) stays and has a row of its own under "Begun downloads", to continue
+region or of an update) stays, noted with the server it came from (`<id>.<build>.server`:
+another server's list doesn't remove it, and it isn't continued from another server) and has a row of its own under "Begun downloads", to continue
 or to throw away, also without a connection. Reading the server's list removes what was
 begun of builds it no longer has; an answer that is no list (a Wi-Fi's login page) removes
 nothing. Room for a
@@ -320,7 +321,9 @@ size and not kept. Stopping a download and its last step (the files become the r
 exclude each other: whichever comes first happens.
 
 When they are used: in offline mode (a switch), or by itself while Android reports no
-connection. The phone's map then comes from the smallest downloaded region under the middle
+connection. Offline mode covers the map and routes by car, bike and on foot; a trip that no
+downloaded region covers is still asked of the server while there is a connection (and
+public transport, search and departures always are). The phone's map then comes from the smallest downloaded region under the middle
 of the view, the car's from the region the car is in; beyond every region, from the nearest
 one (looking just past a region's edge must not take its map away: the server's would show
 nothing). A route is asked of the server first

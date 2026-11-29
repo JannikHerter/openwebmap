@@ -136,7 +136,7 @@
     <string name="offlineMaps">Offline maps</string>
     <string name="offlineMapsHint">Regions on this phone, for when there is no connection</string>
     <string name="offlineMode">Offline mode</string>
-    <string name="offlineModeHint">Maps and routes come from the regions on this phone, also while there is a connection. Without a connection the app does this by itself.</string>
+    <string name="offlineModeHint">Maps and routes come from the regions on this phone, also while there is a connection. A trip no downloaded region covers is still asked of your server while there is a connection. Without a connection the app does this by itself.</string>
     <string name="offlineNoMapHere">Offline: no downloaded region covers this part of the map.</string>
     <string name="offlineNoneInstalled">No region downloaded yet.</string>
     <string name="offlineNoRegions">This server offers no regions for offline use.</string>

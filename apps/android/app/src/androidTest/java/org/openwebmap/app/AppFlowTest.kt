@@ -448,6 +448,29 @@ class AppFlowTest {
     }
 
     @Test
+    fun aStopTappedOnTheMapAndSavedBeforeItIsKnownStaysSavedUnderItsName() {
+        org.junit.Assume.assumeFalse("holds the fake search", live)
+        launch()
+        lateinit var vm: AppViewModel
+        scenario!!.onActivity { vm = ViewModelProvider(it)[AppViewModel::class.java] }
+        // the map's label is not the index's name ("Tram Rudolfplatz" / "Rudolfplatz")
+        val held = kotlinx.coroutines.CompletableDeferred<Unit>()
+        fakeHttp().searchHeld = held
+        InstrumentationRegistry.getInstrumentation().runOnMainSync { vm.onPoiTapped("Tram Rudolfplatz", TRAM_STOP) }
+        waitForTag("placePanel")
+        compose.onNodeWithTag("saveButton").performClick()
+        compose.waitUntil(5_000) { shown("starFilled") == 1 }
+        held.complete(Unit)
+        fakeHttp().searchHeld = null
+        compose.waitUntil(10_000) { vm.ui.value.place?.id?.startsWith("poi:") == false }
+        compose.waitForIdle()
+        // one bookmark, of the place the card shows, and its star filled
+        assertEquals(1, shown("starFilled"))
+        assertEquals(0, shown("starEmpty"))
+        assertEquals(listOf(vm.ui.value.place?.id), app.container.places.places.value.saved.map { it.place.id })
+    }
+
+    @Test
     fun clearingThePanelsLeavesTheMapOffline() {
         org.junit.Assume.assumeFalse("the recorded answers", live)
         app.container.settings.update { it.copy(offline = true) }

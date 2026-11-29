@@ -35,6 +35,7 @@ import org.openwebmap.app.core.geo.BBox
 import org.openwebmap.app.core.geo.LngLat
 import org.openwebmap.app.core.geo.REGION_BOUNDS
 import org.openwebmap.app.core.geo.bboxOf
+import org.openwebmap.app.core.model.namesOnePlace
 import org.openwebmap.app.core.model.sameName
 import org.openwebmap.app.core.model.withResolved
 import org.openwebmap.app.core.model.Category
@@ -581,16 +582,19 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             } catch (_: Exception) {
                 return@launch
             }
-            val match = near.firstOrNull { org.openwebmap.app.core.geo.distanceM(it.lngLat, at) < 150 } ?: return@launch
+            // the place of the index that the label names, close to where it was tapped: the
+            // same name first, then one that contains it. None: the card stays the tapped one
+            // (a nearby café is not the station that was tapped)
+            val close = near.filter { org.openwebmap.app.core.geo.distanceM(it.lngLat, at) < 150 }
+            val match = close.firstOrNull { sameName(it.name, name) } ?: close.firstOrNull { namesOnePlace(name, it.name) } ?: return@launch
             if (_ui.value.place?.id != shown.id) return@launch
             // what the card had of the spot stays (the weather); the rest is asked for the
             // place it turned out to be: its photos, and at a stop its departures
             val weather = _ui.value.placeExtras.takeIf { it.id == shown.id }?.forecast
             // saved while the search index was asked: the saved one becomes the place it is
             // (its star stays filled, and saving again makes no second entry)
-            // — only when it is surely that place: the label the map shows is its name (a
-            // bookmark must not move to the tram stop beside the café)
-            if (sameName(match.name, name)) c.places.update { it.copy(saved = withResolved(it.saved, shown.id, match)) }
+            // (the card and the bookmark go to the same place, always)
+            c.places.update { it.copy(saved = withResolved(it.saved, shown.id, match)) }
             _ui.update { if (it.place?.id == shown.id) it.copy(place = match) else it }
             if (_ui.value.place?.id == match.id) loadPlaceExtras(match, weather)
         }

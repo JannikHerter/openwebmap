@@ -113,6 +113,9 @@ class OfflineStore(
             list.withLock {
                 val owned = _installed.value.flatMap { listOf(mapFile(it).name, routingFile(it).name) }.toSet()
                 dir.listFiles()?.filter { (it.name.endsWith(".pmtiles") || it.name.endsWith(".routing.tar")) && it.name !in owned }?.forEach { it.delete() }
+                // notes of a server whose parts are gone
+                val begun = dir.listFiles().orEmpty().filter { it.name.endsWith(".part") }.map(::buildOfPart).toSet()
+                dir.listFiles()?.filter { it.name.endsWith(".server") && it.name.removeSuffix(".server") !in begun }?.forEach { it.delete() }
             }
             noteBegun()
         }
@@ -136,6 +139,23 @@ class OfflineStore(
     fun routingFile(region: OfflineRegion) = File(dir, "${region.files}.routing.tar")
     private fun part(file: File) = File(file.path + ".part")
     private fun partsOf(id: String) = dir.listFiles()?.filter { it.name.startsWith("$id.") && it.name.endsWith(".part") }.orEmpty()
+
+    /**
+     * Which server a begun download is of: `<id>.<build>.server` beside its parts. A list of
+     * another server says nothing about it (it is not removed by that list), and it is not
+     * continued with another server's bytes.
+     */
+    private fun serverFile(files: String) = File(dir, "$files.server")
+    private fun buildOfPart(part: File) = part.name.removeSuffix(".part").removeSuffix(".pmtiles").removeSuffix(".routing.tar")
+    private fun serverOfPart(part: File): String? = runCatching { serverFile(buildOfPart(part)).readText() }.getOrNull()
+
+    /** Deletes parts, and the note of their server once no part of that build is left. */
+    private fun deleteParts(parts: List<File>) {
+        parts.forEach { it.delete() }
+        parts.map(::buildOfPart).distinct().forEach { files ->
+            if (dir.listFiles()?.none { it.name.startsWith("$files.") && it.name.endsWith(".part") } != false) serverFile(files).delete()
+        }
+    }
 
     private fun readManifest(): List<OfflineRegion> {
         val listed = runCatching { parseRegions(manifest.readText()) }.getOrDefault(emptyList())
@@ -165,6 +185,8 @@ class OfflineStore(
         if (!res.ok) return null
         // an answer that is no list (a login page) says nothing about what the server has
         val offered = parseRegionList(res.body) ?: return null
+        // a server that is no longer the one set: its answer says nothing now
+        if (server != serverOf()) return offered
         // the newest list there is: a later question's answer counts over an earlier one's
         synchronized(this) {
             if (asked > newestAsked || newestServer != server) {
@@ -179,11 +201,18 @@ class OfflineStore(
         // what was begun of a build the server no longer has can never be finished: of a
         // region it dropped, or of an older build of one it built anew
         scope.launch(io) {
-            // … unless the list was asked for again meanwhile (its answer decides then)
-            if (asked != listsAsked) return@launch
+            // … unless the list was asked for again meanwhile (its answer decides then), or
+            // another server was set
+            if (asked != listsAsked || server != serverOf()) return@launch
             val wanted = offered.flatMap { listOf(part(mapFile(it)).name, part(routingFile(it)).name) }.toSet()
             val running = _download.value?.region?.id
-            dir.listFiles()?.filter { it.name.endsWith(".part") && it.name !in wanted && it.name.substringBefore('.') != running }?.forEach { it.delete() }
+            // only what was begun of this server's builds (another server's stays for its list)
+            deleteParts(
+                dir.listFiles().orEmpty().filter {
+                    it.name.endsWith(".part") && it.name !in wanted && it.name.substringBefore('.') != running &&
+                        (serverOfPart(it) ?: server) == server
+                },
+            )
             noteBegun()
         }
         return offered
@@ -271,9 +300,13 @@ class OfflineStore(
                     Triple("/tiles/offline/${region.files}.pmtiles", mapFile(region), region.mapBytes),
                     Triple("/tiles/offline/${region.files}.routing.tar", routingFile(region), region.routingBytes),
                 )
-                // what was begun of another build of this region is of no use any more
+                // what was begun of another build of this region is of no use any more (of
+                // this server's: another server's waits for its list); what was begun of this
+                // build from another server is not continued with this one's bytes
+                val server = serverOf()
                 val mineNames = parts.map { part(it.second).name }
-                partsOf(region.id).filter { it.name !in mineNames }.forEach { it.delete() }
+                deleteParts(partsOf(region.id).filter { (it.name !in mineNames && (serverOfPart(it) ?: server) == server) || (it.name in mineNames && (serverOfPart(it) ?: server) != server) })
+                runCatching { serverFile(region.files).writeText(server) }
                 for ((_, file, bytes) in parts) if (part(file).length() > bytes) part(file).delete()
                 val missing = parts.sumOf { (_, file, bytes) -> if (file.length() == bytes) 0L else bytes - part(file).length() }
                 val had = region.bytes - missing
@@ -323,6 +356,8 @@ class OfflineStore(
         for ((file, bytes) in files) {
             if (file.length() != bytes && !part(file).renameTo(file)) return null
         }
+        // nothing begun of it any more
+        serverFile(region.files).delete()
         val older = _installed.value.filter { it.id == region.id && it.built != region.built }
         val next = _installed.value.filterNot { it.id == region.id } + region
         if (!saveManifest(next)) {
@@ -385,7 +420,7 @@ class OfflineStore(
         val stopped = if (_download.value?.region?.id == id) job.also { cancel() } else null
         scope.launch(io) {
             stopped?.join()
-            if (_download.value?.region?.id != id) partsOf(id).forEach { it.delete() }
+            if (_download.value?.region?.id != id) deleteParts(partsOf(id))
             noteBegun()
         }
     }
@@ -411,7 +446,7 @@ class OfflineStore(
                 gone
             }
             if (gone.isNotEmpty()) onRemoved()
-            if (_download.value?.region?.id != id) partsOf(id).forEach { it.delete() }
+            if (_download.value?.region?.id != id) deleteParts(partsOf(id))
             noteBegun()
         }
     }

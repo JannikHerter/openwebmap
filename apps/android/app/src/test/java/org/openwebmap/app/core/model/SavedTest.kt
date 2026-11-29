@@ -26,6 +26,18 @@ class SavedTest {
     }
 
     @Test
+    fun `a label of the map names the place of the index, or not`() {
+        assertTrue(namesOnePlace("Rudolfplatz", "Rudolfplatz"))
+        assertTrue(namesOnePlace("Tram Rudolfplatz", "Rudolfplatz"))
+        assertTrue(namesOnePlace("Starbucks", "Starbucks Coffee"))
+        // the business beside the station, a name too short to tell
+        assertFalse(namesOnePlace("Köln Hbf", "Starbucks Coffee"))
+        assertFalse(namesOnePlace("Café Reichard", "Dom/Hbf"))
+        assertFalse(namesOnePlace("Lidl", "Li"))
+        assertFalse(namesOnePlace("", "Rudolfplatz"))
+    }
+
+    @Test
     fun `a place saved under a provisional id becomes the place it turned out to be`() {
         val tapped = Place(id = "poi:6.958000,50.941000", name = "Kölner Dom", lngLat = LngLat(6.958, 50.941))
         // not saved under its real id yet: the entry is renamed, its label kept
