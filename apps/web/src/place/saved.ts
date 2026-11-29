@@ -117,21 +117,20 @@ export function namesOnePlace(label: string, name: string): boolean {
 
 /**
  * The place of the search index that a label tapped on the map is, of what the index found
- * near it; undefined if none surely is. Within 150 m; the same name first, then one name in
- * the other; and of the same sort as the map says it is (a station is no café, and no street
+ * near it; undefined if none surely is. As near as a saved place must be (`matchRadius`: 30 m,
+ * a branch 100 m away is another branch; a stop 10 m; a large place 150 m); the same name
+ * first, then one name in the other; and of the same sort as the map says it is (a station is no café, and no street
  * or square of that name; a park is no café named after it). The Android app's core/model/Saved.kt does the same.
  */
 export function resolveTapped(
   label: string,
   tapped: Place,
   near: Place[],
-  withinM = 150,
+  withinM = matchRadius(tapped),
 ): Place | undefined {
   // the nearest first: of two branches of one name, the one at the tap
   const away = (p: Place) => distanceM(p.lngLat, tapped.lngLat);
-  // a stop within 10 m: the one of the other direction, across the street, has the same name
-  const limit = isPointStop(tapped) ? Math.min(withinM, STOP_MATCH_M) : withinM;
-  const close = near.filter((p) => away(p) < limit).sort((a, b) => away(a) - away(b));
+  const close = near.filter((p) => away(p) < withinM).sort((a, b) => away(a) - away(b));
   // (a bus stop is no rail station of its name, also in the index's answer)
   const same = close.filter(
     (p) => sameName(p.name, label) && stopForStop(tapped, p) && busForBus(tapped, p),
@@ -177,6 +176,16 @@ const isPointStop = (tapped: Place) => POINT_STOPS.has(tapped.category?.split("=
 
 /** … and a large one (see `isLarge`). */
 export const LARGE_MATCH_M = 150;
+
+/**
+ * How close to a tapped label a place (saved, or of the search index's answer: the same for
+ * both, a bookmark follows the card) must be to be it. The Android app's `matchRadius` does
+ * the same.
+ */
+export function matchRadius(tapped: Place): number {
+  if (isLarge(tapped)) return LARGE_MATCH_M;
+  return isPointStop(tapped) ? STOP_MATCH_M : SAVED_MATCH_M;
+}
 
 /** Places whose label and saved point can lie far apart: areas, and stations. */
 const LARGE_KINDS = new Set([
@@ -246,11 +255,7 @@ const sortOf = (category: string | undefined) =>
  * Android app's `savedTapped` does the same.
  */
 export function savedTapped(label: string, tapped: Place, saved: Place[]): Place | undefined {
-  const withinM = isLarge(tapped)
-    ? LARGE_MATCH_M
-    : isPointStop(tapped)
-      ? STOP_MATCH_M
-      : SAVED_MATCH_M;
+  const withinM = matchRadius(tapped);
   const candidates = saved.filter(
     (p) =>
       distanceM(p.lngLat, tapped.lngLat) < withinM &&

@@ -55,6 +55,9 @@ export function snapAhead(
     if (lastAlongM >= t - before && lastAlongM <= t + STOP_REACHED_M) near = true;
   }
   const heading = near ? headingDeg : undefined;
+  // a step back costs more only there too: elsewhere a car that turns round 45 m short of a
+  // stop is behind on the way out, not beyond the stop on the way back
+  const backWeight = near ? BACK_WEIGHT : ALONG_WEIGHT;
   const kx = Math.cos(p[1] * rad) * R * rad;
   const ky = R * rad;
   let best: Snap | undefined;
@@ -87,7 +90,7 @@ export function snapAhead(
         d +
         (alongM >= lastAlongM
           ? (alongM - lastAlongM) * ALONG_WEIGHT
-          : (lastAlongM - alongM) * BACK_WEIGHT) +
+          : (lastAlongM - alongM) * backWeight) +
         (against ? AGAINST_M : 0);
       if (score < bestScore) {
         bestScore = score;

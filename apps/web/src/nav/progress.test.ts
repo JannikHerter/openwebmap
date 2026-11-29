@@ -176,7 +176,9 @@ describe("snapAhead", () => {
       (i): LngLat => [13 + i * 0.001, 52],
     );
     let last: number | undefined;
-    for (const p of fixes) last = snapAhead(turn, p, last, 50)?.alongM;
+    // (the stop at the turn)
+    const stop = [cumulative(turn)[1] ?? 0];
+    for (const p of fixes) last = snapAhead(turn, p, last, 50, undefined, stop)?.alongM;
     // at the end of the way back, not at its start
     expect(last).toBeCloseTo(cumulative(turn).at(-1) ?? 0, 0);
   });
@@ -199,6 +201,13 @@ describe("snapAhead", () => {
     // 10 m the other way (behind the start, beside the route's line)
     const next = snapAhead(turn, at(-10), first, 50, 270, [35]);
     expect(next?.alongM ?? 0).toBeLessThan(35);
+  });
+  it("keeps a car that turns round 45 m short of its stop behind on the way out", () => {
+    // 200 m out to the stop and back; the last fix out 45 m short of it, the next 30 m back
+    const at = (m: number): LngLat => [13 + m / 68_640, 52];
+    const turn: LngLat[] = [at(0), at(200), at(0)];
+    const back = snapAhead(turn, at(125), 155, 50, undefined, [200]);
+    expect(Math.abs((back?.alongM ?? 0) - 125)).toBeLessThan(1.5);
   });
   it("keeps a car that turns round long before its stop on the way out", () => {
     // 200 m out to the stop and back; turned round at 120 m, 80 m short of it

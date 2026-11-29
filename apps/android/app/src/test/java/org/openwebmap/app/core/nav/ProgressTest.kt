@@ -178,9 +178,20 @@ class ProgressTest {
         val turn = listOf(LngLat(13.0, 52.0), LngLat(13.01, 52.0), LngLat(13.0, 52.0))
         var last: Double? = null
         val fixes = (0..10).map { LngLat(13.0 + it * 0.001, 52.0) } + (9 downTo 0).map { LngLat(13.0 + it * 0.001, 52.0) }
-        for (p in fixes) last = snapAhead(turn, p, last, 50.0)!!.alongM
+        // (the stop at the turn)
+        val stop = listOf(cumulative(turn)[1])
+        for (p in fixes) last = snapAhead(turn, p, last, 50.0, turnsAlongM = stop)!!.alongM
         // at the end of the way back, not at its start
         assertEquals(cumulative(turn).last(), last!!, 1.0)
+    }
+
+    @Test
+    fun `a car that turns round 45 m short of its stop is behind on the way out`() {
+        // 200 m out to the stop and back; the last fix out 45 m short of it, the next 30 m back
+        val turn = listOf(LngLat(13.0, 52.0), LngLat(13.0 + 200 / 68_640.0, 52.0), LngLat(13.0, 52.0))
+        fun at(m: Double) = LngLat(13.0 + m / 68_640.0, 52.0)
+        val back = snapAhead(turn, at(125.0), 155.0, 50.0, turnsAlongM = listOf(200.0))!!
+        assertEquals(125.0, back.alongM, 1.5)
     }
 
     @Test

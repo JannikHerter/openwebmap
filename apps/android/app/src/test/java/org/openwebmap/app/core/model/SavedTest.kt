@@ -51,6 +51,8 @@ class SavedTest {
         // two branches of one name, the other one saved 100 m away: not that one
         val branchA = Place(id = "n10", name = "Café Reichard", lngLat = LngLat(6.9405 + 100 / 70_000.0, 50.9366), category = "amenity=cafe")
         assertNull(savedTapped("Café Reichard", tapped("Café Reichard", "cafe"), listOf(branchA)))
+        // … nor is it the index's answer of only that branch (the card, and a bookmark, stay)
+        assertNull(resolveTapped("Café Reichard", tapped("Café Reichard", "cafe"), listOf(branchA)))
         // two saved within a few metres: the tapped one only by its own id
         val here1 = Place(id = "n11", name = "Kiosk", lngLat = LngLat(6.9405, 50.9366))
         val here2 = Place(id = "n12", name = "Kiosk", lngLat = LngLat(6.94052, 50.9366))

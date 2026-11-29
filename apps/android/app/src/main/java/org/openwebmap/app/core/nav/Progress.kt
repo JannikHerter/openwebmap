@@ -80,11 +80,14 @@ fun snapAhead(
     var prev = 0.0
     val near = turnsAlongM.any { t ->
         if (t == null) return@any false
-        val before = min(STOP_NEAR_M, max(0.0, (t - prev) / 2))
+        val before = min(STOP_REACHED_M, max(0.0, (t - prev) / 2))
         prev = t
-        lastAlongM >= t - before && lastAlongM <= t + STOP_NEAR_M
+        lastAlongM >= t - before && lastAlongM <= t + STOP_REACHED_M
     }
     val heading = headingDeg?.takeIf { near }
+    // a step back costs more only there too: elsewhere a car that turns round 45 m short of a
+    // stop is behind on the way out, not beyond the stop on the way back
+    val backWeight = if (near) BACK_WEIGHT else ALONG_WEIGHT
     val kx = cos(p.lat * RAD) * R * RAD
     val ky = R * RAD
     var best: Snap? = null
@@ -110,7 +113,7 @@ fun snapAhead(
             val d = hypot(px, py)
             val alongM = along + segLen * t
             val against = heading != null && segLen > 0 && angleDiff(heading, (atan2(dx, dy) / RAD + 360) % 360) > AGAINST_DEG
-            val score = d + (if (alongM >= lastAlongM) (alongM - lastAlongM) * ALONG_WEIGHT else (lastAlongM - alongM) * BACK_WEIGHT) +
+            val score = d + (if (alongM >= lastAlongM) (alongM - lastAlongM) * ALONG_WEIGHT else (lastAlongM - alongM) * backWeight) +
                 (if (against) AGAINST_M else 0.0)
             if (score < bestScore) {
                 bestScore = score

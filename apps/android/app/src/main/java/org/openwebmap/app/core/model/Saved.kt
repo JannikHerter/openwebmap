@@ -60,15 +60,14 @@ fun namesOnePlace(label: String, name: String): Boolean {
 
 /**
  * The place of the search index that a label tapped on the map is, of what the index found
- * near it; null if none surely is. Within 150 m (a stop within 10 m: the one of the other
- * direction, across the street, has the same name); the same name first, then one name in the
+ * near it; null if none surely is. As near as a saved place must be (`matchRadius`: 30 m, a
+ * branch 100 m away is another branch; a stop 10 m; a large place 150 m); the same name first, then one name in the
  * other; and of the same sort as the map says it is (a station is no café, and no street or
  * square of that name; a park is no café named after it). The web app's place/saved.ts does the same (`resolveTapped`).
  */
-fun resolveTapped(label: String, tapped: Place, near: List<Place>, withinM: Double = 150.0): Place? {
+fun resolveTapped(label: String, tapped: Place, near: List<Place>, withinM: Double = matchRadius(tapped)): Place? {
     // the nearest first: of two branches of one name, the one at the tap
-    val limit = if (isPointStop(tapped)) minOf(withinM, STOP_MATCH_M) else withinM
-    val close = near.filter { distanceM(it.lngLat, tapped.lngLat) < limit }.sortedBy { distanceM(it.lngLat, tapped.lngLat) }
+    val close = near.filter { distanceM(it.lngLat, tapped.lngLat) < withinM }.sortedBy { distanceM(it.lngLat, tapped.lngLat) }
     // (a bus stop is no rail station of its name, also in the index's answer)
     val same = close.filter { sameName(it.name, label) && stopForStop(tapped, it) && busForBus(tapped, it) }
     // two of the name about as near as each other: no telling which (the card stays the tapped one)
@@ -98,11 +97,7 @@ private fun sameSort(tapped: Place, p: Place): Boolean {
  * park, a station, a zoo), whose saved point can lie far from its label, within 150 m.
  */
 fun savedTapped(label: String, tapped: Place, saved: List<Place>): Place? {
-    val withinM = when {
-        isLarge(tapped) -> LARGE_MATCH_M
-        isPointStop(tapped) -> STOP_MATCH_M
-        else -> SAVED_MATCH_M
-    }
+    val withinM = matchRadius(tapped)
     val candidates = saved.filter {
         distanceM(it.lngLat, tapped.lngLat) < withinM && busForBus(tapped, it) &&
             ((sameName(it.name, label) && stopForStop(tapped, it)) || (namesOnePlace(label, it.name) && sameSort(tapped, it)))
@@ -142,6 +137,16 @@ const val SAVED_MATCH_M = 30.0
 
 /** … and a stop (a point: its label is where it is saved; the other direction's is across the street). */
 const val STOP_MATCH_M = 10.0
+
+/**
+ * How close to a tapped label a place (saved, or of the search index's answer: the same for
+ * both, a bookmark follows the card) must be to be it.
+ */
+fun matchRadius(tapped: Place): Double = when {
+    isLarge(tapped) -> LARGE_MATCH_M
+    isPointStop(tapped) -> STOP_MATCH_M
+    else -> SAVED_MATCH_M
+}
 
 /**
  * A stop of one direction, a point (a bus or tram stop, a platform): the other direction's

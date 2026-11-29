@@ -816,7 +816,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     private fun fitTransit() {
-        val shape = _ui.value.transit?.itineraries?.firstOrNull()?.legs?.flatMap { it.shape } ?: return
+        // what the map shows: the first connection, or the walk when there is none
+        val plan = _ui.value.transit ?: return
+        val shape = (plan.itineraries.firstOrNull() ?: plan.walk)?.legs?.flatMap { it.shape } ?: return
         if (shape.size >= 2) _camera.trySend(CameraCommand.Fit(bboxOf(shape)))
     }
 

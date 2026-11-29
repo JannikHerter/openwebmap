@@ -136,6 +136,10 @@ describe("a label tapped on the map", () => {
       lngLat: [6.9405 + 100 / 70_000, 50.9366],
     };
     expect(savedTapped("Café Reichard", tapped("Café Reichard", "cafe"), [branch])).toBeUndefined();
+    // … nor is it the index's answer of only that branch (the card, and a bookmark, stay)
+    expect(
+      resolveTapped("Café Reichard", tapped("Café Reichard", "cafe"), [branch]),
+    ).toBeUndefined();
     const near: Place = { id: "n11", name: "Café Reichard", lngLat: [6.9405, 50.93662] };
     expect(savedTapped("Café Reichard", tapped("Café Reichard", "cafe"), [near])).toBe(near);
     // the index lists a branch 100 m away before the one at the tap: the nearer one
