@@ -184,6 +184,8 @@ class RoutePreviewScreen(private val env: CarEnv, private val target: Target) : 
         // a row takes two lines of text: that the road is closed at this hour matters more
         // than the delay
         if (route.timeRestricted) row.addText(carContext.getString(R.string.routeTimeRestricted).forCar(140))
+        // computed on the phone: no jams and no closures in it
+        else if (route.onPhone) row.addText(carContext.getString(R.string.routeOnPhone).forCar(140))
         else route.trafficDelayS?.let { row.addText(carContext.getString(R.string.trafficDelay, Math.round(it / 60).toString())) }
         return row.build()
     }

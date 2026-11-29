@@ -72,7 +72,7 @@ class FakeHttp : Http {
     var routeAnswer: HttpResponse? = null
     var nearbyAnswer: String = fixture("nearby-fuel.json")
 
-    private val routes: String by lazy {
+    val routes: String by lazy {
         val trip = Json.parseToJsonElement(fixture("route-car.json")).jsonObject.getValue("trip")
         buildJsonObject {
             put("trip", trip)

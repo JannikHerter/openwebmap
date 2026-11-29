@@ -309,6 +309,59 @@ class OfflineStoreTest {
     }
 
     @Test
+    fun `an overtaken list prunes nothing even when its answer came first, and the newest picks the build`() = runTest {
+        val store = store()
+        serveRebuilt()
+        files.cutAfter = 3
+        store.start(rebuilt)
+        advanceUntilIdle()
+        store.cancel()
+        advanceUntilIdle()
+        val old = """{"regions":[{"id":"koeln","name":"Köln","bbox":[6.8,50.85,7.1,51.05],"mapBytes":5,"routingBytes":7,"built":"20261128T130623Z"}]}"""
+        val new = """{"regions":[{"id":"koeln","name":"Köln","bbox":[6.8,50.85,7.1,51.05],"mapBytes":5,"routingBytes":7,"built":"20261205T100000Z"}]}"""
+        val later = CompletableDeferred<String>()
+        var calls = 0
+        http.on("/tiles/offline/regions.json") {
+            calls++
+            if (calls == 1) ok(old) else ok(later.await())
+        }
+        // the first answer is back, its pruning not yet done, when the list is asked again
+        val first = async { store.available() }
+        val second = async { store.available() }
+        runCurrent()
+        assertEquals(listOf(koeln), first.await())
+        later.complete(new)
+        assertEquals(listOf(rebuilt), second.await())
+        advanceUntilIdle()
+        assertEquals(mapOf("koeln" to 3L), store.begun.value)
+        // a download takes the build of the newest list
+        files.cutAfter = null
+        http.on("/tiles/offline/regions.json") { ok(old) }
+        store.cancel()
+        store.startNewest(koeln)
+        advanceUntilIdle()
+        assertEquals(listOf(koeln), store.installed.value)
+    }
+
+    @Test
+    fun `download, stop and download again while the list is on its way makes one download`() = runTest {
+        val store = store()
+        val list = CompletableDeferred<String>()
+        http.on("/tiles/offline/regions.json") { ok(list.await()) }
+        store.startNewest(koeln)
+        runCurrent()
+        store.cancel()
+        store.startNewest(koeln)
+        runCurrent()
+        assertEquals(koeln, store.download.value?.region)
+        list.complete("""{"regions":[{"id":"koeln","name":"Köln","bbox":[6.8,50.85,7.1,51.05],"mapBytes":5,"routingBytes":7,"built":"20261128T130623Z"}]}""")
+        advanceUntilIdle()
+        assertEquals(listOf(koeln), store.installed.value)
+        assertEquals(2, files.asked.size)
+        assertNull(store.download.value)
+    }
+
+    @Test
     fun `an answer that is no list of regions leaves what was begun`() = runTest {
         val store = store()
         files.cutAfter = 3

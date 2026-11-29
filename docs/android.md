@@ -104,7 +104,9 @@ OwmApp.kt      AppContainer: everything that lives as long as the process
   for bike and walking, the heights along the route) and public transport (the transit
   service's plans, `core/api/Transit.kt`, a port of the web app's `transit/motis.ts`: leave
   now, at a time or arrive by one, step-free walks, earlier and later connections). A walk of
-  a step-free plan that has steps, or that the service couldn't check, says so. A
+  a step-free plan that has steps, or that the service couldn't check, says so. Plans,
+  connections and departure boards name the timetables' publishers and licences
+  (`TRANSIT_SOURCES`, a copy of the web app's `transit/sources.ts`). A
   connection is read, not navigated. Changing an option keeps the routes on the screen,
   dimmed, until the new ones arrive (also while a position is waited for first).
 - **Place cards** show what OpenStreetMap has (opening hours with "open now" where they are
@@ -327,7 +329,7 @@ where the phone still counts as connected), a gateway whose router is down (5xx)
 something that is no router's answer (a Wi-Fi's login page, JSON without a route's line, a
 stretch's time, a route's edges or a router's error code: `RoutingHttp.fromRouter`). After that the phone is asked
 first for a minute (`RoutingHttp`). What the phone has no way for during that minute is
-still asked of the server. A route the phone computed says so on the directions panel
+still asked of the server. A route the phone computed says so on the directions panel and in the car's route preview
 ("without live traffic and closures", `Route.onPhone`), is not compared with the server's
 usual time ("slower than usual" needs two answers of the server), and navigation never
 takes such a route as "faster": its time has no jams in it, the current route's has. While

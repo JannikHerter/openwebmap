@@ -35,7 +35,8 @@ straight from MOTIS.
 
 Attribution: the app shows "Timetables: DELFI e.V. (CC BY 4.0) · OpenOV (CC0) · ATP
 Luxembourg (CC BY 4.0) · MOTIS (MIT)" under every transit result and every departures list
-(`apps/web/src/transit/sources.ts` — keep it in sync with the feed list).
+(`apps/web/src/transit/sources.ts` and, for the Android app, `TRANSIT_SOURCES` in
+`apps/android/.../core/api/Transit.kt` — keep both in sync with the feed list).
 
 ### DELFI (DE)
 

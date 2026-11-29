@@ -35,6 +35,7 @@ import org.openwebmap.app.core.geo.BBox
 import org.openwebmap.app.core.geo.LngLat
 import org.openwebmap.app.core.geo.REGION_BOUNDS
 import org.openwebmap.app.core.geo.bboxOf
+import org.openwebmap.app.core.model.withResolved
 import org.openwebmap.app.core.model.Category
 import org.openwebmap.app.core.model.Fix
 import org.openwebmap.app.core.model.Place
@@ -586,10 +587,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             val weather = _ui.value.placeExtras.takeIf { it.id == shown.id }?.forecast
             // saved while the search index was asked: the saved one becomes the place it is
             // (its star stays filled, and saving again makes no second entry)
-            c.places.update { places ->
-                if (places.saved.none { it.place.id == shown.id }) places
-                else places.copy(saved = places.saved.map { if (it.place.id == shown.id) it.copy(place = match) else it }.distinctBy { it.place.id })
-            }
+            c.places.update { it.copy(saved = withResolved(it.saved, shown.id, match)) }
             _ui.update { if (it.place?.id == shown.id) it.copy(place = match) else it }
             if (_ui.value.place?.id == match.id) loadPlaceExtras(match, weather)
         }

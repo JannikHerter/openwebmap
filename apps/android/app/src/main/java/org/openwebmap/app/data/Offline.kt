@@ -8,6 +8,7 @@ import android.net.NetworkCapabilities
 import android.os.storage.StorageManager
 import android.util.Log
 import com.valhalla.valhalla.Valhalla
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
@@ -161,12 +162,16 @@ class OfflineStore(
         if (!res.ok) return null
         // an answer that is no list (a login page) says nothing about what the server has
         val offered = parseRegionList(res.body) ?: return null
-        // a list asked for before another that came back first is of a while ago: it says
-        // nothing about which builds are still wanted
+        // the newest list there is: a later question's answer counts over an earlier one's
+        synchronized(this) { if (asked > newestAsked) { newestAsked = asked; newestList = offered } }
+        // a list asked for before another one is of a while ago: it says nothing about which
+        // builds are still wanted
         if (asked != listsAsked) return offered
         // what was begun of a build the server no longer has can never be finished: of a
         // region it dropped, or of an older build of one it built anew
         scope.launch(io) {
+            // … unless the list was asked for again meanwhile (its answer decides then)
+            if (asked != listsAsked) return@launch
             val wanted = offered.flatMap { listOf(part(mapFile(it)).name, part(routingFile(it)).name) }.toSet()
             val running = _download.value?.region?.id
             dir.listFiles()?.filter { it.name.endsWith(".part") && it.name !in wanted && it.name.substringBefore('.') != running }?.forEach { it.delete() }
@@ -179,9 +184,9 @@ class OfflineStore(
     @Volatile
     private var listsAsked = 0
 
-    /** A download is about to begin (the server's list is on its way): one at a time. */
-    @Volatile
-    private var preparing = false
+    /** The answer to the latest question that was answered, and which question it was. */
+    private var newestAsked = 0
+    private var newestList: List<OfflineRegion>? = null
 
     /** Counts what the user asked for last: a download, or the end of one (stop, discard, delete). */
     @Volatile
@@ -193,19 +198,25 @@ class OfflineStore(
      * the wish back: a region is not downloaded again behind a "Delete".
      */
     fun startNewest(region: OfflineRegion, onList: (List<OfflineRegion>) -> Unit = {}) {
-        if (job?.isActive == true || preparing) return
+        if (job?.isActive == true) return
+        // the newest tap is the one that counts (an earlier one waiting for its list gives way)
         val mine = ++wish
         // said at once: the list is asked for first, which can take a while
-        preparing = true
         _download.value = OfflineDownload(region)
         scope.launch {
-            val list = try {
+            val answer = try {
                 available()
-            } finally {
-                preparing = false
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                null
             }
+            // the newest list there is, also when this answer was overtaken by a later one; no
+            // answer at all: the region as it was tapped (from the list on the screen)
+            val list = answer?.let { synchronized(this@OfflineStore) { newestList } ?: it }
             if (list != null) onList(list)
             if (wish == mine) start(list?.firstOrNull { it.id == region.id } ?: region)
+            else if (job?.isActive != true && _download.value?.region?.id == region.id && _download.value?.problem == null) _download.value = null
         }
     }
 
@@ -301,18 +312,26 @@ class OfflineStore(
      * there is not that much. Where Android can't say, the plain free space.
      */
     @SuppressLint("UsableSpace")
-    private fun reserve(bytes: Long): Boolean = try {
+    private fun reserve(bytes: Long): Boolean {
+        // which storage the folder is on: where Android can't say, the plain free space
         val storage = context.getSystemService(StorageManager::class.java)
-        val uuid = storage.getUuidForPath(dir)
-        if (storage.getAllocatableBytes(uuid) < bytes) false
-        else {
-            storage.allocateBytes(uuid, bytes)
-            true
+        val uuid = try {
+            storage.getUuidForPath(dir)
+        } catch (_: Exception) {
+            return dir.usableSpace >= bytes
         }
-    } catch (_: java.io.IOException) {
-        false
-    } catch (_: Exception) {
-        dir.usableSpace >= bytes
+        return try {
+            if (storage.getAllocatableBytes(uuid) < bytes) false
+            else {
+                storage.allocateBytes(uuid, bytes)
+                true
+            }
+        } catch (_: java.io.IOException) {
+            // Android could not make that much room
+            false
+        } catch (_: Exception) {
+            dir.usableSpace >= bytes
+        }
     }
 
     /** Stops the download; what arrived stays, to go on from later. */

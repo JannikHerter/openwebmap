@@ -216,6 +216,7 @@
     <string name="themeLight">Clair</string>
     <string name="themeSystem">Comme le système</string>
     <string name="thenLabel">Puis</string>
+    <string name="timetableData">Horaires :</string>
     <string name="to">Destination</string>
     <string name="toilets">Toilettes</string>
     <string name="toRoute">Rejoignez l\'itinéraire sur la carte.</string>

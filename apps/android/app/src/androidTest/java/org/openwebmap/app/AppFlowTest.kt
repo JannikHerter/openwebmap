@@ -319,8 +319,9 @@ class AppFlowTest {
         waitForTag("itinerary-0")
         assertEquals(0, shown("route-0"))
         assertEquals(0, shown("addStop"))
-        // the recorded connections: RB 48, then ICE 118
+        // the recorded connections: RB 48, then ICE 118, with whose timetables they are
         waitForText("RB 48")
+        waitForTag("transitAttribution")
         compose.onNodeWithTag("itinerary-0").performScrollTo().performClick()
         waitForTag("transitTripPanel")
         waitForText("Köln Messe/Deutz Bf")
@@ -349,6 +350,7 @@ class AppFlowTest {
         waitForTag("placePanel")
         waitForTag("placeDepartures")
         waitForText("S 12")
+        waitForText("DELFI e.V. (CC BY 4.0)")
         waitForTag("placeDescription")
         waitForTag("placePhotos")
         waitForTag("placeForecast")

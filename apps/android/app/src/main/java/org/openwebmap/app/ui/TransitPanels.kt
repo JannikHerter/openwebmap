@@ -1,5 +1,8 @@
 package org.openwebmap.app.ui
 
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.Spacer
+import org.openwebmap.app.core.api.transitCredits
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -114,7 +117,19 @@ internal fun TransitResults(vm: AppViewModel, ui: UiState) {
                 Text(stringResource(R.string.walkOnly, formatDuration(walk.durationS, strings)), Modifier.padding(start = 8.dp))
             }
         }
+        if (plan.itineraries.isNotEmpty() || plan.walk != null) TransitAttribution()
     }
+}
+
+/** Whose timetables these are: under every plan, connection and departure board. */
+@Composable
+internal fun TransitAttribution() {
+    Text(
+        "${stringResource(R.string.timetableData)} ${transitCredits()}",
+        Modifier.padding(horizontal = 16.dp, vertical = 8.dp).testTag("transitAttribution"),
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
 }
 
 @Composable
@@ -201,7 +216,9 @@ internal fun TransitTripPanel(vm: AppViewModel, itinerary: TransitItinerary) {
             HorizontalDivider(Modifier.padding(top = 12.dp))
             if (leg.kind == LegKind.TRANSIT) RideLeg(leg, i) else StreetLeg(leg, strings.let { { s: Double -> formatDuration(s, it) } }, locale)
         }
-        HorizontalDivider(Modifier.padding(top = 12.dp, bottom = 16.dp))
+        HorizontalDivider(Modifier.padding(top = 12.dp))
+        TransitAttribution()
+        Spacer(Modifier.height(8.dp))
     }
 }
 

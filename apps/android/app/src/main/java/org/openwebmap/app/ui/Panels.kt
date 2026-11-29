@@ -408,6 +408,7 @@ private fun PlacePanel(vm: AppViewModel, ui: UiState, place: Place, saved: Place
                 )
             }
             DepartureRows(departures)
+            TransitAttribution()
         }
         extras?.media?.takeIf { it.photos.isNotEmpty() || it.description != null }?.let { media ->
             SectionDivider()

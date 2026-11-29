@@ -462,6 +462,20 @@ internal fun parseDepartures(res: MotisStopTimesResponse): List<Departure> = res
  */
 fun upcoming(departures: List<Departure>, nowMs: Long): List<Departure> = departures.filter { it.expected >= nowMs - 60_000 }
 
+/**
+ * Timetable sources, named with every transit result and departure board (CC BY requires it).
+ * Port of apps/web/src/transit/sources.ts: keep in sync with it (and the feed list).
+ */
+val TRANSIT_SOURCES: List<Pair<String, String>> = listOf(
+    "DELFI e.V." to "CC BY 4.0",
+    "OpenOV" to "CC0",
+    "ATP Luxembourg" to "CC BY 4.0",
+    "MOTIS" to "MIT",
+)
+
+/** "DELFI e.V. (CC BY 4.0) · OpenOV (CC0) · …" */
+fun transitCredits(): String = TRANSIT_SOURCES.joinToString(" · ") { (name, licence) -> "$name ($licence)" }
+
 // ---- Requests ----------------------------------------------------------------------------
 
 /** No connection could be planned (`noRoute`: none exists, as far as the data goes). */

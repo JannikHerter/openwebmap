@@ -41,6 +41,16 @@ class RoutePreviewScreenTest : CarTest() {
     }
 
     @Test
+    fun `a route the phone computed says so`() {
+        // the phone's own router answered (RoutingHttp marks those answers)
+        val recorded = HttpResponse(200, (http.routeAnswer ?: HttpResponse(200, http.routes)).body, local = true)
+        http.routeAnswer = recorded
+        val rows = preview().template().itemList!!.rows
+        assertTrue(rows.isNotEmpty())
+        assertTrue(rows.all { row -> row.texts.any { it.toString() == "Calculated on the phone: without live traffic and closures." } })
+    }
+
+    @Test
     fun `routes with time, distance and their roads, drawn on the map`() {
         val screen = preview()
         val template = screen.template()

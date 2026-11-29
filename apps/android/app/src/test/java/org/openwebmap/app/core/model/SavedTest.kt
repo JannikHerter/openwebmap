@@ -15,6 +15,22 @@ class SavedTest {
     private fun numbered(i: Int) = Place(id = "n$i", name = "P$i", lngLat = LngLat(6.0, 50.0))
 
     @Test
+    fun `a place saved under a provisional id becomes the place it turned out to be`() {
+        val tapped = Place(id = "poi:6.958000,50.941000", name = "Kölner Dom", lngLat = LngLat(6.958, 50.941))
+        // not saved under its real id yet: the entry is renamed, its label kept
+        val renamed = withResolved(listOf(SavedPlace(tapped, PlaceLabel.WORK), SavedPlace(office)), tapped.id, dom)
+        assertEquals(listOf(SavedPlace(dom, PlaceLabel.WORK), SavedPlace(office)), renamed)
+        // saved already, as work: one entry, still work (the provisional one had no label)
+        val merged = withResolved(listOf(SavedPlace(tapped), SavedPlace(dom, PlaceLabel.WORK)), tapped.id, dom)
+        assertEquals(listOf(SavedPlace(dom, PlaceLabel.WORK)), merged)
+        // saved already without a label, the provisional one as home: home it is
+        assertEquals(listOf(SavedPlace(dom, PlaceLabel.HOME)), withResolved(listOf(SavedPlace(tapped, PlaceLabel.HOME), SavedPlace(dom)), tapped.id, dom))
+        // nothing saved under the provisional id: nothing changes
+        val plain = listOf(SavedPlace(dom))
+        assertSame(plain, withResolved(plain, tapped.id, dom))
+    }
+
+    @Test
     fun `saves the place, keeps one home and takes the label back on a second tap`() {
         var saved = withLabel(emptyList(), dom, PlaceLabel.HOME)
         assertEquals(listOf(SavedPlace(dom, PlaceLabel.HOME)), saved)

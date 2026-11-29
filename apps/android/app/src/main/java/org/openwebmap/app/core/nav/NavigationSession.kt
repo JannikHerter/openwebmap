@@ -442,6 +442,12 @@ class NavigationSession(
             return
         }
         val progress = progressAt(route, fix)
+        if (!trafficKnown()) {
+            // gone offline since the last look: the reports and the jams of before are not
+            // of now, from this position on (not only from the next look in two minutes)
+            onRoute = emptyList()
+            if (s.congestion.isNotEmpty()) s = s.copy(congestion = emptyList())
+        }
         allAhead = progress?.let { eventsAhead(onRoute, route.shape, it.snap.alongM) } ?: emptyList()
         val shown = shownAhead(allAhead, route.shape)
         // Guidance belongs to the road the car is on: beside the route, and while a new one

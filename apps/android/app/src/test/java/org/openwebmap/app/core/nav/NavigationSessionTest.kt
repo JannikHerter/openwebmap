@@ -631,6 +631,21 @@ class NavigationSessionTest {
         assertEquals(2, http.to("/api/traffic/v1/events/along").size)
     }
 
+    @Test
+    fun `gone offline, the jams of before go with the next position`() = navTest {
+        http.on("/api/route/trace_attributes") { request ->
+            val wanted = request.json.at("filters", "attributes")!!.jsonArray.map { it.text }
+            if ("edge.speeds_non_faded" in wanted) ok(fixture("trace/utrecht-a27-congestion.json")) else null
+        }
+        session.start(route, trip, RouteOptions())
+        settle()
+        assertTrue(state.congestion.isNotEmpty())
+        // no connection any more: not two minutes later, but now
+        trafficKnown = false
+        session.onFix(fix(onRoute(100.0)))
+        assertEquals(emptyList<Any>(), state.congestion)
+    }
+
     // ---- traffic reports ahead ----
 
     @Test

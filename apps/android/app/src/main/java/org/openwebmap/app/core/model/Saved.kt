@@ -20,6 +20,20 @@ fun withSaved(saved: List<SavedPlace>, place: Place): List<SavedPlace> {
     return next
 }
 
+/**
+ * A place saved under a provisional id (a label tapped on the map, before the search index
+ * said what it is) becomes the place it turned out to be. Saved under that place already: the
+ * one entry stays, with its home or work label (or the provisional one's, if it had none).
+ */
+fun withResolved(saved: List<SavedPlace>, provisionalId: String, place: Place): List<SavedPlace> {
+    val provisional = saved.firstOrNull { it.place.id == provisionalId } ?: return saved
+    if (provisionalId == place.id) return saved
+    val existing = saved.firstOrNull { it.place.id == place.id }
+        ?: return saved.map { if (it.place.id == provisionalId) it.copy(place = place) else it }
+    val label = existing.label ?: provisional.label
+    return saved.filterNot { it.place.id == provisionalId }.map { if (it === existing) it.copy(label = label) else it }
+}
+
 fun withoutSaved(saved: List<SavedPlace>, id: String): List<SavedPlace> = saved.filterNot { it.place.id == id }
 
 /**
