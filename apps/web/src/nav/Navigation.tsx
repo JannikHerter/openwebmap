@@ -27,7 +27,7 @@ import { eventTitle } from "../traffic/labels.ts";
 import { useRouteIncidents } from "../traffic/useRouteIncidents.ts";
 import { Icon } from "../ui/Icon.tsx";
 import {
-  passedStops,
+  passedStopsOf,
   remainingTime,
   rerouteWaypoints,
   STOP_REACHED_M,
@@ -514,7 +514,7 @@ export function Navigation() {
           waypoints: route
             ? rerouteWaypoints(
                 here,
-                route.shape,
+                route,
                 waypoints,
                 // as far as the car got on this route, not where it is after turning round:
                 // a stop behind that point was reached and stays behind
@@ -533,7 +533,7 @@ export function Navigation() {
   useEffect(() => {
     if (!route || !progress || progress.snap.distanceM > OFF_ROUTE_M) return;
     if (routeStatus !== "ready") return;
-    for (const i of passedStops(route.shape, waypoints, progress.snap.alongM)) {
+    for (const i of passedStopsOf(route, waypoints, progress.snap.alongM)) {
       const key = `${route.id}:stop:${i}`;
       if (spoken.current.has(key)) continue;
       spoken.current.add(key);
@@ -603,7 +603,7 @@ export function Navigation() {
         lngLat: p.snap.point,
         isMyLocation: true,
       };
-      const rest = rerouteWaypoints(start, route.shape, trip.waypoints, p.snap.alongM);
+      const rest = rerouteWaypoints(start, route, trip.waypoints, p.snap.alongM);
       const points = rest.flatMap((w) => (w ? [w.lngLat] : []));
       if (points.length < 2) return;
       // an alternative the driver picked on purpose: only a gain beyond its own extra time

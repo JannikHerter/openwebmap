@@ -521,7 +521,7 @@ class NavigationSession(
                 say(strings.rerouting)
                 // from here in the direction the car drives: the router turns it round, or
                 // finds another way
-                reroute(rerouteWaypoints(here(fix.lngLat), route.shape, s.waypoints, reachedAlong), heading(fix))
+                reroute(rerouteWaypoints(here(fix.lngLat), route, s.waypoints, reachedAlong), heading(fix))
                 return
             }
             // off the route for a few fixes in a row → a new route from here
@@ -540,7 +540,7 @@ class NavigationSession(
                     leftAlong = progress.snap.alongM
                     say(strings.rerouting)
                     // stops already passed stay behind
-                    reroute(rerouteWaypoints(here(fix.lngLat), route.shape, s.waypoints, reachedAlong), heading(fix))
+                    reroute(rerouteWaypoints(here(fix.lngLat), route, s.waypoints, reachedAlong), heading(fix))
                 }
             } else {
                 offRouteCount = 0
@@ -589,7 +589,7 @@ class NavigationSession(
             if (max(rejoinSideMax, side) - min(rejoinSideMin, side) > REJOIN_DRIFT_M) return false
         }
         val planned = plannedWaypoints ?: waypoints
-        return passedStops(route.shape, planned, progress.snap.alongM) == passedStops(route.shape, planned, leftAlong)
+        return passedStops(route, planned, progress.snap.alongM) == passedStops(route, planned, leftAlong)
     }
 
     /**
@@ -667,7 +667,7 @@ class NavigationSession(
 
     /** "Stop reached" for each intermediate stop on the way. */
     private fun announceStops(route: Route, waypoints: List<Place>, progress: Progress) {
-        for (i in passedStops(route.shape, waypoints, progress.snap.alongM)) {
+        for (i in passedStops(route, waypoints, progress.snap.alongM)) {
             if (!spoken.add("${route.id}:stop:$i")) continue
             // stops behind the start of this route (after a reroute) were announced before
             if (progress.snap.alongM > STOP_REACHED_M) say(strings.stopReached(waypoints[i].name))
@@ -774,7 +774,7 @@ class NavigationSession(
             // to the end
             val closures = closuresAhead(allAhead)
             if (closures.isEmpty() && p.remainingM < FASTER_MIN_REMAINING_M) continue
-            val rest = rerouteWaypoints(here(p.snap.point), route.shape, s.waypoints, p.snap.alongM)
+            val rest = rerouteWaypoints(here(p.snap.point), route, s.waypoints, p.snap.alongM)
             if (rest.size < 2) continue
             val remainingShape = listOf(p.snap.point) + route.shape.drop(p.snap.index + 1)
             if (remainingShape.size < 2) continue

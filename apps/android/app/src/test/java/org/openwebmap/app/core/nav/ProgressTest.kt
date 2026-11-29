@@ -43,6 +43,27 @@ class ProgressTest {
     }
 
     @Test
+    fun `a stop visited twice a few metres apart is placed by the router's legs`() {
+        // B 100 m from A, C 20 m further, back past B to D 10 m beyond it: by where the
+        // stops lie on the line alone, the second B can't be told from the first
+        val m = 1 / 68_500.0 // about 1 m in degrees of longitude here
+        val line = listOf(LngLat(13.0, 52.0), LngLat(13.0 + 100 * m, 52.0), LngLat(13.0 + 120 * m, 52.0), LngLat(13.0 + 100 * m, 52.0), LngLat(13.0 + 90 * m, 52.0))
+        fun arrive(stop: Int, at: Int) = Maneuver(type = 4, instruction = "", lengthM = 0.0, timeS = 0.0, beginShapeIndex = at, endShapeIndex = at, stop = stop)
+        val legs = Route(
+            id = "r", mode = TravelMode.CAR, shape = line,
+            maneuvers = listOf(arrive(1, 1), arrive(2, 2), arrive(3, 3), Maneuver(type = 4, instruction = "", lengthM = 0.0, timeS = 0.0, beginShapeIndex = 4, endShapeIndex = 4)),
+            lengthM = 150.0, timeS = 30.0,
+        )
+        val trip = listOf(at(13.0, "A"), at(13.0 + 100 * m, "B"), at(13.0 + 120 * m, "C"), at(13.0 + 100 * m, "B"), at(13.0 + 90 * m, "D"))
+        // the first B is 100 m along, C 120 m, the second B 140 m: before C, it is still ahead
+        assertEquals(listOf(1), passedStops(legs, trip, 60.0))
+        assertEquals(listOf("here", "C", "B", "D"), rerouteWaypoints(at(13.0 + 101 * m, "here"), legs, trip, 60.0).map { it.name })
+        assertEquals(listOf(1, 2, 3), passedStops(legs, trip, 140.0))
+        // a route of other stops (after a reroute): by the line, as before
+        assertEquals(passedStops(line, trip, 60.0), passedStops(legs.copy(maneuvers = emptyList()), trip, 60.0))
+    }
+
+    @Test
     fun `never counts the start or the destination as a stop`() {
         assertEquals(emptyList<Int>(), passedStops(shape, listOf(at(13.0), at(13.1)), 99_999.0))
     }

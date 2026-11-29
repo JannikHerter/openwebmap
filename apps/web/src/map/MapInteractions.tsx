@@ -246,17 +246,23 @@ export function MapInteractions() {
           lngLat: coords,
           ...(kind ? { category: `amenity=${kind}` } : {}),
         };
-        // saved already: that one at once (its star filled), also offline, and nothing to ask
-        const known = resolveTapped(name, tapped, readStored<SavedPlace[]>("saved", []));
-        if (known) {
+        // saved already: that one at once (its star filled), also offline. A nameless one
+        // ("Bicycle parking") only by its own spot, not by a name others of its kind share.
+        // Saved as a bare label of the map (offline): still asked of the index below
+        const savedPlaces = readStored<SavedPlace[]>("saved", []);
+        const known = poi.named
+          ? resolveTapped(name, tapped, savedPlaces)
+          : savedPlaces.find((p) => p.id === provisionalId);
+        if (known && !known.id.startsWith("poi:")) {
           dispatch({ type: "showPlace", place: known });
           return;
         }
-        dispatch({ type: "showPlace", place: tapped });
+        const card = known ?? tapped;
+        dispatch({ type: "showPlace", place: card });
         // a nameless one (a bench, bicycle parking) isn't in the search index by name: the
         // address of the spot is what there is to add
         const enriched = poi.named
-          ? await enrichPoi(tapped)
+          ? await enrichPoi(card)
           : await placeAt(coords).then((p) => ({
               id: provisionalId,
               name,
@@ -267,9 +273,9 @@ export function MapInteractions() {
         // The user may have clicked another POI (or closed the card) in the meantime:
         // only replace the place this lookup was started for.
         const now = stateRef.current;
-        if (now.view === "place" && now.place?.id === provisionalId) {
-          // saved while the lookup ran: the bookmark goes where the card goes
-          setSaved((prev) => withResolved(prev, provisionalId, enriched));
+        if (now.view === "place" && now.place?.id === card.id) {
+          // saved while the lookup ran (or before, offline): the bookmark goes where the card goes
+          setSaved((prev) => withResolved(prev, card.id, enriched));
           dispatch({ type: "showPlace", place: enriched });
         }
       }

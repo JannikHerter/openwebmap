@@ -73,7 +73,10 @@ fun resolveTapped(label: String, tapped: Place, near: List<Place>): Place? {
         val kind = p.category?.substringAfter('=', "") ?: return true
         return kind == tapped.category.substringAfter('=', "")
     }
-    return close.firstOrNull { sameName(it.name, label) && sameSort(it) }
+    // the same name: only a stop for a stop (the map and the index may name the sort of a castle
+    // that is a museum differently); one name in the other: of the same sort too
+    fun stopForStop(p: Place) = tapped.category == null || isTransitStop(tapped) == isTransitStop(p)
+    return close.firstOrNull { sameName(it.name, label) && stopForStop(it) }
         ?: close.firstOrNull { namesOnePlace(label, it.name) && sameSort(it) }
 }
 

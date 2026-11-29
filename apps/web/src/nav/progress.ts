@@ -1,5 +1,5 @@
 import type { Route } from "../directions/valhalla.ts";
-import { type LngLat, type Snap, snapToLine } from "../lib/geo.ts";
+import { cumulative, type LngLat, type Snap, snapToLine } from "../lib/geo.ts";
 import type { Place } from "../search/photon.ts";
 
 /** Within this of a stop counts as having reached it. */
@@ -81,14 +81,44 @@ export function passedStops(shape: LngLat[], waypoints: Array<Place | null>, alo
   return passed;
 }
 
+/**
+ * Where on the route its intermediate stops are, from the router's own answer: the end of
+ * each leg but the last (its arrival step). Undefined when the route is not one of these
+ * stops (a route of a reroute, asked with fewer of them).
+ */
+export function stopsAlong(route: Route, stops: number): number[] | undefined {
+  const ends = route.maneuvers
+    .filter((m) => m.stop !== undefined)
+    .sort((a, b) => (a.stop ?? 0) - (b.stop ?? 0));
+  if (ends.length !== stops || ends.some((m, i) => m.stop !== i + 1)) return undefined;
+  const cum = cumulative(route.shape);
+  const along = ends.map((m) => cum[m.beginShapeIndex]);
+  return along.every((m) => m !== undefined) ? (along as number[]) : undefined;
+}
+
+/**
+ * The stops behind `alongM` on a route: by the router's leg ends when the route was asked
+ * with these stops (exact, also for a stop visited twice a few metres apart), else by where
+ * each stop lies on the line.
+ */
+export function passedStopsOf(route: Route, waypoints: Array<Place | null>, alongM: number) {
+  const along = stopsAlong(route, waypoints.length - 2);
+  if (!along) return passedStops(route.shape, waypoints, alongM);
+  return along.flatMap((m, i) => (m <= alongM + STOP_REACHED_M ? [i + 1] : []));
+}
+
 /** The trip from here: the stops still ahead and the destination. */
 export function rerouteWaypoints(
   here: Place,
-  shape: LngLat[],
+  shapeOrRoute: LngLat[] | Route,
   waypoints: Array<Place | null>,
   alongM: number,
 ): Array<Place | null> {
-  const passed = new Set(passedStops(shape, waypoints, alongM));
+  const passed = new Set(
+    Array.isArray(shapeOrRoute)
+      ? passedStops(shapeOrRoute, waypoints, alongM)
+      : passedStopsOf(shapeOrRoute, waypoints, alongM),
+  );
   const ahead = waypoints.slice(1, -1).filter((_, i) => !passed.has(i + 1));
   return [here, ...ahead, waypoints[waypoints.length - 1] ?? null];
 }

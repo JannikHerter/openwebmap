@@ -37,6 +37,9 @@ internal fun contentRange(header: String?): Pair<Long, Long?>? {
     return start to m.groupValues[2].toLongOrNull()
 }
 
+/** How long a public transport plan may take (the server's own budget, and some). */
+private const val TRANSIT_PLAN_TIMEOUT_S = 45L
+
 /** The path of the configured server's address ("" for https://example.org, "/maps" for …/maps). */
 internal fun basePath(serverUrl: String): String = serverUrl.toHttpUrlOrNull()?.encodedPath?.trimEnd('/').orEmpty()
 
@@ -211,6 +214,10 @@ class OkHttpApi(private val baseUrl: () -> String) : Http, FileDownloads {
 
     private suspend fun execute(request: Request): HttpResponse = suspendCancellableCoroutine { cont ->
         val call = client.newCall(request)
+        // a public transport plan: the transit service finds the walks first, then MOTIS has
+        // 20 s of its own, then the walks are checked for steps; the 15 s of everything else
+        // would give up on plans the server finds
+        if (request.url.encodedPath.endsWith("/api/transit/v6/plan")) call.timeout().timeout(TRANSIT_PLAN_TIMEOUT_S, TimeUnit.SECONDS)
         cont.invokeOnCancellation { call.cancel() }
         call.enqueue(
             object : Callback {

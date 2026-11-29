@@ -131,8 +131,11 @@ export function resolveTapped(label: string, tapped: Place, near: Place[]): Plac
     if (!p.category) return true;
     return p.category.split("=")[1] === tapped.category.split("=")[1];
   };
+  // the same name: only a stop for a stop (the map and the index may name the sort of a castle
+  // that is a museum differently); one name in the other: of the same sort too
+  const stopForStop = (p: Place) => !tapped.category || isTransitStop(tapped) === isTransitStop(p);
   return (
-    close.find((p) => sameName(p.name, label) && sameSort(p)) ??
+    close.find((p) => sameName(p.name, label) && stopForStop(p)) ??
     close.find((p) => namesOnePlace(label, p.name) && sameSort(p))
   );
 }

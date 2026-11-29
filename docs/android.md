@@ -313,7 +313,8 @@ clears away region files the list does not name; what was begun of a download (o
 region or of an update) stays, noted with the server it came from (`<id>.<build>.server`:
 another server's list doesn't remove it, and it isn't continued from another server; while
 another server is set it is listed as "downloaded from another server", only to be thrown
-away. Changing the server during a download ends it with "failed") and has a row of its own under "Begun downloads", to continue
+away. Changing the server during a download ends it with "failed" once the file it is on has
+arrived) and has a row of its own under "Begun downloads", to continue
 or to throw away, also without a connection. Reading the server's list removes what was
 begun of builds it no longer has; an answer that is no list (a Wi-Fi's login page) removes
 nothing. Room for a

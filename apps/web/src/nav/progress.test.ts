@@ -1,7 +1,14 @@
 import { describe, expect, it } from "vitest";
+import type { Route } from "../directions/valhalla.ts";
 import type { LngLat } from "../lib/geo.ts";
 import type { Place } from "../search/photon.ts";
-import { passedStops, remainingTime, rerouteWaypoints, snapAhead } from "./progress.ts";
+import {
+  passedStops,
+  passedStopsOf,
+  remainingTime,
+  rerouteWaypoints,
+  snapAhead,
+} from "./progress.ts";
 
 const at = (lon: number, name = `p${lon}`): Place => ({ id: name, name, lngLat: [lon, 52] });
 // a straight route east along 52° N, about 685 m per 0.01°
@@ -12,6 +19,54 @@ describe("passedStops", () => {
     const trip = [at(13), at(13.02, "via1"), at(13.08, "via2"), at(13.1)];
     expect(passedStops(shape, trip, 2000)).toEqual([1]);
     expect(passedStops(shape, trip, 100)).toEqual([]);
+  });
+
+  it("a stop visited twice a few metres apart is placed by the router's legs", () => {
+    const m = 1 / 68_500;
+    const line: LngLat[] = [
+      [13, 52],
+      [13 + 100 * m, 52],
+      [13 + 120 * m, 52],
+      [13 + 100 * m, 52],
+      [13 + 90 * m, 52],
+    ];
+    const arrive = (stop: number | undefined, at: number) => ({
+      type: 4,
+      instruction: "",
+      streetNames: [],
+      lengthM: 0,
+      timeS: 0,
+      beginShapeIndex: at,
+      endShapeIndex: at,
+      ...(stop ? { stop } : {}),
+    });
+    const legs = {
+      id: "r",
+      costing: "auto",
+      shape: line,
+      maneuvers: [arrive(1, 1), arrive(2, 2), arrive(3, 3), arrive(undefined, 4)],
+      lengthM: 150,
+      timeS: 30,
+      hasToll: false,
+      hasHighway: false,
+      hasFerry: false,
+      via: [],
+    } as unknown as Route;
+    const trip = [
+      at(13, "A"),
+      at(13 + 100 * m, "B"),
+      at(13 + 120 * m, "C"),
+      at(13 + 100 * m, "B"),
+      at(13 + 90 * m, "D"),
+    ];
+    expect(passedStopsOf(legs, trip, 60)).toEqual([1]);
+    expect(rerouteWaypoints(at(13 + 101 * m, "here"), legs, trip, 60).map((p) => p?.name)).toEqual([
+      "here",
+      "C",
+      "B",
+      "D",
+    ]);
+    expect(passedStopsOf(legs, trip, 140)).toEqual([1, 2, 3]);
   });
 
   it("a stop visited twice is passed once at each visit", () => {

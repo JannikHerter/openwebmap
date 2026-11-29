@@ -1,7 +1,9 @@
 # Regions the Android app can download for offline use (scripts/data/build-offline.sh).
 # id	name	west,south,east,north
-# Rectangles, generous at the borders: neighbours overlap, so a trip across a border works
-# with both downloaded. Add a line to offer another region.
+# Rectangles, generous at the borders: neighbours overlap, so a trip near a border stays in
+# one of them. An offline trip needs one region that contains all of it: two neighbours
+# downloaded do not make a trip across both (docs/android.md#offline). Add a line to offer
+# another region.
 baden-wuerttemberg	Baden-Württemberg	7.4,47.5,10.6,49.9
 bayern	Bayern	8.9,47.2,13.9,50.6
 berlin-brandenburg	Berlin & Brandenburg	11.2,51.3,14.8,53.6

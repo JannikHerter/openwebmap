@@ -574,13 +574,16 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             id = "poi:%.6f,%.6f".format(Locale.ROOT, at.lon, at.lat), name = name, lngLat = at,
             category = kind?.let { "amenity=$it" },
         )
-        // saved already: that one at once (its star filled), also offline, and nothing to ask
-        resolveTapped(name, shown, c.places.places.value.saved.map { it.place })?.let {
+        // saved already: that one at once (its star filled), also offline. Saved as a bare
+        // label of the map (offline): still asked of the index, to become the place it is
+        val known = resolveTapped(name, shown, c.places.places.value.saved.map { it.place })
+        if (known != null && !known.id.startsWith("poi:")) {
             placeJob?.cancel()
-            showPlace(it, moveMap = false)
+            showPlace(known, moveMap = false)
             return
         }
-        showPlace(shown, moveMap = false)
+        val card = known ?: shown
+        showPlace(card, moveMap = false)
         placeJob?.cancel()
         placeJob = viewModelScope.launch {
             val near = try {
@@ -594,15 +597,15 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             // same name first, then one that contains it. None: the card stays the tapped one
             // (a nearby café is not the station that was tapped)
             val match = resolveTapped(name, shown, near) ?: return@launch
-            if (_ui.value.place?.id != shown.id) return@launch
+            if (_ui.value.place?.id != card.id) return@launch
             // what the card had of the spot stays (the weather); the rest is asked for the
             // place it turned out to be: its photos, and at a stop its departures
-            val weather = _ui.value.placeExtras.takeIf { it.id == shown.id }?.forecast
+            val weather = _ui.value.placeExtras.takeIf { it.id == card.id }?.forecast
             // saved while the search index was asked: the saved one becomes the place it is
             // (its star stays filled, and saving again makes no second entry)
             // (the card and the bookmark go to the same place, always)
-            c.places.update { it.copy(saved = withResolved(it.saved, shown.id, match)) }
-            _ui.update { if (it.place?.id == shown.id) it.copy(place = match) else it }
+            c.places.update { it.copy(saved = withResolved(it.saved, card.id, match)) }
+            _ui.update { if (it.place?.id == card.id) it.copy(place = match) else it }
             if (_ui.value.place?.id == match.id) loadPlaceExtras(match, weather)
         }
     }

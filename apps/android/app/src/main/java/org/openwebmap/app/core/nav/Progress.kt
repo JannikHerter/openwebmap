@@ -2,6 +2,7 @@ package org.openwebmap.app.core.nav
 
 import org.openwebmap.app.core.geo.LngLat
 import org.openwebmap.app.core.geo.Snap
+import org.openwebmap.app.core.geo.cumulative
 import org.openwebmap.app.core.geo.snapToLine
 import org.openwebmap.app.core.model.Place
 import org.openwebmap.app.core.model.Route
@@ -80,6 +81,7 @@ fun snapAhead(shape: List<LngLat>, p: LngLat, lastAlongM: Double?, maxDistanceM:
  * passed once at the first visit, and its second visit is still ahead.
  */
 fun passedStops(shape: List<LngLat>, waypoints: List<Place>, alongM: Double): List<Int> {
+    if (waypoints.size < 3) return emptyList()
     val passed = ArrayList<Int>()
     var from = 0.0
     for (i in 1 until waypoints.size - 1) {
@@ -91,10 +93,38 @@ fun passedStops(shape: List<LngLat>, waypoints: List<Place>, alongM: Double): Li
     return passed
 }
 
+/**
+ * Where on the route its intermediate stops are, from the router's own answer: the end of
+ * each leg but the last (its arrival step). Null when the route is not one of these stops (a
+ * route of a reroute, asked with fewer of them).
+ */
+fun stopsAlong(route: Route, stops: Int): List<Double>? {
+    val ends = route.maneuvers.filter { it.stop != null }.sortedBy { it.stop }
+    if (ends.size != stops || ends.map { it.stop } != (1..stops).toList()) return null
+    val cum = cumulative(route.shape)
+    return ends.map { m -> cum.getOrNull(m.beginShapeIndex) ?: return null }
+}
+
+/**
+ * The stops behind `alongM` on a route: by the router's leg ends when the route was asked
+ * with these stops (exact, also for a stop visited twice a few metres apart), else by where
+ * each stop lies on the line (`passedStops` of the shape).
+ */
+fun passedStops(route: Route, waypoints: List<Place>, alongM: Double): List<Int> {
+    val along = stopsAlong(route, waypoints.size - 2) ?: return passedStops(route.shape, waypoints, alongM)
+    return along.withIndex().filter { (_, m) -> m <= alongM + STOP_REACHED_M }.map { it.index + 1 }
+}
+
 /** The trip from here: the stops still ahead and the destination. */
-fun rerouteWaypoints(here: Place, shape: List<LngLat>, waypoints: List<Place>, alongM: Double): List<Place> {
+fun rerouteWaypoints(here: Place, route: Route, waypoints: List<Place>, alongM: Double): List<Place> =
+    rerouteWaypoints(here, waypoints, passedStops(route, waypoints, alongM).toSet())
+
+/** The trip from here: the stops still ahead and the destination. */
+fun rerouteWaypoints(here: Place, shape: List<LngLat>, waypoints: List<Place>, alongM: Double): List<Place> =
+    rerouteWaypoints(here, waypoints, passedStops(shape, waypoints, alongM).toSet())
+
+private fun rerouteWaypoints(here: Place, waypoints: List<Place>, passed: Set<Int>): List<Place> {
     if (waypoints.size < 2) return listOf(here) + waypoints.takeLast(1)
-    val passed = passedStops(shape, waypoints, alongM).toSet()
     val ahead = waypoints.subList(1, waypoints.size - 1).filterIndexed { i, _ -> (i + 1) !in passed }
     return listOf(here) + ahead + waypoints.last()
 }

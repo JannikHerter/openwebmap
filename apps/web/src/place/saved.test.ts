@@ -120,6 +120,14 @@ describe("a label tapped on the map", () => {
     // too far, or nothing that names it: none
     expect(resolveTapped("Rudolfplatz", tapped("Rudolfplatz"), [far])).toBeUndefined();
     expect(resolveTapped("Kölner Dom", tapped("Kölner Dom"), [cafe])).toBeUndefined();
+    // the same name is the place, whatever sort each side gives it (a castle that is a museum)
+    const castle: Place = {
+      id: "w7",
+      name: "Burg Satzvey",
+      lngLat: [6.9406, 50.9366],
+      category: "historic=castle",
+    };
+    expect(resolveTapped("Burg Satzvey", tapped("Burg Satzvey", "museum"), [castle])).toBe(castle);
     // a park is no café named after it
     const volksgartenCafe: Place = {
       id: "n5",

@@ -50,6 +50,11 @@ export function Departures({ lngLat }: { lngLat: LngLat }) {
     };
   }, [key]);
 
+  // a board of a station and its tram stop: where each one leaves from
+  const mixed =
+    state.status === "ready" &&
+    new Set(state.departures.map((x) => x.stopName).filter(Boolean)).size > 1;
+
   return (
     <section className="departures" aria-label={t("departures")}>
       <h3>{t("departures")}</h3>
@@ -61,9 +66,7 @@ export function Departures({ lngLat }: { lngLat: LngLat }) {
       {state.status === "ready" && state.departures.length ? (
         <>
           <ul className="departure-list">
-            {state.departures.map((d, _i, all) => {
-              // a board of a station and its tram stop: where each one leaves from
-              const mixed = new Set(all.map((x) => x.stopName).filter(Boolean)).size > 1;
+            {state.departures.map((d) => {
               const late = d.delayMin !== undefined && d.delayMin >= 2;
               return (
                 <li key={d.id} className={d.cancelled ? "cancelled" : undefined}>

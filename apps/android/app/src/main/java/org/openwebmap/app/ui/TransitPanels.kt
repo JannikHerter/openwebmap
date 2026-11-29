@@ -121,6 +121,9 @@ internal fun TransitResults(vm: AppViewModel, ui: UiState) {
     }
 }
 
+/** How many departures a board shows. */
+private const val MAX_DEPARTURE_ROWS = 8
+
 /** Whose timetables these are: under every plan, connection and departure board. */
 @Composable
 internal fun TransitAttribution() {
@@ -315,8 +318,9 @@ private fun StopLine(time: Long?, stop: TransitStop, delayMin: Int?, strong: Boo
 internal fun DepartureRows(departures: List<Departure>) {
     val context = LocalContext.current
     // a board of a station and its tram stop: where each one leaves from
-    val stops = departures.map { it.stopName }.filter { it.isNotBlank() }.distinct().size > 1
-    for (d in departures.take(8)) {
+    val shown = departures.take(MAX_DEPARTURE_ROWS)
+    val stops = shown.map { it.stopName }.filter { it.isNotBlank() }.distinct().size > 1
+    for (d in shown) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.width(64.dp)) {
                 Text(

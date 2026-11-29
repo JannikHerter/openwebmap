@@ -270,6 +270,8 @@ class OfflineStore(
         // the newest tap is the one that counts (an earlier one waiting for its list gives way)
         val mine = wish(region.id)
         lastStart[region.id] = mine
+        // the server of the tap: the list, the files and the region are all of it
+        val tappedOn = serverOf()
         // said at once: the list is asked for first, which can take a while
         _download.value = OfflineDownload(region)
         scope.launch {
@@ -284,8 +286,9 @@ class OfflineStore(
             // got none (an earlier one did); none ever: the region as it was tapped
             val list = newest() ?: answer
             if (list != null) onList(list)
-            if (wishes[region.id] != mine) {
-                // taken back by a stop, a discard or a delete (a newer tap has the row now)
+            if (wishes[region.id] != mine || serverOf() != tappedOn) {
+                // taken back by a stop, a discard or a delete (a newer tap has the row now), or
+                // another server was set meanwhile: nothing of it is touched
                 if (lastStart[region.id] == mine && job?.isActive != true && _download.value?.region?.id == region.id && _download.value?.problem == null) _download.value = null
                 return@launch
             }
@@ -296,12 +299,12 @@ class OfflineStore(
                 _download.value = null
                 return@launch
             }
-            start(build)
+            start(build, tappedOn)
         }
     }
 
     /** Downloads a region (or goes on with one that was cut off). One at a time. */
-    fun start(region: OfflineRegion) {
+    fun start(region: OfflineRegion, server: String = serverOf()) {
         val downloads = files ?: return
         if (job?.isActive == true || !isRegionId(region.id) || !isBuildStamp(region.built)) return
         _download.value = OfflineDownload(region)
@@ -325,7 +328,8 @@ class OfflineStore(
                 // what was begun of another build of this region is of no use any more (of
                 // this server's: another server's waits for its list); what was begun of this
                 // build from another server is not continued with this one's bytes
-                val server = serverOf()
+                // (of the server the download is for; set another meanwhile: nothing touched)
+                if (serverOf() != server) return@launch stop(0, OfflineDownload.Problem.FAILED)
                 val mineNames = parts.map { part(it.second).name }
                 deleteParts(partsOf(region.id).filter { (it.name !in mineNames && (serverOfPart(it) ?: server) == server) || (it.name in mineNames && (serverOfPart(it) ?: server) != server) })
                 runCatching { serverFile(region.files).writeText(server) }

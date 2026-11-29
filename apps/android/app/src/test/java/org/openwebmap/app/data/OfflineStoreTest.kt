@@ -508,9 +508,39 @@ class OfflineStoreTest {
         server = "http://two"
         answer.complete("""{"regions":[{"id":"koeln","name":"Köln","bbox":[6.8,50.85,7.1,51.05],"mapBytes":5,"routingBytes":7,"built":"20261128T130623Z"}]}""")
         advanceUntilIdle()
-        // server one's answer counts for nothing now: the tapped region, from server two
-        assertEquals(listOf(koeln), store.installed.value)
-        assertTrue(files.asked.isNotEmpty())
+        // a download tapped on server one: not started on server two (nothing of it touched)
+        assertEquals(emptyList<OfflineRegion>(), store.installed.value)
+        assertTrue(files.asked.isEmpty())
+        assertNull(store.download.value)
+    }
+
+    @Test
+    fun `a download tapped on one server touches nothing of the next one set`() = runTest {
+        var server = "http://two"
+        val store = OfflineStore(
+            context, http, files, TestScope(StandardTestDispatcher(testScheduler)), dir, io = EmptyCoroutineContext,
+        ) { server }
+        // begun from server two: the new build
+        serveRebuilt()
+        files.cutAfter = 3
+        store.start(rebuilt)
+        advanceUntilIdle()
+        store.cancel()
+        advanceUntilIdle()
+        val asked = files.asked.size
+        // "Download" of the old build on server one's screen; server two set while its list loads
+        server = "http://one"
+        val list = CompletableDeferred<String>()
+        http.on("/tiles/offline/regions.json") { ok(list.await()) }
+        store.startNewest(koeln)
+        runCurrent()
+        server = "http://two"
+        list.complete("""{"regions":[{"id":"koeln","name":"Köln","bbox":[6.8,50.85,7.1,51.05],"mapBytes":5,"routingBytes":7,"built":"20261128T130623Z"}]}""")
+        advanceUntilIdle()
+        // nothing downloaded, and server two's begun download is there as it was
+        assertEquals(asked, files.asked.size)
+        assertNull(store.download.value)
+        assertEquals(3L, File(store.mapFile(rebuilt).path + ".part").length())
     }
 
     @Test
