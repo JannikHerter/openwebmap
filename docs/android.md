@@ -95,7 +95,9 @@ OwmApp.kt      AppContainer: everything that lives as long as the process
   its banner keeps the old route's next turn while a new route is on its way; it asks for a
   new route without a direction of travel and does not notice a car that has turned round
   on the route's road (its positions carry no direction of their own; the one of its last
-  moves only decides near a stop); and beside the route it shows the
+  moves only decides near a stop); it counts no stops while a new route is on its way (a
+  stop reached on the detour before the answer comes is reached again on the new route, and
+  its retry rebuilds the trip as it is); and beside the route it shows the
   nearest turn where the Android app says "make your way to the route". Without a
   position, and for what is spoken, it follows the rules above.
 - **Requests stay on the configured server**, the map's own too: MapLibre gets an HTTP

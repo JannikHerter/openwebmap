@@ -175,12 +175,12 @@ class RoutePreviewScreen(private val env: CarEnv, private val target: Target) : 
     private fun row(route: Route, index: Int): Row {
         val row = Row.Builder().setTitle(durationAndDistance(route.timeS, route.lengthM))
         val notes = buildList {
+            // computed on the phone, and closed at this hour (which takes the second line):
+            // both said, this one first (a line is cut at its end: long road names go)
+            if (route.timeRestricted && route.onPhone) add(carContext.getString(R.string.routeOnPhone))
             if (route.via.isNotEmpty()) add("${carContext.getString(R.string.viaRoads)} ${route.via.joinToString(", ")}")
             if (route.hasToll) add(carContext.getString(R.string.routeHasToll))
             if (route.hasFerry) add(carContext.getString(R.string.routeHasFerry))
-            // computed on the phone, and closed at this hour (which takes the second line):
-            // both said
-            if (route.timeRestricted && route.onPhone) add(carContext.getString(R.string.routeOnPhone))
             if (isEmpty() && index == 0) add(carContext.getString(R.string.fastest))
         }
         if (notes.isNotEmpty()) row.addText(notes.joinToString(" · ").forCar())
