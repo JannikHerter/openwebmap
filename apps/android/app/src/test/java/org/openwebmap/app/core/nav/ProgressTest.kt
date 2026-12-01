@@ -254,6 +254,17 @@ class ProgressTest {
     }
 
     @Test
+    fun `after a gap, a car turned round early is not matched past the next stop`() {
+        // out past stops at 200 m and 300 m to 400 m, back on a road 15 m beside it
+        fun at(m: Double, side: Double = 0.0) = LngLat(13.0 + m / 68_640.0, 52.0 + side / 110_540.0)
+        val road = listOf(at(0.0), at(400.0), at(400.0, 15.0), at(0.0, 15.0))
+        // at the first stop; the next fix 170 m back, on the road beside (a gap between)
+        val snap = snapAhead(road, at(30.0, 15.0), 200.0, 50.0, null, listOf(200.0, 300.0))!!
+        // off the route (a new route to the second stop), not beyond it on the way back
+        assertTrue("${snap.alongM}", snap.alongM < 300.0)
+    }
+
+    @Test
     fun `a car that turns round 45 m short of its stop is behind on the way out`() {
         // 200 m out to the stop and back; the last fix out 45 m short of it, the next 30 m back
         val turn = listOf(LngLat(13.0, 52.0), LngLat(13.0 + 200 / 68_640.0, 52.0), LngLat(13.0, 52.0))

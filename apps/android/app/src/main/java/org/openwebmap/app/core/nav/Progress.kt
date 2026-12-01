@@ -136,7 +136,12 @@ fun snapAhead(
         }
         along += segM
     }
-    return best?.takeIf { it.distanceM <= maxDistanceM } ?: snapToLine(shape, p)
+    if (best != null && best.distanceM <= maxDistanceM) return best
+    // nothing near in the window: the whole line, but near a stop not beyond the next one's
+    // reach (a car turned round early, after a gap, is off the route then, not past a stop it
+    // never got to)
+    val anywhere = snapToLine(shape, p)
+    return if (anywhere != null && anywhere.alongM > untilM) best ?: anywhere else anywhere
 }
 
 /**

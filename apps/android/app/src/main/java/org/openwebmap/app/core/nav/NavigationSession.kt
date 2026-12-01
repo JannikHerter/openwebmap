@@ -753,7 +753,13 @@ class NavigationSession(
                 retries = 0
                 // a stop reached on the detour while the router worked: not one to go back to
                 if (reachedStops > reachedAsked) {
-                    val now = _state.value ?: return@launch
+                    var now = _state.value ?: return@launch
+                    // (as after a failed answer: not from where the car was before it lost its
+                    // position, but once it has one again)
+                    while (now.gps != null) {
+                        delay(RETRY_MS[0])
+                        now = _state.value ?: return@launch
+                    }
                     val at = now.fix?.lngLat ?: waypoints.first().lngLat
                     reroute(tripFrom(here(at), plannedWaypoints ?: now.waypoints, reachedStops), now.fix?.let(::heading))
                     return@launch

@@ -273,6 +273,15 @@ describe("snapAhead", () => {
       Math.abs((snapAhead(long, p90, undefined, 50)?.alongM ?? 0) - (cum[90] ?? 0)),
     ).toBeLessThan(2);
   });
+  it("does not match a car turned round early after a gap past the next stop", () => {
+    // out past stops at 200 m and 300 m to 400 m, back on a road 15 m beside it
+    const at = (m: number, side = 0): LngLat => [13 + m / 68_640, 52 + side / 110_540];
+    const road = [at(0), at(400), at(400, 15), at(0, 15)];
+    // at the first stop; the next fix 170 m back, on the road beside (a gap between)
+    const snap = snapAhead(road, at(30, 15), 200, 50, undefined, [200, 300]);
+    // off the route (a new route to the second stop), not beyond it on the way back
+    expect(snap?.alongM ?? 0).toBeLessThan(300);
+  });
   it("keeps a car that turns round 45 m short of its stop behind on the way out", () => {
     // 200 m out to the stop and back; the last fix out 45 m short of it, the next 30 m back
     const at = (m: number): LngLat => [13 + m / 68_640, 52];

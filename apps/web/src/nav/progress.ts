@@ -116,7 +116,11 @@ export function snapAhead(
     along += segM;
   }
   if (best && best.distanceM <= maxDistanceM) return best;
-  return snapToLine(shape, p);
+  // nothing near in the window: the whole line, but near a stop not beyond the next one's
+  // reach (a car turned round early, after a gap, is off the route then, not past a stop it
+  // never got to)
+  const anywhere = snapToLine(shape, p);
+  return anywhere && anywhere.alongM > untilM ? (best ?? anywhere) : anywhere;
 }
 
 /**

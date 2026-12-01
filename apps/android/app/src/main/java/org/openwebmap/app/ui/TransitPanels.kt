@@ -326,8 +326,10 @@ internal fun DepartureRows(departures: List<Departure>, cardName: String = "") {
     for (d in shown) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.width(64.dp)) {
+                // when it leaves (the expected time, as the web board shows it), and by how much
+                // that is late
                 Text(
-                    clockTime(context, d.scheduled),
+                    clockTime(context, d.expected),
                     style = MaterialTheme.typography.bodyMedium,
                     fontWeight = FontWeight.SemiBold,
                     textDecoration = if (d.cancelled) TextDecoration.LineThrough else null,
