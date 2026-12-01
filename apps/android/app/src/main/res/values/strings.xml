@@ -85,6 +85,8 @@
     <string name="locate">Show my location</string>
     <string name="locating">Finding your position…</string>
     <string name="locationOff">Location is switched off on this device. Turn it on in the system settings.</string>
+    <string name="locationRefused">Location access isn\'t allowed for OpenWebMap. Allow it in the app\'s settings to see your position.</string>
+    <string name="openAppSettings">Settings</string>
     <string name="locationUnavailable">Your position can\'t be found right now.</string>
     <string name="map">Map</string>
     <string name="mapCredits">Map credits</string>
@@ -129,6 +131,7 @@
     <string name="offlineDelete">Delete %1$s</string>
     <string name="offlineDiscard">Discard what was downloaded of %1$s</string>
     <string name="offlineDownload">Download</string>
+    <string name="offlineOffer">Offline map · %1$s</string>
     <string name="offlineDownloading">%1$s of %2$s</string>
     <string name="offlineFailed">The download stopped. Tap Download to go on.</string>
     <string name="offlineInstalled">On this phone</string>

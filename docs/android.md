@@ -135,6 +135,13 @@ OwmApp.kt      AppContainer: everything that lives as long as the process
   marked when they could not be updated; which places are stops follows the web app's
   `transit/stops.ts`), photos and a description (through the places service's image proxy, never from a third
   party; each photo with its credit), and the weather.
+- **The phone's sheet** (`ui/Sheet.kt`): dragged anywhere on it, following the finger, it rests
+  at its first rows, at half the screen or at all of its content (up to 88 %, then it
+  scrolls); drawn up, its list moves the sheet before it scrolls, drawn down at its top, the
+  sheet folds. A flick goes on to the next stop; the grip folds and unfolds it. Directions open
+  with all of their content (the start button at the bottom), the other panels at half. The
+  map keeps clear what it takes once it rests. Panels fade in, the search bar slides away and
+  back, list rows and route results animate.
 - **Layout** (`ui/Layout.kt`, unit-tested): a sheet at the bottom on phones; a side panel
   from 600 dp width; on a foldable held like a book the panel on the left page and the map on
   the right; half-opened like a laptop the map above the fold and the panel below.
@@ -291,7 +298,9 @@ Until the app has passed Google's review for navigation apps, cars only show it 
 
 ## Offline
 
-A region is two files from the server, downloaded under Settings → Offline maps and kept in
+A region is two files from the server, downloaded under Settings → Offline maps (or from the
+card the map shows, zoomed in on a place a region of the server covers that is not on the
+phone: "Herunterladen", or closed for this run of the app) and kept in
 the app's folder on the shared storage (Android removes them with the app):
 
 - `<id>.<build>.pmtiles`, the region's map (cut from the basemap, one zoom level below the

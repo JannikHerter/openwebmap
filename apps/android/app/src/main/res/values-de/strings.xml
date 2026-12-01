@@ -84,6 +84,8 @@
     <string name="locate">Meinen Standort anzeigen</string>
     <string name="locating">Standort wird ermittelt…</string>
     <string name="locationOff">Der Standort ist auf diesem Gerät ausgeschaltet. Schalten Sie ihn in den Systemeinstellungen ein.</string>
+    <string name="locationRefused">OpenWebMap darf Ihren Standort nicht verwenden. Erlauben Sie es in den App-Einstellungen, um Ihre Position zu sehen.</string>
+    <string name="openAppSettings">Einstellungen</string>
     <string name="locationUnavailable">Ihr Standort kann gerade nicht ermittelt werden.</string>
     <string name="map">Karte</string>
     <string name="mapCredits">Kartenquellen</string>
@@ -128,6 +130,7 @@
     <string name="offlineDelete">%1$s löschen</string>
     <string name="offlineDiscard">Heruntergeladenes von %1$s verwerfen</string>
     <string name="offlineDownload">Herunterladen</string>
+    <string name="offlineOffer">Offline-Karte · %1$s</string>
     <string name="offlineDownloading">%1$s von %2$s</string>
     <string name="offlineFailed">Der Download wurde unterbrochen. Zum Fortsetzen erneut auf Herunterladen tippen.</string>
     <string name="offlineInstalled">Auf diesem Gerät</string>

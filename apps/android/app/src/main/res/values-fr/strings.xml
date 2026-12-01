@@ -84,6 +84,8 @@
     <string name="locate">Afficher ma position</string>
     <string name="locating">Recherche de votre position…</string>
     <string name="locationOff">La localisation est désactivée sur cet appareil. Activez-la dans les paramètres système.</string>
+    <string name="locationRefused">OpenWebMap n\'a pas accès à votre position. Autorisez-le dans les paramètres de l\'application pour voir où vous êtes.</string>
+    <string name="openAppSettings">Paramètres</string>
     <string name="locationUnavailable">Votre position est introuvable pour le moment.</string>
     <string name="map">Carte</string>
     <string name="mapCredits">Crédits de la carte</string>
@@ -128,6 +130,7 @@
     <string name="offlineDelete">Supprimer %1$s</string>
     <string name="offlineDiscard">Supprimer la partie téléchargée de %1$s</string>
     <string name="offlineDownload">Télécharger</string>
+    <string name="offlineOffer">Carte hors ligne · %1$s</string>
     <string name="offlineDownloading">%1$s sur %2$s</string>
     <string name="offlineFailed">Le téléchargement s\'est arrêté. Touchez Télécharger pour continuer.</string>
     <string name="offlineInstalled">Sur cet appareil</string>

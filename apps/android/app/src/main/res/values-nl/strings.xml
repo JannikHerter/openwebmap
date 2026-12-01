@@ -84,6 +84,8 @@
     <string name="locate">Mijn locatie tonen</string>
     <string name="locating">Locatie wordt bepaald…</string>
     <string name="locationOff">Locatie staat uit op dit apparaat. Zet deze aan in de systeeminstellingen.</string>
+    <string name="locationRefused">OpenWebMap mag je locatie niet gebruiken. Sta het toe in de app-instellingen om je positie te zien.</string>
+    <string name="openAppSettings">Instellingen</string>
     <string name="locationUnavailable">Uw locatie kan nu niet worden bepaald.</string>
     <string name="map">Kaart</string>
     <string name="mapCredits">Kaartbronnen</string>
@@ -128,6 +130,7 @@
     <string name="offlineDelete">%1$s verwijderen</string>
     <string name="offlineDiscard">Het gedownloade deel van %1$s verwijderen</string>
     <string name="offlineDownload">Downloaden</string>
+    <string name="offlineOffer">Offline kaart · %1$s</string>
     <string name="offlineDownloading">%1$s van %2$s</string>
     <string name="offlineFailed">De download is gestopt. Tik op Downloaden om verder te gaan.</string>
     <string name="offlineInstalled">Op dit toestel</string>

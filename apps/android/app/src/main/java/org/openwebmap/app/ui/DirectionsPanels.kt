@@ -1,5 +1,8 @@
 package org.openwebmap.app.ui
 
+import androidx.compose.runtime.getValue
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.animateFloatAsState
 import android.app.DatePickerDialog
 import android.app.TimePickerDialog
 import android.content.Context
@@ -260,7 +263,9 @@ private fun pickDate(context: Context, current: Long, onPicked: (Long) -> Unit) 
 @Composable
 private fun RouteResults(vm: AppViewModel, ui: UiState, prefs: Prefs, strings: AppStrings, locale: Locale, enabled: Boolean) {
     // dimmed while they are being replaced: still there to read, not there to start
-    Column(Modifier.alpha(if (enabled) 1f else 0.5f)) {
+    val dim by animateFloatAsState(if (enabled) 1f else 0.5f, label = "routesDim")
+    // (dimmed and lit up gently; more or fewer routes, the list grows or shrinks)
+    Column(Modifier.alpha(dim).animateContentSize()) {
         ui.routes.forEachIndexed { i, route ->
             RouteCard(route, i, selected = i == ui.selectedRoute, strings = strings, locale = locale, enabled = enabled) { vm.selectRoute(i) }
         }

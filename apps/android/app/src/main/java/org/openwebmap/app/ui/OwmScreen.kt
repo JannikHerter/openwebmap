@@ -1,5 +1,17 @@
 package org.openwebmap.app.ui
 
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.AnimatedVisibility
+import android.content.Intent
+import android.net.Uri
+import android.provider.Settings
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -15,8 +27,10 @@ import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -29,6 +43,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalResources
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
@@ -73,6 +88,7 @@ fun OwmScreen(vm: AppViewModel, fold: Fold?, requestLocation: () -> Unit) {
     val dark = isDark(prefs.theme)
     val density = LocalDensity.current
     val snackbar = remember { SnackbarHostState() }
+    val context = LocalContext.current
     val resources = LocalResources.current
 
     BackHandler(enabled = nav == null && ui.stack.size > 1) { vm.back() }
@@ -80,11 +96,27 @@ fun OwmScreen(vm: AppViewModel, fold: Fold?, requestLocation: () -> Unit) {
     LaunchedEffect(Unit) { vm.locationRequests.collect { requestLocation() } }
     LaunchedEffect(Unit) {
         vm.notices.collect { notice ->
+            if (notice == Notice.LOCATION_REFUSED) {
+                val answer = snackbar.showSnackbar(
+                    resources.getString(R.string.locationRefused),
+                    actionLabel = resources.getString(R.string.openAppSettings),
+                    duration = SnackbarDuration.Long,
+                )
+                if (answer == SnackbarResult.ActionPerformed) {
+                    runCatching {
+                        context.startActivity(
+                            Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", context.packageName, null)),
+                        )
+                    }
+                }
+                return@collect
+            }
             snackbar.showSnackbar(
                 resources.getString(
                     when (notice) {
                         Notice.NO_LOCATION -> R.string.locationUnavailable
                         Notice.LOCATION_OFF -> R.string.locationOff
+                        Notice.LOCATION_REFUSED -> R.string.locationRefused
                         Notice.SERVER_SAVED -> R.string.serverSaved
                         Notice.SERVER_INVALID -> R.string.serverInvalid
                         Notice.TRIP_RUNNING -> R.string.tripRunning
@@ -200,7 +232,15 @@ fun OwmScreen(vm: AppViewModel, fold: Fold?, requestLocation: () -> Unit) {
             )
         } else {
             val panel: @Composable () -> Unit = {
-                PanelContent(vm, ui, prefs, saved, fix, layout, requestLocation)
+                // each panel comes in: fades in and rises a little (not all at once in a frame)
+                val appear = remember(ui.panel) { Animatable(0f) }
+                LaunchedEffect(ui.panel) { appear.animateTo(1f, tween(240, easing = FastOutSlowInEasing)) }
+                Box(
+                    Modifier.graphicsLayer {
+                        alpha = appear.value
+                        translationY = (1f - appear.value) * 16.dp.toPx()
+                    },
+                ) { PanelContent(vm, ui, prefs, saved, fix, layout, requestLocation) }
             }
             val buttons: @Composable (Modifier) -> Unit = { modifier ->
                 MapButtons(
@@ -224,8 +264,14 @@ fun OwmScreen(vm: AppViewModel, fold: Fold?, requestLocation: () -> Unit) {
             when (layout) {
                 PaneLayout.Sheet -> {
                     val fullScreen = ui.panel in FULL_SCREEN
-                    if (ui.panel == Panel.HOME) {
-                        HomeTopBar(vm, saved, Modifier.align(Alignment.TopCenter).onSizeChanged { topBarHeightPx = it.height })
+                    // the search bar slides away when a panel opens, and back with the map alone
+                    AnimatedVisibility(
+                        visible = ui.panel == Panel.HOME,
+                        modifier = Modifier.align(Alignment.TopCenter),
+                        enter = fadeIn(tween(200)) + slideInVertically(tween(240)) { -it / 3 },
+                        exit = fadeOut(tween(150)) + slideOutVertically(tween(200)) { -it / 3 },
+                    ) {
+                        HomeTopBar(vm, saved, ui.offlineOffer, Modifier.onSizeChanged { topBarHeightPx = it.height })
                     }
                     Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth()) {
                         if (!fullScreen) buttons(Modifier.align(Alignment.End).padding(12.dp))
@@ -238,8 +284,14 @@ fun OwmScreen(vm: AppViewModel, fold: Fold?, requestLocation: () -> Unit) {
                                 BottomSheet(
                                     collapsed = ui.collapsed,
                                     onCollapsed = vm::setCollapsed,
-                                    maxHeight = windowHeight * 0.62f,
-                                    modifier = Modifier.onSizeChanged { sheetHeightPx = it.height },
+                                    maxHeight = windowHeight * 0.88f,
+                                    midHeight = windowHeight * 0.5f,
+                                    panelKey = ui.panel,
+                                    // its main button (start) is at the bottom: all of it shows
+                                    opensFull = ui.panel == Panel.DIRECTIONS,
+                                    // the map keeps clear what the sheet takes once it rests
+                                    // (not each frame of a drag: the map would jump along)
+                                    onRestingHeight = { sheetHeightPx = it },
                                     content = panel,
                                 )
                             }

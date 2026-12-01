@@ -1,10 +1,16 @@
 package org.openwebmap.app.ui
 
+import org.openwebmap.app.core.offline.OfflineRegion
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.material3.TextButton
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.AnimatedVisibility
+import android.text.format.Formatter
 import androidx.annotation.DrawableRes
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.Orientation
-import androidx.compose.foundation.gestures.draggable
-import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -41,7 +47,6 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -52,7 +57,6 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextOverflow
@@ -74,7 +78,7 @@ fun OwmIcon(@DrawableRes id: Int, description: String?, modifier: Modifier = Mod
 
 /** The phone's home screen: a search pill over the map and one row of shortcuts. */
 @Composable
-fun HomeTopBar(vm: AppViewModel, saved: Places, modifier: Modifier = Modifier) {
+fun HomeTopBar(vm: AppViewModel, saved: Places, offer: OfflineRegion?, modifier: Modifier = Modifier) {
     Column(
         modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal)),
     ) {
@@ -106,6 +110,42 @@ fun HomeTopBar(vm: AppViewModel, saved: Places, modifier: Modifier = Modifier) {
             }
         }
         ShortcutChips(vm, saved, Modifier.padding(top = 8.dp))
+        OfflineOffer(offer, onDownload = vm::downloadOffer, onClose = vm::closeOffer)
+    }
+}
+
+/**
+ * A region of the server for where the map is, not on the phone yet: offered for download
+ * right there (as other map apps do), not only in the settings. It comes and goes animated.
+ */
+@Composable
+private fun OfflineOffer(offer: OfflineRegion?, onDownload: () -> Unit, onClose: () -> Unit) {
+    // the last one offered, to show while it goes away
+    var shown by remember { mutableStateOf(offer) }
+    if (offer != null) shown = offer
+    val context = LocalContext.current
+    AnimatedVisibility(visible = offer != null, enter = fadeIn() + expandVertically(), exit = fadeOut() + shrinkVertically()) {
+        val region = shown ?: return@AnimatedVisibility
+        Surface(
+            Modifier.padding(start = 12.dp, end = 12.dp, top = 8.dp).fillMaxWidth().testTag("offlineOffer"),
+            shape = RoundedCornerShape(16.dp),
+            shadowElevation = 4.dp,
+            color = MaterialTheme.colorScheme.surface,
+        ) {
+            Row(Modifier.padding(start = 16.dp, top = 2.dp, bottom = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+                OwmIcon(R.drawable.ic_arrow_down, null)
+                Column(Modifier.weight(1f).padding(start = 12.dp, top = 6.dp, bottom = 6.dp)) {
+                    Text(region.name, style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    Text(
+                        stringResource(R.string.offlineOffer, Formatter.formatShortFileSize(context, region.bytes)),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                TextButton(onClick = onDownload, Modifier.testTag("offlineOfferDownload")) { Text(stringResource(R.string.offlineDownload)) }
+                IconButton(onClick = onClose) { OwmIcon(R.drawable.ic_close, stringResource(R.string.close)) }
+            }
+        }
     }
 }
 
@@ -150,53 +190,6 @@ private fun MapChip(@DrawableRes icon: Int, label: String, onClick: () -> Unit) 
     )
 }
 
-/**
- * The phone's panel: a sheet at the bottom as high as its content (up to `maxHeight`, then it
- * scrolls). Dragging or tapping the handle folds it down to its first rows, to see more map.
- */
-@Composable
-fun BottomSheet(
-    collapsed: Boolean,
-    onCollapsed: (Boolean) -> Unit,
-    maxHeight: Dp,
-    modifier: Modifier = Modifier,
-    content: @Composable () -> Unit,
-) {
-    var dragged by remember { mutableFloatStateOf(0f) }
-    val handleLabel = stringResource(if (collapsed) R.string.expandPanel else R.string.collapsePanel)
-    Surface(
-        modifier.fillMaxWidth().testTag("panel"),
-        shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp),
-        shadowElevation = 12.dp,
-        color = MaterialTheme.colorScheme.surface,
-    ) {
-        Column(Modifier.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal))) {
-            Box(
-                Modifier.fillMaxWidth()
-                    .draggable(
-                        orientation = Orientation.Vertical,
-                        state = rememberDraggableState { dragged += it },
-                        onDragStarted = { dragged = 0f },
-                        onDragStopped = {
-                            if (dragged > 40f) onCollapsed(true) else if (dragged < -40f) onCollapsed(false)
-                        },
-                    )
-                    .clickable(role = Role.Button, onClickLabel = handleLabel) { onCollapsed(!collapsed) }
-                    .semantics { contentDescription = handleLabel }
-                    .heightIn(min = 28.dp),
-                contentAlignment = Alignment.Center,
-            ) {
-                Box(
-                    Modifier.width(36.dp).height(4.dp).padding(0.dp),
-                ) {
-                    Surface(Modifier.matchParentSize(), shape = CircleShape, color = MaterialTheme.colorScheme.outline) {}
-                }
-            }
-            Box(Modifier.heightIn(max = if (collapsed) 92.dp else maxHeight)) { content() }
-        }
-    }
-}
-
 @Composable
 fun MapButtons(
     modifier: Modifier,
@@ -214,14 +207,17 @@ fun MapButtons(
 ) {
     var layersOpen by remember { mutableStateOf(false) }
     Column(modifier, verticalArrangement = Arrangement.spacedBy(8.dp), horizontalAlignment = Alignment.End) {
-        offlineNote?.let { note ->
+        // (comes and goes with offline mode, faded)
+        var note by remember { mutableStateOf(offlineNote) }
+        if (offlineNote != null) note = offlineNote
+        AnimatedVisibility(visible = offlineNote != null, enter = fadeIn(), exit = fadeOut()) {
             Surface(
                 Modifier.widthIn(max = 220.dp).testTag("offlineBadge"),
                 shape = MaterialTheme.shapes.small,
                 color = MaterialTheme.colorScheme.inverseSurface,
                 contentColor = MaterialTheme.colorScheme.inverseOnSurface,
                 shadowElevation = 2.dp,
-            ) { Text(note, Modifier.padding(horizontal = 10.dp, vertical = 6.dp), style = MaterialTheme.typography.labelMedium) }
+            ) { Text(note.orEmpty(), Modifier.padding(horizontal = 10.dp, vertical = 6.dp), style = MaterialTheme.typography.labelMedium) }
         }
         MapCreditsButton(satellite = prefs.baseLayer == BaseLayer.SATELLITE)
         if (kotlin.math.abs(bearing) > 1 && kotlin.math.abs(bearing - 360) > 1) {

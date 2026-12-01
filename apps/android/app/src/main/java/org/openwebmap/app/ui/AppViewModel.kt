@@ -135,6 +135,8 @@ data class UiState(
     /** The regions the server offers for download (null: not asked yet, or no answer). */
     val offlineAvailable: List<OfflineRegion>? = null,
     val offlineLoad: Load = Load.IDLE,
+    /** A region the server offers for where the map is, not on the phone yet: offered on the map. */
+    val offlineOffer: OfflineRegion? = null,
 ) {
     val panel: Panel get() = stack.last()
     val route: Route? get() = routes.getOrNull(selectedRoute)
@@ -161,7 +163,10 @@ data class PlaceExtras(
 const val MAX_STOPS = 8
 
 /** One-off things to tell the user (a snackbar). */
-enum class Notice { NO_LOCATION, LOCATION_OFF, SERVER_SAVED, SERVER_INVALID, TRIP_RUNNING, LOCAL_NETWORK_REFUSED }
+/** From this zoom on the map is at a place, not a country: a region there is offered. */
+private const val OFFER_MIN_ZOOM = 9.0
+
+enum class Notice { NO_LOCATION, LOCATION_OFF, LOCATION_REFUSED, SERVER_SAVED, SERVER_INVALID, TRIP_RUNNING, LOCAL_NETWORK_REFUSED }
 
 class AppViewModel(app: Application) : AndroidViewModel(app) {
     private val c = (app as OwmApp).container
@@ -300,6 +305,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         viewCenter = center
         viewZoom = zoom
         refreshOffline()
+        refreshOffer()
         viewBounds = bounds
         c.settings.update { it.copy(camera = Triple(center.lon, center.lat, zoom)) }
         refreshTraffic(force = false)
@@ -334,6 +340,11 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 }
             }
         }
+    }
+
+    /** Location access was refused for good: said, with the way to the app's settings. */
+    fun onLocationRefused() {
+        _notices.trySend(Notice.LOCATION_REFUSED)
     }
 
     fun onPermissionChanged() {
@@ -718,11 +729,44 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     // ---- offline ----------------------------------------------------------------------------
 
+    /** Regions whose offer was closed (this run of the app): not offered again. (Before the
+     * init below: it reads it at once.) */
+    private val offersClosed = mutableSetOf<String>()
+
     init {
         // the connection comes and goes, a region arrives: the map follows
         viewModelScope.launch { c.connectivity.online.collect { refreshOffline() } }
-        viewModelScope.launch { c.offline.installed.collect { refreshOffline() } }
+        viewModelScope.launch { c.offline.installed.collect { refreshOffline(); refreshOffer() } }
+        viewModelScope.launch { c.offline.download.collect { refreshOffer() } }
         viewModelScope.launch { c.settings.prefs.collect { refreshOffline() } }
+    }
+
+    /**
+     * The region to offer on the map, as other map apps do: looking at a place (zoomed in)
+     * that a region of the server covers, not on the phone and not being downloaded, the
+     * smallest such region.
+     */
+    private fun refreshOffer() {
+        val at = viewCenter
+        val installed = c.offline.installed.value.map { it.id }.toSet()
+        val loading = c.offline.download.value?.takeIf { it.problem == null }?.region?.id
+        val offer = if (at == null || viewZoom < OFFER_MIN_ZOOM) null
+        else _ui.value.offlineAvailable.orEmpty()
+            .filter { it.contains(at) && it.id !in installed && it.id != loading && it.id !in offersClosed }
+            .minByOrNull { r -> r.bounds?.let { (it.east - it.west) * (it.north - it.south) } ?: Double.MAX_VALUE }
+        _ui.update { if (it.offlineOffer == offer) it else it.copy(offlineOffer = offer) }
+    }
+
+    /** Downloads the region offered on the map, and shows how it goes. */
+    fun downloadOffer() {
+        val region = _ui.value.offlineOffer ?: return
+        downloadRegion(region)
+        push(Panel.OFFLINE)
+    }
+
+    fun closeOffer() {
+        _ui.value.offlineOffer?.let { offersClosed += it.id }
+        refreshOffer()
     }
 
     /** Which downloaded region the map is drawn from: the one under the middle of the view. */
@@ -756,6 +800,12 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     /** The server whose list is on the screen. */
     private var offlineListServer: String? = null
 
+    // what the server offers, once at start: a region where the map is can be offered on it
+    // (after the properties above: initialised in the order they are written)
+    init {
+        loadOfflineRegions()
+    }
+
     /**
      * Shows the answer to question `asked` (of `server`), unless a later question's answer is
      * shown already. No answer: the error, and the list there was of that server stays (a
@@ -767,6 +817,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val shown = list ?: _ui.value.offlineAvailable.takeIf { offlineListServer == server }
         if (list != null) offlineListServer = server else if (shown == null) offlineListServer = null
         _ui.update { it.copy(offlineAvailable = shown, offlineLoad = if (list == null) Load.ERROR else Load.DONE) }
+        refreshOffer()
     }
 
     fun loadOfflineRegions() {

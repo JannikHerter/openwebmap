@@ -3,10 +3,8 @@ package org.openwebmap.app
 import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
-import android.net.Uri
 import android.os.Build
 import android.os.Bundle
-import android.provider.Settings
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -46,9 +44,8 @@ class MainActivity : ComponentActivity() {
             }
         } else if (!shouldShowRequestPermissionRationale(Manifest.permission.ACCESS_FINE_LOCATION) && askedBefore) {
             // refused for good: Android shows no dialog any more, only its settings can allow it
-            runCatching {
-                startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", packageName, null)))
-            }
+            // (said first, with a button to them: not a jump into the settings unexplained)
+            vm.onLocationRefused()
         }
         askedBefore = true
         answered()

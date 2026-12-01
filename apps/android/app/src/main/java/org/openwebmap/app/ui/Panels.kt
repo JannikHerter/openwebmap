@@ -448,12 +448,15 @@ private fun CategoryPanel(vm: AppViewModel, ui: UiState, fix: Fix?) {
         }
         LazyColumn(Modifier.testTag("categoryResults")) {
             items(ui.categoryPlaces, key = { it.id }) { place ->
-                PlaceRow(
-                    place,
-                    category.icon,
-                    onClick = { vm.showPlace(place) },
-                    trailing = fix?.let { formatDistance(distanceM(it.lngLat, place.lngLat), locale) },
-                )
+                // (rows fade in as results arrive, and slide when the list changes)
+                Box(Modifier.animateItem()) {
+                    PlaceRow(
+                        place,
+                        category.icon,
+                        onClick = { vm.showPlace(place) },
+                        trailing = fix?.let { formatDistance(distanceM(it.lngLat, place.lngLat), locale) },
+                    )
+                }
             }
         }
     }
@@ -528,9 +531,12 @@ private fun SavedPanel(vm: AppViewModel, saved: Places) {
         LazyColumn(Modifier.testTag("savedList")) {
             if (saved.saved.isEmpty()) item { StatusRow(stringResource(R.string.noSavedPlaces)) }
             items(saved.saved.sortedBy { it.label?.ordinal ?: 9 }, key = { "saved-${it.place.id}" }) { s ->
-                PlaceRow(s.place, savedIcon(s.label), onClick = { vm.showPlace(s.place) }) {
-                    IconButton(onClick = { vm.toggleSaved(s.place) }) {
-                        OwmIcon(R.drawable.ic_trash, stringResource(R.string.removePlace, s.place.name))
+                // (a removed one fades out, the others close up)
+                Box(Modifier.animateItem()) {
+                    PlaceRow(s.place, savedIcon(s.label), onClick = { vm.showPlace(s.place) }) {
+                        IconButton(onClick = { vm.toggleSaved(s.place) }) {
+                            OwmIcon(R.drawable.ic_trash, stringResource(R.string.removePlace, s.place.name))
+                        }
                     }
                 }
             }
