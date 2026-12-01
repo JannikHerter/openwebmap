@@ -530,7 +530,9 @@ class NavigationSession(
         }
         _state.value = s
 
-        if (guided) {
+        // (not from a fix as vague as the route is wide: it may lie on the way back, or 100 m
+        // ahead, and a turn said early is not said again when the car gets there)
+        if (guided && accuracy < OFF_ROUTE_M) {
             announceManeuver(route, progress, fix)
             announceTraffic(shown, progress)
         }

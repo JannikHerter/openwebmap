@@ -488,6 +488,9 @@ export function Navigation() {
     // route): there the progress is the nearest spot on a road the car is not on, and its
     // next turn is not one to say on this one (the same for stops and traffic).
     if (progress.snap.distanceM > OFF_ROUTE_M || routeStatus !== "ready") return;
+    // nor from a fix as vague as the route is wide: it may lie on the way back, or 100 m
+    // ahead (a turn said early is not said again when the car gets there)
+    if ((fix?.accuracyM ?? 0) >= OFF_ROUTE_M) return;
     const { next, nextIndex, distanceToNext } = progress;
     const speed = fix?.speedMps ?? 13;
     // right after "taking a faster route" the turn is said after it, not instead of it
@@ -593,6 +596,7 @@ export function Navigation() {
   allAheadRef.current = allAhead;
   useEffect(() => {
     if (!progress || progress.snap.distanceM > OFF_ROUTE_M || routeStatus !== "ready") return;
+    if ((fix?.accuracyM ?? 0) >= OFF_ROUTE_M) return;
     const next = shown.find(
       (a) => !announced.current.has(a.event.id) && a.aheadM >= 100 && a.aheadM <= ANNOUNCE_M,
     );
@@ -606,7 +610,7 @@ export function Navigation() {
       muted,
       voiceRef.current,
     );
-  }, [shown, progress, muted, routeStatus]);
+  }, [shown, progress, muted, routeStatus, fix?.accuracyM]);
 
   // Now and then: would the router, with the traffic of now, take another way that is clearly
   // faster? Then switch to it (no tap needed while driving) and say so.

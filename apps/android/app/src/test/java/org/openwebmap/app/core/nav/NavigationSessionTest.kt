@@ -1637,6 +1637,20 @@ class NavigationSessionTest {
     }
 
     @Test
+    fun `a vague fix says no turn, the precise one at that spot does`() = navTest {
+        session.start(route, trip, RouteOptions())
+        val turnM = cumulative(route.shape)[route.maneuvers[2].beginShapeIndex]
+        session.onFix(fix(onRoute(turnM - 600)))
+        val before = voice.texts.size
+        // 100 m of error, just before the turn: not where the car surely is
+        session.onFix(fix(onRoute(turnM - 30), accuracyM = 100.0))
+        assertEquals(before, voice.texts.size)
+        // a precise fix there: the turn is said
+        session.onFix(fix(onRoute(turnM - 30)))
+        assertTrue(voice.texts.size > before)
+    }
+
+    @Test
     fun `a vague fix that lands beyond a stop does not reach it`() = navTest {
         val bakery = Place(id = "N9", name = "Bäckerei", lngLat = onRoute(1_000.0))
         session.start(route, listOf(start, bakery, goal), RouteOptions())
