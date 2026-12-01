@@ -216,13 +216,15 @@ class AppFlowTest {
         val before = app.container.settings.serverUrl
         compose.onNodeWithContentDescription(app.getString(R.string.settings)).performClick()
         waitForTag("serverField")
+        // (near the end of the settings: scrolled to, as a user would)
+        compose.onNodeWithTag("serverSave").performScrollTo()
         compose.onNodeWithTag("serverField").performTextReplacement("ftp://maps.example.org")
-        compose.onNodeWithTag("serverSave").performClick()
+        compose.onNodeWithTag("serverSave").performScrollTo().performClick()
         waitForText(app.getString(R.string.serverInvalid))
         assertEquals(before, app.container.settings.serverUrl)
 
         compose.onNodeWithTag("serverField").performTextReplacement("https://maps.example.org/")
-        compose.onNodeWithTag("serverSave").performClick()
+        compose.onNodeWithTag("serverSave").performScrollTo().performClick()
         compose.waitUntil(5_000) { app.container.settings.serverUrl == "https://maps.example.org" }
     }
 

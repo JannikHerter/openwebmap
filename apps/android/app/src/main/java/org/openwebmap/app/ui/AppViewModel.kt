@@ -750,10 +750,13 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val at = viewCenter
         val installed = c.offline.installed.value.map { it.id }.toSet()
         val loading = c.offline.download.value?.takeIf { it.problem == null }?.region?.id
-        val offer = if (at == null || viewZoom < OFFER_MIN_ZOOM) null
-        else _ui.value.offlineAvailable.orEmpty()
-            .filter { it.contains(at) && it.id !in installed && it.id != loading && it.id !in offersClosed }
+        // the region of the place is the smallest whose box holds it (the boxes overlap: Bayern's
+        // reaches Reutlingen); on the phone already, or closed, there is nothing to offer here
+        val here = if (at == null || viewZoom < OFFER_MIN_ZOOM) null
+        else (_ui.value.offlineAvailable.orEmpty() + c.offline.installed.value)
+            .filter { it.contains(at) }
             .minByOrNull { r -> r.bounds?.let { (it.east - it.west) * (it.north - it.south) } ?: Double.MAX_VALUE }
+        val offer = here?.takeIf { it.id !in installed && it.id != loading && it.id !in offersClosed }
         _ui.update { if (it.offlineOffer == offer) it else it.copy(offlineOffer = offer) }
     }
 

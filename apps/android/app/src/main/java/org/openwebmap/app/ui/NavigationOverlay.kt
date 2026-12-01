@@ -1,5 +1,6 @@
 package org.openwebmap.app.ui
 
+import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -22,7 +23,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -353,11 +353,14 @@ private fun Footer(
                 val progress = state.progress
                 if (progress != null && !state.arrived) {
                     val arrival = DateFormat.getTimeInstance(DateFormat.SHORT, locale).format(Date(now + (progress.remainingS * 1000).toLong()))
-                    Text(arrival, Modifier.testTag("navEta"), fontSize = 22.sp, fontWeight = FontWeight.SemiBold)
+                    // one line each, never broken inside a word (large fonts: cut off at the end)
+                    Text(arrival, Modifier.testTag("navEta"), fontSize = 22.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
                     Text(
                         "${formatDuration(progress.remainingS, strings)} · ${formatDistance(progress.remainingM, locale)}",
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         style = MaterialTheme.typography.bodyMedium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
                 } else if (!state.arrived) {
                     Text(stringResource(if (state.simulated) R.string.simulation else R.string.locating), color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -367,9 +370,9 @@ private fun Footer(
                 }
             }
             if (!following && !state.arrived) {
-                FilledTonalButton(onClick = onRecenter, Modifier.padding(end = 4.dp).testTag("navRecenter")) {
-                    OwmIcon(R.drawable.ic_locate, null, size = 18.dp)
-                    Text(stringResource(R.string.recenter), Modifier.padding(start = 6.dp), maxLines = 1)
+                // an icon: with its word the arrival time beside it had no room left
+                FilledTonalIconButton(onClick = onRecenter, Modifier.padding(end = 4.dp).testTag("navRecenter")) {
+                    OwmIcon(R.drawable.ic_locate, stringResource(R.string.recenter))
                 }
             }
             IconButton(onClick = { onMute(!state.muted) }, Modifier.testTag("navMute")) {

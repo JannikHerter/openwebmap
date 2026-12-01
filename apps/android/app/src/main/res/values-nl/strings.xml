@@ -40,6 +40,7 @@
     <string name="closedAhead">Weg verderop afgesloten: nieuwe route</string>
     <string name="closedAheadSpoken">De weg verderop is afgesloten. Nieuwe route.</string>
     <string name="closedNow">Gesloten</string>
+    <string name="publicHolidays">Feestdagen</string>
     <string name="closesAt">sluit om %1$s</string>
     <string name="collapsePanel">Meer kaart tonen</string>
     <string name="delay">Vertraging %1$s min</string>
@@ -139,7 +140,7 @@
     <string name="offlineMaps">Offline-kaarten</string>
     <string name="offlineMapsHint">Regio\'s op dit toestel, voor als er geen verbinding is</string>
     <string name="offlineMode">Offline-modus</string>
-    <string name="offlineModeHint">Kaarten en routes komen uit de regio\'s op dit toestel, ook als er verbinding is. Een route die geen gedownloade regio dekt, wordt bij verbinding toch aan je server gevraagd. Zonder verbinding doet de app dit vanzelf.</string>
+    <string name="offlineModeHint">Kaarten en routes van dit toestel, ook met verbinding. Ritten buiten zijn regio\'s vraagt de app nog bij je server aan.</string>
     <string name="offlineNoMapHere">Offline: voor dit deel van de kaart is geen regio gedownload.</string>
     <string name="offlineNoneInstalled">Nog geen regio gedownload.</string>
     <string name="offlineNoRegions">Deze server biedt geen regio\'s voor offline gebruik.</string>
@@ -157,6 +158,8 @@
     <string name="photoOf">Foto van %1$s</string>
     <string name="platform">Spoor %1$s</string>
     <string name="platformChanged">Spoor %1$s (gewijzigd)</string>
+    <string name="busBay">Perron %1$s</string>
+    <string name="busBayChanged">Perron %1$s (gewijzigd)</string>
     <string name="readMoreAt">Meer op %1$s</string>
     <string name="recent">Recent</string>
     <string name="recenter">Centreren</string>

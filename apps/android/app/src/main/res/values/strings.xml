@@ -41,6 +41,7 @@
     <string name="closedAhead">Road closed ahead: new route</string>
     <string name="closedAheadSpoken">The road ahead is closed. Taking another route.</string>
     <string name="closedNow">Closed</string>
+    <string name="publicHolidays">Public holidays</string>
     <string name="closesAt">closes %1$s</string>
     <string name="collapsePanel">Show more map</string>
     <string name="delay">Delay %1$s min</string>
@@ -140,7 +141,7 @@
     <string name="offlineMaps">Offline maps</string>
     <string name="offlineMapsHint">Regions on this phone, for when there is no connection</string>
     <string name="offlineMode">Offline mode</string>
-    <string name="offlineModeHint">Maps and routes come from the regions on this phone, also while there is a connection. A trip no downloaded region covers is still asked of your server while there is a connection. Without a connection the app does this by itself.</string>
+    <string name="offlineModeHint">Maps and routes from this phone, also with a connection. Trips outside its regions still go to your server.</string>
     <string name="offlineNoMapHere">Offline: no downloaded region covers this part of the map.</string>
     <string name="offlineNoneInstalled">No region downloaded yet.</string>
     <string name="offlineNoRegions">This server offers no regions for offline use.</string>
@@ -158,6 +159,8 @@
     <string name="photoOf">Photo of %1$s</string>
     <string name="platform">Platform %1$s</string>
     <string name="platformChanged">Platform %1$s (changed)</string>
+    <string name="busBay">Bay %1$s</string>
+    <string name="busBayChanged">Bay %1$s (changed)</string>
     <string name="readMoreAt">More at %1$s</string>
     <string name="recent">Recent</string>
     <string name="recenter">Re-centre</string>

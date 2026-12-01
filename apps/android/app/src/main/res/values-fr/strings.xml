@@ -40,6 +40,7 @@
     <string name="closedAhead">Route fermée devant : nouvel itinéraire</string>
     <string name="closedAheadSpoken">La route devant est fermée. Nouvel itinéraire.</string>
     <string name="closedNow">Fermé</string>
+    <string name="publicHolidays">Jours fériés</string>
     <string name="closesAt">ferme à %1$s</string>
     <string name="collapsePanel">Afficher plus de carte</string>
     <string name="delay">Retard %1$s min</string>
@@ -139,7 +140,7 @@
     <string name="offlineMaps">Cartes hors ligne</string>
     <string name="offlineMapsHint">Régions sur cet appareil, pour quand il n\'y a pas de connexion</string>
     <string name="offlineMode">Mode hors ligne</string>
-    <string name="offlineModeHint">Les cartes et les itinéraires viennent des régions enregistrées sur cet appareil, même avec une connexion. Un trajet qu\'aucune région téléchargée ne couvre est quand même demandé à votre serveur s\'il y a une connexion. Sans connexion, l\'application le fait d\'elle-même.</string>
+    <string name="offlineModeHint">Cartes et itinéraires depuis l\'appareil, même connecté. Les trajets hors de ses régions sont toujours demandés à votre serveur.</string>
     <string name="offlineNoMapHere">Hors ligne : aucune région téléchargée ne couvre cette partie de la carte.</string>
     <string name="offlineNoneInstalled">Aucune région téléchargée.</string>
     <string name="offlineNoRegions">Ce serveur ne propose pas de régions hors ligne.</string>
@@ -157,6 +158,8 @@
     <string name="photoOf">Photo de %1$s</string>
     <string name="platform">Voie %1$s</string>
     <string name="platformChanged">Voie %1$s (modifiée)</string>
+    <string name="busBay">Quai %1$s</string>
+    <string name="busBayChanged">Quai %1$s (modifié)</string>
     <string name="readMoreAt">Plus sur %1$s</string>
     <string name="recent">Récents</string>
     <string name="recenter">Recentrer</string>

@@ -1,5 +1,7 @@
 package org.openwebmap.app.ui
 
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.material3.OutlinedIconButton
 import android.content.Intent
 import android.net.Uri
 import androidx.core.net.toUri
@@ -28,7 +30,6 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
@@ -100,7 +101,7 @@ fun PanelContent(
 ) {
     when (ui.panel) {
         Panel.HOME -> HomePanel(vm, saved)
-        Panel.SEARCH -> SearchPanel(vm, ui, saved)
+        Panel.SEARCH -> SearchPanel(vm, ui, saved, fix)
         Panel.PLACE -> ui.place?.let { PlacePanel(vm, ui, it, saved, prefs, fix) }
         Panel.CATEGORY -> CategoryPanel(vm, ui, fix)
         Panel.DIRECTIONS -> DirectionsPanel(vm, ui, prefs, requestLocation)
@@ -153,7 +154,13 @@ fun PlaceRow(
         Column(Modifier.weight(1f).padding(start = 16.dp)) {
             Text(place.name, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyLarge)
             place.address?.let {
-                Text(it, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(
+                    shortAddress(it, Locale.forLanguageTag(LocalConfiguration.current.locales[0].toLanguageTag())),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
             }
         }
         trailing?.let { Text(it, Modifier.padding(start = 8.dp), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
@@ -212,7 +219,8 @@ private fun SectionTitle(text: String) {
 }
 
 @Composable
-private fun SearchPanel(vm: AppViewModel, ui: UiState, saved: Places) {
+private fun SearchPanel(vm: AppViewModel, ui: UiState, saved: Places, fix: Fix?) {
+    val locale = Locale.forLanguageTag(vm.strings.locale)
     val focus = remember { FocusRequester() }
     val keyboard = LocalSoftwareKeyboardController.current
     LaunchedEffect(Unit) { focus.requestFocus() }
@@ -281,7 +289,13 @@ private fun SearchPanel(vm: AppViewModel, ui: UiState, saved: Places) {
                     ui.searchLoad == Load.LOADING && ui.results.isEmpty() -> item { StatusRow(stringResource(R.string.searching), loading = true) }
                 }
                 items(ui.results, key = { "result-${it.id}" }) { place ->
-                    PlaceRow(place, R.drawable.ic_pin, onClick = { vm.choose(place) })
+                    // what it is at a glance (a station, a bus stop, a café), and how far
+                    PlaceRow(
+                        place,
+                        placeIcon(place),
+                        onClick = { vm.choose(place) },
+                        trailing = fix?.let { formatDistance(distanceM(it.lngLat, place.lngLat), locale) },
+                    )
                 }
             }
         }
@@ -296,7 +310,7 @@ private fun PlacePanel(vm: AppViewModel, ui: UiState, place: Place, saved: Place
     Column(Modifier.verticalScroll(rememberScrollState()).testTag("placePanel")) {
         PanelHeader(if (place.isPin) stringResource(R.string.droppedPin) else place.name, onBack = { vm.back() })
         Column(Modifier.padding(horizontal = 16.dp)) {
-            place.address?.let { Text(it, style = MaterialTheme.typography.bodyLarge) }
+            place.address?.let { Text(shortAddress(it, locale), style = MaterialTheme.typography.bodyLarge) }
             val coordinates = "%.5f, %.5f".format(Locale.ROOT, place.lngLat.lat, place.lngLat.lon)
             val distance = fix?.let { formatDistance(distanceM(it.lngLat, place.lngLat), locale) }
             Text(
@@ -322,14 +336,14 @@ private fun PlacePanel(vm: AppViewModel, ui: UiState, place: Place, saved: Place
                 )
                 Text(stringResource(if (entry != null) R.string.saved else R.string.save), Modifier.padding(start = 8.dp))
             }
-            OutlinedButton(
+            // an icon: with its word the row didn't fit large fonts and was cut off
+            OutlinedIconButton(
                 onClick = {
                     val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, placeShareText(prefs.serverUrl, place))
                     context.startActivity(Intent.createChooser(send, null))
                 },
             ) {
-                OwmIcon(R.drawable.ic_share, null, size = 18.dp)
-                Text(stringResource(R.string.share), Modifier.padding(start = 8.dp))
+                OwmIcon(R.drawable.ic_share, stringResource(R.string.share), size = 18.dp)
             }
         }
         Row(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -361,11 +375,18 @@ private fun PlacePanel(vm: AppViewModel, ui: UiState, place: Place, saved: Place
                     fontWeight = FontWeight.SemiBold,
                 )
             }
-            DetailRow(R.drawable.ic_clock, stringResource(R.string.openingHours), value.replace(";", "\n").trim(), null)
+            DetailRow(
+                R.drawable.ic_clock,
+                stringResource(R.string.openingHours),
+                displayHours(value, locale, stringResource(R.string.publicHolidays), stringResource(R.string.closedNow)),
+                null,
+            )
         }
         phone?.let { number ->
-            DetailRow(R.drawable.ic_phone, stringResource(R.string.phone), number) {
-                runCatching { context.startActivity(Intent(Intent.ACTION_DIAL, Uri.fromParts("tel", number, null))) }
+            DetailRow(R.drawable.ic_phone, stringResource(R.string.phone), displayPhone(number, locale.country.ifEmpty { "DE" })) {
+                // (the first of several numbers)
+                val first = number.substringBefore(';').trim()
+                runCatching { context.startActivity(Intent(Intent.ACTION_DIAL, Uri.fromParts("tel", first, null))) }
             }
         }
         website?.let { url ->
@@ -577,5 +598,30 @@ fun ServerField(initial: String, onSave: (String) -> Unit) {
         Button(onClick = { keyboard?.hide(); onSave(text.value) }, Modifier.padding(top = 8.dp).testTag("serverSave")) {
             Text(stringResource(R.string.save))
         }
+    }
+}
+
+/** An icon for what a place is (by its OpenStreetMap tag), the pin for anything else. */
+internal fun placeIcon(place: Place): Int {
+    val category = place.category ?: return R.drawable.ic_pin
+    val value = category.substringAfter('=', "")
+    return when {
+        value in setOf("bus_stop", "bus_station") -> R.drawable.ic_bus
+        value == "tram_stop" -> R.drawable.ic_tram
+        isTransitStop(place) || value == "train_station" -> R.drawable.ic_train
+        value in setOf("cafe", "ice_cream") -> R.drawable.ic_cafe
+        value in setOf("restaurant", "fast_food", "bakery", "pub", "bar", "biergarten") -> R.drawable.ic_food
+        value in setOf("supermarket", "convenience", "greengrocer") -> R.drawable.ic_cart
+        value == "fuel" -> R.drawable.ic_fuel
+        value in setOf("parking", "parking_entrance") -> R.drawable.ic_parking
+        value == "pharmacy" -> R.drawable.ic_pharmacy
+        value in setOf("hotel", "guest_house", "hostel", "motel") -> R.drawable.ic_bed
+        value == "charging_station" -> R.drawable.ic_charging
+        value == "atm" -> R.drawable.ic_atm
+        value == "toilets" -> R.drawable.ic_toilets
+        value in setOf("aerodrome", "airport") -> R.drawable.ic_plane
+        value in setOf("ferry_terminal") -> R.drawable.ic_ferry
+        value in setOf("peak", "mountain_range") -> R.drawable.ic_mountain
+        else -> R.drawable.ic_pin
     }
 }

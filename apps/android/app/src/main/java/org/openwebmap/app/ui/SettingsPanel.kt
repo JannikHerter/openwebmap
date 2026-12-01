@@ -42,8 +42,28 @@ fun SettingsPanel(vm: AppViewModel, prefs: Prefs) {
     Column(Modifier.verticalScroll(rememberScrollState()).testTag("settingsPanel")) {
         PanelHeader(stringResource(R.string.settings), onBack = { vm.back() })
 
-        Title(stringResource(R.string.server))
-        ServerField(prefs.serverUrl, onSave = { vm.setServerUrl(it) })
+        // what is changed most first; the server, set once, near the end
+        Title(stringResource(R.string.map))
+        SwitchRow(stringResource(R.string.layerTraffic), prefs.showTraffic) { vm.setShowTraffic(it) }
+        SwitchRow(stringResource(R.string.layerSatellite), prefs.baseLayer == BaseLayer.SATELLITE) {
+            vm.setBaseLayer(if (it) BaseLayer.SATELLITE else BaseLayer.MAP)
+        }
+
+        Row(
+            Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = vm::openOffline).heightIn(min = 52.dp)
+                .padding(horizontal = 16.dp, vertical = 4.dp).testTag("openOffline"),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(Modifier.weight(1f).padding(end = 12.dp)) {
+                Text(stringResource(R.string.offlineMaps))
+                Text(stringResource(R.string.offlineMapsHint), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            OwmIcon(R.drawable.ic_chevron_right, null, size = 20.dp)
+        }
+
+        Title(stringResource(R.string.navigation))
+        SwitchRow(stringResource(R.string.voiceGuidance), !prefs.voiceMuted) { vm.setMuted(!it) }
+        SwitchRow(stringResource(R.string.simulation), prefs.simulate, stringResource(R.string.simulationHint)) { vm.setSimulate(it) }
 
         Title(stringResource(R.string.theme))
         for ((choice, label) in listOf(
@@ -61,29 +81,6 @@ fun SettingsPanel(vm: AppViewModel, prefs: Prefs) {
             }
         }
 
-        Title(stringResource(R.string.map))
-        SwitchRow(stringResource(R.string.layerTraffic), prefs.showTraffic) { vm.setShowTraffic(it) }
-        SwitchRow(stringResource(R.string.layerSatellite), prefs.baseLayer == BaseLayer.SATELLITE) {
-            vm.setBaseLayer(if (it) BaseLayer.SATELLITE else BaseLayer.MAP)
-        }
-
-        Title(stringResource(R.string.offlineMaps))
-        Row(
-            Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = vm::openOffline).heightIn(min = 52.dp)
-                .padding(horizontal = 16.dp, vertical = 4.dp).testTag("openOffline"),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Column(Modifier.weight(1f).padding(end = 12.dp)) {
-                Text(stringResource(R.string.offlineMaps))
-                Text(stringResource(R.string.offlineMapsHint), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-            OwmIcon(R.drawable.ic_chevron_right, null, size = 20.dp)
-        }
-
-        Title(stringResource(R.string.navigation))
-        SwitchRow(stringResource(R.string.voiceGuidance), !prefs.voiceMuted) { vm.setMuted(!it) }
-        SwitchRow(stringResource(R.string.simulation), prefs.simulate, stringResource(R.string.simulationHint)) { vm.setSimulate(it) }
-
         // Android 13+: the language of this app alone, in the system's settings
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             Title(stringResource(R.string.language))
@@ -98,6 +95,9 @@ fun SettingsPanel(vm: AppViewModel, prefs: Prefs) {
                 Modifier.padding(horizontal = 8.dp),
             ) { Text(stringResource(R.string.languageSystem)) }
         }
+
+        Title(stringResource(R.string.server))
+        ServerField(prefs.serverUrl, onSave = { vm.setServerUrl(it) })
 
         HorizontalDivider(Modifier.padding(top = 12.dp))
         Title(stringResource(R.string.about))

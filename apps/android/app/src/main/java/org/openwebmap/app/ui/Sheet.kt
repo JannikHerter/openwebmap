@@ -1,5 +1,6 @@
 package org.openwebmap.app.ui
 
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.spring
@@ -91,12 +92,36 @@ fun BottomSheet(
     onRestingHeight: (Int) -> Unit = {},
     content: @Composable () -> Unit,
 ) {
+    // the room it gets (the map buttons above it take theirs): never more than that, or its
+    // content would be pushed up into the grip and cut off at the bottom, out of reach
+    val highest = maxHeight
+    val half = midHeight
+    BoxWithConstraints(modifier.fillMaxWidth()) {
+        val inset = with(LocalDensity.current) { WindowInsets.safeDrawing.getBottom(this).toDp() }
+        val room = (this.maxHeight - HANDLE_HEIGHT - inset).coerceAtLeast(PEEK_HEIGHT)
+        SheetBody(collapsed, onCollapsed, minOf(highest, room), minOf(half, room), panelKey, opensFull, onRestingHeight, content)
+    }
+}
+
+@Composable
+private fun SheetBody(
+    collapsed: Boolean,
+    onCollapsed: (Boolean) -> Unit,
+    maxHeight: Dp,
+    midHeight: Dp,
+    panelKey: Any?,
+    opensFull: Boolean,
+    onRestingHeight: (Int) -> Unit,
+    content: @Composable () -> Unit,
+) {
     val density = LocalDensity.current
     val scope = rememberCoroutineScope()
-    val peekPx = with(density) { PEEK_HEIGHT.toPx() }
-    val midPx = with(density) { midHeight.toPx() }
-    val fullPx = with(density) { maxHeight.toPx() }
-    val chromePx = with(density) { HANDLE_HEIGHT.toPx() } + WindowInsets.safeDrawing.getBottom(density)
+    // read through states: the drag handling below is made once and must see the room of now
+    // (with values of its first frame it held the sheet to an old, smaller height)
+    val peekPx by rememberUpdatedState(with(density) { PEEK_HEIGHT.toPx() })
+    val midPx by rememberUpdatedState(with(density) { midHeight.toPx() })
+    val fullPx by rememberUpdatedState(with(density) { maxHeight.toPx() })
+    val chromePx by rememberUpdatedState(with(density) { HANDLE_HEIGHT.toPx() } + WindowInsets.safeDrawing.getBottom(density))
     val resting by rememberUpdatedState(onRestingHeight)
     val folded by rememberUpdatedState(onCollapsed)
 
@@ -199,7 +224,7 @@ fun BottomSheet(
 
     val handleLabel = stringResource(if (collapsed) R.string.expandPanel else R.string.collapsePanel)
     Surface(
-        modifier.fillMaxWidth().testTag("panel")
+        Modifier.fillMaxWidth().testTag("panel")
             .nestedScroll(nested)
             .draggable(
                 orientation = Orientation.Vertical,

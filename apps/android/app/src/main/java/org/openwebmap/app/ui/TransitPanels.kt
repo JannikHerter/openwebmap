@@ -1,10 +1,12 @@
 package org.openwebmap.app.ui
 
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.Spacer
 import org.openwebmap.app.core.api.transitCredits
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -156,18 +158,25 @@ private fun ItineraryCard(itinerary: TransitItinerary, index: Int, duration: (Do
                 )
                 Text(duration(itinerary.durationS), color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            Row(
-                Modifier.padding(top = 6.dp).horizontalScroll(rememberScrollState()),
+            // all legs, wrapping onto a next line (sideways scrolling inside a card that is
+            // tapped hid the last ones); an arrow stays with the leg it leads to
+            FlowRow(
+                Modifier.padding(top = 6.dp),
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalAlignment = Alignment.CenterVertically,
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+                itemVerticalAlignment = Alignment.CenterVertically,
             ) {
                 itinerary.legs.forEachIndexed { i, leg ->
-                    if (i > 0) OwmIcon(R.drawable.ic_chevron_right, null, size = 14.dp, tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                    if (leg.kind == LegKind.TRANSIT) {
-                        LineBadge(leg.vehicle, leg.line, leg.color, leg.textColor)
-                    } else {
-                        OwmIcon(if (leg.kind == LegKind.WALK) R.drawable.ic_walk else R.drawable.ic_bike, null, size = 16.dp)
-                        Text("${Math.round(leg.durationS / 60)}", style = MaterialTheme.typography.labelMedium)
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                        if (i > 0) OwmIcon(R.drawable.ic_chevron_right, null, size = 14.dp, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                        if (leg.kind == LegKind.TRANSIT) {
+                            LineBadge(leg.vehicle, leg.line, leg.color, leg.textColor)
+                        } else {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                OwmIcon(if (leg.kind == LegKind.WALK) R.drawable.ic_walk else R.drawable.ic_bike, null, size = 16.dp)
+                                Text("${Math.round(leg.durationS / 60)}", Modifier.padding(start = 2.dp), style = MaterialTheme.typography.labelMedium)
+                            }
+                        }
                     }
                 }
             }
@@ -176,7 +185,7 @@ private fun ItineraryCard(itinerary: TransitItinerary, index: Int, duration: (Do
                 add(transfersText(itinerary.transfers))
                 first?.let { leg ->
                     add(leg.from.name.forDisplay(40))
-                    leg.from.track?.let { add(stringResource(if (leg.from.trackChanged) R.string.platformChanged else R.string.platform, it.forDisplay(8))) }
+                    leg.from.track?.let { add(platformText(leg.vehicle, it, leg.from.trackChanged)) }
                 }
             }
             Row(Modifier.padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -266,7 +275,7 @@ private fun RideLeg(leg: TransitLeg, index: Int) {
         }
         if (leg.stayOn) Text(stringResource(R.string.stayOn), Modifier.padding(top = 4.dp), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.primary)
         if (leg.cancelled) Text(stringResource(R.string.cancelled), Modifier.padding(top = 4.dp), color = MaterialTheme.colorScheme.error, fontWeight = FontWeight.SemiBold)
-        StopLine(leg.start, leg.from, leg.departureDelayMin, strong = true)
+        StopLine(leg.start, leg.from, leg.departureDelayMin, strong = true, vehicle = leg.vehicle)
         if (leg.intermediateStops.isNotEmpty()) {
             Text(
                 if (leg.intermediateStops.size == 1) stringResource(R.string.stopsBetweenOne)
@@ -275,9 +284,9 @@ private fun RideLeg(leg: TransitLeg, index: Int) {
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.primary,
             )
-            if (open) leg.intermediateStops.forEach { stop -> StopLine(stop.time, stop, null, strong = false) }
+            if (open) leg.intermediateStops.forEach { stop -> StopLine(stop.time, stop, null, strong = false, vehicle = leg.vehicle) }
         }
-        StopLine(leg.end, leg.to, leg.arrivalDelayMin, strong = true)
+        StopLine(leg.end, leg.to, leg.arrivalDelayMin, strong = true, vehicle = leg.vehicle)
         for (alert in leg.alerts.take(3)) {
             Row(Modifier.padding(top = 6.dp), verticalAlignment = Alignment.Top) {
                 OwmIcon(R.drawable.ic_warning, null, size = 16.dp, tint = MaterialTheme.colorScheme.error)
@@ -289,7 +298,7 @@ private fun RideLeg(leg: TransitLeg, index: Int) {
 
 /** A time, the stop, its platform. */
 @Composable
-private fun StopLine(time: Long?, stop: TransitStop, delayMin: Int?, strong: Boolean) {
+private fun StopLine(time: Long?, stop: TransitStop, delayMin: Int?, strong: Boolean, vehicle: VehicleKind? = null) {
     val context = LocalContext.current
     Row(Modifier.padding(top = 4.dp), verticalAlignment = Alignment.Top) {
         Column(Modifier.width(64.dp)) {
@@ -305,7 +314,7 @@ private fun StopLine(time: Long?, stop: TransitStop, delayMin: Int?, strong: Boo
             )
             stop.track?.let {
                 Text(
-                    stringResource(if (stop.trackChanged) R.string.platformChanged else R.string.platform, it.forDisplay(8)),
+                    platformText(vehicle, it, stop.trackChanged),
                     style = MaterialTheme.typography.labelMedium,
                     color = if (stop.trackChanged) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -336,13 +345,14 @@ internal fun DepartureRows(departures: List<Departure>, cardName: String = "") {
                 )
                 delayText(d.delayMin)?.let { Text(it, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.error) }
             }
-            LineBadge(d.vehicle, d.line, d.color, d.textColor)
+            // the badges in one column, however long their line's name: the destinations line up
+            Box(Modifier.widthIn(min = 76.dp)) { LineBadge(d.vehicle, d.line, d.color, d.textColor) }
             Column(Modifier.weight(1f).padding(start = 8.dp)) {
                 Text(d.headsign.forDisplay(60), style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 val notes = listOfNotNull(
                     stringResource(R.string.cancelled).takeIf { d.cancelled },
                     d.stopName.takeIf { stops && it.isNotBlank() }?.forDisplay(40),
-                    d.track?.let { stringResource(if (d.trackChanged) R.string.platformChanged else R.string.platform, it.forDisplay(8)) },
+                    d.track?.let { platformText(d.vehicle, it, d.trackChanged) },
                 )
                 if (notes.isNotEmpty()) {
                     Text(
@@ -355,3 +365,10 @@ internal fun DepartureRows(departures: List<Departure>, cardName: String = "") {
         }
     }
 }
+
+/** Where it leaves: a bus from its stand ("Steig 3"), a train from its platform ("Gleis 3"). */
+@Composable
+internal fun platformText(vehicle: VehicleKind?, track: String, changed: Boolean): String = when (vehicle) {
+    VehicleKind.BUS -> stringResource(if (changed) R.string.busBayChanged else R.string.busBay, track.forDisplay(8))
+    else -> stringResource(if (changed) R.string.platformChanged else R.string.platform, track.forDisplay(8))
+}.replace(' ', '\u00A0') // ("Steig 1" kept on one line)
