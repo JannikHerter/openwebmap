@@ -325,7 +325,8 @@ export function Navigation() {
   const voiceRef = useRef(voice);
   voiceRef.current = voice;
   const offRouteCount = useRef(0);
-  const lastAlong = useRef<number | undefined>(undefined);
+  /** The last spot along the route (of that route: keyed by its shape, from its first render on). */
+  const lastAlong = useRef<{ shape?: unknown; m?: number }>({});
   /** Where the car was when it had last moved `MOVED_M`, and in which direction it moved then. */
   const moved = useRef<{ from?: LngLat; deg?: number }>({});
   const [following, setFollowing] = useState(true);
@@ -363,8 +364,7 @@ export function Navigation() {
   useEffect(() => {
     spoken.current.clear();
     offRouteCount.current = 0;
-    lastAlong.current = undefined;
-    moved.current = {};
+    // (the last spot along the route and the moves are keyed by its shape, see `progress`)
   }, [route]);
 
   // looking around (dragging the map) pauses the camera until "Re-centre"
@@ -384,23 +384,32 @@ export function Navigation() {
     // the direction the car moves, from where it was (not GPS jitter)
     // (a jump, after a gap in the positions, says little of it; nor a move within the
     // position's error: drift while standing)
+    // a new route: nothing of the one before (its first render already counts stops)
+    if (lastAlong.current.shape !== route.shape) {
+      lastAlong.current = { shape: route.shape };
+      moved.current = {};
+    }
+    // A fix as vague as the route is wide moves neither the last spot along it nor where the
+    // car came from: snapped onto the way back, it would have the next precise one matched
+    // there too (beyond a stop the car is still short of)
+    const precise = (fix.accuracyM ?? 0) < OFF_ROUTE_M;
     const from = moved.current.from;
     const movedM = from ? distanceM(from, fix.lngLat) : undefined;
-    if (!from || (movedM ?? 0) >= Math.max(MOVED_M, 2 * (fix.accuracyM ?? 0))) {
+    if (precise && (!from || (movedM ?? 0) >= Math.max(MOVED_M, 2 * (fix.accuracyM ?? 0)))) {
       const step = from && (movedM ?? 0) <= JUMP_M;
       moved.current = { from: fix.lngLat, deg: step ? bearingDeg(from, fix.lngLat) : undefined };
     }
     const snap = snapAhead(
       route.shape,
       fix.lngLat,
-      lastAlong.current,
+      lastAlong.current.m,
       OFF_ROUTE_M,
       moved.current.deg,
       // (the direction decides only near a stop, where the route may turn back)
       waypoints.length > 2 ? stopPositions(route, waypoints) : [],
     );
     if (!snap) return undefined;
-    if (snap.distanceM <= OFF_ROUTE_M) lastAlong.current = snap.alongM;
+    if (snap.distanceM <= OFF_ROUTE_M && precise) lastAlong.current.m = snap.alongM;
     const nextIndex = route.maneuvers.findIndex((m) => m.beginShapeIndex > snap.index);
     const next =
       nextIndex >= 0 ? route.maneuvers[nextIndex] : route.maneuvers[route.maneuvers.length - 1];

@@ -72,14 +72,15 @@ class RoutingHttp(
         HttpResponse(no.status, no.body, local = true)
     }
 
+    /** The answer as a JSON object, or null for anything else. */
+    private fun top(body: String): JsonObject? = runCatching { Json.parseToJsonElement(body) as? JsonObject }.getOrNull()
+
     /**
      * Whether this is a router's word on what was asked: a route with its line, the time of
      * one, the edges of one, or its "no" with a code. Not a gateway's error, a Wi-Fi's login
      * page or some JSON a box in between made up (an answer the app could do nothing with
      * must not stand in the way of the phone's own).
      */
-    private fun top(body: String): JsonObject? = runCatching { Json.parseToJsonElement(body) as? JsonObject }.getOrNull()
-
     private fun fromRouter(path: String, answer: HttpResponse): Boolean {
         if (answer.status >= 500 || !answer.body.trimStart().startsWith("{")) return false
         if (!answer.ok) return ROUTER_ERROR.containsMatchIn(answer.body)

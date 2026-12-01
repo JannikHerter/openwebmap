@@ -1650,6 +1650,25 @@ class NavigationSessionTest {
     }
 
     @Test
+    fun `a vague fix does not move the spot along the route the next precise one is matched from`() = navTest {
+        val withStop = routeFixture("route/koeln-car-stop.json")
+        val station = Place(id = "N3", name = "Hauptbahnhof", lngLat = LngLat(6.9573, 50.9430))
+        session.start(withStop, listOf(start, station, goal), RouteOptions())
+        val shape = withStop.shape
+        val along = cumulative(shape)
+        val stopM = snapToLine(shape, station.lngLat)!!.alongM
+        val legEnd = stopPositions(withStop, listOf(start, station, goal)).single()!!
+        fun at(m: Double) = pointAlong(shape, along, m).point
+        for (m in listOf(stopM - 300, stopM - 200, stopM - 150)) session.onFix(fix(at(m)))
+        // 100 m of error, on the way back from the stop (the carriageway beside the approach)
+        session.onFix(fix(at(legEnd + 230), accuracyM = 100.0))
+        // the next precise fix, 110 m short of the stop: on the approach, the stop still ahead
+        session.onFix(fix(at(stopM - 110)))
+        assertEquals(stopM - 110, state.progress!!.snap.alongM, 3.0)
+        assertFalse(voice.texts.contains("Stop reached: Hauptbahnhof"))
+    }
+
+    @Test
     fun `a last stop just before the destination is heard with the fix that arrives`() = navTest {
         val bakery = Place(id = "N9", name = "Bäckerei", lngLat = onRoute(totalM - 10))
         session.start(route, listOf(start, bakery, goal), RouteOptions())

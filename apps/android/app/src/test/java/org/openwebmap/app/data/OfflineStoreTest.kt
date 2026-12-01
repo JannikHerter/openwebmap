@@ -730,6 +730,32 @@ class OfflineStoreTest {
     }
 
     @Test
+    fun `another server's begun download thrown away while a list notes it as this one's is gone`() = runTest {
+        var server = "http://192.168.1.2:8080"
+        val store = OfflineStore(
+            context, http, files, TestScope(StandardTestDispatcher(testScheduler)), dir, io = EmptyCoroutineContext,
+        ) { server }
+        files.cutAfter = 3
+        store.start(koeln)
+        advanceUntilIdle()
+        store.cancel()
+        advanceUntilIdle()
+        server = "https://maps.example.org"
+        store.refreshBegun()
+        advanceUntilIdle()
+        assertEquals(mapOf("koeln" to 3L), store.begunElsewhere.value)
+        // its row's trash tapped; before that runs, a list of the server names the build
+        store.discard("koeln", elsewhere = true)
+        http.on("/tiles/offline/regions.json") {
+            ok("""{"regions":[{"id":"koeln","name":"Köln","bbox":[6.8,50.85,7.1,51.05],"mapBytes":5,"routingBytes":7,"built":"20261128T130623Z"}]}""")
+        }
+        store.available()
+        advanceUntilIdle()
+        assertTrue(dir.list().orEmpty().none { it.endsWith(".part") })
+        assertEquals(emptyMap<String, Long>(), store.begun.value)
+    }
+
+    @Test
     fun `a discard tapped before the server changed throws away the parts its row showed`() = runTest {
         var server = "http://one"
         val store = OfflineStore(

@@ -657,9 +657,13 @@ class NavigationSession(
         // the direction the car moves: the device's, else from where it was
         // (a jump, after a gap in the positions, says little of it; nor a move within the
         // position's error: drift while standing)
+        // A fix as vague as the route is wide moves neither the last spot along it nor where
+        // the car came from: snapped onto the way back, it would have the next precise one
+        // matched there too (beyond a stop the car is still short of)
+        val precise = (fix.accuracyM ?: 0.0) < OFF_ROUTE_M
         val from = movedFrom
         val movedM = from?.let { distanceM(it, fix.lngLat) }
-        if (movedM == null || movedM >= max(MOVED_M, 2 * (fix.accuracyM ?: 0.0))) {
+        if (precise && (movedM == null || movedM >= max(MOVED_M, 2 * (fix.accuracyM ?: 0.0)))) {
             movedDeg = if (from != null && movedM!! <= JUMP_M) bearingDeg(from, fix.lngLat) else null
             movedFrom = fix.lngLat
         }
@@ -669,7 +673,7 @@ class NavigationSession(
             // (the direction decides only near a stop, where the route may turn back)
             turnsAlongM = if (trip.size > 2) stopPositions(route, trip) else emptyList(),
         ) ?: return null
-        if (snap.distanceM <= OFF_ROUTE_M) lastAlong = snap.alongM
+        if (snap.distanceM <= OFF_ROUTE_M && precise) lastAlong = snap.alongM
         val total = cum.lastOrNull() ?: 0.0
         val nextIndex = route.maneuvers.indexOfFirst { it.beginShapeIndex > snap.index }
         val next = if (nextIndex >= 0) route.maneuvers[nextIndex] else route.maneuvers.lastOrNull()

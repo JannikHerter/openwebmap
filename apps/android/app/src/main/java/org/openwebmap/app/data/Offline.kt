@@ -476,11 +476,14 @@ class OfflineStore(
         if (!isRegionId(id)) return
         val stopped = if (!elsewhere && _download.value?.region?.id == id) job.also { cancel() } else null
         if (!elsewhere) wish(id)
-        // whose parts these are, as the row tapped said: of the server set at the tap
+        // whose parts these are, as the row tapped said: of the server set at the tap; another
+        // server's row its files as they are now (a list read meanwhile may note them as this
+        // server's, the same server under another address: still the ones thrown away)
         val server = serverOf()
+        val shown = if (elsewhere) partsOf(id).filter { (serverOfPart(it) ?: server) != server }.map { it.name }.toSet() else null
         scope.launch(io) {
             stopped?.join()
-            val parts = partsOf(id).filter { ((serverOfPart(it) ?: server) == server) != elsewhere }
+            val parts = partsOf(id).filter { if (shown != null) it.name in shown else (serverOfPart(it) ?: server) == server }
             if (elsewhere || _download.value?.region?.id != id) deleteParts(parts)
             noteBegun()
         }
