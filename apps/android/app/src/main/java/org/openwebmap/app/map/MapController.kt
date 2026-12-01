@@ -100,6 +100,9 @@ const val LAYER_EVENT_LINES = "owm-event-lines"
 const val LAYER_ROUTE_ALT = "owm-route-alt"
 const val LAYER_MARKERS = "owm-markers"
 
+/** The labels of towns, parts of them, regions and countries (as the web app's PLACE_LABELS). */
+private val PLACE_LABELS = arrayOf("places_locality", "places_subplace", "places_region", "places_country")
+
 /**
  * Starts MapLibre for a map view (the phone's or the car's), with its requests under the same
  * rule as ours: only to the configured server, no redirects (`AppContainer.mapHttp`).
@@ -118,6 +121,8 @@ sealed interface MapTap {
     /** `kind`: what the basemap says it is ("train_station", "cafe"), if it does. */
     data class Poi(val name: String, val at: LngLat, val kind: String? = null) : MapTap
     data class Marker(val placeId: String) : MapTap
+    /** The name of a town (or region, country) on the map. */
+    data class Label(val name: String, val at: LngLat) : MapTap
     data object Nothing : MapTap
 }
 
@@ -615,6 +620,25 @@ class MapController(private val context: Context, val map: MapLibreMap) {
         if (durationMs > 0) map.animateCamera(update, durationMs) else map.moveCamera(update)
     }
 
+    /**
+     * Brings a point into the part of the map the panels leave free, if it is not in it (a
+     * place tapped low on the map, that the opening sheet would cover). The zoom stays; asked
+     * again when the panels change size (the sheet is still opening when this is first asked).
+     */
+    fun reveal(at: LngLat) {
+        val go = { _: Boolean ->
+            val margin = 48 * context.resources.displayMetrics.density
+            val p = map.projection.toScreenLocation(LatLng(at.lat, at.lon))
+            val w = map.width
+            val h = map.height
+            val (l, t, r, b) = padding.map { it.toFloat() }
+            val inside = p.x >= l + margin && p.x <= w - r - margin && p.y >= t + margin && p.y <= h - b - margin
+            if (!inside && w > 0 && h > 0) move(CameraPosition.Builder().target(LatLng(at.lat, at.lon)), 350)
+        }
+        intent = go
+        go(true)
+    }
+
     fun jumpTo(at: LngLat, zoom: Double) {
         intent = null
         move(CameraPosition.Builder().target(LatLng(at.lat, at.lon)).zoom(zoom), 0)
@@ -702,6 +726,13 @@ class MapController(private val context: Context, val map: MapLibreMap) {
             val at = f.geometry() as? Point ?: continue
             val name = poiLabel(f.properties(), labelLanguage) ?: continue
             return MapTap.Poi(name, LngLat(at.longitude(), at.latitude()), poiText(f.properties(), "kind"))
+        }
+        // a town's name: only where it is drawn (with room around it, a tap next to a big label
+        // meant the spot)
+        for (f in map.queryRenderedFeatures(point, *PLACE_LABELS)) {
+            val at = f.geometry() as? Point ?: continue
+            val name = poiLabel(f.properties(), labelLanguage) ?: continue
+            return MapTap.Label(name, LngLat(at.longitude(), at.latitude()))
         }
         return MapTap.Nothing
     }

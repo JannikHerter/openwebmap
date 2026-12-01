@@ -144,7 +144,8 @@ fun OwmScreen(vm: AppViewModel, fold: Fold?, requestLocation: () -> Unit) {
                     is MapTap.AlternativeRoute -> if (!keepsRoutesShown(ui.routeLoad, ui.routes.size, prefs.transit)) vm.selectRoute(tap.index)
                     is MapTap.Poi -> vm.onPoiTapped(tap.name, tap.at, tap.kind)
                     is MapTap.Marker -> vm.ui.value.categoryPlaces.firstOrNull { it.id == tap.placeId }?.let { vm.showPlace(it, moveMap = false) }
-                    MapTap.Nothing -> Unit
+                    is MapTap.Label -> vm.onLabelTapped(tap.name, tap.at)
+                    MapTap.Nothing -> vm.onMapTapped(at)
                 }
             }
 
@@ -198,6 +199,7 @@ fun OwmScreen(vm: AppViewModel, fold: Fold?, requestLocation: () -> Unit) {
                         return@LaunchedEffect
                     } else {
                         bottom = maxOf(insetBottomPx, sheetHeightPx)
+                        if (ui.panel == Panel.PLACE) top = maxOf(insetTopPx, topBarHeightPx)
                     }
                 }
                 is PaneLayout.Side -> {
@@ -264,14 +266,18 @@ fun OwmScreen(vm: AppViewModel, fold: Fold?, requestLocation: () -> Unit) {
             when (layout) {
                 PaneLayout.Sheet -> {
                     val fullScreen = ui.panel in FULL_SCREEN
-                    // the search bar slides away when a panel opens, and back with the map alone
+                    // the search bar slides away when a panel opens, and back with the map alone;
+                    // on a place card it stays, to search and look for categories around it
                     AnimatedVisibility(
-                        visible = ui.panel == Panel.HOME,
+                        visible = ui.panel == Panel.HOME || ui.panel == Panel.PLACE,
                         modifier = Modifier.align(Alignment.TopCenter),
                         enter = fadeIn(tween(200)) + slideInVertically(tween(240)) { -it / 3 },
                         exit = fadeOut(tween(150)) + slideOutVertically(tween(200)) { -it / 3 },
                     ) {
-                        HomeTopBar(vm, saved, ui.offlineOffer, Modifier.onSizeChanged { topBarHeightPx = it.height })
+                        // (the last place while it slides away: no flash of the home bar)
+                        var near by remember { mutableStateOf(ui.place) }
+                        if (ui.panel == Panel.PLACE) near = ui.place else if (ui.panel == Panel.HOME) near = null
+                        HomeTopBar(vm, saved, ui.offlineOffer, near, Modifier.onSizeChanged { topBarHeightPx = it.height })
                     }
                     Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth()) {
                         if (!fullScreen) buttons(Modifier.align(Alignment.End).padding(12.dp))
@@ -436,6 +442,7 @@ private fun CameraCommands(vm: AppViewModel, controller: MapController?) {
                 is CameraCommand.Fit -> c.fit(command.box, margin)
                 CameraCommand.ResetNorth -> c.resetNorth()
                 is CameraCommand.ZoomBy -> c.zoomBy(command.delta)
+                is CameraCommand.Reveal -> c.reveal(command.at)
             }
         }
     }

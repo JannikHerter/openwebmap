@@ -24,10 +24,25 @@ describe("matchCategory", () => {
     expect(matchCategory("bureau de poste")).toBe("post");
   });
 
+  it("understands the names of trades (without chips of their own)", () => {
+    expect(matchCategory("Metzger")).toBe("butcher");
+    expect(matchCategory("Fleischerei")).toBe("butcher");
+    expect(matchCategory("slagerij")).toBe("butcher");
+    expect(matchCategory("Bäckerei")).toBe("bakery");
+    expect(matchCategory("boulangerie")).toBe("bakery");
+    expect(matchCategory("Friseur in der Nähe")).toBe("hairdresser");
+    expect(matchCategory("Arzt")).toBe("doctors");
+    expect(matchCategory("huisarts")).toBe("doctors");
+    expect(matchCategory("Bank")).toBe("bank");
+  });
+
   it("matches while typing, but not names or short input", () => {
     expect(matchCategory("tanks")).toBe("fuel");
     expect(matchCategory("Hotel Adlon")).toBeUndefined();
     expect(matchCategory("Köln")).toBeUndefined();
+    // a town, though "metzger" begins with it
+    expect(matchCategory("Metz")).toBeUndefined();
+    expect(matchCategory("Sparkasse")).toBeUndefined();
     expect(matchCategory("ca")).toBeUndefined();
   });
 });

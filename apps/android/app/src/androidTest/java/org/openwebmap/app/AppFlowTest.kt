@@ -2,6 +2,8 @@ package org.openwebmap.app
 
 import android.content.Intent
 import androidx.compose.ui.test.assertTextContains
+import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.onChildren
 import org.openwebmap.app.ui.AppViewModel
 import androidx.lifecycle.ViewModelProvider
 import org.openwebmap.app.core.geo.LngLat
@@ -208,6 +210,43 @@ class AppFlowTest {
         compose.onAllNodesWithText(app.getString(R.string.fuel)).onFirst().performScrollTo().performClick()
         waitForTag("categoryResults")
         compose.waitUntil(20_000) { compose.onAllNodesWithTag("categoryResults").fetchSemanticsNodes().first().children.isNotEmpty() }
+    }
+
+    @Test
+    fun aWordForACategoryInTheSearchOffersThosePlacesNearby() {
+        launch()
+        compose.waitUntil(15_000) { app.container.settings.prefs.value.camera != null }
+        compose.onNodeWithTag("searchBar").performClick()
+        waitForTag("searchField")
+        compose.onNodeWithTag("searchField").performTextInput("Tankstelle")
+        // first, before the places with the word in their name
+        waitForTag("searchCategory")
+        compose.onNodeWithTag("searchCategory").performClick()
+        waitForTag("categoryResults")
+        compose.waitUntil(20_000) { compose.onAllNodesWithTag("categoryResults").fetchSemanticsNodes().first().children.isNotEmpty() }
+        compose.onNodeWithTag("categoryNear").assertTextEquals(app.getString(R.string.nearby))
+    }
+
+    @Test
+    fun aPlaceCardsCategoriesLookAroundThatPlaceAndBackLeadsToIt() {
+        launch()
+        searchAndChoose("Rudolfplatz")
+        waitForTag("placePanel")
+        // on a phone the chips over the map, on a wide screen in the card: either is the first
+        compose.onAllNodesWithText(app.getString(R.string.fuel)).onFirst().performScrollTo().performClick()
+        waitForTag("categoryResults")
+        compose.onNodeWithTag("categoryNear").assertTextEquals(app.getString(R.string.nearbyPlace, "Rudolfplatz"))
+        compose.waitUntil(20_000) { compose.onAllNodesWithTag("categoryResults").fetchSemanticsNodes().first().children.isNotEmpty() }
+        // one of them, then back to the list and back to the place it was looked around
+        compose.onNodeWithTag("categoryResults").onChildren().onFirst().performClick()
+        waitForTag("placePanel")
+        pressBack()
+        waitForTag("categoryResults")
+        pressBack()
+        waitForTag("placePanel")
+        lateinit var vm: AppViewModel
+        scenario!!.onActivity { vm = ViewModelProvider(it)[AppViewModel::class.java] }
+        compose.waitUntil(5_000) { vm.ui.value.place?.name == "Rudolfplatz" }
     }
 
     @Test

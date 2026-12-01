@@ -9,6 +9,8 @@ export interface CategoryDef {
   kinds: string[];
   /** OSM key:value filters for the search index (Photon `osm_tag`). */
   osmTags: string[];
+  /** Only asked for by a word in the search ("Metzger"): no chip of its own. */
+  searchOnly?: boolean;
 }
 
 export const CATEGORIES: CategoryDef[] = [
@@ -76,6 +78,47 @@ export const CATEGORIES: CategoryDef[] = [
     icon: "post",
     kinds: ["post_office", "post_box"],
     osmTags: ["amenity:post_office"],
+  },
+  // kinds of shop people search by name of the trade, too many for chips
+  {
+    id: "butcher",
+    label: "butcher",
+    icon: "cart",
+    kinds: ["butcher"],
+    osmTags: ["shop:butcher"],
+    searchOnly: true,
+  },
+  {
+    id: "bakery",
+    label: "bakery",
+    icon: "cafe",
+    kinds: ["bakery"],
+    osmTags: ["shop:bakery"],
+    searchOnly: true,
+  },
+  {
+    id: "hairdresser",
+    label: "hairdresser",
+    icon: "pin",
+    kinds: ["hairdresser"],
+    osmTags: ["shop:hairdresser"],
+    searchOnly: true,
+  },
+  {
+    id: "doctors",
+    label: "doctors",
+    icon: "hospital",
+    kinds: ["doctors", "clinic"],
+    osmTags: ["amenity:doctors", "amenity:clinic"],
+    searchOnly: true,
+  },
+  {
+    id: "bank",
+    label: "bank",
+    icon: "atm",
+    kinds: ["bank"],
+    osmTags: ["amenity:bank"],
+    searchOnly: true,
   },
 ];
 
@@ -156,12 +199,8 @@ const TERMS: Record<CategoryId, string[]> = {
     "kaffee",
     "coffee",
     "koffie",
-    "bakery",
-    "backerei",
-    "bakker",
     "eiscafe",
     "ijssalon",
-    "boulangerie",
     "glacier",
     "salon de the",
   ],
@@ -298,6 +337,66 @@ const TERMS: Record<CategoryId, string[]> = {
     "bpost",
     "point poste",
   ],
+  butcher: [
+    "metzger",
+    "metzgerei",
+    "metzgereien",
+    "fleischerei",
+    "fleischereien",
+    "fleischer",
+    "schlachter",
+    "butcher",
+    "butchers",
+    "slager",
+    "slagerij",
+    "slagers",
+    "boucherie",
+    "boucheries",
+    "boucher",
+    "charcuterie",
+  ],
+  bakery: [
+    "backerei",
+    "backereien",
+    "backer",
+    "bakery",
+    "bakeries",
+    "bakker",
+    "bakkerij",
+    "bakkers",
+    "boulangerie",
+    "boulangeries",
+    "boulanger",
+  ],
+  hairdresser: [
+    "friseur",
+    "friseure",
+    "frisor",
+    "friseursalon",
+    "hairdresser",
+    "hairdressers",
+    "barber",
+    "kapper",
+    "kappers",
+    "kapsalon",
+    "coiffeur",
+    "coiffeurs",
+    "salon de coiffure",
+  ],
+  doctors: [
+    "arzt",
+    "arzte",
+    "hausarzt",
+    "arztpraxis",
+    "doctor",
+    "doctors",
+    "huisarts",
+    "huisartsen",
+    "dokter",
+    "medecin",
+    "medecins",
+  ],
+  bank: ["bank", "banken", "banks", "banque", "banques"],
 };
 
 const NEARBY_SUFFIX =
@@ -319,8 +418,9 @@ export function matchCategory(query: string): CategoryId | undefined {
   const q = normalizeTerm(query);
   if (q.length < 3) return undefined;
   for (const [id, terms] of Object.entries(TERMS) as Array<[CategoryId, string[]]>) {
-    // exact word, or the beginning of one while typing (from 4 letters: "tanks" → fuel)
-    if (terms.some((term) => term === q || (q.length >= 4 && term.startsWith(q)))) return id;
+    // exact word, or the beginning of one while typing (from 5 letters: "tanks" → fuel; with
+    // 4, the town of Metz was asked as a butcher)
+    if (terms.some((term) => term === q || (q.length >= 5 && term.startsWith(q)))) return id;
   }
   return undefined;
 }

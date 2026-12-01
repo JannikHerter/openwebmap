@@ -260,4 +260,15 @@
     <string name="work">Work</string>
     <string name="zoomIn">Zoom in</string>
     <string name="zoomOut">Zoom out</string>
+    <string name="butcher">Butchers</string>
+    <string name="bakery">Bakeries</string>
+    <string name="hairdresser">Hairdressers</string>
+    <string name="doctors">Doctors</string>
+    <string name="bank">Banks</string>
+    <string name="nearby">Nearby</string>
+    <string name="nearbyPlace">Near %1$s</string>
+    <string name="nearbyPin">Near the dropped pin</string>
+    <string name="searchNear">Search near %1$s</string>
+    <string name="searchNearPin">Search nearby</string>
+    <string name="search">Search</string>
 </resources>

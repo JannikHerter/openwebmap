@@ -259,4 +259,15 @@
     <string name="work">Travail</string>
     <string name="zoomIn">Zoom avant</string>
     <string name="zoomOut">Zoom arrière</string>
+    <string name="butcher">Boucheries</string>
+    <string name="bakery">Boulangeries</string>
+    <string name="hairdresser">Coiffeurs</string>
+    <string name="doctors">Médecins</string>
+    <string name="bank">Banques</string>
+    <string name="nearby">À proximité</string>
+    <string name="nearbyPlace">Près de %1$s</string>
+    <string name="nearbyPin">Près du repère</string>
+    <string name="searchNear">Rechercher près de %1$s</string>
+    <string name="searchNearPin">Rechercher à proximité</string>
+    <string name="search">Rechercher</string>
 </resources>

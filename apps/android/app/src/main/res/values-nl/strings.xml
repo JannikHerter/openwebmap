@@ -259,4 +259,15 @@
     <string name="work">Werk</string>
     <string name="zoomIn">Inzoomen</string>
     <string name="zoomOut">Uitzoomen</string>
+    <string name="butcher">Slagerijen</string>
+    <string name="bakery">Bakkerijen</string>
+    <string name="hairdresser">Kappers</string>
+    <string name="doctors">Huisartsen</string>
+    <string name="bank">Banken</string>
+    <string name="nearby">In de buurt</string>
+    <string name="nearbyPlace">In de buurt van %1$s</string>
+    <string name="nearbyPin">In de buurt van de gemarkeerde locatie</string>
+    <string name="searchNear">Zoeken in de buurt van %1$s</string>
+    <string name="searchNearPin">Zoeken in de buurt</string>
+    <string name="search">Zoeken</string>
 </resources>

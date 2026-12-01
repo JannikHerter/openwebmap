@@ -71,7 +71,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import org.openwebmap.app.R
 import org.openwebmap.app.core.geo.distanceM
+import org.openwebmap.app.core.geo.LngLat
 import org.openwebmap.app.core.model.Fix
+import org.openwebmap.app.core.model.matchCategory
 import org.openwebmap.app.core.model.Place
 import org.openwebmap.app.core.model.PlaceLabel
 import org.openwebmap.app.core.model.Route
@@ -102,7 +104,8 @@ fun PanelContent(
     when (ui.panel) {
         Panel.HOME -> HomePanel(vm, saved)
         Panel.SEARCH -> SearchPanel(vm, ui, saved, fix)
-        Panel.PLACE -> ui.place?.let { PlacePanel(vm, ui, it, saved, prefs, fix) }
+        // (a phone has the search bar and the chips over the map, a wide screen in the card)
+        Panel.PLACE -> ui.place?.let { PlacePanel(vm, ui, it, saved, prefs, fix, nearbyChips = layout != PaneLayout.Sheet) }
         Panel.CATEGORY -> CategoryPanel(vm, ui, fix)
         Panel.DIRECTIONS -> DirectionsPanel(vm, ui, prefs, requestLocation)
         Panel.STEPS -> ui.route?.let { StepsPanel(vm, it) }
@@ -144,10 +147,12 @@ fun PlaceRow(
     @DrawableRes icon: Int,
     onClick: () -> Unit,
     trailing: String? = null,
+    testTag: String? = null,
     action: (@Composable () -> Unit)? = null,
 ) {
     Row(
-        Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = onClick).heightIn(min = 56.dp).padding(horizontal = 16.dp, vertical = 8.dp),
+        Modifier.fillMaxWidth().then(if (testTag != null) Modifier.testTag(testTag) else Modifier)
+            .clickable(role = Role.Button, onClick = onClick).heightIn(min = 56.dp).padding(horizontal = 16.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         OwmIcon(icon, null, Modifier.padding(end = 0.dp))
@@ -232,15 +237,22 @@ private fun SearchPanel(vm: AppViewModel, ui: UiState, saved: Places, fix: Fix?)
                 onValueChange = vm::onQueryChange,
                 modifier = Modifier.weight(1f).focusRequester(focus).testTag("searchField"),
                 placeholder = {
+                    val near = ui.near
                     Text(
-                        stringResource(
-                            when (ui.searchTarget) {
-                                SearchTarget.EXPLORE -> R.string.searchPlaceholder
-                                SearchTarget.FROM -> R.string.fromPoint
-                                SearchTarget.TO -> R.string.to
-                                SearchTarget.VIA -> R.string.addStop
-                            },
-                        ),
+                        when {
+                            ui.searchTarget != SearchTarget.EXPLORE || near == null -> stringResource(
+                                when (ui.searchTarget) {
+                                    SearchTarget.EXPLORE -> R.string.searchPlaceholder
+                                    SearchTarget.FROM -> R.string.fromPoint
+                                    SearchTarget.TO -> R.string.to
+                                    SearchTarget.VIA -> R.string.addStop
+                                },
+                            )
+                            near.isPin -> stringResource(R.string.searchNearPin)
+                            else -> stringResource(R.string.searchNear, near.name)
+                        },
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
                 },
                 singleLine = true,
@@ -283,6 +295,28 @@ private fun SearchPanel(vm: AppViewModel, ui: UiState, saved: Places, fix: Fix?)
                     PlaceRow(place, R.drawable.ic_history, onClick = { vm.choose(place) })
                 }
             } else {
+                // a word for a kind of place ("Metzger", "Apotheke"): those around, first (as the
+                // web app); the places with the word in their name follow
+                val category = matchCategory(ui.query).takeIf { ui.searchTarget == SearchTarget.EXPLORE }
+                if (category != null) {
+                    item(key = "category") {
+                        val near = ui.near
+                        PlaceRow(
+                            Place(
+                                id = "category",
+                                name = stringResource(category.label),
+                                lngLat = LngLat(0.0, 0.0),
+                                address = if (near != null) nearbyTitle(near) else stringResource(R.string.nearby),
+                            ),
+                            category.icon,
+                            onClick = {
+                                keyboard?.hide()
+                                vm.openCategory(category, near)
+                            },
+                            testTag = "searchCategory",
+                        )
+                    }
+                }
                 when {
                     ui.searchLoad == Load.ERROR -> item { StatusRow(stringResource(R.string.searchError), onRetry = { vm.onQueryChange(ui.query) }) }
                     ui.searchLoad == Load.DONE && ui.results.isEmpty() -> item { StatusRow(stringResource(R.string.noResults)) }
@@ -294,7 +328,8 @@ private fun SearchPanel(vm: AppViewModel, ui: UiState, saved: Places, fix: Fix?)
                         place,
                         placeIcon(place),
                         onClick = { vm.choose(place) },
-                        trailing = fix?.let { formatDistance(distanceM(it.lngLat, place.lngLat), locale) },
+                        // (from the place searched around, if it was)
+                        trailing = (ui.near?.lngLat ?: fix?.lngLat)?.let { formatDistance(distanceM(it, place.lngLat), locale) },
                     )
                 }
             }
@@ -303,7 +338,7 @@ private fun SearchPanel(vm: AppViewModel, ui: UiState, saved: Places, fix: Fix?)
 }
 
 @Composable
-private fun PlacePanel(vm: AppViewModel, ui: UiState, place: Place, saved: Places, prefs: Prefs, fix: Fix?) {
+private fun PlacePanel(vm: AppViewModel, ui: UiState, place: Place, saved: Places, prefs: Prefs, fix: Fix?, nearbyChips: Boolean) {
     val context = LocalContext.current
     val locale = Locale.forLanguageTag(vm.strings.locale)
     val entry = saved.saved.firstOrNull { it.place.id == place.id }
@@ -359,6 +394,10 @@ private fun PlacePanel(vm: AppViewModel, ui: UiState, place: Place, saved: Place
                 label = { Text(stringResource(R.string.work)) },
                 leadingIcon = { OwmIcon(R.drawable.ic_work, null, size = 18.dp) },
             )
+        }
+        if (nearbyChips) {
+            SectionTitle(nearbyTitle(place))
+            ShortcutChips(vm, saved, near = place, withSearch = true)
         }
         // what OpenStreetMap knows about it; texts from the map are shown as plain text
         val hours = place.tags["opening_hours"]
@@ -461,9 +500,19 @@ private fun CategoryPanel(vm: AppViewModel, ui: UiState, fix: Fix?) {
     val locale = Locale.forLanguageTag(vm.strings.locale)
     Column {
         PanelHeader(stringResource(category.label), onBack = { vm.back() })
+        // around what: a place (and the distances from it), or where the map looks
+        val near = ui.near
+        Text(
+            if (near != null) nearbyTitle(near) else stringResource(R.string.nearby),
+            Modifier.padding(start = 56.dp, end = 16.dp).testTag("categoryNear"),
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
         when (ui.categoryLoad) {
             Load.LOADING -> StatusRow(stringResource(R.string.searching), loading = true)
-            Load.ERROR -> StatusRow(stringResource(R.string.searchError), onRetry = { vm.openCategory(category) })
+            Load.ERROR -> StatusRow(stringResource(R.string.searchError), onRetry = { vm.openCategory(category, near) })
             Load.DONE -> if (ui.categoryPlaces.isEmpty()) StatusRow(stringResource(R.string.noneInView))
             Load.IDLE -> Unit
         }
@@ -475,7 +524,7 @@ private fun CategoryPanel(vm: AppViewModel, ui: UiState, fix: Fix?) {
                         place,
                         category.icon,
                         onClick = { vm.showPlace(place) },
-                        trailing = fix?.let { formatDistance(distanceM(it.lngLat, place.lngLat), locale) },
+                        trailing = (near?.lngLat ?: fix?.lngLat)?.let { formatDistance(distanceM(it, place.lngLat), locale) },
                     )
                 }
             }

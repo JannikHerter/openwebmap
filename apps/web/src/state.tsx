@@ -21,7 +21,13 @@ export type CategoryId =
   | "hotel"
   | "atm"
   | "toilets"
-  | "post";
+  | "post"
+  // asked for by a word in the search ("Metzger"), without a chip
+  | "butcher"
+  | "bakery"
+  | "hairdresser"
+  | "doctors"
+  | "bank";
 
 export type View =
   | "home"

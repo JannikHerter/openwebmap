@@ -142,6 +142,18 @@ OwmApp.kt      AppContainer: everything that lives as long as the process
   with all of their content (the start button at the bottom), the other panels at half. The
   map keeps clear what it takes once it rests. Panels fade in, the search bar slides away and
   back, list rows and route results animate.
+- **Tapping the map** (as the web app's `map/MapInteractions.tsx`): a labelled place opens its
+  card, a town's name the town, an empty spot (zoomed in from 9) a pin with its address; a
+  long press drops a pin anywhere. While a route is planned an empty spot does nothing. A
+  place tapped low on the map is moved above the opening sheet.
+- **Around a place**: on a phone the search bar and the category chips stay over the map while
+  a place card is open, and look around that place ("Search near Nordsee", supermarkets
+  there); a wide screen has the chips in the card. Back from a result goes to the list, back
+  from the list to the place. A word for a kind of place in the search ("Metzger",
+  "Apotheke", `matchCategory` in `core/model/Categories.kt`, the web app's word lists) puts
+  "Butchers nearby" first. Butchers, bakeries, hairdressers, doctors and banks are such
+  search-only categories (no chip). A category list with fewer than three places widens its
+  radius up to 25 km.
 - **Layout** (`ui/Layout.kt`, unit-tested): a sheet at the bottom on phones; a side panel
   from 600 dp width; on a foldable held like a book the panel on the left page and the map on
   the right; half-opened like a laptop the map above the fold and the panel below.

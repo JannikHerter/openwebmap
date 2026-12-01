@@ -64,6 +64,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import org.openwebmap.app.R
 import org.openwebmap.app.core.model.Category
+import org.openwebmap.app.core.model.Place
 import org.openwebmap.app.core.model.PlaceLabel
 import org.openwebmap.app.data.BaseLayer
 import org.openwebmap.app.data.Places
@@ -76,9 +77,12 @@ fun OwmIcon(@DrawableRes id: Int, description: String?, modifier: Modifier = Mod
     Icon(painterResource(id), description, modifier.size(size), tint = tint)
 }
 
-/** The phone's home screen: a search pill over the map and one row of shortcuts. */
+/**
+ * The phone's home screen: a search pill over the map and one row of shortcuts. With a place
+ * card open (`near`), both look around that place: "search near Nordsee", supermarkets there.
+ */
 @Composable
-fun HomeTopBar(vm: AppViewModel, saved: Places, offer: OfflineRegion?, modifier: Modifier = Modifier) {
+fun HomeTopBar(vm: AppViewModel, saved: Places, offer: OfflineRegion?, near: Place?, modifier: Modifier = Modifier) {
     Column(
         modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal)),
     ) {
@@ -90,13 +94,17 @@ fun HomeTopBar(vm: AppViewModel, saved: Places, offer: OfflineRegion?, modifier:
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Row(
-                    Modifier.weight(1f).clickable(role = Role.Button, onClick = { vm.openSearch() }).heightIn(min = 52.dp)
+                    Modifier.weight(1f).clickable(role = Role.Button, onClick = { vm.openSearch(near = near) }).heightIn(min = 52.dp)
                         .padding(start = 16.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     OwmIcon(R.drawable.ic_search, null)
                     Text(
-                        stringResource(R.string.searchPlaceholder),
+                        when {
+                            near == null -> stringResource(R.string.searchPlaceholder)
+                            near.isPin -> stringResource(R.string.searchNearPin)
+                            else -> stringResource(R.string.searchNear, near.name)
+                        },
                         Modifier.padding(start = 12.dp),
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,
@@ -109,8 +117,8 @@ fun HomeTopBar(vm: AppViewModel, saved: Places, offer: OfflineRegion?, modifier:
                 }
             }
         }
-        ShortcutChips(vm, saved, Modifier.padding(top = 8.dp))
-        OfflineOffer(offer, onDownload = vm::downloadOffer, onClose = vm::closeOffer)
+        ShortcutChips(vm, saved, Modifier.padding(top = 8.dp), near = near)
+        OfflineOffer(offer.takeIf { near == null }, onDownload = vm::downloadOffer, onClose = vm::closeOffer)
     }
 }
 
@@ -149,19 +157,36 @@ private fun OfflineOffer(offer: OfflineRegion?, onDownload: () -> Unit, onClose:
     }
 }
 
-/** Home, work and the nearby categories, in one row that scrolls sideways. */
+/** "Near Nordsee" (a pin: "near the dropped pin"), as the web app's nearbyTitle. */
 @Composable
-fun ShortcutChips(vm: AppViewModel, saved: Places, modifier: Modifier = Modifier, scroll: Boolean = true) {
+fun nearbyTitle(place: Place): String =
+    if (place.isPin) stringResource(R.string.nearbyPin) else stringResource(R.string.nearbyPlace, place.name)
+
+/**
+ * Home, work and the nearby categories, in one row that scrolls sideways. `near`: the
+ * categories around that place (its card is open), without the ways home and to work.
+ */
+@Composable
+fun ShortcutChips(
+    vm: AppViewModel,
+    saved: Places,
+    modifier: Modifier = Modifier,
+    scroll: Boolean = true,
+    near: Place? = null,
+    /** A first chip that searches around `near` (where no search bar is above it). */
+    withSearch: Boolean = false,
+) {
     val content: @Composable () -> Unit = {
-        for (label in PlaceLabel.entries) {
+        if (withSearch) MapChip(R.drawable.ic_search, stringResource(R.string.search)) { vm.openSearch(near = near) }
+        if (near == null) for (label in PlaceLabel.entries) {
             val place = saved.saved.firstOrNull { it.label == label }?.place ?: continue
             MapChip(
                 if (label == PlaceLabel.HOME) R.drawable.ic_home else R.drawable.ic_work,
                 stringResource(if (label == PlaceLabel.HOME) R.string.home else R.string.work),
             ) { vm.directionsTo(place) }
         }
-        for (category in Category.entries) {
-            MapChip(category.icon, stringResource(category.label)) { vm.openCategory(category) }
+        for (category in Category.entries.filterNot { it.searchOnly }) {
+            MapChip(category.icon, stringResource(category.label)) { vm.openCategory(category, near) }
         }
     }
     if (scroll) {

@@ -67,7 +67,7 @@ export function CategoryChips({
     <div className="chips-wrap">
       <nav ref={chips.ref} className={chips.className} aria-label={label ?? t("categories")}>
         {leading}
-        {CATEGORIES.map((c) => {
+        {CATEGORIES.filter((c) => !c.searchOnly || selected?.includes(c.id)).map((c) => {
           const active = selected?.includes(c.id) ?? false;
           return (
             <button

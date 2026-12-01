@@ -35,6 +35,7 @@ import org.openwebmap.app.core.geo.BBox
 import org.openwebmap.app.core.geo.LngLat
 import org.openwebmap.app.core.geo.REGION_BOUNDS
 import org.openwebmap.app.core.geo.bboxOf
+import org.openwebmap.app.core.geo.distanceM
 import org.openwebmap.app.core.model.resolveTapped
 import org.openwebmap.app.core.model.savedTapped
 import org.openwebmap.app.core.model.withResolved
@@ -89,6 +90,11 @@ data class UiState(
     val results: List<Place> = emptyList(),
     val searchLoad: Load = Load.IDLE,
     val searchTarget: SearchTarget = SearchTarget.EXPLORE,
+    /**
+     * The place a search and the categories look around (opened from its card: "near
+     * Nordsee"); null: around where the map looks.
+     */
+    val near: Place? = null,
     /** The place of the place card. */
     val place: Place? = null,
     /** What the servers know about it: photos, a description, the weather, departures. */
@@ -142,11 +148,16 @@ data class UiState(
     val route: Route? get() = routes.getOrNull(selectedRoute)
 }
 
+/** Panels of a route being planned or looked at: a tap on the map's empty spots leaves them be. */
+private val ROUTE_PANELS = setOf(Panel.DIRECTIONS, Panel.STEPS, Panel.TRANSIT_TRIP)
+
 sealed interface CameraCommand {
     data class FlyTo(val at: LngLat, val zoom: Double?) : CameraCommand
     data class Fit(val box: BBox) : CameraCommand
     data object ResetNorth : CameraCommand
     data class ZoomBy(val delta: Double) : CameraCommand
+    /** Into the part of the map the panels leave free, if it isn't (a place tapped on the map). */
+    data class Reveal(val at: LngLat) : CameraCommand
 }
 
 /** Filled in piece by piece as the answers arrive; `id` says which place they are of. */
@@ -279,6 +290,19 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             incidentsJob?.cancel()
         }
         if (left == Panel.PLACE) extrasJob?.cancel()
+        // back from what was looked for around a place (whose card a result of it replaced):
+        // that place again, not the bare map (as the web app)
+        val near = s.near
+        if ((left == Panel.CATEGORY || left == Panel.SEARCH) && near != null && _ui.value.panel == Panel.HOME) {
+            showPlace(near)
+            return true
+        }
+        // back from one of a category's places: all of them in view again
+        if (left == Panel.PLACE && _ui.value.panel == Panel.CATEGORY) {
+            val now = _ui.value
+            val center = now.near?.lngLat
+            if (now.categoryPlaces.isNotEmpty()) _camera.trySend(CameraCommand.Fit(bboxOf(now.categoryPlaces.take(12).map { it.lngLat } + listOfNotNull(center))))
+        }
         // back from one connection: all of them in view again
         if (left == Panel.TRANSIT_TRIP) fitTransit()
         return true
@@ -431,10 +455,15 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     // ---- search -------------------------------------------------------------------------------
 
-    fun openSearch(target: SearchTarget = SearchTarget.EXPLORE) {
-        _ui.update { it.copy(searchTarget = target, query = "", results = emptyList(), searchLoad = Load.IDLE) }
+    /** `near`: a search around that place (from its card), not around where the map looks. */
+    fun openSearch(target: SearchTarget = SearchTarget.EXPLORE, near: Place? = null) {
+        _ui.update { it.copy(searchTarget = target, query = "", results = emptyList(), searchLoad = Load.IDLE, near = near) }
         push(Panel.SEARCH)
     }
+
+    /** Where a search or a category looks, and how closely: the place of `near`, else the view. */
+    private fun searchCenter(near: Place?): Pair<LngLat?, Double> =
+        if (near != null) near.lngLat to max(viewZoom, 14.0) else viewCenter to viewZoom
 
     fun onQueryChange(text: String) {
         val query = text.take(200)
@@ -453,7 +482,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             delay(250)
             _ui.update { it.copy(searchLoad = Load.LOADING) }
             try {
-                val found = c.geocoder.searchPlaces(query, viewCenter, viewZoom)
+                val (center, zoom) = searchCenter(_ui.value.near)
+                val found = c.geocoder.searchPlaces(query, center, zoom)
                 _ui.update { it.copy(results = found, searchLoad = Load.DONE) }
             } catch (e: CancellationException) {
                 throw e
@@ -508,6 +538,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         if (moveMap) {
             val box = place.bounds
             _camera.trySend(if (box != null) CameraCommand.Fit(box) else CameraCommand.FlyTo(place.lngLat, max(viewZoom, 15.0)))
+        } else {
+            // tapped on the map: where it is stays, unless the opening sheet would cover it
+            _camera.trySend(CameraCommand.Reveal(place.lngLat))
         }
         loadPlaceExtras(place)
         placeJob?.cancel()
@@ -521,7 +554,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 } ?: return@launch
                 _ui.update {
                     if (it.place?.id != place.id) it
-                    else it.copy(place = place.copy(address = listOfNotNull(found.name.takeIf { n -> n != "?" && n != place.name }, found.address).joinToString(", ")))
+                    // (a house's name is its street and number, which the address begins with)
+                    else it.copy(place = place.copy(address = listOfNotNull(found.name.takeIf { n -> n != "?" && n != place.name && found.address?.contains(n) != true }, found.address).joinToString(", ")))
                 }
             }
         }
@@ -577,6 +611,38 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         showPlace(pin(at), moveMap = false)
     }
 
+    /**
+     * A spot of the map without a label was tapped: a pin there and what is there (its address
+     * arrives a moment later), as in the web app. Not zoomed out to a country (a pin "here" is
+     * a random field), and not while a route is planned or looked at (a stray tap would
+     * replace it).
+     */
+    fun onMapTapped(at: LngLat) {
+        if (nav.value != null || viewZoom < 9.0 || _ui.value.panel in ROUTE_PANELS) return
+        showPlace(pin(at), moveMap = false)
+    }
+
+    /** A town's name on the map: that town (searched by its name there), not a pin next to it. */
+    fun onLabelTapped(name: String, at: LngLat) {
+        if (nav.value != null || _ui.value.panel in ROUTE_PANELS) return
+        val shown = Place(id = "label:%.5f,%.5f".format(Locale.ROOT, at.lon, at.lat), name = name, lngLat = at)
+        showPlace(shown, moveMap = false)
+        placeJob?.cancel()
+        placeJob = viewModelScope.launch {
+            val found = try {
+                c.geocoder.searchPlaces(name, at, 10.0, 3)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                return@launch
+            }
+            val town = found.firstOrNull { distanceM(it.lngLat, at) < 20_000 } ?: return@launch
+            if (_ui.value.place?.id != shown.id) return@launch
+            _ui.update { it.copy(place = town) }
+            loadPlaceExtras(town)
+        }
+    }
+
     /** A named place of the basemap was tapped: its entry in the search index, if it has one. */
     fun onPoiTapped(name: String, at: LngLat, kind: String? = null) {
         if (nav.value != null) return
@@ -622,16 +688,25 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    fun openCategory(category: Category) {
-        val center = viewCenter ?: return
-        _ui.update { it.copy(category = category, categoryPlaces = emptyList(), categoryLoad = Load.LOADING) }
+    /** `near`: around that place (from its card or a search around it), not around the view. */
+    fun openCategory(category: Category, near: Place? = null) {
+        val (at, zoom) = searchCenter(near)
+        val center = at ?: return
+        _ui.update { it.copy(category = category, categoryPlaces = emptyList(), categoryLoad = Load.LOADING, near = near) }
         push(Panel.CATEGORY)
         categoryJob?.cancel()
         categoryJob = viewModelScope.launch {
             try {
-                // about the view, at least a walk and at most the geocoder's 25 km
-                val radiusKm = (20_000 / 2.0.pow(viewZoom)).coerceIn(1.0, 25.0)
-                val found = c.geocoder.nearby(center, category.osmTags, radiusKm)
+                // about the view, at least a walk and at most the geocoder's 25 km (around a
+                // place: a few streets' walk, more where there is little)
+                val radiusKm = if (near != null) 3.0 else (20_000 / 2.0.pow(zoom)).coerceIn(1.0, 25.0)
+                // too few there (a village has no butcher of its own, the next is in the next
+                // town): wider, up to those 25 km, rather than "nothing found"
+                var found = emptyList<Place>()
+                for (r in listOf(radiusKm, radiusKm * 5, 25.0).map { it.coerceAtMost(25.0) }.distinct()) {
+                    found = c.geocoder.nearby(center, category.osmTags, r)
+                    if (found.size >= 3) break
+                }
                 _ui.update { it.copy(categoryPlaces = found, categoryLoad = Load.DONE) }
                 if (found.isNotEmpty()) _camera.trySend(CameraCommand.Fit(bboxOf(found.take(12).map { it.lngLat } + center)))
             } catch (e: CancellationException) {
