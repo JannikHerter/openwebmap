@@ -86,6 +86,25 @@ class OfflineSearchRegionsTest {
         assertEquals(emptyList<OfflineRegion>(), damaged)
     }
 
+    @Test
+    fun `the place card's text comes from the next region where one is damaged`() {
+        val bad = region.copy(id = "bad")
+        val noDocs = File.createTempFile("damaged", ".search.sqlite").apply { deleteOnExit() }
+        fixture.copyTo(noDocs, overwrite = true)
+        android.database.sqlite.SQLiteDatabase.openDatabase(noDocs.path, null, android.database.sqlite.SQLiteDatabase.OPEN_READWRITE).use {
+            it.execSQL("DELETE FROM doc")
+        }
+        installed = listOf(bad, region)
+        val damaged = ArrayList<OfflineRegion>()
+        val regions = OfflineSearchRegions({ installed }, { if (it.id == "bad") noDocs else fixture }, onDamaged = { damaged += it })
+        val church = org.openwebmap.app.core.model.Place(
+            id = "W29274390", name = "Stiftskirche St. Georg", lngLat = org.openwebmap.app.core.geo.LngLat(9.0560, 48.5201),
+            osmType = "way", osmId = 29274390,
+        )
+        assertTrue(regions.description(church, "de") != null)
+        assertEquals(listOf(bad), damaged)
+    }
+
     /** A copy of the fixture that opens, but whose documents don't inflate. */
     private fun damagedCopy(): File = File.createTempFile("damaged", ".search.sqlite").apply {
         deleteOnExit()

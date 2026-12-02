@@ -293,6 +293,12 @@ class RegionIndex(private val db: IndexDb) {
             val starts = IntList(docBlock + 1)
             starts.add(0)
             for (i in bytes.indices) if (bytes[i] == '\n'.code.toByte()) starts.add(i + 1)
+            // one line per document, each ended: a line missing would shift the others onto
+            // their neighbours' records
+            val lines = minOf(docBlock, docs - b * docBlock)
+            if (starts.size != lines + 1 || bytes.last() != '\n'.code.toByte()) {
+                throw DamagedIndexException("search index: block $b has ${starts.size - 1} documents, not $lines")
+            }
             DocBlock(bytes, starts.toArray()).also { docBlocks[b] = it }
         }
         val i = id % docBlock
@@ -326,6 +332,9 @@ class RegionIndex(private val db: IndexDb) {
         }
         val at = block.starts.getOrNull(street % docBlock) ?: -1
         val out = if (at < 0) emptyArray() else structure("house numbers") { decodeStreet(street, Varints(block.bytes, at)) }
+        // as many as its document says it has: numbers lost are damage, not a street without any
+        val listed = info(street)?.housenumbers ?: 0
+        if (out.size != listed) throw DamagedIndexException("search index: street $street has ${out.size} house numbers, not $listed")
         hnCache[street] = out
         return out
     }

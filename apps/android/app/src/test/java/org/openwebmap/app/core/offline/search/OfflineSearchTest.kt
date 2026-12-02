@@ -241,8 +241,16 @@ class OfflineSearchTest {
         }.toByteArray()
         val copy = File.createTempFile("flags", ".search.sqlite").apply { deleteOnExit() }
         fixture.copyTo(copy, overwrite = true)
-        android.database.sqlite.SQLiteDatabase.openDatabase(copy.path, null, android.database.sqlite.SQLiteDatabase.OPEN_READWRITE).use {
-            it.execSQL("UPDATE hn SET z = ? WHERE b = ?", arrayOf<Any>(z, street / 64))
+        android.database.sqlite.SQLiteDatabase.openDatabase(copy.path, null, android.database.sqlite.SQLiteDatabase.OPEN_READWRITE).use { db ->
+            db.execSQL("UPDATE hn SET z = ? WHERE b = ?", arrayOf<Any>(z, street / 64))
+            // the street's document says how many it has now
+            val block = db.rawQuery("SELECT z FROM doc WHERE b = ?", arrayOf((street / 64).toString())).use { c -> c.moveToFirst(); c.getBlob(0) }
+            val lines = java.util.zip.InflaterInputStream(block.inputStream()).readBytes().decodeToString().split('\n').toMutableList()
+            lines[street % 64] = lines[street % 64].replace(Regex("\"h\":\\d+"), "\"h\":${rows.size}")
+            val doc = java.io.ByteArrayOutputStream().also { out ->
+                java.util.zip.DeflaterOutputStream(out).use { it.write(lines.joinToString("\n").toByteArray()) }
+            }.toByteArray()
+            db.execSQL("UPDATE doc SET z = ? WHERE b = ?", arrayOf<Any>(doc, street / 64))
         }
         return copy
     }
@@ -351,6 +359,34 @@ class OfflineSearchTest {
         try {
             open(noDocs).index.info(0)
             fail("read a document of a block that is gone")
+        } catch (_: DamagedIndexException) {
+        }
+        // … and a block missing a line (the others would be read as their neighbours)
+        val shifted = File.createTempFile("damaged", ".search.sqlite").apply { deleteOnExit() }
+        fixture.copyTo(shifted, overwrite = true)
+        android.database.sqlite.SQLiteDatabase.openDatabase(shifted.path, null, android.database.sqlite.SQLiteDatabase.OPEN_READWRITE).use { db ->
+            val z = db.rawQuery("SELECT z FROM doc WHERE b = 0", null).use { c -> c.moveToFirst(); c.getBlob(0) }
+            val text = java.util.zip.InflaterInputStream(z.inputStream()).readBytes().decodeToString()
+            val cut = java.io.ByteArrayOutputStream().also { out ->
+                java.util.zip.DeflaterOutputStream(out).use { it.write(text.substringAfter('\n').toByteArray()) }
+            }.toByteArray()
+            db.execSQL("UPDATE doc SET z = ? WHERE b = 0", arrayOf<Any>(cut))
+        }
+        try {
+            open(shifted).index.info(0)
+            fail("read a block with a document missing")
+        } catch (_: DamagedIndexException) {
+        }
+        // … and a street's house numbers gone (the street says how many it has)
+        val street = region.search(SearchParams(q = "Münzgasse 32")).first { it.target.isHn }.target.doc
+        val noNumbers = File.createTempFile("damaged", ".search.sqlite").apply { deleteOnExit() }
+        fixture.copyTo(noNumbers, overwrite = true)
+        android.database.sqlite.SQLiteDatabase.openDatabase(noNumbers.path, null, android.database.sqlite.SQLiteDatabase.OPEN_READWRITE).use {
+            it.execSQL("DELETE FROM hn WHERE b = ?", arrayOf<Any>(street / 64))
+        }
+        try {
+            open(noNumbers).index.housenumbers(street)
+            fail("read a street without the house numbers it has")
         } catch (_: DamagedIndexException) {
         }
         // a region failing while its words are looked up (a broken posting list): the other answers

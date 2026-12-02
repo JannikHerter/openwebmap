@@ -171,7 +171,13 @@ class OfflineSearchRegions(
         // only the regions it is in: opening another's index costs its memory
         return leased({ it.contains(place.lngLat) }) { opens ->
             opens.firstNotNullOfOrNull { o ->
-                val doc = o.engine.findOsm("$type$id", place.lngLat.lon, place.lngLat.lat) ?: return@firstNotNullOfOrNull null
+                // a damaged region: reported (dropped if it is damage), the next one asked
+                val doc = try {
+                    o.engine.findOsm("$type$id", place.lngLat.lon, place.lngLat.lat)
+                } catch (e: Exception) {
+                    failed(o.engine, e)
+                    null
+                } ?: return@firstNotNullOfOrNull null
                 val texts = o.engine.index.wiki(doc)
                 val lang = listOf(language, "en").firstOrNull { it in texts } ?: texts.keys.firstOrNull() ?: return@firstNotNullOfOrNull null
                 val text = texts[lang] ?: return@firstNotNullOfOrNull null

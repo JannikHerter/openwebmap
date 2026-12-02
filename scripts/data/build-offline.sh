@@ -147,11 +147,17 @@ import json, os, sqlite3, sys
 out = sys.argv[1]
 listed = json.load(open(f"{out}/regions.json", encoding="utf-8"))
 added, gone, changed = 0, [], []
+def fmt(se):
+    db = sqlite3.connect(f"file:{se}?mode=ro", uri=True)
+    try:
+        return int(db.execute("SELECT v FROM meta WHERE k = 'format'").fetchone()[0])
+    finally:
+        db.close()
 for r in listed["regions"]:
     se = f"{out}/{r['id']}.{r['built']}.search.sqlite"
     if "searchBytes" in r and not os.path.isfile(se):
         gone.append(r["id"])
-    elif "searchBytes" in r and os.path.getsize(se) != r["searchBytes"]:
+    elif "searchBytes" in r and (os.path.getsize(se) != r["searchBytes"] or fmt(se) != r.get("searchFormat")):
         # another file under a listed name: a phone resuming its download would join the two
         changed.append(r["id"])
     if os.path.isfile(se) and "searchBytes" not in r:
@@ -245,6 +251,12 @@ named = {line.split("\t")[0] for line in lines}
 said = {(r["id"], r["built"]): r for r in before}
 lines += ["\t".join([r["id"], r["name"], ",".join(str(v) for v in r["bbox"])]) for r in before if r["id"] not in named]
 regions, keep, gone = [], {"regions.json"}, []
+def fmt(se):
+    db = sqlite3.connect(f"file:{se}?mode=ro", uri=True)
+    try:
+        return int(db.execute("SELECT v FROM meta WHERE k = 'format'").fetchone()[0])
+    finally:
+        db.close()
 for line in lines:
     rid, name, bbox = line.split("\t")
     builds = sorted(
@@ -277,7 +289,7 @@ for line in lines:
     }
     # its search index (a build from before them has none): the app downloads it when it reads its format
     earlier = said.get((rid, build), {})
-    if "searchBytes" in earlier and (not os.path.isfile(se) or os.path.getsize(se) != earlier["searchBytes"]):
+    if "searchBytes" in earlier and (not os.path.isfile(se) or os.path.getsize(se) != earlier["searchBytes"] or fmt(se) != earlier.get("searchFormat")):
         # listed once, gone or another file now: still listed as it was (a listed file never
         # changes under its name, see SEARCH_ONLY), and this run fails until the region is
         # built anew

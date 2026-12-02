@@ -98,6 +98,10 @@ class SearchHttp(
         // a damaged file or no memory for it: no answer, as from a server that has none
         val answer = try {
             engine.answer(path.removePrefix("/api/search"), query)
+        } catch (e: InterruptedException) {
+            // (nothing interrupts it today) not this pool thread's next task's interruption
+            Thread.interrupted()
+            throw kotlinx.coroutines.CancellationException("search on the phone interrupted").apply { initCause(e) }
         } catch (e: Exception) {
             GeocoderAnswer(503, """{"message":"search on the phone failed"}""")
         } catch (e: OutOfMemoryError) {
