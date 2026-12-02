@@ -358,6 +358,8 @@ class GeocoderTest {
     fun `a country code that is none takes the answer's own country name`() {
         val address = formatAddress(PhotonProperties(city = "Köln", country = "Deutschland", countrycode = "Germany"), "en")
         assertEquals("Köln, Deutschland", address)
+        // nor one that only uppercases into one ("ß" → "SS", South Sudan)
+        assertEquals("Köln, Deutschland", formatAddress(PhotonProperties(city = "Köln", country = "Deutschland", countrycode = "ß"), "en"))
     }
 
     // ---- the client ----

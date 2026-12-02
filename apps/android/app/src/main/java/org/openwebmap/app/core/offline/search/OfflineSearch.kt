@@ -602,8 +602,9 @@ class OfflineSearch(val index: RegionIndex) {
     private fun trigramNeighbours(w: String, max: Int): IntArray {
         val grams = trigrams(w)
         val len = w.codePointCount(0, w.length)
-        // a word within `max` edits shares at least this many chunks (each edit changes at most 3)
-        val needed = max(1, grams.size - 3 * max)
+        // a word within `max` edits shares at least this many chunks (an edit changes at most 3,
+        // a swap of two neighbours, one edit for `editDistance`, 4)
+        val needed = max(1, grams.size - 4 * max)
         val list = index.words()
         val counts = IntArray(list.size)
         val touched = IntList(1024)

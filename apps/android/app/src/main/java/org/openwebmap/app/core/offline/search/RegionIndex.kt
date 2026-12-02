@@ -395,7 +395,7 @@ class RegionIndex(private val db: IndexDb) {
         if (id <= 0) return null
         return partCache.getOrPut(id) {
             db.query("SELECT j FROM part WHERE id = ?", arrayOf(id.toString())) { it.text(0) }.firstOrNull()
-                ?.let { json.decodeFromString<Map<String, String>>(it) }
+                ?.let { structure("address part $id") { json.decodeFromString<Map<String, String>>(it) } }
         }
     }
 

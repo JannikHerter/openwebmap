@@ -78,7 +78,7 @@ internal fun formatAddress(p: PhotonProperties, language: String): String {
     }
     // the own-language query answers "Deutschland" in an English UI
     // (a country code that is none, "Germany": the answer's own country name)
-    val code = p.countrycode?.uppercase(Locale.ROOT)?.takeIf { it.length == 2 && it.all { c -> c in 'A'..'Z' } }
+    val code = p.countrycode?.takeIf { it.length == 2 && it.all { c -> c in 'A'..'Z' || c in 'a'..'z' } }?.uppercase(Locale.ROOT)
     val country = code
         ?.let { Locale.Builder().setRegion(it).build().getDisplayCountry(Locale.forLanguageTag(language)) }
         ?.takeIf { it.isNotEmpty() && it != code }

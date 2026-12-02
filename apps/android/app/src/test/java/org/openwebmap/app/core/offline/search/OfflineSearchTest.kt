@@ -150,6 +150,32 @@ class OfflineSearchTest {
     }
 
     @Test
+    fun `numbers of streets without an OSM object are told apart`() {
+        // "Oberer Wert" is such a street (numbers whose street has no name of its own in OSM)
+        val hit = region.search(SearchParams(q = "Oberer Wert 8")).first { it.target.isHn }
+        val number = region.index.housenumbers(hit.target.doc)[hit.target.hn]
+        assertEquals("", region.index.info(hit.target.doc)?.osm.orEmpty())
+        assertEquals("8", number.text)
+        // by its own OSM object, not by "#8" (which every such street's 8 would share)
+        assertEquals(number.osm, geocoder.identity(region, hit))
+        assertTrue(number.osm.orEmpty().isNotEmpty())
+    }
+
+    @Test
+    fun `two swaps of neighbours are two edits, found through the chunks they leave`() {
+        // "stiftskirche": t↔i and r↔c, which change eight of its twelve chunks
+        val typed = SearchParams(q = "Sitftskicrhe")
+        val pending = region.begin(typed)
+        assertFalse(pending.strong)
+        // without the typo retry nothing (as when another region found it as typed) …
+        assertTrue(region.begin(typed).finish(typo = false).none { region.index.info(it.target.doc)?.names?.values?.any { n -> n.contains("Stiftskirche") } == true })
+        // … with it the church
+        val found = ask("/api", "q" to "Sitftskicrhe", marktplatz, marktplatzLat)
+        assertEquals("Stiftskirche St. Georg", found.first().s("name"))
+        assertTrue(region.begin(SearchParams(q = "Stiftskirche")).strong)
+    }
+
+    @Test
     fun `a house number carries its own OSM object`() {
         val hit = ask("/api", "q" to "Münzgasse 32", marktplatz, marktplatzLat).first()
         assertEquals("32", hit.s("housenumber"))
@@ -280,6 +306,28 @@ class OfflineSearchTest {
             override fun <T> use(block: (List<OfflineSearch>) -> T): T = block(listOf(bad))
         }
         assertEquals(503, OfflineGeocoder(alone).answer("/api", listOf("q" to "Stiftskirche")).status)
+        // … also when it fails only while its winners are written (a reverse lookup of a kind:
+        // its hits come from the records)
+        val near = OfflineGeocoder(alone).answer("/reverse", listOf("lon" to "9.0536", "lat" to "48.5203", "osm_tag" to "amenity:pharmacy", "radius" to "1", "limit" to "5"))
+        assertEquals(near.body, 503, near.status)
+        // a region failing while its words are looked up (a broken posting list): the other answers
+        val noWords = File.createTempFile("damaged", ".search.sqlite").apply { deleteOnExit() }
+        fixture.copyTo(noWords, overwrite = true)
+        android.database.sqlite.SQLiteDatabase.openDatabase(noWords.path, null, android.database.sqlite.SQLiteDatabase.OPEN_READWRITE).use {
+            it.execSQL("UPDATE nw SET p = x'0080'")
+        }
+        val broken = open(noWords)
+        val failedToo = ArrayList<OfflineSearch>()
+        val both = object : SearchEngines {
+            override fun <T> use(block: (List<OfflineSearch>) -> T): T = block(listOf(broken, region))
+            override fun failed(engine: OfflineSearch, e: Throwable) {
+                failedToo += engine
+            }
+        }
+        val found = OfflineGeocoder(both).answer("/api", listOf("q" to "Stiftskirche"))
+        assertEquals(200, found.status)
+        assertTrue(found.body, found.body.contains("Stiftskirche St. Georg"))
+        assertEquals(listOf(broken), failedToo)
     }
 
     @Test

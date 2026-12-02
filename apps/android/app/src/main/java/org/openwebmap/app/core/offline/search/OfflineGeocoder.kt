@@ -147,7 +147,7 @@ class OfflineGeocoder(private val regions: SearchEngines) {
         }
         if (failed == engines.size) throw NoAnswer()
         val typo = begun.values.none { it.strong }
-        return answer(candidates(begun.keys.toList()) { begun.getValue(it).finish(typo) }, sp.limit, lang)
+        return answer(begun.keys.toList(), sp.limit, lang) { begun.getValue(it).finish(typo) }
     }
 
     private fun reverse(engines: List<OfflineSearch>, p: Params): String {
@@ -162,39 +162,40 @@ class OfflineGeocoder(private val regions: SearchEngines) {
             layers = layers(p),
         )
         // nearest first: a hit's score is minus its distance
-        return answer(candidates(engines) { it.reverse(rp) }, rp.limit, lang)
+        return answer(engines, rp.limit, lang) { it.reverse(rp) }
     }
 
-    /** A region's hit, with what the merge and the answer need of it (read in that region's guard). */
-
     /**
-     * The hits of every region, each with its identity and its feature. A region that fails
-     * while being read (a damaged file) is left out and reported, the others answer; all of
-     * them failing is no answer.
+     * The hits of every region, each with its identity, and the regions that answered. A region
+     * that fails while being read (a damaged file) is left out and reported, the others answer;
+     * all of them failing is no answer.
      */
-    private fun candidates(engines: List<OfflineSearch>, hits: (OfflineSearch) -> List<Hit>): List<Cand> {
-        var failed = 0
+    private fun candidates(engines: List<OfflineSearch>, hits: (OfflineSearch) -> List<Hit>): Pair<List<Cand>, Set<OfflineSearch>> {
         val read = inParallel(engines) { e -> hits(e).map { h -> Cand(e, h, identity(e, h), named(e, h)) } }
+        val answered = HashSet<OfflineSearch>()
         val out = engines.zip(read).flatMap { (e, r) ->
-            r.getOrElse { x ->
+            r.fold({
+                answered += e
+                it
+            }) { x ->
                 regions.failed(e, x)
-                failed++
                 emptyList()
             }
         }
-        if (failed == engines.size) throw NoAnswer()
-        return out
+        if (answered.isEmpty()) throw NoAnswer()
+        return out to answered
     }
 
     /**
      * `work` for each region, the regions side by side (a keystroke waits for the slowest
      * region, not for all of them one after another); a region's exception is its result, a
-     * refused request is everyone's.
+     * refused request is everyone's. Returns only once every region's work is done (the caller's
+     * lease keeps their indexes open until then), also when one of them ran out of memory.
      */
     private fun <T> inParallel(engines: List<OfflineSearch>, work: (OfflineSearch) -> T): List<Result<T>> {
         fun one(e: OfflineSearch): Result<T> = try {
             Result.success(work(e))
-        } catch (x: Exception) {
+        } catch (x: Throwable) {
             Result.failure(x)
         }
         val results = if (engines.size <= 1) {
@@ -206,43 +207,50 @@ class OfflineGeocoder(private val regions: SearchEngines) {
                 try {
                     f.get()
                 } catch (x: java.util.concurrent.ExecutionException) {
-                    // an Error (no memory): as if it happened here
-                    throw x.cause ?: x
+                    Result.failure(x.cause ?: x)
                 }
             }
         }
+        // an Error (no memory): as if it happened here, now that nothing runs any more
+        results.firstNotNullOfOrNull { it.exceptionOrNull() as? Error }?.let { throw it }
         results.firstNotNullOfOrNull { it.exceptionOrNull() as? BadRequest }?.let { throw it }
         return results
     }
 
-    private fun merged(found: List<Cand>, limit: Int): List<Cand> = mergeRegions(found, limit)
-
     private fun named(e: OfflineSearch, h: Hit): Boolean =
         h.target.isHn && e.index.housenumbers(h.target.doc).getOrNull(h.target.hn)?.named == true
 
-    private fun identity(e: OfflineSearch, h: Hit): String {
+    /**
+     * What a hit is, the same in every region: a place by its OSM object; a house number by its
+     * place's, else by its own (format 2), else by its street's and its number, else (a street
+     * of numbers without a name, which has no OSM object) by its position and number.
+     */
+    internal fun identity(e: OfflineSearch, h: Hit): String {
         val position = "%.6f,%.6f".format(java.util.Locale.ROOT, h.lon, h.lat)
         if (!h.target.isHn) return e.index.info(h.target.doc)?.osm?.takeIf { it.isNotEmpty() } ?: position
         val hn = e.index.housenumbers(h.target.doc).getOrNull(h.target.hn) ?: return position
         if (hn.place >= 0) e.index.info(hn.place)?.osm?.takeIf { it.isNotEmpty() }?.let { return it }
-        // a named place's number of a place outside the region: the place, as in its region
-        if (hn.named) hn.osm?.let { return it }
-        // a bare house number: its street (the same OSM way in every region, whichever format
-        // its file has) and number
+        // its own OSM object: a named place's number of a place outside the region stands for
+        // that place, as in its region; a bare one for itself
+        hn.osm?.takeIf { it.isNotEmpty() }?.let { return it }
+        // (format 1) its street, the same OSM way in every region, and its number
         val street = e.index.info(h.target.doc)?.osm.orEmpty()
-        return "$street#${hn.text}"
+        return if (street.isNotEmpty()) "$street#${hn.text}" else "$position#${hn.text}"
     }
 
     /**
      * The merged best hits as the answer: features written only for them, each region's in
-     * its guard. A region that fails there is left out and the merge done again without it.
+     * its guard. A region that fails there is left out and the merge done again without it;
+     * all regions that answered failing is no answer.
      */
-    private fun answer(found: List<Cand>, limit: Int, lang: String): String {
+    private fun answer(engines: List<OfflineSearch>, limit: Int, lang: String, hits: (OfflineSearch) -> List<Hit>): String {
+        val (found, answered) = candidates(engines, hits)
         var left = found
+        val healthy = HashSet(answered)
         while (true) {
-            val best = merged(left, limit)
-            val engines = best.map { it.engine }.distinct()
-            val written = engines.zip(inParallel(engines) { e -> best.filter { it.engine === e }.associateWith { feature(e, it.hit, lang) } })
+            val best = mergeRegions(left, limit)
+            val writing = best.map { it.engine }.distinct()
+            val written = writing.zip(inParallel(writing) { e -> best.filter { it.engine === e }.associateWith { feature(e, it.hit, lang) } })
             val gone = written.filter { it.second.isFailure }
             if (gone.isEmpty()) {
                 val features = written.flatMap { it.second.getOrThrow().entries }.associate { it.key to it.value }
@@ -253,7 +261,9 @@ class OfflineGeocoder(private val regions: SearchEngines) {
             }
             for ((e, r) in gone) regions.failed(e, r.exceptionOrNull()!!)
             val dropped = gone.map { it.first }.toSet()
-            // (the others' hits, healthy regions without any included: an answer, maybe empty)
+            healthy -= dropped
+            if (healthy.isEmpty()) throw NoAnswer()
+            // the others' hits (healthy regions without any included: an answer, maybe empty)
             left = left.filter { it.engine !in dropped }
         }
     }

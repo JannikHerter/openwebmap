@@ -38,7 +38,7 @@ Every **offline region** gets a third file, its **region search index**
    for the word being typed, starting within one edit) by looking up every string one edit
    away in the sorted word list, which finds a wrong first letter and swapped letters in short
    words ("rwee"); two edits away through the words' three-character chunks, then the same edit
-   distance (a word with two edits that leave it no chunk in common, "tbuinegn" for
+   distance, a swap of two neighbours one edit (a word with two edits that leave it no chunk in common, "tbuinegn" for
    "tubingen", is found online only: rare, and the eval's typos do as well offline). A region
    whose index fails while searching is left out and the others answer. `OfflineGeocoder` answers the geocoder's
    two requests (`/api`, `/reverse`) with the same GeoJSON as `format.rs`, so the app's
@@ -52,8 +52,8 @@ Every **offline region** gets a third file, its **region search index**
    shows the old error message with a link to Offline maps; with regions but none with a
    search index, offline mode still asks the server, as routing does for trips outside its
    regions (offline mode keeps downloads of tiles off, not every request).
-5. **All regions at once.** A query searches every downloaded region (in parallel, up to three
-   at a time) and merges the results, each OSM object once (overlapping regions hold the same
+5. **All regions at once.** A query searches every downloaded region (in parallel: the searching
+   thread and three helpers, shared by all searches) and merges the results, each OSM object once (overlapping regions hold the same
    places; a house number standing for a place outside one region is shown as that place where
    another region has it). The typo retry runs only when no region found the words as typed,
    as it would in one index of all of them. Reverse lookups merge the same way.
@@ -84,12 +84,13 @@ Every **offline region** gets a third file, its **region search index**
   ("popular_far") are easier on the phone for that reason.
 - **Speed** on a mid-range phone (Samsung Galaxy A52s, a non-debuggable build: a debuggable
   one is 2–3× slower), the eval queries typed letter by letter
-  (`androidTest/OfflineSearchBenchmark`): p95 40 ms per keystroke without the typo retry,
-  51 ms with it; reverse p95 16 ms; opening the index 0.3 s. With Bayern too (192 MB,
-  overlapping at the border), each query searched in both: p95 59 ms without the typo retry,
-  75 ms with it (Bayern alone: 41 ms). Above the 50 ms aimed at for one region, because the
-  two searches share the phone's two fast cores; the search box waits 250 ms after the last
-  key before it asks, so typing doesn't lag.
+  (`androidTest/OfflineSearchBenchmark`): p95 39 ms per keystroke without the typo retry,
+  54 ms with it; reverse p95 15 ms; opening the index 0.3 s. With Bayern too (192 MB,
+  overlapping at the border), each query searched in both: p95 60 ms without the typo retry,
+  82 ms with it (Bayern alone: 41 ms). Above the 50 ms aimed at for one region; why is not
+  measured yet (likely the helper threads, idle between keys, starting on the slow cores, or
+  the garbage collector of two searches at once: a Perfetto trace of the benchmark would
+  tell). The search box waits 250 ms after the last key before it asks, so typing doesn't lag.
 
 ## Consequences
 - The search ranking lives twice (Rust and Kotlin). A ranking change in `search.rs` has to be
