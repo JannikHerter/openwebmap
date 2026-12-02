@@ -156,9 +156,22 @@ class OfflineSearchTest {
         val number = region.index.housenumbers(hit.target.doc)[hit.target.hn]
         assertEquals("", region.index.info(hit.target.doc)?.osm.orEmpty())
         assertEquals("8", number.text)
-        // by its own OSM object, not by "#8" (which every such street's 8 would share)
-        assertEquals(number.osm, geocoder.identity(region, hit))
+        // by its own OSM object and number, not by "#8" (which every such street's 8 would share)
+        assertEquals("${number.osm}#8", geocoder.identity(region, hit))
         assertTrue(number.osm.orEmpty().isNotEmpty())
+    }
+
+    @Test
+    fun `the numbers of one OSM object tagged with two stay two`() {
+        // an object tagged "addr:housenumber=11;13" is two numbers with one OSM object (the
+        // second's OSM delta 0)
+        val street = region.search(SearchParams(q = "Münzgasse 32")).first { it.target.isHn }.target.doc
+        val copy = open(numbersCopy(street, "11" to 8, "13" to 8, osmDelta = { if (it == 0) 42 else 0 }))
+        val numbers = copy.index.housenumbers(street)
+        assertEquals(listOf("11", "13"), numbers.map { it.text })
+        assertEquals(numbers[0].osm, numbers[1].osm)
+        val keys = numbers.indices.map { i -> geocoder.identity(copy, Hit(Target(street, i), 1.0, 9.0, 48.0)) }
+        assertEquals(2, keys.distinct().size)
     }
 
     @Test
@@ -186,37 +199,7 @@ class OfflineSearchTest {
     @Test
     fun `house number flags - a named place's number is marked, an unknown flag is damage`() {
         val street = region.search(SearchParams(q = "Münzgasse 32")).first { it.target.isHn }.target.doc
-        fun withNumbers(vararg rows: Pair<String, Int>): File {
-            // the street's block, its numbers as offline.rs encode_hns writes them (at the street's point)
-            val raw = java.io.ByteArrayOutputStream()
-            fun varint(v: Int) {
-                var x = v
-                while (x >= 0x80) {
-                    raw.write((x and 0x7f) or 0x80)
-                    x = x ushr 7
-                }
-                raw.write(x)
-            }
-            varint(1)
-            varint(street % 64)
-            varint(rows.size)
-            for ((text, flags) in rows) {
-                varint(text.length)
-                raw.write(text.toByteArray())
-                varint(0)
-                varint(0)
-                raw.write(flags)
-            }
-            val z = java.io.ByteArrayOutputStream().also { out ->
-                java.util.zip.DeflaterOutputStream(out).use { it.write(raw.toByteArray()) }
-            }.toByteArray()
-            val copy = File.createTempFile("flags", ".search.sqlite").apply { deleteOnExit() }
-            fixture.copyTo(copy, overwrite = true)
-            android.database.sqlite.SQLiteDatabase.openDatabase(copy.path, null, android.database.sqlite.SQLiteDatabase.OPEN_READWRITE).use {
-                it.execSQL("UPDATE hn SET z = ? WHERE b = ?", arrayOf<Any>(z, street / 64))
-            }
-            return copy
-        }
+        fun withNumbers(vararg rows: Pair<String, Int>): File = numbersCopy(street, *rows)
         val numbers = open(withNumbers("1" to 16, "2" to 0)).index.housenumbers(street)
         assertEquals(listOf("1" to true, "2" to false), numbers.map { it.text to it.named })
         try {
@@ -224,6 +207,44 @@ class OfflineSearchTest {
             fail("read a house number flag this app doesn't know")
         } catch (_: DamagedIndexException) {
         }
+    }
+
+    /**
+     * A copy of the fixture whose `street` has these numbers (text, flags), as offline.rs
+     * encode_hns writes them (at the street's point; with HN_OSM the OSM delta `osmDelta`).
+     */
+    private fun numbersCopy(street: Int, vararg rows: Pair<String, Int>, osmDelta: (Int) -> Int = { 0 }): File {
+        // the street's block, its numbers as offline.rs encode_hns writes them (at the street's point)
+        val raw = java.io.ByteArrayOutputStream()
+        fun varint(v: Int) {
+            var x = v
+            while (x >= 0x80) {
+                raw.write((x and 0x7f) or 0x80)
+                x = x ushr 7
+            }
+            raw.write(x)
+        }
+        varint(1)
+        varint(street % 64)
+        varint(rows.size)
+        for ((i, row) in rows.withIndex()) {
+            val (text, flags) = row
+            varint(text.length)
+            raw.write(text.toByteArray())
+            varint(0)
+            varint(0)
+            raw.write(flags)
+            if (flags and 8 != 0) varint(osmDelta(i))
+        }
+        val z = java.io.ByteArrayOutputStream().also { out ->
+            java.util.zip.DeflaterOutputStream(out).use { it.write(raw.toByteArray()) }
+        }.toByteArray()
+        val copy = File.createTempFile("flags", ".search.sqlite").apply { deleteOnExit() }
+        fixture.copyTo(copy, overwrite = true)
+        android.database.sqlite.SQLiteDatabase.openDatabase(copy.path, null, android.database.sqlite.SQLiteDatabase.OPEN_READWRITE).use {
+            it.execSQL("UPDATE hn SET z = ? WHERE b = ?", arrayOf<Any>(z, street / 64))
+        }
+        return copy
     }
 
     @Test
@@ -306,10 +327,32 @@ class OfflineSearchTest {
             override fun <T> use(block: (List<OfflineSearch>) -> T): T = block(listOf(bad))
         }
         assertEquals(503, OfflineGeocoder(alone).answer("/api", listOf("q" to "Stiftskirche")).status)
-        // … also when it fails only while its winners are written (a reverse lookup of a kind:
-        // its hits come from the records)
-        val near = OfflineGeocoder(alone).answer("/reverse", listOf("lon" to "9.0536", "lat" to "48.5203", "osm_tag" to "amenity:pharmacy", "radius" to "1", "limit" to "5"))
+        // … also when it fails only while its winners are written: a reverse lookup of a kind
+        // finds its hits in the records and their identity in the documents, and reads the
+        // address parts only for the answer
+        val noParts = File.createTempFile("damaged", ".search.sqlite").apply { deleteOnExit() }
+        fixture.copyTo(noParts, overwrite = true)
+        android.database.sqlite.SQLiteDatabase.openDatabase(noParts.path, null, android.database.sqlite.SQLiteDatabase.OPEN_READWRITE).use {
+            it.execSQL("UPDATE part SET j = 'x'")
+        }
+        val partless = open(noParts)
+        val pharmacies = listOf("lon" to "9.0536", "lat" to "48.5203", "osm_tag" to "amenity:pharmacy", "radius" to "1", "limit" to "5")
+        val near = OfflineGeocoder { listOf(partless) }.answer("/reverse", pharmacies)
         assertEquals(near.body, 503, near.status)
+        val nearToo = OfflineGeocoder { listOf(partless, region) }.answer("/reverse", pharmacies)
+        assertEquals(200, nearToo.status)
+        assertTrue(nearToo.body, nearToo.body.contains("pharmacy"))
+        // a document block gone is damage too, not "no such place"
+        val noDocs = File.createTempFile("damaged", ".search.sqlite").apply { deleteOnExit() }
+        fixture.copyTo(noDocs, overwrite = true)
+        android.database.sqlite.SQLiteDatabase.openDatabase(noDocs.path, null, android.database.sqlite.SQLiteDatabase.OPEN_READWRITE).use {
+            it.execSQL("DELETE FROM doc")
+        }
+        try {
+            open(noDocs).index.info(0)
+            fail("read a document of a block that is gone")
+        } catch (_: DamagedIndexException) {
+        }
         // a region failing while its words are looked up (a broken posting list): the other answers
         val noWords = File.createTempFile("damaged", ".search.sqlite").apply { deleteOnExit() }
         fixture.copyTo(noWords, overwrite = true)

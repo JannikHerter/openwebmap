@@ -203,13 +203,28 @@ class OfflineGeocoder(private val regions: SearchEngines) {
         } else {
             val others = engines.drop(1).map { e -> pool.submit(java.util.concurrent.Callable { one(e) }) }
             val first = one(engines[0])
-            listOf(first) + others.map { f ->
-                try {
-                    f.get()
-                } catch (x: java.util.concurrent.ExecutionException) {
-                    Result.failure(x.cause ?: x)
+            // every helper waited for, also when this thread is interrupted meanwhile (then the
+            // interruption is passed on once they are done)
+            var interrupted: InterruptedException? = null
+            val rest = others.map { f ->
+                var r: Result<T>? = null
+                while (r == null) {
+                    r = try {
+                        f.get()
+                    } catch (x: java.util.concurrent.ExecutionException) {
+                        Result.failure(x.cause ?: x)
+                    } catch (x: InterruptedException) {
+                        interrupted = interrupted ?: x
+                        null
+                    }
                 }
+                r
             }
+            interrupted?.let {
+                Thread.currentThread().interrupt()
+                throw it
+            }
+            listOf(first) + rest
         }
         // an Error (no memory): as if it happened here, now that nothing runs any more
         results.firstNotNullOfOrNull { it.exceptionOrNull() as? Error }?.let { throw it }
@@ -231,8 +246,9 @@ class OfflineGeocoder(private val regions: SearchEngines) {
         val hn = e.index.housenumbers(h.target.doc).getOrNull(h.target.hn) ?: return position
         if (hn.place >= 0) e.index.info(hn.place)?.osm?.takeIf { it.isNotEmpty() }?.let { return it }
         // its own OSM object: a named place's number of a place outside the region stands for
-        // that place, as in its region; a bare one for itself
-        hn.osm?.takeIf { it.isNotEmpty() }?.let { return it }
+        // that place, as in its region; a bare one for itself, with its number (one object
+        // tagged "11;13" is two numbers, as on the server)
+        hn.osm?.takeIf { it.isNotEmpty() }?.let { return if (hn.named) it else "$it#${hn.text}" }
         // (format 1) its street, the same OSM way in every region, and its number
         val street = e.index.info(h.target.doc)?.osm.orEmpty()
         return if (street.isNotEmpty()) "$street#${hn.text}" else "$position#${hn.text}"

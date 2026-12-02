@@ -146,11 +146,14 @@ PY
 import json, os, sqlite3, sys
 out = sys.argv[1]
 listed = json.load(open(f"{out}/regions.json", encoding="utf-8"))
-added, gone = 0, []
+added, gone, changed = 0, [], []
 for r in listed["regions"]:
     se = f"{out}/{r['id']}.{r['built']}.search.sqlite"
     if "searchBytes" in r and not os.path.isfile(se):
         gone.append(r["id"])
+    elif "searchBytes" in r and os.path.getsize(se) != r["searchBytes"]:
+        # another file under a listed name: a phone resuming its download would join the two
+        changed.append(r["id"])
     if os.path.isfile(se) and "searchBytes" not in r:
         db = sqlite3.connect(f"file:{se}?mode=ro", uri=True)
         r["searchBytes"] = os.path.getsize(se)
@@ -162,8 +165,8 @@ json.dump(listed, open(tmp, "w", encoding="utf-8"), ensure_ascii=False, indent=2
 os.replace(tmp, f"{out}/regions.json")
 print(f"==> {added} search index(es) added to {out}/regions.json")
 # a listed index that is gone: every download of its region fails until it is built anew
-if gone:
-    sys.exit("listed search indexes missing (build these regions anew): " + " ".join(gone))
+if gone or changed:
+    sys.exit("listed search indexes missing or changed (build these regions anew): " + " ".join(gone + changed))
 PY
   exit 0
 fi
@@ -274,9 +277,10 @@ for line in lines:
     }
     # its search index (a build from before them has none): the app downloads it when it reads its format
     earlier = said.get((rid, build), {})
-    if not os.path.isfile(se) and "searchBytes" in earlier:
-        # listed once, gone now: still listed as it was (never cut again under this name, see
-        # SEARCH_ONLY), and this run fails until the region is built anew
+    if "searchBytes" in earlier and (not os.path.isfile(se) or os.path.getsize(se) != earlier["searchBytes"]):
+        # listed once, gone or another file now: still listed as it was (a listed file never
+        # changes under its name, see SEARCH_ONLY), and this run fails until the region is
+        # built anew
         entry["searchBytes"], entry["searchFormat"] = earlier["searchBytes"], earlier["searchFormat"]
         gone.append(rid)
     elif os.path.isfile(se):
@@ -297,5 +301,5 @@ for path in glob.glob(f"{out}/*"):
         removed += 1
 print(f"==> {len(regions)} region(s) in {out}/regions.json" + (f", {removed} older file(s) removed" if removed else ""))
 if gone:
-    sys.exit("listed search indexes missing (build these regions anew): " + " ".join(gone))
+    sys.exit("listed search indexes missing or changed (build these regions anew): " + " ".join(gone))
 PY

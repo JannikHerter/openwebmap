@@ -286,7 +286,9 @@ class RegionIndex(private val db: IndexDb) {
         docCache[id]?.let { return it }
         val b = id / docBlock
         val block = docBlocks[b] ?: run {
-            val z = db.query("SELECT z FROM doc WHERE b = ?", arrayOf(b.toString())) { it.blob(0) }.firstOrNull() ?: return null
+            // every document has its line in its block: one missing is damage, not "no place"
+            val z = db.query("SELECT z FROM doc WHERE b = ?", arrayOf(b.toString())) { it.blob(0) }.firstOrNull()
+                ?: throw DamagedIndexException("search index: no block $b")
             val bytes = inflate(z)
             val starts = IntList(docBlock + 1)
             starts.add(0)
@@ -294,7 +296,7 @@ class RegionIndex(private val db: IndexDb) {
             DocBlock(bytes, starts.toArray()).also { docBlocks[b] = it }
         }
         val i = id % docBlock
-        if (i + 1 >= block.starts.size) return null
+        if (i + 1 >= block.starts.size) throw DamagedIndexException("search index: no document $id in block $b")
         val line = String(block.bytes, block.starts[i], block.starts[i + 1] - block.starts[i] - 1, Charsets.UTF_8)
         return structure("document $id") { toInfo(json.decodeFromString<DocJson>(line)) }.also { docCache[id] = it }
     }
@@ -394,8 +396,10 @@ class RegionIndex(private val db: IndexDb) {
     fun part(id: Int): Map<String, String>? {
         if (id <= 0) return null
         return partCache.getOrPut(id) {
-            db.query("SELECT j FROM part WHERE id = ?", arrayOf(id.toString())) { it.text(0) }.firstOrNull()
-                ?.let { structure("address part $id") { json.decodeFromString<Map<String, String>>(it) } }
+            // (the parts are numbered 1… without gaps: a number without its part is damage)
+            val j = db.query("SELECT j FROM part WHERE id = ?", arrayOf(id.toString())) { it.text(0) }.firstOrNull()
+                ?: throw DamagedIndexException("search index: no address part $id")
+            structure("address part $id") { json.decodeFromString<Map<String, String>>(j) }
         }
     }
 
@@ -404,6 +408,7 @@ class RegionIndex(private val db: IndexDb) {
         if (id <= 0) return null
         return pcCache.getOrPut(id) {
             db.query("SELECT s FROM pc WHERE id = ?", arrayOf(id.toString())) { it.text(0) }.firstOrNull()
+                ?: throw DamagedIndexException("search index: no postcode $id")
         }
     }
 
