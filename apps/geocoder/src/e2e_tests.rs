@@ -159,22 +159,44 @@ fn cuts_an_offline_region() {
     assert!(crate::offline::write(&e, &dir.0.join("sea.sqlite"), &sea).is_err());
 
     // a street whose point is outside the box, one of its house numbers inside: in the region
+    // (one with other numbers elsewhere, which stay outside)
     let (street, lon, lat) = (0..e.n_docs)
         .filter_map(|id| e.doc(id).map(|d| (id, d)))
         .filter(|(_, d)| d.flags & crate::store::F_HAS_HN != 0)
         .find_map(|(id, d)| {
             let (first, count) = e.info(&d)?.h?;
-            (first..first + count as u64).filter_map(|i| e.hn(i)).find_map(|h| {
+            let numbers: Vec<_> = (first..first + count as u64).filter_map(|i| e.hn(i)).collect();
+            numbers.iter().find_map(|h| {
                 let (lon, lat) = (crate::store::dec_coord(h.lon), crate::store::dec_coord(h.lat));
                 let far = (lon - crate::store::dec_coord(d.lon)).abs().max((lat - crate::store::dec_coord(d.lat)).abs());
-                (far > 1e-4).then_some((id, lon, lat))
+                let others = numbers.iter().any(|o| (o.lon, o.lat) != (h.lon, h.lat));
+                (far > 1e-4 && others).then_some((id, lon, lat))
             })
         })
-        .expect("a street with a house number away from its point");
+        .expect("a street with house numbers in two places, one away from its point");
     let edge = dir.0.join("edge.sqlite");
     let opts = crate::offline::Options { bbox: [lon - 1e-6, lat - 1e-6, lon + 1e-6, lat + 1e-6], region: "edge".into() };
     let stats = crate::offline::write(&e, &edge, &opts).unwrap();
     assert!(stats.housenumbers > 0, "{stats:?}");
+    // of the streets in it, only the numbers in the box (the street goes on outside)
+    let [w, s, east, n] = opts.bbox;
+    let in_box: u64 = (0..e.n_docs)
+        .filter_map(|id| e.doc(id))
+        .filter(|d| d.flags & crate::store::F_HAS_HN != 0)
+        .filter_map(|d| e.info(&d)?.h)
+        .map(|(first, count)| {
+            (first..first + count as u64)
+                .filter_map(|i| e.hn(i))
+                .filter(|h| {
+                    let (lon, lat) = (crate::store::dec_coord(h.lon), crate::store::dec_coord(h.lat));
+                    lon >= w && lon <= east && lat >= s && lat <= n
+                })
+                .count() as u64
+        })
+        .sum();
+    assert_eq!(stats.housenumbers, in_box);
+    let all = e.info(&e.doc(street).unwrap()).unwrap().h.unwrap().1 as u64;
+    assert!(all > stats.housenumbers, "{all} numbers on the street, {} in the box", stats.housenumbers);
     let db = rusqlite::Connection::open(&edge).unwrap();
     let z: Vec<u8> = db.query_row("SELECT z FROM doc ORDER BY b LIMIT 1", [], |r| r.get(0)).unwrap();
     let mut text = String::new();

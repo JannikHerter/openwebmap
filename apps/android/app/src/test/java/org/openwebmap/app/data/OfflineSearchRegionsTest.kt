@@ -103,6 +103,17 @@ class OfflineSearchRegionsTest {
         )
         assertTrue(regions.description(church, "de") != null)
         assertEquals(listOf(bad), damaged)
+        // one whose Wikipedia texts can't be read (the place is found there): the next one
+        val noWiki = File.createTempFile("damaged", ".search.sqlite").apply { deleteOnExit() }
+        fixture.copyTo(noWiki, overwrite = true)
+        android.database.sqlite.SQLiteDatabase.openDatabase(noWiki.path, null, android.database.sqlite.SQLiteDatabase.OPEN_READWRITE).use {
+            it.execSQL("DROP TABLE wiki")
+            it.execSQL("CREATE TABLE wiki (id INTEGER PRIMARY KEY, other BLOB)")
+        }
+        val wikiless = region.copy(id = "wikiless")
+        installed = listOf(wikiless, region)
+        val next = OfflineSearchRegions({ installed }, { if (it.id == "wikiless") noWiki else fixture })
+        assertTrue(next.description(church, "de") != null)
     }
 
     /** A copy of the fixture that opens, but whose documents don't inflate. */

@@ -37,6 +37,24 @@ class SearchHttpTest {
     private suspend fun answer(path: String = "/api/search/api") = search.get(path, q)
 
     @Test
+    fun `a phone search interrupted is no answer, not a cancellation`() = runTest {
+        val interrupted = SearchHttp(
+            http,
+            engine = { _, _ ->
+                Thread.currentThread().interrupt()
+                throw InterruptedException()
+            },
+            hasIndex = { true },
+            offlineFirst = { true },
+            nowMs = { now },
+            serverOf = { serverUrl },
+        )
+        // (the search shows the error, not a spinner that never ends; the pool thread's flag is
+        // cleared too, which the coroutine scheduler also does between its tasks)
+        assertEquals(503, interrupted.get("/api/search/api", q).status)
+    }
+
+    @Test
     fun `with a connection the server answers, a refusal included`() = runTest {
         http.on("/api/search/api") { ok(SERVER) }
         assertEquals(SERVER, answer().body)

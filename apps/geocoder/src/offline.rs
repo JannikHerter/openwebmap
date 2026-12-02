@@ -346,14 +346,15 @@ pub fn write(e: &Engine, out: &Path, opts: &Options) -> io::Result<Stats> {
     // a street whose point is outside the box but some of its house numbers inside is in the
     // region too, with all its numbers: an address in the box is found in it (wherever the
     // street's point is: a long road's can be tens of kilometres away)
+    // a house number in the box: only those are in the region (a street crossing its edge
+    // takes its numbers inside, as the map and the routes end there)
+    let number_inside = |h: &store::Hn| {
+        let (lon, lat) = (store::dec_coord(h.lon), store::dec_coord(h.lat));
+        lon >= west && lon <= east && lat >= south && lat <= north
+    };
     let numbers_inside = |d: &store::DocRec| {
         let Some((first, count)) = e.info(d).and_then(|i| i.h) else { return false };
-        (first..first + count as u64).any(|i| {
-            e.hn(i).is_some_and(|h| {
-                let (lon, lat) = (store::dec_coord(h.lon), store::dec_coord(h.lat));
-                lon >= west && lon <= east && lat >= south && lat <= north
-            })
-        })
+        (first..first + count as u64).any(|i| e.hn(i).is_some_and(|h| number_inside(&h)))
     };
     let mut ids = vec![u32::MAX; e.n_docs as usize];
     let mut n = 0u32;
@@ -516,6 +517,9 @@ pub fn write(e: &Engine, out: &Path, opts: &Options) -> io::Result<Stats> {
                 let mut rows = Vec::with_capacity(count as usize);
                 for i in first..first + count as u64 {
                     let Some(h) = e.hn(i) else { continue };
+                    if !number_inside(&h) {
+                        continue;
+                    }
                     let place = store::hn_doc(h.osm)
                         .and_then(|doc| ids.get(doc as usize).copied())
                         .filter(|x| *x != u32::MAX)

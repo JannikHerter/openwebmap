@@ -189,6 +189,35 @@ class OfflineSearchTest {
     }
 
     @Test
+    fun `a street crossing the region's edge has only its numbers inside`() {
+        val (w, s, e, n) = listOf(9.045, 48.515, 9.065, 48.525)
+        var numbers = 0
+        for (doc in 0 until region.index.docs) {
+            for (h in region.index.housenumbers(doc)) {
+                numbers++
+                assertTrue("${h.text} at ${h.lon},${h.lat}", h.lon in w - 1e-6..e + 1e-6 && h.lat in s - 1e-6..n + 1e-6)
+            }
+        }
+        assertTrue(numbers > 1000)
+    }
+
+    @Test
+    fun `a posting list of another kind, or with an id beyond the documents, is damage`() {
+        for (p in listOf("x'02'", "x'00ffffff7f'")) {
+            val copy = File.createTempFile("damaged", ".search.sqlite").apply { deleteOnExit() }
+            fixture.copyTo(copy, overwrite = true)
+            android.database.sqlite.SQLiteDatabase.openDatabase(copy.path, null, android.database.sqlite.SQLiteDatabase.OPEN_READWRITE).use {
+                it.execSQL("UPDATE nw SET p = $p")
+            }
+            try {
+                open(copy).search(SearchParams(q = "Stiftskirche"))
+                fail("searched postings $p")
+            } catch (_: DamagedIndexException) {
+            }
+        }
+    }
+
+    @Test
     fun `a house number carries its own OSM object`() {
         val hit = ask("/api", "q" to "Münzgasse 32", marktplatz, marktplatzLat).first()
         assertEquals("32", hit.s("housenumber"))

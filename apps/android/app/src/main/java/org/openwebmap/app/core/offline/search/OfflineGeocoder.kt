@@ -226,8 +226,13 @@ class OfflineGeocoder(private val regions: SearchEngines) {
             }
             listOf(first) + rest
         }
-        // an Error (no memory): as if it happened here, now that nothing runs any more
+        // an Error (no memory) or an interruption in a region's work: as if it happened here,
+        // now that nothing runs any more
         results.firstNotNullOfOrNull { it.exceptionOrNull() as? Error }?.let { throw it }
+        results.firstNotNullOfOrNull { it.exceptionOrNull() as? InterruptedException }?.let {
+            Thread.currentThread().interrupt()
+            throw it
+        }
         results.firstNotNullOfOrNull { it.exceptionOrNull() as? BadRequest }?.let { throw it }
         return results
     }

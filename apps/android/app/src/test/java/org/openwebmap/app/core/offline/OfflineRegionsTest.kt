@@ -91,6 +91,13 @@ class OfflineRegionsTest {
         assertFalse(koeln.updatedBy(koeln))
         assertTrue(koeln.updatedBy(koeln.copy(built = "20261205T100000Z")))
         assertFalse(withSearch.updatedBy(withSearch))
+        // the app says why search is missing: also when the server added an index of a newer
+        // format to the build on the phone
+        assertTrue(newer.searchNeedsApp(null))
+        assertTrue(koeln.searchNeedsApp(listOf(koeln.copy(searchBytes = 30, searchFormat = SEARCH_INDEX_FORMAT + 1))))
+        assertFalse(koeln.searchNeedsApp(listOf(koeln.copy(built = "20261205T100000Z", searchBytes = 30, searchFormat = SEARCH_INDEX_FORMAT + 1))))
+        assertFalse(koeln.searchNeedsApp(listOf(koeln.copy(searchBytes = 30, searchFormat = SEARCH_INDEX_FORMAT))))
+        assertFalse(withSearch.searchNeedsApp(list))
     }
 
     @Test

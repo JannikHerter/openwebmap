@@ -148,11 +148,15 @@ out = sys.argv[1]
 listed = json.load(open(f"{out}/regions.json", encoding="utf-8"))
 added, gone, changed = 0, [], []
 def fmt(se):
-    db = sqlite3.connect(f"file:{se}?mode=ro", uri=True)
+    # (a file that is no index: of no format, so changed)
     try:
-        return int(db.execute("SELECT v FROM meta WHERE k = 'format'").fetchone()[0])
-    finally:
-        db.close()
+        db = sqlite3.connect(f"file:{se}?mode=ro", uri=True)
+        try:
+            return int(db.execute("SELECT v FROM meta WHERE k = 'format'").fetchone()[0])
+        finally:
+            db.close()
+    except (sqlite3.Error, TypeError, ValueError):
+        return None
 for r in listed["regions"]:
     se = f"{out}/{r['id']}.{r['built']}.search.sqlite"
     if "searchBytes" in r and not os.path.isfile(se):
@@ -252,11 +256,15 @@ said = {(r["id"], r["built"]): r for r in before}
 lines += ["\t".join([r["id"], r["name"], ",".join(str(v) for v in r["bbox"])]) for r in before if r["id"] not in named]
 regions, keep, gone = [], {"regions.json"}, []
 def fmt(se):
-    db = sqlite3.connect(f"file:{se}?mode=ro", uri=True)
+    # (a file that is no index: of no format, so changed)
     try:
-        return int(db.execute("SELECT v FROM meta WHERE k = 'format'").fetchone()[0])
-    finally:
-        db.close()
+        db = sqlite3.connect(f"file:{se}?mode=ro", uri=True)
+        try:
+            return int(db.execute("SELECT v FROM meta WHERE k = 'format'").fetchone()[0])
+        finally:
+            db.close()
+    except (sqlite3.Error, TypeError, ValueError):
+        return None
 for line in lines:
     rid, name, bbox = line.split("\t")
     builds = sorted(

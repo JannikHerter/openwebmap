@@ -19,7 +19,8 @@ Every **offline region** gets a third file, its **region search index**
 
 1. **Cut from the server's index, by the geocoder itself.** `geocoder offline --index DIR --bbox
    W,S,E,N --region ID --out FILE` (`apps/geocoder/src/offline.rs`) writes every document whose
-   point lies in the box (and each street with a house number in it), with what the search
+   point lies in the box (and each street with a house number in it; of a street only the
+   numbers in the box, as the map and the routes end there), with what the search
    reads: records (position, importance, tag,
    kind, flags), documents (names, address, extra tags) as zlib JSON lines in blocks of 64,
    the house numbers of streets in blocks (with their own OSM object, so a house number is

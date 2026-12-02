@@ -54,6 +54,13 @@ data class OfflineRegion(
      */
     val searchTooNew: Boolean get() = searchFormat > SEARCH_INDEX_FORMAT
 
+    /**
+     * Its search needs a newer app: its index is of a format only a newer app reads, or the
+     * server added one of such a format to this build since it was downloaded (`offered`).
+     */
+    fun searchNeedsApp(offered: List<OfflineRegion>?): Boolean = searchTooNew ||
+        (!searchReadable && offered?.any { it.id == id && it.built == built && it.searchTooNew } == true)
+
     /** The server's build `offered` of this region on the phone is worth downloading: newer, or with a search index this one lacks. */
     fun updatedBy(offered: OfflineRegion): Boolean =
         offered.id == id && (offered.built != built || (offered.searchReadable && !searchReadable))

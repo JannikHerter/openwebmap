@@ -166,19 +166,25 @@ internal inline fun <T> structure(what: String, read: () -> T): T = try {
     throw DamagedIndexException("search index: $what", e)
 }
 
-/** Ascending ids of delta-encoded postings, appended to `out`. */
-internal fun decodePostings(p: ByteArray, out: IntList) = structure("postings") { decodePostingsOf(p, out) }
+/**
+ * Ascending ids of delta-encoded postings, appended to `out`; each below `limit` (a short list
+ * is raw, without a checksum: an id out of range is damage, not an id).
+ */
+internal fun decodePostings(p: ByteArray, out: IntList, limit: Int = Int.MAX_VALUE) = structure("postings") { decodePostingsOf(p, out, limit) }
 
-private fun decodePostingsOf(p: ByteArray, out: IntList) {
+private fun decodePostingsOf(p: ByteArray, out: IntList, limit: Int) {
     if (p.isEmpty()) return
+    val kind = p[0].toInt()
+    if (kind != 0 && kind != 1) throw DamagedIndexException("search index: postings of kind $kind")
     val body = p.copyOfRange(1, p.size)
-    val r = Varints(if (p[0].toInt() == 1) inflate(body) else body)
+    val r = Varints(if (kind == 1) inflate(body) else body)
     var prev = 0
     var first = true
     while (r.hasMore()) {
         val v = r.int()
         prev = if (first) v else prev + v
         first = false
+        if (v < 0 || prev < 0 || prev >= limit) throw DamagedIndexException("search index: posting $prev of $limit")
         out.add(prev)
     }
 }
@@ -423,9 +429,9 @@ class RegionIndex(private val db: IndexDb) {
 
     // ---- postings ------------------------------------------------------------------------------
 
-    private fun postings(sql: String, args: Array<String>): IntArray {
+    private fun postings(sql: String, args: Array<String>, limit: Int = docs): IntArray {
         val out = IntList(256)
-        db.query(sql, args) { it.blob(0) }.forEach { decodePostings(it, out) }
+        db.query(sql, args) { it.blob(0) }.forEach { decodePostings(it, out, limit) }
         return out.toArray()
     }
 
@@ -453,7 +459,7 @@ class RegionIndex(private val db: IndexDb) {
                 } else {
                     db.query("SELECT p FROM nw WHERE w >= ? AND w <= ?", arrayOf(first, last)) { it.blob(0) }
                 }
-                for (p in rows) decodePostings(p, out)
+                for (p in rows) decodePostings(p, out, docs)
             }
             i = j + 1
         }
@@ -509,7 +515,7 @@ class RegionIndex(private val db: IndexDb) {
                 out.size = 0
             }
             lastWord = w
-            decodePostings(p, out)
+            decodePostings(p, out, docs)
         }
         if (out.size > 0) lists += out.toArray()
         return unionAll(lists)
@@ -519,9 +525,9 @@ class RegionIndex(private val db: IndexDb) {
     fun revCell(cell: Long): Pair<IntArray, IntArray> =
         db.query("SELECT d, s FROM rev WHERE c = ?", arrayOf(cell.toString())) {
             val d = IntList(32)
-            decodePostings(it.blob(0), d)
+            decodePostings(it.blob(0), d, docs)
             val s = IntList(8)
-            decodePostings(it.blob(1), s)
+            decodePostings(it.blob(1), s, docs)
             d.toArray() to s.toArray()
         }.firstOrNull() ?: (IntArray(0) to IntArray(0))
 
@@ -531,9 +537,9 @@ class RegionIndex(private val db: IndexDb) {
         val hi = (x.toLong() shl 16) or y1.toLong()
         return db.query("SELECT d, s FROM rev WHERE c >= ? AND c <= ?", arrayOf(lo.toString(), hi.toString())) {
             val d = IntList(32)
-            decodePostings(it.blob(0), d)
+            decodePostings(it.blob(0), d, docs)
             val s = IntList(8)
-            decodePostings(it.blob(1), s)
+            decodePostings(it.blob(1), s, docs)
             d.toArray() to s.toArray()
         }
     }
@@ -557,7 +563,8 @@ class RegionIndex(private val db: IndexDb) {
     // ---- typos ---------------------------------------------------------------------------------
 
     /** Word ids of the name words with this three-character chunk. */
-    fun trigramWords(t: String): IntArray = postings("SELECT p FROM tri WHERE t = ?", arrayOf(t))
+    // (word ids: the caller checks them against the word list, loaded only for typos)
+    fun trigramWords(t: String): IntArray = postings("SELECT p FROM tri WHERE t = ?", arrayOf(t), Int.MAX_VALUE)
 
     /** All name words by id (their rank in `nw`): loaded at the first typo search. */
     private var wordList: WordList? = null
