@@ -4,6 +4,7 @@ import { t } from "../lib/i18n.ts";
 import { gl } from "../map/gl.ts";
 import { useMapLayers } from "../map/layers.ts";
 import { TILT_3D, useMap } from "../map/MapView.tsx";
+import { notePosition } from "../search/pivot.ts";
 import { useAppState, useDispatch } from "../state.tsx";
 import { Icon } from "./Icon.tsx";
 import { LayersPanel } from "./LayersPanel.tsx";
@@ -66,6 +67,10 @@ export function MapControls() {
       showAccuracyCircle: true,
     });
     map.addControl(control, "bottom-right");
+    // where the user is, for the search (search/pivot.ts)
+    control.on("geolocate", (e: { coords: { longitude: number; latitude: number } }) =>
+      notePosition([e.coords.longitude, e.coords.latitude], Date.now()),
+    );
     geolocate.current = control;
     return () => {
       map.removeControl(control);

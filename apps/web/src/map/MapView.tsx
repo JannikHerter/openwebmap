@@ -210,12 +210,22 @@ let currentInstance: MapLibreMap | null = null;
  * Current center/zoom, usable before the style has loaded (e.g. for search location bias
  * when the user types right away). Falls back to the view from the URL.
  */
-export function currentView(): { center: [number, number]; zoom: number } {
+export function currentView(): {
+  center: [number, number];
+  zoom: number;
+  /** west, south, east, north; null before the map exists */
+  bounds: [number, number, number, number] | null;
+} {
   if (currentInstance) {
     const c = currentInstance.getCenter();
-    return { center: [c.lng, c.lat], zoom: currentInstance.getZoom() };
+    const b = currentInstance.getBounds();
+    return {
+      center: [c.lng, c.lat],
+      zoom: currentInstance.getZoom(),
+      bounds: [b.getWest(), b.getSouth(), b.getEast(), b.getNorth()],
+    };
   }
-  return { center: INITIAL_VIEW.center, zoom: INITIAL_VIEW.zoom };
+  return { center: INITIAL_VIEW.center, zoom: INITIAL_VIEW.zoom, bounds: null };
 }
 
 /**

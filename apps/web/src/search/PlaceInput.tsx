@@ -9,6 +9,7 @@ import { CATEGORIES, categoryIcon, matchCategory } from "../ui/categories.ts";
 import { Icon } from "../ui/Icon.tsx";
 import { parseCoordinates } from "./coords.ts";
 import { type Place, searchPlaces } from "./photon.ts";
+import { lastPosition, searchPivot } from "./pivot.ts";
 
 interface Props {
   value: Place | null;
@@ -96,7 +97,7 @@ export function PlaceInput({
     inputRef.current?.focus();
   }, []);
 
-  // Debounced autocomplete, biased to the visible map area
+  // Debounced autocomplete, biased to the visible map area (or the user on it)
   useEffect(() => {
     const query = text.trim();
     if (!focused || query.length < 2 || query === value?.name) {
@@ -111,8 +112,10 @@ export function PlaceInput({
         // works even before the map style has loaded
         const view = currentView();
         // the view follows a watched live share: don't tell the search server where that is
+        // around the user while they are on the map, else around the map's middle
+        const near = searchPivot(view.center, view.bounds, lastPosition(), Date.now());
         const places = await searchPlaces(query, {
-          ...(isViewingLive() ? {} : { near: view.center, zoom: view.zoom }),
+          ...(isViewingLive() ? {} : { near, zoom: view.zoom }),
           signal: controller.signal,
         });
         setResults(places);

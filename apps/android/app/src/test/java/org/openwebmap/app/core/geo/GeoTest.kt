@@ -162,4 +162,16 @@ class GeoTest {
         assertEquals(emptyList<List<LngLat>>(), chunkShape(listOf(LngLat(7.0, 50.0))))
         assertEquals(emptyList<List<LngLat>>(), chunkShape(emptyList()))
     }
+
+    @Test
+    fun `searches around the user while they are on the map, else around its middle`() {
+        val middle = LngLat(9.4, 48.1)
+        val view = BBox(9.3, 48.0, 9.5, 48.2)
+        assertEquals(LngLat(9.45, 48.05), searchPivot(middle, view, LngLat(9.45, 48.05)))
+        // the map moved to another city: that city
+        assertEquals(middle, searchPivot(middle, view, LngLat(6.95, 50.94)))
+        assertEquals(middle, searchPivot(middle, view, null))
+        assertEquals(middle, searchPivot(middle, null, LngLat(9.45, 48.05)))
+        assertNull(searchPivot(null, null, null))
+    }
 }

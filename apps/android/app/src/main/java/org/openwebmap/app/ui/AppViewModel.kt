@@ -33,9 +33,11 @@ import org.openwebmap.app.core.api.TransitQuery
 import org.openwebmap.app.core.api.snapToGrid
 import org.openwebmap.app.core.geo.BBox
 import org.openwebmap.app.core.geo.LngLat
+import org.openwebmap.app.core.geo.PIVOT_POSITION_MAX_AGE_MS
 import org.openwebmap.app.core.geo.REGION_BOUNDS
 import org.openwebmap.app.core.geo.bboxOf
 import org.openwebmap.app.core.geo.distanceM
+import org.openwebmap.app.core.geo.searchPivot
 import org.openwebmap.app.core.model.resolveTapped
 import org.openwebmap.app.core.model.savedTapped
 import org.openwebmap.app.core.model.withResolved
@@ -57,6 +59,7 @@ import org.openwebmap.app.core.offline.regionNear
 import org.openwebmap.app.core.text.Incoming
 import org.openwebmap.app.core.text.parseCoordinates
 import org.openwebmap.app.data.BaseLayer
+import org.openwebmap.app.location.ageMs
 import org.openwebmap.app.location.anyFix
 import org.openwebmap.app.location.awaitRecentFix
 import org.openwebmap.app.location.recentFix
@@ -461,9 +464,15 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         push(Panel.SEARCH)
     }
 
-    /** Where a search or a category looks, and how closely: the place of `near`, else the view. */
-    private fun searchCenter(near: Place?): Pair<LngLat?, Double> =
-        if (near != null) near.lngLat to max(viewZoom, 14.0) else viewCenter to viewZoom
+    /**
+     * Where a search or a category looks, and how closely: the place of `near`, else the user
+     * while they are on the visible map, else the middle of the map (`searchPivot`).
+     */
+    private fun searchCenter(near: Place?): Pair<LngLat?, Double> {
+        if (near != null) return near.lngLat to max(viewZoom, 14.0)
+        val position = c.location.anyFix()?.takeIf { it.ageMs() <= PIVOT_POSITION_MAX_AGE_MS }?.lngLat
+        return searchPivot(viewCenter, viewBounds, position) to viewZoom
+    }
 
     fun onQueryChange(text: String) {
         val query = text.take(200)

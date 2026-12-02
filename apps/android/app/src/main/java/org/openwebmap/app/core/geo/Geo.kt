@@ -30,6 +30,18 @@ data class BBox(val west: Double, val south: Double, val east: Double, val north
         other.west >= west && other.east <= east && other.south >= south && other.north <= north
 }
 
+/**
+ * Where a search looks when no place is open (the rule CoMaps uses): the device's position
+ * while it is on the visible map, else the middle of the map. Someone who moved the map to
+ * another city means that city. The web app has the same rule (apps/web/src/search/pivot.ts).
+ * `position`: a recent one only (see `PIVOT_POSITION_MAX_AGE_MS`).
+ */
+fun searchPivot(center: LngLat?, view: BBox?, position: LngLat?): LngLat? =
+    position?.takeIf { view?.contains(it) == true } ?: center
+
+/** A position older than this says nothing about where the user is now. */
+const val PIVOT_POSITION_MAX_AGE_MS = 5 * 60_000L
+
 private const val R = 6_371_008.8
 private const val RAD = PI / 180
 

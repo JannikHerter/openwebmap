@@ -17,6 +17,7 @@ import { assignSites, fetchParking, freeLabel, sameCarPark } from "../parking/pa
 import { evaluateOpenStates, type OpenState } from "../place/openingHours.ts";
 import { cuisineLabel, kindLabel } from "../place/osmLabels.ts";
 import { nearbyPlaces, type Place, tidyName } from "../search/photon.ts";
+import { lastPosition, searchPivot } from "../search/pivot.ts";
 import { useAppState, useDispatch } from "../state.tsx";
 import { CategoryChips } from "./CategoryChips.tsx";
 import { CATEGORIES, type CategoryDef } from "./categories.ts";
@@ -245,8 +246,17 @@ export function CategoryPanel() {
         duration: 600,
       });
     } else if (map && map.getZoom() >= AREA_MIN_ZOOM) {
+      // around the user while they are on the map, else around the map's middle
       const c = map.getCenter();
-      setCenter([c.lng, c.lat]);
+      const b = map.getBounds();
+      setCenter(
+        searchPivot(
+          [c.lng, c.lat],
+          [b.getWest(), b.getSouth(), b.getEast(), b.getNorth()],
+          lastPosition(),
+          Date.now(),
+        ),
+      );
       if (map.getZoom() < 14) map.easeTo({ zoom: 15, duration: 500 });
     } else if (map) {
       // the whole country in view: its centre is nowhere in particular (a Sauerland forest)

@@ -37,8 +37,9 @@ option was too heavy: the web app, the traffic pipeline, the places proxy, searc
   navigation …) are lazy chunks too (`src/lib/lazy.ts`).
 - **State** is a single reducer (`src/state.tsx`): which panel is shown, the selected place,
   waypoints, routes. URL ⇄ state sync in `src/lib/url.ts` makes every view shareable.
-- **Search** calls the geocoder (Photon's API) with a location bias towards the visible map
-  area. "Nearby" categories ask its tag search around the place; for charging stations the
+- **Search** calls the geocoder (Photon's API) with a location bias towards the user's
+  position while it is on the visible map, else towards the map's middle (`search/pivot.ts`,
+  CoMaps' rule; the Android app does the same). "Nearby" categories ask its tag search around the place; for charging stations the
   live feeds (NL, LU) are added, since many stations have no name in OSM and are missing
   from the search index.
 - **Routing** calls Valhalla's `/route` twice for cars: with live traffic
