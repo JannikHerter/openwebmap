@@ -158,6 +158,72 @@ class OfflineSearchTest {
     }
 
     @Test
+    fun `house number flags - a named place's number is marked, an unknown flag is damage`() {
+        val street = region.search(SearchParams(q = "Münzgasse 32")).first { it.target.isHn }.target.doc
+        fun withNumbers(vararg rows: Pair<String, Int>): File {
+            // the street's block, its numbers as offline.rs encode_hns writes them (at the street's point)
+            val raw = java.io.ByteArrayOutputStream()
+            fun varint(v: Int) {
+                var x = v
+                while (x >= 0x80) {
+                    raw.write((x and 0x7f) or 0x80)
+                    x = x ushr 7
+                }
+                raw.write(x)
+            }
+            varint(1)
+            varint(street % 64)
+            varint(rows.size)
+            for ((text, flags) in rows) {
+                varint(text.length)
+                raw.write(text.toByteArray())
+                varint(0)
+                varint(0)
+                raw.write(flags)
+            }
+            val z = java.io.ByteArrayOutputStream().also { out ->
+                java.util.zip.DeflaterOutputStream(out).use { it.write(raw.toByteArray()) }
+            }.toByteArray()
+            val copy = File.createTempFile("flags", ".search.sqlite").apply { deleteOnExit() }
+            fixture.copyTo(copy, overwrite = true)
+            android.database.sqlite.SQLiteDatabase.openDatabase(copy.path, null, android.database.sqlite.SQLiteDatabase.OPEN_READWRITE).use {
+                it.execSQL("UPDATE hn SET z = ? WHERE b = ?", arrayOf<Any>(z, street / 64))
+            }
+            return copy
+        }
+        val numbers = open(withNumbers("1" to 16, "2" to 0)).index.housenumbers(street)
+        assertEquals(listOf("1" to true, "2" to false), numbers.map { it.text to it.named })
+        try {
+            open(withNumbers("1" to 32)).index.housenumbers(street)
+            fail("read a house number flag this app doesn't know")
+        } catch (_: DamagedIndexException) {
+        }
+    }
+
+    @Test
+    fun `a cut-off block and a bad required value are damage`() {
+        val whole = java.io.ByteArrayOutputStream().also { out ->
+            java.util.zip.DeflaterOutputStream(out).use { it.write(ByteArray(10_000) { (it % 7).toByte() }) }
+        }.toByteArray()
+        assertEquals(10_000, inflate(whole).size)
+        try {
+            inflate(whole.copyOf(whole.size / 2))
+            fail("read a cut-off block")
+        } catch (_: java.util.zip.DataFormatException) {
+        }
+        val copy = File.createTempFile("meta", ".search.sqlite").apply { deleteOnExit() }
+        fixture.copyTo(copy, overwrite = true)
+        android.database.sqlite.SQLiteDatabase.openDatabase(copy.path, null, android.database.sqlite.SQLiteDatabase.OPEN_READWRITE).use {
+            it.execSQL("UPDATE meta SET v = 'x' WHERE k = 'doc_block'")
+        }
+        try {
+            open(copy)
+            fail("opened a file without a block size")
+        } catch (_: DamagedIndexException) {
+        }
+    }
+
+    @Test
     fun `a region whose index fails is left out, the others answer`() {
         val damaged = File.createTempFile("damaged", ".search.sqlite").apply { deleteOnExit() }
         fixture.copyTo(damaged, overwrite = true)

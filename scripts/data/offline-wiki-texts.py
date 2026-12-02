@@ -69,10 +69,14 @@ def get_json(url: str) -> dict:
             retry_after = getattr(e, "headers", None) and e.headers.get("Retry-After")
             time.sleep(float(retry_after) if retry_after and retry_after.isdigit() else 2 ** attempt * 5)
             continue
+        error = body.get("error") if isinstance(body, dict) else {"info": "no JSON object"}
         # a lagging replica: the API asks to come back later
-        if body.get("error", {}).get("code") == "maxlag":
+        if error and error.get("code") == "maxlag":
             time.sleep(5 * (attempt + 1))
             continue
+        # any other error: nothing to cache (an empty answer would read as "no article" for 90 days)
+        if error:
+            raise RuntimeError(f"{url.split('?')[0]}: {error.get('code', '')} {error.get('info', '')}")
         return body
     raise RuntimeError(f"no answer from {url.split('?')[0]}")
 

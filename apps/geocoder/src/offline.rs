@@ -344,13 +344,8 @@ pub fn write(e: &Engine, out: &Path, opts: &Options) -> io::Result<Stats> {
     };
     // the server's id → ours (u32::MAX: not in the region)
     // a street whose point is outside the box but some of its house numbers inside is in the
-    // region too, with all its numbers: an address in the box is found in it (looked for
-    // among the streets near the box: the longest are a few kilometres)
-    let margin = 0.1;
-    let near = |d: &store::DocRec| {
-        let (lon, lat) = (store::dec_coord(d.lon), store::dec_coord(d.lat));
-        lon >= west - margin && lon <= east + margin && lat >= south - margin && lat <= north + margin
-    };
+    // region too, with all its numbers: an address in the box is found in it (wherever the
+    // street's point is: a long road's can be tens of kilometres away)
     let numbers_inside = |d: &store::DocRec| {
         let Some((first, count)) = e.info(d).and_then(|i| i.h) else { return false };
         (first..first + count as u64).any(|i| {
@@ -363,7 +358,7 @@ pub fn write(e: &Engine, out: &Path, opts: &Options) -> io::Result<Stats> {
     let mut ids = vec![u32::MAX; e.n_docs as usize];
     let mut n = 0u32;
     for id in 0..e.n_docs {
-        if e.doc(id).is_some_and(|d| inside(&d) || (d.flags & store::F_HAS_HN != 0 && near(&d) && numbers_inside(&d))) {
+        if e.doc(id).is_some_and(|d| inside(&d) || (d.flags & store::F_HAS_HN != 0 && numbers_inside(&d))) {
             ids[id as usize] = n;
             n += 1;
         }

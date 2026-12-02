@@ -85,4 +85,49 @@ class OfflineSearchRegionsTest {
         assertEquals(null, regions.description(church, "de"))
         assertEquals(emptyList<OfflineRegion>(), damaged)
     }
+
+    /** A copy of the fixture that opens, but whose documents don't inflate. */
+    private fun damagedCopy(): File = File.createTempFile("damaged", ".search.sqlite").apply {
+        deleteOnExit()
+        fixture.copyTo(this, overwrite = true)
+        android.database.sqlite.SQLiteDatabase.openDatabase(path, null, android.database.sqlite.SQLiteDatabase.OPEN_READWRITE).use {
+            it.execSQL("UPDATE doc SET z = x'0001020304'")
+        }
+    }
+
+    @Test
+    fun `a region whose index turns out damaged while searching is closed, dropped and not tried again for a while`() {
+        val bad = region.copy(id = "bad")
+        val badFile = damagedCopy()
+        installed = listOf(bad, region)
+        val damaged = ArrayList<OfflineRegion>()
+        val regions = OfflineSearchRegions({ installed }, { if (it.id == "bad") badFile else fixture }, nowMs = { now }, onDamaged = { damaged += it })
+        val geocoder = org.openwebmap.app.core.offline.search.OfflineGeocoder(regions)
+        // a reverse lookup of a kind (its hits come from the records; the damage shows when they
+        // are merged and written): the healthy region answers
+        val near = geocoder.answer("/reverse", listOf("lon" to "9.0536", "lat" to "48.5203", "osm_tag" to "amenity:pharmacy", "radius" to "1", "limit" to "5"))
+        assertEquals(200, near.status)
+        assertTrue(near.body, near.body.contains("pharmacy"))
+        assertEquals(listOf(bad), damaged)
+        // … and searches go on without it
+        val found = geocoder.answer("/api", listOf("q" to "Stiftskirche"))
+        assertEquals(200, found.status)
+        assertTrue(found.body.contains("Stiftskirche St. Georg"))
+        // not opened again within the minute (the store drops it meanwhile)
+        assertEquals(listOf(region), regions.available())
+        assertEquals(1, regions.use { it.size })
+        assertEquals(listOf(bad), damaged)
+    }
+
+    @Test
+    fun `only damage drops an index, not a bug of ours`() {
+        val damaged = ArrayList<OfflineRegion>()
+        val regions = OfflineSearchRegions({ installed }, { fixture }, onDamaged = { damaged += it })
+        regions.use { engines -> regions.failed(engines.single(), IllegalStateException("a bug")) }
+        assertEquals(emptyList<OfflineRegion>(), damaged)
+        assertEquals(1, regions.use { it.size })
+        regions.use { engines -> regions.failed(engines.single(), RuntimeException("wrapped", java.util.zip.DataFormatException("bad block"))) }
+        assertEquals(listOf(region), damaged)
+        assertEquals(0, regions.use { it.size })
+    }
 }

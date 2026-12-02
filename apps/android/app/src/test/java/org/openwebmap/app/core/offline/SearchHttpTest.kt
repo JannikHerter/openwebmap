@@ -60,6 +60,8 @@ class SearchHttpTest {
             { ok("""{"type":"FeatureCollection","features":[{"properties":{"name":"x"}}]}""") },
             { ok("""{"type":"FeatureCollection","features":[{"geometry":{"coordinates":["9","48"]},"properties":{}}]}""") },
             { ok("""{"type":"FeatureCollection","features":[{"geometry":{"coordinates":[9,48]}}]}""") },
+            // a property the app can't read
+            { ok("""{"type":"FeatureCollection","features":[{"geometry":{"coordinates":[9,48]},"properties":{"osm_id":{}}}]}""") },
             { HttpResponse(403, """{"message":"blocked"}""") },
             { HttpResponse(429, """{"message":"slow down"}""") },
         )
@@ -166,6 +168,22 @@ class SearchHttpTest {
         http.on("/api/search/api") { ok(SERVER) }
         now += SearchHttp.SERVER_DOWN_MS
         assertEquals(SERVER, answer().body)
+        assertFalse(search.answersOnPhone())
+    }
+
+    @Test
+    fun `a failure of an older search doesn't make the minute of a newer failure longer`() = runTest {
+        http.on("/api/search/api") { r ->
+            if (r.param("q") == "slow") delay(SearchHttp.PATIENCE_MS + 1000)
+            throw ApiException("no connection")
+        }
+        val slow = async { search.get("/api/search/api", listOf("q" to "slow")) }
+        delay(1000)
+        val start = now
+        assertEquals(PHONE, search.get("/api/search/api", listOf("q" to "fast")).body)
+        now += 5000
+        assertEquals(PHONE, slow.await().body)
+        now = start + SearchHttp.SERVER_DOWN_MS + 1
         assertFalse(search.answersOnPhone())
     }
 

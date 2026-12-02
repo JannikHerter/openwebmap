@@ -129,8 +129,7 @@ class OfflineGeocoder(private val regions: SearchEngines) {
             layers = layers(p),
             dedupe = p.get("dedupe") != "false",
         )
-        val found = each(engines) { e -> e.search(sp).map { e to it } }
-        return collection(merged(found, sp.limit) { -it.score }, lang)
+        return collection(merged(candidates(engines, lang) { it.search(sp) }, sp.limit))
     }
 
     private fun reverse(engines: List<OfflineSearch>, p: Params): String {
@@ -145,50 +144,24 @@ class OfflineGeocoder(private val regions: SearchEngines) {
             layers = layers(p),
         )
         // nearest first: a hit's score is minus its distance
-        val found = each(engines) { e -> e.reverse(rp).map { e to it } }
-        return collection(merged(found, rp.limit) { -it.score }, lang)
+        return collection(merged(candidates(engines, lang) { it.reverse(rp) }, rp.limit))
     }
 
-    /** The best of all regions' hits, each place once (by OSM object, else by its position). */
-    private fun merged(
-        found: List<Pair<OfflineSearch, Hit>>,
-        limit: Int,
-        order: (Hit) -> Double,
-    ): List<Pair<OfflineSearch, Hit>> {
-        if (found.isEmpty()) return found
-        val seen = HashSet<String>()
-        val out = ArrayList<Pair<OfflineSearch, Hit>>()
-        for (pair in found.sortedBy { order(it.second) }) {
-            val (e, h) = pair
-            val key = identity(e, h)
-            if (!seen.add(key)) continue
-            out += pair
-            if (out.size >= limit) break
-        }
-        return out
-    }
-
-    private fun identity(e: OfflineSearch, h: Hit): String {
-        val position = "%.6f,%.6f".format(java.util.Locale.ROOT, h.lon, h.lat)
-        if (!h.target.isHn) return e.index.info(h.target.doc)?.osm?.takeIf { it.isNotEmpty() } ?: position
-        val hn = e.index.housenumbers(h.target.doc).getOrNull(h.target.hn) ?: return position
-        if (hn.place >= 0) e.index.info(hn.place)?.osm?.takeIf { it.isNotEmpty() }?.let { return it }
-        // a bare house number: its own OSM object, else its street (the same OSM way in both
-        // regions) and number
-        hn.osm?.let { return it }
-        val street = e.index.info(h.target.doc)?.osm.orEmpty()
-        return "$street#${hn.text}"
-    }
+    /** A region's hit, with what the merge and the answer need of it (read in that region's guard). */
+    private class Cand(val hit: Hit, val key: String, val named: Boolean, val feature: JsonObject)
 
     /**
-     * The hits of every region; one that fails (a damaged file) is left out and reported, the
-     * others answer. All of them failing is no answer.
+     * The hits of every region, each with its identity and its feature. A region that fails
+     * while being read (a damaged file) is left out and reported, the others answer; all of
+     * them failing is no answer.
      */
-    private fun each(engines: List<OfflineSearch>, hits: (OfflineSearch) -> List<Pair<OfflineSearch, Hit>>): List<Pair<OfflineSearch, Hit>> {
+    private fun candidates(engines: List<OfflineSearch>, lang: String, hits: (OfflineSearch) -> List<Hit>): List<Cand> {
         var failed = 0
         val out = engines.flatMap { e ->
             try {
-                hits(e)
+                hits(e).mapNotNull { h ->
+                    feature(e, h, lang)?.let { f -> Cand(h, identity(e, h), named(e, h), f) }
+                }
             } catch (x: BadRequest) {
                 throw x
             } catch (x: Exception) {
@@ -201,21 +174,41 @@ class OfflineGeocoder(private val regions: SearchEngines) {
         return out
     }
 
-    private fun collection(hits: List<Pair<OfflineSearch, Hit>>, lang: String): String = buildJsonObject {
+    /**
+     * The best of all regions' hits (a hit's score is higher, or minus its distance), each place
+     * once (by OSM object, else by street and number): on a tie the place itself, not a named
+     * place's number standing for it in a region the place is outside of.
+     */
+    private fun merged(found: List<Cand>, limit: Int): List<Cand> {
+        val seen = HashSet<String>()
+        val out = ArrayList<Cand>()
+        for (c in found.sortedWith(compareBy<Cand>({ -it.hit.score }, { it.named }))) {
+            if (!seen.add(c.key)) continue
+            out += c
+            if (out.size >= limit) break
+        }
+        return out
+    }
+
+    private fun named(e: OfflineSearch, h: Hit): Boolean =
+        h.target.isHn && e.index.housenumbers(h.target.doc).getOrNull(h.target.hn)?.named == true
+
+    private fun identity(e: OfflineSearch, h: Hit): String {
+        val position = "%.6f,%.6f".format(java.util.Locale.ROOT, h.lon, h.lat)
+        if (!h.target.isHn) return e.index.info(h.target.doc)?.osm?.takeIf { it.isNotEmpty() } ?: position
+        val hn = e.index.housenumbers(h.target.doc).getOrNull(h.target.hn) ?: return position
+        if (hn.place >= 0) e.index.info(hn.place)?.osm?.takeIf { it.isNotEmpty() }?.let { return it }
+        // a named place's number of a place outside the region: the place, as in its region
+        if (hn.named) hn.osm?.let { return it }
+        // a bare house number: its street (the same OSM way in every region, whichever format
+        // its file has) and number
+        val street = e.index.info(h.target.doc)?.osm.orEmpty()
+        return "$street#${hn.text}"
+    }
+
+    private fun collection(hits: List<Cand>): String = buildJsonObject {
         put("type", "FeatureCollection")
-        put(
-            "features",
-            JsonArray(
-                hits.mapNotNull { (e, h) ->
-                    try {
-                        feature(e, h, lang)
-                    } catch (x: Exception) {
-                        regions.failed(e, x)
-                        null
-                    }
-                },
-            ),
-        )
+        put("features", JsonArray(hits.map { it.feature }))
     }.toString()
 }
 

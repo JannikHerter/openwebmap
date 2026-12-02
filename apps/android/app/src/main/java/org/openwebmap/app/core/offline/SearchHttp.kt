@@ -48,7 +48,8 @@ class SearchHttp(
         var answered = 0L
         var failed = 0L
 
-        /** The phone answers first until then. */
+        /** The phone answers first until then (read without the lock: on every keystroke). */
+        @Volatile
         var downUntil = 0L
     }
 
@@ -81,9 +82,10 @@ class SearchHttp(
                 h.answered = maxOf(h.answered, ticket)
                 // a failure of a search begun later still stands
                 if (ticket > h.failed) h.downUntil = 0L
-            } else if (ticket > h.answered) {
-                // (one begun before a search it answered says nothing of now)
-                h.failed = maxOf(h.failed, ticket)
+            } else if (ticket > h.answered && ticket > h.failed) {
+                // (one begun before a search it answered says nothing of now, nor does one begun
+                // before the latest failure: that one set the minute)
+                h.failed = ticket
                 h.downUntil = nowMs() + SERVER_DOWN_MS
             }
         }
@@ -125,11 +127,15 @@ class SearchHttp(
         val top = runCatching { Json.parseToJsonElement(answer.body) as? JsonObject }.getOrNull() ?: return false
         return if (answer.ok) {
             val features = top["features"] as? JsonArray ?: return false
-            (top["type"] as? JsonPrimitive)?.content == "FeatureCollection" && features.all(::isFeature)
+            (top["type"] as? JsonPrimitive)?.content == "FeatureCollection" && features.all(::isFeature) && readable(answer.body)
         } else {
             (top["message"] as? JsonPrimitive)?.isString == true
         }
     }
+
+    /** What `Geocoder` makes of it reads: the same decoder (a property of the wrong type is no answer). */
+    private fun readable(body: String): Boolean =
+        runCatching { org.openwebmap.app.core.api.lenientJson.decodeFromString<org.openwebmap.app.core.api.PhotonResponse>(body) }.isSuccess
 
     /** A feature the app can read (Geocoder.kt `PhotonFeature`): properties, and a point with two numbers. */
     private fun isFeature(f: kotlinx.serialization.json.JsonElement): Boolean {

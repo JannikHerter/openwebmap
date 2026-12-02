@@ -58,8 +58,9 @@ Every **offline region** gets a third file, its **region search index**
    `data/offline-wiki/`). The offline place card shows them with their licence (CC BY-SA 4.0).
    No photos offline.
 7. **A format version.** The file's `meta.format` and the region list's `searchFormat` say which
-   layout it has (2; 1 was a development build's, without the house numbers' OSM objects,
-   which the app still reads), and the app refuses a house number with a flag it doesn't
+   layout it has (2; 1 was a development build's, without the house numbers' OSM objects and
+   `HN_NAMED`, which the app still reads: there a long press can answer with a named place's
+   number whose place is outside the region), and the app refuses a house number with a flag it doesn't
    know instead of misreading the rest. An app that doesn't read that format downloads the region without the index
    (map and routes work) and says search needs an app update. A region downloaded before
    search indexes existed gets its index through "Update" (only the missing file), once

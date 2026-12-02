@@ -545,7 +545,8 @@ class OfflineStore(
             list.withLock {
                 val held = _installed.value.firstOrNull { it.id == region.id && it.built == region.built && it.searchBytes > 0 } ?: return@withLock
                 val next = _installed.value.map { if (it === held) it.copy(searchBytes = 0) else it }
-                // a list that could not be written: the next start finds the file damaged again
+                // a list that could not be written: the next start finds the file missing, and
+                // leaves the index out the same way
                 saveManifest(next)
                 _installed.value = next
                 searchFile(held).delete()

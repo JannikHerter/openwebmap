@@ -55,16 +55,16 @@ TILES_TAR="${VALHALLA_TILES_TAR:-data/valhalla/valhalla_tiles.tar}"
 # roughly halves the download
 MAP_MAXZOOM="${MAP_MAXZOOM:-14}"
 
-# the tool that cuts the map: also on a serving host that got its tiles from remote-build.sh
-# (the version download.sh installs, from the same place)
-if [[ ! -x data/bin/pmtiles ]]; then
-  version=$(sed -n 's/^PMTILES_VERSION="\(.*\)"$/\1/p' scripts/data/download.sh)
-  mkdir -p data/bin
-  curl -fsSL "https://github.com/protomaps/go-pmtiles/releases/download/v${version}/go-pmtiles_${version}_Linux_x86_64.tar.gz" \
-    | tar -xz -C data/bin pmtiles
-fi
 SEARCH_ONLY="${SEARCH_ONLY:-0}"
 if [[ $SEARCH_ONLY == 0 ]]; then
+  # the tool that cuts the map: also on a serving host that got its tiles from remote-build.sh
+  # (the version download.sh installs, from the same place)
+  if [[ ! -x data/bin/pmtiles ]]; then
+    version=$(sed -n 's/^PMTILES_VERSION="\(.*\)"$/\1/p' scripts/data/download.sh)
+    mkdir -p data/bin
+    curl -fsSL "https://github.com/protomaps/go-pmtiles/releases/download/v${version}/go-pmtiles_${version}_Linux_x86_64.tar.gz" \
+      | tar -xz -C data/bin pmtiles
+  fi
   [[ -s $BASEMAP ]] || { echo "no $BASEMAP: build the map first (scripts/data/download.sh)" >&2; exit 1; }
   [[ -d $TILES/2 || -s $TILES_TAR ]] || { echo "no $TILES and no $TILES_TAR: build the routing graph first (scripts/data/build-routing.sh)" >&2; exit 1; }
 fi
@@ -78,8 +78,13 @@ mkdir -p "$OUT"
 # one build at a time into this folder: another's cleanup must not take this one's new files
 exec 9>"$OUT/.build.lock"
 flock -n 9 || { echo "another build-offline.sh is running into $OUT: waiting for it" >&2; flock 9; }
-# what a run cut short left half written (no other run is writing now)
-rm -f "$OUT"/*.part
+# what a run cut short left half written (no other run is writing now; a search-only run
+# writes only search indexes)
+if [[ $SEARCH_ONLY == 0 ]]; then
+  rm -f "$OUT"/*.part
+else
+  rm -f "$OUT"/*.search.sqlite.part
+fi
 
 # the search index of a region's build: cut from the geocoder's, then the texts of its places added
 cut_search() { # id build bbox
@@ -137,7 +142,8 @@ listed = json.load(open(f"{out}/regions.json", encoding="utf-8"))
 added = 0
 for r in listed["regions"]:
     se = f"{out}/{r['id']}.{r['built']}.search.sqlite"
-    if os.path.isfile(se) and "searchBytes" not in r:
+    # (also one listed with another size: the file of a run cut short, cut again)
+    if os.path.isfile(se) and r.get("searchBytes") != os.path.getsize(se):
         db = sqlite3.connect(f"file:{se}?mode=ro", uri=True)
         r["searchBytes"] = os.path.getsize(se)
         r["searchFormat"] = int(db.execute("SELECT v FROM meta WHERE k = 'format'").fetchone()[0])

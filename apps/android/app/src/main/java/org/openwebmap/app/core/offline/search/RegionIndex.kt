@@ -36,7 +36,7 @@ val SEARCH_INDEX_FORMATS = setOf(1, SEARCH_INDEX_FORMAT)
 class UnsupportedIndexException(val format: Int) : Exception("search index format $format, this app reads $SEARCH_INDEX_FORMATS")
 
 /** The file says something its format doesn't allow: damaged (or written by a broken build). */
-class DamagedIndexException(message: String) : Exception(message)
+class DamagedIndexException(message: String, cause: Throwable? = null) : Exception(message, cause)
 
 /** The kinds of documents (store.rs KINDS). */
 val KINDS = arrayOf("house", "street", "locality", "district", "city", "county", "state", "country", "other")
@@ -122,6 +122,8 @@ internal fun inflate(z: ByteArray): ByteArray {
             if (n == 0 && (inf.needsInput() || inf.needsDictionary())) break
             out.write(buf, 0, n)
         }
+        // cut off: the stream (and its checksum) never ended
+        if (!inf.finished()) throw java.util.zip.DataFormatException("zlib stream cut off")
         return out.toByteArray()
     } finally {
         inf.end()
@@ -208,25 +210,31 @@ class RegionIndex(private val db: IndexDb) {
         val meta = db.query("SELECT k, v FROM meta", emptyArray()) { it.text(0) to it.text(1) }.toMap()
         format = meta["format"]?.toIntOrNull() ?: 0
         if (format !in SEARCH_INDEX_FORMATS) throw UnsupportedIndexException(format)
-        region = meta["region"].orEmpty()
-        languages = json.decodeFromString<List<String>>(meta["languages"] ?: "[]")
-        countries = json.decodeFromString<Map<String, Map<String, String>>>(meta["countries"] ?: "{}")
-        val kv = json.decodeFromString<List<String>>(meta["kv"] ?: "[]")
-        kvKey = Array(kv.size) { kv[it].substringBefore('=') }
-        kvValue = Array(kv.size) { kv[it].substringAfter('=', "") }
-        docs = meta["docs"]?.toIntOrNull() ?: 0
-        docBlock = meta["doc_block"]?.toIntOrNull() ?: error("search index: no doc_block")
-        wordBlock = meta["word_block"]?.toIntOrNull() ?: error("search index: no word_block")
-        bbox = json.decodeFromString<List<Double>>(meta["bbox"] ?: "[0,0,0,0]").toDoubleArray()
-        // the records of all documents, as the server's docs.bin (16 bytes each)
-        recs = ByteBuffer.allocateDirect(docs * REC_SIZE).order(ByteOrder.LITTLE_ENDIAN)
-        db.query("SELECT z FROM rec ORDER BY i", emptyArray()) { it.blob(0) }.forEach { z ->
-            recs.put(inflate(z))
-        }
-        if (recs.position() != docs * REC_SIZE) error("search index: ${recs.position() / REC_SIZE} records for $docs documents")
-        tiles = IntArray(docs) { id ->
-            val (x, y) = tile(lon(id), lat(id), REV_ZOOM)
-            (x shl 16) or y
+        // (read through SQLite first: its errors are its own, what follows is the file's content)
+        val recBlobs = db.query("SELECT z FROM rec ORDER BY i", emptyArray()) { it.blob(0) }
+        // the values a file of this format must have, as it must have them: else it is damaged
+        fun damaged(e: Exception): Nothing = throw DamagedIndexException("search index: ${e.message}", e)
+        try {
+            region = meta["region"].orEmpty()
+            languages = json.decodeFromString<List<String>>(meta["languages"] ?: "[]")
+            countries = json.decodeFromString<Map<String, Map<String, String>>>(meta["countries"] ?: "{}")
+            val kv = json.decodeFromString<List<String>>(meta["kv"] ?: "[]")
+            kvKey = Array(kv.size) { kv[it].substringBefore('=') }
+            kvValue = Array(kv.size) { kv[it].substringAfter('=', "") }
+            docs = meta["docs"]?.toIntOrNull() ?: 0
+            docBlock = meta["doc_block"]?.toIntOrNull()?.takeIf { it > 0 } ?: error("no doc_block")
+            wordBlock = meta["word_block"]?.toIntOrNull()?.takeIf { it > 0 } ?: error("no word_block")
+            bbox = json.decodeFromString<List<Double>>(meta["bbox"] ?: "[0,0,0,0]").toDoubleArray()
+            // the records of all documents, as the server's docs.bin (16 bytes each)
+            recs = ByteBuffer.allocateDirect(docs * REC_SIZE).order(ByteOrder.LITTLE_ENDIAN)
+            recBlobs.forEach { z -> recs.put(inflate(z)) }
+            if (recs.position() != docs * REC_SIZE) error("${recs.position() / REC_SIZE} records for $docs documents")
+            tiles = IntArray(docs) { id ->
+                val (x, y) = tile(lon(id), lat(id), REV_ZOOM)
+                (x shl 16) or y
+            }
+        } catch (e: Exception) {
+            damaged(e)
         }
     }
 
