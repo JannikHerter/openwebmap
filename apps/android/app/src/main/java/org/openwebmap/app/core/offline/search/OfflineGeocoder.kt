@@ -58,6 +58,13 @@ private class NoAnswer : Exception()
  * the same way, so they mix); a place in two overlapping regions is shown once.
  */
 class OfflineGeocoder(private val regions: SearchEngines) {
+    private companion object {
+        /** The threads that search the second and further regions of a query. */
+        val pool: java.util.concurrent.ExecutorService = java.util.concurrent.Executors.newFixedThreadPool(3) { r ->
+            Thread(r, "offline-search").apply { isDaemon = true }
+        }
+    }
+
     /** Over engines that are never closed (tests, the benchmark). */
     constructor(engines: () -> List<OfflineSearch>) : this(
         object : SearchEngines {
@@ -129,7 +136,18 @@ class OfflineGeocoder(private val regions: SearchEngines) {
             layers = layers(p),
             dedupe = p.get("dedupe") != "false",
         )
-        return collection(merged(candidates(engines, lang) { it.search(sp) }, sp.limit))
+        // every region scored first: the typo retry only if none found a strong match
+        var failed = 0
+        val begun = LinkedHashMap<OfflineSearch, OfflineSearch.Pending>()
+        for ((e, r) in engines.zip(inParallel(engines) { it.begin(sp) })) {
+            r.onSuccess { begun[e] = it }.onFailure { x ->
+                regions.failed(e, x)
+                failed++
+            }
+        }
+        if (failed == engines.size) throw NoAnswer()
+        val typo = begun.values.none { it.strong }
+        return answer(candidates(begun.keys.toList()) { begun.getValue(it).finish(typo) }, sp.limit, lang)
     }
 
     private fun reverse(engines: List<OfflineSearch>, p: Params): String {
@@ -144,27 +162,21 @@ class OfflineGeocoder(private val regions: SearchEngines) {
             layers = layers(p),
         )
         // nearest first: a hit's score is minus its distance
-        return collection(merged(candidates(engines, lang) { it.reverse(rp) }, rp.limit))
+        return answer(candidates(engines) { it.reverse(rp) }, rp.limit, lang)
     }
 
     /** A region's hit, with what the merge and the answer need of it (read in that region's guard). */
-    private class Cand(val hit: Hit, val key: String, val named: Boolean, val feature: JsonObject)
 
     /**
      * The hits of every region, each with its identity and its feature. A region that fails
      * while being read (a damaged file) is left out and reported, the others answer; all of
      * them failing is no answer.
      */
-    private fun candidates(engines: List<OfflineSearch>, lang: String, hits: (OfflineSearch) -> List<Hit>): List<Cand> {
+    private fun candidates(engines: List<OfflineSearch>, hits: (OfflineSearch) -> List<Hit>): List<Cand> {
         var failed = 0
-        val out = engines.flatMap { e ->
-            try {
-                hits(e).mapNotNull { h ->
-                    feature(e, h, lang)?.let { f -> Cand(h, identity(e, h), named(e, h), f) }
-                }
-            } catch (x: BadRequest) {
-                throw x
-            } catch (x: Exception) {
+        val read = inParallel(engines) { e -> hits(e).map { h -> Cand(e, h, identity(e, h), named(e, h)) } }
+        val out = engines.zip(read).flatMap { (e, r) ->
+            r.getOrElse { x ->
                 regions.failed(e, x)
                 failed++
                 emptyList()
@@ -175,20 +187,35 @@ class OfflineGeocoder(private val regions: SearchEngines) {
     }
 
     /**
-     * The best of all regions' hits (a hit's score is higher, or minus its distance), each place
-     * once (by OSM object, else by street and number): on a tie the place itself, not a named
-     * place's number standing for it in a region the place is outside of.
+     * `work` for each region, the regions side by side (a keystroke waits for the slowest
+     * region, not for all of them one after another); a region's exception is its result, a
+     * refused request is everyone's.
      */
-    private fun merged(found: List<Cand>, limit: Int): List<Cand> {
-        val seen = HashSet<String>()
-        val out = ArrayList<Cand>()
-        for (c in found.sortedWith(compareBy<Cand>({ -it.hit.score }, { it.named }))) {
-            if (!seen.add(c.key)) continue
-            out += c
-            if (out.size >= limit) break
+    private fun <T> inParallel(engines: List<OfflineSearch>, work: (OfflineSearch) -> T): List<Result<T>> {
+        fun one(e: OfflineSearch): Result<T> = try {
+            Result.success(work(e))
+        } catch (x: Exception) {
+            Result.failure(x)
         }
-        return out
+        val results = if (engines.size <= 1) {
+            engines.map(::one)
+        } else {
+            val others = engines.drop(1).map { e -> pool.submit(java.util.concurrent.Callable { one(e) }) }
+            val first = one(engines[0])
+            listOf(first) + others.map { f ->
+                try {
+                    f.get()
+                } catch (x: java.util.concurrent.ExecutionException) {
+                    // an Error (no memory): as if it happened here
+                    throw x.cause ?: x
+                }
+            }
+        }
+        results.firstNotNullOfOrNull { it.exceptionOrNull() as? BadRequest }?.let { throw it }
+        return results
     }
+
+    private fun merged(found: List<Cand>, limit: Int): List<Cand> = mergeRegions(found, limit)
 
     private fun named(e: OfflineSearch, h: Hit): Boolean =
         h.target.isHn && e.index.housenumbers(h.target.doc).getOrNull(h.target.hn)?.named == true
@@ -206,10 +233,30 @@ class OfflineGeocoder(private val regions: SearchEngines) {
         return "$street#${hn.text}"
     }
 
-    private fun collection(hits: List<Cand>): String = buildJsonObject {
-        put("type", "FeatureCollection")
-        put("features", JsonArray(hits.map { it.feature }))
-    }.toString()
+    /**
+     * The merged best hits as the answer: features written only for them, each region's in
+     * its guard. A region that fails there is left out and the merge done again without it.
+     */
+    private fun answer(found: List<Cand>, limit: Int, lang: String): String {
+        var left = found
+        while (true) {
+            val best = merged(left, limit)
+            val engines = best.map { it.engine }.distinct()
+            val written = engines.zip(inParallel(engines) { e -> best.filter { it.engine === e }.associateWith { feature(e, it.hit, lang) } })
+            val gone = written.filter { it.second.isFailure }
+            if (gone.isEmpty()) {
+                val features = written.flatMap { it.second.getOrThrow().entries }.associate { it.key to it.value }
+                return buildJsonObject {
+                    put("type", "FeatureCollection")
+                    put("features", JsonArray(best.mapNotNull { features[it] }))
+                }.toString()
+            }
+            for ((e, r) in gone) regions.failed(e, r.exceptionOrNull()!!)
+            val dropped = gone.map { it.first }.toSet()
+            // (the others' hits, healthy regions without any included: an answer, maybe empty)
+            left = left.filter { it.engine !in dropped }
+        }
+    }
 }
 
 /** A feature as the server's format.rs writes it. */
@@ -280,4 +327,23 @@ private fun osm(m: MutableMap<String, JsonElement>, o: String) {
     if (o.isEmpty()) return
     m["osm_type"] = JsonPrimitive(o.substring(0, 1))
     m["osm_id"] = JsonPrimitive(id)
+}
+
+/** A region's hit, with what the merge needs of it (read in that region's guard). */
+internal class Cand(val engine: OfflineSearch, val hit: Hit, val key: String, val named: Boolean)
+
+/**
+ * The best of all regions' hits (a hit's score is higher, or minus its distance), each place
+ * once (by OSM object, else by street and number), ranked by its best score in any region (each
+ * region scores with its own word counts). Shown as the place itself where a region has it, not
+ * as a named place's number standing for it in a region the place is outside of.
+ */
+internal fun mergeRegions(found: List<Cand>, limit: Int): List<Cand> {
+    val groups = LinkedHashMap<String, MutableList<Cand>>()
+    for (c in found) groups.getOrPut(c.key) { ArrayList() } += c
+    return groups.values
+        .map { group -> group.maxOf { it.hit.score } to (group.filter { !it.named }.maxByOrNull { it.hit.score } ?: group.maxBy { it.hit.score }) }
+        .sortedByDescending { it.first }
+        .take(limit)
+        .map { it.second }
 }

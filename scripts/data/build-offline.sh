@@ -26,7 +26,9 @@
 #                                              # its map and routes stay; phones that have the
 #                                              # region download only the index ("Update").
 #                                              # Cut from today's search index: it can know
-#                                              # places the build's older map doesn't show
+#                                              # places the build's older map doesn't show.
+#                                              # A listed index is never cut again (its name
+#                                              # is the build's): a new build replaces it
 #
 # Run it after the map and the routing graph were (re)built: routing tiles belong to one
 # build of the graph, and the app replaces a region whose build changed. The gateway
@@ -120,6 +122,11 @@ for r in listed:
         continue
     if os.path.isfile(f"{out}/{r['id']}.{r['built']}.search.sqlite"):
         continue
+    # one the list advertised once is never cut again under its name: a phone resumes a cut-off
+    # download with the rest of the same file, and one that has it would never get the new one
+    if "searchBytes" in r:
+        print(f"{r['id']}: its listed search index of build {r['built']} is gone; build the region anew", file=sys.stderr)
+        continue
     try:
         bbox = json.load(open(f"{out}/{r['id']}.{r['built']}.json", encoding="utf-8"))["bbox"]
     except (OSError, ValueError, KeyError):
@@ -142,8 +149,7 @@ listed = json.load(open(f"{out}/regions.json", encoding="utf-8"))
 added = 0
 for r in listed["regions"]:
     se = f"{out}/{r['id']}.{r['built']}.search.sqlite"
-    # (also one listed with another size: the file of a run cut short, cut again)
-    if os.path.isfile(se) and r.get("searchBytes") != os.path.getsize(se):
+    if os.path.isfile(se) and "searchBytes" not in r:
         db = sqlite3.connect(f"file:{se}?mode=ro", uri=True)
         r["searchBytes"] = os.path.getsize(se)
         r["searchFormat"] = int(db.execute("SELECT v FROM meta WHERE k = 'format'").fetchone()[0])

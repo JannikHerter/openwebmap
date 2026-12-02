@@ -396,11 +396,26 @@ class OfflineSearch(val index: RegionIndex) {
 
     // ---- search --------------------------------------------------------------------------------
 
-    fun search(p: SearchParams): List<Hit> {
+    /** One region's search, the server's `search` as it is. */
+    fun search(p: SearchParams): List<Hit> = begin(p).let { it.finish(typo = !it.strong) }
+
+    /**
+     * A search scored without the typo retry. With several regions the retry runs only when no
+     * region found a strong match (`strong`), as the server decides it over all its data: one
+     * region's places found are no reason for typos in another's.
+     */
+    inner class Pending internal constructor(
+        val strong: Boolean,
+        private val run: (typo: Boolean) -> List<Hit>,
+    ) {
+        fun finish(typo: Boolean): List<Hit> = run(typo)
+    }
+
+    fun begin(p: SearchParams): Pending {
         val t0 = System.nanoTime()
         val raw = p.q.trim().let { if (it.codePointCount(0, it.length) > MAX_QUERY_CHARS) it.substring(0, it.offsetByCodePoints(0, MAX_QUERY_CHARS)) else it }
         val words = wordsFolded(fold(raw), false).take(MAX_QUERY_WORDS)
-        if (words.isEmpty()) return emptyList()
+        if (words.isEmpty()) return Pending(strong = true) { emptyList() }
         val includes = p.tags.filter { it.kind != TagKind.EXCLUDE }
         val hasBias = p.bias != null && p.zoom > 4
         val levels = if (hasBias) localLevels(p.bias!!.second, p.zoom) else emptyList()
@@ -471,12 +486,32 @@ class OfflineSearch(val index: RegionIndex) {
         val tPools = System.nanoTime()
         val (hits0, strong) = score(p, ctx, q, found, readings, bias, short, false)
         val tScore = System.nanoTime()
+        return Pending(strong) { typo -> typoAndFinish(p, typo, words, ctx, q, found, bias, short, includes, cells, levels, hits0, t0, tPools, tScore) }
+    }
+
+    private fun typoAndFinish(
+        p: SearchParams,
+        typo: Boolean,
+        words: List<String>,
+        ctx: Ctx,
+        q: RerankQuery,
+        found: HashMap<Int, Found>,
+        bias: Bias?,
+        short: Boolean,
+        includes: List<TagFilter>,
+        cells: List<Block>,
+        levels: List<Int>,
+        hits0: List<Hit>,
+        t0: Long,
+        tPools: Long,
+        tScore: Long,
+    ): List<Hit> {
         var tTypo = tScore
         var typoTried = false
         var hits = hits0
         // Photon's lenient retry (typos); not for tag-filtered queries
         val tagFiltered = p.tags.any { it.kind != TagKind.EXCLUDE }
-        if (!strong && !tagFiltered && words.any { autoDistance(it) > 0 }) {
+        if (typo && !tagFiltered && words.any { autoDistance(it) > 0 }) {
             // the bias cells and the finest level around the point
             val typoCells = ArrayList<Block>()
             if (cells.isNotEmpty()) typoCells += cells[0]

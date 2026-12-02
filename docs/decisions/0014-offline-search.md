@@ -49,9 +49,14 @@ Every **offline region** gets a third file, its **region search index**
    (no connection, nothing within 5 s, 5xx, something that is no FeatureCollection or no 400
    with a message). After that the phone answers first for 60 s. Results from the phone say so
    ("Offline: results from downloaded regions"). With no region downloaded, offline search
-   shows the old error message with a link to Offline maps.
-5. **All regions at once.** A query searches every downloaded region and merges the results,
-   each OSM object once (overlapping regions hold the same places).
+   shows the old error message with a link to Offline maps; with regions but none with a
+   search index, offline mode still asks the server, as routing does for trips outside its
+   regions (offline mode keeps downloads of tiles off, not every request).
+5. **All regions at once.** A query searches every downloaded region (in parallel, up to three
+   at a time) and merges the results, each OSM object once (overlapping regions hold the same
+   places; a house number standing for a place outside one region is shown as that place where
+   another region has it). The typo retry runs only when no region found the words as typed,
+   as it would in one index of all of them. Reverse lookups merge the same way.
 6. **Wikipedia texts at build time.** `scripts/data/offline-wiki-texts.py` adds the first two
    sentences of a place's article in the country's language and English (through the
    Wikidata and Wikipedia APIs, one request at a time, cached for 90 days in
@@ -80,7 +85,11 @@ Every **offline region** gets a third file, its **region search index**
 - **Speed** on a mid-range phone (Samsung Galaxy A52s, a non-debuggable build: a debuggable
   one is 2–3× slower), the eval queries typed letter by letter
   (`androidTest/OfflineSearchBenchmark`): p95 40 ms per keystroke without the typo retry,
-  51 ms with it; reverse p95 16 ms; opening the index 0.3 s.
+  51 ms with it; reverse p95 16 ms; opening the index 0.3 s. With Bayern too (192 MB,
+  overlapping at the border), each query searched in both: p95 59 ms without the typo retry,
+  75 ms with it (Bayern alone: 41 ms). Above the 50 ms aimed at for one region, because the
+  two searches share the phone's two fast cores; the search box waits 250 ms after the last
+  key before it asks, so typing doesn't lag.
 
 ## Consequences
 - The search ranking lives twice (Rust and Kotlin). A ranking change in `search.rs` has to be

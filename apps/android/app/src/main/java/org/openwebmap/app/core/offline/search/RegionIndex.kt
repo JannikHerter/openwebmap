@@ -151,8 +151,25 @@ internal class Varints(val b: ByteArray, var at: Int = 0) {
     fun bytes(n: Int): ByteArray = b.copyOfRange(at, at + n).also { at += n }
 }
 
+/**
+ * Reads what a block of the file holds as its format lays it out: a block that doesn't (a varint
+ * running past its end, a JSON line that isn't one) is a damaged file, not a bug of the reader.
+ */
+internal inline fun <T> structure(what: String, read: () -> T): T = try {
+    read()
+} catch (e: IndexOutOfBoundsException) {
+    throw DamagedIndexException("search index: $what", e)
+} catch (e: IllegalArgumentException) {
+    // (kotlinx.serialization's errors are IllegalArgumentExceptions)
+    throw DamagedIndexException("search index: $what", e)
+} catch (e: NegativeArraySizeException) {
+    throw DamagedIndexException("search index: $what", e)
+}
+
 /** Ascending ids of delta-encoded postings, appended to `out`. */
-internal fun decodePostings(p: ByteArray, out: IntList) {
+internal fun decodePostings(p: ByteArray, out: IntList) = structure("postings") { decodePostingsOf(p, out) }
+
+private fun decodePostingsOf(p: ByteArray, out: IntList) {
     if (p.isEmpty()) return
     val body = p.copyOfRange(1, p.size)
     val r = Varints(if (p[0].toInt() == 1) inflate(body) else body)
@@ -208,7 +225,8 @@ class RegionIndex(private val db: IndexDb) {
 
     init {
         val meta = db.query("SELECT k, v FROM meta", emptyArray()) { it.text(0) to it.text(1) }.toMap()
-        format = meta["format"]?.toIntOrNull() ?: 0
+        // (no format, or none that is a number: not a file of some other format, a damaged one)
+        format = meta["format"]?.toIntOrNull() ?: throw DamagedIndexException("search index: no format")
         if (format !in SEARCH_INDEX_FORMATS) throw UnsupportedIndexException(format)
         // (read through SQLite first: its errors are its own, what follows is the file's content)
         val recBlobs = db.query("SELECT z FROM rec ORDER BY i", emptyArray()) { it.blob(0) }
@@ -278,7 +296,7 @@ class RegionIndex(private val db: IndexDb) {
         val i = id % docBlock
         if (i + 1 >= block.starts.size) return null
         val line = String(block.bytes, block.starts[i], block.starts[i + 1] - block.starts[i] - 1, Charsets.UTF_8)
-        return toInfo(json.decodeFromString<DocJson>(line)).also { docCache[id] = it }
+        return structure("document $id") { toInfo(json.decodeFromString<DocJson>(line)) }.also { docCache[id] = it }
     }
 
     private fun toInfo(d: DocJson) = DocInfo(
@@ -302,10 +320,10 @@ class RegionIndex(private val db: IndexDb) {
         val b = street / docBlock
         val block = hnBlocks[b] ?: run {
             val z = db.query("SELECT z FROM hn WHERE b = ?", arrayOf(b.toString())) { it.blob(0) }.firstOrNull()
-            (if (z == null) HnBlock(ByteArray(0), IntArray(0)) else indexHnBlock(inflate(z))).also { hnBlocks[b] = it }
+            (if (z == null) HnBlock(ByteArray(0), IntArray(0)) else structure("house numbers") { indexHnBlock(inflate(z)) }).also { hnBlocks[b] = it }
         }
         val at = block.starts.getOrNull(street % docBlock) ?: -1
-        val out = if (at < 0) emptyArray() else decodeStreet(street, Varints(block.bytes, at))
+        val out = if (at < 0) emptyArray() else structure("house numbers") { decodeStreet(street, Varints(block.bytes, at)) }
         hnCache[street] = out
         return out
     }

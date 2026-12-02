@@ -354,6 +354,12 @@ class GeocoderTest {
         assertNull(placeFromPhoton(PhotonFeature(PhotonGeometry(listOf(6.95)), PhotonProperties(name = "X")), "en"))
     }
 
+    @Test
+    fun `a country code that is none takes the answer's own country name`() {
+        val address = formatAddress(PhotonProperties(city = "Köln", country = "Deutschland", countrycode = "Germany"), "en")
+        assertEquals("Köln, Deutschland", address)
+    }
+
     // ---- the client ----
 
     private val http = FakeHttp()

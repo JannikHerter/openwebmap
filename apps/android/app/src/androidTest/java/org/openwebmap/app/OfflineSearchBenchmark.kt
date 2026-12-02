@@ -19,10 +19,12 @@ import java.io.File
 /**
  * How fast the phone searches a real region (ADR 0014): replays queries letter by letter, as
  * typed, through the phone's geocoder, and writes the times per keystroke (with and without the
- * typo try) and per reverse lookup. Not a test; runs only when asked for, on a region file and
- * queries pushed to the app's folder:
+ * typo try) and per reverse lookup. Not a test; runs only when asked for, on region files and
+ * queries pushed to the app's folder (every `region*.sqlite` there, searched together as with
+ * that many regions downloaded):
  *
  *     adb push data/offline-search/bw.sqlite /sdcard/Android/data/org.openwebmap.app.debug/files/bench/region.sqlite
+ *     (adb push data/offline-search/bayern.sqlite …/bench/region2.sqlite: two regions)
  *     adb push data/offline-search/bw-queries.jsonl /sdcard/Android/data/org.openwebmap.app.debug/files/bench/queries.jsonl
  *     adb shell am instrument -w -e class org.openwebmap.app.OfflineSearchBenchmark -e owmSearchBench true \
  *       org.openwebmap.app.debug.test/androidx.test.runner.AndroidJUnitRunner
@@ -45,13 +47,17 @@ class OfflineSearchBenchmark {
             Log.i("OwmSearchBench", line)
             out.appendLine(line)
         }
-        val t0 = System.nanoTime()
-        val db = OfflineSearchDb(File(dir, "region.sqlite"))
-        val engine = OfflineSearch(RegionIndex(db))
-        say("open: %.0f ms".format((System.nanoTime() - t0) / 1e6))
-        var typo = false
-        engine.trace = { typo = !it.contains("typo none") }
-        val geocoder = OfflineGeocoder { listOf(engine) }
+        val files = dir.listFiles { f -> f.name.startsWith("region") && f.name.endsWith(".sqlite") }!!.sortedBy { it.name }
+        val dbs = files.map { OfflineSearchDb(it) }
+        val engines = dbs.map { db ->
+            val t0 = System.nanoTime()
+            OfflineSearch(RegionIndex(db)).also { say("open: %.0f ms".format((System.nanoTime() - t0) / 1e6)) }
+        }
+        say("regions: " + files.joinToString { it.name })
+        // (set on the threads that search the other regions)
+        val typoFlag = java.util.concurrent.atomic.AtomicBoolean()
+        engines.forEach { e -> e.trace = { if (!it.contains("typo none")) typoFlag.set(true) } }
+        val geocoder = OfflineGeocoder { engines }
 
         val withoutTypo = ArrayList<Double>()
         val withTypo = ArrayList<Double>()
@@ -77,16 +83,16 @@ class OfflineSearchBenchmark {
                 end += Character.charCount(q.codePointAt(end))
                 val typed = q.substring(0, end)
                 if (typed.isBlank() || typed.endsWith(' ')) continue
-                typo = false
+                typoFlag.set(false)
                 val t = System.nanoTime()
                 val answer = geocoder.answer(path, params.map { if (it.first == "q") "q" to typed else it })
                 val ms = (System.nanoTime() - t) / 1e6
                 check(answer.status == 200) { "$typed: ${answer.body}" }
-                (if (typo) withTypo else withoutTypo) += ms
+                (if (typoFlag.get()) withTypo else withoutTypo) += ms
                 slow += ms to typed
             }
         }
-        db.close()
+        dbs.forEach { it.close() }
 
         fun stats(name: String, v: List<Double>) {
             if (v.isEmpty()) return say("$name: none")

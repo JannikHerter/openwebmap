@@ -201,6 +201,37 @@ class OfflineSearchTest {
     }
 
     @Test
+    fun `regions' hits merge by their best score, shown as the place itself where a region has it`() {
+        fun c(doc: Int, score: Double, key: String, named: Boolean = false) = Cand(region, Hit(Target(doc, if (named) 0 else -1), score, 9.0, 48.0), key, named)
+        // the shop: a number standing for it scores 5 in one region, the shop itself 3 in another
+        val merged = mergeRegions(listOf(c(1, 5.0, "N7", named = true), c(2, 3.0, "N7"), c(3, 4.0, "W9"), c(4, 1.0, "N8")), 2)
+        assertEquals(listOf(2, 3), merged.map { it.hit.target.doc })
+        // only numbers standing for it: the best of them
+        assertEquals(listOf(5), mergeRegions(listOf(c(5, 2.0, "N7", named = true), c(6, 1.0, "N7", named = true)), 5).map { it.hit.target.doc })
+    }
+
+    @Test
+    fun `no format and a broken posting list are damage`() {
+        fun damagedBy(sql: String): File = File.createTempFile("broken", ".search.sqlite").apply {
+            deleteOnExit()
+            fixture.copyTo(this, overwrite = true)
+            android.database.sqlite.SQLiteDatabase.openDatabase(path, null, android.database.sqlite.SQLiteDatabase.OPEN_READWRITE).use { it.execSQL(sql) }
+        }
+        try {
+            open(damagedBy("DELETE FROM meta WHERE k = 'format'"))
+            fail("opened a file without a format")
+        } catch (_: DamagedIndexException) {
+        }
+        // a raw posting list whose varint runs past its end
+        val broken = open(damagedBy("UPDATE nw SET p = x'0080'"))
+        try {
+            broken.search(SearchParams(q = "Stiftskirche"))
+            fail("searched a broken posting list")
+        } catch (_: DamagedIndexException) {
+        }
+    }
+
+    @Test
     fun `a cut-off block and a bad required value are damage`() {
         val whole = java.io.ByteArrayOutputStream().also { out ->
             java.util.zip.DeflaterOutputStream(out).use { it.write(ByteArray(10_000) { (it % 7).toByte() }) }
