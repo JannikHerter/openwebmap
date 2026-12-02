@@ -189,6 +189,14 @@ class OfflineSearchTest {
     }
 
     @Test
+    fun `the point of a street whose own is outside the region is no reverse answer, its numbers are`() {
+        // Bismarckstraße: its own point east of the region, its numbers 10… inside; by number 10
+        val here = ask("/reverse", "lon" to "9.062461", "lat" to "48.517328", "limit" to "1").single()
+        assertEquals("Bismarckstraße", here.s("street"))
+        assertTrue(here.toString(), here.s("housenumber") != null)
+    }
+
+    @Test
     fun `a street crossing the region's edge has only its numbers inside`() {
         val (w, s, e, n) = listOf(9.045, 48.515, 9.065, 48.525)
         var numbers = 0
@@ -203,7 +211,7 @@ class OfflineSearchTest {
 
     @Test
     fun `a table missing is damage, though SQLite finds nothing wrong`() {
-        for (sql in listOf("DROP TABLE nw", "ALTER TABLE rev DROP COLUMN s")) {
+        for (sql in listOf("DROP TABLE nw", "ALTER TABLE rev DROP COLUMN s", "DROP TABLE meta", "ALTER TABLE nw DROP COLUMN n")) {
             val copy = File.createTempFile("damaged", ".search.sqlite").apply { deleteOnExit() }
             fixture.copyTo(copy, overwrite = true)
             android.database.sqlite.SQLiteDatabase.openDatabase(copy.path, null, android.database.sqlite.SQLiteDatabase.OPEN_READWRITE).use { it.execSQL(sql) }
@@ -217,8 +225,8 @@ class OfflineSearchTest {
 
     @Test
     fun `a posting list of another kind, or with an id beyond the documents, is damage`() {
-        // (the last: 2^32, which an int cut would read as 0)
-        for (p in listOf("x'02'", "x'00ffffff7f'", "x'008080808010'")) {
+        // (the last two: 2^32, which an int cut would read as 0, and 2^64, which 64 bits would)
+        for (p in listOf("x'02'", "x'00ffffff7f'", "x'008080808010'", "x'0080808080808080808002'")) {
             val copy = File.createTempFile("damaged", ".search.sqlite").apply { deleteOnExit() }
             fixture.copyTo(copy, overwrite = true)
             android.database.sqlite.SQLiteDatabase.openDatabase(copy.path, null, android.database.sqlite.SQLiteDatabase.OPEN_READWRITE).use {

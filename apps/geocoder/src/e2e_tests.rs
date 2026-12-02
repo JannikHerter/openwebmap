@@ -215,6 +215,23 @@ fn cuts_an_offline_region() {
     let flagged = recs.chunks(crate::offline::REC_SIZE).filter(|r| r[15] & crate::store::F_HAS_HN != 0).count();
     let hn_streets: i64 = db.query_row("SELECT count(*) FROM hn", [], |r| r.get(0)).unwrap();
     assert!(flagged >= 1 && hn_streets >= 1, "{flagged} flagged, {hn_streets} hn blocks");
+    // extents cut to the box ([minLon, maxLat, maxLon, minLat], micro-degrees)
+    let mut st = db.prepare("SELECT z FROM doc ORDER BY b").unwrap();
+    let blocks: Vec<Vec<u8>> = st.query_map([], |r| r.get(0)).unwrap().map(|r| r.unwrap()).collect();
+    let mut extents = 0;
+    for z in blocks {
+        let mut text = String::new();
+        flate2::read::ZlibDecoder::new(&z[..]).read_to_string(&mut text).unwrap();
+        for line in text.lines() {
+            let doc: Value = serde_json::from_str(line).unwrap();
+            if let Some(ext) = doc["e"].as_array() {
+                let v: Vec<f64> = ext.iter().map(|x| x.as_f64().unwrap() / 1e6).collect();
+                assert!(v[0] >= w - 1e-6 && v[1] <= n + 1e-6 && v[2] <= east + 1e-6 && v[3] >= s - 1e-6, "extent {v:?}");
+                extents += 1;
+            }
+        }
+    }
+    let _ = extents;
     let db = rusqlite::Connection::open(&edge).unwrap();
     let z: Vec<u8> = db.query_row("SELECT z FROM doc ORDER BY b LIMIT 1", [], |r| r.get(0)).unwrap();
     let mut text = String::new();

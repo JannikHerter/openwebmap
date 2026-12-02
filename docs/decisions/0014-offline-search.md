@@ -20,8 +20,9 @@ Every **offline region** gets a third file, its **region search index**
 1. **Cut from the server's index, by the geocoder itself.** `geocoder offline --index DIR --bbox
    W,S,E,N --region ID --out FILE` (`apps/geocoder/src/offline.rs`) writes every document whose
    point lies in the box (and each street with a house number in it; of a street only its
-   numbers and points in the box, one of those numbers its point if its own is outside, as the
-   map and the routes end there), with what the search
+   numbers, points and extent in the box, as the map and the routes end there: its own point
+   outside, the first of its points in the box, else one of its numbers there, which then is
+   no reverse answer of the street, its numbers are), with what the search
    reads: records (position, importance, tag,
    kind, flags), documents (names, address, extra tags) as zlib JSON lines in blocks of 64,
    the house numbers of streets in blocks (with their own OSM object, so a house number is
@@ -104,4 +105,8 @@ Every **offline region** gets a third file, its **region search index**
 - Opening a region's index reads its records into memory (BW: ~21 MB, 0.3 s on the phone
   above); the app does it when it goes offline, not on the first keystroke.
 - A query can still be answered differently online and offline when the server has places
-  outside the downloaded regions; offline only what is in a region can be found.
+  outside the downloaded regions; offline only what is in a region can be found. A street
+  without house numbers whose (merged) point lies just outside a region's box is not in it,
+  though part of it is.
+- Android Auto searches through the same fallback, but its screens don't yet say that the
+  results come from the downloaded regions.

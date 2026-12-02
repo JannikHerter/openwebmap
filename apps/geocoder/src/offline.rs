@@ -346,8 +346,10 @@ pub fn write(e: &Engine, out: &Path, opts: &Options) -> io::Result<Stats> {
     // a street whose point is outside the box but some of its house numbers inside is in the
     // region too: an address in the box is found in it (wherever the street's point is: a long
     // road's can be tens of kilometres away). Of a street only what is in the box is in the
-    // region, as the map and the routes end there: its numbers there, its points there (one of
-    // its numbers for its point if its own is outside)
+    // region, as the map and the routes end there: its numbers there, its points there, its
+    // extent cut to the box. Its own point outside: the first of its points in the box, else
+    // one of its numbers there (then no point of the street for reverse lookups, which find
+    // its numbers instead: the number, not the bare street, is the address there)
     let number_inside = |h: &store::Hn| {
         let (lon, lat) = (store::dec_coord(h.lon), store::dec_coord(h.lat));
         lon >= west && lon <= east && lat >= south && lat <= north
@@ -438,6 +440,18 @@ pub fn write(e: &Engine, out: &Path, opts: &Options) -> io::Result<Stats> {
             let (plon, plat) = if inside(&d) { (d.lon, d.lat) } else { first_inside.map_or((d.lon, d.lat), |h| (h.lon, h.lat)) };
             let flags = if first_inside.is_none() { d.flags & !store::F_HAS_HN } else { d.flags };
             let pts: Vec<[f32; 2]> = info.pts.iter().copied().filter(|p| in_box(p[0] as f64, p[1] as f64)).collect();
+            let (plon, plat, anchored) = if inside(&d) {
+                (plon, plat, false)
+            } else if let Some(p) = pts.first() {
+                (store::enc_coord(p[0] as f64), store::enc_coord(p[1] as f64), false)
+            } else {
+                (plon, plat, true)
+            };
+            // Photon's extent [minLon, maxLat, maxLon, minLat], cut to the box
+            let extent = info.e.and_then(|[w, n, e, s]| {
+                let cut = [w.max(west), n.min(north), e.min(east), s.max(south)];
+                (cut[0] <= cut[2] && cut[3] <= cut[1]).then_some(cut)
+            });
             let (k, v) = e.kv(&d);
             let kv_id = kv.id(format!("{k}={v}")) - 1;
             if kv_id > u16::MAX as u32 {
@@ -509,7 +523,7 @@ pub fn write(e: &Engine, out: &Path, opts: &Options) -> io::Result<Stats> {
             }
             // reverse points (map cells the app computes from the records: their tiles)
             let (lon, lat) = (store::dec_coord(plon), store::dec_coord(plat));
-            if d.flags & store::F_HIDDEN == 0 {
+            if d.flags & store::F_HIDDEN == 0 && !anchored {
                 let pts = pts.iter().map(|p| (p[0] as f64, p[1] as f64));
                 for (plon, plat) in std::iter::once((lon, lat)).chain(pts) {
                     let (x, y) = store::tile(plon, plat, store::REV_ZOOM);
@@ -587,7 +601,7 @@ pub fn write(e: &Engine, out: &Path, opts: &Options) -> io::Result<Stats> {
                 pc: info.pc,
                 cc: info.cc,
                 x: info.x,
-                e: info.e.map(|x| x.map(micro)),
+                e: extent.map(|x| x.map(micro)),
                 h: hn_count,
                 pts: pts.iter().map(|p| [micro(p[0] as f64), micro(p[1] as f64)]).collect(),
             });

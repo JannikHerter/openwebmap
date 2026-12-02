@@ -30,7 +30,7 @@ const val SEARCH_INDEX_FORMAT = 2
 /** The tables of the formats this app reads and the columns it reads of them (offline.rs). */
 private val TABLES = listOf(
     "meta" to "k, v", "rec" to "i, z", "doc" to "b, z", "hn" to "b, z", "part" to "id, j", "pc" to "id, s",
-    "nw" to "w, k, p", "npx" to "w, k, p", "cw" to "w, k, p", "cpx" to "w, k, p", "wl" to "b, z",
+    "nw" to "w, k, n, p", "npx" to "w, k, p", "cw" to "w, k, n, p", "cpx" to "w, k, n, p", "wl" to "b, z",
     "rev" to "c, d, s", "tri" to "t, p", "wiki" to "id, z",
 )
 
@@ -145,6 +145,8 @@ internal class Varints(val b: ByteArray, var at: Int = 0) {
         var shift = 0
         while (true) {
             val x = b[at++].toInt() and 0xFF
+            // (more than 64 bits: damage, not the number its low bits make)
+            if (shift > 63 || (shift == 63 && x > 1)) throw DamagedIndexException("search index: a number of more than 64 bits")
             v = v or ((x and 0x7F).toLong() shl shift)
             if (x < 0x80) return v
             shift += 7
@@ -242,7 +244,12 @@ class RegionIndex(private val db: IndexDb) {
     private val tiles: IntArray
 
     init {
-        val meta = db.query("SELECT k, v FROM meta", emptyArray()) { it.text(0) to it.text(1) }.toMap()
+        // (the one table every format has: without it, damage; the others are its format's)
+        val meta = try {
+            db.query("SELECT k, v FROM meta", emptyArray()) { it.text(0) to it.text(1) }.toMap()
+        } catch (e: Exception) {
+            throw DamagedIndexException("search index: no meta", e)
+        }
         // (no format, or none that is a number: not a file of some other format, a damaged one)
         format = meta["format"]?.toIntOrNull() ?: throw DamagedIndexException("search index: no format")
         if (format !in SEARCH_INDEX_FORMATS) throw UnsupportedIndexException(format)

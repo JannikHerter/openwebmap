@@ -148,11 +148,17 @@ out = sys.argv[1]
 listed = json.load(open(f"{out}/regions.json", encoding="utf-8"))
 added, gone, changed = 0, [], []
 def fmt(se):
-    # (a file that is no index: of no format, so changed)
+    # (a file that is no index: of no format, so changed; an index has the tables the app reads,
+    # as RegionIndex.kt TABLES checks: one that lacks one would be downloaded and refused)
     try:
         db = sqlite3.connect(f"file:{se}?mode=ro", uri=True)
         try:
-            return int(db.execute("SELECT v FROM meta WHERE k = 'format'").fetchone()[0])
+            f = int(db.execute("SELECT v FROM meta WHERE k = 'format'").fetchone()[0])
+            for table, columns in [("rec", "i, z"), ("doc", "b, z"), ("hn", "b, z"), ("part", "id, j"), ("pc", "id, s"),
+                                   ("nw", "w, k, n, p"), ("npx", "w, k, p"), ("cw", "w, k, n, p"), ("cpx", "w, k, n, p"),
+                                   ("wl", "b, z"), ("rev", "c, d, s"), ("tri", "t, p")]:
+                db.execute(f"SELECT {columns} FROM {table} LIMIT 0")
+            return f
         finally:
             db.close()
     except (sqlite3.Error, TypeError, ValueError):
@@ -258,11 +264,17 @@ said = {(r["id"], r["built"]): r for r in before}
 lines += ["\t".join([r["id"], r["name"], ",".join(str(v) for v in r["bbox"])]) for r in before if r["id"] not in named]
 regions, keep, gone = [], {"regions.json"}, []
 def fmt(se):
-    # (a file that is no index: of no format, so changed)
+    # (a file that is no index: of no format, so changed; an index has the tables the app reads,
+    # as RegionIndex.kt TABLES checks: one that lacks one would be downloaded and refused)
     try:
         db = sqlite3.connect(f"file:{se}?mode=ro", uri=True)
         try:
-            return int(db.execute("SELECT v FROM meta WHERE k = 'format'").fetchone()[0])
+            f = int(db.execute("SELECT v FROM meta WHERE k = 'format'").fetchone()[0])
+            for table, columns in [("rec", "i, z"), ("doc", "b, z"), ("hn", "b, z"), ("part", "id, j"), ("pc", "id, s"),
+                                   ("nw", "w, k, n, p"), ("npx", "w, k, p"), ("cw", "w, k, n, p"), ("cpx", "w, k, n, p"),
+                                   ("wl", "b, z"), ("rev", "c, d, s"), ("tri", "t, p")]:
+                db.execute(f"SELECT {columns} FROM {table} LIMIT 0")
+            return f
         finally:
             db.close()
     except (sqlite3.Error, TypeError, ValueError):
