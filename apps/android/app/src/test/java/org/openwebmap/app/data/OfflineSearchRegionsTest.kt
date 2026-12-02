@@ -114,6 +114,18 @@ class OfflineSearchRegionsTest {
         installed = listOf(wikiless, region)
         val next = OfflineSearchRegions({ installed }, { if (it.id == "wikiless") noWiki else fixture })
         assertTrue(next.description(church, "de") != null)
+        // one whose text doesn't inflate: dropped, as other damage, and the next one answers
+        val badText = File.createTempFile("damaged", ".search.sqlite").apply { deleteOnExit() }
+        fixture.copyTo(badText, overwrite = true)
+        android.database.sqlite.SQLiteDatabase.openDatabase(badText.path, null, android.database.sqlite.SQLiteDatabase.OPEN_READWRITE).use {
+            it.execSQL("UPDATE wiki SET z = x'0001020304'")
+        }
+        val texts = region.copy(id = "texts")
+        installed = listOf(texts, region)
+        val dropped = ArrayList<OfflineRegion>()
+        val third = OfflineSearchRegions({ installed }, { if (it.id == "texts") badText else fixture }, onDamaged = { dropped += it })
+        assertTrue(third.description(church, "de") != null)
+        assertEquals(listOf(texts), dropped)
     }
 
     /** A copy of the fixture that opens, but whose documents don't inflate. */

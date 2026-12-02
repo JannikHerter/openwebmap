@@ -197,6 +197,24 @@ fn cuts_an_offline_region() {
     assert_eq!(stats.housenumbers, in_box);
     let all = e.info(&e.doc(street).unwrap()).unwrap().h.unwrap().1 as u64;
     assert!(all > stats.housenumbers, "{all} numbers on the street, {} in the box", stats.housenumbers);
+    // every record's point in the box (the street's own is outside: one of its numbers there),
+    // and the house-number flag only where numbers are
+    let db = rusqlite::Connection::open(&edge).unwrap();
+    let mut st = db.prepare("SELECT z FROM rec ORDER BY i").unwrap();
+    let blobs: Vec<Vec<u8>> = st.query_map([], |r| r.get(0)).unwrap().map(|r| r.unwrap()).collect();
+    let mut recs = Vec::new();
+    for z in blobs {
+        flate2::read::ZlibDecoder::new(&z[..]).read_to_end(&mut recs).unwrap();
+    }
+    assert!(!recs.is_empty());
+    for r in recs.chunks(crate::offline::REC_SIZE) {
+        let lon = crate::store::dec_coord(i32::from_le_bytes(r[0..4].try_into().unwrap()));
+        let lat = crate::store::dec_coord(i32::from_le_bytes(r[4..8].try_into().unwrap()));
+        assert!(lon >= w - 1e-6 && lon <= east + 1e-6 && lat >= s - 1e-6 && lat <= n + 1e-6, "a record at {lon},{lat}");
+    }
+    let flagged = recs.chunks(crate::offline::REC_SIZE).filter(|r| r[15] & crate::store::F_HAS_HN != 0).count();
+    let hn_streets: i64 = db.query_row("SELECT count(*) FROM hn", [], |r| r.get(0)).unwrap();
+    assert!(flagged >= 1 && hn_streets >= 1, "{flagged} flagged, {hn_streets} hn blocks");
     let db = rusqlite::Connection::open(&edge).unwrap();
     let z: Vec<u8> = db.query_row("SELECT z FROM doc ORDER BY b LIMIT 1", [], |r| r.get(0)).unwrap();
     let mut text = String::new();

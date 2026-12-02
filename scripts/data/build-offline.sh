@@ -165,10 +165,12 @@ for r in listed["regions"]:
         # another file under a listed name: a phone resuming its download would join the two
         changed.append(r["id"])
     if os.path.isfile(se) and "searchBytes" not in r:
-        db = sqlite3.connect(f"file:{se}?mode=ro", uri=True)
-        r["searchBytes"] = os.path.getsize(se)
-        r["searchFormat"] = int(db.execute("SELECT v FROM meta WHERE k = 'format'").fetchone()[0])
-        db.close()
+        f = fmt(se)
+        if f is None:
+            # no index: not listed
+            changed.append(r["id"])
+            continue
+        r["searchBytes"], r["searchFormat"] = os.path.getsize(se), f
         added += 1
 tmp = f"{out}/regions.json.part"
 json.dump(listed, open(tmp, "w", encoding="utf-8"), ensure_ascii=False, indent=2)
@@ -304,10 +306,12 @@ for line in lines:
         entry["searchBytes"], entry["searchFormat"] = earlier["searchBytes"], earlier["searchFormat"]
         gone.append(rid)
     elif os.path.isfile(se):
-        db = sqlite3.connect(f"file:{se}?mode=ro", uri=True)
-        entry["searchBytes"] = os.path.getsize(se)
-        entry["searchFormat"] = int(db.execute("SELECT v FROM meta WHERE k = 'format'").fetchone()[0])
-        db.close()
+        f = fmt(se)
+        if f is None:
+            # no index: the build without one, and this run fails
+            gone.append(rid)
+        else:
+            entry["searchBytes"], entry["searchFormat"] = os.path.getsize(se), f
     regions.append(entry)
 tmp = f"{out}/regions.json.part"
 json.dump({"regions": regions}, open(tmp, "w", encoding="utf-8"), ensure_ascii=False, indent=2)

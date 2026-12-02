@@ -37,4 +37,4 @@ marks a walk of a step-free plan that has steps (`apps/transit/src/plan.ts`).
 by `geocoder offline --bbox 9.045,48.515,9.065,48.525 --region tuebingen-mitte` from the search
 index of the Photon dumps of 2026-11-15 (Tübingen's old town, 1,521 places), with Wikipedia's
 texts added by `scripts/data/offline-wiki-texts.py`, then stored with 4 KB pages instead of
-64 KB (`PRAGMA page_size=4096; VACUUM`: 426 KB instead of 1.1 MB; the app reads either).
+64 KB (`PRAGMA page_size=4096; VACUUM`: 430 KB instead of 1.1 MB; the app reads either).

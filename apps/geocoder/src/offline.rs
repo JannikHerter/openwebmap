@@ -344,10 +344,10 @@ pub fn write(e: &Engine, out: &Path, opts: &Options) -> io::Result<Stats> {
     };
     // the server's id → ours (u32::MAX: not in the region)
     // a street whose point is outside the box but some of its house numbers inside is in the
-    // region too, with all its numbers: an address in the box is found in it (wherever the
-    // street's point is: a long road's can be tens of kilometres away)
-    // a house number in the box: only those are in the region (a street crossing its edge
-    // takes its numbers inside, as the map and the routes end there)
+    // region too: an address in the box is found in it (wherever the street's point is: a long
+    // road's can be tens of kilometres away). Of a street only what is in the box is in the
+    // region, as the map and the routes end there: its numbers there, its points there (one of
+    // its numbers for its point if its own is outside)
     let number_inside = |h: &store::Hn| {
         let (lon, lat) = (store::dec_coord(h.lon), store::dec_coord(h.lat));
         lon >= west && lon <= east && lat >= south && lat <= north
@@ -430,17 +430,25 @@ pub fn write(e: &Engine, out: &Path, opts: &Options) -> io::Result<Stats> {
             }
             let d = e.doc(old).ok_or_else(|| io::Error::other("document vanished"))?;
             let info: Info = e.info(&d).ok_or_else(|| io::Error::other(format!("document {old} has no details")))?;
+            // its point and points in the box (see above), and whether it has numbers there
+            let in_box = |lon: f64, lat: f64| lon >= west && lon <= east && lat >= south && lat <= north;
+            let first_inside = info
+                .h
+                .and_then(|(first, count)| (first..first + count as u64).filter_map(|i| e.hn(i)).find(|h| number_inside(h)));
+            let (plon, plat) = if inside(&d) { (d.lon, d.lat) } else { first_inside.map_or((d.lon, d.lat), |h| (h.lon, h.lat)) };
+            let flags = if first_inside.is_none() { d.flags & !store::F_HAS_HN } else { d.flags };
+            let pts: Vec<[f32; 2]> = info.pts.iter().copied().filter(|p| in_box(p[0] as f64, p[1] as f64)).collect();
             let (k, v) = e.kv(&d);
             let kv_id = kv.id(format!("{k}={v}")) - 1;
             if kv_id > u16::MAX as u32 {
                 return Err(io::Error::other("more than 65536 key=value pairs in the region"));
             }
-            rec_buf.extend_from_slice(&d.lon.to_le_bytes());
-            rec_buf.extend_from_slice(&d.lat.to_le_bytes());
+            rec_buf.extend_from_slice(&plon.to_le_bytes());
+            rec_buf.extend_from_slice(&plat.to_le_bytes());
             rec_buf.extend_from_slice(&d.importance.to_le_bytes());
             rec_buf.extend_from_slice(&(kv_id as u16).to_le_bytes());
             rec_buf.push(d.kind);
-            rec_buf.push(d.flags);
+            rec_buf.push(flags);
             if rec_buf.len() == REC_CHUNK * REC_SIZE {
                 rec_stmt.execute(params![(id as usize / REC_CHUNK) as i64, zlib(&rec_buf)?]).map_err(sql)?;
                 rec_buf.clear();
@@ -500,9 +508,9 @@ pub fn write(e: &Engine, out: &Path, opts: &Options) -> io::Result<Stats> {
                 ctx_prefixes.add(p, id);
             }
             // reverse points (map cells the app computes from the records: their tiles)
-            let (lon, lat) = (store::dec_coord(d.lon), store::dec_coord(d.lat));
+            let (lon, lat) = (store::dec_coord(plon), store::dec_coord(plat));
             if d.flags & store::F_HIDDEN == 0 {
-                let pts = info.pts.iter().map(|p| (p[0] as f64, p[1] as f64));
+                let pts = pts.iter().map(|p| (p[0] as f64, p[1] as f64));
                 for (plon, plat) in std::iter::once((lon, lat)).chain(pts) {
                     let (x, y) = store::tile(plon, plat, store::REV_ZOOM);
                     let v = rev_docs.entry(store::rev_cell(x, y)).or_default();
@@ -562,7 +570,7 @@ pub fn write(e: &Engine, out: &Path, opts: &Options) -> io::Result<Stats> {
                 stats.housenumbers += rows.len() as u64;
                 if !rows.is_empty() {
                     put_varint(&mut hn_block, (id as usize % DOC_BLOCK) as u64);
-                    encode_hns(&mut hn_block, d.lon, d.lat, &rows);
+                    encode_hns(&mut hn_block, plon, plat, &rows);
                     hn_streets += 1;
                 }
             }
@@ -581,7 +589,7 @@ pub fn write(e: &Engine, out: &Path, opts: &Options) -> io::Result<Stats> {
                 x: info.x,
                 e: info.e.map(|x| x.map(micro)),
                 h: hn_count,
-                pts: info.pts.iter().map(|p| [micro(p[0] as f64), micro(p[1] as f64)]).collect(),
+                pts: pts.iter().map(|p| [micro(p[0] as f64), micro(p[1] as f64)]).collect(),
             });
             if block.len() == DOC_BLOCK {
                 flush(&mut block, &mut hn_block, &mut hn_streets, id / DOC_BLOCK as u32, &mut stats)?;

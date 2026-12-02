@@ -202,8 +202,23 @@ class OfflineSearchTest {
     }
 
     @Test
+    fun `a table missing is damage, though SQLite finds nothing wrong`() {
+        for (sql in listOf("DROP TABLE nw", "ALTER TABLE rev DROP COLUMN s")) {
+            val copy = File.createTempFile("damaged", ".search.sqlite").apply { deleteOnExit() }
+            fixture.copyTo(copy, overwrite = true)
+            android.database.sqlite.SQLiteDatabase.openDatabase(copy.path, null, android.database.sqlite.SQLiteDatabase.OPEN_READWRITE).use { it.execSQL(sql) }
+            try {
+                open(copy)
+                fail("opened after $sql")
+            } catch (_: DamagedIndexException) {
+            }
+        }
+    }
+
+    @Test
     fun `a posting list of another kind, or with an id beyond the documents, is damage`() {
-        for (p in listOf("x'02'", "x'00ffffff7f'")) {
+        // (the last: 2^32, which an int cut would read as 0)
+        for (p in listOf("x'02'", "x'00ffffff7f'", "x'008080808010'")) {
             val copy = File.createTempFile("damaged", ".search.sqlite").apply { deleteOnExit() }
             fixture.copyTo(copy, overwrite = true)
             android.database.sqlite.SQLiteDatabase.openDatabase(copy.path, null, android.database.sqlite.SQLiteDatabase.OPEN_READWRITE).use {

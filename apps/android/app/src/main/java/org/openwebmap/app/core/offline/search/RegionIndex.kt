@@ -27,6 +27,13 @@ interface IndexRow {
 /** The newest layout of the file this app reads (apps/geocoder/src/offline.rs FORMAT). */
 const val SEARCH_INDEX_FORMAT = 2
 
+/** The tables of the formats this app reads and the columns it reads of them (offline.rs). */
+private val TABLES = listOf(
+    "meta" to "k, v", "rec" to "i, z", "doc" to "b, z", "hn" to "b, z", "part" to "id, j", "pc" to "id, s",
+    "nw" to "w, k, p", "npx" to "w, k, p", "cw" to "w, k, p", "cpx" to "w, k, p", "wl" to "b, z",
+    "rev" to "c, d, s", "tri" to "t, p", "wiki" to "id, z",
+)
+
 /**
  * The layouts this app reads: 1 (house numbers without their own OSM object, a development
  * build's files) and 2.
@@ -143,7 +150,12 @@ internal class Varints(val b: ByteArray, var at: Int = 0) {
             shift += 7
         }
     }
-    fun int() = next().toInt()
+    fun int(): Int {
+        val v = next()
+        // (a number of the file's that no int holds: damage, not the int it would be cut to)
+        if (v < 0 || v > Int.MAX_VALUE) throw DamagedIndexException("search index: number $v")
+        return v.toInt()
+    }
     fun zigzag(): Long {
         val v = next()
         return (v ushr 1) xor -(v and 1)
@@ -234,6 +246,17 @@ class RegionIndex(private val db: IndexDb) {
         // (no format, or none that is a number: not a file of some other format, a damaged one)
         format = meta["format"]?.toIntOrNull() ?: throw DamagedIndexException("search index: no format")
         if (format !in SEARCH_INDEX_FORMATS) throw UnsupportedIndexException(format)
+        // its tables (SQLite finds nothing wrong with a file that lacks one; formats 1 and 2
+        // have the same), the Wikipedia texts' only if it has them
+        val tables = db.query("SELECT name FROM sqlite_master WHERE type = 'table'", emptyArray()) { it.text(0) }.toSet()
+        for ((table, columns) in TABLES) {
+            if (table == "wiki" && table !in tables) continue
+            try {
+                db.query("SELECT $columns FROM $table LIMIT 0", emptyArray()) { }
+            } catch (e: Exception) {
+                throw DamagedIndexException("search index: table $table", e)
+            }
+        }
         // (read through SQLite first: its errors are its own, what follows is the file's content)
         val recBlobs = db.query("SELECT z FROM rec ORDER BY i", emptyArray()) { it.blob(0) }
         // the values a file of this format must have, as it must have them: else it is damaged
@@ -555,9 +578,9 @@ class RegionIndex(private val db: IndexDb) {
     fun wiki(id: Int): Map<String, WikiText> {
         if (!hasWiki) return emptyMap()
         val z = db.query("SELECT z FROM wiki WHERE id = ?", arrayOf(id.toString())) { it.blob(0) }.firstOrNull() ?: return emptyMap()
-        return runCatching {
+        return structure("wiki $id") {
             json.decodeFromString<Map<String, WikiJson>>(inflate(z).decodeToString()).mapValues { WikiText(it.value.t, it.value.p) }
-        }.getOrDefault(emptyMap())
+        }
     }
 
     // ---- typos ---------------------------------------------------------------------------------
