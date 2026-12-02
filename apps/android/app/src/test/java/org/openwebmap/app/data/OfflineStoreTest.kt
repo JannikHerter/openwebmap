@@ -1074,6 +1074,27 @@ class OfflineStoreTest {
     }
 
     @Test
+    fun `a damaged search index is dropped, and comes back as an update of only that file`() = runTest {
+        val withSearch = koeln.copy(searchBytes = 6, searchFormat = SEARCH_INDEX_FORMAT)
+        files.served["/tiles/offline/koeln.20261128T130623Z.search.sqlite"] = "search".toByteArray()
+        val store = store()
+        store.start(withSearch)
+        advanceUntilIdle()
+        // the right size, but it can't be read (search found it out)
+        store.dropSearch(withSearch)
+        advanceUntilIdle()
+        assertEquals(listOf(withSearch.copy(searchBytes = 0)), store.installed.value)
+        assertFalse(store.searchFile(koeln).exists())
+        assertEquals("map!!", store.mapFile(koeln).readText())
+        assertEquals(listOf(withSearch.copy(searchBytes = 0)), store().installed.value)
+        assertTrue(store.installed.value.single().updatedBy(withSearch))
+        store.start(withSearch)
+        advanceUntilIdle()
+        assertEquals(listOf(withSearch), store.installed.value)
+        assertEquals("search", store.searchFile(koeln).readText())
+    }
+
+    @Test
     fun `deleting removes the files, also of a download that was begun`() = runTest {
         val store = store()
         store.start(koeln)

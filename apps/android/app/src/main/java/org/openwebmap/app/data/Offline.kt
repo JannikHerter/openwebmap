@@ -536,6 +536,24 @@ class OfflineStore(
         }
     }
 
+    /**
+     * A region's search index is damaged (it can't be read): away with it, the region keeps
+     * its map and routes and offers "Update", which downloads the index again.
+     */
+    fun dropSearch(region: OfflineRegion) {
+        scope.launch(io) {
+            list.withLock {
+                val held = _installed.value.firstOrNull { it.id == region.id && it.built == region.built && it.searchBytes > 0 } ?: return@withLock
+                val next = _installed.value.map { if (it === held) it.copy(searchBytes = 0) else it }
+                // a list that could not be written: the next start finds the file damaged again
+                saveManifest(next)
+                _installed.value = next
+                searchFile(held).delete()
+            }
+            onRemoved()
+        }
+    }
+
     private fun deleteFiles(region: OfflineRegion) {
         mapFile(region).delete()
         routingFile(region).delete()

@@ -19,10 +19,12 @@ Every **offline region** gets a third file, its **region search index**
 
 1. **Cut from the server's index, by the geocoder itself.** `geocoder offline --index DIR --bbox
    W,S,E,N --region ID --out FILE` (`apps/geocoder/src/offline.rs`) writes every document whose
-   point lies in the box, with what the search reads: records (position, importance, tag,
+   point lies in the box (and each street with a house number in it), with what the search
+   reads: records (position, importance, tag,
    kind, flags), documents (names, address, extra tags) as zlib JSON lines in blocks of 64,
    the house numbers of streets in blocks (with their own OSM object, so a house number is
-   the same result online and offline), posting lists of name words, their 1–3 letter
+   the same result online and offline; a named place's number whose place is outside the
+   box stands for that place and is no reverse answer, as on the server), posting lists of name words, their 1–3 letter
    prefixes, address words and prefixes, map cells for reverse lookups, and trigrams of the
    name words for typos. `scripts/data/build-offline.sh` runs it for each region. The same
    data as online, from the same dump.
@@ -36,7 +38,9 @@ Every **offline region** gets a third file, its **region search index**
    for the word being typed, starting within one edit) by looking up every string one edit
    away in the sorted word list, which finds a wrong first letter and swapped letters in short
    words ("rwee"); two edits away through the words' three-character chunks, then the same edit
-   distance. `OfflineGeocoder` answers the geocoder's
+   distance (a word with two edits that leave it no chunk in common, "tbuinegn" for
+   "tubingen", is found online only: rare, and the eval's typos do as well offline). A region
+   whose index fails while searching is left out and the others answer. `OfflineGeocoder` answers the geocoder's
    two requests (`/api`, `/reverse`) with the same GeoJSON as `format.rs`, so the app's
    `Geocoder` client stays as it is. The text folding is shared through test vectors that the
    Rust side writes (`apps/geocoder/testdata/text-vectors.json`).
@@ -54,12 +58,16 @@ Every **offline region** gets a third file, its **region search index**
    `data/offline-wiki/`). The offline place card shows them with their licence (CC BY-SA 4.0).
    No photos offline.
 7. **A format version.** The file's `meta.format` and the region list's `searchFormat` say which
-   layout it has. An app that doesn't read that format downloads the region without the index
+   layout it has (2; 1 was a development build's, without the house numbers' OSM objects,
+   which the app still reads), and the app refuses a house number with a flag it doesn't
+   know instead of misreading the rest. An app that doesn't read that format downloads the region without the index
    (map and routes work) and says search needs an app update. A region downloaded before
    search indexes existed gets its index through "Update" (only the missing file), once
    `SEARCH_ONLY=1 build-offline.sh` added one to its build (a build's files never change, so
-   it is a file added, not one replaced). A damaged index takes only search away; the map
-   and routes of its region stay, and "Update" downloads the index again.
+   it is a file added, not one replaced; it is cut from the search index of its day, which may
+   know places the build's older map doesn't). A damaged index (SQLite says so, a block
+   doesn't inflate) takes only search away: the app deletes it, the map and routes of its
+   region stay, and "Update" downloads the index again.
 
 ## Measured (Baden-Württemberg, Photon dump of 2026-11-15)
 - **Size**: 147 MB without the texts (1.08 M documents, ~345,000 streets with 4.1 M house

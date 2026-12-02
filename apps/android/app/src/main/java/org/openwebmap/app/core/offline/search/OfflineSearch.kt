@@ -1131,7 +1131,7 @@ class OfflineSearch(val index: RegionIndex) {
                                 if (!seenStreets.add(s)) continue
                                 for ((i, h) in index.housenumbers(s).withIndex()) {
                                     // a named place's number: the place has its own point
-                                    if (h.place >= 0) continue
+                                    if (h.place >= 0 || h.named) continue
                                     scanned++
                                     val d = distKm(p.lon, p.lat, h.lon, h.lat)
                                     if (d > radius || d >= best.bound()) continue

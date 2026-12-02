@@ -39,7 +39,8 @@ use crate::store::{self, Info};
 use crate::text;
 
 /// Version of the file's layout. The app reads the formats it knows; `regions.json` names it.
-pub const FORMAT: u32 = 1;
+/// 2: house numbers with their own OSM object (`HN_OSM`) and `HN_NAMED`.
+pub const FORMAT: u32 = 2;
 pub const REC_SIZE: usize = 16;
 pub const REC_CHUNK: usize = 65_536;
 pub const DOC_BLOCK: usize = 64;
@@ -223,12 +224,17 @@ struct HnRow {
     dist: u32,
     /// its own OSM object (`osm_key`: id * 4 + type, 1 N, 2 W, 3 R), 0: none
     osm: u64,
+    /// a named place's number whose place is not in the region (`osm` is the place's): no
+    /// address of its own, so no answer to a reverse lookup (the server's reverse index has
+    /// no named place's number)
+    named: bool,
 }
 
 const HN_PC: u8 = 1;
 const HN_PLACE: u8 = 2;
 const HN_PARTS: u8 = 4;
 const HN_OSM: u8 = 8;
+const HN_NAMED: u8 = 16;
 
 /// A house number's own OSM object as one number for the file: id * 4 + type (1 N, 2 W, 3 R).
 fn osm_key(osm: u64) -> u64 {
@@ -243,7 +249,8 @@ fn osm_key(osm: u64) -> u64 {
 /// what the flags say is there: a postcode other than the previous number's (`HN_PC`: pc id,
 /// 0 = none), the named place it is (`HN_PLACE`: document id), its own locality and district
 /// other than the previous number's (`HN_PARTS`: two part ids, 0 = none), its own OSM object
-/// (`HN_OSM`: zigzag delta of its `osm_key` from the previous number's with one, the first from 0).
+/// (`HN_OSM`: zigzag delta of its `osm_key` from the previous number's with one, the first from 0),
+/// and `HN_NAMED` (no data) for a named place's number whose place is outside the region.
 fn encode_hns(b: &mut Vec<u8>, street_lon: i32, street_lat: i32, rows: &[HnRow]) {
     put_varint(b, rows.len() as u64);
     let six = |v: i32| (v as f64 / 10.0).round() as i64;
@@ -269,6 +276,9 @@ fn encode_hns(b: &mut Vec<u8>, street_lon: i32, street_lat: i32, rows: &[HnRow])
         }
         if r.osm != 0 {
             flags |= HN_OSM;
+        }
+        if r.named {
+            flags |= HN_NAMED;
         }
         b.push(flags);
         if flags & HN_PC != 0 {
@@ -333,10 +343,27 @@ pub fn write(e: &Engine, out: &Path, opts: &Options) -> io::Result<Stats> {
         lon >= west && lon <= east && lat >= south && lat <= north
     };
     // the server's id → ours (u32::MAX: not in the region)
+    // a street whose point is outside the box but some of its house numbers inside is in the
+    // region too, with all its numbers: an address in the box is found in it (looked for
+    // among the streets near the box: the longest are a few kilometres)
+    let margin = 0.1;
+    let near = |d: &store::DocRec| {
+        let (lon, lat) = (store::dec_coord(d.lon), store::dec_coord(d.lat));
+        lon >= west - margin && lon <= east + margin && lat >= south - margin && lat <= north + margin
+    };
+    let numbers_inside = |d: &store::DocRec| {
+        let Some((first, count)) = e.info(d).and_then(|i| i.h) else { return false };
+        (first..first + count as u64).any(|i| {
+            e.hn(i).is_some_and(|h| {
+                let (lon, lat) = (store::dec_coord(h.lon), store::dec_coord(h.lat));
+                lon >= west && lon <= east && lat >= south && lat <= north
+            })
+        })
+    };
     let mut ids = vec![u32::MAX; e.n_docs as usize];
     let mut n = 0u32;
     for id in 0..e.n_docs {
-        if e.doc(id).is_some_and(|d| inside(&d)) {
+        if e.doc(id).is_some_and(|d| inside(&d) || (d.flags & store::F_HAS_HN != 0 && near(&d) && numbers_inside(&d))) {
             ids[id as usize] = n;
             n += 1;
         }
@@ -499,6 +526,19 @@ pub fn write(e: &Engine, out: &Path, opts: &Options) -> io::Result<Stats> {
                         .filter(|x| *x != u32::MAX)
                         .map(|x| x + 1)
                         .unwrap_or(0);
+                    // a named place's number, its place outside the region: it stands for the
+                    // place (its OSM object, as in the region the place is in: one result where
+                    // two regions overlap)
+                    let named = h.osm & store::HN_DOC != 0 && place == 0;
+                    let osm = if named {
+                        store::hn_doc(h.osm)
+                            .and_then(|doc| e.doc(doc))
+                            .and_then(|pd| e.info(&pd))
+                            .map(|pi| osm_key(store::enc_osm(&pi.o)))
+                            .unwrap_or(0)
+                    } else {
+                        osm_key(h.osm)
+                    };
                     let (hloc, hdist) = e.hn_parts(i);
                     let pc = e.string(h.postcode).map(|s| pcs.id(s.to_string())).unwrap_or(0);
                     rows.push(HnRow {
@@ -509,7 +549,8 @@ pub fn write(e: &Engine, out: &Path, opts: &Options) -> io::Result<Stats> {
                         place,
                         loc: part_of(hloc, &mut parts)?,
                         dist: part_of(hdist, &mut parts)?,
-                        osm: osm_key(h.osm),
+                        osm,
+                        named,
                     });
                     // as the server's reverse index: not a named place's number (the place has
                     // its own point), whether its place is in the region or not
@@ -686,7 +727,7 @@ mod tests {
 
     #[test]
     fn house_numbers_encode_only_what_changes() {
-        let row = |text: &str, pc: u32| HnRow { text: text.into(), lon: 100, lat: 200, pc, place: 0, loc: 0, dist: 0, osm: 0 };
+        let row = |text: &str, pc: u32| HnRow { text: text.into(), lon: 100, lat: 200, pc, place: 0, loc: 0, dist: 0, osm: 0, named: false };
         let mut b = Vec::new();
         encode_hns(&mut b, 100, 200, &[row("1", 3), row("2", 3)]);
         // count; "1", 0, 0, flags pc, pc 3; "2", 0, 0, no flags
@@ -698,5 +739,9 @@ mod tests {
         assert_eq!(osm_key(store::enc_osm("N5")), 21);
         assert_eq!(osm_key(store::enc_osm("W7")), 30);
         assert_eq!(osm_key(store::HN_DOC | 3), 0);
+        // a named place's number of a place outside the region
+        let mut b = Vec::new();
+        encode_hns(&mut b, 100, 200, &[HnRow { osm: 21, named: true, ..row("1", 0) }]);
+        assert_eq!(b, vec![1, 1, b'1', 0, 0, HN_OSM | HN_NAMED, 42]);
     }
 }

@@ -20,6 +20,9 @@ import kotlinx.serialization.json.putJsonObject
 /** The search indexes to search, held open while `block` runs. */
 interface SearchEngines {
     fun <T> use(block: (List<OfflineSearch>) -> T): T
+
+    /** A search in `engine` failed (the others answered without it). */
+    fun failed(engine: OfflineSearch, e: Throwable) {}
 }
 
 /** The answer to a request: status and body (Photon's GeoJSON, or its error message). */
@@ -48,6 +51,8 @@ private class Params(private val all: List<Pair<String, String>>) {
 
 private class BadRequest(message: String) : Exception(message)
 
+private class NoAnswer : Exception()
+
 /**
  * Searches the regions on the phone. Each region is searched on its own (their scores are made
  * the same way, so they mix); a place in two overlapping regions is shown once.
@@ -71,6 +76,8 @@ class OfflineGeocoder(private val regions: SearchEngines) {
             }
         } catch (e: BadRequest) {
             GeocoderAnswer(400, buildJsonObject { put("message", e.message) }.toString())
+        } catch (_: NoAnswer) {
+            GeocoderAnswer(503, """{"message":"no search index could be read"}""")
         }
     }
 
@@ -122,7 +129,7 @@ class OfflineGeocoder(private val regions: SearchEngines) {
             layers = layers(p),
             dedupe = p.get("dedupe") != "false",
         )
-        val found = engines.flatMap { e -> e.search(sp).map { e to it } }
+        val found = each(engines) { e -> e.search(sp).map { e to it } }
         return collection(merged(found, sp.limit) { -it.score }, lang)
     }
 
@@ -138,7 +145,7 @@ class OfflineGeocoder(private val regions: SearchEngines) {
             layers = layers(p),
         )
         // nearest first: a hit's score is minus its distance
-        val found = engines.flatMap { e -> e.reverse(rp).map { e to it } }
+        val found = each(engines) { e -> e.reverse(rp).map { e to it } }
         return collection(merged(found, rp.limit) { -it.score }, lang)
     }
 
@@ -173,9 +180,42 @@ class OfflineGeocoder(private val regions: SearchEngines) {
         return "$street#${hn.text}"
     }
 
+    /**
+     * The hits of every region; one that fails (a damaged file) is left out and reported, the
+     * others answer. All of them failing is no answer.
+     */
+    private fun each(engines: List<OfflineSearch>, hits: (OfflineSearch) -> List<Pair<OfflineSearch, Hit>>): List<Pair<OfflineSearch, Hit>> {
+        var failed = 0
+        val out = engines.flatMap { e ->
+            try {
+                hits(e)
+            } catch (x: BadRequest) {
+                throw x
+            } catch (x: Exception) {
+                regions.failed(e, x)
+                failed++
+                emptyList()
+            }
+        }
+        if (failed == engines.size) throw NoAnswer()
+        return out
+    }
+
     private fun collection(hits: List<Pair<OfflineSearch, Hit>>, lang: String): String = buildJsonObject {
         put("type", "FeatureCollection")
-        put("features", JsonArray(hits.mapNotNull { (e, h) -> feature(e, h, lang) }))
+        put(
+            "features",
+            JsonArray(
+                hits.mapNotNull { (e, h) ->
+                    try {
+                        feature(e, h, lang)
+                    } catch (x: Exception) {
+                        regions.failed(e, x)
+                        null
+                    }
+                },
+            ),
+        )
     }.toString()
 }
 

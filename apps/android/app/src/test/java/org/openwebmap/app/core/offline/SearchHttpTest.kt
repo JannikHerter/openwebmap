@@ -59,6 +59,7 @@ class SearchHttpTest {
             // features the app can't place
             { ok("""{"type":"FeatureCollection","features":[{"properties":{"name":"x"}}]}""") },
             { ok("""{"type":"FeatureCollection","features":[{"geometry":{"coordinates":["9","48"]},"properties":{}}]}""") },
+            { ok("""{"type":"FeatureCollection","features":[{"geometry":{"coordinates":[9,48]}}]}""") },
             { HttpResponse(403, """{"message":"blocked"}""") },
             { HttpResponse(429, """{"message":"slow down"}""") },
         )
@@ -129,7 +130,7 @@ class SearchHttpTest {
     @Test
     fun `a search the server can't answer says it came from the phone`() = runTest {
         http.on("/api/search/api") { throw ApiException("no connection") }
-        val geocoder = org.openwebmap.app.core.api.Geocoder(search, search::answersOnPhone) { "de" }
+        val geocoder = org.openwebmap.app.core.api.Geocoder(search, search::answersOnPhone, search.serverOnly) { "de" }
         val found = geocoder.find("Hölderlinturm", near = org.openwebmap.app.core.geo.LngLat(9.05, 48.52), zoom = 14.0)
         assertTrue(found.fromPhone)
         // … and the next one too, now asked of the phone first
@@ -156,7 +157,7 @@ class SearchHttpTest {
         }
         val slow = async { search.get("/api/search/api", listOf("q" to "slow")) }
         delay(1000)
-        now += 1000
+        // (the clock stands still: both began in the same millisecond)
         assertEquals(PHONE, search.get("/api/search/api", listOf("q" to "fast")).body)
         assertEquals(SERVER, slow.await().body)
         assertTrue(search.answersOnPhone())
@@ -165,6 +166,24 @@ class SearchHttpTest {
         http.on("/api/search/api") { ok(SERVER) }
         now += SearchHttp.SERVER_DOWN_MS
         assertEquals(SERVER, answer().body)
+        assertFalse(search.answersOnPhone())
+    }
+
+    @Test
+    fun `a slow failure of an older search doesn't start the minute after a newer search was answered`() = runTest {
+        http.on("/api/search/api") { r ->
+            if (r.param("q") == "slow") {
+                delay(SearchHttp.PATIENCE_MS + 1000)
+                ok(SERVER)
+            } else {
+                ok(SERVER)
+            }
+        }
+        val slow = async { search.get("/api/search/api", listOf("q" to "slow")) }
+        delay(1000)
+        assertEquals(SERVER, search.get("/api/search/api", listOf("q" to "fast")).body)
+        // the old one times out: the phone answers it, but the server answers searches
+        assertEquals(PHONE, slow.await().body)
         assertFalse(search.answersOnPhone())
     }
 
@@ -179,12 +198,14 @@ class SearchHttpTest {
                 throw ApiException("no connection")
             }
         }
-        val geocoder = org.openwebmap.app.core.api.Geocoder(search, search::answersOnPhone) { "de" }
+        val geocoder = org.openwebmap.app.core.api.Geocoder(search, search::answersOnPhone, search.serverOnly) { "de" }
         val found = geocoder.find("Hölderlinturm", near = org.openwebmap.app.core.geo.LngLat(9.05, 48.52), zoom = 14.0)
         assertFalse(found.fromPhone)
         assertEquals(listOf("from the server"), found.places.map { it.name })
-        // the phone answered the failed side queries (they were dropped)
-        assertTrue(asked.isNotEmpty())
+        // the side queries asked only the server: the phone searched nothing, and a side
+        // query that failed says nothing of the server
+        assertEquals(emptyList<String>(), asked)
+        assertFalse(search.answersOnPhone())
     }
 
     @Test
@@ -197,7 +218,7 @@ class SearchHttpTest {
                 ok(SERVER)
             }
         }
-        val geocoder = org.openwebmap.app.core.api.Geocoder(search, search::answersOnPhone) { "de" }
+        val geocoder = org.openwebmap.app.core.api.Geocoder(search, search::answersOnPhone, search.serverOnly) { "de" }
         val found = geocoder.find("Hölderlinturm", near = org.openwebmap.app.core.geo.LngLat(9.05, 48.52), zoom = 14.0)
         assertTrue(found.fromPhone)
         assertEquals(emptyList<String>(), found.places.map { it.name })

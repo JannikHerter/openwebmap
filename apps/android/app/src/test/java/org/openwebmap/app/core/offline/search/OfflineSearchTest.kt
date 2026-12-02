@@ -139,6 +139,50 @@ class OfflineSearchTest {
         }
         assertTrue(ids.size >= 5)
         assertEquals(ids, ids.distinct())
+        // an address too: a house number is its own OSM object in both
+        val houses = two.answer("/api", listOf("q" to "Münzgasse 32", "limit" to "20")).body
+        val keys = Json.parseToJsonElement(houses).jsonObject["features"]!!.jsonArray.map {
+            val p = it.jsonObject["properties"]!!.jsonObject
+            listOf(p.s("osm_type"), p.s("osm_id"), p.s("housenumber"))
+        }
+        assertEquals(1, keys.count { it[2] == "32" })
+        assertEquals(keys, keys.distinct())
+    }
+
+    @Test
+    fun `a house number carries its own OSM object`() {
+        val hit = ask("/api", "q" to "Münzgasse 32", marktplatz, marktplatzLat).first()
+        assertEquals("32", hit.s("housenumber"))
+        assertTrue(hit.toString(), hit.s("osm_type") in setOf("N", "W"))
+        assertTrue(hit.toString(), (hit.s("osm_id")?.toLongOrNull() ?: 0) > 0)
+    }
+
+    @Test
+    fun `a region whose index fails is left out, the others answer`() {
+        val damaged = File.createTempFile("damaged", ".search.sqlite").apply { deleteOnExit() }
+        fixture.copyTo(damaged, overwrite = true)
+        // the records are fine (it opens), the documents don't inflate
+        android.database.sqlite.SQLiteDatabase.openDatabase(damaged.path, null, android.database.sqlite.SQLiteDatabase.OPEN_READWRITE).use {
+            it.execSQL("UPDATE doc SET z = x'0001020304'")
+        }
+        val bad = open(damaged)
+        val failed = ArrayList<Throwable>()
+        val engines = object : SearchEngines {
+            override fun <T> use(block: (List<OfflineSearch>) -> T): T = block(listOf(bad, region))
+            override fun failed(engine: OfflineSearch, e: Throwable) {
+                assertTrue(engine === bad)
+                failed += e
+            }
+        }
+        val answer = OfflineGeocoder(engines).answer("/api", listOf("q" to "Stiftskirche"))
+        assertEquals(200, answer.status)
+        assertTrue(answer.body, answer.body.contains("Stiftskirche St. Georg"))
+        assertTrue(failed.isNotEmpty())
+        // only the damaged one: no answer at all
+        val alone = object : SearchEngines {
+            override fun <T> use(block: (List<OfflineSearch>) -> T): T = block(listOf(bad))
+        }
+        assertEquals(503, OfflineGeocoder(alone).answer("/api", listOf("q" to "Stiftskirche")).status)
     }
 
     @Test

@@ -81,15 +81,26 @@ def open_cache(path: str) -> sqlite3.Connection:
     os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
     db = sqlite3.connect(path)
     db.execute("CREATE TABLE IF NOT EXISTS entity(qid TEXT PRIMARY KEY, sitelinks TEXT NOT NULL, fetched REAL NOT NULL)")
+    # the languages an item's sitelinks were asked for: a German build's say nothing of Dutch
+    if "sites" not in {row[1] for row in db.execute("PRAGMA table_info(entity)")}:
+        db.execute("ALTER TABLE entity ADD COLUMN sites TEXT NOT NULL DEFAULT ''")
     db.execute("CREATE TABLE IF NOT EXISTS extract(key TEXT PRIMARY KEY, text TEXT, title TEXT, fetched REAL NOT NULL)")
     return db
 
 
 def fetch_entities(cache: sqlite3.Connection, qids: list[str], langs: set[str], fresh: float) -> None:
-    """Sitelinks (article titles per language) of Wikidata items, into the cache."""
-    known = {q for (q,) in cache.execute("SELECT qid FROM entity WHERE fetched >= ?", (fresh,))}
+    """Sitelinks (article titles per language) of Wikidata items, into the cache.
+
+    Asked for every language of LANGUAGES at once (the same request): an item cached for one
+    country's build is cached for the others'.
+    """
+    asked = sorted({l for ls in LANGUAGES.values() for l in ls} | {"en"} | langs)
+    known = {
+        q for (q, had) in cache.execute("SELECT qid, sites FROM entity WHERE fetched >= ?", (fresh,))
+        if langs <= set(had.split())
+    }
     todo = [q for q in qids if q not in known]
-    sites = "|".join(f"{l}wiki" for l in sorted(langs))
+    sites = "|".join(f"{l}wiki" for l in asked)
     for i in range(0, len(todo), WIKIDATA_BATCH):
         batch = todo[i : i + WIKIDATA_BATCH]
         q = urllib.parse.urlencode({
@@ -101,7 +112,10 @@ def fetch_entities(cache: sqlite3.Connection, qids: list[str], langs: set[str], 
         for qid in batch:
             entity = body.get("entities", {}).get(qid, {})
             links = {k[: -len("wiki")]: v.get("title") for k, v in entity.get("sitelinks", {}).items() if v.get("title")}
-            cache.execute("INSERT OR REPLACE INTO entity VALUES (?, ?, ?)", (qid, json.dumps(links, ensure_ascii=False), now))
+            cache.execute(
+                "INSERT OR REPLACE INTO entity(qid, sitelinks, fetched, sites) VALUES (?, ?, ?, ?)",
+                (qid, json.dumps(links, ensure_ascii=False), now, " ".join(asked)),
+            )
         cache.commit()
         print(f"    wikidata {min(i + WIKIDATA_BATCH, len(todo))}/{len(todo)}", file=sys.stderr, end="\r")
     if todo:

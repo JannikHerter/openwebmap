@@ -278,13 +278,18 @@ class Geocoder(
      * server's set of four (they would each search the same regions).
      */
     private val phoneAnswers: () -> Boolean = { false },
+    /**
+     * The server alone, for the queries that only add to the main one (far, native-name,
+     * airport): one that fails must not send search to the phone, nor wait for it there.
+     */
+    private val serverOnly: Http = http,
     /** UI language (two letters); results and country names come in it when the index has it. */
     private val language: () -> String,
 ) {
     private val lang: String get() = language().takeIf { it in SEARCH_LANGUAGES } ?: "default"
 
-    private suspend fun search(params: List<Pair<String, String>>, path: String = "/api/search/api"): Found {
-        val res = http.get(path, params)
+    private suspend fun search(params: List<Pair<String, String>>, path: String = "/api/search/api", via: Http = http): Found {
+        val res = via.get(path, params)
         if (!res.ok) throw ApiException("search failed: HTTP ${res.status}")
         val data = try {
             lenientJson.decodeFromString<PhotonResponse>(res.body)
@@ -325,12 +330,11 @@ class Geocoder(
             return if (local.fromPhone) phoneMode(local) else local
         }
         // the unbiased queries are best effort: if they fail or take long, local results show.
-        // Only the server's: one the phone answered (the server failed it, the main query not)
-        // would mix the two searches.
+        // Only the server's (`serverOnly`): the phone's would mix the two searches.
         suspend fun bestEffort(params: List<Pair<String, String>>): List<Place> =
             withTimeoutOrNull(OPTIONAL_DEADLINE_MS) {
                 try {
-                    search(params).takeUnless { it.fromPhone }?.places ?: emptyList()
+                    search(params, via = serverOnly).takeUnless { it.fromPhone }?.places ?: emptyList()
                 } catch (e: CancellationException) {
                     throw e
                 } catch (_: Exception) {

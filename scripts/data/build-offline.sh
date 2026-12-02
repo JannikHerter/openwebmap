@@ -24,7 +24,9 @@
 #                                              # that has none (builds from before ADR 0014):
 #                                              # cut with the build's own box and added to it,
 #                                              # its map and routes stay; phones that have the
-#                                              # region download only the index ("Update")
+#                                              # region download only the index ("Update").
+#                                              # Cut from today's search index: it can know
+#                                              # places the build's older map doesn't show
 #
 # Run it after the map and the routing graph were (re)built: routing tiles belong to one
 # build of the graph, and the app replaces a region whose build changed. The gateway
@@ -38,11 +40,12 @@
 # Wikimedia asks for a User-Agent that says how to reach the operator: set WIKI_USER_AGENT.
 #
 # Env: GEOCODER_IMAGE (an image with the `geocoder offline` command; default: built from
-#      apps/geocoder as openwebmap/geocoder:local), OFFLINE_WIKI=0 (search files without texts).
+#      apps/geocoder as openwebmap/geocoder:local), OFFLINE_WIKI=0 (search files without texts),
+#      OFFLINE_OUT (another folder than data/tiles/offline, e.g. to try it).
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 
-OUT=data/tiles/offline
+OUT="${OFFLINE_OUT:-data/tiles/offline}"
 BASEMAP=data/tiles/basemap.pmtiles
 # Valhalla's routing tiles: the loose files of a build host, or the archive Valhalla serves
 # from (a serving host that got its graph from remote-build.sh has only that)
@@ -80,7 +83,7 @@ rm -f "$OUT"/*.part
 
 # the search index of a region's build: cut from the geocoder's, then the texts of its places added
 cut_search() { # id build bbox
-  docker run --rm --user "$(id -u):$(id -g)" -v "$PWD/data/geocoder/index:/index:ro" -v "$PWD/$OUT:/out" \
+  docker run --rm --user "$(id -u):$(id -g)" -v "$PWD/data/geocoder/index:/index:ro" -v "$(realpath "$OUT"):/out" \
     "$GEOCODER_IMAGE" offline --index /index --bbox "$3" --region "$1" --out "/out/$1.$2.search.sqlite.part"
   if [[ ${OFFLINE_WIKI:-1} != 0 ]]; then
     python3 scripts/data/offline-wiki-texts.py "$OUT/$1.$2.search.sqlite.part"
@@ -125,7 +128,27 @@ PY
     cut_search "$id" "$build" "$bbox"
   done <"$OUT/.search-only.part"
   rm -f "$OUT/.search-only.part"
-  regions=""
+  # the list as it was, its builds' indexes added: no other build is published and nothing is
+  # removed (a newer build on disk that a run cut short never listed stays unlisted)
+  python3 - "$OUT" <<'PY'
+import json, os, sqlite3, sys
+out = sys.argv[1]
+listed = json.load(open(f"{out}/regions.json", encoding="utf-8"))
+added = 0
+for r in listed["regions"]:
+    se = f"{out}/{r['id']}.{r['built']}.search.sqlite"
+    if os.path.isfile(se) and "searchBytes" not in r:
+        db = sqlite3.connect(f"file:{se}?mode=ro", uri=True)
+        r["searchBytes"] = os.path.getsize(se)
+        r["searchFormat"] = int(db.execute("SELECT v FROM meta WHERE k = 'format'").fetchone()[0])
+        db.close()
+        added += 1
+tmp = f"{out}/regions.json.part"
+json.dump(listed, open(tmp, "w", encoding="utf-8"), ensure_ascii=False, indent=2)
+os.replace(tmp, f"{out}/regions.json")
+print(f"==> {added} search index(es) added to {out}/regions.json")
+PY
+  exit 0
 fi
 
 while IFS=$'\t' read -r id name bbox; do

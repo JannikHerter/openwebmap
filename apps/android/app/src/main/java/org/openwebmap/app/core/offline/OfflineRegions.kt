@@ -12,6 +12,7 @@ import org.openwebmap.app.core.geo.BBox
 import org.openwebmap.app.core.geo.LngLat
 import org.openwebmap.app.core.geo.decodePolyline
 import org.openwebmap.app.core.offline.search.SEARCH_INDEX_FORMAT
+import org.openwebmap.app.core.offline.search.SEARCH_INDEX_FORMATS
 
 /*
  * Regions to use without a connection: a map file, Valhalla's routing tiles and a search index
@@ -34,7 +35,7 @@ data class OfflineRegion(
     val built: String = "",
     /** The region search index (ADR 0014); 0: none (a build from before it). */
     val searchBytes: Long = 0,
-    /** Its layout's version: the app reads `SEARCH_INDEX_FORMAT` only. */
+    /** Its layout's version: the app reads those of `SEARCH_INDEX_FORMATS`. */
     val searchFormat: Int = 0,
 ) {
     /**
@@ -45,7 +46,7 @@ data class OfflineRegion(
 
     val bounds: BBox? get() = bbox.takeIf { it.size == 4 }?.let { BBox(it[0], it[1], it[2], it[3]) }
     /** Whether its search index is one this app reads (and so one it downloads). */
-    val searchReadable: Boolean get() = searchBytes > 0 && searchFormat == SEARCH_INDEX_FORMAT
+    val searchReadable: Boolean get() = searchBytes > 0 && searchFormat in SEARCH_INDEX_FORMATS
 
     /**
      * A search index only a newer app reads: the region's map and routes work, its search doesn't

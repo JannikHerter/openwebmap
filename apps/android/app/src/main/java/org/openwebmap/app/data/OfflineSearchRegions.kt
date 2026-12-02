@@ -21,6 +21,8 @@ class OfflineSearchRegions(
     private val installed: () -> List<OfflineRegion>,
     private val fileOf: (OfflineRegion) -> File,
     private val nowMs: () -> Long = System::currentTimeMillis,
+    /** A region's index is damaged: the store drops it, and "Update" downloads it again. */
+    private val onDamaged: (OfflineRegion) -> Unit = {},
 ) : SearchEngines {
     private class Open(val region: OfflineRegion, val db: OfflineSearchDb, val engine: OfflineSearch) {
         /** Searches using it now. */
@@ -64,12 +66,15 @@ class OfflineSearchRegions(
         broken.keys.retainAll(wanted)
     }
 
-    /** Opens what is to be searched and isn't open yet; the open ones of the regions on the phone. */
+    /**
+     * Opens what is to be searched and isn't open yet; the open ones of the regions on the phone
+     * (of those `wanted`).
+     */
     @Synchronized
-    private fun openAll(): List<Open> {
+    private fun openAll(wanted: (OfflineRegion) -> Boolean = { true }): List<Open> {
         closeGone()
         val out = ArrayList<Open>()
-        for (region in installed().filter { it.searchReadable }) {
+        for (region in installed().filter { it.searchReadable && wanted(it) }) {
             val file = fileOf(region)
             val path = file.path
             open[path]?.let {
@@ -96,6 +101,7 @@ class OfflineSearchRegions(
             } catch (e: Exception) {
                 broken[path] = Failed(file.length(), file.lastModified(), nowMs())
                 Log.w("OpenWebMap", "search index can't be opened: $path", e)
+                if (damaged(e)) onDamaged(region)
             } catch (e: OutOfMemoryError) {
                 broken[path] = Failed(file.length(), file.lastModified(), nowMs())
                 Log.w("OpenWebMap", "no memory to open the search index: $path", e)
@@ -113,8 +119,33 @@ class OfflineSearchRegions(
         }
     }
 
-    private inline fun <T> leased(block: (List<Open>) -> T): T {
-        val opens = openAll()
+    /**
+     * A search in `engine` failed. Damage (SQLite says so, a block doesn't inflate, a value its
+     * format doesn't allow): it is closed once no search uses it, and the store drops it. Anything
+     * else (a bug of ours) leaves it, and this one search goes without it.
+     */
+    override fun failed(engine: OfflineSearch, e: Throwable) {
+        Log.w("OpenWebMap", "search in a region failed", e)
+        if (!damaged(e)) return
+        val gone = synchronized(this) {
+            val (path, o) = open.entries.firstOrNull { it.value.engine === engine }?.toPair() ?: return
+            open.remove(path)
+            o.retired = true
+            val file = fileOf(o.region)
+            broken[path] = Failed(file.length(), file.lastModified(), nowMs())
+            o.region
+        }
+        onDamaged(gone)
+    }
+
+    private fun damaged(e: Throwable): Boolean =
+        e is android.database.sqlite.SQLiteDatabaseCorruptException ||
+            e is java.util.zip.DataFormatException ||
+            e is org.openwebmap.app.core.offline.search.DamagedIndexException ||
+            (e.cause?.let(::damaged) ?: false)
+
+    private inline fun <T> leased(noinline wanted: (OfflineRegion) -> Boolean = { true }, block: (List<Open>) -> T): T {
+        val opens = openAll(wanted)
         try {
             return block(opens)
         } finally {
@@ -137,8 +168,9 @@ class OfflineSearchRegions(
         // the index names an object as the server does: "W25074919" (Place says "way")
         val type = place.osmType?.firstOrNull()?.uppercaseChar()?.takeIf { it in "NWR" } ?: return null
         val id = place.osmId ?: return null
-        return leased { opens ->
-            opens.filter { it.region.contains(place.lngLat) }.firstNotNullOfOrNull { o ->
+        // only the regions it is in: opening another's index costs its memory
+        return leased({ it.contains(place.lngLat) }) { opens ->
+            opens.firstNotNullOfOrNull { o ->
                 val doc = o.engine.findOsm("$type$id", place.lngLat.lon, place.lngLat.lat) ?: return@firstNotNullOfOrNull null
                 val texts = o.engine.index.wiki(doc)
                 val lang = listOf(language, "en").firstOrNull { it in texts } ?: texts.keys.firstOrNull() ?: return@firstNotNullOfOrNull null

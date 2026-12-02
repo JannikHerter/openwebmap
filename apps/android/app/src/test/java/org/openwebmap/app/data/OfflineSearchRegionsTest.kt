@@ -48,9 +48,12 @@ class OfflineSearchRegionsTest {
     fun `a damaged index is left out, and tried again once it changed or a minute later`() {
         val file = File.createTempFile("damaged", ".search.sqlite").apply { deleteOnExit() }
         file.writeText("not a database")
-        val regions = OfflineSearchRegions({ installed }, { file }, nowMs = { now })
+        val damaged = ArrayList<OfflineRegion>()
+        val regions = OfflineSearchRegions({ installed }, { file }, nowMs = { now }, onDamaged = { damaged += it })
         assertEquals(listOf(region), regions.available())
         assertEquals(0, regions.use { it.size })
+        // the store is told: it drops the file, and "Update" downloads it again
+        assertEquals(listOf(region), damaged)
         // not on every keystroke
         assertEquals(emptyList<OfflineRegion>(), regions.available())
         now += 60_000
@@ -61,5 +64,25 @@ class OfflineSearchRegionsTest {
         fixture.copyTo(file, overwrite = true)
         assertEquals(1, regions.use { engines -> engines.count { search(it).isNotEmpty() } })
         assertEquals(listOf(region), regions.available())
+    }
+
+    @Test
+    fun `the place card's text opens only the indexes of the regions the place is in`() {
+        val far = region.copy(id = "far", bbox = listOf(6.8, 50.85, 7.1, 51.05))
+        // the far region's file would fail to open: it must not be tried
+        val junk = File.createTempFile("far", ".search.sqlite").apply { deleteOnExit(); writeText("not a database") }
+        val damaged = ArrayList<OfflineRegion>()
+        installed = listOf(far, region)
+        val regions = OfflineSearchRegions({ installed }, { r -> if (r.id == "far") junk else fixture }, onDamaged = { damaged += it })
+        val church = org.openwebmap.app.core.model.Place(
+            id = "W29274390", name = "Stiftskirche St. Georg", lngLat = org.openwebmap.app.core.geo.LngLat(9.0560, 48.5201),
+            osmType = "way", osmId = 29274390,
+        )
+        assertTrue(regions.description(church, "de") != null)
+        assertEquals(emptyList<OfflineRegion>(), damaged)
+        // nothing in Köln's box
+        installed = listOf(far)
+        assertEquals(null, regions.description(church, "de"))
+        assertEquals(emptyList<OfflineRegion>(), damaged)
     }
 }

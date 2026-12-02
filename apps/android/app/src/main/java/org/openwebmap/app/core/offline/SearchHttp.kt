@@ -34,17 +34,32 @@ class SearchHttp(
     private val hasIndex: () -> Boolean,
     /** Offline mode is on, or Android reports no connection: don't wait for a timeout. */
     private val offlineFirst: () -> Boolean,
-    private val nowMs: () -> Long = System::currentTimeMillis,
+    /** A clock that only goes forward (not the wall clock, which the user can set back). */
+    private val nowMs: () -> Long = { System.nanoTime() / 1_000_000 },
     /** The server set: one that gave no answer says nothing of the next one set. */
     private val serverOf: () -> String = { "" },
 ) : Http {
-    /** The server gave no answer to a search that started at `since`: the phone answers first until `until`. */
-    private class Down(val since: Long, val until: Long)
+    /**
+     * What a server's last answers said, by the order the searches began in (`ticket`): an answer
+     * to a search begun before another's says nothing against the later one.
+     */
+    private class Health {
+        /** The latest-begun search it answered, and the latest-begun one it didn't. */
+        var answered = 0L
+        var failed = 0L
+
+        /** The phone answers first until then. */
+        var downUntil = 0L
+    }
 
     /** Per server. */
-    private val serverDown = java.util.concurrent.ConcurrentHashMap<String, Down>()
+    private val health = java.util.concurrent.ConcurrentHashMap<String, Health>()
+    private val tickets = java.util.concurrent.atomic.AtomicLong()
 
-    private fun isDown(key: String) = nowMs() < (serverDown[key]?.until ?: 0L)
+    private fun isDown(key: String) = nowMs() < (health[key]?.downUntil ?: 0L)
+
+    /** The server itself, for queries that only add to its answer (no phone, no cooldown). */
+    val serverOnly: Http get() = online
 
     override suspend fun postJson(path: String, body: String): HttpResponse = online.postJson(path, body)
 
@@ -58,14 +73,21 @@ class SearchHttp(
         if (offlineFirst()) return phone(path, query)
         val key = serverOf()
         if (isDown(key)) return phone(path, query)
-        val started = nowMs()
-        server(path, query)?.let {
-            // an answer to a search that started before another one failed says nothing of now
-            serverDown.computeIfPresent(key) { _, down -> down.takeIf { it.since > started } }
-            return it
+        val ticket = tickets.incrementAndGet()
+        val answer = server(path, query)
+        val h = health.computeIfAbsent(key) { Health() }
+        synchronized(h) {
+            if (answer != null) {
+                h.answered = maxOf(h.answered, ticket)
+                // a failure of a search begun later still stands
+                if (ticket > h.failed) h.downUntil = 0L
+            } else if (ticket > h.answered) {
+                // (one begun before a search it answered says nothing of now)
+                h.failed = maxOf(h.failed, ticket)
+                h.downUntil = nowMs() + SERVER_DOWN_MS
+            }
         }
-        serverDown[key] = Down(started, nowMs() + SERVER_DOWN_MS)
-        return phone(path, query)
+        return answer ?: phone(path, query)
     }
 
     private fun isSearch(path: String) = path == "/api/search/api" || path == "/api/search/reverse"
@@ -109,10 +131,13 @@ class SearchHttp(
         }
     }
 
-    /** A feature the app can show: a point with two numbers (Geocoder.kt reads nothing else without one). */
+    /** A feature the app can read (Geocoder.kt `PhotonFeature`): properties, and a point with two numbers. */
     private fun isFeature(f: kotlinx.serialization.json.JsonElement): Boolean {
-        val coordinates = ((f as? JsonObject)?.get("geometry") as? JsonObject)?.get("coordinates") as? JsonArray ?: return false
-        return coordinates.size >= 2 && coordinates.take(2).all { (it as? JsonPrimitive)?.let { p -> !p.isString && p.content.toDoubleOrNull() != null } == true }
+        val o = f as? JsonObject ?: return false
+        if (o["properties"] !is JsonObject) return false
+        val coordinates = (o["geometry"] as? JsonObject)?.get("coordinates") as? JsonArray ?: return false
+        return coordinates.size >= 2 &&
+            coordinates.take(2).all { (it as? JsonPrimitive)?.let { p -> !p.isString && p.content.toDoubleOrNull()?.isFinite() == true } == true }
     }
 
     companion object {

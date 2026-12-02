@@ -24,10 +24,19 @@ interface IndexRow {
     fun blob(i: Int): ByteArray
 }
 
-/** The layout of the file this app reads (apps/geocoder/src/offline.rs FORMAT). */
-const val SEARCH_INDEX_FORMAT = 1
+/** The newest layout of the file this app reads (apps/geocoder/src/offline.rs FORMAT). */
+const val SEARCH_INDEX_FORMAT = 2
 
-class UnsupportedIndexException(val format: Int) : Exception("search index format $format, this app reads $SEARCH_INDEX_FORMAT")
+/**
+ * The layouts this app reads: 1 (house numbers without their own OSM object, a development
+ * build's files) and 2.
+ */
+val SEARCH_INDEX_FORMATS = setOf(1, SEARCH_INDEX_FORMAT)
+
+class UnsupportedIndexException(val format: Int) : Exception("search index format $format, this app reads $SEARCH_INDEX_FORMATS")
+
+/** The file says something its format doesn't allow: damaged (or written by a broken build). */
+class DamagedIndexException(message: String) : Exception(message)
 
 /** The kinds of documents (store.rs KINDS). */
 val KINDS = arrayOf("house", "street", "locality", "district", "city", "county", "state", "country", "other")
@@ -93,6 +102,11 @@ class Hn(
     val district: Int,
     /** its own OSM object ("N123"), null = none (a named place's number, or none in the data) */
     val osm: String? = null,
+    /**
+     * A named place's number whose place is outside the region (`osm` is the place's): no
+     * address of its own, so never the answer to a reverse lookup.
+     */
+    val named: Boolean = false,
 )
 
 private val json = Json { ignoreUnknownKeys = true }
@@ -193,7 +207,7 @@ class RegionIndex(private val db: IndexDb) {
     init {
         val meta = db.query("SELECT k, v FROM meta", emptyArray()) { it.text(0) to it.text(1) }.toMap()
         format = meta["format"]?.toIntOrNull() ?: 0
-        if (format != SEARCH_INDEX_FORMAT) throw UnsupportedIndexException(format)
+        if (format !in SEARCH_INDEX_FORMATS) throw UnsupportedIndexException(format)
         region = meta["region"].orEmpty()
         languages = json.decodeFromString<List<String>>(meta["languages"] ?: "[]")
         countries = json.decodeFromString<Map<String, Map<String, String>>>(meta["countries"] ?: "{}")
@@ -302,6 +316,8 @@ class RegionIndex(private val db: IndexDb) {
                 r.next()
                 r.next()
                 val flags = r.b[r.at++].toInt()
+                // a flag this app doesn't know: data it can't skip
+                if (flags and HN_KNOWN.inv() != 0) throw DamagedIndexException("house number flags $flags")
                 if (flags and HN_PC != 0) r.next()
                 if (flags and HN_PLACE != 0) r.next()
                 if (flags and HN_PARTS != 0) {
@@ -344,7 +360,7 @@ class RegionIndex(private val db: IndexDb) {
                     else -> null
                 }?.let { it + (osm ushr 2) }
             }
-            Hn(text, lon / 1e6, lat / 1e6, pc, place, loc, dist, own)
+            Hn(text, lon / 1e6, lat / 1e6, pc, place, loc, dist, own, named = flags and HN_NAMED != 0)
         }
     }
 
@@ -525,6 +541,8 @@ class RegionIndex(private val db: IndexDb) {
         private const val HN_PLACE = 2
         private const val HN_PARTS = 4
         private const val HN_OSM = 8
+        private const val HN_NAMED = 16
+        private const val HN_KNOWN = HN_PC or HN_PLACE or HN_PARTS or HN_OSM or HN_NAMED
         /** Above every character: the end of a range of words with a prefix. */
         private const val END = "􏿿"
     }

@@ -127,7 +127,7 @@ fn cuts_an_offline_region() {
     assert!(stats.docs > 0 && stats.housenumbers > 0, "{stats:?}");
     let db = rusqlite::Connection::open(&out).unwrap();
     let meta = |k: &str| -> String { db.query_row("SELECT v FROM meta WHERE k = ?1", [k], |r| r.get(0)).unwrap() };
-    assert_eq!(meta("format"), "1");
+    assert_eq!(meta("format"), "2");
     assert_eq!(meta("region"), "koeln");
     assert_eq!(meta("docs"), stats.docs.to_string());
     let page: i64 = db.query_row("PRAGMA page_size", [], |r| r.get(0)).unwrap();
@@ -157,4 +157,28 @@ fn cuts_an_offline_region() {
     // a box without places is no region
     let sea = crate::offline::Options { bbox: [3.0, 54.0, 3.1, 54.1], region: "sea".into() };
     assert!(crate::offline::write(&e, &dir.0.join("sea.sqlite"), &sea).is_err());
+
+    // a street whose point is outside the box, one of its house numbers inside: in the region
+    let (street, lon, lat) = (0..e.n_docs)
+        .filter_map(|id| e.doc(id).map(|d| (id, d)))
+        .filter(|(_, d)| d.flags & crate::store::F_HAS_HN != 0)
+        .find_map(|(id, d)| {
+            let (first, count) = e.info(&d)?.h?;
+            (first..first + count as u64).filter_map(|i| e.hn(i)).find_map(|h| {
+                let (lon, lat) = (crate::store::dec_coord(h.lon), crate::store::dec_coord(h.lat));
+                let far = (lon - crate::store::dec_coord(d.lon)).abs().max((lat - crate::store::dec_coord(d.lat)).abs());
+                (far > 1e-4).then_some((id, lon, lat))
+            })
+        })
+        .expect("a street with a house number away from its point");
+    let edge = dir.0.join("edge.sqlite");
+    let opts = crate::offline::Options { bbox: [lon - 1e-6, lat - 1e-6, lon + 1e-6, lat + 1e-6], region: "edge".into() };
+    let stats = crate::offline::write(&e, &edge, &opts).unwrap();
+    assert!(stats.housenumbers > 0, "{stats:?}");
+    let db = rusqlite::Connection::open(&edge).unwrap();
+    let z: Vec<u8> = db.query_row("SELECT z FROM doc ORDER BY b LIMIT 1", [], |r| r.get(0)).unwrap();
+    let mut text = String::new();
+    flate2::read::ZlibDecoder::new(&z[..]).read_to_string(&mut text).unwrap();
+    let want = e.info(&e.doc(street).unwrap()).unwrap().o;
+    assert!(text.lines().any(|l| serde_json::from_str::<Value>(l).unwrap()["o"] == want.as_str()), "{want}: {text}");
 }

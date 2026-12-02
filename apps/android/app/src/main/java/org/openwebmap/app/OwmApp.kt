@@ -76,7 +76,8 @@ class AppContainer(
     private val offlineEngine = OfflineEngine(context)
 
     /** The search indexes of the downloaded regions (ADR 0014). */
-    val offlineSearch: OfflineSearchRegions = OfflineSearchRegions({ offline.installed.value }, { offline.searchFile(it) })
+    val offlineSearch: OfflineSearchRegions =
+        OfflineSearchRegions({ offline.installed.value }, { offline.searchFile(it) }, onDamaged = { offline.dropSearch(it) })
 
     // a region was deleted or replaced: the routing engine and the search let go of its files,
     // or the storage would not get the space back while the app runs
@@ -121,7 +122,7 @@ class AppContainer(
         offlineFirst = { offlineActive },
         serverOf = { settings.serverUrl },
     )
-    val geocoder = Geocoder(searchHttp, searchHttp::answersOnPhone) { strings.language }
+    val geocoder = Geocoder(searchHttp, searchHttp::answersOnPhone, searchHttp.serverOnly) { strings.language }
     val router = Router(
         RoutingHttp(
             http,
