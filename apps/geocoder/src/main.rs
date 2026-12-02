@@ -14,6 +14,7 @@ mod e2e_tests;
 mod engine;
 mod extsort;
 mod format;
+mod offline;
 mod rerank;
 mod search;
 mod server;
@@ -52,7 +53,7 @@ fn health(addr: &str) -> io::Result<()> {
 
 fn usage() -> ! {
     eprintln!(
-        "usage:\n  geocoder build --out DIR [--tmp DIR] [--mem-mb N] [--threads N] [--languages de,nl,en,fr] [--extra-tags a,b] [--max-bad-ratio 0.001] < dump.jsonl\n  geocoder serve --index DIR [--listen ADDR] [--workers N] [--deadline-ms N] [--log-slow-ms N]\n  geocoder health [ADDR]\n  geocoder query|reverse --index DIR 'QUERYSTRING'"
+        "usage:\n  geocoder build --out DIR [--tmp DIR] [--mem-mb N] [--threads N] [--languages de,nl,en,fr] [--extra-tags a,b] [--max-bad-ratio 0.001] < dump.jsonl\n  geocoder serve --index DIR [--listen ADDR] [--workers N] [--deadline-ms N] [--log-slow-ms N]\n  geocoder health [ADDR]\n  geocoder query|reverse --index DIR 'QUERYSTRING'\n  geocoder offline --index DIR --bbox W,S,E,N --region ID --out FILE.sqlite"
     );
     std::process::exit(2)
 }
@@ -136,6 +137,24 @@ fn main() -> io::Result<()> {
                     std::process::exit(1);
                 }
             }
+            Ok(())
+        }
+        "offline" => {
+            // an offline region's search index for the Android app (offline.rs)
+            let dir = PathBuf::from(arg(&args, "--index").unwrap_or_else(|| usage()));
+            let out = PathBuf::from(arg(&args, "--out").unwrap_or_else(|| usage()));
+            let bbox: Vec<f64> = arg(&args, "--bbox")
+                .unwrap_or_else(|| usage())
+                .split(',')
+                .map(|v| v.trim().parse::<f64>())
+                .collect::<Result<_, _>>()
+                .unwrap_or_else(|_| usage());
+            let [w, s, e, n] = bbox[..] else { usage() };
+            let region = arg(&args, "--region").unwrap_or_default();
+            let engine = engine::Engine::open(&dir)?;
+            let t = std::time::Instant::now();
+            let stats = offline::write(&engine, &out, &offline::Options { bbox: [w, s, e, n], region })?;
+            eprintln!("{} documents, {} bytes: {stats:?} in {:.0} s", stats.docs, stats.bytes, t.elapsed().as_secs_f64());
             Ok(())
         }
         _ => usage(),

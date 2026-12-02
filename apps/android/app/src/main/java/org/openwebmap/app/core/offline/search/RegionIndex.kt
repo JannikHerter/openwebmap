@@ -1,0 +1,613 @@
+package org.openwebmap.app.core.offline.search
+
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
+import java.io.ByteArrayOutputStream
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+import java.util.zip.Inflater
+
+/*
+ * A region search index (the SQLite file apps/geocoder/src/offline.rs writes; its layout is
+ * described there), opened for searching: the documents' records in memory, everything else
+ * read when a search needs it and kept in small caches.
+ */
+
+/** The few SQL reads the index needs; Android's SQLite on the phone (data/OfflineSearchDb.kt). */
+interface IndexDb {
+    fun <T> query(sql: String, args: Array<String>, row: (IndexRow) -> T): List<T>
+}
+
+interface IndexRow {
+    fun long(i: Int): Long
+    fun text(i: Int): String
+    fun blob(i: Int): ByteArray
+}
+
+/** The layout of the file this app reads (apps/geocoder/src/offline.rs FORMAT). */
+const val SEARCH_INDEX_FORMAT = 1
+
+class UnsupportedIndexException(val format: Int) : Exception("search index format $format, this app reads $SEARCH_INDEX_FORMAT")
+
+/** The kinds of documents (store.rs KINDS). */
+val KINDS = arrayOf("house", "street", "locality", "district", "city", "county", "state", "country", "other")
+
+const val F_STREET = 1
+const val F_HIDDEN = 2
+const val F_POSTCODE = 4
+const val F_HAS_HN = 8
+
+@Serializable
+internal class DocJson(
+    val o: String = "",
+    val n: Map<String, String> = emptyMap(),
+    val hn: String? = null,
+    val s: Map<String, String>? = null,
+    val a: List<Int> = emptyList(),
+    val pc: String? = null,
+    val cc: String = "",
+    val x: Map<String, String> = emptyMap(),
+    val e: List<Int>? = null,
+    val h: Int = 0,
+    val pts: List<List<Int>> = emptyList(),
+)
+
+/** A document's details (the server's store::Info). */
+class DocInfo(
+    /** "N123" / "W1" / "R7", empty if none */
+    val osm: String,
+    val names: Map<String, String>,
+    val housenumber: String?,
+    /** street names (for POIs and addresses; a street's own name is in `names`) */
+    val street: Map<String, String>?,
+    /** part ids of locality, district, city, county, state (0 = none) */
+    val parts: IntArray,
+    val postcode: String?,
+    /** upper case */
+    val countryCode: String,
+    val extra: Map<String, String>,
+    /** [min lon, max lat, max lon, min lat] */
+    val extent: DoubleArray?,
+    val housenumbers: Int,
+    /** centroids of the other ways merged into this street: lon, lat pairs */
+    val points: DoubleArray,
+)
+
+@Serializable
+internal class WikiJson(val t: String = "", val p: String = "")
+
+/** The first sentences of a Wikipedia article and its title. */
+class WikiText(val text: String, val title: String)
+
+/** A house number of a street. */
+class Hn(
+    val text: String,
+    val lon: Double,
+    val lat: Double,
+    /** pc id, 0 = none */
+    val postcode: Int,
+    /** the named place at this address (document id), -1 = none */
+    val place: Int,
+    /** its own locality and district (part ids, 0 = none) */
+    val locality: Int,
+    val district: Int,
+)
+
+private val json = Json { ignoreUnknownKeys = true }
+
+internal fun inflate(z: ByteArray): ByteArray {
+    val inf = Inflater()
+    try {
+        inf.setInput(z)
+        val out = ByteArrayOutputStream(z.size * 4)
+        val buf = ByteArray(64 * 1024)
+        while (!inf.finished()) {
+            val n = inf.inflate(buf)
+            if (n == 0 && (inf.needsInput() || inf.needsDictionary())) break
+            out.write(buf, 0, n)
+        }
+        return out.toByteArray()
+    } finally {
+        inf.end()
+    }
+}
+
+/** Reads varints from a byte array. */
+internal class Varints(val b: ByteArray, var at: Int = 0) {
+    fun hasMore() = at < b.size
+    fun next(): Long {
+        var v = 0L
+        var shift = 0
+        while (true) {
+            val x = b[at++].toInt() and 0xFF
+            v = v or ((x and 0x7F).toLong() shl shift)
+            if (x < 0x80) return v
+            shift += 7
+        }
+    }
+    fun int() = next().toInt()
+    fun zigzag(): Long {
+        val v = next()
+        return (v ushr 1) xor -(v and 1)
+    }
+    fun bytes(n: Int): ByteArray = b.copyOfRange(at, at + n).also { at += n }
+}
+
+/** Ascending ids of delta-encoded postings, appended to `out`. */
+internal fun decodePostings(p: ByteArray, out: IntList) {
+    if (p.isEmpty()) return
+    val body = p.copyOfRange(1, p.size)
+    val r = Varints(if (p[0].toInt() == 1) inflate(body) else body)
+    var prev = 0
+    var first = true
+    while (r.hasMore()) {
+        val v = r.int()
+        prev = if (first) v else prev + v
+        first = false
+        out.add(prev)
+    }
+}
+
+/** A growable list of ints without boxing. */
+class IntList(capacity: Int = 16) {
+    var data = IntArray(capacity)
+    var size = 0
+    fun add(v: Int) {
+        if (size == data.size) data = data.copyOf(maxOf(16, size * 2))
+        data[size++] = v
+    }
+    fun toArray(): IntArray = data.copyOf(size)
+}
+
+/** A small least-recently-used cache. */
+internal class Lru<K, V>(private val max: Int) : LinkedHashMap<K, V>(16, 0.75f, true) {
+    override fun removeEldestEntry(eldest: MutableMap.MutableEntry<K, V>?) = size > max
+}
+
+class RegionIndex(private val db: IndexDb) {
+    val format: Int
+    val region: String
+    val languages: List<String>
+    /** country code (lower case) → names */
+    val countries: Map<String, Map<String, String>>
+    /** kv id → key, value */
+    val kvKey: Array<String>
+    val kvValue: Array<String>
+    val docs: Int
+    private val docBlock: Int
+    private val wordBlock: Int
+    /** west, south, east, north */
+    val bbox: DoubleArray
+    private val recs: ByteBuffer
+
+    /** Each document's z16 tile (x << 16 | y): the map cells of every level it is in. */
+    private val tiles: IntArray
+
+    init {
+        val meta = db.query("SELECT k, v FROM meta", emptyArray()) { it.text(0) to it.text(1) }.toMap()
+        format = meta["format"]?.toIntOrNull() ?: 0
+        if (format != SEARCH_INDEX_FORMAT) throw UnsupportedIndexException(format)
+        region = meta["region"].orEmpty()
+        languages = json.decodeFromString<List<String>>(meta["languages"] ?: "[]")
+        countries = json.decodeFromString<Map<String, Map<String, String>>>(meta["countries"] ?: "{}")
+        val kv = json.decodeFromString<List<String>>(meta["kv"] ?: "[]")
+        kvKey = Array(kv.size) { kv[it].substringBefore('=') }
+        kvValue = Array(kv.size) { kv[it].substringAfter('=', "") }
+        docs = meta["docs"]?.toIntOrNull() ?: 0
+        docBlock = meta["doc_block"]?.toIntOrNull() ?: error("search index: no doc_block")
+        wordBlock = meta["word_block"]?.toIntOrNull() ?: error("search index: no word_block")
+        bbox = json.decodeFromString<List<Double>>(meta["bbox"] ?: "[0,0,0,0]").toDoubleArray()
+        // the records of all documents, as the server's docs.bin (16 bytes each)
+        recs = ByteBuffer.allocateDirect(docs * REC_SIZE).order(ByteOrder.LITTLE_ENDIAN)
+        db.query("SELECT z FROM rec ORDER BY i", emptyArray()) { it.blob(0) }.forEach { z ->
+            recs.put(inflate(z))
+        }
+        if (recs.position() != docs * REC_SIZE) error("search index: ${recs.position() / REC_SIZE} records for $docs documents")
+        tiles = IntArray(docs) { id ->
+            val (x, y) = tile(lon(id), lat(id), REV_ZOOM)
+            (x shl 16) or y
+        }
+    }
+
+    fun tile16(id: Int): Int = tiles[id]
+
+    fun lon(id: Int): Double = recs.getInt(id * REC_SIZE) / 1e7
+    fun lat(id: Int): Double = recs.getInt(id * REC_SIZE + 4) / 1e7
+    fun importance(id: Int): Double = recs.getFloat(id * REC_SIZE + 8).toDouble()
+    fun kv(id: Int): Int = recs.getShort(id * REC_SIZE + 12).toInt() and 0xFFFF
+    fun kind(id: Int): Int = recs.get(id * REC_SIZE + 14).toInt() and 0xFF
+    fun flags(id: Int): Int = recs.get(id * REC_SIZE + 15).toInt() and 0xFF
+
+    // ---- documents and house numbers ---------------------------------------------------------
+
+    /** A block of documents: its JSON lines and where each starts. */
+    private class DocBlock(val bytes: ByteArray, val starts: IntArray)
+
+    /** A block of streets' house numbers: where each street's begin (-1: none). */
+    private class HnBlock(val bytes: ByteArray, val starts: IntArray)
+
+    private val docBlocks = Lru<Int, DocBlock>(64)
+    private val docCache = Lru<Int, DocInfo>(4096)
+    private val hnBlocks = Lru<Int, HnBlock>(64)
+    private val hnCache = Lru<Int, Array<Hn>>(1024)
+    private val partCache = HashMap<Int, Map<String, String>?>()
+    private val pcCache = HashMap<Int, String?>()
+
+    @Synchronized
+    fun info(id: Int): DocInfo? {
+        if (id < 0 || id >= docs) return null
+        docCache[id]?.let { return it }
+        val b = id / docBlock
+        val block = docBlocks[b] ?: run {
+            val z = db.query("SELECT z FROM doc WHERE b = ?", arrayOf(b.toString())) { it.blob(0) }.firstOrNull() ?: return null
+            val bytes = inflate(z)
+            val starts = IntList(docBlock + 1)
+            starts.add(0)
+            for (i in bytes.indices) if (bytes[i] == '\n'.code.toByte()) starts.add(i + 1)
+            DocBlock(bytes, starts.toArray()).also { docBlocks[b] = it }
+        }
+        val i = id % docBlock
+        if (i + 1 >= block.starts.size) return null
+        val line = String(block.bytes, block.starts[i], block.starts[i + 1] - block.starts[i] - 1, Charsets.UTF_8)
+        return toInfo(json.decodeFromString<DocJson>(line)).also { docCache[id] = it }
+    }
+
+    private fun toInfo(d: DocJson) = DocInfo(
+        osm = d.o,
+        names = d.n,
+        housenumber = d.hn,
+        street = d.s,
+        parts = IntArray(5) { d.a.getOrElse(it) { 0 } },
+        postcode = d.pc,
+        countryCode = d.cc,
+        extra = d.x,
+        extent = d.e?.takeIf { it.size == 4 }?.map { it / 1e6 }?.toDoubleArray(),
+        housenumbers = d.h,
+        points = DoubleArray(d.pts.size * 2) { i -> d.pts[i / 2].getOrElse(i % 2) { 0 } / 1e6 },
+    )
+
+    /** The house numbers of a street (sorted by normalized number), empty if it has none. */
+    @Synchronized
+    fun housenumbers(street: Int): Array<Hn> {
+        hnCache[street]?.let { return it }
+        val b = street / docBlock
+        val block = hnBlocks[b] ?: run {
+            val z = db.query("SELECT z FROM hn WHERE b = ?", arrayOf(b.toString())) { it.blob(0) }.firstOrNull()
+            (if (z == null) HnBlock(ByteArray(0), IntArray(0)) else indexHnBlock(inflate(z))).also { hnBlocks[b] = it }
+        }
+        val at = block.starts.getOrNull(street % docBlock) ?: -1
+        val out = if (at < 0) emptyArray() else decodeStreet(street, Varints(block.bytes, at))
+        hnCache[street] = out
+        return out
+    }
+
+    /** Where each street of a block begins (the streets' numbers are skipped, not decoded). */
+    private fun indexHnBlock(bytes: ByteArray): HnBlock {
+        val r = Varints(bytes)
+        val starts = IntArray(docBlock) { -1 }
+        repeat(r.int()) {
+            val at = r.at
+            val local = r.int()
+            starts[local] = at
+            repeat(r.int()) {
+                val len = r.int() // the number's text
+                r.at += len
+                r.next()
+                r.next()
+                val flags = r.b[r.at++].toInt()
+                if (flags and HN_PC != 0) r.next()
+                if (flags and HN_PLACE != 0) r.next()
+                if (flags and HN_PARTS != 0) {
+                    r.next()
+                    r.next()
+                }
+            }
+        }
+        return HnBlock(bytes, starts)
+    }
+
+    private fun decodeStreet(street: Int, r: Varints): Array<Hn> {
+        r.int() // its index in the block
+        val count = r.int()
+        var lon = roundAway(recs.getInt(street * REC_SIZE) / 10.0)
+        var lat = roundAway(recs.getInt(street * REC_SIZE + 4) / 10.0)
+        var pc = 0
+        var loc = 0
+        var dist = 0
+        return Array(count) {
+            val text = r.bytes(r.int()).decodeToString()
+            lon += r.zigzag()
+            lat += r.zigzag()
+            val flags = r.b[r.at++].toInt()
+            if (flags and HN_PC != 0) pc = r.int()
+            val place = if (flags and HN_PLACE != 0) r.int() else -1
+            if (flags and HN_PARTS != 0) {
+                loc = r.int()
+                dist = r.int()
+            }
+            Hn(text, lon / 1e6, lat / 1e6, pc, place, loc, dist)
+        }
+    }
+
+    @Synchronized
+    fun part(id: Int): Map<String, String>? {
+        if (id <= 0) return null
+        return partCache.getOrPut(id) {
+            db.query("SELECT j FROM part WHERE id = ?", arrayOf(id.toString())) { it.text(0) }.firstOrNull()
+                ?.let { json.decodeFromString<Map<String, String>>(it) }
+        }
+    }
+
+    @Synchronized
+    fun postcodeText(id: Int): String? {
+        if (id <= 0) return null
+        return pcCache.getOrPut(id) {
+            db.query("SELECT s FROM pc WHERE id = ?", arrayOf(id.toString())) { it.text(0) }.firstOrNull()
+        }
+    }
+
+    // ---- postings ------------------------------------------------------------------------------
+
+    private fun postings(sql: String, args: Array<String>): IntArray {
+        val out = IntList(256)
+        db.query(sql, args) { it.blob(0) }.forEach { decodePostings(it, out) }
+        return out.toArray()
+    }
+
+    /** Documents with this whole name word (the server's `nf` field). */
+    fun nameWord(w: String): IntArray = postings("SELECT p FROM nw WHERE w = ? ORDER BY k", arrayOf(w))
+
+    /**
+     * Documents with any of these name words (word ids, ascending), ascending. A word's id is
+     * its rank in `nw`: neighbouring ids are one range of rows, read with one query (a word
+     * being typed has thousands of similar words, mostly in runs: "sc…", "sh…").
+     */
+    fun nameWords(ids: IntArray): IntArray {
+        if (ids.isEmpty()) return IntArray(0)
+        val list = words()
+        val out = IntList(1024)
+        var i = 0
+        while (i < ids.size) {
+            var j = i
+            while (j + 1 < ids.size && ids[j + 1] == ids[j] + 1) j++
+            val first = list.get(ids[i])
+            val last = list.get(ids[j])
+            if (first != null && last != null) {
+                val rows = if (i == j) {
+                    db.query("SELECT p FROM nw WHERE w = ?", arrayOf(first)) { it.blob(0) }
+                } else {
+                    db.query("SELECT p FROM nw WHERE w >= ? AND w <= ?", arrayOf(first, last)) { it.blob(0) }
+                }
+                for (p in rows) decodePostings(p, out)
+            }
+            i = j + 1
+        }
+        return sortedDistinct(out.toArray())
+    }
+
+    fun nameWordCount(w: String): Int =
+        db.query("SELECT n FROM nw WHERE w = ? AND k = 0", arrayOf(w)) { it.long(0).toInt() }.firstOrNull() ?: 0
+
+    fun ctxWord(w: String): IntArray = postings("SELECT p FROM cw WHERE w = ? ORDER BY k", arrayOf(w))
+
+    fun ctxWordCount(w: String): Int =
+        db.query("SELECT n FROM cw WHERE w = ? AND k = 0", arrayOf(w)) { it.long(0).toInt() }.firstOrNull() ?: 0
+
+    /**
+     * Documents with a name word starting with `prefix` (the server's `n` field): of one to three
+     * characters stored as such, longer ones from the words.
+     */
+    fun namePrefix(prefix: String): IntArray {
+        val n = prefix.codePointCount(0, prefix.length)
+        if (n <= 3) return postings("SELECT p FROM npx WHERE w = ? ORDER BY k", arrayOf(prefix))
+        return unionOfRange("nw", prefix)
+    }
+
+    /** Documents with an address word starting with `prefix` (the server's `c` field). */
+    fun ctxPrefix(prefix: String): IntArray {
+        val n = prefix.codePointCount(0, prefix.length)
+        if (n <= 3) return postings("SELECT p FROM cpx WHERE w = ? ORDER BY k", arrayOf(prefix))
+        return unionOfRange("cw", prefix)
+    }
+
+    /**
+     * How many documents have an address word starting with `prefix`: exact up to three
+     * characters, else the sum over the words (a document with two of them counts twice), at
+     * most all documents. For the words' rarity only.
+     */
+    fun ctxPrefixCount(prefix: String): Int {
+        val n = prefix.codePointCount(0, prefix.length)
+        val sql = if (n <= 3) "SELECT n FROM cpx WHERE w = ? AND k = 0" else "SELECT SUM(n) FROM cw WHERE w >= ? AND w < ? AND k = 0"
+        val args = if (n <= 3) arrayOf(prefix) else arrayOf(prefix, prefix + END)
+        return minOf(docs.toLong(), db.query(sql, args) { it.long(0) }.firstOrNull() ?: 0L).toInt()
+    }
+
+    private fun unionOfRange(table: String, prefix: String): IntArray {
+        val lists = ArrayList<IntArray>()
+        val out = IntList(256)
+        var lastWord: String? = null
+        db.query("SELECT w, p FROM $table WHERE w >= ? AND w < ? ORDER BY w, k", arrayOf(prefix, prefix + END)) {
+            it.text(0) to it.blob(1)
+        }.forEach { (w, p) ->
+            if (w != lastWord && out.size > 0) {
+                lists += out.toArray()
+                out.size = 0
+            }
+            lastWord = w
+            decodePostings(p, out)
+        }
+        if (out.size > 0) lists += out.toArray()
+        return unionAll(lists)
+    }
+
+    /** The documents and streets with house numbers of a z16 cell. */
+    fun revCell(cell: Long): Pair<IntArray, IntArray> =
+        db.query("SELECT d, s FROM rev WHERE c = ?", arrayOf(cell.toString())) {
+            val d = IntList(32)
+            decodePostings(it.blob(0), d)
+            val s = IntList(8)
+            decodePostings(it.blob(1), s)
+            d.toArray() to s.toArray()
+        }.firstOrNull() ?: (IntArray(0) to IntArray(0))
+
+    /** The rev cells of a column x from row y0 to y1. */
+    fun revColumn(x: Int, y0: Int, y1: Int): List<Pair<IntArray, IntArray>> {
+        val lo = (x.toLong() shl 16) or y0.toLong()
+        val hi = (x.toLong() shl 16) or y1.toLong()
+        return db.query("SELECT d, s FROM rev WHERE c >= ? AND c <= ?", arrayOf(lo.toString(), hi.toString())) {
+            val d = IntList(32)
+            decodePostings(it.blob(0), d)
+            val s = IntList(8)
+            decodePostings(it.blob(1), s)
+            d.toArray() to s.toArray()
+        }
+    }
+
+    // ---- Wikipedia's texts ---------------------------------------------------------------------
+
+    /** Whether the file has Wikipedia's texts (scripts/data/offline-wiki-texts.py). */
+    private val hasWiki: Boolean by lazy {
+        db.query("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'wiki'", emptyArray()) { it.text(0) }.isNotEmpty()
+    }
+
+    /** The short Wikipedia texts of a document by language (none: empty). */
+    fun wiki(id: Int): Map<String, WikiText> {
+        if (!hasWiki) return emptyMap()
+        val z = db.query("SELECT z FROM wiki WHERE id = ?", arrayOf(id.toString())) { it.blob(0) }.firstOrNull() ?: return emptyMap()
+        return runCatching {
+            json.decodeFromString<Map<String, WikiJson>>(inflate(z).decodeToString()).mapValues { WikiText(it.value.t, it.value.p) }
+        }.getOrDefault(emptyMap())
+    }
+
+    // ---- typos ---------------------------------------------------------------------------------
+
+    /** Word ids of the name words with this three-character chunk. */
+    fun trigramWords(t: String): IntArray = postings("SELECT p FROM tri WHERE t = ?", arrayOf(t))
+
+    /** All name words by id (their rank in `nw`): loaded at the first typo search. */
+    private var wordList: WordList? = null
+
+    @Synchronized
+    fun words(): WordList = wordList ?: run {
+        val bytes = java.io.ByteArrayOutputStream()
+        db.query("SELECT z FROM wl ORDER BY b", emptyArray()) { it.blob(0) }.forEachIndexed { i, z ->
+            if (i > 0) bytes.write('\n'.code)
+            bytes.write(inflate(z))
+        }
+        WordList(bytes.toByteArray()).also { wordList = it }
+    }
+
+    /** A name word by its id. */
+    fun word(id: Int): String? = words().get(id)
+
+    companion object {
+        const val REC_SIZE = 16
+        private const val HN_PC = 1
+        private const val HN_PLACE = 2
+        private const val HN_PARTS = 4
+        /** Above every character: the end of a range of words with a prefix. */
+        private const val END = "􏿿"
+    }
+}
+
+/** Rust's `f64::round`: halves away from zero. */
+private fun roundAway(v: Double): Long = if (v < 0) -Math.round(-v) else Math.round(v)
+
+// ---- sorted id sets ----------------------------------------------------------------------------
+
+/** The union of ascending id lists, ascending and without repeats. */
+fun unionAll(lists: List<IntArray>): IntArray {
+    var level = lists.filter { it.isNotEmpty() }
+    if (level.isEmpty()) return IntArray(0)
+    // merged in pairs, round by round: each id is copied once per round
+    while (level.size > 1) {
+        level = level.chunked(2).map { if (it.size == 2) union2(it[0], it[1]) else it[0] }
+    }
+    return level[0]
+}
+
+private fun union2(a: IntArray, b: IntArray): IntArray {
+    val out = IntArray(a.size + b.size)
+    var i = 0
+    var j = 0
+    var n = 0
+    while (i < a.size && j < b.size) {
+        val x = a[i]
+        val y = b[j]
+        when {
+            x < y -> { out[n++] = x; i++ }
+            y < x -> { out[n++] = y; j++ }
+            else -> { out[n++] = x; i++; j++ }
+        }
+    }
+    while (i < a.size) out[n++] = a[i++]
+    while (j < b.size) out[n++] = b[j++]
+    return if (n == out.size) out else out.copyOf(n)
+}
+
+/** The words of a region, separated by newlines, with where each starts. */
+class WordList(private val bytes: ByteArray) {
+    private val starts: IntArray
+    init {
+        val s = IntList(bytes.size / 8)
+        s.add(0)
+        for (i in bytes.indices) if (bytes[i] == '\n'.code.toByte()) s.add(i + 1)
+        s.add(bytes.size + 1)
+        starts = s.toArray()
+    }
+    val size: Int get() = starts.size - 1
+
+    /** Length in bytes (UTF-8): a word's length in characters when it is ASCII. */
+    fun byteLength(id: Int): Int = starts[id + 1] - starts[id] - 1
+
+    fun get(id: Int): String? {
+        if (id < 0 || id >= size) return null
+        return String(bytes, starts[id], byteLength(id), Charsets.UTF_8)
+    }
+}
+
+/** The ids sorted, each once. */
+internal fun sortedDistinct(ids: IntArray): IntArray {
+    if (ids.isEmpty()) return ids
+    ids.sort()
+    var n = 1
+    for (k in 1 until ids.size) if (ids[k] != ids[n - 1]) ids[n++] = ids[k]
+    return if (n == ids.size) ids else ids.copyOf(n)
+}
+
+/** Ids in both ascending lists. */
+fun intersect(a: IntArray, b: IntArray): IntArray {
+    if (a.isEmpty() || b.isEmpty()) return IntArray(0)
+    // a few ids in a long list: looked up instead of walked past
+    if (a.size * 32 < b.size) return lookup(a, b)
+    if (b.size * 32 < a.size) return lookup(b, a)
+    val out = IntArray(minOf(a.size, b.size))
+    var i = 0
+    var j = 0
+    var n = 0
+    while (i < a.size && j < b.size) {
+        when {
+            a[i] < b[j] -> i++
+            a[i] > b[j] -> j++
+            else -> { out[n++] = a[i]; i++; j++ }
+        }
+    }
+    return out.copyOf(n)
+}
+
+private fun lookup(few: IntArray, many: IntArray): IntArray {
+    val out = IntArray(few.size)
+    var n = 0
+    var from = 0
+    for (x in few) {
+        val i = java.util.Arrays.binarySearch(many, from, many.size, x)
+        if (i >= 0) {
+            out[n++] = x
+            from = i + 1
+        } else {
+            from = -i - 1
+            if (from >= many.size) break
+        }
+    }
+    return out.copyOf(n)
+}

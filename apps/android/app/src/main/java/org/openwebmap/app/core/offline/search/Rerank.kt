@@ -1,0 +1,154 @@
+package org.openwebmap.app.core.offline.search
+
+/*
+ * Port of apps/geocoder/src/rerank.rs (Photon 1.3's QueryReranker): how much of the query a
+ * result's name and address explain, 0..1 (1 = the localized name is the query).
+ */
+
+class View(
+    /** name in the request language (with Photon's fallbacks), normalized */
+    var name: String? = null,
+    /** default and alt names (normalized, split at ';') */
+    val secondary: MutableList<String> = ArrayList(),
+    /** the names in the other indexed languages (normalized) */
+    val others: MutableList<String> = ArrayList(),
+    var housenumber: String? = null,
+    var street: String? = null,
+    /** city, state, county, district names, postcode (+ without space), country: normalized */
+    val terms: MutableList<String> = ArrayList(),
+    val countryCode: String = "",
+    val countryNames: List<String> = emptyList(),
+    val importance: Double = 0.0,
+)
+
+class RerankQuery(raw: String) {
+    val norm: String = normPhrase(raw)
+    val multiTerm: Boolean = raw.contains(',')
+    val full: Boolean = raw.endsWith(' ')
+}
+
+private fun len(s: String): Double = s.codePointCount(0, s.length).toDouble()
+
+/** Removes " term " (keeping one space) from todo if present. */
+private fun take(todo: StringBuilder, term: String): Boolean {
+    if (term.isEmpty()) return false
+    val pat = " $term "
+    val i = todo.indexOf(pat)
+    if (i < 0) return false
+    todo.delete(i + 1, i + pat.length)
+    return true
+}
+
+private fun blank(todo: CharSequence) = todo.isBlank()
+
+private fun matchMain(todo: StringBuilder, name: String?): Double {
+    if (name == null) return 0.0
+    if (take(todo, name)) return len(name)
+    val words = name.split(' ').filter { it.isNotEmpty() }
+    var m = 0.0
+    if (words.size > 1) {
+        for (w in words) if (take(todo, w)) m += len(w)
+    }
+    return m * 0.6
+}
+
+private fun matchCountry(todo: StringBuilder, name: String): Double {
+    if (name.isEmpty()) return 0.0
+    val pat = " $name "
+    // (Rust compares byte lengths)
+    if (pat.toByteArray().size < todo.toString().toByteArray().size) {
+        if (todo.startsWith(pat)) {
+            todo.delete(0, pat.length - 1)
+            return len(name)
+        }
+        if (todo.endsWith(pat)) {
+            todo.delete(todo.length - pat.length + 1, todo.length)
+            return len(name)
+        }
+    }
+    return 0.0
+}
+
+private fun matchHousenumber(todo: StringBuilder, hn: String?): Double {
+    if (hn == null) return 0.0
+    if (take(todo, hn)) return len(hn)
+    val sp = hn.indexOf(' ')
+    if (sp >= 0) {
+        val pat = " ${hn.substring(0, sp)} "
+        val i = todo.indexOf(pat)
+        if (i > 0) {
+            todo.delete(i + 1, i + 1 + sp)
+            // (Rust: the byte length of the first word)
+            return 0.5 * hn.substring(0, sp).toByteArray().size
+        }
+    }
+    return 0.0
+}
+
+fun rerank(q: RerankQuery, r: View): Double {
+    val query = q.norm
+    if (query.isEmpty()) return 0.0
+    r.name?.let { name ->
+        if (!q.multiTerm) {
+            if (query == name) return 1.0
+            if (name.startsWith(query)) {
+                val rest = name.substring(query.length)
+                if (rest.startsWith(' ')) return 0.9
+                if (!q.full) return 0.8
+            }
+        }
+    }
+    // the query is the name in another language or the local name
+    if (!q.multiTerm) {
+        for (n in r.secondary.asSequence() + r.others.asSequence()) {
+            if (query == n) return 0.95
+            if (n.startsWith(query)) {
+                val rest = n.substring(query.length)
+                if (rest.startsWith(' ')) return 0.85
+                if (!q.full) return 0.75
+            }
+        }
+    }
+    val qlen = len(query)
+    var matches = 0.0
+    val todo = StringBuilder(" $query ")
+    var cc = matchCountry(todo, r.countryCode)
+    for (c in r.countryNames) {
+        if (cc > 0.0) break
+        cc = matchCountry(todo, c)
+    }
+    matches += 0.85 * cc
+    val resultTerms = ArrayList<String>()
+    val hn = matchHousenumber(todo, r.housenumber)
+    if (hn > 0.0) {
+        matches += hn
+        matches += matchMain(todo, r.street)
+        r.name?.let { resultTerms += it }
+        resultTerms.addAll(r.secondary)
+    } else {
+        var main = matchMain(todo, r.name)
+        for (n in r.secondary) {
+            if (main > 0.0) break
+            main = matchMain(todo, n) * 0.9
+        }
+        matches += main
+        r.street?.let { resultTerms += it }
+    }
+    if (blank(todo)) return 0.8 * matches / qlen
+    resultTerms.addAll(r.terms)
+    val rematch = ArrayList<String>()
+    for (term in resultTerms) {
+        if (term.isEmpty()) continue
+        if (take(todo, term)) {
+            matches += 0.8 * len(term)
+            if (blank(todo)) return 0.8 * matches / qlen
+            continue
+        }
+        rematch.addAll(term.split(' ').filter { it.isNotEmpty() })
+    }
+    for (w in todo.split(' ').filter { it.isNotEmpty() }) {
+        if (rematch.any { it.startsWith(w) }) matches += 0.4 * len(w)
+    }
+    if (matches == 0.0) return 0.5 * r.importance
+    return 0.8 * matches / qlen
+}

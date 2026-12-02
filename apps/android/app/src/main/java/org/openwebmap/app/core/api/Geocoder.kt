@@ -268,14 +268,22 @@ private fun addressFirst(places: List<Place>, query: String, near: (Place) -> Bo
 /** How long the far and native-name queries may hold up suggestions. */
 private const val OPTIONAL_DEADLINE_MS = 1200L
 
+/** Places found, and whether the phone found them (its downloaded regions: no server asked). */
+class Found(val places: List<Place>, val fromPhone: Boolean = false)
+
 class Geocoder(
     private val http: Http,
+    /**
+     * The phone answers the next search itself (`SearchHttp`): one query then, not the
+     * server's set of four (they would each search the same regions).
+     */
+    private val phoneAnswers: () -> Boolean = { false },
     /** UI language (two letters); results and country names come in it when the index has it. */
     private val language: () -> String,
 ) {
     private val lang: String get() = language().takeIf { it in SEARCH_LANGUAGES } ?: "default"
 
-    private suspend fun search(params: List<Pair<String, String>>, path: String = "/api/search/api"): List<Place> {
+    private suspend fun search(params: List<Pair<String, String>>, path: String = "/api/search/api"): Found {
         val res = http.get(path, params)
         if (!res.ok) throw ApiException("search failed: HTTP ${res.status}")
         val data = try {
@@ -284,14 +292,18 @@ class Geocoder(
             throw ApiException("search: unreadable answer", e)
         }
         val language = language()
-        return data.features.mapNotNull { placeFromPhoton(it, language) }
+        return Found(data.features.mapNotNull { placeFromPhoton(it, language) }, res.local)
     }
 
     /**
      * Suggestions for what was typed, biased towards `near` (the map centre) at `zoom`. Without
      * `near`, the geocoder's own order.
      */
-    suspend fun searchPlaces(query: String, near: LngLat? = null, zoom: Double = 12.0, limit: Int = 8): List<Place> {
+    suspend fun searchPlaces(query: String, near: LngLat? = null, zoom: Double = 12.0, limit: Int = 8): List<Place> =
+        find(query, near, zoom, limit).places
+
+    /** `searchPlaces`, saying whether the phone answered. */
+    suspend fun find(query: String, near: LngLat? = null, zoom: Double = 12.0, limit: Int = 8): Found {
         val q = expandAbbreviations(query)
         val base = listOf("q" to q, "limit" to limit.toString(), "lang" to lang)
         if (near == null) return search(base)
@@ -303,11 +315,17 @@ class Geocoder(
             "zoom" to min(16.0, max(4.0, zoom + 2)).roundToInt().toString(),
             "location_bias_scale" to "0.3",
         )
+        // the phone's own search: its one query searches every word in names and addresses
+        // across the regions already, with the names of all languages
+        if (phoneAnswers()) {
+            val local = search(base + bias)
+            return Found(mergeResults(local.places, emptyList(), q, limit, SearchView(near, max(10.0, 40_000 / 2.0.pow(zoom)))), local.fromPhone)
+        }
         // the unbiased queries are best effort: if they fail or take long, local results show
         suspend fun bestEffort(params: List<Pair<String, String>>): List<Place> =
             withTimeoutOrNull(OPTIONAL_DEADLINE_MS) {
                 try {
-                    search(params)
+                    search(params).places
                 } catch (e: CancellationException) {
                     throw e
                 } catch (_: Exception) {
@@ -335,9 +353,13 @@ class Geocoder(
             }
             // about half the width of the view: what the user is looking at
             val radiusKm = max(10.0, 40_000 / 2.0.pow(zoom))
-            mergeResults(
-                local.await(), global.await(), q, limit, SearchView(near, radiusKm),
-                native.await(), airports.await(),
+            val mine = local.await()
+            Found(
+                mergeResults(
+                    mine.places, global.await(), q, limit, SearchView(near, radiusKm),
+                    native.await(), airports.await(),
+                ),
+                mine.fromPhone,
             )
         }
     }
@@ -364,7 +386,11 @@ class Geocoder(
      * Places of given OSM tags (e.g. "amenity:restaurant") around a point, nearest first, with
      * their OSM details (opening hours, cuisine, …).
      */
-    suspend fun nearby(center: LngLat, osmTags: List<String>, radiusKm: Double = 5.0, limit: Int = 30): List<Place> {
+    suspend fun nearby(center: LngLat, osmTags: List<String>, radiusKm: Double = 5.0, limit: Int = 30): List<Place> =
+        findNearby(center, osmTags, radiusKm, limit).places
+
+    /** `nearby`, saying whether the phone answered. */
+    suspend fun findNearby(center: LngLat, osmTags: List<String>, radiusKm: Double = 5.0, limit: Int = 30): Found {
         val params = listOf(
             "lon" to "%.6f".format(Locale.ROOT, center.lon),
             "lat" to "%.6f".format(Locale.ROOT, center.lat),
@@ -372,8 +398,8 @@ class Geocoder(
             "limit" to limit.toString(),
             "lang" to lang,
         ) + osmTags.map { "osm_tag" to it }
-        return search(params, "/api/search/reverse")
-            .filter { it.name.isNotEmpty() && !Regex("^-?\\d").containsMatchIn(it.name) }
+        val found = search(params, "/api/search/reverse")
+        return Found(found.places.filter { it.name.isNotEmpty() && !Regex("^-?\\d").containsMatchIn(it.name) }, found.fromPhone)
     }
 
     /**
@@ -394,6 +420,6 @@ class Geocoder(
                 "location_bias_scale" to "0.1",
             ),
         )
-        return found.firstOrNull { it.osmType == type && it.osmId == id }
+        return found.places.firstOrNull { it.osmType == type && it.osmId == id }
     }
 }

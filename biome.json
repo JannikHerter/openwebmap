@@ -9,6 +9,7 @@
       "!**/*.md",
       "!**/*.svg",
       "!**/imagery-coverage.json",
+      "!apps/geocoder/testdata/text-vectors.json",
       "!apps/android/app/src/main/assets"
     ]
   },

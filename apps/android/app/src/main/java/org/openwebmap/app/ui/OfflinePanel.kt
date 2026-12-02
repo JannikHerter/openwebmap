@@ -54,9 +54,11 @@ internal fun OfflinePanel(vm: AppViewModel, ui: UiState, prefs: Prefs) {
             Text(stringResource(R.string.offlineNoneInstalled), Modifier.padding(horizontal = 16.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         for (region in installed) {
-            // the server has a newer build of it
-            val newer = ui.offlineAvailable?.firstOrNull { it.id == region.id && it.built != region.built }
-            RegionRow(region.name, size(region.bytes), "installed-${region.id}") {
+            // the server has a newer build of it (or one with a search index this one lacks)
+            val newer = ui.offlineAvailable?.firstOrNull { region.updatedBy(it) }
+            // its search index needs a newer app (the map and routes work)
+            val detail = if (region.searchTooNew) stringResource(R.string.offlineSearchNeedsApp, size(region.bytes)) else size(region.bytes)
+            RegionRow(region.name, detail, "installed-${region.id}") {
                 // one download at a time (a failed one that still shows is none)
                 if (newer != null && (download == null || download?.problem != null)) {
                     TextButton(onClick = { vm.downloadRegion(newer) }) { Text(stringResource(R.string.offlineUpdate)) }

@@ -12,6 +12,7 @@ import org.openwebmap.app.core.api.ApiException
 import org.openwebmap.app.core.api.HttpResponse
 import org.openwebmap.app.core.geo.LngLat
 import org.openwebmap.app.core.geo.encodePolyline
+import org.openwebmap.app.core.offline.search.SEARCH_INDEX_FORMAT
 import org.openwebmap.app.testing.FakeHttp
 import org.openwebmap.app.testing.ok
 import java.io.File
@@ -62,6 +63,34 @@ class OfflineRegionsTest {
         // and back: what the phone keeps of its own regions
         assertEquals(listOf(koeln, nrw), parseRegions(encodeRegions(listOf(koeln, nrw))))
         assertEquals(252L, koeln.bytes)
+    }
+
+    @Test
+    fun `a region's search index is downloaded when this app reads its format`() {
+        val list = parseRegions(
+            """{"regions":[
+            {"id":"koeln","name":"Köln","bbox":[6.8,50.85,7.1,51.05],"mapBytes":12,"routingBytes":240,"built":"20261128T130623Z","searchBytes":30,"searchFormat":$SEARCH_INDEX_FORMAT},
+            {"id":"newer","name":"x","bbox":[6.8,50.85,7.1,51.05],"mapBytes":12,"routingBytes":240,"built":"20261128T130623Z","searchBytes":30,"searchFormat":${SEARCH_INDEX_FORMAT + 1}},
+            {"id":"older","name":"x","bbox":[6.8,50.85,7.1,51.05],"mapBytes":12,"routingBytes":240,"built":"20261128T130623Z"},
+            {"id":"odd","name":"x","bbox":[6.8,50.85,7.1,51.05],"mapBytes":12,"routingBytes":240,"built":"20261128T130623Z","searchBytes":-1,"searchFormat":1}]}""",
+        )
+        assertEquals(listOf("koeln", "newer", "older"), list.map { it.id })
+        val (withSearch, newer, older) = list
+        assertTrue(withSearch.searchReadable)
+        assertEquals(12L + 240 + 30, withSearch.bytes)
+        // a format only a newer app reads: map and routing without it, and the app says so
+        assertFalse(newer.searchReadable)
+        assertTrue(newer.searchTooNew)
+        assertEquals(12L + 240, newer.bytes)
+        // a build from before search indexes
+        assertFalse(older.searchReadable)
+        assertFalse(older.searchTooNew)
+        // on the phone without an index: the same build with one is worth the download ("Update")
+        assertTrue(koeln.updatedBy(koeln.copy(searchBytes = 30, searchFormat = SEARCH_INDEX_FORMAT)))
+        assertFalse(koeln.updatedBy(koeln.copy(searchBytes = 30, searchFormat = SEARCH_INDEX_FORMAT + 1)))
+        assertFalse(koeln.updatedBy(koeln))
+        assertTrue(koeln.updatedBy(koeln.copy(built = "20261205T100000Z")))
+        assertFalse(withSearch.updatedBy(withSearch))
     }
 
     @Test

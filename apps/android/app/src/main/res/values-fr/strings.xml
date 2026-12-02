@@ -132,6 +132,7 @@
     <string name="offlineDiscard">Supprimer la partie téléchargée de %1$s</string>
     <string name="offlineDownload">Télécharger</string>
     <string name="offlineOffer">Carte hors ligne · %1$s</string>
+    <string name="offlineSearchNeedsApp">%1$s · la recherche demande une version plus récente de l\'app</string>
     <string name="offlineDownloading">%1$s sur %2$s</string>
     <string name="offlineFailed">Le téléchargement s\'est arrêté. Touchez Télécharger pour continuer.</string>
     <string name="offlineInstalled">Sur cet appareil</string>
@@ -146,7 +147,7 @@
     <string name="offlineNoRegions">Ce serveur ne propose pas de régions hors ligne.</string>
     <string name="offlineNoSpace">Pas assez d\'espace libre pour cette région.</string>
     <string name="offlineUpdate">Mettre à jour</string>
-    <string name="offlineWhat">Fonctionne hors ligne : la carte d\'une région, les itinéraires en voiture, à vélo et à pied dans cette région, et la navigation. La recherche, les transports en commun et le trafic en direct nécessitent une connexion.</string>
+    <string name="offlineWhat">Fonctionne hors ligne : la carte d\'une région, les itinéraires en voiture, à vélo et à pied dans cette région, la navigation et la recherche. Les transports en commun et le trafic en direct nécessitent une connexion.</string>
     <string name="openingHours">Horaires d\'ouverture</string>
     <string name="openNow">Ouvert</string>
     <string name="opensAt">ouvre à %1$s</string>
@@ -183,6 +184,7 @@
     <string name="saved">Enregistré</string>
     <string name="savedPlaces">Lieux enregistrés</string>
     <string name="searchError">La recherche n\'est pas disponible pour le moment.</string>
+    <string name="searchOfflineHint">Hors ligne : résultats des régions téléchargées</string>
     <string name="searchPlaceholder">Rechercher un lieu ou une adresse</string>
     <string name="searching">Recherche…</string>
     <string name="server">Serveur</string>

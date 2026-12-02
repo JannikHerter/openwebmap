@@ -417,6 +417,20 @@ class GeocoderTest {
     }
 
     @Test
+    fun `when the phone answers, a search asks one question and says so`() = runTest {
+        http.on("/api/search/api") { r -> koelnerDom(r).let { HttpResponse(it.status, it.body, local = true) } }
+        val phone = Geocoder(http, phoneAnswers = { true }) { language }
+        val found = phone.find("Kölner Dom", near = amsterdam, zoom = 12.0)
+        assertEquals(listOf("local"), searches().map { it.kind() })
+        assertTrue(found.fromPhone)
+        // (the answer of the local query alone, in its order)
+        assertTrue(found.places.isNotEmpty())
+        // the server's answer is no phone's
+        http.on("/api/search/api", ::koelnerDom)
+        assertFalse(geocoder.find("Kölner Dom", near = amsterdam, zoom = 12.0).fromPhone)
+    }
+
+    @Test
     fun `the search is biased more tightly than the view, between zoom 4 and 16`() = runTest {
         http.on("/api/search/api", ::koelnerDom)
         suspend fun biasAt(zoom: Double): String? {

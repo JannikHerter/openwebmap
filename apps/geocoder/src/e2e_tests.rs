@@ -106,3 +106,55 @@ fn refuses_bad_input_and_existing_index() {
     build::build(&bytes[..], &build::Options { max_bad_ratio: 0.1, ..options(&dir) }).unwrap();
     assert!(build::build(FIXTURE.as_bytes(), &opts).is_err(), "existing index");
 }
+
+/// An offline region cut from the fixture's index (offline.rs): only the places in its box, and
+/// the tables the Android app reads.
+#[test]
+fn cuts_an_offline_region() {
+    use std::io::Read;
+    let dir = TempDir::new("offline");
+    let opts = options(&dir);
+    build::build(FIXTURE.as_bytes(), &opts).unwrap();
+    let e = Engine::open(&opts.out).unwrap();
+    let out = dir.0.join("koeln.search.sqlite");
+    // Köln's box: Berlin's places stay out
+    let stats = crate::offline::write(
+        &e,
+        &out,
+        &crate::offline::Options { bbox: [6.8, 50.85, 7.1, 51.05], region: "koeln".into() },
+    )
+    .unwrap();
+    assert!(stats.docs > 0 && stats.housenumbers > 0, "{stats:?}");
+    let db = rusqlite::Connection::open(&out).unwrap();
+    let meta = |k: &str| -> String { db.query_row("SELECT v FROM meta WHERE k = ?1", [k], |r| r.get(0)).unwrap() };
+    assert_eq!(meta("format"), "1");
+    assert_eq!(meta("region"), "koeln");
+    assert_eq!(meta("docs"), stats.docs.to_string());
+    let page: i64 = db.query_row("PRAGMA page_size", [], |r| r.get(0)).unwrap();
+    assert_eq!(page, 65536);
+
+    // the documents, as JSON lines in zlib blocks
+    let mut docs: Vec<Value> = Vec::new();
+    let mut st = db.prepare("SELECT z FROM doc ORDER BY b").unwrap();
+    for z in st.query_map([], |r| r.get::<_, Vec<u8>>(0)).unwrap() {
+        let mut text = String::new();
+        flate2::read::ZlibDecoder::new(&z.unwrap()[..]).read_to_string(&mut text).unwrap();
+        docs.extend(text.lines().map(|l| serde_json::from_str::<Value>(l).unwrap()));
+    }
+    assert_eq!(docs.len() as u64, stats.docs);
+    let osm: Vec<&str> = docs.iter().filter_map(|d| d["o"].as_str()).collect();
+    assert!(osm.contains(&"R62578"), "{osm:?}");
+    assert!(!osm.contains(&"R62422"), "Berlin is outside: {osm:?}");
+
+    // its words: "koln" names Köln, and starts with "ko"; "hauptstrasse" is in addresses
+    let count = |sql: &str, w: &str| -> i64 { db.query_row(sql, [w], |r| r.get(0)).unwrap() };
+    assert!(count("SELECT count(*) FROM nw WHERE w = ?1", "koln") > 0);
+    assert!(count("SELECT count(*) FROM npx WHERE w = ?1", "ko") > 0);
+    assert!(count("SELECT count(*) FROM cw WHERE w = ?1", "hauptstrasse") > 0);
+    assert!(count("SELECT count(*) FROM cw WHERE w = ?1", "de") > 0, "the country code");
+    let rev: i64 = db.query_row("SELECT count(*) FROM rev", [], |r| r.get(0)).unwrap();
+    assert!(rev > 0);
+    // a box without places is no region
+    let sea = crate::offline::Options { bbox: [3.0, 54.0, 3.1, 54.1], region: "sea".into() };
+    assert!(crate::offline::write(&e, &dir.0.join("sea.sqlite"), &sea).is_err());
+}

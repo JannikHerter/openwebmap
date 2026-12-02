@@ -12,6 +12,7 @@ import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import org.openwebmap.app.core.api.FileDownloads
 import org.openwebmap.app.core.offline.regionNear
@@ -21,6 +22,10 @@ import org.openwebmap.app.data.Images
 import org.openwebmap.app.data.OfflineEngine
 import org.openwebmap.app.data.OfflineStore
 import org.openwebmap.app.core.offline.RoutingHttp
+import org.openwebmap.app.core.offline.SearchEngine
+import org.openwebmap.app.core.offline.SearchHttp
+import org.openwebmap.app.core.offline.search.OfflineGeocoder
+import org.openwebmap.app.data.OfflineSearchRegions
 import org.openwebmap.app.data.mapHttpClient
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -70,10 +75,17 @@ class AppContainer(
     val connectivity = Connectivity(context, onlineOverride)
     private val offlineEngine = OfflineEngine(context)
 
-    // a region was deleted or replaced: the routing engine lets go of its file, or the storage
-    // would not get the space back while the app runs
-    val offline = offlineDirOverride?.let { OfflineStore(context, http, http as? FileDownloads, scope, it, onRemoved = offlineEngine::closeIfGone) { settings.serverUrl } }
-        ?: OfflineStore(context, http, http as? FileDownloads, scope, onRemoved = offlineEngine::closeIfGone) { settings.serverUrl }
+    /** The search indexes of the downloaded regions (ADR 0014). */
+    val offlineSearch: OfflineSearchRegions = OfflineSearchRegions({ offline.installed.value }, { offline.searchFile(it) })
+
+    // a region was deleted or replaced: the routing engine and the search let go of its files,
+    // or the storage would not get the space back while the app runs
+    private val onRegionRemoved = {
+        offlineEngine.closeIfGone()
+        offlineSearch.closeGone()
+    }
+    val offline: OfflineStore = offlineDirOverride?.let { OfflineStore(context, http, http as? FileDownloads, scope, it, onRemoved = onRegionRemoved) { settings.serverUrl } }
+        ?: OfflineStore(context, http, http as? FileDownloads, scope, onRemoved = onRegionRemoved) { settings.serverUrl }
 
     /** Offline mode is on, or the phone has no connection: maps and routes come from the phone. */
     val offlineActive: Boolean get() = settings.prefs.value.offline || !connectivity.online.value
@@ -101,7 +113,15 @@ class AppContainer(
         ) { _, _, _, _ -> offlineMapHere() }.distinctUntilChanged()
     }
 
-    val geocoder = Geocoder(http) { strings.language }
+    /** Search: the server, or the phone's regions when it doesn't answer or offline mode is on. */
+    val searchHttp = SearchHttp(
+        http,
+        engine = OfflineGeocoder(offlineSearch::engines).let { g -> SearchEngine(g::answer) },
+        hasIndex = { offlineSearch.available().isNotEmpty() },
+        offlineFirst = { offlineActive },
+        serverOf = { settings.serverUrl },
+    )
+    val geocoder = Geocoder(searchHttp, searchHttp::answersOnPhone) { strings.language }
     val router = Router(
         RoutingHttp(
             http,
@@ -141,6 +161,14 @@ class AppContainer(
             combine(settings.prefs.map { it.offline }.distinctUntilChanged(), connectivity.online) { _, _ -> }.collect {
                 navigationSession.onTrafficKnownChanged()
             }
+        }
+        // offline, or a region arriving while offline: its search index opened now (reading its
+        // records takes a second), not on the first keystroke
+        scope.launch {
+            combine(settings.prefs.map { it.offline }.distinctUntilChanged(), connectivity.online, offline.installed) { _, _, _ -> offlineActive }
+                .collect { active ->
+                    if (active) withContext(Dispatchers.IO) { runCatching { offlineSearch.engines() } }
+                }
         }
     }
 }

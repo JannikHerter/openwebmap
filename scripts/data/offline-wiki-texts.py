@@ -1,0 +1,212 @@
+#!/usr/bin/env python3
+"""Adds Wikipedia's short texts to a region search index (ADR 0014).
+
+For each place of the region file with a `wikipedia` or `wikidata` tag: the first sentences of
+its Wikipedia article (as the places service shows them online: at most two sentences, about
+320 characters) in the country's language and in English, with the article's title for the
+link. They go into the file's `wiki` table (document id → zlib of {"de": {"t": text, "p":
+title}, …}), where the app's offline place card reads them.
+
+Fetched through the Wikidata and Wikipedia APIs, one request at a time, and kept in a cache
+(data/offline-wiki/cache.sqlite by default): a region built again asks only for what is new.
+
+    scripts/data/offline-wiki-texts.py data/tiles/offline/<id>.<build>.search.sqlite.part \
+        [--cache data/offline-wiki/cache.sqlite] [--max-age-days 90]
+
+Env: WIKI_USER_AGENT (the User-Agent of the requests; Wikimedia asks for a way to contact the
+operator: set one with yours), WIKI_DELAY_S (pause between requests, default 0.5).
+"""
+
+import argparse
+import json
+import os
+import re
+import sqlite3
+import sys
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+import zlib
+
+USER_AGENT = os.environ.get("WIKI_USER_AGENT", "offline-region-builder/1.0 (python-urllib)")
+DELAY_S = float(os.environ.get("WIKI_DELAY_S", "0.5"))
+# the country's languages (Photon's country codes) and English
+LANGUAGES = {"de": ["de"], "at": ["de"], "ch": ["de", "fr"], "nl": ["nl"], "be": ["nl", "fr"], "lu": ["fr", "de"], "fr": ["fr"]}
+WIKIDATA_BATCH = 50
+EXTRACT_BATCH = 20  # the API's limit for intros
+SENTENCE = re.compile(r"[^.!?]+[.!?]+(\s|$)")
+QID = re.compile(r"^Q[1-9][0-9]{0,11}$")
+WIKIPEDIA_TAG = re.compile(r"^([a-z-]{2,12}):(.+)$")
+
+
+def short(extract: str) -> str:
+    """apps/places/src/sources.ts parseWikipediaSummary: two sentences, max ~320 characters."""
+    sentences = [m.group(0) for m in SENTENCE.finditer(extract)] or [extract]
+    text = ""
+    for s in sentences:
+        if len(text + s) > 320 and text:
+            break
+        text += s
+    return text.strip()
+
+
+last_request = 0.0
+
+
+def get_json(url: str) -> dict:
+    global last_request
+    for attempt in range(6):
+        wait = last_request + DELAY_S - time.time()
+        if wait > 0:
+            time.sleep(wait)
+        last_request = time.time()
+        req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT, "Accept": "application/json"})
+        try:
+            with urllib.request.urlopen(req, timeout=30) as res:
+                body = json.load(res)
+        except (urllib.error.URLError, TimeoutError, json.JSONDecodeError) as e:
+            retry_after = getattr(e, "headers", None) and e.headers.get("Retry-After")
+            time.sleep(float(retry_after) if retry_after and retry_after.isdigit() else 2 ** attempt * 5)
+            continue
+        # a lagging replica: the API asks to come back later
+        if body.get("error", {}).get("code") == "maxlag":
+            time.sleep(5 * (attempt + 1))
+            continue
+        return body
+    raise RuntimeError(f"no answer from {url.split('?')[0]}")
+
+
+def open_cache(path: str) -> sqlite3.Connection:
+    os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
+    db = sqlite3.connect(path)
+    db.execute("CREATE TABLE IF NOT EXISTS entity(qid TEXT PRIMARY KEY, sitelinks TEXT NOT NULL, fetched REAL NOT NULL)")
+    db.execute("CREATE TABLE IF NOT EXISTS extract(key TEXT PRIMARY KEY, text TEXT, title TEXT, fetched REAL NOT NULL)")
+    return db
+
+
+def fetch_entities(cache: sqlite3.Connection, qids: list[str], langs: set[str], fresh: float) -> None:
+    """Sitelinks (article titles per language) of Wikidata items, into the cache."""
+    known = {q for (q,) in cache.execute("SELECT qid FROM entity WHERE fetched >= ?", (fresh,))}
+    todo = [q for q in qids if q not in known]
+    sites = "|".join(f"{l}wiki" for l in sorted(langs))
+    for i in range(0, len(todo), WIKIDATA_BATCH):
+        batch = todo[i : i + WIKIDATA_BATCH]
+        q = urllib.parse.urlencode({
+            "action": "wbgetentities", "ids": "|".join(batch), "props": "sitelinks", "sitefilter": sites,
+            "format": "json", "maxlag": "5",
+        })
+        body = get_json(f"https://www.wikidata.org/w/api.php?{q}")
+        now = time.time()
+        for qid in batch:
+            entity = body.get("entities", {}).get(qid, {})
+            links = {k[: -len("wiki")]: v.get("title") for k, v in entity.get("sitelinks", {}).items() if v.get("title")}
+            cache.execute("INSERT OR REPLACE INTO entity VALUES (?, ?, ?)", (qid, json.dumps(links, ensure_ascii=False), now))
+        cache.commit()
+        print(f"    wikidata {min(i + WIKIDATA_BATCH, len(todo))}/{len(todo)}", file=sys.stderr, end="\r")
+    if todo:
+        print(file=sys.stderr)
+
+
+def fetch_extracts(cache: sqlite3.Connection, lang: str, titles: list[str], fresh: float) -> None:
+    """Intros of Wikipedia articles of one language, into the cache (None: none, or a disambiguation)."""
+    known = {k for (k,) in cache.execute("SELECT key FROM extract WHERE key LIKE ? AND fetched >= ?", (f"{lang}:%", fresh))}
+    todo = [t for t in titles if f"{lang}:{t}" not in known]
+    for i in range(0, len(todo), EXTRACT_BATCH):
+        batch = todo[i : i + EXTRACT_BATCH]
+        q = urllib.parse.urlencode({
+            "action": "query", "prop": "extracts|pageprops", "exintro": "1", "explaintext": "1",
+            "exlimit": str(EXTRACT_BATCH), "ppprop": "disambiguation", "redirects": "1",
+            "titles": "|".join(batch), "format": "json", "formatversion": "2", "maxlag": "5",
+        })
+        body = get_json(f"https://{lang}.wikipedia.org/w/api.php?{q}")
+        query = body.get("query", {})
+        # what each asked-for title became (normalized spelling, redirects)
+        to = {t: t for t in batch}
+        for step in ("normalized", "redirects"):
+            moves = {m["from"]: m["to"] for m in query.get(step, [])}
+            to = {t: moves.get(v, v) for t, v in to.items()}
+        pages = {p.get("title"): p for p in query.get("pages", [])}
+        now = time.time()
+        for t in batch:
+            page = pages.get(to[t], {})
+            text = page.get("extract") or ""
+            ok = text and not page.get("missing") and "disambiguation" not in page.get("pageprops", {})
+            cache.execute(
+                "INSERT OR REPLACE INTO extract VALUES (?, ?, ?, ?)",
+                (f"{lang}:{t}", short(text) if ok else None, page.get("title") if ok else None, now),
+            )
+        cache.commit()
+        print(f"    {lang}.wikipedia {min(i + EXTRACT_BATCH, len(todo))}/{len(todo)}", file=sys.stderr, end="\r")
+    if todo:
+        print(file=sys.stderr)
+
+
+def main() -> None:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("region")
+    ap.add_argument("--cache", default="data/offline-wiki/cache.sqlite")
+    ap.add_argument("--max-age-days", type=float, default=90)
+    args = ap.parse_args()
+    fresh = time.time() - args.max_age_days * 86400
+    region = sqlite3.connect(args.region)
+    block = int(dict(region.execute("SELECT k, v FROM meta"))["doc_block"])
+
+    # the places with a tag, and the languages wanted for each
+    wanted: dict[int, tuple[list[str], dict[str, str], str | None]] = {}
+    for b, z in region.execute("SELECT b, z FROM doc ORDER BY b"):
+        for i, line in enumerate(zlib.decompress(z).split(b"\n")):
+            if not line:
+                continue
+            d = json.loads(line)
+            x = d.get("x", {})
+            tag = WIKIPEDIA_TAG.match(x.get("wikipedia", "").strip())
+            qid = x.get("wikidata", "").strip()
+            qid = qid if QID.match(qid) else None
+            if not tag and not qid:
+                continue
+            langs = LANGUAGES.get(d.get("cc", "").lower(), []) + ["en"]
+            titles = {tag.group(1): tag.group(2).strip()} if tag and tag.group(1) in langs else {}
+            wanted[b * block + i] = (langs, titles, qid)
+    print(f"==> {len(wanted)} places with Wikipedia or Wikidata tags", file=sys.stderr)
+
+    cache = open_cache(args.cache)
+    all_langs = {l for langs, _, _ in wanted.values() for l in langs}
+    fetch_entities(cache, sorted({q for _, _, q in wanted.values() if q}), all_langs, fresh)
+    sitelinks = {q: json.loads(s) for q, s in cache.execute("SELECT qid, sitelinks FROM entity")}
+    per_lang: dict[str, set[str]] = {l: set() for l in all_langs}
+    for langs, titles, qid in wanted.values():
+        links = sitelinks.get(qid, {}) if qid else {}
+        for l in langs:
+            t = titles.get(l) or links.get(l)
+            if t:
+                titles[l] = t
+                per_lang[l].add(t)
+    for l, titles in sorted(per_lang.items()):
+        fetch_extracts(cache, l, sorted(titles), fresh)
+    extracts = {k: (t, p) for k, t, p in cache.execute("SELECT key, text, title FROM extract WHERE text IS NOT NULL")}
+
+    region.execute("DROP TABLE IF EXISTS wiki")
+    region.execute("CREATE TABLE wiki(id INTEGER PRIMARY KEY, z BLOB NOT NULL)")
+    n = 0
+    size = 0
+    for id, (langs, titles, _) in sorted(wanted.items()):
+        texts = {}
+        for l in langs:
+            got = extracts.get(f"{l}:{titles.get(l)}") if titles.get(l) else None
+            if got:
+                texts[l] = {"t": got[0], "p": got[1]}
+        if texts:
+            z = zlib.compress(json.dumps(texts, ensure_ascii=False, separators=(",", ":")).encode(), 9)
+            region.execute("INSERT INTO wiki VALUES (?, ?)", (id, z))
+            n += 1
+            size += len(z)
+    region.execute("INSERT OR REPLACE INTO meta(k, v) VALUES ('wiki_texts', ?)", (str(n),))
+    region.commit()
+    region.execute("VACUUM")
+    region.close()
+    print(f"==> {n} places with a text, {size / 1e6:.1f} MB", file=sys.stderr)
+
+
+if __name__ == "__main__":
+    main()

@@ -72,7 +72,7 @@ class OfflineStore(
     private val manifest = File(dir, "installed.json")
     private val _installed: MutableStateFlow<List<OfflineRegion>>
 
-    /** Complete regions: both files are there. */
+    /** Complete regions: all their files are there. */
     val installed: StateFlow<List<OfflineRegion>>
 
     private val _download = MutableStateFlow<OfflineDownload?>(null)
@@ -125,8 +125,8 @@ class OfflineStore(
         // app's end); what was begun of a download stays, to go on from
         scope.launch(io) {
             list.withLock {
-                val owned = _installed.value.flatMap { listOf(mapFile(it).name, routingFile(it).name) }.toSet()
-                dir.listFiles()?.filter { (it.name.endsWith(".pmtiles") || it.name.endsWith(".routing.tar")) && it.name !in owned }?.forEach { it.delete() }
+                val owned = _installed.value.flatMap { filesOf(it).map(File::getName) }.toSet()
+                dir.listFiles()?.filter { REGION_FILE.any(it.name::endsWith) && it.name !in owned }?.forEach { it.delete() }
                 // notes of a server whose parts are gone
                 val begun = dir.listFiles().orEmpty().filter { it.name.endsWith(".part") }.map(::buildOfPart).toSet()
                 dir.listFiles()?.filter { it.name.endsWith(".server") && it.name.removeSuffix(".server") !in begun }?.forEach { it.delete() }
@@ -156,6 +156,10 @@ class OfflineStore(
 
     fun mapFile(region: OfflineRegion) = File(dir, "${region.files}.pmtiles")
     fun routingFile(region: OfflineRegion) = File(dir, "${region.files}.routing.tar")
+    fun searchFile(region: OfflineRegion) = File(dir, "${region.files}.search.sqlite")
+
+    /** The files of a region on the phone (its search index only where it has one this app reads). */
+    private fun filesOf(region: OfflineRegion) = listOfNotNull(mapFile(region), routingFile(region), searchFile(region).takeIf { region.searchReadable })
     private fun part(file: File) = File(file.path + ".part")
     private fun partsOf(id: String) = dir.listFiles()?.filter { it.name.startsWith("$id.") && it.name.endsWith(".part") }.orEmpty()
 
@@ -165,7 +169,7 @@ class OfflineStore(
      * continued with another server's bytes.
      */
     private fun serverFile(files: String) = File(dir, "$files.server")
-    private fun buildOfPart(part: File) = part.name.removeSuffix(".part").removeSuffix(".pmtiles").removeSuffix(".routing.tar")
+    private fun buildOfPart(part: File) = part.name.removeSuffix(".part").removeSuffix(".pmtiles").removeSuffix(".routing.tar").removeSuffix(".search.sqlite")
     private fun serverOfPart(part: File): String? = runCatching { serverFile(buildOfPart(part)).readText() }.getOrNull()
 
     /** Deletes parts, and the note of their server once no part of that build is left. */
@@ -179,7 +183,10 @@ class OfflineStore(
     private fun readManifest(): List<OfflineRegion> {
         val listed = runCatching { parseRegions(manifest.readText()) }.getOrDefault(emptyList())
         // only what is really there (the user may have cleared the folder)
-        return listed.filter { mapFile(it).length() == it.mapBytes && routingFile(it).length() == it.routingBytes }
+        return listed.filter {
+            mapFile(it).length() == it.mapBytes && routingFile(it).length() == it.routingBytes &&
+                (!it.searchReadable || searchFile(it).length() == it.searchBytes)
+        }
     }
 
     /**
@@ -237,7 +244,7 @@ class OfflineStore(
                 // … unless the list was asked for again meanwhile (its answer decides then), or
                 // another server was set
                 if (asked != listsAsked || server != serverOf()) return@launch
-                val wanted = offered.flatMap { listOf(part(mapFile(it)).name, part(routingFile(it)).name) }.toSet()
+                val wanted = offered.flatMap { r -> filesOf(r).map { part(it).name } }.toSet()
                 val running = _download.value?.region?.id
                 // only what was begun of this server's builds (another server's stays for its list)
                 deleteParts(
@@ -338,9 +345,11 @@ class OfflineStore(
             noteBegun()
             // a download that was stopped a moment ago has closed its file by then
             transfers.withLock {
-                val parts = listOf(
+                val parts = listOfNotNull(
                     Triple("/tiles/offline/${region.files}.pmtiles", mapFile(region), region.mapBytes),
                     Triple("/tiles/offline/${region.files}.routing.tar", routingFile(region), region.routingBytes),
+                    // (an index only a newer app reads is not downloaded: map and routes work without it)
+                    Triple("/tiles/offline/${region.files}.search.sqlite", searchFile(region), region.searchBytes).takeIf { region.searchReadable },
                 )
                 // what was begun of another build of this region is of no use any more (of
                 // this server's: another server's waits for its list); what was begun of this
@@ -380,7 +389,7 @@ class OfflineStore(
                     }
                     before += bytes
                 }
-                // both are complete: only now they become the region (and replace an older
+                // all are complete: only now they become the region (and replace an older
                 // build). Stopped before this point: nothing of it; from here on it happens.
                 if (serverOf() != server) return@launch stop(before, OfflineDownload.Problem.FAILED)
                 synchronized(decision) {
@@ -413,7 +422,9 @@ class OfflineStore(
         // nothing begun of it any more
         serverFile(region.files).delete()
         val older = _installed.value.filter { it.id == region.id && it.built != region.built }
-        val next = _installed.value.filterNot { it.id == region.id } + region
+        // (an index that wasn't downloaded is no part of it: a newer app downloads it as an update)
+        val stored = if (region.searchReadable) region else region.copy(searchBytes = 0)
+        val next = _installed.value.filterNot { it.id == region.id } + stored
         if (!saveManifest(next)) {
             // a region the list doesn't name would be gone with the next start
             deleteFiles(region)
@@ -520,9 +531,13 @@ class OfflineStore(
     private fun deleteFiles(region: OfflineRegion) {
         mapFile(region).delete()
         routingFile(region).delete()
+        searchFile(region).delete()
     }
 
     private companion object {
+        /** The endings of a region's files. */
+        val REGION_FILE = listOf(".pmtiles", ".routing.tar", ".search.sqlite")
+
         /** Room to leave on the storage beside a region. */
         const val SPARE_BYTES = 200L * 1024 * 1024
     }

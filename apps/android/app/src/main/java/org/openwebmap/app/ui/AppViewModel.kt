@@ -3,6 +3,8 @@ package org.openwebmap.app.ui
 import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.BufferOverflow
@@ -21,6 +23,7 @@ import kotlinx.coroutines.withTimeoutOrNull
 import org.openwebmap.app.OwmApp
 import org.openwebmap.app.core.api.ApiException
 import org.openwebmap.app.core.api.FlowSegment
+import org.openwebmap.app.core.api.Found
 import org.openwebmap.app.core.api.FlowShapes
 import org.openwebmap.app.core.api.DepartureBoard
 import org.openwebmap.app.core.api.Forecast
@@ -92,6 +95,10 @@ data class UiState(
     val query: String = "",
     val results: List<Place> = emptyList(),
     val searchLoad: Load = Load.IDLE,
+    /** The results are the phone's own (its downloaded regions), not the server's. */
+    val resultsFromPhone: Boolean = false,
+    /** Search failed while offline, and no downloaded region has a search index: Offline maps would help. */
+    val searchNeedsRegion: Boolean = false,
     val searchTarget: SearchTarget = SearchTarget.EXPLORE,
     /**
      * The place a search and the categories look around (opened from its card: "near
@@ -105,6 +112,7 @@ data class UiState(
     val category: Category? = null,
     val categoryPlaces: List<Place> = emptyList(),
     val categoryLoad: Load = Load.IDLE,
+    val categoryFromPhone: Boolean = false,
     /** Start of the trip; null = the device's position. */
     val from: Place? = null,
     val to: Place? = null,
@@ -492,15 +500,23 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             _ui.update { it.copy(searchLoad = Load.LOADING) }
             try {
                 val (center, zoom) = searchCenter(_ui.value.near)
-                val found = c.geocoder.searchPlaces(query, center, zoom)
-                _ui.update { it.copy(results = found, searchLoad = Load.DONE) }
+                val found = c.geocoder.find(query, center, zoom)
+                _ui.update { it.copy(results = found.places, resultsFromPhone = found.fromPhone, searchLoad = Load.DONE) }
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
-                _ui.update { it.copy(searchLoad = Load.ERROR) }
+                _ui.update { it.copy(searchLoad = Load.ERROR, searchNeedsRegion = searchNeedsRegion()) }
             }
         }
     }
+
+    /** A place card's description from the downloaded regions (no photos offline). */
+    private suspend fun offlineMedia(place: Place): PlaceMedia? = withContext(Dispatchers.IO) {
+        runCatching { c.offlineSearch.description(place, c.strings.language) }.getOrNull()?.let { PlaceMedia(description = it) }
+    }
+
+    /** Offline, and no downloaded region can search: the way to one is Offline maps. */
+    private fun searchNeedsRegion(): Boolean = c.offlineActive && c.offlineSearch.available().isEmpty()
 
     private fun pin(at: LngLat, name: String? = null) = Place(
         id = "pin:%.6f,%.6f".format(Locale.ROOT, at.lon, at.lat),
@@ -587,7 +603,13 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
         extrasJob = viewModelScope.launch {
             // a dropped pin has no photos of its own (nearby ones would be of something else)
-            if (!place.isPin) launch { c.placeInfo.media(place)?.let { m -> put { it.copy(media = m) } } }
+            if (!place.isPin) {
+                launch {
+                    // without the places service (offline): Wikipedia's text from the region's index
+                    val media = c.placeInfo.media(place) ?: offlineMedia(place)
+                    media?.let { m -> put { it.copy(media = m) } }
+                }
+            }
             if (carried == null) launch { c.placeInfo.forecast(place.lngLat)?.let { f -> put { it.copy(forecast = f) } } }
         }
     }
@@ -711,17 +733,18 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 val radiusKm = if (near != null) 3.0 else (20_000 / 2.0.pow(zoom)).coerceIn(1.0, 25.0)
                 // too few there (a village has no butcher of its own, the next is in the next
                 // town): wider, up to those 25 km, rather than "nothing found"
-                var found = emptyList<Place>()
+                var answer = Found(emptyList())
                 for (r in listOf(radiusKm, radiusKm * 5, 25.0).map { it.coerceAtMost(25.0) }.distinct()) {
-                    found = c.geocoder.nearby(center, category.osmTags, r)
-                    if (found.size >= 3) break
+                    answer = c.geocoder.findNearby(center, category.osmTags, r)
+                    if (answer.places.size >= 3) break
                 }
-                _ui.update { it.copy(categoryPlaces = found, categoryLoad = Load.DONE) }
+                val found = answer.places
+                _ui.update { it.copy(categoryPlaces = found, categoryFromPhone = answer.fromPhone, categoryLoad = Load.DONE) }
                 if (found.isNotEmpty()) _camera.trySend(CameraCommand.Fit(bboxOf(found.take(12).map { it.lngLat } + center)))
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
-                _ui.update { it.copy(categoryLoad = Load.ERROR) }
+                _ui.update { it.copy(categoryLoad = Load.ERROR, searchNeedsRegion = searchNeedsRegion()) }
             }
         }
     }

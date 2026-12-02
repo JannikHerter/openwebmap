@@ -108,7 +108,9 @@ with the screen off, and Android Auto. Kotlin, Compose, MapLibre Native, no Goog
 Services. Its `core/` package is a port of the web app's search, routing, traffic and
 navigation modules (same requests, same rules, the web tests ported with them); the map style
 and the icons are exported from the web app's sources. One navigation session serves the
-phone UI and the car screen. See [android.md](android.md) and
+phone UI and the car screen. Offline regions bring their map, routing tiles (Valhalla runs on
+the phone) and a region search index, which a Kotlin port of the geocoder's search answers
+([ADR 0014](decisions/0014-offline-search.md)). See [android.md](android.md) and
 [ADR 0013](decisions/0013-native-android-app.md).
 
 ### Traffic service (`apps/traffic`)
@@ -242,6 +244,11 @@ after 1.5 s (`--deadline-ms`) a request stops optional work (more candidate quer
 typo search, wider rings) and answers with what it has. Slow requests are logged with the
 path and parameter names only, never the query. `geocoder health` is the container's health
 check; a missing or damaged index is a clear startup error.
+
+**Offline regions** (ADR 0014): `geocoder offline` cuts the index to a box into one SQLite file
+(`offline.rs`) for the Android app, which searches it with a port of `search.rs`
+(`apps/android/…/core/offline/search`). A change to the ranking here is ported there, and the
+two are compared on a region with `OfflineEvalServer` and `eval/run.ts`.
 
 **Measured** (2026-11-26, DE + NL + BE + LU; eval: `apps/geocoder/eval`, a tuning set of 3,177
 queries and a holdout of 3,177 generated with another seed; geocoder in its 1.5 GB container

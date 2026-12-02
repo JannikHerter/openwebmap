@@ -23,6 +23,7 @@ import org.openwebmap.app.core.api.ApiException
 import org.openwebmap.app.core.api.FileDownloads
 import org.openwebmap.app.core.api.HttpResponse
 import org.openwebmap.app.core.offline.OfflineRegion
+import org.openwebmap.app.core.offline.search.SEARCH_INDEX_FORMAT
 import org.openwebmap.app.testing.FakeHttp
 import org.openwebmap.app.testing.ok
 import org.robolectric.RobolectricTestRunner
@@ -129,6 +130,50 @@ class OfflineStoreTest {
         assertEquals(emptyList<OfflineRegion>(), restarted.installed.value)
         advanceUntilIdle()
         assertFalse(store.mapFile(koeln).exists())
+    }
+
+    @Test
+    fun `a region with a search index has three files, and an index of a newer app is left out`() = runTest {
+        val withSearch = koeln.copy(searchBytes = 6, searchFormat = SEARCH_INDEX_FORMAT)
+        files.served["/tiles/offline/koeln.20261128T130623Z.search.sqlite"] = "search".toByteArray()
+        val store = store()
+        store.start(withSearch)
+        advanceUntilIdle()
+        assertEquals(listOf(withSearch), store.installed.value)
+        assertEquals("search", store.searchFile(withSearch).readText())
+        assertEquals(listOf(withSearch), store().installed.value)
+        // its index gone: the region is not complete any more
+        store.searchFile(withSearch).delete()
+        assertEquals(emptyList<OfflineRegion>(), store().installed.value)
+        advanceUntilIdle()
+
+        // an index of a format only a newer app reads: map and routing, and no index on the phone
+        files.asked.clear()
+        val newer = koeln.copy(searchBytes = 6, searchFormat = SEARCH_INDEX_FORMAT + 1)
+        val again = store()
+        again.start(newer)
+        advanceUntilIdle()
+        assertEquals(listOf("/tiles/offline/koeln.20261128T130623Z.pmtiles", "/tiles/offline/koeln.20261128T130623Z.routing.tar"), files.asked.map { it.first })
+        assertEquals(listOf(newer.copy(searchBytes = 0)), again.installed.value)
+        assertFalse(again.searchFile(newer).exists())
+    }
+
+    @Test
+    fun `the index of a region on the phone without one comes as an update of only that file`() = runTest {
+        val store = store()
+        store.start(koeln)
+        advanceUntilIdle()
+        files.asked.clear()
+        val withSearch = koeln.copy(searchBytes = 6, searchFormat = SEARCH_INDEX_FORMAT)
+        assertTrue(koeln.updatedBy(withSearch))
+        files.served["/tiles/offline/koeln.20261128T130623Z.search.sqlite"] = "search".toByteArray()
+        store.start(withSearch)
+        advanceUntilIdle()
+        assertEquals(listOf("/tiles/offline/koeln.20261128T130623Z.search.sqlite"), files.asked.map { it.first })
+        assertEquals(listOf(withSearch), store.installed.value)
+        assertEquals("map!!", store.mapFile(koeln).readText())
+        // the same build: nothing was replaced, nothing removed
+        assertEquals(emptyList<List<String>>(), removals)
     }
 
     @Test

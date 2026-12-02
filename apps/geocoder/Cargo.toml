@@ -21,6 +21,12 @@ serde_json = "1"
 memmap2 = "0.9"
 # diacritics folding (NFKD) for matching "Köln" = "Koln"; needed for all scripts at planet scale
 unicode-normalization = "0.1"
+# the offline regions' search index for the Android app is one SQLite file (offline.rs, ADR 0014):
+# Android reads it without a library of its own; bundled, so the build needs no system SQLite
+rusqlite = { version = "0.32", features = ["bundled"] }
+# … with its documents' details compressed in blocks (~5x smaller download; Android inflates
+# them with java.util.zip); the pure-Rust backend
+flate2 = { version = "1", default-features = false, features = ["rust_backend"] }
 
 [profile.release]
 opt-level = 3

@@ -1,0 +1,203 @@
+package org.openwebmap.app.core.offline.search
+
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.openwebmap.app.data.OfflineSearchDb
+import org.robolectric.RobolectricTestRunner
+import java.io.File
+import kotlin.random.Random
+
+/**
+ * The phone's search over a real region file: `fixtures/offline/tuebingen-mitte.search.sqlite`,
+ * cut by `geocoder offline` from the Photon dumps of 2026-11-15 (Tübingen's old town, 1,503
+ * places) with Wikipedia's texts (see fixtures/README.md).
+ */
+@RunWith(RobolectricTestRunner::class)
+class OfflineSearchTest {
+    private val fixture = File("src/test/resources/fixtures/offline/tuebingen-mitte.search.sqlite")
+    private val opened = ArrayList<OfflineSearchDb>()
+
+    private fun open(file: File = fixture): OfflineSearch = OfflineSearch(RegionIndex(OfflineSearchDb(file).also { opened += it }))
+
+    private val region by lazy { open() }
+    private val geocoder by lazy { OfflineGeocoder { listOf(region) } }
+
+    @After
+    fun close() = opened.forEach { it.close() }
+
+    private fun ask(path: String, vararg query: Pair<String, String>): List<JsonObject> {
+        val answer = geocoder.answer(path, query.toList())
+        assertEquals(answer.body, 200, answer.status)
+        val top = Json.parseToJsonElement(answer.body).jsonObject
+        assertEquals("FeatureCollection", top["type"]?.jsonPrimitive?.content)
+        return top["features"]!!.jsonArray.map { it.jsonObject["properties"]!!.jsonObject }
+    }
+
+    private fun JsonObject.s(k: String) = this[k]?.jsonPrimitive?.content
+
+    private val marktplatz = "lon" to "9.0536"
+    private val marktplatzLat = "lat" to "48.5203"
+
+    @Test
+    fun `finds a place by its name, and while it is being typed`() {
+        val full = ask("/api", "q" to "Stiftskirche", marktplatz, marktplatzLat)
+        assertEquals("Stiftskirche St. Georg", full.first().s("name"))
+        assertEquals("W", full.first().s("osm_type"))
+        assertEquals("29274390", full.first().s("osm_id"))
+        assertEquals("Münzgasse", full.first().s("street"))
+        assertEquals("Tübingen", full.first().s("city"))
+        assertEquals("Deutschland", ask("/api", "q" to "Stiftskirche", "lang" to "de").first().s("country"))
+        // a word being typed is a prefix
+        assertEquals("Stiftskirche St. Georg", ask("/api", "q" to "Stiftsk", marktplatz, marktplatzLat).first().s("name"))
+        // an alternative name finds the place too
+        assertTrue(ask("/api", "q" to "Trapp Apotheke").any { it.s("osm_id") == "792998599" })
+    }
+
+    @Test
+    fun `finds an address with its house number`() {
+        val hit = ask("/api", "q" to "Münzgasse 32", marktplatz, marktplatzLat).first()
+        assertEquals("Münzgasse", hit.s("street"))
+        assertEquals("32", hit.s("housenumber"))
+        // … also with the city and postcode in it, in another order
+        val again = ask("/api", "q" to "72070 Tübingen, Münzgasse 32").first()
+        assertEquals("32", again.s("housenumber"))
+        assertEquals("Münzgasse", again.s("street"))
+    }
+
+    @Test
+    fun `finds a name typed wrong, also in its first letter`() {
+        for (typo in listOf("Stiftskriche", "Ztiftskirche", "Stifskirche")) {
+            val found = ask("/api", "q" to typo, marktplatz, marktplatzLat)
+            assertTrue("$typo: ${found.map { it.s("name") }}", found.take(3).any { it.s("name") == "Stiftskirche St. Georg" })
+        }
+    }
+
+    @Test
+    fun `the address of a point, and the places of a kind around it`() {
+        // a pin at the church's door
+        val here = ask("/reverse", "lon" to "9.0560", "lat" to "48.5201").first()
+        assertNotNull(here.s("street") ?: here.s("name"))
+        // pharmacies around the market place: all of them pharmacies, the nearest first
+        val pharmacies = ask("/reverse", marktplatz, marktplatzLat, "osm_tag" to "amenity:pharmacy", "radius" to "1", "limit" to "10")
+        assertTrue(pharmacies.size >= 3)
+        assertTrue(pharmacies.all { it.s("osm_key") == "amenity" && it.s("osm_value") == "pharmacy" })
+        assertEquals("Dr. Linz'sche Apotheke am Marktbrunnen", pharmacies.first().s("name"))
+    }
+
+    @Test
+    fun `refuses what the server refuses`() {
+        assertEquals(400, geocoder.answer("/api", emptyList()).status)
+        assertEquals(400, geocoder.answer("/api", listOf("q" to "x", "osm_tag" to "a:b:c")).status)
+        assertEquals(400, geocoder.answer("/api", listOf("q" to "x", "layer" to "planet")).status)
+        assertEquals(400, geocoder.answer("/reverse", listOf("lon" to "9")).status)
+        assertEquals(404, geocoder.answer("/lookup", emptyList()).status)
+    }
+
+    @Test
+    fun `two regions over the same place give it once`() {
+        val copy = File.createTempFile("second", ".search.sqlite").apply { deleteOnExit() }
+        fixture.copyTo(copy, overwrite = true)
+        val two = OfflineGeocoder { listOf(region, open(copy)) }
+        val body = two.answer("/api", listOf("q" to "Apotheke", "limit" to "20")).body
+        val ids = Json.parseToJsonElement(body).jsonObject["features"]!!.jsonArray.map {
+            it.jsonObject["properties"]!!.jsonObject.s("osm_id")
+        }
+        assertTrue(ids.size >= 5)
+        assertEquals(ids, ids.distinct())
+    }
+
+    @Test
+    fun `a place's Wikipedia text`() {
+        val doc = region.findOsm("W29274390", 9.0560, 48.5201)
+        assertNotNull(doc)
+        val texts = region.index.wiki(doc!!)
+        val de = texts["de"]
+        assertNotNull(de)
+        assertTrue(de!!.text, de.text.contains("Tübingen"))
+        assertTrue(de.text.length <= 400)
+        assertEquals("Stiftskirche (Tübingen)", de.title)
+        // another place, far away, is not this one
+        assertEquals(null, region.findOsm("W29274390", 13.4, 52.5))
+    }
+
+    @Test
+    fun `the offline place card's text, for a place as the app knows it`() {
+        val region = org.openwebmap.app.core.offline.OfflineRegion(
+            "tuebingen-mitte", "Tübingen", listOf(9.045, 48.515, 9.065, 48.525), 1, 1, "20261202T095029Zee59f09b",
+            searchBytes = fixture.length(), searchFormat = SEARCH_INDEX_FORMAT,
+        )
+        val regions = org.openwebmap.app.data.OfflineSearchRegions({ listOf(region) }, { fixture })
+        val church = org.openwebmap.app.core.model.Place(
+            id = "W29274390", name = "Stiftskirche St. Georg", lngLat = org.openwebmap.app.core.geo.LngLat(9.0560, 48.5201),
+            osmType = "way", osmId = 29274390,
+        )
+        val de = regions.description(church, "de")
+        assertNotNull(de)
+        assertEquals("https://de.wikipedia.org/wiki/Stiftskirche_%28T%C3%BCbingen%29", de!!.url)
+        assertEquals("CC BY-SA 4.0", de.license)
+        // a language without a text: English, else the country's
+        assertTrue(regions.description(church, "nl")!!.url.startsWith("https://"))
+        assertEquals(null, regions.description(church.copy(osmId = 1), "de"))
+    }
+
+    @Test
+    fun `a file of another format is not read`() {
+        val newer = File.createTempFile("newer", ".search.sqlite").apply { deleteOnExit() }
+        fixture.copyTo(newer, overwrite = true)
+        android.database.sqlite.SQLiteDatabase.openDatabase(newer.path, null, android.database.sqlite.SQLiteDatabase.OPEN_READWRITE).use {
+            it.execSQL("UPDATE meta SET v = '${SEARCH_INDEX_FORMAT + 1}' WHERE k = 'format'")
+        }
+        try {
+            open(newer)
+            fail("read a file of format ${SEARCH_INDEX_FORMAT + 1}")
+        } catch (e: UnsupportedIndexException) {
+            assertEquals(SEARCH_INDEX_FORMAT + 1, e.format)
+        }
+    }
+
+    @Test
+    fun `the typo distance is editDistance`() {
+        val rnd = Random(7)
+        val alphabet = "abcdeäöüß"
+        fun word() = (0 until rnd.nextInt(0, 9)).map { alphabet[rnd.nextInt(alphabet.length)] }.joinToString("")
+        val d = Distance()
+        repeat(3000) {
+            val a = word()
+            val b = word()
+            d.load(b)
+            val cps = a.codePoints().toArray()
+            for (max in 0..2) {
+                for (prefix in listOf(false, true)) {
+                    assertEquals("$a $b $max $prefix", editDistance(a, b, max, prefix) != null, d.within(cps, max, prefix))
+                }
+            }
+        }
+    }
+
+    @Test
+    fun `merging and intersecting posting lists`() {
+        val rnd = Random(11)
+        fun list(n: Int, range: Int) = (0 until n).map { rnd.nextInt(range) }.distinct().sorted().toIntArray()
+        repeat(300) {
+            val lists = (0 until rnd.nextInt(1, 6)).map { list(rnd.nextInt(0, if (rnd.nextBoolean()) 20 else 2000), 5000) }
+            val sets = lists.map { it.toSet() }
+            assertEquals(sets.flatten().toSortedSet().toList(), unionAll(lists).toList())
+            // one list much shorter than the other: looked up instead of walked
+            assertEquals(sets[0].intersect(sets.last()).sorted(), intersect(lists[0], lists.last()).toList())
+            for (required in 1..lists.size) {
+                val want = sets.flatten().toSortedSet().filter { id -> sets.count { id in it } >= required }
+                assertEquals(want, atLeast(lists, required).toList())
+            }
+        }
+    }
+}

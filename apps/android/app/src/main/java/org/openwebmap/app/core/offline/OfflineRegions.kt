@@ -11,10 +11,12 @@ import kotlinx.serialization.json.doubleOrNull
 import org.openwebmap.app.core.geo.BBox
 import org.openwebmap.app.core.geo.LngLat
 import org.openwebmap.app.core.geo.decodePolyline
+import org.openwebmap.app.core.offline.search.SEARCH_INDEX_FORMAT
 
 /*
- * Regions to use without a connection: a map file and Valhalla's routing tiles per region,
- * built on the server (scripts/data/build-offline.sh) and listed in /tiles/offline/regions.json.
+ * Regions to use without a connection: a map file, Valhalla's routing tiles and a search index
+ * per region, built on the server (scripts/data/build-offline.sh) and listed in
+ * /tiles/offline/regions.json.
  */
 
 @Serializable
@@ -30,12 +32,33 @@ data class OfflineRegion(
      * one is another version, with files of its own.
      */
     val built: String = "",
+    /** The region search index (ADR 0014); 0: none (a build from before it). */
+    val searchBytes: Long = 0,
+    /** Its layout's version: the app reads `SEARCH_INDEX_FORMAT` only. */
+    val searchFormat: Int = 0,
 ) {
-    /** What its files are called, on the server and on the phone: `<files>.pmtiles`, `<files>.routing.tar`. */
+    /**
+     * What its files are called, on the server and on the phone: `<files>.pmtiles`,
+     * `<files>.routing.tar`, `<files>.search.sqlite`.
+     */
     val files: String get() = "$id.$built"
 
     val bounds: BBox? get() = bbox.takeIf { it.size == 4 }?.let { BBox(it[0], it[1], it[2], it[3]) }
-    val bytes: Long get() = mapBytes + routingBytes
+    /** Whether its search index is one this app reads (and so one it downloads). */
+    val searchReadable: Boolean get() = searchBytes > 0 && searchFormat == SEARCH_INDEX_FORMAT
+
+    /**
+     * A search index only a newer app reads: the region's map and routes work, its search doesn't
+     * (on the phone such a region is stored without the index: `searchBytes` 0).
+     */
+    val searchTooNew: Boolean get() = searchFormat > SEARCH_INDEX_FORMAT
+
+    /** The server's build `offered` of this region on the phone is worth downloading: newer, or with a search index this one lacks. */
+    fun updatedBy(offered: OfflineRegion): Boolean =
+        offered.id == id && (offered.built != built || (offered.searchReadable && !searchReadable))
+
+    /** What the phone downloads of it. */
+    val bytes: Long get() = mapBytes + routingBytes + (if (searchReadable) searchBytes else 0)
     fun contains(p: LngLat): Boolean = bounds?.contains(p) == true
 }
 
@@ -73,7 +96,8 @@ fun parseRegions(json: String): List<OfflineRegion> =
 
 private fun usable(list: RegionList): List<OfflineRegion> = list.regions.filter { r ->
     val b = r.bounds
-    isRegionId(r.id) && isBuildStamp(r.built) && b != null && b.west < b.east && b.south < b.north && r.mapBytes > 0 && r.routingBytes > 0
+    isRegionId(r.id) && isBuildStamp(r.built) && b != null && b.west < b.east && b.south < b.north && r.mapBytes > 0 && r.routingBytes > 0 &&
+        r.searchBytes >= 0 && r.searchFormat >= 0
 }.map { it.copy(name = it.name.take(80).ifBlank { it.id }) }
 
 fun encodeRegions(regions: List<OfflineRegion>): String = lenient.encodeToString(RegionList.serializer(), RegionList(regions))

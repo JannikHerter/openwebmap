@@ -63,7 +63,7 @@ pnpm --filter @openwebmap/web screenshot <url> <out.png> [--mobile] [--dark]
 pnpm --filter @openwebmap/web perf [firefox|zen]   # map frame times in a real Firefox-engine browser
 scripts/data/update-region.sh   # refresh/extend map data: tiles + search + routing in parallel
 scripts/data/import-geocoder.sh # (re)build only the search index (data/geocoder/index)
-scripts/data/build-offline.sh   # the regions the Android app downloads for offline use
+scripts/data/build-offline.sh   # the regions the Android app downloads for offline use (map, routing, search)
 pnpm --filter @openwebmap/geocoder test:rust   # the geocoder's Rust unit tests (in Docker)
 pnpm --filter @openwebmap/web export-native-style   # the Android app's map styles, after a style change
 (cd apps/android && ./gradlew :app:lintDebug :app:testDebugUnitTest :app:assembleDebug)   # Android app
@@ -82,6 +82,9 @@ First-time data setup is described in `docs/development.md`.
 - The one exception is `apps/geocoder` (Rust, ADR 0011). It builds in Docker
   (`rust:1-slim-bookworm`, `infra/geocoder/Dockerfile`), no local toolchain needed. After a
   ranking change, rerun its eval against Photon: every category must stay at least as good.
+  The Android app's offline search is a port of `search.rs` (ADR 0014,
+  `core/offline/search`): port a ranking change there too, and compare the two on a region
+  (`OfflineEvalServer`, docs/android.md#offline).
 - The other exception is `apps/android` (Kotlin, ADR 0013). Its `core/` package follows the web
   app's modules file by file (each file names its original): change search ranking,
   navigation rules or the traffic checks in both, and port the test with it. Its lint treats

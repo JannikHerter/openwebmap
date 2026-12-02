@@ -280,12 +280,12 @@ builds the images on the box (`up -d --build`).
 | Search index | monthly | the search import script (atomic swap) |
 | Routing graph | monthly | `scripts/data/download.sh osm && scripts/data/build-routing.sh` (builds next to the live graph, then swaps and restarts Valhalla and the traffic container, whose bind mount would otherwise keep the old directory; the traffic service then re-matches its feeds against the new graph by itself) |
 | Public transport | every two weeks | timetables cover only 60 days from the import: `download-transit.sh` + `import-transit.sh` |
-| Offline regions of the Android app | after every new map or routing graph | `scripts/data/build-offline.sh` on the serving box, after the swap: it needs `data/bin/pmtiles` (installed by the script if missing, the version `download.sh` uses), `data/tiles/basemap.pmtiles` and the routing tiles, which it reads from `data/valhalla/valhalla_tiles.tar` (what `remote-build.sh` brings over) when there is no loose tile directory ([android.md](android.md#offline)) |
+| Offline regions of the Android app | after every new map or routing graph | `scripts/data/build-offline.sh` on the serving box, after the swap: it needs `data/bin/pmtiles` (installed by the script if missing, the version `download.sh` uses), `data/tiles/basemap.pmtiles` and the routing tiles, which it reads from `data/valhalla/valhalla_tiles.tar` (what `remote-build.sh` brings over) when there is no loose tile directory, plus Docker (the geocoder's image cuts each region's search index from `data/geocoder/index`) and outgoing requests to Wikidata and Wikipedia for the places' texts (cached in `data/offline-wiki/`; the first run takes hours, set `WIKI_USER_AGENT` to a contact of yours, `OFFLINE_WIKI=0` leaves the texts out) ([android.md](android.md#offline)) |
 
 `scripts/data/update-region.sh` runs all of these (except transit, unless listed in `STEPS`,
 and except the offline regions: they are optional, 1–2 GB per federal state, and built from
 the finished map and graph, so run `build-offline.sh` on the serving box afterwards; it
-writes a build's two files and its record (`<id>.<build>.json`: name and box) first and
+writes a build's three files and its record (`<id>.<build>.json`: name and box) first and
 `regions.json` last, so the list never names files
 that are not there yet. Phones with a region of the old graph keep using it until they
 update),

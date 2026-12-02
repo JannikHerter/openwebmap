@@ -141,6 +141,25 @@ fun StatusRow(text: String, loading: Boolean = false, onRetry: (() -> Unit)? = n
     }
 }
 
+/** Results that came from the phone's downloaded regions, not from the server. */
+@Composable
+private fun OfflineHint() {
+    Text(
+        stringResource(R.string.searchOfflineHint),
+        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp).testTag("searchOfflineHint"),
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+}
+
+/** Search can't work offline without a region: the way to download one. */
+@Composable
+private fun OfflineMapsLink(vm: AppViewModel) {
+    TextButton(onClick = { vm.openOffline() }, Modifier.padding(horizontal = 4.dp).testTag("searchOfflineMaps")) {
+        Text(stringResource(R.string.offlineMaps))
+    }
+}
+
 @Composable
 fun PlaceRow(
     place: Place,
@@ -318,10 +337,14 @@ private fun SearchPanel(vm: AppViewModel, ui: UiState, saved: Places, fix: Fix?)
                     }
                 }
                 when {
-                    ui.searchLoad == Load.ERROR -> item { StatusRow(stringResource(R.string.searchError), onRetry = { vm.onQueryChange(ui.query) }) }
+                    ui.searchLoad == Load.ERROR -> item {
+                        StatusRow(stringResource(R.string.searchError), onRetry = { vm.onQueryChange(ui.query) })
+                        if (ui.searchNeedsRegion) OfflineMapsLink(vm)
+                    }
                     ui.searchLoad == Load.DONE && ui.results.isEmpty() -> item { StatusRow(stringResource(R.string.noResults)) }
                     ui.searchLoad == Load.LOADING && ui.results.isEmpty() -> item { StatusRow(stringResource(R.string.searching), loading = true) }
                 }
+                if (ui.resultsFromPhone && ui.searchLoad == Load.DONE) item(key = "offlineHint") { OfflineHint() }
                 items(ui.results, key = { "result-${it.id}" }) { place ->
                     // what it is at a glance (a station, a bus stop, a café), and how far
                     PlaceRow(
@@ -512,8 +535,11 @@ private fun CategoryPanel(vm: AppViewModel, ui: UiState, fix: Fix?) {
         )
         when (ui.categoryLoad) {
             Load.LOADING -> StatusRow(stringResource(R.string.searching), loading = true)
-            Load.ERROR -> StatusRow(stringResource(R.string.searchError), onRetry = { vm.openCategory(category, near) })
-            Load.DONE -> if (ui.categoryPlaces.isEmpty()) StatusRow(stringResource(R.string.noneInView))
+            Load.ERROR -> {
+                StatusRow(stringResource(R.string.searchError), onRetry = { vm.openCategory(category, near) })
+                if (ui.searchNeedsRegion) OfflineMapsLink(vm)
+            }
+            Load.DONE -> if (ui.categoryPlaces.isEmpty()) StatusRow(stringResource(R.string.noneInView)) else if (ui.categoryFromPhone) OfflineHint()
             Load.IDLE -> Unit
         }
         LazyColumn(Modifier.testTag("categoryResults")) {

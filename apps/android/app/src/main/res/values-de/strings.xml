@@ -132,6 +132,7 @@
     <string name="offlineDiscard">Heruntergeladenes von %1$s verwerfen</string>
     <string name="offlineDownload">Herunterladen</string>
     <string name="offlineOffer">Offline-Karte · %1$s</string>
+    <string name="offlineSearchNeedsApp">%1$s · die Suche braucht eine neuere App</string>
     <string name="offlineDownloading">%1$s von %2$s</string>
     <string name="offlineFailed">Der Download wurde unterbrochen. Zum Fortsetzen erneut auf Herunterladen tippen.</string>
     <string name="offlineInstalled">Auf diesem Gerät</string>
@@ -146,7 +147,7 @@
     <string name="offlineNoRegions">Dieser Server bietet keine Regionen für die Offline-Nutzung an.</string>
     <string name="offlineNoSpace">Nicht genug freier Speicher für diese Region.</string>
     <string name="offlineUpdate">Aktualisieren</string>
-    <string name="offlineWhat">Offline funktionieren: die Karte einer Region, Routen mit Auto, Rad und zu Fuß innerhalb der Region und die Navigation. Suche, ÖPNV und Live-Verkehr brauchen eine Verbindung.</string>
+    <string name="offlineWhat">Offline funktionieren: die Karte einer Region, Routen mit Auto, Rad und zu Fuß innerhalb der Region, die Navigation und die Suche. ÖPNV und Live-Verkehr brauchen eine Verbindung.</string>
     <string name="openingHours">Öffnungszeiten</string>
     <string name="openNow">Jetzt geöffnet</string>
     <string name="opensAt">öffnet um %1$s</string>
@@ -183,6 +184,7 @@
     <string name="saved">Gespeichert</string>
     <string name="savedPlaces">Gespeicherte Orte</string>
     <string name="searchError">Die Suche ist gerade nicht verfügbar.</string>
+    <string name="searchOfflineHint">Offline: Ergebnisse aus heruntergeladenen Regionen</string>
     <string name="searchPlaceholder">Orte und Adressen suchen</string>
     <string name="searching">Suche…</string>
     <string name="server">Server</string>

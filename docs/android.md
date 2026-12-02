@@ -212,6 +212,7 @@ key: `zipalign -f 4 app-release-unsigned.apk owm.apk && apksigner sign --ks
 | Layout rules, server address | `app/src/test/…/ui`, `…/data` | JVM |
 | Android Auto screens (every template in every state), trip reporting, intents | `app/src/test/…/car` | JVM (Robolectric) |
 | Offline regions: the list, the downloads, which region answers a trip, server or phone | `app/src/test/…/core/offline`, `…/data/OfflineStoreTest` | JVM (Robolectric) |
+| Offline search: names, addresses, typos, reverse, categories, Wikipedia texts over a real region file (`fixtures/offline/tuebingen-mitte.search.sqlite`); when search asks the server or the phone | `app/src/test/…/core/offline/search/OfflineSearchTest`, `…/core/offline/SearchHttpTest` | JVM (Robolectric) |
 | Main journeys: search, save, directions (stops, public transport, a changed option), place cards, the offline screen, simulated drive to arrival, links from other apps, back, rotation, panel placement, the first start's card | `app/src/androidTest/…/AppFlowTest` | a device or emulator |
 | The navigation banner in each state (turn, no position, new route on its way) | `app/src/androidTest/…/NavigationBannerTest` | a device or emulator |
 | The car screen's map drawn into a surface, as Android Auto hands one over | `app/src/androidTest/…/CarMapSurfaceTest` | a device or emulator |
@@ -310,7 +311,7 @@ Until the app has passed Google's review for navigation apps, cars only show it 
 
 ## Offline
 
-A region is two files from the server, downloaded under Settings → Offline maps (or from the
+A region is three files from the server, downloaded under Settings → Offline maps (or from the
 card the map shows, zoomed in on a place a region of the server covers that is not on the
 phone: "Herunterladen", or closed for this run of the app) and kept in
 the app's folder on the shared storage (Android removes them with the app):
@@ -323,10 +324,20 @@ the app's folder on the shared storage (Android removes them with the app):
 - `<id>.<build>.routing.tar`, Valhalla's routing tiles of the region. Valhalla itself runs on
   the phone (`io.github.rallista:valhalla-mobile`, Valhalla 3.9.2; 6–8 MB per processor type)
   and answers the same JSON requests as the server (`data/Offline.kt`, `core/offline`).
+- `<id>.<build>.search.sqlite`, the region search index (ADR 0014): the server's search index
+  cut to the region's box by `geocoder offline`, with Wikipedia's first sentences of its
+  places. The app searches it with a port of the server's search (`core/offline/search`) and
+  answers the geocoder's requests itself (`SearchHttp`, `OfflineGeocoder`). An index of a
+  format the app doesn't read (`searchFormat` in the list) is not downloaded: the region's map
+  and routes work, and its row says search needs an app update. A region downloaded before
+  there were search indexes offers "Update", which downloads only the index.
 
 The server builds them with `scripts/data/build-offline.sh` (regions in
 `scripts/data/offline-regions.tsv`) into `data/tiles/offline`, which the gateway serves as
-`/tiles/offline/` with the map. It takes the routing tiles from the loose tile directory of a
+`/tiles/offline/` with the map. It cuts the search index with the geocoder's image (Docker)
+from `data/geocoder/index` and adds the Wikipedia texts (`scripts/data/offline-wiki-texts.py`,
+cached in `data/offline-wiki/`; the first run for a large region takes hours,
+`OFFLINE_WIKI=0` leaves them out). It takes the routing tiles from the loose tile directory of a
 build host or, where there is none, out of the archive Valhalla serves from
 (`valhalla_tiles.tar`): it runs on the serving box too. Run it again after the map or the
 routing graph was rebuilt:
@@ -372,7 +383,7 @@ exclude each other: whichever comes first happens.
 When they are used: in offline mode (a switch), or by itself while Android reports no
 connection. Offline mode covers the map and routes by car, bike and on foot; a trip that no
 downloaded region covers is still asked of the server while there is a connection (and
-public transport, search and departures always are). The phone's map then comes from the smallest downloaded region under the middle
+public transport and departures always are). The phone's map then comes from the smallest downloaded region under the middle
 of the view, the car's from the region the car is in; beyond every region, from the nearest
 one (looking just past a region's edge must not take its map away: the server's would show
 nothing). A route is asked of the server first
@@ -402,9 +413,34 @@ state-sized region may not fit into the address space (the route then fails with
 the map still works). `valhalla-mobile` brings Moshi with Kotlin reflection along, which is
 part of what the app grew by.
 
-Not offline: search (saved and recent places, and long-pressing the map, still work), public
-transport, live traffic, photos and weather, aerial photos, the world overview outside the
-region, trips across two regions. The routing engine on the phone is the server's of a
+Search works offline the same way: asked of the server first unless offline, answered by
+the phone when the server gives no geocoder's answer (no connection, none within 5 s, 5xx,
+something that is no FeatureCollection, or an error other than its 400 with a message), and
+then by the phone first for a minute. The phone searches all downloaded regions together and
+shows each place once. Names, addresses with house numbers, categories around a place, the
+address of a pin, a tapped label and typos (a wrong first letter too) work; results say
+"Offline: results from downloaded regions". Offline without a region: the usual error, and a
+link to Offline maps. A place card offline shows what the index has: name, kind, address,
+position, its details (opening hours, phone, …) and Wikipedia's first sentences; no photos
+or reviews.
+
+The phone's search is a port of the geocoder's (`apps/geocoder/src/search.rs`): a ranking
+change there is ported to `core/offline/search`. To compare the two on a region, serve the
+phone's search over a region file and run the eval against both (the geocoder serving the
+index the file was cut from):
+
+```bash
+docker run --rm -v "$PWD/data/geocoder/index:/index:ro" -v "$PWD/data/offline-search:/out" \
+  openwebmap/geocoder:local offline --index /index --bbox 7.4,47.5,10.6,49.9 --region bw --out /out/bw.sqlite
+printf 'index=data/offline-search/bw.sqlite\nport=2401\nminutes=60\n' > data/offline-search/eval-server.properties
+(cd apps/android && OWM_EVAL_SERVER=1 ./gradlew :app:testDebugUnitTest --tests '*OfflineEvalServer*' --rerun) &
+node apps/geocoder/eval/run.ts --queries <queries in the region>.jsonl \
+  --engine server=http://localhost:2322 --engine phone=http://localhost:2401
+touch data/offline-search/eval-server.stop
+```
+
+Not offline: public transport, live traffic, photos and weather, aerial photos, the world
+overview outside the region, trips across two regions, places outside the downloaded regions. The routing engine on the phone is the server's of a
 slightly older version (3.9.2 against 3.9.3); the device test `OfflineRoutingTest` routes on
 real tiles and is the check to run after a Valhalla update on either side:
 
@@ -417,7 +453,7 @@ cd apps/android && ANDROID_SERIAL=<serial> ./gradlew :app:connectedDebugAndroidT
 
 ## Not in the app yet
 
-Offline search, reviews on place cards, the layers beyond traffic and satellite, live location
+Reviews on place cards, the layers beyond traffic and satellite, live location
 sharing, lane guidance, landmarks in instructions, vehicle profiles, shared bikes in public
 transport plans. Car routes come without alternatives on the current stack: Valhalla answers one
 route when a departure time is sent (`date_time`), which both apps do for live traffic.

@@ -1,0 +1,995 @@
+[
+  {
+    "fold": "koln",
+    "housenumber": "köln",
+    "in": "Köln",
+    "phrase": "koln",
+    "postcode": "köln",
+    "query_words": [
+      "koln"
+    ],
+    "words": [
+      "koln"
+    ]
+  },
+  {
+    "fold": "koln",
+    "housenumber": "koeln",
+    "in": "Koeln",
+    "phrase": "koln",
+    "postcode": "koeln",
+    "query_words": [
+      "koln"
+    ],
+    "words": [
+      "koln"
+    ]
+  },
+  {
+    "fold": "munchen",
+    "housenumber": "münchen",
+    "in": "München",
+    "phrase": "munchen",
+    "postcode": "münchen",
+    "query_words": [
+      "munchen"
+    ],
+    "words": [
+      "munchen"
+    ]
+  },
+  {
+    "fold": "munchen",
+    "housenumber": "muenchen",
+    "in": "Muenchen",
+    "phrase": "munchen",
+    "postcode": "muenchen",
+    "query_words": [
+      "munchen"
+    ],
+    "words": [
+      "munchen"
+    ]
+  },
+  {
+    "fold": "strasse",
+    "housenumber": "straße",
+    "in": "Straße",
+    "phrase": "strasse",
+    "postcode": "straße",
+    "query_words": [
+      "strasse"
+    ],
+    "words": [
+      "strasse"
+    ]
+  },
+  {
+    "fold": "bauer",
+    "housenumber": "bauer",
+    "in": "Bauer",
+    "phrase": "bauer",
+    "postcode": "bauer",
+    "query_words": [
+      "bauer"
+    ],
+    "words": [
+      "bauer"
+    ]
+  },
+  {
+    "fold": "brussel",
+    "housenumber": "brüssel",
+    "in": "Brüssel",
+    "phrase": "brussel",
+    "postcode": "brüssel",
+    "query_words": [
+      "brussel"
+    ],
+    "words": [
+      "brussel"
+    ]
+  },
+  {
+    "fold": "liege",
+    "housenumber": "liège",
+    "in": "Liège",
+    "phrase": "liege",
+    "postcode": "liège",
+    "query_words": [
+      "liege"
+    ],
+    "words": [
+      "liege"
+    ]
+  },
+  {
+    "fold": "zurich",
+    "housenumber": "zürich",
+    "in": "Zürich",
+    "phrase": "zurich",
+    "postcode": "zürich",
+    "query_words": [
+      "zurich"
+    ],
+    "words": [
+      "zurich"
+    ]
+  },
+  {
+    "fold": "zurich",
+    "housenumber": "zuerich",
+    "in": "Zuerich",
+    "phrase": "zurich",
+    "postcode": "zuerich",
+    "query_words": [
+      "zurich"
+    ],
+    "words": [
+      "zurich"
+    ]
+  },
+  {
+    "fold": "दिल्ली",
+    "housenumber": "दिल्ली",
+    "in": "दिल्ली",
+    "phrase": "दिल्ली",
+    "postcode": "दिलली",
+    "query_words": [
+      "दिल्ली"
+    ],
+    "words": [
+      "दिल्ली"
+    ]
+  },
+  {
+    "fold": "नई दिल्ली",
+    "housenumber": "नईदिल्ली",
+    "in": "नई दिल्ली",
+    "phrase": "नई दिल्ली",
+    "postcode": "नईदिलली",
+    "query_words": [
+      "नई",
+      "दिल्ली"
+    ],
+    "words": [
+      "नई",
+      "दिल्ली"
+    ]
+  },
+  {
+    "fold": "กรุงเทพ",
+    "housenumber": "กรุงเทพ",
+    "in": "กรุงเทพ",
+    "phrase": "กรุงเทพ",
+    "postcode": "กรุงเทพ",
+    "query_words": [
+      "กรุงเทพ"
+    ],
+    "words": [
+      "กรุงเทพ"
+    ]
+  },
+  {
+    "fold": "ガス",
+    "housenumber": "ガス",
+    "in": "ガス",
+    "phrase": "ガ ス",
+    "postcode": "ガス",
+    "query_words": [
+      "ガ",
+      "ス"
+    ],
+    "words": [
+      "ガ",
+      "ス"
+    ]
+  },
+  {
+    "fold": "カス",
+    "housenumber": "カス",
+    "in": "カス",
+    "phrase": "カ ス",
+    "postcode": "カス",
+    "query_words": [
+      "カ",
+      "ス"
+    ],
+    "words": [
+      "カ",
+      "ス"
+    ]
+  },
+  {
+    "fold": "서울",
+    "housenumber": "서울",
+    "in": "서울",
+    "phrase": "서 울",
+    "postcode": "서울",
+    "query_words": [
+      "서",
+      "울"
+    ],
+    "words": [
+      "서",
+      "울"
+    ]
+  },
+  {
+    "fold": "서울역",
+    "housenumber": "서울역",
+    "in": "서울역",
+    "phrase": "서 울 역",
+    "postcode": "서울역",
+    "query_words": [
+      "서",
+      "울",
+      "역"
+    ],
+    "words": [
+      "서",
+      "울",
+      "역"
+    ]
+  },
+  {
+    "fold": "𠀋𠀍",
+    "housenumber": "𠀋𠀍",
+    "in": "𠀋𠀍",
+    "phrase": "𠀋 𠀍",
+    "postcode": "𠀋𠀍",
+    "query_words": [
+      "𠀋",
+      "𠀍"
+    ],
+    "words": [
+      "𠀋",
+      "𠀍"
+    ]
+  },
+  {
+    "fold": "αθηνα",
+    "housenumber": "αθήνα",
+    "in": "Αθήνα",
+    "phrase": "αθηνα",
+    "postcode": "αθήνα",
+    "query_words": [
+      "αθηνα"
+    ],
+    "words": [
+      "αθηνα"
+    ]
+  },
+  {
+    "fold": "иошкар",
+    "housenumber": "йошкар",
+    "in": "Йошкар",
+    "phrase": "иошкар",
+    "postcode": "йошкар",
+    "query_words": [
+      "иошкар"
+    ],
+    "words": [
+      "иошкар"
+    ]
+  },
+  {
+    "fold": "иошкар",
+    "housenumber": "иошкар",
+    "in": "Иошкар",
+    "phrase": "иошкар",
+    "postcode": "иошкар",
+    "query_words": [
+      "иошкар"
+    ],
+    "words": [
+      "иошкар"
+    ]
+  },
+  {
+    "fold": "cafe",
+    "housenumber": "café",
+    "in": "Café",
+    "phrase": "cafe",
+    "postcode": "cafe",
+    "query_words": [
+      "cafe"
+    ],
+    "words": [
+      "cafe"
+    ]
+  },
+  {
+    "fold": "saint-denis",
+    "housenumber": "saint-denis",
+    "in": "Saint-Denis",
+    "phrase": "saint denis",
+    "postcode": "saintdenis",
+    "query_words": [
+      "saint",
+      "denis"
+    ],
+    "words": [
+      "saint",
+      "denis",
+      "saintdenis"
+    ]
+  },
+  {
+    "fold": "hauptstr. 5, koln",
+    "housenumber": "hauptstr.5,köln",
+    "in": "Hauptstr. 5, Köln",
+    "phrase": "hauptstr 5 koln",
+    "postcode": "hauptstr5köln",
+    "query_words": [
+      "hauptstr",
+      "5",
+      "koln"
+    ],
+    "words": [
+      "hauptstr",
+      "5",
+      "koln"
+    ]
+  },
+  {
+    "fold": "st.-johann",
+    "housenumber": "st.-johann",
+    "in": "St.-Johann",
+    "phrase": "st johann",
+    "postcode": "stjohann",
+    "query_words": [
+      "st",
+      "johann"
+    ],
+    "words": [
+      "st",
+      "johann"
+    ]
+  },
+  {
+    "fold": "sankt-johann",
+    "housenumber": "sankt-johann",
+    "in": "Sankt-Johann",
+    "phrase": "sankt johann",
+    "postcode": "sanktjohann",
+    "query_words": [
+      "sankt",
+      "johann"
+    ],
+    "words": [
+      "sankt",
+      "johann",
+      "sanktjohann"
+    ]
+  },
+  {
+    "fold": "'s-hertogenbosch",
+    "housenumber": "'s-hertogenbosch",
+    "in": "'s-Hertogenbosch",
+    "phrase": "s hertogenbosch",
+    "postcode": "shertogenbosch",
+    "query_words": [
+      "s",
+      "hertogenbosch"
+    ],
+    "words": [
+      "s",
+      "hertogenbosch",
+      "shertogenbosch"
+    ]
+  },
+  {
+    "fold": "1012 ab",
+    "housenumber": "1012ab",
+    "in": "1012 AB",
+    "phrase": "1012 ab",
+    "postcode": "1012ab",
+    "query_words": [
+      "1012",
+      "ab"
+    ],
+    "words": [
+      "1012",
+      "ab"
+    ]
+  },
+  {
+    "fold": "東京駅",
+    "housenumber": "東京駅",
+    "in": "東京駅",
+    "phrase": "東 京 駅",
+    "postcode": "東京駅",
+    "query_words": [
+      "東",
+      "京",
+      "駅"
+    ],
+    "words": [
+      "東",
+      "京",
+      "駅"
+    ]
+  },
+  {
+    "fold": "  ,; ",
+    "housenumber": ",;",
+    "in": "  ,; ",
+    "phrase": "",
+    "postcode": "",
+    "query_words": [],
+    "words": []
+  },
+  {
+    "fold": "ru de la loi - wetstraat",
+    "housenumber": "ruedelaloi-wetstraat",
+    "in": "Rue de la Loi - Wetstraat",
+    "phrase": "ru de la loi wetstraat",
+    "postcode": "ruedelaloiwetstraat",
+    "query_words": [
+      "ru",
+      "de",
+      "la",
+      "loi",
+      "wetstraat"
+    ],
+    "words": [
+      "ru",
+      "de",
+      "la",
+      "loi",
+      "wetstraat"
+    ]
+  },
+  {
+    "fold": "aroskobing",
+    "housenumber": "ærøskøbing",
+    "in": "Ærøskøbing",
+    "phrase": "aroskobing",
+    "postcode": "ærøskøbing",
+    "query_words": [
+      "aroskobing"
+    ],
+    "words": [
+      "aroskobing"
+    ]
+  },
+  {
+    "fold": "ouvre",
+    "housenumber": "œuvre",
+    "in": "Œuvre",
+    "phrase": "ouvre",
+    "postcode": "œuvre",
+    "query_words": [
+      "ouvre"
+    ],
+    "words": [
+      "ouvre"
+    ]
+  },
+  {
+    "fold": "dakovo",
+    "housenumber": "đakovo",
+    "in": "Đakovo",
+    "phrase": "dakovo",
+    "postcode": "đakovo",
+    "query_words": [
+      "dakovo"
+    ],
+    "words": [
+      "dakovo"
+    ]
+  },
+  {
+    "fold": "lodz",
+    "housenumber": "łódź",
+    "in": "Łódź",
+    "phrase": "lodz",
+    "postcode": "łódź",
+    "query_words": [
+      "lodz"
+    ],
+    "words": [
+      "lodz"
+    ]
+  },
+  {
+    "fold": "istanbul",
+    "housenumber": "i̇stanbul",
+    "in": "İstanbul",
+    "phrase": "istanbul",
+    "postcode": "i̇stanbul",
+    "query_words": [
+      "istanbul"
+    ],
+    "words": [
+      "istanbul"
+    ]
+  },
+  {
+    "fold": "1⁄2 mond",
+    "housenumber": "½mond",
+    "in": "½ Mond",
+    "phrase": "1 2 mond",
+    "postcode": "½mond",
+    "query_words": [
+      "1",
+      "2",
+      "mond"
+    ],
+    "words": [
+      "1",
+      "2",
+      "mond"
+    ]
+  },
+  {
+    "fold": "cafe krone",
+    "housenumber": "cafékrone",
+    "in": "Café Krone",
+    "phrase": "cafe krone",
+    "postcode": "cafékrone",
+    "query_words": [
+      "cafe",
+      "krone"
+    ],
+    "words": [
+      "cafe",
+      "krone"
+    ]
+  },
+  {
+    "fold": "backerei muller",
+    "housenumber": "bäckereimüller",
+    "in": "Bäckerei Müller",
+    "phrase": "backerei muller",
+    "postcode": "bäckereimüller",
+    "query_words": [
+      "backerei",
+      "muller"
+    ],
+    "words": [
+      "backerei",
+      "muller"
+    ]
+  },
+  {
+    "fold": "metzgerei schafer & sohne",
+    "housenumber": "metzgereischäfer&söhne",
+    "in": "Metzgerei Schäfer & Söhne",
+    "phrase": "metzgerei schafer sohne",
+    "postcode": "metzgereischäfersöhne",
+    "query_words": [
+      "metzgerei",
+      "schafer",
+      "sohne"
+    ],
+    "words": [
+      "metzgerei",
+      "schafer",
+      "sohne"
+    ]
+  },
+  {
+    "fold": "hauptstrasse 12a",
+    "housenumber": "hauptstraße12a",
+    "in": "Hauptstraße 12a",
+    "phrase": "hauptstrasse 12a",
+    "postcode": "hauptstraße12a",
+    "query_words": [
+      "hauptstrasse",
+      "12a"
+    ],
+    "words": [
+      "hauptstrasse",
+      "12a"
+    ]
+  },
+  {
+    "fold": "am weiher 3/1",
+    "housenumber": "amweiher3/1",
+    "in": "Am Weiher 3/1",
+    "phrase": "am weiher 3 1",
+    "postcode": "amweiher31",
+    "query_words": [
+      "am",
+      "weiher",
+      "3",
+      "1"
+    ],
+    "words": [
+      "am",
+      "weiher",
+      "3",
+      "1",
+      "31"
+    ]
+  },
+  {
+    "fold": "strasse des 17. juni",
+    "housenumber": "straßedes17.juni",
+    "in": "Straße des 17. Juni",
+    "phrase": "strasse des 17 juni",
+    "postcode": "straßedes17juni",
+    "query_words": [
+      "strasse",
+      "des",
+      "17",
+      "juni"
+    ],
+    "words": [
+      "strasse",
+      "des",
+      "17",
+      "juni"
+    ]
+  },
+  {
+    "fold": "d'artagnan",
+    "housenumber": "d'artagnan",
+    "in": "D'Artagnan",
+    "phrase": "d artagnan",
+    "postcode": "dartagnan",
+    "query_words": [
+      "d",
+      "artagnan"
+    ],
+    "words": [
+      "d",
+      "artagnan",
+      "dartagnan"
+    ]
+  },
+  {
+    "fold": "l'isle-adam",
+    "housenumber": "l'isle-adam",
+    "in": "l'Isle-Adam",
+    "phrase": "l isle adam",
+    "postcode": "lisleadam",
+    "query_words": [
+      "l",
+      "isle",
+      "adam"
+    ],
+    "words": [
+      "l",
+      "isle",
+      "adam",
+      "lisleadam"
+    ]
+  },
+  {
+    "fold": "gross-gerau",
+    "housenumber": "groß-gerau",
+    "in": "Groß-Gerau",
+    "phrase": "gross gerau",
+    "postcode": "großgerau",
+    "query_words": [
+      "gross",
+      "gerau"
+    ],
+    "words": [
+      "gross",
+      "gerau",
+      "grossgerau"
+    ]
+  },
+  {
+    "fold": "sankt peter-ording",
+    "housenumber": "sanktpeter-ording",
+    "in": "Sankt Peter-Ording",
+    "phrase": "sankt peter ording",
+    "postcode": "sanktpeterording",
+    "query_words": [
+      "sankt",
+      "peter",
+      "ording"
+    ],
+    "words": [
+      "sankt",
+      "peter",
+      "ording",
+      "peterording"
+    ]
+  },
+  {
+    "fold": "aue",
+    "housenumber": "aue",
+    "in": "Aue",
+    "phrase": "aue",
+    "postcode": "aue",
+    "query_words": [
+      "aue"
+    ],
+    "words": [
+      "aue"
+    ]
+  },
+  {
+    "fold": "queue",
+    "housenumber": "queue",
+    "in": "Queue",
+    "phrase": "queue",
+    "postcode": "queue",
+    "query_words": [
+      "queue"
+    ],
+    "words": [
+      "queue"
+    ]
+  },
+  {
+    "fold": "haus eule",
+    "housenumber": "hauseule",
+    "in": "Haus Eule",
+    "phrase": "haus eule",
+    "postcode": "hauseule",
+    "query_words": [
+      "haus",
+      "eule"
+    ],
+    "words": [
+      "haus",
+      "eule"
+    ]
+  },
+  {
+    "fold": "bayreuth",
+    "housenumber": "bayreuth",
+    "in": "Bayreuth",
+    "phrase": "bayreuth",
+    "postcode": "bayreuth",
+    "query_words": [
+      "bayreuth"
+    ],
+    "words": [
+      "bayreuth"
+    ]
+  },
+  {
+    "fold": "russelsheim",
+    "housenumber": "ruesselsheim",
+    "in": "Ruesselsheim",
+    "phrase": "russelsheim",
+    "postcode": "ruesselsheim",
+    "query_words": [
+      "russelsheim"
+    ],
+    "words": [
+      "russelsheim"
+    ]
+  },
+  {
+    "fold": "aoa",
+    "housenumber": "æøå",
+    "in": "ÆØÅ",
+    "phrase": "aoa",
+    "postcode": "æøå",
+    "query_words": [
+      "aoa"
+    ],
+    "words": [
+      "aoa"
+    ]
+  },
+  {
+    "fold": "fi ligature",
+    "housenumber": "ﬁligature",
+    "in": "ﬁ ligature",
+    "phrase": "fi ligature",
+    "postcode": "ﬁligature",
+    "query_words": [
+      "fi",
+      "ligature"
+    ],
+    "words": [
+      "fi",
+      "ligature"
+    ]
+  },
+  {
+    "fold": "xii",
+    "housenumber": "ⅻ",
+    "in": "Ⅻ",
+    "phrase": "xii",
+    "postcode": "ⅻ",
+    "query_words": [
+      "xii"
+    ],
+    "words": [
+      "xii"
+    ]
+  },
+  {
+    "fold": "x2",
+    "housenumber": "x²",
+    "in": "x²",
+    "phrase": "x2",
+    "postcode": "x²",
+    "query_words": [
+      "x2"
+    ],
+    "words": [
+      "x2"
+    ]
+  },
+  {
+    "fold": "muhlstrasse 1 1⁄2",
+    "housenumber": "mühlstraße1½",
+    "in": "Mühlstraße 1 ½",
+    "phrase": "muhlstrasse 1 1 2",
+    "postcode": "mühlstraße1½",
+    "query_words": [
+      "muhlstrasse",
+      "1",
+      "1",
+      "2"
+    ],
+    "words": [
+      "muhlstrasse",
+      "1",
+      "1",
+      "2"
+    ]
+  },
+  {
+    "fold": "a–b",
+    "housenumber": "a–b",
+    "in": "A–B",
+    "phrase": "a b",
+    "postcode": "ab",
+    "query_words": [
+      "a",
+      "b"
+    ],
+    "words": [
+      "a",
+      "b"
+    ]
+  },
+  {
+    "fold": "st. georgen im schwarzwald",
+    "housenumber": "st.georgenimschwarzwald",
+    "in": "St. Georgen im Schwarzwald",
+    "phrase": "st georgen im schwarzwald",
+    "postcode": "stgeorgenimschwarzwald",
+    "query_words": [
+      "st",
+      "georgen",
+      "im",
+      "schwarzwald"
+    ],
+    "words": [
+      "st",
+      "georgen",
+      "im",
+      "schwarzwald"
+    ]
+  },
+  {
+    "fold": "72525 munsingen",
+    "housenumber": "72525münsingen",
+    "in": "72525 Münsingen",
+    "phrase": "72525 munsingen",
+    "postcode": "72525münsingen",
+    "query_words": [
+      "72525",
+      "munsingen"
+    ],
+    "words": [
+      "72525",
+      "munsingen"
+    ]
+  },
+  {
+    "fold": "dzemal",
+    "housenumber": "ǆemal",
+    "in": "ǅemal",
+    "phrase": "dzemal",
+    "postcode": "ǆemal",
+    "query_words": [
+      "dzemal"
+    ],
+    "words": [
+      "dzemal"
+    ]
+  },
+  {
+    "fold": "ss",
+    "housenumber": "ß",
+    "in": "ß",
+    "phrase": "ss",
+    "postcode": "ß",
+    "query_words": [
+      "ss"
+    ],
+    "words": [
+      "ss"
+    ]
+  },
+  {
+    "fold": "ss",
+    "housenumber": "ß",
+    "in": "ẞ",
+    "phrase": "ss",
+    "postcode": "ß",
+    "query_words": [
+      "ss"
+    ],
+    "words": [
+      "ss"
+    ]
+  },
+  {
+    "fold": "ijsselmeer",
+    "housenumber": "ijsselmeer",
+    "in": "Ijsselmeer",
+    "phrase": "ijsselmeer",
+    "postcode": "ijsselmeer",
+    "query_words": [
+      "ijsselmeer"
+    ],
+    "words": [
+      "ijsselmeer"
+    ]
+  },
+  {
+    "fold": "ijsselmeer",
+    "housenumber": "ijsselmeer",
+    "in": "IJsselmeer",
+    "phrase": "ijsselmeer",
+    "postcode": "ijsselmeer",
+    "query_words": [
+      "ijsselmeer"
+    ],
+    "words": [
+      "ijsselmeer"
+    ]
+  },
+  {
+    "fold": "hotel-dieu",
+    "housenumber": "hôtel-dieu",
+    "in": "Hôtel-Dieu",
+    "phrase": "hotel dieu",
+    "postcode": "hôteldieu",
+    "query_words": [
+      "hotel",
+      "dieu"
+    ],
+    "words": [
+      "hotel",
+      "dieu",
+      "hoteldieu"
+    ]
+  },
+  {
+    "fold": "naive cafe",
+    "housenumber": "naïvecafé",
+    "in": "naïve café",
+    "phrase": "naive cafe",
+    "postcode": "naïvecafé",
+    "query_words": [
+      "naive",
+      "cafe"
+    ],
+    "words": [
+      "naive",
+      "cafe"
+    ]
+  },
+  {
+    "fold": "ооо «ромашка»",
+    "housenumber": "ооо«ромашка»",
+    "in": "ООО «Ромашка»",
+    "phrase": "ооо ромашка",
+    "postcode": "оооромашка",
+    "query_words": [
+      "ооо",
+      "ромашка"
+    ],
+    "words": [
+      "ооо",
+      "ромашка"
+    ]
+  }
+]

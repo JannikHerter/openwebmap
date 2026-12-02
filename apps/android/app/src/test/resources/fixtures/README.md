@@ -32,3 +32,9 @@ are the ones the app sends (`core/api`). Formatted with Biome (`pnpm fix`), like
 `androidTest/assets/fixtures/transit-plan.json` is the Köln → Düsseldorf plan with one change by
 hand: the last walk of its first connection carries `"steps": true`, as our transit service
 marks a walk of a step-free plan that has steps (`apps/transit/src/plan.ts`).
+
+`offline/tuebingen-mitte.search.sqlite` is a region search index (ADR 0014), cut on 2026-12-02
+by `geocoder offline --bbox 9.045,48.515,9.065,48.525 --region tuebingen-mitte` from the search
+index of the Photon dumps of 2026-11-15 (Tübingen's old town, 1,503 places), with Wikipedia's
+texts added by `scripts/data/offline-wiki-texts.py`, then stored with 4 KB pages instead of
+64 KB (`PRAGMA page_size=4096; VACUUM`: 418 KB instead of 1.2 MB; the app reads either).

@@ -306,3 +306,54 @@ mod tests {
         assert_eq!(norm_phrase("Rue de la Loi - Wetstraat"), "ru de la loi wetstraat");
     }
 }
+
+/// The Android app's port (core/offline/search/Text.kt) must fold and split exactly like this:
+/// both check themselves against testdata/text-vectors.json. `GEOCODER_WRITE_VECTORS=1`
+/// rewrites the file from this implementation after a change here.
+#[cfg(test)]
+mod vectors {
+    use super::*;
+
+    const INPUTS: &[&str] = &[
+        "Köln", "Koeln", "München", "Muenchen", "Straße", "Bauer", "Brüssel", "Liège", "Zürich",
+        "Zuerich", "दिल्ली", "नई दिल्ली", "กรุงเทพ", "ガス", "カス", "서울", "서울역", "𠀋𠀍", "Αθήνα",
+        "Йошкар", "Иошкар", "Cafe\u{301}", "Saint-Denis", "Hauptstr. 5, Köln", "St.-Johann",
+        "Sankt-Johann", "'s-Hertogenbosch", "1012 AB", "東京駅", "  ,; ", "Rue de la Loi - Wetstraat",
+        "Ærøskøbing", "Œuvre", "Đakovo", "Łódź", "İstanbul", "½ Mond", "Café Krone",
+        "Bäckerei Müller", "Metzgerei Schäfer & Söhne", "Hauptstraße 12a", "Am Weiher 3/1",
+        "Straße des 17. Juni", "D'Artagnan", "l'Isle-Adam", "Groß-Gerau", "Sankt Peter-Ording",
+        "Aue", "Queue", "Haus Eule", "Bayreuth", "Ruesselsheim", "ÆØÅ", "ﬁ ligature", "Ⅻ",
+        "x²", "Mühlstraße 1 ½", "A–B", "St. Georgen im Schwarzwald", "72525 Münsingen", "ǅemal",
+        "ß", "ẞ", "Ijsselmeer", "IJsselmeer", "Hôtel-Dieu", "naïve café", "ООО «Ромашка»",
+    ];
+
+    fn vectors() -> serde_json::Value {
+        serde_json::Value::Array(
+            INPUTS
+                .iter()
+                .map(|s| {
+                    serde_json::json!({
+                        "in": s,
+                        "fold": fold(s),
+                        "words": words(s),
+                        "query_words": words_folded(&fold(s), false),
+                        "phrase": norm_phrase(s),
+                        "housenumber": norm_housenumber(s),
+                        "postcode": norm_postcode(s),
+                    })
+                })
+                .collect(),
+        )
+    }
+
+    #[test]
+    fn match_the_shared_vectors() {
+        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/testdata/text-vectors.json");
+        let mine = vectors();
+        if std::env::var_os("GEOCODER_WRITE_VECTORS").is_some() {
+            std::fs::write(path, serde_json::to_string_pretty(&mine).unwrap() + "\n").unwrap();
+        }
+        let file: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
+        assert_eq!(file, mine, "text-vectors.json is out of date: GEOCODER_WRITE_VECTORS=1");
+    }
+}

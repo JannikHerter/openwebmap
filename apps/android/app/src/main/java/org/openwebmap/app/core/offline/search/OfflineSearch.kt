@@ -1,0 +1,1286 @@
+package org.openwebmap.app.core.offline.search
+
+import kotlin.math.abs
+import kotlin.math.asinh
+import kotlin.math.atan2
+import kotlin.math.ceil
+import kotlin.math.cos
+import kotlin.math.exp
+import kotlin.math.floor
+import kotlin.math.ln
+import kotlin.math.max
+import kotlin.math.min
+import kotlin.math.pow
+import kotlin.math.roundToInt
+import kotlin.math.sin
+import kotlin.math.sqrt
+import kotlin.math.tan
+
+/*
+ * Port of apps/geocoder/src/search.rs (forward search and reverse geocoding) onto a region
+ * search index. The scoring is the server's line by line; what differs is where candidates
+ * come from: the server reads the first k matches of tantivy queries (globally and in the map
+ * cells around the location bias), the phone intersects the index's word, prefix and cell
+ * lists and takes the same first k of each (ids are importance ranks in both).
+ */
+
+/** Ordered like the server's Target: documents before house numbers, then by id. */
+data class Target(val doc: Int, val hn: Int = -1) : Comparable<Target> {
+    val isHn: Boolean get() = hn >= 0
+    override fun compareTo(other: Target): Int = compareValuesBy(this, other, { it.isHn }, { it.doc }, { it.hn })
+}
+
+class Hit(val target: Target, var score: Double, val lon: Double, val lat: Double)
+
+enum class TagKind { INCLUDE, EXCLUDE, EXCLUDE_VALUE }
+
+/** Photon's osm_tag filter: "key", "key:value", ":value", "!key", "key:!value", "!key:value" */
+class TagFilter(val kind: TagKind, val key: String?, val value: String?) {
+    fun matches(k: String, v: String): Boolean {
+        val km = key == null || key == k
+        return when (kind) {
+            TagKind.EXCLUDE_VALUE -> km && value != v
+            else -> km && (value == null || value == v)
+        }
+    }
+
+    companion object {
+        fun parse(s: String): TagFilter? {
+            val parts = s.split(':')
+            fun nonEmpty(x: String) = x.ifEmpty { null }
+            return when (parts.size) {
+                2 -> {
+                    val (k, v) = parts
+                    val ek = k.startsWith('!')
+                    val ev = v.startsWith('!')
+                    val key = nonEmpty(k.trimStart('!').trim())
+                    val value = nonEmpty(v.trimStart('!').trim()) ?: return null
+                    val kind = when {
+                        key != null && !ek && ev -> TagKind.EXCLUDE_VALUE
+                        ek || ev -> TagKind.EXCLUDE
+                        else -> TagKind.INCLUDE
+                    }
+                    TagFilter(kind, key, value)
+                }
+                1 -> {
+                    val k = parts[0]
+                    val ex = k.startsWith('!')
+                    val key = nonEmpty(k.trimStart('!')) ?: return null
+                    TagFilter(if (ex) TagKind.EXCLUDE else TagKind.INCLUDE, key, null)
+                }
+                else -> null
+            }
+        }
+    }
+}
+
+/** OsmTagFilter: any of the include filters, none of the exclude filters. */
+fun tagsPass(filters: List<TagFilter>, k: String, v: String): Boolean {
+    var hasInclude = false
+    var included = false
+    for (f in filters) {
+        if (f.kind == TagKind.EXCLUDE) {
+            if (f.matches(k, v)) return false
+        } else {
+            hasInclude = true
+            included = included || f.matches(k, v)
+        }
+    }
+    return !hasInclude || included
+}
+
+class SearchParams(
+    val q: String,
+    val bias: Pair<Double, Double>? = null,
+    val zoom: Int = 12,
+    val scale: Double = 0.4,
+    val limit: Int = 15,
+    val lang: String = "default",
+    val tags: List<TagFilter> = emptyList(),
+    /** min lon, min lat, max lon, max lat */
+    val bbox: DoubleArray? = null,
+    val layers: List<String> = emptyList(),
+    val dedupe: Boolean = true,
+)
+
+class ReverseParams(
+    val lon: Double,
+    val lat: Double,
+    val radius: Double,
+    val limit: Int,
+    val tags: List<TagFilter> = emptyList(),
+    val layers: List<String> = emptyList(),
+)
+
+fun distKm(lon1: Double, lat1: Double, lon2: Double, lat2: Double): Double {
+    val p1 = Math.toRadians(lat1)
+    val p2 = Math.toRadians(lat2)
+    val dlat = Math.toRadians(lat2 - lat1) / 2.0
+    val dlon = Math.toRadians(lon2 - lon1) / 2.0
+    val a = sin(dlat).pow(2) + cos(p1) * cos(p2) * sin(dlon).pow(2)
+    return 2.0 * 6371.0 * atan2(sqrt(a), sqrt(1.0 - a))
+}
+
+/** Photon's location bias (OpenSearchResult.adjustScoreByLocationBias). */
+class Bias(val lon: Double, val lat: Double, zoom: Int, scale: Double) {
+    val radius = 2.2.pow(18 - zoom) * 0.1
+    private val negDecay = ln(0.5) / max(radius * (zoom - 3), 8.0)
+    private val weight = 1.0 - scale
+
+    fun score(lon: Double, lat: Double): Double {
+        val d = distKm(this.lon, this.lat, lon, lat)
+        return if (d < radius) (1.0 - 0.1 * d / radius) * weight else 0.9 * exp((d - radius) * negDecay) * weight
+    }
+
+    /** For the candidate selection: 1 within the radius, falling slightly inside it too. */
+    fun decay(lon: Double, lat: Double): Double {
+        val d = distKm(this.lon, this.lat, lon, lat)
+        return if (d <= radius) 1.0 - 0.1 * d / radius else 0.9 * exp((d - radius) * negDecay)
+    }
+}
+
+fun localized(names: Map<String, String>, lang: String, precedence: Boolean): String? {
+    names[lang]?.let { return it }
+    names["default"]?.let { return it }
+    if (precedence) for (k in listOf("housename", "int", "loc", "reg", "alt", "old")) names[k]?.let { return it }
+    return null
+}
+
+/** Web-mercator tile of a point (store.rs `tile`). */
+fun tile(lon: Double, lat: Double, z: Int): Pair<Int, Int> {
+    val n = (1L shl z).toDouble()
+    val la = lat.coerceIn(-85.0511, 85.0511)
+    val x = floor((lon + 180.0) / 360.0 * n).coerceIn(0.0, n - 1.0)
+    val y = floor((1.0 - asinh(tan(Math.toRadians(la))) / Math.PI) / 2.0 * n).coerceIn(0.0, n - 1.0)
+    return x.toInt() to y.toInt()
+}
+
+const val REV_ZOOM = 16
+
+fun revCell(x: Int, y: Int): Long = (x.toLong() shl REV_ZOOM) or y.toLong()
+
+/** A house-number-looking word: digits with up to 3 letters ("12", "12a", "3bis"). */
+internal fun isHnWord(w: String): Boolean {
+    val digits = w.takeWhile { it in '0'..'9' }.length
+    val letters = w.codePointCount(0, w.length) - digits
+    return digits in 1..5 && w.substring(digits).codePoints().allMatch { Character.isAlphabetic(it) } &&
+        letters <= 3 && !(digits == 4 && letters == 2)
+}
+
+/** "10115", "1000", NL "1012lg" (written without its space) */
+internal fun isPostcodeWord(w: String): Boolean {
+    val digits = w.takeWhile { it in '0'..'9' }.length
+    val rest = w.substring(digits)
+    return (digits == 4 || digits == 5) &&
+        (rest.isEmpty() || (digits == 4 && rest.length == 2 && rest.all { it in 'a'..'z' || it in 'A'..'Z' }))
+}
+
+private fun isAsciiDigits(w: String) = w.all { it in '0'..'9' }
+
+/** Ways to read a query with house numbers: (index of the number word, the number, the other words). */
+internal fun hnReadings(words: List<String>): List<Triple<Int, String, List<String>>> {
+    val out = ArrayList<Triple<Int, String, List<String>>>()
+    if (words.size < 2) return out
+    for ((i, w) in words.withIndex()) {
+        if (!isHnWord(w)) continue
+        val variants = ArrayList<Pair<String, Set<Int>>>()
+        words.getOrNull(i + 1)?.let { next ->
+            if (next.codePointCount(0, next.length) == 1 && next.codePoints().allMatch { Character.isAlphabetic(it) } &&
+                isAsciiDigits(w)
+            ) {
+                variants += "$w$next" to setOf(i, i + 1)
+            }
+        }
+        variants += w to setOf(i)
+        for ((hn, skip) in variants) {
+            val rest = words.filterIndexed { j, _ -> j !in skip }
+            if (rest.all(::isAsciiDigits)) continue
+            out += Triple(i, hn, rest)
+            // the same without postcode-looking words ("Damrak 1, 1012 LG Amsterdam")
+            val noPc = ArrayList<String>()
+            var k = 0
+            while (k < rest.size) {
+                if (isPostcodeWord(rest[k])) {
+                    val n = rest.getOrNull(k + 1)
+                    if (n != null && n.length == 2 && n.all { Character.isLetter(it) }) k++
+                } else {
+                    noPc += rest[k]
+                }
+                k++
+            }
+            if (noPc.size != rest.size && noPc.isNotEmpty()) out += Triple(i, hn, noPc)
+        }
+        if (out.size >= 4) break
+    }
+    return out
+}
+
+/** Photon's (OpenSearch's) fuzziness "AUTO": 0 edits up to 2 characters, 1 up to 6, else 2. */
+internal fun autoDistance(w: String): Int = when (w.codePointCount(0, w.length)) {
+    in 0..2 -> 0
+    in 3..6 -> 1
+    else -> 2
+}
+
+/** Scoring weights (search.rs `Weights::default`). */
+internal object W {
+    const val SEL_TEXT = 1.0
+    const val SEL_RERANK = 4.0
+    const val SEL_FACTOR = 30.0
+    const val SHORT = 0.4
+    const val EXT = 1.5
+    const val TEXT = 0.2
+    const val TEXT_IDF = 0.6
+    const val ADDR = 0.25
+    const val HN_IMP = 0.0
+    const val FUZZY = 0.5
+    const val POSTCODE = 0.3
+    val PRE = doubleArrayOf(0.0, 3.0, 6.0, 10.0)
+    const val PRE_N = 8
+    const val K_GLOBAL = 60
+    const val K_LOCAL = 60
+    const val FUZZY_ON = 3
+    const val SEL_START = 6.0
+    const val RESERVE = 2
+    const val EXT_SHORT = 1.0
+    const val SHORT_LEN = 4
+    const val SEL_EXACT = 6.0
+    const val TEXT_EXACT = 0.2
+    const val SHORT_FINAL = 0.0
+    const val CITY = 0.15
+    const val SEL_CITY = 4.0
+    const val STREET_GROUP = 0.4
+    const val IMP_PREFIX = 0.25
+    const val PREFIX_LEN = 8
+    const val DUPES = 1.0
+    const val STRONG_FAR = 0.5
+    const val STRONG_NEAR = 0.3
+}
+
+/** Cell levels (store.rs CELL_LEVELS). */
+private val CELL_LEVELS = intArrayOf(4, 7, 10, 12, 14)
+
+/** A block of map cells of one level (inclusive tile ranges): a document is in it when its point is. */
+internal class Block(val z: Int, val x0: Int, val x1: Int, val y0: Int, val y1: Int)
+
+/** Wider cell blocks (level, radius in cells) tried in turn for a common name. */
+private val WIDER_CELLS = listOf(12 to 2, 10 to 1, 10 to 2, 10 to 4, 7 to 1)
+private const val NEAR_WANTED = 3
+const val MAX_QUERY_CHARS = 200
+const val MAX_QUERY_WORDS = 20
+const val MAX_RADIUS_KM = 50.0
+
+private enum class Match { NONE, NAME_WORD, NAME_PREFIX, CTX_WORD, CTX_PREFIX, NAME_FUZZY1, NAME_FUZZY2, CTX_FUZZY }
+
+/** Per candidate: the best query that found it (3 whole name words … 0 only as a street with numbers). */
+private class Found(var rank: Int, var hn: Boolean)
+
+class OfflineSearch(val index: RegionIndex) {
+    private val nDocs = index.docs
+
+    /** Where a search spent its time (GEOCODER_TRACE of the server), for measurements. */
+    var trace: ((String) -> Unit)? = null
+
+    // ---- cells ---------------------------------------------------------------------------------
+
+    /** The (2r+1)² cells around a point at a level (search.rs cells_around_n). */
+    private fun cellsAroundN(lon: Double, lat: Double, level: Int, r: Int): Block {
+        val (x, y) = tile(lon, lat, level)
+        val last = (1 shl level) - 1
+        return Block(level, max(x - r, 0), min(x + r, last), max(y - r, 0), min(y + r, last))
+    }
+
+    private fun inBlock(id: Int, b: Block): Boolean {
+        val t = index.tile16(id)
+        val shift = REV_ZOOM - b.z
+        val x = (t ushr 16) ushr shift
+        val y = (t and 0xFFFF) ushr shift
+        return x >= b.x0 && x <= b.x1 && y >= b.y0 && y <= b.y1
+    }
+
+    /** The first `k` of the ascending `ids` in the block (the server's first k of a query with cells). */
+    private fun firstIn(ids: IntArray, b: Block, k: Int): IntArray {
+        val out = IntList(min(k, 64))
+        for (id in ids) {
+            if (out.size >= k) break
+            if (inBlock(id, b)) out.add(id)
+        }
+        return out.toArray()
+    }
+
+    /** Cell levels for local candidates (search.rs local_levels). */
+    private fun localLevels(lat: Double, zoom: Int): List<Int> {
+        val radius = 2.2.pow(18 - zoom) * 0.1
+        fun size(z: Int) = 40075.0 * cos(Math.toRadians(lat)) / (1L shl z).toDouble()
+        val levels = CELL_LEVELS.reversed()
+        val fine = levels.firstOrNull { size(it) >= radius * 0.5 } ?: CELL_LEVELS[0]
+        val out = arrayListOf(fine)
+        CELL_LEVELS.reversed().firstOrNull { it < fine }?.let { out += it }
+        for (z in intArrayOf(14, 12, 10)) if (z > fine) out += z
+        return out
+    }
+
+
+    // ---- candidate sets ------------------------------------------------------------------------
+
+    /** Per search: the id sets of each word, computed once. */
+    private inner class Sets(val words: List<String>) {
+        private val prefix = HashMap<String, IntArray>()
+        private val whole = HashMap<String, IntArray>()
+        private val ctxPrefix = HashMap<String, IntArray>()
+        private val nameOrCtx = HashMap<String, IntArray>()
+
+        fun namePrefix(w: String): IntArray = prefix.getOrPut(w) { index.namePrefix(prefixTerm(w)) }
+        fun nameWord(w: String): IntArray = whole.getOrPut(w) { index.nameWord(w) }
+        fun ctx(w: String): IntArray = ctxPrefix.getOrPut(w) { index.ctxPrefix(prefixTerm(w)) }
+        fun nameOrCtx(w: String): IntArray = nameOrCtx.getOrPut(w) { unionAll(listOf(namePrefix(w), ctx(w))) }
+
+        /** How many documents have an address word starting with `w` (without reading them all). */
+        fun ctxCount(w: String): Int = ctxPrefix[w]?.size ?: index.ctxPrefixCount(prefixTerm(w))
+    }
+
+    /** Words longer than this match by their first characters (text.rs MAX_PREFIX). */
+    private fun prefixTerm(w: String): String =
+        if (w.codePointCount(0, w.length) > 20) w.substring(0, w.offsetByCodePoints(0, 20)) else w
+
+    private fun intersectAll(lists: List<IntArray>): IntArray {
+        if (lists.isEmpty()) return IntArray(0)
+        val sorted = lists.sortedBy { it.size }
+        var acc = sorted[0]
+        for (i in 1 until sorted.size) {
+            if (acc.isEmpty()) break
+            acc = intersect(acc, sorted[i])
+        }
+        return acc
+    }
+
+    /** Ids passing the request's filters (hidden streets only when `hiddenToo`). */
+    private fun filtered(ids: IntArray, p: SearchParams, includes: List<TagFilter>, hiddenToo: Boolean): IntArray {
+        if (hiddenToo && includes.isEmpty() && p.layers.isEmpty()) return ids
+        val kvs = if (includes.isEmpty()) null else includedKvs(includes)
+        val out = IntList(ids.size)
+        for (id in ids) {
+            if (!hiddenToo && index.flags(id) and F_HIDDEN != 0) continue
+            if (kvs != null && !kvs[index.kv(id)]) continue
+            if (p.layers.isNotEmpty() && KINDS.getOrElse(index.kind(id)) { "other" } !in p.layers) continue
+            out.add(id)
+        }
+        return out.toArray()
+    }
+
+    /**
+     * The server's include filter in the query (any of the include terms; exclusions come later),
+     * per key=value of the index: one look-up per document.
+     */
+    private fun includedKvs(includes: List<TagFilter>): BooleanArray = BooleanArray(index.kvKey.size) { kv ->
+        val k = index.kvKey[kv]
+        val v = index.kvValue[kv]
+        includes.any { t ->
+            when {
+                t.key != null && t.value != null && t.kind == TagKind.INCLUDE -> t.key == k && t.value == v
+                t.key != null -> t.key == k
+                t.value != null -> t.value == v
+                else -> false
+            }
+        }
+    }
+
+
+    private fun addFound(found: HashMap<Int, Found>, ids: IntArray, n: Int, rank: Int, hn: Boolean) {
+        for (i in 0 until min(n, ids.size)) {
+            val f = found.getOrPut(ids[i]) { Found(rank, hn) }
+            f.rank = max(f.rank, rank)
+            f.hn = f.hn || hn
+        }
+    }
+
+    // ---- search --------------------------------------------------------------------------------
+
+    fun search(p: SearchParams): List<Hit> {
+        val t0 = System.nanoTime()
+        val raw = p.q.trim().let { if (it.codePointCount(0, it.length) > MAX_QUERY_CHARS) it.substring(0, it.offsetByCodePoints(0, MAX_QUERY_CHARS)) else it }
+        val words = wordsFolded(fold(raw), false).take(MAX_QUERY_WORDS)
+        if (words.isEmpty()) return emptyList()
+        val includes = p.tags.filter { it.kind != TagKind.EXCLUDE }
+        val hasBias = p.bias != null && p.zoom > 4
+        val levels = if (hasBias) localLevels(p.bias!!.second, p.zoom) else emptyList()
+        val cells: List<Block> = levels.map { cellsAroundN(p.bias!!.first, p.bias.second, it, 1) }
+        val lastPartial = !raw.endsWith(' ')
+        val sets = Sets(words)
+        val found = HashMap<Int, Found>()
+        val short = raw.codePointCount(0, raw.length) < 4 || raw.codePoints().allMatch { Character.isAlphabetic(it) }
+
+        /** search.rs `run`: the first k matches globally, in the bias cells, then in wider ones. */
+        fun run(matches: IntArray, rank: Int, hn: Boolean, kg: Int, kl: Int): Boolean {
+            addFound(found, matches, kg, rank, hn)
+            if (matches.size < kg) return true
+            var near = 0
+            for (c in cells) {
+                val local = firstIn(matches, c, kl)
+                near += local.size
+                addFound(found, local, kl, rank, hn)
+            }
+            if (hasBias) {
+                val (lon, lat) = p.bias!!
+                for ((z, r) in WIDER_CELLS) {
+                    if (near >= NEAR_WANTED) break
+                    val local = firstIn(matches, cellsAroundN(lon, lat, z, r), kl)
+                    near += local.size
+                    addFound(found, local, kl, rank, hn)
+                }
+            }
+            return false
+        }
+
+        // all words as name prefixes
+        run(filtered(intersectAll(words.map(sets::namePrefix)), p, includes, false), 2, false, W.K_GLOBAL, W.K_LOCAL)
+        // all words as whole name words
+        run(filtered(intersectAll(words.map(sets::nameWord)), p, includes, false), 3, false, W.K_GLOBAL / 2, W.K_LOCAL / 2)
+        if (!short && words.size > 1) {
+            // each word in the name or the address, at least one in the name
+            val each = intersectAll(words.map(sets::nameOrCtx))
+            val oneName = unionAll(words.map(sets::namePrefix))
+            run(filtered(intersect(each, oneName), p, includes, false), 1, false, W.K_GLOBAL, W.K_LOCAL)
+        }
+        // postcodes typed with a city or a street: the postcode itself
+        for ((i, w) in words.withIndex()) {
+            if (!isPostcodeWord(w)) continue
+            var pc = w
+            words.getOrNull(i + 1)?.let { next ->
+                if (w.length == 4 && next.length == 2 && next.all { it in 'a'..'z' }) pc += next
+            }
+            val ids = sets.nameWord(pc).filter { index.flags(it) and F_POSTCODE != 0 }.toIntArray()
+            addFound(found, filtered(ids, p, includes, false), 5, 3, false)
+        }
+        // streets for "street number" readings (hidden streets too)
+        val readings = hnReadings(words)
+        for ((_, _, rest) in readings) {
+            val each = intersectAll(rest.map(sets::nameOrCtx))
+            val oneName = unionAll(rest.map(sets::namePrefix))
+            val streets = intersect(each, oneName).filter { index.flags(it) and F_HAS_HN != 0 }.toIntArray()
+            val ok = filtered(streets, p, includes, true)
+            val complete = run(ok, 0, true, W.K_GLOBAL / 2, W.K_LOCAL * 2)
+            if (hasBias && !complete) {
+                val (lon, lat) = p.bias!!
+                addFound(found, firstIn(ok, cellsAroundN(lon, lat, 12, 2), W.K_LOCAL * 2), W.K_LOCAL * 2, 0, true)
+            }
+        }
+        val bias = if (hasBias) Bias(p.bias!!.first, p.bias.second, p.zoom, p.scale) else null
+        val q = RerankQuery(raw)
+        val ctx = Ctx(words, lastPartial, sets)
+        val tPools = System.nanoTime()
+        val (hits0, strong) = score(p, ctx, q, found, readings, bias, short, false)
+        val tScore = System.nanoTime()
+        var tTypo = tScore
+        var typoTried = false
+        var hits = hits0
+        // Photon's lenient retry (typos); not for tag-filtered queries
+        val tagFiltered = p.tags.any { it.kind != TagKind.EXCLUDE }
+        if (!strong && !tagFiltered && words.any { autoDistance(it) > 0 }) {
+            // the bias cells and the finest level around the point
+            val typoCells = ArrayList<Block>()
+            if (cells.isNotEmpty()) typoCells += cells[0]
+            levels.withIndex().drop(1).firstOrNull { it.value == 12 }?.let { typoCells += cells[it.index] }
+            val fz = typoCandidates(p, ctx, includes, typoCells)
+            tTypo = System.nanoTime()
+            typoTried = true
+            for (id in found.keys) fz.remove(id)
+            if (fz.isNotEmpty()) {
+                val (more, _) = score(p, ctx, q, fz, emptyList(), bias, short, true)
+                for (h in more) h.score -= W.FUZZY
+                hits = (hits + more).sortedWith(compareByDescending<Hit> { it.score }.thenBy { it.target })
+            }
+        }
+        val out = finish(p, hits)
+        trace?.let { t ->
+            fun ms(a: Long, b: Long) = "%.1f".format((b - a) / 1e6)
+            val end = System.nanoTime()
+            val typo = if (typoTried) "typo candidates ${ms(tScore, tTypo)}, typo score ${ms(tTypo, end)}" else "typo none"
+            t("${p.q}: ${found.size} candidates, pools ${ms(t0, tPools)} ms, score ${ms(tPools, tScore)}, $typo, total ${ms(t0, end)}")
+        }
+        return out
+    }
+
+    private inner class Ctx(val words: List<String>, val lastPartial: Boolean, val sets: Sets)
+
+    /**
+     * The typo search's candidates: each long enough word as typed or within Photon's edit
+     * distance of a name word (found through the index's three-character chunks, so a wrong
+     * first letter is found too), with all of them or all but one or two matching.
+     */
+    private fun typoCandidates(
+        p: SearchParams,
+        ctx: Ctx,
+        includes: List<TagFilter>,
+        cells: List<Block>,
+    ): HashMap<Int, Found> {
+        val must = ArrayList<IntArray>()
+        val optional = ArrayList<IntArray>()
+        for ((i, w) in ctx.words.withIndex()) {
+            if (autoDistance(w) == 0) {
+                must += ctx.sets.nameOrCtx(w)
+            } else {
+                val last = i + 1 == ctx.words.size && ctx.lastPartial
+                val near = similarWords(w, autoDistance(w), last)
+                optional += unionAll(listOf(ctx.sets.nameOrCtx(w), index.nameWords(near)))
+            }
+        }
+        val n = optional.size
+        val required = when {
+            n > 6 -> n - 2
+            n > 2 -> n - 1
+            else -> n
+        }
+        // documents in at least `required` of the optional lists
+        var ids = atLeast(optional, required)
+        for (m in must) ids = intersect(ids, m)
+        ids = filtered(ids, p, includes, false)
+        val fz = HashMap<Int, Found>()
+        addFound(fz, ids, W.K_GLOBAL, 1, false)
+        for (c in cells.take(W.FUZZY_ON - 1)) addFound(fz, firstIn(ids, c, W.K_LOCAL), W.K_LOCAL, 1, false)
+        return fz
+    }
+
+    /** The ids of the name words within `max` edits of `w` (or of its prefix while it is being typed), ascending. */
+    private fun similarWords(w: String, max: Int, last: Boolean): IntArray {
+        val grams = trigrams(w)
+        val len = w.codePointCount(0, w.length)
+        // a word within `max` edits shares at least this many chunks (each edit changes at most 3)
+        val needed = max(1, grams.size - 3 * max)
+        val list = index.words()
+        val counts = IntArray(list.size)
+        val touched = IntList(1024)
+        for (g in grams) {
+            for (id in index.trigramWords(g)) {
+                if (id >= counts.size) continue
+                if (counts[id]++ == 0) touched.add(id)
+            }
+        }
+        val a = w.codePoints().toArray()
+        val d = Distance()
+        val out = IntList(256)
+        for (k in 0 until touched.size) {
+            val id = touched.data[k]
+            val c = counts[id]
+            if (c < needed && !(last && c >= 2)) continue
+            // (a word's bytes are at least its characters)
+            if (!last && list.byteLength(id) < len - max) continue
+            val word = list.get(id) ?: continue
+            val b = d.load(word)
+            if (!last && abs(b - len) > max) continue
+            if (d.within(a, max, false) || (last && d.within(a, 1, true))) out.add(id)
+        }
+        return out.toArray().also { it.sort() }
+    }
+
+    // ---- scoring -------------------------------------------------------------------------------
+
+    private class Cand(
+        val target: Target,
+        val lon: Double,
+        val lat: Double,
+        var imp: Double,
+        val cov: Double,
+        val tx: Double,
+        val rr: Double,
+        var sel: Double,
+        val all: Boolean,
+        val other: Boolean,
+        val group: Pair<String, String>?,
+        val city: Boolean,
+        val key: String,
+    )
+
+    private class Idf(val nameWord: DoubleArray, val namePrefix: DoubleArray, val ctxWord: DoubleArray, val ctxPrefix: DoubleArray) {
+        fun score(m: List<Match>, partialLast: Boolean): Double {
+            val n = m.size
+            var s = 0.0
+            for ((i, k) in m.withIndex()) {
+                s += when {
+                    k == Match.NAME_WORD && partialLast && i + 1 == n -> 0.3 * namePrefix[i]
+                    k == Match.CTX_WORD && partialLast && i + 1 == n -> 0.15 * ctxPrefix[i]
+                    k == Match.NAME_WORD -> nameWord[i]
+                    k == Match.NAME_PREFIX -> 0.3 * namePrefix[i]
+                    k == Match.CTX_WORD -> 0.5 * ctxWord[i]
+                    k == Match.CTX_PREFIX -> 0.15 * ctxPrefix[i]
+                    k == Match.NAME_FUZZY1 -> 0.5 * nameWord[i]
+                    k == Match.NAME_FUZZY2 -> 0.25 * nameWord[i]
+                    k == Match.CTX_FUZZY -> 0.2 * ctxWord[i]
+                    else -> 0.0
+                }
+            }
+            return s
+        }
+    }
+
+    private fun idf(ctx: Ctx): Idf {
+        val n = max(nDocs, 1).toDouble()
+        fun idf(df: Int) = ln(1.0 + (n - df + 0.5) / (df + 0.5))
+        val w = ctx.words
+        return Idf(
+            DoubleArray(w.size) { idf(index.nameWordCount(w[it])) },
+            DoubleArray(w.size) { idf(ctx.sets.namePrefix(w[it]).size) },
+            DoubleArray(w.size) { idf(index.ctxWordCount(w[it])) },
+            DoubleArray(w.size) { idf(ctx.sets.ctxCount(w[it])) },
+        )
+    }
+
+    private fun wordSet(values: Collection<String>): HashSet<String> {
+        val s = HashSet<String>()
+        for (v in values) s.addAll(words(v))
+        return s
+    }
+
+    /** How each query word matches (and, for typos, the document's word it matched). */
+    private fun matches(words: List<String>, lastPartial: Boolean, nameWords: Set<String>, ctxWords: Set<String>, fuzzy: Boolean): Pair<List<Match>, List<String>> {
+        val corrected = ArrayList<String>(words.size)
+        val m = words.mapIndexed { i, w ->
+            val last = i + 1 == words.size && lastPartial
+            val max = autoDistance(w)
+            fun near(set: Set<String>): Pair<Int, String>? {
+                if (!fuzzy || max == 0) return null
+                var best: Pair<Int, String>? = null
+                for (x in set) {
+                    val full = editDistance(w, x, max, false)
+                    val pre = if (last) editDistance(w, x, 1, true) else null
+                    val d = full ?: pre ?: continue
+                    val cand = d to x
+                    if (best == null || d < best.first || (d == best.first && x < best.second)) best = cand
+                }
+                return best
+            }
+            val kind = when {
+                w in nameWords -> Match.NAME_WORD
+                nameWords.any { it.startsWith(w) } -> Match.NAME_PREFIX
+                w in ctxWords -> Match.CTX_WORD
+                ctxWords.any { it.startsWith(w) } -> Match.CTX_PREFIX
+                else -> {
+                    val nn = near(nameWords)
+                    if (nn != null) {
+                        corrected += nn.second
+                        return@mapIndexed if (nn.first <= 1) Match.NAME_FUZZY1 else Match.NAME_FUZZY2
+                    }
+                    val nc = near(ctxWords)
+                    if (nc != null) {
+                        corrected += nc.second
+                        return@mapIndexed Match.CTX_FUZZY
+                    }
+                    Match.NONE
+                }
+            }
+            corrected += w
+            kind
+        }
+        return m to corrected
+    }
+
+    /** Text match quality 0..1: name words best, then name prefixes, address words, prefixes. */
+    private fun coverage(m: List<Match>, lastPartial: Boolean): Double {
+        val n = m.size
+        var s = 0.0
+        for ((i, k) in m.withIndex()) {
+            val last = i + 1 == n && lastPartial
+            s += when (k) {
+                Match.NAME_WORD -> if (last) 0.8 else 1.0
+                Match.NAME_PREFIX -> if (last) 0.8 else 0.5
+                Match.CTX_WORD -> 0.6
+                Match.CTX_PREFIX -> if (last) 0.45 else 0.3
+                Match.NAME_FUZZY1 -> 0.75
+                Match.NAME_FUZZY2 -> 0.5
+                Match.CTX_FUZZY -> 0.3
+                Match.NONE -> 0.0
+            }
+        }
+        return s / max(n, 1)
+    }
+
+    private fun countryNames(cc: String, lang: String): List<String> {
+        val c = index.countries[cc.lowercase()] ?: return emptyList()
+        return listOf(lang, "default").mapNotNull { c[it] }.map(::normPhrase)
+    }
+
+    /** The rescoring terms (build.rs rescoring_terms): address parts, postcode, country. */
+    private fun terms(info: DocInfo): MutableList<String> {
+        val out = ArrayList<String>()
+        for (id in info.parts) index.part(id)?.values?.forEach { out += normPhrase(it) }
+        info.postcode?.let {
+            out += normPhrase(it)
+            out += normPostcode(it)
+        }
+        val cc = info.countryCode.lowercase()
+        index.countries[cc]?.values?.forEach { out += normPhrase(it) }
+        out += cc
+        return out.filter { it.isNotEmpty() }.distinct().sortedWith(::compareBytes).toMutableList()
+    }
+
+    private fun view(id: Int, info: DocInfo, lang: String): View {
+        val secondary = ArrayList<String>()
+        for (k in listOf("default", "alt")) {
+            info.names[k]?.let { n -> secondary.addAll(n.split(';').map(::normPhrase).filter { it.isNotEmpty() }) }
+        }
+        val name = localized(info.names, lang, true)?.let(::normPhrase)
+        val others = ArrayList<String>()
+        for ((k, v) in info.names.entries.sortedBy { it.key }) {
+            if (k == "default" || k == "alt") continue
+            val n = normPhrase(v)
+            if (n != name && n !in secondary && n !in others) others += n
+        }
+        return View(
+            name = name,
+            secondary = secondary,
+            others = others,
+            housenumber = info.housenumber?.let(::normPhrase),
+            street = info.street?.let { localized(it, lang, false) }?.let(::normPhrase),
+            terms = terms(info),
+            countryCode = info.countryCode.lowercase(),
+            countryNames = countryNames(info.countryCode, lang),
+            importance = index.importance(id),
+        )
+    }
+
+    /** Some of these names appear in the query as whole words, and not only because the result's own name has them. */
+    private fun namesInQuery(names: Collection<String>, q: RerankQuery, own: String): Boolean {
+        if (!q.norm.contains(' ')) return false
+        val qq = " ${q.norm} "
+        val ownP = " $own "
+        return names.map(::normPhrase).any { n ->
+            val pat = " $n "
+            n.isNotEmpty() && qq.contains(pat) && !ownP.contains(pat)
+        }
+    }
+
+    /** The query names the result's locality, district or city. */
+    private fun cityNamed(info: DocInfo, q: RerankQuery, own: String): Boolean {
+        if (!q.norm.contains(' ')) return false
+        return info.parts.take(3).filter { it != 0 }.any { id -> namesInQuery(index.part(id)?.values.orEmpty(), q, own) }
+    }
+
+    /** Feature class for "same feature" rules: ways/areas of linear or area features. */
+    private fun featureClass(osm: String, key: String): String? {
+        if (osm.firstOrNull() != 'W' && osm.firstOrNull() != 'R') return null
+        return when (key) {
+            "place", "boundary" -> "place"
+            "highway", "waterway", "railway", "landuse", "natural", "water", "leisure" -> key
+            else -> null
+        }
+    }
+
+    private fun kvOf(id: Int): Pair<String, String> {
+        val kv = index.kv(id)
+        return index.kvKey.getOrElse(kv) { "" } to index.kvValue.getOrElse(kv) { "" }
+    }
+
+    /** Index of the house number `want` (normalized) in a street's numbers. */
+    fun findHn(street: Int, want: String): Int? {
+        val list = index.housenumbers(street)
+        var lo = 0
+        var hi = list.size
+        while (lo < hi) {
+            val mid = (lo + hi) / 2
+            val c = compareBytes(normHousenumber(list[mid].text), want)
+            when {
+                c < 0 -> lo = mid + 1
+                c > 0 -> hi = mid
+                else -> return mid
+            }
+        }
+        return null
+    }
+
+    private fun score(
+        p: SearchParams,
+        ctx: Ctx,
+        q: RerankQuery,
+        found: Map<Int, Found>,
+        readings: List<Triple<Int, String, List<String>>>,
+        bias: Bias?,
+        short: Boolean,
+        fuzzy: Boolean,
+    ): Pair<List<Hit>, Boolean> {
+        val hnWanted = readings.map { it.second }
+        val wimp = if (bias != null) p.scale else 1.0
+        val idf = idf(ctx)
+        val allWords = idf.nameWord.sum()
+        fun sel(text: Double, rr: Double, imp: Double, lon: Double, lat: Double, other: Boolean): Double {
+            var s = W.SEL_TEXT * text + W.SEL_RERANK * rr + W.SEL_FACTOR * wimp * imp
+            if (bias != null) s += W.SEL_FACTOR * (1.0 - wimp) * bias.decay(lon, lat)
+            if (short && !other) s += W.SHORT
+            return s
+        }
+        // pre-selection from the records alone
+        val pcQuery = ctx.words.any(::isPostcodeWord)
+        class Pre(val s: Double, val id: Int, val f: Found)
+        val pre = found.map { (id, fl) ->
+            var s = W.PRE[fl.rank] + W.SEL_FACTOR * wimp * index.importance(id)
+            if (bias != null) s += W.SEL_FACTOR * (1.0 - wimp) * bias.decay(index.lon(id), index.lat(id))
+            if (pcQuery && index.flags(id) and F_POSTCODE != 0) s += 50.0
+            Pre(s, id, fl)
+        }
+        val preN = max(max(p.limit, 6) * W.PRE_N, 40)
+        val (streets, rest) = pre.partition { it.f.hn && index.flags(it.id) and F_HAS_HN != 0 }
+        val order = compareByDescending<Pre> { it.s }.thenBy { it.id }
+        val kept = streets.sortedWith(order).take(preN) + rest.sortedWith(order).take(preN)
+        val cands = ArrayList<Cand>(preN * 2)
+        for (pr in kept) {
+            val id = pr.id
+            val fl = pr.f
+            var lon = index.lon(id)
+            var lat = index.lat(id)
+            val b = p.bbox
+            if (b != null && (lon < b[0] || lon > b[2] || lat < b[1] || lat > b[3])) continue
+            val info = index.info(id) ?: continue
+            val (k, v) = kvOf(id)
+            if (!tagsPass(p.tags, k, v)) continue
+            val nameWords = wordSet(info.names.values)
+            val ctxWords = wordSet(info.street?.values.orEmpty())
+            val terms = terms(info)
+            for (t in terms) ctxWords.addAll(t.split(' '))
+            val (m, corrected) = matches(ctx.words, ctx.lastPartial, nameWords, ctxWords, fuzzy)
+            val cov = coverage(m, ctx.lastPartial)
+            val textSel = idf.score(m, ctx.lastPartial)
+            val done = if (ctx.lastPartial) max(m.size - 1, 0) else m.size
+            val textDone = idf.score(m.subList(0, done), false)
+            val imp = index.importance(id)
+            val flags = index.flags(id)
+            val hidden = flags and F_HIDDEN != 0
+            // an exact house number on this street: the address as its own candidate
+            if (fl.hn && flags and F_HAS_HN != 0 && info.housenumbers > 0) {
+                val i = hnWanted.firstNotNullOfOrNull { findHn(id, it) }
+                if (i != null) {
+                    val h = index.housenumbers(id)[i]
+                    val vw = view(id, info, p.lang)
+                    vw.street = vw.name
+                    vw.name = null
+                    vw.secondary.clear()
+                    vw.others.clear()
+                    vw.housenumber = normPhrase(h.text)
+                    index.postcodeText(h.postcode)?.let { pc ->
+                        vw.terms += normPhrase(pc)
+                        vw.terms += normPostcode(pc)
+                    }
+                    val rr = rerank(q, vw)
+                    val streetName = vw.street.orEmpty()
+                    val hkey = "$streetName ${vw.housenumber.orEmpty()}"
+                    val own = listOfNotNull(index.part(h.locality), index.part(h.district))
+                    val hcity = cityNamed(info, q, streetName) || own.any { namesInQuery(it.values, q, streetName) }
+                    val himp = W.HN_IMP * imp
+                    val tx = idf.nameWord.take(if (ctx.lastPartial) max(ctx.words.size - 1, 0) else ctx.words.size).sum()
+                    cands += Cand(
+                        Target(id, i), h.lon, h.lat, himp, 1.0, tx, rr,
+                        sel(allWords, rr, himp, h.lon, h.lat, false) + W.ADDR * W.SEL_FACTOR,
+                        all = true, other = false, group = null, city = hcity, key = hkey,
+                    )
+                }
+            }
+            if (hidden || cov <= 0.0) continue
+            // a street merged from several ways: the part nearest to the map view (the first of
+            // equally near ones, the merged ways' before the street's own point)
+            if (bias != null && info.points.isNotEmpty()) {
+                val own = lon to lat
+                var best = Double.POSITIVE_INFINITY
+                for (j in 0..info.points.size / 2) {
+                    val (plon, plat) = if (j < info.points.size / 2) info.points[2 * j] to info.points[2 * j + 1] else own
+                    val d = distKm(bias.lon, bias.lat, plon, plat)
+                    if (d < best) {
+                        best = d
+                        lon = plon
+                        lat = plat
+                    }
+                }
+            }
+            val other = index.kind(id) == 8
+            val vw = view(id, info, p.lang)
+            val pcHit = flags and F_POSTCODE != 0 && info.names["default"]?.let { n ->
+                val pc = normPostcode(n)
+                ctx.words.any { it == pc } || normPostcode(ctx.words.joinToString("")).startsWith(pc)
+            } == true
+            val rr0 = if (fuzzy && corrected != ctx.words) rerank(RerankQuery(corrected.joinToString(" ")), vw) else rerank(q, vw)
+            val nameN = info.names["default"]?.let(::normPhrase).orEmpty()
+            val all = m.all { it == Match.NAME_WORD || it == Match.NAME_PREFIX || it == Match.CTX_WORD || it == Match.CTX_PREFIX }
+            val rr = if (pcHit) rr0 + W.POSTCODE else rr0
+            val starts = q.norm.isNotEmpty() && (listOfNotNull(vw.name) + vw.secondary + vw.others).any { it.startsWith(q.norm) }
+            cands += Cand(
+                Target(id), lon, lat, imp, cov, textDone, rr,
+                sel(textSel, rr, imp, lon, lat, other) + (if (starts) W.SEL_START else 0.0) + (if (rr >= 0.95) W.SEL_EXACT else 0.0),
+                all = all, other = other,
+                group = featureClass(info.osm, k)?.let { c -> info.names["default"]?.let { normPhrase(it) to c } },
+                city = cityNamed(info, q, nameN),
+                key = nameN,
+            )
+        }
+        for (c in cands) if (c.city) c.sel += W.SEL_CITY
+        val strong = cands.any { c ->
+            c.target.isHn || (c.all && (c.rr >= W.STRONG_FAR || (c.rr >= W.STRONG_NEAR && (bias == null || bias.decay(c.lon, c.lat) >= 0.5))))
+        }
+        cands.sortWith(compareByDescending<Cand> { it.sel }.thenBy { it.target })
+        val qlen = q.norm.codePointCount(0, q.norm.length)
+        val ext = if (qlen <= W.SHORT_LEN) W.EXT_SHORT else W.EXT
+        val impFactor = if (bias != null && ctx.lastPartial && qlen <= W.PREFIX_LEN) W.IMP_PREFIX else 1.0
+        val keep = max(((max(p.limit, 6).toDouble()) * ext).roundToInt(), p.limit)
+        while (cands.size > keep + p.limit * W.RESERVE) cands.removeAt(cands.size - 1)
+        val head = min(keep, cands.size)
+        // a street name typed in full: its streets share the highest importance among them
+        if (p.zoom >= 13 && !fuzzy && bias != null) {
+            val best = HashMap<String, Double>()
+            for (c in cands) if (c.rr >= 0.95 && c.group?.second == "highway") {
+                best[c.group.first] = max(best[c.group.first] ?: 0.0, c.imp)
+            }
+            for (c in cands) if (c.rr >= 0.95 && bias.score(c.lon, c.lat) >= W.STREET_GROUP && c.group?.second == "highway") {
+                best[c.group.first]?.let { c.imp = it }
+            }
+        }
+        // same name in the named city: proximity decides
+        run {
+            val best = HashMap<String, Double>()
+            for (c in cands) if (c.city && !c.target.isHn && c.key.isNotEmpty()) best[c.key] = max(best[c.key] ?: 0.0, c.imp)
+            for (c in cands) if (c.city && !c.target.isHn) best[c.key]?.let { c.imp = it }
+        }
+        // a named place whose name is the address before the bare house at that address
+        val named = cands.filter { !it.target.isHn }.map { Triple(normPhrase(it.key), it.lon, it.lat) }
+        val shadowed = HashSet<Int>()
+        for ((i, c) in cands.withIndex()) {
+            if (!c.target.isHn) continue
+            val k = normPhrase(c.key)
+            if (named.any { (n, lon, lat) -> n == k && distKm(lon, lat, c.lon, c.lat) < 0.2 }) shadowed += i
+        }
+        val maxCov = max(cands.take(head).maxOfOrNull { it.cov } ?: 0.0, 1e-9)
+        val maxTx = max(cands.take(head).maxOfOrNull { it.tx } ?: 0.0, 1e-9)
+        val hits = cands.mapIndexed { rank, c ->
+            val text = W.TEXT * c.cov / maxCov + W.TEXT_IDF * c.tx / maxTx +
+                (if (c.rr >= 0.95 && c.target != Target(0, 0)) W.TEXT_EXACT else 0.0)
+            val loc = bias?.score(c.lon, c.lat) ?: 0.0
+            val addr = when {
+                !c.target.isHn -> 0.0
+                rank in shadowed -> -0.05
+                else -> W.ADDR
+            }
+            val city = if (c.city) W.CITY else 0.0
+            val imp = if (c.rr >= 0.95) c.imp else c.imp * impFactor
+            val kind = if (short && !c.other) W.SHORT_FINAL else 0.0
+            val s = text + c.rr + imp + loc + addr + kind + city - if (rank >= head) 100.0 + rank else 0.0
+            Hit(c.target, s, c.lon, c.lat)
+        }.sortedWith(compareByDescending<Hit> { it.score }.thenBy { it.target })
+        return hits to strong
+    }
+
+    /** The point lies in the extent ([min lon, max lat, max lon, min lat]) grown by ~200 m. */
+    private fun nearExtent(e: DoubleArray?, lon: Double, lat: Double): Boolean {
+        if (e == null) return false
+        val g = 0.002
+        val gx = g / max(cos(Math.toRadians(lat)), 0.1)
+        return lon >= e[0] - gx && lon <= e[2] + gx && lat >= e[3] - g && lat <= e[1] + g
+    }
+
+    /** Dedupe (Photon's StreetDupesRemover and same objects), layer filter, limit. */
+    private fun finish(p: SearchParams, hits: List<Hit>): List<Hit> {
+        class Kept(val cls: String, val name: String, val lon: Double, val lat: Double, val extent: DoubleArray?, val target: Target)
+        val kept = ArrayList<Kept>()
+        val seenKeys = HashSet<String>()
+        val seen = HashSet<Pair<Int, Long>>()
+        val seenOsm = HashMap<String, Triple<Int, Int, Double>>()
+        val out = ArrayList<Hit>()
+        for (h in hits) {
+            val key = if (!h.target.isHn) {
+                0 to h.target.doc.toLong()
+            } else {
+                val hn = index.housenumbers(h.target.doc).getOrNull(h.target.hn)
+                if (hn != null && hn.place >= 0) 0 to hn.place.toLong() else 1 to ((h.target.doc.toLong() shl 20) or h.target.hn.toLong())
+            }
+            if (!seen.add(key)) continue
+            if (!h.target.isHn) {
+                val id = h.target.doc
+                val info = index.info(id) ?: continue
+                if (info.osm.isNotEmpty()) {
+                    val s = seenOsm[info.osm]
+                    if (s != null) {
+                        val (at, other, score) = s
+                        if (abs(score - h.score) < 1e-9 && id > other && out.getOrNull(at)?.target == Target(other)) {
+                            out[at] = h
+                            seenOsm[info.osm] = Triple(at, id, score)
+                            kept.removeAll { it.target == Target(other) }
+                        }
+                        continue
+                    }
+                    seenOsm[info.osm] = Triple(out.size, id, h.score)
+                }
+                if (p.layers.isNotEmpty() && KINDS.getOrElse(index.kind(id)) { "other" } !in p.layers) continue
+                if (p.dedupe && (info.osm.startsWith('W') || info.osm.startsWith('R'))) {
+                    val cls = featureClass(info.osm, kvOf(id).first)
+                    val name = info.names["default"]?.let(::normPhrase)
+                    if (cls != null && name != null) {
+                        val dup = kept.any { k ->
+                            k.cls == cls && k.name == name &&
+                                (distKm(k.lon, k.lat, h.lon, h.lat) <= W.DUPES || nearExtent(k.extent, h.lon, h.lat) || nearExtent(info.extent, k.lon, k.lat))
+                        }
+                        if (dup) continue
+                        kept += Kept(cls, name, h.lon, h.lat, info.extent, h.target)
+                    }
+                }
+                if (p.dedupe && index.flags(id) and F_STREET != 0) {
+                    info.names["default"]?.let { name ->
+                        val cc = info.countryCode
+                        var pc = info.postcode.orEmpty()
+                        if (cc == "NL") pc = pc.substringBefore(' ')
+                        if (!seenKeys.add("${kvOf(id).second}:$pc:$name:$cc")) continue
+                    }
+                }
+            } else if (p.layers.isNotEmpty() && "house" !in p.layers) {
+                continue
+            }
+            out += h
+            if (out.size >= p.limit) break
+        }
+        return out
+    }
+
+    // ---- reverse -------------------------------------------------------------------------------
+
+    /** The `k` nearest items seen so far. */
+    private class TopK<T>(k: Int) {
+        private val k = max(k, 1)
+        private val items = ArrayList<Pair<Double, T>>()
+        fun bound(): Double = if (items.size < k) Double.POSITIVE_INFINITY else items.last().first
+        fun push(d: Double, item: T) {
+            if (d >= bound()) return
+            var i = items.size
+            while (i > 0 && items[i - 1].first > d) i--
+            items.add(i, d to item)
+            if (items.size > k) items.removeAt(items.size - 1)
+        }
+        fun sorted(): List<Pair<Double, T>> = items
+    }
+
+    /** Nearest documents and house numbers within the radius (Photon's /reverse: distance order). */
+    fun reverse(p: ReverseParams): List<Hit> {
+        val radius = p.radius.coerceIn(0.0, MAX_RADIUS_KM)
+        val houses = p.layers.isEmpty() || "house" in p.layers
+        if (p.tags.any { it.kind != TagKind.EXCLUDE && it.key != "place" } || !houses) return reverseByTags(p, radius)
+        val z = REV_ZOOM
+        val (cx, cy) = tile(p.lon, p.lat, z)
+        val cellKm = 40075.0 * cos(Math.toRadians(p.lat.coerceIn(-85.05, 85.05))) / (1L shl z).toDouble()
+        val rings = min(ceil(radius / cellKm).toInt() + 1, MAX_RINGS)
+        var scanned = 0
+        val best = TopK<Triple<Target, Double, Double>>(p.limit)
+        val seenDocs = HashSet<Int>()
+        val seenStreets = HashSet<Int>()
+        val maxXY = (1 shl z) - 1
+        for (ring in 0..rings) {
+            val ringMin = max(ring - 1, 0) * cellKm
+            if (ringMin > radius || ringMin > best.bound() || scanned > MAX_SCAN) break
+            val x0 = cx - ring
+            val x1 = cx + ring
+            val y0 = cy - ring
+            val y1 = cy + ring
+            for (x in max(x0, 0)..min(x1, maxXY)) {
+                val spans = if (x == x0 || x == x1) listOf(y0 to y1) else listOf(y0 to y0, y1 to y1)
+                for ((ya0, yb0) in spans) {
+                    val ya = max(ya0, 0)
+                    val yb = min(yb0, maxXY)
+                    if (ya > yb) continue
+                    for ((docs, streets) in index.revColumn(x, ya, yb)) {
+                        for (id in docs) {
+                            if (!seenDocs.add(id)) continue
+                            scanned++
+                            if (p.tags.isNotEmpty() || p.layers.isNotEmpty()) {
+                                val (k, v) = kvOf(id)
+                                if (!tagsPass(p.tags, k, v)) continue
+                                if (p.layers.isNotEmpty() && KINDS.getOrElse(index.kind(id)) { "other" } !in p.layers) continue
+                            }
+                            // its point, and the points of the other ways of a merged street
+                            var lon = index.lon(id)
+                            var lat = index.lat(id)
+                            var d = distKm(p.lon, p.lat, lon, lat)
+                            if (index.flags(id) and F_STREET != 0) {
+                                val pts = index.info(id)?.points ?: DoubleArray(0)
+                                for (j in 0 until pts.size / 2) {
+                                    val dj = distKm(p.lon, p.lat, pts[2 * j], pts[2 * j + 1])
+                                    if (dj < d) {
+                                        d = dj
+                                        lon = pts[2 * j]
+                                        lat = pts[2 * j + 1]
+                                    }
+                                }
+                            }
+                            if (d > radius || d >= best.bound()) continue
+                            best.push(d, Triple(Target(id), lon, lat))
+                        }
+                        if (houses && (p.tags.isEmpty() || tagsPass(p.tags, "place", "house"))) {
+                            for (s in streets) {
+                                if (!seenStreets.add(s)) continue
+                                for ((i, h) in index.housenumbers(s).withIndex()) {
+                                    // a named place's number: the place has its own point
+                                    if (h.place >= 0) continue
+                                    scanned++
+                                    val d = distKm(p.lon, p.lat, h.lon, h.lat)
+                                    if (d > radius || d >= best.bound()) continue
+                                    best.push(d, Triple(Target(s, i), h.lon, h.lat))
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        return best.sorted().map { (d, t) -> Hit(t.first, -d, t.second, t.third) }
+    }
+
+    /**
+     * The document of an OSM object ("N123") near a point (the place card of a place from the
+     * map or the server: its details from the index), or null.
+     */
+    fun findOsm(osm: String, lon: Double, lat: Double): Int? {
+        val (cx, cy) = tile(lon, lat, REV_ZOOM)
+        for (ring in 0..2) {
+            for (x in cx - ring..cx + ring) {
+                val ys = if (x == cx - ring || x == cx + ring) listOf(cy - ring to cy + ring) else listOf(cy - ring to cy - ring, cy + ring to cy + ring)
+                for ((y0, y1) in ys) {
+                    for ((docs, _) in index.revColumn(x, max(y0, 0), y1)) {
+                        for (id in docs) if (index.info(id)?.osm == osm) return id
+                    }
+                }
+            }
+        }
+        return null
+    }
+
+    /** Cells for a tag query around a point: the finest level whose 3×3 or 5×5 block covers the radius. */
+    private fun tagCells(lon: Double, lat: Double, radius: Double): Block {
+        fun size(z: Int) = 40075.0 * cos(Math.toRadians(lat.coerceIn(-85.05, 85.05))) / (1L shl z).toDouble()
+        for (z in CELL_LEVELS.reversed()) {
+            if (size(z) >= radius) return cellsAroundN(lon, lat, z, 1)
+            if (2.0 * size(z) >= radius) return cellsAroundN(lon, lat, z, 2)
+        }
+        return cellsAroundN(lon, lat, CELL_LEVELS[0], 1)
+    }
+
+    private fun reverseByTags(p: ReverseParams, radius: Double): List<Hit> {
+        val includes = p.tags.filter { it.kind != TagKind.EXCLUDE }
+        val block = tagCells(p.lon, p.lat, radius)
+        val best = TopK<Hit>(p.limit)
+        val kvs = if (includes.isEmpty()) null else includedKvs(includes)
+        var n = 0
+        for (id in 0 until nDocs) {
+            if (n >= MAX_TAG_MATCHES) break
+            if (!inBlock(id, block)) continue
+            if (index.flags(id) and F_HIDDEN != 0) continue
+            if (kvs != null && !kvs[index.kv(id)]) continue
+            if (p.layers.isNotEmpty() && KINDS.getOrElse(index.kind(id)) { "other" } !in p.layers) continue
+            n++
+            val lon = index.lon(id)
+            val lat = index.lat(id)
+            val d = distKm(p.lon, p.lat, lon, lat)
+            if (d > radius || d >= best.bound()) continue
+            val (k, v) = kvOf(id)
+            if (!tagsPass(p.tags, k, v)) continue
+            best.push(d, Hit(Target(id), -d, lon, lat))
+        }
+        return best.sorted().map { it.second }
+    }
+
+    companion object {
+        private const val MAX_TAG_MATCHES = 50_000
+        private const val MAX_RINGS = 64
+        private const val MAX_SCAN = 300_000
+    }
+}
+
+/** Rust's `str` comparison: by UTF-8 bytes (house numbers are sorted that way in the index). */
+internal fun compareBytes(a: String, b: String): Int {
+    val x = a.toByteArray()
+    val y = b.toByteArray()
+    for (i in 0 until min(x.size, y.size)) {
+        val c = (x[i].toInt() and 0xFF) - (y[i].toInt() and 0xFF)
+        if (c != 0) return c
+    }
+    return x.size - y.size
+}
+
+/** Ids in at least `required` of the ascending lists, ascending. */
+internal fun atLeast(lists: List<IntArray>, required: Int): IntArray {
+    if (lists.isEmpty() || required > lists.size) return IntArray(0)
+    if (required == lists.size) {
+        var acc = lists.minBy { it.size }
+        for (l in lists) if (l !== acc) acc = intersect(acc, l)
+        return acc
+    }
+    // merge the lists one by one, counting in how many each id is
+    var ids = IntArray(0)
+    var counts = IntArray(0)
+    for (l in lists) {
+        val outIds = IntArray(ids.size + l.size)
+        val outCounts = IntArray(ids.size + l.size)
+        var i = 0
+        var j = 0
+        var n = 0
+        while (i < ids.size || j < l.size) {
+            when {
+                j >= l.size || (i < ids.size && ids[i] < l[j]) -> { outIds[n] = ids[i]; outCounts[n++] = counts[i++] }
+                i >= ids.size || l[j] < ids[i] -> { outIds[n] = l[j++]; outCounts[n++] = 1 }
+                else -> { outIds[n] = ids[i]; outCounts[n++] = counts[i++] + 1; j++ }
+            }
+        }
+        ids = outIds.copyOf(n)
+        counts = outCounts.copyOf(n)
+    }
+    val out = IntList(ids.size / 2)
+    for (k in ids.indices) if (counts[k] >= required) out.add(ids[k])
+    return out.toArray()
+}
+
+/**
+ * `editDistance` for one word against many: the same distance (with adjacent transpositions)
+ * without allocating per word. `load` a word, then ask `within`.
+ */
+internal class Distance {
+    private var b = IntArray(64)
+    private var m = 0
+    private var prev2 = IntArray(65)
+    private var prev = IntArray(65)
+    private var cur = IntArray(65)
+
+    /** Loads `word` and returns its length in characters. */
+    fun load(word: String): Int {
+        if (b.size < word.length) b = IntArray(word.length * 2)
+        var n = 0
+        var i = 0
+        while (i < word.length) {
+            val c = word.codePointAt(i)
+            b[n++] = c
+            i += Character.charCount(c)
+        }
+        m = n
+        if (prev.size < m + 1) {
+            prev2 = IntArray(m * 2 + 1)
+            prev = IntArray(m * 2 + 1)
+            cur = IntArray(m * 2 + 1)
+        }
+        return m
+    }
+
+    /** `editDistance(a, word, max, prefix) != null` */
+    fun within(a: IntArray, max: Int, prefix: Boolean): Boolean {
+        val n = a.size
+        if (!prefix && kotlin.math.abs(n - m) > max) return false
+        for (j in 0..m) prev[j] = j
+        for (i in 1..n) {
+            cur[0] = i
+            var rowMin = i
+            for (j in 1..m) {
+                val cost = if (a[i - 1] != b[j - 1]) 1 else 0
+                var v = minOf(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + cost)
+                if (i > 1 && j > 1 && a[i - 1] == b[j - 2] && a[i - 2] == b[j - 1]) v = minOf(v, prev2[j - 2] + 1)
+                cur[j] = v
+                if (v < rowMin) rowMin = v
+            }
+            if (rowMin > max) return false
+            val t = prev2
+            prev2 = prev
+            prev = cur
+            cur = t
+        }
+        if (!prefix) return prev[m] <= max
+        var best = prev[0]
+        for (j in 1..m) if (prev[j] < best) best = prev[j]
+        return best <= max
+    }
+}

@@ -1,8 +1,11 @@
 #!/usr/bin/env bash
-# Builds the packages the Android app downloads for offline use, one pair per region:
+# Builds the packages the Android app downloads for offline use, three files per region:
 #
 #   data/tiles/offline/<id>.<build>.pmtiles       the map of the region (cut from data/tiles/basemap.pmtiles)
 #   data/tiles/offline/<id>.<build>.routing.tar   Valhalla's routing tiles of the region
+#   data/tiles/offline/<id>.<build>.search.sqlite its search index (cut from data/geocoder/index
+#                                                 by `geocoder offline`, with Wikipedia's short
+#                                                 texts of its places; ADR 0014)
 #   data/tiles/offline/<id>.<build>.json          what the build was cut with (name, box)
 #   data/tiles/offline/regions.json               the list the app shows, with sizes and builds
 #
@@ -20,7 +23,17 @@
 #
 # Run it after the map and the routing graph were (re)built: routing tiles belong to one
 # build of the graph, and the app replaces a region whose build changed. The gateway
-# serves them with the map, as /tiles/offline/ (data/tiles is its /tiles). Needs data/bin/pmtiles and python3.
+# serves them with the map, as /tiles/offline/ (data/tiles is its /tiles). Needs data/bin/pmtiles,
+# python3, Docker (the geocoder's image cuts the search index) and the search index
+# (scripts/data/import-geocoder.sh).
+#
+# The Wikipedia texts are fetched through Wikimedia's APIs, one request at a time, and kept in
+# data/offline-wiki/cache.sqlite: the first build of a large region takes hours (Baden-Württemberg:
+# ~43,000 tagged places, ~2 h), later builds ask only for what is new or older than 90 days.
+# Wikimedia asks for a User-Agent that says how to reach the operator: set WIKI_USER_AGENT.
+#
+# Env: GEOCODER_IMAGE (an image with the `geocoder offline` command; default: built from
+#      apps/geocoder as openwebmap/geocoder:local), OFFLINE_WIKI=0 (search files without texts).
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 
@@ -44,6 +57,12 @@ if [[ ! -x data/bin/pmtiles ]]; then
 fi
 [[ -s $BASEMAP ]] || { echo "no $BASEMAP: build the map first (scripts/data/download.sh)" >&2; exit 1; }
 [[ -d $TILES/2 || -s $TILES_TAR ]] || { echo "no $TILES and no $TILES_TAR: build the routing graph first (scripts/data/build-routing.sh)" >&2; exit 1; }
+[[ -s data/geocoder/index/meta.json ]] || { echo "no data/geocoder/index: build the search index first (scripts/data/import-geocoder.sh)" >&2; exit 1; }
+# the tool that cuts the search index: the geocoder of this checkout (cached by Docker), unless one is given
+if [[ -z ${GEOCODER_IMAGE:-} ]]; then
+  GEOCODER_IMAGE=openwebmap/geocoder:local
+  docker build -q -t "$GEOCODER_IMAGE" -f infra/geocoder/Dockerfile apps/geocoder >/dev/null
+fi
 mkdir -p "$OUT"
 # one build at a time into this folder: another's cleanup must not take this one's new files
 exec 9>"$OUT/.build.lock"
@@ -107,6 +126,13 @@ if count == 0:
 os.replace(out + ".part", out)
 print(f"    {count} routing tiles")
 PY
+  # the search index: cut from the geocoder's, then the texts of its places added
+  docker run --rm --user "$(id -u):$(id -g)" -v "$PWD/data/geocoder/index:/index:ro" -v "$PWD/$OUT:/out" \
+    "$GEOCODER_IMAGE" offline --index /index --bbox "$bbox" --region "$id" --out "/out/$id.$build.search.sqlite.part"
+  if [[ ${OFFLINE_WIKI:-1} != 0 ]]; then
+    python3 scripts/data/offline-wiki-texts.py "$OUT/$id.$build.search.sqlite.part"
+  fi
+  mv "$OUT/$id.$build.search.sqlite.part" "$OUT/$id.$build.search.sqlite"
   data/bin/pmtiles extract "$BASEMAP" "$OUT/$id.$build.pmtiles.part" --bbox="$bbox" --maxzoom="$MAP_MAXZOOM" >/dev/null
   # what this build was cut with, beside it: the list takes the box from here, never from a
   # line of offline-regions.tsv edited since
@@ -118,7 +144,7 @@ done <<<"$regions"
 # the list for the app: the newest complete build of each region, how large, and from when;
 # then away with the builds it no longer names
 python3 - "$OUT" "${REGION:-}" <<'PY'
-import glob, json, os, re, sys
+import glob, json, os, re, sqlite3, sys
 out, extra = sys.argv[1], sys.argv[2]
 lines = [l for l in open("scripts/data/offline-regions.tsv", encoding="utf-8").read().splitlines() if l and not l.startswith("#")]
 if extra:
@@ -154,21 +180,28 @@ for line in lines:
     if not known:
         continue
     build, meta = known[-1]
-    pm, rt = f"{out}/{rid}.{build}.pmtiles", f"{out}/{rid}.{build}.routing.tar"
-    keep |= {os.path.basename(pm), os.path.basename(rt), f"{rid}.{build}.json"}
-    regions.append({
+    pm, rt, se = f"{out}/{rid}.{build}.pmtiles", f"{out}/{rid}.{build}.routing.tar", f"{out}/{rid}.{build}.search.sqlite"
+    keep |= {os.path.basename(pm), os.path.basename(rt), os.path.basename(se), f"{rid}.{build}.json"}
+    entry = {
         "id": rid,
         "name": meta["name"],
         "bbox": meta["bbox"],
         "mapBytes": os.path.getsize(pm),
         "routingBytes": os.path.getsize(rt),
         "built": build,
-    })
+    }
+    # its search index (a build from before them has none): the app downloads it when it reads its format
+    if os.path.isfile(se):
+        db = sqlite3.connect(f"file:{se}?mode=ro", uri=True)
+        entry["searchBytes"] = os.path.getsize(se)
+        entry["searchFormat"] = int(db.execute("SELECT v FROM meta WHERE k = 'format'").fetchone()[0])
+        db.close()
+    regions.append(entry)
 tmp = f"{out}/regions.json.part"
 json.dump({"regions": regions}, open(tmp, "w", encoding="utf-8"), ensure_ascii=False, indent=2)
 os.replace(tmp, f"{out}/regions.json")
 removed = 0
-ours = re.compile(r"[a-z0-9][a-z0-9-]*(\.[0-9A-Za-z]+)?\.(pmtiles|routing\.tar|json)")
+ours = re.compile(r"[a-z0-9][a-z0-9-]*(\.[0-9A-Za-z]+)?\.(pmtiles|routing\.tar|search\.sqlite|json)")
 for path in glob.glob(f"{out}/*"):
     name = os.path.basename(path)
     if os.path.isfile(path) and ours.fullmatch(name) and name not in keep:

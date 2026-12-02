@@ -132,6 +132,7 @@
     <string name="offlineDiscard">Het gedownloade deel van %1$s verwijderen</string>
     <string name="offlineDownload">Downloaden</string>
     <string name="offlineOffer">Offline kaart · %1$s</string>
+    <string name="offlineSearchNeedsApp">%1$s · zoeken vraagt een nieuwere app</string>
     <string name="offlineDownloading">%1$s van %2$s</string>
     <string name="offlineFailed">De download is gestopt. Tik op Downloaden om verder te gaan.</string>
     <string name="offlineInstalled">Op dit toestel</string>
@@ -146,7 +147,7 @@
     <string name="offlineNoRegions">Deze server biedt geen regio\'s voor offline gebruik.</string>
     <string name="offlineNoSpace">Niet genoeg vrije opslag voor deze regio.</string>
     <string name="offlineUpdate">Bijwerken</string>
-    <string name="offlineWhat">Offline werkt: de kaart van een regio, routes met de auto, de fiets en te voet binnen de regio, en navigatie. Zoeken, openbaar vervoer en live verkeer hebben verbinding nodig.</string>
+    <string name="offlineWhat">Offline werkt: de kaart van een regio, routes met de auto, de fiets en te voet binnen de regio, navigatie en zoeken. Openbaar vervoer en live verkeer hebben verbinding nodig.</string>
     <string name="openingHours">Openingstijden</string>
     <string name="openNow">Nu geopend</string>
     <string name="opensAt">opent om %1$s</string>
@@ -183,6 +184,7 @@
     <string name="saved">Opgeslagen</string>
     <string name="savedPlaces">Opgeslagen plaatsen</string>
     <string name="searchError">Zoeken is nu niet beschikbaar.</string>
+    <string name="searchOfflineHint">Offline: resultaten uit gedownloade regio\'s</string>
     <string name="searchPlaceholder">Zoek plaatsen en adressen</string>
     <string name="searching">Zoeken…</string>
     <string name="server">Server</string>
