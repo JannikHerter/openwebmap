@@ -7,7 +7,8 @@ import { validTile } from "./imagery.ts";
  * catalogue's tiles time out.
  */
 export const STREET_TILES = "https://panoramax.openstreetmap.fr/api/map";
-export const STREET_TILES_MIN_ZOOM = 8;
+/** The web app draws coverage from zoom 10 on (StreetPhotosLayer). */
+export const STREET_TILES_MIN_ZOOM = 10;
 /** Panoramax builds tiles up to 15; the map overzooms them. */
 export const STREET_TILES_MAX_ZOOM = 15;
 const TTL_MS = 6 * 3600_000;

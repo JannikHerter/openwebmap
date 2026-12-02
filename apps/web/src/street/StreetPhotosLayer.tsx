@@ -13,8 +13,11 @@ const SOURCE = "owm-street-photos";
 const LAYERS = ["owm-street-sequences", "owm-street-pictures", "owm-street-hit"];
 /** Lines 1–3 px wide are hard to hit: an invisible wide copy takes the clicks. */
 const HIT_LAYER = "owm-street-hit";
-/** Below this zoom no coverage is drawn (the tiles start there). */
-const MIN_ZOOM = 8;
+/**
+ * Below this zoom no coverage is drawn (the tiles start there). Zoom 10 is where the scale
+ * bar shows 3 km; further out the lines cover whole regions and say little.
+ */
+const MIN_ZOOM = 10;
 const HINT_KEY = "street-hint-done";
 const COLOR = "#0284c7";
 
@@ -84,7 +87,7 @@ export function StreetPhotosLayer() {
         paint: {
           "line-color": COLOR,
           "line-opacity": 0.7,
-          "line-width": ["interpolate", ["linear"], ["zoom"], 8, 1, 14, 3, 18, 5],
+          "line-width": ["interpolate", ["linear"], ["zoom"], 10, 1, 14, 3, 18, 5],
         },
       });
       map.addLayer({
