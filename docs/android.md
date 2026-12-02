@@ -330,7 +330,9 @@ the app's folder on the shared storage (Android removes them with the app):
   answers the geocoder's requests itself (`SearchHttp`, `OfflineGeocoder`). An index of a
   format the app doesn't read (`searchFormat` in the list) is not downloaded: the region's map
   and routes work, and its row says search needs an app update. A region downloaded before
-  there were search indexes offers "Update", which downloads only the index.
+  there were search indexes offers "Update", which downloads only the index, once the server
+  has one for that build (`SEARCH_ONLY=1 scripts/data/build-offline.sh` adds the index to
+  each listed build without one, cut with the build's own box; its map and routes stay).
 
 The server builds them with `scripts/data/build-offline.sh` (regions in
 `scripts/data/offline-regions.tsv`) into `data/tiles/offline`, which the gateway serves as

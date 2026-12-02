@@ -317,15 +317,20 @@ class Geocoder(
         )
         // the phone's own search: its one query searches every word in names and addresses
         // across the regions already, with the names of all languages
+        // about half the width of the view: what the user is looking at
+        val radiusKm = max(10.0, 40_000 / 2.0.pow(zoom))
+        fun phoneMode(local: Found) = Found(mergeResults(local.places, emptyList(), q, limit, SearchView(near, radiusKm)), fromPhone = true)
         if (phoneAnswers()) {
             val local = search(base + bias)
-            return Found(mergeResults(local.places, emptyList(), q, limit, SearchView(near, max(10.0, 40_000 / 2.0.pow(zoom)))), local.fromPhone)
+            return if (local.fromPhone) phoneMode(local) else local
         }
-        // the unbiased queries are best effort: if they fail or take long, local results show
+        // the unbiased queries are best effort: if they fail or take long, local results show.
+        // Only the server's: one the phone answered (the server failed it, the main query not)
+        // would mix the two searches.
         suspend fun bestEffort(params: List<Pair<String, String>>): List<Place> =
             withTimeoutOrNull(OPTIONAL_DEADLINE_MS) {
                 try {
-                    search(params).places
+                    search(params).takeUnless { it.fromPhone }?.places ?: emptyList()
                 } catch (e: CancellationException) {
                     throw e
                 } catch (_: Exception) {
@@ -351,15 +356,19 @@ class Geocoder(
                     emptyList()
                 }
             }
-            // about half the width of the view: what the user is looking at
-            val radiusKm = max(10.0, 40_000 / 2.0.pow(zoom))
             val mine = local.await()
+            // the server gave no answer and the phone did: its one query is the whole answer
+            if (mine.fromPhone) {
+                global.cancel()
+                native.cancel()
+                airports.cancel()
+                return@coroutineScope phoneMode(mine)
+            }
             Found(
                 mergeResults(
                     mine.places, global.await(), q, limit, SearchView(near, radiusKm),
                     native.await(), airports.await(),
                 ),
-                mine.fromPhone,
             )
         }
     }

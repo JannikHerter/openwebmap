@@ -91,6 +91,8 @@ class Hn(
     /** its own locality and district (part ids, 0 = none) */
     val locality: Int,
     val district: Int,
+    /** its own OSM object ("N123"), null = none (a named place's number, or none in the data) */
+    val osm: String? = null,
 )
 
 private val json = Json { ignoreUnknownKeys = true }
@@ -155,6 +157,11 @@ class IntList(capacity: Int = 16) {
     fun add(v: Int) {
         if (size == data.size) data = data.copyOf(maxOf(16, size * 2))
         data[size++] = v
+    }
+    fun addAll(v: IntArray) {
+        if (size + v.size > data.size) data = data.copyOf(maxOf(16, size * 2, size + v.size))
+        v.copyInto(data, size)
+        size += v.size
     }
     fun toArray(): IntArray = data.copyOf(size)
 }
@@ -301,6 +308,7 @@ class RegionIndex(private val db: IndexDb) {
                     r.next()
                     r.next()
                 }
+                if (flags and HN_OSM != 0) r.next()
             }
         }
         return HnBlock(bytes, starts)
@@ -314,6 +322,7 @@ class RegionIndex(private val db: IndexDb) {
         var pc = 0
         var loc = 0
         var dist = 0
+        var osm = 0L
         return Array(count) {
             val text = r.bytes(r.int()).decodeToString()
             lon += r.zigzag()
@@ -325,7 +334,17 @@ class RegionIndex(private val db: IndexDb) {
                 loc = r.int()
                 dist = r.int()
             }
-            Hn(text, lon / 1e6, lat / 1e6, pc, place, loc, dist)
+            var own: String? = null
+            if (flags and HN_OSM != 0) {
+                osm += r.zigzag()
+                own = when ((osm and 3L).toInt()) {
+                    1 -> "N"
+                    2 -> "W"
+                    3 -> "R"
+                    else -> null
+                }?.let { it + (osm ushr 2) }
+            }
+            Hn(text, lon / 1e6, lat / 1e6, pc, place, loc, dist, own)
         }
     }
 
@@ -505,6 +524,7 @@ class RegionIndex(private val db: IndexDb) {
         private const val HN_PC = 1
         private const val HN_PLACE = 2
         private const val HN_PARTS = 4
+        private const val HN_OSM = 8
         /** Above every character: the end of a range of words with a prefix. */
         private const val END = "􏿿"
     }
@@ -563,6 +583,70 @@ class WordList(private val bytes: ByteArray) {
     fun get(id: Int): String? {
         if (id < 0 || id >= size) return null
         return String(bytes, starts[id], byteLength(id), Charsets.UTF_8)
+    }
+
+    /**
+     * Word `id` against `key` in the list's order (UTF-8 bytes, unsigned: Rust's and SQLite's);
+     * with `prefix`, a word that starts with `key` counts as equal.
+     */
+    private fun compare(id: Int, key: ByteArray, prefix: Boolean): Int {
+        val from = starts[id]
+        val n = byteLength(id)
+        for (k in 0 until minOf(n, key.size)) {
+            val c = (bytes[from + k].toInt() and 0xff) - (key[k].toInt() and 0xff)
+            if (c != 0) return c
+        }
+        return if (prefix && n >= key.size) 0 else n - key.size
+    }
+
+    /** The first id whose word is not below `key` (with `prefix`: whose word is above all words starting with it). */
+    private fun bound(key: ByteArray, prefix: Boolean, above: Boolean): Int {
+        var lo = 0
+        var hi = size
+        while (lo < hi) {
+            val mid = (lo + hi) ushr 1
+            val c = compare(mid, key, prefix)
+            if (c < 0 || (above && c == 0)) lo = mid + 1 else hi = mid
+        }
+        return lo
+    }
+
+    /** The id of `word`, or -1. */
+    fun find(word: String): Int {
+        val key = word.toByteArray(Charsets.UTF_8)
+        val i = bound(key, prefix = false, above = false)
+        return if (i < size && compare(i, key, false) == 0) i else -1
+    }
+
+    /** The ids of the words that start with `prefix` (consecutive: the list is sorted). */
+    fun startingWith(prefix: String): IntRange {
+        val key = prefix.toByteArray(Charsets.UTF_8)
+        return bound(key, prefix = true, above = false) until bound(key, prefix = true, above = true)
+    }
+
+    /** The characters (code points) of all words, ascending; read once. */
+    val alphabet: IntArray by lazy {
+        val seen = java.util.BitSet()
+        var i = 0
+        while (i < bytes.size) {
+            val b = bytes[i].toInt() and 0xff
+            if (b < 0x80) {
+                if (b != '\n'.code) seen.set(b)
+                i++
+                continue
+            }
+            // a multi-byte character: decoded with its continuation bytes
+            val len = when {
+                b >= 0xf0 -> 4
+                b >= 0xe0 -> 3
+                else -> 2
+            }
+            val end = minOf(i + len, bytes.size)
+            val s = String(bytes, i, end - i, Charsets.UTF_8)
+            if (s.isNotEmpty()) seen.set(s.codePointAt(0))
+            i = end
+        }
+        seen.stream().toArray()
     }
 }
 

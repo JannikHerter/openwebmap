@@ -1,5 +1,6 @@
 package org.openwebmap.app.core.offline
 
+import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
@@ -55,6 +56,9 @@ class SearchHttpTest {
             { ok("<html>Please log in</html>") },
             { ok("{}") },
             { ok("""{"features":"none"}""") },
+            // features the app can't place
+            { ok("""{"type":"FeatureCollection","features":[{"properties":{"name":"x"}}]}""") },
+            { ok("""{"type":"FeatureCollection","features":[{"geometry":{"coordinates":["9","48"]},"properties":{}}]}""") },
             { HttpResponse(403, """{"message":"blocked"}""") },
             { HttpResponse(429, """{"message":"slow down"}""") },
         )
@@ -132,8 +136,76 @@ class SearchHttpTest {
         assertTrue(geocoder.find("Hölderlinturm", near = org.openwebmap.app.core.geo.LngLat(9.05, 48.52), zoom = 14.0).fromPhone)
     }
 
+    @Test
+    fun `a search the phone can't answer is no answer, not a crash`() = runTest {
+        val broken = SearchHttp(http, engine = { _, _ -> error("damaged file") }, hasIndex = { true }, offlineFirst = { true })
+        val answer = broken.get("/api/search/api", q)
+        assertEquals(503, answer.status)
+        assertTrue(answer.local)
+    }
+
+    @Test
+    fun `a slow answer to an older search doesn't end the minute a newer failed search began`() = runTest {
+        http.on("/api/search/api") { r ->
+            if (r.param("q") == "slow") {
+                delay(3000)
+                ok(SERVER)
+            } else {
+                throw ApiException("no connection")
+            }
+        }
+        val slow = async { search.get("/api/search/api", listOf("q" to "slow")) }
+        delay(1000)
+        now += 1000
+        assertEquals(PHONE, search.get("/api/search/api", listOf("q" to "fast")).body)
+        assertEquals(SERVER, slow.await().body)
+        assertTrue(search.answersOnPhone())
+        // an answer to a search begun after the failure does end it
+        now += 1000
+        http.on("/api/search/api") { ok(SERVER) }
+        now += SearchHttp.SERVER_DOWN_MS
+        assertEquals(SERVER, answer().body)
+        assertFalse(search.answersOnPhone())
+    }
+
+    @Test
+    fun `the server answers the main query late and fails the others - its answer alone, not mixed with the phone's`() = runTest {
+        asked.clear()
+        http.on("/api/search/api") { r ->
+            if (r.param("lon") != null && r.param("lang") != "default") {
+                delay(1000)
+                ok(SERVER)
+            } else {
+                throw ApiException("no connection")
+            }
+        }
+        val geocoder = org.openwebmap.app.core.api.Geocoder(search, search::answersOnPhone) { "de" }
+        val found = geocoder.find("Hölderlinturm", near = org.openwebmap.app.core.geo.LngLat(9.05, 48.52), zoom = 14.0)
+        assertFalse(found.fromPhone)
+        assertEquals(listOf("from the server"), found.places.map { it.name })
+        // the phone answered the failed side queries (they were dropped)
+        assertTrue(asked.isNotEmpty())
+    }
+
+    @Test
+    fun `the main query fails - the phone's answer, without waiting for the side queries`() = runTest {
+        http.on("/api/search/api") { r ->
+            if (r.param("lon") != null && r.param("lang") != "default") {
+                throw ApiException("no connection")
+            } else {
+                delay(4000)
+                ok(SERVER)
+            }
+        }
+        val geocoder = org.openwebmap.app.core.api.Geocoder(search, search::answersOnPhone) { "de" }
+        val found = geocoder.find("Hölderlinturm", near = org.openwebmap.app.core.geo.LngLat(9.05, 48.52), zoom = 14.0)
+        assertTrue(found.fromPhone)
+        assertEquals(emptyList<String>(), found.places.map { it.name })
+        assertEquals(0L, testScheduler.currentTime)
+    }
+
     private companion object {
-        const val SERVER = """{"type":"FeatureCollection","features":[{"properties":{"name":"from the server"}}]}"""
+        const val SERVER = """{"type":"FeatureCollection","features":[{"type":"Feature","geometry":{"type":"Point","coordinates":[9.05,48.52]},"properties":{"name":"from the server","osm_type":"N","osm_id":1}}]}"""
         const val PHONE = """{"type":"FeatureCollection","features":[]}"""
     }
 }

@@ -142,20 +142,16 @@ class OfflineStoreTest {
         assertEquals(listOf(withSearch), store.installed.value)
         assertEquals("search", store.searchFile(withSearch).readText())
         assertEquals(listOf(withSearch), store().installed.value)
-        // its index gone: the region is not complete any more
-        store.searchFile(withSearch).delete()
-        assertEquals(emptyList<OfflineRegion>(), store().installed.value)
-        advanceUntilIdle()
 
         // an index of a format only a newer app reads: map and routing, and no index on the phone
         files.asked.clear()
-        val newer = koeln.copy(searchBytes = 6, searchFormat = SEARCH_INDEX_FORMAT + 1)
-        val again = store()
-        again.start(newer)
+        serveRebuilt()
+        val newer = rebuilt.copy(searchBytes = 6, searchFormat = SEARCH_INDEX_FORMAT + 1)
+        store.start(newer)
         advanceUntilIdle()
-        assertEquals(listOf("/tiles/offline/koeln.20261128T130623Z.pmtiles", "/tiles/offline/koeln.20261128T130623Z.routing.tar"), files.asked.map { it.first })
-        assertEquals(listOf(newer.copy(searchBytes = 0)), again.installed.value)
-        assertFalse(again.searchFile(newer).exists())
+        assertEquals(listOf("/tiles/offline/koeln.20261205T100000Z.pmtiles", "/tiles/offline/koeln.20261205T100000Z.routing.tar"), files.asked.map { it.first })
+        assertEquals(listOf(newer.copy(searchBytes = 0)), store.installed.value)
+        assertFalse(store.searchFile(newer).exists())
     }
 
     @Test
@@ -1038,6 +1034,43 @@ class OfflineStoreTest {
         // … and it is the region after a restart too
         File(dir, "installed.json.tmp").delete()
         assertEquals(listOf(koeln), store().installed.value)
+    }
+
+    @Test
+    fun `adding the search index whose list can't be written keeps the region's map and routes`() = runTest {
+        val store = store()
+        store.start(koeln)
+        advanceUntilIdle()
+        val withSearch = koeln.copy(searchBytes = 6, searchFormat = SEARCH_INDEX_FORMAT)
+        files.served["/tiles/offline/koeln.20261128T130623Z.search.sqlite"] = "search".toByteArray()
+        File(dir, "installed.json.tmp").mkdirs()
+        store.start(withSearch)
+        advanceUntilIdle()
+        assertEquals(OfflineDownload.Problem.FAILED, store.download.value?.problem)
+        assertEquals(listOf(koeln), store.installed.value)
+        assertEquals("map!!", store.mapFile(koeln).readText())
+        assertEquals("routing", store.routingFile(koeln).readText())
+        assertFalse(store.searchFile(koeln).exists())
+        File(dir, "installed.json.tmp").delete()
+        assertEquals(listOf(koeln), store().installed.value)
+    }
+
+    @Test
+    fun `a search index that went missing takes only itself away`() = runTest {
+        val withSearch = koeln.copy(searchBytes = 6, searchFormat = SEARCH_INDEX_FORMAT)
+        files.served["/tiles/offline/koeln.20261128T130623Z.search.sqlite"] = "search".toByteArray()
+        val store = store()
+        store.start(withSearch)
+        advanceUntilIdle()
+        // cut short (a full storage, a user's file manager): the region stays, without its index
+        store.searchFile(withSearch).writeText("sea")
+        val restarted = store()
+        assertEquals(listOf(withSearch.copy(searchBytes = 0)), restarted.installed.value)
+        advanceUntilIdle()
+        assertTrue(restarted.mapFile(koeln).exists())
+        assertFalse(restarted.searchFile(koeln).exists())
+        // … and the index comes back as an update of only that file
+        assertTrue(restarted.installed.value.single().updatedBy(withSearch))
     }
 
     @Test

@@ -17,6 +17,11 @@ import kotlinx.serialization.json.putJsonObject
  * second way of reading results.
  */
 
+/** The search indexes to search, held open while `block` runs. */
+interface SearchEngines {
+    fun <T> use(block: (List<OfflineSearch>) -> T): T
+}
+
 /** The answer to a request: status and body (Photon's GeoJSON, or its error message). */
 class GeocoderAnswer(val status: Int, val body: String)
 
@@ -47,10 +52,18 @@ private class BadRequest(message: String) : Exception(message)
  * Searches the regions on the phone. Each region is searched on its own (their scores are made
  * the same way, so they mix); a place in two overlapping regions is shown once.
  */
-class OfflineGeocoder(private val regions: () -> List<OfflineSearch>) {
-    fun answer(path: String, query: List<Pair<String, String>>): GeocoderAnswer {
-        val engines = regions()
-        return try {
+class OfflineGeocoder(private val regions: SearchEngines) {
+    /** Over engines that are never closed (tests, the benchmark). */
+    constructor(engines: () -> List<OfflineSearch>) : this(
+        object : SearchEngines {
+            override fun <T> use(block: (List<OfflineSearch>) -> T): T = block(engines())
+        },
+    )
+
+    fun answer(path: String, query: List<Pair<String, String>>): GeocoderAnswer = regions.use { engines ->
+        // no index could be opened: no answer (the app says search needs a region), not "nothing found"
+        if (engines.isEmpty()) return@use GeocoderAnswer(503, """{"message":"no search index"}""")
+        try {
             when (path.substringAfterLast('/')) {
                 "api" -> GeocoderAnswer(200, search(engines, Params(query)))
                 "reverse" -> GeocoderAnswer(200, reverse(engines, Params(query)))
@@ -153,7 +166,9 @@ class OfflineGeocoder(private val regions: () -> List<OfflineSearch>) {
         if (!h.target.isHn) return e.index.info(h.target.doc)?.osm?.takeIf { it.isNotEmpty() } ?: position
         val hn = e.index.housenumbers(h.target.doc).getOrNull(h.target.hn) ?: return position
         if (hn.place >= 0) e.index.info(hn.place)?.osm?.takeIf { it.isNotEmpty() }?.let { return it }
-        // a bare house number: its street (the same OSM way in both regions) and number
+        // a bare house number: its own OSM object, else its street (the same OSM way in both
+        // regions) and number
+        hn.osm?.let { return it }
         val street = e.index.info(h.target.doc)?.osm.orEmpty()
         return "$street#${hn.text}"
     }
@@ -205,6 +220,7 @@ fun feature(e: OfflineSearch, h: Hit, lang: String): JsonObject? {
         // the house number of a named place (a shop at "Alexanderplatz 1"): that place
         if (hn.place >= 0) return feature(e, Hit(Target(hn.place), h.score, h.lon, h.lat), lang)
         val info = index.info(h.target.doc) ?: return null
+        hn.osm?.let { osm(m, it) }
         m["osm_key"] = JsonPrimitive("place")
         m["osm_value"] = JsonPrimitive("house")
         m["type"] = JsonPrimitive("house")

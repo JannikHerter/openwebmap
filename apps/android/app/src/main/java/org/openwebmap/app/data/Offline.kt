@@ -182,11 +182,11 @@ class OfflineStore(
 
     private fun readManifest(): List<OfflineRegion> {
         val listed = runCatching { parseRegions(manifest.readText()) }.getOrDefault(emptyList())
-        // only what is really there (the user may have cleared the folder)
-        return listed.filter {
-            mapFile(it).length() == it.mapBytes && routingFile(it).length() == it.routingBytes &&
-                (!it.searchReadable || searchFile(it).length() == it.searchBytes)
-        }
+        // only what is really there (the user may have cleared the folder); a search index that
+        // is missing or cut short takes only itself away: the map and routes work without it,
+        // and "Update" brings it back
+        return listed.filter { mapFile(it).length() == it.mapBytes && routingFile(it).length() == it.routingBytes }
+            .map { if (!it.searchReadable || searchFile(it).length() == it.searchBytes) it else it.copy(searchBytes = 0) }
     }
 
     /**
@@ -416,8 +416,15 @@ class OfflineStore(
      * by it; null if that failed (the region that was there stays the region).
      */
     private suspend fun commit(region: OfflineRegion, files: List<Pair<File, Long>>): Boolean? = list.withLock {
+        // the files of regions on the phone: an update of the same build (its search index
+        // added) shares them, and must not take them along when it fails
+        val inUse = _installed.value.flatMap { filesOf(it) }.toSet()
+        fun undo() = files.forEach { (file, _) -> if (file !in inUse) file.delete() }
         for ((file, bytes) in files) {
-            if (file.length() != bytes && !part(file).renameTo(file)) return null
+            if (file.length() != bytes && !part(file).renameTo(file)) {
+                undo()
+                return null
+            }
         }
         // nothing begun of it any more
         serverFile(region.files).delete()
@@ -426,8 +433,9 @@ class OfflineStore(
         val stored = if (region.searchReadable) region else region.copy(searchBytes = 0)
         val next = _installed.value.filterNot { it.id == region.id } + stored
         if (!saveManifest(next)) {
-            // a region the list doesn't name would be gone with the next start
-            deleteFiles(region)
+            // a region the list doesn't name would be gone with the next start (what the
+            // region on the phone uses stays: it is still the region)
+            undo()
             return null
         }
         _installed.value = next

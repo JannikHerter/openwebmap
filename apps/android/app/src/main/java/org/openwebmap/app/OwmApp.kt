@@ -116,7 +116,7 @@ class AppContainer(
     /** Search: the server, or the phone's regions when it doesn't answer or offline mode is on. */
     val searchHttp = SearchHttp(
         http,
-        engine = OfflineGeocoder(offlineSearch::engines).let { g -> SearchEngine(g::answer) },
+        engine = OfflineGeocoder(offlineSearch).let { g -> SearchEngine(g::answer) },
         hasIndex = { offlineSearch.available().isNotEmpty() },
         offlineFirst = { offlineActive },
         serverOf = { settings.serverUrl },
@@ -167,7 +167,7 @@ class AppContainer(
         scope.launch {
             combine(settings.prefs.map { it.offline }.distinctUntilChanged(), connectivity.online, offline.installed) { _, _, _ -> offlineActive }
                 .collect { active ->
-                    if (active) withContext(Dispatchers.IO) { runCatching { offlineSearch.engines() } }
+                    if (active) withContext(Dispatchers.IO) { runCatching { offlineSearch.warmUp() } }
                 }
         }
     }

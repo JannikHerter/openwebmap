@@ -7,6 +7,7 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
@@ -80,6 +81,30 @@ class OfflineSearchTest {
             val found = ask("/api", "q" to typo, marktplatz, marktplatzLat)
             assertTrue("$typo: ${found.map { it.s("name") }}", found.take(3).any { it.s("name") == "Stiftskirche St. Georg" })
         }
+    }
+
+    @Test
+    fun `a short word typed wrong, two letters swapped or the first one wrong`() {
+        // a short word has too few three-letter chunks to find it by ("rwee" shares none with "rewe")
+        for (typo in listOf("rwee", "Rewe", "erwe", "Aldo", "Lldi")) {
+            val found = ask("/api", "q" to typo, marktplatz, marktplatzLat)
+            val want = if (typo.lowercase().startsWith("r") || typo.lowercase().startsWith("e")) "rewe" else "aldi"
+            assertTrue("$typo: ${found.map { it.s("name") }}", found.take(5).any { it.s("name")?.lowercase()?.contains(want) == true })
+        }
+        // … also while it is being typed: "rwe" starts within one edit of "rewe"
+        val typing = ask("/api", "q" to "Rwe", marktplatz, marktplatzLat)
+        assertTrue(typing.map { it.s("name") }.toString(), typing.any { it.s("name")?.lowercase()?.contains("rewe") == true })
+    }
+
+    @Test
+    fun `the strings one edit away`() {
+        val near = oneEditAway("ab", "abc".codePoints().toArray())
+        // itself, left out, swapped, changed, put in
+        for (w in listOf("ab", "a", "b", "ba", "bb", "cb", "aa", "ac", "aab", "cab", "abb", "abc", "acb")) assertTrue(w, w in near)
+        assertFalse("abcd" in near)
+        val d = Distance()
+        val a = "ab".codePoints().toArray()
+        assertTrue(near.all { d.load(it); d.within(a, 1, false) })
     }
 
     @Test

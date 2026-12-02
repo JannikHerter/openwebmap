@@ -38,33 +38,47 @@ class SearchHttp(
     /** The server set: one that gave no answer says nothing of the next one set. */
     private val serverOf: () -> String = { "" },
 ) : Http {
-    /** Until when the server counts as not answering searches, per server. */
-    private val serverDownUntil = java.util.concurrent.ConcurrentHashMap<String, Long>()
+    /** The server gave no answer to a search that started at `since`: the phone answers first until `until`. */
+    private class Down(val since: Long, val until: Long)
+
+    /** Per server. */
+    private val serverDown = java.util.concurrent.ConcurrentHashMap<String, Down>()
+
+    private fun isDown(key: String) = nowMs() < (serverDown[key]?.until ?: 0L)
 
     override suspend fun postJson(path: String, body: String): HttpResponse = online.postJson(path, body)
 
     override suspend fun getBytes(pathAndQuery: String, maxBytes: Int): ByteArray? = online.getBytes(pathAndQuery, maxBytes)
 
     /** Whether the next search will be answered by the phone (without asking the server first). */
-    fun answersOnPhone(): Boolean = hasIndex() && (offlineFirst() || nowMs() < (serverDownUntil[serverOf()] ?: 0L))
+    fun answersOnPhone(): Boolean = hasIndex() && (offlineFirst() || isDown(serverOf()))
 
     override suspend fun get(path: String, query: List<Pair<String, String>>): HttpResponse {
         if (!isSearch(path) || !hasIndex()) return online.get(path, query)
         if (offlineFirst()) return phone(path, query)
         val key = serverOf()
-        if (nowMs() < (serverDownUntil[key] ?: 0L)) return phone(path, query)
+        if (isDown(key)) return phone(path, query)
+        val started = nowMs()
         server(path, query)?.let {
-            serverDownUntil.remove(key)
+            // an answer to a search that started before another one failed says nothing of now
+            serverDown.computeIfPresent(key) { _, down -> down.takeIf { it.since > started } }
             return it
         }
-        serverDownUntil[key] = nowMs() + SERVER_DOWN_MS
+        serverDown[key] = Down(started, nowMs() + SERVER_DOWN_MS)
         return phone(path, query)
     }
 
     private fun isSearch(path: String) = path == "/api/search/api" || path == "/api/search/reverse"
 
     private suspend fun phone(path: String, query: List<Pair<String, String>>): HttpResponse = withContext(searchThread) {
-        val answer = engine.answer(path.removePrefix("/api/search"), query)
+        // a damaged file or no memory for it: no answer, as from a server that has none
+        val answer = try {
+            engine.answer(path.removePrefix("/api/search"), query)
+        } catch (e: Exception) {
+            GeocoderAnswer(503, """{"message":"search on the phone failed"}""")
+        } catch (e: OutOfMemoryError) {
+            GeocoderAnswer(503, """{"message":"search on the phone failed"}""")
+        }
         HttpResponse(answer.status, answer.body, local = true)
     }
 
@@ -88,10 +102,17 @@ class SearchHttp(
         if (!answer.body.trimStart().startsWith("{")) return false
         val top = runCatching { Json.parseToJsonElement(answer.body) as? JsonObject }.getOrNull() ?: return false
         return if (answer.ok) {
-            (top["type"] as? JsonPrimitive)?.content == "FeatureCollection" && top["features"] is JsonArray
+            val features = top["features"] as? JsonArray ?: return false
+            (top["type"] as? JsonPrimitive)?.content == "FeatureCollection" && features.all(::isFeature)
         } else {
             (top["message"] as? JsonPrimitive)?.isString == true
         }
+    }
+
+    /** A feature the app can show: a point with two numbers (Geocoder.kt reads nothing else without one). */
+    private fun isFeature(f: kotlinx.serialization.json.JsonElement): Boolean {
+        val coordinates = ((f as? JsonObject)?.get("geometry") as? JsonObject)?.get("coordinates") as? JsonArray ?: return false
+        return coordinates.size >= 2 && coordinates.take(2).all { (it as? JsonPrimitive)?.let { p -> !p.isString && p.content.toDoubleOrNull() != null } == true }
     }
 
     companion object {

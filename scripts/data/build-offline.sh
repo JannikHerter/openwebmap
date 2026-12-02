@@ -20,6 +20,11 @@
 #                                              # (it stays in the list on later runs; to
 #                                              # drop it, delete its .pmtiles and .routing.tar:
 #                                              # the next run removes its .json)
+#   SEARCH_ONLY=1 scripts/data/build-offline.sh   # only a search index for each listed build
+#                                              # that has none (builds from before ADR 0014):
+#                                              # cut with the build's own box and added to it,
+#                                              # its map and routes stay; phones that have the
+#                                              # region download only the index ("Update")
 #
 # Run it after the map and the routing graph were (re)built: routing tiles belong to one
 # build of the graph, and the app replaces a region whose build changed. The gateway
@@ -55,8 +60,11 @@ if [[ ! -x data/bin/pmtiles ]]; then
   curl -fsSL "https://github.com/protomaps/go-pmtiles/releases/download/v${version}/go-pmtiles_${version}_Linux_x86_64.tar.gz" \
     | tar -xz -C data/bin pmtiles
 fi
-[[ -s $BASEMAP ]] || { echo "no $BASEMAP: build the map first (scripts/data/download.sh)" >&2; exit 1; }
-[[ -d $TILES/2 || -s $TILES_TAR ]] || { echo "no $TILES and no $TILES_TAR: build the routing graph first (scripts/data/build-routing.sh)" >&2; exit 1; }
+SEARCH_ONLY="${SEARCH_ONLY:-0}"
+if [[ $SEARCH_ONLY == 0 ]]; then
+  [[ -s $BASEMAP ]] || { echo "no $BASEMAP: build the map first (scripts/data/download.sh)" >&2; exit 1; }
+  [[ -d $TILES/2 || -s $TILES_TAR ]] || { echo "no $TILES and no $TILES_TAR: build the routing graph first (scripts/data/build-routing.sh)" >&2; exit 1; }
+fi
 [[ -s data/geocoder/index/meta.json ]] || { echo "no data/geocoder/index: build the search index first (scripts/data/import-geocoder.sh)" >&2; exit 1; }
 # the tool that cuts the search index: the geocoder of this checkout (cached by Docker), unless one is given
 if [[ -z ${GEOCODER_IMAGE:-} ]]; then
@@ -70,6 +78,16 @@ flock -n 9 || { echo "another build-offline.sh is running into $OUT: waiting for
 # what a run cut short left half written (no other run is writing now)
 rm -f "$OUT"/*.part
 
+# the search index of a region's build: cut from the geocoder's, then the texts of its places added
+cut_search() { # id build bbox
+  docker run --rm --user "$(id -u):$(id -g)" -v "$PWD/data/geocoder/index:/index:ro" -v "$PWD/$OUT:/out" \
+    "$GEOCODER_IMAGE" offline --index /index --bbox "$3" --region "$1" --out "/out/$1.$2.search.sqlite.part"
+  if [[ ${OFFLINE_WIKI:-1} != 0 ]]; then
+    python3 scripts/data/offline-wiki-texts.py "$OUT/$1.$2.search.sqlite.part"
+  fi
+  mv "$OUT/$1.$2.search.sqlite.part" "$OUT/$1.$2.search.sqlite"
+}
+
 regions=$(grep -v '^#' scripts/data/offline-regions.tsv | grep -v '^$')
 if [[ -n ${REGION:-} ]]; then
   # one entry per region: a second one of an id would be built and listed twice
@@ -78,6 +96,36 @@ if [[ -n ${REGION:-} ]]; then
     exit 1
   fi
   regions+=$'\n'"$REGION"
+fi
+
+if [[ $SEARCH_ONLY != 0 ]]; then
+  # each listed build (of the regions asked for) without its index, with the box it was cut with
+  python3 - "$OUT" "$@" <<'PY' >"$OUT/.search-only.part"
+import json, os, sys
+out, wanted = sys.argv[1], set(sys.argv[2:])
+try:
+    listed = json.load(open(f"{out}/regions.json", encoding="utf-8"))["regions"]
+except (OSError, ValueError, KeyError):
+    sys.exit(f"no {out}/regions.json: build the regions first")
+for r in listed:
+    if wanted and r["id"] not in wanted:
+        continue
+    if os.path.isfile(f"{out}/{r['id']}.{r['built']}.search.sqlite"):
+        continue
+    try:
+        bbox = json.load(open(f"{out}/{r['id']}.{r['built']}.json", encoding="utf-8"))["bbox"]
+    except (OSError, ValueError, KeyError):
+        bbox = r["bbox"]
+    print("\t".join([r["id"], r["built"], ",".join(str(v) for v in bbox)]))
+PY
+  while IFS=$'\t' read -r id build bbox; do
+    [[ -z $id ]] && continue
+    [[ $id =~ ^[a-z0-9][a-z0-9-]{0,63}$ && $build =~ ^[0-9A-Za-z]+$ ]] || { echo "not a region build: $id.$build" >&2; exit 1; }
+    echo "==> $id ($bbox), search index for build $build"
+    cut_search "$id" "$build" "$bbox"
+  done <"$OUT/.search-only.part"
+  rm -f "$OUT/.search-only.part"
+  regions=""
 fi
 
 while IFS=$'\t' read -r id name bbox; do
@@ -126,13 +174,7 @@ if count == 0:
 os.replace(out + ".part", out)
 print(f"    {count} routing tiles")
 PY
-  # the search index: cut from the geocoder's, then the texts of its places added
-  docker run --rm --user "$(id -u):$(id -g)" -v "$PWD/data/geocoder/index:/index:ro" -v "$PWD/$OUT:/out" \
-    "$GEOCODER_IMAGE" offline --index /index --bbox "$bbox" --region "$id" --out "/out/$id.$build.search.sqlite.part"
-  if [[ ${OFFLINE_WIKI:-1} != 0 ]]; then
-    python3 scripts/data/offline-wiki-texts.py "$OUT/$id.$build.search.sqlite.part"
-  fi
-  mv "$OUT/$id.$build.search.sqlite.part" "$OUT/$id.$build.search.sqlite"
+  cut_search "$id" "$build" "$bbox"
   data/bin/pmtiles extract "$BASEMAP" "$OUT/$id.$build.pmtiles.part" --bbox="$bbox" --maxzoom="$MAP_MAXZOOM" >/dev/null
   # what this build was cut with, beside it: the list takes the box from here, never from a
   # line of offline-regions.tsv edited since

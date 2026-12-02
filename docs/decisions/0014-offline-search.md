@@ -21,7 +21,8 @@ Every **offline region** gets a third file, its **region search index**
    W,S,E,N --region ID --out FILE` (`apps/geocoder/src/offline.rs`) writes every document whose
    point lies in the box, with what the search reads: records (position, importance, tag,
    kind, flags), documents (names, address, extra tags) as zlib JSON lines in blocks of 64,
-   the house numbers of streets in blocks, posting lists of name words, their 1–3 letter
+   the house numbers of streets in blocks (with their own OSM object, so a house number is
+   the same result online and offline), posting lists of name words, their 1–3 letter
    prefixes, address words and prefixes, map cells for reverse lookups, and trigrams of the
    name words for typos. `scripts/data/build-offline.sh` runs it for each region. The same
    data as online, from the same dump.
@@ -30,8 +31,12 @@ Every **offline region** gets a third file, its **region search index**
    and ranking would not match the server's. Pages of 64 KB (fewer overflow pages for the
    blobs), VACUUMed. Posting lists are varints, zlib-compressed from 256 entries.
 3. **The search is a port of `search.rs`** (`core/offline/search`): candidate pools, rescoring,
-   the reranker, house numbers, the dedupe, the typo retry (trigram count, then the same edit
-   distance), reverse lookup and the place filters. `OfflineGeocoder` answers the geocoder's
+   the reranker, house numbers, the dedupe, the typo retry, reverse lookup and the place
+   filters. The typo retry finds the words tantivy's fuzzy queries find: one edit away (and,
+   for the word being typed, starting within one edit) by looking up every string one edit
+   away in the sorted word list, which finds a wrong first letter and swapped letters in short
+   words ("rwee"); two edits away through the words' three-character chunks, then the same edit
+   distance. `OfflineGeocoder` answers the geocoder's
    two requests (`/api`, `/reverse`) with the same GeoJSON as `format.rs`, so the app's
    `Geocoder` client stays as it is. The text folding is shared through test vectors that the
    Rust side writes (`apps/geocoder/testdata/text-vectors.json`).
@@ -51,25 +56,31 @@ Every **offline region** gets a third file, its **region search index**
 7. **A format version.** The file's `meta.format` and the region list's `searchFormat` say which
    layout it has. An app that doesn't read that format downloads the region without the index
    (map and routes work) and says search needs an app update. A region downloaded before
-   search indexes existed gets its index through "Update" (only the missing file).
+   search indexes existed gets its index through "Update" (only the missing file), once
+   `SEARCH_ONLY=1 build-offline.sh` added one to its build (a build's files never change, so
+   it is a file added, not one replaced). A damaged index takes only search away; the map
+   and routes of its region stay, and "Update" downloads the index again.
 
 ## Measured (Baden-Württemberg, Photon dump of 2026-11-15)
-- **Size**: 135 MB without the texts (1.08 M documents, ~345,000 streets with 4.1 M house
-  numbers); the region's map and routing tiles together are 1.7 GB.
+- **Size**: 147 MB without the texts (1.08 M documents, ~345,000 streets with 4.1 M house
+  numbers, 12 MB of it their OSM ids); the region's map and routing tiles together are 1.7 GB.
 - **Quality**: 537 eval queries in the region (holdout sets 2 and 3), same index data:
   overall R@1 77.7 % (server 77.1 %), R@5 92.0 % (server 91.1 %); no category below the server.
   The phone searches only the region, the server all four countries: some far queries
   ("popular_far") are easier on the phone for that reason.
-- **Speed** (desktop JVM, warm): p50 5.6 ms, p95 23 ms per search; reverse p95 45 ms.
+- **Speed** on a mid-range phone (Samsung Galaxy A52s, a non-debuggable build: a debuggable
+  one is 2–3× slower), the eval queries typed letter by letter
+  (`androidTest/OfflineSearchBenchmark`): p95 40 ms per keystroke without the typo retry,
+  51 ms with it; reverse p95 16 ms; opening the index 0.3 s.
 
 ## Consequences
 - The search ranking lives twice (Rust and Kotlin). A ranking change in `search.rs` has to be
   ported, and `OfflineEvalServer` + `apps/geocoder/eval/run.ts` compare the two on a region.
-- A region's download grows by ~8 % (BW: 135 MB on 1.7 GB).
+- A region's download grows by ~9 % (BW: 147 MB on 1.7 GB).
 - `build-offline.sh` needs Docker (the geocoder's image) and the search index of the server;
   the first build of a region with Wikipedia texts takes hours (BW: ~43,000 tagged places).
   The texts come from Wikimedia's APIs at build time, never from the phone.
-- Opening a region's index reads its records into memory (BW: ~21 MB, about a second); the app
-  does it when it goes offline, not on the first keystroke.
+- Opening a region's index reads its records into memory (BW: ~21 MB, 0.3 s on the phone
+  above); the app does it when it goes offline, not on the first keystroke.
 - A query can still be answered differently online and offline when the server has places
   outside the downloaded regions; offline only what is in a region can be found.

@@ -541,8 +541,30 @@ class OfflineSearch(val index: RegionIndex) {
         return fz
     }
 
-    /** The ids of the name words within `max` edits of `w` (or of its prefix while it is being typed), ascending. */
+    /**
+     * The ids of the name words within `max` edits of `w` (or starting within one edit of it
+     * while it is being typed), ascending: tantivy's fuzzy and fuzzy prefix queries of search.rs.
+     * One edit: every string one edit away, looked up in the word list (a short word has too few
+     * chunks to find its neighbours by: "rwee" shares none with "rewe"). Two edits: through the
+     * three-character chunks.
+     */
     private fun similarWords(w: String, max: Int, last: Boolean): IntArray {
+        val list = index.words()
+        val out = IntList(256)
+        if (last) {
+            for (v in oneEditAway(w, list.alphabet)) {
+                val r = list.startingWith(v)
+                for (id in r) out.add(id)
+            }
+        } else if (max == 1) {
+            for (v in oneEditAway(w, list.alphabet)) list.find(v).let { if (it >= 0) out.add(it) }
+        }
+        if (max >= 2) out.addAll(trigramNeighbours(w, max))
+        return sortedDistinct(out.toArray())
+    }
+
+    /** The name words within `max` edits of `w`, through the trigrams they share. */
+    private fun trigramNeighbours(w: String, max: Int): IntArray {
         val grams = trigrams(w)
         val len = w.codePointCount(0, w.length)
         // a word within `max` edits shares at least this many chunks (each edit changes at most 3)
@@ -562,15 +584,15 @@ class OfflineSearch(val index: RegionIndex) {
         for (k in 0 until touched.size) {
             val id = touched.data[k]
             val c = counts[id]
-            if (c < needed && !(last && c >= 2)) continue
+            if (c < needed) continue
             // (a word's bytes are at least its characters)
-            if (!last && list.byteLength(id) < len - max) continue
+            if (list.byteLength(id) < len - max) continue
             val word = list.get(id) ?: continue
             val b = d.load(word)
-            if (!last && abs(b - len) > max) continue
-            if (d.within(a, max, false) || (last && d.within(a, 1, true))) out.add(id)
+            if (abs(b - len) > max) continue
+            if (d.within(a, max, false)) out.add(id)
         }
-        return out.toArray().also { it.sort() }
+        return out.toArray()
     }
 
     // ---- scoring -------------------------------------------------------------------------------
@@ -1130,12 +1152,20 @@ class OfflineSearch(val index: RegionIndex) {
      */
     fun findOsm(osm: String, lon: Double, lat: Double): Int? {
         val (cx, cy) = tile(lon, lat, REV_ZOOM)
-        for (ring in 0..2) {
-            for (x in cx - ring..cx + ring) {
-                val ys = if (x == cx - ring || x == cx + ring) listOf(cy - ring to cy + ring) else listOf(cy - ring to cy - ring, cy + ring to cy + ring)
-                for ((y0, y1) in ys) {
-                    for ((docs, _) in index.revColumn(x, max(y0, 0), y1)) {
-                        for (id in docs) if (index.info(id)?.osm == osm) return id
+        // a place found by search is at its document's point: those first, by their records
+        // alone; the details (a JSON decode each) only of what is there, then of the rest
+        val near = 1e-5
+        for (exact in listOf(true, false)) {
+            for (ring in 0..2) {
+                for (x in cx - ring..cx + ring) {
+                    val ys = if (x == cx - ring || x == cx + ring) listOf(cy - ring to cy + ring) else listOf(cy - ring to cy - ring, cy + ring to cy + ring)
+                    for ((y0, y1) in ys) {
+                        for ((docs, _) in index.revColumn(x, max(y0, 0), y1)) {
+                            for (id in docs) {
+                                val there = abs(index.lon(id) - lon) < near && abs(index.lat(id) - lat) < near
+                                if (there == exact && index.info(id)?.osm == osm) return id
+                            }
+                        }
                     }
                 }
             }
@@ -1225,6 +1255,28 @@ internal fun atLeast(lists: List<IntArray>, required: Int): IntArray {
     val out = IntList(ids.size / 2)
     for (k in ids.indices) if (counts[k] >= required) out.add(ids[k])
     return out.toArray()
+}
+
+/**
+ * `w` and every string one edit from it (a character left out, changed, put in, or two
+ * neighbours swapped), with the characters of `alphabet`.
+ */
+internal fun oneEditAway(w: String, alphabet: IntArray): Set<String> {
+    val a = w.codePoints().toArray()
+    val out = LinkedHashSet<String>()
+    out += w
+    fun add(cps: IntArray) {
+        out += String(cps, 0, cps.size)
+    }
+    for (i in a.indices) {
+        add(a.copyOfRange(0, i) + a.copyOfRange(i + 1, a.size))
+        if (i + 1 < a.size && a[i] != a[i + 1]) add(a.copyOf().also { it[i] = a[i + 1]; it[i + 1] = a[i] })
+        for (c in alphabet) if (c != a[i]) add(a.copyOf().also { it[i] = c })
+    }
+    for (i in 0..a.size) {
+        for (c in alphabet) add(a.copyOfRange(0, i) + intArrayOf(c) + a.copyOfRange(i, a.size))
+    }
+    return out
 }
 
 /**

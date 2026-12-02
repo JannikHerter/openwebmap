@@ -221,22 +221,35 @@ struct HnRow {
     place: u32,
     loc: u32,
     dist: u32,
+    /// its own OSM object (`osm_key`: id * 4 + type, 1 N, 2 W, 3 R), 0: none
+    osm: u64,
 }
 
 const HN_PC: u8 = 1;
 const HN_PLACE: u8 = 2;
 const HN_PARTS: u8 = 4;
+const HN_OSM: u8 = 8;
+
+/// A house number's own OSM object as one number for the file: id * 4 + type (1 N, 2 W, 3 R).
+fn osm_key(osm: u64) -> u64 {
+    match store::dec_osm(osm) {
+        Some((_, id)) => id * 4 + (osm >> 62),
+        None => 0,
+    }
+}
 
 /// A street's house numbers: count, then per number its text, its position (zigzag deltas in
 /// 1e-6 degrees from the previous one, the first from the street's point), a flags byte and
 /// what the flags say is there: a postcode other than the previous number's (`HN_PC`: pc id,
 /// 0 = none), the named place it is (`HN_PLACE`: document id), its own locality and district
-/// other than the previous number's (`HN_PARTS`: two part ids, 0 = none).
+/// other than the previous number's (`HN_PARTS`: two part ids, 0 = none), its own OSM object
+/// (`HN_OSM`: zigzag delta of its `osm_key` from the previous number's with one, the first from 0).
 fn encode_hns(b: &mut Vec<u8>, street_lon: i32, street_lat: i32, rows: &[HnRow]) {
     put_varint(b, rows.len() as u64);
     let six = |v: i32| (v as f64 / 10.0).round() as i64;
     let (mut plon, mut plat) = (six(street_lon), six(street_lat));
     let (mut ppc, mut ploc, mut pdist) = (0u32, 0u32, 0u32);
+    let mut posm = 0u64;
     for r in rows {
         put_varint(b, r.text.len() as u64);
         b.extend_from_slice(r.text.as_bytes());
@@ -254,6 +267,9 @@ fn encode_hns(b: &mut Vec<u8>, street_lon: i32, street_lat: i32, rows: &[HnRow])
         if (r.loc, r.dist) != (ploc, pdist) {
             flags |= HN_PARTS;
         }
+        if r.osm != 0 {
+            flags |= HN_OSM;
+        }
         b.push(flags);
         if flags & HN_PC != 0 {
             put_varint(b, r.pc as u64);
@@ -264,6 +280,10 @@ fn encode_hns(b: &mut Vec<u8>, street_lon: i32, street_lat: i32, rows: &[HnRow])
         if flags & HN_PARTS != 0 {
             put_varint(b, r.loc as u64);
             put_varint(b, r.dist as u64);
+        }
+        if flags & HN_OSM != 0 {
+            put_varint(b, zigzag(r.osm as i64 - posm as i64));
+            posm = r.osm;
         }
         (ppc, ploc, pdist) = (r.pc, r.loc, r.dist);
     }
@@ -489,8 +509,11 @@ pub fn write(e: &Engine, out: &Path, opts: &Options) -> io::Result<Stats> {
                         place,
                         loc: part_of(hloc, &mut parts)?,
                         dist: part_of(hdist, &mut parts)?,
+                        osm: osm_key(h.osm),
                     });
-                    if h.osm != store::HN_DOC_UNLINKED {
+                    // as the server's reverse index: not a named place's number (the place has
+                    // its own point), whether its place is in the region or not
+                    if h.osm & store::HN_DOC == 0 {
                         let (x, y) = store::tile(store::dec_coord(h.lon), store::dec_coord(h.lat), store::REV_ZOOM);
                         rev_streets.entry(store::rev_cell(x, y)).or_default().insert(id);
                     }
@@ -663,10 +686,17 @@ mod tests {
 
     #[test]
     fn house_numbers_encode_only_what_changes() {
-        let row = |text: &str, pc: u32| HnRow { text: text.into(), lon: 100, lat: 200, pc, place: 0, loc: 0, dist: 0 };
+        let row = |text: &str, pc: u32| HnRow { text: text.into(), lon: 100, lat: 200, pc, place: 0, loc: 0, dist: 0, osm: 0 };
         let mut b = Vec::new();
         encode_hns(&mut b, 100, 200, &[row("1", 3), row("2", 3)]);
         // count; "1", 0, 0, flags pc, pc 3; "2", 0, 0, no flags
         assert_eq!(b, vec![2, 1, b'1', 0, 0, HN_PC, 3, 1, b'2', 0, 0, 0]);
+        // own OSM objects: node 5 (key 21), then node 6 (key 25): +4 from the previous one
+        let mut b = Vec::new();
+        encode_hns(&mut b, 100, 200, &[HnRow { osm: 21, ..row("1", 0) }, HnRow { osm: 25, ..row("2", 0) }]);
+        assert_eq!(b, vec![2, 1, b'1', 0, 0, HN_OSM, 42, 1, b'2', 0, 0, HN_OSM, 8]);
+        assert_eq!(osm_key(store::enc_osm("N5")), 21);
+        assert_eq!(osm_key(store::enc_osm("W7")), 30);
+        assert_eq!(osm_key(store::HN_DOC | 3), 0);
     }
 }

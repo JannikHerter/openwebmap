@@ -2,92 +2,159 @@ package org.openwebmap.app.data
 
 import android.util.Log
 import org.openwebmap.app.core.api.PlaceDescription
-import org.openwebmap.app.core.geo.LngLat
 import org.openwebmap.app.core.model.Place
 import org.openwebmap.app.core.offline.OfflineRegion
 import org.openwebmap.app.core.offline.search.OfflineSearch
 import org.openwebmap.app.core.offline.search.RegionIndex
+import org.openwebmap.app.core.offline.search.SearchEngines
 import org.openwebmap.app.core.offline.search.UnsupportedIndexException
 import java.io.File
+import java.util.concurrent.ConcurrentHashMap
 
 /**
  * The search indexes of the regions on the phone, opened when first searched and kept open
  * while their region is there (opening one reads its records into memory: ~20 MB and a second
- * for a large region). A region removed or replaced: its index is closed.
+ * for a large region). A region removed or replaced: its index is closed once no search uses it
+ * any more (each search holds the indexes it searches until it is done).
  */
 class OfflineSearchRegions(
     private val installed: () -> List<OfflineRegion>,
     private val fileOf: (OfflineRegion) -> File,
-) {
-    private class Open(val file: File, val db: OfflineSearchDb, val engine: OfflineSearch)
+    private val nowMs: () -> Long = System::currentTimeMillis,
+) : SearchEngines {
+    private class Open(val region: OfflineRegion, val db: OfflineSearchDb, val engine: OfflineSearch) {
+        /** Searches using it now. */
+        var users = 0
 
+        /** Its region is gone: closed when the last search using it is done. */
+        var retired = false
+    }
+
+    /** By file path. */
     private val open = HashMap<String, Open>()
 
-    /** Files that could not be opened (damaged): not tried again on every keystroke. */
-    private val broken = HashSet<String>()
+    /**
+     * Files that could not be opened (damaged, or no memory for them then), with their size and
+     * time then and when it was: tried again once the file changed or a while later, not on
+     * every keystroke.
+     */
+    private class Failed(val length: Long, val modified: Long, val atMs: Long)
 
-    /** The regions with a search index this app reads. */
-    fun available(): List<OfflineRegion> = installed().filter { it.searchReadable && fileOf(it).isFile }
+    private val broken = ConcurrentHashMap<String, Failed>()
+
+    /**
+     * The regions with a search index this app reads, less those whose index failed to open
+     * a moment ago (until it is tried again). Without touching the storage (it is asked on every
+     * keystroke, on the main thread): the list of regions on the phone was checked against the
+     * files when it was read.
+     */
+    fun available(): List<OfflineRegion> = installed().filter { region ->
+        region.searchReadable && broken[fileOf(region).path].let { it == null || nowMs() - it.atMs >= RETRY_MS }
+    }
 
     /** Closes the indexes of regions that are gone or were replaced (their storage comes back). */
     @Synchronized
     fun closeGone() {
-        val wanted = available().map { fileOf(it).path }.toSet()
-        for (path in open.keys - wanted) open.remove(path)?.let { runCatching { it.db.close() } }
+        val wanted = installed().filter { it.searchReadable }.map { fileOf(it).path }.toSet()
+        for (path in open.keys - wanted) {
+            val o = open.remove(path) ?: continue
+            o.retired = true
+            if (o.users == 0) runCatching { o.db.close() }
+        }
+        broken.keys.retainAll(wanted)
     }
 
-    /** The engines of all regions with an index, opening what isn't open yet. */
+    /** Opens what is to be searched and isn't open yet; the open ones of the regions on the phone. */
     @Synchronized
-    fun engines(): List<OfflineSearch> {
+    private fun openAll(): List<Open> {
         closeGone()
-        val wanted = available().associateBy { fileOf(it).path }
-        for ((path, _) in wanted) {
-            if (path in open || path in broken) continue
-            val file = File(path)
+        val out = ArrayList<Open>()
+        for (region in installed().filter { it.searchReadable }) {
+            val file = fileOf(region)
+            val path = file.path
+            open[path]?.let {
+                out += it
+                continue
+            }
+            broken[path]?.let { f ->
+                val unchanged = file.length() == f.length && file.lastModified() == f.modified
+                if (unchanged && nowMs() - f.atMs < RETRY_MS) continue
+            }
             try {
                 val db = OfflineSearchDb(file)
                 val engine = try {
                     OfflineSearch(RegionIndex(db))
-                } catch (e: Exception) {
+                } catch (e: Throwable) {
                     db.close()
                     throw e
                 }
-                open[path] = Open(file, db, engine)
+                broken.remove(path)
+                out += Open(region, db, engine).also { open[path] = it }
             } catch (e: UnsupportedIndexException) {
-                broken += path
+                broken[path] = Failed(file.length(), file.lastModified(), nowMs())
                 Log.w("OpenWebMap", "search index of another format: $path", e)
             } catch (e: Exception) {
-                broken += path
+                broken[path] = Failed(file.length(), file.lastModified(), nowMs())
                 Log.w("OpenWebMap", "search index can't be opened: $path", e)
+            } catch (e: OutOfMemoryError) {
+                broken[path] = Failed(file.length(), file.lastModified(), nowMs())
+                Log.w("OpenWebMap", "no memory to open the search index: $path", e)
             }
         }
-        return wanted.keys.mapNotNull { open[it]?.engine }
+        out.forEach { it.users++ }
+        return out
     }
 
+    @Synchronized
+    private fun release(leased: List<Open>) {
+        for (o in leased) {
+            o.users--
+            if (o.retired && o.users == 0) runCatching { o.db.close() }
+        }
+    }
+
+    private inline fun <T> leased(block: (List<Open>) -> T): T {
+        val opens = openAll()
+        try {
+            return block(opens)
+        } finally {
+            release(opens)
+        }
+    }
+
+    /** Runs `block` with the engines of all regions with an index; none is closed meanwhile. */
+    override fun <T> use(block: (List<OfflineSearch>) -> T): T = leased { opens -> block(opens.map { it.engine }) }
+
+    /** Opens the indexes now (when the app goes offline: not on the first keystroke). */
+    fun warmUp() = use { }
+
     /**
-     * The short Wikipedia text of a place from the regions' indexes (the place card without a
-     * connection): by its OSM object near its position; in the UI language, else English, else
-     * the country's.
+     * The short Wikipedia text of a place from the indexes of the regions it is in (the place
+     * card without a connection): by its OSM object near its position; in the UI language, else
+     * English, else the country's.
      */
     fun description(place: Place, language: String): PlaceDescription? {
         // the index names an object as the server does: "W25074919" (Place says "way")
         val type = place.osmType?.firstOrNull()?.uppercaseChar()?.takeIf { it in "NWR" } ?: return null
         val id = place.osmId ?: return null
-        for (engine in engines()) {
-            val doc = engine.findOsm("$type$id", place.lngLat.lon, place.lngLat.lat) ?: continue
-            val texts = engine.index.wiki(doc)
-            val lang = listOf(language, "en").firstOrNull { it in texts } ?: texts.keys.firstOrNull() ?: continue
-            val text = texts[lang] ?: continue
-            return PlaceDescription(
-                text = text.text,
-                source = "Wikipedia",
-                url = "https://$lang.wikipedia.org/wiki/" + java.net.URLEncoder.encode(text.title.replace(' ', '_'), "UTF-8").replace("+", "%20"),
-                license = "CC BY-SA 4.0",
-            )
+        return leased { opens ->
+            opens.filter { it.region.contains(place.lngLat) }.firstNotNullOfOrNull { o ->
+                val doc = o.engine.findOsm("$type$id", place.lngLat.lon, place.lngLat.lat) ?: return@firstNotNullOfOrNull null
+                val texts = o.engine.index.wiki(doc)
+                val lang = listOf(language, "en").firstOrNull { it in texts } ?: texts.keys.firstOrNull() ?: return@firstNotNullOfOrNull null
+                val text = texts[lang] ?: return@firstNotNullOfOrNull null
+                PlaceDescription(
+                    text = text.text,
+                    source = "Wikipedia",
+                    url = "https://$lang.wikipedia.org/wiki/" + java.net.URLEncoder.encode(text.title.replace(' ', '_'), "UTF-8").replace("+", "%20"),
+                    license = "CC BY-SA 4.0",
+                )
+            }
         }
-        return null
     }
 
-    /** Whether some region's index covers this point. */
-    fun covers(at: LngLat): Boolean = available().any { it.contains(at) }
+    private companion object {
+        /** When an index that failed to open is tried again (unchanged). */
+        const val RETRY_MS = 60_000L
+    }
 }

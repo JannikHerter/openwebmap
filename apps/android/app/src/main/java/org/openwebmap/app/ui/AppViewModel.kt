@@ -515,8 +515,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         runCatching { c.offlineSearch.description(place, c.strings.language) }.getOrNull()?.let { PlaceMedia(description = it) }
     }
 
-    /** Offline, and no downloaded region can search: the way to one is Offline maps. */
-    private fun searchNeedsRegion(): Boolean = c.offlineActive && c.offlineSearch.available().isEmpty()
+    /** Search failed and no downloaded region can search: the way to one is Offline maps. */
+    private fun searchNeedsRegion(): Boolean = c.offlineSearch.available().isEmpty()
 
     private fun pin(at: LngLat, name: String? = null) = Place(
         id = "pin:%.6f,%.6f".format(Locale.ROOT, at.lon, at.lat),
@@ -605,8 +605,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             // a dropped pin has no photos of its own (nearby ones would be of something else)
             if (!place.isPin) {
                 launch {
-                    // without the places service (offline): Wikipedia's text from the region's index
-                    val media = c.placeInfo.media(place) ?: offlineMedia(place)
+                    // without the places service (offline, or search answered by the phone: no
+                    // waiting for a server that isn't there): Wikipedia's text from the region's index
+                    val media = if (c.offlineActive || c.searchHttp.answersOnPhone()) offlineMedia(place) else c.placeInfo.media(place) ?: offlineMedia(place)
                     media?.let { m -> put { it.copy(media = m) } }
                 }
             }
