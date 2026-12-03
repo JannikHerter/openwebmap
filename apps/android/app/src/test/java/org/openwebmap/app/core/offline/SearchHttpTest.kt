@@ -1,5 +1,6 @@
 package org.openwebmap.app.core.offline
 
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.test.runTest
@@ -31,6 +32,7 @@ class SearchHttpTest {
         offlineFirst = { offlineFirst },
         nowMs = { now },
         serverOf = { serverUrl },
+        phoneContext = Dispatchers.Unconfined,
     )
     private val q = listOf("q" to "Stiftskirche", "limit" to "5")
 
@@ -48,6 +50,7 @@ class SearchHttpTest {
             offlineFirst = { true },
             nowMs = { now },
             serverOf = { serverUrl },
+            phoneContext = Dispatchers.Unconfined,
         )
         // (the search shows the error, not a spinner that never ends; the pool thread's flag is
         // cleared too, which the coroutine scheduler also does between its tasks)
@@ -159,7 +162,7 @@ class SearchHttpTest {
 
     @Test
     fun `a search the phone can't answer is no answer, not a crash`() = runTest {
-        val broken = SearchHttp(http, engine = { _, _ -> error("damaged file") }, hasIndex = { true }, offlineFirst = { true })
+        val broken = SearchHttp(http, engine = { _, _ -> error("damaged file") }, hasIndex = { true }, offlineFirst = { true }, phoneContext = Dispatchers.Unconfined)
         val answer = broken.get("/api/search/api", q)
         assertEquals(503, answer.status)
         assertTrue(answer.local)
