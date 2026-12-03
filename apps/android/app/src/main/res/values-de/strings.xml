@@ -147,6 +147,7 @@
     <string name="offlineNoRegions">Dieser Server bietet keine Regionen für die Offline-Nutzung an.</string>
     <string name="offlineNoSpace">Nicht genug freier Speicher für diese Region.</string>
     <string name="offlineUpdate">Aktualisieren</string>
+    <string name="offlineUpdateSize">%1$s · Aktualisierung: %2$s</string>
     <string name="offlineWhat">Offline funktionieren: die Karte einer Region, Routen mit Auto, Rad und zu Fuß innerhalb der Region, die Navigation und die Suche. ÖPNV und Live-Verkehr brauchen eine Verbindung.</string>
     <string name="openingHours">Öffnungszeiten</string>
     <string name="openNow">Jetzt geöffnet</string>

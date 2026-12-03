@@ -91,6 +91,11 @@ class OfflineRegionsTest {
         assertFalse(koeln.updatedBy(koeln))
         assertTrue(koeln.updatedBy(koeln.copy(built = "20261205T100000Z")))
         assertFalse(withSearch.updatedBy(withSearch))
+        // … and the row says what that downloads: of the same build only the index, of a new one all
+        assertEquals(30L, koeln.updateBytes(koeln.copy(searchBytes = 30, searchFormat = SEARCH_INDEX_FORMAT)))
+        val rebuilt = withSearch.copy(built = "20261205T100000Z")
+        assertEquals(rebuilt.bytes, withSearch.updateBytes(rebuilt))
+        assertEquals(rebuilt.mapBytes + rebuilt.routingBytes + rebuilt.searchBytes, withSearch.updateBytes(rebuilt))
         // the app says why search is missing: also when the server added an index of a newer
         // format to the build on the phone
         assertTrue(newer.searchNeedsApp(null))

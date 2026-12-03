@@ -147,6 +147,7 @@
     <string name="offlineNoRegions">Deze server biedt geen regio\'s voor offline gebruik.</string>
     <string name="offlineNoSpace">Niet genoeg vrije opslag voor deze regio.</string>
     <string name="offlineUpdate">Bijwerken</string>
+    <string name="offlineUpdateSize">%1$s · update: %2$s</string>
     <string name="offlineWhat">Offline werkt: de kaart van een regio, routes met de auto, de fiets en te voet binnen de regio, navigatie en zoeken. Openbaar vervoer en live verkeer hebben verbinding nodig.</string>
     <string name="openingHours">Openingstijden</string>
     <string name="openNow">Nu geopend</string>

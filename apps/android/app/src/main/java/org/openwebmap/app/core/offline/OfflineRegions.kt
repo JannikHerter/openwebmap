@@ -65,6 +65,17 @@ data class OfflineRegion(
     fun updatedBy(offered: OfflineRegion): Boolean =
         offered.id == id && (offered.built != built || (offered.searchReadable && !searchReadable))
 
+    /**
+     * What updating to `offered` downloads: all of a new build, of the same build only its search
+     * index (the map and routing files of a build are the same ones, and the download keeps those
+     * on the phone).
+     */
+    fun updateBytes(offered: OfflineRegion): Long = when {
+        offered.built != built -> offered.bytes
+        offered.searchReadable && !searchReadable -> offered.searchBytes
+        else -> 0
+    }
+
     /** What the phone downloads of it. */
     val bytes: Long get() = mapBytes + routingBytes + (if (searchReadable) searchBytes else 0)
     fun contains(p: LngLat): Boolean = bounds?.contains(p) == true

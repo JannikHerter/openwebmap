@@ -148,6 +148,7 @@
     <string name="offlineNoRegions">This server offers no regions for offline use.</string>
     <string name="offlineNoSpace">Not enough free storage for this region.</string>
     <string name="offlineUpdate">Update</string>
+    <string name="offlineUpdateSize">%1$s · update: %2$s</string>
     <string name="offlineWhat">Works offline: the map of a region, routes by car, bike and on foot within it, navigation and search. Public transport and live traffic need a connection.</string>
     <string name="openingHours">Opening hours</string>
     <string name="openNow">Open now</string>
