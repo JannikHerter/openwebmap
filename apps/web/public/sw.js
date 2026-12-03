@@ -9,6 +9,11 @@
 const SHELL_CACHE = "owm-shell-v1";
 const SHELL = ["/", "/manifest.webmanifest", "/icon.svg", "/icon-192.png"];
 const MAX_SHELL_ENTRIES = 150;
+/**
+ * The app's files with content-addressed names, which never change: the bundle (/assets/) and
+ * the map style's sprite (/map-sprites/<version>/).
+ */
+const APP_FILE = /\/(?:assets|map-sprites\/\w+)\/[\w.@-]+/g;
 
 const rangeKey = (url, range) => `${url}?owm-range=${encodeURIComponent(range)}`;
 
@@ -18,14 +23,14 @@ const rangeKey = (url, range) => `${url}?owm-range=${encodeURIComponent(range)}`
  * start: a first visit shouldn't download every view (the rest is cached when opened).
  */
 async function assetsOf(html) {
-  const all = [...new Set(html.match(/\/assets\/[\w.-]+/g) ?? [])];
+  const all = [...new Set(html.match(APP_FILE) ?? [])];
   const offline = (await caches.keys()).some((name) => name.startsWith("owm-area-"));
   if (offline) return all;
   const page = html.replace(
     /<script type="application\/json" id="owm-app-files">[^<]*<\/script>/,
     "",
   );
-  return [...new Set(page.match(/\/assets\/[\w.-]+/g) ?? [])];
+  return [...new Set(page.match(APP_FILE) ?? [])];
 }
 
 /** The page and the bundle files it references (on a first visit they load before we run). */
@@ -67,7 +72,7 @@ async function trim(cache) {
   if (extra <= 0) return;
   const page = await cache.match("/");
   const html = page ? await page.text() : "";
-  const keep = new Set([...SHELL, ...(html.match(/\/assets\/[\w.-]+/g) ?? [])]);
+  const keep = new Set([...SHELL, ...(html.match(APP_FILE) ?? [])]);
   const removable = keys.filter((k) => !keep.has(new URL(k.url).pathname));
   await Promise.all(removable.slice(0, Math.max(0, extra)).map((k) => cache.delete(k)));
 }
@@ -226,9 +231,9 @@ self.addEventListener("fetch", (event) => {
     !/^\/(api|tiles|assets|map-assets|map-sprites)\//.test(url.pathname)
   ) {
     event.respondWith(networkFirstPage(event));
-  } else if (url.pathname.startsWith("/assets/")) {
+  } else if (url.pathname.startsWith("/assets/") || url.pathname.startsWith("/map-sprites/")) {
     event.respondWith(cacheFirst(request));
-  } else if (url.pathname.startsWith("/map-assets/") || url.pathname.startsWith("/map-sprites/")) {
+  } else if (url.pathname.startsWith("/map-assets/")) {
     event.respondWith(staleWhileRevalidate(event));
   } else if (url.pathname.endsWith(".pmtiles")) {
     const range = request.headers.get("range");

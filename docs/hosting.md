@@ -338,7 +338,7 @@ Photon fallback adds ~15 if kept); a fetch stages ~27 GB next to it (routing gra
 geocoder ~5.5, MOTIS ~2.1, tiles ~12 while `--delay-updates` holds both versions) and the
 previous graph stays until the new one is verified: **~70–80 GB peak**.
 
-**A new serve host** also needs the map fonts and sprites once:
+**A new serve host** also needs the map fonts once (the sprite is part of the web app):
 `scripts/data/download.sh assets` (a git clone into `data/assets`, served under
 `/map-assets`). The swap warns when they are missing.
 

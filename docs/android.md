@@ -317,8 +317,8 @@ phone: "Herunterladen", or closed for this run of the app) and kept in
 the app's folder on the shared storage (Android removes them with the app):
 
 - `<id>.<build>.pmtiles`, the region's map (cut from the basemap, one zoom level below the
-  server's). MapLibre draws it from the file (`pmtiles://file://…`); fonts and sprites come
-  from the app (`assets/offline`, copied by `scripts/copy-offline-assets.sh`: every glyph
+  server's). MapLibre draws it from the file (`pmtiles://file://…`); fonts come from the
+  app (the sprite always does, online too) (`assets/offline`, copied by `scripts/copy-offline-assets.sh`: every glyph
   range of the style's three fonts, ~6 MB in the app. A range that is missing is a failed
   request, which can hold up all the labels of a map tile, so a subset is not enough).
 - `<id>.<build>.routing.tar`, Valhalla's routing tiles of the region. Valhalla itself runs on

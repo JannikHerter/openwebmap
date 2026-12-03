@@ -478,6 +478,8 @@ export function poiLayer(
     type: "symbol",
     source,
     "source-layer": "pois",
+    // no POI before its tier's zoom: below this the tiles aren't even searched
+    minzoom: Math.min(...Object.values(TIER_ZOOM)),
     filter: poiFilter(),
     layout: {
       "symbol-sort-key": poiSortKey(),

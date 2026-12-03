@@ -15,7 +15,7 @@ export of it. Terms (Map style, POI, POI category, Road number, Shield) are in
 | `src/map/basemap/shields.ts`     | Road shields: parsing `ref`, colours and zooms per country, layout    |
 | `src/map/basemap/countries.ts`   | Simplified DE/NL/BE/LU outlines (generated, `build-country-outlines`) |
 | `map-icons/`                     | The vendored CC0 POI icons ([README](../apps/web/map-icons/README.md)) |
-| `public/map-sprites/`            | The built sprite (generated, `build-sprites`), served at `/map-sprites/` |
+| `public/map-sprites/<version>/`  | The built sprite (generated, `build-sprites`; the folder is its hash)  |
 | `src/map/style.ts`               | Puts it together with overlays, satellite, terrain, the world backdrop |
 
 The tiles are Protomaps' schema **v4** (`version` in the PMTiles metadata);
@@ -58,10 +58,12 @@ Germany and Luxembourg, "N230" in the Netherlands and Belgium). E numbers come f
 when only the route relation carries them, from `network_N`/`shield_text_N` (`e-road`).
 
 - **Country** by `within` on simplified outlines (~1 km), not by the number: `A12` exists in
-  three of our countries. Outside the four, or right at a border, a neutral white shield.
+  three of our countries. The outlines share their borders exactly (tested), so a road gets one
+  country's shields; outside the four, or across a border, a neutral white shield.
 - **Up to three shields** side by side, one symbol layer per slot (`roads_shields_de`,
   `roads_shields_de_2`, `roads_shields_de_3`, …). Slot 1 is placed first, so it wins collisions.
-  E numbers go last, except in Belgium, where they come first.
+  E numbers go last, except in Belgium, where they come first. Each number shows from its own
+  zoom (below); the ones shown close up without gaps and are centred on the line together.
 - **Colours** follow the signs (Americana's CC0 shield definitions for NL/BE/LU):
 
   | Country | Shields                                                                     |
@@ -72,13 +74,18 @@ when only the route relation carries them, from `network_N`/`shield_text_N` (`e-
   | LU      | A, B blue/white, N red/white, CR yellow/black                               |
   | all     | E green/white                                                               |
 
-- **Zooms**: motorways and E roads from 6, national roads from 8 (DE B; NL and BE N with up to
+- **Zooms** per number: motorways and E roads from 6, national roads from 8 (DE B; NL and BE N with up to
   two digits; LU B and N), regional from 10 (DE L, S, St; NL and BE three-digit N, BE R and B),
   everything else from 12.
 - Shield images are stretchable sprites (`icon-text-fit`), one per colour. The text colour is
   inside `text-field` (`format`), not a data-driven `text-color`: MapLibre sends a data-driven
-  paint expression along with every tile, and this one (~70k objects) cost a third of the frame
-  rate while panning.
+  paint expression along with every tile, and this one cost a third of the frame rate while
+  panning.
+- Every layout property repeats the parsing, so it is kept small: each number becomes one
+  string with its zoom and colour code in front ("6bA8": zoom 6, blue, "A8"), and the slots
+  and zoom steps only move those strings around. The filter only checks that a road has enough
+  numbers for the slot; whether a shield shows at the zoom is up to the layout (an empty text
+  without an icon draws nothing).
 
 ## Close zoom
 
@@ -91,14 +98,17 @@ purpose: the traffic layer (with a dark casing) draws green to red on top.
 
 1. Edit `palette.ts`, `layers.ts`, `pois.ts` or `shields.ts`.
 2. After a change to POI kinds, icons, shields or colours: `pnpm --filter @openwebmap/web
-   build-sprites` (writes `public/map-sprites/` and the Android offline sprite).
+   build-sprites` (writes `public/map-sprites/<version>/`, the version being the files' hash,
+   `sprite-version.ts`, and the Android sprite).
 3. `pnpm --filter @openwebmap/web export-native-style` (Android; a test fails while stale).
 4. `pnpm check`, then compare the reference views with a run from before the change:
 
    ```bash
    pnpm dev:web   # needs the gateway (pnpm infra:up)
-   pnpm --filter @openwebmap/web reference-views before   # on the old code
    pnpm --filter @openwebmap/web reference-views after [--only=geisingen-z17,stuttgart-z11]
+   # the same views of the old code: its dev server in a second checkout (git worktree) on
+   # another port, photographed by this checkout's script
+   pnpm --filter @openwebmap/web reference-views before http://localhost:5174/
    ```
 
    They go to `data/style-reference/<label>/` (13 views + live traffic, light/dark,

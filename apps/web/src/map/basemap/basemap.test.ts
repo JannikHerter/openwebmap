@@ -1,13 +1,24 @@
+import { createHash } from "node:crypto";
 import { readdirSync, readFileSync } from "node:fs";
 import {
   createExpression,
-  type ExpressionSpecification,
+  createPropertyExpression,
+  latest,
+  type StylePropertySpecification,
   validateStyleMin,
 } from "@maplibre/maplibre-gl-style-spec";
 import { describe, expect, it } from "vitest";
 import { buildStyle, type StyleOptions } from "../style.ts";
+import { COUNTRY_OUTLINES } from "./countries.ts";
 import { DETAIL_ICONS, POI_KINDS, poiFilter, poiIcon, poiSprites } from "./pois.ts";
-import { display, type ShieldCountry, shieldColor, shieldZoom, withSlots } from "./shields.ts";
+import {
+  type ShieldCountry,
+  shieldLayerId,
+  shieldLayers,
+  shieldSlots,
+  shieldSprites,
+} from "./shields.ts";
+import { SPRITE_VERSION } from "./sprite-version.ts";
 
 type Props = Record<string, string | number | boolean>;
 
@@ -77,6 +88,88 @@ describe("POI icons", () => {
   });
 });
 
+describe("the sprite (public/map-sprites, build-sprites)", () => {
+  const SPRITES = new URL("../../../public/map-sprites/", import.meta.url);
+  const names = ["dark", "dark@2x", "light", "light@2x"].flatMap((n) => [`${n}.json`, `${n}.png`]);
+
+  it("is the version the style asks for, and the only one", () => {
+    expect(readdirSync(SPRITES)).toEqual([SPRITE_VERSION]);
+    // the builder's hash: rebuild after changing a sprite file
+    const hash = createHash("sha256");
+    for (const name of names.toSorted())
+      hash.update(name).update(readFileSync(new URL(`${SPRITE_VERSION}/${name}`, SPRITES)));
+    expect(hash.digest("hex").slice(0, 10)).toBe(SPRITE_VERSION);
+  });
+
+  it("has every image the style uses, and no others", () => {
+    const expected = [
+      ...poiSprites().map((s) => s.id),
+      ...shieldSprites().map((s) => s.id),
+      "oneway",
+      "townspot",
+      "capital",
+    ].toSorted();
+    for (const sheet of ["light", "dark", "light@2x", "dark@2x"]) {
+      const json = JSON.parse(
+        readFileSync(new URL(`${SPRITE_VERSION}/${sheet}.json`, SPRITES), "utf8"),
+      );
+      expect(Object.keys(json).toSorted(), sheet).toEqual(expected);
+    }
+  });
+});
+
+describe("country outlines (for the shields)", () => {
+  type Outline = (typeof COUNTRY_OUTLINES)[keyof typeof COUNTRY_OUTLINES];
+  /** Even-odd ray casting over every ring: inside an outline and not in one of its holes. */
+  function contains(outline: Outline, [x, y]: [number, number]): boolean {
+    let inside = false;
+    for (const ring of outline.coordinates.flat())
+      for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+        const [xi, yi] = ring[i] as [number, number];
+        const [xj, yj] = ring[j] as [number, number];
+        if (yi > y !== yj > y && x < ((xj - xi) * (y - yi)) / (yj - yi) + xi) inside = !inside;
+      }
+    return inside;
+  }
+
+  it("don't overlap: next to every border point, at most one country", () => {
+    const outlines = Object.entries(COUNTRY_OUTLINES);
+    const overlaps: string[] = [];
+    for (const [, outline] of outlines)
+      for (const [x, y] of outline.coordinates.flat(2) as [number, number][])
+        for (const [dx, dy] of [
+          [0.003, 0.001],
+          [-0.003, -0.001],
+          [0.001, -0.003],
+          [-0.001, 0.003],
+        ] as const) {
+          const point: [number, number] = [x + dx, y + dy];
+          const hits = outlines.filter(([, o]) => contains(o, point)).map(([code]) => code);
+          if (hits.length > 1) overlaps.push(`${point} in ${hits}`);
+        }
+    expect(overlaps).toEqual([]);
+  });
+
+  it("each country's towns are inside its own outline only", () => {
+    const towns: [string, [number, number]][] = [
+      ["DE", [9.367, 48.329]], // Geisingen (Pfronstetten)
+      ["DE", [6.083, 50.776]], // Aachen
+      ["NL", [5.69, 50.851]], // Maastricht
+      ["NL", [6.02, 50.888]], // Kerkrade
+      ["BE", [5.847, 50.651]], // Welkenraedt
+      ["BE", [4.352, 50.847]], // Brussels
+      ["LU", [6.13, 49.611]], // Luxembourg
+      ["DE", [6.637, 49.75]], // Trier
+    ];
+    for (const [code, point] of towns) {
+      const hits = Object.entries(COUNTRY_OUTLINES)
+        .filter(([, o]) => contains(o, point))
+        .map(([c]) => c);
+      expect(hits, `${point}`).toEqual([code]);
+    }
+  });
+});
+
 describe("which POIs are shown", () => {
   const shown = (properties: Props, zoom: number) => evaluate(poiFilter(), properties, zoom);
 
@@ -113,85 +206,141 @@ describe("which POIs are shown", () => {
 });
 
 describe("road shields", () => {
-  /** The shields of a road: [text, colour, zoom from which the road's shields show]. */
-  function shields(country: ShieldCountry, properties: Props): [string, string][] {
-    const out: [string, string][] = [];
-    for (const slot of [0, 1, 2]) {
-      const s: ExpressionSpecification = ["var", `s${slot}`];
-      const text = evaluate(withSlots(country, display(s)), properties) as string;
-      if (!text) break;
-      out.push([text, evaluate(withSlots(country, shieldColor(country, s)), properties) as string]);
+  type ShieldLayer = { filter: unknown[]; layout: Record<string, unknown> };
+  const layers = shieldLayers("test") as unknown as (ShieldLayer & { id: string })[];
+  const layer = (country: ShieldCountry, slot: number) =>
+    layers.find((l) => l.id === shieldLayerId(country, slot)) as ShieldLayer;
+
+  /** A layout property of a shield layer, for one road at one zoom. */
+  function layout(l: ShieldLayer, name: string, properties: Props, zoom: number): unknown {
+    const specs = latest.layout_symbol as unknown as Record<string, StylePropertySpecification>;
+    const parsed = createPropertyExpression(l.layout[name], name, specs[name] as never);
+    if (parsed.result !== "success") throw new Error(parsed.value.map((e) => e.message).join());
+    const feature = { type: "LineString", properties, geometry: [] } as never;
+    return parsed.value.evaluate({ zoom }, feature);
+  }
+
+  /**
+   * The shields a road shows at a zoom, slot by slot: [text, colour, x offset (ems)]. The
+   * country outline isn't checked (`within` needs a tile), the rest of the filter is.
+   */
+  function shields(country: ShieldCountry, road: Props, zoom = 16): [string, string, number][] {
+    const properties = { kind: "major_road", ...road };
+    const out: [string, string, number][] = [];
+    for (const slot of shieldSlots(country)) {
+      const l = layer(country, slot);
+      const passes = l.filter.slice(1, -1).every((part) => evaluate(part, properties, zoom));
+      const text = passes ? String(layout(l, "text-field", properties, zoom)) : "";
+      const icon = passes
+        ? (layout(l, "icon-image", properties, zoom) as { name: string } | null)
+        : null;
+      const offset = l.layout["text-offset"]
+        ? (layout(l, "text-offset", properties, zoom) as number[])
+        : [0, 0];
+      out.push([text, icon?.name.replace("shield-", "") ?? "", text ? (offset[0] as number) : 0]);
     }
+    while (out.length > 0 && out.at(-1)?.[0] === "") out.pop();
     return out;
   }
-  const zoom = (country: ShieldCountry, properties: Props) =>
-    evaluate(withSlots(country, shieldZoom(country, ["var", "s0"])), properties);
+  /** Only the texts and colours. */
+  const looks = (country: ShieldCountry, properties: Props, zoom = 16) =>
+    shields(country, properties, zoom).map(([text, color]) => [text, color]);
+  const texts = (country: ShieldCountry, properties: Props, zoom: number) =>
+    shields(country, properties, zoom).map(([text]) => text);
 
   it("Germany: Autobahn blue, Bundesstraße yellow, L and K white, E green and second", () => {
     expect(
-      shields("DE", {
+      looks("DE", {
+        kind: "highway",
         kind_detail: "motorway",
         ref: "A 8",
         network_2: "e-road",
-        shield_text_2: "E52",
+        shield_text_2: "E 52",
       }),
     ).toEqual([
       ["A8", "blue"],
       ["E52", "green"],
     ]);
-    expect(shields("DE", { kind_detail: "primary", ref: "B 10;B 14" })).toEqual([
+    expect(looks("DE", { kind: "major_road", kind_detail: "primary", ref: "B 10;B 14" })).toEqual([
       ["B10", "yellow"],
       ["B14", "yellow"],
     ]);
-    expect(shields("DE", { kind_detail: "secondary", ref: "L 253" })).toEqual([["L253", "white"]]);
-    expect(shields("DE", { kind_detail: "tertiary", ref: "K 6742" })).toEqual([["K6742", "white"]]);
+    expect(looks("DE", { kind_detail: "secondary", ref: "L 253" })).toEqual([["L253", "white"]]);
+    expect(looks("DE", { kind_detail: "tertiary", ref: "K 6742" })).toEqual([["K6742", "white"]]);
     // Augsburg district roads start with "A" too, but aren't motorways
-    expect(shields("DE", { kind_detail: "tertiary", ref: "A 23" })).toEqual([["A23", "white"]]);
+    expect(looks("DE", { kind_detail: "tertiary", ref: "A 23" })).toEqual([["A23", "white"]]);
   });
 
-  it("Germany: motorways from zoom 6, Bundesstraßen 8, Landesstraßen 10, Kreisstraßen 12", () => {
-    expect(zoom("DE", { kind_detail: "motorway", ref: "A 81" })).toBe(6);
-    expect(zoom("DE", { kind_detail: "primary", ref: "B 312" })).toBe(8);
-    expect(zoom("DE", { kind_detail: "secondary", ref: "L 253" })).toBe(10);
-    expect(zoom("DE", { kind_detail: "tertiary", ref: "K 6742" })).toBe(12);
+  it("Germany: Autobahn numbers from zoom 6, Bundesstraßen 8, Landesstraßen 10, Kreisstraßen 12", () => {
+    const from = (properties: Props) =>
+      [6, 8, 10, 12].find((z) => texts("DE", properties, z).length > 0);
+    expect(from({ kind_detail: "motorway", ref: "A 81" })).toBe(6);
+    expect(from({ kind_detail: "primary", ref: "B 312" })).toBe(8);
+    expect(from({ kind_detail: "secondary", ref: "L 253" })).toBe(10);
+    expect(from({ kind_detail: "tertiary", ref: "K 6742" })).toBe(12);
+    expect(texts("DE", { kind_detail: "primary", ref: "B 312" }, 7.9)).toEqual([]);
+  });
+
+  it("each number from its own zoom: no gap where a later one isn't shown yet", () => {
+    const road = { kind_detail: "secondary", ref: "K 1;B 10" };
+    // only B 10, centred on the line
+    expect(shields("DE", road, 9)).toEqual([["B10", "yellow", 0]]);
+    // and the second slot draws nothing: no text, no empty shield
+    const hidden = { kind: "major_road", ...road };
+    expect(String(layout(layer("DE", 1), "text-field", hidden, 9))).toBe("");
+    expect(layout(layer("DE", 1), "icon-image", hidden, 9)).toBeNull();
+    expect(texts("DE", road, 12)).toEqual(["K1", "B10"]);
+    const motorway = { kind_detail: "motorway", ref: "A 8;B 10" };
+    expect(texts("DE", motorway, 7)).toEqual(["A8"]);
+    expect(texts("DE", motorway, 8)).toEqual(["A8", "B10"]);
+  });
+
+  it("several shields side by side around the line, the first on the left", () => {
+    const [first, second] = shields("DE", { ref: "B 10;B 14" });
+    expect(first?.[2]).toBeLessThan(0);
+    expect(second?.[2]).toBeGreaterThan(0);
+    expect(first?.[2]).toBeCloseTo(-(second?.[2] as number));
+    const three = shields("DE", { ref: "B 1;B 2;B 3" });
+    expect(three.map(([, , x]) => Math.sign(x))).toEqual([-1, 0, 1]);
   });
 
   it("Netherlands: A red, N yellow, S outlined", () => {
-    expect(shields("NL", { kind_detail: "motorway", ref: "A2;E25" })).toEqual([
+    expect(looks("NL", { kind_detail: "motorway", ref: "A2;E25" })).toEqual([
       ["A2", "red"],
       ["E25", "green"],
     ]);
-    expect(shields("NL", { kind_detail: "primary", ref: "N230" })).toEqual([["N230", "yellow"]]);
-    expect(shields("NL", { kind_detail: "secondary", ref: "S100" })).toEqual([
-      ["S100", "outlined"],
-    ]);
-    expect(zoom("NL", { ref: "N2" })).toBe(8);
-    expect(zoom("NL", { ref: "N230" })).toBe(10);
+    expect(looks("NL", { kind_detail: "primary", ref: "N230" })).toEqual([["N230", "yellow"]]);
+    expect(looks("NL", { kind_detail: "secondary", ref: "S100" })).toEqual([["S100", "outlined"]]);
+    expect(texts("NL", { ref: "N2" }, 8)).toEqual(["N2"]);
+    expect(texts("NL", { ref: "N230" }, 9)).toEqual([]);
+    expect(texts("NL", { ref: "N230" }, 10)).toEqual(["N230"]);
   });
 
-  it("Belgium: the E number first, N blue, R outlined", () => {
-    expect(shields("BE", { kind_detail: "motorway", ref: "A10;E40" })).toEqual([
+  it("Belgium: the E number first, N blue, R outlined; three numbers without an E number", () => {
+    expect(looks("BE", { kind_detail: "motorway", ref: "A10;E40" })).toEqual([
       ["E40", "green"],
       ["A10", "outlined"],
     ]);
-    expect(shields("BE", { kind_detail: "primary", ref: "N9" })).toEqual([["N9", "blue"]]);
-    expect(shields("BE", { kind_detail: "trunk", ref: "R0" })).toEqual([["R0", "outlined"]]);
+    expect(looks("BE", { kind_detail: "primary", ref: "N9" })).toEqual([["N9", "blue"]]);
+    expect(looks("BE", { kind_detail: "trunk", ref: "R0" })).toEqual([["R0", "outlined"]]);
+    expect(texts("BE", { ref: "N9;N460;N466" }, 16)).toEqual(["N9", "N460", "N466"]);
   });
 
   it("Luxembourg: A and B blue, N red, CR yellow", () => {
-    expect(shields("LU", { kind_detail: "motorway", ref: "A1" })).toEqual([["A1", "blue"]]);
-    expect(shields("LU", { kind_detail: "primary", ref: "N7" })).toEqual([["N7", "red"]]);
-    expect(shields("LU", { kind_detail: "secondary", ref: "CR102" })).toEqual([
-      ["CR102", "yellow"],
-    ]);
+    expect(looks("LU", { kind_detail: "motorway", ref: "A1" })).toEqual([["A1", "blue"]]);
+    expect(looks("LU", { kind_detail: "primary", ref: "N7" })).toEqual([["N7", "red"]]);
+    expect(looks("LU", { kind_detail: "secondary", ref: "CR102" })).toEqual([["CR102", "yellow"]]);
   });
 
-  it("elsewhere one neutral shield", () => {
-    expect(shields("other", { kind_detail: "motorway", ref: "A 1" })).toEqual([["A1", "white"]]);
+  it("elsewhere one neutral shield, by road class", () => {
+    expect(looks("other", { kind_detail: "motorway", ref: "A 1" })).toEqual([["A1", "white"]]);
+    expect(texts("other", { kind_detail: "motorway", ref: "A 1" }, 6)).toEqual(["A1"]);
+    expect(texts("other", { kind_detail: "tertiary", ref: "D 12" }, 11)).toEqual([]);
   });
 
-  it("at most three shields; a name-like ref isn't mistaken for a road number", () => {
-    expect(shields("DE", { ref: "B 1;B 2;B 3;B 4" })).toHaveLength(3);
-    expect(shields("DE", { ref: "Am Bach" })[0]?.[1]).toBe("white");
+  it("at most three shields; a name-like or too long ref isn't drawn as a road number", () => {
+    expect(texts("DE", { ref: "B 1;B 2;B 3;B 4" }, 16)).toEqual(["B1", "B2", "B3"]);
+    expect(looks("DE", { ref: "Am Bach" })).toEqual([["AmBach", "white"]]);
+    expect(texts("DE", { ref: "Ortsumgehung Nord" }, 16)).toEqual([]);
   });
 });

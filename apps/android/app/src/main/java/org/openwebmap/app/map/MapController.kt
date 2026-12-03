@@ -81,7 +81,7 @@ private const val STYLE_ORIGIN = "https://owm.invalid"
 private const val STYLE_LANG = "name:xx"
 
 /** Layer that our overlays (traffic, routes) are inserted below, so labels stay readable. */
-private const val LABELS_START_LAYER = "roads_labels_minor"
+private const val LABELS_START_LAYER = "water_waterway_label"
 private const val BUILDINGS_3D_LAYER = "owm-buildings-3d"
 
 private const val SRC_FLOW = "owm-flow"
@@ -185,14 +185,16 @@ class MapController(private val context: Context, val map: MapLibreMap) {
         val host = runCatching { java.net.URI(serverUrl).host }.getOrNull()
         MapLibre.setConnected(if (host == "localhost" || host == "127.0.0.1") true else null)
         var json = context.assets.open("style/${kind.asset}.json").bufferedReader().use { it.readText() }
+            // The sprite always from the app: the one its styles were exported with. The server
+            // keeps only its current version (the folder is the sprite's content hash).
+            .replace(Regex("${Regex.escape(STYLE_ORIGIN)}/map-sprites/[0-9a-f]+/"), "asset://offline/sprites/")
         if (offlineMap != null) {
-            // Without a connection: the map of a downloaded region from its file, the fonts and
-            // sprites from the app itself. Everything else of the style (the world overview,
-            // aerial photos) stays with the server and simply does not load.
+            // Without a connection: the map of a downloaded region from its file, the fonts from
+            // the app itself. Everything else of the style (the world overview, aerial photos)
+            // stays with the server and simply does not load.
             json = json
                 .replace("pmtiles://$STYLE_ORIGIN/tiles/basemap.pmtiles", "pmtiles://file://$offlineMap")
                 .replace("$STYLE_ORIGIN/map-assets/fonts/", "asset://offline/fonts/")
-                .replace("$STYLE_ORIGIN/map-sprites/", "asset://offline/sprites/")
         }
         json = json
             .replace(STYLE_ORIGIN, serverUrl.ifEmpty { STYLE_ORIGIN })

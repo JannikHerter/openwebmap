@@ -10,9 +10,10 @@ import { REGION_BOUNDS } from "../config.ts";
 import { language, t } from "../lib/i18n.ts";
 import { basemapLayers } from "./basemap/layers.ts";
 import { DARK, WARM_LIGHT } from "./basemap/palette.ts";
+import { SPRITE_VERSION } from "./basemap/sprite-version.ts";
 
 /** Layer that our overlays (traffic, routes) are inserted below, so labels stay readable. */
-export const LABELS_START_LAYER = "roads_labels_minor";
+export const LABELS_START_LAYER = "water_waterway_label";
 
 export const BASEMAP_SOURCE = "protomaps";
 /**
@@ -379,8 +380,12 @@ function forSatellite(layer: LayerSpecification): LayerSpecification | undefined
   }
   if (layer.type !== "line" || !id.startsWith("roads_") || id.startsWith("roads_rail"))
     return layer;
-  if (id.includes("casing")) return undefined;
-  if (id.startsWith("roads_path_")) return layer;
+  // the imagery shows runways and piers itself
+  if (id.includes("casing") || ["roads_runway", "roads_taxiway", "roads_pier"].includes(id))
+    return undefined;
+  // paths, ferries and pedestrian streets keep their own colours: they aren't roads for cars
+  if (id.startsWith("roads_path_") || id === "roads_ferry" || id === "roads_pedestrian")
+    return layer;
   const color = id.includes("highway")
     ? "rgba(255, 214, 120, 0.75)"
     : id.includes("major")
@@ -498,7 +503,7 @@ export function buildStyle(options: StyleOptions): StyleSpecification {
     version: 8,
     glyphs: `${origin}/map-assets/fonts/{fontstack}/{range}.pbf`,
     // our own sprite (POI icons, shields), built by scripts/build-sprites.ts into public/
-    sprite: `${origin}/map-sprites/${flavorDark ? "dark" : "light"}`,
+    sprite: `${origin}/map-sprites/${SPRITE_VERSION}/${flavorDark ? "dark" : "light"}`,
     sources,
     // extruded buildings halve the frame rate on the CPU; the lite map stays flat there
     layers: beforeLabels(
@@ -540,6 +545,8 @@ const BACKDROP_OUTSIDE = new Set([
   "boundaries_country",
   "boundaries",
   "water_label_lakes",
+  // the neutral road numbers (outside our four countries)
+  "roads_shields",
   "places_locality",
   "places_region",
   "places_country",
@@ -592,7 +599,7 @@ function withBackdrop(list: LayerSpecification[], fromZoom = 0): LayerSpecificat
         ...(l as { layout?: Record<string, unknown> }).layout,
         visibility: backdropShown ? "visible" : "none",
       },
-      minzoom: fromZoom,
+      minzoom: Math.max(l.minzoom ?? 0, fromZoom),
       maxzoom: 24,
       ...(outsideOnly
         ? { filter: filter ? (["all", filter, outside] as FilterSpecification) : outside }

@@ -10,7 +10,8 @@
       "!**/*.svg",
       "!**/imagery-coverage.json",
       "!apps/geocoder/testdata/text-vectors.json",
-      "!apps/android/app/src/main/assets"
+      "!apps/android/app/src/main/assets",
+      "!apps/web/public/map-sprites"
     ]
   },
   "formatter": { "enabled": true, "indentStyle": "space", "indentWidth": 2, "lineWidth": 100 },

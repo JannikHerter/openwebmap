@@ -1,5 +1,6 @@
 import { PMTiles, type RangeResponse, type Source } from "pmtiles";
 import { readStored, writeStored } from "../lib/storage.ts";
+import { SPRITE_VERSION } from "../map/basemap/sprite-version.ts";
 
 /**
  * Saving a map area for offline use. Every tile range of the basemap archive goes into a
@@ -168,7 +169,7 @@ async function saveStyleAssets(cache: Cache): Promise<void> {
     ),
     ...["light", "dark"].flatMap((flavor) =>
       ["", "@2x"].flatMap((scale) =>
-        ["json", "png"].map((ext) => `/map-sprites/${flavor}${scale}.${ext}`),
+        ["json", "png"].map((ext) => `/map-sprites/${SPRITE_VERSION}/${flavor}${scale}.${ext}`),
       ),
     ),
   ];

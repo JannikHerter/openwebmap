@@ -42,7 +42,13 @@ check /manifest.webmanifest
 for f in icon.svg icon-192.png icon-512.png icon-maskable-512.png apple-touch-icon.png; do check "/$f"; done
 for f in "$DIST"/assets/*; do check "/assets/$(basename "$f")"; done
 # the map style's sprite, served from the app; a missing sheet is a 404, not the page
-for f in light dark light@2x dark@2x; do check "/map-sprites/$f.json"; check "/map-sprites/$f.png"; done
+sprite="$(cd "$DIST" && echo map-sprites/*)"
+for f in light dark light@2x dark@2x; do check "/$sprite/$f.json"; check "/$sprite/$f.png"; done
+if curl -sI "http://127.0.0.1:18080/$sprite/light.json" | grep -qi "cache-control:.*immutable"; then
+  echo "ok   /$sprite/light.json is immutable"
+else
+  echo "FAIL /$sprite/light.json is not cached as immutable"; fail=1
+fi
 code="$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:18080/map-sprites/nope.json)"
 [[ "$code" == "404" ]] && echo "ok   /map-sprites/nope.json -> 404" || { echo "FAIL /map-sprites/nope.json -> $code"; fail=1; }
 # the build's Brotli copies go to browsers that take them, byte for byte the same file;

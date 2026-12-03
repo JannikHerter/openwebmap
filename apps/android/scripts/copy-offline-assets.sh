@@ -22,7 +22,7 @@ done
 cp "$SRC/fonts/OFL.txt" "$DST/fonts/"
 for sheet in light dark; do
   for file in "$sheet.json" "$sheet.png" "$sheet@2x.json" "$sheet@2x.png"; do
-    cp "apps/web/public/map-sprites/$file" "$DST/sprites/"
+    cp apps/web/public/map-sprites/*/"$file" "$DST/sprites/"
   done
 done
 du -sh "$DST"

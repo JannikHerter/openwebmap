@@ -144,7 +144,8 @@ First-time data setup is described in `docs/development.md`.
 - Edge ids (GraphIds) are only valid for one build of the routing graph. The match cache
   (`data/traffic/match-cache.sqlite`) is tied to Valhalla's `tileset_last_modified` and is
   cleared automatically after a rebuild.
-- URL paths: `/assets/*` is Vite's app bundle, map fonts/sprites are `/map-assets/*`. Check
+- URL paths: `/assets/*` is Vite's app bundle, map fonts are `/map-assets/*`, the style's
+  sprite is `/map-sprites/<version>/*` (part of the web app). Check
   production changes with `pnpm --filter @openwebmap/web build && scripts/ci/smoke-gateway.sh`
   and `test:e2e:prod`.
 - Don't hammer public feeds. Respect each source's update interval (see `pollIntervalS`).

@@ -146,13 +146,22 @@ download_tiles() {
     curl -fsSL "https://github.com/protomaps/go-pmtiles/releases/download/v${PMTILES_VERSION}/go-pmtiles_${PMTILES_VERSION}_Linux_x86_64.tar.gz" \
       | tar -xz -C "$DATA/bin" pmtiles
   fi
-  build="$(curl -fsSL https://build-metadata.protomaps.dev/builds.json | python3 -c 'import json,sys; print(json.load(sys.stdin)[-1]["key"])')"
+  # the newest build of the tile schema our map style is written for (ADR 0015,
+  # docs/map-style.md): a new major version can rename layers or kinds, so it is not taken
+  # unchecked. The list says each build's schema version.
+  build="$(curl -fsSL https://build-metadata.protomaps.dev/builds.json | python3 -c '
+import json, sys
+builds = [b for b in json.load(sys.stdin) if str(b.get("version", "")).split(".")[0] == sys.argv[1]]
+print(builds[-1]["key"] if builds else "")' "$TILE_SCHEMA_MAJOR")"
+  if [[ -z "$build" ]]; then
+    echo "No Protomaps build with tile schema v$TILE_SCHEMA_MAJOR: check docs/map-style.md" >&2
+    exit 1
+  fi
   area="$(tiles_area)"
   echo "==> Basemap extract from Protomaps build $build (${area#--})"
   "$DATA/bin/pmtiles" extract "https://build.protomaps.com/$build" "$DATA/tiles/basemap.pmtiles.tmp" \
     "$area" --download-threads=8
-  # our map style is written for one version of the tile schema (ADR 0015, docs/map-style.md):
-  # a new major version can rename layers or kinds, so it is not taken unchecked
+  # and what the extract says itself, in case the list was wrong
   schema="$("$DATA/bin/pmtiles" show "$DATA/tiles/basemap.pmtiles.tmp" | awk '$1 == "version" { print $2 }')"
   if [[ "${schema%%.*}" != "$TILE_SCHEMA_MAJOR" ]]; then
     rm -f "$DATA/tiles/basemap.pmtiles.tmp"

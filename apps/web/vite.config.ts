@@ -4,11 +4,13 @@ import { promisify } from "node:util";
 import { brotliCompress, constants } from "node:zlib";
 import react from "@vitejs/plugin-react";
 import { defineConfig, type Plugin } from "vite";
+import { SPRITE_VERSION } from "./src/map/basemap/sprite-version.ts";
 
 /**
  * Lists every bundle file in the page (`<script type="application/json" id="owm-app-files">`)
  * so the service worker, which caches the /assets/ files the page names, keeps the views that
- * load on first use too: the app then works offline even in a view not opened before.
+ * load on first use too: the app then works offline even in a view not opened before. Also the
+ * map style's sprite (public/map-sprites/<version>/), whose names don't change either.
  * Nothing is downloaded by browsers without the service worker.
  */
 function listAppFiles(): Plugin {
@@ -18,9 +20,15 @@ function listAppFiles(): Plugin {
     transformIndexHtml: {
       order: "post",
       handler(_html, ctx) {
+        const sprite = ["light", "dark"].flatMap((look) =>
+          ["", "@2x"].flatMap((scale) =>
+            ["json", "png"].map((ext) => `/map-sprites/${SPRITE_VERSION}/${look}${scale}.${ext}`),
+          ),
+        );
         const files = Object.values(ctx.bundle ?? {})
           .filter((f) => f.fileName.startsWith("assets/"))
           .map((f) => `/${f.fileName}`)
+          .concat(sprite)
           .sort();
         return [
           {

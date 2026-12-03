@@ -2,7 +2,7 @@
  * Our map style's basemap layers, read from the Protomaps tiles (ADR 0015, docs/map-style.md).
  * Every colour comes from a Palette. Layer ids the app relies on: `water`, `landuse_*` (ground
  * fills), `landuse_pier` (the last of them: imagery and hillshade go above it), `buildings`,
- * `roads_major`, `roads_labels_minor` (the first label layer: overlays go below it), `pois`,
+ * `roads_major`, `water_waterway_label` (the first label layer: overlays go below it), `pois`,
  * `places_*` and the backdrop list in style.ts.
  */
 import type { ExpressionSpecification, FilterSpecification, LayerSpecification } from "maplibre-gl";
@@ -635,7 +635,8 @@ function boundaryLayers(o: BasemapOptions): LayerSpecification[] {
       type: "line",
       source,
       "source-layer": "boundaries",
-      filter: ["<=", ["to-number", DETAIL], 2],
+      // admin_level; a boundary without one isn't drawn (99)
+      filter: ["<=", ["to-number", DETAIL, 99], 2],
       layout: { "line-join": "round" },
       paint: {
         "line-color": p.boundary.country,
@@ -648,7 +649,7 @@ function boundaryLayers(o: BasemapOptions): LayerSpecification[] {
       type: "line",
       source,
       "source-layer": "boundaries",
-      filter: ["all", [">", ["to-number", DETAIL], 2], ["<=", ["to-number", DETAIL], 4]],
+      filter: ["all", [">", ["to-number", DETAIL, 99], 2], ["<=", ["to-number", DETAIL, 99], 4]],
       layout: { "line-join": "round" },
       paint: {
         "line-color": p.boundary.region,
@@ -686,11 +687,8 @@ function labelLayers(o: BasemapOptions): LayerSpecification[] {
       source,
       "source-layer": "roads",
       minzoom: 16,
-      filter: [
-        "all",
-        ["==", ["get", "oneway"], "yes"],
-        ["in", KIND, ["literal", ["highway", "major_road", "minor_road"]]],
-      ],
+      // Protomaps has only "yes" and "no" (no "-1": those ways are drawn in their direction)
+      filter: ["all", ["==", ["get", "oneway"], "yes"], ["any", ROAD, STREETLIKE]],
       layout: {
         "symbol-placement": "line",
         "icon-image": "oneway",
