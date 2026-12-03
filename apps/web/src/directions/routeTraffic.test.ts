@@ -1,6 +1,7 @@
-import { describe, expect, it } from "vitest";
-import type { LngLat } from "../lib/geo.ts";
-import { congestionLevel, congestionSpans } from "./routeTraffic.ts";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { decodePolyline6, type LngLat } from "../lib/geo.ts";
+import { congestionLevel, congestionSpans, departure, fetchLiveTimeS } from "./routeTraffic.ts";
+import { DEFAULT_ROUTE_OPTIONS } from "./valhalla.ts";
 
 describe("congestionLevel", () => {
   it("compares the live speed with the usual one", () => {
@@ -41,5 +42,73 @@ describe("congestionSpans", () => {
       ["slow", 5],
       ["moderate", 3],
     ]);
+  });
+});
+
+describe("fetchLiveTimeS", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  // 08:00 in Germany
+  const now = Date.parse("2026-12-03T07:00:00Z");
+  // ~111 km per degree of latitude: 222 km, two pieces of at most 150 km
+  const longShape: LngLat[] = Array.from({ length: 201 }, (_, i) => [7, 50 + i * 0.01]);
+
+  /** Answers trace_route with the given times, one per request; records the bodies. */
+  function answer(times: Array<number | undefined>) {
+    const bodies: Array<Record<string, unknown>> = [];
+    vi.stubGlobal("fetch", async (_input: string, init: RequestInit) => {
+      bodies.push(JSON.parse(init.body as string));
+      const time = times[bodies.length - 1];
+      if (time === undefined) return new Response("{}", { status: 500 });
+      return new Response(JSON.stringify({ trip: { summary: { time } } }));
+    });
+    return bodies;
+  }
+
+  it("times a short shape with the traffic of now", async () => {
+    const bodies = answer([600]);
+    const shape: LngLat[] = [
+      [6.9, 50.9],
+      [6.95, 50.95],
+    ];
+    expect(await fetchLiveTimeS(shape, "auto", DEFAULT_ROUTE_OPTIONS, undefined, now)).toBe(600);
+    expect(bodies).toHaveLength(1);
+    expect(bodies[0]?.date_time).toEqual({ type: 0 });
+  });
+
+  it("times each piece of a long shape from when the car gets there", async () => {
+    // the first piece takes 66 min 40 s: the second one departs at 09:06:40, so 09:07
+    const bodies = answer([4000, 3000]);
+    expect(await fetchLiveTimeS(longShape, "auto", DEFAULT_ROUTE_OPTIONS, undefined, now)).toBe(
+      7000,
+    );
+    expect(bodies.map((b) => b.date_time)).toEqual([
+      { type: 0 },
+      { type: 1, value: "2026-12-03T09:07" },
+    ]);
+    const pieces = bodies.map((b) => decodePolyline6(b.encoded_polyline as string));
+    expect(pieces[0]?.[0]).toEqual(longShape[0]);
+    expect(pieces[1]?.at(-1)).toEqual(longShape.at(-1));
+  });
+
+  it("has no time when a piece can't be timed, and asks no further", async () => {
+    const bodies = answer([undefined, 3000]);
+    expect(
+      await fetchLiveTimeS(longShape, "auto", DEFAULT_ROUTE_OPTIONS, undefined, now),
+    ).toBeUndefined();
+    expect(bodies).toHaveLength(1);
+    expect(await fetchLiveTimeS([], "auto", DEFAULT_ROUTE_OPTIONS)).toBeUndefined();
+  });
+});
+
+describe("departure", () => {
+  const now = Date.parse("2026-12-03T07:00:00Z");
+  it("is now within the first half minute, else the minute the car gets there", () => {
+    expect(departure(now, 0)).toEqual({ type: 0 });
+    expect(departure(now, 29)).toEqual({ type: 0 });
+    expect(departure(now, 30)).toEqual({ type: 1, value: "2026-12-03T08:01" });
+    expect(departure(now, 89)).toEqual({ type: 1, value: "2026-12-03T08:01" });
+    // German local time, also across midnight
+    expect(departure(now, 17 * 3600)).toEqual({ type: 1, value: "2026-12-04T01:00" });
   });
 });

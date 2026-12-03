@@ -518,6 +518,39 @@ class RouterTest {
         assertEquals(longShape.last(), pieces[1].last())
     }
 
+    // 08:00 in Germany
+    private val eight = java.time.Instant.parse("2026-12-03T07:00:00Z").toEpochMilli()
+
+    @Test
+    fun `times each piece of a long shape from when the car gets there`() = runTest {
+        // the first piece takes 66 min 40 s: the second one departs at 09:06:40, so 09:07
+        http.on("/api/route/trace_route") {
+            ok(withTripTime(fixture("trace/koeln-car-time.json"), if (http.requests.size == 1) 4_000.0 else 3_000.0))
+        }
+        assertEquals(7_000.0, router.liveTimeS(longShape, TravelMode.CAR, RouteOptions(), nowMs = eight)!!, 1e-9)
+        assertEquals(
+            listOf("""{"type":0}""", """{"type":1,"value":"2026-12-03T09:07"}"""),
+            http.requests.map { it.json["date_time"].toString() },
+        )
+    }
+
+    @Test
+    fun `asks no further once a piece can't be timed`() = runTest {
+        http.on("/api/route/trace_route") { error(443) }
+        assertNull(router.liveTimeS(longShape, TravelMode.CAR, RouteOptions()))
+        assertEquals(1, http.requests.size)
+    }
+
+    @Test
+    fun `a piece departs now within the first half minute, else the minute the car gets there`() {
+        assertEquals("""{"type":0}""", departure(eight, 0.0).toString())
+        assertEquals("""{"type":0}""", departure(eight, 29.0).toString())
+        assertEquals("""{"type":1,"value":"2026-12-03T08:01"}""", departure(eight, 30.0).toString())
+        assertEquals("""{"type":1,"value":"2026-12-03T08:01"}""", departure(eight, 89.0).toString())
+        // German local time, also across midnight
+        assertEquals("""{"type":1,"value":"2026-12-04T01:00"}""", departure(eight, 17 * 3600.0).toString())
+    }
+
     @Test
     fun `has no time when a piece can't be timed`() = runTest {
         val answers = listOf<suspend () -> HttpResponse>(

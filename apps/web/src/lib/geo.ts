@@ -133,6 +133,24 @@ export function lineLength(line: LngLat[]): number {
   return total;
 }
 
+/**
+ * The line with points added on it wherever two neighbours are more than `maxGapM` apart
+ * (evenly between them; the points it had stay as they are).
+ */
+export function densify(line: LngLat[], maxGapM: number): LngLat[] {
+  const out: LngLat[] = [];
+  for (const [i, b] of line.entries()) {
+    const a = line[i - 1];
+    if (a) {
+      const parts = Math.ceil(distanceM(a, b) / maxGapM);
+      for (let k = 1; k < parts; k++)
+        out.push([a[0] + ((b[0] - a[0]) * k) / parts, a[1] + ((b[1] - a[1]) * k) / parts]);
+    }
+    out.push(b);
+  }
+  return out;
+}
+
 /** Cumulative distance at each vertex. */
 export function cumulative(line: LngLat[]): number[] {
   const out = [0];

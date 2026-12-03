@@ -4,6 +4,7 @@ import kotlinx.serialization.Serializable
 import kotlin.math.PI
 import kotlin.math.asin
 import kotlin.math.atan2
+import kotlin.math.ceil
 import kotlin.math.cos
 import kotlin.math.hypot
 import kotlin.math.max
@@ -161,8 +162,18 @@ fun bboxOf(line: List<LngLat>): BBox {
 }
 
 /**
+ * Valhalla's map matching breaks a trace where two points are more than 2 km apart
+ * (meili.breakage_distance, which a request can't change): it answers the first part as the
+ * trip and the rest as "alternates", so a long straight motorway with few vertices went
+ * missing from times, speed limits and colours. Pieces get points at most this far apart.
+ */
+private const val MAX_GAP_M = 1_000.0
+
+/**
  * Splits a shape into pieces of at most `maxM` that share their end/start vertex: Valhalla's
- * trace_* requests are limited to 200 km (service_limits.trace).
+ * trace_* requests are limited to 200 km (service_limits.trace). Points are added where the
+ * shape's are more than [MAX_GAP_M] apart (on the line, so a piece's length stays the same).
+ * (Web: routeDetails.ts, chunkShape.)
  */
 fun chunkShape(shape: List<LngLat>, maxM: Double = 150_000.0): List<List<LngLat>> {
     val cum = cumulative(shape)
@@ -172,8 +183,27 @@ fun chunkShape(shape: List<LngLat>, maxM: Double = 150_000.0): List<List<LngLat>
         var end = start + 1
         val limit = cum[start] + maxM
         while (end < shape.size - 1 && cum[end + 1] <= limit) end++
-        chunks.add(shape.subList(start, end + 1))
+        chunks.add(densify(shape.subList(start, end + 1), MAX_GAP_M))
         start = end
     }
     return chunks
+}
+
+/**
+ * The line with points added on it wherever two neighbours are more than `maxGapM` apart
+ * (evenly between them; the points it had stay as they are). (Web: lib/geo.ts.)
+ */
+fun densify(line: List<LngLat>, maxGapM: Double): List<LngLat> {
+    val out = ArrayList<LngLat>(line.size)
+    line.forEachIndexed { i, b ->
+        if (i > 0) {
+            val a = line[i - 1]
+            val parts = ceil(distanceM(a, b) / maxGapM).toInt()
+            for (k in 1 until parts) {
+                out.add(LngLat(a.lon + (b.lon - a.lon) * k / parts, a.lat + (b.lat - a.lat) * k / parts))
+            }
+        }
+        out.add(b)
+    }
+    return out
 }

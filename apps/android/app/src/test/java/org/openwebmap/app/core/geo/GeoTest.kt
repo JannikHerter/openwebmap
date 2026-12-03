@@ -154,7 +154,24 @@ class GeoTest {
     @Test
     fun `sends a segment longer than the limit as a piece of its own`() {
         val chunks = chunkShape(listOf(LngLat(7.0, 50.0), LngLat(7.0, 51.0), LngLat(7.0, 51.001)), 2_000.0)
-        assertEquals(listOf(2, 2), chunks.map { it.size })
+        assertEquals(2, chunks.size)
+        // the 111 km segment, with points added at most 1 km apart
+        assertEquals(LngLat(7.0, 50.0), chunks[0].first())
+        assertEquals(LngLat(7.0, 51.0), chunks[0].last())
+        assertTrue(chunks[0].zipWithNext().all { (a, b) -> distanceM(a, b) <= 1_000.0 })
+        assertEquals(listOf(LngLat(7.0, 51.0), LngLat(7.0, 51.001)), chunks[1])
+    }
+
+    @Test
+    fun `adds points where the shape's are more than 1 km apart, as map matching needs`() {
+        // a straight motorway: vertices 3.6 km and 2.2 km apart (the E17 near Gent), then 111 m
+        val shape = listOf(LngLat(3.928015, 51.071187), LngLat(3.979149, 51.074307), LngLat(4.009, 51.081), LngLat(4.009, 51.082))
+        val points = chunkShape(shape).single()
+        // 4 + 3 for the 3.6 km gap, + 2 for the 2.2 km one
+        assertEquals(9, points.size)
+        assertTrue(points.containsAll(shape))
+        assertTrue(points.zipWithNext().all { (a, b) -> distanceM(a, b) <= 1_000.0 })
+        assertEquals(lineLength(shape), lineLength(points), 1e-3)
     }
 
     @Test

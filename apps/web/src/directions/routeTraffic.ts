@@ -1,6 +1,6 @@
 import { decodePolyline6, encodePolyline6, type LngLat } from "../lib/geo.ts";
 import { chunkShape, post } from "./routeDetails.ts";
-import { costingOptions, type Route, type RouteOptions } from "./valhalla.ts";
+import { costingOptions, type Route, type RouteOptions, valhallaDateTime } from "./valhalla.ts";
 
 /**
  * How busy each stretch of a car route is now, for colouring the route line: Valhalla's
@@ -99,31 +99,48 @@ export async function fetchRouteTraffic(
  * How long a car takes now for the given shape (the rest of the route being driven), with
  * the traffic of now: Valhalla's trace_route with live speeds, per 150 km. Undefined if a
  * piece can't be timed.
+ *
+ * Valhalla weighs live speeds less the later a road is reached (fully now, not at all after
+ * an hour), as it does for the route this time is compared with. So each piece departs when
+ * the car gets there, not now: a jam 200 km ahead must not count in full here when the
+ * other route gives it no weight. The pieces are timed one after the other for that.
  */
 export async function fetchLiveTimeS(
   shape: LngLat[],
   costing: string,
   options: RouteOptions,
   signal?: AbortSignal,
+  now = Date.now(),
 ): Promise<number | undefined> {
-  const times = await Promise.all(
-    chunkShape(shape).map(async ({ points }) => {
-      const data = await post<{ trip?: { summary?: { time?: number } } }>(
-        "trace_route",
-        {
-          encoded_polyline: encodePolyline6(points),
-          shape_match: "walk_or_snap",
-          costing,
-          costing_options: costingOptions("auto", options, true),
-          date_time: { type: 0 },
-          directions_type: "none",
-        },
-        signal,
-      );
-      return data?.trip?.summary?.time;
-    }),
-  );
-  return times.every((t) => typeof t === "number")
-    ? times.reduce<number>((sum, t) => sum + (t ?? 0), 0)
-    : undefined;
+  const chunks = chunkShape(shape);
+  if (!chunks.length) return undefined;
+  let total = 0;
+  for (const { points } of chunks) {
+    const data = await post<{ trip?: { summary?: { time?: number } } }>(
+      "trace_route",
+      {
+        encoded_polyline: encodePolyline6(points),
+        shape_match: "walk_or_snap",
+        costing,
+        costing_options: costingOptions("auto", options, true),
+        date_time: departure(now, total),
+        directions_type: "none",
+      },
+      signal,
+    );
+    const time = data?.trip?.summary?.time;
+    if (typeof time !== "number") return undefined;
+    total += time;
+  }
+  return total;
+}
+
+/**
+ * Valhalla's `date_time` for a piece reached `afterS` from now. Valhalla takes whole minutes;
+ * within the first one "now" is exact. Exported for tests.
+ */
+export function departure(now: number, afterS: number) {
+  if (afterS < 30) return { type: 0 };
+  const at = Math.round((now + afterS * 1000) / 60_000) * 60_000;
+  return { type: 1, value: valhallaDateTime(at) };
 }

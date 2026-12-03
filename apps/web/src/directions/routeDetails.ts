@@ -1,4 +1,4 @@
-import { cumulative, distanceM, encodePolyline6, type LngLat } from "../lib/geo.ts";
+import { cumulative, densify, distanceM, encodePolyline6, type LngLat } from "../lib/geo.ts";
 import { withTimeout } from "../lib/http.ts";
 import { locale } from "../lib/i18n.ts";
 import type { Route } from "./valhalla.ts";
@@ -36,7 +36,20 @@ export interface RouteDetails {
 /** trace_* requests are limited to 200 km (service_limits.trace); stay well below. */
 const CHUNK_M = 150_000;
 
-/** Splits a shape into pieces of at most CHUNK_M (sharing their end/start vertex). */
+/**
+ * Valhalla's map matching breaks a trace where two points are more than 2 km apart
+ * (meili.breakage_distance, which a request can't change): it answers the first part as the
+ * trip and the rest as "alternates", so a long straight motorway with few vertices went
+ * missing from times, speed limits and colours. Pieces get points at most this far apart.
+ */
+const MAX_GAP_M = 1_000;
+
+/**
+ * Splits a shape into pieces of at most CHUNK_M (sharing their end/start vertex), for the
+ * trace_* requests. `start` is the index of a piece's first point in `shape`; its `points` have
+ * points added where the shape's are more than MAX_GAP_M apart (on the line, so the length
+ * stays the same).
+ */
 export function chunkShape(
   shape: LngLat[],
   maxM = CHUNK_M,
@@ -48,7 +61,7 @@ export function chunkShape(
     let end = start + 1;
     const limit = (cum[start] ?? 0) + maxM;
     while (end < shape.length - 1 && (cum[end + 1] ?? 0) <= limit) end++;
-    chunks.push({ start, points: shape.slice(start, end + 1) });
+    chunks.push({ start, points: densify(shape.slice(start, end + 1), MAX_GAP_M) });
     start = end;
   }
   return chunks;

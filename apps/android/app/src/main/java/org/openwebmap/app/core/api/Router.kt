@@ -31,6 +31,9 @@ import org.openwebmap.app.core.model.Route
 import org.openwebmap.app.core.model.RouteOptions
 import org.openwebmap.app.core.model.SpeedLimitSpan
 import org.openwebmap.app.core.model.TravelMode
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
@@ -367,6 +370,24 @@ fun speedLimitAt(spans: List<SpeedLimitSpan>, alongM: Double): SpeedLimit {
     return SpeedLimit(span != null, span?.kph)
 }
 
+/**
+ * Valhalla's `date_time` for a piece of a route reached `afterS` from now: whole minutes of
+ * German local time (Valhalla reads it as local time; all our countries share one zone).
+ * Within the first half minute "now" is exact. (Web: routeTraffic.ts, departure.)
+ */
+internal fun departure(nowMs: Long, afterS: Double): JsonObject = buildJsonObject {
+    if (afterS < 30) {
+        put("type", 0)
+    } else {
+        val atMs = Math.round((nowMs + afterS * 1000) / 60_000.0) * 60_000
+        put("type", 1)
+        put("value", VALHALLA_TIME.format(Instant.ofEpochMilli(atMs).atZone(GERMANY)))
+    }
+}
+
+private val GERMANY = ZoneId.of("Europe/Berlin")
+private val VALHALLA_TIME = DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm")
+
 /** `trip.summary.time` of an answer, if it has one (an answer without a time is not "0 s"). */
 private fun tripTime(body: String): Double? = runCatching {
     val trip = (lenientJson.parseToJsonElement(body) as? JsonObject)?.get("trip") as? JsonObject
@@ -638,26 +659,38 @@ class Router(
      * the traffic of now: trace_route with live speeds, per 150 km. Null if a piece can't be
      * timed, or was timed by the phone's own router (which knows no traffic): that is no time
      * to compare a route with live traffic against.
+     *
+     * Valhalla weighs live speeds less the later a road is reached (fully now, not at all after
+     * an hour), as it does for the route this time is compared with. So each piece departs when
+     * the car gets there, not now: a jam 200 km ahead must not count in full here when the
+     * other route gives it no weight. The pieces are timed one after the other for that.
+     * (Web: routeTraffic.ts, fetchLiveTimeS.)
      */
-    suspend fun liveTimeS(shape: List<LngLat>, mode: TravelMode, options: RouteOptions): Double? = coroutineScope {
-        val times = chunkShape(shape).map { points ->
-            async {
-                val body = buildJsonObject {
-                    put("encoded_polyline", encodePolyline(points, 6))
-                    put("shape_match", "walk_or_snap")
-                    put("costing", mode.costing)
-                    put("costing_options", costingOptions(mode, options, live = true))
-                    putJsonObject("date_time") { put("type", 0) }
-                    put("directions_type", "none")
-                }
-                val res = try {
-                    http.postJson("/api/route/trace_route", body.toString())
-                } catch (_: ApiException) {
-                    return@async null
-                }
-                if (!res.ok || res.local) null else tripTime(res.body)
+    suspend fun liveTimeS(
+        shape: List<LngLat>,
+        mode: TravelMode,
+        options: RouteOptions,
+        nowMs: Long = System.currentTimeMillis(),
+    ): Double? {
+        val chunks = chunkShape(shape)
+        if (chunks.isEmpty()) return null
+        var total = 0.0
+        for (points in chunks) {
+            val body = buildJsonObject {
+                put("encoded_polyline", encodePolyline(points, 6))
+                put("shape_match", "walk_or_snap")
+                put("costing", mode.costing)
+                put("costing_options", costingOptions(mode, options, live = true))
+                put("date_time", departure(nowMs, total))
+                put("directions_type", "none")
             }
-        }.awaitAll()
-        if (times.isEmpty() || times.any { it == null }) null else times.filterNotNull().sum()
+            val res = try {
+                http.postJson("/api/route/trace_route", body.toString())
+            } catch (_: ApiException) {
+                return null
+            }
+            total += (if (!res.ok || res.local) null else tripTime(res.body)) ?: return null
+        }
+        return total
     }
 }

@@ -1,5 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { cumulative, decodePolyline6, encodePolyline6, type LngLat } from "../lib/geo.ts";
+import {
+  cumulative,
+  decodePolyline6,
+  distanceM,
+  encodePolyline6,
+  type LngLat,
+  lineLength,
+} from "../lib/geo.ts";
 import {
   chunkShape,
   laneIcon,
@@ -41,6 +48,40 @@ describe("chunkShape", () => {
       if (next) expect(next.start).toBe(c.start + c.points.length - 1);
     }
     expect(chunks.at(-1)?.points.at(-1)).toEqual(line.at(-1));
+  });
+
+  it("adds points where the shape's are more than 1 km apart, as map matching needs", () => {
+    // a straight motorway: vertices 3.6 km and 2.2 km apart (the E17 near Gent), then 111 m
+    const shape: LngLat[] = [
+      [3.928015, 51.071187],
+      [3.979149, 51.074307],
+      [4.009, 51.081],
+      [4.009, 51.082],
+    ];
+    const [chunk, ...rest] = chunkShape(shape);
+    expect(rest).toHaveLength(0);
+    expect(chunk?.start).toBe(0);
+    const points = chunk?.points ?? [];
+    // 4 + 3 for the 3.6 km gap, + 2 for the 2.2 km one
+    expect(points).toHaveLength(9);
+    for (const p of shape) expect(points).toContainEqual(p);
+    for (const [i, p] of points.entries()) {
+      const prev = points[i - 1];
+      if (prev) expect(distanceM(prev, p)).toBeLessThanOrEqual(1_000);
+    }
+    expect(lineLength(points)).toBeCloseTo(lineLength(shape), 3);
+  });
+
+  it("keeps `start` an index into the shape it was given", () => {
+    // 111 km between the first two points, then 111 m steps
+    const shape: LngLat[] = [
+      [7, 49],
+      [7, 50],
+      ...Array.from({ length: 10 }, (_, i): LngLat => [7, 50.001 + i * 0.001]),
+    ];
+    const chunks = chunkShape(shape, 100_000);
+    expect(chunks.map((c) => c.start)).toEqual([0, 1]);
+    expect(chunks[1]?.points).toEqual(shape.slice(1));
   });
 });
 
