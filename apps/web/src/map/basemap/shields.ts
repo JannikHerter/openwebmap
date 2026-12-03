@@ -234,8 +234,8 @@ const RELATION_NUMBER: E = [
     "any",
     ["all", ["!=", REF, ""], digit(at(ST, 0))],
     ["in", ";", ST],
-    // one character ("R" on a cycle route relation): no road number
-    ["==", ["length", ST], 1],
+    // one letter ("R" on a cycle route relation): no road number ("7" on the LU N7 is one)
+    ["all", ["==", ["length", ST], 1], ["!", digit(ST)]],
   ],
   "",
   ST,

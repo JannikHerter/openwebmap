@@ -74,19 +74,29 @@ self.addEventListener("install", (event) => {
   event.waitUntil(cacheShell().then(() => self.skipWaiting()));
 });
 
+/**
+ * Moves the bundle and sprite files of an older app cache into this one, then deletes it: a
+ * tab still running the previous release may yet load one of its lazy views, which the server
+ * no longer has. `trim` lets them go later, oldest first.
+ */
+async function adoptOldCaches() {
+  const cache = await caches.open(SHELL_CACHE);
+  for (const name of await caches.keys()) {
+    if (!name.startsWith("owm-shell-") || name === SHELL_CACHE) continue;
+    const old = await caches.open(name);
+    for (const request of await old.keys()) {
+      const { pathname } = new URL(request.url);
+      if (!/^\/(assets|map-sprites)\//.test(pathname) || (await cache.match(request))) continue;
+      const response = await old.match(request);
+      if (response) await cache.put(request, response);
+    }
+    await caches.delete(name);
+  }
+  await trim(cache);
+}
+
 self.addEventListener("activate", (event) => {
-  event.waitUntil(
-    caches
-      .keys()
-      .then((names) =>
-        Promise.all(
-          names
-            .filter((name) => name.startsWith("owm-shell-") && name !== SHELL_CACHE)
-            .map((name) => caches.delete(name)),
-        ),
-      )
-      .then(() => self.clients.claim()),
-  );
+  event.waitUntil(adoptOldCaches().then(() => self.clients.claim()));
 });
 
 /**

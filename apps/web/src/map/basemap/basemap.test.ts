@@ -593,7 +593,10 @@ describe("road shields", () => {
     expect(texts("DE", { ref: "Am Bach" }, 16)).toEqual([]);
   });
 
-  it("a one-letter relation number isn't a road number", () => {
+  it("a one-letter relation number isn't a road number, a one-digit one is", () => {
+    // LU N7 pieces without a ref of their own: like the N12's "12"
+    expect(texts("LU", { kind_detail: "primary", shield_text: "7" }, 12)).toEqual(["7"]);
+    expect(texts("LU", { kind_detail: "primary", shield_text: "12" }, 12)).toEqual(["12"]);
     // Zum Eichbach: the road's L 877, and "R" from a cycle route relation
     expect(texts("DE", { kind_detail: "secondary", ref: "L 877", shield_text: "R" }, 12)).toEqual([
       "L877",

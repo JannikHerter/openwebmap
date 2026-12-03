@@ -197,6 +197,7 @@ describe("the service worker's install", () => {
     await new Promise((r) => setTimeout(r, 0));
     resume();
     await Promise.all([cleanup, install, ...waits]);
+    // the cleanup's waitUntil comes after its response (not in the copy above): wait for it too
     await Promise.all(waits);
     expect(await cachedPage(caches)).toBe(page("new"));
     for (const p of early) expect(shell.entries.has(p), p).toBe(true);
@@ -241,5 +242,22 @@ describe("the service worker's install", () => {
     expect(await cachedPage(caches)).toBe(page("new"));
     expect(await caches.get(SHELL)?.match("/map-sprites/new/dark@2x.png")).toBeDefined();
     expect([...caches.keys()]).toEqual(["owm-area-1", SHELL]);
+  });
+
+  it("keeps the previous release's files for tabs still running it", async () => {
+    const v1 = new MemoryCache();
+    for (const p of ["/", "/assets/index-old.js", "/assets/settings-old.js"])
+      v1.entries.set(p, new Response(p === "/" ? page("old") : "old"));
+    const caches = new Map([["owm-shell-v1", v1]]);
+    files = complete; // the server has only the new release
+    const sw = worker(caches);
+    await sw();
+    await sw.activate();
+    // an old tab opens a view it hasn't loaded yet
+    const response = await sw.fetch("/assets/settings-old.js");
+    expect(response?.status).toBe(200);
+    expect(await response?.text()).toBe("old");
+    expect(caches.has("owm-shell-v1")).toBe(false);
+    expect(await caches.get(SHELL)?.match("/")).toBeDefined();
   });
 });
