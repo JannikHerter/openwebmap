@@ -57,9 +57,11 @@ it (map clicks, category search, navigation; Android `MapController`).
 Germany and Luxembourg, "N230" in the Netherlands and Belgium). The route relations add
 `shield_text`, read before the ref (a Belgian way tagged only "E25" on the A602; at Liège
 "E25;E40;E42" on the A3, where only the first three numbers fit), and their E numbers as
-`network_N`/`shield_text_N` (`e-road`, relations 1–4; up to two are shown). A number that
-comes twice ("A 8" and "A8") is shown once, and a bare relation number ("1" on the Antwerp
-ring R1) is left out when the way has a ref. A ref without a digit in its first three
+`network_N`/`shield_text_N` (`e-road`, relations 1–4; up to two are shown). A shield shows
+the number without the space after its letters ("B 312" → B312, "L 170 R" → L170 R), and a
+number that comes twice (in the ref and a relation, "A 8" and "A8", or twice in the ref) is
+shown once. A bare relation number ("1" on the Antwerp ring R1) is left out when the way
+has a ref. A ref without a digit in its first three
 characters is a name, not a number, and gets no shield.
 
 - **Country** by `within` on simplified outlines (~1 km), not by the number: `A12` exists in
@@ -151,5 +153,7 @@ property repeats the reading of the numbers.
 bound expression again each time a `var` is read, so a `let` only saves writing it out.
 Layered `let`s that each read the one before several times cost multiplicatively; the
 shields once took 120 ms per road and Köln's tiles never finished. `shields.ts` reads the
-road's properties (cheap) as often as it likes, an expensive value at most twice per step,
-and a test keeps the most expensive road under a few milliseconds.
+road's properties (cheap) as often as it likes and an expensive value only a few times, and
+a test keeps the most expensive roads (in Germany and Belgium) far below that: they take
+2–4 ms, a road with one number 0.3 ms. A value used in several places is still bound in a
+`let`, for the size: the style holds each shield expression ~40 times.

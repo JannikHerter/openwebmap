@@ -53,8 +53,13 @@ const GAP_EM = 0.6;
  *
  * Cost: MapLibre evaluates a `var` by evaluating its bound expression again, every time (a
  * `let` only saves writing it out). So each step below reads the road's properties, which is
- * cheap, and a key, which is not, is read at most twice per step: the shields of the most
- * expensive road cost ~2 ms, not 120 (tested), and a road with one number takes a short way.
+ * cheap, as often as it likes, and an expensive value (a key, the E numbers) only a few times:
+ * the shields of the most expensive road cost a few milliseconds, not 120 (tested), and a road
+ * with one number takes a short way.
+ *
+ * Size: the style holds this expression ~40 times (three properties of every shield layer),
+ * so a value used more than once is bound in a `let` (the shield texts `d1`–`d3`), not
+ * written out again.
  */
 const ZOOM_CODES: [number, string][] = [
   [6, "6"],
@@ -68,13 +73,18 @@ const DIGITS = "0123456789";
 const digit = (s: E): E => ["in", s, DIGITS];
 const at = (t: E, i: number): E => ["slice", t, i, i + 1];
 
-/** The text on a shield: the number without its first space ("B 312" → "B312"). */
+/**
+ * The text on a shield: the number without the space after its letters ("B 312" → "B312",
+ * "St 2240" → "St2240", "L 170 R" → "L170 R").
+ */
 function display(t: E): E {
   return [
-    "let",
-    "parts",
-    ["split", ["concat", t, " "], " "],
-    ["concat", ["at", 0, v("parts")], ["at", 1, v("parts")]],
+    "case",
+    ["==", at(t, 1), " "],
+    ["concat", at(t, 0), ["slice", t, 2]],
+    ["==", at(t, 2), " "],
+    ["concat", ["slice", t, 0, 2], ["slice", t, 3]],
+    t,
   ];
 }
 
@@ -101,14 +111,14 @@ function prefixOf(t: E): E {
   ];
 }
 
-/** Zoom and colour code of road number `t`, by country and network. */
-function codes(country: ShieldCountry, t: E): E {
+/** Zoom and colour code of road number `t` (shield text `d`), by country and network. */
+function codes(country: ShieldCountry, t: E, d: E): E {
   // a number without letters keeps the country's default; a name gets no shield
   const bare = (fallback: E | string): E => ["case", digit(at(t, 0)), fallback, "zw"];
   // N1–N99 are national roads in NL and BE, three digits regional
   const short = (national: string, regional: string): E => [
     "case",
-    ["<=", ["length", t], 3],
+    ["<=", ["length", d], 3],
     national,
     regional,
   ];
@@ -145,15 +155,15 @@ function codes(country: ShieldCountry, t: E): E {
   return [
     "case",
     // too long for a shield ("Ortsumgehung Nord")
-    [">", ["length", t], 9],
+    [">", ["length", d], 9],
     "zw",
     ["match", prefixOf(t), "E", "6g", ...rules[country]],
   ] as unknown as E;
 }
 
-/** The key of road number `t`; "" for none. */
-function keyOf(country: ShieldCountry, t: E): E {
-  return ["case", ["==", t, ""], "", ["concat", codes(country, t), display(t)]];
+/** The key of road number `t` with shield text `d`; "" for none. */
+function keyOf(country: ShieldCountry, t: E, d: E): E {
+  return ["case", ["==", t, ""], "", ["concat", codes(country, t, d), d]];
 }
 
 /** Whether road number `t` is an E number ("E 52", "E40"). */
@@ -179,26 +189,22 @@ function refNumber(i: number): E {
 }
 
 /**
- * The route relation's `shield_text` (the tiles write it without spaces), unless the ref has
- * it already ("A3" for "A 3;A 4", "B51" for "B 9;B 51"), or it is a bare number ("1" for the Antwerp ring R1, "12"
- * for the Luxembourg N 12) on a road with a ref. It comes first: only three numbers are read,
- * and a ref can hold three E numbers ("E25;E40;E42" + "A3" at Liège).
+ * The route relation's `shield_text` (the tiles write it without spaces), unless it is a bare
+ * number ("1" for the Antwerp ring R1, "12" for the Luxembourg N 12) on a road with a ref. It
+ * comes first: only three numbers are read, and a ref can hold three E numbers ("E25;E40;E42"
+ * + "A3" at Liège). Whether the ref has it already is `REPEATED`.
  */
-const RELATION_NUMBER: E = [
-  "case",
-  [
-    "any",
-    ["==", ST, ""],
-    ["all", ["!=", REF, ""], digit(at(ST, 0))],
-    // one of the ref's numbers read (`n1`–`n3`), without its space ("B51" in "B 9;B 51")
-    [
-      "in",
-      ["concat", ";", ST, ";"],
-      ["concat", ";", display(v("n1")), ";", display(v("n2")), ";", display(v("n3")), ";"],
-    ],
-  ],
-  "",
-  ST,
+const RELATION_NUMBER: E = ["case", ["all", ["!=", REF, ""], digit(at(ST, 0))], "", ST];
+
+/**
+ * Whether the relation's number is one of the ref's numbers read, as on the shield ("A3" for
+ * "A 3;A 4", "B51" for "B 9;B 51"). Not part of `n0` itself: `n0` is read often, and a `var`
+ * isn't cached.
+ */
+const REPEATED: E = [
+  "in",
+  ["concat", ";", v("n0"), ";"],
+  ["concat", ";", v("d1"), ";", v("d2"), ";", v("d3"), ";"],
 ];
 
 /**
@@ -207,7 +213,10 @@ const RELATION_NUMBER: E = [
  */
 const RELATIONS = [1, 2, 3, 4];
 
-/** The E number of route relation `i`, "" if it is none or the road has it already. */
+/**
+ * The E number of route relation `i`, "" if it is none or the ref has it already (other
+ * repeats are left to `byZoom`).
+ */
 function relationE(i: number): E {
   const text: E = ["get", `shield_text_${i}`];
   // ";<shield_text>;<ref>;", bound in `byZoom`
@@ -237,22 +246,28 @@ export const NUMBER_COUNT: E = [
   ...RELATIONS.map((i) => ["case", ["==", ["get", `network_${i}`], "e-road"], 1, 0]),
 ] as unknown as E;
 
-/** The numbers read (`n0`: the relation's, `n1`–`n3`: the ref's first three). */
+/**
+ * The numbers read (`n0`: the relation's, `n1`–`n3`: the ref's first three), and their
+ * shield texts (`d0` is `n0`: the tiles write it without spaces).
+ */
 const NUMBER_VARS = ["n0", "n1", "n2", "n3"];
+const TEXT_VARS = ["n0", "d1", "d2", "d3"];
 
 /**
  * `body(list)` at each zoom: `list` holds the keys of the shields shown at that zoom, in
  * order, ";"-separated, without gaps (a "K 1;B 10" road shows only B 10 below zoom 12,
  * centred, not after an empty slot). The road's numbers other than E numbers come first,
  * then up to two E numbers (from the numbers, else the route relations); in Belgium the E
- * numbers first. A road with one number and nothing else (most of them) takes a short way.
+ * numbers first. A number shows once ("B 1;B1"). A road with one number and nothing else
+ * (most of them) takes a short way.
  */
 function byZoom(country: ShieldCountry, body: (list: E) => E): E {
   const n = (i: number) => v(NUMBER_VARS[i] as string);
+  const d = (i: number) => v(TEXT_VARS[i] as string);
   const k = (i: number) => v(`k${i}`);
-  // the E numbers in order, each "6gE52;"
+  // the E numbers in order, each "6gE52;", repeats included (`twoE` skips them)
   const eParts: E[] = [
-    ...NUMBER_VARS.map((_, i): E => ["case", isE(n(i)), ["concat", "6g", display(n(i)), ";"], ""]),
+    ...NUMBER_VARS.map((_, i): E => ["case", isE(n(i)), ["concat", "6g", d(i), ";"], ""]),
     ...RELATIONS.map(
       (i): E => [
         "let",
@@ -262,22 +277,34 @@ function byZoom(country: ShieldCountry, body: (list: E) => E): E {
       ],
     ),
   ];
+  // the first two different E numbers ("E52;E52;E40" from the ref and two relations)
+  const part = (i: number): E => ["at", i, v("parts")];
   const twoE: E = [
     "let",
-    "pair",
-    ["split", ["concat", v("es"), ";;"], ";"],
-    country === "BE"
-      ? [
-          "case",
-          ["==", ["at", 0, v("pair")], ""],
-          "",
-          ["==", ["at", 1, v("pair")], ""],
-          ["concat", ["at", 0, v("pair")], ";"],
-          ["concat", ["at", 0, v("pair")], ";", ["at", 1, v("pair")], ";"],
-        ]
-      : // trailing gaps are no gaps
-        ["concat", ["at", 0, v("pair")], ";", ["at", 1, v("pair")]],
+    "parts",
+    ["split", ["concat", v("es"), ";;;"], ";"],
+    [
+      "let",
+      "first",
+      part(0),
+      "second",
+      ["case", ["!=", part(1), part(0)], part(1), ["!=", part(2), part(0)], part(2), ""],
+      country === "BE"
+        ? [
+            "case",
+            ["==", v("second"), ""],
+            ["case", ["==", v("first"), ""], "", ["concat", v("first"), ";"]],
+            ["concat", v("first"), ";", v("second"), ";"],
+          ]
+        : // trailing gaps are no gaps
+          ["concat", v("first"), ";", v("second")],
+    ],
   ];
+  // not a repeat of an earlier number
+  const fresh = (i: number): E[] =>
+    i === 0
+      ? [["!", v("repeated")]]
+      : Array.from({ length: i - 1 }, (_, j): E => ["!=", d(i), d(j + 1)]);
   const listAt = (z: string): E => {
     const others: E = [
       "concat",
@@ -310,6 +337,8 @@ function byZoom(country: ShieldCountry, body: (list: E) => E): E {
     ["coalesce", ["get", "shield_text"], ""],
     [
       "let",
+      "n0",
+      RELATION_NUMBER,
       "n1",
       refNumber(0),
       "n2",
@@ -320,28 +349,34 @@ function byZoom(country: ShieldCountry, body: (list: E) => E): E {
       ["concat", ";", ST, ";", REF, ";"],
       [
         "let",
-        "n0",
-        RELATION_NUMBER,
+        "d1",
+        display(v("n1")),
+        "d2",
+        display(v("n2")),
+        "d3",
+        display(v("n3")),
         [
           "let",
-          ...NUMBER_VARS.flatMap((_, i) => [`k${i}`, keyOf(country, n(i))]),
+          ...NUMBER_VARS.flatMap((_, i) => [`k${i}`, keyOf(country, n(i), d(i))]),
+          "repeated",
+          REPEATED,
           "es",
           ["concat", ...eParts],
-          "single",
-          [
-            "all",
-            ["==", v("n0"), ""],
-            ["!", ["in", ";", REF]],
-            ...RELATIONS.map((i) => ["!=", ["get", `network_${i}`], "e-road"]),
-          ],
           [
             "let",
+            "single",
+            [
+              "all",
+              ["!", ["in", ";", REF]],
+              ...RELATIONS.map((i) => ["!=", ["get", `network_${i}`], "e-road"]),
+              ["any", ["==", v("n0"), ""], v("repeated")],
+            ],
             "e2",
             twoE,
             // the keys of the numbers other than E numbers
             ...NUMBER_VARS.flatMap((_, i) => [
               `m${i}`,
-              ["case", ["all", ["!=", n(i), ""], ["!", isE(n(i))]], k(i), ""],
+              ["case", ["all", ["!=", n(i), ""], ["!", isE(n(i))], ...fresh(i)], k(i), ""],
             ]),
             steps,
           ],

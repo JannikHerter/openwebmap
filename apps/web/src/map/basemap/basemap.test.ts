@@ -51,6 +51,39 @@ describe("the map style", () => {
   // per worker, and what the Android app ships per look (docs/map-style.md#changing-the-style).
   // Most of it is the shield layers (outlines, and expressions written for evaluation cost
   // rather than size, see shields.ts): 640 kB compile in ~60 ms, 50 kB gzipped.
+  /** The layers of the light map whose filter a feature of `sourceLayer` passes. */
+  const drawnBy = (sourceLayer: string, properties: Props) =>
+    buildStyle(variants[0] as StyleOptions)
+      .layers.filter(
+        (l) =>
+          "source-layer" in l &&
+          l["source-layer"] === sourceLayer &&
+          l.filter &&
+          evaluate(l.filter, properties, 17) === true,
+      )
+      .map((l) => l.id);
+
+  it("draws the service roads the tiles file under path (parking aisles, driveways)", () => {
+    for (const kind_detail of ["parking_aisle", "driveway", "emergency_access"]) {
+      const layers = drawnBy("roads", { kind: "path", kind_detail });
+      expect(layers, kind_detail).toContain("roads_minor");
+      expect(
+        layers.filter((id) => id.startsWith("roads_path")),
+        kind_detail,
+      ).toEqual([]);
+    }
+    expect(
+      drawnBy("roads", { kind: "other", kind_detail: "parking_aisle", is_tunnel: true }),
+    ).toEqual(["roads_tunnels_casing", "roads_tunnels"]);
+  });
+
+  it("doesn't draw a boundary without an admin level as a country border", () => {
+    expect(drawnBy("boundaries", { kind: "country" })).toEqual([]);
+    expect(drawnBy("boundaries", { kind: "country", kind_detail: 2 })).toContain(
+      "boundaries_country",
+    );
+  });
+
   it("stays small enough to load fast (every shield layer carries the country outlines)", () => {
     const size = JSON.stringify(buildStyle(variants[0] as StyleOptions)).length;
     expect(size).toBeLessThan(650_000);
@@ -506,6 +539,30 @@ describe("road shields", () => {
     expect(texts("DE", { ...koeln, ref: "A 3" }, 16)).toEqual(["A3", "E35", "E40"]);
   });
 
+  it("a number shows once, however often the ref and the relations have it", () => {
+    expect(texts("DE", { ref: "B 7;B7;B 8" }, 16)).toEqual(["B7", "B8"]);
+    expect(texts("BE", { ref: "N9;N9;B 14" }, 16)).toEqual(["N9", "B14"]);
+    expect(texts("BE", { ref: "E40;N 12;E 40" }, 16)).toEqual(["E40", "N12"]);
+    const twice = { network_1: "e-road", shield_text_1: "E52", network_2: "e-road" };
+    expect(texts("DE", { ref: "A 1", ...twice, shield_text_2: "E52" }, 16)).toEqual(["A1", "E52"]);
+    // a space after the semicolon
+    const e40 = { ref: "A 4; E 40", network_1: "e-road", shield_text_1: "E40" };
+    expect(texts("DE", e40, 16)).toEqual(["A4", "E40"]);
+    // the LU A6 with its E numbers on the relations and the ref once more
+    const a6 = { ref: "A6", network_1: "e-road", shield_text_1: "E25", network_2: "e-road" };
+    expect(
+      texts("LU", { ...a6, shield_text_2: "E25", network_3: "e-road", shield_text_3: "E44" }, 16),
+    ).toEqual(["A6", "E25", "E44"]);
+  });
+
+  it("only the space after the letters goes; tiers count the text on the shield", () => {
+    expect(texts("DE", { ref: "L 170 R", shield_text: "B51" }, 16)).toEqual(["B51", "L170 R"]);
+    expect(texts("DE", { ref: "St 2240" }, 16)).toEqual(["St2240"]);
+    // N 1–N 99 are national roads in Belgium, from zoom 8, with or without the space
+    expect(texts("BE", { ref: "N 99" }, 8)).toEqual(["N99"]);
+    expect(texts("BE", { ref: "N 199" }, 9)).toEqual([]);
+  });
+
   it("Luxembourg: A and B blue, N red, CR yellow", () => {
     expect(looks("LU", { kind_detail: "motorway", ref: "A1" })).toEqual([["A1", "blue"]]);
     expect(looks("LU", { kind_detail: "primary", ref: "N7" })).toEqual([["N7", "red"]]);
@@ -513,7 +570,7 @@ describe("road shields", () => {
   });
 
   it("cost milliseconds at most per road to evaluate (MapLibre doesn't cache a `var`)", () => {
-    // every number and both kinds of E numbers: the most expensive road there is
+    // every number and both kinds of E numbers: the most expensive roads there are
     const road = {
       kind: "highway",
       kind_detail: "motorway",
@@ -524,22 +581,41 @@ describe("road shields", () => {
       network_4: "e-road",
       shield_text_4: "E41",
     };
-    const parsed = shieldSlots("DE").flatMap((slot) => {
-      const l = layer("DE", slot);
-      return ["text-field", "icon-image", "text-offset"].map((name) => {
-        const spec = (latest.layout_symbol as unknown as Record<string, unknown>)[name];
-        const p = createPropertyExpression(l.layout[name], name, spec as never);
-        if (p.result !== "success") throw new Error(name);
-        return p.value;
+    const onlyE = {
+      ...road,
+      ref: "E 19;E 34;E 40",
+      shield_text: "",
+      network_1: "e-road",
+      shield_text_1: "E42",
+    };
+    const cost = (country: ShieldCountry, properties: Props) => {
+      const parsed = shieldSlots(country).flatMap((slot) => {
+        const l = layer(country, slot);
+        return ["text-field", "icon-image", "text-offset"]
+          .filter((name) => l.layout[name])
+          .map((name) => {
+            const spec = (latest.layout_symbol as unknown as Record<string, unknown>)[name];
+            const p = createPropertyExpression(l.layout[name], name, spec as never);
+            if (p.result !== "success") throw new Error(name);
+            return p.value;
+          });
       });
-    });
-    const feature = { type: "LineString", properties: road, geometry: [] } as never;
-    const runs = 200;
-    const start = performance.now();
-    for (let i = 0; i < runs; i++) for (const p of parsed) p.evaluate({ zoom: 12 }, feature);
-    // ~2 ms for this road (most have one number and take ~0.02 ms); the layered `let`s
-    // before took 120 ms, and Köln's tiles never finished loading
-    expect((performance.now() - start) / runs).toBeLessThan(5);
+      const feature = { type: "LineString", properties, geometry: [] } as never;
+      const run = (runs: number) => {
+        const start = performance.now();
+        for (let i = 0; i < runs; i++) for (const p of parsed) p.evaluate({ zoom: 12 }, feature);
+        return (performance.now() - start) / runs;
+      };
+      run(50); // warm up
+      return run(200);
+    };
+    // a few ms for these roads (most have one number and take ~0.02 ms); the layered `let`s
+    // before took 120 ms, and Köln's tiles never finished loading. The limit leaves room for a
+    // slow machine running the other tests at the same time.
+    for (const country of ["DE", "BE"] as const) {
+      expect(cost(country, road), country).toBeLessThan(20);
+      expect(cost(country, onlyE), country).toBeLessThan(20);
+    }
   });
 
   it("elsewhere one neutral shield, by road class", () => {

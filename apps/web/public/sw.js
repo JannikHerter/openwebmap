@@ -33,14 +33,17 @@ async function assetsOf(html) {
   return [...new Set(page.match(APP_FILE) ?? [])];
 }
 
-/** The page and the bundle files it references (on a first visit they load before we run). */
+/**
+ * The page and the bundle files it references (on a first visit they load before we run). The
+ * page goes through `promotePage`: a release whose files didn't all download doesn't replace
+ * the cached one, which an offline map may need.
+ */
 async function cacheShell() {
   const cache = await caches.open(SHELL_CACHE);
-  await cache.addAll(SHELL);
-  const page = await cache.match("/");
-  const html = page ? await page.text() : "";
-  const assets = await assetsOf(html);
-  await Promise.all(assets.map((url) => cache.add(url).catch(() => {})));
+  await cache.addAll(SHELL.filter((url) => url !== "/"));
+  const page = await fetch("/");
+  if (!page.ok) throw new Error(`the page: ${page.status}`);
+  await promotePage(page);
 }
 
 self.addEventListener("install", (event) => {

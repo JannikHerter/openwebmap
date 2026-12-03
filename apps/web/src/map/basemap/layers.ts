@@ -47,6 +47,12 @@ const DETAIL: E = ["get", "kind_detail"];
 const notTunnel: E = ["!", ["has", "is_tunnel"]];
 const notBridge: E = ["!", ["has", "is_bridge"]];
 
+/**
+ * Service roads the tiles file under `path` or `other` (by their `service` tag): drawn as
+ * service roads, not left out.
+ */
+const SERVICE_PATHS = ["driveway", "parking_aisle", "emergency", "emergency_access"];
+
 /** Road classes from thin to wide; `rank` sorts wider roads over thinner ones. */
 const CLASSES = [
   "service",
@@ -76,7 +82,7 @@ const roadClass = <T>(values: Record<RoadClass, T>, fallback: T): E =>
     values.tertiary,
     ["residential", "unclassified", "living_street", "road"],
     values.minor,
-    ["service", "driveway", "parking_aisle"],
+    ["service", ...SERVICE_PATHS],
     values.service,
     fallback,
   ] as unknown as E;
@@ -162,7 +168,13 @@ function roadCasing(p: Palette): E {
   );
 }
 
-const ROAD: E = ["in", KIND, ["literal", ["highway", "major_road", "minor_road"]]];
+/** Streets drawn as minor roads: `minor_road`, and the service roads among the paths. */
+const MINOR: E = [
+  "any",
+  ["==", KIND, "minor_road"],
+  ["all", ["in", KIND, ["literal", ["path", "other"]]], ["in", DETAIL, ["literal", SERVICE_PATHS]]],
+];
+const ROAD: E = ["any", ["in", KIND, ["literal", ["highway", "major_road"]]], MINOR];
 /** Pedestrian streets and living streets are drawn like streets, in their own colour. */
 const STREETLIKE: E = [
   "all",
@@ -424,7 +436,12 @@ function roadLayers(o: BasemapOptions): LayerSpecification[] {
     // the buildings they run through
     line(
       "roads_tunnels_path",
-      ["all", ["has", "is_tunnel"], ["in", KIND, ["literal", ["path", "other"]]]],
+      [
+        "all",
+        ["has", "is_tunnel"],
+        ["in", KIND, ["literal", ["path", "other"]]],
+        ["!", ["in", DETAIL, ["literal", SERVICE_PATHS]]],
+      ],
       {
         "line-color": p.path.foot,
         "line-width": width(15, 0.8, 18, 2),
@@ -489,7 +506,7 @@ function roadLayers(o: BasemapOptions): LayerSpecification[] {
     ),
     line(
       "roads_minor_casing",
-      ["all", plain, ["==", KIND, "minor_road"]],
+      ["all", plain, MINOR],
       {
         "line-color": p.road.casing,
         "line-width": casingWidth,
@@ -500,7 +517,7 @@ function roadLayers(o: BasemapOptions): LayerSpecification[] {
     ),
     line(
       "roads_minor",
-      ["all", plain, ["==", KIND, "minor_road"]],
+      ["all", plain, MINOR],
       { "line-color": roadFill(p), "line-width": roadWidth() },
       { "line-cap": "round", "line-sort-key": sortKey },
       11,
@@ -641,6 +658,9 @@ function buildingLayer(o: BasemapOptions): LayerSpecification {
   };
 }
 
+/** A boundary's admin_level; 99 without one (`to-number` alone makes a missing one 0). */
+const ADMIN_LEVEL: E = ["to-number", ["coalesce", DETAIL, 99], 99];
+
 function boundaryLayers(o: BasemapOptions): LayerSpecification[] {
   const { source, palette: p } = o;
   return [
@@ -649,8 +669,8 @@ function boundaryLayers(o: BasemapOptions): LayerSpecification[] {
       type: "line",
       source,
       "source-layer": "boundaries",
-      // admin_level; a boundary without one isn't drawn (99)
-      filter: ["<=", ["to-number", DETAIL, 99], 2],
+      // a boundary without an admin_level isn't drawn
+      filter: ["<=", ADMIN_LEVEL, 2],
       layout: { "line-join": "round" },
       paint: {
         "line-color": p.boundary.country,
@@ -663,7 +683,7 @@ function boundaryLayers(o: BasemapOptions): LayerSpecification[] {
       type: "line",
       source,
       "source-layer": "boundaries",
-      filter: ["all", [">", ["to-number", DETAIL, 99], 2], ["<=", ["to-number", DETAIL, 99], 4]],
+      filter: ["all", [">", ADMIN_LEVEL, 2], ["<=", ADMIN_LEVEL, 4]],
       layout: { "line-join": "round" },
       paint: {
         "line-color": p.boundary.region,
