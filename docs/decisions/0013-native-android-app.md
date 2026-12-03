@@ -39,8 +39,10 @@ server address is a setting, since the project is self-hosted.
 ## Consequences
 - Rules live twice (TypeScript and Kotlin). A change to navigation or search ranking has to
   be made in both; the ported tests catch a port that drifts.
-- Not in the app yet: public transport, intermediate stops in the UI, offline areas, place
-  photos and reviews, the map layers beyond traffic and satellite, live location sharing.
+- The app started without public transport, intermediate stops in the UI, offline areas,
+  place photos and reviews, the map layers beyond traffic and satellite, and live location
+  sharing. The first four have been added since. What is still missing is listed in
+  [docs/android.md](../android.md#not-in-the-app-yet), not here.
 - Android Auto apps for navigation need Google's review before the Play Store offers them
   to cars; until then they run with Android Auto's "unknown sources" developer setting.
 - iOS/CarPlay would be a third port; nothing here prepares or prevents it.
