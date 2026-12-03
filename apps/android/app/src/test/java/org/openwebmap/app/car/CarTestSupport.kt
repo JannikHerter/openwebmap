@@ -72,6 +72,9 @@ class FakeHttp : Http {
     var routeAnswer: HttpResponse? = null
     var nearbyAnswer: String = fixture("nearby-fuel.json")
 
+    /** Traffic in the map's view: the recorded speeds and reports of Utrecht (else none). */
+    var liveTraffic = false
+
     val routes: String by lazy {
         val trip = Json.parseToJsonElement(fixture("route-car.json")).jsonObject.getValue("trip")
         buildJsonObject {
@@ -90,6 +93,10 @@ class FakeHttp : Http {
             path == "/api/search/api" && q.lowercase().startsWith("rudolf") -> fixture("search-rudolfplatz.json")
             path == "/api/search/api" -> """{"features":[]}"""
             path == "/api/search/reverse" && query.any { it.first == "osm_tag" } -> nearbyAnswer
+            // the recorded traffic of Utrecht (the core tests' fixtures) for any view
+            path == "/api/traffic/v1/events" && liveTraffic -> File("src/test/resources/fixtures/traffic/events-brief-utrecht.json").readText()
+            path == "/api/traffic/v1/flow/shapes" && liveTraffic -> File("src/test/resources/fixtures/traffic/flow-shapes-utrecht.json").readText()
+            path == "/api/traffic/v1/flow/speeds" && liveTraffic -> File("src/test/resources/fixtures/traffic/flow-speeds-utrecht.json").readText()
             path.startsWith("/api/traffic/v1/events") -> """{"type":"FeatureCollection","features":[]}"""
             else -> return HttpResponse(404, "Not found")
         }
@@ -185,6 +192,19 @@ class RecordingRenderer : CarMapRenderer {
         this.markers = markers
     }
 
+    var flow: List<org.openwebmap.app.core.api.FlowSegment> = emptyList()
+        private set
+    var events: List<org.openwebmap.app.core.model.TrafficEvent> = emptyList()
+        private set
+
+    override fun setTraffic(flow: List<org.openwebmap.app.core.api.FlowSegment>, events: List<org.openwebmap.app.core.model.TrafficEvent>) {
+        this.flow = flow
+        this.events = events
+    }
+
+    /** The camera came to rest over this view. */
+    fun viewChanged(bounds: BBox, zoom: Double) = listener?.onViewChanged(bounds, zoom)
+
     override fun setMe(puck: MePuck?) {
         me = puck
     }
@@ -250,7 +270,8 @@ abstract class CarTest {
         Thread.setDefaultUncaughtExceptionHandler { _, e -> crashes += e }
         http = FakeHttp()
         location = FakeLocation()
-        container = AppContainer(app, http, location)
+        // connected, as a car with a phone usually is (Robolectric reports no network)
+        container = AppContainer(app, http, location, onlineOverride = true)
         app.containerOverride = container
         // the voice is the phone's business; a test has no speech engine to wait for
         container.settings.update { it.copy(voiceMuted = true) }

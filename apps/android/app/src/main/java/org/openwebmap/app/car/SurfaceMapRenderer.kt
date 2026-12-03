@@ -17,7 +17,9 @@ import org.maplibre.android.maps.MapLibreMapOptions
 import org.maplibre.android.maps.MapView
 import org.openwebmap.app.core.geo.BBox
 import org.openwebmap.app.core.geo.LngLat
+import org.openwebmap.app.core.api.FlowSegment
 import org.openwebmap.app.core.model.CongestionSpan
+import org.openwebmap.app.core.model.TrafficEvent
 import org.openwebmap.app.core.model.Place
 import org.openwebmap.app.core.model.Route
 import org.openwebmap.app.map.MapController
@@ -99,9 +101,13 @@ class SurfaceMapRenderer(
             view.getMapAsync { map ->
                 // the surface was replaced before the map was there
                 if (mapView !== view) return@getMapAsync
-                controller = MapController(window.context, map)
+                val created = MapController(window.context, map)
+                controller = created
                 // no touches arrive here: the host sends scrolls and pinches, see below
                 map.uiSettings.setAllGesturesEnabled(false)
+                map.addOnCameraIdleListener {
+                    if (controller === created) listener?.onViewChanged(created.visibleBounds, created.zoom)
+                }
                 listener?.onMapReady()
                 reportArea()
             }
@@ -174,6 +180,11 @@ class SurfaceMapRenderer(
 
     override fun setMarkers(markers: List<Pair<Place, String>>) {
         controller?.setMarkers(markers)
+    }
+
+    override fun setTraffic(flow: List<FlowSegment>, events: List<TrafficEvent>) {
+        controller?.setFlow(flow)
+        controller?.setEvents(events)
     }
 
     override fun setMe(puck: MePuck?) {

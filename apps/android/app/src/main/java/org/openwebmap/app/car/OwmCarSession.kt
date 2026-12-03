@@ -14,10 +14,15 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import org.openwebmap.app.OwmApp
+import org.openwebmap.app.core.api.FlowSegment
+import org.openwebmap.app.map.TRAFFIC_REFRESH_MS
+import org.openwebmap.app.map.TrafficFeed
 import org.openwebmap.app.core.text.Incoming
 import org.openwebmap.app.core.text.parseGeoUri
 import org.openwebmap.app.core.text.parseNavigationUri
@@ -41,7 +46,27 @@ class OwmCarSession(private val createRenderer: (CarContext) -> CarMapRenderer =
     override fun onCreateScreen(intent: Intent): Screen {
         val container = (carContext.applicationContext as OwmApp).container
         val renderer = createRenderer(carContext)
-        val map = CarMap(renderer, container.settings, container::offlineMapHere) { container.strings.language }
+        // live traffic beyond the route: the speeds and reports of the car's view, as the phone's map has them
+        val traffic = TrafficFeed(lifecycleScope, container.traffic)
+        val map = CarMap(renderer, container.settings, container::offlineMapHere, traffic::onView) { container.strings.language }
+        lifecycleScope.launch {
+            repeatOnLifecycle(Lifecycle.State.STARTED) {
+                // switched off on the phone, or offline: nothing asked for, nothing drawn (what
+                // was known before is not of now)
+                val shown = container.settings.prefs.map { it.showTraffic }.distinctUntilChanged()
+                val wanted = combine(shown, container.offlineActiveChanges) { on, offline -> on && !offline }.distinctUntilChanged()
+                launch { wanted.collect(traffic::setEnabled) }
+                launch {
+                    combine(traffic.flow, traffic.events, wanted) { flow, events, on ->
+                        if (on) flow to events else emptyList<FlowSegment>() to emptyList()
+                    }.collect { (flow, events) -> map.setTraffic(flow, events) }
+                }
+                while (true) {
+                    delay(TRAFFIC_REFRESH_MS)
+                    traffic.refresh(force = true)
+                }
+            }
+        }
         // the connection comes and goes, offline mode is switched on the phone, a region
         // arrives, the first position does, the car drives into another region: the map is
         // drawn from the phone or from the server accordingly

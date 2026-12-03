@@ -25,7 +25,6 @@ import org.openwebmap.app.core.api.AlongPlace
 import org.openwebmap.app.core.api.ApiException
 import org.openwebmap.app.core.api.FlowSegment
 import org.openwebmap.app.core.api.Found
-import org.openwebmap.app.core.api.FlowShapes
 import org.openwebmap.app.core.api.DepartureBoard
 import org.openwebmap.app.core.api.Forecast
 import org.openwebmap.app.core.api.PlaceMedia
@@ -36,7 +35,6 @@ import org.openwebmap.app.core.api.TransitPlan
 import org.openwebmap.app.core.api.TransitQuery
 import org.openwebmap.app.core.api.insertIndex
 import org.openwebmap.app.core.api.searchAlongRoute
-import org.openwebmap.app.core.api.snapToGrid
 import org.openwebmap.app.core.geo.BBox
 import org.openwebmap.app.core.geo.LngLat
 import org.openwebmap.app.core.geo.PIVOT_POSITION_MAX_AGE_MS
@@ -70,6 +68,8 @@ import org.openwebmap.app.location.anyFix
 import org.openwebmap.app.location.awaitRecentFix
 import org.openwebmap.app.location.recentFix
 import org.openwebmap.app.data.ThemeChoice
+import org.openwebmap.app.map.TRAFFIC_REFRESH_MS
+import org.openwebmap.app.map.TrafficFeed
 import org.openwebmap.app.data.normalizeServerUrl
 import java.util.Locale
 import kotlin.math.max
@@ -248,10 +248,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     private val _locationRequests = Channel<Unit>(capacity = Channel.CONFLATED)
     val locationRequests: Flow<Unit> = _locationRequests.receiveAsFlow()
 
-    private val _flow = MutableStateFlow<List<FlowSegment>>(emptyList())
-    val flow: StateFlow<List<FlowSegment>> = _flow.asStateFlow()
-    private val _events = MutableStateFlow<List<TrafficEvent>>(emptyList())
-    val events: StateFlow<List<TrafficEvent>> = _events.asStateFlow()
+    /** Live traffic of the map's view (speeds and reports). */
+    private val trafficFeed = TrafficFeed(viewModelScope, c.traffic).also { it.setEnabled(prefs.value.showTraffic) }
+    val flow: StateFlow<List<FlowSegment>> = trafficFeed.flow
+    val events: StateFlow<List<TrafficEvent>> = trafficFeed.events
 
     /** Where the map looks, for location-biased search (set by the map as it moves). */
     private var viewCenter: LngLat? = null
@@ -264,17 +264,13 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     private var incidentsJob: Job? = null
     private var categoryJob: Job? = null
     private var eventJob: Job? = null
-    private var trafficJob: Job? = null
-    private var shapes: Pair<String, FlowShapes>? = null
-    private var trafficLoadedAt = 0L
-    private var trafficKey: String? = null
 
     init {
         // every minute: the newest speeds and reports for the view (the web app's REFRESH_MS)
         viewModelScope.launch {
             while (true) {
-                delay(60_000)
-                refreshTraffic(force = true)
+                delay(TRAFFIC_REFRESH_MS)
+                trafficFeed.refresh(force = true)
             }
         }
     }
@@ -359,7 +355,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         refreshOffer()
         viewBounds = bounds
         c.settings.update { it.copy(camera = Triple(center.lon, center.lat, zoom)) }
-        refreshTraffic(force = false)
+        trafficFeed.onView(bounds, zoom)
     }
 
     /** The user moved the map by hand: stop keeping the position in the middle. */
@@ -412,60 +408,13 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     // ---- live traffic on the map --------------------------------------------------------------
 
-    private fun refreshTraffic(force: Boolean) {
-        val bounds = viewBounds ?: return
-        if (!prefs.value.showTraffic) return
-        // reports from zoom 9, as in the web app; flow from zoom 7 (motorways of a region)
-        val zoom = viewZoom
-        if (zoom < 7) {
-            trafficKey = null
-            _flow.value = emptyList()
-            _events.value = emptyList()
-            return
-        }
-        val grid = snapToGrid(bounds, zoom)
-        val key = "$grid|${zoom.toInt()}"
-        val now = System.currentTimeMillis()
-        if (!force && key == trafficKey && now - trafficLoadedAt < 60_000) return
-        if (trafficJob?.isActive == true && key == trafficKey) return
-        trafficKey = key
-        trafficJob?.cancel()
-        trafficJob = viewModelScope.launch {
-            // a moving map asks once it rests
-            if (!force) delay(300)
-            try {
-                _events.value = if (zoom >= 9) c.traffic.events(grid, zoom) else emptyList()
-            } catch (_: ApiException) {
-                // keep what is shown: a failed refresh is not "no traffic"
-            }
-            try {
-                var known = shapes?.takeIf { it.first == key }?.second
-                if (known == null) known = c.traffic.flowShapes(grid, zoom).also { shapes = key to it }
-                var joined = c.traffic.flow(grid, zoom, known)
-                if (joined == null) {
-                    // the service restarted or got new measuring sites: fresh shapes, once
-                    known = c.traffic.flowShapes(grid, zoom).also { shapes = key to it }
-                    joined = c.traffic.flow(grid, zoom, known)
-                }
-                if (joined != null) _flow.value = joined
-            } catch (_: ApiException) {
-            }
-            trafficLoadedAt = System.currentTimeMillis()
-        }
-    }
-
     fun setShowTraffic(show: Boolean) {
         c.settings.update { it.copy(showTraffic = show) }
-        if (show) refreshTraffic(force = true) else {
-            trafficJob?.cancel()
-            trafficKey = null
-            _flow.value = emptyList()
-            _events.value = emptyList()
-        }
+        trafficFeed.setEnabled(show)
     }
 
     fun openEvent(id: String) {
-        val brief = _events.value.firstOrNull { it.id == id } ?: return
+        val brief = events.value.firstOrNull { it.id == id } ?: return
         _ui.update { it.copy(event = brief, eventLoad = Load.LOADING) }
         push(Panel.EVENT)
         eventJob?.cancel()
@@ -1252,8 +1201,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             return false
         }
         c.settings.update { it.copy(serverUrl = url) }
-        shapes = null
-        trafficKey = null
+        trafficFeed.reset()
         _notices.trySend(Notice.SERVER_SAVED)
         return true
     }
@@ -1265,9 +1213,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Access to the local network was just granted: what failed before can load now. */
     fun onServerReachable() {
-        shapes = null
-        trafficKey = null
-        refreshTraffic(force = true)
+        trafficFeed.reset()
         if (_ui.value.panel == Panel.DIRECTIONS && _ui.value.routes.isEmpty()) loadRoutes()
     }
 

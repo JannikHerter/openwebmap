@@ -129,6 +129,14 @@ OwmApp.kt      AppContainer: everything that lives as long as the process
   (`TRANSIT_SOURCES`, a copy of the web app's `transit/sources.ts`). A
   connection is read, not navigated. Changing an option keeps the routes on the screen,
   dimmed, until the new ones arrive (also while a position is waited for first).
+- **Lane guidance** (`Router.lanes`): the router's lanes at each turn (Valhalla's
+  `trace_route` in OSRM format on the route's shape, as the web app's `nav/lanes.ts`), shown
+  from 2 km before a turn where some lanes don't lead on, on the phone and in the car (the
+  step's lanes and their image).
+- **Along the route** (`core/api/AlongRoute.kt`, the web app's `directions/alongRoute.ts`):
+  fuel, charging, places to eat or park near the planned route; one picked is added as a stop
+  where it comes on the way. In the car the same search runs during a trip (the route preview
+  has no stops) and adds the next stop without a reroute (`NavigationSession.addStop`).
 - **Place cards** show what OpenStreetMap has (opening hours with "open now" where they are
   simple enough to work out, phone, website) and what our servers know: departures at stops
   (asked again every minute while the card is on the screen, only those still to come, and
@@ -249,7 +257,10 @@ tests (Robolectric), and the map drawn into a surface is a device test.
 Category navigation, Car App Library 1.7, minimum car API level 2 (map buttons on the route
 preview need level 4, alerts level 5; both are guarded). Screens: map, search, destinations
 (home, work, saved, recent, nearby categories), route preview with up to three routes,
-navigation. Spoken directions come from the shared session.
+navigation (with lanes, and "along the route" to add a stop). Spoken directions come from the
+shared session. The car's map shows live traffic beyond the route (speeds and reports of its
+view, `map/TrafficFeed.kt`, shared with the phone's map) unless traffic is switched off on the
+phone or the app is offline.
 
 To try it without a car, use the Desktop Head Unit (DHU) with a real phone (the emulator
 images only carry a stub of Android Auto):
@@ -456,6 +467,6 @@ cd apps/android && ANDROID_SERIAL=<serial> ./gradlew :app:connectedDebugAndroidT
 ## Not in the app yet
 
 Reviews on place cards, the layers beyond traffic and satellite, live location
-sharing, lane guidance, landmarks in instructions, vehicle profiles, shared bikes in public
+sharing, landmarks in instructions, vehicle profiles, shared bikes in public
 transport plans. Car routes come without alternatives on the current stack: Valhalla answers one
 route when a departure time is sent (`date_time`), which both apps do for live traffic.

@@ -114,6 +114,11 @@ class AppContainer(
         ) { _, _, _, _ -> offlineMapHere() }.distinctUntilChanged()
     }
 
+    /** `offlineActive` as it changes (offline mode switched, the connection gone or back). */
+    val offlineActiveChanges: Flow<Boolean> by lazy {
+        combine(settings.prefs.map { it.offline }.distinctUntilChanged(), connectivity.online) { _, _ -> offlineActive }.distinctUntilChanged()
+    }
+
     /** Search: the server, or the phone's regions when it doesn't answer or offline mode is on. */
     val searchHttp = SearchHttp(
         http,

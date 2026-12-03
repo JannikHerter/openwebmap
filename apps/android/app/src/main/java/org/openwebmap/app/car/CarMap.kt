@@ -6,10 +6,12 @@ import org.openwebmap.app.core.geo.BBox
 import org.openwebmap.app.core.geo.COUNTRIES_BOUNDS
 import org.openwebmap.app.core.geo.LngLat
 import org.openwebmap.app.core.geo.bboxOf
+import org.openwebmap.app.core.api.FlowSegment
 import org.openwebmap.app.core.model.CongestionSpan
 import org.openwebmap.app.core.model.Fix
 import org.openwebmap.app.core.model.Place
 import org.openwebmap.app.core.model.Route
+import org.openwebmap.app.core.model.TrafficEvent
 import org.openwebmap.app.core.nav.NavState
 import org.openwebmap.app.data.Settings
 import org.openwebmap.app.map.MePuck
@@ -30,6 +32,9 @@ interface CarMapRenderer {
     fun setStyle(dark: Boolean, serverUrl: String, language: String, offlineMap: String? = null)
     fun setRoutes(routes: List<Route>, selected: Int)
     fun setCongestion(spans: List<CongestionSpan>)
+
+    /** Live traffic beyond the route: the speeds of the measured roads and the reports (as on the phone). */
+    fun setTraffic(flow: List<FlowSegment>, events: List<TrafficEvent>)
 
     /** Places with their role, as in `MapController.setMarkers`. */
     fun setMarkers(markers: List<Pair<Place, String>>)
@@ -56,6 +61,9 @@ interface CarMapRenderer {
 
         /** The driver pinched or double-tapped; `focus`: where, if the host said. */
         fun onZoomedByUser(delta: Double, focus: PointF?)
+
+        /** The camera came to rest: what the map shows now (for the traffic of the view). */
+        fun onViewChanged(bounds: BBox, zoom: Double) {}
     }
 }
 
@@ -72,6 +80,8 @@ class CarMap(
     private val settings: Settings,
     /** The downloaded region's map file for where the car is, while there is no connection. */
     private val offlineMap: () -> String? = { null },
+    /** Where the map looks once it rests (the session asks the traffic of that view). */
+    private val onView: (BBox, Double) -> Unit = { _, _ -> },
     private val language: () -> String,
 ) : CarMapRenderer.Listener {
 
@@ -110,6 +120,8 @@ class CarMap(
     private var drawnPuck: MePuck? = null
     private var puckDrawn = false
     private var fittedRoutes: List<Route>? = null
+    private var flow: List<FlowSegment> = emptyList()
+    private var events: List<TrafficEvent> = emptyList()
 
     init {
         renderer.listener = this
@@ -166,6 +178,19 @@ class CarMap(
         moveCamera(animate = true)
     }
 
+    /**
+     * Live traffic of the view, shown on the map in every state (as on the phone): empty while
+     * it is switched off or the app is offline (what was known before is not of now).
+     */
+    fun setTraffic(flow: List<FlowSegment>, events: List<TrafficEvent>) {
+        if (flow === this.flow && events === this.events) return
+        this.flow = flow
+        this.events = events
+        if (ready) renderer.setTraffic(flow, events)
+    }
+
+    override fun onViewChanged(bounds: BBox, zoom: Double) = onView(bounds, zoom)
+
     /** Back to the position (or to the whole of the offered routes). */
     fun recenter() {
         following = true
@@ -188,6 +213,7 @@ class CarMap(
         applyStyle()
         applyPadding()
         draw()
+        renderer.setTraffic(flow, events)
         if (!moveCamera(animate = false)) {
             // no position yet: where the phone's map was left, or the countries we have data for
             val last = settings.prefs.value.camera
