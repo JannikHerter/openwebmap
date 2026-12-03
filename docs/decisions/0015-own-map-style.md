@@ -42,8 +42,9 @@ We keep the Protomaps tiles (ADR 0003) and write our own **Map style** for them,
 - The sprite is ours too (`apps/web/public/map-sprites/<version>`, built from vendored CC0
   icons, in a folder named after its content hash so it can be cached for good); fonts stay in
   `data/assets`. The Android app always draws with the sprite it ships.
-- The road country comes from simplified outlines (~1 km) that share their borders: a road
-  within ~1 km of a border may get the neighbour's shields or, across it, the neutral one.
+- The road country comes from simplified outlines (~1 km) that share their borders and reach
+  out to sea: a road within ~1 km of a land border may get the neighbour's shields or, across
+  it, the neutral one.
 - Switched without a `?style=next` phase: the reference views (`pnpm --filter @openwebmap/web
   reference-views`) looked right in light/dark, desktop/mobile and on Android, and `pnpm perf`
   measured no slowdown (60 fps in all four scenarios, the old style 43–60). The old style and

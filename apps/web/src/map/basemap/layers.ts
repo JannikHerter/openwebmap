@@ -420,6 +420,20 @@ function roadLayers(o: BasemapOptions): LayerSpecification[] {
       12,
     ),
     buildingLayer(o),
+    // covered passages and footways in tunnels (shopping arcades, underpasses): faint, above
+    // the buildings they run through
+    line(
+      "roads_tunnels_path",
+      ["all", ["has", "is_tunnel"], ["in", KIND, ["literal", ["path", "other"]]]],
+      {
+        "line-color": p.path.foot,
+        "line-width": width(15, 0.8, 18, 2),
+        "line-dasharray": [1, 1.2],
+        "line-opacity": 0.55,
+      },
+      {},
+      15,
+    ),
     line("roads_runway", ["==", DETAIL, "runway"], {
       "line-color": p.area.runway,
       "line-width": width(10, 1, 13, 6, 18, 60),
@@ -687,11 +701,16 @@ function labelLayers(o: BasemapOptions): LayerSpecification[] {
       source,
       "source-layer": "roads",
       minzoom: 16,
-      // Protomaps has only "yes" and "no" (no "-1": those ways are drawn in their direction)
-      filter: ["all", ["==", ["get", "oneway"], "yes"], ["any", ROAD, STREETLIKE]],
+      // "-1": one-way against the way's direction
+      filter: [
+        "all",
+        ["in", ["get", "oneway"], ["literal", ["yes", "-1"]]],
+        ["any", ROAD, STREETLIKE],
+      ],
       layout: {
         "symbol-placement": "line",
         "icon-image": "oneway",
+        "icon-rotate": ["match", ["get", "oneway"], "-1", 180, 0],
         "symbol-spacing": 120,
         "icon-rotation-alignment": "map",
         "icon-size": linear(16, 0.7, 19, 1),

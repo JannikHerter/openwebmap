@@ -391,6 +391,16 @@ function forSatellite(layer: LayerSpecification): LayerSpecification | undefined
     : id.includes("major")
       ? "rgba(255, 240, 210, 0.6)"
       : "rgba(255, 255, 255, 0.4)";
+  // bridges: pedestrian streets keep their colour there too (["case", streetlike, colour, …])
+  const own = layer.paint?.["line-color"];
+  if (id === "roads_bridges" && Array.isArray(own) && own[0] === "case")
+    return {
+      ...layer,
+      paint: {
+        ...layer.paint,
+        "line-color": [...own.slice(0, 3), color] as ExpressionSpecification,
+      },
+    };
   return { ...layer, paint: { ...layer.paint, "line-color": color } };
 }
 

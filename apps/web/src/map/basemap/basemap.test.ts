@@ -44,9 +44,11 @@ describe("the map style", () => {
     });
   }
 
+  // built in the browser, not downloaded: the size is what MapLibre parses and hands to its
+  // workers, and what the Android app ships per look (docs/map-style.md#changing-the-style)
   it("stays small enough to load fast (every shield layer carries the country outlines)", () => {
     const size = JSON.stringify(buildStyle(variants[0] as StyleOptions)).length;
-    expect(size).toBeLessThan(450_000);
+    expect(size).toBeLessThan(550_000);
   });
 });
 
@@ -160,6 +162,15 @@ describe("country outlines (for the shields)", () => {
       ["BE", [4.352, 50.847]], // Brussels
       ["LU", [6.13, 49.611]], // Luxembourg
       ["DE", [6.637, 49.75]], // Trier
+      // coasts, dams and islands (the coast is pushed out to sea)
+      ["NL", [5.1854, 53.0093]], // A7 on the Afsluitdijk
+      ["NL", [3.8564, 51.7633]], // N57 on the Brouwersdam
+      ["NL", [3.573, 51.442]], // Vlissingen
+      ["NL", [3.441, 51.529]], // Westkapelle
+      ["DE", [7.155, 53.707]], // Norderney
+      ["DE", [6.665, 53.588]], // Borkum
+      ["DE", [8.569, 54.692]], // Wyk auf Föhr
+      ["DE", [13.64, 54.516]], // Sassnitz
     ];
     for (const [code, point] of towns) {
       const hits = Object.entries(COUNTRY_OUTLINES)
@@ -255,7 +266,7 @@ describe("road shields", () => {
         kind_detail: "motorway",
         ref: "A 8",
         network_2: "e-road",
-        shield_text_2: "E 52",
+        shield_text_2: "E52",
       }),
     ).toEqual([
       ["A8", "blue"],
@@ -326,6 +337,31 @@ describe("road shields", () => {
     expect(texts("BE", { ref: "N9;N460;N466" }, 16)).toEqual(["N9", "N460", "N466"]);
   });
 
+  it("numbers from the route relations too: shield_text, two E numbers, no repeats", () => {
+    // Liège: the way says only E25, the relation A602 (in Belgium the E number first)
+    expect(looks("BE", { kind_detail: "motorway", ref: "E25", shield_text: "A602" })).toEqual([
+      ["E25", "green"],
+      ["A602", "outlined"],
+    ]);
+    // Luxembourg's A6 is E25 and E44
+    const a6 = {
+      kind_detail: "motorway",
+      ref: "A6",
+      shield_text: "A6",
+      network_1: "e-road",
+      shield_text_1: "E25",
+      network_2: "e-road",
+      shield_text_2: "E44",
+    };
+    expect(texts("LU", a6, 16)).toEqual(["A6", "E25", "E44"]);
+    // the same number in the ref and the relation once
+    const a8 = { ref: "A 8", shield_text: "A8", network_1: "e-road", shield_text_1: "E52" };
+    expect(texts("DE", a8, 16)).toEqual(["A8", "E52"]);
+    expect(texts("DE", { ...a8, ref: "A 8;E 52" }, 16)).toEqual(["A8", "E52"]);
+    // "A8" isn't part of "A81"
+    expect(texts("NL", { ref: "A81", shield_text: "A8" }, 16)).toEqual(["A81", "A8"]);
+  });
+
   it("Luxembourg: A and B blue, N red, CR yellow", () => {
     expect(looks("LU", { kind_detail: "motorway", ref: "A1" })).toEqual([["A1", "blue"]]);
     expect(looks("LU", { kind_detail: "primary", ref: "N7" })).toEqual([["N7", "red"]]);
@@ -340,7 +376,7 @@ describe("road shields", () => {
 
   it("at most three shields; a name-like or too long ref isn't drawn as a road number", () => {
     expect(texts("DE", { ref: "B 1;B 2;B 3;B 4" }, 16)).toEqual(["B1", "B2", "B3"]);
-    expect(looks("DE", { ref: "Am Bach" })).toEqual([["AmBach", "white"]]);
+    expect(texts("DE", { ref: "Am Bach" }, 16)).toEqual([]);
     expect(texts("DE", { ref: "Ortsumgehung Nord" }, 16)).toEqual([]);
   });
 });

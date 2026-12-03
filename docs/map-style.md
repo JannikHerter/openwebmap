@@ -54,16 +54,23 @@ it (map clicks, category search, navigation; Android `MapController`).
 ## Road shields
 
 `ref` holds a road's numbers separated by `;`, written differently per country ("B 10" in
-Germany and Luxembourg, "N230" in the Netherlands and Belgium). E numbers come from `ref` or,
-when only the route relation carries them, from `network_N`/`shield_text_N` (`e-road`).
+Germany and Luxembourg, "N230" in the Netherlands and Belgium). The route relations add
+`shield_text` (taken when the ref lacks it: a Belgian way tagged only "E25" on the A602) and
+their E numbers as `network_N`/`shield_text_N` (`e-road`; up to two are shown). A number that
+comes twice ("A 8" and "A8") is shown once; a ref without a digit in its first three
+characters is a name, not a number, and gets no shield.
 
 - **Country** by `within` on simplified outlines (~1 km), not by the number: `A12` exists in
   three of our countries. The outlines share their borders exactly (tested), so a road gets one
-  country's shields; outside the four, or across a border, a neutral white shield.
+  country's shields; outside the four, or across a border, a neutral white shield. Coasts are
+  pushed ~3 km out to sea, so dams (Afsluitdijk), coastal towns and islands stay inside.
 - **Up to three shields** side by side, one symbol layer per slot (`roads_shields_de`,
   `roads_shields_de_2`, `roads_shields_de_3`, …). Slot 1 is placed first, so it wins collisions.
   E numbers go last, except in Belgium, where they come first. Each number shows from its own
-  zoom (below); the ones shown close up without gaps and are centred on the line together.
+  zoom (below); the ones shown close up without gaps and are centred together on the middle of
+  each piece of road (`line-center`: the same point in every slot's layer; with `line`
+  MapLibre joins touching pieces per layer, and the slots would drift apart where a second
+  number begins).
 - **Colours** follow the signs (Americana's CC0 shield definitions for NL/BE/LU):
 
   | Country | Shields                                                                     |
@@ -89,7 +96,7 @@ when only the route relation carries them, from `network_N`/`shield_text_N` (`e-
 
 ## Close zoom
 
-House numbers from 17 (buildings' `addr_housenumber`, address points), one-way arrows from 16,
+House numbers from 17 (buildings' `addr_housenumber`), one-way arrows from 16,
 paths dashed by type (footway, cycleway, track, steps, bridleway) from 14, car parks from 15,
 building outlines, and village and town names larger and in Medium. Road tints stay pale on
 purpose: the traffic layer (with a dark casing) draws green to red on top.
@@ -116,5 +123,7 @@ purpose: the traffic layer (with a dark casing) draws green to red on top.
 5. `pnpm --filter @openwebmap/web perf` against the old style for anything that adds layers or
    large expressions.
 
-The style must stay valid (`validateStyleMin`, tested) and under 450 kB (tested; every shield
-layer carries the country outlines).
+The style must stay valid (`validateStyleMin`, tested) and under 550 kB (tested). It is built
+in the browser, not downloaded, so the size is what MapLibre parses and hands to its workers
+(and what the Android app ships per look). Most of it is the shields: every shield layer
+carries the country outlines, and every layout property repeats the parsing of the numbers.

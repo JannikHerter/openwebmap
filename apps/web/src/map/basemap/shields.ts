@@ -94,7 +94,15 @@ function codes(country: ShieldCountry, p: E, d: E): E {
       "cw",
     ],
   };
-  return ["case", ["==", p, "E"], "6g", rules[country]];
+  return [
+    "case",
+    ["==", p, "E"],
+    "6g",
+    // no digit in the first three characters: a name ("Am Bach"), not a road number
+    ["all", ["==", p, ""], ["!", ["in", ["slice", d, 0, 1], "0123456789"]]],
+    "zw",
+    rules[country],
+  ];
 }
 
 /** The text on a shield: the number without its first space ("B 312" → "B312"). */
@@ -142,45 +150,78 @@ function token(country: ShieldCountry, i: number): E {
   ];
 }
 
-/** The E number of a route relation, if the ref doesn't carry it. */
-const E_FROM_NETWORK: E = [
-  "case",
-  ["==", ["get", "network_1"], "e-road"],
-  ["coalesce", ["get", "shield_text_1"], ""],
-  ["==", ["get", "network_2"], "e-road"],
-  ["coalesce", ["get", "shield_text_2"], ""],
-  ["==", ["get", "network_3"], "e-road"],
-  ["coalesce", ["get", "shield_text_3"], ""],
-  "",
+/** The road's numbers: its `ref`, and the route relation's `shield_text` if the ref lacks it. */
+const NUMBERS: E = [
+  "let",
+  "ref",
+  ["coalesce", ["get", "ref"], ""],
+  "st",
+  ["coalesce", ["get", "shield_text"], ""],
+  [
+    "case",
+    // already in the ref, as a whole number
+    [
+      "any",
+      ["==", v("st"), ""],
+      ["in", ["concat", ";", v("st"), ";"], ["concat", ";", v("ref"), ";"]],
+    ],
+    v("ref"),
+    ["==", v("ref"), ""],
+    v("st"),
+    ["concat", v("ref"), ";", v("st")],
+  ],
 ];
+
+/** Key of the E number of route relation `i` (1–3), "" if it is none. */
+function relationE(i: number): E {
+  return [
+    "case",
+    ["all", ["==", ["get", `network_${i}`], "e-road"], ["has", `shield_text_${i}`]],
+    // written without a space in the tiles ("E52")
+    ["concat", "6g", ["get", `shield_text_${i}`]],
+    "",
+  ];
+}
+
+/** How many shields a road can have at most, for the filters (duplicates counted). */
+export const NUMBER_COUNT: E = [
+  "+",
+  ["length", ["split", NUMBERS, ";"]],
+  ...[1, 2, 3].map((i) => ["case", ["==", ["get", `network_${i}`], "e-road"], 1, 0]),
+] as unknown as E;
 
 /**
  * Binds `s0`, `s1`, `s2` (the keys of the shields, "" for none) around `body`: the road's
- * numbers without E numbers, then its E number; in Belgium the E number first. Also `q0`–`q2`,
- * their zoom codes.
+ * numbers without E numbers, then up to two E numbers (from the ref, else the route
+ * relations); in Belgium the E numbers first. Duplicates ("A 8" in the ref, "A8" in
+ * `shield_text`) count once. Also `q0`–`q2`, their zoom codes.
  */
 function withSlots(country: ShieldCountry, body: E): E {
   const k = (i: number) => v(`k${i}`);
-  // m: the token is a road number other than an E number; e: an E number
+  // u: the token is there and not a repeat; m: a road number other than an E number; x: an E number
   const m = (i: number) => v(`m${i}`);
-  const n0: E = ["case", m(0), k(0), m(1), k(1), m(2), k(2), ""];
-  const n1: E = [
-    "case",
-    m(0),
-    ["case", m(1), k(1), m(2), k(2), ""],
-    m(1),
-    ["case", m(2), k(2), ""],
-    "",
+  const x = (i: number) => v(`x${i}`);
+  /** The first and second of `items` whose flag is set, without gaps. */
+  const firstTwo = (flag: (i: number) => E): [E, E] => [
+    ["case", flag(0), k(0), flag(1), k(1), flag(2), k(2), ""],
+    [
+      "case",
+      flag(0),
+      ["case", flag(1), k(1), flag(2), k(2), ""],
+      flag(1),
+      ["case", flag(2), k(2), ""],
+      "",
+    ],
   ];
+  const [n0, n1] = firstTwo(m);
   const n2: E = ["case", ["all", m(0), m(1), m(2)], k(2), ""];
-  const fromNetwork: E = [
-    "let",
-    "x",
-    E_FROM_NETWORK,
-    ["case", ["==", v("x"), ""], "", ["concat", "6g", display(v("x"))]],
-  ];
-  const e: E = ["case", v("e0"), k(0), v("e1"), k(1), v("e2"), k(2), fromNetwork];
+  const [te0, te1] = firstTwo(x);
   const has = (name: string): E => ["!=", v(name), ""];
+  const g = (i: number) => v(`g${i}`);
+  // the relations' E numbers that aren't the first one already
+  const other = (i: number): E => ["all", ["!=", g(i), ""], ["!=", g(i), v("ea")]];
+  const ea: E = ["case", has("te0"), v("te0"), has("g1"), g(1), has("g2"), g(2), g(3)];
+  const eb: E = ["case", has("te1"), v("te1"), other(1), g(1), other(2), g(2), other(3), g(3), ""];
   // "" (no shield) as zoom "z": never
   const q = (i: number): E => ["slice", ["concat", v(`s${i}`), "z"], 0, 1];
   const slots: E =
@@ -188,28 +229,38 @@ function withSlots(country: ShieldCountry, body: E): E {
       ? [
           "let",
           "s0",
-          ["case", has("e"), v("e"), v("n0")],
+          ["case", has("ea"), v("ea"), v("n0")],
           "s1",
-          ["case", has("e"), v("n0"), v("n1")],
+          ["case", has("ea"), ["case", has("eb"), v("eb"), v("n0")], v("n1")],
           "s2",
-          ["case", has("e"), v("n1"), v("n2")],
+          ["case", has("ea"), ["case", has("eb"), v("n0"), v("n1")], v("n2")],
           ["let", "q0", q(0), "q1", q(1), "q2", q(2), body],
         ]
       : [
           "let",
           "s0",
-          ["case", has("n0"), v("n0"), v("e")],
+          ["case", has("n0"), v("n0"), v("ea")],
           "s1",
-          ["case", has("n0"), ["case", has("n1"), v("n1"), v("e")], ""],
+          ["case", has("n0"), ["case", has("n1"), v("n1"), v("ea")], v("eb")],
           "s2",
-          ["case", ["all", has("n0"), has("n1")], ["case", has("n2"), v("n2"), v("e")], ""],
+          ["case", has("n1"), ["case", has("n2"), v("n2"), v("ea")], has("n0"), v("eb"), ""],
           ["let", "q0", q(0), "q1", q(1), "q2", q(2), body],
         ];
-  const isE = (i: number): E => ["==", ["slice", k(i), 1, 2], "g"];
+  const unique: E[] = [
+    has("k0"),
+    ["all", has("k1"), ["!=", k(1), k(0)]],
+    ["all", has("k2"), ["!=", k(2), k(0)], ["!=", k(2), k(1)]],
+  ];
+  const flags = (i: number): unknown[] => [
+    `x${i}`,
+    ["all", unique[i], ["==", ["slice", k(i), 1, 2], "g"]],
+    `m${i}`,
+    ["all", unique[i], ["!=", ["slice", k(i), 1, 2], "g"]],
+  ];
   return [
     "let",
     "r",
-    ["split", ["coalesce", ["get", "ref"], ["get", "shield_text"], ""], ";"],
+    ["split", NUMBERS, ";"],
     [
       "let",
       "k0",
@@ -220,25 +271,32 @@ function withSlots(country: ShieldCountry, body: E): E {
       token(country, 2),
       [
         "let",
-        "e0",
-        isE(0),
-        "e1",
-        isE(1),
-        "e2",
-        isE(2),
+        ...flags(0),
+        ...flags(1),
+        ...flags(2),
         [
           "let",
-          "m0",
-          ["all", has("k0"), ["!", v("e0")]],
-          "m1",
-          ["all", has("k1"), ["!", v("e1")]],
-          "m2",
-          ["all", has("k2"), ["!", v("e2")]],
-          ["let", "n0", n0, "n1", n1, "n2", n2, "e", e, slots],
+          "n0",
+          n0,
+          "n1",
+          n1,
+          "n2",
+          n2,
+          "te0",
+          te0,
+          "te1",
+          te1,
+          "g1",
+          relationE(1),
+          "g2",
+          relationE(2),
+          "g3",
+          relationE(3),
+          ["let", "ea", ea, ["let", "eb", eb, slots]],
         ],
       ],
     ],
-  ];
+  ] as unknown as E;
 }
 
 /**
@@ -366,20 +424,14 @@ export function shieldLayers(source: string): LayerSpecification[] {
           "all",
           ["in", ["get", "kind"], ["literal", ["highway", "major_road", "minor_road"]]],
           ["any", ["has", "ref"], ["has", "shield_text"]],
-          [
-            "<",
-            slot,
-            [
-              "+",
-              ["length", ["split", ["coalesce", ["get", "ref"], ["get", "shield_text"]], ";"]],
-              ["case", ["==", E_FROM_NETWORK, ""], 0, 1],
-            ],
-          ],
+          ["<", slot, NUMBER_COUNT],
           where(country),
         ] as FilterSpecification,
         layout: {
-          "symbol-placement": "line",
-          "symbol-spacing": ["interpolate", ["linear"], ["zoom"], 6, 200, 12, 260, 16, 360],
+          // one group in the middle of each piece of road, the same point in every slot's layer.
+          // Not "line": MapLibre joins touching pieces with the same text per layer, so where
+          // "B 10" becomes "B 10;B 14" the slots would join different pieces and drift apart.
+          "symbol-placement": "line-center",
           // the colour inside the text, not as a data-driven `text-color`: MapLibre sends a
           // paint expression along with every tile, and this one is large
           "text-field": shield([
