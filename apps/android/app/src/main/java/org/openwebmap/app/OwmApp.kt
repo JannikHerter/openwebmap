@@ -34,6 +34,7 @@ import org.openwebmap.app.core.api.Http
 import org.openwebmap.app.core.api.Router
 import org.openwebmap.app.core.api.PlacesApi
 import org.openwebmap.app.core.api.ChargingApi
+import org.openwebmap.app.core.api.ParkingApi
 import org.openwebmap.app.core.api.TrafficApi
 import org.openwebmap.app.core.api.TransitApi
 import org.openwebmap.app.core.nav.NavigationSession
@@ -144,6 +145,7 @@ class AppContainer(
         strings::arriveAtStop,
     )
     val charging = ChargingApi(http)
+    val parking = ParkingApi(http)
     val transit = TransitApi(http) { strings.language }
     val placeInfo = PlacesApi(http) { strings.language }
     val images = Images(http)

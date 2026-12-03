@@ -74,6 +74,10 @@ import org.openwebmap.app.core.geo.distanceM
 import org.openwebmap.app.core.geo.LngLat
 import org.openwebmap.app.core.model.Fix
 import org.openwebmap.app.core.model.matchCategory
+import org.openwebmap.app.core.model.Category
+import org.openwebmap.app.core.model.ChargerFilter
+import org.openwebmap.app.core.model.hasChargerData
+import org.openwebmap.app.core.api.freeLabel
 import org.openwebmap.app.core.model.Place
 import org.openwebmap.app.core.model.PlaceLabel
 import org.openwebmap.app.core.model.Route
@@ -168,6 +172,7 @@ fun PlaceRow(
     trailing: String? = null,
     testTag: String? = null,
     action: (@Composable () -> Unit)? = null,
+    extra: (@Composable () -> Unit)? = null,
 ) {
     Row(
         Modifier.fillMaxWidth().then(if (testTag != null) Modifier.testTag(testTag) else Modifier)
@@ -186,6 +191,7 @@ fun PlaceRow(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
+            extra?.invoke()
         }
         trailing?.let { Text(it, Modifier.padding(start = 8.dp), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
         action?.invoke()
@@ -493,6 +499,27 @@ private fun PlacePanel(vm: AppViewModel, ui: UiState, place: Place, saved: Place
             DepartureRows(departures, place.name)
             TransitAttribution()
         }
+        // a charging station's live state, a car park's free spaces, asked for again while the card is looked at
+        if (extras != null && (isChargingStation(place) || isCarPark(place))) {
+            val owner = LocalLifecycleOwner.current
+            LaunchedEffect(place.id, owner) {
+                owner.repeatOnLifecycle(Lifecycle.State.STARTED) {
+                    while (true) {
+                        vm.refreshLive(place)
+                        boardNow = vm.now()
+                        delay(if (isChargingStation(place)) CHARGING_REFRESH_MS else PARKING_REFRESH_MS)
+                    }
+                }
+            }
+        }
+        extras?.live?.charger?.let { loc ->
+            SectionDivider()
+            ChargingInfo(loc, extras.live.chargerFetched, boardNow)
+        }
+        extras?.live?.parking?.takeIf { freeLabel(it) != null }?.let { site ->
+            SectionDivider()
+            ParkingInfo(site, boardNow)
+        }
         extras?.media?.takeIf { it.photos.isNotEmpty() || it.description != null }?.let { media ->
             SectionDivider()
             PlaceMediaSection(vm, media, place.name)
@@ -540,11 +567,13 @@ private fun CategoryPanel(vm: AppViewModel, ui: UiState, fix: Fix?) {
                 StatusRow(stringResource(R.string.searchError), onRetry = { vm.openCategory(category, near) })
                 if (ui.searchNeedsRegion) OfflineMapsLink(vm)
             }
-            Load.DONE -> if (ui.categoryPlaces.isEmpty()) StatusRow(stringResource(R.string.noneInView)) else if (ui.categoryFromPhone) OfflineHint()
+            Load.DONE -> if (ui.categoryShown.isEmpty()) StatusRow(stringResource(R.string.noneInView)) else if (ui.categoryFromPhone) OfflineHint()
             Load.IDLE -> Unit
         }
+        CategoryFilters(vm, ui, category)
+        val shown = ui.categoryShown
         LazyColumn(Modifier.testTag("categoryResults")) {
-            items(ui.categoryPlaces, key = { it.id }) { place ->
+            items(shown, key = { it.id }) { place ->
                 // (rows fade in as results arrive, and slide when the list changes)
                 Box(Modifier.animateItem()) {
                     PlaceRow(
@@ -552,6 +581,61 @@ private fun CategoryPanel(vm: AppViewModel, ui: UiState, fix: Fix?) {
                         category.icon,
                         onClick = { vm.showPlace(place) },
                         trailing = (near?.lngLat ?: fix?.lngLat)?.let { formatDistance(distanceM(it, place.lngLat), locale) },
+                        extra = {
+                            place.tags["opening_hours"]?.let { openState(it) }?.let { (open, text) ->
+                                Text(text, style = MaterialTheme.typography.bodyMedium, color = if (open) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error)
+                            }
+                            ui.categoryLive[place.id]?.let { LiveBadge(it) }
+                        },
+                    )
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Over the list: "Open now", the charging list's plug and power filters (only those some station
+ * of the list has, and those switched on), and "Search this area" once the map was moved.
+ */
+@Composable
+private fun CategoryFilters(vm: AppViewModel, ui: UiState, category: Category) {
+    Column {
+        if (ui.categoryMoved && ui.near == null) {
+            TextButton(onClick = { vm.searchThisArea() }, modifier = Modifier.padding(horizontal = 8.dp).testTag("searchThisArea")) {
+                OwmIcon(R.drawable.ic_search, null, size = 18.dp)
+                Text(stringResource(R.string.searchThisArea), Modifier.padding(start = 8.dp))
+            }
+        }
+        Row(
+            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            FilterChip(
+                selected = ui.openOnly,
+                onClick = { vm.setOpenOnly(!ui.openOnly) },
+                label = { Text(stringResource(R.string.openNow)) },
+                leadingIcon = { OwmIcon(R.drawable.ic_clock, null, size = 18.dp) },
+                modifier = Modifier.testTag("openOnly"),
+            )
+            if (category == Category.CHARGING) {
+                for (filter in ChargerFilter.entries) {
+                    val on = filter in ui.chargerFilters
+                    if (!on && ui.categoryPlaces.none { hasChargerData(it.tags, filter) }) continue
+                    FilterChip(
+                        selected = on,
+                        onClick = { vm.toggleChargerFilter(filter) },
+                        label = {
+                            Text(
+                                when (filter) {
+                                    ChargerFilter.TYPE2 -> stringResource(R.string.plugType2)
+                                    ChargerFilter.CCS -> stringResource(R.string.plugCcs)
+                                    ChargerFilter.CHADEMO -> stringResource(R.string.plugChademo)
+                                    ChargerFilter.FAST -> stringResource(R.string.chargerFast)
+                                },
+                            )
+                        },
+                        modifier = Modifier.testTag("charger_${filter.name.lowercase()}"),
                     )
                 }
             }

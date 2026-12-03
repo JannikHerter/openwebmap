@@ -1,0 +1,133 @@
+package org.openwebmap.app.core.api
+
+import kotlinx.serialization.Serializable
+import org.openwebmap.app.core.geo.BBox
+import org.openwebmap.app.core.geo.LngLat
+import org.openwebmap.app.core.geo.distanceM
+import java.util.Locale
+
+/*
+ * Live free spaces of car parks from our places service (`/v1/parking`: MobiData BW in
+ * Germany, RDW in the Netherlands). A port of the web app's parking/parking.ts and the types
+ * of packages/shared ("ParkingSite").
+ */
+
+@Serializable
+data class ParkingSite(
+    val id: String,
+    val name: String = "",
+    val lngLat: List<Double>,
+    /** Spaces in total and free right now (free null = no live count). */
+    val capacity: Int? = null,
+    val free: Int? = null,
+    /** Closed now, or reported full. */
+    val open: Boolean? = null,
+    val full: Boolean? = null,
+    /** When the operator last counted (ISO). */
+    val updated: String? = null,
+    /** The operator's page. */
+    val url: String? = null,
+    /** mobidata-bw or rdw. */
+    val source: String = "rdw",
+    /** Who published it, where the licence asks to name them ("Stadt Freiburg"). */
+    val publisher: String? = null,
+) {
+    val at: LngLat get() = LngLat(lngLat.getOrElse(0) { 0.0 }, lngLat.getOrElse(1) { 0.0 })
+}
+
+@Serializable
+private data class ParkingResponse(val sites: List<ParkingSite> = emptyList())
+
+/** The platforms the counts come through, as their licences ask to name them. */
+val PARKING_SOURCES = mapOf("mobidata-bw" to "via MobiData BW (DL-DE-BY-2.0, CC BY 4.0, CC0)", "rdw" to "RDW (CC0)")
+
+/** Answers of the last minute are reused (counts change every few minutes). */
+private const val REUSE_MS = 60_000L
+
+class ParkingApi(private val http: Http, private val nowMs: () -> Long = System::currentTimeMillis) {
+    private class Recent(val box: BBox, val at: Long, val sites: List<ParkingSite>)
+
+    private val recent = ArrayList<Recent>()
+
+    /** The car parks with live counts in a box; none when the service has no answer. */
+    suspend fun inBox(box: BBox): List<ParkingSite> {
+        // the list's area answers the availability of its car parks and a card opened from it
+        val now = nowMs()
+        val hit = synchronized(recent) {
+            recent.firstOrNull { now - it.at < REUSE_MS && it.box.west <= box.west && it.box.south <= box.south && it.box.east >= box.east && it.box.north >= box.north }
+        }
+        if (hit != null) return hit.sites.filter { box.contains(it.at) }
+        val bbox = listOf(box.west, box.south, box.east, box.north).joinToString(",") { String.format(Locale.ROOT, "%.5f", it) }
+        val res = try {
+            http.get("/api/places/v1/parking", listOf("bbox" to bbox))
+        } catch (_: ApiException) {
+            return emptyList()
+        }
+        if (!res.ok) return emptyList()
+        val sites = runCatching { lenientJson.decodeFromString<ParkingResponse>(res.body).sites }.getOrNull() ?: return emptyList()
+        synchronized(recent) {
+            recent.add(0, Recent(box, now, sites))
+            while (recent.size > 4) recent.removeAt(recent.lastIndex)
+        }
+        return sites
+    }
+}
+
+private val P_NUMBER = Regex("\\bP\\s?(\\d{1,2})\\b", RegexOption.IGNORE_CASE)
+
+/** "P2" in "Hoog Catharijne P2", "Parkhaus P 5": the number operators sign car parks by. */
+private fun pNumber(name: String?) = name?.let { P_NUMBER.find(it)?.groupValues?.get(1) }
+
+/** "Schwabentor" and "Schwabentor (P16)", or two names with the same P-number. */
+fun sameCarPark(a: String?, b: String?): Boolean {
+    val pa = pNumber(a)
+    val pb = pNumber(b)
+    if (pa != null && pb != null) return pa == pb
+    fun bare(s: String?) = (s ?: "").replace(Regex("\\(?\\bP\\s?\\d{1,2}\\b\\)?", RegexOption.IGNORE_CASE), "")
+        .lowercase().replace(Regex("[^\\p{L}\\p{N}]+"), " ").trim()
+    val x = bare(a)
+    return x.length >= 3 && x == bare(b)
+}
+
+/** An OSM car park (or any place) to give a feed site to. */
+data class ParkSpot(val id: String, val name: String?, val at: LngLat)
+
+/**
+ * Feed sites for a list of OSM car parks, each site to at most one car park, within `maxM`
+ * (RDW locates a facility by its entrance, OSM by the car park's middle). Pairs with the same
+ * P-number first, then the closest pairs: in a cluster (Hoog Catharijne's P2–P5 within 100 m)
+ * nearest-per-car-park gave one garage its neighbour's count.
+ */
+fun assignSites(parks: List<ParkSpot>, sites: List<ParkingSite>, maxM: Double = 120.0): Map<String, ParkingSite> {
+    data class Pair(val park: String, val site: ParkingSite, val score: Double)
+    val pairs = ArrayList<Pair>()
+    for (park in parks) {
+        for (site in sites) {
+            val d = distanceM(site.at, park.at)
+            if (d > maxM) continue
+            val p = pNumber(park.name)
+            val q = pNumber(site.name)
+            // a different P-number is another car park, whatever the distance
+            if (p != null && q != null && p != q) continue
+            pairs += Pair(park.id, site, d - if (p != null && p == q) 1000 else 0)
+        }
+    }
+    pairs.sortBy { it.score }
+    val out = LinkedHashMap<String, ParkingSite>()
+    val used = HashSet<String>()
+    for ((park, site) in pairs) {
+        if (park in out || site.id in used) continue
+        out[park] = site
+        used += site.id
+    }
+    return out
+}
+
+/** Free spaces (and of how many), or null when the site has no live count; full is full, whatever it counts. */
+data class FreeSpaces(val free: Int, val total: Int? = null)
+
+fun freeLabel(site: ParkingSite): FreeSpaces? {
+    val free = site.free ?: return null
+    return FreeSpaces(if (site.full == true) 0 else free, site.capacity?.takeIf { it > 0 })
+}
+

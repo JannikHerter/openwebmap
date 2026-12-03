@@ -213,6 +213,27 @@ class AppFlowTest {
     }
 
     @Test
+    fun carParksShowTheirFreeSpacesInTheListAndOnTheCard() {
+        launch()
+        compose.waitUntil(15_000) { app.container.settings.prefs.value.camera != null }
+        compose.onAllNodesWithText(app.getString(R.string.parking)).onFirst().performScrollTo().performClick()
+        waitForTag("categoryResults")
+        compose.waitUntil(20_000) { compose.onAllNodesWithTag("liveCount", useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() }
+        compose.onAllNodesWithText(app.getString(R.string.parkingFree, "12"), useUnmergedTree = true).onFirst().assertExists()
+        compose.onAllNodesWithText("Total").onFirst().performClick()
+        waitForTag("parkingInfo")
+        compose.onNodeWithText(app.getString(R.string.parkingFreeOf, "12", "300")).assertExists()
+        // "Open now" keeps the ones open around the clock and leaves out the Shell without hours
+        pressBack()
+        waitForTag("openOnly")
+        val shells = { compose.onAllNodesWithText("Shell").fetchSemanticsNodes().size }
+        compose.waitUntil(5_000) { shells() == 2 }
+        compose.onNodeWithTag("openOnly").performClick()
+        compose.waitUntil(5_000) { shells() == 1 }
+        compose.onAllNodesWithTag("liveCount", useUnmergedTree = true).onFirst().assertExists()
+    }
+
+    @Test
     fun aWordForACategoryInTheSearchOffersThosePlacesNearby() {
         launch()
         compose.waitUntil(15_000) { app.container.settings.prefs.value.camera != null }

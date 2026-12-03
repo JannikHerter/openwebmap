@@ -52,6 +52,24 @@ import org.openwebmap.app.core.model.PlaceLabel
 import org.openwebmap.app.core.model.Route
 import org.openwebmap.app.core.model.RouteOptions
 import org.openwebmap.app.core.api.ChargersUnavailableException
+import org.openwebmap.app.core.api.ChargeLocation
+import org.openwebmap.app.core.api.ParkSpot
+import org.openwebmap.app.core.api.ParkingSite
+import org.openwebmap.app.core.api.assignSites
+import org.openwebmap.app.core.api.availability
+import org.openwebmap.app.core.api.boxAround
+import org.openwebmap.app.core.api.freeLabel
+import org.openwebmap.app.core.api.freshStatus
+import org.openwebmap.app.core.api.namesOperator
+import org.openwebmap.app.core.api.nearestLocation
+import org.openwebmap.app.core.api.placeFromLocation
+import org.openwebmap.app.core.api.sameCarPark
+import org.openwebmap.app.core.api.tidyName
+import org.openwebmap.app.core.model.ChargerFilter
+import org.openwebmap.app.core.model.matchesCharger
+import org.openwebmap.app.core.text.openAt
+import org.openwebmap.app.core.text.simpleSchedule
+import java.util.Calendar
 import org.openwebmap.app.core.api.PlannedTime
 import org.openwebmap.app.core.api.AirQuality
 import org.openwebmap.app.core.api.RadarFrame
@@ -127,6 +145,14 @@ data class UiState(
     val categoryPlaces: List<Place> = emptyList(),
     val categoryLoad: Load = Load.IDLE,
     val categoryFromPhone: Boolean = false,
+    /** Live counts of the list's charging stations and car parks, by place id. */
+    val categoryLive: Map<String, LiveCount> = emptyMap(),
+    /** The charging list's plug and power filters. */
+    val chargerFilters: Set<ChargerFilter> = emptySet(),
+    /** Only what is open now (where the opening hours are simple enough to tell). */
+    val openOnly: Boolean = false,
+    /** The map was moved by hand since the list was searched around the view: "Search this area". */
+    val categoryMoved: Boolean = false,
     /** Start of the trip; null = the device's position. */
     val from: Place? = null,
     val to: Place? = null,
@@ -183,7 +209,28 @@ data class UiState(
 ) {
     val panel: Panel get() = stack.last()
     val route: Route? get() = routes.getOrNull(selectedRoute)
+
+    /** The list's places that pass its filters (web: CategoryPanel.tsx `visible`). */
+    val categoryShown: List<Place>
+        get() = if (!openOnly && chargerFilters.isEmpty()) categoryPlaces
+        else {
+            val now = Calendar.getInstance()
+            categoryPlaces.filter { p ->
+                (!openOnly || p.tags["opening_hours"]?.let(::simpleSchedule)?.let { openAt(it, now) } == true) &&
+                    (category != Category.CHARGING || matchesCharger(p.tags, chargerFilters))
+            }
+        }
 }
+
+/** "2 of 4 free" at a charging station or a car park (`total` null: a car park that counts no total). */
+data class LiveCount(val free: Int, val total: Int?, val parking: Boolean)
+
+/** A charging station's or car park's live state on its card, asked for again while the card is open. */
+data class PlaceLive(val charger: ChargeLocation? = null, val chargerFetched: String? = null, val parking: ParkingSite? = null)
+
+fun isChargingStation(place: Place) = place.category == "amenity=charging_station"
+
+fun isCarPark(place: Place) = place.category == "amenity=parking" || place.id.startsWith("rdw:") || place.id.startsWith("mobidata-bw:")
 
 /**
  * Charging stops for `route` (web: EvStops.tsx). `LOADING`: being looked for; `DONE` with
@@ -238,6 +285,8 @@ data class PlaceExtras(
     val warnings: List<WeatherWarning> = emptyList(),
     /** The air quality at the nearest measuring station. */
     val air: AirQuality? = null,
+    /** Live availability of a charging station, free spaces of a car park. */
+    val live: PlaceLive = PlaceLive(),
     val departures: DepartureBoard? = null,
     /** The board could not be asked for again: its times are of a while ago. */
     val departuresStale: Boolean = false,
@@ -410,7 +459,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                     via = emptyList(), transit = null, itinerary = null, tripTime = null, arriveBy = false,
                 )
                 Panel.TRANSIT_TRIP -> next.copy(itinerary = null)
-                Panel.CATEGORY -> next.copy(category = null, categoryPlaces = emptyList())
+                Panel.CATEGORY -> next.copy(category = null, categoryPlaces = emptyList(), categoryLive = emptyMap(), chargerFilters = emptySet(), openOnly = false, categoryMoved = false)
                 Panel.EVENT -> next.copy(event = null)
                 Panel.SEARCH -> next.copy(query = "", results = emptyList(), searchLoad = Load.IDLE)
                 else -> next
@@ -470,7 +519,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     /** The user moved the map by hand: stop keeping the position in the middle. */
     fun onMapMovedByUser() = _ui.update {
-        if (nav.value != null) it.copy(navFollowing = false) else it.copy(following = false)
+        if (nav.value != null) it.copy(navFollowing = false)
+        else it.copy(following = false, categoryMoved = it.categoryMoved || (it.panel == Panel.CATEGORY && it.near == null && it.categoryLoad == Load.DONE))
     }
 
     fun recenter() = _ui.update { it.copy(navFollowing = true) }
@@ -801,8 +851,22 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun openCategory(category: Category, near: Place? = null) {
         val (at, zoom) = searchCenter(near)
         val center = at ?: return
-        _ui.update { it.copy(category = category, categoryPlaces = emptyList(), categoryLoad = Load.LOADING, near = near) }
+        _ui.update { it.copy(category = category, categoryPlaces = emptyList(), categoryLoad = Load.LOADING, near = near, categoryLive = emptyMap(), categoryMoved = false) }
         push(Panel.CATEGORY)
+        loadCategory(category, near, center, zoom, fit = true)
+    }
+
+    /** The list again around the middle of the map as it is now (web: "Search this area"). */
+    fun searchThisArea() {
+        val s = _ui.value
+        val category = s.category ?: return
+        val center = viewCenter ?: return
+        _ui.update { it.copy(categoryPlaces = emptyList(), categoryLoad = Load.LOADING, categoryLive = emptyMap(), categoryMoved = false) }
+        // (the view stays as the user put it)
+        loadCategory(category, null, center, viewZoom, fit = false)
+    }
+
+    private fun loadCategory(category: Category, near: Place?, center: LngLat, zoom: Double, fit: Boolean) {
         categoryJob?.cancel()
         categoryJob = viewModelScope.launch {
             try {
@@ -812,19 +876,113 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 // too few there (a village has no butcher of its own, the next is in the next
                 // town): wider, up to those 25 km, rather than "nothing found"
                 var answer = Found(emptyList())
+                var usedKm = radiusKm
                 for (r in listOf(radiusKm, radiusKm * 5, 25.0).map { it.coerceAtMost(25.0) }.distinct()) {
+                    usedKm = r
                     answer = c.geocoder.findNearby(center, category.osmTags, r)
                     if (answer.places.size >= 3) break
                 }
-                val found = answer.places
+                // stations and car parks of the live feeds the search index doesn't know (not
+                // from the phone's own index: offline there are no feeds)
+                val found = if (answer.fromPhone) answer.places else withFeedPlaces(category, answer.places, center, usedKm)
                 _ui.update { it.copy(categoryPlaces = found, categoryFromPhone = answer.fromPhone, categoryLoad = Load.DONE) }
-                if (found.isNotEmpty()) _camera.trySend(CameraCommand.Fit(bboxOf(found.take(12).map { it.lngLat } + center)))
+                if (fit && found.isNotEmpty()) _camera.trySend(CameraCommand.Fit(bboxOf(found.take(12).map { it.lngLat } + center)))
+                if (!answer.fromPhone) loadCategoryLive(category, found)
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
                 _ui.update { it.copy(categoryLoad = Load.ERROR, searchNeedsRegion = searchNeedsRegion()) }
             }
         }
+    }
+
+    /** The charging list's plug or power filter on or off. */
+    fun toggleChargerFilter(filter: ChargerFilter) = _ui.update {
+        it.copy(chargerFilters = if (filter in it.chargerFilters) it.chargerFilters - filter else it.chargerFilters + filter)
+    }
+
+    fun setOpenOnly(on: Boolean) = _ui.update { it.copy(openOnly = on) }
+
+    /**
+     * The charging stations (NL, LU) and car parks with live counts that the search index doesn't
+     * have, within `radiusKm` of `center`, in the list by distance (web: CategoryPanel.tsx).
+     */
+    private suspend fun withFeedPlaces(category: Category, places: List<Place>, center: LngLat, radiusKm: Double): List<Place> {
+        if (category != Category.CHARGING && category != Category.PARKING) return places
+        // a little more than the radius: the availability lookup for the list then lies inside this answer
+        val box = boxAround(center, radiusKm * 1000 + 330)
+        val added = ArrayList<Place>()
+        if (category == Category.CHARGING) {
+            val feed = try {
+                c.charging.inBox(box).locations
+            } catch (_: ApiException) {
+                emptyList()
+            }
+            for (loc in feed) {
+                if (distanceM(center, loc.at) > radiusKm * 1000) continue
+                // the same site as an OSM one: close, or a bit further with the operator's name
+                if (places.any { p -> distanceM(p.lngLat, loc.at).let { d -> d < 40 || (d < 200 && namesOperator(p.name, loc)) } }) continue
+                added += placeFromLocation(loc, getApplication<Application>().getString(org.openwebmap.app.R.string.charging))
+            }
+        } else {
+            for (site in c.parking.inBox(box)) {
+                if (distanceM(center, site.at) > radiusKm * 1000) continue
+                // the same car park as an OSM one: close by, or a bit further under its name
+                if (places.any { p -> distanceM(p.lngLat, site.at).let { d -> d < 120 || (d < 300 && sameCarPark(p.name, site.name)) } }) continue
+                added += Place(id = site.id, name = tidyName(site.name), lngLat = site.at, category = "amenity=parking")
+            }
+        }
+        if (added.isEmpty()) return places
+        return (places + added).sortedBy { distanceM(center, it.lngLat) }
+    }
+
+    /** Live "2 of 4 free" for the list's charging stations and car parks (web: `useChargingAvailability`, `useParkingAvailability`). */
+    private suspend fun loadCategoryLive(category: Category, places: List<Place>) {
+        if (places.isEmpty() || (category != Category.CHARGING && category != Category.PARKING)) return
+        val pad = 0.002
+        val box = BBox(
+            places.minOf { it.lngLat.lon } - pad, places.minOf { it.lngLat.lat } - pad,
+            places.maxOf { it.lngLat.lon } + pad, places.maxOf { it.lngLat.lat } + pad,
+        )
+        val live = HashMap<String, LiveCount>()
+        if (category == Category.CHARGING) {
+            val locations = try {
+                c.charging.inBox(box).locations
+            } catch (_: ApiException) {
+                return
+            }
+            for (p in places) {
+                val loc = nearestLocation(locations, p.lngLat, 60.0, p.name) ?: continue
+                // a status not reported for a day isn't shown as live (the card says how old it is)
+                val a = if (freshStatus(loc)) availability(loc) else null
+                if (a != null) live[p.id] = LiveCount(a.free, a.total, parking = false)
+            }
+        } else {
+            for ((id, site) in assignSites(places.map { ParkSpot(it.id, it.name, it.lngLat) }, c.parking.inBox(box))) {
+                freeLabel(site)?.let { live[id] = LiveCount(it.free, it.total, parking = true) }
+            }
+        }
+        _ui.update { if (it.categoryPlaces === places || it.categoryPlaces == places) it.copy(categoryLive = live) else it }
+    }
+
+    /**
+     * A charging station's live availability (refreshed every minute while its card is open) or
+     * a car park's free spaces (every two minutes): web ChargingInfo.tsx, ParkingInfo.tsx.
+     */
+    suspend fun refreshLive(place: Place) {
+        val live = when {
+            isChargingStation(place) -> try {
+                val res = c.charging.inBox(boxAround(place.lngLat, 250.0))
+                val found = nearestLocation(res.locations, place.lngLat, 60.0, place.name)
+                PlaceLive(charger = found, chargerFetched = found?.let { res.fetched[it.source] })
+            } catch (_: ApiException) {
+                return
+            }
+            // with its name: "P2" takes P2's count, not the closer P3's
+            isCarPark(place) -> PlaceLive(parking = assignSites(listOf(ParkSpot(place.id, place.name, place.lngLat)), c.parking.inBox(boxAround(place.lngLat, 200.0)))[place.id])
+            else -> return
+        }
+        _ui.update { if (it.placeExtras.id == place.id) it.copy(placeExtras = it.placeExtras.copy(live = live)) else it }
     }
 
     // ---- saved places -------------------------------------------------------------------------
