@@ -39,8 +39,16 @@ const width = (...stops: (number | E)[]): E => [
   ["zoom"],
   ...stops,
 ];
-const linear = (...stops: (number | string)[]): E =>
+const linear = (...stops: (number | string | E)[]): E =>
   ["interpolate", ["linear"], ["zoom"], ...stops] as E;
+
+/** A size by the place's `population_rank` (rank, size, …), in between linear. */
+const byRank = (...stops: number[]): E =>
+  ["interpolate", ["linear"], ["coalesce", ["get", "population_rank"], 0], ...stops] as E;
+
+/** A size by the zoom the tiles show a label from (min zoom, size, …), in between linear. */
+const byMinZoom = (...stops: number[]): E =>
+  ["interpolate", ["linear"], ["coalesce", ["get", "min_zoom"], 12], ...stops] as E;
 
 const KIND: E = ["get", "kind"];
 const DETAIL: E = ["get", "kind_detail"];
@@ -804,15 +812,28 @@ function labelLayers(o: BasemapOptions): LayerSpecification[] {
       type: "symbol",
       source,
       "source-layer": "water",
+      // bays, straits and fjords too: OSM's bays are often parts of lakes (Überlinger See in
+      // the Bodensee), and the sea style would make them larger than the lake
       filter: [
         "all",
-        ["in", KIND, ["literal", ["lake", "water", "reservoir", "basin"]]],
+        [
+          "in",
+          KIND,
+          ["literal", ["lake", "water", "reservoir", "basin", "bay", "strait", "fjord"]],
+        ],
         ["has", "name"],
       ],
       layout: {
         "text-field": text,
         "text-font": ["Noto Sans Italic"],
-        "text-size": linear(10, 11, 16, 14),
+        // larger lakes larger: the tiles show a water's name from a zoom by its area (the
+        // Bodensee from 9, the Überlinger See, a part of it, from 11)
+        "text-size": linear(
+          10,
+          byMinZoom(8, 15, 9, 14, 11, 11),
+          16,
+          byMinZoom(8, 19, 9, 18, 11, 14),
+        ),
         "text-max-width": 7,
       },
       paint: { "text-color": p.waterLabel, ...halo },
@@ -822,7 +843,7 @@ function labelLayers(o: BasemapOptions): LayerSpecification[] {
       type: "symbol",
       source,
       "source-layer": "water",
-      filter: ["in", KIND, ["literal", ["sea", "ocean", "bay", "strait", "fjord"]]],
+      filter: ["in", KIND, ["literal", ["sea", "ocean"]]],
       layout: {
         "text-field": text,
         "text-font": ["Noto Sans Italic"],
@@ -892,36 +913,20 @@ function labelLayers(o: BasemapOptions): LayerSpecification[] {
           ["literal", ["Noto Sans Regular"]],
           ["literal", ["Noto Sans Medium"]],
         ],
+        // cities by population (population_rank 9: 100,000, 11: half a million, 12: a million
+        // and more), so that Leipzig stands out from the towns around it
         "text-size": [
           "interpolate",
           ["linear"],
           ["zoom"],
           4,
-          [
-            "match",
-            DETAIL,
-            "city",
-            ["case", [">=", ["get", "population_rank"], 13], 14, 11],
-            "town",
-            10,
-            9,
-          ],
+          ["match", DETAIL, "city", byRank(9, 11, 11, 12.5, 13, 14), "town", 10, 9],
           8,
-          [
-            "match",
-            DETAIL,
-            "city",
-            ["case", [">=", ["get", "population_rank"], 12], 18, 14],
-            "town",
-            12.5,
-            "village",
-            11,
-            10,
-          ],
+          ["match", DETAIL, "city", byRank(9, 14, 11, 17, 12, 19), "town", 12.5, "village", 11, 10],
           12,
-          ["match", DETAIL, "city", 21, "town", 16, "village", 14, 11.5],
+          ["match", DETAIL, "city", byRank(9, 21, 11, 23), "town", 16, "village", 14, 11.5],
           16,
-          ["match", DETAIL, "city", 24, "town", 20, "village", 18, 14],
+          ["match", DETAIL, "city", byRank(9, 24, 11, 26), "town", 20, "village", 18, 14],
         ],
         "text-padding": linear(5, 3, 8, 6, 12, 10),
         "text-max-width": 8,

@@ -3,7 +3,8 @@
  * coloured after its country and network, as on the road signs; each network tier appears from
  * its own zoom (motorways first, local roads last). A road with several numbers shows up to
  * three shields side by side; in Belgium, where the signs show E numbers first, the E shield
- * comes first.
+ * comes first. Elsewhere E numbers show only zoomed out (to zoom 10), where they help find the
+ * way across countries; closer in, the national number is the one on the signs.
  *
  * The country comes from the road's position (`within` the outlines in countries.ts): the
  * number alone doesn't tell, `A12` exists in Germany, the Netherlands and Belgium. Roads
@@ -49,7 +50,7 @@ const GAP_EM = 0.6;
  * text ("6bA8": from zoom 6, blue, "A8"). The slots and the zoom tiers then only move strings
  * around.
  *
- * Zoom codes compare as strings: "6" < "8" < "a" (zoom 10) < "c" (12) < "z" (never). Colour
+ * Zoom codes compare as strings: "6" < "9" < "b" (zoom 11) < "d" (13) < "z" (never). Colour
  * codes are the first letter of the shield colour.
  *
  * Cost: MapLibre evaluates a `var` by evaluating its bound expression again, every time (a
@@ -64,10 +65,12 @@ const GAP_EM = 0.6;
  */
 const ZOOM_CODES: [number, string][] = [
   [6, "6"],
-  [8, "8"],
-  [10, "a"],
-  [12, "c"],
+  [9, "9"],
+  [11, "b"],
+  [13, "d"],
 ];
+/** From this zoom code on, E numbers give way to the national numbers (not in Belgium). */
+const E_UNTIL = "b";
 const COLOR_CODES = Object.keys(SHIELD_COLORS) as ShieldColor[];
 const DIGITS = "0123456789";
 /** Whether `s` (one character) is a digit; "" counts, as `in` finds the empty string. */
@@ -150,7 +153,7 @@ function codes(country: ShieldCountry, t: E): E {
   // a number without letters keeps the country's default; a name gets no shield
   const bare = (fallback: E | string): E => ["case", digit(at(t, 0)), fallback, "zw"];
   // N1–N99 are national roads in NL and BE, three digits regional; counted by length, so a
-  // suffix counts as a digit ("N34z": regional, from zoom 10)
+  // suffix counts as a digit ("N34z": regional, from zoom 11)
   const short = (national: string, regional: string): E => [
     "case",
     ["<=", ["length", t], spaced(3)],
@@ -163,28 +166,28 @@ function codes(country: ShieldCountry, t: E): E {
     MOTORWAY,
     "6w",
     ["primary", "primary_link"],
-    "8w",
+    "9w",
     ["secondary", "secondary_link"],
-    "aw",
-    "cw",
+    "bw",
+    "dw",
   ];
   const rules: Record<ShieldCountry, unknown[]> = {
     // Zeichen 405 (Autobahn: white on blue), 406 (Bundesstraße: black on yellow). L/K have no
     // number plates: neutral. In the Augsburg district Kreisstraßen also start with "A".
     DE: [
       "A",
-      ["case", ["in", DETAIL, ["literal", MOTORWAY]], "6b", "cw"],
+      ["case", ["in", DETAIL, ["literal", MOTORWAY]], "6b", "dw"],
       "B",
-      "8y",
+      "9y",
       ["L", "S", "St"],
-      "aw",
+      "bw",
       "",
-      bare("cw"),
-      "cw",
+      bare("dw"),
+      "dw",
     ],
-    NL: ["A", "6r", "N", short("8y", "ay"), "S", "co", "", bare("cw"), "cw"],
-    BE: ["A", "6o", "N", short("8b", "ab"), ["R", "B"], "ao", "", bare("cw"), "cw"],
-    LU: ["A", "6b", "B", "8b", "N", "8r", "CR", "cy", "", bare("cw"), "cw"],
+    NL: ["A", "6r", "N", short("9y", "by"), "S", "do", "", bare("dw"), "dw"],
+    BE: ["A", "6o", "N", short("9b", "bb"), ["R", "B"], "bo", "", bare("dw"), "dw"],
+    LU: ["A", "6b", "B", "9b", "N", "9r", "CR", "dy", "", bare("dw"), "dw"],
     other: ["", bare(byDetail), byDetail],
   };
   return [
@@ -305,8 +308,10 @@ const IS_E_VARS = ["isE0", "isE1", "isE2", "isE3"];
  * order, ";"-separated, without gaps (a "K 1;B 10" road shows only B 10 below zoom 12,
  * centred, not after an empty slot). The road's numbers other than E numbers come first,
  * then up to two E numbers (from the numbers, else the route relations); in Belgium the E
- * numbers first. A number shows once ("B 1;B1"). A road with one number and nothing else
- * (most of them) takes a short way.
+ * numbers first, and outside the four countries too (one shield: the E number if there is no
+ * other). From zoom 11 the E numbers show in Germany, the Netherlands and Luxembourg only on
+ * roads without another number. A number shows once ("B 1;B1"). A road with one number and
+ * nothing else (most of them) takes a short way.
  */
 function byZoom(country: ShieldCountry, body: (list: E) => E): E {
   const n = (i: number) => v(NUMBER_VARS[i] as string);
@@ -355,6 +360,12 @@ function byZoom(country: ShieldCountry, body: (list: E) => E): E {
     i === 0
       ? [["!", v("repeated")]]
       : Array.from({ length: i - 1 }, (_, j): E => ["!=", d(i), d(j + 1)]);
+  // a number other than an E number (read cheaply: not its key; a name counts, which has no
+  // shield, so a named road with an E number shows none from zoom 11: none such here)
+  const hasOther: E = [
+    "any",
+    ...NUMBER_VARS.map((_, i): E => ["all", ["!=", n(i), ""], ["!", e(i)]]),
+  ];
   const listAt = (z: string): E => {
     const others: E = [
       "concat",
@@ -362,12 +373,17 @@ function byZoom(country: ShieldCountry, body: (list: E) => E): E {
         (_, i): E => ["case", ["<=", v(`z${i}`), z], ["concat", v(`m${i}`), ";"], ""],
       ),
     ];
+    const local = z >= E_UNTIL && ["DE", "NL", "LU"].includes(country);
     return [
       "case",
       // one number: the ref's first is the ref
       v("single"),
       ["case", ["<=", v("zk"), z], k(1), ""],
-      country === "BE" ? ["concat", v("e2"), others] : ["concat", others, v("e2")],
+      country === "BE"
+        ? ["concat", v("e2"), others]
+        : local
+          ? ["case", v("other"), others, v("e2")]
+          : ["concat", others, v("e2")],
     ];
   };
   const steps: unknown[] = ["step", ["zoom"], ["let", "list", listAt("6"), body(v("list"))]];
@@ -418,6 +434,7 @@ function byZoom(country: ShieldCountry, body: (list: E) => E): E {
             ],
             "e2",
             twoE,
+            ...(["DE", "NL", "LU"].includes(country) ? ["other", hasOther] : []),
             // the keys of the numbers other than E numbers
             ...NUMBER_VARS.flatMap((_, i) => [
               `m${i}`,
@@ -561,6 +578,25 @@ export function shieldSlots(country: ShieldCountry): number[] {
   return country === "other" ? [0] : [0, 1, 2];
 }
 
+/**
+ * Room kept free around a shield (`icon-padding`), so that the same road's shields keep apart:
+ * MapLibre puts one on the middle of every piece of road (a motorway is a dozen pieces in a
+ * zoom 9 tile), and collisions are the only thing that sees across pieces. Wide zoomed out,
+ * where there are few labels; narrower closer in, where it would hide streets' only shields and
+ * the POIs and street names placed after the shields. Between a group's own shields it stays at
+ * MapLibre's 2 px, or they would hide each other: a group is kept apart only on its outer sides
+ * (top, bottom, and the outer sides of its first and third slot; the right of a second slot
+ * that ends a group has 2 px, which the next group's left side makes up for).
+ */
+function spacing(slot: "alone" | "first" | "middle" | "last"): ExpressionSpecification {
+  const at = (room: number) => {
+    const left = slot === "alone" || slot === "first" ? room : 2;
+    const right = slot === "alone" || slot === "last" ? room : 2;
+    return ["literal", [room, right, room, left]];
+  };
+  return ["interpolate", ["linear"], ["zoom"], 10, at(16), 13, at(8)] as unknown as E;
+}
+
 export function shieldLayers(source: string): LayerSpecification[] {
   const out: LayerSpecification[] = [];
   for (const country of SHIELD_COUNTRIES) {
@@ -617,6 +653,9 @@ export function shieldLayers(source: string): LayerSpecification[] {
           "icon-rotation-alignment": "viewport",
           "icon-text-fit": "both",
           "icon-text-fit-padding": [0, PAD_X, 0, PAD_X],
+          "icon-padding": spacing(
+            single ? "alone" : slot === 0 ? "first" : slot === 2 ? "last" : "middle",
+          ),
         },
       });
     }

@@ -96,6 +96,11 @@ and gets no shield.
   each piece of road (`line-center`: the same point in every slot's layer; with `line`
   MapLibre joins touching pieces per layer, and the slots would drift apart where a second
   number begins).
+- **Spacing:** a motorway is a dozen pieces in a zoom 9 tile, each with its own shield, so a
+  shield keeps room free around it (`icon-padding`: 16 px to zoom 10, 8 px from 13), which
+  thins out the same road's shields (Erfurt at zoom 9: the A71 four times, not seven). Only
+  on a group's outer sides: between its own shields the room stays at 2 px. Wider spacing
+  hid streets' only shields in Köln, and the POIs and street names placed after the shields.
 - **Colours** follow the signs (Americana's CC0 shield definitions for NL/BE/LU):
 
   | Country | Shields                                                                     |
@@ -106,10 +111,13 @@ and gets no shield.
   | LU      | A, B blue/white, N red/white, CR yellow/black                               |
   | all     | E green/white                                                               |
 
-- **Zooms** per number: motorways and E roads from 6, national roads from 8 (DE B; NL and BE N with up to
-  two digits; LU B and N), regional from 10 (DE L, S, St; NL and BE three-digit N, and N with a
+- **Zooms** per number: motorways and E roads from 6, national roads from 9 (DE B; NL and BE N with up to
+  two digits; LU B and N), regional from 11 (DE L, S, St; NL and BE three-digit N, and N with a
   suffix, "N34z", as the tier counts characters; BE R and B),
-  everything else from 12.
+  everything else from 13. From 11, E numbers show in Germany, the Netherlands and
+  Luxembourg only on roads without another number: zoomed out they help find the way across
+  countries, closer in the national number is the one on the exit signs (and a dual
+  carriageway showed "A9 E49 E51" twice). Belgium keeps them, its signs show them first.
 - Shield images are stretchable sprites (`icon-text-fit`), one per colour. The text colour is
   inside `text-field` (`format`), not a data-driven `text-color`: MapLibre sends a data-driven
   paint expression along with every tile, and this one cost a third of the frame rate while
@@ -151,7 +159,7 @@ purpose: the traffic layer (with a dark casing) draws green to red on top.
    tile: for an expensive expression, also open a dense area (Köln at zoom 12) and see that
    the map finishes loading.
 
-The style must stay valid (`validateStyleMin`, tested) and under 665 kB (tested). It is built
+The style must stay valid (`validateStyleMin`, tested) and under 672 kB (tested). It is built
 in the browser, not downloaded, so the size is what MapLibre parses and compiles, once per
 worker (~60 ms for the shields), and what the Android app ships per look (50 kB gzipped).
 

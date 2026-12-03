@@ -51,6 +51,13 @@ describe("buildStyle", () => {
     };
     expect(label.paint["text-color"]).toBe("#ffffff");
     expect(style.sprite).toMatch(/dark$/);
+    // but not on the shields: a dark halo smudges dark text on a yellow or white shield
+    const shields = style.layers.filter((l) => l.id.includes("roads_shields"));
+    expect(shields.length).toBeGreaterThan(0);
+    for (const l of shields)
+      expect((l as { paint?: Record<string, unknown> }).paint?.["text-halo-width"], l.id).toBe(
+        undefined,
+      );
   });
 
   it("terrain: hillshade on the ground, separate source for 3D relief", () => {

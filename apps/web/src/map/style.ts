@@ -366,8 +366,10 @@ function forSatellite(layer: LayerSpecification): LayerSpecification | undefined
   const id = layer.id;
   if (id === "buildings" || id.startsWith("roads_tunnels")) return undefined;
   if (layer.type === "symbol") {
-    // labels: white on a dark halo; POIs and shields keep their colours
-    const own = id === "pois" || id.startsWith("roads_shields") || id === "roads_oneway";
+    // shields as they are: a dark halo smudges their dark text on yellow and white
+    if (id.startsWith("roads_shields")) return layer;
+    // labels: white on a dark halo; POIs and one-way arrows keep their colours
+    const own = id === "pois" || id === "roads_oneway";
     return {
       ...layer,
       paint: {
