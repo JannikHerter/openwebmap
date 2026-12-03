@@ -50,6 +50,50 @@ const SOURCE_NAMES: Record<string, string> = {
 const below = { "owm:below-labels": true };
 const FREE: ExpressionSpecification = ["==", ["get", "level"], "free"];
 const empty = { type: "FeatureCollection" as const, features: [] };
+const FLOW_CASING = "#2b1d14";
+
+/**
+ * Width of the flow lines, `outline` px wider on each side for the casing. Free-flowing
+ * roads thinner and lighter: in Dutch cities nearly every road is measured, and a sea of
+ * green hid the jams.
+ */
+function flowWidth(outline: number): ExpressionSpecification {
+  const w = (free: number, other: number, extra = outline * 2): ExpressionSpecification => [
+    "case",
+    FREE,
+    free + extra,
+    other + extra,
+  ];
+  return [
+    "interpolate",
+    ["linear"],
+    ["zoom"],
+    6,
+    w(1, 1.5, outline),
+    10,
+    w(1.5, 2.5),
+    14,
+    w(2.5, 4),
+    18,
+    w(5, 8),
+  ];
+}
+
+// Shapes follow the driving direction, so offsetting to the right puts each direction on
+// its own side of the road (right-hand traffic).
+const FLOW_OFFSET: ExpressionSpecification = [
+  "interpolate",
+  ["linear"],
+  ["zoom"],
+  8,
+  0,
+  12,
+  2,
+  16,
+  5,
+  18,
+  8,
+];
 
 function addLayers(map: maplibregl.Map) {
   if (map.getSource(FLOW_SOURCE)) return;
@@ -57,6 +101,37 @@ function addLayers(map: maplibregl.Map) {
   map.addSource(FLOW_SOURCE, { type: "geojson", data: empty });
   map.addSource(EVENTS_SOURCE, { type: "geojson", data: empty });
   map.addSource(EVENT_POINTS_SOURCE, { type: "geojson", data: empty });
+
+  // a dark outline keeps the colours apart from the road tints below (ADR 0015)
+  map.addLayer(
+    {
+      id: "owm-flow-casing",
+      type: "line",
+      source: FLOW_SOURCE,
+      metadata: below,
+      filter: ["in", ["get", "level"], ["literal", ["free", "moderate", "slow", "jam", "closed"]]],
+      layout: {
+        "line-cap": "round",
+        "line-join": "round",
+        "line-sort-key": ["match", ["get", "level"], "free", 0, "moderate", 1, "slow", 2, 3],
+      },
+      paint: {
+        "line-color": FLOW_CASING,
+        "line-width": flowWidth(1),
+        "line-offset": FLOW_OFFSET,
+        "line-opacity": [
+          "interpolate",
+          ["linear"],
+          ["zoom"],
+          6,
+          ["case", FREE, 0.2, 0.45],
+          12,
+          ["case", FREE, 0.3, 0.6],
+        ],
+      },
+    },
+    before,
+  );
 
   map.addLayer(
     {
@@ -84,24 +159,8 @@ function addLayers(map: maplibregl.Map) {
           FLOW_COLORS.jam,
           FLOW_COLORS.closed,
         ],
-        // free-flowing roads thinner and lighter: in Dutch cities nearly every road is
-        // measured, and a sea of green hid the jams
-        "line-width": [
-          "interpolate",
-          ["linear"],
-          ["zoom"],
-          6,
-          ["case", FREE, 1, 1.5],
-          10,
-          ["case", FREE, 1.5, 2.5],
-          14,
-          ["case", FREE, 2.5, 4],
-          18,
-          ["case", FREE, 5, 8],
-        ],
-        // Shapes follow the driving direction, so offsetting to the right puts each
-        // direction on its own side of the road (right-hand traffic).
-        "line-offset": ["interpolate", ["linear"], ["zoom"], 8, 0, 12, 2, 16, 5, 18, 8],
+        "line-width": flowWidth(0),
+        "line-offset": FLOW_OFFSET,
         "line-opacity": [
           "interpolate",
           ["linear"],
@@ -475,7 +534,7 @@ export function TrafficLayer({ visible }: { visible: boolean }) {
     if (visible && wasVisible.current === false) refreshRef.current();
     wasVisible.current = visible;
     const apply = () => {
-      for (const id of ["owm-flow-line", "owm-events-line", "owm-events-icon"]) {
+      for (const id of ["owm-flow-casing", "owm-flow-line", "owm-events-line", "owm-events-icon"]) {
         if (map.getLayer(id)) map.setLayoutProperty(id, "visibility", visibility);
       }
     };

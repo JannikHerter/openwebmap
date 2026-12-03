@@ -14,7 +14,8 @@ Current region: **Germany, Netherlands, Belgium, Luxembourg** (see `scripts/data
 ## Repository layout
 
 ```
-apps/web                 Web app (Vite + React + MapLibre GL). No backend of its own.
+apps/web                 Web app (Vite + React + MapLibre GL). No backend of its own. Our own map
+                         style in src/map/basemap (ADR 0015, docs/map-style.md).
 apps/traffic             Traffic service (Node + Hono): polls feeds, map-matches them,
                          writes live speeds into Valhalla's traffic.tar, serves /v1 API.
 apps/places              Places service (Node + Hono): photos (Commons, Panoramax), descriptions,
@@ -66,6 +67,8 @@ scripts/data/import-geocoder.sh # (re)build only the search index (data/geocoder
 scripts/data/build-offline.sh   # the regions the Android app downloads for offline use (map, routing, search)
 pnpm --filter @openwebmap/geocoder test:rust   # the geocoder's Rust unit tests (in Docker)
 pnpm --filter @openwebmap/web export-native-style   # the Android app's map styles, after a style change
+pnpm --filter @openwebmap/web build-sprites         # POI icons + shields sprite, after a POI/shield/colour change
+pnpm --filter @openwebmap/web reference-views <label> [--only=a,b]   # map style screenshots (docs/map-style.md)
 (cd apps/android && ./gradlew :app:lintDebug :app:testDebugUnitTest :app:assembleDebug)   # Android app
 apps/android/scripts/connected-test.sh <serial>     # its UI tests on one device or emulator
 node apps/geocoder/eval/run.ts --queries data/geocoder-eval/queries.jsonl \

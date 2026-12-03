@@ -168,7 +168,7 @@ async function saveStyleAssets(cache: Cache): Promise<void> {
     ),
     ...["light", "dark"].flatMap((flavor) =>
       ["", "@2x"].flatMap((scale) =>
-        ["json", "png"].map((ext) => `/map-assets/sprites/v4/${flavor}${scale}.${ext}`),
+        ["json", "png"].map((ext) => `/map-sprites/${flavor}${scale}.${ext}`),
       ),
     ),
   ];

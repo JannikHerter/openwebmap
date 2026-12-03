@@ -18,6 +18,8 @@ ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 DATA="$ROOT/data"
 source "$ROOT/scripts/data/regions.sh"
 PMTILES_VERSION="1.31.2"
+# the Protomaps tile schema our map style is written for (apps/web/src/map/basemap, ADR 0015)
+TILE_SCHEMA_MAJOR=4
 what="${1:-all}"
 
 # valhalla-elevation is created here so that Docker doesn't create it (as root) on mount
@@ -149,6 +151,14 @@ download_tiles() {
   echo "==> Basemap extract from Protomaps build $build (${area#--})"
   "$DATA/bin/pmtiles" extract "https://build.protomaps.com/$build" "$DATA/tiles/basemap.pmtiles.tmp" \
     "$area" --download-threads=8
+  # our map style is written for one version of the tile schema (ADR 0015, docs/map-style.md):
+  # a new major version can rename layers or kinds, so it is not taken unchecked
+  schema="$("$DATA/bin/pmtiles" show "$DATA/tiles/basemap.pmtiles.tmp" | awk '$1 == "version" { print $2 }')"
+  if [[ "${schema%%.*}" != "$TILE_SCHEMA_MAJOR" ]]; then
+    rm -f "$DATA/tiles/basemap.pmtiles.tmp"
+    echo "Protomaps build $build has tile schema ${schema:-unknown}, the map style is written for v$TILE_SCHEMA_MAJOR: check docs/map-style.md first" >&2
+    exit 1
+  fi
   mv "$DATA/tiles/basemap.pmtiles.tmp" "$DATA/tiles/basemap.pmtiles"
   # the whole world at zoom 0–8 (~560 MB: towns, main roads, rivers): drawn beyond the region
   # and on the globe. Zoom 9 would be 1.6 GB, 7 190 MB; the browser only loads tiles in view.

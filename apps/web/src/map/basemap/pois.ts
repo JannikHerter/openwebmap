@@ -1,0 +1,503 @@
+/**
+ * Which POIs the map shows, in which POI category (its colour), from which zoom, with which
+ * icon (ADR 0015, docs/map-style.md). A kind that is not in POI_KINDS is not drawn: the tiles
+ * also carry trees, street lamps, crossings and the like.
+ *
+ * Kinds are Protomaps' `kind` (the OSM tag value, whatever the key); `kind_detail` carries the
+ * cuisine, religion or sport and picks a more specific icon (DETAIL_ICONS).
+ *
+ * Icons are `<set>:<name>`: maki (Mapbox Maki), temaki (Temaki), carto (OpenStreetMap Carto),
+ * all CC0 (an `owm/` set of our own drawings would go next to them; none was needed so far).
+ * Files: apps/web/map-icons/<set>/.
+ */
+import type { ExpressionSpecification, FilterSpecification, LayerSpecification } from "maplibre-gl";
+import type { Palette, PoiCategory } from "./palette.ts";
+import { POI_COLORS } from "./palette.ts";
+
+/** Tier → the zoom a POI of that tier appears from. */
+export const TIER_ZOOM = { 1: 13, 2: 15, 3: 16, 4: 17 } as const;
+export type Tier = keyof typeof TIER_ZOOM;
+
+/** POIs without a name are shown only from this zoom, and only kinds marked `unnamed`. */
+export const UNNAMED_ZOOM = 17;
+
+export interface PoiKind {
+  category: PoiCategory;
+  tier: Tier;
+  /** `null`: a label without an icon (large named areas such as forests). */
+  icon: string | null;
+  /** Worth showing without a name (toilets, drinking water, ATM, parking). */
+  unnamed?: boolean;
+}
+
+const k = (category: PoiCategory, tier: Tier, icon: string | null, unnamed = false): PoiKind => ({
+  category,
+  tier,
+  icon,
+  ...(unnamed ? { unnamed } : {}),
+});
+
+export const POI_KINDS: Record<string, PoiKind> = {
+  // Food & drink
+  restaurant: k("food", 3, "maki:restaurant"),
+  cafe: k("food", 3, "maki:cafe"),
+  fast_food: k("food", 3, "maki:fast-food"),
+  bar: k("food", 3, "maki:bar"),
+  pub: k("food", 3, "maki:beer"),
+  biergarten: k("food", 3, "maki:beer"),
+  ice_cream: k("food", 3, "maki:ice-cream"),
+  food_court: k("food", 3, "maki:restaurant"),
+  canteen: k("food", 4, "maki:restaurant"),
+
+  // Shopping
+  supermarket: k("shopping", 2, "carto:shop/supermarket"),
+  department_store: k("shopping", 2, "carto:shop/department_store"),
+  mall: k("shopping", 2, "temaki:shopping_mall"),
+  marketplace: k("shopping", 3, "carto:shop/marketplace"),
+  convenience: k("shopping", 3, "maki:convenience"),
+  bakery: k("shopping", 3, "maki:bakery"),
+  butcher: k("shopping", 3, "carto:shop/butcher"),
+  kiosk: k("shopping", 4, "carto:shop/newsagent"),
+  newsagent: k("shopping", 4, "carto:shop/newsagent"),
+  pastry: k("shopping", 4, "maki:bakery"),
+  confectionery: k("shopping", 4, "maki:confectionery"),
+  chocolate: k("shopping", 4, "temaki:chocolate"),
+  deli: k("shopping", 4, "carto:shop/deli"),
+  cheese: k("shopping", 4, "carto:shop/deli"),
+  greengrocer: k("shopping", 4, "carto:shop/greengrocer"),
+  health_food: k("shopping", 4, "carto:shop/greengrocer"),
+  seafood: k("shopping", 4, "carto:shop/seafood"),
+  beverages: k("shopping", 4, "carto:shop/beverages"),
+  alcohol: k("shopping", 4, "maki:alcohol-shop"),
+  wine: k("shopping", 4, "maki:alcohol-shop"),
+  coffee: k("shopping", 4, "carto:shop/coffee"),
+  tea: k("shopping", 4, "carto:shop/tea"),
+  spices: k("shopping", 4, "temaki:spice_bottle"),
+  tobacco: k("shopping", 4, "carto:shop/tobacco"),
+  "e-cigarette": k("shopping", 4, "carto:shop/tobacco"),
+  clothes: k("shopping", 4, "maki:clothing-store"),
+  fashion_accessories: k("shopping", 4, "temaki:fashion_accessories"),
+  shoes: k("shopping", 4, "maki:shoe"),
+  bag: k("shopping", 4, "carto:shop/bag"),
+  leather: k("shopping", 4, "carto:shop/bag"),
+  jewelry: k("shopping", 4, "maki:jewelry-store"),
+  jeweller: k("shopping", 4, "maki:jewelry-store"),
+  watches: k("shopping", 4, "maki:watch"),
+  boutique: k("shopping", 4, "maki:clothing-store"),
+  second_hand: k("shopping", 4, "carto:shop/second_hand"),
+  charity: k("shopping", 4, "carto:shop/charity"),
+  variety_store: k("shopping", 4, "carto:shop/variety_store"),
+  gift: k("shopping", 4, "maki:gift"),
+  books: k("shopping", 4, "temaki:book_store"),
+  stationery: k("shopping", 4, "carto:shop/stationery"),
+  toys: k("shopping", 4, "carto:shop/toys"),
+  games: k("shopping", 4, "temaki:dice"),
+  video_games: k("shopping", 4, "carto:shop/video_games"),
+  music: k("shopping", 4, "carto:shop/music"),
+  musical_instrument: k("shopping", 4, "carto:shop/musical_instrument"),
+  art: k("shopping", 4, "carto:shop/art"),
+  antiques: k("shopping", 4, "temaki:vase"),
+  frame: k("shopping", 4, "temaki:portrait_framed"),
+  photo: k("shopping", 4, "carto:shop/photo"),
+  florist: k("shopping", 4, "maki:florist"),
+  garden_centre: k("shopping", 3, "maki:garden-centre"),
+  furniture: k("shopping", 4, "maki:furniture"),
+  interior_decoration: k("shopping", 4, "carto:shop/interior_decoration"),
+  houseware: k("shopping", 4, "carto:shop/houseware"),
+  kitchen: k("shopping", 4, "temaki:kitchen_sink"),
+  bed: k("shopping", 4, "carto:shop/bed"),
+  carpet: k("shopping", 4, "carto:shop/carpet"),
+  curtain: k("shopping", 4, "temaki:curtains"),
+  lighting: k("shopping", 4, "temaki:desk_lamp"),
+  fabric: k("shopping", 4, "carto:shop/fabric"),
+  sewing: k("shopping", 4, "temaki:needle_and_spool"),
+  hardware: k("shopping", 4, "maki:hardware"),
+  doityourself: k("shopping", 3, "carto:shop/diy"),
+  paint: k("shopping", 4, "carto:shop/paint"),
+  trade: k("shopping", 4, "carto:shop/trade"),
+  wholesale: k("shopping", 4, "carto:shop/trade"),
+  electronics: k("shopping", 4, "carto:shop/electronics"),
+  hifi: k("shopping", 4, "carto:shop/hifi"),
+  computer: k("shopping", 4, "carto:shop/computer"),
+  mobile_phone: k("shopping", 4, "maki:mobile-phone"),
+  appliance: k("shopping", 4, "carto:shop/electronics"),
+  chemist: k("shopping", 4, "carto:shop/chemist"),
+  cosmetics: k("shopping", 4, "temaki:lipstick"),
+  perfumery: k("shopping", 4, "carto:shop/perfumery"),
+  optician: k("shopping", 4, "maki:optician"),
+  sports: k("shopping", 4, "carto:shop/sports"),
+  outdoor: k("shopping", 4, "carto:shop/outdoor"),
+  bicycle: k("shopping", 4, "maki:bicycle"),
+  pet: k("shopping", 4, "carto:shop/pet"),
+  ticket: k("shopping", 4, "carto:shop/ticket"),
+  car: k("shopping", 4, "carto:shop/car"),
+  car_parts: k("shopping", 4, "carto:shop/car_parts"),
+  tyres: k("shopping", 4, "carto:shop/tyres"),
+  motorcycle: k("shopping", 4, "carto:shop/motorcycle"),
+  baby_goods: k("shopping", 4, "maki:shop"),
+  bathroom_furnishing: k("shopping", 4, "maki:shop"),
+  cannabis: k("shopping", 4, "maki:shop"),
+  erotic: k("shopping", 4, "maki:shop"),
+  general: k("shopping", 4, "maki:shop"),
+  retail: k("shopping", 4, "maki:shop"),
+
+  // Services
+  hairdresser: k("services", 4, "carto:shop/hairdresser"),
+  beauty: k("services", 4, "temaki:beauty_salon"),
+  massage: k("services", 4, "carto:shop/massage"),
+  tattoo: k("services", 4, "temaki:tattoo_machine"),
+  tanning_salon: k("services", 4, "temaki:tanning"),
+  laundry: k("services", 4, "maki:laundry"),
+  dry_cleaning: k("services", 4, "maki:laundry"),
+  bank: k("services", 3, "maki:bank"),
+  atm: k("services", 4, "temaki:atm", true),
+  bureau_de_change: k("services", 4, "carto:amenity/bureau_de_change"),
+  money_transfer: k("services", 4, "temaki:money_hand"),
+  pawnbroker: k("services", 4, "temaki:money_hand"),
+  post_office: k("services", 3, "maki:post"),
+  travel_agency: k("services", 4, "carto:shop/travel_agency"),
+  copyshop: k("services", 4, "carto:shop/copyshop"),
+  estate_agent: k("services", 4, "temaki:real_estate_agency"),
+  funeral_directors: k("services", 4, "maki:cemetery"),
+  locksmith: k("services", 4, "temaki:lock"),
+  key_cutter: k("services", 4, "temaki:lock"),
+  shoe_repair: k("services", 4, "temaki:hammer_shoe"),
+  shoemaker: k("services", 4, "temaki:hammer_shoe"),
+  tailor: k("services", 4, "temaki:needle_and_spool"),
+  dressmaker: k("services", 4, "temaki:needle_and_spool"),
+  photographer: k("services", 4, "carto:shop/photo"),
+  electronics_repair: k("services", 4, "temaki:tools"),
+  repair: k("services", 4, "temaki:tools"),
+  pet_grooming: k("services", 4, "temaki:pet_grooming"),
+  storage_rental: k("services", 4, "temaki:storage_rental"),
+  coworking_space: k("services", 4, "temaki:briefcase"),
+  bookmaker: k("services", 4, "carto:shop/bookmaker"),
+  // crafts
+  carpenter: k("services", 4, "temaki:toolbox"),
+  joiner: k("services", 4, "temaki:toolbox"),
+  electrician: k("services", 4, "temaki:bulb"),
+  plumber: k("services", 4, "temaki:plumber"),
+  painter: k("services", 4, "maki:paint"),
+  glaziery: k("services", 4, "temaki:window"),
+  window_construction: k("services", 4, "temaki:window"),
+  upholsterer: k("services", 4, "temaki:toolbox"),
+  metal_construction: k("services", 4, "temaki:anvil"),
+  stonemason: k("services", 4, "temaki:toolbox"),
+  gardener: k("services", 4, "temaki:plant"),
+  hvac: k("services", 4, "temaki:toolbox"),
+  roofer: k("services", 4, "temaki:toolbox"),
+  goldsmith: k("services", 4, "maki:jewelry-store"),
+  watchmaker: k("services", 4, "maki:watch"),
+  craft: k("services", 4, "temaki:toolbox"),
+
+  // Health
+  hospital: k("health", 1, "maki:hospital"),
+  clinic: k("health", 3, "maki:doctor"),
+  doctors: k("health", 3, "maki:doctor"),
+  pharmacy: k("health", 3, "maki:pharmacy"),
+  dentist: k("health", 4, "maki:dentist"),
+  veterinary: k("health", 4, "maki:veterinary"),
+  physiotherapist: k("health", 4, "temaki:physiotherapist"),
+  hearing_aids: k("health", 4, "temaki:hearing_aid"),
+  medical_supply: k("health", 4, "carto:shop/medical_supply"),
+  nursing_home: k("health", 4, "temaki:social_facility"),
+
+  // Public & emergency
+  fire_station: k("public", 2, "maki:fire-station"),
+  police: k("public", 2, "maki:police"),
+  townhall: k("public", 2, "maki:town-hall"),
+  courthouse: k("public", 3, "temaki:courthouse"),
+  community_centre: k("public", 3, "carto:amenity/community_centre"),
+  social_centre: k("public", 4, "carto:amenity/community_centre"),
+  social_facility: k("public", 4, "temaki:social_facility"),
+  public_building: k("public", 3, "maki:town-hall"),
+  embassy: k("public", 3, "maki:embassy"),
+  prison: k("public", 3, "maki:prison"),
+  ranger_station: k("public", 3, "maki:ranger-station"),
+  toilets: k("public", 4, "maki:toilet", true),
+  drinking_water: k("public", 4, "maki:drinking-water", true),
+  recycling: k("public", 4, "maki:recycling"),
+
+  // Education
+  university: k("education", 1, "maki:college"),
+  college: k("education", 2, "maki:college"),
+  school: k("education", 2, "maki:school"),
+  library: k("education", 3, "maki:library"),
+  kindergarten: k("education", 3, "temaki:playhouse"),
+  childcare: k("education", 4, "temaki:playhouse"),
+  music_school: k("education", 4, "maki:music"),
+  language_school: k("education", 4, "maki:school"),
+  driving_school: k("education", 4, "maki:car"),
+  dancing_school: k("education", 4, "carto:leisure/dance"),
+  prep_school: k("education", 4, "maki:school"),
+  research_institute: k("education", 4, "maki:college"),
+
+  // Culture & sights
+  attraction: k("culture", 2, "maki:attraction"),
+  castle: k("culture", 1, "maki:castle"),
+  palace: k("culture", 2, "maki:castle"),
+  palais: k("culture", 3, "maki:castle"),
+  fort: k("culture", 2, "carto:historic/fort"),
+  manor: k("culture", 3, "carto:historic/manor"),
+  city_gate: k("culture", 3, "carto:historic/city_gate"),
+  monastery: k("culture", 2, "maki:place-of-worship"),
+  place_of_worship: k("culture", 2, "maki:place-of-worship"),
+  monument: k("culture", 2, "maki:monument"),
+  memorial: k("culture", 4, "carto:historic/memorial"),
+  artwork: k("culture", 4, "carto:tourism/artwork"),
+  ruins: k("culture", 3, "temaki:ruins"),
+  archaeological_site: k("culture", 3, "carto:historic/archaeological_site"),
+  museum: k("culture", 2, "maki:museum"),
+  gallery: k("culture", 3, "maki:art-gallery"),
+  arts_centre: k("culture", 3, "carto:amenity/arts_centre"),
+  theatre: k("culture", 2, "maki:theatre"),
+  cinema: k("culture", 2, "maki:cinema"),
+  events_venue: k("culture", 3, "maki:theatre"),
+  conference_centre: k("culture", 4, "maki:town-hall"),
+  nightclub: k("culture", 4, "maki:nightclub"),
+  casino: k("culture", 3, "maki:casino"),
+  amusement_arcade: k("culture", 4, "carto:leisure/amusement_arcade"),
+  adult_gaming_centre: k("culture", 4, "carto:leisure/amusement_arcade"),
+  escape_game: k("culture", 4, "temaki:dice"),
+  bowling_alley: k("culture", 3, "maki:bowling-alley"),
+  dance: k("culture", 4, "carto:leisure/dance"),
+  zoo: k("culture", 1, "maki:zoo"),
+  theme_park: k("culture", 1, "maki:amusement-park"),
+  aquarium: k("culture", 2, "maki:aquarium"),
+  viewpoint: k("culture", 2, "maki:viewpoint"),
+  information: k("culture", 4, "maki:information"),
+  fountain: k("culture", 4, "carto:amenity/fountain"),
+
+  // Transport & car
+  aerodrome: k("transport", 1, "maki:airport"),
+  station: k("transport", 1, "maki:rail"),
+  halt: k("transport", 2, "maki:rail"),
+  bus_station: k("transport", 2, "maki:bus"),
+  ferry_terminal: k("transport", 2, "maki:ferry"),
+  tram_stop: k("transport", 3, "maki:rail-light"),
+  bus_stop: k("transport", 3, "maki:bus"),
+  fuel: k("transport", 2, "maki:fuel"),
+  charging_station: k("transport", 3, "maki:charging-station"),
+  parking: k("transport", 3, "maki:parking", true),
+  car_repair: k("transport", 4, "maki:car-repair"),
+  car_wash: k("transport", 4, "temaki:car_wash"),
+  car_rental: k("transport", 4, "maki:car-rental"),
+  car_sharing: k("transport", 4, "temaki:car_pool"),
+  vehicle_inspection: k("transport", 4, "carto:amenity/vehicle_inspection"),
+  motorcycle_repair: k("transport", 4, "carto:shop/motorcycle_repair"),
+  bicycle_rental: k("transport", 4, "maki:bicycle-share"),
+  boat_rental: k("transport", 4, "temaki:boat_rental"),
+  taxi: k("transport", 4, "maki:taxi"),
+
+  // Nature & sport
+  park: k("nature", 2, "maki:park"),
+  garden: k("nature", 3, "maki:garden"),
+  playground: k("nature", 3, "maki:playground"),
+  dog_park: k("nature", 4, "maki:dog-park"),
+  cemetery: k("nature", 3, "maki:cemetery"),
+  picnic_site: k("nature", 4, "maki:picnic-site"),
+  peak: k("nature", 2, "maki:mountain"),
+  waterfall: k("nature", 3, "maki:waterfall"),
+  spring: k("nature", 4, "carto:natural/spring"),
+  cave_entrance: k("nature", 4, "carto:natural/cave"),
+  beach: k("nature", 2, "maki:beach"),
+  marina: k("nature", 2, "maki:harbor"),
+  stadium: k("nature", 2, "maki:stadium"),
+  sports_centre: k("nature", 3, "maki:pitch"),
+  sports_hall: k("nature", 3, "maki:pitch"),
+  pitch: k("nature", 4, "maki:pitch"),
+  swimming_pool: k("nature", 3, "maki:swimming"),
+  water_park: k("nature", 2, "carto:leisure/water_park"),
+  fitness_centre: k("nature", 4, "maki:fitness-centre"),
+  golf_course: k("nature", 2, "maki:golf"),
+  miniature_golf: k("nature", 4, "carto:leisure/miniature_golf"),
+  ice_rink: k("nature", 3, "temaki:ice_skating"),
+  horse_riding: k("nature", 4, "maki:horse-riding"),
+  sauna: k("nature", 4, "carto:leisure/sauna"),
+  dojo: k("nature", 4, "maki:pitch"),
+  forest: k("nature", 2, null),
+  nature_reserve: k("nature", 2, null),
+
+  // Accommodation
+  hotel: k("lodging", 2, "maki:lodging"),
+  motel: k("lodging", 3, "carto:tourism/motel"),
+  guest_house: k("lodging", 3, "carto:tourism/guest_house"),
+  hostel: k("lodging", 3, "carto:tourism/hostel"),
+  apartment: k("lodging", 4, "carto:tourism/apartment"),
+  chalet: k("lodging", 4, "carto:tourism/chalet"),
+  camp_site: k("lodging", 2, "maki:campsite"),
+  caravan_site: k("lodging", 3, "carto:tourism/caravan_park"),
+  alpine_hut: k("lodging", 3, "carto:tourism/alpinehut"),
+  wilderness_hut: k("lodging", 4, "carto:tourism/wilderness_hut"),
+};
+
+/** A more specific icon by `kind_detail` (cuisine, religion, sport). */
+export const DETAIL_ICONS: Record<string, Record<string, string>> = {
+  place_of_worship: {
+    christian: "maki:religious-christian",
+    muslim: "maki:religious-muslim",
+    jewish: "maki:religious-jewish",
+    buddhist: "maki:religious-buddhist",
+    hindu: "temaki:hinduism",
+  },
+  restaurant: {
+    pizza: "maki:restaurant-pizza",
+    italian: "maki:restaurant-pizza",
+    seafood: "maki:restaurant-seafood",
+    fish: "maki:restaurant-seafood",
+    sushi: "maki:restaurant-sushi",
+    japanese: "maki:restaurant-sushi",
+    noodle: "maki:restaurant-noodle",
+    ramen: "maki:restaurant-noodle",
+    barbecue: "maki:restaurant-bbq",
+    steak_house: "maki:restaurant-bbq",
+  },
+  fast_food: {
+    pizza: "maki:restaurant-pizza",
+    kebab: "temaki:vertical_rotisserie",
+    ice_cream: "maki:ice-cream",
+  },
+  cafe: { ice_cream: "maki:ice-cream" },
+  pitch: {
+    soccer: "maki:soccer",
+    tennis: "maki:tennis",
+    basketball: "maki:basketball",
+    table_tennis: "maki:table-tennis",
+    volleyball: "maki:volleyball",
+    beachvolleyball: "maki:volleyball",
+    baseball: "maki:baseball",
+    golf: "maki:golf",
+    skateboard: "maki:skateboard",
+  },
+};
+
+/** The sprite image of a POI: one per category and icon, the icon on a circle of its colour. */
+export function poiSprite(category: PoiCategory, icon: string): string {
+  return `poi:${category}:${icon}`;
+}
+
+/** Every sprite image the POI layer can ask for (the sprite builder draws these). */
+export function poiSprites(): { id: string; category: PoiCategory; icon: string }[] {
+  const out = new Map<string, { id: string; category: PoiCategory; icon: string }>();
+  const add = (category: PoiCategory, icon: string) => {
+    const id = poiSprite(category, icon);
+    out.set(id, { id, category, icon });
+  };
+  for (const [kind, poi] of Object.entries(POI_KINDS)) {
+    if (!poi.icon) continue;
+    add(poi.category, poi.icon);
+    for (const icon of Object.values(DETAIL_ICONS[kind] ?? {})) add(poi.category, icon);
+  }
+  return [...out.values()].sort((a, b) => a.id.localeCompare(b.id));
+}
+
+const KIND: ExpressionSpecification = ["get", "kind"];
+const DETAIL: ExpressionSpecification = ["get", "kind_detail"];
+
+/** `["match", kind, k1, v1, …, fallback]` over the kinds, grouped by value. */
+function matchKind<T extends string | number>(
+  value: (kind: string, poi: PoiKind) => T | undefined,
+  fallback: T,
+): ExpressionSpecification {
+  const groups = new Map<T, string[]>();
+  for (const [kind, poi] of Object.entries(POI_KINDS)) {
+    const v = value(kind, poi);
+    if (v === undefined) continue;
+    groups.set(v, [...(groups.get(v) ?? []), kind]);
+  }
+  const branches = [...groups].flatMap(([v, kinds]) => [kinds.length === 1 ? kinds[0] : kinds, v]);
+  return ["match", KIND, ...branches, fallback] as unknown as ExpressionSpecification;
+}
+
+/** The zoom a POI appears from: its tier, and for unnamed ones UNNAMED_ZOOM. */
+export function poiMinZoom(): ExpressionSpecification {
+  return [
+    "case",
+    ["has", "name"],
+    matchKind((_, poi) => TIER_ZOOM[poi.tier], 99),
+    matchKind(
+      (_, poi) => (poi.unnamed ? Math.max(UNNAMED_ZOOM, TIER_ZOOM[poi.tier]) : undefined),
+      99,
+    ),
+  ];
+}
+
+export function poiFilter(): FilterSpecification {
+  return [
+    "all",
+    ["in", KIND, ["literal", Object.keys(POI_KINDS)]],
+    [">=", ["zoom"], poiMinZoom()],
+  ] as FilterSpecification;
+}
+
+/** Sprite name per feature, with the detail icon where there is one. */
+export function poiIcon(): ExpressionSpecification {
+  const branches: unknown[] = [];
+  for (const [kind, poi] of Object.entries(POI_KINDS)) {
+    if (!poi.icon) continue;
+    const plain = poiSprite(poi.category, poi.icon);
+    const details = DETAIL_ICONS[kind];
+    if (!details) {
+      branches.push(kind, plain);
+      continue;
+    }
+    const byIcon = new Map<string, string[]>();
+    for (const [detail, icon] of Object.entries(details))
+      byIcon.set(icon, [...(byIcon.get(icon) ?? []), detail]);
+    const inner = [...byIcon].flatMap(([icon, ds]) => [
+      ds.length === 1 ? ds[0] : ds,
+      poiSprite(poi.category, icon),
+    ]);
+    branches.push(kind, ["match", ["coalesce", DETAIL, ""], ...inner, plain]);
+  }
+  return ["match", KIND, ...branches, ""] as unknown as ExpressionSpecification;
+}
+
+export function poiColor(dark: boolean): ExpressionSpecification {
+  const colors = POI_COLORS[dark ? "dark" : "light"];
+  return matchKind((_, poi) => colors[poi.category], colors.services);
+}
+
+/** Lower is placed first: tier, then named before unnamed. */
+export function poiSortKey(): ExpressionSpecification {
+  return ["+", matchKind((_, poi) => poi.tier * 10, 50), ["case", ["has", "name"], 0, 5]];
+}
+
+/**
+ * The POI layer. One layer (`pois`), because the app looks POIs up by that id (map clicks,
+ * category search, navigation).
+ */
+export function poiLayer(
+  source: string,
+  palette: Palette,
+  dark: boolean,
+  name: ExpressionSpecification,
+): LayerSpecification {
+  return {
+    id: "pois",
+    type: "symbol",
+    source,
+    "source-layer": "pois",
+    filter: poiFilter(),
+    layout: {
+      "symbol-sort-key": poiSortKey(),
+      "icon-image": poiIcon(),
+      "icon-size": ["interpolate", ["linear"], ["zoom"], 13, 0.85, 17, 1],
+      "icon-padding": 1,
+      "text-field": ["coalesce", name, ""],
+      "text-font": ["Noto Sans Medium"],
+      "text-size": ["interpolate", ["linear"], ["zoom"], 15, 10.5, 19, 13],
+      "text-max-width": 8,
+      "text-variable-anchor": ["left", "right", "top", "bottom"],
+      // labels without an icon sit on the point itself
+      "text-radial-offset": matchKind((_, poi) => (poi.icon ? undefined : 0), 1.05),
+      "text-justify": "auto",
+      "text-optional": true,
+    },
+    paint: {
+      "text-color": poiColor(dark),
+      "text-halo-color": palette.label.halo,
+      "text-halo-width": 1.4,
+    },
+  };
+}

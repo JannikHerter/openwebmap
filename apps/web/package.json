@@ -14,11 +14,12 @@
     "perf": "node scripts/perf.ts",
     "export-native-style": "node scripts/export-native-style.ts",
     "export-native-icons": "node scripts/export-native-icons.ts",
+    "build-sprites": "node scripts/build-sprites.ts",
+    "reference-views": "node scripts/reference-views.ts",
     "test:e2e:prod": "OWM_BASE_URL=http://localhost:8080 playwright test"
   },
   "dependencies": {
     "@openwebmap/shared": "workspace:*",
-    "@protomaps/basemaps": "5.7.2",
     "lucide-react": "1.77.0",
     "maplibre-contour": "0.1.1",
     "maplibre-gl": "6.19.0",
@@ -29,6 +30,7 @@
     "uqr": "0.1.3"
   },
   "devDependencies": {
+    "@maplibre/maplibre-gl-style-spec": "26.8.0",
     "@playwright/test": "1.65.1",
     "@types/geojson": "7946.0.16",
     "@types/react": "19.3.0",

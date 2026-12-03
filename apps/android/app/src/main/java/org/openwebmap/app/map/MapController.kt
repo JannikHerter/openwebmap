@@ -85,6 +85,7 @@ private const val LABELS_START_LAYER = "roads_labels_minor"
 private const val BUILDINGS_3D_LAYER = "owm-buildings-3d"
 
 private const val SRC_FLOW = "owm-flow"
+private const val LAYER_FLOW_CASING = "owm-flow-casing"
 private const val SRC_EVENTS = "owm-events"
 private const val SRC_ROUTES = "owm-routes"
 private const val SRC_ROUTE_TRAFFIC = "owm-route-traffic"
@@ -191,7 +192,7 @@ class MapController(private val context: Context, val map: MapLibreMap) {
             json = json
                 .replace("pmtiles://$STYLE_ORIGIN/tiles/basemap.pmtiles", "pmtiles://file://$offlineMap")
                 .replace("$STYLE_ORIGIN/map-assets/fonts/", "asset://offline/fonts/")
-                .replace("$STYLE_ORIGIN/map-assets/sprites/v4/", "asset://offline/sprites/")
+                .replace("$STYLE_ORIGIN/map-sprites/", "asset://offline/sprites/")
         }
         json = json
             .replace(STYLE_ORIGIN, serverUrl.ifEmpty { STYLE_ORIGIN })
@@ -217,6 +218,16 @@ class MapController(private val context: Context, val map: MapLibreMap) {
         }
 
         style.addSource(GeoJsonSource(SRC_FLOW, flowFeatures()))
+        // a dark outline keeps the colours apart from the road tints below (ADR 0015)
+        below(
+            LineLayer(LAYER_FLOW_CASING, SRC_FLOW).withProperties(
+                lineCap(Property.LINE_CAP_ROUND),
+                lineJoin(Property.LINE_JOIN_ROUND),
+                lineColor("#2b1d14"),
+                lineWidth(interpolate(linear(), zoom(), stop(6, 2.2f), stop(12, 4.5f), stop(16, 7f))),
+                lineOpacity(0.5f),
+            ),
+        )
         below(
             LineLayer("owm-flow", SRC_FLOW).withProperties(
                 lineCap(Property.LINE_CAP_ROUND),
@@ -529,7 +540,7 @@ class MapController(private val context: Context, val map: MapLibreMap) {
 
     private fun applyTrafficVisibility() {
         val value = if (trafficVisible) Property.VISIBLE else Property.NONE
-        for (id in listOf("owm-flow", LAYER_EVENT_LINES, LAYER_EVENT_POINTS, LAYER_EVENT_POINTS_MINOR)) {
+        for (id in listOf(LAYER_FLOW_CASING, "owm-flow", LAYER_EVENT_LINES, LAYER_EVENT_POINTS, LAYER_EVENT_POINTS_MINOR)) {
             style?.getLayer(id)?.setProperties(visibility(value))
         }
     }

@@ -1,0 +1,110 @@
+# Map style
+
+Our own MapLibre style for the Protomaps tiles ([ADR 0015](decisions/0015-own-map-style.md)).
+The web app builds it at runtime (`apps/web/src/map/style.ts`); the Android app ships an
+export of it. Terms (Map style, POI, POI category, Road number, Shield) are in
+[GLOSSARY.md](../GLOSSARY.md).
+
+## Where things are
+
+| File (`apps/web/…`)              | What                                                                  |
+| -------------------------------- | --------------------------------------------------------------------- |
+| `src/map/basemap/palette.ts`     | Colour tables: `WARM_LIGHT`, `DARK`, POI category and shield colours  |
+| `src/map/basemap/layers.ts`      | Ground, roads, paths, buildings, boundaries, labels; layer order      |
+| `src/map/basemap/pois.ts`        | Every POI kind: category, tier, icon (`POI_KINDS`, `DETAIL_ICONS`)    |
+| `src/map/basemap/shields.ts`     | Road shields: parsing `ref`, colours and zooms per country, layout    |
+| `src/map/basemap/countries.ts`   | Simplified DE/NL/BE/LU outlines (generated, `build-country-outlines`) |
+| `map-icons/`                     | The vendored CC0 POI icons ([README](../apps/web/map-icons/README.md)) |
+| `public/map-sprites/`            | The built sprite (generated, `build-sprites`), served at `/map-sprites/` |
+| `src/map/style.ts`               | Puts it together with overlays, satellite, terrain, the world backdrop |
+
+The tiles are Protomaps' schema **v4** (`version` in the PMTiles metadata);
+`scripts/data/download.sh` refuses an extract with another major version. A new major
+version can rename kinds and layers: check this style against it before raising
+`TILE_SCHEMA_MAJOR`.
+
+## POIs
+
+Each kind in `POI_KINDS` (271 of them) has a **POI category**, which sets the circle and label
+colour, and a **tier**, which sets the zoom it appears from. A kind that isn't listed is not
+drawn (benches, street lamps, trees …). The `pois` layer keeps its id: the app looks POIs up by
+it (map clicks, category search, navigation; Android `MapController`).
+
+| Tier | From zoom | Examples                                                         |
+| ---- | --------- | ---------------------------------------------------------------- |
+| 1    | 13        | hospital, university, station, airport, castle, zoo              |
+| 2    | 15        | fire station, police, town hall, school, supermarket, hotel      |
+| 3    | 16        | restaurant, café, bakery, pharmacy, doctors, bus stop, playground |
+| 4    | 17        | hairdresser, most shops and services, dentist, car repair        |
+
+- Named POIs first. Unnamed ones only from zoom 17, and only toilets, drinking water, ATMs and
+  parking (`unnamed` in `POI_KINDS`).
+- The tiles carry every POI by zoom 15 (Protomaps' `min_zoom` only thins out lower zooms).
+  Offline maps on Android are cut one zoom lower (14), so tier 3 and 4 POIs in dense towns
+  can be missing offline.
+- Categories: food & drink, shopping, services, health, public & emergency, education,
+  culture & sights, transport, nature & leisure, lodging. Each has a light and a dark colour
+  (`POI_COLORS`), chosen to be told apart from each other and from the road and traffic colours.
+- `kind_detail` picks a more specific icon: a place of worship's religion, a restaurant's or
+  fast food's cuisine, a pitch's sport (`DETAIL_ICONS`).
+- Look: a white icon on a coloured circle with a thin ring, the label beside it in the same
+  colour (`text-variable-anchor`: right, left, below, above). Kinds without an icon (forests,
+  nature reserves) are a label only.
+
+## Road shields
+
+`ref` holds a road's numbers separated by `;`, written differently per country ("B 10" in
+Germany and Luxembourg, "N230" in the Netherlands and Belgium). E numbers come from `ref` or,
+when only the route relation carries them, from `network_N`/`shield_text_N` (`e-road`).
+
+- **Country** by `within` on simplified outlines (~1 km), not by the number: `A12` exists in
+  three of our countries. Outside the four, or right at a border, a neutral white shield.
+- **Up to three shields** side by side, one symbol layer per slot (`roads_shields_de`,
+  `roads_shields_de_2`, `roads_shields_de_3`, …). Slot 1 is placed first, so it wins collisions.
+  E numbers go last, except in Belgium, where they come first.
+- **Colours** follow the signs (Americana's CC0 shield definitions for NL/BE/LU):
+
+  | Country | Shields                                                                     |
+  | ------- | --------------------------------------------------------------------------- |
+  | DE      | A blue/white (only on motorways and trunks: Augsburg's district roads are "A" too), B yellow/black, L, K, S, St white |
+  | NL      | A red/white, N yellow/black, S outlined                                     |
+  | BE      | N blue/white, A, B, R outlined                                              |
+  | LU      | A, B blue/white, N red/white, CR yellow/black                               |
+  | all     | E green/white                                                               |
+
+- **Zooms**: motorways and E roads from 6, national roads from 8 (DE B; NL and BE N with up to
+  two digits; LU B and N), regional from 10 (DE L, S, St; NL and BE three-digit N, BE R and B),
+  everything else from 12.
+- Shield images are stretchable sprites (`icon-text-fit`), one per colour. The text colour is
+  inside `text-field` (`format`), not a data-driven `text-color`: MapLibre sends a data-driven
+  paint expression along with every tile, and this one (~70k objects) cost a third of the frame
+  rate while panning.
+
+## Close zoom
+
+House numbers from 17 (buildings' `addr_housenumber`, address points), one-way arrows from 16,
+paths dashed by type (footway, cycleway, track, steps, bridleway) from 14, car parks from 15,
+building outlines, and village and town names larger and in Medium. Road tints stay pale on
+purpose: the traffic layer (with a dark casing) draws green to red on top.
+
+## Changing the style
+
+1. Edit `palette.ts`, `layers.ts`, `pois.ts` or `shields.ts`.
+2. After a change to POI kinds, icons, shields or colours: `pnpm --filter @openwebmap/web
+   build-sprites` (writes `public/map-sprites/` and the Android offline sprite).
+3. `pnpm --filter @openwebmap/web export-native-style` (Android; a test fails while stale).
+4. `pnpm check`, then compare the reference views with a run from before the change:
+
+   ```bash
+   pnpm dev:web   # needs the gateway (pnpm infra:up)
+   pnpm --filter @openwebmap/web reference-views before   # on the old code
+   pnpm --filter @openwebmap/web reference-views after [--only=geisingen-z17,stuttgart-z11]
+   ```
+
+   They go to `data/style-reference/<label>/` (13 views + live traffic, light/dark,
+   desktop/mobile).
+5. `pnpm --filter @openwebmap/web perf` against the old style for anything that adds layers or
+   large expressions.
+
+The style must stay valid (`validateStyleMin`, tested) and under 450 kB (tested; every shield
+layer carries the country outlines).

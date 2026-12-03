@@ -1,0 +1,262 @@
+/**
+ * Builds the map style's sprite (ADR 0015) into public/map-sprites/{light,dark}{,@2x}.{png,json}:
+ * every POI icon on a circle of its category's colour, the road number shields (stretchable),
+ * the one-way arrow and the town dots. Run after changing pois.ts, the shields or a colour:
+ *
+ *   pnpm --filter @openwebmap/web build-sprites
+ *   pnpm --filter @openwebmap/web build-sprites --sheet out.png   # every POI kind with its icon
+ *
+ * Renders the SVGs with Playwright's Chromium (no image library needed). The icon sources are
+ * in map-icons/ (CC0: Maki, Temaki, OpenStreetMap Carto; see map-icons/README.md).
+ */
+import { copyFileSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { chromium, type Page } from "@playwright/test";
+import {
+  DARK,
+  type Palette,
+  POI_COLORS,
+  type PoiCategory,
+  SHIELD_COLORS,
+  WARM_LIGHT,
+} from "../src/map/basemap/palette.ts";
+import { DETAIL_ICONS, POI_KINDS, poiSprite, poiSprites } from "../src/map/basemap/pois.ts";
+import { shieldSprites } from "../src/map/basemap/shields.ts";
+
+const ICONS = new URL("../map-icons/", import.meta.url);
+const OUT = new URL("../public/map-sprites/", import.meta.url);
+/** The Android app draws offline maps with these too. */
+const ANDROID = new URL("../../android/app/src/main/assets/offline/sprites/", import.meta.url);
+
+/** One image of the sprite, at 1×; `svg` draws it at `ratio`. */
+interface Item {
+  id: string;
+  width: number;
+  height: number;
+  svg: (ratio: number) => string;
+  /** Stretchable images (shields), in 1× pixels. */
+  stretch?: { x: [number, number]; y: [number, number]; content: [number, number, number, number] };
+}
+
+/** An icon's SVG as white shapes, with its own viewBox. */
+function glyph(icon: string): { viewBox: string; body: string } {
+  const [set, name] = icon.split(":") as [string, string];
+  const text = readFileSync(new URL(`${set}/${name}.svg`, ICONS), "utf8");
+  const root = /<svg\b([^>]*)>/s.exec(text);
+  if (!root) throw new Error(`no <svg> in ${icon}`);
+  const attrs = root[1] ?? "";
+  const viewBox =
+    /viewBox="([^"]+)"/.exec(attrs)?.[1] ??
+    `0 0 ${/width="([\d.]+)/.exec(attrs)?.[1] ?? 15} ${/height="([\d.]+)/.exec(attrs)?.[1] ?? 15}`;
+  const body = text
+    .slice((root.index ?? 0) + root[0].length, text.lastIndexOf("</svg>"))
+    .replace(/<title>.*?<\/title>/gs, "")
+    .replace(/(fill|stroke)="(?!none)[^"]*"/g, '$1="#fff"')
+    .replace(/(fill|stroke):\s*(?!none)[^;"]+/g, "$1:#fff");
+  return { viewBox, body };
+}
+
+const POI_SIZE = 19;
+
+function poiItem(id: string, icon: string, color: string, ring: string): Item {
+  const { viewBox, body } = glyph(icon);
+  return {
+    id,
+    width: POI_SIZE,
+    height: POI_SIZE,
+    svg: (r) => {
+      const s = POI_SIZE * r;
+      const g = 11 * r;
+      return `<svg xmlns="http://www.w3.org/2000/svg" width="${s}" height="${s}" viewBox="0 0 ${s} ${s}">
+<circle cx="${s / 2}" cy="${s / 2}" r="${s / 2 - 0.6 * r}" fill="${color}" stroke="${ring}" stroke-width="${1.2 * r}"/>
+<svg x="${(s - g) / 2}" y="${(s - g) / 2}" width="${g}" height="${g}" viewBox="${viewBox}" fill="#fff">${body}</svg></svg>`;
+    },
+  };
+}
+
+function shieldItem(id: string, color: keyof typeof SHIELD_COLORS): Item {
+  const c = SHIELD_COLORS[color];
+  const w = 24;
+  const h = 18;
+  return {
+    id,
+    width: w,
+    height: h,
+    stretch: { x: [5, 19], y: [5, 13], content: [4, 3, 20, 15] },
+    svg: (r) => {
+      // a thin dark rim around light borders, so white shields stand out on light roads
+      const rim = c.border === "#ffffff" ? "rgba(0,0,0,0.45)" : "none";
+      return `<svg xmlns="http://www.w3.org/2000/svg" width="${w * r}" height="${h * r}" viewBox="0 0 ${w} ${h}">
+<rect x="0.5" y="0.5" width="${w - 1}" height="${h - 1}" rx="3.5" fill="${rim}"/>
+<rect x="1" y="1" width="${w - 2}" height="${h - 2}" rx="3" fill="${c.fill}" stroke="${c.border}" stroke-width="1.3"/></svg>`;
+    },
+  };
+}
+
+function extras(p: Palette): Item[] {
+  const dot = (id: string, rings: number): Item => ({
+    id,
+    width: 12,
+    height: 12,
+    svg: (r) =>
+      `<svg xmlns="http://www.w3.org/2000/svg" width="${12 * r}" height="${12 * r}" viewBox="0 0 12 12">
+<circle cx="6" cy="6" r="4.6" fill="${p.label.halo}"/><circle cx="6" cy="6" r="3.4" fill="${p.label.place}"/>
+${rings > 1 ? `<circle cx="6" cy="6" r="1.4" fill="${p.label.halo}"/>` : ""}</svg>`,
+  });
+  return [
+    dot("townspot", 1),
+    dot("capital", 2),
+    {
+      // points along the line (MapLibre turns line icons with the line's direction)
+      id: "oneway",
+      width: 14,
+      height: 8,
+      svg: (r) =>
+        `<svg xmlns="http://www.w3.org/2000/svg" width="${14 * r}" height="${8 * r}" viewBox="0 0 14 8">
+<path d="M1 4h9M7.5 1.2 11 4l-3.5 2.8" fill="none" stroke="${p.label.oneway}" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg>`,
+    },
+  ];
+}
+
+function items(look: "light" | "dark"): Item[] {
+  const palette = look === "dark" ? DARK : WARM_LIGHT;
+  const colors = POI_COLORS[look];
+  const ring = look === "dark" ? "#14161a" : "#ffffff";
+  return [
+    ...poiSprites().map((s) => poiItem(s.id, s.icon, colors[s.category], ring)),
+    ...shieldSprites().map((s) => shieldItem(s.id, s.color)),
+    ...extras(palette),
+  ];
+}
+
+/** Shelf packing, in 1× pixels (1 px apart so neighbours don't bleed into each other). */
+function pack(
+  list: Item[],
+  maxWidth = 512,
+): { placed: { item: Item; x: number; y: number }[]; width: number; height: number } {
+  const sorted = [...list].sort((a, b) => b.height - a.height || a.id.localeCompare(b.id));
+  const placed: { item: Item; x: number; y: number }[] = [];
+  let x = 0;
+  let y = 0;
+  let shelf = 0;
+  for (const item of sorted) {
+    if (x + item.width > maxWidth) {
+      x = 0;
+      y += shelf + 1;
+      shelf = 0;
+    }
+    placed.push({ item, x, y });
+    x += item.width + 1;
+    shelf = Math.max(shelf, item.height);
+  }
+  return { placed, width: maxWidth, height: y + shelf };
+}
+
+async function render(
+  page: Page,
+  width: number,
+  height: number,
+  parts: { svg: string; x: number; y: number }[],
+): Promise<Buffer> {
+  const dataUrl = await page.evaluate(
+    async ({ width, height, parts }) => {
+      const canvas = document.createElement("canvas");
+      canvas.width = width;
+      canvas.height = height;
+      const ctx = canvas.getContext("2d") as CanvasRenderingContext2D;
+      for (const part of parts) {
+        const img = new Image();
+        img.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(part.svg)}`;
+        await img.decode();
+        ctx.drawImage(img, part.x, part.y);
+      }
+      return canvas.toDataURL("image/png");
+    },
+    { width, height, parts },
+  );
+  return Buffer.from(dataUrl.slice(dataUrl.indexOf(",") + 1), "base64");
+}
+
+async function sheet(page: Page, out: string): Promise<void> {
+  const colors = POI_COLORS.light;
+  const rows: string[] = [];
+  const entries = Object.entries(POI_KINDS).sort(([, a], [, b]) =>
+    a.category.localeCompare(b.category),
+  );
+  for (const [kind, poi] of entries) {
+    const cells = [[kind, poi.icon]] as [string, string | null][];
+    for (const [detail, icon] of Object.entries(DETAIL_ICONS[kind] ?? {}))
+      cells.push([`${kind}/${detail}`, icon]);
+    for (const [label, icon] of cells) {
+      const img = icon
+        ? poiItem(
+            poiSprite(poi.category, icon),
+            icon,
+            colors[poi.category as PoiCategory],
+            "#fff",
+          ).svg(2)
+        : "";
+      rows.push(
+        `<div class="c"><div class="i">${img}</div><div><b style="color:${colors[poi.category]}">${label}</b><br><small>${icon ?? "(label only)"} · tier ${poi.tier}</small></div></div>`,
+      );
+    }
+  }
+  await page.setViewportSize({ width: 1600, height: 900 });
+  await page.setContent(
+    `<style>body{font:12px sans-serif;margin:8px;display:grid;grid-template-columns:repeat(6,1fr);gap:4px;background:#f3eee4}.c{display:flex;gap:6px;align-items:center}.i{width:38px;height:38px}</style>${rows.join("")}`,
+  );
+  await page.screenshot({ path: out, fullPage: true });
+  console.log(`wrote ${out}`);
+}
+
+if (import.meta.main) {
+  const args = process.argv.slice(2);
+  const sheetAt = args.indexOf("--sheet");
+  const browser = await chromium.launch();
+  const page = await browser.newPage();
+  if (sheetAt >= 0) {
+    await sheet(page, args[sheetAt + 1] ?? "poi-sheet.png");
+    await browser.close();
+    process.exit(0);
+  }
+  mkdirSync(OUT, { recursive: true });
+  mkdirSync(ANDROID, { recursive: true });
+  for (const look of ["light", "dark"] as const) {
+    const { placed, width, height } = pack(items(look));
+    for (const ratio of [1, 2]) {
+      const suffix = ratio === 1 ? "" : `@${ratio}x`;
+      const png = await render(
+        page,
+        width * ratio,
+        height * ratio,
+        placed.map((p) => ({ svg: p.item.svg(ratio), x: p.x * ratio, y: p.y * ratio })),
+      );
+      const json: Record<string, unknown> = {};
+      for (const { item, x, y } of [...placed].sort((a, b) => a.item.id.localeCompare(b.item.id))) {
+        const scaled = (v: number) => v * ratio;
+        json[item.id] = {
+          x: scaled(x),
+          y: scaled(y),
+          width: scaled(item.width),
+          height: scaled(item.height),
+          pixelRatio: ratio,
+          ...(item.stretch
+            ? {
+                stretchX: [item.stretch.x.map(scaled)],
+                stretchY: [item.stretch.y.map(scaled)],
+                content: item.stretch.content.map(scaled),
+              }
+            : {}),
+        };
+      }
+      for (const ext of ["png", "json"] as const) {
+        const file = new URL(`${look}${suffix}.${ext}`, OUT);
+        writeFileSync(file, ext === "png" ? png : `${JSON.stringify(json, null, 1)}\n`);
+        copyFileSync(file, new URL(`${look}${suffix}.${ext}`, ANDROID));
+      }
+      console.log(
+        `wrote ${look}${suffix} (${placed.length} images, ${Math.round(png.length / 1024)} kB)`,
+      );
+    }
+  }
+  await browser.close();
+}

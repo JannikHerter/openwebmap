@@ -187,6 +187,14 @@ http://:8080 {$OWM_SITE} {
 		respond "Not found" 404
 	}
 
+	# The map style's sprite (apps/web/public/map-sprites, ADR 0015): part of the web app, but
+	# not content-hashed, so kept only briefly; a missing sheet is a 404, never the page
+	handle /map-sprites/* {
+		root * /srv/web
+		header Cache-Control "public, max-age=3600"
+		file_server
+	}
+
 	# Web app (single-page app, built with `pnpm build`). Files in /assets are content-hashed.
 	# the page and the service worker name the current bundle: always ask before using a copy
 	@page path / /index.html /sw.js

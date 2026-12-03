@@ -1,0 +1,944 @@
+/**
+ * Our map style's basemap layers, read from the Protomaps tiles (ADR 0015, docs/map-style.md).
+ * Every colour comes from a Palette. Layer ids the app relies on: `water`, `landuse_*` (ground
+ * fills), `landuse_pier` (the last of them: imagery and hillshade go above it), `buildings`,
+ * `roads_major`, `roads_labels_minor` (the first label layer: overlays go below it), `pois`,
+ * `places_*` and the backdrop list in style.ts.
+ */
+import type { ExpressionSpecification, FilterSpecification, LayerSpecification } from "maplibre-gl";
+import type { Palette } from "./palette.ts";
+import { poiLayer } from "./pois.ts";
+import { shieldLayers } from "./shields.ts";
+
+type E = ExpressionSpecification;
+type F = FilterSpecification;
+
+export interface BasemapOptions {
+  source: string;
+  palette: Palette;
+  dark: boolean;
+  /** Label language (en, de, nl, fr). */
+  lang: string;
+}
+
+/** The label of a feature: its name in the app's language, else its own name. */
+export function labelText(lang: string): E {
+  // names in another script (Cyrillic, Chinese, …): English before the local spelling
+  return [
+    "case",
+    ["has", "script"],
+    ["coalesce", ["get", `name:${lang}`], ["get", "name:en"], ["get", "name"]],
+    ["coalesce", ["get", `name:${lang}`], ["get", "name"]],
+  ];
+}
+
+/** Line width over zoom, exponential like the map scale. */
+const width = (...stops: (number | E)[]): E => [
+  "interpolate",
+  ["exponential", 1.6],
+  ["zoom"],
+  ...stops,
+];
+const linear = (...stops: (number | string)[]): E =>
+  ["interpolate", ["linear"], ["zoom"], ...stops] as E;
+
+const KIND: E = ["get", "kind"];
+const DETAIL: E = ["get", "kind_detail"];
+const notTunnel: E = ["!", ["has", "is_tunnel"]];
+const notBridge: E = ["!", ["has", "is_bridge"]];
+
+/** Road classes from thin to wide; `rank` sorts wider roads over thinner ones. */
+const CLASSES = [
+  "service",
+  "minor",
+  "tertiary",
+  "secondary",
+  "primary",
+  "trunk",
+  "motorway",
+] as const;
+type RoadClass = (typeof CLASSES)[number];
+
+/** A road's class from its `kind_detail` (links count as their road). */
+const roadClass = <T>(values: Record<RoadClass, T>, fallback: T): E =>
+  [
+    "match",
+    DETAIL,
+    ["motorway", "motorway_link"],
+    values.motorway,
+    ["trunk", "trunk_link"],
+    values.trunk,
+    ["primary", "primary_link"],
+    values.primary,
+    ["secondary", "secondary_link"],
+    values.secondary,
+    ["tertiary", "tertiary_link"],
+    values.tertiary,
+    ["residential", "unclassified", "living_street", "road"],
+    values.minor,
+    ["service", "driveway", "parking_aisle"],
+    values.service,
+    fallback,
+  ] as unknown as E;
+
+/** Fill width (px) per class at zooms 6, 10, 13, 15, 18. */
+const WIDTHS: Record<RoadClass, [number, number, number, number, number]> = {
+  motorway: [1.2, 1.9, 3.2, 6.5, 19],
+  trunk: [0.9, 1.6, 2.8, 6, 17],
+  primary: [0.5, 1.3, 2.6, 5.5, 16],
+  secondary: [0, 0.9, 2.2, 5, 15],
+  tertiary: [0, 0.5, 1.7, 4.5, 14],
+  minor: [0, 0, 0.9, 3.2, 12],
+  service: [0, 0, 0.4, 1.4, 6.5],
+};
+
+function roadWidth(extra = 0): E {
+  const at = (i: number): E =>
+    [
+      "*",
+      ["case", ["has", "is_link"], 0.6, 1],
+      roadClass(
+        Object.fromEntries(CLASSES.map((c) => [c, WIDTHS[c][i] as number])) as Record<
+          RoadClass,
+          number
+        >,
+        WIDTHS.minor[i] as number,
+      ),
+    ] as E;
+  const plus = (e: E, z: number): E =>
+    extra && z >= 12 ? (["+", e, extra * (z >= 15 ? 1.4 : 1)] as E) : e;
+  return width(6, at(0), 10, at(1), 13, plus(at(2), 13), 15, plus(at(3), 15), 18, plus(at(4), 18));
+}
+
+const sortKey: E = [
+  "+",
+  roadClass(
+    { service: 0, minor: 1, tertiary: 2, secondary: 3, primary: 4, trunk: 5, motorway: 6 },
+    1,
+  ),
+  ["case", ["has", "is_link"], -0.5, 0],
+];
+
+function roadFill(p: Palette): E {
+  const r = p.road;
+  return roadClass(
+    {
+      motorway: r.motorway,
+      trunk: r.trunk,
+      primary: r.primary,
+      secondary: r.secondary,
+      tertiary: r.tertiary,
+      minor: r.minor,
+      service: r.service,
+    },
+    r.minor,
+  );
+}
+
+/** The fill of major roads: stronger at low zoom, where they have no casing. */
+function majorFill(p: Palette): E {
+  const r = p.road;
+  const low = roadClass(
+    { ...r.low, tertiary: r.tertiary, minor: r.minor, service: r.service },
+    r.minor,
+  );
+  return ["interpolate", ["linear"], ["zoom"], 8, low, 10, roadFill(p)] as E;
+}
+
+function roadCasing(p: Palette): E {
+  const r = p.road;
+  const m = r.casingMajor;
+  return roadClass(
+    {
+      motorway: m.motorway,
+      trunk: m.trunk,
+      primary: m.primary,
+      secondary: m.secondary,
+      tertiary: r.casing,
+      minor: r.casing,
+      service: r.casing,
+    },
+    r.casing,
+  );
+}
+
+const ROAD: E = ["in", KIND, ["literal", ["highway", "major_road", "minor_road"]]];
+/** Pedestrian streets and living streets are drawn like streets, in their own colour. */
+const STREETLIKE: E = [
+  "all",
+  ["in", KIND, ["literal", ["other", "path"]]],
+  ["in", DETAIL, ["literal", ["pedestrian", "living_street", "busway"]]],
+];
+
+/** Paths by type: each its own colour and dash pattern. */
+const PATHS: {
+  id: string;
+  details: string[];
+  color: keyof Palette["path"];
+  dash: number[];
+  width: number;
+}[] = [
+  {
+    id: "foot",
+    details: ["footway", "path", "sidewalk", "crossing", "footpath", "corridor", "alley"],
+    color: "foot",
+    dash: [1.6, 1.1],
+    width: 1,
+  },
+  { id: "cycle", details: ["cycleway"], color: "cycle", dash: [2.2, 1], width: 1.1 },
+  { id: "track", details: ["track"], color: "track", dash: [3, 1.2], width: 1.3 },
+  { id: "steps", details: ["steps"], color: "steps", dash: [0.5, 0.5], width: 2.4 },
+  { id: "bridle", details: ["bridleway"], color: "bridle", dash: [2, 1.2], width: 1.1 },
+];
+
+function groundLayers(o: BasemapOptions): LayerSpecification[] {
+  const { source, palette: p } = o;
+  const g = p.green;
+  const a = p.area;
+  const fill = (
+    id: string,
+    kinds: string[],
+    color: E | string,
+    minzoom = 0,
+    extra: Record<string, unknown> = {},
+  ): LayerSpecification =>
+    ({
+      id,
+      type: "fill",
+      source,
+      "source-layer": "landuse",
+      minzoom,
+      filter: ["in", KIND, ["literal", kinds]],
+      paint: { "fill-color": color, ...extra },
+    }) as LayerSpecification;
+  return [
+    { id: "background", type: "background", paint: { "background-color": p.earth } },
+    {
+      id: "earth",
+      type: "fill",
+      source,
+      "source-layer": "earth",
+      filter: ["==", ["geometry-type"], "Polygon"],
+      paint: { "fill-color": p.earth },
+    },
+    {
+      id: "landcover",
+      type: "fill",
+      source,
+      "source-layer": "landcover",
+      paint: {
+        "fill-color": [
+          "match",
+          KIND,
+          "grassland",
+          p.cover.grassland,
+          "barren",
+          p.cover.barren,
+          "urban_area",
+          p.cover.urban,
+          "farmland",
+          p.cover.farmland,
+          "glacier",
+          p.cover.glacier,
+          "scrub",
+          p.cover.scrub,
+          p.cover.forest,
+        ],
+        "fill-opacity": linear(5, 1, 7.5, 0),
+      },
+    },
+    fill("landuse_residential", ["residential"], a.residential, 0, {
+      "fill-opacity": linear(10, 0, 12, 1),
+    }),
+    fill("landuse_commercial", ["commercial", "retail"], a.commercial, 0, {
+      "fill-opacity": linear(11, 0, 13, 1),
+    }),
+    fill("landuse_industrial", ["industrial", "railway", "quarry", "landfill"], a.industrial, 0, {
+      "fill-opacity": linear(10, 0, 12, 1),
+    }),
+    fill("landuse_hospital", ["hospital"], a.hospital),
+    fill("landuse_school", ["school", "university", "college", "kindergarten"], a.school),
+    fill("landuse_military", ["military", "naval_base"], a.military),
+    fill("landuse_farm", ["farmland", "farmyard", "orchard", "vineyard"], p.cover.farmland, 0, {
+      "fill-opacity": linear(7, 0, 9, 1),
+    }),
+    {
+      id: "landuse_park",
+      type: "fill",
+      source,
+      "source-layer": "landuse",
+      filter: [
+        "in",
+        KIND,
+        [
+          "literal",
+          [
+            "park",
+            "forest",
+            "wood",
+            "grass",
+            "grassland",
+            "meadow",
+            "scrub",
+            "cemetery",
+            "garden",
+            "village_green",
+            "recreation_ground",
+            "allotments",
+            "golf_course",
+            "dog_park",
+            "zoo",
+            "national_park",
+          ],
+        ],
+      ],
+      paint: {
+        "fill-color": [
+          "match",
+          KIND,
+          ["forest", "wood"],
+          g.forest,
+          ["grass", "grassland", "meadow", "village_green"],
+          g.grass,
+          "scrub",
+          g.scrub,
+          "cemetery",
+          g.cemetery,
+          ["garden", "allotments"],
+          g.garden,
+          g.park,
+        ],
+        "fill-opacity": linear(6, 0, 8, 1),
+      },
+    },
+    fill("landuse_pitch", ["pitch", "playground", "track"], a.pitch, 13, {
+      "fill-outline-color": a.pitchOutline,
+    }),
+    fill("landuse_sand", ["sand", "beach"], a.sand),
+    fill("landuse_rock", ["bare_rock", "scree", "glacier"], a.rock),
+    fill("landuse_wetland", ["wetland", "marsh", "swamp", "bog"], a.wetland),
+    fill("landuse_aerodrome", ["aerodrome", "airfield"], a.aerodrome),
+    fill("landuse_runway", ["runway", "taxiway"], a.runway),
+    fill("landuse_parking", ["parking"], a.parking, 15, { "fill-outline-color": p.road.casing }),
+    {
+      id: "water",
+      type: "fill",
+      source,
+      "source-layer": "water",
+      filter: [
+        "all",
+        ["==", ["geometry-type"], "Polygon"],
+        ["!", ["in", KIND, ["literal", ["swimming_pool", "fountain"]]]],
+      ],
+      paint: { "fill-color": p.water },
+    },
+    {
+      id: "water_pools",
+      type: "fill",
+      source,
+      "source-layer": "water",
+      minzoom: 15,
+      filter: [
+        "all",
+        ["==", ["geometry-type"], "Polygon"],
+        ["in", KIND, ["literal", ["swimming_pool", "fountain"]]],
+      ],
+      paint: { "fill-color": p.water, "fill-outline-color": p.waterLine },
+    },
+    {
+      id: "water_stream",
+      type: "line",
+      source,
+      "source-layer": "water",
+      minzoom: 13,
+      filter: ["in", KIND, ["literal", ["stream", "ditch", "drain"]]],
+      paint: { "line-color": p.waterLine, "line-width": width(13, 0.5, 18, 3) },
+    },
+    {
+      id: "water_river",
+      type: "line",
+      source,
+      "source-layer": "water",
+      minzoom: 8,
+      filter: ["in", KIND, ["literal", ["river", "canal"]]],
+      paint: { "line-color": p.waterLine, "line-width": width(8, 0.6, 12, 1.5, 18, 8) },
+    },
+    fill(
+      "landuse_pedestrian",
+      ["pedestrian", "platform", "dam"],
+      ["match", KIND, "platform", a.platform, a.pedestrian],
+      14,
+    ),
+    fill("landuse_pier", ["pier"], p.earth),
+  ];
+}
+
+function roadLayers(o: BasemapOptions): LayerSpecification[] {
+  const { source, palette: p } = o;
+  const line = (
+    id: string,
+    filter: F,
+    paint: Record<string, unknown>,
+    layout: Record<string, unknown> = {},
+    minzoom?: number,
+  ): LayerSpecification =>
+    ({
+      id,
+      type: "line",
+      source,
+      "source-layer": "roads",
+      ...(minzoom !== undefined ? { minzoom } : {}),
+      filter,
+      layout: { "line-join": "round", ...layout },
+      paint,
+    }) as LayerSpecification;
+  const casingWidth = roadWidth(1.2);
+  // trams, subways and the like thinner than main lines
+  const light = (thin: number, main: number): E =>
+    [
+      "match",
+      DETAIL,
+      ["tram", "light_rail", "subway", "funicular", "narrow_gauge", "monorail"],
+      thin,
+      main,
+    ] as E;
+  const plain: E = ["all", notTunnel, notBridge];
+  const out: LayerSpecification[] = [
+    // tunnels: light, with a dashed outline
+    line(
+      "roads_tunnels_casing",
+      ["all", ["has", "is_tunnel"], ROAD],
+      { "line-color": p.road.casing, "line-width": casingWidth, "line-dasharray": [3, 2] },
+      { "line-sort-key": sortKey },
+      12,
+    ),
+    line(
+      "roads_tunnels",
+      ["all", ["has", "is_tunnel"], ROAD],
+      { "line-color": p.road.tunnel, "line-width": roadWidth() },
+      { "line-cap": "round", "line-sort-key": sortKey },
+      12,
+    ),
+    buildingLayer(o),
+    line("roads_runway", ["==", DETAIL, "runway"], {
+      "line-color": p.area.runway,
+      "line-width": width(10, 1, 13, 6, 18, 60),
+    }),
+    line(
+      "roads_taxiway",
+      ["==", DETAIL, "taxiway"],
+      { "line-color": p.area.runway, "line-width": width(13, 1, 18, 15) },
+      {},
+      13,
+    ),
+    line(
+      "roads_pier",
+      ["==", DETAIL, "pier"],
+      { "line-color": p.earth, "line-width": width(13, 1, 18, 12) },
+      {},
+      13,
+    ),
+    // paths: dashed, by type
+    ...PATHS.map((path) =>
+      line(
+        `roads_path_${path.id}`,
+        [
+          "all",
+          notTunnel,
+          ["in", KIND, ["literal", ["path", "other"]]],
+          ["in", DETAIL, ["literal", path.details]],
+        ],
+        {
+          "line-color": p.path[path.color],
+          "line-width": width(14, path.width * 0.6, 16, path.width, 18, path.width * 2),
+          "line-dasharray": path.dash,
+          "line-opacity": linear(14, 0.6, 15, 1),
+        },
+        { "line-join": "bevel" },
+        14,
+      ),
+    ),
+    // streets: casing below fill, minor → major → motorway
+    line(
+      "roads_pedestrian_casing",
+      ["all", plain, STREETLIKE],
+      { "line-color": p.road.casing, "line-width": width(14, 1.5, 15, 4, 18, 13) },
+      { "line-cap": "round" },
+      14,
+    ),
+    line(
+      "roads_pedestrian",
+      ["all", plain, STREETLIKE],
+      { "line-color": p.road.pedestrian, "line-width": width(13, 0.8, 15, 2.8, 18, 11) },
+      { "line-cap": "round" },
+      13,
+    ),
+    line(
+      "roads_minor_casing",
+      ["all", plain, ["==", KIND, "minor_road"]],
+      {
+        "line-color": p.road.casing,
+        "line-width": casingWidth,
+        "line-opacity": linear(13, 0, 14, 1),
+      },
+      { "line-cap": "round" },
+      13,
+    ),
+    line(
+      "roads_minor",
+      ["all", plain, ["==", KIND, "minor_road"]],
+      { "line-color": roadFill(p), "line-width": roadWidth() },
+      { "line-cap": "round", "line-sort-key": sortKey },
+      11,
+    ),
+    line(
+      "roads_major_casing",
+      ["all", plain, ["==", KIND, "major_road"]],
+      {
+        "line-color": roadCasing(p),
+        "line-width": casingWidth,
+        "line-opacity": linear(9, 0, 10, 1),
+      },
+      { "line-cap": "round", "line-sort-key": sortKey },
+      9,
+    ),
+    line(
+      "roads_major",
+      ["all", plain, ["==", KIND, "major_road"]],
+      { "line-color": majorFill(p), "line-width": roadWidth() },
+      { "line-cap": "round", "line-sort-key": sortKey },
+    ),
+    line(
+      "roads_highway_casing",
+      ["all", plain, ["==", KIND, "highway"]],
+      {
+        "line-color": roadCasing(p),
+        "line-width": casingWidth,
+        "line-opacity": linear(7, 0, 8, 1),
+      },
+      { "line-cap": "round", "line-sort-key": sortKey },
+      7,
+    ),
+    line(
+      "roads_highway",
+      ["all", plain, ["==", KIND, "highway"]],
+      { "line-color": majorFill(p), "line-width": roadWidth() },
+      { "line-cap": "round", "line-sort-key": sortKey },
+    ),
+    // rail: grey with white dashes from z13 (main lines), trams and subways thinner
+    line(
+      "roads_rail",
+      [
+        "all",
+        ["==", KIND, "rail"],
+        [
+          "!",
+          [
+            "in",
+            DETAIL,
+            [
+              "literal",
+              [
+                "disused",
+                "abandoned",
+                "construction",
+                "proposed",
+                "platform",
+                "station",
+                "signal_box",
+                "gantry",
+                "fuel",
+                "loading_ramp",
+              ],
+            ],
+          ],
+        ],
+      ],
+      {
+        "line-color": p.rail,
+        "line-width": width(
+          8,
+          light(0, 0.6),
+          12,
+          light(0.5, 1.3),
+          13,
+          light(0.7, 1.6),
+          18,
+          light(2.5, 4),
+        ),
+        "line-opacity": ["case", ["has", "is_tunnel"], 0.35, 1],
+      },
+      {},
+      8,
+    ),
+    line(
+      "roads_rail_dash",
+      ["all", ["==", KIND, "rail"], ["==", DETAIL, "rail"], notTunnel],
+      { "line-color": p.railDash, "line-width": width(13, 0.6, 18, 2), "line-dasharray": [4, 4] },
+      {},
+      13,
+    ),
+    line(
+      "roads_ferry",
+      ["==", KIND, "ferry"],
+      { "line-color": p.ferry, "line-width": width(9, 0.6, 18, 2.5), "line-dasharray": [3, 2.5] },
+      {},
+      9,
+    ),
+  ];
+  // bridges: a dark outline, above everything on the ground
+  out.push(
+    line(
+      "roads_bridges_casing",
+      ["all", ["has", "is_bridge"], ["any", ROAD, STREETLIKE]],
+      { "line-color": p.road.bridgeCasing, "line-width": roadWidth(2) },
+      { "line-cap": "butt", "line-sort-key": sortKey },
+      12,
+    ),
+    line(
+      "roads_bridges",
+      ["all", ["has", "is_bridge"], ["any", ROAD, STREETLIKE]],
+      {
+        "line-color": ["case", STREETLIKE, p.road.pedestrian, roadFill(p)],
+        "line-width": roadWidth(),
+      },
+      { "line-cap": "butt", "line-sort-key": sortKey },
+      12,
+    ),
+  );
+  return out;
+}
+
+/** Buildings: above tunnels, below the streets. */
+function buildingLayer(o: BasemapOptions): LayerSpecification {
+  const { source, palette: p } = o;
+  return {
+    id: "buildings",
+    type: "fill",
+    source,
+    "source-layer": "buildings",
+    minzoom: 13,
+    filter: ["in", KIND, ["literal", ["building", "building_part"]]],
+    paint: {
+      "fill-color": p.building,
+      "fill-opacity": linear(13, 0, 14, 1),
+      "fill-outline-color": p.buildingOutline,
+    },
+  };
+}
+
+function boundaryLayers(o: BasemapOptions): LayerSpecification[] {
+  const { source, palette: p } = o;
+  return [
+    {
+      id: "boundaries_country",
+      type: "line",
+      source,
+      "source-layer": "boundaries",
+      filter: ["<=", ["to-number", DETAIL], 2],
+      layout: { "line-join": "round" },
+      paint: {
+        "line-color": p.boundary.country,
+        "line-width": linear(3, 0.8, 10, 1.8),
+        "line-dasharray": [3, 1.5],
+      },
+    },
+    {
+      id: "boundaries",
+      type: "line",
+      source,
+      "source-layer": "boundaries",
+      filter: ["all", [">", ["to-number", DETAIL], 2], ["<=", ["to-number", DETAIL], 4]],
+      layout: { "line-join": "round" },
+      paint: {
+        "line-color": p.boundary.region,
+        "line-width": linear(4, 0.5, 10, 1.1),
+        "line-dasharray": [2, 1.5],
+      },
+    },
+  ];
+}
+
+function labelLayers(o: BasemapOptions): LayerSpecification[] {
+  const { source, palette: p, dark, lang } = o;
+  const text = labelText(lang);
+  const halo = { "text-halo-color": p.label.halo, "text-halo-width": 1.3 };
+  return [
+    {
+      id: "water_waterway_label",
+      type: "symbol",
+      source,
+      "source-layer": "water",
+      minzoom: 13,
+      filter: ["in", KIND, ["literal", ["river", "canal", "stream"]]],
+      layout: {
+        "symbol-placement": "line",
+        "text-field": text,
+        "text-font": ["Noto Sans Italic"],
+        "text-size": 12,
+        "text-letter-spacing": 0.1,
+      },
+      paint: { "text-color": p.waterLabel, ...halo },
+    },
+    {
+      id: "roads_oneway",
+      type: "symbol",
+      source,
+      "source-layer": "roads",
+      minzoom: 16,
+      filter: [
+        "all",
+        ["==", ["get", "oneway"], "yes"],
+        ["in", KIND, ["literal", ["highway", "major_road", "minor_road"]]],
+      ],
+      layout: {
+        "symbol-placement": "line",
+        "icon-image": "oneway",
+        "symbol-spacing": 120,
+        "icon-rotation-alignment": "map",
+        "icon-size": linear(16, 0.7, 19, 1),
+      },
+      paint: { "icon-opacity": 0.8 },
+    },
+    {
+      id: "address_label",
+      type: "symbol",
+      source,
+      "source-layer": "buildings",
+      minzoom: 17,
+      filter: ["has", "addr_housenumber"],
+      layout: {
+        "text-field": ["get", "addr_housenumber"],
+        "text-font": ["Noto Sans Regular"],
+        "text-size": linear(17, 9.5, 19, 11.5),
+        "text-padding": 2,
+        "text-max-width": 4,
+      },
+      paint: {
+        "text-color": p.label.housenumber,
+        "text-halo-color": p.building,
+        "text-halo-width": 1,
+      },
+    },
+    {
+      id: "roads_labels_minor",
+      type: "symbol",
+      source,
+      "source-layer": "roads",
+      minzoom: 14,
+      filter: ["all", ["in", KIND, ["literal", ["minor_road", "other", "path"]]], ["has", "name"]],
+      layout: {
+        "symbol-placement": "line",
+        "symbol-sort-key": ["get", "min_zoom"],
+        "text-field": text,
+        "text-font": ["Noto Sans Regular"],
+        "text-size": linear(14, 10, 18, 13),
+        "text-max-angle": 30,
+      },
+      paint: { "text-color": p.label.road, ...halo },
+    },
+    {
+      id: "roads_labels_major",
+      type: "symbol",
+      source,
+      "source-layer": "roads",
+      minzoom: 12,
+      filter: ["all", ["in", KIND, ["literal", ["highway", "major_road"]]], ["has", "name"]],
+      layout: {
+        "symbol-placement": "line",
+        "symbol-sort-key": ["get", "min_zoom"],
+        "text-field": text,
+        "text-font": ["Noto Sans Medium"],
+        "text-size": linear(12, 10.5, 18, 14),
+        "text-max-angle": 30,
+      },
+      paint: { "text-color": p.label.roadMajor, ...halo },
+    },
+    {
+      id: "water_label_lakes",
+      type: "symbol",
+      source,
+      "source-layer": "water",
+      filter: [
+        "all",
+        ["in", KIND, ["literal", ["lake", "water", "reservoir", "basin"]]],
+        ["has", "name"],
+      ],
+      layout: {
+        "text-field": text,
+        "text-font": ["Noto Sans Italic"],
+        "text-size": linear(10, 11, 16, 14),
+        "text-max-width": 7,
+      },
+      paint: { "text-color": p.waterLabel, ...halo },
+    },
+    {
+      id: "water_label_ocean",
+      type: "symbol",
+      source,
+      "source-layer": "water",
+      filter: ["in", KIND, ["literal", ["sea", "ocean", "bay", "strait", "fjord"]]],
+      layout: {
+        "text-field": text,
+        "text-font": ["Noto Sans Italic"],
+        "text-size": linear(3, 11, 10, 16),
+        "text-letter-spacing": 0.15,
+        "text-max-width": 6,
+      },
+      paint: { "text-color": p.waterLabel, ...halo },
+    },
+    {
+      id: "earth_label_islands",
+      type: "symbol",
+      source,
+      "source-layer": "earth",
+      filter: ["==", KIND, "island"],
+      layout: {
+        "text-field": text,
+        "text-font": ["Noto Sans Italic"],
+        "text-size": 11,
+        "text-max-width": 8,
+      },
+      paint: { "text-color": p.label.subplace, ...halo },
+    },
+    poiLayer(source, p, dark, text),
+    ...shieldLayers(source),
+    {
+      id: "places_subplace",
+      type: "symbol",
+      source,
+      "source-layer": "places",
+      minzoom: 12,
+      filter: ["in", KIND, ["literal", ["neighbourhood", "macrohood"]]],
+      layout: {
+        "symbol-sort-key": ["coalesce", ["get", "sort_key"], ["get", "min_zoom"]],
+        "text-field": text,
+        "text-font": ["Noto Sans Medium"],
+        "text-size": linear(12, 10, 16, 13),
+        "text-transform": "uppercase",
+        "text-letter-spacing": 0.08,
+        "text-max-width": 7,
+        "text-padding": 6,
+      },
+      paint: { "text-color": p.label.subplace, ...halo },
+    },
+    {
+      id: "places_locality",
+      type: "symbol",
+      source,
+      "source-layer": "places",
+      filter: ["==", KIND, "locality"],
+      layout: {
+        "symbol-sort-key": ["coalesce", ["get", "sort_key"], ["get", "min_zoom"]],
+        "icon-image": [
+          "step",
+          ["zoom"],
+          ["case", ["==", ["get", "capital"], "yes"], "capital", "townspot"],
+          8,
+          "",
+        ],
+        "icon-size": 0.8,
+        "text-field": text,
+        // cities, towns and villages bold; hamlets and the like regular
+        "text-font": [
+          "match",
+          DETAIL,
+          ["hamlet", "isolated_dwelling", "farm", "locality", "allotments"],
+          ["literal", ["Noto Sans Regular"]],
+          ["literal", ["Noto Sans Medium"]],
+        ],
+        "text-size": [
+          "interpolate",
+          ["linear"],
+          ["zoom"],
+          4,
+          [
+            "match",
+            DETAIL,
+            "city",
+            ["case", [">=", ["get", "population_rank"], 13], 14, 11],
+            "town",
+            10,
+            9,
+          ],
+          8,
+          [
+            "match",
+            DETAIL,
+            "city",
+            ["case", [">=", ["get", "population_rank"], 12], 18, 14],
+            "town",
+            12.5,
+            "village",
+            11,
+            10,
+          ],
+          12,
+          ["match", DETAIL, "city", 21, "town", 16, "village", 14, 11.5],
+          16,
+          ["match", DETAIL, "city", 24, "town", 20, "village", 18, 14],
+        ],
+        "text-padding": linear(5, 3, 8, 6, 12, 10),
+        "text-max-width": 8,
+        "text-justify": "auto",
+        "text-variable-anchor": [
+          "step",
+          ["zoom"],
+          ["literal", ["bottom", "left", "right", "top"]],
+          8,
+          ["literal", ["center"]],
+        ],
+        "text-radial-offset": 0.35,
+      },
+      paint: {
+        "text-color": [
+          "match",
+          DETAIL,
+          ["city", "town", "village"],
+          p.label.place,
+          p.label.placeMinor,
+        ],
+        "text-halo-color": p.label.halo,
+        "text-halo-width": 1.6,
+      },
+    },
+    {
+      id: "places_region",
+      type: "symbol",
+      source,
+      "source-layer": "places",
+      filter: ["==", KIND, "region"],
+      layout: {
+        "symbol-sort-key": ["get", "sort_key"],
+        "text-field": ["step", ["zoom"], ["coalesce", ["get", "ref"], text], 6, text],
+        "text-font": ["Noto Sans Medium"],
+        "text-size": linear(3, 10, 7, 14),
+        "text-transform": "uppercase",
+        "text-letter-spacing": 0.1,
+      },
+      paint: { "text-color": p.label.region, ...halo },
+    },
+    {
+      id: "places_country",
+      type: "symbol",
+      source,
+      "source-layer": "places",
+      filter: ["==", KIND, "country"],
+      layout: {
+        "symbol-sort-key": ["coalesce", ["get", "sort_key"], ["get", "min_zoom"]],
+        "text-field": text,
+        "text-font": ["Noto Sans Medium"],
+        "text-size": linear(2, 10, 6, 15, 8, 18),
+        "text-transform": "uppercase",
+        "text-letter-spacing": 0.08,
+        "text-max-width": 6,
+      },
+      paint: { "text-color": p.label.country, ...halo },
+    },
+  ];
+}
+
+/** The whole basemap, bottom to top. */
+export function basemapLayers(o: BasemapOptions): LayerSpecification[] {
+  return [...groundLayers(o), ...roadLayers(o), ...boundaryLayers(o), ...labelLayers(o)];
+}

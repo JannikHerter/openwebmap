@@ -1,4 +1,3 @@
-import { layers, namedFlavor } from "@protomaps/basemaps";
 import type {
   ExpressionSpecification,
   FilterSpecification,
@@ -9,6 +8,8 @@ import type {
 } from "maplibre-gl";
 import { REGION_BOUNDS } from "../config.ts";
 import { language, t } from "../lib/i18n.ts";
+import { basemapLayers } from "./basemap/layers.ts";
+import { DARK, WARM_LIGHT } from "./basemap/palette.ts";
 
 /** Layer that our overlays (traffic, routes) are inserted below, so labels stay readable. */
 export const LABELS_START_LAYER = "roads_labels_minor";
@@ -362,22 +363,24 @@ function imageryLayer(): LayerSpecification {
  */
 function forSatellite(layer: LayerSpecification): LayerSpecification | undefined {
   const id = layer.id;
-  if (id === "buildings" || id.startsWith("roads_tunnels_")) return undefined;
+  if (id === "buildings" || id.startsWith("roads_tunnels")) return undefined;
   if (layer.type === "symbol") {
-    // labels: white on a dark halo; POIs keep their category colours
-    const poi = id === "pois" || id === "roads_shields";
+    // labels: white on a dark halo; POIs and shields keep their colours
+    const own = id === "pois" || id.startsWith("roads_shields") || id === "roads_oneway";
     return {
       ...layer,
       paint: {
         ...layer.paint,
-        ...(poi ? {} : { "text-color": id.startsWith("water") ? "#cfe8ff" : "#ffffff" }),
+        ...(own ? {} : { "text-color": id.startsWith("water") ? "#cfe8ff" : "#ffffff" }),
         "text-halo-color": "rgba(0, 0, 0, 0.75)",
         "text-halo-width": 1.5,
       },
     };
   }
-  if (layer.type !== "line" || !id.startsWith("roads_") || id === "roads_rail") return layer;
+  if (layer.type !== "line" || !id.startsWith("roads_") || id.startsWith("roads_rail"))
+    return layer;
   if (id.includes("casing")) return undefined;
+  if (id.startsWith("roads_path_")) return layer;
   const color = id.includes("highway")
     ? "rgba(255, 214, 120, 0.75)"
     : id.includes("major")
@@ -421,7 +424,10 @@ export function buildStyle(options: StyleOptions): StyleSpecification {
         '<a href="https://protomaps.com" target="_blank" rel="noopener">Protomaps</a> © <a href="https://openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a>',
     },
   };
-  let baseLayers = layers(BASEMAP_SOURCE, namedFlavor(flavorDark ? "dark" : "light"), {
+  let baseLayers = basemapLayers({
+    source: BASEMAP_SOURCE,
+    palette: flavorDark ? DARK : WARM_LIGHT,
+    dark: flavorDark,
     lang: options.lang ?? language,
   });
   const ground: LayerSpecification[] = [];
@@ -491,7 +497,8 @@ export function buildStyle(options: StyleOptions): StyleSpecification {
   const style: StyleSpecification = {
     version: 8,
     glyphs: `${origin}/map-assets/fonts/{fontstack}/{range}.pbf`,
-    sprite: `${origin}/map-assets/sprites/v4/${flavorDark ? "dark" : "light"}`,
+    // our own sprite (POI icons, shields), built by scripts/build-sprites.ts into public/
+    sprite: `${origin}/map-sprites/${flavorDark ? "dark" : "light"}`,
     sources,
     // extruded buildings halve the frame rate on the CPU; the lite map stays flat there
     layers: beforeLabels(
@@ -525,15 +532,14 @@ function worldSource(origin: string, sources: StyleSpecification["sources"]): So
 const BACKDROP_FILLS = new Set(["earth", "landcover", "landuse_park", "water"]);
 const BACKDROP_OUTSIDE = new Set([
   "water_river",
-  "roads_major_casing_early",
+  "roads_major_casing",
   "roads_major",
-  "roads_highway_casing_early",
+  "roads_highway_casing",
   "roads_highway",
   "roads_rail",
   "boundaries_country",
   "boundaries",
   "water_label_lakes",
-  "roads_shields",
   "places_locality",
   "places_region",
   "places_country",
@@ -552,45 +558,6 @@ const REGION_POLYGON = {
     ],
   ],
 } as const;
-
-/**
- * An old-style filter (["==", "kind", "rail"], ["!has", "is_tunnel"], ["in", "kind", …]) as
- * an expression, for the operators the Protomaps style uses; expressions pass unchanged.
- * Pure, unit-tested.
- */
-export function toExpression(filter: unknown): unknown {
-  if (!Array.isArray(filter)) return filter;
-  const [op, ...args] = filter as [string, ...unknown[]];
-  const key = args[0];
-  const get = (k: string) =>
-    k === "$type" ? ["geometry-type"] : k === "$id" ? ["id"] : ["get", k];
-  switch (op) {
-    case "all":
-    case "any":
-      return [op, ...args.map(toExpression)];
-    case "none":
-      return ["!", ["any", ...args.map(toExpression)]];
-    case "has":
-      return typeof key === "string" ? ["has", key] : filter;
-    case "!has":
-      return typeof key === "string" ? ["!", ["has", key]] : filter;
-    case "in":
-    case "!in": {
-      if (typeof key !== "string") return filter;
-      const found = ["in", get(key), ["literal", args.slice(1)]];
-      return op === "in" ? found : ["!", found];
-    }
-    case "==":
-    case "!=":
-    case "<":
-    case "<=":
-    case ">":
-    case ">=":
-      return typeof key === "string" ? [op, get(key), args[1]] : filter;
-    default:
-      return filter;
-  }
-}
 
 /**
  * Whether the backdrop is drawn: only while the view reaches beyond the region. Inside it the
@@ -615,9 +582,7 @@ export function syncBackdrop(map: MapLibreMap): boolean {
 function withBackdrop(list: LayerSpecification[], fromZoom = 0): LayerSpecification[] {
   const regional = (l: LayerSpecification) => "source" in l && l.source === BASEMAP_SOURCE;
   const copy = (l: LayerSpecification, outsideOnly: boolean): LayerSpecification => {
-    const legacy = (l as { filter?: FilterSpecification }).filter;
-    // the basemap's filters use the old syntax, which can't be combined with `within`
-    const filter = legacy ? (toExpression(legacy) as FilterSpecification) : undefined;
+    const filter = (l as { filter?: FilterSpecification }).filter;
     const outside = ["!", ["within", REGION_POLYGON]] as unknown as FilterSpecification;
     return {
       ...l,

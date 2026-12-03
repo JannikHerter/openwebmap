@@ -5,7 +5,7 @@
  *   pnpm --filter @openwebmap/web export-native-style          # write
  *   pnpm --filter @openwebmap/web export-native-style --check  # fail if the files are stale
  *
- * Run it after changing map/style.ts or updating @protomaps/basemaps. The app replaces
+ * Run it after changing map/style.ts or map/basemap/. The app replaces
  * `https://owm.invalid` with its server and `name:xx` with the label language at runtime.
  *
  * What MapLibre Native can't do is taken out here: feature-state (no API for it on Android),
@@ -61,8 +61,8 @@ export function nativeStyle(options: StyleOptions): string {
 
 /**
  * The app gets each language by replacing the placeholder in the label expressions (the
- * English fallbacks in them stay). That only holds while @protomaps/basemaps builds them this
- * way: checked on every export.
+ * English fallbacks in them stay). That only holds while the label expressions name the
+ * language in one place (basemap/layers.ts `labelText`): checked on every export.
  */
 function checkLanguageSwap(): void {
   for (const lang of ["en", "de", "nl", "fr"]) {

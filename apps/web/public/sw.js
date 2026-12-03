@@ -221,11 +221,14 @@ self.addEventListener("fetch", (event) => {
   if (request.method !== "GET") return;
   const url = new URL(request.url);
   if (url.origin !== self.location.origin) return;
-  if (request.mode === "navigate" && !/^\/(api|tiles|assets|map-assets)\//.test(url.pathname)) {
+  if (
+    request.mode === "navigate" &&
+    !/^\/(api|tiles|assets|map-assets|map-sprites)\//.test(url.pathname)
+  ) {
     event.respondWith(networkFirstPage(event));
   } else if (url.pathname.startsWith("/assets/")) {
     event.respondWith(cacheFirst(request));
-  } else if (url.pathname.startsWith("/map-assets/")) {
+  } else if (url.pathname.startsWith("/map-assets/") || url.pathname.startsWith("/map-sprites/")) {
     event.respondWith(staleWhileRevalidate(event));
   } else if (url.pathname.endsWith(".pmtiles")) {
     const range = request.headers.get("range");

@@ -13,6 +13,6 @@ MapLibre GL JS and the `@protomaps/basemaps` style.
 - OSM's public tile servers may not be used by third-party apps at scale.
 
 ## Consequences
-- Style customisation goes through the `@protomaps/basemaps` layer generator; our overlays
+- The map style is our own, written for the Protomaps tile schema (ADR 0015); our overlays
   are inserted below the label layers.
 - Updating = downloading a new extract (~9 GB for DE + NL).

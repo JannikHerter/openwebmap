@@ -104,7 +104,7 @@ OwmApp.kt      AppContainer: everything that lives as long as the process
   client that follows no redirects and refuses other hosts (`data/OkHttpApi.kt`).
 - **Map style and icons are exported from the web app** and checked in:
   - `pnpm --filter @openwebmap/web export-native-style` → `app/src/main/assets/style/*.json`
-    (run after changing `apps/web/src/map/style.ts` or updating `@protomaps/basemaps`; a test
+    (run after changing `apps/web/src/map/style.ts` or `src/map/basemap/`; a test
     in `pnpm test` fails while they are stale). The app replaces `https://owm.invalid` with its
     server and `name:xx` with the label language.
   - `pnpm --filter @openwebmap/web export-native-icons` → `app/src/main/res/drawable/ic_*.xml`
@@ -319,7 +319,7 @@ the app's folder on the shared storage (Android removes them with the app):
 - `<id>.<build>.pmtiles`, the region's map (cut from the basemap, one zoom level below the
   server's). MapLibre draws it from the file (`pmtiles://file://…`); fonts and sprites come
   from the app (`assets/offline`, copied by `scripts/copy-offline-assets.sh`: every glyph
-  range of the style's four fonts, ~9 MB in the app. A range that is missing is a failed
+  range of the style's three fonts, ~6 MB in the app. A range that is missing is a failed
   request, which can hold up all the labels of a map tile, so a subset is not enough).
 - `<id>.<build>.routing.tar`, Valhalla's routing tiles of the region. Valhalla itself runs on
   the phone (`io.github.rallista:valhalla-mobile`, Valhalla 3.9.2; 6–8 MB per processor type)
