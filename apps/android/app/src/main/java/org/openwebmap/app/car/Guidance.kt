@@ -1,6 +1,5 @@
 package org.openwebmap.app.car
 
-import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
 import androidx.car.app.CarContext
@@ -14,6 +13,7 @@ import androidx.car.app.navigation.model.Step
 import androidx.car.app.navigation.model.TravelEstimate
 import androidx.car.app.navigation.model.Trip
 import androidx.core.content.ContextCompat
+import androidx.core.graphics.createBitmap
 import androidx.core.graphics.drawable.IconCompat
 import org.openwebmap.app.R
 import org.openwebmap.app.core.model.Lane
@@ -128,7 +128,7 @@ private const val LANE_PX = 96
  */
 fun lanesImage(carContext: CarContext, lanes: List<Lane>): CarIcon {
     val gap = LANE_PX / 8
-    val bitmap = Bitmap.createBitmap(lanes.size * LANE_PX + (lanes.size - 1) * gap, LANE_PX, Bitmap.Config.ARGB_8888)
+    val bitmap = createBitmap(lanes.size * LANE_PX + (lanes.size - 1) * gap, LANE_PX)
     val canvas = Canvas(bitmap)
     lanes.forEachIndexed { i, lane ->
         val drawable = ContextCompat.getDrawable(carContext, laneIcon(lane))?.mutate() ?: return@forEachIndexed
