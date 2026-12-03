@@ -381,4 +381,7 @@
     <string name="hoursAgo">%1$s uur geleden</string>
     <string name="dayAgo">gisteren</string>
     <string name="daysAgo">%1$s dagen geleden</string>
+    <string name="parkedCar">Geparkeerde auto</string>
+    <string name="parkedSince">Geparkeerd om %1$s</string>
+    <string name="forgetParking">Parkeerplek vergeten</string>
 </resources>

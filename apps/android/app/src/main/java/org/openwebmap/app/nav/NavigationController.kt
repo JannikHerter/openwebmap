@@ -1,6 +1,8 @@
 package org.openwebmap.app.nav
 
 import android.content.Context
+import org.openwebmap.app.core.nav.parkedOnArrival
+import org.openwebmap.app.core.nav.parkedOnEnd
 import android.content.Intent
 import android.util.Log
 import androidx.core.content.ContextCompat
@@ -127,6 +129,8 @@ class NavigationController(
                 if (arrived) {
                     locationJob?.cancel()
                     locationJob = null
+                    // arrived by car or motorbike: remember where it is parked
+                    session.state.value?.let { parkedOnArrival(it, System.currentTimeMillis()) }?.let { spot -> settings.update { it.copy(parked = spot) } }
                 }
             }
         }
@@ -173,6 +177,8 @@ class NavigationController(
     }
 
     fun stop() {
+        // ended near the destination by car: that's where it's parked
+        session.state.value?.let { parkedOnEnd(it, System.currentTimeMillis()) }?.let { spot -> settings.update { it.copy(parked = spot) } }
         locationJob?.cancel()
         locationJob = null
         session.stop()

@@ -1,6 +1,7 @@
 package org.openwebmap.app.data
 
 import android.content.Context
+import org.openwebmap.app.core.nav.ParkedCar
 import android.content.SharedPreferences
 import androidx.core.content.edit
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -38,6 +39,8 @@ data class Prefs(
     val offline: Boolean = false,
     /** Last map view, to open where the user left off: lon, lat, zoom. */
     val camera: Triple<Double, Double, Double>? = null,
+    /** Where the car was parked (the last car trip that arrived), until forgotten. */
+    val parked: ParkedCar? = null,
 ) {
     /** The options a route is asked for with (the step-free setting included). */
     val routing: RouteOptions get() = routeOptions.copy(wheelchair = wheelchair)
@@ -133,6 +136,7 @@ class Settings(context: Context) {
             simulate = store.getBoolean("simulate", false),
             offline = store.getBoolean("offline", false),
             camera = camera,
+            parked = store.getString("parked", null)?.let { runCatching { Json.decodeFromString<ParkedCar>(it) }.getOrNull() },
         )
     }
 
@@ -156,6 +160,7 @@ class Settings(context: Context) {
             putBoolean("simulate", p.simulate)
             putBoolean("offline", p.offline)
             putString("camera", p.camera?.let { "${it.first},${it.second},${it.third}" })
+            putString("parked", p.parked?.let { Json.encodeToString(it) })
         }
     }
 }

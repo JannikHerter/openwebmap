@@ -381,4 +381,7 @@
     <string name="hoursAgo">vor %1$s Std.</string>
     <string name="dayAgo">gestern</string>
     <string name="daysAgo">vor %1$s Tagen</string>
+    <string name="parkedCar">Geparktes Auto</string>
+    <string name="parkedSince">Geparkt um %1$s</string>
+    <string name="forgetParking">Parkplatz vergessen</string>
 </resources>

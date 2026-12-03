@@ -381,4 +381,7 @@
     <string name="hoursAgo">il y a %1$s h</string>
     <string name="dayAgo">hier</string>
     <string name="daysAgo">il y a %1$s jours</string>
+    <string name="parkedCar">Voiture garée</string>
+    <string name="parkedSince">Garée à %1$s</string>
+    <string name="forgetParking">Oublier la place de stationnement</string>
 </resources>

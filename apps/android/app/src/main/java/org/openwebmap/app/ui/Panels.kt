@@ -391,6 +391,12 @@ private fun PlacePanel(vm: AppViewModel, ui: UiState, place: Place, saved: Place
                 OwmIcon(R.drawable.ic_directions, null, size = 18.dp)
                 Text(stringResource(R.string.directions), Modifier.padding(start = 8.dp))
             }
+            if (place.id == PARKED_ID) {
+                FilledTonalButton(onClick = { vm.forgetParking() }, Modifier.testTag("forgetParking")) {
+                    OwmIcon(R.drawable.ic_close, null, size = 18.dp)
+                    Text(stringResource(R.string.forgetParking), Modifier.padding(start = 8.dp))
+                }
+            }
             FilledTonalButton(onClick = { vm.toggleSaved(place) }, Modifier.testTag("saveButton")) {
                 OwmIcon(
                     if (entry != null) R.drawable.ic_star_filled else R.drawable.ic_star,

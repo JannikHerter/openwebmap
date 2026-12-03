@@ -66,6 +66,7 @@ import org.openwebmap.app.core.api.placeFromLocation
 import org.openwebmap.app.core.api.sameCarPark
 import org.openwebmap.app.core.api.tidyName
 import org.openwebmap.app.core.model.ChargerFilter
+import org.openwebmap.app.core.nav.ParkedCar
 import org.openwebmap.app.core.model.matchesCharger
 import org.openwebmap.app.core.text.openAt
 import org.openwebmap.app.core.text.simpleSchedule
@@ -227,6 +228,12 @@ data class LiveCount(val free: Int, val total: Int?, val parking: Boolean)
 
 /** A charging station's or car park's live state on its card, asked for again while the card is open. */
 data class PlaceLive(val charger: ChargeLocation? = null, val chargerFetched: String? = null, val parking: ParkingSite? = null)
+
+/** The parked car as a place to show and go to (its id "parking", as the web app's). */
+fun parkedPlace(parked: ParkedCar, name: String, since: String) =
+    Place(id = PARKED_ID, name = name, lngLat = parked.lngLat, address = since, category = "amenity=parking")
+
+const val PARKED_ID = "parking"
 
 fun isChargingStation(place: Place) = place.category == "amenity=charging_station"
 
@@ -902,6 +909,12 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun setOpenOnly(on: Boolean) = _ui.update { it.copy(openOnly = on) }
+
+    /** Forgets where the car was parked, and closes its card. */
+    fun forgetParking() {
+        c.settings.update { it.copy(parked = null) }
+        if (_ui.value.place?.id == PARKED_ID) back()
+    }
 
     /**
      * The charging stations (NL, LU) and car parks with live counts that the search index doesn't

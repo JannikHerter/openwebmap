@@ -183,6 +183,17 @@ OwmApp.kt      AppContainer: everything that lives as long as the process
   "Butchers nearby" first. Butchers, bakeries, hairdressers, doctors and banks are such
   search-only categories (no chip). A category list with fewer than three places widens its
   radius up to 25 km.
+- **Live charging and parking** (`core/api/Charging.kt`, `Parking.kt`, `ui/LiveInfo.kt`; the
+  web app's `charging/` and `parking/`): the charging and parking lists add the stations of the
+  NL and LU feeds and the car parks with live counts that the search index doesn't have, and
+  show "2 of 4 free" or "12 spaces free" under each row; a card asks again every minute
+  (chargers) or two (car parks) while it is on the screen. The lists filter by "open now"
+  (simple hours only, as the card's "open now") and, for charging, by plug and fast charging
+  (`core/model/ChargerFilters.kt`, the web app's `charging/filters.ts`), and offer "Search this
+  area" once the map was moved by hand.
+- **The parked car** (`core/nav/ParkedCar.kt`): a car or motorbike trip that arrives, or is
+  ended within 300 m of its destination, remembers where the car is (on the phone and in the
+  car alike); a chip on the home screen opens it, its card forgets it.
 - **Layout** (`ui/Layout.kt`, unit-tested): a sheet at the bottom on phones; a side panel
   from 600 dp width; on a foldable held like a book the panel on the left page and the map on
   the right; half-opened like a laptop the map above the fold and the panel below.

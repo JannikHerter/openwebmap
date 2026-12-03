@@ -52,6 +52,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
@@ -178,6 +179,14 @@ fun ShortcutChips(
 ) {
     val content: @Composable () -> Unit = {
         if (withSearch) MapChip(R.drawable.ic_search, stringResource(R.string.search)) { vm.openSearch(near = near) }
+        // where the car was parked, first (web: HomePanel.tsx `ParkedCar`, shown on phones too)
+        val parked = vm.prefs.collectAsStateWithLifecycle().value.parked
+        if (near == null && parked != null) {
+            val context = LocalContext.current
+            val name = stringResource(R.string.parkedCar)
+            val since = stringResource(R.string.parkedSince, clockTime(context, parked.atMs))
+            MapChip(R.drawable.ic_parking, name, Modifier.testTag("parkedCar")) { vm.showPlace(parkedPlace(parked, name, since)) }
+        }
         if (near == null) for (label in PlaceLabel.entries) {
             val place = saved.saved.firstOrNull { it.label == label }?.place ?: continue
             MapChip(
@@ -204,9 +213,10 @@ fun ShortcutChips(
 }
 
 @Composable
-private fun MapChip(@DrawableRes icon: Int, label: String, onClick: () -> Unit) {
+private fun MapChip(@DrawableRes icon: Int, label: String, modifier: Modifier = Modifier, onClick: () -> Unit) {
     AssistChip(
         onClick = onClick,
+        modifier = modifier,
         label = { Text(label) },
         leadingIcon = { OwmIcon(icon, null, size = 18.dp) },
         colors = androidx.compose.material3.AssistChipDefaults.assistChipColors(containerColor = MaterialTheme.colorScheme.surface),
