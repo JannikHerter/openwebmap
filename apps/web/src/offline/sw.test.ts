@@ -248,6 +248,8 @@ describe("the service worker's install", () => {
     const v1 = new MemoryCache();
     for (const p of ["/", "/assets/index-old.js", "/assets/settings-old.js"])
       v1.entries.set(p, new Response(p === "/" ? page("old") : "old"));
+    // a file both releases have: the new release's copy stays
+    v1.entries.set("/assets/index-new.js", new Response("old"));
     const caches = new Map([["owm-shell-v1", v1]]);
     files = complete; // the server has only the new release
     const sw = worker(caches);
@@ -259,5 +261,6 @@ describe("the service worker's install", () => {
     expect(await response?.text()).toBe("old");
     expect(caches.has("owm-shell-v1")).toBe(false);
     expect(await caches.get(SHELL)?.match("/")).toBeDefined();
+    expect(await (await caches.get(SHELL)?.match("/assets/index-new.js"))?.text()).toBe("");
   });
 });

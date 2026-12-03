@@ -50,7 +50,8 @@ describe("the map style", () => {
   // built in the browser, not downloaded: the size is what MapLibre parses and compiles, once
   // per worker, and what the Android app ships per look (docs/map-style.md#changing-the-style).
   // Most of it is the shield layers (outlines, and expressions written for evaluation cost
-  // rather than size, see shields.ts): 640 kB compile in ~60 ms, 50 kB gzipped.
+  // rather than size, see shields.ts): 650 kB compile in ~60 ms, 50 kB gzipped. The
+  // limit has no room left: a new layer needs size taken out of the shields first.
   /** The layers of the light map whose filter a feature of `sourceLayer` passes. */
   const drawnBy = (sourceLayer: string, properties: Props) =>
     buildStyle(variants[0] as StyleOptions)
