@@ -26,6 +26,13 @@ for costing in ("auto", "truck", "motorcycle", "motor_scooter", "bicycle", "pede
     sl[costing].update(max_matrix_location_pairs=100)
 # trace_attributes is used by the traffic service (map matching) and the app (route labels)
 sl["trace"].update(max_distance=200_000, max_shape=16_000, max_search_radius=100)
+# Map matching breaks a trace where two points are further apart than breakage_distance
+# (default 2 km). Feed lines can have points 2-8 km apart on a straight motorway, so the
+# traffic service asks for 6-8 km per request; without this Valhalla ignores that value and
+# such a line fails to match (or matches only in part and is rejected as too short).
+custom = c["meili"]["customizable"]
+if "breakage_distance" not in custom:
+    custom.append("breakage_distance")
 sl["isochrone"].update(max_contours=2, max_time_contour=60, max_distance=25_000)
 sl["max_alternates"] = 2
 # Free the per-thread search memory (edge labels, reserved for up to millions of labels per

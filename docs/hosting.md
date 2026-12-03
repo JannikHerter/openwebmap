@@ -259,6 +259,9 @@ builds the images on the box (`up -d --build`).
   Panoramax busy for everyone.
 - Valhalla `service_limits`: run `scripts/data/valhalla-limits.sh` after the first graph
   build (defaults allow 5,000 km car routes with 20 stops; we set 1,500 km / 10 stops).
+  It also lets requests set map matching's `breakage_distance`, which the traffic service
+  needs for feed lines with points several km apart (a box set up before 2026-12-03: run it
+  again and restart Valhalla).
 - No CORS: the gateway sends no `Access-Control-Allow-Origin` (and strips Valhalla's/Photon's
   `*`), so other websites can't call our APIs from their visitors' browsers.
 - The gateway only exposes the Valhalla endpoints the app needs (`infra/caddy/Caddyfile`).
