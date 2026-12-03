@@ -148,7 +148,8 @@ function codes(country: ShieldCountry, t: E): E {
   const spaced = (n: number): E => ["case", ["in", " ", t], n + 1, n];
   // a number without letters keeps the country's default; a name gets no shield
   const bare = (fallback: E | string): E => ["case", digit(at(t, 0)), fallback, "zw"];
-  // N1–N99 are national roads in NL and BE, three digits regional
+  // N1–N99 are national roads in NL and BE, three digits regional; counted by length, so a
+  // suffix counts as a digit ("N34z": regional, from zoom 10)
   const short = (national: string, regional: string): E => [
     "case",
     ["<=", ["length", t], spaced(3)],
@@ -229,7 +230,13 @@ function refNumber(i: number): E {
  */
 const RELATION_NUMBER: E = [
   "case",
-  ["any", ["all", ["!=", REF, ""], digit(at(ST, 0))], ["in", ";", ST]],
+  [
+    "any",
+    ["all", ["!=", REF, ""], digit(at(ST, 0))],
+    ["in", ";", ST],
+    // one character ("R" on a cycle route relation): no road number
+    ["==", ["length", ST], 1],
+  ],
   "",
   ST,
 ];

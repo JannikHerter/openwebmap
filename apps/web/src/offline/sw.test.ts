@@ -7,6 +7,8 @@ import { describe, expect, it } from "vitest";
  * download (a saved offline area would lose them).
  */
 const SOURCE = readFileSync(new URL("../../public/sw.js", import.meta.url), "utf8");
+/** This worker's app cache. */
+const SHELL = SOURCE.match(/const SHELL_CACHE = "([^"]+)"/)?.[1] as string;
 const ORIGIN = "https://owm.test";
 const path = (request: RequestInfo | URL) =>
   new URL(request instanceof Request ? request.url : String(request), ORIGIN).pathname;
@@ -63,6 +65,7 @@ function worker(caches: Map<string, MemoryCache>) {
       return caches.get(name) as MemoryCache;
     },
     keys: async () => [...caches.keys()],
+    delete: async (name: string) => caches.delete(name),
     match: async (request: RequestInfo) => {
       for (const cache of caches.values()) {
         const hit = await cache.match(request);
@@ -77,12 +80,18 @@ function worker(caches: Map<string, MemoryCache>) {
     handlers.install?.({ waitUntil: (p: Promise<unknown>) => (done = p) });
     await done;
   };
-  install.fetch = async (url: string) => {
+  install.activate = async () => {
+    let done: Promise<unknown> = Promise.resolve();
+    handlers.activate?.({ waitUntil: (p: Promise<unknown>) => (done = p) });
+    await done;
+  };
+  /** Fetches `url` through the worker; what it keeps running afterwards goes into `waits`. */
+  install.fetch = async (url: string, waits: Promise<unknown>[] = []) => {
     let response: Promise<Response> | undefined;
     handlers.fetch?.({
       request: new Request(ORIGIN + url),
       respondWith: (p: Promise<Response>) => (response = p),
-      waitUntil: () => {},
+      waitUntil: (p: Promise<unknown>) => waits.push(p),
     });
     return response;
   };
@@ -116,13 +125,13 @@ describe("the service worker's install", () => {
     }))
       shell.entries.set(p, new Response(body));
     return new Map([
-      ["owm-shell-v1", shell],
+      [SHELL, shell],
       ["owm-area-1", new MemoryCache()],
     ]);
   }
   const shared = { "/manifest.webmanifest": "", "/icon.svg": "", "/icon-192.png": "" };
   const cachedPage = async (caches: Map<string, MemoryCache>) =>
-    (await caches.get("owm-shell-v1")?.match("/"))?.text();
+    (await caches.get(SHELL)?.match("/"))?.text();
 
   it("keeps the cached release when a file of the new one doesn't download", async () => {
     const caches = installed();
@@ -133,7 +142,7 @@ describe("the service worker's install", () => {
 
   it("keeps it too when a cleanup removes a new file before the page is cached", async () => {
     const caches = installed();
-    const shell = caches.get("owm-shell-v1") as MemoryCache;
+    const shell = caches.get(SHELL) as MemoryCache;
     // another worker version trimming the cache by the old page, while this one downloads
     shell.afterPut = (p) => {
       if (p === "/map-sprites/new/dark@2x.png") shell.entries.delete("/assets/index-new.js");
@@ -145,7 +154,7 @@ describe("the service worker's install", () => {
 
   it("a cleanup that read the old page doesn't remove the new page's files", async () => {
     const caches = installed();
-    const shell = caches.get("owm-shell-v1") as MemoryCache;
+    const shell = caches.get(SHELL) as MemoryCache;
     // the new release's files cached before (the oldest entries), the cache over its limit
     const early = Object.keys(complete).filter((p) => p.includes("new") && p !== "/");
     shell.entries = new Map([
@@ -153,26 +162,42 @@ describe("the service worker's install", () => {
       ...shell.entries,
     ]);
     for (let i = 0; i < 150; i++) shell.entries.set(`/assets/other-${i}.js`, new Response(""));
-    // the cleanup pauses right after reading the page
+    // the cleanup pauses right after reading the page; the install gets as far as it can
     let resume = () => {};
     const paused = new Promise<void>((r) => {
       resume = r;
+    });
+    let cleanupRead = () => {};
+    const read = new Promise<void>((r) => {
+      cleanupRead = r;
+    });
+    let installChecked = () => {};
+    const checked = new Promise<void>((r) => {
+      installChecked = r;
     });
     let reads = 0;
     const match = shell.match.bind(shell);
     shell.match = async (request: RequestInfo) => {
       const hit = await match(request);
-      if (path(request) === "/" && reads++ === 0) await paused;
+      if (path(request) === "/" && reads++ === 0) {
+        cleanupRead();
+        await paused;
+      }
+      // the install's last download check, before its final step waits in the queue
+      if (path(request) === "/map-sprites/new/dark@2x.png") installChecked();
       return hit;
     };
     files = { ...complete, "/assets/fetched.js": "" };
     const sw = worker(caches);
-    const cleanup = sw.fetch("/assets/fetched.js"); // cached, then the cache trimmed
-    await new Promise((r) => setTimeout(r, 10));
+    const waits: Promise<unknown>[] = [];
+    const cleanup = sw.fetch("/assets/fetched.js", waits); // cached, then the cache trimmed
+    await read;
     const install = sw();
-    await new Promise((r) => setTimeout(r, 10));
+    await checked;
+    await new Promise((r) => setTimeout(r, 0));
     resume();
-    await Promise.all([cleanup, install]);
+    await Promise.all([cleanup, install, ...waits]);
+    await Promise.all(waits);
     expect(await cachedPage(caches)).toBe(page("new"));
     for (const p of early) expect(shell.entries.has(p), p).toBe(true);
   });
@@ -191,6 +216,30 @@ describe("the service worker's install", () => {
     files = complete;
     await worker(caches)();
     expect(await cachedPage(caches)).toBe(page("new"));
-    expect(await caches.get("owm-shell-v1")?.match("/map-sprites/new/dark@2x.png")).toBeDefined();
+    expect(await caches.get(SHELL)?.match("/map-sprites/new/dark@2x.png")).toBeDefined();
+  });
+
+  it("upgrading from the worker before the sprite: only a complete release takes over", async () => {
+    // the v1 worker cached the new page in its own cache, without the sprite it didn't know
+    const v1 = new MemoryCache();
+    for (const p of ["/", "/assets/index-new.js", "/assets/view-new.js"])
+      v1.entries.set(p, new Response(p === "/" ? page("new") : ""));
+    const caches = new Map([
+      ["owm-shell-v1", v1],
+      ["owm-area-1", new MemoryCache()],
+    ]);
+    // the sprite fails: the install fails, and the v1 worker keeps serving
+    files = Object.fromEntries(
+      Object.entries(complete).filter(([p]) => p !== "/map-sprites/new/dark@2x.png"),
+    );
+    await expect(worker(caches)()).rejects.toThrow();
+    // later it works: the new release complete in this worker's cache, the old one gone
+    files = complete;
+    const sw = worker(caches);
+    await sw();
+    await sw.activate();
+    expect(await cachedPage(caches)).toBe(page("new"));
+    expect(await caches.get(SHELL)?.match("/map-sprites/new/dark@2x.png")).toBeDefined();
+    expect([...caches.keys()]).toEqual(["owm-area-1", SHELL]);
   });
 });

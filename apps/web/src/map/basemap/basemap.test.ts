@@ -81,6 +81,9 @@ describe("the map style", () => {
     expect(drawnBy("roads", { kind: "other", kind_detail: "platform" })).toEqual([
       "roads_platform",
     ]);
+    // in a tunnel: faint, as the other paths there
+    const tunnel = { kind: "other", kind_detail: "platform", is_tunnel: true };
+    expect(drawnBy("roads", tunnel)).toEqual(["roads_tunnels_path"]);
   });
 
   it("doesn't draw a boundary without an admin level as a country border", () => {
@@ -590,6 +593,13 @@ describe("road shields", () => {
     expect(texts("DE", { ref: "Am Bach" }, 16)).toEqual([]);
   });
 
+  it("a one-letter relation number isn't a road number", () => {
+    // Zum Eichbach: the road's L 877, and "R" from a cycle route relation
+    expect(texts("DE", { kind_detail: "secondary", ref: "L 877", shield_text: "R" }, 12)).toEqual([
+      "L877",
+    ]);
+  });
+
   it("a relation's list of numbers isn't a number, and doesn't hide the road's E number", () => {
     const hainaut = {
       kind_detail: "motorway",
@@ -608,6 +618,9 @@ describe("road shields", () => {
     // N 1–N 99 are national roads in Belgium, from zoom 8, with or without the space
     expect(texts("BE", { ref: "N 99" }, 8)).toEqual(["N99"]);
     expect(texts("BE", { ref: "N 199" }, 9)).toEqual([]);
+    // a suffix counts as a digit for the tier
+    expect(texts("BE", { ref: "N34z" }, 9)).toEqual([]);
+    expect(texts("BE", { ref: "N34z" }, 10)).toEqual(["N34z"]);
   });
 
   it("Luxembourg: A and B blue, N red, CR yellow", () => {

@@ -102,7 +102,8 @@ and gets no shield.
   | all     | E green/white                                                               |
 
 - **Zooms** per number: motorways and E roads from 6, national roads from 8 (DE B; NL and BE N with up to
-  two digits; LU B and N), regional from 10 (DE L, S, St; NL and BE three-digit N, BE R and B),
+  two digits; LU B and N), regional from 10 (DE L, S, St; NL and BE three-digit N, and N with a
+  suffix, "N34z", as the tier counts characters; BE R and B),
   everything else from 12.
 - Shield images are stretchable sprites (`icon-text-fit`), one per colour. The text colour is
   inside `text-field` (`format`), not a data-driven `text-color`: MapLibre sends a data-driven

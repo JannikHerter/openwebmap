@@ -6,7 +6,12 @@
  * basemap is a PMTiles archive read with HTTP range requests, and the Cache API can't store
  * 206 responses, so each range is stored as a 200 under a URL containing the range.
  */
-const SHELL_CACHE = "owm-shell-v1";
+/**
+ * v2: the release that brought the map sprite (/map-sprites/). The v1 worker doesn't know those
+ * files and may cache such a page without them, so this one fills a cache that worker can't
+ * touch: until the new release is complete there, install fails and the old one keeps serving.
+ */
+const SHELL_CACHE = "owm-shell-v2";
 const SHELL = ["/", "/manifest.webmanifest", "/icon.svg", "/icon-192.png"];
 const MAX_SHELL_ENTRIES = 150;
 /**
@@ -174,7 +179,8 @@ async function staleWhileRevalidate(event) {
   return (await refresh) ?? Response.error();
 }
 
-async function cacheFirst(request) {
+async function cacheFirst(event) {
+  const { request } = event;
   const hit = await caches.match(request);
   if (hit) return hit;
   const response = await fetch(request);
@@ -183,7 +189,8 @@ async function cacheFirst(request) {
   if (response.ok && !html) {
     const cache = await caches.open(SHELL_CACHE);
     await cache.put(request, response.clone());
-    await trim(cache);
+    // the response doesn't wait for the cleanup
+    event.waitUntil(trim(cache));
   }
   return response;
 }
@@ -272,7 +279,7 @@ self.addEventListener("fetch", (event) => {
   ) {
     event.respondWith(networkFirstPage(event));
   } else if (url.pathname.startsWith("/assets/") || url.pathname.startsWith("/map-sprites/")) {
-    event.respondWith(cacheFirst(request));
+    event.respondWith(cacheFirst(event));
   } else if (url.pathname.startsWith("/map-assets/")) {
     event.respondWith(staleWhileRevalidate(event));
   } else if (url.pathname.endsWith(".pmtiles")) {
