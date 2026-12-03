@@ -74,6 +74,8 @@ data class RouteOptions(
     val eco: Boolean = false,
     /** Car: an electric car's range on a full battery in km (0 = not electric). */
     val evRangeKm: Int = 0,
+    /** On a car trip planned ahead: route around closures scheduled for that time. */
+    val avoidPlanned: Boolean = false,
     /**
      * Walking routes for a wheelchair (and step-free walks in public transport plans). Kept in
      * the settings as `Prefs.wheelchair`, which predates the route options: filled in from it.
@@ -140,6 +142,14 @@ data class Route(
     val onPhone: Boolean = false,
     /** The heights along the route (bike and walking previews), where the router has them. */
     val elevation: ElevationProfile? = null,
+    /** Departure (epoch ms) of a car trip planned ahead; null = leaving now. */
+    val departAt: Long? = null,
+    /** Planned ahead with "route around planned closures": how many it avoids. */
+    val plannedAvoided: Int? = null,
+    /** Those closures can't be avoided (the only way in): this is the normal route. */
+    val plannedImpossible: Boolean = false,
+    /** Part of the route's schedule couldn't be looked up: closures there may be missing. */
+    val plannedIncomplete: Boolean = false,
 ) {
     /** Seconds the live traffic costs on this route, if known and worth saying (≥ 1 min). */
     val trafficDelayS: Double?
@@ -197,6 +207,8 @@ data class TrafficEvent(
     val rampOnly: Boolean = false,
     val updatedAt: String? = null,
     val geometry: EventGeometry,
+    /** The router applies it (a closure in force then), not a report only shown. */
+    val routable: Boolean = false,
 )
 
 /** How busy a stretch of a car route is now (for colouring the route line). */

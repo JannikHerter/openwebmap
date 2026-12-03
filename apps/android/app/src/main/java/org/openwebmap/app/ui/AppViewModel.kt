@@ -52,6 +52,7 @@ import org.openwebmap.app.core.model.PlaceLabel
 import org.openwebmap.app.core.model.Route
 import org.openwebmap.app.core.model.RouteOptions
 import org.openwebmap.app.core.api.ChargersUnavailableException
+import org.openwebmap.app.core.api.PlannedTime
 import org.openwebmap.app.core.api.ChargingStop
 import org.openwebmap.app.core.api.EV_USABLE
 import org.openwebmap.app.core.api.alongOf
@@ -145,6 +146,10 @@ data class UiState(
     val arriveBy: Boolean = false,
     /** Traffic reports on the selected route (cars). */
     val incidents: List<TrafficEvent> = emptyList(),
+    /** A car trip planned ahead: the roadworks and closures scheduled on the route then. */
+    val planned: List<TrafficEvent> = emptyList(),
+    /** Those couldn't be looked up (all or part of the route). */
+    val plannedFailed: Boolean = false,
     /** Search along the selected route: the kind of place asked for, and what was found. */
     val along: AlongSearch? = null,
     /** An electric car's charging stops for the selected route (null: not electric, or not asked). */
@@ -1225,7 +1230,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 return@launch
             }
             try {
-                val routes = c.router.routes(listOf(start) + s.via.map { it.lngLat } + to.lngLat, mode, options)
+                // a car trip planned ahead: the closures scheduled then instead of today's traffic
+                val planned = s.tripTime?.takeIf { mode == TravelMode.CAR }?.let { PlannedTime(it, s.arriveBy) }
+                val routes = c.router.routes(listOf(start) + s.via.map { it.lngLat } + to.lngLat, mode, options, planned)
                 routesFrom = start
                 _ui.update { it.copy(routes = routes, selectedRoute = 0, routeLoad = RouteLoad.READY, incidents = emptyList()) }
                 routes.firstOrNull()?.let { _camera.trySend(CameraCommand.Fit(bboxOf(it.shape))) }
@@ -1249,8 +1256,22 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     private fun loadIncidents() {
         incidentsJob?.cancel()
+        _ui.update { it.copy(planned = emptyList(), plannedFailed = false) }
         val route = _ui.value.route ?: return
         if (!route.mode.motorised) return
+        val departAt = route.departAt
+        if (departAt != null) {
+            // planned ahead: not what is in force now, but what is scheduled then
+            incidentsJob = viewModelScope.launch {
+                val found = try {
+                    c.traffic.plannedOnRoute(route.shape, departAt)
+                } catch (_: ApiException) {
+                    null
+                }
+                _ui.update { if (it.route === route) it.copy(planned = found.orEmpty(), plannedFailed = found == null) else it }
+            }
+            return
+        }
         incidentsJob = viewModelScope.launch {
             try {
                 val found = c.traffic.eventsOnRoute(route.shape)

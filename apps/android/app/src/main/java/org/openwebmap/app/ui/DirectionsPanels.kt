@@ -66,6 +66,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import org.openwebmap.app.R
 import org.openwebmap.app.core.model.Route
+import org.openwebmap.app.core.model.TrafficEventKind
 import org.openwebmap.app.core.model.TravelMode
 import org.openwebmap.app.core.text.AppStrings
 import org.openwebmap.app.core.text.eventTitle
@@ -151,6 +152,8 @@ internal fun DirectionsPanel(vm: AppViewModel, ui: UiState, prefs: Prefs, reques
         if (prefs.transit) {
             TripTimeChips(ui.tripTime, ui.arriveBy, prefs.wheelchair, onTime = vm::setTripTime, onWheelchair = vm::setWheelchair)
         } else {
+            // a car trip can be planned ahead too (the roadworks then, the usual traffic)
+            if (prefs.mode == TravelMode.CAR) TripTimeChips(ui.tripTime, ui.arriveBy, wheelchair = null, onTime = vm::setTripTime, onWheelchair = {})
             RouteOptionChips(vm, prefs)
         }
         // its place is always there, so the panel keeps its height when the line comes and goes
@@ -392,6 +395,53 @@ private fun EvStops(vm: AppViewModel, plan: EvPlan, stopsNow: Int, rangeKm: Int,
     }
 }
 
+/** For a car trip planned ahead: no live traffic, but the roadworks scheduled for that time (web: `PlannedWorks`). */
+@Composable
+private fun PlannedWorks(vm: AppViewModel, route: Route, ui: UiState, prefs: Prefs, strings: AppStrings) {
+    @Composable
+    fun line(text: String, tag: String, color: androidx.compose.ui.graphics.Color = MaterialTheme.colorScheme.onSurfaceVariant) =
+        Text(text, Modifier.padding(horizontal = 16.dp, vertical = 4.dp).testTag(tag), style = MaterialTheme.typography.bodyMedium, color = color)
+    val o = prefs.routeOptions
+    line(stringResource(R.string.plannedTimeHint), "plannedHint")
+    if (route.plannedIncomplete || ui.plannedFailed) line(stringResource(R.string.plannedIncomplete), "plannedIncomplete", MaterialTheme.colorScheme.error)
+    if (ui.planned.any { it.kind == TrafficEventKind.CLOSURE } || o.avoidPlanned) {
+        FilterChip(
+            o.avoidPlanned,
+            { vm.setOptions(o.copy(avoidPlanned = !o.avoidPlanned)) },
+            { Text(stringResource(R.string.avoidPlanned)) },
+            Modifier.padding(horizontal = 16.dp).testTag("avoidPlanned"),
+        )
+    }
+    val avoided = route.plannedAvoided
+    when {
+        route.plannedImpossible -> line(stringResource(R.string.avoidPlannedImpossible), "plannedImpossible", MaterialTheme.colorScheme.error)
+        avoided != null && avoided > 0 -> line(
+            if (avoided == 1) stringResource(R.string.avoidPlannedOne) else stringResource(R.string.avoidPlannedN, avoided.toString()),
+            "plannedAvoided",
+            MaterialTheme.colorScheme.primary,
+        )
+    }
+    // feeds list one site per direction or stretch: the same title and dates once in the list
+    val shown = ui.planned.distinctBy { "${eventTitle(it, strings)}|${it.direction.orEmpty()}|${it.endsAt.orEmpty()}" }
+    if (shown.isNotEmpty()) {
+        Text(
+            if (shown.size == 1) stringResource(R.string.plannedOneOnRoute) else stringResource(R.string.plannedOnRoute, shown.size.toString()),
+            Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp).testTag("plannedOnRoute"),
+            style = MaterialTheme.typography.titleSmall,
+        )
+        for (event in shown.take(20)) {
+            Row(Modifier.padding(horizontal = 16.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                OwmIcon(R.drawable.ic_warning, null, size = 18.dp)
+                Text(
+                    listOfNotNull(eventTitle(event, strings), event.direction).joinToString(" · "),
+                    Modifier.padding(start = 8.dp),
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+            }
+        }
+    }
+}
+
 /** Car, bike, walk and public transport. The chosen one has its name beside its icon. */
 @Composable
 private fun ModeTabs(prefs: Prefs, onMode: (TravelMode) -> Unit, onTransit: () -> Unit) {
@@ -433,7 +483,7 @@ private fun ModeLabel(icon: Int, name: String, chosen: Boolean) {
 
 /** Leave now, at a time, or arrive by one; and step-free walks. */
 @Composable
-private fun TripTimeChips(time: Long?, arriveBy: Boolean, wheelchair: Boolean, onTime: (Long?, Boolean) -> Unit, onWheelchair: (Boolean) -> Unit) {
+private fun TripTimeChips(time: Long?, arriveBy: Boolean, wheelchair: Boolean?, onTime: (Long?, Boolean) -> Unit, onWheelchair: (Boolean) -> Unit) {
     val context = LocalContext.current
     Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         FilterChip(time == null, { onTime(null, false) }, { Text(stringResource(R.string.leaveNow)) }, Modifier.testTag("timeNow"))
@@ -456,12 +506,14 @@ private fun TripTimeChips(time: Long?, arriveBy: Boolean, wheelchair: Boolean, o
                 label = { Text(stringResource(R.string.tripDate, DateFormat.getMediumDateFormat(context).format(Date(time)))) },
             )
         }
-        FilterChip(
-            selected = wheelchair,
-            onClick = { onWheelchair(!wheelchair) },
-            label = { Text(stringResource(R.string.stepFree)) },
-            leadingIcon = { OwmIcon(R.drawable.ic_accessibility, null, size = 18.dp) },
-        )
+        if (wheelchair != null) {
+            FilterChip(
+                selected = wheelchair,
+                onClick = { onWheelchair(!wheelchair) },
+                label = { Text(stringResource(R.string.stepFree)) },
+                leadingIcon = { OwmIcon(R.drawable.ic_accessibility, null, size = 18.dp) },
+            )
+        }
     }
 }
 
@@ -524,6 +576,7 @@ private fun RouteResults(vm: AppViewModel, ui: UiState, prefs: Prefs, strings: A
                 )
             }
         }
+        ui.route?.takeIf { it.departAt != null }?.let { PlannedWorks(vm, it, ui, prefs, strings) }
         if (ui.incidents.isNotEmpty()) {
             Text(
                 if (ui.incidents.size == 1) stringResource(R.string.trafficIncidentOnRoute) else stringResource(R.string.trafficIncidentsOnRoute, ui.incidents.size),
@@ -650,6 +703,15 @@ private fun RouteCard(route: Route, index: Int, selected: Boolean, strings: AppS
         Column(Modifier.padding(12.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(formatDuration(route.timeS, strings), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                // planned ahead: when it leaves and arrives
+                route.departAt?.let { at ->
+                    val context = LocalContext.current
+                    Text(
+                        clockSpan(context, at, at + (route.timeS * 1000).toLong()),
+                        Modifier.padding(start = 12.dp).testTag("routeClock"),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
                 Text(
                     formatDistance(route.lengthM, locale),
                     Modifier.padding(start = 12.dp).weight(1f),

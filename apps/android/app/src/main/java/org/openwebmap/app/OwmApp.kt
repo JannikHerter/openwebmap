@@ -129,6 +129,7 @@ class AppContainer(
         serverOf = { settings.serverUrl },
     )
     val geocoder = Geocoder(searchHttp, searchHttp::answersOnPhone, searchHttp.serverOnly) { strings.language }
+    val traffic = TrafficApi(http)
     val router = Router(
         RoutingHttp(
             http,
@@ -139,9 +140,9 @@ class AppContainer(
             serverOf = { settings.serverUrl },
         ),
         { strings.locale },
+        traffic,
         strings::arriveAtStop,
     )
-    val traffic = TrafficApi(http)
     val charging = ChargingApi(http)
     val transit = TransitApi(http) { strings.language }
     val placeInfo = PlacesApi(http) { strings.language }

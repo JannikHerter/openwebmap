@@ -311,4 +311,12 @@
     <string name="evUnavailable">Laadpalen kunnen nu niet worden opgezocht. Probeer het later opnieuw.</string>
     <string name="evNoCharger">Op een deel van de route is geen snellader gevonden.</string>
     <string name="evCovered">De laadstops op deze route zijn genoeg voor de rit.</string>
+    <string name="plannedTimeHint">Gebruikelijke reistijd. Live verkeer telt alleen als je nu vertrekt.</string>
+    <string name="plannedIncomplete">Geplande werkzaamheden en afsluitingen konden niet voor de hele route worden gecontroleerd.</string>
+    <string name="avoidPlanned">Om geplande afsluitingen heen rijden</string>
+    <string name="avoidPlannedImpossible">De geplande afsluitingen zijn op deze rit niet te vermijden: dit is de normale route.</string>
+    <string name="avoidPlannedOne">Vermijdt 1 geplande afsluiting</string>
+    <string name="avoidPlannedN">Vermijdt %1$s geplande afsluitingen</string>
+    <string name="plannedOneOnRoute">1 werkzaamheid of afsluiting gepland op dit moment</string>
+    <string name="plannedOnRoute">%1$s werkzaamheden of afsluitingen gepland op dit moment</string>
 </resources>

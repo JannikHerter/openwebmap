@@ -121,6 +121,7 @@ internal fun parseEvent(feature: JsonElement): TrafficEvent? {
         rampOnly = p.bool("rampOnly"),
         updatedAt = p.string("updatedAt"),
         geometry = geometry,
+        routable = p.bool("routable"),
     )
 }
 
@@ -183,7 +184,7 @@ class TrafficApi(private val http: Http) {
      * Active traffic events near a route, in full (the service checks each event against the
      * line). The shape is simplified to 20 m and sent in pieces if it is long.
      */
-    suspend fun eventsAlong(shape: List<LngLat>, withinM: Int = 100): List<TrafficEvent> = coroutineScope {
+    suspend fun eventsAlong(shape: List<LngLat>, withinM: Int = 100, at: Long? = null): List<TrafficEvent> = coroutineScope {
         val line = simplifyLine(shape, 20.0)
         val pieces = ArrayList<List<LngLat>>()
         var i = 0
@@ -195,7 +196,14 @@ class TrafficApi(private val http: Http) {
             async {
                 val res = http.get(
                     "/api/traffic/v1/events/along",
-                    listOf("line" to encodePolyline(piece, 5), "within" to withinM.toString(), "active" to "1"),
+                    buildList {
+                        add("line" to encodePolyline(piece, 5))
+                        add("within" to withinM.toString())
+                        // what is in force now, or what is scheduled at `at` (to the minute, so
+                        // that trips planned for the same time share the HTTP cache)
+                        if (at == null) add("active" to "1")
+                        else add("at" to java.time.Instant.ofEpochMilli(at / 60_000 * 60_000).toString())
+                    },
                 )
                 if (!res.ok) throw ApiException("traffic events along: HTTP ${res.status}")
                 parseEvents(res.body)
@@ -211,6 +219,14 @@ class TrafficApi(private val http: Http) {
         eventsAlong(shape).filter {
             it.active && it.kind != TrafficEventKind.ROADWORKS && eventOnRoute(it.geometry, shape)
         }
+
+    /**
+     * Roadworks and closures scheduled at `at` along a route, on it, closures first. Throws if a
+     * piece can't be looked up: an incomplete check must not read as "none" (web:
+     * useRouteIncidents.ts, planned).
+     */
+    suspend fun plannedOnRoute(shape: List<LngLat>, at: Long): List<TrafficEvent> =
+        eventsAlong(shape, at = at).filter { eventOnRoute(it.geometry, shape) }.sortedByDescending { it.kind == TrafficEventKind.CLOSURE }
 
     private fun flowQuery(bbox: BBox, zoom: Double) =
         listOf("bbox" to bboxParam(bbox), "zoom" to floor(zoom).toInt().toString())

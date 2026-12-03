@@ -311,4 +311,12 @@
     <string name="evUnavailable">Les bornes ne peuvent pas être recherchées pour le moment. Réessayez plus tard.</string>
     <string name="evNoCharger">Aucune borne rapide trouvée près d\'une partie de l\'itinéraire.</string>
     <string name="evCovered">Les arrêts de recharge de cet itinéraire couvrent le trajet.</string>
+    <string name="plannedTimeHint">Temps de trajet habituel. Le trafic en direct ne compte que si vous partez maintenant.</string>
+    <string name="plannedIncomplete">Les travaux et fermetures prévus n\'ont pas pu être vérifiés sur tout cet itinéraire.</string>
+    <string name="avoidPlanned">Contourner les fermetures prévues</string>
+    <string name="avoidPlannedImpossible">Les fermetures prévues ne peuvent pas être évitées sur ce trajet : voici l\'itinéraire normal.</string>
+    <string name="avoidPlannedOne">Évite 1 fermeture prévue</string>
+    <string name="avoidPlannedN">Évite %1$s fermetures prévues</string>
+    <string name="plannedOneOnRoute">1 chantier ou fermeture prévu à cette heure</string>
+    <string name="plannedOnRoute">%1$s travaux ou fermetures prévus à cette heure</string>
 </resources>

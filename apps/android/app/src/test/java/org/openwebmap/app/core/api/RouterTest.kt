@@ -305,6 +305,99 @@ class RouterTest {
     }
 
     @Test
+    fun `gives local time in the region, in winter and summer, and rolls over midnight`() {
+        assertEquals("2026-12-01T08:00", valhallaDateTime(java.time.Instant.parse("2026-12-01T07:00:00Z").toEpochMilli()))
+        assertEquals("2026-07-01T09:00", valhallaDateTime(java.time.Instant.parse("2026-07-01T07:00:00Z").toEpochMilli()))
+        assertEquals("2027-01-01T00:00", valhallaDateTime(java.time.Instant.parse("2026-12-31T23:00:00Z").toEpochMilli()))
+    }
+
+    @Test
+    fun `takes spots along a closed stretch with its driving direction`() {
+        val line = org.openwebmap.app.core.model.EventGeometry.Line(List(5) { LngLat(7 + it * 0.001, 51.0) })
+        val spots = closureSpots(line)
+        assertEquals(listOf(7.001, 7.002, 7.003), spots.map { it.at.lon })
+        assertTrue(spots.all { it.heading == 90 })
+        // a point as it is, for both directions; a two-point line has one spot
+        assertEquals(listOf(ExcludedSpot(LngLat(7.0, 51.0))), closureSpots(org.openwebmap.app.core.model.EventGeometry.Point(LngLat(7.0, 51.0))))
+        assertEquals(1, closureSpots(org.openwebmap.app.core.model.EventGeometry.Line(listOf(LngLat(7.0, 51.0), LngLat(7.001, 51.0)))).size)
+    }
+
+    private val ten = java.time.Instant.parse("2026-12-10T09:00:00Z").toEpochMilli()
+
+    @Test
+    fun `a car trip planned ahead goes at that time with the usual traffic, not today's`() = runTest {
+        http.on("/api/route/route") { ok(fixture("route/koeln-car.json")) }
+        val route = router.routes(listOf(ehrenfeld, messe), TravelMode.CAR, RouteOptions(), PlannedTime(ten)).first()
+        // one request: no live traffic, so no comparison without it
+        val request = routeRequests().single()
+        assertFalse(request.live)
+        assertEquals("""{"type":1,"value":"2026-12-10T10:00"}""", request.json["date_time"].toString())
+        assertEquals(ten, route.departAt)
+        assertNull(route.baselineTimeS)
+        assertNull(route.plannedAvoided)
+    }
+
+    @Test
+    fun `arriving by a time, the trip leaves its duration before`() = runTest {
+        http.on("/api/route/route") { ok(fixture("route/koeln-car.json")) }
+        val route = router.routes(listOf(ehrenfeld, messe), TravelMode.CAR, RouteOptions(), PlannedTime(ten, arriveBy = true)).first()
+        assertEquals("""{"type":2,"value":"2026-12-10T10:00"}""", routeRequests().single().json["date_time"].toString())
+        assertEquals(ten - (route.timeS * 1000).toLong(), route.departAt)
+        // a bike has no time of day
+        http.requests.clear()
+        http.on("/api/route/route") { ok(fixture("route/koeln-bike.json")) }
+        assertNull(router.routes(listOf(dom, rheinpark), TravelMode.BIKE, RouteOptions(), PlannedTime(ten)).first().departAt)
+        assertNull(routeRequests().single().json["date_time"])
+    }
+
+    /** A closure scheduled on the first route's shape (points 10 to 14), one the router applies then. */
+    private fun closureOnRoute(routable: Boolean = true): String {
+        val shape = routeFixture("route/koeln-car.json").shape.subList(10, 15)
+        val coords = shape.joinToString(",") { "[${it.lon},${it.lat}]" }
+        return """{"type":"FeatureCollection","features":[{"type":"Feature","geometry":{"type":"LineString","coordinates":[$coords]},""" +
+            """"properties":{"id":"w1","source":"autobahn","kind":"closure","title":"Vollsperrung","active":false,"blocking":true,"routable":$routable}}]}"""
+    }
+
+    private val trafficRouter = Router(http, { "en-US" }, TrafficApi(http)) { "" }
+
+    @Test
+    fun `routing around planned closures leaves out the spots of the closures on the way, in their direction`() = runTest {
+        http.on("/api/route/route") { ok(fixture("route/koeln-car.json")) }
+        http.on("/api/traffic/v1/events/along") { ok(closureOnRoute()) }
+        val route = trafficRouter.routes(listOf(ehrenfeld, messe), TravelMode.CAR, RouteOptions(avoidPlanned = true), PlannedTime(ten)).first()
+
+        // the schedule of that time, not what is in force now
+        val asked = http.to("/api/traffic/v1/events/along").first()
+        assertEquals("2026-12-10T09:00:00Z", asked.param("at"))
+        assertNull(asked.param("active"))
+        val last = routeRequests().last()
+        val excluded = last.json["exclude_locations"]!!.jsonArray
+        assertEquals(3, excluded.size)
+        assertTrue(excluded.all { (it as kotlinx.serialization.json.JsonObject)["heading_tolerance"].text == "45" })
+        assertEquals(1, route.plannedAvoided)
+        assertFalse(route.plannedImpossible)
+        // a report the router doesn't apply is nothing to route around
+        http.requests.clear()
+        http.on("/api/traffic/v1/events/along") { ok(closureOnRoute(routable = false)) }
+        val plain = trafficRouter.routes(listOf(ehrenfeld, messe), TravelMode.CAR, RouteOptions(avoidPlanned = true), PlannedTime(ten)).first()
+        assertTrue(routeRequests().none { it.json["exclude_locations"] != null })
+        assertEquals(0, plain.plannedAvoided)
+    }
+
+    @Test
+    fun `a closure with no way round gives the normal route and says so, a schedule not looked up says that`() = runTest {
+        http.on("/api/route/route") { r -> if (r.json["exclude_locations"] != null) error(442) else ok(fixture("route/koeln-car.json")) }
+        http.on("/api/traffic/v1/events/along") { ok(closureOnRoute()) }
+        val route = trafficRouter.routes(listOf(ehrenfeld, messe), TravelMode.CAR, RouteOptions(avoidPlanned = true), PlannedTime(ten)).first()
+        assertTrue(route.plannedImpossible)
+        assertNull(route.plannedAvoided)
+
+        http.on("/api/traffic/v1/events/along") { HttpResponse(503, "") }
+        val unknown = trafficRouter.routes(listOf(ehrenfeld, messe), TravelMode.CAR, RouteOptions(avoidPlanned = true), PlannedTime(ten)).first()
+        assertTrue(unknown.plannedIncomplete)
+    }
+
+    @Test
     fun `a bike trip is one request, without traffic and departure time`() = runTest {
         http.on("/api/route/route") { ok(fixture("route/koeln-bike.json")) }
         val route = router.routes(listOf(dom, rheinpark), TravelMode.BIKE, RouteOptions(avoidFerries = true)).single()

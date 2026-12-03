@@ -74,7 +74,7 @@ class NavigationSessionTest {
     private val http = FakeHttp()
     private val voice = FakeVoice()
     private val strings = EnglishStrings()
-    private val router = Router(http, { strings.locale }, strings::arriveAtStop)
+    private val router = Router(http, { strings.locale }, arriveAtStop = strings::arriveAtStop)
     private val traffic = TrafficApi(http)
 
     private val route = routeFixture("route/koeln-car.json")

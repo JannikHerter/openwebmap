@@ -139,6 +139,11 @@ OwmApp.kt      AppContainer: everything that lives as long as the process
   doesn't cover the trip, added as stops with one tap (`core/api/Ev.kt` and `Charging.kt`,
   the web app's `directions/ev.ts` and `charging/charging.ts`). With two stops or more,
   "Optimise stop order" (Valhalla's `optimized_route`).
+- **A car trip planned ahead** (leave at or arrive by a time, as in public transport): the
+  usual traffic of that time instead of today's (Valhalla's `date_time`), the roadworks and
+  closures scheduled then on the route, and "route around planned closures" (the closures the
+  router applies then left out of the route, `exclude_locations` in their direction; said when
+  there is no way round). The web app's `closuresToAvoid` and `PlannedWorks`.
 - **Lane guidance** (`Router.lanes`): the router's lanes at each turn (Valhalla's
   `trace_route` in OSRM format on the route's shape, as the web app's `directions/routeDetails.ts`), shown
   from 2 km before a turn where some lanes don't lead on, on the phone and in the car (the

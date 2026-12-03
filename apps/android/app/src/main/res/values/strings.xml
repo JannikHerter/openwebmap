@@ -312,4 +312,12 @@
     <string name="evUnavailable">Chargers can\'t be looked up right now. Try again later.</string>
     <string name="evNoCharger">No fast charger found near part of the route.</string>
     <string name="evCovered">The charging stops on this route cover the trip.</string>
+    <string name="plannedTimeHint">Typical travel time. Live traffic only counts when you leave now.</string>
+    <string name="plannedIncomplete">Scheduled roadworks and closures couldn\'t be checked for all of this route.</string>
+    <string name="avoidPlanned">Route around planned closures</string>
+    <string name="avoidPlannedImpossible">The planned closures can\'t be avoided on this trip: this is the normal route.</string>
+    <string name="avoidPlannedOne">Avoids 1 planned closure</string>
+    <string name="avoidPlannedN">Avoids %1$s planned closures</string>
+    <string name="plannedOneOnRoute">1 roadworks site or closure planned at this time</string>
+    <string name="plannedOnRoute">%1$s roadworks or closures planned at this time</string>
 </resources>
