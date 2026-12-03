@@ -27,6 +27,7 @@ import org.openwebmap.app.core.model.CongestionSpan
 import org.openwebmap.app.core.model.Maneuver
 import org.openwebmap.app.core.model.ManeuverSign
 import org.openwebmap.app.core.model.ElevationProfile
+import org.openwebmap.app.core.model.Lane
 import org.openwebmap.app.core.model.Route
 import org.openwebmap.app.core.model.RouteOptions
 import org.openwebmap.app.core.model.SpeedLimitSpan
@@ -39,7 +40,7 @@ import kotlin.math.roundToInt
 
 /*
  * Routing (/api/route: Valhalla). A port of the web app's directions/valhalla.ts,
- * routeTraffic.ts and the speed limits of routeDetails.ts: the same requests, so the same
+ * routeTraffic.ts and the speed limits and lanes of routeDetails.ts: the same requests, so the same
  * routes, times and live-traffic handling.
  */
 
@@ -316,6 +317,56 @@ internal data class VEdge(
 
 @Serializable
 internal data class VTrace(val shape: String? = null, val edges: List<VEdge>? = null)
+
+@Serializable
+internal data class OsrmLane(val indications: List<String> = emptyList(), val valid: Boolean = false, val valid_indication: String? = null)
+
+@Serializable
+internal data class OsrmIntersection(val location: List<Double> = emptyList(), val lanes: List<OsrmLane>? = null)
+
+@Serializable
+internal data class OsrmStep(val intersections: List<OsrmIntersection> = emptyList())
+
+@Serializable
+internal data class OsrmLeg(val steps: List<OsrmStep> = emptyList())
+
+@Serializable
+internal data class OsrmMatching(val legs: List<OsrmLeg> = emptyList())
+
+@Serializable
+internal data class OsrmTrace(val matchings: List<OsrmMatching>? = null)
+
+/** A maneuver's lanes are those of an OSRM step that begins this close to it. */
+private const val LANE_MATCH_M = 15.0
+
+/**
+ * Lanes before the route's maneuvers, by maneuver index, from trace_route answers in OSRM format
+ * (web: routeDetails.ts `lanesOf`). OSRM step i's first intersection holds the lanes for its
+ * turn; only where some lanes are wrong (all valid says nothing). Matched by position: chunked
+ * and multi-leg traces don't line up one to one with the maneuvers.
+ */
+internal fun lanesAtManeuvers(traces: List<OsrmTrace?>, route: Route): Map<Int, List<Lane>> {
+    val atManeuvers = ArrayList<Pair<LngLat, List<Lane>>>()
+    for (trace in traces) {
+        for (matching in trace?.matchings.orEmpty()) {
+            for (leg in matching.legs) {
+                for (step in leg.steps) {
+                    val first = step.intersections.firstOrNull() ?: continue
+                    val lanes = first.lanes
+                    if (lanes.isNullOrEmpty() || lanes.all { it.valid } || first.location.size < 2) continue
+                    atManeuvers += LngLat(first.location[0], first.location[1]) to
+                        lanes.map { Lane(it.indications, it.valid, it.valid_indication?.takeIf { v -> v.isNotEmpty() }) }
+                }
+            }
+        }
+    }
+    val out = LinkedHashMap<Int, List<Lane>>()
+    route.maneuvers.forEachIndexed { i, m ->
+        val point = route.shape.getOrNull(m.beginShapeIndex) ?: return@forEachIndexed
+        atManeuvers.firstOrNull { distanceM(it.first, point) < LANE_MATCH_M }?.let { out[i] = it.second }
+    }
+    return out
+}
 
 /** Busy stretches from trace_attributes edges and the shape they index into. */
 internal fun congestionSpans(edges: List<VEdge>, shape: List<LngLat>): List<CongestionSpan> {
@@ -652,6 +703,33 @@ class Router(
             offset += lineLength(points)
         }
         return out
+    }
+
+    /**
+     * The lanes before the route's maneuvers (motorised modes): trace_route in OSRM format over
+     * the exact shape, per 150 km (web: routeDetails.ts `lanesOf`). A piece that fails has none.
+     */
+    suspend fun lanes(route: Route): Map<Int, List<Lane>> = coroutineScope {
+        val traces = chunkShape(route.shape).map { points ->
+            async {
+                try {
+                    val res = http.postJson(
+                        "/api/route/trace_route",
+                        buildJsonObject {
+                            put("encoded_polyline", encodePolyline(points, 6))
+                            put("shape_match", "walk_or_snap")
+                            put("costing", route.mode.costing)
+                            put("format", "osrm")
+                            putJsonObject("directions_options") { put("language", locale()) }
+                        }.toString(),
+                    )
+                    if (!res.ok) null else runCatching { lenientJson.decodeFromString<OsrmTrace>(res.body) }.getOrNull()
+                } catch (_: ApiException) {
+                    null
+                }
+            }
+        }.awaitAll()
+        lanesAtManeuvers(traces, route)
     }
 
     /**

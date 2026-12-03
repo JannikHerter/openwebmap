@@ -1,5 +1,7 @@
 package org.openwebmap.app.car
 
+import android.graphics.Bitmap
+import android.graphics.Canvas
 import android.graphics.Color
 import androidx.car.app.CarContext
 import androidx.car.app.model.CarColor
@@ -7,10 +9,14 @@ import androidx.car.app.model.CarIcon
 import androidx.car.app.model.CarText
 import androidx.car.app.model.DateTimeWithZone
 import androidx.car.app.navigation.model.Destination
+import androidx.car.app.navigation.model.LaneDirection
 import androidx.car.app.navigation.model.Step
 import androidx.car.app.navigation.model.TravelEstimate
 import androidx.car.app.navigation.model.Trip
+import androidx.core.content.ContextCompat
+import androidx.core.graphics.drawable.IconCompat
 import org.openwebmap.app.R
+import org.openwebmap.app.core.model.Lane
 import org.openwebmap.app.core.model.Maneuver
 import org.openwebmap.app.core.model.ManeuverSign
 import org.openwebmap.app.core.nav.NavState
@@ -19,10 +25,12 @@ import org.openwebmap.app.core.nav.TurnShown
 import org.openwebmap.app.core.text.oneLanguage
 import org.openwebmap.app.core.text.tidyInstruction
 import org.openwebmap.app.core.text.withOneLanguage
+import org.openwebmap.app.ui.laneIcon
 import org.openwebmap.app.ui.maneuverIcon
 import java.time.ZonedDateTime
 import kotlin.math.max
 import kotlin.math.roundToLong
+import androidx.car.app.navigation.model.Lane as CarLane
 import androidx.car.app.navigation.model.Maneuver as CarManeuver
 
 /*
@@ -88,8 +96,54 @@ fun signLine(carContext: CarContext, sign: ManeuverSign): String? {
     return parts.takeIf { it.isNotEmpty() }?.joinToString(" · ")
 }
 
+/** A lane's indication ("slight left") as the car library's shape, for displays that draw lanes themselves. */
+fun laneShape(indication: String): Int = when (indication) {
+    "left" -> LaneDirection.SHAPE_NORMAL_LEFT
+    "right" -> LaneDirection.SHAPE_NORMAL_RIGHT
+    "slight left" -> LaneDirection.SHAPE_SLIGHT_LEFT
+    "slight right" -> LaneDirection.SHAPE_SLIGHT_RIGHT
+    "sharp left" -> LaneDirection.SHAPE_SHARP_LEFT
+    "sharp right" -> LaneDirection.SHAPE_SHARP_RIGHT
+    "uturn" -> LaneDirection.SHAPE_U_TURN_LEFT
+    "straight" -> LaneDirection.SHAPE_STRAIGHT
+    else -> LaneDirection.SHAPE_UNKNOWN
+}
+
+/** A lane with its directions; the one to take (of a lane to take) is recommended. */
+fun carLane(lane: Lane): CarLane {
+    val builder = CarLane.Builder()
+    for (indication in lane.indications.ifEmpty { listOf("straight") }) {
+        val recommended = lane.valid && (lane.validIndication == null || lane.validIndication == indication)
+        builder.addDirection(LaneDirection.create(laneShape(indication), recommended))
+    }
+    return builder.build()
+}
+
+/** Pixels of one lane's square in the lanes image (the host scales it to its banner). */
+private const val LANE_PX = 96
+
+/**
+ * The lanes as the car's banner shows them: one picture of all lanes, the arrows of those to
+ * take white, the others faint (as on the phone). The host has no way to draw `Lane`s itself.
+ */
+fun lanesImage(carContext: CarContext, lanes: List<Lane>): CarIcon {
+    val gap = LANE_PX / 8
+    val bitmap = Bitmap.createBitmap(lanes.size * LANE_PX + (lanes.size - 1) * gap, LANE_PX, Bitmap.Config.ARGB_8888)
+    val canvas = Canvas(bitmap)
+    lanes.forEachIndexed { i, lane ->
+        val drawable = ContextCompat.getDrawable(carContext, laneIcon(lane))?.mutate() ?: return@forEachIndexed
+        val left = i * (LANE_PX + gap)
+        val inset = LANE_PX / 8
+        drawable.setBounds(left + inset, inset, left + LANE_PX - inset, LANE_PX - inset)
+        drawable.setTint(Color.WHITE)
+        drawable.alpha = if (lane.valid) 255 else 90
+        drawable.draw(canvas)
+    }
+    return CarIcon.Builder(IconCompat.createWithBitmap(bitmap)).build()
+}
+
 /** A maneuver as the car shows it: its arrow, our instruction, and the sign or road to follow. */
-fun carStep(carContext: CarContext, maneuver: Maneuver, language: String): Step {
+fun carStep(carContext: CarContext, maneuver: Maneuver, language: String, lanes: List<Lane>? = null): Step {
     val kind = carManeuverType(maneuver.type, maneuver.roundaboutExit)
     val carManeuver = CarManeuver.Builder(kind.type).setIcon(maneuverCarIcon(carContext, maneuver.type))
     kind.roundaboutExit?.let { carManeuver.setRoundaboutExitNumber(it) }
@@ -99,6 +153,10 @@ fun carStep(carContext: CarContext, maneuver: Maneuver, language: String): Step 
     val road = maneuver.sign?.let { signLine(carContext, it) }
         ?: maneuver.streetNames.firstOrNull()?.let { oneLanguage(it, language) }
     road?.forCar()?.takeIf { it.isNotEmpty() }?.let { step.setRoad(it) }
+    if (!lanes.isNullOrEmpty()) {
+        lanes.forEach { step.addLane(carLane(it)) }
+        step.setLanesImage(lanesImage(carContext, lanes))
+    }
     return step.build()
 }
 
@@ -152,7 +210,7 @@ fun carTrip(carContext: CarContext, state: NavState, language: String): Trip {
         val next = progress.next
         if (next != null) {
             val toNext = secondsToNext(state, progress)
-            trip.addStep(carStep(carContext, next, language), travelEstimate(progress.distanceToNextM, toNext))
+            trip.addStep(carStep(carContext, next, language, state.lanes), travelEstimate(progress.distanceToNextM, toNext))
             val after = progress.after
             if (after != null && !next.isArrival) {
                 trip.addStep(

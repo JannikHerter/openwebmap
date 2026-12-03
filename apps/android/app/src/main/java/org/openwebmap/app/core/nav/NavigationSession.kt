@@ -26,6 +26,7 @@ import org.openwebmap.app.core.geo.distanceM
 import org.openwebmap.app.core.geo.pointAlong
 import org.openwebmap.app.core.model.CongestionSpan
 import org.openwebmap.app.core.model.Fix
+import org.openwebmap.app.core.model.Lane
 import org.openwebmap.app.core.model.Maneuver
 import org.openwebmap.app.core.model.Place
 import org.openwebmap.app.core.model.Route
@@ -123,6 +124,9 @@ private const val FASTER_MIN_REMAINING_M = 5_000.0
 /** How long "Faster route found" stays on the screen. */
 private const val FASTER_NOTICE_MS = 15_000L
 
+/** The lanes of the next maneuver are shown from this far before it (web: Navigation.tsx). */
+private const val LANES_SHOWN_M = 2_000.0
+
 /** No fix for this long (tunnel, indoors, no satellites yet) is told to the driver. */
 private const val GPS_WAITING_MS = 15_000L
 
@@ -203,6 +207,11 @@ data class NavState(
     val muted: Boolean = false,
     /** Null until the limits of this route are known (motorised modes only). */
     val speedLimit: SpeedLimit? = null,
+    /**
+     * The lanes before the next maneuver, where some are wrong for it (motorised modes, within
+     * `LANES_SHOWN_M` of it, while following the route; web: Navigation.tsx `lanes`).
+     */
+    val lanes: List<Lane>? = null,
     /** The nearest traffic report ahead on the route. */
     val ahead: EventAhead? = null,
     val notice: NavNotice? = null,
@@ -313,6 +322,7 @@ class NavigationSession(
     private var movedDeg: Double? = null
     private var cum = DoubleArray(0)
     private var speedLimits: List<SpeedLimitSpan>? = null
+    private var laneMap: Map<Int, List<Lane>>? = null
     private var onRoute: List<TrafficEvent> = emptyList()
     private var allAhead: List<EventAhead> = emptyList()
 
@@ -405,6 +415,7 @@ class NavigationSession(
         movedDeg = null
         cum = cumulative(route.shape)
         speedLimits = null
+        laneMap = null
         onRoute = emptyList()
         allAhead = emptyList()
         routeJob?.cancel()
@@ -412,6 +423,15 @@ class NavigationSession(
             launch {
                 speedLimits = try {
                     router.speedLimits(route)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    null
+                }
+            }
+            launch {
+                laneMap = try {
+                    router.lanes(route)
                 } catch (e: CancellationException) {
                     throw e
                 } catch (_: Exception) {
@@ -485,6 +505,7 @@ class NavigationSession(
             progress = progress,
             ahead = shown.firstOrNull().takeIf { guided },
             speedLimit = progress?.takeIf { guided }?.let { p -> speedLimits?.let { speedLimitAt(it, p.snap.alongM) } },
+            lanes = progress?.takeIf { guided && it.distanceToNextM < LANES_SHOWN_M }?.let { p -> laneMap?.get(p.nextIndex) },
         )
         if (progress == null) {
             _state.value = s

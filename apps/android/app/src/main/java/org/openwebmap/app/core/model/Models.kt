@@ -176,3 +176,18 @@ data class CongestionSpan(val level: CongestionLevel, val coordinates: List<LngL
 
 /** Speed limit on a stretch of the route, in metres along it; `kph` null = no limit. */
 data class SpeedLimitSpan(val fromM: Double, val toM: Double, val kph: Int?)
+
+/**
+ * A lane before a maneuver (Valhalla's OSRM-format `intersections[].lanes`; web:
+ * directions/routeDetails.ts `Lane`). `indications`: "left", "straight", "slight right" …
+ */
+data class Lane(val indications: List<String>, val valid: Boolean, val validIndication: String? = null) {
+    /** The arrow to draw: the indication that applies to a lane to take, else its first (web: `laneIcon`). */
+    val arrow: String
+        get() = (validIndication?.takeIf { valid } ?: indications.firstOrNull() ?: "straight").let {
+            if (it in LANE_ARROWS) it else "straight"
+        }
+}
+
+/** The arrows lanes are drawn with; anything else ("none", "merge to left") is drawn straight. */
+val LANE_ARROWS = setOf("left", "right", "slight left", "slight right", "sharp left", "sharp right", "uturn", "straight")

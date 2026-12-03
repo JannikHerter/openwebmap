@@ -103,6 +103,9 @@ class NavigationSessionTest {
                 else -> null
             }
         }
+        http.on("/api/route/trace_route") { request ->
+            if (request.json["format"].text == "osrm") ok(fixture("trace/koeln-car-lanes.json")) else null
+        }
         http.onRequest = { if (it.path == "/api/route/route") routeRequestsAt += now() }
     }
 
@@ -613,6 +616,41 @@ class NavigationSessionTest {
     }
 
     @Test
+    fun `shows the lanes of the next turn from 2 km before it, while following the route`() = navTest {
+        session.start(route, trip, RouteOptions())
+        settle()
+        // the exit to Deutz/Koelnmesse (maneuver 5, 3.5 km after the one before): the right lane of three
+        val exit = cum[route.maneuvers[5].beginShapeIndex]
+        session.onFix(fix(onRoute(exit - 2_100)))
+        assertEquals(5, state.progress?.nextIndex)
+        assertNull(state.lanes)
+        session.onFix(fix(onRoute(exit - 1_500)))
+        assertEquals(listOf(false, false, true), state.lanes?.map { it.valid })
+        assertEquals("right", state.lanes?.last()?.arrow)
+        // a turn without wrong lanes has none (maneuver 6 is 4 km on)
+        session.onFix(fix(onRoute(cum[route.maneuvers[6].beginShapeIndex] - 100)))
+        assertNull(state.lanes)
+        // beside the route: the lanes are of a road the car is not on
+        session.onFix(fix(LngLat(onRoute(exit - 500).lon, onRoute(exit - 500).lat + 0.001)))
+        assertNull(state.lanes)
+    }
+
+    @Test
+    fun `asks the lanes of a car route only, in the language of the instructions`() = navTest {
+        session.start(route, trip, RouteOptions())
+        settle()
+        val asked = http.to("/api/route/trace_route").single()
+        assertEquals("auto", asked.json["costing"].text)
+        assertEquals("walk_or_snap", asked.json["shape_match"].text)
+        assertEquals(route.shape, decodePolyline(asked.json["encoded_polyline"].text!!, 6))
+        assertEquals(strings.locale, asked.json.at("directions_options", "language").text)
+        session.stop()
+        session.start(route.copy(mode = TravelMode.BIKE), trip, RouteOptions())
+        settle()
+        assertEquals(1, http.to("/api/route/trace_route").size)
+    }
+
+    @Test
     fun `colours the busy stretches of the route and looks again every two minutes`() = navTest {
         var congestion = "trace/koeln-car-congestion.json"
         http.on("/api/route/trace_attributes") { request ->
@@ -814,7 +852,8 @@ class NavigationSessionTest {
             asked.json.getValue("locations").jsonArray[0].jsonObject["heading"].text,
         )
         assertEquals("0.0", asked.json.at("costing_options", "auto", "use_ferry").text)
-        val rest = http.to("/api/route/trace_route").single().json
+        // (not the lanes of the new route: trace_route in OSRM format)
+        val rest = http.to("/api/route/trace_route").single { it.json["format"] == null }.json
         assertEquals("none", rest["directions_type"].text)
         assertEquals("current", rest.at("costing_options", "auto", "speed_types")!!.jsonArray.last().text)
         val timed = decodePolyline(rest["encoded_polyline"].text!!, 6)

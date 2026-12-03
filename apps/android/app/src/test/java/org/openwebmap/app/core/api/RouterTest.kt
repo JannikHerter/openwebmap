@@ -13,6 +13,7 @@ import org.openwebmap.app.core.geo.LngLat
 import org.openwebmap.app.core.geo.decodePolyline
 import org.openwebmap.app.core.geo.lineLength
 import org.openwebmap.app.core.model.CongestionLevel
+import org.openwebmap.app.core.model.Lane
 import org.openwebmap.app.core.model.ManeuverSign
 import org.openwebmap.app.core.model.Route
 import org.openwebmap.app.core.model.RouteOptions
@@ -711,6 +712,58 @@ class RouterTest {
         assertEquals("walk_or_snap", request.json["shape_match"].text)
         assertEquals("auto", request.json["costing"].text)
         assertEquals(route.shape, decodePolyline(request.json["encoded_polyline"].text!!, 6))
+    }
+
+    // ---- lanes (routeDetails.ts lanesOf, laneIcon) ----
+
+    @Test
+    fun `the lanes before the maneuvers come from trace_route in OSRM format, where some are wrong`() = runTest {
+        http.on("/api/route/trace_route") { ok(fixture("trace/koeln-car-lanes.json")) }
+        locale = "de-DE"
+        val route = routeFixture("route/koeln-car.json")
+        val lanes = router.lanes(route)
+
+        // the exits and the fork; the right turns at the end have no lanes in the map
+        assertEquals(setOf(3, 4, 5, 7), lanes.keys)
+        assertEquals(listOf(false, false, false, false, true), lanes.getValue(3).map { it.valid })
+        assertEquals(listOf("left", "left", "straight", "straight", "right"), lanes.getValue(3).map { it.arrow })
+        assertEquals(listOf("slight left", "slight right", "slight right"), lanes.getValue(4).map { it.arrow })
+        // a lane for straight on and right, to take for the right turn: drawn as right
+        assertEquals(Lane(listOf("straight", "right"), valid = true, validIndication = "right"), lanes.getValue(5).last())
+        assertEquals("right", lanes.getValue(5).last().arrow)
+
+        val request = http.requests.single()
+        assertEquals("osrm", request.json["format"].text)
+        assertEquals("walk_or_snap", request.json["shape_match"].text)
+        assertEquals("auto", request.json["costing"].text)
+        assertEquals("de-DE", request.json.at("directions_options", "language").text)
+        assertEquals(route.shape, decodePolyline(request.json["encoded_polyline"].text!!, 6))
+    }
+
+    @Test
+    fun `no lanes when the trace fails, and a long route asks per piece`() = runTest {
+        val route = routeFixture("route/koeln-car.json")
+        http.on("/api/route/trace_route") { error(171) }
+        assertEquals(emptyMap<Int, List<Lane>>(), router.lanes(route))
+        http.on("/api/route/trace_route") { throw ApiException("timeout") }
+        assertEquals(emptyMap<Int, List<Lane>>(), router.lanes(route))
+        http.on("/api/route/trace_route") { ok("not json") }
+        assertEquals(emptyMap<Int, List<Lane>>(), router.lanes(route))
+        http.requests.clear()
+        http.on("/api/route/trace_route") { ok("{}") }
+        router.lanes(route.copy(shape = longShape))
+        assertEquals(2, http.requests.size)
+    }
+
+    @Test
+    fun `a lane is drawn with the indication that applies to it`() {
+        // web: routeDetails.test.ts "laneIcon"
+        assertEquals("right", Lane(listOf("straight", "right"), valid = true, validIndication = "right").arrow)
+        assertEquals("slight left", Lane(listOf("slight left"), valid = false).arrow)
+        assertEquals("straight", Lane(emptyList(), valid = false).arrow)
+        assertEquals("straight", Lane(listOf("merge to left"), valid = false).arrow)
+        // a wrong lane shows its first arrow, not the one it would have for the turn
+        assertEquals("straight", Lane(listOf("straight", "right"), valid = false, validIndication = "right").arrow)
     }
 
     @Test

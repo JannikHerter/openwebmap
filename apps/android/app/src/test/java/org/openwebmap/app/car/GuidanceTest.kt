@@ -1,6 +1,7 @@
 package org.openwebmap.app.car
 
 import androidx.car.app.model.Distance
+import androidx.car.app.navigation.model.LaneDirection
 import androidx.car.app.navigation.model.Step
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -8,6 +9,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.openwebmap.app.core.nav.GpsProblem
+import org.openwebmap.app.core.model.Lane
 import org.openwebmap.app.core.model.Maneuver
 import org.openwebmap.app.core.model.ManeuverSign
 import org.openwebmap.app.core.nav.RouteStatus
@@ -67,6 +69,27 @@ class GuidanceTest : CarTest() {
         assertEquals("Exit 16 · A 3 · Oberhausen / Frankfurt", carStep(carContext, maneuver(20, sign = sign), "en").road?.toString())
         assertEquals("Wetstraat", carStep(carContext, maneuver(10, streets = listOf("Rue de la Loi - Wetstraat")), "nl").road?.toString())
         assertNull(carStep(carContext, maneuver(10), "en").road)
+    }
+
+    @Test
+    fun `a step carries its lanes for the cluster and a picture of them for the screen`() {
+        val lanes = listOf(
+            Lane(listOf("left"), valid = false),
+            Lane(listOf("straight", "right"), valid = true, validIndication = "right"),
+            Lane(listOf("slight right"), valid = true),
+        )
+        val step = carStep(carContext, maneuver(10), "en", lanes)
+        assertEquals(3, step.lanes.size)
+        assertEquals(listOf(LaneDirection.SHAPE_NORMAL_LEFT), step.lanes[0].directions.map { it.shape })
+        assertEquals(listOf(false), step.lanes[0].directions.map { it.isRecommended })
+        // of a lane for straight on and right, right is the way to go
+        assertEquals(listOf(LaneDirection.SHAPE_STRAIGHT to false, LaneDirection.SHAPE_NORMAL_RIGHT to true), step.lanes[1].directions.map { it.shape to it.isRecommended })
+        assertEquals(listOf(true), step.lanes[2].directions.map { it.isRecommended })
+        assertTrue(step.lanesImage != null)
+        // none: no lanes, no picture
+        assertEquals(0, carStep(carContext, maneuver(10), "en").lanes.size)
+        assertNull(carStep(carContext, maneuver(10), "en", emptyList()).lanesImage)
+        assertEquals(LaneDirection.SHAPE_UNKNOWN, laneShape("merge to left"))
     }
 
     @Test

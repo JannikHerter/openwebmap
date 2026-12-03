@@ -4,6 +4,7 @@ import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
 import org.openwebmap.app.R
 import org.openwebmap.app.core.model.Category
+import org.openwebmap.app.core.model.Lane
 import org.openwebmap.app.core.model.TravelMode
 
 /**
@@ -32,6 +33,19 @@ fun maneuverIcon(type: Int): Int = when (type) {
     27 -> R.drawable.ic_roundabout_exit
     28, 29 -> R.drawable.ic_ferry
     else -> R.drawable.ic_arrow_straight // continue, becomes, stay straight, ramp straight, ...
+}
+
+/** The arrow of a lane (web: routeDetails.ts `laneIcon`). */
+@DrawableRes
+fun laneIcon(lane: Lane): Int = when (lane.arrow) {
+    "left" -> R.drawable.ic_arrow_left
+    "right" -> R.drawable.ic_arrow_right
+    "slight left" -> R.drawable.ic_arrow_slight_left
+    "slight right" -> R.drawable.ic_arrow_slight_right
+    "sharp left" -> R.drawable.ic_arrow_sharp_left
+    "sharp right" -> R.drawable.ic_arrow_sharp_right
+    "uturn" -> R.drawable.ic_uturn_left
+    else -> R.drawable.ic_arrow_straight
 }
 
 @get:DrawableRes

@@ -273,4 +273,5 @@
     <string name="searchNear">In der Nähe von %1$s suchen</string>
     <string name="searchNearPin">In der Nähe suchen</string>
     <string name="search">Suchen</string>
+    <string name="lanes">Fahrspuren</string>
 </resources>
