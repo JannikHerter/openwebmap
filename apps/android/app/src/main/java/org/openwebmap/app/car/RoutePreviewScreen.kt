@@ -93,7 +93,7 @@ class RoutePreviewScreen(private val env: CarEnv, private val target: Target) : 
         destination = to
         // the router has no roads beyond the region: say so rather than "too far" (as the phone does)
         if (!REGION_BOUNDS.contains(here) || !REGION_BOUNDS.contains(to.lngLat)) return State.Failed(Problem.OUTSIDE_REGION)
-        val options = container.settings.prefs.value.routeOptions
+        val options = container.settings.prefs.value.routing
         return try {
             val limit = min(3, carContext.contentLimit(ConstraintManager.CONTENT_LIMIT_TYPE_ROUTE_LIST))
             val routes = container.router.routes(listOf(here, to.lngLat), TravelMode.CAR, options).take(limit)

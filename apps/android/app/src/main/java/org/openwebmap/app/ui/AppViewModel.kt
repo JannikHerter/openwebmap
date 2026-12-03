@@ -123,6 +123,8 @@ data class UiState(
     val via: List<Place> = emptyList(),
     /** The stop the search replaces; null: it adds one. */
     val viaIndex: Int? = null,
+    /** "Optimise stop order": being asked (`LOADING`), or it failed (`ERROR`). */
+    val optimizeLoad: Load = Load.IDLE,
     val routes: List<Route> = emptyList(),
     val selectedRoute: Int = 0,
     /** `LOADING` with routes: the ones on the screen are being replaced (options changed). */
@@ -945,6 +947,35 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         loadRoutes()
     }
 
+    /**
+     * Puts the stops in between in the order that is quickest to drive (start and destination
+     * stay): Valhalla's optimized_route (web: DirectionsPanel.tsx `OptimizeStops`).
+     */
+    fun optimizeStops() {
+        val s = _ui.value
+        val to = s.to ?: return
+        if (s.via.size < 2 || prefs.value.transit || s.optimizeLoad == Load.LOADING) return
+        val start = s.from?.lngLat ?: routesFrom ?: s.route?.shape?.firstOrNull() ?: return
+        _ui.update { it.copy(optimizeLoad = Load.LOADING) }
+        viewModelScope.launch {
+            val order = try {
+                c.router.optimizeStopOrder(listOf(start) + s.via.map { it.lngLat } + to.lngLat, prefs.value.mode, prefs.value.routing)
+            } catch (_: RoutingException) {
+                null
+            }
+            // the trip was changed meanwhile: that order is of another one
+            if (_ui.value.via != s.via || _ui.value.to != to) return@launch
+            // (start and destination stay where they are, or the answer is no use)
+            if (order == null || order.first() != 0 || order.last() != order.lastIndex) {
+                _ui.update { it.copy(optimizeLoad = Load.ERROR) }
+                return@launch
+            }
+            val via = order.drop(1).dropLast(1).map { s.via[it - 1] }
+            _ui.update { it.copy(optimizeLoad = Load.IDLE, via = via) }
+            if (via != s.via) loadRoutes()
+        }
+    }
+
     // ---- public transport -----------------------------------------------------------------
 
     fun showItinerary(itinerary: TransitItinerary) {
@@ -1076,14 +1107,16 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val transit = prefs.value.transit
         _ui.update {
             // what was found along the routes of before is not along the new ones
-            if (keepShown && !transit && it.routes.isNotEmpty()) it.copy(routeLoad = RouteLoad.LOADING, transitPaging = false, along = null)
-            else it.copy(
+            if (keepShown && !transit && it.routes.isNotEmpty()) {
+                it.copy(routeLoad = RouteLoad.LOADING, transitPaging = false, along = null, optimizeLoad = Load.IDLE)
+            } else it.copy(
                 routes = emptyList(), selectedRoute = 0, routeLoad = RouteLoad.LOADING, incidents = emptyList(), along = null,
+                optimizeLoad = Load.IDLE,
                 transit = null, itinerary = null, transitPaging = false,
             )
         }
         val mode = prefs.value.mode
-        val options = prefs.value.routeOptions
+        val options = prefs.value.routing
         routeJob = viewModelScope.launch {
             val start = s.from?.lngLat ?: run {
                 if (!c.location.hasPermission) null
@@ -1172,7 +1205,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         c.navigation.start(
             route = route,
             waypoints = listOf(start) + s.via + to,
-            options = prefs.value.routeOptions,
+            options = prefs.value.routing,
             // an alternative chosen on purpose is only left for a route that beats the fastest
             fastestTimeS = s.routes.firstOrNull()?.timeS?.takeIf { s.selectedRoute > 0 },
             simulation = if (simulate) Simulation(speedup = c.simulationSpeedup) else null,

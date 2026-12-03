@@ -280,4 +280,22 @@
     <string name="alongAt">après %1$s</string>
     <string name="offRoute">à %1$s de l\'itinéraire</string>
     <string name="addAsStop">Ajouter comme étape</string>
+    <string name="vehicleCar">Voiture</string>
+    <string name="vehicleMotorcycle">Moto</string>
+    <string name="vehicleScooter">Cyclomoteur / scooter (45 km/h)</string>
+    <string name="vehicleTruck">Camion / grand camping-car</string>
+    <string name="bikeCity">Vélo de ville / trekking</string>
+    <string name="bikeRoad">Vélo de route</string>
+    <string name="bikeMountain">VTT</string>
+    <string name="bikeEbike">Vélo électrique</string>
+    <string name="wheelchairRoute">Itinéraire accessible en fauteuil roulant</string>
+    <string name="wheelchairSteps">Aucun chemin sans marches trouvé : cet itinéraire comporte des marches ou un escalator.</string>
+    <string name="ecoRoute">Économe en carburant (100 km/h au maximum)</string>
+    <string name="truckHeight">Hauteur (m)</string>
+    <string name="truckWeight">Poids (t)</string>
+    <string name="energyKwh">≈ %1$s kWh</string>
+    <string name="energyPetrol">≈ %1$s l d\'essence · %2$s kg de CO₂</string>
+    <string name="optimizeStops">Optimiser l\'ordre des étapes</string>
+    <string name="optimizing">Optimisation…</string>
+    <string name="optimizeFailed">Les étapes n\'ont pas pu être optimisées.</string>
 </resources>

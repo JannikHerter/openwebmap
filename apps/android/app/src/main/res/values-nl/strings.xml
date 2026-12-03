@@ -280,4 +280,22 @@
     <string name="alongAt">na %1$s</string>
     <string name="offRoute">%1$s van de route</string>
     <string name="addAsStop">Als stop toevoegen</string>
+    <string name="vehicleCar">Auto</string>
+    <string name="vehicleMotorcycle">Motor</string>
+    <string name="vehicleScooter">Bromfiets / scooter (45 km/u)</string>
+    <string name="vehicleTruck">Vrachtwagen / grote camper</string>
+    <string name="bikeCity">Stads- / toerfiets</string>
+    <string name="bikeRoad">Racefiets</string>
+    <string name="bikeMountain">Mountainbike</string>
+    <string name="bikeEbike">E-bike</string>
+    <string name="wheelchairRoute">Rolstoeltoegankelijke route</string>
+    <string name="wheelchairSteps">Geen drempelvrije weg gevonden: deze route heeft trappen of een roltrap.</string>
+    <string name="ecoRoute">Zuinig (maximaal 100 km/u)</string>
+    <string name="truckHeight">Hoogte (m)</string>
+    <string name="truckWeight">Gewicht (t)</string>
+    <string name="energyKwh">≈ %1$s kWh</string>
+    <string name="energyPetrol">≈ %1$s l benzine · %2$s kg CO₂</string>
+    <string name="optimizeStops">Volgorde van stops optimaliseren</string>
+    <string name="optimizing">Bezig met optimaliseren…</string>
+    <string name="optimizeFailed">De stops konden niet worden geoptimaliseerd.</string>
 </resources>

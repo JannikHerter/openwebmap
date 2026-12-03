@@ -27,7 +27,7 @@ data class Prefs(
     val mode: TravelMode = TravelMode.CAR,
     /** Directions by public transport (the fourth tab beside the three modes of the router). */
     val transit: Boolean = false,
-    /** Public transport: step-free walks to and from the stops. */
+    /** Step-free: walking routes for a wheelchair, and step-free walks in public transport. */
     val wheelchair: Boolean = false,
     val routeOptions: RouteOptions = RouteOptions(),
     /** Drive the route at a desk: navigation with a simulated position instead of GPS. */
@@ -36,7 +36,10 @@ data class Prefs(
     val offline: Boolean = false,
     /** Last map view, to open where the user left off: lon, lat, zoom. */
     val camera: Triple<Double, Double, Double>? = null,
-)
+) {
+    /** The options a route is asked for with (the step-free setting included). */
+    val routing: RouteOptions get() = routeOptions.copy(wheelchair = wheelchair)
+}
 
 /**
  * A server address as the app uses it: scheme and host (and an optional port and path prefix),

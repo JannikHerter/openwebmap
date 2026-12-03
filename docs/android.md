@@ -129,6 +129,13 @@ OwmApp.kt      AppContainer: everything that lives as long as the process
   (`TRANSIT_SOURCES`, a copy of the web app's `transit/sources.ts`). A
   connection is read, not navigated. Changing an option keeps the routes on the screen,
   dimmed, until the new ones arrive (also while a position is waited for first).
+- **Route options** (as the web app's `RouteOptionsForm`): the vehicle on the car tab (car,
+  motorcycle, moped, truck with its height and weight: Valhalla's costing of each, kept on the
+  route for what is asked about it after), fuel-saving (at most 100 km/h), the kind of bike, a
+  route for a wheelchair on foot (asked again around steps and escalators, said when there is
+  no way round; the same setting as step-free walks in public transport). A car route shows a
+  rough fuel estimate (`core/model/Fuel.kt`, the web app's `directions/fuel.ts`). With two
+  stops or more, "Optimise stop order" (Valhalla's `optimized_route`).
 - **Lane guidance** (`Router.lanes`): the router's lanes at each turn (Valhalla's
   `trace_route` in OSRM format on the route's shape, as the web app's `directions/routeDetails.ts`), shown
   from 2 km before a turn where some lanes don't lead on, on the phone and in the car (the

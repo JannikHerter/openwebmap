@@ -23,7 +23,20 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.text.input.KeyboardType
+import org.openwebmap.app.core.api.hasSteps
+import org.openwebmap.app.core.model.BikeType
+import org.openwebmap.app.core.model.Vehicle
+import org.openwebmap.app.core.model.energyEstimate
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -109,24 +122,34 @@ internal fun DirectionsPanel(vm: AppViewModel, ui: UiState, prefs: Prefs, reques
             }
             IconButton(onClick = vm::swap) { OwmIcon(R.drawable.ic_swap, stringResource(R.string.swap)) }
         }
-        if (!prefs.transit && ui.to != null && ui.via.size < MAX_STOPS) {
-            TextButton(onClick = { vm.pickStop() }, Modifier.padding(start = 8.dp).testTag("addStop")) {
-                OwmIcon(R.drawable.ic_plus, null, size = 18.dp)
-                Text(stringResource(R.string.addStop), Modifier.padding(start = 6.dp))
+        Row(Modifier.horizontalScroll(rememberScrollState())) {
+            if (!prefs.transit && ui.to != null && ui.via.size < MAX_STOPS) {
+                TextButton(onClick = { vm.pickStop() }, Modifier.padding(start = 8.dp).testTag("addStop")) {
+                    OwmIcon(R.drawable.ic_plus, null, size = 18.dp)
+                    Text(stringResource(R.string.addStop), Modifier.padding(start = 6.dp))
+                }
             }
+            // with two stops or more, the quickest order of them
+            if (!prefs.transit && ui.to != null && ui.via.size >= 2) {
+                TextButton(onClick = vm::optimizeStops, Modifier.padding(start = 8.dp).testTag("optimizeStops"), enabled = ui.optimizeLoad != Load.LOADING) {
+                    OwmIcon(R.drawable.ic_directions, null, size = 18.dp)
+                    Text(stringResource(if (ui.optimizeLoad == Load.LOADING) R.string.optimizing else R.string.optimizeStops), Modifier.padding(start = 6.dp))
+                }
+            }
+        }
+        if (ui.optimizeLoad == Load.ERROR) {
+            Text(
+                stringResource(R.string.optimizeFailed),
+                Modifier.padding(horizontal = 16.dp).testTag("optimizeFailed"),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.error,
+            )
         }
         ModeTabs(prefs, onMode = vm::setMode, onTransit = vm::setTransit)
         if (prefs.transit) {
             TripTimeChips(ui.tripTime, ui.arriveBy, prefs.wheelchair, onTime = vm::setTripTime, onWheelchair = vm::setWheelchair)
         } else {
-            Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                val o = prefs.routeOptions
-                if (prefs.mode == TravelMode.CAR) {
-                    FilterChip(o.avoidTolls, { vm.setOptions(o.copy(avoidTolls = !o.avoidTolls)) }, { Text(stringResource(R.string.avoidTolls)) })
-                    FilterChip(o.avoidHighways, { vm.setOptions(o.copy(avoidHighways = !o.avoidHighways)) }, { Text(stringResource(R.string.avoidHighways)) })
-                }
-                FilterChip(o.avoidFerries, { vm.setOptions(o.copy(avoidFerries = !o.avoidFerries)) }, { Text(stringResource(R.string.avoidFerries)) })
-            }
+            RouteOptionChips(vm, prefs)
         }
         // its place is always there, so the panel keeps its height when the line comes and goes
         Box(Modifier.fillMaxWidth().padding(top = 4.dp).height(4.dp)) {
@@ -153,6 +176,151 @@ internal fun DirectionsPanel(vm: AppViewModel, ui: UiState, prefs: Prefs, reques
     }
 }
 
+/** What a vehicle and a kind of bike are called. */
+internal val Vehicle.label: Int
+    get() = when (this) {
+        Vehicle.CAR -> R.string.vehicleCar
+        Vehicle.MOTORCYCLE -> R.string.vehicleMotorcycle
+        Vehicle.SCOOTER -> R.string.vehicleScooter
+        Vehicle.TRUCK -> R.string.vehicleTruck
+    }
+
+internal val BikeType.label: Int
+    get() = when (this) {
+        BikeType.CITY -> R.string.bikeCity
+        BikeType.ROAD -> R.string.bikeRoad
+        BikeType.MOUNTAIN -> R.string.bikeMountain
+        BikeType.EBIKE -> R.string.bikeEbike
+    }
+
+/** A truck's height or weight being typed in. */
+private enum class TruckField { HEIGHT, WEIGHT }
+
+/**
+ * The options of the tab (web: DirectionsPanel.tsx `RouteOptionsForm`): the vehicle and what
+ * it avoids by car (a truck with its height and weight, fuel-saving for the others), the kind
+ * of bike, a route for a wheelchair on foot; ferries for all.
+ */
+@Composable
+private fun RouteOptionChips(vm: AppViewModel, prefs: Prefs) {
+    val o = prefs.routeOptions
+    var editing by remember { mutableStateOf<TruckField?>(null) }
+    Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        when (prefs.mode) {
+            TravelMode.CAR -> {
+                ChoiceChip(stringResource(o.vehicle.label), o.vehicle != Vehicle.CAR, Vehicle.entries.map { it to stringResource(it.label) }, "vehicle") {
+                    vm.setOptions(o.copy(vehicle = it))
+                }
+                if (o.vehicle == Vehicle.TRUCK) {
+                    FilterChip(true, { editing = TruckField.HEIGHT }, { Text("${stringResource(R.string.truckHeight)}: ${number(o.truckHeightM)}") }, Modifier.testTag("truckHeight"))
+                    FilterChip(true, { editing = TruckField.WEIGHT }, { Text("${stringResource(R.string.truckWeight)}: ${number(o.truckWeightT)}") }, Modifier.testTag("truckWeight"))
+                }
+                FilterChip(o.avoidTolls, { vm.setOptions(o.copy(avoidTolls = !o.avoidTolls)) }, { Text(stringResource(R.string.avoidTolls)) })
+                FilterChip(o.avoidHighways, { vm.setOptions(o.copy(avoidHighways = !o.avoidHighways)) }, { Text(stringResource(R.string.avoidHighways)) })
+                if (o.vehicle != Vehicle.TRUCK) {
+                    FilterChip(
+                        o.eco,
+                        { vm.setOptions(o.copy(eco = !o.eco)) },
+                        { Text(stringResource(R.string.ecoRoute)) },
+                        Modifier.testTag("eco"),
+                        leadingIcon = { OwmIcon(R.drawable.ic_eco, null, size = 16.dp) },
+                    )
+                }
+            }
+            TravelMode.BIKE -> ChoiceChip(stringResource(o.bikeType.label), o.bikeType != BikeType.CITY, BikeType.entries.map { it to stringResource(it.label) }, "bikeType") {
+                vm.setOptions(o.copy(bikeType = it))
+            }
+            TravelMode.WALK -> FilterChip(
+                prefs.wheelchair,
+                { vm.setWheelchair(!prefs.wheelchair) },
+                { Text(stringResource(R.string.wheelchairRoute)) },
+                Modifier.testTag("wheelchair"),
+                leadingIcon = { OwmIcon(R.drawable.ic_accessibility, null, size = 16.dp) },
+            )
+        }
+        FilterChip(o.avoidFerries, { vm.setOptions(o.copy(avoidFerries = !o.avoidFerries)) }, { Text(stringResource(R.string.avoidFerries)) })
+    }
+    editing?.let { field ->
+        val height = field == TruckField.HEIGHT
+        NumberDialog(
+            title = stringResource(if (height) R.string.truckHeight else R.string.truckWeight),
+            value = if (height) o.truckHeightM else o.truckWeightT,
+            onDismiss = { editing = null },
+        ) { v -> vm.setOptions(if (height) o.copy(truckHeightM = v) else o.copy(truckWeightT = v)) }
+    }
+}
+
+/** "4" or "3.8": a dimension as typed. */
+private fun number(v: Double): String = if (v == Math.floor(v)) v.toLong().toString() else v.toString()
+
+/** A chip that opens a menu of choices (the vehicle, the kind of bike). */
+@Composable
+private fun <T> ChoiceChip(label: String, selected: Boolean, choices: List<Pair<T, String>>, tag: String, onChoice: (T) -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    Box {
+        FilterChip(
+            selected,
+            { open = true },
+            { Text(label, maxLines = 1) },
+            Modifier.testTag(tag),
+            trailingIcon = { OwmIcon(R.drawable.ic_chevron_down, null, size = 16.dp) },
+        )
+        DropdownMenu(open, { open = false }) {
+            for ((value, name) in choices) {
+                DropdownMenuItem({ Text(name) }, {
+                    open = false
+                    onChoice(value)
+                }, Modifier.testTag("$tag-$value"))
+            }
+        }
+    }
+}
+
+/** A number typed in (a truck's height or weight); only a positive one is taken. */
+@Composable
+private fun NumberDialog(title: String, value: Double, onDismiss: () -> Unit, onValue: (Double) -> Unit) {
+    var text by remember { mutableStateOf(number(value)) }
+    val parsed = text.replace(',', '.').toDoubleOrNull()?.takeIf { it > 0 && it.isFinite() }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(title) },
+        text = {
+            OutlinedTextField(
+                text,
+                { text = it },
+                singleLine = true,
+                isError = parsed == null,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                modifier = Modifier.testTag("numberField"),
+            )
+        },
+        confirmButton = {
+            TextButton({
+                parsed?.let(onValue)
+                onDismiss()
+            }, enabled = parsed != null, modifier = Modifier.testTag("numberOk")) { Text(stringResource(android.R.string.ok)) }
+        },
+        dismissButton = { TextButton(onDismiss) { Text(stringResource(android.R.string.cancel)) } },
+    )
+}
+
+/** "≈ 6.1 l petrol · 14 kg CO₂" or "≈ 19 kWh" for the selected car route (web: EvStops.tsx `EnergyLine`). */
+@Composable
+private fun EnergyLine(route: Route, electric: Boolean, locale: Locale) {
+    val e = energyEstimate(route.maneuvers, electric)
+    if (e.amount <= 0) return
+    Row(Modifier.padding(horizontal = 16.dp, vertical = 4.dp).testTag("energyLine"), verticalAlignment = Alignment.CenterVertically) {
+        OwmIcon(R.drawable.ic_eco, null, size = 16.dp)
+        Text(
+            if (electric) stringResource(R.string.energyKwh, Math.round(e.amount).toString())
+            else stringResource(R.string.energyPetrol, String.format(locale, "%.1f", e.amount), Math.round(e.co2Kg ?: 0.0).toString()),
+            Modifier.padding(start = 6.dp),
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+}
+
 /** Car, bike, walk and public transport. The chosen one has its name beside its icon. */
 @Composable
 private fun ModeTabs(prefs: Prefs, onMode: (TravelMode) -> Unit, onTransit: () -> Unit) {
@@ -160,7 +328,9 @@ private fun ModeTabs(prefs: Prefs, onMode: (TravelMode) -> Unit, onTransit: () -
     SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp)) {
         TravelMode.entries.forEachIndexed { i, mode ->
             val chosen = !prefs.transit && prefs.mode == mode
-            val name = stringResource(mode.label)
+            // the car tab says what drives: "Truck" with truck routing on (as the web app's)
+            val vehicle = prefs.routeOptions.vehicle
+            val name = stringResource(if (mode == TravelMode.CAR && vehicle != Vehicle.CAR) vehicle.label else mode.label)
             SegmentedButton(
                 selected = chosen,
                 onClick = { onMode(mode) },
@@ -270,6 +440,18 @@ private fun RouteResults(vm: AppViewModel, ui: UiState, prefs: Prefs, strings: A
             RouteCard(route, i, selected = i == ui.selectedRoute, strings = strings, locale = locale, enabled = enabled) { vm.selectRoute(i) }
         }
         ui.route?.elevation?.let { ElevationChart(it) }
+        ui.route?.let { route ->
+            val o = prefs.routing
+            if (route.mode == TravelMode.CAR && o.vehicle != Vehicle.TRUCK) EnergyLine(route, o.electric, locale)
+            if (route.mode == TravelMode.WALK && o.wheelchair && hasSteps(route)) {
+                Text(
+                    stringResource(R.string.wheelchairSteps),
+                    Modifier.padding(horizontal = 16.dp, vertical = 4.dp).testTag("wheelchairSteps"),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.error,
+                )
+            }
+        }
         if (ui.incidents.isNotEmpty()) {
             Text(
                 if (ui.incidents.size == 1) stringResource(R.string.trafficIncidentOnRoute) else stringResource(R.string.trafficIncidentsOnRoute, ui.incidents.size),

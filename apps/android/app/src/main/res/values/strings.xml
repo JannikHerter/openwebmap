@@ -281,4 +281,22 @@
     <string name="alongAt">after %1$s</string>
     <string name="offRoute">%1$s off the route</string>
     <string name="addAsStop">Add as stop</string>
+    <string name="vehicleCar">Car</string>
+    <string name="vehicleMotorcycle">Motorcycle</string>
+    <string name="vehicleScooter">Moped / scooter (45 km/h)</string>
+    <string name="vehicleTruck">Truck / large camper</string>
+    <string name="bikeCity">City / trekking bike</string>
+    <string name="bikeRoad">Road bike</string>
+    <string name="bikeMountain">Mountain bike</string>
+    <string name="bikeEbike">E-bike (pedelec)</string>
+    <string name="wheelchairRoute">Wheelchair-accessible route</string>
+    <string name="wheelchairSteps">No step-free way found: this route has steps or an escalator.</string>
+    <string name="ecoRoute">Fuel-saving (at most 100 km/h)</string>
+    <string name="truckHeight">Height (m)</string>
+    <string name="truckWeight">Weight (t)</string>
+    <string name="energyKwh">≈ %1$s kWh</string>
+    <string name="energyPetrol">≈ %1$s l petrol · %2$s kg CO₂</string>
+    <string name="optimizeStops">Optimise stop order</string>
+    <string name="optimizing">Optimising…</string>
+    <string name="optimizeFailed">Couldn\'t optimise the stops.</string>
 </resources>

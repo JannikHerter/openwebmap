@@ -88,6 +88,9 @@ const ICONS: Record<string, string> = {
   roundabout_enter: "custom:roundabout-enter",
   roundabout_exit: "custom:roundabout-exit",
   ferry: "ship",
+  // route options (directions/DirectionsPanel.tsx)
+  eco: "gauge",
+  chevron_down: "chevron-down",
 };
 
 type Node = [tag: string, attrs: Record<string, string | number>];

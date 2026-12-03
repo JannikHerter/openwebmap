@@ -49,12 +49,40 @@ enum class TravelMode(val costing: String) {
     val motorised: Boolean get() = this == CAR
 }
 
+/** What drives on the car tab (web: valhalla.ts `Vehicle`); `costing` is Valhalla's name. */
+enum class Vehicle(val costing: String) {
+    CAR("auto"),
+    MOTORCYCLE("motorcycle"),
+    SCOOTER("motor_scooter"),
+    TRUCK("truck"),
+}
+
+/** The bike's kind, for Valhalla's `bicycle_type` and speed (web: valhalla.ts `BikeType`). */
+enum class BikeType { CITY, ROAD, MOUNTAIN, EBIKE }
+
 @Serializable
 data class RouteOptions(
     val avoidTolls: Boolean = false,
     val avoidHighways: Boolean = false,
     val avoidFerries: Boolean = false,
-)
+    val vehicle: Vehicle = Vehicle.CAR,
+    /** Truck dimensions (only for `Vehicle.TRUCK`). */
+    val truckHeightM: Double = 4.0,
+    val truckWeightT: Double = 18.0,
+    val bikeType: BikeType = BikeType.CITY,
+    /** Car: at most 100 km/h, which saves fuel (or battery) on motorways. */
+    val eco: Boolean = false,
+    /** Car: an electric car's range on a full battery in km (0 = not electric). */
+    val evRangeKm: Int = 0,
+    /**
+     * Walking routes for a wheelchair (and step-free walks in public transport plans). Kept in
+     * the settings as `Prefs.wheelchair`, which predates the route options: filled in from it.
+     */
+    @kotlinx.serialization.Transient val wheelchair: Boolean = false,
+) {
+    /** An electric car (its energy in kWh, charging stops when the range doesn't do). */
+    val electric: Boolean get() = vehicle == Vehicle.CAR && evRangeKm > 0
+}
 
 /** Exit sign of a maneuver ("Exit 16 · A 3 · Oberhausen / Frankfurt"). */
 data class ManeuverSign(
@@ -87,6 +115,8 @@ data class Maneuver(
 data class Route(
     val id: String,
     val mode: TravelMode,
+    /** Valhalla's costing it was computed with (a truck's, a scooter's), for the requests after. */
+    val costing: String = mode.costing,
     val shape: List<LngLat>,
     val maneuvers: List<Maneuver>,
     val lengthM: Double,

@@ -280,4 +280,22 @@
     <string name="alongAt">nach %1$s</string>
     <string name="offRoute">%1$s abseits der Route</string>
     <string name="addAsStop">Als Stopp hinzufügen</string>
+    <string name="vehicleCar">Auto</string>
+    <string name="vehicleMotorcycle">Motorrad</string>
+    <string name="vehicleScooter">Moped / Roller (45 km/h)</string>
+    <string name="vehicleTruck">Lkw / großes Wohnmobil</string>
+    <string name="bikeCity">City- / Trekkingrad</string>
+    <string name="bikeRoad">Rennrad</string>
+    <string name="bikeMountain">Mountainbike</string>
+    <string name="bikeEbike">E-Bike (Pedelec)</string>
+    <string name="wheelchairRoute">Rollstuhlgerechte Route</string>
+    <string name="wheelchairSteps">Kein stufenloser Weg gefunden: diese Route hat Stufen oder eine Rolltreppe.</string>
+    <string name="ecoRoute">Spritsparend (höchstens 100 km/h)</string>
+    <string name="truckHeight">Höhe (m)</string>
+    <string name="truckWeight">Gewicht (t)</string>
+    <string name="energyKwh">≈ %1$s kWh</string>
+    <string name="energyPetrol">≈ %1$s l Benzin · %2$s kg CO₂</string>
+    <string name="optimizeStops">Reihenfolge der Stopps optimieren</string>
+    <string name="optimizing">Wird optimiert …</string>
+    <string name="optimizeFailed">Die Stopps konnten nicht optimiert werden.</string>
 </resources>
