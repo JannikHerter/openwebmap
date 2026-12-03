@@ -53,6 +53,8 @@ export const STYLES: Record<string, StyleOptions> = {
   light: base,
   dark: { ...base, dark: true },
   satellite: { ...base, base: "satellite" },
+  // below zoom 11, where the imagery begins, the dark map
+  "satellite-dark": { ...base, base: "satellite", dark: true },
 };
 
 export function nativeStyle(options: StyleOptions): string {

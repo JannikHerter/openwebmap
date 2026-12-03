@@ -348,14 +348,70 @@ function contourLayers(dark: boolean, satellite: boolean): LayerSpecification[] 
   ];
 }
 
+/** Below this zoom there is no imagery (apps/places/src/imagery.ts): the normal map shows. */
+const IMAGERY_FROM = 11;
+
 function imageryLayer(): LayerSpecification {
-  return {
-    id: IMAGERY_LAYER,
-    type: "raster",
-    source: IMAGERY_SOURCE,
-    // Below z11 there is no imagery (see apps/places/src/imagery.ts): the dark basemap shows
-    paint: { "raster-opacity": ["interpolate", ["linear"], ["zoom"], 11, 0.6, 12, 1] },
-  };
+  return { id: IMAGERY_LAYER, type: "raster", source: IMAGERY_SOURCE, minzoom: IMAGERY_FROM };
+}
+
+/** Whether a style value reads the zoom anywhere. */
+const readsZoom = (v: unknown) => JSON.stringify(v ?? null).includes('["zoom"]');
+
+/**
+ * `below` under IMAGERY_FROM, `over` from it: a `step` on the zoom, or, where one of them is a
+ * curve over the zoom already (MapLibre allows the zoom only at the top), that curve with the
+ * other value added as its last or first stop. Other pairs aren't needed yet.
+ */
+function switchAtImagery(below: unknown, over: unknown, what: string): unknown {
+  const z = IMAGERY_FROM;
+  const curve = (v: unknown): v is unknown[] =>
+    Array.isArray(v) &&
+    ((v[0] === "interpolate" && JSON.stringify(v[2]) === '["zoom"]') ||
+      (v[0] === "step" && JSON.stringify(v[1]) === '["zoom"]'));
+  // the stop inputs: after the head (["interpolate", type, zoom] or ["step", zoom, first])
+  const inputs = (v: unknown[]) => v.slice(3).filter((_, i) => i % 2 === 0) as number[];
+  if (!readsZoom(below) && !readsZoom(over)) return ["step", ["zoom"], below, z, over];
+  if (curve(below) && !readsZoom(over) && Math.max(...inputs(below)) < z) {
+    if (below[0] === "step") return [...below, z, over];
+    // an interpolation can't jump: its last value up to just below, then `over`
+    return [...below, z - 0.01, below.at(-1), z, over];
+  }
+  if (curve(over) && !readsZoom(below) && Math.min(...inputs(over)) >= z) {
+    const first = inputs(over)[0] === z;
+    if (over[0] === "step")
+      return ["step", ["zoom"], below, ...(first ? [] : [z, over[2]]), ...over.slice(3)];
+    return [...over.slice(0, 3), z - 0.01, below, ...(first ? [] : [z, over[4]]), ...over.slice(3)];
+  }
+  throw new Error(`satellite: can't switch ${what} at zoom ${z}`);
+}
+
+/**
+ * A layer of the normal map that becomes `over` (its satellite look) where the imagery begins;
+ * without a satellite look (area fills, buildings, casings) it ends there.
+ */
+function untilImagery(
+  layer: LayerSpecification,
+  over: LayerSpecification | undefined,
+): LayerSpecification | undefined {
+  if (!over) {
+    if ((layer.minzoom ?? 0) >= IMAGERY_FROM) return undefined;
+    return { ...layer, maxzoom: Math.min(layer.maxzoom ?? 24, IMAGERY_FROM) };
+  }
+  const merged = { ...layer } as Record<string, unknown>;
+  for (const part of ["paint", "layout"] as const) {
+    const a = (layer as unknown as Record<string, Record<string, unknown> | undefined>)[part] ?? {};
+    const b = (over as unknown as Record<string, Record<string, unknown> | undefined>)[part] ?? {};
+    const out: Record<string, unknown> = {};
+    for (const key of new Set([...Object.keys(a), ...Object.keys(b)])) {
+      if (JSON.stringify(a[key]) === JSON.stringify(b[key])) out[key] = a[key];
+      else if (a[key] === undefined || b[key] === undefined)
+        throw new Error(`satellite: ${layer.id} ${key} only in one look`);
+      else out[key] = switchAtImagery(a[key], b[key], `${layer.id} ${key}`);
+    }
+    if (Object.keys(out).length > 0) merged[part] = out;
+  }
+  return merged as unknown as LayerSpecification;
 }
 
 /**
@@ -366,10 +422,11 @@ function forSatellite(layer: LayerSpecification): LayerSpecification | undefined
   const id = layer.id;
   if (id === "buildings" || id.startsWith("roads_tunnels")) return undefined;
   if (layer.type === "symbol") {
-    // shields as they are: a dark halo smudges their dark text on yellow and white
-    if (id.startsWith("roads_shields")) return layer;
-    // labels: white on a dark halo; POIs and one-way arrows keep their colours
-    const own = id === "pois" || id === "roads_oneway";
+    // shields as they are: a dark halo smudges their dark text on yellow and white; the
+    // one-way arrows are icons without text
+    if (id.startsWith("roads_shields") || id === "roads_oneway") return layer;
+    // labels: white on a dark halo; POIs keep their colours
+    const own = id === "pois";
     return {
       ...layer,
       paint: {
@@ -407,8 +464,9 @@ function forSatellite(layer: LayerSpecification): LayerSpecification | undefined
 }
 
 /**
- * MapLibre's style diff ignores a missing `minzoom`, so going back from the lite style would
- * keep its zoom limits: the normal style has to state them.
+ * MapLibre's style diff ignores a missing `minzoom` (and `maxzoom`, stated for every layer
+ * below), so going back from the lite style would keep its zoom limits (and from satellite
+ * the end of the area fills): the normal style has to state them.
  */
 function explicitZoomRange(layer: LayerSpecification): LayerSpecification {
   return layer.id.startsWith("landuse") ? { ...layer, minzoom: layer.minzoom ?? 0 } : layer;
@@ -431,7 +489,8 @@ export function buildStyle(options: StyleOptions): StyleSpecification {
   const { dark, base, terrain, terrain3d, contoursUrl, lite, hiking, cycling, indoor } = options;
   const satellite = base === "satellite";
   const origin = options.origin ?? window.location.origin;
-  // over imagery the dark flavour's labels (light text, dark halo) read best
+  // over imagery the dark flavour's labels (light text, dark halo) read best; satellite
+  // takes them from the imagery's zoom on, below it is the normal map (untilImagery)
   const flavorDark = dark || satellite;
   const sources: Record<string, SourceSpecification> = {
     [BASEMAP_SOURCE]: {
@@ -441,11 +500,12 @@ export function buildStyle(options: StyleOptions): StyleSpecification {
         '<a href="https://protomaps.com" target="_blank" rel="noopener">Protomaps</a> © <a href="https://openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a>',
     },
   };
+  const lang = options.lang ?? language;
   let baseLayers = basemapLayers({
     source: BASEMAP_SOURCE,
-    palette: flavorDark ? DARK : WARM_LIGHT,
-    dark: flavorDark,
-    lang: options.lang ?? language,
+    palette: dark ? DARK : WARM_LIGHT,
+    dark,
+    lang,
   });
   const ground: LayerSpecification[] = [];
   if (satellite) {
@@ -463,9 +523,21 @@ export function buildStyle(options: StyleOptions): StyleSpecification {
       attribution: IMAGERY_ATTRIBUTION,
     };
     ground.push(imageryLayer());
-    baseLayers = baseLayers.flatMap((l) => forSatellite(l) ?? []);
+    const looks = basemapLayers({ source: BASEMAP_SOURCE, palette: DARK, dark: true, lang });
+    const over = new Map(looks.flatMap((l) => forSatellite(l) ?? []).map((l) => [l.id, l]));
+    // the ground under the imagery ends where it begins: drawn over, it only costs time
+    const lastGround = baseLayers.findIndex((l) => l.id === LAST_GROUND_LAYER);
+    baseLayers = baseLayers.flatMap(
+      (l, i) =>
+        untilImagery(l, i <= lastGround && l.type !== "background" ? undefined : over.get(l.id)) ??
+        [],
+    );
   }
-  baseLayers = baseLayers.map(lite ? lighten : explicitZoomRange);
+  baseLayers = baseLayers
+    .map(lite ? lighten : explicitZoomRange)
+    .map((l) => ({ ...l, maxzoom: l.maxzoom ?? 24 }))
+    // the lite map's later land use can start where satellite's ends
+    .filter((l) => (l.minzoom ?? 0) < (l.maxzoom ?? 24));
   if (options.globe) {
     sources[WORLD_SOURCE] = worldSource(origin, sources);
     baseLayers = withWorld(baseLayers);
@@ -515,7 +587,7 @@ export function buildStyle(options: StyleOptions): StyleSpecification {
     version: 8,
     glyphs: `${origin}/map-assets/fonts/{fontstack}/{range}.pbf`,
     // our own sprite (POI icons, shields), built by scripts/build-sprites.ts into public/
-    sprite: `${origin}/map-sprites/${SPRITE_VERSION}/${flavorDark ? "dark" : "light"}`,
+    sprite: `${origin}/map-sprites/${SPRITE_VERSION}/${dark ? "dark" : "light"}`,
     sources,
     // extruded buildings halve the frame rate on the CPU; the lite map stays flat there
     layers: beforeLabels(

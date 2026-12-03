@@ -113,7 +113,8 @@ fun startMapLibre(context: Context, client: OkHttpClient) {
     HttpRequestUtil.setOkHttpClient(client)
 }
 
-enum class MapStyleKind(val asset: String) { LIGHT("light"), DARK("dark"), SATELLITE("satellite") }
+/** The exported styles (assets/style); satellite shows the light or dark map below zoom 11. */
+enum class MapStyleKind(val asset: String) { LIGHT("light"), DARK("dark"), SATELLITE("satellite"), SATELLITE_DARK("satellite-dark") }
 
 /** What a tap on the map hit. */
 sealed interface MapTap {

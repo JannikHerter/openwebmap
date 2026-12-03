@@ -364,7 +364,7 @@ private fun MapEffects(
     LaunchedEffect(c, dark, prefs.baseLayer, prefs.serverUrl, language, ui.offline, ui.offlineMap) {
         val kind = when {
             // aerial photos come from the server: offline it is the map
-            prefs.baseLayer == BaseLayer.SATELLITE && !ui.offline -> MapStyleKind.SATELLITE
+            prefs.baseLayer == BaseLayer.SATELLITE && !ui.offline -> if (dark) MapStyleKind.SATELLITE_DARK else MapStyleKind.SATELLITE
             dark -> MapStyleKind.DARK
             else -> MapStyleKind.LIGHT
         }

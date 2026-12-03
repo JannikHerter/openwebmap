@@ -136,6 +136,16 @@ paths dashed by type (footway, cycleway, track, steps, bridleway) from 14, car p
 building outlines, and village and town names larger and in Medium. Road tints stay pale on
 purpose: the traffic layer (with a dark casing) draws green to red on top.
 
+## Satellite
+
+Aerial imagery begins at zoom 11 (`apps/places/src/imagery.ts`). Below it satellite shows
+the normal light or dark map; from 11 the imagery, under light translucent roads and light
+labels on a dark halo (the dark flavour's, `forSatellite` in `style.ts`). It is one set of
+layers, not two: each property that differs switches at zoom 11 (`untilImagery`: a `step`
+on the zoom, or the switch added to a curve over the zoom), and the ground under the
+imagery (land use, water, earth) and the casings end there. Shields and one-way arrows keep
+their look. The Android app ships `satellite.json` and `satellite-dark.json`.
+
 ## Changing the style
 
 1. Edit `palette.ts`, `layers.ts`, `pois.ts` or `shields.ts`.

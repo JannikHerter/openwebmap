@@ -35,6 +35,10 @@ describe("buildStyle", () => {
 
   it("satellite: imagery from our own origin under roads and labels, no area fills", () => {
     const style = buildStyle({ ...base, base: "satellite" });
+    const layer = (id: string) =>
+      style.layers.find((l) => l.id === id) as LayerSpecification & {
+        paint: Record<string, unknown>;
+      };
     const imagery = style.sources[IMAGERY_SOURCE];
     expect(imagery?.type).toBe("raster");
     expect(imagery && "tiles" in imagery ? imagery.tiles : []).toEqual([
@@ -43,14 +47,33 @@ describe("buildStyle", () => {
     const at = index(style, IMAGERY_LAYER);
     expect(at).toBeGreaterThan(index(style, "water"));
     expect(at).toBeLessThan(index(style, "roads_major"));
+    expect(imagery && "minzoom" in imagery ? imagery.minzoom : 0).toBe(11);
+    // the imagery begins at zoom 11: up to there the normal map, area fills and casings
+    // included, which end there; buildings start later and aren't there at all
     expect(ids(style)).not.toContain("buildings");
-    expect(ids(style).some((id) => id.includes("casing"))).toBe(false);
-    // labels readable over photos: light text, dark halo
-    const label = style.layers.find((l) => l.id === "places_locality") as LayerSpecification & {
+    for (const id of ["landuse_park", "earth", "roads_major_casing"])
+      expect(layer(id).maxzoom, id).toBe(11);
+    // labels readable over photos: light text, dark halo (from 11; the light map's below)
+    const label = layer("places_locality");
+    const normal = buildStyle(base).layers.find((l) => l.id === "places_locality") as {
       paint: Record<string, unknown>;
     };
-    expect(label.paint["text-color"]).toBe("#ffffff");
-    expect(style.sprite).toMatch(/dark$/);
+    expect(label.paint["text-color"]).toEqual([
+      "step",
+      ["zoom"],
+      normal.paint["text-color"],
+      11,
+      "#ffffff",
+    ]);
+    // roads: the light map's colours (a curve over the zoom) up to 11, then light lines
+    const major = layer("roads_major").paint["line-color"] as unknown[];
+    expect(major.slice(0, 3)).toEqual(["interpolate", ["linear"], ["zoom"]]);
+    expect(major.slice(-2)).toEqual([11, "rgba(255, 240, 210, 0.6)"]);
+    expect(style.sprite).toMatch(/light$/);
+    expect(buildStyle({ ...base, base: "satellite", dark: true }).sprite).toMatch(/dark$/);
+    // and back to the normal map, nothing of satellite stays: MapLibre's diff ignores a
+    // missing maxzoom, so the normal map states its own
+    expect(normal).toMatchObject({ maxzoom: 24 });
     // but not on the shields: a dark halo smudges dark text on a yellow or white shield
     const shields = style.layers.filter((l) => l.id.includes("roads_shields"));
     expect(shields.length).toBeGreaterThan(0);
