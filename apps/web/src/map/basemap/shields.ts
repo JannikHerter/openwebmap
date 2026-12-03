@@ -130,7 +130,8 @@ function prefixOf(t: E): E {
         "all",
         ["!=", c(3), ""],
         number(3),
-        ["==", ["slice", t, 0, 3], ["upcase", ["slice", t, 0, 3]]],
+        // the third a capital letter ("HAS", not "Ast" or "KT-")
+        ["!=", ["downcase", c(2)], c(2)],
       ],
       ["slice", t, 0, 3],
       "",
@@ -140,7 +141,8 @@ function prefixOf(t: E): E {
 
 /**
  * Zoom and colour code of road number `t`, by country and network. Lengths are of the shield
- * text, counted on `t` (cheaper to read than the text): one more with a space.
+ * text, counted on `t` (cheaper to read than the text): one more if `t` has a space, which
+ * the text loses (a space that stays, "N9 A", counts as lost: no such road here).
  */
 function codes(country: ShieldCountry, t: E): E {
   const spaced = (n: number): E => ["case", ["in", " ", t], n + 1, n];
@@ -185,8 +187,8 @@ function codes(country: ShieldCountry, t: E): E {
   };
   return [
     "case",
-    // too long for a shield ("Ortsumgehung Nord"; 9 characters and a space fit)
-    [">", ["length", t], 10],
+    // too long for a shield ("Ortsumgehung Nord")
+    [">", ["length", t], spaced(9)],
     "zw",
     ["match", prefixOf(t), "E", "6g", ...rules[country]],
   ] as unknown as E;
@@ -313,13 +315,22 @@ function byZoom(country: ShieldCountry, body: (list: E) => E): E {
   const twoE: E = [
     "let",
     "parts",
-    ["split", ["concat", v("es"), ";;;"], ";"],
+    ["split", ["concat", v("es"), ";;;;"], ";"],
     [
       "let",
       "first",
       part(0),
       "second",
-      ["case", ["!=", part(1), part(0)], part(1), ["!=", part(2), part(0)], part(2), ""],
+      [
+        "case",
+        ["!=", part(1), part(0)],
+        part(1),
+        ["!=", part(2), part(0)],
+        part(2),
+        ["!=", part(3), part(0)],
+        part(3),
+        "",
+      ],
       country === "BE"
         ? [
             "case",

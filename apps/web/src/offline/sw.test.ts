@@ -46,7 +46,7 @@ async function network(request: RequestInfo | URL): Promise<Response> {
   return new Response(body, { headers: { "content-type": type } });
 }
 
-/** A fresh service worker with these caches; returns its install step. */
+/** A fresh service worker with these caches: its install step, and a fetch of `url`. */
 function worker(caches: Map<string, MemoryCache>) {
   const handlers: Record<string, (event: unknown) => void> = {};
   const self = {
@@ -72,11 +72,21 @@ function worker(caches: Map<string, MemoryCache>) {
     },
   };
   new Function("self", "caches", "fetch", SOURCE)(self, cacheStorage, network);
-  return async () => {
+  const install = async () => {
     let done: Promise<unknown> = Promise.resolve();
     handlers.install?.({ waitUntil: (p: Promise<unknown>) => (done = p) });
     await done;
   };
+  install.fetch = async (url: string) => {
+    let response: Promise<Response> | undefined;
+    handlers.fetch?.({
+      request: new Request(ORIGIN + url),
+      respondWith: (p: Promise<Response>) => (response = p),
+      waitUntil: () => {},
+    });
+    return response;
+  };
+  return install;
 }
 
 const page = (release: string) =>
@@ -131,6 +141,40 @@ describe("the service worker's install", () => {
     files = complete;
     await worker(caches)();
     expect(await cachedPage(caches)).toBe(page("old"));
+  });
+
+  it("a cleanup that read the old page doesn't remove the new page's files", async () => {
+    const caches = installed();
+    const shell = caches.get("owm-shell-v1") as MemoryCache;
+    // the new release's files cached before (the oldest entries), the cache over its limit
+    const early = Object.keys(complete).filter((p) => p.includes("new") && p !== "/");
+    shell.entries = new Map([
+      ...early.map((p): [string, Response] => [p, new Response("")]),
+      ...shell.entries,
+    ]);
+    for (let i = 0; i < 150; i++) shell.entries.set(`/assets/other-${i}.js`, new Response(""));
+    // the cleanup pauses right after reading the page
+    let resume = () => {};
+    const paused = new Promise<void>((r) => {
+      resume = r;
+    });
+    let reads = 0;
+    const match = shell.match.bind(shell);
+    shell.match = async (request: RequestInfo) => {
+      const hit = await match(request);
+      if (path(request) === "/" && reads++ === 0) await paused;
+      return hit;
+    };
+    files = { ...complete, "/assets/fetched.js": "" };
+    const sw = worker(caches);
+    const cleanup = sw.fetch("/assets/fetched.js"); // cached, then the cache trimmed
+    await new Promise((r) => setTimeout(r, 10));
+    const install = sw();
+    await new Promise((r) => setTimeout(r, 10));
+    resume();
+    await Promise.all([cleanup, install]);
+    expect(await cachedPage(caches)).toBe(page("new"));
+    for (const p of early) expect(shell.entries.has(p), p).toBe(true);
   });
 
   it("fails a first install that couldn't download the page's files (tried again later)", async () => {

@@ -472,7 +472,7 @@ function roadLayers(o: BasemapOptions): LayerSpecification[] {
     // platforms drawn as lines (the areas are in landuse)
     line(
       "roads_platform",
-      ["all", ["==", KIND, "other"], ["==", DETAIL, "platform"]],
+      ["all", notTunnel, ["==", KIND, "other"], ["==", DETAIL, "platform"]],
       { "line-color": p.area.platform, "line-width": width(15, 2, 18, 9) },
       {},
       15,

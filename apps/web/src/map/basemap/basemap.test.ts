@@ -551,6 +551,25 @@ describe("road shields", () => {
     expect(texts("BE", { ref: "E40;N 12;E 40" }, 16)).toEqual(["E40", "N12"]);
     const twice = { network_1: "e-road", shield_text_1: "E52", network_2: "e-road" };
     expect(texts("DE", { ref: "A 1", ...twice, shield_text_2: "E52" }, 16)).toEqual(["A1", "E52"]);
+    const lu = {
+      network_1: "e-road",
+      shield_text_1: "E25",
+      network_2: "e-road",
+      shield_text_2: "E25",
+    };
+    expect(
+      texts("LU", { ref: "A 6;E 25", ...lu, network_3: "e-road", shield_text_3: "E44" }, 16),
+    ).toEqual(["A6", "E25", "E44"]);
+    // the ref's E number and two relations with it: the next E number still shows
+    const twoE40 = {
+      network_1: "e-road",
+      shield_text_1: "E40",
+      network_2: "e-road",
+      shield_text_2: "E40",
+    };
+    expect(
+      texts("DE", { ref: "E 40", ...twoE40, network_3: "e-road", shield_text_3: "E44" }, 16),
+    ).toEqual(["E40", "E44"]);
     // a space after the semicolon
     const e40 = { ref: "A 4; E 40", network_1: "e-road", shield_text_1: "E40" };
     expect(texts("DE", e40, 16)).toEqual(["A4", "E40"]);
@@ -566,6 +585,8 @@ describe("road shields", () => {
     expect(texts("DE", { kind_detail: "tertiary", ref: "HAS 23" }, 11)).toEqual([]);
     expect(texts("DE", { kind_detail: "tertiary", ref: "NEA 12" }, 12)).toEqual(["NEA12"]);
     expect(texts("DE", { kind_detail: "motorway_link", ref: "Ast 9 A 10" }, 16)).toEqual([]);
+    expect(texts("DE", { kind_detail: "residential", ref: "KT-01" }, 16)).toEqual([]);
+    expect(texts("DE", { ref: "143-lollar" }, 16)).toEqual([]);
     expect(texts("DE", { ref: "Am Bach" }, 16)).toEqual([]);
   });
 

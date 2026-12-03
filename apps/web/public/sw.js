@@ -15,8 +15,22 @@ const MAX_SHELL_ENTRIES = 150;
  */
 const APP_FILE = /\/(?:assets|map-sprites\/\w+)\/[\w.@-]+/g;
 
-/** Files of a release being promoted: `trim` mustn't remove them before its page is cached. */
-const incoming = new Set();
+/**
+ * Files of the releases being promoted, with how many promotions need each: `trim` mustn't
+ * remove them before their page is cached.
+ */
+const incoming = new Map();
+
+/**
+ * Runs `step` after the steps queued before it. A cleanup (`trim`) and the caching of a new
+ * page mustn't interleave: a cleanup that read the old page would remove the new one's files.
+ */
+let queue = Promise.resolve();
+function serially(step) {
+  const run = queue.then(step);
+  queue = run.catch(() => {});
+  return run;
+}
 
 const rangeKey = (url, range) => `${url}?owm-range=${encodeURIComponent(range)}`;
 
@@ -74,15 +88,17 @@ self.addEventListener("activate", (event) => {
  * Keeps the app cache from growing with every release (hashed file names). Oldest first, but
  * never the page or the bundle it references: without those the app can't start offline.
  */
-async function trim(cache) {
-  const keys = await cache.keys();
-  const extra = keys.length - MAX_SHELL_ENTRIES;
-  if (extra <= 0) return;
-  const page = await cache.match("/");
-  const html = page ? await page.text() : "";
-  const keep = new Set([...SHELL, ...(html.match(APP_FILE) ?? []), ...incoming]);
-  const removable = keys.filter((k) => !keep.has(new URL(k.url).pathname));
-  await Promise.all(removable.slice(0, Math.max(0, extra)).map((k) => cache.delete(k)));
+function trim(cache) {
+  return serially(async () => {
+    const keys = await cache.keys();
+    const extra = keys.length - MAX_SHELL_ENTRIES;
+    if (extra <= 0) return;
+    const page = await cache.match("/");
+    const html = page ? await page.text() : "";
+    const keep = new Set([...SHELL, ...(html.match(APP_FILE) ?? []), ...incoming.keys()]);
+    const removable = keys.filter((k) => !keep.has(new URL(k.url).pathname));
+    await Promise.all(removable.slice(0, Math.max(0, extra)).map((k) => cache.delete(k)));
+  });
 }
 
 /**
@@ -94,7 +110,7 @@ async function promotePage(response) {
   const cache = await caches.open(SHELL_CACHE);
   const html = await response.clone().text();
   const assets = await assetsOf(html);
-  for (const url of assets) incoming.add(url);
+  for (const url of assets) incoming.set(url, (incoming.get(url) ?? 0) + 1);
   try {
     for (const url of assets) {
       if (await cache.match(url)) continue;
@@ -103,11 +119,20 @@ async function promotePage(response) {
       if (!asset.ok || type.startsWith("text/html")) return; // incomplete: keep the old release
       await cache.put(url, asset);
     }
-    // still all there (another version of this worker may have trimmed the cache meanwhile)
-    for (const url of assets) if (!(await cache.match(url))) return;
-    await cache.put("/", response);
+    // still all there (another version of this worker may have trimmed the cache meanwhile),
+    // checked and cached with no cleanup of this one in between
+    const complete = await serially(async () => {
+      for (const url of assets) if (!(await cache.match(url))) return false;
+      await cache.put("/", response);
+      return true;
+    });
+    if (!complete) return;
   } finally {
-    for (const url of assets) incoming.delete(url);
+    for (const url of assets) {
+      const left = (incoming.get(url) ?? 1) - 1;
+      if (left > 0) incoming.set(url, left);
+      else incoming.delete(url);
+    }
   }
   await trim(cache);
 }
