@@ -61,6 +61,7 @@ class NavigationScreen(private val env: CarEnv) : Screen(env.carContext) {
     private var alerted: NavNotice? = null
 
     init {
+        marker = NAVIGATION_MARKER
         lifecycleScope.launch {
             navigation.state.collect { state ->
                 if (state == null) {
@@ -197,6 +198,15 @@ class NavigationScreen(private val env: CarEnv) : Screen(env.carContext) {
                     .setOnClickListener {
                         CarToast.makeText(carContext, R.string.routeTimeRestricted, CarToast.LENGTH_LONG).show()
                     }
+                    .build(),
+            )
+        }
+        // fuel, a charger, food on the way: added as the next stop (at most four actions)
+        if (state != null && !state.arrived) {
+            strip.addAction(
+                Action.Builder()
+                    .setIcon(carContext.icon(R.drawable.ic_search))
+                    .setOnClickListener { screenManager.push(AlongRouteScreen(env)) }
                     .build(),
             )
         }

@@ -275,4 +275,10 @@
     <string name="searchNearPin">Search nearby</string>
     <string name="search">Search</string>
     <string name="lanes">Lanes</string>
+    <string name="alongRoute">Along the route</string>
+    <string name="searchingAlong">Searching along the route…</string>
+    <string name="nothingAlong">Nothing found close to this route.</string>
+    <string name="alongAt">after %1$s</string>
+    <string name="offRoute">%1$s off the route</string>
+    <string name="addAsStop">Add as stop</string>
 </resources>

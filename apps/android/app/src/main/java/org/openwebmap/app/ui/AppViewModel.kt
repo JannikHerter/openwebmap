@@ -21,6 +21,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import org.openwebmap.app.OwmApp
+import org.openwebmap.app.core.api.AlongPlace
 import org.openwebmap.app.core.api.ApiException
 import org.openwebmap.app.core.api.FlowSegment
 import org.openwebmap.app.core.api.Found
@@ -33,6 +34,8 @@ import org.openwebmap.app.core.api.TransitException
 import org.openwebmap.app.core.api.TransitItinerary
 import org.openwebmap.app.core.api.TransitPlan
 import org.openwebmap.app.core.api.TransitQuery
+import org.openwebmap.app.core.api.insertIndex
+import org.openwebmap.app.core.api.searchAlongRoute
 import org.openwebmap.app.core.api.snapToGrid
 import org.openwebmap.app.core.geo.BBox
 import org.openwebmap.app.core.geo.LngLat
@@ -135,6 +138,8 @@ data class UiState(
     val arriveBy: Boolean = false,
     /** Traffic reports on the selected route (cars). */
     val incidents: List<TrafficEvent> = emptyList(),
+    /** Search along the selected route: the kind of place asked for, and what was found. */
+    val along: AlongSearch? = null,
     val event: TrafficEvent? = null,
     val eventLoad: Load = Load.IDLE,
     /** The map keeps the device's position in the middle. */
@@ -169,6 +174,16 @@ sealed interface CameraCommand {
     data class ZoomBy(val delta: Double) : CameraCommand
     /** Into the part of the map the panels leave free, if it isn't (a place tapped on the map). */
     data class Reveal(val at: LngLat) : CameraCommand
+}
+
+/** Places of a kind along the selected route (web: directions/AlongRoute.tsx). */
+data class AlongSearch(val category: Category, val load: Load = Load.LOADING, val places: List<AlongPlace> = emptyList())
+
+/** The kinds of place to look for along a route, by travel mode (web: AlongRoute.tsx `BY_MODE`). */
+fun alongCategories(mode: TravelMode): List<Category> = when (mode) {
+    TravelMode.CAR -> listOf(Category.FUEL, Category.CHARGING, Category.RESTAURANT, Category.CAFE, Category.PARKING)
+    TravelMode.BIKE -> listOf(Category.CAFE, Category.RESTAURANT, Category.SUPERMARKET)
+    TravelMode.WALK -> listOf(Category.CAFE, Category.RESTAURANT, Category.SUPERMARKET, Category.PHARMACY)
 }
 
 /** Filled in piece by piece as the answers arrive; `id` says which place they are of. */
@@ -285,7 +300,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 // weather of this morning, or photos that didn't arrive in a dead zone)
                 Panel.PLACE -> next.copy(place = null, placeExtras = PlaceExtras())
                 Panel.DIRECTIONS -> next.copy(
-                    routes = emptyList(), routeLoad = RouteLoad.IDLE, incidents = emptyList(), to = null, from = null,
+                    routes = emptyList(), routeLoad = RouteLoad.IDLE, incidents = emptyList(), along = null, to = null, from = null,
                     via = emptyList(), transit = null, itinerary = null, tripTime = null, arriveBy = false,
                 )
                 Panel.TRANSIT_TRIP -> next.copy(itinerary = null)
@@ -299,6 +314,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         if (left == Panel.DIRECTIONS) {
             routeJob?.cancel()
             incidentsJob?.cancel()
+            alongJob?.cancel()
         }
         if (left == Panel.PLACE) extrasJob?.cancel()
         // back from what was looked for around a place (whose card a result of it replaced):
@@ -1047,8 +1063,52 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun selectRoute(index: Int) {
         if (index !in _ui.value.routes.indices) return
         if (keepsRoutesShown(_ui.value.routeLoad, _ui.value.routes.size, prefs.value.transit)) return
-        _ui.update { it.copy(selectedRoute = index, incidents = emptyList()) }
+        // another route: what was found along the old one is not along this one
+        alongJob?.cancel()
+        _ui.update { it.copy(selectedRoute = index, incidents = emptyList(), along = null) }
         loadIncidents()
+    }
+
+    // ---- search along the route ---------------------------------------------------------------
+
+    private var alongJob: Job? = null
+
+    /** Places of `category` along the selected route; the same kind again (or null) closes the list. */
+    fun searchAlong(category: Category?) {
+        alongJob?.cancel()
+        val s = _ui.value
+        val route = s.route
+        if (category == null || route == null || s.along?.category == category) {
+            _ui.update { it.copy(along = null) }
+            return
+        }
+        _ui.update { it.copy(along = AlongSearch(category)) }
+        alongJob = viewModelScope.launch {
+            val found = try {
+                searchAlongRoute(c.geocoder, route.shape, category.osmTags)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                null
+            }
+            _ui.update {
+                if (it.along?.category != category || it.route !== route) it
+                else it.copy(along = AlongSearch(category, if (found == null) Load.ERROR else Load.DONE, found.orEmpty()))
+            }
+        }
+    }
+
+    /** Adds a place found along the route as a stop, where it comes along the route (web: `insertIndex`). */
+    fun addAlongStop(found: AlongPlace) {
+        val s = _ui.value
+        val route = s.route ?: return
+        val to = s.to ?: return
+        if (s.via.size >= MAX_STOPS) return
+        val start = routesFrom ?: s.from?.lngLat ?: route.shape.first()
+        val at = insertIndex(route.shape, listOf(start) + s.via.map { it.lngLat } + to.lngLat, found.alongM)
+        alongJob?.cancel()
+        _ui.update { it.copy(via = it.via.toMutableList().apply { add((at - 1).coerceIn(0, size), found.place) }, along = null) }
+        loadRoutes()
     }
 
     fun showSteps() = push(Panel.STEPS)
@@ -1063,11 +1123,13 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val to = s.to ?: return
         routeJob?.cancel()
         incidentsJob?.cancel()
+        alongJob?.cancel()
         val transit = prefs.value.transit
         _ui.update {
-            if (keepShown && !transit && it.routes.isNotEmpty()) it.copy(routeLoad = RouteLoad.LOADING, transitPaging = false)
+            // what was found along the routes of before is not along the new ones
+            if (keepShown && !transit && it.routes.isNotEmpty()) it.copy(routeLoad = RouteLoad.LOADING, transitPaging = false, along = null)
             else it.copy(
-                routes = emptyList(), selectedRoute = 0, routeLoad = RouteLoad.LOADING, incidents = emptyList(),
+                routes = emptyList(), selectedRoute = 0, routeLoad = RouteLoad.LOADING, incidents = emptyList(), along = null,
                 transit = null, itinerary = null, transitPaging = false,
             )
         }

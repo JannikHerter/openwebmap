@@ -25,6 +25,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertNotSame
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -648,6 +649,38 @@ class NavigationSessionTest {
         session.start(route.copy(mode = TravelMode.BIKE), trip, RouteOptions())
         settle()
         assertEquals(1, http.to("/api/route/trace_route").size)
+    }
+
+    // ---- a stop added on the way (search along the route) ----
+
+    @Test
+    fun `a stop added on the way comes before the destination, asked from the car in its direction`() = navTest {
+        session.start(route, trip, RouteOptions())
+        settle()
+        session.onFix(fix(onRoute(2_000.0)))
+        http.on("/api/route/route") { ok(fixture("route/koeln-car-stop.json")) }
+        val station = Place(id = "N9", name = "Aral", lngLat = onRoute(5_000.0))
+        val old = state.route
+        assertTrue(session.addStop(station))
+        assertEquals(listOf("Your location", "Aral", "Koelnmesse"), state.waypoints.map { it.name })
+        assertTrue(state.waypoints.first().isMyLocation)
+        assertNotSame(old, state.route)
+        assertEquals(RouteStatus.READY, state.status)
+        val asked = locations(http.to("/api/route/route").last())
+        assertSamePlace(onRoute(2_000.0), asked[0])
+        assertEquals(station.lngLat, asked[1])
+        assertEquals(goal.lngLat, asked[2])
+    }
+
+    @Test
+    fun `a stop the router finds no way to leaves the trip as it was`() = navTest {
+        session.start(route, trip, RouteOptions())
+        settle()
+        session.onFix(fix(onRoute(2_000.0)))
+        http.on("/api/route/route") { HttpResponse(400, fixture("route/error-442.json")) }
+        assertFalse(session.addStop(Place(id = "N9", name = "Aral", lngLat = onRoute(5_000.0))))
+        assertSame(route, state.route)
+        assertEquals(trip, state.waypoints)
     }
 
     @Test

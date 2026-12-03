@@ -143,7 +143,8 @@ fun OwmScreen(vm: AppViewModel, fold: Fold?, requestLocation: () -> Unit) {
                     // not while the routes are being replaced (their cards can't be chosen either)
                     is MapTap.AlternativeRoute -> if (!keepsRoutesShown(ui.routeLoad, ui.routes.size, prefs.transit)) vm.selectRoute(tap.index)
                     is MapTap.Poi -> vm.onPoiTapped(tap.name, tap.at, tap.kind)
-                    is MapTap.Marker -> vm.ui.value.categoryPlaces.firstOrNull { it.id == tap.placeId }?.let { vm.showPlace(it, moveMap = false) }
+                    is MapTap.Marker -> vm.ui.value.let { u -> u.categoryPlaces + u.along?.places.orEmpty().map { it.place } }
+                        .firstOrNull { it.id == tap.placeId }?.let { vm.showPlace(it, moveMap = false) }
                     is MapTap.Label -> vm.onLabelTapped(tap.name, tap.at)
                     MapTap.Nothing -> vm.onMapTapped(at)
                 }
@@ -381,7 +382,7 @@ private fun MapEffects(
     val transitLegs = if (nav != null) emptyList() else (ui.itinerary ?: ui.transit?.itineraries?.firstOrNull() ?: ui.transit?.walk)?.legs.orEmpty()
     LaunchedEffect(c, transitLegs) { c.setTransit(transitLegs) }
     LaunchedEffect(c, nav?.congestion) { c.setCongestion(nav?.congestion ?: emptyList()) }
-    LaunchedEffect(c, ui.place, ui.to, ui.from, ui.via, ui.categoryPlaces, ui.panel, nav?.destination, prefs.transit) {
+    LaunchedEffect(c, ui.place, ui.to, ui.from, ui.via, ui.categoryPlaces, ui.along, ui.panel, nav?.destination, prefs.transit) {
         val markers = buildList {
             if (nav != null) {
                 nav.destination?.let { add(it to "destination") }
@@ -394,6 +395,8 @@ private fun MapEffects(
                     // a train plan goes from start to destination: the stops on the way are the car's
                     if (!prefs.transit) ui.via.forEach { add(it to "stop") }
                     ui.to?.let { add(it to "destination") }
+                    // what was found along the route (web: AlongRoute.tsx's purple dots)
+                    if (!prefs.transit) ui.along?.places?.forEach { add(it.place to "along") }
                 } else {
                     ui.place?.let { add(it to "selected") }
                 }

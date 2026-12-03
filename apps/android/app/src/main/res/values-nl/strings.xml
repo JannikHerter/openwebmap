@@ -274,4 +274,10 @@
     <string name="searchNearPin">Zoeken in de buurt</string>
     <string name="search">Zoeken</string>
     <string name="lanes">Rijstroken</string>
+    <string name="alongRoute">Langs de route</string>
+    <string name="searchingAlong">Zoeken langs de route…</string>
+    <string name="nothingAlong">Niets gevonden vlak bij deze route.</string>
+    <string name="alongAt">na %1$s</string>
+    <string name="offRoute">%1$s van de route</string>
+    <string name="addAsStop">Als stop toevoegen</string>
 </resources>

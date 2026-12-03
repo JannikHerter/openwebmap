@@ -1,0 +1,139 @@
+package org.openwebmap.app.car
+
+import androidx.car.app.CarToast
+import androidx.car.app.Screen
+import androidx.car.app.constraints.ConstraintManager
+import androidx.car.app.model.Action
+import androidx.car.app.model.ItemList
+import androidx.car.app.model.ListTemplate
+import androidx.car.app.model.Row
+import androidx.car.app.model.Template
+import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
+import org.openwebmap.app.R
+import org.openwebmap.app.core.api.AlongPlace
+import org.openwebmap.app.core.api.searchAlongRoute
+import org.openwebmap.app.core.model.Category
+import org.openwebmap.app.core.model.Route
+import org.openwebmap.app.core.text.formatDistance
+import org.openwebmap.app.ui.icon
+import org.openwebmap.app.ui.label
+
+/** The navigation screen's marker: the screens of a stop along the route go back to it. */
+const val NAVIGATION_MARKER = "navigation"
+
+/** What a driver looks for on the way (web: AlongRoute.tsx `BY_MODE.auto`). */
+private val ALONG_CATEGORIES = listOf(Category.FUEL, Category.CHARGING, Category.RESTAURANT, Category.CAFE, Category.PARKING)
+
+@Suppress("DEPRECATION") // setTitle, setHeaderAction: their replacement (Header) needs car API 7
+private fun alongTemplate(title: String) = ListTemplate.Builder().setTitle(title).setHeaderAction(Action.BACK)
+
+/**
+ * "Along the route" during a trip: a kind of place, then the places of that kind ahead on the
+ * route; the one picked becomes the next stop (the phone's directions panel has the same search
+ * before a trip). Both screens leave with the trip.
+ */
+class AlongRouteScreen(private val env: CarEnv) : Screen(env.carContext) {
+    init {
+        lifecycleScope.launch { env.container.navigation.state.collect { if (it == null) finish() } }
+    }
+
+    override fun onGetTemplate(): Template {
+        val list = ItemList.Builder()
+        for (category in ALONG_CATEGORIES.take(carContext.contentLimit(ConstraintManager.CONTENT_LIMIT_TYPE_LIST))) {
+            list.addItem(
+                Row.Builder()
+                    .setTitle(carContext.getString(category.label))
+                    .setImage(carContext.icon(category.icon))
+                    .setBrowsable(true)
+                    .setOnClickListener { screenManager.push(AlongPlacesScreen(env, category)) }
+                    .build(),
+            )
+        }
+        return alongTemplate(carContext.getString(R.string.alongRoute)).setSingleList(list.build()).build()
+    }
+}
+
+/** Places of one kind ahead on the route being driven, in the order they come. */
+class AlongPlacesScreen(private val env: CarEnv, private val category: Category) : Screen(env.carContext) {
+    private sealed interface State {
+        data object Loading : State
+        /** `carAlongM`: where the car was on `route` when they were found. */
+        data class Found(val places: List<AlongPlace>, val route: Route, val carAlongM: Double) : State
+        data object Failed : State
+
+        /** The stop is being added (a new route on its way). */
+        data object Adding : State
+    }
+
+    private val navigation = env.container.navigation
+    private var state: State = State.Loading
+    private var job: Job? = null
+
+    init {
+        lifecycleScope.launch { navigation.state.collect { if (it == null) finish() } }
+        load()
+    }
+
+    private fun load() {
+        job?.cancel()
+        state = State.Loading
+        job = lifecycleScope.launch {
+            val nav = navigation.state.value ?: return@launch
+            val route = nav.route
+            val carAlongM = nav.progress?.snap?.alongM ?: 0.0
+            state = try {
+                // only what is still ahead: a fuel station passed is no stop to add
+                val ahead = searchAlongRoute(env.container.geocoder, route.shape, category.osmTags).filter { it.alongM > carAlongM }
+                State.Found(ahead, route, carAlongM)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                State.Failed
+            }
+            invalidate()
+        }
+        invalidate()
+    }
+
+    private fun add(found: AlongPlace) {
+        if (state is State.Adding) return
+        state = State.Adding
+        invalidate()
+        lifecycleScope.launch {
+            if (navigation.addStop(found.place)) {
+                screenManager.popTo(NAVIGATION_MARKER)
+            } else {
+                CarToast.makeText(carContext, R.string.noRoute, CarToast.LENGTH_LONG).show()
+                load()
+            }
+        }
+    }
+
+    override fun onGetTemplate(): Template {
+        val template = alongTemplate(carContext.getString(category.label))
+        when (val s = state) {
+            State.Loading, State.Adding -> template.setLoading(true)
+            State.Failed -> template.setSingleList(ItemList.Builder().setNoItemsMessage(carContext.getString(R.string.searchError)).build())
+            is State.Found -> {
+                val list = ItemList.Builder().setNoItemsMessage(carContext.getString(R.string.nothingAlong))
+                for (found in s.places.take(carContext.contentLimit(ConstraintManager.CONTENT_LIMIT_TYPE_LIST))) {
+                    val row = Row.Builder()
+                        .setTitle(found.place.name.forCar().ifEmpty { "?" })
+                        .setImage(carContext.icon(category.icon))
+                        .setOnClickListener { add(found) }
+                    val where = buildString {
+                        append(carContext.getString(R.string.alongAt, formatDistance(found.alongM - s.carAlongM, env.locale)))
+                        if (found.offRouteM > 150) append(" · ").append(carContext.getString(R.string.offRoute, formatDistance(found.offRouteM, env.locale)))
+                    }
+                    row.addText(where)
+                    list.addItem(row.build())
+                }
+                template.setSingleList(list.build())
+            }
+        }
+        return template.build()
+    }
+}

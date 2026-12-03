@@ -294,6 +294,59 @@ private fun RouteResults(vm: AppViewModel, ui: UiState, prefs: Prefs, strings: A
             }
             OutlinedButton(onClick = vm::showSteps, enabled = enabled) { Text(stringResource(R.string.steps)) }
         }
+        if (enabled && ui.route != null) AlongRoute(vm, ui, prefs.mode, locale)
+    }
+}
+
+/** "Fuel / charging / food along the route"; each place can be added as a stop (web: AlongRoute.tsx). */
+@Composable
+private fun AlongRoute(vm: AppViewModel, ui: UiState, mode: TravelMode, locale: Locale) {
+    val along = ui.along
+    Column(Modifier.fillMaxWidth().padding(bottom = 12.dp).testTag("alongRoute")) {
+        Text(stringResource(R.string.alongRoute), Modifier.padding(horizontal = 16.dp), style = MaterialTheme.typography.titleSmall)
+        Row(
+            Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 6.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            for (category in alongCategories(mode)) {
+                FilterChip(
+                    selected = along?.category == category,
+                    onClick = { vm.searchAlong(category) },
+                    label = { Text(stringResource(category.label)) },
+                    leadingIcon = { OwmIcon(category.icon, null, size = 16.dp) },
+                    modifier = Modifier.testTag("along-${category.name}"),
+                )
+            }
+        }
+        when {
+            along == null -> Unit
+            along.load == Load.LOADING -> StatusRow(stringResource(R.string.searchingAlong), loading = true)
+            along.load == Load.ERROR -> StatusRow(stringResource(R.string.searchError), onRetry = {
+                vm.searchAlong(null)
+                vm.searchAlong(along.category)
+            })
+            along.places.isEmpty() -> StatusRow(stringResource(R.string.nothingAlong))
+            else -> for (found in along.places) {
+                val full = ui.via.size >= MAX_STOPS
+                Row(
+                    Modifier.fillMaxWidth().clickable { vm.showPlace(found.place) }.padding(start = 16.dp, end = 4.dp, top = 6.dp, bottom = 6.dp)
+                        .testTag("alongPlace"),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text(found.place.name, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyLarge)
+                        val where = buildString {
+                            append(stringResource(R.string.alongAt, formatDistance(found.alongM, locale)))
+                            if (found.offRouteM > 150) append(" · ").append(stringResource(R.string.offRoute, formatDistance(found.offRouteM, locale)))
+                        }
+                        Text(where, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    IconButton(onClick = { vm.addAlongStop(found) }, enabled = !full, modifier = Modifier.testTag("alongAdd")) {
+                        OwmIcon(R.drawable.ic_plus, stringResource(R.string.addAsStop) + ": " + found.place.name, size = 20.dp)
+                    }
+                }
+            }
+        }
     }
 }
 

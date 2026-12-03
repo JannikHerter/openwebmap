@@ -1,0 +1,90 @@
+package org.openwebmap.app.core.api
+
+import kotlinx.coroutines.test.runTest
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
+import org.junit.Test
+import org.openwebmap.app.core.geo.LngLat
+import org.openwebmap.app.core.model.Place
+import org.openwebmap.app.testing.FakeHttp
+import org.openwebmap.app.testing.ok
+
+/** Search along the route (a port of the web app's directions/alongRoute.test.ts, plus the requests). */
+class AlongRouteTest {
+    // a 22 km straight line north (0.2° latitude)
+    private val line = List(21) { LngLat(7.0, 50 + it * 0.01) }
+    private fun place(id: String, at: LngLat) = Place(id = id, name = id, lngLat = at)
+
+    @Test
+    fun `samples overlapping circles along the whole route`() {
+        val (points, radiusKm) = samplePoints(line)
+        assertEquals(line.first(), points.first())
+        assertEquals(50.2, points.last().lat, 1e-6)
+        // spacing between samples is covered by two radii
+        val spacingKm = 22.2 / (points.size - 1)
+        assertTrue(radiusKm * 2 >= spacingKm)
+    }
+
+    @Test
+    fun `keeps places near the line, once, in route order`() {
+        val result = alongTheLine(
+            line,
+            listOf(
+                place("late", LngLat(7.001, 50.15)),
+                place("early", LngLat(6.999, 50.02)),
+                place("early", LngLat(6.999, 50.02)),
+                place("far", LngLat(7.1, 50.1)), // ~7 km east
+            ),
+        )
+        assertEquals(listOf("early", "late"), result.map { it.place.id })
+        assertTrue(result[0].offRouteM < 100)
+    }
+
+    @Test
+    fun `inserts a stop before the first later waypoint`() {
+        val waypoints = listOf(LngLat(7.0, 50.0), LngLat(7.0, 50.1), LngLat(7.0, 50.2))
+        assertEquals(1, insertIndex(line, waypoints, 5_000.0))
+        assertEquals(2, insertIndex(line, waypoints, 15_000.0))
+        // no stops: before the destination
+        assertEquals(1, insertIndex(line, listOf(line.first(), line.last()), 15_000.0))
+    }
+
+    private val http = FakeHttp()
+    private val geocoder = Geocoder(http, { false }, http) { "de" }
+
+    private fun answer(vararg places: Pair<String, LngLat>) = ok(
+        """{"type":"FeatureCollection","features":[""" + places.joinToString(",") { (name, at) ->
+            """{"type":"Feature","geometry":{"type":"Point","coordinates":[${at.lon},${at.lat}]},"properties":{"name":"$name","osm_type":"N","osm_id":${name.hashCode()},"osm_key":"amenity","osm_value":"fuel"}}"""
+        } + "]}",
+    )
+
+    @Test
+    fun `asks the search index around each sample point for the kind of place, and lists what is near the line`() = runTest {
+        http.on("/api/search/reverse") { r ->
+            if (r.param("lat")!!.toDouble() < 50.1) answer("Aral" to LngLat(7.002, 50.05), "Shell" to LngLat(7.2, 50.05))
+            else answer("Esso" to LngLat(6.998, 50.18), "Aral" to LngLat(7.002, 50.05))
+        }
+        val found = searchAlongRoute(geocoder, line, listOf("amenity:fuel"))
+
+        assertEquals(listOf("Aral", "Esso"), found.map { it.place.name })
+        val asked = http.to("/api/search/reverse")
+        val (points, radiusKm) = samplePoints(line)
+        assertEquals(points.size, asked.size)
+        assertTrue(asked.all { it.param("osm_tag") == "amenity:fuel" && it.param("radius") == radiusKm.toString() && it.param("limit") == "30" })
+    }
+
+    @Test
+    fun `a point whose search fails adds nothing, all failing is an error`() = runTest {
+        http.on("/api/search/reverse") { r ->
+            if (r.param("lat")!!.toDouble() < 50.1) throw ApiException("timeout") else answer("Esso" to LngLat(6.998, 50.18))
+        }
+        assertEquals(listOf("Esso"), searchAlongRoute(geocoder, line, listOf("amenity:fuel")).map { it.place.name })
+        http.on("/api/search/reverse") { throw ApiException("no connection") }
+        try {
+            searchAlongRoute(geocoder, line, listOf("amenity:fuel"))
+            fail("expected an ApiException")
+        } catch (_: ApiException) {
+        }
+    }
+}

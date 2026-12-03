@@ -47,7 +47,8 @@ class NavigationScreenTest : CarTest() {
         assertEquals(Math.round(state.progress!!.remainingS), estimate.remainingTimeSeconds)
         assertNull(estimate.tripText)
         assertNotNull(template.backgroundColor)
-        assertEquals(listOf("", "End"), template.actionStrip!!.titles)
+        // along the route, mute, End
+        assertEquals(listOf("", "", "End"), template.actionStrip!!.titles)
         assertEquals(4, template.mapActionStrip!!.actions.size)
     }
 
@@ -215,14 +216,14 @@ class NavigationScreenTest : CarTest() {
         // also on the oldest hosts, which show no line beside the arrival
         apiLevel(2)
         val strip = screen.template().actionStrip!!
-        // the warning, mute, End: the first has only an icon and explains itself when tapped
-        assertEquals(listOf("", "", "End"), strip.titles)
+        // the warning, along the route, mute, End: the first has only an icon and explains itself when tapped
+        assertEquals(listOf("", "", "", "End"), strip.titles)
         strip.actions[0].click()
         val toasts = carContext.getCarService(TestAppManager::class.java).toastsShown
         assertTrue(toasts.last().toString().startsWith("Part of this route is closed to cars"))
         // not on a route without such a road
         container.navigation.stop()
-        assertEquals(listOf("", "End"), navigating().template().actionStrip!!.titles)
+        assertEquals(listOf("", "", "End"), navigating().template().actionStrip!!.titles)
     }
 
     @Test
@@ -236,11 +237,11 @@ class NavigationScreenTest : CarTest() {
         val root = show(MainScreen(env))
         val screen = navigating()
         assertFalse(container.settings.prefs.value.voiceMuted.not())
-        screen.template().actionStrip!!.actions[0].click()
+        screen.template().actionStrip!!.actions[1].click()
         idle()
         assertFalse(state.muted)
         assertFalse(container.settings.prefs.value.voiceMuted)
-        screen.template().actionStrip!!.actions[0].click()
+        screen.template().actionStrip!!.actions[1].click()
         idle()
         assertTrue(state.muted)
 
@@ -248,7 +249,7 @@ class NavigationScreenTest : CarTest() {
         driveTo(state.route.shape[5])
         assertTrue(carContext.getCarService(TestAppManager::class.java).templatesReturned.size > shown)
 
-        screen.template().actionStrip!!.actions[1].click()
+        screen.template().actionStrip!!.actions[2].click()
         idle()
         assertNull(container.navigation.state.value)
         assertEquals(root, screens.top)

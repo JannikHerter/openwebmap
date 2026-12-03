@@ -274,4 +274,10 @@
     <string name="searchNearPin">In der Nähe suchen</string>
     <string name="search">Suchen</string>
     <string name="lanes">Fahrspuren</string>
+    <string name="alongRoute">Entlang der Route</string>
+    <string name="searchingAlong">Suche entlang der Route …</string>
+    <string name="nothingAlong">Nichts in der Nähe dieser Route gefunden.</string>
+    <string name="alongAt">nach %1$s</string>
+    <string name="offRoute">%1$s abseits der Route</string>
+    <string name="addAsStop">Als Stopp hinzufügen</string>
 </resources>

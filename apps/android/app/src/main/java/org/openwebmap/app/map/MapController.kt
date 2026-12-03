@@ -352,10 +352,10 @@ class MapController(private val context: Context, val map: MapLibreMap) {
                 circleColor(
                     match(
                         get("role"), literal("#dc2626"),
-                        stop("start", "#ffffff"), stop("stop", "#1e40af"), stop("result", "#15803d"),
+                        stop("start", "#ffffff"), stop("stop", "#1e40af"), stop("result", "#15803d"), stop("along", "#7c3aed"),
                     ),
                 ),
-                circleRadius(match(get("role"), literal(9f), stop("result", 7f), stop("start", 7f))),
+                circleRadius(match(get("role"), literal(9f), stop("result", 7f), stop("start", 7f), stop("along", 7f))),
                 circleStrokeColor(match(get("role"), literal("#ffffff"), stop("start", "#1e40af"))),
                 circleStrokeWidth(3f),
             ),

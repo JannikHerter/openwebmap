@@ -16,6 +16,7 @@ import org.openwebmap.app.core.api.Router
 import org.openwebmap.app.core.api.RoutingException
 import org.openwebmap.app.core.api.SpeedLimit
 import org.openwebmap.app.core.api.TrafficApi
+import org.openwebmap.app.core.api.insertIndex
 import org.openwebmap.app.core.api.speedLimitAt
 import org.openwebmap.app.core.geo.LngLat
 import org.openwebmap.app.core.geo.Snap
@@ -24,6 +25,7 @@ import org.openwebmap.app.core.geo.bearingDeg
 import org.openwebmap.app.core.geo.cumulative
 import org.openwebmap.app.core.geo.distanceM
 import org.openwebmap.app.core.geo.pointAlong
+import org.openwebmap.app.core.geo.snapToLine
 import org.openwebmap.app.core.model.CongestionSpan
 import org.openwebmap.app.core.model.Fix
 import org.openwebmap.app.core.model.Lane
@@ -816,6 +818,36 @@ class NavigationSession(
                 reroute(tripFrom(here(at), plannedWaypoints ?: now.waypoints, reachedStops), now.fix?.let(::heading))
             }
         }
+    }
+
+    /**
+     * Adds a stop to the trip being driven (a place found along the route), where it comes along
+     * the route: before the first stop still ahead that comes later (web: alongRoute.ts
+     * `insertIndex`). The new route is asked from where the car is while guidance goes on with
+     * the current one, and taken when it is there, as a faster way is: driving on along the old
+     * route meanwhile is no "back on the route" that would leave the stop out. False (and the
+     * trip as it was) when there is no route to it, or the trip changed meanwhile.
+     */
+    suspend fun addStop(stop: Place): Boolean {
+        val s = _state.value ?: return false
+        if (s.arrived || s.status != RouteStatus.READY) return false
+        val at = s.progress?.takeIf { it.onRoute }?.snap?.point ?: s.fix?.lngLat ?: return false
+        val trip = tripFrom(here(at), s.waypoints, reachedStops)
+        val alongM = snapToLine(s.route.shape, stop.lngLat)?.alongM ?: return false
+        val index = insertIndex(s.route.shape, trip.map { it.lngLat }, alongM)
+        val waypoints = trip.toMutableList().apply { add(index, stop) }
+        val route = try {
+            router.liveRoute(waypoints.map { it.lngLat }, s.route.mode, s.options, "live-${++routeCounter}", s.fix?.let(::heading))
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            return false
+        }
+        val now = _state.value ?: return false
+        // ended, rerouted or switched to a faster way meanwhile: that trip is not this one
+        if (now.route !== s.route || now.status != RouteStatus.READY || now.arrived) return false
+        takeRoute(route, waypoints)
+        return true
     }
 
     /** Goes on with another route (a reroute, or a faster way found while driving). */
