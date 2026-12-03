@@ -130,7 +130,7 @@ OwmApp.kt      AppContainer: everything that lives as long as the process
   connection is read, not navigated. Changing an option keeps the routes on the screen,
   dimmed, until the new ones arrive (also while a position is waited for first).
 - **Lane guidance** (`Router.lanes`): the router's lanes at each turn (Valhalla's
-  `trace_route` in OSRM format on the route's shape, as the web app's `nav/lanes.ts`), shown
+  `trace_route` in OSRM format on the route's shape, as the web app's `directions/routeDetails.ts`), shown
   from 2 km before a turn where some lanes don't lead on, on the phone and in the car (the
   step's lanes and their image).
 - **Along the route** (`core/api/AlongRoute.kt`, the web app's `directions/alongRoute.ts`):
