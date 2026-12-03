@@ -157,7 +157,13 @@ OwmApp.kt      AppContainer: everything that lives as long as the process
   (asked again every minute while the card is on the screen, only those still to come, and
   marked when they could not be updated; which places are stops follows the web app's
   `transit/stops.ts`), photos and a description (through the places service's image proxy, never from a third
-  party; each photo with its credit), and the weather.
+  party; each photo with its credit), the weather, official weather warnings (DWD, KNMI;
+  the publisher's texts when they are in the UI language) and the air quality of the nearest
+  measuring station (`ui/Weather.kt`, the web app's `weather/`). Directions show the warnings
+  along the route (60 points of it, as the web app's `samplesAlong`).
+- **Rain radar** (layers menu): DWD's frames of the last hour and two hours of forecast, one
+  image over the radar's area (an `ImageSource` under the labels), with a time bar to pick or
+  play the frames; asked again every five minutes (web: `weather/RadarLayer.tsx`).
 - **The phone's sheet** (`ui/Sheet.kt`): dragged anywhere on it, following the finger, it rests
   at its first rows, at half the screen or at all of its content (up to 88 %, then it
   scrolls); drawn up, its list moves the sheet before it scrolls, drawn down at its top, the

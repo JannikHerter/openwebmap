@@ -229,9 +229,13 @@ fun MapButtons(
     onBaseLayer: (BaseLayer) -> Unit,
     /** Said on the map while it is drawn from the phone (or can't be: no region here). */
     offlineNote: String? = null,
+    onRadar: (Boolean) -> Unit = {},
+    /** The rain radar's time bar, while the radar is on. */
+    radarBar: @Composable () -> Unit = {},
 ) {
     var layersOpen by remember { mutableStateOf(false) }
     Column(modifier, verticalArrangement = Arrangement.spacedBy(8.dp), horizontalAlignment = Alignment.End) {
+        if (prefs.radar) radarBar()
         // (comes and goes with offline mode, faded)
         var note by remember { mutableStateOf(offlineNote) }
         if (offlineNote != null) note = offlineNote
@@ -244,7 +248,7 @@ fun MapButtons(
                 shadowElevation = 2.dp,
             ) { Text(note.orEmpty(), Modifier.padding(horizontal = 10.dp, vertical = 6.dp), style = MaterialTheme.typography.labelMedium) }
         }
-        MapCreditsButton(satellite = prefs.baseLayer == BaseLayer.SATELLITE)
+        MapCreditsButton(satellite = prefs.baseLayer == BaseLayer.SATELLITE, radar = prefs.radar)
         if (kotlin.math.abs(bearing) > 1 && kotlin.math.abs(bearing - 360) > 1) {
             MapButton(R.drawable.ic_north, stringResource(R.string.resetNorth), onNorth, rotation = -bearing.toFloat())
         }
@@ -267,6 +271,13 @@ fun MapButtons(
                     leadingIcon = { OwmIcon(R.drawable.ic_satellite, null) },
                     trailingIcon = { Switch(checked = prefs.baseLayer == BaseLayer.SATELLITE, onCheckedChange = null) },
                 )
+                DropdownMenuItem(
+                    text = { Text(stringResource(R.string.layerRadar)) },
+                    onClick = { onRadar(!prefs.radar) },
+                    leadingIcon = { OwmIcon(R.drawable.ic_rain, null) },
+                    trailingIcon = { Switch(checked = prefs.radar, onCheckedChange = null) },
+                    modifier = Modifier.testTag("layerRadar"),
+                )
             }
         }
         val locateLabel = stringResource(R.string.locate)
@@ -285,9 +296,9 @@ fun MapButtons(
  * imagery and can't be placed clear of the panels). Small to look at, 48 dp to touch.
  */
 @Composable
-fun MapCreditsButton(satellite: Boolean, modifier: Modifier = Modifier) {
+fun MapCreditsButton(satellite: Boolean, modifier: Modifier = Modifier, radar: Boolean = false) {
     var open by remember { mutableStateOf(false) }
-    if (open) MapCreditsDialog(satellite) { open = false }
+    if (open) MapCreditsDialog(satellite, radar) { open = false }
     val label = stringResource(R.string.mapCredits)
     Box(
         modifier.size(48.dp).testTag("mapCredits").clickable(role = Role.Button, onClickLabel = label) { open = true },
@@ -306,7 +317,7 @@ fun MapCreditsButton(satellite: Boolean, modifier: Modifier = Modifier) {
 
 /** The sources of what the map shows now; with aerial photos, their publishers too. */
 @Composable
-private fun MapCreditsDialog(satellite: Boolean, onClose: () -> Unit) {
+private fun MapCreditsDialog(satellite: Boolean, radar: Boolean, onClose: () -> Unit) {
     androidx.compose.material3.AlertDialog(
         onDismissRequest = onClose,
         confirmButton = { androidx.compose.material3.TextButton(onClick = onClose) { Text(stringResource(R.string.close)) } },
@@ -319,6 +330,7 @@ private fun MapCreditsDialog(satellite: Boolean, onClose: () -> Unit) {
                     Text(stringResource(R.string.attrImagerySources))
                 }
                 Text(stringResource(R.string.aboutTraffic))
+                if (radar) Text("${stringResource(R.string.attrRadar)} Deutscher Wetterdienst")
             }
         },
     )

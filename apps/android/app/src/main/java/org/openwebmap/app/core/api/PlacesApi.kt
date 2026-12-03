@@ -1,6 +1,8 @@
 package org.openwebmap.app.core.api
 
 import kotlinx.serialization.Serializable
+import org.openwebmap.app.core.geo.cumulative
+import org.openwebmap.app.core.geo.pointAlong
 import org.openwebmap.app.core.geo.LngLat
 import org.openwebmap.app.core.model.Place
 import java.util.Locale
@@ -91,6 +93,84 @@ fun isTransitStop(place: Place): Boolean {
     return key in STOP_KEYS && value in STOP_VALUES
 }
 
+/** A publisher's texts of a warning in another language. */
+@Serializable
+data class WarningText(val headline: String = "", val description: String? = null)
+
+/**
+ * An official weather warning (Deutscher Wetterdienst, KNMI): packages/shared `WeatherWarning`.
+ * `group`: DWD's EC_GROUP (WIND, RAIN, FROST, …); `severity`: moderate, severe, extreme.
+ */
+@Serializable
+data class WeatherWarning(
+    val id: String,
+    val group: String = "",
+    val severity: String = "moderate",
+    /** Official headline (German for DWD). */
+    val headline: String = "",
+    val description: String? = null,
+    val instruction: String? = null,
+    val onset: String? = null,
+    val expires: String? = null,
+    /** dwd or knmi. */
+    val source: String = "dwd",
+    /** The language of the texts ("de" for DWD; "nl" and "en" for KNMI). */
+    val lang: String? = null,
+    val translations: Map<String, WarningText> = emptyMap(),
+) {
+    /** The publisher's texts in `language`, if there are any (else only the type is shown). */
+    fun textIn(language: String): WarningText? {
+        val own = (lang ?: "de") == language
+        val text = if (own) WarningText(headline, description) else translations[language]
+        return text?.takeIf { it.headline.isNotEmpty() }
+    }
+}
+
+@Serializable
+private data class WarningsResponse(val warnings: List<WeatherWarning> = emptyList())
+
+@Serializable
+data class AirComponent(val code: String = "", val value: Double = 0.0, val unit: String = "")
+
+/** Air quality at the nearest measuring station: `index` 0 very good … 4 very poor (UBA's index). */
+@Serializable
+data class AirQuality(
+    val index: Int = 2,
+    val measuredAt: String = "",
+    val station: String = "",
+    val distanceM: Double = 0.0,
+    val components: List<AirComponent> = emptyList(),
+    val source: String = "",
+    val license: String = "",
+)
+
+@Serializable
+private data class AirQualityResponse(val air: AirQuality? = null)
+
+/** A frame of the rain radar: `id` ("202611241500") names its image; `forecast`: a nowcast, not measured. */
+@Serializable
+data class RadarFrame(val id: String, val time: String = "", val forecast: Boolean = false)
+
+/** The rain radar's frames: the last hour and two hours of forecast (apps/places radar.ts). */
+@Serializable
+data class RadarFrames(
+    val frames: List<RadarFrame> = emptyList(),
+    /** The latest measured frame. */
+    val now: String = "",
+    val minZoom: Double = 0.0,
+    val maxZoom: Double = 22.0,
+    /** west, south, east, north of the images. */
+    val bounds: List<Double> = emptyList(),
+)
+
+/** Up to `n` evenly spaced points of a route, for "warnings along the route" (web: WeatherWarnings.tsx `samplesAlong`). */
+fun samplesAlong(shape: List<LngLat>, n: Int = 60): List<LngLat> {
+    val cum = cumulative(shape)
+    val total = cum.lastOrNull() ?: 0.0
+    if (shape.size <= n || total == 0.0) return shape.take(n)
+    return List(n) { i -> pointAlong(shape, cum, total * i / (n - 1)).point }
+}
+
 /** How often a stop's card asks for its departures while it is on the screen. */
 const val DEPARTURES_REFRESH_MS = 60_000L
 
@@ -125,6 +205,24 @@ class PlacesApi(private val http: Http, private val language: () -> String) {
             description = media.description?.takeIf { it.text.isNotBlank() && it.url.startsWith("https://") },
         )
     }
+
+    /**
+     * Official weather warnings at these points (a place, or samples along a route): Germany's
+     * and the Netherlands'. None when the service has no answer.
+     */
+    suspend fun warnings(points: List<LngLat>): List<WeatherWarning> {
+        if (points.isEmpty()) return emptyList()
+        val q = points.joinToString(";") { "${coord(it.lon, 4)},${coord(it.lat, 4)}" }
+        return get<WarningsResponse>("/api/places/v1/warnings", listOf("points" to q))?.warnings.orEmpty()
+    }
+
+    /** The air quality at the nearest measuring station (Germany, Belgium); null without one. */
+    suspend fun air(at: LngLat): AirQuality? =
+        get<AirQualityResponse>("/api/places/v1/air", listOf("lat" to coord(at.lat, 5), "lon" to coord(at.lon, 5)))?.air
+
+    /** The rain radar's frames; null when the service has no answer (DWD's list can take seconds). */
+    suspend fun radarFrames(): RadarFrames? =
+        get<RadarFrames>("/api/places/v1/radar/frames", emptyList())?.takeIf { it.frames.isNotEmpty() && it.bounds.size == 4 }
 
     /** The weather of the next days at a spot; null when there is none to be had. */
     suspend fun forecast(at: LngLat): Forecast? =

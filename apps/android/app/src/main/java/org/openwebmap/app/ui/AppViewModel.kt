@@ -53,6 +53,11 @@ import org.openwebmap.app.core.model.Route
 import org.openwebmap.app.core.model.RouteOptions
 import org.openwebmap.app.core.api.ChargersUnavailableException
 import org.openwebmap.app.core.api.PlannedTime
+import org.openwebmap.app.core.api.AirQuality
+import org.openwebmap.app.core.api.RadarFrame
+import org.openwebmap.app.core.api.RadarFrames
+import org.openwebmap.app.core.api.WeatherWarning
+import org.openwebmap.app.core.api.samplesAlong
 import org.openwebmap.app.core.api.ChargingStop
 import org.openwebmap.app.core.api.EV_USABLE
 import org.openwebmap.app.core.api.alongOf
@@ -146,6 +151,8 @@ data class UiState(
     val arriveBy: Boolean = false,
     /** Traffic reports on the selected route (cars). */
     val incidents: List<TrafficEvent> = emptyList(),
+    /** Official weather warnings along the selected route. */
+    val routeWarnings: List<WeatherWarning> = emptyList(),
     /** A car trip planned ahead: the roadworks and closures scheduled on the route then. */
     val planned: List<TrafficEvent> = emptyList(),
     /** Those couldn't be looked up (all or part of the route). */
@@ -185,6 +192,21 @@ data class UiState(
  */
 data class EvPlan(val route: Route, val needed: Boolean, val load: Load = Load.LOADING, val stops: List<ChargingStop>? = null)
 
+/** How often the rain radar's frames are asked for again (web: RadarLayer.tsx REFRESH_MS). */
+const val RADAR_REFRESH_MS = 5 * 60_000L
+
+/** How long a frame of the rain radar stays on the screen while it plays. */
+const val RADAR_STEP_MS = 1_000L
+
+/**
+ * The rain radar while it is on: its frames (null: on their way, or `failed`), the one picked
+ * (null: the latest measured), and whether it plays through them.
+ */
+data class RadarUi(val frames: RadarFrames? = null, val failed: Boolean = false, val selected: String? = null, val playing: Boolean = false) {
+    val frame: RadarFrame?
+        get() = frames?.let { f -> f.frames.firstOrNull { it.id == selected } ?: f.frames.firstOrNull { it.id == f.now } ?: f.frames.lastOrNull() }
+}
+
 /** Panels of a route being planned or looked at: a tap on the map's empty spots leaves them be. */
 private val ROUTE_PANELS = setOf(Panel.DIRECTIONS, Panel.STEPS, Panel.TRANSIT_TRIP)
 
@@ -212,6 +234,10 @@ data class PlaceExtras(
     val id: String? = null,
     val media: PlaceMedia? = null,
     val forecast: Forecast? = null,
+    /** Official weather warnings at the place. */
+    val warnings: List<WeatherWarning> = emptyList(),
+    /** The air quality at the nearest measuring station. */
+    val air: AirQuality? = null,
     val departures: DepartureBoard? = null,
     /** The board could not be asked for again: its times are of a while ago. */
     val departuresStale: Boolean = false,
@@ -292,6 +318,69 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             while (true) {
                 delay(TRAFFIC_REFRESH_MS)
                 trafficFeed.refresh(force = true)
+            }
+        }
+        syncRadar()
+    }
+
+    // ---- the rain radar ----------------------------------------------------------------------
+
+    private val _radar = MutableStateFlow(RadarUi())
+    val radar: StateFlow<RadarUi> = _radar.asStateFlow()
+    private var radarJob: Job? = null
+    private var radarPlayJob: Job? = null
+
+    fun setRadar(on: Boolean) {
+        c.settings.update { it.copy(radar = on) }
+        syncRadar()
+    }
+
+    /** On: the frames now and every five minutes (a frame no longer offered gives way to the newest). */
+    private fun syncRadar() {
+        radarJob?.cancel()
+        radarPlayJob?.cancel()
+        _radar.value = RadarUi()
+        if (!prefs.value.radar) return
+        radarJob = viewModelScope.launch {
+            while (true) {
+                loadRadarFrames()
+                delay(RADAR_REFRESH_MS)
+            }
+        }
+    }
+
+    private suspend fun loadRadarFrames() {
+        val frames = c.placeInfo.radarFrames()
+        // a refresh that fails keeps the frames there are
+        _radar.update { if (frames != null) it.copy(frames = frames, failed = false) else it.copy(failed = it.frames == null) }
+    }
+
+    fun retryRadar() {
+        _radar.update { it.copy(failed = false) }
+        viewModelScope.launch { loadRadarFrames() }
+    }
+
+    /** A frame picked on the time bar: playing stops there. */
+    fun pickRadarFrame(id: String) {
+        radarPlayJob?.cancel()
+        _radar.update { it.copy(selected = id, playing = false) }
+    }
+
+    fun toggleRadarPlay() {
+        radarPlayJob?.cancel()
+        if (_radar.value.playing) {
+            _radar.update { it.copy(playing = false) }
+            return
+        }
+        _radar.update { it.copy(playing = true) }
+        radarPlayJob = viewModelScope.launch {
+            while (true) {
+                delay(RADAR_STEP_MS)
+                _radar.update { r ->
+                    val list = r.frames?.frames.orEmpty()
+                    val i = list.indexOfFirst { it.id == r.frame?.id }
+                    r.copy(selected = list.getOrNull((i + 1) % list.size.coerceAtLeast(1))?.id)
+                }
             }
         }
     }
@@ -598,6 +687,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 }
             }
             if (carried == null) launch { c.placeInfo.forecast(place.lngLat)?.let { f -> put { it.copy(forecast = f) } } }
+            launch { c.placeInfo.warnings(listOf(place.lngLat)).takeIf { it.isNotEmpty() }?.let { w -> put { it.copy(warnings = w) } } }
+            launch { c.placeInfo.air(place.lngLat)?.let { a -> put { it.copy(air = a) } } }
         }
     }
 
@@ -1254,8 +1345,22 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    private var warningsJob: Job? = null
+
+    /** The weather warnings along the selected route (web: DirectionsPanel.tsx, `samplesAlong`). */
+    private fun loadRouteWarnings() {
+        warningsJob?.cancel()
+        _ui.update { it.copy(routeWarnings = emptyList()) }
+        val route = _ui.value.route ?: return
+        warningsJob = viewModelScope.launch {
+            val found = c.placeInfo.warnings(samplesAlong(route.shape))
+            _ui.update { if (it.route === route) it.copy(routeWarnings = found) else it }
+        }
+    }
+
     private fun loadIncidents() {
         incidentsJob?.cancel()
+        loadRouteWarnings()
         _ui.update { it.copy(planned = emptyList(), plannedFailed = false) }
         val route = _ui.value.route ?: return
         if (!route.mode.motorised) return
@@ -1333,6 +1438,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
         c.settings.update { it.copy(serverUrl = url) }
         trafficFeed.reset()
+        syncRadar()
         _notices.trySend(Notice.SERVER_SAVED)
         return true
     }

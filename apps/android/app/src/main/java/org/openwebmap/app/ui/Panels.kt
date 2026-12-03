@@ -497,10 +497,11 @@ private fun PlacePanel(vm: AppViewModel, ui: UiState, place: Place, saved: Place
             SectionDivider()
             PlaceMediaSection(vm, media, place.name)
         }
-        extras?.forecast?.let { forecast ->
-            SectionDivider()
-            ForecastSection(forecast)
-        }
+        if (extras?.warnings.orEmpty().isNotEmpty() || extras?.forecast != null || extras?.air != null) SectionDivider()
+        // the weather: official warnings, the forecast, the air (as the web app's card)
+        extras?.warnings?.let { WeatherWarnings(it, vm.strings.language) }
+        extras?.forecast?.let { forecast -> ForecastSection(forecast) }
+        extras?.air?.let { AirQualityRow(it, locale) }
         Gap(12.dp)
     }
 }

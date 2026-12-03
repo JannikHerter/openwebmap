@@ -23,6 +23,8 @@ data class Prefs(
     val theme: ThemeChoice = ThemeChoice.SYSTEM,
     val baseLayer: BaseLayer = BaseLayer.MAP,
     val showTraffic: Boolean = true,
+    /** The rain radar over the map (DWD). */
+    val radar: Boolean = false,
     val voiceMuted: Boolean = false,
     val mode: TravelMode = TravelMode.CAR,
     /** Directions by public transport (the fourth tab beside the three modes of the router). */
@@ -122,6 +124,7 @@ class Settings(context: Context) {
             theme = enumOr(store.getString("theme", null), ThemeChoice.SYSTEM),
             baseLayer = enumOr(store.getString("baseLayer", null), BaseLayer.MAP),
             showTraffic = store.getBoolean("showTraffic", true),
+            radar = store.getBoolean("radar", false),
             voiceMuted = store.getBoolean("voiceMuted", false),
             mode = enumOr(store.getString("mode", null), TravelMode.CAR),
             transit = store.getBoolean("transit", false),
@@ -144,6 +147,7 @@ class Settings(context: Context) {
             putString("theme", p.theme.name)
             putString("baseLayer", p.baseLayer.name)
             putBoolean("showTraffic", p.showTraffic)
+            putBoolean("radar", p.radar)
             putBoolean("voiceMuted", p.voiceMuted)
             putString("mode", p.mode.name)
             putBoolean("transit", p.transit)

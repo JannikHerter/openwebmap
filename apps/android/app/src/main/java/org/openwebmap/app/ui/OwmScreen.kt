@@ -51,6 +51,8 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import org.openwebmap.app.core.geo.BBox
+import org.openwebmap.app.map.RadarImage
 import org.openwebmap.app.R
 import org.openwebmap.app.core.geo.LngLat
 import org.openwebmap.app.core.model.Fix
@@ -77,6 +79,7 @@ fun OwmScreen(vm: AppViewModel, fold: Fold?, requestLocation: () -> Unit) {
     val prefs by vm.prefs.collectAsStateWithLifecycle()
     val nav by vm.nav.collectAsStateWithLifecycle()
     val saved by vm.places.collectAsStateWithLifecycle()
+    val radar by vm.radar.collectAsStateWithLifecycle()
     // lifecycle-aware: the device is not asked for its position while the app is hidden
     val fix by vm.fixes.collectAsStateWithLifecycle(initialValue = null)
     val flow by vm.flow.collectAsStateWithLifecycle()
@@ -175,7 +178,7 @@ fun OwmScreen(vm: AppViewModel, fold: Fold?, requestLocation: () -> Unit) {
 
         MapSurface(mapEvents, Modifier.fillMaxSize())
 
-        MapEffects(controller, ui, prefs, nav, fix, flow, events, dark, vm.strings.language)
+        MapEffects(controller, ui, prefs, nav, fix, flow, events, dark, vm.strings.language, radar)
         CameraCommands(vm, controller)
 
         // the part of the map the panels leave free: the camera keeps its target in it
@@ -257,6 +260,8 @@ fun OwmScreen(vm: AppViewModel, fold: Fold?, requestLocation: () -> Unit) {
                     onZoom = vm::zoomBy,
                     onTraffic = vm::setShowTraffic,
                     onBaseLayer = vm::setBaseLayer,
+                    onRadar = vm::setRadar,
+                    radarBar = { RadarBar(radar, vm::pickRadarFrame, vm::toggleRadarPlay, vm::retryRadar) },
                     offlineNote = when {
                         !ui.offline -> null
                         !ui.offlineCovered -> stringResource(R.string.offlineNoMapHere)
@@ -359,6 +364,7 @@ private fun MapEffects(
     events: List<org.openwebmap.app.core.model.TrafficEvent>,
     dark: Boolean,
     language: String,
+    radar: RadarUi,
 ) {
     val c = controller ?: return
     val navigating = nav != null
@@ -382,6 +388,19 @@ private fun MapEffects(
     val transitLegs = if (nav != null) emptyList() else (ui.itinerary ?: ui.transit?.itineraries?.firstOrNull() ?: ui.transit?.walk)?.legs.orEmpty()
     LaunchedEffect(c, transitLegs) { c.setTransit(transitLegs) }
     LaunchedEffect(c, nav?.congestion) { c.setCongestion(nav?.congestion ?: emptyList()) }
+    // the rain radar's frame (web: RadarLayer.tsx: one image over the radar's area)
+    val radarFrame = radar.frame
+    LaunchedEffect(c, radarFrame, radar.frames, prefs.serverUrl, prefs.radar) {
+        val frames = radar.frames
+        c.setRadar(
+            if (!prefs.radar || radarFrame == null || frames == null) null
+            else RadarImage(
+                "${prefs.serverUrl}/api/places/v1/radar/${radarFrame.id}/image",
+                BBox(frames.bounds[0], frames.bounds[1], frames.bounds[2], frames.bounds[3]),
+                frames.minZoom.toFloat(),
+            ),
+        )
+    }
     LaunchedEffect(c, ui.place, ui.to, ui.from, ui.via, ui.categoryPlaces, ui.along, ui.ev, ui.panel, nav?.destination, prefs.transit) {
         val markers = buildList {
             if (nav != null) {

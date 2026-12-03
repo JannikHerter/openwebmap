@@ -576,6 +576,7 @@ private fun RouteResults(vm: AppViewModel, ui: UiState, prefs: Prefs, strings: A
                 )
             }
         }
+        WeatherWarnings(ui.routeWarnings, strings.language)
         ui.route?.takeIf { it.departAt != null }?.let { PlannedWorks(vm, it, ui, prefs, strings) }
         if (ui.incidents.isNotEmpty()) {
             Text(

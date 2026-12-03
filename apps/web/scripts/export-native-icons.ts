@@ -91,6 +91,9 @@ const ICONS: Record<string, string> = {
   // route options (directions/DirectionsPanel.tsx)
   eco: "gauge",
   chevron_down: "chevron-down",
+  // the rain radar's time bar (weather/RadarLayer.tsx)
+  play: "play",
+  pause: "pause",
 };
 
 type Node = [tag: string, attrs: Record<string, string | number>];

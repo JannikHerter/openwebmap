@@ -30,7 +30,12 @@ import org.maplibre.android.style.expressions.Expression.literal
 import org.maplibre.android.style.expressions.Expression.match
 import org.maplibre.android.style.expressions.Expression.stop
 import org.maplibre.android.style.expressions.Expression.zoom
+import org.maplibre.android.geometry.LatLngQuad
 import org.maplibre.android.style.layers.CircleLayer
+import org.maplibre.android.style.layers.RasterLayer
+import org.maplibre.android.style.layers.PropertyFactory.rasterFadeDuration
+import org.maplibre.android.style.layers.PropertyFactory.rasterOpacity
+import org.maplibre.android.style.sources.ImageSource
 import org.maplibre.android.style.layers.Layer
 import org.maplibre.android.style.layers.LineLayer
 import org.maplibre.android.style.layers.Property
@@ -92,6 +97,11 @@ private const val SRC_ROUTE_TRAFFIC = "owm-route-traffic"
 private const val SRC_TRANSIT = "owm-transit"
 private const val SRC_MARKERS = "owm-markers"
 private const val SRC_ME = "owm-me"
+private const val SRC_RADAR = "owm-radar"
+private const val LAYER_RADAR = "owm-radar"
+
+/** One frame of the rain radar: an image over the radar's area (web: weather/RadarLayer.tsx). */
+data class RadarImage(val url: String, val bounds: BBox, val minZoom: Float)
 private const val IMG_ARROW = "owm-nav-arrow"
 
 /** Layers a tap is checked against, most specific first. */
@@ -206,9 +216,42 @@ class MapController(private val context: Context, val map: MapLibreMap) {
             style = loaded
             backdropShown = null
             addOverlays(loaded)
+            syncRadar(loaded)
             syncBackdrop()
             syncBuildings()
         }
+    }
+
+    private var radar: RadarImage? = null
+
+    /** The rain radar's frame over the map; null: none. */
+    fun setRadar(image: RadarImage?) {
+        if (image == radar) return
+        radar = image
+        style?.let(::syncRadar)
+    }
+
+    private fun syncRadar(style: Style) {
+        val image = radar
+        if (image == null) {
+            style.removeLayer(LAYER_RADAR)
+            style.removeSource(SRC_RADAR)
+            return
+        }
+        val b = image.bounds
+        // corners: top left, top right, bottom right, bottom left
+        val quad = LatLngQuad(LatLng(b.north, b.west), LatLng(b.north, b.east), LatLng(b.south, b.east), LatLng(b.south, b.west))
+        val source = style.getSourceAs<ImageSource>(SRC_RADAR)
+        if (source != null) {
+            source.setCoordinates(quad)
+            source.setUri(java.net.URI(image.url))
+            style.getLayer(LAYER_RADAR)?.let { (it as RasterLayer).minZoom = image.minZoom }
+            return
+        }
+        style.addSource(ImageSource(SRC_RADAR, quad, java.net.URI(image.url)))
+        // under the labels, as the web app's
+        val layer = RasterLayer(LAYER_RADAR, SRC_RADAR).withProperties(rasterOpacity(0.75f), rasterFadeDuration(0f)).apply { minZoom = image.minZoom }
+        if (style.getLayer(LABELS_START_LAYER) != null) style.addLayerBelow(layer, LABELS_START_LAYER) else style.addLayer(layer)
     }
 
     private fun addOverlays(style: Style) {
