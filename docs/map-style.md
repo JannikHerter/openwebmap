@@ -97,7 +97,8 @@ and gets no shield.
   MapLibre joins touching pieces per layer, and the slots would drift apart where a second
   number begins).
 - **Spacing:** a motorway is a dozen pieces in a zoom 9 tile, each with its own shield, so a
-  shield keeps room free around it (`icon-padding`: 16 px to zoom 10, 8 px from 13), which
+  shield keeps room free around it (`icon-padding`: 16 px at zoom 9–10, 8 px from 13; none
+  further out, where the town names, placed first, leave room for few shields anyway), which
   thins out the same road's shields (Erfurt at zoom 9: the A71 four times, not seven). Only
   on a group's outer sides: between its own shields the room stays at 2 px. Wider spacing
   hid streets' only shields in Köln, and the POIs and street names placed after the shields.

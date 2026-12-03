@@ -581,9 +581,10 @@ export function shieldSlots(country: ShieldCountry): number[] {
 /**
  * Room kept free around a shield (`icon-padding`), so that the same road's shields keep apart:
  * MapLibre puts one on the middle of every piece of road (a motorway is a dozen pieces in a
- * zoom 9 tile), and collisions are the only thing that sees across pieces. Wide zoomed out,
- * where there are few labels; narrower closer in, where it would hide streets' only shields and
- * the POIs and street names placed after the shields. Between a group's own shields it stays at
+ * zoom 9 tile), and collisions are the only thing that sees across pieces. Wide at zoom 9–10;
+ * narrower closer in, where it would hide streets' only shields and the POIs and street names
+ * placed after the shields; and none further out, where the town names (placed first) already
+ * leave room for few shields. Between a group's own shields it stays at
  * MapLibre's 2 px, or they would hide each other: a group is kept apart only on its outer sides
  * (top, bottom, and the outer sides of its first and third slot; the right of a second slot
  * that ends a group has 2 px, which the next group's left side makes up for).
@@ -594,7 +595,19 @@ function spacing(slot: "alone" | "first" | "middle" | "last"): ExpressionSpecifi
     const right = slot === "alone" || slot === "last" ? room : 2;
     return ["literal", [room, right, room, left]];
   };
-  return ["interpolate", ["linear"], ["zoom"], 10, at(16), 13, at(8)] as unknown as E;
+  return [
+    "interpolate",
+    ["linear"],
+    ["zoom"],
+    8,
+    at(2),
+    9,
+    at(16),
+    10,
+    at(16),
+    13,
+    at(8),
+  ] as unknown as E;
 }
 
 export function shieldLayers(source: string): LayerSpecification[] {

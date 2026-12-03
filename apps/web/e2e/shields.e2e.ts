@@ -35,7 +35,8 @@ test("every shield of a road with two or three numbers is drawn", async ({ page 
     const map = (window as unknown as { __owmMap: DevMap }).__owmMap;
     map.jumpTo({ center: [9.37, 48.3], zoom: 16 });
     const roads: [string, string][] = [
-      ["motorway", "A 8;E 531"],
+      // (an E number would be hidden at this zoom: E numbers give way from zoom 11)
+      ["motorway", "A 8;B 312"],
       ["primary", "B 1;B 312"],
       ["primary", "B 1;B 27;B 312"],
       ["primary", "B 312;B 1;B 27"],
@@ -78,7 +79,7 @@ test("every shield of a road with two or three numbers is drawn", async ({ page 
     return Object.fromEntries(Object.entries(slots).map(([ref, s]) => [ref, s.size]));
   });
   expect(placed).toEqual({
-    "A 8;E 531": 2,
+    "A 8;B 312": 2,
     "B 1;B 312": 2,
     "B 1;B 27;B 312": 3,
     "B 312;B 1;B 27": 3,
