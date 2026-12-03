@@ -28,7 +28,8 @@ const TEXT_SIZE = 10;
 /** Horizontal padding of the shield around its text (px), see `icon-text-fit-padding`. */
 const PAD_X = 4;
 /** Average width of a character of Noto Sans Medium (ems): digits 0.57, capitals ~0.65. */
-const CHAR_EM = 0.62;
+export const SHIELD_CHAR_EM = 0.62;
+const CHAR_EM = SHIELD_CHAR_EM;
 /**
  * Space between two shields side by side (ems): more than the two collision paddings
  * (`icon-padding`, 2 px each), or the second shield hides the first.
@@ -150,7 +151,13 @@ function token(country: ShieldCountry, i: number): E {
   ];
 }
 
-/** The road's numbers: its `ref`, and the route relation's `shield_text` if the ref lacks it. */
+/**
+ * The road's numbers: the route relation's `shield_text` first (only three are read, and a
+ * ref can hold three E numbers: "E25;E40;E42" + "A3" at Liège), then its `ref`. The
+ * relation's number is left out if the ref has it already, and if it is a bare number ("1"
+ * for the Antwerp ring R1, "12" for the Luxembourg N 12) on a road with a ref. "A8" and
+ * "A 8" are both read and count once (`withSlots`).
+ */
 const NUMBERS: E = [
   "let",
   "ref",
@@ -159,20 +166,20 @@ const NUMBERS: E = [
   ["coalesce", ["get", "shield_text"], ""],
   [
     "case",
-    // already in the ref, as a whole number
     [
       "any",
       ["==", v("st"), ""],
+      ["all", ["!=", v("ref"), ""], ["in", ["slice", v("st"), 0, 1], "0123456789"]],
       ["in", ["concat", ";", v("st"), ";"], ["concat", ";", v("ref"), ";"]],
     ],
     v("ref"),
     ["==", v("ref"), ""],
     v("st"),
-    ["concat", v("ref"), ";", v("st")],
+    ["concat", v("st"), ";", v("ref")],
   ],
 ];
 
-/** Key of the E number of route relation `i` (1–3), "" if it is none. */
+/** Key of the E number of route relation `i` (1–4), "" if it is none. */
 function relationE(i: number): E {
   return [
     "case",
@@ -183,11 +190,17 @@ function relationE(i: number): E {
   ];
 }
 
+/**
+ * The route relations whose E numbers are read: the first is usually the national road
+ * (`BAB`, `BE:A-road`), so E numbers sit at 2–4 (A 3 / A 4 near Köln: E35 at 3, E40 at 4).
+ */
+const RELATIONS = [1, 2, 3, 4];
+
 /** How many shields a road can have at most, for the filters (duplicates counted). */
 export const NUMBER_COUNT: E = [
   "+",
   ["length", ["split", NUMBERS, ";"]],
-  ...[1, 2, 3].map((i) => ["case", ["==", ["get", `network_${i}`], "e-road"], 1, 0]),
+  ...RELATIONS.map((i) => ["case", ["==", ["get", `network_${i}`], "e-road"], 1, 0]),
 ] as unknown as E;
 
 /**
@@ -220,8 +233,20 @@ function withSlots(country: ShieldCountry, body: E): E {
   const g = (i: number) => v(`g${i}`);
   // the relations' E numbers that aren't the first one already
   const other = (i: number): E => ["all", ["!=", g(i), ""], ["!=", g(i), v("ea")]];
-  const ea: E = ["case", has("te0"), v("te0"), has("g1"), g(1), has("g2"), g(2), g(3)];
-  const eb: E = ["case", has("te1"), v("te1"), other(1), g(1), other(2), g(2), other(3), g(3), ""];
+  const ea: E = [
+    "case",
+    has("te0"),
+    v("te0"),
+    ...RELATIONS.slice(0, -1).flatMap((i) => [has(`g${i}`), g(i)]),
+    g(RELATIONS.length),
+  ] as unknown as E;
+  const eb: E = [
+    "case",
+    has("te1"),
+    v("te1"),
+    ...RELATIONS.flatMap((i) => [other(i), g(i)]),
+    "",
+  ] as unknown as E;
   // "" (no shield) as zoom "z": never
   const q = (i: number): E => ["slice", ["concat", v(`s${i}`), "z"], 0, 1];
   const slots: E =
@@ -286,12 +311,7 @@ function withSlots(country: ShieldCountry, body: E): E {
           te0,
           "te1",
           te1,
-          "g1",
-          relationE(1),
-          "g2",
-          relationE(2),
-          "g3",
-          relationE(3),
+          ...RELATIONS.flatMap((i) => [`g${i}`, relationE(i)]),
           ["let", "ea", ea, ["let", "eb", eb, slots]],
         ],
       ],
@@ -360,7 +380,10 @@ function shift(sign: number, edges: number, length: E, keys: number): E {
   return out as unknown as E;
 }
 
-/** `text-offset` of shield `slot` (0–2) around the line's anchor, so that the group is centred. */
+/**
+ * `text-offset` of shield `slot` (0–2) around the line's anchor, so that the group is centred:
+ * a shield moves by the widths of the others (the first of two by half the second and a gap).
+ */
 function offset(slot: number): E {
   const count: E = ["case", ["==", v("v1"), ""], 1, ["==", v("v2"), ""], 2, 3];
   const len = (i: number): E => ["length", v(`v${i}`)];
@@ -371,12 +394,18 @@ function offset(slot: number): E {
       1,
       ["literal", [0, 0]],
       2,
-      shift(-1, 1, len(0), 1),
-      shift(-1, 2, ["+", len(0), len(1)], 2),
+      shift(-1, 1, len(1), 1),
+      shift(-1, 2, ["+", len(1), len(2)], 2),
     ];
-  // the middle of three stays on the anchor
-  if (slot === 1) return ["match", count, 2, shift(1, 1, len(1), 1), ["literal", [0, 0]]];
-  return shift(1, 2, ["+", len(1), len(2)], 2);
+  if (slot === 1) {
+    // the middle of three: half the difference of the outer two
+    const middle: unknown[] = ["match", ["-", len(0), len(2)]];
+    for (let d = -7; d <= 7; d++)
+      if (d !== 0) middle.push(d, ["literal", [Math.round(((d * CHAR_EM) / 2) * 1000) / 1000, 0]]);
+    middle.push(["literal", [0, 0]]);
+    return ["match", count, 2, shift(1, 1, len(0), 1), middle as unknown as E];
+  }
+  return shift(1, 2, ["+", len(0), len(1)], 2);
 }
 
 /** Every country's outline in one geometry, for "outside all of them". */

@@ -8,10 +8,12 @@ import {
   validateStyleMin,
 } from "@maplibre/maplibre-gl-style-spec";
 import { describe, expect, it } from "vitest";
+import { crossings } from "../../../scripts/build-country-outlines.ts";
 import { buildStyle, type StyleOptions } from "../style.ts";
 import { COUNTRY_OUTLINES } from "./countries.ts";
 import { DETAIL_ICONS, POI_KINDS, poiFilter, poiIcon, poiSprites } from "./pois.ts";
 import {
+  SHIELD_CHAR_EM,
   type ShieldCountry,
   shieldLayerId,
   shieldLayers,
@@ -152,6 +154,12 @@ describe("country outlines (for the shields)", () => {
     expect(overlaps).toEqual([]);
   });
 
+  it("don't cross themselves (MapLibre's `within` counts a fold as outside)", () => {
+    for (const [code, outline] of Object.entries(COUNTRY_OUTLINES))
+      for (const polygon of outline.coordinates)
+        expect(crossings(polygon as [number, number][][]), code).toEqual([]);
+  });
+
   it("each country's towns are inside its own outline only", () => {
     const towns: [string, [number, number]][] = [
       ["DE", [9.367, 48.329]], // Geisingen (Pfronstetten)
@@ -171,6 +179,14 @@ describe("country outlines (for the shields)", () => {
       ["DE", [6.665, 53.588]], // Borkum
       ["DE", [8.569, 54.692]], // Wyk auf Föhr
       ["DE", [13.64, 54.516]], // Sassnitz
+      // estuaries and inlets, where pushed or simplified shores could fold over
+      ["DE", [8.58, 53.55]], // Bremerhaven (Weser)
+      ["DE", [8.48, 53.49]], // Nordenham (Weser)
+      ["DE", [9.14, 53.9]], // Brunsbüttel (Elbe)
+      ["DE", [9.48, 53.6]], // Stade (Elbe)
+      ["DE", [7.2, 53.37]], // Emden (Ems)
+      ["DE", [12.13, 54.09]], // Rostock (Warnow)
+      ["DE", [12.69, 54.44]], // Zingst (bodden)
     ];
     for (const [code, point] of towns) {
       const hits = Object.entries(COUNTRY_OUTLINES)
@@ -313,6 +329,16 @@ describe("road shields", () => {
     expect(first?.[2]).toBeCloseTo(-(second?.[2] as number));
     const three = shields("DE", { ref: "B 1;B 2;B 3" });
     expect(three.map(([, , x]) => Math.sign(x))).toEqual([-1, 0, 1]);
+    // shields of different lengths: the group's outer edges are equally far from the anchor
+    // (a shield is SHIELD_CHAR_EM per character wide, plus the same padding on every shield)
+    for (const ref of ["A 8;E 531", "B 1;B 312", "B 1;B 27;B 312", "B 312;B 1;B 27"]) {
+      const group = shields("DE", { ref, kind_detail: "motorway" });
+      const half = ([text, , x]: [string, string, number], side: number) =>
+        x + (side * text.length * SHIELD_CHAR_EM) / 2;
+      const left = half(group[0] as [string, string, number], -1);
+      const right = half(group.at(-1) as [string, string, number], 1);
+      expect(left, ref).toBeCloseTo(-right, 2);
+    }
   });
 
   it("Netherlands: A red, N yellow, S outlined", () => {
@@ -358,8 +384,44 @@ describe("road shields", () => {
     const a8 = { ref: "A 8", shield_text: "A8", network_1: "e-road", shield_text_1: "E52" };
     expect(texts("DE", a8, 16)).toEqual(["A8", "E52"]);
     expect(texts("DE", { ...a8, ref: "A 8;E 52" }, 16)).toEqual(["A8", "E52"]);
-    // "A8" isn't part of "A81"
-    expect(texts("NL", { ref: "A81", shield_text: "A8" }, 16)).toEqual(["A81", "A8"]);
+    // "A8" isn't part of "A81"; the relation's number first
+    expect(texts("NL", { ref: "A81", shield_text: "A8" }, 16)).toEqual(["A8", "A81"]);
+  });
+
+  it("route relations, as in the tiles: the national number survives three E numbers", () => {
+    // Liège A3: three E numbers in the ref, the national number only on the relation
+    const a3 = {
+      kind_detail: "motorway",
+      ref: "E25;E40;E42",
+      shield_text: "A3",
+      network_1: "BE:A-road",
+    };
+    expect(texts("BE", a3, 16)).toEqual(["E25", "E40", "A3"]);
+    // a bare relation number on a road with a ref is the ref's number without its letters
+    const ring = { kind_detail: "motorway", ref: "R1", shield_text: "1" };
+    expect(texts("BE", { ...ring, network_2: "e-road", shield_text_2: "E34" }, 16)).toEqual([
+      "E34",
+      "R1",
+    ]);
+    expect(
+      texts("LU", { ref: "N 12;N 15", shield_text: "12", network_1: "LU:N-road" }, 16),
+    ).toEqual(["N12", "N15"]);
+    // A 3 / A 4 near Köln: the E numbers on relations 3 and 4
+    const koeln = {
+      kind_detail: "motorway",
+      ref: "A 3;A 4",
+      shield_text: "A3",
+      network_1: "BAB",
+      shield_text_1: "A3",
+      network_2: "BAB",
+      shield_text_2: "A4",
+      network_3: "e-road",
+      shield_text_3: "E35",
+      network_4: "e-road",
+      shield_text_4: "E40",
+    };
+    expect(texts("DE", koeln, 16)).toEqual(["A3", "A4", "E35"]);
+    expect(texts("DE", { ...koeln, ref: "A 3" }, 16)).toEqual(["A3", "E35", "E40"]);
   });
 
   it("Luxembourg: A and B blue, N red, CR yellow", () => {

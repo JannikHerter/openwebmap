@@ -55,19 +55,27 @@ it (map clicks, category search, navigation; Android `MapController`).
 
 `ref` holds a road's numbers separated by `;`, written differently per country ("B 10" in
 Germany and Luxembourg, "N230" in the Netherlands and Belgium). The route relations add
-`shield_text` (taken when the ref lacks it: a Belgian way tagged only "E25" on the A602) and
-their E numbers as `network_N`/`shield_text_N` (`e-road`; up to two are shown). A number that
-comes twice ("A 8" and "A8") is shown once; a ref without a digit in its first three
+`shield_text`, read before the ref (a Belgian way tagged only "E25" on the A602; at Liège
+"E25;E40;E42" on the A3, where only the first three numbers fit), and their E numbers as
+`network_N`/`shield_text_N` (`e-road`, relations 1–4; up to two are shown). A number that
+comes twice ("A 8" and "A8") is shown once, and a bare relation number ("1" on the Antwerp
+ring R1) is left out when the way has a ref. A ref without a digit in its first three
 characters is a name, not a number, and gets no shield.
 
 - **Country** by `within` on simplified outlines (~1 km), not by the number: `A12` exists in
   three of our countries. The outlines share their borders exactly (tested), so a road gets one
   country's shields; outside the four, or across a border, a neutral white shield. Coasts are
-  pushed ~3 km out to sea, so dams (Afsluitdijk), coastal towns and islands stay inside.
+  pushed ~3 km out to sea, so dams (Afsluitdijk), coastal towns and islands (of more than
+  ~1.5 km²: not Helgoland, which has no cars) stay inside. Where the two shores of an estuary
+  would be pushed past each other (the Weser at Bremerhaven) the push is smaller, and narrow
+  inlets that simplifying folds over (the Warnow at Rostock) are closed: MapLibre counts a
+  fold as outside. The build script checks that no outline crosses itself and that pushing
+  loses no land.
 - **Up to three shields** side by side, one symbol layer per slot (`roads_shields_de`,
   `roads_shields_de_2`, `roads_shields_de_3`, …). Slot 1 is placed first, so it wins collisions.
   E numbers go last, except in Belgium, where they come first. Each number shows from its own
-  zoom (below); the ones shown close up without gaps and are centred together on the middle of
+  zoom (below); the ones shown close up without gaps and are centred together (by their
+  estimated widths: 0.62 em per character) on the middle of
   each piece of road (`line-center`: the same point in every slot's layer; with `line`
   MapLibre joins touching pieces per layer, and the slots would drift apart where a second
   number begins).

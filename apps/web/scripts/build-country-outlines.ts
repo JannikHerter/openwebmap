@@ -134,6 +134,7 @@ function pushOut(
   { ring, coast }: { ring: Ring; coast: boolean[] },
   hole: boolean,
   near: (point: [number, number]) => boolean,
+  factor: number[],
 ): Ring {
   const open = ring.slice(0, -1);
   const n = open.length;
@@ -147,7 +148,8 @@ function pushOut(
   // the right-hand normal points out of a counter-clockwise ring
   const sign = (twice > 0 ? 1 : -1) * (hole ? -1 : 1);
   const out = open.map((point, i) => {
-    if (!coast[i] || near(point)) return point;
+    const push = COAST_PUSH * (factor[i] ?? 1);
+    if (!coast[i] || push === 0 || near(point)) return point;
     const [px, py] = open[(i - 1 + n) % n] as [number, number];
     const [nx, ny] = open[(i + 1) % n] as [number, number];
     const normal = (ax: number, ay: number, bx: number, by: number): [number, number] => {
@@ -157,13 +159,128 @@ function pushOut(
     const [n1x, n1y] = normal(px, py, point[0], point[1]);
     const [n2x, n2y] = normal(point[0], point[1], nx, ny);
     const len = Math.hypot(n1x + n2x, n1y + n2y) || 1;
-    return [
-      point[0] + ((n1x + n2x) / len) * COAST_PUSH,
-      point[1] + ((n1y + n2y) / len) * COAST_PUSH,
-    ] as [number, number];
+    return [point[0] + ((n1x + n2x) / len) * push, point[1] + ((n1y + n2y) / len) * push] as [
+      number,
+      number,
+    ];
   });
   out.push(out[0] as [number, number]);
   return out;
+}
+
+/** Twice the signed area of the triangle a, b, c: > 0 if c is left of a→b. */
+function orient(a: [number, number], b: [number, number], c: [number, number]): number {
+  return (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]);
+}
+
+/**
+ * Pairs of edges of a polygon that cross (ring and index of each edge's first point; closed
+ * rings; neighbouring edges, which share a point, don't count).
+ */
+export function crossings(rings: Ring[]): { r: number; i: number; s: number; j: number }[] {
+  const edges: { r: number; i: number; a: [number, number]; b: [number, number] }[] = [];
+  rings.forEach((ring, r) => {
+    for (let i = 0; i + 1 < ring.length; i++)
+      edges.push({ r, i, a: ring[i] as [number, number], b: ring[i + 1] as [number, number] });
+  });
+  const out: { r: number; i: number; s: number; j: number }[] = [];
+  for (let e = 0; e < edges.length; e++)
+    for (let f = e + 1; f < edges.length; f++) {
+      const p = edges[e] as (typeof edges)[number];
+      const q = edges[f] as (typeof edges)[number];
+      if (p.r === q.r) {
+        const n = (rings[p.r] as Ring).length - 1;
+        if (q.i === p.i + 1 || (p.i === 0 && q.i === n - 1)) continue;
+      }
+      if (
+        Math.max(p.a[0], p.b[0]) < Math.min(q.a[0], q.b[0]) ||
+        Math.max(q.a[0], q.b[0]) < Math.min(p.a[0], p.b[0]) ||
+        Math.max(p.a[1], p.b[1]) < Math.min(q.a[1], q.b[1]) ||
+        Math.max(q.a[1], q.b[1]) < Math.min(p.a[1], p.b[1])
+      )
+        continue;
+      const o1 = orient(p.a, p.b, q.a);
+      const o2 = orient(p.a, p.b, q.b);
+      const o3 = orient(q.a, q.b, p.a);
+      const o4 = orient(q.a, q.b, p.b);
+      if (o1 * o2 < 0 && o3 * o4 < 0) out.push({ r: p.r, i: p.i, s: q.r, j: q.i });
+    }
+  return out;
+}
+
+/** Whether a point is inside a polygon (even-odd over all its rings, as MapLibre's `within`). */
+function inside([x, y]: [number, number], polygon: Ring[]): boolean {
+  let odd = false;
+  for (const ring of polygon)
+    for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+      const [xi, yi] = ring[i] as [number, number];
+      const [xj, yj] = ring[j] as [number, number];
+      if (yi > y !== yj > y && x < ((xj - xi) * (y - yi)) / (yj - yi) + xi) odd = !odd;
+    }
+  return odd;
+}
+
+type Shared = { ring: Ring; coast: boolean[] };
+
+/**
+ * A simplified ring, rounded, without loops: simplifying a narrow inlet (the Warnow at
+ * Rostock, the bodden at Zingst) can make its two shores cross. The few coast points between
+ * the crossing edges are dropped, which closes the inlet: it is the country's water.
+ */
+function untangle({ ring, coast }: Shared): Shared {
+  let open = ring.slice(0, -1).map(([x, y]) => [round(x), round(y)] as [number, number]);
+  let flags = coast.slice(0, open.length);
+  for (;;) {
+    const crossing = crossings([[...open, open[0] as [number, number]]])[0];
+    if (!crossing) return { ring: [...open, open[0] as [number, number]], coast: flags };
+    const n = open.length;
+    const { i, j } = crossing;
+    // the loop between the two edges, or the rest of the ring if that is shorter
+    const loop = Array.from({ length: j - i }, (_, k) => i + 1 + k);
+    const rest = Array.from({ length: n - (j - i) }, (_, k) => (j + 1 + k) % n);
+    const drop = new Set(loop.length <= rest.length ? loop : rest);
+    if (drop.size > 8 || [...drop].some((k) => !flags[k]))
+      throw new Error(`a ring crosses itself at ${open[i]}, not at a small inlet`);
+    open = open.filter((_, k) => !drop.has(k));
+    flags = flags.filter((_, k) => !drop.has(k));
+  }
+}
+
+/**
+ * A polygon with its coasts pushed out, rounded. Where the pushed rings would cross (the two
+ * shores of an estuary narrower than two pushes: the Weser at Bremerhaven), the push of the
+ * points at both edges is halved, until nothing crosses: MapLibre counts the folded parts as
+ * outside, and roads crossing an edge as not within.
+ */
+function pushPolygon(
+  polygon: Polygon,
+  owners: Map<string, string>,
+  near: (point: [number, number]) => boolean,
+): Ring[] {
+  const shared = polygon.map((ring) => untangle(simplifyShared(ring, owners)));
+  const factors = shared.map(({ ring }) => ring.map(() => 1));
+  for (let pass = 0; ; pass++) {
+    const rings = shared.map((part, r) =>
+      pushOut(part, r > 0, near, factors[r] as number[]).map(
+        ([x, y]) => [round(x), round(y)] as [number, number],
+      ),
+    );
+    const bad = crossings(rings);
+    if (bad.length === 0) return rings;
+    if (pass === 8) throw new Error(`pushed rings still cross at ${rings[bad[0]?.r ?? 0]?.[0]}`);
+    for (const { r, i, s, j } of bad)
+      for (const [ring, k] of [
+        [r, i],
+        [r, i + 1],
+        [s, j],
+        [s, j + 1],
+      ] as const) {
+        const f = factors[ring] as number[];
+        const at = k % (f.length - 1);
+        // after a few halvings no push at all: the untangled outline doesn't cross
+        f[at] = pass >= 5 ? 0 : (f[at] as number) / 2;
+      }
+  }
 }
 
 if (import.meta.main) {
@@ -236,18 +353,31 @@ if (import.meta.main) {
   for (const [code, polygons] of Object.entries(source))
     out[code] = polygons
       .map((polygon) =>
-        polygon.map((ring, r) =>
-          pushOut(simplifyShared(ring, owners), r > 0, nearOther(code))
-            .map(([x, y]) => [round(x), round(y)] as [number, number])
-            // rounding can make neighbours equal
-            .filter(
-              (pt, i, all) => i === 0 || pt[0] !== all[i - 1]?.[0] || pt[1] !== all[i - 1]?.[1],
-            ),
+        pushPolygon(polygon, owners, nearOther(code)).map((ring) =>
+          // rounding can make neighbours equal
+          ring.filter(
+            (pt, i, all) => i === 0 || pt[0] !== all[i - 1]?.[0] || pt[1] !== all[i - 1]?.[1],
+          ),
         ),
       )
       // an outline that simplified away takes its holes with it
       .filter((polygon) => (polygon[0] as Ring).length >= 4)
       .map((polygon) => polygon.filter((ring) => ring.length >= 4));
+  // pushing must not lose land: every grid point inside a simplified, unpushed outline is
+  // still inside its country
+  for (const [code, polygons] of Object.entries(source))
+    for (const polygon of polygons) {
+      const unpushed = polygon.map((ring) => untangle(simplifyShared(ring, owners)).ring);
+      const xs = (unpushed[0] as Ring).map((p) => p[0]);
+      const ys = (unpushed[0] as Ring).map((p) => p[1]);
+      for (let x = Math.min(...xs); x < Math.max(...xs); x += 0.01)
+        for (let y = Math.min(...ys); y < Math.max(...ys); y += 0.01)
+          if (
+            inside([x, y], unpushed) &&
+            !(out[code] ?? []).some((pushed) => inside([x, y], pushed))
+          )
+            throw new Error(`${code}: ${x.toFixed(3)},${y.toFixed(3)} fell out of the outline`);
+    }
   const points = Object.values(out)
     .flat(2)
     .reduce((n, ring) => n + ring.length, 0);
