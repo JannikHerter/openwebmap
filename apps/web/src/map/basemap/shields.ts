@@ -74,51 +74,82 @@ const digit = (s: E): E => ["in", s, DIGITS];
 const at = (t: E, i: number): E => ["slice", t, i, i + 1];
 
 /**
- * The text on a shield: the number without the space after its letters ("B 312" → "B312",
- * "St 2240" → "St2240", "L 170 R" → "L170 R").
+ * The text on a shield: the number without the space after its letters (up to three: "B 312"
+ * → "B312", "St 2240" → "St2240", "HAS 23" → "HAS23", "L 170 R" → "L170 R"); a space after
+ * a digit stays ("N9 Zuid", "14 R").
  */
 function display(t: E): E {
+  const space = v("space");
   return [
-    "case",
-    ["==", at(t, 1), " "],
-    ["concat", at(t, 0), ["slice", t, 2]],
-    ["==", at(t, 2), " "],
-    ["concat", ["slice", t, 0, 2], ["slice", t, 3]],
-    t,
+    "let",
+    "space",
+    ["index-of", " ", t],
+    [
+      "case",
+      [
+        "all",
+        [">=", space, 1],
+        ["<=", space, 3],
+        ["!", digit(["slice", t, ["-", space, 1], space])],
+      ],
+      ["concat", ["slice", t, 0, space], ["slice", t, ["+", space, 1]]],
+      t,
+    ],
   ];
 }
 
 /**
  * Letters of a road number before its digits, with or without a space ("A8", "B 312" → "B",
- * "St 2240" → "St"); "" for none ("Am Bach": a name).
+ * "St 2240" → "St"; three capitals for the Bavarian district roads, "HAS 23" → "HAS"); ""
+ * for none ("Am Bach": a name, "Ast 9 A 10": a motorway exit). Reads the number, not its
+ * shield text: that one is more expensive to read (a `var` isn't cached).
  */
 function prefixOf(t: E): E {
   const c = (i: number) => v(`c${i}`);
+  // a digit at `i`, or a space and a digit
+  const number = (i: number): E => [
+    "any",
+    digit(c(i)),
+    ["all", ["==", c(i), " "], digit(i < 3 ? c(i + 1) : at(t, i + 1))],
+  ];
   return [
     "let",
     "c1",
     at(t, 1),
     "c2",
     at(t, 2),
+    "c3",
+    at(t, 3),
     [
       "case",
-      ["any", digit(c(1)), ["all", ["==", c(1), " "], digit(c(2))]],
+      number(1),
       at(t, 0),
-      ["any", digit(c(2)), ["all", ["==", c(2), " "], digit(at(t, 3))]],
+      number(2),
       ["slice", t, 0, 2],
+      [
+        "all",
+        ["!=", c(3), ""],
+        number(3),
+        ["==", ["slice", t, 0, 3], ["upcase", ["slice", t, 0, 3]]],
+      ],
+      ["slice", t, 0, 3],
       "",
     ],
   ];
 }
 
-/** Zoom and colour code of road number `t` (shield text `d`), by country and network. */
-function codes(country: ShieldCountry, t: E, d: E): E {
+/**
+ * Zoom and colour code of road number `t`, by country and network. Lengths are of the shield
+ * text, counted on `t` (cheaper to read than the text): one more with a space.
+ */
+function codes(country: ShieldCountry, t: E): E {
+  const spaced = (n: number): E => ["case", ["in", " ", t], n + 1, n];
   // a number without letters keeps the country's default; a name gets no shield
   const bare = (fallback: E | string): E => ["case", digit(at(t, 0)), fallback, "zw"];
   // N1–N99 are national roads in NL and BE, three digits regional
   const short = (national: string, regional: string): E => [
     "case",
-    ["<=", ["length", d], 3],
+    ["<=", ["length", t], spaced(3)],
     national,
     regional,
   ];
@@ -154,8 +185,8 @@ function codes(country: ShieldCountry, t: E, d: E): E {
   };
   return [
     "case",
-    // too long for a shield ("Ortsumgehung Nord")
-    [">", ["length", d], 9],
+    // too long for a shield ("Ortsumgehung Nord"; 9 characters and a space fit)
+    [">", ["length", t], 10],
     "zw",
     ["match", prefixOf(t), "E", "6g", ...rules[country]],
   ] as unknown as E;
@@ -163,15 +194,14 @@ function codes(country: ShieldCountry, t: E, d: E): E {
 
 /** The key of road number `t` with shield text `d`; "" for none. */
 function keyOf(country: ShieldCountry, t: E, d: E): E {
-  return ["case", ["==", t, ""], "", ["concat", codes(country, t, d), d]];
+  return ["case", ["==", t, ""], "", ["concat", codes(country, t), d]];
 }
 
 /** Whether road number `t` is an E number ("E 52", "E40"). */
 const isE = (t: E): E => [
-  "all",
-  ["==", at(t, 0), "E"],
-  [">", ["length", t], 1],
-  ["in", at(t, 1), `${DIGITS} `],
+  "in",
+  ["concat", "|", ["slice", t, 0, 2], "|"],
+  `|${[...`${DIGITS} `].map((c) => `E${c}`).join("|")}|`,
 ];
 
 /** The road's `ref` and `shield_text`, bound once at the top of `byZoom`. */
@@ -192,9 +222,15 @@ function refNumber(i: number): E {
  * The route relation's `shield_text` (the tiles write it without spaces), unless it is a bare
  * number ("1" for the Antwerp ring R1, "12" for the Luxembourg N 12) on a road with a ref. It
  * comes first: only three numbers are read, and a ref can hold three E numbers ("E25;E40;E42"
- * + "A3" at Liège). Whether the ref has it already is `REPEATED`.
+ * + "A3" at Liège). Whether the ref has it already is `REPEATED`. A list ("A8;A16;E42") is
+ * none: it isn't one number, and its E numbers would count as the road's.
  */
-const RELATION_NUMBER: E = ["case", ["all", ["!=", REF, ""], digit(at(ST, 0))], "", ST];
+const RELATION_NUMBER: E = [
+  "case",
+  ["any", ["all", ["!=", REF, ""], digit(at(ST, 0))], ["in", ";", ST]],
+  "",
+  ST,
+];
 
 /**
  * Whether the relation's number is one of the ref's numbers read, as on the shield ("A3" for
@@ -214,23 +250,22 @@ const REPEATED: E = [
 const RELATIONS = [1, 2, 3, 4];
 
 /**
- * The E number of route relation `i`, "" if it is none or the ref has it already (other
- * repeats are left to `byZoom`).
+ * The E number of route relation `i` as a part of `es` ("6gE52;"), "" if it is none or the
+ * ref has it already, written the same; other repeats ("E 52" and "E52") are left to
+ * `byZoom`.
  */
 function relationE(i: number): E {
   const text: E = ["get", `shield_text_${i}`];
-  // ";<shield_text>;<ref>;", bound in `byZoom`
-  const numbers: E = v("all");
   return [
     "case",
     [
       "all",
       ["==", ["get", `network_${i}`], "e-road"],
       ["has", `shield_text_${i}`],
-      ["!", ["in", ["concat", ";", text, ";"], numbers]],
-      ["!", ["in", ["concat", ";E ", ["slice", text, 1], ";"], numbers]],
+      // ";<n0>;<ref>;", bound in `byZoom`
+      ["!", ["in", ["concat", ";", text, ";"], v("all")]],
     ],
-    text,
+    ["concat", "6g", text, ";"],
     "",
   ];
 }
@@ -252,6 +287,8 @@ export const NUMBER_COUNT: E = [
  */
 const NUMBER_VARS = ["n0", "n1", "n2", "n3"];
 const TEXT_VARS = ["n0", "d1", "d2", "d3"];
+/** Whether each number is an E number. */
+const IS_E_VARS = ["isE0", "isE1", "isE2", "isE3"];
 
 /**
  * `body(list)` at each zoom: `list` holds the keys of the shields shown at that zoom, in
@@ -265,17 +302,11 @@ function byZoom(country: ShieldCountry, body: (list: E) => E): E {
   const n = (i: number) => v(NUMBER_VARS[i] as string);
   const d = (i: number) => v(TEXT_VARS[i] as string);
   const k = (i: number) => v(`k${i}`);
+  const e = (i: number) => v(IS_E_VARS[i] as string);
   // the E numbers in order, each "6gE52;", repeats included (`twoE` skips them)
   const eParts: E[] = [
-    ...NUMBER_VARS.map((_, i): E => ["case", isE(n(i)), ["concat", "6g", d(i), ";"], ""]),
-    ...RELATIONS.map(
-      (i): E => [
-        "let",
-        "e",
-        relationE(i),
-        ["case", ["==", v("e"), ""], "", ["concat", "6g", v("e"), ";"]],
-      ],
-    ),
+    ...NUMBER_VARS.map((_, i): E => ["case", e(i), ["concat", "6g", d(i), ";"], ""]),
+    ...RELATIONS.map(relationE),
   ];
   // the first two different E numbers ("E52;E52;E40" from the ref and two relations)
   const part = (i: number): E => ["at", i, v("parts")];
@@ -309,20 +340,14 @@ function byZoom(country: ShieldCountry, body: (list: E) => E): E {
     const others: E = [
       "concat",
       ...NUMBER_VARS.map(
-        (_, i): E => [
-          "case",
-          // no number: zoom "z", never
-          ["<=", ["slice", ["concat", v(`m${i}`), "z"], 0, 1], z],
-          ["concat", v(`m${i}`), ";"],
-          "",
-        ],
+        (_, i): E => ["case", ["<=", v(`z${i}`), z], ["concat", v(`m${i}`), ";"], ""],
       ),
     ];
     return [
       "case",
       // one number: the ref's first is the ref
       v("single"),
-      ["case", ["<=", ["slice", k(1), 0, 1], z], k(1), ""],
+      ["case", ["<=", v("zk"), z], k(1), ""],
       country === "BE" ? ["concat", v("e2"), others] : ["concat", others, v("e2")],
     ];
   };
@@ -345,16 +370,17 @@ function byZoom(country: ShieldCountry, body: (list: E) => E): E {
       refNumber(1),
       "n3",
       refNumber(2),
-      "all",
-      ["concat", ";", ST, ";", REF, ";"],
       [
         "let",
+        "all",
+        ["concat", ";", v("n0"), ";", REF, ";"],
         "d1",
         display(v("n1")),
         "d2",
         display(v("n2")),
         "d3",
         display(v("n3")),
+        ...NUMBER_VARS.flatMap((_, i) => [IS_E_VARS[i], isE(n(i))]),
         [
           "let",
           ...NUMBER_VARS.flatMap((_, i) => [`k${i}`, keyOf(country, n(i), d(i))]),
@@ -376,9 +402,19 @@ function byZoom(country: ShieldCountry, body: (list: E) => E): E {
             // the keys of the numbers other than E numbers
             ...NUMBER_VARS.flatMap((_, i) => [
               `m${i}`,
-              ["case", ["all", ["!=", n(i), ""], ["!", isE(n(i))], ...fresh(i)], k(i), ""],
+              ["case", ["all", ["!=", n(i), ""], ["!", e(i)], ...fresh(i)], k(i), ""],
             ]),
-            steps,
+            [
+              "let",
+              // the zoom codes, bound for the size: the steps repeat them ("z" for none, never)
+              ...NUMBER_VARS.flatMap((_, i) => [
+                `z${i}`,
+                ["slice", ["concat", v(`m${i}`), "z"], 0, 1],
+              ]),
+              "zk",
+              ["slice", k(1), 0, 1],
+              steps,
+            ],
           ],
         ],
       ],
@@ -391,8 +427,17 @@ const slotOf = (list: E, slot: number): E => ["at", slot, ["split", ["concat", l
 
 /** `value(color)` for each shield colour, by the colour code of `key`; `none` for no shield. */
 function byColor(key: E, value: (color: ShieldColor) => unknown, none: unknown): E {
+  // colours with the same value share a branch, and those with `none`'s value take none's
+  const groups = new Map<string, string[]>();
+  for (const color of COLOR_CODES) {
+    const json = JSON.stringify(value(color));
+    if (json !== JSON.stringify(none)) groups.set(json, [...(groups.get(json) ?? []), color]);
+  }
   const out: unknown[] = ["match", ["slice", key, 1, 2]];
-  for (const color of COLOR_CODES) out.push(color.slice(0, 1), value(color));
+  for (const [json, colors] of groups) {
+    const codes = colors.map((c) => c.slice(0, 1));
+    out.push(codes.length === 1 ? codes[0] : codes, JSON.parse(json));
+  }
   out.push(none);
   return out as unknown as E;
 }

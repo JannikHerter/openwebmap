@@ -61,8 +61,10 @@ Germany and Luxembourg, "N230" in the Netherlands and Belgium). The route relati
 the number without the space after its letters ("B 312" → B312, "L 170 R" → L170 R), and a
 number that comes twice (in the ref and a relation, "A 8" and "A8", or twice in the ref) is
 shown once. A bare relation number ("1" on the Antwerp ring R1) is left out when the way
-has a ref. A ref without a digit in its first three
-characters is a name, not a number, and gets no shield.
+has a ref, and so is a `shield_text` holding a list ("A8;A16;E42"). A number is letters
+(one or two, or three capitals for the Bavarian district roads, "HAS 23"), then a digit; a
+ref that doesn't start like that is a name ("Am Bach") or a motorway exit ("Ast 9 A 10")
+and gets no shield.
 
 - **Country** by `within` on simplified outlines (~1 km), not by the number: `A12` exists in
   three of our countries. The outlines share their borders exactly (tested), so a road gets one
@@ -130,7 +132,7 @@ purpose: the traffic layer (with a dark casing) draws green to red on top.
 
    ```bash
    pnpm dev:web   # needs the gateway (pnpm infra:up)
-   pnpm --filter @openwebmap/web reference-views after [--only=geisingen-z17,stuttgart-z11]
+   pnpm --filter @openwebmap/web reference-views after   # --only=geisingen-z17,stuttgart-z11 for some
    # the same views of the old code: its dev server in a second checkout (git worktree) on
    # another port, photographed by this checkout's script
    pnpm --filter @openwebmap/web reference-views before http://localhost:5174/
@@ -155,5 +157,5 @@ Layered `let`s that each read the one before several times cost multiplicatively
 shields once took 120 ms per road and Köln's tiles never finished. `shields.ts` reads the
 road's properties (cheap) as often as it likes and an expensive value only a few times, and
 a test keeps the most expensive roads (in Germany and Belgium) far below that: they take
-2–4 ms, a road with one number 0.3 ms. A value used in several places is still bound in a
+3–5 ms, a road with one number 0.4 ms. A value used in several places is still bound in a
 `let`, for the size: the style holds each shield expression ~40 times.

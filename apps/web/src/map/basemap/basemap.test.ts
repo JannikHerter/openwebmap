@@ -77,6 +77,12 @@ describe("the map style", () => {
     ).toEqual(["roads_tunnels_casing", "roads_tunnels"]);
   });
 
+  it("draws platforms the tiles have as lines", () => {
+    expect(drawnBy("roads", { kind: "other", kind_detail: "platform" })).toEqual([
+      "roads_platform",
+    ]);
+  });
+
   it("doesn't draw a boundary without an admin level as a country border", () => {
     expect(drawnBy("boundaries", { kind: "country" })).toEqual([]);
     expect(drawnBy("boundaries", { kind: "country", kind_detail: 2 })).toContain(
@@ -555,9 +561,29 @@ describe("road shields", () => {
     ).toEqual(["A6", "E25", "E44"]);
   });
 
+  it("Bavarian district roads: three capitals, white from zoom 12; exits and names aren't", () => {
+    expect(looks("DE", { kind_detail: "tertiary", ref: "HAS 23" })).toEqual([["HAS23", "white"]]);
+    expect(texts("DE", { kind_detail: "tertiary", ref: "HAS 23" }, 11)).toEqual([]);
+    expect(texts("DE", { kind_detail: "tertiary", ref: "NEA 12" }, 12)).toEqual(["NEA12"]);
+    expect(texts("DE", { kind_detail: "motorway_link", ref: "Ast 9 A 10" }, 16)).toEqual([]);
+    expect(texts("DE", { ref: "Am Bach" }, 16)).toEqual([]);
+  });
+
+  it("a relation's list of numbers isn't a number, and doesn't hide the road's E number", () => {
+    const hainaut = {
+      kind_detail: "motorway",
+      shield_text: "A8;A16;A7;A15;E42;E19;E429",
+      network_2: "e-road",
+      shield_text_2: "E42",
+    };
+    expect(texts("BE", hainaut, 16)).toEqual(["E42"]);
+  });
+
   it("only the space after the letters goes; tiers count the text on the shield", () => {
     expect(texts("DE", { ref: "L 170 R", shield_text: "B51" }, 16)).toEqual(["B51", "L170 R"]);
     expect(texts("DE", { ref: "St 2240" }, 16)).toEqual(["St2240"]);
+    // a space after a digit stays
+    expect(texts("NL", { ref: "N9 Zuid" }, 16)).toEqual(["N9 Zuid"]);
     // N 1–N 99 are national roads in Belgium, from zoom 8, with or without the space
     expect(texts("BE", { ref: "N 99" }, 8)).toEqual(["N99"]);
     expect(texts("BE", { ref: "N 199" }, 9)).toEqual([]);
@@ -606,10 +632,10 @@ describe("road shields", () => {
         for (let i = 0; i < runs; i++) for (const p of parsed) p.evaluate({ zoom: 12 }, feature);
         return (performance.now() - start) / runs;
       };
-      run(50); // warm up
-      return run(200);
+      run(20); // warm up
+      return run(50);
     };
-    // a few ms for these roads (most have one number and take ~0.02 ms); the layered `let`s
+    // a few ms for these roads (most have one number and take ~0.4 ms); the layered `let`s
     // before took 120 ms, and Köln's tiles never finished loading. The limit leaves room for a
     // slow machine running the other tests at the same time.
     for (const country of ["DE", "BE"] as const) {

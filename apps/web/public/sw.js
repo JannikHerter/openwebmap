@@ -15,6 +15,9 @@ const MAX_SHELL_ENTRIES = 150;
  */
 const APP_FILE = /\/(?:assets|map-sprites\/\w+)\/[\w.@-]+/g;
 
+/** Files of a release being promoted: `trim` mustn't remove them before its page is cached. */
+const incoming = new Set();
+
 const rangeKey = (url, range) => `${url}?owm-range=${encodeURIComponent(range)}`;
 
 /**
@@ -44,6 +47,8 @@ async function cacheShell() {
   const page = await fetch("/");
   if (!page.ok) throw new Error(`the page: ${page.status}`);
   await promotePage(page);
+  // a first install without a complete release fails, and the browser tries again later
+  if (!(await cache.match("/"))) throw new Error("the page's files didn't download");
 }
 
 self.addEventListener("install", (event) => {
@@ -75,7 +80,7 @@ async function trim(cache) {
   if (extra <= 0) return;
   const page = await cache.match("/");
   const html = page ? await page.text() : "";
-  const keep = new Set([...SHELL, ...(html.match(APP_FILE) ?? [])]);
+  const keep = new Set([...SHELL, ...(html.match(APP_FILE) ?? []), ...incoming]);
   const removable = keys.filter((k) => !keep.has(new URL(k.url).pathname));
   await Promise.all(removable.slice(0, Math.max(0, extra)).map((k) => cache.delete(k)));
 }
@@ -89,14 +94,21 @@ async function promotePage(response) {
   const cache = await caches.open(SHELL_CACHE);
   const html = await response.clone().text();
   const assets = await assetsOf(html);
-  for (const url of assets) {
-    if (await cache.match(url)) continue;
-    const asset = await fetch(url);
-    const type = asset.headers.get("content-type") ?? "";
-    if (!asset.ok || type.startsWith("text/html")) return; // incomplete: keep the old release
-    await cache.put(url, asset);
+  for (const url of assets) incoming.add(url);
+  try {
+    for (const url of assets) {
+      if (await cache.match(url)) continue;
+      const asset = await fetch(url);
+      const type = asset.headers.get("content-type") ?? "";
+      if (!asset.ok || type.startsWith("text/html")) return; // incomplete: keep the old release
+      await cache.put(url, asset);
+    }
+    // still all there (another version of this worker may have trimmed the cache meanwhile)
+    for (const url of assets) if (!(await cache.match(url))) return;
+    await cache.put("/", response);
+  } finally {
+    for (const url of assets) incoming.delete(url);
   }
-  await cache.put("/", response);
   await trim(cache);
 }
 

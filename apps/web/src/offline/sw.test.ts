@@ -13,11 +13,14 @@ const path = (request: RequestInfo | URL) =>
 
 class MemoryCache {
   entries = new Map<string, Response>();
+  /** Called after each put, to act as something else changing the cache meanwhile. */
+  afterPut?: (path: string) => void;
   async match(request: RequestInfo) {
     return this.entries.get(path(request))?.clone();
   }
   async put(request: RequestInfo, response: Response) {
     this.entries.set(path(request), response);
+    this.afterPut?.(path(request));
   }
   async add(request: RequestInfo) {
     const response = await network(request);
@@ -82,6 +85,16 @@ const page = (release: string) =>
   `"/map-sprites/${release}/dark@2x.png"]</script>`;
 
 describe("the service worker's install", () => {
+  const complete = {
+    "/manifest.webmanifest": "",
+    "/icon.svg": "",
+    "/icon-192.png": "",
+    "/": page("new"),
+    "/assets/index-new.js": "",
+    "/assets/view-new.js": "",
+    "/map-sprites/new/dark@2x.png": "",
+  };
+
   /** Caches holding release "old" in full, and a saved offline area. */
   function installed() {
     const shell = new MemoryCache();
@@ -108,15 +121,30 @@ describe("the service worker's install", () => {
     expect(await cachedPage(caches)).toBe(page("old"));
   });
 
+  it("keeps it too when a cleanup removes a new file before the page is cached", async () => {
+    const caches = installed();
+    const shell = caches.get("owm-shell-v1") as MemoryCache;
+    // another worker version trimming the cache by the old page, while this one downloads
+    shell.afterPut = (p) => {
+      if (p === "/map-sprites/new/dark@2x.png") shell.entries.delete("/assets/index-new.js");
+    };
+    files = complete;
+    await worker(caches)();
+    expect(await cachedPage(caches)).toBe(page("old"));
+  });
+
+  it("fails a first install that couldn't download the page's files (tried again later)", async () => {
+    const caches = new Map<string, MemoryCache>();
+    // without a saved area only the files the page loads at start are needed: one is missing
+    files = Object.fromEntries(
+      Object.entries(complete).filter(([p]) => p !== "/assets/index-new.js"),
+    );
+    await expect(worker(caches)()).rejects.toThrow();
+  });
+
   it("caches the new release once all its files are there", async () => {
     const caches = installed();
-    files = {
-      ...shared,
-      "/": page("new"),
-      "/assets/index-new.js": "",
-      "/assets/view-new.js": "",
-      "/map-sprites/new/dark@2x.png": "",
-    };
+    files = complete;
     await worker(caches)();
     expect(await cachedPage(caches)).toBe(page("new"));
     expect(await caches.get("owm-shell-v1")?.match("/map-sprites/new/dark@2x.png")).toBeDefined();
