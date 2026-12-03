@@ -14,6 +14,7 @@
  */
 import type { ExpressionSpecification, FilterSpecification, LayerSpecification } from "maplibre-gl";
 import { COUNTRY_OUTLINES, type Country } from "./countries.ts";
+import { type Box, COUNTRY_BOXES } from "./country-boxes.ts";
 import { SHIELD_COLORS, type ShieldColor } from "./palette.ts";
 
 export type ShieldCountry = Country | "other";
@@ -26,13 +27,13 @@ const MOTORWAY = ["motorway", "motorway_link", "trunk", "trunk_link"];
 /** Text size of the shields; widths below are in ems of it. */
 const TEXT_SIZE = 10;
 /** Horizontal padding of the shield around its text (px), see `icon-text-fit-padding`. */
-const PAD_X = 4;
+const PAD_X = 2;
 /**
  * The shield sprite's width outside its `content` box, each side (px; build-sprites.ts):
  * `icon-text-fit` fits the content box to the text, so the drawn shield and its collision
  * box are this much wider on both sides.
  */
-export const SHIELD_MARGIN_X = 4;
+export const SHIELD_MARGIN_X = 3;
 /** Average width of a character of Noto Sans Medium (ems): digits 0.57, capitals ~0.65. */
 export const SHIELD_CHAR_EM = 0.62;
 const CHAR_EM = SHIELD_CHAR_EM;
@@ -501,10 +502,50 @@ const ALL_COUNTRIES = {
   coordinates: Object.values(COUNTRY_OUTLINES).flatMap((c) => c.coordinates),
 } as const;
 
+const rectangles = (boxes: Box[]) => ({
+  type: "MultiPolygon",
+  coordinates: boxes.map(([w, s, e, n]) => [
+    [
+      [w, s],
+      [e, s],
+      [e, n],
+      [w, n],
+      [w, s],
+    ],
+  ]),
+});
+const BOXES = Object.values(COUNTRY_BOXES);
+/** Around all four countries, and the rectangles inside them. */
+const ALL_BOUNDS = rectangles([
+  [
+    Math.min(...BOXES.map((b) => b.bounds[0])),
+    Math.min(...BOXES.map((b) => b.bounds[1])),
+    Math.max(...BOXES.map((b) => b.bounds[2])),
+    Math.max(...BOXES.map((b) => b.bounds[3])),
+  ],
+]);
+const ALL_INNER = rectangles(BOXES.flatMap((b) => b.inner));
+
+/**
+ * Whether a road is in `country` (wholly: MapLibre's `within` for lines). The outline is the
+ * answer, but asking it is slow: MapLibre reprojects all its vertices and tests every road
+ * segment against every edge, for each road of each tile in each shield layer. So the bounding
+ * box says no first, and a few rectangles inside the outline say yes (country-boxes.ts);
+ * only roads near a border get to the outline.
+ */
 function where(country: ShieldCountry): FilterSpecification {
-  return (country === "other"
-    ? ["!", ["within", ALL_COUNTRIES]]
-    : ["within", COUNTRY_OUTLINES[country]]) as unknown as FilterSpecification;
+  if (country === "other")
+    return [
+      "any",
+      ["!", ["within", ALL_BOUNDS]],
+      ["all", ["!", ["within", ALL_INNER]], ["!", ["within", ALL_COUNTRIES]]],
+    ] as unknown as FilterSpecification;
+  const { inner, bounds } = COUNTRY_BOXES[country];
+  return [
+    "all",
+    ["within", rectangles([bounds])],
+    ["any", ["within", rectangles(inner)], ["within", COUNTRY_OUTLINES[country]]],
+  ] as unknown as FilterSpecification;
 }
 
 export const SHIELD_COUNTRIES: readonly ShieldCountry[] = ["DE", "NL", "BE", "LU", "other"];
@@ -575,7 +616,7 @@ export function shieldLayers(source: string): LayerSpecification[] {
           "icon-image": shield((shown) => byColor(shown, (color) => `shield-${color}`, "")),
           "icon-rotation-alignment": "viewport",
           "icon-text-fit": "both",
-          "icon-text-fit-padding": [2, PAD_X, 2, PAD_X],
+          "icon-text-fit-padding": [0, PAD_X, 0, PAD_X],
         },
       });
     }

@@ -81,6 +81,11 @@ and gets no shield.
   of Belgium and where the coast isn't pushed next to the Netherlands) stay open: a road
   across them gets the neutral shield. The build script checks that no outline crosses
   itself and that pushing loses no land; the tests check fixed links with MapLibre's `within`.
+  Asking the outline is slow: for every road in every shield layer, MapLibre reprojects all
+  its vertices and tests each road segment against each edge. So a country's bounding box
+  says no first and a few rectangles well inside it say yes (`country-boxes.ts`, from
+  `scripts/build-country-boxes.ts`; a test checks they give the outline's answer); only roads
+  near a border get to the outline. That halved the time the shields add to loading a view.
 - **Up to three shields** side by side, one symbol layer per slot (`roads_shields_de`,
   `roads_shields_de_2`, `roads_shields_de_3`, …). Slot 1 is placed first, so it wins collisions.
   E numbers go last, except in Belgium, where they come first. Each number shows from its own
@@ -146,9 +151,13 @@ purpose: the traffic layer (with a dark casing) draws green to red on top.
    tile: for an expensive expression, also open a dense area (Köln at zoom 12) and see that
    the map finishes loading.
 
-The style must stay valid (`validateStyleMin`, tested) and under 650 kB (tested). It is built
+The style must stay valid (`validateStyleMin`, tested) and under 665 kB (tested). It is built
 in the browser, not downloaded, so the size is what MapLibre parses and compiles, once per
 worker (~60 ms for the shields), and what the Android app ships per look (50 kB gzipped).
+
+The web map lays out its tiles in up to four workers (half the cores, `gl.ts`): MapLibre 6
+uses one outside Safari, and every tile then waits for the one before. In Zen on 12 cores,
+ten views took 18.5 s with one worker and 10 s with four.
 Most of it is the shields: every shield layer carries the country outlines, and every layout
 property repeats the reading of the numbers.
 

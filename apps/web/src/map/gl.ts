@@ -7,6 +7,16 @@ import type * as MapLibre from "maplibre-gl";
  */
 export let gl: typeof MapLibre;
 
+/**
+ * Workers that lay out the map's tiles. MapLibre 6 uses one outside Safari, so every tile
+ * waits for the one before it: measured in Zen on 12 cores, ten views took 18.5 s with one
+ * worker, 10.6 s with four, 9.7 s with six. Half the cores, at most four: the page and the
+ * graphics (on the CPU, for the lite map) need the rest, and each worker holds the style.
+ */
+export function mapWorkerCount(cores: number | undefined): number {
+  return Math.min(4, Math.max(1, Math.floor((cores || 2) / 2)));
+}
+
 let loading: Promise<typeof MapLibre> | undefined;
 
 export function loadGl(): Promise<typeof MapLibre> {
@@ -19,6 +29,7 @@ export function loadGl(): Promise<typeof MapLibre> {
   ]).then(
     ([m, worker]) => {
       m.setWorkerUrl(worker.default);
+      m.setWorkerCount(mapWorkerCount(navigator.hardwareConcurrency));
       gl = m;
       return m;
     },

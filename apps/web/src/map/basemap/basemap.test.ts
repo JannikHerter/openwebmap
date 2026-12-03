@@ -8,12 +8,15 @@ import {
   validateStyleMin,
 } from "@maplibre/maplibre-gl-style-spec";
 import { describe, expect, it } from "vitest";
+import { boxesOf } from "../../../scripts/build-country-boxes.ts";
 import { crossings } from "../../../scripts/build-country-outlines.ts";
 import { buildStyle, type StyleOptions } from "../style.ts";
 import { COUNTRY_OUTLINES } from "./countries.ts";
+import { COUNTRY_BOXES } from "./country-boxes.ts";
 import { DETAIL_ICONS, POI_KINDS, poiFilter, poiIcon, poiSprites } from "./pois.ts";
 import {
   SHIELD_CHAR_EM,
+  SHIELD_COUNTRIES,
   SHIELD_MARGIN_X,
   type ShieldCountry,
   shieldLayerId,
@@ -24,6 +27,31 @@ import {
 import { SPRITE_VERSION } from "./sprite-version.ts";
 
 type Props = Record<string, string | number | boolean>;
+
+/** A filter (MapLibre's own `within` among others) for a road line, in the zoom 12 tile of its first point. */
+function lineMatches(filter: unknown, line: [number, number][]): boolean {
+  const n = 2 ** 12;
+  const world = ([lon, lat]: [number, number]) => {
+    const r = (lat * Math.PI) / 180;
+    return [
+      ((lon + 180) / 360) * n,
+      ((1 - Math.log(Math.tan(r) + 1 / Math.cos(r)) / Math.PI) / 2) * n,
+    ];
+  };
+  const [x0, y0] = world(line[0] as [number, number]).map(Math.floor) as [number, number];
+  const geometry = [
+    line.map((p) => {
+      const [x, y] = world(p) as [number, number];
+      return { x: (x - x0) * 8192, y: (y - y0) * 8192 };
+    }),
+  ];
+  const parsed = createExpression(filter, "filter");
+  if (parsed.result !== "success") throw new Error("filter");
+  const feature = { type: "LineString", geometry, properties: {} } as never;
+  return Boolean(
+    parsed.value.evaluate({ zoom: 12 } as never, feature, {}, { z: 12, x: x0, y: y0 } as never),
+  );
+}
 
 /** Evaluates a style expression for one feature at one zoom. */
 function evaluate(expression: unknown, properties: Props, zoom = 18): unknown {
@@ -50,8 +78,9 @@ describe("the map style", () => {
   // built in the browser, not downloaded: the size is what MapLibre parses and compiles, once
   // per worker, and what the Android app ships per look (docs/map-style.md#changing-the-style).
   // Most of it is the shield layers (outlines, and expressions written for evaluation cost
-  // rather than size, see shields.ts): 650 kB compile in ~60 ms, 50 kB gzipped. The
-  // limit has no room left: a new layer needs size taken out of the shields first.
+  // rather than size, see shields.ts): 661 kB compile in ~60 ms, 50 kB gzipped. The quick
+  // country checks (country-boxes.ts) took it from 650 to 661 kB, for about half the time the
+  // shields add to loading a view; a new layer needs room made in the shields first.
   /** The layers of the light map whose filter a feature of `sourceLayer` passes. */
   const drawnBy = (sourceLayer: string, properties: Props) =>
     buildStyle(variants[0] as StyleOptions)
@@ -96,7 +125,7 @@ describe("the map style", () => {
 
   it("stays small enough to load fast (every shield layer carries the country outlines)", () => {
     const size = JSON.stringify(buildStyle(variants[0] as StyleOptions)).length;
-    expect(size).toBeLessThan(650_000);
+    expect(size).toBeLessThan(665_000);
   });
 });
 
@@ -216,30 +245,8 @@ describe("country outlines (for the shields)", () => {
   });
 
   it("roads onto islands and over dams are within one country (MapLibre's line rule)", () => {
-    /** MapLibre's own `within` for a line, in the zoom 12 tile of its first point. */
-    function lineWithin(code: keyof typeof COUNTRY_OUTLINES, line: [number, number][]): boolean {
-      const n = 2 ** 12;
-      const world = ([lon, lat]: [number, number]) => {
-        const r = (lat * Math.PI) / 180;
-        return [
-          ((lon + 180) / 360) * n,
-          ((1 - Math.log(Math.tan(r) + 1 / Math.cos(r)) / Math.PI) / 2) * n,
-        ];
-      };
-      const [x0, y0] = world(line[0] as [number, number]).map(Math.floor) as [number, number];
-      const geometry = [
-        line.map((p) => {
-          const [x, y] = world(p) as [number, number];
-          return { x: (x - x0) * 8192, y: (y - y0) * 8192 };
-        }),
-      ];
-      const parsed = createExpression(["within", COUNTRY_OUTLINES[code]] as never, "filter");
-      if (parsed.result !== "success") throw new Error("within");
-      const feature = { type: "LineString", geometry, properties: {} } as never;
-      return Boolean(
-        parsed.value.evaluate({ zoom: 12 } as never, feature, {}, { z: 12, x: x0, y: y0 } as never),
-      );
-    }
+    const lineWithin = (code: keyof typeof COUNTRY_OUTLINES, line: [number, number][]) =>
+      lineMatches(["within", COUNTRY_OUTLINES[code]], line);
     // the roads' own lines from the zoom 12 tiles (wider straits, like the Oosterschelde mouth
     // at 8 km, stay open: the coast push is 3 km)
     const links: [keyof typeof COUNTRY_OUTLINES, string, [number, number][]][] = [
@@ -272,6 +279,136 @@ describe("country outlines (for the shields)", () => {
       ],
     ];
     for (const [code, name, line] of links) expect(lineWithin(code, line), name).toBe(true);
+  });
+
+  it("the quick checks before the outline (country-boxes.ts) give the outline's answer", () => {
+    // the country part of each shield layer's filter, and the outline alone
+    const quick = (country: ShieldCountry) => {
+      const layer = shieldLayers("basemap").find((l) => l.id === shieldLayerId(country, 0));
+      const filter = (layer as { filter?: unknown[] } | undefined)?.filter as unknown[];
+      return filter[filter.length - 1];
+    };
+    const outline = (country: ShieldCountry) =>
+      country === "other"
+        ? ["!", ["any", ...Object.values(COUNTRY_OUTLINES).map((o) => ["within", o])]]
+        : ["within", COUNTRY_OUTLINES[country]];
+    const roads: [string, [number, number][]][] = [
+      [
+        "Köln",
+        [
+          [6.95, 50.94],
+          [6.97, 50.95],
+        ],
+      ],
+      [
+        "Geisingen",
+        [
+          [9.36, 48.32],
+          [9.37, 48.33],
+        ],
+      ],
+      // across two of Germany's inner rectangles (8.252°E): no rectangle holds it, the outline does
+      [
+        "Baden-Baden",
+        [
+          [8.2, 48.76],
+          [8.3, 48.77],
+        ],
+      ],
+      [
+        "Amsterdam",
+        [
+          [4.89, 52.37],
+          [4.9, 52.38],
+        ],
+      ],
+      [
+        "Brussels",
+        [
+          [4.35, 50.84],
+          [4.36, 50.85],
+        ],
+      ],
+      [
+        "Luxembourg",
+        [
+          [6.13, 49.61],
+          [6.14, 49.62],
+        ],
+      ],
+      // near and across borders: only the outline knows
+      [
+        "Aachen",
+        [
+          [6.08, 50.77],
+          [6.09, 50.78],
+        ],
+      ],
+      [
+        "Aachen–Vaals",
+        [
+          [6.09, 50.775],
+          [5.98, 50.77],
+        ],
+      ],
+      [
+        "Kerkrade–Herzogenrath",
+        [
+          [6.0, 50.87],
+          [6.12, 50.87],
+        ],
+      ],
+      [
+        "Maastricht",
+        [
+          [5.69, 50.85],
+          [5.7, 50.86],
+        ],
+      ],
+      [
+        "Trier–Luxembourg",
+        [
+          [6.5, 49.7],
+          [6.4, 49.65],
+        ],
+      ],
+      [
+        "Paris",
+        [
+          [2.35, 48.85],
+          [2.36, 48.86],
+        ],
+      ],
+      [
+        "Lille",
+        [
+          [3.06, 50.63],
+          [3.07, 50.64],
+        ],
+      ],
+    ];
+    for (const country of SHIELD_COUNTRIES)
+      for (const [name, line] of roads)
+        expect(lineMatches(quick(country), line), `${name} in ${country}`).toBe(
+          lineMatches(outline(country), line),
+        );
+    // and the roads above are the cases they're meant to be
+    expect(roads.filter(([, l]) => lineMatches(outline("other"), l)).map(([n]) => n)).toEqual([
+      "Aachen–Vaals",
+      "Kerkrade–Herzogenrath",
+      "Trier–Luxembourg",
+      "Paris",
+      "Lille",
+    ]);
+  });
+
+  it("country-boxes.ts is what scripts/build-country-boxes.ts makes of the outlines", () => {
+    for (const country of Object.keys(COUNTRY_OUTLINES) as (keyof typeof COUNTRY_OUTLINES)[]) {
+      const { inner, bounds } = boxesOf(country);
+      expect({ inner, bounds }, `${country}: run node scripts/build-country-boxes.ts`).toEqual(
+        COUNTRY_BOXES[country],
+      );
+    }
   });
 
   it("don't cross themselves (MapLibre's `within` counts a fold as outside)", () => {

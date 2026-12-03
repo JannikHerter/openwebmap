@@ -86,13 +86,15 @@ function shieldItem(id: string, color: keyof typeof SHIELD_COLORS): Item {
     id,
     width: w,
     height: h,
-    stretch: { x: [5, 19], y: [5, 13], content: [4, 3, 20, 15] },
+    // a slim box: the text fills the content box (MapLibre's line height, no padding
+    // above and below), with 3 px beside it and 2 px above and below for the border
+    stretch: { x: [5, 19], y: [5, 13], content: [3, 2, 21, 16] },
     svg: (r) => {
       // a thin dark rim around light borders, so white shields stand out on light roads
       const rim = c.border === "#ffffff" ? "rgba(0,0,0,0.45)" : "none";
       return `<svg xmlns="http://www.w3.org/2000/svg" width="${w * r}" height="${h * r}" viewBox="0 0 ${w} ${h}">
 <rect x="0.5" y="0.5" width="${w - 1}" height="${h - 1}" rx="3.5" fill="${rim}"/>
-<rect x="1" y="1" width="${w - 2}" height="${h - 2}" rx="3" fill="${c.fill}" stroke="${c.border}" stroke-width="1.3"/></svg>`;
+<rect x="1" y="1" width="${w - 2}" height="${h - 2}" rx="3" fill="${c.fill}" stroke="${c.border}" stroke-width="1"/></svg>`;
     },
   };
 }
