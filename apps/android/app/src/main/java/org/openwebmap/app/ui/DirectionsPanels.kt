@@ -33,6 +33,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.text.input.KeyboardType
+import org.openwebmap.app.core.api.EV_USABLE
+import org.openwebmap.app.core.api.chargingMinutes
 import org.openwebmap.app.core.api.hasSteps
 import org.openwebmap.app.core.model.BikeType
 import org.openwebmap.app.core.model.Vehicle
@@ -193,8 +195,8 @@ internal val BikeType.label: Int
         BikeType.EBIKE -> R.string.bikeEbike
     }
 
-/** A truck's height or weight being typed in. */
-private enum class TruckField { HEIGHT, WEIGHT }
+/** A number of the options being typed in: a truck's height or weight, an electric car's range. */
+private enum class OptionField { HEIGHT, WEIGHT, EV_RANGE }
 
 /**
  * The options of the tab (web: DirectionsPanel.tsx `RouteOptionsForm`): the vehicle and what
@@ -204,7 +206,7 @@ private enum class TruckField { HEIGHT, WEIGHT }
 @Composable
 private fun RouteOptionChips(vm: AppViewModel, prefs: Prefs) {
     val o = prefs.routeOptions
-    var editing by remember { mutableStateOf<TruckField?>(null) }
+    var editing by remember { mutableStateOf<OptionField?>(null) }
     Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         when (prefs.mode) {
             TravelMode.CAR -> {
@@ -212,11 +214,20 @@ private fun RouteOptionChips(vm: AppViewModel, prefs: Prefs) {
                     vm.setOptions(o.copy(vehicle = it))
                 }
                 if (o.vehicle == Vehicle.TRUCK) {
-                    FilterChip(true, { editing = TruckField.HEIGHT }, { Text("${stringResource(R.string.truckHeight)}: ${number(o.truckHeightM)}") }, Modifier.testTag("truckHeight"))
-                    FilterChip(true, { editing = TruckField.WEIGHT }, { Text("${stringResource(R.string.truckWeight)}: ${number(o.truckWeightT)}") }, Modifier.testTag("truckWeight"))
+                    FilterChip(true, { editing = OptionField.HEIGHT }, { Text("${stringResource(R.string.truckHeight)}: ${number(o.truckHeightM)}") }, Modifier.testTag("truckHeight"))
+                    FilterChip(true, { editing = OptionField.WEIGHT }, { Text("${stringResource(R.string.truckWeight)}: ${number(o.truckWeightT)}") }, Modifier.testTag("truckWeight"))
                 }
                 FilterChip(o.avoidTolls, { vm.setOptions(o.copy(avoidTolls = !o.avoidTolls)) }, { Text(stringResource(R.string.avoidTolls)) })
                 FilterChip(o.avoidHighways, { vm.setOptions(o.copy(avoidHighways = !o.avoidHighways)) }, { Text(stringResource(R.string.avoidHighways)) })
+                if (o.vehicle == Vehicle.CAR) {
+                    FilterChip(
+                        o.electric,
+                        { editing = OptionField.EV_RANGE },
+                        { Text(if (o.electric) "${stringResource(R.string.evRange)}: ${o.evRangeKm}" else "${stringResource(R.string.evRange)}: ${stringResource(R.string.evRangeNone)}") },
+                        Modifier.testTag("evRange"),
+                        leadingIcon = { OwmIcon(R.drawable.ic_charging, null, size = 16.dp) },
+                    )
+                }
                 if (o.vehicle != Vehicle.TRUCK) {
                     FilterChip(
                         o.eco,
@@ -240,13 +251,25 @@ private fun RouteOptionChips(vm: AppViewModel, prefs: Prefs) {
         }
         FilterChip(o.avoidFerries, { vm.setOptions(o.copy(avoidFerries = !o.avoidFerries)) }, { Text(stringResource(R.string.avoidFerries)) })
     }
-    editing?.let { field ->
-        val height = field == TruckField.HEIGHT
-        NumberDialog(
-            title = stringResource(if (height) R.string.truckHeight else R.string.truckWeight),
-            value = if (height) o.truckHeightM else o.truckWeightT,
+    when (editing) {
+        null -> Unit
+        OptionField.EV_RANGE -> NumberDialog(
+            title = stringResource(R.string.evRange),
+            initial = if (o.electric) o.evRangeKm.toString() else "",
+            placeholder = stringResource(R.string.evRangeNone),
+            // empty or under 50 km: not electric (as the web app's field)
+            parse = { t -> if (t.isBlank()) 0.0 else t.trim().toIntOrNull()?.takeIf { it >= 0 }?.toDouble() },
             onDismiss = { editing = null },
-        ) { v -> vm.setOptions(if (height) o.copy(truckHeightM = v) else o.copy(truckWeightT = v)) }
+        ) { v -> vm.setOptions(o.copy(evRangeKm = if (v >= 50) v.toInt().coerceAtMost(1000) else 0)) }
+        else -> {
+            val height = editing == OptionField.HEIGHT
+            NumberDialog(
+                title = stringResource(if (height) R.string.truckHeight else R.string.truckWeight),
+                initial = number(if (height) o.truckHeightM else o.truckWeightT),
+                parse = { t -> t.replace(',', '.').toDoubleOrNull()?.takeIf { it > 0 && it.isFinite() } },
+                onDismiss = { editing = null },
+            ) { v -> vm.setOptions(if (height) o.copy(truckHeightM = v) else o.copy(truckWeightT = v)) }
+        }
     }
 }
 
@@ -276,11 +299,11 @@ private fun <T> ChoiceChip(label: String, selected: Boolean, choices: List<Pair<
     }
 }
 
-/** A number typed in (a truck's height or weight); only a positive one is taken. */
+/** A number typed in (a truck's height or weight, a range); `parse` says what is taken. */
 @Composable
-private fun NumberDialog(title: String, value: Double, onDismiss: () -> Unit, onValue: (Double) -> Unit) {
-    var text by remember { mutableStateOf(number(value)) }
-    val parsed = text.replace(',', '.').toDoubleOrNull()?.takeIf { it > 0 && it.isFinite() }
+private fun NumberDialog(title: String, initial: String, parse: (String) -> Double?, onDismiss: () -> Unit, placeholder: String? = null, onValue: (Double) -> Unit) {
+    var text by remember { mutableStateOf(initial) }
+    val parsed = parse(text)
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(title) },
@@ -290,6 +313,7 @@ private fun NumberDialog(title: String, value: Double, onDismiss: () -> Unit, on
                 { text = it },
                 singleLine = true,
                 isError = parsed == null,
+                placeholder = placeholder?.let { { Text(it) } },
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                 modifier = Modifier.testTag("numberField"),
             )
@@ -318,6 +342,53 @@ private fun EnergyLine(route: Route, electric: Boolean, locale: Locale) {
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
+    }
+}
+
+/** Fast chargers to stop at when the range doesn't cover the trip; one tap adds them (web: EvStops.tsx). */
+@Composable
+private fun EvStops(vm: AppViewModel, plan: EvPlan, stopsNow: Int, rangeKm: Int, strings: AppStrings, locale: Locale) {
+    @Composable
+    fun note(text: Int, error: Boolean = false) = Text(
+        stringResource(text),
+        Modifier.padding(horizontal = 16.dp, vertical = 4.dp).testTag("evNote"),
+        style = MaterialTheme.typography.bodyMedium,
+        color = if (error) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+    val stops = plan.stops
+    when {
+        !plan.needed -> note(R.string.evNoStop)
+        plan.load == Load.LOADING -> StatusRow(stringResource(R.string.evPlanning), loading = true)
+        plan.load == Load.ERROR -> note(R.string.evUnavailable, error = true)
+        stops == null -> note(R.string.evNoCharger, error = true)
+        stops.isEmpty() -> note(R.string.evCovered)
+        else -> Column(Modifier.padding(horizontal = 16.dp, vertical = 4.dp).testTag("evStops")) {
+            val minutes = chargingMinutes(stops, plan.route.lengthM, rangeKm * 1000 * EV_USABLE)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                OwmIcon(R.drawable.ic_charging, null, size = 16.dp)
+                Text(stringResource(R.string.evStopsN, stops.size.toString()), Modifier.padding(start = 6.dp), style = MaterialTheme.typography.titleSmall)
+            }
+            stops.forEachIndexed { i, s ->
+                val name = s.location.name ?: s.location.operator ?: stringResource(R.string.charging)
+                val what = listOf(
+                    "${number(s.powerKw)} kW",
+                    stringResource(R.string.evAfter, formatDistance(s.alongM, locale)),
+                    stringResource(R.string.evChargeMin, minutes[i].toString()),
+                ).joinToString(" · ")
+                Text("${i + 1}. $name · $what", Modifier.padding(top = 4.dp), style = MaterialTheme.typography.bodyMedium)
+            }
+            val total = minutes.sum()
+            Text(
+                stringResource(R.string.evTotal, formatDuration(total * 60.0, strings), formatDuration(plan.route.timeS + total * 60, strings)),
+                Modifier.padding(top = 6.dp),
+                style = MaterialTheme.typography.bodyMedium,
+            )
+            TextButton(onClick = vm::addEvStops, enabled = stopsNow + stops.size <= MAX_STOPS, modifier = Modifier.testTag("evAddStops")) {
+                OwmIcon(R.drawable.ic_plus, null, size = 16.dp)
+                Text(stringResource(R.string.evAddStops), Modifier.padding(start = 6.dp))
+            }
+            Text(stringResource(R.string.evNote), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
     }
 }
 
@@ -443,6 +514,7 @@ private fun RouteResults(vm: AppViewModel, ui: UiState, prefs: Prefs, strings: A
         ui.route?.let { route ->
             val o = prefs.routing
             if (route.mode == TravelMode.CAR && o.vehicle != Vehicle.TRUCK) EnergyLine(route, o.electric, locale)
+            ui.ev?.takeIf { it.route === route }?.let { EvStops(vm, it, ui.via.size, o.evRangeKm, strings, locale) }
             if (route.mode == TravelMode.WALK && o.wheelchair && hasSteps(route)) {
                 Text(
                     stringResource(R.string.wheelchairSteps),

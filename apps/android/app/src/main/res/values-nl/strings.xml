@@ -298,4 +298,17 @@
     <string name="optimizeStops">Volgorde van stops optimaliseren</string>
     <string name="optimizing">Bezig met optimaliseren…</string>
     <string name="optimizeFailed">De stops konden niet worden geoptimaliseerd.</string>
+    <string name="evRange">Elektrische auto: bereik (km)</string>
+    <string name="evRangeNone">geen EV</string>
+    <string name="evStopsN">Laadstops: %1$s</string>
+    <string name="evAfter">na %1$s</string>
+    <string name="evChargeMin">≈ %1$s min laden</string>
+    <string name="evTotal">Ongeveer %1$s laden: %2$s met de stops.</string>
+    <string name="evAddStops">Aan de route toevoegen</string>
+    <string name="evNote">Snelladers (vanaf 50 kW) langs de route, telkens volgeladen verder. Controleer de beschikbaarheid voor vertrek.</string>
+    <string name="evNoStop">Het bereik is genoeg zonder te laden.</string>
+    <string name="evPlanning">Laadpunten onderweg zoeken…</string>
+    <string name="evUnavailable">Laadpalen kunnen nu niet worden opgezocht. Probeer het later opnieuw.</string>
+    <string name="evNoCharger">Op een deel van de route is geen snellader gevonden.</string>
+    <string name="evCovered">De laadstops op deze route zijn genoeg voor de rit.</string>
 </resources>

@@ -298,4 +298,17 @@
     <string name="optimizeStops">Reihenfolge der Stopps optimieren</string>
     <string name="optimizing">Wird optimiert …</string>
     <string name="optimizeFailed">Die Stopps konnten nicht optimiert werden.</string>
+    <string name="evRange">Elektroauto: Reichweite (km)</string>
+    <string name="evRangeNone">kein E-Auto</string>
+    <string name="evStopsN">Ladestopps: %1$s</string>
+    <string name="evAfter">nach %1$s</string>
+    <string name="evChargeMin">≈ %1$s min laden</string>
+    <string name="evTotal">Etwa %1$s Laden: %2$s mit den Stopps.</string>
+    <string name="evAddStops">Zur Route hinzufügen</string>
+    <string name="evNote">Schnelllader (ab 50 kW) entlang der Route, jeweils voll geladen weiter. Prüfen Sie die Verfügbarkeit vor der Fahrt.</string>
+    <string name="evNoStop">Die Reichweite reicht ohne Laden.</string>
+    <string name="evPlanning">Ladestationen auf dem Weg werden gesucht …</string>
+    <string name="evUnavailable">Ladestationen können gerade nicht abgefragt werden. Bitte später erneut versuchen.</string>
+    <string name="evNoCharger">Auf einem Teil der Route wurde keine Schnellladestation gefunden.</string>
+    <string name="evCovered">Die Ladestopps auf dieser Route reichen für die Fahrt.</string>
 </resources>

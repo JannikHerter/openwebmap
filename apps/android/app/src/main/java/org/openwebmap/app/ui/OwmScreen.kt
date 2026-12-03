@@ -382,7 +382,7 @@ private fun MapEffects(
     val transitLegs = if (nav != null) emptyList() else (ui.itinerary ?: ui.transit?.itineraries?.firstOrNull() ?: ui.transit?.walk)?.legs.orEmpty()
     LaunchedEffect(c, transitLegs) { c.setTransit(transitLegs) }
     LaunchedEffect(c, nav?.congestion) { c.setCongestion(nav?.congestion ?: emptyList()) }
-    LaunchedEffect(c, ui.place, ui.to, ui.from, ui.via, ui.categoryPlaces, ui.along, ui.panel, nav?.destination, prefs.transit) {
+    LaunchedEffect(c, ui.place, ui.to, ui.from, ui.via, ui.categoryPlaces, ui.along, ui.ev, ui.panel, nav?.destination, prefs.transit) {
         val markers = buildList {
             if (nav != null) {
                 nav.destination?.let { add(it to "destination") }
@@ -397,6 +397,8 @@ private fun MapEffects(
                     ui.to?.let { add(it to "destination") }
                     // what was found along the route (web: AlongRoute.tsx's purple dots)
                     if (!prefs.transit) ui.along?.places?.forEach { add(it.place to "along") }
+                    // the suggested charging stops, before they are added (web: EvStops.tsx's green dots)
+                    if (!prefs.transit) ui.ev?.stops?.forEach { add(org.openwebmap.app.core.model.Place(id = it.location.id, name = it.location.name.orEmpty(), lngLat = it.location.at) to "charge") }
                 } else {
                     ui.place?.let { add(it to "selected") }
                 }

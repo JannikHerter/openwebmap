@@ -1,0 +1,117 @@
+package org.openwebmap.app.core.api
+
+import kotlinx.coroutines.test.runTest
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
+import org.junit.Test
+import org.openwebmap.app.core.geo.LngLat
+import org.openwebmap.app.core.geo.cumulative
+import org.openwebmap.app.core.geo.decodePolyline
+import org.openwebmap.app.testing.FakeHttp
+import org.openwebmap.app.testing.ok
+
+/** A port of the web app's directions/ev.test.ts, plus the requests to the charging service. */
+class EvTest {
+    // a straight 100 km route east from Cologne
+    private val shape = List(101) { LngLat(6.96 + it * 0.0142, 50.94) }
+    private val cum = cumulative(shape)
+    private fun charger(id: String, lon: Double, kw: Double, dc: Boolean = true, available: Int? = null) = ChargeLocation(
+        id = id,
+        lngLat = listOf(lon, 50.945),
+        connectors = listOf(ChargeConnectors(plug = if (dc) "ccs" else "type2", powerKw = kw, dc = dc, total = 2, available = available)),
+        source = "bnetza",
+    )
+
+    @Test
+    fun `takes a high-power charger over a slower one further along, near the route`() {
+        val stop = pickCharger(
+            listOf(
+                charger("slow", 7.6, 22.0, dc = false),
+                charger("early", 7.4, 150.0),
+                charger("late", 7.8, 50.0),
+                charger("too-late", 8.3, 300.0),
+                charger("far-off", 7.85, 300.0).copy(lngLat = listOf(7.85, 51.1)),
+            ),
+            shape, cum, 30_000.0, 70_000.0,
+        )
+        assertEquals("early", stop?.location?.id)
+    }
+
+    @Test
+    fun `among chargers of one class, the one furthest along - for the last stop, the middle`() {
+        val options = listOf(charger("a", 7.4, 150.0), charger("b", 7.6, 175.0), charger("c", 7.8, 150.0))
+        assertEquals("c", pickCharger(options, shape, cum, 30_000.0, 70_000.0)?.location?.id)
+        assertEquals("b", pickCharger(options, shape, cum, 30_000.0, 70_000.0, middle = true)?.location?.id)
+    }
+
+    @Test
+    fun `skips CHAdeMO-only stations and prefers one with a free point`() {
+        val chademo = charger("chademo", 7.8, 100.0).copy(connectors = listOf(ChargeConnectors("chademo", 100.0, true, 1)))
+        val full = charger("full", 7.7, 150.0, available = 0)
+        val free = charger("free", 7.4, 50.0, available = 1)
+        assertEquals("free", pickCharger(listOf(chademo, full, free), shape, cum, 30_000.0, 70_000.0)?.location?.id)
+        // a full one is still better than nothing
+        assertEquals("full", pickCharger(listOf(chademo, full), shape, cum, 30_000.0, 70_000.0)?.location?.id)
+    }
+
+    @Test
+    fun `charges what the next leg needs`() {
+        val loc = charger("a", 7.0, 150.0)
+        // 400 km with 200 km usable: empty at 200 km, the next 100 km need 20 kWh at 127.5 kW
+        // ≈ 9 min; empty again at 300 km, 100 km more at 50 kW (42.5 kW) ≈ 28 min
+        assertEquals(
+            listOf(9, 28),
+            chargingMinutes(listOf(ChargingStop(loc, 200_000.0, 150.0), ChargingStop(loc, 300_000.0, 50.0)), 400_000.0, 200_000.0),
+        )
+        // the last stop 8 km short: a short top-up, not a full charge
+        assertEquals(listOf(5), chargingMinutes(listOf(ChargingStop(loc, 195_000.0, 150.0)), 208_000.0, 200_000.0))
+    }
+
+    private val http = FakeHttp()
+    private val charging = ChargingApi(http)
+
+    // 300 km straight east, 250 km range (200 km usable)
+    private val long = List(301) { LngLat(6 + it * 0.0142, 50.94) }
+
+    @Test
+    fun `charges at stops already on the route instead of suggesting new ones`() = runTest {
+        assertEquals(emptyList<ChargingStop>(), planChargingStops(charging, long, 250, listOf(150_000.0)))
+        assertTrue(http.requests.isEmpty())
+    }
+
+    @Test
+    fun `asks for fast chargers near the stretch before the range runs out, and stops at the best`() = runTest {
+        http.on("/api/places/v1/charging/along") { r ->
+            // the stretch asked: from 60 % of the usable range to all of it, as a line
+            val line = decodePolyline(r.param("line")!!, 5)
+            assertTrue(line.first().lon > 6 + 0.0142 * 115 && line.last().lon < 6 + 0.0142 * 205)
+            assertEquals("50", r.param("minKw"))
+            assertEquals("2000", r.param("within"))
+            ok("""{"locations":[{"id":"x","lngLat":[${6 + 0.0142 * 180},50.941],"connectors":[{"plug":"ccs","powerKw":150,"dc":true,"total":4}],"source":"ndw"}],"fetched":{}}""")
+        }
+        val stops = planChargingStops(charging, long, 250)!!
+        assertEquals(listOf("x"), stops.map { it.location.id })
+        assertEquals(150.0, stops[0].powerKw, 0.0)
+        assertTrue(stops[0].alongM in 175_000.0..185_000.0)
+    }
+
+    @Test
+    fun `no charger is null, no answer from the service is an error of its own`() = runTest {
+        http.on("/api/places/v1/charging/along") { ok("""{"locations":[],"fetched":{}}""") }
+        assertNull(planChargingStops(charging, long, 250))
+        http.on("/api/places/v1/charging/along") { org.openwebmap.app.core.api.HttpResponse(502, "") }
+        try {
+            planChargingStops(charging, long, 250)
+            fail("expected ChargersUnavailableException")
+        } catch (_: ChargersUnavailableException) {
+        }
+    }
+
+    @Test
+    fun `a range that covers the trip asks for nothing`() = runTest {
+        assertEquals(emptyList<ChargingStop>(), planChargingStops(charging, long, 500))
+        assertTrue(http.requests.isEmpty())
+    }
+}

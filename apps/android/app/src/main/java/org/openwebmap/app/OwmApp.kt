@@ -33,6 +33,7 @@ import org.openwebmap.app.core.api.Geocoder
 import org.openwebmap.app.core.api.Http
 import org.openwebmap.app.core.api.Router
 import org.openwebmap.app.core.api.PlacesApi
+import org.openwebmap.app.core.api.ChargingApi
 import org.openwebmap.app.core.api.TrafficApi
 import org.openwebmap.app.core.api.TransitApi
 import org.openwebmap.app.core.nav.NavigationSession
@@ -141,6 +142,7 @@ class AppContainer(
         strings::arriveAtStop,
     )
     val traffic = TrafficApi(http)
+    val charging = ChargingApi(http)
     val transit = TransitApi(http) { strings.language }
     val placeInfo = PlacesApi(http) { strings.language }
     val images = Images(http)

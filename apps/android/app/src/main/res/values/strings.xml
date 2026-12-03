@@ -299,4 +299,17 @@
     <string name="optimizeStops">Optimise stop order</string>
     <string name="optimizing">Optimising…</string>
     <string name="optimizeFailed">Couldn\'t optimise the stops.</string>
+    <string name="evRange">Electric car: range (km)</string>
+    <string name="evRangeNone">not electric</string>
+    <string name="evStopsN">Charging stops: %1$s</string>
+    <string name="evAfter">after %1$s</string>
+    <string name="evChargeMin">≈ %1$s min charging</string>
+    <string name="evTotal">About %1$s of charging: %2$s with the stops.</string>
+    <string name="evAddStops">Add them to the route</string>
+    <string name="evNote">Fast chargers (50 kW and more) along the route, leaving each one fully charged. Check availability before you go.</string>
+    <string name="evNoStop">The range covers this trip without charging.</string>
+    <string name="evPlanning">Looking for chargers on the way…</string>
+    <string name="evUnavailable">Chargers can\'t be looked up right now. Try again later.</string>
+    <string name="evNoCharger">No fast charger found near part of the route.</string>
+    <string name="evCovered">The charging stops on this route cover the trip.</string>
 </resources>

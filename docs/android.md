@@ -134,8 +134,11 @@ OwmApp.kt      AppContainer: everything that lives as long as the process
   route for what is asked about it after), fuel-saving (at most 100 km/h), the kind of bike, a
   route for a wheelchair on foot (asked again around steps and escalators, said when there is
   no way round; the same setting as step-free walks in public transport). A car route shows a
-  rough fuel estimate (`core/model/Fuel.kt`, the web app's `directions/fuel.ts`). With two
-  stops or more, "Optimise stop order" (Valhalla's `optimized_route`).
+  rough fuel estimate (`core/model/Fuel.kt`, the web app's `directions/fuel.ts`), or the
+  energy of an electric car with its range: then fast chargers to stop at when the range
+  doesn't cover the trip, added as stops with one tap (`core/api/Ev.kt` and `Charging.kt`,
+  the web app's `directions/ev.ts` and `charging/charging.ts`). With two stops or more,
+  "Optimise stop order" (Valhalla's `optimized_route`).
 - **Lane guidance** (`Router.lanes`): the router's lanes at each turn (Valhalla's
   `trace_route` in OSRM format on the route's shape, as the web app's `directions/routeDetails.ts`), shown
   from 2 km before a turn where some lanes don't lead on, on the phone and in the car (the

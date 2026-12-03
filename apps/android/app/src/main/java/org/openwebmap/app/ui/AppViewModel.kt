@@ -51,6 +51,11 @@ import org.openwebmap.app.core.model.Place
 import org.openwebmap.app.core.model.PlaceLabel
 import org.openwebmap.app.core.model.Route
 import org.openwebmap.app.core.model.RouteOptions
+import org.openwebmap.app.core.api.ChargersUnavailableException
+import org.openwebmap.app.core.api.ChargingStop
+import org.openwebmap.app.core.api.EV_USABLE
+import org.openwebmap.app.core.api.alongOf
+import org.openwebmap.app.core.api.planChargingStops
 import org.openwebmap.app.core.model.TrafficEvent
 import org.openwebmap.app.core.model.TravelMode
 import org.openwebmap.app.core.model.withLabel
@@ -142,6 +147,8 @@ data class UiState(
     val incidents: List<TrafficEvent> = emptyList(),
     /** Search along the selected route: the kind of place asked for, and what was found. */
     val along: AlongSearch? = null,
+    /** An electric car's charging stops for the selected route (null: not electric, or not asked). */
+    val ev: EvPlan? = null,
     val event: TrafficEvent? = null,
     val eventLoad: Load = Load.IDLE,
     /** The map keeps the device's position in the middle. */
@@ -165,6 +172,13 @@ data class UiState(
     val panel: Panel get() = stack.last()
     val route: Route? get() = routes.getOrNull(selectedRoute)
 }
+
+/**
+ * Charging stops for `route` (web: EvStops.tsx). `LOADING`: being looked for; `DONE` with
+ * `stops` null: no fast charger found for part of the route; `ERROR`: the chargers could not
+ * be looked up. `needed` false: the range covers the trip.
+ */
+data class EvPlan(val route: Route, val needed: Boolean, val load: Load = Load.LOADING, val stops: List<ChargingStop>? = null)
 
 /** Panels of a route being planned or looked at: a tap on the map's empty spots leaves them be. */
 private val ROUTE_PANELS = setOf(Panel.DIRECTIONS, Panel.STEPS, Panel.TRANSIT_TRIP)
@@ -1047,6 +1061,67 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         alongJob?.cancel()
         _ui.update { it.copy(selectedRoute = index, incidents = emptyList(), along = null) }
         loadIncidents()
+        planEv()
+    }
+
+    // ---- an electric car's charging stops ------------------------------------------------------
+
+    private var evJob: Job? = null
+
+    /**
+     * Fast chargers to stop at when the range of the electric car doesn't cover the selected
+     * route; charging stations already among the stops count as charging there (web:
+     * EvStops.tsx, directions/ev.ts).
+     */
+    private fun planEv() {
+        evJob?.cancel()
+        val s = _ui.value
+        val route = s.route
+        val options = prefs.value.routing
+        if (route == null || prefs.value.transit || route.mode != TravelMode.CAR || !options.electric) {
+            _ui.update { it.copy(ev = null) }
+            return
+        }
+        val needed = route.lengthM > options.evRangeKm * 1000 * EV_USABLE
+        if (!needed) {
+            _ui.update { it.copy(ev = EvPlan(route, needed = false, load = Load.DONE)) }
+            return
+        }
+        _ui.update { it.copy(ev = EvPlan(route, needed = true)) }
+        val chargedAt = s.via.filter { it.category == "amenity=charging_station" }.map { alongOf(route.shape, it.lngLat) }
+        evJob = viewModelScope.launch {
+            val plan = try {
+                EvPlan(route, true, Load.DONE, planChargingStops(c.charging, route.shape, options.evRangeKm, chargedAt))
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: ChargersUnavailableException) {
+                EvPlan(route, true, Load.ERROR)
+            } catch (_: Exception) {
+                EvPlan(route, true, Load.DONE, null)
+            }
+            _ui.update { if (it.route === route) it.copy(ev = plan) else it }
+        }
+    }
+
+    /** The suggested charging stops become stops of the trip, in the order they come (the destination stays last). */
+    fun addEvStops() {
+        val s = _ui.value
+        val plan = s.ev ?: return
+        val route = s.route ?: return
+        val stops = plan.stops.orEmpty()
+        if (plan.route !== route || stops.isEmpty() || s.via.size + stops.size > MAX_STOPS) return
+        val chargers = stops.map { stop ->
+            stop.alongM to Place(
+                id = stop.location.id,
+                name = stop.location.name ?: stop.location.operator ?: getApplication<Application>().getString(org.openwebmap.app.R.string.charging),
+                lngLat = stop.location.at,
+                category = "amenity=charging_station",
+                address = stop.location.address,
+            )
+        }
+        val via = (s.via.map { alongOf(route.shape, it.lngLat) to it } + chargers).sortedBy { it.first }.map { it.second }
+        _ui.update { it.copy(via = via, ev = null) }
+        loadRoutes()
     }
 
     // ---- search along the route ---------------------------------------------------------------
@@ -1104,14 +1179,15 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         routeJob?.cancel()
         incidentsJob?.cancel()
         alongJob?.cancel()
+        evJob?.cancel()
         val transit = prefs.value.transit
         _ui.update {
             // what was found along the routes of before is not along the new ones
             if (keepShown && !transit && it.routes.isNotEmpty()) {
-                it.copy(routeLoad = RouteLoad.LOADING, transitPaging = false, along = null, optimizeLoad = Load.IDLE)
+                it.copy(routeLoad = RouteLoad.LOADING, transitPaging = false, along = null, optimizeLoad = Load.IDLE, ev = null)
             } else it.copy(
                 routes = emptyList(), selectedRoute = 0, routeLoad = RouteLoad.LOADING, incidents = emptyList(), along = null,
-                optimizeLoad = Load.IDLE,
+                optimizeLoad = Load.IDLE, ev = null,
                 transit = null, itinerary = null, transitPaging = false,
             )
         }
@@ -1154,6 +1230,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 _ui.update { it.copy(routes = routes, selectedRoute = 0, routeLoad = RouteLoad.READY, incidents = emptyList()) }
                 routes.firstOrNull()?.let { _camera.trySend(CameraCommand.Fit(bboxOf(it.shape))) }
                 loadIncidents()
+                planEv()
             } catch (e: RoutingException) {
                 _ui.update {
                     it.copy(

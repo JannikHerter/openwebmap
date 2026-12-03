@@ -298,4 +298,17 @@
     <string name="optimizeStops">Optimiser l\'ordre des étapes</string>
     <string name="optimizing">Optimisation…</string>
     <string name="optimizeFailed">Les étapes n\'ont pas pu être optimisées.</string>
+    <string name="evRange">Voiture électrique : autonomie (km)</string>
+    <string name="evRangeNone">pas électrique</string>
+    <string name="evStopsN">Arrêts de recharge : %1$s</string>
+    <string name="evAfter">après %1$s</string>
+    <string name="evChargeMin">≈ %1$s min de recharge</string>
+    <string name="evTotal">Environ %1$s de recharge : %2$s avec les arrêts.</string>
+    <string name="evAddStops">Les ajouter à l\'itinéraire</string>
+    <string name="evNote">Bornes rapides (50 kW et plus) le long de l\'itinéraire, en repartant chaque fois avec une batterie pleine. Vérifiez la disponibilité avant de partir.</string>
+    <string name="evNoStop">L\'autonomie couvre ce trajet sans recharge.</string>
+    <string name="evPlanning">Recherche de bornes sur le trajet…</string>
+    <string name="evUnavailable">Les bornes ne peuvent pas être recherchées pour le moment. Réessayez plus tard.</string>
+    <string name="evNoCharger">Aucune borne rapide trouvée près d\'une partie de l\'itinéraire.</string>
+    <string name="evCovered">Les arrêts de recharge de cet itinéraire couvrent le trajet.</string>
 </resources>
