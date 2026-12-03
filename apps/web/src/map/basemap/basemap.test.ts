@@ -14,6 +14,7 @@ import { COUNTRY_OUTLINES } from "./countries.ts";
 import { DETAIL_ICONS, POI_KINDS, poiFilter, poiIcon, poiSprites } from "./pois.ts";
 import {
   SHIELD_CHAR_EM,
+  SHIELD_MARGIN_X,
   type ShieldCountry,
   shieldLayerId,
   shieldLayers,
@@ -46,11 +47,13 @@ describe("the map style", () => {
     });
   }
 
-  // built in the browser, not downloaded: the size is what MapLibre parses and hands to its
-  // workers, and what the Android app ships per look (docs/map-style.md#changing-the-style)
+  // built in the browser, not downloaded: the size is what MapLibre parses and compiles, once
+  // per worker, and what the Android app ships per look (docs/map-style.md#changing-the-style).
+  // Most of it is the shield layers (outlines, and expressions written for evaluation cost
+  // rather than size, see shields.ts): 640 kB compile in ~60 ms, 50 kB gzipped.
   it("stays small enough to load fast (every shield layer carries the country outlines)", () => {
     const size = JSON.stringify(buildStyle(variants[0] as StyleOptions)).length;
-    expect(size).toBeLessThan(550_000);
+    expect(size).toBeLessThan(650_000);
   });
 });
 
@@ -120,6 +123,21 @@ describe("the sprite (public/map-sprites, build-sprites)", () => {
       expect(Object.keys(json).toSorted(), sheet).toEqual(expected);
     }
   });
+
+  it("shields are as wide outside their content box as the shield spacing assumes", () => {
+    for (const sheet of ["light", "dark", "light@2x", "dark@2x"]) {
+      const json = JSON.parse(
+        readFileSync(new URL(`${SPRITE_VERSION}/${sheet}.json`, SPRITES), "utf8"),
+      ) as Record<string, { width: number; pixelRatio: number; content: number[] }>;
+      for (const { id } of shieldSprites()) {
+        const { width, pixelRatio, content } = json[id] as (typeof json)[string];
+        expect((content[0] as number) / pixelRatio, `${sheet} ${id}`).toBe(SHIELD_MARGIN_X);
+        expect((width - (content[2] as number)) / pixelRatio, `${sheet} ${id}`).toBe(
+          SHIELD_MARGIN_X,
+        );
+      }
+    }
+  });
 });
 
 describe("country outlines (for the shields)", () => {
@@ -152,6 +170,65 @@ describe("country outlines (for the shields)", () => {
           if (hits.length > 1) overlaps.push(`${point} in ${hits}`);
         }
     expect(overlaps).toEqual([]);
+  });
+
+  it("roads onto islands and over dams are within one country (MapLibre's line rule)", () => {
+    /** MapLibre's own `within` for a line, in the zoom 12 tile of its first point. */
+    function lineWithin(code: keyof typeof COUNTRY_OUTLINES, line: [number, number][]): boolean {
+      const n = 2 ** 12;
+      const world = ([lon, lat]: [number, number]) => {
+        const r = (lat * Math.PI) / 180;
+        return [
+          ((lon + 180) / 360) * n,
+          ((1 - Math.log(Math.tan(r) + 1 / Math.cos(r)) / Math.PI) / 2) * n,
+        ];
+      };
+      const [x0, y0] = world(line[0] as [number, number]).map(Math.floor) as [number, number];
+      const geometry = [
+        line.map((p) => {
+          const [x, y] = world(p) as [number, number];
+          return { x: (x - x0) * 8192, y: (y - y0) * 8192 };
+        }),
+      ];
+      const parsed = createExpression(["within", COUNTRY_OUTLINES[code]] as never, "filter");
+      if (parsed.result !== "success") throw new Error("within");
+      const feature = { type: "LineString", geometry, properties: {} } as never;
+      return Boolean(
+        parsed.value.evaluate({ zoom: 12 } as never, feature, {}, { z: 12, x: x0, y: y0 } as never),
+      );
+    }
+    // the roads' own lines from the zoom 12 tiles (wider straits, like the Oosterschelde mouth
+    // at 8 km, stay open: the coast push is 3 km)
+    const links: [keyof typeof COUNTRY_OUTLINES, string, [number, number][]][] = [
+      [
+        "DE",
+        "Rügendamm (B 96)",
+        [
+          [13.1018, 54.3015],
+          [13.1061, 54.306],
+          [13.1289, 54.3173],
+        ],
+      ],
+      [
+        "DE",
+        "Wolgast–Usedom (B 111)",
+        [
+          [13.7744, 54.0528],
+          [13.789, 54.0552],
+          [13.8002, 54.0585],
+        ],
+      ],
+      [
+        "NL",
+        "Zeelandbrug (N256)",
+        [
+          [3.898, 51.6172],
+          [3.9149, 51.6297],
+          [3.9258, 51.6309],
+        ],
+      ],
+    ];
+    for (const [code, name, line] of links) expect(lineWithin(code, line), name).toBe(true);
   });
 
   it("don't cross themselves (MapLibre's `within` counts a fold as outside)", () => {
@@ -421,6 +498,11 @@ describe("road shields", () => {
       shield_text_4: "E40",
     };
     expect(texts("DE", koeln, 16)).toEqual(["A3", "A4", "E35"]);
+    // the relation's "A3" is the ref's "A 3": it doesn't push out the third number
+    expect(texts("DE", { ...koeln, ref: "A 3;A 4;A 59" }, 16)).toEqual(["A3", "A4", "A59"]);
+    expect(texts("DE", { ref: "B 7;B 8;B 1", shield_text: "B7" }, 16)).toEqual(["B7", "B8", "B1"]);
+    // the relation's number matching a later ref number: once (Köln, B 9 / B 51)
+    expect(texts("DE", { ref: "B 9;B 51", shield_text: "B51" }, 16)).toEqual(["B9", "B51"]);
     expect(texts("DE", { ...koeln, ref: "A 3" }, 16)).toEqual(["A3", "E35", "E40"]);
   });
 
@@ -428,6 +510,36 @@ describe("road shields", () => {
     expect(looks("LU", { kind_detail: "motorway", ref: "A1" })).toEqual([["A1", "blue"]]);
     expect(looks("LU", { kind_detail: "primary", ref: "N7" })).toEqual([["N7", "red"]]);
     expect(looks("LU", { kind_detail: "secondary", ref: "CR102" })).toEqual([["CR102", "yellow"]]);
+  });
+
+  it("cost milliseconds at most per road to evaluate (MapLibre doesn't cache a `var`)", () => {
+    // every number and both kinds of E numbers: the most expensive road there is
+    const road = {
+      kind: "highway",
+      kind_detail: "motorway",
+      ref: "A 3;A 4;E 35",
+      shield_text: "A59",
+      network_3: "e-road",
+      shield_text_3: "E40",
+      network_4: "e-road",
+      shield_text_4: "E41",
+    };
+    const parsed = shieldSlots("DE").flatMap((slot) => {
+      const l = layer("DE", slot);
+      return ["text-field", "icon-image", "text-offset"].map((name) => {
+        const spec = (latest.layout_symbol as unknown as Record<string, unknown>)[name];
+        const p = createPropertyExpression(l.layout[name], name, spec as never);
+        if (p.result !== "success") throw new Error(name);
+        return p.value;
+      });
+    });
+    const feature = { type: "LineString", properties: road, geometry: [] } as never;
+    const runs = 200;
+    const start = performance.now();
+    for (let i = 0; i < runs; i++) for (const p of parsed) p.evaluate({ zoom: 12 }, feature);
+    // ~2 ms for this road (most have one number and take ~0.02 ms); the layered `let`s
+    // before took 120 ms, and Köln's tiles never finished loading
+    expect((performance.now() - start) / runs).toBeLessThan(5);
   });
 
   it("elsewhere one neutral shield, by road class", () => {

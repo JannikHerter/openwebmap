@@ -69,13 +69,21 @@ characters is a name, not a number, and gets no shield.
   ~1.5 km²: not Helgoland, which has no cars) stay inside. Where the two shores of an estuary
   would be pushed past each other (the Weser at Bremerhaven) the push is smaller, and narrow
   inlets that simplifying folds over (the Warnow at Rostock) are closed: MapLibre counts a
-  fold as outside. The build script checks that no outline crosses itself and that pushing
-  loses no land.
+  fold as outside. Then each country's polygons are merged (`polygon-clipping`, a dev
+  dependency of the build script only): `within` wants a line inside one polygon, and a road
+  onto an island (Rügendamm, Zeelandbrug, Wolgast–Usedom) runs through two; the water left
+  between them is filled, not a hole. Straits wider than two pushes (the 8 km Oosterschelde
+  mouth under the Oosterscheldekering, the Scheldt at Antwerp, which Natural Earth leaves out
+  of Belgium and where the coast isn't pushed next to the Netherlands) stay open: a road
+  across them gets the neutral shield. The build script checks that no outline crosses
+  itself and that pushing loses no land; the tests check fixed links with MapLibre's `within`.
 - **Up to three shields** side by side, one symbol layer per slot (`roads_shields_de`,
   `roads_shields_de_2`, `roads_shields_de_3`, …). Slot 1 is placed first, so it wins collisions.
   E numbers go last, except in Belgium, where they come first. Each number shows from its own
   zoom (below); the ones shown close up without gaps and are centred together (by their
-  estimated widths: 0.62 em per character) on the middle of
+  estimated widths: 0.62 em per character, the fit padding, and the sprite's margin outside
+  its content box, which also counts in collisions: an e2e test checks that MapLibre places
+  every shield of a group) on the middle of
   each piece of road (`line-center`: the same point in every slot's layer; with `line`
   MapLibre joins touching pieces per layer, and the slots would drift apart where a second
   number begins).
@@ -129,9 +137,19 @@ purpose: the traffic layer (with a dark casing) draws green to red on top.
    They go to `data/style-reference/<label>/` (13 views + live traffic, light/dark,
    desktop/mobile).
 5. `pnpm --filter @openwebmap/web perf` against the old style for anything that adds layers or
-   large expressions.
+   large expressions. It measures frame times, not how long the workers take to lay out a
+   tile: for an expensive expression, also open a dense area (Köln at zoom 12) and see that
+   the map finishes loading.
 
-The style must stay valid (`validateStyleMin`, tested) and under 550 kB (tested). It is built
-in the browser, not downloaded, so the size is what MapLibre parses and hands to its workers
-(and what the Android app ships per look). Most of it is the shields: every shield layer
-carries the country outlines, and every layout property repeats the parsing of the numbers.
+The style must stay valid (`validateStyleMin`, tested) and under 650 kB (tested). It is built
+in the browser, not downloaded, so the size is what MapLibre parses and compiles, once per
+worker (~60 ms for the shields), and what the Android app ships per look (50 kB gzipped).
+Most of it is the shields: every shield layer carries the country outlines, and every layout
+property repeats the reading of the numbers.
+
+**Expressions are evaluated per feature, and a `var` isn't cached**: MapLibre evaluates the
+bound expression again each time a `var` is read, so a `let` only saves writing it out.
+Layered `let`s that each read the one before several times cost multiplicatively; the
+shields once took 120 ms per road and Köln's tiles never finished. `shields.ts` reads the
+road's properties (cheap) as often as it likes, an expensive value at most twice per step,
+and a test keeps the most expensive road under a few milliseconds.

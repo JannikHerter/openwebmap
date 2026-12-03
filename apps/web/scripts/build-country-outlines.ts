@@ -12,9 +12,12 @@
  * simplified once for both (Natural Earth has the same points on both sides), so the outlines
  * neither overlap nor leave a gap: a road gets one country's shields, never two. Coasts (no
  * neighbour at all) are pushed out to sea by more than the simplification takes away, so
- * dams, coastal towns and islands stay inside.
+ * dams, coastal towns and islands stay inside. Then each country's polygons are merged
+ * (polygon-clipping, only here): MapLibre's `within` wants a line inside one polygon, and a
+ * road onto an island (Rügendamm, Zeelandbrug) runs through two.
  */
 import { readFileSync, writeFileSync } from "node:fs";
+import polygonClipping from "polygon-clipping";
 
 type Ring = [number, number][];
 type Polygon = Ring[];
@@ -363,6 +366,36 @@ if (import.meta.main) {
       // an outline that simplified away takes its holes with it
       .filter((polygon) => (polygon[0] as Ring).length >= 4)
       .map((polygon) => polygon.filter((ring) => ring.length >= 4));
+  // islands whose pushed coast reaches the mainland (or each other) become one polygon. The
+  // water left between them (the Strelasund at Rügen) would be a hole, which counts as
+  // outside, so only holes with another of our countries in them stay (Baarle-Hertog).
+  const pointsOf = (code: string) =>
+    new Set(
+      Object.entries(out)
+        .filter(([other]) => other !== code)
+        .flatMap(([, polygons]) => polygons.flat(2).map(key)),
+    );
+  for (const [code, polygons] of Object.entries(out)) {
+    const [first, ...rest] = polygons;
+    if (!first) continue;
+    const others = pointsOf(code);
+    out[code] = polygonClipping
+      .union(first, ...rest)
+      .map((polygon) =>
+        polygon
+          .map((ring) =>
+            ring
+              .map(([x, y]) => [round(x), round(y)] as [number, number])
+              .filter(
+                (pt, i, all) => i === 0 || pt[0] !== all[i - 1]?.[0] || pt[1] !== all[i - 1]?.[1],
+              ),
+          )
+          .filter((ring, r) => r === 0 || ring.some((point) => others.has(key(point)))),
+      );
+    for (const polygon of out[code] ?? [])
+      if (crossings(polygon).length > 0)
+        throw new Error(`${code}: the merged outline crosses itself at ${polygon[0]?.[0]}`);
+  }
   // pushing must not lose land: every grid point inside a simplified, unpushed outline is
   // still inside its country
   for (const [code, polygons] of Object.entries(source))

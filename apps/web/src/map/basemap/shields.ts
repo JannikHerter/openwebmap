@@ -27,22 +27,34 @@ const MOTORWAY = ["motorway", "motorway_link", "trunk", "trunk_link"];
 const TEXT_SIZE = 10;
 /** Horizontal padding of the shield around its text (px), see `icon-text-fit-padding`. */
 const PAD_X = 4;
+/**
+ * The shield sprite's width outside its `content` box, each side (px; build-sprites.ts):
+ * `icon-text-fit` fits the content box to the text, so the drawn shield and its collision
+ * box are this much wider on both sides.
+ */
+export const SHIELD_MARGIN_X = 4;
 /** Average width of a character of Noto Sans Medium (ems): digits 0.57, capitals ~0.65. */
 export const SHIELD_CHAR_EM = 0.62;
 const CHAR_EM = SHIELD_CHAR_EM;
 /**
  * Space between two shields side by side (ems): more than the two collision paddings
- * (`icon-padding`, 2 px each), or the second shield hides the first.
+ * (`icon-padding`, 2 px each), or the second shield hides the first; a little more for
+ * texts wider than the average.
  */
-const GAP_EM = 0.5;
+const GAP_EM = 0.6;
 
 /**
  * Each road number becomes one string, its "key": a zoom code, a colour code and the shield's
  * text ("6bA8": from zoom 6, blue, "A8"). The slots and the zoom tiers then only move strings
- * around, so the expressions stay small: every layout property repeats them.
+ * around.
  *
  * Zoom codes compare as strings: "6" < "8" < "a" (zoom 10) < "c" (12) < "z" (never). Colour
  * codes are the first letter of the shield colour.
+ *
+ * Cost: MapLibre evaluates a `var` by evaluating its bound expression again, every time (a
+ * `let` only saves writing it out). So each step below reads the road's properties, which is
+ * cheap, and a key, which is not, is read at most twice per step: the shields of the most
+ * expensive road cost ~2 ms, not 120 (tested), and a road with one number takes a short way.
  */
 const ZOOM_CODES: [number, string][] = [
   [6, "6"],
@@ -51,144 +63,143 @@ const ZOOM_CODES: [number, string][] = [
   [12, "c"],
 ];
 const COLOR_CODES = Object.keys(SHIELD_COLORS) as ShieldColor[];
-
-/** Letters of a road number before its digits ("A8" → "A", "St2240" → "St"), "" for none. */
-function prefixOf(d: E): E {
-  const digitAt = (i: number): E => [
-    "all",
-    [">", ["length", d], i],
-    ["in", ["slice", d, i, i + 1], "0123456789"],
-  ];
-  return ["case", digitAt(1), ["slice", d, 0, 1], digitAt(2), ["slice", d, 0, 2], ""];
-}
-
-/** Zoom and colour code of a number with prefix `p` and text `d`, by country and network. */
-function codes(country: ShieldCountry, p: E, d: E): E {
-  // N1–N99 are national roads in NL and BE, three digits regional
-  const short = (national: string, regional: string): E => [
-    "case",
-    ["<=", ["length", d], 3],
-    national,
-    regional,
-  ];
-  const rules: Record<ShieldCountry, E> = {
-    // Zeichen 405 (Autobahn: white on blue), 406 (Bundesstraße: black on yellow). L/K have no
-    // number plates: neutral. In the Augsburg district Kreisstraßen also start with "A".
-    DE: [
-      "case",
-      ["all", ["==", p, "A"], ["in", DETAIL, ["literal", MOTORWAY]]],
-      "6b",
-      ["match", p, "B", "8y", ["L", "S", "St"], "aw", "cw"],
-    ],
-    NL: ["match", p, "A", "6r", "N", short("8y", "ay"), "S", "co", "cw"],
-    BE: ["match", p, "A", "6o", "N", short("8b", "ab"), ["R", "B"], "ao", "cw"],
-    LU: ["match", p, "A", "6b", "B", "8b", "N", "8r", "CR", "cy", "cw"],
-    other: [
-      "match",
-      DETAIL,
-      MOTORWAY,
-      "6w",
-      ["primary", "primary_link"],
-      "8w",
-      ["secondary", "secondary_link"],
-      "aw",
-      "cw",
-    ],
-  };
-  return [
-    "case",
-    ["==", p, "E"],
-    "6g",
-    // no digit in the first three characters: a name ("Am Bach"), not a road number
-    ["all", ["==", p, ""], ["!", ["in", ["slice", d, 0, 1], "0123456789"]]],
-    "zw",
-    rules[country],
-  ];
-}
+const DIGITS = "0123456789";
+/** Whether `s` (one character) is a digit; "" counts, as `in` finds the empty string. */
+const digit = (s: E): E => ["in", s, DIGITS];
+const at = (t: E, i: number): E => ["slice", t, i, i + 1];
 
 /** The text on a shield: the number without its first space ("B 312" → "B312"). */
-function display(s: E): E {
+function display(t: E): E {
   return [
     "let",
-    "space",
-    ["index-of", " ", s],
-    [
-      "case",
-      [">=", v("space"), 0],
-      ["concat", ["slice", s, 0, v("space")], ["slice", s, ["+", v("space"), 1]]],
-      s,
-    ],
-  ];
-}
-
-/** The key of ref token `i` ("" for none; zoom "z" for a number too long for a shield). */
-function token(country: ShieldCountry, i: number): E {
-  const raw: E = ["case", [">", ["length", v("r")], i], ["at", i, v("r")], ""];
-  // without a leading space ("A 1; A 6")
-  const trimmed: E = [
-    "case",
-    ["==", ["slice", v("raw"), 0, 1], " "],
-    ["slice", v("raw"), 1],
-    v("raw"),
-  ];
-  return [
-    "let",
-    "raw",
-    raw,
-    [
-      "let",
-      "d",
-      ["let", "t", trimmed, display(v("t"))],
-      [
-        "case",
-        ["==", v("d"), ""],
-        "",
-        [">", ["length", v("d")], 8],
-        ["concat", "zw", v("d")],
-        ["concat", ["let", "p", prefixOf(v("d")), codes(country, v("p"), v("d"))], v("d")],
-      ],
-    ],
+    "parts",
+    ["split", ["concat", t, " "], " "],
+    ["concat", ["at", 0, v("parts")], ["at", 1, v("parts")]],
   ];
 }
 
 /**
- * The road's numbers: the route relation's `shield_text` first (only three are read, and a
- * ref can hold three E numbers: "E25;E40;E42" + "A3" at Liège), then its `ref`. The
- * relation's number is left out if the ref has it already, and if it is a bare number ("1"
- * for the Antwerp ring R1, "12" for the Luxembourg N 12) on a road with a ref. "A8" and
- * "A 8" are both read and count once (`withSlots`).
+ * Letters of a road number before its digits, with or without a space ("A8", "B 312" → "B",
+ * "St 2240" → "St"); "" for none ("Am Bach": a name).
  */
-const NUMBERS: E = [
-  "let",
-  "ref",
-  ["coalesce", ["get", "ref"], ""],
-  "st",
-  ["coalesce", ["get", "shield_text"], ""],
-  [
-    "case",
-    [
-      "any",
-      ["==", v("st"), ""],
-      ["all", ["!=", v("ref"), ""], ["in", ["slice", v("st"), 0, 1], "0123456789"]],
-      ["in", ["concat", ";", v("st"), ";"], ["concat", ";", v("ref"), ";"]],
-    ],
-    v("ref"),
-    ["==", v("ref"), ""],
-    v("st"),
-    ["concat", v("st"), ";", v("ref")],
-  ],
-];
-
-/** Key of the E number of route relation `i` (1–4), "" if it is none. */
-function relationE(i: number): E {
+function prefixOf(t: E): E {
+  const c = (i: number) => v(`c${i}`);
   return [
-    "case",
-    ["all", ["==", ["get", `network_${i}`], "e-road"], ["has", `shield_text_${i}`]],
-    // written without a space in the tiles ("E52")
-    ["concat", "6g", ["get", `shield_text_${i}`]],
-    "",
+    "let",
+    "c1",
+    at(t, 1),
+    "c2",
+    at(t, 2),
+    [
+      "case",
+      ["any", digit(c(1)), ["all", ["==", c(1), " "], digit(c(2))]],
+      at(t, 0),
+      ["any", digit(c(2)), ["all", ["==", c(2), " "], digit(at(t, 3))]],
+      ["slice", t, 0, 2],
+      "",
+    ],
   ];
 }
+
+/** Zoom and colour code of road number `t`, by country and network. */
+function codes(country: ShieldCountry, t: E): E {
+  // a number without letters keeps the country's default; a name gets no shield
+  const bare = (fallback: E | string): E => ["case", digit(at(t, 0)), fallback, "zw"];
+  // N1–N99 are national roads in NL and BE, three digits regional
+  const short = (national: string, regional: string): E => [
+    "case",
+    ["<=", ["length", t], 3],
+    national,
+    regional,
+  ];
+  const byDetail: E = [
+    "match",
+    DETAIL,
+    MOTORWAY,
+    "6w",
+    ["primary", "primary_link"],
+    "8w",
+    ["secondary", "secondary_link"],
+    "aw",
+    "cw",
+  ];
+  const rules: Record<ShieldCountry, unknown[]> = {
+    // Zeichen 405 (Autobahn: white on blue), 406 (Bundesstraße: black on yellow). L/K have no
+    // number plates: neutral. In the Augsburg district Kreisstraßen also start with "A".
+    DE: [
+      "A",
+      ["case", ["in", DETAIL, ["literal", MOTORWAY]], "6b", "cw"],
+      "B",
+      "8y",
+      ["L", "S", "St"],
+      "aw",
+      "",
+      bare("cw"),
+      "cw",
+    ],
+    NL: ["A", "6r", "N", short("8y", "ay"), "S", "co", "", bare("cw"), "cw"],
+    BE: ["A", "6o", "N", short("8b", "ab"), ["R", "B"], "ao", "", bare("cw"), "cw"],
+    LU: ["A", "6b", "B", "8b", "N", "8r", "CR", "cy", "", bare("cw"), "cw"],
+    other: ["", bare(byDetail), byDetail],
+  };
+  return [
+    "case",
+    // too long for a shield ("Ortsumgehung Nord")
+    [">", ["length", t], 9],
+    "zw",
+    ["match", prefixOf(t), "E", "6g", ...rules[country]],
+  ] as unknown as E;
+}
+
+/** The key of road number `t`; "" for none. */
+function keyOf(country: ShieldCountry, t: E): E {
+  return ["case", ["==", t, ""], "", ["concat", codes(country, t), display(t)]];
+}
+
+/** Whether road number `t` is an E number ("E 52", "E40"). */
+const isE = (t: E): E => [
+  "all",
+  ["==", at(t, 0), "E"],
+  [">", ["length", t], 1],
+  ["in", at(t, 1), `${DIGITS} `],
+];
+
+/** The road's `ref` and `shield_text`, bound once at the top of `byZoom`. */
+const REF: E = v("ref");
+const ST: E = v("st");
+
+/** Number `i` of the ref, without a leading space ("A 1; A 6"); "" for none. */
+function refNumber(i: number): E {
+  return [
+    "let",
+    "raw",
+    ["at", i, ["split", ["concat", REF, ";;;;"], ";"]],
+    ["case", ["==", at(v("raw"), 0), " "], ["slice", v("raw"), 1], v("raw")],
+  ];
+}
+
+/**
+ * The route relation's `shield_text` (the tiles write it without spaces), unless the ref has
+ * it already ("A3" for "A 3;A 4", "B51" for "B 9;B 51"), or it is a bare number ("1" for the Antwerp ring R1, "12"
+ * for the Luxembourg N 12) on a road with a ref. It comes first: only three numbers are read,
+ * and a ref can hold three E numbers ("E25;E40;E42" + "A3" at Liège).
+ */
+const RELATION_NUMBER: E = [
+  "case",
+  [
+    "any",
+    ["==", ST, ""],
+    ["all", ["!=", REF, ""], digit(at(ST, 0))],
+    // one of the ref's numbers read (`n1`–`n3`), without its space ("B51" in "B 9;B 51")
+    [
+      "in",
+      ["concat", ";", ST, ";"],
+      ["concat", ";", display(v("n1")), ";", display(v("n2")), ";", display(v("n3")), ";"],
+    ],
+  ],
+  "",
+  ST,
+];
 
 /**
  * The route relations whose E numbers are read: the first is usually the national road
@@ -196,164 +207,152 @@ function relationE(i: number): E {
  */
 const RELATIONS = [1, 2, 3, 4];
 
-/** How many shields a road can have at most, for the filters (duplicates counted). */
+/** The E number of route relation `i`, "" if it is none or the road has it already. */
+function relationE(i: number): E {
+  const text: E = ["get", `shield_text_${i}`];
+  // ";<shield_text>;<ref>;", bound in `byZoom`
+  const numbers: E = v("all");
+  return [
+    "case",
+    [
+      "all",
+      ["==", ["get", `network_${i}`], "e-road"],
+      ["has", `shield_text_${i}`],
+      ["!", ["in", ["concat", ";", text, ";"], numbers]],
+      ["!", ["in", ["concat", ";E ", ["slice", text, 1], ";"], numbers]],
+    ],
+    text,
+    "",
+  ];
+}
+
+/**
+ * How many shields a road can have at most, for the filters: duplicates counted, as the
+ * layout hides what isn't there.
+ */
 export const NUMBER_COUNT: E = [
   "+",
-  ["length", ["split", NUMBERS, ";"]],
+  ["length", ["split", ["coalesce", ["get", "ref"], ""], ";"]],
+  ["case", ["has", "shield_text"], 1, 0],
   ...RELATIONS.map((i) => ["case", ["==", ["get", `network_${i}`], "e-road"], 1, 0]),
 ] as unknown as E;
 
+/** The numbers read (`n0`: the relation's, `n1`–`n3`: the ref's first three). */
+const NUMBER_VARS = ["n0", "n1", "n2", "n3"];
+
 /**
- * Binds `s0`, `s1`, `s2` (the keys of the shields, "" for none) around `body`: the road's
- * numbers without E numbers, then up to two E numbers (from the ref, else the route
- * relations); in Belgium the E numbers first. Duplicates ("A 8" in the ref, "A8" in
- * `shield_text`) count once. Also `q0`–`q2`, their zoom codes.
+ * `body(list)` at each zoom: `list` holds the keys of the shields shown at that zoom, in
+ * order, ";"-separated, without gaps (a "K 1;B 10" road shows only B 10 below zoom 12,
+ * centred, not after an empty slot). The road's numbers other than E numbers come first,
+ * then up to two E numbers (from the numbers, else the route relations); in Belgium the E
+ * numbers first. A road with one number and nothing else (most of them) takes a short way.
  */
-function withSlots(country: ShieldCountry, body: E): E {
+function byZoom(country: ShieldCountry, body: (list: E) => E): E {
+  const n = (i: number) => v(NUMBER_VARS[i] as string);
   const k = (i: number) => v(`k${i}`);
-  // u: the token is there and not a repeat; m: a road number other than an E number; x: an E number
-  const m = (i: number) => v(`m${i}`);
-  const x = (i: number) => v(`x${i}`);
-  /** The first and second of `items` whose flag is set, without gaps. */
-  const firstTwo = (flag: (i: number) => E): [E, E] => [
-    ["case", flag(0), k(0), flag(1), k(1), flag(2), k(2), ""],
-    [
-      "case",
-      flag(0),
-      ["case", flag(1), k(1), flag(2), k(2), ""],
-      flag(1),
-      ["case", flag(2), k(2), ""],
-      "",
-    ],
+  // the E numbers in order, each "6gE52;"
+  const eParts: E[] = [
+    ...NUMBER_VARS.map((_, i): E => ["case", isE(n(i)), ["concat", "6g", display(n(i)), ";"], ""]),
+    ...RELATIONS.map(
+      (i): E => [
+        "let",
+        "e",
+        relationE(i),
+        ["case", ["==", v("e"), ""], "", ["concat", "6g", v("e"), ";"]],
+      ],
+    ),
   ];
-  const [n0, n1] = firstTwo(m);
-  const n2: E = ["case", ["all", m(0), m(1), m(2)], k(2), ""];
-  const [te0, te1] = firstTwo(x);
-  const has = (name: string): E => ["!=", v(name), ""];
-  const g = (i: number) => v(`g${i}`);
-  // the relations' E numbers that aren't the first one already
-  const other = (i: number): E => ["all", ["!=", g(i), ""], ["!=", g(i), v("ea")]];
-  const ea: E = [
-    "case",
-    has("te0"),
-    v("te0"),
-    ...RELATIONS.slice(0, -1).flatMap((i) => [has(`g${i}`), g(i)]),
-    g(RELATIONS.length),
-  ] as unknown as E;
-  const eb: E = [
-    "case",
-    has("te1"),
-    v("te1"),
-    ...RELATIONS.flatMap((i) => [other(i), g(i)]),
-    "",
-  ] as unknown as E;
-  // "" (no shield) as zoom "z": never
-  const q = (i: number): E => ["slice", ["concat", v(`s${i}`), "z"], 0, 1];
-  const slots: E =
+  const twoE: E = [
+    "let",
+    "pair",
+    ["split", ["concat", v("es"), ";;"], ";"],
     country === "BE"
       ? [
-          "let",
-          "s0",
-          ["case", has("ea"), v("ea"), v("n0")],
-          "s1",
-          ["case", has("ea"), ["case", has("eb"), v("eb"), v("n0")], v("n1")],
-          "s2",
-          ["case", has("ea"), ["case", has("eb"), v("n0"), v("n1")], v("n2")],
-          ["let", "q0", q(0), "q1", q(1), "q2", q(2), body],
+          "case",
+          ["==", ["at", 0, v("pair")], ""],
+          "",
+          ["==", ["at", 1, v("pair")], ""],
+          ["concat", ["at", 0, v("pair")], ";"],
+          ["concat", ["at", 0, v("pair")], ";", ["at", 1, v("pair")], ";"],
         ]
-      : [
-          "let",
-          "s0",
-          ["case", has("n0"), v("n0"), v("ea")],
-          "s1",
-          ["case", has("n0"), ["case", has("n1"), v("n1"), v("ea")], v("eb")],
-          "s2",
-          ["case", has("n1"), ["case", has("n2"), v("n2"), v("ea")], has("n0"), v("eb"), ""],
-          ["let", "q0", q(0), "q1", q(1), "q2", q(2), body],
-        ];
-  const unique: E[] = [
-    has("k0"),
-    ["all", has("k1"), ["!=", k(1), k(0)]],
-    ["all", has("k2"), ["!=", k(2), k(0)], ["!=", k(2), k(1)]],
+      : // trailing gaps are no gaps
+        ["concat", ["at", 0, v("pair")], ";", ["at", 1, v("pair")]],
   ];
-  const flags = (i: number): unknown[] => [
-    `x${i}`,
-    ["all", unique[i], ["==", ["slice", k(i), 1, 2], "g"]],
-    `m${i}`,
-    ["all", unique[i], ["!=", ["slice", k(i), 1, 2], "g"]],
-  ];
+  const listAt = (z: string): E => {
+    const others: E = [
+      "concat",
+      ...NUMBER_VARS.map(
+        (_, i): E => [
+          "case",
+          // no number: zoom "z", never
+          ["<=", ["slice", ["concat", v(`m${i}`), "z"], 0, 1], z],
+          ["concat", v(`m${i}`), ";"],
+          "",
+        ],
+      ),
+    ];
+    return [
+      "case",
+      // one number: the ref's first is the ref
+      v("single"),
+      ["case", ["<=", ["slice", k(1), 0, 1], z], k(1), ""],
+      country === "BE" ? ["concat", v("e2"), others] : ["concat", others, v("e2")],
+    ];
+  };
+  const steps: unknown[] = ["step", ["zoom"], ["let", "list", listAt("6"), body(v("list"))]];
+  for (const [zoom, code] of ZOOM_CODES.slice(1))
+    steps.push(zoom, ["let", "list", listAt(code), body(v("list"))]);
   return [
     "let",
-    "r",
-    ["split", NUMBERS, ";"],
+    "ref",
+    ["coalesce", ["get", "ref"], ""],
+    "st",
+    ["coalesce", ["get", "shield_text"], ""],
     [
       "let",
-      "k0",
-      token(country, 0),
-      "k1",
-      token(country, 1),
-      "k2",
-      token(country, 2),
+      "n1",
+      refNumber(0),
+      "n2",
+      refNumber(1),
+      "n3",
+      refNumber(2),
+      "all",
+      ["concat", ";", ST, ";", REF, ";"],
       [
         "let",
-        ...flags(0),
-        ...flags(1),
-        ...flags(2),
+        "n0",
+        RELATION_NUMBER,
         [
           "let",
-          "n0",
-          n0,
-          "n1",
-          n1,
-          "n2",
-          n2,
-          "te0",
-          te0,
-          "te1",
-          te1,
-          ...RELATIONS.flatMap((i) => [`g${i}`, relationE(i)]),
-          ["let", "ea", ea, ["let", "eb", eb, slots]],
+          ...NUMBER_VARS.flatMap((_, i) => [`k${i}`, keyOf(country, n(i))]),
+          "es",
+          ["concat", ...eParts],
+          "single",
+          [
+            "all",
+            ["==", v("n0"), ""],
+            ["!", ["in", ";", REF]],
+            ...RELATIONS.map((i) => ["!=", ["get", `network_${i}`], "e-road"]),
+          ],
+          [
+            "let",
+            "e2",
+            twoE,
+            // the keys of the numbers other than E numbers
+            ...NUMBER_VARS.flatMap((_, i) => [
+              `m${i}`,
+              ["case", ["all", ["!=", n(i), ""], ["!", isE(n(i))]], k(i), ""],
+            ]),
+            steps,
+          ],
         ],
       ],
     ],
   ] as unknown as E;
 }
 
-/**
- * Binds `v0`–`v2` (those in `slots`) around `body`: the keys of the shields shown at zoom code
- * `z`, in order, without gaps (a "K 1;B 10" road shows only B 10 below zoom 12, centred, not
- * after an empty slot).
- */
-function visibleAt(z: string, body: E, slots: number[]): E {
-  const a = (i: number) => v(`a${i}`);
-  const s = (i: number) => v(`s${i}`);
-  const picks: E[] = [
-    ["case", a(0), s(0), a(1), s(1), a(2), s(2), ""],
-    ["case", a(0), ["case", a(1), s(1), a(2), s(2), ""], a(1), ["case", a(2), s(2), ""], ""],
-    ["case", ["all", a(0), a(1), a(2)], s(2), ""],
-  ];
-  return [
-    "let",
-    "a0",
-    ["<=", v("q0"), z],
-    "a1",
-    ["<=", v("q1"), z],
-    "a2",
-    ["<=", v("q2"), z],
-    ["let", ...slots.flatMap((i) => [`v${i}`, picks[i]]), body],
-  ] as unknown as E;
-}
-
-/**
- * `body` with `v0`–`v2` (those in `slots`) bound for the current zoom: a zoom `step` as the
- * innermost `let` body (still the expression's zoom curve), as layout properties can't use the
- * zoom otherwise.
- */
-function byZoom(body: E, slots: number[]): E {
-  const steps: unknown[] = ["step", ["zoom"], visibleAt("6", body, slots)];
-  for (const [zoom, code] of ZOOM_CODES.slice(1)) steps.push(zoom, visibleAt(code, body, slots));
-  return steps as unknown as E;
-}
+/** Shield `slot` (0–2) of `list`, "" for none. */
+const slotOf = (list: E, slot: number): E => ["at", slot, ["split", ["concat", list, ";;;"], ";"]];
 
 /** `value(color)` for each shield colour, by the colour code of `key`; `none` for no shield. */
 function byColor(key: E, value: (color: ShieldColor) => unknown, none: unknown): E {
@@ -363,49 +362,39 @@ function byColor(key: E, value: (color: ShieldColor) => unknown, none: unknown):
   return out as unknown as E;
 }
 
-/**
- * `[x, 0]` (ems) for `sign` · (`edges` half gaps plus half the width of the texts whose keys
- * are `length` long together): keys have two characters more than their texts, and no shield
- * text is longer than 8 characters.
- */
-function shift(sign: number, edges: number, length: E, keys: number): E {
-  const edge = PAD_X / TEXT_SIZE + GAP_EM / 2;
-  const at = (chars: number) => [
-    "literal",
-    [Math.round(sign * (edges * edge + (chars * CHAR_EM) / 2) * 1000) / 1000, 0],
-  ];
-  const out: unknown[] = ["match", length];
-  for (let len = 3 * keys; len < 10 * keys; len++) out.push(len, at(len - 2 * keys));
-  out.push(at(8 * keys));
-  return out as unknown as E;
+/** `[x, 0]` for a number `x` (ems): `interpolate` may output arrays, and its input be any number. */
+function xOffset(x: E): E {
+  return ["interpolate", ["linear"], x, -50, ["literal", [-50, 0]], 50, ["literal", [50, 0]]];
 }
 
 /**
- * `text-offset` of shield `slot` (0–2) around the line's anchor, so that the group is centred:
- * a shield moves by the widths of the others (the first of two by half the second and a gap).
+ * `text-offset` of shield `slot` (0–2) of `list` around the line's anchor, so that the group
+ * is centred: a shield moves by the widths of the others (the first of two by half the second
+ * and a gap; the middle of three by half the difference of the outer two).
  */
-function offset(slot: number): E {
-  const count: E = ["case", ["==", v("v1"), ""], 1, ["==", v("v2"), ""], 2, 3];
-  const len = (i: number): E => ["length", v(`v${i}`)];
-  if (slot === 0)
-    return [
+function offset(list: E, slot: number): E {
+  const key = (i: number) => slotOf(list, i);
+  // half a gap plus a shield's padding and margin on both sides, in ems
+  const edge = (PAD_X + SHIELD_MARGIN_X) / TEXT_SIZE + GAP_EM / 2;
+  // half the width of the texts of shields `slots` (keys have two characters more)
+  const half = (...slots: number[]): E => {
+    const lengths = slots.map((i): E => ["length", key(i)]);
+    const sum = lengths.length === 1 ? lengths[0] : ["+", ...lengths];
+    return ["*", CHAR_EM / 2, ["-", sum, 2 * slots.length]] as unknown as E;
+  };
+  const count: E = ["case", ["==", key(1), ""], 1, ["==", key(2), ""], 2, 3];
+  const x: Record<number, E> = {
+    0: ["match", count, 1, 0, 2, ["-", -edge, half(1)], ["-", -2 * edge, half(1, 2)]],
+    1: [
       "match",
       count,
-      1,
-      ["literal", [0, 0]],
       2,
-      shift(-1, 1, len(1), 1),
-      shift(-1, 2, ["+", len(1), len(2)], 2),
-    ];
-  if (slot === 1) {
-    // the middle of three: half the difference of the outer two
-    const middle: unknown[] = ["match", ["-", len(0), len(2)]];
-    for (let d = -7; d <= 7; d++)
-      if (d !== 0) middle.push(d, ["literal", [Math.round(((d * CHAR_EM) / 2) * 1000) / 1000, 0]]);
-    middle.push(["literal", [0, 0]]);
-    return ["match", count, 2, shift(1, 1, len(0), 1), middle as unknown as E];
-  }
-  return shift(1, 2, ["+", len(0), len(1)], 2);
+      ["+", edge, half(0)],
+      ["*", CHAR_EM / 2, ["-", ["length", key(0)], ["length", key(2)]]],
+    ],
+    2: ["+", 2 * edge, half(0, 1)],
+  };
+  return xOffset(x[slot] as E);
 }
 
 /** Every country's outline in one geometry, for "outside all of them". */
@@ -439,8 +428,11 @@ export function shieldLayers(source: string): LayerSpecification[] {
     const single = shieldSlots(country).length === 1;
     // the first shield on top: higher layers are placed first and win collisions
     for (const slot of shieldSlots(country).toReversed()) {
-      const shown = v(`v${slot}`);
-      const shield = (body: E, slots = [slot]): E => withSlots(country, byZoom(body, slots));
+      const shield = (body: (shown: E, list: E) => E): E =>
+        byZoom(
+          country,
+          (list) => ["let", "shown", slotOf(list, slot), body(v("shown"), list)] as E,
+        );
       out.push({
         id: shieldLayerId(country, slot),
         type: "symbol",
@@ -463,23 +455,26 @@ export function shieldLayers(source: string): LayerSpecification[] {
           "symbol-placement": "line-center",
           // the colour inside the text, not as a data-driven `text-color`: MapLibre sends a
           // paint expression along with every tile, and this one is large
-          "text-field": shield([
-            "format",
-            ["slice", shown, 2],
-            {
-              "text-color": byColor(
-                shown,
-                (color) => SHIELD_COLORS[color].text,
-                SHIELD_COLORS.white.text,
-              ),
-            },
-          ] as unknown as E),
+          "text-field": shield(
+            (shown) =>
+              [
+                "format",
+                ["slice", shown, 2],
+                {
+                  "text-color": byColor(
+                    shown,
+                    (color) => SHIELD_COLORS[color].text,
+                    SHIELD_COLORS.white.text,
+                  ),
+                },
+              ] as unknown as E,
+          ),
           "text-font": ["Noto Sans Medium"],
           "text-size": ["interpolate", ["linear"], ["zoom"], 6, TEXT_SIZE, 16, TEXT_SIZE + 1],
           "text-rotation-alignment": "viewport",
-          ...(single ? {} : { "text-offset": shield(offset(slot), [0, 1, 2]) }),
+          ...(single ? {} : { "text-offset": shield((_, list) => offset(list, slot)) }),
           // no image without a shield: an empty text and no icon draw nothing
-          "icon-image": shield(byColor(shown, (color) => `shield-${color}`, "")),
+          "icon-image": shield((shown) => byColor(shown, (color) => `shield-${color}`, "")),
           "icon-rotation-alignment": "viewport",
           "icon-text-fit": "both",
           "icon-text-fit-padding": [2, PAD_X, 2, PAD_X],
