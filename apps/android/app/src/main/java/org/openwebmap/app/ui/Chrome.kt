@@ -281,17 +281,20 @@ fun MapButtons(
                 shadowElevation = 2.dp,
             ) { Text(note.orEmpty(), Modifier.padding(horizontal = 10.dp, vertical = 6.dp), style = MaterialTheme.typography.labelMedium) }
         }
-        if (imageryNote != null && prefs.baseLayer == BaseLayer.SATELLITE) {
-            Surface(
-                Modifier.widthIn(max = 260.dp).testTag("imageryCredit"),
-                shape = MaterialTheme.shapes.small,
-                color = MaterialTheme.colorScheme.surface.copy(alpha = 0.85f),
-                contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
-            ) {
-                Text(imageryNote, Modifier.padding(horizontal = 8.dp, vertical = 2.dp), style = MaterialTheme.typography.labelSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        // (beside the credits, not above them: the buttons stay where they are)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            if (imageryNote != null && prefs.baseLayer == BaseLayer.SATELLITE) {
+                Surface(
+                    Modifier.widthIn(max = 260.dp).testTag("imageryCredit"),
+                    shape = MaterialTheme.shapes.small,
+                    color = MaterialTheme.colorScheme.surface.copy(alpha = 0.85f),
+                    contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                ) {
+                    Text(imageryNote, Modifier.padding(horizontal = 8.dp, vertical = 2.dp), style = MaterialTheme.typography.labelSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                }
             }
+            MapCreditsButton(satellite = prefs.baseLayer == BaseLayer.SATELLITE, radar = prefs.radar)
         }
-        MapCreditsButton(satellite = prefs.baseLayer == BaseLayer.SATELLITE, radar = prefs.radar)
         if (kotlin.math.abs(bearing) > 1 && kotlin.math.abs(bearing - 360) > 1) {
             MapButton(R.drawable.ic_north, stringResource(R.string.resetNorth), onNorth, rotation = -bearing.toFloat())
         }

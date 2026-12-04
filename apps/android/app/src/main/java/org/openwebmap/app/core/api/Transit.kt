@@ -544,7 +544,12 @@ data class TransitQuery(
     val wheelchair: Boolean = false,
     /** Shared bikes and scooters (GBFS) before, after or instead of transit. */
     val sharing: Boolean = false,
+    /** One connection in the next half hour: the time on the transit tab (web: motis.ts `quick`). */
+    val quick: Boolean = false,
 )
+
+/** The quickest of the plan's connections, in seconds (web: DirectionsPanel.tsx `shortest`). */
+fun quickestS(plan: TransitPlan): Double? = plan.itineraries.minOfOrNull { it.durationS }
 
 /** Marks our cursors of a plan with long walks: its pages need the same limits. */
 private const val LONG_WALK = "long:"
@@ -571,8 +576,8 @@ internal fun planQuery(query: TransitQuery, language: String): List<Pair<String,
         add("maxDirectTime" to if (q.sharing) "1200" else "3600")
         // stop names, track numbers … in the UI language where feeds have translations
         add("language" to language)
-        add("numItineraries" to "5")
-        add("searchWindow" to "3600")
+        add("numItineraries" to if (q.quick) "1" else "5")
+        add("searchWindow" to if (q.quick) "1800" else "3600")
         add("detailedTransfers" to "false")
         add("joinInterlinedLegs" to "false")
         q.time?.let { add("time" to Instant.ofEpochMilli(it).toString()) }

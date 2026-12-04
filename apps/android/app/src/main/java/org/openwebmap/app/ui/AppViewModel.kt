@@ -24,6 +24,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import org.openwebmap.app.OwmApp
+import org.openwebmap.app.core.api.quickestS
 import org.openwebmap.app.core.api.ImageryNote
 import org.openwebmap.app.core.api.imageryNote
 import org.openwebmap.app.core.api.AlongPlace
@@ -266,6 +267,11 @@ data class UiState(
     val incidents: List<TrafficEvent> = emptyList(),
     /** Official weather warnings along the selected route. */
     val routeWarnings: List<WeatherWarning> = emptyList(),
+    /**
+     * How long the trip takes in each mode, for the tabs ("CAR", "BIKE", "WALK", "TRANSIT"):
+     * missing = not known (yet), null = no route that way (web: `useModeDurations`).
+     */
+    val modeTimes: Map<String, Double?> = emptyMap(),
     /** A car trip planned ahead: the roadworks and closures scheduled on the route then. */
     val planned: List<TrafficEvent> = emptyList(),
     /** Those couldn't be looked up (all or part of the route). */
@@ -352,6 +358,9 @@ fun parkedPlace(parked: ParkedCar, name: String, since: String) =
 const val PARKED_ID = "parking"
 
 fun isChargingStation(place: Place) = place.category == "amenity=charging_station"
+
+/** The public transport tab's key in `UiState.modeTimes`. */
+const val TRANSIT_TAB = "TRANSIT"
 
 fun isCarPark(place: Place) = place.category == "amenity=parking" || place.id.startsWith("rdw:") || place.id.startsWith("mobidata-bw:")
 
@@ -2015,10 +2024,56 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             val plan = c.transit.plan(TransitQuery(start, to.lngLat, s.tripTime, s.arriveBy, wheelchair = routing.wheelchair, sharing = routing.sharing))
             transitFrom = start
             val found = plan.itineraries.isNotEmpty() || plan.walk != null
-            _ui.update { it.copy(transit = plan, routeLoad = if (found) RouteLoad.READY else RouteLoad.NO_ROUTE) }
+            val quickest = quickestS(plan)
+            _ui.update {
+                it.copy(
+                    transit = plan, routeLoad = if (found) RouteLoad.READY else RouteLoad.NO_ROUTE,
+                    modeTimes = if (quickest != null) it.modeTimes + (TRANSIT_TAB to quickest) else if (!found) it.modeTimes + (TRANSIT_TAB to null) else it.modeTimes,
+                )
+            }
             if (found) fitTransit()
         } catch (e: TransitException) {
-            _ui.update { it.copy(transit = null, routeLoad = if (e.noRoute) RouteLoad.NO_ROUTE else RouteLoad.ERROR) }
+            _ui.update { it.copy(transit = null, routeLoad = if (e.noRoute) RouteLoad.NO_ROUTE else RouteLoad.ERROR, modeTimes = it.modeTimes + (TRANSIT_TAB to null)) }
+        }
+    }
+
+    private var modeTimesJob: Job? = null
+    private var modeTimesKey: List<Any?>? = null
+
+    /**
+     * The other modes' times on the tabs (web: DirectionsPanel.tsx `useModeDurations`): asked
+     * again when the trip changes, kept when only the mode does.
+     */
+    private fun loadModeTimes(points: List<LngLat>, s: UiState, current: String, options: RouteOptions) {
+        // along a GPX track the other modes' times would be for the direct route
+        if (s.activeTrack != null && current != TRANSIT_TAB) {
+            modeTimesJob?.cancel()
+            modeTimesKey = null
+            _ui.update { it.copy(modeTimes = emptyMap()) }
+            return
+        }
+        val key = listOf(points, options, s.tripTime, s.arriveBy)
+        if (key == modeTimesKey) return
+        modeTimesKey = key
+        modeTimesJob?.cancel()
+        _ui.update { it.copy(modeTimes = emptyMap()) }
+        modeTimesJob = viewModelScope.launch {
+            launch {
+                val skip = TravelMode.entries.firstOrNull { it.name == current }
+                val times = c.router.modeDurations(points, options, skip, s.tripTime?.let { PlannedTime(it, s.arriveBy) })
+                _ui.update { it.copy(modeTimes = it.modeTimes + times.mapKeys { (m, _) -> m.name }) }
+            }
+            if (current != TRANSIT_TAB) launch {
+                // the quickest connection of the next half hour
+                val quickest = try {
+                    quickestS(c.transit.plan(TransitQuery(points.first(), points.last(), s.tripTime, s.arriveBy, wheelchair = options.wheelchair, sharing = options.sharing, quick = true)))
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    null
+                }
+                _ui.update { it.copy(modeTimes = it.modeTimes + (TRANSIT_TAB to quickest)) }
+            }
         }
     }
 
@@ -2188,6 +2243,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 _ui.update { it.copy(routes = emptyList(), incidents = emptyList(), routeLoad = RouteLoad.OUTSIDE_REGION) }
                 return@launch
             }
+            val currentMode = if (transit) TRANSIT_TAB else mode.name
+            loadModeTimes(listOf(start) + s.via.map { it.lngLat } + to.lngLat, s, currentMode, options)
             if (transit) {
                 loadTransit(start, to, s)
                 return@launch
@@ -2199,7 +2256,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 val routes = if (track != null) listOf(c.router.trackRoute(track, mode, options))
                 else c.router.routes(listOf(start) + s.via.map { it.lngLat } + to.lngLat, mode, options, planned)
                 routesFrom = start
-                _ui.update { it.copy(routes = routes, selectedRoute = 0, routeLoad = RouteLoad.READY, incidents = emptyList()) }
+                _ui.update { it.copy(routes = routes, selectedRoute = 0, routeLoad = RouteLoad.READY, incidents = emptyList(), modeTimes = it.modeTimes + (currentMode to routes.first().timeS)) }
                 routes.firstOrNull()?.let { _camera.trySend(CameraCommand.Fit(bboxOf(it.shape))) }
                 loadIncidents()
                 planEv()
@@ -2208,6 +2265,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                     it.copy(
                         routes = emptyList(),
                         incidents = emptyList(),
+                        modeTimes = it.modeTimes + (currentMode to null),
                         routeLoad = when {
                             e.tooFar -> RouteLoad.TOO_FAR
                             e.noRoute -> RouteLoad.NO_ROUTE

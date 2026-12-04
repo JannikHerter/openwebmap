@@ -274,6 +274,23 @@ class RouterTest {
     }
 
     @Test
+    fun `the other modes' times for the tabs, none where a mode has no route`() = runTest {
+        http.on("/api/route/route") { r ->
+            if (r.body!!.contains("\"costing\":\"bicycle\"")) HttpResponse(400, fixture("route/error-442.json")) else ok(fixture("route/koeln-walk-de.json"))
+        }
+        val times = router.modeDurations(listOf(dom, rheinpark), RouteOptions(), skip = TravelMode.CAR)
+        assertEquals(setOf(TravelMode.BIKE, TravelMode.WALK), times.keys)
+        assertNull(times[TravelMode.BIKE])
+        assertEquals(fixtureJson("route/koeln-walk-de.json").at("trip", "summary", "time").text!!.toDouble(), times[TravelMode.WALK]!!, 0.0)
+        assertEquals(2, routeRequests().size)
+        // 150 km: too far to walk, not asked
+        http.requests.clear()
+        val far = router.modeDurations(listOf(dom, LngLat(8.9, 50.9)), RouteOptions(), skip = null)
+        assertNull(far[TravelMode.WALK])
+        assertEquals(2, routeRequests().size)
+    }
+
+    @Test
     fun `a reroute in a wheelchair goes round steps too`() = runTest {
         var calls = 0
         http.on("/api/route/route") { if (calls++ == 0) ok(fixture("route/koeln-walk-de.json")) else ok(fixture("route/koeln-bike.json")) }

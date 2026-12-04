@@ -162,7 +162,7 @@ internal fun DirectionsPanel(vm: AppViewModel, ui: UiState, settings: Prefs, req
                 color = MaterialTheme.colorScheme.error,
             )
         }
-        ModeTabs(prefs, onMode = vm::setMode, onTransit = vm::setTransit)
+        ModeTabs(prefs, ui.modeTimes, vm.strings, onMode = vm::setMode, onTransit = vm::setTransit)
         if (prefs.transit) {
             TripTimeChips(ui.tripTime, ui.arriveBy, prefs.wheelchair, onTime = vm::setTripTime, onWheelchair = vm::setWheelchair)
             // shared bikes and scooters in the connections; none in a wheelchair (web: TransitOptions)
@@ -494,42 +494,51 @@ private fun PlannedWorks(vm: AppViewModel, route: Route, ui: UiState, prefs: Pre
     }
 }
 
-/** Car, bike, walk and public transport. The chosen one has its name beside its icon. */
+/**
+ * Car, bike, walk and public transport. The chosen one has its name beside its icon; under
+ * each, how long the trip takes that way ("–": no route; web: DirectionsPanel.tsx `modeTimes`).
+ */
 @Composable
-private fun ModeTabs(prefs: Prefs, onMode: (TravelMode) -> Unit, onTransit: () -> Unit) {
+private fun ModeTabs(prefs: Prefs, times: Map<String, Double?>, strings: AppStrings, onMode: (TravelMode) -> Unit, onTransit: () -> Unit) {
     val count = TravelMode.entries.size + 1
+    fun timeOf(key: String): String? = if (key !in times) null else times[key]?.let { formatDuration(it, strings) } ?: "–"
     SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp)) {
         TravelMode.entries.forEachIndexed { i, mode ->
             val chosen = !prefs.transit && prefs.mode == mode
             // the car tab says what drives: "Truck" with truck routing on (as the web app's)
             val vehicle = prefs.routeOptions.vehicle
             val name = stringResource(if (mode == TravelMode.CAR && vehicle != Vehicle.CAR) vehicle.label else mode.label)
+            val time = timeOf(mode.name)
             SegmentedButton(
                 selected = chosen,
                 onClick = { onMode(mode) },
                 shape = SegmentedButtonDefaults.itemShape(i, count),
                 icon = {},
                 // the chosen one is wider: its name is written out
-                modifier = Modifier.weight(if (chosen) 1.8f else 1f).testTag("mode-${mode.name}").semantics { contentDescription = name },
-            ) { ModeLabel(mode.icon, name, chosen) }
+                modifier = Modifier.weight(if (chosen) 1.8f else 1f).testTag("mode-${mode.name}").semantics { contentDescription = listOfNotNull(name, time).joinToString(", ") },
+            ) { ModeLabel(mode.icon, name, chosen, time) }
         }
         val name = stringResource(R.string.transit)
+        val time = timeOf(TRANSIT_TAB)
         SegmentedButton(
             selected = prefs.transit,
             onClick = onTransit,
             shape = SegmentedButtonDefaults.itemShape(count - 1, count),
             icon = {},
-            modifier = Modifier.weight(if (prefs.transit) 1.8f else 1f).testTag("mode-TRANSIT").semantics { contentDescription = name },
-        ) { ModeLabel(R.drawable.ic_train, stringResource(R.string.transitShort), prefs.transit) }
+            modifier = Modifier.weight(if (prefs.transit) 1.8f else 1f).testTag("mode-TRANSIT").semantics { contentDescription = listOfNotNull(name, time).joinToString(", ") },
+        ) { ModeLabel(R.drawable.ic_train, stringResource(R.string.transitShort), prefs.transit, time) }
     }
 }
 
 @Composable
-private fun ModeLabel(icon: Int, name: String, chosen: Boolean) {
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        OwmIcon(icon, null, size = 18.dp)
-        // four names don't fit a phone's width: the icons tell the others apart
-        if (chosen) Text(name, Modifier.padding(start = 6.dp), maxLines = 1, overflow = TextOverflow.Ellipsis)
+private fun ModeLabel(icon: Int, name: String, chosen: Boolean, time: String?) {
+    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            OwmIcon(icon, null, size = 18.dp)
+            // four names don't fit a phone's width: the icons tell the others apart
+            if (chosen) Text(name, Modifier.padding(start = 6.dp), maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        if (time != null) Text(time, style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 
@@ -769,15 +778,15 @@ private fun RouteCard(route: Route, index: Int, selected: Boolean, strings: AppS
         Column(Modifier.padding(12.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(formatDuration(route.timeS, strings), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-                // planned ahead: when it leaves and arrives
-                route.departAt?.let { at ->
-                    val context = LocalContext.current
-                    Text(
-                        clockSpan(context, at, at + (route.timeS * 1000).toLong()),
-                        Modifier.padding(start = 12.dp).testTag("routeClock"),
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
+                // planned ahead: when it leaves and arrives; leaving now: when it arrives (web: `arriveAround`)
+                val context = LocalContext.current
+                val at = route.departAt
+                Text(
+                    if (at != null) clockSpan(context, at, at + (route.timeS * 1000).toLong())
+                    else stringResource(R.string.arriveAround, clockTime(context, System.currentTimeMillis() + (route.timeS * 1000).toLong())),
+                    Modifier.padding(start = 12.dp).testTag("routeClock"),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
                 Text(
                     formatDistance(route.lengthM, locale),
                     Modifier.padding(start = 12.dp).weight(1f),

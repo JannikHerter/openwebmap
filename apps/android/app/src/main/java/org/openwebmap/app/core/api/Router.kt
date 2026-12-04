@@ -789,6 +789,35 @@ class Router(
     }
 
     /**
+     * How long the trip takes by car, bike and on foot, for the mode tabs (web: valhalla.ts
+     * `fetchModeDurations`): null where a mode has no route (or the router no answer), `skip`
+     * (the mode whose routes are asked for anyway) left out.
+     */
+    suspend fun modeDurations(
+        waypoints: List<LngLat>,
+        options: RouteOptions,
+        skip: TravelMode?,
+        planned: PlannedTime? = null,
+    ): Map<TravelMode, Double?> = coroutineScope {
+        val straight = waypoints.zipWithNext { a, b -> distanceM(a, b) }.sum()
+        TravelMode.entries.filter { it != skip }.map { m ->
+            m to async {
+                // beyond the router's limit for this mode it answers 400 anyway: don't ask
+                if (straight > (COSTING_LIMIT_M[costingFor(m, options)] ?: Double.POSITIVE_INFINITY)) null
+                else try {
+                    // a trip planned ahead: as its car route is asked (no live traffic then)
+                    val carPlanned = planned?.takeIf { m == TravelMode.CAR }
+                    request(waypoints, m, options, live = carPlanned == null, alternates = 0, planned = carPlanned).trip?.summary?.time
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    null
+                }
+            }
+        }.associate { (m, time) -> m to time.await() }
+    }
+
+    /**
      * One route with live traffic and nothing else: for rerouting, and for navigation asking
      * now and then whether today's traffic makes another way faster.
      */

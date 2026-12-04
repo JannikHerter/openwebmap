@@ -598,4 +598,5 @@
     <string name="causeDamage">Straßenschaden</string>
     <string name="causeObstruction">Hindernis</string>
     <string name="causeWeather">Wetter</string>
+    <string name="arriveAround">Ankunft %1$s</string>
 </resources>

@@ -269,6 +269,14 @@ class TransitTest {
 
     // port of motis.test.ts "shared bikes and scooters"
     @Test
+    fun `the transit tab's time asks for one connection in the next half hour`() {
+        val quick = planQuery(TransitQuery(LngLat(6.9, 50.9), LngLat(6.8, 51.2), quick = true), "en").toMap()
+        assertEquals("1", quick["numItineraries"])
+        assertEquals("1800", quick["searchWindow"])
+        assertEquals("5", planQuery(TransitQuery(LngLat(6.9, 50.9), LngLat(6.8, 51.2)), "en").toMap()["numItineraries"])
+    }
+
+    @Test
     fun `asks MOTIS for rental legs only when wanted, never in a wheelchair`() {
         val from = LngLat(13.41, 52.52)
         val to = LngLat(13.39, 52.5)
