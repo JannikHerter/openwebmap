@@ -420,6 +420,69 @@ describe("swap-staged.sh transit", () => {
     expect(existsSync(join(T(), "live.restore"))).toBe(true);
   });
 
+  describe("a rollback interrupted around its last rename, with the check still failing", () => {
+    // the rejected data is out, the restart remembered; Valhalla (say) is still down
+    const rolledBackHalf = () => {
+      put("live.failed", "rejected");
+      writeFileSync(join(T(), "live.restore"), "motis transit|motis\n");
+      healthy = false;
+    };
+
+    it("before the marker went: the verified data comes back", async () => {
+      rolledBackHalf();
+      put("live.old", "verified");
+      writeFileSync(join(T(), "live.swapping"), ".next\n");
+      expect((await swap(["transit-repair"])).code).toBe(3);
+      expect([version("live"), version("live.failed")]).toEqual(["verified", "rejected"]);
+    });
+
+    it("between the marker and the rename: the verified data comes back", async () => {
+      rolledBackHalf();
+      put("live.old", "verified");
+      expect((await swap(["transit-repair"])).code).toBe(3);
+      expect(version("live")).toBe("verified");
+    });
+
+    it("after the rename: the verified data stays (no marker to mistake it for new)", async () => {
+      rolledBackHalf();
+      put("live", "verified");
+      expect((await swap(["transit-repair"])).code).toBe(3);
+      expect(version("live")).toBe("verified");
+      expect(existsSync(join(T(), "live.restore"))).toBe(true);
+    });
+  });
+
+  it("never loses the verified data when a rollback is cut off at the marker", async () => {
+    // an `rm` that kills the script when it would remove the swap marker (a reboot there), then a
+    // repair while the check still fails. (With the marker removed only after "live.old →
+    // live", that left verified data under a marker saying it was unchecked.)
+    const bin = join(root, "bin");
+    mkdirSync(bin);
+    writeFileSync(
+      join(bin, "rm"),
+      `#!/bin/sh\ncase "$*" in *live.swapping*) [ -n "$STUB_RM_DIE" ] && kill -KILL $PPID && exit 1 ;; esac\nexec /usr/bin/env -u STUB_RM_DIE PATH=/usr/bin:/bin rm "$@"\n`,
+    );
+    chmodSync(join(bin, "rm"), 0o755);
+    const path = `${bin}:${process.env.PATH ?? ""}`;
+    put("live", "verified");
+    put("live.next", "new");
+    healthy = false;
+    expect((await swap(["transit"], { PATH: path, STUB_RM_DIE: "1" })).code).toBe(1);
+    expect((await swap(["transit-repair"], { PATH: path })).code).toBe(3);
+    expect([version("live"), version("live.failed")]).toEqual(["verified", "new"]);
+  });
+
+  it("restarts the transit container after an interrupted first swap with MOTIS stopped", async () => {
+    put("live", "first");
+    writeFileSync(join(T(), "live.swapping"), ".next\n");
+    const r = await swap(["transit-repair"], { STUB_PS: "transit" });
+    expect(r.code, r.out).toBe(0);
+    expect(composeCalls()).toContain("restart transit");
+    expect(asked).toEqual([]);
+    expect(existsSync(join(T(), "live.swapping"))).toBe(false);
+    expect(existsSync(join(T(), "live.restore"))).toBe(false);
+  });
+
   it("restores live.old when the swap stopped between its renames", async () => {
     put("live.old", "old");
     expect((await swap(["transit-repair"])).code).toBe(0);

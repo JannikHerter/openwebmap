@@ -104,7 +104,13 @@ write_rt_feeds() { # file
     echo "[]" >"$out"
     return
   fi
-  printf '%s\n' "${TRANSIT_RT_FEEDS[@]}" | python3 -I -c '
+  # only those of feeds in the MOTIS config (write_config leaves out a feed not downloaded):
+  # the publishers aren't asked for realtime MOTIS can't use
+  local lines=() l
+  for l in "${TRANSIT_RT_FEEDS[@]}"; do
+    [[ -s "$T/feeds/${l%%|*}.gtfs.zip" ]] && lines+=("$l")
+  done
+  printf '%s\n' "${lines[@]}" | python3 -I -c '
 import json, sys
 feeds, n = [], {}
 for l in sys.stdin:

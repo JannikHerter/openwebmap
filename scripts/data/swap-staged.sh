@@ -209,8 +209,10 @@ back_to_previous() {
     run rm -f "$live.restore"
   fi
   move_out "$1" "$to" || return 1
-  if [[ -d $live.old ]]; then run mv -T "$live.old" "$live" || return 1; fi
+  # the marker goes with the rejected data, before X.old comes back: an interruption after
+  # this is "X missing, X.old present", never verified data under a marker that says it isn't
   run rm -f "$live.swapping"
+  if [[ -d $live.old ]]; then run mv -T "$live.old" "$live" || return 1; fi
 }
 
 # staged_path <path below data/>: where X.swapping says the new data was staged
@@ -253,7 +255,10 @@ repair_dir() {
         return 1
       fi
     else
-      run rm -f "$live.swapping" # (its service doesn't run: as a swap would, taken unchecked)
+      # its service doesn't run: taken unchecked, as a swap would; the others that run
+      # (transit: the feed lists) still need their restart, remembered before the marker goes
+      if [[ -n $up && -d $live ]]; then remember_restart "$1" "$up" none || return 1; fi
+      run rm -f "$live.swapping"
     fi
   elif [[ ! -e $live && -d $live.old ]]; then
     log "data/$1 missing, data/$1.old present: restoring it (interrupted swap)"
