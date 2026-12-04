@@ -79,7 +79,15 @@ suspend fun searchAlongRoute(geocoder: Geocoder, shape: List<LngLat>, osmTags: L
         }
     }.awaitAll()
     if (results.all { it == null }) throw ApiException("search along the route failed")
-    alongTheLine(shape, results.filterNotNull().flatten()).filter { aheadOfM == null || it.alongM > aheadOfM }.take(MAX_ALONG)
+    val places = results.filterNotNull().flatten()
+    if (aheadOfM == null) return@coroutineScope alongTheLine(shape, places).take(MAX_ALONG)
+    // placed on the part ahead only: on a route that doubles back, a place ahead on the way back
+    // would otherwise snap to the way out, already passed
+    val cum = cumulative(shape)
+    val next = cum.indexOfFirst { it > aheadOfM }
+    if (next < 0) return@coroutineScope emptyList()
+    val ahead = listOf(pointAlong(shape, cum, aheadOfM).point) + shape.subList(next, shape.size)
+    alongTheLine(ahead, places).map { it.copy(alongM = it.alongM + aheadOfM) }.take(MAX_ALONG)
 }
 
 /**

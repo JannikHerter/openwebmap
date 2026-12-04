@@ -100,4 +100,17 @@ class AlongRouteTest {
         // the search points lie ahead too
         assertTrue(http.to("/api/search/reverse").all { it.param("lat")!!.toDouble() >= 50.098 })
     }
+
+    @Test
+    fun `on a route that doubles back, a place ahead on the way back is not taken for one passed`() = runTest {
+        // out east along one road and back: the car is on the way back, 1 km short of where it started
+        val there = LngLat(7.06, 50.0)
+        val outAndBack = listOf(LngLat(7.0, 50.0), there, LngLat(7.0, 50.0))
+        val legM = org.openwebmap.app.core.geo.distanceM(outAndBack[0], there)
+        http.on("/api/search/reverse") { answer("Esso" to LngLat(7.002, 50.0005)) }
+        val found = searchAlongRoute(geocoder, outAndBack, listOf("amenity:fuel"), aheadOfM = 2 * legM - 1_000.0)
+        assertEquals(listOf("Esso"), found.map { it.place.name })
+        // where it comes on the way back, not on the way out
+        assertTrue(found.single().alongM > 2 * legM - 1_000.0)
+    }
 }
