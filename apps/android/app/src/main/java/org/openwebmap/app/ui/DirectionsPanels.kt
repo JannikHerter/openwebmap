@@ -1,5 +1,8 @@
 package org.openwebmap.app.ui
 
+import org.openwebmap.app.core.api.outsideTransitCoverage
+import org.openwebmap.app.core.model.TrafficSummary
+import org.openwebmap.app.core.model.trafficSummary
 import android.content.Intent
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -8,6 +11,7 @@ import androidx.compose.ui.platform.LocalResources
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.animateFloatAsState
@@ -190,13 +194,33 @@ internal fun DirectionsPanel(vm: AppViewModel, ui: UiState, settings: Prefs, req
         }
         when {
             reloading -> RouteResults(vm, ui, prefs, strings, locale, enabled = false)
-            ui.routeLoad == RouteLoad.READY && prefs.transit -> TransitResults(vm, ui)
+            ui.routeLoad == RouteLoad.READY && prefs.transit -> {
+                // some trains of the Dutch feed may show: Belgium's own lines are missing
+                if (outsideTransitCoverage(vm.tripPoints())) {
+                    Text(
+                        stringResource(R.string.transitPartlyBelgium),
+                        Modifier.padding(horizontal = 16.dp, vertical = 4.dp).testTag("transitPartlyBelgium"),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                TransitResults(vm, ui)
+            }
             ui.routeLoad == RouteLoad.READY -> RouteResults(vm, ui, prefs, strings, locale, enabled = true)
             ui.routeLoad == RouteLoad.IDLE -> Unit
             ui.routeLoad == RouteLoad.LOCATING -> StatusRow(stringResource(R.string.locating), loading = true)
             ui.routeLoad == RouteLoad.LOADING ->
                 StatusRow(stringResource(if (prefs.transit) R.string.transitSearching else R.string.routing), loading = true)
-            ui.routeLoad == RouteLoad.NO_ROUTE -> StatusRow(stringResource(if (prefs.transit) R.string.transitNone else R.string.noRoute))
+            ui.routeLoad == RouteLoad.NO_ROUTE -> StatusRow(
+                stringResource(
+                    when {
+                        // (web: transit/coverage.ts: no Belgian timetables yet)
+                        prefs.transit && outsideTransitCoverage(vm.tripPoints()) -> R.string.transitNotInBelgium
+                        prefs.transit -> R.string.transitNone
+                        else -> R.string.noRoute
+                    },
+                ),
+            )
             ui.routeLoad == RouteLoad.TOO_FAR -> StatusRow(stringResource(R.string.routeTooFar))
             ui.routeLoad == RouteLoad.OUTSIDE_REGION -> StatusRow(stringResource(R.string.outsideRegion))
             ui.routeLoad == RouteLoad.ERROR ->
@@ -586,9 +610,10 @@ private fun RouteResults(vm: AppViewModel, ui: UiState, prefs: Prefs, strings: A
     // dimmed while they are being replaced: still there to read, not there to start
     val dim by animateFloatAsState(if (enabled) 1f else 0.5f, label = "routesDim")
     // (dimmed and lit up gently; more or fewer routes, the list grows or shrinks)
+    if (ui.routes.any { it.baselineTimeS != null }) LaunchedEffect(ui.trafficCountries == null) { vm.loadTrafficCountries() }
     Column(Modifier.alpha(dim).animateContentSize()) {
         ui.routes.forEachIndexed { i, route ->
-            RouteCard(route, i, selected = i == ui.selectedRoute, strings = strings, locale = locale, enabled = enabled) { vm.selectRoute(i) }
+            RouteCard(route, i, selected = i == ui.selectedRoute, strings = strings, locale = locale, enabled = enabled, traffic = trafficSummary(route, ui.trafficCountries)) { vm.selectRoute(i) }
         }
         ui.route?.let { RouteZones(vm, it) }
         ui.route?.elevation?.let { ElevationChart(it) }
@@ -724,7 +749,7 @@ private fun StopField(label: String, name: String, index: Int, last: Boolean, on
 }
 
 @Composable
-private fun RouteCard(route: Route, index: Int, selected: Boolean, strings: AppStrings, locale: Locale, enabled: Boolean, onClick: () -> Unit) {
+private fun RouteCard(route: Route, index: Int, selected: Boolean, strings: AppStrings, locale: Locale, enabled: Boolean, traffic: TrafficSummary?, onClick: () -> Unit) {
     Surface(
         Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp).testTag("route-$index")
             .semantics { this.selected = selected }
@@ -774,12 +799,29 @@ private fun RouteCard(route: Route, index: Int, selected: Boolean, strings: AppS
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
-            route.trafficDelayS?.let {
-                Text(
-                    stringResource(R.string.trafficDelay, Math.round(it / 60).toInt()),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.error,
-                )
+            // computed on the phone: nothing known of the traffic
+            if (!route.onPhone) {
+                when (traffic) {
+                    is TrafficSummary.Delay -> Text(
+                        stringResource(R.string.trafficDelay, traffic.minutes.toString()),
+                        Modifier.testTag("trafficDelay"),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.error,
+                    )
+                    TrafficSummary.NoDelay -> Text(
+                        stringResource(R.string.noTrafficDelay),
+                        Modifier.testTag("noTrafficDelay"),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                    TrafficSummary.PartlyUnknown -> Text(
+                        stringResource(R.string.trafficPartlyUnknown),
+                        Modifier.testTag("trafficPartlyUnknown"),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    null -> Unit
+                }
             }
         }
     }

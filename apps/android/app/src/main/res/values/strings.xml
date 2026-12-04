@@ -572,4 +572,8 @@
     <string name="streetPhotosZoomIn">Zoom in to see where there are street photos.</string>
     <string name="streetPhotosHint">Blue lines show where there are street photos: tap one to look around.</string>
     <string name="layerContours">Contour lines</string>
+    <string name="noTrafficDelay">No delays known from live traffic data</string>
+    <string name="trafficPartlyUnknown">No live traffic data for part of this route.</string>
+    <string name="transitNotInBelgium">Public transport in Belgium is not available yet: its timetables are not in OpenWebMap.</string>
+    <string name="transitPartlyBelgium">Belgian buses, trams and trains aren\'t included yet: only cross-border trains are shown here.</string>
 </resources>

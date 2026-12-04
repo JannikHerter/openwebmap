@@ -249,6 +249,12 @@ OwmApp.kt      AppContainer: everything that lives as long as the process
   "Butchers nearby" first. Butchers, bakeries, hairdressers, doctors and banks are such
   search-only categories (no chip). A category list with fewer than three places widens its
   radius up to 25 km.
+- **What a route says about traffic and coverage** (`core/model/TrafficSummary.kt`,
+  `core/api/TransitCoverage.kt`, `countryAt` in `core/geo/Region.kt`; the web app's
+  `DirectionsPanel.tsx`, `transit/coverage.ts`, `lib/region.ts`): under a car route the delay,
+  or "No delays known" only where a working traffic feed covers every country the route
+  crosses (else "No live traffic data for part of this route"); a public transport trip that
+  starts or ends in Belgium says that the Belgian timetables are missing.
 - **Live charging and parking** (`core/api/Charging.kt`, `Parking.kt`, `ui/LiveInfo.kt`; the
   web app's `charging/` and `parking/`): the charging and parking lists add the stations of the
   NL and LU feeds and the car parks with live counts that the search index doesn't have, and

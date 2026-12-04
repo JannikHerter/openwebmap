@@ -571,4 +571,8 @@
     <string name="streetPhotosZoomIn">Zoomez pour voir où il y a des photos de rue.</string>
     <string name="streetPhotosHint">Les lignes bleues montrent où il y a des photos de rue : touchez-en une pour regarder autour.</string>
     <string name="layerContours">Courbes de niveau</string>
+    <string name="noTrafficDelay">Aucun retard connu d\'après le trafic en direct</string>
+    <string name="trafficPartlyUnknown">Pas de données de trafic en direct pour une partie de cet itinéraire.</string>
+    <string name="transitNotInBelgium">Les transports en commun en Belgique ne sont pas encore disponibles : leurs horaires ne sont pas dans OpenWebMap.</string>
+    <string name="transitPartlyBelgium">Les bus, trams et trains belges ne sont pas encore inclus : seuls les trains transfrontaliers sont affichés ici.</string>
 </resources>

@@ -1,5 +1,6 @@
 package org.openwebmap.app.ui
 
+import org.openwebmap.app.core.model.trafficCountries
 import org.openwebmap.app.core.contours.ContourTiles
 import org.openwebmap.app.map.terrainDem
 import android.app.Application
@@ -298,6 +299,8 @@ data class UiState(
     val trafficSources: SourcesResponse? = null,
     /** The last look at them failed. */
     val trafficSourcesFailed: Boolean = false,
+    /** The countries with a working live traffic feed (for "no delays known"); null: not known (yet). */
+    val trafficCountries: Set<String>? = null,
     /** The street photo viewer, while open. */
     val street: StreetUi? = null,
 ) {
@@ -1361,7 +1364,33 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     /** Asks for the traffic feeds' state (the panel does, every 30 s while it is open). */
     suspend fun refreshTrafficSources() {
         val sources = c.traffic.sources()
-        _ui.update { if (sources != null) it.copy(trafficSources = sources, trafficSourcesFailed = false) else it.copy(trafficSourcesFailed = true) }
+        if (sources != null) knownTrafficCountries = trafficCountries(sources)
+        _ui.update { if (sources != null) it.copy(trafficSources = sources, trafficSourcesFailed = false, trafficCountries = knownTrafficCountries) else it.copy(trafficSourcesFailed = true) }
+    }
+
+    /** Kept here too: the screen's state starts afresh (a link opened), what the feeds cover doesn't. */
+    private var knownTrafficCountries: Set<String>? = null
+    private var trafficCountriesJob: kotlinx.coroutines.Job? = null
+
+    /** Which countries' live traffic is known, asked once (web: DirectionsPanel `useTrafficCountries`); asked again after a failure. */
+    fun loadTrafficCountries() {
+        if (_ui.value.trafficCountries != null) return
+        knownTrafficCountries?.let { known ->
+            _ui.update { it.copy(trafficCountries = known) }
+            return
+        }
+        if (trafficCountriesJob?.isActive == true) return
+        trafficCountriesJob = viewModelScope.launch {
+            val known = trafficCountries(c.traffic.sources() ?: return@launch)
+            knownTrafficCountries = known
+            _ui.update { it.copy(trafficCountries = known) }
+        }
+    }
+
+    /** The trip's places as far as they are known (my location: where the routes were asked from). */
+    fun tripPoints(): List<LngLat> {
+        val s = _ui.value
+        return listOfNotNull(s.from?.lngLat ?: routesFrom) + s.via.map { it.lngLat } + listOfNotNull(s.to?.lngLat)
     }
 
     // ---- directions ---------------------------------------------------------------------------

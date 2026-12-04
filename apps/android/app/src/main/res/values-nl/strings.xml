@@ -571,4 +571,8 @@
     <string name="streetPhotosZoomIn">Zoom in om te zien waar straatfoto’s zijn.</string>
     <string name="streetPhotosHint">Blauwe lijnen tonen waar straatfoto’s zijn: tik op een lijn om rond te kijken.</string>
     <string name="layerContours">Hoogtelijnen</string>
+    <string name="noTrafficDelay">Geen vertraging bekend uit live verkeersgegevens</string>
+    <string name="trafficPartlyUnknown">Voor een deel van deze route zijn er geen live verkeersgegevens.</string>
+    <string name="transitNotInBelgium">Openbaar vervoer in België is nog niet beschikbaar: de dienstregelingen ontbreken in OpenWebMap.</string>
+    <string name="transitPartlyBelgium">Belgische bussen, trams en treinen zijn nog niet opgenomen: hier staan alleen grensoverschrijdende treinen.</string>
 </resources>
