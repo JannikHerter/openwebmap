@@ -58,6 +58,8 @@ STREET_GRAPH="${TRANSIT_STREET_GRAPH:-0}"
 # feed at a time (apps/transit/src/realtime.ts): OpenOV refuses MOTIS' three requests at once
 RT_RELAY=1
 if [[ "${TRANSIT_RT_RELAY:-1}" == 0 || $STREET_GRAPH == 1 ]]; then RT_RELAY=0; fi
+# the datasets the last write_config named (write_rt_feeds relays realtime only for those)
+CONFIG_DATASETS=()
 RT_RELAY_URL="${TRANSIT_RT_RELAY_URL:-http://transit:8096}"
 what="${1:-all}"
 
@@ -104,11 +106,12 @@ write_rt_feeds() { # file
     echo "[]" >"$out"
     return
   fi
-  # only those of feeds in the MOTIS config (write_config leaves out a feed not downloaded):
-  # the publishers aren't asked for realtime MOTIS can't use
+  # only those of the datasets the MOTIS config named (write_config leaves out a feed not
+  # downloaded; a fetch may add one since): the publishers aren't asked for realtime MOTIS
+  # can't use
   local lines=() l
   for l in "${TRANSIT_RT_FEEDS[@]}"; do
-    [[ -s "$T/feeds/${l%%|*}.gtfs.zip" ]] && lines+=("$l")
+    [[ " ${CONFIG_DATASETS[*]} " == *" ${l%%|*} "* ]] && lines+=("$l")
   done
   printf '%s\n' "${lines[@]}" | python3 -I -c '
 import json, sys
@@ -250,9 +253,11 @@ timetable:
   datasets:
 YAML
     local line id url licence publisher rt rt_id rt_url rt_licence n
+    CONFIG_DATASETS=()
     for line in "${TRANSIT_FEEDS[@]}"; do
       IFS='|' read -r id url licence publisher <<<"$line"
       [[ -s "$T/feeds/$id.gtfs.zip" ]] || { echo "    (feed $id not downloaded, left out)" >&2; continue; }
+      CONFIG_DATASETS+=("$id")
       echo "    $id:"
       echo "      path: $(classify_routes "$id")"
       rt=()

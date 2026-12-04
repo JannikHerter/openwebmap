@@ -501,6 +501,54 @@ describe("swap-staged.sh transit", () => {
     },
   );
 
+  it("keeps the new data when a swap with MOTIS stopped is cut off while deleting live.old", async () => {
+    // an `rm` that kills the script when it would delete an existing live.old (a reboot during
+    // that long rm -rf). (With live.old deleted before the marker, the repair rolled back to it.)
+    const bin = join(root, "bin");
+    mkdirSync(bin);
+    writeFileSync(
+      join(bin, "rm"),
+      `#!/bin/sh\nfor a; do case "$a" in *live.old) [ -n "$STUB_RM_DIE" ] && [ -d "$a" ] && kill -KILL $PPID && exit 1 ;; esac; done\nexec /usr/bin/env -u STUB_RM_DIE PATH=/usr/bin:/bin rm "$@"\n`,
+    );
+    chmodSync(join(bin, "rm"), 0o755);
+    const path = `${bin}:${process.env.PATH ?? ""}`;
+    put("live", "old");
+    put("live.next", "new");
+    expect(
+      (await swap(["transit"], { PATH: path, STUB_PS: "transit", STUB_RM_DIE: "1" })).code,
+    ).not.toBe(0);
+    healthy = false;
+    await swap(["transit-repair"], { PATH: path, STUB_PS: "transit" });
+    expect(version("live")).toBe("new");
+    expect(existsSync(join(T(), "live.swapping"))).toBe(false);
+  });
+
+  it("never loses the verified data when a failed staged rename is cut off before the marker goes", async () => {
+    // the staged rename fails (an `mv` refusing live.next), and the script is killed when it
+    // removes the marker. (With live.old put back before the marker went, the verified data sat
+    // under a marker saying it was an unchecked first swap.)
+    const bin = join(root, "bin");
+    mkdirSync(bin);
+    writeFileSync(
+      join(bin, "mv"),
+      `#!/bin/sh\ncase "$*" in *live.next*) [ -n "$STUB_DIE" ] && exit 1 ;; esac\nexec /usr/bin/env PATH=/usr/bin:/bin mv "$@"\n`,
+    );
+    writeFileSync(
+      join(bin, "rm"),
+      `#!/bin/sh\ncase "$*" in *live.swapping) [ -n "$STUB_DIE" ] && kill -KILL $PPID && exit 1 ;; esac\nexec /usr/bin/env -u STUB_DIE PATH=/usr/bin:/bin rm "$@"\n`,
+    );
+    chmodSync(join(bin, "mv"), 0o755);
+    chmodSync(join(bin, "rm"), 0o755);
+    const path = `${bin}:${process.env.PATH ?? ""}`;
+    put("live", "verified");
+    put("live.next", "new");
+    expect((await swap(["transit"], { PATH: path, STUB_DIE: "1" })).code).not.toBe(0);
+    healthy = false;
+    await swap(["transit-repair"], { PATH: path });
+    expect(version("live")).toBe("verified");
+    expect(version("live.next")).toBe("new");
+  });
+
   it("restarts the transit container after an interrupted first swap with MOTIS stopped", async () => {
     put("live", "first");
     writeFileSync(join(T(), "live.swapping"), ".next\n");

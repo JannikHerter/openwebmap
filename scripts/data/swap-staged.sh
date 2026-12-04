@@ -272,6 +272,13 @@ repair_dir() {
   return $rc
 }
 
+# back_from_old <path below data/>: X.old → X after a swap failed before its new data was in
+# X. Only once the marker is gone: a cut before this is then "X missing, X.old present".
+back_from_old() {
+  [[ -d $DATA/$1.old ]] || return 0
+  mv -T "$DATA/$1.old" "$DATA/$1"
+}
+
 # swap_dir <path below data/> <compose services>: data/X$STAGED (default X.next) → data/X
 swap_dir() {
   local live="$DATA/$1" services=$2
@@ -296,16 +303,19 @@ swap_dir() {
   if [[ $DRY_RUN == 1 ]]; then
     echo "[dry-run] mark data/$1.swapping"
   else
-    echo "${STAGED:-.next}" >"$live.swapping" || { [[ -d $live.old ]] && mv -T "$live.old" "$live"; return 1; }
+    # written whole or not at all (an empty marker would send the data back to X.next)
+    { echo "${STAGED:-.next}" >"$live.swapping.tmp" && mv -T "$live.swapping.tmp" "$live.swapping"; } ||
+      { rm -f "$live.swapping.tmp" && back_from_old "$1"; return 1; }
   fi
-  run mv -T "$next" "$live" || { [[ -d $live.old ]] && mv -T "$live.old" "$live"; rm -f "$live.swapping"; return 1; }
+  run mv -T "$next" "$live" || { rm -f "$live.swapping" && back_from_old "$1"; return 1; }
   if [[ " $up " != *" $service "* ]]; then
     log "$service is not running — not checked"
     # the others that run still read the old data (transit: the feed lists) until restarted:
     # remembered before the marker goes, retried until it works; the data stays either way
     if [[ -n $up ]]; then remember_restart "$1" "$up" none || return 1; else run rm -f "$live.restore"; fi
-    run rm -rf "$live.old"
+    # the marker first: a cut while X.old is deleted must not roll back to half of it
     run rm -f "$live.swapping"
+    run rm -rf "$live.old"
     restart_pending "$1" || return 1
     return 0
   fi
