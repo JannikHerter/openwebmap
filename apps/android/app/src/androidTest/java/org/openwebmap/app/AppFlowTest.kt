@@ -407,6 +407,28 @@ class AppFlowTest {
     }
 
     @Test
+    fun aDestinationPinMovedOnTheMapIsWhereTheRouteGoes() {
+        org.junit.Assume.assumeFalse("reads the fake router's requests", live)
+        launch()
+        lateinit var vm: AppViewModel
+        scenario!!.onActivity { vm = ViewModelProvider(it)[AppViewModel::class.java] }
+        searchAndChoose("Rudolfplatz")
+        waitForTag("directionsButton")
+        compose.onNodeWithTag("directionsButton").performClick()
+        waitForTag("route-0")
+        val to = vm.ui.value.to!!
+        assertTrue(vm.canDragWaypoints())
+        // what a long press and a drag on the destination's pin hand over
+        InstrumentationRegistry.getInstrumentation().runOnMainSync { vm.moveWaypoint(to.id, "destination", LngLat(6.9612, 50.9411)) }
+        compose.waitUntil(10_000) { fakeHttp().routeRequests.lastOrNull()?.contains("6.9612") == true }
+        assertEquals(LngLat(6.9612, 50.9411), vm.ui.value.to?.lngLat)
+        // a pin that is not the trip's moves nothing
+        val asked = fakeHttp().routeRequests.size
+        InstrumentationRegistry.getInstrumentation().runOnMainSync { vm.moveWaypoint("elsewhere", "start", LngLat(6.9, 50.9)) }
+        assertEquals(asked, fakeHttp().routeRequests.size)
+    }
+
+    @Test
     fun publicTransportListsConnectionsAndOpensOne() {
         org.junit.Assume.assumeFalse("the recorded connections", live)
         launch()

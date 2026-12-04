@@ -1,6 +1,13 @@
 package org.openwebmap.app.ui
 
 import android.graphics.PointF
+import kotlin.math.hypot
+import org.openwebmap.app.map.WaypointHit
+import android.view.ViewConfiguration
+import android.view.MotionEvent
+import android.view.HapticFeedbackConstants
+import android.os.SystemClock
+import android.annotation.SuppressLint
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.remember
@@ -26,14 +33,26 @@ interface MapEvents {
     fun onReady(controller: MapController)
     fun onTap(tap: MapTap, at: LngLat)
     fun onLongPress(at: LngLat)
+    /** Whether the trip's pins can be moved now (web: draggable in the directions view). */
+    fun canDragWaypoints(): Boolean = false
+    /** A start, stop or destination pin was moved to `at`. */
+    fun onWaypointDropped(hit: WaypointHit, at: LngLat) = Unit
     fun onMovedByUser()
     fun onIdle(controller: MapController)
+}
+
+/** The pin a finger holds (a long press on it picked it up) and whether it has moved yet. */
+private class WaypointDrag {
+    var hit: WaypointHit? = null
+    var from: PointF? = null
+    var moved = false
 }
 
 /**
  * The MapLibre map as a composable. The view follows the activity's lifecycle (its renderer
  * stops while the app is in the background) and is destroyed with the composition.
  */
+@SuppressLint("ClickableViewAccessibility") // moving a pin is a shortcut: the directions panel edits the same stops
 @Composable
 fun MapSurface(events: MapEvents, modifier: Modifier = Modifier) {
     val context = LocalContext.current
@@ -43,6 +62,7 @@ fun MapSurface(events: MapEvents, modifier: Modifier = Modifier) {
     val container = (context.applicationContext as OwmApp).container
     // the controller once the map is there: its POIs name landmarks at turns while it is
     val shown = remember { arrayOfNulls<MapController>(1) }
+    val drag = remember { WaypointDrag() }
     val mapView = remember {
         startMapLibre(context, container.mapHttp)
         MapView(context).apply {
@@ -59,7 +79,43 @@ fun MapSurface(events: MapEvents, modifier: Modifier = Modifier) {
                     true
                 }
                 map.addOnMapLongClickListener { latLng ->
-                    current.value.onLongPress(LngLat(latLng.longitude, latLng.latitude))
+                    val point: PointF = map.projection.toScreenLocation(latLng)
+                    val hit = if (current.value.canDragWaypoints()) controller.waypointAt(point) else null
+                    if (hit == null) {
+                        current.value.onLongPress(LngLat(latLng.longitude, latLng.latitude))
+                        return@addOnMapLongClickListener true
+                    }
+                    // a long press on a pin picks it up: the rest of the gesture moves it, not the map
+                    drag.hit = hit
+                    drag.from = point
+                    drag.moved = false
+                    performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+                    post {
+                        val now = SystemClock.uptimeMillis()
+                        val cancel = MotionEvent.obtain(now, now, MotionEvent.ACTION_CANCEL, point.x, point.y, 0)
+                        onTouchEvent(cancel)
+                        cancel.recycle()
+                    }
+                    true
+                }
+                val slop = ViewConfiguration.get(context).scaledTouchSlop
+                setOnTouchListener { _, e ->
+                    val hit = drag.hit ?: return@setOnTouchListener false
+                    val p = PointF(e.x, e.y)
+                    val from = drag.from
+                    if (!drag.moved && from != null && hypot(p.x - from.x, p.y - from.y) > slop) drag.moved = true
+                    when (e.actionMasked) {
+                        MotionEvent.ACTION_MOVE -> if (drag.moved) controller.dragMarker(hit, controller.toLngLat(p))
+                        MotionEvent.ACTION_UP -> {
+                            drag.hit = null
+                            // let go where it was picked up: nothing changes
+                            if (drag.moved) current.value.onWaypointDropped(hit, controller.toLngLat(p)) else controller.dragMarker(hit, null)
+                        }
+                        MotionEvent.ACTION_CANCEL -> {
+                            drag.hit = null
+                            controller.dragMarker(hit, null)
+                        }
+                    }
                     true
                 }
                 map.addOnCameraMoveStartedListener { reason ->

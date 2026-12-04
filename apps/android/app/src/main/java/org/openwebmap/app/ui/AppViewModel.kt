@@ -1514,6 +1514,49 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         loadRoutes()
     }
 
+    /** The trip's pins can be moved on the map while it is planned (web: Markers.tsx, the directions view). */
+    fun canDragWaypoints(): Boolean = _ui.value.let { it.panel == Panel.DIRECTIONS && it.track == null }
+
+    /**
+     * A start, stop or destination pin moved on the map (web: Markers.tsx `dragend` → placeAt):
+     * the trip goes from (or via, or to) the spot right away; the name of the address there, if
+     * one is within 60 m, follows when the search index answers.
+     */
+    fun moveWaypoint(id: String, role: String, to: LngLat) {
+        if (!canDragWaypoints()) return
+        val place = pin(to)
+        var moved = false
+        _ui.update { s ->
+            val next = when (role) {
+                "start" -> s.from?.takeIf { it.id == id }?.let { s.copy(from = place) }
+                "destination" -> s.to?.takeIf { it.id == id }?.let { s.copy(to = place) }
+                "stop" -> s.via.indexOfFirst { it.id == id }.takeIf { it >= 0 }
+                    ?.let { i -> s.copy(via = s.via.toMutableList().apply { set(i, place) }) }
+                else -> null
+            }
+            moved = next != null
+            next ?: s
+        }
+        if (!moved) return
+        loadRoutes()
+        viewModelScope.launch {
+            val nearest = try {
+                c.geocoder.reverse(to)
+            } catch (_: ApiException) {
+                null
+            } ?: return@launch
+            if (distanceM(nearest.lngLat, to) >= 60) return@launch
+            val named = place.copy(name = nearest.name, address = nearest.address)
+            _ui.update { s ->
+                s.copy(
+                    from = if (s.from?.id == place.id) named else s.from,
+                    to = if (s.to?.id == place.id) named else s.to,
+                    via = s.via.map { if (it.id == place.id) named else it },
+                )
+            }
+        }
+    }
+
     fun swap() {
         val s = _ui.value
         val to = s.to ?: return

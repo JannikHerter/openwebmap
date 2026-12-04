@@ -75,6 +75,7 @@ import kotlinx.coroutines.delay
 import androidx.compose.runtime.saveable.rememberSaveable
 import org.openwebmap.app.map.MapStyleKind
 import org.openwebmap.app.map.MapTap
+import org.openwebmap.app.map.WaypointHit
 import org.openwebmap.app.map.MePuck
 import kotlin.math.roundToInt
 
@@ -185,6 +186,8 @@ fun OwmScreen(vm: AppViewModel, fold: Fold?, requestLocation: () -> Unit) {
             }
 
             override fun onLongPress(at: LngLat) = vm.onMapLongPress(at)
+            override fun canDragWaypoints() = vm.canDragWaypoints()
+            override fun onWaypointDropped(hit: WaypointHit, at: LngLat) = vm.moveWaypoint(hit.id, hit.role, at)
             override fun onMovedByUser() = vm.onMapMovedByUser()
             override fun onIdle(controller: MapController) {
                 bearing = controller.map.cameraPosition.bearing

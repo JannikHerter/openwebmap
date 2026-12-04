@@ -174,6 +174,12 @@ fun startMapLibre(context: Context, client: OkHttpClient) {
 /** The exported styles (assets/style); satellite shows the light or dark map below zoom 11. */
 enum class MapStyleKind(val asset: String) { LIGHT("light"), DARK("dark"), SATELLITE("satellite"), SATELLITE_DARK("satellite-dark") }
 
+/** A start, stop or destination pin under a finger: what the trip calls it and its role. */
+data class WaypointHit(val id: String, val role: String)
+
+/** The pins a finger can move (web: Markers.tsx, draggable in the directions view). */
+private val DRAGGABLE_ROLES = setOf("start", "stop", "destination")
+
 /** What a tap on the map hit. */
 sealed interface MapTap {
     data class Event(val id: String) : MapTap
@@ -212,6 +218,8 @@ class MapController(private val context: Context, val map: MapLibreMap) {
     private var selectedRoute = 0
     private var congestion: List<CongestionSpan> = emptyList()
     private var markers: List<Pair<Place, String>> = emptyList()
+    /** A pin being moved by a finger, where it is now (until the trip says where it is). */
+    private var dragged: Pair<WaypointHit, LngLat>? = null
     private var sketch: List<Sketch> = emptyList()
     private var me: MePuck? = null
     private var trafficVisible = true
@@ -825,17 +833,21 @@ class MapController(private val context: Context, val map: MapLibreMap) {
         },
     )
 
-    private fun markerFeatures() = FeatureCollection.fromFeatures(
-        markers.map { (place, role) ->
+    private fun markerFeatures(): FeatureCollection {
+        val moving = dragged
+        // only the first pin of the dragged one's id and role moves (one place twice as a stop)
+        val movingIndex = moving?.let { (hit, _) -> markers.indexOfFirst { (p, r) -> p.id == hit.id && r == hit.role } } ?: -1
+        return FeatureCollection.fromFeatures(markers.mapIndexed { i, (place, role) ->
+            val at = moving?.takeIf { i == movingIndex }?.second ?: place.lngLat
             Feature.fromGeometry(
-                Point.fromLngLat(place.lngLat.lon, place.lngLat.lat),
+                Point.fromLngLat(at.lon, at.lat),
                 JsonObject().apply {
                     addProperty("id", place.id)
                     addProperty("role", role)
                 },
             )
-        },
-    )
+        })
+    }
 
     private fun sketchFeatures() = FeatureCollection.fromFeatures(
         sketch.map { item ->
@@ -915,6 +927,7 @@ class MapController(private val context: Context, val map: MapLibreMap) {
     /** Places to mark, each with its role: "selected", "destination", "start", "stop" or "result". */
     fun setMarkers(list: List<Pair<Place, String>>) {
         markers = list
+        dragged = null
         source(SRC_MARKERS)?.setGeoJson(markerFeatures())
     }
 
@@ -1077,6 +1090,23 @@ class MapController(private val context: Context, val map: MapLibreMap) {
     }
 
     fun toLngLat(point: PointF): LngLat = map.projection.fromScreenLocation(point).let { LngLat(it.longitude, it.latitude) }
+
+    /** The start, stop or destination pin under a finger, if there is one. */
+    fun waypointAt(point: PointF): WaypointHit? {
+        val slop = 14 * context.resources.displayMetrics.density
+        val box = RectF(point.x - slop, point.y - slop, point.x + slop, point.y + slop)
+        return map.queryRenderedFeatures(box, LAYER_MARKERS).firstNotNullOfOrNull { f ->
+            val role = f.getStringProperty("role")
+            val id = f.getStringProperty("id")
+            if (id != null && role in DRAGGABLE_ROLES) WaypointHit(id, role) else null
+        }
+    }
+
+    /** Moves a pin with the finger (`at` null: back where it was, the drag was called off). */
+    fun dragMarker(hit: WaypointHit, at: LngLat?) {
+        dragged = at?.let { hit to it }
+        source(SRC_MARKERS)?.setGeoJson(markerFeatures())
+    }
 
     /** What is under a tap: our own things first, then a named place of the basemap. */
     fun hitTest(point: PointF): MapTap {
