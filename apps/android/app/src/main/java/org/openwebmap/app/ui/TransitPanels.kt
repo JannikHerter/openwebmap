@@ -6,6 +6,12 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.Spacer
 import org.openwebmap.app.core.api.transitCredits
+import org.openwebmap.app.core.api.sharingCredits
+import org.openwebmap.app.core.api.rentalKind
+import org.openwebmap.app.core.api.RentalKind
+import android.content.Intent
+import androidx.core.net.toUri
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -120,7 +126,7 @@ internal fun TransitResults(vm: AppViewModel, ui: UiState) {
                 Text(stringResource(R.string.walkOnly, formatDuration(walk.durationS, strings)), Modifier.padding(start = 8.dp))
             }
         }
-        if (plan.itineraries.isNotEmpty() || plan.walk != null) TransitAttribution()
+        if (plan.itineraries.isNotEmpty() || plan.walk != null) TransitAttribution(sharing = plan.itineraries.any { it.legs.any { l -> l.kind == LegKind.RENTAL } })
     }
 }
 
@@ -129,9 +135,10 @@ private const val MAX_DEPARTURE_ROWS = 8
 
 /** Whose timetables these are: under every plan, connection and departure board. */
 @Composable
-internal fun TransitAttribution() {
+internal fun TransitAttribution(sharing: Boolean = false) {
+    val shared = if (sharing) "\n${stringResource(R.string.sharingData)} ${sharingCredits()}" else ""
     Text(
-        "${stringResource(R.string.timetableData)} ${transitCredits()}",
+        "${stringResource(R.string.timetableData)} ${transitCredits()}$shared",
         Modifier.padding(horizontal = 16.dp, vertical = 8.dp).testTag("transitAttribution"),
         style = MaterialTheme.typography.bodySmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -173,7 +180,7 @@ private fun ItineraryCard(itinerary: TransitItinerary, index: Int, duration: (Do
                             LineBadge(leg.vehicle, leg.line, leg.color, leg.textColor)
                         } else {
                             Row(verticalAlignment = Alignment.CenterVertically) {
-                                OwmIcon(if (leg.kind == LegKind.WALK) R.drawable.ic_walk else R.drawable.ic_bike, null, size = 16.dp)
+                                OwmIcon(streetLegIcon(leg), null, size = 16.dp)
                                 Text("${Math.round(leg.durationS / 60)}", Modifier.padding(start = 2.dp), style = MaterialTheme.typography.labelMedium)
                             }
                         }
@@ -230,23 +237,50 @@ internal fun TransitTripPanel(vm: AppViewModel, itinerary: TransitItinerary) {
             if (leg.kind == LegKind.TRANSIT) RideLeg(leg, i) else StreetLeg(leg, strings.let { { s: Double -> formatDuration(s, it) } }, locale)
         }
         HorizontalDivider(Modifier.padding(top = 12.dp))
-        TransitAttribution()
+        TransitAttribution(sharing = itinerary.legs.any { it.kind == LegKind.RENTAL })
         Spacer(Modifier.height(8.dp))
     }
 }
 
+/** A walk, a ride on one's own bike, or a shared bike, scooter or car. */
+private fun streetLegIcon(leg: TransitLeg): Int = when {
+    leg.kind == LegKind.WALK -> R.drawable.ic_walk
+    leg.kind == LegKind.RENTAL && rentalKind(leg.rentalFormFactor) == RentalKind.CAR -> R.drawable.ic_car
+    else -> R.drawable.ic_bike
+}
+
 @Composable
 private fun StreetLeg(leg: TransitLeg, duration: (Double) -> String, locale: Locale) {
+    val context = LocalContext.current
     Row(Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-        OwmIcon(if (leg.kind == LegKind.WALK) R.drawable.ic_walk else R.drawable.ic_bike, null, size = 20.dp)
+        OwmIcon(streetLegIcon(leg), null, size = 20.dp)
         Column(Modifier.padding(start = 12.dp)) {
+            if (leg.kind == LegKind.RENTAL) {
+                // "Ride a nextbike bike · Neumarkt", and the operator's page (web: RentalLegView)
+                val system = leg.rentalSystem.orEmpty()
+                val ride = when (rentalKind(leg.rentalFormFactor)) {
+                    RentalKind.CAR -> stringResource(R.string.rentCar, system)
+                    RentalKind.SCOOTER -> stringResource(R.string.rentScooter, system)
+                    RentalKind.BIKE -> stringResource(R.string.rentBike, system)
+                }
+                Text(listOfNotNull(ride, leg.rentalStation).joinToString(" · "), Modifier.testTag("rentalLeg"))
+            }
             Text(
                 listOfNotNull(
-                    stringResource(if (leg.kind == LegKind.WALK) R.string.walkFor else R.string.rideLeg, duration(leg.durationS)),
+                    if (leg.kind == LegKind.RENTAL) duration(leg.durationS)
+                    else stringResource(if (leg.kind == LegKind.WALK) R.string.walkFor else R.string.rideLeg, duration(leg.durationS)),
                     leg.distanceM?.let { formatDistance(it, locale) },
                 ).joinToString(" · "),
             )
-            Text(leg.to.name.forDisplay(60), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            leg.rentalUrl?.let { url ->
+                TextButton(onClick = { runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, url.toUri())) } }, contentPadding = PaddingValues(0.dp)) {
+                    Text(stringResource(R.string.rentOpen))
+                }
+            }
+            // where it leads; not MOTIS' names of the trip's ends ("START", "END")
+            leg.to.name.takeUnless { it == "START" || it == "END" }?.let {
+                Text(it.forDisplay(60), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
             // asked for step-free, and this walk is not (or nobody could tell)
             val warning = when {
                 leg.steps -> R.string.walkHasSteps

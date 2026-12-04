@@ -552,4 +552,11 @@
     <string name="srcGipod">GIPOD – geplande mobiliteitshinder (Vlaanderen)</string>
     <string name="licAutobahn">Openbare informatie van de wegbeheerder, zonder formele licentie</string>
     <string name="licNdw">NDW-opendatavoorwaarden (vrij hergebruik met bronvermelding)</string>
+    <string name="useSharing">Deelfietsen en -steps</string>
+    <string name="rentBike">Met een fiets van %1$s</string>
+    <string name="rentScooter">Met een step van %1$s</string>
+    <string name="rentCar">Met een auto van %1$s</string>
+    <string name="rentOpen">Openen in de app van de aanbieder</string>
+    <string name="sharingData">Deelvoertuigen:</string>
+    <string name="transitWheelchairNote">De looproutes naar de eerste en van de laatste halte vermijden trappen en roltrappen. Overstappen, en of stations en voertuigen drempelvrij zijn, worden nog niet meegenomen: vraag het na bij de vervoerder.</string>
 </resources>

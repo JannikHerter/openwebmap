@@ -83,6 +83,8 @@ data class RouteOptions(
     val evRangeKm: Int = 0,
     /** On a car trip planned ahead: route around closures scheduled for that time. */
     val avoidPlanned: Boolean = false,
+    /** Public transport: shared bikes, scooters and cars (GBFS) before, after or instead of the connections. */
+    val sharing: Boolean = false,
     /**
      * Walking routes for a wheelchair (and step-free walks in public transport plans). Kept in
      * the settings as `Prefs.wheelchair`, which predates the route options: filled in from it.

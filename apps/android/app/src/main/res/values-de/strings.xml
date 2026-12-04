@@ -552,4 +552,11 @@
     <string name="srcGipod">GIPOD – geplante Sperrungen (Flandern)</string>
     <string name="licAutobahn">Öffentliche Information der Straßenbaubehörde, ohne formale Lizenz</string>
     <string name="licNdw">NDW-Open-Data-Bedingungen (freie Nutzung mit Namensnennung)</string>
+    <string name="useSharing">Leihräder und E-Scooter</string>
+    <string name="rentBike">Mit einem Rad von %1$s</string>
+    <string name="rentScooter">Mit einem Scooter von %1$s</string>
+    <string name="rentCar">Mit einem Auto von %1$s</string>
+    <string name="rentOpen">In der App des Anbieters öffnen</string>
+    <string name="sharingData">Leihfahrzeuge:</string>
+    <string name="transitWheelchairNote">Die Wege zur ersten und von der letzten Haltestelle meiden Stufen und Rolltreppen. Umstiege und ob Bahnhöfe und Fahrzeuge stufenlos sind, sind noch nicht berücksichtigt: bitte beim Verkehrsunternehmen nachfragen.</string>
 </resources>

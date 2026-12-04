@@ -49,6 +49,16 @@ class TripLinkTest {
     }
 
     @Test
+    fun `a transit link keeps shared bikes and scooters`() {
+        val p = routeOptionParams(RouteOptions(sharing = true, wheelchair = false), "transit")
+        assertEquals(listOf("rent" to "1"), p)
+        assertTrue(routeOptionsFrom(p.toMap(), "transit", RouteOptions()).sharing)
+        // only for transit, and a transit link without it means none
+        assertEquals(emptyList<Pair<String, String>>(), routeOptionParams(RouteOptions(sharing = true), "bicycle"))
+        assertFalse(routeOptionsFrom(emptyMap(), "transit", RouteOptions(sharing = true)).sharing)
+    }
+
+    @Test
     fun `adds nothing for the defaults and ignores nonsense`() {
         assertEquals(emptyList<Pair<String, String>>(), routeOptionParams(RouteOptions(), "auto"))
         val o = routeOptionsFrom(mapOf("veh" to "tank", "th" to "99"), "auto", RouteOptions())

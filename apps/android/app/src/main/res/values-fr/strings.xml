@@ -552,4 +552,11 @@
     <string name="srcGipod">GIPOD – fermetures prévues (Flandre)</string>
     <string name="licAutobahn">Information publique du gestionnaire routier, sans licence formelle</string>
     <string name="licNdw">Conditions open data de NDW (réutilisation libre avec attribution)</string>
+    <string name="useSharing">Vélos et trottinettes partagés</string>
+    <string name="rentBike">Prendre un vélo %1$s</string>
+    <string name="rentScooter">Prendre une trottinette %1$s</string>
+    <string name="rentCar">Prendre une voiture %1$s</string>
+    <string name="rentOpen">Ouvrir dans l\'application de l\'opérateur</string>
+    <string name="sharingData">Véhicules partagés :</string>
+    <string name="transitWheelchairNote">Les trajets à pied vers le premier et depuis le dernier arrêt évitent les marches et les escalators. Les correspondances et l\'accessibilité des gares et des véhicules ne sont pas encore prises en compte : renseignez-vous auprès de l\'opérateur.</string>
 </resources>

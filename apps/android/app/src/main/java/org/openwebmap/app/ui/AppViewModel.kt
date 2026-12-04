@@ -1871,7 +1871,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         routeJob?.cancel()
         routeJob = viewModelScope.launch {
             try {
-                val page = c.transit.plan(TransitQuery(from, to.lngLat, s.tripTime, s.arriveBy, cursor, wheelchair = routing.wheelchair))
+                val page = c.transit.plan(TransitQuery(from, to.lngLat, s.tripTime, s.arriveBy, cursor, wheelchair = routing.wheelchair, sharing = routing.sharing))
                 _ui.update {
                     val now = it.transit ?: return@update it.copy(transitPaging = false)
                     val known = now.itineraries.map { i -> i.id }.toSet()
@@ -1897,7 +1897,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     private suspend fun loadTransit(start: LngLat, to: Place, s: UiState) {
         try {
-            val plan = c.transit.plan(TransitQuery(start, to.lngLat, s.tripTime, s.arriveBy, wheelchair = routing.wheelchair))
+            val plan = c.transit.plan(TransitQuery(start, to.lngLat, s.tripTime, s.arriveBy, wheelchair = routing.wheelchair, sharing = routing.sharing))
             transitFrom = start
             val found = plan.itineraries.isNotEmpty() || plan.walk != null
             _ui.update { it.copy(transit = plan, routeLoad = if (found) RouteLoad.READY else RouteLoad.NO_ROUTE) }

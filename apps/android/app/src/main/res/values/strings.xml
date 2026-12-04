@@ -553,4 +553,11 @@
     <string name="srcGipod">GIPOD – planned closures (Flanders)</string>
     <string name="licAutobahn">Public information of the road authority, no formal licence</string>
     <string name="licNdw">NDW open data terms (free reuse with attribution)</string>
+    <string name="useSharing">Shared bikes and scooters</string>
+    <string name="rentBike">Ride a %1$s bike</string>
+    <string name="rentScooter">Ride a %1$s scooter</string>
+    <string name="rentCar">Drive a %1$s car</string>
+    <string name="rentOpen">Open in the operator\'s app</string>
+    <string name="sharingData">Shared vehicles:</string>
+    <string name="transitWheelchairNote">The walks to the first and from the last stop avoid steps and escalators. Changes between stops, and whether stations and vehicles are step-free, aren\'t covered yet: check with the operator.</string>
 </resources>

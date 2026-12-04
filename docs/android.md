@@ -161,6 +161,10 @@ OwmApp.kt      AppContainer: everything that lives as long as the process
   `trace_route` in OSRM format on the route's shape, as the web app's `directions/routeDetails.ts`), shown
   from 2 km before a turn where some lanes don't lead on, on the phone and in the car (the
   step's lanes and their image).
+- **Shared bikes and scooters in public transport** (the web app's `TransitOptions`, MOTIS'
+  `RENTAL` modes through the transit service's GBFS feeds): before, after or instead of the
+  connections; a rental leg names the system, the station and opens the operator's page; the
+  feeds' credits under the plan. Not with step-free walks. Kept in links (`rent=1`).
 - **Traffic sources** (the layers menu; the web app's `traffic/TrafficPanel.tsx`): each feed
   the traffic service polls, how fresh it is, how many reports it has and how many of them
   are on the road network, its publisher and licence, and how many road segments live speeds
@@ -591,5 +595,5 @@ cd apps/android && ANDROID_SERIAL=<serial> ./gradlew :app:connectedDebugAndroidT
 
 ## Not in the app yet
 
-Shared bikes in public transport plans. Car routes come without alternatives on the current stack: Valhalla answers one
+Car routes come without alternatives on the current stack: Valhalla answers one
 route when a departure time is sent (`date_time`), which both apps do for live traffic.

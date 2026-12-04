@@ -161,6 +161,23 @@ internal fun DirectionsPanel(vm: AppViewModel, ui: UiState, settings: Prefs, req
         ModeTabs(prefs, onMode = vm::setMode, onTransit = vm::setTransit)
         if (prefs.transit) {
             TripTimeChips(ui.tripTime, ui.arriveBy, prefs.wheelchair, onTime = vm::setTripTime, onWheelchair = vm::setWheelchair)
+            // shared bikes and scooters in the connections; none in a wheelchair (web: TransitOptions)
+            if (prefs.wheelchair) {
+                Text(
+                    stringResource(R.string.transitWheelchairNote),
+                    Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            } else {
+                FilterChip(
+                    selected = prefs.routeOptions.sharing,
+                    onClick = { vm.setOptions(prefs.routeOptions.copy(sharing = !prefs.routeOptions.sharing)) },
+                    label = { Text(stringResource(R.string.useSharing)) },
+                    leadingIcon = { OwmIcon(R.drawable.ic_bike, null, size = 18.dp) },
+                    modifier = Modifier.padding(horizontal = 16.dp).testTag("sharing"),
+                )
+            }
         } else {
             // a car trip can be planned ahead too (the roadworks then, the usual traffic)
             if (prefs.mode == TravelMode.CAR) TripTimeChips(ui.tripTime, ui.arriveBy, wheelchair = null, onTime = vm::setTripTime, onWheelchair = {})
