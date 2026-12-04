@@ -61,7 +61,8 @@ class RoutePreviewScreen(private val env: CarEnv, private val target: Target) : 
         /**
          * `from`: where the routes were asked from (the car's position, maybe beside the road);
          * `chargers`: the charging stops on the way, once added; `note`: why no (more) could be
-         * added to the route `noteFor`.
+         * added to the route `noteFor`; `final`: whether trying again would not help (no
+         * charger, no route through them), else the action stays (the server couldn't be reached).
          */
         data class Ready(
             val routes: List<Route>,
@@ -70,6 +71,7 @@ class RoutePreviewScreen(private val env: CarEnv, private val target: Target) : 
             val chargers: List<ChargingStop> = emptyList(),
             val note: Int? = null,
             val noteFor: Route? = null,
+            val final: Boolean = true,
         ) : State
         data class Failed(val problem: Problem) : State
     }
@@ -152,7 +154,7 @@ class RoutePreviewScreen(private val env: CarEnv, private val target: Target) : 
      */
     private fun alongRoute(route: Route, chargers: List<ChargingStop>): List<ChargingStop> {
         val reached = stopsAlong(route, chargers.size)
-        return chargers.mapIndexed { i, c -> c.copy(alongM = reached[i] ?: alongOf(route.shape, c.location.at)) }.sortedBy { it.alongM }
+        return chargers.mapIndexed { i, c -> c.copy(alongM = reached?.getOrNull(i) ?: alongOf(route.shape, c.location.at)) }.sortedBy { it.alongM }
     }
 
     /**
@@ -166,7 +168,7 @@ class RoutePreviewScreen(private val env: CarEnv, private val target: Target) : 
     }
 
     /** A route that falls short and has not been tried in vain: the "Charging stops" action is for it. */
-    private fun chargingWanted(route: Route, s: State.Ready) = needsCharging(route, s) && s.noteFor !== route
+    private fun chargingWanted(route: Route, s: State.Ready) = needsCharging(route, s) && !(s.noteFor === route && s.final)
 
     /**
      * The fast chargers to stop at on the selected route (or the first one that falls short)
@@ -185,9 +187,10 @@ class RoutePreviewScreen(private val env: CarEnv, private val target: Target) : 
         job = lifecycleScope.launch {
             val on = alongRoute(route, s.chargers)
             // nothing changes but the note: the route chosen stays the one Start drives
-            fun failed(note: Int) {
+            // a server that can't be reached now says so, and the action stays to try again
+            fun failed(note: Int, final: Boolean = true) {
                 selected = kept
-                state = s.copy(note = note, noteFor = route)
+                state = s.copy(note = note, noteFor = route, final = final)
                 invalidate()
             }
             val added = try {
@@ -195,7 +198,7 @@ class RoutePreviewScreen(private val env: CarEnv, private val target: Target) : 
             } catch (e: CancellationException) {
                 throw e
             } catch (_: ChargersUnavailableException) {
-                return@launch failed(R.string.evUnavailable)
+                return@launch failed(R.string.evUnavailable, final = false)
             } catch (_: Exception) {
                 null
             }
@@ -203,7 +206,7 @@ class RoutePreviewScreen(private val env: CarEnv, private val target: Target) : 
             when (val next = routesTo(s.from, (on + added).sortedBy { it.alongM }, to, s.options)) {
                 // no way through those chargers: the routes without them stay (as on the phone)
                 // a server that can't be reached is not a missing charger
-                is State.Failed -> failed(if (next.problem == Problem.ERROR) R.string.routeError else R.string.evNoCharger)
+                is State.Failed -> if (next.problem == Problem.ERROR) failed(R.string.routeError, final = false) else failed(R.string.evNoCharger)
                 else -> {
                     selected = 0
                     state = next

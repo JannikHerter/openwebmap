@@ -215,7 +215,11 @@ class SurfaceMapRenderer(
     }
 
     private fun release() {
-        controller?.let((carContext.applicationContext as OwmApp).container.mapPois::remove)
+        controller?.let {
+            (carContext.applicationContext as OwmApp).container.mapPois.remove(it)
+            // its scans stop and their thread ends (before the view goes)
+            it.destroy()
+        }
         controller = null
         val view = mapView
         mapView = null
@@ -228,7 +232,6 @@ class SurfaceMapRenderer(
             Log.w("OpenWebMap", "car map: presentation gone", e)
         }
         presentation = null
-        controller?.destroy()
         view?.onDestroy()
         display?.release()
         display = null

@@ -213,6 +213,8 @@ class RoutePreviewScreenTest : CarTest() {
         assertEquals(2, template.itemList!!.rows.size)
         assertTrue(template.itemList!!.rows[0].texts.any { "Routing is not available right now." in it.toString() })
         assertTrue(template.itemList!!.rows[0].texts.none { "No fast charger" in it.toString() })
+        // worth trying again: the action stays
+        assertEquals("Charging stops", template.actionStrip!!.actions.single().title.toString())
     }
 
     @Test
