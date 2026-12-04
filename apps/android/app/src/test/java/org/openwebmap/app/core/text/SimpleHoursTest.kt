@@ -84,4 +84,21 @@ class SimpleHoursTest {
         assertNull(nextChange(late, at(23, 9)))
         assertEquals(at(24, 0).timeInMillis, nextChange(simpleSchedule("Mo 10:00-24:00")!!, at(23, 11)))
     }
+
+    @Test
+    fun `the place's clock and the week from today on`() {
+        // 23:30 in London is half past midnight on Saturday in Cologne
+        val now = placeNow(java.time.Instant.parse("2026-12-04T23:30:00Z").toEpochMilli())
+        assertEquals(Calendar.SATURDAY, now.get(Calendar.DAY_OF_WEEK))
+        assertEquals(0, now.get(Calendar.HOUR_OF_DAY))
+        val week = simpleSchedule("Mo-Fr 08:00-18:00; Sa 09:00-14:00")!!
+        val days = weekAhead(week, now)
+        assertEquals(7, days.size)
+        assertEquals(Calendar.SATURDAY, days[0].dayOfWeek)
+        assertEquals(listOf(true, false, false, false, false, false, false), days.map { it.today })
+        assertEquals(listOf(9 * 60 until 14 * 60), days[0].ranges)
+        assertEquals(emptyList<IntRange>(), days[1].ranges)
+        assertEquals("08:00", hoursClock(8 * 60))
+        assertEquals("24:00", hoursClock(24 * 60))
+    }
 }

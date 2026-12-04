@@ -53,6 +53,8 @@ import org.openwebmap.app.core.api.DEPARTURES_REFRESH_MS
 import org.openwebmap.app.core.api.isTransitStop
 import org.openwebmap.app.core.api.upcoming
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.remember
@@ -89,6 +91,7 @@ import org.openwebmap.app.core.model.groupByList
 import org.openwebmap.app.core.model.Route
 import org.openwebmap.app.core.model.TrafficEvent
 import org.openwebmap.app.core.model.TravelMode
+import org.openwebmap.app.core.text.simpleSchedule
 import org.openwebmap.app.core.text.EventCause
 import org.openwebmap.app.core.text.eventCause
 import org.openwebmap.app.core.text.humanizeCode
@@ -494,12 +497,16 @@ private fun PlacePanel(vm: AppViewModel, ui: UiState, place: Place, saved: Place
                     fontWeight = FontWeight.SemiBold,
                 )
             }
+            // a simple value: its week from today on, opened by a tap (web: the `oh-week` details)
+            val simple = remember(value) { simpleSchedule(value) != null }
+            var showWeek by rememberSaveable(place.id) { mutableStateOf(false) }
             DetailRow(
                 R.drawable.ic_clock,
                 stringResource(R.string.openingHours),
                 displayHours(value, locale, stringResource(R.string.publicHolidays), stringResource(R.string.closedNow)),
-                null,
+                if (simple) ({ showWeek = !showWeek }) else null,
             )
+            if (simple && showWeek) WeekHours(value)
         }
         phone?.let { number ->
             DetailRow(R.drawable.ic_phone, stringResource(R.string.phone), displayPhone(number, locale.country.ifEmpty { "DE" })) {

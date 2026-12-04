@@ -182,7 +182,12 @@ OwmApp.kt      AppContainer: everything that lives as long as the process
   has no stops) and adds the next stop without a reroute (`NavigationSession.addStop`).
 - **Place cards** show what OpenStreetMap has (the kind of place and its cuisine, features such
   as vegan, outdoor seating or card payment from the web app's `place/osmLabels.ts`, opening
-  hours with "open now" where they are simple enough to work out, phone, website) and what our servers know: departures at stops
+  hours with "open now" where they are simple enough to work out, on the place's clock
+  (Europe/Brussels, as the web app's `place/simpleHours.ts`) and, on a tap, as a week from
+  today on; phone, website). Complex hours (public holidays, "week 1-26", sunset …) are shown
+  as written: the web app works them out with the `opening_hours` JavaScript library and its
+  holiday calendars, which has no Kotlin port, and a JVM library for it would be a new
+  dependency and what our servers know: departures at stops
   (asked again every minute while the card is on the screen, only those still to come, and
   marked when they could not be updated; which places are stops follows the web app's
   `transit/stops.ts`), photos and a description (through the places service's image proxy, never from a third

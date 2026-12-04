@@ -87,6 +87,7 @@ import org.openwebmap.app.core.live.NoLocationException
 import org.openwebmap.app.core.live.fetchLive
 import org.openwebmap.app.core.model.matchesCharger
 import org.openwebmap.app.core.text.openAt
+import org.openwebmap.app.core.text.placeNow
 import org.openwebmap.app.core.text.simpleSchedule
 import java.util.Calendar
 import org.openwebmap.app.core.api.PlannedTime
@@ -327,7 +328,7 @@ data class UiState(
     val categoryShown: List<Place>
         get() = if (!openOnly && chargerFilters.isEmpty()) categoryPlaces
         else {
-            val now = Calendar.getInstance()
+            val now = placeNow()
             categoryPlaces.filter { p ->
                 (!openOnly || p.tags["opening_hours"]?.let(::simpleSchedule)?.let { openAt(it, now) } == true) &&
                     // the plug filters are the charging stations': the other kinds stay

@@ -1,12 +1,14 @@
 package org.openwebmap.app.core.text
 
 import java.util.Calendar
+import java.util.TimeZone
 
 /*
  * The common, simple `opening_hours` values ("Mo-Fr 08:00-18:00; Sa 09:00-14:00", "24/7")
  * evaluated by hand. A port of the web app's place/simpleHours.ts. Anything else (public
  * holidays, months, weeks, overnight ranges, comments, "+", additional-rule commas) gives
- * null: the app then shows the value as it is, without "open now". Times are the device's.
+ * null: the app then shows the value as it is, without "open now". Times are the place's
+ * (web: openingHours.ts `placeNow`, `simpleInfo`).
  */
 
 private val DAYS = listOf("Mo", "Tu", "We", "Th", "Fr", "Sa", "Su")
@@ -103,3 +105,25 @@ fun nextChange(week: WeekSchedule, now: Calendar, days: Int = 8): Long? {
     }
     return null
 }
+
+/** All four countries keep Central European time (with the same summer time). */
+val PLACE_ZONE: TimeZone = TimeZone.getTimeZone("Europe/Brussels")
+
+/**
+ * "Now" on the place's clock: opening hours are wall-clock times of the place, also for
+ * someone looking from another time zone (web: `placeNow`).
+ */
+fun placeNow(nowMs: Long = System.currentTimeMillis()): Calendar = Calendar.getInstance(PLACE_ZONE).apply { timeInMillis = nowMs }
+
+/** One day of the week ahead: which (Calendar.DAY_OF_WEEK), its opening times, and whether it is today. */
+data class DayHours(val dayOfWeek: Int, val ranges: List<IntRange>, val today: Boolean)
+
+/** The seven days from today on (web: `simpleInfo`'s week). */
+fun weekAhead(week: WeekSchedule, now: Calendar): List<DayHours> = List(7) { d ->
+    val day = (now.clone() as Calendar).apply { add(Calendar.DAY_OF_MONTH, d) }
+    DayHours(day.get(Calendar.DAY_OF_WEEK), week[weekday(day)], d == 0)
+}
+
+/** "08:00" for minutes after midnight; the end of a day is "24:00" (web: `clock`). */
+fun hoursClock(minutes: Int): String =
+    if (minutes >= 24 * 60) "24:00" else String.format(java.util.Locale.ROOT, "%02d:%02d", minutes / 60, minutes % 60)
