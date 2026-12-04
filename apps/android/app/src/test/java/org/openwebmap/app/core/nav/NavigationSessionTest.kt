@@ -714,6 +714,33 @@ class NavigationSessionTest {
     }
 
     @Test
+    fun `a stop found along the route goes where the search found it, on the route it searched`() = navTest {
+        val bakery = Place(id = "N8", name = "Bäckerei", lngLat = onRoute(4_000.0))
+        val aral = Place(id = "N9", name = "Aral", lngLat = onRoute(3_000.0))
+        session.start(route, listOf(start, bakery, goal), RouteOptions())
+        settle()
+        session.onFix(fix(onRoute(2_000.0)))
+        http.on("/api/route/route") { ok(fixture("route/koeln-car-stop.json")) }
+        // found 6 km along this route (where a route that doubles back passes it again): after the bakery
+        assertTrue(session.addStop(aral, alongM = 6_000.0, measuredOn = route))
+        assertEquals(listOf("Your location", "Bäckerei", "Aral", "Koelnmesse"), state.waypoints.map { it.name })
+        assertEquals(listOf(bakery.lngLat, aral.lngLat, goal.lngLat), locations(http.to("/api/route/route").last()).drop(1))
+    }
+
+    @Test
+    fun `a distance measured on a route no longer driven is not used for a stop`() = navTest {
+        val bakery = Place(id = "N8", name = "Bäckerei", lngLat = onRoute(4_000.0))
+        val aral = Place(id = "N9", name = "Aral", lngLat = onRoute(3_000.0))
+        session.start(route, listOf(start, bakery, goal), RouteOptions())
+        settle()
+        session.onFix(fix(onRoute(2_000.0)))
+        http.on("/api/route/route") { ok(fixture("route/koeln-car-stop.json")) }
+        // measured on another route (the one before a faster way was taken): placed on this one
+        assertTrue(session.addStop(aral, alongM = 6_000.0, measuredOn = route.copy()))
+        assertEquals(listOf("Your location", "Aral", "Bäckerei", "Koelnmesse"), state.waypoints.map { it.name })
+    }
+
+    @Test
     fun `a stop the router finds no way to leaves the trip as it was`() = navTest {
         session.start(route, trip, RouteOptions())
         settle()

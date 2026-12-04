@@ -83,7 +83,8 @@ class AlongPlacesScreen(private val env: CarEnv, private val category: Category)
         job = lifecycleScope.launch {
             val nav = navigation.state.value ?: return@launch
             val route = nav.route
-            val carAlongM = nav.progress?.snap?.alongM ?: 0.0
+            // off the route, its last snap is no "where the car is"
+            val carAlongM = nav.progress?.takeIf { it.onRoute }?.snap?.alongM ?: 0.0
             state = try {
                 // only what is still ahead: a fuel station passed is no stop to add
                 val ahead = searchAlongRoute(env.container.geocoder, route.shape, category.osmTags, aheadOfM = carAlongM)
@@ -99,11 +100,12 @@ class AlongPlacesScreen(private val env: CarEnv, private val category: Category)
     }
 
     private fun add(found: AlongPlace) {
-        if (state is State.Adding) return
+        // the route the search measured its distances on
+        val searched = (state as? State.Found)?.route ?: return
         state = State.Adding
         invalidate()
         lifecycleScope.launch {
-            if (navigation.addStop(found.place, found.alongM)) {
+            if (navigation.addStop(found.place, found.alongM, searched)) {
                 screenManager.popTo(NAVIGATION_MARKER)
             } else {
                 CarToast.makeText(carContext, R.string.noRoute, CarToast.LENGTH_LONG).show()
