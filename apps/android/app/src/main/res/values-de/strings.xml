@@ -425,4 +425,13 @@
     <string name="placeNoteHint">Nur auf diesem Gerät</string>
     <string name="transferNone">Dieser Link enthält keine neuen Orte.</string>
     <string name="exportFailed">Die Datei konnte nicht gespeichert werden.</string>
+    <string name="layerTerrain">Gelände</string>
+    <string name="layerHiking">Wanderwege</string>
+    <string name="layerCycling">Radrouten</string>
+    <string name="layerIndoor">Innenräume</string>
+    <string name="layer3d">3D</string>
+    <string name="imageryYear">Jahr (Niederlande)</string>
+    <string name="imageryCurrent">Aktuell</string>
+    <string name="indoorLevel">Stockwerk</string>
+    <string name="indoorLevelN">Stockwerk %1$s</string>
 </resources>

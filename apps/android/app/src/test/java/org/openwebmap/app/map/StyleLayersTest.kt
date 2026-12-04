@@ -1,0 +1,46 @@
+package org.openwebmap.app.map
+
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.openwebmap.app.core.model.MapLayers
+import java.io.File
+
+/** The exported styles' optional layers, taken out or left in as the layers say. */
+class StyleLayersTest {
+    private fun asset(name: String) = File("src/main/assets/style/$name.json").readText()
+
+    private fun ids(json: String) = Json.parseToJsonElement(json).jsonObject.getValue("layers").jsonArray.map { it.jsonObject.getValue("id").jsonPrimitive.content }
+    private fun sources(json: String) = Json.parseToJsonElement(json).jsonObject.getValue("sources").jsonObject.keys
+
+    @Test
+    fun `without layers none of the optional ones nor their sources`() {
+        val out = styleWithLayers(asset("light"), MapLayers())
+        assertFalse(ids(out).any { it == "owm-hillshade" || it.startsWith("owm-indoor") || it.startsWith("owm-routes") || it.startsWith("owm-junctions") })
+        assertFalse("owm-dem" in sources(out) || "owm-overlays" in sources(out))
+        assertTrue("protomaps" in sources(out))
+    }
+
+    @Test
+    fun `each layer where the web app puts it`() {
+        val all = ids(asset("dark"))
+        val out = ids(styleWithLayers(asset("dark"), MapLayers(terrain = true, hiking = true)))
+        assertTrue("owm-hillshade" in out && "owm-routes-hiking" in out && "owm-junctions-hiking" in out)
+        assertFalse("owm-routes-cycling" in out)
+        // the order is the exported one
+        assertEquals(all.filter { it in out }, out)
+        assertTrue("owm-dem" in sources(styleWithLayers(asset("dark"), MapLayers(terrain = true))))
+    }
+
+    @Test
+    fun `aerial photos of the chosen year`() {
+        val out = styleWithLayers(asset("satellite"), MapLayers(imageryYear = 2018))
+        assertTrue(out.contains("/api/places/v1/imagery/history/2018/{z}/{x}/{y}"))
+        assertFalse(styleWithLayers(asset("satellite"), MapLayers()).contains("/history/"))
+    }
+}

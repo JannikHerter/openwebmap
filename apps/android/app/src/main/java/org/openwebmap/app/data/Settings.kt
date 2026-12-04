@@ -12,6 +12,7 @@ import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import org.openwebmap.app.BuildConfig
 import org.openwebmap.app.core.model.RouteOptions
+import org.openwebmap.app.core.model.MapLayers
 import org.openwebmap.app.core.model.TravelMode
 
 enum class ThemeChoice { SYSTEM, LIGHT, DARK }
@@ -26,6 +27,8 @@ data class Prefs(
     val showTraffic: Boolean = true,
     /** The rain radar over the map (DWD). */
     val radar: Boolean = false,
+    /** Relief, contour lines, routes, indoor maps and the year of the aerial photos. */
+    val layers: MapLayers = MapLayers(),
     val voiceMuted: Boolean = false,
     val mode: TravelMode = TravelMode.CAR,
     /** Directions by public transport (the fourth tab beside the three modes of the router). */
@@ -128,6 +131,7 @@ class Settings(context: Context) {
             baseLayer = enumOr(store.getString("baseLayer", null), BaseLayer.MAP),
             showTraffic = store.getBoolean("showTraffic", true),
             radar = store.getBoolean("radar", false),
+            layers = store.getString("mapLayers", null)?.let { runCatching { Json.decodeFromString<MapLayers>(it) }.getOrNull() }?.checked() ?: MapLayers(),
             voiceMuted = store.getBoolean("voiceMuted", false),
             mode = enumOr(store.getString("mode", null), TravelMode.CAR),
             transit = store.getBoolean("transit", false),
@@ -152,6 +156,7 @@ class Settings(context: Context) {
             putString("baseLayer", p.baseLayer.name)
             putBoolean("showTraffic", p.showTraffic)
             putBoolean("radar", p.radar)
+            putString("mapLayers", Json.encodeToString(p.layers))
             putBoolean("voiceMuted", p.voiceMuted)
             putString("mode", p.mode.name)
             putBoolean("transit", p.transit)

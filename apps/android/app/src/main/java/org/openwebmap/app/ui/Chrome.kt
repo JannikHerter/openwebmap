@@ -70,6 +70,14 @@ import org.openwebmap.app.core.model.PlaceLabel
 import org.openwebmap.app.data.BaseLayer
 import org.openwebmap.app.data.Places
 import org.openwebmap.app.data.Prefs
+import androidx.annotation.StringRes
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.foundation.background
+import androidx.compose.ui.semantics.selected
+import org.openwebmap.app.core.model.MapLayers
+import org.openwebmap.app.core.model.IMAGERY_YEARS
 
 /* What sits on the map: the phone's search bar and chips, the sheet, the map buttons. */
 
@@ -243,10 +251,20 @@ fun MapButtons(
     onRadar: (Boolean) -> Unit = {},
     /** The rain radar's time bar, while the radar is on. */
     radarBar: @Composable () -> Unit = {},
+    onLayers: (MapLayers) -> Unit = {},
+    /** The map is tilted: buildings in 3D. */
+    tilted: Boolean = false,
+    on3d: () -> Unit = {},
+    /** The indoor maps' levels in view (a picker from two on), and the one shown. */
+    indoorLevels: List<String> = emptyList(),
+    indoorLevel: String? = null,
+    onIndoorLevel: (String) -> Unit = {},
 ) {
     var layersOpen by remember { mutableStateOf(false) }
+    val layers = prefs.layers
     Column(modifier, verticalArrangement = Arrangement.spacedBy(8.dp), horizontalAlignment = Alignment.End) {
         if (prefs.radar) radarBar()
+        if (indoorLevels.size >= 2 && indoorLevel != null) IndoorLevelPicker(indoorLevels, indoorLevel, onIndoorLevel)
         // (comes and goes with offline mode, faded)
         var note by remember { mutableStateOf(offlineNote) }
         if (offlineNote != null) note = offlineNote
@@ -289,6 +307,34 @@ fun MapButtons(
                     trailingIcon = { Switch(checked = prefs.radar, onCheckedChange = null) },
                     modifier = Modifier.testTag("layerRadar"),
                 )
+                if (prefs.baseLayer == BaseLayer.SATELLITE) {
+                    // aerial photos of an earlier year, in the Netherlands (web: the layer panel's year)
+                    Text(
+                        stringResource(R.string.imageryYear),
+                        Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        for (year in listOf(0) + IMAGERY_YEARS) {
+                            FilterChip(
+                                selected = layers.imageryYear == year,
+                                onClick = { onLayers(layers.copy(imageryYear = year)) },
+                                label = { Text(if (year == 0) stringResource(R.string.imageryCurrent) else year.toString()) },
+                                modifier = Modifier.testTag("imageryYear$year"),
+                            )
+                        }
+                    }
+                }
+                HorizontalDivider()
+                LayerSwitch(R.string.layerTerrain, R.drawable.ic_mountain, layers.terrain, "layerTerrain") { onLayers(layers.copy(terrain = !layers.terrain)) }
+                LayerSwitch(R.string.layerHiking, R.drawable.ic_walk, layers.hiking, "layerHiking") { onLayers(layers.copy(hiking = !layers.hiking)) }
+                LayerSwitch(R.string.layerCycling, R.drawable.ic_bike, layers.cycling, "layerCycling") { onLayers(layers.copy(cycling = !layers.cycling)) }
+                LayerSwitch(R.string.layerIndoor, R.drawable.ic_indoor, layers.indoor, "layerIndoor") { onLayers(layers.copy(indoor = !layers.indoor)) }
+                LayerSwitch(R.string.layer3d, R.drawable.ic_cube, tilted, "layer3d") {
+                    layersOpen = false
+                    on3d()
+                }
             }
         }
         val locateLabel = stringResource(R.string.locate)
@@ -299,6 +345,42 @@ fun MapButtons(
             containerColor = MaterialTheme.colorScheme.surface,
             contentColor = if (following) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
         ) { OwmIcon(R.drawable.ic_locate, locateLabel) }
+    }
+}
+
+@Composable
+private fun LayerSwitch(@StringRes label: Int, @DrawableRes icon: Int, on: Boolean, tag: String, onClick: () -> Unit) {
+    DropdownMenuItem(
+        text = { Text(stringResource(label)) },
+        onClick = onClick,
+        leadingIcon = { OwmIcon(icon, null) },
+        trailingIcon = { Switch(checked = on, onCheckedChange = null) },
+        modifier = Modifier.testTag(tag),
+    )
+}
+
+/** The floors of the indoor maps in view, the top one first (web: IndoorLevels). */
+@Composable
+private fun IndoorLevelPicker(levels: List<String>, shown: String, onPick: (String) -> Unit) {
+    val title = stringResource(R.string.indoorLevel)
+    Surface(
+        Modifier.width(48.dp).testTag("indoorLevels").semantics { contentDescription = title },
+        shape = MaterialTheme.shapes.medium,
+        color = MaterialTheme.colorScheme.surface,
+        shadowElevation = 2.dp,
+    ) {
+        Column {
+            for (level in levels.reversed()) {
+                val label = stringResource(R.string.indoorLevelN, level)
+                Box(
+                    Modifier.fillMaxWidth().heightIn(min = 44.dp)
+                        .background(if (level == shown) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent)
+                        .clickable(role = Role.RadioButton) { onPick(level) }
+                        .semantics { contentDescription = label; selected = level == shown },
+                    contentAlignment = Alignment.Center,
+                ) { Text(level, style = MaterialTheme.typography.labelLarge) }
+            }
+        }
     }
 }
 

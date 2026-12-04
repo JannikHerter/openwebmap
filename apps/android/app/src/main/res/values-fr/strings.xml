@@ -425,4 +425,13 @@
     <string name="placeNoteHint">Uniquement sur cet appareil</string>
     <string name="transferNone">Aucun nouveau lieu dans ce lien.</string>
     <string name="exportFailed">Le fichier n\'a pas pu être enregistré.</string>
+    <string name="layerTerrain">Relief</string>
+    <string name="layerHiking">Itinéraires de randonnée</string>
+    <string name="layerCycling">Itinéraires cyclables</string>
+    <string name="layerIndoor">Plans intérieurs</string>
+    <string name="layer3d">3D</string>
+    <string name="imageryYear">Année (Pays-Bas)</string>
+    <string name="imageryCurrent">Actuelle</string>
+    <string name="indoorLevel">Étage</string>
+    <string name="indoorLevelN">Étage %1$s</string>
 </resources>

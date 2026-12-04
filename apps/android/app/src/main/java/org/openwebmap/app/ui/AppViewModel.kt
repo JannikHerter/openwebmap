@@ -101,6 +101,7 @@ import org.openwebmap.app.core.text.mergePlaces
 import org.openwebmap.app.core.text.parsePlaces
 import org.openwebmap.app.core.text.readTransfer
 import org.openwebmap.app.core.model.SavedPlace
+import org.openwebmap.app.core.model.MapLayers
 import org.openwebmap.app.core.model.withDetails
 import org.openwebmap.app.core.text.parseCoordinates
 import org.openwebmap.app.data.BaseLayer
@@ -1773,6 +1774,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     fun setTheme(theme: ThemeChoice) = c.settings.update { it.copy(theme = theme) }
     fun setBaseLayer(layer: BaseLayer) = c.settings.update { it.copy(baseLayer = layer) }
+    fun setMapLayers(layers: MapLayers) = c.settings.update { it.copy(layers = layers.checked()) }
     fun setSimulate(simulate: Boolean) = c.settings.update { it.copy(simulate = simulate) }
 
     /** Saves the server address if it is one; tells the user either way. */

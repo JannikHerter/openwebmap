@@ -61,6 +61,10 @@ import org.openwebmap.app.data.BaseLayer
 import org.openwebmap.app.data.Prefs
 import org.openwebmap.app.core.geo.COUNTRIES_BOUNDS
 import org.openwebmap.app.map.MapController
+import org.openwebmap.app.map.INDOOR_MIN_ZOOM
+import org.openwebmap.app.core.model.shownLevel
+import kotlinx.coroutines.delay
+import androidx.compose.runtime.saveable.rememberSaveable
 import org.openwebmap.app.map.MapStyleKind
 import org.openwebmap.app.map.MapTap
 import org.openwebmap.app.map.MePuck
@@ -88,6 +92,11 @@ fun OwmScreen(vm: AppViewModel, fold: Fold?, requestLocation: () -> Unit) {
 
     var controller by remember { mutableStateOf<MapController?>(null) }
     var bearing by remember { mutableStateOf(0.0) }
+    var tilted by remember { mutableStateOf(false) }
+    var zoom by remember { mutableStateOf(0.0) }
+    // the indoor maps' levels in view, and the one picked (web: IndoorLevels)
+    var indoorLevels by remember { mutableStateOf(emptyList<String>()) }
+    var chosenLevel by rememberSaveable { mutableStateOf("0") }
     val dark = isDark(prefs.theme)
     val density = LocalDensity.current
     val snackbar = remember { SnackbarHostState() }
@@ -158,6 +167,8 @@ fun OwmScreen(vm: AppViewModel, fold: Fold?, requestLocation: () -> Unit) {
             override fun onMovedByUser() = vm.onMapMovedByUser()
             override fun onIdle(controller: MapController) {
                 bearing = controller.map.cameraPosition.bearing
+                tilted = controller.tilted
+                zoom = controller.zoom
                 vm.onViewChanged(controller.center, controller.zoom, controller.visibleBounds)
             }
         }
@@ -180,6 +191,20 @@ fun OwmScreen(vm: AppViewModel, fold: Fold?, requestLocation: () -> Unit) {
         MapSurface(mapEvents, Modifier.fillMaxSize())
 
         MapEffects(controller, ui, prefs, nav, fix, flow, events, dark, vm.strings.language, radar)
+        // the levels come with the tiles, which go on loading after the map stopped moving
+        LaunchedEffect(controller, prefs.layers.indoor, zoom >= INDOOR_MIN_ZOOM) {
+            val c = controller ?: return@LaunchedEffect
+            if (!prefs.layers.indoor || zoom < INDOOR_MIN_ZOOM) {
+                indoorLevels = emptyList()
+                return@LaunchedEffect
+            }
+            while (true) {
+                indoorLevels = c.indoorLevels()
+                delay(1_500)
+            }
+        }
+        val shownLevel = shownLevel(indoorLevels, chosenLevel)
+        LaunchedEffect(controller, shownLevel) { controller?.setIndoorLevel(shownLevel) }
         CameraCommands(vm, controller)
 
         // the part of the map the panels leave free: the camera keeps its target in it
@@ -262,6 +287,12 @@ fun OwmScreen(vm: AppViewModel, fold: Fold?, requestLocation: () -> Unit) {
                     onTraffic = vm::setShowTraffic,
                     onBaseLayer = vm::setBaseLayer,
                     onRadar = vm::setRadar,
+                    onLayers = vm::setMapLayers,
+                    tilted = tilted,
+                    on3d = { controller?.toggle3d() },
+                    indoorLevels = indoorLevels,
+                    indoorLevel = shownLevel,
+                    onIndoorLevel = { chosenLevel = it },
                     radarBar = { RadarBar(radar, vm::pickRadarFrame, vm::toggleRadarPlay, vm::retryRadar) },
                     offlineNote = when {
                         !ui.offline -> null
@@ -370,14 +401,15 @@ private fun MapEffects(
 ) {
     val c = controller ?: return
     val navigating = nav != null
-    LaunchedEffect(c, dark, prefs.baseLayer, prefs.serverUrl, language, ui.offline, ui.offlineMap) {
+    LaunchedEffect(c, dark, prefs.baseLayer, prefs.serverUrl, language, ui.offline, ui.offlineMap, prefs.layers) {
         val kind = when {
             // aerial photos come from the server: offline it is the map
             prefs.baseLayer == BaseLayer.SATELLITE && !ui.offline -> if (dark) MapStyleKind.SATELLITE_DARK else MapStyleKind.SATELLITE
             dark -> MapStyleKind.DARK
             else -> MapStyleKind.LIGHT
         }
-        c.setStyle(kind, prefs.serverUrl, language, ui.offlineMap)
+        // (offline: only what the region's file has; relief and routes come from the server)
+        c.setStyle(kind, prefs.serverUrl, language, ui.offlineMap, if (ui.offline) prefs.layers.copy(terrain = false, hiking = false, cycling = false, indoor = false) else prefs.layers)
     }
     // offline the traffic of before is not of now: not shown as if it were
     LaunchedEffect(c, flow, ui.offline) { c.setFlow(if (ui.offline) emptyList() else flow) }

@@ -10,10 +10,15 @@
  *
  * What MapLibre Native can't do is taken out here: feature-state (no API for it on Android),
  * and the HTML of the attributions (the app shows credits in its own "About").
+ *
+ * The layers the user switches on and off (relief, hiking and cycle routes, indoor maps) are in
+ * every file, each tagged with its group in `metadata["owm:layer"]`: the app drops the groups
+ * that are off before it loads the style (MapController), so they sit where the web app puts
+ * them without one file per combination.
  */
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import type { LayerSpecification, StyleSpecification } from "maplibre-gl";
-import { buildStyle, type StyleOptions } from "../src/map/style.ts";
+import { buildStyle, HILLSHADE_LAYER, type StyleOptions } from "../src/map/style.ts";
 
 /** Replaced by the app with the server it talks to. */
 export const ORIGIN = "https://owm.invalid";
@@ -21,6 +26,32 @@ export const ORIGIN = "https://owm.invalid";
 export const LANG = "xx";
 
 const outDir = new URL("../../android/app/src/main/assets/style/", import.meta.url);
+
+/** The layer groups the app switches itself (the web app's map layers of the same names). */
+export const OPTIONAL_LAYERS = ["terrain", "hiking", "cycling", "indoor"] as const;
+export type OptionalLayer = (typeof OPTIONAL_LAYERS)[number];
+
+function groupOf(id: string): OptionalLayer {
+  if (id === HILLSHADE_LAYER) return "terrain";
+  if (id.startsWith("owm-indoor-")) return "indoor";
+  if (/^owm-(routes|junctions)-hiking\b/.test(id)) return "hiking";
+  if (/^owm-(routes|junctions)-cycling\b/.test(id)) return "cycling";
+  throw new Error(
+    `layer ${id} comes with a map layer, but which one? (export-native-style.ts groupOf)`,
+  );
+}
+
+/** The style with all optional layers, each tagged with its group. */
+function withOptionalLayers(options: StyleOptions): StyleSpecification {
+  const plain = new Set(buildStyle(options).layers.map((l) => l.id));
+  const all = buildStyle({ ...options, terrain: true, hiking: true, cycling: true, indoor: true });
+  return {
+    ...all,
+    layers: all.layers.map((layer) =>
+      plain.has(layer.id) ? layer : { ...layer, metadata: { "owm:layer": groupOf(layer.id) } },
+    ),
+  };
+}
 
 function forNative(style: StyleSpecification): StyleSpecification {
   const sources = Object.fromEntries(
@@ -58,7 +89,7 @@ export const STYLES: Record<string, StyleOptions> = {
 };
 
 export function nativeStyle(options: StyleOptions): string {
-  return `${JSON.stringify(forNative(buildStyle(options)))}\n`;
+  return `${JSON.stringify(forNative(withOptionalLayers(options)))}\n`;
 }
 
 /**

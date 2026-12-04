@@ -32,6 +32,12 @@ import org.maplibre.android.style.expressions.Expression.stop
 import org.maplibre.android.style.expressions.Expression.zoom
 import org.maplibre.android.geometry.LatLngQuad
 import org.maplibre.android.style.layers.CircleLayer
+import org.maplibre.android.style.layers.FillLayer
+import org.maplibre.android.style.sources.VectorSource
+import kotlinx.serialization.builtins.serializer
+import kotlinx.serialization.json.Json
+import org.openwebmap.app.core.model.MapLayers
+import org.openwebmap.app.core.model.levelsOf
 import org.maplibre.android.style.layers.RasterLayer
 import org.maplibre.android.style.layers.PropertyFactory.rasterFadeDuration
 import org.maplibre.android.style.layers.PropertyFactory.rasterOpacity
@@ -88,6 +94,17 @@ private const val STYLE_LANG = "name:xx"
 /** Layer that our overlays (traffic, routes) are inserted below, so labels stay readable. */
 private const val LABELS_START_LAYER = "water_waterway_label"
 private const val BUILDINGS_3D_LAYER = "owm-buildings-3d"
+private const val SRC_OVERLAYS = "owm-overlays"
+private val INDOOR_LAYERS = listOf("owm-indoor-fill", "owm-indoor-line", "owm-indoor-labels")
+
+/** The indoor maps begin here (the style's minzoom of their layers). */
+const val INDOOR_MIN_ZOOM = 17.0
+
+/** Tilted beyond this = 3D: buildings stand up. */
+private const val TILT_3D = 20.0
+
+/** How far the 3D button tilts (web: VIEW_3D_PITCH, 61°; MapLibre Native stops at 60°). */
+private const val VIEW_3D_TILT = 60.0
 
 private const val SRC_FLOW = "owm-flow"
 private const val LAYER_FLOW_CASING = "owm-flow-casing"
@@ -184,8 +201,8 @@ class MapController(private val context: Context, val map: MapLibreMap) {
      * Loads the style for a server, look and label language. Does nothing if that is what is
      * shown already.
      */
-    fun setStyle(kind: MapStyleKind, serverUrl: String, language: String, offlineMap: String? = null) {
-        val key = "$kind|$serverUrl|$language|$offlineMap"
+    fun setStyle(kind: MapStyleKind, serverUrl: String, language: String, offlineMap: String? = null, layers: MapLayers = MapLayers()) {
+        val key = "$kind|$serverUrl|$language|$offlineMap|$layers"
         if (key == styleKey) return
         styleKey = key
         labelLanguage = language
@@ -195,7 +212,7 @@ class MapController(private val context: Context, val map: MapLibreMap) {
         // connectivity says nothing about it.
         val host = runCatching { java.net.URI(serverUrl).host }.getOrNull()
         MapLibre.setConnected(if (host == "localhost" || host == "127.0.0.1") true else null)
-        var json = context.assets.open("style/${kind.asset}.json").bufferedReader().use { it.readText() }
+        var json = styleWithLayers(context.assets.open("style/${kind.asset}.json").bufferedReader().use { it.readText() }, layers)
             // The sprite always from the app: the one its styles were exported with. The server
             // keeps only its current version (the folder is the sprite's content hash).
             .replace(Regex("${Regex.escape(STYLE_ORIGIN)}/map-sprites/[0-9a-f]+/"), "asset://offline/sprites/")
@@ -216,10 +233,64 @@ class MapController(private val context: Context, val map: MapLibreMap) {
             style = loaded
             backdropShown = null
             addOverlays(loaded)
+            syncIndoor(loaded)
             syncRadar(loaded)
             syncBackdrop()
             syncBuildings()
         }
+    }
+
+    // ---- indoor maps (web: IndoorLevels) ----------------------------------------------------
+
+    private var indoorLevel: String? = null
+
+    /** The levels of the indoor maps in view (zoomed in far enough), lowest first. */
+    fun indoorLevels(): List<String> {
+        if (map.cameraPosition.zoom < INDOOR_MIN_ZOOM) return emptyList()
+        val source = style?.getSourceAs<VectorSource>(SRC_OVERLAYS) ?: return emptyList()
+        val values = source.querySourceFeatures(arrayOf("indoor"), null).map { f ->
+            val level = f.getProperty("level")
+            when {
+                level == null || level.isJsonNull -> ""
+                level.isJsonPrimitive && level.asJsonPrimitive.isNumber -> level.asNumber.toString().removeSuffix(".0")
+                level.isJsonPrimitive -> level.asString
+                else -> ""
+            }
+        }
+        return levelsOf(values)
+    }
+
+    /** Shows the rooms of one level (the style shows level 0 until told otherwise). */
+    fun setIndoorLevel(level: String?) {
+        if (level == indoorLevel) return
+        indoorLevel = level
+        style?.let(::syncIndoor)
+    }
+
+    private fun syncIndoor(style: Style) {
+        val level = indoorLevel ?: return
+        // features on the level, those tagged with a list ("0;1") included
+        val quoted = Json.encodeToString(String.serializer(), level)
+        val onLevel = """["any",["==",["get","level"],$quoted],["in",${Json.encodeToString(String.serializer(), ";$level;")},["concat",";",["to-string",["get","level"]],";"]]]"""
+        for (id in INDOOR_LAYERS) {
+            val layer = style.getLayer(id) ?: continue
+            val filter = if (id == "owm-indoor-fill") Expression.raw("""["all",$onLevel,["==",["geometry-type"],"Polygon"]]""") else Expression.raw(onLevel)
+            when (layer) {
+                is FillLayer -> layer.setFilter(filter)
+                is LineLayer -> layer.setFilter(filter)
+                is SymbolLayer -> layer.setFilter(filter)
+            }
+        }
+    }
+
+    // ---- 3D (web: MapControls' 3D button) -----------------------------------------------------
+
+    /** Tilted far enough that buildings stand up (and the 3D button shows it). */
+    val tilted: Boolean get() = map.cameraPosition.tilt > TILT_3D
+
+    /** Tilts the map for buildings in 3D, or back to looking straight down. */
+    fun toggle3d() {
+        move(CameraPosition.Builder().tilt(if (tilted) 0.0 else VIEW_3D_TILT), 500)
     }
 
     private var radar: RadarImage? = null
@@ -636,7 +707,7 @@ class MapController(private val context: Context, val map: MapLibreMap) {
 
     /** Extruded buildings only while the map is tilted (flat, the outlines are enough). */
     private fun syncBuildings() {
-        val tilted = map.cameraPosition.tilt > 20
+        val tilted = map.cameraPosition.tilt > TILT_3D
         style?.getLayer(BUILDINGS_3D_LAYER)?.setProperties(visibility(if (tilted) Property.VISIBLE else Property.NONE))
     }
 

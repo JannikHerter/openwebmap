@@ -37,6 +37,8 @@ const ICONS: Record<string, string> = {
   arrow_up: "arrow-up",
   arrow_down: "arrow-down",
   mountain: "mountain",
+  indoor: "door-open",
+  cube: "box",
   image: "image",
   cloud: "cloud-sun",
   rain: "cloud-rain",

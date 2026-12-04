@@ -164,6 +164,15 @@ OwmApp.kt      AppContainer: everything that lives as long as the process
 - **Rain radar** (layers menu): DWD's frames of the last hour and two hours of forecast, one
   image over the radar's area (an `ImageSource` under the labels), with a time bar to pick or
   play the frames; asked again every five minutes (web: `weather/RadarLayer.tsx`).
+- **Map layers** (layers menu; `core/model/MapLayers.kt`, `map/StyleLayers.kt`; the web app's
+  `map/layers.ts`): relief (hillshade), hiking and cycle routes, indoor maps with a floor picker
+  from zoom 17 (`levelsOf`, web: `IndoorLevels.tsx`), aerial photos of an earlier year (the Dutch
+  archive), and "3D", which tilts the map so the buildings stand up. The exported styles hold
+  every optional layer, tagged with its group (`metadata["owm:layer"]`, see
+  `export-native-style.ts`); the app drops the groups that are off before it loads the style, so
+  each sits where the web app puts it. MapLibre Native has no 3D terrain: tilted, the relief stays
+  a shading (the web app raises the ground). Offline only the region's map is drawn. Contour
+  lines: see [Not in the app yet](#not-in-the-app-yet).
 - **The phone's sheet** (`ui/Sheet.kt`): dragged anywhere on it, following the finger, it rests
   at its first rows, at half the screen or at all of its content (up to 88 %, then it
   scrolls); drawn up, its list moves the sheet before it scrolls, drawn down at its top, the
@@ -542,6 +551,5 @@ cd apps/android && ANDROID_SERIAL=<serial> ./gradlew :app:connectedDebugAndroidT
 
 ## Not in the app yet
 
-Reviews on place cards, the layers beyond traffic, satellite and rain radar, landmarks in
-instructions, shared bikes in public transport plans. Car routes come without alternatives on the current stack: Valhalla answers one
+Reviews on place cards, landmarks in instructions, shared bikes in public transport plans. Car routes come without alternatives on the current stack: Valhalla answers one
 route when a departure time is sent (`date_time`), which both apps do for live traffic.

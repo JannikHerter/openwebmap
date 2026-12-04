@@ -426,4 +426,13 @@
     <string name="placeNoteHint">Only on this device</string>
     <string name="transferNone">No new places in this link.</string>
     <string name="exportFailed">The file could not be saved.</string>
+    <string name="layerTerrain">Terrain</string>
+    <string name="layerHiking">Hiking routes</string>
+    <string name="layerCycling">Cycle routes</string>
+    <string name="layerIndoor">Indoor maps</string>
+    <string name="layer3d">3D</string>
+    <string name="imageryYear">Year (Netherlands)</string>
+    <string name="imageryCurrent">Current</string>
+    <string name="indoorLevel">Floor</string>
+    <string name="indoorLevelN">Floor %1$s</string>
 </resources>
