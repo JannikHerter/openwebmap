@@ -40,6 +40,7 @@ import org.openwebmap.app.core.api.ChargingApi
 import org.openwebmap.app.core.api.ParkingApi
 import org.openwebmap.app.core.live.LiveSharing
 import org.openwebmap.app.data.LivePrefs
+import org.openwebmap.app.data.ReviewKeys
 import org.openwebmap.app.core.api.TrafficApi
 import org.openwebmap.app.core.api.TransitApi
 import org.openwebmap.app.core.nav.NavigationSession
@@ -153,6 +154,7 @@ class AppContainer(
     val parking = ParkingApi(http)
     val transit = TransitApi(http) { strings.language }
     val placeInfo = PlacesApi(http) { strings.language }
+    val reviewKeys = ReviewKeys(context)
     val images = Images(http)
     val places = PlaceStore(context, scope)
     val location: LocationProvider = locationOverride ?: LocationSource(context, scope)

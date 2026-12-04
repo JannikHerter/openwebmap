@@ -54,7 +54,7 @@ import java.util.Locale
 import kotlin.math.roundToInt
 
 /** Opens a page of the web in the browser; only https ones (the addresses come from servers). */
-private fun openPage(context: Context, url: String) {
+internal fun openPage(context: Context, url: String) {
     if (!url.startsWith("https://")) return
     runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, url.toUri())) }
 }
@@ -103,6 +103,19 @@ internal fun PlaceMediaSection(vm: AppViewModel, media: PlaceMedia, name: String
             Text(
                 listOf(stringResource(R.string.readMoreAt, about.source.take(30)), about.license.take(30)).filter { it.isNotBlank() }.joinToString(" · "),
                 Modifier.padding(top = 4.dp).clickable(role = Role.Button) { openPage(context, about.url) },
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.primary,
+            )
+        }
+    }
+    // the travel guide's lines about it (web: PlaceCard's place-travel)
+    media.travel?.let { guide ->
+        Column(Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp).testTag("placeTravel")) {
+            Text(stringResource(R.string.travelGuide), style = MaterialTheme.typography.titleSmall)
+            Text(guide.text.take(800), style = MaterialTheme.typography.bodyMedium, maxLines = 6, overflow = TextOverflow.Ellipsis)
+            Text(
+                guide.source.take(30),
+                Modifier.padding(top = 4.dp).clickable(role = Role.Button) { openPage(context, guide.url) },
                 style = MaterialTheme.typography.labelMedium,
                 color = MaterialTheme.colorScheme.primary,
             )

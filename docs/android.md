@@ -152,14 +152,21 @@ OwmApp.kt      AppContainer: everything that lives as long as the process
   fuel, charging, places to eat or park near the planned route; one picked is added as a stop
   where it comes on the way. In the car the same search runs during a trip (the route preview
   has no stops) and adds the next stop without a reroute (`NavigationSession.addStop`).
-- **Place cards** show what OpenStreetMap has (opening hours with "open now" where they are
-  simple enough to work out, phone, website) and what our servers know: departures at stops
+- **Place cards** show what OpenStreetMap has (the kind of place and its cuisine, features such
+  as vegan, outdoor seating or card payment from the web app's `place/osmLabels.ts`, opening
+  hours with "open now" where they are simple enough to work out, phone, website) and what our servers know: departures at stops
   (asked again every minute while the card is on the screen, only those still to come, and
   marked when they could not be updated; which places are stops follows the web app's
   `transit/stops.ts`), photos and a description (through the places service's image proxy, never from a third
   party; each photo with its credit), the weather, official weather warnings (DWD, KNMI;
   the publisher's texts when they are in the UI language) and the air quality of the nearest
-  measuring station (`ui/Weather.kt`, the web app's `weather/`). Directions show the warnings
+  measuring station (`ui/Weather.kt`, the web app's `weather/`), the lines of a travel guide
+  (Wikivoyage) and open reviews (Mangrove, `core/api/Reviews.kt`). A review is written without
+  an account: the phone signs it with its own P-256 key, made in the Android keystore and never
+  leaving it (`data/ReviewKeys.kt`), as an ES256 JWT of the same shape as the browser's; the
+  places service checks it as it does the web app's. The card's footer reports a problem as an
+  anonymous OpenStreetMap note through the places service (ADR 0006), opens the object in
+  OpenStreetMap's editor, and links to it. Directions show the warnings
   along the route (60 points of it, as the web app's `samplesAlong`).
 - **Rain radar** (layers menu): DWD's frames of the last hour and two hours of forecast, one
   image over the radar's area (an `ImageSource` under the labels), with a time bar to pick or
@@ -551,5 +558,5 @@ cd apps/android && ANDROID_SERIAL=<serial> ./gradlew :app:connectedDebugAndroidT
 
 ## Not in the app yet
 
-Reviews on place cards, landmarks in instructions, shared bikes in public transport plans. Car routes come without alternatives on the current stack: Valhalla answers one
+Landmarks in instructions, shared bikes in public transport plans. Car routes come without alternatives on the current stack: Valhalla answers one
 route when a departure time is sent (`date_time`), which both apps do for live traffic.

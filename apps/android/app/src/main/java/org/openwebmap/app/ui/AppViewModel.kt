@@ -97,6 +97,14 @@ import org.openwebmap.app.core.nav.Simulation
 import org.openwebmap.app.core.offline.OfflineRegion
 import org.openwebmap.app.core.offline.regionNear
 import org.openwebmap.app.core.text.Incoming
+import org.openwebmap.app.core.api.NoteResult
+import org.openwebmap.app.core.api.ReviewDraft
+import org.openwebmap.app.core.api.ReviewsResponse
+import org.openwebmap.app.core.api.noteText
+import org.openwebmap.app.core.api.osmRef
+import org.openwebmap.app.core.api.reviewName
+import org.openwebmap.app.core.api.reviewable
+import org.openwebmap.app.core.api.signReview
 import org.openwebmap.app.core.text.mergePlaces
 import org.openwebmap.app.core.text.parsePlaces
 import org.openwebmap.app.core.text.readTransfer
@@ -322,6 +330,8 @@ data class PlaceExtras(
     val air: AirQuality? = null,
     /** Live availability of a charging station, free spaces of a car park. */
     val live: PlaceLive = PlaceLive(),
+    /** Open reviews (Mangrove); null: none asked for, or no answer. */
+    val reviews: ReviewsResponse? = null,
     val departures: DepartureBoard? = null,
     /** The board could not be asked for again: its times are of a while ago. */
     val departuresStale: Boolean = false,
@@ -882,8 +892,44 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             if (carried == null) launch { c.placeInfo.forecast(place.lngLat)?.let { f -> put { it.copy(forecast = f) } } }
             launch { c.placeInfo.warnings(listOf(place.lngLat)).takeIf { it.isNotEmpty() }?.let { w -> put { it.copy(warnings = w) } } }
             launch { c.placeInfo.air(place.lngLat)?.let { a -> put { it.copy(air = a) } } }
+            if (reviewable(place) && !c.offlineActive) launch { c.placeInfo.reviews(place)?.let { r -> put { it.copy(reviews = r) } } }
         }
     }
+
+    // ---- reviews and notes (web: PlaceReviews, ReportDialog) ----------------------------------
+
+    /** The name last shown with a review. */
+    var reviewNickname: String
+        get() = c.reviewKeys.nickname
+        set(value) {
+            c.reviewKeys.nickname = value
+        }
+
+    /** Signs a review on the phone and publishes it; the reviews are asked for again after. */
+    suspend fun publishReview(place: Place, stars: Int?, opinion: String, nickname: String): Boolean {
+        val jwt = try {
+            withContext(Dispatchers.Default) {
+                signReview(
+                    ReviewDraft(reviewName(place), place.lngLat, stars, opinion, nickname, osmRef(place)),
+                    c.reviewKeys.key(),
+                    prefs.value.serverUrl,
+                    System.currentTimeMillis(),
+                )
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            // (a keystore that won't make or use the key)
+            android.util.Log.w("OpenWebMap", "review not signed", e)
+            return false
+        }
+        if (!c.placeInfo.publishReview(jwt)) return false
+        c.placeInfo.reviews(place)?.let { r -> _ui.update { if (it.placeExtras.id == place.id) it.copy(placeExtras = it.placeExtras.copy(reviews = r)) else it } }
+        return true
+    }
+
+    /** "Report a problem" at a spot: an anonymous OpenStreetMap note (ADR 0006). */
+    suspend fun reportProblem(at: LngLat, name: String?, text: String): NoteResult = c.placeInfo.reportProblem(at, noteText(name, text))
 
     /**
      * The departures of a stop's card. The card asks while it is on the screen, again every

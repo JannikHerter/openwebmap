@@ -35,7 +35,12 @@ data class PlacePhoto(
 data class PlaceDescription(val text: String = "", val source: String = "", val url: String = "", val license: String = "")
 
 @Serializable
-data class PlaceMedia(val photos: List<PlacePhoto> = emptyList(), val description: PlaceDescription? = null)
+data class PlaceMedia(
+    val photos: List<PlacePhoto> = emptyList(),
+    val description: PlaceDescription? = null,
+    /** Travel guide snippet (Wikivoyage) for towns and sights that have an article. */
+    val travel: PlaceDescription? = null,
+)
 
 @Serializable
 data class ForecastStation(val name: String = "", val distanceKm: Double = 0.0)
@@ -203,6 +208,7 @@ class PlacesApi(private val http: Http, private val language: () -> String) {
         return media.copy(
             photos = media.photos.filter { isProxiedImage(it.url) && (it.smallUrl == null || isProxiedImage(it.smallUrl)) && it.sourceUrl.startsWith("https://") },
             description = media.description?.takeIf { it.text.isNotBlank() && it.url.startsWith("https://") },
+            travel = media.travel?.takeIf { it.text.isNotBlank() && it.url.startsWith("https://") },
         )
     }
 
@@ -227,4 +233,61 @@ class PlacesApi(private val http: Http, private val language: () -> String) {
     /** The weather of the next days at a spot; null when there is none to be had. */
     suspend fun forecast(at: LngLat): Forecast? =
         get<Forecast>("/api/places/v1/forecast", listOf("lat" to coord(at.lat, 4), "lon" to coord(at.lon, 4)))?.takeIf { it.hours.isNotEmpty() }
+
+    /** Open reviews of a place (Mangrove, through the service); null without an answer. */
+    suspend fun reviews(place: Place): ReviewsResponse? {
+        val name = reviewName(place)
+        val query = buildList {
+            add("name" to name)
+            add("lat" to coord(place.lngLat.lat, 6))
+            add("lon" to coord(place.lngLat.lon, 6))
+            osmRef(place)?.let { add("osm" to it) }
+            // the shown name too, when it is a translation
+            if (name != place.name) add("alt" to place.name)
+        }
+        return get<ReviewsResponse>("/api/places/v1/reviews", query)
+    }
+
+    /** Publishes a signed review; false when the service says no (or isn't reached). */
+    suspend fun publishReview(jwt: String): Boolean = try {
+        http.postJson("/api/places/v1/reviews", reviewBody(jwt)).ok
+    } catch (_: ApiException) {
+        false
+    }
+
+    /**
+     * "Report a problem": an anonymous OpenStreetMap note at `at`, sent by the places service
+     * (ADR 0006). The note's address on openstreetmap.org, or why not.
+     */
+    suspend fun reportProblem(at: LngLat, text: String): NoteResult {
+        val body = kotlinx.serialization.json.buildJsonObject {
+            put("lat", kotlinx.serialization.json.JsonPrimitive(at.lat))
+            put("lon", kotlinx.serialization.json.JsonPrimitive(at.lon))
+            put("text", kotlinx.serialization.json.JsonPrimitive(text))
+        }.toString()
+        val res = try {
+            http.postJson("/api/places/v1/notes", body)
+        } catch (_: ApiException) {
+            return NoteResult.Failed
+        }
+        if (res.status == 429) return NoteResult.TooMany
+        val url = runCatching { lenientJson.decodeFromString<NoteAnswer>(res.body).url }.getOrNull()
+        return if (res.ok && url != null && url.startsWith("https://")) NoteResult.Sent(url) else NoteResult.Failed
+    }
 }
+
+@Serializable
+private data class NoteAnswer(val url: String? = null)
+
+sealed interface NoteResult {
+    data class Sent(val url: String) : NoteResult
+    data object TooMany : NoteResult
+    data object Failed : NoteResult
+}
+
+/** The text of a note: the place's name in front, when there is one (web: ReportDialog). */
+fun noteText(name: String?, text: String): String = if (name != null) "$name: ${text.trim()}" else text.trim()
+
+/** At least this much to say (the service's own limit), at most this much. */
+const val NOTE_MIN = 10
+const val NOTE_MAX = 900

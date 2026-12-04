@@ -386,6 +386,8 @@ private fun PlacePanel(vm: AppViewModel, ui: UiState, place: Place, saved: Place
                 style = MaterialTheme.typography.bodyMedium,
             )
         }
+        // what kind of place, its kitchen, and what it offers (web: osmLabels.ts)
+        PlaceKind(place, vm.strings.language)
         Row(
             Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 12.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -493,7 +495,7 @@ private fun PlacePanel(vm: AppViewModel, ui: UiState, place: Place, saved: Place
         // only what is still to come: a board that could not be asked for again loses its rows
         // as they leave, and says that it is of a while ago
         extras?.departures?.let { upcoming(it.departures, boardNow) }?.takeIf { it.isNotEmpty() }?.let { departures ->
-            SectionDivider()
+            HorizontalDivider(Modifier.padding(top = 12.dp))
             Text(
                 stringResource(R.string.departures),
                 Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp).testTag("placeDepartures"),
@@ -524,22 +526,29 @@ private fun PlacePanel(vm: AppViewModel, ui: UiState, place: Place, saved: Place
             }
         }
         extras?.live?.charger?.let { loc ->
-            SectionDivider()
+            HorizontalDivider(Modifier.padding(top = 12.dp))
             ChargingInfo(loc, extras.live.chargerFetched, boardNow)
         }
         extras?.live?.parking?.takeIf { freeLabel(it) != null }?.let { site ->
-            SectionDivider()
+            HorizontalDivider(Modifier.padding(top = 12.dp))
             ParkingInfo(site, boardNow)
         }
-        extras?.media?.takeIf { it.photos.isNotEmpty() || it.description != null }?.let { media ->
-            SectionDivider()
+        extras?.media?.takeIf { it.photos.isNotEmpty() || it.description != null || it.travel != null }?.let { media ->
+            HorizontalDivider(Modifier.padding(top = 12.dp))
             PlaceMediaSection(vm, media, place.name)
         }
-        if (extras?.warnings.orEmpty().isNotEmpty() || extras?.forecast != null || extras?.air != null) SectionDivider()
+        if (extras?.warnings.orEmpty().isNotEmpty() || extras?.forecast != null || extras?.air != null) HorizontalDivider(Modifier.padding(top = 12.dp))
         // the weather: official warnings, the forecast, the air (as the web app's card)
         extras?.warnings?.let { WeatherWarnings(it, vm.strings.language) }
         extras?.forecast?.let { forecast -> ForecastSection(forecast) }
         extras?.air?.let { AirQualityRow(it, locale) }
+        // open reviews, then what to do when the map is wrong (web: PlaceReviews, the card's footer)
+        extras?.reviews?.let { reviews ->
+            HorizontalDivider(Modifier.padding(top = 12.dp))
+            PlaceReviewsSection(vm, place, reviews)
+        }
+        HorizontalDivider(Modifier.padding(top = 12.dp))
+        PlaceFooter(vm, place)
         Gap(12.dp)
     }
 }
