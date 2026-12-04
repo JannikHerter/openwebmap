@@ -1511,8 +1511,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /** The trip follows a GPX track (web: FollowTrack). */
-    fun followTrack(text: String, startName: String, endName: String): TrackResult {
-        val track = parseTrack(text)
+    suspend fun followTrack(text: String, startName: String, endName: String): TrackResult {
+        // (a file of up to a few MB: not on the main thread)
+        val track = withContext(Dispatchers.Default) { parseTrack(text) }
         if (track.size < 2) return TrackResult.INVALID
         if (lineLength(track) > MAX_TRACK_M) return TrackResult.TOO_LONG
         setTrack(track, startName, endName)

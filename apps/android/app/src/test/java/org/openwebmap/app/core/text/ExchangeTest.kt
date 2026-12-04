@@ -92,4 +92,13 @@ class ExchangeTest {
         val gpx = """<gpx><rte><rtept lat="50.1" lon="6.1"/><rtept lat='50.2' lon='6.2'></rtept></rte></gpx>"""
         assertEquals(listOf(LngLat(6.1, 50.1), LngLat(6.2, 50.2)), parseTrack(gpx))
     }
+
+    @Test
+    fun `reads plain decimals only, not Kotlin's suffixes or hex`() {
+        // Kotlin reads "50.1d" and "0x1p5" as numbers; a file's coordinates are decimals
+        val gpx = """<gpx><trk><trkseg><trkpt lat="50.1d" lon="6.1"/><trkpt lat="0x1p5" lon="6.2"/>""" +
+            """<trkpt lat=" 50.3 " lon="6.3"/><trkpt lat="5.04e1" lon="6.4"/></trkseg></trk></gpx>"""
+        assertEquals(listOf(LngLat(6.3, 50.3), LngLat(6.4, 50.4)), parseTrack(gpx))
+        assertEquals(emptyList<String>(), parsePlaces("""<gpx><wpt lat="50.1f" lon="6.1"><name>A</name></wpt></gpx>""").map { it.place.name })
+    }
 }

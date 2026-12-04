@@ -96,6 +96,11 @@ fun toGPX(places: List<SavedPlace>): String {
     return "$GPX_HEAD$wpts\n</gpx>\n"
 }
 
+/** A plain decimal ("50.94", "-1e-3"); not Kotlin's "1d", "0x1p3", "NaN" or "Infinity". */
+private val DECIMAL_NUMBER = Regex("^[+-]?(?:\\d+\\.?\\d*|\\.\\d+)(?:[eE][+-]?\\d+)?$")
+
+private fun number(text: String?): Double? = text?.trim()?.takeIf(DECIMAL_NUMBER::matches)?.toDoubleOrNull()
+
 private val CDATA = Regex("<!\\[CDATA\\[([\\s\\S]*?)]]>")
 private val NUMERIC_ENTITY = Regex("&#(\\d+);")
 
@@ -175,7 +180,7 @@ private fun tagText(xml: String, tag: String): String? =
     Regex("<$tag(?:\\s[^>]*)?>([\\s\\S]*?)</$tag>", RegexOption.IGNORE_CASE).find(xml)?.let { xmlUnescape(it.groupValues[1]) }
 
 private fun attr(tag: String, name: String): Double =
-    Regex("\\s$name\\s*=\\s*[\"']([^\"']+)[\"']", RegexOption.IGNORE_CASE).find(tag)?.groupValues?.get(1)?.trim()?.toDoubleOrNull() ?: Double.NaN
+    number(Regex("\\s$name\\s*=\\s*[\"']([^\"']+)[\"']", RegexOption.IGNORE_CASE).find(tag)?.groupValues?.get(1)) ?: Double.NaN
 
 private val WPT = Regex("<wpt\\b([^>]*)>([\\s\\S]*?)</wpt>|<wpt\\b([^>]*)/>", RegexOption.IGNORE_CASE)
 
@@ -201,7 +206,7 @@ private fun fromKML(xml: String): List<SavedPlace> = PLACEMARK.findAll(xml).mapN
     val body = m.groupValues[1]
     val point = POINT.find(body)?.groupValues?.get(1) ?: return@mapNotNull null
     val coords = tagText(point, "coordinates") ?: return@mapNotNull null
-    val parts = coords.split(",").map { it.trim().toDoubleOrNull() }
+    val parts = coords.split(",").map { number(it) }
     val lon = parts.getOrNull(0) ?: return@mapNotNull null
     val lat = parts.getOrNull(1) ?: return@mapNotNull null
     if (!valid(lon, lat)) return@mapNotNull null
@@ -229,11 +234,14 @@ fun parseTrack(text: String): List<LngLat> {
     return if (track.size >= 2) track else pointsOf(text, "rtept")
 }
 
+private val LAT_ATTR = Regex("\\blat\\s*=\\s*[\"']([^\"']+)[\"']", RegexOption.IGNORE_CASE)
+private val LON_ATTR = Regex("\\blon\\s*=\\s*[\"']([^\"']+)[\"']", RegexOption.IGNORE_CASE)
+
 private fun pointsOf(text: String, tag: String): List<LngLat> =
     Regex("<$tag\\b([^>]*)>?", RegexOption.IGNORE_CASE).findAll(text).mapNotNull { m ->
         val attrs = m.groupValues[1]
-        val lat = Regex("\\blat\\s*=\\s*[\"']([^\"']+)[\"']", RegexOption.IGNORE_CASE).find(attrs)?.groupValues?.get(1)?.trim()?.toDoubleOrNull() ?: return@mapNotNull null
-        val lon = Regex("\\blon\\s*=\\s*[\"']([^\"']+)[\"']", RegexOption.IGNORE_CASE).find(attrs)?.groupValues?.get(1)?.trim()?.toDoubleOrNull() ?: return@mapNotNull null
+        val lat = number(LAT_ATTR.find(attrs)?.groupValues?.get(1)) ?: return@mapNotNull null
+        val lon = number(LON_ATTR.find(attrs)?.groupValues?.get(1)) ?: return@mapNotNull null
         LngLat(lon, lat).takeIf { valid(lon, lat) }
     }.toList()
 
