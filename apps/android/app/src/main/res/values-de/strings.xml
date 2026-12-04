@@ -575,4 +575,12 @@
     <string name="trafficPartlyUnknown">Für einen Teil dieser Route gibt es keine Live-Verkehrsdaten.</string>
     <string name="transitNotInBelgium">Öffentlicher Verkehr in Belgien ist noch nicht verfügbar: die Fahrpläne fehlen in OpenWebMap.</string>
     <string name="transitPartlyBelgium">Belgische Busse, Straßenbahnen und Züge sind noch nicht enthalten: hier stehen nur grenzüberschreitende Züge.</string>
+    <string name="networkInternational">Internationale Route</string>
+    <string name="networkNational">Nationale Route</string>
+    <string name="networkRegional">Regionale Route</string>
+    <string name="networkLocal">Lokale Route</string>
+    <string name="routesHere">Routen hier</string>
+    <string name="imageryCredit">Luftbild</string>
+    <string name="imageryZoomIn">Für Luftbilder hineinzoomen</string>
+    <string name="imageryNoneHere">Für dieses Gebiet gibt es noch keine offenen Luftbilder.</string>
 </resources>

@@ -576,4 +576,12 @@
     <string name="trafficPartlyUnknown">No live traffic data for part of this route.</string>
     <string name="transitNotInBelgium">Public transport in Belgium is not available yet: its timetables are not in OpenWebMap.</string>
     <string name="transitPartlyBelgium">Belgian buses, trams and trains aren\'t included yet: only cross-border trains are shown here.</string>
+    <string name="networkInternational">International route</string>
+    <string name="networkNational">National route</string>
+    <string name="networkRegional">Regional route</string>
+    <string name="networkLocal">Local route</string>
+    <string name="routesHere">Routes here</string>
+    <string name="imageryCredit">Imagery</string>
+    <string name="imageryZoomIn">Zoom in to see aerial photos</string>
+    <string name="imageryNoneHere">No open aerial photos for this area yet.</string>
 </resources>

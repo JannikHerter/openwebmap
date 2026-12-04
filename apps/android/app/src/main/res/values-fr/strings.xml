@@ -575,4 +575,12 @@
     <string name="trafficPartlyUnknown">Pas de données de trafic en direct pour une partie de cet itinéraire.</string>
     <string name="transitNotInBelgium">Les transports en commun en Belgique ne sont pas encore disponibles : leurs horaires ne sont pas dans OpenWebMap.</string>
     <string name="transitPartlyBelgium">Les bus, trams et trains belges ne sont pas encore inclus : seuls les trains transfrontaliers sont affichés ici.</string>
+    <string name="networkInternational">Itinéraire international</string>
+    <string name="networkNational">Itinéraire national</string>
+    <string name="networkRegional">Itinéraire régional</string>
+    <string name="networkLocal">Itinéraire local</string>
+    <string name="routesHere">Itinéraires ici</string>
+    <string name="imageryCredit">Imagerie</string>
+    <string name="imageryZoomIn">Zoomez pour voir les photos aériennes</string>
+    <string name="imageryNoneHere">Pas encore de photos aériennes ouvertes pour cette zone.</string>
 </resources>

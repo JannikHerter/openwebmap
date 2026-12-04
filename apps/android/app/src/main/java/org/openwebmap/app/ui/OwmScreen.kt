@@ -26,6 +26,13 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.ui.text.font.FontWeight
+import org.openwebmap.app.core.api.ImageryNote
+import org.openwebmap.app.core.model.RouteNetwork
+import org.openwebmap.app.core.model.WaymarkedRoute
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
@@ -90,6 +97,7 @@ fun OwmScreen(vm: AppViewModel, fold: Fold?, requestLocation: () -> Unit) {
     val flow by vm.flow.collectAsStateWithLifecycle()
     val events by vm.events.collectAsStateWithLifecycle()
     val voiceUnavailable by vm.voiceUnavailable.collectAsStateWithLifecycle()
+    val imagery by vm.imageryNote.collectAsStateWithLifecycle()
 
     var controller by remember { mutableStateOf<MapController?>(null) }
     var bearing by remember { mutableStateOf(0.0) }
@@ -97,6 +105,9 @@ fun OwmScreen(vm: AppViewModel, fold: Fold?, requestLocation: () -> Unit) {
     var zoom by remember { mutableStateOf(0.0) }
     // how to use the street photos' layer, until a photo was opened from it (web: its hint)
     var streetHintDone by rememberSaveable { mutableStateOf(false) }
+    // the hiking and cycling routes under a tap (web: RoutePopups.tsx)
+    var tappedRoutes by remember { mutableStateOf<List<WaymarkedRoute>?>(null) }
+    tappedRoutes?.let { RoutesDialog(it) { tappedRoutes = null } }
     // the indoor maps' levels in view, and the one picked (web: IndoorLevels)
     var indoorLevels by remember { mutableStateOf(emptyList<String>()) }
     var chosenLevel by rememberSaveable { mutableStateOf("0") }
@@ -164,6 +175,7 @@ fun OwmScreen(vm: AppViewModel, fold: Fold?, requestLocation: () -> Unit) {
                     is MapTap.Marker -> vm.ui.value.let { u -> u.categoryPlaces + u.along?.places.orEmpty().map { it.place } }
                         .firstOrNull { it.id == tap.placeId }?.let { vm.showPlace(it, moveMap = false) }
                     is MapTap.Label -> vm.onLabelTapped(tap.name, tap.at)
+                    is MapTap.Routes -> tappedRoutes = tap.routes
                     MapTap.StreetPhoto -> {
                         streetHintDone = true
                         vm.openStreetPhotos(at)
@@ -305,6 +317,13 @@ fun OwmScreen(vm: AppViewModel, fold: Fold?, requestLocation: () -> Unit) {
                     indoorLevel = shownLevel,
                     onIndoorLevel = { chosenLevel = it },
                     radarBar = { RadarBar(radar, vm::pickRadarFrame, vm::toggleRadarPlay, vm::retryRadar) },
+                    imageryNote = when (val note = imagery) {
+                        null -> null
+                        ImageryNote.ZoomIn -> stringResource(R.string.imageryZoomIn)
+                        ImageryNote.NoneHere -> stringResource(R.string.imageryNoneHere)
+                        // (the publishers' own lines: plain text)
+                        is ImageryNote.Credit -> "${stringResource(R.string.imageryCredit)}: ${note.attributions.joinToString(" · ")}"
+                    },
                     offlineNote = when {
                         // the street photos' lines start at zoom 10 (web: StreetPhotosLayer's hint)
                         !ui.offline && prefs.layers.streetPhotos && zoom < STREET_TILES_MIN_ZOOM -> stringResource(R.string.streetPhotosZoomIn)
@@ -561,4 +580,35 @@ private fun NoServerCard(modifier: Modifier, onOpenSettings: () -> Unit) {
             }
         }
     }
+}
+
+/** Which waymarked routes run where the map was tapped: name, hiking or cycling, network. */
+@Composable
+private fun RoutesDialog(routes: List<WaymarkedRoute>, onDismiss: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.routesHere)) },
+        text = {
+            Column(Modifier.testTag("routesHere")) {
+                for (r in routes) {
+                    // (OSM text: plain text)
+                    Text(r.name, fontWeight = FontWeight.SemiBold)
+                    val network = when (r.network) {
+                        RouteNetwork.INTERNATIONAL -> R.string.networkInternational
+                        RouteNetwork.NATIONAL -> R.string.networkNational
+                        RouteNetwork.REGIONAL -> R.string.networkRegional
+                        RouteNetwork.LOCAL -> R.string.networkLocal
+                        null -> null
+                    }
+                    Text(
+                        listOfNotNull(stringResource(if (r.cycling) R.string.layerCycling else R.string.layerHiking), network?.let { stringResource(it) }).joinToString(" · "),
+                        Modifier.padding(bottom = 8.dp),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+        },
+        confirmButton = { TextButton(onDismiss) { Text(stringResource(R.string.close)) } },
+    )
 }

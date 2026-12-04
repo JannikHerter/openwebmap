@@ -38,6 +38,8 @@ import org.maplibre.android.style.sources.VectorSource
 import org.maplibre.android.style.sources.TileSet
 import org.maplibre.android.style.sources.CustomGeometrySource
 import org.maplibre.android.style.sources.CustomGeometrySourceOptions
+import org.openwebmap.app.core.model.WaymarkedRoute
+import org.openwebmap.app.core.model.waymarkedRoutes
 import org.openwebmap.app.core.contours.CONTOUR_MAX_ZOOM
 import org.openwebmap.app.core.contours.CONTOUR_MIN_ZOOM
 import org.openwebmap.app.core.contours.ContourTiles
@@ -183,6 +185,8 @@ sealed interface MapTap {
     data class Label(val name: String, val at: LngLat) : MapTap
     /** A line or point of the street photos' layer. */
     data object StreetPhoto : MapTap
+    /** Hiking or cycling routes (web: RoutePopups.tsx). */
+    data class Routes(val routes: List<WaymarkedRoute>) : MapTap
     data object Nothing : MapTap
 }
 
@@ -1091,6 +1095,13 @@ class MapController(private val context: Context, val map: MapLibreMap) {
             val name = poiLabel(f.properties(), labelLanguage) ?: continue
             return MapTap.Poi(name, LngLat(at.longitude(), at.latitude()), poiText(f.properties(), "kind"))
         }
+        // the waymarked routes there (their layers are only in the style while switched on)
+        val routes = waymarkedRoutes(
+            map.queryRenderedFeatures(box, "owm-routes-hiking", "owm-routes-cycling").map { f ->
+                ROUTE_PROPERTIES.associateWith { poiText(f.properties(), it) }
+            },
+        )
+        if (routes.isNotEmpty()) return MapTap.Routes(routes)
         // a town's name: only where it is drawn (with room around it, a tap next to a big label
         // meant the spot)
         for (f in map.queryRenderedFeatures(point, *PLACE_LABELS)) {
@@ -1101,6 +1112,8 @@ class MapController(private val context: Context, val map: MapLibreMap) {
         return MapTap.Nothing
     }
 }
+
+private val ROUTE_PROPERTIES = listOf("name", "ref", "route", "network")
 
 private fun poiText(properties: JsonObject?, key: String): String? =
     properties?.get(key)?.takeIf { it.isJsonPrimitive }?.asString?.takeIf { it.isNotBlank() }

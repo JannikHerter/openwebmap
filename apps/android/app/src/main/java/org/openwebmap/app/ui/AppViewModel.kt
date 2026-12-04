@@ -24,6 +24,8 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import org.openwebmap.app.OwmApp
+import org.openwebmap.app.core.api.ImageryNote
+import org.openwebmap.app.core.api.imageryNote
 import org.openwebmap.app.core.api.AlongPlace
 import org.openwebmap.app.core.api.ApiException
 import org.openwebmap.app.core.api.FlowSegment
@@ -656,12 +658,35 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     // ---- map view -------------------------------------------------------------------------
 
+    private val _imagery = MutableStateFlow<ImageryNote?>(null)
+
+    /** Whose aerial photos are in view, while the satellite map shows. */
+    val imageryNote: StateFlow<ImageryNote?> = _imagery.asStateFlow()
+    private var imageryJob: Job? = null
+
+    /** Web: LayersPanel.tsx `ImageryCredit` (asked 300 ms after the map stopped). */
+    private fun refreshImagery() {
+        imageryJob?.cancel()
+        val bounds = viewBounds
+        // while someone's live location is watched, the view follows them: no area to our APIs
+        if (prefs.value.baseLayer != BaseLayer.SATELLITE || _ui.value.liveView != null || _ui.value.offline || bounds == null) {
+            _imagery.value = null
+            return
+        }
+        val zoom = viewZoom
+        imageryJob = viewModelScope.launch {
+            delay(300)
+            _imagery.value = imageryNote(c.http, bounds, zoom)
+        }
+    }
+
     fun onViewChanged(center: LngLat, zoom: Double, bounds: BBox) {
         viewCenter = center
         viewZoom = zoom
         refreshOffline()
         refreshOffer()
         viewBounds = bounds
+        refreshImagery()
         c.settings.update { it.copy(camera = Triple(center.lon, center.lat, zoom)) }
         trafficFeed.onView(bounds, zoom)
     }
@@ -2275,7 +2300,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     // ---- settings -----------------------------------------------------------------------------
 
     fun setTheme(theme: ThemeChoice) = c.settings.update { it.copy(theme = theme) }
-    fun setBaseLayer(layer: BaseLayer) = c.settings.update { it.copy(baseLayer = layer) }
+    fun setBaseLayer(layer: BaseLayer) {
+        c.settings.update { it.copy(baseLayer = layer) }
+        refreshImagery()
+    }
     fun setMapLayers(layers: MapLayers) = c.settings.update { it.copy(layers = layers.checked()) }
     fun setSimulate(simulate: Boolean) = c.settings.update { it.copy(simulate = simulate) }
 

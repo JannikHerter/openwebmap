@@ -261,6 +261,8 @@ fun MapButtons(
     onIndoorLevel: (String) -> Unit = {},
     /** Where the traffic data comes from (web: the traffic panel). */
     onTrafficSources: () -> Unit = {},
+    /** Whose aerial photos are in view, on the satellite map (web: `ImageryCredit`). */
+    imageryNote: String? = null,
 ) {
     var layersOpen by remember { mutableStateOf(false) }
     val layers = prefs.layers
@@ -278,6 +280,16 @@ fun MapButtons(
                 contentColor = MaterialTheme.colorScheme.inverseOnSurface,
                 shadowElevation = 2.dp,
             ) { Text(note.orEmpty(), Modifier.padding(horizontal = 10.dp, vertical = 6.dp), style = MaterialTheme.typography.labelMedium) }
+        }
+        if (imageryNote != null && prefs.baseLayer == BaseLayer.SATELLITE) {
+            Surface(
+                Modifier.widthIn(max = 260.dp).testTag("imageryCredit"),
+                shape = MaterialTheme.shapes.small,
+                color = MaterialTheme.colorScheme.surface.copy(alpha = 0.85f),
+                contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+            ) {
+                Text(imageryNote, Modifier.padding(horizontal = 8.dp, vertical = 2.dp), style = MaterialTheme.typography.labelSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            }
         }
         MapCreditsButton(satellite = prefs.baseLayer == BaseLayer.SATELLITE, radar = prefs.radar)
         if (kotlin.math.abs(bearing) > 1 && kotlin.math.abs(bearing - 360) > 1) {

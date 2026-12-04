@@ -206,7 +206,11 @@ OwmApp.kt      AppContainer: everything that lives as long as the process
   every optional layer, tagged with its group (`metadata["owm:layer"]`, see
   `export-native-style.ts`); the app drops the groups that are off before it loads the style, so
   each sits where the web app puts it. MapLibre Native has no 3D terrain: tilted, the relief stays
-  a shading (the web app raises the ground). Offline only the region's map is drawn.
+  a shading (the web app raises the ground). Offline only the region's map is drawn. A tap on a
+  hiking or cycle route lists the routes there with their network (`core/model/WaymarkedRoutes.kt`,
+  web: `map/RoutePopups.tsx`); on the satellite map a line above the ⓘ button names the
+  publishers of the aerial photos in view, or says to zoom in or that the area has none
+  (`core/api/ImagerySources.kt`, web: `LayersPanel.tsx` `ImageryCredit`).
 - **Contour lines** (layers menu; `core/contours/`, `core/geo/PmTiles.kt`, `map/ContourSource.kt`):
   computed on the phone from the same terrain tiles as the hillshade, as the web app does with
   maplibre-contour (`map/contours.ts`): the app reads the tiles out of the server's
