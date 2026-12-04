@@ -226,7 +226,8 @@ function RouteToolbar({ mode, options }: { mode: TravelMode; options: RouteOptio
   const shown = open === "tools" && !tools ? undefined : open;
   const profile = mode === "transit" ? undefined : profileLabel(mode, options);
   const count = activeOptions(mode, options);
-  const chip = (id: Extra, icon: string, label: string, value?: string) => (
+  // text and chevron only: with an icon too, German, French and Dutch don't fit on one row
+  const chip = (id: Extra, label: string, value?: string) => (
     <button
       type="button"
       className={`chip-button toolbar-chip ${id}-toggle${shown === id ? " active" : ""}`}
@@ -234,7 +235,6 @@ function RouteToolbar({ mode, options }: { mode: TravelMode; options: RouteOptio
       {...(shown === id ? { "aria-controls": panelId } : {})}
       onClick={() => setOpen(shown === id ? undefined : id)}
     >
-      <Icon name={icon} size={16} />
       <span>{label}</span>
       {value ? <span className="chip-value">{value}</span> : null}
     </button>
@@ -243,8 +243,12 @@ function RouteToolbar({ mode, options }: { mode: TravelMode; options: RouteOptio
     <div className="route-extras">
       <div className="route-toolbar">
         {mode === "transit" || mode === "auto" ? <TransitTimeForm /> : null}
-        {chip("options", "options", t("options"), profile ?? (count ? String(count) : undefined))}
-        {tools ? chip("tools", "tools", t("tripTools")) : null}
+        {chip(
+          "options",
+          t("options"),
+          [profile, count ? String(count) : undefined].filter(Boolean).join(" · ") || undefined,
+        )}
+        {tools ? chip("tools", t("tripTools")) : null}
       </div>
       {shown ? (
         <section

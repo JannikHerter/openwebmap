@@ -1214,7 +1214,7 @@ details[open] > summary:not(.plain)::after {
 
 .toolbar-chip {
   height: 34px;
-  padding: 0 10px;
+  padding: 0 10px 0 12px;
   gap: 5px;
 }
 
@@ -1225,6 +1225,11 @@ details[open] > summary:not(.plain)::after {
   margin-right: -4px;
   background: var(--chevron) center / 14px no-repeat;
   transition: transform 0.15s;
+}
+
+/* open shows in colour only: bold text would widen the button and push the next one */
+.toolbar-chip.active {
+  font-weight: inherit;
 }
 
 .toolbar-chip[aria-expanded="true"]::after {
@@ -2674,6 +2679,10 @@ details[open] > summary:not(.plain)::after {
   background: var(--bg-hover);
 }
 
+.tile-button > span:last-child {
+  text-wrap: balance;
+}
+
 .tile-button.active .tile-icon {
   background: var(--accent-soft);
   border-color: var(--accent);
@@ -3142,7 +3151,7 @@ details[open] > summary:not(.plain)::after {
 
 /* in a card (route actions, Settings) the running share heads its card like other section
    titles, not like the home screen's lists */
-:is(.route-extra, .settings-group) > .live-share.active h3 {
+:is(.route-extra, .settings-group) > .live-share h3 {
   margin: 0 0 2px;
   padding: 0;
   font-size: 1em;
@@ -3335,7 +3344,9 @@ details[open] > summary:not(.plain)::after {
   .sheet-handle,
   .sheet-toggle,
   .modes,
-  .route-options,
+  .route-extras,
+  .route-details > .route-extra,
+  .waypoint-grip,
   .waypoint-tools,
   .route-actions,
   .along-route,

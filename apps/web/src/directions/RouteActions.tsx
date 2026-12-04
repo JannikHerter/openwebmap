@@ -1,4 +1,4 @@
-import { useId, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import { download, toGPXRoute } from "../lib/exchange.ts";
 import { bboxOf } from "../lib/geo.ts";
 import { t } from "../lib/i18n.ts";
@@ -92,6 +92,10 @@ export function RouteActions({ route, waypoints }: { route: Route; waypoints: Pl
   // the tile starts a share; a running one (from here or from Settings) shows in its card
   const idle = useLiveShareIdle();
   const running = canShareLive() && !idle;
+  // a share started elsewhere opens the card too, so it stays (with Start) once it ends
+  useEffect(() => {
+    if (running) setLiveOpen(true);
+  }, [running]);
   const title = waypoints.map((w) => w.name).join(" → ");
 
   const share = async () => {
@@ -158,11 +162,22 @@ export function RouteActions({ route, waypoints }: { route: Route; waypoints: Pl
         {tile("download", t("exportRouteGpx"), gpx)}
         {tile("print", t("print"), () => void print())}
         {/* on the way somewhere is when people share where they are */}
-        {idle ? tile("live", t("liveShare"), () => setLiveOpen((o) => !o), liveOpen) : null}
+        {canShareLive()
+          ? tile(
+              "live",
+              t("liveShare"),
+              // while a share runs its card stays open: the tile leads there
+              () =>
+                running
+                  ? document.getElementById(liveId)?.querySelector<HTMLElement>("h3")?.focus()
+                  : setLiveOpen((o) => !o),
+              liveOpen || running,
+            )
+          : null}
       </div>
       {liveOpen || running ? (
         <div className="route-extra" id={liveId}>
-          <LiveShare />
+          <LiveShare titled />
         </div>
       ) : null}
       {qr ? <QrDialog url={shareableUrl()} onClose={() => setQr(false)} /> : null}

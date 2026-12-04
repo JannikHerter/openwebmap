@@ -24,25 +24,39 @@ export function useLiveShareIdle(): boolean {
 /**
  * "Share my live location": an end-to-end encrypted link that ends by itself. `onlyActive`:
  * just the running share (the home screen, directions), started from Settings or Directions.
+ * `titled`: the card says what it is before a share runs (where nothing around it does).
  */
-export function LiveShare({ onlyActive = false }: { onlyActive?: boolean }) {
+export function LiveShare({
+  onlyActive = false,
+  titled = false,
+}: {
+  onlyActive?: boolean;
+  titled?: boolean;
+}) {
   const session = useSyncExternalStore(subscribeLive, currentLive);
   const [minutes, setMinutes] = useState(60);
   const [error, setError] = useState<boolean | "location">(false);
   const [qr, setQr] = useState(false);
   const [copied, setCopied] = useState(false);
   const [starting, setStarting] = useState(false);
-  /** Set when this card started the share: its heading takes the focus once it shows. */
-  const [focusHeading, setFocusHeading] = useState(false);
+  /**
+   * The button pressed here goes away (Start, Stop): where the focus goes instead. "heading":
+   * the running share's heading; "start": the Start button once the share has ended (the
+   * "stopping" heading holds it until then).
+   */
+  const [focusNext, setFocusNext] = useState<"heading" | "start">();
   const heading = useRef<HTMLHeadingElement>(null);
+  const startButton = useRef<HTMLButtonElement>(null);
   const status = session?.status;
 
-  // biome-ignore lint/correctness/useExhaustiveDependencies: the heading appears with a new status
   useEffect(() => {
-    if (!focusHeading || !heading.current) return;
-    setFocusHeading(false);
-    heading.current.focus();
-  }, [focusHeading, status]);
+    if (!focusNext) return;
+    const idle = !status || status === "ended";
+    const target = idle ? startButton.current : heading.current;
+    if (!target) return;
+    target.focus();
+    if (focusNext === "start" ? idle : !idle) setFocusNext(undefined);
+  }, [focusNext, status]);
 
   useEffect(() => {
     if (!copied) return;
@@ -56,6 +70,7 @@ export function LiveShare({ onlyActive = false }: { onlyActive?: boolean }) {
   if (!session || session.status === "ended") {
     return (
       <div className="live-share">
+        {titled ? <h3>{t("liveShare")}</h3> : null}
         <p className="hint">{t("liveShareHint")}</p>
         {session?.status === "ended" ? <p className="muted">{t("liveEnded")}</p> : null}
         <div className="trip-row">
@@ -71,6 +86,7 @@ export function LiveShare({ onlyActive = false }: { onlyActive?: boolean }) {
             ))}
           </select>
           <button
+            ref={startButton}
             type="button"
             className="action"
             disabled={starting}
@@ -78,7 +94,7 @@ export function LiveShare({ onlyActive = false }: { onlyActive?: boolean }) {
               setError(false);
               setStarting(true);
               startLive(minutes)
-                .then(() => setFocusHeading(true))
+                .then(() => setFocusNext("heading"))
                 .catch((err: unknown) =>
                   setError(err instanceof NoLocationError ? "location" : true),
                 )
@@ -101,7 +117,9 @@ export function LiveShare({ onlyActive = false }: { onlyActive?: boolean }) {
   if (session.status === "stopping")
     return (
       <section className="place-list live-share active" aria-live="polite">
-        <h3>{t("liveStopping")}</h3>
+        <h3 ref={heading} tabIndex={-1}>
+          {t("liveStopping")}
+        </h3>
         <p className="hint">{t("liveStoppingHint")}</p>
       </section>
     );
@@ -136,7 +154,14 @@ export function LiveShare({ onlyActive = false }: { onlyActive?: boolean }) {
           <Icon name="phone" size={16} />
           <span>{t("sendToPhone")}</span>
         </button>
-        <button type="button" className="action" onClick={stopLive}>
+        <button
+          type="button"
+          className="action"
+          onClick={() => {
+            setFocusNext("start");
+            stopLive();
+          }}
+        >
           <Icon name="close" size={16} />
           <span>{t("liveStop")}</span>
         </button>

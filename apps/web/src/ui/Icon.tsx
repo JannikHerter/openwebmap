@@ -79,7 +79,6 @@ import {
   Ship,
   ShoppingBag,
   ShoppingBasket,
-  SlidersHorizontal,
   SquareParking,
   Star,
   Sun,
@@ -93,7 +92,6 @@ import {
   Utensils,
   Volume2,
   VolumeX,
-  Waypoints,
   Wifi,
   X,
 } from "lucide-react";
@@ -206,8 +204,6 @@ const icons: Record<string, LucideIcon> = {
   "chevron-left": ChevronLeft,
   "chevron-right": ChevronRight,
   grip: GripVertical,
-  options: SlidersHorizontal,
-  tools: Waypoints,
   live: Radio,
 };
 
