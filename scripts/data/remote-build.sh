@@ -349,7 +349,7 @@ pull_dir() {
   at_target \"if [ -d \$name ]; then if [ -d \$name.partial ]; then rm -rf \$name; else mv \$name \$name.partial; fi; fi; mkdir -p \$name.partial\"
   echo \"==> \$src/ → data/\$name\"
   \"\${RS[@]}\" --delete \"\$@\" \"\$(from \"\$src\")/\" \"\$(to \"\$name.partial\")/\"
-  at_target \"mv \$name.partial \$name\"
+  at_target \"mv -T \$name.partial \$name\"
 }"
   if has_tiles; then
     # into data/tiles at the very end; until then the new files wait in data/.incoming-tiles,

@@ -260,7 +260,57 @@ describe("swap-staged.sh transit", () => {
     healthy = true;
     const r = await swap(["transit-repair"]);
     expect(r.code, r.out).toBe(0);
-    expect(r.out).toContain("retrying the restart after a rollback");
+    expect(r.out).toContain("restarting motis transit on data/transit/live");
+    expect(existsSync(join(T(), "live.restore"))).toBe(false);
+  });
+
+  it("finishes a rollback that stopped after its renames, before the restart", async () => {
+    // the rejected data moved away, the verified one back: only the restart is missing
+    put("live", "verified");
+    put("live.failed", "rejected");
+    writeFileSync(join(T(), "live.restore"), "motis transit|motis\n");
+    const r = await swap(["transit-repair"]);
+    expect(r.code, r.out).toBe(0);
+    expect(composeCalls()).toContain("restart motis transit");
+    expect(existsSync(join(T(), "live.restore"))).toBe(false);
+  });
+
+  it("lets a later swap try again after a failed first swap (no previous data)", async () => {
+    put("live.next", "first");
+    healthy = false;
+    expect((await swap(["transit"])).code).toBe(1);
+    expect([version("live"), version("live.failed")]).toEqual([undefined, "first"]);
+    expect(existsSync(join(T(), "live.restore"))).toBe(false);
+    // the next candidate isn't blocked by a restart of data that doesn't exist
+    put("live.next", "second");
+    healthy = true;
+    const r = await swap(["transit"]);
+    expect(r.code, r.out).toBe(0);
+    expect(version("live")).toBe("second");
+  });
+
+  it("doesn't put unverified data back to live.next while a fetch is filling it", async () => {
+    put("live", "unverified");
+    put("live.old", "verified");
+    put("live.next.partial", "half fetched");
+    writeFileSync(join(T(), "live.swapping"), ".next\n");
+    expect((await swap(["transit-repair"])).code).toBe(0);
+    expect([version("live"), version("live.failed"), version("live.next")]).toEqual([
+      "verified",
+      "unverified",
+      undefined,
+    ]);
+  });
+
+  it("retries a failed restart of the transit container when MOTIS doesn't run", async () => {
+    put("live", "old");
+    put("live.next", "new");
+    expect((await swap(["transit"], { STUB_PS: "transit", STUB_RESTART: "fail" })).code).toBe(1);
+    // the new data stays (MOTIS doesn't run), the restart is remembered
+    expect(version("live")).toBe("new");
+    expect(readFileSync(join(T(), "live.restore"), "utf8")).toBe("transit|none\n");
+    const r = await swap(["transit-repair"], { STUB_PS: "transit" });
+    expect(r.code, r.out).toBe(0);
     expect(existsSync(join(T(), "live.restore"))).toBe(false);
   });
 
