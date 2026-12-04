@@ -464,7 +464,9 @@ private fun MapEffects(
         )
     }
     val liveName = stringResource(R.string.liveLocation)
-    LaunchedEffect(c, ui.place, ui.to, ui.from, ui.via, ui.categoryPlaces, ui.along, ui.ev, ui.panel, nav?.destination, prefs.transit, ui.liveView?.position) {
+    // the list's places that pass its filters, as the list shows them (web: CategoryPanel.tsx `visible`)
+    val categoryShown = remember(ui.categoryPlaces, ui.openOnly, ui.chargerFilters, ui.category) { ui.categoryShown }
+    LaunchedEffect(c, ui.place, ui.to, ui.from, ui.via, categoryShown, ui.along, ui.ev, ui.panel, nav?.destination, prefs.transit, ui.liveView?.position) {
         val markers = buildList {
             // the watched live location, with or without a trip (web: LiveView's blue dot)
             ui.liveView?.position?.let { add(org.openwebmap.app.core.model.Place(id = "live", name = liveName, lngLat = LngLat(it.lon, it.lat)) to "live") }
@@ -472,7 +474,7 @@ private fun MapEffects(
                 nav.destination?.let { add(it to "destination") }
             } else {
                 if (ui.panel == Panel.CATEGORY || (ui.panel == Panel.PLACE && ui.category != null)) {
-                    ui.categoryPlaces.forEach { add(it to "result") }
+                    categoryShown.forEach { add(it to "result") }
                 }
                 if (ui.panel == Panel.DIRECTIONS || ui.panel == Panel.STEPS || ui.panel == Panel.TRANSIT_TRIP) {
                     ui.from?.let { add(it to "start") }
