@@ -212,6 +212,11 @@ export interface Detour {
   replacedS: number;
   /** Metres of road the route has of its own here. */
   ownM: number;
+  /**
+   * The stretches apart it was joined from (with only a few metres of the other route
+   * between them), when more than one: each must pass the detour check as well.
+   */
+  parts?: Detour[];
 }
 
 export interface Comparison {
@@ -310,11 +315,10 @@ export function compare(candidate: Prepared, other: Prepared): Comparison {
     }
     return { m: on, otherM: at?.alongM ?? 0 };
   };
-  // the stretches apart, from where the candidate parts from `other` to where it is back
-  const stretches: Array<{
-    from: { m: number; otherM: number };
-    to: { m: number; otherM: number };
-  }> = [];
+  type Ends = { from: { m: number; otherM: number }; to: { m: number; otherM: number } };
+  // the stretches apart, from where the candidate parts from `other` to where it is back,
+  // with the pieces each was joined from
+  const stretches: Array<Ends & { pieces: Ends[] }> = [];
   let i = 0;
   while (i < points.length) {
     if (points[i]?.on) {
@@ -335,28 +339,35 @@ export function compare(candidate: Prepared, other: Prepared): Comparison {
     const last = stretches[stretches.length - 1];
     // back on `other` for a few metres only (the tip of a shallow loop, where the direction
     // over 20 m evens out): one stretch
-    if (last && from.m - last.to.m < JOIN_M) last.to = to;
-    else stretches.push({ from, to });
+    // but each piece is checked too: a genuine rejoin there must not hide a short loop after
+    // a good stretch apart in the good stretch's time
+    if (last && from.m - last.to.m < JOIN_M) {
+      last.to = to;
+      last.pieces.push({ from, to });
+    } else stretches.push({ from, to, pieces: [{ from, to }] });
     i = j + 1;
   }
+  const detour = ({ from, to }: Ends): Detour => ({
+    fromM: from.m,
+    toM: to.m,
+    ownM: Math.max(0, to.m - from.m),
+    timeS:
+      interpolate(candidate.metres, candidate.seconds, to.m) -
+      interpolate(candidate.metres, candidate.seconds, from.m),
+    replacedS:
+      interpolate(other.metres, other.seconds, to.otherM) -
+      interpolate(other.metres, other.seconds, from.otherM),
+  });
   const detours: Detour[] = [];
   let ownM = 0;
-  for (const { from, to } of stretches) {
-    const own = Math.max(0, to.m - from.m);
+  for (const stretch of stretches) {
+    const d = detour(stretch);
     // every stretch apart counts for the detour check, only longer ones as road of its own
-    if (own >= MIN_RUN_M) ownM += own;
-    if (own > 0)
-      detours.push({
-        fromM: from.m,
-        toM: to.m,
-        ownM: own,
-        timeS:
-          interpolate(candidate.metres, candidate.seconds, to.m) -
-          interpolate(candidate.metres, candidate.seconds, from.m),
-        replacedS:
-          interpolate(other.metres, other.seconds, to.otherM) -
-          interpolate(other.metres, other.seconds, from.otherM),
-      });
+    if (d.ownM >= MIN_RUN_M) ownM += d.ownM;
+    if (d.ownM <= 0) continue;
+    if (stretch.pieces.length > 1)
+      d.parts = stretch.pieces.map(detour).filter((part) => part.ownM > 0);
+    detours.push(d);
   }
   return { ownM, detours };
 }
@@ -378,7 +389,7 @@ export function rejection(candidate: Prepared, listed: Prepared[]): Rejection | 
   const quickestS = Math.min(...listed.map((r) => r.route.timeS));
   if (candidate.route.timeS > maxAlternativeTimeS(quickestS)) return "slow";
   const vsBest = compare(candidate, best);
-  for (const d of vsBest.detours) {
+  for (const d of vsBest.detours.flatMap((d) => [d, ...(d.parts ?? [])])) {
     // parting and meeting at the same spot (replacedS ~ 0) is a loop
     const slack = d.ownM < MIN_RUN_M ? SHORT_STRETCH_SLACK_S : 0;
     if (d.timeS > MAX_LOCAL_STRETCH * Math.max(d.replacedS, 0) + slack) return "detour";

@@ -191,6 +191,11 @@ data class Detour(
     val replacedS: Double,
     /** Metres of road the route has of its own here. */
     val ownM: Double,
+    /**
+     * The stretches apart it was joined from (with only a few metres of the other route
+     * between them), when more than one: each must pass the detour check as well.
+     */
+    val parts: List<Detour> = emptyList(),
 )
 
 data class Comparison(
@@ -285,6 +290,8 @@ fun compare(candidate: Prepared, other: Prepared): Comparison {
     // the stretches apart: where the candidate parts from `other` and where it is back, as
     // (metres along it, metres along `other`)
     val stretches = ArrayList<Pair<Pair<Double, Double>, Pair<Double, Double>>>()
+    // the pieces each stretch was joined from
+    val pieces = ArrayList<List<Pair<Pair<Double, Double>, Pair<Double, Double>>>>()
     var i = 0
     while (i < points.size) {
         if (points[i].second != null) {
@@ -300,31 +307,37 @@ fun compare(candidate: Prepared, other: Prepared): Comparison {
         val to = if (after != null) edge(after.first.alongM, points[j].first.alongM) else total to otherTotal
         val last = stretches.lastOrNull()
         // back on `other` for a few metres only (the tip of a shallow loop, where the direction
-        // over 20 m evens out): one stretch
+        // over 20 m evens out): one stretch, but each piece is checked too: a genuine rejoin
+        // there must not hide a short loop after a good stretch apart in the good stretch's time
         if (last != null && from.first - last.second.first < JOIN_M) {
             stretches[stretches.size - 1] = last.first to to
+            pieces[pieces.size - 1] = pieces.last() + listOf(from to to)
         } else {
             stretches += from to to
+            pieces += listOf(listOf(from to to))
         }
         i = j + 1
     }
-    val detours = ArrayList<Detour>()
-    var ownM = 0.0
-    for ((from, to) in stretches) {
+    fun detour(from: Pair<Double, Double>, to: Pair<Double, Double>): Detour {
         val (fromM, otherFromM) = from
         val (toM, otherToM) = to
-        val own = max(0.0, toM - fromM)
+        return Detour(
+            fromM = fromM,
+            toM = toM,
+            ownM = max(0.0, toM - fromM),
+            timeS = interpolate(candidate.metres, candidate.seconds, toM) - interpolate(candidate.metres, candidate.seconds, fromM),
+            replacedS = interpolate(other.metres, other.seconds, otherToM) - interpolate(other.metres, other.seconds, otherFromM),
+        )
+    }
+    val detours = ArrayList<Detour>()
+    var ownM = 0.0
+    for ((k, stretch) in stretches.withIndex()) {
+        val d = detour(stretch.first, stretch.second)
         // every stretch apart counts for the detour check, only longer ones as road of its own
-        if (own >= MIN_RUN_M) ownM += own
-        if (own > 0) {
-            detours += Detour(
-                fromM = fromM,
-                toM = toM,
-                ownM = own,
-                timeS = interpolate(candidate.metres, candidate.seconds, toM) - interpolate(candidate.metres, candidate.seconds, fromM),
-                replacedS = interpolate(other.metres, other.seconds, otherToM) - interpolate(other.metres, other.seconds, otherFromM),
-            )
-        }
+        if (d.ownM >= MIN_RUN_M) ownM += d.ownM
+        if (d.ownM <= 0) continue
+        val parts = pieces[k].takeIf { it.size > 1 }?.map { (f, t) -> detour(f, t) }?.filter { it.ownM > 0 }.orEmpty()
+        detours += d.copy(parts = parts)
     }
     return Comparison(ownM, detours)
 }
@@ -346,7 +359,7 @@ fun rejection(candidate: Prepared, listed: List<Prepared>): Rejection? {
     if (candidate.route.timeS > maxAlternativeTimeS(quickestS)) return Rejection.SLOW
     val vsBest = compare(candidate, best)
     // parting and meeting at the same spot (replacedS ~ 0) is a loop
-    val loop = vsBest.detours.any {
+    val loop = vsBest.detours.flatMap { listOf(it) + it.parts }.any {
         val slack = if (it.ownM < MIN_RUN_M) SHORT_STRETCH_SLACK_S else 0.0
         it.timeS > MAX_LOCAL_STRETCH * max(it.replacedS, 0.0) + slack
     }

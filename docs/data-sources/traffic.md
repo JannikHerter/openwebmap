@@ -212,8 +212,41 @@ Rules:
   network (7,971 edges); 1.5 s per poll once the match cache is warm.
 - The legacy API `api.gipod.vlaanderen.be` was switched off on 2024-07-30.
 
-Both DATEX II v3 feeds are read by the generic v3 reader `src/datex3.ts` (+ `src/sources/situations.ts` for
+### Roadworks in Baden-Württemberg (DE) — `bw-roadworks`
+
+| | |
+|---|---|
+| Endpoint | `https://api.mobidata-bw.de/datasets/traffic/roadworks/roadworks_svzbw.datex2.xml` ([dataset](https://mobidata-bw.de/dataset/baustelleninformationen-baden-wurttemberg)), no registration |
+| Format | DATEX II **v2.0** `SituationPublication`, 23 MB of XML, ~0.9 MB gzipped over the wire (no ETag/`If-None-Match` support) |
+| Content | Planned and current roadworks and closures on federal (B), state (L), district (K) and municipal roads, from the road works system BEMaS of the Straßenbauverwaltung BW. ~500 situations, ~2,700 records; first live run (2026-12-04): 1,070 reports, 245 closures in force, 222 placed (2,303 edges) |
+| Locations | GML `posList` ("lat lon …", WGS84) on every linear record, drawn in the record's driving direction (`directionRelativeOnLinearSection` = aligned); ALERT-C and reference markers are ignored |
+| Validity | `overallStartTime` / `overallEndTime` + `validPeriod`s (night closures: one period per night) |
+| Refresh | Regenerated during the day; we poll every 15 min |
+| Licence | **Datenlizenz Deutschland – Namensnennung 2.0** (dl-de/by-2-0), publisher Ministerium für Verkehr Baden-Württemberg via MobiData BW: attribution in the source list and the apps' about texts |
+
+Rules (`src/sources/bw-roadworks.ts`):
+- One `situation` per site; per stretch of road the records `<id>` (MaintenanceWorks /
+  ConstructionWorks: texts), `<id>-sperrung` (the closure), `<id>-gegen` and
+  `<id>-gegen-sperrung` (the opposite direction). Each closure record is matched along its
+  own line only (`closureEdges(…, { oneWay: true })`), so a closure covers exactly the
+  directions it has records for — also on dual carriageways. The two directions are one
+  report. A few "gegen" lines are drawn like the forward one; they are turned round.
+- Only mandatory `roadClosed` / `carriagewayClosures` close a road, and only during their
+  `validPeriod`s. Records of a year or more get the 5 km/h penalty (as for NDW): some
+  barriers are entered for 10+ years.
+- Works without a closure and lane layouts (`newRoadworksLayout`) are shown as roadworks, never
+  routed. Closures at a point (no line) are shown but can't be placed.
+- The texts are the works' name and type ("Erneuerung an der Decke") and the signposted
+  detours ("Umleitung: …"); the bare "Bauphase" is left out.
+- Motorways are not in this file (the `autobahn` source has them; MobiData BW also mirrors the
+  Autobahn GmbH's BW roadworks as DATEX II, not used).
+- The same data as GeoJSON (`roadworks_geojson.json`, 0.8 MB) has no `validPeriod`s: a night
+  closure would be closed all day. Hence DATEX II.
+
+The DATEX II v3 feeds of CITA and Verkeerscentrum are read by the generic v3 reader `src/datex3.ts` (+ `src/sources/situations.ts` for
 fetching, classifying and matching); a new v3 feed with coordinates only needs a classifier.
+NDW's closures and BW's roadworks (v2) have their own parsers and share NDW's validity and
+matching helpers (`src/sources/ndw-closures.ts`).
 
 Idea, not built: veto a closure when NDW loop detectors (real vehicle counts, not
 reconstituted travel times) measure free-flowing traffic on the same edges.
@@ -288,6 +321,8 @@ See also [the region expansion research](../research/2026-11-region-expansion.md
 | BE (Flanders) | GIPOD | Planned closures (municipal roads) | ✅ in use (`gipod`) |
 | BE (Flanders) | Meten-in-Vlaanderen | 1-minute loop detector values | Open, licence like Verkeerscentrum |
 | DE | Mobilithek (Autobahn GmbH, Länder) | DATEX II incidents, roadworks, flow | Registration, partly mTLS |
+| DE (BW) | MobiData BW "Verkehrsmeldungen" (Landesmeldestelle BW) | DATEX II incidents (jams, accidents, closures), every 10 min | Open, dl-de/by-2-0, no registration |
+| DE (BW) | MobiData BW roadworks | Roadworks and closures on B/L/K roads | ✅ in use (`bw-roadworks`) |
 | DE | Cologne, Düsseldorf, Hamburg, NRW | City traffic (flow, closures) | Open |
 | FI | Digitraffic | TMS speeds, traffic messages | Open, CC BY 4.0 |
 | FR | transport.data.gouv.fr | Speeds on national roads (6 min), events | Open |

@@ -30,8 +30,8 @@ import {
 
 const URL = "https://opendata.ndw.nu/tijdelijke_verkeersmaatregelen_afsluitingen.xml.gz";
 
-const BLOCKING_TYPES = new Set(["carriagewayClosures", "roadClosed"]);
-const RAMPS = new Set(["entrySlipRoad", "exitSlipRoad"]);
+export const BLOCKING_TYPES = new Set(["carriagewayClosures", "roadClosed"]);
+export const RAMPS = new Set(["entrySlipRoad", "exitSlipRoad"]);
 
 export interface NdwClosure {
   event: TrafficEvent;
@@ -40,7 +40,7 @@ export interface NdwClosure {
   rampOnly: boolean;
 }
 
-function parsePosList(text: string | undefined): Position[] {
+export function parsePosList(text: string | undefined): Position[] {
   if (!text) return [];
   const n = text.trim().split(/\s+/).map(Number);
   const out: Position[] = [];
@@ -52,7 +52,7 @@ function parsePosList(text: string | undefined): Position[] {
   return out;
 }
 
-function inPeriods(validity: XmlNode | undefined, now: number): boolean {
+export function inPeriods(validity: XmlNode | undefined, now: number): boolean {
   const spec = path(validity, "validityTimeSpecification");
   const start = Date.parse(textOf(path(spec, "overallStartTime")) ?? "");
   const end = Date.parse(textOf(path(spec, "overallEndTime")) ?? "");
@@ -68,7 +68,7 @@ function inPeriods(validity: XmlNode | undefined, now: number): boolean {
 }
 
 /** English fallback titles; the app shows the translated measure (`measure`). */
-const TITLES: Record<string, string> = {
+export const TITLES: Record<string, string> = {
   carriagewayClosures: "Carriageway closed",
   roadClosed: "Road closed",
   laneClosures: "Lanes closed",
@@ -194,10 +194,14 @@ const isRamp = (e: MatchedEdge) => e.use === "ramp" || e.use === "turn_channel";
  * closed when they lie on the same OSM ways (= same physical road, driven the other way).
  * On dual carriageways the reversed trace snaps to the other carriageway's ways (or fails the
  * plausibility check) and is ignored, so the opposite direction stays open.
+ *
+ * `oneWay`: the feed gives each closed direction as its own line in driving direction
+ * (BW's DATEX II), so only the line's own direction is closed.
  */
 export async function closureEdges(
   closure: NdwClosure,
   matcher: ClosureMatcher,
+  opts: { oneWay?: boolean } = {},
 ): Promise<ClosureEdges> {
   const result: ClosureEdges = { edges: new Map(), applied: false, errors: 0 };
   const speed: EdgeSpeed = closure.event.blocking
@@ -222,6 +226,7 @@ export async function closureEdges(
       result.edges.set(edge.id, speed);
       result.applied = true;
     }
+    if (opts.oneWay) continue;
 
     let reverse: MatchResult | undefined;
     try {

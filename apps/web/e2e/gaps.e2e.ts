@@ -117,7 +117,10 @@ test("navigation warns of a traffic report ahead and takes a clearly faster rout
       alternates?: number;
       costing_options?: { auto?: { speed_types?: string[] } };
       locations: Array<{ lon: number; lat: number }>;
+      exclude_locations?: unknown[];
     };
+    // the requests for more alternatives (a spot excluded) are not navigation's check
+    if (body.exclude_locations) return route.continue();
     const response = await route.fetch();
     const json = (await response.json()) as {
       trip?: { summary: { time: number }; legs: Array<{ shape: string }> };

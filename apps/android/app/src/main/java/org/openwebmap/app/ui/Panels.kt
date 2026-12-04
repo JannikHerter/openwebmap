@@ -826,6 +826,7 @@ private fun sourceName(id: String): String = when (id) {
     "cita" -> "CITA"
     "verkeerscentrum" -> "Vlaams Verkeerscentrum"
     "gipod" -> "GIPOD"
+    "bw-roadworks" -> "MobiData BW"
     else -> id
 }
 

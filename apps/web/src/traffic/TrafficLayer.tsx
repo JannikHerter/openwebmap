@@ -45,6 +45,7 @@ const SOURCE_NAMES: Record<string, string> = {
   cita: "CITA Luxembourg",
   verkeerscentrum: "Vlaams Verkeerscentrum",
   gipod: "Digitaal Vlaanderen (GIPOD)",
+  "bw-roadworks": "Verkehrsministerium Baden-Württemberg (MobiData BW)",
 } satisfies Record<SourceId, string>;
 
 const below = { "owm:below-labels": true };

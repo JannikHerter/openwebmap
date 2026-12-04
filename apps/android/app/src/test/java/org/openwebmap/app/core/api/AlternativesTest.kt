@@ -237,6 +237,29 @@ class AlternativesTest {
     }
 
     @Test
+    fun `sees a short loop right after a good stretch apart (back on the road for 20 m between)`() {
+        // around the road between km 4 and 8 (6 km for 4: fine), back on it for 20 m, then 40 m
+        // out, 40 m along and 40 m back at 6 km/h (~72 s for ~2 s). Joined, the loop's time
+        // hides in the good stretch's; each part is checked as well
+        val x = 8 + 20 / 998.88 // 20 m after km 8
+        val both = slowed(
+            listOf(
+                km(0, 0), km(4, 0), km(4, 1), km(8, 1), km(8, 0),
+                km(x, 0.0), km(x, 0.04), km(x + 0.04, 0.04), km(x + 0.04, 0.0), km(20, 0),
+            ),
+            listOf(5, 6, 7),
+            6.0,
+        )
+        val detours = compare(Prepared(both), Prepared(straight)).detours
+        assertEquals(1, detours.size)
+        assertEquals(2, detours[0].parts.size)
+        assertEquals(Rejection.DETOUR, rejection(Prepared(both), listOf(Prepared(straight))))
+        // without the loop it is offered
+        val good = route(listOf(km(0, 0), km(4, 0), km(4, 1), km(8, 1), km(8, 0), km(20, 0)))
+        assertNull(rejection(Prepared(good), listOf(Prepared(straight))))
+    }
+
+    @Test
     fun `measures a turn into a side road and back from where it leaves`() {
         // 18 m into a side road at km 10 and back (within 20 m of the route all the time), slowly
         val stub = slowed(listOf(km(0, 0), km(10, 0), km(10.0, 0.018), km(10, 0), km(20, 0)), listOf(1, 2), 2.0)

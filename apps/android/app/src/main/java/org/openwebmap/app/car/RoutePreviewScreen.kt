@@ -39,6 +39,12 @@ import org.openwebmap.app.core.nav.Simulation
 import kotlin.math.min
 
 /**
+ * How long the preview waits for the alternatives Valhalla didn't give, with the route found:
+ * the extra requests take well under a second; a stalled one must not keep the driver waiting.
+ */
+private const val MORE_ALTERNATIVES_WAIT_MS = 4_000L
+
+/**
  * The ways to a destination from where the car is: up to three routes to choose from, drawn
  * on the map, and "Start". Everything this screen can say is one template (also what went
  * wrong): hosts count a change of template as a step of the task, and allow only a few.
@@ -127,8 +133,13 @@ class RoutePreviewScreen(private val env: CarEnv, private val target: Target) : 
             val waypoints = listOf(here) + chargers.map { it.location.at } + to.lngLat
             val found = container.router.routes(waypoints, TravelMode.CAR, options)
             // waited for (one more round trip): rows added later would count as another step of
-            // the task, of which hosts allow only a few (none with charging stops: two points only)
-            val more = if (found.size < limit) container.router.moreAlternatives(found, waypoints, options) else emptyList()
+            // the task, of which hosts allow only a few (none with charging stops: two points only).
+            // Not for long: the route is there.
+            val more = if (found.size < limit) {
+                container.router.moreAlternatives(found, waypoints, options, withinMs = MORE_ALTERNATIVES_WAIT_MS)
+            } else {
+                emptyList()
+            }
             val routes = (found + more).take(limit)
             if (routes.isEmpty()) return State.Failed(Problem.NO_ROUTE)
             env.map.showPreview(routes, 0, to, chargers.map { it.place })

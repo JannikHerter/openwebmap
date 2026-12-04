@@ -68,6 +68,7 @@ the routing engine's live traffic memory.
 | CITA | LU | Works, obstructions and closures on the motorways (CC0) |
 | Verkeerscentrum Vlaanderen | BE (Flanders) | Queues, accidents, roadworks on motorways — **off by default** until the licence is confirmed |
 | GIPOD | BE (Flanders) | Planned closures of municipal and regional roads (roadworks, markets, events) |
+| MobiData BW | DE (Baden-Württemberg) | Roadworks and closures on federal, state, district and municipal roads (dl-de/by-2-0) |
 
 **What this means in practice (measured 2026-11-20):**
 

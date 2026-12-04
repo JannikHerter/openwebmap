@@ -5,6 +5,7 @@ import { LiveTrafficWriter } from "./live-traffic.ts";
 import { Matcher } from "./matcher.ts";
 import { createApp } from "./server.ts";
 import { createAutobahnSource } from "./sources/autobahn.ts";
+import { createBwRoadworksSource } from "./sources/bw-roadworks.ts";
 import { createCitaSource } from "./sources/cita.ts";
 import { createGipodSource } from "./sources/gipod.ts";
 import { createNdwSpeedSource, createNdwTravelTimeSource } from "./sources/ndw.ts";
@@ -26,6 +27,7 @@ const allSources: TrafficSource[] = [
   createCitaSource(),
   createVerkeerscentrumSource(),
   createGipodSource(),
+  createBwRoadworksSource(),
 ];
 // "all" = every source except opt-in ones; "all,verkeerscentrum" adds an opt-in source
 const wanted = config.sources.split(",").map((s) => s.trim());

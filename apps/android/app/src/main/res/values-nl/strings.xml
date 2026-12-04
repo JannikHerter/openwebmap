@@ -4,7 +4,7 @@
     <string name="aboutData">Kaartgegevens © OpenStreetMap-bijdragers (ODbL). Kaarttegels en stijl: Protomaps. Routering: Valhalla.</string>
     <string name="aboutLicence">Vrije software onder de AGPL-3.0. Broncode: github.com/JannikHerter/openwebmap</string>
     <string name="aboutPrivacy">Geen account, geen tracking. Opgeslagen plaatsen en recente bestemmingen blijven op dit apparaat. De app praat alleen met de server die hierboven is ingesteld.</string>
-    <string name="aboutTraffic">Het actuele verkeer komt uit open data van de wegbeheerders: Autobahn GmbH (Duitsland), NDW (Nederland), CITA (Luxemburg), Verkeerscentrum en GIPOD (Vlaanderen).</string>
+    <string name="aboutTraffic">Het actuele verkeer komt uit open data van de wegbeheerders: Autobahn GmbH en MobiData BW (Duitsland), NDW (Nederland), CITA (Luxemburg), Verkeerscentrum en GIPOD (Vlaanderen).</string>
     <string name="addStop">Tussenstop toevoegen</string>
     <string name="arriveAtStop">Aankomst bij tussenstop %1$s</string>
     <string name="arriveBy">Aankomst voor %1$s</string>
