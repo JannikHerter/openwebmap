@@ -321,8 +321,8 @@ the realtime feeds again). It swaps like `remote-build.sh` does (`swap-staged.sh
 through the gateway, else the previous data back), from its own staging directory
 (`data/transit/live.local`): a build fetched into `live.next` waits for its own swap. Both
 take `data/transit/.lock`, so they don't swap at the same time. A fetch that copies new
-feed files in while the timer imports is harmless: the next refresh sees they differ from
-what the live data was built from and imports again. The check is a Berlin Hbf → Potsdam Hbf
+feed files in while the timer imports is harmless: the import records the feed files before
+it reads them, so the next refresh sees they differ and imports again. The check is a Berlin Hbf → Potsdam Hbf
 plan through the gateway (`127.0.0.1:8080`, so the gateway, Valhalla and the transit service
 must run; another region: `HEALTH_FROM`/`HEALTH_TO`, lat,lon), within `HEALTH_TIMEOUT`
 (600 s). Only running containers are restarted; with the `transit` container stopped,

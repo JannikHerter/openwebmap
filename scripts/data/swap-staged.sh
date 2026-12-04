@@ -21,6 +21,7 @@
 # (the new one stays as X.failed / data/valhalla-next). An interrupted swap is repaired on the
 # next run: X.old back to X if X is missing, or if X.swapping says the new X wasn't verified
 # (that one goes back to X.next, or wherever it was staged: running the swap again resumes).
+# A rollback whose restart or check failed is retried first (X.restore).
 # If docker compose can't say whether the service runs, nothing is swapped.
 #
 # Environment: SEARCH_DATA (default photon/photon_data), SEARCH_SERVICE (photon),
@@ -128,12 +129,39 @@ transit_lock() {
   export OWM_TRANSIT_LOCKED=1
 }
 
+# check_for <service> <running services>: the health check for a swap of <service>'s data
+check_for() {
+  if [[ $1 == motis && " $2 " != *" transit "* ]]; then echo motis-only; else echo "$1"; fi
+}
+
+# restore <path below data/> <running services> <check>: restarts the services on the data now
+# in place (after a rollback) and checks it. Until that passed, X.restore remembers what to
+# restart: every later run retries it first and fails while it fails (so the daily refresh
+# doesn't take the rolled-back state for a working one).
+restore() {
+  local live="$DATA/$1" up=$2 check=$3
+  [[ -n $up ]] || { run rm -f "$live.restore"; return 0; }
+  if [[ $DRY_RUN == 1 ]]; then echo "[dry-run] remember the restart in data/$1.restore"; else echo "$up|$check" >"$live.restore" || return 1; fi
+  # shellcheck disable=SC2086 # a list of services
+  if run "${COMPOSE[@]}" restart $up && healthy "$check"; then
+    run rm -f "$live.restore"
+    return 0
+  fi
+  echo "WARNING: $up not healthy on the previous data of data/$1 (the next run retries)" >&2
+  return 1
+}
+
 # repair_dir <path below data/> <compose services>: finishes what a swap interrupted (a crash,
 # a reboot). X.swapping marks a swap whose new data isn't verified yet: if X.old (the
 # previous, verified data) is still there, it goes back and the unverified data becomes
 # X.failed. X missing with X.old present (interrupted between the renames): X.old back.
 repair_dir() {
-  local live="$DATA/$1" services=$2 up
+  local live="$DATA/$1" services=$2 up check
+  if [[ -f $live.restore ]]; then
+    IFS='|' read -r up check <"$live.restore"
+    log "data/$1: retrying the restart after a rollback ($up)"
+    restore "$1" "$up" "$check" || return 1
+  fi
   if [[ -f $live.swapping && -d $live.old ]]; then
     up="$(running_of "$services")" || return 1
     # the unverified data goes back where it was staged (the marker names it: .next for a
@@ -150,8 +178,8 @@ repair_dir() {
       run mv "$live" "$back" || return 1
     fi
     run mv "$live.old" "$live" || return 1
-    # shellcheck disable=SC2086 # a list of services
-    if [[ -n $up ]]; then run "${COMPOSE[@]}" restart $up || return 1; fi
+    run rm -f "$live.swapping"
+    restore "$1" "$up" "$(check_for "${services%% *}" "$up")" || return 1
   elif [[ ! -e $live && -d $live.old ]]; then
     log "data/$1 missing, data/$1.old present: restoring it (interrupted swap)"
     run mv "$live.old" "$live" || return 1
@@ -188,8 +216,7 @@ swap_dir() {
   fi
   # a running service still has the old (moved) files open: restart it on the new ones
   # (only those that run)
-  check=$service
-  [[ $service == motis && " $up " != *" transit "* ]] && check=motis-only
+  check="$(check_for "$service" "$up")"
   log "restarting $up"
   # shellcheck disable=SC2086 # a list of services
   if run "${COMPOSE[@]}" restart $up && healthy "$check"; then
@@ -202,9 +229,7 @@ swap_dir() {
   run mv "$live" "$live.failed" || return 1
   if [[ -d $live.old ]]; then run mv "$live.old" "$live" || return 1; fi
   run rm -f "$live.swapping"
-  # shellcheck disable=SC2086
-  run "${COMPOSE[@]}" restart $up || true
-  healthy "$check" || echo "WARNING: $service is unhealthy after the rollback too" >&2
+  restore "$1" "$up" "$check" || true
   return 1
 }
 

@@ -99,6 +99,47 @@ describe("feedMessageProblem", () => {
     ).toBe("entity without id");
   });
 
+  it("rejects tags and lengths a protobuf decoder rejects, at any depth", () => {
+    const header = [...TRIPS.slice(0, 2 + (TRIPS[1] ?? 0))];
+    const entity = (inner: number[]) => [0x12, inner.length, ...inner];
+    const id = [0x0a, 0x01, 0x78];
+    const problem = (bytes: number[]) => feedMessageProblem(new Uint8Array(bytes)).problem;
+    // inside an entity: a tag of six bytes, a tag above 32 bits, field number 0
+    expect(problem([...header, ...entity([...id, 0xa8, 0x80, 0x80, 0x80, 0x80, 0x00, 0x01])])).toBe(
+      "broken entity",
+    );
+    expect(problem([...header, ...entity([...id, 0xf8, 0xff, 0xff, 0xff, 0x7f, 0x01])])).toBe(
+      "broken entity",
+    );
+    expect(problem([...header, ...entity([...id, 0x00, 0x01])])).toBe("broken entity");
+    // a length of six bytes (zero, padded), and a varint value of eleven bytes
+    expect(problem([...header, ...entity([...id, 0x12, 0x80, 0x80, 0x80, 0x80, 0x80, 0x00])])).toBe(
+      "broken entity",
+    );
+    expect(problem([...header, ...entity([...id, 0x10, ...Array(10).fill(0xff), 0x01])])).toBe(
+      "broken entity",
+    );
+    // the same at the top level
+    expect(problem([...header, 0x12, 0x80, 0x80, 0x80, 0x80, 0x80, 0x00])).toBe(
+      "not a protobuf message",
+    );
+  });
+
+  it("checks a huge feed in one pass, without memory per entity", () => {
+    // 2.5 million entities (12 MiB), the last one broken
+    const header = TRIPS.slice(0, 2 + (TRIPS[1] ?? 0));
+    const n = 2_500_000;
+    const buf = new Uint8Array(header.length + n * 5 + 2);
+    buf.set(header);
+    for (let i = 0, p = header.length; i < n; i++, p += 5)
+      buf.set([0x12, 0x03, 0x0a, 0x01, 0x78], p);
+    buf.set([0x12, 0x05], header.length + n * 5);
+    const before = process.memoryUsage().heapUsed;
+    expect(feedMessageProblem(buf).problem).toBe("not a protobuf message");
+    // (collecting the entities first took hundreds of MB)
+    expect(process.memoryUsage().heapUsed - before).toBeLessThan(32 * 1024 * 1024);
+  });
+
   it("rejects entities without the fields the schema requires", () => {
     // a parser such as MOTIS' (proto2) rejects the whole feed over one of these
     const header = TRIPS.slice(0, 2 + (TRIPS[1] ?? 0));
@@ -240,6 +281,36 @@ describe("RtRelay", () => {
       ...[0x12, 0x0a, 0x0a, 0x01, 0x78, 0x1a, 0x05, 0x0a, 0x00, 0x12, 0x01, 0x12],
     ]);
     t.answers.set(FEEDS[0]?.url ?? "", [t.ok(TRIPS), t.ok(broken)]);
+    await run(t, 91);
+    const served = t.relay.get("nl-1");
+    expect(served.status === 200 && [...served.body]).toEqual([...TRIPS]);
+    expect(t.relay.status().find((f) => f.id === "nl-1")).toMatchObject({
+      bytes: TRIPS.length,
+      confirmedAgeS: 91,
+      error: "broken entity",
+    });
+  });
+
+  it("keeps the good copy and its confirmation time when a 200 has a tag a decoder rejects", async () => {
+    const t = setup();
+    const header = TRIPS.slice(0, 2 + (TRIPS[1] ?? 0));
+    // entity "x" with a six-byte tag
+    const bad = new Uint8Array([
+      ...header,
+      0x12,
+      0x0a,
+      0x0a,
+      0x01,
+      0x78,
+      0xa8,
+      0x80,
+      0x80,
+      0x80,
+      0x80,
+      0x00,
+      0x01,
+    ]);
+    t.answers.set(FEEDS[0]?.url ?? "", [t.ok(TRIPS), t.ok(bad)]);
     await run(t, 91);
     const served = t.relay.get("nl-1");
     expect(served.status === 200 && [...served.body]).toEqual([...TRIPS]);

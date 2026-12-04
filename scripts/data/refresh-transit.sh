@@ -28,13 +28,13 @@ fi
 [[ $lock == 0 ]] || exit 1
 
 echo "==> $(date -Is) refreshing the public transport timetables"
+# first (not after the downloads, which can take ~25 min): an import whose swap a reboot
+# interrupted before the check, or whose rollback's restart failed — its unverified data
+# mustn't count as live (swap-staged.sh puts the previous data back and restarts)
+"$ROOT/scripts/data/swap-staged.sh" "$ROOT" transit-repair
 download_ok=1
 "$ROOT/scripts/data/download-transit.sh" || download_ok=0
 [[ $download_ok == 1 ]] || echo "    some downloads failed: importing with the older files of those" >&2
-
-# an import whose swap a reboot interrupted before the check: its unverified data mustn't
-# count as live (swap-staged.sh puts the previous data back)
-"$ROOT/scripts/data/swap-staged.sh" "$ROOT" transit-repair
 
 # the feed files the live data was built from (import-transit.sh writes .feeds)
 done_file="$T/live/.import-done"

@@ -369,11 +369,14 @@ build() {
   # a build that fails from here on mustn't be swapped in by `swap` later
   rm -f "$T/build/data/.import-done"
   echo "==> MOTIS import: timetables$([[ $STREET_GRAPH == 1 ]] && echo " + street graph (OSM)")"
-  write_config "$T/build/config.yml" 1
-  grep -E '^    [a-z]+:$' "$T/build/config.yml" | tr -d ' :' | xargs echo "    datasets:"
-  # the feed files this import uses (refresh-transit.sh compares them with the next download)
+  # the feed files this import uses (refresh-transit.sh compares them with the next download),
+  # taken before anything reads them: a feed replaced after this (a remote-build.sh fetch
+  # doesn't take the lock) makes the record older than the import, never newer, so the next
+  # refresh imports again instead of skipping
   local feeds_used
   feeds_used="$(cd "$T/feeds" && stat -c '%n %s %Y' -- *.gtfs.zip 2>/dev/null || true)"
+  write_config "$T/build/config.yml" 1
+  grep -E '^    [a-z]+:$' "$T/build/config.yml" | tr -d ' :' | xargs echo "    datasets:"
   run_import config.yml
   echo "$feeds_used" >"$T/build/data/.feeds"
   write_gbfs_feeds "$T/build/data/gbfs-feeds.json"

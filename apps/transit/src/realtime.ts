@@ -80,18 +80,29 @@ export async function loadRtFeedList(path: string): Promise<RtFeed[]> {
   return validateFeedList(JSON.parse(await readFile(path, "utf8")));
 }
 
-/** Reads a protobuf varint at `pos`; undefined when it runs past the end or is too long. */
-function varint(buf: Uint8Array, pos: number): [number, number] | undefined {
+/** Where the varint read by readVarint ends (scratch: no allocation per field). */
+let after = 0;
+
+/**
+ * Reads a protobuf varint at `pos`, before `to`, of at most `maxBytes` bytes (5: a tag or a
+ * length, which must fit 32 bits; 10: a value, whose 10th byte is 0 or 1). Its value (inexact
+ * above 2^53, only checked), or -1 when it runs past `to` or breaks those limits; sets `after`.
+ */
+function readVarint(buf: Uint8Array, pos: number, to: number, maxBytes: 5 | 10): number {
   let value = 0;
   let scale = 1;
-  for (let i = 0; i < 10; i++) {
-    const b = buf[pos + i];
-    if (b === undefined) return undefined;
+  for (let i = 0; i < maxBytes; i++) {
+    if (pos + i >= to) return -1;
+    const b = buf[pos + i] as number;
     value += (b & 0x7f) * scale;
     scale *= 128;
-    if (b < 0x80) return [value, pos + i + 1];
+    if (b < 0x80) {
+      if (maxBytes === 5 ? value > 0xffffffff : i === 9 && b > 1) return -1;
+      after = pos + i + 1;
+      return value;
+    }
   }
-  return undefined;
+  return -1;
 }
 
 /**
@@ -107,27 +118,26 @@ function fields(
 ): boolean {
   let pos = from;
   while (pos < to) {
-    const key = varint(buf, pos);
-    if (!key) return false;
-    pos = key[1];
-    const num = Math.floor(key[0] / 8);
-    const wire = key[0] % 8;
-    if (num === 0) return false;
+    const key = readVarint(buf, pos, to, 5);
+    if (key < 8) return false; // field number 0, or broken
+    pos = after;
+    const num = Math.floor(key / 8);
+    const wire = key % 8;
     if (wire === 0) {
-      const v = varint(buf, pos);
-      if (!v || v[1] > to) return false;
-      field(num, wire, v[0], v[1]);
-      pos = v[1];
+      const v = readVarint(buf, pos, to, 10);
+      if (v < 0) return false;
+      field(num, wire, v, after);
+      pos = after;
     } else if (wire === 1 || wire === 5) {
       const end = pos + (wire === 1 ? 8 : 4);
       if (end > to) return false;
       field(num, wire, pos, end);
       pos = end;
     } else if (wire === 2) {
-      const len = varint(buf, pos);
-      if (!len || len[1] + len[0] > to) return false;
-      field(num, wire, len[1], len[1] + len[0]);
-      pos = len[1] + len[0];
+      const len = readVarint(buf, pos, to, 5);
+      if (len < 0 || len > 0x7fffffff || after + len > to) return false;
+      field(num, wire, after, after + len);
+      pos = after + len;
     } else return false; // groups (3, 4) aren't used in GTFS-RT; 6, 7 don't exist
   }
   return pos === to;
@@ -146,7 +156,10 @@ interface MessageSchema {
 }
 const TEXT = "TranslatedString";
 const SCHEMA: Record<string, MessageSchema> = {
-  FeedMessage: { children: { 1: "FeedHeader", 2: "FeedEntity" } },
+  FeedMessage: {
+    children: { 1: "FeedHeader", 2: "FeedEntity" },
+    required: [[1, 2, "no feed header"]],
+  },
   FeedHeader: { required: [[1, 2, "no gtfs_realtime_version in the header"]] },
   FeedEntity: {
     children: {
@@ -223,14 +236,18 @@ const SCHEMA: Record<string, MessageSchema> = {
 };
 
 /**
- * "broken" (not a well-formed message, here or in a nested one), the missing field, or
- * undefined. (The loop of fields() without callbacks: a 5 MB feed has ~10⁶ messages.)
+ * What is wrong with a message of `type` in buf[from, to) and the messages in it: `broken`
+ * when the bytes aren't well-formed (at any depth: the parent's label goes down), the
+ * missing required field, or undefined. One pass, depth-first: nothing is collected, so the
+ * memory used doesn't grow with the number of entities. (fields() without callbacks: a 5 MB
+ * feed has ~10⁶ messages.)
  */
 function messageProblem(
   buf: Uint8Array,
   type: string,
   from: number,
   to: number,
+  broken: string,
 ): string | undefined {
   const schema = SCHEMA[type];
   const children = schema?.children;
@@ -238,51 +255,37 @@ function messageProblem(
   let found = 0; // bit i: required[i] seen
   let pos = from;
   while (pos < to) {
-    let key = 0;
-    let scale = 1;
-    let b = 0x80;
-    for (let n = 0; b >= 0x80; n++) {
-      if (n === 10 || pos >= to) return "broken";
-      b = buf[pos++] as number;
-      key += (b & 0x7f) * scale;
-      scale *= 128;
-    }
+    const key = readVarint(buf, pos, to, 5);
+    if (key < 8) return broken; // field number 0, or broken
+    pos = after;
     const num = Math.floor(key / 8);
     const wire = key % 8;
-    if (num === 0) return "broken";
     if (required)
       for (let r = 0; r < required.length; r++) {
         const [n, w] = required[r] as [number, number, string];
         if (n === num && w === wire) found |= 1 << r;
       }
     if (wire === 0) {
-      for (let n = 0; ; n++) {
-        if (n === 10 || pos >= to) return "broken";
-        if ((buf[pos++] as number) < 0x80) break;
-      }
+      if (readVarint(buf, pos, to, 10) < 0) return broken;
+      pos = after;
     } else if (wire === 1 || wire === 5) {
       pos += wire === 1 ? 8 : 4;
-      if (pos > to) return "broken";
+      if (pos > to) return broken;
     } else if (wire === 2) {
-      let len = 0;
-      scale = 1;
-      b = 0x80;
-      for (let n = 0; b >= 0x80; n++) {
-        if (n === 10 || pos >= to) return "broken";
-        b = buf[pos++] as number;
-        len += (b & 0x7f) * scale;
-        scale *= 128;
-      }
-      if (pos + len > to) return "broken";
+      const len = readVarint(buf, pos, to, 5);
+      if (len < 0 || len > 0x7fffffff || after + len > to) return broken;
+      pos = after;
       const child = children?.[num];
       if (child) {
-        const problem = messageProblem(buf, child, pos, pos + len);
+        const label =
+          type === "FeedMessage" ? (num === 1 ? "broken feed header" : "broken entity") : broken;
+        const problem = messageProblem(buf, child, pos, pos + len, label);
         if (problem) return problem;
       }
       pos += len;
-    } else return "broken";
+    } else return broken;
   }
-  if (pos !== to) return "broken";
+  if (pos !== to) return broken;
   if (required)
     for (let r = 0; r < required.length; r++)
       if (!(found & (1 << r))) return (required[r] as [number, number, string])[2];
@@ -295,30 +298,22 @@ function messageProblem(
  * marks required (SCHEMA).
  */
 export function feedMessageProblem(buf: Uint8Array): { problem?: string; timestamp?: number } {
-  let header: [number, number] | undefined;
+  const problem = messageProblem(buf, "FeedMessage", 0, buf.length, "not a protobuf message");
+  if (problem) return { problem };
+  // exactly one header (protobuf would merge several), and its timestamp
   let headers = 0;
-  const entities: Array<[number, number]> = [];
-  if (
-    !fields(buf, 0, buf.length, (num, wire, start, end) => {
-      if (num === 1 && wire === 2) {
-        header = [start, end];
-        headers++;
-      }
-      if (num === 2 && wire === 2) entities.push([start, end]);
-    })
-  )
-    return { problem: "not a protobuf message" };
-  if (!header || headers !== 1) return { problem: "no feed header" };
-  const inHeader = messageProblem(buf, "FeedHeader", header[0], header[1]);
-  if (inHeader) return { problem: inHeader === "broken" ? "broken feed header" : inHeader };
+  let header: [number, number] = [0, 0];
+  fields(buf, 0, buf.length, (num, wire, start, end) => {
+    if (num === 1 && wire === 2) {
+      headers++;
+      header = [start, end];
+    }
+  });
+  if (headers !== 1) return { problem: "no feed header" };
   let timestamp: number | undefined;
   fields(buf, header[0], header[1], (num, wire, start) => {
     if (num === 3 && wire === 0) timestamp = start;
   });
-  for (const [from, to] of entities) {
-    const problem = messageProblem(buf, "FeedEntity", from, to);
-    if (problem) return { problem: problem === "broken" ? "broken entity" : problem };
-  }
   return timestamp === undefined ? {} : { timestamp };
 }
 

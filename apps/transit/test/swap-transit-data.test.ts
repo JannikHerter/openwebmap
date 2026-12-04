@@ -62,6 +62,7 @@ case "$1" in
         " fail ") echo "Cannot connect to the Docker daemon" >&2; exit 1 ;;
         " running "|*" $3 "*) echo 0123abcd ;;
       esac ;;
+  restart) [ "$STUB_RESTART" != fail ] ;;
 esac
 `,
   );
@@ -242,6 +243,25 @@ describe("swap-staged.sh transit", () => {
     expect(r.code, r.out).toBe(0);
     expect(r.out).toContain("waiting for another transit data job");
     expect(version("live")).toBe("new");
+  });
+
+  it("retries a rollback's failed restart until the previous data is healthy again", async () => {
+    put("live", "old");
+    put("live.next", "new");
+    healthy = false;
+    expect((await swap(["transit"])).code).toBe(1);
+    // the rollback's restart failed too (the check above stays failing): remembered
+    expect([version("live"), version("live.failed")]).toEqual(["old", "new"]);
+    expect(readFileSync(join(T(), "live.restore"), "utf8")).toBe("motis transit|motis\n");
+    // the next run (the daily refresh's repair) fails while it fails …
+    expect((await swap(["transit-repair"], { STUB_RESTART: "fail" })).code).toBe(1);
+    expect(existsSync(join(T(), "live.restore"))).toBe(true);
+    // … and clears it once the restart and the check work
+    healthy = true;
+    const r = await swap(["transit-repair"]);
+    expect(r.code, r.out).toBe(0);
+    expect(r.out).toContain("retrying the restart after a rollback");
+    expect(existsSync(join(T(), "live.restore"))).toBe(false);
   });
 
   it("restores live.old when the swap stopped between its renames", async () => {
