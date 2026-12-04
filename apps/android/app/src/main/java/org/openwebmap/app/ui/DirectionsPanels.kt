@@ -20,6 +20,16 @@ import android.app.TimePickerDialog
 import android.content.Context
 import android.text.format.DateFormat
 import androidx.compose.foundation.Canvas
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import kotlin.math.roundToInt
+import org.openwebmap.app.map.Sketch
+import org.openwebmap.app.core.geo.pointAlong
+import org.openwebmap.app.core.geo.cumulative
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
 import org.openwebmap.app.core.model.ElevationProfile
@@ -532,7 +542,8 @@ private fun ModeTabs(prefs: Prefs, times: Map<String, Double?>, strings: AppStri
 
 @Composable
 private fun ModeLabel(icon: Int, name: String, chosen: Boolean, time: String?) {
-    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+    // the tab's description already says the name and the time: read once, not twice
+    Column(Modifier.clearAndSetSemantics {}, horizontalAlignment = Alignment.CenterHorizontally) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             OwmIcon(icon, null, size = 18.dp)
             // four names don't fit a phone's width: the icons tell the others apart
@@ -625,7 +636,7 @@ private fun RouteResults(vm: AppViewModel, ui: UiState, prefs: Prefs, strings: A
             RouteCard(route, i, selected = i == ui.selectedRoute, strings = strings, locale = locale, enabled = enabled, traffic = trafficSummary(route, ui.trafficCountries)) { vm.selectRoute(i) }
         }
         ui.route?.let { RouteZones(vm, it) }
-        ui.route?.elevation?.let { ElevationChart(it) }
+        ui.route?.let { route -> route.elevation?.let { ElevationChart(vm, route, it, locale) } }
         ui.route?.let { RoadBreakdownChart(vm, it, locale) }
         ui.route?.let { route ->
             val o = prefs.routing
@@ -845,14 +856,38 @@ private fun RouteCard(route: Route, index: Int, selected: Boolean, strings: AppS
     }
 }
 
-/** The heights along a bike or walking route: one line over a light wash, and what there is to climb. */
+/**
+ * The heights along a bike or walking route: one line over a light wash, and what there is to
+ * climb. A finger on it shows the distance and height there, with a dot at that point on the
+ * map (web: ElevationChart.tsx).
+ */
 @Composable
-private fun ElevationChart(profile: ElevationProfile) {
+private fun ElevationChart(vm: AppViewModel, route: Route, profile: ElevationProfile, locale: Locale) {
     val line = MaterialTheme.colorScheme.primary
+    val crosshair = MaterialTheme.colorScheme.onSurfaceVariant
+    val ring = MaterialTheme.colorScheme.surface
     val low = profile.heightsM.min()
     val high = profile.heightsM.max()
+    val total = profile.distancesM.last()
     val summary = stringResource(R.string.climbAndDescent, profile.ascentM.toString(), profile.descentM.toString())
     val range = stringResource(R.string.elevationRange, Math.round(low).toString(), Math.round(high).toString())
+    // the sample under the finger (the samples are evenly spaced: the nearest index directly)
+    var hover by remember(profile) { mutableStateOf<Int?>(null) }
+    fun hoverAt(x: Float, width: Int) {
+        if (width <= 0 || total <= 0) return
+        val d = x / width * total
+        val step = (profile.distancesM.getOrNull(1) ?: 30.0) - profile.distancesM[0]
+        hover = (d / (if (step > 0) step else 30.0)).roundToInt().coerceIn(0, profile.heightsM.lastIndex)
+    }
+    val cum = remember(route) { cumulative(route.shape) }
+    DisposableEffect(hover, route) {
+        hover?.let { i ->
+            // the profile's distances scaled to the shape's own length
+            val along = profile.distancesM[i] * ((cum.lastOrNull() ?: 0.0) / (total.takeIf { it > 0 } ?: 1.0))
+            vm.setSketch("elevation", listOf(Sketch.Dot(pointAlong(route.shape, cum, along).point, "elevation")))
+        }
+        onDispose { vm.setSketch("elevation", emptyList()) }
+    }
     Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp).testTag("elevationChart")) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             OwmIcon(R.drawable.ic_mountain, null, size = 18.dp)
@@ -863,8 +898,19 @@ private fun ElevationChart(profile: ElevationProfile) {
             )
         }
         // the picture says what the two lines of text say: one description for a screen reader
-        Canvas(Modifier.fillMaxWidth().padding(top = 6.dp).height(64.dp).semantics { contentDescription = range }) {
-            val total = profile.distancesM.last().takeIf { it > 0 } ?: return@Canvas
+        Canvas(
+            Modifier.fillMaxWidth().padding(top = 6.dp).height(64.dp).testTag("elevationPlot")
+                .semantics { contentDescription = range }
+                .pointerInput(profile) { detectTapGestures(onPress = { hoverAt(it.x, size.width) }) }
+                // sideways only: up and down still scroll the sheet
+                .pointerInput(profile) {
+                    detectHorizontalDragGestures(onDragStart = { hoverAt(it.x, size.width) }) { change, _ ->
+                        change.consume()
+                        hoverAt(change.position.x, size.width)
+                    }
+                },
+        ) {
+            if (total <= 0) return@Canvas
             // at least 40 m of vertical range, so flat routes look flat, not dramatic
             val span = maxOf(40.0, high - low)
             val floor = low - span * 0.1
@@ -883,8 +929,21 @@ private fun ElevationChart(profile: ElevationProfile) {
             }
             drawPath(area, line.copy(alpha = 0.15f))
             drawPath(path, line, style = Stroke(width = 2.dp.toPx()))
+            hover?.let { i ->
+                val hx = x(profile.distancesM[i])
+                val hy = y(profile.heightsM[i])
+                drawLine(crosshair, Offset(hx, 0f), Offset(hx, size.height), strokeWidth = 1.dp.toPx())
+                drawCircle(ring, radius = 5.5.dp.toPx(), center = Offset(hx, hy))
+                drawCircle(line, radius = 3.5.dp.toPx(), center = Offset(hx, hy))
+            }
         }
-        Text(range, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        val i = hover
+        Text(
+            if (i != null) "${formatDistance(profile.distancesM[i], locale)} · ${Math.round(profile.heightsM[i])} m" else range,
+            Modifier.testTag("elevationReadout"),
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
     }
 }
 

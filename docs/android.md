@@ -121,7 +121,9 @@ OwmApp.kt      AppContainer: everything that lives as long as the process
   more precise than 50 m, which also is the only kind that moves the car's spot along the
   route, and so a last stop just before the destination is not said for a vaguer fix that
   arrives); "stop reached" is said for that count and a reroute leaves out exactly those — and,
-  for bike and walking, the heights along the route) and public transport (the transit
+  for bike and walking, the heights along the route: a finger on the chart shows the distance
+  and height there, with a dot at that point on the map, as the web app's `ElevationChart.tsx`)
+  and public transport (the transit
   service's plans, `core/api/Transit.kt`, a port of the web app's `transit/motis.ts`: leave
   now, at a time or arrive by one, step-free walks, earlier and later connections). A walk of
   a step-free plan that has steps, or that the service couldn't check, says so. Plans,
@@ -129,6 +131,11 @@ OwmApp.kt      AppContainer: everything that lives as long as the process
   (`TRANSIT_SOURCES`, a copy of the web app's `transit/sources.ts`). A
   connection is read, not navigated. Changing an option keeps the routes on the screen,
   dimmed, until the new ones arrive (also while a position is waited for first).
+- **Moving a pin on the map** (web: `map/Markers.tsx`, draggable in the directions view): a
+  long press on the start, a stop or the destination picks it up, and the trip goes to where
+  it is let go (named after the address there if one is within 60 m, as the web app's
+  `placeAt`). A long press, not a plain drag as with a mouse, so that panning the map past a
+  pin does not move it; a long press elsewhere still drops a pin.
 - **Route options** (as the web app's `RouteOptionsForm`): the vehicle on the car tab (car,
   motorcycle, moped, truck with its height and weight: Valhalla's costing of each, kept on the
   route for what is asked about it after), fuel-saving (at most 100 km/h), the kind of bike, a
