@@ -308,16 +308,29 @@ function trackActivity() {
   const scrolled = () => {
     activity.scrolled = performance.now();
   };
+  const focused = () => {
+    activity.focused = performance.now();
+  };
   const options = { capture: true, passive: true };
   document.addEventListener("wheel", scrolled, options);
   document.addEventListener("touchmove", scrolled, options);
   document.addEventListener(
-    "focusin",
-    () => {
-      activity.focused = performance.now();
+    "keydown",
+    (e) => {
+      if (e.key === "PageUp" || e.key === "PageDown") scrolled();
     },
     options,
   );
+  // a press on the panel itself is its scrollbar; on a control it counts as using it
+  document.addEventListener(
+    "pointerdown",
+    (e) => {
+      if ((e.target as Element | null)?.classList?.contains("panel-body")) scrolled();
+      else focused();
+    },
+    options,
+  );
+  document.addEventListener("focusin", focused, options);
 }
 
 /**
@@ -645,6 +658,8 @@ function fastestIndex(routes: Array<{ timeS: number }>): number {
 }
 
 export function DirectionsPanel() {
+  // from the start: a control focused before the first route arrives counts too
+  useEffect(trackActivity, []);
   const state = useAppState();
   const { waypoints, mode, options, routes, selectedRoute, routeStatus, transitTime } = state;
   const following = mode !== "transit" && activeTrack(state) !== undefined;

@@ -89,6 +89,8 @@ export function useSheetHeight(onChange?: () => void): void {
       // two fingers tilt).
       const top = Math.max(
         safeAreaTop(),
+        // the home view's cards under the search bar (a running share, shortcuts)
+        home && rect ? rect.bottom : 0,
         document.querySelector(".search-bar")?.getBoundingClientRect().bottom ?? 0,
         document.querySelector(".search-chips")?.getBoundingClientRect().bottom ?? 0,
       );
