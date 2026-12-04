@@ -7,6 +7,9 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Test
+import org.openwebmap.app.core.model.TravelMode
+import org.openwebmap.app.core.model.Route
+import org.openwebmap.app.core.model.Maneuver
 import org.openwebmap.app.core.geo.LngLat
 import org.openwebmap.app.core.geo.cumulative
 import org.openwebmap.app.core.geo.decodePolyline
@@ -127,5 +130,22 @@ class EvTest {
         assertFalse(rangeCovers(300_000.0, 250, listOf(240_000.0)))
         assertFalse(rangeCovers(500_000.0, 250, listOf(150_000.0)))
         assertTrue(rangeCovers(500_000.0, 250, listOf(330_000.0, 150_000.0)))
+    }
+
+    @Test
+    fun `a stop is reached where the router's leg to it ends, not where the line passes it`() {
+        // east 4 km past the charger's spot, back 2 km to it, then on west: the stop is at 6 km
+        val line = List(5) { LngLat(6.96 + it * 0.0142, 50.94) } + List(2) { LngLat(6.96 + (3 - it) * 0.0142, 50.94) } +
+            List(4) { LngLat(6.96 + (1 - it) * 0.0142, 50.94) }
+        fun m(type: Int, at: Int, stop: Int? = null) = Maneuver(type, "", stop = stop, lengthM = 0.0, timeS = 0.0, beginShapeIndex = at, endShapeIndex = at)
+        val route = Route(
+            id = "r0", mode = TravelMode.CAR, shape = line, lengthM = 0.0, timeS = 0.0,
+            maneuvers = listOf(m(1, 0), m(5, 6, stop = 1), m(1, 6), m(4, line.lastIndex)),
+        )
+        val at = stopsAlong(route, 2)
+        assertEquals(6_000.0, at[0]!!, 50.0)
+        assertNull(at[1])
+        // the nearest point of the line is passed at 2 km already
+        assertEquals(2_000.0, alongOf(line, line[6]), 50.0)
     }
 }

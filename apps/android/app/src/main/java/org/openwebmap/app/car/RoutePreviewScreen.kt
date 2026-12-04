@@ -1,6 +1,8 @@
 package org.openwebmap.app.car
 
 import androidx.car.app.Screen
+import org.openwebmap.app.core.text.formatDuration
+import org.openwebmap.app.core.api.stopsAlong
 import org.openwebmap.app.core.geo.cumulative
 import org.openwebmap.app.core.api.rangeCovers
 import org.openwebmap.app.core.api.chargingMinutes
@@ -144,9 +146,14 @@ class RoutePreviewScreen(private val env: CarEnv, private val target: Target) : 
             address = location.address,
         )
 
-    /** The chargers where they come on `route` (its own shape: a detour moves them along). */
-    private fun alongRoute(route: Route, chargers: List<ChargingStop>) =
-        chargers.map { it.copy(alongM = alongOf(route.shape, it.location.at)) }.sortedBy { it.alongM }
+    /**
+     * The chargers where `route` reaches them: where its leg to each ends (they are its stops,
+     * in order), else the nearest point of its line.
+     */
+    private fun alongRoute(route: Route, chargers: List<ChargingStop>): List<ChargingStop> {
+        val reached = stopsAlong(route, chargers.size)
+        return chargers.mapIndexed { i, c -> c.copy(alongM = reached[i] ?: alongOf(route.shape, c.location.at)) }.sortedBy { it.alongM }
+    }
 
     /**
      * Whether an electric car's range falls short of `route` with the chargers on it (web:
@@ -287,7 +294,8 @@ class RoutePreviewScreen(private val env: CarEnv, private val target: Target) : 
                 val total = cumulative(route.shape).lastOrNull() ?: route.lengthM
                 val minutes = chargingMinutes(alongRoute(route, s.chargers), total, s.options.evRangeKm * 1000 * EV_USABLE).sum()
                 add(carContext.getString(R.string.evStopsN, s.chargers.size.toString()))
-                add(carContext.getString(R.string.evChargeMin, minutes.toString()))
+                // how long the charging takes, and the trip with it (web: EvStops.tsx's total)
+                add(carContext.getString(R.string.evTotal, formatDuration(minutes * 60.0, container.strings), formatDuration(route.timeS + minutes * 60.0, container.strings)))
             }
             if (needsCharging(route, s)) add(carContext.getString(s.note.takeIf { s.noteFor === route } ?: R.string.evNeedsCharging))
             if (route.via.isNotEmpty()) add("${carContext.getString(R.string.viaRoads)} ${route.via.joinToString(", ")}")
@@ -298,10 +306,13 @@ class RoutePreviewScreen(private val env: CarEnv, private val target: Target) : 
         if (notes.isNotEmpty()) row.addText(notes.joinToString(" · ").forCar())
         // a row takes two lines of text: that the road is closed at this hour matters more
         // than the delay
+        val delayS = route.trafficDelayS
         if (route.timeRestricted) row.addText(carContext.getString(R.string.routeTimeRestricted).forCar(140))
         // computed on the phone: no jams and no closures in it
         else if (route.onPhone) row.addText(carContext.getString(R.string.routeOnPhone).forCar(140))
-        else route.trafficDelayS?.let { row.addText(carContext.getString(R.string.trafficDelay, Math.round(it / 60).toString())) }
+        else if (delayS != null) row.addText(carContext.getString(R.string.trafficDelay, Math.round(delayS / 60).toString()))
+        // the chargers it stops at, in order (web: EvStops.tsx's list)
+        else if (s.chargers.isNotEmpty()) row.addText(s.chargers.joinToString(" · ") { it.place.name }.forCar(140))
         return row.build()
     }
 }

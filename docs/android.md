@@ -443,7 +443,8 @@ preview need level 4, alerts level 5; both are guarded). Screens: map, search, d
 an electric car whose range falls short, each says so, and "Charging stops" routes through the
 fast chargers the phone would suggest, as the web app's `EvStops.tsx`; the route through them
 is checked again leg by leg, since the detour to a charger can make a leg too long, and then
-more are offered; each row says how many stops and about how long they charge),
+more are offered; each row says how many stops, how long they charge and the trip with it, and
+the chargers by name on its second line; a charger counts where the route through it reaches it),
 navigation (with lanes, and "along the route" to add a stop). Spoken directions come from the
 shared session. The car's map shows live traffic beyond the route (speeds and reports of its
 view, `map/TrafficFeed.kt`, shared with the phone's map) unless traffic is switched off on the

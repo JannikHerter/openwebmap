@@ -134,7 +134,9 @@ class RoutePreviewScreenTest : CarTest() {
         assertNull(template.actionStrip)
         val stops = http.requests.count { it.startsWith("GET /api/places/v1/charging/along") }
         assertTrue(stops >= 1)
-        assertTrue(template.itemList!!.rows.all { row -> row.texts.any { "Charging stops: $stops" in it.toString() } })
+        assertTrue(template.itemList!!.rows.all { row -> row.texts.any { "Charging stops: $stops" in it.toString() && "of charging:" in it.toString() } })
+        // the chargers by name, on the second line
+        assertTrue(template.itemList!!.rows.all { row -> row.texts.any { it.toString().startsWith("Charger ") } })
         template.navigateAction!!.click()
         idle()
         val trip = container.navigation.state.value!!
