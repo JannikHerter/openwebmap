@@ -60,7 +60,7 @@ what="${1:-all}"
 
 mkdir -p "$T/build" "$T/feeds" "$DATA/logs"
 source "$ROOT/scripts/data/transit-lock.sh"
-transit_lock "$T" 7200 || { echo "another transit data job is still running" >&2; exit 1; }
+transit_lock "$T" 7200 || exit 1
 if [[ $STREET_GRAPH == 1 ]]; then mkdir -p "$T/osm"; fi
 
 write_gbfs() { # the gbfs: section (TRANSIT_GBFS_FEEDS), empty when there are none

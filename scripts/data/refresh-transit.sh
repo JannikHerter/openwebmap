@@ -19,10 +19,13 @@ mkdir -p "$T"
 
 # one transit data job at a time; download and import below run under this lock
 source "$ROOT/scripts/data/transit-lock.sh"
-if ! transit_lock "$T" now; then
+lock=0
+transit_lock "$T" now || lock=$?
+if [[ $lock == 1 ]]; then
   echo "another transit data job is running (download, import or refresh): skipped"
   exit 0
 fi
+[[ $lock == 0 ]] || exit 1
 
 echo "==> $(date -Is) refreshing the public transport timetables"
 download_ok=1

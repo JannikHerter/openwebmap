@@ -84,7 +84,9 @@ describe("feedMessageProblem", () => {
   it("rejects a feed whose entity is broken inside", () => {
     // the real header, then an entity "x" whose trip_update (field 3) claims 5 bytes but has 1
     const header = TRIPS.slice(0, 2 + (TRIPS[1] ?? 0));
+    // (the fixture's header: field 1 with a one-byte length)
     expect(TRIPS[0]).toBe(0x0a);
+    expect(TRIPS[1]).toBeLessThan(0x80);
     const entity = (inner: number[]) => [0x12, inner.length, ...inner];
     const broken = entity([0x0a, 0x01, 0x78, 0x1a, 0x05, 0x0a]);
     const fine = entity([0x0a, 0x01, 0x78, 0x1a, 0x02, 0x0a, 0x00]);
