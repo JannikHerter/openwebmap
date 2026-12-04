@@ -266,6 +266,10 @@ OwmApp.kt      AppContainer: everything that lives as long as the process
   report's card has the web popup's facts: in force now or scheduled, average and maximum
   speed, delay, cause, advisory, whether routing avoids or hasn't placed it, its times and
   when it was updated (web: `TrafficLayer.tsx` `eventPopup`, `traffic/labels.ts`).
+- **Several categories at once** (the chips in the "nearby" list; `categoryOf` in
+  `core/model/Categories.kt`; web: `CategoryPanel.tsx`, `toggleCategory`): restaurants and cafés
+  in one list, each row with its kind's icon, asked in one search; the plug filters apply to
+  the charging stations only, and with none chosen the list says to choose one.
 - **Live charging and parking** (`core/api/Charging.kt`, `Parking.kt`, `ui/LiveInfo.kt`; the
   web app's `charging/` and `parking/`): the charging and parking lists add the stations of the
   NL and LU feeds and the car parks with live counts that the search index doesn't have, and

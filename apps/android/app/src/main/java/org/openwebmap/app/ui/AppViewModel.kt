@@ -212,7 +212,8 @@ data class UiState(
     val place: Place? = null,
     /** What the servers know about it: photos, a description, the weather, departures. */
     val placeExtras: PlaceExtras = PlaceExtras(),
-    val category: Category? = null,
+    /** The categories of the "nearby" list: one or more, chosen by their chips (web: `categories`). */
+    val categories: List<Category> = emptyList(),
     val categoryPlaces: List<Place> = emptyList(),
     val categoryLoad: Load = Load.IDLE,
     val categoryFromPhone: Boolean = false,
@@ -319,6 +320,9 @@ data class UiState(
     val activeTrack: List<LngLat>?
         get() = track?.takeIf { t -> via.isEmpty() && from?.lngLat == t.first() && to?.lngLat == t.last() }
 
+    /** The first of the list's categories (its panel is open with at least one). */
+    val category: Category? get() = categories.firstOrNull()
+
     /** The list's places that pass its filters (web: CategoryPanel.tsx `visible`). */
     val categoryShown: List<Place>
         get() = if (!openOnly && chargerFilters.isEmpty()) categoryPlaces
@@ -326,7 +330,8 @@ data class UiState(
             val now = Calendar.getInstance()
             categoryPlaces.filter { p ->
                 (!openOnly || p.tags["opening_hours"]?.let(::simpleSchedule)?.let { openAt(it, now) } == true) &&
-                    (category != Category.CHARGING || matchesCharger(p.tags, chargerFilters))
+                    // the plug filters are the charging stations': the other kinds stay
+                    (chargerFilters.isEmpty() || Category.CHARGING !in categories || !chargingRow(p, categories) || matchesCharger(p.tags, chargerFilters))
             }
         }
 }
@@ -361,6 +366,14 @@ fun isChargingStation(place: Place) = place.category == "amenity=charging_statio
 
 /** The public transport tab's key in `UiState.modeTimes`. */
 const val TRANSIT_TAB = "TRANSIT"
+
+/** A charging station of a "nearby" list (with charging alone: every row). */
+fun chargingRow(place: Place, categories: List<Category>) =
+    categories == listOf(Category.CHARGING) || (Category.CHARGING in categories && isChargingStation(place))
+
+/** A car park of a "nearby" list (with parking alone: every row). */
+fun parkingRow(place: Place, categories: List<Category>) =
+    categories == listOf(Category.PARKING) || (Category.PARKING in categories && isCarPark(place))
 
 fun isCarPark(place: Place) = place.category == "amenity=parking" || place.id.startsWith("rdw:") || place.id.startsWith("mobidata-bw:")
 
@@ -609,7 +622,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                     via = emptyList(), transit = null, itinerary = null, tripTime = null, arriveBy = false,
                 )
                 Panel.TRANSIT_TRIP -> next.copy(itinerary = null)
-                Panel.CATEGORY -> next.copy(category = null, categoryPlaces = emptyList(), categoryLive = emptyMap(), chargerFilters = emptySet(), openOnly = false, categoryMoved = false)
+                Panel.CATEGORY -> next.copy(categories = emptyList(), categoryPlaces = emptyList(), categoryLive = emptyMap(), chargerFilters = emptySet(), openOnly = false, categoryMoved = false)
                 Panel.EVENT -> next.copy(event = null)
                 Panel.SEARCH -> next.copy(query = "", results = emptyList(), searchLoad = Load.IDLE)
                 Panel.REACH -> next.copy(reach = null)
@@ -1191,22 +1204,52 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun openCategory(category: Category, near: Place? = null) {
         val (at, zoom) = searchCenter(near)
         val center = at ?: return
-        _ui.update { it.copy(category = category, categoryPlaces = emptyList(), categoryLoad = Load.LOADING, near = near, categoryLive = emptyMap(), categoryMoved = false) }
+        categoryCenter = center to zoom
+        _ui.update { it.copy(categories = listOf(category), categoryPlaces = emptyList(), categoryLoad = Load.LOADING, near = near, categoryLive = emptyMap(), categoryMoved = false) }
         push(Panel.CATEGORY)
-        loadCategory(category, near, center, zoom, fit = true)
+        loadCategory(listOf(category), near, center, zoom, fit = true)
+    }
+
+    /** Where the list looks (kept for adding or removing a category: the same spot). */
+    private var categoryCenter: Pair<LngLat, Double>? = null
+
+    /** Adds a category to the list or takes it out (web: `toggleCategory`); none: "choose one". */
+    fun toggleCategory(category: Category) {
+        val s = _ui.value
+        val (center, zoom) = categoryCenter ?: return
+        val categories = if (category in s.categories) s.categories - category else s.categories + category
+        _ui.update {
+            it.copy(
+                categories = categories, categoryPlaces = emptyList(), categoryLive = emptyMap(),
+                categoryLoad = if (categories.isEmpty()) Load.DONE else Load.LOADING,
+                chargerFilters = if (Category.CHARGING in categories) it.chargerFilters else emptySet(),
+            )
+        }
+        categoryJob?.cancel()
+        if (categories.isNotEmpty()) loadCategory(categories, s.near, center, zoom, fit = true)
+    }
+
+    /** The list asked again as it was (after an error). */
+    fun retryCategory() {
+        val s = _ui.value
+        val (center, zoom) = categoryCenter ?: return
+        if (s.categories.isEmpty()) return
+        _ui.update { it.copy(categoryLoad = Load.LOADING) }
+        loadCategory(s.categories, s.near, center, zoom, fit = true)
     }
 
     /** The list again around the middle of the map as it is now (web: "Search this area"). */
     fun searchThisArea() {
         val s = _ui.value
-        val category = s.category ?: return
+        if (s.categories.isEmpty()) return
         val center = viewCenter ?: return
+        categoryCenter = center to viewZoom
         _ui.update { it.copy(categoryPlaces = emptyList(), categoryLoad = Load.LOADING, categoryLive = emptyMap(), categoryMoved = false) }
         // (the view stays as the user put it)
-        loadCategory(category, null, center, viewZoom, fit = false)
+        loadCategory(s.categories, null, center, viewZoom, fit = false)
     }
 
-    private fun loadCategory(category: Category, near: Place?, center: LngLat, zoom: Double, fit: Boolean) {
+    private fun loadCategory(categories: List<Category>, near: Place?, center: LngLat, zoom: Double, fit: Boolean) {
         categoryJob?.cancel()
         categoryJob = viewModelScope.launch {
             try {
@@ -1219,15 +1262,16 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 var usedKm = radiusKm
                 for (r in listOf(radiusKm, radiusKm * 5, 25.0).map { it.coerceAtMost(25.0) }.distinct()) {
                     usedKm = r
-                    answer = c.geocoder.findNearby(center, category.osmTags, r)
+                    // several categories in one question (the web app's 50 then)
+                    answer = c.geocoder.findNearby(center, categories.flatMap { it.osmTags }.distinct(), r, limit = if (categories.size > 1) 50 else 30)
                     if (answer.places.size >= 3) break
                 }
                 // stations and car parks of the live feeds the search index doesn't know (not
                 // from the phone's own index: offline there are no feeds)
-                val found = if (answer.fromPhone) answer.places else withFeedPlaces(category, answer.places, center, usedKm)
+                val found = if (answer.fromPhone) answer.places else withFeedPlaces(categories, answer.places, center, usedKm)
                 _ui.update { it.copy(categoryPlaces = found, categoryFromPhone = answer.fromPhone, categoryLoad = Load.DONE) }
                 if (fit && found.isNotEmpty()) _camera.trySend(CameraCommand.Fit(bboxOf(found.take(12).map { it.lngLat } + center)))
-                if (!answer.fromPhone) loadCategoryLive(category, found)
+                if (!answer.fromPhone) loadCategoryLive(categories, found)
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
@@ -1253,28 +1297,32 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
      * The charging stations (NL, LU) and car parks with live counts that the search index doesn't
      * have, within `radiusKm` of `center`, in the list by distance (web: CategoryPanel.tsx).
      */
-    private suspend fun withFeedPlaces(category: Category, places: List<Place>, center: LngLat, radiusKm: Double): List<Place> {
-        if (category != Category.CHARGING && category != Category.PARKING) return places
+    private suspend fun withFeedPlaces(categories: List<Category>, places: List<Place>, center: LngLat, radiusKm: Double): List<Place> {
+        if (Category.CHARGING !in categories && Category.PARKING !in categories) return places
         // a little more than the radius: the availability lookup for the list then lies inside this answer
         val box = boxAround(center, radiusKm * 1000 + 330)
         val added = ArrayList<Place>()
-        if (category == Category.CHARGING) {
+        if (Category.CHARGING in categories) {
             val feed = try {
                 c.charging.inBox(box).locations
             } catch (_: ApiException) {
                 emptyList()
             }
+            // (compared with the list's stations, not its cafés)
+            val known = places.filter { chargingRow(it, categories) }
             for (loc in feed) {
                 if (distanceM(center, loc.at) > radiusKm * 1000) continue
                 // the same site as an OSM one: close, or a bit further with the operator's name
-                if (places.any { p -> distanceM(p.lngLat, loc.at).let { d -> d < 40 || (d < 200 && namesOperator(p.name, loc)) } }) continue
+                if (known.any { p -> distanceM(p.lngLat, loc.at).let { d -> d < 40 || (d < 200 && namesOperator(p.name, loc)) } }) continue
                 added += placeFromLocation(loc, getApplication<Application>().getString(org.openwebmap.app.R.string.charging))
             }
-        } else {
+        }
+        if (Category.PARKING in categories) {
+            val known = places.filter { parkingRow(it, categories) }
             for (site in c.parking.inBox(box)) {
                 if (distanceM(center, site.at) > radiusKm * 1000) continue
                 // the same car park as an OSM one: close by, or a bit further under its name
-                if (places.any { p -> distanceM(p.lngLat, site.at).let { d -> d < 120 || (d < 300 && sameCarPark(p.name, site.name)) } }) continue
+                if (known.any { p -> distanceM(p.lngLat, site.at).let { d -> d < 120 || (d < 300 && sameCarPark(p.name, site.name)) } }) continue
                 added += Place(id = site.id, name = tidyName(site.name), lngLat = site.at, category = "amenity=parking")
             }
         }
@@ -1283,28 +1331,33 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /** Live "2 of 4 free" for the list's charging stations and car parks (web: `useChargingAvailability`, `useParkingAvailability`). */
-    private suspend fun loadCategoryLive(category: Category, places: List<Place>) {
-        if (places.isEmpty() || (category != Category.CHARGING && category != Category.PARKING)) return
-        val pad = 0.002
-        val box = BBox(
-            places.minOf { it.lngLat.lon } - pad, places.minOf { it.lngLat.lat } - pad,
-            places.maxOf { it.lngLat.lon } + pad, places.maxOf { it.lngLat.lat } + pad,
-        )
+    private suspend fun loadCategoryLive(categories: List<Category>, places: List<Place>) {
+        val chargers = places.filter { chargingRow(it, categories) }
+        val parks = places.filter { parkingRow(it, categories) }
+        if (chargers.isEmpty() && parks.isEmpty()) return
+        fun boxOf(list: List<Place>): BBox {
+            val pad = 0.002
+            return BBox(
+                list.minOf { it.lngLat.lon } - pad, list.minOf { it.lngLat.lat } - pad,
+                list.maxOf { it.lngLat.lon } + pad, list.maxOf { it.lngLat.lat } + pad,
+            )
+        }
         val live = HashMap<String, LiveCount>()
-        if (category == Category.CHARGING) {
+        if (chargers.isNotEmpty()) {
             val locations = try {
-                c.charging.inBox(box).locations
+                c.charging.inBox(boxOf(chargers)).locations
             } catch (_: ApiException) {
-                return
+                emptyList()
             }
-            for (p in places) {
+            for (p in chargers) {
                 val loc = nearestLocation(locations, p.lngLat, 60.0, p.name) ?: continue
                 // a status not reported for a day isn't shown as live (the card says how old it is)
                 val a = if (freshStatus(loc)) availability(loc) else null
                 if (a != null) live[p.id] = LiveCount(a.free, a.total, parking = false)
             }
-        } else {
-            for ((id, site) in assignSites(places.map { ParkSpot(it.id, it.name, it.lngLat) }, c.parking.inBox(box))) {
+        }
+        if (parks.isNotEmpty()) {
+            for ((id, site) in assignSites(parks.map { ParkSpot(it.id, it.name, it.lngLat) }, c.parking.inBox(boxOf(parks)))) {
                 freeLabel(site)?.let { live[id] = LiveCount(it.free, it.total, parking = true) }
             }
         }

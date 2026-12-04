@@ -76,6 +76,7 @@ import androidx.compose.ui.unit.dp
 import org.openwebmap.app.R
 import org.openwebmap.app.core.geo.distanceM
 import org.openwebmap.app.core.geo.LngLat
+import org.openwebmap.app.core.model.categoryOf
 import org.openwebmap.app.core.model.Fix
 import org.openwebmap.app.core.model.matchCategory
 import org.openwebmap.app.core.model.Category
@@ -604,13 +605,15 @@ private fun DetailRow(@DrawableRes icon: Int, label: String, value: String, onCl
 
 @Composable
 private fun CategoryPanel(vm: AppViewModel, ui: UiState, fix: Fix?) {
-    val category = ui.category ?: return
     val locale = Locale.forLanguageTag(vm.strings.locale)
     Column {
-        PanelHeader(stringResource(category.label), onBack = { vm.back() })
+        // the chosen categories (one or more: their chips below; web: CategoryPanel.tsx)
+        val title = ui.categories.map { stringResource(it.label) }.joinToString(", ").ifEmpty { stringResource(R.string.nearby) }
+        PanelHeader(title, onBack = { vm.back() })
         // around what: a place (and the distances from it), or where the map looks
         val near = ui.near
-        Text(
+        // (no category chosen: the title says "Nearby" already)
+        if (near != null || ui.categories.isNotEmpty()) Text(
             if (near != null) nearbyTitle(near) else stringResource(R.string.nearby),
             Modifier.padding(start = 56.dp, end = 16.dp).testTag("categoryNear"),
             style = MaterialTheme.typography.bodyMedium,
@@ -621,13 +624,17 @@ private fun CategoryPanel(vm: AppViewModel, ui: UiState, fix: Fix?) {
         when (ui.categoryLoad) {
             Load.LOADING -> StatusRow(stringResource(R.string.searching), loading = true)
             Load.ERROR -> {
-                StatusRow(stringResource(R.string.searchError), onRetry = { vm.openCategory(category, near) })
+                StatusRow(stringResource(R.string.searchError), onRetry = { vm.retryCategory() })
                 if (ui.searchNeedsRegion) OfflineMapsLink(vm)
             }
-            Load.DONE -> if (ui.categoryShown.isEmpty()) StatusRow(stringResource(R.string.noneInView)) else if (ui.categoryFromPhone) OfflineHint()
+            Load.DONE -> when {
+                ui.categories.isEmpty() -> StatusRow(stringResource(R.string.chooseCategory))
+                ui.categoryShown.isEmpty() -> StatusRow(stringResource(R.string.noneInView))
+                ui.categoryFromPhone -> OfflineHint()
+            }
             Load.IDLE -> Unit
         }
-        CategoryFilters(vm, ui, category)
+        CategoryFilters(vm, ui)
         val shown = ui.categoryShown
         LazyColumn(Modifier.testTag("categoryResults")) {
             items(shown, key = { it.id }) { place ->
@@ -635,7 +642,7 @@ private fun CategoryPanel(vm: AppViewModel, ui: UiState, fix: Fix?) {
                 Box(Modifier.animateItem()) {
                     PlaceRow(
                         place,
-                        category.icon,
+                        (categoryOf(place, ui.categories) ?: ui.categories.firstOrNull())?.icon ?: R.drawable.ic_pin,
                         onClick = { vm.showPlace(place) },
                         trailing = (near?.lngLat ?: fix?.lngLat)?.let { formatDistance(distanceM(it, place.lngLat), locale) },
                         extra = {
@@ -656,7 +663,7 @@ private fun CategoryPanel(vm: AppViewModel, ui: UiState, fix: Fix?) {
  * of the list has, and those switched on), and "Search this area" once the map was moved.
  */
 @Composable
-private fun CategoryFilters(vm: AppViewModel, ui: UiState, category: Category) {
+private fun CategoryFilters(vm: AppViewModel, ui: UiState) {
     Column {
         if (ui.categoryMoved && ui.near == null) {
             TextButton(onClick = { vm.searchThisArea() }, modifier = Modifier.padding(horizontal = 8.dp).testTag("searchThisArea")) {
@@ -675,26 +682,40 @@ private fun CategoryFilters(vm: AppViewModel, ui: UiState, category: Category) {
                 leadingIcon = { OwmIcon(R.drawable.ic_clock, null, size = 18.dp) },
                 modifier = Modifier.testTag("openOnly"),
             )
-            if (category == Category.CHARGING) {
-                for (filter in ChargerFilter.entries) {
-                    val on = filter in ui.chargerFilters
-                    if (!on && ui.categoryPlaces.none { hasChargerData(it.tags, filter) }) continue
-                    FilterChip(
-                        selected = on,
-                        onClick = { vm.toggleChargerFilter(filter) },
-                        label = {
-                            Text(
-                                when (filter) {
-                                    ChargerFilter.TYPE2 -> stringResource(R.string.plugType2)
-                                    ChargerFilter.CCS -> stringResource(R.string.plugCcs)
-                                    ChargerFilter.CHADEMO -> stringResource(R.string.plugChademo)
-                                    ChargerFilter.FAST -> stringResource(R.string.chargerFast)
-                                },
-                            )
-                        },
-                        modifier = Modifier.testTag("charger_${filter.name.lowercase()}"),
-                    )
-                }
+            // the categories, each on or off (web: `toggleCategory`); one asked for by a word
+            // in the search ("Metzger") has no chip of its own: it comes first while chosen
+            for (c in ui.categories.filter { it.searchOnly } + Category.entries.filter { !it.searchOnly }) {
+                FilterChip(
+                    selected = c in ui.categories,
+                    onClick = { vm.toggleCategory(c) },
+                    label = { Text(stringResource(c.label)) },
+                    leadingIcon = { OwmIcon(c.icon, null, size = 18.dp) },
+                    modifier = Modifier.testTag("categoryChip_${c.name}"),
+                )
+            }
+        }
+        if (Category.CHARGING in ui.categories) Row(
+            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            for (filter in ChargerFilter.entries) {
+                val on = filter in ui.chargerFilters
+                if (!on && ui.categoryPlaces.none { hasChargerData(it.tags, filter) }) continue
+                FilterChip(
+                    selected = on,
+                    onClick = { vm.toggleChargerFilter(filter) },
+                    label = {
+                        Text(
+                            when (filter) {
+                                ChargerFilter.TYPE2 -> stringResource(R.string.plugType2)
+                                ChargerFilter.CCS -> stringResource(R.string.plugCcs)
+                                ChargerFilter.CHADEMO -> stringResource(R.string.plugChademo)
+                                ChargerFilter.FAST -> stringResource(R.string.chargerFast)
+                            },
+                        )
+                    },
+                    modifier = Modifier.testTag("charger_${filter.name.lowercase()}"),
+                )
             }
         }
     }

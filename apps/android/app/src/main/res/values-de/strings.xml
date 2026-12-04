@@ -599,4 +599,5 @@
     <string name="causeObstruction">Hindernis</string>
     <string name="causeWeather">Wetter</string>
     <string name="arriveAround">Ankunft %1$s</string>
+    <string name="chooseCategory">Eine oder mehrere Kategorien wählen.</string>
 </resources>

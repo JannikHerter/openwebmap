@@ -3,6 +3,7 @@ package org.openwebmap.app.core.model
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
+import org.openwebmap.app.core.geo.LngLat
 
 /** The web app's ui/categories.test.ts (without its "post" category, which the app doesn't have). */
 class CategoriesTest {
@@ -50,5 +51,15 @@ class CategoriesTest {
         // a town, though "metzger" begins with it
         assertNull(matchCategory("Metz"))
         assertNull(matchCategory("Sparkasse"))
+    }
+
+    @Test
+    fun `a found place belongs to the chosen category of its tag`() {
+        fun place(tag: String?) = Place(id = "x", name = "x", lngLat = LngLat(6.9, 50.9), category = tag)
+        val chosen = listOf(Category.CAFE, Category.FUEL)
+        assertEquals(Category.FUEL, categoryOf(place("amenity=fuel"), chosen))
+        assertEquals(Category.CAFE, categoryOf(place("shop=bakery"), chosen))
+        assertNull(categoryOf(place("amenity=pharmacy"), chosen))
+        assertNull(categoryOf(place(null), chosen))
     }
 }

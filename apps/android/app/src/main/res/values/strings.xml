@@ -600,4 +600,5 @@
     <string name="causeObstruction">Obstruction</string>
     <string name="causeWeather">Weather</string>
     <string name="arriveAround">arrive %1$s</string>
+    <string name="chooseCategory">Choose one or more categories.</string>
 </resources>

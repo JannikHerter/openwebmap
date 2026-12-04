@@ -30,6 +30,16 @@ enum class Category(
 }
 
 /**
+ * Which of the chosen categories a found place belongs to, by its OSM tag ("amenity=cafe"):
+ * the list of several categories gives each row its own icon (web: CategoryPanel.tsx `tagToDef`,
+ * where a later category's tag wins).
+ */
+fun categoryOf(place: Place, chosen: List<Category>): Category? {
+    val tag = place.category?.replace('=', ':') ?: return null
+    return chosen.lastOrNull { tag in it.osmTags }
+}
+
+/**
  * Words people type when they mean a category (English, German, Dutch, French), so "Apotheke" or
  * "Metzger" offers "Pharmacies nearby" instead of only places with that word in the name. The
  * web app's TERMS (ui/categories.ts), word for word (its "post" category isn't in the app).
