@@ -99,7 +99,8 @@ class RoutePreviewScreen(private val env: CarEnv, private val target: Target) : 
             val found = container.router.routes(listOf(here, to.lngLat), TravelMode.CAR, options)
             // waited for (one more round trip): rows added later would count as another step of
             // the task, of which hosts allow only a few
-            val routes = (found + container.router.moreAlternatives(found, listOf(here, to.lngLat), options)).take(limit)
+            val more = if (found.size < limit) container.router.moreAlternatives(found, listOf(here, to.lngLat), options) else emptyList()
+            val routes = (found + more).take(limit)
             if (routes.isEmpty()) return State.Failed(Problem.NO_ROUTE)
             env.map.showPreview(routes, 0, to)
             State.Ready(routes, options, here)

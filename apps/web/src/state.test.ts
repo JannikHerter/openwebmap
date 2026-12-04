@@ -96,10 +96,18 @@ describe("routes and their extras", () => {
     });
     expect(more.routes.map((r) => r.id)).toEqual(["r0", "r1"]);
     expect(more.selectedRoute).toBe(0);
-    // not after the routes of another request
+    // not after the routes of another request, nor onto a list a new request has cleared
     expect(
       reducer(loaded, { type: "routesEnriched", routes: [route("r0", 700), route("r1", 640)] }),
     ).toBe(loaded);
+    const cleared = { ...loaded, routes: [] };
+    expect(reducer(cleared, { type: "routesEnriched", routes: [route("r0", 600)] })).toBe(cleared);
+    // navigation started with the first route: it keeps its list
+    const driving = { ...loaded, view: "navigating" as const };
+    expect(
+      reducer(driving, { type: "routesEnriched", routes: [route("r0", 600), route("r1", 640)] })
+        .routes,
+    ).toHaveLength(1);
   });
 });
 

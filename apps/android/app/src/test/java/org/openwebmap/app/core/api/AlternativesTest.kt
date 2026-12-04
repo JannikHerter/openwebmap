@@ -153,6 +153,31 @@ class AlternativesTest {
         assertEquals(Rejection.SIMILAR, rejection(Prepared(little), listOf(best)))
     }
 
+    // 800 km due east; bumps of the given length, 100 m north of it, at 200, 400 and 600 km
+    private val long by lazy { Prepared(route(listOf(km(0, 0), km(800, 0)), 100.0)) }
+
+    private fun bumpy(lengthKm: Double) = route(
+        listOf(km(0, 0)) + listOf(200.0, 400.0, 600.0).flatMap { x ->
+            listOf(km(x, 0.0), km(x, 0.1), km(x + lengthKm, 0.1), km(x + lengthKm, 0.0))
+        } + km(800, 0),
+        100.0,
+    )
+
+    @Test
+    fun `on a long trip, counts only the road that is really its own`() {
+        // three 280 m stretches beside the road: under 1.5 km of its own, not the 10 km asked
+        val own = compare(Prepared(bumpy(0.28)), long).ownM
+        assertTrue(own > 3 * 280 && own < 3 * 500)
+        assertEquals(Rejection.SIMILAR, rejection(Prepared(bumpy(0.28)), listOf(long)))
+    }
+
+    @Test
+    fun `on a long trip, sees a short exit-and-rejoin as a detour`() {
+        // off at km 400, 1 km north and back to km 400.05: 2 km for 50 m
+        val loop = route(listOf(km(0, 0), km(400, 0), km(400, 1), km(400.05, 1.0), km(400.05, 0.0), km(800, 0)), 100.0)
+        assertEquals(Rejection.DETOUR, rejection(Prepared(loop), listOf(long)))
+    }
+
     @Test
     fun `compares with every listed route, not only the best`() {
         assertNull(rejection(Prepared(around), listOf(best, Prepared(south))))

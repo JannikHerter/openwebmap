@@ -216,19 +216,57 @@ export function prepare(route: RouteGeometry): Prepared {
   return { route, metres, seconds, nearest: routeIndex(route.shape, metres) };
 }
 
+/** Sample spacing: below MIN_RUN_M, so every stretch long enough to count is seen. */
+const STEP_M = 100;
+/** The points where two routes part and meet again are found to this precision. */
+const EDGE_M = 5;
+
+/** The point `at` metres along a route. */
+function pointAt(route: Prepared, at: number): LngLat {
+  const { shape } = route.route;
+  const { metres } = route;
+  let lo = 0;
+  let hi = shape.length - 1;
+  while (hi - lo > 1) {
+    const mid = (lo + hi) >> 1;
+    if ((metres[mid] ?? 0) <= at) lo = mid;
+    else hi = mid;
+  }
+  const a = shape[lo] as LngLat;
+  const b = (shape[hi] ?? a) as LngLat;
+  const m0 = metres[lo] ?? 0;
+  const seg = (metres[hi] ?? m0) - m0;
+  const f = seg > 0 ? Math.max(0, Math.min(1, (at - m0) / seg)) : 0;
+  return [a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f];
+}
+
 /**
  * Where `candidate` runs on roads of its own, apart from `other`: each stretch with the time
- * it takes and the time `other` takes between the points where the two part and meet again.
+ * it takes and the time `other` takes between the points where the two part and meet again
+ * (found between the samples to a few metres, so neither length nor time takes in shared road).
  */
 export function compare(candidate: Prepared, other: Prepared): Comparison {
   const total = candidate.metres[candidate.metres.length - 1] ?? 0;
-  // a few hundred samples whatever the length: 25 m in a city, 2 km on Hamburg → München
-  const step = Math.min(2_000, Math.max(25, total / 400));
-  const points = samples(candidate.route.shape, candidate.metres, step).map((s) => ({
+  const points = samples(candidate.route.shape, candidate.metres, STEP_M).map((s) => ({
     ...s,
     on: other.nearest(s.p),
   }));
   const otherTotal = other.metres[other.metres.length - 1] ?? 0;
+  /** The last point on `other` between `onM` (on it) and `offM` (off it), along candidate. */
+  const edge = (onM: number, offM: number) => {
+    let on = onM;
+    let off = offM;
+    let at = other.nearest(pointAt(candidate, onM));
+    while (Math.abs(off - on) > EDGE_M) {
+      const mid = (on + off) / 2;
+      const hit = other.nearest(pointAt(candidate, mid));
+      if (hit) {
+        on = mid;
+        at = hit;
+      } else off = mid;
+    }
+    return { m: on, otherM: at?.alongM ?? 0 };
+  };
   const detours: Detour[] = [];
   let ownM = 0;
   let i = 0;
@@ -242,23 +280,25 @@ export function compare(candidate: Prepared, other: Prepared): Comparison {
     const before = points[i - 1];
     const after = points[j + 1];
     // both routes start and end at the same place: off at an end = parting from the end
-    const fromM = before?.alongM ?? 0;
-    const toM = after?.alongM ?? total;
-    const otherFromM = before?.on?.alongM ?? 0;
-    const otherToM = after?.on?.alongM ?? otherTotal;
-    const own = Math.max(0, toM - fromM - 2 * SAME_ROAD_M);
+    const from = before
+      ? edge(before.alongM, points[i]?.alongM ?? before.alongM)
+      : { m: 0, otherM: 0 };
+    const to = after
+      ? edge(after.alongM, points[j]?.alongM ?? after.alongM)
+      : { m: total, otherM: otherTotal };
+    const own = Math.max(0, to.m - from.m);
     if (own >= MIN_RUN_M) {
       ownM += own;
       detours.push({
-        fromM,
-        toM,
+        fromM: from.m,
+        toM: to.m,
         ownM: own,
         timeS:
-          interpolate(candidate.metres, candidate.seconds, toM) -
-          interpolate(candidate.metres, candidate.seconds, fromM),
+          interpolate(candidate.metres, candidate.seconds, to.m) -
+          interpolate(candidate.metres, candidate.seconds, from.m),
         replacedS:
-          interpolate(other.metres, other.seconds, otherToM) -
-          interpolate(other.metres, other.seconds, otherFromM),
+          interpolate(other.metres, other.seconds, to.otherM) -
+          interpolate(other.metres, other.seconds, from.otherM),
       });
     }
     i = j + 1;

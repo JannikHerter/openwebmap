@@ -189,16 +189,56 @@ class Prepared(val route: Route) {
     val index = RouteIndex(route.shape, line.metres)
 }
 
+/** Sample spacing: below MIN_RUN_M, so every stretch long enough to count is seen. */
+private const val STEP_M = 100.0
+
+/** The points where two routes part and meet again are found to this precision. */
+private const val EDGE_M = 5.0
+
+/** The point `at` metres along a route. */
+private fun pointAt(route: Prepared, at: Double): LngLat {
+    val shape = route.route.shape
+    val metres = route.metres
+    var lo = 0
+    var hi = shape.size - 1
+    while (hi - lo > 1) {
+        val mid = (lo + hi) / 2
+        if (metres[mid] <= at) lo = mid else hi = mid
+    }
+    val a = shape[lo]
+    val b = shape.getOrElse(hi) { a }
+    val seg = metres.getOrElse(hi) { metres[lo] } - metres[lo]
+    val f = if (seg > 0) ((at - metres[lo]) / seg).coerceIn(0.0, 1.0) else 0.0
+    return LngLat(a.lon + (b.lon - a.lon) * f, a.lat + (b.lat - a.lat) * f)
+}
+
 /**
  * Where `candidate` runs on roads of its own, apart from `other`: each stretch with the time
- * it takes and the time `other` takes between the points where the two part and meet again.
+ * it takes and the time `other` takes between the points where the two part and meet again
+ * (found between the samples to a few metres, so neither length nor time takes in shared road).
  */
 fun compare(candidate: Prepared, other: Prepared): Comparison {
     val total = candidate.metres.lastOrNull() ?: 0.0
-    // a few hundred samples whatever the length: 25 m in a city, 2 km on Hamburg → München
-    val step = min(2_000.0, max(25.0, total / 400))
-    val points = samples(candidate.route.shape, candidate.metres, step).map { it to other.index.nearest(it.p) }
+    val points = samples(candidate.route.shape, candidate.metres, STEP_M).map { it to other.index.nearest(it.p) }
     val otherTotal = other.metres.lastOrNull() ?: 0.0
+
+    /** The last point on `other` between `onM` (on it) and `offM` (off it), along candidate. */
+    fun edge(onM: Double, offM: Double): Pair<Double, Double> {
+        var on = onM
+        var off = offM
+        var at = other.index.nearest(pointAt(candidate, onM))
+        while (abs(off - on) > EDGE_M) {
+            val mid = (on + off) / 2
+            val hit = other.index.nearest(pointAt(candidate, mid))
+            if (hit != null) {
+                on = mid
+                at = hit
+            } else {
+                off = mid
+            }
+        }
+        return on to (at?.alongM ?: 0.0)
+    }
     val detours = ArrayList<Detour>()
     var ownM = 0.0
     var i = 0
@@ -212,11 +252,9 @@ fun compare(candidate: Prepared, other: Prepared): Comparison {
         val before = points.getOrNull(i - 1)
         val after = points.getOrNull(j + 1)
         // both routes start and end at the same place: off at an end = parting from the end
-        val fromM = before?.first?.alongM ?: 0.0
-        val toM = after?.first?.alongM ?: total
-        val otherFromM = before?.second?.alongM ?: 0.0
-        val otherToM = after?.second?.alongM ?: otherTotal
-        val own = max(0.0, toM - fromM - 2 * SAME_ROAD_M)
+        val (fromM, otherFromM) = if (before != null) edge(before.first.alongM, points[i].first.alongM) else 0.0 to 0.0
+        val (toM, otherToM) = if (after != null) edge(after.first.alongM, points[j].first.alongM) else total to otherTotal
+        val own = max(0.0, toM - fromM)
         if (own >= MIN_RUN_M) {
             ownM += own
             detours += Detour(

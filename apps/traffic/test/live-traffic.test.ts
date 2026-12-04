@@ -309,6 +309,17 @@ describe("LiveTrafficWriter and shortcuts", () => {
     writer.close();
   });
 
+  it("does not index shortcuts of another graph build than the archive's", () => {
+    writeFileSync(l0TarPath, buildTar([["0/003/106.gph", trafficTile(L0, 7)]]));
+    const writer = new LiveTrafficWriter(l0TarPath, tilesPath);
+    writer.init();
+    expect(writer.status.shortcutIndex).toBeUndefined();
+    expect(writer.status.shortcutIndexError).toMatch(/different graph builds/);
+    writer.apply(new Map([[id(3), { speedKph: 0, closed: true, origin: "x" }]]));
+    expect(read(id(1))?.valid).toBe(false);
+    writer.close();
+  });
+
   it("writes regular edges only when the tile extract is missing", () => {
     const writer = new LiveTrafficWriter(l0TarPath, join(dir, "missing.tar"));
     writer.init();

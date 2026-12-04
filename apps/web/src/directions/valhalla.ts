@@ -5,7 +5,7 @@ import { locale, t } from "../lib/i18n.ts";
 import type { TransitTime } from "../state.tsx";
 import { fetchPlannedAlong } from "../traffic/api.ts";
 import { eventOnRoute } from "../traffic/useRouteIncidents.ts";
-import { type ExcludedSpot, exclusionSpots, MAX_ROUTES, pickAlternatives } from "./alternatives.ts";
+import { type ExcludedSpot, exclusionSpots, pickAlternatives } from "./alternatives.ts";
 import { isArrival } from "./maneuvers.ts";
 
 /** Modes Valhalla routes (street network). */
@@ -426,6 +426,8 @@ async function request(
   when?: TransitTime,
   exclude: ExcludedSpot[] = [],
   timed = true,
+  /** On "no path now" (time restrictions), ask again without the time. */
+  untimedRetry = true,
 ): Promise<ValhallaResponse> {
   const body = {
     locations: waypoints.map(([lon, lat]) => ({
@@ -460,7 +462,7 @@ async function request(
   }
   // a start or destination in a pedestrian zone only open to cars at certain hours: no path
   // now. The route outside those hours, with a note, beats "no route found".
-  if (data.error_code === 442 && mode === "auto" && timed) {
+  if (data.error_code === 442 && mode === "auto" && timed && untimedRetry) {
     const untimed = await request(
       waypoints,
       mode,
@@ -664,8 +666,8 @@ export async function fetchRoutes(
    */
   onEnriched?: (routes: Route[]) => void,
   /**
-   * Car routes without stops: when the router gives fewer than MAX_ROUTES, look for more
-   * ourselves (directions/alternatives.ts). They come with the extras, after the routes.
+   * Car routes without stops: when the router gives only one route, look for more ourselves
+   * (directions/alternatives.ts). They come with the extras, after the routes.
    */
   findMore = false,
 ): Promise<Route[]> {
@@ -739,15 +741,16 @@ export async function fetchRoutes(
       };
     });
   };
-  // not for a route that only exists outside the time restrictions, nor one that avoids
-  // planned closures (its spots are taken; the router was asked for no alternatives there)
+  // not for a route that only exists outside the time restrictions, nor when planned closures
+  // are avoided (only those along the best route were looked up), nor when the router gave
+  // a choice itself (over 500 km: more long searches for little)
   const more =
     findMore &&
     mode === "auto" &&
     waypoints.length === 2 &&
-    !exclude.length &&
+    !(plannedTime !== undefined && options.avoidPlanned) &&
     !live.ignoredTime &&
-    routes.length < MAX_ROUTES
+    routes.length === 1
       ? moreAlternatives(routes, waypoints, options, !planned, when, signal)
           .then((found) =>
             Promise.all(
@@ -789,7 +792,10 @@ async function moreAlternatives(
   if (!best) return [];
   const answers = await Promise.all(
     exclusionSpots(best).map((spot) =>
-      request(waypoints, "auto", options, live, 0, signal, when, [spot]).catch(() => undefined),
+      // (no second try without the time: such an answer is no alternative now)
+      request(waypoints, "auto", options, live, 0, signal, when, [spot], true, false).catch(
+        () => undefined,
+      ),
     ),
   );
   const costing = costingFor("auto", options);

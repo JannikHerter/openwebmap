@@ -55,13 +55,15 @@ option was too heavy: the web app, the traffic pipeline, the places proxy, searc
   (500 km); and where it does (bidirectional A*), it only finds ways through the spots where
   its two searches meet and drops one that shares more than 60–75 % of the best: Geisingen →
   Reutlingen over the Holzelfinger instead of the Honauer Steige never comes up, whatever the
-  limits (tried with a patched Valhalla, 2026-12-04). So after the
-  first route is shown, the app asks again up to three times in parallel, each with one spot of
+  limits (tried with a patched Valhalla, 2026-12-04). So when the router gives one route, the
+  app asks again after showing it, up to three times in parallel, each with one spot of
   the best route in `exclude_locations` (around the middle, a third and two thirds in; off the
   motorway and away from junctions where it can), and adds the answers that are a real choice:
   at most 25 % (or 2 min) slower, 15 % of their length (1–10 km) on roads of their own next
   to every listed route, and no stretch apart from the best route taking more than twice the
-  time of the stretch it replaces (no loop round the spot). Not while navigating. The Android
+  time of the stretch it replaces (no loop round the spot). Not while navigating, nor for a
+  planned trip that avoids its scheduled closures (they are only looked up along the best
+  route). The Android
   app does the same (`core/api/Alternatives.kt`). `node apps/web/scripts/alternatives-compare.ts`
   compares both on a few trips.
 - **Public transport** (`src/transit`) is a fourth travel mode: `motis.ts` calls MOTIS'
@@ -149,8 +151,10 @@ A small Node process, designed to run as a **single instance per routing graph**
    otherwise it gets the speed that keeps the travel time of its edges (live speed where
    there is one, the edge's default speed elsewhere). Which edges a shortcut stands for comes
    from Valhalla's tile extract (`ShortcutIndex`, a port of Valhalla's shortcut recovery that
-   reads the frozen tile format: 724 k shortcuts over 6.7 M edges for DE+NL+BE+LU, ~4 s and
-   56 MB, rebuilt with the graph).
+   reads the frozen tile format: 724 k shortcuts over 6.7 M edges for DE+NL+BE+LU, 56 MB,
+   rebuilt with the graph). Building it takes ~6 s and blocks the event loop, at startup and
+   after a graph rebuild; it is skipped when the tile extract and `traffic.tar` disagree on a
+   tile's edge count (two different builds).
 5. **HTTP API** (`src/server.ts`, Hono): `/v1/events` (`brief=1`, `at=`), `/v1/events/along`,
    `/v1/events/:id`, `/v1/flow/shapes`, `/v1/flow/speeds`, `/v1/sources`, `/health`. The two
    flow answers are kept per view, compressed, until a poll changes the data

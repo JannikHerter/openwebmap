@@ -41,7 +41,7 @@ function motorway(overrides: { bc?: Partial<TestEdge> } = {}): TileLookup {
     ],
     [{ classification: 4, use: 0, endNode: node(1), oppIndex: 2, length: 1000, speed: 50 }],
   ]);
-  const parsed = new GraphTile(tile, tile.length);
+  const parsed = GraphTile.fromBuffer(tile);
   return (key) => (key === TILE ? parsed : undefined);
 }
 
@@ -90,6 +90,12 @@ describe("ShortcutIndex", () => {
     expect(index().shortcutSpeeds(new Map([[edge(4), { speedKph: 10 }]])).size).toBe(0);
     const elsewhere = encodeGraphId({ level: 2, tileId: 753001, id: 3 });
     expect(index().shortcutSpeeds(new Map([[elsewhere, { speedKph: 10 }]])).size).toBe(0);
+  });
+
+  it("ignores edge ids past the end of their tile (another graph build)", () => {
+    const past = encodeGraphId({ level: 0, tileId: 3106, id: 10 });
+    expect(index().shortcutSpeeds(new Map([[past, { speedKph: 0, closed: true }]])).size).toBe(0);
+    expect(index().tiles()).toEqual([{ tileKey: TILE, edgeCount: 10 }]);
   });
 
   it("skips tiles above level 1 (they have no shortcuts)", () => {

@@ -1,6 +1,6 @@
-import { closeSync, fstatSync, openSync, readSync } from "node:fs";
+import { closeSync, fstatSync, openSync } from "node:fs";
 import { decodeGraphId, encodeGraphId, tileKeyOf } from "./graph-id.ts";
-import { GraphTile, TILE_HEADER_BYTES, USE_CONSTRUCTION } from "./graph-tile.ts";
+import { GraphTile, PagedFile, USE_CONSTRUCTION } from "./graph-tile.ts";
 import { listTarTiles, type TarTile } from "./tar.ts";
 
 /**
@@ -143,8 +143,8 @@ const LONG_EDGE = 0xffff;
 const EDGE_ID_UNIT = 2 ** 25; // GraphId: the edge index starts at bit 25
 
 /**
- * Shortcut → regular edges, compact: ~9 bytes per regular edge (6.7 M of them under 724 k
- * shortcuts for DE+NL+BE+LU, ~60 MB).
+ * Shortcut → regular edges, compact: ~8 bytes per regular edge (6.7 M of them under 724 k
+ * shortcuts for DE+NL+BE+LU, 56 MB).
  */
 export class ShortcutIndex {
   readonly stats: ShortcutIndexStats;
@@ -290,8 +290,8 @@ export class ShortcutIndex {
   }
 
   /**
-   * Builds the index from Valhalla's tile extract (`valhalla_tiles.tar`). Reads only the
-   * header, nodes and edges of the level 0 and 1 tiles, a few tiles at a time.
+   * Builds the index from Valhalla's tile extract (`valhalla_tiles.tar`): the nodes and edges
+   * of the level 0 and 1 tiles, read through 8 MB of pages.
    */
   static fromTar(path: string): ShortcutIndex {
     const fd = openSync(path, "r");
@@ -299,29 +299,11 @@ export class ShortcutIndex {
       const entries = new Map<number, TarTile>();
       for (const t of listTarTiles(fd, fstatSync(fd).size))
         if (decodeGraphId(t.tileKey).level <= 1) entries.set(t.tileKey, t);
-      const cache = new Map<number, GraphTile | undefined>();
-      const CACHE_TILES = 12;
-      const tileOf: TileLookup = (key) => {
-        if (cache.has(key)) {
-          const tile = cache.get(key);
-          cache.delete(key); // most recently used last
-          cache.set(key, tile);
-          return tile;
-        }
-        const entry = entries.get(key);
-        let tile: GraphTile | undefined;
-        if (entry && entry.size >= TILE_HEADER_BYTES) {
-          const header = Buffer.alloc(TILE_HEADER_BYTES);
-          readSync(fd, header, 0, TILE_HEADER_BYTES, entry.offset);
-          const bytes = Math.min(entry.size, GraphTile.prefixBytes(header));
-          const data = Buffer.alloc(bytes);
-          readSync(fd, data, 0, bytes, entry.offset);
-          tile = new GraphTile(data, entry.size);
-        }
-        cache.set(key, tile);
-        if (cache.size > CACHE_TILES) cache.delete(cache.keys().next().value as number);
-        return tile;
-      };
+      const file = new PagedFile(fd);
+      const tiles = new Map<number, GraphTile>();
+      for (const [key, entry] of entries)
+        tiles.set(key, new GraphTile(file, entry.offset, entry.size));
+      const tileOf: TileLookup = (key) => tiles.get(key);
       return ShortcutIndex.build(
         [...entries.keys()].sort((a, b) => a - b),
         tileOf,
@@ -338,11 +320,22 @@ export class ShortcutIndex {
     return (this.tileKeys[this.scTile[k] as number] as number) + b * EDGE_ID_UNIT;
   }
 
+  /** The edge's bit in `edgeBits`; undefined for edges outside the indexed tiles. */
   private bitOf(edgeId: number): number | undefined {
     const ordinal = this.ordinals.get(tileKeyOf(edgeId));
-    return ordinal === undefined
-      ? undefined
-      : (this.bitOffsets[ordinal] as number) + decodeGraphId(edgeId).id;
+    if (ordinal === undefined) return undefined;
+    const first = this.bitOffsets[ordinal] as number;
+    const bit = first + decodeGraphId(edgeId).id;
+    // an id past the tile's edges (from another graph build) would mark another tile's edge
+    return bit < (this.bitOffsets[ordinal + 1] as number) ? bit : undefined;
+  }
+
+  /** The indexed tiles and their number of edges (to check them against traffic.tar). */
+  tiles(): { tileKey: number; edgeCount: number }[] {
+    return [...this.tileKeys].map((tileKey, i) => ({
+      tileKey,
+      edgeCount: (this.bitOffsets[i + 1] as number) - (this.bitOffsets[i] as number),
+    }));
   }
 
   /**
@@ -405,30 +398,46 @@ export class ShortcutIndex {
 
 type TypedArray = Uint8Array | Uint16Array | Uint32Array;
 
-/** A typed array that grows by doubling while it is filled. */
+const CHUNK = 1 << 16;
+
+/**
+ * A typed array filled in chunks (growing by doubling would leave each smaller copy behind
+ * as garbage, and the large ones are freed only on a later GC).
+ */
 class Grow<T extends TypedArray> {
-  private array: T;
-  length = 0;
+  private readonly chunks: T[] = [];
+  private last: T;
+  private used = 0;
   private readonly make: new (
     n: number,
   ) => T;
 
   constructor(make: new (n: number) => T) {
     this.make = make;
-    this.array = new make(1024);
+    this.last = new make(CHUNK);
+    this.chunks.push(this.last);
+  }
+
+  get length(): number {
+    return (this.chunks.length - 1) * CHUNK + this.used;
   }
 
   push(value: number): void {
-    if (this.length === this.array.length) {
-      const bigger = new this.make(this.array.length * 2);
-      bigger.set(this.array);
-      this.array = bigger;
+    if (this.used === CHUNK) {
+      this.last = new this.make(CHUNK);
+      this.chunks.push(this.last);
+      this.used = 0;
     }
-    this.array[this.length++] = value;
+    this.last[this.used++] = value;
   }
 
-  /** A copy of exactly the filled part. */
+  /** One array of exactly the filled length; the chunks are let go. */
   done(): T {
-    return this.array.slice(0, this.length) as T;
+    const all = new this.make(this.length);
+    this.chunks.forEach((chunk, i) => {
+      all.set(i === this.chunks.length - 1 ? chunk.subarray(0, this.used) : chunk, i * CHUNK);
+    });
+    this.chunks.length = 0;
+    return all;
   }
 }

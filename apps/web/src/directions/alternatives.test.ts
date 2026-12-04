@@ -166,6 +166,42 @@ describe("rejection", () => {
     expect(rejection(prepare(little), [best])).toBe("similar");
   });
 
+  describe("on a long trip", () => {
+    // 800 km due east; bumps of the given length, 100 m north of it, at 200, 400 and 600 km
+    const long = prepare(route([km(0, 0), km(800, 0)], 100));
+    const bumpy = (lengthKm: number) =>
+      route(
+        [
+          km(0, 0),
+          ...[200, 400, 600].flatMap((x) => [
+            km(x, 0),
+            km(x, 0.1),
+            km(x + lengthKm, 0.1),
+            km(x + lengthKm, 0),
+          ]),
+          km(800, 0),
+        ],
+        100,
+      );
+
+    it("counts only the road that is really its own (not the samples around it)", () => {
+      // three 280 m stretches beside the road: under 1.5 km of its own, not the 10 km asked
+      const own = compare(prepare(bumpy(0.28)), long).ownM;
+      expect(own).toBeGreaterThan(3 * 280);
+      expect(own).toBeLessThan(3 * 500);
+      expect(rejection(prepare(bumpy(0.28)), [long])).toBe("similar");
+    });
+
+    it("sees a short exit-and-rejoin as a detour", () => {
+      // off at km 400, 1 km north and back to km 400.05: 2 km for 50 m
+      const loop = route(
+        [km(0, 0), km(400, 0), km(400, 1), km(400.05, 1), km(400.05, 0), km(800, 0)],
+        100,
+      );
+      expect(rejection(prepare(loop), [long])).toBe("detour");
+    });
+  });
+
   it("compares with every listed route, not only the best", () => {
     const south = route([km(0, 0), km(6, 0), km(6, -2), km(14, -2), km(14, 0), km(20, 0)]);
     expect(rejection(prepare(around), [best, prepare(south)])).toBeUndefined();

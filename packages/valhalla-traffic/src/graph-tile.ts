@@ -1,6 +1,7 @@
 /**
  * Minimal reader for Valhalla routing tiles (`.gph`): the header counts, the nodes' edge
- * ranges, and the directed-edge fields that shortcut recovery needs.
+ * ranges, and the directed-edge fields that shortcut recovery needs. Fields are read on
+ * access, from a Buffer or straight from the tile extract (`PagedFile`).
  *
  * Layouts from Valhalla 3.9.3 (valhalla/baldr/graphtileheader.h, nodeinfo.h, directededge.h).
  * Valhalla treats the tile format as frozen (the last version bump was years ago), so these
@@ -12,6 +13,8 @@
  *   DirectedEdge     48 bytes × directededgecount
  */
 
+import { readSync } from "node:fs";
+
 export const TILE_HEADER_BYTES = 272;
 const NODE_BYTES = 32;
 const TRANSITION_BYTES = 8;
@@ -21,8 +24,19 @@ const HIGH = 2 ** 32;
 /** `Use::kConstruction` (valhalla/baldr/graphconstants.h). */
 export const USE_CONSTRUCTION = 43;
 
+/** Random access to little-endian words: a Buffer, or a file read through pages (`PagedFile`). */
+export interface Bytes {
+  u32(pos: number): number;
+  u8(pos: number): number;
+}
+
+/** `Bytes` over a Buffer. */
+export function bufferBytes(data: Buffer): Bytes {
+  return { u32: (pos) => data.readUInt32LE(pos), u8: (pos) => data[pos] ?? 0 };
+}
+
 export class GraphTile {
-  readonly data: Buffer;
+  private readonly bytes: Bytes;
   /** GraphId of the tile (level + tile id, id 0). */
   readonly tileKey: number;
   readonly nodeCount: number;
@@ -31,65 +45,56 @@ export class GraphTile {
   private readonly edgesAt: number;
 
   /**
-   * @param data  the tile from its start; only its first `GraphTile.prefixBytes(header)` bytes
-   *              are needed (header, nodes, transitions and edges, without shapes and names)
-   * @param size  the size of the whole tile, checked against the header
+   * @param bytes  where the tile is
+   * @param at     the tile's first byte in `bytes`
+   * @param size   the size of the tile, checked against its header
    */
-  constructor(data: Buffer, size: number) {
-    if (data.length < TILE_HEADER_BYTES) throw new Error("tile too short for its header");
-    this.data = data;
-    this.tileKey = data.readUInt32LE(0) + (data.readUInt32LE(4) & 0x3fff) * HIGH;
-    const counts = data.readUInt32LE(40);
+  constructor(bytes: Bytes, at: number, size: number) {
+    if (size < TILE_HEADER_BYTES) throw new Error("tile too short for its header");
+    this.bytes = bytes;
+    this.tileKey = bytes.u32(at) + (bytes.u32(at + 4) & 0x3fff) * HIGH;
+    const counts = bytes.u32(at + 40);
     this.nodeCount = counts & 0x1fffff;
-    this.edgeCount = ((counts >>> 21) | (data.readUInt32LE(44) << 11)) & 0x1fffff;
-    const transitionCount = data.readUInt32LE(48) & 0x3fffff;
-    this.nodesAt = TILE_HEADER_BYTES;
+    this.edgeCount = ((counts >>> 21) | (bytes.u32(at + 44) << 11)) & 0x1fffff;
+    const transitionCount = bytes.u32(at + 48) & 0x3fffff;
+    this.nodesAt = at + TILE_HEADER_BYTES;
     this.edgesAt = this.nodesAt + this.nodeCount * NODE_BYTES + transitionCount * TRANSITION_BYTES;
-    if (this.edgesAt + this.edgeCount * EDGE_BYTES > data.length)
-      throw new Error("tile data shorter than its node and edge counts");
+    if (this.edgesAt + this.edgeCount * EDGE_BYTES > at + size)
+      throw new Error("tile shorter than its node and edge counts");
     // tile_size_: a check that this really is a tile of this layout
-    const tileSize = data.readUInt32LE(224);
+    const tileSize = bytes.u32(at + 224);
     if (tileSize !== size)
       throw new Error(`tile size ${size} does not match its header (${tileSize})`);
   }
 
-  /** Bytes from the start of a tile up to the end of its directed edges, from its header. */
-  static prefixBytes(header: Buffer): number {
-    const counts = header.readUInt32LE(40);
-    const nodeCount = counts & 0x1fffff;
-    const edgeCount = ((counts >>> 21) | (header.readUInt32LE(44) << 11)) & 0x1fffff;
-    const transitionCount = header.readUInt32LE(48) & 0x3fffff;
-    return (
-      TILE_HEADER_BYTES +
-      nodeCount * NODE_BYTES +
-      transitionCount * TRANSITION_BYTES +
-      edgeCount * EDGE_BYTES
-    );
+  /** A tile held in a Buffer of its own. */
+  static fromBuffer(data: Buffer): GraphTile {
+    return new GraphTile(bufferBytes(data), 0, data.length);
   }
 
   /** Index of a node's first outbound edge and the number of its edges. */
   nodeEdges(node: number): { first: number; count: number } {
-    const word = this.data.readUInt32LE(this.nodesAt + node * NODE_BYTES + 8);
+    const word = this.bytes.u32(this.nodesAt + node * NODE_BYTES + 8);
     return { first: word & 0x1fffff, count: (word >>> 21) & 0x7f };
   }
 
   edge(index: number): DirectedEdge {
-    return new DirectedEdge(this.data, this.edgesAt + index * EDGE_BYTES);
+    return new DirectedEdge(this.bytes, this.edgesAt + index * EDGE_BYTES);
   }
 }
 
 /** One directed edge, decoded lazily from the tile's bytes. */
 export class DirectedEdge {
-  private readonly d: Buffer;
+  private readonly d: Bytes;
   private readonly at: number;
 
-  constructor(data: Buffer, at: number) {
-    this.d = data;
+  constructor(bytes: Bytes, at: number) {
+    this.d = bytes;
     this.at = at;
   }
 
   private u32(offset: number): number {
-    return this.d.readUInt32LE(this.at + offset);
+    return this.d.u32(this.at + offset);
   }
 
   /** GraphId of the node the edge ends at. */
@@ -104,7 +109,7 @@ export class DirectedEdge {
   }
   /** Default speed in km/h. */
   get speed(): number {
-    return this.d[this.at + 16] ?? 0;
+    return this.d.u8(this.at + 16);
   }
   get use(): number {
     return (this.u32(20) >>> 8) & 0x3f;
@@ -150,5 +155,72 @@ export class DirectedEdge {
   }
   get link(): number {
     return (this.u32(44) >>> 31) & 1;
+  }
+}
+
+/**
+ * A large file (Valhalla's tile extract, 7 GB) read through a fixed number of pages that
+ * are reused, least recently used first: memory stays at `pages × pageBytes` however many
+ * tiles are read. (Allocating a buffer per tile lets freed ones pile up until a later GC,
+ * several hundred MB for the shortcut index.)
+ */
+export class PagedFile implements Bytes {
+  private readonly fd: number;
+  private readonly pageBytes: number;
+  private readonly slots: Buffer[] = [];
+  private readonly slotPage: number[] = [];
+  private readonly slotUsed: number[] = [];
+  private readonly slotOf = new Map<number, number>();
+  private clock = 0;
+  private current: Buffer = Buffer.alloc(0);
+  private currentStart = 0;
+  /** Pages read from the file. */
+  reads = 0;
+
+  /** `pageBytes` must be a multiple of 4 (words never cross a page: tiles are 4-byte aligned). */
+  constructor(fd: number, pageBytes = 256 * 1024, pages = 32) {
+    if (pageBytes % 4 !== 0) throw new Error("page size must be a multiple of 4");
+    this.fd = fd;
+    this.pageBytes = pageBytes;
+    for (let i = 0; i < pages; i++) {
+      this.slots.push(Buffer.alloc(pageBytes));
+      this.slotPage.push(-1);
+      this.slotUsed.push(0);
+    }
+  }
+
+  u32(pos: number): number {
+    const offset = pos - this.currentStart;
+    if (offset >= 0 && offset <= this.current.length - 4) return this.current.readUInt32LE(offset);
+    if (pos % 4 !== 0) throw new Error(`unaligned word at ${pos}`);
+    this.load(pos);
+    return this.current.readUInt32LE(pos - this.currentStart);
+  }
+
+  u8(pos: number): number {
+    const offset = pos - this.currentStart;
+    if (offset < 0 || offset >= this.current.length) this.load(pos);
+    return this.current[pos - this.currentStart] ?? 0;
+  }
+
+  private load(pos: number): void {
+    const page = Math.floor(pos / this.pageBytes);
+    let slot = this.slotOf.get(page);
+    if (slot === undefined) {
+      slot = 0;
+      for (let i = 1; i < this.slots.length; i++)
+        if ((this.slotUsed[i] as number) < (this.slotUsed[slot] as number)) slot = i;
+      this.slotOf.delete(this.slotPage[slot] as number);
+      const buffer = this.slots[slot] as Buffer;
+      const read = readSync(this.fd, buffer, 0, this.pageBytes, page * this.pageBytes);
+      this.reads++;
+      this.slotPage[slot] = page;
+      this.slotOf.set(page, slot);
+      this.current = read === this.pageBytes ? buffer : buffer.subarray(0, read);
+    } else this.current = this.slots[slot] as Buffer;
+    this.slotUsed[slot] = ++this.clock;
+    this.currentStart = page * this.pageBytes;
+    if (pos - this.currentStart >= this.current.length)
+      throw new Error(`read past the end at ${pos}`);
   }
 }

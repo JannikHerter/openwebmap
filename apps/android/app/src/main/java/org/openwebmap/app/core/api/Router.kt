@@ -418,6 +418,8 @@ class Router(
         timed: Boolean = true,
         headingDeg: Double? = null,
         exclude: List<ExcludedSpot> = emptyList(),
+        /** An extra question (our alternatives): the server only, no second try without the time. */
+        probe: Boolean = false,
     ): VResponse {
         val body = buildJsonObject {
             putJsonArray("locations") {
@@ -468,7 +470,7 @@ class Router(
             if (mode == TravelMode.CAR && timed) putJsonObject("date_time") { put("type", 0) }
         }
         val res = try {
-            http.postJson("/api/route/route", body.toString())
+            if (probe) http.postJsonToServer("/api/route/route", body.toString()) else http.postJson("/api/route/route", body.toString())
         } catch (e: ApiException) {
             throw RoutingException(e.message ?: "routing failed", cause = e)
         }
@@ -476,7 +478,7 @@ class Router(
             ?: throw RoutingException("routing failed: HTTP ${res.status}")
         // a start or destination in a pedestrian zone only open to cars at certain hours: no
         // path now. The route outside those hours beats "no route found".
-        if (data.error_code == 442 && mode == TravelMode.CAR && timed) {
+        if (data.error_code == 442 && mode == TravelMode.CAR && timed && !probe) {
             val untimed = try {
                 request(waypoints, mode, options, live, alternates, timed = false, headingDeg = headingDeg, exclude = exclude)
             } catch (_: RoutingException) {
@@ -551,7 +553,7 @@ class Router(
     }
 
     /**
-     * Car routes without stops: the alternatives Valhalla didn't give (fewer than MAX_ROUTES in
+     * Car routes without stops: the alternatives Valhalla didn't give (it gave one route in
      * `listed`, the answer of `routes`), found by asking again with one spot of the best route
      * excluded, a few requests in parallel (Alternatives.kt). With their "via" labels; ids go on
      * from the listed ones. Best effort: nothing when a request fails, and nothing for routes
@@ -559,7 +561,8 @@ class Router(
      */
     suspend fun moreAlternatives(listed: List<Route>, waypoints: List<LngLat>, options: RouteOptions): List<Route> = coroutineScope {
         val best = listed.firstOrNull()
-        if (best == null || best.mode != TravelMode.CAR || waypoints.size != 2 || listed.size >= MAX_ROUTES ||
+        // only when the router gave one route (over 500 km it gives a choice itself)
+        if (best == null || best.mode != TravelMode.CAR || waypoints.size != 2 || listed.size != 1 ||
             best.timeRestricted || best.onPhone
         ) {
             return@coroutineScope emptyList()
@@ -567,7 +570,7 @@ class Router(
         val answers = exclusionSpots(best).map { spot ->
             async {
                 try {
-                    request(waypoints, TravelMode.CAR, options, live = true, alternates = 0, exclude = listOf(spot))
+                    request(waypoints, TravelMode.CAR, options, live = true, alternates = 0, exclude = listOf(spot), probe = true)
                 } catch (e: CancellationException) {
                     throw e
                 } catch (_: Exception) {

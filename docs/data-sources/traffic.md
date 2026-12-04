@@ -235,7 +235,8 @@ bidirectional A*, used for car routes over `max_timedep_distance` (500 km), with
 slot. Without them it drove through closures (Brussel → Amsterdam over the closed A27 at
 Gorinchem, 2026-12-04; valhalla/valhalla#3774). The shortcut index is built from
 `valhalla_tiles.tar` next to `traffic.tar` (`VALHALLA_TILES_TAR`; `off` writes regular edges
-only); `/v1/sources` shows it as `shortcutIndex` and the counts as
+only); `/v1/sources` shows it as `shortcutIndex` (or why there is none, `shortcutIndexError`,
+e.g. when the extract and the archive come from different graph builds) and the counts as
 `liveTraffic.shortcutsWithTraffic` / `closedShortcuts`.
 
 Map-matching results are cached in `data/traffic/match-cache.sqlite` keyed by the input

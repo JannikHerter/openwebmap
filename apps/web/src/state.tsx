@@ -375,14 +375,20 @@ export function reducer(state: AppState, action: Action): AppState {
     case "routesLoading":
       return { ...state, routeStatus: "loading" };
     case "routesEnriched":
-      // only onto the routes they belong to (a newer request has replaced them otherwise); the
-      // alternatives we found ourselves come after them (directions/alternatives.ts)
+      // only onto the routes they belong to (a newer request has replaced or cleared them
+      // otherwise); the alternatives we found ourselves come after them
+      // (directions/alternatives.ts), but not once navigation has started with one
       if (
+        state.routes.length === 0 ||
         state.routes.length > action.routes.length ||
         state.routes.some((r, i) => r.timeS !== action.routes[i]?.timeS)
       )
         return state;
-      return { ...state, routes: action.routes };
+      return {
+        ...state,
+        routes:
+          state.view === "navigating" ? action.routes.slice(0, state.routes.length) : action.routes,
+      };
     case "routesLoaded":
       return {
         ...state,
