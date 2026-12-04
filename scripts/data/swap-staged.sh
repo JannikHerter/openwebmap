@@ -24,6 +24,10 @@
 # A rollback whose restart or check failed is retried first (X.restore).
 # If docker compose can't say whether the service runs, nothing is swapped.
 #
+# Exit status: 0; 1 a part failed; 3 (only from transit-repair, run alone as
+# refresh-transit.sh does) the directories are fine, only a restart is still pending
+# (data/transit/live.restore). A part's 1 wins over another's 3.
+#
 # Environment: SEARCH_DATA (default photon/photon_data), SEARCH_SERVICE (photon),
 # TRANSIT_DATA (transit/live), TRANSIT_SERVICE ("motis transit": those of them that run are
 # restarted together; the first one decides "running" and is health-checked: through the
@@ -144,7 +148,7 @@ remember_restart() { # <path below data/> <services> <check>
 }
 
 # restart_pending <path below data/>: does what X.restore says (nothing without it): 0 done,
-# 3 not (yet). Only those of its services that run now are restarted: one that doesn't run
+# 3 not (yet), 2 compose can't tell what runs. Only those of its services that run now are restarted: one that doesn't run
 # may have been stopped on purpose (pnpm dev:transit …) or have failed to start; this can't
 # tell, so it doesn't start it and the note stays (status 3) until a swap with the services
 # as they are then has passed.
@@ -155,9 +159,14 @@ restart_pending() {
   # without data there is nothing to restart on (a first swap that failed): a later swap
   # brings some
   if [[ ! -d $live || -z $listed ]]; then run rm -f "$live.restore"; return 0; fi
-  up="$(running_of "$listed")" || return 3
+  up="$(running_of "$listed")" || return 2
   if [[ -n $up ]]; then
-    [[ $check == none ]] || check="$(check_for "${listed%% *}" "$up")"
+    # the check of the first service, if that runs (else, as a swap would: none)
+    if [[ " $up " != *" ${listed%% *} "* ]]; then
+      check=none
+    elif [[ $check != none ]]; then
+      check="$(check_for "${listed%% *}" "$up")"
+    fi
     log "restarting $up on data/$1"
     # shellcheck disable=SC2086 # a list of services
     if ! run "${COMPOSE[@]}" restart $up || ! { [[ $check == none ]] || healthy "$check"; }; then
@@ -221,8 +230,9 @@ staged_path() {
 # - X.swapping without X.old (a first swap, or one whose service didn't run): the data in X
 #   is checked now if its service runs, and moved out like above if that fails.
 # - X missing, X.old present (interrupted between the renames): X.old back.
-# Then the pending restart. [resume]: the staged path the caller swaps in next: data going
-# back there isn't restarted on first (the swap restarts anyway: once, not twice).
+# Then the pending restart, unless [resume] — the staged path the caller swaps in next —
+# exists: that swap restarts and checks anyway (once, not twice; X.restore stays until it
+# passed).
 repair_dir() {
   local live="$DATA/$1" services=$2 resume=${3:-} service=${2%% *} up back check
   if [[ -f $live.swapping ]]; then
@@ -232,9 +242,6 @@ repair_dir() {
     if [[ -d $live.old ]]; then
       log "data/$1: a swap wasn't verified (interrupted): back to the previous data"
       back_to_previous "$1" "$up" "$check" "$back" || return 1
-      # the caller swaps staged data in right away (the data just moved back, or a newer
-      # fetch): its swap restarts and checks; X.restore stays until that passed
-      [[ -n $resume && -d $resume ]] && return 0
     elif [[ -d $live && " $up " == *" $service "* ]]; then
       log "data/$1: a swap without previous data wasn't verified (interrupted): checking it"
       remember_restart "$1" "$up" "$check" || return 1
@@ -252,7 +259,11 @@ repair_dir() {
     log "data/$1 missing, data/$1.old present: restoring it (interrupted swap)"
     run mv -T "$live.old" "$live" || return 1
   fi
-  restart_pending "$1"
+  [[ -n $resume && -d $resume ]] && return 0
+  local rc=0
+  restart_pending "$1" || rc=$?
+  [[ $rc == 2 ]] && return 1 # (compose can't tell: not "only the restart failed")
+  return $rc
 }
 
 # swap_dir <path below data/> <compose services>: data/X$STAGED (default X.next) → data/X
@@ -342,7 +353,11 @@ for part in "$@"; do
     routing) swap_routing || status=1 ;;
     transit) { transit_lock && swap_dir "${TRANSIT_DATA:-transit/live}" "${TRANSIT_SERVICE:-motis transit}"; } || status=1 ;;
     # only the repair (refresh-transit.sh, before it decides whether to import)
-    transit-repair) { transit_lock && repair_dir "${TRANSIT_DATA:-transit/live}" "${TRANSIT_SERVICE:-motis transit}"; } || status=$? ;;
+    transit-repair)
+      rc=0
+      { transit_lock && repair_dir "${TRANSIT_DATA:-transit/live}" "${TRANSIT_SERVICE:-motis transit}"; } || rc=$?
+      if ((rc == 3 && status == 0)); then status=3; elif ((rc != 0 && rc != 3)); then status=1; fi
+      ;;
     *) fail "unknown part: $part" || status=1 ;;
   esac
 done

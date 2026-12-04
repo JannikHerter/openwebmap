@@ -351,16 +351,40 @@ describe("swap-staged.sh transit", () => {
     expect(existsSync(join(T(), "live.restore"))).toBe(false);
   });
 
-  it("swaps staged data in even while the restart on the previous data fails", async () => {
-    // a broken previous version mustn't block the one that fixes it
+  it("swaps staged data in while a restart is pending, with one restart", async () => {
+    // the pending restart of the previous data isn't done first: the swap's covers it, and a
+    // broken previous version mustn't block the one that fixes it
     put("live", "broken");
     put("live.next", "new");
     writeFileSync(join(T(), "live.restore"), "motis transit|motis\n");
-    const r = await swap(["transit"], { STUB_RESTART: "once" });
+    const r = await swap(["transit"]);
     expect(r.code, r.out).toBe(0);
-    expect(r.out).toContain("trying the staged data anyway");
     expect(version("live")).toBe("new");
+    expect(composeCalls().match(/restart/g)).toHaveLength(1);
     expect(existsSync(join(T(), "live.restore"))).toBe(false);
+  });
+
+  it("checks nothing through the gateway when only transit of a pending restart runs", async () => {
+    put("live", "verified");
+    writeFileSync(join(T(), "live.restore"), "motis transit|motis\n");
+    const r = await swap(["transit-repair"], { STUB_PS: "transit" });
+    expect(r.code, r.out).toBe(3); // (motis doesn't run: still pending)
+    expect(composeCalls()).toContain("restart transit");
+    expect(asked).toEqual([]);
+  });
+
+  it("fails (1, not 3) when compose can't tell what runs for a pending restart", async () => {
+    put("live", "verified");
+    writeFileSync(join(T(), "live.restore"), "motis transit|motis\n");
+    expect((await swap(["transit-repair"], { STUB_PS: "fail" })).code).toBe(1);
+  });
+
+  it("lets another part's failure win over a pending restart's 3", async () => {
+    put("live", "verified");
+    writeFileSync(join(T(), "live.restore"), "motis transit|motis\n");
+    // (search: nothing staged → that part fails)
+    expect((await swap(["search", "transit-repair"], { STUB_PS: "none" })).code).toBe(1);
+    expect((await swap(["transit-repair"], { STUB_PS: "none" })).code).toBe(3);
   });
 
   it("resumes an interrupted swap with one restart, not two", async () => {
