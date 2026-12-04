@@ -228,6 +228,7 @@ class SurfaceMapRenderer(
             Log.w("OpenWebMap", "car map: presentation gone", e)
         }
         presentation = null
+        controller?.destroy()
         view?.onDestroy()
         display?.release()
         display = null

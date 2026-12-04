@@ -108,6 +108,9 @@ import org.openwebmap.app.core.model.TrafficEvent
 import org.openwebmap.app.core.model.TrafficEventKind
 import kotlin.math.PI
 import kotlin.math.cos
+import kotlin.math.floor
+import kotlin.math.ln
+import kotlin.math.tan
 import kotlin.math.pow
 
 /** Placeholders of the exported styles (apps/web/scripts/export-native-style.ts). */
@@ -265,6 +268,27 @@ class MapController(private val context: Context, val map: MapLibreMap) {
     private val partsWorker = Executors.newSingleThreadExecutor { Thread(it, "building-parts").apply { isDaemon = true } }
     private var flatOutlines: Set<Long> = emptySet()
     private var partsScan = 0
+    /** The tiles of the view at the last scan: the same tiles hold the same buildings (web: `stale`, new tiles). */
+    private var partsTiles: String? = null
+
+    /** The tiles in view at the map's zoom, as "z/x0-x1/y0-y1" (scanned again only when they change). */
+    private fun tilesInView(): String {
+        val z = floor(map.cameraPosition.zoom).toInt().coerceIn(0, 22)
+        val n = 1 shl z
+        val b = map.projection.visibleRegion.latLngBounds
+        fun x(lon: Double) = floor((lon + 180) / 360 * n).toInt().coerceIn(0, n - 1)
+        fun y(lat: Double): Int {
+            val r = Math.toRadians(lat.coerceIn(-85.0511, 85.0511))
+            return floor((1 - ln(tan(r) + 1 / cos(r)) / PI) / 2 * n).toInt().coerceIn(0, n - 1)
+        }
+        return "$z/${x(b.longitudeWest)}-${x(b.longitudeEast)}/${y(b.latitudeNorth)}-${y(b.latitudeSouth)}"
+    }
+
+    /** The map is going away (the scans stop, and their thread with them). */
+    fun destroy() {
+        partsScan++
+        partsWorker.shutdownNow()
+    }
 
     /**
      * Finds the outlines that have parts among the loaded buildings (off the main thread: tens of
@@ -275,7 +299,12 @@ class MapController(private val context: Context, val map: MapLibreMap) {
     private fun scanBuildingParts() {
         val style = style ?: return
         // a newer style is loading: this one's layers can't be asked any more
-        if (!tilted || !style.isFullyLoaded || styleLoading) return
+        if (!tilted || !style.isFullyLoaded || styleLoading || partsWorker.isShutdown) return
+        // idle means the view's tiles are all there: with the same tiles as at the last scan
+        // there is nothing new (navigation goes idle about once a second)
+        val tiles = tilesInView()
+        if (tiles == partsTiles) return
+        partsTiles = tiles
         val layer = style.getLayer(BUILDINGS_3D_LAYER) as? FillExtrusionLayer ?: return
         val source = style.getSourceAs<VectorSource>(SRC_BASEMAP) ?: return
         val kinds = match(get("kind"), literal(false), stop("building", true), stop("building_part", true))
@@ -350,6 +379,7 @@ class MapController(private val context: Context, val map: MapLibreMap) {
             styleLoading = false
             backdropShown = null
             flatOutlines = emptySet()
+            partsTiles = null
             addOverlays(loaded)
             syncIndoor(loaded)
             syncRadar(loaded)

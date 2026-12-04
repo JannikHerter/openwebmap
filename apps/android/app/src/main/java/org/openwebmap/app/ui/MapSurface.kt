@@ -158,6 +158,7 @@ fun MapSurface(events: MapEvents, modifier: Modifier = Modifier) {
         lifecycle.addObserver(observer)
         onDispose {
             shown[0]?.let(container.mapPois::remove)
+            shown[0]?.destroy()
             lifecycle.removeObserver(observer)
             if (resumed) mapView.onPause()
             if (started) mapView.onStop()
