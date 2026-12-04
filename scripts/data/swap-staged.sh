@@ -23,8 +23,9 @@
 # If docker compose can't say whether the service runs, nothing is swapped.
 #
 # Environment: SEARCH_DATA (default photon/photon_data), SEARCH_SERVICE (photon),
-# TRANSIT_DATA (transit/live), TRANSIT_SERVICE ("motis transit": restarted together, the
-# first one decides "running" and is health-checked), TRANSIT_URL (plans for the check:
+# TRANSIT_DATA (transit/live), TRANSIT_SERVICE ("motis transit": those of them that run are
+# restarted together; the first one decides "running" and is health-checked: through the
+# gateway, or MOTIS alone at MOTIS_URL when the transit container doesn't run), TRANSIT_URL (plans for the check:
 # http://127.0.0.1:8080/api/transit, the gateway), HEALTH_TIMEOUT (600),
 # SEARCH_URL (http://127.0.0.1:2322 for the geocoder, :2323 for Photon), MOTIS_URL
 # (http://127.0.0.1:8095), VALHALLA_URL (http://127.0.0.1:8002), HEALTH_QUERY (Berlin),
@@ -55,6 +56,9 @@ running() {
   [[ -n $out ]]
 }
 
+# box <lat,lon> <delta>: the point moved by delta degrees in both directions
+box() { awk -F, -v d="$2" '{ printf "%.4f,%.4f", $1 + d, $2 + d }' <<<"$1"; }
+
 # health <name>: one real query against the service, retried until HEALTH_TIMEOUT
 check_once() {
   case $1 in
@@ -69,6 +73,12 @@ check_once() {
       # gateway still on an old Caddyfile sends it to MOTIS and gets no itinerary: fails.
       curl -fsS --max-time 30 "${TRANSIT_URL:-http://127.0.0.1:8080/api/transit}/v6/plan?fromPlace=$FROM&toPlace=$TO" |
         grep -q '"itineraries":\[{'
+      ;;
+    motis-only)
+      # the transit container doesn't run (pnpm dev:transit, TRANSIT_STREET_GRAPH=1): the
+      # gateway's plans would fail; MOTIS alone answers with the stops around the start
+      curl -fsS --max-time 30 "${MOTIS_URL:-http://127.0.0.1:8095}/api/v1/map/stops?min=$(box "$FROM" -0.01)&max=$(box "$FROM" 0.01)" |
+        grep -q '"stopId"'
       ;;
     valhalla)
       local url="${VALHALLA_URL:-http://127.0.0.1:8002}" body
@@ -87,6 +97,19 @@ healthy() {
     sleep 5
   done
   log "$1 is healthy"
+}
+
+# running_of <services>: those of them that run (a stopped one stays stopped: e.g. transit
+# while pnpm dev:transit has its port). Fails if compose can't tell.
+running_of() {
+  local s state up=()
+  for s in $1; do
+    state=0
+    running "$s" || state=$?
+    [[ $state == 2 ]] && return 1
+    [[ $state == 0 ]] && up+=("$s")
+  done
+  echo "${up[*]}"
 }
 
 # One transit data job at a time (scripts/data/transit-lock.sh, inlined: this file is sent to
@@ -109,16 +132,15 @@ transit_lock() {
 # previous, verified data) is still there, it goes back and the unverified data becomes
 # X.failed. X missing with X.old present (interrupted between the renames): X.old back.
 repair_dir() {
-  local live="$DATA/$1" services=$2 state=0
+  local live="$DATA/$1" services=$2 up
   if [[ -f $live.swapping && -d $live.old ]]; then
-    running "${services%% *}" || state=$?
-    [[ $state == 2 ]] && return 1
+    up="$(running_of "$services")" || return 1
     log "data/$1: a swap wasn't verified (interrupted): back to the previous data"
     run rm -rf "$live.failed" || return 1
     if [[ -d $live ]]; then run mv "$live" "$live.failed" || return 1; fi
     run mv "$live.old" "$live" || return 1
     # shellcheck disable=SC2086 # a list of services
-    if [[ $state == 0 ]]; then run "${COMPOSE[@]}" restart $services || return 1; fi
+    if [[ -n $up ]]; then run "${COMPOSE[@]}" restart $up || return 1; fi
   elif [[ ! -e $live && -d $live.old ]]; then
     log "data/$1 missing, data/$1.old present: restoring it (interrupted swap)"
     run mv "$live.old" "$live" || return 1
@@ -129,7 +151,7 @@ repair_dir() {
 # swap_dir <path below data/> <compose services>: data/X$STAGED (default X.next) → data/X
 swap_dir() {
   local live="$DATA/$1" services=$2
-  local service=${services%% *} next="$DATA/$1${STAGED:-.next}" state=0
+  local service=${services%% *} next="$DATA/$1${STAGED:-.next}" up check
   repair_dir "$1" "$services" || return 1
   if [[ ! -d $next ]]; then
     [[ -d "$next.partial" ]] && echo "data/$1${STAGED:-.next}.partial: the fetch didn't finish" >&2
@@ -138,25 +160,27 @@ swap_dir() {
     [[ $DRY_RUN == 1 ]] && return 0
     return 1
   fi
-  running "$service" || state=$?
-  [[ $state == 2 ]] && { echo "not swapped: can't tell whether $service runs" >&2; return 1; }
+  up="$(running_of "$services")" || { echo "not swapped: can't tell whether $services run" >&2; return 1; }
   log "data/$1${STAGED:-.next} → data/$1 ($(du -sh "$next" | cut -f1))"
   run rm -rf "$live.old" || return 1
   run touch "$live.swapping" || return 1
   if [[ -d $live ]]; then run mv "$live" "$live.old" || return 1; fi
   run mv "$next" "$live" || { [[ -d $live.old ]] && mv "$live.old" "$live"; rm -f "$live.swapping"; return 1; }
-  if [[ $state == 1 ]]; then
+  if [[ " $up " != *" $service "* ]]; then
     log "$service is not running — not restarted, not checked"
     run rm -rf "$live.old"
     run rm -f "$live.swapping"
     return 0
   fi
   # a running service still has the old (moved) files open: restart it on the new ones
-  log "restarting $services"
+  # (only those that run)
+  check=$service
+  [[ $service == motis && " $up " != *" transit "* ]] && check=motis-only
+  log "restarting $up"
   # shellcheck disable=SC2086 # a list of services
-  if run "${COMPOSE[@]}" restart $services && healthy "$service"; then
+  if run "${COMPOSE[@]}" restart $up && healthy "$check"; then
     run rm -f "$live.swapping"
-    run rm -rf "$live.old"
+    run rm -rf "$live.old" "$live.failed"
     return 0
   fi
   log "rolling back data/$1 (the new version stays in data/$1.failed)"
@@ -165,8 +189,8 @@ swap_dir() {
   if [[ -d $live.old ]]; then run mv "$live.old" "$live" || return 1; fi
   run rm -f "$live.swapping"
   # shellcheck disable=SC2086
-  run "${COMPOSE[@]}" restart $services || true
-  healthy "$service" || echo "WARNING: $service is unhealthy after the rollback too" >&2
+  run "${COMPOSE[@]}" restart $up || true
+  healthy "$check" || echo "WARNING: $service is unhealthy after the rollback too" >&2
   return 1
 }
 

@@ -21,10 +21,14 @@ const SCRIPT = resolve(import.meta.dirname, "../../../scripts/data/swap-staged.s
 let server: Server;
 let healthy = true;
 let port = 0;
+/** Paths the health checks asked for. */
+const asked: string[] = [];
 beforeAll(async () => {
-  server = createServer((_req, res) => {
-    if (healthy) res.end('{"itineraries":[{"duration":600}]}');
-    else res.writeHead(502).end("bad gateway");
+  server = createServer((req, res) => {
+    asked.push(req.url?.split("?")[0] ?? "");
+    if (!healthy) res.writeHead(502).end("bad gateway");
+    else if (req.url?.startsWith("/api/v1/map/stops")) res.end('[{"stopId":"de:1","name":"Hbf"}]');
+    else res.end('{"itineraries":[{"duration":600}]}');
   });
   await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
   port = (server.address() as AddressInfo).port;
@@ -54,15 +58,16 @@ beforeEach(() => {
     `#!/bin/sh
 echo "$*" >>"${root}/compose.log"
 case "$1" in
-  ps) case "$STUB_PS" in
-        running) echo 0123abcd ;;
-        fail) echo "Cannot connect to the Docker daemon" >&2; exit 1 ;;
+  ps) case " $STUB_PS " in
+        " fail ") echo "Cannot connect to the Docker daemon" >&2; exit 1 ;;
+        " running "|*" $3 "*) echo 0123abcd ;;
       esac ;;
 esac
 `,
   );
   chmodSync(stub, 0o755);
   healthy = true;
+  asked.length = 0;
 });
 afterEach(() => rmSync(root, { recursive: true, force: true }));
 
@@ -80,6 +85,7 @@ function swap(
           COMPOSE: join(root, "compose"),
           STUB_PS: "running",
           TRANSIT_URL: `http://127.0.0.1:${port}/api/transit`,
+          MOTIS_URL: `http://127.0.0.1:${port}`,
           HEALTH_TIMEOUT: "0",
           ...env,
         },
@@ -105,6 +111,20 @@ describe("swap-staged.sh transit", () => {
     expect(composeCalls()).toContain("restart motis transit");
   });
 
+  it("restarts only what runs, and checks MOTIS alone while the transit container is stopped", async () => {
+    // pnpm dev:transit has the port: the container stays stopped, the gateway can't plan
+    put("live", "old");
+    put("live.next", "new");
+    put("live.failed", "from an earlier failure");
+    const r = await swap(["transit"], { STUB_PS: "motis" });
+    expect(r.code, r.out).toBe(0);
+    expect(composeCalls()).toContain("restart motis\n");
+    expect(composeCalls()).not.toContain("restart motis transit");
+    expect(asked).toEqual(["/api/v1/map/stops"]);
+    // a healthy swap also clears what an earlier failed one left
+    expect([version("live"), version("live.failed")]).toEqual(["new", undefined]);
+  });
+
   it("puts the previous data back when the check fails", async () => {
     put("live", "old");
     put("live.next", "new");
@@ -120,7 +140,7 @@ describe("swap-staged.sh transit", () => {
     put("live.next", "new");
     const r = await swap(["transit"], { STUB_PS: "fail" });
     expect(r.code).toBe(1);
-    expect(r.out).toContain("can't tell whether motis runs");
+    expect(r.out).toContain("not swapped: can't tell whether motis transit run");
     expect([version("live"), version("live.next"), version("live.old")]).toEqual([
       "old",
       "new",

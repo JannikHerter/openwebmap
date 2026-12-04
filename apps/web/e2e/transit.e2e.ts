@@ -128,13 +128,22 @@ test("local and regional transport only leaves out ICE, IC and Flix", async ({ p
   await expect.poll(() => quick().length).toBeGreaterThan(0);
   expect(quick().filter((u) => !regional(u))).toEqual([]);
   // a shared link turns it on for someone else (a new context: no saved settings)
-  const other = await browser.newContext();
+  // (the project's device: newContext() doesn't take it on by itself)
+  const { viewport, userAgent, deviceScaleFactor, isMobile, hasTouch } = test.info().project.use;
+  const other = await browser.newContext({
+    viewport,
+    userAgent,
+    deviceScaleFactor,
+    isMobile,
+    hasTouch,
+  });
   try {
     const recipient = await other.newPage();
     const theirs = planRequests(recipient);
     await recipient.goto(shared);
     await expect(recipient.getByLabel("Local and regional transport only")).toBeChecked();
     await expect.poll(() => theirs.filter(regional).length).toBeGreaterThan(0);
+    expect(theirs.filter((u) => !regional(u))).toEqual([]);
   } finally {
     await other.close();
   }
