@@ -262,7 +262,11 @@ function Panel() {
   const [scrolled, setScrolled] = useState(false);
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: re-expand the sheet when the content changes
-  useEffect(() => setExpanded(true), [view, place]);
+  useEffect(() => {
+    setExpanded(true);
+    // a new panel body starts at the top
+    setScrolled(false);
+  }, [view, place]);
 
   if (view === "navigating") return null;
 

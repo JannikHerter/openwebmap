@@ -328,6 +328,11 @@ function StickySummary({ children }: { children: ReactNode }) {
     // now (a layout effect runs before the effects that scroll something into view), and on
     // every change of size
     measure();
+    // back after a recalculation (an option toggled): the panel scrolled while the bar was
+    // gone, and the focused control could now be under it
+    const focused = document.activeElement;
+    if (focused && focused !== el && root.contains(focused) && !el.contains(focused))
+      reveal(focused);
     const sized = new ResizeObserver(measure);
     sized.observe(el);
     return () => {
@@ -799,7 +804,9 @@ export function DirectionsPanel() {
                       before the time, left out where both don't fit on the line (the bar
                       mustn't change height when it sticks) */}
                   {routes.length > 1 ? (
-                    <span className="stuck-only">{formatDuration(route.timeS)} ·</span>
+                    <span className="stuck-only">
+                      {formatDuration(route.timeS)} <span aria-hidden>·</span>
+                    </span>
                   ) : null}
                 </span>
               ) : null}

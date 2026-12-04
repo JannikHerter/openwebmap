@@ -1495,6 +1495,21 @@ details[open] > summary:not(.plain)::after {
   display: inline;
 }
 
+/* narrow phones: Start without its icon, so duration and time fit in every language */
+@media (max-width: 359px) {
+  .route-summary {
+    gap: 8px;
+  }
+
+  .route-summary .start-button {
+    padding-inline: 18px;
+  }
+
+  .route-summary .start-button .icon {
+    display: none;
+  }
+}
+
 /* the time and, before it, the duration: one line; what doesn't fit (the duration) wraps
    onto a second line that is cut off */
 .route-summary-main.one-line {
@@ -2527,7 +2542,7 @@ details[open] > summary:not(.plain)::after {
 
   /* an opened Options or Trip tools card is what the user is working on: the sheet grows so
      the card fits above the route's Start bar */
-  .directions-panel:has(.route-extra:not([hidden])) {
+  .directions-panel:has(.route-extras > .route-extra:not([hidden])) {
     max-height: 85%;
   }
 
@@ -2553,7 +2568,14 @@ details[open] > summary:not(.plain)::after {
   /* short screens (ui/layout.ts measures the room): zoom by pinching, tilt with two fingers */
   .controls-tight .map-controls .zoom,
   .controls-min .map-controls .tilt,
-  .controls-none .map-controls {
+  .controls-two .map-controls .traffic,
+  .controls-two .map-controls .compass,
+  .controls-none .map-controls > .map-button {
+    display: none;
+  }
+
+  /* the home search's results list covers the map: no buttons sticking out past it */
+  body:has(.home-panel .place-results) .map-controls > .map-button {
     display: none;
   }
 

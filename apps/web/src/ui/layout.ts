@@ -5,8 +5,8 @@ import { useEffect } from "react";
 const CONTROLS_BOTTOM_GAP = 46;
 const CONTROLS_FULL_PX = 6 * 54;
 const CONTROLS_TIGHT_PX = 4 * 54;
-/** Fewer than the 3 buttons left on a short screen: none at all (they'd sit under the sheet). */
-const CONTROLS_MIN_PX = 3 * 54;
+/** n map buttons on phones: 42 px each, 6 px apart (styles.css .map-button, .map-controls). */
+const buttonsPx = (n: number) => n * 42 + (n - 1) * 6;
 
 /** The directions sheet's usual max-height on phones (styles.css, .directions-panel). */
 const SHEET_USUAL = 0.55;
@@ -45,7 +45,9 @@ export function mapPadding(extra = 40): PaddingOptions {
   // an opened Options/Trip tools card makes the directions sheet tall for a while: the map
   // keeps the view it has above the sheet's usual height (max-height in styles.css), it
   // doesn't zoom out to fit the route into the strip that is left
-  const card = document.querySelector(".directions-panel .route-extra:not([hidden])");
+  const card = document.querySelector(
+    ".directions-panel .route-extras > .route-extra:not([hidden])",
+  );
   const sheetTop = card ? Math.max(rect.top, vh * (1 - SHEET_USUAL)) : rect.top;
   // home view: the panel is the search bar (and chips) at the top
   const atTop = rect.top < vh / 3 && rect.bottom < vh / 2;
@@ -81,7 +83,10 @@ export function useSheetHeight(onChange?: () => void): void {
       const mobile = isMobile();
       root.classList.toggle("controls-tight", mobile && room < CONTROLS_FULL_PX);
       root.classList.toggle("controls-min", mobile && room < CONTROLS_TIGHT_PX);
-      root.classList.toggle("controls-none", mobile && room < CONTROLS_MIN_PX);
+      // then Layers and Locate (live traffic is in the layers sheet too); with less room none:
+      // they'd sit under the sheet
+      root.classList.toggle("controls-two", mobile && room < buttonsPx(3));
+      root.classList.toggle("controls-none", mobile && room < buttonsPx(2));
       onChange?.();
     };
     const resize = new ResizeObserver(update);
