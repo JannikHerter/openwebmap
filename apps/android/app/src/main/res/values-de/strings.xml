@@ -406,4 +406,23 @@
     <string name="liveLocationShared">Standort geteilt</string>
     <string name="liveSendLink">Link senden</string>
     <string name="liveOtherServer">Dieser Live-Standort wird über einen anderen Server geteilt als den dieser App.</string>
+    <string name="yourData">Ihre Daten</string>
+    <string name="dataHint">Gespeicherte Orte liegen nur auf diesem Telefon. Exportieren Sie sie als Sicherung oder um sie auf ein anderes Gerät oder in eine andere App zu übertragen.</string>
+    <string name="exportGeoJSON">Gespeicherte Orte exportieren (GeoJSON)</string>
+    <string name="exportGPX">Gespeicherte Orte exportieren (GPX)</string>
+    <string name="transferSend">An anderes Gerät senden</string>
+    <string name="importPlaces">Orte importieren (GeoJSON, GPX, KML)</string>
+    <string name="importedN">%1$s Orte importiert.</string>
+    <string name="importNone">In dieser Datei wurden keine neuen Orte gefunden.</string>
+    <string name="transferTitle">Orte von einem anderen Gerät</string>
+    <string name="transferAsk">%1$s Orte zu Ihren gespeicherten Orten hinzufügen?</string>
+    <string name="transferAskOne">1 Ort zu Ihren gespeicherten Orten hinzufügen?</string>
+    <string name="transferAdd">Hinzufügen</string>
+    <string name="cancel">Abbrechen</string>
+    <string name="placeList">Liste</string>
+    <string name="placeListNone">Gespeicherte Orte</string>
+    <string name="placeNote">Notiz</string>
+    <string name="placeNoteHint">Nur auf diesem Gerät</string>
+    <string name="transferNone">Dieser Link enthält keine neuen Orte.</string>
+    <string name="exportFailed">Die Datei konnte nicht gespeichert werden.</string>
 </resources>

@@ -7,6 +7,34 @@ import org.openwebmap.app.core.geo.distanceM
 
 const val MAX_SAVED = 100
 const val MAX_RECENT = 20
+const val MAX_NOTE = 1000
+const val MAX_LIST_NAME = 60
+
+/** A list name as it is kept: one space between words, at most 60 characters; null for none. */
+fun cleanListName(text: String): String? = text.replace(Regex("\\s+"), " ").trim().take(MAX_LIST_NAME).ifEmpty { null }
+
+/** Changes the note or list of a saved place (null leaves it as it is); empty text removes it. */
+fun withDetails(saved: List<SavedPlace>, id: String, note: String? = null, list: String? = null): List<SavedPlace> =
+    saved.map { p ->
+        if (p.place.id != id) return@map p
+        var next = p
+        if (note != null) next = next.copy(note = note.trim().take(MAX_NOTE).ifEmpty { null })
+        if (list != null) next = next.copy(list = cleanListName(list))
+        next
+    }
+
+/** The user's list names, in the order they first appear. */
+fun listNames(saved: List<SavedPlace>): List<String> = saved.mapNotNull { it.list }.distinct()
+
+/** A list of saved places: `list` null for the general one. */
+data class SavedGroup(val list: String?, val places: List<SavedPlace>)
+
+/** Saved places by list: the general list first, then the named ones. */
+fun groupByList(saved: List<SavedPlace>): List<SavedGroup> {
+    val general = saved.filter { it.list == null }
+    return (if (general.isNotEmpty()) listOf(SavedGroup(null, general)) else emptyList()) +
+        listNames(saved).map { name -> SavedGroup(name, saved.filter { it.list == name }) }
+}
 
 /**
  * Saves a place (first in the list) unless it is saved already. A full list drops its oldest
@@ -26,15 +54,19 @@ fun withSaved(saved: List<SavedPlace>, place: Place): List<SavedPlace> {
 /**
  * A place saved under a provisional id (a label tapped on the map, before the search index
  * said what it is) becomes the place it turned out to be. Saved under that place already: the
- * one entry stays, with its home or work label (or the provisional one's, if it had none).
+ * one entry stays, with its label, note and list (or the provisional one's, where it has none).
  */
 fun withResolved(saved: List<SavedPlace>, provisionalId: String, place: Place): List<SavedPlace> {
     val provisional = saved.firstOrNull { it.place.id == provisionalId } ?: return saved
     if (provisionalId == place.id) return saved
     val existing = saved.firstOrNull { it.place.id == place.id }
         ?: return saved.map { if (it.place.id == provisionalId) it.copy(place = place) else it }
-    val label = existing.label ?: provisional.label
-    return saved.filterNot { it.place.id == provisionalId }.map { if (it === existing) it.copy(label = label) else it }
+    val merged = existing.copy(
+        label = existing.label ?: provisional.label,
+        note = existing.note ?: provisional.note,
+        list = existing.list ?: provisional.list,
+    )
+    return saved.filterNot { it.place.id == provisionalId }.map { if (it === existing) merged else it }
 }
 
 private fun plainName(s: String) = s.lowercase().filter { it.isLetterOrDigit() }

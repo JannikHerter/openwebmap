@@ -189,4 +189,26 @@ class IncomingTest {
         assertEquals(Incoming.Query("Dom Köln"), parseShared("", "Dom Köln", ""))
         assertEquals(Incoming.Query("Reiseziel"), parseShared("Reiseziel", "", ""))
     }
+
+    @Test
+    fun `reads the web app's place links`() {
+        val dom = placeLinkIn("Kölner Dom\nhttps://maps.example.org/?place=6.958000,50.941000&name=K%C3%B6lner%20Dom&osm=w4532022&cat=amenity=place_of_worship")!!.place
+        assertEquals("w4532022", dom.id)
+        assertEquals("Kölner Dom", dom.name)
+        assertEquals(LngLat(6.958, 50.941), dom.lngLat)
+        assertEquals("way", dom.osmType)
+        assertEquals(4532022L, dom.osmId)
+        assertEquals("amenity=place_of_worship", dom.category)
+        assertEquals(false, dom.isPin)
+        // a dropped pin: no name, no OSM object
+        val pin = placeLinkIn("http://localhost:8080/?place=6.9,50.9")!!.place
+        assertEquals("pin:6.9,50.9", pin.id)
+        assertEquals(true, pin.isPin)
+        assertEquals("50.90000, 6.90000", pin.name)
+        // a category that isn't one is left out
+        assertNull(placeLinkIn("https://x.org/?place=6.9,50.9&cat=%3Cb%3E")!!.place.category)
+        assertNull(placeLinkIn("https://x.org/?place=6.9,"))
+        assertNull(placeLinkIn("https://x.org/?place=200,50"))
+        assertNull(placeLinkIn("https://x.org/?dir=6.9,50.9;7,51"))
+    }
 }

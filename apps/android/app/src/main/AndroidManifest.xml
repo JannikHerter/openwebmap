@@ -86,6 +86,21 @@
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data android:scheme="google.navigation" />
             </intent-filter>
+            <!--
+              links of the app's server: places (?place=), live locations (?live=), saved places
+              from another device (#import=). Opened without asking when the server vouches for
+              the app in /.well-known/assetlinks.json (docs/android.md#links); other servers'
+              links reach the app when they are shared to it.
+            -->
+            <intent-filter android:autoVerify="${linkVerify}">
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="https" />
+                <data android:scheme="http" />
+                <data android:host="${linkHost}" />
+                <data android:path="/" />
+            </intent-filter>
             <!-- a place or address shared as text (a map link, coordinates, a name) -->
             <intent-filter>
                 <action android:name="android.intent.action.SEND" />

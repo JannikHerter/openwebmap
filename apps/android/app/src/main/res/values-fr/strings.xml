@@ -406,4 +406,23 @@
     <string name="liveLocationShared">Position partagée</string>
     <string name="liveSendLink">Envoyer le lien</string>
     <string name="liveOtherServer">Cette position en direct est partagée via un autre serveur que celui de cette application.</string>
+    <string name="yourData">Vos données</string>
+    <string name="dataHint">Les lieux enregistrés ne sont stockés que sur ce téléphone. Exportez-les comme sauvegarde ou pour les déplacer vers un autre appareil ou une autre application.</string>
+    <string name="exportGeoJSON">Exporter les lieux enregistrés (GeoJSON)</string>
+    <string name="exportGPX">Exporter les lieux enregistrés (GPX)</string>
+    <string name="transferSend">Envoyer vers un autre appareil</string>
+    <string name="importPlaces">Importer des lieux (GeoJSON, GPX, KML)</string>
+    <string name="importedN">%1$s lieux importés.</string>
+    <string name="importNone">Aucun nouveau lieu trouvé dans ce fichier.</string>
+    <string name="transferTitle">Lieux d\'un autre appareil</string>
+    <string name="transferAsk">Ajouter %1$s lieux à vos lieux enregistrés ?</string>
+    <string name="transferAskOne">Ajouter 1 lieu à vos lieux enregistrés ?</string>
+    <string name="transferAdd">Ajouter</string>
+    <string name="cancel">Annuler</string>
+    <string name="placeList">Liste</string>
+    <string name="placeListNone">Lieux enregistrés</string>
+    <string name="placeNote">Note</string>
+    <string name="placeNoteHint">Uniquement sur cet appareil</string>
+    <string name="transferNone">Aucun nouveau lieu dans ce lien.</string>
+    <string name="exportFailed">Le fichier n\'a pas pu être enregistré.</string>
 </resources>

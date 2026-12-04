@@ -406,4 +406,23 @@
     <string name="liveLocationShared">Locatie gedeeld</string>
     <string name="liveSendLink">Link versturen</string>
     <string name="liveOtherServer">Deze live locatie wordt gedeeld via een andere server dan die van deze app.</string>
+    <string name="yourData">Je gegevens</string>
+    <string name="dataHint">Bewaarde plaatsen staan alleen op deze telefoon. Exporteer ze als back-up of om ze naar een ander apparaat of andere app over te zetten.</string>
+    <string name="exportGeoJSON">Bewaarde plaatsen exporteren (GeoJSON)</string>
+    <string name="exportGPX">Bewaarde plaatsen exporteren (GPX)</string>
+    <string name="transferSend">Naar ander apparaat sturen</string>
+    <string name="importPlaces">Plaatsen importeren (GeoJSON, GPX, KML)</string>
+    <string name="importedN">%1$s plaatsen geïmporteerd.</string>
+    <string name="importNone">Geen nieuwe plaatsen gevonden in dit bestand.</string>
+    <string name="transferTitle">Plekken van een ander apparaat</string>
+    <string name="transferAsk">%1$s plekken toevoegen aan je bewaarde plekken?</string>
+    <string name="transferAskOne">1 plek toevoegen aan je bewaarde plekken?</string>
+    <string name="transferAdd">Toevoegen</string>
+    <string name="cancel">Annuleren</string>
+    <string name="placeList">Lijst</string>
+    <string name="placeListNone">Opgeslagen plekken</string>
+    <string name="placeNote">Notitie</string>
+    <string name="placeNoteHint">Alleen op dit apparaat</string>
+    <string name="transferNone">Geen nieuwe plekken in deze link.</string>
+    <string name="exportFailed">Het bestand kon niet worden opgeslagen.</string>
 </resources>

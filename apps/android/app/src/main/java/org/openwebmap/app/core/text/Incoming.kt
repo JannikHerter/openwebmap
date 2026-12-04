@@ -3,6 +3,7 @@ package org.openwebmap.app.core.text
 import org.openwebmap.app.core.geo.LngLat
 import org.openwebmap.app.core.live.LiveLink
 import org.openwebmap.app.core.live.parseLiveLink
+import org.openwebmap.app.core.model.Place
 import java.net.URLDecoder
 
 /*
@@ -18,6 +19,12 @@ sealed interface Incoming {
 
     /** Someone's live location (`<server>/?live=…#k=…`); `link` null: a link of another server. */
     data class Live(val link: LiveLink?) : Incoming
+
+    /** A place link of the web app (`?place=lon,lat&name=…&osm=n123&cat=…`). */
+    data class Open(val place: Place) : Incoming
+
+    /** Saved places sent from another device (`#import=…`, see Transfer.kt): added when the user says so. */
+    data class Import(val value: String) : Incoming
 }
 
 private val LIVE_LINK = Regex("\\bhttps?://\\S*[?&]live=[A-Za-z0-9_-]{16}\\S*", RegexOption.IGNORE_CASE)
@@ -50,6 +57,41 @@ private fun queryParams(query: String): Map<String, String> {
         if (key !in out) out[key] = decode(pair.substringAfter('=', ""))
     }
     return out
+}
+
+private val OSM_PARAM = Regex("^([nwr])(\\d+)$")
+private val CATEGORY_PARAM = Regex("^[a-z_:]+=[a-z0-9_;:-]+$", RegexOption.IGNORE_CASE)
+
+/**
+ * The place in a link of the web app (`https://…/?place=6.958,50.941&name=Kölner%20Dom&osm=w1`),
+ * as its lib/url.ts reads it; null for any other link. Of any server: the link holds the place,
+ * nothing is asked of that server.
+ */
+fun placeLinkIn(text: String): Incoming.Open? {
+    val link = Regex("\\bhttps?://\\S*[?&]place=\\S*", RegexOption.IGNORE_CASE).find(text)?.value ?: return null
+    val params = queryParams(link.substringBefore('#').substringAfter('?', ""))
+    val value = params["place"] ?: return null
+    val parts = value.split(',')
+    if (parts.size != 2 || parts.any { it.isBlank() }) return null
+    val lon = number(parts[0]) ?: return null
+    val lat = number(parts[1]) ?: return null
+    if (lon !in -180.0..180.0 || lat !in -90.0..90.0) return null
+    val name = params["name"]?.take(MAX_NAME)?.ifBlank { null }
+    val osm = params["osm"]?.let(OSM_PARAM::find)
+    val osmType = osm?.let { mapOf("n" to "node", "w" to "way", "r" to "relation").getValue(it.groupValues[1]) }
+    val osmId = osm?.groupValues?.get(2)?.toLongOrNull()
+    return Incoming.Open(
+        Place(
+            id = if (osmType != null && osmId != null) "${osm.groupValues[1]}$osmId" else "pin:$value",
+            name = name ?: "%.5f, %.5f".format(java.util.Locale.ROOT, lat, lon),
+            lngLat = LngLat(lon, lat),
+            // the category decides the icon and e.g. whether a station shows departures
+            category = params["cat"]?.takeIf(CATEGORY_PARAM::matches),
+            osmType = osmType.takeIf { osmId != null },
+            osmId = osmId.takeIf { osmType != null },
+            isPin = osmId == null && name == null,
+        ),
+    )
 }
 
 /** Names from other apps are shown as titles: bounded. */

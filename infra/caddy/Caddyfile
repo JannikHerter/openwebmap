@@ -187,6 +187,16 @@ http://:8080 {$OWM_SITE} {
 		respond "Not found" 404
 	}
 
+	# Android App Links (docs/android.md#links): the app opens this server's place, live and
+	# transfer links without asking when it is signed with the key named here.
+	# OWM_ANDROID_CERT_SHA256 is that key's SHA-256 fingerprint (AA:BB:…, from `keytool
+	# -printcert -jarfile app.apk`); unset, no app is named and the links open in the browser.
+	handle /.well-known/assetlinks.json {
+		header Content-Type application/json
+		header Cache-Control "public, max-age=3600"
+		respond `[\{"relation":["delegate_permission/common.handle_all_urls"],"target":\{"namespace":"android_app","package_name":"{$OWM_ANDROID_PACKAGE:org.openwebmap.app}","sha256_cert_fingerprints":["{$OWM_ANDROID_CERT_SHA256}"]\}\}]` 200
+	}
+
 	# The map style's sprite (apps/web/public/map-sprites/<version>, ADR 0015): part of the web
 	# app, in a folder named after its content hash, so cached for good like /assets; a missing
 	# sheet is a 404, never the page

@@ -205,6 +205,15 @@ OwmApp.kt      AppContainer: everything that lives as long as the process
   or opened with it, shows the blue dot and follows it until the map is moved; links of another
   server than the configured one are not followed (the app talks to its own server only) and
   say so.
+- **Exchanging saved places** (`core/text/Exchange.kt`, `Transfer.kt`; the web app's
+  `lib/exchange.ts` and `lib/transfer.ts`): Settings → "Your data" saves them as GeoJSON or GPX
+  through the system's file picker, imports GeoJSON, GPX and KML files (only names, coordinates
+  and the few fields the web app writes), and "Send to another device" shares a link with the
+  places in its `#import=` part (compressed, never sent to a server). A link of that kind, from
+  the phone or a browser, asks "Add 3 places?" when the app opens it or it is shared to the app.
+  The web app's QR code for it is left out: the phone shares the link instead. A saved place
+  has a list ("Holiday 2027", the saved places are grouped by it) and a private note on its
+  card, which the files and links carry along.
 - **Layout** (`ui/Layout.kt`, unit-tested): a sheet at the bottom on phones; a side panel
   from 600 dp width; on a foldable held like a book the panel on the left page and the map on
   the right; half-opened like a laptop the map above the fold and the panel below.
@@ -232,6 +241,30 @@ settings, the app notices on return. `localhost`
 A release build has no server until the user enters one, or
 is built with one: `./gradlew :app:assembleRelease -Powm.serverUrl=https://maps.example.org`.
 Signing for releases is not set up yet.
+
+### Links
+
+The web app's links open in the app: places (`/?place=…`), live locations (`/?live=…#k=…`)
+and saved places from another device (`/#import=…`). Two ways in:
+
+- **Opened** (a tap on a link): an intent filter for the server the build is made for (its
+  host from `-Powm.serverUrl`; debug builds: `localhost`, for `adb shell am start -d
+  "http://localhost:8080/?place=6.9583,50.9413&name=Dom"`), path `/`, with
+  `android:autoVerify`. Android opens them in the app without asking only when that server
+  vouches for the app: the gateway serves `/.well-known/assetlinks.json` with the fingerprint
+  of the key the app is signed with, from `OWM_ANDROID_CERT_SHA256` in the compose
+  environment (empty by default: no app is named and the links stay in the browser). Without
+  that, Android asks or opens the browser. A server under a path (`/owm/`) is not covered.
+- **Shared to the app** ("Share" → OpenWebMap): any server's links, for self-hosted servers
+  that the release wasn't built for, or one whose fingerprint doesn't match (a self-built APK
+  on a public server). Place and import links carry their data and open from any server; live
+  links are followed for the configured server only.
+
+Chosen over one filter per server (impossible: the hosts are fixed when the app is built) and
+over a custom scheme (`owm://`: browsers and messengers don't make it clickable, and other
+apps can claim it). A self-hoster who builds the app for their server sets
+`-Powm.serverUrl` and `OWM_ANDROID_CERT_SHA256` to their own key's fingerprint
+(`keytool -printcert -jarfile app-release.apk`).
 
 ## Building and running
 

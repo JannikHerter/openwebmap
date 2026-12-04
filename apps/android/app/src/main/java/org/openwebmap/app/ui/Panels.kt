@@ -81,6 +81,7 @@ import org.openwebmap.app.core.model.hasChargerData
 import org.openwebmap.app.core.api.freeLabel
 import org.openwebmap.app.core.model.Place
 import org.openwebmap.app.core.model.PlaceLabel
+import org.openwebmap.app.core.model.groupByList
 import org.openwebmap.app.core.model.Route
 import org.openwebmap.app.core.model.TrafficEvent
 import org.openwebmap.app.core.model.TravelMode
@@ -432,6 +433,8 @@ private fun PlacePanel(vm: AppViewModel, ui: UiState, place: Place, saved: Place
                 leadingIcon = { OwmIcon(R.drawable.ic_work, null, size = 18.dp) },
             )
         }
+        // the list and a private note, once it is saved (web: SavedDetails)
+        if (entry != null) SavedDetails(vm, place, entry, saved.saved)
         if (nearbyChips) {
             SectionTitle(nearbyTitle(place))
             ShortcutChips(vm, saved, near = place, withSearch = true)
@@ -719,12 +722,17 @@ private fun SavedPanel(vm: AppViewModel, saved: Places) {
         PanelHeader(stringResource(R.string.savedPlaces), onBack = { vm.back() })
         LazyColumn(Modifier.testTag("savedList")) {
             if (saved.saved.isEmpty()) item { StatusRow(stringResource(R.string.noSavedPlaces)) }
-            items(saved.saved.sortedBy { it.label?.ordinal ?: 9 }, key = { "saved-${it.place.id}" }) { s ->
-                // (a removed one fades out, the others close up)
-                Box(Modifier.animateItem()) {
-                    PlaceRow(s.place, savedIcon(s.label), onClick = { vm.showPlace(s.place) }) {
-                        IconButton(onClick = { vm.toggleSaved(s.place) }) {
-                            OwmIcon(R.drawable.ic_trash, stringResource(R.string.removePlace, s.place.name))
+            // the general list first, then the user's own lists, each under its name (web: groupByList)
+            val groups = groupByList(saved.saved)
+            for (group in groups) {
+                if (group.list != null) item(key = "list-${group.list}") { SectionTitle(group.list) }
+                items(group.places.sortedBy { it.label?.ordinal ?: 9 }, key = { "saved-${it.place.id}" }) { s ->
+                    // (a removed one fades out, the others close up)
+                    Box(Modifier.animateItem()) {
+                        PlaceRow(s.place, savedIcon(s.label), onClick = { vm.showPlace(s.place) }) {
+                            IconButton(onClick = { vm.toggleSaved(s.place) }) {
+                                OwmIcon(R.drawable.ic_trash, stringResource(R.string.removePlace, s.place.name))
+                            }
                         }
                     }
                 }

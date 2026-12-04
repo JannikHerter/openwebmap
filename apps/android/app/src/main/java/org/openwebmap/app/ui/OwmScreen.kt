@@ -124,6 +124,7 @@ fun OwmScreen(vm: AppViewModel, fold: Fold?, requestLocation: () -> Unit) {
                         Notice.SERVER_INVALID -> R.string.serverInvalid
                         Notice.TRIP_RUNNING -> R.string.tripRunning
                         Notice.LOCAL_NETWORK_REFUSED -> R.string.localNetworkRefused
+                        Notice.TRANSFER_NONE -> R.string.transferNone
                     },
                 ),
             )
@@ -338,6 +339,7 @@ fun OwmScreen(vm: AppViewModel, fold: Fold?, requestLocation: () -> Unit) {
         }
 
         SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).windowInsetsPadding(WindowInsets.safeDrawing))
+        ImportOfferDialog(vm)
 
         if (prefs.serverUrl.isEmpty() && nav == null && ui.panel != Panel.SETTINGS) {
             // over the map's part of the window (the map has nothing to show yet), which also

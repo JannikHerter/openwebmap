@@ -319,6 +319,41 @@ class AppFlowTest {
     }
 
     @Test
+    fun aPlaceLinkOfTheServerOpensThePlace() {
+        val intent = Intent(Intent.ACTION_VIEW, Uri.parse("http://localhost:8080/?place=6.958300,50.941300&name=K%C3%B6lner%20Dom&osm=w4532022"))
+        // the debug build's links are the local stack's (a release names its server)
+        val handlers = app.packageManager.queryIntentActivities(Intent(intent).setPackage(app.packageName), 0)
+        assertEquals(listOf(MainActivity::class.java.name), handlers.map { it.activityInfo.name })
+        launch(intent.setClass(app, MainActivity::class.java))
+        waitForTag("placePanel")
+        waitForText("Kölner Dom")
+    }
+
+    @Test
+    fun aTransferLinkAsksAndAddsThePlacesWithTheirListAndNote() {
+        // made by the web app's transferLink: "Kölner Dom" (home, list "Trip", note "Tower") and a pin
+        val value = "vVC7CgIxEOzvK5YUViKKD_SwU0SwsbATi6jrGUiyx96KiPhb_oA_Jhf1iFoKpghhZnZnMucEQMkpR5WCmqCWA-OIrMWNGPKqXtK7B1yoFJYJAMA53N-DQR6IDMmh8EmllTiSz8l4qcQAakPEW-O1RCaP02sMuv16BHSbjUGnVQGr5-tSWedMObKYsCoy99oF89ntaj0yjMnFEahwJetbMehJwsyCjsgxYU0hgWCTv-F6jbYk9uRQvbIlUcL_dvfZ3A-9Tckh1CDTvEUPw_bH75Jy5-UO"
+        launch(Intent(Intent.ACTION_VIEW, Uri.parse("http://localhost:8080/#import=$value")).setClass(app, MainActivity::class.java))
+        waitForTag("importOffer")
+        waitForText("Kölner Dom")
+        compose.onNodeWithTag("transferAdd").performClick()
+        compose.waitUntil(5_000) { app.container.places.places.value.saved.size == 2 }
+        val dom = app.container.places.places.value.saved.first { it.place.name == "Kölner Dom" }
+        assertEquals("Trip", dom.list)
+        assertEquals("Tower", dom.note)
+        assertEquals(PlaceLabel.HOME, dom.label)
+        // the saved places by list: the list's name above its places
+        scenario!!.onActivity { ViewModelProvider(it)[AppViewModel::class.java].openSaved() }
+        waitForTag("savedList")
+        waitForText("Trip")
+        // its card: the list and the note, and a changed note is kept
+        compose.onNodeWithText("Kölner Dom").performClick()
+        waitForTag("placeNote")
+        compose.onNodeWithTag("placeNote").performScrollTo().performTextReplacement("Tower closes at 5")
+        compose.waitUntil(5_000) { app.container.places.places.value.saved.first { it.place.name == "Kölner Dom" }.note == "Tower closes at 5" }
+    }
+
+    @Test
     fun sharedTextWithAMapLinkOpensThePlace() {
         val intent = Intent(Intent.ACTION_SEND).setType("text/plain")
             .putExtra(Intent.EXTRA_TEXT, "Kölner Dom\nhttps://www.openstreetmap.org/?mlat=50.9413&mlon=6.9583#map=17/50.9413/6.9583")

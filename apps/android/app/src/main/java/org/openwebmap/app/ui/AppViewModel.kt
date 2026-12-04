@@ -97,6 +97,11 @@ import org.openwebmap.app.core.nav.Simulation
 import org.openwebmap.app.core.offline.OfflineRegion
 import org.openwebmap.app.core.offline.regionNear
 import org.openwebmap.app.core.text.Incoming
+import org.openwebmap.app.core.text.mergePlaces
+import org.openwebmap.app.core.text.parsePlaces
+import org.openwebmap.app.core.text.readTransfer
+import org.openwebmap.app.core.model.SavedPlace
+import org.openwebmap.app.core.model.withDetails
 import org.openwebmap.app.core.text.parseCoordinates
 import org.openwebmap.app.data.BaseLayer
 import org.openwebmap.app.location.ageMs
@@ -328,7 +333,7 @@ const val MAX_STOPS = 8
 /** From this zoom on the map is at a place, not a country: a region there is offered. */
 private const val OFFER_MIN_ZOOM = 9.0
 
-enum class Notice { NO_LOCATION, LOCATION_OFF, LOCATION_REFUSED, SERVER_SAVED, SERVER_INVALID, TRIP_RUNNING, LOCAL_NETWORK_REFUSED }
+enum class Notice { NO_LOCATION, LOCATION_OFF, LOCATION_REFUSED, SERVER_SAVED, SERVER_INVALID, TRIP_RUNNING, LOCAL_NETWORK_REFUSED, TRANSFER_NONE }
 
 class AppViewModel(app: Application) : AndroidViewModel(app) {
     private val c = (app as OwmApp).container
@@ -1135,6 +1140,46 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     fun clearRecent() = c.places.update { it.copy(recent = emptyList()) }
 
+    /** The note or list of a saved place (null: unchanged; empty: removed). */
+    fun setSavedDetails(id: String, note: String? = null, list: String? = null) =
+        c.places.update { it.copy(saved = withDetails(it.saved, id, note, list)) }
+
+    // ---- exchanging saved places (web: SettingsPanel's DataSettings, TransferImport) ----------
+
+    private val _importOffer = MutableStateFlow<List<SavedPlace>>(emptyList())
+
+    /** Places of a transfer link, waiting for "Add" (web: TransferImport's dialog). */
+    val importOffer: StateFlow<List<SavedPlace>> = _importOffer.asStateFlow()
+
+    fun acceptImport() {
+        val offered = _importOffer.value
+        _importOffer.value = emptyList()
+        c.places.update { it.copy(saved = mergePlaces(it.saved, offered)) }
+    }
+
+    fun dismissImport() {
+        _importOffer.value = emptyList()
+    }
+
+    /** Adds the places of a GeoJSON, GPX or KML file to the saved ones; how many were new. */
+    suspend fun importPlaces(text: String): Int {
+        val imported = withContext(Dispatchers.Default) { parsePlaces(text) }
+        val before = c.places.places.value.saved
+        val added = mergePlaces(before, imported).size - before.size
+        if (added > 0) c.places.update { it.copy(saved = mergePlaces(it.saved, imported)) }
+        return added
+    }
+
+    private fun offerTransfer(value: String) {
+        viewModelScope.launch {
+            val places = withContext(Dispatchers.Default) { readTransfer(value) }
+            val saved = c.places.places.value.saved
+            // only what isn't saved yet: "Add 3 places" that adds none would be odd
+            val new = places.filter { p -> saved.none { it.place.id == p.place.id } }
+            if (new.isEmpty()) _notices.trySend(Notice.TRANSFER_NONE) else _importOffer.value = new
+        }
+    }
+
     fun openSaved() = push(Panel.SAVED)
     fun openSettings() = push(Panel.SETTINGS)
 
@@ -1755,6 +1800,11 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     /** A `geo:` link, a navigation link or shared text from another app. */
     fun onIncoming(incoming: Incoming) {
+        if (incoming is Incoming.Import) {
+            // (beside a trip as well: it is a question, the trip stays on the screen)
+            offerTransfer(incoming.value)
+            return
+        }
         if (incoming is Incoming.Live) {
             // (watched beside a trip as well: it is a marker on the map)
             watchLive(incoming.link)
@@ -1767,7 +1817,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
         home()
         when (incoming) {
-            is Incoming.Live -> Unit
+            is Incoming.Live, is Incoming.Import -> Unit
+            is Incoming.Open -> showPlace(incoming.place)
             is Incoming.Spot -> {
                 val place = pin(incoming.lngLat, incoming.name)
                 if (incoming.navigate) driveTo(place) else showPlace(place)

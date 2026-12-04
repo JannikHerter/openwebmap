@@ -36,7 +36,14 @@ enum class PlaceLabel { HOME, WORK }
 
 /** A saved place with what the user added to it (stored on this device only). */
 @Serializable
-data class SavedPlace(val place: Place, val label: PlaceLabel? = null)
+data class SavedPlace(
+    val place: Place,
+    val label: PlaceLabel? = null,
+    /** A private note. */
+    val note: String? = null,
+    /** Name of the user's list ("Holiday 2027"); null = the general list. */
+    val list: String? = null,
+)
 
 /** Modes Valhalla routes (street network); `costing` is Valhalla's name. */
 enum class TravelMode(val costing: String) {

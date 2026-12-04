@@ -407,4 +407,23 @@
     <string name="liveLocationShared">Location shared</string>
     <string name="liveSendLink">Send link</string>
     <string name="liveOtherServer">This live location is shared through another server than this app’s.</string>
+    <string name="yourData">Your data</string>
+    <string name="dataHint">Saved places only live on this phone. Export them as a backup or to move them to another device or app.</string>
+    <string name="exportGeoJSON">Export saved places (GeoJSON)</string>
+    <string name="exportGPX">Export saved places (GPX)</string>
+    <string name="transferSend">Send to another device</string>
+    <string name="importPlaces">Import places (GeoJSON, GPX, KML)</string>
+    <string name="importedN">%1$s places imported.</string>
+    <string name="importNone">No new places found in this file.</string>
+    <string name="transferTitle">Places from another device</string>
+    <string name="transferAsk">Add %1$s places to your saved places?</string>
+    <string name="transferAskOne">Add 1 place to your saved places?</string>
+    <string name="transferAdd">Add</string>
+    <string name="cancel">Cancel</string>
+    <string name="placeList">List</string>
+    <string name="placeListNone">Saved places</string>
+    <string name="placeNote">Note</string>
+    <string name="placeNoteHint">Only on this device</string>
+    <string name="transferNone">No new places in this link.</string>
+    <string name="exportFailed">The file could not be saved.</string>
 </resources>

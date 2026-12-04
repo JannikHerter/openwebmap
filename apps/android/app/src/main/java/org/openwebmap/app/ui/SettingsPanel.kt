@@ -67,6 +67,8 @@ fun SettingsPanel(vm: AppViewModel, prefs: Prefs) {
 
         Title(stringResource(R.string.liveShare))
         LiveShareSettings(vm)
+        Title(stringResource(R.string.yourData))
+        DataSettings(vm)
 
         Title(stringResource(R.string.theme))
         for ((choice, label) in listOf(
