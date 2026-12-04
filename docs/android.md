@@ -30,6 +30,11 @@ OwmApp.kt      AppContainer: everything that lives as long as the process
   module it ports. A change to search ranking, to when an instruction is spoken, to
   rerouting or to the live-traffic checks belongs in both; the unit tests are ports of the
   web tests and tell a port that drifted.
+- **Car alternatives are our own.** Valhalla answers one route when a departure time is sent
+  (`date_time`), which both apps do for live traffic; `core/api/Alternatives.kt` (a port of the
+  web app's `directions/alternatives.ts`, see [architecture.md](architecture.md)) asks again
+  with a spot of the best route excluded. The phone adds them to the list when they arrive;
+  the car screen waits for them (rows added later would count as another step of the task).
 - **One navigation session** for the phone and the car (`AppContainer.navigation`). The
   foreground service (`nav/NavigationService`, type `location`) keeps positions coming while
   the app is not on the phone's screen and shows the next turn in its notification. It runs
@@ -458,5 +463,4 @@ cd apps/android && ANDROID_SERIAL=<serial> ./gradlew :app:connectedDebugAndroidT
 
 Reviews on place cards, the layers beyond traffic and satellite, live location
 sharing, lane guidance, landmarks in instructions, vehicle profiles, shared bikes in public
-transport plans. Car routes come without alternatives on the current stack: Valhalla answers one
-route when a departure time is sent (`date_time`), which both apps do for live traffic.
+transport plans.

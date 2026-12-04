@@ -75,6 +75,8 @@ export function createApp(deps: {
     const body: SourcesResponse & {
       matcher: typeof matcher.stats;
       liveTrafficError?: string;
+      shortcutIndex?: LiveTrafficWriter["status"]["shortcutIndex"];
+      shortcutIndexError?: string;
       memory: { usage: NodeJS.MemoryUsage; heap: HeapInfo };
     } = {
       sources: state.statuses(),
@@ -82,10 +84,16 @@ export function createApp(deps: {
         enabled: live.status.enabled,
         edgesWithTraffic: live.status.edgesWithTraffic,
         closedEdges: live.status.closedEdges,
+        shortcutsWithTraffic: live.status.shortcutsWithTraffic,
+        closedShortcuts: live.status.closedShortcuts,
         ...(live.status.lastWriteAt ? { lastWriteAt: live.status.lastWriteAt } : {}),
       },
       matcher: matcher.stats,
       ...(live.status.error ? { liveTrafficError: live.status.error } : {}),
+      ...(live.status.shortcutIndex ? { shortcutIndex: live.status.shortcutIndex } : {}),
+      ...(live.status.shortcutIndexError
+        ? { shortcutIndexError: live.status.shortcutIndexError }
+        : {}),
       // bytes; `heap.used_heap_size` against `heap.heap_size_limit` shows how close the heap
       // cap (NODE_OPTIONS=--max-old-space-size, TRAFFIC_HEAP_MB in compose) is
       memory: { usage: process.memoryUsage(), heap: getHeapStatistics() },

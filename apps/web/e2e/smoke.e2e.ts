@@ -40,6 +40,20 @@ test("directions from a shared link show a route with live traffic info", async 
   await expect(page.locator(".traffic-summary")).toBeVisible();
 });
 
+test("a car trip lists the alternative Valhalla drops", async ({ page }) => {
+  // Valhalla gives one route (B 312 over the Honauer Steige); ours adds the Holzelfinger Steige
+  // (L 387), which shares ~80 % of it (directions/alternatives.ts)
+  await page.goto(
+    "/?dir=9.402225,48.234986;9.211414,48.491951&names=Geisingen|Reutlingen&mode=auto",
+  );
+  await expect(page.locator(".route-option").first()).toBeVisible({ timeout: 20_000 });
+  await expect(page.locator(".route-via").filter({ hasText: "L387" })).toBeVisible({
+    timeout: 20_000,
+  });
+  // as a choice next to the router's route, not instead of it
+  await expect(page.locator(".route-option").nth(1)).toBeVisible();
+});
+
 test("traffic sources panel lists the feeds", async ({ page }) => {
   // one entry per feed the traffic service has enabled (depends on TRAFFIC_SOURCES)
   const res = await page.request.get("/api/traffic/v1/sources");

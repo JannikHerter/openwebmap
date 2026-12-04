@@ -67,6 +67,7 @@ internal data class VManeuver(
     val end_shape_index: Int = 0,
     val roundabout_exit_count: Int? = null,
     val sign: VSign? = null,
+    val highway: Boolean = false,
 )
 
 @Serializable
@@ -175,6 +176,7 @@ internal fun toRoute(trip: VTrip, id: String, mode: TravelMode, arriveAtStop: (I
                 endShapeIndex = m.end_shape_index + offset,
                 roundaboutExit = m.roundabout_exit_count?.takeIf { it > 0 },
                 sign = toSign(m.sign),
+                highway = m.highway,
             )
         }
     }
@@ -415,6 +417,9 @@ class Router(
         alternates: Int,
         timed: Boolean = true,
         headingDeg: Double? = null,
+        exclude: List<ExcludedSpot> = emptyList(),
+        /** An extra question (our alternatives): the server only, no second try without the time. */
+        probe: Boolean = false,
     ): VResponse {
         val body = buildJsonObject {
             putJsonArray("locations") {
@@ -443,6 +448,20 @@ class Router(
                 put("units", "kilometers")
                 put("language", locale())
             }
+            if (exclude.isNotEmpty()) {
+                putJsonArray("exclude_locations") {
+                    for (spot in exclude) {
+                        add(
+                            buildJsonObject {
+                                put("lon", spot.lon)
+                                put("lat", spot.lat)
+                                spot.heading?.let { put("heading", it) }
+                                spot.headingTolerance?.let { put("heading_tolerance", it) }
+                            },
+                        )
+                    }
+                }
+            }
             // only supported for routes without intermediate stops
             if (waypoints.size == 2 && alternates > 0) put("alternates", alternates)
             // the heights along the way, for the previews of bike and walking routes
@@ -451,7 +470,7 @@ class Router(
             if (mode == TravelMode.CAR && timed) putJsonObject("date_time") { put("type", 0) }
         }
         val res = try {
-            http.postJson("/api/route/route", body.toString())
+            if (probe) http.postJsonToServer("/api/route/route", body.toString()) else http.postJson("/api/route/route", body.toString())
         } catch (e: ApiException) {
             throw RoutingException(e.message ?: "routing failed", cause = e)
         }
@@ -459,9 +478,9 @@ class Router(
             ?: throw RoutingException("routing failed: HTTP ${res.status}")
         // a start or destination in a pedestrian zone only open to cars at certain hours: no
         // path now. The route outside those hours beats "no route found".
-        if (data.error_code == 442 && mode == TravelMode.CAR && timed) {
+        if (data.error_code == 442 && mode == TravelMode.CAR && timed && !probe) {
             val untimed = try {
-                request(waypoints, mode, options, live, alternates, timed = false, headingDeg = headingDeg)
+                request(waypoints, mode, options, live, alternates, timed = false, headingDeg = headingDeg, exclude = exclude)
             } catch (_: RoutingException) {
                 null
             }
@@ -531,6 +550,75 @@ class Router(
                 onPhone = live.local,
             )
         }
+    }
+
+    /**
+     * Car routes without stops: the alternatives Valhalla didn't give (it gave one route in
+     * `listed`, the answer of `routes`), found by asking again with one spot of the best route
+     * excluded, a few requests in parallel (Alternatives.kt). With their "via" labels; ids go on
+     * from the listed ones. Best effort: nothing when a request fails, and nothing for routes
+     * the phone's own router computed (no traffic, and its battery).
+     */
+    suspend fun moreAlternatives(listed: List<Route>, waypoints: List<LngLat>, options: RouteOptions): List<Route> = try {
+        findAlternatives(listed, waypoints, options)
+    } catch (e: CancellationException) {
+        throw e
+    } catch (_: Exception) {
+        // an answer that can't be read (no usable shape …) is no alternative, and must not
+        // take the routes already shown with it
+        emptyList()
+    }
+
+    private suspend fun findAlternatives(listed: List<Route>, waypoints: List<LngLat>, options: RouteOptions): List<Route> = coroutineScope {
+        val best = listed.firstOrNull()
+        // only when the router gave one route (over 500 km it gives a choice itself)
+        if (best == null || best.mode != TravelMode.CAR || waypoints.size != 2 || listed.size != 1 ||
+            best.timeRestricted || best.onPhone
+        ) {
+            return@coroutineScope emptyList()
+        }
+        val answers = exclusionSpots(best).map { spot ->
+            async {
+                try {
+                    request(waypoints, TravelMode.CAR, options, live = true, alternates = 0, exclude = listOf(spot), probe = true)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    null
+                }
+            }
+        }.awaitAll()
+        val candidates = answers.mapNotNull { data ->
+            // only possible outside the time restrictions in force, or the phone answered: no
+            // alternative to offer next to the server's routes
+            val trip = data?.trip?.takeIf { !data.ignoredTime && !data.local } ?: return@mapNotNull null
+            // one answer that can't be read leaves the others; a line, a length and a time to
+            // compare (missing ones read as 0)
+            val route = try {
+                toRoute(trip, "candidate", TravelMode.CAR, arriveAtStop)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                null
+            }?.takeIf { it.shape.size >= 2 && it.lengthM > 0 && it.timeS > 0 } ?: return@mapNotNull null
+            trip to route
+        }
+        // by identity: two spots can give the same route, which is offered once
+        val picked = pickAlternatives(listed, candidates.map { it.second }).map { r -> candidates.first { it.second === r } }
+        picked.mapIndexed { i, (trip, route) ->
+            async {
+                val leg = trip.legs.singleOrNull()
+                val via = if (leg == null || trip.summary.length > 195) null
+                else try {
+                    roadsAlong(leg.shape, TravelMode.CAR)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    null
+                }
+                route.copy(id = "r${listed.size + i}", via = via?.takeIf { it.isNotEmpty() } ?: route.via)
+            }
+        }.awaitAll()
     }
 
     /**

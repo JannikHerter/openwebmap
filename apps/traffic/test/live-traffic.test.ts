@@ -1,8 +1,8 @@
-import { mkdtempSync, rmSync, utimesSync, writeFileSync } from "node:fs";
+import { mkdtempSync, renameSync, rmSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { hostname, tmpdir } from "node:os";
 import { join } from "node:path";
 import { encodeGraphId, encodeTrafficSpeed, TrafficArchive } from "@openwebmap/valhalla-traffic";
-import { buildTar, trafficTile } from "@openwebmap/valhalla-traffic/testing";
+import { buildTar, graphTile, trafficTile } from "@openwebmap/valhalla-traffic/testing";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { EdgeValues, LiveTrafficWriter } from "../src/live-traffic.ts";
 import { emptySnapshot, type TrafficSource } from "../src/sources/types.ts";
@@ -240,5 +240,143 @@ describe("Matcher cache and graph builds", () => {
     expect(matcher.setGraphVersion("2000")).toBe(true); // rebuilt: cleared
     expect(matcher.cached(req)).toBeNull();
     matcher.close();
+  });
+});
+
+describe("LiveTrafficWriter and shortcuts", () => {
+  // a motorway A(0) → B(1) → C(2) with a shortcut A⇒C (edge 1); edges per node:
+  //   A: 0 A→B, 1 A⇒C   B: 2 B→A, 3 B→C   C: 4 C→B, 5 C⇒A (shortcut back)
+  const L0 = encodeGraphId({ level: 0, tileId: 3106, id: 0 });
+  const id = (n: number) => encodeGraphId({ level: 0, tileId: 3106, id: n });
+  const tile = graphTile(L0, [
+    [
+      { endNode: id(1), oppIndex: 0, length: 1000, speed: 100, superseded: 1 },
+      { endNode: id(2), oppIndex: 1, length: 2000, isShortcut: true, shortcut: 1 },
+    ],
+    [
+      { endNode: id(0), oppIndex: 0, length: 1000, speed: 100 },
+      { endNode: id(2), oppIndex: 0, length: 1000, speed: 100 },
+    ],
+    [
+      { endNode: id(1), oppIndex: 1, length: 1000, speed: 100, superseded: 1 },
+      { endNode: id(0), oppIndex: 1, length: 2000, isShortcut: true, shortcut: 1 },
+    ],
+  ]);
+  let tilesPath: string;
+  let l0TarPath: string;
+
+  beforeEach(() => {
+    tilesPath = join(dir, "valhalla_tiles.tar");
+    l0TarPath = join(dir, "traffic-l0.tar");
+    writeFileSync(tilesPath, buildTar([["0/003/106.gph", tile]]));
+    writeFileSync(l0TarPath, buildTar([["0/003/106.gph", trafficTile(L0, 6)]]));
+  });
+
+  function read(edgeId: number) {
+    const a = TrafficArchive.open(l0TarPath, "read");
+    const v = a.read(edgeId);
+    a.close();
+    return v;
+  }
+
+  it("closes the shortcut over a closed edge and opens it again with the edge", () => {
+    const writer = new LiveTrafficWriter(l0TarPath, tilesPath);
+    writer.init();
+    expect(writer.status.shortcutIndex).toMatchObject({ shortcuts: 2, unrecovered: 0 });
+
+    writer.apply(new Map([[id(3), { speedKph: 0, closed: true, origin: "x" }]]));
+    expect(read(id(1))?.closed).toBe(true); // A⇒C over the closed B→C
+    expect(read(id(5))?.valid).toBe(false); // the other direction is open
+    expect(writer.status).toMatchObject({
+      edgesWithTraffic: 1,
+      closedEdges: 1,
+      shortcutsWithTraffic: 1,
+      closedShortcuts: 1,
+    });
+
+    writer.apply(new Map());
+    expect(read(id(1))?.valid).toBe(false);
+    expect(writer.status.shortcutsWithTraffic).toBe(0);
+    writer.close();
+  });
+
+  it("slows the shortcut to keep the travel time of its edges", () => {
+    const writer = new LiveTrafficWriter(l0TarPath, tilesPath);
+    writer.init();
+    // 1 km at 100 + 1 km at 20 km/h: 2 km in 0.06 h = 33 km/h (stored in 2 km/h steps)
+    writer.apply(new Map([[id(3), { speedKph: 20, origin: "x" }]]));
+    expect(read(id(1))?.overallSpeedKph).toBe(34);
+    writer.close();
+  });
+
+  it("indexes the shortcuts once the extract appears, keeping what it wrote", () => {
+    const later = join(dir, "later.tar");
+    const writer = new LiveTrafficWriter(l0TarPath, later);
+    writer.init();
+    expect(writer.status.shortcutIndexError).toMatch(/not found/);
+    const closure = new Map([[id(3), { speedKph: 0, closed: true, origin: "x" }]]);
+    writer.apply(closure);
+    expect(read(id(1))?.valid).toBe(false);
+    writeFileSync(later, buildTar([["0/003/106.gph", tile]]));
+    writer.apply(closure);
+    expect(writer.status.shortcutIndex).toMatchObject({ shortcuts: 2 });
+    expect(read(id(1))?.closed).toBe(true);
+    expect(read(id(3))?.closed).toBe(true);
+    // the same extract: not indexed again
+    const stats = writer.status.shortcutIndex;
+    writer.apply(closure);
+    expect(writer.status.shortcutIndex).toBe(stats);
+    writer.close();
+  });
+
+  it("leaves a swapped pair of files to the reopen after the graph check", () => {
+    const writer = new LiveTrafficWriter(l0TarPath, tilesPath);
+    writer.init();
+    const stats = writer.status.shortcutIndex;
+    // a graph swap: both files replaced (new inodes)
+    writeFileSync(`${tilesPath}.new`, buildTar([["0/003/106.gph", tile]]));
+    renameSync(`${tilesPath}.new`, tilesPath);
+    writeFileSync(`${l0TarPath}.new`, buildTar([["0/003/106.gph", trafficTile(L0, 6)]]));
+    renameSync(`${l0TarPath}.new`, l0TarPath);
+    writer.apply(new Map());
+    expect(writer.status.shortcutIndex).toBe(stats); // not indexed against the old archive
+    expect(writer.fileReplaced()).toBe(true);
+    writer.reopen();
+    writer.apply(new Map([[id(3), { speedKph: 0, closed: true, origin: "x" }]]));
+    expect(writer.status.shortcutIndex).not.toBe(stats);
+    expect(read(id(1))?.closed).toBe(true);
+    writer.close();
+  });
+
+  it("writes regular edges when the extract can't even be looked at", () => {
+    const loop = join(dir, "loop.tar");
+    symlinkSync(loop, loop); // stat fails with ELOOP
+    const writer = new LiveTrafficWriter(l0TarPath, loop);
+    writer.init();
+    expect(writer.status.shortcutIndexError).toMatch(/not found/);
+    writer.apply(new Map([[id(3), { speedKph: 0, closed: true, origin: "x" }]]));
+    expect(read(id(3))?.closed).toBe(true);
+    writer.close();
+  });
+
+  it("does not index shortcuts of another graph build than the archive's", () => {
+    writeFileSync(l0TarPath, buildTar([["0/003/106.gph", trafficTile(L0, 7)]]));
+    const writer = new LiveTrafficWriter(l0TarPath, tilesPath);
+    writer.init();
+    expect(writer.status.shortcutIndex).toBeUndefined();
+    expect(writer.status.shortcutIndexError).toMatch(/different graph builds/);
+    writer.apply(new Map([[id(3), { speedKph: 0, closed: true, origin: "x" }]]));
+    expect(read(id(1))?.valid).toBe(false);
+    writer.close();
+  });
+
+  it("writes regular edges only when the tile extract is missing", () => {
+    const writer = new LiveTrafficWriter(l0TarPath, join(dir, "missing.tar"));
+    writer.init();
+    expect(writer.status.shortcutIndexError).toMatch(/not found/);
+    writer.apply(new Map([[id(3), { speedKph: 0, closed: true, origin: "x" }]]));
+    expect(read(id(3))?.closed).toBe(true);
+    expect(read(id(1))?.valid).toBe(false);
+    writer.close();
   });
 });

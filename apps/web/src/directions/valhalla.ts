@@ -5,6 +5,7 @@ import { locale, t } from "../lib/i18n.ts";
 import type { TransitTime } from "../state.tsx";
 import { fetchPlannedAlong } from "../traffic/api.ts";
 import { eventOnRoute } from "../traffic/useRouteIncidents.ts";
+import { type ExcludedSpot, exclusionSpots, pickAlternatives } from "./alternatives.ts";
 import { isArrival } from "./maneuvers.ts";
 
 /** Modes Valhalla routes (street network). */
@@ -425,6 +426,8 @@ async function request(
   when?: TransitTime,
   exclude: ExcludedSpot[] = [],
   timed = true,
+  /** On "no path now" (time restrictions), ask again without the time. */
+  untimedRetry = true,
 ): Promise<ValhallaResponse> {
   const body = {
     locations: waypoints.map(([lon, lat]) => ({
@@ -459,7 +462,7 @@ async function request(
   }
   // a start or destination in a pedestrian zone only open to cars at certain hours: no path
   // now. The route outside those hours, with a note, beats "no route found".
-  if (data.error_code === 442 && mode === "auto" && timed) {
+  if (data.error_code === 442 && mode === "auto" && timed && untimedRetry) {
     const untimed = await request(
       waypoints,
       mode,
@@ -512,14 +515,6 @@ export async function fetchTrackRoute(
     throw new RoutingError(data.error ?? `track: HTTP ${res.status}`, res.status === 400);
   }
   return toRoute(data.trip, "track", costingFor(mode, options));
-}
-
-interface ExcludedSpot {
-  lon: number;
-  lat: number;
-  /** Only this driving direction (a closure often leaves the other carriageway open). */
-  heading?: number;
-  heading_tolerance?: number;
 }
 
 /**
@@ -670,6 +665,11 @@ export async function fetchRoutes(
    * without traffic and road labels once those are there. Otherwise all at once.
    */
   onEnriched?: (routes: Route[]) => void,
+  /**
+   * Car routes without stops: when the router gives only one route, look for more ourselves
+   * (directions/alternatives.ts). They come with the extras, after the routes.
+   */
+  findMore = false,
 ): Promise<Route[]> {
   // today's jams and closures say nothing about a later trip
   const plannedTime = mode === "auto" ? when?.time : undefined;
@@ -706,46 +706,127 @@ export async function fetchRoutes(
       ? trips.filter((trip, i) => i === 0 || !tripHasSteps(trip))
       : trips;
   const routes = usable.map((trip, i) => toRoute(trip, `r${i}`, costing));
-  if (live.ignoredTime) for (const route of routes) route.timeRestricted = true;
-  if (plannedTime !== undefined)
-    for (const route of routes) {
+  const marked = (route: Route): Route => {
+    if (live.ignoredTime) route.timeRestricted = true;
+    if (plannedTime !== undefined) {
       route.departAt = when?.arriveBy ? plannedTime - route.timeS * 1000 : plannedTime;
       if (options.avoidPlanned) route.plannedAvoided = avoidFailed ? "impossible" : avoid.closures;
       if (avoid.incomplete) route.plannedIncomplete = true;
     }
+    return route;
+  };
+  routes.forEach(marked);
 
-  /** The time without traffic and better "via" labels from the actual roads (best effort). */
+  /** Better "via" labels from the actual roads (best effort). */
+  const withVia = async (route: Route, trip: ValhallaTrip | undefined): Promise<Route> => {
+    const leg = trip?.legs.length === 1 ? trip.legs[0] : undefined;
+    // trace_attributes is limited to 200 km (service_limits.trace): maneuver labels
+    if (!leg || route.lengthM > 195_000) return route;
+    const via = await roadsAlong(leg.shape, costing, signal).catch(() => undefined);
+    return via?.length ? { ...route, via } : route;
+  };
+  /** The time without traffic and the labels. */
   const enrich = async (): Promise<Route[]> => {
-    const [baseline, vias] = await Promise.all([
+    const [baseline, labelled] = await Promise.all([
       baselineRequest,
-      Promise.all(
-        routes.map(async (route, i) => {
-          const legs = trips[i]?.legs;
-          const leg = legs?.length === 1 ? legs[0] : undefined;
-          // trace_attributes is limited to 200 km (service_limits.trace): maneuver labels
-          if (!leg || route.lengthM > 195_000) return undefined;
-          return roadsAlong(leg.shape, costing, signal).catch(() => undefined);
-        }),
-      ),
+      Promise.all(routes.map((route, i) => withVia(route, usable[i]))),
     ]);
-    return routes.map((route, i) => {
-      const via = vias[i];
-      const next: Route = { ...route, ...(via?.length ? { via } : {}) };
+    // an answer that can't be read is no baseline (it must not hold up the rest)
+    let baselineRoute: Route | undefined;
+    try {
+      baselineRoute = baseline?.trip ? toRoute(baseline.trip, "baseline", costing) : undefined;
+    } catch {
+      baselineRoute = undefined;
+    }
+    const base = baselineRoute && readable(baselineRoute) ? baselineRoute : undefined;
+    return labelled.map((route, i) => {
       // the baseline may take another road; only the best routes' total times are compared
-      if (i === 0 && baseline?.trip) {
-        next.baselineTimeS = baseline.trip.summary.time;
-        next.baselineShape = toRoute(baseline.trip, "baseline", costing).shape;
-      }
-      return next;
+      if (i > 0 || !base) return route;
+      return { ...route, baselineTimeS: base.timeS, baselineShape: base.shape };
     });
   };
-  if (!onEnriched) return enrich();
+  // not for a route that only exists outside the time restrictions, nor when planned closures
+  // are avoided (only those along the best route were looked up), nor when the router gave
+  // a choice itself (over 500 km: more long searches for little)
+  const more =
+    findMore &&
+    mode === "auto" &&
+    waypoints.length === 2 &&
+    !(plannedTime !== undefined && options.avoidPlanned) &&
+    !live.ignoredTime &&
+    routes.length === 1
+      ? moreAlternatives(routes, waypoints, options, !planned, when, signal)
+          .then((found) =>
+            Promise.all(
+              found.map(({ trip }, i) =>
+                withVia(marked(toRoute(trip, `r${routes.length + i}`, costing)), trip),
+              ),
+            ),
+          )
+          .catch(() => [])
+      : Promise.resolve([]);
+  if (!onEnriched) {
+    const [enriched, extra] = await Promise.all([enrich().catch(() => routes), more]);
+    return [...enriched, ...extra];
+  }
   void enrich()
-    .then((enriched) => {
+    .catch(() => routes)
+    .then(async (enriched) => {
       if (!signal?.aborted) onEnriched(enriched);
+      const extra = await more;
+      if (extra.length && !signal?.aborted) onEnriched([...enriched, ...extra]);
     })
     .catch(() => {});
   return routes;
+}
+
+/** A route with a line, a length and a time to compare (a summary without them is none). */
+function readable(route: Route): boolean {
+  return (
+    route.shape.length >= 2 &&
+    Number.isFinite(route.lengthM) &&
+    route.lengthM > 0 &&
+    Number.isFinite(route.timeS) &&
+    route.timeS > 0
+  );
+}
+
+/**
+ * Alternatives Valhalla didn't give: the best route asked again with one of its spots
+ * excluded (a few requests in parallel), and the answers that are a real choice
+ * (`pickAlternatives`). Returns the trips to add.
+ */
+async function moreAlternatives(
+  listed: Route[],
+  waypoints: LngLat[],
+  options: RouteOptions,
+  live: boolean,
+  when: TransitTime | undefined,
+  signal?: AbortSignal,
+): Promise<Array<{ trip: ValhallaTrip }>> {
+  const best = listed[0];
+  if (!best) return [];
+  const answers = await Promise.all(
+    exclusionSpots(best).map((spot) =>
+      // (no second try without the time: such an answer is no alternative now)
+      request(waypoints, "auto", options, live, 0, signal, when, [spot], true, false).catch(
+        () => undefined,
+      ),
+    ),
+  );
+  const costing = costingFor("auto", options);
+  const candidates = answers.flatMap((data) => {
+    // only possible outside the time restrictions in force: no alternative now
+    if (!data?.trip || data.ignoredTime) return [];
+    // an answer that can't be read leaves the others
+    try {
+      const route = toRoute(data.trip, "candidate", costing);
+      return readable(route) ? [{ ...route, trip: data.trip }] : [];
+    } catch {
+      return [];
+    }
+  });
+  return pickAlternatives(listed, candidates).map(({ trip }) => ({ trip }));
 }
 
 const REF = /^(A|B|E|N|L|K|S|St|R|M) ?\d+[a-z]?$/;

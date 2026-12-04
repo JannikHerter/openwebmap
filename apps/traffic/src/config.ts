@@ -1,5 +1,5 @@
 import { existsSync } from "node:fs";
-import { resolve } from "node:path";
+import { dirname, resolve } from "node:path";
 
 function env(name: string, fallback: string): string {
   const value = process.env[name];
@@ -18,14 +18,24 @@ const repoRoot = resolve(import.meta.dirname, "../../..");
 const envFile = resolve(repoRoot, ".env");
 if (existsSync(envFile)) process.loadEnvFile(envFile);
 
+/** Path to Valhalla's traffic.tar. "off" disables writing live traffic into the router. */
+const trafficTar = ((v) => (v === "off" ? "" : v))(
+  env("TRAFFIC_TAR", resolve(repoRoot, "data/valhalla/traffic.tar")),
+);
+
 export const config = {
   port: envNumber("TRAFFIC_PORT", 8090),
   // 0.0.0.0 so the Docker gateway can reach a dev process on the host (only public data is served)
   host: env("TRAFFIC_HOST", "0.0.0.0"),
   valhallaUrl: env("VALHALLA_URL", "http://127.0.0.1:8002"),
-  /** Path to Valhalla's traffic.tar. "off" disables writing live traffic into the router. */
-  trafficTar: ((v) => (v === "off" ? "" : v))(
-    env("TRAFFIC_TAR", resolve(repoRoot, "data/valhalla/traffic.tar")),
+  trafficTar,
+  /**
+   * Valhalla's tile extract, read to find the regular edges under each shortcut edge (the
+   * shortcuts get live traffic too). Default: valhalla_tiles.tar next to traffic.tar.
+   * "off" writes regular edges only.
+   */
+  valhallaTiles: ((v) => (v === "off" || !trafficTar ? "" : v))(
+    env("VALHALLA_TILES_TAR", trafficTar && resolve(dirname(trafficTar), "valhalla_tiles.tar")),
   ),
   /** Where the map-matching cache (SQLite) and snapshots are stored. */
   stateDir: env("TRAFFIC_STATE_DIR", resolve(repoRoot, "data/traffic")),

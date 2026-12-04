@@ -1,0 +1,775 @@
+{
+  "trip": {
+    "legs": [
+      {
+        "shape": "cm__{Agk{|PrMcMnJaFjAiAj@bAx@f@~@D|@]p@y@^qAJ}AI_Ba@qAq@y@}@]_AD{@mGuH{`@tLaMl\\g\\jCURzAxDdXpA~Gl@jFf@jFbB|Wx@zNjBjOV|CFdD_@rFw@lFmAbE{AfD}B`DcI`I_WpVwSvTaNrPkLfPeGXuGJsSyFyIiDoDsB}CmCmFgEuGsFmHgG{AqAgNqK{RiNaQ{IgLiEiNcD{LyA_Nm@cO@gLz@sRnCuYbE{L~AmPf@yPDcLm@sg@cEah@qE{HoAyHmB}EeCoEoCaGsEsP_OoCkBqIaDaMaDuDq@cHw@sIi@qI?o@@sPu@wJeB_Cc@iD{@yF}AaI{BqB{@wAi@oDcBaMqEuHaC_GoAkDo@{Bc@cB[UxFCpFHlKx@`YLxFTxIJrNG|Fk@~GuAnFqChGmFpJwFlIyGxJ}b@tm@mb@ho@seAfaBeo@heAin@deA{S|_@{MtYqGvPgGlScOzf@{e@jtA}Wtp@sNf[gJrRwHhNyKtOoLrNcU`VaH~H{GxIgLfQqDvGmDfHuGlOkIfU_EzMaFvS}Hva@qCvQiDpQwD|OqCxHeD|HgInM_DhEkHlHgFpDcFbDmF`CyFtA_Et@_E^kC@}DSqEg@eHaAoCC{CPsCx@gC`BeBbBaExE{C`EgKdLcD`CcDxAcEfAuCNuCa@yBm@oAa@}BaAeH{C{Bo@wBYkBCeBb@kAx@wAnAaAxAq@jBg@|Bc@bDHhH`At^xAv^h@bPFzC?jCCfCs@zDu@|A{@jA}B~AqCvAiG~DgDfCaFrEwFbFuC|C_JjLg^tf@{KlScHnQgInWgJrVySt[eFnJwEfKkK`W{N~ZcQfZqRvYu\\pc@iVrXeXfWiPzN_Q`NgTnNsLpEiXxIaIdEmNxMoF|GsEhH{GfNwEfMeDxKoK~XiErH_GhI_GlG}FtFc`@x\\wOhNiGjFcG`G{IlLcInNyIxUmChKsI`d@aH`Z_HlRaLpT_OhQiOlL}e@tYam@~_@of@b^{}@`u@wSdNiMdHwOjGyNpF}F~CwFxDeFfFsEdFkFnJgEjKeC|IkC~K_GfVeCtHoC~GwDbHuJ~NsPvUoD~FeB|Dm@fFc@lJa@dGc@dBo@pAeAbAaARmBIuJ]iKAwVTeKb@aEz@y@PkYxJuDpAaZzIwC|AuBhBwBnEmBpGuBrGkAlCqAvB{B~BsDtAmLpDmOrEuMjDea@`LmOvEoBl@{T|G{GdDuGzDgHrFeHtGqK~LaI~NcJ`SgF`OsG|XcIjf@wClOcHnVmIhPkY~]uJhKiIbKgVp\\{Rd\\yQj^gUjb@uP~ZsJvRaI`WiElTwChXa@la@m@tl@e@|d@}Ath@iDzo@_Dlc@oDn]iInn@wDbXcEfWwD|QcDnNsDrMsH~SgIvM}FxGcGfGeFjEyHhEaIdDeHdB{HjA_IZiKQgJaAcJ{B{IwD}M_Hm{@kj@ie@c[_]eUe_@wV_uAo{@s^yRySkJuRyFyNyCkK{AyM}@}Oc@uN`@kM`AoNrDqLfEuNtHyKjIkLnKoKnLwL|PqJhPeG|LkNx\\kKh^eDxNoClOqClQqBhQaBdRcCn^aCdXyBlP}C`OgCdJgC`HgEfKaGnKuEhGmApAmLtLiNrJqMvHoe@`XcTfMyRpMiIpGsGfGcMxNqJ~NkIlOmGhOa`@vpA{G~ReG~NmF`LuEpIaHpKsItJeI|G}GzDmFtCcIdCuGnAgIp@}KSaH_@oHmA{G{BqGqCeHqDeFoDom@eh@_PoMaMaH{JgDuGaBoHeA{JKuIViLfBgMfD}KdFcJfFmNzJaOxKyLvKqL~LgKxLcGtHsJlMmItMyUbb@oQr\\_k@zhAuTxb@qJvPwGjLmPpVgPvSePtQsO~N}OhMaMtI}NbJ}MdH_PnHmYzJmLzC{MlCsHr@mGPeJH_Lu@eLcBaLmDiVmIcMcCgJkBaO}@kOAu|AdG}_@|@wUd@eT_@eNQs^D_LM_h@OcSTs\\dCaXpCeXjFkWjGo\\tLyVvJ_lBpy@kg@pT}v@|\\yq@~YgXrK}VtHqWdGeX|Da[|Bg^Lgq@cBwp@}Cgn@|AgWdB_dA|Q{e@fJi^tC_V~@mTKoTk@yUkBuQcDsMuCkDcA{PgFgNyFuXgMu`Agf@yFuCqoAco@u{@gc@wgAmj@}e@uVqKkF}WiMyaEsuBosAcr@cqAqk@_L_EqMcDsPoCgFg@gL]cLF{S`B}KlAgLzBkKjCaP|FiM`HkMhJeJrHkItI}QtSqStX}M`TgNtUwF`JkTr]u\\di@oJfNoGzHoL|M{N~MyLvJoSvMoLdGyRhIm\\zIqd@pBwVv@ePMqQeAySwBgT_Feo@oQqSoEaO_C_p@yGgPy@eL@uIn@aLvCcH`CiJfEqKxGeKvHscAzy@mZ`VqU~QsM|JwKdJ}I~JqJjNyLvV}LjWgAbCaElI{Xvh@kVx]_HhI{{AjtAqi@bf@}a@f\\kw@|e@_^dV_i@jg@ePtSuWl_@oXla@aS~XyQbU{MzMc[tWgPpL}_@nU}P~KiTfO_LzJ{IlHyIdJa\\f`@oOvP_RpQ_PbMqNlI}UtLaf@lV_QhKqLzIwLzJqR`S{M`PuL|PgLrQiIpNgArBuGpMsFdM_ElKaJ~VaGbSyE~QaEtQaFnVgFz[iFxb@eErb@oDfZqDnX_D|QgFlWiGlWcKp_@wHxScLhXaIjLqLhLsL`JoB|AoKdFgFjCm@ZcG|CcAh@{GpDmNbLwGrJeGbOiC~J{AjKa@|E_@lEW`Ek@b[GpR?tC?lCAra@VdMlBpP`DfYVtWExKWzZaA~OUvB_CpOq@fDsEtMcDrIuG|HoDrCgDbCuOdL{MjIgB~AaN|LmKpJgBbByApAqG~FcJhIqObM{B~BuJxJeGrHaC|DyE`IU`@i@v@k@k@w@g@uAYw@FeA`@}@z@o@pAa@`BMhB@lBVfBf@zAZh@r@x@g@`BOj@_DfJsE`GaMjL{KzH}ObMmCtCsD~DgGlGiVj[wMdN{G`F_IzEiFrBkFxAec@~JsCpAyD`D}FrGcChDyDnKmBhKq@hKGzB[jKa@pKi@zOqArO}@bHcEhVeFlXoGzWaMxa@yOfa@}HnRu_@`u@gKnTyIpT{ErNuBlGkInZuErP_FpPyJpWsL~WcBxCiPhXgThT_d@~_@sUjRgCtByjAhaAgS~QcJzJwIrJkXja@uj@`hAw]xn@cClEiApBeAcBsAcA_B[}AJyAt@sAjAq@`Ca@jCErCVnCn@~BsAzAcExEua@je@eNfR}LtSuDfIcGrMcSzi@gi@pbB}E~RcB|Fw@bDyElRiDtLyDpOyE~SYfEMjFv@xHf@xEbGh^pE`Wx@tEd@hCvBvHvCtGzExIfGjGvElFrClE`A~BRlBChCi@fBoAv@{AJiAe@yAgDsD{JaQsWeJmKaMmJoZmPqZaSe_@cNmMeAcKZoPhBuJ`DkTpLyTzJySdJgOpIcIbGmWxWyKjKuGrGyFlG{JnPqObSmTbNaSjKa[jQqj@bZwT|NuZrSmXhMoJbDcJrA{Ct@qBjAc@|BM|B^lDjAfBzBf@xCiA|GuCbJkC~WiF`\\uFfZ{Dde@{F|WyDdNiDbKcE|GgDzGoEvASnA^v@nAR`CElBq@xBaJ`Jwh@vm@}CdDyj@vq@yCpDab@tf@iCpDuIxNcBjDmA`DeBjFuC|JqDlTaAzJSbE[tKq@bgAAxAMxP?nB?|BKrVNrVNrVL|MMpI[bF_CrOqD~KmDbHaEhGgD`D_ItGuO`I{VrIoRfF{YpHs{@~QctBxf@iRxD}IbCgJjCqUnGsYlIkPzHsFzCcsAn|@aT|MeQdHaLtB{O^iPoBej@{NaAQmJcBcEU_E]kKI{U~A}e@dOcjA`k@_Bv@wCvAst@f_@ea@pSwDtAyItBcIj@{PmBmRyKyIgImBuAcCiBoEwDyWcTwPqMyHwEc_@eTwJcFqViJ{[_NiYyNgSeMgJkGcGiDkBeAgCqAmNgDqEu@kKm@yCBeEH{]n@sMcBuPkBeSoFcb@sNsLoDkGOiEZsB^qe@lKw^hF{f@pGkXdGmKhDuBz@wKpE{NfHwT~HyI~C_j@bMc_@rKk\\vQwTlMgP|KgFnDeLfJiClCyTpXi^tf@aGvI_ArAmBzCoB|Dy@bBaAnBwYju@uFdOuHjT_Svh@qOz]iPx\\Yl@}R~b@sClGsIzRiB`EcQf`@yXxl@_Sf`@_p@fpAsY|i@wrBvyD{{AlsCq[zg@uUv]kMhOsFnGuFdGwHbH{JpImDdCwDrCcInFaCrAkDfB{E~B{ExB}EvBoDnAwDnA{DfAeEfAyH`B{Cn@gDh@{HdAoHf@iERgGLyDB_EAqFKgFSsESqE[uKgAmSgCgViDwJoAaKkAaLaAuKs@sEQmEEqF?kDDcDFgKf@{Ed@iEl@sHhAyH|AkKlCcEpAwDlA}GhCqJhEaGtCkGdDkGhDkHfE}`@bVcP`KcPvJyRzLmVlOcJxFgDrBaLbH_XnPeXbP_LxGmK|F_SpK}UtKsRnIyEvBgFpBoFzAwCn@}Cp@mIhAoJp@kKf@aK\\chBfCyt@P_v@OkdB`Cuq@f@aY^uSCeNm@eNsAcWsCqRaDaQsE}OuEkIaCcIaC}g@yQ_uA}f@mNaGqDqAgC}@uCqAab@cQmYgOyV_RyHcJ}IoKyXs^oWsb@gNcS{NiR}M_NoLqKcEaDwF}CeGcCsMaE_GmAoESkH_@qIQoHZsFj@cIlBuIdCqHrDyJrGgQdPwDbEaJlN}IrPuG|OmJhWuGjQaKnXe^|}@aGdOqCdHsFtQgDtPqAjHeAlIw@zKaBxVoBd^MrBy@lJo@nGoA`Jk@|DcD|OiItWsD|NkGlW}BxK_Mhn@aLnl@_AdFeA~FiBxIu[x{AsJx`@uBjHsExO{BfIiA`EmD|LsA|EsBpGkFvNgEpKcGbN}AhDiCvFuWzd@cSjYePjWuJfRyItQiM|\\eRfh@{IbVqb@jrAc@|AuBpHsBbHmHnVuHv\\{EtX}B|Zq@rJa@fIStKq@xPMjN@vG?hHGfQg@vKcAxLgBbK}I~\\oK~^mNfe@_Rbh@kCuCoPfY_DtCkCReSjZqD~IyC|JqEdKmDpGq@vByDoCcD}F}EsMsAkDaDqL{FuNuE{I_Rm]{@yA",
+        "maneuvers": [
+          {
+            "type": 1,
+            "instruction": "Drive southeast.",
+            "time": 27.36,
+            "length": 0.058,
+            "begin_shape_index": 0,
+            "end_shape_index": 3
+          },
+          {
+            "type": 9,
+            "instruction": "Bear right onto Im Br\u00fcnnle.",
+            "street_names": ["Im Br\u00fcnnle"],
+            "time": 20.53,
+            "length": 0.096,
+            "begin_shape_index": 3,
+            "end_shape_index": 17
+          },
+          {
+            "type": 10,
+            "instruction": "Turn right onto Mauer\u00e4cker.",
+            "street_names": ["Mauer\u00e4cker"],
+            "time": 22.468,
+            "length": 0.1,
+            "begin_shape_index": 17,
+            "end_shape_index": 20
+          },
+          {
+            "type": 10,
+            "instruction": "Turn right onto Kettenacker Stra\u00dfe/L 253.",
+            "street_names": ["Kettenacker Stra\u00dfe", "L 253"],
+            "time": 29.973,
+            "length": 0.374,
+            "begin_shape_index": 20,
+            "end_shape_index": 40
+          },
+          {
+            "type": 9,
+            "instruction": "Bear right onto Bergstra\u00dfe/K 6742. Continue on K 6742.",
+            "street_names": ["K 6742"],
+            "time": 104.407,
+            "length": 1.213,
+            "begin_shape_index": 40,
+            "end_shape_index": 96
+          },
+          {
+            "type": 15,
+            "instruction": "Turn left onto Zwiefalter Stra\u00dfe/B 312. Continue on B 312.",
+            "street_names": ["B 312"],
+            "time": 157.056,
+            "length": 2.292,
+            "begin_shape_index": 96,
+            "end_shape_index": 191
+          },
+          {
+            "type": 10,
+            "instruction": "Turn right to stay on B 312.",
+            "street_names": ["B 312"],
+            "time": 163.592,
+            "length": 2.492,
+            "begin_shape_index": 191,
+            "end_shape_index": 276
+          },
+          {
+            "type": 10,
+            "instruction": "Turn right onto Hauptstra\u00dfe/B 312. Continue on B 312.",
+            "street_names": ["B 312"],
+            "time": 1021.961,
+            "length": 15.585,
+            "begin_shape_index": 276,
+            "end_shape_index": 704
+          },
+          {
+            "type": 26,
+            "instruction": "Enter the roundabout and take the 2nd exit onto Reutlinger Stra\u00dfe/B 312.",
+            "time": 10.645,
+            "length": 0.052,
+            "begin_shape_index": 704,
+            "end_shape_index": 718
+          },
+          {
+            "type": 27,
+            "instruction": "Exit the roundabout onto Reutlinger Stra\u00dfe/B 312. Continue on B 312.",
+            "street_names": ["B 312"],
+            "time": 123.804,
+            "length": 1.883,
+            "begin_shape_index": 718,
+            "end_shape_index": 779
+          },
+          {
+            "type": 26,
+            "instruction": "Enter the roundabout and take the 2nd exit onto B 312/B 313.",
+            "time": 12.329,
+            "length": 0.059,
+            "begin_shape_index": 779,
+            "end_shape_index": 790
+          },
+          {
+            "type": 27,
+            "instruction": "Exit the roundabout onto B 312/B 313.",
+            "street_names": ["B 312", "B 313"],
+            "time": 157.486,
+            "length": 2.398,
+            "begin_shape_index": 790,
+            "end_shape_index": 882
+          },
+          {
+            "type": 10,
+            "instruction": "Turn right onto Heerstra\u00dfe/B 312/B 313.",
+            "street_names": ["B 312", "B 313"],
+            "time": 1004.051,
+            "length": 11.446,
+            "begin_shape_index": 882,
+            "end_shape_index": 1235
+          },
+          {
+            "type": 10,
+            "instruction": "Turn right onto Oberamteistra\u00dfe.",
+            "street_names": ["Oberamteistra\u00dfe"],
+            "time": 6.419,
+            "length": 0.009,
+            "begin_shape_index": 1235,
+            "end_shape_index": 1236
+          },
+          {
+            "type": 15,
+            "instruction": "Turn left onto Lederstra\u00dfe.",
+            "street_names": ["Lederstra\u00dfe"],
+            "time": 28.374,
+            "length": 0.054,
+            "begin_shape_index": 1236,
+            "end_shape_index": 1238
+          },
+          {
+            "type": 9,
+            "instruction": "Bear right to stay on Lederstra\u00dfe.",
+            "street_names": ["Lederstra\u00dfe"],
+            "time": 57.135,
+            "length": 0.126,
+            "begin_shape_index": 1238,
+            "end_shape_index": 1245
+          },
+          {
+            "type": 10,
+            "instruction": "Turn right onto Rathausstra\u00dfe.",
+            "street_names": ["Rathausstra\u00dfe"],
+            "time": 77.352,
+            "length": 0.167,
+            "begin_shape_index": 1245,
+            "end_shape_index": 1254
+          },
+          {
+            "type": 4,
+            "instruction": "You have arrived at your destination.",
+            "time": 0.0,
+            "length": 0.0,
+            "begin_shape_index": 1254,
+            "end_shape_index": 1254
+          }
+        ]
+      }
+    ],
+    "summary": {
+      "time": 3024.949,
+      "length": 38.406,
+      "has_toll": false,
+      "has_highway": false,
+      "has_ferry": false
+    }
+  },
+  "trochtelfingen": {
+    "exclude_locations": [
+      { "lon": 9.320477, "lat": 48.370344, "heading": 335, "heading_tolerance": 45 }
+    ],
+    "trip": {
+      "legs": [
+        {
+          "shape": "cm__{Agk{|PrMcMnJaFjAiAj@bAx@f@~@D|@]p@y@^qAJ}AI_Ba@qAq@y@}@]_AD{@mGuH{`@tLaMl\\g\\jCURzAxDdXpA~Gl@jFf@jFbB|Wx@zNjBjOV|CFdD_@rFw@lFmAbE{AfD}B`DcI`I_WpVwSvTaNrPkLfPqFvIkAxBsGhO{GbSeGnRm^~iAgMva@mL|a@oL`f@iSfw@gE|MuLr`@q\\by@wK~WeGvOcE~LyClLuChNmBpMiB|OsAzPk@~VFrQj@pSrBrZxFdq@bRfxBp@tHlJjgA|_@nkEdGnq@tEfq@vAz]t@|Zn@`_@`@p^RdWf@~m@N`sA[~qAaApbIIx_@k@dn@a@rn@cBf_@e@hK}D|m@}L|_AcZbmBwVneB_BdK}m@byDsSzrAqVr}AaOlcA}Ll|@oL`uAqDp_@sGhf@kGtVyStg@iJvMuRba@{Qtj@ySrqAoAxK{LtdAaNb|@yRzl@eCjGwl@dmBsG`^cCnVkA~Vs@ff@pAzg@hBp]hNtxBdRv{ChPl`B`Frb@|Jhp@vIxf@fFlVbDlNvEdPpE~LjUjn@vGdTtHl_@dCvTdBnY^r^Dd_@El^VbOt@lPzAjSvAbMjEpVxA|GlF~UpCpN`Ff\\rBrUh@zLb@xJ`@|YBtWGhRUbW}Ado@aAtTuDjn@}Cx]iE|`@wCvRkDvSsDvO{BrHiDjJqC~EwBfDiAfBoHlMuFxKoDbNwCnNgDhTkHff@}X~`AuA~MTzIbBtJnBbJlB`GfBhETl@tEjIrDbH`H|RfHrZhEfTn@`FXzCDdDExEc@lCeAjCsChFSl@gCzGgAtFc@hF[nDaBjIaDbP}BpJiBjLyA`MoE`]m@xCqFtWkP`r@_CxNkAvKiA~TCf^Lbf@Zp}@xAplC`@taA@|@Xdy@dA`c@hBrj@tCpl@zCrf@zA|QzAvRtD~]tBjQjRvxA|Iz|@F~@pDfh@lAzOl@rKVxL@vGMhF[tEyBnHsLbIwh@v^sNrKqYdUsYfXsOtNsf@vg@yW`\\_f@nl@}QrVu}@bmAga@lk@yl@jz@mXj^cy@daAe{@py@m]bYoKfIkp@hd@cp@|_@ct@r\\qi@hSsG`C]JoXbI}L~Cqb@bKac@fIyc@|Fq\\hCuHd@}LfAe[vAii@x@ecAa@yoDiOyLk@mb@M}b@Cyb@h@es@tBqRl@mJd@yP~Amt@bHmp@`Jef@bKeNlCer@vR_~@~YmkAb_@_mAra@m\\bJ_o@hNiYzEqe@rFyq@bDmtBhHqz@tHyv@pPij@vScb@`Tsd@lYkt@dn@mPvQuNvPqY``@gv@|nAig@tt@yRtVg\\~\\_`@vY}UfOmXzMc[vMkWnJeQhIc_@dVoYdUeCdC_xApzAmt@~x@mu@`{@skAxqAia@rc@}RvT{c@fd@}RdQyQjMmPfJuTlJyVzIoX~G_NrCoUxBcSn@aPMqZuAm[mEu[aIeFoAyWiL_TiJwVuMyMaHeM_GiRwGgN{DwLuCeRyC}Q{AkOo@{e@f@kZ|Au{@lEy^vDyFl@{@LKiAu@cCqA_BcBo@{@@i@@aBx@mAdBq@fCGdAGfAJjCh@~B`AdBrAbAzAVr@KB|@PfI~FdlC~@rd@@nT_@|NgBfMyNjd@mNj]wHpR_JvRmF`IqGvG{PtKeWfNsFpEeK|MmF`JkEtJkD|J{BbK}BjNuAfK_@pEYvDo@jOBvNVvLlBnZn@zHlBhUr@nOAdLEnEqArZgA~X}@vUM~D`CfCpBhAxARjJt@tC|CtAzEt@|Fr@tJ{BxJ{@dG}E}Ak`@mLyDiA}GqAmOqB_Ii@{NaA{b@Tot@`Fax@dJsQ|BcXlCgL|@aGb@qO\\eQ{AgJaCiPaIaOwMsUc[mLqM_JkHaL_FkHqBgFs@gMa@oSNc\\SgMkAmPgF{K_HkLqIuD_EoNsOsOcPkL{JoLeHaNmFcNyCyUu@sMn@gLnBaNpEwMpHwPjN{[nVuN`IyPdH_RpDgSjBsOa@gNoAwPoCcQkC}S{B_Ly@kJJoQrA_LtBeOtDsJ`EyN`HkPzMoKfKqKvM{MtSqKpRmJlQ}Xve@qLfPgMzNiJrJyGzGmKlJeE`DwMjIqJfFoDbB_QnGkFnAq[tHw`@nIeUdEkQ~DeMdDkRvGoPpI}EtCqEjCsN`K_KzJgOnNeY`Zoe@tf@}Q|NiQrK}N~GgUlIe[tFkWjAcTNgS_B}ZkEq\\wI}YiIyaLksD{_@oLkTeHgiAw^wcAa_@ml@gR}dA_[eaAu[}NsEgLoDeDeAmQoF{KwDmWoIaH}BqDkA{HeCsDkAkC}@eKiDc\\yKqEuAuXaJiH_C_H}BgDiAsiAe_@yPuFkp@gTe\\qKqLyDc}A}h@wi@_So|@{[kTiHo^_MmdAa[kG_CyIsC{a@iNyd@qO{PcFaT}GaPcGiO{EiLoDquAug@mHmCwe@mSmgAsh@oGaDiLiFei@_Vaj@kVc_@{OwNqGgL}FeKwH}IqLkF}IcEgIgG{QyCiNkEmXuMo`AyNqkAwGco@mBa`@{C{cA_Cou@}AyWqBeTeEgUmG_WiI{U{KsYwRmd@_M{ToNyPsMwLm\\mXcP_SkKsPgJiSyH{V{ZioA{m@clCwY{mAkGsUqF_P_JkTuHuLkMmQmMgN_V_TiQ{M_\\aS_ZyO_R}L}NkMwMwM{MePwVe`@cg@qu@qa@sq@mBsCgAaBaCgDiCiEuJoNeEaGuIcMcUkXgK{LuG_HcIsKw@qAeJ{OeH}MgEyHyBiD_HwHsc@s_@{IuHq@i@{R}OsJsFiFyB_HqBwG{AoIaAiHe@sKCmHxA_HjEyGxG{FdJaErGyGhPo@hBiCpIoBrFkDjHgMzNkHpEqF`CSJuAb@aHpBoIbAcMbAgGf@sIz@qU~BkIl@mEz@wJnDwMjFyHpD_l@dZ}JfFeO`E_J|AiKn@uONoWEmSj@eS|A_SbDqSrEkd@lLyRq@cCeAkC{D}@kBcBxCiPhXgThT_d@~_@sUjRgCtByjAhaAgS~QcJzJwIrJkXja@uj@`hAw]xn@cClEiApBeAcBsAcA_B[}AJyAt@sAjAq@`Ca@jCErCVnCn@~BsAzAcExEua@je@eNfR}LtSuDfIcGrMcSzi@gi@pbB}E~RcB|Fw@bDyElRiDtLyDpOyE~SYfEMjFv@xHf@xEbGh^pE`Wx@tEd@hCvBvHvCtGzExIfGjGvElFrClE`A~BRlBChCi@fBoAv@{AJiAe@yAgDsD{JaQsWeJmKaMmJoZmPqZaSe_@cNmMeAcKZoPhBuJ`DkTpLyTzJySdJgOpIcIbGmWxWyKjKuGrGyFlG{JnPqObSmTbNaSjKa[jQqj@bZwT|NuZrSmXhMoJbDcJrA{Ct@qBjAc@|BM|B^lDjAfBzBf@xCiA|GuCbJkC~WiF`\\uFfZ{Dde@{F|WyDdNiDbKcE|GgDzGoEvASnA^v@nAR`CElBq@xBaJ`Jwh@vm@}CdDyj@vq@yCpDab@tf@iCpDuIxNcBjDmA`DeBjFuC|JqDlTaAzJSbE[tKq@bgAAxAMxP?nB?|BKrVNrVNrVL|MMpI[bF_CrOqD~KmDbHaEhGgD`D_ItGuO`I{VrIoRfF{YpHs{@~QctBxf@iRxD}IbCgJjCqUnGsYlIkPzHsFzCcsAn|@aT|MeQdHaLtB{O^iPoBej@{NaAQmJcBcEU_E]kKI{U~A}e@dOcjA`k@_Bv@wCvAst@f_@ea@pSwDtAyItBcIj@{PmBmRyKyIgImBuAcCiBoEwDyWcTwPqMyHwEc_@eTwJcFqViJ{[_NiYyNgSeMgJkGcGiDkBeAgCqAmNgDqEu@kKm@yCBeEH{]n@sMcBuPkBeSoFcb@sNsLoDkGOiEZsB^qe@lKw^hF{f@pGkXdGmKhDuBz@wKpE{NfHwT~HyI~C_j@bMc_@rKk\\vQwTlMgP|KgFnDeLfJiClCyTpXi^tf@aGvI_ArAmBzCoB|Dy@bBaAnBwYju@uFdOuHjT_Svh@qOz]iPx\\Yl@}R~b@sClGsIzRiB`EcQf`@yXxl@_Sf`@_p@fpAsY|i@wrBvyD{{AlsCq[zg@uUv]kMhOsFnGuFdGwHbH{JpImDdCwDrCcInFaCrAkDfB{E~B{ExB}EvBoDnAwDnA{DfAeEfAyH`B{Cn@gDh@{HdAoHf@iERgGLyDB_EAqFKgFSsESqE[uKgAmSgCgViDwJoAaKkAaLaAuKs@sEQmEEqF?kDDcDFgKf@{Ed@iEl@sHhAyH|AkKlCcEpAwDlA}GhCqJhEaGtCkGdDkGhDkHfE}`@bVcP`KcPvJyRzLmVlOcJxFgDrBaLbH_XnPeXbP_LxGmK|F_SpK}UtKsRnIyEvBgFpBoFzAwCn@}Cp@mIhAoJp@kKf@aK\\chBfCyt@P_v@OkdB`Cuq@f@aY^uSCeNm@eNsAcWsCqRaDaQsE}OuEkIaCcIaC}g@yQ_uA}f@mNaGqDqAgC}@uCqAab@cQmYgOyV_RyHcJ}IoKyXs^oWsb@gNcS{NiR}M_NoLqKcEaDwF}CeGcCsMaE_GmAoESkH_@qIQoHZsFj@cIlBuIdCqHrDyJrGgQdPwDbEaJlN}IrPuG|OmJhWuGjQaKnXe^|}@aGdOqCdHsFtQgDtPqAjHeAlIw@zKaBxVoBd^MrBy@lJo@nGoA`Jk@|DcD|OiItWsD|NkGlW}BxK_Mhn@aLnl@_AdFeA~FiBxIu[x{AsJx`@uBjHsExO{BfIiA`EmD|LsA|EsBpGkFvNgEpKcGbN}AhDiCvFuWzd@cSjYePjWuJfRyItQiM|\\eRfh@{IbVqb@jrAc@|AuBpHsBbHmHnVuHv\\{EtX}B|Zq@rJa@fIStKq@xPMjN@vG?hHGfQg@vKcAxLgBbK}I~\\oK~^mNfe@_Rbh@kCuCoPfY_DtCkCReSjZqD~IyC|JqEdKmDpGq@vByDoCcD}F}EsMsAkDaDqL{FuNuE{I_Rm]{@yA",
+          "maneuvers": [
+            {
+              "type": 1,
+              "instruction": "Drive southeast.",
+              "time": 27.36,
+              "length": 0.058,
+              "begin_shape_index": 0,
+              "end_shape_index": 3
+            },
+            {
+              "type": 9,
+              "instruction": "Bear right onto Im Br\u00fcnnle.",
+              "street_names": ["Im Br\u00fcnnle"],
+              "time": 20.53,
+              "length": 0.096,
+              "begin_shape_index": 3,
+              "end_shape_index": 17
+            },
+            {
+              "type": 10,
+              "instruction": "Turn right onto Mauer\u00e4cker.",
+              "street_names": ["Mauer\u00e4cker"],
+              "time": 22.468,
+              "length": 0.1,
+              "begin_shape_index": 17,
+              "end_shape_index": 20
+            },
+            {
+              "type": 10,
+              "instruction": "Turn right onto Kettenacker Stra\u00dfe/L 253.",
+              "street_names": ["L 253"],
+              "time": 1337.137,
+              "length": 16.691,
+              "begin_shape_index": 20,
+              "end_shape_index": 351
+            },
+            {
+              "type": 26,
+              "instruction": "Enter the roundabout and take the 2nd exit onto K 6736.",
+              "time": 15.599,
+              "length": 0.077,
+              "begin_shape_index": 351,
+              "end_shape_index": 368
+            },
+            {
+              "type": 27,
+              "instruction": "Exit the roundabout onto K 6736.",
+              "street_names": ["K 6736"],
+              "time": 85.914,
+              "length": 0.995,
+              "begin_shape_index": 368,
+              "end_shape_index": 406
+            },
+            {
+              "type": 19,
+              "instruction": "Turn left to take the ramp.",
+              "street_names": ["B 313"],
+              "time": 17.5,
+              "length": 0.109,
+              "begin_shape_index": 406,
+              "end_shape_index": 416
+            },
+            {
+              "type": 10,
+              "instruction": "Turn right to stay on B 313.",
+              "street_names": ["B 313"],
+              "time": 740.313,
+              "length": 11.238,
+              "begin_shape_index": 416,
+              "end_shape_index": 696
+            },
+            {
+              "type": 15,
+              "instruction": "Turn left onto B 312/B 313.",
+              "street_names": ["B 312", "B 313"],
+              "time": 53.56,
+              "length": 0.747,
+              "begin_shape_index": 696,
+              "end_shape_index": 711
+            },
+            {
+              "type": 26,
+              "instruction": "Enter the roundabout and take the 2nd exit onto B 312/B 313.",
+              "time": 12.329,
+              "length": 0.059,
+              "begin_shape_index": 711,
+              "end_shape_index": 722
+            },
+            {
+              "type": 27,
+              "instruction": "Exit the roundabout onto B 312/B 313.",
+              "street_names": ["B 312", "B 313"],
+              "time": 157.486,
+              "length": 2.398,
+              "begin_shape_index": 722,
+              "end_shape_index": 814
+            },
+            {
+              "type": 10,
+              "instruction": "Turn right onto Heerstra\u00dfe/B 312/B 313.",
+              "street_names": ["B 312", "B 313"],
+              "time": 1004.05,
+              "length": 11.446,
+              "begin_shape_index": 814,
+              "end_shape_index": 1167
+            },
+            {
+              "type": 10,
+              "instruction": "Turn right onto Oberamteistra\u00dfe.",
+              "street_names": ["Oberamteistra\u00dfe"],
+              "time": 6.419,
+              "length": 0.009,
+              "begin_shape_index": 1167,
+              "end_shape_index": 1168
+            },
+            {
+              "type": 15,
+              "instruction": "Turn left onto Lederstra\u00dfe.",
+              "street_names": ["Lederstra\u00dfe"],
+              "time": 28.374,
+              "length": 0.054,
+              "begin_shape_index": 1168,
+              "end_shape_index": 1170
+            },
+            {
+              "type": 9,
+              "instruction": "Bear right to stay on Lederstra\u00dfe.",
+              "street_names": ["Lederstra\u00dfe"],
+              "time": 57.135,
+              "length": 0.126,
+              "begin_shape_index": 1170,
+              "end_shape_index": 1177
+            },
+            {
+              "type": 10,
+              "instruction": "Turn right onto Rathausstra\u00dfe.",
+              "street_names": ["Rathausstra\u00dfe"],
+              "time": 77.352,
+              "length": 0.167,
+              "begin_shape_index": 1177,
+              "end_shape_index": 1186
+            },
+            {
+              "type": 4,
+              "instruction": "You have arrived at your destination.",
+              "time": 0.0,
+              "length": 0.0,
+              "begin_shape_index": 1186,
+              "end_shape_index": 1186
+            }
+          ]
+        }
+      ],
+      "summary": {
+        "time": 3663.532,
+        "length": 44.373,
+        "has_toll": false,
+        "has_highway": false,
+        "has_ferry": false
+      }
+    }
+  },
+  "loop": {
+    "exclude_locations": [
+      { "lon": 9.336311, "lat": 48.307309, "heading": 332, "heading_tolerance": 45 }
+    ],
+    "trip": {
+      "legs": [
+        {
+          "shape": "cm__{Agk{|PrMcMnJaFjAiAj@bAx@f@~@D|@]p@y@^qAJ}AI_Ba@qAq@y@}@]_AD{@mGuH{`@tLaMl\\g\\jCURzAxDdXpA~Gl@jFf@jFbB|Wx@zNjBjOV|CFdD_@rFw@lFmAbE{AfD}B`DcI`I_WpVwSvTaNrPkLfPeGXuGJsSyFyIiDoDsB}CmCmFgEuGsFmHgG{AqAgNqK{RiNaQ{IgLiEiNcD{LyA_Nm@cO@gLz@sRnCuYbE{L~AmPf@yPDcLm@sg@cEah@qE{HoAyHmB}EeCoEoCaGsEsP_OoCkBqIaDaMaDuDq@cHw@sIi@qI?o@@sPu@wJeB_Cc@iD{@yF}AaI{BqB{@wAi@oDcBaMqEuHaC_GoAkDo@{Bc@cB[UxFCpFHlKx@`YLxFTxIJrNG|Fk@~GuAnFqChGmFpJwFlIyGxJ}b@tm@mb@ho@seAfaBeo@heAin@deA{S|_@{MtYqGvPgGlScOzf@{e@jtA}Wtp@sNf[gJrRwHhNyKtOoLrNcU`VaH~H{GxIgLfQqDvGmDfHuGlOkIfU_EzMaFvS}Hva@qCvQiDpQwD|OqCxHeD|HgInM_DhEkHlHgFpDcFbDmF`CyFtA_Et@_E^kC@}DSqEg@eHaAoCC{CPsCx@gC`BeBbBaExE{C`EgKdLcD`CcDxAcEfAuCNuCa@yBm@oAa@}BaAeH{C{Bo@wBYkBCeBb@kAx@wAnAaAxAq@jBg@|Bc@bDHhH`At^xAv^h@bPFzC?jCCfCs@zDu@|A{@jA}B~AqCvAiG~DgDfCaFrEwFbFuC|C_JjLg^tf@{KlScHnQgInWgJrVySt[eFnJwEfKkK`W{N~ZcQfZqRvYu\\pc@iVrXeXfWiPzN_Q`NgTnNsLpEiXxIaIdEmNxMoF|GsEhH{GfNwEfMeDxKoK~XiErH_GhI_GlG}FtFc`@x\\wOhNiGjFcG`G{IlLcInNyIxUmChKsI`d@aH`Z_HlRaLpT_OhQiOlL}e@tYam@~_@of@b^{}@`u@wSdNiMdHwOjGyNpF}F~CwFxDeFfFsEdFkFnJgEjKeC|IkC~K_GfVeCtHoC~GwDbHuJ~NsPvUoD~FeB|Dm@fFc@lJa@dGc@dBo@pAeAbAaARmBIuJ]iKAwVTeKb@aEz@y@PkYxJuDpAaZzIwC|AuBhBwBnEmBpGuBrGkAlCqAvB{B~BsDtA\\hEQ|EuDvUgCtSu@~I]tJFlF`@hG`BnKvC|NtCtQxDfYpIro@f@vDhHdi@hDhYxKdgAzFp_@hBxIzDhTzJ~m@|Era@|G`s@`Dt]|BvQtCpQhDzSnDbXrAbT~@rUSh[uBn`@uJzz@oGjk@aCl^_JzgBeDby@RhX`AbYjApR|Drf@~TryBtA|Nj@vOBhP_BxSwBhQuAlIyKfd@sGnWoD`ViBjUcArTwCfb@wDx~@wA~Xq@`_@_@ra@Nzl@lBlfCDdgBExk@HrPfAzTdEv]zDbYzArSp@pWUnX_@vO{@|K}Fzl@eGxm@aDjq@{EngAeAdTqBzYuKzgAuHjm@wE~WaSb{AwEnZ}AzNoAlRyApXsBhTsDxS{AfF_ApD{BtVkDlf@CpNY?}FC_CPiEj@kJfAyIbAmEf@_Dt@iGxByMvH}QlKoFXqFKkHhHuMzYwJrTey@b|Bse@vvAadAjvCeRnf@mMhXcGjHsGfHeK|H_QpLwD|A}[rWkNzQwF`Ng[lh@u_@`u@iJrReJtNwWx]mJ`MwPfReTvRkWjSab@j\\w]`WgUvOcXlPwLrGmLjGew@f_@i`Aje@qOpIqVlRkq@lp@gl@lk@qp@vk@wq@|g@ke@p_@kz@ru@yc@z_@}d@vZqi@~\\wPrLoMxLiQfUkDlE}@gAuAs@qAMyAXuAbAiAvBi@|CiDkDqBuAeu@i[wTwGiSiDcMe@wKJgMbBoPpCae@nLyBh@yQdC{QEks@sCyq@wIkOuF}O{LyMiNab@ug@{g@k\\ee@yQyTkG_TiAqKToJ?_]bJ_j@dE_C`@aA{DaGuOmGkLwE_IqHyGqL{IsQ{G_GkBic@uJcTgHyOkI}~@ge@_WaMeUoHm_@aLsO}Guv@ms@aw@st@md@me@eUmVoRw\\iIiSmFaQ_HkZwRo~@sFo\\gEo[iCsYiA{W]uh@t@kh@\\ciAoGcuBk@kP}C_|@cC{f@cHkhAuJggAkGkl@}LecA{NgbAeR{fAwTwhAyt@weDee@ksBiSw}@wOmu@oV}rAoGaZiE}OmE}N[oAqGcQeHqQiIyQuQk_@eIeQ_I_SkFkPwEwPiEeS{B{OgB{PqAmT_@_TA}NL}FJyFt@yXp@qF`GrA|Bf@lJlE|R~MzJfJ~EdF`BbBrIdMnAvClK|VrEfXkg@pT}v@|\\yq@~YgXrK}VtHqWdGeX|Da[|Bg^Lgq@cBwp@}Cgn@|AgWdB_dA|Q{e@fJi^tC_V~@mTKoTk@yUkBuQcDsMuCkDcA{PgFgNyFuXgMu`Agf@yFuCqoAco@u{@gc@wgAmj@}e@uVqKkF}WiMyaEsuBosAcr@cqAqk@_L_EqMcDsPoCgFg@gL]cLF{S`B}KlAgLzBkKjCaP|FiM`HkMhJeJrHkItI}QtSqStX}M`TgNtUwF`JkTr]u\\di@oJfNoGzHoL|M{N~MyLvJoSvMoLdGyRhIm\\zIqd@pBwVv@ePMqQeAySwBgT_Feo@oQqSoEaO_C_p@yGgPy@eL@uIn@aLvCcH`CiJfEqKxGeKvHscAzy@mZ`VqU~QsM|JwKdJ}I~JqJjNyLvV}LjWgAbCaElI{Xvh@kVx]_HhI{{AjtAqi@bf@}a@f\\kw@|e@_^dV_i@jg@ePtSuWl_@oXla@aS~XyQbU{MzMc[tWgPpL}_@nU}P~KiTfO_LzJ{IlHyIdJa\\f`@oOvP_RpQ_PbMqNlI}UtLaf@lV_QhKqLzIwLzJqR`S{M`PuL|PgLrQiIpNgArBuGpMsFdM_ElKaJ~VaGbSyE~QaEtQaFnVgFz[iFxb@eErb@oDfZqDnX_D|QgFlWiGlWcKp_@wHxScLhXaIjLqLhLsL`JoB|AoKdFgFjCm@ZcG|CcAh@{GpDmNbLwGrJeGbOiC~J{AjKa@|E_@lEW`Ek@b[GpR?tC?lCAra@VdMlBpP`DfYVtWExKWzZaA~OUvB_CpOq@fDsEtMcDrIuG|HoDrCgDbCuOdL{MjIgB~AaN|LmKpJgBbByApAqG~FcJhIqObM{B~BuJxJeGrHaC|DyE`IU`@i@v@k@k@w@g@uAYw@FeA`@}@z@o@pAa@`BMhB@lBVfBf@zAZh@r@x@g@`BOj@_DfJsE`GaMjL{KzH}ObMmCtCsD~DgGlGiVj[wMdN{G`F_IzEiFrBkFxAec@~JsCpAyD`D}FrGcChDyDnKmBhKq@hKGzB[jKa@pKi@zOqArO}@bHcEhVeFlXoGzWaMxa@yOfa@}HnRu_@`u@gKnTyIpT{ErNuBlGkInZuErP_FpPyJpWsL~WcBxCiPhXgThT_d@~_@sUjRgCtByjAhaAgS~QcJzJwIrJkXja@uj@`hAw]xn@cClEiApBeAcBsAcA_B[}AJyAt@sAjAq@`Ca@jCErCVnCn@~BsAzAcExEua@je@eNfR}LtSuDfIcGrMcSzi@gi@pbB}E~RcB|Fw@bDyElRiDtLyDpOyE~SYfEMjFv@xHf@xEbGh^pE`Wx@tEd@hCvBvHvCtGzExIfGjGvElFrClE`A~BRlBChCi@fBoAv@{AJiAe@yAgDsD{JaQsWeJmKaMmJoZmPqZaSe_@cNmMeAcKZoPhBuJ`DkTpLyTzJySdJgOpIcIbGmWxWyKjKuGrGyFlG{JnPqObSmTbNaSjKa[jQqj@bZwT|NuZrSmXhMoJbDcJrA{Ct@qBjAc@|BM|B^lDjAfBzBf@xCiA|GuCbJkC~WiF`\\uFfZ{Dde@{F|WyDdNiDbKcE|GgDzGoEvASnA^v@nAR`CElBq@xBaJ`Jwh@vm@}CdDyj@vq@yCpDab@tf@iCpDuIxNcBjDmA`DeBjFuC|JqDlTaAzJSbE[tKq@bgAAxAMxP?nB?|BKrVNrVNrVL|MMpI[bF_CrOqD~KmDbHaEhGgD`D_ItGuO`I{VrIoRfF{YpHs{@~QctBxf@iRxD}IbCgJjCqUnGsYlIkPzHsFzCcsAn|@aT|MeQdHaLtB{O^iPoBej@{NaAQmJcBcEU_E]kKI{U~A}e@dOcjA`k@_Bv@wCvAst@f_@ea@pSwDtAyItBcIj@{PmBmRyKyIgImBuAcCiBoEwDyWcTwPqMyHwEc_@eTwJcFqViJ{[_NiYyNgSeMgJkGcGiDkBeAgCqAmNgDqEu@kKm@yCBeEH{]n@sMcBuPkBeSoFcb@sNsLoDkGOiEZsB^qe@lKw^hF{f@pGkXdGmKhDuBz@wKpE{NfHwT~HyI~C_j@bMc_@rKk\\vQwTlMgP|KgFnDeLfJiClCyTpXi^tf@aGvI_ArAmBzCoB|Dy@bBaAnBwYju@uFdOuHjT_Svh@qOz]iPx\\Yl@}R~b@sClGsIzRiB`EcQf`@yXxl@_Sf`@_p@fpAsY|i@wrBvyD{{AlsCq[zg@uUv]kMhOsFnGuFdGwHbH{JpImDdCwDrCcInFaCrAkDfB{E~B{ExB}EvBoDnAwDnA{DfAeEfAyH`B{Cn@gDh@{HdAoHf@iERgGLyDB_EAqFKgFSsESqE[uKgAmSgCgViDwJoAaKkAaLaAuKs@sEQmEEqF?kDDcDFgKf@{Ed@iEl@sHhAyH|AkKlCcEpAwDlA}GhCqJhEaGtCkGdDkGhDkHfE}`@bVcP`KcPvJyRzLmVlOcJxFgDrBaLbH_XnPeXbP_LxGmK|F_SpK}UtKsRnIyEvBgFpBoFzAwCn@}Cp@mIhAoJp@kKf@aK\\chBfCyt@P_v@OkdB`Cuq@f@aY^uSCeNm@eNsAcWsCqRaDaQsE}OuEkIaCcIaC}g@yQ_uA}f@mNaGqDqAgC}@uCqAab@cQmYgOyV_RyHcJ}IoKyXs^oWsb@gNcS{NiR}M_NoLqKcEaDwF}CeGcCsMaE_GmAoESkH_@qIQoHZsFj@cIlBuIdCqHrDyJrGgQdPwDbEaJlN}IrPuG|OmJhWuGjQaKnXe^|}@aGdOqCdHsFtQgDtPqAjHeAlIw@zKaBxVoBd^MrBy@lJo@nGoA`Jk@|DcD|OiItWsD|NkGlW}BxK_Mhn@aLnl@_AdFeA~FiBxIu[x{AsJx`@uBjHsExO{BfIiA`EmD|LsA|EsBpGkFvNgEpKcGbN}AhDiCvFuWzd@cSjYePjWuJfRyItQiM|\\eRfh@{IbVqb@jrAc@|AuBpHsBbHmHnVuHv\\{EtX}B|Zq@rJa@fIStKq@xPMjN@vG?hHGfQg@vKcAxLgBbK}I~\\oK~^mNfe@_Rbh@kCuCoPfY_DtCkCReSjZqD~IyC|JqEdKmDpGq@vByDoCcD}F}EsMsAkDaDqL{FuNuE{I_Rm]{@yA",
+          "maneuvers": [
+            {
+              "type": 1,
+              "instruction": "Drive southeast.",
+              "time": 27.36,
+              "length": 0.058,
+              "begin_shape_index": 0,
+              "end_shape_index": 3
+            },
+            {
+              "type": 9,
+              "instruction": "Bear right onto Im Br\u00fcnnle.",
+              "street_names": ["Im Br\u00fcnnle"],
+              "time": 20.53,
+              "length": 0.096,
+              "begin_shape_index": 3,
+              "end_shape_index": 17
+            },
+            {
+              "type": 10,
+              "instruction": "Turn right onto Mauer\u00e4cker.",
+              "street_names": ["Mauer\u00e4cker"],
+              "time": 22.468,
+              "length": 0.1,
+              "begin_shape_index": 17,
+              "end_shape_index": 20
+            },
+            {
+              "type": 10,
+              "instruction": "Turn right onto Kettenacker Stra\u00dfe/L 253.",
+              "street_names": ["Kettenacker Stra\u00dfe", "L 253"],
+              "time": 29.973,
+              "length": 0.374,
+              "begin_shape_index": 20,
+              "end_shape_index": 40
+            },
+            {
+              "type": 9,
+              "instruction": "Bear right onto Bergstra\u00dfe/K 6742. Continue on K 6742.",
+              "street_names": ["K 6742"],
+              "time": 104.407,
+              "length": 1.213,
+              "begin_shape_index": 40,
+              "end_shape_index": 96
+            },
+            {
+              "type": 15,
+              "instruction": "Turn left onto Zwiefalter Stra\u00dfe/B 312. Continue on B 312.",
+              "street_names": ["B 312"],
+              "time": 157.056,
+              "length": 2.292,
+              "begin_shape_index": 96,
+              "end_shape_index": 191
+            },
+            {
+              "type": 10,
+              "instruction": "Turn right to stay on B 312.",
+              "street_names": ["B 312"],
+              "time": 163.592,
+              "length": 2.492,
+              "begin_shape_index": 191,
+              "end_shape_index": 276
+            },
+            {
+              "type": 10,
+              "instruction": "Turn right onto Hauptstra\u00dfe/B 312.",
+              "street_names": ["Hauptstra\u00dfe", "B 312"],
+              "time": 22.065,
+              "length": 0.328,
+              "begin_shape_index": 276,
+              "end_shape_index": 297
+            },
+            {
+              "type": 15,
+              "instruction": "Turn left onto Wilsinger Stra\u00dfe/K 6740. Continue on K 6740.",
+              "street_names": ["K 6740"],
+              "time": 315.671,
+              "length": 3.648,
+              "begin_shape_index": 297,
+              "end_shape_index": 389
+            },
+            {
+              "type": 10,
+              "instruction": "Turn right onto Steinhilber Stra\u00dfe/K 6739. Continue on K 6739.",
+              "street_names": ["K 6739"],
+              "time": 271.192,
+              "length": 3.135,
+              "begin_shape_index": 389,
+              "end_shape_index": 450
+            },
+            {
+              "type": 26,
+              "instruction": "Enter the roundabout and take the 1st exit onto Heerstra\u00dfe.",
+              "time": 6.524,
+              "length": 0.037,
+              "begin_shape_index": 450,
+              "end_shape_index": 457
+            },
+            {
+              "type": 27,
+              "instruction": "Exit the roundabout onto Heerstra\u00dfe.",
+              "street_names": ["Heerstra\u00dfe"],
+              "time": 105.388,
+              "length": 1.218,
+              "begin_shape_index": 457,
+              "end_shape_index": 485
+            },
+            {
+              "type": 10,
+              "instruction": "Turn right onto K 6736.",
+              "street_names": ["K 6736"],
+              "time": 304.601,
+              "length": 3.543,
+              "begin_shape_index": 485,
+              "end_shape_index": 555
+            },
+            {
+              "type": 10,
+              "instruction": "Turn right.",
+              "time": 21.845,
+              "length": 0.231,
+              "begin_shape_index": 555,
+              "end_shape_index": 566
+            },
+            {
+              "type": 10,
+              "instruction": "Turn right onto B 312.",
+              "street_names": ["B 312"],
+              "time": 558.262,
+              "length": 8.478,
+              "begin_shape_index": 566,
+              "end_shape_index": 776
+            },
+            {
+              "type": 26,
+              "instruction": "Enter the roundabout and take the 2nd exit onto Reutlinger Stra\u00dfe/B 312.",
+              "time": 10.645,
+              "length": 0.052,
+              "begin_shape_index": 776,
+              "end_shape_index": 790
+            },
+            {
+              "type": 27,
+              "instruction": "Exit the roundabout onto Reutlinger Stra\u00dfe/B 312. Continue on B 312.",
+              "street_names": ["B 312"],
+              "time": 123.805,
+              "length": 1.883,
+              "begin_shape_index": 790,
+              "end_shape_index": 851
+            },
+            {
+              "type": 26,
+              "instruction": "Enter the roundabout and take the 2nd exit onto B 312/B 313.",
+              "time": 12.329,
+              "length": 0.059,
+              "begin_shape_index": 851,
+              "end_shape_index": 862
+            },
+            {
+              "type": 27,
+              "instruction": "Exit the roundabout onto B 312/B 313.",
+              "street_names": ["B 312", "B 313"],
+              "time": 157.486,
+              "length": 2.398,
+              "begin_shape_index": 862,
+              "end_shape_index": 954
+            },
+            {
+              "type": 10,
+              "instruction": "Turn right onto Heerstra\u00dfe/B 312/B 313.",
+              "street_names": ["B 312", "B 313"],
+              "time": 1004.05,
+              "length": 11.446,
+              "begin_shape_index": 954,
+              "end_shape_index": 1307
+            },
+            {
+              "type": 10,
+              "instruction": "Turn right onto Oberamteistra\u00dfe.",
+              "street_names": ["Oberamteistra\u00dfe"],
+              "time": 6.419,
+              "length": 0.009,
+              "begin_shape_index": 1307,
+              "end_shape_index": 1308
+            },
+            {
+              "type": 15,
+              "instruction": "Turn left onto Lederstra\u00dfe.",
+              "street_names": ["Lederstra\u00dfe"],
+              "time": 28.374,
+              "length": 0.054,
+              "begin_shape_index": 1308,
+              "end_shape_index": 1310
+            },
+            {
+              "type": 9,
+              "instruction": "Bear right to stay on Lederstra\u00dfe.",
+              "street_names": ["Lederstra\u00dfe"],
+              "time": 57.135,
+              "length": 0.126,
+              "begin_shape_index": 1310,
+              "end_shape_index": 1317
+            },
+            {
+              "type": 10,
+              "instruction": "Turn right onto Rathausstra\u00dfe.",
+              "street_names": ["Rathausstra\u00dfe"],
+              "time": 77.352,
+              "length": 0.167,
+              "begin_shape_index": 1317,
+              "end_shape_index": 1326
+            },
+            {
+              "type": 4,
+              "instruction": "You have arrived at your destination.",
+              "time": 0.0,
+              "length": 0.0,
+              "begin_shape_index": 1326,
+              "end_shape_index": 1326
+            }
+          ]
+        }
+      ],
+      "summary": {
+        "time": 3608.539,
+        "length": 43.441,
+        "has_toll": false,
+        "has_highway": false,
+        "has_ferry": false
+      }
+    }
+  },
+  "holzelfingen": {
+    "exclude_locations": [
+      { "lon": 9.263443, "lat": 48.410399, "heading": 323, "heading_tolerance": 45 }
+    ],
+    "trip": {
+      "legs": [
+        {
+          "shape": "cm__{Agk{|PrMcMnJaFjAiAj@bAx@f@~@D|@]p@y@^qAJ}AI_Ba@qAq@y@}@]_AD{@mGuH{`@tLaMl\\g\\jCURzAxDdXpA~Gl@jFf@jFbB|Wx@zNjBjOV|CFdD_@rFw@lFmAbE{AfD}B`DcI`I_WpVwSvTaNrPkLfPeGXuGJsSyFyIiDoDsB}CmCmFgEuGsFmHgG{AqAgNqK{RiNaQ{IgLiEiNcD{LyA_Nm@cO@gLz@sRnCuYbE{L~AmPf@yPDcLm@sg@cEah@qE{HoAyHmB}EeCoEoCaGsEsP_OoCkBqIaDaMaDuDq@cHw@sIi@qI?o@@sPu@wJeB_Cc@iD{@yF}AaI{BqB{@wAi@oDcBaMqEuHaC_GoAkDo@{Bc@cB[UxFCpFHlKx@`YLxFTxIJrNG|Fk@~GuAnFqChGmFpJwFlIyGxJ}b@tm@mb@ho@seAfaBeo@heAin@deA{S|_@{MtYqGvPgGlScOzf@{e@jtA}Wtp@sNf[gJrRwHhNyKtOoLrNcU`VaH~H{GxIgLfQqDvGmDfHuGlOkIfU_EzMaFvS}Hva@qCvQiDpQwD|OqCxHeD|HgInM_DhEkHlHgFpDcFbDmF`CyFtA_Et@_E^kC@}DSqEg@eHaAoCC{CPsCx@gC`BeBbBaExE{C`EgKdLcD`CcDxAcEfAuCNuCa@yBm@oAa@}BaAeH{C{Bo@wBYkBCeBb@kAx@wAnAaAxAq@jBg@|Bc@bDHhH`At^xAv^h@bPFzC?jCCfCs@zDu@|A{@jA}B~AqCvAiG~DgDfCaFrEwFbFuC|C_JjLg^tf@{KlScHnQgInWgJrVySt[eFnJwEfKkK`W{N~ZcQfZqRvYu\\pc@iVrXeXfWiPzN_Q`NgTnNsLpEiXxIaIdEmNxMoF|GsEhH{GfNwEfMeDxKoK~XiErH_GhI_GlG}FtFc`@x\\wOhNiGjFcG`G{IlLcInNyIxUmChKsI`d@aH`Z_HlRaLpT_OhQiOlL}e@tYam@~_@of@b^{}@`u@wSdNiMdHwOjGyNpF}F~CwFxDeFfFsEdFkFnJgEjKeC|IkC~K_GfVeCtHoC~GwDbHuJ~NsPvUoD~FeB|Dm@fFc@lJa@dGc@dBo@pAeAbAaARmBIuJ]iKAwVTeKb@aEz@y@PkYxJuDpAaZzIwC|AuBhBwBnEmBpGuBrGkAlCqAvB{B~BsDtAmLpDmOrEuMjDea@`LmOvEoBl@{T|G{GdDuGzDgHrFeHtGqK~LaI~NcJ`SgF`OsG|XcIjf@wClOcHnVmIhPkY~]uJhKiIbKgVp\\{Rd\\yQj^gUjb@uP~ZsJvRaI`WiElTwChXa@la@m@tl@e@|d@}Ath@iDzo@_Dlc@oDn]iInn@wDbXcEfWwD|QcDnNsDrMsH~SgIvM}FxGcGfGeFjEyHhEaIdDeHdB{HjA_IZiKQgJaAcJ{B{IwD}M_Hm{@kj@ie@c[_]eUe_@wV_uAo{@s^yRySkJuRyFyNyCkK{AyM}@}Oc@uN`@kM`AoNrDqLfEuNtHyKjIkLnKoKnLwL|PqJhPeG|LkNx\\kKh^eDxNoClOqClQqBhQaBdRcCn^aCdXyBlP}C`OgCdJgC`HgEfKaGnKuEhGmApAmLtLiNrJqMvHoe@`XcTfMyRpMiIpGsGfGcMxNqJ~NkIlOmGhOa`@vpA{G~ReG~NmF`LuEpIaHpKsItJeI|G}GzDmFtCcIdCuGnAgIp@}KSaH_@oHmA{G{BqGqCeHqDeFoDom@eh@_PoMaMaH{JgDuGaBoHeA{JKuIViLfBgMfD}KdFcJfFmNzJaOxKyLvKqL~LgKxLcGtHsJlMmItMyUbb@oQr\\_k@zhAuTxb@qJvPwGjLmPpVgPvSePtQsO~N}OhMaMtI}NbJ}MdH_PnHmYzJmLzC{MlCsHr@mGPeJH_Lu@eLcBaLmDiVmIcMcCgJkBaO}@kOAu|AdG}_@|@wUd@eT_@eNQs^D_LM_h@OcSTs\\dCaXpCeXjFkWjGo\\tLyVvJ_lBpy@kg@pT}v@|\\yq@~YgXrK}VtHqWdGeX|Da[|Bg^Lgq@cBwp@}Cgn@|AgWdB_dA|Q{e@fJi^tC_V~@mTKoTk@yUkBuQcDsMuCkDcA{PgFgNyFuXgMu`Agf@yFuCqoAco@u{@gc@wgAmj@}e@uVqKkF}WiMyaEsuBosAcr@cqAqk@_L_EqMcDsPoCgFg@gL]cLF{S`B}KlAgLzBkKjCaP|FiM`HkMhJeJrHkItI}QtSqStX}M`TgNtUwF`JkTr]u\\di@oJfNoGzHoL|M{N~MyLvJoSvMoLdGyRhIm\\zIqd@pBwVv@ePMqQeAySwBgT_Feo@oQqSoEaO_C_p@yGgPy@eL@uIn@aLvCcH`CiJfEqKxGeKvHscAzy@mZ`VqU~QsM|JwKdJ}I~JqJjNyLvV}LjWgAbCaElI{Xvh@kVx]_HhI{{AjtAqi@bf@}a@f\\kw@|e@_^dV_i@jg@ePtSuWl_@oXla@aS~XyQbU{MzMc[tWgPpL}_@nU}P~KiTfO_LzJ{IlHyIdJa\\f`@oOvP_RpQ_PbMqNlI}UtLaf@lV_QhKqLzIwLzJqR`S{M`PuL|PgLrQiIpNgArBuGpMsFdM_ElKaJ~VaGbSyE~QaEtQaFnVgFz[iFxb@eErb@oDfZqDnX_D|QgFlWiGlWcKp_@wHxScLhXaIjLqLhLsL`JoB|AoKdFgFjCm@ZcG|CcAh@{GpDmNbLwGrJeGbOiC~J{AjKa@|E_@lEW`Ek@b[GpR?tC?lCAra@VdMlBpP`DfYVtWExKWzZaA~OUvB_CpOq@fDsEtMcDrIuG|HoDrCgDbCuOdL{MjIgB~AaN|LmKpJgBbByApAqG~FcJhIqObM{B~BuJxJeGrHaC|DyE`IU`@i@v@k@k@w@g@uAYw@FeA`@}@z@o@pAa@`BMhB@lBVfBf@zAZh@r@x@g@`BOj@_DfJsE`GaMjL{KzH}ObMmCtCsD~DgGlGiVj[wMdN{G`F_IzEiFrBkFxAec@~JsCpAyD`D}FrGkBqDiCuBgBGcBPoBByTlEmMxBoLxBkWvDoLpBwJ~AkJfBkTvE_g@`KoSlDgIfAyNdBcIlAkR`CeOtA_E`@}WzBg]jCoTvBia@|Fui@~IkmAxRsu@pNcEh@eJcCsFoEmCeFyA{C_DxG_LnWqJdQgKhQ}OnQ}MxN_LfNsFbIyEjCoKnKcDvB{AbAiKlB{@FcV`ByV~Bg_@dDwa@~CyYtBaQ|@wRbAaTp@mSOyRo@i]wAo~@_GeaBgKwXgAs_@Yil@D{cAx@seBHkLBkgAJyRn@yOtAiMhBoLxBwIdDsHjDoCnAkAl@cI|E}JbI_OxMwZx]ic@xm@aa@`q@qTbe@oGfQ}FxRiFrTqFr\\sEx^iEv\\wBnN}G`_@sFnToHpV_P~]qPhWiMzNeOjNoO`KePbIuJbDyOpD{IhA{Nt@cH~@uDpBkFnGoL|O}CpBoDhAmAN{BTq^?gJ?{@BkGJmFzAqFdCkGdEuAlAoFrGoGzHmTn[aFrHiBfCwBxCkIhL_CzDsEhIyEtKoF|MeEvLyDjOuDrPuGvSeMt[_PzZ_a@|n@iUnUwSrLiw@rc@_WrI}X`IoXrK_P`GoL|CmMbAwXFim@bFaM{@cKcF}O}NqN_U}Rkd@}FaIiLmIyS}OcEw@sE|AwEdEgHhRwOre@qVnl@yRdk@oM~XuR~UwMzJuQrJ_I~ImNrTyExGeG`FmRlIuMrL_JlRsGfVaDdOcB|PKhQz@vRrB`U~Ft]|Rrq@nPb^lQ~[`GbIvGzHhJ|Gh]vSvRtLtK|GvDjBjNtEpHxA|T|BtI|@lLnBdLpCxHfDfk@jW~DdBdEbAbFh@zN?dHFzFv@tGbBzGhDpGfE`LvIbJ~HzFtEtKfJdBdChAnCp@dCFpF?xOe@jPa@xJo@hGgBbNsDvWiA|HyDzVqBxM{A~I{Mfw@YpBsLoDkGOiEZsB^qe@lKw^hF{f@pGkXdGmKhDuBz@wKpE{NfHwT~HyI~C_j@bMc_@rKk\\vQwTlMgP|KgFnDeLfJiClCyTpXi^tf@aGvI_ArAmBzCoB|Dy@bBaAnBwYju@uFdOuHjT_Svh@qOz]iPx\\Yl@}R~b@sClGsIzRiB`EcQf`@yXxl@_Sf`@_p@fpAsY|i@wrBvyD{{AlsCq[zg@uUv]kMhOsFnGuFdGwHbH{JpImDdCwDrCcInFaCrAkDfB{E~B{ExB}EvBoDnAwDnA{DfAeEfAyH`B{Cn@gDh@{HdAoHf@iERgGLyDB_EAqFKgFSsESqE[uKgAmSgCgViDwJoAaKkAaLaAuKs@sEQmEEqF?kDDcDFgKf@{Ed@iEl@sHhAyH|AkKlCcEpAwDlA}GhCqJhEaGtCkGdDkGhDkHfE}`@bVcP`KcPvJyRzLmVlOcJxFgDrBaLbH_XnPeXbP_LxGmK|F_SpK}UtKsRnIyEvBgFpBoFzAwCn@}Cp@mIhAoJp@kKf@aK\\chBfCyt@P_v@OkdB`Cuq@f@aY^uSCeNm@eNsAcWsCqRaDaQsE}OuEkIaCcIaC}g@yQ_uA}f@mNaGqDqAgC}@uCqAab@cQmYgOyV_RyHcJ}IoKyXs^oWsb@gNcS{NiR}M_NoLqKcEaDwF}CeGcCsMaE_GmAoESkH_@qIQoHZsFj@cIlBuIdCqHrDyJrGgQdPwDbEaJlN}IrPuG|OmJhWuGjQaKnXe^|}@aGdOqCdHsFtQgDtPqAjHeAlIw@zKaBxVoBd^MrBy@lJo@nGoA`Jk@|DcD|OiItWsD|NkGlW}BxK_Mhn@aLnl@_AdFeA~FiBxIu[x{AsJx`@uBjHsExO{BfIiA`EmD|LsA|EsBpGkFvNgEpKcGbN}AhDiCvFuWzd@cSjYePjWuJfRyItQiM|\\eRfh@{IbVqb@jrAc@|AuBpHsBbHmHnVuHv\\{EtX}B|Zq@rJa@fIStKq@xPMjN@vG?hHGfQg@vKcAxLgBbK}I~\\oK~^mNfe@_Rbh@kCuCoPfY_DtCkCReSjZqD~IyC|JqEdKmDpGq@vByDoCcD}F}EsMsAkDaDqL{FuNuE{I_Rm]{@yA",
+          "maneuvers": [
+            {
+              "type": 1,
+              "instruction": "Drive southeast.",
+              "time": 27.36,
+              "length": 0.058,
+              "begin_shape_index": 0,
+              "end_shape_index": 3
+            },
+            {
+              "type": 9,
+              "instruction": "Bear right onto Im Br\u00fcnnle.",
+              "street_names": ["Im Br\u00fcnnle"],
+              "time": 20.53,
+              "length": 0.096,
+              "begin_shape_index": 3,
+              "end_shape_index": 17
+            },
+            {
+              "type": 10,
+              "instruction": "Turn right onto Mauer\u00e4cker.",
+              "street_names": ["Mauer\u00e4cker"],
+              "time": 22.468,
+              "length": 0.1,
+              "begin_shape_index": 17,
+              "end_shape_index": 20
+            },
+            {
+              "type": 10,
+              "instruction": "Turn right onto Kettenacker Stra\u00dfe/L 253.",
+              "street_names": ["Kettenacker Stra\u00dfe", "L 253"],
+              "time": 29.973,
+              "length": 0.374,
+              "begin_shape_index": 20,
+              "end_shape_index": 40
+            },
+            {
+              "type": 9,
+              "instruction": "Bear right onto Bergstra\u00dfe/K 6742. Continue on K 6742.",
+              "street_names": ["K 6742"],
+              "time": 104.407,
+              "length": 1.213,
+              "begin_shape_index": 40,
+              "end_shape_index": 96
+            },
+            {
+              "type": 15,
+              "instruction": "Turn left onto Zwiefalter Stra\u00dfe/B 312. Continue on B 312.",
+              "street_names": ["B 312"],
+              "time": 157.056,
+              "length": 2.292,
+              "begin_shape_index": 96,
+              "end_shape_index": 191
+            },
+            {
+              "type": 10,
+              "instruction": "Turn right to stay on B 312.",
+              "street_names": ["B 312"],
+              "time": 163.592,
+              "length": 2.492,
+              "begin_shape_index": 191,
+              "end_shape_index": 276
+            },
+            {
+              "type": 10,
+              "instruction": "Turn right onto Hauptstra\u00dfe/B 312. Continue on B 312.",
+              "street_names": ["B 312"],
+              "time": 1021.961,
+              "length": 15.585,
+              "begin_shape_index": 276,
+              "end_shape_index": 704
+            },
+            {
+              "type": 26,
+              "instruction": "Enter the roundabout and take the 2nd exit onto Reutlinger Stra\u00dfe/B 312.",
+              "time": 10.645,
+              "length": 0.052,
+              "begin_shape_index": 704,
+              "end_shape_index": 718
+            },
+            {
+              "type": 27,
+              "instruction": "Exit the roundabout onto Reutlinger Stra\u00dfe/B 312.",
+              "street_names": ["Reutlinger Stra\u00dfe", "B 312"],
+              "time": 27.903,
+              "length": 0.421,
+              "begin_shape_index": 718,
+              "end_shape_index": 738
+            },
+            {
+              "type": 10,
+              "instruction": "Turn right onto L 387.",
+              "street_names": ["L 387"],
+              "time": 85.634,
+              "length": 1.108,
+              "begin_shape_index": 738,
+              "end_shape_index": 771
+            },
+            {
+              "type": 15,
+              "instruction": "Turn left onto L 230.",
+              "street_names": ["L 230"],
+              "time": 23.596,
+              "length": 0.229,
+              "begin_shape_index": 771,
+              "end_shape_index": 779
+            },
+            {
+              "type": 9,
+              "instruction": "Bear right onto L 387.",
+              "street_names": ["L 387"],
+              "time": 473.096,
+              "length": 6.136,
+              "begin_shape_index": 779,
+              "end_shape_index": 965
+            },
+            {
+              "type": 10,
+              "instruction": "Turn right onto Wilhelmstra\u00dfe/B 312/B 313.",
+              "street_names": ["B 312", "B 313"],
+              "time": 785.697,
+              "length": 8.125,
+              "begin_shape_index": 965,
+              "end_shape_index": 1219
+            },
+            {
+              "type": 10,
+              "instruction": "Turn right onto Oberamteistra\u00dfe.",
+              "street_names": ["Oberamteistra\u00dfe"],
+              "time": 6.419,
+              "length": 0.009,
+              "begin_shape_index": 1219,
+              "end_shape_index": 1220
+            },
+            {
+              "type": 15,
+              "instruction": "Turn left onto Lederstra\u00dfe.",
+              "street_names": ["Lederstra\u00dfe"],
+              "time": 28.374,
+              "length": 0.054,
+              "begin_shape_index": 1220,
+              "end_shape_index": 1222
+            },
+            {
+              "type": 9,
+              "instruction": "Bear right to stay on Lederstra\u00dfe.",
+              "street_names": ["Lederstra\u00dfe"],
+              "time": 57.135,
+              "length": 0.126,
+              "begin_shape_index": 1222,
+              "end_shape_index": 1229
+            },
+            {
+              "type": 10,
+              "instruction": "Turn right onto Rathausstra\u00dfe.",
+              "street_names": ["Rathausstra\u00dfe"],
+              "time": 77.352,
+              "length": 0.167,
+              "begin_shape_index": 1229,
+              "end_shape_index": 1238
+            },
+            {
+              "type": 4,
+              "instruction": "You have arrived at your destination.",
+              "time": 0.0,
+              "length": 0.0,
+              "begin_shape_index": 1238,
+              "end_shape_index": 1238
+            }
+          ]
+        }
+      ],
+      "summary": {
+        "time": 3123.206,
+        "length": 38.64,
+        "has_toll": false,
+        "has_highway": false,
+        "has_ferry": false
+      }
+    }
+  }
+}

@@ -12,6 +12,7 @@ are the ones the app sends (`core/api`). Formatted with Biome (`pnpm fix`), like
 | `route/koeln-car-stop.json` | the same trip with a stop at the main station (6.9573, 50.9430): two legs |
 | `route/koeln-duesseldorf-alternatives.json` | car, Köln-Ehrenfeld → Düsseldorf (6.7735, 51.2277), `alternates: 2`, **without** `date_time`: with `date_time: {type: 0}`, as the apps send it, this Valhalla answers one route and no alternatives |
 | `route/koeln-bike.json`, `route/koeln-walk-de.json` | bicycle (English) and pedestrian (German, with alternatives), Kölner Dom → Rheinpark |
+| `route/geisingen-reutlingen-alternatives.json` | the web app's fixture (`apps/web/src/directions/fixtures`, recorded on 2026-12-04): car, Geisingen (9.402225, 48.234986) → Reutlingen (9.211414, 48.491951), live traffic, English. `trip`: the one route Valhalla gives (`alternates: 2`); `holzelfingen`, `loop`, `trochtelfingen`: the same request with one spot of it in `exclude_locations` (no `alternates`), as `exclusionSpots` picks them |
 | `route/error-154.json` | walking Köln → Amsterdam |
 | `route/error-171.json` | car to a point in the North Sea |
 | `route/error-443.json` | `trace_attributes` with `shape_match: edge_walk` on a line that is no road |

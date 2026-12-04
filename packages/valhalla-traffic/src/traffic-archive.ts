@@ -1,5 +1,6 @@
 import { closeSync, fstatSync, openSync, readSync, writeSync } from "node:fs";
-import { decodeGraphId, tileKeyFromPath, tileKeyOf } from "./graph-id.ts";
+import { decodeGraphId, tileKeyOf } from "./graph-id.ts";
+import { listTarTiles } from "./tar.ts";
 import { type DecodedTrafficSpeed, decodeTrafficSpeed, NO_TRAFFIC } from "./traffic-speed.ts";
 
 /**
@@ -15,7 +16,6 @@ import { type DecodedTrafficSpeed, decodeTrafficSpeed, NO_TRAFFIC } from "./traf
  * The file size never changes; we only overwrite existing speed slots.
  */
 
-const TAR_BLOCK = 512;
 const HEADER_BYTES = 32;
 const SPEED_BYTES = 8;
 
@@ -156,67 +156,15 @@ export class TrafficArchive {
   }
 
   private index(): void {
-    const size = fstatSync(this.fd).size;
-    const header = Buffer.alloc(TAR_BLOCK);
     const tileHeader = Buffer.alloc(HEADER_BYTES);
-    let pos = 0;
-    let longName: string | undefined;
-
-    while (pos + TAR_BLOCK <= size) {
-      readSync(this.fd, header, 0, TAR_BLOCK, pos);
-      if (header.every((b) => b === 0)) break; // end-of-archive marker
-
-      const entrySize = parseOctal(header.subarray(124, 136));
-      const type = String.fromCharCode(header[156] ?? 0);
-      const dataOffset = pos + TAR_BLOCK;
-      const name =
-        longName ??
-        joinUstarName(cString(header.subarray(345, 500)), cString(header.subarray(0, 100)));
-      longName = undefined;
-
-      if (type === "L") {
-        const buf = Buffer.alloc(entrySize);
-        readSync(this.fd, buf, 0, entrySize, dataOffset);
-        longName = cString(buf);
-      } else if ((type === "0" || type === "\0") && name.endsWith(".gph")) {
-        const tileKey = tileKeyFromPath(name);
-        if (tileKey !== undefined && entrySize >= HEADER_BYTES) {
-          readSync(this.fd, tileHeader, 0, HEADER_BYTES, dataOffset);
-          const edgeCount = tileHeader.readUInt32LE(16);
-          const version = tileHeader.readUInt32LE(20);
-          if (HEADER_BYTES + edgeCount * SPEED_BYTES <= entrySize) {
-            this.tiles.set(tileKey, {
-              tileKey,
-              path: name,
-              offset: dataOffset,
-              edgeCount,
-              version,
-            });
-          }
-        }
+    for (const { tileKey, path, offset, size } of listTarTiles(this.fd, fstatSync(this.fd).size)) {
+      if (size < HEADER_BYTES) continue;
+      readSync(this.fd, tileHeader, 0, HEADER_BYTES, offset);
+      const edgeCount = tileHeader.readUInt32LE(16);
+      const version = tileHeader.readUInt32LE(20);
+      if (HEADER_BYTES + edgeCount * SPEED_BYTES <= size) {
+        this.tiles.set(tileKey, { tileKey, path, offset, edgeCount, version });
       }
-
-      pos = dataOffset + Math.ceil(entrySize / TAR_BLOCK) * TAR_BLOCK;
     }
   }
-}
-
-function cString(buf: Buffer): string {
-  const end = buf.indexOf(0);
-  return buf.toString("utf8", 0, end === -1 ? buf.length : end);
-}
-
-function joinUstarName(prefix: string, name: string): string {
-  return prefix ? `${prefix}/${name}` : name;
-}
-
-function parseOctal(buf: Buffer): number {
-  // GNU base-256 encoding for large sizes
-  if ((buf[0] ?? 0) & 0x80) {
-    let value = 0;
-    for (let i = 1; i < buf.length; i++) value = value * 256 + (buf[i] ?? 0);
-    return value;
-  }
-  const text = cString(buf).trim();
-  return text ? Number.parseInt(text, 8) : 0;
 }

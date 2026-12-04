@@ -2,6 +2,8 @@ import { existsSync, statSync } from "node:fs";
 import {
   congestionFromRatio,
   encodeTrafficSpeed,
+  ShortcutIndex,
+  type ShortcutIndexStats,
   TrafficArchive,
 } from "@openwebmap/valhalla-traffic";
 import type { EdgeSpeed } from "./sources/types.ts";
@@ -11,6 +13,12 @@ export interface LiveTrafficStatus {
   enabled: boolean;
   edgesWithTraffic: number;
   closedEdges: number;
+  /** Shortcut edges written along (closed or slowed with their regular edges). */
+  shortcutsWithTraffic: number;
+  closedShortcuts: number;
+  /** The shortcut index of the current graph, or why there is none. */
+  shortcutIndex?: ShortcutIndexStats;
+  shortcutIndexError?: string;
   lastWriteAt?: string;
   /** Result of the reset when the archive was opened (leftovers of a previous writer). */
   lastReset?: { at: string; slotsCleared: number; bytesWritten: number };
@@ -20,6 +28,10 @@ export interface LiveTrafficStatus {
 /**
  * Keeps Valhalla's traffic.tar in sync with the merged edge speeds of all sources.
  * Only changed slots are written; edges that disappeared are reset to "no live data".
+ *
+ * Shortcut edges get live data too, derived from their regular edges (`ShortcutIndex`):
+ * bidirectional A* and the matrix route over shortcuts and read only the shortcut's own slot,
+ * so without this they drive through closures (routes over `max_timedep_distance`).
  */
 export class LiveTrafficWriter {
   private archive: TrafficArchive | undefined;
@@ -28,12 +40,24 @@ export class LiveTrafficWriter {
   /** What this process wrote into the archive, by edge (see `EdgeValues`). */
   private written = EdgeValues.empty;
   private readonly tarPath: string;
+  /** Valhalla's tile extract, for the shortcut index ("" = no shortcuts). */
+  private readonly tilesPath: string;
+  private shortcuts: ShortcutIndex | undefined;
+  /** The tile extract as it was when the index was last built or tried (see `extractId`). */
+  private shortcutsFrom: string | undefined;
   private readonly lock: WriterLock | undefined;
   readonly status: LiveTrafficStatus;
 
-  constructor(tarPath: string) {
+  constructor(tarPath: string, tilesPath = "") {
     this.tarPath = tarPath;
-    this.status = { enabled: tarPath !== "", edgesWithTraffic: 0, closedEdges: 0 };
+    this.tilesPath = tilesPath;
+    this.status = {
+      enabled: tarPath !== "",
+      edgesWithTraffic: 0,
+      closedEdges: 0,
+      shortcutsWithTraffic: 0,
+      closedShortcuts: 0,
+    };
     this.lock = tarPath ? new WriterLock(`${tarPath}.lock`) : undefined;
   }
 
@@ -83,10 +107,58 @@ export class LiveTrafficWriter {
       };
       delete this.status.error;
       this.written = EdgeValues.empty;
+      this.loadShortcuts(this.archive);
       return this.archive;
     } catch (err) {
       this.status.error = `cannot open traffic archive: ${(err as Error).message}`;
       return undefined;
+    }
+  }
+
+  /**
+   * Builds the shortcut index of the graph that belongs to the archive just opened. Without
+   * it only regular edges get live data.
+   *
+   * Takes ~6 s for DE+NL+BE+LU and blocks the event loop meanwhile (the API answers late):
+   * once at startup, and once after each graph rebuild. Peak memory ~130 MB on top of the
+   * service, ~56 MB kept.
+   */
+  private loadShortcuts(archive: TrafficArchive): void {
+    this.shortcuts = undefined;
+    delete this.status.shortcutIndex;
+    delete this.status.shortcutIndexError;
+    if (!this.tilesPath) return;
+    this.shortcutsFrom = this.extractId();
+    if (this.shortcutsFrom === "") {
+      this.status.shortcutIndexError = `tile extract not found at ${this.tilesPath}`;
+      return;
+    }
+    try {
+      const index = ShortcutIndex.fromTar(this.tilesPath);
+      // Both files come from one graph build and are swapped together (swap-staged.sh moves
+      // the directory). A sanity check against a mismatched pair, which would write live data
+      // onto the wrong edges: two builds almost never agree on every tile's edge count.
+      for (const { tileKey, edgeCount } of index.tiles()) {
+        const inArchive = archive.tileFor(tileKey)?.edgeCount;
+        if (inArchive !== edgeCount) {
+          this.status.shortcutIndexError = `tile extract and traffic archive are from different graph builds (tile ${tileKey}: ${edgeCount} edges, ${inArchive ?? "none"} in the archive)`;
+          return;
+        }
+      }
+      this.shortcuts = index;
+      this.status.shortcutIndex = index.stats;
+    } catch (err) {
+      this.status.shortcutIndexError = `cannot index shortcuts: ${(err as Error).message}`;
+    }
+  }
+
+  /** Identity of the tile extract on disk ("" if there is none, or it can't be looked at). */
+  private extractId(): string {
+    try {
+      const st = statSync(this.tilesPath, { throwIfNoEntry: false });
+      return st ? `${st.ino}:${st.size}:${st.mtimeMs}` : "";
+    } catch {
+      return "";
     }
   }
 
@@ -97,7 +169,12 @@ export class LiveTrafficWriter {
    */
   fileReplaced(): boolean {
     if (!this.archive || !this.file) return false;
-    const st = statSync(this.tarPath, { throwIfNoEntry: false });
+    let st: ReturnType<typeof statSync>;
+    try {
+      st = statSync(this.tarPath, { throwIfNoEntry: false });
+    } catch {
+      return true; // can't be looked at any more: not the file we opened
+    }
     return !st || st.ino !== this.file.ino || st.size !== this.file.size;
   }
 
@@ -110,21 +187,42 @@ export class LiveTrafficWriter {
     this.archive = undefined;
     this.file = undefined;
     this.written = EdgeValues.empty;
+    this.shortcuts = undefined;
+    this.shortcutsFrom = undefined;
     this.status.edgesWithTraffic = 0;
     this.status.closedEdges = 0;
+    this.status.shortcutsWithTraffic = 0;
+    this.status.closedShortcuts = 0;
   }
 
-  /** Writes the given speeds. Returns the number of slots changed. */
-  apply(speeds: Map<number, EdgeSpeed>): number {
+  /** Writes the given speeds (of regular edges). Returns the number of slots changed. */
+  apply(edgeSpeeds: Map<number, EdgeSpeed>): number {
     const archive = this.open();
     if (!archive) return 0;
+    // the extract appeared or was replaced while the archive stayed (it was missing at
+    // startup, or was replaced by hand): index it again. Not when the archive was replaced
+    // too (a graph swap): checkGraph reopens it soon and indexes the pair then.
+    if (this.tilesPath && this.extractId() !== this.shortcutsFrom && !this.fileReplaced())
+      this.loadShortcuts(archive);
+
+    // the shortcuts over these edges (a source never matches onto a shortcut itself)
+    let speeds = edgeSpeeds;
+    const shortcutIds = new Set<number>();
+    const shortcutSpeeds = this.shortcuts?.shortcutSpeeds(edgeSpeeds);
+    if (shortcutSpeeds?.size) {
+      speeds = new Map(edgeSpeeds);
+      for (const [id, s] of shortcutSpeeds) {
+        if (speeds.has(id)) continue;
+        speeds.set(id, { speedKph: s.speedKph, closed: s.closed === true, origin: "shortcut" });
+        shortcutIds.add(id);
+      }
+    }
 
     const ids = new Float64Array(speeds.size);
     let n = 0;
     for (const edgeId of speeds.keys()) ids[n++] = edgeId;
     ids.sort();
     const raws = new BigUint64Array(n);
-    let closed = 0;
     for (let k = 0; k < n; k++) {
       const s = speeds.get(ids[k] as number) as EdgeSpeed;
       const congestion =
@@ -133,12 +231,13 @@ export class LiveTrafficWriter {
         speedKph: s.closed ? 0 : s.speedKph,
         ...(congestion !== undefined ? { congestion } : {}),
       });
-      if (s.closed) closed++;
     }
 
     let changed = 0;
     const touched: number[] = [];
     let kept = 0;
+    // counted over the edges in the archive
+    const count = { edges: 0, closedEdges: 0, shortcuts: 0, closedShortcuts: 0 };
     for (let k = 0; k < n; k++) {
       const edgeId = ids[k] as number;
       const raw = raws[k] as bigint;
@@ -151,6 +250,14 @@ export class LiveTrafficWriter {
       ids[kept] = edgeId;
       raws[kept] = raw;
       kept++;
+      const closed = (speeds.get(edgeId) as EdgeSpeed).closed === true;
+      if (shortcutIds.has(edgeId)) {
+        count.shortcuts++;
+        if (closed) count.closedShortcuts++;
+      } else {
+        count.edges++;
+        if (closed) count.closedEdges++;
+      }
     }
     const next = new EdgeValues(ids.subarray(0, kept), raws.subarray(0, kept));
     for (let k = 0; k < this.written.size; k++) {
@@ -163,8 +270,10 @@ export class LiveTrafficWriter {
     if (touched.length) archive.touch(touched);
 
     this.written = next;
-    this.status.edgesWithTraffic = next.size;
-    this.status.closedEdges = closed;
+    this.status.edgesWithTraffic = count.edges;
+    this.status.closedEdges = count.closedEdges;
+    this.status.shortcutsWithTraffic = count.shortcuts;
+    this.status.closedShortcuts = count.closedShortcuts;
     this.status.lastWriteAt = new Date().toISOString();
     return changed;
   }

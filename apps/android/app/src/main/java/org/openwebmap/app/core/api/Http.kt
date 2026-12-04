@@ -10,6 +10,13 @@ interface Http {
     suspend fun postJson(path: String, body: String): HttpResponse
 
     /**
+     * Like `postJson`, but only ever the server: for requests whose answer is only of use from
+     * the server (`RoutingHttp` would otherwise ask the phone's own router, and count the
+     * server as down for a minute when it is slow).
+     */
+    suspend fun postJsonToServer(path: String, body: String): HttpResponse = postJson(path, body)
+
+    /**
      * The bytes behind a path of the gateway with its query ("/api/places/v1/image/…?src=…"),
      * for images; null when there are none (not found, too large, no connection).
      */

@@ -228,6 +228,17 @@ reconstituted travel times) measure free-flowing traffic on the same edges.
 | ALERT-C / TMC location codes | Needs the national location table (NL: VILD, open; DE: BASt LCL, licence to check) | ❌ next (VILD) |
 | Measurement-site tables | Matched once per site, cached | ✅ used |
 
+Matching yields regular edges only. The writer adds the shortcut edges over them (closed if
+one of their edges is, otherwise with the speed that keeps their travel time): Valhalla's
+bidirectional A*, used for car routes over `max_timedep_distance` (500 km), with
+`prioritize_bidirectional` and in matrices, routes over shortcuts and reads only their own
+slot. Without them it drove through closures (Brussel → Amsterdam over the closed A27 at
+Gorinchem, 2026-12-04; valhalla/valhalla#3774). The shortcut index is built from
+`valhalla_tiles.tar` next to `traffic.tar` (`VALHALLA_TILES_TAR`; `off` writes regular edges
+only); `/v1/sources` shows it as `shortcutIndex` (or why there is none, `shortcutIndexError`,
+e.g. when the extract and the archive come from different graph builds) and the counts as
+`liveTraffic.shortcutsWithTraffic` / `closedShortcuts`.
+
 Map-matching results are cached in `data/traffic/match-cache.sqlite` keyed by the input
 geometry. Edge ids change with every graph build, so the service watches for rebuilds
 (every 30 s: Valhalla's `tileset_last_modified`, and whether `traffic.tar` was replaced on
@@ -255,6 +266,12 @@ directly (matched length within 1 % of the feed geometry).
 ```bash
 # per-source status, match counts, how many edges have live speeds
 curl -s localhost:8090/v1/sources | jq
+
+# shortcuts: a route with prioritize_bidirectional (the search of car routes over 500 km)
+# must avoid the same closures as one without; compare both on a road with an active closure
+curl -s localhost:8002/route -d '{"locations":[{"lon":4.3571,"lat":50.8466},{"lon":4.9003,"lat":52.3784}],
+  "costing":"auto","date_time":{"type":0},"prioritize_bidirectional":true,
+  "costing_options":{"auto":{"speed_types":["freeflow","constrained","predicted","current"]}}}' | jq .trip.summary
 
 # what Valhalla currently assumes for a road (current_flow = live traffic)
 curl -s localhost:8002/trace_attributes -d '{"shape":[{"lat":51.0159,"lon":6.9242},{"lat":51.0359,"lon":6.9633}],

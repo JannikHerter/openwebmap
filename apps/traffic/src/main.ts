@@ -39,7 +39,7 @@ const matcher = new Matcher(
   join(config.stateDir, "match-cache.sqlite"),
   config.matchConcurrency,
 );
-const live = new LiveTrafficWriter(config.trafficTar);
+const live = new LiveTrafficWriter(config.trafficTar, config.valhallaTiles);
 const state = new TrafficState();
 for (const source of enabled) state.register(source);
 
@@ -52,6 +52,14 @@ try {
 } catch (err) {
   log(`fatal: ${(err as Error).message}`);
   process.exit(1);
+}
+if (live.status.shortcutIndex) {
+  const s = live.status.shortcutIndex;
+  log(
+    `live traffic: ${s.shortcuts} shortcuts indexed in ${s.buildMs} ms (${s.unrecovered} not recoverable, ${Math.round(s.bytes / 1e6)} MB)`,
+  );
+} else if (live.status.shortcutIndexError) {
+  log(`live traffic: no shortcuts, ${live.status.shortcutIndexError}`);
 }
 if (live.status.lastReset) {
   const r = live.status.lastReset;
@@ -68,7 +76,7 @@ function syncLiveTraffic() {
   if (live.status.error) log(`live traffic: ${live.status.error}`);
   else if (changed)
     log(
-      `live traffic: ${speeds.size} edges (${live.status.closedEdges} closed), ${changed} changed`,
+      `live traffic: ${speeds.size} edges (${live.status.closedEdges} closed), ${live.status.shortcutsWithTraffic} shortcuts (${live.status.closedShortcuts} closed), ${changed} changed`,
     );
 }
 

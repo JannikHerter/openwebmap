@@ -104,6 +104,8 @@ class RoutingHttp(
         return answer?.takeIf { fromRouter(path, it) }
     }
 
+    override suspend fun postJsonToServer(path: String, body: String): HttpResponse = online.postJson(path, body)
+
     override suspend fun postJson(path: String, body: String): HttpResponse {
         // no region for it: the server's answer, or its failure, whatever it is
         val tiles = tilesFor(path, body).ifEmpty { return online.postJson(path, body) }

@@ -8,7 +8,7 @@
 # and the geocoder's index each keep their own share of the cache instead of evicting each
 # other. Soft limits (mem_reservation, i.e. cgroup memory.low) don't do that here: Docker's
 # containers live under system.slice, which has no memory.low of its own, and a child's
-# protection can't exceed its parent's. Together 14.75 GB, leaving ~1.25 GB for the OS,
+# protection can't exceed its parent's. Together 14.8 GB, leaving ~1.2 GB for the OS,
 # Docker and sshd. MOTIS has no street graph (apps/transit, ADR 0012); with
 # TRANSIT_STREET_GRAPH=1 it needs MOTIS_MEMORY=7g VALHALLA_MEMORY=5.25g, and stop the
 # transit service (`docker compose stop transit`; MOTIS polls the sharing feeds then).
@@ -30,8 +30,8 @@ services:
     mem_limit: "${GEOCODER_MEMORY:-1280m}"
     memswap_limit: "${GEOCODER_MEMORY:-1280m}"
   traffic:
-    mem_limit: "${TRAFFIC_MEMORY:-768m}"
-    memswap_limit: "${TRAFFIC_MEMORY:-768m}"
+    mem_limit: "${TRAFFIC_MEMORY:-832m}"
+    memswap_limit: "${TRAFFIC_MEMORY:-832m}"
   places:
     mem_limit: "${PLACES_MEMORY:-640m}"
     memswap_limit: "${PLACES_MEMORY:-640m}"

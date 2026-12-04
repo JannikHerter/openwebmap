@@ -1,0 +1,455 @@
+package org.openwebmap.app.core.api
+
+import org.openwebmap.app.core.geo.LngLat
+import org.openwebmap.app.core.geo.bearingDeg
+import org.openwebmap.app.core.geo.cumulative
+import org.openwebmap.app.core.model.Route
+import kotlin.math.PI
+import kotlin.math.abs
+import kotlin.math.cos
+import kotlin.math.floor
+import kotlin.math.hypot
+import kotlin.math.max
+import kotlin.math.min
+import kotlin.math.roundToInt
+
+/*
+ * Our own extra route alternatives: a port of the web app's directions/alternatives.ts (the
+ * same spots, limits and comparison; AlternativesTest ports its tests). Valhalla answers a
+ * request with `date_time` (live traffic) without alternates below 500 km, and where it computes
+ * them, it only finds ways through the spots where its two searches meet (never Geisingen →
+ * Reutlingen over the Holzelfinger Steige). We ask again with a spot of the best route excluded and keep the answers that are a
+ * real choice. Pure functions; the requests are in Router.moreAlternatives.
+ */
+
+/** A spot for Valhalla's `exclude_locations`, in the route's direction. */
+data class ExcludedSpot(val lon: Double, val lat: Double, val heading: Int? = null, val headingTolerance: Int? = null)
+
+/** At most this many routes in the list, Valhalla's own and ours (Valhalla: 1 + 2 alternates). */
+const val MAX_ROUTES = 3
+
+/** Two route shapes this close run on the same road (both come from the same edges). */
+private const val SAME_ROAD_M = 20.0
+
+/** A stretch of its own shorter than this is no other road (a slip road, a lane drawn apart). */
+private const val MIN_RUN_M = 150.0
+
+/**
+ * Slowest alternative still offered: Valhalla's stretch limit (25 % longer), with a little
+ * more on short trips, where 25 % is a minute or two.
+ */
+fun maxAlternativeTimeS(fastestS: Double): Double = max(fastestS * 1.25, fastestS + 120)
+
+/**
+ * How much road of its own an alternative needs next to each route already listed: 15 % of
+ * its length, at least 1 km, and never more than 10 km.
+ */
+fun minOwnM(lengthM: Double): Double = max(1_000.0, min(lengthM * 0.15, 10_000.0))
+
+/** A detour may take at most this many times the time of the stretch it replaces (Valhalla: 2). */
+private const val MAX_LOCAL_STRETCH = 2.0
+
+/**
+ * A stretch shorter than MIN_RUN_M may take this much longer still: where two shapes of one
+ * road lie apart for a few metres (a junction drawn differently), both times are a few
+ * seconds and their ratio is noise. A short exit-and-rejoin takes longer than that.
+ */
+private const val SHORT_STRETCH_SLACK_S = 20.0
+
+/** Cumulative metres and seconds at each shape point (time spread over each maneuver's length). */
+class Timeline(val metres: DoubleArray, val seconds: DoubleArray)
+
+fun timeline(route: Route): Timeline {
+    val shape = route.shape
+    val metres = cumulative(shape)
+    val seconds = DoubleArray(shape.size) { Double.NaN }
+    if (shape.isNotEmpty()) seconds[0] = 0.0
+    for (m in route.maneuvers) {
+        val b = m.beginShapeIndex.coerceIn(0, max(0, shape.size - 1))
+        val e = m.endShapeIndex.coerceIn(b, max(b, shape.size - 1))
+        val t0 = seconds[b].takeUnless { it.isNaN() } ?: 0.0
+        val len = metres[e] - metres[b]
+        for (i in b + 1..e) {
+            val f = if (len > 0) (metres[i] - metres[b]) / len else (i - b).toDouble() / (e - b)
+            seconds[i] = t0 + m.timeS * f
+        }
+    }
+    // shape points no maneuver covers (shouldn't happen): carry the time on
+    for (i in 1 until seconds.size) if (seconds[i].isNaN()) seconds[i] = seconds[i - 1]
+    return Timeline(metres, seconds)
+}
+
+/** Linear interpolation of `values` at `x` on the ascending `xs`. */
+private fun interpolate(xs: DoubleArray, values: DoubleArray, x: Double): Double {
+    if (xs.isEmpty()) return 0.0
+    if (x <= xs[0]) return values[0]
+    var lo = 0
+    var hi = xs.size - 1
+    if (x >= xs[hi]) return values[hi]
+    while (hi - lo > 1) {
+        val mid = (lo + hi) ushr 1
+        if (xs[mid] <= x) lo = mid else hi = mid
+    }
+    val f = if (xs[hi] > xs[lo]) (x - xs[lo]) / (xs[hi] - xs[lo]) else 0.0
+    return values[lo] + (values[hi] - values[lo]) * f
+}
+
+private const val KY = 110_540.0
+private fun kx(lat: Double) = 111_320 * cos(lat * PI / 180)
+
+/** Grid cell of the route index, in metres (larger than SAME_ROAD_M: neighbours suffice). */
+private const val CELL_M = 250.0
+
+/** A point of a route near another point: how far from it, and how far along the route. */
+class OnRoute(val distanceM: Double, val alongM: Double)
+
+/**
+ * Nearest-point lookups on a long route shape: a grid of its segments, so comparing two
+ * 800 km routes doesn't snap every sample against every segment.
+ */
+class RouteIndex(shape: List<LngLat>, private val metres: DoubleArray) {
+    private val xs = DoubleArray(shape.size) { shape[it].lon * kx(shape[it].lat) }
+    private val ys = DoubleArray(shape.size) { shape[it].lat * KY }
+    private val cells = HashMap<Long, MutableList<Int>>()
+
+    private fun key(cx: Long, cy: Long) = cx * 1_000_000 + cy
+
+    init {
+        for (i in 0 until shape.size - 1) {
+            val x0 = floor(min(xs[i], xs[i + 1]) / CELL_M).toLong()
+            val x1 = floor(max(xs[i], xs[i + 1]) / CELL_M).toLong()
+            val y0 = floor(min(ys[i], ys[i + 1]) / CELL_M).toLong()
+            val y1 = floor(max(ys[i], ys[i + 1]) / CELL_M).toLong()
+            for (cx in x0..x1) for (cy in y0..y1) cells.getOrPut(key(cx, cy)) { ArrayList() }.add(i)
+        }
+    }
+
+    /** The nearest point within `maxM`: its distance and how far along the route it is. */
+    fun nearest(p: LngLat, maxM: Double = SAME_ROAD_M): OnRoute? {
+        val px = p.lon * kx(p.lat)
+        val py = p.lat * KY
+        val cx = floor(px / CELL_M).toLong()
+        val cy = floor(py / CELL_M).toLong()
+        var best: OnRoute? = null
+        val seen = HashSet<Int>()
+        for (dx in -1L..1L) for (dy in -1L..1L) {
+            for (i in cells[key(cx + dx, cy + dy)].orEmpty()) {
+                if (!seen.add(i)) continue
+                val vx = xs[i + 1] - xs[i]
+                val vy = ys[i + 1] - ys[i]
+                val len2 = vx * vx + vy * vy
+                val t = if (len2 == 0.0) 0.0 else (((px - xs[i]) * vx + (py - ys[i]) * vy) / len2).coerceIn(0.0, 1.0)
+                val d = hypot(xs[i] + vx * t - px, ys[i] + vy * t - py)
+                if (d > maxM || (best != null && d >= best.distanceM)) continue
+                best = OnRoute(d, metres[i] + (metres[i + 1] - metres[i]) * t)
+            }
+        }
+        return best
+    }
+}
+
+private class Sample(val p: LngLat, val alongM: Double)
+
+/**
+ * A point every `stepM` metres along a line, and every point of the line itself and the
+ * middle of each of its segments (a short stretch apart between two of the regular points
+ * has its corners there, and its ramps' direction in their middle), in order.
+ */
+private fun samples(shape: List<LngLat>, metres: DoubleArray, stepM: Double): List<Sample> {
+    val out = ArrayList<Sample>()
+    val total = metres.lastOrNull() ?: 0.0
+    var i = 0
+    var at = 0.0
+    while (at < total) {
+        while (i < shape.size - 2 && metres[i + 1] < at) i++
+        val a = shape[i]
+        val b = shape.getOrElse(i + 1) { a }
+        val seg = metres.getOrElse(i + 1) { metres[i] } - metres[i]
+        val f = if (seg > 0) (at - metres[i]) / seg else 0.0
+        out += Sample(LngLat(a.lon + (b.lon - a.lon) * f, a.lat + (b.lat - a.lat) * f), at)
+        at += stepM
+    }
+    for (k in 1 until shape.size) {
+        val a = shape[k - 1]
+        val b = shape[k]
+        if (metres[k] > metres[k - 1]) {
+            out += Sample(LngLat((a.lon + b.lon) / 2, (a.lat + b.lat) / 2), (metres[k - 1] + metres[k]) / 2)
+        }
+        out += Sample(b, metres[k])
+    }
+    return out.sortedBy { it.alongM }
+}
+
+/** A stretch where a route leaves another and comes back to it. */
+data class Detour(
+    /** Metres along the route where it leaves the other one, and where it is back. */
+    val fromM: Double,
+    val toM: Double,
+    /** Seconds the route takes from there to there. */
+    val timeS: Double,
+    /** Seconds the other route takes between the same two points. */
+    val replacedS: Double,
+    /** Metres of road the route has of its own here. */
+    val ownM: Double,
+)
+
+data class Comparison(
+    /** Metres of the route that don't run along the other one. */
+    val ownM: Double,
+    val detours: List<Detour>,
+)
+
+/** Precomputed lookups of a route, so it is compared with several others cheaply. */
+class Prepared(val route: Route) {
+    private val line = timeline(route)
+    val metres: DoubleArray get() = line.metres
+    val seconds: DoubleArray get() = line.seconds
+    val index = RouteIndex(route.shape, line.metres)
+}
+
+/** Sample spacing (besides the shape's own points): below MIN_RUN_M. */
+private const val STEP_M = 100.0
+
+/** The points where two routes part and meet again are found to this precision. */
+private const val EDGE_M = 5.0
+
+/** Stretches apart with less than this of `other` between them are one. */
+private const val JOIN_M = 30.0
+
+/**
+ * On the same road, two routes run the same way: a road across it, or the same road driven
+ * back (a turn round and back), is not shared.
+ */
+private const val SAME_WAY_DEG = 10.0
+
+/** The direction of a route `at` metres along it (over 20 m). */
+private fun headingAt(route: Prepared, at: Double): Double = bearingDeg(pointAt(route, at - 10), pointAt(route, at + 10))
+
+/** Whether two directions are the same, within SAME_WAY_DEG. */
+private fun sameWay(a: Double, b: Double): Boolean {
+    val d = abs(a - b) % 360
+    return min(d, 360 - d) <= SAME_WAY_DEG
+}
+
+/** The point `at` metres along a route. */
+private fun pointAt(route: Prepared, at: Double): LngLat {
+    val shape = route.route.shape
+    val metres = route.metres
+    var lo = 0
+    var hi = shape.size - 1
+    while (hi - lo > 1) {
+        val mid = (lo + hi) / 2
+        if (metres[mid] <= at) lo = mid else hi = mid
+    }
+    val a = shape[lo]
+    val b = shape.getOrElse(hi) { a }
+    val seg = metres.getOrElse(hi) { metres[lo] } - metres[lo]
+    val f = if (seg > 0) ((at - metres[lo]) / seg).coerceIn(0.0, 1.0) else 0.0
+    return LngLat(a.lon + (b.lon - a.lon) * f, a.lat + (b.lat - a.lat) * f)
+}
+
+/**
+ * Where `candidate` runs on roads of its own, apart from `other`: each stretch with the time
+ * it takes and the time `other` takes between the points where the two part and meet again
+ * (found between the samples to a few metres, so neither length nor time takes in shared road).
+ */
+fun compare(candidate: Prepared, other: Prepared): Comparison {
+    val total = candidate.metres.lastOrNull() ?: 0.0
+    /**
+     * Where the candidate `at` metres along it is on `other`: close to it and going the same
+     * way (not across it at a bridge or a shallow angle, not back along it).
+     */
+    fun onOther(p: LngLat, at: Double) = other.index.nearest(p)?.takeIf {
+        sameWay(headingAt(candidate, at), headingAt(other, it.alongM))
+    }
+    val points = samples(candidate.route.shape, candidate.metres, STEP_M).map { s -> s to onOther(s.p, s.alongM) }
+    val otherTotal = other.metres.lastOrNull() ?: 0.0
+
+    /** The last point on `other` between `onM` (on it) and `offM` (off it), along candidate. */
+    fun edge(onM: Double, offM: Double): Pair<Double, Double> {
+        var on = onM
+        var off = offM
+        var at = onOther(pointAt(candidate, onM), onM)
+        while (abs(off - on) > EDGE_M) {
+            val mid = (on + off) / 2
+            val hit = onOther(pointAt(candidate, mid), mid)
+            if (hit != null) {
+                on = mid
+                at = hit
+            } else {
+                off = mid
+            }
+        }
+        return on to (at?.alongM ?: 0.0)
+    }
+    // the stretches apart: where the candidate parts from `other` and where it is back, as
+    // (metres along it, metres along `other`)
+    val stretches = ArrayList<Pair<Pair<Double, Double>, Pair<Double, Double>>>()
+    var i = 0
+    while (i < points.size) {
+        if (points[i].second != null) {
+            i++
+            continue
+        }
+        var j = i
+        while (j + 1 < points.size && points[j + 1].second == null) j++
+        val before = points.getOrNull(i - 1)
+        val after = points.getOrNull(j + 1)
+        // both routes start and end at the same place: off at an end = parting from the end
+        val from = if (before != null) edge(before.first.alongM, points[i].first.alongM) else 0.0 to 0.0
+        val to = if (after != null) edge(after.first.alongM, points[j].first.alongM) else total to otherTotal
+        val last = stretches.lastOrNull()
+        // back on `other` for a few metres only (the tip of a shallow loop, where the direction
+        // over 20 m evens out): one stretch
+        if (last != null && from.first - last.second.first < JOIN_M) {
+            stretches[stretches.size - 1] = last.first to to
+        } else {
+            stretches += from to to
+        }
+        i = j + 1
+    }
+    val detours = ArrayList<Detour>()
+    var ownM = 0.0
+    for ((from, to) in stretches) {
+        val (fromM, otherFromM) = from
+        val (toM, otherToM) = to
+        val own = max(0.0, toM - fromM)
+        // every stretch apart counts for the detour check, only longer ones as road of its own
+        if (own >= MIN_RUN_M) ownM += own
+        if (own > 0) {
+            detours += Detour(
+                fromM = fromM,
+                toM = toM,
+                ownM = own,
+                timeS = interpolate(candidate.metres, candidate.seconds, toM) - interpolate(candidate.metres, candidate.seconds, fromM),
+                replacedS = interpolate(other.metres, other.seconds, otherToM) - interpolate(other.metres, other.seconds, otherFromM),
+            )
+        }
+    }
+    return Comparison(ownM, detours)
+}
+
+/** Why a candidate isn't offered. */
+enum class Rejection { SLOW, DETOUR, SIMILAR }
+
+/**
+ * Why a candidate is no alternative to offer next to the routes already listed (the router's
+ * best first), or null: it is one. Not much slower than the quickest, each stretch apart from
+ * the best at most twice the time of the stretch it replaces (no loop round the excluded spot,
+ * no leaving the motorway at one exit to rejoin it at the same one), and enough road of its
+ * own next to every listed route.
+ */
+fun rejection(candidate: Prepared, listed: List<Prepared>): Rejection? {
+    val best = listed.firstOrNull() ?: return null
+    // the router ranks by cost: another listed route can be quicker than its first
+    val quickestS = listed.minOf { it.route.timeS }
+    if (candidate.route.timeS > maxAlternativeTimeS(quickestS)) return Rejection.SLOW
+    val vsBest = compare(candidate, best)
+    // parting and meeting at the same spot (replacedS ~ 0) is a loop
+    val loop = vsBest.detours.any {
+        val slack = if (it.ownM < MIN_RUN_M) SHORT_STRETCH_SLACK_S else 0.0
+        it.timeS > MAX_LOCAL_STRETCH * max(it.replacedS, 0.0) + slack
+    }
+    if (loop) return Rejection.DETOUR
+    val need = minOwnM(candidate.route.lengthM)
+    listed.forEachIndexed { i, other ->
+        val own = if (i == 0) vsBest.ownM else compare(candidate, other).ownM
+        if (own < need) return Rejection.SIMILAR
+    }
+    return null
+}
+
+/**
+ * The candidates to add, in the order of their time, until the list holds MAX_ROUTES.
+ * `listed`: the routes Valhalla gave, its best first.
+ */
+fun pickAlternatives(listed: List<Route>, candidates: List<Route>): List<Route> {
+    val kept = listed.map(::Prepared).toMutableList()
+    val out = ArrayList<Route>()
+    for (candidate in candidates.sortedBy { it.timeS }) {
+        if (kept.size >= MAX_ROUTES) break
+        val prepared = Prepared(candidate)
+        if (rejection(prepared, kept) != null) continue
+        kept += prepared
+        out += candidate
+    }
+    return out
+}
+
+/** Valhalla maneuver types on motorway-like roads where a spot would make a silly detour. */
+private val RAMP = setOf(17, 18, 19, 20, 21, 22, 23, 24, 25, 37, 38)
+
+/**
+ * Entering a roundabout, a ferry: no spot there (it would close the whole roundabout, or the
+ * ferry). The maneuver out of one goes on along the road after it: a spot may lie there.
+ */
+private val NO_SPOT = setOf(26, 28)
+
+/** A spot keeps this far from where a maneuver begins (a junction: it would close the side roads). */
+private const val JUNCTION_M = 60.0
+
+/** The spots we try, as fractions of the route's length. */
+private val TARGETS = listOf(0.5, 0.3, 0.7)
+
+private class Stretch(val from: Double, val to: Double, val motorway: Boolean)
+
+/**
+ * Spots of the best route to exclude, one per request: around the middle, a third and two
+ * thirds in. A spot is moved to the nearest stretch that isn't motorway (closing a motorway
+ * makes the router leave it at one exit and rejoin it at the next: no alternative) and isn't
+ * at a junction (a spot there closes the crossing roads too); a route that is motorway all the
+ * way gets spots on it anyway. Spots closer to each other than 15 % of the route are one.
+ */
+fun exclusionSpots(route: Route, max: Int = TARGETS.size): List<ExcludedSpot> {
+    val shape = route.shape
+    if (shape.size < 2) return emptyList()
+    val metres = cumulative(shape)
+    val total = metres.last()
+    // not near the start or destination: there the router has few other ways
+    val lo = max(total * 0.1, 1_000.0)
+    val hi = min(total * 0.9, total - 1_000)
+    if (hi <= lo) return emptyList()
+    val stretches = route.maneuvers.mapNotNull { m ->
+        if (m.type in NO_SPOT) return@mapNotNull null
+        val from = max(lo, metres.getOrElse(m.beginShapeIndex) { 0.0 } + JUNCTION_M)
+        val to = min(hi, metres.getOrElse(m.endShapeIndex) { 0.0 } - JUNCTION_M)
+        if (to <= from) null else Stretch(from, to, m.highway || m.type in RAMP)
+    }
+    val picked = ArrayList<Double>()
+    for (f in TARGETS) {
+        if (picked.size >= max) break
+        val target = total * f
+        fun nearest(motorway: Boolean): Double? {
+            var best: Double? = null
+            for (s in stretches) {
+                if (s.motorway != motorway) continue
+                val at = target.coerceIn(s.from, s.to)
+                if (best == null || abs(at - target) < abs(best - target)) best = at
+            }
+            return best
+        }
+        // an ordinary road within a fifth of the route, else the motorway at the target
+        val road = nearest(false)
+        val at = (if (road != null && abs(road - target) <= total * 0.2) road else nearest(true) ?: road) ?: continue
+        if (picked.any { abs(it - at) < total * 0.15 }) continue
+        picked += at
+    }
+    return picked.map { spotAt(shape, metres, it) }
+}
+
+/** The point `at` metres along the shape, with the direction of travel there. */
+private fun spotAt(shape: List<LngLat>, metres: DoubleArray, at: Double): ExcludedSpot {
+    var i = 0
+    while (i < shape.size - 2 && metres[i + 1] < at) i++
+    val a = shape[i]
+    val b = shape.getOrElse(i + 1) { a }
+    val seg = metres.getOrElse(i + 1) { metres[i] } - metres[i]
+    val f = if (seg > 0) (at - metres[i]) / seg else 0.0
+    return ExcludedSpot(
+        lon = Math.round((a.lon + (b.lon - a.lon) * f) * 1e6) / 1e6,
+        lat = Math.round((a.lat + (b.lat - a.lat) * f) * 1e6) / 1e6,
+        // only our carriageway: on a dual carriageway the other one may be nearer the point
+        heading = bearingDeg(a, b).roundToInt(),
+        headingTolerance = 45,
+    )
+}

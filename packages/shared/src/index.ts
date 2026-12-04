@@ -167,6 +167,9 @@ export interface SourcesResponse {
     enabled: boolean;
     edgesWithTraffic: number;
     closedEdges: number;
+    /** Shortcut edges of the routing graph written along with their regular edges. */
+    shortcutsWithTraffic?: number;
+    closedShortcuts?: number;
     lastWriteAt?: string;
   };
 }

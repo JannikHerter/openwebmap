@@ -44,8 +44,9 @@ serving. 8 GB works with slower routing ([Smaller boxes](#smaller-boxes)).
   ~0.45 GB while it computes plans with shared vehicles (three at a time; 512 MB limit). It asks Valhalla
   for one tree per side for walks and up to ~35 for a plan with sharing, so Valhalla's CPU
   and cache are shared with it ([data-sources/transit.md#streets](data-sources/transit.md#streets)).
-- **traffic, places, gateway:** ~1 GB together. Traffic uses ~0.5 GB (peak ~0.65 GB during the
-  NDW polls; ~145 MB live JS heap plus ~70 MB of packed match results outside it), places
+- **traffic, places, gateway:** ~1 GB together. Traffic uses ~0.55 GB (peak ~0.7 GB during the
+  NDW polls; ~145 MB live JS heap plus ~70 MB of packed match results and the 56 MB shortcut
+  index outside it, `/v1/sources` → `shortcutIndex.bytes`), places
   ~0.2–0.3 GB (peak ~0.5 GB while re-reading the German charging register).
   - Both run with a V8 heap cap (`TRAFFIC_HEAP_MB`, default 512; `PLACES_HEAP_MB`, default
     384; set in the shell or `.env` for compose). Rule of thumb: **cap ≈ 3.5 × the live heap**.
@@ -56,7 +57,7 @@ serving. 8 GB works with slower routing ([Smaller boxes](#smaller-boxes)).
     `heap_size_limit` is the cap). It grows with the number of matched locations and flow
     segments: raise the cap when adding countries or another NDW-sized source. For places
     it grows with the charging feeds (~75 MB for NL, LU and the German register).
-  - A container memory limit should leave room above the cap: traffic ~800 MB, places ~640 MB.
+  - A container memory limit should leave room above the cap: traffic ~830 MB, places ~640 MB.
 
 ## Recommended setup (start)
 
@@ -149,12 +150,12 @@ page cache for the routing tiles).
 | Valhalla | 9.5 GB | `VALHALLA_MEMORY` |
 | MOTIS | 2 GB | `MOTIS_MEMORY` |
 | geocoder | 1280 MB | `GEOCODER_MEMORY` |
-| traffic | 768 MB | `TRAFFIC_MEMORY` |
+| traffic | 832 MB | `TRAFFIC_MEMORY` |
 | places | 640 MB | `PLACES_MEMORY` |
 | transit | 512 MB | `TRANSIT_MEMORY` |
 | gateway | 128 MB | `GATEWAY_MEMORY` |
 
-Together 14.75 GB, ~1.25 GB for the OS. Why hard limits: a container's limit also covers the
+Together 14.8 GB, ~1.2 GB for the OS. Why hard limits: a container's limit also covers the
 page cache of the files it reads, so Valhalla's tiles, MOTIS' timetable and the geocoder's
 index each keep their share of the cache. Without limits these caches evict each
 other under load. Soft limits (`mem_reservation`, cgroup `memory.low`) would be the gentler
@@ -222,7 +223,7 @@ the cache, so the benchmark's long-walk query computes it every time. Still belo
   traffic 704 MB, places 448 MB, gateway 64 MB, on a bigger host): works, search and transit
   as on 12 GB, but routing is ~25 % slower at p95 and elevation profiles ~10×, because
   Valhalla's tiles (6.9 GB) and elevation data (2.3 GB) don't stay cached in 3.5 GB. The
-  file now gives Valhalla 3.25 GB and transit 512 MB (7.4 GiB in all: an "8 GB" VPS shows
+  file now gives Valhalla 3.19 GB, transit 512 MB and traffic 768 MB (7.4 GiB in all: an "8 GB" VPS shows
   ~7.6–7.8 GiB), so routing will be a little slower still. Not "at least as good"; an
   option if the money matters more. Not tried on a real 8 GB box.
 
