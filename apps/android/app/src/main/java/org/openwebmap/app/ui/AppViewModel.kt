@@ -262,6 +262,8 @@ data class UiState(
     val meeting: List<MeetingPlace> = emptyList(),
     /** LOADING while asked; ERROR when it failed; DONE with none found = "none". */
     val meetingLoad: Load = Load.IDLE,
+    /** The trip and mode the places to meet were asked for (`meetingKey`): shown only while they are the same. */
+    val meetingFor: String? = null,
     /** When to leave, or to arrive (`arriveBy`), epoch ms; null: now. */
     val tripTime: Long? = null,
     val arriveBy: Boolean = false,
@@ -318,6 +320,20 @@ data class UiState(
 ) {
     val panel: Panel get() = stack.last()
     val route: Route? get() = routes.getOrNull(selectedRoute)
+
+    /**
+     * The people meeting and how they travel (web: TripTools' `key`, the places and the mode):
+     * "my location" stands for itself, not for where the phone is just now.
+     */
+    fun meetingKey(mode: TravelMode): String =
+        (listOf(from?.lngLat) + via.map { it.lngLat } + listOf(to?.lngLat))
+            .joinToString(";") { p -> p?.let { "${it.lon},${it.lat}" } ?: "here" } + "|" + mode
+
+    /** The places to meet found for this trip and mode; none after a place or the mode changed. */
+    fun meetingShown(mode: TravelMode): List<MeetingPlace> = if (meetingFor == meetingKey(mode)) meeting else emptyList()
+
+    /** `meetingLoad` for this trip and mode (IDLE when it was asked for another). */
+    fun meetingLoadShown(mode: TravelMode): Load = if (meetingFor == meetingKey(mode)) meetingLoad else Load.IDLE
 
     /** The track the trip follows, while start and destination are its ends and there are no stops. */
     val activeTrack: List<LngLat>?
@@ -1711,8 +1727,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val people = listOfNotNull(startPlace()) + s.via + listOfNotNull(s.to)
         if (people.size < 2) return
         meetingJob?.cancel()
-        _ui.update { it.copy(meetingLoad = Load.LOADING) }
         val mode = prefs.value.mode
+        _ui.update { it.copy(meetingLoad = Load.LOADING, meetingFor = it.meetingKey(mode)) }
         val options = routing
         meetingJob = viewModelScope.launch {
             val found = try {

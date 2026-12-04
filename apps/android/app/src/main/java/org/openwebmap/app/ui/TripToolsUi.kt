@@ -72,7 +72,7 @@ fun TripTools(vm: AppViewModel, ui: UiState, prefs: Prefs) {
                 RoundTrip(vm, ui, prefs.mode)
                 // a junction trip is routed without the check for steps a wheelchair route gets
                 if (prefs.mode == TravelMode.BIKE || (prefs.mode == TravelMode.WALK && !prefs.wheelchair)) JunctionRoute(vm, prefs.mode)
-                MeetingPoint(vm, ui)
+                MeetingPoint(vm, ui, prefs.mode)
                 FollowTrack(vm, ui)
             }
         }
@@ -166,30 +166,33 @@ private fun JunctionRoute(vm: AppViewModel, mode: TravelMode) {
 }
 
 @Composable
-private fun MeetingPoint(vm: AppViewModel, ui: UiState) {
+private fun MeetingPoint(vm: AppViewModel, ui: UiState, mode: TravelMode) {
     // a loop or a GPX track is one person's trip, not several people meeting
     val loop = isLoop(listOf(ui.from?.lngLat) + ui.via.map { it.lngLat } + listOf(ui.to?.lngLat))
     if (ui.to == null || loop || ui.activeTrack != null) return
     val myLocation = stringResource(R.string.myLocation)
+    // asked for another trip or mode: the times would go with the wrong names
+    val meeting = ui.meetingShown(mode)
+    val load = ui.meetingLoadShown(mode)
     val names = listOf(ui.from?.name ?: myLocation) + ui.via.map { it.name } + ui.to.name
     Column {
         ToolTitle(stringResource(R.string.meetingPoint))
         OutlinedButton(
             onClick = vm::findMeetingPlaces,
-            enabled = ui.meetingLoad != Load.LOADING,
+            enabled = load != Load.LOADING,
             modifier = Modifier.padding(horizontal = 16.dp).testTag("meetingFind"),
         ) {
             OwmIcon(R.drawable.ic_pin, null, size = 16.dp)
             Text(
-                stringResource(if (ui.meetingLoad == Load.LOADING) R.string.meetingSearching else R.string.meetingFind),
+                stringResource(if (load == Load.LOADING) R.string.meetingSearching else R.string.meetingFind),
                 Modifier.padding(start = 6.dp),
             )
         }
         when {
-            ui.meetingLoad == Load.ERROR -> Hint(stringResource(R.string.meetingFailed), error = true)
-            ui.meetingLoad == Load.DONE && ui.meeting.isEmpty() -> Hint(stringResource(R.string.meetingNone))
+            load == Load.ERROR -> Hint(stringResource(R.string.meetingFailed), error = true)
+            load == Load.DONE && meeting.isEmpty() -> Hint(stringResource(R.string.meetingNone))
         }
-        ui.meeting.forEachIndexed { i, m ->
+        meeting.forEachIndexed { i, m ->
             Row(
                 Modifier.fillMaxWidth().clickable(role = Role.Button) { vm.showPlace(m.place) }.padding(horizontal = 16.dp, vertical = 6.dp).testTag("meetingPlace$i"),
                 verticalAlignment = Alignment.CenterVertically,

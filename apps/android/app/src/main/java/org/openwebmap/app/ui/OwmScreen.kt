@@ -488,7 +488,7 @@ private fun MapEffects(
     val liveName = stringResource(R.string.liveLocation)
     // the list's places that pass its filters, as the list shows them (web: CategoryPanel.tsx `visible`)
     val categoryShown = remember(ui.categoryPlaces, ui.openOnly, ui.chargerFilters, ui.categories) { ui.categoryShown }
-    LaunchedEffect(c, ui.place, ui.to, ui.from, ui.via, categoryShown, ui.along, ui.meeting, ui.ev, ui.panel, nav?.destination, prefs.transit, ui.liveView?.position) {
+    LaunchedEffect(c, ui.place, ui.to, ui.from, ui.via, categoryShown, ui.along, ui.meeting, ui.meetingFor, prefs.mode, ui.ev, ui.panel, nav?.destination, prefs.transit, ui.liveView?.position) {
         val markers = buildList {
             // the watched live location, with or without a trip (web: LiveView's blue dot)
             ui.liveView?.position?.let { add(org.openwebmap.app.core.model.Place(id = "live", name = liveName, lngLat = LngLat(it.lon, it.lat)) to "live") }
@@ -506,7 +506,7 @@ private fun MapEffects(
                     // what was found along the route (web: AlongRoute.tsx's purple dots)
                     if (!prefs.transit) ui.along?.places?.forEach { add(it.place to "along") }
                     // the fair places to meet (web: TripTools' numbered markers)
-                    if (!prefs.transit) ui.meeting.forEach { add(it.place to "meet") }
+                    if (!prefs.transit) ui.meetingShown(prefs.mode).forEach { add(it.place to "meet") }
                     // the suggested charging stops, before they are added (web: EvStops.tsx's green dots)
                     if (!prefs.transit) ui.ev?.stops?.forEach { add(org.openwebmap.app.core.model.Place(id = it.location.id, name = it.location.name.orEmpty(), lngLat = it.location.at) to "charge") }
                 } else if (ui.panel != Panel.MEASURE) {
