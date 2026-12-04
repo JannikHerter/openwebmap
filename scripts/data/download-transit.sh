@@ -13,6 +13,8 @@ ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 OUT="$ROOT/data/transit/feeds"
 source "$ROOT/scripts/data/transit-feeds.sh"
 mkdir -p "$OUT"
+source "$ROOT/scripts/data/transit-lock.sh"
+transit_lock "$ROOT/data/transit" 7200 || { echo "another transit data job is still running" >&2; exit 1; }
 UA="OpenWebMap-data-scripts"
 
 # data.public.lu: the dataset API lists resources newest first

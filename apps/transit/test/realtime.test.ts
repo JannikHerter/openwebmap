@@ -81,6 +81,21 @@ describe("feedMessageProblem", () => {
       "no feed header",
     );
   });
+  it("rejects a feed whose entity is broken inside", () => {
+    // the real header, then an entity "x" whose trip_update (field 3) claims 5 bytes but has 1
+    const header = TRIPS.slice(0, 2 + (TRIPS[1] ?? 0));
+    expect(TRIPS[0]).toBe(0x0a);
+    const entity = (inner: number[]) => [0x12, inner.length, ...inner];
+    const broken = entity([0x0a, 0x01, 0x78, 0x1a, 0x05, 0x0a]);
+    const fine = entity([0x0a, 0x01, 0x78, 0x1a, 0x00]);
+    expect(feedMessageProblem(new Uint8Array([...header, ...fine])).problem).toBeUndefined();
+    expect(feedMessageProblem(new Uint8Array([...header, ...broken])).problem).toBe(
+      "broken entity",
+    );
+    expect(feedMessageProblem(new Uint8Array([...header, ...entity([0x1a, 0x00])])).problem).toBe(
+      "entity without id",
+    );
+  });
 });
 
 describe("RtRelay", () => {
@@ -170,6 +185,46 @@ describe("RtRelay", () => {
     expect(counts("trainUpdates.pb")).toBeGreaterThanOrEqual(3);
     expect(counts("alerts.pb")).toBeGreaterThanOrEqual(3);
     expect(t.relay.get("nl-1").status).toBe(503);
+  });
+
+  it("keeps serving the good copy when a 200 has a broken entity", async () => {
+    const t = setup();
+    const header = TRIPS.slice(0, 2 + (TRIPS[1] ?? 0));
+    const broken = new Uint8Array([...header, 0x12, 0x06, 0x0a, 0x01, 0x78, 0x1a, 0x05, 0x0a]);
+    t.answers.set(FEEDS[0]?.url ?? "", [t.ok(TRIPS), t.ok(broken)]);
+    await run(t, 91); // nl-1 at 0 (good) and at 90 (broken)
+    const served = t.relay.get("nl-1");
+    expect(served.status === 200 && [...served.body]).toEqual([...TRIPS]);
+    expect(t.relay.status().find((f) => f.id === "nl-1")?.error).toBe("broken entity");
+  });
+
+  it("doesn't hold up one publisher while another one's download hangs", async () => {
+    let release = () => {};
+    const hanging = new Promise<void>((r) => {
+      release = r;
+    });
+    const t = setup();
+    const fake = (async (input: string | URL | Request) => {
+      if (String(input).includes("traines")) await hanging;
+      return new Response((String(input).includes("alerts") ? ALERTS : TRIPS).slice());
+    }) as typeof globalThis.fetch;
+    const relay = new RtRelay({
+      feeds: FEEDS,
+      userAgent: "x",
+      fetch: fake,
+      now: t.clock.now,
+      tickMs: 1,
+    });
+    relay.start();
+    // the DELFI mirror hangs; OpenOV's three feeds still come one after the other
+    for (let i = 0; i < 70; i++) {
+      t.clock.advance(1);
+      await new Promise((r) => setTimeout(r, 1));
+    }
+    expect(relay.get("de-1").status).toBe(503);
+    expect(["nl-1", "nl-2", "nl-3"].map((id) => relay.get(id).status)).toEqual([200, 200, 200]);
+    release();
+    await relay.stop();
   });
 
   it("gives up on a response larger than maxBytes", async () => {

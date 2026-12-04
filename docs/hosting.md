@@ -289,7 +289,7 @@ builds the images on the box (`up -d --build`).
 as the user that runs the stack installs a systemd user timer (05:00 UTC, after OpenOV's
 nightly upload; `remove` takes it out again). A user timer needs lingering on a server nobody
 logs in to: `sudo loginctl enable-linger <user>`. Log: `journalctl --user -u
-owm-transit-refresh`. The import itself peaked at 8.0 GB (container limit
+owm-transit-refresh`. The import itself peaked at 7.8–8.5 GB (four runs on 2026-12-04; container limit
 `TRANSIT_IMPORT_MEM=11g` plus up to 12 GB swap) next to the running stack on a 32 GB machine;
 on a 16 GB box with every service running that leaves too little, so **measure it there
 before scheduling it** (`TRANSIT_IMPORT_MEM` lower, with swap, or the transit import on

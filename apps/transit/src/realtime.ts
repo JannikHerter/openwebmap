@@ -130,20 +130,27 @@ function fields(
   return pos === to;
 }
 
+/** FeedEntity's message fields: trip_update, vehicle, alert, shape, stop, trip_modifications. */
+const ENTITY_MESSAGES = new Set([3, 4, 5, 6, 7, 8]);
+
 /**
  * Why `buf` is no GTFS-RT FeedMessage (undefined: it is one), and its header timestamp (s).
- * Checks the message's own fields and the header (field 1, with gtfs_realtime_version);
- * the entities are left to MOTIS.
+ * Checks the message's own fields, the header (field 1, with gtfs_realtime_version) and each
+ * entity (field 2: an id, and its trip update, vehicle, alert … well-formed messages). Deeper
+ * than that (stop time updates, translations …) is left to MOTIS: a copy broken there gets
+ * through, as it did when MOTIS fetched the feeds itself.
  */
 export function feedMessageProblem(buf: Uint8Array): { problem?: string; timestamp?: number } {
   let header: [number, number] | undefined;
   let headers = 0;
+  const entities: Array<[number, number]> = [];
   if (
     !fields(buf, 0, buf.length, (num, wire, start, end) => {
       if (num === 1 && wire === 2) {
         header = [start, end];
         headers++;
       }
+      if (num === 2 && wire === 2) entities.push([start, end]);
     })
   )
     return { problem: "not a protobuf message" };
@@ -158,6 +165,17 @@ export function feedMessageProblem(buf: Uint8Array): { problem?: string; timesta
   )
     return { problem: "broken feed header" };
   if (!version) return { problem: "no gtfs_realtime_version in the header" };
+  for (const [from, to] of entities) {
+    let id = false;
+    const parts: Array<[number, number]> = [];
+    const wellFormed = fields(buf, from, to, (num, wire, start, end) => {
+      if (num === 1 && wire === 2) id = true;
+      if (ENTITY_MESSAGES.has(num) && wire === 2) parts.push([start, end]);
+    });
+    if (!wellFormed || parts.some(([a, b]) => !fields(buf, a, b, () => {})))
+      return { problem: "broken entity" };
+    if (!id) return { problem: "entity without id" };
+  }
   return timestamp === undefined ? {} : { timestamp };
 }
 
@@ -169,7 +187,8 @@ export class RtRelay {
   private readonly hosts = new Map<string, HostState>();
   private timer: ReturnType<typeof setInterval> | undefined;
   private abort = new AbortController();
-  private running: Promise<void> | undefined;
+  /** Requests under way (one per host at most), for stop(). */
+  private readonly running = new Set<Promise<void>>();
 
   constructor(opts: RtRelayOptions) {
     this.opts = {
@@ -203,18 +222,18 @@ export class RtRelay {
     if (this.timer) clearInterval(this.timer);
     this.timer = undefined;
     this.abort.abort();
-    await this.running;
+    await Promise.all(this.running);
   }
 
-  private tick(): Promise<void> {
-    if (this.running) return this.running;
-    this.running = this.pollDue().finally(() => {
-      this.running = undefined;
-    });
-    return this.running;
+  /** Starts what is due; a slow download from one host doesn't hold up another host. */
+  private tick(): void {
+    void this.pollDue();
   }
 
-  /** Fetches the next due feed of every host that may be asked now; resolves when done. */
+  /**
+   * Starts the next due feed of every host that may be asked now (not one that is busy) and
+   * resolves when those are done.
+   */
   async pollDue(): Promise<void> {
     const now = this.opts.now();
     const jobs: Promise<void>[] = [];
@@ -223,11 +242,12 @@ export class RtRelay {
       const next = this.nextFeed(host, now);
       if (!next) continue;
       h.busy = true;
-      jobs.push(
-        this.update(next, h).finally(() => {
-          h.busy = false;
-        }),
-      );
+      const job = this.update(next, h).finally(() => {
+        h.busy = false;
+        this.running.delete(job);
+      });
+      this.running.add(job);
+      jobs.push(job);
     }
     await Promise.all(jobs);
   }

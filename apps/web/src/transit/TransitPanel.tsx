@@ -1,7 +1,7 @@
 import { Fragment, useEffect, useRef, useState } from "react";
 import { formatDistance, formatDuration, formatTime } from "../lib/format.ts";
 import { t } from "../lib/i18n.ts";
-import { type TransitTime, useAppState, useDispatch } from "../state.tsx";
+import { routeRequestKey, type TransitTime, useAppState, useDispatch } from "../state.tsx";
 import { Icon } from "../ui/Icon.tsx";
 import {
   planTransit,
@@ -458,14 +458,15 @@ export function TransitAttribution({ sharing = false }: { sharing?: boolean }) {
 
 /** Earlier / later connections (MOTIS paging cursors). */
 function usePaging() {
-  const { waypoints, transitTime, transitCursors, options } = useAppState();
+  const state = useAppState();
+  const { waypoints, transitTime, transitCursors, options } = state;
   const dispatch = useDispatch();
   const [busy, setBusy] = useState<"earlier" | "later" | undefined>();
   const from = waypoints[0];
   const to = waypoints[waypoints.length - 1];
-  // the trip a page belongs to: an answer for another trip (swapped ends, new time) that
-  // arrives late must not be merged into this one
-  const trip = JSON.stringify([from?.lngLat, to?.lngLat, transitTime]);
+  // the trip a page belongs to: an answer for another trip (swapped ends, new time, other
+  // options such as "local and regional only") that arrives late must not be merged into it
+  const trip = routeRequestKey(state);
   const current = useRef(trip);
   current.current = trip;
   const request = useRef<AbortController | undefined>(undefined);

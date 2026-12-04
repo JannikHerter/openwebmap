@@ -37,7 +37,7 @@ if (config.gbfsSnapshot) {
 
 // Realtime feeds for MOTIS, fetched one after another per publisher (realtime.ts)
 let realtime: RtRelay | undefined;
-if (existsSync(config.rtFeeds)) {
+if (config.rtFeeds && existsSync(config.rtFeeds)) {
   const feeds = await loadRtFeedList(config.rtFeeds);
   if (feeds.length) {
     realtime = new RtRelay({
@@ -49,7 +49,9 @@ if (existsSync(config.rtFeeds)) {
     realtime.start();
     log(`GTFS-RT: relaying ${feeds.length} feeds to MOTIS`);
   }
-} else log(`GTFS-RT: no feed list at ${config.rtFeeds}, MOTIS fetches realtime itself`);
+} else if (config.rtFeeds)
+  log(`GTFS-RT: no feed list at ${config.rtFeeds}, MOTIS fetches realtime itself`);
+else log("GTFS-RT: no relay (TRANSIT_RT_FEEDS_FILE not set)");
 
 const app = createApp({
   motis,

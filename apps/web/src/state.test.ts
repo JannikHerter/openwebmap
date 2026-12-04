@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Place } from "./search/photon.ts";
-import { activeTrack, initialState, isLoop, reducer } from "./state.tsx";
+import { activeTrack, initialState, isLoop, reducer, routeRequestKey } from "./state.tsx";
 
 const place = (lon: number, name = `p${lon}`): Place => ({ id: name, name, lngLat: [lon, 51] });
 
@@ -98,5 +98,23 @@ describe("driving a trip planned for later", () => {
     const driving = reducer(planned, { type: "startNavigation" });
     expect(driving.transitTime.time).toBeUndefined();
     expect(reducer(driving, { type: "stopNavigation" }).transitTime).toEqual(later);
+  });
+});
+
+describe("routeRequestKey", () => {
+  // transit paging (TransitPanel) drops a late page whose key isn't the current one
+  const trip = {
+    ...initialState,
+    mode: "transit" as const,
+    waypoints: [place(6.9), place(6.8)],
+  };
+  it("changes with the transit options, not with the others", () => {
+    const key = routeRequestKey(trip);
+    const regional = { ...trip, options: { ...trip.options, regionalOnly: true } };
+    expect(routeRequestKey(regional)).not.toBe(key);
+    const wheelchair = { ...trip, options: { ...trip.options, wheelchair: true } };
+    expect(routeRequestKey(wheelchair)).not.toBe(key);
+    const tolls = { ...trip, options: { ...trip.options, avoidTolls: !trip.options.avoidTolls } };
+    expect(routeRequestKey(tolls)).toBe(key);
   });
 });

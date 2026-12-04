@@ -166,19 +166,29 @@ The transit service instead
   the one asked least recently first;
 - sends conditional requests (ETag / Last-Modified) and caps responses at 64 MiB;
 - replaces its copy only with a well-formed GTFS-RT message (header with
-  `gtfs_realtime_version`), so an error page never reaches MOTIS;
+  `gtfs_realtime_version`; each entity with an id and well-formed trip update, vehicle,
+  alert … messages), so an error page or a cut-off download never reaches MOTIS;
 - gives MOTIS the **last good copy**, or 503 once the publisher hasn't answered (200 or 304)
   for 10 min: then no delays rather than old ones. The DE alerts mirror rewrites its file only
   every ~10 min; that is fine, a 304 counts as an answer.
+
+The price is freshness: OpenOV's three feeds share one request every 30 s, so each is
+fetched about every 90 s, and MOTIS (polling every 60 s) shows Dutch delays up to ~2.5 min
+old, instead of up to 1 min when a fetch got through. Each publisher is polled on its own:
+a slow DELFI download doesn't hold up OpenOV.
 
 `GET :8096/health` lists each feed (`realtime`: served, bytes, age of the last answer and of
 the copy, ok/failed counts, last error). A copy is lost when the transit service restarts:
 for the first minute or two after `import-transit.sh`, MOTIS gets 503 for some feeds.
 `TRANSIT_RT_RELAY=0` (import) makes MOTIS fetch the feeds itself again, as does
-`TRANSIT_STREET_GRAPH=1`. While the transit service runs as `pnpm dev:transit` on the host
-instead of in Docker, MOTIS can't reach it and has no realtime.
+`TRANSIT_STREET_GRAPH=1`. Only the container relays (compose sets `TRANSIT_RT_FEEDS_FILE`):
+`pnpm dev:transit` on the host doesn't ask the publishers unless that is set, so a second
+copy next to the container doesn't double the requests. While the transit service runs
+only as `pnpm dev:transit`, MOTIS can't reach it and has no realtime.
 
-Match rates (MOTIS' log) on 2026-12-04 with a fresh timetable, through the transit service:
+Measured over 25 min on 2026-12-04: 16 requests per Dutch feed and 24 to the DE mirror,
+none refused; MOTIS read each feed 25 times without an error (before: 13 of 30 per Dutch
+feed failed). Match rates (MOTIS' log) with a fresh timetable, through the transit service:
 NL trip updates 89 %, NL train updates 99 %, NL alerts 93 %, DE alerts 99.7 % (2026-11-20,
 fetched by MOTIS: 94.6 %, 98.2 %, 97.7 %, 100 %). The app shows realtime when MOTIS
 has it for a leg/departure: times in green (on time) or red with "+N" (late), changed

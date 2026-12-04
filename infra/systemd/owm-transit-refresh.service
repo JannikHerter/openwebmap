@@ -11,5 +11,10 @@ WorkingDirectory=@ROOT@
 ExecStart=@ROOT@/scripts/data/refresh-transit.sh
 # DELFI's download alone can take ~25 min (opendata-oepnv.de serves ~400 KB/s)
 TimeoutStartSec=2h
+# These cover the downloads. The import runs in a Docker container, which the Docker daemon
+# starts: it doesn't inherit them (its limit is TRANSIT_IMPORT_MEM).
 Nice=10
 IOSchedulingClass=idle
+# systemd stops the script after the timeout, not the container it started ($$: the shell
+# expands the variable, not systemd)
+ExecStopPost=/bin/sh -c '[ "$$SERVICE_RESULT" = timeout ] && docker rm -f owm-transit-import; true'

@@ -140,7 +140,9 @@ API on `127.0.0.1:8095`, via the gateway at `/api/transit/v6/*`). Re-run both da
 `scripts/data/install-transit-timer.sh` schedules it as a systemd user timer): Dutch delays
 need that day's timetable. The import only redoes steps whose inputs changed. MOTIS fetches
 the realtime feeds from the transit service (`/internal/gtfs-rt/*`, its container): while
-you run `pnpm dev:transit` instead, MOTIS has no realtime. Plans go through the transit service
+you run `pnpm dev:transit` instead, MOTIS has no realtime (and `pnpm dev:transit` asks the
+publishers only with `TRANSIT_RT_FEEDS_FILE=data/transit/live/gtfsrt-feeds.json`). Download,
+import and refresh take one lock (`data/transit/.lock`): a manual run waits for the timer's. Plans go through the transit service
 (`apps/transit`, container `transit` on `127.0.0.1:8096`, or `pnpm dev:transit` after
 `docker compose -p openwebmap stop transit`, same port): MOTIS has
 no street graph, the transit service computes the walks and shared-vehicle rides with

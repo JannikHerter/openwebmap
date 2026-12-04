@@ -58,6 +58,8 @@ RT_RELAY_URL="${TRANSIT_RT_RELAY_URL:-http://transit:8096}"
 what="${1:-all}"
 
 mkdir -p "$T/build" "$T/feeds" "$DATA/logs"
+source "$ROOT/scripts/data/transit-lock.sh"
+transit_lock "$T" 7200 || { echo "another transit data job is still running" >&2; exit 1; }
 if [[ $STREET_GRAPH == 1 ]]; then mkdir -p "$T/osm"; fi
 
 write_gbfs() { # the gbfs: section (TRANSIT_GBFS_FEEDS), empty when there are none
@@ -117,19 +119,8 @@ print()' >"$out"
 # (an ICE between Köln and Düsseldorf from the Dutch copy of the train). A feed with such
 # routes is imported from a copy (data/transit/build/feeds/<id>.gtfs.zip) whose routes.txt
 # names their class; every other file is copied as it is. Prints the path to import.
-classify_routes() { # feed id
-  local id=$1 src="$T/feeds/$1.gtfs.zip" out="$T/build/feeds/$1.gtfs.zip" stamp
-  mkdir -p "$T/build/feeds"
-  # which download the copy (or the decision that none is needed) was made from
-  stamp="$(stat -c '%s %Y' "$src")"
-  if [[ -f "$out.from" && "$(cat "$out.from")" == "$stamp" ]]; then
-    if [[ -s $out ]]; then echo "/transit/build/feeds/$id.gtfs.zip"; else echo "/transit/feeds/$id.gtfs.zip"; fi
-    return
-  fi
-  rm -f "$out" "$out.from" "$out.part"
-  # (errexit doesn't reach into the $(…) this runs in: the status is checked below)
-  local ok=1
-  python3 -I - "$src" "$out.part" <<'PY' >&2 || ok=0
+# (read into a variable: its hash is part of the stamp, so a change to CLASS redoes the copies)
+read -r -d '' CLASSIFY_PY <<'PY' || true
 import csv, io, sys, zipfile
 
 # route_short_name (lower case) → GTFS route_type: 101 high-speed, 102 long-distance, 105 sleeper
@@ -167,6 +158,21 @@ with zipfile.ZipFile(src) as zin:
                     fout.write(chunk)
     print(f"    {len(changed)} routes classed as long-distance: {', '.join(sorted(set(changed)))}")
 PY
+
+classify_routes() { # feed id
+  local id=$1 src="$T/feeds/$1.gtfs.zip" out="$T/build/feeds/$1.gtfs.zip" stamp
+  mkdir -p "$T/build/feeds"
+  # which download (and which CLASS table) the copy, or the decision that none is needed,
+  # was made from
+  stamp="$(stat -c '%s %Y' "$src") $(sha1sum <<<"$CLASSIFY_PY" | cut -c1-12)"
+  if [[ -f "$out.from" && "$(cat "$out.from")" == "$stamp" ]]; then
+    if [[ -s $out ]]; then echo "/transit/build/feeds/$id.gtfs.zip"; else echo "/transit/feeds/$id.gtfs.zip"; fi
+    return
+  fi
+  rm -f "$out" "$out.from" "$out.part"
+  # (errexit doesn't reach into the $(…) this runs in: the status is checked below)
+  local ok=1
+  python3 -I -c "$CLASSIFY_PY" "$src" "$out.part" >&2 || ok=0
   if [[ $ok == 0 ]]; then
     echo "    could not check $id's route classes: imported as it is" >&2
     rm -f "$out.part"
@@ -218,7 +224,9 @@ YAML
     [[ $with_tt == 1 ]] || return 0
     cat <<YAML
 timetable:
-  first_day: TODAY
+  # the import's own day, not TODAY: MOTIS hashes the config's text, and with the literal
+  # TODAY an import of unchanged feeds would keep the old 60 days (starting days ago)
+  first_day: $(date -u +%F)
   num_days: ${TRANSIT_DAYS:-60}
   railviz: false
   with_shapes: true
@@ -314,13 +322,14 @@ run_import() { # config file name (in data/transit/build), extra args...
     osm_mount=(-v "$OSM:/osm/region.osm.pbf:ro")
   fi
   docker rm -f owm-transit-import >/dev/null 2>&1 || true
+  local id peakfile="$T/build/.peak-memory"
+  rm -f "$peakfile" # (an import that dies at once mustn't report the last one's peak)
   local start
   start=$(date +%s)
   docker run -d --name owm-transit-import -u "$(id -u):$(id -g)" \
     --memory "$MEM" --memory-swap "$(( ${MEM%g} + 12 ))g" \
     -v "$T:/transit" "${osm_mount[@]}" -w /transit/build \
     "$MOTIS_IMAGE" /motis import -c "$cfg" -d data "$@" >/dev/null
-  local id peakfile="$T/build/.peak-memory"
   id="$(docker inspect -f '{{.Id}}' owm-transit-import)"
   # the container's cgroup is gone after it exits: sample its peak memory while it runs
   (
@@ -349,6 +358,8 @@ build_osr() {
 }
 
 build() {
+  # a build that fails from here on mustn't be swapped in by `swap` later
+  rm -f "$T/build/data/.import-done"
   echo "==> MOTIS import: timetables$([[ $STREET_GRAPH == 1 ]] && echo " + street graph (OSM)")"
   write_config "$T/build/config.yml" 1
   grep -E '^    [a-z]+:$' "$T/build/config.yml" | tr -d ' :' | xargs echo "    datasets:"
@@ -391,6 +402,10 @@ case "$what" in
   osr) build_osr ;;
   build) build ;;
   swap) swap ;;
-  all) build && swap ;;
+  # (not `build && swap`: errexit is off on the left of &&, a failed import would go on)
+  all)
+    build
+    swap
+    ;;
   *) echo "unknown target: $what" >&2; exit 1 ;;
 esac

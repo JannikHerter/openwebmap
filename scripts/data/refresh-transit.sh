@@ -17,10 +17,10 @@ ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 T="$ROOT/data/transit"
 mkdir -p "$T"
 
-# one refresh at a time (a manual run next to the timer's)
-exec 9>"$T/.refresh.lock"
-if ! flock -n 9; then
-  echo "another refresh is running"
+# one transit data job at a time; download and import below run under this lock
+source "$ROOT/scripts/data/transit-lock.sh"
+if ! transit_lock "$T" now; then
+  echo "another transit data job is running (download, import or refresh): skipped"
   exit 0
 fi
 
@@ -46,7 +46,7 @@ if [[ -t 1 ]]; then
 else
   # in the journal: without MOTIS' progress bars ("  tt: [■■■   ]  3% | …", \r-separated,
   # behind cursor escapes)
-  "$ROOT/scripts/data/import-transit.sh" 2>&1 | tr '\r' '\n' | sed -u 's/\x1b\[[0-9;]*[A-Za-z]//g; /^ *[a-z_]*: \[/d; /^$/d'
+  "$ROOT/scripts/data/import-transit.sh" 2>&1 | stdbuf -oL tr '\r' '\n' | sed -u 's/\x1b\[[0-9;]*[A-Za-z]//g; /^ *[a-z_]*: \[/d; /^$/d'
 fi
 echo "==> $(date -Is) done"
 exit $((1 - download_ok))

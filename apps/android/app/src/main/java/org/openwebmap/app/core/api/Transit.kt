@@ -517,8 +517,11 @@ data class TransitQuery(
 /**
  * Everything but high-speed and long-distance trains (ICE, IC/EC, FlixTrain), night trains,
  * long-distance coaches (FlixBus) and planes: what tickets such as the Deutschlandticket
- * cover. MOTIS takes the modes to use; the class of a line is its GTFS route_type, which
- * DELFI sets for Germany. NL and LU code all trains as plain rail: this changes nothing there.
+ * cover. MOTIS takes the modes to use; the class of a line is its GTFS route_type: DELFI
+ * sets it for Germany, and for the Dutch and Luxembourg feeds (every train plain rail there)
+ * import-transit.sh re-types the international trains (`classify_routes`). Per feed, and
+ * the lines that are classed wrongly: docs/data-sources/transit.md, "Local and regional
+ * transport only". Port of apps/web/src/transit/motis.ts.
  */
 internal val REGIONAL_MODES = listOf(
     "TRAM", "SUBWAY", "METRO", "FERRY", "BUS", "REGIONAL_FAST_RAIL", "REGIONAL_RAIL", "SUBURBAN",

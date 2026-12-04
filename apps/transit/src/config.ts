@@ -10,6 +10,11 @@ const env = (name: string, fallback: string) => {
   return v === undefined || v === "" ? fallback : v;
 };
 
+/** `value` if it is a number ≥ `min`, else `fallback` (a typo mustn't switch a limit off). */
+function atLeast(value: number, min: number, fallback: number): number {
+  return Number.isFinite(value) && value >= min ? value : fallback;
+}
+
 export const config = {
   port: Number(env("TRANSIT_PORT", "8096")),
   host: env("TRANSIT_HOST", "0.0.0.0"),
@@ -29,12 +34,14 @@ export const config = {
   /** GBFS feed list written by scripts/data/import-transit.sh; empty = no sharing. */
   gbfsFeeds: env("TRANSIT_GBFS_FEEDS_FILE", resolve(repoRoot, "data/transit/live/gbfs-feeds.json")),
   /**
-   * Realtime (GTFS-RT) feeds MOTIS fetches from here (realtime.ts), written by
-   * scripts/data/import-transit.sh; missing = MOTIS fetches them itself.
+   * Realtime (GTFS-RT) feeds MOTIS fetches from here (realtime.ts): the list
+   * scripts/data/import-transit.sh writes (data/transit/live/gtfsrt-feeds.json), set by
+   * compose for the container only. Empty (the default) = no relay: a second transit service
+   * (pnpm dev:transit, a comparison run next to the container) mustn't ask the publishers too.
    */
-  rtFeeds: env("TRANSIT_RT_FEEDS_FILE", resolve(repoRoot, "data/transit/live/gtfsrt-feeds.json")),
-  /** Seconds between two requests to one realtime publisher (more after errors). */
-  rtHostGapS: Number(env("TRANSIT_RT_HOST_GAP_S", "30")),
+  rtFeeds: env("TRANSIT_RT_FEEDS_FILE", ""),
+  /** Seconds between two requests to one realtime publisher (more after errors); ≥ 5. */
+  rtHostGapS: atLeast(Number(env("TRANSIT_RT_HOST_GAP_S", "30")), 5, 30),
   /** A saved GBFS snapshot directory (scripts/gbfs-snapshot.ts --save) instead of polling. */
   gbfsSnapshot: env("TRANSIT_GBFS_SNAPSHOT", ""),
   /**

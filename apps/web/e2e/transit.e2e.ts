@@ -101,20 +101,32 @@ test("local and regional transport only leaves out ICE, IC and Flix", async ({ p
   const plans = planRequests(page);
   await page.goto(KOELN_DUESSELDORF);
   await expect(page.locator(".itinerary-option").first()).toBeVisible({ timeout: 30_000 });
+  const asked = plans.length;
   await page.getByLabel("Local and regional transport only").check();
   await expect(page.getByText("e.g. for the Deutschlandticket")).toBeVisible();
-  await expect
-    .poll(() => plans.some((u) => u.searchParams.get("transitModes")?.includes("REGIONAL_RAIL")))
-    .toBe(true);
   await expect(page).toHaveURL(/reg=1/);
-  // every plan request from now on (the full one and the quick one for the tab) has it
-  const asked = plans.length;
+  const regional = (u: URL) => {
+    const modes = u.searchParams.get("transitModes")?.split(",") ?? [];
+    return modes.includes("REGIONAL_RAIL") && !modes.includes("HIGHSPEED_RAIL");
+  };
+  // the plan asked again, with the allow-list
+  await expect.poll(() => plans.slice(asked).filter(regional).length).toBeGreaterThan(0);
   await expect(page.locator(".itinerary-option").first()).toBeVisible({ timeout: 30_000 });
   const chips = await page.locator(".itinerary-option .line-chip").allTextContents();
   expect(chips.length).toBeGreaterThan(0);
   for (const chip of chips) expect(chip.trim()).not.toMatch(/^(ICE|IC|EC|FLX|NJ)\b/);
-  for (const u of plans.slice(asked)) expect(u.searchParams.get("transitModes")).toBeTruthy();
-  // a shared link keeps it
+  // no plan request since the box was checked went without it
+  expect(plans.slice(asked).filter((u) => !regional(u))).toEqual([]);
+  // a shared link keeps it; opened on the Car tab, the Transit tab's duration (a quick
+  // plan) is asked for with it too
+  await page.locator('[role="tab"][data-mode="auto"]').click();
+  await expect(page).toHaveURL(/mode=auto/);
+  const reloaded = plans.length;
   await page.reload();
+  const quick = () =>
+    plans.slice(reloaded).filter((u) => u.searchParams.get("numItineraries") === "1");
+  await expect.poll(() => quick().length).toBeGreaterThan(0);
+  expect(quick().filter((u) => !regional(u))).toEqual([]);
+  await page.locator('[role="tab"][data-mode="transit"]').click();
   await expect(page.getByLabel("Local and regional transport only")).toBeChecked();
 });
