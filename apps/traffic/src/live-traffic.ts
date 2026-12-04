@@ -43,6 +43,8 @@ export class LiveTrafficWriter {
   /** Valhalla's tile extract, for the shortcut index ("" = no shortcuts). */
   private readonly tilesPath: string;
   private shortcuts: ShortcutIndex | undefined;
+  /** The tile extract as it was when the index was last built or tried (see `extractId`). */
+  private shortcutsFrom: string | undefined;
   private readonly lock: WriterLock | undefined;
   readonly status: LiveTrafficStatus;
 
@@ -126,14 +128,16 @@ export class LiveTrafficWriter {
     delete this.status.shortcutIndex;
     delete this.status.shortcutIndexError;
     if (!this.tilesPath) return;
+    this.shortcutsFrom = this.extractId();
     if (!existsSync(this.tilesPath)) {
       this.status.shortcutIndexError = `tile extract not found at ${this.tilesPath}`;
       return;
     }
     try {
       const index = ShortcutIndex.fromTar(this.tilesPath);
-      // Both files come from one graph build, but are replaced one after the other: an index
-      // of another build would write live data onto the wrong edges.
+      // Both files come from one graph build and are swapped together (swap-staged.sh moves
+      // the directory). A sanity check against a mismatched pair, which would write live data
+      // onto the wrong edges: two builds almost never agree on every tile's edge count.
       for (const { tileKey, edgeCount } of index.tiles()) {
         const inArchive = archive.tileFor(tileKey)?.edgeCount;
         if (inArchive !== edgeCount) {
@@ -146,6 +150,12 @@ export class LiveTrafficWriter {
     } catch (err) {
       this.status.shortcutIndexError = `cannot index shortcuts: ${(err as Error).message}`;
     }
+  }
+
+  /** Identity of the tile extract on disk ("" if there is none). */
+  private extractId(): string {
+    const st = statSync(this.tilesPath, { throwIfNoEntry: false });
+    return st ? `${st.ino}:${st.size}:${st.mtimeMs}` : "";
   }
 
   /**
@@ -169,6 +179,7 @@ export class LiveTrafficWriter {
     this.file = undefined;
     this.written = EdgeValues.empty;
     this.shortcuts = undefined;
+    this.shortcutsFrom = undefined;
     this.status.edgesWithTraffic = 0;
     this.status.closedEdges = 0;
     this.status.shortcutsWithTraffic = 0;
@@ -179,6 +190,9 @@ export class LiveTrafficWriter {
   apply(edgeSpeeds: Map<number, EdgeSpeed>): number {
     const archive = this.open();
     if (!archive) return 0;
+    // the extract appeared or was replaced while the archive stayed (it was missing at
+    // startup, or a rebuild replaces the two files one after the other): index it again
+    if (this.tilesPath && this.extractId() !== this.shortcutsFrom) this.loadShortcuts(archive);
 
     // the shortcuts over these edges (a source never matches onto a shortcut itself)
     let speeds = edgeSpeeds;

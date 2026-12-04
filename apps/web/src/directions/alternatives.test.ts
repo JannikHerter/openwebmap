@@ -129,6 +129,27 @@ describe("compare", () => {
     expect(d?.replacedS).toBeCloseTo(480, -1);
   });
 
+  it("sees a road that crosses the other (a bridge) as no rejoin", () => {
+    // north of the straight route, then over it at km 10 (on a sample: 16,000 m along, the
+    // east-west legs measure 0.2 % longer than their nominal km), south of it, and back onto
+    // it at km 16
+    const crossing = route([
+      km(0, 0),
+      km(4, 0),
+      km(4, 2.9895),
+      km(10, 2.9895),
+      km(10, -3),
+      km(16, -3),
+      km(16, 0),
+      km(20, 0),
+    ]);
+    const { detours } = compare(prepare(crossing), prepare(straight));
+    expect(detours).toHaveLength(1);
+    expect(detours[0]?.fromM).toBeCloseTo(4_000, -2);
+    expect(detours[0]?.toM).toBeCloseTo(28_000, -2);
+    expect(detours[0]?.replacedS).toBeCloseTo(12_000 / (60 / 3.6), -1); // 720 s
+  });
+
   it("ignores where two shapes of one road lie a few metres apart", () => {
     // 10 m north for 1 km: a carriageway drawn apart, not another road
     const wobble = route([km(0, 0), km(9, 0), km(9, 0.01), km(10, 0.01), km(10, 0), km(20, 0)]);

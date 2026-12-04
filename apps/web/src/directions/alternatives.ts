@@ -251,6 +251,13 @@ export function compare(candidate: Prepared, other: Prepared): Comparison {
     ...s,
     on: other.nearest(s.p),
   }));
+  // A single sample on `other` between two off it is a crossing (a bridge over it, a junction
+  // passed straight through), not a rejoin: back on the same road means two samples in a row.
+  // (Valid at the ends, where both routes start and finish together.)
+  const crossings = points.filter(
+    (pt, k) => pt.on && k > 0 && k < points.length - 1 && !points[k - 1]?.on && !points[k + 1]?.on,
+  );
+  for (const pt of crossings) pt.on = undefined;
   const otherTotal = other.metres[other.metres.length - 1] ?? 0;
   /** The last point on `other` between `onM` (on it) and `offM` (off it), along candidate. */
   const edge = (onM: number, offM: number) => {

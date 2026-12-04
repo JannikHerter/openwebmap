@@ -153,8 +153,8 @@ A small Node process, designed to run as a **single instance per routing graph**
    from Valhalla's tile extract (`ShortcutIndex`, a port of Valhalla's shortcut recovery that
    reads the frozen tile format: 724 k shortcuts over 6.7 M edges for DE+NL+BE+LU, 56 MB,
    rebuilt with the graph). Building it takes ~6 s and blocks the event loop, at startup and
-   after a graph rebuild; it is skipped when the tile extract and `traffic.tar` disagree on a
-   tile's edge count (two different builds).
+   after a graph rebuild; as a sanity check it is skipped when the tile extract and
+   `traffic.tar` disagree on a tile's edge count (a mismatched pair of builds).
 5. **HTTP API** (`src/server.ts`, Hono): `/v1/events` (`brief=1`, `at=`), `/v1/events/along`,
    `/v1/events/:id`, `/v1/flow/shapes`, `/v1/flow/speeds`, `/v1/sources`, `/health`. The two
    flow answers are kept per view, compressed, until a poll changes the data

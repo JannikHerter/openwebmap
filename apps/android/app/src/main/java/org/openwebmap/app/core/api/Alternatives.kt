@@ -219,7 +219,15 @@ private fun pointAt(route: Prepared, at: Double): LngLat {
  */
 fun compare(candidate: Prepared, other: Prepared): Comparison {
     val total = candidate.metres.lastOrNull() ?: 0.0
-    val points = samples(candidate.route.shape, candidate.metres, STEP_M).map { it to other.index.nearest(it.p) }
+    val hits = samples(candidate.route.shape, candidate.metres, STEP_M).map { it to other.index.nearest(it.p) }
+    // A single sample on `other` between two off it is a crossing (a bridge over it, a junction
+    // passed straight through), not a rejoin: back on the same road means two samples in a row.
+    // (Valid at the ends, where both routes start and finish together.)
+    val points = hits.mapIndexed { k, pt ->
+        val crossing = pt.second != null && k > 0 && k < hits.size - 1 &&
+            hits[k - 1].second == null && hits[k + 1].second == null
+        if (crossing) pt.first to null else pt
+    }
     val otherTotal = other.metres.lastOrNull() ?: 0.0
 
     /** The last point on `other` between `onM` (on it) and `offM` (off it), along candidate. */

@@ -167,7 +167,9 @@ export class DirectedEdge {
 export class PagedFile implements Bytes {
   private readonly fd: number;
   private readonly pageBytes: number;
+  /** Each slot's buffer, cut to what the file had there (the last page is shorter). */
   private readonly slots: Buffer[] = [];
+  private readonly full: Buffer[] = [];
   private readonly slotPage: number[] = [];
   private readonly slotUsed: number[] = [];
   private readonly slotOf = new Map<number, number>();
@@ -183,16 +185,17 @@ export class PagedFile implements Bytes {
     this.fd = fd;
     this.pageBytes = pageBytes;
     for (let i = 0; i < pages; i++) {
-      this.slots.push(Buffer.alloc(pageBytes));
+      this.full.push(Buffer.alloc(pageBytes));
+      this.slots.push(Buffer.alloc(0));
       this.slotPage.push(-1);
       this.slotUsed.push(0);
     }
   }
 
   u32(pos: number): number {
+    if (pos % 4 !== 0) throw new Error(`unaligned word at ${pos}`);
     const offset = pos - this.currentStart;
     if (offset >= 0 && offset <= this.current.length - 4) return this.current.readUInt32LE(offset);
-    if (pos % 4 !== 0) throw new Error(`unaligned word at ${pos}`);
     this.load(pos);
     return this.current.readUInt32LE(pos - this.currentStart);
   }
@@ -211,13 +214,14 @@ export class PagedFile implements Bytes {
       for (let i = 1; i < this.slots.length; i++)
         if ((this.slotUsed[i] as number) < (this.slotUsed[slot] as number)) slot = i;
       this.slotOf.delete(this.slotPage[slot] as number);
-      const buffer = this.slots[slot] as Buffer;
+      const buffer = this.full[slot] as Buffer;
       const read = readSync(this.fd, buffer, 0, this.pageBytes, page * this.pageBytes);
       this.reads++;
       this.slotPage[slot] = page;
       this.slotOf.set(page, slot);
-      this.current = read === this.pageBytes ? buffer : buffer.subarray(0, read);
-    } else this.current = this.slots[slot] as Buffer;
+      this.slots[slot] = buffer.subarray(0, read);
+    }
+    this.current = this.slots[slot] as Buffer;
     this.slotUsed[slot] = ++this.clock;
     this.currentStart = page * this.pageBytes;
     if (pos - this.currentStart >= this.current.length)

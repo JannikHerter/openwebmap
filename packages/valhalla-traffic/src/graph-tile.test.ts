@@ -37,6 +37,16 @@ describe("PagedFile", () => {
   it("refuses unaligned words and reads past the end", () => {
     const file = new PagedFile(fd, 64, 2);
     expect(() => file.u32(62)).toThrow(/unaligned/);
+    file.u32(0); // page 0 loaded: an unaligned word in it is refused all the same
+    expect(() => file.u32(2)).toThrow(/unaligned/);
+    expect(() => file.u32(4096)).toThrow(/past the end/);
+  });
+
+  it("keeps a short last page short when it is read again", () => {
+    const file = new PagedFile(fd, 1000, 2); // pages of 1000 bytes: the last has 96
+    expect(file.u32(4092)).toBe(data.readUInt32LE(4092));
+    file.u32(0); // another page in between
+    expect(file.u32(4092)).toBe(data.readUInt32LE(4092));
     expect(() => file.u32(4096)).toThrow(/past the end/);
   });
 

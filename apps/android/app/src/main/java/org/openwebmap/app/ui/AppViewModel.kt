@@ -1117,8 +1117,11 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 routes.firstOrNull()?.let { _camera.trySend(CameraCommand.Fit(bboxOf(it.shape))) }
                 loadIncidents()
                 // alternatives Valhalla didn't give come after the routes, onto the same list
+                // (not once navigation has started with one of them)
                 val more = c.router.moreAlternatives(routes, waypoints, options)
-                if (more.isNotEmpty()) _ui.update { if (it.routes === routes) it.copy(routes = routes + more) else it }
+                if (more.isNotEmpty() && nav.value == null) {
+                    _ui.update { if (it.routes === routes) it.copy(routes = routes + more) else it }
+                }
             } catch (e: RoutingException) {
                 _ui.update {
                     it.copy(

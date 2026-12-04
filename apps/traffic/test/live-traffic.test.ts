@@ -309,6 +309,26 @@ describe("LiveTrafficWriter and shortcuts", () => {
     writer.close();
   });
 
+  it("indexes the shortcuts once the extract appears, keeping what it wrote", () => {
+    const later = join(dir, "later.tar");
+    const writer = new LiveTrafficWriter(l0TarPath, later);
+    writer.init();
+    expect(writer.status.shortcutIndexError).toMatch(/not found/);
+    const closure = new Map([[id(3), { speedKph: 0, closed: true, origin: "x" }]]);
+    writer.apply(closure);
+    expect(read(id(1))?.valid).toBe(false);
+    writeFileSync(later, buildTar([["0/003/106.gph", tile]]));
+    writer.apply(closure);
+    expect(writer.status.shortcutIndex).toMatchObject({ shortcuts: 2 });
+    expect(read(id(1))?.closed).toBe(true);
+    expect(read(id(3))?.closed).toBe(true);
+    // the same extract: not indexed again
+    const stats = writer.status.shortcutIndex;
+    writer.apply(closure);
+    expect(writer.status.shortcutIndex).toBe(stats);
+    writer.close();
+  });
+
   it("does not index shortcuts of another graph build than the archive's", () => {
     writeFileSync(l0TarPath, buildTar([["0/003/106.gph", trafficTile(L0, 7)]]));
     const writer = new LiveTrafficWriter(l0TarPath, tilesPath);

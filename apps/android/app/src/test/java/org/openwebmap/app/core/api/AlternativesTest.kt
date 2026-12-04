@@ -111,6 +111,24 @@ class AlternativesTest {
     }
 
     @Test
+    fun `sees a road that crosses the other (a bridge) as no rejoin`() {
+        // north of the straight route, then over it at km 10 (on a sample: 16,000 m along, the
+        // east-west legs measure 0.2 % longer than their nominal km), south of it, and back onto
+        // it at km 16
+        val crossing = route(
+            listOf(
+                km(0, 0), km(4, 0), km(4.0, 2.9895), km(10.0, 2.9895),
+                km(10, -3), km(16, -3), km(16, 0), km(20, 0),
+            ),
+        )
+        val detours = compare(Prepared(crossing), Prepared(straight)).detours
+        assertEquals(1, detours.size)
+        assertEquals(4_000.0, detours[0].fromM, 50.0)
+        assertEquals(28_000.0, detours[0].toM, 50.0)
+        assertEquals(12_000 / (60 / 3.6), detours[0].replacedS, 5.0) // 720 s
+    }
+
+    @Test
     fun `ignores where two shapes of one road lie a few metres apart`() {
         // 10 m north for 1 km: a carriageway drawn apart, not another road
         val wobble = route(listOf(km(0, 0), km(9, 0), km(9.0, 0.01), km(10.0, 0.01), km(10, 0), km(20, 0)))
