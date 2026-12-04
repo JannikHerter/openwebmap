@@ -613,3 +613,18 @@ cd apps/android && ANDROID_SERIAL=<serial> ./gradlew :app:connectedDebugAndroidT
 
 Car routes come without alternatives on the current stack: Valhalla answers one
 route when a departure time is sent (`date_time`), which both apps do for live traffic.
+
+### Left out on purpose
+
+What the web app has that makes no sense in the app:
+
+- **"Send to phone" and its QR code** (directions, saved places): the app is the phone. A
+  route or the saved places are passed on with Android's share sheet (the same links).
+- **Printing a route**: a printout of the page is a desktop browser's thing; the app shares
+  the route's link, which opens it in a browser that prints.
+- **The "Map detail" setting** (Full / Light): Light exists because a browser without a
+  graphics card runs WebGL on the CPU. MapLibre Native always draws with the phone's GPU.
+- **The globe**: MapLibre Native for Android (13.8) has no globe projection; zoomed out, the
+  map stays flat.
+- **Keyboard shortcuts** (Escape, Backspace while measuring …): the phone has the back button
+  and the panels' own buttons (measuring has undo and done).
