@@ -788,10 +788,10 @@ class MapController(private val context: Context, val map: MapLibreMap) {
                     match(
                         get("role"), literal("#dc2626"),
                         stop("start", "#ffffff"), stop("stop", "#1e40af"), stop("result", "#15803d"), stop("along", "#7c3aed"),
-                        stop("charge", "#15803d"), stop("live", "#2563eb"),
+                        stop("charge", "#15803d"), stop("live", "#2563eb"), stop("meet", "#7c3aed"),
                     ),
                 ),
-                circleRadius(match(get("role"), literal(9f), stop("result", 7f), stop("start", 7f), stop("along", 7f), stop("charge", 10f), stop("live", 10f))),
+                circleRadius(match(get("role"), literal(9f), stop("result", 7f), stop("start", 7f), stop("along", 7f), stop("charge", 10f), stop("live", 10f), stop("meet", 10f))),
                 circleStrokeColor(match(get("role"), literal("#ffffff"), stop("start", "#1e40af"))),
                 circleStrokeWidth(3f),
             ),
@@ -950,8 +950,9 @@ class MapController(private val context: Context, val map: MapLibreMap) {
         val moving = dragged
         // only the first pin of the dragged one's id and role moves (one place twice as a stop)
         val movingIndex = moving?.let { (hit, _) -> markers.indexOfFirst { (p, r) -> p.id == hit.id && r == hit.role } } ?: -1
-        // the suggested charging stops are numbered as in their list (web: EvStops.tsx)
-        var charge = 0
+        // the suggested charging stops and the places to meet are numbered as in their lists
+        // (web: EvStops.tsx, TripTools' meeting markers)
+        val counts = HashMap<String, Int>()
         return FeatureCollection.fromFeatures(markers.mapIndexed { i, (place, role) ->
             val at = moving?.takeIf { i == movingIndex }?.second ?: place.lngLat
             Feature.fromGeometry(
@@ -959,7 +960,7 @@ class MapController(private val context: Context, val map: MapLibreMap) {
                 JsonObject().apply {
                     addProperty("id", place.id)
                     addProperty("role", role)
-                    if (role == "charge") addProperty("n", (++charge).toString())
+                    if (role == "charge" || role == "meet") addProperty("n", counts.merge(role, 1, Int::plus).toString())
                 },
             )
         })
