@@ -261,6 +261,21 @@ describe("rejection", () => {
     expect(rejection(prepare(exit), [prepare(straight)])).toBe("detour");
   });
 
+  it("sees a short, shallow loop off the road and back (18°, between two samples)", () => {
+    // up at 18° for 30 m and back down: 10 m off at its tip, 10,020–10,080 m along, at
+    // 3.6 km/h. At its three corners the direction over 20 m is within 10° of the road's,
+    // in the middle of its two pieces it isn't
+    const x = 10_020 / 998.88; // km to 10,020 m along at this latitude
+    const loop = slowed(
+      [km(0, 0), km(x, 0), km(x + 0.03, 0.0097), km(x + 0.06, 0), km(20, 0)],
+      [1, 2],
+      3.6,
+    );
+    const { detours } = compare(prepare(loop), prepare(straight));
+    expect(detours).toHaveLength(1);
+    expect(rejection(prepare(loop), [prepare(straight)])).toBe("detour");
+  });
+
   it("measures a turn into a side road and back from where it leaves", () => {
     // 18 m into a side road at km 10 and back (within 20 m of the route all the time), slowly
     const stub = slowed([km(0, 0), km(10, 0), km(10, 0.018), km(10, 0), km(20, 0)], [1, 2], 2);

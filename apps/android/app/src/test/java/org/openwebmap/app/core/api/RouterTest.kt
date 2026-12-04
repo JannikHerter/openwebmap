@@ -167,6 +167,22 @@ class RouterTest {
     }
 
     @Test
+    fun `an extra answer without a time is no alternative`() = runTest {
+        answerGeisingen()
+        val routes = router.routes(listOf(geisingen, reutlingen), TravelMode.CAR, RouteOptions())
+        val recorded = fixtureJson("route/geisingen-reutlingen-alternatives.json")
+        val holzelfingen = recorded["holzelfingen"]!!.jsonObject
+        val trip = holzelfingen["trip"]!!.jsonObject
+        val untimed = JsonObject(trip + ("summary" to JsonObject(trip["summary"]!!.jsonObject - "time")))
+        http.on("/api/route/route") { request ->
+            val spot = request.json["exclude_locations"]?.jsonArray?.single()
+            if (spot != null && spot == holzelfingen["exclude_locations"]?.jsonArray?.single()) ok("""{"trip":$untimed}""") else null
+        }
+        val more = router.moreAlternatives(routes, listOf(geisingen, reutlingen), RouteOptions())
+        assertEquals(listOf(3663.532), more.map { it.timeS }) // only the way over Trochtelfingen
+    }
+
+    @Test
     fun `reads a car route with its turns, signs and totals`() = runTest {
         http.on("/api/route/route") { ok(fixture("route/koeln-car.json")) }
         val route = router.routes(listOf(ehrenfeld, messe), TravelMode.CAR, RouteOptions()).single()

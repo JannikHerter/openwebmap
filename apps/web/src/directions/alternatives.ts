@@ -173,8 +173,9 @@ interface Sample {
 }
 
 /**
- * A point every `stepM` metres along a line, and every point of the line itself (a short
- * stretch apart between two of the regular points has its corners there), in order.
+ * A point every `stepM` metres along a line, and every point of the line itself and the
+ * middle of each of its segments (a short stretch apart between two of the regular points
+ * has its corners there, and its ramps' direction in their middle), in order.
  */
 function samples(shape: LngLat[], metres: number[], stepM: number): Sample[] {
   const out: Sample[] = [];
@@ -189,8 +190,14 @@ function samples(shape: LngLat[], metres: number[], stepM: number): Sample[] {
     const f = seg > 0 ? (at - m0) / seg : 0;
     out.push({ p: [a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f], alongM: at });
   }
-  for (let k = 1; k < shape.length; k++)
-    out.push({ p: shape[k] as LngLat, alongM: metres[k] ?? total });
+  for (let k = 1; k < shape.length; k++) {
+    const a = shape[k - 1] as LngLat;
+    const b = shape[k] as LngLat;
+    const m0 = metres[k - 1] ?? 0;
+    const m1 = metres[k] ?? total;
+    if (m1 > m0) out.push({ p: [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2], alongM: (m0 + m1) / 2 });
+    out.push({ p: b, alongM: m1 });
+  }
   return out.sort((a, b) => a.alongM - b.alongM);
 }
 
@@ -230,6 +237,8 @@ export function prepare(route: RouteGeometry): Prepared {
 const STEP_M = 100;
 /** The points where two routes part and meet again are found to this precision. */
 const EDGE_M = 5;
+/** Stretches apart with less than this of `other` between them are one. */
+const JOIN_M = 30;
 /**
  * On the same road, two routes run the same way: a road across it, or the same road driven
  * back (a turn round and back), is not shared.
@@ -301,8 +310,11 @@ export function compare(candidate: Prepared, other: Prepared): Comparison {
     }
     return { m: on, otherM: at?.alongM ?? 0 };
   };
-  const detours: Detour[] = [];
-  let ownM = 0;
+  // the stretches apart, from where the candidate parts from `other` to where it is back
+  const stretches: Array<{
+    from: { m: number; otherM: number };
+    to: { m: number; otherM: number };
+  }> = [];
   let i = 0;
   while (i < points.length) {
     if (points[i]?.on) {
@@ -320,10 +332,20 @@ export function compare(candidate: Prepared, other: Prepared): Comparison {
     const to = after
       ? edge(after.alongM, points[j]?.alongM ?? after.alongM)
       : { m: total, otherM: otherTotal };
+    const last = stretches[stretches.length - 1];
+    // back on `other` for a few metres only (the tip of a shallow loop, where the direction
+    // over 20 m evens out): one stretch
+    if (last && from.m - last.to.m < JOIN_M) last.to = to;
+    else stretches.push({ from, to });
+    i = j + 1;
+  }
+  const detours: Detour[] = [];
+  let ownM = 0;
+  for (const { from, to } of stretches) {
     const own = Math.max(0, to.m - from.m);
     // every stretch apart counts for the detour check, only longer ones as road of its own
     if (own >= MIN_RUN_M) ownM += own;
-    if (own > 0) {
+    if (own > 0)
       detours.push({
         fromM: from.m,
         toM: to.m,
@@ -335,8 +357,6 @@ export function compare(candidate: Prepared, other: Prepared): Comparison {
           interpolate(other.metres, other.seconds, to.otherM) -
           interpolate(other.metres, other.seconds, from.otherM),
       });
-    }
-    i = j + 1;
   }
   return { ownM, detours };
 }

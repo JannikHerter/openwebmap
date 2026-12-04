@@ -144,21 +144,40 @@ describe("fetchRoutes: our own alternatives", () => {
   const geisingen: [number, number] = [9.402225, 48.234986];
   const reutlingen: [number, number] = [9.211414, 48.491951];
 
-  /** Answers Geisingen → Reutlingen as recorded; `broken`: the probe with that spot answers nonsense. */
-  function answer(broken?: keyof typeof recorded) {
+  /**
+   * Answers Geisingen → Reutlingen as recorded. `broken`: the probe with that spot answers
+   * nonsense; `noTime`: it answers its route without a time; `badBaseline`: the request
+   * without live traffic answers a route without legs.
+   */
+  function answer(
+    opts: {
+      broken?: keyof typeof recorded;
+      noTime?: keyof typeof recorded;
+      badBaseline?: boolean;
+    } = {},
+  ) {
     vi.stubGlobal("fetch", async (input: string, init: RequestInit) => {
       if (!input.endsWith("/route")) return new Response("{}", { status: 500 }); // road labels
-      const body = JSON.parse(init.body as string) as {
-        exclude_locations?: Array<{ lon: number }>;
-      };
+      const text = init.body as string;
+      const body = JSON.parse(text) as { exclude_locations?: Array<{ lon: number }> };
       const spot = body.exclude_locations?.[0];
-      if (!spot) return new Response(JSON.stringify({ trip: recorded.trip }));
+      if (!spot) {
+        const live = text.includes('"current"');
+        if (!live && opts.badBaseline)
+          return new Response(JSON.stringify({ trip: { summary: { time: 2900, length: 38 } } }));
+        return new Response(JSON.stringify({ trip: recorded.trip }));
+      }
       const [name, entry] =
         Object.entries(recorded).find(
           ([, e]) => "exclude_locations" in e && e.exclude_locations[0]?.lon === spot.lon,
         ) ?? [];
-      if (name === broken) return new Response(JSON.stringify({ trip: { summary: {} } }));
-      return new Response(JSON.stringify(entry && "trip" in entry ? { trip: entry.trip } : {}));
+      if (name === opts.broken) return new Response(JSON.stringify({ trip: { summary: {} } }));
+      const trip = entry && "trip" in entry ? entry.trip : undefined;
+      if (trip && name === opts.noTime) {
+        const { time: _, ...summary } = trip.summary;
+        return new Response(JSON.stringify({ trip: { ...trip, summary } }));
+      }
+      return new Response(JSON.stringify(trip ? { trip } : {}));
     });
   }
   const routes = () =>
@@ -178,7 +197,35 @@ describe("fetchRoutes: our own alternatives", () => {
   });
 
   it("keeps the other alternatives when one answer can't be read", async () => {
-    answer("holzelfingen");
+    answer({ broken: "holzelfingen" });
     expect(await routes()).toHaveLength(2);
+  });
+
+  it("drops an answer without a time", async () => {
+    answer({ noTime: "holzelfingen" });
+    const found = await routes();
+    expect(found).toHaveLength(2);
+    expect(found.every((r) => Number.isFinite(r.timeS))).toBe(true);
+  });
+
+  it("still adds the alternatives when the time without traffic can't be read", async () => {
+    answer({ badBaseline: true });
+    const calls: number[] = [];
+    await new Promise<void>((done) => {
+      void fetchRoutes(
+        [geisingen, reutlingen],
+        "auto",
+        DEFAULT_ROUTE_OPTIONS,
+        undefined,
+        undefined,
+        (enriched) => {
+          calls.push(enriched.length);
+          if (enriched.length === 3) done();
+        },
+        true,
+      );
+    });
+    expect(calls.at(-1)).toBe(3);
+    expect(await routes()).toHaveLength(3);
   });
 });

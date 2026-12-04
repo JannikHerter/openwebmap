@@ -731,14 +731,18 @@ export async function fetchRoutes(
       baselineRequest,
       Promise.all(routes.map((route, i) => withVia(route, usable[i]))),
     ]);
+    // an answer that can't be read is no baseline (it must not hold up the rest)
+    let baselineRoute: Route | undefined;
+    try {
+      baselineRoute = baseline?.trip ? toRoute(baseline.trip, "baseline", costing) : undefined;
+    } catch {
+      baselineRoute = undefined;
+    }
+    const base = baselineRoute && readable(baselineRoute) ? baselineRoute : undefined;
     return labelled.map((route, i) => {
       // the baseline may take another road; only the best routes' total times are compared
-      if (i > 0 || !baseline?.trip) return route;
-      return {
-        ...route,
-        baselineTimeS: baseline.trip.summary.time,
-        baselineShape: toRoute(baseline.trip, "baseline", costing).shape,
-      };
+      if (i > 0 || !base) return route;
+      return { ...route, baselineTimeS: base.timeS, baselineShape: base.shape };
     });
   };
   // not for a route that only exists outside the time restrictions, nor when planned closures
@@ -762,10 +766,11 @@ export async function fetchRoutes(
           .catch(() => [])
       : Promise.resolve([]);
   if (!onEnriched) {
-    const [enriched, extra] = await Promise.all([enrich(), more]);
+    const [enriched, extra] = await Promise.all([enrich().catch(() => routes), more]);
     return [...enriched, ...extra];
   }
   void enrich()
+    .catch(() => routes)
     .then(async (enriched) => {
       if (!signal?.aborted) onEnriched(enriched);
       const extra = await more;
@@ -773,6 +778,17 @@ export async function fetchRoutes(
     })
     .catch(() => {});
   return routes;
+}
+
+/** A route with a line, a length and a time to compare (a summary without them is none). */
+function readable(route: Route): boolean {
+  return (
+    route.shape.length >= 2 &&
+    Number.isFinite(route.lengthM) &&
+    route.lengthM > 0 &&
+    Number.isFinite(route.timeS) &&
+    route.timeS > 0
+  );
 }
 
 /**
@@ -802,10 +818,12 @@ async function moreAlternatives(
   const candidates = answers.flatMap((data) => {
     // only possible outside the time restrictions in force: no alternative now
     if (!data?.trip || data.ignoredTime) return [];
+    // an answer that can't be read leaves the others
     try {
-      return [{ ...toRoute(data.trip, "candidate", costing), trip: data.trip }];
+      const route = toRoute(data.trip, "candidate", costing);
+      return readable(route) ? [{ ...route, trip: data.trip }] : [];
     } catch {
-      return []; // an answer that can't be read leaves the others
+      return [];
     }
   });
   return pickAlternatives(listed, candidates).map(({ trip }) => ({ trip }));

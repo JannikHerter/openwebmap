@@ -592,14 +592,15 @@ class Router(
             // only possible outside the time restrictions in force, or the phone answered: no
             // alternative to offer next to the server's routes
             val trip = data?.trip?.takeIf { !data.ignoredTime && !data.local } ?: return@mapNotNull null
-            // one answer that can't be read leaves the others
+            // one answer that can't be read leaves the others; a line, a length and a time to
+            // compare (missing ones read as 0)
             val route = try {
                 toRoute(trip, "candidate", TravelMode.CAR, arriveAtStop)
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
                 null
-            } ?: return@mapNotNull null
+            }?.takeIf { it.shape.size >= 2 && it.lengthM > 0 && it.timeS > 0 } ?: return@mapNotNull null
             trip to route
         }
         // by identity: two spots can give the same route, which is offered once

@@ -151,8 +151,9 @@ class RouteIndex(shape: List<LngLat>, private val metres: DoubleArray) {
 private class Sample(val p: LngLat, val alongM: Double)
 
 /**
- * A point every `stepM` metres along a line, and every point of the line itself (a short
- * stretch apart between two of the regular points has its corners there), in order.
+ * A point every `stepM` metres along a line, and every point of the line itself and the
+ * middle of each of its segments (a short stretch apart between two of the regular points
+ * has its corners there, and its ramps' direction in their middle), in order.
  */
 private fun samples(shape: List<LngLat>, metres: DoubleArray, stepM: Double): List<Sample> {
     val out = ArrayList<Sample>()
@@ -168,7 +169,14 @@ private fun samples(shape: List<LngLat>, metres: DoubleArray, stepM: Double): Li
         out += Sample(LngLat(a.lon + (b.lon - a.lon) * f, a.lat + (b.lat - a.lat) * f), at)
         at += stepM
     }
-    for (k in 1 until shape.size) out += Sample(shape[k], metres[k])
+    for (k in 1 until shape.size) {
+        val a = shape[k - 1]
+        val b = shape[k]
+        if (metres[k] > metres[k - 1]) {
+            out += Sample(LngLat((a.lon + b.lon) / 2, (a.lat + b.lat) / 2), (metres[k - 1] + metres[k]) / 2)
+        }
+        out += Sample(b, metres[k])
+    }
     return out.sortedBy { it.alongM }
 }
 
@@ -204,6 +212,9 @@ private const val STEP_M = 100.0
 
 /** The points where two routes part and meet again are found to this precision. */
 private const val EDGE_M = 5.0
+
+/** Stretches apart with less than this of `other` between them are one. */
+private const val JOIN_M = 30.0
 
 /**
  * On the same road, two routes run the same way: a road across it, or the same road driven
@@ -271,8 +282,9 @@ fun compare(candidate: Prepared, other: Prepared): Comparison {
         }
         return on to (at?.alongM ?: 0.0)
     }
-    val detours = ArrayList<Detour>()
-    var ownM = 0.0
+    // the stretches apart: where the candidate parts from `other` and where it is back, as
+    // (metres along it, metres along `other`)
+    val stretches = ArrayList<Pair<Pair<Double, Double>, Pair<Double, Double>>>()
     var i = 0
     while (i < points.size) {
         if (points[i].second != null) {
@@ -284,8 +296,23 @@ fun compare(candidate: Prepared, other: Prepared): Comparison {
         val before = points.getOrNull(i - 1)
         val after = points.getOrNull(j + 1)
         // both routes start and end at the same place: off at an end = parting from the end
-        val (fromM, otherFromM) = if (before != null) edge(before.first.alongM, points[i].first.alongM) else 0.0 to 0.0
-        val (toM, otherToM) = if (after != null) edge(after.first.alongM, points[j].first.alongM) else total to otherTotal
+        val from = if (before != null) edge(before.first.alongM, points[i].first.alongM) else 0.0 to 0.0
+        val to = if (after != null) edge(after.first.alongM, points[j].first.alongM) else total to otherTotal
+        val last = stretches.lastOrNull()
+        // back on `other` for a few metres only (the tip of a shallow loop, where the direction
+        // over 20 m evens out): one stretch
+        if (last != null && from.first - last.second.first < JOIN_M) {
+            stretches[stretches.size - 1] = last.first to to
+        } else {
+            stretches += from to to
+        }
+        i = j + 1
+    }
+    val detours = ArrayList<Detour>()
+    var ownM = 0.0
+    for ((from, to) in stretches) {
+        val (fromM, otherFromM) = from
+        val (toM, otherToM) = to
         val own = max(0.0, toM - fromM)
         // every stretch apart counts for the detour check, only longer ones as road of its own
         if (own >= MIN_RUN_M) ownM += own
@@ -298,7 +325,6 @@ fun compare(candidate: Prepared, other: Prepared): Comparison {
                 replacedS = interpolate(other.metres, other.seconds, otherToM) - interpolate(other.metres, other.seconds, otherFromM),
             )
         }
-        i = j + 1
     }
     return Comparison(ownM, detours)
 }
