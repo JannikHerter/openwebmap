@@ -88,6 +88,9 @@ import org.openwebmap.app.core.model.groupByList
 import org.openwebmap.app.core.model.Route
 import org.openwebmap.app.core.model.TrafficEvent
 import org.openwebmap.app.core.model.TravelMode
+import org.openwebmap.app.core.text.EventCause
+import org.openwebmap.app.core.text.eventCause
+import org.openwebmap.app.core.text.humanizeCode
 import org.openwebmap.app.core.text.AppStrings
 import org.openwebmap.app.core.text.eventTitle
 import org.openwebmap.app.core.text.formatDistance
@@ -721,25 +724,47 @@ private fun StepsPanel(vm: AppViewModel, route: Route) {
 
 @Composable
 private fun EventPanel(vm: AppViewModel, event: TrafficEvent, load: Load) {
+    val locale = Locale.forLanguageTag(vm.strings.locale)
     Column(Modifier.verticalScroll(rememberScrollState()).testTag("eventPanel")) {
         val title = eventTitle(event, vm.strings).ifBlank { stringResource(R.string.traffic) }
         PanelHeader(title, onBack = { vm.back() })
         Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            if (event.blocking) Text(stringResource(R.string.blocksRoute), color = MaterialTheme.colorScheme.error, fontWeight = FontWeight.SemiBold)
             listOfNotNull(event.road, event.direction).joinToString(" · ").takeIf { it.isNotEmpty() }?.let {
                 Text(it, style = MaterialTheme.typography.titleSmall)
             }
+            // in force now or later, the speeds, the cause (web: TrafficLayer.tsx `eventPopup`)
+            val facts = listOfNotNull(
+                stringResource(if (event.active) R.string.activeNow else R.string.scheduled),
+                event.averageSpeedKph?.takeIf { it > 0 }?.let { stringResource(R.string.avgSpeed, it) },
+                event.delayMinutes?.takeIf { it > 0 }?.let { stringResource(R.string.delay, it) },
+                event.maxSpeedKph?.takeIf { it > 0 }?.let { stringResource(R.string.maxSpeed, it) },
+                event.cause?.let { code -> eventCause(code)?.let { stringResource(causeLabel(it)) } ?: humanizeCode(code) },
+                stringResource(R.string.trafficAdvisory).takeIf { event.advisory },
+            )
+            Text(facts.joinToString(" · "), Modifier.testTag("eventFacts"), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
+            when {
+                event.blocking -> Text(stringResource(R.string.blocksRoute), color = MaterialTheme.colorScheme.error, fontWeight = FontWeight.SemiBold)
+                event.penalized -> Text(stringResource(R.string.penalizedRoute), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                event.notPlaced -> Text(stringResource(R.string.notPlacedRoute), color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
             // texts of the road authorities' feeds: plain text, never markup
-            for (line in event.description) Text(line, style = MaterialTheme.typography.bodyMedium)
-            event.delayMinutes?.takeIf { it > 0 }?.let { Text(stringResource(R.string.delay, it)) }
+            for (line in event.description.take(8)) Text(line, style = MaterialTheme.typography.bodyMedium)
+            if (event.startsAt != null || event.endsAt != null) {
+                Text(
+                    listOf(event.startsAt, event.endsAt).joinToString(" – ") { it?.let { iso -> eventTime(iso, locale) }.orEmpty() },
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
             when (load) {
                 Load.LOADING -> StatusRow(stringResource(R.string.loading), loading = true)
                 Load.ERROR -> Text(stringResource(R.string.trafficEventGone), color = MaterialTheme.colorScheme.onSurfaceVariant)
                 else -> Unit
             }
             if (event.source.isNotEmpty()) {
+                val ago = event.updatedAt?.let { formatAgo(it, System.currentTimeMillis()) }
                 Text(
-                    stringResource(R.string.reportedBy, sourceName(event.source)),
+                    listOfNotNull(stringResource(R.string.reportedBy, sourceName(event.source)), ago?.let { stringResource(R.string.lastUpdate, it) }).joinToString(" · "),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -748,6 +773,23 @@ private fun EventPanel(vm: AppViewModel, event: TrafficEvent, load: Load) {
         Gap(16.dp)
     }
 }
+
+private fun causeLabel(cause: EventCause): Int = when (cause) {
+    EventCause.MAINTENANCE -> R.string.causeMaintenance
+    EventCause.CONSTRUCTION -> R.string.causeConstruction
+    EventCause.ACCIDENT -> R.string.causeAccident
+    EventCause.EVENT -> R.string.causeEvent
+    EventCause.DAMAGE -> R.string.causeDamage
+    EventCause.OBSTRUCTION -> R.string.causeObstruction
+    EventCause.WEATHER -> R.string.causeWeather
+}
+
+/** "Fri 4 Dec, 10:00" (with the year when it is another; web: `formatDateTime`). */
+private fun eventTime(iso: String, locale: Locale): String = runCatching {
+    val at = java.time.OffsetDateTime.parse(iso).atZoneSameInstant(java.time.ZoneId.systemDefault())
+    val pattern = if (at.year == java.time.LocalDate.now().year) "EEE d MMM, HH:mm" else "EEE d MMM yyyy, HH:mm"
+    at.format(java.time.format.DateTimeFormatter.ofPattern(pattern, locale))
+}.getOrDefault("")
 
 /** The publisher behind a traffic source id (docs/data-sources/traffic.md). */
 private fun sourceName(id: String): String = when (id) {

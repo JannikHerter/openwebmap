@@ -630,6 +630,15 @@ private fun RouteResults(vm: AppViewModel, ui: UiState, prefs: Prefs, strings: A
                     color = MaterialTheme.colorScheme.error,
                 )
             }
+            // Valhalla takes "avoid" as a strong preference, not a ban (web: DirectionsPanel.tsx)
+            if (route.mode == TravelMode.CAR && o.avoidHighways && route.hasHighway) {
+                Text(
+                    stringResource(R.string.usesMotorwayAnyway),
+                    Modifier.padding(horizontal = 16.dp, vertical = 4.dp).testTag("usesMotorwayAnyway"),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
         }
         WeatherWarnings(ui.routeWarnings, strings.language)
         ui.route?.takeIf { it.departAt != null }?.let { PlannedWorks(vm, it, ui, prefs, strings) }

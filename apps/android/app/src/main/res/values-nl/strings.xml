@@ -583,4 +583,19 @@
     <string name="imageryCredit">Luchtfoto</string>
     <string name="imageryZoomIn">Zoom in voor luchtfoto\'s</string>
     <string name="imageryNoneHere">Voor dit gebied zijn nog geen open luchtfoto’s.</string>
+    <string name="activeNow">Nu</string>
+    <string name="scheduled">Gepland</string>
+    <string name="avgSpeed">Gemiddelde snelheid %1$s km/u</string>
+    <string name="maxSpeed">Max. %1$s km/u</string>
+    <string name="trafficAdvisory">Advies, niet verplicht</string>
+    <string name="penalizedRoute">Langdurige afsluitingsmelding – de routeplanning vermijdt deze weg waar mogelijk</string>
+    <string name="notPlacedRoute">Nog niet aan het wegennet gekoppeld – routes kunnen deze weg nog gebruiken</string>
+    <string name="usesMotorwayAnyway">Deze route gebruikt toch een snelweg – er is geen redelijk alternatief.</string>
+    <string name="causeMaintenance">Wegonderhoud</string>
+    <string name="causeConstruction">Werkzaamheden</string>
+    <string name="causeAccident">Ongeval</string>
+    <string name="causeEvent">Evenement</string>
+    <string name="causeDamage">Wegschade</string>
+    <string name="causeObstruction">Obstakel</string>
+    <string name="causeWeather">Weer</string>
 </resources>

@@ -583,4 +583,19 @@
     <string name="imageryCredit">Imagerie</string>
     <string name="imageryZoomIn">Zoomez pour voir les photos aériennes</string>
     <string name="imageryNoneHere">Pas encore de photos aériennes ouvertes pour cette zone.</string>
+    <string name="activeNow">En cours</string>
+    <string name="scheduled">Prévu</string>
+    <string name="avgSpeed">Vitesse moyenne %1$s km/h</string>
+    <string name="maxSpeed">Max. %1$s km/h</string>
+    <string name="trafficAdvisory">Recommandation, pas une obligation</string>
+    <string name="penalizedRoute">Fermeture de longue durée signalée – les itinéraires évitent cette route si possible</string>
+    <string name="notPlacedRoute">Pas encore placé sur le réseau routier – les itinéraires peuvent encore emprunter cette route</string>
+    <string name="usesMotorwayAnyway">Cet itinéraire passe quand même par une autoroute – il n\'y a pas d\'alternative raisonnable.</string>
+    <string name="causeMaintenance">Entretien de la route</string>
+    <string name="causeConstruction">Travaux</string>
+    <string name="causeAccident">Accident</string>
+    <string name="causeEvent">Événement</string>
+    <string name="causeDamage">Route endommagée</string>
+    <string name="causeObstruction">Obstacle</string>
+    <string name="causeWeather">Météo</string>
 </resources>

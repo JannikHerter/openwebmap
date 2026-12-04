@@ -150,6 +150,17 @@ class TrafficApiTest {
         parseEvent(Json.parseToJsonElement("""{"type":"Feature","properties":$properties,"geometry":$geometry}"""))
 
     @Test
+    fun `reads the facts the event card shows`() {
+        val e = feature("""{"id":"x","kind":"roadworks","title":"A3","averageSpeedKph":41.6,"maxSpeedKph":60,"advisory":true,"penalized":true,"notPlaced":true,"cause":"roadMaintenance"}""")!!
+        assertEquals(42, e.averageSpeedKph)
+        assertEquals(60, e.maxSpeedKph)
+        assertTrue(e.advisory && e.penalized && e.notPlaced)
+        val bare = feature("""{"id":"x","kind":"roadworks"}""")!!
+        assertNull(bare.averageSpeedKph)
+        assertFalse(bare.advisory || bare.penalized || bare.notPlaced)
+    }
+
+    @Test
     fun `reads what is optional, and what it does not know as another kind of report`() {
         val jam = feature("""{"id":"x","source":"autobahn","kind":"jam","title":"Stau","delayMinutes":12,"rampOnly":true}""")!!
         assertEquals(TrafficEventKind.JAM, jam.kind)

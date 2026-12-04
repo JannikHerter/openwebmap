@@ -147,3 +147,23 @@ fun eventTitle(event: TrafficEvent, strings: AppStrings): String {
         authority?.let { append(" – ").append(it) }
     }
 }
+
+/** DATEX II causes the app has words for (web: traffic/labels.ts `CAUSES`). */
+enum class EventCause { MAINTENANCE, CONSTRUCTION, ACCIDENT, EVENT, DAMAGE, OBSTRUCTION, WEATHER }
+
+fun eventCause(code: String): EventCause? = when (code) {
+    "roadMaintenance" -> EventCause.MAINTENANCE
+    "constructionWork", "roadworks" -> EventCause.CONSTRUCTION
+    "accident" -> EventCause.ACCIDENT
+    "publicEvent" -> EventCause.EVENT
+    "infrastructureDamageObstruction" -> EventCause.DAMAGE
+    "vehicleObstruction", "obstruction" -> EventCause.OBSTRUCTION
+    "poorEnvironmentConditions" -> EventCause.WEATHER
+    else -> null
+}
+
+/** A DATEX II code without words of ours: "roadSurfaceDamage" → "Road surface damage" (web: `humanize`). */
+fun humanizeCode(code: String): String {
+    val words = code.replace(Regex("([a-z])([A-Z])"), "$1 $2").lowercase()
+    return words.replaceFirstChar { it.uppercaseChar() }
+}

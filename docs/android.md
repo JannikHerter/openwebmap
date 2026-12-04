@@ -258,7 +258,11 @@ OwmApp.kt      AppContainer: everything that lives as long as the process
   `DirectionsPanel.tsx`, `transit/coverage.ts`, `lib/region.ts`): under a car route the delay,
   or "No delays known" only where a working traffic feed covers every country the route
   crosses (else "No live traffic data for part of this route"); a public transport trip that
-  starts or ends in Belgium says that the Belgian timetables are missing.
+  starts or ends in Belgium says that the Belgian timetables are missing. With "avoid
+  motorways" a route that still takes one says so (Valhalla's avoid is a preference). A traffic
+  report's card has the web popup's facts: in force now or scheduled, average and maximum
+  speed, delay, cause, advisory, whether routing avoids or hasn't placed it, its times and
+  when it was updated (web: `TrafficLayer.tsx` `eventPopup`, `traffic/labels.ts`).
 - **Live charging and parking** (`core/api/Charging.kt`, `Parking.kt`, `ui/LiveInfo.kt`; the
   web app's `charging/` and `parking/`): the charging and parking lists add the stations of the
   NL and LU feeds and the car parks with live counts that the search index doesn't have, and

@@ -220,6 +220,14 @@ data class TrafficEvent(
     val geometry: EventGeometry,
     /** The router applies it (a closure in force then), not a report only shown. */
     val routable: Boolean = false,
+    /** A long-term closure the router avoids where it can, not a closure it applies. */
+    val penalized: Boolean = false,
+    /** Not matched onto the road network yet: routes may still use the road. */
+    val notPlaced: Boolean = false,
+    val averageSpeedKph: Int? = null,
+    val maxSpeedKph: Int? = null,
+    /** A recommendation, not mandatory. */
+    val advisory: Boolean = false,
 )
 
 /** How busy a stretch of a car route is now (for colouring the route line). */

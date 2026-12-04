@@ -584,4 +584,19 @@
     <string name="imageryCredit">Imagery</string>
     <string name="imageryZoomIn">Zoom in to see aerial photos</string>
     <string name="imageryNoneHere">No open aerial photos for this area yet.</string>
+    <string name="activeNow">Now</string>
+    <string name="scheduled">Scheduled</string>
+    <string name="avgSpeed">Average speed %1$s km/h</string>
+    <string name="maxSpeed">Max. %1$s km/h</string>
+    <string name="trafficAdvisory">Advisory, not mandatory</string>
+    <string name="penalizedRoute">Long-term closure report – routing avoids this road where possible</string>
+    <string name="notPlacedRoute">Not placed on the road network yet – routes may still use this road</string>
+    <string name="usesMotorwayAnyway">This route still uses a motorway – there is no reasonable alternative.</string>
+    <string name="causeMaintenance">Road maintenance</string>
+    <string name="causeConstruction">Construction work</string>
+    <string name="causeAccident">Accident</string>
+    <string name="causeEvent">Event</string>
+    <string name="causeDamage">Damaged road</string>
+    <string name="causeObstruction">Obstruction</string>
+    <string name="causeWeather">Weather</string>
 </resources>

@@ -122,6 +122,11 @@ internal fun parseEvent(feature: JsonElement): TrafficEvent? {
         updatedAt = p.string("updatedAt"),
         geometry = geometry,
         routable = p.bool("routable"),
+        penalized = p.bool("penalized"),
+        notPlaced = p.bool("notPlaced"),
+        averageSpeedKph = (p["averageSpeedKph"] as? JsonPrimitive)?.doubleOrNull?.roundToInt(),
+        maxSpeedKph = (p["maxSpeedKph"] as? JsonPrimitive)?.doubleOrNull?.roundToInt(),
+        advisory = p.bool("advisory"),
     )
 }
 
