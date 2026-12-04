@@ -213,6 +213,8 @@
     <string name="startSimulated">Start (simuliert)</string>
     <string name="stayOn">Sitzen bleiben</string>
     <string name="stepFree">Stufenlos</string>
+    <string name="regionalOnly">Nur Nahverkehr</string>
+    <string name="regionalOnlyNote">Ohne ICE, IC/EC, Nachtzüge und Fernbusse, z. B. für das Deutschlandticket. Welche Züge dazu zählen, steht in den Fahrplandaten: bitte die Bedingungen des Tickets prüfen.</string>
     <string name="steps">Schritte</string>
     <string name="stopNavigation">Beenden</string>
     <string name="stopNumber">Zwischenstopp %1$s</string>

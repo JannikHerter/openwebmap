@@ -214,6 +214,8 @@
     <string name="startSimulated">Start (simulated)</string>
     <string name="stayOn">Stay on board</string>
     <string name="stepFree">Step-free</string>
+    <string name="regionalOnly">Regional only</string>
+    <string name="regionalOnlyNote">No ICE, IC/EC, night trains or long-distance buses, e.g. for the Deutschlandticket. Which trains count comes from the timetables: check your ticket\'s conditions.</string>
     <string name="steps">Steps</string>
     <string name="stopNavigation">End</string>
     <string name="stopNumber">Stop %1$s</string>

@@ -145,8 +145,9 @@ points at `traffic.tar`, a tar with one 8-byte `TrafficSpeed` slot per directed 
 ### Public transport: MOTIS 2
 
 Self-hosted [MOTIS](https://github.com/motis-project/motis) with the key-free GTFS feeds of
-DE (DELFI), NL (OpenOV) and LU (ATP) and their GTFS-RT feeds, which MOTIS polls itself every
-minute. MOTIS has no street graph of its own: **the transit service (`apps/transit`)**
+DE (DELFI), NL (OpenOV) and LU (ATP) and their GTFS-RT feeds, which MOTIS reads every minute
+from the transit service: it fetches them from the publishers one at a time, keeps the last
+good copy and so avoids OpenOV's rate limit (`src/realtime.ts`). MOTIS has no street graph of its own: **the transit service (`apps/transit`)**
 serves plans in MOTIS' format, computes the walks to and from the stops (one Valhalla
 shortest-path tree per side, `/expansion`) and the shared bikes, scooters and cars (it polls
 the GBFS feeds, `src/gbfs/`), and gives MOTIS the times to the stops as offsets (`POST

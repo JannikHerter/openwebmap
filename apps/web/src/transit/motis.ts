@@ -638,7 +638,31 @@ export interface TransitQuery {
   longWalk?: boolean;
   /** Step-free walks to the first and from the last stop (MOTIS' wheelchair profile). */
   wheelchair?: boolean;
+  /** Local and regional transport only (REGIONAL_MODES). */
+  regionalOnly?: boolean;
 }
+
+/**
+ * Everything but high-speed and long-distance trains (ICE, IC/EC, FlixTrain), night trains,
+ * long-distance coaches (FlixBus) and planes: what tickets such as the Deutschlandticket
+ * cover. MOTIS takes the modes to use; the class of a line is its GTFS route_type, which
+ * DELFI sets for Germany (the ICs where the Deutschlandticket is valid are regional there).
+ * NL and LU code all trains as plain rail: this changes nothing there.
+ */
+export const REGIONAL_MODES: MotisMode[] = [
+  "TRAM",
+  "SUBWAY",
+  "METRO",
+  "FERRY",
+  "BUS",
+  "REGIONAL_FAST_RAIL",
+  "REGIONAL_RAIL",
+  "SUBURBAN",
+  "FUNICULAR",
+  "AERIAL_LIFT",
+  "CABLE_CAR",
+  "OTHER",
+];
 
 /** Marks our cursors of a plan with long walks: its pages need the same limits. */
 const LONG_WALK = "long:";
@@ -675,6 +699,7 @@ export function planUrl(query: TransitQuery): string {
     params.set("postTransitModes", "WALK,RENTAL");
   }
   if (q.wheelchair) params.set("pedestrianProfile", "WHEELCHAIR");
+  if (q.regionalOnly) params.set("transitModes", REGIONAL_MODES.join(","));
   return `${BASE}/v6/plan?${params}`;
 }
 

@@ -134,11 +134,11 @@ export function stateFromUrl(search: string): AppState {
 
 const VEHICLES: Vehicle[] = ["car", "motorcycle", "scooter", "truck"];
 const BIKES: BikeType[] = ["city", "road", "mountain", "ebike"];
-const OPTION_KEYS = ["veh", "th", "tw", "bike", "wc", "avoid", "rent", "ev", "eco"];
+const OPTION_KEYS = ["veh", "th", "tw", "bike", "wc", "avoid", "rent", "reg", "ev", "eco"];
 
 /**
  * The route options that change the route, so a shared wheelchair, truck or road-bike route
- * opens as one: `veh=truck&th=4&tw=18`, `bike=road`, `wc=1`,
+ * opens as one: `veh=truck&th=4&tw=18`, `bike=road`, `wc=1`, `reg=1` (regional transport only),
  * `avoid=tolls,highways,ferries,planned` (planned: around closures scheduled for the trip).
  */
 export function routeOptionParams(options: RouteOptions, mode: TravelMode): URLSearchParams {
@@ -157,6 +157,7 @@ export function routeOptionParams(options: RouteOptions, mode: TravelMode): URLS
   if (mode === "bicycle" && options.bikeType !== "city") p.set("bike", options.bikeType);
   if ((mode === "pedestrian" || mode === "transit") && options.wheelchair) p.set("wc", "1");
   if (mode === "transit" && options.sharing) p.set("rent", "1");
+  if (mode === "transit" && options.regionalOnly) p.set("reg", "1");
   if (mode === "auto" && options.vehicle === "car" && options.evRangeKm)
     p.set("ev", String(options.evRangeKm));
   if (mode === "auto" && options.eco) p.set("eco", "1");
@@ -187,7 +188,10 @@ export function routeOptionsFrom(params: URLSearchParams, mode: TravelMode): Par
   }
   if (mode === "bicycle") out.bikeType = BIKES.find((b) => b === params.get("bike")) ?? "city";
   if (mode === "pedestrian" || mode === "transit") out.wheelchair = params.get("wc") === "1";
-  if (mode === "transit") out.sharing = params.get("rent") === "1";
+  if (mode === "transit") {
+    out.sharing = params.get("rent") === "1";
+    out.regionalOnly = params.get("reg") === "1";
+  }
   return out;
 }
 

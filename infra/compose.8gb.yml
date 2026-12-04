@@ -12,7 +12,9 @@
 # host, not on a real 8 GB box.
 # Every limit can be changed in the environment.
 services:
-  # timetable (tt.bin 1.4 GB) + realtime: full speed from 1.5 GB (measured)
+  # timetable + realtime: full speed from 1.5 GB (measured) with the patched image
+  # (MOTIS_IMAGE, build-transit-motis.sh). The upstream image holds the timetable in its heap:
+  # ~1.9 GB with realtime, peaks above 2 GB (killed at this limit; give it MOTIS_MEMORY=3g)
   motis:
     mem_limit: "${MOTIS_MEMORY:-1536m}"
     memswap_limit: "${MOTIS_MEMORY:-1536m}"

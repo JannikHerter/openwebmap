@@ -31,6 +31,7 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -371,6 +372,17 @@ class AppFlowTest {
         compose.onNodeWithTag("walkSteps", useUnmergedTree = true).assertTextContains(app.getString(R.string.walkHasSteps))
         pressBack()
         waitForTag("itinerary-0")
+        // local and regional transport only: asked of MOTIS, and what it means said below
+        assertNull(fakeHttp().planQueries.last()["transitModes"])
+        val asked = fakeHttp().planQueries.size
+        compose.onNodeWithTag("regionalOnly").performScrollTo().performClick()
+        compose.waitUntil(10_000) { fakeHttp().planQueries.size > asked }
+        assertTrue(fakeHttp().planQueries.last()["transitModes"].orEmpty().contains("REGIONAL_RAIL"))
+        assertFalse(fakeHttp().planQueries.last()["transitModes"].orEmpty().contains("HIGHSPEED_RAIL"))
+        waitForText(app.getString(R.string.regionalOnlyNote).take(20))
+        waitForTag("itinerary-0")
+        compose.onNodeWithTag("regionalOnly").performScrollTo().performClick()
+        compose.waitUntil(5_000) { !app.container.settings.prefs.value.regionalOnly }
         // back to the car: its routes again
         compose.onNodeWithTag("mode-CAR").performScrollTo().performClick()
         waitForTag("route-0")

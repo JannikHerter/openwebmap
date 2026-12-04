@@ -338,6 +338,7 @@ function useModeDurations(
           ...(when.time !== undefined ? { time: when.time } : {}),
           ...(options.sharing ? { sharing: true } : {}),
           ...(options.wheelchair ? { wheelchair: true } : {}),
+          ...(options.regionalOnly ? { regionalOnly: true } : {}),
         },
         controller.signal,
       )

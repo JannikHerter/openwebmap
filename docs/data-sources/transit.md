@@ -3,7 +3,8 @@
 Public transport directions and departures come from a self-hosted
 [MOTIS 2](https://github.com/motis-project/motis) (MIT, see
 [ADR 0007](../decisions/0007-motis-for-public-transport.md)) that imports **GTFS** timetables
-and polls **GTFS-RT** realtime feeds. Only feeds that need **no registration, API key or signed
+and applies **GTFS-RT** realtime feeds (fetched for it by the transit service, see
+[Realtime](#realtime)). Only feeds that need **no registration, API key or signed
 licence agreement** are used; the feed list is `scripts/data/transit-feeds.sh`, based on
 [Transitous' feed configs](https://github.com/public-transport/transitous/tree/main/feeds).
 
@@ -11,6 +12,7 @@ licence agreement** are used; the feed list is `scripts/data/transit-feeds.sh`, 
 scripts/data/download-transit.sh      # GTFS zips → data/transit/feeds (If-Modified-Since)
 scripts/data/import-transit.sh        # MOTIS import → data/transit/build, swap to live
 docker compose -p openwebmap -f infra/docker-compose.yml up -d motis transit
+scripts/data/install-transit-timer.sh # both daily (refresh-transit.sh), as a systemd user timer
 ```
 
 Plans go through the **transit service** (`apps/transit`, see [Streets](#streets)): it
@@ -19,11 +21,13 @@ them to MOTIS, which has no street graph of its own. Departures, trips and stops
 straight from MOTIS.
 
 > **Keep the static timetables fresh.** OpenOV rebuilds the Dutch GTFS every day with new
-> trip ids; with a static feed a few days old, MOTIS can't match a third of the realtime
-> trip updates (`trip_resolve_error` in its log) and delays go missing. Run
-> `download-transit.sh && import-transit.sh` daily (it only re-imports what changed). The
-> same log shows occasional `parser_error=1` for `tripUpdates.pb`/`alerts.pb` when a poll
-> catches the file while OpenOV rewrites it; the next poll is fine.
+> trip ids; with a static feed a few days old, MOTIS can't match most of the realtime trip
+> updates (`trip_resolve_error` in its log) and delays go missing: with a 10-day-old copy
+> 37 % of the Dutch trip updates matched, 89 % after a refresh (2026-12-04). Refresh daily:
+> `scripts/data/refresh-transit.sh` downloads what changed and imports only then (~2 min,
+> restarts `motis` and `transit`); `scripts/data/install-transit-timer.sh` runs it every day
+> after OpenOV's nightly upload (05:00 UTC) as a systemd user timer on the machine it is run
+> on (each serving host needs its own, see `hosting.md#updating-data`).
 
 ## In use
 
@@ -143,8 +147,40 @@ warm-up, 3.2 GB of it heap (see [Memory](#memory)), starts in ~5 s. Response tim
 
 ## Realtime
 
-MOTIS polls each GTFS-RT URL every 60 s (`update_interval`). Match rates on 2026-11-20: NL
-trip updates 94.6 %, NL train updates 98.2 %, NL alerts 97.7 %, DE alerts 100 %. The app shows realtime when MOTIS
+MOTIS applies each GTFS-RT feed every 60 s (`update_interval`), but doesn't fetch them from
+the publishers itself: it fetches them from the **transit service**
+(`http://transit:8096/internal/gtfs-rt/<feed>-<n>`, `apps/transit/src/realtime.ts`; the feed
+list `gtfsrt-feeds.json` and MOTIS' URLs are written by `import-transit.sh`).
+
+Why: MOTIS fetches all its realtime URLs at the same moment, without conditional requests.
+OpenOV answers part of that with **`429 Too Many Requests`** (an HTML page), which MOTIS
+logs as `parser_error=1` and then shows no delays of that feed until the next minute. On
+2026-12-04, 13 of 30 polls per Dutch feed failed that way, and the bus delays at Amsterdam
+Centraal came and went from one minute to the next. OpenOV publishes no limit; probing it
+(MOTIS stopped) gave no clean rule: one request at a time every 20 s or every 30 s got about
+two of three answered.
+
+The transit service instead
+- asks each publisher **one feed at a time**, at least 30 s apart (`TRANSIT_RT_HOST_GAP_S`),
+  twice as long after an error and doubling up to 5 min; each feed at most once a minute,
+  the one asked least recently first;
+- sends conditional requests (ETag / Last-Modified) and caps responses at 64 MiB;
+- replaces its copy only with a well-formed GTFS-RT message (header with
+  `gtfs_realtime_version`), so an error page never reaches MOTIS;
+- gives MOTIS the **last good copy**, or 503 once the publisher hasn't answered (200 or 304)
+  for 10 min: then no delays rather than old ones. The DE alerts mirror rewrites its file only
+  every ~10 min; that is fine, a 304 counts as an answer.
+
+`GET :8096/health` lists each feed (`realtime`: served, bytes, age of the last answer and of
+the copy, ok/failed counts, last error). A copy is lost when the transit service restarts:
+for the first minute or two after `import-transit.sh`, MOTIS gets 503 for some feeds.
+`TRANSIT_RT_RELAY=0` (import) makes MOTIS fetch the feeds itself again, as does
+`TRANSIT_STREET_GRAPH=1`. While the transit service runs as `pnpm dev:transit` on the host
+instead of in Docker, MOTIS can't reach it and has no realtime.
+
+Match rates (MOTIS' log) on 2026-12-04 with a fresh timetable, through the transit service:
+NL trip updates 89 %, NL train updates 99 %, NL alerts 93 %, DE alerts 99.7 % (2026-11-20,
+fetched by MOTIS: 94.6 %, 98.2 %, 97.7 %, 100 %). The app shows realtime when MOTIS
 has it for a leg/departure: times in green (on time) or red with "+N" (late), changed
 platforms outlined in red, cancelled trips struck through, service alerts (as plain text —
 feed texts are untrusted) on the affected leg.
@@ -189,7 +225,12 @@ limit** (patched image, page cache evicted before each run, 3 passes of
 | 1.5 GB | 109 / 261 ms | 78 / 152 ms | 2.4 / 4.5 ms |
 | 1 GB | 183 / 438 ms | 86 / 180 ms | 33 / 217 ms |
 
-Heap ~0.4 GB with realtime, the rest page cache. The rest of this section is the history
+Heap ~0.4 GB with realtime, the rest page cache. These limits (`compose.*gb.yml`) need
+the patched image (`MOTIS_IMAGE`, below): the upstream image reads `tt.bin` into its heap,
+1.8 GB right after start with realtime and 1.9 GB after a few parallel plans, with peaks of
+2.1 GB (2026-12-04, all realtime feeds applied through the transit service). At the 2 GB
+limit of `compose.16gb.yml` the kernel killed it under the e2e tests; give the upstream image
+`MOTIS_MEMORY=3g`. The rest of this section is the history
 with MOTIS' own street graph (until 2026-11-27, `TRANSIT_STREET_GRAPH=1`).
 
 What the server held (DE + NL + LU, 60 days): the timetable `tt.bin` (1.4 GB), the street
@@ -365,6 +406,30 @@ doesn't use them).
 
 Comparison scripts and raw results: `data/experiments/transit/` (git-ignored).
 
+## Local and regional transport only
+
+"Local and regional transport only" in the app (web `reg=1`, Android "Regional only") asks
+MOTIS for every mode except high-speed and long-distance trains, night trains, coaches and
+planes (`transitModes`, `REGIONAL_MODES` in `apps/web/src/transit/motis.ts` and the Android
+`core/api/Transit.kt`): no ICE, IC/EC, FlixTrain or FlixBus, for tickets such as the
+Deutschlandticket. A line's class is its GTFS `route_type`:
+
+- **DE (DELFI):** ICE 101, IC/EC and night trains 102, FlixBus 201 (coach). The ICs where
+  the Deutschlandticket is valid (IC 56, IC 87 …) are coded as regional (106), so they stay.
+  A few regional lines are coded as long-distance and are left out wrongly (SÜWEX RE 1
+  as 102, RE 25 as 101; 2026-11-21 feed).
+- **NL (OpenOV), LU (ATP):** every train is plain rail (2), which MOTIS treats as regional.
+  For the long-distance ones `import-transit.sh` imports a copy of the feed whose
+  `routes.txt` names their class by `route_short_name` (`classify_routes`): NS
+  International's ICE and Eurostar (101), EuroCity, Eurocity Direct and GoVolta (102),
+  Nightjet (105); CFL's TGV (101). Without that, the ICE Amsterdam–Frankfurt was kept
+  between Köln and Düsseldorf: MOTIS merges it with the DE feed's copy and the plan showed
+  the Dutch one. The copy is made once per download (~45 s for NL, in
+  `data/transit/build/feeds/`). Domestic trains stay regional, the Intercity direct (with its
+  supplement) too: the option is about German tickets.
+
+The app says this next to the option and asks to check the ticket's conditions.
+
 ## Limitations
 
 - **Leg geometry** comes from the feeds' `shapes.txt`; trips without a shape are drawn as
@@ -375,8 +440,9 @@ Comparison scripts and raw results: `data/experiments/transit/` (git-ignored).
 - **Step-free:** only the walks to and from the stops (see Streets); transfers, stations and
   vehicles are not checked.
 - **Fares** are not shown (no fare data in these feeds).
-- Timetables are valid until the next import; schedule a weekly
-  `download-transit.sh && import-transit.sh` (e.g. Monday night, after DELFI's upload).
+- Timetables are valid until the next import (60 days from it), and Dutch delays need a
+  timetable of the same day: refresh daily (`install-transit-timer.sh`, see the note at the
+  top).
 
 ## Verifying
 

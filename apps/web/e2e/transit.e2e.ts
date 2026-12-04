@@ -96,3 +96,25 @@ test("other place cards don't ask for departures", async ({ page }) => {
   await expect(page.locator(".departures")).toHaveCount(0);
   expect(requests).toEqual([]);
 });
+
+test("local and regional transport only leaves out ICE, IC and Flix", async ({ page }) => {
+  const plans = planRequests(page);
+  await page.goto(KOELN_DUESSELDORF);
+  await expect(page.locator(".itinerary-option").first()).toBeVisible({ timeout: 30_000 });
+  await page.getByLabel("Local and regional transport only").check();
+  await expect(page.getByText("e.g. for the Deutschlandticket")).toBeVisible();
+  await expect
+    .poll(() => plans.some((u) => u.searchParams.get("transitModes")?.includes("REGIONAL_RAIL")))
+    .toBe(true);
+  await expect(page).toHaveURL(/reg=1/);
+  // every plan request from now on (the full one and the quick one for the tab) has it
+  const asked = plans.length;
+  await expect(page.locator(".itinerary-option").first()).toBeVisible({ timeout: 30_000 });
+  const chips = await page.locator(".itinerary-option .line-chip").allTextContents();
+  expect(chips.length).toBeGreaterThan(0);
+  for (const chip of chips) expect(chip.trim()).not.toMatch(/^(ICE|IC|EC|FLX|NJ)\b/);
+  for (const u of plans.slice(asked)) expect(u.searchParams.get("transitModes")).toBeTruthy();
+  // a shared link keeps it
+  await page.reload();
+  await expect(page.getByLabel("Local and regional transport only")).toBeChecked();
+});

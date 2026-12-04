@@ -35,6 +35,7 @@ class FakeHttp(private val context: Context) : Http {
         // a little latency, as a network has: loading states get shown
         delay(30)
         if (path == "/api/search/api") searchHeld?.await()
+        if (path == "/api/transit/v6/plan") planQueries += query.toMap()
         val q = query.firstOrNull { it.first == "q" }?.second.orEmpty().lowercase()
         val body = when {
             path == "/api/search/api" && q.startsWith("rudolf") -> fixture("search-rudolfplatz.json")
@@ -56,6 +57,9 @@ class FakeHttp(private val context: Context) : Http {
         }
         return HttpResponse(200, body)
     }
+
+    /** The parameters of each transit plan asked for, in order. */
+    val planQueries = java.util.concurrent.CopyOnWriteArrayList<Map<String, String>>()
 
     /** What was asked of the router, in order (the JSON bodies). */
     val routeRequests = java.util.concurrent.CopyOnWriteArrayList<String>()

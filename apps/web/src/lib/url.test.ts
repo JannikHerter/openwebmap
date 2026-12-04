@@ -39,6 +39,14 @@ describe("route options in links", () => {
     const walk = routeOptionParams({ ...DEFAULT_ROUTE_OPTIONS, wheelchair: true }, "pedestrian");
     expect(walk.toString()).toBe("wc=1");
     expect(routeOptionsFrom(walk, "pedestrian").wheelchair).toBe(true);
+    const regional = routeOptionParams({ ...DEFAULT_ROUTE_OPTIONS, regionalOnly: true }, "transit");
+    expect(regional.toString()).toBe("reg=1");
+    expect(routeOptionsFrom(regional, "transit").regionalOnly).toBe(true);
+    expect(routeOptionsFrom(new URLSearchParams(), "transit").regionalOnly).toBe(false);
+    // only a transit option
+    expect(
+      routeOptionParams({ ...DEFAULT_ROUTE_OPTIONS, regionalOnly: true }, "auto").toString(),
+    ).toBe("");
     const truck = routeOptionParams(
       { ...DEFAULT_ROUTE_OPTIONS, vehicle: "truck", truckHeightM: 3.8, avoidTolls: true },
       "auto",

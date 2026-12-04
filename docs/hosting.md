@@ -282,8 +282,26 @@ builds the images on the box (`up -d --build`).
 | Basemap, terrain, overlays | monthly | `scripts/data/download.sh tiles`, `download-terrain.sh`, `build-overlays.sh` |
 | Search index | monthly | the search import script (atomic swap) |
 | Routing graph | monthly | `scripts/data/download.sh osm && scripts/data/build-routing.sh` (builds next to the live graph, then swaps and restarts Valhalla and the traffic container, whose bind mount would otherwise keep the old directory; the traffic service then re-matches its feeds against the new graph by itself) |
-| Public transport | every two weeks | timetables cover only 60 days from the import: `download-transit.sh` + `import-transit.sh` |
+| Public transport | **daily** | Dutch delays need that day's timetable (OpenOV renumbers its trips every night), and an import covers 60 days: `scripts/data/refresh-transit.sh` (downloads what changed, imports only then), scheduled with `scripts/data/install-transit-timer.sh` (see below) |
 | Offline regions of the Android app | after every new map or routing graph | `scripts/data/build-offline.sh` on the serving box, after the swap: it needs `data/bin/pmtiles` (installed by the script if missing, the version `download.sh` uses), `data/tiles/basemap.pmtiles` and the routing tiles, which it reads from `data/valhalla/valhalla_tiles.tar` (what `remote-build.sh` brings over) when there is no loose tile directory, plus Docker (the geocoder's image cuts each region's search index from `data/geocoder/index`) and outgoing requests to Wikidata and Wikipedia for the places' texts (cached in `data/offline-wiki/`; the first run takes hours, set `WIKI_USER_AGENT` to a contact of yours, `OFFLINE_WIKI=0` leaves the texts out; `SEARCH_ONLY=1` only adds a search index to the listed builds that have none) ([android.md](android.md#offline)) |
+
+**The daily transit refresh** runs on the serving host itself: `scripts/data/install-transit-timer.sh`
+as the user that runs the stack installs a systemd user timer (05:00 UTC, after OpenOV's
+nightly upload; `remove` takes it out again). A user timer needs lingering on a server nobody
+logs in to: `sudo loginctl enable-linger <user>`. Log: `journalctl --user -u
+owm-transit-refresh`. The import itself peaked at 8.0 GB (container limit
+`TRANSIT_IMPORT_MEM=11g` plus up to 12 GB swap) next to the running stack on a 32 GB machine;
+on a 16 GB box with every service running that leaves too little, so **measure it there
+before scheduling it** (`TRANSIT_IMPORT_MEM` lower, with swap, or the transit import on
+another machine and only the swap on the server). Each import restarts `motis` and `transit`
+(a few seconds, then a minute or two without Dutch delays while the transit service fetches
+the realtime feeds again).
+
+**Upgrading a serve host to the realtime relay** (MOTIS fetches the GTFS-RT feeds from the
+transit service, `data-sources/transit.md#realtime`): deploy the new `transit` image first,
+then import. A MOTIS config from the new `import-transit.sh` next to an older `transit`
+image has no realtime at all (MOTIS gets 404); the new image next to an older import works
+as before (no `gtfsrt-feeds.json`: MOTIS fetches the feeds itself).
 
 `scripts/data/update-region.sh` runs all of these (except transit, unless listed in `STEPS`,
 and except the offline regions: they are optional, 1–2 GB per federal state, and built from

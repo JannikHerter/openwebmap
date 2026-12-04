@@ -2,11 +2,14 @@ import { clientKey, RateLimiter } from "@openwebmap/shared/limits";
 import { Hono } from "hono";
 import { MotisError } from "./motis.ts";
 import { type PlanDeps, PlanError, plan } from "./plan.ts";
+import type { RtAnswer } from "./realtime.ts";
 import { ValhallaError } from "./valhalla.ts";
 
 export interface AppDeps extends PlanDeps {
   /** GBFS status for /health (feeds, vehicles, last update). */
   sharingStatus?: () => unknown;
+  /** The realtime feeds MOTIS fetches from here (realtime.ts), and their status for /health. */
+  realtime?: { get: (id: string) => RtAnswer; status: () => unknown };
   /** Plans computed at once, and waiting beyond that (more: 503). */
   maxPlans?: number;
   maxQueued?: number;
@@ -88,6 +91,17 @@ export function createApp(deps: AppDeps): Hono {
     }
   });
 
+  // MOTIS' realtime feeds (realtime.ts). Not routed by the gateway: only MOTIS asks.
+  app.get("/internal/gtfs-rt/:id", (c) => {
+    const answer = deps.realtime?.get(c.req.param("id")) ?? { status: 404 as const };
+    if (answer.status !== 200) return c.body(null, answer.status, { "cache-control": "no-store" });
+    return c.body(answer.body as Uint8Array<ArrayBuffer>, 200, {
+      "content-type": "application/x-protobuf",
+      "cache-control": "no-store",
+      ...(answer.lastModified && { "last-modified": answer.lastModified }),
+    });
+  });
+
   app.get("/health", (c) => {
     const m = process.memoryUsage();
     const mb = (n: number) => Math.round(n / 1e5) / 10;
@@ -101,6 +115,7 @@ export function createApp(deps: AppDeps): Hono {
         external: mb(m.external),
       },
       sharing: deps.sharingStatus?.(),
+      realtime: deps.realtime?.status(),
     });
   });
   return app;

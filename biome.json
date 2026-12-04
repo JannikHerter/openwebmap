@@ -11,7 +11,8 @@
       "!**/imagery-coverage.json",
       "!apps/geocoder/testdata/text-vectors.json",
       "!apps/android/app/src/main/assets",
-      "!apps/web/public/map-sprites"
+      "!apps/web/public/map-sprites",
+      "!apps/transit/test/fixtures/gtfs-rt"
     ]
   },
   "formatter": { "enabled": true, "indentStyle": "space", "indentWidth": 2, "lineWidth": 100 },

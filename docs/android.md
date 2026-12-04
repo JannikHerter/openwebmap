@@ -123,7 +123,8 @@ OwmApp.kt      AppContainer: everything that lives as long as the process
   arrives); "stop reached" is said for that count and a reroute leaves out exactly those — and,
   for bike and walking, the heights along the route) and public transport (the transit
   service's plans, `core/api/Transit.kt`, a port of the web app's `transit/motis.ts`: leave
-  now, at a time or arrive by one, step-free walks, earlier and later connections). A walk of
+  now, at a time or arrive by one, step-free walks, local and regional transport only, earlier
+  and later connections). A walk of
   a step-free plan that has steps, or that the service couldn't check, says so. Plans,
   connections and departure boards name the timetables' publishers and licences
   (`TRANSIT_SOURCES`, a copy of the web app's `transit/sources.ts`). A

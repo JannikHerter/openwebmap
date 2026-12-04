@@ -829,6 +829,11 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         loadRoutes()
     }
 
+    fun setRegionalOnly(on: Boolean) {
+        c.settings.update { it.copy(regionalOnly = on) }
+        loadRoutes()
+    }
+
     /** When to leave (or to arrive); null: now. */
     fun setTripTime(time: Long?, arriveBy: Boolean) {
         _ui.update { it.copy(tripTime = time, arriveBy = arriveBy && time != null) }
@@ -1008,7 +1013,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         routeJob?.cancel()
         routeJob = viewModelScope.launch {
             try {
-                val page = c.transit.plan(TransitQuery(from, to.lngLat, s.tripTime, s.arriveBy, cursor, wheelchair = prefs.value.wheelchair))
+                val page = c.transit.plan(TransitQuery(from, to.lngLat, s.tripTime, s.arriveBy, cursor, wheelchair = prefs.value.wheelchair, regionalOnly = prefs.value.regionalOnly))
                 _ui.update {
                     val now = it.transit ?: return@update it.copy(transitPaging = false)
                     val known = now.itineraries.map { i -> i.id }.toSet()
@@ -1034,7 +1039,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     private suspend fun loadTransit(start: LngLat, to: Place, s: UiState) {
         try {
-            val plan = c.transit.plan(TransitQuery(start, to.lngLat, s.tripTime, s.arriveBy, wheelchair = prefs.value.wheelchair))
+            val plan = c.transit.plan(TransitQuery(start, to.lngLat, s.tripTime, s.arriveBy, wheelchair = prefs.value.wheelchair, regionalOnly = prefs.value.regionalOnly))
             transitFrom = start
             val found = plan.itineraries.isNotEmpty() || plan.walk != null
             _ui.update { it.copy(transit = plan, routeLoad = if (found) RouteLoad.READY else RouteLoad.NO_ROUTE) }

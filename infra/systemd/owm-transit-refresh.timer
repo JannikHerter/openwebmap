@@ -1,0 +1,14 @@
+# Daily, after OpenOV's nightly timetable (published ~04:30 UTC).
+# Installed by scripts/data/install-transit-timer.sh.
+[Unit]
+Description=OpenWebMap: refresh the public transport timetables daily
+
+[Timer]
+OnCalendar=*-*-* 05:00:00 UTC
+RandomizedDelaySec=20min
+# a run missed while the machine was off (or, for a user timer, while nobody was logged in)
+# happens at the next start
+Persistent=true
+
+[Install]
+WantedBy=timers.target

@@ -117,7 +117,18 @@ internal fun DirectionsPanel(vm: AppViewModel, ui: UiState, prefs: Prefs, reques
         }
         ModeTabs(prefs, onMode = vm::setMode, onTransit = vm::setTransit)
         if (prefs.transit) {
-            TripTimeChips(ui.tripTime, ui.arriveBy, prefs.wheelchair, onTime = vm::setTripTime, onWheelchair = vm::setWheelchair)
+            TripTimeChips(
+                ui.tripTime, ui.arriveBy, prefs.wheelchair, prefs.regionalOnly,
+                onTime = vm::setTripTime, onWheelchair = vm::setWheelchair, onRegionalOnly = vm::setRegionalOnly,
+            )
+            if (prefs.regionalOnly) {
+                Text(
+                    stringResource(R.string.regionalOnlyNote),
+                    Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
         } else {
             Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 val o = prefs.routeOptions
@@ -190,9 +201,17 @@ private fun ModeLabel(icon: Int, name: String, chosen: Boolean) {
     }
 }
 
-/** Leave now, at a time, or arrive by one; and step-free walks. */
+/** Leave now, at a time, or arrive by one; step-free walks; local and regional transport only. */
 @Composable
-private fun TripTimeChips(time: Long?, arriveBy: Boolean, wheelchair: Boolean, onTime: (Long?, Boolean) -> Unit, onWheelchair: (Boolean) -> Unit) {
+private fun TripTimeChips(
+    time: Long?,
+    arriveBy: Boolean,
+    wheelchair: Boolean,
+    regionalOnly: Boolean,
+    onTime: (Long?, Boolean) -> Unit,
+    onWheelchair: (Boolean) -> Unit,
+    onRegionalOnly: (Boolean) -> Unit,
+) {
     val context = LocalContext.current
     Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         FilterChip(time == null, { onTime(null, false) }, { Text(stringResource(R.string.leaveNow)) }, Modifier.testTag("timeNow"))
@@ -220,6 +239,13 @@ private fun TripTimeChips(time: Long?, arriveBy: Boolean, wheelchair: Boolean, o
             onClick = { onWheelchair(!wheelchair) },
             label = { Text(stringResource(R.string.stepFree)) },
             leadingIcon = { OwmIcon(R.drawable.ic_accessibility, null, size = 18.dp) },
+        )
+        FilterChip(
+            selected = regionalOnly,
+            onClick = { onRegionalOnly(!regionalOnly) },
+            label = { Text(stringResource(R.string.regionalOnly)) },
+            leadingIcon = { OwmIcon(R.drawable.ic_train, null, size = 18.dp) },
+            modifier = Modifier.testTag("regionalOnly"),
         )
     }
 }

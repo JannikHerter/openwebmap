@@ -276,6 +276,25 @@ describe("helpers", () => {
     expect(url.searchParams.get("maxPreTransitTime")).toBe("900");
   });
 
+  it("leaves out long-distance trains and coaches for local and regional transport only", () => {
+    const trip = {
+      from: [6.9583, 50.943] as [number, number],
+      to: [6.7942, 51.2199] as [number, number],
+    };
+    const plain = new URL(planUrl({ ...trip, arriveBy: false }), "http://x");
+    expect(plain.searchParams.get("transitModes")).toBeNull();
+    const regional = new URL(
+      planUrl({ ...trip, arriveBy: false, regionalOnly: true, cursor: "abc" }),
+      "http://x",
+    );
+    const modes = (regional.searchParams.get("transitModes") ?? "").split(",");
+    expect(modes).toEqual(expect.arrayContaining(["REGIONAL_RAIL", "SUBURBAN", "BUS", "TRAM"]));
+    for (const m of ["HIGHSPEED_RAIL", "LONG_DISTANCE", "NIGHT_RAIL", "COACH", "AIRPLANE", "RAIL"])
+      expect(modes).not.toContain(m);
+    // a page of the plan keeps it
+    expect(regional.searchParams.get("pageCursor")).toBe("abc");
+  });
+
   it("keeps the long walks of a retried plan when paging", () => {
     const trip = {
       from: [13.4, 52.47] as [number, number],

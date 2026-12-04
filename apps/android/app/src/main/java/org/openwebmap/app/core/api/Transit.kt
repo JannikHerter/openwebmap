@@ -510,6 +510,19 @@ data class TransitQuery(
     val longWalk: Boolean = false,
     /** Step-free walks to the first and from the last stop (MOTIS' wheelchair profile). */
     val wheelchair: Boolean = false,
+    /** Local and regional transport only ([REGIONAL_MODES]). */
+    val regionalOnly: Boolean = false,
+)
+
+/**
+ * Everything but high-speed and long-distance trains (ICE, IC/EC, FlixTrain), night trains,
+ * long-distance coaches (FlixBus) and planes: what tickets such as the Deutschlandticket
+ * cover. MOTIS takes the modes to use; the class of a line is its GTFS route_type, which
+ * DELFI sets for Germany. NL and LU code all trains as plain rail: this changes nothing there.
+ */
+internal val REGIONAL_MODES = listOf(
+    "TRAM", "SUBWAY", "METRO", "FERRY", "BUS", "REGIONAL_FAST_RAIL", "REGIONAL_RAIL", "SUBURBAN",
+    "FUNICULAR", "AERIAL_LIFT", "CABLE_CAR", "OTHER",
 )
 
 /** Marks our cursors of a plan with long walks: its pages need the same limits. */
@@ -540,6 +553,7 @@ internal fun planQuery(q: TransitQuery, language: String): List<Pair<String, Str
         q.time?.let { add("time" to Instant.ofEpochMilli(it).toString()) }
         q.cursor?.let { add("pageCursor" to it.removePrefix(LONG_WALK)) }
         if (q.wheelchair) add("pedestrianProfile" to "WHEELCHAIR")
+        if (q.regionalOnly) add("transitModes" to REGIONAL_MODES.joinToString(","))
     }
 }
 

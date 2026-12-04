@@ -171,7 +171,8 @@ services:
   # Walks and shared bikes/scooters/cars to, from and instead of public transport
   # (apps/transit): computes them with Valhalla and hands MOTIS the times to/from the stops,
   # so MOTIS needs no street graph of its own (docs/data-sources/transit.md#streets).
-  # Serves /api/transit/v6/plan; reads the sharing feed list from data/transit/live.
+  # Serves /api/transit/v6/plan; reads the sharing feed list from data/transit/live. Also
+  # relays the realtime feeds to MOTIS (/internal/gtfs-rt/*, apps/transit/src/realtime.ts).
   transit:
     build:
       context: ..
@@ -183,6 +184,8 @@ services:
       TRANSIT_MOTIS_URL: "http://motis:8080"
       TRANSIT_VALHALLA_URL: "http://valhalla:8002"
       TRANSIT_GBFS_FEEDS_FILE: "/transit/live/gbfs-feeds.json"
+      # realtime feeds MOTIS fetches from here (one request at a time per publisher)
+      TRANSIT_RT_FEEDS_FILE: "/transit/live/gtfsrt-feeds.json"
       # parallel requests to Valhalla: its worker threads (VALHALLA_THREADS) plus a little queue
       TRANSIT_VALHALLA_CONCURRENCY: "${TRANSIT_VALHALLA_CONCURRENCY:-6}"
       # per-client limits (apps/transit/src/config.ts); locally all tests are one client

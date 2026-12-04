@@ -16,7 +16,8 @@ TRANSIT_FEEDS=(
   "lu|data.public.lu:horaires-et-arrets-des-transport-publics-gtfs|CC-BY-4.0|Administration des transports publics (ATP)"
 )
 
-# Realtime (GTFS-RT), fetched by the MOTIS server every minute:  feed id | URL | licence
+# Realtime (GTFS-RT):  feed id | URL | licence. The transit service fetches them (one at a time
+# per publisher, apps/transit/src/realtime.ts) and MOTIS reads them from it every minute.
 # Set TRANSIT_RT=0 when importing to leave realtime out.
 TRANSIT_RT_FEEDS=(
   "nl|https://gtfs.openov.nl/gtfs-rt/tripUpdates.pb|CC0-1.0"

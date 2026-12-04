@@ -28,6 +28,13 @@ export const config = {
   maxDirectS: Number(env("TRANSIT_MAX_DIRECT_S", "7200")),
   /** GBFS feed list written by scripts/data/import-transit.sh; empty = no sharing. */
   gbfsFeeds: env("TRANSIT_GBFS_FEEDS_FILE", resolve(repoRoot, "data/transit/live/gbfs-feeds.json")),
+  /**
+   * Realtime (GTFS-RT) feeds MOTIS fetches from here (realtime.ts), written by
+   * scripts/data/import-transit.sh; missing = MOTIS fetches them itself.
+   */
+  rtFeeds: env("TRANSIT_RT_FEEDS_FILE", resolve(repoRoot, "data/transit/live/gtfsrt-feeds.json")),
+  /** Seconds between two requests to one realtime publisher (more after errors). */
+  rtHostGapS: Number(env("TRANSIT_RT_HOST_GAP_S", "30")),
   /** A saved GBFS snapshot directory (scripts/gbfs-snapshot.ts --save) instead of polling. */
   gbfsSnapshot: env("TRANSIT_GBFS_SNAPSHOT", ""),
   /**

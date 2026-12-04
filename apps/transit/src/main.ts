@@ -5,6 +5,7 @@ import { config } from "./config.ts";
 import { GbfsPoller, loadFeedList } from "./gbfs/poller.ts";
 import { GbfsStore } from "./gbfs/store.ts";
 import { Motis } from "./motis.ts";
+import { loadRtFeedList, RtRelay } from "./realtime.ts";
 import { RentalPlanner } from "./rental.ts";
 import { createApp } from "./server.ts";
 import { Limiter, Valhalla } from "./valhalla.ts";
@@ -34,12 +35,29 @@ if (config.gbfsSnapshot) {
   log(`GBFS: polling ${feeds.length} feeds`);
 } else log(`GBFS: no feed list at ${config.gbfsFeeds}, no shared vehicles`);
 
+// Realtime feeds for MOTIS, fetched one after another per publisher (realtime.ts)
+let realtime: RtRelay | undefined;
+if (existsSync(config.rtFeeds)) {
+  const feeds = await loadRtFeedList(config.rtFeeds);
+  if (feeds.length) {
+    realtime = new RtRelay({
+      feeds,
+      userAgent: config.userAgent,
+      hostGapS: config.rtHostGapS,
+      log,
+    });
+    realtime.start();
+    log(`GTFS-RT: relaying ${feeds.length} feeds to MOTIS`);
+  }
+} else log(`GTFS-RT: no feed list at ${config.rtFeeds}, MOTIS fetches realtime itself`);
+
 const app = createApp({
   motis,
   valhalla,
   ...(store
     ? { rental: new RentalPlanner(store, motis, valhalla), sharingStatus: () => store?.status() }
     : {}),
+  ...(realtime ? { realtime } : {}),
   limits: {
     plans: new RateLimiter(config.limits.planBurst, config.limits.planRate),
     sharing: new RateLimiter(config.limits.sharingBurst, config.limits.sharingRate),

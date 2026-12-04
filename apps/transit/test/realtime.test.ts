@@ -1,0 +1,204 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { describe, expect, it } from "vitest";
+import { feedMessageProblem, type RtFeed, RtRelay } from "../src/realtime.ts";
+import { createApp } from "../src/server.ts";
+import { FakeMotis, FakeValhalla } from "./fakes.ts";
+
+// real feeds, trimmed to the header and two entities; and OpenOV's answer to too many requests
+const fixture = (name: string) =>
+  new Uint8Array(readFileSync(join(import.meta.dirname, "fixtures/gtfs-rt", name)));
+const TRIPS = fixture("openov-tripupdates.pb");
+const ALERTS = fixture("openov-alerts.pb");
+const TOO_MANY = fixture("openov-429.html");
+
+const FEEDS: RtFeed[] = [
+  { id: "nl-1", url: "https://gtfs.openov.nl/gtfs-rt/tripUpdates.pb" },
+  { id: "nl-2", url: "https://gtfs.openov.nl/gtfs-rt/trainUpdates.pb" },
+  { id: "nl-3", url: "https://gtfs.openov.nl/gtfs-rt/alerts.pb" },
+  { id: "de-1", url: "https://stc.traines.eu/mirror/german-delfi-gtfs-rt/latest.gtfs-sa.pbf" },
+];
+
+interface Call {
+  url: string;
+  at: number;
+  headers: Record<string, string>;
+}
+
+function setup(extra: Partial<ConstructorParameters<typeof RtRelay>[0]> = {}) {
+  let now = Date.UTC(2026, 11, 4, 8, 0, 0);
+  const clock = { now: () => now, advance: (s: number) => (now += s * 1000) };
+  const calls: Call[] = [];
+  // per URL the answers to come (the last one repeats)
+  const answers = new Map<string, Array<() => Response>>();
+  const ok = (body: Uint8Array, etag?: string) => () =>
+    new Response(body.slice(), { headers: etag ? { etag } : {} });
+  const fetch = (async (input: string | URL | Request, init?: RequestInit) => {
+    const url = String(input);
+    calls.push({ url, at: now, headers: (init?.headers ?? {}) as Record<string, string> });
+    const queue = answers.get(url);
+    const next = queue && (queue.length > 1 ? queue.shift() : queue[0]);
+    return next ? next() : ok(url.includes("alerts") ? ALERTS : TRIPS)();
+  }) as typeof globalThis.fetch;
+  const logs: string[] = [];
+  const relay = new RtRelay({
+    feeds: FEEDS,
+    userAgent: "OpenWebMap-test",
+    fetch,
+    now: clock.now,
+    log: (m) => logs.push(m),
+    ...extra,
+  });
+  const tooMany = () => new Response(TOO_MANY.slice(), { status: 429 });
+  return { clock, calls, answers, relay, logs, ok, tooMany };
+}
+
+/** Polls every second for `s` seconds, like start() does. */
+async function run(t: ReturnType<typeof setup>, s: number) {
+  for (let i = 0; i < s; i++) {
+    await t.relay.pollDue();
+    t.clock.advance(1);
+  }
+}
+
+describe("feedMessageProblem", () => {
+  it("accepts real feeds and reads their header timestamp", () => {
+    for (const feed of [TRIPS, ALERTS]) {
+      const { problem, timestamp } = feedMessageProblem(feed);
+      expect(problem).toBeUndefined();
+      expect(timestamp).toBeGreaterThan(Date.UTC(2026, 0, 1) / 1000);
+    }
+  });
+
+  it("rejects an HTML error page, an empty body and a cut-off feed", () => {
+    expect(feedMessageProblem(TOO_MANY).problem).toBe("not a protobuf message");
+    expect(feedMessageProblem(new Uint8Array()).problem).toBe("no feed header");
+    expect(feedMessageProblem(TRIPS.slice(0, TRIPS.length - 5)).problem).toBe(
+      "not a protobuf message",
+    );
+    // an entity alone, without the header
+    expect(feedMessageProblem(new Uint8Array([0x12, 0x02, 0x0a, 0x00])).problem).toBe(
+      "no feed header",
+    );
+  });
+});
+
+describe("RtRelay", () => {
+  it("asks each publisher one feed at a time, hostGapS apart", async () => {
+    const t = setup();
+    await run(t, 95);
+    const openov = t.calls.filter((c) => c.url.includes("openov"));
+    // 0 s, 30 s, 60 s, 90 s: every feed once, then the first one again
+    expect(
+      openov.map((c) => [c.url.split("/").pop(), (c.at - (openov[0]?.at ?? 0)) / 1000]),
+    ).toEqual([
+      ["tripUpdates.pb", 0],
+      ["trainUpdates.pb", 30],
+      ["alerts.pb", 60],
+      ["tripUpdates.pb", 90],
+    ]);
+    // the other publisher in parallel, at most every minIntervalS (one feed there)
+    const delfi = t.calls.filter((c) => c.url.includes("traines")).map((c) => c.at);
+    expect(delfi.length).toBe(2);
+    expect(((delfi[1] ?? 0) - (delfi[0] ?? 0)) / 1000).toBe(60);
+    expect(t.calls[0]?.headers["User-Agent"]).toBe("OpenWebMap-test");
+  });
+
+  it("keeps serving the last good copy after a 429 and waits longer before the next request", async () => {
+    const t = setup();
+    t.answers.set(FEEDS[0]?.url ?? "", [t.ok(TRIPS), t.tooMany, t.ok(TRIPS)]);
+    await run(t, 95); // nl-1 ok at 0, nl-2 at 30, nl-3 at 60, nl-1 → 429 at 90
+    const served = t.relay.get("nl-1");
+    expect(served.status).toBe(200);
+    expect(served.status === 200 && [...served.body]).toEqual([...TRIPS]);
+    const before = t.calls.filter((c) => c.url.includes("openov")).length;
+    await run(t, 55); // up to 149 s
+    // 60 s after the 429 (twice the gap), not 30 s
+    expect(t.calls.filter((c) => c.url.includes("openov")).length).toBe(before);
+    await run(t, 2);
+    expect(t.calls.filter((c) => c.url.includes("openov")).length).toBe(before + 1);
+    // a single 429 is no news: logged only when a feed is no longer served
+    expect(t.logs).toEqual([]);
+  });
+
+  it("doesn't replace the copy with a body that is no feed", async () => {
+    const t = setup();
+    t.answers.set(FEEDS[2]?.url ?? "", [
+      t.ok(ALERTS),
+      () => new Response(TOO_MANY.slice(), { status: 200 }),
+    ]);
+    await run(t, 151); // nl-3 at 60 (ok) and at 150 (HTML)
+    const s = t.relay.status().find((f) => f.id === "nl-3");
+    expect(s).toMatchObject({ served: true, bytes: ALERTS.length, ok: 1, failed: 1 });
+    expect(s?.error).toBe("not a protobuf message");
+  });
+
+  it("asks with the copy's ETag and takes a 304 as a confirmation", async () => {
+    const t = setup();
+    t.answers.set(FEEDS[3]?.url ?? "", [
+      t.ok(ALERTS, '"v1"'),
+      () => new Response(null, { status: 304 }),
+    ]);
+    await run(t, 61); // at 0 and 60 s, now 61 s
+    const delfi = t.calls.filter((c) => c.url.includes("traines"));
+    expect(delfi[0]?.headers["If-None-Match"]).toBeUndefined();
+    expect(delfi[1]?.headers["If-None-Match"]).toBe('"v1"');
+    const s = t.relay.status().find((f) => f.id === "de-1");
+    expect(s).toMatchObject({ served: true, ok: 2, confirmedAgeS: 1, changedAgeS: 61 });
+  });
+
+  it("stops serving a copy the publisher hasn't confirmed for maxAgeS, and says so once", async () => {
+    const t = setup({ maxAgeS: 600 });
+    t.answers.set(FEEDS[3]?.url ?? "", [t.ok(ALERTS), t.tooMany]);
+    await run(t, 600);
+    expect(t.relay.get("de-1").status).toBe(200);
+    await run(t, 300); // 429s with backoff up to maxBackoffS: no confirmation for > 600 s
+    expect(t.relay.get("de-1").status).toBe(503);
+    expect(t.logs).toEqual(["GTFS-RT de-1: HTTP 429 (not served)"]);
+    t.answers.set(FEEDS[3]?.url ?? "", [t.ok(ALERTS)]);
+    await run(t, 301);
+    expect(t.relay.get("de-1").status).toBe(200);
+    expect(t.logs).toEqual(["GTFS-RT de-1: HTTP 429 (not served)", "GTFS-RT de-1: works again"]);
+    expect(t.relay.get("nope").status).toBe(404);
+  });
+
+  it("doesn't let a failing feed starve the others of its publisher", async () => {
+    const t = setup({ hostGapS: 10 });
+    t.answers.set(FEEDS[0]?.url ?? "", [() => new Response("gone", { status: 404 })]);
+    await run(t, 300);
+    const counts = (name: string) => t.calls.filter((c) => c.url.endsWith(name)).length;
+    expect(counts("trainUpdates.pb")).toBeGreaterThanOrEqual(3);
+    expect(counts("alerts.pb")).toBeGreaterThanOrEqual(3);
+    expect(t.relay.get("nl-1").status).toBe(503);
+  });
+
+  it("gives up on a response larger than maxBytes", async () => {
+    const t = setup({ maxBytes: 100 });
+    await run(t, 1);
+    expect(t.relay.status().find((f) => f.id === "nl-1")?.error).toBe(
+      "response larger than 100 bytes",
+    );
+  });
+});
+
+describe("GET /internal/gtfs-rt/:id", () => {
+  it("serves MOTIS the relayed feed, 503 without a copy, 404 for unknown feeds", async () => {
+    const t = setup();
+    const app = createApp({
+      motis: new FakeMotis([], () => ({ direct: [], itineraries: [] })).asMotis(),
+      valhalla: new FakeValhalla([]),
+      maxPrePostS: 1800,
+      maxDirectS: 7200,
+      realtime: t.relay,
+    });
+    expect((await app.request("/internal/gtfs-rt/nl-1")).status).toBe(503);
+    await t.relay.pollDue();
+    const res = await app.request("/internal/gtfs-rt/nl-1");
+    expect(res.status).toBe(200);
+    expect(res.headers.get("content-type")).toBe("application/x-protobuf");
+    expect(new Uint8Array(await res.arrayBuffer())).toEqual(TRIPS);
+    expect((await app.request("/internal/gtfs-rt/xx")).status).toBe(404);
+    const health = (await (await app.request("/health")).json()) as { realtime: unknown[] };
+    expect(health.realtime).toHaveLength(4);
+  });
+});

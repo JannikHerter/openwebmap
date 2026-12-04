@@ -243,7 +243,13 @@ export function routeRequestKey(state: AppState): string {
     waypoints.filter((w) => w !== null).map((w) => w.lngLat),
     mode,
     // transit uses only these options: other changes mustn't plan the trip again
-    mode === "transit" ? { sharing: options.sharing, wheelchair: options.wheelchair } : options,
+    mode === "transit"
+      ? {
+          sharing: options.sharing,
+          wheelchair: options.wheelchair,
+          regionalOnly: options.regionalOnly,
+        }
+      : options,
     mode === "transit" || mode === "auto" ? transitTime : null,
     state.routeAttempt ?? 0,
   ]);

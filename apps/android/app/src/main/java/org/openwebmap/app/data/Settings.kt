@@ -29,6 +29,8 @@ data class Prefs(
     val transit: Boolean = false,
     /** Public transport: step-free walks to and from the stops. */
     val wheelchair: Boolean = false,
+    /** Public transport: local and regional transport only (no ICE, IC/EC, long-distance buses). */
+    val regionalOnly: Boolean = false,
     val routeOptions: RouteOptions = RouteOptions(),
     /** Drive the route at a desk: navigation with a simulated position instead of GPS. */
     val simulate: Boolean = false,
@@ -123,6 +125,7 @@ class Settings(context: Context) {
             mode = enumOr(store.getString("mode", null), TravelMode.CAR),
             transit = store.getBoolean("transit", false),
             wheelchair = store.getBoolean("wheelchair", false),
+            regionalOnly = store.getBoolean("regionalOnly", false),
             routeOptions = options ?: RouteOptions(),
             simulate = store.getBoolean("simulate", false),
             offline = store.getBoolean("offline", false),
@@ -145,6 +148,7 @@ class Settings(context: Context) {
             putString("mode", p.mode.name)
             putBoolean("transit", p.transit)
             putBoolean("wheelchair", p.wheelchair)
+            putBoolean("regionalOnly", p.regionalOnly)
             putString("routeOptions", Json.encodeToString(p.routeOptions))
             putBoolean("simulate", p.simulate)
             putBoolean("offline", p.offline)

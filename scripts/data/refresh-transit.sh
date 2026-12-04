@@ -1,0 +1,52 @@
+#!/usr/bin/env bash
+# Daily refresh of the public transport timetables: downloads the feeds that changed
+# (download-transit.sh), then imports and swaps them in (import-transit.sh), which restarts
+# motis and transit. Run by the systemd timer from install-transit-timer.sh.
+#
+# Why daily: OpenOV rebuilds the Dutch timetable every night with new trip ids. With a copy a
+# few days old, MOTIS matches only ~40 % of the Dutch realtime updates instead of ~95 %
+# (docs/data-sources/transit.md, "Keep the static timetables fresh").
+#
+# Skips the import when the feed files are the ones the live data was built from and that
+# build is less than TRANSIT_MAX_IMPORT_AGE_DAYS (default 6) days old: an import's 60 days
+# start on its own day.
+#   FORCE_IMPORT=1   import even so
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
+T="$ROOT/data/transit"
+mkdir -p "$T"
+
+# one refresh at a time (a manual run next to the timer's)
+exec 9>"$T/.refresh.lock"
+if ! flock -n 9; then
+  echo "another refresh is running"
+  exit 0
+fi
+
+echo "==> $(date -Is) refreshing the public transport timetables"
+download_ok=1
+"$ROOT/scripts/data/download-transit.sh" || download_ok=0
+[[ $download_ok == 1 ]] || echo "    some downloads failed: importing with the older files of those" >&2
+
+# the feed files the live data was built from (import-transit.sh writes .feeds)
+done_file="$T/live/.import-done"
+max_age="${TRANSIT_MAX_IMPORT_AGE_DAYS:-6}"
+if [[ "${FORCE_IMPORT:-0}" != 1 && -f $done_file && -f "$T/live/.feeds" ]]; then
+  now_feeds="$(cd "$T/feeds" && stat -c '%n %s %Y' -- *.gtfs.zip 2>/dev/null || true)"
+  old=$(find "$done_file" -mtime "+$((max_age - 1))" | wc -l)
+  if [[ $now_feeds == "$(cat "$T/live/.feeds")" && $old == 0 ]]; then
+    echo "==> no feed changed since the last import ($(cat "$done_file")): nothing to do"
+    exit $((1 - download_ok))
+  fi
+fi
+
+if [[ -t 1 ]]; then
+  "$ROOT/scripts/data/import-transit.sh"
+else
+  # in the journal: without MOTIS' progress bars ("  tt: [■■■   ]  3% | …", \r-separated,
+  # behind cursor escapes)
+  "$ROOT/scripts/data/import-transit.sh" 2>&1 | tr '\r' '\n' | sed -u 's/\x1b\[[0-9;]*[A-Za-z]//g; /^ *[a-z_]*: \[/d; /^$/d'
+fi
+echo "==> $(date -Is) done"
+exit $((1 - download_ok))

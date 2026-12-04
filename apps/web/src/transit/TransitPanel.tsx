@@ -330,8 +330,9 @@ function RentalLegView({ leg }: { leg: TransitLeg }) {
 }
 
 /**
- * Shared bikes and scooters in the connections (GBFS through the transit service), and
- * step-free walks for wheelchair users (no shared vehicles then).
+ * Shared bikes and scooters in the connections (GBFS through the transit service),
+ * step-free walks for wheelchair users (no shared vehicles then), and local and regional
+ * transport only (tickets such as the Deutschlandticket).
  */
 export function TransitOptions() {
   const { options } = useAppState();
@@ -362,6 +363,17 @@ export function TransitOptions() {
           {t("useSharing")}
         </label>
       )}
+      <label className="sharing-option">
+        <input
+          type="checkbox"
+          checked={options.regionalOnly}
+          onChange={(e) =>
+            dispatch({ type: "setOptions", options: { regionalOnly: e.target.checked } })
+          }
+        />{" "}
+        {t("transitRegional")}
+      </label>
+      {options.regionalOnly ? <p className="dialog-note">{t("transitRegionalNote")}</p> : null}
     </>
   );
 }
@@ -481,6 +493,7 @@ function usePaging() {
         ...(transitTime.time !== undefined ? { time: transitTime.time } : {}),
         ...(options.sharing ? { sharing: true } : {}),
         ...(options.wheelchair ? { wheelchair: true } : {}),
+        ...(options.regionalOnly ? { regionalOnly: true } : {}),
       },
       controller.signal,
     )

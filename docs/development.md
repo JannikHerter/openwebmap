@@ -135,8 +135,12 @@ container's environment (names in `apps/geocoder/src/search.rs`, `Weights`).
 `scripts/data/download-transit.sh` fetches the timetables listed in
 `scripts/data/transit-feeds.sh`, `scripts/data/import-transit.sh` builds MOTIS' data in
 `data/transit/build` and swaps it into `data/transit/live` (the `motis` container reads it,
-API on `127.0.0.1:8095`, via the gateway at `/api/transit/v6/*`). Re-run both weekly; the
-import only redoes steps whose inputs changed. Plans go through the transit service
+API on `127.0.0.1:8095`, via the gateway at `/api/transit/v6/*`). Re-run both daily
+(`scripts/data/refresh-transit.sh` does both, and imports only when a feed changed;
+`scripts/data/install-transit-timer.sh` schedules it as a systemd user timer): Dutch delays
+need that day's timetable. The import only redoes steps whose inputs changed. MOTIS fetches
+the realtime feeds from the transit service (`/internal/gtfs-rt/*`, its container): while
+you run `pnpm dev:transit` instead, MOTIS has no realtime. Plans go through the transit service
 (`apps/transit`, container `transit` on `127.0.0.1:8096`, or `pnpm dev:transit` after
 `docker compose -p openwebmap stop transit`, same port): MOTIS has
 no street graph, the transit service computes the walks and shared-vehicle rides with

@@ -4,7 +4,8 @@
 #
 # MOTIS gets no street graph of its own: walks and shared vehicles to and from the stops come
 # from the `transit` service (apps/transit, Valhalla; docs/data-sources/transit.md#streets).
-# This also writes the shared-vehicle feed list for that service (gbfs-feeds.json).
+# This also writes the shared-vehicle and realtime feed lists for that service
+# (gbfs-feeds.json, gtfsrt-feeds.json: MOTIS fetches the realtime feeds from it).
 # TRANSIT_STREET_GRAPH=1 builds the old way instead (MOTIS' own street graph from
 # data/valhalla/region.osm.pbf, GBFS in MOTIS; then route /v6/plan to MOTIS, see hosting.md).
 #
@@ -20,6 +21,10 @@
 # Environment:
 #   TRANSIT_IMPORT_MEM  memory limit of the import container (default 11g, + 12g swap)
 #   TRANSIT_RT=0        leave realtime (GTFS-RT) feeds out of the config
+#   TRANSIT_RT_RELAY=0  MOTIS fetches the realtime feeds itself instead of from the transit
+#                       service (always so with TRANSIT_STREET_GRAPH=1, which stops it)
+#   TRANSIT_RT_RELAY_URL  the transit service as MOTIS reaches it (default
+#                       http://transit:8096, the compose service)
 #   TRANSIT_DAYS        days of timetable to import, from today (default 60)
 #   TRANSIT_STREET_GRAPH=1  MOTIS with its own street graph and GBFS (the setup before
 #                       apps/transit; ~5.5 GB more RAM for the motis service: 7 GB limit;
@@ -45,6 +50,11 @@ REGION_OSM="$DATA/valhalla/region.osm.pbf"
 OSM="$T/osm/transit.osm.pbf"
 MEM="${TRANSIT_IMPORT_MEM:-11g}"
 STREET_GRAPH="${TRANSIT_STREET_GRAPH:-0}"
+# MOTIS fetches the realtime feeds from the transit service, which asks each publisher one
+# feed at a time (apps/transit/src/realtime.ts): OpenOV refuses MOTIS' three requests at once
+RT_RELAY=1
+if [[ "${TRANSIT_RT_RELAY:-1}" == 0 || $STREET_GRAPH == 1 ]]; then RT_RELAY=0; fi
+RT_RELAY_URL="${TRANSIT_RT_RELAY_URL:-http://transit:8096}"
 what="${1:-all}"
 
 mkdir -p "$T/build" "$T/feeds" "$DATA/logs"
@@ -78,6 +88,98 @@ import json, sys
 feeds = [dict(zip(("id", "url"), l.rstrip("\n").split("|")[:2])) for l in sys.stdin if l.strip()]
 json.dump(feeds, sys.stdout, ensure_ascii=False, indent=1)
 print()' >"$out"
+}
+
+# The realtime feeds the transit service relays to MOTIS: [{id, url}], ids "<feed>-<n>" as
+# in the MOTIS config (write_config). Empty when MOTIS fetches them itself.
+write_rt_feeds() { # file
+  local out=$1
+  if [[ "${TRANSIT_RT:-1}" == 0 || $RT_RELAY == 0 ]]; then
+    echo "[]" >"$out"
+    return
+  fi
+  printf '%s\n' "${TRANSIT_RT_FEEDS[@]}" | python3 -I -c '
+import json, sys
+feeds, n = [], {}
+for l in sys.stdin:
+    if not l.strip():
+        continue
+    tag, url = l.rstrip("\n").split("|")[:2]
+    n[tag] = n.get(tag, 0) + 1
+    feeds.append({"id": f"{tag}-{n[tag]}", "url": url})
+json.dump(feeds, sys.stdout, ensure_ascii=False, indent=1)
+print()' >"$out"
+}
+
+# Long-distance trains that a feed codes as plain rail (route_type 2): the Dutch feed has NS
+# International's ICE, Eurostar, EuroCity, Nightjet and GoVolta, Luxembourg's has CFL's TGV.
+# MOTIS takes route_type 2 as regional, so "local and regional transport only" kept them
+# (an ICE between Köln and Düsseldorf from the Dutch copy of the train). A feed with such
+# routes is imported from a copy (data/transit/build/feeds/<id>.gtfs.zip) whose routes.txt
+# names their class; every other file is copied as it is. Prints the path to import.
+classify_routes() { # feed id
+  local id=$1 src="$T/feeds/$1.gtfs.zip" out="$T/build/feeds/$1.gtfs.zip" stamp
+  mkdir -p "$T/build/feeds"
+  # which download the copy (or the decision that none is needed) was made from
+  stamp="$(stat -c '%s %Y' "$src")"
+  if [[ -f "$out.from" && "$(cat "$out.from")" == "$stamp" ]]; then
+    if [[ -s $out ]]; then echo "/transit/build/feeds/$id.gtfs.zip"; else echo "/transit/feeds/$id.gtfs.zip"; fi
+    return
+  fi
+  rm -f "$out" "$out.from" "$out.part"
+  # (errexit doesn't reach into the $(…) this runs in: the status is checked below)
+  local ok=1
+  python3 -I - "$src" "$out.part" <<'PY' >&2 || ok=0
+import csv, io, sys, zipfile
+
+# route_short_name (lower case) → GTFS route_type: 101 high-speed, 102 long-distance, 105 sleeper
+CLASS = {
+    "ice": "101", "eurostar": "101", "tgv": "101", "thalys": "101",
+    "eurocity": "102", "eurocity direct": "102", "ec": "102", "ece": "102", "govolta": "102",
+    "nightjet": "105", "nj": "105", "en": "105", "euronight": "105", "european sleeper": "105",
+}
+src, out = sys.argv[1], sys.argv[2]
+with zipfile.ZipFile(src) as zin:
+    with zin.open("routes.txt") as f:
+        text = io.TextIOWrapper(f, "utf-8-sig", newline="").read()
+    rows = list(csv.reader(io.StringIO(text)))
+    head = rows[0]
+    rt, name = head.index("route_type"), head.index("route_short_name")
+    changed = []
+    for r in rows[1:]:
+        cls = CLASS.get(r[name].strip().lower()) if len(r) == len(head) and r[rt] == "2" else None
+        if cls:
+            r[rt] = cls
+            changed.append(r[name])
+    if not changed:
+        sys.exit(0)
+    buf = io.StringIO()
+    csv.writer(buf, lineterminator="\n").writerows(rows)
+    with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED, compresslevel=1) as zout:
+        for info in zin.infolist():
+            copy = zipfile.ZipInfo(info.filename, info.date_time)
+            copy.compress_type = zipfile.ZIP_DEFLATED
+            if info.filename == "routes.txt":
+                zout.writestr(copy, buf.getvalue().encode())
+                continue
+            with zin.open(info) as fin, zout.open(copy, "w") as fout:
+                while chunk := fin.read(1 << 20):
+                    fout.write(chunk)
+    print(f"    {len(changed)} routes classed as long-distance: {', '.join(sorted(set(changed)))}")
+PY
+  if [[ $ok == 0 ]]; then
+    echo "    could not check $id's route classes: imported as it is" >&2
+    rm -f "$out.part"
+    echo "/transit/feeds/$id.gtfs.zip"
+  elif [[ -s "$out.part" ]]; then
+    mv "$out.part" "$out"
+    echo "$stamp" >"$out.from"
+    echo "/transit/build/feeds/$id.gtfs.zip"
+  else
+    rm -f "$out.part"
+    echo "$stamp" >"$out.from"
+    echo "/transit/feeds/$id.gtfs.zip"
+  fi
 }
 
 write_config() { # file, with_timetable (1/0)
@@ -129,17 +231,22 @@ timetable:
   max_footpath_length: 15
   datasets:
 YAML
-    local line id url licence publisher rt rt_id rt_url rt_licence
+    local line id url licence publisher rt rt_id rt_url rt_licence n
     for line in "${TRANSIT_FEEDS[@]}"; do
       IFS='|' read -r id url licence publisher <<<"$line"
       [[ -s "$T/feeds/$id.gtfs.zip" ]] || { echo "    (feed $id not downloaded, left out)" >&2; continue; }
       echo "    $id:"
-      echo "      path: /transit/feeds/$id.gtfs.zip"
+      echo "      path: $(classify_routes "$id")"
       rt=()
+      n=0
       if [[ "${TRANSIT_RT:-1}" != 0 ]]; then
         for rt_line in "${TRANSIT_RT_FEEDS[@]}"; do
           IFS='|' read -r rt_id rt_url rt_licence <<<"$rt_line"
-          [[ $rt_id == "$id" ]] && rt+=("$rt_url")
+          [[ $rt_id == "$id" ]] || continue
+          n=$((n + 1))
+          # the same ids as write_rt_feeds
+          if [[ $RT_RELAY == 1 ]]; then rt_url="$RT_RELAY_URL/internal/gtfs-rt/$id-$n"; fi
+          rt+=("$rt_url")
         done
       fi
       if [[ ${#rt[@]} -gt 0 ]]; then
@@ -245,8 +352,13 @@ build() {
   echo "==> MOTIS import: timetables$([[ $STREET_GRAPH == 1 ]] && echo " + street graph (OSM)")"
   write_config "$T/build/config.yml" 1
   grep -E '^    [a-z]+:$' "$T/build/config.yml" | tr -d ' :' | xargs echo "    datasets:"
+  # the feed files this import uses (refresh-transit.sh compares them with the next download)
+  local feeds_used
+  feeds_used="$(cd "$T/feeds" && stat -c '%n %s %Y' -- *.gtfs.zip 2>/dev/null || true)"
   run_import config.yml
+  echo "$feeds_used" >"$T/build/data/.feeds"
   write_gbfs_feeds "$T/build/data/gbfs-feeds.json"
+  write_rt_feeds "$T/build/data/gtfsrt-feeds.json"
   if [[ $STREET_GRAPH != 1 ]]; then
     # a build from before (with a street graph) leaves it behind: MOTIS doesn't load it, so
     # don't copy 6 GB of it into live/. Its step hashes go too, or a later

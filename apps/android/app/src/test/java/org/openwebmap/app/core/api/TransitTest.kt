@@ -231,6 +231,17 @@ class TransitTest {
     }
 
     @Test
+    fun `local and regional transport only leaves out long-distance trains and coaches`() {
+        val trip = TransitQuery(LngLat(6.9583, 50.943), LngLat(6.7942, 51.2199))
+        assertNull(planQuery(trip, "en").toMap()["transitModes"])
+        val modes = planQuery(trip.copy(regionalOnly = true), "en").toMap()["transitModes"]!!.split(",")
+        assertTrue("REGIONAL_RAIL" in modes && "SUBURBAN" in modes && "BUS" in modes && "TRAM" in modes)
+        for (m in listOf("HIGHSPEED_RAIL", "LONG_DISTANCE", "NIGHT_RAIL", "COACH", "AIRPLANE", "RAIL", "TRANSIT")) assertFalse(m, m in modes)
+        // a page of the plan keeps it
+        assertEquals(modes.joinToString(","), planQuery(trip.copy(regionalOnly = true, cursor = "abc"), "en").toMap()["transitModes"])
+    }
+
+    @Test
     fun `keeps the long walks of a retried plan when paging`() {
         val from = LngLat(13.4, 52.47)
         val to = LngLat(13.32, 52.45)

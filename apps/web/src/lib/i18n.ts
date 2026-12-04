@@ -601,6 +601,9 @@ const en = {
   transitWheelchair: "Wheelchair: step-free walks",
   transitWheelchairNote:
     "The walks to the first and from the last stop avoid steps and escalators. Changes between stops, and whether stations and vehicles are step-free, aren't covered yet: check with the operator.",
+  transitRegional: "Local and regional transport only",
+  transitRegionalNote:
+    "No ICE, IC/EC, night trains or long-distance buses, e.g. for the Deutschlandticket. Which trains count comes from the timetables: check your ticket's conditions.",
   trafficAhead: "Traffic report ahead in {distance}: {what}.",
   fasterRoute: "Faster route found: {min} min quicker",
   fasterRouteSpoken: "Traffic ahead. Taking a route that is {min} minutes faster.",
@@ -1226,6 +1229,9 @@ const de: Dictionary = {
   transitWheelchair: "Rollstuhl: Wege ohne Stufen",
   transitWheelchairNote:
     "Die Wege zur ersten und von der letzten Haltestelle meiden Stufen und Rolltreppen. Umstiege und ob Bahnhöfe und Fahrzeuge stufenlos sind, sind noch nicht berücksichtigt: bitte beim Verkehrsunternehmen nachfragen.",
+  transitRegional: "Nur Nah- und Regionalverkehr",
+  transitRegionalNote:
+    "Ohne ICE, IC/EC, Nachtzüge und Fernbusse, z. B. für das Deutschlandticket. Welche Züge dazu zählen, steht in den Fahrplandaten: bitte die Bedingungen des Tickets prüfen.",
   trafficAhead: "In {distance} Verkehrsmeldung: {what}.",
   fasterRoute: "Schnellere Route gefunden: {min} Min. schneller",
   fasterRouteSpoken: "Verkehr voraus. Neue Route, {min} Minuten schneller.",
@@ -1845,6 +1851,9 @@ const nl: Dictionary = {
   transitWheelchair: "Rolstoel: looproutes zonder trappen",
   transitWheelchairNote:
     "De looproutes naar de eerste en van de laatste halte vermijden trappen en roltrappen. Overstappen, en of stations en voertuigen drempelvrij zijn, worden nog niet meegenomen: vraag het na bij de vervoerder.",
+  transitRegional: "Alleen stads- en streekvervoer",
+  transitRegionalNote:
+    "Geen ICE, IC/EC, nachttreinen of langeafstandsbussen, bijv. voor het Deutschlandticket. Welke treinen daaronder vallen, staat in de dienstregelingen: controleer de voorwaarden van je kaartje.",
   trafficAhead: "Over {distance} verkeersmelding: {what}.",
   fasterRoute: "Snellere route gevonden: {min} min sneller",
   fasterRouteSpoken: "Verkeer verderop. Nieuwe route, {min} minuten sneller.",
@@ -2473,6 +2482,9 @@ const fr: Dictionary = {
   transitWheelchair: "Fauteuil roulant : trajets à pied sans marches",
   transitWheelchairNote:
     "Les trajets à pied vers le premier et depuis le dernier arrêt évitent les marches et les escalators. Les correspondances et l'accessibilité des gares et des véhicules ne sont pas encore prises en compte : renseignez-vous auprès de l'opérateur.",
+  transitRegional: "Transports locaux et régionaux uniquement",
+  transitRegionalNote:
+    "Sans ICE, IC/EC, trains de nuit ni cars longue distance, p. ex. pour le Deutschlandticket. La catégorie des trains vient des horaires : vérifiez les conditions de votre billet.",
   trafficAhead: "Dans {distance}, info trafic : {what}.",
   fasterRoute: "Itinéraire plus rapide trouvé : {min} min de moins",
   fasterRouteSpoken: "Trafic devant. Nouvel itinéraire, {min} minutes plus rapide.",

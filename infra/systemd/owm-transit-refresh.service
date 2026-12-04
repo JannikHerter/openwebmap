@@ -1,0 +1,15 @@
+# Refreshes the public transport timetables (scripts/data/refresh-transit.sh).
+# Installed by scripts/data/install-transit-timer.sh, which fills in @ROOT@.
+[Unit]
+Description=OpenWebMap: refresh the public transport timetables
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+WorkingDirectory=@ROOT@
+ExecStart=@ROOT@/scripts/data/refresh-transit.sh
+# DELFI's download alone can take ~25 min (opendata-oepnv.de serves ~400 KB/s)
+TimeoutStartSec=2h
+Nice=10
+IOSchedulingClass=idle

@@ -31,6 +31,11 @@ export interface RouteOptions {
   avoidPlanned: boolean;
   /** Public transport: shared bikes and scooters for the first/last stretch, or all the way. */
   sharing: boolean;
+  /**
+   * Public transport: local and regional transport only, no ICE, IC/EC, night trains or
+   * long-distance coaches (tickets such as the Deutschlandticket).
+   */
+  regionalOnly: boolean;
   /** Car: range of an electric car on a full battery in km (0 = not electric). */
   evRangeKm: number;
   /** Car: drive at most 100 km/h, which saves fuel (or battery) on motorways. */
@@ -48,6 +53,7 @@ export const DEFAULT_ROUTE_OPTIONS: RouteOptions = {
   wheelchair: false,
   avoidPlanned: false,
   sharing: false,
+  regionalOnly: false,
   evRangeKm: 0,
   eco: false,
 };

@@ -213,6 +213,8 @@
     <string name="startSimulated">Démarrer (simulé)</string>
     <string name="stayOn">Restez à bord</string>
     <string name="stepFree">Sans marches</string>
+    <string name="regionalOnly">Régional uniquement</string>
+    <string name="regionalOnlyNote">Sans ICE, IC/EC, trains de nuit ni cars longue distance, p. ex. pour le Deutschlandticket. La catégorie des trains vient des horaires : vérifiez les conditions de votre billet.</string>
     <string name="steps">Étapes</string>
     <string name="stopNavigation">Terminer</string>
     <string name="stopNumber">Étape %1$s</string>

@@ -32,6 +32,9 @@
   saved places; share target, `geo:` links and shortcuts for the installed app (2026-11-27)
 - Native Android app with Android Auto: map, search, directions, live traffic, turn-by-turn
   navigation with voice, saved places ([android.md](android.md), ADR 0013) (2026-11-27)
+- Public transport: Dutch delays no longer drop out (realtime fetched by the transit service,
+  one feed at a time; timetables refreshed daily), "local and regional transport only"
+  (Deutschlandticket) on the web and Android (2026-12-04)
 
 Feature gap analysis and the next batches: [research/2026-11-feature-gap.md](research/2026-11-feature-gap.md)
 
