@@ -144,18 +144,28 @@ class RoutePreviewScreenTest : CarTest() {
     }
 
     @Test
-    fun `chargers that cannot be looked up are said, and not offered again`() {
+    fun `chargers that cannot be looked up are said for that route, which stays the one chosen`() {
         container.settings.update { it.copy(routeOptions = RouteOptions(evRangeKm = 1)) }
         val screen = preview()
+        screen.template().itemList!!.onSelectedDelegate!!.sendSelected(1, object : OnDoneCallback {})
+        idle()
+        val chosen = renderer.routes[1]
         screen.template().actionStrip!!.actions.single().click()
         idle(1000)
         val template = screen.template()
-        assertNull(template.actionStrip)
-        assertTrue(template.itemList!!.rows.all { row -> row.texts.any { "Chargers can" in it.toString() } })
-        // the trip without them can still be started
+        assertEquals(1, template.itemList!!.selectedIndex)
+        assertEquals(1, renderer.selected)
+        val rows = template.itemList!!.rows
+        assertTrue(rows[1].texts.any { "Chargers can" in it.toString() })
+        // the other route was not tried: it still falls short, and the offer stays for it
+        assertTrue(rows[0].texts.any { "Longer than the range" in it.toString() })
+        assertNotNull(template.actionStrip)
+        // the trip without them can still be started, on the route chosen
         template.navigateAction!!.click()
         idle()
-        assertEquals(2, container.navigation.state.value!!.waypoints.size)
+        val trip = container.navigation.state.value!!
+        assertSame(chosen, trip.route)
+        assertEquals(2, trip.waypoints.size)
     }
 
     @Test

@@ -3,6 +3,7 @@ package org.openwebmap.app.core.api
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Test
@@ -113,5 +114,18 @@ class EvTest {
     fun `a range that covers the trip asks for nothing`() = runTest {
         assertEquals(emptyList<ChargingStop>(), planChargingStops(charging, long, 500))
         assertTrue(http.requests.isEmpty())
+    }
+
+    @Test
+    fun `the chargers on a route cover it only if no leg between them is longer than the range`() {
+        // 250 km of range: 200 km usable, 15 % slack to reach a stop
+        assertTrue(rangeCovers(150_000.0, 250, emptyList()))
+        assertFalse(rangeCovers(300_000.0, 250, emptyList()))
+        assertTrue(rangeCovers(300_000.0, 250, listOf(150_000.0)))
+        assertTrue(rangeCovers(300_000.0, 250, listOf(225_000.0)))
+        // the detour made the first leg too long, or the last one is
+        assertFalse(rangeCovers(300_000.0, 250, listOf(240_000.0)))
+        assertFalse(rangeCovers(500_000.0, 250, listOf(150_000.0)))
+        assertTrue(rangeCovers(500_000.0, 250, listOf(330_000.0, 150_000.0)))
     }
 }

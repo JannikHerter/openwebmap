@@ -186,6 +186,23 @@ suspend fun planChargingStops(charging: ChargingApi, shape: List<LngLat>, rangeK
     return stops
 }
 
+/**
+ * Whether the charging stations already on a route (metres along it) carry the car to its end,
+ * going from one to the next as [planChargingStops] does (with the same slack). The car's route
+ * preview checks the route through the chargers it added with it: the detour to one can make a
+ * leg longer than the range, and then it plans again from there (as the web app's EvStops.tsx
+ * plans again for the route with the stops).
+ */
+fun rangeCovers(totalM: Double, rangeKm: Int, chargedAt: List<Double>): Boolean {
+    val reach = rangeKm * 1000 * EV_USABLE
+    val charged = chargedAt.sorted()
+    var from = 0.0
+    while (totalM - from > reach) {
+        from = charged.lastOrNull { it > from && it <= from + reach * 1.15 } ?: return false
+    }
+    return true
+}
+
 /** Where along the route a point sits (its nearest vertex), to put charging stops between the stops in order. */
 fun alongOf(shape: List<LngLat>, at: LngLat): Double {
     val cum = cumulative(shape)

@@ -1,6 +1,11 @@
 package org.openwebmap.app.car
 
 import androidx.car.app.Screen
+import org.openwebmap.app.core.geo.cumulative
+import org.openwebmap.app.core.api.rangeCovers
+import org.openwebmap.app.core.api.chargingMinutes
+import org.openwebmap.app.core.api.alongOf
+import org.openwebmap.app.core.api.ChargingStop
 import org.openwebmap.app.ui.MAX_STOPS
 import org.openwebmap.app.core.api.planChargingStops
 import org.openwebmap.app.core.api.EV_USABLE
@@ -53,14 +58,16 @@ class RoutePreviewScreen(private val env: CarEnv, private val target: Target) : 
         data object Loading : State
         /**
          * `from`: where the routes were asked from (the car's position, maybe beside the road);
-         * `via`: the charging stops on the way, once added; `note`: why none could be added.
+         * `chargers`: the charging stops on the way, once added; `note`: why no (more) could be
+         * added to the route `noteFor`.
          */
         data class Ready(
             val routes: List<Route>,
             val options: RouteOptions,
             val from: LngLat,
-            val via: List<Place> = emptyList(),
+            val chargers: List<ChargingStop> = emptyList(),
             val note: Int? = null,
+            val noteFor: Route? = null,
         ) : State
         data class Failed(val problem: Problem) : State
     }
@@ -110,13 +117,13 @@ class RoutePreviewScreen(private val env: CarEnv, private val target: Target) : 
         return routesTo(here, emptyList(), to, container.settings.prefs.value.routing)
     }
 
-    private suspend fun routesTo(here: LngLat, via: List<Place>, to: Place, options: RouteOptions): State {
+    private suspend fun routesTo(here: LngLat, chargers: List<ChargingStop>, to: Place, options: RouteOptions): State {
         return try {
             val limit = min(3, carContext.contentLimit(ConstraintManager.CONTENT_LIMIT_TYPE_ROUTE_LIST))
-            val routes = container.router.routes(listOf(here) + via.map { it.lngLat } + to.lngLat, TravelMode.CAR, options).take(limit)
+            val routes = container.router.routes(listOf(here) + chargers.map { it.location.at } + to.lngLat, TravelMode.CAR, options).take(limit)
             if (routes.isEmpty()) return State.Failed(Problem.NO_ROUTE)
             env.map.showPreview(routes, 0, to)
-            State.Ready(routes, options, here, via)
+            State.Ready(routes, options, here, chargers)
         } catch (e: RoutingException) {
             State.Failed(
                 when {
@@ -128,46 +135,66 @@ class RoutePreviewScreen(private val env: CarEnv, private val target: Target) : 
         }
     }
 
-    /** Whether an electric car's range falls short of the route (web: EvStops.tsx). */
-    private fun needsCharging(route: Route, options: RouteOptions) =
-        options.electric && route.lengthM > options.evRangeKm * 1000 * EV_USABLE
+    private val ChargingStop.place: Place
+        get() = Place(
+            id = location.id,
+            name = location.name ?: location.operator ?: carContext.getString(R.string.charging),
+            lngLat = location.at,
+            category = "amenity=charging_station",
+            address = location.address,
+        )
+
+    /** The chargers where they come on `route` (its own shape: a detour moves them along). */
+    private fun alongRoute(route: Route, chargers: List<ChargingStop>) =
+        chargers.map { it.copy(alongM = alongOf(route.shape, it.location.at)) }.sortedBy { it.alongM }
 
     /**
-     * The fast chargers to stop at on the selected route become stops of the trip, as the
-     * phone's "Add them to the route" (web: EvStops.tsx, directions/ev.ts).
+     * Whether an electric car's range falls short of `route` with the chargers on it (web:
+     * EvStops.tsx); the route through chargers is checked again, leg by leg.
+     */
+    private fun needsCharging(route: Route, s: State.Ready): Boolean {
+        if (!s.options.electric) return false
+        val total = cumulative(route.shape).lastOrNull() ?: route.lengthM
+        return !rangeCovers(total, s.options.evRangeKm, alongRoute(route, s.chargers).map { it.alongM })
+    }
+
+    /** A route that falls short and has not been tried in vain: the "Charging stops" action is for it. */
+    private fun chargingWanted(route: Route, s: State.Ready) = needsCharging(route, s) && s.noteFor !== route
+
+    /**
+     * The fast chargers to stop at on the selected route (or the first one that falls short)
+     * become stops of the trip, as the phone's "Add them to the route"; on a route through
+     * chargers already, more are planned from the ones there (web: EvStops.tsx, directions/ev.ts).
      */
     private fun addCharging() {
         val s = state as? State.Ready ?: return
         val to = destination ?: return
-        val route = s.routes.getOrNull(selected) ?: return
+        val index = selected.takeIf { s.routes.getOrNull(it)?.let { r -> chargingWanted(r, s) } == true }
+            ?: s.routes.indexOfFirst { chargingWanted(it, s) }.takeIf { it >= 0 } ?: return
+        val route = s.routes[index]
+        val kept = selected
         job?.cancel()
         state = State.Loading
-        selected = 0
         job = lifecycleScope.launch {
-            val stops = try {
-                planChargingStops(container.charging, route.shape, s.options.evRangeKm)
+            val on = alongRoute(route, s.chargers)
+            // nothing changes but the note: the route chosen stays the one Start drives
+            fun failed(note: Int) {
+                selected = kept
+                state = s.copy(note = note, noteFor = route)
+                invalidate()
+            }
+            val added = try {
+                planChargingStops(container.charging, route.shape, s.options.evRangeKm, on.map { it.alongM })
             } catch (e: CancellationException) {
                 throw e
             } catch (_: ChargersUnavailableException) {
-                state = s.copy(note = R.string.evUnavailable)
-                return@launch invalidate()
+                return@launch failed(R.string.evUnavailable)
             } catch (_: Exception) {
                 null
             }
-            if (stops.isNullOrEmpty() || stops.size > MAX_STOPS) {
-                state = s.copy(note = R.string.evNoCharger)
-                return@launch invalidate()
-            }
-            val chargers = stops.map { stop ->
-                Place(
-                    id = stop.location.id,
-                    name = stop.location.name ?: stop.location.operator ?: carContext.getString(R.string.charging),
-                    lngLat = stop.location.at,
-                    category = "amenity=charging_station",
-                    address = stop.location.address,
-                )
-            }
-            state = routesTo(s.from, chargers, to, s.options)
+            if (added.isNullOrEmpty() || on.size + added.size > MAX_STOPS) return@launch failed(R.string.evNoCharger)
+            selected = 0
+            state = routesTo(s.from, (on + added).sortedBy { it.alongM }, to, s.options)
             invalidate()
         }
         invalidate()
@@ -189,7 +216,7 @@ class RoutePreviewScreen(private val env: CarEnv, private val target: Target) : 
         container.places.update { it.copy(recent = withRecent(it.recent, to)) }
         container.navigation.start(
             route = route,
-            waypoints = listOf(env.myLocation(s.from)) + s.via + to,
+            waypoints = listOf(env.myLocation(s.from)) + s.chargers.map { it.place } + to,
             options = s.options,
             // an alternative chosen on purpose is only left for a route that beats the fastest
             fastestTimeS = s.routes.first().timeS.takeIf { selected > 0 },
@@ -215,7 +242,7 @@ class RoutePreviewScreen(private val env: CarEnv, private val target: Target) : 
                     Action.Builder().setTitle(carContext.getString(R.string.start)).setOnClickListener(::start).build(),
                 )
                 // too far for the battery and no chargers on the way yet: offer them
-                if (s.via.isEmpty() && s.note == null && s.routes.any { needsCharging(it, s.options) }) {
+                if (s.routes.any { chargingWanted(it, s) }) {
                     template.setActionStrip(
                         ActionStrip.Builder().addAction(
                             Action.Builder().setTitle(carContext.getString(R.string.evStops)).setOnClickListener(::addCharging).build(),
@@ -248,12 +275,18 @@ class RoutePreviewScreen(private val env: CarEnv, private val target: Target) : 
             // computed on the phone, and closed at this hour (which takes the second line):
             // both said, this one first (a line is cut at its end: long road names go)
             if (route.timeRestricted && route.onPhone) add(carContext.getString(R.string.routeOnPhone))
+            // the battery before the roads (the line is cut at its end): how many stops and about
+            // how long they take to charge, that the range falls short, or why no chargers came
+            if (s.chargers.isNotEmpty()) {
+                val total = cumulative(route.shape).lastOrNull() ?: route.lengthM
+                val minutes = chargingMinutes(alongRoute(route, s.chargers), total, s.options.evRangeKm * 1000 * EV_USABLE).sum()
+                add(carContext.getString(R.string.evStopsN, s.chargers.size.toString()))
+                add(carContext.getString(R.string.evChargeMin, minutes.toString()))
+            }
+            if (needsCharging(route, s)) add(carContext.getString(s.note.takeIf { s.noteFor === route } ?: R.string.evNeedsCharging))
             if (route.via.isNotEmpty()) add("${carContext.getString(R.string.viaRoads)} ${route.via.joinToString(", ")}")
             if (route.hasToll) add(carContext.getString(R.string.routeHasToll))
             if (route.hasFerry) add(carContext.getString(R.string.routeHasFerry))
-            // the battery: how many stops to charge at, that it falls short, or why no chargers came
-            if (s.via.isNotEmpty()) add(carContext.getString(R.string.evStopsN, s.via.size.toString()))
-            else if (needsCharging(route, s.options)) add(carContext.getString(s.note ?: R.string.evNeedsCharging))
             if (isEmpty() && index == 0) add(carContext.getString(R.string.fastest))
         }
         if (notes.isNotEmpty()) row.addText(notes.joinToString(" · ").forCar())
