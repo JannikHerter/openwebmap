@@ -16,9 +16,9 @@ import kotlin.math.roundToInt
 /*
  * Our own extra route alternatives: a port of the web app's directions/alternatives.ts (the
  * same spots, limits and comparison; AlternativesTest ports its tests). Valhalla answers a
- * request with `date_time` (live traffic) without alternates below 500 km, and drops a way that
- * shares more than 60–75 % of the best one (Geisingen → Reutlingen over the Holzelfinger
- * Steige). We ask again with a spot of the best route excluded and keep the answers that are a
+ * request with `date_time` (live traffic) without alternates below 500 km, and where it computes
+ * them, it only finds ways through the spots where its two searches meet (never Geisingen →
+ * Reutlingen over the Holzelfinger Steige). We ask again with a spot of the best route excluded and keep the answers that are a
  * real choice. Pure functions; the requests are in Router.moreAlternatives.
  */
 

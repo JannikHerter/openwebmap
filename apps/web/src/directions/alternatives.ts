@@ -2,10 +2,12 @@ import { bearingDeg, distanceM, type LngLat } from "../lib/geo.ts";
 import type { Maneuver } from "./valhalla.ts";
 
 /**
- * Our own extra route alternatives. Valhalla drops an alternative that shares more than
- * 60–75 % of the best route's length (thor/alternates.cc, hard-coded), so a real choice that
- * differs for a few kilometres in the middle of a trip (B 312 over the Honauer Steige or L 387
- * over the Holzelfinger Steige, Geisingen → Reutlingen) never comes back. We ask again with a
+ * Our own extra route alternatives. Valhalla answers a request with `date_time` (live traffic)
+ * without alternates below 500 km, and where it computes them, it only finds ways through the
+ * spots where its two searches meet and drops one that shares more than 60–75 % of the best
+ * (thor/alternates.cc). So a real choice that differs for a few kilometres in the middle of a
+ * trip (B 312 over the Honauer Steige or L 387 over the Holzelfinger Steige, Geisingen →
+ * Reutlingen) never comes up, whatever its limits. We ask again with a
  * spot of the best route excluded (`exclude_locations`), so the router has to leave it there,
  * and keep the answers that are a real choice: not much slower, another road for long enough,
  * and no silly loop round the spot. Pure functions; the requests are in valhalla.ts.
@@ -49,7 +51,7 @@ export function maxAlternativeTimeS(fastestS: number): number {
 
 /**
  * How much road of its own an alternative needs next to each route already listed: 15 % of
- * its length (Valhalla asks for at least 25 %, which loses the Holzelfinger Steige), at least
+ * its length (Valhalla asks for at least 25 %; the Holzelfinger Steige has 19 %), at least
  * 1 km, and never more than 10 km (a long trip that differs for 10 km is still a choice).
  */
 export function minOwnM(lengthM: number): number {

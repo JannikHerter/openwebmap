@@ -52,8 +52,10 @@ option was too heavy: the web app, the traffic pipeline, the places proxy, searc
 - **Route alternatives** for cars are mostly our own (`src/directions/alternatives.ts`).
   Valhalla answers a request with `date_time` (needed for live traffic) with its
   time-dependent one-way A*, which computes no alternates below `max_timedep_distance`
-  (500 km); and where it does, it drops a way that shares more than 60–75 % of the best one
-  (Geisingen → Reutlingen over the Holzelfinger instead of the Honauer Steige). So after the
+  (500 km); and where it does (bidirectional A*), it only finds ways through the spots where
+  its two searches meet and drops one that shares more than 60–75 % of the best: Geisingen →
+  Reutlingen over the Holzelfinger instead of the Honauer Steige never comes up, whatever the
+  limits (tried with a patched Valhalla, 2026-12-04). So after the
   first route is shown, the app asks again up to three times in parallel, each with one spot of
   the best route in `exclude_locations` (around the middle, a third and two thirds in; off the
   motorway and away from junctions where it can), and adds the answers that are a real choice:
