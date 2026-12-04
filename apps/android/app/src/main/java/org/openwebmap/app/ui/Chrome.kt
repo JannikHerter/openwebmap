@@ -342,6 +342,7 @@ fun MapButtons(
                 LayerSwitch(R.string.layerHiking, R.drawable.ic_walk, layers.hiking, "layerHiking") { onLayers(layers.copy(hiking = !layers.hiking)) }
                 LayerSwitch(R.string.layerCycling, R.drawable.ic_bike, layers.cycling, "layerCycling") { onLayers(layers.copy(cycling = !layers.cycling)) }
                 LayerSwitch(R.string.layerIndoor, R.drawable.ic_indoor, layers.indoor, "layerIndoor") { onLayers(layers.copy(indoor = !layers.indoor)) }
+                LayerSwitch(R.string.layerStreetPhotos, R.drawable.ic_camera, layers.streetPhotos, "layerStreetPhotos") { onLayers(layers.copy(streetPhotos = !layers.streetPhotos)) }
                 LayerSwitch(R.string.layer3d, R.drawable.ic_cube, tilted, "layer3d") {
                     layersOpen = false
                     on3d()

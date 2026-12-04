@@ -225,6 +225,14 @@ OwmApp.kt      AppContainer: everything that lives as long as the process
   traffic); a pin's card also has "Directions from here" and "Measure distance" (what the web
   app's map menu offers at a spot: the phone's long press opens that pin's card). While
   measuring every tap on the map is a point; a dashed line, its length, undo and done.
+- **Street photos** (Panoramax, through the places service; the web app's `street/`): the
+  layers menu's "Street photos" draws blue lines where there are photos (from zoom 10, the
+  photos as dots from 17; not offline), and every card has a "Street photos" chip. A tap on a
+  line, or the chip, opens the nearest photo full screen (`PlacesApi.streetPicture`): a
+  panorama scrolls sideways, prev/next walk along the sequence, the author, licence and a link
+  to the photo below. The invisible wide line that takes the taps is drawn with a tiny alpha:
+  MapLibre Native doesn't render a line of alpha 0, and doesn't find it in
+  `queryRenderedFeatures` either.
 - **Around a place**: on a phone the search bar and the category chips stay over the map while
   a place card is open, and look around that place ("Search near Nordsee", supermarkets
   there); a wide screen has the chips in the card. Back from a result goes to the list, back

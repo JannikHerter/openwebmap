@@ -54,6 +54,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import org.openwebmap.app.core.geo.BBox
 import org.openwebmap.app.map.RadarImage
 import org.openwebmap.app.R
+import org.openwebmap.app.core.api.STREET_TILES_MIN_ZOOM
 import org.openwebmap.app.core.geo.LngLat
 import org.openwebmap.app.core.model.Fix
 import org.openwebmap.app.core.nav.NavState
@@ -94,6 +95,8 @@ fun OwmScreen(vm: AppViewModel, fold: Fold?, requestLocation: () -> Unit) {
     var bearing by remember { mutableStateOf(0.0) }
     var tilted by remember { mutableStateOf(false) }
     var zoom by remember { mutableStateOf(0.0) }
+    // how to use the street photos' layer, until a photo was opened from it (web: its hint)
+    var streetHintDone by rememberSaveable { mutableStateOf(false) }
     // the indoor maps' levels in view, and the one picked (web: IndoorLevels)
     var indoorLevels by remember { mutableStateOf(emptyList<String>()) }
     var chosenLevel by rememberSaveable { mutableStateOf("0") }
@@ -161,6 +164,10 @@ fun OwmScreen(vm: AppViewModel, fold: Fold?, requestLocation: () -> Unit) {
                     is MapTap.Marker -> vm.ui.value.let { u -> u.categoryPlaces + u.along?.places.orEmpty().map { it.place } }
                         .firstOrNull { it.id == tap.placeId }?.let { vm.showPlace(it, moveMap = false) }
                     is MapTap.Label -> vm.onLabelTapped(tap.name, tap.at)
+                    MapTap.StreetPhoto -> {
+                        streetHintDone = true
+                        vm.openStreetPhotos(at)
+                    }
                     MapTap.Nothing -> vm.onMapTapped(at)
                 }
             }
@@ -299,6 +306,9 @@ fun OwmScreen(vm: AppViewModel, fold: Fold?, requestLocation: () -> Unit) {
                     onIndoorLevel = { chosenLevel = it },
                     radarBar = { RadarBar(radar, vm::pickRadarFrame, vm::toggleRadarPlay, vm::retryRadar) },
                     offlineNote = when {
+                        // the street photos' lines start at zoom 10 (web: StreetPhotosLayer's hint)
+                        !ui.offline && prefs.layers.streetPhotos && zoom < STREET_TILES_MIN_ZOOM -> stringResource(R.string.streetPhotosZoomIn)
+                        !ui.offline && prefs.layers.streetPhotos && !streetHintDone -> stringResource(R.string.streetPhotosHint)
                         !ui.offline -> null
                         !ui.offlineCovered -> stringResource(R.string.offlineNoMapHere)
                         else -> stringResource(R.string.offlineBadge)
@@ -375,6 +385,7 @@ fun OwmScreen(vm: AppViewModel, fold: Fold?, requestLocation: () -> Unit) {
 
         SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).windowInsetsPadding(WindowInsets.safeDrawing))
         ImportOfferDialog(vm)
+        ui.street?.let { StreetViewer(vm, it) }
 
         if (prefs.serverUrl.isEmpty() && nav == null && ui.panel != Panel.SETTINGS) {
             // over the map's part of the window (the map has nothing to show yet), which also
@@ -415,6 +426,11 @@ private fun MapEffects(
         }
         // (offline: only what the region's file has; relief and routes come from the server)
         c.setStyle(kind, prefs.serverUrl, language, ui.offlineMap, if (ui.offline) prefs.layers.copy(terrain = false, hiking = false, cycling = false, indoor = false) else prefs.layers)
+    }
+    // where street photos are (from the server: not offline)
+    LaunchedEffect(c, prefs.layers.streetPhotos, prefs.serverUrl, ui.offline) {
+        val on = prefs.layers.streetPhotos && !ui.offline && prefs.serverUrl.isNotEmpty()
+        c.setStreetPhotos(if (on) "${prefs.serverUrl}/api/places/v1/street/tiles/{z}/{x}/{y}" else null)
     }
     // offline the traffic of before is not of now: not shown as if it were
     LaunchedEffect(c, flow, ui.offline) { c.setFlow(if (ui.offline) emptyList() else flow) }

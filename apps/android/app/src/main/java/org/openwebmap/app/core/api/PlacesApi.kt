@@ -176,6 +176,50 @@ fun samplesAlong(shape: List<LngLat>, n: Int = 60): List<LngLat> {
     return List(n) { i -> pointAlong(shape, cum, total * i / (n - 1)).point }
 }
 
+/** A picture of a Panoramax sequence (packages/shared `StreetPictureRef`). */
+@Serializable
+data class StreetPictureRef(val collection: String = "", val id: String = "")
+
+/**
+ * A street-level photo (Panoramax, through the places service: packages/shared
+ * `StreetPicture`); the web app's street/StreetViewer.tsx.
+ */
+@Serializable
+data class StreetPicture(
+    val id: String = "",
+    val collection: String = "",
+    val lngLat: List<Double> = emptyList(),
+    /** Through our image proxy. */
+    val url: String = "",
+    /** 360° (equirectangular): shown flat, swiped sideways. */
+    val panorama: Boolean = false,
+    val takenAt: String? = null,
+    /** Camera heading, degrees. */
+    val azimuth: Double? = null,
+    val author: String? = null,
+    val license: String? = null,
+    val sourceUrl: String = "",
+    /** Neighbours in the same sequence. */
+    val prev: StreetPictureRef? = null,
+    val next: StreetPictureRef? = null,
+)
+
+@Serializable
+private data class StreetPictureResponse(val picture: StreetPicture? = null)
+
+/** What a street picture request says: one, none near, or no answer. */
+sealed interface StreetResult {
+    data class Found(val picture: StreetPicture) : StreetResult
+    data object None : StreetResult
+    data object Failed : StreetResult
+}
+
+/** Ids of a sequence and a picture go into a path: nothing but letters, digits and dashes. */
+private val STREET_ID = Regex("^[A-Za-z0-9-]{1,64}$")
+
+/** The street photos' coverage tiles (lines of the sequences, points of the pictures), below which none are drawn. */
+const val STREET_TILES_MIN_ZOOM = 10
+
 /** How often a stop's card asks for its departures while it is on the screen. */
 const val DEPARTURES_REFRESH_MS = 60_000L
 
@@ -233,6 +277,30 @@ class PlacesApi(private val http: Http, private val language: () -> String) {
     /** The weather of the next days at a spot; null when there is none to be had. */
     suspend fun forecast(at: LngLat): Forecast? =
         get<Forecast>("/api/places/v1/forecast", listOf("lat" to coord(at.lat, 4), "lon" to coord(at.lon, 4)))?.takeIf { it.hours.isNotEmpty() }
+
+    /** The street photo nearest to `at` (web: StreetViewer's first request). */
+    suspend fun streetPicture(at: LngLat): StreetResult =
+        street("/api/places/v1/street", listOf("lat" to coord(at.lat, 6), "lon" to coord(at.lon, 6)))
+
+    /** The one before or after in its sequence. */
+    suspend fun streetPicture(ref: StreetPictureRef): StreetResult {
+        if (!STREET_ID.matches(ref.collection) || !STREET_ID.matches(ref.id)) return StreetResult.Failed
+        return street("/api/places/v1/street/${ref.collection}/${ref.id}", emptyList())
+    }
+
+    private suspend fun street(path: String, query: List<Pair<String, String>>): StreetResult {
+        val res = try {
+            http.get(path, query)
+        } catch (_: ApiException) {
+            return StreetResult.Failed
+        }
+        if (!res.ok) return StreetResult.Failed
+        val answer = runCatching { lenientJson.decodeFromString<StreetPictureResponse>(res.body) }.getOrNull() ?: return StreetResult.Failed
+        val picture = answer.picture ?: return StreetResult.None
+        // only images of our own proxy, and pages to open only over https
+        if (!isProxiedImage(picture.url) || !picture.sourceUrl.startsWith("https://")) return StreetResult.Failed
+        return StreetResult.Found(picture)
+    }
 
     /** Open reviews of a place (Mangrove, through the service); null without an answer. */
     suspend fun reviews(place: Place): ReviewsResponse? {

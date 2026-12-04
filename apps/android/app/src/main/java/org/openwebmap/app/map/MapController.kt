@@ -35,6 +35,8 @@ import org.maplibre.android.style.layers.CircleLayer
 import org.maplibre.android.style.layers.FillLayer
 import org.maplibre.android.style.layers.PropertyFactory
 import org.maplibre.android.style.sources.VectorSource
+import org.maplibre.android.style.sources.TileSet
+import org.openwebmap.app.core.api.STREET_TILES_MIN_ZOOM
 import kotlinx.serialization.builtins.serializer
 import kotlinx.serialization.json.Json
 import org.openwebmap.app.core.model.MapLayers
@@ -101,6 +103,14 @@ private const val LABELS_START_LAYER = "water_waterway_label"
 private const val BUILDINGS_3D_LAYER = "owm-buildings-3d"
 private const val SRC_OVERLAYS = "owm-overlays"
 
+/** The street photos' coverage (Panoramax through the places service). */
+private const val SRC_STREET = "owm-street-photos"
+private const val LAYER_STREET_SEQUENCES = "owm-street-sequences"
+private const val LAYER_STREET_HIT = "owm-street-hit"
+private const val LAYER_STREET_PICTURES = "owm-street-pictures"
+private val STREET_LAYERS = listOf(LAYER_STREET_PICTURES, LAYER_STREET_HIT, LAYER_STREET_SEQUENCES)
+private const val STREET_COLOR = "#0284c7"
+
 /** The basemap's vector source in our styles (its POIs are the landmarks at turns). */
 private const val SRC_BASEMAP = "protomaps"
 private val INDOOR_LAYERS = listOf("owm-indoor-fill", "owm-indoor-line", "owm-indoor-labels")
@@ -161,6 +171,8 @@ sealed interface MapTap {
     data class Marker(val placeId: String) : MapTap
     /** The name of a town (or region, country) on the map. */
     data class Label(val name: String, val at: LngLat) : MapTap
+    /** A line or point of the street photos' layer. */
+    data object StreetPhoto : MapTap
     data object Nothing : MapTap
 }
 
@@ -212,7 +224,8 @@ class MapController(private val context: Context, val map: MapLibreMap) {
      * shown already.
      */
     fun setStyle(kind: MapStyleKind, serverUrl: String, language: String, offlineMap: String? = null, layers: MapLayers = MapLayers()) {
-        val key = "$kind|$serverUrl|$language|$offlineMap|$layers"
+        // (the street photos are our own layer, not the style's: no reload for them)
+        val key = "$kind|$serverUrl|$language|$offlineMap|${layers.copy(streetPhotos = false)}"
         if (key == styleKey) return
         styleKey = key
         labelLanguage = language
@@ -245,6 +258,7 @@ class MapController(private val context: Context, val map: MapLibreMap) {
             addOverlays(loaded)
             syncIndoor(loaded)
             syncRadar(loaded)
+            syncStreetPhotos(loaded)
             syncBackdrop()
             syncBuildings()
         }
@@ -325,6 +339,57 @@ class MapController(private val context: Context, val map: MapLibreMap) {
         if (image == radar) return
         radar = image
         style?.let(::syncRadar)
+    }
+
+    private var streetTiles: String? = null
+
+    /** The street photos' coverage (web: street/StreetPhotosLayer.tsx) from this tile URL; null: none. */
+    fun setStreetPhotos(tilesUrl: String?) {
+        if (tilesUrl == streetTiles) return
+        streetTiles = tilesUrl
+        style?.let(::syncStreetPhotos)
+    }
+
+    private fun syncStreetPhotos(style: Style) {
+        for (id in STREET_LAYERS) style.removeLayer(id)
+        style.removeSource(SRC_STREET)
+        val tiles = streetTiles ?: return
+        val set = TileSet("2.2.0", tiles).apply {
+            minZoom = STREET_TILES_MIN_ZOOM.toFloat()
+            maxZoom = 15f
+        }
+        style.addSource(VectorSource(SRC_STREET, set))
+        fun below(layer: Layer) {
+            if (style.getLayer(LABELS_START_LAYER) != null) style.addLayerBelow(layer, LABELS_START_LAYER) else style.addLayer(layer)
+        }
+        below(
+            LineLayer(LAYER_STREET_SEQUENCES, SRC_STREET).withProperties(
+                lineCap(Property.LINE_CAP_ROUND),
+                lineColor(STREET_COLOR),
+                lineOpacity(0.7f),
+                lineWidth(interpolate(linear(), zoom(), stop(10, 1f), stop(14, 3f), stop(18, 5f))),
+            ).apply { sourceLayer = "sequences" },
+        )
+        // lines 1–3 px wide are hard to hit: an invisible wide copy takes the taps. Not fully
+        // transparent: MapLibre Native doesn't render a line with alpha 0, and what it doesn't
+        // render queryRenderedFeatures doesn't find.
+        below(
+            LineLayer(LAYER_STREET_HIT, SRC_STREET).withProperties(
+                lineColor("rgba(0, 0, 0, 0.004)"),
+                lineWidth(16f),
+            ).apply { sourceLayer = "sequences" },
+        )
+        below(
+            CircleLayer(LAYER_STREET_PICTURES, SRC_STREET).withProperties(
+                circleColor(STREET_COLOR),
+                circleRadius(4f),
+                circleStrokeColor("#ffffff"),
+                circleStrokeWidth(1f),
+            ).apply {
+                sourceLayer = "pictures"
+                minZoom = 17f
+            },
+        )
     }
 
     private fun syncRadar(style: Style) {
@@ -955,6 +1020,7 @@ class MapController(private val context: Context, val map: MapLibreMap) {
         }
         map.queryRenderedFeatures(box, LAYER_ROUTE_ALT).firstOrNull()
             ?.getNumberProperty("index")?.let { return MapTap.AlternativeRoute(it.toInt()) }
+        if (streetTiles != null && map.queryRenderedFeatures(box, LAYER_STREET_HIT, LAYER_STREET_PICTURES).isNotEmpty()) return MapTap.StreetPhoto
         for (f in map.queryRenderedFeatures(box, "pois")) {
             val at = f.geometry() as? Point ?: continue
             val name = poiLabel(f.properties(), labelLanguage) ?: continue

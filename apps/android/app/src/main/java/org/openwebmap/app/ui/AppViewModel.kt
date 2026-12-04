@@ -32,6 +32,9 @@ import org.openwebmap.app.core.api.RoutingException
 import org.openwebmap.app.core.api.REACH_DEFAULT_MINUTES
 import org.openwebmap.app.core.api.Rings
 import org.openwebmap.app.core.api.SourcesResponse
+import org.openwebmap.app.core.api.StreetPicture
+import org.openwebmap.app.core.api.StreetPictureRef
+import org.openwebmap.app.core.api.StreetResult
 import org.openwebmap.app.core.api.TransitException
 import org.openwebmap.app.core.api.TransitItinerary
 import org.openwebmap.app.core.api.TransitPlan
@@ -153,6 +156,12 @@ import kotlin.math.pow
 
 /** What the panel (bottom sheet on phones, side panel on wide screens) shows. */
 enum class Panel { HOME, SEARCH, PLACE, CATEGORY, DIRECTIONS, STEPS, TRANSIT_TRIP, EVENT, SAVED, SETTINGS, OFFLINE, REACH, MEASURE, TRAFFIC }
+
+/**
+ * The street photo viewer (web: street/StreetViewer.tsx): near `at` (a place's name, or null
+ * from the map's layer); `load` DONE without a picture: none near.
+ */
+data class StreetUi(val at: LngLat, val name: String? = null, val picture: StreetPicture? = null, val load: Load = Load.LOADING)
 
 /** "Reachable within 15 min by bike" around a place (web: reach/ReachPanel.tsx). */
 data class ReachUi(
@@ -287,6 +296,8 @@ data class UiState(
     val trafficSources: SourcesResponse? = null,
     /** The last look at them failed. */
     val trafficSourcesFailed: Boolean = false,
+    /** The street photo viewer, while open. */
+    val street: StreetUi? = null,
 ) {
     val panel: Panel get() = stack.last()
     val route: Route? get() = routes.getOrNull(selectedRoute)
@@ -1613,6 +1624,46 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             _ui.update { it.copy(reach = it.reach?.copy(load = Load.DONE, area = area)) }
             setSketch("reach", area.map { Sketch.Area(it, "reach", REACH_FILL, 0.18f, outline = REACH_LINE) })
             _camera.trySend(CameraCommand.Fit(bboxOf(area.flatMap { it.first() } + reach.place.lngLat)))
+        }
+    }
+
+    // ---- street photos (web: street/StreetViewer.tsx) --------------------------------------
+
+    private var streetJob: Job? = null
+
+    /** The street photo nearest to `at`; `name`: whose (a place's), null from the map. */
+    fun openStreetPhotos(at: LngLat, name: String? = null) {
+        _ui.update { it.copy(street = StreetUi(at, name)) }
+        loadStreet { c.placeInfo.streetPicture(at) }
+    }
+
+    /** The one before or after in its sequence. */
+    fun streetStep(ref: StreetPictureRef?) {
+        if (ref == null || _ui.value.street == null) return
+        loadStreet { c.placeInfo.streetPicture(ref) }
+    }
+
+    fun closeStreetPhotos() {
+        streetJob?.cancel()
+        _ui.update { it.copy(street = null) }
+    }
+
+    private fun loadStreet(ask: suspend () -> StreetResult) {
+        streetJob?.cancel()
+        _ui.update { it.copy(street = it.street?.copy(load = Load.LOADING)) }
+        streetJob = viewModelScope.launch {
+            val result = ask()
+            _ui.update { s ->
+                val street = s.street ?: return@update s
+                s.copy(
+                    street = when (result) {
+                        is StreetResult.Found -> street.copy(picture = result.picture, load = Load.DONE)
+                        // none near: no picture of before stays (a step finds one or fails)
+                        StreetResult.None -> street.copy(picture = null, load = Load.DONE)
+                        StreetResult.Failed -> street.copy(load = Load.ERROR)
+                    },
+                )
+            }
         }
     }
 

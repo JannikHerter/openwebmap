@@ -559,4 +559,15 @@
     <string name="rentOpen">Openen in de app van de aanbieder</string>
     <string name="sharingData">Deelvoertuigen:</string>
     <string name="transitWheelchairNote">De looproutes naar de eerste en van de laatste halte vermijden trappen en roltrappen. Overstappen, en of stations en voertuigen drempelvrij zijn, worden nog niet meegenomen: vraag het na bij de vervoerder.</string>
+    <string name="streetPhotos">Straatfoto\'s</string>
+    <string name="streetView">Straatbeeld</string>
+    <string name="streetLoading">Foto\'s zoeken…</string>
+    <string name="streetNone">Hier zijn nog geen straatfoto\'s.</string>
+    <string name="streetError">Straatfoto\'s konden niet worden geladen.</string>
+    <string name="streetPanoHint">360°-foto, veeg om rond te kijken</string>
+    <string name="previousPhoto">Vorige foto</string>
+    <string name="nextPhoto">Volgende foto</string>
+    <string name="layerStreetPhotos">Straatfoto\'s</string>
+    <string name="streetPhotosZoomIn">Zoom in om te zien waar straatfoto’s zijn.</string>
+    <string name="streetPhotosHint">Blauwe lijnen tonen waar straatfoto’s zijn: tik op een lijn om rond te kijken.</string>
 </resources>

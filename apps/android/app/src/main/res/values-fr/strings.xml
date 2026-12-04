@@ -559,4 +559,15 @@
     <string name="rentOpen">Ouvrir dans l\'application de l\'opérateur</string>
     <string name="sharingData">Véhicules partagés :</string>
     <string name="transitWheelchairNote">Les trajets à pied vers le premier et depuis le dernier arrêt évitent les marches et les escalators. Les correspondances et l\'accessibilité des gares et des véhicules ne sont pas encore prises en compte : renseignez-vous auprès de l\'opérateur.</string>
+    <string name="streetPhotos">Photos de rue</string>
+    <string name="streetView">Vue de la rue</string>
+    <string name="streetLoading">Recherche de photos…</string>
+    <string name="streetNone">Pas encore de photos de rue près de ce lieu.</string>
+    <string name="streetError">Les photos de rue n\'ont pas pu être chargées.</string>
+    <string name="streetPanoHint">Photo 360°, balayez pour regarder autour</string>
+    <string name="previousPhoto">Photo précédente</string>
+    <string name="nextPhoto">Photo suivante</string>
+    <string name="layerStreetPhotos">Photos de rue</string>
+    <string name="streetPhotosZoomIn">Zoomez pour voir où il y a des photos de rue.</string>
+    <string name="streetPhotosHint">Les lignes bleues montrent où il y a des photos de rue : touchez-en une pour regarder autour.</string>
 </resources>

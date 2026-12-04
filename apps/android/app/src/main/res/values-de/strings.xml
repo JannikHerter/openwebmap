@@ -559,4 +559,15 @@
     <string name="rentOpen">In der App des Anbieters öffnen</string>
     <string name="sharingData">Leihfahrzeuge:</string>
     <string name="transitWheelchairNote">Die Wege zur ersten und von der letzten Haltestelle meiden Stufen und Rolltreppen. Umstiege und ob Bahnhöfe und Fahrzeuge stufenlos sind, sind noch nicht berücksichtigt: bitte beim Verkehrsunternehmen nachfragen.</string>
+    <string name="streetPhotos">Straßenfotos</string>
+    <string name="streetView">Straßenansicht</string>
+    <string name="streetLoading">Fotos werden gesucht…</string>
+    <string name="streetNone">Hier gibt es noch keine Straßenfotos.</string>
+    <string name="streetError">Straßenfotos konnten nicht geladen werden.</string>
+    <string name="streetPanoHint">360°-Foto, zum Umsehen wischen</string>
+    <string name="previousPhoto">Vorheriges Foto</string>
+    <string name="nextPhoto">Nächstes Foto</string>
+    <string name="layerStreetPhotos">Straßenfotos</string>
+    <string name="streetPhotosZoomIn">Hineinzoomen, um zu sehen, wo es Straßenfotos gibt.</string>
+    <string name="streetPhotosHint">Blaue Linien zeigen, wo es Straßenfotos gibt: Tippen Sie auf eine, um sich umzusehen.</string>
 </resources>

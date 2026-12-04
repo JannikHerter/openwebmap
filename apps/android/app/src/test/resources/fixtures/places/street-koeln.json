@@ -1,0 +1,18 @@
+{
+  "picture": {
+    "id": "ab3a9d4f-242e-4525-9d7e-698d676591b2",
+    "collection": "a2aa7232-fac7-4e82-ac56-f77aa82f6dbe",
+    "lngLat": [6.9600174, 50.9418892],
+    "url": "/api/places/v1/image/Nc7TcclIOfvJC81bAIfEs1?src=https%3A%2F%2Fpanoramax.openstreetmap.fr%2Fderivates%2Fab%2F3a%2F9d%2F4f%2F242e-4525-9d7e-698d676591b2%2Fsd.jpg",
+    "panorama": false,
+    "sourceUrl": "https://api.panoramax.xyz/#focus=pic&pic=ab3a9d4f-242e-4525-9d7e-698d676591b2",
+    "takenAt": "2026-04-11T11:47:52+00:00",
+    "license": "CC BY-SA 4.0",
+    "azimuth": 253,
+    "author": "JoKa60",
+    "prev": {
+      "collection": "a2aa7232-fac7-4e82-ac56-f77aa82f6dbe",
+      "id": "5b381554-844b-4cd0-9186-0a4778787c95"
+    }
+  }
+}

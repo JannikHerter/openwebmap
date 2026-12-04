@@ -560,4 +560,15 @@
     <string name="rentOpen">Open in the operator\'s app</string>
     <string name="sharingData">Shared vehicles:</string>
     <string name="transitWheelchairNote">The walks to the first and from the last stop avoid steps and escalators. Changes between stops, and whether stations and vehicles are step-free, aren\'t covered yet: check with the operator.</string>
+    <string name="streetPhotos">Street photos</string>
+    <string name="streetView">Street view</string>
+    <string name="streetLoading">Looking for photos…</string>
+    <string name="streetNone">No street photos near this place yet.</string>
+    <string name="streetError">Street photos could not be loaded.</string>
+    <string name="streetPanoHint">360° photo, swipe to look around</string>
+    <string name="previousPhoto">Previous photo</string>
+    <string name="nextPhoto">Next photo</string>
+    <string name="layerStreetPhotos">Street photos</string>
+    <string name="streetPhotosZoomIn">Zoom in to see where there are street photos.</string>
+    <string name="streetPhotosHint">Blue lines show where there are street photos: tap one to look around.</string>
 </resources>

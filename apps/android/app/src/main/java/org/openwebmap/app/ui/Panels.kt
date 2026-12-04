@@ -443,6 +443,12 @@ private fun PlacePanel(vm: AppViewModel, ui: UiState, place: Place, saved: Place
             )
             // what the web app offers on its cards and its map menu at a spot
             AssistChip(
+                onClick = { vm.openStreetPhotos(place.lngLat, place.name.takeUnless { place.isPin }) },
+                label = { Text(stringResource(R.string.streetPhotos)) },
+                leadingIcon = { OwmIcon(R.drawable.ic_camera, null, size = 18.dp) },
+                modifier = Modifier.testTag("streetChip"),
+            )
+            AssistChip(
                 onClick = { vm.showReach(place) },
                 label = { Text(stringResource(R.string.reachable)) },
                 leadingIcon = { OwmIcon(R.drawable.ic_timer, null, size = 18.dp) },
