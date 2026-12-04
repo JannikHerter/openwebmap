@@ -6,7 +6,7 @@ import java.util.TimeZone
 /*
  * The common, simple `opening_hours` values ("Mo-Fr 08:00-18:00; Sa 09:00-14:00", "24/7")
  * evaluated by hand. A port of the web app's place/simpleHours.ts, plus overnight ranges
- * ("Fr 18:00-02:00"), which the web app hands to the `opening_hours` library: they count as the
+ * ("Fr 18:00-02:00", or "18:00-26:00"), which the web app hands to the `opening_hours` library: they count as the
  * library counts them, the part after midnight on the next day (Saturday 00:00-02:00), and a
  * later rule for that day replaces it too. Anything else (public holidays, months, weeks,
  * comments, "+", additional-rule commas) gives null: the app then shows the value as it is,
@@ -16,7 +16,8 @@ import java.util.TimeZone
 private val DAYS = listOf("Mo", "Tu", "We", "Th", "Fr", "Sa", "Su")
 private const val DAY = "(?:Mo|Tu|We|Th|Fr|Sa|Su)"
 private val DAY_SELECTOR = Regex("^$DAY(?:-$DAY)?(?:,$DAY(?:-$DAY)?)*$")
-private val RANGE = Regex("^([01]\\d|2[0-3]):([0-5]\\d)-([01]\\d|2[0-4]):([0-5]\\d)$")
+// an end past midnight may also be written as the hours after it ("18:00-26:00", up to 48:00)
+private val RANGE = Regex("^([01]\\d|2[0-3]):([0-5]\\d)-([0-3]\\d|4[0-8]):([0-5]\\d)$")
 private val STARTS_WITH_DAY = Regex("^(Mo|Tu|We|Th|Fr|Sa|Su)")
 
 /** Minutes after midnight, from (inclusive) to (exclusive), per weekday, Monday first. */
@@ -50,9 +51,13 @@ private fun rangesOf(times: String): DayRanges? {
         val m = RANGE.matchEntire(part.trim()) ?: return null
         val from = m.groupValues[1].toInt() * 60 + m.groupValues[2].toInt()
         val to = m.groupValues[3].toInt() * 60 + m.groupValues[4].toInt()
-        if (to == from || to > 24 * 60) return null
-        if (to > from) {
+        if (to == from || to > 48 * 60) return null
+        if (to in (from + 1)..(24 * 60)) {
             own += from until to
+        } else if (to > 24 * 60) {
+            // "18:00-26:00": until midnight, and the hours after it on the next day
+            own += from until 24 * 60
+            nextDay += 0 until to - 24 * 60
         } else {
             // overnight: until midnight, and the rest on the next day
             own += from until 24 * 60
