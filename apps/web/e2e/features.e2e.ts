@@ -63,9 +63,12 @@ test("bike type is sent to the router and remembered on this device", async ({ p
       ),
     )
     .toBe(true);
-  await expect(page.locator(".options-toggle")).toContainText("Road bike");
+  // the button counts changed settings: the bike type is one
+  await expect(page.locator(".options-toggle .chip-value")).toHaveText("1");
   await page.reload();
-  await expect(page.locator(".options-toggle")).toContainText("Road bike");
+  await expect(page.locator(".options-toggle .chip-value")).toHaveText("1");
+  await page.locator(".options-toggle").click();
+  await expect(page.getByLabel(/^Bike/)).toHaveValue("road");
 });
 
 test("truck routing sends the truck costing with its dimensions", async ({ page }) => {
