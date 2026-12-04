@@ -103,7 +103,7 @@ class AlongPlacesScreen(private val env: CarEnv, private val category: Category)
         state = State.Adding
         invalidate()
         lifecycleScope.launch {
-            if (navigation.addStop(found.place)) {
+            if (navigation.addStop(found.place, found.alongM)) {
                 screenManager.popTo(NAVIGATION_MARKER)
             } else {
                 CarToast.makeText(carContext, R.string.noRoute, CarToast.LENGTH_LONG).show()

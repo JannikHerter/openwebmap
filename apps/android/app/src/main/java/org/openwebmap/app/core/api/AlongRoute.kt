@@ -83,10 +83,7 @@ suspend fun searchAlongRoute(geocoder: Geocoder, shape: List<LngLat>, osmTags: L
     if (aheadOfM == null) return@coroutineScope alongTheLine(shape, places).take(MAX_ALONG)
     // placed on the part ahead only: on a route that doubles back, a place ahead on the way back
     // would otherwise snap to the way out, already passed
-    val cum = cumulative(shape)
-    val next = cum.indexOfFirst { it > aheadOfM }
-    if (next < 0) return@coroutineScope emptyList()
-    val ahead = listOf(pointAlong(shape, cum, aheadOfM).point) + shape.subList(next, shape.size)
+    val ahead = partAhead(shape, aheadOfM) ?: return@coroutineScope emptyList()
     alongTheLine(ahead, places)
         // nearest to where the car is now: on the line behind it, it was passed (one behind on
         // a straight road would otherwise come at 0 m)
@@ -95,15 +92,29 @@ suspend fun searchAlongRoute(geocoder: Geocoder, shape: List<LngLat>, osmTags: L
         .take(MAX_ALONG)
 }
 
+/** The line from `fromM` along it on, or null past its end. */
+private fun partAhead(shape: List<LngLat>, fromM: Double): List<LngLat>? {
+    val cum = cumulative(shape)
+    val next = cum.indexOfFirst { it > fromM }
+    if (next < 0) return null
+    return listOf(pointAlong(shape, cum, fromM).point) + shape.subList(next, shape.size)
+}
+
 /**
  * Where a new stop goes so the trip still runs in route order: before the first waypoint
  * (start and destination included in `waypoints`) that comes later along the route. The index
- * is into `waypoints`.
+ * is into `waypoints`. Each waypoint is placed on the line after the one before it (from
+ * `fromM`, where the car is): the trip runs through them in order, and on a route that doubles
+ * back a stop on the way back would otherwise be placed on the way out (the web app snaps each
+ * to the whole line; it plans before a trip, not while it is driven).
  */
-fun insertIndex(shape: List<LngLat>, waypoints: List<LngLat>, alongM: Double): Int {
+fun insertIndex(shape: List<LngLat>, waypoints: List<LngLat>, alongM: Double, fromM: Double = 0.0): Int {
+    var from = fromM
     for (i in 1 until waypoints.size - 1) {
-        val snap = snapToLine(shape, waypoints[i]) ?: continue
-        if (snap.alongM > alongM) return i
+        val snap = partAhead(shape, from)?.let { snapToLine(it, waypoints[i]) } ?: continue
+        val at = from + snap.alongM
+        if (at > alongM) return i
+        from = at
     }
     return max(1, waypoints.size - 1)
 }

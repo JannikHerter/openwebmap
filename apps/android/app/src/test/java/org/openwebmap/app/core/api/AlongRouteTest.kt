@@ -50,6 +50,23 @@ class AlongRouteTest {
         assertEquals(1, insertIndex(line, listOf(line.first(), line.last()), 15_000.0))
     }
 
+    @Test
+    fun `on a route that doubles back, a stop goes before the stops still ahead on the way back`() {
+        // out east along one road and back; the car is on the way back, 4 km after turning
+        val there = LngLat(7.1, 50.0)
+        val outAndBack = listOf(LngLat(7.0, 50.0), there, LngLat(7.0, 50.0))
+        val legM = org.openwebmap.app.core.geo.distanceM(outAndBack[0], there)
+        val carAlongM = legM + 4_000.0
+        // a stop 4 km further on the way back, where the way out passed it too
+        val stop = org.openwebmap.app.core.geo.pointAlong(outAndBack, org.openwebmap.app.core.geo.cumulative(outAndBack), legM + 8_000.0).point
+        val car = org.openwebmap.app.core.geo.pointAlong(outAndBack, org.openwebmap.app.core.geo.cumulative(outAndBack), carAlongM).point
+        val trip = listOf(car, stop, outAndBack.last())
+        // a fuel station 2 km ahead (found there by the search) comes before that stop
+        assertEquals(1, insertIndex(outAndBack, trip, carAlongM + 2_000.0, carAlongM))
+        // one 6 km ahead after it
+        assertEquals(2, insertIndex(outAndBack, trip, carAlongM + 6_000.0, carAlongM))
+    }
+
     private val http = FakeHttp()
     private val geocoder = Geocoder(http, { false }, http) { "de" }
 

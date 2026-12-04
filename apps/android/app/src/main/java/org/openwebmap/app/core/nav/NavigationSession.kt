@@ -858,16 +858,19 @@ class NavigationSession(
      * `insertIndex`). The new route is asked from where the car is while guidance goes on with
      * the current one, and taken when it is there, as a faster way is: driving on along the old
      * route meanwhile is no "back on the route" that would leave the stop out. False (and the
-     * trip as it was) when there is no route to it, or the trip changed meanwhile.
+     * trip as it was) when there is no route to it, or the trip changed meanwhile. `alongM`:
+     * where the search found it along the route (web: the found place's `alongM`), so a place
+     * on the way back of a route that doubles back is not placed on the way out.
      */
-    suspend fun addStop(stop: Place): Boolean {
+    suspend fun addStop(stop: Place, alongM: Double? = null): Boolean {
         val s = _state.value ?: return false
         if (s.arrived || s.status != RouteStatus.READY) return false
         val at = s.progress?.takeIf { it.onRoute }?.snap?.point ?: s.fix?.lngLat ?: return false
         val reachedAsked = reachedStops
         val trip = tripFrom(here(at), s.waypoints, reachedAsked)
-        val alongM = snapToLine(s.route.shape, stop.lngLat)?.alongM ?: return false
-        val index = insertIndex(s.route.shape, trip.map { it.lngLat }, alongM)
+        val carAlongM = s.progress?.takeIf { it.onRoute }?.snap?.alongM ?: 0.0
+        val stopAlongM = alongM ?: snapToLine(s.route.shape, stop.lngLat)?.alongM ?: return false
+        val index = insertIndex(s.route.shape, trip.map { it.lngLat }, stopAlongM, carAlongM)
         val waypoints = trip.toMutableList().apply { add(index, stop) }
         val route = try {
             router.liveRoute(waypoints.map { it.lngLat }, s.route.mode, s.options, "live-${++routeCounter}", s.fix?.let(::heading))
@@ -880,7 +883,7 @@ class NavigationSession(
         // ended, rerouted or switched to a faster way meanwhile: that trip is not this one
         if (now.route !== s.route || now.status != RouteStatus.READY || now.arrived) return false
         // a stop reached while the router worked would be driven back to: asked again without it
-        if (reachedStops != reachedAsked) return addStop(stop)
+        if (reachedStops != reachedAsked) return addStop(stop, alongM)
         takeRoute(route, waypoints)
         return true
     }

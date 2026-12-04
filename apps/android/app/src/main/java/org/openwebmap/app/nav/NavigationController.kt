@@ -196,7 +196,7 @@ class NavigationController(
     }
 
     /** Adds a stop to the trip being driven (see `NavigationSession.addStop`). */
-    suspend fun addStop(stop: Place): Boolean = session.addStop(stop)
+    suspend fun addStop(stop: Place, alongM: Double? = null): Boolean = session.addStop(stop, alongM)
 
     fun setMuted(muted: Boolean) {
         settings.update { it.copy(voiceMuted = muted) }
