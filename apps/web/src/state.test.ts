@@ -15,6 +15,38 @@ describe("reducer", () => {
     expect(s.waypoints[1]?.name).toBe("p7");
   });
 
+  it("a new stop order asks for a new route and ends choosing on the map", () => {
+    const s = reducer(
+      {
+        ...initialState,
+        waypoints: [place(6), place(7), place(8)],
+        routes: [{} as never],
+        routeStatus: "ready",
+        picking: 1,
+      },
+      { type: "setWaypoints", waypoints: [place(7), place(6), place(8)] },
+    );
+    expect(s.routes).toEqual([]);
+    expect(s.picking).toBeUndefined();
+    expect(s.waypoints.map((w) => w?.name)).toEqual(["p7", "p6", "p8"]);
+  });
+
+  it("swapping two stops at the same place keeps the route (nothing would ask again)", () => {
+    const here = (name: string): Place => ({ id: name, name, lngLat: [7, 51] });
+    const s = reducer(
+      {
+        ...initialState,
+        waypoints: [place(6), here("Café"), here("Bakery")],
+        routes: [{} as never],
+        routeStatus: "ready",
+      },
+      { type: "setWaypoints", waypoints: [place(6), here("Bakery"), here("Café")] },
+    );
+    expect(s.routes).toHaveLength(1);
+    expect(s.routeStatus).toBe("ready");
+    expect(s.waypoints[1]?.name).toBe("Bakery");
+  });
+
   it("keeps navigating when the start is replaced during a reroute", () => {
     const s = reducer(
       { ...initialState, view: "navigating", waypoints: [place(6), place(7)] },

@@ -1,9 +1,9 @@
-import { useEffect, useId, useState } from "react";
+import { useState } from "react";
 import { download, toGPXRoute } from "../lib/exchange.ts";
 import { bboxOf } from "../lib/geo.ts";
 import { t } from "../lib/i18n.ts";
 import { shareableUrl } from "../lib/url.ts";
-import { canShareLive, LiveShare, useLiveShareIdle } from "../live/LiveShare.tsx";
+import { LiveShare, useLiveShareCard } from "../live/LiveShare.tsx";
 import { useMap } from "../map/MapView.tsx";
 import type { Place } from "../search/photon.ts";
 import { Icon } from "../ui/Icon.tsx";
@@ -87,15 +87,7 @@ export function RouteActions({ route, waypoints }: { route: Route; waypoints: Pl
   const map = useMap();
   const [qr, setQr] = useState(false);
   const [copied, setCopied] = useState(false);
-  const [liveOpen, setLiveOpen] = useState(false);
-  const liveId = useId();
-  // the tile starts a share; a running one (from here or from Settings) shows in its card
-  const idle = useLiveShareIdle();
-  const running = canShareLive() && !idle;
-  // a share started elsewhere opens the card too, so it stays (with Start) once it ends
-  useEffect(() => {
-    if (running) setLiveOpen(true);
-  }, [running]);
+  const live = useLiveShareCard();
   const title = waypoints.map((w) => w.name).join(" → ");
 
   const share = async () => {
@@ -138,15 +130,8 @@ export function RouteActions({ route, waypoints }: { route: Route; waypoints: Pl
     );
   };
 
-  /** `expanded`: the button opens a section below (live sharing). */
-  const tile = (icon: string, label: string, onClick: () => void, expanded?: boolean) => (
-    <button
-      type="button"
-      className={`tile-button${expanded ? " active" : ""}`}
-      onClick={onClick}
-      {...(expanded !== undefined ? { "aria-expanded": expanded } : {})}
-      {...(expanded ? { "aria-controls": liveId } : {})}
-    >
+  const tile = (icon: string, label: string, onClick: () => void) => (
+    <button type="button" className="tile-button" onClick={onClick}>
       <span className="tile-icon">
         <Icon name={icon} size={18} />
       </span>
@@ -162,21 +147,24 @@ export function RouteActions({ route, waypoints }: { route: Route; waypoints: Pl
         {tile("download", t("exportRouteGpx"), gpx)}
         {tile("print", t("print"), () => void print())}
         {/* on the way somewhere is when people share where they are */}
-        {canShareLive()
-          ? tile(
-              "live",
-              t("liveShare"),
-              // while a share runs its card stays open: the tile leads there
-              () =>
-                running
-                  ? document.getElementById(liveId)?.querySelector<HTMLElement>("h3")?.focus()
-                  : setLiveOpen((o) => !o),
-              liveOpen || running,
-            )
-          : null}
+        {live.available ? (
+          <button
+            type="button"
+            className={`tile-button${live.shown ? " active" : ""}`}
+            onClick={live.activate}
+            // a running share's card can't close: no toggle then
+            {...(live.running ? {} : { "aria-expanded": live.shown })}
+            {...(live.shown ? { "aria-controls": live.id } : {})}
+          >
+            <span className="tile-icon">
+              <Icon name="live" size={18} />
+            </span>
+            <span>{t("liveShare")}</span>
+          </button>
+        ) : null}
       </div>
-      {liveOpen || running ? (
-        <div className="route-extra" id={liveId}>
+      {live.shown ? (
+        <div className="route-extra" id={live.id}>
           <LiveShare titled />
         </div>
       ) : null}

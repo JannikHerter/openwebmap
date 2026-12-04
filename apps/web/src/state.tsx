@@ -228,6 +228,17 @@ export function activeTrack(state: AppState): LngLat[] | undefined {
     : undefined;
 }
 
+/**
+ * New stop order (dragged, swapped, optimised). Choosing a stop on the map ends: its row may
+ * have moved. When the router would be asked the same (stops at the same place), the route
+ * stays: nothing would ask for it again.
+ */
+function reorder(state: AppState, waypoints: Array<Place | null>): AppState {
+  const { picking: _picking, ...rest } = state;
+  const next = { ...rest, waypoints };
+  return routeRequestKey(next) === routeRequestKey(state) ? next : clearRoutes(next);
+}
+
 function clearRoutes(state: AppState): AppState {
   const { transitCursors: _cursors, ...rest } = state;
   return { ...rest, routes: [], itineraries: [], selectedRoute: 0, routeStatus: "idle" };
@@ -324,9 +335,9 @@ export function reducer(state: AppState, action: Action): AppState {
       };
     }
     case "swapWaypoints":
-      return { ...clearRoutes(state), waypoints: [...state.waypoints].reverse() };
+      return reorder(state, [...state.waypoints].reverse());
     case "setWaypoints":
-      return { ...clearRoutes(state), waypoints: action.waypoints };
+      return reorder(state, action.waypoints);
     case "setTrack":
       return {
         ...clearRoutes(state),

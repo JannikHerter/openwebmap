@@ -4,7 +4,7 @@ import { RouteZones } from "../lez/RouteZones.tsx";
 import { formatDateTime, formatDistance, formatDuration, formatTime } from "../lib/format.ts";
 import { language, type MessageKey, t } from "../lib/i18n.ts";
 import { countryAt, inCountries } from "../lib/region.ts";
-import { LiveShare } from "../live/LiveShare.tsx";
+import { LiveShare, LiveShareSection } from "../live/LiveShare.tsx";
 import { withOneLanguage } from "../nav/wording.ts";
 import type { Place } from "../search/photon.ts";
 import { activeTrack, type TransitTime, useAppState, useDispatch } from "../state.tsx";
@@ -53,16 +53,6 @@ const BIKES: Array<{ id: BikeType; label: MessageKey }> = [
   { id: "mountain", label: "bikeMountain" },
   { id: "ebike", label: "bikeEbike" },
 ];
-
-/** Short description of the active profile for the collapsed options ("E-bike"). */
-function profileLabel(mode: StreetMode, options: RouteOptions): string | undefined {
-  if (mode === "auto" && options.vehicle !== "car")
-    return t(VEHICLES.find((v) => v.id === options.vehicle)?.label ?? "vehicleCar");
-  if (mode === "bicycle" && options.bikeType !== "city")
-    return t(BIKES.find((b) => b.id === options.bikeType)?.label ?? "bikeCity");
-  if (mode === "pedestrian" && options.wheelchair) return t("wheelchairRoute");
-  return undefined;
-}
 
 /** The "avoid …" options that apply to this mode and vehicle. */
 function avoidKeys(
@@ -210,6 +200,9 @@ function activeOptions(mode: TravelMode, options: RouteOptions): number {
     mode === "auto" && options.vehicle !== "truck" && options.eco,
     mode === "auto" && options.vehicle === "car" && options.evRangeKm > 0,
     mode === "pedestrian" && options.wheelchair,
+    // another vehicle or bike than the default counts as one setting
+    mode === "auto" && options.vehicle !== "car",
+    mode === "bicycle" && options.bikeType !== "city",
   ].filter(Boolean).length;
 }
 
@@ -224,45 +217,56 @@ function RouteToolbar({ mode, options }: { mode: TravelMode; options: RouteOptio
   const panelId = useId();
   const tools = mode !== "transit";
   const shown = open === "tools" && !tools ? undefined : open;
-  const profile = mode === "transit" ? undefined : profileLabel(mode, options);
+  // Trip tools stay mounted once opened: a typed junction list or a running request survives
+  // a look at the options
+  const [toolsMounted, setToolsMounted] = useState(false);
+  if (shown === "tools" && !toolsMounted) setToolsMounted(true);
   const count = activeOptions(mode, options);
   // text and chevron only: with an icon too, German, French and Dutch don't fit on one row
-  const chip = (id: Extra, label: string, value?: string) => (
+  // the count, not the settings' names: those don't fit in a button in every language
+  const chip = (id: Extra, label: string, value?: number) => (
     <button
       type="button"
       className={`chip-button toolbar-chip ${id}-toggle${shown === id ? " active" : ""}`}
       aria-expanded={shown === id}
-      {...(shown === id ? { "aria-controls": panelId } : {})}
+      {...(shown === id ? { "aria-controls": id === "tools" ? `${panelId}-tools` : panelId } : {})}
       onClick={() => setOpen(shown === id ? undefined : id)}
     >
       <span>{label}</span>
-      {value ? <span className="chip-value">{value}</span> : null}
+      {value ? (
+        <>
+          <span className="chip-value" aria-hidden>
+            {value}
+          </span>
+          <span className="visually-hidden">{t("optionsOn", { n: value })}</span>
+        </>
+      ) : null}
     </button>
   );
   return (
     <div className="route-extras">
       <div className="route-toolbar">
         {mode === "transit" || mode === "auto" ? <TransitTimeForm /> : null}
-        {chip(
-          "options",
-          t("options"),
-          [profile, count ? String(count) : undefined].filter(Boolean).join(" · ") || undefined,
-        )}
+        {chip("options", t("options"), count)}
         {tools ? chip("tools", t("tripTools")) : null}
       </div>
-      {shown ? (
-        <section
-          className="route-extra"
-          id={panelId}
-          aria-label={shown === "options" ? t("options") : t("tripTools")}
-        >
-          {shown === "tools" && mode !== "transit" ? (
-            <TripTools mode={mode} options={options} />
-          ) : mode === "transit" ? (
+      {shown === "options" ? (
+        <section className="route-extra" id={panelId} aria-label={t("options")}>
+          {mode === "transit" ? (
             <TransitOptions />
           ) : (
             <RouteOptionsFields mode={mode} options={options} />
           )}
+        </section>
+      ) : null}
+      {tools && toolsMounted ? (
+        <section
+          className="route-extra"
+          id={`${panelId}-tools`}
+          aria-label={t("tripTools")}
+          hidden={shown !== "tools"}
+        >
+          <TripTools mode={mode} options={options} />
         </section>
       ) : null}
     </div>
@@ -619,7 +623,7 @@ export function DirectionsPanel() {
       <RouteToolbar mode={mode} options={options} />
       {/* a running share can always be stopped here; with a route it sits with the route's
           actions instead, where it was started */}
-      {route ? null : <LiveShare onlyActive />}
+      {route || mode === "transit" ? null : <LiveShare onlyActive />}
 
       {routeStatus === "loading" ? (
         <p className="status" role="status">
@@ -668,6 +672,7 @@ export function DirectionsPanel() {
         </p>
       ) : null}
       {mode === "transit" ? <TransitResults /> : null}
+      {mode === "transit" ? <LiveShareSection /> : null}
 
       {/* one route: its summary below says it all */}
       {routes.length > 1 ? (
@@ -705,12 +710,11 @@ export function DirectionsPanel() {
         <div className="route-details">
           <div className="route-summary">
             <div className="route-summary-text">
-              {routes.length === 1 ? (
-                <span className="route-summary-main">
-                  <strong>{formatDuration(route.timeS)}</strong>
-                  <span className="muted">{formatDistance(route.lengthM)}</span>
-                </span>
-              ) : null}
+              {/* several routes: the list above says it on screen; a printout has no list */}
+              <span className={`route-summary-main${routes.length > 1 ? " print-only" : ""}`}>
+                <strong>{formatDuration(route.timeS)}</strong>
+                <span className="muted">{formatDistance(route.lengthM)}</span>
+              </span>
               {arrival ? (
                 <span className={routes.length === 1 ? "muted" : "route-summary-main"}>
                   {route.departAt !== undefined

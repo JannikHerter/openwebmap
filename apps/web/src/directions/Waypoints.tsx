@@ -30,6 +30,34 @@ export function Waypoints({ optimize }: { optimize: React.ReactNode }) {
   const [announcement, setAnnouncement] = useState("");
   const list = useRef<HTMLDivElement>(null);
   const hintId = useId();
+  /** The row whose handle was pressed (not dragged): its "move up / down" menu is open. */
+  const [menu, setMenu] = useState<number>();
+  /** The press on a handle became a drag: the click that follows doesn't open the menu. */
+  const dragged = useRef(false);
+
+  // the menu closes on a press elsewhere or Escape (back to its handle)
+  useEffect(() => {
+    if (menu === undefined) return;
+    const grip = () => list.current?.querySelectorAll<HTMLElement>(".waypoint-grip")[menu];
+    list.current?.querySelector<HTMLElement>(".grip-menu button:not(:disabled)")?.focus();
+    const onDown = (ev: PointerEvent) => {
+      if (ev.target instanceof Element && ev.target.closest(".grip-menu, .waypoint-grip")) return;
+      setMenu(undefined);
+    };
+    const onKey = (ev: KeyboardEvent) => {
+      if (ev.key !== "Escape") return;
+      ev.preventDefault();
+      ev.stopPropagation();
+      setMenu(undefined);
+      grip()?.focus();
+    };
+    document.addEventListener("pointerdown", onDown, true);
+    window.addEventListener("keydown", onKey, true);
+    return () => {
+      document.removeEventListener("pointerdown", onDown, true);
+      window.removeEventListener("keydown", onKey, true);
+    };
+  }, [menu]);
   /** After a move by keyboard: the handle to focus once the rows are drawn again. */
   const focusAfterMove = useRef<number | undefined>(undefined);
 
@@ -57,28 +85,63 @@ export function Waypoints({ optimize }: { optimize: React.ReactNode }) {
     const second = rows?.[1];
     if (!first || !second) return;
     e.preventDefault();
+    setMenu(undefined);
+    dragged.current = false;
     const pitch = second.getBoundingClientRect().top - first.getBoundingClientRect().top;
     const startY = e.clientY;
     const handle = e.currentTarget;
     handle.setPointerCapture(e.pointerId);
+    const scroller = scrollParent(handle);
+    const startScroll = scroller?.scrollTop ?? 0;
+    let pointerY = startY;
+    let frame = 0;
     let current: Drag = { from: index, to: index, dy: 0, pitch };
-    setDrag(current);
     // the row stays within the list: from the first place to the last
     const minDy = -index * pitch;
     const maxDy = (waypoints.length - 1 - index) * pitch;
-    const onMove = (ev: PointerEvent) => {
-      const dy = Math.max(minDy, Math.min(maxDy, ev.clientY - startY));
+    const update = () => {
+      const scrolled = (scroller?.scrollTop ?? 0) - startScroll;
+      const dy = Math.max(minDy, Math.min(maxDy, pointerY - startY + scrolled));
       current = { ...current, dy, to: index + Math.round(dy / pitch) };
       setDrag(current);
+    };
+    // near the top or bottom of the scrolling panel the panel scrolls on (long trips, phones)
+    const autoScroll = () => {
+      frame = 0;
+      if (!scroller) return;
+      const box = scroller.getBoundingClientRect();
+      const top = Math.max(box.top, 0) + 48;
+      const bottom = Math.min(box.bottom, window.innerHeight) - 48;
+      const push = pointerY < top ? pointerY - top : pointerY > bottom ? pointerY - bottom : 0;
+      // only as far as the list goes: the row can't go further than the first or last place
+      if (!push || (push > 0 && current.dy >= maxDy) || (push < 0 && current.dy <= minDy)) return;
+      const before = scroller.scrollTop;
+      scroller.scrollTop += Math.max(-16, Math.min(16, push / 3));
+      if (scroller.scrollTop === before) return;
+      update();
+      frame = requestAnimationFrame(autoScroll);
+    };
+    const onMove = (ev: PointerEvent) => {
+      pointerY = ev.clientY;
+      // a press that doesn't move is a click: it opens the move menu instead
+      if (!dragged.current && Math.abs(pointerY - startY) < 4) return;
+      dragged.current = true;
+      update();
+      if (!frame) frame = requestAnimationFrame(autoScroll);
     };
     const finish = (drop: boolean) => {
       handle.removeEventListener("pointermove", onMove);
       handle.removeEventListener("pointerup", onUp);
       handle.removeEventListener("pointercancel", onCancel);
       window.removeEventListener("keydown", onKey, true);
+      cancelAnimationFrame(frame);
       if (handle.hasPointerCapture(e.pointerId)) handle.releasePointerCapture(e.pointerId);
       setDrag(undefined);
-      if (drop) move(current.from, current.to);
+      if (drop && dragged.current) move(current.from, current.to);
+      // the click that follows a drag comes right after pointerup; later ones open the menu
+      setTimeout(() => {
+        dragged.current = false;
+      });
     };
     const onUp = () => finish(true);
     const onCancel = () => finish(false);
@@ -93,6 +156,13 @@ export function Waypoints({ optimize }: { optimize: React.ReactNode }) {
     handle.addEventListener("pointerup", onUp);
     handle.addEventListener("pointercancel", onCancel);
     window.addEventListener("keydown", onKey, true);
+  };
+
+  /** From the move menu: the stop moves one place, its handle keeps the focus. */
+  const moveBy = (index: number, step: number) => {
+    setMenu(undefined);
+    if (move(index, index + step)) focusAfterMove.current = index + step;
+    else focusAfterMove.current = index;
   };
 
   const swap = (
@@ -143,7 +213,11 @@ export function Waypoints({ optimize }: { optimize: React.ReactNode }) {
               aria-label={`${t("moveStop")}: ${wp?.name ?? label}`}
               aria-describedby={hintId}
               title={t("moveStop")}
+              aria-expanded={menu === i}
               onPointerDown={(e) => startDrag(e, i)}
+              onClick={() => {
+                if (!dragged.current) setMenu(menu === i ? undefined : i);
+              }}
               onKeyDown={(e) => {
                 const step = e.key === "ArrowUp" ? -1 : e.key === "ArrowDown" ? 1 : 0;
                 if (!step) return;
@@ -153,6 +227,18 @@ export function Waypoints({ optimize }: { optimize: React.ReactNode }) {
             >
               <Icon name="grip" size={16} />
             </button>
+            {menu === i ? (
+              <div className="grip-menu">
+                <button type="button" disabled={isFirst} onClick={() => moveBy(i, -1)}>
+                  <Icon name="arrow-up" size={16} />
+                  <span>{t("moveUp")}</span>
+                </button>
+                <button type="button" disabled={isLast} onClick={() => moveBy(i, 1)}>
+                  <Icon name="arrow-down" size={16} />
+                  <span>{t("moveDown")}</span>
+                </button>
+              </div>
+            ) : null}
             <span className={`waypoint-dot ${kind}`} aria-hidden>
               {kind === "via" ? at : ""}
             </span>
@@ -243,4 +329,14 @@ function positionAfter(i: number, drag: Drag): number {
   if (drag.from < drag.to && i > drag.from && i <= drag.to) return i - 1;
   if (drag.from > drag.to && i < drag.from && i >= drag.to) return i + 1;
   return i;
+}
+
+/** The nearest ancestor that scrolls vertically (the panel, or the sheet on a phone). */
+function scrollParent(el: HTMLElement): HTMLElement | undefined {
+  for (let p = el.parentElement; p; p = p.parentElement) {
+    const { overflowY } = getComputedStyle(p);
+    if ((overflowY === "auto" || overflowY === "scroll") && p.scrollHeight > p.clientHeight)
+      return p;
+  }
+  return undefined;
 }

@@ -1,5 +1,6 @@
 import {
   Accessibility,
+  ArrowDown,
   ArrowDownUp,
   ArrowLeft,
   ArrowUp,
@@ -203,6 +204,8 @@ const icons: Record<string, LucideIcon> = {
   camera: Camera,
   "chevron-left": ChevronLeft,
   "chevron-right": ChevronRight,
+  "arrow-up": ArrowUp,
+  "arrow-down": ArrowDown,
   grip: GripVertical,
   live: Radio,
 };

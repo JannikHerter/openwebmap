@@ -1080,6 +1080,40 @@ details[open] > summary:not(.plain)::after {
   transition: opacity 0.15s;
 }
 
+/* "move up / down" for a press on the handle: reordering without dragging */
+.grip-menu {
+  position: absolute;
+  z-index: 5;
+  top: calc(100% + 4px);
+  left: 0;
+  display: grid;
+  min-width: 160px;
+  padding: 4px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--bg-elevated);
+  box-shadow: var(--shadow);
+}
+
+.grip-menu button {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 40px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.grip-menu button:not(:disabled):hover {
+  background: var(--bg-hover);
+}
+
 .waypoint:hover .waypoint-grip,
 .waypoint-grip:focus-visible,
 .waypoint.lifted .waypoint-grip {
@@ -1102,7 +1136,9 @@ details[open] > summary:not(.plain)::after {
 .waypoint:has(+ .waypoint) .waypoint-dot::after {
   content: "";
   position: absolute;
-  left: 10px;
+  /* centred whatever the dot's border (the start dot has a thick one) */
+  left: 50%;
+  transform: translateX(-50%);
   top: calc(100% + 4px);
   height: 17px;
   border-left: 2px dotted var(--fg-muted);
@@ -1180,8 +1216,8 @@ details[open] > summary:not(.plain)::after {
 
 .route-toolbar select,
 .trip-row select {
-  padding-right: 30px;
-  background-position: right 10px center;
+  padding-right: 28px;
+  background-position: right 9px center;
   background-size: 14px;
 }
 
@@ -1197,6 +1233,7 @@ details[open] > summary:not(.plain)::after {
   min-height: 34px;
   height: 34px;
   padding-block: 4px;
+  padding-left: 10px;
   font-size: 0.92em;
 }
 
@@ -1214,8 +1251,8 @@ details[open] > summary:not(.plain)::after {
 
 .toolbar-chip {
   height: 34px;
-  padding: 0 10px 0 12px;
-  gap: 5px;
+  padding: 0 8px 0 10px;
+  gap: 4px;
 }
 
 .toolbar-chip::after {
@@ -1259,6 +1296,10 @@ details[open] > summary:not(.plain)::after {
   font-size: 0.95em;
 }
 
+.route-extra[hidden] {
+  display: none;
+}
+
 .route-extra > * {
   margin: 0;
 }
@@ -1268,12 +1309,11 @@ details[open] > summary:not(.plain)::after {
   gap: 4px;
 }
 
+/* label above its field: a long label or a long vehicle name keeps its full width */
 .select-row {
   display: grid;
-  grid-template-columns: 1fr 55%;
-  align-items: center;
-  gap: 12px;
-  min-height: 42px;
+  gap: 4px;
+  margin-bottom: 6px;
 }
 
 .select-row select,
@@ -2017,6 +2057,14 @@ details[open] > summary:not(.plain)::after {
   background: var(--bg-elevated);
 }
 
+/* high contrast: the system draws checkboxes and radios (a drawn tick would vanish) */
+@media (forced-colors: active) {
+  :where(input[type="checkbox"], input[type="radio"]) {
+    appearance: auto;
+    background: none;
+  }
+}
+
 @media (pointer: coarse) {
   /* big enough to hit with a finger */
   :where(input[type="checkbox"], input[type="radio"]) {
@@ -2688,6 +2736,10 @@ details[open] > summary:not(.plain)::after {
   border-color: var(--accent);
 }
 
+.live-share-section {
+  margin-top: 14px;
+}
+
 .route-details > .route-extra {
   margin-top: 12px;
 }
@@ -3346,6 +3398,7 @@ details[open] > summary:not(.plain)::after {
   .modes,
   .route-extras,
   .route-details > .route-extra,
+  .live-share-section,
   .waypoint-grip,
   .waypoint-tools,
   .route-actions,
@@ -3387,6 +3440,10 @@ details[open] > summary:not(.plain)::after {
 
   .print-only {
     display: block;
+  }
+
+  .route-summary-main.print-only {
+    display: flex;
   }
 
   .print-map {

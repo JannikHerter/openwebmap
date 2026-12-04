@@ -1,5 +1,5 @@
 import type * as maplibregl from "maplibre-gl";
-import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useEffect, useId, useRef, useState, useSyncExternalStore } from "react";
 import { formatAgo, formatTime } from "../lib/format.ts";
 import { withTimeout } from "../lib/http.ts";
 import { t } from "../lib/i18n.ts";
@@ -19,6 +19,57 @@ export const canShareLive = () => "geolocation" in navigator && "subtle" in cryp
 export function useLiveShareIdle(): boolean {
   const session = useSyncExternalStore(subscribeLive, currentLive);
   return canShareLive() && (!session || session.status === "ended");
+}
+
+/**
+ * A live-location card opened from a button (route actions, public transport): open while the
+ * button says so, and always while a share runs, so it stays (with Start) once it ends.
+ */
+export function useLiveShareCard() {
+  const idle = useLiveShareIdle();
+  const available = canShareLive();
+  const running = available && !idle;
+  const [open, setOpen] = useState(false);
+  const id = useId();
+  useEffect(() => {
+    if (running) setOpen(true);
+  }, [running]);
+  return {
+    available,
+    running,
+    id,
+    shown: open || running,
+    /** Opens or closes the card; while a share runs (it can't close) it leads to the card. */
+    activate: () => {
+      if (running) document.getElementById(id)?.querySelector<HTMLElement>("h3")?.focus();
+      else setOpen((o) => !o);
+    },
+  };
+}
+
+/** Live location for public transport: a link that opens the card below it. */
+export function LiveShareSection() {
+  const card = useLiveShareCard();
+  if (!card.available) return null;
+  return (
+    <div className="live-share-section">
+      <button
+        type="button"
+        className="link-button"
+        onClick={card.activate}
+        // a running share's card can't close: no toggle then
+        {...(card.running ? {} : { "aria-expanded": card.shown })}
+        {...(card.shown ? { "aria-controls": card.id } : {})}
+      >
+        <Icon name="live" size={16} /> {t("liveShare")}
+      </button>
+      {card.shown ? (
+        <div className="route-extra" id={card.id}>
+          <LiveShare />
+        </div>
+      ) : null}
+    </div>
+  );
 }
 
 /**
@@ -53,7 +104,11 @@ export function LiveShare({
     if (!focusNext) return;
     const idle = !status || status === "ended";
     const target = idle ? startButton.current : heading.current;
-    if (!target) return;
+    if (!target) {
+      // ended where there is no Start button (onlyActive): nothing to hand the focus to
+      if (idle) setFocusNext(undefined);
+      return;
+    }
     target.focus();
     if (focusNext === "start" ? idle : !idle) setFocusNext(undefined);
   }, [focusNext, status]);
@@ -93,12 +148,18 @@ export function LiveShare({
             onClick={() => {
               setError(false);
               setStarting(true);
+              let failed = false;
               startLive(minutes)
                 .then(() => setFocusNext("heading"))
-                .catch((err: unknown) =>
-                  setError(err instanceof NoLocationError ? "location" : true),
-                )
-                .finally(() => setStarting(false));
+                .catch((err: unknown) => {
+                  failed = true;
+                  setError(err instanceof NoLocationError ? "location" : true);
+                })
+                .finally(() => {
+                  setStarting(false);
+                  // the button was disabled while starting, which drops the focus: back to it
+                  if (failed) setFocusNext("start");
+                });
             }}
           >
             <Icon name="share" size={16} />
@@ -158,7 +219,8 @@ export function LiveShare({
           type="button"
           className="action"
           onClick={() => {
-            setFocusNext("start");
+            // the "stopping" heading, then Start once it has ended (if this card has one)
+            setFocusNext(onlyActive ? "heading" : "start");
             stopLive();
           }}
         >
