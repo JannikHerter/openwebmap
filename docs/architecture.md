@@ -140,7 +140,15 @@ A small Node process, designed to run as a **single instance per routing graph**
    expire after 4 missed polls.
 4. **Live traffic writer** (`src/live-traffic.ts`) merges the per-edge speeds of all sources
    (closures win, otherwise the slowest speed) and writes only changed slots into
-   `traffic.tar` via `packages/valhalla-traffic`.
+   `traffic.tar` via `packages/valhalla-traffic`. It writes the **shortcut edges** too:
+   Valhalla's bidirectional A* (car routes over `max_timedep_distance`, 500 km) and its
+   matrix route over shortcuts, which stand for a chain of regular edges on levels 0 and 1,
+   and read only the shortcut's own slot. A shortcut is closed when one of its edges is,
+   otherwise it gets the speed that keeps the travel time of its edges (live speed where
+   there is one, the edge's default speed elsewhere). Which edges a shortcut stands for comes
+   from Valhalla's tile extract (`ShortcutIndex`, a port of Valhalla's shortcut recovery that
+   reads the frozen tile format: 724 k shortcuts over 6.7 M edges for DE+NL+BE+LU, ~4 s and
+   56 MB, rebuilt with the graph).
 5. **HTTP API** (`src/server.ts`, Hono): `/v1/events` (`brief=1`, `at=`), `/v1/events/along`,
    `/v1/events/:id`, `/v1/flow/shapes`, `/v1/flow/speeds`, `/v1/sources`, `/health`. The two
    flow answers are kept per view, compressed, until a poll changes the data
@@ -331,8 +339,10 @@ cacheable by any CDN; no tile server process.
 2. `parseAutobahnItem` turns it into a `TrafficEvent`; the German validity text ("24.11.26
    von 01:30 bis 04:30 Uhr") decides whether it is `active` → `blocking`.
 3. The matcher snaps the line to the graph → directed edge ids.
-4. The writer sets those edges to "closed" (speed 0) in `traffic.tar`.
-5. The next `/route` request with `date_time.type = 0` avoids the closure.
+4. The writer sets those edges, and the shortcuts over them, to "closed" (speed 0) in
+   `traffic.tar`.
+5. The next `/route` request with `date_time.type = 0` avoids the closure, whether Valhalla
+   uses its time-dependent A* (under 500 km) or bidirectional A* (over shortcuts).
 6. The web app shows the closure (with source + age) and lists it under "traffic reports
    along this route" if a route still uses the road.
 

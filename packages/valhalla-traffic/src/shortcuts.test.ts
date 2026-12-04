@@ -1,0 +1,100 @@
+import { describe, expect, it } from "vitest";
+import { encodeGraphId, tileKeyOf } from "./graph-id.ts";
+import { GraphTile } from "./graph-tile.ts";
+import { recoverShortcut, ShortcutIndex, type TileLookup } from "./shortcuts.ts";
+import { graphTile, type TestEdge } from "./testing.ts";
+
+const TILE = encodeGraphId({ level: 0, tileId: 3106, id: 0 });
+const node = (id: number) => encodeGraphId({ level: 0, tileId: 3106, id });
+const edge = (id: number) => encodeGraphId({ level: 0, tileId: 3106, id });
+
+/**
+ * A motorway A(0) – B(1) – C(2) – D(3) in both directions, with a shortcut A→D and D→A,
+ * and a side road at B that must not be taken for the shortcut.
+ *
+ * Edge indexes (edges are stored per node, in this order):
+ *   A: 0 A→B, 1 A⇒D (shortcut)
+ *   B: 2 B→A, 3 B→C, 4 B→E (side road)
+ *   C: 5 C→B, 6 C→D
+ *   D: 7 D→C, 8 D⇒A (shortcut)
+ *   E: 9 E→B
+ */
+function motorway(overrides: { bc?: Partial<TestEdge> } = {}): TileLookup {
+  const road = { classification: 0, use: 0 };
+  const tile = graphTile(TILE, [
+    [
+      { ...road, endNode: node(1), oppIndex: 0, length: 1000, speed: 120, superseded: 1 },
+      { ...road, endNode: node(3), oppIndex: 1, length: 3000, isShortcut: true, shortcut: 1 },
+    ],
+    [
+      { ...road, endNode: node(0), oppIndex: 0, length: 1000, speed: 120 },
+      { ...road, endNode: node(2), oppIndex: 0, length: 1000, speed: 120, ...overrides.bc },
+      { classification: 4, use: 0, endNode: node(4), oppIndex: 0, length: 1000, speed: 50 },
+    ],
+    [
+      { ...road, endNode: node(1), oppIndex: 1, length: 1000, speed: 120 },
+      { ...road, endNode: node(3), oppIndex: 0, length: 1000, speed: 120 },
+    ],
+    [
+      { ...road, endNode: node(2), oppIndex: 1, length: 1000, speed: 120, superseded: 1 },
+      { ...road, endNode: node(0), oppIndex: 1, length: 3000, isShortcut: true, shortcut: 1 },
+    ],
+    [{ classification: 4, use: 0, endNode: node(1), oppIndex: 2, length: 1000, speed: 50 }],
+  ]);
+  const parsed = new GraphTile(tile, tile.length);
+  return (key) => (key === TILE ? parsed : undefined);
+}
+
+describe("recoverShortcut", () => {
+  it("finds the regular edges of a shortcut in driving order, in both directions", () => {
+    const tiles = motorway();
+    expect(recoverShortcut(tiles, edge(1))).toEqual([edge(0), edge(3), edge(6)]);
+    expect(recoverShortcut(tiles, edge(8))).toEqual([edge(7), edge(5), edge(2)]);
+  });
+
+  it("returns undefined for a regular edge", () => {
+    expect(recoverShortcut(motorway(), edge(3))).toBeUndefined();
+  });
+
+  it("gives up when no edge continues the shortcut (as Valhalla does)", () => {
+    // B→C has another road class: the walk stops at B
+    expect(recoverShortcut(motorway({ bc: { classification: 1 } }), edge(1))).toBeUndefined();
+  });
+
+  it("gives up when the edges are longer than the shortcut", () => {
+    expect(recoverShortcut(motorway({ bc: { length: 1500 } }), edge(1))).toBeUndefined();
+  });
+});
+
+describe("ShortcutIndex", () => {
+  const index = () => ShortcutIndex.build([TILE], motorway());
+
+  it("indexes every shortcut of the tile", () => {
+    expect(index().stats).toMatchObject({ tiles: 1, shortcuts: 2, unrecovered: 0, baseEdges: 6 });
+  });
+
+  it("closes a shortcut when one of its edges is closed, only in that direction", () => {
+    const speeds = index().shortcutSpeeds(new Map([[edge(3), { speedKph: 0, closed: true }]]));
+    expect(speeds).toEqual(new Map([[edge(1), { speedKph: 0, closed: true }]]));
+  });
+
+  it("keeps the travel time: live speed where there is one, the edge's own speed elsewhere", () => {
+    // B→C at 40 km/h: 1 km at 120 + 1 km at 40 + 1 km at 120 = 1/120 + 1/40 + 1/120 h
+    const speeds = index().shortcutSpeeds(new Map([[edge(3), { speedKph: 40 }]]));
+    const hours = 1 / 120 + 1 / 40 + 1 / 120;
+    expect(speeds.get(edge(1))?.speedKph).toBeCloseTo(3 / hours, 6);
+    expect(speeds.has(edge(8))).toBe(false);
+  });
+
+  it("ignores live edges that no shortcut covers", () => {
+    expect(index().shortcutSpeeds(new Map([[edge(4), { speedKph: 10 }]])).size).toBe(0);
+    const elsewhere = encodeGraphId({ level: 2, tileId: 753001, id: 3 });
+    expect(index().shortcutSpeeds(new Map([[elsewhere, { speedKph: 10 }]])).size).toBe(0);
+  });
+
+  it("skips tiles above level 1 (they have no shortcuts)", () => {
+    const level2 = encodeGraphId({ level: 2, tileId: 753001, id: 0 });
+    expect(ShortcutIndex.build([level2], motorway()).stats.tiles).toBe(0);
+    expect(tileKeyOf(edge(1))).toBe(TILE);
+  });
+});
