@@ -484,4 +484,5 @@
     <string name="lezZeroEmission">zero-emissiezone voor bestel- en vrachtauto\'s</string>
     <string name="lezCheckVehicle">controleer of je voertuig erin mag</string>
     <string name="lezInfo">Regels</string>
+    <string name="exportRouteGpx">GPX-bestand</string>
 </resources>

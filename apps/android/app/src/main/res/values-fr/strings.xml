@@ -484,4 +484,5 @@
     <string name="lezZeroEmission">zone zéro émission pour camionnettes et camions</string>
     <string name="lezCheckVehicle">vérifiez si votre véhicule peut y entrer</string>
     <string name="lezInfo">Règles</string>
+    <string name="exportRouteGpx">Fichier GPX</string>
 </resources>

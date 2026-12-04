@@ -485,4 +485,5 @@
     <string name="lezZeroEmission">zero-emission zone for vans and trucks</string>
     <string name="lezCheckVehicle">check whether your vehicle may enter</string>
     <string name="lezInfo">Rules</string>
+    <string name="exportRouteGpx">GPX file</string>
 </resources>

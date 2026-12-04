@@ -1,5 +1,13 @@
 package org.openwebmap.app.ui
 
+import android.content.Intent
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.platform.LocalResources
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import androidx.compose.runtime.getValue
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.animateFloatAsState
@@ -97,7 +105,9 @@ internal fun clockSpan(context: Context, start: Long, end: Long, now: Long = Sys
 }
 
 @Composable
-internal fun DirectionsPanel(vm: AppViewModel, ui: UiState, prefs: Prefs, requestLocation: () -> Unit) {
+internal fun DirectionsPanel(vm: AppViewModel, ui: UiState, settings: Prefs, requestLocation: () -> Unit) {
+    // a trip opened from a link shows (and is planned with) the link's options
+    val prefs = ui.linkOptions?.let { settings.copy(routeOptions = it.copy(wheelchair = false), wheelchair = it.wheelchair) } ?: settings
     val strings = vm.strings
     val locale = Locale.forLanguageTag(strings.locale)
     // new routes are on their way while the ones of before still show (an option was changed)
@@ -604,6 +614,7 @@ private fun RouteResults(vm: AppViewModel, ui: UiState, prefs: Prefs, strings: A
             }
             OutlinedButton(onClick = vm::showSteps, enabled = enabled) { Text(stringResource(R.string.steps)) }
         }
+        if (ui.route != null) RouteActions(vm, enabled)
         if (enabled && ui.route != null) AlongRoute(vm, ui, prefs.mode, locale)
     }
 }
@@ -797,4 +808,50 @@ private fun ElevationChart(profile: ElevationProfile) {
         }
         Text(range, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
+}
+
+/**
+ * Share the trip as a link (it opens in the web app, and in this one) and save the route as a
+ * GPX file (web: RouteActions.tsx; its QR code and printout are the browser's: the phone shares).
+ */
+@Composable
+private fun RouteActions(vm: AppViewModel, enabled: Boolean) {
+    val context = LocalContext.current
+    val resources = LocalResources.current
+    val scope = rememberCoroutineScope()
+    var failed by remember { mutableStateOf(false) }
+    val gpx = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/gpx+xml")) { uri ->
+        val text = vm.tripGpx()
+        if (uri == null || text == null) return@rememberLauncherForActivityResult
+        scope.launch {
+            failed = !withContext(Dispatchers.IO) {
+                runCatching { context.contentResolver.openOutputStream(uri, "wt")?.use { it.write(text.toByteArray()) } != null }.getOrDefault(false)
+            }
+        }
+    }
+    val link = vm.tripLink()
+    Row(Modifier.padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        if (link != null) {
+            TextButton(
+                onClick = {
+                    val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, link)
+                    context.startActivity(Intent.createChooser(send, null))
+                },
+                enabled = enabled,
+                modifier = Modifier.testTag("shareTrip"),
+            ) {
+                OwmIcon(R.drawable.ic_share, null, size = 16.dp)
+                Text(stringResource(R.string.share), Modifier.padding(start = 6.dp))
+            }
+        }
+        TextButton(
+            onClick = { gpx.launch("openwebmap-route-${java.time.LocalDate.now()}.gpx") },
+            enabled = enabled,
+            modifier = Modifier.testTag("exportRouteGpx"),
+        ) {
+            OwmIcon(R.drawable.ic_download, null, size = 16.dp)
+            Text(stringResource(R.string.exportRouteGpx), Modifier.padding(start = 6.dp))
+        }
+    }
+    if (failed) Text(resources.getString(R.string.exportFailed), Modifier.padding(horizontal = 16.dp), color = MaterialTheme.colorScheme.error)
 }

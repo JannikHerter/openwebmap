@@ -28,6 +28,7 @@ import org.openwebmap.app.core.text.parseNavigationUri
 import org.openwebmap.app.core.text.parseShared
 import org.openwebmap.app.core.text.liveIn
 import org.openwebmap.app.core.text.placeLinkIn
+import org.openwebmap.app.core.text.directionsLinkIn
 import org.openwebmap.app.core.text.transferIn
 import org.openwebmap.app.data.resolvesToLan
 import org.openwebmap.app.ui.AppViewModel
@@ -243,7 +244,7 @@ fun incomingFrom(intent: Intent?, serverUrl: String): Incoming? {
     return when (intent.action) {
         Intent.ACTION_VIEW -> {
             val uri = intent.dataString ?: return null
-            parseGeoUri(uri) ?: parseNavigationUri(uri) ?: liveIn(uri, serverUrl) ?: transferIn(uri)?.let(Incoming::Import) ?: placeLinkIn(uri)
+            parseGeoUri(uri) ?: parseNavigationUri(uri) ?: liveIn(uri, serverUrl) ?: transferIn(uri)?.let(Incoming::Import) ?: placeLinkIn(uri) ?: directionsLinkIn(uri)
         }
         // "navigate to" from the car's side arriving on the phone: directions, not just the place
         CAR_ACTION_NAVIGATE -> {
@@ -251,14 +252,14 @@ fun incomingFrom(intent: Intent?, serverUrl: String): Incoming? {
             when (val target = parseGeoUri(uri) ?: parseNavigationUri(uri)) {
                 is Incoming.Spot -> target.copy(navigate = true)
                 is Incoming.Query -> target.copy(navigate = true)
-                is Incoming.Live, is Incoming.Open, is Incoming.Import, null -> null
+                is Incoming.Live, is Incoming.Open, is Incoming.Import, is Incoming.Directions, null -> null
             }
         }
         Intent.ACTION_SEND -> {
             val text = intent.getStringExtra(Intent.EXTRA_TEXT).orEmpty()
             // a live location link shared to the app (from a messenger: any server's links reach
             // the app this way, without the system's verified links)
-            liveIn(text, serverUrl) ?: transferIn(text)?.let(Incoming::Import) ?: placeLinkIn(text) ?: parseShared(intent.getStringExtra(Intent.EXTRA_SUBJECT).orEmpty(), text)
+            liveIn(text, serverUrl) ?: transferIn(text)?.let(Incoming::Import) ?: placeLinkIn(text) ?: directionsLinkIn(text) ?: parseShared(intent.getStringExtra(Intent.EXTRA_SUBJECT).orEmpty(), text)
         }
         else -> null
     }

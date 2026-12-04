@@ -484,4 +484,5 @@
     <string name="lezZeroEmission">Null-Emissions-Zone für Transporter und Lkw</string>
     <string name="lezCheckVehicle">prüfen Sie, ob Ihr Fahrzeug einfahren darf</string>
     <string name="lezInfo">Regeln</string>
+    <string name="exportRouteGpx">GPX-Datei</string>
 </resources>

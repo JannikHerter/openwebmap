@@ -72,6 +72,7 @@ const ICONS: Record<string, string> = {
   edit: "pencil",
   // the route's traffic lights (RoadBreakdown.tsx)
   traffic_light: "traffic-cone",
+  download: "download",
   navigation: "navigation",
   north: "navigation-2",
   settings: "settings",

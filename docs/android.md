@@ -266,8 +266,11 @@ Signing for releases is not set up yet.
 
 ### Links
 
-The web app's links open in the app: places (`/?place=…`), live locations (`/?live=…#k=…`)
-and saved places from another device (`/#import=…`). Two ways in:
+The web app's links open in the app: places (`/?place=…`), trips (`/?dir=…&mode=…`, with
+their route options and time; the options are the trip's, not stored as the phone's, as in
+the web app), live locations (`/?live=…#k=…`) and saved places from another device
+(`/#import=…`). The directions panel shares its trip as such a link and saves the route as a
+GPX file (`core/text/Share.kt` `directionsLink`, the web app's `RouteActions`). Two ways in:
 
 - **Opened** (a tap on a link): an intent filter for the server the build is made for (its
   host from `-Powm.serverUrl`; debug builds: `localhost`, for `adb shell am start -d
@@ -279,7 +282,7 @@ and saved places from another device (`/#import=…`). Two ways in:
   that, Android asks or opens the browser. A server under a path (`/owm/`) is not covered.
 - **Shared to the app** ("Share" → OpenWebMap): any server's links, for self-hosted servers
   that the release wasn't built for, or one whose fingerprint doesn't match (a self-built APK
-  on a public server). Place and import links carry their data and open from any server; live
+  on a public server). Place, trip and import links carry their data and open from any server; live
   links are followed for the configured server only.
 
 Chosen over one filter per server (impossible: the hosts are fixed when the app is built) and

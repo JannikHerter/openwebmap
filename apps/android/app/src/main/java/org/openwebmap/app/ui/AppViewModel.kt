@@ -99,6 +99,9 @@ import org.openwebmap.app.core.offline.regionNear
 import org.openwebmap.app.core.text.Incoming
 import org.openwebmap.app.core.api.NoteResult
 import org.openwebmap.app.core.api.LezZone
+import org.openwebmap.app.core.text.directionsLink
+import org.openwebmap.app.core.text.routeOptionsFrom
+import org.openwebmap.app.core.text.toGPXRoute
 import org.openwebmap.app.map.Sketch
 import org.openwebmap.app.core.api.RoadBreakdown
 import org.openwebmap.app.core.api.zonesOnRoute
@@ -199,6 +202,12 @@ data class UiState(
     val transitPaging: Boolean = false,
     /** The connection that is open (its legs are on the map). */
     val itinerary: TransitItinerary? = null,
+    /**
+     * The route options of a trip opened from a link, for that trip only: they aren't stored as
+     * this device's (web: the options of a URL are not remembered until changed). Null: the
+     * settings' own.
+     */
+    val linkOptions: RouteOptions? = null,
     /** When to leave, or to arrive (`arriveBy`), epoch ms; null: now. */
     val tripTime: Long? = null,
     val arriveBy: Boolean = false,
@@ -911,7 +920,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         if (route.mode != TravelMode.CAR || c.offlineActive) return emptyList()
         val all = c.lez.all()
         return withContext(Dispatchers.Default) {
-            zonesOnRoute(route.shape, all, prefs.value.routing.vehicle, java.time.LocalDate.now().toString(), route.maneuvers)
+            zonesOnRoute(route.shape, all, routing.vehicle, java.time.LocalDate.now().toString(), route.maneuvers)
         }
     }
 
@@ -1276,7 +1285,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         _ui.update {
             it.copy(
                 from = null, to = place, via = emptyList(), routes = emptyList(), selectedRoute = 0, incidents = emptyList(),
-                transit = null, itinerary = null, tripTime = null, arriveBy = false,
+                transit = null, itinerary = null, tripTime = null, arriveBy = false, linkOptions = null,
             )
         }
         push(Panel.DIRECTIONS)
@@ -1315,14 +1324,65 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         loadRoutes()
     }
 
+    /** The route options of the trip: a link's, or the settings' own. */
+    private val routing: RouteOptions get() = _ui.value.linkOptions ?: prefs.value.routing
+
+    /** A change of the options: from then on they are this device's, the link's ones included (as the web app's). */
     fun setOptions(options: RouteOptions) {
-        c.settings.update { it.copy(routeOptions = options) }
+        val link = _ui.value.linkOptions
+        c.settings.update { it.copy(routeOptions = options, wheelchair = link?.wheelchair ?: it.wheelchair) }
+        _ui.update { it.copy(linkOptions = null) }
         loadRoutes(keepShown = true)
     }
 
     fun setWheelchair(on: Boolean) {
-        c.settings.update { it.copy(wheelchair = on) }
+        val link = _ui.value.linkOptions
+        c.settings.update { if (link != null) it.copy(routeOptions = link, wheelchair = on) else it.copy(wheelchair = on) }
+        _ui.update { it.copy(linkOptions = null) }
         loadRoutes()
+    }
+
+    /** A trip opened from a link of the web app (`?dir=…`): its stops, mode, options and time. */
+    private fun openTrip(trip: Incoming.Directions) {
+        val transit = trip.mode == "transit"
+        val mode = when (trip.mode) {
+            "bicycle" -> TravelMode.BIKE
+            "pedestrian" -> TravelMode.WALK
+            else -> TravelMode.CAR
+        }
+        val own = prefs.value.routing
+        val options = routeOptionsFrom(trip.params, trip.mode, own)
+        c.settings.update { it.copy(mode = if (transit) it.mode else mode, transit = transit) }
+        val to = trip.stops.last() ?: return
+        _ui.update {
+            it.copy(
+                from = trip.stops.first(), to = to, via = trip.stops.drop(1).dropLast(1).filterNotNull(),
+                routes = emptyList(), selectedRoute = 0, incidents = emptyList(), transit = null, itinerary = null,
+                tripTime = trip.timeMs, arriveBy = trip.arriveBy, linkOptions = options.takeIf { o -> o != own },
+            )
+        }
+        push(Panel.DIRECTIONS)
+        _camera.trySend(CameraCommand.FlyTo(to.lngLat, max(viewZoom, 13.0)))
+        loadRoutes()
+    }
+
+    /** The link of the trip on the screen, for the web app and this app (web: RouteActions' share). */
+    fun tripLink(): String? {
+        val s = _ui.value
+        val to = s.to ?: return null
+        val p = prefs.value
+        if (p.serverUrl.isEmpty()) return null
+        return directionsLink(p.serverUrl, listOf(s.from) + s.via + to, p.mode, p.transit, routing, s.tripTime, s.arriveBy)
+    }
+
+    /** The route on the screen as a GPX file's text (web: RouteActions' "Export GPX"). */
+    fun tripGpx(): String? {
+        val s = _ui.value
+        val route = s.route ?: return null
+        val to = s.to ?: return null
+        val start = s.from ?: Place(id = "my-location", name = c.strings.myLocation, lngLat = route.shape.first(), isMyLocation = true)
+        val stops = listOf(start) + s.via + to
+        return toGPXRoute(stops.joinToString(" → ") { it.name }, route.shape, stops.map { it.name to it.lngLat })
     }
 
     /** When to leave (or to arrive); null: now. */
@@ -1488,7 +1548,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         _ui.update { it.copy(optimizeLoad = Load.LOADING) }
         viewModelScope.launch {
             val order = try {
-                c.router.optimizeStopOrder(listOf(start) + s.via.map { it.lngLat } + to.lngLat, prefs.value.mode, prefs.value.routing)
+                c.router.optimizeStopOrder(listOf(start) + s.via.map { it.lngLat } + to.lngLat, prefs.value.mode, routing)
             } catch (_: RoutingException) {
                 null
             }
@@ -1533,7 +1593,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         routeJob?.cancel()
         routeJob = viewModelScope.launch {
             try {
-                val page = c.transit.plan(TransitQuery(from, to.lngLat, s.tripTime, s.arriveBy, cursor, wheelchair = prefs.value.wheelchair))
+                val page = c.transit.plan(TransitQuery(from, to.lngLat, s.tripTime, s.arriveBy, cursor, wheelchair = routing.wheelchair))
                 _ui.update {
                     val now = it.transit ?: return@update it.copy(transitPaging = false)
                     val known = now.itineraries.map { i -> i.id }.toSet()
@@ -1559,7 +1619,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     private suspend fun loadTransit(start: LngLat, to: Place, s: UiState) {
         try {
-            val plan = c.transit.plan(TransitQuery(start, to.lngLat, s.tripTime, s.arriveBy, wheelchair = prefs.value.wheelchair))
+            val plan = c.transit.plan(TransitQuery(start, to.lngLat, s.tripTime, s.arriveBy, wheelchair = routing.wheelchair))
             transitFrom = start
             val found = plan.itineraries.isNotEmpty() || plan.walk != null
             _ui.update { it.copy(transit = plan, routeLoad = if (found) RouteLoad.READY else RouteLoad.NO_ROUTE) }
@@ -1592,7 +1652,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         evJob?.cancel()
         val s = _ui.value
         val route = s.route
-        val options = prefs.value.routing
+        val options = routing
         if (route == null || prefs.value.transit || route.mode != TravelMode.CAR || !options.electric) {
             _ui.update { it.copy(ev = null) }
             return
@@ -1707,7 +1767,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             )
         }
         val mode = prefs.value.mode
-        val options = prefs.value.routing
+        val options = routing
         routeJob = viewModelScope.launch {
             val start = s.from?.lngLat ?: run {
                 if (!c.location.hasPermission) null
@@ -1827,7 +1887,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         c.navigation.start(
             route = route,
             waypoints = listOf(start) + s.via + to,
-            options = prefs.value.routing,
+            options = routing,
             // an alternative chosen on purpose is only left for a route that beats the fastest
             fastestTimeS = s.routes.firstOrNull()?.timeS?.takeIf { s.selectedRoute > 0 },
             simulation = if (simulate) Simulation(speedup = c.simulationSpeedup) else null,
@@ -1897,6 +1957,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         when (incoming) {
             is Incoming.Live, is Incoming.Import -> Unit
             is Incoming.Open -> showPlace(incoming.place)
+            is Incoming.Directions -> openTrip(incoming)
             is Incoming.Spot -> {
                 val place = pin(incoming.lngLat, incoming.name)
                 if (incoming.navigate) driveTo(place) else showPlace(place)

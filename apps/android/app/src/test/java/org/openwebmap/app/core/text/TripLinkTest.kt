@@ -1,0 +1,117 @@
+package org.openwebmap.app.core.text
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.openwebmap.app.core.geo.LngLat
+import org.openwebmap.app.core.model.BikeType
+import org.openwebmap.app.core.model.Place
+import org.openwebmap.app.core.model.RouteOptions
+import org.openwebmap.app.core.model.TravelMode
+import org.openwebmap.app.core.model.Vehicle
+import java.time.Instant
+
+/** Port of the trip parts of the web app's lib/url.test.ts, both ways (the phone makes and reads the links). */
+class TripLinkTest {
+    @Test
+    fun `restores mode=transit with a departure or arrival time`() {
+        val trip = directionsLinkIn(
+            "https://owm.example/?dir=6.9583,50.9430;6.7942,51.2199&names=K%C3%B6ln%20Hbf|D%C3%BCsseldorf%20Hbf&mode=transit&at=2026-11-23T07:30:00.000Z&arrive=1",
+        )!!
+        assertEquals("transit", trip.mode)
+        assertEquals(listOf("Köln Hbf", "Düsseldorf Hbf"), trip.stops.map { it?.name })
+        assertEquals(Instant.parse("2026-11-23T07:30:00Z").toEpochMilli(), trip.timeMs)
+        assertTrue(trip.arriveBy)
+    }
+
+    @Test
+    fun `leaves now without a time, and ignores a broken one`() {
+        assertNull(directionsLinkIn("https://x.example/?dir=6.95,50.94;6.79,51.22&mode=transit")!!.timeMs)
+        val broken = directionsLinkIn("https://x.example/?dir=6.95,50.94;6.79,51.22&mode=transit&at=soon&arrive=1")!!
+        assertNull(broken.timeMs)
+        assertFalse(broken.arriveBy)
+    }
+
+    @Test
+    fun `a wheelchair walk and a truck route keep their options`() {
+        val walk = routeOptionParams(RouteOptions(wheelchair = true), "pedestrian")
+        assertEquals(listOf("wc" to "1"), walk)
+        assertTrue(routeOptionsFrom(walk.toMap(), "pedestrian", RouteOptions()).wheelchair)
+        val truck = routeOptionParams(RouteOptions(vehicle = Vehicle.TRUCK, truckHeightM = 3.8, avoidTolls = true), "auto")
+        assertEquals(mapOf("veh" to "truck", "th" to "3.8", "tw" to "18", "avoid" to "tolls"), truck.toMap())
+        val back = routeOptionsFrom(truck.toMap(), "auto", RouteOptions())
+        assertEquals(Vehicle.TRUCK, back.vehicle)
+        assertEquals(3.8, back.truckHeightM, 0.0)
+        assertTrue(back.avoidTolls)
+        assertFalse(back.avoidHighways)
+    }
+
+    @Test
+    fun `adds nothing for the defaults and ignores nonsense`() {
+        assertEquals(emptyList<Pair<String, String>>(), routeOptionParams(RouteOptions(), "auto"))
+        val o = routeOptionsFrom(mapOf("veh" to "tank", "th" to "99"), "auto", RouteOptions())
+        assertEquals(Vehicle.CAR, o.vehicle)
+        assertEquals(4.0, o.truckHeightM, 0.0)
+    }
+
+    @Test
+    fun `a link without options means the defaults, not this device's preferences`() {
+        val mine = RouteOptions(vehicle = Vehicle.SCOOTER, avoidTolls = true, avoidFerries = true, evRangeKm = 0, bikeType = BikeType.ROAD)
+        val car = routeOptionsFrom(mapOf("dir" to "1,2;3,4"), "auto", mine)
+        assertEquals(Vehicle.CAR, car.vehicle)
+        assertFalse(car.avoidTolls)
+        assertFalse(car.avoidFerries)
+        assertEquals(BikeType.CITY, routeOptionsFrom(emptyMap(), "bicycle", mine).bikeType)
+        // what the trip's mode doesn't use stays this device's
+        assertEquals(BikeType.ROAD, car.bikeType)
+    }
+
+    @Test
+    fun `keeps 'route around planned closures'`() {
+        val p = routeOptionParams(RouteOptions(avoidPlanned = true), "auto").toMap()
+        assertEquals("planned", p["avoid"])
+        assertTrue(routeOptionsFrom(p, "auto", RouteOptions()).avoidPlanned)
+    }
+
+    @Test
+    fun `an empty start is the device's position, a link without a destination none`() {
+        val trip = directionsLinkIn("https://x.example/?dir=,;6.7735,51.2277&mode=auto")!!
+        assertNull(trip.stops.first())
+        assertEquals(LngLat(6.7735, 51.2277), trip.stops.last()!!.lngLat)
+        assertNull(directionsLinkIn("https://x.example/?dir=6.7735,51.2277;&mode=auto"))
+        assertNull(directionsLinkIn("https://x.example/?place=6.95,50.94"))
+    }
+
+    @Test
+    fun `charging stops keep being charging stations`() {
+        val trip = directionsLinkIn("https://x.example/?dir=6.96,50.94;9.0,51.5;13.4,52.5&names=K|Ionity|B&chg=1&mode=auto&ev=250")!!
+        assertEquals("amenity=charging_station", trip.stops[1]!!.category)
+        assertNull(trip.stops[0]!!.category)
+        assertEquals(250, routeOptionsFrom(trip.params, trip.mode, RouteOptions()).evRangeKm)
+    }
+
+    @Test
+    fun `makes links the web app and the phone read the same trip from`() {
+        val dom = Place("w1", "Kölner Dom", LngLat(6.9583, 50.9413), osmType = "way", osmId = 1)
+        val ionity = Place("c1", "Ionity", LngLat(9.0, 51.5), category = "amenity=charging_station")
+        val berlin = Place("n2", "Berlin & Co", LngLat(13.4, 52.5))
+        val at = Instant.parse("2026-12-24T08:00:00Z").toEpochMilli()
+        val link = directionsLink("https://owm.example/", listOf(null, dom, ionity, berlin), TravelMode.CAR, transit = false, RouteOptions(evRangeKm = 300), at)
+        assertEquals(
+            "https://owm.example/?dir=%3B6.958300%2C50.941300%3B9.000000%2C51.500000%3B13.400000%2C52.500000" +
+                "&names=%7CK%C3%B6lner%20Dom%7CIonity%7CBerlin%20%26%20Co&chg=2&mode=auto&ev=300&at=2026-12-24T08%3A00%3A00Z",
+            link,
+        )
+        val back = directionsLinkIn(link)!!
+        assertEquals(listOf(null, "Kölner Dom", "Ionity", "Berlin & Co"), back.stops.map { it?.name })
+        assertEquals("amenity=charging_station", back.stops[2]!!.category)
+        assertEquals(at, back.timeMs)
+        assertEquals(300, routeOptionsFrom(back.params, back.mode, RouteOptions()).evRangeKm)
+        // a walk has no time; public transport has its mode
+        assertEquals("pedestrian", directionsLinkIn(directionsLink("https://o.example", listOf(dom, berlin), TravelMode.WALK, false, RouteOptions(), at))!!.mode)
+        assertFalse(directionsLink("https://o.example", listOf(dom, berlin), TravelMode.WALK, false, RouteOptions(), at).contains("at="))
+        assertTrue(directionsLink("https://o.example", listOf(dom, berlin), TravelMode.WALK, true, RouteOptions(), at, arriveBy = true).endsWith("mode=transit&at=2026-12-24T08%3A00%3A00Z&arrive=1"))
+    }
+}

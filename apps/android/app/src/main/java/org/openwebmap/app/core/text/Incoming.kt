@@ -25,6 +25,19 @@ sealed interface Incoming {
 
     /** Saved places sent from another device (`#import=…`, see Transfer.kt): added when the user says so. */
     data class Import(val value: String) : Incoming
+
+    /**
+     * A trip of the web app (`?dir=…&mode=…`, see Share.kt `directionsLink`): start (null: the
+     * device's position), stops, destination; the web app's `mode`; the link's other parameters
+     * for `routeOptionsFrom`; when to leave or arrive.
+     */
+    data class Directions(
+        val stops: List<Place?>,
+        val mode: String,
+        val params: Map<String, String>,
+        val timeMs: Long? = null,
+        val arriveBy: Boolean = false,
+    ) : Incoming
 }
 
 private val LIVE_LINK = Regex("\\bhttps?://\\S*[?&]live=[A-Za-z0-9_-]{16}\\S*", RegexOption.IGNORE_CASE)
@@ -91,6 +104,48 @@ fun placeLinkIn(text: String): Incoming.Open? {
             osmId = osmId.takeIf { osmType != null },
             isPin = osmId == null && name == null,
         ),
+    )
+}
+
+private val WEB_MODES = setOf("auto", "bicycle", "pedestrian", "transit")
+
+/** At most a start, 25 stops and a destination, as the app plans them. */
+private const val MAX_STOPS = 27
+
+/**
+ * The trip in a link of the web app (`https://…/?dir=6.95,50.94;6.97,50.93&names=A|B&mode=auto`),
+ * as its lib/url.ts reads it; null for any other link, or one without a destination. Of any
+ * server, like a place link.
+ */
+fun directionsLinkIn(text: String): Incoming.Directions? {
+    val link = Regex("\\bhttps?://\\S*[?&]dir=\\S*", RegexOption.IGNORE_CASE).find(text)?.value ?: return null
+    val params = queryParams(link.substringBefore('#').substringAfter('?', ""))
+    val parts = params["dir"]?.split(';')?.takeIf { it.size in 2..MAX_STOPS } ?: return null
+    val names = params["names"].orEmpty().split('|')
+    val charging = params["chg"].orEmpty().split(',').mapNotNull { it.toIntOrNull() }.toSet()
+    val stops = parts.mapIndexed { i, part ->
+        val xy = part.split(',')
+        if (xy.size != 2 || xy.any { it.isBlank() }) return@mapIndexed null
+        val lon = number(xy[0])
+        val lat = number(xy[1])
+        if (lon == null || lat == null || lon !in -180.0..180.0 || lat !in -90.0..90.0) return@mapIndexed null
+        Place(
+            id = "pin:$part",
+            name = names.getOrNull(i)?.take(MAX_NAME)?.ifBlank { null } ?: "%.5f, %.5f".format(java.util.Locale.ROOT, lat, lon),
+            lngLat = LngLat(lon, lat),
+            isPin = true,
+            category = "amenity=charging_station".takeIf { i in charging && i > 0 && i < parts.size - 1 },
+        )
+    }
+    // the app plans to a destination; stops on the way that aren't places are left out
+    if (stops.last() == null) return null
+    val time = params["at"]?.let { runCatching { java.time.Instant.parse(it).toEpochMilli() }.getOrNull() }
+    return Incoming.Directions(
+        stops = listOf(stops.first()) + stops.drop(1).dropLast(1).filterNotNull() + stops.last(),
+        mode = params["mode"]?.takeIf { it in WEB_MODES } ?: "auto",
+        params = params,
+        timeMs = time,
+        arriveBy = params["arrive"] == "1" && time != null,
     )
 }
 
