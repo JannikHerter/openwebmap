@@ -274,6 +274,8 @@ data class UiState(
      * missing = not known (yet), null = no route that way (web: `useModeDurations`).
      */
     val modeTimes: Map<String, Double?> = emptyMap(),
+    /** The trip `modeTimes` were asked for (it goes with them when the panels are cleared). */
+    val modeTimesFor: List<Any?>? = null,
     /** A car trip planned ahead: the roadworks and closures scheduled on the route then. */
     val planned: List<TrafficEvent> = emptyList(),
     /** Those couldn't be looked up (all or part of the route). */
@@ -663,6 +665,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     fun home() {
         routeJob?.cancel()
+        modeTimesJob?.cancel()
         incidentsJob?.cancel()
         extrasJob?.cancel()
         reachJob?.cancel()
@@ -2135,7 +2138,6 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     private var modeTimesJob: Job? = null
-    private var modeTimesKey: List<Any?>? = null
 
     /**
      * The other modes' times on the tabs (web: DirectionsPanel.tsx `useModeDurations`): asked
@@ -2145,15 +2147,13 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         // along a GPX track the other modes' times would be for the direct route
         if (s.activeTrack != null && current != TRANSIT_TAB) {
             modeTimesJob?.cancel()
-            modeTimesKey = null
-            _ui.update { it.copy(modeTimes = emptyMap()) }
+            _ui.update { it.copy(modeTimes = emptyMap(), modeTimesFor = null) }
             return
         }
         val key = listOf(points, options, s.tripTime, s.arriveBy)
-        if (key == modeTimesKey) return
-        modeTimesKey = key
+        if (key == _ui.value.modeTimesFor) return
         modeTimesJob?.cancel()
-        _ui.update { it.copy(modeTimes = emptyMap()) }
+        _ui.update { it.copy(modeTimes = emptyMap(), modeTimesFor = key) }
         modeTimesJob = viewModelScope.launch {
             launch {
                 val skip = TravelMode.entries.firstOrNull { it.name == current }

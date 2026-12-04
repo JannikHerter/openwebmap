@@ -429,6 +429,24 @@ class AppFlowTest {
     }
 
     @Test
+    fun theOtherModesTimesComeBackForTheSameTripAfterHome() {
+        org.junit.Assume.assumeFalse("the recorded answers", live)
+        launch()
+        lateinit var vm: AppViewModel
+        scenario!!.onActivity { vm = ViewModelProvider(it)[AppViewModel::class.java] }
+        val all = setOf("CAR", "BIKE", "WALK", "TRANSIT")
+        repeat(2) {
+            searchAndChoose("Rudolfplatz")
+            waitForTag("directionsButton")
+            compose.onNodeWithTag("directionsButton").performClick()
+            waitForTag("route-0")
+            compose.waitUntil(10_000) { vm.ui.value.modeTimes.keys.containsAll(all) }
+            InstrumentationRegistry.getInstrumentation().runOnMainSync { vm.home() }
+            compose.waitUntil(5_000) { vm.ui.value.modeTimes.isEmpty() }
+        }
+    }
+
+    @Test
     fun publicTransportListsConnectionsAndOpensOne() {
         org.junit.Assume.assumeFalse("the recorded connections", live)
         launch()
