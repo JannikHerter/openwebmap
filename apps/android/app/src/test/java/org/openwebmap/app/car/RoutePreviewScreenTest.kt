@@ -186,6 +186,20 @@ class RoutePreviewScreenTest : CarTest() {
     }
 
     @Test
+    fun `a router that fails on the way through the chargers is not said to be a missing charger`() {
+        container.settings.update { it.copy(routeOptions = RouteOptions(evRangeKm = 1)) }
+        http.chargersAlong = true
+        val screen = preview()
+        http.routeAnswer = HttpResponse(500, "")
+        screen.template().actionStrip!!.actions.single().click()
+        idle(1000)
+        val template = screen.template()
+        assertEquals(2, template.itemList!!.rows.size)
+        assertTrue(template.itemList!!.rows[0].texts.any { "Routing is not available right now." in it.toString() })
+        assertTrue(template.itemList!!.rows[0].texts.none { "No fast charger" in it.toString() })
+    }
+
+    @Test
     fun `no route and too far are said as such`() {
         http.routeAnswer = HttpResponse(400, """{"error_code":442,"error":"No path could be found for input"}""")
         assertEquals("No route found.", preview().problem())

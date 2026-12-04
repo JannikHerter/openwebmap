@@ -202,7 +202,8 @@ class RoutePreviewScreen(private val env: CarEnv, private val target: Target) : 
             if (added.isNullOrEmpty() || on.size + added.size > MAX_STOPS) return@launch failed(R.string.evNoCharger)
             when (val next = routesTo(s.from, (on + added).sortedBy { it.alongM }, to, s.options)) {
                 // no way through those chargers: the routes without them stay (as on the phone)
-                is State.Failed -> failed(R.string.evNoCharger)
+                // a server that can't be reached is not a missing charger
+                is State.Failed -> failed(if (next.problem == Problem.ERROR) R.string.routeError else R.string.evNoCharger)
                 else -> {
                     selected = 0
                     state = next
