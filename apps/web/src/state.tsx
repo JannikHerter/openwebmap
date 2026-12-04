@@ -116,7 +116,7 @@ export type Action =
   | { type: "swapWaypoints" }
   /**
    * Replace all waypoints at once (e.g. after optimising the stop order). `basedOn`: the
-   * `routeRequestKey` the result was computed for; when the trip has changed since (a newer
+   * `tripKey` the result was computed for; when the trip has changed since (a newer
    * reorder, another mode), the late result is dropped.
    */
   | { type: "setWaypoints"; waypoints: Array<Place | null>; basedOn?: string }
@@ -252,6 +252,14 @@ function clearRoutes(state: AppState): AppState {
  * What a route request depends on: the router is asked again when this changes. Public
  * transport ignores the street options; bike and walking times don't depend on the clock.
  */
+/**
+ * The trip as the user sees it: the route request plus every stop row, empty ones included.
+ * A late result (optimised order, junction plan) made for another trip is dropped.
+ */
+export function tripKey(state: AppState): string {
+  return JSON.stringify([routeRequestKey(state), state.waypoints.map((w) => w?.lngLat ?? null)]);
+}
+
 export function routeRequestKey(state: AppState): string {
   const { waypoints, mode, options, transitTime } = state;
   return JSON.stringify([
@@ -341,10 +349,10 @@ export function reducer(state: AppState, action: Action): AppState {
     case "swapWaypoints":
       return reorder(state, [...state.waypoints].reverse());
     case "setWaypoints":
-      if (action.basedOn !== undefined && action.basedOn !== routeRequestKey(state)) return state;
+      if (action.basedOn !== undefined && action.basedOn !== tripKey(state)) return state;
       return reorder(state, action.waypoints);
     case "setTrack":
-      if (action.basedOn !== undefined && action.basedOn !== routeRequestKey(state)) return state;
+      if (action.basedOn !== undefined && action.basedOn !== tripKey(state)) return state;
       return {
         ...clearRoutes(state),
         view: "directions",

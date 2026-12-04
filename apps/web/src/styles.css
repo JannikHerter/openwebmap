@@ -1091,6 +1091,15 @@ details[open] > summary:not(.plain)::after {
   transition: opacity 0.15s;
 }
 
+.waypoint-grip[aria-expanded="true"] {
+  background: var(--bg-hover);
+  opacity: 1;
+}
+
+.waypoint-grip[data-pointer]:focus-visible {
+  outline: none;
+}
+
 /* "move up / down" for a press on the handle: reordering without dragging */
 .grip-menu {
   position: absolute;
@@ -1435,21 +1444,27 @@ details[open] > summary:not(.plain)::after {
 .route-summary {
   /* below the visible part of the panel it waits at the bottom edge (see StickySummary) */
   position: sticky;
-  /* past the panel's 16px bottom padding, and 1px over the edge: then it counts as stuck */
+  /* the sticky area ends at the panel's 16px bottom padding: this puts it at the edge and
+     1px over it, which is how StickySummary sees that it is stuck */
   bottom: -17px;
   z-index: 3;
   display: flex;
   justify-content: space-between;
   align-items: center;
   gap: 12px;
-  margin: 8px -16px 0;
-  padding: 6px 16px;
+  margin: 4px -16px 0;
+  /* the same stuck or not: Start doesn't jump */
+  padding: 10px 16px;
   background: var(--bg-elevated);
 }
 
+/* what scrolls into view (a focused route, an opened card) stops above the stuck summary */
+.panel-body:has(.route-summary) {
+  scroll-padding-bottom: 96px;
+}
+
 .route-summary.stuck {
-  /* 17px of it are below the edge (see bottom) */
-  padding-block: 10px 29px;
+  padding-bottom: calc(10px + env(safe-area-inset-bottom));
   box-shadow:
     0 -1px 0 var(--border),
     0 -8px 16px -8px rgb(0 0 0 / 0.18);
@@ -3415,6 +3430,7 @@ details[open] > summary:not(.plain)::after {
   /* paper is white: a dark theme prints with the light colours */
   :root[data-theme="dark"] {
     color-scheme: light;
+    --field-border: #cfd4db;
     --bg: #ffffff;
     --bg-elevated: #ffffff;
     --bg-muted: #f3f4f6;

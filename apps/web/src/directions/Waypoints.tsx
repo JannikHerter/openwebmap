@@ -44,7 +44,7 @@ export function Waypoints({ optimize }: { optimize: React.ReactNode }) {
     const grip = list.current?.querySelectorAll<HTMLElement>(".waypoint-grip")[menu];
     const inside = (el: EventTarget | null) =>
       el instanceof Node &&
-      (!!list.current?.querySelector(".grip-menu")?.contains(el) || el === grip);
+      (!!list.current?.querySelector(".grip-menu")?.contains(el) || !!grip?.contains(el));
     if (menuByKey.current)
       list.current?.querySelector<HTMLElement>(".grip-menu button:not(:disabled)")?.focus();
     const onDown = (ev: PointerEvent) => {
@@ -96,7 +96,6 @@ export function Waypoints({ optimize }: { optimize: React.ReactNode }) {
     const second = rows?.[1];
     if (!first || !second) return;
     e.preventDefault();
-    setMenu(undefined);
     dragged.current = false;
     const pitch = second.getBoundingClientRect().top - first.getBoundingClientRect().top;
     const startY = e.clientY;
@@ -136,6 +135,8 @@ export function Waypoints({ optimize }: { optimize: React.ReactNode }) {
       pointerY = ev.clientY;
       // a press that doesn't move is a click: it opens the move menu instead
       if (!dragged.current && Math.abs(pointerY - startY) < 4) return;
+      // a drag, not a press: an open move menu goes away
+      if (!dragged.current) setMenu(undefined);
       dragged.current = true;
       update();
       if (!frame) frame = requestAnimationFrame(autoScroll);
@@ -229,6 +230,8 @@ export function Waypoints({ optimize }: { optimize: React.ReactNode }) {
               aria-describedby={hintId}
               title={t("moveStop")}
               aria-expanded={menu === i}
+              // opened by a click or tap: a pressed look instead of the keyboard's focus ring
+              data-pointer={menu === i && !menuByKey.current ? "" : undefined}
               {...(menu === i ? { "aria-controls": `${hintId}-menu` } : {})}
               onPointerDown={(e) => startDrag(e, i)}
               onClick={(e) => {

@@ -7,13 +7,7 @@ import { countryAt, inCountries } from "../lib/region.ts";
 import { LiveShare, LiveShareSection } from "../live/LiveShare.tsx";
 import { withOneLanguage } from "../nav/wording.ts";
 import type { Place } from "../search/photon.ts";
-import {
-  activeTrack,
-  routeRequestKey,
-  type TransitTime,
-  useAppState,
-  useDispatch,
-} from "../state.tsx";
+import { activeTrack, type TransitTime, tripKey, useAppState, useDispatch } from "../state.tsx";
 import { fetchSources } from "../traffic/api.ts";
 import { eventTitle } from "../traffic/labels.ts";
 import { useRouteIncidents } from "../traffic/useRouteIncidents.ts";
@@ -236,6 +230,16 @@ function RouteToolbar({ mode, options }: { mode: TravelMode; options: RouteOptio
   const [toolsMounted, setToolsMounted] = useState(false);
   if (shown === "tools" && !toolsMounted) setToolsMounted(true);
   const count = activeOptions(mode, options);
+  // an opened card comes into view with its buttons (on a phone it can open below the
+  // visible part); taller than the panel, the buttons stay at the top
+  useEffect(() => {
+    if (!shown) return;
+    const id = shown === "tools" ? `${panelId}-tools` : panelId;
+    document
+      .getElementById(id)
+      ?.closest(".route-extras")
+      ?.scrollIntoView({ block: "nearest", behavior: "smooth" });
+  }, [shown, panelId]);
   // text and chevron only: with an icon too, German, French and Dutch don't fit on one row
   // the count, not the settings' names: those don't fit in a button in every language
   const chip = (id: Extra, label: string, value?: number) => (
@@ -331,7 +335,7 @@ function OptimizeStops() {
   const places = waypoints as Place[];
   const run = () => {
     setStatus("busy");
-    const basedOn = routeRequestKey(state);
+    const basedOn = tripKey(state);
     optimizeStopOrder(
       places.map((p) => p.lngLat),
       mode,

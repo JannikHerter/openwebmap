@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Place } from "./search/photon.ts";
-import { activeTrack, initialState, isLoop, reducer, routeRequestKey } from "./state.tsx";
+import { activeTrack, initialState, isLoop, reducer, routeRequestKey, tripKey } from "./state.tsx";
 
 const place = (lon: number, name = `p${lon}`): Place => ({ id: name, name, lngLat: [lon, 51] });
 
@@ -49,7 +49,7 @@ describe("reducer", () => {
 
   it("drops a late result computed for a trip that has changed since", () => {
     const before = { ...initialState, waypoints: [place(6), place(7), place(8), place(9)] };
-    const basedOn = routeRequestKey(before);
+    const basedOn = tripKey(before);
     const moved = reducer(before, {
       type: "setWaypoints",
       waypoints: [place(7), place(6), place(8), place(9)],
@@ -66,6 +66,15 @@ describe("reducer", () => {
       basedOn,
     });
     expect(onTime.waypoints.map((w) => w?.name)).toEqual(["p6", "p8", "p7", "p9"]);
+    // an empty stop added meanwhile counts as a change too
+    const added = reducer(before, { type: "addWaypoint" });
+    expect(added.waypoints).toHaveLength(5);
+    const lateAfterAdd = reducer(added, {
+      type: "setWaypoints",
+      waypoints: [place(6), place(8), place(7), place(9)],
+      basedOn,
+    });
+    expect(lateAfterAdd.waypoints).toHaveLength(5);
   });
 
   it("keeps navigating when the start is replaced during a reroute", () => {

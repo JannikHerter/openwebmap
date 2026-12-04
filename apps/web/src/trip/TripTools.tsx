@@ -7,7 +7,7 @@ import { t } from "../lib/i18n.ts";
 import { gl } from "../map/gl.ts";
 import { useMap } from "../map/MapView.tsx";
 import type { Place } from "../search/photon.ts";
-import { activeTrack, isLoop, routeRequestKey, useAppState, useDispatch } from "../state.tsx";
+import { activeTrack, isLoop, tripKey, useAppState, useDispatch } from "../state.tsx";
 import { Icon } from "../ui/Icon.tsx";
 import {
   type JunctionNetwork,
@@ -293,7 +293,7 @@ function JunctionRoute({ mode, options }: { mode: StreetMode; options: RouteOpti
     const near = waypoints[0]?.lngLat ?? (center ? ([center.lng, center.lat] as LngLat) : null);
     if (!near) return;
     // the trip this plan is for: dropped by the reducer if the stops changed meanwhile
-    const basedOn = routeRequestKey(state);
+    const basedOn = tripKey(state);
     setBusy(true);
     try {
       const found = resolveJunctions(await loadJunctions(network), numbers, near);
