@@ -161,6 +161,11 @@ OwmApp.kt      AppContainer: everything that lives as long as the process
   `trace_route` in OSRM format on the route's shape, as the web app's `directions/routeDetails.ts`), shown
   from 2 km before a turn where some lanes don't lead on, on the phone and in the car (the
   step's lanes and their image).
+- **Traffic sources** (the layers menu; the web app's `traffic/TrafficPanel.tsx`): each feed
+  the traffic service polls, how fresh it is, how many reports it has and how many of them
+  are on the road network, its publisher and licence, and how many road segments live speeds
+  and closures put into routing (`/api/traffic/v1/sources`, asked again every 30 s while
+  open).
 - **Landmarks at turns** (`core/nav/Landmarks.kt`, the web app's `nav/wording.ts` and
   `useLandmark`): a named fuel station, church, supermarket … within 40 m of the next turn,
   from the basemap's own POIs of the map on the screen (the phone's or the car's,

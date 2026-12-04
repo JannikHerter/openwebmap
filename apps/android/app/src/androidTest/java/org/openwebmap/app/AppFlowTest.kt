@@ -512,6 +512,21 @@ class AppFlowTest {
     }
 
     @Test
+    fun theTrafficPanelSaysWhereTheDataComesFrom() {
+        org.junit.Assume.assumeFalse("the recorded answer", live)
+        launch()
+        compose.onNodeWithContentDescription(app.getString(R.string.layers)).performClick()
+        compose.onNodeWithTag("trafficSources").performClick()
+        waitForTag("trafficPanel")
+        waitForTag("liveRouting")
+        waitForText(app.getString(R.string.srcAutobahn))
+        assertEquals(0, shown("sourcesError"))
+        pressBack()
+        waitForTag("root")
+        assertEquals(0, shown("trafficPanel"))
+    }
+
+    @Test
     fun theMapsOwnPoisNameALandmarkAtATurn() {
         // the tiles come from the gateway (as every test's): a fuel station of the basemap in Köln
         launch()

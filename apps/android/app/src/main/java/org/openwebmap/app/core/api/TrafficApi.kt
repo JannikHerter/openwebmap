@@ -158,6 +158,32 @@ fun eventOnRoute(geometry: EventGeometry, route: List<LngLat>): Boolean {
 /** Up to this many points per request (the service takes 20,000 characters of polyline). */
 private const val ALONG_POINTS = 1500
 
+/** A traffic feed and how it is doing (packages/shared `SourceStatus`): the web app's TrafficPanel. */
+@Serializable
+data class SourceStatus(
+    val id: String = "",
+    /** In the publisher's language; ours where we have one (`sourceTitle`). */
+    val name: String = "",
+    val country: String = "",
+    val publisher: String = "",
+    val license: String = "",
+    val homepage: String = "",
+    val lastSuccessAt: String? = null,
+    val lastError: String? = null,
+    val itemCount: Int = 0,
+    /** Items placed on the road network (used for routing). */
+    val matchedCount: Int = 0,
+)
+
+@Serializable
+data class LiveTrafficStats(val enabled: Boolean = false, val edgesWithTraffic: Int = 0, val closedEdges: Int = 0)
+
+@Serializable
+data class SourcesResponse(val sources: List<SourceStatus> = emptyList(), val liveTraffic: LiveTrafficStats = LiveTrafficStats())
+
+/** How often the sources panel asks again while it is open (web: TrafficPanel's 30 s). */
+const val SOURCES_REFRESH_MS = 30_000L
+
 class TrafficApi(private val http: Http) {
     private fun bboxParam(b: BBox) =
         listOf(b.west, b.south, b.east, b.north).joinToString(",") { "%.4f".format(Locale.ROOT, it) }
@@ -170,6 +196,19 @@ class TrafficApi(private val http: Http) {
         )
         if (!res.ok) throw ApiException("traffic events: HTTP ${res.status}")
         return parseEvents(res.body)
+    }
+
+    /** Where the traffic data comes from and how fresh it is (`/v1/sources`); null without an answer. */
+    suspend fun sources(): SourcesResponse? {
+        val res = try {
+            http.get("/api/traffic/v1/sources")
+        } catch (_: ApiException) {
+            return null
+        }
+        if (!res.ok) return null
+        return runCatching { lenientJson.decodeFromString<SourcesResponse>(res.body) }.getOrNull()
+            // a homepage to open only over https
+            ?.let { r -> r.copy(sources = r.sources.map { if (it.homepage.startsWith("https://")) it else it.copy(homepage = "") }) }
     }
 
     /** One event in full (title, texts, times), for the details of a brief one. */

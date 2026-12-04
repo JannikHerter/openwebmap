@@ -31,6 +31,7 @@ import org.openwebmap.app.core.api.PlaceMedia
 import org.openwebmap.app.core.api.RoutingException
 import org.openwebmap.app.core.api.REACH_DEFAULT_MINUTES
 import org.openwebmap.app.core.api.Rings
+import org.openwebmap.app.core.api.SourcesResponse
 import org.openwebmap.app.core.api.TransitException
 import org.openwebmap.app.core.api.TransitItinerary
 import org.openwebmap.app.core.api.TransitPlan
@@ -151,7 +152,7 @@ import kotlin.math.max
 import kotlin.math.pow
 
 /** What the panel (bottom sheet on phones, side panel on wide screens) shows. */
-enum class Panel { HOME, SEARCH, PLACE, CATEGORY, DIRECTIONS, STEPS, TRANSIT_TRIP, EVENT, SAVED, SETTINGS, OFFLINE, REACH, MEASURE }
+enum class Panel { HOME, SEARCH, PLACE, CATEGORY, DIRECTIONS, STEPS, TRANSIT_TRIP, EVENT, SAVED, SETTINGS, OFFLINE, REACH, MEASURE, TRAFFIC }
 
 /** "Reachable within 15 min by bike" around a place (web: reach/ReachPanel.tsx). */
 data class ReachUi(
@@ -282,6 +283,10 @@ data class UiState(
     val reach: ReachUi? = null,
     /** The points of a distance being measured: taps on the map add points (web: state.tsx `measure`). */
     val measure: List<LngLat>? = null,
+    /** The traffic feeds and how fresh they are (the traffic panel); null until they came. */
+    val trafficSources: SourcesResponse? = null,
+    /** The last look at them failed. */
+    val trafficSourcesFailed: Boolean = false,
 ) {
     val panel: Panel get() = stack.last()
     val route: Route? get() = routes.getOrNull(selectedRoute)
@@ -1329,6 +1334,15 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     fun openSaved() = push(Panel.SAVED)
     fun openSettings() = push(Panel.SETTINGS)
+
+    /** Where the traffic data comes from and how fresh it is (web: traffic/TrafficPanel.tsx). */
+    fun openTrafficSources() = push(Panel.TRAFFIC)
+
+    /** Asks for the traffic feeds' state (the panel does, every 30 s while it is open). */
+    suspend fun refreshTrafficSources() {
+        val sources = c.traffic.sources()
+        _ui.update { if (sources != null) it.copy(trafficSources = sources, trafficSourcesFailed = false) else it.copy(trafficSourcesFailed = true) }
+    }
 
     // ---- directions ---------------------------------------------------------------------------
 

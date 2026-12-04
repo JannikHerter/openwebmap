@@ -71,7 +71,7 @@ import org.openwebmap.app.map.MePuck
 import kotlin.math.roundToInt
 
 /** Panels that take the whole window on a phone (a list or a form needs the room). */
-private val FULL_SCREEN = setOf(Panel.SEARCH, Panel.SAVED, Panel.SETTINGS, Panel.STEPS)
+private val FULL_SCREEN = setOf(Panel.SEARCH, Panel.SAVED, Panel.SETTINGS, Panel.STEPS, Panel.TRAFFIC)
 
 /**
  * The whole app: the map behind everything, and the panel placed for the window (a sheet on
@@ -288,6 +288,7 @@ fun OwmScreen(vm: AppViewModel, fold: Fold?, requestLocation: () -> Unit) {
                     onNorth = vm::resetNorth,
                     onZoom = vm::zoomBy,
                     onTraffic = vm::setShowTraffic,
+                    onTrafficSources = vm::openTrafficSources,
                     onBaseLayer = vm::setBaseLayer,
                     onRadar = vm::setRadar,
                     onLayers = vm::setMapLayers,

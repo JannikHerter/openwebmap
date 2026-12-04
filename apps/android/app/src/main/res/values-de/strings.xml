@@ -534,4 +534,22 @@
     <string name="minutesShort">%1$s min</string>
     <string name="landmarkAt">bei %1$s</string>
     <string name="landmarkSpoken">Bei %1$s.</string>
+    <string name="trafficSources">Verkehrsdatenquellen</string>
+    <string name="trafficSourcesIntro">Verkehrsinformationen stammen aus öffentlichen Open-Data-Quellen. Die Abdeckung hängt davon ab, was Straßenbetreiber veröffentlichen.</string>
+    <string name="trafficUnavailable">Die Verkehrslage kann gerade nicht geladen werden.</string>
+    <string name="liveRouting">%1$s Straßenabschnitte mit Live-Geschwindigkeiten fließen in die Routenplanung ein (%2$s gesperrt)</string>
+    <string name="lastUpdate">Aktualisiert %1$s</string>
+    <string name="notUpdated">Noch keine Daten</string>
+    <string name="items">%1$s Meldungen</string>
+    <string name="matched">%1$s im Straßennetz zugeordnet</string>
+    <string name="sourceError">Fehler: %1$s</string>
+    <string name="srcAutobahn">Autobahn GmbH – Verkehrsmeldungen</string>
+    <string name="srcNdwSpeed">NDW – Geschwindigkeiten von Messschleifen</string>
+    <string name="srcNdwTravelTime">NDW – Reisezeiten</string>
+    <string name="srcNdwClosures">NDW – vorübergehende Sperrungen</string>
+    <string name="srcNdwBridges">NDW – Brückenöffnungen</string>
+    <string name="srcCita">CITA – Verkehrsereignisse (Luxemburg)</string>
+    <string name="srcGipod">GIPOD – geplante Sperrungen (Flandern)</string>
+    <string name="licAutobahn">Öffentliche Information der Straßenbaubehörde, ohne formale Lizenz</string>
+    <string name="licNdw">NDW-Open-Data-Bedingungen (freie Nutzung mit Namensnennung)</string>
 </resources>

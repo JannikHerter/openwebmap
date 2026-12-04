@@ -46,6 +46,7 @@ class FakeHttp(private val context: Context) : Http {
             path == "/api/traffic/v1/flow/shapes" -> """{"epoch":"test","precision":5,"sources":[],"features":[]}"""
             path == "/api/traffic/v1/flow/speeds" -> """{"epoch":"test","speeds":[],"measuredAt":{}}"""
             path.startsWith("/api/traffic/v1/events") -> empty
+            path == "/api/traffic/v1/sources" -> fixture("traffic-sources.json")
             path == "/api/transit/v6/plan" -> fixture("transit-plan.json")
             path == "/api/transit/v6/stoptimes" -> fixture("transit-stoptimes.json")
             path == "/api/places/v1/media" -> fixture("place-media.json")

@@ -534,4 +534,22 @@
     <string name="minutesShort">%1$s min</string>
     <string name="landmarkAt">au niveau de %1$s</string>
     <string name="landmarkSpoken">Près de %1$s.</string>
+    <string name="trafficSources">Sources des données de trafic</string>
+    <string name="trafficSourcesIntro">Les informations de trafic proviennent de flux publics en open data. La couverture dépend de ce que publient les gestionnaires routiers.</string>
+    <string name="trafficUnavailable">Le trafic en direct ne peut pas être chargé pour le moment.</string>
+    <string name="liveRouting">%1$s tronçons avec vitesses en direct sont utilisés pour les itinéraires (%2$s fermés)</string>
+    <string name="lastUpdate">Mis à jour %1$s</string>
+    <string name="notUpdated">Pas encore de données</string>
+    <string name="items">%1$s signalements</string>
+    <string name="matched">%1$s sur le réseau routier</string>
+    <string name="sourceError">Erreur : %1$s</string>
+    <string name="srcAutobahn">Autobahn GmbH – infos trafic</string>
+    <string name="srcNdwSpeed">NDW – vitesses des capteurs routiers</string>
+    <string name="srcNdwTravelTime">NDW – temps de parcours</string>
+    <string name="srcNdwClosures">NDW – fermetures temporaires</string>
+    <string name="srcNdwBridges">NDW – ouvertures de ponts</string>
+    <string name="srcCita">CITA – événements routiers (Luxembourg)</string>
+    <string name="srcGipod">GIPOD – fermetures prévues (Flandre)</string>
+    <string name="licAutobahn">Information publique du gestionnaire routier, sans licence formelle</string>
+    <string name="licNdw">Conditions open data de NDW (réutilisation libre avec attribution)</string>
 </resources>

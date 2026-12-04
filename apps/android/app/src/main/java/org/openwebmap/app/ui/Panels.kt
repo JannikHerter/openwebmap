@@ -125,6 +125,7 @@ fun PanelContent(
         Panel.OFFLINE -> OfflinePanel(vm, ui, prefs)
         Panel.REACH -> ui.reach?.let { ReachPanel(vm, it) }
         Panel.MEASURE -> ui.measure?.let { MeasurePanel(vm, it) }
+        Panel.TRAFFIC -> TrafficPanel(vm, ui, prefs)
     }
 }
 

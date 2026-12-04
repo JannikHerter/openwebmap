@@ -259,6 +259,8 @@ fun MapButtons(
     indoorLevels: List<String> = emptyList(),
     indoorLevel: String? = null,
     onIndoorLevel: (String) -> Unit = {},
+    /** Where the traffic data comes from (web: the traffic panel). */
+    onTrafficSources: () -> Unit = {},
 ) {
     var layersOpen by remember { mutableStateOf(false) }
     val layers = prefs.layers
@@ -293,6 +295,15 @@ fun MapButtons(
                     onClick = { onTraffic(!prefs.showTraffic) },
                     leadingIcon = { OwmIcon(R.drawable.ic_traffic, null) },
                     trailingIcon = { Switch(checked = prefs.showTraffic, onCheckedChange = null) },
+                )
+                DropdownMenuItem(
+                    text = { Text(stringResource(R.string.trafficSources)) },
+                    onClick = {
+                        layersOpen = false
+                        onTrafficSources()
+                    },
+                    leadingIcon = { OwmIcon(R.drawable.ic_info, null) },
+                    modifier = Modifier.testTag("trafficSources"),
                 )
                 DropdownMenuItem(
                     text = { Text(stringResource(R.string.layerSatellite)) },

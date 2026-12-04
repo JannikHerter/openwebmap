@@ -535,4 +535,22 @@
     <string name="minutesShort">%1$s min</string>
     <string name="landmarkAt">at %1$s</string>
     <string name="landmarkSpoken">Near %1$s.</string>
+    <string name="trafficSources">Traffic data sources</string>
+    <string name="trafficSourcesIntro">Traffic information comes from public open-data feeds. Coverage depends on what road authorities publish.</string>
+    <string name="trafficUnavailable">Live traffic can\'t be loaded right now.</string>
+    <string name="liveRouting">%1$s road segments with live speeds are used for routing (%2$s closed)</string>
+    <string name="lastUpdate">Updated %1$s</string>
+    <string name="notUpdated">No data yet</string>
+    <string name="items">%1$s reports</string>
+    <string name="matched">%1$s on the road network</string>
+    <string name="sourceError">Error: %1$s</string>
+    <string name="srcAutobahn">Autobahn GmbH – traffic reports</string>
+    <string name="srcNdwSpeed">NDW – speeds from road sensors</string>
+    <string name="srcNdwTravelTime">NDW – travel times</string>
+    <string name="srcNdwClosures">NDW – temporary closures</string>
+    <string name="srcNdwBridges">NDW – bridge openings</string>
+    <string name="srcCita">CITA – traffic events (Luxembourg)</string>
+    <string name="srcGipod">GIPOD – planned closures (Flanders)</string>
+    <string name="licAutobahn">Public information of the road authority, no formal licence</string>
+    <string name="licNdw">NDW open data terms (free reuse with attribution)</string>
 </resources>
