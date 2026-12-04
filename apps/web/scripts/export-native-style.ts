@@ -62,7 +62,9 @@ function forNative(style: StyleSpecification): StyleSpecification {
   ) as StyleSpecification["sources"];
   const layers = style.layers.map((layer): LayerSpecification => {
     if (layer.type !== "fill-extrusion") return layer;
-    // the web app flattens outlines that have building parts through feature-state
+    // the web app flattens outlines that have building parts through feature-state, which
+    // MapLibre Native has no API for: the app sets this height with their ids left out
+    // (MapController.scanBuildingParts)
     return {
       ...layer,
       paint: { ...layer.paint, "fill-extrusion-height": ["coalesce", ["get", "height"], 8] },

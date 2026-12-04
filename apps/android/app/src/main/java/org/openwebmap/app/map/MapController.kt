@@ -76,6 +76,15 @@ import org.maplibre.android.style.layers.PropertyFactory.visibility
 import org.maplibre.android.style.layers.SymbolLayer
 import org.maplibre.android.style.sources.GeoJsonSource
 import org.maplibre.geojson.Feature
+import org.openwebmap.app.core.geo.outlinesWithParts
+import org.openwebmap.app.core.geo.TileBuilding
+import org.maplibre.geojson.MultiPolygon
+import org.maplibre.geojson.Geometry
+import org.maplibre.android.style.layers.PropertyFactory.fillExtrusionHeight
+import org.maplibre.android.style.layers.FillExtrusionLayer
+import java.util.concurrent.Executors
+import android.os.Looper
+import android.os.Handler
 import org.maplibre.geojson.FeatureCollection
 import org.maplibre.geojson.LineString
 import org.maplibre.geojson.Point
@@ -238,6 +247,61 @@ class MapController(private val context: Context, val map: MapLibreMap) {
         map.addOnCameraIdleListener {
             syncBackdrop()
             syncBuildings()
+            scanBuildingParts()
+            // the tiles of the new view come after the camera stops
+            mainHandler.removeCallbacks(rescanParts)
+            mainHandler.postDelayed(rescanParts, 1500)
+        }
+    }
+
+    // ---- 3D: outlines with building parts drawn flat (web: map/buildings3d.ts) --------------
+
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private val rescanParts = Runnable { scanBuildingParts() }
+    private val partsWorker = Executors.newSingleThreadExecutor { Thread(it, "building-parts").apply { isDaemon = true } }
+    private var flatOutlines: Set<Long> = emptySet()
+    private var partsScan = 0
+
+    /**
+     * Finds the outlines that have parts among the loaded buildings (off the main thread: tens of
+     * thousands in a city) and draws them flat, while the buildings stand up. The web app marks
+     * them with feature-state, which MapLibre Native has no API for: the extrusion's height
+     * leaves out these ids instead.
+     */
+    private fun scanBuildingParts() {
+        val style = style ?: return
+        if (!tilted) return
+        val layer = style.getLayer(BUILDINGS_3D_LAYER) as? FillExtrusionLayer ?: return
+        val source = style.getSourceAs<VectorSource>(SRC_BASEMAP) ?: return
+        val kinds = match(get("kind"), literal(false), stop("building", true), stop("building_part", true))
+        val features = source.querySourceFeatures(arrayOf("buildings"), kinds)
+        val scan = ++partsScan
+        partsWorker.execute {
+            val ids = outlinesWithParts(
+                features.map { f ->
+                    TileBuilding(f.id()?.toLongOrNull(), f.getStringProperty("kind") == "building_part", polygonsOf(f.geometry()))
+                },
+            )
+            mainHandler.post {
+                if (scan != partsScan || this.style !== style || ids == flatOutlines) return@post
+                flatOutlines = ids
+                val height = Expression.coalesce(get("height"), literal(8))
+                layer.setProperties(
+                    fillExtrusionHeight(
+                        if (ids.isEmpty()) height
+                        else Expression.switchCase(Expression.`in`(Expression.id(), literal(ids.map { it.toDouble() }.toTypedArray<Any>())), literal(0), height),
+                    ),
+                )
+            }
+        }
+    }
+
+    private fun polygonsOf(g: Geometry?): List<List<List<LngLat>>> {
+        fun rings(r: List<List<Point>>) = r.map { ring -> ring.map { LngLat(it.longitude(), it.latitude()) } }
+        return when (g) {
+            is Polygon -> listOf(rings(g.coordinates()))
+            is MultiPolygon -> g.coordinates().map(::rings)
+            else -> emptyList()
         }
     }
 
@@ -278,6 +342,7 @@ class MapController(private val context: Context, val map: MapLibreMap) {
             if (key != styleKey) return@setStyle
             style = loaded
             backdropShown = null
+            flatOutlines = emptySet()
             addOverlays(loaded)
             syncIndoor(loaded)
             syncRadar(loaded)

@@ -196,7 +196,7 @@ OwmApp.kt      AppContainer: everything that lives as long as the process
   compares the two). Complex hours (public holidays, "week 1-26", sunset …) are shown as
   written: the web app works them out with the `opening_hours` JavaScript library and its
   holiday calendars, which has no Kotlin port, and a JVM library for it would be a new
-  dependency and what our servers know: departures at stops
+  dependency. And what our servers know: departures at stops
   (asked again every minute while the card is on the screen, only those still to come, and
   marked when they could not be updated; which places are stops follows the web app's
   `transit/stops.ts`), photos and a description (through the places service's image proxy, never from a third
@@ -216,13 +216,16 @@ OwmApp.kt      AppContainer: everything that lives as long as the process
 - **Map layers** (layers menu; `core/model/MapLayers.kt`, `map/StyleLayers.kt`; the web app's
   `map/layers.ts`): relief (hillshade), hiking and cycle routes, indoor maps with a floor picker
   from zoom 17 (`levelsOf`, web: `IndoorLevels.tsx`), aerial photos of an earlier year (the Dutch
-  archive), and "3D", which tilts the map so the buildings stand up. The exported styles hold
+  archive), and "3D", which tilts the map so the buildings stand up (a building with
+  `building:part`s is drawn by its parts, its outline flat: `core/geo/BuildingParts.kt`, web:
+  `map/buildings3d.ts`, which marks those outlines with feature-state; MapLibre Native has no
+  API for that, so the extrusion's height leaves out their ids). The exported styles hold
   every optional layer, tagged with its group (`metadata["owm:layer"]`, see
   `export-native-style.ts`); the app drops the groups that are off before it loads the style, so
   each sits where the web app puts it. MapLibre Native has no 3D terrain: tilted, the relief stays
   a shading (the web app raises the ground). Offline only the region's map is drawn. A tap on a
   hiking or cycle route lists the routes there with their network (`core/model/WaymarkedRoutes.kt`,
-  web: `map/RoutePopups.tsx`); on the satellite map a line above the ⓘ button names the
+  web: `map/RoutePopups.tsx`); on the satellite map a line beside the ⓘ button names the
   publishers of the aerial photos in view, or says to zoom in or that the area has none
   (`core/api/ImagerySources.kt`, web: `LayersPanel.tsx` `ImageryCredit`).
 - **Contour lines** (layers menu; `core/contours/`, `core/geo/PmTiles.kt`, `map/ContourSource.kt`):
