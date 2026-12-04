@@ -126,6 +126,56 @@ Mobilithek, Commons, Panoramax, imagery WMS) are free, and nothing is billed per
   it can be rebuilt. A Storage Box for staging downloads is the cheap option.
 - Legal: imprint and privacy policy (see `docs/hosting.md`).
 
+## Update 2026-12-04
+
+Re-checked on the providers' own pages (in a browser; Hetzner's prices from the price API its
+website uses). Prices excl. VAT unless marked.
+
+**Servers**
+
+| Plan | CPU | RAM | Disk | €/month | Notes |
+|---|---|---|---|---|---|
+| netcup VPS Lite 3 G12.5s | 8 vCore | 16 GB | 320 GB SSD | 14.00 (16.66 incl.) | 2-month term, 1 Gbit/s; throttled to 100 Mbit/s while the 24 h average exceeds 100 Mbit/s; Lite plans have "reduced bandwidth" vs. the regular VPS |
+| netcup VPS Lite 4 G12.5s | 16 vCore | 32 GB | 640 GB SSD | 25.93 (30.86 incl.) | 1-month term |
+| netcup VPS 2000 G12.5 | 8 vCore | 16 GB | 256 GB | ~27 incl. (12 months) | the page's two prices didn't match |
+| Contabo Cloud VPS 6 | 6 vCPU | 12 GB | 200 GB SSD / 100 GB NVMe | 6.00 for 24 months, then 7.50 | no setup fee |
+| Contabo Cloud VPS 8 | 8 vCPU | 24 GB | 300 GB SSD | 11.20, then 14.00 | |
+| Contabo Cloud VPS 12 | 12 vCPU | 48 GB | 400 GB SSD | 20.00, then 25.00 | enough to serve and build on one box |
+| OVH VPS-3 | 6 vCore | 12 GB | 100 GB NVMe | 12.38 incl. | disk too small for the ~70–80 GB update peak |
+| OVH VPS-4 | 8 vCore | 24 GB | 200 GB NVMe | 23.75 incl. | 3 Gbit/s |
+| Hetzner CX43 | 8 vCPU | 16 GB | 160 GB | 16.49 | shown unavailable, like every Hetzner cloud plan that day |
+| Hetzner AX42 (dedicated) | 8 cores | 64 GB ECC | 2 × 512 GB NVMe | 99 + 49 setup | cheapest dedicated; EX44/AX41 (€59) no longer listed; auction from 86.70 |
+
+**Hourly build servers (32 GB)**
+
+| Plan | vCPU | €/hour | Disk | Egress |
+|---|---|---|---|---|
+| Scaleway BASIC2-A8C-32G | 8 | 0.138 | extra (block storage) | no fees |
+| Hetzner CPX62 | 16 | 0.178 (HEL) / 0.209 (DE) | 640 GB | 20 TB incl. |
+| Hetzner CCX33 (dedicated vCPU) | 8 | 0.189 (HEL) / 0.223 (DE) | 240 GB | 20 TB incl. |
+| Scaleway GP1-S | 8 | 0.191 | extra | no fees |
+| OVH Public Cloud b3-32 | 8 | $0.24 | local | |
+| DigitalOcean 32 GiB | 4 | $0.25 | 100 GiB | 6,000 GiB incl. |
+| UpCloud 32 GB / 300 GB | 8 | ~0.29 (€192/month cap) | 300 GB | no fees |
+
+A fetch moves ~27–30 GB out of the build host each month: at AWS/GCP egress (~$0.09/GB)
+that alone is ~$2.50, which is why they aren't listed. Decision on 2026-12-04: build on the
+owner's machine for now (`remote-build.sh local`, docs/hosting.md#building-on-your-own-machine).
+
+**Domains** (per year after the first; first-year offers in brackets)
+
+| Registrar | .org | .de | .eu | Notes |
+|---|---|---|---|---|
+| Spaceship | $11.39 ($6.65) | $3.95 | $5.68 | VAT at checkout not checked |
+| Porkbun | $11.84 ($7.98) | $4.07 ($2.90) | $5.88 | VAT at checkout not checked |
+| Cloudflare | $11.20 ($8.50) | — | — | no .de/.eu/.nl/.be; requires Cloudflare DNS |
+| Namecheap | €14.48 (€8.48) | — | €8.98 (€4.98) | |
+| Hetzner | €15.00 | €4.90 | €10.50 | VAT not stated |
+| netcup | — | €5.04 incl. | €9.48 incl. | only as an add-on to a netcup product |
+| INWX | €17.85 incl. (€11.31) | €4.65 (€5.97) incl. | €11.90 (€5.36) incl. | inwx.com shows USD without VAT ($18.00 for .org) |
+
+All of `openwebmap.{org,com,net,eu,de,nl,be,app,io}` were unregistered (registry WHOIS/RDAP).
+
 ## Sources
 
 - Hetzner cloud plans: https://www.hetzner.com/cloud/regular-performance/ ,

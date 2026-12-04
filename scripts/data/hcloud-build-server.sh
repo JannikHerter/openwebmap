@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Optional helper for remote-build.sh: a temporary Hetzner Cloud server for the monthly
-# data build, billed by the hour (CPX62, 16 vCPU / 32 GB / 640 GB: ~€0.18/h, so a ~2 h
+# data build, billed by the hour (CPX62, 16 vCPU / 32 GB / 640 GB: €0.18–0.21/h, so a ~2 h
 # build is < €1). Needs the hcloud CLI (https://github.com/hetznercloud/cli) and a project
 # API token.
 #

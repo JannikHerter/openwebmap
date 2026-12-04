@@ -24,6 +24,18 @@
 # second one. If the build fails, nothing is fetched; re-run single phases with a narrower
 # STEPS, e.g.  STEPS=routing scripts/data/remote-build.sh build-box serve-box fetch swap
 #
+# Building on this machine: pass "local" as <build-host>. The build then runs in this
+# checkout (BUILD_DIR, default: this one) and fetch pushes the results from here to the
+# serve host over your own ssh connection, so the serve host never has to reach this
+# machine (which may sit behind a router). push and seed are skipped: the build uses this
+# checkout and the terrain and elevation data already in its data/. Note what a build does
+# to the local data/: the new search index and tiles are swapped in here (a running local
+# geocoder is recreated), the routing graph stays in data/valhalla-next and the MOTIS build
+# in data/transit/build (swap them in locally with build-routing.sh swap / import-transit.sh
+# if wanted). The detached jobs survive a closed terminal, not a reboot: run the phase again
+# to resume (rsync continues partial transfers).
+#   scripts/data/remote-build.sh local owm@maps.example.org
+#
 # Access (no agent forwarding): you need ssh access to both hosts. For seed and fetch the
 # serve host gets its own key (SERVE_KEY, created on first use), which this script adds to
 # the build host's authorized_keys restricted to rsync in its data/ directory
@@ -41,7 +53,8 @@
 # Environment:
 #   STEPS        update-region.sh steps (default: download tiles terrain search routing
 #                overlays transit); only their results are fetched and swapped
-#   BUILD_DIR    checkout on the build host (default: openwebmap, relative to its home)
+#   BUILD_DIR    checkout on the build host (default: openwebmap, relative to its home;
+#                with "local": this checkout)
 #   SERVE_DIR    checkout on the serve host (default: openwebmap, relative to its home)
 #   BUILD_FROM_SERVE  the build host as the serve host reaches it, user@address (default:
 #                the <build-host> argument; e.g. a private network address)
@@ -87,7 +100,9 @@ done
 
 STEPS=" ${STEPS:-download tiles terrain search routing overlays transit} "
 STEPS="${STEPS// photon / search }"
-BUILD_DIR="${BUILD_DIR:-openwebmap}"
+LOCAL=0
+[[ $BUILD == local ]] && LOCAL=1
+if [[ $LOCAL == 1 ]]; then BUILD_DIR="${BUILD_DIR:-$ROOT}"; else BUILD_DIR="${BUILD_DIR:-openwebmap}"; fi
 SERVE_DIR="${SERVE_DIR:-openwebmap}"
 BUILD_FROM_SERVE="${BUILD_FROM_SERVE:-$BUILD}"
 SERVE_KEY="${SERVE_KEY:-.ssh/owm_build_pull}"
@@ -122,6 +137,8 @@ on() {
   if [[ $which == build ]]; then host=$BUILD ssh=("${SSH_BUILD[@]}"); else host=$SERVE ssh=("${SSH[@]}"); fi
   if [[ $DRY_RUN == 1 && ${ON_READONLY:-0} != 1 ]]; then
     echo "[dry-run] on $which ($host): $*"
+  elif [[ $which == build && $LOCAL == 1 ]]; then
+    (cd && bash -c "$*") # in the home directory, like over ssh
   else
     "${ssh[@]}" "$host" "bash -c $(printf '%q' "$*")"
   fi
@@ -169,6 +186,10 @@ job() {
 }
 
 push() {
+  if [[ $LOCAL == 1 ]]; then
+    log "push: skipped, the build runs in $BUILD_DIR on this machine"
+    return 0
+  fi
   log "push: $ROOT → $BUILD:$BUILD_DIR"
   local list
   # what git would commit (tracked + untracked, not ignored), minus any .env file
@@ -208,16 +229,40 @@ revoke() {
 }
 
 # Header of the serve host's seed/fetch scripts: rsync from the build host (as restricted
-# by rrsync, so paths are relative to the build host's data/)
+# by rrsync, so paths are relative to the build host's data/). Defines what the transfer
+# script below uses: RS (rsync), from <path> (source, below the build host's data/),
+# to <path> (target, below the serve host's data/), at_target <shell code> (run in the serve
+# host's data/) and TD (the serve host's data/, absolute).
 pull_header() {
   cat <<EOF
 set -euo pipefail
-cd $(q "$SERVE_DIR"); D=\$PWD/data
+cd $(q "$SERVE_DIR"); D=\$PWD/data; TD=\$D
 KEY=~/$(q "$SERVE_KEY")
 RS=(rsync -a --partial --human-readable --info=stats1
   -e "${PULL_SSH:-ssh} -i \$KEY -o IdentitiesOnly=yes -o BatchMode=yes -o HostKeyAlias=owm-build -o StrictHostKeyChecking=yes -o UserKnownHostsFile=\$KEY.known_hosts -o ServerAliveInterval=60"
   ${RSYNC_OPTS:-})
 B=$(q "$BUILD_FROM_SERVE")
+from() { printf '%s' "\$B:\$1"; }
+to() { printf '%s' "\$D/\$1"; }
+at_target() { (cd "\$D" && bash -c "\$1"); }
+EOF
+}
+
+# The same for a local build: the script runs here and pushes to the serve host over the
+# ssh connection this script uses (SSH)
+push_header() {
+  local td
+  td="$(peek serve "mkdir -p $(q "$SERVE_DIR/data") && cd $(q "$SERVE_DIR/data") && pwd")"
+  [[ -n $td ]] || { echo "could not find the serve host's data directory" >&2; return 1; }
+  cat <<EOF
+set -euo pipefail
+cd $(q "$BUILD_DIR"); L=\$PWD/data
+S=$(q "$SERVE") TD=$(q "$td")
+SSH_S=($(q "${SSH[@]}"))
+RS=(rsync -a --partial --human-readable --info=stats1 -e "\${SSH_S[*]}" ${RSYNC_OPTS:-})
+from() { printf '%s' "\$L/\$1"; }
+to() { printf '%s' "\$S:\$TD/\$1"; }
+at_target() { "\${SSH_S[@]}" "\$S" "cd \$(printf '%q' "\$TD") && \$1"; }
 EOF
 }
 
@@ -229,6 +274,10 @@ if [ -s \$D/tiles/terrain.pmtiles ]; then \"\${RS[@]}\" \$D/tiles/terrain.pmtile
 if [ -d \$D/valhalla-elevation ]; then \"\${RS[@]}\" --size-only \$D/valhalla-elevation/ \"\$B:valhalla-elevation/\"; fi
 echo seeded"
   { has terrain || has routing; } || { log "seed: nothing to seed for these STEPS"; return 0; }
+  if [[ $LOCAL == 1 ]]; then
+    log "seed: skipped, the build uses this machine's terrain and elevation data"
+    return 0
+  fi
   log "seed: terrain + elevation from $SERVE to $BUILD"
   grant
   # rrsync needs the target directories (it only writes below data/)
@@ -276,24 +325,31 @@ check_disk() {
 }
 
 fetch() {
-  log "fetch: $SERVE pulls from $BUILD (as $BUILD_FROM_SERVE)"
+  if [[ $LOCAL == 1 ]]; then
+    log "fetch: this machine pushes the results to $SERVE"
+  else
+    log "fetch: $SERVE pulls from $BUILD (as $BUILD_FROM_SERVE)"
+  fi
   peek build "test ! -d $(q "$BUILD_DIR/data/$TRANSIT_BUILD_DATA") || test -f $(q "$BUILD_DIR/data/$TRANSIT_BUILD_DATA/.import-done")" ||
     { echo "the MOTIS import on the build host didn't finish" >&2; return 1; }
   check_disk
-  grant
-  local script kind src dst
-  script="$(pull_header)
+  local script header kind src dst
+  if [[ $LOCAL == 1 ]]; then
+    header="$(push_header)"
+  else
+    grant
+    header="$(pull_header)"
+  fi
+  # names below are fixed relative paths without spaces (transfers, TILE_FILES)
+  script="$header
 # into <target>.partial (a finished but not yet swapped <target> is reused as the basis),
 # renamed to <target> only once rsync succeeded
 pull_dir() {
-  local src=\$1 name=\$2 dst=\$D/\$2; shift 2
-  if [ -d \"\$dst\" ]; then
-    if [ -d \"\$dst.partial\" ]; then rm -rf \"\$dst\"; else mv \"\$dst\" \"\$dst.partial\"; fi
-  fi
-  mkdir -p \"\$dst.partial\"
+  local src=\$1 name=\$2; shift 2
+  at_target \"if [ -d \$name ]; then if [ -d \$name.partial ]; then rm -rf \$name; else mv \$name \$name.partial; fi; fi; mkdir -p \$name.partial\"
   echo \"==> \$src/ → data/\$name\"
-  \"\${RS[@]}\" --delete \"\$@\" \"\$B:\$src/\" \"\$dst.partial/\"
-  mv \"\$dst.partial\" \"\$dst\"
+  \"\${RS[@]}\" --delete \"\$@\" \"\$(from \"\$src\")/\" \"\$(to \"\$name.partial\")/\"
+  at_target \"mv \$name.partial \$name\"
 }"
   if has_tiles; then
     # into data/tiles at the very end; until then the new files wait in data/.incoming-tiles,
@@ -302,8 +358,8 @@ pull_dir() {
     for f in "${TILE_FILES[@]}"; do inc+=("--include=$f"); done
     script+="
 echo '==> tiles → data/tiles'
-mkdir -p \$D/tiles \$D/.incoming-tiles
-\"\${RS[@]}\" --delay-updates --partial-dir=\$D/.incoming-tiles $(q "${inc[@]}") --exclude='*' \"\$B:tiles/\" \$D/tiles/"
+at_target 'mkdir -p tiles .incoming-tiles'
+\"\${RS[@]}\" --delay-updates --partial-dir=\$TD/.incoming-tiles $(q "${inc[@]}") --exclude='*' \"\$(from tiles)/\" \"\$(to tiles)/\""
   fi
   while read -r kind src dst; do
     case $kind in
@@ -320,12 +376,16 @@ pull_dir $(q "$src" "$dst" "${extra[@]}")" ;;
         [[ $src == valhalla-elevation ]] && cmp=--size-only
         script+="
 echo '==> $src/ → data/$dst/'
-mkdir -p \$D/$dst; \"\${RS[@]}\" --delay-updates $cmp \"\$B:$src/\" \$D/$dst/" ;;
+at_target 'mkdir -p $dst'; \"\${RS[@]}\" --delay-updates $cmp \"\$(from $src)/\" \"\$(to $dst)/\"" ;;
     esac
   done < <(transfers)
   script+="
 echo fetched"
   local code=0
+  if [[ $LOCAL == 1 ]]; then
+    job build fetch "$BUILD_DIR" "$script"
+    return
+  fi
   job serve fetch "$SERVE_DIR" "$script" || code=$?
   [[ $DRY_RUN == 1 ]] || revoke
   return $code

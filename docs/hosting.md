@@ -61,7 +61,7 @@ serving. 8 GB works with slower routing ([Smaller boxes](#smaller-boxes)).
 ## Recommended setup (start)
 
 Prices and the reasoning behind this are in `research/2026-11-hosting-costs.md` and
-`research/2026-11-cost-reduction.md` (checked 2026-11-26).
+`research/2026-11-cost-reduction.md` (checked 2026-11-26, prices re-checked 2026-12-04).
 
 ```
                  ┌──── Cloudflare (optional, free plan) ────┐
@@ -71,8 +71,9 @@ Prices and the reasoning behind this are in `research/2026-11-hosting-costs.md` 
             one VPS, serving only (12–16 GB RAM, ≥ 100 GB disk, e.g. netcup VPS Lite 3)
             docker compose: gateway (web app, /tiles, /map-assets, /api/*), valhalla, search,
                             motis, transit, traffic, places
-                                      ▲ pulls the results (~30 GB), atomic swaps
-            once a month, for ~2 h: a temporary build server (32 GB, billed hourly)
+                                      ▲ the results (~30 GB), atomic swaps
+            once a month, for ~2 h: a temporary build server (32 GB, billed hourly), or
+            your own machine (`remote-build.sh local`, pushes the results)
             scripts/data/remote-build.sh: OSM/tiles downloads, search index, routing graph,
                                           MOTIS import
 ```
@@ -95,19 +96,31 @@ Prices and the reasoning behind this are in `research/2026-11-hosting-costs.md` 
 - **Builds elsewhere:** `scripts/data/remote-build.sh <build-host> <serve-host>` runs the
   monthly update on a separate machine and copies only the results to the box (see
   [Updating data](#updating-data)). `scripts/data/hcloud-build-server.sh` creates and deletes
-  a Hetzner hourly server for it (CPX62, 32 GB, ~€0.18/h: **< €1 per month**).
-- **Estimated cost** for the four countries: **≈ €14 / month excl. VAT** for a 16 GB VPS
-  (netcup VPS Lite 3: 8 vCPU, 16 GB, 320 GB) + < €1 for builds + ~€10–15 / year for a domain.
-  A 12 GB VPS is enough ([Smaller boxes](#smaller-boxes)); offers with 12 GB start around
-  €6–8 / month _(e.g. Contabo Cloud VPS 6, verify; check disk ≥ 100 GB and the CPU count)_.
-  The alternative without a build server is a 64 GB dedicated box that rebuilds while it
-  serves: Hetzner EX44 or AX41, **≈ €59 / month** (no setup fee, no minimum term).
+  a Hetzner hourly server for it (CPX62, 32 GB, €0.18/h in Helsinki, €0.21/h in Germany:
+  **< €1 per month**). On 2026-12-04 Hetzner's website showed every cloud plan as
+  unavailable (only an account's Cloud Console shows real stock). Any ssh host works as the
+  build host; other hourly 32 GB servers are listed in
+  `research/2026-11-hosting-costs.md#update-2026-12-04`. With `local` as the build host it
+  builds on your own machine and pushes the results to the box
+  ([Building on your own machine](#building-on-your-own-machine)), which is the current plan.
+- **Estimated cost** for the four countries (checked 2026-12-04): **€14 / month excl. VAT**
+  (€16.66 incl.) for a 16 GB VPS (netcup VPS Lite 3: 8 vCPU, 16 GB, 320 GB SSD, 1 Gbit/s,
+  2-month minimum term; throttled to 100 Mbit/s only while the 24-hour average exceeds
+  100 Mbit/s, ~30 TB/month) + < €1 for builds (or none, built locally) + ~€16–20 / year for
+  `openwebmap.org` and `openwebmap.de`. A 12 GB VPS is enough
+  ([Smaller boxes](#smaller-boxes)): Contabo Cloud VPS 6 (6 vCPU, 12 GB, 200 GB SSD) is
+  €6.00 excl. VAT for the first 24 months, then €7.50. The alternative without a build
+  server is a box that rebuilds while it serves (≥ 32 GB; the 12 GB limits plus the ~18 GB
+  build peak need ~29 GB): e.g. Contabo Cloud VPS 12 (48 GB, 400 GB SSD, €20 excl. VAT on
+  the 24-month price) or netcup VPS Lite 4 (32 GB, tight, €25.93). Hetzner's 64 GB
+  dedicated EX44/AX41 (€59) are no longer offered; the cheapest now is the AX42 at
+  **€99 / month + €49 setup** (server auction from ~€87, no setup fee).
 - **Whole planet** later: Valhalla ≈ 100 GB disk; the geocoder ~36 GB index with little RAM
   (a few hundred MB of process, the rest page cache; extrapolated in
   `architecture.md#geocoding-appsgeocoder`) instead of Photon's 95 GB and 64–128 GB RAM.
   RAM is then set by Valhalla's page cache and MOTIS' timetable, not by search and no longer
   by a second street graph in MOTIS (osr would have been ~60–80 GB for the planet): a
-  64 GB dedicated server (≈ €59 / month) is the likely size _(estimate, not measured)_. Builds stay off the
+  64 GB dedicated server (≈ €99 / month + setup in 2026-12, Hetzner AX42) is the likely size _(estimate, not measured)_. Builds stay off the
   box with `remote-build.sh`; a planet build needs a bigger hourly server for longer
   (64–128 GB RAM for Valhalla, ~140 GB temporary disk for the geocoder, several hours
   _(estimate)_), still a few euros a month.
@@ -130,7 +143,6 @@ With the upstream image instead, give MOTIS 3 GB and Valhalla 1 GB less, so the 
 still add up to under 16 GB: `MOTIS_MEMORY=3g VALHALLA_MEMORY=8.5g` in `infra/.env`
 (upstream MOTIS peaked at 2.1 GB; Valhalla at 8.5 GB is _not measured_, its limit is mostly
 page cache for the routing tiles).
-
 
 | Service | Limit | Variable |
 |---|---|---|
@@ -360,11 +372,40 @@ prints everything it would do):
 
 The build host needs Docker with compose, rsync (with `rrsync`, part of rsync ≥ 3.2.4),
 python3 and Node ≥ 24, ~32 GB RAM and ~150 GB disk for the four countries; it must be
-reachable from the serve host over ssh. **Disk on the serve host:** live data ~35–50 GB
+reachable from the serve host over ssh (except with `local`, below). **Disk on the serve host:** live data ~35–50 GB
 (Valhalla ~10, geocoder ~5.5, MOTIS ~2.1, tiles ~12, places caches up to ~4, feeds ~1; the
 Photon fallback adds ~15 if kept); a fetch stages ~27 GB next to it (routing graph ~7.5,
 geocoder ~5.5, MOTIS ~2.1, tiles ~12 while `--delay-updates` holds both versions) and the
 previous graph stays until the new one is verified: **~70–80 GB peak**.
+
+### Building on your own machine
+
+```bash
+scripts/data/remote-build.sh local owm@maps.example.org
+```
+
+The build runs in this checkout and **fetch pushes** the results to the serve host over your
+own ssh connection (same rsync steps, same `X.partial` → `X.next` renames and
+`.incoming-tiles`), so the serve host never needs to reach your machine behind its router,
+and no key is added anywhere. `push` and `seed` are skipped: the build reuses the downloads,
+terrain and elevation tiles already in your `data/`.
+
+- **Your local data changes.** `update-region.sh` swaps the new search index and tiles into
+  your `data/` (a running local geocoder is recreated); the routing graph stays in
+  `data/valhalla-next` and the MOTIS build in `data/transit/build` until you swap them in
+  yourself (`build-routing.sh swap`, `import-transit.sh`) or the next build replaces them.
+- **RAM:** the build peaks at ~18 GB. Next to a running local stack (up to ~11 GB with
+  `compose.12gb.yml`) a 32 GB machine needs swap or zram, or stop the stack for the build
+  (`docker compose -f infra/docker-compose.yml stop`).
+- **Disk:** the new versions are built next to the old ones (graph ~10 GB plus Valhalla's
+  loose tiles while it builds, index ~5.5 GB, MOTIS ~2 GB, the new OSM and Photon downloads).
+- **Upload:** a full update sends ~27 GB to the box; at 40 Mbit/s that is ~1.5 h.
+  `RSYNC_OPTS="--bwlimit=3m"` keeps the line usable meanwhile.
+- **Restarts:** the build and the transfer run detached and survive a closed terminal, not a
+  reboot (`update-region.sh` keeps the machine from suspending while it builds; the
+  transfer doesn't). An interrupted build has to run again (`... local <serve-host>`); after
+  a finished build, start at the transfer (`... local <serve-host> fetch swap`), and rsync
+  resumes where it stopped.
 
 **A new serve host** also needs the map fonts once (the sprite is part of the web app):
 `scripts/data/download.sh assets` (a git clone into `data/assets`, served under
@@ -393,12 +434,23 @@ would still have to be pushed to the box with rsync; the hourly server is simple
 
 ## Legal checklist before going public
 
-- Imprint (Impressum) and privacy policy — required in Germany for a public website. The app
-  itself stores nothing server-side, but the gateway/Cloudflare logs IPs.
+- Imprint (Impressum) and privacy policy — required in Germany for a public website; the web
+  app has neither yet. The app itself stores nothing server-side; the gateway keeps no access
+  log, but the places service holds client IPs in memory for its limits and the live-location
+  relay, the services send requests to Wikimedia, Panoramax, Mangrove and the imagery
+  publishers, and Cloudflare (if used) sees and logs everything. The Impressum needs a postal
+  address. The Android app needs a privacy policy URL for Google Play.
 - Attribution: OpenStreetMap (ODbL), Protomaps, each traffic publisher (the app shows them).
+  The terrain and imagery attributions link into this repository: make it public first, or
+  they lead to a 404.
 - Check traffic source terms (see the open questions in `data-sources/traffic.md`).
-- Name/trademark: "OpenWebMap" had no conflicting project or registered `.com`/`.org`
-  domain as of 2026-11-19. Register the domain before announcing.
+- Name/trademark: "OpenWebMap" had no conflicting project as of 2026-11-19. On 2026-12-04
+  DPMAregister (DE, EU and international marks) and the BOIP register (Benelux) had no mark
+  "OpenWebMap" or "open web map". The nearest live marks are OpenWeb Technologies' "OpenWeb"
+  logo marks (IR 1539680 and 1553347, EU protection until 2030, classes 9/35/38/41/42/45):
+  don't shorten the name to "OpenWeb" or use a similar logo. `openwebmap.org`, `.com`,
+  `.net`, `.eu`, `.de`, `.nl`, `.be`, `.app` and `.io` were all unregistered that day:
+  register the domain before announcing.
 
 ## Client addresses behind a CDN
 
