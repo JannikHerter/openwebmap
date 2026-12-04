@@ -186,6 +186,20 @@ class RoutePreviewScreenTest : CarTest() {
     }
 
     @Test
+    fun `the chargers are named also on a route with a traffic delay, which moves to the first line`() {
+        container.settings.update { it.copy(routeOptions = RouteOptions(evRangeKm = 1)) }
+        http.chargersAlong = true
+        http.usualTimeS = 60.0
+        val screen = preview()
+        screen.template().actionStrip!!.actions.single().click()
+        idle(1000)
+        val row = screen.template().itemList!!.rows[0]
+        assertEquals(2, row.texts.size)
+        assertTrue(row.texts[0].toString().contains("min slower"))
+        assertTrue(row.texts[1].toString().startsWith("Charger "))
+    }
+
+    @Test
     fun `a router that fails on the way through the chargers is not said to be a missing charger`() {
         container.settings.update { it.copy(routeOptions = RouteOptions(evRangeKm = 1)) }
         http.chargersAlong = true

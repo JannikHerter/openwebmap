@@ -75,6 +75,9 @@ class FakeHttp : Http {
     /** Fast chargers along the route: one at the end of every stretch asked about (else the service fails). */
     var chargersAlong = false
 
+    /** The trip's time without live traffic (its baseline): the live one is slower by the difference. */
+    var usualTimeS: Double? = null
+
     /** Traffic in the map's view: the recorded speeds and reports of Utrecht (else none). */
     var liveTraffic = false
 
@@ -115,7 +118,10 @@ class FakeHttp : Http {
         delay(30)
         if (offline) throw ApiException("offline")
         return when (path) {
-            "/api/route/route" -> routeAnswer ?: HttpResponse(200, routes)
+            "/api/route/route" -> routeAnswer ?: HttpResponse(
+                200,
+                usualTimeS?.takeIf { "\"current\"" !in body }?.let { org.openwebmap.app.testing.withTripTime(routes, it) } ?: routes,
+            )
             "/api/route/trace_attributes" -> HttpResponse(200, """{"edges":[]}""")
             "/api/route/trace_route" -> HttpResponse(200, """{"trip":{"summary":{"time":400}}}""")
             else -> HttpResponse(404, "Not found")
