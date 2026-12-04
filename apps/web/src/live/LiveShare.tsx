@@ -13,9 +13,17 @@ import { currentLive, NoLocationError, startLive, stopLive, subscribeLive } from
 const DURATIONS = [15, 60, 240];
 const POLL_MS = 10_000;
 
+const canShareLive = () => "geolocation" in navigator && "subtle" in crypto;
+
+/** Whether a share could be started now: sharing works here and none is running. */
+export function useLiveShareIdle(): boolean {
+  const session = useSyncExternalStore(subscribeLive, currentLive);
+  return canShareLive() && (!session || session.status === "ended");
+}
+
 /**
  * "Share my live location": an end-to-end encrypted link that ends by itself. `onlyActive`:
- * just the running share (the home screen), started from Settings or Directions.
+ * just the running share (the home screen, directions), started from Settings or Directions.
  */
 export function LiveShare({ onlyActive = false }: { onlyActive?: boolean }) {
   const session = useSyncExternalStore(subscribeLive, currentLive);
@@ -31,15 +39,12 @@ export function LiveShare({ onlyActive = false }: { onlyActive?: boolean }) {
     return () => clearTimeout(timer);
   }, [copied]);
 
-  if (!("geolocation" in navigator) || !("subtle" in crypto)) return null;
+  if (!canShareLive()) return null;
   if (onlyActive && (!session || session.status === "ended")) return null;
 
   if (!session || session.status === "ended") {
     return (
-      <details className="place-list live-share" open={session?.status === "ended" || undefined}>
-        <summary>
-          <Icon name="share" size={16} /> {t("liveShare")}
-        </summary>
+      <div className="live-share">
         <p className="hint">{t("liveShareHint")}</p>
         {session?.status === "ended" ? <p className="muted">{t("liveEnded")}</p> : null}
         <div className="trip-row">
@@ -77,7 +82,7 @@ export function LiveShare({ onlyActive = false }: { onlyActive?: boolean }) {
             {error === "location" ? t("liveNoLocation") : t("liveFailed")}
           </p>
         ) : null}
-      </details>
+      </div>
     );
   }
 

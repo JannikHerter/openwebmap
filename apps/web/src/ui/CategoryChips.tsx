@@ -44,6 +44,31 @@ function useChipScroller() {
   return { ref, className, more, hiddenRight: edges.right };
 }
 
+/** "More this way" for the mouse only: keyboard focus scrolls into view, touch swipes. */
+function MoreButton({ onClick }: { onClick: () => void }) {
+  return (
+    <button type="button" className="chips-more" tabIndex={-1} aria-hidden="true" onClick={onClick}>
+      <Icon name="chevron-right" size={16} />
+    </button>
+  );
+}
+
+/** Any row of buttons that may be wider than its room (a place's actions): scrolls sideways. */
+export function ScrollRow({ className, children }: { className: string; children: ReactNode }) {
+  const row = useChipScroller();
+  return (
+    <div className="chips-wrap">
+      <div
+        ref={row.ref as React.RefObject<HTMLDivElement>}
+        className={`${row.className} ${className}`}
+      >
+        {children}
+      </div>
+      {row.hiddenRight ? <MoreButton onClick={row.more} /> : null}
+    </div>
+  );
+}
+
 /**
  * Row of category chips (restaurants, cafés, …). With `selected`, chips act as toggles
  * (aria-pressed) so several categories can be active at once.
@@ -83,18 +108,7 @@ export function CategoryChips({
         })}
         {extra}
       </nav>
-      {chips.hiddenRight ? (
-        // for the mouse only: keyboard focus scrolls chips into view, touch swipes
-        <button
-          type="button"
-          className="chips-more"
-          tabIndex={-1}
-          aria-hidden="true"
-          onClick={chips.more}
-        >
-          <Icon name="chevron-right" size={16} />
-        </button>
-      ) : null}
+      {chips.hiddenRight ? <MoreButton onClick={chips.more} /> : null}
     </div>
   );
 }

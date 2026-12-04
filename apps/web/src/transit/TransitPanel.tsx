@@ -339,38 +339,38 @@ export function TransitOptions() {
   const dispatch = useDispatch();
   return (
     <>
-      <label className="sharing-option">
+      <label className="check-row">
         <input
           type="checkbox"
           checked={options.wheelchair}
           onChange={(e) =>
             dispatch({ type: "setOptions", options: { wheelchair: e.target.checked } })
           }
-        />{" "}
+        />
         {t("transitWheelchair")}
       </label>
       {options.wheelchair ? (
         <p className="dialog-note">{t("transitWheelchairNote")}</p>
       ) : (
-        <label className="sharing-option">
+        <label className="check-row">
           <input
             type="checkbox"
             checked={options.sharing}
             onChange={(e) =>
               dispatch({ type: "setOptions", options: { sharing: e.target.checked } })
             }
-          />{" "}
+          />
           {t("useSharing")}
         </label>
       )}
-      <label className="sharing-option">
+      <label className="check-row">
         <input
           type="checkbox"
           checked={options.regionalOnly}
           onChange={(e) =>
             dispatch({ type: "setOptions", options: { regionalOnly: e.target.checked } })
           }
-        />{" "}
+        />
         {t("transitRegional")}
       </label>
       {options.regionalOnly ? <p className="dialog-note">{t("transitRegionalNote")}</p> : null}

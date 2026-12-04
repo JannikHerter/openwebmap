@@ -86,11 +86,13 @@ export function RoadBreakdownChart({ route }: { route: Route }) {
   return (
     <div className="breakdowns">
       {data.signals.length && route.costing !== "pedestrian" ? (
-        <p className="muted route-signals">
-          <Icon name="traffic-light" size={16} />{" "}
-          {data.signals.length === 1
-            ? t("trafficLightOne")
-            : t("trafficLights", { n: data.signals.length })}
+        <p className="fact">
+          <Icon name="traffic-light" size={16} />
+          <span>
+            {data.signals.length === 1
+              ? t("trafficLightOne")
+              : t("trafficLights", { n: data.signals.length })}
+          </span>
         </p>
       ) : null}
       <SegmentedBar

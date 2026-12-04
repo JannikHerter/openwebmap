@@ -42,6 +42,7 @@ import {
   Fuel,
   Gauge,
   Globe,
+  GripVertical,
   History,
   Hospital,
   House,
@@ -68,6 +69,7 @@ import {
   PlugZap,
   Plus,
   Printer,
+  Radio,
   Route,
   Satellite,
   ScrollText,
@@ -77,6 +79,7 @@ import {
   Ship,
   ShoppingBag,
   ShoppingBasket,
+  SlidersHorizontal,
   SquareParking,
   Star,
   Sun,
@@ -90,6 +93,7 @@ import {
   Utensils,
   Volume2,
   VolumeX,
+  Waypoints,
   Wifi,
   X,
 } from "lucide-react";
@@ -201,6 +205,10 @@ const icons: Record<string, LucideIcon> = {
   camera: Camera,
   "chevron-left": ChevronLeft,
   "chevron-right": ChevronRight,
+  grip: GripVertical,
+  options: SlidersHorizontal,
+  tools: Waypoints,
+  live: Radio,
 };
 
 function CustomIcon({

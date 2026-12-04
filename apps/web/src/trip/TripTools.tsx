@@ -329,6 +329,7 @@ function JunctionRoute({ mode, options }: { mode: StreetMode; options: RouteOpti
       >
         <input
           type="text"
+          className="grow"
           value={text}
           aria-label={t("junctionsNumbers")}
           placeholder={t("junctionsPlaceholder")}
@@ -348,8 +349,7 @@ function JunctionRoute({ mode, options }: { mode: StreetMode; options: RouteOpti
 /** Round trips, a fair place to meet and following a GPX file, for street modes. */
 export function TripTools({ mode, options }: { mode: StreetMode; options: RouteOptions }) {
   return (
-    <details className="trip-tools">
-      <summary>{t("tripTools")}</summary>
+    <div className="trip-tools">
       <RoundTrip mode={mode} />
       {/* a junction trip is routed without the check for steps a wheelchair route gets */}
       {mode === "bicycle" || (mode === "pedestrian" && !options.wheelchair) ? (
@@ -357,6 +357,6 @@ export function TripTools({ mode, options }: { mode: StreetMode; options: RouteO
       ) : null}
       <MeetingPoint mode={mode} options={options} />
       <FollowTrack />
-    </details>
+    </div>
   );
 }

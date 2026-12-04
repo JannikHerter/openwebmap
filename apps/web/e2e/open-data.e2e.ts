@@ -179,7 +179,7 @@ test("an electric car gets charging stops on a long drive, and can add them", as
 test("fuel-saving routes cap the speed at 100 km/h", async ({ page }) => {
   const bodies = routeBodies(page);
   await page.goto("/?dir=6.9603,50.9375;6.7735,51.2277&names=Cologne|Düsseldorf&mode=auto&eco=1");
-  await expect(page.locator(".route-option").first()).toBeVisible({ timeout: 30_000 });
+  await expect(page.locator(".route-summary")).toBeVisible({ timeout: 30_000 });
   const auto = bodies
     .map((b) => (b.costing_options as Record<string, Record<string, unknown>> | undefined)?.auto)
     .find(Boolean);
