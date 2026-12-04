@@ -17,6 +17,7 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performImeAction
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
@@ -284,7 +285,8 @@ class AppFlowTest {
         assertEquals(before, app.container.settings.serverUrl)
 
         compose.onNodeWithTag("serverField").performTextReplacement("https://maps.example.org/")
-        compose.onNodeWithTag("serverSave").performScrollTo().performClick()
+        // (the keyboard's "done": the first answer's snackbar may lie over the button)
+        compose.onNodeWithTag("serverField").performImeAction()
         compose.waitUntil(5_000) { app.container.settings.serverUrl == "https://maps.example.org" }
     }
 

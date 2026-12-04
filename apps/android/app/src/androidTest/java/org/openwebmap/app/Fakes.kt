@@ -41,6 +41,9 @@ class FakeHttp(private val context: Context) : Http {
             // the tram stop of that name alone
             path == "/api/search/api" && q.startsWith("tram") -> fixture("search-tramstop.json")
             path == "/api/search/api" -> """{"features":[]}"""
+            // car parks: the same places as car parks (a card opened from the list is one)
+            path == "/api/search/reverse" && query.any { it == ("osm_tag" to "amenity:parking") } ->
+                fixture("nearby-fuel.json").replace(Regex("\"osm_value\": *\"fuel\""), "\"osm_value\":\"parking\"")
             path == "/api/search/reverse" && query.any { it.first == "osm_tag" } -> fixture("nearby-fuel.json")
             path == "/api/search/reverse" -> fixture("reverse-dom.json")
             path == "/api/traffic/v1/flow/shapes" -> """{"epoch":"test","precision":5,"sources":[],"features":[]}"""
