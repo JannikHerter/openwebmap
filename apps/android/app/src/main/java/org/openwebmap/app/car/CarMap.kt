@@ -86,7 +86,7 @@ class CarMap(
 ) : CarMapRenderer.Listener {
 
     /** The routes offered before a trip, and which of them is highlighted. */
-    private data class Preview(val routes: List<Route>, val selected: Int, val destination: Place)
+    private data class Preview(val routes: List<Route>, val selected: Int, val destination: Place, val charging: List<Place>)
 
     private var dark = false
     private var ready = false
@@ -116,7 +116,7 @@ class CarMap(
     private var drawnRoutes: List<Route>? = null
     private var drawnSelected = 0
     private var drawnCongestion: List<CongestionSpan>? = null
-    private var drawnDestination: Place? = null
+    private var drawnMarkers: List<Pair<Place, String>>? = null
     private var drawnPuck: MePuck? = null
     private var puckDrawn = false
     private var fittedRoutes: List<Route>? = null
@@ -160,8 +160,9 @@ class CarMap(
         if (preview == null) moveCamera(animate = true)
     }
 
-    fun showPreview(routes: List<Route>, selected: Int, destination: Place) {
-        preview = Preview(routes, selected, destination)
+    /** `charging`: the charging stops the routes go through, numbered on the map as on the phone. */
+    fun showPreview(routes: List<Route>, selected: Int, destination: Place, charging: List<Place> = emptyList()) {
+        preview = Preview(routes, selected, destination, charging)
         // a preview has no "road ahead" part: the routes fit into all that is free
         applyPadding()
         draw()
@@ -205,7 +206,7 @@ class CarMap(
         ready = true
         drawnRoutes = null
         drawnCongestion = null
-        drawnDestination = null
+        drawnMarkers = null
         puckDrawn = false
         fittedRoutes = null
         // a view the driver had dragged the old map to went with it
@@ -280,9 +281,11 @@ class CarMap(
             renderer.setCongestion(congestion)
         }
         val destination = if (nav != null) nav.destination else preview?.destination
-        if (destination != drawnDestination) {
-            drawnDestination = destination
-            renderer.setMarkers(listOfNotNull(destination?.let { it to "destination" }))
+        val markers = (if (nav != null) emptyList() else preview?.charging.orEmpty()).map { it to "charge" } +
+            listOfNotNull(destination?.let { it to "destination" })
+        if (markers != drawnMarkers) {
+            drawnMarkers = markers
+            renderer.setMarkers(markers)
         }
         // on the route with its direction while navigating, the device's own position otherwise
         val puck = if (nav != null) {

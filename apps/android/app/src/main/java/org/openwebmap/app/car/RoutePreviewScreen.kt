@@ -124,7 +124,7 @@ class RoutePreviewScreen(private val env: CarEnv, private val target: Target) : 
             val limit = min(3, carContext.contentLimit(ConstraintManager.CONTENT_LIMIT_TYPE_ROUTE_LIST))
             val routes = container.router.routes(listOf(here) + chargers.map { it.location.at } + to.lngLat, TravelMode.CAR, options).take(limit)
             if (routes.isEmpty()) return State.Failed(Problem.NO_ROUTE)
-            env.map.showPreview(routes, 0, to)
+            env.map.showPreview(routes, 0, to, chargers.map { it.place })
             State.Ready(routes, options, here, chargers)
         } catch (e: RoutingException) {
             State.Failed(
@@ -219,7 +219,7 @@ class RoutePreviewScreen(private val env: CarEnv, private val target: Target) : 
         val to = destination ?: return
         if (index !in s.routes.indices) return
         selected = index
-        env.map.showPreview(s.routes, index, to)
+        env.map.showPreview(s.routes, index, to, s.chargers.map { it.place })
     }
 
     /** Starts the trip as the phone's "Start" does, so it is the same trip on both screens. */

@@ -445,7 +445,8 @@ an electric car whose range falls short, each says so, and "Charging stops" rout
 fast chargers the phone would suggest, as the web app's `EvStops.tsx`; the route through them
 is checked again leg by leg, since the detour to a charger can make a leg too long, and then
 more are offered; each row says how many stops, how long they charge and the trip with it, and
-the chargers by name on its second line; a charger counts where the route through it reaches it),
+the chargers by name on its second line, numbered on the car's map as on the phone's; a charger
+counts where the route through it reaches it),
 navigation (with lanes, and "along the route" to add a stop). Spoken directions come from the
 shared session. The car's map shows live traffic beyond the route (speeds and reports of its
 view, `map/TrafficFeed.kt`, shared with the phone's map) unless traffic is switched off on the

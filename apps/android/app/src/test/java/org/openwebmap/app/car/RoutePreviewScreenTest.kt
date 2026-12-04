@@ -137,6 +137,8 @@ class RoutePreviewScreenTest : CarTest() {
         assertTrue(template.itemList!!.rows.all { row -> row.texts.any { "Charging stops: $stops" in it.toString() && "of charging:" in it.toString() } })
         // the chargers by name, on the second line
         assertTrue(template.itemList!!.rows.all { row -> row.texts.any { it.toString().startsWith("Charger ") } })
+        // and on the map, before the destination (numbered there as on the phone)
+        assertEquals(List(stops) { "charge" } + "destination", renderer.markers.map { it.second })
         template.navigateAction!!.click()
         idle()
         val trip = container.navigation.state.value!!
