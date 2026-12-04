@@ -29,13 +29,18 @@ private const val MAX_OFF_ROUTE_M = 1500.0
 /** At most this many places are listed (the web app's `slice(0, 40)`). */
 const val MAX_ALONG = 40
 
-/** Points to search around: every ~4 km, at most MAX_QUERIES, start and end included. */
-fun samplePoints(shape: List<LngLat>): Pair<List<LngLat>, Double> {
+/**
+ * Points to search around: every ~4 km, at most MAX_QUERIES, start and end included. `fromM`:
+ * only the route from there on (the part still ahead while driving it).
+ */
+fun samplePoints(shape: List<LngLat>, fromM: Double = 0.0): Pair<List<LngLat>, Double> {
     val cum = cumulative(shape)
-    val total = cum.lastOrNull() ?: 0.0
+    val end = cum.lastOrNull() ?: 0.0
+    val start = fromM.coerceIn(0.0, end)
+    val total = end - start
     val n = max(2, min(MAX_QUERIES, ceil(total / 4000).toInt() + 1))
     val spacing = total / (n - 1)
-    val points = List(n) { i -> pointAlong(shape, cum, i * spacing).point }
+    val points = List(n) { i -> pointAlong(shape, cum, start + i * spacing).point }
     // circles must overlap along the line; capped so a long trip doesn't search whole regions
     val radiusKm = min(6.0, max(1.5, spacing / 1000 * 0.6))
     return points to radiusKm
@@ -56,10 +61,12 @@ fun alongTheLine(shape: List<LngLat>, places: List<Place>, maxOffM: Double = MAX
 
 /**
  * The places of these kinds along the route. A point whose search fails adds nothing (the
- * others still count); only when all of them fail is it an error.
+ * others still count); only when all of them fail is it an error. `aheadOfM`: only those
+ * that come after this point of the route (Android Auto, while driving it; the web app
+ * searches before a trip only).
  */
-suspend fun searchAlongRoute(geocoder: Geocoder, shape: List<LngLat>, osmTags: List<String>): List<AlongPlace> = coroutineScope {
-    val (points, radiusKm) = samplePoints(shape)
+suspend fun searchAlongRoute(geocoder: Geocoder, shape: List<LngLat>, osmTags: List<String>, aheadOfM: Double? = null): List<AlongPlace> = coroutineScope {
+    val (points, radiusKm) = samplePoints(shape, aheadOfM ?: 0.0)
     val results = points.map { p ->
         async {
             try {
@@ -72,7 +79,7 @@ suspend fun searchAlongRoute(geocoder: Geocoder, shape: List<LngLat>, osmTags: L
         }
     }.awaitAll()
     if (results.all { it == null }) throw ApiException("search along the route failed")
-    alongTheLine(shape, results.filterNotNull().flatten()).take(MAX_ALONG)
+    alongTheLine(shape, results.filterNotNull().flatten()).filter { aheadOfM == null || it.alongM > aheadOfM }.take(MAX_ALONG)
 }
 
 /**

@@ -87,4 +87,17 @@ class AlongRouteTest {
         } catch (_: ApiException) {
         }
     }
+
+    @Test
+    fun `while driving, only the part still ahead is searched and listed`() = runTest {
+        // 41 places at the start and one ahead: the 40 behind must not crowd it out
+        val behind = List(41) { "Behind$it" to LngLat(7.0, 50.0 + it * 0.0002) }
+        http.on("/api/search/reverse") { r ->
+            if (r.param("lat")!!.toDouble() < 50.1) answer(*behind.toTypedArray()) else answer("Esso" to LngLat(6.998, 50.18), *behind.toTypedArray())
+        }
+        val found = searchAlongRoute(geocoder, line, listOf("amenity:fuel"), aheadOfM = 11_000.0)
+        assertEquals(listOf("Esso"), found.map { it.place.name })
+        // the search points lie ahead too
+        assertTrue(http.to("/api/search/reverse").all { it.param("lat")!!.toDouble() >= 50.098 })
+    }
 }
