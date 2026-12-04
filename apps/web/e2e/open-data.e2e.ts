@@ -201,7 +201,7 @@ test("car parks show free spaces from the operators' feeds", async ({ page }) =>
   await page.goto("/#map=16/47.9950/7.8490"); // Freiburg centre
   await page.getByRole("button", { name: "Parking" }).first().click();
   await expect(page.locator(".category .charging-badge").first()).toHaveText(
-    /(\d+ spaces free|Full)/,
+    /(\d+ spaces? free|Full)/,
     { timeout: 20_000 },
   );
 });
