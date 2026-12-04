@@ -219,7 +219,8 @@ OwmApp.kt      AppContainer: everything that lives as long as the process
   archive), and "3D", which tilts the map so the buildings stand up (a building with
   `building:part`s is drawn by its parts, its outline flat: `core/geo/BuildingParts.kt`, web:
   `map/buildings3d.ts`, which marks those outlines with feature-state; MapLibre Native has no
-  API for that, so the extrusion's height leaves out their ids). The exported styles hold
+  API for that, so the extrusion's height leaves out their ids, looked up again each time the
+  map comes to rest with its tiles loaded). The exported styles hold
   every optional layer, tagged with its group (`metadata["owm:layer"]`, see
   `export-native-style.ts`); the app drops the groups that are off before it loads the style, so
   each sits where the web app puts it. MapLibre Native has no 3D terrain: tilted, the relief stays

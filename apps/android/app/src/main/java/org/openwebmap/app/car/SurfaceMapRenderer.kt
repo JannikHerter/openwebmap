@@ -109,6 +109,7 @@ class SurfaceMapRenderer(
                 map.addOnCameraIdleListener {
                     if (controller === created) listener?.onViewChanged(created.visibleBounds, created.zoom)
                 }
+                view.addOnDidBecomeIdleListener { if (controller === created) created.onMapIdle() }
                 listener?.onMapReady()
                 reportArea()
             }

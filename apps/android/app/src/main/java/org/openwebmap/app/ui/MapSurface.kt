@@ -126,6 +126,7 @@ fun MapSurface(events: MapEvents, modifier: Modifier = Modifier) {
                     }
                 }
                 map.addOnCameraIdleListener { current.value.onIdle(controller) }
+                addOnDidBecomeIdleListener { controller.onMapIdle() }
                 current.value.onReady(controller)
             }
         }

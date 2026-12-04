@@ -216,6 +216,8 @@ data class MePuck(val at: LngLat, val accuracyM: Double?, val bearing: Double?)
 class MapController(private val context: Context, val map: MapLibreMap) {
     private var style: Style? = null
     private var styleKey: String? = null
+    /** A newer style than `style` is on its way (MapLibre refuses questions to the old one). */
+    private var styleLoading = false
 
     /** The language the map's labels are in: a tapped place is called what the map calls it. */
     private var labelLanguage: String? = null
@@ -247,17 +249,19 @@ class MapController(private val context: Context, val map: MapLibreMap) {
         map.addOnCameraIdleListener {
             syncBackdrop()
             syncBuildings()
-            scanBuildingParts()
-            // the tiles of the new view come after the camera stops
-            mainHandler.removeCallbacks(rescanParts)
-            mainHandler.postDelayed(rescanParts, 1500)
         }
     }
+
+    /**
+     * The map has drawn everything it has asked for, the tiles that came after the camera
+     * stopped included (the MapView's "did become idle"): buildings with parts are looked for
+     * again (web: `trackBuildingParts`, on "idle" after new tiles).
+     */
+    fun onMapIdle() = scanBuildingParts()
 
     // ---- 3D: outlines with building parts drawn flat (web: map/buildings3d.ts) --------------
 
     private val mainHandler = Handler(Looper.getMainLooper())
-    private val rescanParts = Runnable { scanBuildingParts() }
     private val partsWorker = Executors.newSingleThreadExecutor { Thread(it, "building-parts").apply { isDaemon = true } }
     private var flatOutlines: Set<Long> = emptySet()
     private var partsScan = 0
@@ -270,7 +274,8 @@ class MapController(private val context: Context, val map: MapLibreMap) {
      */
     private fun scanBuildingParts() {
         val style = style ?: return
-        if (!tilted) return
+        // a newer style is loading: this one's layers can't be asked any more
+        if (!tilted || !style.isFullyLoaded || styleLoading) return
         val layer = style.getLayer(BUILDINGS_3D_LAYER) as? FillExtrusionLayer ?: return
         val source = style.getSourceAs<VectorSource>(SRC_BASEMAP) ?: return
         val kinds = match(get("kind"), literal(false), stop("building", true), stop("building_part", true))
@@ -283,7 +288,7 @@ class MapController(private val context: Context, val map: MapLibreMap) {
                 },
             )
             mainHandler.post {
-                if (scan != partsScan || this.style !== style || ids == flatOutlines) return@post
+                if (scan != partsScan || this.style !== style || styleLoading || !style.isFullyLoaded || ids == flatOutlines) return@post
                 flatOutlines = ids
                 val height = Expression.coalesce(get("height"), literal(8))
                 layer.setProperties(
@@ -314,6 +319,7 @@ class MapController(private val context: Context, val map: MapLibreMap) {
         val key = "$kind|$serverUrl|$language|$offlineMap|${layers.copy(streetPhotos = false, contours = false)}"
         if (key == styleKey) return
         styleKey = key
+        styleLoading = true
         styleKind = kind
         labelLanguage = language
         style = null
@@ -341,6 +347,7 @@ class MapController(private val context: Context, val map: MapLibreMap) {
             // a later setStyle won: this one is being replaced
             if (key != styleKey) return@setStyle
             style = loaded
+            styleLoading = false
             backdropShown = null
             flatOutlines = emptySet()
             addOverlays(loaded)
