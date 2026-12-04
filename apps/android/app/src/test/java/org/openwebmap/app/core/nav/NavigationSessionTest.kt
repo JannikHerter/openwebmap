@@ -44,6 +44,7 @@ import org.openwebmap.app.core.geo.encodePolyline
 import org.openwebmap.app.core.geo.distanceM
 import org.openwebmap.app.core.geo.pointAlong
 import org.openwebmap.app.core.geo.snapToLine
+import org.openwebmap.app.core.model.Maneuver
 import org.openwebmap.app.core.model.CongestionLevel
 import org.openwebmap.app.core.model.Fix
 import org.openwebmap.app.core.model.Place
@@ -725,6 +726,23 @@ class NavigationSessionTest {
         assertTrue(session.addStop(aral, alongM = 6_000.0, measuredOn = route))
         assertEquals(listOf("Your location", "Bäckerei", "Aral", "Koelnmesse"), state.waypoints.map { it.name })
         assertEquals(listOf(bakery.lngLat, aral.lngLat, goal.lngLat), locations(http.to("/api/route/route").last()).drop(1))
+    }
+
+    @Test
+    fun `a stop counts where the route reaches it, not where the line passes it earlier`() = navTest {
+        // the line passes the shop at 3 km; the route comes to its entrance at 6 km (after a loop)
+        val shop = Place(id = "N8", name = "Laden", lngLat = onRoute(3_000.0))
+        val arrival = org.openwebmap.app.core.geo.cumulative(route.shape).indexOfFirst { it >= 6_000.0 }
+        val withStop = route.copy(
+            maneuvers = route.maneuvers + Maneuver(5, "", stop = 1, lengthM = 0.0, timeS = 0.0, beginShapeIndex = arrival, endShapeIndex = arrival),
+        )
+        session.start(withStop, listOf(start, shop, goal), RouteOptions())
+        settle()
+        session.onFix(fix(onRoute(1_000.0)))
+        http.on("/api/route/route") { ok(fixture("route/koeln-car-stop.json")) }
+        // a station found at 4.5 km comes before the shop
+        assertTrue(session.addStop(Place(id = "N9", name = "Aral", lngLat = onRoute(4_500.0)), alongM = 4_500.0, measuredOn = state.route))
+        assertEquals(listOf("Your location", "Aral", "Laden", "Koelnmesse"), state.waypoints.map { it.name })
     }
 
     @Test

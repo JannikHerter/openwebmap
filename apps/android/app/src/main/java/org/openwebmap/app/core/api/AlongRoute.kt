@@ -100,6 +100,10 @@ private fun partAhead(shape: List<LngLat>, fromM: Double): List<LngLat>? {
     return listOf(pointAlong(shape, cum, fromM).point) + shape.subList(next, shape.size)
 }
 
+/** Where a point lies along the line (metres from its start), placed on its part from `fromM` on; null past its end. */
+fun snapAhead(shape: List<LngLat>, fromM: Double, at: LngLat): Double? =
+    partAhead(shape, fromM)?.let { snapToLine(it, at) }?.let { fromM + it.alongM }
+
 /**
  * Where a new stop goes so the trip still runs in route order: before the first waypoint
  * (start and destination included in `waypoints`) that comes later along the route. The index

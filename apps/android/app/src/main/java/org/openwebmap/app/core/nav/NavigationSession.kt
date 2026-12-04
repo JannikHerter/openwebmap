@@ -16,7 +16,7 @@ import org.openwebmap.app.core.api.Router
 import org.openwebmap.app.core.api.RoutingException
 import org.openwebmap.app.core.api.SpeedLimit
 import org.openwebmap.app.core.api.TrafficApi
-import org.openwebmap.app.core.api.insertIndex
+import org.openwebmap.app.core.api.snapAhead
 import org.openwebmap.app.core.api.speedLimitAt
 import org.openwebmap.app.core.geo.LngLat
 import org.openwebmap.app.core.geo.Snap
@@ -25,7 +25,6 @@ import org.openwebmap.app.core.geo.bearingDeg
 import org.openwebmap.app.core.geo.cumulative
 import org.openwebmap.app.core.geo.distanceM
 import org.openwebmap.app.core.geo.pointAlong
-import org.openwebmap.app.core.geo.snapToLine
 import org.openwebmap.app.core.model.CongestionSpan
 import org.openwebmap.app.core.model.Fix
 import org.openwebmap.app.core.model.Lane
@@ -861,7 +860,10 @@ class NavigationSession(
      * trip as it was) when there is no route to it, or the trip changed meanwhile. `alongM`:
      * where the search found it along the route `measuredOn` (web: the found place's `alongM`),
      * so a place on the way back of a route that doubles back is not placed on the way out; on
-     * another route (a faster one taken since, a reroute) the place is placed on the current one.
+     * another route (a faster one taken since, a reroute) the place is placed on the current one,
+     * ahead of the car. The stops still ahead count where the route reaches them (the router's leg
+     * ends, as "stop reached" counts them), not where the line passes them: a stop whose entrance
+     * the route comes to after a loop is not taken for one passed earlier.
      */
     suspend fun addStop(stop: Place, alongM: Double? = null, measuredOn: Route? = null): Boolean {
         val s = _state.value ?: return false
@@ -870,8 +872,10 @@ class NavigationSession(
         val reachedAsked = reachedStops
         val trip = tripFrom(here(at), s.waypoints, reachedAsked)
         val carAlongM = s.progress?.takeIf { it.onRoute }?.snap?.alongM ?: 0.0
-        val stopAlongM = alongM?.takeIf { measuredOn === s.route } ?: snapToLine(s.route.shape, stop.lngLat)?.alongM ?: return false
-        val index = insertIndex(s.route.shape, trip.map { it.lngLat }, stopAlongM, carAlongM)
+        val stopAlongM = alongM?.takeIf { measuredOn === s.route } ?: snapAhead(s.route.shape, carAlongM, stop.lngLat) ?: return false
+        // before the first stop still ahead that the route reaches later (trip: here, those stops, the destination)
+        val later = stopPositions(s.route, s.waypoints).drop(reachedAsked).indexOfFirst { it != null && it > stopAlongM }
+        val index = if (later >= 0) later + 1 else trip.size - 1
         val waypoints = trip.toMutableList().apply { add(index, stop) }
         val route = try {
             router.liveRoute(waypoints.map { it.lngLat }, s.route.mode, s.options, "live-${++routeCounter}", s.fix?.let(::heading))
