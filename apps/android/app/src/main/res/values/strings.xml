@@ -230,6 +230,7 @@
     <string name="timetableData">Timetables:</string>
     <string name="to">Destination</string>
     <string name="toilets">Toilets</string>
+    <string name="post">Post offices</string>
     <string name="toRoute">Make your way to the route on the map.</string>
     <string name="towards">to %1$s</string>
     <string name="traffic">Traffic</string>

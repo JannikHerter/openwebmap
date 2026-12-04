@@ -229,6 +229,7 @@
     <string name="timetableData">Dienstregelingen:</string>
     <string name="to">Bestemming</string>
     <string name="toilets">Toiletten</string>
+    <string name="post">Postkantoren</string>
     <string name="toRoute">Ga naar de route op de kaart.</string>
     <string name="towards">richting %1$s</string>
     <string name="traffic">Verkeer</string>

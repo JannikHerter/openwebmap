@@ -61,6 +61,7 @@ val Category.icon: Int
         Category.HOTEL -> R.drawable.ic_bed
         Category.ATM -> R.drawable.ic_atm
         Category.TOILETS -> R.drawable.ic_toilets
+        Category.POST -> R.drawable.ic_post
         Category.BUTCHER -> R.drawable.ic_cart
         Category.BAKERY -> R.drawable.ic_cafe
         Category.HAIRDRESSER -> R.drawable.ic_pin
@@ -81,6 +82,7 @@ val Category.label: Int
         Category.HOTEL -> R.string.hotel
         Category.ATM -> R.string.atm
         Category.TOILETS -> R.string.toilets
+        Category.POST -> R.string.post
         Category.BUTCHER -> R.string.butcher
         Category.BAKERY -> R.string.bakery
         Category.HAIRDRESSER -> R.string.hairdresser

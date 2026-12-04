@@ -229,6 +229,7 @@
     <string name="timetableData">Horaires :</string>
     <string name="to">Destination</string>
     <string name="toilets">Toilettes</string>
+    <string name="post">Bureaux de poste</string>
     <string name="toRoute">Rejoignez l\'itinéraire sur la carte.</string>
     <string name="towards">direction %1$s</string>
     <string name="traffic">Trafic</string>

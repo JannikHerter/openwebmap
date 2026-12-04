@@ -5,7 +5,7 @@ import org.junit.Assert.assertNull
 import org.junit.Test
 import org.openwebmap.app.core.geo.LngLat
 
-/** The web app's ui/categories.test.ts (without its "post" category, which the app doesn't have). */
+/** The web app's ui/categories.test.ts. */
 class CategoriesTest {
     @Test
     fun `understands category words in English, German and Dutch`() {
@@ -18,6 +18,7 @@ class CategoriesTest {
         assertEquals(Category.ATM, matchCategory("pinautomaat"))
         assertEquals(Category.ATM, matchCategory("Geldautomat"))
         assertEquals(Category.TOILETS, matchCategory("toiletten"))
+        assertEquals(Category.POST, matchCategory("postkantoor"))
     }
 
     @Test
@@ -27,6 +28,7 @@ class CategoriesTest {
         assertEquals(Category.FUEL, matchCategory("station-service"))
         assertEquals(Category.ATM, matchCategory("distributeur à proximité"))
         assertEquals(Category.HOTEL, matchCategory("chambre d'hôte"))
+        assertEquals(Category.POST, matchCategory("bureau de poste"))
     }
 
     @Test

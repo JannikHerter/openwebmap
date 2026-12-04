@@ -60,6 +60,7 @@ const ICONS: Record<string, string> = {
   bed: "bed-double",
   atm: "banknote",
   toilets: "toilet",
+  post: "mailbox",
   warning: "triangle-alert",
   info: "info",
   // a place's features (place/osmLabels.ts) and its card's footer

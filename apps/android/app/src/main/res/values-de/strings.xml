@@ -229,6 +229,7 @@
     <string name="timetableData">Fahrplandaten:</string>
     <string name="to">Ziel</string>
     <string name="toilets">Toiletten</string>
+    <string name="post">Post</string>
     <string name="toRoute">Begeben Sie sich zur Route auf der Karte.</string>
     <string name="towards">Richtung %1$s</string>
     <string name="traffic">Verkehr</string>
