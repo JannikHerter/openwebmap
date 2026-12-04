@@ -43,7 +43,10 @@ class LiveSharingTest {
         }
     }
 
-    private class Setup(val sharing: LiveSharing, val http: FakeHttp, val store: MemoryStore, val fixes: MutableSharedFlow<Fix>)
+    private class Setup(val sharing: LiveSharing, val http: FakeHttp, val store: MemoryStore, val fixes: MutableSharedFlow<Fix>) {
+        /** The server set in the app's settings. */
+        var server = "https://owm.test"
+    }
 
     private fun TestScope.setup(firstFix: Fix? = Fix(LngLat(6.9583, 50.9413), accuracyM = 12.4), minutes: Int = 60): Setup {
         val http = FakeHttp()
@@ -52,6 +55,7 @@ class LiveSharingTest {
         http.on(path) { HttpResponse(204, "") }
         val store = MemoryStore()
         val fixes = MutableSharedFlow<Fix>(extraBufferCapacity = 8)
+        lateinit var setup: Setup
         val sharing = LiveSharing(
             scope = backgroundScope,
             http = http,
@@ -59,10 +63,11 @@ class LiveSharingTest {
             fixes = fixes,
             firstFix = { firstFix },
             locationOk = { true },
-            serverUrl = { "https://owm.test" },
+            serverUrl = { setup.server },
             nowMs = { start + testScheduler.currentTime },
         )
-        return Setup(sharing, http, store, fixes)
+        setup = Setup(sharing, http, store, fixes)
+        return setup
     }
 
     private fun Setup.puts() = http.requests.filter { it.method == "PUT" }
@@ -161,6 +166,11 @@ class LiveSharingTest {
         advanceTimeBy(15 * 60_000L + 1)
         assertEquals(LiveStatus.ENDED, s.sharing.state.value?.status)
         assertNull(s.store.share)
+        // nothing left to stop: the note goes, nothing is asked of the relay
+        s.sharing.stop()
+        runCurrent()
+        assertNull(s.sharing.state.value)
+        assertTrue(s.http.requests.none { it.method == "DELETE" })
     }
 
     @Test
@@ -188,12 +198,14 @@ class LiveSharingTest {
     fun `goes on after a restart, and finishes stops that were not confirmed`() = runTest {
         val s = setup()
         val (_, keyText) = newLiveKey()
-        s.store.share = StoredShare(id, "secret", keyText, start + 600_000)
-        s.store.pending = listOf(Revocation("ZZZZZZZZZZZZZZZZ", "old", start + 600_000))
+        s.store.share = StoredShare(id, "secret", keyText, start + 600_000, "https://owm.test")
+        s.store.pending = listOf(Revocation("ZZZZZZZZZZZZZZZZ", "old", start + 600_000, "https://old.test"))
         s.sharing.resume()
         runCurrent()
         assertEquals("DELETE", s.http.requests.single().method)
         assertEquals("/api/places/v1/live/ZZZZZZZZZZZZZZZZ", s.http.requests.single().path)
+        // on the relay it was started on
+        assertEquals("https://old.test", s.http.requests.single().server)
         assertTrue(s.store.pending.isEmpty())
         val state = s.sharing.state.value
         assertNotNull(state)
@@ -206,9 +218,26 @@ class LiveSharingTest {
     @Test
     fun `forgets a share that ran out while the app was closed`() = runTest {
         val s = setup()
-        s.store.share = StoredShare(id, "secret", newLiveKey().second, start - 1)
+        s.store.share = StoredShare(id, "secret", newLiveKey().second, start - 1, "https://owm.test")
         s.sharing.resume()
         assertNull(s.store.share)
         assertNull(s.sharing.state.value)
+    }
+
+    @Test
+    fun `stays on the relay it was started on when another server is set`() = runTest {
+        val s = setup()
+        s.sharing.start(60)
+        runCurrent()
+        s.server = "https://other.test"
+        s.fixes.emit(Fix(LngLat(6.9583, 50.9413)))
+        runCurrent()
+        assertTrue(s.sharing.state.value!!.url.startsWith("https://owm.test/?live="))
+        s.sharing.stop()
+        runCurrent()
+        val writes = s.http.requests.filter { it.bearer == "secret" }
+        assertEquals(listOf("PUT", "DELETE"), writes.map { it.method })
+        // the token never goes to the other server, and the link is the relay's
+        assertTrue(s.http.requests.all { it.server == "https://owm.test" })
     }
 }

@@ -54,11 +54,12 @@ data class LiveShareState(val id: String, val url: String, val expiresAt: Long, 
     val running: Boolean get() = status == LiveStatus.STARTING || status == LiveStatus.LIVE || status == LiveStatus.NO_LOCATION
 }
 
+/** `server`: the relay the share was started on, whatever server is set since. */
 @Serializable
-data class StoredShare(val id: String, val token: String, val key: String, val expiresAt: Long)
+data class StoredShare(val id: String, val token: String, val key: String, val expiresAt: Long, val server: String)
 
 @Serializable
-data class Revocation(val id: String, val token: String, val expiresAt: Long)
+data class Revocation(val id: String, val token: String, val expiresAt: Long, val server: String)
 
 /** Where the running share and the stops not yet confirmed are kept (the app's preferences). */
 interface LiveStore {
@@ -98,14 +99,14 @@ class LiveSharing(
     /** Bumped by every start and stop: a slower, older start must not take over. */
     private var generation = 0
 
-    private fun stopOnServer(id: String, token: String, expiresAt: Long): Job {
-        store.saveRevocations(pending().filter { it.id != id } + Revocation(id, token, expiresAt))
+    private fun stopOnServer(id: String, token: String, expiresAt: Long, server: String): Job {
+        store.saveRevocations(pending().filter { it.id != id } + Revocation(id, token, expiresAt, server))
         return scope.launch {
             var attempt = 0
             while (nowMs() < expiresAt) {
                 val ok = try {
                     // 404: gone already (expired, or an earlier try got through)
-                    http.send("DELETE", "$API/${enc(id)}", bearer = token).let { it.ok || it.status == 404 }
+                    http.send("DELETE", "$API/${enc(id)}", bearer = token, server = server).let { it.ok || it.status == 404 }
                 } catch (_: ApiException) {
                     false
                 }
@@ -121,8 +122,8 @@ class LiveSharing(
     private fun enc(s: String) = URLEncoder.encode(s, "UTF-8")
 
     private fun run(stored: StoredShare, key: SecretKey) {
-        val (id, token, keyText, expiresAt) = stored
-        val url = "${serverUrl()}/?live=${enc(id)}#k=$keyText"
+        val (id, token, keyText, expiresAt, server) = stored
+        val url = "$server/?live=${enc(id)}#k=$keyText"
         _state.value = LiveShareState(id, url, expiresAt, LiveStatus.STARTING)
         store.save(stored)
 
@@ -140,6 +141,11 @@ class LiveSharing(
             if (finished) return
             finished = true
             job.cancel()
+            // (a later stop() has nothing of this one left to stop)
+            if (running === job) {
+                running = null
+                stopCurrent = null
+            }
             // only this share's own state: a newer one may already be running
             if (store.load()?.id == id) store.save(null)
             if (!byUser) {
@@ -147,7 +153,7 @@ class LiveSharing(
                 return
             }
             set { it.copy(status = LiveStatus.STOPPING) }
-            stopOnServer(id, token, expiresAt).invokeOnCompletion {
+            stopOnServer(id, token, expiresAt, server).invokeOnCompletion {
                 if (_state.value?.id == id) _state.value = null
             }
         }
@@ -169,7 +175,7 @@ class LiveSharing(
                         if (force) now else fixTimeMs(fix),
                     ),
                 )
-                val put = http.send("PUT", "$API/${enc(id)}", Json.encodeToString(LiveBlob.serializer(), blob), token)
+                val put = http.send("PUT", "$API/${enc(id)}", Json.encodeToString(LiveBlob.serializer(), blob), token, server)
                 // an answer for a share that has been stopped meanwhile changes nothing
                 if (finished) return
                 if (put.status == 404 || put.status == 403) return finish(false)
@@ -217,17 +223,18 @@ class LiveSharing(
         // a share with nothing to show helps no one: there must be a position first
         firstFix() ?: throw NoLocationException()
         if (mine != generation) return
-        val res = http.postJson(API, """{"minutes":$minutes}""")
+        val server = serverUrl()
+        val res = http.send("POST", API, """{"minutes":$minutes}""", server = server)
         if (!res.ok) throw ApiException("live share: HTTP ${res.status}")
         val created = runCatching { lenientJson.decodeFromString<Created>(res.body) }.getOrNull() ?: throw ApiException("live share: no answer")
         val expiresAt = runCatching { Instant.parse(created.expiresAt).toEpochMilli() }.getOrNull() ?: throw ApiException("live share: no end")
         val (key, text) = newLiveKey()
         // stopped or started again while this one was being created: end it right away
         if (mine != generation) {
-            stopOnServer(created.id, created.token, expiresAt)
+            stopOnServer(created.id, created.token, expiresAt, server)
             return
         }
-        run(StoredShare(created.id, created.token, text, expiresAt), key)
+        run(StoredShare(created.id, created.token, text, expiresAt, server), key)
     }
 
     fun stop() {
@@ -240,7 +247,7 @@ class LiveSharing(
 
     /** The share that ran before the app was closed, and stops the relay hasn't confirmed yet. */
     fun resume() {
-        for (r in pending()) stopOnServer(r.id, r.token, r.expiresAt)
+        for (r in pending()) stopOnServer(r.id, r.token, r.expiresAt, r.server)
         val stored = store.load() ?: return
         if (stored.expiresAt <= nowMs()) return store.save(null)
         val key = importLiveKey(stored.key) ?: return store.save(null)

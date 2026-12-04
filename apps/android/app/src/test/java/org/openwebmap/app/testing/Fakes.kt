@@ -45,7 +45,7 @@ fun withTripTime(body: String, timeS: Double): String {
 }
 
 /** One call the code under test made. */
-class Request(val method: String, val path: String, val query: List<Pair<String, String>>, val body: String?, val bearer: String? = null) {
+class Request(val method: String, val path: String, val query: List<Pair<String, String>>, val body: String?, val bearer: String? = null, val server: String? = null) {
     fun param(name: String): String? = query.firstOrNull { it.first == name }?.second
     fun params(name: String): List<String> = query.filter { it.first == name }.map { it.second }
 
@@ -88,8 +88,8 @@ class FakeHttp : Http {
     override suspend fun postJson(path: String, body: String): HttpResponse =
         answer(Request("POST", path, emptyList(), body))
 
-    override suspend fun send(method: String, path: String, body: String?, bearer: String?): HttpResponse =
-        answer(Request(method, path, emptyList(), body, bearer))
+    override suspend fun send(method: String, path: String, body: String?, bearer: String?, server: String?): HttpResponse =
+        answer(Request(method, path, emptyList(), body, bearer, server))
 
     private suspend fun answer(request: Request): HttpResponse {
         requests += request

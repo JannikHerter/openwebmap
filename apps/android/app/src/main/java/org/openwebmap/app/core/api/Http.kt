@@ -23,9 +23,11 @@ interface Http {
 
     /**
      * Another method than GET or a plain POST ("PUT", "DELETE", a POST with a token), with a JSON
-     * body or none and a bearer token: the live location relay's writes.
+     * body or none and a bearer token: the live location relay's writes. `server`: the server to
+     * send it to instead of the one set now (a share's token belongs to the relay it was started
+     * on, not to a server set since).
      */
-    suspend fun send(method: String, path: String, body: String? = null, bearer: String? = null): HttpResponse =
+    suspend fun send(method: String, path: String, body: String? = null, bearer: String? = null, server: String? = null): HttpResponse =
         throw ApiException("$method not supported")
 }
 

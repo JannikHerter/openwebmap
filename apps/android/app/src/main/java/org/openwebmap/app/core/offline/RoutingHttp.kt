@@ -51,7 +51,7 @@ class RoutingHttp(
 
     override suspend fun getBytes(pathAndQuery: String, maxBytes: Int): ByteArray? = online.getBytes(pathAndQuery, maxBytes)
 
-    override suspend fun send(method: String, path: String, body: String?, bearer: String?): HttpResponse = online.send(method, path, body, bearer)
+    override suspend fun send(method: String, path: String, body: String?, bearer: String?, server: String?): HttpResponse = online.send(method, path, body, bearer, server)
 
     /** The routing tiles the phone can answer this request from, the smallest region's first. */
     private fun tilesFor(path: String, body: String): List<File> {
