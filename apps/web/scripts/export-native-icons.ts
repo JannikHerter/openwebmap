@@ -76,6 +76,8 @@ const ICONS: Record<string, string> = {
   // the reachable area and distance measuring (reach/ReachPanel.tsx, measure/MeasureTool.tsx)
   timer: "timer",
   ruler: "ruler",
+  // contour lines (map/contours.ts)
+  contours: "custom:contours",
   // street photos (street/StreetViewer.tsx)
   camera: "camera",
   chevron_left: "chevron-left",

@@ -16,6 +16,12 @@ interface Http {
     suspend fun getBytes(pathAndQuery: String, maxBytes: Int = 6 * 1024 * 1024): ByteArray? = null
 
     /**
+     * Bytes `offset` to `offset + length` of a tile archive of the gateway
+     * ("/tiles/terrain.pmtiles", a Range request); null when the server sends none or others.
+     */
+    suspend fun getRange(path: String, offset: Long, length: Int): ByteArray? = null
+
+    /**
      * Another method than GET or a plain POST ("PUT", "DELETE", a POST with a token), with a JSON
      * body or none and a bearer token: the live location relay's writes.
      */

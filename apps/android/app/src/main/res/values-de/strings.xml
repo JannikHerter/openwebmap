@@ -570,4 +570,5 @@
     <string name="layerStreetPhotos">Straßenfotos</string>
     <string name="streetPhotosZoomIn">Hineinzoomen, um zu sehen, wo es Straßenfotos gibt.</string>
     <string name="streetPhotosHint">Blaue Linien zeigen, wo es Straßenfotos gibt: Tippen Sie auf eine, um sich umzusehen.</string>
+    <string name="layerContours">Höhenlinien</string>
 </resources>

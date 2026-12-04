@@ -206,8 +206,16 @@ OwmApp.kt      AppContainer: everything that lives as long as the process
   every optional layer, tagged with its group (`metadata["owm:layer"]`, see
   `export-native-style.ts`); the app drops the groups that are off before it loads the style, so
   each sits where the web app puts it. MapLibre Native has no 3D terrain: tilted, the relief stays
-  a shading (the web app raises the ground). Offline only the region's map is drawn. Contour
-  lines: see [Not in the app yet](#not-in-the-app-yet).
+  a shading (the web app raises the ground). Offline only the region's map is drawn.
+- **Contour lines** (layers menu; `core/contours/`, `core/geo/PmTiles.kt`, `map/ContourSource.kt`):
+  computed on the phone from the same terrain tiles as the hillshade, as the web app does with
+  maplibre-contour (`map/contours.ts`): the app reads the tiles out of the server's
+  `terrain.pmtiles` with range requests (`Http.getRange`, a port of the pmtiles library's
+  reader), decodes the terrarium WebP, and runs maplibre-contour's `HeightTile` and marching
+  squares (ported with their tests) for each tile a `CustomGeometrySource` asks for (MapLibre
+  Native has no custom protocols). Same intervals per zoom (50/250 m at zoom 11 down to
+  5/25 m from 14), index lines and labels as the web app. Not offline: the regions carry no
+  terrain.
 - **The phone's sheet** (`ui/Sheet.kt`): dragged anywhere on it, following the finger, it rests
   at its first rows, at half the screen or at all of its content (up to 88 %, then it
   scrolls); drawn up, its list moves the sheet before it scrolls, drawn down at its top, the

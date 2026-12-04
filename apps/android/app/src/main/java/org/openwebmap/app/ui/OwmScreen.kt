@@ -200,7 +200,7 @@ fun OwmScreen(vm: AppViewModel, fold: Fold?, requestLocation: () -> Unit) {
         MapSurface(mapEvents, Modifier.fillMaxSize())
 
         val sketch by vm.sketch.collectAsStateWithLifecycle()
-        MapEffects(controller, ui, prefs, nav, fix, flow, events, dark, vm.strings.language, radar, sketch)
+        MapEffects(controller, ui, prefs, nav, fix, flow, events, dark, vm.strings.language, radar, sketch, vm::contourTiles)
         // the levels come with the tiles, which go on loading after the map stopped moving
         LaunchedEffect(controller, prefs.layers.indoor, zoom >= INDOOR_MIN_ZOOM) {
             val c = controller ?: return@LaunchedEffect
@@ -414,6 +414,7 @@ private fun MapEffects(
     language: String,
     radar: RadarUi,
     sketch: Map<String, List<org.openwebmap.app.map.Sketch>>,
+    contourTiles: (server: String) -> org.openwebmap.app.core.contours.ContourTiles,
 ) {
     val c = controller ?: return
     val navigating = nav != null
@@ -431,6 +432,11 @@ private fun MapEffects(
     LaunchedEffect(c, prefs.layers.streetPhotos, prefs.serverUrl, ui.offline) {
         val on = prefs.layers.streetPhotos && !ui.offline && prefs.serverUrl.isNotEmpty()
         c.setStreetPhotos(if (on) "${prefs.serverUrl}/api/places/v1/street/tiles/{z}/{x}/{y}" else null)
+    }
+    // contour lines from the server's terrain tiles (not offline: the regions carry no terrain)
+    LaunchedEffect(c, prefs.layers.contours, prefs.serverUrl, ui.offline) {
+        val on = prefs.layers.contours && !ui.offline && prefs.serverUrl.isNotEmpty()
+        c.setContours(if (on) contourTiles(prefs.serverUrl) else null)
     }
     // offline the traffic of before is not of now: not shown as if it were
     LaunchedEffect(c, flow, ui.offline) { c.setFlow(if (ui.offline) emptyList() else flow) }

@@ -570,4 +570,5 @@
     <string name="layerStreetPhotos">Straatfoto\'s</string>
     <string name="streetPhotosZoomIn">Zoom in om te zien waar straatfoto’s zijn.</string>
     <string name="streetPhotosHint">Blauwe lijnen tonen waar straatfoto’s zijn: tik op een lijn om rond te kijken.</string>
+    <string name="layerContours">Hoogtelijnen</string>
 </resources>

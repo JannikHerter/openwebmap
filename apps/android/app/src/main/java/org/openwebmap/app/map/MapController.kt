@@ -36,6 +36,11 @@ import org.maplibre.android.style.layers.FillLayer
 import org.maplibre.android.style.layers.PropertyFactory
 import org.maplibre.android.style.sources.VectorSource
 import org.maplibre.android.style.sources.TileSet
+import org.maplibre.android.style.sources.CustomGeometrySource
+import org.maplibre.android.style.sources.CustomGeometrySourceOptions
+import org.openwebmap.app.core.contours.CONTOUR_MAX_ZOOM
+import org.openwebmap.app.core.contours.CONTOUR_MIN_ZOOM
+import org.openwebmap.app.core.contours.ContourTiles
 import org.openwebmap.app.core.api.STREET_TILES_MIN_ZOOM
 import kotlinx.serialization.builtins.serializer
 import kotlinx.serialization.json.Json
@@ -110,6 +115,11 @@ private const val LAYER_STREET_HIT = "owm-street-hit"
 private const val LAYER_STREET_PICTURES = "owm-street-pictures"
 private val STREET_LAYERS = listOf(LAYER_STREET_PICTURES, LAYER_STREET_HIT, LAYER_STREET_SEQUENCES)
 private const val STREET_COLOR = "#0284c7"
+
+/** Contour lines computed from the terrain tiles (web: map/contours.ts, style.ts `contourLayers`). */
+private const val SRC_CONTOURS = "owm-contours"
+private const val LAYER_CONTOUR_LINES = "owm-contour-lines"
+private const val LAYER_CONTOUR_LABELS = "owm-contour-labels"
 
 /** The basemap's vector source in our styles (its POIs are the landmarks at turns). */
 private const val SRC_BASEMAP = "protomaps"
@@ -224,10 +234,11 @@ class MapController(private val context: Context, val map: MapLibreMap) {
      * shown already.
      */
     fun setStyle(kind: MapStyleKind, serverUrl: String, language: String, offlineMap: String? = null, layers: MapLayers = MapLayers()) {
-        // (the street photos are our own layer, not the style's: no reload for them)
-        val key = "$kind|$serverUrl|$language|$offlineMap|${layers.copy(streetPhotos = false)}"
+        // (the street photos and contours are our own layers, not the style's: no reload for them)
+        val key = "$kind|$serverUrl|$language|$offlineMap|${layers.copy(streetPhotos = false, contours = false)}"
         if (key == styleKey) return
         styleKey = key
+        styleKind = kind
         labelLanguage = language
         style = null
         // MapLibre asks for nothing while Android reports no network. A server on this device
@@ -259,6 +270,7 @@ class MapController(private val context: Context, val map: MapLibreMap) {
             syncIndoor(loaded)
             syncRadar(loaded)
             syncStreetPhotos(loaded)
+            syncContours(loaded)
             syncBackdrop()
             syncBuildings()
         }
@@ -339,6 +351,59 @@ class MapController(private val context: Context, val map: MapLibreMap) {
         if (image == radar) return
         radar = image
         style?.let(::syncRadar)
+    }
+
+    private var styleKind = MapStyleKind.LIGHT
+    private var contours: ContourTiles? = null
+
+    /** Contour lines from these tiles (web: the layers panel's "Contour lines"); null: none. */
+    fun setContours(tiles: ContourTiles?) {
+        if (tiles === contours) return
+        contours = tiles
+        style?.let(::syncContours)
+    }
+
+    private fun syncContours(style: Style) {
+        style.removeLayer(LAYER_CONTOUR_LABELS)
+        style.removeLayer(LAYER_CONTOUR_LINES)
+        style.removeSource(SRC_CONTOURS)
+        val tiles = contours ?: return
+        val satellite = styleKind == MapStyleKind.SATELLITE || styleKind == MapStyleKind.SATELLITE_DARK
+        val dark = styleKind == MapStyleKind.DARK
+        val color = if (satellite) "rgba(255,255,255,0.55)" else if (dark) "#8a7a62" else "#a0835a"
+        style.addSource(
+            CustomGeometrySource(
+                SRC_CONTOURS,
+                CustomGeometrySourceOptions().withMinZoom(CONTOUR_MIN_ZOOM).withMaxZoom(CONTOUR_MAX_ZOOM).withClip(true).withBuffer(16).withTolerance(0.5f),
+                ContourProvider(tiles),
+            ),
+        )
+        // with the ground, over the hillshade or the aerial photos, under the roads (web: `ground`)
+        val lines = LineLayer(LAYER_CONTOUR_LINES, SRC_CONTOURS).withProperties(
+            lineColor(color),
+            lineOpacity(interpolate(linear(), zoom(), stop(11, 0.25f), stop(14, 0.55f))),
+            // level 1 = every 5th line (index contour)
+            lineWidth(match(get("level"), literal(0.5f), stop(1, 1.1f))),
+        ).apply { minZoom = CONTOUR_MIN_ZOOM.toFloat() }
+        val anchor = listOf("owm-hillshade", "owm-imagery", "landuse_pier").firstOrNull { style.getLayer(it) != null }
+        if (anchor != null) style.addLayerAbove(lines, anchor) else if (style.getLayer(LABELS_START_LAYER) != null) style.addLayerBelow(lines, LABELS_START_LAYER) else style.addLayer(lines)
+        style.addLayerAbove(
+            SymbolLayer(LAYER_CONTOUR_LABELS, SRC_CONTOURS).withProperties(
+                PropertyFactory.symbolPlacement(Property.SYMBOL_PLACEMENT_LINE),
+                PropertyFactory.textField(Expression.concat(Expression.numberFormat(get("ele")), literal(" m"))),
+                PropertyFactory.textFont(arrayOf("Noto Sans Regular")),
+                PropertyFactory.textSize(10f),
+                PropertyFactory.textMaxAngle(25f),
+                PropertyFactory.symbolSpacing(400f),
+                PropertyFactory.textColor(if (satellite) "#ffffff" else color),
+                PropertyFactory.textHaloColor(if (satellite) "rgba(0,0,0,0.6)" else if (dark) "#111418" else "#ffffff"),
+                PropertyFactory.textHaloWidth(1.2f),
+            ).apply {
+                minZoom = 13f
+                setFilter(Expression.gt(get("level"), literal(0)))
+            },
+            LAYER_CONTOUR_LINES,
+        )
     }
 
     private var streetTiles: String? = null

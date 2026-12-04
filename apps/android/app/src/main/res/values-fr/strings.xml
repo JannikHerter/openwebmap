@@ -570,4 +570,5 @@
     <string name="layerStreetPhotos">Photos de rue</string>
     <string name="streetPhotosZoomIn">Zoomez pour voir où il y a des photos de rue.</string>
     <string name="streetPhotosHint">Les lignes bleues montrent où il y a des photos de rue : touchez-en une pour regarder autour.</string>
+    <string name="layerContours">Courbes de niveau</string>
 </resources>
