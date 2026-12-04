@@ -463,4 +463,25 @@
     <string name="editOsm">Améliorer ce lieu sur OpenStreetMap</string>
     <string name="features">Caractéristiques</string>
     <string name="reportPlaceholder">p. ex. « Le café a fermé en 2026 » ou « Le chemin continue jusqu\'à la rivière »</string>
+    <string name="surfacePaved">Revêtu</string>
+    <string name="surfaceCompacted">Gravier / stabilisé</string>
+    <string name="surfaceUnpaved">Non revêtu</string>
+    <string name="surfaceUnknown">Inconnu</string>
+    <string name="roadCycleway">Pistes cyclables et chemins</string>
+    <string name="roadQuiet">Routes calmes</string>
+    <string name="roadMain">Routes principales</string>
+    <string name="roadPath">Chemins et sentiers</string>
+    <string name="roadMotorway">Autoroutes</string>
+    <string name="roadLocal">Routes locales</string>
+    <string name="roadFootway">Trottoirs et chemins</string>
+    <string name="roadTypes">Types de voies</string>
+    <string name="surface">Revêtement</string>
+    <string name="trafficLightOne">1 feu sur le trajet</string>
+    <string name="trafficLights">%1$s feux sur le trajet</string>
+    <string name="lowEmissionZones">Zones à faibles émissions</string>
+    <string name="lezOnRoute">Traverse %1$s</string>
+    <string name="lezGreenSticker">vignette verte obligatoire</string>
+    <string name="lezZeroEmission">zone zéro émission pour camionnettes et camions</string>
+    <string name="lezCheckVehicle">vérifiez si votre véhicule peut y entrer</string>
+    <string name="lezInfo">Règles</string>
 </resources>

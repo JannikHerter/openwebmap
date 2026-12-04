@@ -144,6 +144,12 @@ OwmApp.kt      AppContainer: everything that lives as long as the process
   closures scheduled then on the route, and "route around planned closures" (the closures the
   router applies then left out of the route, `exclude_locations` in their direction; said when
   there is no way round). The web app's `closuresToAvoid` and `PlannedWorks`.
+- **What a route is made of** (`Router.roadBreakdown`, `core/api/RoadBreakdown.kt`, the web
+  app's `directions/RoadBreakdown.tsx`): way types (and surfaces by bike and on foot) as a bar
+  with a legend, and the traffic lights on the way, as dots on the map from zoom 13
+  (`map/Sketch.kt`, what tools draw on the map). A car route names the low-emission zones it
+  passes through and what they ask (`core/api/Lez.kt`, the web app's `lez/`: the server's
+  `/tiles/lez.geojson`, German sticker zones not counted on motorways).
 - **Lane guidance** (`Router.lanes`): the router's lanes at each turn (Valhalla's
   `trace_route` in OSRM format on the route's shape, as the web app's `directions/routeDetails.ts`), shown
   from 2 km before a turn where some lanes don't lead on, on the phone and in the car (the

@@ -464,4 +464,25 @@
     <string name="editOsm">Improve this place on OpenStreetMap</string>
     <string name="features">Features</string>
     <string name="reportPlaceholder">e.g. \"The café closed in 2026\" or \"The path continues to the river\"</string>
+    <string name="surfacePaved">Paved</string>
+    <string name="surfaceCompacted">Gravel / compacted</string>
+    <string name="surfaceUnpaved">Unpaved</string>
+    <string name="surfaceUnknown">Unknown</string>
+    <string name="roadCycleway">Cycleways &amp; paths</string>
+    <string name="roadQuiet">Quiet roads</string>
+    <string name="roadMain">Main roads</string>
+    <string name="roadPath">Tracks &amp; trails</string>
+    <string name="roadMotorway">Motorways</string>
+    <string name="roadLocal">Local roads</string>
+    <string name="roadFootway">Footways &amp; paths</string>
+    <string name="roadTypes">Way types</string>
+    <string name="surface">Surface</string>
+    <string name="trafficLightOne">1 traffic light on the way</string>
+    <string name="trafficLights">%1$s traffic lights on the way</string>
+    <string name="lowEmissionZones">Low-emission zones</string>
+    <string name="lezOnRoute">Passes through %1$s</string>
+    <string name="lezGreenSticker">green sticker required</string>
+    <string name="lezZeroEmission">zero-emission zone for vans and trucks</string>
+    <string name="lezCheckVehicle">check whether your vehicle may enter</string>
+    <string name="lezInfo">Rules</string>
 </resources>

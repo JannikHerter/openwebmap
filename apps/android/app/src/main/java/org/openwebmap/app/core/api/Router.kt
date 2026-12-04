@@ -72,6 +72,7 @@ internal data class VManeuver(
     val end_shape_index: Int = 0,
     val roundabout_exit_count: Int? = null,
     val sign: VSign? = null,
+    val highway: Boolean = false,
 )
 
 @Serializable
@@ -180,6 +181,7 @@ internal fun toRoute(trip: VTrip, id: String, mode: TravelMode, costing: String 
                 endShapeIndex = m.end_shape_index + offset,
                 roundaboutExit = m.roundabout_exit_count?.takeIf { it > 0 },
                 sign = toSign(m.sign),
+                highway = m.highway,
             )
         }
     }
@@ -822,7 +824,11 @@ class Router(
         return order
     }
 
-    private suspend fun trace(path: String, body: JsonObject): VTrace? {
+    private suspend fun trace(path: String, body: JsonObject): VTrace? =
+        traceBody(path, body)?.let { runCatching { lenientJson.decodeFromString<VTrace>(it) }.getOrNull() }
+
+    /** The answer of a trace_* request over a route's shape (null: not matched). */
+    private suspend fun traceBody(path: String, body: JsonObject): String? {
         var res = http.postJson("/api/route/$path", body.toString())
         // `walk_or_snap` falls back to map matching inside Valhalla; if even that fails, try
         // plain map matching once more (the shape is a route, so it always lies on roads)
@@ -832,8 +838,7 @@ class Router(
                 res = http.postJson("/api/route/$path", JsonObject(body + ("shape_match" to JsonPrimitive("map_snap"))).toString())
             }
         }
-        if (!res.ok) return null
-        return runCatching { lenientJson.decodeFromString<VTrace>(res.body) }.getOrNull()
+        return if (res.ok) res.body else null
     }
 
     private fun JsonObjectBuilder.filters(vararg attributes: String) {
@@ -898,6 +903,37 @@ class Router(
                 data?.edges?.let { congestionSpans(it, shape) } ?: emptyList()
             }
         }.awaitAll().flatten()
+    }
+
+    /**
+     * Surface and road types along a route and its traffic lights (web: routeDetails.ts
+     * `fetchRoadBreakdown`); null when a piece can't be matched.
+     */
+    suspend fun roadBreakdown(route: Route): RoadBreakdown? = coroutineScope {
+        val chunks = chunkShape(route.shape)
+        val offsets = chunks.runningFold(0.0) { at, points -> at + lineLength(points) }
+        val pieces = chunks.map { points ->
+            async {
+                try {
+                    traceBody(
+                        "trace_attributes",
+                        buildJsonObject {
+                            put("encoded_polyline", encodePolyline(points, 6))
+                            put("shape_match", "walk_or_snap")
+                            put("costing", route.costing)
+                            filters(
+                                "edge.surface", "edge.road_class", "edge.use", "edge.cycle_lane", "edge.length",
+                                "edge.traffic_signal", "node.traffic_signal",
+                            )
+                        },
+                    )?.let { runCatching { lenientJson.decodeFromString<KindsTrace>(it) }.getOrNull()?.edges }
+                } catch (_: ApiException) {
+                    null
+                }
+            }
+        }.awaitAll()
+        if (pieces.any { it == null }) return@coroutineScope null
+        roadBreakdownOf(pieces.mapIndexed { i, edges -> offsets[i] to edges!! }, route.costing)
     }
 
     /** Speed limits along a route (motorised modes), in metres along it. */

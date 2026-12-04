@@ -98,6 +98,10 @@ import org.openwebmap.app.core.offline.OfflineRegion
 import org.openwebmap.app.core.offline.regionNear
 import org.openwebmap.app.core.text.Incoming
 import org.openwebmap.app.core.api.NoteResult
+import org.openwebmap.app.core.api.LezZone
+import org.openwebmap.app.map.Sketch
+import org.openwebmap.app.core.api.RoadBreakdown
+import org.openwebmap.app.core.api.zonesOnRoute
 import org.openwebmap.app.core.api.ReviewDraft
 import org.openwebmap.app.core.api.ReviewsResponse
 import org.openwebmap.app.core.api.noteText
@@ -896,6 +900,21 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    // ---- what a route is made of (web: RoadBreakdown.tsx, lez/RouteZones.tsx) -----------------
+
+    /** Road types, surfaces and traffic lights of a route; null offline or when unknown. */
+    suspend fun roadBreakdown(route: Route): RoadBreakdown? =
+        if (c.offlineActive) null else runCatching { c.router.roadBreakdown(route) }.getOrNull()
+
+    /** The low-emission zones a car route passes through, today, for the chosen vehicle. */
+    suspend fun routeZones(route: Route): List<LezZone> {
+        if (route.mode != TravelMode.CAR || c.offlineActive) return emptyList()
+        val all = c.lez.all()
+        return withContext(Dispatchers.Default) {
+            zonesOnRoute(route.shape, all, prefs.value.routing.vehicle, java.time.LocalDate.now().toString(), route.maneuvers)
+        }
+    }
+
     // ---- reviews and notes (web: PlaceReviews, ReportDialog) ----------------------------------
 
     /** The name last shown with a review. */
@@ -1196,6 +1215,13 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         c.places.update { it.copy(saved = withDetails(it.saved, id, note, list)) }
 
     // ---- exchanging saved places (web: SettingsPanel's DataSettings, TransferImport) ----------
+
+    // ---- what the tools draw on the map (map/Sketch.kt), per tool -------------------------------
+    private val _sketch = MutableStateFlow<Map<String, List<Sketch>>>(emptyMap())
+    val sketch: StateFlow<Map<String, List<Sketch>>> = _sketch.asStateFlow()
+
+    /** What `tool` draws ("signals", "measure", "reach"); empty takes it away. */
+    fun setSketch(tool: String, items: List<Sketch>) = _sketch.update { if (items.isEmpty()) it - tool else it + (tool to items) }
 
     private val _importOffer = MutableStateFlow<List<SavedPlace>>(emptyList())
 

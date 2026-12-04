@@ -562,7 +562,9 @@ private fun RouteResults(vm: AppViewModel, ui: UiState, prefs: Prefs, strings: A
         ui.routes.forEachIndexed { i, route ->
             RouteCard(route, i, selected = i == ui.selectedRoute, strings = strings, locale = locale, enabled = enabled) { vm.selectRoute(i) }
         }
+        ui.route?.let { RouteZones(vm, it) }
         ui.route?.elevation?.let { ElevationChart(it) }
+        ui.route?.let { RoadBreakdownChart(vm, it, locale) }
         ui.route?.let { route ->
             val o = prefs.routing
             if (route.mode == TravelMode.CAR && o.vehicle != Vehicle.TRUCK) EnergyLine(route, o.electric, locale)

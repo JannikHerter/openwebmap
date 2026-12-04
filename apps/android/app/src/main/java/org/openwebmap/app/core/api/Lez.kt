@@ -1,0 +1,149 @@
+package org.openwebmap.app.core.api
+
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.doubleOrNull
+import org.openwebmap.app.core.geo.LngLat
+import org.openwebmap.app.core.model.Maneuver
+import org.openwebmap.app.core.model.Vehicle
+
+/*
+ * Low-emission zones on a car's route ("This route passes through Umweltzone Köln — green sticker
+ * required"): a port of the web app's lez/lez.ts with `lezActive` of packages/shared/src/lez.ts.
+ * The zones are the server's /tiles/lez.geojson (scripts/data/build-lez.ts).
+ */
+
+data class LezZone(
+    val name: String,
+    /** "environmental" or "zero_emission" */
+    val kind: String,
+    /** "all" or "goods" */
+    val vehicles: String,
+    /** Germany: "green" (a green emission sticker is required). */
+    val sticker: String? = null,
+    val validFrom: String? = null,
+    val validTo: String? = null,
+    val url: String? = null,
+    /** Polygons, each a list of rings (the first the outline, the others holes). */
+    val polygons: List<List<List<LngLat>>> = emptyList(),
+)
+
+/** Whether a zone is in force on a day (YYYY-MM-DD). */
+fun lezActive(z: LezZone, day: String): Boolean =
+    (z.validFrom == null || z.validFrom <= day) && (z.validTo == null || day < z.validTo)
+
+/** Whether a zone matters for this vehicle (rules per country, see packages/shared/src/lez.ts). */
+fun relevantFor(z: LezZone, vehicle: Vehicle): Boolean {
+    if (vehicle == Vehicle.TRUCK) return true
+    if (z.vehicles == "goods") return false
+    // motorcycles and mopeds are exempt from German Umweltzonen
+    if ((vehicle == Vehicle.MOTORCYCLE || vehicle == Vehicle.SCOOTER) && z.sticker == "green") return false
+    return true
+}
+
+/** Even-odd rule over all rings (web: geo.ts `inPolygon`). */
+fun inPolygon(p: LngLat, rings: List<List<LngLat>>): Boolean {
+    var inside = false
+    for (ring in rings) {
+        var j = ring.size - 1
+        for (i in ring.indices) {
+            val a = ring[i]
+            val b = ring[j]
+            if ((a.lat > p.lat) != (b.lat > p.lat) && p.lon < (b.lon - a.lon) * (p.lat - a.lat) / (b.lat - a.lat) + a.lon) inside = !inside
+            j = i
+        }
+    }
+    return inside
+}
+
+/**
+ * Zones the route passes through (in route order, one entry per zone name). German Umweltzonen
+ * don't apply on motorways (Bundesautobahnen are exempt): with the route's maneuvers, motorway
+ * stretches don't count for sticker zones.
+ */
+fun zonesOnRoute(shape: List<LngLat>, all: List<LezZone>, vehicle: Vehicle, day: String, maneuvers: List<Maneuver> = emptyList()): List<LezZone> {
+    val motorway = BooleanArray(shape.size)
+    for (m in maneuvers) {
+        if (!m.highway) continue
+        // the ends are where the route joins and leaves the motorway: those count
+        for (i in m.beginShapeIndex + 1 until minOf(m.endShapeIndex, shape.size)) motorway[i] = true
+    }
+    val hits = ArrayList<Pair<Int, LezZone>>()
+    for (z in all) {
+        if (!lezActive(z, day) || !relevantFor(z, vehicle)) continue
+        val outline = z.polygons.flatMap { it.firstOrNull().orEmpty() }
+        if (outline.isEmpty()) continue
+        val w = outline.minOf { it.lon }
+        val e = outline.maxOf { it.lon }
+        val s = outline.minOf { it.lat }
+        val n = outline.maxOf { it.lat }
+        val sticker = z.sticker != null
+        val index = shape.indices.firstOrNull { i ->
+            val p = shape[i]
+            !(sticker && motorway[i]) && p.lon in w..e && p.lat in s..n && z.polygons.any { inPolygon(p, it) }
+        }
+        if (index != null) hits += index to z
+    }
+    val seen = HashSet<String>()
+    return hits.sortedBy { it.first }.map { it.second }.filter { seen.add(it.name) }
+}
+
+private fun JsonElement?.str(): String? = ((this as? JsonPrimitive)?.takeIf { it.isString }?.content)?.trim()?.takeIf { it.isNotEmpty() }
+
+private fun ring(e: JsonElement): List<LngLat> =
+    (e as? JsonArray).orEmpty().mapNotNull { c ->
+        val xy = c as? JsonArray ?: return@mapNotNull null
+        val x = (xy.getOrNull(0) as? JsonPrimitive)?.doubleOrNull
+        val y = (xy.getOrNull(1) as? JsonPrimitive)?.doubleOrNull
+        if (x != null && y != null) LngLat(x, y) else null
+    }
+
+/** The zones of /tiles/lez.geojson; empty for anything else. */
+fun parseLez(text: String): List<LezZone> = runCatching {
+    val root = Json.parseToJsonElement(text) as JsonObject
+    (root["features"] as? JsonArray).orEmpty().mapNotNull { f ->
+        val o = f as? JsonObject ?: return@mapNotNull null
+        val p = o["properties"] as? JsonObject ?: return@mapNotNull null
+        val g = o["geometry"] as? JsonObject ?: return@mapNotNull null
+        val coords = g["coordinates"] as? JsonArray ?: return@mapNotNull null
+        val polygons = when (g["type"].str()) {
+            "Polygon" -> listOf(coords.map(::ring))
+            "MultiPolygon" -> coords.map { poly -> (poly as? JsonArray).orEmpty().map(::ring) }
+            else -> return@mapNotNull null
+        }
+        LezZone(
+            name = p["name"].str() ?: return@mapNotNull null,
+            kind = p["kind"].str() ?: "environmental",
+            vehicles = p["vehicles"].str() ?: "all",
+            sticker = p["sticker"].str(),
+            validFrom = p["validFrom"].str(),
+            validTo = p["validTo"].str(),
+            url = p["url"].str()?.takeIf { it.startsWith("https://") },
+            polygons = polygons,
+        )
+    }
+}.getOrDefault(emptyList())
+
+/** The server's zones, loaded once when a car route first needs them (web: `loadZones`). */
+class LezZones(private val http: Http) {
+    private val lock = Mutex()
+    private var zones: List<LezZone>? = null
+
+    suspend fun all(): List<LezZone> = lock.withLock {
+        zones ?: run {
+            val res = try {
+                http.get("/tiles/lez.geojson")
+            } catch (_: ApiException) {
+                null
+            }
+            // (no answer: try again next time)
+            if (res?.ok != true) return@withLock emptyList()
+            parseLez(res.body).also { zones = it }
+        }
+    }
+}

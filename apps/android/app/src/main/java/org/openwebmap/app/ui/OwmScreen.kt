@@ -190,7 +190,8 @@ fun OwmScreen(vm: AppViewModel, fold: Fold?, requestLocation: () -> Unit) {
 
         MapSurface(mapEvents, Modifier.fillMaxSize())
 
-        MapEffects(controller, ui, prefs, nav, fix, flow, events, dark, vm.strings.language, radar)
+        val sketch by vm.sketch.collectAsStateWithLifecycle()
+        MapEffects(controller, ui, prefs, nav, fix, flow, events, dark, vm.strings.language, radar, sketch)
         // the levels come with the tiles, which go on loading after the map stopped moving
         LaunchedEffect(controller, prefs.layers.indoor, zoom >= INDOOR_MIN_ZOOM) {
             val c = controller ?: return@LaunchedEffect
@@ -398,6 +399,7 @@ private fun MapEffects(
     dark: Boolean,
     language: String,
     radar: RadarUi,
+    sketch: Map<String, List<org.openwebmap.app.map.Sketch>>,
 ) {
     val c = controller ?: return
     val navigating = nav != null
@@ -422,6 +424,7 @@ private fun MapEffects(
     val transitLegs = if (nav != null) emptyList() else (ui.itinerary ?: ui.transit?.itineraries?.firstOrNull() ?: ui.transit?.walk)?.legs.orEmpty()
     LaunchedEffect(c, transitLegs) { c.setTransit(transitLegs) }
     LaunchedEffect(c, nav?.congestion) { c.setCongestion(nav?.congestion ?: emptyList()) }
+    LaunchedEffect(c, sketch) { c.setSketch(sketch.values.flatten()) }
     // the rain radar's frame (web: RadarLayer.tsx: one image over the radar's area)
     val radarFrame = radar.frame
     LaunchedEffect(c, radarFrame, radar.frames, prefs.serverUrl, prefs.radar) {

@@ -70,6 +70,8 @@ const ICONS: Record<string, string> = {
   wifi: "wifi",
   card: "credit-card",
   edit: "pencil",
+  // the route's traffic lights (RoadBreakdown.tsx)
+  traffic_light: "traffic-cone",
   navigation: "navigation",
   north: "navigation-2",
   settings: "settings",

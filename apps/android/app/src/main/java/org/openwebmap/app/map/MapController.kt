@@ -33,6 +33,7 @@ import org.maplibre.android.style.expressions.Expression.zoom
 import org.maplibre.android.geometry.LatLngQuad
 import org.maplibre.android.style.layers.CircleLayer
 import org.maplibre.android.style.layers.FillLayer
+import org.maplibre.android.style.layers.PropertyFactory
 import org.maplibre.android.style.sources.VectorSource
 import kotlinx.serialization.builtins.serializer
 import kotlinx.serialization.json.Json
@@ -69,6 +70,7 @@ import org.maplibre.geojson.Feature
 import org.maplibre.geojson.FeatureCollection
 import org.maplibre.geojson.LineString
 import org.maplibre.geojson.Point
+import org.maplibre.geojson.Polygon
 import org.openwebmap.app.core.api.LegKind
 import org.openwebmap.app.core.api.TransitLeg
 import org.openwebmap.app.core.api.FlowLevel
@@ -113,6 +115,7 @@ private const val SRC_ROUTES = "owm-routes"
 private const val SRC_ROUTE_TRAFFIC = "owm-route-traffic"
 private const val SRC_TRANSIT = "owm-transit"
 private const val SRC_MARKERS = "owm-markers"
+private const val SRC_SKETCH = "owm-sketch"
 private const val SRC_ME = "owm-me"
 private const val SRC_RADAR = "owm-radar"
 private const val LAYER_RADAR = "owm-radar"
@@ -177,6 +180,7 @@ class MapController(private val context: Context, val map: MapLibreMap) {
     private var selectedRoute = 0
     private var congestion: List<CongestionSpan> = emptyList()
     private var markers: List<Pair<Place, String>> = emptyList()
+    private var sketch: List<Sketch> = emptyList()
     private var me: MePuck? = null
     private var trafficVisible = true
     private var backdropShown: Boolean? = null
@@ -460,6 +464,39 @@ class MapController(private val context: Context, val map: MapLibreMap) {
                 circleStrokeWidth(2f),
             ).withFilter(Expression.neq(get("kind"), literal("closure"))).apply { minZoom = 12f },
         )
+        // what a tool draws: a route's traffic lights, a measured line, the reachable area
+        style.addSource(GeoJsonSource(SRC_SKETCH, sketchFeatures()))
+        below(
+            FillLayer("owm-sketch-fill", SRC_SKETCH).withProperties(
+                PropertyFactory.fillColor(get("color")),
+                PropertyFactory.fillOpacity(get("opacity")),
+            ).withFilter(eq(Expression.geometryType(), literal("Polygon"))),
+        )
+        style.addLayer(
+            LineLayer("owm-sketch-line", SRC_SKETCH).withProperties(
+                lineCap(Property.LINE_CAP_ROUND),
+                lineJoin(Property.LINE_JOIN_ROUND),
+                lineColor(get("color")),
+                lineWidth(get("width")),
+            ),
+        )
+        style.addLayer(
+            CircleLayer("owm-sketch-dots", SRC_SKETCH).withProperties(
+                circleColor("#ffffff"),
+                circleRadius(6f),
+                circleStrokeColor(get("color")),
+                circleStrokeWidth(3f),
+            ).withFilter(Expression.all(eq(Expression.geometryType(), literal("Point")), Expression.neq(get("kind"), literal("signal")))),
+        )
+        // traffic lights as the web app's: small red dots ringed in yellow, from zoom 13
+        style.addLayer(
+            CircleLayer("owm-sketch-signals", SRC_SKETCH).withProperties(
+                circleColor("#dc2626"),
+                circleRadius(interpolate(linear(), zoom(), stop(13, 3f), stop(17, 6f))),
+                circleStrokeColor("#fde047"),
+                circleStrokeWidth(interpolate(linear(), zoom(), stop(13, 1f), stop(17, 2f))),
+            ).withFilter(eq(get("kind"), literal("signal"))).apply { minZoom = 13f },
+        )
         style.addSource(GeoJsonSource(SRC_MARKERS, markerFeatures()))
         style.addLayer(
             CircleLayer(LAYER_MARKERS, SRC_MARKERS).withProperties(
@@ -626,6 +663,26 @@ class MapController(private val context: Context, val map: MapLibreMap) {
         },
     )
 
+    private fun sketchFeatures() = FeatureCollection.fromFeatures(
+        sketch.map { item ->
+            val props = JsonObject().apply {
+                addProperty("kind", item.kind)
+                addProperty("color", item.color)
+            }
+            when (item) {
+                is Sketch.Dot -> Feature.fromGeometry(Point.fromLngLat(item.at.lon, item.at.lat), props)
+                is Sketch.Path -> Feature.fromGeometry(line(item.points), props.apply { addProperty("width", item.width) })
+                is Sketch.Area -> Feature.fromGeometry(
+                    Polygon.fromLngLats(item.rings.map { ring -> ring.map { Point.fromLngLat(it.lon, it.lat) } }),
+                    props.apply {
+                        addProperty("opacity", item.opacity)
+                        addProperty("width", 2f)
+                    },
+                )
+            }
+        },
+    )
+
     private fun meFeatures(): FeatureCollection {
         val puck = me ?: return FeatureCollection.fromFeatures(emptyList())
         val props = JsonObject()
@@ -684,6 +741,12 @@ class MapController(private val context: Context, val map: MapLibreMap) {
     fun setMarkers(list: List<Pair<Place, String>>) {
         markers = list
         source(SRC_MARKERS)?.setGeoJson(markerFeatures())
+    }
+
+    /** What a tool draws on the map (none: nothing). */
+    fun setSketch(items: List<Sketch>) {
+        sketch = items
+        source(SRC_SKETCH)?.setGeoJson(sketchFeatures())
     }
 
     fun setMe(puck: MePuck?) {

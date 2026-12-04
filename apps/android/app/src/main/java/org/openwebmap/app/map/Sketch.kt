@@ -1,0 +1,17 @@
+package org.openwebmap.app.map
+
+import org.openwebmap.app.core.geo.LngLat
+
+/** Something a tool draws on the map: a dot, a line or an area, in a colour. */
+sealed interface Sketch {
+    /** What it is ("signal", "measure", "reach"); traffic lights ("signal") get their own look. */
+    val kind: String
+    val color: String
+
+    data class Dot(val at: LngLat, override val kind: String, override val color: String = "#2563eb") : Sketch
+
+    data class Path(val points: List<LngLat>, override val kind: String, override val color: String = "#2563eb", val width: Float = 3f) : Sketch
+
+    /** `rings`: the outline, then holes. */
+    data class Area(val rings: List<List<LngLat>>, override val kind: String, override val color: String, val opacity: Float = 0.25f) : Sketch
+}
