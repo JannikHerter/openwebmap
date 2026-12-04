@@ -247,8 +247,12 @@ summary {
     background-color 0.15s;
 }
 
-:where(input, select, textarea):hover {
+:where(input:not([type="checkbox"], [type="radio"]), select, textarea):hover {
   border-color: var(--border);
+}
+
+:where(input[type="checkbox"], input[type="radio"]):not(:checked, :disabled):hover {
+  border-color: var(--fg);
 }
 
 :where(input, select, textarea):focus-visible {
@@ -1162,34 +1166,46 @@ details[open] > summary:not(.plain)::after {
   display: contents;
 }
 
+/* a field in a row of pill buttons is an outlined pill like them; fields in a form (label
+   and field) keep the filled look */
+.route-toolbar select,
+.route-toolbar input,
+.trip-row select,
+.trip-row input:not([type="checkbox"], [type="radio"]) {
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background-color: var(--bg-elevated);
+  padding-left: 12px;
+}
+
+.route-toolbar select,
+.trip-row select {
+  padding-right: 30px;
+  background-position: right 10px center;
+  background-size: 14px;
+}
+
+.route-toolbar select:hover,
+.route-toolbar input:hover,
+.trip-row select:hover,
+.trip-row input:not([type="checkbox"], [type="radio"]):hover {
+  background-color: var(--bg-hover);
+}
+
 .route-toolbar select,
 .route-toolbar input {
   min-height: 34px;
   height: 34px;
   padding-block: 4px;
-  padding-left: 11px;
-  border: 1px solid var(--border);
-  border-radius: 999px;
-  background-color: var(--bg-elevated);
   font-size: 0.92em;
 }
 
-/* date and time keep their full width; Options moves to the next line instead */
+/* the date and time get a row of their own under the buttons, so the buttons stay where
+   they are when "Depart at" is chosen */
 .route-toolbar input {
-  flex: 1 0 auto;
-  min-width: 13.5em;
+  order: 1;
+  flex: 1 1 100%;
   padding-right: 10px;
-}
-
-.route-toolbar select {
-  padding-right: 28px;
-  background-position: right 9px center;
-  background-size: 14px;
-}
-
-.route-toolbar select:hover,
-.route-toolbar input:hover {
-  background-color: var(--bg-hover);
 }
 
 .panel-body .chip-button {
@@ -1248,16 +1264,16 @@ details[open] > summary:not(.plain)::after {
 }
 
 .select-row {
-  display: flex;
+  display: grid;
+  grid-template-columns: 1fr 55%;
   align-items: center;
-  justify-content: space-between;
   gap: 12px;
   min-height: 42px;
 }
 
 .select-row select,
 .select-row input {
-  width: 55%;
+  width: 100%;
 }
 
 .route-list {
@@ -2001,6 +2017,22 @@ details[open] > summary:not(.plain)::after {
   :where(input[type="checkbox"], input[type="radio"]) {
     width: 20px;
     height: 20px;
+  }
+
+  /* no hover on a touch screen: the handle is always fully visible, and wide enough for a
+     finger */
+  .waypoint-grip {
+    width: 30px;
+    margin-right: -6px;
+    opacity: 1;
+  }
+
+  .waypoint-tools {
+    padding-left: 31px;
+  }
+
+  .waypoints .hint {
+    margin-left: 60px;
   }
 }
 
@@ -3108,6 +3140,17 @@ details[open] > summary:not(.plain)::after {
   color: var(--accent, inherit);
 }
 
+/* in a card (route actions, Settings) the running share heads its card like other section
+   titles, not like the home screen's lists */
+:is(.route-extra, .settings-group) > .live-share.active h3 {
+  margin: 0 0 2px;
+  padding: 0;
+  font-size: 1em;
+  font-weight: 600;
+  letter-spacing: 0;
+  text-transform: none;
+}
+
 .live-banner {
   position: absolute;
   z-index: 25;
@@ -3638,17 +3681,6 @@ details[open] > summary:not(.plain)::after {
 
 /* --- public transport -------------------------------------------------------- */
 
-.transit-time {
-  display: flex;
-  gap: 8px;
-  margin: 8px 0;
-  flex-wrap: wrap;
-}
-
-.transit-time input {
-  flex: 1;
-}
-
 .itinerary-option {
   grid-template-columns: 1fr auto;
 }
@@ -4051,10 +4083,6 @@ fieldset.indoor-levels {
 
 /* Layers panel: the year picker for historic aerial photos */
 .layers-year {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
   margin: 8px 0 4px;
   font-size: 0.9em;
 }

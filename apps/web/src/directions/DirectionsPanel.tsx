@@ -613,8 +613,9 @@ export function DirectionsPanel() {
       <Waypoints optimize={<OptimizeStops />} />
 
       <RouteToolbar mode={mode} options={options} />
-      {/* a running share shows here whatever the route: it can be stopped where it began */}
-      <LiveShare onlyActive />
+      {/* a running share can always be stopped here; with a route it sits with the route's
+          actions instead, where it was started */}
+      {route ? null : <LiveShare onlyActive />}
 
       {routeStatus === "loading" ? (
         <p className="status" role="status">
@@ -775,11 +776,15 @@ export function DirectionsPanel() {
               <ul className="avoided-closures">
                 {avoided.slice(0, 3).map((e) => (
                   <li key={e.id}>
-                    <Icon name="warning" size={16} />{" "}
-                    {e.road || !e.measure
-                      ? t("avoidsClosure", { road: e.road ?? e.title.split("|")[0]?.trim() ?? "" })
-                      : `${t("avoidsAClosure")}: ${eventTitle(e)}`}
-                    {e.direction ? <span className="muted"> · {e.direction}</span> : null}
+                    <Icon name="warning" size={16} />
+                    <span>
+                      {e.road || !e.measure
+                        ? t("avoidsClosure", {
+                            road: e.road ?? e.title.split("|")[0]?.trim() ?? "",
+                          })
+                        : `${t("avoidsAClosure")}: ${eventTitle(e)}`}
+                      {e.direction ? <span className="muted"> · {e.direction}</span> : null}
+                    </span>
                   </li>
                 ))}
               </ul>
@@ -787,10 +792,12 @@ export function DirectionsPanel() {
             {incidents.length ? (
               <details className="route-incidents">
                 <summary>
-                  <Icon name="warning" size={16} />{" "}
-                  {incidents.length === 1
-                    ? t("trafficIncidentOnRoute")
-                    : t("trafficIncidentsOnRoute", { n: incidents.length })}
+                  <Icon name="warning" size={16} />
+                  <span>
+                    {incidents.length === 1
+                      ? t("trafficIncidentOnRoute")
+                      : t("trafficIncidentsOnRoute", { n: incidents.length })}
+                  </span>
                 </summary>
                 <ul>
                   {incidents.map((e) => (

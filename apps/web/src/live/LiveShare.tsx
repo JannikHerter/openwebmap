@@ -13,7 +13,7 @@ import { currentLive, NoLocationError, startLive, stopLive, subscribeLive } from
 const DURATIONS = [15, 60, 240];
 const POLL_MS = 10_000;
 
-const canShareLive = () => "geolocation" in navigator && "subtle" in crypto;
+export const canShareLive = () => "geolocation" in navigator && "subtle" in crypto;
 
 /** Whether a share could be started now: sharing works here and none is running. */
 export function useLiveShareIdle(): boolean {
@@ -32,6 +32,17 @@ export function LiveShare({ onlyActive = false }: { onlyActive?: boolean }) {
   const [qr, setQr] = useState(false);
   const [copied, setCopied] = useState(false);
   const [starting, setStarting] = useState(false);
+  /** Set when this card started the share: its heading takes the focus once it shows. */
+  const [focusHeading, setFocusHeading] = useState(false);
+  const heading = useRef<HTMLHeadingElement>(null);
+  const status = session?.status;
+
+  // biome-ignore lint/correctness/useExhaustiveDependencies: the heading appears with a new status
+  useEffect(() => {
+    if (!focusHeading || !heading.current) return;
+    setFocusHeading(false);
+    heading.current.focus();
+  }, [focusHeading, status]);
 
   useEffect(() => {
     if (!copied) return;
@@ -67,6 +78,7 @@ export function LiveShare({ onlyActive = false }: { onlyActive?: boolean }) {
               setError(false);
               setStarting(true);
               startLive(minutes)
+                .then(() => setFocusHeading(true))
                 .catch((err: unknown) =>
                   setError(err instanceof NoLocationError ? "location" : true),
                 )
@@ -96,7 +108,9 @@ export function LiveShare({ onlyActive = false }: { onlyActive?: boolean }) {
 
   return (
     <section className="place-list live-share active" aria-live="polite" data-url={session.url}>
-      <h3>{t("liveSharing", { time: formatTime(new Date(session.expiresAt)) })}</h3>
+      <h3 ref={heading} tabIndex={-1}>
+        {t("liveSharing", { time: formatTime(new Date(session.expiresAt)) })}
+      </h3>
       <p className="hint">
         {session.status === "no-location"
           ? t("liveNoLocation")

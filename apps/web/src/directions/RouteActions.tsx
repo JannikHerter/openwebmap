@@ -3,7 +3,7 @@ import { download, toGPXRoute } from "../lib/exchange.ts";
 import { bboxOf } from "../lib/geo.ts";
 import { t } from "../lib/i18n.ts";
 import { shareableUrl } from "../lib/url.ts";
-import { LiveShare, useLiveShareIdle } from "../live/LiveShare.tsx";
+import { canShareLive, LiveShare, useLiveShareIdle } from "../live/LiveShare.tsx";
 import { useMap } from "../map/MapView.tsx";
 import type { Place } from "../search/photon.ts";
 import { Icon } from "../ui/Icon.tsx";
@@ -89,8 +89,9 @@ export function RouteActions({ route, waypoints }: { route: Route; waypoints: Pl
   const [copied, setCopied] = useState(false);
   const [liveOpen, setLiveOpen] = useState(false);
   const liveId = useId();
-  // a running share has its own card above (DirectionsPanel); this starts one
-  const live = useLiveShareIdle();
+  // the tile starts a share; a running one (from here or from Settings) shows in its card
+  const idle = useLiveShareIdle();
+  const running = canShareLive() && !idle;
   const title = waypoints.map((w) => w.name).join(" → ");
 
   const share = async () => {
@@ -157,9 +158,9 @@ export function RouteActions({ route, waypoints }: { route: Route; waypoints: Pl
         {tile("download", t("exportRouteGpx"), gpx)}
         {tile("print", t("print"), () => void print())}
         {/* on the way somewhere is when people share where they are */}
-        {live ? tile("live", t("liveShare"), () => setLiveOpen((o) => !o), liveOpen) : null}
+        {idle ? tile("live", t("liveShare"), () => setLiveOpen((o) => !o), liveOpen) : null}
       </div>
-      {live && liveOpen ? (
+      {liveOpen || running ? (
         <div className="route-extra" id={liveId}>
           <LiveShare />
         </div>

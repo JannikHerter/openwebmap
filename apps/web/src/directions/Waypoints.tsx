@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { t } from "../lib/i18n.ts";
 import { useStored } from "../lib/storage.ts";
 import { PlaceInput } from "../search/PlaceInput.tsx";
@@ -29,6 +29,7 @@ export function Waypoints({ optimize }: { optimize: React.ReactNode }) {
   const [drag, setDrag] = useState<Drag>();
   const [announcement, setAnnouncement] = useState("");
   const list = useRef<HTMLDivElement>(null);
+  const hintId = useId();
   /** After a move by keyboard: the handle to focus once the rows are drawn again. */
   const focusAfterMove = useRef<number | undefined>(undefined);
 
@@ -42,7 +43,10 @@ export function Waypoints({ optimize }: { optimize: React.ReactNode }) {
   const move = (from: number, to: number) => {
     if (from === to || to < 0 || to >= waypoints.length) return false;
     dispatch({ type: "setWaypoints", waypoints: moveItem(waypoints, from, to) });
-    setAnnouncement(t("stopMoved", { n: to + 1, total: waypoints.length }));
+    const name =
+      waypoints[from]?.name ??
+      (from === 0 ? t("from") : from === waypoints.length - 1 ? t("to") : t("via"));
+    setAnnouncement(t("stopMoved", { name, n: to + 1, total: waypoints.length }));
     return true;
   };
 
@@ -59,22 +63,36 @@ export function Waypoints({ optimize }: { optimize: React.ReactNode }) {
     handle.setPointerCapture(e.pointerId);
     let current: Drag = { from: index, to: index, dy: 0, pitch };
     setDrag(current);
+    // the row stays within the list: from the first place to the last
+    const minDy = -index * pitch;
+    const maxDy = (waypoints.length - 1 - index) * pitch;
     const onMove = (ev: PointerEvent) => {
-      const dy = ev.clientY - startY;
-      const to = Math.max(0, Math.min(waypoints.length - 1, index + Math.round(dy / pitch)));
-      current = { ...current, dy, to };
+      const dy = Math.max(minDy, Math.min(maxDy, ev.clientY - startY));
+      current = { ...current, dy, to: index + Math.round(dy / pitch) };
       setDrag(current);
     };
-    const onEnd = (ev: PointerEvent) => {
+    const finish = (drop: boolean) => {
       handle.removeEventListener("pointermove", onMove);
-      handle.removeEventListener("pointerup", onEnd);
-      handle.removeEventListener("pointercancel", onEnd);
+      handle.removeEventListener("pointerup", onUp);
+      handle.removeEventListener("pointercancel", onCancel);
+      window.removeEventListener("keydown", onKey, true);
+      if (handle.hasPointerCapture(e.pointerId)) handle.releasePointerCapture(e.pointerId);
       setDrag(undefined);
-      if (ev.type === "pointerup") move(current.from, current.to);
+      if (drop) move(current.from, current.to);
+    };
+    const onUp = () => finish(true);
+    const onCancel = () => finish(false);
+    // Escape puts the row back where it was
+    const onKey = (ev: KeyboardEvent) => {
+      if (ev.key !== "Escape") return;
+      ev.preventDefault();
+      ev.stopPropagation();
+      finish(false);
     };
     handle.addEventListener("pointermove", onMove);
-    handle.addEventListener("pointerup", onEnd);
-    handle.addEventListener("pointercancel", onEnd);
+    handle.addEventListener("pointerup", onUp);
+    handle.addEventListener("pointercancel", onCancel);
+    window.addEventListener("keydown", onKey, true);
   };
 
   const swap = (
@@ -123,6 +141,7 @@ export function Waypoints({ optimize }: { optimize: React.ReactNode }) {
               type="button"
               className="waypoint-grip"
               aria-label={`${t("moveStop")}: ${wp?.name ?? label}`}
+              aria-describedby={hintId}
               title={t("moveStop")}
               onPointerDown={(e) => startDrag(e, i)}
               onKeyDown={(e) => {
@@ -208,6 +227,9 @@ export function Waypoints({ optimize }: { optimize: React.ReactNode }) {
       {mode === "transit" && waypoints.length > 2 ? (
         <p className="hint">{t("transitNoStops")}</p>
       ) : null}
+      <span className="visually-hidden" id={hintId}>
+        {t("moveStopHint")}
+      </span>
       <span className="visually-hidden" aria-live="polite">
         {announcement}
       </span>

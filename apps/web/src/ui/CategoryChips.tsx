@@ -5,10 +5,11 @@ import { CATEGORIES } from "./categories.ts";
 import { Icon } from "./Icon.tsx";
 
 /**
- * Horizontally scrollable chip row: the mouse wheel scrolls it sideways, and a soft fade
- * appears on the side(s) where more chips are hidden.
+ * Horizontally scrollable chip row: a soft fade appears on the side(s) where more chips are
+ * hidden. With `wheel`, the mouse wheel scrolls it sideways while it can still move that
+ * way (only for rows over the map: in a scrolling panel the wheel belongs to the panel).
  */
-function useChipScroller() {
+function useChipScroller(wheel: boolean) {
   const ref = useRef<HTMLElement>(null);
   const [edges, setEdges] = useState({ left: false, right: false });
   useEffect(() => {
@@ -20,13 +21,16 @@ function useChipScroller() {
         right: el.scrollLeft + el.clientWidth < el.scrollWidth - 2,
       });
     const onWheel = (e: WheelEvent) => {
-      if (Math.abs(e.deltaY) <= Math.abs(e.deltaX) || el.scrollWidth <= el.clientWidth) return;
+      if (Math.abs(e.deltaY) <= Math.abs(e.deltaX)) return;
+      const canMove =
+        e.deltaY > 0 ? el.scrollLeft + el.clientWidth < el.scrollWidth - 1 : el.scrollLeft > 0;
+      if (!canMove) return;
       e.preventDefault();
       el.scrollBy({ left: e.deltaY, behavior: "auto" });
     };
     update();
     el.addEventListener("scroll", update, { passive: true });
-    el.addEventListener("wheel", onWheel, { passive: false });
+    if (wheel) el.addEventListener("wheel", onWheel, { passive: false });
     const resize = new ResizeObserver(update);
     resize.observe(el);
     return () => {
@@ -34,7 +38,7 @@ function useChipScroller() {
       el.removeEventListener("wheel", onWheel);
       resize.disconnect();
     };
-  }, []);
+  }, [wheel]);
   const className = `chips${edges.left ? " fade-left" : ""}${edges.right ? " fade-right" : ""}`;
   /** A mouse without a sideways wheel sees that there's more: one click scrolls on. */
   const more = () => {
@@ -55,7 +59,7 @@ function MoreButton({ onClick }: { onClick: () => void }) {
 
 /** Any row of buttons that may be wider than its room (a place's actions): scrolls sideways. */
 export function ScrollRow({ className, children }: { className: string; children: ReactNode }) {
-  const row = useChipScroller();
+  const row = useChipScroller(false);
   return (
     <div className="chips-wrap">
       <div
@@ -87,7 +91,7 @@ export function CategoryChips({
   leading?: ReactNode;
   label?: string;
 }) {
-  const chips = useChipScroller();
+  const chips = useChipScroller(true);
   return (
     <div className="chips-wrap">
       <nav ref={chips.ref} className={chips.className} aria-label={label ?? t("categories")}>
