@@ -87,7 +87,7 @@ describe("feedMessageProblem", () => {
     expect(TRIPS[0]).toBe(0x0a);
     const entity = (inner: number[]) => [0x12, inner.length, ...inner];
     const broken = entity([0x0a, 0x01, 0x78, 0x1a, 0x05, 0x0a]);
-    const fine = entity([0x0a, 0x01, 0x78, 0x1a, 0x00]);
+    const fine = entity([0x0a, 0x01, 0x78, 0x1a, 0x02, 0x0a, 0x00]);
     expect(feedMessageProblem(new Uint8Array([...header, ...fine])).problem).toBeUndefined();
     expect(feedMessageProblem(new Uint8Array([...header, ...broken])).problem).toBe(
       "broken entity",
@@ -95,6 +95,28 @@ describe("feedMessageProblem", () => {
     expect(feedMessageProblem(new Uint8Array([...header, ...entity([0x1a, 0x00])])).problem).toBe(
       "entity without id",
     );
+  });
+
+  it("rejects entities without the fields the schema requires", () => {
+    // a parser such as MOTIS' (proto2) rejects the whole feed over one of these
+    const header = TRIPS.slice(0, 2 + (TRIPS[1] ?? 0));
+    const msg = (num: number, inner: number[]) => [(num << 3) | 2, inner.length, ...inner];
+    const feed = (part: number[]) =>
+      feedMessageProblem(new Uint8Array([...header, ...msg(2, [...msg(1, [0x78]), ...part])]))
+        .problem;
+    const float = (num: number) => [(num << 3) | 5, 0, 0, 0x80, 0x3f];
+    // trip_update (3) needs its trip (1)
+    expect(feed(msg(3, []))).toBe("trip update without trip");
+    expect(feed(msg(3, msg(1, [])))).toBeUndefined();
+    // vehicle (4): a position (2) needs latitude (1) and longitude (2)
+    expect(feed(msg(4, msg(2, float(1))))).toBe("vehicle position without lat/lon");
+    expect(feed(msg(4, msg(2, [...float(1), ...float(2)])))).toBeUndefined();
+    expect(feed(msg(4, []))).toBeUndefined();
+    // alert (5): header_text (10) → translation (1) needs its text (1)
+    expect(feed(msg(5, msg(10, msg(1, msg(2, [0x64, 0x65])))))).toBe(
+      "alert translation without text",
+    );
+    expect(feed(msg(5, msg(10, msg(1, msg(1, [0x68, 0x69])))))).toBeUndefined();
   });
 });
 
@@ -196,6 +218,25 @@ describe("RtRelay", () => {
     const served = t.relay.get("nl-1");
     expect(served.status === 200 && [...served.body]).toEqual([...TRIPS]);
     expect(t.relay.status().find((f) => f.id === "nl-1")?.error).toBe("broken entity");
+  });
+
+  it("keeps the good copy and its confirmation time when a 200 lacks a required field", async () => {
+    const t = setup();
+    const header = TRIPS.slice(0, 2 + (TRIPS[1] ?? 0));
+    // entity "x" with an empty trip_update: no trip descriptor
+    const invalid = new Uint8Array([...header, 0x12, 0x05, 0x0a, 0x01, 0x78, 0x1a, 0x00]);
+    t.answers.set(FEEDS[0]?.url ?? "", [t.ok(TRIPS), t.ok(invalid)]);
+    await run(t, 91); // nl-1 at 0 (good) and at 90 (invalid); now 91 s
+    const served = t.relay.get("nl-1");
+    expect(served.status === 200 && [...served.body]).toEqual([...TRIPS]);
+    expect(t.relay.status().find((f) => f.id === "nl-1")).toMatchObject({
+      served: true,
+      bytes: TRIPS.length,
+      confirmedAgeS: 91,
+      ok: 1,
+      failed: 1,
+      error: "trip update without trip",
+    });
   });
 
   it("doesn't hold up one publisher while another one's download hangs", async () => {

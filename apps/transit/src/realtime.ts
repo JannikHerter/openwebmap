@@ -118,8 +118,10 @@ function fields(
       field(num, wire, v[0], v[1]);
       pos = v[1];
     } else if (wire === 1 || wire === 5) {
-      pos += wire === 1 ? 8 : 4;
-      if (pos > to) return false;
+      const end = pos + (wire === 1 ? 8 : 4);
+      if (end > to) return false;
+      field(num, wire, pos, end);
+      pos = end;
     } else if (wire === 2) {
       const len = varint(buf, pos);
       if (!len || len[1] + len[0] > to) return false;
@@ -132,13 +134,62 @@ function fields(
 
 /** FeedEntity's message fields: trip_update, vehicle, alert, shape, stop, trip_modifications. */
 const ENTITY_MESSAGES = new Set([3, 4, 5, 6, 7, 8]);
+/** Alert's TranslatedString fields (url, header, description, tts …, cause/effect detail). */
+const ALERT_TEXTS = new Set([8, 10, 11, 12, 13, 16, 17]);
+
+/** The numbers of the fields (with wire type `wire`) a message has, or null if it is broken. */
+function fieldNumbers(buf: Uint8Array, start: number, end: number): Map<number, number[]> | null {
+  const seen = new Map<number, number[]>();
+  const ok = fields(buf, start, end, (num, wire) => {
+    seen.set(num, [...(seen.get(num) ?? []), wire]);
+  });
+  return ok ? seen : null;
+}
+
+/** All occurrences of message field `num` in buf[start, end). */
+function messages(buf: Uint8Array, start: number, end: number, num: number) {
+  const out: Array<[number, number]> = [];
+  fields(buf, start, end, (n, wire, a, b) => {
+    if (n === num && wire === 2) out.push([a, b]);
+  });
+  return out;
+}
+
+/**
+ * What a FeedEntity part lacks of the fields gtfs-realtime.proto marks `required` (proto2):
+ * a parser such as MOTIS' rejects the whole feed over one of them, so such a copy mustn't
+ * replace a good one. TripUpdate.trip; VehiclePosition.position's latitude and longitude;
+ * each translation's text in an alert.
+ */
+function missingRequired(
+  buf: Uint8Array,
+  num: number,
+  start: number,
+  end: number,
+): string | undefined {
+  const has = (f: Map<number, number[]> | null, n: number, wire: number) =>
+    f?.get(n)?.includes(wire);
+  if (num === 3 && !has(fieldNumbers(buf, start, end), 1, 2)) return "trip update without trip";
+  if (num === 4)
+    for (const [a, b] of messages(buf, start, end, 2)) {
+      const position = fieldNumbers(buf, a, b);
+      if (!has(position, 1, 5) || !has(position, 2, 5)) return "vehicle position without lat/lon";
+    }
+  if (num === 5)
+    for (const text of ALERT_TEXTS)
+      for (const [a, b] of messages(buf, start, end, text))
+        for (const [c, d] of messages(buf, a, b, 1))
+          if (!has(fieldNumbers(buf, c, d), 1, 2)) return "alert translation without text";
+  return undefined;
+}
 
 /**
  * Why `buf` is no GTFS-RT FeedMessage (undefined: it is one), and its header timestamp (s).
  * Checks the message's own fields, the header (field 1, with gtfs_realtime_version) and each
- * entity (field 2: an id, and its trip update, vehicle, alert … well-formed messages). Deeper
- * than that (stop time updates, translations …) is left to MOTIS: a copy broken there gets
- * through, as it did when MOTIS fetched the feeds itself.
+ * entity (field 2: an id; its trip update, vehicle, alert … well-formed messages with the
+ * fields the schema requires, see missingRequired). The framing deeper than that (inside stop
+ * time updates, translations …) is left to MOTIS: a copy broken there gets through, as it
+ * did when MOTIS fetched the feeds itself.
  */
 export function feedMessageProblem(buf: Uint8Array): { problem?: string; timestamp?: number } {
   let header: [number, number] | undefined;
@@ -167,14 +218,18 @@ export function feedMessageProblem(buf: Uint8Array): { problem?: string; timesta
   if (!version) return { problem: "no gtfs_realtime_version in the header" };
   for (const [from, to] of entities) {
     let id = false;
-    const parts: Array<[number, number]> = [];
+    const parts: Array<[number, number, number]> = [];
     const wellFormed = fields(buf, from, to, (num, wire, start, end) => {
       if (num === 1 && wire === 2) id = true;
-      if (ENTITY_MESSAGES.has(num) && wire === 2) parts.push([start, end]);
+      if (ENTITY_MESSAGES.has(num) && wire === 2) parts.push([num, start, end]);
     });
-    if (!wellFormed || parts.some(([a, b]) => !fields(buf, a, b, () => {})))
+    if (!wellFormed || parts.some(([, a, b]) => !fields(buf, a, b, () => {})))
       return { problem: "broken entity" };
     if (!id) return { problem: "entity without id" };
+    for (const [num, a, b] of parts) {
+      const missing = missingRequired(buf, num, a, b);
+      if (missing) return { problem: missing };
+    }
   }
   return timestamp === undefined ? {} : { timestamp };
 }

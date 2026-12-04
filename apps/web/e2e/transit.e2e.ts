@@ -97,7 +97,7 @@ test("other place cards don't ask for departures", async ({ page }) => {
   expect(requests).toEqual([]);
 });
 
-test("local and regional transport only leaves out ICE, IC and Flix", async ({ page }) => {
+test("local and regional transport only leaves out ICE, IC and Flix", async ({ page, browser }) => {
   const plans = planRequests(page);
   await page.goto(KOELN_DUESSELDORF);
   await expect(page.locator(".itinerary-option").first()).toBeVisible({ timeout: 30_000 });
@@ -117,8 +117,8 @@ test("local and regional transport only leaves out ICE, IC and Flix", async ({ p
   for (const chip of chips) expect(chip.trim()).not.toMatch(/^(ICE|IC|EC|FLX|NJ)\b/);
   // no plan request since the box was checked went without it
   expect(plans.slice(asked).filter((u) => !regional(u))).toEqual([]);
-  // a shared link keeps it; opened on the Car tab, the Transit tab's duration (a quick
-  // plan) is asked for with it too
+  const shared = page.url();
+  // reopened on the Car tab, the Transit tab's duration (a quick plan) is asked for with it
   await page.locator('[role="tab"][data-mode="auto"]').click();
   await expect(page).toHaveURL(/mode=auto/);
   const reloaded = plans.length;
@@ -127,6 +127,15 @@ test("local and regional transport only leaves out ICE, IC and Flix", async ({ p
     plans.slice(reloaded).filter((u) => u.searchParams.get("numItineraries") === "1");
   await expect.poll(() => quick().length).toBeGreaterThan(0);
   expect(quick().filter((u) => !regional(u))).toEqual([]);
-  await page.locator('[role="tab"][data-mode="transit"]').click();
-  await expect(page.getByLabel("Local and regional transport only")).toBeChecked();
+  // a shared link turns it on for someone else (a new context: no saved settings)
+  const other = await browser.newContext();
+  try {
+    const recipient = await other.newPage();
+    const theirs = planRequests(recipient);
+    await recipient.goto(shared);
+    await expect(recipient.getByLabel("Local and regional transport only")).toBeChecked();
+    await expect.poll(() => theirs.filter(regional).length).toBeGreaterThan(0);
+  } finally {
+    await other.close();
+  }
 });

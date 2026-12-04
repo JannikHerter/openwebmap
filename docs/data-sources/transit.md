@@ -161,13 +161,15 @@ Centraal came and went from one minute to the next. OpenOV publishes no limit; p
 two of three answered.
 
 The transit service instead
-- asks each publisher **one feed at a time**, at least 30 s apart (`TRANSIT_RT_HOST_GAP_S`),
+- asks each publisher **one feed at a time**, at least 30 s apart (`TRANSIT_RT_HOST_GAP_S`
+  in the shell or `infra/.env`),
   twice as long after an error and doubling up to 5 min; each feed at most once a minute,
   the one asked least recently first;
 - sends conditional requests (ETag / Last-Modified) and caps responses at 64 MiB;
 - replaces its copy only with a well-formed GTFS-RT message (header with
   `gtfs_realtime_version`; each entity with an id and well-formed trip update, vehicle,
-  alert … messages), so an error page or a cut-off download never reaches MOTIS;
+  alert … messages that have the fields the schema marks `required`, over which MOTIS would
+  reject the whole feed), so an error page or a cut-off download never reaches MOTIS;
 - gives MOTIS the **last good copy**, or 503 once the publisher hasn't answered (200 or 304)
   for 10 min: then no delays rather than old ones. The DE alerts mirror rewrites its file only
   every ~10 min; that is fine, a 304 counts as an answer.

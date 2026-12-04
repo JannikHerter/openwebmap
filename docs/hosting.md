@@ -115,12 +115,22 @@ Prices and the reasoning behind this are in `research/2026-11-hosting-costs.md` 
 ### A 16 GB box
 
 Start the stack with `infra/compose.16gb.yml`, which gives every service a hard memory
-limit without swap (`mem_limit` = `memswap_limit`):
+limit without swap (`mem_limit` = `memswap_limit`). **First** build the patched MOTIS image
+on the box (or copy it there) and select it: MOTIS' 2 GB limit is measured with that image,
+and the upstream one was killed at it with realtime ([transit.md#memory](data-sources/transit.md#memory)):
 
 ```bash
+scripts/data/build-transit-motis.sh          # ~1 h the first time
+echo 'MOTIS_IMAGE=localhost/openwebmap-motis:2.11.4-mmap' >>infra/.env
 docker compose -f infra/docker-compose.yml -f infra/compose.16gb.yml \
   --profile traffic --profile apps up -d
 ```
+
+With the upstream image instead, give MOTIS 3 GB and Valhalla 1 GB less, so the limits
+still add up to under 16 GB: `MOTIS_MEMORY=3g VALHALLA_MEMORY=8.5g` in `infra/.env`
+(upstream MOTIS peaked at 2.1 GB; Valhalla at 8.5 GB is _not measured_, its limit is mostly
+page cache for the routing tiles).
+
 
 | Service | Limit | Variable |
 |---|---|---|

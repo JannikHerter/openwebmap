@@ -186,6 +186,8 @@ services:
       TRANSIT_GBFS_FEEDS_FILE: "/transit/live/gbfs-feeds.json"
       # realtime feeds MOTIS fetches from here (one request at a time per publisher)
       TRANSIT_RT_FEEDS_FILE: "/transit/live/gtfsrt-feeds.json"
+      # seconds between two requests to one realtime publisher (more after errors)
+      TRANSIT_RT_HOST_GAP_S: "${TRANSIT_RT_HOST_GAP_S:-30}"
       # parallel requests to Valhalla: its worker threads (VALHALLA_THREADS) plus a little queue
       TRANSIT_VALHALLA_CONCURRENCY: "${TRANSIT_VALHALLA_CONCURRENCY:-6}"
       # per-client limits (apps/transit/src/config.ts); locally all tests are one client

@@ -11,7 +11,8 @@
 #
 #   scripts/data/import-transit.sh          build + swap (+ restart motis/transit if they run)
 #   scripts/data/import-transit.sh build    only build into data/transit/build
-#   scripts/data/import-transit.sh swap     only swap a finished build in
+#   scripts/data/import-transit.sh swap     only swap a finished build in (checked with a
+#                                           plan, put back if that fails: swap-staged.sh)
 #   scripts/data/import-transit.sh osr      only MOTIS' street graph (TRANSIT_STREET_GRAPH=1)
 #
 # Resumable: MOTIS remembers which import steps are done (hashes of their inputs in
@@ -383,19 +384,16 @@ build() {
 swap() {
   [[ -f "$T/build/data/.import-done" ]] || { echo "no finished build in $T/build/data" >&2; exit 1; }
   echo "==> Swapping the new transit data in (data/transit/live)"
-  rm -rf "$T/live.new" "$T/live.old"
+  rm -rf "$T/live.next" "$T/live.new" # (live.new: what this script staged before)
   # reflink copy: instant on btrfs/xfs, a real copy elsewhere. The build directory stays,
   # so the next import can reuse unchanged steps.
-  cp -a --reflink=auto "$T/build/data" "$T/live.new"
-  [[ -d "$T/live" ]] && mv "$T/live" "$T/live.old"
-  mv "$T/live.new" "$T/live"
-  local c
-  for c in openwebmap-motis-1 openwebmap-transit-1; do
-    if docker ps --format '{{.Names}}' | grep -q "^$c\$"; then
-      docker restart "$c" >/dev/null && echo "    restarted $c"
-    fi
-  done
-  rm -rf "$T/live.old"
+  cp -a --reflink=auto "$T/build/data" "$T/live.next"
+  # swap-staged.sh renames it into place, restarts motis and transit (if they run) and asks
+  # for a real plan through the gateway (HEALTH_TIMEOUT, TRANSIT_URL, HEALTH_FROM/TO). If
+  # that fails, the previous data goes back (the new data stays as live.failed) and this
+  # fails: the next refresh imports again instead of finding the new feeds already live. It
+  # also repairs a swap interrupted between its renames.
+  "$ROOT/scripts/data/swap-staged.sh" "$ROOT" transit
 }
 
 case "$what" in
