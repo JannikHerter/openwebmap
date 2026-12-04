@@ -55,6 +55,18 @@ export function mapPadding(extra = 40): PaddingOptions {
   return { top, bottom: Math.max(extra, vh - sheetTop + 16), left: 24, right: 60 };
 }
 
+/** The status bar's height on a phone with a notch (the page uses viewport-fit=cover). */
+let safeProbe: HTMLElement | undefined;
+function safeAreaTop(): number {
+  if (!safeProbe) {
+    safeProbe = document.createElement("div");
+    safeProbe.style.cssText =
+      "position:fixed;visibility:hidden;pointer-events:none;height:env(safe-area-inset-top)";
+    document.body.append(safeProbe);
+  }
+  return safeProbe.getBoundingClientRect().height;
+}
+
 /**
  * Publishes the height of the mobile bottom sheet as the CSS variable `--sheet-h` (so the map
  * controls can sit above it) and calls `onChange` when the sheet changes size.
@@ -76,6 +88,7 @@ export function useSheetHeight(onChange?: () => void): void {
       // phone they'd run off the top or under the search bar: fewer buttons then (pinch zooms,
       // two fingers tilt).
       const top = Math.max(
+        safeAreaTop(),
         document.querySelector(".search-bar")?.getBoundingClientRect().bottom ?? 0,
         document.querySelector(".search-chips")?.getBoundingClientRect().bottom ?? 0,
       );
@@ -87,6 +100,18 @@ export function useSheetHeight(onChange?: () => void): void {
       // they'd sit under the sheet
       root.classList.toggle("controls-two", mobile && room < buttonsPx(3));
       root.classList.toggle("controls-none", mobile && room < buttonsPx(2));
+      // the compass (rotated map) is one button more: then the traffic shortcut makes way
+      const shown =
+        room < buttonsPx(2)
+          ? 0
+          : room < buttonsPx(3)
+            ? 2
+            : room < CONTROLS_TIGHT_PX
+              ? 3
+              : room < CONTROLS_FULL_PX
+                ? 4
+                : 6;
+      root.classList.toggle("controls-crowded", mobile && shown > 2 && room < buttonsPx(shown + 1));
       onChange?.();
     };
     const resize = new ResizeObserver(update);

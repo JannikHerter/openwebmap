@@ -299,6 +299,27 @@ function RouteToolbar({ mode, options }: { mode: TravelMode; options: RouteOptio
   );
 }
 
+/** When the user last scrolled by hand and last moved the focus (see StickySummary). */
+const activity = { scrolled: 0, focused: 0 };
+let tracking = false;
+function trackActivity() {
+  if (tracking) return;
+  tracking = true;
+  const scrolled = () => {
+    activity.scrolled = performance.now();
+  };
+  const options = { capture: true, passive: true };
+  document.addEventListener("wheel", scrolled, options);
+  document.addEventListener("touchmove", scrolled, options);
+  document.addEventListener(
+    "focusin",
+    () => {
+      activity.focused = performance.now();
+    },
+    options,
+  );
+}
+
 /**
  * The selected route's time and Start. While it is below the visible part of the panel (a
  * phone with alternatives) it stays at the panel's bottom edge, so Start is always in reach.
@@ -329,10 +350,12 @@ function StickySummary({ children }: { children: ReactNode }) {
     // every change of size
     measure();
     // back after a recalculation (an option toggled): the panel scrolled while the bar was
-    // gone, and the focused control could now be under it
+    // gone, and the focused control could now be under it. Not if the user has scrolled
+    // since focusing it: that scroll stays
+    trackActivity();
     const focused = document.activeElement;
-    if (focused && focused !== el && root.contains(focused) && !el.contains(focused))
-      reveal(focused);
+    const inPanel = focused && focused !== el && root.contains(focused) && !el.contains(focused);
+    if (inPanel && activity.focused > activity.scrolled) reveal(focused);
     const sized = new ResizeObserver(measure);
     sized.observe(el);
     return () => {

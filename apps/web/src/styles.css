@@ -2475,6 +2475,15 @@ details[open] > summary:not(.plain)::after {
     padding: 2px 6px;
   }
 
+  /* the running share: heading, text and buttons on one left edge, room above the heading */
+  .panel.home-panel .place-list.live-share.active {
+    padding: 8px 6px 4px;
+  }
+
+  .panel.home-panel .place-list.live-share.active h3 {
+    padding-inline: 0;
+  }
+
   .panel:not(.home-panel) .search-bar {
     position: fixed;
     top: 10px;
@@ -2570,7 +2579,8 @@ details[open] > summary:not(.plain)::after {
   .controls-min .map-controls .tilt,
   .controls-two .map-controls .traffic,
   .controls-two .map-controls .compass,
-  .controls-none .map-controls > .map-button {
+  .controls-none .map-controls > .map-button,
+  .controls-crowded .map-controls:has(.compass) .traffic {
     display: none;
   }
 
@@ -2590,6 +2600,14 @@ details[open] > summary:not(.plain)::after {
     z-index: 20;
     padding: 14px 16px calc(16px + env(safe-area-inset-bottom));
     border-radius: var(--radius) var(--radius) 0 0;
+    /* a landscape phone: the sheet scrolls, its title and × stay on screen */
+    max-height: calc(100dvh - env(safe-area-inset-top) - 8px);
+    overflow-y: auto;
+  }
+
+  /* the sheet has its own ×: no map buttons peeking out above it */
+  .map-controls.layers-open > .map-button {
+    display: none;
   }
 
   .imagery-credit {
