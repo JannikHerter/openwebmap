@@ -94,15 +94,20 @@ describe("feedMessageProblem", () => {
     expect(feedMessageProblem(new Uint8Array([...header, ...broken])).problem).toBe(
       "broken entity",
     );
-    expect(feedMessageProblem(new Uint8Array([...header, ...entity([0x1a, 0x00])])).problem).toBe(
-      "entity without id",
-    );
+    expect(
+      feedMessageProblem(new Uint8Array([...header, ...entity([0x1a, 0x02, 0x0a, 0x00])])).problem,
+    ).toBe("entity without id");
   });
 
   it("rejects entities without the fields the schema requires", () => {
     // a parser such as MOTIS' (proto2) rejects the whole feed over one of these
     const header = TRIPS.slice(0, 2 + (TRIPS[1] ?? 0));
-    const msg = (num: number, inner: number[]) => [(num << 3) | 2, inner.length, ...inner];
+    // (tags of fields ≥ 16 take two bytes; the contents here stay under 128 bytes)
+    const tag = (num: number) => {
+      const key = num * 8 + 2;
+      return key < 128 ? [key] : [(key % 128) + 128, Math.floor(key / 128)];
+    };
+    const msg = (num: number, inner: number[]) => [...tag(num), inner.length, ...inner];
     const feed = (part: number[]) =>
       feedMessageProblem(new Uint8Array([...header, ...msg(2, [...msg(1, [0x78]), ...part])]))
         .problem;
@@ -111,14 +116,18 @@ describe("feedMessageProblem", () => {
     expect(feed(msg(3, []))).toBe("trip update without trip");
     expect(feed(msg(3, msg(1, [])))).toBeUndefined();
     // vehicle (4): a position (2) needs latitude (1) and longitude (2)
-    expect(feed(msg(4, msg(2, float(1))))).toBe("vehicle position without lat/lon");
+    expect(feed(msg(4, msg(2, float(1))))).toBe("position without longitude");
     expect(feed(msg(4, msg(2, [...float(1), ...float(2)])))).toBeUndefined();
     expect(feed(msg(4, []))).toBeUndefined();
     // alert (5): header_text (10) → translation (1) needs its text (1)
-    expect(feed(msg(5, msg(10, msg(1, msg(2, [0x64, 0x65])))))).toBe(
-      "alert translation without text",
-    );
+    expect(feed(msg(5, msg(10, msg(1, msg(2, [0x64, 0x65])))))).toBe("translation without text");
     expect(feed(msg(5, msg(10, msg(1, msg(1, [0x68, 0x69])))))).toBeUndefined();
+    // cause_detail (17) is a translated string too; image (15) needs url and media type
+    expect(feed(msg(5, msg(17, msg(1, []))))).toBe("translation without text");
+    expect(feed(msg(5, msg(15, msg(1, msg(1, [0x75])))))).toBe("image without media type");
+    // a stop time update whose arrival (2) lacks its length: broken deep inside
+    expect(feed(msg(3, [...msg(1, []), ...msg(2, [0x12])]))).toBe("broken entity");
+    expect(feed(msg(3, [...msg(1, []), ...msg(2, msg(2, [0x10, 0x05]))]))).toBeUndefined();
   });
 });
 
@@ -222,6 +231,25 @@ describe("RtRelay", () => {
     expect(t.relay.status().find((f) => f.id === "nl-1")?.error).toBe("broken entity");
   });
 
+  it("keeps the good copy and its confirmation time when a stop time update is broken", async () => {
+    const t = setup();
+    const header = TRIPS.slice(0, 2 + (TRIPS[1] ?? 0));
+    // entity "x": trip_update { trip {}, stop_time_update { arrival <no length> } }
+    const broken = new Uint8Array([
+      ...header,
+      ...[0x12, 0x0a, 0x0a, 0x01, 0x78, 0x1a, 0x05, 0x0a, 0x00, 0x12, 0x01, 0x12],
+    ]);
+    t.answers.set(FEEDS[0]?.url ?? "", [t.ok(TRIPS), t.ok(broken)]);
+    await run(t, 91);
+    const served = t.relay.get("nl-1");
+    expect(served.status === 200 && [...served.body]).toEqual([...TRIPS]);
+    expect(t.relay.status().find((f) => f.id === "nl-1")).toMatchObject({
+      bytes: TRIPS.length,
+      confirmedAgeS: 91,
+      error: "broken entity",
+    });
+  });
+
   it("keeps the good copy and its confirmation time when a 200 lacks a required field", async () => {
     const t = setup();
     const header = TRIPS.slice(0, 2 + (TRIPS[1] ?? 0));
@@ -268,6 +296,23 @@ describe("RtRelay", () => {
     expect(["nl-1", "nl-2", "nl-3"].map((id) => relay.get(id).status)).toEqual([200, 200, 200]);
     release();
     await relay.stop();
+  });
+
+  it("keeps minIntervalS per feed and hostGapS per host after errors too", async () => {
+    // a short gap: after a 429 the same feed waits minIntervalS, not 2 × 5 s
+    const t = setup({ hostGapS: 5 });
+    t.answers.set(FEEDS[3]?.url ?? "", [t.tooMany]);
+    await run(t, 200);
+    const delfi = t.calls.filter((c) => c.url.includes("traines")).map((c) => c.at);
+    const gaps = delfi.slice(1).map((at, i) => (at - (delfi[i] ?? 0)) / 1000);
+    expect(Math.min(...gaps)).toBeGreaterThanOrEqual(60);
+    // a long gap: the backoff after an error doesn't undercut it (maxBackoffS 300 < 600)
+    const u = setup({ hostGapS: 600 });
+    u.answers.set(FEEDS[3]?.url ?? "", [u.tooMany]);
+    await run(u, 1300);
+    const slow = u.calls.filter((c) => c.url.includes("traines")).map((c) => c.at);
+    expect(slow.length).toBe(3);
+    expect(((slow[1] ?? 0) - (slow[0] ?? 0)) / 1000).toBeGreaterThanOrEqual(600);
   });
 
   it("gives up on a response larger than maxBytes", async () => {

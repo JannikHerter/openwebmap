@@ -32,6 +32,10 @@ download_ok=1
 "$ROOT/scripts/data/download-transit.sh" || download_ok=0
 [[ $download_ok == 1 ]] || echo "    some downloads failed: importing with the older files of those" >&2
 
+# an import whose swap a reboot interrupted before the check: its unverified data mustn't
+# count as live (swap-staged.sh puts the previous data back)
+"$ROOT/scripts/data/swap-staged.sh" "$ROOT" transit-repair
+
 # the feed files the live data was built from (import-transit.sh writes .feeds)
 done_file="$T/live/.import-done"
 max_age="${TRANSIT_MAX_IMPORT_AGE_DAYS:-6}"

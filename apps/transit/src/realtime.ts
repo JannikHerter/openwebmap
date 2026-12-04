@@ -6,7 +6,8 @@
 // the next minute's fetch works. MOTIS fetches the feeds from here instead:
 //
 // - The feeds of one host are fetched one after another, at least hostGapS apart, longer
-//   after an error (doubling up to maxBackoffS); each feed at most every minIntervalS. Of the
+//   after an error (doubling up to maxBackoffS); each feed at most every minIntervalS, even
+//   after an error. Of the
 //   feeds that are due, the one asked least recently goes first, so a failing feed can't
 //   starve the others.
 // - Conditional requests (If-None-Match / If-Modified-Since); a 304 confirms the copy.
@@ -132,64 +133,166 @@ function fields(
   return pos === to;
 }
 
-/** FeedEntity's message fields: trip_update, vehicle, alert, shape, stop, trip_modifications. */
-const ENTITY_MESSAGES = new Set([3, 4, 5, 6, 7, 8]);
-/** Alert's TranslatedString fields (url, header, description, tts …, cause/effect detail). */
-const ALERT_TEXTS = new Set([8, 10, 11, 12, 13, 16, 17]);
-
-/** The numbers of the fields (with wire type `wire`) a message has, or null if it is broken. */
-function fieldNumbers(buf: Uint8Array, start: number, end: number): Map<number, number[]> | null {
-  const seen = new Map<number, number[]>();
-  const ok = fields(buf, start, end, (num, wire) => {
-    seen.set(num, [...(seen.get(num) ?? []), wire]);
-  });
-  return ok ? seen : null;
+/**
+ * The GTFS-RT schema as far as checking a feed needs it (gtfs-realtime.proto, google/transit):
+ * per message, which fields are messages (and of which type) and which fields are
+ * `required` (proto2: number, wire type, what to say if missing). A parser such as MOTIS'
+ * rejects the whole feed over a broken nested message or a missing required field, so such
+ * a copy mustn't replace a good one. Strings and numbers aren't looked into.
+ */
+interface MessageSchema {
+  children?: Record<number, string>;
+  required?: Array<[number, number, string]>;
 }
-
-/** All occurrences of message field `num` in buf[start, end). */
-function messages(buf: Uint8Array, start: number, end: number, num: number) {
-  const out: Array<[number, number]> = [];
-  fields(buf, start, end, (n, wire, a, b) => {
-    if (n === num && wire === 2) out.push([a, b]);
-  });
-  return out;
-}
+const TEXT = "TranslatedString";
+const SCHEMA: Record<string, MessageSchema> = {
+  FeedMessage: { children: { 1: "FeedHeader", 2: "FeedEntity" } },
+  FeedHeader: { required: [[1, 2, "no gtfs_realtime_version in the header"]] },
+  FeedEntity: {
+    children: {
+      3: "TripUpdate",
+      4: "VehiclePosition",
+      5: "Alert",
+      6: "Shape",
+      7: "Stop",
+      8: "TripModifications",
+    },
+    required: [[1, 2, "entity without id"]],
+  },
+  TripUpdate: {
+    children: {
+      1: "TripDescriptor",
+      2: "StopTimeUpdate",
+      3: "VehicleDescriptor",
+      6: "TripProperties",
+    },
+    required: [[1, 2, "trip update without trip"]],
+  },
+  StopTimeUpdate: { children: { 2: "StopTimeEvent", 3: "StopTimeEvent", 6: "StopTimeProperties" } },
+  StopTimeEvent: {},
+  StopTimeProperties: {},
+  TripProperties: {},
+  TripDescriptor: { children: { 7: "ModifiedTripSelector" } },
+  ModifiedTripSelector: {},
+  VehicleDescriptor: {},
+  VehiclePosition: {
+    children: { 1: "TripDescriptor", 2: "Position", 8: "VehicleDescriptor", 11: "CarriageDetails" },
+  },
+  CarriageDetails: {},
+  Position: {
+    required: [
+      [1, 5, "position without latitude"],
+      [2, 5, "position without longitude"],
+    ],
+  },
+  Alert: {
+    children: {
+      1: "TimeRange",
+      2: "TimeRange",
+      3: "TimeRange",
+      5: "EntitySelector",
+      8: TEXT,
+      10: TEXT,
+      11: TEXT,
+      12: TEXT,
+      13: TEXT,
+      15: "TranslatedImage",
+      16: TEXT,
+      17: TEXT,
+      18: TEXT,
+    },
+  },
+  TimeRange: {},
+  EntitySelector: { children: { 4: "TripDescriptor" } },
+  TranslatedString: { children: { 1: "Translation" } },
+  Translation: { required: [[1, 2, "translation without text"]] },
+  TranslatedImage: { children: { 1: "LocalizedImage" } },
+  LocalizedImage: {
+    required: [
+      [1, 2, "image without url"],
+      [2, 2, "image without media type"],
+    ],
+  },
+  Shape: {},
+  Stop: { children: { 2: TEXT, 3: TEXT, 4: TEXT, 5: TEXT, 9: TEXT, 15: TEXT } },
+  TripModifications: { children: { 1: "SelectedTrips", 4: "Modification" } },
+  SelectedTrips: {},
+  Modification: { children: { 1: "StopSelector", 2: "StopSelector", 4: "ReplacementStop" } },
+  StopSelector: {},
+  ReplacementStop: {},
+};
 
 /**
- * What a FeedEntity part lacks of the fields gtfs-realtime.proto marks `required` (proto2):
- * a parser such as MOTIS' rejects the whole feed over one of them, so such a copy mustn't
- * replace a good one. TripUpdate.trip; VehiclePosition.position's latitude and longitude;
- * each translation's text in an alert.
+ * "broken" (not a well-formed message, here or in a nested one), the missing field, or
+ * undefined. (The loop of fields() without callbacks: a 5 MB feed has ~10⁶ messages.)
  */
-function missingRequired(
+function messageProblem(
   buf: Uint8Array,
-  num: number,
-  start: number,
-  end: number,
+  type: string,
+  from: number,
+  to: number,
 ): string | undefined {
-  const has = (f: Map<number, number[]> | null, n: number, wire: number) =>
-    f?.get(n)?.includes(wire);
-  if (num === 3 && !has(fieldNumbers(buf, start, end), 1, 2)) return "trip update without trip";
-  if (num === 4)
-    for (const [a, b] of messages(buf, start, end, 2)) {
-      const position = fieldNumbers(buf, a, b);
-      if (!has(position, 1, 5) || !has(position, 2, 5)) return "vehicle position without lat/lon";
+  const schema = SCHEMA[type];
+  const children = schema?.children;
+  const required = schema?.required;
+  let found = 0; // bit i: required[i] seen
+  let pos = from;
+  while (pos < to) {
+    let key = 0;
+    let scale = 1;
+    let b = 0x80;
+    for (let n = 0; b >= 0x80; n++) {
+      if (n === 10 || pos >= to) return "broken";
+      b = buf[pos++] as number;
+      key += (b & 0x7f) * scale;
+      scale *= 128;
     }
-  if (num === 5)
-    for (const text of ALERT_TEXTS)
-      for (const [a, b] of messages(buf, start, end, text))
-        for (const [c, d] of messages(buf, a, b, 1))
-          if (!has(fieldNumbers(buf, c, d), 1, 2)) return "alert translation without text";
+    const num = Math.floor(key / 8);
+    const wire = key % 8;
+    if (num === 0) return "broken";
+    if (required)
+      for (let r = 0; r < required.length; r++) {
+        const [n, w] = required[r] as [number, number, string];
+        if (n === num && w === wire) found |= 1 << r;
+      }
+    if (wire === 0) {
+      for (let n = 0; ; n++) {
+        if (n === 10 || pos >= to) return "broken";
+        if ((buf[pos++] as number) < 0x80) break;
+      }
+    } else if (wire === 1 || wire === 5) {
+      pos += wire === 1 ? 8 : 4;
+      if (pos > to) return "broken";
+    } else if (wire === 2) {
+      let len = 0;
+      scale = 1;
+      b = 0x80;
+      for (let n = 0; b >= 0x80; n++) {
+        if (n === 10 || pos >= to) return "broken";
+        b = buf[pos++] as number;
+        len += (b & 0x7f) * scale;
+        scale *= 128;
+      }
+      if (pos + len > to) return "broken";
+      const child = children?.[num];
+      if (child) {
+        const problem = messageProblem(buf, child, pos, pos + len);
+        if (problem) return problem;
+      }
+      pos += len;
+    } else return "broken";
+  }
+  if (pos !== to) return "broken";
+  if (required)
+    for (let r = 0; r < required.length; r++)
+      if (!(found & (1 << r))) return (required[r] as [number, number, string])[2];
   return undefined;
 }
 
 /**
  * Why `buf` is no GTFS-RT FeedMessage (undefined: it is one), and its header timestamp (s).
- * Checks the message's own fields, the header (field 1, with gtfs_realtime_version) and each
- * entity (field 2: an id; its trip update, vehicle, alert … well-formed messages with the
- * fields the schema requires, see missingRequired). The framing deeper than that (inside stop
- * time updates, translations …) is left to MOTIS: a copy broken there gets through, as it
- * did when MOTIS fetched the feeds itself.
+ * Checks the framing of every message the schema knows, nested ones too, and the fields it
+ * marks required (SCHEMA).
  */
 export function feedMessageProblem(buf: Uint8Array): { problem?: string; timestamp?: number } {
   let header: [number, number] | undefined;
@@ -206,30 +309,15 @@ export function feedMessageProblem(buf: Uint8Array): { problem?: string; timesta
   )
     return { problem: "not a protobuf message" };
   if (!header || headers !== 1) return { problem: "no feed header" };
-  let version = false;
+  const inHeader = messageProblem(buf, "FeedHeader", header[0], header[1]);
+  if (inHeader) return { problem: inHeader === "broken" ? "broken feed header" : inHeader };
   let timestamp: number | undefined;
-  if (
-    !fields(buf, header[0], header[1], (num, wire, start) => {
-      if (num === 1 && wire === 2) version = true;
-      if (num === 3 && wire === 0) timestamp = start;
-    })
-  )
-    return { problem: "broken feed header" };
-  if (!version) return { problem: "no gtfs_realtime_version in the header" };
+  fields(buf, header[0], header[1], (num, wire, start) => {
+    if (num === 3 && wire === 0) timestamp = start;
+  });
   for (const [from, to] of entities) {
-    let id = false;
-    const parts: Array<[number, number, number]> = [];
-    const wellFormed = fields(buf, from, to, (num, wire, start, end) => {
-      if (num === 1 && wire === 2) id = true;
-      if (ENTITY_MESSAGES.has(num) && wire === 2) parts.push([num, start, end]);
-    });
-    if (!wellFormed || parts.some(([, a, b]) => !fields(buf, a, b, () => {})))
-      return { problem: "broken entity" };
-    if (!id) return { problem: "entity without id" };
-    for (const [num, a, b] of parts) {
-      const missing = missingRequired(buf, num, a, b);
-      if (missing) return { problem: missing };
-    }
+    const problem = messageProblem(buf, "FeedEntity", from, to);
+    if (problem) return { problem: problem === "broken" ? "broken entity" : problem };
   }
   return timestamp === undefined ? {} : { timestamp };
 }
@@ -311,8 +399,8 @@ export class RtRelay {
     let best: FeedState | undefined;
     for (const f of this.feeds.values()) {
       if (f.host !== host) continue;
-      // a feed confirmed less than minIntervalS ago isn't due (one that failed since is)
-      if (f.confirmedAt !== undefined && now - f.confirmedAt < this.opts.minIntervalS * 1000)
+      // a feed asked less than minIntervalS ago isn't due, whatever the answer was
+      if (f.attemptedAt !== undefined && now - f.attemptedAt < this.opts.minIntervalS * 1000)
         continue;
       if (!best || (f.attemptedAt ?? -Infinity) < (best.attemptedAt ?? -Infinity)) best = f;
     }
@@ -348,7 +436,9 @@ export class RtRelay {
       f.failed++;
       f.error = e instanceof Error ? e.message : String(e);
       h.failures++;
-      h.nextAt = this.opts.now() + Math.min(maxBackoffS, hostGapS * 2 ** h.failures) * 1000;
+      // (never less than the gap itself, even when that is above maxBackoffS)
+      const waitS = Math.max(hostGapS, Math.min(maxBackoffS, hostGapS * 2 ** h.failures));
+      h.nextAt = this.opts.now() + waitS * 1000;
     }
     this.logChange(f);
   }

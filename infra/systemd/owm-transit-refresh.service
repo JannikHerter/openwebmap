@@ -15,8 +15,9 @@ TimeoutStartSec=2h
 # starts: it doesn't inherit them (its limit is TRANSIT_IMPORT_MEM).
 Nice=10
 IOSchedulingClass=idle
-# systemd stops the script (after the timeout, or at logout without lingering), not the
-# container it started: remove that one. Only then: a manual import's container can only be
-# running while this script skipped (shared lock), which ends with success. ($$: the shell
-# expands the variables, not systemd.)
-ExecStopPost=/bin/sh -c 'if [ "$$SERVICE_RESULT" = timeout ] || [ "$$EXIT_STATUS" = TERM ]; then docker rm -f owm-transit-import; fi; true'
+# The import container has its own name here: systemd stops the script (after the timeout,
+# or at logout without lingering), not the container it started, so remove that one; a
+# manual import's container (owm-transit-import) is never touched. ($$: the shell expands
+# the variables, not systemd.)
+Environment=TRANSIT_IMPORT_CONTAINER=owm-transit-import-timer
+ExecStopPost=/bin/sh -c 'if [ "$$SERVICE_RESULT" = timeout ] || [ "$$EXIT_STATUS" = TERM ]; then docker rm -f owm-transit-import-timer; fi; true'

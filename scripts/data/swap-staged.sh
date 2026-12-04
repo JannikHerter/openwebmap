@@ -10,14 +10,17 @@
 #   search   data/$SEARCH_DATA.next → data/$SEARCH_DATA, restart $SEARCH_SERVICE
 #   routing  data/valhalla-next → data/valhalla with build-routing.sh swap (applies
 #            valhalla-limits.sh, restarts Valhalla and the traffic container)
-#   transit  data/$TRANSIT_DATA.next → data/$TRANSIT_DATA, restart $TRANSIT_SERVICE
+#   transit  data/$TRANSIT_DATA.next → data/$TRANSIT_DATA, restart $TRANSIT_SERVICE (under
+#            data/transit/.lock, like download-transit.sh and import-transit.sh)
+#   transit-repair  only repair an interrupted transit swap (refresh-transit.sh)
 #
 # Only complete fetches are swapped: remote-build.sh copies into X.next.partial and renames
 # it to X.next when rsync succeeded. Each swap is two renames on the same file system. The
 # restarted service must pass a health check (a real query, up to HEALTH_TIMEOUT s) before
 # the previous version is deleted; otherwise the previous version is put back and restarted
-# (the new one stays as X.failed / data/valhalla-next). A swap interrupted between the
-# renames is repaired on the next run (X.old back to X).
+# (the new one stays as X.failed / data/valhalla-next). An interrupted swap is repaired on the
+# next run: X.old back to X if X is missing, or if X.swapping says the new X wasn't verified.
+# If docker compose can't say whether the service runs, nothing is swapped.
 #
 # Environment: SEARCH_DATA (default photon/photon_data), SEARCH_SERVICE (photon),
 # TRANSIT_DATA (transit/live), TRANSIT_SERVICE ("motis transit": restarted together, the
@@ -26,6 +29,7 @@
 # SEARCH_URL (http://127.0.0.1:2322 for the geocoder, :2323 for Photon), MOTIS_URL
 # (http://127.0.0.1:8095), VALHALLA_URL (http://127.0.0.1:8002), HEALTH_QUERY (Berlin),
 # HEALTH_FROM / HEALTH_TO (lat,lon; Berlin Hbf / Potsdam Hbf), DRY_RUN=1 (only print),
+# STAGED (the staged data's suffix: .next; import-transit.sh stages its own as .local),
 # VALHALLA_CLEAR_RESERVED_MEMORY (passed on to valhalla-limits.sh). For tests: ROUTING_SWAP,
 # ROUTING_ROLLBACK and COMPOSE (default: docker compose -f <checkout>/infra/docker-compose.yml).
 set -euo pipefail
@@ -43,7 +47,13 @@ fail() { echo "ERROR: $*" >&2; return 1; }
 run() {
   if [[ $DRY_RUN == 1 ]]; then echo "[dry-run] $*"; else "$@"; fi
 }
-running() { [[ -n "$("${COMPOSE[@]}" ps -q "$1" 2>/dev/null)" ]]; }
+# running <service>: 0 running, 1 not running, 2 compose couldn't tell (Docker down …): then
+# nothing is swapped, or a running service would keep the old files without a check
+running() {
+  local out
+  out="$("${COMPOSE[@]}" ps -q "$1")" || { echo "docker compose ps $1 failed" >&2; return 2; }
+  [[ -n $out ]]
+}
 
 # health <name>: one real query against the service, retried until HEALTH_TIMEOUT
 check_once() {
@@ -79,35 +89,73 @@ healthy() {
   log "$1 is healthy"
 }
 
-# swap_dir <path below data/> <compose service>
-swap_dir() {
-  local live="$DATA/$1" services=$2
-  local service=${services%% *}
-  # repair a swap that was interrupted between its two renames
-  if [[ ! -e $live && -d $live.old ]]; then
+# One transit data job at a time (scripts/data/transit-lock.sh, inlined: this file is sent to
+# serve hosts whose checkout may be older): a swap waits for the daily refresh's import, and
+# that import's own swap (OWM_TRANSIT_LOCKED=1) doesn't wait for itself.
+transit_lock() {
+  [[ ${OWM_TRANSIT_LOCKED:-} == 1 || $DRY_RUN == 1 ]] && return 0
+  local lock
+  lock="$DATA/$(dirname "${TRANSIT_DATA:-transit/live}")/.lock"
+  exec 8>"$lock" || return 1
+  if ! flock -n 8; then
+    log "waiting for another transit data job ($lock)"
+    flock -w 7200 8 || { echo "another transit data job is still running" >&2; return 1; }
+  fi
+  export OWM_TRANSIT_LOCKED=1
+}
+
+# repair_dir <path below data/> <compose services>: finishes what a swap interrupted (a crash,
+# a reboot). X.swapping marks a swap whose new data isn't verified yet: if X.old (the
+# previous, verified data) is still there, it goes back and the unverified data becomes
+# X.failed. X missing with X.old present (interrupted between the renames): X.old back.
+repair_dir() {
+  local live="$DATA/$1" services=$2 state=0
+  if [[ -f $live.swapping && -d $live.old ]]; then
+    running "${services%% *}" || state=$?
+    [[ $state == 2 ]] && return 1
+    log "data/$1: a swap wasn't verified (interrupted): back to the previous data"
+    run rm -rf "$live.failed" || return 1
+    if [[ -d $live ]]; then run mv "$live" "$live.failed" || return 1; fi
+    run mv "$live.old" "$live" || return 1
+    # shellcheck disable=SC2086 # a list of services
+    if [[ $state == 0 ]]; then run "${COMPOSE[@]}" restart $services || return 1; fi
+  elif [[ ! -e $live && -d $live.old ]]; then
     log "data/$1 missing, data/$1.old present: restoring it (interrupted swap)"
     run mv "$live.old" "$live" || return 1
   fi
-  if [[ ! -d "$live.next" ]]; then
-    [[ -d "$live.next.partial" ]] && echo "data/$1.next.partial: the fetch didn't finish" >&2
-    echo "no staged data/$1.next — skipped" >&2
+  run rm -f "$live.swapping"
+}
+
+# swap_dir <path below data/> <compose services>: data/X$STAGED (default X.next) → data/X
+swap_dir() {
+  local live="$DATA/$1" services=$2
+  local service=${services%% *} next="$DATA/$1${STAGED:-.next}" state=0
+  repair_dir "$1" "$services" || return 1
+  if [[ ! -d $next ]]; then
+    [[ -d "$next.partial" ]] && echo "data/$1${STAGED:-.next}.partial: the fetch didn't finish" >&2
+    echo "no staged data/$1${STAGED:-.next} — skipped" >&2
     # a dry run before the fetch has nothing staged yet
     [[ $DRY_RUN == 1 ]] && return 0
     return 1
   fi
-  log "data/$1.next → data/$1 ($(du -sh "$live.next" | cut -f1))"
+  running "$service" || state=$?
+  [[ $state == 2 ]] && { echo "not swapped: can't tell whether $service runs" >&2; return 1; }
+  log "data/$1${STAGED:-.next} → data/$1 ($(du -sh "$next" | cut -f1))"
   run rm -rf "$live.old" || return 1
+  run touch "$live.swapping" || return 1
   if [[ -d $live ]]; then run mv "$live" "$live.old" || return 1; fi
-  run mv "$live.next" "$live" || { [[ -d $live.old ]] && mv "$live.old" "$live"; return 1; }
-  if ! running "$service"; then
+  run mv "$next" "$live" || { [[ -d $live.old ]] && mv "$live.old" "$live"; rm -f "$live.swapping"; return 1; }
+  if [[ $state == 1 ]]; then
     log "$service is not running — not restarted, not checked"
     run rm -rf "$live.old"
+    run rm -f "$live.swapping"
     return 0
   fi
   # a running service still has the old (moved) files open: restart it on the new ones
   log "restarting $services"
   # shellcheck disable=SC2086 # a list of services
   if run "${COMPOSE[@]}" restart $services && healthy "$service"; then
+    run rm -f "$live.swapping"
     run rm -rf "$live.old"
     return 0
   fi
@@ -115,6 +163,7 @@ swap_dir() {
   run rm -rf "$live.failed"
   run mv "$live" "$live.failed" || return 1
   if [[ -d $live.old ]]; then run mv "$live.old" "$live" || return 1; fi
+  run rm -f "$live.swapping"
   # shellcheck disable=SC2086
   run "${COMPOSE[@]}" restart $services || true
   healthy "$service" || echo "WARNING: $service is unhealthy after the rollback too" >&2
@@ -155,7 +204,9 @@ for part in "$@"; do
       ;;
     search) swap_dir "${SEARCH_DATA:-photon/photon_data}" "${SEARCH_SERVICE:-photon}" || status=1 ;;
     routing) swap_routing || status=1 ;;
-    transit) swap_dir "${TRANSIT_DATA:-transit/live}" "${TRANSIT_SERVICE:-motis transit}" || status=1 ;;
+    transit) { transit_lock && swap_dir "${TRANSIT_DATA:-transit/live}" "${TRANSIT_SERVICE:-motis transit}"; } || status=1 ;;
+    # only the repair (refresh-transit.sh, before it decides whether to import)
+    transit-repair) { transit_lock && repair_dir "${TRANSIT_DATA:-transit/live}" "${TRANSIT_SERVICE:-motis transit}"; } || status=1 ;;
     *) fail "unknown part: $part" || status=1 ;;
   esac
 done

@@ -25,7 +25,8 @@ straight from MOTIS.
 > updates (`trip_resolve_error` in its log) and delays go missing: with a 10-day-old copy
 > 37 % of the Dutch trip updates matched, 89 % after a refresh (2026-12-04). Refresh daily:
 > `scripts/data/refresh-transit.sh` downloads what changed and imports only then (~2 min,
-> restarts `motis` and `transit`); `scripts/data/install-transit-timer.sh` runs it every day
+> restarts `motis` and `transit`, checks a plan and puts the previous data back if that
+> fails: `swap-staged.sh`); `scripts/data/install-transit-timer.sh` runs it every day
 > after OpenOV's nightly upload (05:00 UTC) as a systemd user timer on the machine it is run
 > on (each serving host needs its own, see `hosting.md#updating-data`).
 

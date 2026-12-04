@@ -317,7 +317,12 @@ on a 16 GB box with every service running that leaves too little, so **measure i
 before scheduling it** (`TRANSIT_IMPORT_MEM` lower, with swap, or the transit import on
 another machine and only the swap on the server). Each import restarts `motis` and `transit`
 (a few seconds, then a minute or two without Dutch delays while the transit service fetches
-the realtime feeds again).
+the realtime feeds again). It swaps like `remote-build.sh` does (`swap-staged.sh`: a plan
+through the gateway, else the previous data back), from its own staging directory
+(`data/transit/live.local`): a build fetched into `live.next` waits for its own swap. Both
+take `data/transit/.lock`, so they don't swap at the same time. A fetch that copies new
+feed files in while the timer imports is harmless: the next refresh sees they differ from
+what the live data was built from and imports again.
 
 **Upgrading a serve host to the realtime relay** (MOTIS fetches the GTFS-RT feeds from the
 transit service, `data-sources/transit.md#realtime`): deploy the new `transit` image first,

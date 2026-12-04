@@ -27,6 +27,7 @@
 #   TRANSIT_RT_RELAY_URL  the transit service as MOTIS reaches it (default
 #                       http://transit:8096, the compose service)
 #   TRANSIT_DAYS        days of timetable to import, from today (default 60)
+#   TRANSIT_IMPORT_CONTAINER  the import container's name (default owm-transit-import)
 #   TRANSIT_STREET_GRAPH=1  MOTIS with its own street graph and GBFS (the setup before
 #                       apps/transit; ~5.5 GB more RAM for the motis service: 7 GB limit;
 #                       stop the transit service then, gbfs-feeds.json is written empty)
@@ -50,6 +51,8 @@ REGION_OSM="$DATA/valhalla/region.osm.pbf"
 # to/from stops needs (see prepare_osm)
 OSM="$T/osm/transit.osm.pbf"
 MEM="${TRANSIT_IMPORT_MEM:-11g}"
+# the timer's runs use their own name, so its stop cleanup only removes its own container
+IMPORT_NAME="${TRANSIT_IMPORT_CONTAINER:-owm-transit-import}"
 STREET_GRAPH="${TRANSIT_STREET_GRAPH:-0}"
 # MOTIS fetches the realtime feeds from the transit service, which asks each publisher one
 # feed at a time (apps/transit/src/realtime.ts): OpenOV refuses MOTIS' three requests at once
@@ -322,28 +325,31 @@ run_import() { # config file name (in data/transit/build), extra args...
     prepare_osm
     osm_mount=(-v "$OSM:/osm/region.osm.pbf:ro")
   fi
-  docker rm -f owm-transit-import >/dev/null 2>&1 || true
+  # (under the lock, any import container is a leftover: a killed run's, the timer's after
+  # systemd stopped it …)
+  docker ps -aq --filter label=org.openwebmap.transit-import | xargs -r docker rm -f >/dev/null
+  docker rm -f "$IMPORT_NAME" >/dev/null 2>&1 || true # (one from before the label)
   local id peakfile="$T/build/.peak-memory"
   rm -f "$peakfile" # (an import that dies at once mustn't report the last one's peak)
   local start
   start=$(date +%s)
-  docker run -d --name owm-transit-import -u "$(id -u):$(id -g)" \
+  docker run -d --name "$IMPORT_NAME" --label org.openwebmap.transit-import=1 -u "$(id -u):$(id -g)" \
     --memory "$MEM" --memory-swap "$(( ${MEM%g} + 12 ))g" \
     -v "$T:/transit" "${osm_mount[@]}" -w /transit/build \
     "$MOTIS_IMAGE" /motis import -c "$cfg" -d data "$@" >/dev/null
-  id="$(docker inspect -f '{{.Id}}' owm-transit-import)"
+  id="$(docker inspect -f '{{.Id}}' "$IMPORT_NAME")"
   # the container's cgroup is gone after it exits: sample its peak memory while it runs
   (
     f="/sys/fs/cgroup/system.slice/docker-$id.scope/memory.peak"
     while [[ -r $f ]]; do cat "$f" >"$peakfile" 2>/dev/null; sleep 5; done
   ) &
   local sampler=$!
-  docker logs -f owm-transit-import &
+  docker logs -f "$IMPORT_NAME" &
   local logs=$!
   local code
-  code="$(docker wait owm-transit-import)"
+  code="$(docker wait "$IMPORT_NAME")"
   kill $logs $sampler 2>/dev/null || true
-  docker rm owm-transit-import >/dev/null
+  docker rm "$IMPORT_NAME" >/dev/null
   local peak
   peak="$(cat "$peakfile" 2>/dev/null || echo 0)"
   echo "==> motis import ($cfg) exited with $code after $(( ($(date +%s) - start) / 60 )) min," \
@@ -384,16 +390,18 @@ build() {
 swap() {
   [[ -f "$T/build/data/.import-done" ]] || { echo "no finished build in $T/build/data" >&2; exit 1; }
   echo "==> Swapping the new transit data in (data/transit/live)"
-  rm -rf "$T/live.next" "$T/live.new" # (live.new: what this script staged before)
+  # staged as live.local, not live.next: that is where remote-build.sh's fetch leaves a build
+  # from another machine for its own swap (live.new: what this script staged before)
+  rm -rf "$T/live.local" "$T/live.new"
   # reflink copy: instant on btrfs/xfs, a real copy elsewhere. The build directory stays,
   # so the next import can reuse unchanged steps.
-  cp -a --reflink=auto "$T/build/data" "$T/live.next"
+  cp -a --reflink=auto "$T/build/data" "$T/live.local"
   # swap-staged.sh renames it into place, restarts motis and transit (if they run) and asks
   # for a real plan through the gateway (HEALTH_TIMEOUT, TRANSIT_URL, HEALTH_FROM/TO). If
   # that fails, the previous data goes back (the new data stays as live.failed) and this
   # fails: the next refresh imports again instead of finding the new feeds already live. It
-  # also repairs a swap interrupted between its renames.
-  "$ROOT/scripts/data/swap-staged.sh" "$ROOT" transit
+  # also repairs an interrupted swap first.
+  STAGED=.local "$ROOT/scripts/data/swap-staged.sh" "$ROOT" transit
 }
 
 case "$what" in
