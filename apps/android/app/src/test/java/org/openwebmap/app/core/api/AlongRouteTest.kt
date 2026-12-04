@@ -113,4 +113,16 @@ class AlongRouteTest {
         // where it comes on the way back, not on the way out
         assertTrue(found.single().alongM > 2 * legM - 1_000.0)
     }
+
+    @Test
+    fun `a place just passed on a straight road is not offered as one ahead`() = runTest {
+        val road = listOf(LngLat(7.0, 50.0), LngLat(7.1, 50.0))
+        val legM = org.openwebmap.app.core.geo.distanceM(road[0], road[1])
+        // the car is halfway; one station 500 m behind it, one 2 km ahead
+        http.on("/api/search/reverse") {
+            answer("Behind" to LngLat(7.05 - 0.007, 50.0003), "Ahead" to LngLat(7.05 + 0.028, 50.0003))
+        }
+        val found = searchAlongRoute(geocoder, road, listOf("amenity:fuel"), aheadOfM = legM / 2)
+        assertEquals(listOf("Ahead"), found.map { it.place.name })
+    }
 }

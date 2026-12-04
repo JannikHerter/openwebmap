@@ -87,7 +87,12 @@ suspend fun searchAlongRoute(geocoder: Geocoder, shape: List<LngLat>, osmTags: L
     val next = cum.indexOfFirst { it > aheadOfM }
     if (next < 0) return@coroutineScope emptyList()
     val ahead = listOf(pointAlong(shape, cum, aheadOfM).point) + shape.subList(next, shape.size)
-    alongTheLine(ahead, places).map { it.copy(alongM = it.alongM + aheadOfM) }.take(MAX_ALONG)
+    alongTheLine(ahead, places)
+        // nearest to where the car is now: on the line behind it, it was passed (one behind on
+        // a straight road would otherwise come at 0 m)
+        .filter { it.alongM > 1.0 || (snapToLine(shape, it.place.lngLat)?.alongM ?: 0.0) >= aheadOfM }
+        .map { it.copy(alongM = it.alongM + aheadOfM) }
+        .take(MAX_ALONG)
 }
 
 /**
