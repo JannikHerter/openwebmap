@@ -275,6 +275,7 @@ test("step-free walks for public transport", async ({ page }: { page: Page }) =>
   await page.goto(
     "/?dir=6.9583,50.9413;6.7942,51.2199&names=K%C3%B6lner%20Dom|D%C3%BCsseldorf%20Hbf&mode=transit",
   );
+  await page.locator(".options-toggle").click();
   await page.getByLabel("Wheelchair: step-free walks").check();
   await expect(page.getByText("avoid steps and escalators")).toBeVisible();
   await expect

@@ -64,15 +64,21 @@ function profileLabel(mode: StreetMode, options: RouteOptions): string | undefin
   return undefined;
 }
 
+/** The "avoid …" options that apply to this mode and vehicle. */
+function avoidKeys(
+  mode: StreetMode,
+  options: RouteOptions,
+): Array<"avoidTolls" | "avoidHighways" | "avoidFerries"> {
+  if (mode !== "auto") return ["avoidFerries"];
+  return options.vehicle === "scooter"
+    ? ["avoidTolls", "avoidFerries"]
+    : ["avoidTolls", "avoidHighways", "avoidFerries"];
+}
+
 function RouteOptionsFields({ mode, options }: { mode: StreetMode; options: RouteOptions }) {
   const dispatch = useDispatch();
   const set = (o: Partial<RouteOptions>) => dispatch({ type: "setOptions", options: o });
-  const avoid: Array<"avoidTolls" | "avoidHighways" | "avoidFerries"> =
-    mode !== "auto"
-      ? ["avoidFerries"]
-      : options.vehicle === "scooter"
-        ? ["avoidTolls", "avoidFerries"]
-        : ["avoidTolls", "avoidHighways", "avoidFerries"];
+  const avoid = avoidKeys(mode, options);
   return (
     <div className="route-options">
       {mode === "auto" ? (
@@ -199,14 +205,8 @@ function activeOptions(mode: TravelMode, options: RouteOptions): number {
       options.sharing && !options.wheelchair,
       options.regionalOnly,
     ].filter(Boolean).length;
-  const avoid =
-    mode !== "auto"
-      ? [options.avoidFerries]
-      : options.vehicle === "scooter"
-        ? [options.avoidTolls, options.avoidFerries]
-        : [options.avoidTolls, options.avoidHighways, options.avoidFerries];
   return [
-    ...avoid,
+    ...avoidKeys(mode, options).map((key) => options[key]),
     mode === "auto" && options.vehicle !== "truck" && options.eco,
     mode === "auto" && options.vehicle === "car" && options.evRangeKm > 0,
     mode === "pedestrian" && options.wheelchair,

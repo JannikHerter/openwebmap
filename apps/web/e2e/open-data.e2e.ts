@@ -214,6 +214,9 @@ test("public transport can use shared bikes (GBFS through the transit service)",
   await page.goto(
     "/?dir=13.4132,52.5219;13.4370,52.4968&names=Alexanderplatz|Görlitzer Park&mode=transit&rent=1",
   );
+  // one option on: the Options button says so
+  await expect(page.locator(".options-toggle")).toContainText("1");
+  await page.locator(".options-toggle").click();
   await expect(page.getByLabel("Shared bikes and scooters")).toBeChecked();
   const options = page.locator(".itinerary-option");
   const failed = page.getByRole("alert").filter({ hasText: "not available" });
