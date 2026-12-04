@@ -47,6 +47,27 @@ describe("reducer", () => {
     expect(s.waypoints[1]?.name).toBe("Bakery");
   });
 
+  it("drops a late result computed for a trip that has changed since", () => {
+    const before = { ...initialState, waypoints: [place(6), place(7), place(8), place(9)] };
+    const basedOn = routeRequestKey(before);
+    const moved = reducer(before, {
+      type: "setWaypoints",
+      waypoints: [place(7), place(6), place(8), place(9)],
+    });
+    const late = reducer(moved, {
+      type: "setWaypoints",
+      waypoints: [place(6), place(8), place(7), place(9)],
+      basedOn,
+    });
+    expect(late).toBe(moved);
+    const onTime = reducer(before, {
+      type: "setWaypoints",
+      waypoints: [place(6), place(8), place(7), place(9)],
+      basedOn,
+    });
+    expect(onTime.waypoints.map((w) => w?.name)).toEqual(["p6", "p8", "p7", "p9"]);
+  });
+
   it("keeps navigating when the start is replaced during a reroute", () => {
     const s = reducer(
       { ...initialState, view: "navigating", waypoints: [place(6), place(7)] },

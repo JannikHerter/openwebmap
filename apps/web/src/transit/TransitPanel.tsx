@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useRef, useState } from "react";
+import { Fragment, type ReactNode, useEffect, useRef, useState } from "react";
 import { formatDistance, formatDuration, formatTime } from "../lib/format.ts";
 import { t } from "../lib/i18n.ts";
 import { routeRequestKey, type TransitTime, useAppState, useDispatch } from "../state.tsx";
@@ -31,40 +31,50 @@ export function trackLabel(track: string, vehicle: VehicleKind | undefined): str
 type When = "now" | "depart" | "arrive";
 
 /** "Leave now / Depart at / Arrive by" + date and time. */
-export function TransitTimeForm() {
+function useTransitTime() {
   const { transitTime } = useAppState();
   const dispatch = useDispatch();
+  const set = (time: TransitTime) => dispatch({ type: "setTransitTime", time });
+  return { transitTime, set };
+}
+
+/** Leave now, depart at, arrive by. */
+export function TransitWhen() {
+  const { transitTime, set } = useTransitTime();
   const when: When =
     transitTime.time === undefined ? "now" : transitTime.arriveBy ? "arrive" : "depart";
-  const set = (time: TransitTime) => dispatch({ type: "setTransitTime", time });
   return (
-    <div className="transit-time">
-      <select
-        aria-label={t("transitWhen")}
-        value={when}
-        onChange={(e) => {
-          const w = e.target.value as When;
-          if (w === "now") set({ arriveBy: false });
-          // keep a chosen time when switching between "depart at" and "arrive by"
-          else set({ arriveBy: w === "arrive", time: transitTime.time ?? roundedNow() });
-        }}
-      >
-        <option value="now">{t("leaveNow")}</option>
-        <option value="depart">{t("departAt")}</option>
-        <option value="arrive">{t("arriveBy")}</option>
-      </select>
-      {transitTime.time !== undefined ? (
-        <input
-          type="datetime-local"
-          aria-label={t("transitDateTime")}
-          value={toLocalInput(transitTime.time)}
-          onChange={(e) => {
-            const time = fromLocalInput(e.target.value);
-            if (time !== undefined) set({ arriveBy: transitTime.arriveBy, time });
-          }}
-        />
-      ) : null}
-    </div>
+    <select
+      aria-label={t("transitWhen")}
+      value={when}
+      onChange={(e) => {
+        const w = e.target.value as When;
+        if (w === "now") set({ arriveBy: false });
+        // keep a chosen time when switching between "depart at" and "arrive by"
+        else set({ arriveBy: w === "arrive", time: transitTime.time ?? roundedNow() });
+      }}
+    >
+      <option value="now">{t("leaveNow")}</option>
+      <option value="depart">{t("departAt")}</option>
+      <option value="arrive">{t("arriveBy")}</option>
+    </select>
+  );
+}
+
+/** The date and time for "depart at" / "arrive by" (nothing for "leave now"). */
+export function TransitDateTime() {
+  const { transitTime, set } = useTransitTime();
+  if (transitTime.time === undefined) return null;
+  return (
+    <input
+      type="datetime-local"
+      aria-label={t("transitDateTime")}
+      value={toLocalInput(transitTime.time)}
+      onChange={(e) => {
+        const time = fromLocalInput(e.target.value);
+        if (time !== undefined) set({ arriveBy: transitTime.arriveBy, time });
+      }}
+    />
   );
 }
 
@@ -515,7 +525,8 @@ function usePaging() {
   return { busy, load, cursors: transitCursors };
 }
 
-export function TransitResults() {
+/** `actions`: shown after the connections, before the timetable credits (the last line). */
+export function TransitResults({ actions }: { actions?: ReactNode }) {
   const { itineraries, selectedRoute } = useAppState();
   const dispatch = useDispatch();
   const { busy, load, cursors } = usePaging();
@@ -571,6 +582,7 @@ export function TransitResults() {
           <ItineraryDetails itinerary={selected} />
         </div>
       ) : null}
+      {actions}
       {itineraries.length ? (
         <TransitAttribution
           sharing={itineraries.some((it) => it.legs.some((l) => l.kind === "rental"))}

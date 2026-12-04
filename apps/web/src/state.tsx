@@ -114,10 +114,14 @@ export type Action =
   | { type: "addWaypoint" }
   | { type: "removeWaypoint"; index: number }
   | { type: "swapWaypoints" }
-  /** Replace all waypoints at once (e.g. after optimising the stop order). */
-  | { type: "setWaypoints"; waypoints: Array<Place | null> }
+  /**
+   * Replace all waypoints at once (e.g. after optimising the stop order). `basedOn`: the
+   * `routeRequestKey` the result was computed for; when the trip has changed since (a newer
+   * reorder, another mode), the late result is dropped.
+   */
+  | { type: "setWaypoints"; waypoints: Array<Place | null>; basedOn?: string }
   /** Follow an imported GPX track between its two ends instead of routing freely. */
-  | { type: "setTrack"; track: LngLat[]; waypoints: Place[] }
+  | { type: "setTrack"; track: LngLat[]; waypoints: Place[]; basedOn?: string }
   | { type: "clearTrack" }
   | { type: "showReach"; place: Place }
   | { type: "startMeasure"; at: [number, number] }
@@ -337,8 +341,10 @@ export function reducer(state: AppState, action: Action): AppState {
     case "swapWaypoints":
       return reorder(state, [...state.waypoints].reverse());
     case "setWaypoints":
+      if (action.basedOn !== undefined && action.basedOn !== routeRequestKey(state)) return state;
       return reorder(state, action.waypoints);
     case "setTrack":
+      if (action.basedOn !== undefined && action.basedOn !== routeRequestKey(state)) return state;
       return {
         ...clearRoutes(state),
         view: "directions",

@@ -35,26 +35,37 @@ export function Waypoints({ optimize }: { optimize: React.ReactNode }) {
   /** The press on a handle became a drag: the click that follows doesn't open the menu. */
   const dragged = useRef(false);
 
-  // the menu closes on a press elsewhere or Escape (back to its handle)
+  /** Opened from the keyboard: the focus goes into the menu (a click leaves it on the handle). */
+  const menuByKey = useRef(false);
+
+  // the menu closes on a press or the focus going elsewhere, and on Escape (back to its handle)
   useEffect(() => {
     if (menu === undefined) return;
-    const grip = () => list.current?.querySelectorAll<HTMLElement>(".waypoint-grip")[menu];
-    list.current?.querySelector<HTMLElement>(".grip-menu button:not(:disabled)")?.focus();
+    const grip = list.current?.querySelectorAll<HTMLElement>(".waypoint-grip")[menu];
+    const inside = (el: EventTarget | null) =>
+      el instanceof Node &&
+      (!!list.current?.querySelector(".grip-menu")?.contains(el) || el === grip);
+    if (menuByKey.current)
+      list.current?.querySelector<HTMLElement>(".grip-menu button:not(:disabled)")?.focus();
     const onDown = (ev: PointerEvent) => {
-      if (ev.target instanceof Element && ev.target.closest(".grip-menu, .waypoint-grip")) return;
-      setMenu(undefined);
+      if (!inside(ev.target)) setMenu(undefined);
+    };
+    const onFocus = (ev: FocusEvent) => {
+      if (!inside(ev.target)) setMenu(undefined);
     };
     const onKey = (ev: KeyboardEvent) => {
-      if (ev.key !== "Escape") return;
+      if (ev.key !== "Escape" || !inside(document.activeElement)) return;
       ev.preventDefault();
       ev.stopPropagation();
       setMenu(undefined);
-      grip()?.focus();
+      grip?.focus();
     };
     document.addEventListener("pointerdown", onDown, true);
+    document.addEventListener("focusin", onFocus);
     window.addEventListener("keydown", onKey, true);
     return () => {
       document.removeEventListener("pointerdown", onDown, true);
+      document.removeEventListener("focusin", onFocus);
       window.removeEventListener("keydown", onKey, true);
     };
   }, [menu]);
@@ -137,7 +148,11 @@ export function Waypoints({ optimize }: { optimize: React.ReactNode }) {
       cancelAnimationFrame(frame);
       if (handle.hasPointerCapture(e.pointerId)) handle.releasePointerCapture(e.pointerId);
       setDrag(undefined);
-      if (drop && dragged.current) move(current.from, current.to);
+      if (drop && dragged.current && move(current.from, current.to)) {
+        // a focused handle now belongs to another stop: the focus follows the dragged one
+        if (document.activeElement?.classList.contains("waypoint-grip"))
+          focusAfterMove.current = current.to;
+      }
       // the click that follows a drag comes right after pointerup; later ones open the menu
       setTimeout(() => {
         dragged.current = false;
@@ -214,9 +229,16 @@ export function Waypoints({ optimize }: { optimize: React.ReactNode }) {
               aria-describedby={hintId}
               title={t("moveStop")}
               aria-expanded={menu === i}
+              {...(menu === i ? { "aria-controls": `${hintId}-menu` } : {})}
               onPointerDown={(e) => startDrag(e, i)}
-              onClick={() => {
-                if (!dragged.current) setMenu(menu === i ? undefined : i);
+              onClick={(e) => {
+                if (dragged.current) return;
+                // detail 0: Enter or Space, not a click or tap
+                menuByKey.current = e.detail === 0;
+                // a press doesn't focus the handle (pointerdown is taken for dragging): it
+                // should, so Escape and Tab work from there
+                if (!menuByKey.current) e.currentTarget.focus({ preventScroll: true });
+                setMenu(menu === i ? undefined : i);
               }}
               onKeyDown={(e) => {
                 const step = e.key === "ArrowUp" ? -1 : e.key === "ArrowDown" ? 1 : 0;
@@ -228,7 +250,13 @@ export function Waypoints({ optimize }: { optimize: React.ReactNode }) {
               <Icon name="grip" size={16} />
             </button>
             {menu === i ? (
-              <div className="grip-menu">
+              // biome-ignore lint/a11y/useSemanticElements: a fieldset would draw a box around two buttons
+              <div
+                className="grip-menu"
+                id={`${hintId}-menu`}
+                role="group"
+                aria-label={`${t("moveStop")}: ${wp?.name ?? label}`}
+              >
                 <button type="button" disabled={isFirst} onClick={() => moveBy(i, -1)}>
                   <Icon name="arrow-up" size={16} />
                   <span>{t("moveUp")}</span>

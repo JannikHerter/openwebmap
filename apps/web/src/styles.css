@@ -210,11 +210,14 @@ summary {
 
 :root {
   --control-h: 38px;
+  /* the edge of a filled field: visible at rest, softer than a button's outline */
+  --field-border: #cfd4db;
   --chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%236b7280' stroke-width='2.25' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
   --check: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23ffffff' stroke-width='3.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5 12.5l4.5 4.5L19 7.5'/%3E%3C/svg%3E");
 }
 
 :root[data-theme="dark"] {
+  --field-border: #3d4650;
   --chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%239ca3af' stroke-width='2.25' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
   --check: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23052e14' stroke-width='3.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5 12.5l4.5 4.5L19 7.5'/%3E%3C/svg%3E");
 }
@@ -236,7 +239,7 @@ summary {
   font: inherit;
   color: var(--fg);
   background-color: var(--bg-muted);
-  border: 1px solid transparent;
+  border: 1px solid var(--field-border);
   border-radius: 10px;
   min-height: var(--control-h);
   padding: 7px 10px;
@@ -248,7 +251,7 @@ summary {
 }
 
 :where(input:not([type="checkbox"], [type="radio"]), select, textarea):hover {
-  border-color: var(--border);
+  border-color: var(--fg-muted);
 }
 
 :where(input[type="checkbox"], input[type="radio"]):not(:checked, :disabled):hover {
@@ -425,12 +428,19 @@ details[open] > summary:not(.plain)::after {
   align-items: center;
   gap: 2px;
   background: var(--bg-muted);
+  border: 1px solid var(--field-border);
   border-radius: 10px;
   padding: 0 4px;
+  transition: border-color 0.15s;
+}
+
+.place-input-field:hover {
+  border-color: var(--fg-muted);
 }
 
 .search-bar .place-input-field {
   background: transparent;
+  border-color: transparent;
 }
 
 .place-input.focused .place-input-field {
@@ -443,7 +453,8 @@ details[open] > summary:not(.plain)::after {
   min-width: 0;
   border: 0;
   background: transparent;
-  padding: 10px 6px;
+  /* 1px less than before: the field's border keeps the height */
+  padding: 9px 6px;
   font: inherit;
   color: var(--fg);
   outline: none;
@@ -1198,10 +1209,6 @@ details[open] > summary:not(.plain)::after {
   gap: 6px;
 }
 
-.route-toolbar .transit-time {
-  display: contents;
-}
-
 /* a field in a row of pill buttons is an outlined pill like them; fields in a form (label
    and field) keep the filled look */
 .route-toolbar select,
@@ -1240,7 +1247,6 @@ details[open] > summary:not(.plain)::after {
 /* the date and time get a row of their own under the buttons, so the buttons stay where
    they are when "Depart at" is chosen */
 .route-toolbar input {
-  order: 1;
   flex: 1 1 100%;
   padding-right: 10px;
 }
@@ -1426,15 +1432,27 @@ details[open] > summary:not(.plain)::after {
   padding: 0 5px;
 }
 
-.route-details {
-  margin-top: 14px;
-}
-
 .route-summary {
+  /* below the visible part of the panel it waits at the bottom edge (see StickySummary) */
+  position: sticky;
+  /* past the panel's 16px bottom padding, and 1px over the edge: then it counts as stuck */
+  bottom: -17px;
+  z-index: 3;
   display: flex;
   justify-content: space-between;
   align-items: center;
   gap: 12px;
+  margin: 8px -16px 0;
+  padding: 6px 16px;
+  background: var(--bg-elevated);
+}
+
+.route-summary.stuck {
+  /* 17px of it are below the edge (see bottom) */
+  padding-block: 10px 29px;
+  box-shadow:
+    0 -1px 0 var(--border),
+    0 -8px 16px -8px rgb(0 0 0 / 0.18);
 }
 
 .route-summary-text {
@@ -2062,6 +2080,11 @@ details[open] > summary:not(.plain)::after {
   :where(input[type="checkbox"], input[type="radio"]) {
     appearance: auto;
     background: none;
+  }
+
+  /* the stop dots match the map's markers: keep their colours */
+  .waypoint-dot {
+    forced-color-adjust: none;
   }
 }
 
@@ -3389,6 +3412,25 @@ details[open] > summary:not(.plain)::after {
 /* --- print: route summary, map picture and turn list, no controls ----------------- */
 
 @media print {
+  /* paper is white: a dark theme prints with the light colours */
+  :root[data-theme="dark"] {
+    color-scheme: light;
+    --bg: #ffffff;
+    --bg-elevated: #ffffff;
+    --bg-muted: #f3f4f6;
+    --bg-hover: #eef2f7;
+    --fg: #111827;
+    --fg-muted: #6b7280;
+    --border: #e5e7eb;
+    --accent: #15803d;
+    --accent-fg: #ffffff;
+    --accent-soft: #dcfce7;
+    --link: #1d4ed8;
+    --warn: #b45309;
+    --star: #a16207;
+    --ok: #15803d;
+  }
+
   .map,
   .map-controls,
   .search-bar,
@@ -3400,6 +3442,7 @@ details[open] > summary:not(.plain)::after {
   .route-details > .route-extra,
   .live-share-section,
   .waypoint-grip,
+  .grip-menu,
   .waypoint-tools,
   .route-actions,
   .along-route,
@@ -3444,6 +3487,11 @@ details[open] > summary:not(.plain)::after {
 
   .route-summary-main.print-only {
     display: flex;
+  }
+
+  .route-summary {
+    position: static;
+    box-shadow: none;
   }
 
   .print-map {
