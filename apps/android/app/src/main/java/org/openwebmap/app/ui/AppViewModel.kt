@@ -1525,8 +1525,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
      * the trip goes from (or via, or to) the spot right away; the name of the address there, if
      * one is within 60 m, follows when the search index answers.
      */
-    fun moveWaypoint(id: String, role: String, to: LngLat) {
-        if (!canDragWaypoints()) return
+    fun moveWaypoint(id: String, role: String, to: LngLat): Boolean {
+        if (!canDragWaypoints()) return false
         val place = pin(to)
         var moved = false
         _ui.update { s ->
@@ -1540,7 +1540,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             moved = next != null
             next ?: s
         }
-        if (!moved) return
+        if (!moved) return false
         loadRoutes()
         viewModelScope.launch {
             val nearest = try {
@@ -1558,6 +1558,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 )
             }
         }
+        return true
     }
 
     fun swap() {

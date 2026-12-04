@@ -35,8 +35,8 @@ interface MapEvents {
     fun onLongPress(at: LngLat)
     /** Whether the trip's pins can be moved now (web: draggable in the directions view). */
     fun canDragWaypoints(): Boolean = false
-    /** A start, stop or destination pin was moved to `at`. */
-    fun onWaypointDropped(hit: WaypointHit, at: LngLat) = Unit
+    /** A start, stop or destination pin was moved to `at`; false if the trip has no such pin (any more). */
+    fun onWaypointDropped(hit: WaypointHit, at: LngLat): Boolean = false
     fun onMovedByUser()
     fun onIdle(controller: MapController)
 }
@@ -109,7 +109,8 @@ fun MapSurface(events: MapEvents, modifier: Modifier = Modifier) {
                         MotionEvent.ACTION_UP -> {
                             drag.hit = null
                             // let go where it was picked up: nothing changes
-                            if (drag.moved) current.value.onWaypointDropped(hit, controller.toLngLat(p)) else controller.dragMarker(hit, null)
+                            // (or the trip changed meanwhile: back where it was)
+                            if (!drag.moved || !current.value.onWaypointDropped(hit, controller.toLngLat(p))) controller.dragMarker(hit, null)
                         }
                         MotionEvent.ACTION_CANCEL -> {
                             drag.hit = null

@@ -859,7 +859,7 @@ private fun RouteCard(route: Route, index: Int, selected: Boolean, strings: AppS
 /**
  * The heights along a bike or walking route: one line over a light wash, and what there is to
  * climb. A finger on it shows the distance and height there, with a dot at that point on the
- * map (web: ElevationChart.tsx).
+ * map, until it lifts (web: ElevationChart.tsx, its `pointerleave`).
  */
 @Composable
 private fun ElevationChart(vm: AppViewModel, route: Route, profile: ElevationProfile, locale: Locale) {
@@ -901,10 +901,20 @@ private fun ElevationChart(vm: AppViewModel, route: Route, profile: ElevationPro
         Canvas(
             Modifier.fillMaxWidth().padding(top = 6.dp).height(64.dp).testTag("elevationPlot")
                 .semantics { contentDescription = range }
-                .pointerInput(profile) { detectTapGestures(onPress = { hoverAt(it.x, size.width) }) }
+                .pointerInput(profile) {
+                    detectTapGestures(onPress = {
+                        hoverAt(it.x, size.width)
+                        // a drag sideways takes over from here (and ends it itself)
+                        if (tryAwaitRelease()) hover = null
+                    })
+                }
                 // sideways only: up and down still scroll the sheet
                 .pointerInput(profile) {
-                    detectHorizontalDragGestures(onDragStart = { hoverAt(it.x, size.width) }) { change, _ ->
+                    detectHorizontalDragGestures(
+                        onDragStart = { hoverAt(it.x, size.width) },
+                        onDragEnd = { hover = null },
+                        onDragCancel = { hover = null },
+                    ) { change, _ ->
                         change.consume()
                         hoverAt(change.position.x, size.width)
                     }
