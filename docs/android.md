@@ -144,6 +144,13 @@ OwmApp.kt      AppContainer: everything that lives as long as the process
   closures scheduled then on the route, and "route around planned closures" (the closures the
   router applies then left out of the route, `exclude_locations` in their direction; said when
   there is no way round). The web app's `closuresToAvoid` and `PlannedWorks`.
+- **Trip tools** (folded under the route options; the web app's `trip/`, ported to
+  `core/trip/`): a round trip of a chosen length from the start (three stops on a circle, a
+  new direction each time), a bike or walking trip by junction numbers (fietsknooppunten,
+  Knotenpunkte: the server's `/tiles/junctions-<network>.json`, routed junction to junction and
+  then followed like a track), a fair place to meet for the trip's places (cafés and
+  restaurants around the middle, ranked by the longest trip of anyone: the router's
+  `sources_to_targets`) and following a GPX file (`Router.trackRoute`, map matching).
 - **What a route is made of** (`Router.roadBreakdown`, `core/api/RoadBreakdown.kt`, the web
   app's `directions/RoadBreakdown.tsx`): way types (and surfaces by bike and on foot) as a bar
   with a legend, and the traffic lights on the way, as dots on the map from zoom 13

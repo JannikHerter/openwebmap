@@ -354,6 +354,15 @@ internal data class VEdge(
 )
 
 @Serializable
+internal data class VCell(val time: Double? = null)
+
+@Serializable
+internal data class VMatrix(val sources_to_targets: List<List<VCell>> = emptyList())
+
+/** At most this many points of an imported track in one request (web: valhalla.ts). */
+private const val MAX_TRACK_POINTS = 1500
+
+@Serializable
 internal data class VTrace(val shape: String? = null, val edges: List<VEdge>? = null)
 
 @Serializable
@@ -903,6 +912,69 @@ class Router(
                 data?.edges?.let { congestionSpans(it, shape) } ?: emptyList()
             }
         }.awaitAll().flatten()
+    }
+
+    /**
+     * The roads along an imported track (map matching; web: valhalla.ts `fetchTrackRoute`). Long
+     * tracks are thinned for the request.
+     */
+    suspend fun trackRoute(track: List<LngLat>, mode: TravelMode, options: RouteOptions): Route {
+        val step = maxOf(1, (track.size + MAX_TRACK_POINTS - 1) / MAX_TRACK_POINTS)
+        val shape = track.filterIndexed { i, _ -> i % step == 0 || i == track.size - 1 }
+        val costing = costingFor(mode, options)
+        val res = try {
+            http.postJson(
+                "/api/route/trace_route",
+                buildJsonObject {
+                    putJsonArray("shape") {
+                        shape.forEach { p ->
+                            add(
+                                buildJsonObject {
+                                    put("lon", p.lon)
+                                    put("lat", p.lat)
+                                },
+                            )
+                        }
+                    }
+                    put("costing", costing)
+                    put("costing_options", costingOptions(mode, options, false))
+                    put("shape_match", "map_snap")
+                    putJsonObject("directions_options") {
+                        put("units", "kilometers")
+                        put("language", locale())
+                    }
+                }.toString(),
+            )
+        } catch (e: ApiException) {
+            throw RoutingException(e.message ?: "track", noRoute = false)
+        }
+        val data = runCatching { lenientJson.decodeFromString<VResponse>(res.body) }.getOrNull()
+        val trip = data?.trip
+        if (!res.ok || trip == null) throw RoutingException(data?.error ?: "track: HTTP ${res.status}", noRoute = res.status == 400)
+        return toRoute(trip, "track", mode, costing, arriveAtStop)
+    }
+
+    /**
+     * How long each source takes to each target (`sources_to_targets`), in seconds; null where
+     * there is no way. Throws ApiException when the router doesn't answer.
+     */
+    suspend fun travelTimes(sources: List<LngLat>, targets: List<LngLat>, mode: TravelMode, options: RouteOptions): List<List<Double?>> {
+        fun at(p: LngLat) = buildJsonObject {
+            put("lon", p.lon)
+            put("lat", p.lat)
+        }
+        val res = http.postJson(
+            "/api/route/sources_to_targets",
+            buildJsonObject {
+                putJsonArray("sources") { sources.forEach { add(at(it)) } }
+                putJsonArray("targets") { targets.forEach { add(at(it)) } }
+                put("costing", costingFor(mode, options))
+                put("costing_options", costingOptions(mode, options, true))
+            }.toString(),
+        )
+        if (!res.ok) throw ApiException("meeting point: HTTP ${res.status}")
+        val data = runCatching { lenientJson.decodeFromString<VMatrix>(res.body) }.getOrNull() ?: throw ApiException("meeting point: no matrix")
+        return data.sources_to_targets.map { row -> row.map { it.time } }
     }
 
     /**

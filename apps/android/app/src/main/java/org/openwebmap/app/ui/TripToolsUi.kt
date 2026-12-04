@@ -1,0 +1,268 @@
+package org.openwebmap.app.ui
+
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalResources
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import org.openwebmap.app.R
+import org.openwebmap.app.core.model.TravelMode
+import org.openwebmap.app.core.text.formatDuration
+import org.openwebmap.app.core.trip.isLoop
+import org.openwebmap.app.core.trip.loopLengthsKm
+import org.openwebmap.app.data.Prefs
+
+/** GPX files bigger than this are no track to follow (web: the same 10 MB). */
+private const val MAX_TRACK_FILE_BYTES = 10_000_000
+
+/**
+ * Round trips, a trip by junction numbers, a fair place to meet and following a GPX file, for
+ * the street modes, folded until opened (web: trip/TripTools.tsx).
+ */
+@Composable
+fun TripTools(vm: AppViewModel, ui: UiState, prefs: Prefs) {
+    var open by rememberSaveable { mutableStateOf(false) }
+    Column(Modifier.fillMaxWidth().testTag("tripTools")) {
+        Row(
+            Modifier.fillMaxWidth().clickable(role = Role.Button) { open = !open }.padding(horizontal = 16.dp, vertical = 10.dp).testTag("tripToolsToggle"),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(stringResource(R.string.tripTools), Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
+            OwmIcon(R.drawable.ic_chevron_down, null, Modifier.rotate(if (open) 180f else 0f), size = 18.dp)
+        }
+        AnimatedVisibility(open) {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.padding(bottom = 8.dp)) {
+                RoundTrip(vm, ui, prefs.mode)
+                // a junction trip is routed without the check for steps a wheelchair route gets
+                if (prefs.mode == TravelMode.BIKE || (prefs.mode == TravelMode.WALK && !prefs.wheelchair)) JunctionRoute(vm, prefs.mode)
+                MeetingPoint(vm, ui)
+                FollowTrack(vm, ui)
+            }
+        }
+    }
+}
+
+@Composable
+private fun ToolTitle(text: String) = Text(text, Modifier.padding(horizontal = 16.dp), style = MaterialTheme.typography.labelLarge)
+
+@Composable
+private fun Hint(text: String, error: Boolean = false, tag: String? = null) = Text(
+    text,
+    Modifier.padding(horizontal = 16.dp).let { m -> tag?.let { m.testTag(it) } ?: m },
+    style = MaterialTheme.typography.bodySmall,
+    color = if (error) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+)
+
+@Composable
+private fun RoundTrip(vm: AppViewModel, ui: UiState, mode: TravelMode) {
+    val choices = loopLengthsKm(mode)
+    var km by rememberSaveable(mode) { mutableStateOf(choices[1]) }
+    val stopName = stringResource(R.string.roundTripPoint)
+    val loop = isLoop(listOf(ui.from?.lngLat) + ui.via.map { it.lngLat } + listOf(ui.to?.lngLat))
+    val replaces = !loop && (ui.via.isNotEmpty() || ui.to != null)
+    val lengthLabel = stringResource(R.string.roundTripLength)
+    Column {
+        ToolTitle(stringResource(R.string.roundTrip))
+        Row(
+            Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp).semantics { contentDescription = lengthLabel },
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            for (c in choices) FilterChip(km == c, { km = c }, { Text("$c km") }, Modifier.testTag("loop$c"))
+        }
+        OutlinedButton(onClick = { vm.roundTrip(km, stopName) }, Modifier.padding(horizontal = 16.dp).testTag("roundTripPlan")) {
+            OwmIcon(R.drawable.ic_directions, null, size = 16.dp)
+            Text(stringResource(if (loop) R.string.roundTripAnother else R.string.roundTripPlan), Modifier.padding(start = 6.dp))
+        }
+        // (the start may be the device's position: then there is always one, once it is known)
+        if (ui.from == null && !vm.hasLocationPermission) Hint(stringResource(R.string.roundTripNeedsStart))
+        if (replaces) Hint(stringResource(R.string.roundTripReplaces))
+    }
+}
+
+@Composable
+private fun JunctionRoute(vm: AppViewModel, mode: TravelMode) {
+    val resources = LocalResources.current
+    val scope = rememberCoroutineScope()
+    var text by rememberSaveable { mutableStateOf("") }
+    var busy by rememberSaveable(mode) { mutableStateOf(false) }
+    var error by rememberSaveable(mode) { mutableStateOf<String?>(null) }
+    val focus = LocalFocusManager.current
+    fun plan() {
+        focus.clearFocus()
+        error = null
+        busy = true
+        scope.launch {
+            val outcome = vm.planJunctions(text) { resources.getString(R.string.junctionN, it) }
+            busy = false
+            error = when (outcome) {
+                JunctionsOutcome.Planned -> null
+                JunctionsOutcome.TooFew -> resources.getString(R.string.junctionsTooFew)
+                JunctionsOutcome.TooMany -> resources.getString(R.string.junctionsTooMany)
+                JunctionsOutcome.TooLong -> resources.getString(R.string.trackTooLong)
+                JunctionsOutcome.Failed -> resources.getString(R.string.junctionsFailed)
+                is JunctionsOutcome.Missing ->
+                    if (outcome.after != null) resources.getString(R.string.junctionNotNear, outcome.number, outcome.after)
+                    else resources.getString(R.string.junctionNotFound, outcome.number)
+            }
+        }
+    }
+    Column {
+        ToolTitle(stringResource(if (mode == TravelMode.BIKE) R.string.junctionsCycling else R.string.junctionsHiking))
+        Row(Modifier.padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+            OutlinedTextField(
+                value = text,
+                onValueChange = { text = it.take(200) },
+                label = { Text(stringResource(R.string.junctionsNumbers)) },
+                placeholder = { Text(stringResource(R.string.junctionsPlaceholder)) },
+                singleLine = true,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Ascii, imeAction = ImeAction.Go),
+                keyboardActions = KeyboardActions(onGo = { if (!busy) plan() }),
+                modifier = Modifier.weight(1f).testTag("junctionNumbers"),
+            )
+            TextButton(onClick = ::plan, enabled = !busy, modifier = Modifier.testTag("junctionsPlan")) {
+                Text(stringResource(if (busy) R.string.routing else R.string.junctionsPlan))
+            }
+        }
+        Hint(stringResource(R.string.junctionsHint))
+        error?.let { Hint(it, error = true, tag = "junctionsError") }
+    }
+}
+
+@Composable
+private fun MeetingPoint(vm: AppViewModel, ui: UiState) {
+    // a loop or a GPX track is one person's trip, not several people meeting
+    val loop = isLoop(listOf(ui.from?.lngLat) + ui.via.map { it.lngLat } + listOf(ui.to?.lngLat))
+    if (ui.to == null || loop || ui.activeTrack != null) return
+    val myLocation = stringResource(R.string.myLocation)
+    val names = listOf(ui.from?.name ?: myLocation) + ui.via.map { it.name } + ui.to.name
+    Column {
+        ToolTitle(stringResource(R.string.meetingPoint))
+        OutlinedButton(
+            onClick = vm::findMeetingPlaces,
+            enabled = ui.meetingLoad != Load.LOADING,
+            modifier = Modifier.padding(horizontal = 16.dp).testTag("meetingFind"),
+        ) {
+            OwmIcon(R.drawable.ic_pin, null, size = 16.dp)
+            Text(
+                stringResource(if (ui.meetingLoad == Load.LOADING) R.string.meetingSearching else R.string.meetingFind),
+                Modifier.padding(start = 6.dp),
+            )
+        }
+        when {
+            ui.meetingLoad == Load.ERROR -> Hint(stringResource(R.string.meetingFailed), error = true)
+            ui.meetingLoad == Load.DONE && ui.meeting.isEmpty() -> Hint(stringResource(R.string.meetingNone))
+        }
+        ui.meeting.forEachIndexed { i, m ->
+            Row(
+                Modifier.fillMaxWidth().clickable(role = Role.Button) { vm.showPlace(m.place) }.padding(horizontal = 16.dp, vertical = 6.dp).testTag("meetingPlace$i"),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text("${i + 1}", Modifier.padding(end = 12.dp), style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
+                Column {
+                    Text(m.place.name, style = MaterialTheme.typography.bodyLarge)
+                    Text(
+                        m.timesS.mapIndexed { p, t -> "${names.getOrNull(p).orEmpty()}: ${formatDuration(t, vm.strings)}" }.joinToString(" · "),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun FollowTrack(vm: AppViewModel, ui: UiState) {
+    val context = LocalContext.current
+    val resources = LocalResources.current
+    val scope = rememberCoroutineScope()
+    var error by rememberSaveable { mutableStateOf<String?>(null) }
+    val open = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        scope.launch {
+            val text = withContext(Dispatchers.IO) {
+                runCatching {
+                    context.contentResolver.openInputStream(uri)?.use { input ->
+                        val bytes = input.readNBytesCompat(MAX_TRACK_FILE_BYTES + 1)
+                        if (bytes.size > MAX_TRACK_FILE_BYTES) "" else bytes.toString(Charsets.UTF_8)
+                    }
+                }.getOrNull().orEmpty()
+            }
+            error = when (vm.followTrack(text, resources.getString(R.string.trackStart), resources.getString(R.string.trackEnd))) {
+                TrackResult.OK -> null
+                TrackResult.INVALID -> resources.getString(R.string.trackInvalid)
+                TrackResult.TOO_LONG -> resources.getString(R.string.trackTooLong)
+            }
+        }
+    }
+    Column {
+        ToolTitle(stringResource(R.string.trackFollow))
+        if (ui.activeTrack != null) {
+            Row(Modifier.padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    "${stringResource(R.string.trackActive)} ${stringResource(R.string.trackNotShared)}",
+                    Modifier.weight(1f).testTag("trackActive"),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                TextButton(onClick = vm::clearTrack, Modifier.testTag("trackClear")) { Text(stringResource(R.string.trackClear)) }
+            }
+        } else {
+            // GPX files come with all sorts of types (often application/octet-stream)
+            OutlinedButton(onClick = { runCatching { open.launch(arrayOf("*/*")) } }, Modifier.padding(horizontal = 16.dp).testTag("trackChoose")) {
+                OwmIcon(R.drawable.ic_download, null, size = 16.dp)
+                Text(stringResource(R.string.trackChoose), Modifier.padding(start = 6.dp))
+            }
+        }
+        error?.let { Hint(it, error = true, tag = "trackError") }
+    }
+}
+
+/** Up to `limit` bytes of a stream (InputStream.readNBytes needs API 33). */
+private fun java.io.InputStream.readNBytesCompat(limit: Int): ByteArray {
+    val out = java.io.ByteArrayOutputStream()
+    val buffer = ByteArray(64 * 1024)
+    while (out.size() < limit) {
+        val n = read(buffer, 0, minOf(buffer.size, limit - out.size()))
+        if (n < 0) break
+        out.write(buffer, 0, n)
+    }
+    return out.toByteArray()
+}

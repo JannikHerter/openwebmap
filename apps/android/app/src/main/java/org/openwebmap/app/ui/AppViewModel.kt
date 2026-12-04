@@ -99,6 +99,22 @@ import org.openwebmap.app.core.offline.regionNear
 import org.openwebmap.app.core.text.Incoming
 import org.openwebmap.app.core.api.NoteResult
 import org.openwebmap.app.core.api.LezZone
+import org.openwebmap.app.core.trip.JunctionsResolved
+import org.openwebmap.app.core.trip.MAX_JUNCTIONS
+import org.openwebmap.app.core.trip.MEETING_TAGS
+import org.openwebmap.app.core.trip.MeetingPlace
+import org.openwebmap.app.core.trip.meetingCandidates
+import org.openwebmap.app.core.trip.meetingCentre
+import org.openwebmap.app.core.trip.meetingRadiusKm
+import org.openwebmap.app.core.trip.parseJunctionNumbers
+import org.openwebmap.app.core.trip.rankMeetingPlaces
+import org.openwebmap.app.core.trip.resolveJunctions
+import org.openwebmap.app.core.trip.roundTripPoints
+import org.openwebmap.app.core.text.parseTrack
+import org.openwebmap.app.core.geo.lineLength
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import org.openwebmap.app.core.text.directionsLink
 import org.openwebmap.app.core.text.routeOptionsFrom
 import org.openwebmap.app.core.text.toGPXRoute
@@ -208,6 +224,15 @@ data class UiState(
      * settings' own.
      */
     val linkOptions: RouteOptions? = null,
+    /**
+     * An imported GPX track (or a junction trip) the route follows, from its first point to its
+     * last; it counts while start and destination are its ends (web: state.tsx `activeTrack`).
+     */
+    val track: List<LngLat>? = null,
+    /** The trip tools' fair places to meet (web: TripTools' MeetingPoint). */
+    val meeting: List<MeetingPlace> = emptyList(),
+    /** LOADING while asked; ERROR when it failed; DONE with none found = "none". */
+    val meetingLoad: Load = Load.IDLE,
     /** When to leave, or to arrive (`arriveBy`), epoch ms; null: now. */
     val tripTime: Long? = null,
     val arriveBy: Boolean = false,
@@ -245,6 +270,10 @@ data class UiState(
 ) {
     val panel: Panel get() = stack.last()
     val route: Route? get() = routes.getOrNull(selectedRoute)
+
+    /** The track the trip follows, while start and destination are its ends and there are no stops. */
+    val activeTrack: List<LngLat>?
+        get() = track?.takeIf { t -> via.isEmpty() && from?.lngLat == t.first() && to?.lngLat == t.last() }
 
     /** The list's places that pass its filters (web: CategoryPanel.tsx `visible`). */
     val categoryShown: List<Place>
@@ -1286,6 +1315,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             it.copy(
                 from = null, to = place, via = emptyList(), routes = emptyList(), selectedRoute = 0, incidents = emptyList(),
                 transit = null, itinerary = null, tripTime = null, arriveBy = false, linkOptions = null,
+                track = null, meeting = emptyList(), meetingLoad = Load.IDLE,
             )
         }
         push(Panel.DIRECTIONS)
@@ -1359,11 +1389,118 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 from = trip.stops.first(), to = to, via = trip.stops.drop(1).dropLast(1).filterNotNull(),
                 routes = emptyList(), selectedRoute = 0, incidents = emptyList(), transit = null, itinerary = null,
                 tripTime = trip.timeMs, arriveBy = trip.arriveBy, linkOptions = options.takeIf { o -> o != own },
+                track = null, meeting = emptyList(), meetingLoad = Load.IDLE,
             )
         }
         push(Panel.DIRECTIONS)
         _camera.trySend(CameraCommand.FlyTo(to.lngLat, max(viewZoom, 13.0)))
         loadRoutes()
+    }
+
+    // ---- trip tools (web: trip/TripTools.tsx) --------------------------------------------------
+
+    /** The direction the next round trip leans towards: a new one each time. */
+    private var loopBearing = 45.0
+
+    /** The trip's start as a place: the chosen one, or where the device is. */
+    private fun startPlace(): Place? =
+        _ui.value.from ?: c.location.recentFix()?.let { Place(id = "my-location", name = c.strings.myLocation, lngLat = it.lngLat, isMyLocation = true) }
+
+    /** A loop of about `km` from the start and back, through three stops on a circle (web: RoundTrip). */
+    fun roundTrip(km: Int, stopName: String) {
+        val start = startPlace() ?: return
+        loopBearing = (loopBearing + 137) % 360
+        val stops = roundTripPoints(start.lngLat, km * 1000.0, loopBearing).map { pin(it, stopName) }
+        _ui.update { it.copy(from = start, via = stops, to = start, track = null, meeting = emptyList(), meetingLoad = Load.IDLE) }
+        loadRoutes()
+    }
+
+    /** The trip follows a GPX track (web: FollowTrack). */
+    fun followTrack(text: String, startName: String, endName: String): TrackResult {
+        val track = parseTrack(text)
+        if (track.size < 2) return TrackResult.INVALID
+        if (lineLength(track) > MAX_TRACK_M) return TrackResult.TOO_LONG
+        setTrack(track, startName, endName)
+        return TrackResult.OK
+    }
+
+    private fun setTrack(track: List<LngLat>, startName: String, endName: String) {
+        _ui.update {
+            it.copy(
+                from = pin(track.first(), startName), to = pin(track.last(), endName), via = emptyList(), track = track,
+                meeting = emptyList(), meetingLoad = Load.IDLE,
+            )
+        }
+        loadRoutes()
+    }
+
+    fun clearTrack() {
+        _ui.update { it.copy(track = null) }
+        loadRoutes()
+    }
+
+    /**
+     * A bike or walking trip by junction numbers: routed junction to junction, then followed
+     * like a GPX track, so it can have more junctions than a trip has stops (web: JunctionRoute).
+     */
+    suspend fun planJunctions(text: String, junctionName: (String) -> String): JunctionsOutcome {
+        val numbers = parseJunctionNumbers(text)
+        if (numbers.size < 2) return JunctionsOutcome.TooFew
+        if (numbers.size > MAX_JUNCTIONS) return JunctionsOutcome.TooMany
+        val mode = prefs.value.mode
+        val near = _ui.value.from?.lngLat ?: viewCenter ?: return JunctionsOutcome.Failed
+        return try {
+            val network = if (mode == TravelMode.BIKE) "cycling" else "hiking"
+            when (val found = resolveJunctions(c.junctions.of(network), numbers, near)) {
+                is JunctionsResolved.Missing -> JunctionsOutcome.Missing(found.missing, found.after)
+                is JunctionsResolved.Found -> {
+                    // junction to junction, at most 10 per request (each starts where one ended)
+                    val parts = (0 until found.points.size - 1 step LOCATIONS_PER_REQUEST - 1).map { i ->
+                        found.points.subList(i, minOf(found.points.size, i + LOCATIONS_PER_REQUEST))
+                    }
+                    val shapes = coroutineScope { parts.map { pts -> async { c.router.liveRoute(pts, mode, routing, "junctions").shape } }.awaitAll() }
+                    val track = shapes.flatMapIndexed { i, shape -> if (i == 0) shape else shape.drop(1) }
+                    if (lineLength(track) > MAX_TRACK_M) return JunctionsOutcome.TooLong
+                    setTrack(track, junctionName(numbers.first()), junctionName(numbers.last()))
+                    JunctionsOutcome.Planned
+                }
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            JunctionsOutcome.Failed
+        }
+    }
+
+    private var meetingJob: Job? = null
+
+    /** Cafés and restaurants around the middle of the trip's places, best for everyone first (web: MeetingPoint). */
+    fun findMeetingPlaces() {
+        val s = _ui.value
+        val people = listOfNotNull(startPlace()) + s.via + listOfNotNull(s.to)
+        if (people.size < 2) return
+        meetingJob?.cancel()
+        _ui.update { it.copy(meetingLoad = Load.LOADING) }
+        val mode = prefs.value.mode
+        val options = routing
+        meetingJob = viewModelScope.launch {
+            val found = try {
+                val at = people.map { it.lngLat }
+                val centre = meetingCentre(at)
+                val radius = meetingRadiusKm(at, centre)
+                // the middle of two towns is often a field
+                val near = c.geocoder.nearby(centre, MEETING_TAGS, radius, 40).ifEmpty { c.geocoder.nearby(centre, MEETING_TAGS, minOf(25.0, radius * 3), 40) }
+                val candidates = meetingCandidates(near, centre, people.size)
+                if (candidates.isEmpty()) emptyList()
+                else rankMeetingPlaces(candidates, c.router.travelTimes(at, candidates.map { it.lngLat }, mode, options)).take(3)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                _ui.update { it.copy(meeting = emptyList(), meetingLoad = Load.ERROR) }
+                return@launch
+            }
+            _ui.update { it.copy(meeting = found, meetingLoad = Load.DONE) }
+        }
     }
 
     /** The link of the trip on the screen, for the web app and this app (web: RouteActions' share). */
@@ -1802,7 +1939,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             try {
                 // a car trip planned ahead: the closures scheduled then instead of today's traffic
                 val planned = s.tripTime?.takeIf { mode == TravelMode.CAR }?.let { PlannedTime(it, s.arriveBy) }
-                val routes = c.router.routes(listOf(start) + s.via.map { it.lngLat } + to.lngLat, mode, options, planned)
+                val track = s.activeTrack
+                val routes = if (track != null) listOf(c.router.trackRoute(track, mode, options))
+                else c.router.routes(listOf(start) + s.via.map { it.lngLat } + to.lngLat, mode, options, planned)
                 routesFrom = start
                 _ui.update { it.copy(routes = routes, selectedRoute = 0, routeLoad = RouteLoad.READY, incidents = emptyList()) }
                 routes.firstOrNull()?.let { _camera.trySend(CameraCommand.Fit(bboxOf(it.shape))) }
@@ -1988,3 +2127,22 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 }
+
+/** Following a GPX file (web: FollowTrack's errors). */
+enum class TrackResult { OK, INVALID, TOO_LONG }
+
+/** What planning by junction numbers came to (web: JunctionRoute's messages). */
+sealed interface JunctionsOutcome {
+    data object Planned : JunctionsOutcome
+    data object TooFew : JunctionsOutcome
+    data object TooMany : JunctionsOutcome
+    data object TooLong : JunctionsOutcome
+    data object Failed : JunctionsOutcome
+    data class Missing(val number: String, val after: String?) : JunctionsOutcome
+}
+
+/** Valhalla's limit for matching a track to the roads (service_limits.trace). */
+private const val MAX_TRACK_M = 195_000.0
+
+/** Valhalla's service_limits allow 10 locations per bike or walking route. */
+private const val LOCATIONS_PER_REQUEST = 10

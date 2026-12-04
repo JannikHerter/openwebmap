@@ -165,6 +165,7 @@ internal fun DirectionsPanel(vm: AppViewModel, ui: UiState, settings: Prefs, req
             // a car trip can be planned ahead too (the roadworks then, the usual traffic)
             if (prefs.mode == TravelMode.CAR) TripTimeChips(ui.tripTime, ui.arriveBy, wheelchair = null, onTime = vm::setTripTime, onWheelchair = {})
             RouteOptionChips(vm, prefs)
+            TripTools(vm, ui, prefs)
         }
         // its place is always there, so the panel keeps its height when the line comes and goes
         Box(Modifier.fillMaxWidth().padding(top = 4.dp).height(4.dp)) {
