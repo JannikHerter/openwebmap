@@ -114,10 +114,14 @@ export type Action =
   | { type: "addWaypoint" }
   | { type: "removeWaypoint"; index: number }
   | { type: "swapWaypoints" }
-  /** Replace all waypoints at once (e.g. after optimising the stop order). */
-  | { type: "setWaypoints"; waypoints: Array<Place | null> }
+  /**
+   * Replace all waypoints at once (e.g. after optimising the stop order). `basedOn`: the
+   * `tripKey` the result was computed for; when the trip has changed since (a newer
+   * reorder, another mode), the late result is dropped.
+   */
+  | { type: "setWaypoints"; waypoints: Array<Place | null>; basedOn?: string }
   /** Follow an imported GPX track between its two ends instead of routing freely. */
-  | { type: "setTrack"; track: LngLat[]; waypoints: Place[] }
+  | { type: "setTrack"; track: LngLat[]; waypoints: Place[]; basedOn?: string }
   | { type: "clearTrack" }
   | { type: "showReach"; place: Place }
   | { type: "startMeasure"; at: [number, number] }
@@ -231,9 +235,28 @@ export function activeTrack(state: AppState): LngLat[] | undefined {
     : undefined;
 }
 
+/**
+ * New stop order (dragged, swapped, optimised). Choosing a stop on the map ends: its row may
+ * have moved. When the router would be asked the same (stops at the same place), the route
+ * stays: nothing would ask for it again.
+ */
+function reorder(state: AppState, waypoints: Array<Place | null>): AppState {
+  const { picking: _picking, ...rest } = state;
+  const next = { ...rest, waypoints };
+  return routeRequestKey(next) === routeRequestKey(state) ? next : clearRoutes(next);
+}
+
 function clearRoutes(state: AppState): AppState {
   const { transitCursors: _cursors, ...rest } = state;
   return { ...rest, routes: [], itineraries: [], selectedRoute: 0, routeStatus: "idle" };
+}
+
+/**
+ * The trip as the user sees it: the route request plus every stop row, empty ones included.
+ * A late result (optimised order, junction plan) made for another trip is dropped.
+ */
+export function tripKey(state: AppState): string {
+  return JSON.stringify([routeRequestKey(state), state.waypoints.map((w) => w?.lngLat ?? null)]);
 }
 
 /**
@@ -327,10 +350,12 @@ export function reducer(state: AppState, action: Action): AppState {
       };
     }
     case "swapWaypoints":
-      return { ...clearRoutes(state), waypoints: [...state.waypoints].reverse() };
+      return reorder(state, [...state.waypoints].reverse());
     case "setWaypoints":
-      return { ...clearRoutes(state), waypoints: action.waypoints };
+      if (action.basedOn !== undefined && action.basedOn !== tripKey(state)) return state;
+      return reorder(state, action.waypoints);
     case "setTrack":
+      if (action.basedOn !== undefined && action.basedOn !== tripKey(state)) return state;
       return {
         ...clearRoutes(state),
         view: "directions",

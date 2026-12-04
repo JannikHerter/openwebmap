@@ -172,9 +172,10 @@ export function SettingsPanel() {
           <p className="dialog-note">{t("softwareRendering")}</p>
         ) : null}
       </fieldset>
-      <div className="settings-live">
+      <fieldset className="settings-group settings-live">
+        <legend>{t("liveShare")}</legend>
         <LiveShare />
-      </div>
+      </fieldset>
       <OfflineMaps />
       <DataSettings />
     </section>

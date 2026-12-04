@@ -201,8 +201,160 @@ summary {
 
 .hint {
   font-size: 0.85em;
-  color: var(--link);
-  margin: 4px 0 0 34px;
+  color: var(--fg-muted);
+  margin: 4px 0 0;
+}
+
+/* --- form fields: one look for every text field, select, checkbox and radio ----------
+   Low specificity (:where) on purpose: a component can still size or place its own. */
+
+:root {
+  --control-h: 38px;
+  /* the edge of a filled field: visible at rest, softer than a button's outline */
+  --field-border: #cfd4db;
+  --chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%236b7280' stroke-width='2.25' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+  --check: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23ffffff' stroke-width='3.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5 12.5l4.5 4.5L19 7.5'/%3E%3C/svg%3E");
+}
+
+:root[data-theme="dark"] {
+  --field-border: #3d4650;
+  --chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%239ca3af' stroke-width='2.25' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+  --check: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23052e14' stroke-width='3.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5 12.5l4.5 4.5L19 7.5'/%3E%3C/svg%3E");
+}
+
+:where(
+  input:not([type]),
+  input[type="text"],
+  input[type="number"],
+  input[type="search"],
+  input[type="email"],
+  input[type="url"],
+  input[type="tel"],
+  input[type="date"],
+  input[type="time"],
+  input[type="datetime-local"],
+  select,
+  textarea
+) {
+  font: inherit;
+  color: var(--fg);
+  background-color: var(--bg-muted);
+  border: 1px solid var(--field-border);
+  border-radius: 10px;
+  min-height: var(--control-h);
+  padding: 7px 10px;
+  min-width: 0;
+  color-scheme: inherit;
+  transition:
+    border-color 0.15s,
+    background-color 0.15s;
+}
+
+:where(input:not([type="checkbox"], [type="radio"]), select, textarea):hover {
+  border-color: var(--fg-muted);
+}
+
+:where(input[type="checkbox"], input[type="radio"]):not(:checked, :disabled):hover {
+  border-color: var(--fg);
+}
+
+:where(input, select, textarea):focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
+:where(input, textarea)::placeholder {
+  color: var(--fg-muted);
+  opacity: 1;
+}
+
+:where(select) {
+  appearance: none;
+  padding-right: 32px;
+  background-image: var(--chevron);
+  background-repeat: no-repeat;
+  background-position: right 10px center;
+  background-size: 16px;
+  cursor: pointer;
+}
+
+:where(textarea) {
+  resize: vertical;
+  line-height: 1.4;
+}
+
+:where(input[type="checkbox"], input[type="radio"]) {
+  appearance: none;
+  flex: none;
+  width: 18px;
+  height: 18px;
+  margin: 0;
+  border: 1.5px solid var(--fg-muted);
+  border-radius: 5px;
+  background: var(--bg-elevated) center / 14px no-repeat;
+  cursor: pointer;
+  vertical-align: -3px;
+  transition:
+    background-color 0.15s,
+    border-color 0.15s,
+    border-width 0.1s;
+}
+
+:where(input[type="radio"]) {
+  border-radius: 50%;
+}
+
+:where(input[type="checkbox"]):checked {
+  background-color: var(--accent);
+  border-color: var(--accent);
+  background-image: var(--check);
+}
+
+:where(input[type="radio"]):checked {
+  border: 5px solid var(--accent);
+}
+
+:where(input[type="checkbox"], input[type="radio"]):focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+:where(input, select, textarea, button):disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+/* a checkbox or radio with its text: the whole line is the target */
+.check-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 32px;
+  cursor: pointer;
+}
+
+/* disclosure: a chevron instead of the browser's triangle, the same everywhere */
+summary {
+  list-style: none;
+}
+
+summary::-webkit-details-marker {
+  display: none;
+}
+
+summary:not(.plain)::after {
+  content: "";
+  display: inline-block;
+  width: 16px;
+  height: 16px;
+  margin-left: 4px;
+  vertical-align: -3px;
+  background: var(--chevron) center / 16px no-repeat;
+  transition: transform 0.15s;
+}
+
+details[open] > summary:not(.plain)::after {
+  transform: rotate(180deg);
 }
 
 /* --- panel (sidebar on desktop, bottom sheet on mobile) -------------------- */
@@ -249,6 +401,13 @@ summary {
   padding: 8px 12px 4px;
 }
 
+/* the body under it is scrolled: what passes under the header is cut at a line, not mid-air */
+.panel-header.scrolled {
+  box-shadow: 0 1px 0 var(--border);
+  position: relative;
+  z-index: 4;
+}
+
 .panel-header h1 {
   font-size: 1.1em;
   flex: 1;
@@ -276,12 +435,19 @@ summary {
   align-items: center;
   gap: 2px;
   background: var(--bg-muted);
+  border: 1px solid var(--field-border);
   border-radius: 10px;
   padding: 0 4px;
+  transition: border-color 0.15s;
+}
+
+.place-input-field:hover {
+  border-color: var(--fg-muted);
 }
 
 .search-bar .place-input-field {
   background: transparent;
+  border-color: transparent;
 }
 
 .place-input.focused .place-input-field {
@@ -294,7 +460,8 @@ summary {
   min-width: 0;
   border: 0;
   background: transparent;
-  padding: 10px 6px;
+  /* 1px less than before: the field's border keeps the height */
+  padding: 9px 6px;
   font: inherit;
   color: var(--fg);
   outline: none;
@@ -436,6 +603,8 @@ summary {
   overscroll-behavior-x: contain;
   scroll-behavior: smooth;
   padding: 2px 2px 8px;
+  /* a button that gets keyboard focus scrolls in clear of the fade and the "more" arrow */
+  scroll-padding-inline: 44px;
   scrollbar-width: thin;
   scrollbar-color: transparent transparent;
   --fade: 36px;
@@ -511,14 +680,6 @@ summary {
   margin: 4px 0 8px;
 }
 
-.category h2 {
-  font-size: 0.85em;
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
-  color: var(--fg-muted);
-  margin: 0 0 6px;
-}
-
 .category .chip-button {
   box-shadow: none;
 }
@@ -531,8 +692,10 @@ summary {
 
 .saved-labels {
   display: flex;
+  align-items: center;
   gap: 8px;
   flex-wrap: wrap;
+  font-size: 0.92em;
 }
 
 .saved-field {
@@ -540,17 +703,6 @@ summary {
   gap: 4px;
   font-size: 0.9em;
   color: var(--fg-muted);
-}
-
-.saved-field input,
-.saved-field textarea {
-  font: inherit;
-  color: var(--fg);
-  background: var(--bg);
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  padding: 6px 8px;
-  resize: vertical;
 }
 
 .place-list {
@@ -628,7 +780,7 @@ summary {
   .place-card > .place-header {
     order: 0;
   }
-  .place-card > .place-actions {
+  .place-card > .chips-wrap:has(> .place-actions) {
     order: 1;
   }
   .place-card > .place-photos {
@@ -769,8 +921,12 @@ summary {
 .place-actions {
   display: flex;
   gap: 8px;
-  margin: 16px 0;
+  margin: 16px 0 8px;
   overflow-x: auto;
+}
+
+.chips-wrap:has(> .place-actions) .chips-more {
+  top: 3px;
 }
 
 .place-details {
@@ -881,19 +1037,120 @@ summary {
   color: var(--accent);
 }
 
+/* stops: drag handle · dot (as on the map) · field · remove; dots joined by a dotted line */
 .waypoints {
+  position: relative;
   display: flex;
   flex-direction: column;
   gap: 6px;
 }
 
+/* start and destination only: swap sits right of the fields, between them */
+.waypoints.pair .waypoint {
+  margin-right: 36px;
+}
+
+.waypoints.pair > .swap {
+  position: absolute;
+  right: 0;
+  /* centred on the gap between the two rows (each 40 px, 6 px apart) */
+  top: 28px;
+}
+
 .waypoint {
+  position: relative;
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 6px;
+  border-radius: 12px;
+  background: var(--bg-elevated);
+}
+
+.waypoints.dragging .waypoint {
+  transition: transform 0.18s ease;
+}
+
+.waypoints.dragging .waypoint.lifted {
+  z-index: 2;
+  transition: none;
+  box-shadow: var(--shadow);
+}
+
+.waypoints.dragging,
+.waypoints.dragging * {
+  cursor: grabbing;
+}
+
+.waypoint-grip {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 20px;
+  height: 40px;
+  margin-right: -2px;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: var(--fg-muted);
+  cursor: grab;
+  /* the finger drags the stop, not the page */
+  touch-action: none;
+  opacity: 0.6;
+  transition: opacity 0.15s;
+}
+
+.waypoint-grip[aria-expanded="true"] {
+  background: var(--bg-hover);
+  opacity: 1;
+}
+
+.waypoint-grip[data-pointer]:focus-visible {
+  outline: none;
+}
+
+/* "move up / down" for a press on the handle: reordering without dragging */
+.grip-menu {
+  position: absolute;
+  z-index: 5;
+  top: calc(100% + 4px);
+  left: 0;
+  display: grid;
+  min-width: 160px;
+  padding: 4px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--bg-elevated);
+  box-shadow: var(--shadow);
+}
+
+.grip-menu button {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 40px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.grip-menu button:not(:disabled):hover {
+  background: var(--bg-hover);
+}
+
+.waypoint:hover .waypoint-grip,
+.waypoint-grip:focus-visible,
+.waypoint.lifted .waypoint-grip {
+  opacity: 1;
 }
 
 .waypoint-dot {
+  position: relative;
   display: grid;
   place-items: center;
   width: 22px;
@@ -905,8 +1162,24 @@ summary {
   color: #fff;
 }
 
+.waypoint:has(+ .waypoint) .waypoint-dot::after {
+  content: "";
+  position: absolute;
+  /* centred whatever the dot's border (the start dot has a thick one) */
+  left: 50%;
+  transform: translateX(-50%);
+  top: calc(100% + 4px);
+  height: 17px;
+  border-left: 2px dotted var(--fg-muted);
+  opacity: 0.7;
+}
+
+.waypoints.dragging .waypoint-dot::after {
+  display: none;
+}
+
 .waypoint-dot.start {
-  border: 4px solid var(--route);
+  border: 5px solid var(--route);
   background: #fff;
 }
 
@@ -914,39 +1187,167 @@ summary {
   background: var(--danger);
 }
 
+/* like the numbered stop on the map */
 .waypoint-dot.via {
-  background: var(--fg-muted);
+  background: #4b5563;
+  box-shadow:
+    0 0 0 2px var(--bg-elevated),
+    0 0 0 3px #4b5563;
+  width: 20px;
+  height: 20px;
+  margin: 1px;
 }
 
 .waypoint-tools {
   display: flex;
-  justify-content: space-between;
   align-items: center;
-  padding-left: 26px;
+  gap: 4px;
+  /* the + under the dots */
+  padding-left: 25px;
+  min-height: 34px;
 }
 
-.route-options,
-.trip-tools {
-  margin: 8px 0;
+.waypoint-tools .swap {
+  margin-left: auto;
+}
+
+.waypoints .hint {
+  margin: 0 0 0 54px;
+}
+
+/* time, Options, Trip tools: one row of buttons; the opened one's fields below it */
+.route-extras {
+  margin-top: 10px;
+}
+
+.route-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+/* a field in a row of pill buttons is an outlined pill like them; fields in a form (label
+   and field) keep the filled look */
+.route-toolbar select,
+.route-toolbar input,
+.trip-row select,
+.trip-row input:not([type="checkbox"], [type="radio"]) {
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background-color: var(--bg-elevated);
+  padding-left: 12px;
+}
+
+.route-toolbar select,
+.trip-row select {
+  padding-right: 28px;
+  background-position: right 9px center;
+  background-size: 14px;
+}
+
+.route-toolbar select:hover,
+.route-toolbar input:hover,
+.trip-row select:hover,
+.trip-row input:not([type="checkbox"], [type="radio"]):hover {
+  background-color: var(--bg-hover);
+}
+
+.route-toolbar select,
+.route-toolbar input {
+  min-height: 34px;
+  height: 34px;
+  padding-block: 4px;
+  padding-left: 10px;
   font-size: 0.92em;
 }
 
-.route-options summary,
-.trip-tools summary {
-  cursor: pointer;
-  color: var(--fg-muted);
+/* the date and time get a row of their own under the buttons, so the buttons stay where
+   they are when "Depart at" is chosen */
+.route-toolbar input {
+  flex: 1 1 100%;
+  padding-right: 10px;
 }
 
-.route-options label,
-.trip-tools label {
-  display: flex;
-  gap: 8px;
-  padding: 4px 0;
+.panel-body .chip-button {
+  box-shadow: none;
+}
+
+.toolbar-chip {
+  height: 34px;
+  padding: 0 8px 0 10px;
+  gap: 4px;
+}
+
+.toolbar-chip::after {
+  content: "";
+  width: 14px;
+  height: 14px;
+  margin-right: -4px;
+  background: var(--chevron) center / 14px no-repeat;
+  transition: transform 0.15s;
+}
+
+/* open shows in colour only: bold text would widen the button and push the next one */
+.toolbar-chip.active {
+  font-weight: inherit;
+}
+
+.toolbar-chip[aria-expanded="true"]::after {
+  transform: rotate(180deg);
+}
+
+.chip-value {
+  padding: 0 7px;
+  border-radius: 999px;
+  background: var(--bg-muted);
+  color: var(--fg-muted);
+  font-size: 0.85em;
+  font-weight: 600;
+}
+
+.toolbar-chip.active .chip-value {
+  background: var(--bg-elevated);
+}
+
+.route-extra {
+  display: grid;
+  gap: 6px;
+  margin-top: 10px;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  font-size: 0.95em;
+}
+
+.route-extra[hidden] {
+  display: none;
+}
+
+.route-extra > * {
+  margin: 0;
+}
+
+.route-options {
+  display: grid;
+  gap: 4px;
+}
+
+/* label above its field: a long label or a long vehicle name keeps its full width */
+.select-row {
+  display: grid;
+  gap: 4px;
+  margin-bottom: 6px;
+}
+
+.select-row select,
+.select-row input {
+  width: 100%;
 }
 
 .route-list {
   list-style: none;
-  margin: 10px 0 0;
+  margin: 14px 0 0;
   padding: 0;
   display: flex;
   flex-direction: column;
@@ -965,11 +1366,19 @@ summary {
   background: none;
   padding: 10px 12px;
   cursor: pointer;
+  transition:
+    border-color 0.15s,
+    background-color 0.15s;
+}
+
+.route-option:hover {
+  background: var(--bg-hover);
 }
 
 .route-option.selected {
-  border-color: var(--link);
-  box-shadow: inset 3px 0 0 var(--route);
+  border-color: var(--route);
+  box-shadow: inset 0 0 0 1px var(--route);
+  background: color-mix(in srgb, var(--route) 7%, transparent);
 }
 
 .route-time {
@@ -987,6 +1396,10 @@ summary {
   font-size: 0.88em;
 }
 
+.route-badges {
+  display: flex;
+}
+
 .route-option .route-badges {
   grid-column: 3;
   grid-row: 1;
@@ -1001,36 +1414,18 @@ summary {
   color: var(--fg-muted);
 }
 
-.route-options .select-row,
-.trip-tools .select-row {
-  align-items: center;
-  justify-content: space-between;
-}
-
-.route-options select,
-.trip-tools select,
-.route-options input[type="number"],
-.trip-tools input[type="number"] {
-  font: inherit;
-  color: var(--fg);
-  background: var(--bg);
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  padding: 4px 8px;
-}
-
 .truck-dimensions {
-  display: flex;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
   gap: 12px;
+  margin-bottom: 4px;
 }
 
 .truck-dimensions label {
-  flex-direction: column;
-  gap: 2px;
-}
-
-.truck-dimensions input[type="number"] {
-  width: 6em;
+  display: grid;
+  gap: 4px;
+  font-size: 0.92em;
+  color: var(--fg-muted);
 }
 
 .maneuver-sign {
@@ -1055,69 +1450,212 @@ summary {
   padding: 0 5px;
 }
 
-.route-details {
-  margin-top: 14px;
-}
-
 .route-summary {
+  /* below the visible part of the panel it waits at the bottom edge (see StickySummary) */
+  position: sticky;
+  /* the sticky area ends at the panel's 16px bottom padding: this puts it at the edge and
+     1px over it, which is how StickySummary sees that it is stuck */
+  bottom: -17px;
+  z-index: 3;
   display: flex;
   justify-content: space-between;
   align-items: center;
-  gap: 8px;
+  gap: 12px;
+  margin: 4px -16px 0;
+  /* the same stuck or not: Start doesn't jump */
+  padding: 10px 16px;
+  background: var(--bg-elevated);
 }
 
-.traffic-summary {
-  margin: 8px 0 0;
+/* what scrolls into view (a focused route, an opened card) stops above the stuck summary
+   (--summary-h: its measured height, set by StickySummary) */
+.panel-body:has(.route-summary) {
+  scroll-padding-bottom: calc(var(--summary-h, 96px) + 8px);
+}
+
+.route-summary.stuck {
+  padding-bottom: calc(10px + env(safe-area-inset-bottom));
+  box-shadow:
+    0 -1px 0 var(--border),
+    0 -8px 16px -8px rgb(0 0 0 / 0.18);
+}
+
+.route-summary-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.route-summary .stuck-only {
+  display: none;
+}
+
+.route-summary.stuck .stuck-only {
+  display: inline;
+}
+
+/* narrow phones: Start without its icon, so duration and time fit in every language */
+@media (max-width: 359px) {
+  .route-summary {
+    gap: 8px;
+  }
+
+  .route-summary .start-button {
+    padding-inline: 18px;
+  }
+
+  .route-summary .start-button .icon {
+    display: none;
+  }
+}
+
+/* the time and, before it, the duration: one line; what doesn't fit (the duration) wraps
+   onto a second line that is cut off */
+.route-summary-main.one-line {
+  flex-direction: row-reverse;
+  justify-content: flex-end;
+  gap: 0 0.3em;
+  white-space: nowrap;
+  line-height: 1.4;
+  max-height: 1.4em;
+  overflow: hidden;
+}
+
+/* one line: the bar stays low when it waits at the panel's edge (the route's roads are in
+   its directions too) */
+.route-summary-via {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.route-summary-main {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 0 8px;
+  font-weight: 600;
+}
+
+.route-summary-main strong {
+  font-size: 1.5em;
+  line-height: 1.2;
+}
+
+.route-summary .route-badges {
+  gap: 4px;
+  margin-top: 4px;
+}
+
+.start-button {
+  padding: 10px 20px;
+  font-weight: 600;
+}
+
+/* traffic, energy, zones, closures: one line each, icon first */
+.route-facts {
+  display: grid;
+  gap: 8px;
+  margin-top: 14px;
   font-size: 0.92em;
 }
 
-.traffic-summary.ok {
+.route-facts:empty {
+  display: none;
+}
+
+.route-facts > * {
+  margin: 0;
+}
+
+.fact {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin: 0;
+}
+
+.fact > .icon {
+  margin-top: 2px;
+  color: var(--fg-muted);
+}
+
+.fact.ok,
+.fact.ok > .icon {
   color: var(--ok);
 }
 
-.traffic-summary.warn {
+.fact.warn,
+.fact.warn > .icon {
   color: var(--warn);
 }
 
-.traffic-summary.bad {
+.fact.bad,
+.fact.bad > .icon {
   color: var(--danger);
+}
+
+.fact.info > .icon {
+  color: var(--link);
 }
 
 .avoided-closures {
   list-style: none;
-  margin: 6px 0 0;
   padding: 0;
-  font-size: 0.92em;
+  display: grid;
+  gap: 8px;
   color: var(--warn);
 }
 
 .avoided-closures li {
   display: flex;
-  align-items: center;
-  gap: 6px;
-  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 8px;
 }
 
-.route-incidents {
-  margin-top: 8px;
-  font-size: 0.92em;
+.avoided-closures .icon {
+  margin-top: 2px;
 }
 
 .route-incidents summary {
-  cursor: pointer;
-  color: var(--warn);
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 8px;
+  color: var(--warn);
 }
 
 .route-incidents ul {
-  padding-left: 22px;
+  margin: 6px 0 0;
+  padding-left: 24px;
+}
+
+.route-incidents li + li {
+  margin-top: 4px;
+}
+
+/* the route's sections: elevation, way types, along the route, turn list */
+.route-details > .elevation,
+.route-details > .breakdowns,
+.route-details > .along-route {
+  margin: 16px 0 0;
+  padding-top: 14px;
+  border-top: 1px solid var(--border);
+}
+
+.section-title,
+.elevation figcaption,
+.breakdown figcaption,
+.along-route h3,
+.departures h3,
+.trip-tools h3 {
+  font-size: 0.92em;
+  font-weight: 600;
 }
 
 .maneuvers {
   list-style: none;
-  margin: 12px 0 0;
+  margin: 16px 0 0;
   padding: 0;
   border-top: 1px solid var(--border);
 }
@@ -1129,6 +1667,10 @@ summary {
   border-bottom: 1px solid var(--border);
 }
 
+.maneuvers li:last-child {
+  border-bottom: 0;
+}
+
 .maneuvers .icon {
   color: var(--fg-muted);
   margin-top: 1px;
@@ -1136,9 +1678,15 @@ summary {
 
 /* --- settings panel --------------------------------------------------------- */
 
-.settings-panel h2 {
+/* every panel's title: Settings, Traffic, Nearby, Reachable in … */
+.settings-panel h2,
+.traffic-panel h2,
+.category h2,
+.reach h2 {
   font-size: 1.3em;
+  line-height: 1.25;
   padding-top: 8px;
+  margin: 0 0 10px;
 }
 
 .settings-group {
@@ -1166,17 +1714,7 @@ summary {
   background: var(--bg-hover);
 }
 
-.settings-option input {
-  accent-color: var(--accent);
-  margin: 0;
-}
-
 /* --- traffic panel ---------------------------------------------------------- */
-
-.traffic-panel h2 {
-  font-size: 1.3em;
-  padding-top: 8px;
-}
 
 .traffic-panel h3 {
   font-size: 1em;
@@ -1184,10 +1722,17 @@ summary {
 }
 
 .toggle {
+  margin: 4px 0;
+}
+
+/* the colours of the traffic layer, from free-flowing to closed */
+.legend-row {
   display: flex;
-  gap: 8px;
   align-items: center;
-  margin: 12px 0 6px;
+  gap: 8px;
+  margin: 2px 0 0 28px;
+  font-size: 0.8em;
+  color: var(--fg-muted);
 }
 
 .legend {
@@ -1217,14 +1762,6 @@ summary {
   display: flex;
   justify-content: space-between;
   gap: 8px;
-}
-
-.category h2 {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  font-size: 1.15em;
-  padding: 8px 0;
 }
 
 /* --- map controls & markers ------------------------------------------------- */
@@ -1606,12 +2143,40 @@ summary {
   background: var(--bg-elevated);
 }
 
+/* high contrast: the system draws checkboxes and radios (a drawn tick would vanish) */
+@media (forced-colors: active) {
+  :where(input[type="checkbox"], input[type="radio"]) {
+    appearance: auto;
+    background: none;
+  }
+
+  /* the stop dots match the map's markers: keep their colours */
+  .waypoint-dot {
+    forced-color-adjust: none;
+  }
+}
+
 @media (pointer: coarse) {
   /* big enough to hit with a finger */
-  .route-options input[type="checkbox"],
-  .planned-avoid input[type="checkbox"] {
+  :where(input[type="checkbox"], input[type="radio"]) {
     width: 20px;
     height: 20px;
+  }
+
+  /* no hover on a touch screen: the handle is always fully visible, and wide enough for a
+     finger */
+  .waypoint-grip {
+    width: 30px;
+    margin-right: -6px;
+    opacity: 1;
+  }
+
+  .waypoint-tools {
+    padding-left: 31px;
+  }
+
+  .waypoints .hint {
+    margin-left: 60px;
   }
 }
 
@@ -1910,6 +2475,15 @@ summary {
     padding: 2px 6px;
   }
 
+  /* the running share: heading, text and buttons on one left edge, room above the heading */
+  .panel.home-panel .place-list.live-share.active {
+    padding: 10px;
+  }
+
+  .panel.home-panel .place-list.live-share.active h3 {
+    padding: 0 0 6px;
+  }
+
   .panel:not(.home-panel) .search-bar {
     position: fixed;
     top: 10px;
@@ -1975,6 +2549,12 @@ summary {
     max-height: 55%;
   }
 
+  /* an opened Options or Trip tools card is what the user is working on: the sheet grows so
+     the card fits above the route's Start bar */
+  .directions-panel:has(.route-extras > .route-extra:not([hidden])) {
+    max-height: 85%;
+  }
+
   /* --sheet-h = current height of the bottom sheet (set from JS, ui/layout.ts), so the
      controls always sit just above it, whatever size the sheet has */
   /* the map attribution (required by the OSM licence) and the scale sit on top of the sheet,
@@ -1994,22 +2574,18 @@ summary {
     bottom: 110px;
   }
 
-  /* once there are routes, they come right after the fields; options, trip tools and live
-     sharing move below them (otherwise the routes and Start were below the fold) */
-  .directions:has(> .route-list) {
-    display: flex;
-    flex-direction: column;
-  }
-  .directions:has(> .route-list) > .route-extras {
-    order: 1;
-  }
-  .directions:has(> .route-list) > .route-details {
-    order: 2;
-  }
-
   /* short screens (ui/layout.ts measures the room): zoom by pinching, tilt with two fingers */
   .controls-tight .map-controls .zoom,
-  .controls-min .map-controls .tilt {
+  .controls-min .map-controls .tilt,
+  .controls-two .map-controls .traffic,
+  .controls-two .map-controls .compass,
+  .controls-none .map-controls > .map-button,
+  .controls-crowded .map-controls:has(.compass) .traffic {
+    display: none;
+  }
+
+  /* the home search's results list covers the map: no buttons sticking out past it */
+  body:has(.home-panel .place-results) .map-controls > .map-button {
     display: none;
   }
 
@@ -2024,6 +2600,24 @@ summary {
     z-index: 20;
     padding: 14px 16px calc(16px + env(safe-area-inset-bottom));
     border-radius: var(--radius) var(--radius) 0 0;
+    /* a landscape phone: the sheet scrolls, its title and × stay on screen */
+    max-height: calc(100dvh - env(safe-area-inset-top) - 8px);
+    overflow-y: auto;
+  }
+
+  /* scrolled (landscape): the title and × stay at the top */
+  .layers-panel .layers-head {
+    position: sticky;
+    top: -14px;
+    z-index: 1;
+    margin-top: -14px;
+    padding-top: 14px;
+    background: var(--bg-elevated);
+  }
+
+  /* the sheet has its own ×: no map buttons peeking out above it */
+  .map-controls.layers-open > .map-button {
+    display: none;
   }
 
   .imagery-credit {
@@ -2041,11 +2635,6 @@ summary {
 }
 
 /* --- reachable within ------------------------------------------------------------ */
-
-.reach h2 {
-  margin: 4px 0 0;
-  font-size: 1.15em;
-}
 
 .reach .modes {
   margin-top: 12px;
@@ -2201,8 +2790,7 @@ summary {
 }
 
 .along-route h3 {
-  font-size: 0.9em;
-  margin: 0 0 6px;
+  margin: 0 0 8px;
 }
 
 .along-chips {
@@ -2232,12 +2820,61 @@ summary {
 
 /* --- route actions, QR dialog ------------------------------------------------------- */
 
+/* share, send to phone, GPX, print, live location: equal buttons, icon above the label */
 .route-actions {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(62px, 1fr));
+  gap: 4px;
+  margin: 14px -4px 0;
+}
+
+.tile-button {
   display: flex;
-  flex-wrap: wrap;
-  gap: 4px 14px;
-  margin: 8px 0;
-  font-size: 0.9em;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 2px;
+  border: 0;
+  border-radius: 12px;
+  background: none;
+  font-size: 0.8em;
+  line-height: 1.2;
+  text-align: center;
+  cursor: pointer;
+}
+
+.tile-icon {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  color: var(--accent);
+  transition:
+    background-color 0.15s,
+    border-color 0.15s;
+}
+
+.tile-button:hover .tile-icon {
+  background: var(--bg-hover);
+}
+
+.tile-button > span:last-child {
+  text-wrap: balance;
+}
+
+.tile-button.active .tile-icon {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+}
+
+.live-share-section {
+  margin-top: 14px;
+}
+
+.route-details > .route-extra {
+  margin-top: 12px;
 }
 
 .qr-dialog {
@@ -2272,14 +2909,33 @@ summary {
   display: none;
 }
 
-.trip-tools .trip-tool {
-  padding: 8px 0 4px;
+.trip-tool {
+  display: grid;
+  gap: 6px;
+  padding: 12px 0;
+  border-top: 1px solid var(--border);
 }
 
+.trip-tool:first-child {
+  padding-top: 0;
+  border-top: 0;
+}
+
+.trip-tool:last-child {
+  padding-bottom: 0;
+}
+
+.trip-tool > *,
 .trip-tools h3 {
-  margin: 0 0 6px;
-  font-size: 0.9em;
-  font-weight: 600;
+  margin: 0;
+}
+
+.trip-tool > .action {
+  justify-self: start;
+}
+
+.trip-row .grow {
+  flex: 1 1 150px;
 }
 
 .trip-row {
@@ -2287,14 +2943,6 @@ summary {
   align-items: center;
   gap: 8px;
   flex-wrap: wrap;
-}
-
-.trip-row select {
-  padding: 6px 8px;
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  background: var(--bg-elevated);
-  color: var(--fg);
 }
 
 .meeting-marker,
@@ -2314,13 +2962,6 @@ summary {
 .meeting-marker {
   border: 2px solid #fff;
   box-shadow: var(--shadow);
-}
-
-/* hints inside the tools and the live share read as text, not links */
-.trip-tool .hint,
-.live-share .hint {
-  margin-left: 0;
-  color: var(--fg-muted);
 }
 
 .meeting-list {
@@ -2564,6 +3205,8 @@ summary {
 .review-rating input {
   position: absolute;
   inset: 0;
+  width: auto;
+  height: auto;
   margin: 0;
   opacity: 0;
   cursor: pointer;
@@ -2582,13 +3225,6 @@ summary {
 .review-field textarea,
 .review-field input {
   width: 100%;
-  box-sizing: border-box;
-  font: inherit;
-  padding: 8px;
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  background: var(--bg);
-  color: var(--fg);
 }
 
 .review-actions {
@@ -2685,19 +3321,28 @@ summary {
   background: #960032;
 }
 
-.settings-panel .hint,
-.reach .hint {
-  margin-left: 0;
-  color: var(--fg-muted);
-}
-
 .rt-time .scheduled {
   color: var(--fg-muted);
   font-weight: normal;
 }
 
+.live-share .trip-row {
+  margin-top: 8px;
+}
+
 .live-share.active h3 {
   color: var(--accent, inherit);
+}
+
+/* in a card (route actions, Settings) the running share heads its card like other section
+   titles, not like the home screen's lists */
+:is(.route-extra, .settings-group) > .live-share h3 {
+  margin: 0 0 2px;
+  padding: 0;
+  font-size: 1em;
+  font-weight: 600;
+  letter-spacing: 0;
+  text-transform: none;
 }
 
 .live-banner {
@@ -2877,6 +3522,26 @@ summary {
 /* --- print: route summary, map picture and turn list, no controls ----------------- */
 
 @media print {
+  /* paper is white: a dark theme prints with the light colours */
+  :root[data-theme="dark"] {
+    color-scheme: light;
+    --field-border: #cfd4db;
+    --bg: #ffffff;
+    --bg-elevated: #ffffff;
+    --bg-muted: #f3f4f6;
+    --bg-hover: #eef2f7;
+    --fg: #111827;
+    --fg-muted: #6b7280;
+    --border: #e5e7eb;
+    --accent: #15803d;
+    --accent-fg: #ffffff;
+    --accent-soft: #dcfce7;
+    --link: #1d4ed8;
+    --warn: #b45309;
+    --star: #a16207;
+    --ok: #15803d;
+  }
+
   .map,
   .map-controls,
   .search-bar,
@@ -2884,7 +3549,11 @@ summary {
   .sheet-handle,
   .sheet-toggle,
   .modes,
-  .route-options,
+  .route-extras,
+  .route-details > .route-extra,
+  .live-share-section,
+  .waypoint-grip,
+  .grip-menu,
   .waypoint-tools,
   .route-actions,
   .along-route,
@@ -2925,6 +3594,24 @@ summary {
 
   .print-only {
     display: block;
+  }
+
+  .route-summary-main.print-only {
+    display: flex;
+  }
+
+  .route-summary {
+    position: static;
+    box-shadow: none;
+  }
+
+  .route-summary-via {
+    white-space: normal;
+  }
+
+  /* the printout has the time on its own line */
+  .route-summary.stuck .stuck-only {
+    display: none;
   }
 
   .print-map {
@@ -3157,16 +3844,6 @@ summary {
   margin-top: 10px;
 }
 
-.report-text textarea {
-  font: inherit;
-  color: var(--fg);
-  background: var(--bg);
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  padding: 8px;
-  resize: vertical;
-}
-
 .report-actions {
   display: flex;
   justify-content: flex-end;
@@ -3239,69 +3916,6 @@ summary {
 }
 
 /* --- public transport -------------------------------------------------------- */
-
-.transit-time {
-  display: flex;
-  gap: 8px;
-  margin: 8px 0;
-  flex-wrap: wrap;
-}
-
-.route-extras {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  column-gap: 16px;
-}
-
-.route-extras > .transit-time {
-  flex-basis: 100%;
-}
-
-.route-extras > details[open],
-.route-extras > section {
-  flex-basis: 100%;
-}
-
-.route-extras > .live-share {
-  margin: 0;
-}
-
-details.live-share summary {
-  cursor: pointer;
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  padding: 6px 0;
-  color: var(--fg-muted);
-}
-
-@media (max-width: 767px) {
-  /* the time picker shares the row with Options and Trip tools */
-  .route-extras > .transit-time {
-    flex-basis: auto;
-    margin: 4px 0;
-  }
-}
-.transit-time select,
-.transit-time input {
-  font: inherit;
-  font-size: 0.92em;
-  color: var(--fg);
-  background: var(--bg);
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  padding: 5px 8px;
-  min-width: 0;
-}
-.transit-time input {
-  flex: 1;
-  color-scheme: light dark;
-}
-
-.transit-results .hint {
-  margin-left: 0;
-}
 
 .itinerary-option {
   grid-template-columns: 1fr auto;
@@ -3475,7 +4089,6 @@ details.live-share summary {
   margin: 4px 0 16px;
 }
 .departures h3 {
-  font-size: 0.95em;
   margin: 0 0 6px;
 }
 .departure-list {
@@ -3676,6 +4289,10 @@ fieldset.indoor-levels {
   margin: 4px 0 8px;
   padding-left: 20px;
 }
+.breakdowns > .fact {
+  font-size: 0.92em;
+}
+
 .energy-line,
 .route-signals {
   display: flex;
@@ -3702,21 +4319,8 @@ fieldset.indoor-levels {
 
 /* Layers panel: the year picker for historic aerial photos */
 .layers-year {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
   margin: 8px 0 4px;
   font-size: 0.9em;
-}
-
-.layers-year select {
-  font: inherit;
-  padding: 4px 8px;
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  background: var(--bg);
-  color: var(--fg);
 }
 
 /* shown while the map is rotated; the needle points north */

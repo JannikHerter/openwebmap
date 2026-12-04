@@ -1,23 +1,35 @@
 import type { TrafficEvent } from "@openwebmap/shared";
-import { useEffect, useMemo, useRef, useState } from "react";
+import {
+  type ReactNode,
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { RouteZones } from "../lez/RouteZones.tsx";
 import { formatDateTime, formatDistance, formatDuration, formatTime } from "../lib/format.ts";
 import { language, type MessageKey, t } from "../lib/i18n.ts";
 import { countryAt, inCountries } from "../lib/region.ts";
-import { useStored } from "../lib/storage.ts";
-import { LiveShare } from "../live/LiveShare.tsx";
+import { LiveShare, LiveShareSection } from "../live/LiveShare.tsx";
 import { withOneLanguage } from "../nav/wording.ts";
-import { PlaceInput } from "../search/PlaceInput.tsx";
 import type { Place } from "../search/photon.ts";
-import { activeTrack, type TransitTime, useAppState, useDispatch } from "../state.tsx";
+import { activeTrack, type TransitTime, tripKey, useAppState, useDispatch } from "../state.tsx";
 import { fetchSources } from "../traffic/api.ts";
 import { eventTitle } from "../traffic/labels.ts";
 import { useRouteIncidents } from "../traffic/useRouteIncidents.ts";
 import { outsideTransitCoverage } from "../transit/coverage.ts";
 import { planTransit } from "../transit/motis.ts";
-import { TransitOptions, TransitResults, TransitTimeForm } from "../transit/TransitPanel.tsx";
+import {
+  TransitDateTime,
+  TransitOptions,
+  TransitResults,
+  TransitWhen,
+} from "../transit/TransitPanel.tsx";
 import { TripTools } from "../trip/TripTools.tsx";
 import { Icon } from "../ui/Icon.tsx";
+import { reveal } from "../ui/layout.ts";
 import { samplesAlong, WeatherWarnings } from "../weather/WeatherWarnings.tsx";
 import { AlongRoute } from "./AlongRoute.tsx";
 import { ElevationChart } from "./ElevationChart.tsx";
@@ -36,16 +48,18 @@ import {
   type TravelMode,
   type Vehicle,
 } from "./valhalla.ts";
+import { Waypoints } from "./Waypoints.tsx";
 
 /** The quickest of a list of connections (seconds), if any. */
 const shortest = (list: Array<{ durationS: number }>) =>
   list.length ? Math.min(...list.map((i) => i.durationS)) : undefined;
 
-const VEHICLES: Array<{ id: Vehicle; label: MessageKey }> = [
-  { id: "car", label: "vehicleCar" },
-  { id: "motorcycle", label: "vehicleMotorcycle" },
-  { id: "scooter", label: "vehicleScooter" },
-  { id: "truck", label: "vehicleTruck" },
+/** `short`: the name on the mode tab (the full one is in the vehicle select). */
+const VEHICLES: Array<{ id: Vehicle; label: MessageKey; short: MessageKey }> = [
+  { id: "car", label: "vehicleCar", short: "car" },
+  { id: "motorcycle", label: "vehicleMotorcycle", short: "vehicleMotorcycle" },
+  { id: "scooter", label: "vehicleScooter", short: "vehicleScooterShort" },
+  { id: "truck", label: "vehicleTruck", short: "vehicleTruckShort" },
 ];
 
 const BIKES: Array<{ id: BikeType; label: MessageKey }> = [
@@ -55,32 +69,23 @@ const BIKES: Array<{ id: BikeType; label: MessageKey }> = [
   { id: "ebike", label: "bikeEbike" },
 ];
 
-/** Short description of the active profile for the collapsed options ("E-bike"). */
-function profileLabel(mode: StreetMode, options: RouteOptions): string | undefined {
-  if (mode === "auto" && options.vehicle !== "car")
-    return t(VEHICLES.find((v) => v.id === options.vehicle)?.label ?? "vehicleCar");
-  if (mode === "bicycle" && options.bikeType !== "city")
-    return t(BIKES.find((b) => b.id === options.bikeType)?.label ?? "bikeCity");
-  if (mode === "pedestrian" && options.wheelchair) return t("wheelchairRoute");
-  return undefined;
+/** The "avoid …" options that apply to this mode and vehicle. */
+function avoidKeys(
+  mode: StreetMode,
+  options: RouteOptions,
+): Array<"avoidTolls" | "avoidHighways" | "avoidFerries"> {
+  if (mode !== "auto") return ["avoidFerries"];
+  return options.vehicle === "scooter"
+    ? ["avoidTolls", "avoidFerries"]
+    : ["avoidTolls", "avoidHighways", "avoidFerries"];
 }
 
-function RouteOptionsForm({ mode, options }: { mode: StreetMode; options: RouteOptions }) {
+function RouteOptionsFields({ mode, options }: { mode: StreetMode; options: RouteOptions }) {
   const dispatch = useDispatch();
   const set = (o: Partial<RouteOptions>) => dispatch({ type: "setOptions", options: o });
-  const avoid: Array<"avoidTolls" | "avoidHighways" | "avoidFerries"> =
-    mode !== "auto"
-      ? ["avoidFerries"]
-      : options.vehicle === "scooter"
-        ? ["avoidTolls", "avoidFerries"]
-        : ["avoidTolls", "avoidHighways", "avoidFerries"];
-  const profile = profileLabel(mode, options);
+  const avoid = avoidKeys(mode, options);
   return (
-    <details className="route-options">
-      <summary>
-        {t("options")}
-        {profile ? <span className="muted"> · {profile}</span> : null}
-      </summary>
+    <div className="route-options">
       {mode === "auto" ? (
         <label className="select-row">
           {t("vehicle")}
@@ -115,7 +120,7 @@ function RouteOptionsForm({ mode, options }: { mode: StreetMode; options: RouteO
         </label>
       ) : null}
       {mode === "auto" && options.vehicle !== "truck" ? (
-        <label>
+        <label className="check-row">
           <input
             type="checkbox"
             checked={options.eco}
@@ -174,7 +179,7 @@ function RouteOptionsForm({ mode, options }: { mode: StreetMode; options: RouteO
         </label>
       ) : null}
       {mode === "pedestrian" ? (
-        <label>
+        <label className="check-row">
           <input
             type="checkbox"
             checked={options.wheelchair}
@@ -184,7 +189,7 @@ function RouteOptionsForm({ mode, options }: { mode: StreetMode; options: RouteO
         </label>
       ) : null}
       {avoid.map((key) => (
-        <label key={key}>
+        <label key={key} className="check-row">
           <input
             type="checkbox"
             checked={options[key]}
@@ -193,13 +198,196 @@ function RouteOptionsForm({ mode, options }: { mode: StreetMode; options: RouteO
           {t(key)}
         </label>
       ))}
-    </details>
+    </div>
+  );
+}
+
+/** How many of the options that change the route are on (for the Options button). */
+function activeOptions(mode: TravelMode, options: RouteOptions): number {
+  if (mode === "transit")
+    return [
+      options.wheelchair,
+      options.sharing && !options.wheelchair,
+      options.regionalOnly,
+    ].filter(Boolean).length;
+  return [
+    ...avoidKeys(mode, options).map((key) => options[key]),
+    mode === "auto" && options.vehicle !== "truck" && options.eco,
+    mode === "auto" && options.vehicle === "car" && options.evRangeKm > 0,
+    mode === "pedestrian" && options.wheelchair,
+    // another vehicle or bike than the default counts as one setting
+    mode === "auto" && options.vehicle !== "car",
+    mode === "bicycle" && options.bikeType !== "city",
+  ].filter(Boolean).length;
+}
+
+type Extra = "options" | "tools";
+
+/**
+ * Departure time, Options and Trip tools as one row of buttons under the stops; the one opened
+ * shows its fields below the row, so the row itself never moves.
+ */
+function RouteToolbar({ mode, options }: { mode: TravelMode; options: RouteOptions }) {
+  const [open, setOpen] = useState<Extra>();
+  const panelId = useId();
+  const tools = mode !== "transit";
+  // the clock matters for public transport and for traffic on the road
+  const timed = mode === "transit" || mode === "auto";
+  const shown = open === "tools" && !tools ? undefined : open;
+  // Trip tools stay mounted once opened: a typed junction list or a running request survives
+  // a look at the options
+  const [toolsMounted, setToolsMounted] = useState(false);
+  if (shown === "tools" && !toolsMounted) setToolsMounted(true);
+  const count = activeOptions(mode, options);
+  // an opened card comes into view with its buttons (on a phone it can open below the
+  // visible part); taller than the panel, the buttons stay at the top
+  useEffect(() => {
+    if (!shown) return;
+    const id = shown === "tools" ? `${panelId}-tools` : panelId;
+    reveal(document.getElementById(id)?.closest(".route-extras"));
+  }, [shown, panelId]);
+  // text and chevron only: with an icon too, German, French and Dutch don't fit on one row
+  // the count, not the settings' names: those don't fit in a button in every language
+  const chip = (id: Extra, label: string, value?: number) => (
+    <button
+      type="button"
+      className={`chip-button toolbar-chip ${id}-toggle${shown === id ? " active" : ""}`}
+      aria-expanded={shown === id}
+      {...(shown === id ? { "aria-controls": id === "tools" ? `${panelId}-tools` : panelId } : {})}
+      onClick={() => setOpen(shown === id ? undefined : id)}
+    >
+      <span>{label}</span>
+      {value ? (
+        <>
+          <span className="chip-value" aria-hidden>
+            {value}
+          </span>
+          <span className="visually-hidden">{t("optionsOn", { n: value })}</span>
+        </>
+      ) : null}
+    </button>
+  );
+  return (
+    <div className="route-extras">
+      <div className="route-toolbar">
+        {timed ? <TransitWhen /> : null}
+        {chip("options", t("options"), count)}
+        {tools ? chip("tools", t("tripTools")) : null}
+        {/* after the buttons, also for the keyboard: it is drawn on a row of its own */}
+        {timed ? <TransitDateTime /> : null}
+      </div>
+      {shown === "options" ? (
+        <section className="route-extra" id={panelId} aria-label={t("options")}>
+          {mode === "transit" ? (
+            <TransitOptions />
+          ) : (
+            <RouteOptionsFields mode={mode} options={options} />
+          )}
+        </section>
+      ) : null}
+      {tools && toolsMounted ? (
+        <section
+          className="route-extra"
+          id={`${panelId}-tools`}
+          aria-label={t("tripTools")}
+          hidden={shown !== "tools"}
+        >
+          <TripTools mode={mode} options={options} shown={shown === "tools"} />
+        </section>
+      ) : null}
+    </div>
+  );
+}
+
+/** When the user last scrolled by hand and last moved the focus (see StickySummary). */
+const activity = { scrolled: 0, focused: 0 };
+let tracking = false;
+function trackActivity() {
+  if (tracking) return;
+  tracking = true;
+  const scrolled = () => {
+    activity.scrolled = performance.now();
+  };
+  const focused = () => {
+    activity.focused = performance.now();
+  };
+  const options = { capture: true, passive: true };
+  document.addEventListener("wheel", scrolled, options);
+  document.addEventListener("touchmove", scrolled, options);
+  document.addEventListener(
+    "keydown",
+    (e) => {
+      if (e.key === "PageUp" || e.key === "PageDown") scrolled();
+    },
+    options,
+  );
+  // a press on the panel itself is its scrollbar; on a control it counts as using it
+  document.addEventListener(
+    "pointerdown",
+    (e) => {
+      if ((e.target as Element | null)?.classList?.contains("panel-body")) scrolled();
+      else focused();
+    },
+    options,
+  );
+  document.addEventListener("focusin", focused, options);
+}
+
+/**
+ * The selected route's time and Start. While it is below the visible part of the panel (a
+ * phone with alternatives) it stays at the panel's bottom edge, so Start is always in reach.
+ */
+function StickySummary({ children }: { children: ReactNode }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const [stuck, setStuck] = useState(false);
+  useLayoutEffect(() => {
+    const el = ref.current;
+    const root = el?.closest(".panel-body");
+    if (!el || !root) return;
+    // it sits 1px past the edge while stuck: then it isn't fully visible
+    const observer = new IntersectionObserver(
+      ([entry]) => {
+        if (!entry) return;
+        const below = entry.boundingClientRect.top > (entry.rootBounds?.top ?? 0);
+        setStuck(entry.intersectionRatio < 1 && below);
+      },
+      { root, threshold: [1] },
+    );
+    observer.observe(el);
+    // what scrolls into view (a focused control, an opened card) stops above it: its height
+    // depends on the lines it has and the width (see .panel-body scroll-padding-bottom)
+    const panel = root as HTMLElement;
+    const measure = () =>
+      panel.style.setProperty("--summary-h", `${Math.ceil(el.getBoundingClientRect().height)}px`);
+    // now (a layout effect runs before the effects that scroll something into view), and on
+    // every change of size
+    measure();
+    // back after a recalculation (an option toggled): the panel scrolled while the bar was
+    // gone, and the focused control could now be under it. Not if the user has scrolled
+    // since focusing it: that scroll stays
+    trackActivity();
+    const focused = document.activeElement;
+    const inPanel = focused && focused !== el && root.contains(focused) && !el.contains(focused);
+    if (inPanel && activity.focused > activity.scrolled) reveal(focused);
+    const sized = new ResizeObserver(measure);
+    sized.observe(el);
+    return () => {
+      observer.disconnect();
+      sized.disconnect();
+      panel.style.removeProperty("--summary-h");
+    };
+  }, []);
+  return (
+    <div className={`route-summary${stuck ? " stuck" : ""}`} ref={ref}>
+      {children}
+    </div>
   );
 }
 
 /** "Optimise stop order" for trips with at least two intermediate stops. */
 function OptimizeStops() {
-  const { waypoints, mode, options } = useAppState();
+  const state = useAppState();
+  const { waypoints, mode, options } = state;
   const dispatch = useDispatch();
   const [status, setStatus] = useState<"idle" | "busy" | "failed">("idle");
   // biome-ignore lint/correctness/useExhaustiveDependencies: reset when the trip changes
@@ -208,6 +396,7 @@ function OptimizeStops() {
   const places = waypoints as Place[];
   const run = () => {
     setStatus("busy");
+    const basedOn = tripKey(state);
     optimizeStopOrder(
       places.map((p) => p.lngLat),
       mode,
@@ -216,7 +405,9 @@ function OptimizeStops() {
       .then((order) => {
         setStatus("idle");
         const reordered = order.map((i) => places[i] ?? null);
-        if (order.some((i, n) => i !== n)) dispatch({ type: "setWaypoints", waypoints: reordered });
+        // dropped by the reducer if the stops were changed meanwhile
+        if (order.some((i, n) => i !== n))
+          dispatch({ type: "setWaypoints", waypoints: reordered, basedOn });
       })
       .catch(() => setStatus("failed"));
   };
@@ -284,11 +475,23 @@ function TrafficSummary({ route }: { route: Route }) {
   if (delayMin < 1 && !covered) return null;
   // "no delays" only where we'd know: without a feed for part of the route we can't say
   if (delayMin < 1 && uncovered)
-    return <p className="traffic-summary">{t("trafficPartlyUnknown")}</p>;
-  if (delayMin < 1) return <p className="traffic-summary ok">{t("noTrafficDelay")}</p>;
+    return (
+      <p className="fact traffic-summary">
+        <Icon name="traffic" size={16} />
+        <span>{t("trafficPartlyUnknown")}</span>
+      </p>
+    );
+  if (delayMin < 1)
+    return (
+      <p className="fact traffic-summary ok">
+        <Icon name="traffic" size={16} />
+        <span>{t("noTrafficDelay")}</span>
+      </p>
+    );
   return (
-    <p className={`traffic-summary ${delayMin >= 10 ? "bad" : "warn"}`}>
-      {t("trafficDelay", { min: delayMin })}
+    <p className={`fact traffic-summary ${delayMin >= 10 ? "bad" : "warn"}`}>
+      <Icon name="traffic" size={16} />
+      <span>{t("trafficDelay", { min: delayMin })}</span>
     </p>
   );
 }
@@ -379,10 +582,18 @@ function PlannedWorks({
   const closures = events.some((e) => e.kind === "closure");
   return (
     <>
-      <p className="hint">{t("plannedTimeHint")}</p>
-      {incomplete ? <p className="status error">{t("plannedIncomplete")}</p> : null}
+      <p className="fact">
+        <Icon name="calendar" size={16} />
+        <span>{t("plannedTimeHint")}</span>
+      </p>
+      {incomplete ? (
+        <p className="fact bad">
+          <Icon name="warning" size={16} />
+          <span>{t("plannedIncomplete")}</span>
+        </p>
+      ) : null}
       {closures || options.avoidPlanned ? (
-        <label className="planned-avoid">
+        <label className="check-row planned-avoid">
           <input
             type="checkbox"
             checked={options.avoidPlanned}
@@ -394,10 +605,14 @@ function PlannedWorks({
         </label>
       ) : null}
       {avoided === "impossible" ? (
-        <p className="status error">{t("avoidPlannedImpossible")}</p>
+        <p className="fact bad">
+          <Icon name="warning" size={16} />
+          <span>{t("avoidPlannedImpossible")}</span>
+        </p>
       ) : typeof avoided === "number" && avoided > 0 ? (
-        <p className="traffic-summary ok">
-          {avoided === 1 ? t("avoidPlannedOne") : t("avoidPlannedN", { n: avoided })}
+        <p className="fact ok">
+          <Icon name="directions" size={16} />
+          <span>{avoided === 1 ? t("avoidPlannedOne") : t("avoidPlannedN", { n: avoided })}</span>
         </p>
       ) : null}
       {shown.length ? (
@@ -443,14 +658,12 @@ function fastestIndex(routes: Array<{ timeS: number }>): number {
 }
 
 export function DirectionsPanel() {
+  // from the start: a control focused before the first route arrives counts too
+  useEffect(trackActivity, []);
   const state = useAppState();
-  const { waypoints, mode, options, routes, selectedRoute, routeStatus, picking, transitTime } =
-    state;
+  const { waypoints, mode, options, routes, selectedRoute, routeStatus, transitTime } = state;
   const following = mode !== "transit" && activeTrack(state) !== undefined;
   const dispatch = useDispatch();
-  const [saved] = useStored<Place[]>("saved", []);
-  const [recent] = useStored<Place[]>("recent", []);
-  const suggestions = useMemo(() => [...saved, ...recent].slice(0, 6), [saved, recent]);
   const route = routes[selectedRoute];
   const { onRoute: incidents, avoided, planned, plannedFailed } = useRouteIncidents(route);
   const { itineraries } = state;
@@ -474,7 +687,7 @@ export function DirectionsPanel() {
   // the car tab says what drives: "Truck" with truck routing on
   const modeLabel = (mode: TravelMode, label: (typeof MODES)[number]["label"]) => {
     const vehicle = VEHICLES.find((v) => v.id === options.vehicle);
-    return mode === "auto" && vehicle && options.vehicle !== "car" ? t(vehicle.label) : t(label);
+    return mode === "auto" && vehicle && options.vehicle !== "car" ? t(vehicle.short) : t(label);
   };
 
   return (
@@ -522,111 +735,12 @@ export function DirectionsPanel() {
         ))}
       </div>
 
-      <div className="waypoints">
-        {waypoints.map((wp, i) => {
-          const isFirst = i === 0;
-          const isLast = i === waypoints.length - 1;
-          const label = isFirst ? t("from") : isLast ? t("to") : t("via");
-          return (
-            <div
-              // public transport goes start → destination: stops in between are left out
-              className={`waypoint${mode === "transit" && i > 0 && i < waypoints.length - 1 ? " skipped" : ""}`}
-              // biome-ignore lint/suspicious/noArrayIndexKey: waypoints have no identity besides their position
-              key={`${i}-${waypoints.length}`}
-            >
-              <span
-                className={`waypoint-dot ${isFirst ? "start" : isLast ? "end" : "via"}`}
-                aria-hidden
-              >
-                {isFirst ? "" : isLast ? "" : i}
-              </span>
-              <PlaceInput
-                value={wp}
-                placeholder={label}
-                ariaLabel={label}
-                allowMyLocation
-                suggestions={suggestions}
-                // the first field still to fill in (keyboard users land there)
-                autoFocus={i === waypoints.findIndex((w) => !w)}
-                onChange={(place) => {
-                  dispatch({ type: "setWaypoint", index: i, place });
-                  // on to the next field still empty (after the list has closed)
-                  if (!place) return;
-                  const next = waypoints.findIndex((w, j) => j !== i && !w);
-                  if (next >= 0)
-                    setTimeout(() => {
-                      document
-                        .querySelectorAll<HTMLInputElement>(".waypoints .place-input input")
-                        [next]?.focus();
-                    }, 200);
-                }}
-                trailing={
-                  <button
-                    type="button"
-                    className={`icon-button small${picking === i ? " active" : ""}`}
-                    title={t("chooseOnMap")}
-                    aria-label={t("chooseOnMap")}
-                    aria-pressed={picking === i}
-                    onClick={() =>
-                      dispatch({ type: "pickOnMap", index: picking === i ? undefined : i })
-                    }
-                  >
-                    <Icon name="pin" size={16} />
-                  </button>
-                }
-              />
-              {waypoints.length > 2 ? (
-                <button
-                  type="button"
-                  className="icon-button small"
-                  title={t("removeStop")}
-                  aria-label={t("removeStop")}
-                  onClick={() => dispatch({ type: "removeWaypoint", index: i })}
-                >
-                  <Icon name="close" size={16} />
-                </button>
-              ) : null}
-            </div>
-          );
-        })}
-        <div className="waypoint-tools">
-          {mode !== "transit" ? (
-            <button
-              type="button"
-              className="link-button"
-              onClick={() => dispatch({ type: "addWaypoint" })}
-            >
-              <Icon name="plus" size={16} /> {t("addStop")}
-            </button>
-          ) : (
-            <span />
-          )}
-          <OptimizeStops />
-          <button
-            type="button"
-            className="icon-button small"
-            title={t("swap")}
-            aria-label={t("swap")}
-            onClick={() => dispatch({ type: "swapWaypoints" })}
-          >
-            <Icon name="swap" size={16} />
-          </button>
-        </div>
-        {picking !== undefined ? <p className="hint">{t("chooseOnMap")}</p> : null}
-        {mode === "transit" && waypoints.length > 2 ? (
-          <p className="hint">{t("transitNoStops")}</p>
-        ) : null}
-      </div>
+      <Waypoints optimize={<OptimizeStops />} />
 
-      {/* one wrapping row: closed they take one line, an opened one takes the full width */}
-      <div className="route-extras">
-        {mode === "transit" || mode === "auto" ? <TransitTimeForm /> : null}
-        {mode === "transit" ? <TransitOptions /> : null}
-        {mode !== "transit" ? <RouteOptionsForm mode={mode} options={options} /> : null}
-        {mode !== "transit" ? <TripTools mode={mode} options={options} /> : null}
-        {/* on the way somewhere is when people share where they are */}
-        <LiveShare />
-      </div>
+      <RouteToolbar mode={mode} options={options} />
+      {/* a running share can always be stopped here; with a route it sits with the route's
+          actions instead, where it was started */}
+      {route || mode === "transit" ? null : <LiveShare onlyActive />}
 
       {routeStatus === "loading" ? (
         <p className="status" role="status">
@@ -669,11 +783,15 @@ export function DirectionsPanel() {
       routeStatus !== "no-route" &&
       outsideTransitCoverage(waypoints.flatMap((w) => (w ? [w.lngLat] : []))) ? (
         // some trains from the Dutch feed may show: say that Belgium's own lines are missing
-        <p className="hint">{t("transitPartlyBelgium")}</p>
+        <p className="fact info">
+          <Icon name="info" size={16} />
+          <span>{t("transitPartlyBelgium")}</span>
+        </p>
       ) : null}
-      {mode === "transit" ? <TransitResults /> : null}
+      {mode === "transit" ? <TransitResults actions={<LiveShareSection />} /> : null}
 
-      {routes.length > 0 ? (
+      {/* one route: its summary below says it all */}
+      {routes.length > 1 ? (
         <ul className="route-list">
           {routes.map((r, i, all) => (
             <li key={r.id}>
@@ -705,120 +823,171 @@ export function DirectionsPanel() {
       ) : null}
 
       {route ? (
-        <div className="route-details">
-          <div className="route-summary">
-            <div>
-              <strong>{formatDuration(route.timeS)}</strong> · {formatDistance(route.lengthM)}
+        <>
+          <StickySummary>
+            <div className="route-summary-text">
+              {/* several routes: the list above says it on screen; a printout has no list */}
+              <span className={`route-summary-main${routes.length > 1 ? " print-only" : ""}`}>
+                <strong>{formatDuration(route.timeS)}</strong>
+                <span className="muted">{formatDistance(route.lengthM)}</span>
+              </span>
               {arrival ? (
-                <span className="muted">
-                  {" · "}
-                  {route.departAt !== undefined
-                    ? `${formatTime(new Date(route.departAt))}–${formatTime(arrival)}`
-                    : t("arriveAround", { time: formatTime(arrival) })}
+                <span className={routes.length === 1 ? "muted" : "route-summary-main one-line"}>
+                  <span>
+                    {route.departAt !== undefined
+                      ? `${formatTime(new Date(route.departAt))}–${formatTime(arrival)}`
+                      : t("arriveAround", { time: formatTime(arrival) })}
+                  </span>
+                  {/* several routes, the list scrolled away: which one Start is for. Drawn
+                      before the time, left out where both don't fit on the line (the bar
+                      mustn't change height when it sticks) */}
+                  {routes.length > 1 ? (
+                    <span className="stuck-only">
+                      {formatDuration(route.timeS)} <span aria-hidden>·</span>
+                    </span>
+                  ) : null}
+                </span>
+              ) : null}
+              {routes.length === 1 && route.via.length ? (
+                <span className="muted route-summary-via">
+                  {t("viaRoads")} {route.via.join(", ")}
+                </span>
+              ) : null}
+              {routes.length === 1 && (route.hasToll || route.hasFerry) ? (
+                <span className="route-badges">
+                  {route.hasToll ? (
+                    <span className="badge neutral">{t("routeHasToll")}</span>
+                  ) : null}
+                  {route.hasFerry ? (
+                    <span className="badge neutral">{t("routeHasFerry")}</span>
+                  ) : null}
                 </span>
               ) : null}
             </div>
             <button
               type="button"
-              className="action primary"
+              className="action primary start-button"
               onClick={() => dispatch({ type: "startNavigation" })}
             >
               <Icon name="navigation" />
               <span>{t("start")}</span>
             </button>
-          </div>
-          <RouteActions route={route} waypoints={waypoints.filter((w): w is Place => !!w)} />
-          {selectedRoute === 0 ? <TrafficSummary route={route} /> : null}
-          {mode === "auto" && options.vehicle !== "truck" ? (
-            <EnergyLine
-              route={route}
-              electric={options.vehicle === "car" && options.evRangeKm > 0}
-            />
-          ) : null}
-          {mode === "auto" && options.vehicle === "car" && options.evRangeKm > 0 ? (
-            <EvStops route={route} rangeKm={options.evRangeKm} />
-          ) : null}
-          {mode === "pedestrian" && options.wheelchair && hasSteps(route) ? (
-            <p className="status error">{t("wheelchairSteps")}</p>
-          ) : null}
-          <WeatherWarnings points={samplesAlong(route.shape)} />
-          {mode === "auto" ? <RouteZones route={route} vehicle={options.vehicle} /> : null}
-          {mode === "auto" && route.timeRestricted ? (
-            <p className="hint">{t("routeTimeRestricted")}</p>
-          ) : null}
-          {mode === "auto" && options.avoidHighways && route.hasHighway ? (
-            // Valhalla treats "avoid" as a strong preference, not a ban
-            <p className="hint">{t("usesMotorwayAnyway")}</p>
-          ) : null}
-          {selectedRoute === 0 && avoided.length ? (
-            <ul className="avoided-closures">
-              {avoided.slice(0, 3).map((e) => (
-                <li key={e.id}>
-                  <Icon name="warning" size={16} />{" "}
-                  {e.road || !e.measure
-                    ? t("avoidsClosure", { road: e.road ?? e.title.split("|")[0]?.trim() ?? "" })
-                    : `${t("avoidsAClosure")}: ${eventTitle(e)}`}
-                  {e.direction ? <span className="muted"> · {e.direction}</span> : null}
+          </StickySummary>
+          <div className="route-details">
+            <RouteActions route={route} waypoints={waypoints.filter((w): w is Place => !!w)} />
+            <div className="route-facts">
+              {selectedRoute === 0 ? <TrafficSummary route={route} /> : null}
+              {mode === "auto" && options.vehicle !== "truck" ? (
+                <EnergyLine
+                  route={route}
+                  electric={options.vehicle === "car" && options.evRangeKm > 0}
+                />
+              ) : null}
+              {mode === "auto" && options.vehicle === "car" && options.evRangeKm > 0 ? (
+                <EvStops route={route} rangeKm={options.evRangeKm} />
+              ) : null}
+              {mode === "pedestrian" && options.wheelchair && hasSteps(route) ? (
+                <p className="fact bad">
+                  <Icon name="wheelchair" size={16} />
+                  <span>{t("wheelchairSteps")}</span>
+                </p>
+              ) : null}
+              <WeatherWarnings points={samplesAlong(route.shape)} />
+              {mode === "auto" ? <RouteZones route={route} vehicle={options.vehicle} /> : null}
+              {mode === "auto" && route.timeRestricted ? (
+                <p className="fact info">
+                  <Icon name="clock" size={16} />
+                  <span>{t("routeTimeRestricted")}</span>
+                </p>
+              ) : null}
+              {mode === "auto" && options.avoidHighways && route.hasHighway ? (
+                // Valhalla treats "avoid" as a strong preference, not a ban
+                <p className="fact info">
+                  <Icon name="info" size={16} />
+                  <span>{t("usesMotorwayAnyway")}</span>
+                </p>
+              ) : null}
+              {selectedRoute === 0 && avoided.length ? (
+                <ul className="avoided-closures">
+                  {avoided.slice(0, 3).map((e) => (
+                    <li key={e.id}>
+                      <Icon name="warning" size={16} />
+                      <span>
+                        {e.road || !e.measure
+                          ? t("avoidsClosure", {
+                              road: e.road ?? e.title.split("|")[0]?.trim() ?? "",
+                            })
+                          : `${t("avoidsAClosure")}: ${eventTitle(e)}`}
+                        {e.direction ? <span className="muted"> · {e.direction}</span> : null}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              ) : null}
+              {incidents.length ? (
+                <details className="route-incidents">
+                  <summary>
+                    <Icon name="warning" size={16} />
+                    <span>
+                      {incidents.length === 1
+                        ? t("trafficIncidentOnRoute")
+                        : t("trafficIncidentsOnRoute", { n: incidents.length })}
+                    </span>
+                  </summary>
+                  <ul>
+                    {incidents.map((e) => (
+                      <li key={e.id}>
+                        <strong>{eventTitle(e)}</strong>
+                        {e.direction ? <span className="muted"> · {e.direction}</span> : null}
+                        {e.delayMinutes ? (
+                          <span> · {t("delay", { min: e.delayMinutes })}</span>
+                        ) : null}
+                      </li>
+                    ))}
+                  </ul>
+                </details>
+              ) : null}
+              {route.departAt !== undefined ? (
+                <PlannedWorks
+                  events={planned}
+                  options={options}
+                  avoided={route.plannedAvoided}
+                  incomplete={!!route.plannedIncomplete || !!plannedFailed}
+                />
+              ) : null}
+            </div>
+            <ElevationChart route={route} />
+            <RoadBreakdownChart route={route} />
+            <AlongRoute route={route} />
+            <ol className="maneuvers">
+              {route.maneuvers.map((m) => (
+                <li key={`${m.beginShapeIndex}-${m.endShapeIndex}-${m.type}`}>
+                  <Icon name={maneuverIcon(m.type)} />
+                  <div>
+                    <div>{withOneLanguage(m.instruction, m.streetNames, language)}</div>
+                    {m.sign?.exitNumber || m.sign?.branch.length ? (
+                      <div className="maneuver-sign">
+                        {m.sign.exitNumber ? (
+                          <span className="exit-number">
+                            {t("exitNumber", { n: m.sign.exitNumber })}
+                          </span>
+                        ) : null}
+                        {m.sign.branch.map((b) => (
+                          <span key={b} className="road-shield">
+                            {b}
+                          </span>
+                        ))}
+                      </div>
+                    ) : null}
+                    {m.lengthM > 0 ? (
+                      <div className="muted">{formatDistance(m.lengthM)}</div>
+                    ) : null}
+                  </div>
                 </li>
               ))}
-            </ul>
-          ) : null}
-          {incidents.length ? (
-            <details className="route-incidents">
-              <summary>
-                <Icon name="warning" size={16} />{" "}
-                {incidents.length === 1
-                  ? t("trafficIncidentOnRoute")
-                  : t("trafficIncidentsOnRoute", { n: incidents.length })}
-              </summary>
-              <ul>
-                {incidents.map((e) => (
-                  <li key={e.id}>
-                    <strong>{eventTitle(e)}</strong>
-                    {e.direction ? <span className="muted"> · {e.direction}</span> : null}
-                    {e.delayMinutes ? <span> · {t("delay", { min: e.delayMinutes })}</span> : null}
-                  </li>
-                ))}
-              </ul>
-            </details>
-          ) : null}
-          {route.departAt !== undefined ? (
-            <PlannedWorks
-              events={planned}
-              options={options}
-              avoided={route.plannedAvoided}
-              incomplete={!!route.plannedIncomplete || !!plannedFailed}
-            />
-          ) : null}
-          <ElevationChart route={route} />
-          <RoadBreakdownChart route={route} />
-          <AlongRoute route={route} />
-          <ol className="maneuvers">
-            {route.maneuvers.map((m) => (
-              <li key={`${m.beginShapeIndex}-${m.endShapeIndex}-${m.type}`}>
-                <Icon name={maneuverIcon(m.type)} />
-                <div>
-                  <div>{withOneLanguage(m.instruction, m.streetNames, language)}</div>
-                  {m.sign?.exitNumber || m.sign?.branch.length ? (
-                    <div className="maneuver-sign">
-                      {m.sign.exitNumber ? (
-                        <span className="exit-number">
-                          {t("exitNumber", { n: m.sign.exitNumber })}
-                        </span>
-                      ) : null}
-                      {m.sign.branch.map((b) => (
-                        <span key={b} className="road-shield">
-                          {b}
-                        </span>
-                      ))}
-                    </div>
-                  ) : null}
-                  {m.lengthM > 0 ? <div className="muted">{formatDistance(m.lengthM)}</div> : null}
-                </div>
-              </li>
-            ))}
-          </ol>
-        </div>
+            </ol>
+          </div>
+        </>
       ) : null}
     </section>
   );

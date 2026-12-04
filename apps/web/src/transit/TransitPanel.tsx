@@ -1,8 +1,9 @@
-import { Fragment, useEffect, useRef, useState } from "react";
+import { Fragment, type ReactNode, useEffect, useRef, useState } from "react";
 import { formatDistance, formatDuration, formatTime } from "../lib/format.ts";
 import { t } from "../lib/i18n.ts";
 import { routeRequestKey, type TransitTime, useAppState, useDispatch } from "../state.tsx";
 import { Icon } from "../ui/Icon.tsx";
+import { reveal } from "../ui/layout.ts";
 import {
   planTransit,
   type TransitItinerary,
@@ -31,40 +32,90 @@ export function trackLabel(track: string, vehicle: VehicleKind | undefined): str
 type When = "now" | "depart" | "arrive";
 
 /** "Leave now / Depart at / Arrive by" + date and time. */
-export function TransitTimeForm() {
+function useTransitTime() {
   const { transitTime } = useAppState();
   const dispatch = useDispatch();
+  const set = (time: TransitTime) => dispatch({ type: "setTransitTime", time });
+  return { transitTime, set };
+}
+
+/** Leave now, depart at, arrive by. */
+export function TransitWhen() {
+  const { transitTime, set } = useTransitTime();
   const when: When =
     transitTime.time === undefined ? "now" : transitTime.arriveBy ? "arrive" : "depart";
-  const set = (time: TransitTime) => dispatch({ type: "setTransitTime", time });
   return (
-    <div className="transit-time">
-      <select
-        aria-label={t("transitWhen")}
-        value={when}
-        onChange={(e) => {
-          const w = e.target.value as When;
-          if (w === "now") set({ arriveBy: false });
-          // keep a chosen time when switching between "depart at" and "arrive by"
-          else set({ arriveBy: w === "arrive", time: transitTime.time ?? roundedNow() });
-        }}
-      >
-        <option value="now">{t("leaveNow")}</option>
-        <option value="depart">{t("departAt")}</option>
-        <option value="arrive">{t("arriveBy")}</option>
-      </select>
-      {transitTime.time !== undefined ? (
-        <input
-          type="datetime-local"
-          aria-label={t("transitDateTime")}
-          value={toLocalInput(transitTime.time)}
-          onChange={(e) => {
-            const time = fromLocalInput(e.target.value);
-            if (time !== undefined) set({ arriveBy: transitTime.arriveBy, time });
-          }}
-        />
-      ) : null}
-    </div>
+    <select
+      aria-label={t("transitWhen")}
+      value={when}
+      onChange={(e) => {
+        const w = e.target.value as When;
+        if (w === "now") set({ arriveBy: false });
+        // keep a chosen time when switching between "depart at" and "arrive by"
+        else set({ arriveBy: w === "arrive", time: transitTime.time ?? roundedNow() });
+      }}
+    >
+      <option value="now">{t("leaveNow")}</option>
+      <option value="depart">{t("departAt")}</option>
+      <option value="arrive">{t("arriveBy")}</option>
+    </select>
+  );
+}
+
+/** The date and time for "depart at" / "arrive by" (nothing for "leave now"). */
+export function TransitDateTime() {
+  const { transitTime, set } = useTransitTime();
+  const hasRoute = useAppState().routes.length > 0;
+  const ref = useRef<HTMLInputElement>(null);
+  const again = useRef(false);
+  const shown = transitTime.time !== undefined;
+  /** Shown from the start (a shared link with a time): nothing to bring into view. */
+  const fromStart = useRef(shown);
+  // chosen "Depart at"/"Arrive by": the new field comes into view (on a phone it can open
+  // behind the route's Start bar). The time changes the route: the Start bar is gone while
+  // it loads and comes back over the field, so once more when the new route is there,
+  // unless the user has moved on (scrolled, tapped or focused something else) by then
+  useEffect(() => {
+    if (!shown) {
+      fromStart.current = false;
+      return;
+    }
+    if (fromStart.current) return;
+    reveal(ref.current);
+    again.current = true;
+    const cancel = () => {
+      again.current = false;
+    };
+    const timer = setTimeout(cancel, 8000);
+    const panel = ref.current?.closest(".panel-body");
+    const events = ["wheel", "touchstart", "pointerdown"] as const;
+    for (const type of events) panel?.addEventListener(type, cancel, { passive: true });
+    document.addEventListener("focusin", cancel);
+    return () => {
+      clearTimeout(timer);
+      for (const type of events) panel?.removeEventListener(type, cancel);
+      document.removeEventListener("focusin", cancel);
+    };
+  }, [shown]);
+  useEffect(() => {
+    if (!hasRoute || !again.current) return;
+    again.current = false;
+    // after the frame in which the bar is drawn and measured (--summary-h)
+    const frame = requestAnimationFrame(() => reveal(ref.current));
+    return () => cancelAnimationFrame(frame);
+  }, [hasRoute]);
+  if (transitTime.time === undefined) return null;
+  return (
+    <input
+      ref={ref}
+      type="datetime-local"
+      aria-label={t("transitDateTime")}
+      value={toLocalInput(transitTime.time)}
+      onChange={(e) => {
+        const time = fromLocalInput(e.target.value);
+        if (time !== undefined) set({ arriveBy: transitTime.arriveBy, time });
+      }}
+    />
   );
 }
 
@@ -339,38 +390,38 @@ export function TransitOptions() {
   const dispatch = useDispatch();
   return (
     <>
-      <label className="sharing-option">
+      <label className="check-row">
         <input
           type="checkbox"
           checked={options.wheelchair}
           onChange={(e) =>
             dispatch({ type: "setOptions", options: { wheelchair: e.target.checked } })
           }
-        />{" "}
+        />
         {t("transitWheelchair")}
       </label>
       {options.wheelchair ? (
         <p className="dialog-note">{t("transitWheelchairNote")}</p>
       ) : (
-        <label className="sharing-option">
+        <label className="check-row">
           <input
             type="checkbox"
             checked={options.sharing}
             onChange={(e) =>
               dispatch({ type: "setOptions", options: { sharing: e.target.checked } })
             }
-          />{" "}
+          />
           {t("useSharing")}
         </label>
       )}
-      <label className="sharing-option">
+      <label className="check-row">
         <input
           type="checkbox"
           checked={options.regionalOnly}
           onChange={(e) =>
             dispatch({ type: "setOptions", options: { regionalOnly: e.target.checked } })
           }
-        />{" "}
+        />
         {t("transitRegional")}
       </label>
       {options.regionalOnly ? <p className="dialog-note">{t("transitRegionalNote")}</p> : null}
@@ -515,7 +566,8 @@ function usePaging() {
   return { busy, load, cursors: transitCursors };
 }
 
-export function TransitResults() {
+/** `actions`: shown after the connections, before the timetable credits (the last line). */
+export function TransitResults({ actions }: { actions?: ReactNode }) {
   const { itineraries, selectedRoute } = useAppState();
   const dispatch = useDispatch();
   const { busy, load, cursors } = usePaging();
@@ -571,6 +623,7 @@ export function TransitResults() {
           <ItineraryDetails itinerary={selected} />
         </div>
       ) : null}
+      {actions}
       {itineraries.length ? (
         <TransitAttribution
           sharing={itineraries.some((it) => it.legs.some((l) => l.kind === "rental"))}

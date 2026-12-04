@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Place } from "./search/photon.ts";
-import { activeTrack, initialState, isLoop, reducer, routeRequestKey } from "./state.tsx";
+import { activeTrack, initialState, isLoop, reducer, routeRequestKey, tripKey } from "./state.tsx";
 
 const place = (lon: number, name = `p${lon}`): Place => ({ id: name, name, lngLat: [lon, 51] });
 
@@ -13,6 +13,68 @@ describe("reducer", () => {
     expect(s.view).toBe("directions");
     expect(s.routes).toEqual([]);
     expect(s.waypoints[1]?.name).toBe("p7");
+  });
+
+  it("a new stop order asks for a new route and ends choosing on the map", () => {
+    const s = reducer(
+      {
+        ...initialState,
+        waypoints: [place(6), place(7), place(8)],
+        routes: [{} as never],
+        routeStatus: "ready",
+        picking: 1,
+      },
+      { type: "setWaypoints", waypoints: [place(7), place(6), place(8)] },
+    );
+    expect(s.routes).toEqual([]);
+    expect(s.picking).toBeUndefined();
+    expect(s.waypoints.map((w) => w?.name)).toEqual(["p7", "p6", "p8"]);
+  });
+
+  it("swapping two stops at the same place keeps the route (nothing would ask again)", () => {
+    const here = (name: string): Place => ({ id: name, name, lngLat: [7, 51] });
+    const s = reducer(
+      {
+        ...initialState,
+        waypoints: [place(6), here("Café"), here("Bakery")],
+        routes: [{} as never],
+        routeStatus: "ready",
+      },
+      { type: "setWaypoints", waypoints: [place(6), here("Bakery"), here("Café")] },
+    );
+    expect(s.routes).toHaveLength(1);
+    expect(s.routeStatus).toBe("ready");
+    expect(s.waypoints[1]?.name).toBe("Bakery");
+  });
+
+  it("drops a late result computed for a trip that has changed since", () => {
+    const before = { ...initialState, waypoints: [place(6), place(7), place(8), place(9)] };
+    const basedOn = tripKey(before);
+    const moved = reducer(before, {
+      type: "setWaypoints",
+      waypoints: [place(7), place(6), place(8), place(9)],
+    });
+    const late = reducer(moved, {
+      type: "setWaypoints",
+      waypoints: [place(6), place(8), place(7), place(9)],
+      basedOn,
+    });
+    expect(late).toBe(moved);
+    const onTime = reducer(before, {
+      type: "setWaypoints",
+      waypoints: [place(6), place(8), place(7), place(9)],
+      basedOn,
+    });
+    expect(onTime.waypoints.map((w) => w?.name)).toEqual(["p6", "p8", "p7", "p9"]);
+    // an empty stop added meanwhile counts as a change too
+    const added = reducer(before, { type: "addWaypoint" });
+    expect(added.waypoints).toHaveLength(5);
+    const lateAfterAdd = reducer(added, {
+      type: "setWaypoints",
+      waypoints: [place(6), place(8), place(7), place(9)],
+      basedOn,
+    });
+    expect(lateAfterAdd.waypoints).toHaveLength(5);
   });
 
   it("keeps navigating when the start is replaced during a reroute", () => {

@@ -22,14 +22,16 @@ export function EnergyLine({ route, electric }: { route: Route; electric: boolea
   const e = energyEstimate(route.maneuvers, electric);
   if (e.amount <= 0) return null;
   return (
-    <p className="muted energy-line">
-      <Icon name="eco" size={16} />{" "}
-      {electric
-        ? t("energyKwh", { n: Math.round(e.amount) })
-        : t("energyPetrol", {
-            n: formatDecimal(e.amount),
-            co2: Math.round(e.co2Kg ?? 0),
-          })}
+    <p className="fact">
+      <Icon name="eco" size={16} />
+      <span>
+        {electric
+          ? t("energyKwh", { n: Math.round(e.amount) })
+          : t("energyPetrol", {
+              n: formatDecimal(e.amount),
+              co2: Math.round(e.co2Kg ?? 0),
+            })}
+      </span>
     </p>
   );
 }

@@ -35,8 +35,8 @@ test("public transport in Belgium says why there is no connection", async ({ pag
 
 test("directions from a shared link show a route with live traffic info", async ({ page }) => {
   await page.goto("/?dir=6.9603,50.9375;6.7735,51.2277&names=Cologne|Düsseldorf&mode=auto");
-  await expect(page.locator(".route-option").first()).toBeVisible({ timeout: 20_000 });
-  await expect(page.locator(".route-time").first()).toContainText("min");
+  await expect(page.locator(".route-summary")).toBeVisible({ timeout: 20_000 });
+  await expect(page.locator(".route-summary")).toContainText("min");
   await expect(page.locator(".traffic-summary")).toBeVisible();
 });
 
@@ -87,7 +87,7 @@ test("mobile: a long route fits above the bottom sheet (Flensburg → Konstanz)"
 }) => {
   test.skip(!isMobile, "mobile layout only");
   await page.goto("/?dir=9.4370,54.7836;9.1750,47.6600&names=Flensburg|Konstanz&mode=auto");
-  await expect(page.locator(".route-option").first()).toBeVisible({ timeout: 60_000 });
+  await expect(page.locator(".route-summary")).toBeVisible({ timeout: 60_000 });
   const ends = () =>
     page.evaluate(() => {
       const map = (window as unknown as { __owmMap?: { project: (c: number[]) => { y: number } } })
@@ -105,7 +105,7 @@ test("mobile: a long route fits above the bottom sheet (Flensburg → Konstanz)"
 test("mobile: route and traffic toggle stay above the bottom sheet", async ({ page, isMobile }) => {
   test.skip(!isMobile, "mobile layout only");
   await page.goto("/?dir=9.9858,53.4600;10.0517,53.4012&names=Harburg|Seevetal&mode=auto");
-  await expect(page.locator(".route-option").first()).toBeVisible({ timeout: 20_000 });
+  await expect(page.locator(".route-summary")).toBeVisible({ timeout: 20_000 });
   await page.waitForTimeout(1500); // fitBounds animation + refit after the sheet grew
   const sheetTop = (await page.locator(".panel").boundingBox())?.y ?? 0;
   for (const selector of [".marker.start", ".marker.end"]) {
@@ -172,7 +172,7 @@ test("the route stays in the URL while navigating", async ({ page }) => {
   // back ends navigation and returns to the directions panel
   await page.goBack();
   await expect(page.locator(".navigation")).toBeHidden();
-  await expect(page.locator(".route-option").first()).toBeVisible({ timeout: 20_000 });
+  await expect(page.locator(".route-summary")).toBeVisible({ timeout: 20_000 });
 });
 
 test("navigation reroutes after leaving the route (?simulate=offroute)", async ({ page }) => {
@@ -196,7 +196,7 @@ test("navigation reroutes after leaving the route (?simulate=offroute)", async (
     .poll(() => new URL(page.url()).searchParams.get("dir") ?? "", { timeout: 10_000 })
     .toContain("6.960300,50.937500");
   await page.reload();
-  await expect(page.locator(".route-option").first()).toBeVisible({ timeout: 20_000 });
+  await expect(page.locator(".route-summary")).toBeVisible({ timeout: 20_000 });
 });
 
 test("clicking a POI on the map opens its details (opening hours, website)", async ({ page }) => {

@@ -102,6 +102,7 @@ test("local and regional transport only leaves out ICE, IC and Flix", async ({ p
   await page.goto(KOELN_DUESSELDORF);
   await expect(page.locator(".itinerary-option").first()).toBeVisible({ timeout: 30_000 });
   const asked = plans.length;
+  await page.locator(".options-toggle").click();
   await page.getByLabel("Local and regional transport only").check();
   await expect(page.getByText("e.g. for the Deutschlandticket")).toBeVisible();
   await expect(page).toHaveURL(/reg=1/);
@@ -141,6 +142,7 @@ test("local and regional transport only leaves out ICE, IC and Flix", async ({ p
     const recipient = await other.newPage();
     const theirs = planRequests(recipient);
     await recipient.goto(shared);
+    await recipient.locator(".options-toggle").click();
     await expect(recipient.getByLabel("Local and regional transport only")).toBeChecked();
     await expect.poll(() => theirs.filter(regional).length).toBeGreaterThan(0);
     expect(theirs.filter((u) => !regional(u))).toEqual([]);

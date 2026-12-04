@@ -179,7 +179,7 @@ test("an electric car gets charging stops on a long drive, and can add them", as
 test("fuel-saving routes cap the speed at 100 km/h", async ({ page }) => {
   const bodies = routeBodies(page);
   await page.goto("/?dir=6.9603,50.9375;6.7735,51.2277&names=Cologne|Düsseldorf&mode=auto&eco=1");
-  await expect(page.locator(".route-option").first()).toBeVisible({ timeout: 30_000 });
+  await expect(page.locator(".route-summary")).toBeVisible({ timeout: 30_000 });
   const auto = bodies
     .map((b) => (b.costing_options as Record<string, Record<string, unknown>> | undefined)?.auto)
     .find(Boolean);
@@ -201,7 +201,7 @@ test("car parks show free spaces from the operators' feeds", async ({ page }) =>
   await page.goto("/#map=16/47.9950/7.8490"); // Freiburg centre
   await page.getByRole("button", { name: "Parking" }).first().click();
   await expect(page.locator(".category .charging-badge").first()).toHaveText(
-    /(\d+ spaces free|Full)/,
+    /(\d+ spaces? free|Full)/,
     { timeout: 20_000 },
   );
 });
@@ -214,6 +214,9 @@ test("public transport can use shared bikes (GBFS through the transit service)",
   await page.goto(
     "/?dir=13.4132,52.5219;13.4370,52.4968&names=Alexanderplatz|Görlitzer Park&mode=transit&rent=1",
   );
+  // one option on: the Options button says so
+  await expect(page.locator(".options-toggle")).toContainText("1");
+  await page.locator(".options-toggle").click();
   await expect(page.getByLabel("Shared bikes and scooters")).toBeChecked();
   const options = page.locator(".itinerary-option");
   const failed = page.getByRole("alert").filter({ hasText: "not available" });

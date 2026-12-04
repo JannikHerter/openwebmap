@@ -1,5 +1,5 @@
 import type * as maplibregl from "maplibre-gl";
-import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useEffect, useId, useRef, useState, useSyncExternalStore } from "react";
 import { formatAgo, formatTime } from "../lib/format.ts";
 import { withTimeout } from "../lib/http.ts";
 import { t } from "../lib/i18n.ts";
@@ -13,17 +13,105 @@ import { currentLive, NoLocationError, startLive, stopLive, subscribeLive } from
 const DURATIONS = [15, 60, 240];
 const POLL_MS = 10_000;
 
+export const canShareLive = () => "geolocation" in navigator && "subtle" in crypto;
+
+/** Whether a share could be started now: sharing works here and none is running. */
+export function useLiveShareIdle(): boolean {
+  const session = useSyncExternalStore(subscribeLive, currentLive);
+  return canShareLive() && (!session || session.status === "ended");
+}
+
+/**
+ * A live-location card opened from a button (route actions, public transport): open while the
+ * button says so, and always while a share runs, so it stays (with Start) once it ends.
+ */
+export function useLiveShareCard() {
+  const idle = useLiveShareIdle();
+  const available = canShareLive();
+  const running = available && !idle;
+  const [open, setOpen] = useState(false);
+  const id = useId();
+  useEffect(() => {
+    if (running) setOpen(true);
+  }, [running]);
+  return {
+    available,
+    running,
+    id,
+    shown: open || running,
+    /** Opens or closes the card; while a share runs (it can't close) it leads to the card. */
+    activate: () => {
+      if (running) document.getElementById(id)?.querySelector<HTMLElement>("h3")?.focus();
+      else setOpen((o) => !o);
+    },
+  };
+}
+
+/** Live location for public transport: a link that opens the card below it. */
+export function LiveShareSection() {
+  const card = useLiveShareCard();
+  if (!card.available) return null;
+  return (
+    <div className="live-share-section">
+      <button
+        type="button"
+        className="link-button"
+        onClick={card.activate}
+        // a running share's card can't close: no toggle then
+        {...(card.running ? {} : { "aria-expanded": card.shown })}
+        {...(card.shown ? { "aria-controls": card.id } : {})}
+      >
+        <Icon name="live" size={16} /> {t("liveShare")}
+      </button>
+      {card.shown ? (
+        <div className="route-extra" id={card.id}>
+          <LiveShare />
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
 /**
  * "Share my live location": an end-to-end encrypted link that ends by itself. `onlyActive`:
- * just the running share (the home screen), started from Settings or Directions.
+ * just the running share (the home screen, directions), started from Settings or Directions.
+ * `titled`: the card says what it is before a share runs (where nothing around it does).
  */
-export function LiveShare({ onlyActive = false }: { onlyActive?: boolean }) {
+export function LiveShare({
+  onlyActive = false,
+  titled = false,
+}: {
+  onlyActive?: boolean;
+  titled?: boolean;
+}) {
   const session = useSyncExternalStore(subscribeLive, currentLive);
   const [minutes, setMinutes] = useState(60);
   const [error, setError] = useState<boolean | "location">(false);
   const [qr, setQr] = useState(false);
   const [copied, setCopied] = useState(false);
   const [starting, setStarting] = useState(false);
+  /**
+   * The button pressed here goes away (Start, Stop): where the focus goes instead. "heading":
+   * the running share's heading; "start": the Start button once the share has ended (the
+   * "stopping" heading holds it until then).
+   */
+  const [focusNext, setFocusNext] = useState<"heading" | "start">();
+  const heading = useRef<HTMLHeadingElement>(null);
+  const startButton = useRef<HTMLButtonElement>(null);
+  const status = session?.status;
+
+  useEffect(() => {
+    if (!focusNext) return;
+    const idle = !status || status === "ended";
+    const target = idle ? startButton.current : heading.current;
+    if (!target) {
+      // ended where there is no Start button (onlyActive): nothing to hand the focus to
+      if (idle) setFocusNext(undefined);
+      return;
+    }
+    target.focus();
+    if (focusNext === "start" ? idle : !idle) setFocusNext(undefined);
+  }, [focusNext, status]);
 
   useEffect(() => {
     if (!copied) return;
@@ -31,15 +119,13 @@ export function LiveShare({ onlyActive = false }: { onlyActive?: boolean }) {
     return () => clearTimeout(timer);
   }, [copied]);
 
-  if (!("geolocation" in navigator) || !("subtle" in crypto)) return null;
+  if (!canShareLive()) return null;
   if (onlyActive && (!session || session.status === "ended")) return null;
 
   if (!session || session.status === "ended") {
     return (
-      <details className="place-list live-share" open={session?.status === "ended" || undefined}>
-        <summary>
-          <Icon name="share" size={16} /> {t("liveShare")}
-        </summary>
+      <div className="live-share">
+        {titled ? <h3>{t("liveShare")}</h3> : null}
         <p className="hint">{t("liveShareHint")}</p>
         {session?.status === "ended" ? <p className="muted">{t("liveEnded")}</p> : null}
         <div className="trip-row">
@@ -55,17 +141,25 @@ export function LiveShare({ onlyActive = false }: { onlyActive?: boolean }) {
             ))}
           </select>
           <button
+            ref={startButton}
             type="button"
             className="action"
             disabled={starting}
             onClick={() => {
               setError(false);
               setStarting(true);
+              let failed = false;
               startLive(minutes)
-                .catch((err: unknown) =>
-                  setError(err instanceof NoLocationError ? "location" : true),
-                )
-                .finally(() => setStarting(false));
+                .then(() => setFocusNext("heading"))
+                .catch((err: unknown) => {
+                  failed = true;
+                  setError(err instanceof NoLocationError ? "location" : true);
+                })
+                .finally(() => {
+                  setStarting(false);
+                  // the button was disabled while starting, which drops the focus: back to it
+                  if (failed) setFocusNext("start");
+                });
             }}
           >
             <Icon name="share" size={16} />
@@ -77,21 +171,25 @@ export function LiveShare({ onlyActive = false }: { onlyActive?: boolean }) {
             {error === "location" ? t("liveNoLocation") : t("liveFailed")}
           </p>
         ) : null}
-      </details>
+      </div>
     );
   }
 
   if (session.status === "stopping")
     return (
       <section className="place-list live-share active" aria-live="polite">
-        <h3>{t("liveStopping")}</h3>
+        <h3 ref={heading} tabIndex={-1}>
+          {t("liveStopping")}
+        </h3>
         <p className="hint">{t("liveStoppingHint")}</p>
       </section>
     );
 
   return (
     <section className="place-list live-share active" aria-live="polite" data-url={session.url}>
-      <h3>{t("liveSharing", { time: formatTime(new Date(session.expiresAt)) })}</h3>
+      <h3 ref={heading} tabIndex={-1}>
+        {t("liveSharing", { time: formatTime(new Date(session.expiresAt)) })}
+      </h3>
       <p className="hint">
         {session.status === "no-location"
           ? t("liveNoLocation")
@@ -117,7 +215,15 @@ export function LiveShare({ onlyActive = false }: { onlyActive?: boolean }) {
           <Icon name="phone" size={16} />
           <span>{t("sendToPhone")}</span>
         </button>
-        <button type="button" className="action" onClick={stopLive}>
+        <button
+          type="button"
+          className="action"
+          onClick={() => {
+            // the "stopping" heading, then Start once it has ended (if this card has one)
+            setFocusNext(onlyActive ? "heading" : "start");
+            stopLive();
+          }}
+        >
           <Icon name="close" size={16} />
           <span>{t("liveStop")}</span>
         </button>

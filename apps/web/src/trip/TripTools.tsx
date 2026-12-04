@@ -7,7 +7,7 @@ import { t } from "../lib/i18n.ts";
 import { gl } from "../map/gl.ts";
 import { useMap } from "../map/MapView.tsx";
 import type { Place } from "../search/photon.ts";
-import { activeTrack, isLoop, useAppState, useDispatch } from "../state.tsx";
+import { activeTrack, isLoop, tripKey, useAppState, useDispatch } from "../state.tsx";
 import { Icon } from "../ui/Icon.tsx";
 import {
   type JunctionNetwork,
@@ -85,6 +85,7 @@ function RoundTrip({ mode }: { mode: StreetMode }) {
 
 /** Results survive opening one of them and coming back to the directions. */
 const meetingResults = new Map<string, MeetingPlace[]>();
+const NO_PLACES: MeetingPlace[] = [];
 
 function useMeetingMarkers(results: MeetingPlace[]) {
   const map = useMap();
@@ -103,7 +104,15 @@ function useMeetingMarkers(results: MeetingPlace[]) {
   }, [map, results]);
 }
 
-function MeetingPoint({ mode, options }: { mode: StreetMode; options: RouteOptions }) {
+function MeetingPoint({
+  mode,
+  options,
+  shown,
+}: {
+  mode: StreetMode;
+  options: RouteOptions;
+  shown: boolean;
+}) {
   const state = useAppState();
   const { waypoints } = state;
   const following = activeTrack(state) !== undefined;
@@ -113,7 +122,8 @@ function MeetingPoint({ mode, options }: { mode: StreetMode; options: RouteOptio
   const key = JSON.stringify([people.map((p) => p.lngLat), mode]);
   const [results, setResults] = useState<MeetingPlace[]>(() => meetingResults.get(key) ?? []);
   const request = useRef<AbortController | undefined>(undefined);
-  useMeetingMarkers(results);
+  // the numbered pins only while their list can be seen (Trip tools open)
+  useMeetingMarkers(shown ? results : NO_PLACES);
 
   useEffect(() => {
     setResults(meetingResults.get(key) ?? []);
@@ -253,7 +263,8 @@ const LOCATIONS_PER_REQUEST = 10;
  * have more junctions than a trip has stops.
  */
 function JunctionRoute({ mode, options }: { mode: StreetMode; options: RouteOptions }) {
-  const { waypoints } = useAppState();
+  const state = useAppState();
+  const { waypoints } = state;
   const dispatch = useDispatch();
   const map = useMap();
   const [text, setText] = useState("");
@@ -281,6 +292,8 @@ function JunctionRoute({ mode, options }: { mode: StreetMode; options: RouteOpti
     const center = map?.getCenter();
     const near = waypoints[0]?.lngLat ?? (center ? ([center.lng, center.lat] as LngLat) : null);
     if (!near) return;
+    // the trip this plan is for: dropped by the reducer if the stops changed meanwhile
+    const basedOn = tripKey(state);
     setBusy(true);
     try {
       const found = resolveJunctions(await loadJunctions(network), numbers, near);
@@ -304,6 +317,7 @@ function JunctionRoute({ mode, options }: { mode: StreetMode; options: RouteOpti
       const last = track[track.length - 1] as LngLat;
       dispatch({
         type: "setTrack",
+        basedOn,
         track,
         waypoints: [
           pin(first, t("junctionN", { n: numbers[0] ?? "" })),
@@ -329,6 +343,7 @@ function JunctionRoute({ mode, options }: { mode: StreetMode; options: RouteOpti
       >
         <input
           type="text"
+          className="grow"
           value={text}
           aria-label={t("junctionsNumbers")}
           placeholder={t("junctionsPlaceholder")}
@@ -346,17 +361,25 @@ function JunctionRoute({ mode, options }: { mode: StreetMode; options: RouteOpti
 }
 
 /** Round trips, a fair place to meet and following a GPX file, for street modes. */
-export function TripTools({ mode, options }: { mode: StreetMode; options: RouteOptions }) {
+/** `shown`: false while the card is closed (it stays mounted so its state survives). */
+export function TripTools({
+  mode,
+  options,
+  shown = true,
+}: {
+  mode: StreetMode;
+  options: RouteOptions;
+  shown?: boolean;
+}) {
   return (
-    <details className="trip-tools">
-      <summary>{t("tripTools")}</summary>
+    <div className="trip-tools">
       <RoundTrip mode={mode} />
       {/* a junction trip is routed without the check for steps a wheelchair route gets */}
       {mode === "bicycle" || (mode === "pedestrian" && !options.wheelchair) ? (
         <JunctionRoute mode={mode} options={options} />
       ) : null}
-      <MeetingPoint mode={mode} options={options} />
+      <MeetingPoint mode={mode} options={options} shown={shown} />
       <FollowTrack />
-    </details>
+    </div>
   );
 }

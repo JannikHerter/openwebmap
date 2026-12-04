@@ -53,7 +53,7 @@ export function TrafficPanel() {
   return (
     <section className="traffic-panel">
       <h2>{t("traffic")}</h2>
-      <label className="toggle">
+      <label className="check-row toggle">
         <input
           type="checkbox"
           checked={trafficVisible}
@@ -61,10 +61,14 @@ export function TrafficPanel() {
         />
         {t("trafficLayer")}
       </label>
-      <div className="legend" aria-hidden>
-        {(["free", "moderate", "slow", "jam", "closed"] as const).map((level) => (
-          <span key={level} style={{ background: FLOW_COLORS[level] }} />
-        ))}
+      <div className="legend-row">
+        <span>{t("legendFree")}</span>
+        <div className="legend" aria-hidden>
+          {(["free", "moderate", "slow", "jam", "closed"] as const).map((level) => (
+            <span key={level} style={{ background: FLOW_COLORS[level] }} />
+          ))}
+        </div>
+        <span>{t("legendClosed")}</span>
       </div>
 
       <h3>{t("trafficSources")}</h3>

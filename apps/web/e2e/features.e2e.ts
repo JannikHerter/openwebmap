@@ -42,7 +42,7 @@ test("route details show exit numbers and toll/ferry badges come from the route"
   page,
 }) => {
   await page.goto(COLOGNE_DUESSELDORF);
-  await expect(page.locator(".route-option").first()).toBeVisible({ timeout: 20_000 });
+  await expect(page.locator(".route-summary")).toBeVisible({ timeout: 20_000 });
   // Köln → Düsseldorf leaves the A 3 / A 46 at numbered exits
   await expect(page.locator(".maneuvers .exit-number").first()).toContainText("Exit");
 });
@@ -50,8 +50,8 @@ test("route details show exit numbers and toll/ferry badges come from the route"
 test("bike type is sent to the router and remembered on this device", async ({ page }) => {
   const bodies = routeBodies(page);
   await page.goto("/?dir=6.9603,50.9375;7.0982,50.7374&names=Cologne|Bonn&mode=bicycle");
-  await expect(page.locator(".route-option").first()).toBeVisible({ timeout: 20_000 });
-  await page.locator(".route-options summary").click();
+  await expect(page.locator(".route-summary")).toBeVisible({ timeout: 20_000 });
+  await page.locator(".options-toggle").click();
   // the select's accessible name includes the chosen option ("Bike City / trekking bike")
   await page.getByLabel(/^Bike/).selectOption("road");
   await expect
@@ -63,15 +63,18 @@ test("bike type is sent to the router and remembered on this device", async ({ p
       ),
     )
     .toBe(true);
-  await expect(page.locator(".route-options summary")).toContainText("Road bike");
+  // the button counts changed settings: the bike type is one
+  await expect(page.locator(".options-toggle .chip-value")).toHaveText("1");
   await page.reload();
-  await expect(page.locator(".route-options summary")).toContainText("Road bike");
+  await expect(page.locator(".options-toggle .chip-value")).toHaveText("1");
+  await page.locator(".options-toggle").click();
+  await expect(page.getByLabel(/^Bike/)).toHaveValue("road");
 });
 
 test("truck routing sends the truck costing with its dimensions", async ({ page }) => {
   const bodies = routeBodies(page);
   await page.goto(COLOGNE_DUESSELDORF);
-  await page.locator(".route-options summary").click();
+  await page.locator(".options-toggle").click();
   await page.getByLabel("Vehicle").selectOption("truck");
   await page.getByLabel("Height (m)").fill("3.5");
   await expect
@@ -83,7 +86,7 @@ test("truck routing sends the truck costing with its dimensions", async ({ page 
       ),
     )
     .toBe(true);
-  await expect(page.locator(".route-option").first()).toBeVisible({ timeout: 20_000 });
+  await expect(page.locator(".route-summary")).toBeVisible({ timeout: 20_000 });
 });
 
 test("optimise stop order puts the nearer stop first", async ({ page }) => {
@@ -96,7 +99,7 @@ test("optimise stop order puts the nearer stop first", async ({ page }) => {
   await expect
     .poll(() => new URL(page.url()).searchParams.get("names"), { timeout: 20_000 })
     .toBe("Köln|Düsseldorf|Amsterdam|Utrecht");
-  await expect(page.locator(".route-option").first()).toBeVisible({ timeout: 20_000 });
+  await expect(page.locator(".route-summary")).toBeVisible({ timeout: 20_000 });
 });
 
 test("reachable within: shows the area and switches minutes", async ({ page }) => {
@@ -223,7 +226,7 @@ test("fuel along the route can be added as a stop", async ({ page }) => {
   await add.click();
   // the station becomes the stop between start and destination
   await expect.poll(() => new URL(page.url()).searchParams.get("dir")?.split(";").length).toBe(3);
-  await expect(page.locator(".route-option").first()).toBeVisible({ timeout: 20_000 });
+  await expect(page.locator(".route-summary")).toBeVisible({ timeout: 20_000 });
   if (process.env.OWM_SHOTS) await page.screenshot({ path: `${process.env.OWM_SHOTS}/along.png` });
 });
 
@@ -249,7 +252,7 @@ test("route: send to phone (QR), GPX export and print", async ({ page }) => {
     };
   });
   await page.goto(COLOGNE_DUESSELDORF);
-  await expect(page.locator(".route-option").first()).toBeVisible({ timeout: 20_000 });
+  await expect(page.locator(".route-summary")).toBeVisible({ timeout: 20_000 });
 
   await page.getByRole("button", { name: "Send to phone" }).click();
   const dialog = page.getByRole("dialog", { name: "Send to phone" });
@@ -330,9 +333,9 @@ test("car routes warn about low-emission zones (Umweltzone, ZE zones for trucks)
   await page.goto(
     "/?dir=4.9003,52.3791;5.1101,52.0894&names=Amsterdam%20Centraal|Utrecht%20Centraal&mode=auto",
   );
-  await expect(page.locator(".route-option").first()).toBeVisible({ timeout: 20_000 });
+  await expect(page.locator(".route-summary")).toBeVisible({ timeout: 20_000 });
   await expect(page.getByRole("list", { name: "Low-emission zones" })).not.toContainText("ZE ");
-  await page.locator(".route-options summary").click();
+  await page.locator(".options-toggle").click();
   await page.getByLabel("Vehicle").selectOption("truck");
   await expect(page.getByRole("list", { name: "Low-emission zones" })).toContainText(
     "zero-emission zone",
@@ -465,7 +468,7 @@ test("a car trip planned ahead uses that time and lists the roadworks scheduled 
     });
   });
   await page.goto(`${COLOGNE_DUESSELDORF}&at=2026-12-01T07:00:00.000Z`);
-  await expect(page.locator(".route-option").first()).toBeVisible({ timeout: 20_000 });
+  await expect(page.locator(".route-summary")).toBeVisible({ timeout: 20_000 });
   const body = bodies.find(isPlannedCar) as {
     date_time: unknown;
     costing_options: { auto: { speed_types: string[] } };
@@ -531,7 +534,7 @@ test("trip tools: a round trip from the start", async ({ page }) => {
   await page.keyboard.press("Escape");
   await page.getByText("Trip tools").click();
   await page.getByRole("button", { name: "Plan a loop" }).click();
-  await expect(page.locator(".route-option").first()).toBeVisible({ timeout: 25_000 });
+  await expect(page.locator(".route-summary")).toBeVisible({ timeout: 25_000 });
   await expect.poll(() => new URL(page.url()).searchParams.get("dir")?.split(";").length).toBe(5);
   const dir = new URL(page.url()).searchParams.get("dir")?.split(";") ?? [];
   expect(dir[0]).toBe(dir[4]);
@@ -540,7 +543,7 @@ test("trip tools: a round trip from the start", async ({ page }) => {
 
 test("trip tools: a meeting point with travel times for both people", async ({ page }) => {
   await page.goto(COLOGNE_DUESSELDORF);
-  await expect(page.locator(".route-option").first()).toBeVisible({ timeout: 25_000 });
+  await expect(page.locator(".route-summary")).toBeVisible({ timeout: 25_000 });
   await page.getByText("Trip tools").click();
   await page.getByRole("button", { name: "Find a fair place to meet" }).click();
   const first = page.locator(".meeting-list li").first();
@@ -565,7 +568,7 @@ test("trip tools: follows a GPX track along the roads", async ({ page }) => {
     .locator('.trip-tools input[type="file"]')
     .setInputFiles({ name: "walk.gpx", mimeType: "application/gpx+xml", buffer: Buffer.from(gpx) });
   expect((await traced).status()).toBe(200);
-  await expect(page.locator(".route-option").first()).toBeVisible({ timeout: 20_000 });
+  await expect(page.locator(".route-summary")).toBeVisible({ timeout: 20_000 });
   await expect(page.getByText("Following your GPX track.")).toBeVisible();
   await page.getByRole("button", { name: "Stop", exact: true }).click();
   await expect(page.getByText("Following your GPX track.")).toBeHidden();
@@ -679,7 +682,6 @@ test("live location: the link shows the sharer's position, then the end", async 
   await page.goto("/#map=12/52.52/13.405");
   // started from the settings (or directions); the home screen only shows a running share
   await page.getByRole("button", { name: "Settings" }).click();
-  await page.locator("details.live-share:visible summary").click();
   await page.getByRole("button", { name: "Start sharing" }).click();
   await expect(page.getByText(/^Last update/)).toBeVisible({ timeout: 20_000 });
   await page.getByRole("button", { name: "Copy link" }).click();

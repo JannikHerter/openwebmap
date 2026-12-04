@@ -8,6 +8,7 @@ import { useDispatch } from "../state.tsx";
 import { StreetViewer } from "../street/StreetViewer.tsx";
 import { Departures } from "../transit/Departures.tsx";
 import { isTransitStop } from "../transit/stops.ts";
+import { ScrollRow } from "../ui/CategoryChips.tsx";
 import { categoryIcon } from "../ui/categories.ts";
 import { Icon } from "../ui/Icon.tsx";
 import { QrDialog } from "../ui/QrDialog.tsx";
@@ -171,7 +172,7 @@ export function PlaceCard({ place }: { place: Place }) {
         </div>
       </header>
 
-      <div className="place-actions">
+      <ScrollRow className="place-actions">
         <button
           type="button"
           className="action primary"
@@ -215,7 +216,7 @@ export function PlaceCard({ place }: { place: Place }) {
           <Icon name="camera" />
           <span>{t("streetPhotos")}</span>
         </button>
-      </div>
+      </ScrollRow>
 
       {place.isMyLocation ? null : <SavedDetails key={place.id} place={place} />}
 

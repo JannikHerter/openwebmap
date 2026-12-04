@@ -34,6 +34,7 @@ export function SavedDetails({ place }: { place: Place }) {
   return (
     <section className="saved-details" aria-label={t("yourPlace")}>
       <div className="saved-labels">
+        <span className="muted">{t("markAs")}</span>
         {LABELS.map((l) => (
           <button
             key={l.id}

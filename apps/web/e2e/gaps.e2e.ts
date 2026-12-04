@@ -102,7 +102,7 @@ test("home with a note: one tap from the home screen to directions", async ({ pa
   const home = page.locator(".shortcuts .list-item").first();
   await expect(home).toContainText("Home");
   await home.click();
-  await expect(page.locator(".route-option").first()).toBeVisible({ timeout: 20_000 });
+  await expect(page.locator(".route-summary")).toBeVisible({ timeout: 20_000 });
 });
 
 test("navigation warns of a traffic report ahead and takes a clearly faster route", async ({
@@ -250,7 +250,7 @@ test("the route line is coloured by live traffic", async ({ page }) => {
     });
   });
   await page.goto(COLOGNE_DUESSELDORF);
-  await expect(page.locator(".route-option").first()).toBeVisible({ timeout: 20_000 });
+  await expect(page.locator(".route-summary")).toBeVisible({ timeout: 20_000 });
   await expect
     .poll(
       () =>
@@ -275,6 +275,7 @@ test("step-free walks for public transport", async ({ page }: { page: Page }) =>
   await page.goto(
     "/?dir=6.9583,50.9413;6.7942,51.2199&names=K%C3%B6lner%20Dom|D%C3%BCsseldorf%20Hbf&mode=transit",
   );
+  await page.locator(".options-toggle").click();
   await page.getByLabel("Wheelchair: step-free walks").check();
   await expect(page.getByText("avoid steps and escalators")).toBeVisible();
   await expect
@@ -286,12 +287,12 @@ test("step-free walks for public transport", async ({ page }: { page: Page }) =>
 
 test("a bike trip by junction numbers", async ({ page }) => {
   await page.goto("/?dir=5.1214,52.0907;5.13,52.1&names=Utrecht|B&mode=bicycle");
-  await expect(page.locator(".route-option").first()).toBeVisible({ timeout: 20_000 });
-  await page.locator(".trip-tools summary").click();
+  await expect(page.locator(".route-summary")).toBeVisible({ timeout: 20_000 });
+  await page.locator(".tools-toggle").click();
   await page.getByLabel("Junction numbers in order").fill("31 28 16");
   await page.getByLabel("Junction numbers in order").press("Enter");
   await expect(page.getByText("Following your GPX track.")).toBeVisible({ timeout: 20_000 });
-  await expect(page.locator(".route-option").first()).toBeVisible({ timeout: 20_000 });
+  await expect(page.locator(".route-summary")).toBeVisible({ timeout: 20_000 });
 });
 
 test("a place card shows the weather forecast", async ({ page }) => {

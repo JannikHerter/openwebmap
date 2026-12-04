@@ -1,5 +1,6 @@
 import {
   Accessibility,
+  ArrowDown,
   ArrowDownUp,
   ArrowLeft,
   ArrowUp,
@@ -42,6 +43,7 @@ import {
   Fuel,
   Gauge,
   Globe,
+  GripVertical,
   History,
   Hospital,
   House,
@@ -68,6 +70,7 @@ import {
   PlugZap,
   Plus,
   Printer,
+  Radio,
   Route,
   Satellite,
   ScrollText,
@@ -201,6 +204,10 @@ const icons: Record<string, LucideIcon> = {
   camera: Camera,
   "chevron-left": ChevronLeft,
   "chevron-right": ChevronRight,
+  "arrow-up": ArrowUp,
+  "arrow-down": ArrowDown,
+  grip: GripVertical,
+  live: Radio,
 };
 
 function CustomIcon({

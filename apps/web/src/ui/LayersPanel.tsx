@@ -47,13 +47,19 @@ export function LayersPanel({
   }, [onClose]);
 
   // keyboard users land in the picker, and back on its button when it closes (a layout
-  // effect: its clean-up runs while the focus is still inside)
+  // effect: its clean-up runs while the focus is still inside). On a phone the button is
+  // hidden while the sheet is open: focus it once the closing render has shown it again
   useLayoutEffect(() => {
-    const opener = document.activeElement as HTMLElement | null;
     const panel = ref.current;
+    const opener = panel?.closest(".map-controls")?.querySelector<HTMLElement>(".layers-button");
     panel?.querySelector<HTMLElement>("button[aria-pressed]")?.focus({ preventScroll: true });
     return () => {
-      if (opener?.isConnected && panel?.contains(document.activeElement)) opener.focus();
+      if (!opener || !panel?.contains(document.activeElement)) return;
+      // only if the focus was lost with the sheet (not when the effect merely runs again)
+      queueMicrotask(() => {
+        const active = document.activeElement;
+        if (!active || active === document.body) opener.focus();
+      });
     };
   }, []);
 

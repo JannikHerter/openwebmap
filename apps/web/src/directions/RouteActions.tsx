@@ -3,6 +3,7 @@ import { download, toGPXRoute } from "../lib/exchange.ts";
 import { bboxOf } from "../lib/geo.ts";
 import { t } from "../lib/i18n.ts";
 import { shareableUrl } from "../lib/url.ts";
+import { LiveShare, useLiveShareCard } from "../live/LiveShare.tsx";
 import { useMap } from "../map/MapView.tsx";
 import type { Place } from "../search/photon.ts";
 import { Icon } from "../ui/Icon.tsx";
@@ -86,6 +87,7 @@ export function RouteActions({ route, waypoints }: { route: Route; waypoints: Pl
   const map = useMap();
   const [qr, setQr] = useState(false);
   const [copied, setCopied] = useState(false);
+  const live = useLiveShareCard();
   const title = waypoints.map((w) => w.name).join(" → ");
 
   const share = async () => {
@@ -128,22 +130,44 @@ export function RouteActions({ route, waypoints }: { route: Route; waypoints: Pl
     );
   };
 
+  const tile = (icon: string, label: string, onClick: () => void) => (
+    <button type="button" className="tile-button" onClick={onClick}>
+      <span className="tile-icon">
+        <Icon name={icon} size={18} />
+      </span>
+      <span>{label}</span>
+    </button>
+  );
+
   return (
     <>
       <div className="route-actions">
-        <button type="button" className="link-button" onClick={() => void share()}>
-          <Icon name="share" size={16} /> {copied ? t("linkCopied") : t("share")}
-        </button>
-        <button type="button" className="link-button" onClick={() => setQr(true)}>
-          <Icon name="phone" size={16} /> {t("sendToPhone")}
-        </button>
-        <button type="button" className="link-button" onClick={gpx}>
-          <Icon name="download" size={16} /> {t("exportRouteGpx")}
-        </button>
-        <button type="button" className="link-button" onClick={() => void print()}>
-          <Icon name="print" size={16} /> {t("print")}
-        </button>
+        {tile("share", copied ? t("linkCopied") : t("share"), () => void share())}
+        {tile("phone", t("sendToPhone"), () => setQr(true))}
+        {tile("download", t("exportRouteGpx"), gpx)}
+        {tile("print", t("print"), () => void print())}
+        {/* on the way somewhere is when people share where they are */}
+        {live.available ? (
+          <button
+            type="button"
+            className={`tile-button${live.shown ? " active" : ""}`}
+            onClick={live.activate}
+            // a running share's card can't close: no toggle then
+            {...(live.running ? {} : { "aria-expanded": live.shown })}
+            {...(live.shown ? { "aria-controls": live.id } : {})}
+          >
+            <span className="tile-icon">
+              <Icon name="live" size={18} />
+            </span>
+            <span>{t("liveShare")}</span>
+          </button>
+        ) : null}
       </div>
+      {live.shown ? (
+        <div className="route-extra" id={live.id}>
+          <LiveShare titled />
+        </div>
+      ) : null}
       {qr ? <QrDialog url={shareableUrl()} onClose={() => setQr(false)} /> : null}
     </>
   );

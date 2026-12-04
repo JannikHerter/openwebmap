@@ -145,7 +145,7 @@ export function MapControls() {
       </button>
       <button
         type="button"
-        className={`map-button${trafficVisible ? " active" : ""}`}
+        className={`map-button traffic${trafficVisible ? " active" : ""}`}
         title={t("trafficLayer")}
         aria-label={t("trafficLayer")}
         aria-pressed={trafficVisible}
