@@ -5,6 +5,7 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonArray
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
@@ -270,6 +271,16 @@ class RouterTest {
         assertEquals("""[{"lon":${steps.lon},"lat":${steps.lat}}]""", again.json["exclude_locations"].toString())
         assertEquals(1, routes.size)
         assertFalse(hasSteps(routes[0]))
+    }
+
+    @Test
+    fun `a reroute in a wheelchair goes round steps too`() = runTest {
+        var calls = 0
+        http.on("/api/route/route") { if (calls++ == 0) ok(fixture("route/koeln-walk-de.json")) else ok(fixture("route/koeln-bike.json")) }
+        val route = router.liveRoute(listOf(dom, rheinpark), TravelMode.WALK, RouteOptions(wheelchair = true), "reroute")
+        assertEquals(2, routeRequests().size)
+        assertNotNull(routeRequests()[1].json["exclude_locations"])
+        assertFalse(hasSteps(route))
     }
 
     @Test
