@@ -64,6 +64,27 @@ class AlongRouteScreenTest : CarTest() {
     }
 
     @Test
+    fun `a place passed while the list was open is not added, the list is asked again`() {
+        show(MainScreen(env))
+        startTrip()
+        show(NavigationScreen(env))
+        val shape = state.route.shape
+        driveTo(shape[20])
+        http.nearbyAnswer = stations(on = shape[60], behind = shape[5])
+        val places = show(AlongPlacesScreen(env, Category.FUEL))
+        idle(500)
+        val row = (places.onGetTemplate() as ListTemplate).rows().single()
+        val asked = http.requests.count { it.startsWith("GET /api/search/reverse") }
+        driveTo(shape[80])
+        row.click()
+        idle(1000)
+        assertEquals(2, state.waypoints.size)
+        assertTrue(http.requests.count { it.startsWith("GET /api/search/reverse") } > asked)
+        // now behind the car: no longer offered
+        assertTrue((places.onGetTemplate() as ListTemplate).rows().isEmpty())
+    }
+
+    @Test
     fun `no route to the stop - said, and the trip goes on as it was`() {
         show(MainScreen(env))
         startTrip()

@@ -102,6 +102,13 @@ class AlongPlacesScreen(private val env: CarEnv, private val category: Category)
     private fun add(found: AlongPlace) {
         // the route the search measured its distances on
         val searched = (state as? State.Found)?.route ?: return
+        // passed while the list was open: the list is asked again (without it), not a stop behind
+        val now = navigation.state.value
+        val carAlongM = now?.progress?.takeIf { it.onRoute }?.snap?.alongM
+        if (now?.route === searched && carAlongM != null && found.alongM < carAlongM) {
+            load()
+            return
+        }
         state = State.Adding
         invalidate()
         lifecycleScope.launch {
