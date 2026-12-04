@@ -141,14 +141,22 @@ check_for() {
 remember_restart() { # <path below data/> <services> <check>
   if [[ $DRY_RUN == 1 ]]; then echo "[dry-run] data/$1.restore: $2|$3"; else echo "$2|$3" >"$DATA/$1.restore"; fi
 }
-# restart_pending <path below data/>: does what X.restore says (nothing without it)
+# restart_pending <path below data/>: does what X.restore says (nothing without it), for those
+# of its services that run now: one stopped since was stopped on purpose (they all have
+# `restart: unless-stopped`) and stays stopped; with none running the note stays for later.
 restart_pending() {
-  local live="$DATA/$1" up check
+  local live="$DATA/$1" listed up check
   [[ -f $live.restore ]] || return 0
-  IFS='|' read -r up check <"$live.restore"
+  IFS='|' read -r listed check <"$live.restore"
   # without data there is nothing to restart on (a first swap that failed): a later swap
   # brings some
-  if [[ ! -d $live || -z $up ]]; then run rm -f "$live.restore"; return 0; fi
+  if [[ ! -d $live || -z $listed ]]; then run rm -f "$live.restore"; return 0; fi
+  up="$(running_of "$listed")" || return 1
+  if [[ -z $up ]]; then
+    log "data/$1.restore: $listed don't run now, not started (they read data/$1 when they start)"
+    return 0
+  fi
+  [[ $check == none ]] || check="$(check_for "${listed%% *}" "$up")"
   log "restarting $up on data/$1"
   # shellcheck disable=SC2086 # a list of services
   if run "${COMPOSE[@]}" restart $up && { [[ $check == none ]] || healthy "$check"; }; then
@@ -159,11 +167,12 @@ restart_pending() {
   return 1
 }
 
-# back_to_previous <path below data/> <running services> <check> <where the new data goes>:
-# the rollback: X → <where>, X.old → X, then the restart. The restart is remembered first,
-# so an interruption anywhere in here is finished by the next run.
+# back_to_previous <path below data/> <running services> <check> <where the new data goes>
+# [later]: the rollback: X → <where>, X.old → X, then the restart (with "later": only
+# remembered, the caller swaps <where> in right away). The restart is remembered first, so
+# an interruption anywhere in here is finished by the next run.
 back_to_previous() {
-  local live="$DATA/$1" up=$2 check=$3 to=$4
+  local live="$DATA/$1" up=$2 check=$3 to=$4 later=${5:-}
   if [[ -d $live.old ]]; then
     remember_restart "$1" "$up" "$check" || return 1
   else
@@ -175,7 +184,7 @@ back_to_previous() {
   fi
   if [[ -d $live.old ]]; then run mv -T "$live.old" "$live" || return 1; fi
   run rm -f "$live.swapping"
-  restart_pending "$1"
+  [[ -n $later ]] || restart_pending "$1"
 }
 
 # repair_dir <path below data/> <compose services>: finishes what a swap interrupted (a crash,
@@ -184,9 +193,11 @@ back_to_previous() {
 # goes back to where it was staged (the marker names it: .next for a fetch, .local for
 # import-transit.sh), so running the swap again resumes it; unless that name is taken (or a
 # fetch is filling it: X.next.partial), then X.failed. X missing with X.old present: X.old
-# back. Then a pending restart (X.restore).
+# back. Then a pending restart (X.restore): exit status 3 if only that failed.
+# [resume]: the staged path the caller swaps in next; data going back there isn't restarted
+# on first (the swap restarts anyway: one restart, not two).
 repair_dir() {
-  local live="$DATA/$1" services=$2 up staged back
+  local live="$DATA/$1" services=$2 resume=${3:-} up staged back later=""
   if [[ -f $live.swapping && -d $live.old ]]; then
     up="$(running_of "$services")" || return 1
     staged="$(cat "$live.swapping")"
@@ -195,20 +206,29 @@ repair_dir() {
     [[ -e $back || -e $back.partial ]] && back="$live.failed"
     log "data/$1: a swap wasn't verified (interrupted): back to the previous data, the new" \
       "one to data/$1${back#"$live"}"
-    back_to_previous "$1" "$up" "$(check_for "${services%% *}" "$up")" "$back" || return 1
+    [[ $back == "$resume" ]] && later=1
+    back_to_previous "$1" "$up" "$(check_for "${services%% *}" "$up")" "$back" "$later" || return 1
   elif [[ ! -e $live && -d $live.old ]]; then
     log "data/$1 missing, data/$1.old present: restoring it (interrupted swap)"
     run mv -T "$live.old" "$live" || return 1
   fi
   run rm -f "$live.swapping"
-  restart_pending "$1"
+  [[ -n $later ]] && return 0
+  restart_pending "$1" || return 3
 }
 
 # swap_dir <path below data/> <compose services>: data/X$STAGED (default X.next) → data/X
 swap_dir() {
   local live="$DATA/$1" services=$2
-  local service=${services%% *} next="$DATA/$1${STAGED:-.next}" up check
-  repair_dir "$1" "$services" || return 1
+  local service=${services%% *} next="$DATA/$1${STAGED:-.next}" up check rc=0
+  repair_dir "$1" "$services" "$next" || rc=$?
+  # only the restart on the previous data failed: the staged data gets its own check, and
+  # passing it ends that (a broken previous version mustn't block the one that fixes it)
+  if [[ $rc == 3 && -d $next ]]; then
+    log "data/$1: trying the staged data anyway"
+  elif [[ $rc != 0 ]]; then
+    return 1
+  fi
   if [[ ! -d $next ]]; then
     [[ -d "$next.partial" ]] && echo "data/$1${STAGED:-.next}.partial: the fetch didn't finish" >&2
     echo "no staged data/$1${STAGED:-.next} — skipped" >&2
@@ -239,7 +259,7 @@ swap_dir() {
   log "restarting $up"
   # shellcheck disable=SC2086 # a list of services
   if run "${COMPOSE[@]}" restart $up && healthy "$check"; then
-    run rm -f "$live.swapping"
+    run rm -f "$live.swapping" "$live.restore"
     run rm -rf "$live.old" "$live.failed"
     return 0
   fi
@@ -284,7 +304,7 @@ for part in "$@"; do
     routing) swap_routing || status=1 ;;
     transit) { transit_lock && swap_dir "${TRANSIT_DATA:-transit/live}" "${TRANSIT_SERVICE:-motis transit}"; } || status=1 ;;
     # only the repair (refresh-transit.sh, before it decides whether to import)
-    transit-repair) { transit_lock && repair_dir "${TRANSIT_DATA:-transit/live}" "${TRANSIT_SERVICE:-motis transit}"; } || status=1 ;;
+    transit-repair) { transit_lock && repair_dir "${TRANSIT_DATA:-transit/live}" "${TRANSIT_SERVICE:-motis transit}"; } || status=$? ;;
     *) fail "unknown part: $part" || status=1 ;;
   esac
 done

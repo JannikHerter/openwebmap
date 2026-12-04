@@ -30,8 +30,12 @@ fi
 echo "==> $(date -Is) refreshing the public transport timetables"
 # first (not after the downloads, which can take ~25 min): an import whose swap a reboot
 # interrupted before the check, or whose rollback's restart failed — its unverified data
-# mustn't count as live (swap-staged.sh puts the previous data back and restarts)
-"$ROOT/scripts/data/swap-staged.sh" "$ROOT" transit-repair
+# mustn't count as live (swap-staged.sh puts the previous data back and restarts). Exit 3:
+# only the restart on that data failed (data/transit/live.restore) — then import anyway: the
+# new data's own checked swap ends it.
+repair=0
+"$ROOT/scripts/data/swap-staged.sh" "$ROOT" transit-repair || repair=$?
+[[ $repair == 0 || $repair == 3 ]] || exit 1
 download_ok=1
 "$ROOT/scripts/data/download-transit.sh" || download_ok=0
 [[ $download_ok == 1 ]] || echo "    some downloads failed: importing with the older files of those" >&2
@@ -39,7 +43,7 @@ download_ok=1
 # the feed files the live data was built from (import-transit.sh writes .feeds)
 done_file="$T/live/.import-done"
 max_age="${TRANSIT_MAX_IMPORT_AGE_DAYS:-6}"
-if [[ "${FORCE_IMPORT:-0}" != 1 && -f $done_file && -f "$T/live/.feeds" ]]; then
+if [[ "${FORCE_IMPORT:-0}" != 1 && $repair == 0 && -f $done_file && -f "$T/live/.feeds" ]]; then
   now_feeds="$(cd "$T/feeds" && stat -c '%n %s %Y' -- *.gtfs.zip 2>/dev/null || true)"
   old=$(find "$done_file" -mtime "+$((max_age - 1))" | wc -l)
   if [[ $now_feeds == "$(cat "$T/live/.feeds")" && $old == 0 ]]; then

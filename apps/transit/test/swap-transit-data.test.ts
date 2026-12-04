@@ -62,7 +62,10 @@ case "$1" in
         " fail ") echo "Cannot connect to the Docker daemon" >&2; exit 1 ;;
         " running "|*" $3 "*) echo 0123abcd ;;
       esac ;;
-  restart) [ "$STUB_RESTART" != fail ] ;;
+  restart)
+    [ "$STUB_RESTART" = fail ] && exit 1
+    if [ "$STUB_RESTART" = once ] && [ ! -e "${root}/restarted" ]; then touch "${root}/restarted"; exit 1; fi
+    exit 0 ;;
 esac
 `,
   );
@@ -254,7 +257,8 @@ describe("swap-staged.sh transit", () => {
     expect([version("live"), version("live.failed")]).toEqual(["old", "new"]);
     expect(readFileSync(join(T(), "live.restore"), "utf8")).toBe("motis transit|motis\n");
     // the next run (the daily refresh's repair) fails while it fails …
-    expect((await swap(["transit-repair"], { STUB_RESTART: "fail" })).code).toBe(1);
+    // (exit 3: only the restart failed, refresh-transit.sh imports anyway)
+    expect((await swap(["transit-repair"], { STUB_RESTART: "fail" })).code).toBe(3);
     expect(existsSync(join(T(), "live.restore"))).toBe(true);
     // … and clears it once the restart and the check work
     healthy = true;
@@ -311,6 +315,45 @@ describe("swap-staged.sh transit", () => {
     expect(readFileSync(join(T(), "live.restore"), "utf8")).toBe("transit|none\n");
     const r = await swap(["transit-repair"], { STUB_PS: "transit" });
     expect(r.code, r.out).toBe(0);
+    expect(existsSync(join(T(), "live.restore"))).toBe(false);
+  });
+
+  it("retries a pending restart only for the services that run now", async () => {
+    put("live", "verified");
+    writeFileSync(join(T(), "live.restore"), "motis transit|motis\n");
+    // stopped since (docker compose stop): nothing started, the note stays
+    let r = await swap(["transit-repair"], { STUB_PS: "none" });
+    expect(r.code, r.out).toBe(0);
+    expect(composeCalls()).not.toContain("restart");
+    expect(existsSync(join(T(), "live.restore"))).toBe(true);
+    // transit stopped for pnpm dev:transit: only motis, checked alone
+    r = await swap(["transit-repair"], { STUB_PS: "motis" });
+    expect(r.code, r.out).toBe(0);
+    expect(composeCalls()).toContain("restart motis\n");
+    expect(composeCalls()).not.toContain("restart motis transit");
+    expect(asked).toEqual(["/api/v1/map/stops"]);
+    expect(existsSync(join(T(), "live.restore"))).toBe(false);
+  });
+
+  it("swaps staged data in even while the restart on the previous data fails", async () => {
+    // a broken previous version mustn't block the one that fixes it
+    put("live", "broken");
+    put("live.next", "new");
+    writeFileSync(join(T(), "live.restore"), "motis transit|motis\n");
+    const r = await swap(["transit"], { STUB_RESTART: "once" });
+    expect(r.code, r.out).toBe(0);
+    expect(r.out).toContain("trying the staged data anyway");
+    expect(version("live")).toBe("new");
+    expect(existsSync(join(T(), "live.restore"))).toBe(false);
+  });
+
+  it("resumes an interrupted swap with one restart, not two", async () => {
+    put("live", "unverified");
+    put("live.old", "verified");
+    writeFileSync(join(T(), "live.swapping"), ".next\n");
+    expect((await swap(["transit"])).code).toBe(0);
+    expect(version("live")).toBe("unverified");
+    expect(composeCalls().match(/restart/g)).toHaveLength(1);
     expect(existsSync(join(T(), "live.restore"))).toBe(false);
   });
 

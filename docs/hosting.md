@@ -328,7 +328,11 @@ must run; another region: `HEALTH_FROM`/`HEALTH_TO`, lat,lon), within `HEALTH_TI
 (600 s). Only running containers are restarted; with the `transit` container stopped,
 MOTIS is checked alone (its stops around the start). If the check fails, the new data stays
 in `data/transit/live.failed` (removed by the next good swap) and the refresh exits with an
-error (`journalctl --user -u owm-transit-refresh`).
+error (`journalctl --user -u owm-transit-refresh`). If even the previous data didn't pass
+after the rollback (gateway or Valhalla down), `data/transit/live.restore` names the
+services to restart: every later run restarts those of them that run and checks again, and
+reports an error while that fails; the next refresh imports anyway, and a good swap of new
+data ends it. Once the services work again you can also delete the file by hand.
 
 **Upgrading a serve host to the realtime relay** (MOTIS fetches the GTFS-RT feeds from the
 transit service, `data-sources/transit.md#realtime`): deploy the new `transit` image first,
