@@ -134,16 +134,20 @@ check_for() {
   if [[ $1 == motis && " $2 " != *" transit "* ]]; then echo motis-only; else echo "$1"; fi
 }
 
-# X.restore ("services|check"): services that must be restarted (and checked, "none": not)
-# on the data in data/X before the swap counts as finished. Written before the renames it
-# follows, removed only after the restart (and check) passed; every later run retries it
-# and fails while it fails, so the daily refresh doesn't take that state for a working one.
+# X.restore ("services|check"): the services that ran when a swap began and must be
+# restarted (and checked; "none": not) on the data in data/X before the swap counts as
+# finished. Written before the renames it follows, removed only after the restart (and check)
+# passed; every later run retries it and fails while it fails, so the daily refresh doesn't
+# take that state for a working one.
 remember_restart() { # <path below data/> <services> <check>
   if [[ $DRY_RUN == 1 ]]; then echo "[dry-run] data/$1.restore: $2|$3"; else echo "$2|$3" >"$DATA/$1.restore"; fi
 }
-# restart_pending <path below data/>: does what X.restore says (nothing without it), for those
-# of its services that run now: one stopped since was stopped on purpose (they all have
-# `restart: unless-stopped`) and stays stopped; with none running the note stays for later.
+
+# restart_pending <path below data/>: does what X.restore says (nothing without it): 0 done,
+# 3 not (yet). Only those of its services that run now are restarted: one that doesn't run
+# may have been stopped on purpose (pnpm dev:transit …) or have failed to start; this can't
+# tell, so it doesn't start it and the note stays (status 3) until a swap with the services
+# as they are then has passed.
 restart_pending() {
   local live="$DATA/$1" listed up check
   [[ -f $live.restore ]] || return 0
@@ -151,70 +155,104 @@ restart_pending() {
   # without data there is nothing to restart on (a first swap that failed): a later swap
   # brings some
   if [[ ! -d $live || -z $listed ]]; then run rm -f "$live.restore"; return 0; fi
-  up="$(running_of "$listed")" || return 1
-  if [[ -z $up ]]; then
-    log "data/$1.restore: $listed don't run now, not started (they read data/$1 when they start)"
-    return 0
+  up="$(running_of "$listed")" || return 3
+  if [[ -n $up ]]; then
+    [[ $check == none ]] || check="$(check_for "${listed%% *}" "$up")"
+    log "restarting $up on data/$1"
+    # shellcheck disable=SC2086 # a list of services
+    if ! run "${COMPOSE[@]}" restart $up || ! { [[ $check == none ]] || healthy "$check"; }; then
+      echo "WARNING: $up not restarted (or not healthy) on data/$1: the next run retries" >&2
+      return 3
+    fi
   fi
-  [[ $check == none ]] || check="$(check_for "${listed%% *}" "$up")"
-  log "restarting $up on data/$1"
-  # shellcheck disable=SC2086 # a list of services
-  if run "${COMPOSE[@]}" restart $up && { [[ $check == none ]] || healthy "$check"; }; then
-    run rm -f "$live.restore"
-    return 0
+  if [[ $up != "$listed" ]]; then
+    echo "WARNING: data/$1.restore: of $listed only ${up:-none} run (stopped, or failed to" \
+      "start?): not started; the next swap with the services as they are then ends this" >&2
+    return 3
   fi
-  echo "WARNING: $up not restarted (or not healthy) on data/$1: the next run retries" >&2
-  return 1
+  run rm -f "$live.restore"
 }
 
-# back_to_previous <path below data/> <running services> <check> <where the new data goes>
-# [later]: the rollback: X → <where>, X.old → X, then the restart (with "later": only
-# remembered, the caller swaps <where> in right away). The restart is remembered first, so
-# an interruption anywhere in here is finished by the next run.
+# move_out <path below data/> <where>: data/X → <where>, which must be free (never deletes
+# what is there: a fetch may just have published it); X.failed if it isn't.
+move_out() {
+  local live="$DATA/$1" to=$2
+  [[ -d $live ]] || return 0
+  if [[ $to != "$live.failed" ]] && [[ ! -e $to.partial ]] && run mv -T "$live" "$to" 2>/dev/null; then
+    log "data/$1 → data/$1${to#"$live"}"
+    return 0
+  fi
+  run rm -rf "$live.failed" || return 1
+  run mv -T "$live" "$live.failed" || return 1
+  log "data/$1 → data/$1.failed"
+}
+
+# back_to_previous <path below data/> <running services> <check> <where the new data goes>:
+# the rollback's renames: X → <where> (move_out), X.old → X. The restart is remembered
+# first (the caller does it: restart_pending), so an interruption anywhere is finished by the
+# next run. Without X.old (a first swap) there is nothing to go back to and to restart.
 back_to_previous() {
-  local live="$DATA/$1" up=$2 check=$3 to=$4 later=${5:-}
+  local live="$DATA/$1" up=$2 check=$3 to=$4
   if [[ -d $live.old ]]; then
     remember_restart "$1" "$up" "$check" || return 1
   else
     log "data/$1: no previous data to go back to"
+    run rm -f "$live.restore"
   fi
-  if [[ -d $live ]]; then
-    run rm -rf "$to" || return 1
-    run mv -T "$live" "$to" || return 1
-  fi
+  move_out "$1" "$to" || return 1
   if [[ -d $live.old ]]; then run mv -T "$live.old" "$live" || return 1; fi
   run rm -f "$live.swapping"
-  [[ -n $later ]] || restart_pending "$1"
 }
 
-# repair_dir <path below data/> <compose services>: finishes what a swap interrupted (a crash,
-# a reboot). X.swapping marks a swap whose new data isn't verified yet: if X.old (the
-# previous, verified data) is still there, it goes back (rollback) and the unverified data
-# goes back to where it was staged (the marker names it: .next for a fetch, .local for
-# import-transit.sh), so running the swap again resumes it; unless that name is taken (or a
-# fetch is filling it: X.next.partial), then X.failed. X missing with X.old present: X.old
-# back. Then a pending restart (X.restore): exit status 3 if only that failed.
-# [resume]: the staged path the caller swaps in next; data going back there isn't restarted
-# on first (the swap restarts anyway: one restart, not two).
+# staged_path <path below data/>: where X.swapping says the new data was staged
+staged_path() {
+  local staged
+  staged="$(cat "$DATA/$1.swapping" 2>/dev/null)"
+  [[ $staged =~ ^\.[a-z]+$ ]] || staged=.next
+  echo "$DATA/$1$staged"
+}
+
+# repair_dir <path below data/> <compose services> [resume]: finishes what a swap interrupted
+# (a crash, a reboot). Exit status 0, 1 (the directories couldn't be repaired, or compose
+# can't tell what runs), 3 (only a restart is still pending: X.restore).
+# - X.swapping with X.old: the new data wasn't verified: rollback (X.old back, the new data
+#   back to where it was staged, so running the swap again resumes it; X.failed if that name
+#   is taken or a fetch is filling it).
+# - X.swapping without X.old (a first swap, or one whose service didn't run): the data in X
+#   is checked now if its service runs, and moved out like above if that fails.
+# - X missing, X.old present (interrupted between the renames): X.old back.
+# Then the pending restart. [resume]: the staged path the caller swaps in next: data going
+# back there isn't restarted on first (the swap restarts anyway: once, not twice).
 repair_dir() {
-  local live="$DATA/$1" services=$2 resume=${3:-} up staged back later=""
-  if [[ -f $live.swapping && -d $live.old ]]; then
+  local live="$DATA/$1" services=$2 resume=${3:-} service=${2%% *} up back check
+  if [[ -f $live.swapping ]]; then
     up="$(running_of "$services")" || return 1
-    staged="$(cat "$live.swapping")"
-    [[ $staged =~ ^\.[a-z]+$ ]] || staged=.next
-    back="$live$staged"
-    [[ -e $back || -e $back.partial ]] && back="$live.failed"
-    log "data/$1: a swap wasn't verified (interrupted): back to the previous data, the new" \
-      "one to data/$1${back#"$live"}"
-    [[ $back == "$resume" ]] && later=1
-    back_to_previous "$1" "$up" "$(check_for "${services%% *}" "$up")" "$back" "$later" || return 1
+    back="$(staged_path "$1")"
+    check="$(check_for "$service" "$up")"
+    if [[ -d $live.old ]]; then
+      log "data/$1: a swap wasn't verified (interrupted): back to the previous data"
+      back_to_previous "$1" "$up" "$check" "$back" || return 1
+      # the caller swaps staged data in right away (the data just moved back, or a newer
+      # fetch): its swap restarts and checks; X.restore stays until that passed
+      [[ -n $resume && -d $resume ]] && return 0
+    elif [[ -d $live && " $up " == *" $service "* ]]; then
+      log "data/$1: a swap without previous data wasn't verified (interrupted): checking it"
+      remember_restart "$1" "$up" "$check" || return 1
+      # shellcheck disable=SC2086 # a list of services
+      if run "${COMPOSE[@]}" restart $up && healthy "$check"; then
+        run rm -f "$live.swapping" "$live.restore"
+      else
+        back_to_previous "$1" "$up" "$check" "$back" || return 1
+        return 1
+      fi
+    else
+      run rm -f "$live.swapping" # (its service doesn't run: as a swap would, taken unchecked)
+    fi
   elif [[ ! -e $live && -d $live.old ]]; then
     log "data/$1 missing, data/$1.old present: restoring it (interrupted swap)"
     run mv -T "$live.old" "$live" || return 1
   fi
-  run rm -f "$live.swapping"
-  [[ -n $later ]] && return 0
-  restart_pending "$1" || return 3
+  restart_pending "$1"
 }
 
 # swap_dir <path below data/> <compose services>: data/X$STAGED (default X.next) → data/X
@@ -222,7 +260,7 @@ swap_dir() {
   local live="$DATA/$1" services=$2
   local service=${services%% *} next="$DATA/$1${STAGED:-.next}" up check rc=0
   repair_dir "$1" "$services" "$next" || rc=$?
-  # only the restart on the previous data failed: the staged data gets its own check, and
+  # only a restart on the previous data is pending: the staged data gets its own check, and
   # passing it ends that (a broken previous version mustn't block the one that fixes it)
   if [[ $rc == 3 && -d $next ]]; then
     log "data/$1: trying the staged data anyway"
@@ -237,6 +275,7 @@ swap_dir() {
     return 1
   fi
   up="$(running_of "$services")" || { echo "not swapped: can't tell whether $services run" >&2; return 1; }
+  check="$(check_for "$service" "$up")"
   log "data/$1${STAGED:-.next} → data/$1 ($(du -sh "$next" | cut -f1))"
   run rm -rf "$live.old" || return 1
   if [[ $DRY_RUN == 1 ]]; then echo "[dry-run] mark data/$1.swapping"; else echo "${STAGED:-.next}" >"$live.swapping" || return 1; fi
@@ -244,18 +283,16 @@ swap_dir() {
   run mv -T "$next" "$live" || { [[ -d $live.old ]] && mv -T "$live.old" "$live"; rm -f "$live.swapping"; return 1; }
   if [[ " $up " != *" $service "* ]]; then
     log "$service is not running — not checked"
-    # the others that run still read the old data (transit: the feed lists) until restarted;
-    # the data stays either way, the restart is retried until it works
+    # the others that run still read the old data (transit: the feed lists) until restarted:
+    # remembered before the marker goes, retried until it works; the data stays either way
+    if [[ -n $up ]]; then remember_restart "$1" "$up" none || return 1; else run rm -f "$live.restore"; fi
     run rm -rf "$live.old"
     run rm -f "$live.swapping"
-    [[ -n $up ]] || return 0
-    remember_restart "$1" "$up" none || return 1
-    restart_pending "$1"
-    return
+    restart_pending "$1" || return 1
+    return 0
   fi
   # a running service still has the old (moved) files open: restart it on the new ones
   # (only those that run)
-  check="$(check_for "$service" "$up")"
   log "restarting $up"
   # shellcheck disable=SC2086 # a list of services
   if run "${COMPOSE[@]}" restart $up && healthy "$check"; then
@@ -263,8 +300,9 @@ swap_dir() {
     run rm -rf "$live.old" "$live.failed"
     return 0
   fi
-  log "rolling back data/$1 (the new version stays in data/$1.failed)"
-  back_to_previous "$1" "$up" "$check" "$live.failed" || true
+  log "rolling back data/$1"
+  back_to_previous "$1" "$up" "$check" "$live.failed" || return 1
+  restart_pending "$1" || true
   return 1
 }
 

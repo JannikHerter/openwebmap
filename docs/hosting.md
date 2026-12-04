@@ -331,8 +331,11 @@ in `data/transit/live.failed` (removed by the next good swap) and the refresh ex
 error (`journalctl --user -u owm-transit-refresh`). If even the previous data didn't pass
 after the rollback (gateway or Valhalla down), `data/transit/live.restore` names the
 services to restart: every later run restarts those of them that run and checks again, and
-reports an error while that fails; the next refresh imports anyway, and a good swap of new
-data ends it. Once the services work again you can also delete the file by hand.
+reports an error while that fails or while one of them doesn't run (stopped on purpose, or
+failed to start: it can't tell, and doesn't start it); the next refresh imports anyway, and
+a good swap of new data ends it. Once the services work again you can also delete the file
+by hand. An interrupted first swap (no previous data) is checked by the next run, not taken
+as it is.
 
 **Upgrading a serve host to the realtime relay** (MOTIS fetches the GTFS-RT feeds from the
 transit service, `data-sources/transit.md#realtime`): deploy the new `transit` image first,

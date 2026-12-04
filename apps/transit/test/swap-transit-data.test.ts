@@ -210,13 +210,23 @@ describe("swap-staged.sh transit", () => {
       expect(version("live")).toBe("verified");
     });
 
-    it("without live.old the swap had finished: only the marker goes", async () => {
-      put("live", "new");
-      writeFileSync(join(T(), "live.swapping"), "");
+    it("checks an interrupted first swap (no previous data) instead of taking it", async () => {
+      put("live", "first");
+      writeFileSync(join(T(), "live.swapping"), ".next\n");
       expect((await swap(["transit-repair"])).code).toBe(0);
-      expect(version("live")).toBe("new");
+      expect(version("live")).toBe("first");
+      expect(composeCalls()).toContain("restart motis transit");
       expect(existsSync(join(T(), "live.swapping"))).toBe(false);
-      expect(composeCalls()).not.toContain("restart");
+    });
+
+    it("moves an interrupted first swap out when its check fails", async () => {
+      put("live", "first");
+      writeFileSync(join(T(), "live.swapping"), ".next\n");
+      healthy = false;
+      expect((await swap(["transit-repair"])).code).toBe(1);
+      expect([version("live"), version("live.next")]).toEqual([undefined, "first"]);
+      expect(existsSync(join(T(), "live.swapping"))).toBe(false);
+      expect(existsSync(join(T(), "live.restore"))).toBe(false);
     });
   });
 
@@ -321,17 +331,23 @@ describe("swap-staged.sh transit", () => {
   it("retries a pending restart only for the services that run now", async () => {
     put("live", "verified");
     writeFileSync(join(T(), "live.restore"), "motis transit|motis\n");
-    // stopped since (docker compose stop): nothing started, the note stays
+    // stopped since (docker compose stop, or a failed start: can't tell): nothing started,
+    // the note stays and the run says so (3: refresh-transit.sh imports anyway)
     let r = await swap(["transit-repair"], { STUB_PS: "none" });
-    expect(r.code, r.out).toBe(0);
+    expect(r.code, r.out).toBe(3);
     expect(composeCalls()).not.toContain("restart");
     expect(existsSync(join(T(), "live.restore"))).toBe(true);
-    // transit stopped for pnpm dev:transit: only motis, checked alone
+    // transit not running: only motis restarted, checked alone; still unresolved for transit
     r = await swap(["transit-repair"], { STUB_PS: "motis" });
-    expect(r.code, r.out).toBe(0);
+    expect(r.code, r.out).toBe(3);
     expect(composeCalls()).toContain("restart motis\n");
     expect(composeCalls()).not.toContain("restart motis transit");
     expect(asked).toEqual(["/api/v1/map/stops"]);
+    expect(existsSync(join(T(), "live.restore"))).toBe(true);
+    // a swap with the services as they are now ends it
+    put("live.next", "new");
+    r = await swap(["transit"], { STUB_PS: "motis" });
+    expect(r.code, r.out).toBe(0);
     expect(existsSync(join(T(), "live.restore"))).toBe(false);
   });
 
@@ -355,6 +371,29 @@ describe("swap-staged.sh transit", () => {
     expect(version("live")).toBe("unverified");
     expect(composeCalls().match(/restart/g)).toHaveLength(1);
     expect(existsSync(join(T(), "live.restore"))).toBe(false);
+  });
+
+  it("never deletes a build a fetch has just published to make room", async () => {
+    put("live", "unverified");
+    put("live.old", "verified");
+    put("live.next", "just fetched");
+    writeFileSync(join(T(), "live.swapping"), ".next\n");
+    expect((await swap(["transit-repair"])).code).toBe(0);
+    expect([version("live"), version("live.next"), version("live.failed")]).toEqual([
+      "verified",
+      "just fetched",
+      "unverified",
+    ]);
+  });
+
+  it("exits 3, not 1, when only the restart of a repaired swap fails", async () => {
+    put("live", "unverified");
+    put("live.old", "verified");
+    writeFileSync(join(T(), "live.swapping"), ".local\n");
+    const r = await swap(["transit-repair"], { STUB_RESTART: "fail" });
+    expect(r.code, r.out).toBe(3);
+    expect([version("live"), version("live.local")]).toEqual(["verified", "unverified"]);
+    expect(existsSync(join(T(), "live.restore"))).toBe(true);
   });
 
   it("restores live.old when the swap stopped between its renames", async () => {
