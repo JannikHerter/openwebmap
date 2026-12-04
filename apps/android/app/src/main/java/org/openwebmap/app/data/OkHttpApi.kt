@@ -98,6 +98,14 @@ class OkHttpApi(private val baseUrl: () -> String) : Http, FileDownloads {
                 .build(),
         )
 
+    override suspend fun send(method: String, path: String, body: String?, bearer: String?): HttpResponse {
+        val builder = Request.Builder().url(url(path, emptyList())).header("Accept", "application/json")
+            .method(method, body?.toRequestBody("application/json".toMediaType()))
+        // (never in a log or an error: it is what lets one write and end a share)
+        if (bearer != null) builder.header("Authorization", "Bearer $bearer")
+        return execute(builder.build())
+    }
+
     override suspend fun getBytes(pathAndQuery: String, maxBytes: Int): ByteArray? {
         val base = baseUrl()
         // a path of ours on the configured server, nothing a server's answer could turn elsewhere

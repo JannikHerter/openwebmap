@@ -384,4 +384,26 @@
     <string name="parkedCar">Geparktes Auto</string>
     <string name="parkedSince">Geparkt um %1$s</string>
     <string name="forgetParking">Parkplatz vergessen</string>
+    <string name="liveShare">Live-Standort teilen</string>
+    <string name="liveShareHint">Alle mit dem Link sehen, wo Sie sind, bis er abläuft. Ende-zu-Ende verschlüsselt: Unser Server kann ihn nicht lesen.</string>
+    <string name="liveEnded">Ihr letztes Teilen ist beendet.</string>
+    <string name="liveDuration">Wie lange</string>
+    <string name="liveStart">Teilen starten</string>
+    <string name="liveNoLocation">Ihr Standort ist nicht verfügbar. Erlauben Sie den Standortzugriff.</string>
+    <string name="liveFailed">Teilen konnte nicht gestartet werden.</string>
+    <string name="liveStopping">Wird beendet …</string>
+    <string name="liveStoppingHint">Ihr Standort wird nicht mehr gesendet. Der Link funktioniert nicht mehr, sobald der Server es bestätigt; es wird weiter versucht.</string>
+    <string name="liveSharing">Ihr Standort wird bis %1$s geteilt</string>
+    <string name="liveLastSent">Letzte Aktualisierung %1$s</string>
+    <string name="liveWaiting">Warte auf Ihren Standort…</string>
+    <string name="liveStop">Beenden</string>
+    <string name="liveLocation">Live-Standort</string>
+    <string name="liveViewerEnded">Das Teilen ist beendet.</string>
+    <string name="liveViewerInvalid">Dieser Link ist unvollständig oder beschädigt.</string>
+    <string name="liveViewerUpdated">aktualisiert %1$s</string>
+    <string name="liveViewerWaiting">warte auf die erste Position…</string>
+    <string name="liveShareNotice">Alle mit dem Link sehen, wo Sie sind.</string>
+    <string name="liveLocationShared">Standort geteilt</string>
+    <string name="liveSendLink">Link senden</string>
+    <string name="liveOtherServer">Dieser Live-Standort wird über einen anderen Server geteilt als den dieser App.</string>
 </resources>

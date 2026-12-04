@@ -26,6 +26,7 @@ import org.openwebmap.app.core.text.Incoming
 import org.openwebmap.app.core.text.parseGeoUri
 import org.openwebmap.app.core.text.parseNavigationUri
 import org.openwebmap.app.core.text.parseShared
+import org.openwebmap.app.core.text.liveIn
 import org.openwebmap.app.data.resolvesToLan
 import org.openwebmap.app.ui.AppViewModel
 import org.openwebmap.app.ui.Fold
@@ -221,7 +222,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun handleIntent(intent: Intent?) {
-        incomingFrom(intent)?.let(vm::onIncoming)
+        incomingFrom(intent, (application as OwmApp).container.settings.serverUrl)?.let(vm::onIncoming)
     }
 }
 
@@ -231,13 +232,16 @@ private const val ACCESS_LOCAL_NETWORK = "android.permission.ACCESS_LOCAL_NETWOR
 /** `CarContext.ACTION_NAVIGATE`, as a constant the phone side needs no car context for. */
 private const val CAR_ACTION_NAVIGATE = "androidx.car.app.action.NAVIGATE"
 
-/** What another app asked for with this intent: a `geo:` or navigation link, or shared text. */
-fun incomingFrom(intent: Intent?): Incoming? {
+/**
+ * What another app asked for with this intent: a `geo:` or navigation link, a link of our
+ * server (`serverUrl`), or shared text.
+ */
+fun incomingFrom(intent: Intent?, serverUrl: String): Incoming? {
     intent ?: return null
     return when (intent.action) {
         Intent.ACTION_VIEW -> {
             val uri = intent.dataString ?: return null
-            parseGeoUri(uri) ?: parseNavigationUri(uri)
+            parseGeoUri(uri) ?: parseNavigationUri(uri) ?: liveIn(uri, serverUrl)
         }
         // "navigate to" from the car's side arriving on the phone: directions, not just the place
         CAR_ACTION_NAVIGATE -> {
@@ -245,13 +249,15 @@ fun incomingFrom(intent: Intent?): Incoming? {
             when (val target = parseGeoUri(uri) ?: parseNavigationUri(uri)) {
                 is Incoming.Spot -> target.copy(navigate = true)
                 is Incoming.Query -> target.copy(navigate = true)
-                null -> null
+                is Incoming.Live, null -> null
             }
         }
-        Intent.ACTION_SEND -> parseShared(
-            intent.getStringExtra(Intent.EXTRA_SUBJECT).orEmpty(),
-            intent.getStringExtra(Intent.EXTRA_TEXT).orEmpty(),
-        )
+        Intent.ACTION_SEND -> {
+            val text = intent.getStringExtra(Intent.EXTRA_TEXT).orEmpty()
+            // a live location link shared to the app (from a messenger: any server's links reach
+            // the app this way, without the system's verified links)
+            liveIn(text, serverUrl) ?: parseShared(intent.getStringExtra(Intent.EXTRA_SUBJECT).orEmpty(), text)
+        }
         else -> null
     }
 }

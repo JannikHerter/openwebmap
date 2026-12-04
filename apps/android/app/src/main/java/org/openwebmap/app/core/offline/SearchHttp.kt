@@ -69,6 +69,8 @@ class SearchHttp(
 
     override suspend fun postJson(path: String, body: String): HttpResponse = online.postJson(path, body)
 
+    override suspend fun send(method: String, path: String, body: String?, bearer: String?): HttpResponse = online.send(method, path, body, bearer)
+
     override suspend fun getBytes(pathAndQuery: String, maxBytes: Int): ByteArray? = online.getBytes(pathAndQuery, maxBytes)
 
     /** Whether the next search will be answered by the phone (without asking the server first). */

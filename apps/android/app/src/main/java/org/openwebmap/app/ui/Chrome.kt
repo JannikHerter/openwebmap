@@ -120,6 +120,7 @@ fun HomeTopBar(vm: AppViewModel, saved: Places, offer: OfflineRegion?, near: Pla
         }
         ShortcutChips(vm, saved, Modifier.padding(top = 8.dp), near = near)
         OfflineOffer(offer.takeIf { near == null }, onDownload = vm::downloadOffer, onClose = vm::closeOffer)
+        LiveBanners(vm, vm.ui.collectAsStateWithLifecycle().value)
     }
 }
 

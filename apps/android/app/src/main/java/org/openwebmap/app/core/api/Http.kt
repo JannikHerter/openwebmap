@@ -14,6 +14,13 @@ interface Http {
      * for images; null when there are none (not found, too large, no connection).
      */
     suspend fun getBytes(pathAndQuery: String, maxBytes: Int = 6 * 1024 * 1024): ByteArray? = null
+
+    /**
+     * Another method than GET or a plain POST ("PUT", "DELETE", a POST with a token), with a JSON
+     * body or none and a bearer token: the live location relay's writes.
+     */
+    suspend fun send(method: String, path: String, body: String? = null, bearer: String? = null): HttpResponse =
+        throw ApiException("$method not supported")
 }
 
 /** Large files of the gateway (the regions for offline use), written to disk as they arrive. */

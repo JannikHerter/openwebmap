@@ -384,4 +384,26 @@
     <string name="parkedCar">Geparkeerde auto</string>
     <string name="parkedSince">Geparkeerd om %1$s</string>
     <string name="forgetParking">Parkeerplek vergeten</string>
+    <string name="liveShare">Live locatie delen</string>
+    <string name="liveShareHint">Iedereen met de link ziet waar je bent tot hij afloopt. End-to-end versleuteld: onze server kan hem niet lezen.</string>
+    <string name="liveEnded">Je laatste deelsessie is beëindigd.</string>
+    <string name="liveDuration">Hoe lang</string>
+    <string name="liveStart">Delen starten</string>
+    <string name="liveNoLocation">Je locatie is niet beschikbaar. Sta locatietoegang toe.</string>
+    <string name="liveFailed">Delen kon niet worden gestart.</string>
+    <string name="liveStopping">Bezig met stoppen…</string>
+    <string name="liveStoppingHint">Je locatie wordt niet meer verstuurd. De link werkt niet meer zodra de server dat bevestigt; het blijft proberen.</string>
+    <string name="liveSharing">Je locatie wordt gedeeld tot %1$s</string>
+    <string name="liveLastSent">Laatst bijgewerkt %1$s</string>
+    <string name="liveWaiting">Wachten op je locatie…</string>
+    <string name="liveStop">Stoppen</string>
+    <string name="liveLocation">Live locatie</string>
+    <string name="liveViewerEnded">Delen is beëindigd.</string>
+    <string name="liveViewerInvalid">Deze link is onvolledig of beschadigd.</string>
+    <string name="liveViewerUpdated">bijgewerkt %1$s</string>
+    <string name="liveViewerWaiting">wachten op de eerste positie…</string>
+    <string name="liveShareNotice">Iedereen met de link ziet waar je bent.</string>
+    <string name="liveLocationShared">Locatie gedeeld</string>
+    <string name="liveSendLink">Link versturen</string>
+    <string name="liveOtherServer">Deze live locatie wordt gedeeld via een andere server dan die van deze app.</string>
 </resources>

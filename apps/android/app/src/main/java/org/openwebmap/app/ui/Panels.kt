@@ -27,6 +27,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -228,6 +229,7 @@ private fun HomePanel(vm: AppViewModel, saved: Places) {
                 }
             }
         }
+        item { LiveBanners(vm, vm.ui.collectAsStateWithLifecycle().value) }
         item { ShortcutChips(vm, saved, scroll = false) }
         if (saved.recent.isNotEmpty()) {
             item { SectionTitle(stringResource(R.string.recent)) }

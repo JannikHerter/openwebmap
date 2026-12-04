@@ -30,15 +30,17 @@ import org.openwebmap.app.core.text.formatDistance
 import org.openwebmap.app.core.text.formatDuration
 import org.openwebmap.app.core.text.tidyInstruction
 import org.openwebmap.app.core.text.withOneLanguage
+import org.openwebmap.app.ui.clockTime
 import org.openwebmap.app.ui.maneuverIcon
 import java.util.Locale
 
 private const val CHANNEL = "navigation"
 private const val NOTIFICATION_ID = 1
 const val ACTION_STOP_NAVIGATION = "org.openwebmap.app.STOP_NAVIGATION"
+const val ACTION_STOP_LIVE = "org.openwebmap.app.STOP_LIVE"
 
 /** What the notification shows: compared before posting, so it isn't posted every second. */
-private data class Shown(val icon: Int, val title: String, val text: String?, val trip: Boolean)
+private data class Shown(val icon: Int, val title: String, val text: String?, val trip: Boolean, val live: Boolean = false)
 
 /**
  * Keeps the position coming (and with it navigation and its spoken directions) while the app
@@ -53,6 +55,7 @@ class NavigationService : LifecycleService() {
     private var lastStartId = 0
 
     private val navigation get() = (application as OwmApp).container.navigation
+    private val live get() = (application as OwmApp).container.live
 
     override fun onCreate() {
         super.onCreate()
@@ -62,7 +65,7 @@ class NavigationService : LifecycleService() {
                 .apply { setShowBadge(false) },
         )
         lifecycleScope.launch {
-            combine(navigation.state, navigation.serviceWanted) { state, wanted -> if (wanted) shown(state) else null }
+            combine(navigation.state, navigation.serviceWanted, live.state) { state, wanted, _ -> if (wanted) shown(state) else null }
                 .distinctUntilChanged()
                 .collect { shown ->
                     if (!promoted) return@collect
@@ -75,6 +78,7 @@ class NavigationService : LifecycleService() {
         super.onStartCommand(intent, flags, startId)
         lastStartId = startId
         if (intent?.action == ACTION_STOP_NAVIGATION) navigation.stop()
+        if (intent?.action == ACTION_STOP_LIVE) live.stop()
         // Always first: a service started with startForegroundService that stops without
         // having called startForeground crashes the app (also when the trip ended in between).
         try {
@@ -115,8 +119,12 @@ class NavigationService : LifecycleService() {
     }
 
     private fun shown(state: NavState?): Shown {
-        // no trip: the service runs for a connected car screen
+        val sharing = live.state.value?.takeIf { it.running }
+        // no trip: the service runs for a live location share, or for a connected car screen
         if (state == null || state.arrived) {
+            if (sharing != null) {
+                return Shown(R.drawable.ic_share, getString(R.string.liveSharing, clockTime(this, sharing.expiresAt)), getString(R.string.liveShareNotice), trip = false, live = true)
+            }
             return Shown(R.drawable.ic_navigation, getString(R.string.carPositionNotice), null, trip = false)
         }
         val strings = (application as OwmApp).container.strings
@@ -144,7 +152,8 @@ class NavigationService : LifecycleService() {
             else -> state.destination?.name
         }
         val icon = if (next != null && turn == TurnShown.LIVE) maneuverIcon(next.type) else R.drawable.ic_navigation
-        return Shown(icon, title, text, trip = true)
+        // a trip while the location is shared: said too, and it can be stopped from here
+        return Shown(icon, title, if (sharing != null) listOfNotNull(text, getString(R.string.liveLocationShared)).joinToString(" · ") else text, trip = true, live = sharing != null)
     }
 
     private fun notification(shown: Shown): Notification {
@@ -186,6 +195,14 @@ class NavigationService : LifecycleService() {
                 PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
             )
             builder.addAction(0, getString(R.string.stopNavigation), stop)
+        }
+        if (shown.live) {
+            val stopLive = PendingIntent.getService(
+                this, 3,
+                Intent(this, NavigationService::class.java).setAction(ACTION_STOP_LIVE),
+                PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+            )
+            builder.addAction(0, getString(R.string.liveStop), stopLive)
         }
         return builder.build()
     }

@@ -385,4 +385,26 @@
     <string name="parkedCar">Parked car</string>
     <string name="parkedSince">Parked at %1$s</string>
     <string name="forgetParking">Forget parking spot</string>
+    <string name="liveShare">Share your live location</string>
+    <string name="liveShareHint">Anyone with the link sees where you are until it ends. Encrypted end to end: our server can\'t read it.</string>
+    <string name="liveEnded">Your last share has ended.</string>
+    <string name="liveDuration">How long</string>
+    <string name="liveStart">Start sharing</string>
+    <string name="liveNoLocation">Your location is not available. Allow location access.</string>
+    <string name="liveFailed">Sharing could not be started.</string>
+    <string name="liveStopping">Stopping…</string>
+    <string name="liveStoppingHint">Your position is no longer sent. The link stops working as soon as the server confirms; it keeps trying.</string>
+    <string name="liveSharing">Sharing your location until %1$s</string>
+    <string name="liveLastSent">Last update %1$s</string>
+    <string name="liveWaiting">Waiting for your location…</string>
+    <string name="liveStop">Stop</string>
+    <string name="liveLocation">Live location</string>
+    <string name="liveViewerEnded">Sharing has ended.</string>
+    <string name="liveViewerInvalid">This link is incomplete or damaged.</string>
+    <string name="liveViewerUpdated">updated %1$s</string>
+    <string name="liveViewerWaiting">waiting for the first position…</string>
+    <string name="liveShareNotice">Anyone with the link sees where you are.</string>
+    <string name="liveLocationShared">Location shared</string>
+    <string name="liveSendLink">Send link</string>
+    <string name="liveOtherServer">This live location is shared through another server than this app’s.</string>
 </resources>

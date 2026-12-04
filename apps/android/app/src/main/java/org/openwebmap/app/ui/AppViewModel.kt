@@ -67,6 +67,12 @@ import org.openwebmap.app.core.api.sameCarPark
 import org.openwebmap.app.core.api.tidyName
 import org.openwebmap.app.core.model.ChargerFilter
 import org.openwebmap.app.core.nav.ParkedCar
+import org.openwebmap.app.core.live.LIVE_POLL_MS
+import org.openwebmap.app.core.live.LiveLink
+import org.openwebmap.app.core.live.LivePosition
+import org.openwebmap.app.core.live.LiveViewResult
+import org.openwebmap.app.core.live.NoLocationException
+import org.openwebmap.app.core.live.fetchLive
 import org.openwebmap.app.core.model.matchesCharger
 import org.openwebmap.app.core.text.openAt
 import org.openwebmap.app.core.text.simpleSchedule
@@ -154,6 +160,8 @@ data class UiState(
     val openOnly: Boolean = false,
     /** The map was moved by hand since the list was searched around the view: "Search this area". */
     val categoryMoved: Boolean = false,
+    /** Someone's live location being watched (opened from their link). */
+    val liveView: LiveViewUi? = null,
     /** Start of the trip; null = the device's position. */
     val from: Place? = null,
     val to: Place? = null,
@@ -222,6 +230,20 @@ data class UiState(
             }
         }
 }
+
+enum class LiveViewStatus { LOADING, LIVE, ENDED, INVALID, OTHER_SERVER }
+
+/** A shared live location on the map (web: live/LiveShare.tsx `LiveViewer`). */
+data class LiveViewUi(
+    val link: LiveLink?,
+    val status: LiveViewStatus = LiveViewStatus.LOADING,
+    val position: LivePosition? = null,
+    /** The map follows the position until it is moved by hand. */
+    val following: Boolean = true,
+)
+
+/** Starting a share: what went wrong, if anything. */
+enum class LiveStart { IDLE, STARTING, FAILED, NO_LOCATION }
 
 /** "2 of 4 free" at a charging station or a car park (`total` null: a car park that counts no total). */
 data class LiveCount(val free: Int, val total: Int?, val parking: Boolean)
@@ -505,7 +527,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         _ui.update {
             UiState(
                 following = it.following, offline = it.offline, offlineMap = it.offlineMap, offlineCovered = it.offlineCovered,
-                offlineAvailable = it.offlineAvailable, offlineLoad = it.offlineLoad,
+                offlineAvailable = it.offlineAvailable, offlineLoad = it.offlineLoad, liveView = it.liveView,
             )
         }
     }
@@ -526,8 +548,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     /** The user moved the map by hand: stop keeping the position in the middle. */
     fun onMapMovedByUser() = _ui.update {
-        if (nav.value != null) it.copy(navFollowing = false)
-        else it.copy(following = false, categoryMoved = it.categoryMoved || (it.panel == Panel.CATEGORY && it.near == null && it.categoryLoad == Load.DONE))
+        if (nav.value != null) it.copy(navFollowing = false, liveView = it.liveView?.copy(following = false))
+        else it.copy(following = false, liveView = it.liveView?.copy(following = false), categoryMoved = it.categoryMoved || (it.panel == Panel.CATEGORY && it.near == null && it.categoryLoad == Load.DONE))
     }
 
     fun recenter() = _ui.update { it.copy(navFollowing = true) }
@@ -577,7 +599,108 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     fun setShowTraffic(show: Boolean) {
         c.settings.update { it.copy(showTraffic = show) }
-        trafficFeed.setEnabled(show)
+        // (not while a live location is watched: see `watchLive`)
+        trafficFeed.setEnabled(show && _ui.value.liveView == null)
+    }
+
+    // ---- live location ------------------------------------------------------------------------
+
+    /** The share this phone runs. */
+    val liveShare = c.live.state
+    private val _liveStart = MutableStateFlow(LiveStart.IDLE)
+    val liveStart: StateFlow<LiveStart> = _liveStart.asStateFlow()
+
+    /** Starts sharing the live location for `minutes` (asks for location access first if needed). */
+    fun startLive(minutes: Int) {
+        if (!c.location.hasPermission) {
+            _liveStart.value = LiveStart.NO_LOCATION
+            _locationRequests.trySend(Unit)
+            return
+        }
+        _liveStart.value = LiveStart.STARTING
+        viewModelScope.launch {
+            _liveStart.value = try {
+                c.live.start(minutes)
+                LiveStart.IDLE
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: NoLocationException) {
+                LiveStart.NO_LOCATION
+            } catch (_: Exception) {
+                LiveStart.FAILED
+            }
+        }
+    }
+
+    fun stopLive() {
+        _liveStart.value = LiveStart.IDLE
+        c.live.stop()
+    }
+
+    fun dismissLiveEnded() = c.live.dismissEnded()
+
+    private var liveJob: Job? = null
+
+    /** Where the map was before it went to the shared position: back there on closing. */
+    private var beforeLive: Pair<LngLat, Double>? = null
+
+    /**
+     * Watches a shared live location (`<server>/?live=<id>#k=<key>`): its position every 10 s,
+     * decrypted here. Meanwhile the traffic overlay, which asks about the area in view, is off:
+     * the view follows the sharer, and those requests would tell the server where they are.
+     */
+    fun watchLive(link: LiveLink?) {
+        liveJob?.cancel()
+        // a live link opens on the bare map, as the web does: the panels would cover the dot
+        if (c.navigation.state.value == null && _ui.value.liveView == null) home()
+        if (_ui.value.liveView == null) beforeLive = viewCenter?.let { it to viewZoom }
+        _ui.update { it.copy(liveView = LiveViewUi(link, if (link == null) LiveViewStatus.OTHER_SERVER else LiveViewStatus.LOADING)) }
+        trafficFeed.setEnabled(false)
+        if (link == null) return
+        liveJob = viewModelScope.launch {
+            var centred = false
+            while (true) {
+                val result = fetchLive(c.http, link)
+                val stop = result is LiveViewResult.Ended || result is LiveViewResult.Invalid
+                _ui.update { s ->
+                    val v = s.liveView ?: return@update s
+                    s.copy(
+                        liveView = when (result) {
+                            is LiveViewResult.Position -> v.copy(status = LiveViewStatus.LIVE, position = result.position)
+                            LiveViewResult.Ended -> v.copy(status = LiveViewStatus.ENDED)
+                            LiveViewResult.Invalid -> v.copy(status = LiveViewStatus.INVALID)
+                            LiveViewResult.Waiting, LiveViewResult.Failed -> v
+                        },
+                    )
+                }
+                if (result is LiveViewResult.Position) {
+                    val at = LngLat(result.position.lon, result.position.lat)
+                    // to it once, then along with it until the map is moved by hand
+                    if (!centred) {
+                        centred = true
+                        _camera.trySend(CameraCommand.FlyTo(at, max(viewZoom, 15.0)))
+                    } else if (_ui.value.liveView?.following == true) _camera.trySend(CameraCommand.FlyTo(at, null))
+                }
+                if (stop) break
+                delay(LIVE_POLL_MS)
+            }
+        }
+    }
+
+    /** Back to the shared position, following it again. */
+    fun followLive() {
+        val p = _ui.value.liveView?.position ?: return
+        _ui.update { it.copy(liveView = it.liveView?.copy(following = true)) }
+        _camera.trySend(CameraCommand.FlyTo(LngLat(p.lon, p.lat), null))
+    }
+
+    fun closeLive() {
+        liveJob?.cancel()
+        _ui.update { it.copy(liveView = null) }
+        // leave the sharer's area before the overlays (traffic) ask about the view again
+        beforeLive?.let { (at, zoom) -> _camera.trySend(CameraCommand.FlyTo(at, zoom)) }
+        beforeLive = null
+        trafficFeed.setEnabled(prefs.value.showTraffic)
     }
 
     fun openEvent(id: String) {
@@ -631,7 +754,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             delay(250)
             _ui.update { it.copy(searchLoad = Load.LOADING) }
             try {
-                val (center, zoom) = searchCenter(_ui.value.near)
+                val near = _ui.value.near
+                // watching someone's live location: the view is where they are, which the search
+                // isn't told (web: `isViewingLive`); the own position or nothing instead
+                val (center, zoom) = if (_ui.value.liveView != null && near == null) c.location.anyFix()?.lngLat to 12.0 else searchCenter(near)
                 val found = c.geocoder.find(query, center, zoom)
                 _ui.update { it.copy(results = found.places, resultsFromPhone = found.fromPhone, searchLoad = Load.DONE) }
             } catch (e: CancellationException) {
@@ -1629,6 +1755,11 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     /** A `geo:` link, a navigation link or shared text from another app. */
     fun onIncoming(incoming: Incoming) {
+        if (incoming is Incoming.Live) {
+            // (watched beside a trip as well: it is a marker on the map)
+            watchLive(incoming.link)
+            return
+        }
         if (nav.value != null) {
             // not silently nothing: the trip on the screen is why the link doesn't open
             _notices.trySend(Notice.TRIP_RUNNING)
@@ -1636,6 +1767,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
         home()
         when (incoming) {
+            is Incoming.Live -> Unit
             is Incoming.Spot -> {
                 val place = pin(incoming.lngLat, incoming.name)
                 if (incoming.navigate) driveTo(place) else showPlace(place)

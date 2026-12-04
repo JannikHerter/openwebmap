@@ -194,6 +194,17 @@ OwmApp.kt      AppContainer: everything that lives as long as the process
 - **The parked car** (`core/nav/ParkedCar.kt`): a car or motorbike trip that arrives, or is
   ended within 300 m of its destination, remembers where the car is (on the phone and in the
   car alike); a chip on the home screen opens it, its card forgets it.
+- **Live location sharing** (`core/live/`, the web app's `live/`; ADR 0009): Settings → "Share
+  your live location" for 15 min, 1 h or 4 h. The phone makes the key, encrypts each position
+  (AES-GCM, the same blob and link as the web app, so a browser watches a phone and the other
+  way round) and sends it to the relay at most every 10 s or 25 m, and "still here" every
+  minute. Unlike a browser tab it goes on in the background: the navigation service runs while
+  a share does, its notification says so and has "Stop". A share survives the app being
+  closed, and a stop the relay hasn't confirmed is retried (also after a restart) until the
+  share would have expired anyway. Watching: a live link shared to the app ("Share" → the app),
+  or opened with it, shows the blue dot and follows it until the map is moved; links of another
+  server than the configured one are not followed (the app talks to its own server only) and
+  say so.
 - **Layout** (`ui/Layout.kt`, unit-tested): a sheet at the bottom on phones; a side panel
   from 600 dp width; on a foldable held like a book the panel on the left page and the map on
   the right; half-opened like a laptop the map above the fold and the panel below.
@@ -333,8 +344,8 @@ Until the app has passed Google's review for navigation apps, cars only show it 
 
 ## Privacy and permissions
 
-- Location: while the app is in use; during navigation through the foreground service. Never
-  in the background otherwise.
+- Location: while the app is in use; during navigation and while the live location is shared,
+  through the foreground service and its notification. Never in the background otherwise.
 - Devices in the network (Android 17+): only asked when the server is in the home network
   (see [Server](#server)). The app looks for no other device.
 - Notifications (Android 13+): asked when navigation starts, for the notification with the
@@ -498,7 +509,6 @@ cd apps/android && ANDROID_SERIAL=<serial> ./gradlew :app:connectedDebugAndroidT
 
 ## Not in the app yet
 
-Reviews on place cards, the layers beyond traffic and satellite, live location
-sharing, landmarks in instructions, vehicle profiles, shared bikes in public
-transport plans. Car routes come without alternatives on the current stack: Valhalla answers one
+Reviews on place cards, the layers beyond traffic, satellite and rain radar, landmarks in
+instructions, shared bikes in public transport plans. Car routes come without alternatives on the current stack: Valhalla answers one
 route when a departure time is sent (`date_time`), which both apps do for live traffic.

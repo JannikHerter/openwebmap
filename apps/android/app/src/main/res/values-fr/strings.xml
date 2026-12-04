@@ -384,4 +384,26 @@
     <string name="parkedCar">Voiture garée</string>
     <string name="parkedSince">Garée à %1$s</string>
     <string name="forgetParking">Oublier la place de stationnement</string>
+    <string name="liveShare">Partager votre position en direct</string>
+    <string name="liveShareHint">Toute personne ayant le lien voit où vous êtes jusqu\'à la fin. Chiffré de bout en bout : notre serveur ne peut pas le lire.</string>
+    <string name="liveEnded">Votre dernier partage est terminé.</string>
+    <string name="liveDuration">Durée</string>
+    <string name="liveStart">Commencer le partage</string>
+    <string name="liveNoLocation">Votre position n\'est pas disponible. Autorisez l\'accès à la position.</string>
+    <string name="liveFailed">Le partage n\'a pas pu démarrer.</string>
+    <string name="liveStopping">Arrêt…</string>
+    <string name="liveStoppingHint">Votre position n\'est plus envoyée. Le lien cesse de fonctionner dès que le serveur le confirme ; il continue d\'essayer.</string>
+    <string name="liveSharing">Partage de votre position jusqu\'à %1$s</string>
+    <string name="liveLastSent">Dernière mise à jour %1$s</string>
+    <string name="liveWaiting">En attente de votre position…</string>
+    <string name="liveStop">Arrêter</string>
+    <string name="liveLocation">Position en direct</string>
+    <string name="liveViewerEnded">Le partage est terminé.</string>
+    <string name="liveViewerInvalid">Ce lien est incomplet ou endommagé.</string>
+    <string name="liveViewerUpdated">mis à jour %1$s</string>
+    <string name="liveViewerWaiting">en attente de la première position…</string>
+    <string name="liveShareNotice">Toute personne ayant le lien voit où vous êtes.</string>
+    <string name="liveLocationShared">Position partagée</string>
+    <string name="liveSendLink">Envoyer le lien</string>
+    <string name="liveOtherServer">Cette position en direct est partagée via un autre serveur que celui de cette application.</string>
 </resources>

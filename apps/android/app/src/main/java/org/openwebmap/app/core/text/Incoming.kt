@@ -1,6 +1,8 @@
 package org.openwebmap.app.core.text
 
 import org.openwebmap.app.core.geo.LngLat
+import org.openwebmap.app.core.live.LiveLink
+import org.openwebmap.app.core.live.parseLiveLink
 import java.net.URLDecoder
 
 /*
@@ -13,6 +15,17 @@ sealed interface Incoming {
     /** `navigate`: the sender asked for directions there, not just to see it. */
     data class Spot(val lngLat: LngLat, val name: String? = null, val navigate: Boolean = false) : Incoming
     data class Query(val query: String, val navigate: Boolean = false) : Incoming
+
+    /** Someone's live location (`<server>/?live=…#k=…`); `link` null: a link of another server. */
+    data class Live(val link: LiveLink?) : Incoming
+}
+
+private val LIVE_LINK = Regex("\\bhttps?://\\S*[?&]live=[A-Za-z0-9_-]{16}\\S*", RegexOption.IGNORE_CASE)
+
+/** A live location link in a shared text or an opened address: of our server, or of another one. */
+fun liveIn(text: String, serverUrl: String): Incoming.Live? {
+    val link = LIVE_LINK.find(text)?.value ?: return null
+    return Incoming.Live(parseLiveLink(link, serverUrl))
 }
 
 /** A plain decimal number: not what else Kotlin's toDouble() reads ("52.37d", "1f", hex floats, "NaN"). */

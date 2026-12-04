@@ -65,6 +65,9 @@ fun SettingsPanel(vm: AppViewModel, prefs: Prefs) {
         SwitchRow(stringResource(R.string.voiceGuidance), !prefs.voiceMuted) { vm.setMuted(!it) }
         SwitchRow(stringResource(R.string.simulation), prefs.simulate, stringResource(R.string.simulationHint)) { vm.setSimulate(it) }
 
+        Title(stringResource(R.string.liveShare))
+        LiveShareSettings(vm)
+
         Title(stringResource(R.string.theme))
         for ((choice, label) in listOf(
             ThemeChoice.SYSTEM to R.string.themeSystem,
