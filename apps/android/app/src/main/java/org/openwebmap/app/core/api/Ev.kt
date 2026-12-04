@@ -1,7 +1,5 @@
 package org.openwebmap.app.core.api
 
-import org.openwebmap.app.core.model.Route
-
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -203,17 +201,6 @@ fun rangeCovers(totalM: Double, rangeKm: Int, chargedAt: List<Double>): Boolean 
         from = charged.lastOrNull { it > from && it <= from + reach * 1.15 } ?: return false
     }
     return true
-}
-
-/**
- * Where along a route through stops each stop is reached (metres, stop 1 first): where the
- * router's leg to it ends, not the nearest point of the line, which a route passing by the
- * stop before it turns back to it would give too early. Null for a stop the route doesn't mark.
- */
-fun stopsAlong(route: Route, count: Int): List<Double?> {
-    val cum = cumulative(route.shape)
-    val arrivals = route.maneuvers.mapNotNull { m -> m.stop?.let { it to m.beginShapeIndex } }.toMap()
-    return List(count) { i -> arrivals[i + 1]?.let { cum.getOrNull(it) } }
 }
 
 /** Where along the route a point sits (its nearest vertex), to put charging stops between the stops in order. */

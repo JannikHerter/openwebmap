@@ -7,6 +7,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Test
+import org.openwebmap.app.core.nav.stopsAlong
 import org.openwebmap.app.core.model.TravelMode
 import org.openwebmap.app.core.model.Route
 import org.openwebmap.app.core.model.Maneuver
@@ -142,9 +143,9 @@ class EvTest {
             id = "r0", mode = TravelMode.CAR, shape = line, lengthM = 0.0, timeS = 0.0,
             maneuvers = listOf(m(1, 0), m(5, 6, stop = 1), m(1, 6), m(4, line.lastIndex)),
         )
-        val at = stopsAlong(route, 2)
-        assertEquals(6_000.0, at[0]!!, 50.0)
-        assertNull(at[1])
+        // (the arrivals of navigation's progress: the same stops, numbered 1..n, or none)
+        assertEquals(6_000.0, stopsAlong(route, 1)!!.single(), 50.0)
+        assertNull(stopsAlong(route, 2))
         // the nearest point of the line is passed at 2 km already
         assertEquals(2_000.0, alongOf(line, line[6]), 50.0)
     }

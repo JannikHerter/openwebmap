@@ -2,7 +2,7 @@ package org.openwebmap.app.car
 
 import androidx.car.app.Screen
 import org.openwebmap.app.core.text.formatDuration
-import org.openwebmap.app.core.api.stopsAlong
+import org.openwebmap.app.core.nav.stopsAlong
 import org.openwebmap.app.core.geo.cumulative
 import org.openwebmap.app.core.api.rangeCovers
 import org.openwebmap.app.core.api.chargingMinutes
