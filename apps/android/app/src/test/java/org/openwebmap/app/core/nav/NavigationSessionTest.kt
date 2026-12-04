@@ -1,6 +1,7 @@
 package org.openwebmap.app.core.nav
 
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.async
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.Dispatchers
@@ -110,7 +111,7 @@ class NavigationSessionTest {
         http.onRequest = { if (it.path == "/api/route/route") routeRequestsAt += now() }
     }
 
-    private inner class Nav(private val test: TestScope, val session: NavigationSession) {
+    private inner class Nav(val test: TestScope, val session: NavigationSession) {
         val state: NavState get() = checkNotNull(session.state.value) { "not navigating" }
 
         /** Lets `ms` of virtual time pass, with everything that is due in it. */
@@ -686,6 +687,30 @@ class NavigationSessionTest {
         assertSamePlace(onRoute(2_000.0), asked[0])
         assertEquals(station.lngLat, asked[1])
         assertEquals(goal.lngLat, asked[2])
+    }
+
+    @Test
+    fun `a stop reached while an added stop's route is on its way is not driven back to`() = navTest {
+        val answer = CompletableDeferred<Unit>()
+        val bakery = Place(id = "N8", name = "Bäckerei", lngLat = onRoute(300.0))
+        session.start(route, listOf(start, bakery, goal), RouteOptions())
+        settle()
+        session.onFix(fix(onRoute(30.0)))
+        http.on("/api/route/route") {
+            answer.await()
+            ok(fixture("route/koeln-car-stop.json"))
+        }
+        val added = test.backgroundScope.async { session.addStop(Place(id = "N9", name = "Aral", lngLat = onRoute(5_000.0))) }
+        settle()
+        assertEquals(4, locations(http.to("/api/route/route").single()).size)
+        // the bakery is reached meanwhile
+        session.onFix(fix(onRoute(300.0)))
+        assertEquals(1, voice.texts.count { it == "Stop reached: Bäckerei" })
+        answer.complete(Unit)
+        settle()
+        assertTrue(added.await())
+        assertEquals(listOf("Your location", "Aral", "Koelnmesse"), state.waypoints.map { it.name })
+        assertEquals(3, locations(http.to("/api/route/route").last()).size)
     }
 
     @Test

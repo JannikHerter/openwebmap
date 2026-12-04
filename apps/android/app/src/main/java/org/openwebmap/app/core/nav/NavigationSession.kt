@@ -280,7 +280,8 @@ class NavigationSession(
 
     /** The landmark at the next turn; looked for again as the car comes closer (the tiles around it may still have been loading). */
     private fun landmarkAt(route: Route, progress: Progress): String? {
-        val key = "${route.id}:${progress.nextIndex}"
+        // (a route's id is not unique across trips: "live-1" of the next trip is another route)
+        val key = "${route.id}:${System.identityHashCode(route.shape)}:${progress.nextIndex}"
         if (key != landmarkKey) {
             landmarkKey = key
             landmarkName = null
@@ -435,6 +436,7 @@ class NavigationSession(
 
     private fun beginRoute(route: Route) {
         spoken.clear()
+        landmarkKey = null
         offRouteCount = 0
         reachedStops = 0
         wrongWayCount = 0
@@ -752,7 +754,8 @@ class NavigationSession(
         val next = progress.next ?: return
         val d = progress.distanceToNextM
         val speed = fix.speedMps ?: 13.0
-        val key = "${route.id}:${progress.nextIndex}"
+        // (a route's id is not unique across trips: "live-1" of the next trip is another route)
+        val key = "${route.id}:${System.identityHashCode(route.shape)}:${progress.nextIndex}"
         // right after "taking a faster route" the turn is said after it, not instead of it
         val interrupt = !queueTurns
         if (d < max(60.0, speed * 7) && spoken.add("$key:pre")) {
@@ -861,7 +864,8 @@ class NavigationSession(
         val s = _state.value ?: return false
         if (s.arrived || s.status != RouteStatus.READY) return false
         val at = s.progress?.takeIf { it.onRoute }?.snap?.point ?: s.fix?.lngLat ?: return false
-        val trip = tripFrom(here(at), s.waypoints, reachedStops)
+        val reachedAsked = reachedStops
+        val trip = tripFrom(here(at), s.waypoints, reachedAsked)
         val alongM = snapToLine(s.route.shape, stop.lngLat)?.alongM ?: return false
         val index = insertIndex(s.route.shape, trip.map { it.lngLat }, alongM)
         val waypoints = trip.toMutableList().apply { add(index, stop) }
@@ -875,6 +879,8 @@ class NavigationSession(
         val now = _state.value ?: return false
         // ended, rerouted or switched to a faster way meanwhile: that trip is not this one
         if (now.route !== s.route || now.status != RouteStatus.READY || now.arrived) return false
+        // a stop reached while the router worked would be driven back to: asked again without it
+        if (reachedStops != reachedAsked) return addStop(stop)
         takeRoute(route, waypoints)
         return true
     }
