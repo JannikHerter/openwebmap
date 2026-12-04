@@ -50,6 +50,8 @@ test("a car trip lists the alternative Valhalla drops", async ({ page }) => {
   await expect(page.locator(".route-via").filter({ hasText: "L387" })).toBeVisible({
     timeout: 20_000,
   });
+  // as a choice next to the router's route, not instead of it
+  await expect(page.locator(".route-option").nth(1)).toBeVisible();
 });
 
 test("traffic sources panel lists the feeds", async ({ page }) => {

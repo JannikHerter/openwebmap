@@ -129,7 +129,7 @@ export class LiveTrafficWriter {
     delete this.status.shortcutIndexError;
     if (!this.tilesPath) return;
     this.shortcutsFrom = this.extractId();
-    if (!existsSync(this.tilesPath)) {
+    if (this.shortcutsFrom === "") {
       this.status.shortcutIndexError = `tile extract not found at ${this.tilesPath}`;
       return;
     }
@@ -152,10 +152,14 @@ export class LiveTrafficWriter {
     }
   }
 
-  /** Identity of the tile extract on disk ("" if there is none). */
+  /** Identity of the tile extract on disk ("" if there is none, or it can't be looked at). */
   private extractId(): string {
-    const st = statSync(this.tilesPath, { throwIfNoEntry: false });
-    return st ? `${st.ino}:${st.size}:${st.mtimeMs}` : "";
+    try {
+      const st = statSync(this.tilesPath, { throwIfNoEntry: false });
+      return st ? `${st.ino}:${st.size}:${st.mtimeMs}` : "";
+    } catch {
+      return "";
+    }
   }
 
   /**
@@ -191,8 +195,10 @@ export class LiveTrafficWriter {
     const archive = this.open();
     if (!archive) return 0;
     // the extract appeared or was replaced while the archive stayed (it was missing at
-    // startup, or a rebuild replaces the two files one after the other): index it again
-    if (this.tilesPath && this.extractId() !== this.shortcutsFrom) this.loadShortcuts(archive);
+    // startup, or was replaced by hand): index it again. Not when the archive was replaced
+    // too (a graph swap): checkGraph reopens it soon and indexes the pair then.
+    if (this.tilesPath && this.extractId() !== this.shortcutsFrom && !this.fileReplaced())
+      this.loadShortcuts(archive);
 
     // the shortcuts over these edges (a source never matches onto a shortcut itself)
     let speeds = edgeSpeeds;

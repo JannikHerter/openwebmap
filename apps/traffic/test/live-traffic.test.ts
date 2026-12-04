@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync, utimesSync, writeFileSync } from "node:fs";
+import { mkdtempSync, renameSync, rmSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { hostname, tmpdir } from "node:os";
 import { join } from "node:path";
 import { encodeGraphId, encodeTrafficSpeed, TrafficArchive } from "@openwebmap/valhalla-traffic";
@@ -326,6 +326,36 @@ describe("LiveTrafficWriter and shortcuts", () => {
     const stats = writer.status.shortcutIndex;
     writer.apply(closure);
     expect(writer.status.shortcutIndex).toBe(stats);
+    writer.close();
+  });
+
+  it("leaves a swapped pair of files to the reopen after the graph check", () => {
+    const writer = new LiveTrafficWriter(l0TarPath, tilesPath);
+    writer.init();
+    const stats = writer.status.shortcutIndex;
+    // a graph swap: both files replaced (new inodes)
+    writeFileSync(`${tilesPath}.new`, buildTar([["0/003/106.gph", tile]]));
+    renameSync(`${tilesPath}.new`, tilesPath);
+    writeFileSync(`${l0TarPath}.new`, buildTar([["0/003/106.gph", trafficTile(L0, 6)]]));
+    renameSync(`${l0TarPath}.new`, l0TarPath);
+    writer.apply(new Map());
+    expect(writer.status.shortcutIndex).toBe(stats); // not indexed against the old archive
+    expect(writer.fileReplaced()).toBe(true);
+    writer.reopen();
+    writer.apply(new Map([[id(3), { speedKph: 0, closed: true, origin: "x" }]]));
+    expect(writer.status.shortcutIndex).not.toBe(stats);
+    expect(read(id(1))?.closed).toBe(true);
+    writer.close();
+  });
+
+  it("writes regular edges when the extract can't even be looked at", () => {
+    const loop = join(dir, "loop.tar");
+    symlinkSync(loop, loop); // stat fails with ELOOP
+    const writer = new LiveTrafficWriter(l0TarPath, loop);
+    writer.init();
+    expect(writer.status.shortcutIndexError).toMatch(/not found/);
+    writer.apply(new Map([[id(3), { speedKph: 0, closed: true, origin: "x" }]]));
+    expect(read(id(3))?.closed).toBe(true);
     writer.close();
   });
 

@@ -49,6 +49,13 @@ fun minOwnM(lengthM: Double): Double = max(1_000.0, min(lengthM * 0.15, 10_000.0
 /** A detour may take at most this many times the time of the stretch it replaces (Valhalla: 2). */
 private const val MAX_LOCAL_STRETCH = 2.0
 
+/**
+ * A stretch shorter than MIN_RUN_M may take this much longer still: where two shapes of one
+ * road lie apart for a few metres (a junction drawn differently), both times are a few
+ * seconds and their ratio is noise. A short exit-and-rejoin takes longer than that.
+ */
+private const val SHORT_STRETCH_SLACK_S = 20.0
+
 /** Cumulative metres and seconds at each shape point (time spread over each maneuver's length). */
 class Timeline(val metres: DoubleArray, val seconds: DoubleArray)
 
@@ -195,6 +202,18 @@ private const val STEP_M = 100.0
 /** The points where two routes part and meet again are found to this precision. */
 private const val EDGE_M = 5.0
 
+/** On the same road, two routes run in the same line; a road across it doesn't. */
+private const val SAME_LINE_DEG = 10.0
+
+/** The direction of a route `at` metres along it (over 20 m). */
+private fun headingAt(route: Prepared, at: Double): Double = bearingDeg(pointAt(route, at - 10), pointAt(route, at + 10))
+
+/** Whether two directions lie in one line (either way round), within SAME_LINE_DEG. */
+private fun sameLine(a: Double, b: Double): Boolean {
+    val d = abs(a - b) % 180
+    return min(d, 180 - d) <= SAME_LINE_DEG
+}
+
 /** The point `at` metres along a route. */
 private fun pointAt(route: Prepared, at: Double): LngLat {
     val shape = route.route.shape
@@ -219,14 +238,11 @@ private fun pointAt(route: Prepared, at: Double): LngLat {
  */
 fun compare(candidate: Prepared, other: Prepared): Comparison {
     val total = candidate.metres.lastOrNull() ?: 0.0
-    val hits = samples(candidate.route.shape, candidate.metres, STEP_M).map { it to other.index.nearest(it.p) }
-    // A single sample on `other` between two off it is a crossing (a bridge over it, a junction
-    // passed straight through), not a rejoin: back on the same road means two samples in a row.
-    // (Valid at the ends, where both routes start and finish together.)
-    val points = hits.mapIndexed { k, pt ->
-        val crossing = pt.second != null && k > 0 && k < hits.size - 1 &&
-            hits[k - 1].second == null && hits[k + 1].second == null
-        if (crossing) pt.first to null else pt
+    val points = samples(candidate.route.shape, candidate.metres, STEP_M).map { s ->
+        val hit = other.index.nearest(s.p)
+        // close to `other` but across it (a bridge over it, a road crossing at a shallow angle)
+        val across = hit != null && !sameLine(headingAt(candidate, s.alongM), headingAt(other, hit.alongM))
+        s to (if (across) null else hit)
     }
     val otherTotal = other.metres.lastOrNull() ?: 0.0
 
@@ -263,8 +279,9 @@ fun compare(candidate: Prepared, other: Prepared): Comparison {
         val (fromM, otherFromM) = if (before != null) edge(before.first.alongM, points[i].first.alongM) else 0.0 to 0.0
         val (toM, otherToM) = if (after != null) edge(after.first.alongM, points[j].first.alongM) else total to otherTotal
         val own = max(0.0, toM - fromM)
-        if (own >= MIN_RUN_M) {
-            ownM += own
+        // every stretch apart counts for the detour check, only longer ones as road of its own
+        if (own >= MIN_RUN_M) ownM += own
+        if (own > 0) {
             detours += Detour(
                 fromM = fromM,
                 toM = toM,
@@ -295,7 +312,11 @@ fun rejection(candidate: Prepared, listed: List<Prepared>): Rejection? {
     if (candidate.route.timeS > maxAlternativeTimeS(quickestS)) return Rejection.SLOW
     val vsBest = compare(candidate, best)
     // parting and meeting at the same spot (replacedS ~ 0) is a loop
-    if (vsBest.detours.any { it.timeS > MAX_LOCAL_STRETCH * max(it.replacedS, 0.0) }) return Rejection.DETOUR
+    val loop = vsBest.detours.any {
+        val slack = if (it.ownM < MIN_RUN_M) SHORT_STRETCH_SLACK_S else 0.0
+        it.timeS > MAX_LOCAL_STRETCH * max(it.replacedS, 0.0) + slack
+    }
+    if (loop) return Rejection.DETOUR
     val need = minOwnM(candidate.route.lengthM)
     listed.forEachIndexed { i, other ->
         val own = if (i == 0) vsBest.ownM else compare(candidate, other).ownM

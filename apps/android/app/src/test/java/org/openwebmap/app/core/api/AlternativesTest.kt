@@ -129,6 +129,33 @@ class AlternativesTest {
     }
 
     @Test
+    fun `sees a road that crosses the other at a shallow angle as no rejoin`() {
+        // north of the straight route, then across it at 12° between km 8 and 12 (~190 m within
+        // 20 m of it: two samples or more), south of it, and back onto it at km 16
+        val shallow = route(
+            listOf(
+                km(0, 0), km(4, 0), km(4, 2), km(8, 2), km(8.0, 0.425),
+                km(12.0, -0.425), km(12, -2), km(16, -2), km(16, 0), km(20, 0),
+            ),
+        )
+        val detours = compare(Prepared(shallow), Prepared(straight)).detours
+        assertEquals(1, detours.size)
+        assertEquals(4_000.0, detours[0].fromM, 50.0)
+    }
+
+    @Test
+    fun `keeps two stretches apart with a short piece of the same road between them`() {
+        // north of it between km 4 and 8, and between km 8.15 and 12: back on it for 150 m
+        val twice = route(
+            listOf(
+                km(0, 0), km(4, 0), km(4, 1), km(8, 1), km(8, 0),
+                km(8.15, 0.0), km(8.15, 1.0), km(12, 1), km(12, 0), km(20, 0),
+            ),
+        )
+        assertEquals(2, compare(Prepared(twice), Prepared(straight)).detours.size)
+    }
+
+    @Test
     fun `ignores where two shapes of one road lie a few metres apart`() {
         // 10 m north for 1 km: a carriageway drawn apart, not another road
         val wobble = route(listOf(km(0, 0), km(9, 0), km(9.0, 0.01), km(10.0, 0.01), km(10, 0), km(20, 0)))
@@ -155,6 +182,18 @@ class AlternativesTest {
         // leaves at km 10, drives 1.5 km north and back, goes on from km 10: 3 km for 0 replaced
         val loop = route(listOf(km(0, 0), km(10, 0), km(10.1, 1.5), km(9.9, 1.5), km(10.0, 0.02), km(20, 0)))
         assertEquals(Rejection.DETOUR, rejection(Prepared(loop), listOf(best)))
+    }
+
+    @Test
+    fun `drops a short exit-and-rejoin too, though it is no road of its own`() {
+        // off the road at km 10 for 40 m out, 40 m along and 40 m back, at 6 km/h (~72 s for ~2 s)
+        val fast = route(listOf(km(0, 0), km(10, 0), km(10.0, 0.04), km(10.04, 0.04), km(10.04, 0.0), km(20, 0)))
+        val maneuvers = fast.maneuvers.mapIndexed { i, m -> if (i in 1..3) m.copy(timeS = m.lengthM / (6 / 3.6)) else m }
+        val exit = fast.copy(maneuvers = maneuvers, timeS = maneuvers.sumOf { it.timeS })
+        val detours = compare(Prepared(exit), Prepared(straight)).detours
+        assertEquals(1, detours.size)
+        assertTrue(detours[0].ownM < 150)
+        assertEquals(Rejection.DETOUR, rejection(Prepared(exit), listOf(Prepared(straight))))
     }
 
     @Test

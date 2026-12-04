@@ -559,7 +559,17 @@ class Router(
      * from the listed ones. Best effort: nothing when a request fails, and nothing for routes
      * the phone's own router computed (no traffic, and its battery).
      */
-    suspend fun moreAlternatives(listed: List<Route>, waypoints: List<LngLat>, options: RouteOptions): List<Route> = coroutineScope {
+    suspend fun moreAlternatives(listed: List<Route>, waypoints: List<LngLat>, options: RouteOptions): List<Route> = try {
+        findAlternatives(listed, waypoints, options)
+    } catch (e: CancellationException) {
+        throw e
+    } catch (_: Exception) {
+        // an answer that can't be read (no usable shape …) is no alternative, and must not
+        // take the routes already shown with it
+        emptyList()
+    }
+
+    private suspend fun findAlternatives(listed: List<Route>, waypoints: List<LngLat>, options: RouteOptions): List<Route> = coroutineScope {
         val best = listed.firstOrNull()
         // only when the router gave one route (over 500 km it gives a choice itself)
         if (best == null || best.mode != TravelMode.CAR || waypoints.size != 2 || listed.size != 1 ||
@@ -582,7 +592,15 @@ class Router(
             // only possible outside the time restrictions in force, or the phone answered: no
             // alternative to offer next to the server's routes
             val trip = data?.trip?.takeIf { !data.ignoredTime && !data.local } ?: return@mapNotNull null
-            trip to toRoute(trip, "candidate", TravelMode.CAR, arriveAtStop)
+            // one answer that can't be read leaves the others
+            val route = try {
+                toRoute(trip, "candidate", TravelMode.CAR, arriveAtStop)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                null
+            } ?: return@mapNotNull null
+            trip to route
         }
         // by identity: two spots can give the same route, which is offered once
         val picked = pickAlternatives(listed, candidates.map { it.second }).map { r -> candidates.first { it.second === r } }

@@ -150,6 +150,43 @@ describe("compare", () => {
     expect(detours[0]?.replacedS).toBeCloseTo(12_000 / (60 / 3.6), -1); // 720 s
   });
 
+  it("sees a road that crosses the other at a shallow angle as no rejoin", () => {
+    // north of the straight route, then across it at 12° between km 8 and 12 (~190 m within
+    // 20 m of it: two samples or more), south of it, and back onto it at km 16
+    const shallow = route([
+      km(0, 0),
+      km(4, 0),
+      km(4, 2),
+      km(8, 2),
+      km(8, 0.425),
+      km(12, -0.425),
+      km(12, -2),
+      km(16, -2),
+      km(16, 0),
+      km(20, 0),
+    ]);
+    const { detours } = compare(prepare(shallow), prepare(straight));
+    expect(detours).toHaveLength(1);
+    expect(detours[0]?.fromM).toBeCloseTo(4_000, -2);
+  });
+
+  it("keeps two stretches apart with a short piece of the same road between them", () => {
+    // north of it between km 4 and 8, and between km 8.15 and 12: back on it for 150 m
+    const twice = route([
+      km(0, 0),
+      km(4, 0),
+      km(4, 1),
+      km(8, 1),
+      km(8, 0),
+      km(8.15, 0),
+      km(8.15, 1),
+      km(12, 1),
+      km(12, 0),
+      km(20, 0),
+    ]);
+    expect(compare(prepare(twice), prepare(straight)).detours).toHaveLength(2);
+  });
+
   it("ignores where two shapes of one road lie a few metres apart", () => {
     // 10 m north for 1 km: a carriageway drawn apart, not another road
     const wobble = route([km(0, 0), km(9, 0), km(9, 0.01), km(10, 0.01), km(10, 0), km(20, 0)]);
@@ -173,6 +210,26 @@ describe("rejection", () => {
     // leaves at km 10, drives 1.5 km north and back, goes on from km 10: 3 km for 0 replaced
     const loop = route([km(0, 0), km(10, 0), km(10.1, 1.5), km(9.9, 1.5), km(10, 0.02), km(20, 0)]);
     expect(rejection(prepare(loop), [best])).toBe("detour");
+  });
+
+  it("drops a short exit-and-rejoin too, though it is no road of its own", () => {
+    // off the road at km 10 for 40 m out, 40 m along and 40 m back, at 6 km/h (~72 s for ~2 s)
+    const fast = route([
+      km(0, 0),
+      km(10, 0),
+      km(10, 0.04),
+      km(10.04, 0.04),
+      km(10.04, 0),
+      km(20, 0),
+    ]);
+    const maneuvers = fast.maneuvers.map((m, i) =>
+      i >= 1 && i <= 3 ? { ...m, timeS: m.lengthM / (6 / 3.6) } : m,
+    );
+    const exit = { ...fast, maneuvers, timeS: maneuvers.reduce((sum, m) => sum + m.timeS, 0) };
+    const { detours } = compare(prepare(exit), prepare(straight));
+    expect(detours).toHaveLength(1);
+    expect(detours[0]?.ownM).toBeLessThan(150);
+    expect(rejection(prepare(exit), [prepare(straight)])).toBe("detour");
   });
 
   it("drops a detour of more than twice the time of the stretch it replaces", () => {

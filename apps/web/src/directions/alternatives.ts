@@ -61,6 +61,13 @@ export function minOwnM(lengthM: number): number {
 /** A detour may take at most this many times the time of the stretch it replaces (Valhalla: 2). */
 const MAX_LOCAL_STRETCH = 2;
 
+/**
+ * A stretch shorter than MIN_RUN_M may take this much longer still: where two shapes of one
+ * road lie apart for a few metres (a junction drawn differently), both times are a few
+ * seconds and their ratio is noise. A short exit-and-rejoin takes longer than that.
+ */
+const SHORT_STRETCH_SLACK_S = 20;
+
 /** Cumulative metres and seconds at each shape point (time spread over each maneuver's length). */
 export function progress(route: RouteGeometry): { metres: number[]; seconds: number[] } {
   const { shape } = route;
@@ -220,6 +227,19 @@ export function prepare(route: RouteGeometry): Prepared {
 const STEP_M = 100;
 /** The points where two routes part and meet again are found to this precision. */
 const EDGE_M = 5;
+/** On the same road, two routes run in the same line; a road across it doesn't. */
+const SAME_LINE_DEG = 10;
+
+/** The direction of a route `at` metres along it (over 20 m). */
+function headingAt(route: Prepared, at: number): number {
+  return bearingDeg(pointAt(route, at - 10), pointAt(route, at + 10));
+}
+
+/** Whether two directions lie in one line (either way round), within SAME_LINE_DEG. */
+function sameLine(a: number, b: number): boolean {
+  const d = Math.abs(a - b) % 180;
+  return Math.min(d, 180 - d) <= SAME_LINE_DEG;
+}
 
 /** The point `at` metres along a route. */
 function pointAt(route: Prepared, at: number): LngLat {
@@ -247,17 +267,12 @@ function pointAt(route: Prepared, at: number): LngLat {
  */
 export function compare(candidate: Prepared, other: Prepared): Comparison {
   const total = candidate.metres[candidate.metres.length - 1] ?? 0;
-  const points = samples(candidate.route.shape, candidate.metres, STEP_M).map((s) => ({
-    ...s,
-    on: other.nearest(s.p),
-  }));
-  // A single sample on `other` between two off it is a crossing (a bridge over it, a junction
-  // passed straight through), not a rejoin: back on the same road means two samples in a row.
-  // (Valid at the ends, where both routes start and finish together.)
-  const crossings = points.filter(
-    (pt, k) => pt.on && k > 0 && k < points.length - 1 && !points[k - 1]?.on && !points[k + 1]?.on,
-  );
-  for (const pt of crossings) pt.on = undefined;
+  const points = samples(candidate.route.shape, candidate.metres, STEP_M).map((s) => {
+    const hit = other.nearest(s.p);
+    // close to `other` but across it (a bridge over it, a road crossing at a shallow angle)
+    const across = hit && !sameLine(headingAt(candidate, s.alongM), headingAt(other, hit.alongM));
+    return { ...s, on: across ? undefined : hit };
+  });
   const otherTotal = other.metres[other.metres.length - 1] ?? 0;
   /** The last point on `other` between `onM` (on it) and `offM` (off it), along candidate. */
   const edge = (onM: number, offM: number) => {
@@ -294,8 +309,9 @@ export function compare(candidate: Prepared, other: Prepared): Comparison {
       ? edge(after.alongM, points[j]?.alongM ?? after.alongM)
       : { m: total, otherM: otherTotal };
     const own = Math.max(0, to.m - from.m);
-    if (own >= MIN_RUN_M) {
-      ownM += own;
+    // every stretch apart counts for the detour check, only longer ones as road of its own
+    if (own >= MIN_RUN_M) ownM += own;
+    if (own > 0) {
       detours.push({
         fromM: from.m,
         toM: to.m,
@@ -332,7 +348,8 @@ export function rejection(candidate: Prepared, listed: Prepared[]): Rejection | 
   const vsBest = compare(candidate, best);
   for (const d of vsBest.detours) {
     // parting and meeting at the same spot (replacedS ~ 0) is a loop
-    if (d.timeS > MAX_LOCAL_STRETCH * Math.max(d.replacedS, 0)) return "detour";
+    const slack = d.ownM < MIN_RUN_M ? SHORT_STRETCH_SLACK_S : 0;
+    if (d.timeS > MAX_LOCAL_STRETCH * Math.max(d.replacedS, 0) + slack) return "detour";
   }
   const need = minOwnM(candidate.route.lengthM);
   for (const [i, other] of listed.entries()) {

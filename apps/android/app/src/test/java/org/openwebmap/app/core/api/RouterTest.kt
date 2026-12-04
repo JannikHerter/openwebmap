@@ -153,6 +153,20 @@ class RouterTest {
     }
 
     @Test
+    fun `an extra answer without a line is no alternative, and no failure`() = runTest {
+        answerGeisingen()
+        val routes = router.routes(listOf(geisingen, reutlingen), TravelMode.CAR, RouteOptions())
+        http.on("/api/route/route") { request ->
+            if (request.json["exclude_locations"] != null) {
+                ok("""{"trip":{"legs":[],"summary":{"length":0,"time":0}}}""")
+            } else {
+                null
+            }
+        }
+        assertEquals(emptyList<Route>(), router.moreAlternatives(routes, listOf(geisingen, reutlingen), RouteOptions()))
+    }
+
+    @Test
     fun `reads a car route with its turns, signs and totals`() = runTest {
         http.on("/api/route/route") { ok(fixture("route/koeln-car.json")) }
         val route = router.routes(listOf(ehrenfeld, messe), TravelMode.CAR, RouteOptions()).single()
