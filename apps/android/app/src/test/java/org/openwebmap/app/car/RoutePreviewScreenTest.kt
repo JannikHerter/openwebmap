@@ -18,6 +18,7 @@ import org.junit.Test
 import org.openwebmap.app.core.api.HttpResponse
 import org.openwebmap.app.core.geo.LngLat
 import org.openwebmap.app.core.model.Place
+import org.openwebmap.app.core.model.RouteOptions
 import org.openwebmap.app.car.RecordingRenderer.Camera
 import org.openwebmap.app.car.RoutePreviewScreen.Target
 
@@ -114,6 +115,47 @@ class RoutePreviewScreenTest : CarTest() {
         idle()
         assertTrue(renderer.routes.isEmpty())
         assertTrue(renderer.markers.isEmpty())
+    }
+
+    @Test
+    fun `an electric car whose range falls short is offered charging stops, which become stops of the trip`() {
+        container.settings.update { it.copy(routeOptions = RouteOptions(evRangeKm = 1)) }
+        http.chargersAlong = true
+        val screen = preview()
+        // 2 km with 1 km of range (0.8 usable)
+        assertTrue(screen.template().itemList!!.rows.all { row -> row.texts.any { "Longer than the range" in it.toString() } })
+        val offer = screen.template().actionStrip!!.actions.single()
+        assertEquals("Charging stops", offer.title.toString())
+        offer.click()
+        idle()
+        assertTrue(screen.template().isLoading)
+        idle(1000)
+        val template = screen.template()
+        assertNull(template.actionStrip)
+        val stops = http.requests.count { it.startsWith("GET /api/places/v1/charging/along") }
+        assertTrue(stops >= 1)
+        assertTrue(template.itemList!!.rows.all { row -> row.texts.any { "Charging stops: $stops" in it.toString() } })
+        template.navigateAction!!.click()
+        idle()
+        val trip = container.navigation.state.value!!
+        assertEquals(2 + stops, trip.waypoints.size)
+        assertTrue(trip.waypoints.drop(1).dropLast(1).all { it.category == "amenity=charging_station" })
+        assertEquals(RUDOLFPLATZ, trip.waypoints.last())
+    }
+
+    @Test
+    fun `chargers that cannot be looked up are said, and not offered again`() {
+        container.settings.update { it.copy(routeOptions = RouteOptions(evRangeKm = 1)) }
+        val screen = preview()
+        screen.template().actionStrip!!.actions.single().click()
+        idle(1000)
+        val template = screen.template()
+        assertNull(template.actionStrip)
+        assertTrue(template.itemList!!.rows.all { row -> row.texts.any { "Chargers can" in it.toString() } })
+        // the trip without them can still be started
+        template.navigateAction!!.click()
+        idle()
+        assertEquals(2, container.navigation.state.value!!.waypoints.size)
     }
 
     @Test

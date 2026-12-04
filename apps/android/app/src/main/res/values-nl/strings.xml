@@ -300,6 +300,8 @@
     <string name="optimizeFailed">De stops konden niet worden geoptimaliseerd.</string>
     <string name="evRange">Elektrische auto: bereik (km)</string>
     <string name="evRangeNone">geen EV</string>
+    <string name="evStops">Laadstops</string>
+    <string name="evNeedsCharging">Langer dan het bereik</string>
     <string name="evStopsN">Laadstops: %1$s</string>
     <string name="evAfter">na %1$s</string>
     <string name="evChargeMin">≈ %1$s min laden</string>

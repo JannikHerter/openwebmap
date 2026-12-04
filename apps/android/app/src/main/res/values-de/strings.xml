@@ -300,6 +300,8 @@
     <string name="optimizeFailed">Die Stopps konnten nicht optimiert werden.</string>
     <string name="evRange">Elektroauto: Reichweite (km)</string>
     <string name="evRangeNone">kein E-Auto</string>
+    <string name="evStops">Ladestopps</string>
+    <string name="evNeedsCharging">Länger als die Reichweite</string>
     <string name="evStopsN">Ladestopps: %1$s</string>
     <string name="evAfter">nach %1$s</string>
     <string name="evChargeMin">≈ %1$s min laden</string>

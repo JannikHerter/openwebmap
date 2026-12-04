@@ -301,6 +301,8 @@
     <string name="optimizeFailed">Couldn\'t optimise the stops.</string>
     <string name="evRange">Electric car: range (km)</string>
     <string name="evRangeNone">not electric</string>
+    <string name="evStops">Charging stops</string>
+    <string name="evNeedsCharging">Longer than the range</string>
     <string name="evStopsN">Charging stops: %1$s</string>
     <string name="evAfter">after %1$s</string>
     <string name="evChargeMin">≈ %1$s min charging</string>

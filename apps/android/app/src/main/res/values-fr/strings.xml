@@ -300,6 +300,8 @@
     <string name="optimizeFailed">Les étapes n\'ont pas pu être optimisées.</string>
     <string name="evRange">Voiture électrique : autonomie (km)</string>
     <string name="evRangeNone">pas électrique</string>
+    <string name="evStops">Arrêts de recharge</string>
+    <string name="evNeedsCharging">Plus long que l\'autonomie</string>
     <string name="evStopsN">Arrêts de recharge : %1$s</string>
     <string name="evAfter">après %1$s</string>
     <string name="evChargeMin">≈ %1$s min de recharge</string>

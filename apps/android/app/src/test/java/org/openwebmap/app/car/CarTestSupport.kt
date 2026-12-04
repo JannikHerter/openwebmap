@@ -72,6 +72,9 @@ class FakeHttp : Http {
     var routeAnswer: HttpResponse? = null
     var nearbyAnswer: String = fixture("nearby-fuel.json")
 
+    /** Fast chargers along the route: one at the end of every stretch asked about (else the service fails). */
+    var chargersAlong = false
+
     /** Traffic in the map's view: the recorded speeds and reports of Utrecht (else none). */
     var liveTraffic = false
 
@@ -98,6 +101,10 @@ class FakeHttp : Http {
             path == "/api/traffic/v1/flow/shapes" && liveTraffic -> File("src/test/resources/fixtures/traffic/flow-shapes-utrecht.json").readText()
             path == "/api/traffic/v1/flow/speeds" && liveTraffic -> File("src/test/resources/fixtures/traffic/flow-speeds-utrecht.json").readText()
             path.startsWith("/api/traffic/v1/events") -> """{"type":"FeatureCollection","features":[]}"""
+            path == "/api/places/v1/charging/along" && chargersAlong -> {
+                val end = org.openwebmap.app.core.geo.decodePolyline(query.first { it.first == "line" }.second, 5).last()
+                """{"locations":[{"id":"c${requests.size}","name":"Charger ${requests.size}","lngLat":[${end.lon},${end.lat}],"connectors":[{"plug":"ccs","powerKw":150,"dc":true,"total":4}],"source":"bnetza"}],"fetched":{}}"""
+            }
             else -> return HttpResponse(404, "Not found")
         }
         return HttpResponse(200, body)

@@ -434,7 +434,9 @@ tests (Robolectric), and the map drawn into a surface is a device test.
 
 Category navigation, Car App Library 1.7, minimum car API level 2 (map buttons on the route
 preview need level 4, alerts level 5; both are guarded). Screens: map, search, destinations
-(home, work, saved, recent, nearby categories), route preview with up to three routes,
+(home, work, saved, recent, nearby categories), route preview with up to three routes (for
+an electric car whose range falls short, each says so, and "Charging stops" routes through the
+fast chargers the phone would suggest, as the web app's `EvStops.tsx`),
 navigation (with lanes, and "along the route" to add a stop). Spoken directions come from the
 shared session. The car's map shows live traffic beyond the route (speeds and reports of its
 view, `map/TrafficFeed.kt`, shared with the phone's map) unless traffic is switched off on the
