@@ -327,13 +327,14 @@ run_import() { # config file name (in data/transit/build), extra args...
   fi
   # (under the lock, any import container is a leftover: a killed run's, the timer's after
   # systemd stopped it …)
-  docker ps -aq --filter label=org.openwebmap.transit-import | xargs -r docker rm -f >/dev/null
+  # (this checkout's: the label holds its data/transit; another checkout has its own lock)
+  docker ps -aq --filter "label=org.openwebmap.transit-import=$T" | xargs -r docker rm -f >/dev/null
   docker rm -f "$IMPORT_NAME" >/dev/null 2>&1 || true # (one from before the label)
   local id peakfile="$T/build/.peak-memory"
   rm -f "$peakfile" # (an import that dies at once mustn't report the last one's peak)
   local start
   start=$(date +%s)
-  docker run -d --name "$IMPORT_NAME" --label org.openwebmap.transit-import=1 -u "$(id -u):$(id -g)" \
+  docker run -d --name "$IMPORT_NAME" --label "org.openwebmap.transit-import=$T" -u "$(id -u):$(id -g)" \
     --memory "$MEM" --memory-swap "$(( ${MEM%g} + 12 ))g" \
     -v "$T:/transit" "${osm_mount[@]}" -w /transit/build \
     "$MOTIS_IMAGE" /motis import -c "$cfg" -d data "$@" >/dev/null

@@ -3,7 +3,7 @@
 # sends this file along (so the serve host's checkout may be older) and runs it detached;
 # it can also be run by hand:
 #
-#   scripts/data/swap-staged.sh <checkout> [tiles] [search] [routing] [transit]
+#   scripts/data/swap-staged.sh <checkout> [tiles] [search] [routing] [transit] [transit-repair]
 #
 #   tiles    nothing to swap (the fetch renamed the files into data/tiles); checks the
 #            map fonts/sprites (data/assets) are there
@@ -19,7 +19,8 @@
 # restarted service must pass a health check (a real query, up to HEALTH_TIMEOUT s) before
 # the previous version is deleted; otherwise the previous version is put back and restarted
 # (the new one stays as X.failed / data/valhalla-next). An interrupted swap is repaired on the
-# next run: X.old back to X if X is missing, or if X.swapping says the new X wasn't verified.
+# next run: X.old back to X if X is missing, or if X.swapping says the new X wasn't verified
+# (that one goes back to X.next, or wherever it was staged: running the swap again resumes).
 # If docker compose can't say whether the service runs, nothing is swapped.
 #
 # Environment: SEARCH_DATA (default photon/photon_data), SEARCH_SERVICE (photon),
@@ -35,7 +36,7 @@
 # ROUTING_ROLLBACK and COMPOSE (default: docker compose -f <checkout>/infra/docker-compose.yml).
 set -euo pipefail
 
-[[ $# -ge 1 ]] || { echo "usage: $0 <checkout> [tiles] [search] [routing] [transit]" >&2; exit 1; }
+[[ $# -ge 1 ]] || { echo "usage: $0 <checkout> [tiles] [search] [routing] [transit] [transit-repair]" >&2; exit 1; }
 cd "$1"
 shift
 DATA="$PWD/data"
@@ -135,9 +136,19 @@ repair_dir() {
   local live="$DATA/$1" services=$2 up
   if [[ -f $live.swapping && -d $live.old ]]; then
     up="$(running_of "$services")" || return 1
-    log "data/$1: a swap wasn't verified (interrupted): back to the previous data"
-    run rm -rf "$live.failed" || return 1
-    if [[ -d $live ]]; then run mv "$live" "$live.failed" || return 1; fi
+    # the unverified data goes back where it was staged (the marker names it: .next for a
+    # fetch, .local for import-transit.sh), so running the swap again resumes it
+    local staged back
+    staged="$(cat "$live.swapping")"
+    [[ $staged =~ ^\.[a-z]+$ ]] || staged=.next
+    back="$live$staged"
+    [[ -e $back ]] && back="$live.failed"
+    log "data/$1: a swap wasn't verified (interrupted): back to the previous data, the new" \
+      "one to data/$1${back#"$live"}"
+    if [[ -d $live ]]; then
+      run rm -rf "$back" || return 1
+      run mv "$live" "$back" || return 1
+    fi
     run mv "$live.old" "$live" || return 1
     # shellcheck disable=SC2086 # a list of services
     if [[ -n $up ]]; then run "${COMPOSE[@]}" restart $up || return 1; fi
@@ -163,11 +174,14 @@ swap_dir() {
   up="$(running_of "$services")" || { echo "not swapped: can't tell whether $services run" >&2; return 1; }
   log "data/$1${STAGED:-.next} → data/$1 ($(du -sh "$next" | cut -f1))"
   run rm -rf "$live.old" || return 1
-  run touch "$live.swapping" || return 1
+  if [[ $DRY_RUN == 1 ]]; then echo "[dry-run] mark data/$1.swapping"; else echo "${STAGED:-.next}" >"$live.swapping" || return 1; fi
   if [[ -d $live ]]; then run mv "$live" "$live.old" || return 1; fi
   run mv "$next" "$live" || { [[ -d $live.old ]] && mv "$live.old" "$live"; rm -f "$live.swapping"; return 1; }
   if [[ " $up " != *" $service "* ]]; then
-    log "$service is not running — not restarted, not checked"
+    log "$service is not running — not checked"
+    # the others that run still read the old data (transit: the feed lists) until restarted
+    # shellcheck disable=SC2086 # a list of services
+    if [[ -n $up ]]; then run "${COMPOSE[@]}" restart $up || true; fi
     run rm -rf "$live.old"
     run rm -f "$live.swapping"
     return 0

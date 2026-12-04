@@ -145,7 +145,8 @@ publishers only with `TRANSIT_RT_FEEDS_FILE=data/transit/live/gtfsrt-feeds.json`
 import and refresh take one lock (`data/transit/.lock`): a manual download or import waits
 for the timer's refresh, a refresh skips while another job holds it. A swap restarts only
 the containers that run: with `transit` stopped for `pnpm dev:transit` it stays stopped
-(and the swap checks MOTIS alone). Plans go through the transit service
+(and the swap checks MOTIS alone). Restart `pnpm dev:transit` after an import: it reads
+the realtime and sharing feed lists only at start. Plans go through the transit service
 (`apps/transit`, container `transit` on `127.0.0.1:8096`, or `pnpm dev:transit` after
 `docker compose -p openwebmap stop transit`, same port): MOTIS has
 no street graph, the transit service computes the walks and shared-vehicle rides with

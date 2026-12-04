@@ -1,6 +1,6 @@
 // scripts/data/swap-staged.sh, the transit parts (import-transit.sh swaps its builds with it):
 // run against a stub `docker compose` and a stub gateway in a temporary checkout.
-import { execFile } from "node:child_process";
+import { execFile, spawn } from "node:child_process";
 import {
   chmodSync,
   existsSync,
@@ -167,17 +167,18 @@ describe("swap-staged.sh transit", () => {
 
   describe("after a swap interrupted before its check (a reboot)", () => {
     // what the renames leave: the unverified new data live, the verified one as live.old
-    const interrupted = () => {
+    // (the marker names where the new data was staged)
+    const interrupted = (staged = ".local") => {
       put("live", "unverified");
       put("live.old", "verified");
-      writeFileSync(join(T(), "live.swapping"), "");
+      writeFileSync(join(T(), "live.swapping"), `${staged}\n`);
     };
 
     it("transit-repair puts the verified data back and restarts", async () => {
       interrupted();
       const r = await swap(["transit-repair"]);
       expect(r.code, r.out).toBe(0);
-      expect([version("live"), version("live.failed"), version("live.old")]).toEqual([
+      expect([version("live"), version("live.local"), version("live.old")]).toEqual([
         "verified",
         "unverified",
         undefined,
@@ -186,8 +187,19 @@ describe("swap-staged.sh transit", () => {
       expect(composeCalls()).toContain("restart motis transit");
     });
 
+    it("running the swap again resumes a fetched build", async () => {
+      interrupted(".next");
+      const r = await swap(["transit"]);
+      expect(r.code, r.out).toBe(0);
+      expect([version("live"), version("live.next"), version("live.old")]).toEqual([
+        "unverified",
+        undefined,
+        undefined,
+      ]);
+    });
+
     it("a failing next swap still ends on the verified data", async () => {
-      interrupted();
+      interrupted(".next");
       put("live.next", "newer");
       healthy = false;
       expect((await swap(["transit"])).code).toBe(1);
@@ -202,6 +214,34 @@ describe("swap-staged.sh transit", () => {
       expect(existsSync(join(T(), "live.swapping"))).toBe(false);
       expect(composeCalls()).not.toContain("restart");
     });
+  });
+
+  it("keeps the failed data when a rollback stopped between its renames", async () => {
+    put("live.old", "verified");
+    put("live.failed", "new");
+    writeFileSync(join(T(), "live.swapping"), ".next\n");
+    expect((await swap(["transit-repair"])).code).toBe(0);
+    expect([version("live"), version("live.failed")]).toEqual(["verified", "new"]);
+  });
+
+  it("restarts the transit container even when MOTIS doesn't run (its feed lists)", async () => {
+    put("live", "old");
+    put("live.next", "new");
+    expect((await swap(["transit"], { STUB_PS: "transit" })).code).toBe(0);
+    expect(composeCalls()).toContain("restart transit");
+    expect(asked).toEqual([]);
+  });
+
+  it("waits for another transit data job's lock", async () => {
+    put("live", "old");
+    put("live.next", "new");
+    const holder = spawn("flock", [join(T(), ".lock"), "sleep", "2"]);
+    await new Promise((r) => setTimeout(r, 300));
+    const r = await swap(["transit"]);
+    holder.kill();
+    expect(r.code, r.out).toBe(0);
+    expect(r.out).toContain("waiting for another transit data job");
+    expect(version("live")).toBe("new");
   });
 
   it("restores live.old when the swap stopped between its renames", async () => {
