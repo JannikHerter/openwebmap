@@ -38,6 +38,7 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -787,7 +788,12 @@ private fun RouteCard(route: Route, index: Int, selected: Boolean, strings: AppS
         color = if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainer,
     ) {
         Column(Modifier.padding(12.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
+            // whole pieces go onto a next line on a narrow phone (one row squeezed the distance
+            // into a letter per line next to the arrival time)
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                itemVerticalAlignment = Alignment.CenterVertically,
+            ) {
                 Text(formatDuration(route.timeS, strings), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
                 // planned ahead: when it leaves and arrives; leaving now: when it arrives (web: `arriveAround`)
                 val context = LocalContext.current
@@ -795,14 +801,10 @@ private fun RouteCard(route: Route, index: Int, selected: Boolean, strings: AppS
                 Text(
                     if (at != null) clockSpan(context, at, at + (route.timeS * 1000).toLong())
                     else stringResource(R.string.arriveAround, clockTime(context, System.currentTimeMillis() + (route.timeS * 1000).toLong())),
-                    Modifier.padding(start = 12.dp).testTag("routeClock"),
+                    Modifier.testTag("routeClock"),
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-                Text(
-                    formatDistance(route.lengthM, locale),
-                    Modifier.padding(start = 12.dp).weight(1f),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
+                Text(formatDistance(route.lengthM, locale), color = MaterialTheme.colorScheme.onSurfaceVariant)
                 if (index == 0) Text(stringResource(R.string.fastest), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
             }
             val notes = buildList {
