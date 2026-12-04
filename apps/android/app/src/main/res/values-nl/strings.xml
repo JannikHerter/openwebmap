@@ -519,4 +519,17 @@
     <string name="junctionNotFound">Geen knooppunt %1$s in de buurt van het vertrekpunt.</string>
     <string name="junctionN">Knooppunt %1$s</string>
     <string name="junctionsFailed">De knooppuntroute kon nu niet worden gepland.</string>
+    <string name="directionsFromHere">Route vanaf hier</string>
+    <string name="measureDistance">Afstand meten</string>
+    <string name="measureHint">Tik op de kaart om punten toe te voegen.</string>
+    <string name="measureMore">Tik voor meer punten.</string>
+    <string name="undo">Ongedaan maken</string>
+    <string name="done">Klaar</string>
+    <string name="reachable">Bereikbaar binnen</string>
+    <string name="reachTitle">Binnen %1$s min bereikbaar</string>
+    <string name="reachLoading">Gebied wordt berekend…</string>
+    <string name="reachError">Het gebied kon niet worden berekend.</string>
+    <string name="reachHint">Het gekleurde gebied laat zien hoe ver je vanaf hier komt.</string>
+    <string name="reachHintCar">Het gekleurde gebied toont hoe ver je van hier komt. Autotijden houden rekening met actueel verkeer.</string>
+    <string name="minutesShort">%1$s min</string>
 </resources>

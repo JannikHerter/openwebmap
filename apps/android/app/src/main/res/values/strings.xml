@@ -520,4 +520,17 @@
     <string name="junctionNotFound">No junction %1$s near the start.</string>
     <string name="junctionN">Junction %1$s</string>
     <string name="junctionsFailed">The junction route could not be planned right now.</string>
+    <string name="directionsFromHere">Directions from here</string>
+    <string name="measureDistance">Measure distance</string>
+    <string name="measureHint">Tap the map to add points.</string>
+    <string name="measureMore">Tap to add more points.</string>
+    <string name="undo">Undo</string>
+    <string name="done">Done</string>
+    <string name="reachable">Reachable within</string>
+    <string name="reachTitle">Reachable in %1$s min</string>
+    <string name="reachLoading">Calculating area…</string>
+    <string name="reachError">Couldn\'t calculate the area.</string>
+    <string name="reachHint">The coloured area shows how far you get from here.</string>
+    <string name="reachHintCar">The coloured area shows how far you get from here. Car times include live traffic.</string>
+    <string name="minutesShort">%1$s min</string>
 </resources>

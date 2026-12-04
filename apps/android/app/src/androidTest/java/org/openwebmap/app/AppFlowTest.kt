@@ -472,6 +472,46 @@ class AppFlowTest {
     }
 
     @Test
+    fun aPlacesReachableAreaAndADistanceMeasuredFromAPin() {
+        org.junit.Assume.assumeFalse("the recorded answers", live)
+        launch()
+        lateinit var vm: AppViewModel
+        scenario!!.onActivity { vm = ViewModelProvider(it)[AppViewModel::class.java] }
+        searchAndChoose("Rudolfplatz")
+        waitForTag("placePanel")
+        // a place's card: the reachable area, 15 minutes, in the app's mode
+        compose.onNodeWithTag("reachChip").performScrollTo().performClick()
+        waitForTag("reachPanel")
+        waitForText(app.getString(R.string.reachTitle, 15))
+        compose.onNodeWithTag("reach-30").performClick()
+        waitForText(app.getString(R.string.reachTitle, 30))
+        compose.waitUntil(10_000) { vm.ui.value.reach?.load == org.openwebmap.app.ui.Load.DONE }
+        assertEquals(1, vm.ui.value.reach?.area?.size)
+        assertEquals(0, shown("reachError"))
+        pressBack()
+        waitForTag("placePanel")
+        // a pin: measuring starts at it, every tap adds a point, undo takes the last off
+        InstrumentationRegistry.getInstrumentation().runOnMainSync { vm.onMapLongPress(LngLat(6.94, 50.94)) }
+        waitForText(app.getString(R.string.droppedPin))
+        compose.onNodeWithTag("measureChip").performScrollTo().performClick()
+        waitForTag("measurePanel")
+        waitForText(app.getString(R.string.measureHint))
+        InstrumentationRegistry.getInstrumentation().runOnMainSync {
+            vm.onMapTapped(LngLat(6.95, 50.94))
+            vm.onMapTapped(LngLat(6.96, 50.94))
+        }
+        compose.waitUntil(5_000) { vm.ui.value.measure?.size == 3 }
+        waitForText(app.getString(R.string.measureMore))
+        compose.onNodeWithTag("measureUndo").performClick()
+        compose.waitUntil(5_000) { vm.ui.value.measure?.size == 2 }
+        // about 700 m between the two points left
+        compose.onNodeWithTag("measureTotal").assertTextEquals("700 m")
+        compose.onNodeWithTag("measureDone").performClick()
+        waitForTag("placePanel")
+        assertNull(vm.ui.value.measure)
+    }
+
+    @Test
     fun aStationTheSearchIndexDoesNotKnowStillGetsItsDepartures() {
         org.junit.Assume.assumeFalse("the recorded answers", live)
         launch()

@@ -204,6 +204,12 @@ OwmApp.kt      AppContainer: everything that lives as long as the process
   card, a town's name the town, an empty spot (zoomed in from 9) a pin with its address; a
   long press drops a pin anywhere. While a route is planned an empty spot does nothing. A
   place tapped low on the map is moved above the opening sheet.
+- **Reachable area and measuring** (the web app's `reach/` and `measure/`): every card has
+  "Reachable within" (`Router.isochrone`, `core/api/Isochrone.kt`: the area reachable in 10,
+  15, 30 or 60 minutes by car, bike or on foot, with the route options and, by car, live
+  traffic); a pin's card also has "Directions from here" and "Measure distance" (what the web
+  app's map menu offers at a spot: the phone's long press opens that pin's card). While
+  measuring every tap on the map is a point; a dashed line, its length, undo and done.
 - **Around a place**: on a phone the search bar and the category chips stay over the map while
   a place card is open, and look around that place ("Search near Nordsee", supermarkets
   there); a wide screen has the chips in the card. Back from a result goes to the list, back

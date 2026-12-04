@@ -73,6 +73,9 @@ const ICONS: Record<string, string> = {
   // the route's traffic lights (RoadBreakdown.tsx)
   traffic_light: "traffic-cone",
   download: "download",
+  // the reachable area and distance measuring (reach/ReachPanel.tsx, measure/MeasureTool.tsx)
+  timer: "timer",
+  ruler: "ruler",
   navigation: "navigation",
   north: "navigation-2",
   settings: "settings",

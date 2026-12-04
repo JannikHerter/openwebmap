@@ -11,6 +11,8 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -26,6 +28,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.AssistChip
 import androidx.compose.material3.FilterChip
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.material3.HorizontalDivider
@@ -120,6 +123,8 @@ fun PanelContent(
         Panel.SAVED -> SavedPanel(vm, saved)
         Panel.SETTINGS -> SettingsPanel(vm, prefs)
         Panel.OFFLINE -> OfflinePanel(vm, ui, prefs)
+        Panel.REACH -> ui.reach?.let { ReachPanel(vm, it) }
+        Panel.MEASURE -> ui.measure?.let { MeasurePanel(vm, it) }
     }
 }
 
@@ -369,6 +374,7 @@ private fun SearchPanel(vm: AppViewModel, ui: UiState, saved: Places, fix: Fix?)
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun PlacePanel(vm: AppViewModel, ui: UiState, place: Place, saved: Places, prefs: Prefs, fix: Fix?, nearbyChips: Boolean) {
     val context = LocalContext.current
@@ -421,7 +427,7 @@ private fun PlacePanel(vm: AppViewModel, ui: UiState, place: Place, saved: Place
                 OwmIcon(R.drawable.ic_share, stringResource(R.string.share), size = 18.dp)
             }
         }
-        Row(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        FlowRow(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             FilterChip(
                 selected = entry?.label == PlaceLabel.HOME,
                 onClick = { vm.toggleLabel(place, PlaceLabel.HOME) },
@@ -434,6 +440,27 @@ private fun PlacePanel(vm: AppViewModel, ui: UiState, place: Place, saved: Place
                 label = { Text(stringResource(R.string.work)) },
                 leadingIcon = { OwmIcon(R.drawable.ic_work, null, size = 18.dp) },
             )
+            // what the web app offers on its cards and its map menu at a spot
+            AssistChip(
+                onClick = { vm.showReach(place) },
+                label = { Text(stringResource(R.string.reachable)) },
+                leadingIcon = { OwmIcon(R.drawable.ic_timer, null, size = 18.dp) },
+                modifier = Modifier.testTag("reachChip"),
+            )
+            if (place.isPin) {
+                AssistChip(
+                    onClick = { vm.directionsFrom(place) },
+                    label = { Text(stringResource(R.string.directionsFromHere)) },
+                    leadingIcon = { OwmIcon(R.drawable.ic_depart, null, size = 18.dp) },
+                    modifier = Modifier.testTag("fromHereChip"),
+                )
+                AssistChip(
+                    onClick = { vm.startMeasure(place.lngLat) },
+                    label = { Text(stringResource(R.string.measureDistance)) },
+                    leadingIcon = { OwmIcon(R.drawable.ic_ruler, null, size = 18.dp) },
+                    modifier = Modifier.testTag("measureChip"),
+                )
+            }
         }
         // the list and a private note, once it is saved (web: SavedDetails)
         if (entry != null) SavedDetails(vm, place, entry, saved.saved)

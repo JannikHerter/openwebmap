@@ -476,9 +476,28 @@ class MapController(private val context: Context, val map: MapLibreMap) {
             LineLayer("owm-sketch-line", SRC_SKETCH).withProperties(
                 lineCap(Property.LINE_CAP_ROUND),
                 lineJoin(Property.LINE_JOIN_ROUND),
+                lineColor(Expression.coalesce(get("outline"), get("color"))),
+                lineWidth(get("width")),
+            ).withFilter(Expression.neq(get("kind"), literal("measure"))),
+        )
+        // the measured line: dashed and dark, in a white casing that keeps it seen on the dark map and on imagery
+        style.addLayer(
+            LineLayer("owm-sketch-measure-casing", SRC_SKETCH).withProperties(
+                lineCap(Property.LINE_CAP_ROUND),
+                lineJoin(Property.LINE_JOIN_ROUND),
+                lineColor("#ffffff"),
+                lineWidth(5.5f),
+                lineOpacity(0.9f),
+            ).withFilter(Expression.all(eq(get("kind"), literal("measure")), eq(Expression.geometryType(), literal("LineString")))),
+        )
+        style.addLayer(
+            LineLayer("owm-sketch-measure", SRC_SKETCH).withProperties(
+                lineCap(Property.LINE_CAP_ROUND),
+                lineJoin(Property.LINE_JOIN_ROUND),
                 lineColor(get("color")),
                 lineWidth(get("width")),
-            ),
+                lineDasharray(arrayOf(2f, 1.5f)),
+            ).withFilter(Expression.all(eq(get("kind"), literal("measure")), eq(Expression.geometryType(), literal("LineString")))),
         )
         style.addLayer(
             CircleLayer("owm-sketch-dots", SRC_SKETCH).withProperties(
@@ -677,6 +696,7 @@ class MapController(private val context: Context, val map: MapLibreMap) {
                     props.apply {
                         addProperty("opacity", item.opacity)
                         addProperty("width", 2f)
+                        item.outline?.let { addProperty("outline", it) }
                     },
                 )
             }

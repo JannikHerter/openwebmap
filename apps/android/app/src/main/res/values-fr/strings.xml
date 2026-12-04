@@ -519,4 +519,17 @@
     <string name="junctionNotFound">Aucun point-nœud %1$s près du départ.</string>
     <string name="junctionN">Point-nœud %1$s</string>
     <string name="junctionsFailed">L\'itinéraire par points-nœuds n\'a pas pu être planifié pour le moment.</string>
+    <string name="directionsFromHere">Itinéraire depuis ici</string>
+    <string name="measureDistance">Mesurer une distance</string>
+    <string name="measureHint">Touchez la carte pour ajouter des points.</string>
+    <string name="measureMore">Touchez pour ajouter d\'autres points.</string>
+    <string name="undo">Annuler</string>
+    <string name="done">Terminé</string>
+    <string name="reachable">Accessible en</string>
+    <string name="reachTitle">Accessible en %1$s min</string>
+    <string name="reachLoading">Calcul de la zone…</string>
+    <string name="reachError">La zone n\'a pas pu être calculée.</string>
+    <string name="reachHint">La zone colorée montre jusqu\'où vous allez depuis ici.</string>
+    <string name="reachHintCar">La zone colorée montre jusqu\'où vous allez depuis ici. Les temps en voiture tiennent compte du trafic en direct.</string>
+    <string name="minutesShort">%1$s min</string>
 </resources>

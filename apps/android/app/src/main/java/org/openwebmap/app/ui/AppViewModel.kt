@@ -29,6 +29,8 @@ import org.openwebmap.app.core.api.DepartureBoard
 import org.openwebmap.app.core.api.Forecast
 import org.openwebmap.app.core.api.PlaceMedia
 import org.openwebmap.app.core.api.RoutingException
+import org.openwebmap.app.core.api.REACH_DEFAULT_MINUTES
+import org.openwebmap.app.core.api.Rings
 import org.openwebmap.app.core.api.TransitException
 import org.openwebmap.app.core.api.TransitItinerary
 import org.openwebmap.app.core.api.TransitPlan
@@ -149,7 +151,16 @@ import kotlin.math.max
 import kotlin.math.pow
 
 /** What the panel (bottom sheet on phones, side panel on wide screens) shows. */
-enum class Panel { HOME, SEARCH, PLACE, CATEGORY, DIRECTIONS, STEPS, TRANSIT_TRIP, EVENT, SAVED, SETTINGS, OFFLINE }
+enum class Panel { HOME, SEARCH, PLACE, CATEGORY, DIRECTIONS, STEPS, TRANSIT_TRIP, EVENT, SAVED, SETTINGS, OFFLINE, REACH, MEASURE }
+
+/** "Reachable within 15 min by bike" around a place (web: reach/ReachPanel.tsx). */
+data class ReachUi(
+    val place: Place,
+    val mode: TravelMode,
+    val minutes: Int = REACH_DEFAULT_MINUTES,
+    val load: Load = Load.LOADING,
+    val area: List<Rings> = emptyList(),
+)
 
 /** What a search result is used for (`VIA`: a stop on the way, see `UiState.viaIndex`). */
 enum class SearchTarget { EXPLORE, FROM, TO, VIA }
@@ -267,6 +278,10 @@ data class UiState(
     val offlineLoad: Load = Load.IDLE,
     /** A region the server offers for where the map is, not on the phone yet: offered on the map. */
     val offlineOffer: OfflineRegion? = null,
+    /** The reachable area around a place (its panel). */
+    val reach: ReachUi? = null,
+    /** The points of a distance being measured: taps on the map add points (web: state.tsx `measure`). */
+    val measure: List<LngLat>? = null,
 ) {
     val panel: Panel get() = stack.last()
     val route: Route? get() = routes.getOrNull(selectedRoute)
@@ -341,6 +356,11 @@ data class RadarUi(val frames: RadarFrames? = null, val failed: Boolean = false,
 
 /** Panels of a route being planned or looked at: a tap on the map's empty spots leaves them be. */
 private val ROUTE_PANELS = setOf(Panel.DIRECTIONS, Panel.STEPS, Panel.TRANSIT_TRIP)
+
+/** The reachable area's colours and the measured line's (web: ReachPanel.tsx, MeasureTool.tsx). */
+private const val REACH_FILL = "#16a34a"
+private const val REACH_LINE = "#15803d"
+private const val MEASURE_COLOR = "#111827"
 
 sealed interface CameraCommand {
     data class FlyTo(val at: LngLat, val zoom: Double?) : CameraCommand
@@ -553,6 +573,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 Panel.CATEGORY -> next.copy(category = null, categoryPlaces = emptyList(), categoryLive = emptyMap(), chargerFilters = emptySet(), openOnly = false, categoryMoved = false)
                 Panel.EVENT -> next.copy(event = null)
                 Panel.SEARCH -> next.copy(query = "", results = emptyList(), searchLoad = Load.IDLE)
+                Panel.REACH -> next.copy(reach = null)
+                Panel.MEASURE -> next.copy(measure = null)
                 else -> next
             }
             next
@@ -563,6 +585,11 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             alongJob?.cancel()
         }
         if (left == Panel.PLACE) extrasJob?.cancel()
+        if (left == Panel.REACH) {
+            reachJob?.cancel()
+            setSketch("reach", emptyList())
+        }
+        if (left == Panel.MEASURE) setSketch("measure", emptyList())
         // back from what was looked for around a place (whose card a result of it replaced):
         // that place again, not the bare map (as the web app)
         val near = s.near
@@ -585,6 +612,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         routeJob?.cancel()
         incidentsJob?.cancel()
         extrasJob?.cancel()
+        reachJob?.cancel()
+        setSketch("reach", emptyList())
+        setSketch("measure", emptyList())
         // everything of the panels goes; what the map is drawn from does not change with them
         _ui.update {
             UiState(
@@ -1013,6 +1043,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     fun onMapLongPress(at: LngLat) {
         if (nav.value != null) return
+        if (_ui.value.measure != null) return measureAdd(at)
         showPlace(pin(at), moveMap = false)
     }
 
@@ -1023,6 +1054,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
      * replace it).
      */
     fun onMapTapped(at: LngLat) {
+        if (_ui.value.measure != null) return measureAdd(at)
         if (nav.value != null || viewZoom < 9.0 || _ui.value.panel in ROUTE_PANELS) return
         showPlace(pin(at), moveMap = false)
     }
@@ -1501,6 +1533,101 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             }
             _ui.update { it.copy(meeting = found, meetingLoad = Load.DONE) }
         }
+    }
+
+    /**
+     * "Directions from here" (web: the map's menu): the place as the start of the trip planned,
+     * or of a new one whose destination is chosen next.
+     */
+    fun directionsFrom(place: Place) {
+        if (Panel.DIRECTIONS in _ui.value.stack) {
+            while (_ui.value.panel != Panel.DIRECTIONS && back()) Unit
+            _ui.update { it.copy(from = place, track = null) }
+            loadRoutes()
+            return
+        }
+        _ui.update {
+            it.copy(
+                from = place, to = null, via = emptyList(), routes = emptyList(), selectedRoute = 0, incidents = emptyList(),
+                transit = null, itinerary = null, tripTime = null, arriveBy = false, linkOptions = null,
+                track = null, meeting = emptyList(), meetingLoad = Load.IDLE,
+            )
+        }
+        push(Panel.DIRECTIONS)
+        openSearch(SearchTarget.TO)
+    }
+
+    // ---- reachable area (web: reach/ReachPanel.tsx) ----------------------------------------
+
+    private var reachJob: Job? = null
+
+    /** The area reachable from a place; by foot for someone who plans by public transport (isochrones are streets only). */
+    fun showReach(place: Place) {
+        val p = prefs.value
+        _ui.update { it.copy(reach = ReachUi(place, if (p.transit) TravelMode.WALK else p.mode, it.reach?.minutes ?: REACH_DEFAULT_MINUTES)) }
+        push(Panel.REACH)
+        loadReach()
+    }
+
+    fun setReachMinutes(minutes: Int) {
+        _ui.update { it.copy(reach = it.reach?.copy(minutes = minutes)) }
+        loadReach()
+    }
+
+    /** As the web app's mode tabs: the app's travel mode, directions included. */
+    fun setReachMode(mode: TravelMode) {
+        c.settings.update { it.copy(mode = mode, transit = false) }
+        _ui.update { it.copy(reach = it.reach?.copy(mode = mode)) }
+        loadReach()
+    }
+
+    private fun loadReach() {
+        val reach = _ui.value.reach ?: return
+        reachJob?.cancel()
+        _ui.update { it.copy(reach = it.reach?.copy(load = Load.LOADING)) }
+        val options = routing
+        reachJob = viewModelScope.launch {
+            val area = try {
+                c.router.isochrone(reach.place.lngLat, reach.minutes, reach.mode, options)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                setSketch("reach", emptyList())
+                _ui.update { it.copy(reach = it.reach?.copy(load = Load.ERROR, area = emptyList())) }
+                return@launch
+            }
+            _ui.update { it.copy(reach = it.reach?.copy(load = Load.DONE, area = area)) }
+            setSketch("reach", area.map { Sketch.Area(it, "reach", REACH_FILL, 0.18f, outline = REACH_LINE) })
+            _camera.trySend(CameraCommand.Fit(bboxOf(area.flatMap { it.first() } + reach.place.lngLat)))
+        }
+    }
+
+    // ---- distance measuring (web: measure/MeasureTool.tsx) ---------------------------------
+
+    fun startMeasure(at: LngLat) {
+        _ui.update { it.copy(measure = listOf(at)) }
+        push(Panel.MEASURE)
+        drawMeasure()
+    }
+
+    fun measureAdd(at: LngLat) {
+        _ui.update { s -> s.measure?.let { s.copy(measure = it + at) } ?: s }
+        drawMeasure()
+    }
+
+    /** The last point off again; the first stays. */
+    fun measureUndo() {
+        _ui.update { s -> s.measure?.takeIf { it.size > 1 }?.let { s.copy(measure = it.dropLast(1)) } ?: s }
+        drawMeasure()
+    }
+
+    private fun drawMeasure() {
+        val points = _ui.value.measure.orEmpty()
+        setSketch(
+            "measure",
+            listOfNotNull(points.takeIf { it.size > 1 }?.let { Sketch.Path(it, "measure", MEASURE_COLOR, 2.5f) }) +
+                points.map { Sketch.Dot(it, "measure", MEASURE_COLOR) },
+        )
     }
 
     /** The link of the trip on the screen, for the web app and this app (web: RouteActions' share). */

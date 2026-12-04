@@ -519,4 +519,17 @@
     <string name="junctionNotFound">Kein Knotenpunkt %1$s in der Nähe des Starts.</string>
     <string name="junctionN">Knotenpunkt %1$s</string>
     <string name="junctionsFailed">Die Knotenpunkt-Route konnte gerade nicht geplant werden.</string>
+    <string name="directionsFromHere">Route von hier</string>
+    <string name="measureDistance">Entfernung messen</string>
+    <string name="measureHint">Tippen Sie auf die Karte, um Punkte zu setzen.</string>
+    <string name="measureMore">Tippen für weitere Punkte.</string>
+    <string name="undo">Rückgängig</string>
+    <string name="done">Fertig</string>
+    <string name="reachable">Erreichbar in</string>
+    <string name="reachTitle">In %1$s Min. erreichbar</string>
+    <string name="reachLoading">Fläche wird berechnet …</string>
+    <string name="reachError">Die Fläche konnte nicht berechnet werden.</string>
+    <string name="reachHint">Die farbige Fläche zeigt, wie weit Sie von hier aus kommen.</string>
+    <string name="reachHintCar">Die farbige Fläche zeigt, wie weit Sie von hier aus kommen. Autofahrzeiten berücksichtigen den aktuellen Verkehr.</string>
+    <string name="minutesShort">%1$s min</string>
 </resources>

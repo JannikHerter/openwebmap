@@ -954,6 +954,17 @@ class Router(
         return toRoute(trip, "track", mode, costing, arriveAtStop)
     }
 
+    /** The area reachable from `at` within `minutes` (web: isochrone.ts `fetchIsochrone`). */
+    suspend fun isochrone(at: LngLat, minutes: Int, mode: TravelMode, options: RouteOptions): List<Rings> {
+        val res = try {
+            http.postJson("/api/route/isochrone", isochroneBody(at, minutes, mode, options).toString())
+        } catch (e: ApiException) {
+            throw RoutingException(e.message ?: "isochrone", noRoute = false)
+        }
+        val error = runCatching { lenientJson.decodeFromString<VResponse>(res.body).error }.getOrNull()
+        return parseIsochrone(res.body)?.takeIf { res.ok } ?: throw RoutingException(error ?: "isochrone failed: HTTP ${res.status}")
+    }
+
     /**
      * How long each source takes to each target (`sources_to_targets`), in seconds; null where
      * there is no way. Throws ApiException when the router doesn't answer.

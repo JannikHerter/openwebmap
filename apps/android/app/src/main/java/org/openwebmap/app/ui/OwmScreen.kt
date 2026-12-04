@@ -151,6 +151,8 @@ fun OwmScreen(vm: AppViewModel, fold: Fold?, requestLocation: () -> Unit) {
             }
 
             override fun onTap(tap: MapTap, at: LngLat) {
+                // measuring: every tap is a point, also on a label or a marker (web: MapInteractions)
+                if (vm.ui.value.measure != null) return vm.measureAdd(at)
                 when (tap) {
                     is MapTap.Event -> vm.openEvent(tap.id)
                     // not while the routes are being replaced (their cards can't be chosen either)
@@ -460,7 +462,7 @@ private fun MapEffects(
                     if (!prefs.transit) ui.meeting.forEach { add(it.place to "along") }
                     // the suggested charging stops, before they are added (web: EvStops.tsx's green dots)
                     if (!prefs.transit) ui.ev?.stops?.forEach { add(org.openwebmap.app.core.model.Place(id = it.location.id, name = it.location.name.orEmpty(), lngLat = it.location.at) to "charge") }
-                } else {
+                } else if (ui.panel != Panel.MEASURE) {
                     ui.place?.let { add(it to "selected") }
                 }
             }

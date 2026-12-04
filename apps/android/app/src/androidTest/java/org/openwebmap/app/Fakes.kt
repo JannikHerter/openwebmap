@@ -76,6 +76,7 @@ class FakeHttp(private val context: Context) : Http {
             "/api/route/route" -> HttpResponse(200, fixture("route-car.json"))
             "/api/route/trace_attributes" -> HttpResponse(200, """{"edges":[]}""")
             "/api/route/trace_route" -> HttpResponse(200, """{"trip":{"summary":{"time":400}}}""")
+            "/api/route/isochrone" -> HttpResponse(200, fixture("isochrone.json"))
             else -> HttpResponse(404, "Not found")
         }
     }
