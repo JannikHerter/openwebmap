@@ -145,7 +145,6 @@ fun OwmScreen(vm: AppViewModel, fold: Fold?, requestLocation: () -> Unit) {
                         Notice.LOCATION_OFF -> R.string.locationOff
                         Notice.LOCATION_REFUSED -> R.string.locationRefused
                         Notice.SERVER_SAVED -> R.string.serverSaved
-                        Notice.SERVER_INVALID -> R.string.serverInvalid
                         Notice.TRIP_RUNNING -> R.string.tripRunning
                         Notice.LOCAL_NETWORK_REFUSED -> R.string.localNetworkRefused
                         Notice.TRANSFER_NONE -> R.string.transferNone
