@@ -472,6 +472,35 @@ describe("swap-staged.sh transit", () => {
     expect([version("live"), version("live.failed")]).toEqual(["verified", "new"]);
   });
 
+  it.each([1, 2])(
+    "never takes the verified data for a first swap when a swap is cut off before rename %i",
+    async (n) => {
+      // an `mv` that kills the script before its n-th call (a reboot there), then a repair while
+      // the check fails. (With the marker written before "live → live.old", a cut before that
+      // rename left verified data under a marker saying it was an unchecked first swap.)
+      const bin = join(root, "bin");
+      mkdirSync(bin);
+      writeFileSync(
+        join(bin, "mv"),
+        `#!/bin/sh\nif [ -n "$STUB_MV_DIE" ]; then c=$(($(cat "$STUB_MV_COUNT" 2>/dev/null || echo 0) + 1)); echo $c >"$STUB_MV_COUNT"; [ "$c" = "$STUB_MV_DIE" ] && kill -KILL $PPID && exit 1; fi\nexec /usr/bin/env PATH=/usr/bin:/bin mv "$@"\n`,
+      );
+      chmodSync(join(bin, "mv"), 0o755);
+      const path = `${bin}:${process.env.PATH ?? ""}`;
+      put("live", "verified");
+      put("live.next", "new");
+      const env = { PATH: path, STUB_MV_DIE: String(n), STUB_MV_COUNT: join(root, "mv-count") };
+      expect((await swap(["transit"], env)).code).not.toBe(0);
+      healthy = false;
+      await swap(["transit-repair"], { PATH: path });
+      expect(version("live")).toBe("verified");
+      expect(existsSync(join(T(), "live.swapping"))).toBe(false);
+      // the staged data is still there for the next swap, which then passes
+      healthy = true;
+      expect((await swap(["transit"], { PATH: path })).code).toBe(0);
+      expect(version("live")).toBe("new");
+    },
+  );
+
   it("restarts the transit container after an interrupted first swap with MOTIS stopped", async () => {
     put("live", "first");
     writeFileSync(join(T(), "live.swapping"), ".next\n");

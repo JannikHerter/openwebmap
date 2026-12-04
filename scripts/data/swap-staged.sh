@@ -21,7 +21,8 @@
 # (the new one stays as X.failed / data/valhalla-next). An interrupted swap is repaired on the
 # next run: X.old back to X if X is missing, or if X.swapping says the new X wasn't verified
 # (that one goes back to X.next, or wherever it was staged: running the swap again resumes).
-# A rollback whose restart or check failed is retried first (X.restore).
+# A restart that is still pending (X.restore: a rollback, or services that didn't run) is
+# retried first, or left to the next swap's own restart when staged data is waiting.
 # If docker compose can't say whether the service runs, nothing is swapped.
 #
 # Exit status: 0; 1 a part failed; 3 (only from transit-repair, run alone as
@@ -148,10 +149,10 @@ remember_restart() { # <path below data/> <services> <check>
 }
 
 # restart_pending <path below data/>: does what X.restore says (nothing without it): 0 done,
-# 3 not (yet), 2 compose can't tell what runs. Only those of its services that run now are restarted: one that doesn't run
-# may have been stopped on purpose (pnpm dev:transit …) or have failed to start; this can't
-# tell, so it doesn't start it and the note stays (status 3) until a swap with the services
-# as they are then has passed.
+# 3 not (yet), 2 compose can't tell what runs. Only those of its services that run now are
+# restarted: one that doesn't run may have been stopped on purpose (pnpm dev:transit …) or
+# have failed to start; this can't tell, so it doesn't start it and the note stays (status 3)
+# until a swap with the services as they are then has passed.
 restart_pending() {
   local live="$DATA/$1" listed up check
   [[ -f $live.restore ]] || return 0
@@ -274,15 +275,10 @@ repair_dir() {
 # swap_dir <path below data/> <compose services>: data/X$STAGED (default X.next) → data/X
 swap_dir() {
   local live="$DATA/$1" services=$2
-  local service=${services%% *} next="$DATA/$1${STAGED:-.next}" up check rc=0
-  repair_dir "$1" "$services" "$next" || rc=$?
-  # only a restart on the previous data is pending: the staged data gets its own check, and
-  # passing it ends that (a broken previous version mustn't block the one that fixes it)
-  if [[ $rc == 3 && -d $next ]]; then
-    log "data/$1: trying the staged data anyway"
-  elif [[ $rc != 0 ]]; then
-    return 1
-  fi
+  local service=${services%% *} next="$DATA/$1${STAGED:-.next}" up check
+  # with staged data, repair_dir leaves a pending restart (X.restore) to this swap: its own
+  # restart and check end it (a broken previous version mustn't block the one that fixes it)
+  repair_dir "$1" "$services" "$next" || return 1
   if [[ ! -d $next ]]; then
     [[ -d "$next.partial" ]] && echo "data/$1${STAGED:-.next}.partial: the fetch didn't finish" >&2
     echo "no staged data/$1${STAGED:-.next} — skipped" >&2
@@ -294,8 +290,14 @@ swap_dir() {
   check="$(check_for "$service" "$up")"
   log "data/$1${STAGED:-.next} → data/$1 ($(du -sh "$next" | cut -f1))"
   run rm -rf "$live.old" || return 1
-  if [[ $DRY_RUN == 1 ]]; then echo "[dry-run] mark data/$1.swapping"; else echo "${STAGED:-.next}" >"$live.swapping" || return 1; fi
+  # X → X.old before the marker: a marker without X.old must mean a first swap (no previous
+  # data), never verified data that only hadn't been moved yet
   if [[ -d $live ]]; then run mv -T "$live" "$live.old" || return 1; fi
+  if [[ $DRY_RUN == 1 ]]; then
+    echo "[dry-run] mark data/$1.swapping"
+  else
+    echo "${STAGED:-.next}" >"$live.swapping" || { [[ -d $live.old ]] && mv -T "$live.old" "$live"; return 1; }
+  fi
   run mv -T "$next" "$live" || { [[ -d $live.old ]] && mv -T "$live.old" "$live"; rm -f "$live.swapping"; return 1; }
   if [[ " $up " != *" $service "* ]]; then
     log "$service is not running — not checked"
