@@ -532,4 +532,6 @@
     <string name="reachHint">La zone colorée montre jusqu\'où vous allez depuis ici.</string>
     <string name="reachHintCar">La zone colorée montre jusqu\'où vous allez depuis ici. Les temps en voiture tiennent compte du trafic en direct.</string>
     <string name="minutesShort">%1$s min</string>
+    <string name="landmarkAt">au niveau de %1$s</string>
+    <string name="landmarkSpoken">Près de %1$s.</string>
 </resources>

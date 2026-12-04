@@ -220,6 +220,8 @@ data class NavState(
     /** Busy stretches of the route now, for colouring its line. */
     val congestion: List<CongestionSpan> = emptyList(),
     val simulated: Boolean = false,
+    /** A named landmark at the next turn ("at Aral"), from the map's POIs (web: Navigation.tsx `useLandmark`). */
+    val landmark: String? = null,
 ) {
     val turnShown: TurnShown
         get() = when {
@@ -267,6 +269,32 @@ class NavigationSession(
     private val trafficKnown: () -> Boolean = { true },
 ) {
     private val _state = MutableStateFlow<NavState?>(null)
+
+    /** The map's POIs, for a landmark at the next turn: the phone's or the car's map, while one is there. */
+    var landmarks: LandmarkLookup? = null
+
+    // the landmark of which turn, what it is, and how often it was looked for (from afar, 400 m, 150 m)
+    private var landmarkKey: String? = null
+    private var landmarkName: String? = null
+    private var landmarkAsked = 0
+
+    /** The landmark at the next turn; looked for again as the car comes closer (the tiles around it may still have been loading). */
+    private fun landmarkAt(route: Route, progress: Progress): String? {
+        val key = "${route.id}:${progress.nextIndex}"
+        if (key != landmarkKey) {
+            landmarkKey = key
+            landmarkName = null
+            landmarkAsked = 0
+        }
+        val d = progress.distanceToNextM
+        val stage = if (d < 150) 2 else if (d < 400) 1 else 0
+        if (landmarkName == null && stage >= landmarkAsked) {
+            landmarkAsked = stage + 1
+            val at = landmarkSpot(route, progress.next.takeIf { progress.nextIndex >= 0 }) ?: return null
+            landmarkName = nearestLandmark(landmarks?.poisNear(at, LANDMARK_M).orEmpty(), at)
+        }
+        return landmarkName
+    }
 
     /** Null while not navigating. */
     val state: StateFlow<NavState?> = _state.asStateFlow()
@@ -508,6 +536,7 @@ class NavigationSession(
             ahead = shown.firstOrNull().takeIf { guided },
             speedLimit = progress?.takeIf { guided }?.let { p -> speedLimits?.let { speedLimitAt(it, p.snap.alongM) } },
             lanes = progress?.takeIf { guided && it.distanceToNextM < LANES_SHOWN_M }?.let { p -> laneMap?.get(p.nextIndex) },
+            landmark = progress?.takeIf { guided }?.let { landmarkAt(route, it) },
         )
         if (progress == null) {
             _state.value = s
@@ -556,7 +585,7 @@ class NavigationSession(
         // (not from a fix as vague as the route is wide: it may lie on the way back, or 100 m
         // ahead, and a turn said early is not said again when the car gets there)
         if (guided && accuracy < OFF_ROUTE_M) {
-            announceManeuver(route, progress, fix)
+            announceManeuver(route, progress, fix, s.landmark)
             announceTraffic(shown, progress)
         }
         // said also from a car park beside the route; queued behind a turn prompt of this
@@ -719,7 +748,7 @@ class NavigationSession(
         )
     }
 
-    private fun announceManeuver(route: Route, progress: Progress, fix: Fix) {
+    private fun announceManeuver(route: Route, progress: Progress, fix: Fix, landmark: String?) {
         val next = progress.next ?: return
         val d = progress.distanceToNextM
         val speed = fix.speedMps ?: 13.0
@@ -729,7 +758,7 @@ class NavigationSession(
         if (d < max(60.0, speed * 7) && spoken.add("$key:pre")) {
             spoken.add("$key:alert")
             val text = withOneLanguage(next.verbalPre ?: next.instruction, next.streetNames, strings.language)
-            say(tidyInstruction(text, strings.language), interrupt)
+            say(withLandmark(tidyInstruction(text, strings.language), landmark, strings::landmarkSpoken), interrupt)
         } else if (d < earlyPromptM(speed) && d > 150 && spoken.add("$key:alert")) {
             // the early prompt says how far: the same words as at the turn could make drivers
             // turn into an earlier street

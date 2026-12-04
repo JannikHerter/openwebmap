@@ -138,7 +138,7 @@ class NavigationScreen(private val env: CarEnv) : Screen(env.carContext) {
             )
             state.turnShown == TurnShown.LIVE && progress != null && next != null -> {
                 val info = RoutingInfo.Builder()
-                    .setCurrentStep(carStep(carContext, next, strings.language, state.lanes), carDistance(progress.distanceToNextM))
+                    .setCurrentStep(carStep(carContext, next, strings.language, state.lanes, state.landmark), carDistance(progress.distanceToNextM))
                 val after = progress.after
                 if (after != null && showsNextStep(progress)) info.setNextStep(carStep(carContext, after, strings.language))
                 template.setNavigationInfo(info.build())

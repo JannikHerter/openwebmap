@@ -245,6 +245,10 @@ private fun Banner(state: NavState, voiceUnavailable: Boolean, strings: AppStrin
                             maxLines = 3,
                             overflow = TextOverflow.Ellipsis,
                         )
+                        // a landmark at the turn, from the map's POIs (web: Navigation.tsx's nav-sub)
+                        state.landmark?.let {
+                            Text(stringResource(R.string.landmarkAt, it), Modifier.testTag("navLandmark"), fontSize = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
                         next.sign?.let { SignLine(it) }
                     }
                 }

@@ -512,6 +512,28 @@ class AppFlowTest {
     }
 
     @Test
+    fun theMapsOwnPoisNameALandmarkAtATurn() {
+        // the tiles come from the gateway (as every test's): a fuel station of the basemap in Köln
+        launch()
+        lateinit var vm: AppViewModel
+        scenario!!.onActivity { vm = ViewModelProvider(it)[AppViewModel::class.java] }
+        val aral = LngLat(6.9223048, 50.9364255)
+        InstrumentationRegistry.getInstrumentation().runOnMainSync {
+            vm.showPlace(org.openwebmap.app.core.model.Place(id = "aral", name = "Aral", lngLat = aral))
+        }
+        // a turn 14 m from it: the station is one of the landmarks there (a supermarket next door may be nearer)
+        val turn = LngLat(aral.lon + 0.0002, aral.lat)
+        var pois = emptyList<org.openwebmap.app.core.nav.MapPoi>()
+        compose.waitUntil(30_000) {
+            InstrumentationRegistry.getInstrumentation().runOnMainSync {
+                pois = app.container.mapPois.poisNear(turn, org.openwebmap.app.core.nav.LANDMARK_M)
+            }
+            pois.any { it.name == "Aral" && it.kind == "fuel" }
+        }
+        assertNotNull(org.openwebmap.app.core.nav.nearestLandmark(pois, turn))
+    }
+
+    @Test
     fun aStationTheSearchIndexDoesNotKnowStillGetsItsDepartures() {
         org.junit.Assume.assumeFalse("the recorded answers", live)
         launch()

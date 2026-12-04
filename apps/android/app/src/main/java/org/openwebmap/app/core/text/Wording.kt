@@ -40,6 +40,9 @@ interface AppStrings {
     fun trafficAhead(what: String, distance: String): String
     fun fasterRouteSpoken(minutes: Int): String
 
+    /** "Near Aral." after a turn prompt (web: `landmarkSpoken`). */
+    fun landmarkSpoken(name: String): String
+
     /** A feed's measure code ("roadClosed") in words, or null if we have none for it. */
     fun measure(code: String): String?
 }

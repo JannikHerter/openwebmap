@@ -142,12 +142,13 @@ fun lanesImage(carContext: CarContext, lanes: List<Lane>): CarIcon {
     return CarIcon.Builder(IconCompat.createWithBitmap(bitmap)).build()
 }
 
-/** A maneuver as the car shows it: its arrow, our instruction, and the sign or road to follow. */
-fun carStep(carContext: CarContext, maneuver: Maneuver, language: String, lanes: List<Lane>? = null): Step {
+/** A maneuver as the car shows it: its arrow, our instruction (with a landmark: "· at Aral"), and the sign or road to follow. */
+fun carStep(carContext: CarContext, maneuver: Maneuver, language: String, lanes: List<Lane>? = null, landmark: String? = null): Step {
     val kind = carManeuverType(maneuver.type, maneuver.roundaboutExit)
     val carManeuver = CarManeuver.Builder(kind.type).setIcon(maneuverCarIcon(carContext, maneuver.type))
     kind.roundaboutExit?.let { carManeuver.setRoundaboutExitNumber(it) }
-    val cue = tidyInstruction(withOneLanguage(maneuver.instruction, maneuver.streetNames, language), language).forCar(200)
+    val instruction = tidyInstruction(withOneLanguage(maneuver.instruction, maneuver.streetNames, language), language)
+    val cue = listOfNotNull(instruction.ifEmpty { null }, landmark?.let { carContext.getString(R.string.landmarkAt, it) }).joinToString(" · ").forCar(200)
     val step = if (cue.isEmpty()) Step.Builder() else Step.Builder(cue)
     step.setManeuver(carManeuver.build())
     val road = maneuver.sign?.let { signLine(carContext, it) }

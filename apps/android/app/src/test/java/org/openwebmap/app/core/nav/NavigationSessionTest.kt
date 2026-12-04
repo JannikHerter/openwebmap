@@ -227,6 +227,22 @@ class NavigationSessionTest {
     }
 
     @Test
+    fun `a landmark of the map at a turn is said after it and shown`() = navTest {
+        val turn = route.maneuvers.indexOfFirst { it.instruction.startsWith("Bear left toward Zoobrücke") }
+        val at = route.shape[route.maneuvers[turn].beginShapeIndex]
+        session.landmarks = LandmarkLookup { spot, radiusM ->
+            listOf(MapPoi("Aral", "fuel", LngLat(at.lon + 0.0001, at.lat))).filter { org.openwebmap.app.core.geo.distanceM(it.at, spot) <= radiusM }
+        }
+        session.start(route, trip, RouteOptions(), simulation = Simulation())
+        val states = drive(320)
+        assertTrue("Bear left toward Zoobrücke, Pferderennbahn. Near Aral." in voice.texts)
+        // only that turn has one; it is shown while that turn is the next
+        assertEquals(1, voice.texts.count { it.contains("Aral") })
+        assertTrue(states.any { it.progress?.nextIndex == turn && it.landmark == "Aral" })
+        assertTrue(states.filter { it.progress?.nextIndex != turn }.all { it.landmark == null })
+    }
+
+    @Test
     fun `a simulated drive moves along the route without going back`() = navTest {
         session.start(route, trip, RouteOptions(), simulation = Simulation())
         assertTrue(state.simulated)

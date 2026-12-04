@@ -533,4 +533,6 @@
     <string name="reachHint">The coloured area shows how far you get from here.</string>
     <string name="reachHintCar">The coloured area shows how far you get from here. Car times include live traffic.</string>
     <string name="minutesShort">%1$s min</string>
+    <string name="landmarkAt">at %1$s</string>
+    <string name="landmarkSpoken">Near %1$s.</string>
 </resources>

@@ -532,4 +532,6 @@
     <string name="reachHint">Die farbige Fläche zeigt, wie weit Sie von hier aus kommen.</string>
     <string name="reachHintCar">Die farbige Fläche zeigt, wie weit Sie von hier aus kommen. Autofahrzeiten berücksichtigen den aktuellen Verkehr.</string>
     <string name="minutesShort">%1$s min</string>
+    <string name="landmarkAt">bei %1$s</string>
+    <string name="landmarkSpoken">Bei %1$s.</string>
 </resources>

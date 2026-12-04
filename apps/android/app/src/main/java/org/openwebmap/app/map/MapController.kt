@@ -70,6 +70,9 @@ import org.maplibre.geojson.Feature
 import org.maplibre.geojson.FeatureCollection
 import org.maplibre.geojson.LineString
 import org.maplibre.geojson.Point
+import org.openwebmap.app.core.geo.distanceM
+import org.openwebmap.app.core.nav.LANDMARK_KINDS
+import org.openwebmap.app.core.nav.MapPoi
 import org.maplibre.geojson.Polygon
 import org.openwebmap.app.core.api.LegKind
 import org.openwebmap.app.core.api.TransitLeg
@@ -97,6 +100,9 @@ private const val STYLE_LANG = "name:xx"
 private const val LABELS_START_LAYER = "water_waterway_label"
 private const val BUILDINGS_3D_LAYER = "owm-buildings-3d"
 private const val SRC_OVERLAYS = "owm-overlays"
+
+/** The basemap's vector source in our styles (its POIs are the landmarks at turns). */
+private const val SRC_BASEMAP = "protomaps"
 private val INDOOR_LAYERS = listOf("owm-indoor-fill", "owm-indoor-line", "owm-indoor-labels")
 
 /** The indoor maps begin here (the style's minzoom of their layers). */
@@ -241,6 +247,21 @@ class MapController(private val context: Context, val map: MapLibreMap) {
             syncRadar(loaded)
             syncBackdrop()
             syncBuildings()
+        }
+    }
+
+    // ---- landmarks at turns (web: Navigation.tsx `useLandmark`) -------------------------------
+
+    /** The basemap's named POIs of a landmark kind within `radiusM` of `at`, of the tiles loaded. */
+    fun poisNear(at: LngLat, radiusM: Double): List<MapPoi> {
+        val source = style?.getSourceAs<VectorSource>(SRC_BASEMAP) ?: return emptyList()
+        val kinds = match(get("kind"), literal(false), *LANDMARK_KINDS.map { stop(it, true) }.toTypedArray())
+        return source.querySourceFeatures(arrayOf("pois"), kinds).mapNotNull { f ->
+            val p = f.geometry() as? Point ?: return@mapNotNull null
+            val spot = LngLat(p.longitude(), p.latitude())
+            if (distanceM(spot, at) > radiusM) return@mapNotNull null
+            val name = poiLabel(f.properties(), labelLanguage) ?: return@mapNotNull null
+            MapPoi(name, poiText(f.properties(), "kind").orEmpty(), spot)
         }
     }
 

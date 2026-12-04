@@ -532,4 +532,6 @@
     <string name="reachHint">Het gekleurde gebied laat zien hoe ver je vanaf hier komt.</string>
     <string name="reachHintCar">Het gekleurde gebied toont hoe ver je van hier komt. Autotijden houden rekening met actueel verkeer.</string>
     <string name="minutesShort">%1$s min</string>
+    <string name="landmarkAt">bij %1$s</string>
+    <string name="landmarkSpoken">Bij %1$s.</string>
 </resources>

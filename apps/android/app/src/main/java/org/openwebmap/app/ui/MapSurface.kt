@@ -40,14 +40,19 @@ fun MapSurface(events: MapEvents, modifier: Modifier = Modifier) {
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val current = rememberUpdatedState(events)
     val label = stringResource(R.string.map)
+    val container = (context.applicationContext as OwmApp).container
+    // the controller once the map is there: its POIs name landmarks at turns while it is
+    val shown = remember { arrayOfNulls<MapController>(1) }
     val mapView = remember {
-        startMapLibre(context, (context.applicationContext as OwmApp).container.mapHttp)
+        startMapLibre(context, container.mapHttp)
         MapView(context).apply {
             onCreate(null)
             // lets UI tests and screen readers find the map
             contentDescription = label
             getMapAsync { map ->
                 val controller = MapController(context, map)
+                shown[0] = controller
+                container.mapPois.add(controller)
                 map.addOnMapClickListener { latLng ->
                     val point: PointF = map.projection.toScreenLocation(latLng)
                     current.value.onTap(controller.hitTest(point), LngLat(latLng.longitude, latLng.latitude))
@@ -94,6 +99,7 @@ fun MapSurface(events: MapEvents, modifier: Modifier = Modifier) {
         }
         lifecycle.addObserver(observer)
         onDispose {
+            shown[0]?.let(container.mapPois::remove)
             lifecycle.removeObserver(observer)
             if (resumed) mapView.onPause()
             if (started) mapView.onStop()

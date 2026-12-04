@@ -103,6 +103,7 @@ class SurfaceMapRenderer(
                 if (mapView !== view) return@getMapAsync
                 val created = MapController(window.context, map)
                 controller = created
+                (carContext.applicationContext as OwmApp).container.mapPois.add(created)
                 // no touches arrive here: the host sends scrolls and pinches, see below
                 map.uiSettings.setAllGesturesEnabled(false)
                 map.addOnCameraIdleListener {
@@ -213,6 +214,7 @@ class SurfaceMapRenderer(
     }
 
     private fun release() {
+        controller?.let((carContext.applicationContext as OwmApp).container.mapPois::remove)
         controller = null
         val view = mapView
         mapView = null

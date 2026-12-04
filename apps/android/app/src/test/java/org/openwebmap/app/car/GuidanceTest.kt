@@ -72,6 +72,11 @@ class GuidanceTest : CarTest() {
     }
 
     @Test
+    fun `a landmark at the turn follows the instruction`() {
+        assertEquals("Turn right onto Pfeilstraße. · at Aral", carStep(carContext, maneuver(10), "en", landmark = "Aral").cue?.toString())
+    }
+
+    @Test
     fun `a step carries its lanes for the cluster and a picture of them for the screen`() {
         val lanes = listOf(
             Lane(listOf("left"), valid = false),

@@ -62,5 +62,7 @@ class AndroidStrings(private val context: Context) : AppStrings {
 
     override fun fasterRouteSpoken(minutes: Int): String = context.getString(R.string.fasterRouteSpoken, minutes.toString())
 
+    override fun landmarkSpoken(name: String): String = context.getString(R.string.landmarkSpoken, name)
+
     override fun measure(code: String): String? = MEASURES[code]?.let(context::getString)
 }

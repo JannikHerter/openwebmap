@@ -161,6 +161,12 @@ OwmApp.kt      AppContainer: everything that lives as long as the process
   `trace_route` in OSRM format on the route's shape, as the web app's `directions/routeDetails.ts`), shown
   from 2 km before a turn where some lanes don't lead on, on the phone and in the car (the
   step's lanes and their image).
+- **Landmarks at turns** (`core/nav/Landmarks.kt`, the web app's `nav/wording.ts` and
+  `useLandmark`): a named fuel station, church, supermarket … within 40 m of the next turn,
+  from the basemap's own POIs of the map on the screen (the phone's or the car's,
+  `map/MapPois.kt`), is shown under the instruction ("at Aral"), added to the car's step and
+  said after the turn prompt ("Near Aral."). Without a map drawn (no tiles loaded around the
+  turn) there is none.
 - **Along the route** (`core/api/AlongRoute.kt`, the web app's `directions/alongRoute.ts`):
   fuel, charging, places to eat or park near the planned route; one picked is added as a stop
   where it comes on the way. In the car the same search runs during a trip (the route preview
@@ -580,5 +586,5 @@ cd apps/android && ANDROID_SERIAL=<serial> ./gradlew :app:connectedDebugAndroidT
 
 ## Not in the app yet
 
-Landmarks in instructions, shared bikes in public transport plans. Car routes come without alternatives on the current stack: Valhalla answers one
+Shared bikes in public transport plans. Car routes come without alternatives on the current stack: Valhalla answers one
 route when a departure time is sent (`date_time`), which both apps do for live traffic.
