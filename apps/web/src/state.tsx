@@ -249,10 +249,6 @@ function clearRoutes(state: AppState): AppState {
 }
 
 /**
- * What a route request depends on: the router is asked again when this changes. Public
- * transport ignores the street options; bike and walking times don't depend on the clock.
- */
-/**
  * The trip as the user sees it: the route request plus every stop row, empty ones included.
  * A late result (optimised order, junction plan) made for another trip is dropped.
  */
@@ -260,6 +256,10 @@ export function tripKey(state: AppState): string {
   return JSON.stringify([routeRequestKey(state), state.waypoints.map((w) => w?.lngLat ?? null)]);
 }
 
+/**
+ * What a route request depends on: the router is asked again when this changes. Public
+ * transport ignores the street options; bike and walking times don't depend on the clock.
+ */
 export function routeRequestKey(state: AppState): string {
   const { waypoints, mode, options, transitTime } = state;
   return JSON.stringify([

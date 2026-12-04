@@ -596,6 +596,8 @@ details[open] > summary:not(.plain)::after {
   overscroll-behavior-x: contain;
   scroll-behavior: smooth;
   padding: 2px 2px 8px;
+  /* a button that gets keyboard focus scrolls in clear of the fade and the "more" arrow */
+  scroll-padding-inline: 44px;
   scrollbar-width: thin;
   scrollbar-color: transparent transparent;
   --fade: 36px;
@@ -1458,9 +1460,10 @@ details[open] > summary:not(.plain)::after {
   background: var(--bg-elevated);
 }
 
-/* what scrolls into view (a focused route, an opened card) stops above the stuck summary */
+/* what scrolls into view (a focused route, an opened card) stops above the stuck summary
+   (--summary-h: its measured height, set by StickySummary) */
 .panel-body:has(.route-summary) {
-  scroll-padding-bottom: 96px;
+  scroll-padding-bottom: calc(var(--summary-h, 96px) + 8px);
 }
 
 .route-summary.stuck {
@@ -1475,6 +1478,29 @@ details[open] > summary:not(.plain)::after {
   flex-direction: column;
   gap: 2px;
   min-width: 0;
+}
+
+.route-summary .stuck-only {
+  display: none;
+}
+
+.route-summary.stuck .stuck-only {
+  display: inline;
+}
+
+.route-summary-main.one-line {
+  display: block;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+/* one line: the bar stays low when it waits at the panel's edge (the route's roads are in
+   its directions too) */
+.route-summary-via {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
 }
 
 .route-summary-main {
@@ -2485,6 +2511,12 @@ details[open] > summary:not(.plain)::after {
 
   .directions-panel {
     max-height: 55%;
+  }
+
+  /* an opened Options or Trip tools card is what the user is working on: the sheet grows so
+     the card fits above the route's Start bar */
+  .directions-panel:has(.route-extra:not([hidden])) {
+    max-height: 85%;
   }
 
   /* --sheet-h = current height of the bottom sheet (set from JS, ui/layout.ts), so the
@@ -3508,6 +3540,15 @@ details[open] > summary:not(.plain)::after {
   .route-summary {
     position: static;
     box-shadow: none;
+  }
+
+  .route-summary-via {
+    white-space: normal;
+  }
+
+  /* the printout has the time on its own line */
+  .route-summary.stuck .stuck-only {
+    display: none;
   }
 
   .print-map {

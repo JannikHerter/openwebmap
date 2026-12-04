@@ -21,6 +21,7 @@ import {
 } from "../transit/TransitPanel.tsx";
 import { TripTools } from "../trip/TripTools.tsx";
 import { Icon } from "../ui/Icon.tsx";
+import { reveal } from "../ui/layout.ts";
 import { samplesAlong, WeatherWarnings } from "../weather/WeatherWarnings.tsx";
 import { AlongRoute } from "./AlongRoute.tsx";
 import { ElevationChart } from "./ElevationChart.tsx";
@@ -235,10 +236,7 @@ function RouteToolbar({ mode, options }: { mode: TravelMode; options: RouteOptio
   useEffect(() => {
     if (!shown) return;
     const id = shown === "tools" ? `${panelId}-tools` : panelId;
-    document
-      .getElementById(id)
-      ?.closest(".route-extras")
-      ?.scrollIntoView({ block: "nearest", behavior: "smooth" });
+    reveal(document.getElementById(id)?.closest(".route-extras"));
   }, [shown, panelId]);
   // text and chevron only: with an icon too, German, French and Dutch don't fit on one row
   // the count, not the settings' names: those don't fit in a button in every language
@@ -314,7 +312,18 @@ function StickySummary({ children }: { children: ReactNode }) {
       { root, threshold: [1] },
     );
     observer.observe(el);
-    return () => observer.disconnect();
+    // what scrolls into view (a focused control, an opened card) stops above it: its height
+    // depends on the lines it has and the width (see .panel-body scroll-padding-bottom)
+    const panel = root as HTMLElement;
+    const sized = new ResizeObserver(() => {
+      panel.style.setProperty("--summary-h", `${Math.ceil(el.getBoundingClientRect().height)}px`);
+    });
+    sized.observe(el);
+    return () => {
+      observer.disconnect();
+      sized.disconnect();
+      panel.style.removeProperty("--summary-h");
+    };
   }, []);
   return (
     <div className={`route-summary${stuck ? " stuck" : ""}`} ref={ref}>
@@ -769,14 +778,19 @@ export function DirectionsPanel() {
                 <span className="muted">{formatDistance(route.lengthM)}</span>
               </span>
               {arrival ? (
-                <span className={routes.length === 1 ? "muted" : "route-summary-main"}>
+                <span className={routes.length === 1 ? "muted" : "route-summary-main one-line"}>
+                  {/* several routes, the list scrolled away: which one Start is for (same
+                      line, no wrap: the bar mustn't change height when it sticks) */}
+                  {routes.length > 1 ? (
+                    <span className="stuck-only">{formatDuration(route.timeS)} · </span>
+                  ) : null}
                   {route.departAt !== undefined
                     ? `${formatTime(new Date(route.departAt))}–${formatTime(arrival)}`
                     : t("arriveAround", { time: formatTime(arrival) })}
                 </span>
               ) : null}
               {routes.length === 1 && route.via.length ? (
-                <span className="muted">
+                <span className="muted route-summary-via">
                   {t("viaRoads")} {route.via.join(", ")}
                 </span>
               ) : null}

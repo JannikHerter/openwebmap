@@ -90,3 +90,12 @@ export function useSheetHeight(onChange?: () => void): void {
     };
   }, [onChange]);
 }
+
+/**
+ * Scrolls an element just into view (nothing moves if it already is): smoothly, unless the
+ * user asked for less motion.
+ */
+export function reveal(el: Element | null | undefined) {
+  const reduce = matchMedia("(prefers-reduced-motion: reduce)").matches;
+  el?.scrollIntoView({ block: "nearest", behavior: reduce ? "auto" : "smooth" });
+}

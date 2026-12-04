@@ -3,6 +3,7 @@ import { formatDistance, formatDuration, formatTime } from "../lib/format.ts";
 import { t } from "../lib/i18n.ts";
 import { routeRequestKey, type TransitTime, useAppState, useDispatch } from "../state.tsx";
 import { Icon } from "../ui/Icon.tsx";
+import { reveal } from "../ui/layout.ts";
 import {
   planTransit,
   type TransitItinerary,
@@ -64,9 +65,25 @@ export function TransitWhen() {
 /** The date and time for "depart at" / "arrive by" (nothing for "leave now"). */
 export function TransitDateTime() {
   const { transitTime, set } = useTransitTime();
+  const hasRoute = useAppState().routes.length > 0;
+  const ref = useRef<HTMLInputElement>(null);
+  const shownAt = useRef(0);
+  const shown = transitTime.time !== undefined;
+  // chosen "Depart at"/"Arrive by": the new field comes into view (on a phone it can open
+  // behind the route's Start bar). The time changes the route: the Start bar is gone while
+  // it loads and comes back over the field, so once more when the new route is there
+  useEffect(() => {
+    if (!shown) return;
+    shownAt.current = Date.now();
+    reveal(ref.current);
+  }, [shown]);
+  useEffect(() => {
+    if (hasRoute && shown && Date.now() - shownAt.current < 8000) reveal(ref.current);
+  }, [hasRoute, shown]);
   if (transitTime.time === undefined) return null;
   return (
     <input
+      ref={ref}
       type="datetime-local"
       aria-label={t("transitDateTime")}
       value={toLocalInput(transitTime.time)}

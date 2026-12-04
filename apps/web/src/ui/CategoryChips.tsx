@@ -28,13 +28,23 @@ function useChipScroller(wheel: boolean) {
       e.preventDefault();
       el.scrollBy({ left: e.deltaY, behavior: "auto" });
     };
+    // keyboard focus: the whole button comes in, clear of the fade and the "more" arrow
+    // (scroll-padding-inline); browsers leave a half-visible one where it is. Not for a
+    // click: the row would move under the pointer
+    const onFocus = (e: FocusEvent) => {
+      const target = e.target as HTMLElement;
+      if (target !== el && target.matches(":focus-visible"))
+        target.scrollIntoView({ block: "nearest", inline: "nearest" });
+    };
     update();
     el.addEventListener("scroll", update, { passive: true });
+    el.addEventListener("focusin", onFocus);
     if (wheel) el.addEventListener("wheel", onWheel, { passive: false });
     const resize = new ResizeObserver(update);
     resize.observe(el);
     return () => {
       el.removeEventListener("scroll", update);
+      el.removeEventListener("focusin", onFocus);
       el.removeEventListener("wheel", onWheel);
       resize.disconnect();
     };

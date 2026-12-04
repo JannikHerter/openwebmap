@@ -37,6 +37,8 @@ export function Waypoints({ optimize }: { optimize: React.ReactNode }) {
 
   /** Opened from the keyboard: the focus goes into the menu (a click leaves it on the handle). */
   const menuByKey = useRef(false);
+  /** The handle a click or tap focused: no keyboard focus ring there until a key is pressed. */
+  const [pointerGrip, setPointerGrip] = useState<number>();
 
   // the menu closes on a press or the focus going elsewhere, and on Escape (back to its handle)
   useEffect(() => {
@@ -230,8 +232,8 @@ export function Waypoints({ optimize }: { optimize: React.ReactNode }) {
               aria-describedby={hintId}
               title={t("moveStop")}
               aria-expanded={menu === i}
-              // opened by a click or tap: a pressed look instead of the keyboard's focus ring
-              data-pointer={menu === i && !menuByKey.current ? "" : undefined}
+              // focused by a click or tap: no keyboard focus ring (the open menu shows it pressed)
+              data-pointer={pointerGrip === i ? "" : undefined}
               {...(menu === i ? { "aria-controls": `${hintId}-menu` } : {})}
               onPointerDown={(e) => startDrag(e, i)}
               onClick={(e) => {
@@ -241,9 +243,12 @@ export function Waypoints({ optimize }: { optimize: React.ReactNode }) {
                 // a press doesn't focus the handle (pointerdown is taken for dragging): it
                 // should, so Escape and Tab work from there
                 if (!menuByKey.current) e.currentTarget.focus({ preventScroll: true });
+                setPointerGrip(menuByKey.current ? undefined : i);
                 setMenu(menu === i ? undefined : i);
               }}
+              onBlur={() => setPointerGrip(undefined)}
               onKeyDown={(e) => {
+                setPointerGrip(undefined);
                 const step = e.key === "ArrowUp" ? -1 : e.key === "ArrowDown" ? 1 : 0;
                 if (!step) return;
                 e.preventDefault();
