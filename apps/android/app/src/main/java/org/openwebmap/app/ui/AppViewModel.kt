@@ -403,7 +403,6 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 trafficFeed.refresh(force = true)
             }
         }
-        syncRadar()
     }
 
     // ---- the rain radar ----------------------------------------------------------------------
@@ -412,6 +411,11 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     val radar: StateFlow<RadarUi> = _radar.asStateFlow()
     private var radarJob: Job? = null
     private var radarPlayJob: Job? = null
+
+    // (after the fields above: an init block runs where it stands, and they must exist by then)
+    init {
+        syncRadar()
+    }
 
     fun setRadar(on: Boolean) {
         c.settings.update { it.copy(radar = on) }
