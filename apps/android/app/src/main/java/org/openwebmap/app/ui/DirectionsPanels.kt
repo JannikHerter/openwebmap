@@ -904,8 +904,10 @@ private fun ElevationChart(vm: AppViewModel, route: Route, profile: ElevationPro
                 .pointerInput(profile) {
                     detectTapGestures(onPress = {
                         hoverAt(it.x, size.width)
-                        // a drag sideways takes over from here (and ends it itself)
-                        if (tryAwaitRelease()) hover = null
+                        // lifted, or the sheet scrolls: gone (a drag sideways shows it again
+                        // from its start)
+                        tryAwaitRelease()
+                        hover = null
                     })
                 }
                 // sideways only: up and down still scroll the sheet
