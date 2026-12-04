@@ -143,7 +143,7 @@ OwmApp.kt      AppContainer: everything that lives as long as the process
   no way round; the same setting as step-free walks in public transport). A car route shows a
   rough fuel estimate (`core/model/Fuel.kt`, the web app's `directions/fuel.ts`), or the
   energy of an electric car with its range: then fast chargers to stop at when the range
-  doesn't cover the trip, added as stops with one tap (`core/api/Ev.kt` and `Charging.kt`,
+  doesn't cover the trip (numbered on the map in the order they come), added as stops with one tap (`core/api/Ev.kt` and `Charging.kt`,
   the web app's `directions/ev.ts` and `charging/charging.ts`). With two stops or more,
   "Optimise stop order" (Valhalla's `optimized_route`).
 - **A car trip planned ahead** (leave at or arrive by a time, as in public transport): the

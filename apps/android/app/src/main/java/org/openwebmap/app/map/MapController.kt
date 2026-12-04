@@ -767,6 +767,17 @@ class MapController(private val context: Context, val map: MapLibreMap) {
             ),
         )
 
+        style.addLayer(
+            SymbolLayer("owm-markers-n", SRC_MARKERS).withProperties(
+                PropertyFactory.textField(get("n")),
+                PropertyFactory.textFont(arrayOf("Noto Sans Medium")),
+                PropertyFactory.textSize(12f),
+                PropertyFactory.textAllowOverlap(true),
+                PropertyFactory.textIgnorePlacement(true),
+                PropertyFactory.textColor("#ffffff"),
+            ).withFilter(Expression.has("n")),
+        )
+
         style.addImage(IMG_ARROW, arrowBitmap())
         style.addSource(GeoJsonSource(SRC_ME, meFeatures()))
         style.addLayer(
@@ -909,6 +920,8 @@ class MapController(private val context: Context, val map: MapLibreMap) {
         val moving = dragged
         // only the first pin of the dragged one's id and role moves (one place twice as a stop)
         val movingIndex = moving?.let { (hit, _) -> markers.indexOfFirst { (p, r) -> p.id == hit.id && r == hit.role } } ?: -1
+        // the suggested charging stops are numbered as in their list (web: EvStops.tsx)
+        var charge = 0
         return FeatureCollection.fromFeatures(markers.mapIndexed { i, (place, role) ->
             val at = moving?.takeIf { i == movingIndex }?.second ?: place.lngLat
             Feature.fromGeometry(
@@ -916,6 +929,7 @@ class MapController(private val context: Context, val map: MapLibreMap) {
                 JsonObject().apply {
                     addProperty("id", place.id)
                     addProperty("role", role)
+                    if (role == "charge") addProperty("n", (++charge).toString())
                 },
             )
         })
