@@ -150,7 +150,10 @@ class RouteIndex(shape: List<LngLat>, private val metres: DoubleArray) {
 
 private class Sample(val p: LngLat, val alongM: Double)
 
-/** A point every `stepM` metres along a line, and its last point. */
+/**
+ * A point every `stepM` metres along a line, and every point of the line itself (a short
+ * stretch apart between two of the regular points has its corners there), in order.
+ */
 private fun samples(shape: List<LngLat>, metres: DoubleArray, stepM: Double): List<Sample> {
     val out = ArrayList<Sample>()
     val total = metres.lastOrNull() ?: 0.0
@@ -165,8 +168,8 @@ private fun samples(shape: List<LngLat>, metres: DoubleArray, stepM: Double): Li
         out += Sample(LngLat(a.lon + (b.lon - a.lon) * f, a.lat + (b.lat - a.lat) * f), at)
         at += stepM
     }
-    shape.lastOrNull()?.let { out += Sample(it, total) }
-    return out
+    for (k in 1 until shape.size) out += Sample(shape[k], metres[k])
+    return out.sortedBy { it.alongM }
 }
 
 /** A stretch where a route leaves another and comes back to it. */
@@ -196,22 +199,25 @@ class Prepared(val route: Route) {
     val index = RouteIndex(route.shape, line.metres)
 }
 
-/** Sample spacing: below MIN_RUN_M, so every stretch long enough to count is seen. */
+/** Sample spacing (besides the shape's own points): below MIN_RUN_M. */
 private const val STEP_M = 100.0
 
 /** The points where two routes part and meet again are found to this precision. */
 private const val EDGE_M = 5.0
 
-/** On the same road, two routes run in the same line; a road across it doesn't. */
-private const val SAME_LINE_DEG = 10.0
+/**
+ * On the same road, two routes run the same way: a road across it, or the same road driven
+ * back (a turn round and back), is not shared.
+ */
+private const val SAME_WAY_DEG = 10.0
 
 /** The direction of a route `at` metres along it (over 20 m). */
 private fun headingAt(route: Prepared, at: Double): Double = bearingDeg(pointAt(route, at - 10), pointAt(route, at + 10))
 
-/** Whether two directions lie in one line (either way round), within SAME_LINE_DEG. */
-private fun sameLine(a: Double, b: Double): Boolean {
-    val d = abs(a - b) % 180
-    return min(d, 180 - d) <= SAME_LINE_DEG
+/** Whether two directions are the same, within SAME_WAY_DEG. */
+private fun sameWay(a: Double, b: Double): Boolean {
+    val d = abs(a - b) % 360
+    return min(d, 360 - d) <= SAME_WAY_DEG
 }
 
 /** The point `at` metres along a route. */
@@ -238,22 +244,24 @@ private fun pointAt(route: Prepared, at: Double): LngLat {
  */
 fun compare(candidate: Prepared, other: Prepared): Comparison {
     val total = candidate.metres.lastOrNull() ?: 0.0
-    val points = samples(candidate.route.shape, candidate.metres, STEP_M).map { s ->
-        val hit = other.index.nearest(s.p)
-        // close to `other` but across it (a bridge over it, a road crossing at a shallow angle)
-        val across = hit != null && !sameLine(headingAt(candidate, s.alongM), headingAt(other, hit.alongM))
-        s to (if (across) null else hit)
+    /**
+     * Where the candidate `at` metres along it is on `other`: close to it and going the same
+     * way (not across it at a bridge or a shallow angle, not back along it).
+     */
+    fun onOther(p: LngLat, at: Double) = other.index.nearest(p)?.takeIf {
+        sameWay(headingAt(candidate, at), headingAt(other, it.alongM))
     }
+    val points = samples(candidate.route.shape, candidate.metres, STEP_M).map { s -> s to onOther(s.p, s.alongM) }
     val otherTotal = other.metres.lastOrNull() ?: 0.0
 
     /** The last point on `other` between `onM` (on it) and `offM` (off it), along candidate. */
     fun edge(onM: Double, offM: Double): Pair<Double, Double> {
         var on = onM
         var off = offM
-        var at = other.index.nearest(pointAt(candidate, onM))
+        var at = onOther(pointAt(candidate, onM), onM)
         while (abs(off - on) > EDGE_M) {
             val mid = (on + off) / 2
-            val hit = other.index.nearest(pointAt(candidate, mid))
+            val hit = onOther(pointAt(candidate, mid), mid)
             if (hit != null) {
                 on = mid
                 at = hit

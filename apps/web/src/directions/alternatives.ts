@@ -172,7 +172,10 @@ interface Sample {
   alongM: number;
 }
 
-/** A point every `stepM` metres along a line, and its last point. */
+/**
+ * A point every `stepM` metres along a line, and every point of the line itself (a short
+ * stretch apart between two of the regular points has its corners there), in order.
+ */
 function samples(shape: LngLat[], metres: number[], stepM: number): Sample[] {
   const out: Sample[] = [];
   const total = metres[metres.length - 1] ?? 0;
@@ -186,9 +189,9 @@ function samples(shape: LngLat[], metres: number[], stepM: number): Sample[] {
     const f = seg > 0 ? (at - m0) / seg : 0;
     out.push({ p: [a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f], alongM: at });
   }
-  const last = shape[shape.length - 1];
-  if (last) out.push({ p: last, alongM: total });
-  return out;
+  for (let k = 1; k < shape.length; k++)
+    out.push({ p: shape[k] as LngLat, alongM: metres[k] ?? total });
+  return out.sort((a, b) => a.alongM - b.alongM);
 }
 
 /** A stretch where a route leaves another and comes back to it. */
@@ -223,22 +226,25 @@ export function prepare(route: RouteGeometry): Prepared {
   return { route, metres, seconds, nearest: routeIndex(route.shape, metres) };
 }
 
-/** Sample spacing: below MIN_RUN_M, so every stretch long enough to count is seen. */
+/** Sample spacing (besides the shape's own points): below MIN_RUN_M. */
 const STEP_M = 100;
 /** The points where two routes part and meet again are found to this precision. */
 const EDGE_M = 5;
-/** On the same road, two routes run in the same line; a road across it doesn't. */
-const SAME_LINE_DEG = 10;
+/**
+ * On the same road, two routes run the same way: a road across it, or the same road driven
+ * back (a turn round and back), is not shared.
+ */
+const SAME_WAY_DEG = 10;
 
 /** The direction of a route `at` metres along it (over 20 m). */
 function headingAt(route: Prepared, at: number): number {
   return bearingDeg(pointAt(route, at - 10), pointAt(route, at + 10));
 }
 
-/** Whether two directions lie in one line (either way round), within SAME_LINE_DEG. */
-function sameLine(a: number, b: number): boolean {
-  const d = Math.abs(a - b) % 180;
-  return Math.min(d, 180 - d) <= SAME_LINE_DEG;
+/** Whether two directions are the same, within SAME_WAY_DEG. */
+function sameWay(a: number, b: number): boolean {
+  const d = Math.abs(a - b) % 360;
+  return Math.min(d, 360 - d) <= SAME_WAY_DEG;
 }
 
 /** The point `at` metres along a route. */
@@ -267,21 +273,27 @@ function pointAt(route: Prepared, at: number): LngLat {
  */
 export function compare(candidate: Prepared, other: Prepared): Comparison {
   const total = candidate.metres[candidate.metres.length - 1] ?? 0;
-  const points = samples(candidate.route.shape, candidate.metres, STEP_M).map((s) => {
-    const hit = other.nearest(s.p);
-    // close to `other` but across it (a bridge over it, a road crossing at a shallow angle)
-    const across = hit && !sameLine(headingAt(candidate, s.alongM), headingAt(other, hit.alongM));
-    return { ...s, on: across ? undefined : hit };
-  });
+  /**
+   * Where the candidate `at` metres along it is on `other`: close to it and going the same
+   * way (not across it at a bridge or a shallow angle, not back along it).
+   */
+  const onOther = (p: LngLat, at: number) => {
+    const hit = other.nearest(p);
+    return hit && sameWay(headingAt(candidate, at), headingAt(other, hit.alongM)) ? hit : undefined;
+  };
+  const points = samples(candidate.route.shape, candidate.metres, STEP_M).map((s) => ({
+    ...s,
+    on: onOther(s.p, s.alongM),
+  }));
   const otherTotal = other.metres[other.metres.length - 1] ?? 0;
   /** The last point on `other` between `onM` (on it) and `offM` (off it), along candidate. */
   const edge = (onM: number, offM: number) => {
     let on = onM;
     let off = offM;
-    let at = other.nearest(pointAt(candidate, onM));
+    let at = onOther(pointAt(candidate, onM), onM);
     while (Math.abs(off - on) > EDGE_M) {
       const mid = (on + off) / 2;
-      const hit = other.nearest(pointAt(candidate, mid));
+      const hit = onOther(pointAt(candidate, mid), mid);
       if (hit) {
         on = mid;
         at = hit;

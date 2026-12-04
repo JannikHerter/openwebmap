@@ -156,6 +156,16 @@ class AlternativesTest {
     }
 
     @Test
+    fun `finds where a road leaving at a shallow angle parts, not where it is 20 m away`() {
+        // off at 15° at km 10.08, back at 15° at km 10.68: still within 20 m of the route for
+        // ~75 m after parting, but going another way
+        val shallow = route(listOf(km(0, 0), km(10.08, 0.0), km(10.38, 0.0804), km(10.68, 0.0), km(20, 0)))
+        val parting = Prepared(shallow).metres[1]
+        val d = compare(Prepared(shallow), Prepared(straight)).detours.first()
+        assertTrue(abs(d.fromM - parting) < 12)
+    }
+
+    @Test
     fun `ignores where two shapes of one road lie a few metres apart`() {
         // 10 m north for 1 km: a carriageway drawn apart, not another road
         val wobble = route(listOf(km(0, 0), km(9, 0), km(9.0, 0.01), km(10.0, 0.01), km(10, 0), km(20, 0)))
@@ -194,6 +204,45 @@ class AlternativesTest {
         assertEquals(1, detours.size)
         assertTrue(detours[0].ownM < 150)
         assertEquals(Rejection.DETOUR, rejection(Prepared(exit), listOf(Prepared(straight))))
+    }
+
+    /** `points` with the segments `slow` (indexes) driven at `kmh`. */
+    private fun slowed(points: List<LngLat>, slow: List<Int>, kmh: Double): Route {
+        val fast = route(points)
+        val maneuvers = fast.maneuvers.mapIndexed { i, m -> if (i in slow) m.copy(timeS = m.lengthM / (kmh / 3.6)) else m }
+        return fast.copy(maneuvers = maneuvers, timeS = maneuvers.sumOf { it.timeS })
+    }
+
+    @Test
+    fun `sees a short exit-and-rejoin between two of the regular samples`() {
+        // 25 m out, 10 m along, 25 m back, all between the samples at 10,000 and 10,100 m (the
+        // 10.03 km to it measure 10,019 m), at 5 km/h
+        val exit = slowed(
+            listOf(km(0, 0), km(10.03, 0.0), km(10.03, 0.025), km(10.04, 0.025), km(10.04, 0.0), km(20, 0)),
+            listOf(1, 2, 3),
+            5.0,
+        )
+        assertEquals(Rejection.DETOUR, rejection(Prepared(exit), listOf(Prepared(straight))))
+    }
+
+    @Test
+    fun `measures a turn into a side road and back from where it leaves`() {
+        // 18 m into a side road at km 10 and back (within 20 m of the route all the time), slowly
+        val stub = slowed(listOf(km(0, 0), km(10, 0), km(10.0, 0.018), km(10, 0), km(20, 0)), listOf(1, 2), 2.0)
+        assertTrue(compare(Prepared(stub), Prepared(straight)).detours.sumOf { it.ownM } > 30)
+        assertEquals(Rejection.DETOUR, rejection(Prepared(stub), listOf(Prepared(straight))))
+    }
+
+    @Test
+    fun `drops a choice that drives back along the road for a bit`() {
+        assertNull(rejection(Prepared(around), listOf(Prepared(straight))))
+        // the same, but turning back for 500 m at km 3 first (a little faster, to stay within
+        // the time limit)
+        val back = route(
+            listOf(km(0, 0), km(3, 0), km(2.5, 0.0), km(6, 0), km(6, 2), km(14, 2), km(14, 0), km(20, 0)),
+            70.0,
+        )
+        assertEquals(Rejection.DETOUR, rejection(Prepared(back), listOf(Prepared(straight))))
     }
 
     @Test

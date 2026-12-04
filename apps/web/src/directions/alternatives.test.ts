@@ -117,6 +117,15 @@ describe("compare", () => {
     expect(compare(prepare(straight), prepare(straight))).toEqual({ ownM: 0, detours: [] });
   });
 
+  it("finds where a road leaving at a shallow angle parts, not where it is 20 m away", () => {
+    // off at 15° at km 10.08 (10,069 m along), back at 15° at km 10.68: still within 20 m of
+    // the route for ~75 m after parting, but going another way
+    const shallow = route([km(0, 0), km(10.08, 0), km(10.38, 0.0804), km(10.68, 0), km(20, 0)]);
+    const parting = prepare(shallow).metres[1] ?? 0;
+    const [d] = compare(prepare(shallow), prepare(straight)).detours;
+    expect(Math.abs((d?.fromM ?? 0) - parting)).toBeLessThan(12);
+  });
+
   it("measures a stretch on another road, its time and the time it replaces", () => {
     const { ownM, detours } = compare(prepare(around), prepare(straight));
     // 2 + 8 + 2 km apart (less the few metres where the two still lie together)
@@ -230,6 +239,45 @@ describe("rejection", () => {
     expect(detours).toHaveLength(1);
     expect(detours[0]?.ownM).toBeLessThan(150);
     expect(rejection(prepare(exit), [prepare(straight)])).toBe("detour");
+  });
+
+  /** `points` with the segments `slow` (indexes) driven at `kmh`. */
+  function slowed(points: LngLat[], slow: number[], kmh: number) {
+    const fast = route(points);
+    const maneuvers = fast.maneuvers.map((m, i) =>
+      slow.includes(i) ? { ...m, timeS: m.lengthM / (kmh / 3.6) } : m,
+    );
+    return { ...fast, maneuvers, timeS: maneuvers.reduce((sum, m) => sum + m.timeS, 0) };
+  }
+
+  it("sees a short exit-and-rejoin between two of the regular samples", () => {
+    // 25 m out, 10 m along, 25 m back, all between the samples at 10,000 and 10,100 m (the
+    // 10.03 km to it measure 10,019 m), at 5 km/h
+    const exit = slowed(
+      [km(0, 0), km(10.03, 0), km(10.03, 0.025), km(10.04, 0.025), km(10.04, 0), km(20, 0)],
+      [1, 2, 3],
+      5,
+    );
+    expect(rejection(prepare(exit), [prepare(straight)])).toBe("detour");
+  });
+
+  it("measures a turn into a side road and back from where it leaves", () => {
+    // 18 m into a side road at km 10 and back (within 20 m of the route all the time), slowly
+    const stub = slowed([km(0, 0), km(10, 0), km(10, 0.018), km(10, 0), km(20, 0)], [1, 2], 2);
+    const { detours } = compare(prepare(stub), prepare(straight));
+    expect(detours.reduce((sum, d) => sum + d.ownM, 0)).toBeGreaterThan(30);
+    expect(rejection(prepare(stub), [prepare(straight)])).toBe("detour");
+  });
+
+  it("drops a choice that drives back along the road for a bit", () => {
+    expect(rejection(prepare(around), [prepare(straight)])).toBeUndefined();
+    // the same, but turning back for 500 m at km 3 first
+    // (a little faster, to stay within the time limit)
+    const back = route(
+      [km(0, 0), km(3, 0), km(2.5, 0), km(6, 0), km(6, 2), km(14, 2), km(14, 0), km(20, 0)],
+      70,
+    );
+    expect(rejection(prepare(back), [prepare(straight)])).toBe("detour");
   });
 
   it("drops a detour of more than twice the time of the stretch it replaces", () => {

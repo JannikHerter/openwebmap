@@ -169,7 +169,12 @@ export class LiveTrafficWriter {
    */
   fileReplaced(): boolean {
     if (!this.archive || !this.file) return false;
-    const st = statSync(this.tarPath, { throwIfNoEntry: false });
+    let st: ReturnType<typeof statSync>;
+    try {
+      st = statSync(this.tarPath, { throwIfNoEntry: false });
+    } catch {
+      return true; // can't be looked at any more: not the file we opened
+    }
     return !st || st.ino !== this.file.ino || st.size !== this.file.size;
   }
 

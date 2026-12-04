@@ -799,12 +799,15 @@ async function moreAlternatives(
     ),
   );
   const costing = costingFor("auto", options);
-  const candidates = answers.flatMap((data) =>
+  const candidates = answers.flatMap((data) => {
     // only possible outside the time restrictions in force: no alternative now
-    data?.trip && !data.ignoredTime
-      ? [{ ...toRoute(data.trip, "candidate", costing), trip: data.trip }]
-      : [],
-  );
+    if (!data?.trip || data.ignoredTime) return [];
+    try {
+      return [{ ...toRoute(data.trip, "candidate", costing), trip: data.trip }];
+    } catch {
+      return []; // an answer that can't be read leaves the others
+    }
+  });
   return pickAlternatives(listed, candidates).map(({ trip }) => ({ trip }));
 }
 

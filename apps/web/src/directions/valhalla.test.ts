@@ -1,5 +1,14 @@
-import { describe, expect, it } from "vitest";
-import { climb, closureSpots, pickVia, smoothHeights, valhallaDateTime } from "./valhalla.ts";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import recorded from "./fixtures/alternatives-geisingen-reutlingen.json" with { type: "json" };
+import {
+  climb,
+  closureSpots,
+  DEFAULT_ROUTE_OPTIONS,
+  fetchRoutes,
+  pickVia,
+  smoothHeights,
+  valhallaDateTime,
+} from "./valhalla.ts";
 
 describe("pickVia", () => {
   it("names the roads that carry most of the route, as refs", () => {
@@ -127,5 +136,49 @@ describe("climb with smoothing on a long flat route", () => {
       (_, i) => 5 + 2 * Math.sin(i * 1.7) + (i % 7 === 0 ? 2 : 0),
     );
     expect(climb(smoothHeights(noisy), 5).ascentM).toBeLessThan(10);
+  });
+});
+
+describe("fetchRoutes: our own alternatives", () => {
+  afterEach(() => vi.unstubAllGlobals());
+  const geisingen: [number, number] = [9.402225, 48.234986];
+  const reutlingen: [number, number] = [9.211414, 48.491951];
+
+  /** Answers Geisingen → Reutlingen as recorded; `broken`: the probe with that spot answers nonsense. */
+  function answer(broken?: keyof typeof recorded) {
+    vi.stubGlobal("fetch", async (input: string, init: RequestInit) => {
+      if (!input.endsWith("/route")) return new Response("{}", { status: 500 }); // road labels
+      const body = JSON.parse(init.body as string) as {
+        exclude_locations?: Array<{ lon: number }>;
+      };
+      const spot = body.exclude_locations?.[0];
+      if (!spot) return new Response(JSON.stringify({ trip: recorded.trip }));
+      const [name, entry] =
+        Object.entries(recorded).find(
+          ([, e]) => "exclude_locations" in e && e.exclude_locations[0]?.lon === spot.lon,
+        ) ?? [];
+      if (name === broken) return new Response(JSON.stringify({ trip: { summary: {} } }));
+      return new Response(JSON.stringify(entry && "trip" in entry ? { trip: entry.trip } : {}));
+    });
+  }
+  const routes = () =>
+    fetchRoutes(
+      [geisingen, reutlingen],
+      "auto",
+      DEFAULT_ROUTE_OPTIONS,
+      undefined,
+      undefined,
+      undefined,
+      true,
+    );
+
+  it("adds the Holzelfinger Steige and the way over Trochtelfingen", async () => {
+    answer();
+    expect((await routes()).map((r) => r.id)).toEqual(["r0", "r1", "r2"]);
+  });
+
+  it("keeps the other alternatives when one answer can't be read", async () => {
+    answer("holzelfingen");
+    expect(await routes()).toHaveLength(2);
   });
 });
