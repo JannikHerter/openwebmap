@@ -258,6 +258,8 @@ function Panel() {
   const { view, place } = useAppState();
   const dispatch = useDispatch();
   const [expanded, setExpanded] = useState(true);
+  /** The directions body is scrolled: a line under the header shows where its content goes. */
+  const [scrolled, setScrolled] = useState(false);
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: re-expand the sheet when the content changes
   useEffect(() => setExpanded(true), [view, place]);
@@ -267,7 +269,7 @@ function Panel() {
   if (view === "directions") {
     return (
       <main className={`panel directions-panel${expanded ? "" : " collapsed"}`}>
-        <header className="panel-header">
+        <header className={`panel-header${scrolled ? " scrolled" : ""}`}>
           <button
             type="button"
             className="icon-button"
@@ -284,7 +286,7 @@ function Panel() {
             onClick={() => setExpanded((e) => !e)}
           />
         </header>
-        <div className="panel-body">
+        <div className="panel-body" onScroll={(e) => setScrolled(e.currentTarget.scrollTop > 0)}>
           <ErrorBoundary inline>
             <Suspense fallback={null}>
               <DirectionsPanel />

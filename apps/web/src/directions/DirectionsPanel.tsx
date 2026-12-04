@@ -1,5 +1,13 @@
 import type { TrafficEvent } from "@openwebmap/shared";
-import { type ReactNode, useEffect, useId, useMemo, useRef, useState } from "react";
+import {
+  type ReactNode,
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { RouteZones } from "../lez/RouteZones.tsx";
 import { formatDateTime, formatDistance, formatDuration, formatTime } from "../lib/format.ts";
 import { language, type MessageKey, t } from "../lib/i18n.ts";
@@ -298,7 +306,7 @@ function RouteToolbar({ mode, options }: { mode: TravelMode; options: RouteOptio
 function StickySummary({ children }: { children: ReactNode }) {
   const ref = useRef<HTMLDivElement>(null);
   const [stuck, setStuck] = useState(false);
-  useEffect(() => {
+  useLayoutEffect(() => {
     const el = ref.current;
     const root = el?.closest(".panel-body");
     if (!el || !root) return;
@@ -315,9 +323,12 @@ function StickySummary({ children }: { children: ReactNode }) {
     // what scrolls into view (a focused control, an opened card) stops above it: its height
     // depends on the lines it has and the width (see .panel-body scroll-padding-bottom)
     const panel = root as HTMLElement;
-    const sized = new ResizeObserver(() => {
+    const measure = () =>
       panel.style.setProperty("--summary-h", `${Math.ceil(el.getBoundingClientRect().height)}px`);
-    });
+    // now (a layout effect runs before the effects that scroll something into view), and on
+    // every change of size
+    measure();
+    const sized = new ResizeObserver(measure);
     sized.observe(el);
     return () => {
       observer.disconnect();
@@ -779,14 +790,17 @@ export function DirectionsPanel() {
               </span>
               {arrival ? (
                 <span className={routes.length === 1 ? "muted" : "route-summary-main one-line"}>
-                  {/* several routes, the list scrolled away: which one Start is for (same
-                      line, no wrap: the bar mustn't change height when it sticks) */}
+                  <span>
+                    {route.departAt !== undefined
+                      ? `${formatTime(new Date(route.departAt))}–${formatTime(arrival)}`
+                      : t("arriveAround", { time: formatTime(arrival) })}
+                  </span>
+                  {/* several routes, the list scrolled away: which one Start is for. Drawn
+                      before the time, left out where both don't fit on the line (the bar
+                      mustn't change height when it sticks) */}
                   {routes.length > 1 ? (
-                    <span className="stuck-only">{formatDuration(route.timeS)} · </span>
+                    <span className="stuck-only">{formatDuration(route.timeS)} ·</span>
                   ) : null}
-                  {route.departAt !== undefined
-                    ? `${formatTime(new Date(route.departAt))}–${formatTime(arrival)}`
-                    : t("arriveAround", { time: formatTime(arrival) })}
                 </span>
               ) : null}
               {routes.length === 1 && route.via.length ? (

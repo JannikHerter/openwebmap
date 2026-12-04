@@ -67,19 +67,43 @@ export function TransitDateTime() {
   const { transitTime, set } = useTransitTime();
   const hasRoute = useAppState().routes.length > 0;
   const ref = useRef<HTMLInputElement>(null);
-  const shownAt = useRef(0);
+  const again = useRef(false);
   const shown = transitTime.time !== undefined;
+  /** Shown from the start (a shared link with a time): nothing to bring into view. */
+  const fromStart = useRef(shown);
   // chosen "Depart at"/"Arrive by": the new field comes into view (on a phone it can open
   // behind the route's Start bar). The time changes the route: the Start bar is gone while
-  // it loads and comes back over the field, so once more when the new route is there
+  // it loads and comes back over the field, so once more when the new route is there,
+  // unless the user has moved on (scrolled, tapped or focused something else) by then
   useEffect(() => {
-    if (!shown) return;
-    shownAt.current = Date.now();
+    if (!shown) {
+      fromStart.current = false;
+      return;
+    }
+    if (fromStart.current) return;
     reveal(ref.current);
+    again.current = true;
+    const cancel = () => {
+      again.current = false;
+    };
+    const timer = setTimeout(cancel, 8000);
+    const panel = ref.current?.closest(".panel-body");
+    const events = ["wheel", "touchstart", "pointerdown"] as const;
+    for (const type of events) panel?.addEventListener(type, cancel, { passive: true });
+    document.addEventListener("focusin", cancel);
+    return () => {
+      clearTimeout(timer);
+      for (const type of events) panel?.removeEventListener(type, cancel);
+      document.removeEventListener("focusin", cancel);
+    };
   }, [shown]);
   useEffect(() => {
-    if (hasRoute && shown && Date.now() - shownAt.current < 8000) reveal(ref.current);
-  }, [hasRoute, shown]);
+    if (!hasRoute || !again.current) return;
+    again.current = false;
+    // after the frame in which the bar is drawn and measured (--summary-h)
+    const frame = requestAnimationFrame(() => reveal(ref.current));
+    return () => cancelAnimationFrame(frame);
+  }, [hasRoute]);
   if (transitTime.time === undefined) return null;
   return (
     <input

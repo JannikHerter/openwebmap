@@ -5,6 +5,11 @@ import { useEffect } from "react";
 const CONTROLS_BOTTOM_GAP = 46;
 const CONTROLS_FULL_PX = 6 * 54;
 const CONTROLS_TIGHT_PX = 4 * 54;
+/** Fewer than the 3 buttons left on a short screen: none at all (they'd sit under the sheet). */
+const CONTROLS_MIN_PX = 3 * 54;
+
+/** The directions sheet's usual max-height on phones (styles.css, .directions-panel). */
+const SHEET_USUAL = 0.55;
 
 /** Same breakpoint as the CSS (sidebar ≥ 768 px, bottom sheet below). */
 export const isMobile = () => window.innerWidth < 768;
@@ -37,10 +42,15 @@ export function mapPadding(extra = 40): PaddingOptions {
   }
   const top = Math.max(80, chipsBottom + 16);
   if (!rect) return { top, bottom: extra, left: 24, right: 24 };
+  // an opened Options/Trip tools card makes the directions sheet tall for a while: the map
+  // keeps the view it has above the sheet's usual height (max-height in styles.css), it
+  // doesn't zoom out to fit the route into the strip that is left
+  const card = document.querySelector(".directions-panel .route-extra:not([hidden])");
+  const sheetTop = card ? Math.max(rect.top, vh * (1 - SHEET_USUAL)) : rect.top;
   // home view: the panel is the search bar (and chips) at the top
   const atTop = rect.top < vh / 3 && rect.bottom < vh / 2;
   if (atTop) return { top: Math.max(top, rect.bottom + 16), bottom: extra, left: 24, right: 24 };
-  return { top, bottom: Math.max(extra, vh - rect.top + 16), left: 24, right: 60 };
+  return { top, bottom: Math.max(extra, vh - sheetTop + 16), left: 24, right: 60 };
 }
 
 /**
@@ -54,7 +64,11 @@ export function useSheetHeight(onChange?: () => void): void {
     const update = () => {
       const rect = panelRect();
       const vh = window.innerHeight;
-      const sheet = isMobile() && rect && rect.top > vh / 3 ? vh - rect.top : 0;
+      // a bottom sheet: low on the screen, or any height while it ends at the bottom (an
+      // opened card makes the directions sheet tall). Not the search bar at the top
+      const home = document.querySelector(".panel")?.classList.contains("home-panel");
+      const bottomSheet = rect && (rect.top > vh / 3 || (!home && rect.bottom >= vh - 1));
+      const sheet = isMobile() && rect && bottomSheet ? vh - rect.top : 0;
       root.style.setProperty("--sheet-h", `${Math.round(sheet)}px`);
       // Room for the map buttons between the search bar (and chips) and the sheet. On a short
       // phone they'd run off the top or under the search bar: fewer buttons then (pinch zooms,
@@ -67,6 +81,7 @@ export function useSheetHeight(onChange?: () => void): void {
       const mobile = isMobile();
       root.classList.toggle("controls-tight", mobile && room < CONTROLS_FULL_PX);
       root.classList.toggle("controls-min", mobile && room < CONTROLS_TIGHT_PX);
+      root.classList.toggle("controls-none", mobile && room < CONTROLS_MIN_PX);
       onChange?.();
     };
     const resize = new ResizeObserver(update);

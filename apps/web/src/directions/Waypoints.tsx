@@ -60,6 +60,8 @@ export function Waypoints({ optimize }: { optimize: React.ReactNode }) {
       ev.preventDefault();
       ev.stopPropagation();
       setMenu(undefined);
+      // a key was pressed: the focus ring shows again
+      setPointerGrip(undefined);
       grip?.focus();
     };
     document.addEventListener("pointerdown", onDown, true);

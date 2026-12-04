@@ -401,6 +401,13 @@ details[open] > summary:not(.plain)::after {
   padding: 8px 12px 4px;
 }
 
+/* the body under it is scrolled: what passes under the header is cut at a line, not mid-air */
+.panel-header.scrolled {
+  box-shadow: 0 1px 0 var(--border);
+  position: relative;
+  z-index: 4;
+}
+
 .panel-header h1 {
   font-size: 1.1em;
   flex: 1;
@@ -1488,11 +1495,16 @@ details[open] > summary:not(.plain)::after {
   display: inline;
 }
 
+/* the time and, before it, the duration: one line; what doesn't fit (the duration) wraps
+   onto a second line that is cut off */
 .route-summary-main.one-line {
-  display: block;
-  overflow: hidden;
+  flex-direction: row-reverse;
+  justify-content: flex-end;
+  gap: 0 0.3em;
   white-space: nowrap;
-  text-overflow: ellipsis;
+  line-height: 1.4;
+  max-height: 1.4em;
+  overflow: hidden;
 }
 
 /* one line: the bar stays low when it waits at the panel's edge (the route's roads are in
@@ -2540,7 +2552,8 @@ details[open] > summary:not(.plain)::after {
 
   /* short screens (ui/layout.ts measures the room): zoom by pinching, tilt with two fingers */
   .controls-tight .map-controls .zoom,
-  .controls-min .map-controls .tilt {
+  .controls-min .map-controls .tilt,
+  .controls-none .map-controls {
     display: none;
   }
 
