@@ -191,8 +191,10 @@ OwmApp.kt      AppContainer: everything that lives as long as the process
   as vegan, outdoor seating or card payment from the web app's `place/osmLabels.ts`, opening
   hours with "open now" where they are simple enough to work out, on the place's clock
   (Europe/Brussels, as the web app's `place/simpleHours.ts`) and, on a tap, as a week from
-  today on; phone, website). Complex hours (public holidays, "week 1-26", sunset …) are shown
-  as written: the web app works them out with the `opening_hours` JavaScript library and its
+  today on; phone, website). Overnight hours ("Fr 18:00-02:00") count as the web app's
+  `opening_hours` library counts them (the hours after midnight on the next day; the test
+  compares the two). Complex hours (public holidays, "week 1-26", sunset …) are shown as
+  written: the web app works them out with the `opening_hours` JavaScript library and its
   holiday calendars, which has no Kotlin port, and a JVM library for it would be a new
   dependency and what our servers know: departures at stops
   (asked again every minute while the card is on the screen, only those still to come, and
