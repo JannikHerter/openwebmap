@@ -1,0 +1,292 @@
+import { describe, expect, it } from "vitest";
+import { decodePolyline6, distanceM, type LngLat } from "../lib/geo.ts";
+import {
+  compare,
+  exclusionSpots,
+  MAX_ROUTES,
+  maxAlternativeTimeS,
+  minOwnM,
+  pickAlternatives,
+  prepare,
+  progress,
+  type RouteGeometry,
+  rejection,
+} from "./alternatives.ts";
+import fixture from "./fixtures/alternatives-geisingen-reutlingen.json" with { type: "json" };
+
+/** Metres per degree of longitude at 48° N (the synthetic routes lie there). */
+const LON_M = 111_320 * Math.cos((48 * Math.PI) / 180);
+const LAT_M = 110_540;
+
+/** A point `x` km east and `y` km north of 9° E, 48° N. */
+const km = (x: number, y: number): LngLat => [9 + (x * 1000) / LON_M, 48 + (y * 1000) / LAT_M];
+
+/**
+ * A route through the given points at `kmh`, one maneuver per segment (or as `highway` says).
+ */
+function route(points: LngLat[], kmh = 60, highway: (i: number) => boolean = () => false) {
+  const maneuvers: RouteGeometry["maneuvers"] = [];
+  let lengthM = 0;
+  for (let i = 0; i < points.length - 1; i++) {
+    const len = distanceM(points[i] as LngLat, points[i + 1] as LngLat);
+    lengthM += len;
+    maneuvers.push({
+      type: i === 0 ? 1 : 10,
+      beginShapeIndex: i,
+      endShapeIndex: i + 1,
+      lengthM: len,
+      timeS: len / (kmh / 3.6),
+      ...(highway(i) ? { highway: true } : {}),
+    });
+  }
+  maneuvers.push({
+    type: 4,
+    beginShapeIndex: points.length - 1,
+    endShapeIndex: points.length - 1,
+    lengthM: 0,
+    timeS: 0,
+  });
+  const timeS = maneuvers.reduce((s, m) => s + m.timeS, 0);
+  return { shape: points, lengthM, timeS, maneuvers };
+}
+
+/** 20 km due east. */
+const straight = route([km(0, 0), km(5, 0), km(10, 0), km(15, 0), km(20, 0)]);
+/** The same, but 2 km north of it between km 6 and km 14. */
+const around = route([km(0, 0), km(6, 0), km(6, 2), km(14, 2), km(14, 0), km(20, 0)]);
+
+interface Trip {
+  legs: Array<{
+    shape: string;
+    maneuvers: Array<{
+      type: number;
+      begin_shape_index: number;
+      end_shape_index: number;
+      time: number;
+      length: number;
+      highway?: boolean;
+    }>;
+  }>;
+  summary: { time: number; length: number };
+}
+
+/** A route of a recorded Valhalla answer. */
+function fromTrip(trip: Trip): RouteGeometry {
+  const leg = trip.legs[0];
+  if (!leg) throw new Error("no leg");
+  return {
+    shape: decodePolyline6(leg.shape),
+    lengthM: trip.summary.length * 1000,
+    timeS: trip.summary.time,
+    maneuvers: leg.maneuvers.map((m) => ({
+      type: m.type,
+      beginShapeIndex: m.begin_shape_index,
+      endShapeIndex: m.end_shape_index,
+      timeS: m.time,
+      lengthM: m.length * 1000,
+      ...(m.highway ? { highway: true } : {}),
+    })),
+  };
+}
+
+describe("progress", () => {
+  it("spreads each maneuver's time over its length", () => {
+    const r = route([km(0, 0), km(1, 0), km(3, 0)], 36); // 10 m/s
+    const { metres, seconds } = progress(r);
+    expect(metres[2]).toBeCloseTo(3000, -1);
+    expect(seconds[1]).toBeCloseTo(100, 0);
+    expect(seconds[2]).toBeCloseTo(300, 0);
+  });
+});
+
+describe("limits", () => {
+  it("allows 25 % more time, and two minutes on short trips", () => {
+    expect(maxAlternativeTimeS(3600)).toBe(4500);
+    expect(maxAlternativeTimeS(300)).toBe(420);
+  });
+
+  it("asks 15 % of the route as road of its own, between 1 and 10 km", () => {
+    expect(minOwnM(40_000)).toBe(6_000);
+    expect(minOwnM(3_000)).toBe(1_000);
+    expect(minOwnM(800_000)).toBe(10_000);
+  });
+});
+
+describe("compare", () => {
+  it("finds no road of its own on the same route", () => {
+    expect(compare(prepare(straight), prepare(straight))).toEqual({ ownM: 0, detours: [] });
+  });
+
+  it("measures a stretch on another road, its time and the time it replaces", () => {
+    const { ownM, detours } = compare(prepare(around), prepare(straight));
+    // 2 + 8 + 2 km apart (less the few metres where the two still lie together)
+    expect(ownM).toBeGreaterThan(11_500);
+    expect(ownM).toBeLessThan(12_100);
+    expect(detours).toHaveLength(1);
+    const [d] = detours;
+    // 12 km at 60 km/h against the 8 km it replaces
+    expect(d?.timeS).toBeCloseTo(720, -1);
+    expect(d?.replacedS).toBeCloseTo(480, -1);
+  });
+
+  it("ignores where two shapes of one road lie a few metres apart", () => {
+    // 10 m north for 1 km: a carriageway drawn apart, not another road
+    const wobble = route([km(0, 0), km(9, 0), km(9, 0.01), km(10, 0.01), km(10, 0), km(20, 0)]);
+    expect(compare(prepare(wobble), prepare(straight)).ownM).toBe(0);
+  });
+});
+
+describe("rejection", () => {
+  const best = prepare(straight);
+
+  it("offers another road for long enough that isn't much slower", () => {
+    expect(rejection(prepare(around), [best])).toBeUndefined();
+  });
+
+  it("drops a much slower route", () => {
+    const slow = route([km(0, 0), km(6, 0), km(6, 2), km(14, 2), km(14, 0), km(20, 0)], 40);
+    expect(rejection(prepare(slow), [best])).toBe("slow");
+  });
+
+  it("drops a loop round the excluded spot", () => {
+    // leaves at km 10, drives 1.5 km north and back, goes on from km 10: 3 km for 0 replaced
+    const loop = route([km(0, 0), km(10, 0), km(10.1, 1.5), km(9.9, 1.5), km(10, 0.02), km(20, 0)]);
+    expect(rejection(prepare(loop), [best])).toBe("detour");
+  });
+
+  it("drops a detour of more than twice the time of the stretch it replaces", () => {
+    // 1 km of the route replaced by 2 + 1 + 2 km
+    const far = route([km(0, 0), km(9, 0), km(9, 2), km(10, 2), km(10, 0), km(20, 0)]);
+    expect(rejection(prepare(far), [best])).toBe("detour");
+  });
+
+  it("drops a route with too little road of its own", () => {
+    // 1.4 km apart from the route: less than 15 % of 20 km
+    const little = route([km(0, 0), km(9, 0), km(9, 0.2), km(10, 0.2), km(10, 0), km(20, 0)]);
+    expect(rejection(prepare(little), [best])).toBe("similar");
+  });
+
+  it("compares with every listed route, not only the best", () => {
+    const south = route([km(0, 0), km(6, 0), km(6, -2), km(14, -2), km(14, 0), km(20, 0)]);
+    expect(rejection(prepare(around), [best, prepare(south)])).toBeUndefined();
+    expect(rejection(prepare(around), [best, prepare(around)])).toBe("similar");
+  });
+
+  it("measures the time limit from the quickest listed route", () => {
+    // the router's best (by cost) is slower than the alternative it gave
+    const slowBest = prepare(route([km(0, 0), km(10, 0), km(20, 0)], 40));
+    const quick = prepare(
+      route([km(0, 0), km(6, 0), km(6, -2), km(14, -2), km(14, 0), km(20, 0)], 90),
+    );
+    const candidate = prepare(
+      route([km(0, 0), km(6, 0), km(6, 2), km(14, 2), km(14, 0), km(20, 0)], 55),
+    );
+    expect(rejection(candidate, [slowBest])).toBeUndefined();
+    expect(rejection(candidate, [slowBest, quick])).toBe("slow");
+  });
+});
+
+describe("pickAlternatives", () => {
+  const south = route([km(0, 0), km(6, 0), km(6, -2), km(14, -2), km(14, 0), km(20, 0)], 58);
+
+  it("keeps the quickest first and drops duplicates", () => {
+    expect(pickAlternatives([straight], [south, around, around])).toEqual([around, south]);
+  });
+
+  it(`fills the list up to ${MAX_ROUTES} routes`, () => {
+    const north3 = route([km(0, 0), km(4, 0), km(4, 3), km(16, 3), km(16, 0), km(20, 0)], 64);
+    expect(pickAlternatives([straight, south], [around, north3])).toEqual([around]);
+    expect(pickAlternatives([straight, south, around], [north3])).toEqual([]);
+  });
+});
+
+describe("exclusionSpots", () => {
+  it("spreads spots over the middle of the route, in its direction", () => {
+    const spots = exclusionSpots(straight);
+    expect(spots).toHaveLength(3);
+    const xs = spots.map((s) => ((s.lon - 9) * LON_M) / 1000);
+    expect(xs[0]).toBeCloseTo(10, 0);
+    expect(xs[1]).toBeCloseTo(6, 0);
+    expect(xs[2]).toBeCloseTo(14, 0);
+    for (const s of spots) {
+      expect(s.heading).toBe(90);
+      expect(s.heading_tolerance).toBe(45);
+    }
+  });
+
+  it("moves a spot off the motorway to an ordinary road nearby", () => {
+    // motorway from km 2 to km 18, but for a road from km 8 to km 9 (a stretch between two
+    // motorways)
+    const pts = [km(0, 0), km(2, 0), km(8, 0), km(9, 0), km(18, 0), km(20, 0)];
+    const r = route(pts, 100, (i) => i === 1 || i === 3);
+    const xs = exclusionSpots(r).map((s) => ((s.lon - 9) * LON_M) / 1000);
+    // the middle (km 10) moves to the road, 60 m short of its end (a junction)
+    expect(xs[0]).toBeCloseTo(8.94, 1);
+  });
+
+  it("uses the motorway when the route has nothing else", () => {
+    const r = route([km(0, 0), km(20, 0), km(40, 0)], 120, () => true);
+    expect(exclusionSpots(r)).toHaveLength(3);
+  });
+
+  it("keeps away from junctions and from the ends", () => {
+    // maneuvers every 500 m: all spots lie at least 60 m from them
+    const pts = Array.from({ length: 41 }, (_, i) => km(i * 0.5, 0));
+    for (const s of exclusionSpots(route(pts))) {
+      const x = (s.lon - 9) * LON_M;
+      const toJunction = Math.min(x % 500, 500 - (x % 500));
+      expect(toJunction).toBeGreaterThanOrEqual(59);
+      expect(x).toBeGreaterThan(2_000);
+      expect(x).toBeLessThan(18_000);
+    }
+  });
+
+  it("gives none on a short route", () => {
+    expect(exclusionSpots(route([km(0, 0), km(1.5, 0)]))).toEqual([]);
+  });
+
+  it("puts no spot in a roundabout", () => {
+    const r = route([km(0, 0), km(9.9, 0), km(10.1, 0), km(20, 0)]);
+    const m = r.maneuvers[1];
+    if (m) m.type = 26; // enter the roundabout (km 9.9–10.1)
+    for (const s of exclusionSpots(r)) {
+      const x = ((s.lon - 9) * LON_M) / 1000;
+      expect(x < 9.9 || x > 10.1).toBe(true);
+    }
+  });
+});
+
+describe("Geisingen → Reutlingen (recorded)", () => {
+  // Valhalla: one route, B 312 over the Honauer Steige. The Holzelfinger Steige (L 387) shares
+  // ~80 % of it, more than Valhalla's sharing limit lets through.
+  const best = fromTrip(fixture.trip as Trip);
+  const holzelfingen = fromTrip(fixture.holzelfingen.trip as Trip);
+  const loop = fromTrip(fixture.loop.trip as Trip);
+  const trochtelfingen = fromTrip(fixture.trochtelfingen.trip as Trip);
+
+  it("asks with the spots that were recorded", () => {
+    expect(exclusionSpots(best)).toEqual([
+      ...fixture.trochtelfingen.exclude_locations,
+      ...fixture.loop.exclude_locations,
+      ...fixture.holzelfingen.exclude_locations,
+    ]);
+  });
+
+  it("offers the Holzelfinger Steige", () => {
+    const own = compare(prepare(holzelfingen), prepare(best)).ownM;
+    expect(own).toBeGreaterThan(6_000);
+    expect(own).toBeLessThan(9_000);
+    expect(rejection(prepare(holzelfingen), [prepare(best)])).toBeUndefined();
+  });
+
+  it("drops the way that leaves the B 312 and comes back to almost the same spot", () => {
+    expect(rejection(prepare(loop), [prepare(best)])).toBe("detour");
+  });
+
+  it("picks the Holzelfinger Steige first, then the way over Trochtelfingen", () => {
+    expect(pickAlternatives([best], [trochtelfingen, loop, holzelfingen])).toEqual([
+      holzelfingen,
+      trochtelfingen,
+    ]);
+  });
+});

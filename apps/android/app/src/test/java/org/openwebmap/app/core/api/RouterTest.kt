@@ -1,8 +1,10 @@
 package org.openwebmap.app.core.api
 
 import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -89,6 +91,65 @@ class RouterTest {
             assertEquals("0.5", json.at("costing_options", "auto", "use_highways").text)
             assertEquals("0.5", json.at("costing_options", "auto", "use_ferry").text)
         }
+    }
+
+    // ---- our own alternatives (Alternatives.kt) ----
+
+    private val geisingen = LngLat(9.402225, 48.234986)
+    private val reutlingen = LngLat(9.211414, 48.491951)
+
+    /** Geisingen → Reutlingen as recorded: one route, and the answers with a spot excluded. */
+    private fun answerGeisingen() {
+        val recorded = fixtureJson("route/geisingen-reutlingen-alternatives.json")
+        http.on("/api/route/route") { request ->
+            val spot = request.json["exclude_locations"]?.jsonArray?.single()
+            val entry = if (spot == null) recorded
+            else recorded.values.mapNotNull { it as? JsonObject }
+                .single { it["exclude_locations"]?.jsonArray?.single() == spot }
+            ok("""{"trip":${entry["trip"]}}""")
+        }
+    }
+
+    @Test
+    fun `finds the alternatives Valhalla drops, with a spot of the best route excluded`() = runTest {
+        answerGeisingen()
+        val routes = router.routes(listOf(geisingen, reutlingen), TravelMode.CAR, RouteOptions())
+        assertEquals(1, routes.size)
+        val more = router.moreAlternatives(routes, listOf(geisingen, reutlingen), RouteOptions())
+
+        // over the Holzelfinger Steige, then over Trochtelfingen; the loop round its spot is dropped
+        assertEquals(listOf("r1", "r2"), more.map { it.id })
+        assertEquals(listOf(3123.206, 3663.532), more.map { it.timeS })
+        val asked = routeRequests().filter { it.json["exclude_locations"] != null }
+        assertEquals(3, asked.size)
+        for (request in asked) {
+            // the same request as the route itself (live traffic, leaving now), without alternates
+            assertTrue(request.live)
+            assertEquals("""{"type":0}""", request.json["date_time"].toString())
+            assertNull(request.json["alternates"])
+            assertEquals("45", request.json["exclude_locations"]!!.jsonArray.single().jsonObject["heading_tolerance"].text)
+        }
+    }
+
+    @Test
+    fun `asks for no more alternatives with a stop on the way, or with three routes`() = runTest {
+        answerGeisingen()
+        val routes = router.routes(listOf(geisingen, reutlingen), TravelMode.CAR, RouteOptions())
+        val before = routeRequests().size
+        val via = LngLat(9.3, 48.4)
+        assertEquals(emptyList<Route>(), router.moreAlternatives(routes, listOf(geisingen, via, reutlingen), RouteOptions()))
+        assertEquals(emptyList<Route>(), router.moreAlternatives(routes + routes + routes, listOf(geisingen, reutlingen), RouteOptions()))
+        val bike = routes.map { it.copy(mode = TravelMode.BIKE) }
+        assertEquals(emptyList<Route>(), router.moreAlternatives(bike, listOf(geisingen, reutlingen), RouteOptions()))
+        assertEquals(before, routeRequests().size)
+    }
+
+    @Test
+    fun `offers no alternatives when the extra requests fail`() = runTest {
+        answerGeisingen()
+        val routes = router.routes(listOf(geisingen, reutlingen), TravelMode.CAR, RouteOptions())
+        http.on("/api/route/route") { request -> if (request.json["exclude_locations"] != null) error(171) else null }
+        assertEquals(emptyList<Route>(), router.moreAlternatives(routes, listOf(geisingen, reutlingen), RouteOptions()))
     }
 
     @Test

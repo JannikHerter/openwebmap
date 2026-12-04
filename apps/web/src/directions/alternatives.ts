@@ -1,0 +1,395 @@
+import { bearingDeg, distanceM, type LngLat } from "../lib/geo.ts";
+import type { Maneuver } from "./valhalla.ts";
+
+/**
+ * Our own extra route alternatives. Valhalla drops an alternative that shares more than
+ * 60–75 % of the best route's length (thor/alternates.cc, hard-coded), so a real choice that
+ * differs for a few kilometres in the middle of a trip (B 312 over the Honauer Steige or L 387
+ * over the Holzelfinger Steige, Geisingen → Reutlingen) never comes back. We ask again with a
+ * spot of the best route excluded (`exclude_locations`), so the router has to leave it there,
+ * and keep the answers that are a real choice: not much slower, another road for long enough,
+ * and no silly loop round the spot. Pure functions; the requests are in valhalla.ts.
+ */
+
+/** What the comparison needs of a route. */
+export interface RouteGeometry {
+  shape: LngLat[];
+  lengthM: number;
+  timeS: number;
+  maneuvers: Array<
+    Pick<Maneuver, "type" | "beginShapeIndex" | "endShapeIndex" | "timeS" | "lengthM" | "highway">
+  >;
+}
+
+/** A spot for Valhalla's `exclude_locations`. */
+export interface ExcludedSpot {
+  lon: number;
+  lat: number;
+  /** Only this driving direction (a closure often leaves the other carriageway open). */
+  heading?: number;
+  heading_tolerance?: number;
+}
+
+/** At most this many routes in the list, Valhalla's own and ours (Valhalla: 1 + 2 alternates). */
+export const MAX_ROUTES = 3;
+
+/** Two route shapes this close run on the same road (both come from the same edges). */
+const SAME_ROAD_M = 20;
+
+/** A stretch of its own shorter than this is no other road (a slip road, a lane drawn apart). */
+const MIN_RUN_M = 150;
+
+/**
+ * Slowest alternative still offered: Valhalla's stretch limit (25 % longer), with a little
+ * more on short trips, where 25 % is a minute or two.
+ */
+export function maxAlternativeTimeS(fastestS: number): number {
+  return Math.max(fastestS * 1.25, fastestS + 120);
+}
+
+/**
+ * How much road of its own an alternative needs next to each route already listed: 15 % of
+ * its length (Valhalla asks for at least 25 %, which loses the Holzelfinger Steige), at least
+ * 1 km, and never more than 10 km (a long trip that differs for 10 km is still a choice).
+ */
+export function minOwnM(lengthM: number): number {
+  return Math.max(1_000, Math.min(lengthM * 0.15, 10_000));
+}
+
+/** A detour may take at most this many times the time of the stretch it replaces (Valhalla: 2). */
+const MAX_LOCAL_STRETCH = 2;
+
+/** Cumulative metres and seconds at each shape point (time spread over each maneuver's length). */
+export function progress(route: RouteGeometry): { metres: number[]; seconds: number[] } {
+  const { shape } = route;
+  const metres: number[] = [0];
+  for (let i = 1; i < shape.length; i++)
+    metres.push((metres[i - 1] ?? 0) + distanceM(shape[i - 1] as LngLat, shape[i] as LngLat));
+  const seconds: number[] = new Array(shape.length).fill(Number.NaN);
+  seconds[0] = 0;
+  for (const m of route.maneuvers) {
+    const b = Math.max(0, Math.min(shape.length - 1, m.beginShapeIndex));
+    const e = Math.max(b, Math.min(shape.length - 1, m.endShapeIndex));
+    const t0 = seconds[b] ?? 0;
+    const len = (metres[e] ?? 0) - (metres[b] ?? 0);
+    for (let i = b + 1; i <= e; i++) {
+      const f = len > 0 ? ((metres[i] ?? 0) - (metres[b] ?? 0)) / len : (i - b) / (e - b);
+      seconds[i] = t0 + m.timeS * f;
+    }
+  }
+  // shape points no maneuver covers (shouldn't happen): carry the time on
+  for (let i = 1; i < seconds.length; i++)
+    if (Number.isNaN(seconds[i])) seconds[i] = seconds[i - 1] ?? 0;
+  return { metres, seconds };
+}
+
+/** Linear interpolation of `values` at `x` on the ascending `xs`. */
+function interpolate(xs: number[], values: number[], x: number): number {
+  if (xs.length === 0) return 0;
+  if (x <= (xs[0] ?? 0)) return values[0] ?? 0;
+  let lo = 0;
+  let hi = xs.length - 1;
+  if (x >= (xs[hi] ?? 0)) return values[hi] ?? 0;
+  while (hi - lo > 1) {
+    const mid = (lo + hi) >> 1;
+    if ((xs[mid] ?? 0) <= x) lo = mid;
+    else hi = mid;
+  }
+  const x0 = xs[lo] ?? 0;
+  const x1 = xs[hi] ?? 0;
+  const f = x1 > x0 ? (x - x0) / (x1 - x0) : 0;
+  return (values[lo] ?? 0) + ((values[hi] ?? 0) - (values[lo] ?? 0)) * f;
+}
+
+const KY = 110_540;
+const kx = (lat: number) => 111_320 * Math.cos((lat * Math.PI) / 180);
+/** Grid cell of the route index, in metres (larger than SAME_ROAD_M: neighbours suffice). */
+const CELL_M = 250;
+
+/**
+ * Nearest-point lookups on a long route shape: a grid of its segments, so comparing two
+ * 800 km routes doesn't snap every sample against every segment.
+ */
+export function routeIndex(shape: LngLat[], metres: number[]) {
+  const cells = new Map<number, number[]>();
+  const key = (cx: number, cy: number) => cx * 1_000_000 + cy;
+  const xy = shape.map(([lon, lat]) => [lon * kx(lat), lat * KY] as const);
+  for (let i = 0; i < shape.length - 1; i++) {
+    const a = xy[i] as readonly [number, number];
+    const b = xy[i + 1] as readonly [number, number];
+    const x0 = Math.floor(Math.min(a[0], b[0]) / CELL_M);
+    const x1 = Math.floor(Math.max(a[0], b[0]) / CELL_M);
+    const y0 = Math.floor(Math.min(a[1], b[1]) / CELL_M);
+    const y1 = Math.floor(Math.max(a[1], b[1]) / CELL_M);
+    for (let cx = x0; cx <= x1; cx++)
+      for (let cy = y0; cy <= y1; cy++) {
+        const k = key(cx, cy);
+        const list = cells.get(k);
+        if (list) list.push(i);
+        else cells.set(k, [i]);
+      }
+  }
+  /** The nearest point within `maxM`: its distance and how far along the route it is. */
+  return (p: LngLat, maxM = SAME_ROAD_M): { distanceM: number; alongM: number } | undefined => {
+    const px = p[0] * kx(p[1]);
+    const py = p[1] * KY;
+    const cx = Math.floor(px / CELL_M);
+    const cy = Math.floor(py / CELL_M);
+    let best: { distanceM: number; alongM: number } | undefined;
+    const seen = new Set<number>();
+    for (let dx = -1; dx <= 1; dx++)
+      for (let dy = -1; dy <= 1; dy++)
+        for (const i of cells.get(key(cx + dx, cy + dy)) ?? []) {
+          if (seen.has(i)) continue;
+          seen.add(i);
+          const a = xy[i] as readonly [number, number];
+          const b = xy[i + 1] as readonly [number, number];
+          const vx = b[0] - a[0];
+          const vy = b[1] - a[1];
+          const len2 = vx * vx + vy * vy;
+          const t =
+            len2 === 0 ? 0 : Math.max(0, Math.min(1, ((px - a[0]) * vx + (py - a[1]) * vy) / len2));
+          const d = Math.hypot(a[0] + vx * t - px, a[1] + vy * t - py);
+          if (d > maxM || (best && d >= best.distanceM)) continue;
+          const m0 = metres[i] ?? 0;
+          best = { distanceM: d, alongM: m0 + ((metres[i + 1] ?? m0) - m0) * t };
+        }
+    return best;
+  };
+}
+
+interface Sample {
+  p: LngLat;
+  alongM: number;
+}
+
+/** A point every `stepM` metres along a line, and its last point. */
+function samples(shape: LngLat[], metres: number[], stepM: number): Sample[] {
+  const out: Sample[] = [];
+  const total = metres[metres.length - 1] ?? 0;
+  let i = 0;
+  for (let at = 0; at < total; at += stepM) {
+    while (i < shape.length - 2 && (metres[i + 1] ?? 0) < at) i++;
+    const a = shape[i] as LngLat;
+    const b = (shape[i + 1] ?? a) as LngLat;
+    const m0 = metres[i] ?? 0;
+    const seg = (metres[i + 1] ?? m0) - m0;
+    const f = seg > 0 ? (at - m0) / seg : 0;
+    out.push({ p: [a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f], alongM: at });
+  }
+  const last = shape[shape.length - 1];
+  if (last) out.push({ p: last, alongM: total });
+  return out;
+}
+
+/** A stretch where a route leaves another and comes back to it. */
+export interface Detour {
+  /** Metres along the route where it leaves the other one, and where it is back. */
+  fromM: number;
+  toM: number;
+  /** Seconds the route takes from there to there. */
+  timeS: number;
+  /** Seconds the other route takes between the same two points. */
+  replacedS: number;
+  /** Metres of road the route has of its own here. */
+  ownM: number;
+}
+
+export interface Comparison {
+  /** Metres of the route that don't run along the other one. */
+  ownM: number;
+  detours: Detour[];
+}
+
+/** Precomputed lookups of a route, so it is compared with several others cheaply. */
+export interface Prepared {
+  route: RouteGeometry;
+  metres: number[];
+  seconds: number[];
+  nearest: ReturnType<typeof routeIndex>;
+}
+
+export function prepare(route: RouteGeometry): Prepared {
+  const { metres, seconds } = progress(route);
+  return { route, metres, seconds, nearest: routeIndex(route.shape, metres) };
+}
+
+/**
+ * Where `candidate` runs on roads of its own, apart from `other`: each stretch with the time
+ * it takes and the time `other` takes between the points where the two part and meet again.
+ */
+export function compare(candidate: Prepared, other: Prepared): Comparison {
+  const total = candidate.metres[candidate.metres.length - 1] ?? 0;
+  // a few hundred samples whatever the length: 25 m in a city, 2 km on Hamburg → München
+  const step = Math.min(2_000, Math.max(25, total / 400));
+  const points = samples(candidate.route.shape, candidate.metres, step).map((s) => ({
+    ...s,
+    on: other.nearest(s.p),
+  }));
+  const otherTotal = other.metres[other.metres.length - 1] ?? 0;
+  const detours: Detour[] = [];
+  let ownM = 0;
+  let i = 0;
+  while (i < points.length) {
+    if (points[i]?.on) {
+      i++;
+      continue;
+    }
+    let j = i;
+    while (j + 1 < points.length && !points[j + 1]?.on) j++;
+    const before = points[i - 1];
+    const after = points[j + 1];
+    // both routes start and end at the same place: off at an end = parting from the end
+    const fromM = before?.alongM ?? 0;
+    const toM = after?.alongM ?? total;
+    const otherFromM = before?.on?.alongM ?? 0;
+    const otherToM = after?.on?.alongM ?? otherTotal;
+    const own = Math.max(0, toM - fromM - 2 * SAME_ROAD_M);
+    if (own >= MIN_RUN_M) {
+      ownM += own;
+      detours.push({
+        fromM,
+        toM,
+        ownM: own,
+        timeS:
+          interpolate(candidate.metres, candidate.seconds, toM) -
+          interpolate(candidate.metres, candidate.seconds, fromM),
+        replacedS:
+          interpolate(other.metres, other.seconds, otherToM) -
+          interpolate(other.metres, other.seconds, otherFromM),
+      });
+    }
+    i = j + 1;
+  }
+  return { ownM, detours };
+}
+
+/** Why a candidate isn't offered (for tests and the comparison script), or undefined: it is. */
+export type Rejection = "slow" | "detour" | "similar";
+
+/**
+ * Whether a candidate is an alternative to offer next to the routes already listed (the
+ * router's best first): not much slower than the quickest, each stretch apart from the best
+ * at most twice the time of the stretch it replaces (no loop round the excluded spot, no
+ * leaving the motorway at one exit to rejoin it at the same one), and enough road of its own
+ * next to every listed route.
+ */
+export function rejection(candidate: Prepared, listed: Prepared[]): Rejection | undefined {
+  const best = listed[0];
+  if (!best) return undefined;
+  // the router ranks by cost: another listed route can be quicker than its first
+  const quickestS = Math.min(...listed.map((r) => r.route.timeS));
+  if (candidate.route.timeS > maxAlternativeTimeS(quickestS)) return "slow";
+  const vsBest = compare(candidate, best);
+  for (const d of vsBest.detours) {
+    // parting and meeting at the same spot (replacedS ~ 0) is a loop
+    if (d.timeS > MAX_LOCAL_STRETCH * Math.max(d.replacedS, 0)) return "detour";
+  }
+  const need = minOwnM(candidate.route.lengthM);
+  for (const [i, other] of listed.entries()) {
+    const own = i === 0 ? vsBest.ownM : compare(candidate, other).ownM;
+    if (own < need) return "similar";
+  }
+  return undefined;
+}
+
+/**
+ * The candidates to add, in the order of their time, until the list holds MAX_ROUTES.
+ * `listed`: the routes Valhalla gave, its best first.
+ */
+export function pickAlternatives<T extends RouteGeometry>(
+  listed: RouteGeometry[],
+  candidates: T[],
+): T[] {
+  const kept = listed.map(prepare);
+  const out: T[] = [];
+  const sorted = [...candidates].sort((a, b) => a.timeS - b.timeS);
+  for (const candidate of sorted) {
+    if (kept.length >= MAX_ROUTES) break;
+    const prepared = prepare(candidate);
+    if (rejection(prepared, kept)) continue;
+    kept.push(prepared);
+    out.push(candidate);
+  }
+  return out;
+}
+
+/** Valhalla maneuver types on motorway-like roads where a spot would make a silly detour. */
+const RAMP = new Set([17, 18, 19, 20, 21, 22, 23, 24, 25, 37, 38]);
+/**
+ * Entering a roundabout, a ferry: no spot there (it would close the whole roundabout, or the
+ * ferry). The maneuver out of one goes on along the road after it: a spot may lie there.
+ */
+const NO_SPOT = new Set([26, 28]);
+/** A spot keeps this far from where a maneuver begins (a junction: it would close the side roads). */
+const JUNCTION_M = 60;
+/** Parts of the route a spot may lie in, and the spots we try (as fractions of its length). */
+const TARGETS = [0.5, 0.3, 0.7];
+
+/**
+ * Spots of the best route to exclude, one per request: around the middle, a third and two
+ * thirds in. A spot is moved to the nearest stretch that isn't motorway (closing a motorway
+ * makes the router leave it at one exit and rejoin it at the next: no alternative) and isn't
+ * at a junction (a spot there closes the crossing roads too); a route that is motorway all the
+ * way gets spots on it anyway. Spots closer to each other than 15 % of the route are one.
+ */
+export function exclusionSpots(route: RouteGeometry, max = TARGETS.length): ExcludedSpot[] {
+  const { shape } = route;
+  if (shape.length < 2) return [];
+  const { metres } = progress(route);
+  const total = metres[metres.length - 1] ?? 0;
+  // not near the start or destination: there the router has few other ways
+  const lo = Math.max(total * 0.1, 1_000);
+  const hi = Math.min(total * 0.9, total - 1_000);
+  if (hi <= lo) return [];
+  // stretches a spot may lie on, best first: ordinary roads, then motorways
+  const stretches: Array<{ from: number; to: number; motorway: boolean }> = [];
+  for (const m of route.maneuvers) {
+    if (NO_SPOT.has(m.type)) continue;
+    const from = Math.max(lo, (metres[m.beginShapeIndex] ?? 0) + JUNCTION_M);
+    const to = Math.min(hi, (metres[m.endShapeIndex] ?? 0) - JUNCTION_M);
+    if (to <= from) continue;
+    stretches.push({ from, to, motorway: !!m.highway || RAMP.has(m.type) });
+  }
+  const picked: number[] = [];
+  for (const f of TARGETS) {
+    if (picked.length >= max) break;
+    const target = total * f;
+    const nearest = (motorway: boolean) => {
+      let best: number | undefined;
+      for (const s of stretches) {
+        if (s.motorway !== motorway) continue;
+        const at = Math.min(s.to, Math.max(s.from, target));
+        if (best === undefined || Math.abs(at - target) < Math.abs(best - target)) best = at;
+      }
+      return best;
+    };
+    // an ordinary road within a fifth of the route, else the motorway at the target
+    const road = nearest(false);
+    const at =
+      road !== undefined && Math.abs(road - target) <= total * 0.2 ? road : (nearest(true) ?? road);
+    if (at === undefined || picked.some((p) => Math.abs(p - at) < total * 0.15)) continue;
+    picked.push(at);
+  }
+  return picked.map((at) => spotAt(shape, metres, at));
+}
+
+/** The point `at` metres along the shape, with the direction of travel there. */
+function spotAt(shape: LngLat[], metres: number[], at: number): ExcludedSpot {
+  let i = 0;
+  while (i < shape.length - 2 && (metres[i + 1] ?? 0) < at) i++;
+  const a = shape[i] as LngLat;
+  const b = (shape[i + 1] ?? a) as LngLat;
+  const m0 = metres[i] ?? 0;
+  const seg = (metres[i + 1] ?? m0) - m0;
+  const f = seg > 0 ? (at - m0) / seg : 0;
+  const lon = a[0] + (b[0] - a[0]) * f;
+  const lat = a[1] + (b[1] - a[1]) * f;
+  return {
+    lon: Math.round(lon * 1e6) / 1e6,
+    lat: Math.round(lat * 1e6) / 1e6,
+    // only our carriageway: on a dual carriageway the other one may be nearer the point
+    heading: Math.round(bearingDeg(a, b)),
+    heading_tolerance: 45,
+  };
+}

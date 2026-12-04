@@ -1110,11 +1110,15 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 return@launch
             }
             try {
-                val routes = c.router.routes(listOf(start) + s.via.map { it.lngLat } + to.lngLat, mode, options)
+                val waypoints = listOf(start) + s.via.map { it.lngLat } + to.lngLat
+                val routes = c.router.routes(waypoints, mode, options)
                 routesFrom = start
                 _ui.update { it.copy(routes = routes, selectedRoute = 0, routeLoad = RouteLoad.READY, incidents = emptyList()) }
                 routes.firstOrNull()?.let { _camera.trySend(CameraCommand.Fit(bboxOf(it.shape))) }
                 loadIncidents()
+                // alternatives Valhalla didn't give come after the routes, onto the same list
+                val more = c.router.moreAlternatives(routes, waypoints, options)
+                if (more.isNotEmpty()) _ui.update { if (it.routes === routes) it.copy(routes = routes + more) else it }
             } catch (e: RoutingException) {
                 _ui.update {
                     it.copy(

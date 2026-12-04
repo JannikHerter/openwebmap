@@ -139,7 +139,10 @@ export type Action =
   /** After a failure: ask the router again with the same trip. */
   | { type: "retryRoutes" }
   | { type: "routesLoaded"; routes: Route[] }
-  /** The same routes with their extras (time without traffic, road labels). */
+  /**
+   * The same routes with their extras (time without traffic, road labels), maybe followed by
+   * alternatives we found ourselves.
+   */
   | { type: "routesEnriched"; routes: Route[] }
   | { type: "routesFailed"; noRoute: boolean; tooFar?: boolean }
   | {
@@ -372,9 +375,10 @@ export function reducer(state: AppState, action: Action): AppState {
     case "routesLoading":
       return { ...state, routeStatus: "loading" };
     case "routesEnriched":
-      // only onto the routes they belong to (a newer request has replaced them otherwise)
+      // only onto the routes they belong to (a newer request has replaced them otherwise); the
+      // alternatives we found ourselves come after them (directions/alternatives.ts)
       if (
-        state.routes.length !== action.routes.length ||
+        state.routes.length > action.routes.length ||
         state.routes.some((r, i) => r.timeS !== action.routes[i]?.timeS)
       )
         return state;

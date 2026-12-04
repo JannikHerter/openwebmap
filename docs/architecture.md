@@ -49,6 +49,19 @@ option was too heavy: the web app, the traffic pipeline, the places proxy, searc
   each road's live and usual speed (`edge.speeds_non_faded`: `current_flow` / `no_flow`,
   `src/directions/routeTraffic.ts`); stretches below 75 % of the usual speed are drawn
   yellow, orange or red over the route line.
+- **Route alternatives** for cars are mostly our own (`src/directions/alternatives.ts`).
+  Valhalla answers a request with `date_time` (needed for live traffic) with its
+  time-dependent one-way A*, which computes no alternates below `max_timedep_distance`
+  (500 km); and where it does, it drops a way that shares more than 60–75 % of the best one
+  (Geisingen → Reutlingen over the Holzelfinger instead of the Honauer Steige). So after the
+  first route is shown, the app asks again up to three times in parallel, each with one spot of
+  the best route in `exclude_locations` (around the middle, a third and two thirds in; off the
+  motorway and away from junctions where it can), and adds the answers that are a real choice:
+  at most 25 % (or 2 min) slower, 15 % of their length (1–10 km) on roads of their own next
+  to every listed route, and no stretch apart from the best route taking more than twice the
+  time of the stretch it replaces (no loop round the spot). Not while navigating. The Android
+  app does the same (`core/api/Alternatives.kt`). `node apps/web/scripts/alternatives-compare.ts`
+  compares both on a few trips.
 - **Public transport** (`src/transit`) is a fourth travel mode: `motis.ts` calls MOTIS'
   `/plan` and `/stoptimes` (typed against a hand-written subset of its OpenAPI) and converts
   the responses into the app's own model; `TransitPanel` shows itineraries (lines in their

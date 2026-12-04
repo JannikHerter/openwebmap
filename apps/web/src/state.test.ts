@@ -84,6 +84,23 @@ describe("routes and their extras", () => {
     // extras of an older request don't land on newer routes
     expect(reducer(picked, { type: "routesEnriched", routes: [route("r0", 999)] })).toBe(picked);
   });
+
+  it("adds the alternatives we found after the router's routes", () => {
+    const loaded = reducer(
+      { ...initialState, view: "directions" },
+      { type: "routesLoaded", routes: [route("r0", 600)] },
+    );
+    const more = reducer(loaded, {
+      type: "routesEnriched",
+      routes: [route("r0", 600), route("r1", 640)],
+    });
+    expect(more.routes.map((r) => r.id)).toEqual(["r0", "r1"]);
+    expect(more.selectedRoute).toBe(0);
+    // not after the routes of another request
+    expect(
+      reducer(loaded, { type: "routesEnriched", routes: [route("r0", 700), route("r1", 640)] }),
+    ).toBe(loaded);
+  });
 });
 
 describe("driving a trip planned for later", () => {

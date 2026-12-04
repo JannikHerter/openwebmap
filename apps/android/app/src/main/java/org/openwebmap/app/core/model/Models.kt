@@ -80,6 +80,8 @@ data class Maneuver(
     val endShapeIndex: Int,
     val roundaboutExit: Int? = null,
     val sign: ManeuverSign? = null,
+    /** On a motorway (Valhalla's `highway`). */
+    val highway: Boolean = false,
 ) {
     val isArrival: Boolean get() = type == 4 || type == 5 || type == 6
 }

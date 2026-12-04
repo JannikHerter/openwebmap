@@ -25,6 +25,10 @@ export function RouteController() {
   const key = routeRequestKey(state);
   // a route navigation took over as it is (a faster way): nothing to ask the router
   const taken = state.takenRoute === key;
+  // a reroute while driving needs no more alternatives than the router's (read when the
+  // request starts: starting navigation itself mustn't ask again)
+  const navigating = useRef(view === "navigating");
+  navigating.current = view === "navigating";
 
   // remember vehicle, bike type, avoid options … on this device; not the ones a shared link
   // opened with (on mount), only what the user changes afterwards
@@ -84,8 +88,14 @@ export function RouteController() {
         .then((route) => dispatch({ type: "routesLoaded", routes: [route] }))
         .catch(failed);
     } else {
-      fetchRoutes(pts, m, opts, controller.signal, when ?? undefined, (routes) =>
-        dispatch({ type: "routesEnriched", routes }),
+      fetchRoutes(
+        pts,
+        m,
+        opts,
+        controller.signal,
+        when ?? undefined,
+        (routes) => dispatch({ type: "routesEnriched", routes }),
+        !navigating.current,
       )
         .then((routes) => dispatch({ type: "routesLoaded", routes }))
         .catch(failed);
