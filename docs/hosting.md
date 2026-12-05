@@ -271,34 +271,51 @@ on the box (which would compile Rust and bundle the app next to the running serv
   image is checked with `scripts/ci/smoke-gateway.sh`, and all five are pushed as
   `ghcr.io/<owner>/<repo>/<service>:<commit id>`. Never a moving tag like `latest`: what
   runs is one known commit.
-- **On the box** (`infra/compose.images.yml` on top of the other files):
+- **On the box** (`infra/compose.images.yml` on top of the other files). The settings live
+  in `infra/.env`, which compose reads for every command (so a later `restart` or `up` uses
+  the same ones). openwebmap.org's:
+
+  ```bash
+  OWM_SITE=openwebmap.org
+  OWM_IMAGES=ghcr.io/jannikherter/openwebmap      # the owner in lower case, as ghcr.io has it
+  OWM_VERSION=<commit id, all 40 characters>      # the tag CI pushed
+  MOTIS_IMAGE=localhost/openwebmap-motis:2.11.4-mmap
+  OWM_ANDROID_CERT_SHA256=                        # the release key's fingerprint, once there is one
+  TRAFFIC_UPSTREAM=traffic:8090                   # without these two the gateway looks for
+  PLACES_UPSTREAM=places:8091                     # dev servers on the host: 502 for traffic/places
+  ```
+
+  Then, for every deploy:
 
   ```bash
   git pull        # the compose files and data scripts still come from the checkout
-  export OWM_IMAGES=ghcr.io/<owner>/openwebmap OWM_VERSION="$(git rev-parse HEAD)"
-  files="-f infra/docker-compose.yml -f infra/compose.16gb.yml -f infra/compose.images.yml"
+  sed -i "s/^OWM_VERSION=.*/OWM_VERSION=$(git rev-parse HEAD)/" infra/.env
+  files="-f infra/docker-compose.yml -f infra/compose.16gb.yml -f infra/compose.images.yml -f infra/compose.tls.yml"
   docker compose $files --profile traffic --profile apps pull
   docker compose $files --profile traffic --profile apps up -d --no-build
   ```
 
-  (`-f infra/compose.tls.yml` as well where the box does TLS; the owner in `OWM_IMAGES` in
-  lower case, as ghcr.io has it.) `pull` fails if CI hasn't
-  pushed that commit yet; `--no-build` keeps a missing image from being built here instead.
-  The box then needs Docker and the checkout, but no Node, pnpm or Rust.
+  (Without `compose.tls.yml` where a CDN or proxy in front does TLS.) `pull` fails if CI
+  hasn't pushed that commit yet; `--no-build` keeps a missing image from being built here
+  instead. The box then needs Docker and the checkout, but no Node, pnpm or Rust.
 - **Going back**: the same two commands with the previous commit's id in `OWM_VERSION`.
-- **Access**: the packages start out private, like the repository. The box logs in once with
-  a token that may only read packages (`docker login ghcr.io -u <user>`, a classic personal
-  access token with `read:packages`). Making the packages public saves that, but publishes
-  what is in them, and the service images contain our source code: only once the repository
-  is public too.
+- **Access**: the packages follow the repository's visibility. Since the repository is public
+  (2026-12-05) anyone can pull them, the box without logging in. A private fork's box logs in
+  once with a token that may only read packages (`docker login ghcr.io -u <user>`, a classic
+  personal access token with `read:packages`).
 - **MOTIS** with the memory patches is not built by CI (an hour of C++): build it once per
-  MOTIS version with `scripts/data/build-transit-motis.sh`, push it to the same registry and
-  select it with `MOTIS_IMAGE` (`data-sources/transit.md#memory`).
+  MOTIS version with `scripts/data/build-transit-motis.sh` and copy it to the box
+  (`docker save localhost/openwebmap-motis:2.11.4-mmap | zstd | ssh owm@<box> 'zstd -d |
+  docker load'`, 200 MB), then select it with `MOTIS_IMAGE` (`data-sources/transit.md#memory`).
+  Compose never pulls it (`pull_policy: missing`).
 - **Cost**: storage and transfer of container images on ghcr.io are currently free, also for
   private ones; for a private repository the CI minutes come out of the plan's allowance
   (checked 2026-11-27, https://docs.github.com/en/billing/concepts/product-billing/github-packages).
-- **Tried** with a local registry (push, pull, `up`, the e2e suite against the pulled
-  images); the push to ghcr.io itself has not run yet.
+- **Running** on openwebmap.org since 2026-12-05 (CI's push to ghcr.io, pull and `up` on the
+  netcup box, Let's Encrypt certificate, IPv4 and IPv6). The first data came straight from a
+  dev machine's `data/` with rsync (~33 GB at ~5 MB/s: 1 h 50 min): `valhalla` without
+  `region.osm.pbf`, `valhalla-elevation`, `geocoder/index`, `transit`, `tiles` without
+  `offline`, `assets`.
 
 Without a registry the old way still works: leave `compose.images.yml` out and compose
 builds the images on the box (`up -d --build`).
