@@ -26,7 +26,9 @@ export type SourceId =
   | "cita"
   | "verkeerscentrum"
   | "gipod"
-  | "bw-roadworks";
+  | "bw-roadworks"
+  | "bw-incidents"
+  | "hamburg";
 
 export type TrafficEventKind =
   | "closure"

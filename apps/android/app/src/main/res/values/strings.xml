@@ -4,7 +4,7 @@
     <string name="aboutData">Map data © OpenStreetMap contributors (ODbL). Map tiles and style: Protomaps. Routing: Valhalla.</string>
     <string name="aboutLicence">Free software under the AGPL-3.0. Source code: github.com/JannikHerter/openwebmap</string>
     <string name="aboutPrivacy">No account, no tracking. Saved places and recent destinations stay on this device. The app only talks to the server set above.</string>
-    <string name="aboutTraffic">Live traffic comes from public open-data feeds of the road authorities: Autobahn GmbH and MobiData BW (Germany), NDW (Netherlands), CITA (Luxembourg), Verkeerscentrum and GIPOD (Flanders).</string>
+    <string name="aboutTraffic">Live traffic comes from public open-data feeds of the road authorities: Autobahn GmbH, MobiData BW and Polizei Hamburg (Germany), NDW (Netherlands), CITA (Luxembourg), Verkeerscentrum and GIPOD (Flanders).</string>
     <string name="addStop">Add stop</string>
     <string name="appName" translatable="false">OpenWebMap</string>
     <string name="arriveAtStop">Arrive at stop %1$s</string>

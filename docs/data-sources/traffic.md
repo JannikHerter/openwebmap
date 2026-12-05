@@ -243,10 +243,49 @@ Rules (`src/sources/bw-roadworks.ts`):
 - The same data as GeoJSON (`roadworks_geojson.json`, 0.8 MB) has no `validPeriod`s: a night
   closure would be closed all day. Hence DATEX II.
 
+### Traffic reports of the police reporting offices (DE) — `bw-incidents`, `hamburg`
+
+The Landesmeldestellen of the police write the traffic reports radio stations read out
+(closures, jams, accidents, hazards, also on city streets). Baden-Württemberg and Hamburg
+publish theirs openly, with lines. Both come from the same system and share the text and
+rules (`src/sources/lms.ts`): the first text line is the title (road, place, direction), the
+rest the description ("zwischen … und …", what happens, until when).
+
+| | `bw-incidents` | `hamburg` |
+|---|---|---|
+| Publisher | Landesmeldestelle BW + Stuttgart traffic control centre (IVLZ), via MobiData BW | Landesmeldestelle der Polizei Hamburg, via the city's Urban Data Platform |
+| Endpoint | `https://api.mobidata-bw.de/datasets/traffic/incidents/incidents_lmsbw.datex2.xml` ([dataset](https://mobidata-bw.de/dataset/meldung)), no registration | `https://api.hamburg.de/datasets/v1/verkehrsinformation/collections/meldungen_linien/items` ([dataset](https://api.hamburg.de/datasets/v1/verkehrsinformation)), OGC API Features, no registration |
+| Format | DATEX II **v2.0** `SituationPublication`, ~1 MB of XML, ~45 KB gzipped | GeoJSON; `art`/`art_detail` are DATEX II record types, `start`/`end` UTC without a zone |
+| Content | ~35 reports (2026-12-05): ~25 closures, mostly Stuttgart city streets, and live incidents on B roads and motorways | ~370 current reports (2026-12-05): ~130 closures, roadworks, jams; Hamburg and the motorways around it |
+| Locations | `linearByCoordinates` (start, numbered intermediate points, end) on every record, in driving direction; one record per direction (`…_OPP` the opposite one). OpenLR and ALERT-C ignored | One line per report, drawn **against** the driving direction (from the head of a queue back, as ALERT-C counts): 98% of 1,200 motorway reports 2024–2026 |
+| Validity | `overallStartTime` + a `validPeriod` with the end; cleared reports stay a while as `suspended` + `cancel` | The collection is an archive (~50,000 reports since 2024); a CQL2 filter asks for `end` > now and `start` < now + 7 days. `end` is also when a report stopped being sent |
+| Refresh | Every few minutes; we poll every 5 min | Live; we poll every 5 min (~400 KB). The server's "next" link encodes the filter twice and fails: we page with `offset` |
+| Licence | **dl-de/by-2-0**, Ministerium für Verkehr Baden-Württemberg (MobiData BW) | **dl-de/by-2-0**, Freie und Hansestadt Hamburg, Polizei Hamburg |
+
+Rules:
+- One report per `situation` (BW) or report id (Hamburg). Closures (`roadClosed`,
+  `carriagewayClosures`) close the road; queues (`stationaryTraffic` / `queuingTraffic` /
+  `slowTraffic`) slow it to 10 / 20 / 40 km/h, in their direction. The rest is shown only.
+- Directions: BW's records each close their own line's direction. Hamburg's lines are turned
+  round; a report naming one direction ("Richtung …", "stadteinwärts") closes that one, the
+  others ("in beiden Richtungen", or none named) close the way back too (`closureEdges`).
+- Trust: NDW's rules (a year or more, or an event of a week or more: 5 km/h penalty); a
+  report without an end counts from its start until now, so a fresh accident closure is hard
+  and a closure "active" since 2023 is not. Only the penalty when the text limits the closure
+  to certain times ("zwischen Fr 17:00 Uhr und Mo 09:00 Uhr", "nachts") or turns the road into
+  a one-way street without naming the closed direction up front.
+- Ramps: a stretch "Ausfahrt …" / "Einfahrt gesperrt" closes only ramp edges of the line.
+- BW's `AbnormalTraffic` records without a type next to closures (the detour traffic) don't
+  slow anything.
+- Overlap: some Stuttgart closures are also in `bw-roadworks`, Hamburg's motorway reports
+  overlap `autobahn`. The router closes the same edges twice; the map shows both reports.
+- Hamburg's points-only reports (`hauptmeldungen_aktuell`, ~30 without a line) are not read.
+
 The DATEX II v3 feeds of CITA and Verkeerscentrum are read by the generic v3 reader `src/datex3.ts` (+ `src/sources/situations.ts` for
 fetching, classifying and matching); a new v3 feed with coordinates only needs a classifier.
-NDW's closures and BW's roadworks (v2) have their own parsers and share NDW's validity and
-matching helpers (`src/sources/ndw-closures.ts`).
+NDW's closures and BW's roadworks and reports (v2) have their own parsers and share NDW's
+validity and matching helpers (`src/sources/ndw-closures.ts`); the police reports hand their
+items to the same matching as the v3 feeds (`applyItems` in `situations.ts`).
 
 Idea, not built: veto a closure when NDW loop detectors (real vehicle counts, not
 reconstituted travel times) measure free-flowing traffic on the same edges.
@@ -321,9 +360,14 @@ See also [the region expansion research](../research/2026-11-region-expansion.md
 | BE (Flanders) | GIPOD | Planned closures (municipal roads) | ✅ in use (`gipod`) |
 | BE (Flanders) | Meten-in-Vlaanderen | 1-minute loop detector values | Open, licence like Verkeerscentrum |
 | DE | Mobilithek (Autobahn GmbH, Länder) | DATEX II incidents, roadworks, flow | Registration, partly mTLS |
-| DE (BW) | MobiData BW "Verkehrsmeldungen" (Landesmeldestelle BW) | DATEX II incidents (jams, accidents, closures), every 10 min | Open, dl-de/by-2-0, no registration |
+| DE (BW) | MobiData BW "Verkehrsmeldungen" (Landesmeldestelle BW) | Closures, jams, accidents | ✅ in use (`bw-incidents`) |
 | DE (BW) | MobiData BW roadworks | Roadworks and closures on B/L/K roads | ✅ in use (`bw-roadworks`) |
-| DE | Cologne, Düsseldorf, Hamburg, NRW | City traffic (flow, closures) | Open |
+| DE (HH) | Polizei Hamburg, api.hamburg.de `verkehrsinformation` | Closures, jams, accidents | ✅ in use (`hamburg`) |
+| DE (HH) | Hamburg "Baustellen" (Bauweiser, api.hamburg.de `baustellen`) | Planned roadworks (~135, plus ~540 of the grid operator), **points** with texts | Open, dl-de/by-2-0; points only, the closures are in the police reports: not read |
+| DE (BW) | MobiData BW `rerouting_management_svzbw.datex2.xml` | The signposted detours of the roadworks (34 MB) | Open; detours are routes, nothing to close |
+| DE (BY) | Munich "Baustellen – temporäre Einschränkungen" (geoportal.muenchen.de WFS) | ~2,700 works + ~2,600 parking bans, **polygons**, closure only in the text | Open, dl-de/by-2-0; display only at best |
+| DE (BE) | Berlin VIZ `api.viz.berlin.de/daten/baustellen_sperrungen.json` | Closures and roadworks | Still online but **not updated since 2025-07-02** (checked 2026-12-05) |
+| DE | Cologne, Düsseldorf, NRW | City traffic (flow, closures) | Open (not checked in detail) |
 | FI | Digitraffic | TMS speeds, traffic messages | Open, CC BY 4.0 |
 | FR | transport.data.gouv.fr | Speeds on national roads (6 min), events | Open |
 | AT | ASFINAG | DATEX II, traffic message RSS | Registration |

@@ -1,0 +1,176 @@
+{
+  "type": "FeatureCollection",
+  "features": [
+    {
+      "type": "Feature",
+      "geometry": {
+        "type": "LineString",
+        "coordinates": [
+          [10.01719, 53.60046],
+          [10.01719, 53.60066],
+          [10.017185, 53.600848],
+          [10.01718, 53.60104],
+          [10.01717, 53.6013],
+          [10.01719, 53.60207],
+          [10.0172, 53.60223],
+          [10.01725, 53.60281],
+          [10.01726, 53.60289],
+          [10.01733, 53.60322],
+          [10.01739, 53.60352],
+          [10.01746, 53.60378]
+        ]
+      },
+      "properties": {
+        "id": "LMS/638635.0",
+        "status": "SPERRUNG",
+        "description": "Hamburg, Überseering\nzwischen New-York-Ring und Jahnring\nin beiden Richtungen gesperrt, Bauarbeiten, bis 30.06.2033",
+        "art": "RoadOrCarriagewayOrLaneManagement",
+        "art_detail": "roadClosed",
+        "start": "2023-05-30 06:00:00",
+        "end": "2033-06-30 21:59:00"
+      }
+    },
+    {
+      "type": "Feature",
+      "geometry": {
+        "type": "LineString",
+        "coordinates": [
+          [9.99651, 53.54156],
+          [9.996134, 53.541545],
+          [9.99575, 53.54153],
+          [9.99537, 53.54151],
+          [9.99511, 53.5415],
+          [9.99484, 53.54148],
+          [9.994517, 53.541463],
+          [9.994036, 53.541438],
+          [9.99369, 53.54142]
+        ]
+      },
+      "properties": {
+        "id": "LMS/r_LMS/915388_LMS-TH/58.0",
+        "status": "SPERRUNG",
+        "description": "Hamburg, Am Dalmannkai in Richtung Osten\nzwischen Großer Grasbrook und Am Sandtorpark\ngesperrt, Bauarbeiten, bis voraussichtlich 31.12.2026\nEinbahnstraßenregelung Richtung Westen",
+        "art": "RoadOrCarriagewayOrLaneManagement",
+        "art_detail": "roadClosed",
+        "start": "2025-11-18 07:16:04.161141",
+        "end": "2026-12-31 22:59:00"
+      }
+    },
+    {
+      "type": "Feature",
+      "geometry": {
+        "type": "LineString",
+        "coordinates": [
+          [10.04623, 53.63326],
+          [10.04504, 53.63289],
+          [10.04001, 53.63129],
+          [10.03943, 53.63109],
+          [10.03834, 53.63058],
+          [10.03734, 53.63001],
+          [10.03551, 53.62889],
+          [10.0346, 53.62823],
+          [10.03289, 53.62701],
+          [10.0323, 53.62658],
+          [10.0317, 53.6261],
+          [10.03151, 53.62586]
+        ]
+      },
+      "properties": {
+        "id": "LMS/r_LMS/764262_LMS-TH/58.0",
+        "status": "SPERRUNG",
+        "description": "Hamburg, Wellingsbütteler Landstraße\nzwischen Fuhlsbüttler Straße und Schluchtweg\ngesperrt, Bauarbeiten, bis voraussichtlich 31.12.2027, zwischen Fr 17:00 Uhr und Mo 09:00 Uhr\nEinbahnstraßenregelung stadteinwärts",
+        "art": "RoadOrCarriagewayOrLaneManagement",
+        "art_detail": "roadClosed",
+        "start": "2024-11-15 09:30:30.917444",
+        "end": "2027-12-31 22:59:00"
+      }
+    },
+    {
+      "type": "Feature",
+      "geometry": {
+        "type": "LineString",
+        "coordinates": [
+          [10.009449, 53.578311],
+          [10.00881, 53.5781],
+          [10.00778, 53.57771],
+          [10.00677, 53.57733],
+          [10.00647, 53.57724],
+          [10.00595, 53.57708],
+          [10.00561, 53.57703],
+          [10.00515, 53.57705],
+          [10.00468, 53.57715],
+          [10.00429, 53.57735],
+          [10.00401, 53.57767],
+          [10.00383, 53.57834]
+        ]
+      },
+      "properties": {
+        "id": "LMS/r_LMS/794992_LMS-TH/58.1",
+        "status": "BAUSTELLE",
+        "description": "Hamburg, Bellevue\nzwischen Scheffelstraße und Körnerstraße\nFahrbahnverengung, maximale Fahrbahnbreite von 3,20 m, Bauarbeiten, bis 31.12.2026 17:00 Uhr",
+        "art": "ConstructionWorks",
+        "art_detail": "constructionWork",
+        "start": "2024-11-11 06:00:00",
+        "end": "2026-12-31 16:00:00"
+      }
+    },
+    {
+      "type": "Feature",
+      "geometry": {
+        "type": "LineString",
+        "coordinates": [
+          [10.0248, 53.39623],
+          [10.02621, 53.3997],
+          [10.02722, 53.40363],
+          [10.02978, 53.41424],
+          [10.0312, 53.41899],
+          [10.03273, 53.42215],
+          [10.03451, 53.42606],
+          [10.03161, 53.43696],
+          [10.0295, 53.44509],
+          [10.02884, 53.45113],
+          [10.02609, 53.46077],
+          [10.02534, 53.46333]
+        ]
+      },
+      "properties": {
+        "id": "LMS/r_LMS/796066_LMS-TH/58.0",
+        "status": "STAU",
+        "description": "A1 Hamburg Richtung Bremen\nzwischen Hamburg-Harburg und Maschener Kreuz\n2 km stockender Verkehr",
+        "art": "AbnormalTraffic",
+        "art_detail": "queuingTraffic",
+        "start": "2024-11-14 00:00:00",
+        "end": "2024-11-14 23:00:00"
+      }
+    },
+    {
+      "type": "Feature",
+      "geometry": {
+        "type": "LineString",
+        "coordinates": [
+          [9.91424, 53.51155],
+          [9.91299, 53.50951],
+          [9.91235, 53.50722],
+          [9.91231, 53.5055],
+          [9.91287, 53.50182],
+          [9.91341, 53.49895],
+          [9.91382, 53.496],
+          [9.91398, 53.49334],
+          [9.91403, 53.48943],
+          [9.91411, 53.48521],
+          [9.91435, 53.48244],
+          [9.91444, 53.48184]
+        ]
+      },
+      "properties": {
+        "id": "LMS/r_LMS/796091_LMS-TH/58.0",
+        "status": "HINWEIS_FUER_VERKEHRSTEILNEHMER",
+        "description": "A7 Hannover Richtung Hamburg\nzwischen Hamburg-Hausbruch und Hamburg-Waltershof\nGefahr durch 2 defekte LKW",
+        "art": "VehicleObstruction",
+        "art_detail": "brokenDownHeavyLorry",
+        "start": "2024-11-14 00:00:00",
+        "end": "2024-11-14 23:00:00"
+      }
+    }
+  ]
+}

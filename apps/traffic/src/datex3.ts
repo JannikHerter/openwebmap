@@ -54,7 +54,7 @@ export interface Datex3Record {
   actionStatus?: string;
 }
 
-const SUBTYPE_FIELDS = [
+export const SUBTYPE_FIELDS = [
   "roadOrCarriagewayOrLaneManagementType",
   "roadMaintenanceType",
   "constructionWorkType",
