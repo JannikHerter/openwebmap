@@ -30,10 +30,12 @@ class HeadingSource(context: Context) {
     private val displays = context.getSystemService(Context.DISPLAY_SERVICE) as DisplayManager
 
     /**
-     * Degrees clockwise from magnetic north, smoothed; nothing on a phone without the sensor.
-     * The sensor runs only while someone collects.
+     * Degrees clockwise from magnetic north, smoothed; null first (nothing old is shown while the
+     * sensor starts) and while it can't be told; only null on a phone without the sensor. The
+     * sensor runs only while someone collects.
      */
-    val headings: Flow<Double> = callbackFlow {
+    val headings: Flow<Double?> = callbackFlow {
+        trySend(null)
         val sensor = sensors.getDefaultSensor(Sensor.TYPE_ROTATION_VECTOR)
         if (sensor == null) {
             awaitClose { }
@@ -45,7 +47,11 @@ class HeadingSource(context: Context) {
             override fun onSensorChanged(event: SensorEvent) {
                 SensorManager.getRotationMatrixFromVector(matrix, event.values)
                 val rotation = displays.getDisplay(Display.DEFAULT_DISPLAY)?.rotation ?: Surface.ROTATION_0
-                val heading = headingFromRotationMatrix(matrix, rotation) ?: return
+                val heading = headingFromRotationMatrix(matrix, rotation)
+                if (heading == null) {
+                    if (filter.reset()) trySend(null)
+                    return
+                }
                 filter.add(heading)?.let { trySend(it) }
             }
 
@@ -66,11 +72,12 @@ class HeadingSource(context: Context) {
  * compass angle alone has one with the phone upright).
  */
 fun headingFromRotationMatrix(r: FloatArray, displayRotation: Int): Double? {
-    // the top of the screen in the device's axes: x right, y up, z out of the screen
+    // the top of the screen in the device's axes (x right, y up, z out of the screen): turned
+    // anticlockwise (ROTATION_90) the right edge is at the top, turned clockwise the left one
     val (upX, upY) = when (displayRotation) {
-        Surface.ROTATION_90 -> -r[0] to -r[3]
+        Surface.ROTATION_90 -> r[0] to r[3]
         Surface.ROTATION_180 -> -r[1] to -r[4]
-        Surface.ROTATION_270 -> r[0] to r[3]
+        Surface.ROTATION_270 -> -r[0] to -r[3]
         else -> r[1] to r[4]
     }
     // 1 flat (face up or down), 0 upright
@@ -113,5 +120,13 @@ class HeadingFilter(private val smoothing: Double = 0.25, private val minTurnDeg
         if (shown != null && abs((smooth - shown + 540).mod(360.0) - 180) < minTurnDeg) return null
         last = smooth
         return smooth
+    }
+
+    /** Starts over (the next heading is passed on at once); true if one had been passed on. */
+    fun reset(): Boolean {
+        val shown = last != null
+        started = false
+        last = null
+        return shown
     }
 }

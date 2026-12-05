@@ -503,7 +503,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     val fixes: SharedFlow<Fix> = c.location.fixes
 
     /** Where the phone points (magnetic north); the sensor runs only while this is collected. */
-    val headings: Flow<Double> = c.heading.headings
+    val headings: Flow<Double?> = c.heading.headings
     val strings get() = c.strings
 
     private val _ui = MutableStateFlow(UiState())

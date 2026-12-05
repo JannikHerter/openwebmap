@@ -70,10 +70,11 @@ class HeadingTest {
     @Test
     fun `turned sideways, the top of the screen is a side of the phone`() {
         val a = 30.0
-        // ROTATION_90: the phone turned anticlockwise, its left side (-x) is now the top of the screen
-        assertAngle(a, headingFromRotationMatrix(matrix(neg(dir(a)), dir(a + 90), up), Surface.ROTATION_90))
-        // ROTATION_270: turned clockwise, its right side (+x) is the top
-        assertAngle(a, headingFromRotationMatrix(matrix(dir(a), dir(a - 90), up), Surface.ROTATION_270))
+        // ROTATION_90 (Display.getRotation): the phone turned anticlockwise, its right side (+x) is
+        // now the top of the screen
+        assertAngle(a, headingFromRotationMatrix(matrix(dir(a), dir(a - 90), up), Surface.ROTATION_90))
+        // ROTATION_270: turned clockwise, its left side (-x) is the top
+        assertAngle(a, headingFromRotationMatrix(matrix(neg(dir(a)), dir(a + 90), up), Surface.ROTATION_270))
         // upside down: its bottom (-y)
         assertAngle(a, headingFromRotationMatrix(matrix(dir(a - 90), neg(dir(a)), up), Surface.ROTATION_180))
     }
@@ -116,5 +117,14 @@ class HeadingTest {
         val g = HeadingFilter()
         g.add(350.0)
         assertAngle(355.0, g.add(10.0), delta = 0.1)
+    }
+
+    @Test
+    fun `after a reset the next heading is passed on at once`() {
+        val f = HeadingFilter()
+        f.add(100.0)
+        assertEquals(true, f.reset())
+        assertAngle(101.0, f.add(101.0))
+        assertEquals(false, HeadingFilter().reset())
     }
 }

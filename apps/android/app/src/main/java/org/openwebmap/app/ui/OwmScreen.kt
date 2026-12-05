@@ -218,8 +218,8 @@ fun OwmScreen(vm: AppViewModel, fold: Fold?, requestLocation: () -> Unit) {
         // while navigating, and while a panel or the street photos cover the map
         val mapCovered = ui.street != null || (layout == PaneLayout.Sheet && ui.panel in FULL_SCREEN)
         val wantHeading = nav == null && fix != null && !mapCovered
-        val headings = remember(wantHeading) { if (wantHeading) vm.headings else emptyFlow<Double>() }
-        val heading by headings.collectAsStateWithLifecycle<Double?>(initialValue = null)
+        val headings = remember(wantHeading) { if (wantHeading) vm.headings else emptyFlow<Double?>() }
+        val heading by headings.collectAsStateWithLifecycle(initialValue = null)
 
         val sketch by vm.sketch.collectAsStateWithLifecycle()
         MapEffects(controller, ui, prefs, nav, fix, heading, flow, events, dark, vm.strings.language, radar, sketch, vm::contourTiles)
