@@ -72,11 +72,13 @@ import org.openwebmap.app.map.MapController
 import org.openwebmap.app.map.INDOOR_MIN_ZOOM
 import org.openwebmap.app.core.model.shownLevel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.emptyFlow
 import androidx.compose.runtime.saveable.rememberSaveable
 import org.openwebmap.app.map.MapStyleKind
 import org.openwebmap.app.map.MapTap
 import org.openwebmap.app.map.WaypointHit
 import org.openwebmap.app.map.MePuck
+import org.openwebmap.app.location.trueHeading
 import kotlin.math.roundToInt
 
 /** Panels that take the whole window on a phone (a list or a form needs the room). */
@@ -95,6 +97,10 @@ fun OwmScreen(vm: AppViewModel, fold: Fold?, requestLocation: () -> Unit) {
     val radar by vm.radar.collectAsStateWithLifecycle()
     // lifecycle-aware: the device is not asked for its position while the app is hidden
     val fix by vm.fixes.collectAsStateWithLifecycle(initialValue = null)
+    // the way the phone points, only while the plain dot is shown: the sensor is off otherwise
+    val wantHeading = nav == null && fix != null
+    val headings = remember(wantHeading) { if (wantHeading) vm.headings else emptyFlow<Double>() }
+    val heading by headings.collectAsStateWithLifecycle<Double?>(initialValue = null)
     val flow by vm.flow.collectAsStateWithLifecycle()
     val events by vm.events.collectAsStateWithLifecycle()
     val voiceUnavailable by vm.voiceUnavailable.collectAsStateWithLifecycle()
@@ -214,7 +220,7 @@ fun OwmScreen(vm: AppViewModel, fold: Fold?, requestLocation: () -> Unit) {
         MapSurface(mapEvents, Modifier.fillMaxSize())
 
         val sketch by vm.sketch.collectAsStateWithLifecycle()
-        MapEffects(controller, ui, prefs, nav, fix, flow, events, dark, vm.strings.language, radar, sketch, vm::contourTiles)
+        MapEffects(controller, ui, prefs, nav, fix, heading, flow, events, dark, vm.strings.language, radar, sketch, vm::contourTiles)
         // the levels come with the tiles, which go on loading after the map stopped moving
         LaunchedEffect(controller, prefs.layers.indoor, zoom >= INDOOR_MIN_ZOOM) {
             val c = controller ?: return@LaunchedEffect
@@ -429,6 +435,8 @@ private fun MapEffects(
     prefs: Prefs,
     nav: NavState?,
     fix: Fix?,
+    // where the phone points (magnetic north)
+    heading: Double?,
     flow: List<org.openwebmap.app.core.api.FlowSegment>,
     events: List<org.openwebmap.app.core.model.TrafficEvent>,
     dark: Boolean,
@@ -515,13 +523,14 @@ private fun MapEffects(
         }
         c.setMarkers(markers)
     }
-    // the position: on the route with its direction while navigating, the device's otherwise
+    // the position: on the route with its direction while navigating, the device's otherwise (with the
+    // way the phone points)
     val navPosition = nav?.position
-    LaunchedEffect(c, navPosition, nav?.progress?.bearingDeg, fix, navigating) {
+    LaunchedEffect(c, navPosition, nav?.progress?.bearingDeg, fix, navigating, heading) {
         c.setMe(
             when {
                 nav != null -> navPosition?.let { MePuck(it, null, nav.progress?.bearingDeg ?: nav.fix?.bearingDeg ?: 0.0) }
-                else -> fix?.let { MePuck(it.lngLat, it.accuracyM, null) }
+                else -> fix?.let { MePuck(it.lngLat, it.accuracyM, null, heading?.let { h -> trueHeading(h, it.lngLat) }) }
             },
         )
     }
