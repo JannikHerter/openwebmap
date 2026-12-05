@@ -75,6 +75,32 @@ class FakeHttp(private val context: Context) : Http {
     @Volatile
     var routesHeld: kotlinx.coroutines.CompletableDeferred<Unit>? = null
 
+    /** The live location relay: while `liveForgets`, it no longer knows a share (it has ended). */
+    @Volatile
+    var liveForgets = false
+
+    /** While set, the relay can't create a share. */
+    @Volatile
+    var liveCreateFails = false
+
+    /** The bodies of the shares created, in order. */
+    val liveCreated = java.util.concurrent.CopyOnWriteArrayList<String>()
+
+    override suspend fun send(method: String, path: String, body: String?, bearer: String?, server: String?): HttpResponse {
+        delay(30)
+        return when {
+            method == "POST" && path == "/api/places/v1/live" -> {
+                if (liveCreateFails) return HttpResponse(503, "")
+                liveCreated += body.orEmpty()
+                val n = liveCreated.size
+                val expires = java.time.Instant.now().plusSeconds(3600)
+                HttpResponse(201, """{"id":"LiveShareTest000$n","token":"token$n","expiresAt":"$expires"}""")
+            }
+            path.startsWith("/api/places/v1/live/") -> HttpResponse(if (liveForgets) 404 else 204, "")
+            else -> HttpResponse(404, "Not found")
+        }
+    }
+
     override suspend fun postJson(path: String, body: String): HttpResponse {
         if (path == "/api/route/route") routeRequests += body
         // long enough to see the screen while routes load

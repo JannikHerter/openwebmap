@@ -218,7 +218,8 @@ class LiveSharing(
 
     /** Starts a share of `minutes`; throws `NoLocationException` or `ApiException`. */
     suspend fun start(minutes: Int) {
-        stop()
+        // an ended share's note stays until the new one runs: "Share again" on it shows a failure there
+        if (_state.value?.status == LiveStatus.ENDED) generation += 1 else stop()
         val mine = ++generation
         // a share with nothing to show helps no one: there must be a position first
         firstFix() ?: throw NoLocationException()

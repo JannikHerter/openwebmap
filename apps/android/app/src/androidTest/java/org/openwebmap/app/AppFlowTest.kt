@@ -282,6 +282,31 @@ class AppFlowTest {
     }
 
     @Test
+    fun anEndedLiveShareCanBeSharedAgain() {
+        org.junit.Assume.assumeFalse("the fake relay", live)
+        launch()
+        lateinit var vm: AppViewModel
+        scenario!!.onActivity { vm = ViewModelProvider(it)[AppViewModel::class.java] }
+        // a 15 min share the relay forgets at once: it has ended
+        fakeHttp().liveForgets = true
+        InstrumentationRegistry.getInstrumentation().runOnMainSync { vm.startLive(15) }
+        waitForText(app.getString(R.string.liveEnded))
+        // the relay can't be reached: the note stays and says why
+        fakeHttp().liveCreateFails = true
+        compose.onNodeWithTag("liveShareAgain").performClick()
+        waitForText(app.getString(R.string.liveFailed))
+        compose.onNodeWithText(app.getString(R.string.liveEnded)).assertExists()
+        // then it can: a new share as long as the last one, with its link to send
+        fakeHttp().liveCreateFails = false
+        fakeHttp().liveForgets = false
+        compose.onNodeWithTag("liveShareAgain").performClick()
+        waitForTag("liveSendLink")
+        assertEquals(listOf("""{"minutes":15}""", """{"minutes":15}"""), fakeHttp().liveCreated.toList())
+        assertEquals(0, compose.onAllNodesWithText(app.getString(R.string.liveEnded)).fetchSemanticsNodes().size)
+        InstrumentationRegistry.getInstrumentation().runOnMainSync { vm.stopLive() }
+    }
+
+    @Test
     fun settingsRefuseABadServerAddressAndSaveAGoodOne() {
         launch()
         val before = app.container.settings.serverUrl

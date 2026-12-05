@@ -800,8 +800,12 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     private val _liveStart = MutableStateFlow(LiveStart.IDLE)
     val liveStart: StateFlow<LiveStart> = _liveStart.asStateFlow()
 
+    /** How long the last share was started for: "Share again" starts one as long. */
+    private var liveMinutes = 60
+
     /** Starts sharing the live location for `minutes` (asks for location access first if needed). */
     fun startLive(minutes: Int) {
+        liveMinutes = minutes
         if (!c.location.hasPermission) {
             _liveStart.value = LiveStart.NO_LOCATION
             _locationRequests.trySend(Unit)
@@ -828,6 +832,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun dismissLiveEnded() = c.live.dismissEnded()
+
+    /** A new share (a new link) as long as the one that ended. */
+    fun shareLiveAgain() = startLive(liveMinutes)
 
     private var liveJob: Job? = null
 
