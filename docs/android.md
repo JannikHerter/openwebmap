@@ -259,11 +259,13 @@ OwmApp.kt      AppContainer: everything that lives as long as the process
 - **The phone's sheet** (`ui/Sheet.kt`): dragged anywhere on it, following the finger, it rests
   at its first rows, at half the screen or at all of its content (up to 88 %, then it
   scrolls); drawn up, its list moves the sheet before it scrolls, drawn down at its top, the
-  sheet folds. A flick goes on to the next stop; the grip folds and unfolds it (TalkBack: expand
-  and collapse actions). Panels open at half; directions further when their stops need it (all
-  down to the chips and the top of the first route, up to 2/3 of the screen), and a card opened
-  there raises the sheet. The map buttons fade out when a high sheet pushes them under the
-  status bar. Directions have a footer pinned to the sheet's bottom (to the side panel's on wide
+  sheet folds. A flick goes on to the next stop; a tap on the grip unfolds it, opens it
+  all the way from the middle stop when content is cut off there, and folds it otherwise
+  (TalkBack: a collapse action where the tap expands). Keyboard focus or a card that
+  opens below the edge raises the sheet. Panels open at half; directions further when their
+  stops need it (all down to the chips and the top of the first route, up to 2/3 of the
+  screen). The map buttons fade out when a high sheet pushes them under the status bar.
+  Directions have a footer pinned to the sheet's bottom (to the side panel's on wide
   screens): the chosen route's duration, distance and arrival with Start and Steps, so folded
   the sheet shows only that and the route is free on the map. The map keeps clear what the
   sheet takes once it rests. Panels fade in, the search bar slides away and back, list rows
