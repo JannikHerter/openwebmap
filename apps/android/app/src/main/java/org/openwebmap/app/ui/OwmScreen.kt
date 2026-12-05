@@ -64,6 +64,7 @@ import org.openwebmap.app.R
 import org.openwebmap.app.core.api.STREET_TILES_MIN_ZOOM
 import org.openwebmap.app.core.geo.LngLat
 import org.openwebmap.app.core.model.Fix
+import org.openwebmap.app.core.model.TravelMode
 import org.openwebmap.app.core.nav.NavState
 import org.openwebmap.app.data.BaseLayer
 import org.openwebmap.app.data.Prefs
@@ -214,10 +215,11 @@ fun OwmScreen(vm: AppViewModel, fold: Fold?, requestLocation: () -> Unit) {
         val insetBottomPx = with(density) { insets.calculateBottomPadding().roundToPx() }
 
         MapSurface(mapEvents, Modifier.fillMaxSize())
-        // the way the phone points, only while the plain dot is on the screen: the sensor is off
-        // while navigating, and while a panel or the street photos cover the map
+        // the way the phone points, only while the dot is on the screen: the sensor is off while
+        // driving or cycling (the route's direction instead), and while a panel or the street
+        // photos cover the map
         val mapCovered = ui.street != null || (layout == PaneLayout.Sheet && ui.panel in FULL_SCREEN)
-        val wantHeading = nav == null && fix != null && !mapCovered
+        val wantHeading = (nav == null || nav?.route?.mode == TravelMode.WALK) && fix != null && !mapCovered
         val headings = remember(wantHeading) { if (wantHeading) vm.headings else emptyFlow<Double?>() }
         val heading by headings.collectAsStateWithLifecycle(initialValue = null)
 
@@ -526,14 +528,19 @@ private fun MapEffects(
         c.setMarkers(markers)
     }
     // the position: on the route with its direction while navigating, the device's otherwise (with the
-    // way the phone points)
+    // way the phone points). Walking, the way the phone points shows on the route too: someone on
+    // foot stands still and turns round, and the route's direction says nothing about that.
     val navPosition = nav?.position
     // the compass's north to the map's, once per position
     val declination = remember(fix?.lngLat) { fix?.let { declinationAt(it.lngLat) } ?: 0.0 }
     LaunchedEffect(c, navPosition, nav?.progress?.bearingDeg, fix, navigating, heading) {
         c.setMe(
             when {
-                nav != null -> navPosition?.let { MePuck(it, null, nav.progress?.bearingDeg ?: nav.fix?.bearingDeg ?: 0.0) }
+                nav != null -> navPosition?.let { at ->
+                    val compass = heading?.takeIf { nav.route.mode == TravelMode.WALK }
+                    if (compass != null) MePuck(at, null, null, (compass + declination).mod(360.0))
+                    else MePuck(at, null, nav.progress?.bearingDeg ?: nav.fix?.bearingDeg ?: 0.0)
+                }
                 else -> fix?.let { MePuck(it.lngLat, it.accuracyM, null, heading?.let { h -> (h + declination).mod(360.0) }) }
             },
         )
