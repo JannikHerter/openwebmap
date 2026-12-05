@@ -311,8 +311,12 @@ fun OwmScreen(vm: AppViewModel, fold: Fold?, requestLocation: () -> Unit) {
                 val buttons = (64 * dp).roundToInt()
                 if (rtl) left += buttons else right += buttons
             }
-            // never so much that nothing of the map is left to aim at
-            if (left + right > windowWidthPx * 0.8 || top + bottom > windowHeightPx * 0.8) return@LaunchedEffect
+            // never so much that nothing of the map is left to aim at: a sheet higher than that
+            // (directions with stops at their middle stop) gives up the rest, the route still fitted
+            // above it (skipped, the room of before stayed and the sheet covered the route's end)
+            val most = (windowHeightPx * 0.8).roundToInt()
+            if (top + bottom > most) bottom = (most - top).coerceAtLeast(0)
+            if (left + right > windowWidthPx * 0.8) return@LaunchedEffect
             c.setPadding(left, top, right, bottom)
         }
 

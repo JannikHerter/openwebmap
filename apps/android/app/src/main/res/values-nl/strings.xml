@@ -190,6 +190,7 @@
     <string name="routeNeedsLocation">Uw locatie is nodig als vertrekpunt. Sta locatietoegang toe of kies een vertrekpunt.</string>
     <string name="routeOnPhone">Op de telefoon berekend: zonder actueel verkeer en afsluitingen.</string>
     <string name="routeTimeRestricted">Een deel van deze route is op dit moment afgesloten voor auto\'s (bijv. een voetgangersgebied met laadtijden): dit is de route buiten die tijden.</string>
+    <string name="routeTimeRestrictedShort">Deel van de route op dit tijdstip dicht voor auto\'s</string>
     <string name="routeTooFar">Te ver voor deze manier van reizen. Probeer een andere.</string>
     <string name="routing">Routes zoeken…</string>
     <string name="save">Opslaan</string>
@@ -305,6 +306,7 @@
     <string name="bikeEbike">E-bike</string>
     <string name="wheelchairRoute">Rolstoeltoegankelijke route</string>
     <string name="wheelchairSteps">Geen drempelvrije weg gevonden: deze route heeft trappen of een roltrap.</string>
+    <string name="wheelchairStepsShort">Deze route heeft trappen of een roltrap</string>
     <string name="ecoRoute">Zuinig (maximaal 100 km/u)</string>
     <string name="truckHeight">Hoogte (m)</string>
     <string name="truckWeight">Gewicht (t)</string>

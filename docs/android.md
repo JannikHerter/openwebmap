@@ -267,8 +267,8 @@ OwmApp.kt      AppContainer: everything that lives as long as the process
   screen). The map buttons fade out when a high sheet pushes them under the status bar.
   Directions have a footer pinned to the sheet's bottom (to the side panel's on wide
   screens): the chosen route's duration, distance and arrival with Start and Steps (and one
-  line for what may stop the route: steps on a step-free route, a low-emission zone, traffic
-  reports), so folded the sheet shows only that and the route is free on the map. The map
+  line for what may stop the route, the most pressing of: a part closed at this time, steps
+  on a step-free walk, traffic reports or planned works, else a low-emission zone), so folded the sheet shows only that and the route is free on the map. The map
   keeps clear what the sheet takes once it rests. Panels fade in, the search bar slides away
   and back, list rows and route results animate.
 - **Directions** (`ui/DirectionsPanels.kt`, `ui/WaypointList.kt`): one row per point, its dot

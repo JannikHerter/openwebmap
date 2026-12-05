@@ -191,6 +191,7 @@
     <string name="routeNeedsLocation">Your position is needed as the start. Allow location access or choose a start.</string>
     <string name="routeOnPhone">Calculated on the phone: without live traffic and closures.</string>
     <string name="routeTimeRestricted">Part of this route is closed to cars at this time (e.g. a pedestrian zone with delivery hours): this is the route outside those hours.</string>
+    <string name="routeTimeRestrictedShort">Part of the route is closed to cars at this time</string>
     <string name="routeTooFar">Too far for this way of travelling. Try another one.</string>
     <string name="routing">Finding routes…</string>
     <string name="save">Save</string>
@@ -306,6 +307,7 @@
     <string name="bikeEbike">E-bike (pedelec)</string>
     <string name="wheelchairRoute">Wheelchair-accessible route</string>
     <string name="wheelchairSteps">No step-free way found: this route has steps or an escalator.</string>
+    <string name="wheelchairStepsShort">This route has steps or an escalator</string>
     <string name="ecoRoute">Fuel-saving (at most 100 km/h)</string>
     <string name="truckHeight">Height (m)</string>
     <string name="truckWeight">Weight (t)</string>
