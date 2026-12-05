@@ -2109,7 +2109,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val s = _ui.value
         val moved = reorderWaypoints(s.from, s.via, s.to, index, to) ?: return false
         _ui.update { it.copy(from = moved.from, via = moved.via, to = moved.to) }
-        loadRoutes()
+        // the same places in another order: the routes stay, dimmed, until the new ones are there
+        // (the panel and its Start don't fold away and come back right after the drop)
+        loadRoutes(keepShown = true)
         return true
     }
 
@@ -2138,7 +2140,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             }
             val via = order.drop(1).dropLast(1).map { s.via[it - 1] }
             _ui.update { it.copy(optimizeLoad = Load.IDLE, via = via) }
-            if (via != s.via) loadRoutes()
+            if (via != s.via) loadRoutes(keepShown = true)
         }
     }
 

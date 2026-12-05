@@ -145,8 +145,9 @@ OwmApp.kt      AppContainer: everything that lives as long as the process
   a step-free plan that has steps, or that the service couldn't check, says so. Plans,
   connections and departure boards name the timetables' publishers and licences
   (`TRANSIT_SOURCES`, a copy of the web app's `transit/sources.ts`). A
-  connection is read, not navigated. Changing an option keeps the routes on the screen,
-  dimmed, until the new ones arrive (also while a position is waited for first).
+  connection is read, not navigated. Changing an option or the mode, or the order of the
+  stops (dragged, moved or optimised), keeps the routes on the screen, dimmed, until the new
+  ones arrive (also while a position is waited for first).
 - **Moving a pin on the map** (web: `map/Markers.tsx`, draggable in the directions view): a
   long press on the start, a stop or the destination picks it up, and the trip goes to where
   it is let go (named after the address there if one is within 60 m, as the web app's
