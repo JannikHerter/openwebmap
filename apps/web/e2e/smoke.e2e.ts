@@ -272,8 +272,11 @@ test("a POI saved while search can't answer keeps its star, and becomes the plac
   await tap();
   const card = page.getByRole("article", { name: target.name });
   await expect(card).toBeVisible();
+  const star = () => card.getByRole("button", { name: /^Save/ }).locator("svg");
+  await expect(star()).toHaveAttribute("fill", "none");
   await card.getByRole("button", { name: "Save", exact: true }).click();
   await expect(card.getByRole("button", { name: "Saved" })).toBeVisible();
+  await expect(star()).toHaveAttribute("fill", "currentColor");
   await expect
     .poll(async () => (await saved()).map((p) => p.id.startsWith("poi:")))
     .toEqual([true]);

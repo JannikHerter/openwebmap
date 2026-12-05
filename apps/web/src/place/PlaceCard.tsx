@@ -193,7 +193,7 @@ export function PlaceCard({ place }: { place: Place }) {
             )
           }
         >
-          <Icon name="star" />
+          <Icon name="star" filled={isSaved} />
           <span>{isSaved ? t("saved") : t("save")}</span>
         </button>
         <button type="button" className="action" onClick={() => void share()}>

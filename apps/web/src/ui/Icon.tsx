@@ -251,7 +251,18 @@ export type IconName = keyof typeof icons | keyof typeof custom;
 /** All icon names (for the dev icon sheet). */
 export const ICON_NAMES: string[] = [...Object.keys(icons), ...Object.keys(custom)];
 
-export function Icon({ name, size = 20, title }: { name: string; size?: number; title?: string }) {
+export function Icon({
+  name,
+  size = 20,
+  title,
+  filled = false,
+}: {
+  name: string;
+  size?: number;
+  title?: string;
+  /** Fill the outline (e.g. a star for "saved"). Lucide icons only. */
+  filled?: boolean;
+}) {
   const drawn = custom[name];
   if (drawn) return <CustomIcon paths={drawn} size={size} {...(title ? { title } : {})} />;
   const Component = icons[name] ?? MapPin;
@@ -260,6 +271,7 @@ export function Icon({ name, size = 20, title }: { name: string; size?: number; 
       className="icon"
       size={size}
       strokeWidth={1.75}
+      {...(filled ? { fill: "currentColor" } : {})}
       aria-hidden={title ? undefined : true}
       {...(title ? { "aria-label": title, role: "img" } : {})}
     />
