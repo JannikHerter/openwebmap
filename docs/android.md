@@ -269,8 +269,9 @@ OwmApp.kt      AppContainer: everything that lives as long as the process
   screens): the chosen route's duration, distance and arrival with Start and Steps (and one
   line for what may stop the route, the most pressing of: a part closed at this time, steps
   on a step-free walk, planned closures that can't be avoided, a closure reported near the
-  route, an electric car's charging (no charger, or the stops it needs), traffic reports or
-  planned works, else a low-emission zone), so folded the sheet shows only that and the route is free on the map. The map
+  route, an electric car's charging (no charger, or the stops suggested), traffic reports or
+  planned works, the charger lookup on its way or failed, else a low-emission zone;
+  `ui/FooterWarning.kt`, unit-tested), so folded the sheet shows only that and the route is free on the map. The map
   keeps clear what the sheet takes once it rests. Panels fade in, the search bar slides away
   and back, list rows and route results animate.
 - **Directions** (`ui/DirectionsPanels.kt`, `ui/WaypointList.kt`): one row per point, its dot

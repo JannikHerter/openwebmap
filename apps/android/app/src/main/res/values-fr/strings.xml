@@ -331,6 +331,10 @@
     <string name="evPlanning">Recherche de bornes sur le trajet…</string>
     <string name="evUnavailable">Les bornes ne peuvent pas être recherchées pour le moment. Réessayez plus tard.</string>
     <string name="evNoCharger">Aucune borne rapide trouvée près d\'une partie de l\'itinéraire.</string>
+    <string name="evNoChargerShort">Pas de borne rapide sur une partie du trajet</string>
+    <string name="evStopsSuggested">%1$s arrêts de recharge suggérés</string>
+    <string name="evCheckingShort">Recherche d\'arrêts de recharge…</string>
+    <string name="evUnavailableShort">Arrêts de recharge non vérifiés</string>
     <string name="evCovered">Les arrêts de recharge de cet itinéraire couvrent le trajet.</string>
     <string name="plannedTimeHint">Temps de trajet habituel. Le trafic en direct ne compte que si vous partez maintenant.</string>
     <string name="plannedIncomplete">Les travaux et fermetures prévus n\'ont pas pu être vérifiés sur tout cet itinéraire.</string>

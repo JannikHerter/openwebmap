@@ -1626,7 +1626,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val to = s.to ?: return
         // "my location" as the destination needs a place: where the device is now
         val here = c.location.recentFix()?.let { Place(id = "my-location", name = c.strings.myLocation, lngLat = it.lngLat, isMyLocation = true) }
-        _ui.update { it.copy(from = to, to = s.from ?: here, via = it.via.reversed()) }
+        // (no position for "my location" to become the destination: the trip stays as it is)
+        val back = s.from ?: here ?: return
+        _ui.update { it.copy(from = to, to = back, via = it.via.reversed()) }
         loadRoutes()
     }
 

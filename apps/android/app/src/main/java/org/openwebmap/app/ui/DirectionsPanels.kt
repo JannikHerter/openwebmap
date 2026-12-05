@@ -1246,11 +1246,8 @@ private data class FooterNote(val icon: Int, val text: String, val said: String,
 
 /**
  * What may decide whether the chosen route can be taken at all, beside Start (the details are in
- * the panel above, at a phone sheet's lower stops out of sight). The most pressing one, one line:
- * a part closed at this time, steps on a step-free walk, planned closures that can't be avoided,
- * a reported closure, an electric car's charging (no charger, or the stops it needs), traffic
- * reports (planned works for a trip planned ahead), and only without those a low-emission zone (in Germany most city trips cross
- * one: it would otherwise always stand there).
+ * the panel above, at a phone sheet's lower stops out of sight): the most pressing one, one line
+ * (the order: `pickFooterWarning`).
  */
 @Composable
 private fun FooterWarning(vm: AppViewModel, ui: UiState, prefs: Prefs, route: Route) {
@@ -1260,44 +1257,58 @@ private fun FooterWarning(vm: AppViewModel, ui: UiState, prefs: Prefs, route: Ro
     val events = if (planned) distinctPlanned(ui.planned, vm.strings) else ui.incidents
     // (the plan of this route, and only when its range doesn't cover it)
     val ev = ui.ev?.takeIf { it.route === route && it.needed }
-    val evStops = ev?.stops
     val reports = events.size
-    val note = when {
-        route.timeRestricted -> FooterNote(
+    val kind = pickFooterWarning(
+        timeRestricted = route.timeRestricted,
+        stepsOnStepFree = route.mode == TravelMode.WALK && prefs.routing.wheelchair && hasSteps(route),
+        plannedImpossible = route.plannedImpossible,
+        closure = events.any { it.kind == TrafficEventKind.CLOSURE },
+        evLoad = ev?.load,
+        evStops = ev?.stops?.size,
+        reports = reports,
+        zone = zone != null,
+    )
+    @Composable
+    fun same(text: Int, icon: Int = R.drawable.ic_warning, serious: Boolean = false) =
+        stringResource(text).let { FooterNote(icon, it, it, serious) }
+    val note = when (kind) {
+        FooterKind.TIME_RESTRICTED -> FooterNote(
             R.drawable.ic_warning, stringResource(R.string.routeTimeRestrictedShort), stringResource(R.string.routeTimeRestricted), serious = true,
         )
-        route.mode == TravelMode.WALK && prefs.routing.wheelchair && hasSteps(route) -> FooterNote(
+        FooterKind.STEPS -> FooterNote(
             R.drawable.ic_warning, stringResource(R.string.wheelchairStepsShort), stringResource(R.string.wheelchairSteps), serious = true,
         )
-        // planned closures the router couldn't go around (said even before the reports are there)
-        route.plannedImpossible -> FooterNote(
+        FooterKind.PLANNED_IMPOSSIBLE -> FooterNote(
             R.drawable.ic_warning, stringResource(R.string.avoidPlannedImpossibleShort), stringResource(R.string.avoidPlannedImpossible), serious = true,
         )
-        // a closure among them is said as one, not counted as traffic (near: the reports are
-        // those within reach of the line, the other carriageway included)
-        events.any { it.kind == TrafficEventKind.CLOSURE } -> stringResource(R.string.closureOnRoute).let {
-            FooterNote(R.drawable.ic_warning, it, it, serious = true)
-        }
-        // an electric car's range: no charger for part of it, or the charging stops it needs
-        ev != null && ev.load != Load.LOADING && ev.load != Load.ERROR && evStops == null -> FooterNote(
-            R.drawable.ic_charging, stringResource(R.string.evNoCharger), stringResource(R.string.evNoCharger), serious = true,
+        // (near: the reports are those within reach of the line, the other carriageway included)
+        FooterKind.CLOSURE -> same(R.string.closureOnRoute, serious = true)
+        FooterKind.EV_NO_CHARGER -> FooterNote(
+            R.drawable.ic_charging, stringResource(R.string.evNoChargerShort), stringResource(R.string.evNoCharger), serious = true,
         )
-        !evStops.isNullOrEmpty() -> stringResource(R.string.evStopsN, evStops.size.toString()).let {
+        // suggested: they are on the trip only once added (the panel's "Add them to the route")
+        FooterKind.EV_SUGGESTED -> stringResource(R.string.evStopsSuggested, ev?.stops?.size.toString()).let {
             FooterNote(R.drawable.ic_charging, it, it, serious = false)
         }
-        reports > 0 -> when {
+        FooterKind.REPORTS -> when {
             planned && reports == 1 -> stringResource(R.string.plannedOneOnRoute)
             planned -> stringResource(R.string.plannedOnRoute, reports.toString())
             reports == 1 -> stringResource(R.string.trafficIncidentOnRoute)
             else -> stringResource(R.string.trafficIncidentsOnRoute, reports.toString())
         }.let { FooterNote(R.drawable.ic_warning, it, it, serious = false) }
-        zone != null -> FooterNote(
-            R.drawable.ic_leaf,
-            "${zone.name} · ${stringResource(lezRuleOf(zone))}",
-            "${stringResource(R.string.lezOnRoute, zone.name)} · ${stringResource(lezRuleOf(zone))}",
-            serious = false,
+        FooterKind.EV_CHECKING -> same(R.string.evCheckingShort, R.drawable.ic_charging)
+        FooterKind.EV_UNAVAILABLE -> FooterNote(
+            R.drawable.ic_charging, stringResource(R.string.evUnavailableShort), stringResource(R.string.evUnavailable), serious = false,
         )
-        else -> null
+        FooterKind.ZONE -> zone?.let { z ->
+            FooterNote(
+                R.drawable.ic_leaf,
+                "${z.name} · ${stringResource(lezRuleOf(z))}",
+                "${stringResource(R.string.lezOnRoute, z.name)} · ${stringResource(lezRuleOf(z))}",
+                serious = false,
+            )
+        }
+        null -> null
     }
     // (the zones and reports come a moment after the route: faded in, not jumping in)
     var shown by remember { mutableStateOf(note) }
