@@ -1,4 +1,5 @@
-import { decodePolyline, type LatLon } from "./geo.ts";
+import { decodePolyline } from "@openwebmap/shared/polyline";
+import type { LatLon } from "./geo.ts";
 import {
   type CompactExpansion,
   compactFromGeoJson,
@@ -304,14 +305,14 @@ export class Valhalla {
         edges?: Array<{ use?: string; begin_shape_index?: number; end_shape_index?: number }>;
       };
       if (!json.edges?.length || !json.shape) return undefined;
-      const shape = decodePolyline(json.shape, 6);
+      const shape = decodePolyline(json.shape, 6); // [lon, lat]
       const spots: LatLon[] = [];
       for (const e of json.edges) {
         if (e.use !== "steps" && e.use !== "escalator") continue;
         // the middle of the edge: an excluded location snaps to the edge it is on
         const a = shape[e.begin_shape_index ?? 0];
         const b = shape[e.end_shape_index ?? e.begin_shape_index ?? 0] ?? a;
-        if (a && b) spots.push({ lat: (a[0] + b[0]) / 2, lon: (a[1] + b[1]) / 2 });
+        if (a && b) spots.push({ lat: (a[1] + b[1]) / 2, lon: (a[0] + b[0]) / 2 });
       }
       return spots;
     } catch (e) {

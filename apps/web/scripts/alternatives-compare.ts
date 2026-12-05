@@ -5,6 +5,8 @@
  * Same requests as the app (auto, live traffic, leave now). `--all` prints every candidate
  * with the reason it was dropped.
  */
+
+import { decodePolyline } from "@openwebmap/shared/polyline";
 import {
   compare,
   type ExcludedSpot,
@@ -14,7 +16,7 @@ import {
   type RouteGeometry,
   rejection,
 } from "../src/directions/alternatives.ts";
-import { decodePolyline6, type LngLat } from "../src/lib/geo.ts";
+import type { LngLat } from "../src/lib/geo.ts";
 
 const args = process.argv.slice(2);
 const gateway = args.find((a) => a.startsWith("--gateway="))?.slice(10) ?? "http://localhost:8080";
@@ -68,7 +70,7 @@ function toGeometry(trip: Trip): RouteGeometry & { names: string } {
     if (n) byName.set(n, (byName.get(n) ?? 0) + m.length);
   }
   return {
-    shape: decodePolyline6(leg.shape),
+    shape: decodePolyline(leg.shape, 6),
     lengthM: trip.summary.length * 1000,
     timeS: trip.summary.time,
     maneuvers: leg.maneuvers.map((m) => ({

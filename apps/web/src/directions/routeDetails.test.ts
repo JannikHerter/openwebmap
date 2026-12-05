@@ -1,12 +1,5 @@
 import { describe, expect, it } from "vitest";
-import {
-  cumulative,
-  decodePolyline6,
-  distanceM,
-  encodePolyline6,
-  type LngLat,
-  lineLength,
-} from "../lib/geo.ts";
+import { cumulative, distanceM, type LngLat, lineLength } from "../lib/geo.ts";
 import {
   chunkShape,
   laneIcon,
@@ -15,17 +8,6 @@ import {
   speedLimitSpans,
 } from "./routeDetails.ts";
 import { costingFor, costingOptions, DEFAULT_ROUTE_OPTIONS } from "./valhalla.ts";
-
-describe("encodePolyline6", () => {
-  it("round-trips with the decoder (incl. negative coordinates)", () => {
-    const line: LngLat[] = [
-      [6.958312, 50.941278],
-      [6.794321, 51.219912],
-      [-0.127758, 51.507351],
-    ];
-    expect(decodePolyline6(encodePolyline6(line))).toEqual(line);
-  });
-});
 
 describe("chunkShape", () => {
   // ~111 m per 0.001° latitude

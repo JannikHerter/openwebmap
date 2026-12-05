@@ -1,5 +1,6 @@
 import type { TrafficEvent } from "@openwebmap/shared";
-import { bearingDeg, decodePolyline6, distanceM, type LngLat } from "../lib/geo.ts";
+import { decodePolyline } from "@openwebmap/shared/polyline";
+import { bearingDeg, distanceM, type LngLat } from "../lib/geo.ts";
 import { withTimeout } from "../lib/http.ts";
 import { locale, t } from "../lib/i18n.ts";
 import type { TransitTime } from "../state.tsx";
@@ -267,7 +268,7 @@ function toRoute(trip: ValhallaTrip, id: string, costing: string): Route {
   trip.legs.forEach((leg, legIndex) => {
     const lastLeg = legIndex === trip.legs.length - 1;
     const offset = shape.length > 0 ? shape.length - 1 : 0;
-    const legShape = decodePolyline6(leg.shape);
+    const legShape = decodePolyline(leg.shape, 6);
     shape.push(...(shape.length > 0 ? legShape.slice(1) : legShape));
     for (const m of leg.maneuvers) {
       const maneuver: Maneuver = {
@@ -566,7 +567,7 @@ async function withoutSteps(
   for (let round = 0; round < 3; round++) {
     const spots: ExcludedSpot[] = [];
     for (const leg of best.trip?.legs ?? []) {
-      const shape = decodePolyline6(leg.shape);
+      const shape = decodePolyline(leg.shape, 6);
       for (const m of leg.maneuvers) {
         const at = STEPS.has(m.type) ? shape[m.begin_shape_index] : undefined;
         if (at) spots.push({ lon: at[0], lat: at[1] });

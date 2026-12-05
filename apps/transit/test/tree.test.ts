@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { decodePolyline, distanceM, encodePolyline } from "../src/geo.ts";
+import { distanceM } from "../src/geo.ts";
 import { ExpansionTree } from "../src/tree.ts";
 import { offset, star } from "./fakes.ts";
 
@@ -85,17 +85,6 @@ describe("ExpansionTree", () => {
     const times = t.nodesByTime().map((n) => n.timeS);
     expect(times).toEqual([...times].sort((a, b) => a - b));
     expect(times.map((x) => Math.round(x / 100))).toEqual([1, 5, 9]);
-  });
-});
-
-describe("polylines", () => {
-  it("round-trips with precision 6", () => {
-    const pts: Array<[number, number]> = [
-      [52.520008, 13.404954],
-      [52.516275, 13.377704],
-      [-33.8688, 151.2093],
-    ];
-    expect(decodePolyline(encodePolyline(pts, 6), 6)).toEqual(pts);
   });
 });
 

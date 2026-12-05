@@ -1,5 +1,5 @@
 import type { Position, TrafficEvent } from "@openwebmap/shared";
-import { haversineM } from "../polyline.ts";
+import { distanceM } from "@openwebmap/shared/geo";
 import {
   child,
   childrenNamed,
@@ -130,7 +130,7 @@ const recordActive = (record: XmlNode, now: number) => {
   return textOf(child(validity, "validityStatus")) !== "suspended" && inPeriods(validity, now);
 };
 
-const sameEnd = (a: Position, b: Position) => haversineM(a, b) < 25;
+const sameEnd = (a: Position, b: Position) => distanceM(a, b) < 25;
 
 /**
  * One `situation` → its closures (with the lines to close, one per closed direction) and its

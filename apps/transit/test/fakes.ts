@@ -1,3 +1,4 @@
+import { encodePolyline } from "@openwebmap/shared/polyline";
 import { distanceM, type LatLon } from "../src/geo.ts";
 import type { Motis, MotisPlan, MotisStop, PlanOffset } from "../src/motis.ts";
 import { type ExpansionGeoJson, ExpansionTree } from "../src/tree.ts";
@@ -57,7 +58,9 @@ export class FakeValhalla extends Valhalla {
   override async route(from: LatLon, to: LatLon, costing: Costing) {
     this.calls.push(`route ${costing}`);
     const d = distanceM(from, to);
-    return { timeS: d / SPEED[costing], distM: d, shape: "" };
+    // a straight line through the middle, like Valhalla's polyline6 ([lon, lat] for the encoder)
+    const mid: [number, number] = [(from.lon + to.lon) / 2, (from.lat + to.lat) / 2];
+    return { timeS: d / SPEED[costing], distM: d, shape: encodePolyline([mid], 6) };
   }
   /** Walks (polylines) that have steps on them; `stepsEverywhere`: all of them. */
   steps = new Set<string>();

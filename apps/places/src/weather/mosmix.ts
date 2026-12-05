@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { inflateRawSync } from "node:zlib";
 import type { ForecastDay, ForecastHour, ForecastResponse, ForecastSky } from "@openwebmap/shared";
-import { distanceM } from "../sources.ts";
+import { distanceM } from "@openwebmap/shared/geo";
 
 /**
  * Weather forecasts for place cards: DWD MOSMIX_L, the statistical point forecast for about

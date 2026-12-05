@@ -32,18 +32,6 @@ export interface Restrictions {
   stationParking?: boolean;
 }
 
-export const EARTH_RADIUS_M = 6371008.8;
-const RAD = Math.PI / 180;
-
-/** Great-circle distance in metres (haversine). */
-export function distanceM(lat1: number, lon1: number, lat2: number, lon2: number): number {
-  const dLat = (lat2 - lat1) * RAD;
-  const dLon = (lon2 - lon1) * RAD;
-  const a =
-    Math.sin(dLat / 2) ** 2 + Math.cos(lat1 * RAD) * Math.cos(lat2 * RAD) * Math.sin(dLon / 2) ** 2;
-  return 2 * EARTH_RADIUS_M * Math.asin(Math.min(1, Math.sqrt(a)));
-}
-
 export function bboxContains(b: BBox, lat: number, lon: number): boolean {
   return lon >= b[0] && lat >= b[1] && lon <= b[2] && lat <= b[3];
 }

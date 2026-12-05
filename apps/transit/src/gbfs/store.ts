@@ -21,14 +21,8 @@
 
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
-import {
-  bboxContains,
-  distanceM,
-  EARTH_RADIUS_M,
-  endAllowed,
-  Geofence,
-  multiPolygonContains,
-} from "./geofence.ts";
+import { distanceLonLatM, EARTH_RADIUS_M } from "@openwebmap/shared/geo";
+import { bboxContains, endAllowed, Geofence, multiPolygonContains } from "./geofence.ts";
 import { applyFile, isFeedFile } from "./parse.ts";
 import type {
   BBox,
@@ -69,7 +63,7 @@ function cellKey(row: number, col: number): number {
 
 /**
  * Half the height and width in degrees of the lat/lon box around a circle of radiusM, for the
- * haversine distance of distanceM (exact on the sphere, plus a hair against rounding). A
+ * haversine distance of distanceLonLatM (exact on the sphere, plus a hair against rounding). A
  * circle around a pole covers all longitudes (dLon 360).
  */
 export function circleBox(lat: number, radiusM: number): { dLat: number; dLon: number } {
@@ -556,7 +550,7 @@ export class GbfsStore {
       if (!sys || !this.overlaps(sys, lat, lon, radiusM)) continue;
       const visit = (e: PickupEntry) => {
         if (ff && !ff.has(e.type.formFactor)) return;
-        const d = distanceM(lat, lon, e.lat, e.lon);
+        const d = distanceLonLatM(lon, lat, e.lon, e.lat);
         if (!(d <= radiusM)) return; // also NaN
         out.push({ ...this.base(sys, e), distanceM: d });
       };
@@ -590,7 +584,7 @@ export class GbfsStore {
     const out: ReturnStation[] = [];
     sys.stationGrid.candidates(lat, lon, radiusM, (i) => {
       const st = sys.stations[i] as StationInformation;
-      const d = distanceM(lat, lon, st.lat, st.lon);
+      const d = distanceLonLatM(lon, lat, st.lon, st.lat);
       if (!(d <= radiusM) || !this.returnable(sys, i, vehicleTypeId)) return;
       out.push({ feedId, stationId: st.id, name: st.name, lat: st.lat, lon: st.lon, distanceM: d });
     });

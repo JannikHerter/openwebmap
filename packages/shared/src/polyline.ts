@@ -1,9 +1,17 @@
 import type { FlowShapesResponse, Position, SourceId } from "./index.ts";
 
 /**
- * Google-style encoded polylines ([lon, lat] in, lat/lon order on the wire), used to send
- * road shapes in a fraction of GeoJSON's size: Amsterdam's flow shapes at zoom 12 are 1.6 MB
- * of GeoJSON (260 kB gzipped) and 210 kB as polylines (80 kB gzipped).
+ * Google-style encoded polylines, used to send road shapes in a fraction of GeoJSON's size:
+ * Amsterdam's flow shapes at zoom 12 are 1.6 MB of GeoJSON (260 kB gzipped) and 210 kB as
+ * polylines (80 kB gzipped). Valhalla's shapes have precision 6, MOTIS' 6 or 7.
+ *
+ * Coordinate order: the functions take and return `[lon, lat]` (GeoJSON's order, `Position`),
+ * while the encoded string has latitude first. A caller that keeps `[lat, lon]` pairs has to
+ * swap them itself.
+ *
+ * The arithmetic is plain multiplication and division, not JavaScript's bit operators: those
+ * work on 32-bit integers, and at precision 7 a longitude beyond ±107.37° (2^31 / 2 / 10^7)
+ * no longer fits once it is doubled for the sign bit.
  */
 export function encodePolyline(coords: Position[], precision: number): string {
   const factor = 10 ** precision;
@@ -11,10 +19,11 @@ export function encodePolyline(coords: Position[], precision: number): string {
   let prevLat = 0;
   let prevLon = 0;
   const put = (delta: number) => {
-    let v = delta < 0 ? ~(delta << 1) : delta << 1;
+    // the sign in the lowest bit: 0, -1, 1, -2, 2 … → 0, 1, 2, 3, 4 …
+    let v = delta < 0 ? -2 * delta - 1 : 2 * delta;
     while (v >= 0x20) {
-      out += String.fromCharCode((0x20 | (v & 0x1f)) + 63);
-      v >>= 5;
+      out += String.fromCharCode((0x20 | (v % 0x20)) + 63);
+      v = Math.floor(v / 0x20);
     }
     out += String.fromCharCode(v + 63);
   };
@@ -29,6 +38,7 @@ export function encodePolyline(coords: Position[], precision: number): string {
   return out;
 }
 
+/** The inverse of `encodePolyline`: `[lon, lat]` pairs (see there for the order). */
 export function decodePolyline(encoded: string, precision: number): Position[] {
   const factor = 10 ** precision;
   const coords: Position[] = [];
@@ -37,14 +47,14 @@ export function decodePolyline(encoded: string, precision: number): Position[] {
   let lon = 0;
   const next = () => {
     let result = 0;
-    let shift = 0;
+    let scale = 1;
     let byte: number;
     do {
       byte = encoded.charCodeAt(index++) - 63;
-      result |= (byte & 0x1f) << shift;
-      shift += 5;
+      result += (byte & 0x1f) * scale;
+      scale *= 0x20;
     } while (byte >= 0x20 && index < encoded.length);
-    return result & 1 ? ~(result >> 1) : result >> 1;
+    return result % 2 ? -(result + 1) / 2 : result / 2;
   };
   while (index < encoded.length) {
     lat += next();

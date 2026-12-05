@@ -3,8 +3,6 @@ import { describe, expect, it } from "vitest";
 import {
   coordsBBox,
   coordsLengthM,
-  haversineLonLatM,
-  haversineM,
   lineLengthM,
   sameCoords,
   thinCoords,
@@ -34,6 +32,18 @@ const round4 = (x: number, y: number): Position => [
   Math.round(y * 1e4) / 1e4,
 ];
 
+describe("lineLengthM", () => {
+  it("adds up the great-circle lengths of the segments", () => {
+    // 1° of latitude (≈ 111.2 km), then 1° of longitude at 51° N (≈ 70.0 km)
+    const line: Position[] = [
+      [8, 50],
+      [8, 51],
+      [9, 51],
+    ];
+    expect(lineLengthM(line)).toBeCloseTo(111_195 + 69_976, -2);
+  });
+});
+
 describe("compact lines", () => {
   it("keep the exact doubles", () => {
     const line = randomLine(50, 3);
@@ -53,7 +63,6 @@ describe("compact lines", () => {
           (minM > 0 ? thinLine(line, minM) : line).map(([x, y]) => round4(x, y)),
         );
     }
-    expect(haversineLonLatM(6.1, 51.2, 6.3, 51.25)).toBe(haversineM([6.1, 51.2], [6.3, 51.25]));
   });
 
   it("treat NaN and infinities as JSON does", () => {

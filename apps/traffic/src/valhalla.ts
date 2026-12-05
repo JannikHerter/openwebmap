@@ -1,5 +1,7 @@
 import type { Position } from "@openwebmap/shared";
-import { decodePolyline, haversineM, lineLengthM } from "./polyline.ts";
+import { distanceM } from "@openwebmap/shared/geo";
+import { decodePolyline } from "@openwebmap/shared/polyline";
+import { lineLengthM } from "./polyline.ts";
 
 export interface MatchedEdge {
   /** Valhalla GraphId of the directed edge. */
@@ -155,7 +157,7 @@ export class ValhallaClient {
         endShapeIndex: e.end_shape_index ?? 0,
       });
     }
-    return { edges, shape: decodePolyline(json.shape), lengthM };
+    return { edges, shape: decodePolyline(json.shape, 6), lengthM };
   }
 
   /**
@@ -213,7 +215,7 @@ export function connectedParts(match: MatchResult, joinM = 30): Position[][] {
     const piece = match.shape.slice(e.beginShapeIndex, e.endShapeIndex + 1);
     if (piece.length < 2) continue;
     const last = current[current.length - 1];
-    if (last && haversineM(last, piece[0] as Position) < joinM) current.push(...piece.slice(1));
+    if (last && distanceM(last, piece[0] as Position) < joinM) current.push(...piece.slice(1));
     else {
       if (current.length >= 2) parts.push(current);
       current = [...piece];

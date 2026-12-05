@@ -1,4 +1,5 @@
 import type { AirQuality, ImagerySourcesResponse, StreetPictureResponse } from "@openwebmap/shared";
+import { distanceM } from "@openwebmap/shared/geo";
 import { clientKey, isPrivateAddress } from "@openwebmap/shared/limits";
 import { decodePolyline } from "@openwebmap/shared/polyline";
 import { Hono, type MiddlewareHandler } from "hono";
@@ -26,7 +27,6 @@ import type { ParkingStore } from "./parking.ts";
 import { allowedSource, type ImageCache, verify } from "./proxy.ts";
 import type { RadarService } from "./radar.ts";
 import { Reviews, submitToMangrove, validateReviewJwt } from "./reviews.ts";
-import { distanceM } from "./sources.ts";
 import { StreetPictures, validRef } from "./street.ts";
 import { StreetTiles } from "./street-tiles.ts";
 import type { WarningStore } from "./weather/dwd.ts";

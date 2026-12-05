@@ -1,4 +1,5 @@
-import { cumulative, densify, distanceM, encodePolyline6, type LngLat } from "../lib/geo.ts";
+import { encodePolyline } from "@openwebmap/shared/polyline";
+import { cumulative, densify, distanceM, type LngLat } from "../lib/geo.ts";
 import { withTimeout } from "../lib/http.ts";
 import { locale } from "../lib/i18n.ts";
 import type { Route } from "./valhalla.ts";
@@ -135,7 +136,7 @@ async function speedLimitsOf(route: Route, signal?: AbortSignal): Promise<SpeedL
       const data = await post<TraceAttributes>(
         "trace_attributes",
         {
-          encoded_polyline: encodePolyline6(points),
+          encoded_polyline: encodePolyline(points, 6),
           shape_match: "walk_or_snap",
           costing: route.costing,
           filters: { attributes: ["edge.speed_limit", "edge.length"], action: "include" },
@@ -169,7 +170,7 @@ async function lanesOf(route: Route, signal?: AbortSignal): Promise<Map<number, 
       post<OsrmTrace>(
         "trace_route",
         {
-          encoded_polyline: encodePolyline6(points),
+          encoded_polyline: encodePolyline(points, 6),
           shape_match: "walk_or_snap",
           costing: route.costing,
           format: "osrm",
@@ -363,7 +364,7 @@ export async function fetchRoadBreakdown(
       post<{ edges?: EdgeKinds[] }>(
         "trace_attributes",
         {
-          encoded_polyline: encodePolyline6(points),
+          encoded_polyline: encodePolyline(points, 6),
           shape_match: "walk_or_snap",
           costing: route.costing,
           filters: {

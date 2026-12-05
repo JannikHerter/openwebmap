@@ -1,3 +1,4 @@
+import { decodePolyline } from "@openwebmap/shared/polyline";
 import { expect, type Page, test } from "@playwright/test";
 
 const COLOGNE_DUESSELDORF =
@@ -453,7 +454,7 @@ test("a car trip planned ahead uses that time and lists the roadworks scheduled 
     if (!new URL(route.request().url()).searchParams.has("at")) return route.continue();
     // a site on the route itself: the first point of the shape Valhalla returned
     const data = (await (await firstRoute).json()) as { trip: { legs: Array<{ shape: string }> } };
-    const coordinates = firstPoint(data.trip.legs[0]?.shape ?? "");
+    const coordinates = decodePolyline(data.trip.legs[0]?.shape ?? "", 6)[0] ?? [0, 0];
     await route.fulfill({
       json: {
         type: "FeatureCollection",
@@ -788,24 +789,6 @@ test("navigation keeps its route when a reroute fails, and retries", async ({ pa
   await expect(page.locator(".nav-status")).toBeHidden({ timeout: 30_000 });
   expect(attempts).toBeGreaterThan(0);
 });
-
-/** First coordinate of a Valhalla polyline6 shape. */
-function firstPoint(shape: string): [number, number] {
-  let index = 0;
-  const next = () => {
-    let result = 0;
-    let shift = 0;
-    let byte: number;
-    do {
-      byte = shape.charCodeAt(index++) - 63;
-      result |= (byte & 0x1f) << shift;
-      shift += 5;
-    } while (byte >= 0x20);
-    return (result & 1 ? ~(result >> 1) : result >> 1) / 1e6;
-  };
-  const lat = next();
-  return [next(), lat];
-}
 
 type RotatableMap = {
   loaded: () => boolean;

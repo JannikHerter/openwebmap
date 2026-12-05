@@ -1,8 +1,8 @@
 import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { distanceLonLatM, EARTH_RADIUS_M } from "@openwebmap/shared/geo";
 import { describe, expect, it } from "vitest";
-import { distanceM, EARTH_RADIUS_M } from "../src/gbfs/geofence.ts";
 import { parseMultiPolygon } from "../src/gbfs/parse.ts";
 import { buildSystem, circleBox, GbfsStore } from "../src/gbfs/store.ts";
 import type { ParsedFeed, StationInformation, VehicleStatus } from "../src/gbfs/types.ts";
@@ -220,7 +220,7 @@ describe("radius queries", () => {
     // due east the circle is a little wider in longitude than r / (DEG · cos lat)
     const east = vehicle("e", lat, lon + 0.3497);
     for (const v of [north, south, east]) {
-      const d = distanceM(lat, lon, v.lat as number, v.lon as number);
+      const d = distanceLonLatM(lon, lat, v.lon as number, v.lat as number);
       expect(d).toBeLessThan(25_000);
       expect(d).toBeGreaterThan(24_980);
     }
@@ -250,7 +250,7 @@ describe("radius queries", () => {
   it("circleBox: exact on the sphere, all longitudes around a pole", () => {
     const { dLat, dLon } = circleBox(50, 25_000);
     expect(dLat * DEG).toBeCloseTo(25_000, 3);
-    expect(distanceM(50, 0, 50, dLon)).toBeGreaterThan(24_999); // the box reaches the circle
+    expect(distanceLonLatM(0, 50, dLon, 50)).toBeGreaterThan(24_999); // the box reaches the circle
     expect(circleBox(89.9, 25_000).dLon).toBe(360);
     expect(circleBox(0, 3e7).dLon).toBe(360);
   });

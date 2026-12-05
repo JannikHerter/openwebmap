@@ -1,15 +1,11 @@
+import { distanceM, EARTH_RADIUS_M } from "@openwebmap/shared/geo";
+
 export type LngLat = [lon: number, lat: number];
 
-const R = 6_371_008.8;
-const rad = Math.PI / 180;
+/** Great-circle distance in metres between two [lon, lat] points (from @openwebmap/shared). */
+export { distanceM };
 
-export function distanceM(a: LngLat, b: LngLat): number {
-  const dLat = (b[1] - a[1]) * rad;
-  const dLon = (b[0] - a[0]) * rad;
-  const h =
-    Math.sin(dLat / 2) ** 2 + Math.cos(a[1] * rad) * Math.cos(b[1] * rad) * Math.sin(dLon / 2) ** 2;
-  return 2 * R * Math.asin(Math.min(1, Math.sqrt(h)));
-}
+const rad = Math.PI / 180;
 
 export function bearingDeg(a: LngLat, b: LngLat): number {
   const y = Math.sin((b[0] - a[0]) * rad) * Math.cos(b[1] * rad);
@@ -17,55 +13,6 @@ export function bearingDeg(a: LngLat, b: LngLat): number {
     Math.cos(a[1] * rad) * Math.sin(b[1] * rad) -
     Math.sin(a[1] * rad) * Math.cos(b[1] * rad) * Math.cos((b[0] - a[0]) * rad);
   return (Math.atan2(y, x) / rad + 360) % 360;
-}
-
-/** Decodes a polyline with precision 6 (Valhalla) into [lon, lat] pairs. */
-export function decodePolyline6(encoded: string): LngLat[] {
-  const coords: LngLat[] = [];
-  let index = 0;
-  let lat = 0;
-  let lon = 0;
-  const next = () => {
-    let result = 0;
-    let shift = 0;
-    let byte: number;
-    do {
-      byte = encoded.charCodeAt(index++) - 63;
-      result |= (byte & 0x1f) << shift;
-      shift += 5;
-    } while (byte >= 0x20);
-    return result & 1 ? ~(result >> 1) : result >> 1;
-  };
-  while (index < encoded.length) {
-    lat += next();
-    lon += next();
-    coords.push([lon / 1e6, lat / 1e6]);
-  }
-  return coords;
-}
-
-/** Encodes [lon, lat] pairs as a polyline with precision 6 (Valhalla). */
-export function encodePolyline6(coords: LngLat[]): string {
-  let out = "";
-  let prevLat = 0;
-  let prevLon = 0;
-  const put = (delta: number) => {
-    let v = delta < 0 ? ~(delta << 1) : delta << 1;
-    while (v >= 0x20) {
-      out += String.fromCharCode((0x20 | (v & 0x1f)) + 63);
-      v >>= 5;
-    }
-    out += String.fromCharCode(v + 63);
-  };
-  for (const [lon, lat] of coords) {
-    const iLat = Math.round(lat * 1e6);
-    const iLon = Math.round(lon * 1e6);
-    put(iLat - prevLat);
-    put(iLon - prevLon);
-    prevLat = iLat;
-    prevLon = iLon;
-  }
-  return out;
 }
 
 export interface Snap {
@@ -86,8 +33,8 @@ export interface Snap {
  */
 export function snapToLine(line: LngLat[], p: LngLat, fromIndex = 0, fromM = 0): Snap | undefined {
   if (line.length < 2) return undefined;
-  const kx = Math.cos(p[1] * rad) * R * rad;
-  const ky = R * rad;
+  const kx = Math.cos(p[1] * rad) * EARTH_RADIUS_M * rad;
+  const ky = EARTH_RADIUS_M * rad;
   let best: Snap | undefined;
   let along = 0;
   for (let i = 0; i < line.length - 1; i++) {

@@ -1,8 +1,8 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Position } from "@openwebmap/shared";
+import { distanceM } from "@openwebmap/shared/geo";
 import { describe, expect, it } from "vitest";
-import { haversineM } from "../src/polyline.ts";
 import { lineOf, parseBwIncident } from "../src/sources/bw-incidents.ts";
 import { type HamburgFeature, hamburgUrl, parseHamburgFeatures } from "../src/sources/hamburg.ts";
 import { lmsKind, lmsText, lmsTrust, partTime } from "../src/sources/lms.ts";
@@ -133,8 +133,8 @@ describe("BW traffic reports (Landesmeldestelle, DATEX II v2)", () => {
     expect(b.event).toMatchObject({ kind: "closure", blocking: true });
     expect(b.lines).toHaveLength(2);
     const [there, back] = b.lines;
-    expect(haversineM(first(there), last(back))).toBeLessThan(50);
-    expect(haversineM(last(there), first(back))).toBeLessThan(50);
+    expect(distanceM(first(there), last(back))).toBeLessThan(50);
+    expect(distanceM(last(there), first(back))).toBeLessThan(50);
   });
 
   it("only closes the ramp when the report says so", async () => {
@@ -182,7 +182,7 @@ describe("BW traffic reports (Landesmeldestelle, DATEX II v2)", () => {
     expect(line.length).toBeGreaterThan(2);
     // consecutive points are close together (no jump back and forth)
     for (let i = 1; i < line.length; i++)
-      expect(haversineM(line[i - 1] as Position, line[i] as Position)).toBeLessThan(400);
+      expect(distanceM(line[i - 1] as Position, line[i] as Position)).toBeLessThan(400);
   });
 });
 

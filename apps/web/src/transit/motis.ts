@@ -1,3 +1,4 @@
+import { decodePolyline } from "@openwebmap/shared/polyline";
 import { distanceM, type LngLat } from "../lib/geo.ts";
 import { withTimeout } from "../lib/http.ts";
 import { language } from "../lib/i18n.ts";
@@ -394,32 +395,6 @@ export function headsignOf(headsign: string | undefined, tripTo: string | undefi
   const h = (headsign ?? "").trim();
   if (tripTo && (!h || VAGUE_HEADSIGN.test(h))) return tripTo;
   return h;
-}
-
-/** Decodes an encoded polyline with the given precision (MOTIS: 6 or 7) into [lon, lat]. */
-export function decodePolyline(encoded: string, precision: number): LngLat[] {
-  const factor = 10 ** precision;
-  const coords: LngLat[] = [];
-  let index = 0;
-  let lat = 0;
-  let lon = 0;
-  const next = () => {
-    let result = 0;
-    let shift = 0;
-    let byte: number;
-    do {
-      byte = encoded.charCodeAt(index++) - 63;
-      result += (byte & 0x1f) * 2 ** shift;
-      shift += 5;
-    } while (byte >= 0x20);
-    return result % 2 ? -(result + 1) / 2 : result / 2;
-  };
-  while (index < encoded.length) {
-    lat += next();
-    lon += next();
-    coords.push([lon / factor, lat / factor]);
-  }
-  return coords;
 }
 
 function delayMin(actual: string | undefined, scheduled: string | undefined): number | undefined {

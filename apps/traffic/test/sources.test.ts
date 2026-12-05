@@ -2,7 +2,6 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { mergeEdgeSpeeds } from "../src/live-traffic.ts";
-import { decodePolyline, lineLengthM } from "../src/polyline.ts";
 import { germanTime, parseSchedule, scheduleActive } from "../src/schedule.ts";
 import { type AutobahnItem, parseAutobahnItem } from "../src/sources/autobahn.ts";
 import {
@@ -144,15 +143,6 @@ describe("NDW parsers", () => {
 });
 
 describe("helpers", () => {
-  it("decodes polyline6", () => {
-    // Encoded with precision 6: [(lat 38.5, lon -120.2), (40.7, -120.95), (43.252, -126.453)]
-    const coords = decodePolyline("_izlhA~rlgdF_{geC~ywl@_kwzCn`{nI");
-    expect(coords[0]?.[0]).toBeCloseTo(-120.2, 5);
-    expect(coords[0]?.[1]).toBeCloseTo(38.5, 5);
-    expect(coords[2]?.[0]).toBeCloseTo(-126.453, 5);
-    expect(lineLengthM(coords)).toBeGreaterThan(500_000);
-  });
-
   it("merges edge speeds: closures win, otherwise slowest", () => {
     const a = new Map([
       [1, { speedKph: 50, origin: "a" }],
