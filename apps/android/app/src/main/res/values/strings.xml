@@ -254,7 +254,7 @@
     <string name="trafficEventGone">This report has ended or could not be loaded.</string>
     <string name="trafficIncidentOnRoute">1 traffic report along this route</string>
     <string name="trafficIncidentsOnRoute">%1$s traffic reports along this route</string>
-    <string name="closureOnRoute">Closure reported on this route</string>
+    <string name="closureOnRoute">Closure reported near this route</string>
     <string name="transfersMany">%1$s transfers</string>
     <string name="transfersNone">Direct</string>
     <string name="transfersOne">1 transfer</string>
@@ -337,6 +337,7 @@
     <string name="plannedIncomplete">Scheduled roadworks and closures couldn\'t be checked for all of this route.</string>
     <string name="avoidPlanned">Route around planned closures</string>
     <string name="avoidPlannedImpossible">The planned closures can\'t be avoided on this trip: this is the normal route.</string>
+    <string name="avoidPlannedImpossibleShort">Planned closures can\'t be avoided</string>
     <string name="avoidPlannedOne">Avoids 1 planned closure</string>
     <string name="avoidPlannedN">Avoids %1$s planned closures</string>
     <string name="plannedOneOnRoute">1 roadworks site or closure planned at this time</string>

@@ -253,7 +253,7 @@
     <string name="trafficEventGone">Deze melding is afgelopen of kon niet worden geladen.</string>
     <string name="trafficIncidentOnRoute">1 verkeersmelding op deze route</string>
     <string name="trafficIncidentsOnRoute">%1$s verkeersmeldingen op deze route</string>
-    <string name="closureOnRoute">Afsluiting gemeld op deze route</string>
+    <string name="closureOnRoute">Afsluiting gemeld bij deze route</string>
     <string name="transfersMany">%1$s overstappen</string>
     <string name="transfersNone">Rechtstreeks</string>
     <string name="transfersOne">1 overstap</string>
@@ -336,6 +336,7 @@
     <string name="plannedIncomplete">Geplande werkzaamheden en afsluitingen konden niet voor de hele route worden gecontroleerd.</string>
     <string name="avoidPlanned">Om geplande afsluitingen heen rijden</string>
     <string name="avoidPlannedImpossible">De geplande afsluitingen zijn op deze rit niet te vermijden: dit is de normale route.</string>
+    <string name="avoidPlannedImpossibleShort">Geplande afsluitingen niet te vermijden</string>
     <string name="avoidPlannedOne">Vermijdt 1 geplande afsluiting</string>
     <string name="avoidPlannedN">Vermijdt %1$s geplande afsluitingen</string>
     <string name="plannedOneOnRoute">1 werkzaamheid of afsluiting gepland op dit moment</string>
