@@ -1,3 +1,4 @@
+import { decodePolyline, encodePolyline } from "@openwebmap/shared/polyline";
 import { expect, type Page, test } from "@playwright/test";
 
 /**
@@ -7,53 +8,6 @@ import { expect, type Page, test } from "@playwright/test";
  */
 const COLOGNE_DUESSELDORF =
   "/?dir=6.9603,50.9375;6.7735,51.2277&names=Cologne|Düsseldorf&mode=auto";
-
-function encodePolyline6(points: Array<[number, number]>): string {
-  let out = "";
-  let lat = 0;
-  let lon = 0;
-  const enc = (v: number) => {
-    let n = v < 0 ? ~(v << 1) : v << 1;
-    while (n >= 0x20) {
-      out += String.fromCharCode((0x20 | (n & 0x1f)) + 63);
-      n >>= 5;
-    }
-    out += String.fromCharCode(n + 63);
-  };
-  for (const [x, y] of points) {
-    const la = Math.round(y * 1e6);
-    const lo = Math.round(x * 1e6);
-    enc(la - lat);
-    enc(lo - lon);
-    lat = la;
-    lon = lo;
-  }
-  return out;
-}
-
-function decodePolyline6(s: string): Array<[number, number]> {
-  const out: Array<[number, number]> = [];
-  let i = 0;
-  let lat = 0;
-  let lon = 0;
-  const next = () => {
-    let shift = 0;
-    let result = 0;
-    let b: number;
-    do {
-      b = s.charCodeAt(i++) - 63;
-      result |= (b & 0x1f) << shift;
-      shift += 5;
-    } while (b >= 0x20);
-    return result & 1 ? ~(result >> 1) : result >> 1;
-  };
-  while (i < s.length) {
-    lat += next();
-    lon += next();
-    out.push([lon / 1e6, lat / 1e6]);
-  }
-  return out;
-}
 
 test("the app speaks French", async ({ page }) => {
   await page.addInitScript(() => localStorage.setItem("owm:language", '"fr"'));
@@ -127,7 +81,7 @@ test("navigation warns of a traffic report ahead and takes a clearly faster rout
     };
     const live = body.costing_options?.auto?.speed_types?.includes("current");
     if (live && body.alternates && json.trip && !shape.length)
-      shape = decodePolyline6(json.trip.legs[0]?.shape ?? "");
+      shape = decodePolyline(json.trip.legs[0]?.shape ?? "", 6);
     // navigation's check for a faster way: another way, an hour faster
     if (live && !body.alternates && json.trip) {
       checks++;
@@ -139,7 +93,7 @@ test("navigation warns of a traffic report ahead and takes a clearly faster rout
           // along the route for its first 10 km, then off it: a way that leaves the route
           // closer than a turn is first told (25 s of driving, and the simulation drives
           // fast) is not one the car is sent along
-          const real = decodePolyline6(leg.shape);
+          const real = decodePolyline(leg.shape, 6);
           const shared: Array<[number, number]> = [];
           let alongM = 0;
           for (const [i, p] of real.entries()) {
@@ -149,11 +103,10 @@ test("navigation warns of a traffic report ahead and takes a clearly faster rout
             if (alongM > 10_000) break;
           }
           fasterPoints = shared.length + 2;
-          leg.shape = encodePolyline6([
-            ...shared,
-            [a.lon + 0.2, (a.lat + b.lat) / 2],
-            [b.lon, b.lat],
-          ]);
+          leg.shape = encodePolyline(
+            [...shared, [a.lon + 0.2, (a.lat + b.lat) / 2], [b.lon, b.lat]],
+            6,
+          );
         }
         json.trip.summary.time = 60;
       }
@@ -237,7 +190,7 @@ test("the route line is coloured by live traffic", async ({ page }) => {
       filters?: { attributes?: string[] };
     };
     if (!body.filters?.attributes?.includes("edge.speeds_non_faded")) return route.continue();
-    const points = decodePolyline6(body.encoded_polyline ?? "");
+    const points = decodePolyline(body.encoded_polyline ?? "", 6);
     // the whole route at a third of its usual speed
     return route.fulfill({
       json: {

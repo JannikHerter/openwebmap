@@ -18,7 +18,7 @@
 // Texts from feeds are untrusted: they are trimmed, stripped of control characters and
 // capped in length; URIs must be absolute and not javascript:/data:/vbscript:.
 
-import { distanceM } from "./geofence.ts";
+import { distanceLonLatM } from "@openwebmap/shared/geo";
 import type {
   BBox,
   Discovery,
@@ -260,15 +260,15 @@ const AREA_MAX_REACH_M = 10_000;
 function bboxDistanceM(b: BBox, la: number, lo: number): number {
   const y = Math.min(Math.max(la, b[1]), b[3]);
   const x = Math.min(Math.max(lo, b[0]), b[2]);
-  return distanceM(la, lo, y, x);
+  return distanceLonLatM(lo, la, x, y);
 }
 
 function bboxReachM(b: BBox, la: number, lo: number): number {
   return Math.max(
-    distanceM(la, lo, b[1], b[0]),
-    distanceM(la, lo, b[1], b[2]),
-    distanceM(la, lo, b[3], b[0]),
-    distanceM(la, lo, b[3], b[2]),
+    distanceLonLatM(lo, la, b[0], b[1]),
+    distanceLonLatM(lo, la, b[2], b[1]),
+    distanceLonLatM(lo, la, b[0], b[3]),
+    distanceLonLatM(lo, la, b[2], b[3]),
   );
 }
 

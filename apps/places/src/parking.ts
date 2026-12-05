@@ -1,7 +1,7 @@
 import { existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { ParkingResponse, ParkingSite } from "@openwebmap/shared";
-import { distanceM } from "./sources.ts";
+import { distanceM } from "@openwebmap/shared/geo";
 
 /**
  * Live free spaces in car parks.

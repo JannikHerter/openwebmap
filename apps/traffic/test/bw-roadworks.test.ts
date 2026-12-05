@@ -1,8 +1,8 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Position } from "@openwebmap/shared";
+import { distanceM } from "@openwebmap/shared/geo";
 import { describe, expect, it } from "vitest";
-import { haversineM } from "../src/polyline.ts";
 import { baseId, parseBwSituation } from "../src/sources/bw-roadworks.ts";
 import { closureEdges, type NdwClosure } from "../src/sources/ndw-closures.ts";
 import type { MatchedEdge } from "../src/valhalla.ts";
@@ -31,7 +31,7 @@ const byId = (items: NdwClosure[], suffix: string) => {
 };
 
 const near = (a: Position | undefined, b: Position | undefined) =>
-  !!a && !!b && haversineM(a, b) < 25;
+  !!a && !!b && distanceM(a, b) < 25;
 
 describe("BW roadworks (MobiData BW, DATEX II v2)", () => {
   it("groups each stretch's records by their base id", () => {

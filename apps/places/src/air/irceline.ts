@@ -1,5 +1,5 @@
 import type { AirComponent, AirQuality } from "@openwebmap/shared";
-import { distanceM } from "../sources.ts";
+import { distanceM } from "@openwebmap/shared/geo";
 
 /**
  * Air quality in Belgium from IRCEL-CELINE (Belgian Interregional Environment Agency), SOS

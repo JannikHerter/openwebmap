@@ -7,7 +7,6 @@ import departuresKoeln from "./fixtures/stoptimes-koeln-hbf.json";
 import {
   contrastText,
   cssColor,
-  decodePolyline,
   headsignOf,
   lineLabel,
   type MotisPlanResponse,
@@ -235,13 +234,6 @@ describe("helpers", () => {
     );
     expect(platformOf({ scheduledTrack: "4b" })).toBe("4b");
     expect(platformOf({})).toBeUndefined();
-  });
-
-  it("decodes polylines with precision 6 and 7", () => {
-    // "_p~iF~ps|U" = (38.5, -120.2) in precision 5 (Google's example)
-    expect(decodePolyline("_p~iF~ps|U", 5)).toEqual([[-120.2, 38.5]]);
-    const p7 = decodePolyline("_p~iF~ps|U", 7)[0];
-    expect(p7?.[0]).toBeCloseTo(-1.202, 6);
   });
 
   it("validates GTFS colours and picks readable text", () => {

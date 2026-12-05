@@ -19,6 +19,42 @@ describe("polylines", () => {
     expect(encodePolyline([[-120.2, 38.5]], 5)).toBe("_p~iF~ps|U"); // Google's example
   });
 
+  it("puts longitude first in the decoded pairs (latitude comes first in the string)", () => {
+    // Google's example: lat 38.5, lon -120.2
+    expect(decodePolyline("_p~iF~ps|U", 5)).toEqual([[-120.2, 38.5]]);
+    // Valhalla's precision 6: (38.5, -120.2), (40.7, -120.95), (43.252, -126.453)
+    const coords = decodePolyline("_izlhA~rlgdF_{geC~ywl@_kwzCn`{nI", 6);
+    expect(coords).toHaveLength(3);
+    expect(coords[0]?.[0]).toBeCloseTo(-120.2, 6);
+    expect(coords[0]?.[1]).toBeCloseTo(38.5, 6);
+    expect(coords[2]?.[0]).toBeCloseTo(-126.453, 6);
+    expect(coords[2]?.[1]).toBeCloseTo(43.252, 6);
+  });
+
+  it("round-trips with precision 6 (Valhalla), negative coordinates included", () => {
+    const line: Array<[number, number]> = [
+      [6.958312, 50.941278],
+      [13.404954, 52.520008],
+      [-0.127758, 51.507351],
+      [151.2093, -33.8688],
+    ];
+    expect(decodePolyline(encodePolyline(line, 6), 6)).toEqual(line);
+  });
+
+  it("handles precision 7 (MOTIS) beyond the range of 32-bit integers", () => {
+    // 151.2093° at precision 7 is 1,512,093,000, doubled for the sign 3,024,186,000 > 2^31;
+    // the jump to -120.2° is -2,714,093,000. Reference string from an encoder with unbounded
+    // integers (Python).
+    const line: Array<[number, number]> = [
+      [151.2093, -33.8688],
+      [-120.2, 38.5],
+    ];
+    expect(encodePolyline(line, 7)).toBe("~~z~dSosyacyA_clicj@n{avw`D");
+    expect(decodePolyline("~~z~dSosyacyA_clicj@n{avw`D", 7)).toEqual(line);
+    // the same characters, read with a different precision, only move the decimal point
+    expect(decodePolyline("_p~iF~ps|U", 7)).toEqual([[-1.202, 0.385]]);
+  });
+
   it("packs flow shapes and unpacks them to the same GeoJSON", () => {
     const shapes: FlowShapesResponse = {
       type: "FeatureCollection",

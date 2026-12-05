@@ -1,5 +1,5 @@
 import type { AirComponent, AirQuality } from "@openwebmap/shared";
-import { distanceM } from "../sources.ts";
+import { distanceM } from "@openwebmap/shared/geo";
 
 /**
  * Air quality in Germany from the Umweltbundesamt (Luftdaten API v4), licence

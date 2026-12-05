@@ -1,5 +1,6 @@
+import { decodePolyline } from "@openwebmap/shared/polyline";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { decodePolyline6, type LngLat } from "../lib/geo.ts";
+import type { LngLat } from "../lib/geo.ts";
 import { congestionLevel, congestionSpans, departure, fetchLiveTimeS } from "./routeTraffic.ts";
 import { DEFAULT_ROUTE_OPTIONS } from "./valhalla.ts";
 
@@ -86,7 +87,7 @@ describe("fetchLiveTimeS", () => {
       { type: 0 },
       { type: 1, value: "2026-12-03T09:07" },
     ]);
-    const pieces = bodies.map((b) => decodePolyline6(b.encoded_polyline as string));
+    const pieces = bodies.map((b) => decodePolyline(b.encoded_polyline as string, 6));
     expect(pieces[0]?.[0]).toEqual(longShape[0]);
     expect(pieces[1]?.at(-1)).toEqual(longShape.at(-1));
   });

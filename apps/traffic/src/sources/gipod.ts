@@ -1,5 +1,6 @@
 import type { Position, TrafficEvent } from "@openwebmap/shared";
-import { haversineM, lineLengthM } from "../polyline.ts";
+import { distanceM } from "@openwebmap/shared/geo";
+import { lineLengthM } from "../polyline.ts";
 import { closureEdges, type NdwClosure, trustOf } from "./ndw-closures.ts";
 import {
   emptySnapshot,
@@ -74,14 +75,14 @@ function resample(line: Position[], n: number): Position[] {
   for (let k = 0; k < n; k++) {
     const target = (total * k) / (n - 1);
     while (seg < line.length - 2) {
-      const len = haversineM(line[seg] as Position, line[seg + 1] as Position);
+      const len = distanceM(line[seg] as Position, line[seg + 1] as Position);
       if (done + len >= target) break;
       done += len;
       seg++;
     }
     const a = line[seg] as Position;
     const b = line[seg + 1] ?? a;
-    const len = haversineM(a, b);
+    const len = distanceM(a, b);
     const f = len > 0 ? Math.min(1, Math.max(0, (target - done) / len)) : 0;
     out.push([a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f]);
   }
@@ -103,7 +104,7 @@ export function centreLine(ring: Position[]): Position[] | undefined {
   let ib = 0;
   for (let i = 0; i < pts.length; i += step)
     for (let j = 0; j < pts.length; j++) {
-      const d = haversineM(pts[i] as Position, pts[j] as Position);
+      const d = distanceM(pts[i] as Position, pts[j] as Position);
       if (d > best) {
         best = d;
         ia = i;

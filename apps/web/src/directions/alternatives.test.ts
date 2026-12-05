@@ -1,5 +1,6 @@
+import { decodePolyline } from "@openwebmap/shared/polyline";
 import { describe, expect, it } from "vitest";
-import { decodePolyline6, distanceM, type LngLat } from "../lib/geo.ts";
+import { distanceM, type LngLat } from "../lib/geo.ts";
 import {
   compare,
   exclusionSpots,
@@ -75,7 +76,7 @@ function fromTrip(trip: Trip): RouteGeometry {
   const leg = trip.legs[0];
   if (!leg) throw new Error("no leg");
   return {
-    shape: decodePolyline6(leg.shape),
+    shape: decodePolyline(leg.shape, 6),
     lengthM: trip.summary.length * 1000,
     timeS: trip.summary.time,
     maneuvers: leg.maneuvers.map((m) => ({

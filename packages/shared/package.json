@@ -6,6 +6,7 @@
   "license": "AGPL-3.0-only",
   "exports": {
     ".": "./src/index.ts",
+    "./geo": "./src/geo.ts",
     "./limits": "./src/limits.ts",
     "./polyline": "./src/polyline.ts"
   },

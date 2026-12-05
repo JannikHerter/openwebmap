@@ -1,5 +1,6 @@
+import { decodePolyline } from "@openwebmap/shared/polyline";
 import { describe, expect, it } from "vitest";
-import { decodePolyline } from "../src/geo.ts";
+import { distanceM } from "../src/geo.ts";
 import type { MotisLeg, MotisPlan, PlanOffset } from "../src/motis.ts";
 import {
   fastestDirect,
@@ -105,8 +106,9 @@ describe("plan", () => {
     const first = it?.legs[0];
     const last = it?.legs[2];
     expect(first?.distance).toBe(300);
-    const shape = decodePolyline(first?.legGeometry.points ?? "", 6);
-    expect(shape[0]?.[0]).toBeCloseTo(O.lat, 5);
+    const shape = decodePolyline(first?.legGeometry.points ?? "", 6); // [lon, lat]
+    expect(shape[0]?.[1]).toBeCloseTo(O.lat, 5);
+    expect(shape[0]?.[0]).toBeCloseTo(O.lon, 5);
     expect(last?.distance).toBe(240);
     // 8 km: no walk the whole way within the default 30 min
     expect(res.direct).toEqual([]);
@@ -285,6 +287,13 @@ describe("plan", () => {
     expect(res.direct[0]?.legs[0]?.mode).toBe("WALK");
     expect(res.direct[0]?.duration).toBeCloseTo(500, -1);
     expect(res.direct[0]?.endTime).toBe("2026-12-02T07:30:00Z");
+    // Valhalla's shape between the two ends, in the right order
+    const shape = decodePolyline(res.direct[0]?.legs[0]?.legGeometry.points ?? "", 6);
+    expect(shape).toHaveLength(3);
+    for (const [lon, lat] of shape) {
+      expect(distanceM({ lat, lon }, O)).toBeLessThanOrEqual(distanceM(X, O) + 1);
+      expect(distanceM({ lat, lon }, X)).toBeLessThanOrEqual(distanceM(X, O) + 1);
+    }
   });
 
   it("rejects places that are neither coordinates nor stops", () => {

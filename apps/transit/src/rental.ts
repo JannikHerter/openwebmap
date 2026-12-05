@@ -1,7 +1,8 @@
+import { decodePolyline } from "@openwebmap/shared/polyline";
 import { ceilMinutes, type WalkAccess } from "./access.ts";
 import type { GbfsStore } from "./gbfs/store.ts";
 import type { Pickup, ReturnStation } from "./gbfs/types.ts";
-import { decodePolyline, distanceM, type LatLon, nearDistanceM } from "./geo.ts";
+import { distanceM, type LatLon, nearDistanceM, swapLatLon } from "./geo.ts";
 import type { Motis, MotisItinerary, MotisLeg, MotisPlace, MotisStop } from "./motis.ts";
 import { type AccessSide, streetLeg } from "./plan.ts";
 import type { ExpansionTree, Reach } from "./tree.ts";
@@ -411,7 +412,7 @@ export class RentalPlanner {
           .then(
             (r) =>
               (r
-                ? [[a.lat, a.lon], ...decodePolyline(r.shape, 6), [b.lat, b.lon]]
+                ? [[a.lat, a.lon], ...decodePolyline(r.shape, 6).map(swapLatLon), [b.lat, b.lon]]
                 : straight(a, b)) as Pts,
           )
           .catch(() => straight(a, b));
@@ -926,7 +927,7 @@ export class RentalPlanner {
                 shape: async () =>
                   [
                     [stop.lat, stop.lon],
-                    ...decodePolyline(r.shape, 6),
+                    ...decodePolyline(r.shape, 6).map(swapLatLon),
                     [c.pickup.lat, c.pickup.lon],
                   ] as Pts,
               },

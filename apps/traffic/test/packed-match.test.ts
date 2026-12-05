@@ -1,6 +1,6 @@
+import { decodePolyline } from "@openwebmap/shared/polyline";
 import { describe, expect, it } from "vitest";
 import { packMatch, unpackMatch } from "../src/packed-match.ts";
-import { decodePolyline } from "../src/polyline.ts";
 import type { MatchResult } from "../src/valhalla.ts";
 
 const match: MatchResult = {
@@ -28,7 +28,7 @@ const match: MatchResult = {
     },
   ],
   // what the Valhalla client decodes (precision 6)
-  shape: decodePolyline("_p~iF~ps|U_ulLnnqC_mqNvxq`@~b_A~a_A"),
+  shape: decodePolyline("_p~iF~ps|U_ulLnnqC_mqNvxq`@~b_A~a_A", 6),
   lengthM: 173.556,
 };
 

@@ -1,4 +1,5 @@
-import { decodePolyline6, encodePolyline6, type LngLat } from "../lib/geo.ts";
+import { decodePolyline, encodePolyline } from "@openwebmap/shared/polyline";
+import type { LngLat } from "../lib/geo.ts";
 import { chunkShape, post } from "./routeDetails.ts";
 import { costingOptions, type Route, type RouteOptions, valhallaDateTime } from "./valhalla.ts";
 
@@ -65,7 +66,7 @@ export async function fetchRouteTraffic(
       const data = await post<{ shape?: string; edges?: TraceEdge[] }>(
         "trace_attributes",
         {
-          encoded_polyline: encodePolyline6(points),
+          encoded_polyline: encodePolyline(points, 6),
           shape_match: "walk_or_snap",
           costing: route.costing,
           costing_options: {
@@ -88,7 +89,7 @@ export async function fetchRouteTraffic(
         return undefined;
       });
       // the indexes refer to the matched shape (map matching may add or drop points)
-      const shape = data?.shape ? decodePolyline6(data.shape) : points;
+      const shape = data?.shape ? decodePolyline(data.shape, 6) : points;
       return data?.edges ? congestionSpans(data.edges, shape) : [];
     }),
   );
@@ -119,7 +120,7 @@ export async function fetchLiveTimeS(
     const data = await post<{ trip?: { summary?: { time?: number } } }>(
       "trace_route",
       {
-        encoded_polyline: encodePolyline6(points),
+        encoded_polyline: encodePolyline(points, 6),
         shape_match: "walk_or_snap",
         costing,
         costing_options: costingOptions("auto", options, true),

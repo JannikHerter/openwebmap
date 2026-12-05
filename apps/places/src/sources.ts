@@ -3,6 +3,8 @@
  * against real responses in test/fixtures.
  */
 
+import { distanceM } from "@openwebmap/shared/geo";
+
 /** A photo before its URL is turned into one of our proxy URLs. */
 export interface RawPhoto {
   src: string;
@@ -270,12 +272,6 @@ function bearing(from: [number, number], to: [number, number]): number {
     Math.cos(from[1] * rad) * Math.sin(to[1] * rad) -
     Math.sin(from[1] * rad) * Math.cos(to[1] * rad) * Math.cos((to[0] - from[0]) * rad);
   return (Math.atan2(y, x) / rad + 360) % 360;
-}
-
-export function distanceM(a: [number, number], b: [number, number]): number {
-  const dx = (b[0] - a[0]) * Math.cos(((a[1] + b[1]) / 2) * rad) * 111_320;
-  const dy = (b[1] - a[1]) * 110_540;
-  return Math.hypot(dx, dy);
 }
 
 /**

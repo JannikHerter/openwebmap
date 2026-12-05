@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
 import {
-  distanceM,
   endAllowed,
   Geofence,
   MAX_CELL_ENTRIES,
@@ -48,13 +47,6 @@ describe("multiPolygonContains", () => {
     if (!z) throw new Error("fixture");
     expect(multiPolygonContains(z.geometry, 51.356649, 12.411038)).toBe(true);
     expect(multiPolygonContains(z.geometry, 51.351053, 12.405654)).toBe(false);
-  });
-});
-
-describe("distanceM", () => {
-  it("≈ 111 km per degree of latitude", () => {
-    expect(distanceM(50, 8, 51, 8)).toBeCloseTo(111_195, -1);
-    expect(distanceM(50, 8, 50, 8)).toBe(0);
   });
 });
 

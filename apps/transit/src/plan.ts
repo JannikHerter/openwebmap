@@ -1,6 +1,7 @@
+import { decodePolyline, encodePolyline } from "@openwebmap/shared/polyline";
 import { ceilMinutes, type WalkAccess, walkAccess, walkOffsets } from "./access.ts";
 import { TtlCache } from "./cache.ts";
-import { decodePolyline, distanceM, encodePolyline, type LatLon } from "./geo.ts";
+import { distanceM, type LatLon, swapLatLon } from "./geo.ts";
 import type {
   Motis,
   MotisItinerary,
@@ -110,7 +111,11 @@ export function streetLeg(
     realTime: false,
     scheduled: false,
     distance: Math.round(distM),
-    legGeometry: { points: encodePolyline(shape, 6), precision: 6, length: shape.length },
+    legGeometry: {
+      points: encodePolyline(shape.map(swapLatLon), 6),
+      precision: 6,
+      length: shape.length,
+    },
   };
 }
 
@@ -130,7 +135,11 @@ export function walkSide(access: WalkAccess | undefined): AccessSide {
         {
           ...leg,
           distance: Math.round(reach.distM),
-          legGeometry: { points: encodePolyline(shape, 6), precision: 6, length: shape.length },
+          legGeometry: {
+            points: encodePolyline(shape.map(swapLatLon), 6),
+            precision: 6,
+            length: shape.length,
+          },
         },
       ];
     },
@@ -197,7 +206,11 @@ export async function directWalk(
       r = {
         timeS: routed.timeS,
         distM: routed.distM,
-        shape: [[from.lat, from.lon], ...decodePolyline(routed.shape, 6), [to.lat, to.lon]],
+        shape: [
+          [from.lat, from.lon],
+          ...decodePolyline(routed.shape, 6).map(swapLatLon),
+          [to.lat, to.lon],
+        ],
       };
   }
   if (!r || r.timeS > maxS) return undefined;
@@ -527,7 +540,7 @@ export async function withoutSteps(
                 distM: alt.distM,
                 shape: [
                   [leg.from.lat, leg.from.lon],
-                  ...decodePolyline(alt.shape, 6),
+                  ...decodePolyline(alt.shape, 6).map(swapLatLon),
                   [leg.to.lat, leg.to.lon],
                 ],
               },

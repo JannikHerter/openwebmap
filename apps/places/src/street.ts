@@ -1,6 +1,7 @@
 import type { StreetPicture, StreetPictureRef } from "@openwebmap/shared";
+import { distanceM } from "@openwebmap/shared/geo";
 import { allowedSource, proxyUrl } from "./proxy.ts";
-import { distanceM, formatLicense } from "./sources.ts";
+import { formatLicense } from "./sources.ts";
 
 /**
  * Street-level pictures from Panoramax (open, mostly CC BY-SA). The browser only talks to us:

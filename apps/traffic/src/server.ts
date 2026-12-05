@@ -1,6 +1,7 @@
 import { getHeapStatistics, type HeapInfo } from "node:v8";
 import { gunzipSync } from "node:zlib";
 import { type BBox, parseBBox, type SourcesResponse } from "@openwebmap/shared";
+import { distanceM } from "@openwebmap/shared/geo";
 import { clientKey, RateLimiter } from "@openwebmap/shared/limits";
 import { decodePolyline, packFlowShapes } from "@openwebmap/shared/polyline";
 import { type Context, Hono } from "hono";
@@ -9,7 +10,6 @@ import { etag } from "hono/etag";
 import { LineIndex } from "./along.ts";
 import type { LiveTrafficWriter } from "./live-traffic.ts";
 import type { Matcher } from "./matcher.ts";
-import { haversineM } from "./polyline.ts";
 import { acceptsGzip, type CachedBody, ResponseCache } from "./response-cache.ts";
 import { flowPrecision, type TrafficState } from "./state.ts";
 
@@ -153,7 +153,7 @@ export function createApp(deps: {
       return c.json({ error: "bad line" }, 400);
     let lengthM = 0;
     for (let i = 1; i < line.length; i++)
-      lengthM += haversineM(line[i - 1] as [number, number], line[i] as [number, number]);
+      lengthM += distanceM(line[i - 1] as [number, number], line[i] as [number, number]);
     if (lengthM > 1_500_000) return c.json({ error: "line too long" }, 400);
     const within = Math.max(20, Math.min(500, Number(c.req.query("within") ?? 100) || 100));
     const at = Date.parse(c.req.query("at") ?? "");

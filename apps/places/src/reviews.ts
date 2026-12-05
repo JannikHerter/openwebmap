@@ -1,6 +1,6 @@
 import { createPublicKey, verify, type webcrypto } from "node:crypto";
 import type { PlaceReview, ReviewsResponse } from "@openwebmap/shared";
-import { distanceM } from "./sources.ts";
+import { distanceM } from "@openwebmap/shared/geo";
 
 /**
  * Open reviews from Mangrove (mangrove.reviews, CC BY 4.0). Reviews of places use `geo:`
