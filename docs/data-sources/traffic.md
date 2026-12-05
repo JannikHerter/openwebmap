@@ -297,7 +297,7 @@ reconstituted travel times) measure free-flowing traffic on the same edges.
 | Coordinates (point/line) | Valhalla map matching (`trace_attributes`, `map_snap`) | ✅ used |
 | Bridge points (NDW) | Valhalla `/locate`, the road the point lies on (see `ndw-bridges`) | ✅ used |
 | OpenLR | We use the LRP coordinates as a trace (good enough for NDW). A real decoder (bearing, FRC) would be more precise | ✅ partial |
-| ALERT-C / TMC location codes | Needs the national location table (NL: VILD, open; DE: BASt LCL, licence to check) | ❌ next (VILD) |
+| ALERT-C / TMC location codes | Needs the national location table (NL: VILD, open; DE: BASt LCL, CC BY 4.0 since checked 2026-12-05, direct download) | ❌ next (VILD) |
 | Measurement-site tables | Matched once per site, cached | ✅ used |
 
 Matching yields regular edges only. The writer adds the shortcut edges over them (closed if
@@ -389,5 +389,6 @@ thresholds, never store traces. This is on the roadmap, not built.
 ## Open questions
 
 - Licence/redistribution of the INRIX-sourced warnings in the Autobahn feed.
-- Licence of the Verkeerscentrum Vlaanderen feed (asked AWV; source stays opt-in until then).
+- Licence of the Verkeerscentrum Vlaanderen feed (asked AWV 2026-12-05; source stays opt-in until then).
+  Status: [licence-requests.md](licence-requests.md).
 - Terms of the unofficial Autobahn JSON endpoints — migrating to Mobilithek resolves this.

@@ -1,0 +1,48 @@
+# Licence requests and registrations
+
+Sources we can technically use but may not (yet): no licence stated, or the licensed version
+needs an account. This page tracks who has been asked and what is still open. Update the status
+column when an answer arrives, and move the answer's substance into the source's own page
+(traffic.md, imagery.md, …). The requests went out from the maintainer's mailbox; the texts
+are not kept here.
+
+## Status
+
+| Request | To | Status (2026-12-05) | Unblocks |
+|---|---|---|---|
+| Mobilithek account + organisation | Mobilithek (BMV) | Account created; organisation "OpenWebMap" **waiting for review** | See [Mobilithek](#mobilithek) |
+| Terms of reuse of the DATEX II feed | AWV / Verkeerscentrum Vlaanderen, `wegen.verkeer@mow.vlaanderen.be` | Asked 2026-12-05 | Traffic source `verkeerscentrum` on by default |
+| Licence of the DOP20 WMS | LVGL Saarland, `poststelle@lvgl.saarland.de` | Asked 2026-12-05 | Imagery `de-sl` |
+| Current DOP WMS address | LGV Hamburg, `fernerkundung@gv.hamburg.de` | Asked 2026-12-05 | Imagery `de-hh` |
+| Reuse of the NINA warnings API | BBK, `nina@bbk.bund.de` | Asked 2026-12-05 | Civil-protection warnings (weather.md) |
+| Licence of the Luchtmeetnet API | Luchtmeetnet partners (RIVM, DCMR, GGD, …), `info@luchtmeetnet.nl` | Asked 2026-12-05 | Dutch air quality (weather.md) |
+| Licence of the Blue-bike GBFS feed | Blue-mobility NV, `info@blue-bike.be` | Asked 2026-12-05 | Blue-bike in transit trips |
+| Polling interval and pass-through licences of the free GTFS-RT stream | gtfs.de (Patrick Brosi), `info@gtfs.de` | Not asked: only needed if the Mobilithek feed doesn't work out | Fallback for German delays |
+| Dott, Zeus GBFS outside Baden-Württemberg | — | **Not asked.** Dott's partner API terms forbid passing data on; Zeus publishes no feed or terms. Wait for their feeds on Mobilithek (EU 2024/490 obliges operators to publish on the national access point) | — |
+| SNCB, De Lijn/TEC, STIB, KNMI, mobiliteit.lu | Their portals | Not started (transit.md, weather.md) | Belgian transit, NL weather key, LU realtime |
+
+Settled without asking:
+
+- **BASt LCL / ECL** (the German ALERT-C location table) is now CC BY 4.0, a direct download
+  listed on Mobilithek (`715244494674382848`), no ordering. The old "no passing on" terms are gone.
+
+## Mobilithek
+
+Subscribing needs an organisation (only its "Bestellmanager" sees "Abonnieren"); regular
+downloads need a **machine account with a client certificate** (Mobilithek FAQ; the
+certificate can be uploaded or requested in the portal by the organisation admin). Mobilithek
+blocks some `User-Agent` values (e.g. `Python-urllib`) with 403. The certificate belongs on
+the server like other secrets, never in the repo.
+
+Offers to subscribe to once the organisation is approved (checked 2026-12-05):
+
+| Offer (Mobilithek id) | Licence | Provider approval | Replaces / adds |
+|---|---|---|---|
+| DELFI-Realtime GTFS-RT Trip Updates (`858688352316981248`), every minute | CC BY-SA, open data | No | Delays for German transit; trip ids match the DELFI GTFS we import. Coverage "Germany-wide, limited, growing" |
+| Verkehrsmeldungen mit Verlustzeiten und Sperrungen auf BAB (`110000000003091005`), DATEX II, every minute | Restricted use, free of charge (terms visible after login) | Yes, Autobahn GmbH | The unofficial Autobahn JSON (ADR 0010) |
+| Arbeitsstellen längerer Dauer (AlD) auf BAB, aktuelle und in den nächsten 14 Tagen beginnende (`641228542228467712`), every 15 min | Same | Yes | Motorway roadworks |
+| AFIR-recharging-dyn-* (≥ 43 operators: Tesla, EnBW, VW Group Charging, Wirelane, GP Joule, Qwello, …) | Mostly CC0, some CC BY 4.0; 7 state no licence (skip them) | Mostly no | Live charger availability in Germany (charging.md) |
+
+Also there, not needed yet: DELFI GTFS-RT service alerts (`747118037921857536`, so far only
+Bremen/Lower Saxony), BW Landesmeldestelle traffic reports (`857132682132226048`, open data,
+every 10 min), BASt motorway roadworks (`608447464874934272`, CC BY 4.0, twice a day, approval).

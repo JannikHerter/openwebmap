@@ -59,7 +59,7 @@ German cities (on the roadmap already): Cologne flow (CC BY 3.0), Düsseldorf di
 | NL | VILD 6.14 | Open (`opendata.ndw.nu`) |
 | FI | Digitraffic TMC/ALERT-C locations | Open, CC BY 4.0 |
 | SI | promet.si TMC table | Published _(verify licence)_ |
-| DE | BASt LCL | Free, but you have to order it, and older licences **forbade passing it on to third parties**. Using it server-side without republishing is probably fine, but we have to read the current licence (the BASt page returned 404 on 2026-11-20). |
+| DE | BASt LCL | Free, but you have to order it, and older licences **forbade passing it on to third parties**. Using it server-side without republishing is probably fine, but we have to read the current licence (the BASt page returned 404 on 2026-11-20). **Update 2026-12-05:** CC BY 4.0, direct download (Mobilithek offer `715244494674382848`). |
 
 ## Obligations we take on
 
