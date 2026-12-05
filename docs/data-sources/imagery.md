@@ -67,7 +67,11 @@ and year, Belgium's and Luxembourg's not as open tiles — not included.
 - **Hamburg** (`de-hh`, off): the documented WMS `geodienste.hamburg.de/HH_WMS_DOP` (and the
   usual variants) answer 404; no working open WMS/WMTS URL found on 2026-11-20. Hamburg's DOP
   are open data (dl-de/by-2-0, "Freie und Hansestadt Hamburg, LGV") — once the service URL is
-  known, fix `upstream` in `imagery.ts` and remove `disabled`.
+  known, fix `upstream` in `imagery.ts` and remove `disabled`. On 2026-12-05
+  `geodienste.hamburg.de/wms_dop_zeitreihe_belaubt` and `…_unbelaubt` answered, but their
+  capabilities also name satellite images under closed licences (Pléiades, Maxar), so they
+  don't qualify as they are; LGV is asked for the current DOP service
+  ([licence-requests.md](licence-requests.md)).
 - **Saarland** (`de-sl`, off): `geoportal.saarland.de/freewms/dop2023` works, but neither the
   capabilities (`AccessConstraints: noLimitations`, `Fees: None`) nor a page we found state a
   licence. LVGL publishes its other open data (e.g. DGM1) under dl-de/by-2-0. Enable with

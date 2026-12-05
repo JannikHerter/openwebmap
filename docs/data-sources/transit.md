@@ -58,8 +58,24 @@ Luxembourg (CC BY 4.0) · MOTIS (MIT)" under every transit result and every depa
   uses (community-run, CC BY-SA 4.0 as stated on Mobilithek). It contains **only service
   alerts** (`gtfs-sa`, ~320 alerts, 100 % matched on 2026-11-20), no trip updates — so German
   trains show no delays yet. Transitous' second DELFI realtime URL
-  (`germany.motis-project.org/gtfsrt`) returned 404. **For delays in Germany the owner must
-  register at Mobilithek** for DELFI's GTFS-RT and put the URL into `TRANSIT_RT_FEEDS`.
+  (`germany.motis-project.org/gtfsrt`) returned 404. **For delays in Germany:** subscribe to
+  "DELFI-Realtime GTFS-RT Trip Updates" on Mobilithek (CC BY-SA, every minute, no approval by
+  DELFI; needs a Mobilithek organisation and a client certificate, see
+  [licence-requests.md](licence-requests.md#mobilithek)); its trip ids match the DELFI GTFS.
+- **How much realtime there is** (one snapshot, Sat 2026-12-05 14:17, the free gtfs.de stream,
+  which is built from the same DELFI data): 69 % of the 24,162 trips running had trip updates
+  (buses 64 %, rail and trams 87 %). By state, buses: Brandenburg and Bremen 84 %, Saxony and
+  Thuringia 78 %, Bavaria, Baden-Württemberg and Lower Saxony 70–72 %, NRW 60 %,
+  Rhineland-Palatinate 55 %, Hesse 38 %, Mecklenburg-Western Pomerania 37 %. Operators with
+  none: mostly on-demand services and Flixbus, but also Hallesche Verkehrs-AG. Some operators
+  publish more elsewhere than in DB Navigator: Reutlingen's RSV advertises realtime only in
+  Google Maps, yet 21 of its 25 running trips were in this feed with real delays.
+- **Free alternative:** gtfs.de publishes `realtime.gtfs.de/realtime-free.pb` (trip updates +
+  alerts, CC BY-SA 4.0, beta, ~5.5 MB gzipped, rebuilt every 10 s) without registration. Its
+  trip ids match only gtfs.de's own free GTFS (CC BY 4.0, no `shapes.txt`, 30 days ahead),
+  not DELFI's, so using it means switching the static feed (losing shapes) or translating
+  ids. Ask before polling it from a public deployment
+  ([licence-requests.md](licence-requests.md)).
 
 ### OpenOV (NL)
 
@@ -84,7 +100,7 @@ Luxembourg (CC BY 4.0) · MOTIS (MIT)" under every transit result and every depa
 | **De Lijn** (Flanders) | GTFS + GTFS-RT (trip updates, alerts) | API key (`bmc-partner-key`) from the [De Lijn open data portal](https://data.delijn.be) | Register, then the download needs a header: extend `download-transit.sh` with per-feed headers |
 | **STIB-MIVB** (Brussels) | GTFS | API key from the [STIB open data portal](https://data.stib-mivb.brussels) | Same as De Lijn |
 | **TEC** (Wallonia) | GTFS + GTFS-RT | API key (same BMC portal as De Lijn) | Same as De Lijn |
-| **DELFI GTFS-RT (official)** | Delays/cancellations for all of DE | Mobilithek registration + contract | Register; until then DE has alerts only |
+| **DELFI GTFS-RT (official)** | Delays/cancellations for all of DE | Mobilithek organisation + client certificate (organisation in review since 2026-12-05) | Subscribe, then fetch with the certificate; until then DE has alerts only |
 | **VBB realtime** (Berlin/Brandenburg) | GTFS-RT | Needs a key (requested from VBB) | VBB timetables are already in DELFI |
 | **mobiliteit.lu** (LU realtime) | HAFAS API | API key on request | Would need a converter to GTFS-RT |
 

@@ -40,8 +40,10 @@ Feature gap analysis and the next batches: [research/2026-11-feature-gap.md](res
 
 ## Next
 
-- **Top blocker for Germany: Mobilithek registration** (needs the project owner). Germany
-  currently gets closures and a handful of motorway jam warnings, but no measured flow.
+- **Top blocker for Germany: Mobilithek registration** (account created 2026-12-05, the
+  organisation is in review; then subscriptions and a client certificate, see
+  data-sources/licence-requests.md). Germany currently gets closures and a handful of motorway
+  jam warnings, but no measured flow, and no transit delays.
 - **Traffic**: decode ALERT-C via the open Dutch VILD table (+18k NDW detector sites);
   migrate Autobahn to official DATEX II via Mobilithek; add city feeds (Cologne, Düsseldorf,
   Hamburg)
