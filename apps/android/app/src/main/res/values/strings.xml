@@ -236,6 +236,7 @@
     <string name="stopsBetweenOne">1 stop</string>
     <string name="supermarket">Supermarkets</string>
     <string name="swap">Swap start and destination</string>
+    <string name="reverseTrip">Reverse the trip</string>
     <string name="theme">Appearance</string>
     <string name="themeDark">Dark</string>
     <string name="themeLight">Light</string>
@@ -253,6 +254,7 @@
     <string name="trafficEventGone">This report has ended or could not be loaded.</string>
     <string name="trafficIncidentOnRoute">1 traffic report along this route</string>
     <string name="trafficIncidentsOnRoute">%1$s traffic reports along this route</string>
+    <string name="closureOnRoute">Closure reported on this route</string>
     <string name="transfersMany">%1$s transfers</string>
     <string name="transfersNone">Direct</string>
     <string name="transfersOne">1 transfer</string>

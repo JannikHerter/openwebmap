@@ -235,6 +235,7 @@
     <string name="stopsBetweenOne">1 arrêt</string>
     <string name="supermarket">Supermarchés</string>
     <string name="swap">Inverser départ et destination</string>
+    <string name="reverseTrip">Inverser le trajet</string>
     <string name="theme">Apparence</string>
     <string name="themeDark">Sombre</string>
     <string name="themeLight">Clair</string>
@@ -252,6 +253,7 @@
     <string name="trafficEventGone">Ce signalement est terminé ou n\'a pas pu être chargé.</string>
     <string name="trafficIncidentOnRoute">1 signalement de trafic sur cet itinéraire</string>
     <string name="trafficIncidentsOnRoute">%1$s signalements de trafic sur cet itinéraire</string>
+    <string name="closureOnRoute">Fermeture signalée sur cet itinéraire</string>
     <string name="transfersMany">%1$s correspondances</string>
     <string name="transfersNone">Direct</string>
     <string name="transfersOne">1 correspondance</string>
