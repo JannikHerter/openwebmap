@@ -20,6 +20,7 @@ enum class Category(
     HOTEL(listOf("tourism:hotel", "tourism:hostel", "tourism:guest_house", "tourism:motel")),
     ATM(listOf("amenity:atm")),
     TOILETS(listOf("amenity:toilets")),
+    POST(listOf("amenity:post_office")),
 
     // kinds of shop people search by the name of the trade, too many for chips
     BUTCHER(listOf("shop:butcher"), searchOnly = true),
@@ -30,9 +31,19 @@ enum class Category(
 }
 
 /**
+ * Which of the chosen categories a found place belongs to, by its OSM tag ("amenity=cafe"):
+ * the list of several categories gives each row its own icon (web: CategoryPanel.tsx `tagToDef`,
+ * where a later category's tag wins).
+ */
+fun categoryOf(place: Place, chosen: List<Category>): Category? {
+    val tag = place.category?.replace('=', ':') ?: return null
+    return chosen.lastOrNull { tag in it.osmTags }
+}
+
+/**
  * Words people type when they mean a category (English, German, Dutch, French), so "Apotheke" or
  * "Metzger" offers "Pharmacies nearby" instead of only places with that word in the name. The
- * web app's TERMS (ui/categories.ts), word for word (its "post" category isn't in the app).
+ * web app's TERMS (ui/categories.ts), word for word.
  */
 private val TERMS: Map<Category, List<String>> = mapOf(
     Category.RESTAURANT to listOf(
@@ -76,6 +87,10 @@ private val TERMS: Map<Category, List<String>> = mapOf(
     Category.TOILETS to listOf(
         "toilet", "toilets", "wc", "toilette", "toiletten", "restroom", "openbaar toilet", "toilettes",
         "sanitaires",
+    ),
+    Category.POST to listOf(
+        "post office", "post", "postamt", "postfiliale", "postkantoor", "postnl", "dhl", "bureau de poste",
+        "la poste", "bpost", "point poste",
     ),
     Category.BUTCHER to listOf(
         "metzger", "metzgerei", "metzgereien", "fleischerei", "fleischereien", "fleischer", "schlachter",

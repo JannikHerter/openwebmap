@@ -127,4 +127,60 @@ class PlacesApiTest {
         assertTrue(isProxiedImage("/api/places/v1/image/6NWG37?src=https%3A%2F%2Fupload.wikimedia.org%2F..%2Fx.jpg"))
         assertFalse(isProxiedImage("/api/route/route"))
     }
+
+    @Test
+    fun `weather warnings at points are asked for at four decimals, with the publisher's texts in a language`() = runTest {
+        http.on("/api/places/v1/warnings") { ok(org.openwebmap.app.testing.fixture("places/warnings.json")) }
+        val warnings = api.warnings(listOf(org.openwebmap.app.core.geo.LngLat(6.95831, 50.94129), org.openwebmap.app.core.geo.LngLat(5.1, 52.09)))
+        assertEquals("6.9583,50.9413;5.1000,52.0900", http.to("/api/places/v1/warnings").single().param("points"))
+        assertEquals(listOf("severe", "moderate"), warnings.map { it.severity })
+        // DWD writes German; KNMI Dutch with an English translation; French has neither
+        assertEquals("Amtliche UNWETTERWARNUNG vor ORKANBÖEN", warnings[0].textIn("de")?.headline)
+        assertEquals(null, warnings[0].textIn("en"))
+        assertEquals("Severe gusts", warnings[1].textIn("en")?.headline)
+        assertEquals("Zware windstoten", warnings[1].textIn("nl")?.headline)
+        assertEquals(null, warnings[1].textIn("fr"))
+        // no points, no question; no answer, no warnings
+        http.requests.clear()
+        assertEquals(emptyList<WeatherWarning>(), api.warnings(emptyList()))
+        assertTrue(http.requests.isEmpty())
+        http.on("/api/places/v1/warnings") { HttpResponse(502, "") }
+        assertEquals(emptyList<WeatherWarning>(), api.warnings(listOf(dom.lngLat)))
+    }
+
+    @Test
+    fun `the air quality of the nearest station`() = runTest {
+        http.on("/api/places/v1/air") { ok(org.openwebmap.app.testing.fixture("places/air-koeln.json")) }
+        val air = api.air(dom.lngLat)!!
+        assertEquals("Köln Turiner Straße", air.station)
+        assertEquals(listOf("PM2.5", "PM10", "NO2"), air.components.map { it.code })
+        assertEquals("%.5f".format(java.util.Locale.ROOT, dom.lngLat.lat), http.to("/api/places/v1/air").single().param("lat"))
+        http.on("/api/places/v1/air") { ok("{}") }
+        assertEquals(null, api.air(dom.lngLat))
+    }
+
+    @Test
+    fun `samples a route evenly for its warnings, a short one as it is`() {
+        val line = List(500) { org.openwebmap.app.core.geo.LngLat(7.0, 50 + it * 0.001) }
+        val samples = samplesAlong(line)
+        assertEquals(60, samples.size)
+        assertEquals(line.first(), samples.first())
+        assertEquals(line.last().lat, samples.last().lat, 1e-9)
+        assertEquals(line.take(10), samplesAlong(line.take(10)))
+    }
+
+    @Test
+    fun `the rain radar's frames, with the latest measured one and the area of the images`() = runTest {
+        http.on("/api/places/v1/radar/frames") { ok(org.openwebmap.app.testing.fixture("places/radar-frames.json")) }
+        val frames = api.radarFrames()!!
+        assertTrue(frames.frames.size > 5)
+        assertTrue(frames.frames.any { it.id == frames.now && !it.forecast })
+        assertTrue(frames.frames.last().forecast)
+        assertEquals(4, frames.bounds.size)
+        // no frames, or no area: no radar to show
+        http.on("/api/places/v1/radar/frames") { ok("""{"frames":[],"now":"","bounds":[1,2,3,4]}""") }
+        assertNull(api.radarFrames())
+        http.on("/api/places/v1/radar/frames") { HttpResponse(502, "") }
+        assertNull(api.radarFrames())
+    }
 }

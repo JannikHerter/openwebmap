@@ -38,6 +38,11 @@ class SearchHttp(
     private val nowMs: () -> Long = { System.nanoTime() / 1_000_000 },
     /** The server set: one that gave no answer says nothing of the next one set. */
     private val serverOf: () -> String = { "" },
+    /**
+     * Where the phone's searches run. Tests pass `Dispatchers.Unconfined`: on a real thread pool
+     * the test's virtual clock would skip ahead while it waits for one.
+     */
+    private val phoneContext: kotlin.coroutines.CoroutineContext = searchThread,
 ) : Http {
     /**
      * What a server's last answers said, by the order the searches began in (`ticket`): an answer
@@ -63,6 +68,8 @@ class SearchHttp(
     val serverOnly: Http get() = online
 
     override suspend fun postJson(path: String, body: String): HttpResponse = online.postJson(path, body)
+
+    override suspend fun send(method: String, path: String, body: String?, bearer: String?, server: String?): HttpResponse = online.send(method, path, body, bearer, server)
 
     override suspend fun getBytes(pathAndQuery: String, maxBytes: Int): ByteArray? = online.getBytes(pathAndQuery, maxBytes)
 
@@ -94,7 +101,7 @@ class SearchHttp(
 
     private fun isSearch(path: String) = path == "/api/search/api" || path == "/api/search/reverse"
 
-    private suspend fun phone(path: String, query: List<Pair<String, String>>): HttpResponse = withContext(searchThread) {
+    private suspend fun phone(path: String, query: List<Pair<String, String>>): HttpResponse = withContext(phoneContext) {
         // a damaged file or no memory for it: no answer, as from a server that has none
         val answer = try {
             engine.answer(path.removePrefix("/api/search"), query)

@@ -250,6 +250,33 @@ class OwmCarSessionTest : CarTest() {
     }
 
     @Test
+    fun `the car's map shows the traffic of its view, as the phone's does, unless switched off or offline`() {
+        http.liveTraffic = true
+        connect()
+        val utrecht = org.openwebmap.app.core.geo.BBox(4.9219, 52.0313, 5.2734, 52.2070)
+        renderer.viewChanged(utrecht, 11.0)
+        idle(1_000)
+        assertEquals(7, renderer.flow.size)
+        assertTrue(renderer.events.isNotEmpty())
+        // every minute the speeds of the view again
+        val asked = http.requests.count { it.startsWith("GET /api/traffic/v1/flow/speeds") }
+        idle(60_000)
+        assertTrue(http.requests.count { it.startsWith("GET /api/traffic/v1/flow/speeds") } > asked)
+
+        container.settings.update { it.copy(showTraffic = false) }
+        idle()
+        assertEquals(emptyList<Any>(), renderer.flow)
+        assertEquals(emptyList<Any>(), renderer.events)
+        container.settings.update { it.copy(showTraffic = true) }
+        idle(1_000)
+        assertEquals(7, renderer.flow.size)
+        // offline: what was known before is not of now
+        container.settings.update { it.copy(offline = true) }
+        idle()
+        assertEquals(emptyList<Any>(), renderer.flow)
+    }
+
+    @Test
     fun `night in the car makes the map dark`() {
         connect()
         assertEquals(false, renderer.style?.first)

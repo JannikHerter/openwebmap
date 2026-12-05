@@ -42,15 +42,22 @@ class FakeHttp(private val context: Context) : Http {
             // the tram stop of that name alone
             path == "/api/search/api" && q.startsWith("tram") -> fixture("search-tramstop.json")
             path == "/api/search/api" -> """{"features":[]}"""
+            // car parks: the same places as car parks (a card opened from the list is one)
+            path == "/api/search/reverse" && query.any { it == ("osm_tag" to "amenity:parking") } ->
+                fixture("nearby-fuel.json").replace(Regex("\"osm_value\": *\"fuel\""), "\"osm_value\":\"parking\"")
             path == "/api/search/reverse" && query.any { it.first == "osm_tag" } -> fixture("nearby-fuel.json")
             path == "/api/search/reverse" -> fixture("reverse-dom.json")
             path == "/api/traffic/v1/flow/shapes" -> """{"epoch":"test","precision":5,"sources":[],"features":[]}"""
             path == "/api/traffic/v1/flow/speeds" -> """{"epoch":"test","speeds":[],"measuredAt":{}}"""
             path.startsWith("/api/traffic/v1/events") -> empty
+            path == "/api/traffic/v1/sources" -> fixture("traffic-sources.json")
             path == "/api/transit/v6/plan" -> fixture("transit-plan.json")
             path == "/api/transit/v6/stoptimes" -> fixture("transit-stoptimes.json")
             path == "/api/places/v1/media" -> fixture("place-media.json")
             path == "/api/places/v1/forecast" -> fixture("forecast.json")
+            // live free spaces at the first of the nearby places (the "Total" in nearby-fuel.json)
+            path == "/api/places/v1/parking" ->
+                """{"sites":[{"id":"rdw:1","name":"Total","lngLat":[6.96215,50.93139],"capacity":300,"free":12,"source":"rdw","updated":"2026-12-01T10:00:00Z"}]}"""
             path == "/tiles/offline/regions.json" ->
                 """{"regions":[{"id":"koeln","name":"Köln","bbox":[6.8,50.85,7.1,51.05],"mapBytes":11884984,"routingBytes":241356800,"built":"20261128T130623Z"}]}"""
             else -> return HttpResponse(404, "Not found")
@@ -77,6 +84,7 @@ class FakeHttp(private val context: Context) : Http {
             "/api/route/route" -> HttpResponse(200, fixture("route-car.json"))
             "/api/route/trace_attributes" -> HttpResponse(200, """{"edges":[]}""")
             "/api/route/trace_route" -> HttpResponse(200, """{"trip":{"summary":{"time":400}}}""")
+            "/api/route/isochrone" -> HttpResponse(200, fixture("isochrone.json"))
             else -> HttpResponse(404, "Not found")
         }
     }

@@ -121,6 +121,12 @@ internal fun parseEvent(feature: JsonElement): TrafficEvent? {
         rampOnly = p.bool("rampOnly"),
         updatedAt = p.string("updatedAt"),
         geometry = geometry,
+        routable = p.bool("routable"),
+        penalized = p.bool("penalized"),
+        notPlaced = p.bool("notPlaced"),
+        averageSpeedKph = (p["averageSpeedKph"] as? JsonPrimitive)?.doubleOrNull?.roundToInt(),
+        maxSpeedKph = (p["maxSpeedKph"] as? JsonPrimitive)?.doubleOrNull?.roundToInt(),
+        advisory = p.bool("advisory"),
     )
 }
 
@@ -157,6 +163,32 @@ fun eventOnRoute(geometry: EventGeometry, route: List<LngLat>): Boolean {
 /** Up to this many points per request (the service takes 20,000 characters of polyline). */
 private const val ALONG_POINTS = 1500
 
+/** A traffic feed and how it is doing (packages/shared `SourceStatus`): the web app's TrafficPanel. */
+@Serializable
+data class SourceStatus(
+    val id: String = "",
+    /** In the publisher's language; ours where we have one (`sourceTitle`). */
+    val name: String = "",
+    val country: String = "",
+    val publisher: String = "",
+    val license: String = "",
+    val homepage: String = "",
+    val lastSuccessAt: String? = null,
+    val lastError: String? = null,
+    val itemCount: Int = 0,
+    /** Items placed on the road network (used for routing). */
+    val matchedCount: Int = 0,
+)
+
+@Serializable
+data class LiveTrafficStats(val enabled: Boolean = false, val edgesWithTraffic: Int = 0, val closedEdges: Int = 0)
+
+@Serializable
+data class SourcesResponse(val sources: List<SourceStatus> = emptyList(), val liveTraffic: LiveTrafficStats = LiveTrafficStats())
+
+/** How often the sources panel asks again while it is open (web: TrafficPanel's 30 s). */
+const val SOURCES_REFRESH_MS = 30_000L
+
 class TrafficApi(private val http: Http) {
     private fun bboxParam(b: BBox) =
         listOf(b.west, b.south, b.east, b.north).joinToString(",") { "%.4f".format(Locale.ROOT, it) }
@@ -171,6 +203,19 @@ class TrafficApi(private val http: Http) {
         return parseEvents(res.body)
     }
 
+    /** Where the traffic data comes from and how fresh it is (`/v1/sources`); null without an answer. */
+    suspend fun sources(): SourcesResponse? {
+        val res = try {
+            http.get("/api/traffic/v1/sources")
+        } catch (_: ApiException) {
+            return null
+        }
+        if (!res.ok) return null
+        return runCatching { lenientJson.decodeFromString<SourcesResponse>(res.body) }.getOrNull()
+            // a homepage to open only over https
+            ?.let { r -> r.copy(sources = r.sources.map { if (it.homepage.startsWith("https://")) it else it.copy(homepage = "") }) }
+    }
+
     /** One event in full (title, texts, times), for the details of a brief one. */
     suspend fun event(id: String): TrafficEvent {
         val res = http.get("/api/traffic/v1/events/${java.net.URLEncoder.encode(id, "UTF-8").replace("+", "%20")}")
@@ -183,7 +228,7 @@ class TrafficApi(private val http: Http) {
      * Active traffic events near a route, in full (the service checks each event against the
      * line). The shape is simplified to 20 m and sent in pieces if it is long.
      */
-    suspend fun eventsAlong(shape: List<LngLat>, withinM: Int = 100): List<TrafficEvent> = coroutineScope {
+    suspend fun eventsAlong(shape: List<LngLat>, withinM: Int = 100, at: Long? = null): List<TrafficEvent> = coroutineScope {
         val line = simplifyLine(shape, 20.0)
         val pieces = ArrayList<List<LngLat>>()
         var i = 0
@@ -195,7 +240,14 @@ class TrafficApi(private val http: Http) {
             async {
                 val res = http.get(
                     "/api/traffic/v1/events/along",
-                    listOf("line" to encodePolyline(piece, 5), "within" to withinM.toString(), "active" to "1"),
+                    buildList {
+                        add("line" to encodePolyline(piece, 5))
+                        add("within" to withinM.toString())
+                        // what is in force now, or what is scheduled at `at` (to the minute, so
+                        // that trips planned for the same time share the HTTP cache)
+                        if (at == null) add("active" to "1")
+                        else add("at" to java.time.Instant.ofEpochMilli(at / 60_000 * 60_000).toString())
+                    },
                 )
                 if (!res.ok) throw ApiException("traffic events along: HTTP ${res.status}")
                 parseEvents(res.body)
@@ -211,6 +263,14 @@ class TrafficApi(private val http: Http) {
         eventsAlong(shape).filter {
             it.active && it.kind != TrafficEventKind.ROADWORKS && eventOnRoute(it.geometry, shape)
         }
+
+    /**
+     * Roadworks and closures scheduled at `at` along a route, on it, closures first. Throws if a
+     * piece can't be looked up: an incomplete check must not read as "none" (web:
+     * useRouteIncidents.ts, planned).
+     */
+    suspend fun plannedOnRoute(shape: List<LngLat>, at: Long): List<TrafficEvent> =
+        eventsAlong(shape, at = at).filter { eventOnRoute(it.geometry, shape) }.sortedByDescending { it.kind == TrafficEventKind.CLOSURE }
 
     private fun flowQuery(bbox: BBox, zoom: Double) =
         listOf("bbox" to bboxParam(bbox), "zoom" to floor(zoom).toInt().toString())

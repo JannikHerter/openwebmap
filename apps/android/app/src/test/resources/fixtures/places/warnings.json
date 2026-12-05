@@ -1,0 +1,31 @@
+{
+  "warnings": [
+    {
+      "id": "2.49.0.0.276.0.DWD.PVW.1764790000000.abc",
+      "group": "WIND",
+      "severity": "severe",
+      "headline": "Amtliche UNWETTERWARNUNG vor ORKANBÖEN",
+      "description": "Es treten Orkanböen mit Geschwindigkeiten um 120 km/h auf.",
+      "instruction": "Schließen Sie alle Fenster und Türen!",
+      "onset": "2026-12-03T18:00:00Z",
+      "expires": "2026-12-04T06:00:00Z",
+      "source": "dwd",
+      "lang": "de"
+    },
+    {
+      "id": "knmi-utrecht-wind",
+      "group": "WIND",
+      "severity": "moderate",
+      "headline": "Zware windstoten",
+      "description": "Er kunnen zware windstoten voorkomen.",
+      "onset": "2026-12-03T18:00:00Z",
+      "expires": "2026-12-04T03:00:00Z",
+      "source": "knmi",
+      "lang": "nl",
+      "translations": {
+        "en": { "headline": "Severe gusts", "description": "Severe gusts of wind may occur." }
+      }
+    }
+  ],
+  "fetched": "2026-12-03T20:04:10.873Z"
+}

@@ -3,6 +3,7 @@ package org.openwebmap.app.core.text
 import kotlinx.serialization.json.Json
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Before
 import org.junit.Test
 import org.openwebmap.app.core.api.parseEvent
@@ -218,5 +219,16 @@ class WordingTest {
     fun `titles the recorded closure in Utrecht from its code`() {
         val closure = parseEvent(Json.parseToJsonElement(fixture("traffic/event-ndw-closure.json")))!!
         assertEquals("Carriageway closed – Gemeente Utrecht", eventTitle(closure, english))
+    }
+
+    @Test
+    fun `causes in words, a code without words of ours readable, as the web app does`() {
+        assertEquals(EventCause.CONSTRUCTION, eventCause("roadworks"))
+        assertEquals(EventCause.CONSTRUCTION, eventCause("constructionWork"))
+        assertEquals(EventCause.WEATHER, eventCause("poorEnvironmentConditions"))
+        assertNull(eventCause("roadSurfaceDamage"))
+        // (not in Turkish casing, whatever the phone's language)
+        assertEquals("Road surface damage", humanizeCode("roadSurfaceDamage"))
+        assertEquals("Ice", humanizeCode("ice"))
     }
 }

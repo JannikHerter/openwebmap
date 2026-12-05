@@ -45,7 +45,7 @@ fun withTripTime(body: String, timeS: Double): String {
 }
 
 /** One call the code under test made. */
-class Request(val method: String, val path: String, val query: List<Pair<String, String>>, val body: String?) {
+class Request(val method: String, val path: String, val query: List<Pair<String, String>>, val body: String?, val bearer: String? = null, val server: String? = null) {
     fun param(name: String): String? = query.firstOrNull { it.first == name }?.second
     fun params(name: String): List<String> = query.filter { it.first == name }.map { it.second }
 
@@ -87,6 +87,9 @@ class FakeHttp : Http {
 
     override suspend fun postJson(path: String, body: String): HttpResponse =
         answer(Request("POST", path, emptyList(), body))
+
+    override suspend fun send(method: String, path: String, body: String?, bearer: String?, server: String?): HttpResponse =
+        answer(Request(method, path, emptyList(), body, bearer, server))
 
     private suspend fun answer(request: Request): HttpResponse {
         requests += request
@@ -145,6 +148,7 @@ open class EnglishStrings : AppStrings {
     override fun stopReached(name: String) = "Stop reached: $name"
     override fun trafficAhead(what: String, distance: String) = "Traffic report ahead in $distance: $what."
     override fun fasterRouteSpoken(minutes: Int) = "Traffic ahead. Taking a route that is $minutes minutes faster."
+    override fun landmarkSpoken(name: String) = "Near $name."
     override fun measure(code: String): String? = MEASURES[code]
 }
 

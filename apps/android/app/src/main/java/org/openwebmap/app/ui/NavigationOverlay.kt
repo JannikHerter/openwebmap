@@ -23,6 +23,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -36,6 +37,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.onSizeChanged
@@ -52,6 +54,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
 import org.openwebmap.app.R
+import org.openwebmap.app.core.model.Lane
 import org.openwebmap.app.core.model.ManeuverSign
 import org.openwebmap.app.core.nav.GpsProblem
 import org.openwebmap.app.core.nav.NavNotice
@@ -242,6 +245,10 @@ private fun Banner(state: NavState, voiceUnavailable: Boolean, strings: AppStrin
                             maxLines = 3,
                             overflow = TextOverflow.Ellipsis,
                         )
+                        // a landmark at the turn, from the map's POIs (web: Navigation.tsx's nav-sub)
+                        state.landmark?.let {
+                            Text(stringResource(R.string.landmarkAt, it), Modifier.testTag("navLandmark"), fontSize = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
                         next.sign?.let { SignLine(it) }
                     }
                 }
@@ -250,6 +257,8 @@ private fun Banner(state: NavState, voiceUnavailable: Boolean, strings: AppStrin
                     Text(stringResource(R.string.toRoute), Modifier.testTag("navToRoute"), fontSize = 18.sp)
                 state.gps == null && state.status == RouteStatus.READY -> Text(stringResource(R.string.locating), fontSize = 18.sp)
             }
+            val lanes = state.lanes
+            if (lanes != null && !state.arrived && state.turnShown == TurnShown.LIVE) Lanes(lanes)
             if (!state.arrived) {
                 if (state.route.timeRestricted) NoticeLine(R.drawable.ic_warning, stringResource(R.string.routeTimeRestricted))
                 when (val notice = state.notice) {
@@ -274,6 +283,30 @@ private fun Banner(state: NavState, voiceUnavailable: Boolean, strings: AppStrin
                             size = 20.dp,
                         )
                     }
+                }
+            }
+        }
+    }
+}
+
+/** The lanes before the next turn, those to take bright (web: `.nav-lanes`). */
+@Composable
+private fun Lanes(lanes: List<Lane>) {
+    val label = stringResource(R.string.lanes)
+    Column(Modifier.padding(top = 10.dp)) {
+        HorizontalDivider(color = Color.White.copy(alpha = 0.25f))
+        Row(
+            Modifier.padding(top = 8.dp).testTag("navLanes").semantics(mergeDescendants = true) { contentDescription = label },
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            for (lane in lanes) {
+                Box(
+                    Modifier.size(34.dp).clip(RoundedCornerShape(6.dp))
+                        .background(if (lane.valid) Color.White.copy(alpha = 0.22f) else Color.Black.copy(alpha = 0.18f))
+                        .alpha(if (lane.valid) 1f else 0.45f),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    OwmIcon(laneIcon(lane), null, size = 22.dp)
                 }
             }
         }

@@ -1,6 +1,7 @@
 package org.openwebmap.app.core.nav
 
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.async
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.Dispatchers
@@ -25,6 +26,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertNotSame
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -42,6 +44,7 @@ import org.openwebmap.app.core.geo.encodePolyline
 import org.openwebmap.app.core.geo.distanceM
 import org.openwebmap.app.core.geo.pointAlong
 import org.openwebmap.app.core.geo.snapToLine
+import org.openwebmap.app.core.model.Maneuver
 import org.openwebmap.app.core.model.CongestionLevel
 import org.openwebmap.app.core.model.Fix
 import org.openwebmap.app.core.model.Place
@@ -73,7 +76,7 @@ class NavigationSessionTest {
     private val http = FakeHttp()
     private val voice = FakeVoice()
     private val strings = EnglishStrings()
-    private val router = Router(http, { strings.locale }, strings::arriveAtStop)
+    private val router = Router(http, { strings.locale }, arriveAtStop = strings::arriveAtStop)
     private val traffic = TrafficApi(http)
 
     private val route = routeFixture("route/koeln-car.json")
@@ -103,10 +106,13 @@ class NavigationSessionTest {
                 else -> null
             }
         }
+        http.on("/api/route/trace_route") { request ->
+            if (request.json["format"].text == "osrm") ok(fixture("trace/koeln-car-lanes.json")) else null
+        }
         http.onRequest = { if (it.path == "/api/route/route") routeRequestsAt += now() }
     }
 
-    private inner class Nav(private val test: TestScope, val session: NavigationSession) {
+    private inner class Nav(val test: TestScope, val session: NavigationSession) {
         val state: NavState get() = checkNotNull(session.state.value) { "not navigating" }
 
         /** Lets `ms` of virtual time pass, with everything that is due in it. */
@@ -220,6 +226,22 @@ class NavigationSessionTest {
         assertFalse(strings.rerouting in said)
         // (only the arrival waits for what is being said)
         assertTrue(voice.said.dropLast(1).all { it.interrupt })
+    }
+
+    @Test
+    fun `a landmark of the map at a turn is said after it and shown`() = navTest {
+        val turn = route.maneuvers.indexOfFirst { it.instruction.startsWith("Bear left toward Zoobrücke") }
+        val at = route.shape[route.maneuvers[turn].beginShapeIndex]
+        session.landmarks = LandmarkLookup { spot, radiusM ->
+            listOf(MapPoi("Aral", "fuel", LngLat(at.lon + 0.0001, at.lat))).filter { org.openwebmap.app.core.geo.distanceM(it.at, spot) <= radiusM }
+        }
+        session.start(route, trip, RouteOptions(), simulation = Simulation())
+        val states = drive(320)
+        assertTrue("Bear left toward Zoobrücke, Pferderennbahn. Near Aral." in voice.texts)
+        // only that turn has one; it is shown while that turn is the next
+        assertEquals(1, voice.texts.count { it.contains("Aral") })
+        assertTrue(states.any { it.progress?.nextIndex == turn && it.landmark == "Aral" })
+        assertTrue(states.filter { it.progress?.nextIndex != turn }.all { it.landmark == null })
     }
 
     @Test
@@ -613,6 +635,141 @@ class NavigationSessionTest {
     }
 
     @Test
+    fun `shows the lanes of the next turn from 2 km before it, while following the route`() = navTest {
+        session.start(route, trip, RouteOptions())
+        settle()
+        // the exit to Deutz/Koelnmesse (maneuver 5, 3.5 km after the one before): the right lane of three
+        val exit = cum[route.maneuvers[5].beginShapeIndex]
+        session.onFix(fix(onRoute(exit - 2_100)))
+        assertEquals(5, state.progress?.nextIndex)
+        assertNull(state.lanes)
+        session.onFix(fix(onRoute(exit - 1_500)))
+        assertEquals(listOf(false, false, true), state.lanes?.map { it.valid })
+        assertEquals("right", state.lanes?.last()?.arrow)
+        // a turn without wrong lanes has none (maneuver 6 is 4 km on)
+        session.onFix(fix(onRoute(cum[route.maneuvers[6].beginShapeIndex] - 100)))
+        assertNull(state.lanes)
+        // beside the route: the lanes are of a road the car is not on
+        session.onFix(fix(LngLat(onRoute(exit - 500).lon, onRoute(exit - 500).lat + 0.001)))
+        assertNull(state.lanes)
+    }
+
+    @Test
+    fun `asks the lanes of a car route only, in the language of the instructions`() = navTest {
+        session.start(route, trip, RouteOptions())
+        settle()
+        val asked = http.to("/api/route/trace_route").single()
+        assertEquals("auto", asked.json["costing"].text)
+        assertEquals("walk_or_snap", asked.json["shape_match"].text)
+        assertEquals(route.shape, decodePolyline(asked.json["encoded_polyline"].text!!, 6))
+        assertEquals(strings.locale, asked.json.at("directions_options", "language").text)
+        session.stop()
+        session.start(route.copy(mode = TravelMode.BIKE), trip, RouteOptions())
+        settle()
+        assertEquals(1, http.to("/api/route/trace_route").size)
+    }
+
+    // ---- a stop added on the way (search along the route) ----
+
+    @Test
+    fun `a stop added on the way comes before the destination, asked from the car in its direction`() = navTest {
+        session.start(route, trip, RouteOptions())
+        settle()
+        session.onFix(fix(onRoute(2_000.0)))
+        http.on("/api/route/route") { ok(fixture("route/koeln-car-stop.json")) }
+        val station = Place(id = "N9", name = "Aral", lngLat = onRoute(5_000.0))
+        val old = state.route
+        assertTrue(session.addStop(station))
+        assertEquals(listOf("Your location", "Aral", "Koelnmesse"), state.waypoints.map { it.name })
+        assertTrue(state.waypoints.first().isMyLocation)
+        assertNotSame(old, state.route)
+        assertEquals(RouteStatus.READY, state.status)
+        val asked = locations(http.to("/api/route/route").last())
+        assertSamePlace(onRoute(2_000.0), asked[0])
+        assertEquals(station.lngLat, asked[1])
+        assertEquals(goal.lngLat, asked[2])
+    }
+
+    @Test
+    fun `a stop reached while an added stop's route is on its way is not driven back to`() = navTest {
+        val answer = CompletableDeferred<Unit>()
+        val bakery = Place(id = "N8", name = "Bäckerei", lngLat = onRoute(300.0))
+        session.start(route, listOf(start, bakery, goal), RouteOptions())
+        settle()
+        session.onFix(fix(onRoute(30.0)))
+        http.on("/api/route/route") {
+            answer.await()
+            ok(fixture("route/koeln-car-stop.json"))
+        }
+        val added = test.backgroundScope.async { session.addStop(Place(id = "N9", name = "Aral", lngLat = onRoute(5_000.0))) }
+        settle()
+        assertEquals(4, locations(http.to("/api/route/route").single()).size)
+        // the bakery is reached meanwhile
+        session.onFix(fix(onRoute(300.0)))
+        assertEquals(1, voice.texts.count { it == "Stop reached: Bäckerei" })
+        answer.complete(Unit)
+        settle()
+        assertTrue(added.await())
+        assertEquals(listOf("Your location", "Aral", "Koelnmesse"), state.waypoints.map { it.name })
+        assertEquals(3, locations(http.to("/api/route/route").last()).size)
+    }
+
+    @Test
+    fun `a stop found along the route goes where the search found it, on the route it searched`() = navTest {
+        val bakery = Place(id = "N8", name = "Bäckerei", lngLat = onRoute(4_000.0))
+        val aral = Place(id = "N9", name = "Aral", lngLat = onRoute(3_000.0))
+        session.start(route, listOf(start, bakery, goal), RouteOptions())
+        settle()
+        session.onFix(fix(onRoute(2_000.0)))
+        http.on("/api/route/route") { ok(fixture("route/koeln-car-stop.json")) }
+        // found 6 km along this route (where a route that doubles back passes it again): after the bakery
+        assertTrue(session.addStop(aral, alongM = 6_000.0, measuredOn = route))
+        assertEquals(listOf("Your location", "Bäckerei", "Aral", "Koelnmesse"), state.waypoints.map { it.name })
+        assertEquals(listOf(bakery.lngLat, aral.lngLat, goal.lngLat), locations(http.to("/api/route/route").last()).drop(1))
+    }
+
+    @Test
+    fun `a stop counts where the route reaches it, not where the line passes it earlier`() = navTest {
+        // the line passes the shop at 3 km; the route comes to its entrance at 6 km (after a loop)
+        val shop = Place(id = "N8", name = "Laden", lngLat = onRoute(3_000.0))
+        val arrival = org.openwebmap.app.core.geo.cumulative(route.shape).indexOfFirst { it >= 6_000.0 }
+        val withStop = route.copy(
+            maneuvers = route.maneuvers + Maneuver(5, "", stop = 1, lengthM = 0.0, timeS = 0.0, beginShapeIndex = arrival, endShapeIndex = arrival),
+        )
+        session.start(withStop, listOf(start, shop, goal), RouteOptions())
+        settle()
+        session.onFix(fix(onRoute(1_000.0)))
+        http.on("/api/route/route") { ok(fixture("route/koeln-car-stop.json")) }
+        // a station found at 4.5 km comes before the shop
+        assertTrue(session.addStop(Place(id = "N9", name = "Aral", lngLat = onRoute(4_500.0)), alongM = 4_500.0, measuredOn = state.route))
+        assertEquals(listOf("Your location", "Aral", "Laden", "Koelnmesse"), state.waypoints.map { it.name })
+    }
+
+    @Test
+    fun `a distance measured on a route no longer driven is not used for a stop`() = navTest {
+        val bakery = Place(id = "N8", name = "Bäckerei", lngLat = onRoute(4_000.0))
+        val aral = Place(id = "N9", name = "Aral", lngLat = onRoute(3_000.0))
+        session.start(route, listOf(start, bakery, goal), RouteOptions())
+        settle()
+        session.onFix(fix(onRoute(2_000.0)))
+        http.on("/api/route/route") { ok(fixture("route/koeln-car-stop.json")) }
+        // measured on another route (the one before a faster way was taken): placed on this one
+        assertTrue(session.addStop(aral, alongM = 6_000.0, measuredOn = route.copy()))
+        assertEquals(listOf("Your location", "Aral", "Bäckerei", "Koelnmesse"), state.waypoints.map { it.name })
+    }
+
+    @Test
+    fun `a stop the router finds no way to leaves the trip as it was`() = navTest {
+        session.start(route, trip, RouteOptions())
+        settle()
+        session.onFix(fix(onRoute(2_000.0)))
+        http.on("/api/route/route") { HttpResponse(400, fixture("route/error-442.json")) }
+        assertFalse(session.addStop(Place(id = "N9", name = "Aral", lngLat = onRoute(5_000.0))))
+        assertSame(route, state.route)
+        assertEquals(trip, state.waypoints)
+    }
+
+    @Test
     fun `colours the busy stretches of the route and looks again every two minutes`() = navTest {
         var congestion = "trace/koeln-car-congestion.json"
         http.on("/api/route/trace_attributes") { request ->
@@ -814,7 +971,8 @@ class NavigationSessionTest {
             asked.json.getValue("locations").jsonArray[0].jsonObject["heading"].text,
         )
         assertEquals("0.0", asked.json.at("costing_options", "auto", "use_ferry").text)
-        val rest = http.to("/api/route/trace_route").single().json
+        // (not the lanes of the new route: trace_route in OSRM format)
+        val rest = http.to("/api/route/trace_route").single { it.json["format"] == null }.json
         assertEquals("none", rest["directions_type"].text)
         assertEquals("current", rest.at("costing_options", "auto", "speed_types")!!.jsonArray.last().text)
         val timed = decodePolyline(rest["encoded_polyline"].text!!, 6)

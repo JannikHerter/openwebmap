@@ -1,6 +1,7 @@
 package org.openwebmap.app.data
 
 import android.content.Context
+import org.openwebmap.app.core.nav.ParkedCar
 import android.content.SharedPreferences
 import androidx.core.content.edit
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -11,6 +12,7 @@ import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import org.openwebmap.app.BuildConfig
 import org.openwebmap.app.core.model.RouteOptions
+import org.openwebmap.app.core.model.MapLayers
 import org.openwebmap.app.core.model.TravelMode
 
 enum class ThemeChoice { SYSTEM, LIGHT, DARK }
@@ -23,11 +25,15 @@ data class Prefs(
     val theme: ThemeChoice = ThemeChoice.SYSTEM,
     val baseLayer: BaseLayer = BaseLayer.MAP,
     val showTraffic: Boolean = true,
+    /** The rain radar over the map (DWD). */
+    val radar: Boolean = false,
+    /** Relief, contour lines, routes, indoor maps and the year of the aerial photos. */
+    val layers: MapLayers = MapLayers(),
     val voiceMuted: Boolean = false,
     val mode: TravelMode = TravelMode.CAR,
     /** Directions by public transport (the fourth tab beside the three modes of the router). */
     val transit: Boolean = false,
-    /** Public transport: step-free walks to and from the stops. */
+    /** Step-free: walking routes for a wheelchair, and step-free walks in public transport. */
     val wheelchair: Boolean = false,
     /** Public transport: local and regional transport only (no ICE, IC/EC, long-distance buses). */
     val regionalOnly: Boolean = false,
@@ -38,7 +44,12 @@ data class Prefs(
     val offline: Boolean = false,
     /** Last map view, to open where the user left off: lon, lat, zoom. */
     val camera: Triple<Double, Double, Double>? = null,
-)
+    /** Where the car was parked (the last car trip that arrived), until forgotten. */
+    val parked: ParkedCar? = null,
+) {
+    /** The options a route is asked for with (the step-free setting included). */
+    val routing: RouteOptions get() = routeOptions.copy(wheelchair = wheelchair)
+}
 
 /**
  * A server address as the app uses it: scheme and host (and an optional port and path prefix),
@@ -121,6 +132,8 @@ class Settings(context: Context) {
             theme = enumOr(store.getString("theme", null), ThemeChoice.SYSTEM),
             baseLayer = enumOr(store.getString("baseLayer", null), BaseLayer.MAP),
             showTraffic = store.getBoolean("showTraffic", true),
+            radar = store.getBoolean("radar", false),
+            layers = store.getString("mapLayers", null)?.let { runCatching { Json.decodeFromString<MapLayers>(it) }.getOrNull() }?.checked() ?: MapLayers(),
             voiceMuted = store.getBoolean("voiceMuted", false),
             mode = enumOr(store.getString("mode", null), TravelMode.CAR),
             transit = store.getBoolean("transit", false),
@@ -130,6 +143,7 @@ class Settings(context: Context) {
             simulate = store.getBoolean("simulate", false),
             offline = store.getBoolean("offline", false),
             camera = camera,
+            parked = store.getString("parked", null)?.let { runCatching { Json.decodeFromString<ParkedCar>(it) }.getOrNull() },
         )
     }
 
@@ -144,6 +158,8 @@ class Settings(context: Context) {
             putString("theme", p.theme.name)
             putString("baseLayer", p.baseLayer.name)
             putBoolean("showTraffic", p.showTraffic)
+            putBoolean("radar", p.radar)
+            putString("mapLayers", Json.encodeToString(p.layers))
             putBoolean("voiceMuted", p.voiceMuted)
             putString("mode", p.mode.name)
             putBoolean("transit", p.transit)
@@ -153,6 +169,7 @@ class Settings(context: Context) {
             putBoolean("simulate", p.simulate)
             putBoolean("offline", p.offline)
             putString("camera", p.camera?.let { "${it.first},${it.second},${it.third}" })
+            putString("parked", p.parked?.let { Json.encodeToString(it) })
         }
     }
 }

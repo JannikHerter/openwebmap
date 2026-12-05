@@ -3,8 +3,9 @@ package org.openwebmap.app.core.model
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
+import org.openwebmap.app.core.geo.LngLat
 
-/** The web app's ui/categories.test.ts (without its "post" category, which the app doesn't have). */
+/** The web app's ui/categories.test.ts. */
 class CategoriesTest {
     @Test
     fun `understands category words in English, German and Dutch`() {
@@ -17,6 +18,7 @@ class CategoriesTest {
         assertEquals(Category.ATM, matchCategory("pinautomaat"))
         assertEquals(Category.ATM, matchCategory("Geldautomat"))
         assertEquals(Category.TOILETS, matchCategory("toiletten"))
+        assertEquals(Category.POST, matchCategory("postkantoor"))
     }
 
     @Test
@@ -26,6 +28,7 @@ class CategoriesTest {
         assertEquals(Category.FUEL, matchCategory("station-service"))
         assertEquals(Category.ATM, matchCategory("distributeur à proximité"))
         assertEquals(Category.HOTEL, matchCategory("chambre d'hôte"))
+        assertEquals(Category.POST, matchCategory("bureau de poste"))
     }
 
     @Test
@@ -50,5 +53,15 @@ class CategoriesTest {
         // a town, though "metzger" begins with it
         assertNull(matchCategory("Metz"))
         assertNull(matchCategory("Sparkasse"))
+    }
+
+    @Test
+    fun `a found place belongs to the chosen category of its tag`() {
+        fun place(tag: String?) = Place(id = "x", name = "x", lngLat = LngLat(6.9, 50.9), category = tag)
+        val chosen = listOf(Category.CAFE, Category.FUEL)
+        assertEquals(Category.FUEL, categoryOf(place("amenity=fuel"), chosen))
+        assertEquals(Category.CAFE, categoryOf(place("shop=bakery"), chosen))
+        assertNull(categoryOf(place("amenity=pharmacy"), chosen))
+        assertNull(categoryOf(place(null), chosen))
     }
 }

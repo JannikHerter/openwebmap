@@ -1,0 +1,748 @@
+{
+  "code": "Ok",
+  "matchings": [
+    {
+      "legs": [
+        {
+          "steps": [
+            {
+              "name": "",
+              "intersections": [
+                { "location": [6.918302, 50.951226] },
+                { "location": [6.918356, 50.951318] },
+                { "location": [6.918259, 50.951363] }
+              ]
+            },
+            {
+              "name": "Stammstra\u00dfe",
+              "intersections": [
+                { "location": [6.918307, 50.951459] },
+                { "location": [6.918209, 50.951461] }
+              ]
+            },
+            {
+              "name": "Ehrenfeldg\u00fcrtel",
+              "intersections": [
+                { "location": [6.918067, 50.9515] },
+                { "location": [6.918537, 50.951957] },
+                { "location": [6.918574, 50.951994] },
+                {
+                  "lanes": [
+                    {
+                      "indications": ["straight"],
+                      "valid_indication": "straight",
+                      "valid": true,
+                      "active": true
+                    },
+                    {
+                      "indications": ["straight", "right"],
+                      "valid_indication": "straight",
+                      "valid": true,
+                      "active": true
+                    }
+                  ],
+                  "location": [6.91877, 50.952102]
+                },
+                {
+                  "lanes": [
+                    {
+                      "indications": ["straight"],
+                      "valid_indication": "straight",
+                      "valid": true,
+                      "active": true
+                    },
+                    {
+                      "indications": ["straight", "right"],
+                      "valid_indication": "straight",
+                      "valid": true,
+                      "active": true
+                    }
+                  ],
+                  "location": [6.918879, 50.952174]
+                },
+                {
+                  "lanes": [
+                    {
+                      "indications": ["straight"],
+                      "valid_indication": "straight",
+                      "valid": true,
+                      "active": true
+                    },
+                    {
+                      "indications": ["straight", "right"],
+                      "valid_indication": "straight",
+                      "valid": true,
+                      "active": true
+                    }
+                  ],
+                  "location": [6.918984, 50.952284]
+                },
+                { "location": [6.919029, 50.95233] },
+                { "location": [6.919742, 50.953079] },
+                { "location": [6.919871, 50.953206] },
+                {
+                  "lanes": [
+                    {
+                      "indications": ["straight"],
+                      "valid_indication": "straight",
+                      "valid": true,
+                      "active": true
+                    },
+                    {
+                      "indications": ["straight", "right"],
+                      "valid_indication": "straight",
+                      "valid": true,
+                      "active": true
+                    }
+                  ],
+                  "location": [6.9203, 50.953621]
+                },
+                {
+                  "lanes": [
+                    {
+                      "indications": ["straight"],
+                      "valid_indication": "straight",
+                      "valid": true,
+                      "active": true
+                    },
+                    {
+                      "indications": ["straight", "right"],
+                      "valid_indication": "straight",
+                      "valid": true,
+                      "active": true
+                    }
+                  ],
+                  "location": [6.920394, 50.953711]
+                },
+                { "location": [6.920428, 50.953742] },
+                { "location": [6.920488, 50.953796] },
+                { "location": [6.921186, 50.954449] },
+                { "location": [6.921284, 50.954532] },
+                { "location": [6.921794, 50.955027] },
+                {
+                  "lanes": [
+                    {
+                      "indications": ["straight"],
+                      "valid_indication": "straight",
+                      "valid": true,
+                      "active": true
+                    },
+                    {
+                      "indications": ["straight", "right"],
+                      "valid_indication": "straight",
+                      "valid": true,
+                      "active": true
+                    }
+                  ],
+                  "location": [6.922191, 50.955427]
+                },
+                {
+                  "lanes": [
+                    {
+                      "indications": ["straight"],
+                      "valid_indication": "straight",
+                      "valid": true,
+                      "active": true
+                    },
+                    {
+                      "indications": ["straight", "right"],
+                      "valid_indication": "straight",
+                      "valid": true,
+                      "active": true
+                    }
+                  ],
+                  "location": [6.922243, 50.955483]
+                },
+                {
+                  "lanes": [
+                    { "indications": ["left"], "valid": false, "active": false },
+                    {
+                      "indications": ["straight"],
+                      "valid_indication": "straight",
+                      "valid": true,
+                      "active": true
+                    },
+                    {
+                      "indications": ["straight"],
+                      "valid_indication": "straight",
+                      "valid": true,
+                      "active": true
+                    }
+                  ],
+                  "location": [6.922824, 50.956053]
+                },
+                { "location": [6.922892, 50.956125] },
+                { "location": [6.92341, 50.956664] },
+                { "location": [6.923493, 50.956745] },
+                {
+                  "lanes": [
+                    {
+                      "indications": ["straight"],
+                      "valid_indication": "straight",
+                      "valid": true,
+                      "active": false
+                    },
+                    {
+                      "indications": ["straight", "right"],
+                      "valid_indication": "straight",
+                      "valid": true,
+                      "active": true
+                    }
+                  ],
+                  "location": [6.924111, 50.957367]
+                },
+                {
+                  "lanes": [
+                    {
+                      "indications": ["straight"],
+                      "valid_indication": "straight",
+                      "valid": true,
+                      "active": false
+                    },
+                    {
+                      "indications": ["straight", "right"],
+                      "valid_indication": "straight",
+                      "valid": true,
+                      "active": true
+                    }
+                  ],
+                  "location": [6.92433, 50.957584]
+                },
+                { "location": [6.924963, 50.958174] },
+                { "location": [6.925933, 50.958693] },
+                {
+                  "lanes": [
+                    { "indications": ["left"], "valid": false, "active": false },
+                    {
+                      "indications": ["left", "straight"],
+                      "valid_indication": "straight",
+                      "valid": true,
+                      "active": false
+                    },
+                    {
+                      "indications": ["straight"],
+                      "valid_indication": "straight",
+                      "valid": true,
+                      "active": true
+                    },
+                    { "indications": ["right"], "valid": false, "active": false }
+                  ],
+                  "location": [6.926087, 50.95876]
+                },
+                {
+                  "lanes": [
+                    { "indications": ["left"], "valid": false, "active": false },
+                    { "indications": ["left", "straight"], "valid": false, "active": false },
+                    { "indications": ["straight"], "valid": false, "active": false },
+                    {
+                      "indications": ["right"],
+                      "valid_indication": "right",
+                      "valid": true,
+                      "active": true
+                    }
+                  ],
+                  "location": [6.926479, 50.958935]
+                }
+              ]
+            },
+            {
+              "name": "",
+              "intersections": [
+                {
+                  "lanes": [
+                    { "indications": ["left"], "valid": false, "active": false },
+                    { "indications": ["left"], "valid": false, "active": false },
+                    { "indications": ["straight"], "valid": false, "active": false },
+                    { "indications": ["straight"], "valid": false, "active": false },
+                    {
+                      "indications": ["right"],
+                      "valid_indication": "right",
+                      "valid": true,
+                      "active": true
+                    }
+                  ],
+                  "location": [6.926969, 50.959176]
+                },
+                { "location": [6.927332, 50.959224] },
+                { "location": [6.927767, 50.959059] },
+                { "location": [6.929175, 50.956762] },
+                { "location": [6.929642, 50.955942] },
+                { "location": [6.932427, 50.952978] },
+                {
+                  "lanes": [
+                    {
+                      "indications": ["slight left"],
+                      "valid_indication": "slight left",
+                      "valid": true,
+                      "active": true
+                    },
+                    { "indications": ["straight"], "valid": false, "active": false },
+                    { "indications": ["straight", "slight right"], "valid": false, "active": false }
+                  ],
+                  "location": [6.933689, 50.951641]
+                },
+                {
+                  "lanes": [
+                    {
+                      "indications": ["slight left"],
+                      "valid_indication": "slight left",
+                      "valid": true,
+                      "active": true
+                    },
+                    { "indications": ["straight"], "valid": false, "active": false },
+                    { "indications": ["straight", "slight right"], "valid": false, "active": false }
+                  ],
+                  "location": [6.934047, 50.951299]
+                },
+                {
+                  "lanes": [
+                    {
+                      "indications": ["slight left"],
+                      "valid_indication": "slight left",
+                      "valid": true,
+                      "active": true
+                    },
+                    { "indications": ["slight right"], "valid": false, "active": false },
+                    { "indications": ["slight right"], "valid": false, "active": false }
+                  ],
+                  "location": [6.934377, 50.951014]
+                }
+              ]
+            },
+            {
+              "name": "Innere Kanalstra\u00dfe",
+              "intersections": [
+                {
+                  "lanes": [
+                    {
+                      "indications": ["slight left"],
+                      "valid_indication": "slight left",
+                      "valid": true,
+                      "active": true
+                    },
+                    { "indications": ["slight right"], "valid": false, "active": false },
+                    { "indications": ["slight right"], "valid": false, "active": false }
+                  ],
+                  "location": [6.935082, 50.950439]
+                },
+                { "location": [6.935644, 50.95018] },
+                { "location": [6.938722, 50.953169] },
+                { "location": [6.938765, 50.953213] },
+                { "location": [6.938848, 50.953279] },
+                { "location": [6.93976, 50.953668] },
+                { "location": [6.940515, 50.953736] },
+                { "location": [6.940995, 50.95378] },
+                { "location": [6.94122, 50.9538] },
+                { "location": [6.941873, 50.953848] },
+                { "location": [6.946662, 50.954227] },
+                { "location": [6.946932, 50.954318] },
+                { "location": [6.947081, 50.954374] },
+                { "location": [6.948039, 50.954827] },
+                { "location": [6.948481, 50.955028] },
+                {
+                  "lanes": [
+                    {
+                      "indications": ["straight"],
+                      "valid_indication": "straight",
+                      "valid": true,
+                      "active": true
+                    },
+                    {
+                      "indications": ["straight"],
+                      "valid_indication": "straight",
+                      "valid": true,
+                      "active": true
+                    },
+                    {
+                      "indications": ["straight", "right"],
+                      "valid_indication": "straight",
+                      "valid": true,
+                      "active": true
+                    }
+                  ],
+                  "location": [6.949211, 50.955293]
+                },
+                {
+                  "lanes": [
+                    {
+                      "indications": ["straight"],
+                      "valid_indication": "straight",
+                      "valid": true,
+                      "active": true
+                    },
+                    {
+                      "indications": ["straight"],
+                      "valid_indication": "straight",
+                      "valid": true,
+                      "active": true
+                    },
+                    {
+                      "indications": ["straight"],
+                      "valid_indication": "straight",
+                      "valid": true,
+                      "active": true
+                    }
+                  ],
+                  "location": [6.949603, 50.955431]
+                },
+                {
+                  "lanes": [
+                    {
+                      "indications": ["straight"],
+                      "valid_indication": "straight",
+                      "valid": true,
+                      "active": true
+                    },
+                    {
+                      "indications": ["straight"],
+                      "valid_indication": "straight",
+                      "valid": true,
+                      "active": true
+                    },
+                    {
+                      "indications": ["straight"],
+                      "valid_indication": "straight",
+                      "valid": true,
+                      "active": true
+                    }
+                  ],
+                  "location": [6.949786, 50.955495]
+                },
+                { "location": [6.95004, 50.955574] },
+                { "location": [6.950132, 50.955598] },
+                { "location": [6.954672, 50.956792] },
+                {
+                  "lanes": [
+                    {
+                      "indications": ["straight"],
+                      "valid_indication": "straight",
+                      "valid": true,
+                      "active": true
+                    },
+                    {
+                      "indications": ["straight"],
+                      "valid_indication": "straight",
+                      "valid": true,
+                      "active": true
+                    },
+                    {
+                      "indications": ["straight", "right"],
+                      "valid_indication": "straight",
+                      "valid": true,
+                      "active": true
+                    }
+                  ],
+                  "location": [6.955474, 50.957004]
+                },
+                {
+                  "lanes": [
+                    {
+                      "indications": ["straight"],
+                      "valid_indication": "straight",
+                      "valid": true,
+                      "active": true
+                    },
+                    {
+                      "indications": ["straight"],
+                      "valid_indication": "straight",
+                      "valid": true,
+                      "active": true
+                    },
+                    {
+                      "indications": ["straight", "right"],
+                      "valid_indication": "straight",
+                      "valid": true,
+                      "active": true
+                    }
+                  ],
+                  "location": [6.955726, 50.957068]
+                },
+                { "location": [6.955865, 50.957104] },
+                {
+                  "lanes": [
+                    { "indications": ["left"], "valid": false, "active": false },
+                    {
+                      "indications": ["straight"],
+                      "valid_indication": "straight",
+                      "valid": true,
+                      "active": true
+                    },
+                    {
+                      "indications": ["straight"],
+                      "valid_indication": "straight",
+                      "valid": true,
+                      "active": true
+                    },
+                    {
+                      "indications": ["straight", "right"],
+                      "valid_indication": "straight",
+                      "valid": true,
+                      "active": true
+                    }
+                  ],
+                  "location": [6.957587, 50.957593]
+                },
+                {
+                  "lanes": [
+                    { "indications": ["left"], "valid": false, "active": false },
+                    {
+                      "indications": ["straight"],
+                      "valid_indication": "straight",
+                      "valid": true,
+                      "active": true
+                    },
+                    {
+                      "indications": ["straight"],
+                      "valid_indication": "straight",
+                      "valid": true,
+                      "active": true
+                    },
+                    {
+                      "indications": ["straight", "right"],
+                      "valid_indication": "straight",
+                      "valid": true,
+                      "active": true
+                    }
+                  ],
+                  "location": [6.957785, 50.957652]
+                },
+                { "location": [6.958013, 50.957723] },
+                { "location": [6.958044, 50.957733] },
+                {
+                  "lanes": [
+                    {
+                      "indications": ["straight"],
+                      "valid_indication": "straight",
+                      "valid": true,
+                      "active": true
+                    },
+                    {
+                      "indications": ["straight"],
+                      "valid_indication": "straight",
+                      "valid": true,
+                      "active": true
+                    },
+                    { "indications": ["right"], "valid": false, "active": false }
+                  ],
+                  "location": [6.962228, 50.959222]
+                },
+                {
+                  "lanes": [
+                    {
+                      "indications": ["straight"],
+                      "valid_indication": "straight",
+                      "valid": true,
+                      "active": true
+                    },
+                    {
+                      "indications": ["straight"],
+                      "valid_indication": "straight",
+                      "valid": true,
+                      "active": true
+                    },
+                    { "indications": ["right"], "valid": false, "active": false }
+                  ],
+                  "location": [6.963334, 50.959233]
+                },
+                {
+                  "lanes": [
+                    {
+                      "indications": ["straight"],
+                      "valid_indication": "straight",
+                      "valid": true,
+                      "active": true
+                    },
+                    {
+                      "indications": ["straight"],
+                      "valid_indication": "straight",
+                      "valid": true,
+                      "active": true
+                    },
+                    { "indications": ["right"], "valid": false, "active": false }
+                  ],
+                  "location": [6.964753, 50.959203]
+                },
+                {
+                  "lanes": [
+                    {
+                      "indications": ["straight"],
+                      "valid_indication": "straight",
+                      "valid": true,
+                      "active": true
+                    },
+                    {
+                      "indications": ["straight"],
+                      "valid_indication": "straight",
+                      "valid": true,
+                      "active": true
+                    },
+                    { "indications": ["right"], "valid": false, "active": false }
+                  ],
+                  "location": [6.966223, 50.958988]
+                },
+                {
+                  "lanes": [
+                    {
+                      "indications": ["straight"],
+                      "valid_indication": "straight",
+                      "valid": true,
+                      "active": true
+                    },
+                    {
+                      "indications": ["straight"],
+                      "valid_indication": "straight",
+                      "valid": true,
+                      "active": true
+                    },
+                    { "indications": ["slight right"], "valid": false, "active": false }
+                  ],
+                  "location": [6.967217, 50.958703]
+                },
+                {
+                  "lanes": [
+                    {
+                      "indications": ["straight"],
+                      "valid_indication": "straight",
+                      "valid": true,
+                      "active": true
+                    },
+                    {
+                      "indications": ["straight"],
+                      "valid_indication": "straight",
+                      "valid": true,
+                      "active": true
+                    },
+                    { "indications": ["slight right"], "valid": false, "active": false }
+                  ],
+                  "location": [6.967616, 50.958562]
+                },
+                { "location": [6.969557, 50.95776] },
+                { "location": [6.970435, 50.957369] },
+                { "location": [6.97179, 50.956666] },
+                {
+                  "lanes": [
+                    {
+                      "indications": ["straight"],
+                      "valid_indication": "straight",
+                      "valid": true,
+                      "active": true
+                    },
+                    {
+                      "indications": ["straight"],
+                      "valid_indication": "straight",
+                      "valid": true,
+                      "active": true
+                    },
+                    { "indications": [], "valid": false, "active": false },
+                    {
+                      "indications": ["straight"],
+                      "valid_indication": "straight",
+                      "valid": true,
+                      "active": true
+                    }
+                  ],
+                  "location": [6.972488, 50.956275]
+                },
+                { "location": [6.973638, 50.955596] },
+                { "location": [6.985019, 50.947666] }
+              ]
+            },
+            {
+              "name": "",
+              "intersections": [
+                {
+                  "lanes": [
+                    { "indications": ["straight"], "valid": false, "active": false },
+                    { "indications": ["straight"], "valid": false, "active": false },
+                    {
+                      "indications": ["straight", "right"],
+                      "valid_indication": "right",
+                      "valid": true,
+                      "active": true
+                    }
+                  ],
+                  "location": [6.985472, 50.947226]
+                },
+                { "location": [6.985893, 50.946495] },
+                { "location": [6.985934, 50.945906] },
+                { "location": [6.985917, 50.945839] },
+                { "location": [6.98575, 50.945495] }
+              ]
+            },
+            {
+              "name": "",
+              "intersections": [
+                { "location": [6.98559, 50.945233] },
+                { "location": [6.985134, 50.944779] },
+                {
+                  "lanes": [
+                    {
+                      "indications": ["straight"],
+                      "valid_indication": "straight",
+                      "valid": true,
+                      "active": false
+                    },
+                    {
+                      "indications": ["straight"],
+                      "valid_indication": "straight",
+                      "valid": true,
+                      "active": false
+                    },
+                    {
+                      "indications": ["straight"],
+                      "valid_indication": "straight",
+                      "valid": true,
+                      "active": true
+                    },
+                    { "indications": ["slight right"], "valid": false, "active": false }
+                  ],
+                  "location": [6.984172, 50.944564]
+                },
+                { "location": [6.983955, 50.944519] },
+                { "location": [6.983812, 50.944484] },
+                { "location": [6.982893, 50.944303] },
+                { "location": [6.982682, 50.944223] },
+                { "location": [6.982424, 50.944069] },
+                { "location": [6.981543, 50.943096] },
+                { "location": [6.981506, 50.943054] },
+                { "location": [6.981386, 50.942922] },
+                { "location": [6.981001, 50.942375] }
+              ]
+            },
+            {
+              "name": "",
+              "intersections": [
+                {
+                  "lanes": [
+                    { "indications": ["straight"], "valid": false, "active": false },
+                    { "indications": ["straight"], "valid": false, "active": false },
+                    { "indications": ["straight"], "valid": false, "active": false },
+                    {
+                      "indications": ["right"],
+                      "valid_indication": "right",
+                      "valid": true,
+                      "active": true
+                    }
+                  ],
+                  "location": [6.980857, 50.942189]
+                },
+                { "location": [6.98023, 50.941625] }
+              ]
+            },
+            { "name": "", "intersections": [{ "location": [6.980194, 50.94162] }] },
+            {
+              "name": "",
+              "intersections": [
+                { "location": [6.98007, 50.941669] },
+                { "location": [6.98009, 50.941793] },
+                { "location": [6.980188, 50.941918] },
+                { "location": [6.980348, 50.94212] }
+              ]
+            },
+            { "name": "", "intersections": [{ "location": [6.980496, 50.942301] }] }
+          ]
+        }
+      ]
+    }
+  ]
+}

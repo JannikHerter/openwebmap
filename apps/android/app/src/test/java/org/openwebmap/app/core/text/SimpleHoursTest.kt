@@ -10,7 +10,7 @@ import java.util.Calendar
 import java.util.GregorianCalendar
 import java.util.TimeZone
 
-/** Ports apps/web/src/place/simpleHours.test.ts (there checked against the opening_hours library). */
+/** Ports apps/web/src/place/simpleHours.test.ts (there checked against the opening_hours library), plus overnight ranges. */
 class SimpleHoursTest {
     private val simple = listOf(
         "24/7",
@@ -23,10 +23,12 @@ class SimpleHoursTest {
         "Mo,We,Fr 09:00-12:00",
         "Mo-Fr 07:00-19:00; We 07:00-13:00",
         "10:00-18:00",
+        "Mo-Fr 22:00-02:00",
     )
     private val complex = listOf(
         "Mo-Fr 08:00-18:00; PH off",
-        "Mo-Fr 22:00-02:00",
+        "Mo-Fr 22:00-22:00",
+        "Fr 18:00-49:00",
         "Jan-Mar Mo-Fr 10:00-16:00",
         "Mo-Fr 08:00-18:00 \"by appointment\"",
         "Mo-Fr 08:00+",
@@ -83,5 +85,56 @@ class SimpleHoursTest {
         val late = simpleSchedule("Mo-Su 00:00-24:00")!!
         assertNull(nextChange(late, at(23, 9)))
         assertEquals(at(24, 0).timeInMillis, nextChange(simpleSchedule("Mo 10:00-24:00")!!, at(23, 11)))
+    }
+
+    /** A week as the opening_hours library's open intervals per day, Monday first (24:00 for midnight). */
+    private fun days(week: WeekSchedule) = week.joinToString(" | ") { day ->
+        day.joinToString(",") { "${hoursClock(it.first)}-${hoursClock(it.last + 1)}" }.ifEmpty { "-" }
+    }
+
+    @Test
+    fun `overnight ranges count on the next day, as the opening_hours library counts them`() {
+        // the library's getOpenIntervals for each calendar day of a week (opening_hours 3.16.0)
+        val library = mapOf(
+            "Fr 18:00-02:00" to "- | - | - | - | 18:00-24:00 | 00:00-02:00 | -",
+            "Mo-Fr 22:00-00:00" to "22:00-24:00 | 22:00-24:00 | 22:00-24:00 | 22:00-24:00 | 22:00-24:00 | - | -",
+            "Mo-Fr 22:00-02:00" to "22:00-24:00 | 00:00-02:00,22:00-24:00 | 00:00-02:00,22:00-24:00 | 00:00-02:00,22:00-24:00 | 00:00-02:00,22:00-24:00 | 00:00-02:00 | -",
+            // a later rule replaces the night that ran into its day, not the one running out of it
+            "Mo-Su 18:00-02:00; Fr 10:00-12:00" to "00:00-02:00,18:00-24:00 | 00:00-02:00,18:00-24:00 | 00:00-02:00,18:00-24:00 | 00:00-02:00,18:00-24:00 | 10:00-12:00 | 00:00-02:00,18:00-24:00 | 00:00-02:00,18:00-24:00",
+            "Fr 18:00-02:00; Sa 10:00-14:00" to "- | - | - | - | 18:00-24:00 | 10:00-14:00 | -",
+            "Sa 10:00-14:00; Fr 18:00-02:00" to "- | - | - | - | 18:00-24:00 | 00:00-02:00,10:00-14:00 | -",
+            "Mo-Th 10:00-22:00; Fr-Sa 10:00-02:00" to "10:00-22:00 | 10:00-22:00 | 10:00-22:00 | 10:00-22:00 | 10:00-24:00 | 00:00-02:00,10:00-24:00 | 00:00-02:00",
+            "Su 20:00-03:00" to "00:00-03:00 | - | - | - | - | - | 20:00-24:00",
+            "Fr 18:00-26:00" to "- | - | - | - | 18:00-24:00 | 00:00-02:00 | -",
+            "Mo-Fr 10:00-25:30" to "10:00-24:00 | 00:00-01:30,10:00-24:00 | 00:00-01:30,10:00-24:00 | 00:00-01:30,10:00-24:00 | 00:00-01:30,10:00-24:00 | 00:00-01:30 | -",
+            "Sa 22:00-30:00" to "- | - | - | - | - | 22:00-24:00 | 00:00-06:00",
+            "Fr 18:00-48:00" to "- | - | - | - | 18:00-24:00 | 00:00-24:00 | -",
+            "Su 20:00-27:00; Mo 10:00-12:00" to "10:00-12:00 | - | - | - | - | - | 20:00-24:00",
+            "Mo-Fr 12:00-14:00,18:00-01:00" to "12:00-14:00,18:00-24:00 | 00:00-01:00,12:00-14:00,18:00-24:00 | 00:00-01:00,12:00-14:00,18:00-24:00 | 00:00-01:00,12:00-14:00,18:00-24:00 | 00:00-01:00,12:00-14:00,18:00-24:00 | 00:00-01:00 | -",
+        )
+        for ((value, expected) in library) assertEquals(value, expected, days(simpleSchedule(value)!!))
+        // at 01:00 on Saturday a bar open on Friday until 02:00 is open, and closes at 02:00
+        val bar = simpleSchedule("Fr 18:00-02:00")!!
+        assertTrue(openAt(bar, at(28, 1)))
+        assertFalse(openAt(bar, at(28, 2)))
+        assertEquals(at(28, 2).timeInMillis, nextChange(bar, at(27, 19)))
+        assertEquals(at(28, 2).timeInMillis, nextChange(bar, at(28, 1)))
+    }
+
+    @Test
+    fun `the place's clock and the week from today on`() {
+        // 23:30 in London is half past midnight on Saturday in Cologne
+        val now = placeNow(java.time.Instant.parse("2026-12-04T23:30:00Z").toEpochMilli())
+        assertEquals(Calendar.SATURDAY, now.get(Calendar.DAY_OF_WEEK))
+        assertEquals(0, now.get(Calendar.HOUR_OF_DAY))
+        val week = simpleSchedule("Mo-Fr 08:00-18:00; Sa 09:00-14:00")!!
+        val days = weekAhead(week, now)
+        assertEquals(7, days.size)
+        assertEquals(Calendar.SATURDAY, days[0].dayOfWeek)
+        assertEquals(listOf(true, false, false, false, false, false, false), days.map { it.today })
+        assertEquals(listOf(9 * 60 until 14 * 60), days[0].ranges)
+        assertEquals(emptyList<IntRange>(), days[1].ranges)
+        assertEquals("08:00", hoursClock(8 * 60))
+        assertEquals("24:00", hoursClock(24 * 60))
     }
 }

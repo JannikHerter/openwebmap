@@ -195,6 +195,13 @@ only work on HTTPS pages at all. Checked with Caddy's own CA for `localhost`
 Cloudflare leave `OWM_SITE` unset: Cloudflare terminates TLS and reaches the gateway on
 `:8080` (compose binds that port to 127.0.0.1, so e.g. through a Cloudflare Tunnel).
 
+### The Android app's links
+
+For the Android app to open this server's links (places, live locations) without asking, set
+`OWM_ANDROID_CERT_SHA256` to the SHA-256 fingerprint of the key the app is signed with: the
+gateway then names the app in `/.well-known/assetlinks.json`. The app must be built for this
+host (`-Powm.serverUrl=https://maps.example.org`). See `docs/android.md#links`.
+
 ### Smaller boxes
 
 `infra/compose.12gb.yml` and `infra/compose.8gb.yml`, started the same way. Whole-stack

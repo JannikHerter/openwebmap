@@ -1,0 +1,45 @@
+package org.openwebmap.app.core.api
+
+import kotlinx.coroutines.test.runTest
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.openwebmap.app.core.geo.LngLat
+import org.openwebmap.app.testing.FakeHttp
+import org.openwebmap.app.testing.fixture
+import org.openwebmap.app.testing.ok
+
+/** The street photo viewer's requests (web: street/StreetViewer.tsx). */
+class StreetPhotosTest {
+    private val http = FakeHttp()
+    private val api = PlacesApi(http) { "en" }
+
+    @Test
+    fun `the nearest photo, through our proxy, with its neighbour in the sequence`() = runTest {
+        http.on("/api/places/v1/street") { ok(fixture("places/street-koeln.json")) }
+        val found = api.streetPicture(LngLat(6.9583, 50.9413)) as StreetResult.Found
+        assertTrue(found.picture.url.startsWith("/api/places/v1/image/"))
+        assertTrue(found.picture.sourceUrl.startsWith("https://"))
+        assertEquals("JoKa60", found.picture.author)
+        val query = http.to("/api/places/v1/street").single().query.toMap()
+        assertEquals("50.941300", query["lat"])
+        assertEquals("6.958300", query["lon"])
+        // the one before: by its sequence and id
+        val prev = found.picture.prev!!
+        http.on("/api/places/v1/street/${prev.collection}/${prev.id}") { ok(fixture("places/street-koeln.json")) }
+        assertTrue(api.streetPicture(prev) is StreetResult.Found)
+    }
+
+    @Test
+    fun `none near, no answer, and nothing that isn't ours`() = runTest {
+        http.on("/api/places/v1/street") { ok("""{"picture":null}""") }
+        assertEquals(StreetResult.None, api.streetPicture(LngLat(6.0, 50.0)))
+        http.on("/api/places/v1/street") { ok("""{"picture":{"id":"a","collection":"b","url":"https://evil.example/x.jpg","sourceUrl":"https://x"}}""") }
+        assertEquals(StreetResult.Failed, api.streetPicture(LngLat(6.0, 50.0)))
+        http.on("/api/places/v1/street") { HttpResponse(502, "") }
+        assertEquals(StreetResult.Failed, api.streetPicture(LngLat(6.0, 50.0)))
+        // ids that would leave the path are not asked for
+        assertEquals(StreetResult.Failed, api.streetPicture(StreetPictureRef("../../x", "1")))
+        assertTrue(http.requests.none { it.path.contains("..") })
+    }
+}

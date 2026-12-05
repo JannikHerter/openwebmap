@@ -195,6 +195,19 @@ class CarMapTest : CarTest() {
     }
 
     @Test
+    fun `the traffic of the view is drawn when the map is there, and again on a new surface`() {
+        val segment = org.openwebmap.app.core.api.FlowSegment(1L, org.openwebmap.app.core.api.FlowLevel.JAM, 12.0, listOf(COLOGNE, RUDOLFPLATZ.lngLat))
+        map.setTraffic(listOf(segment), emptyList())
+        assertEquals(emptyList<Any>(), renderer.flow)
+        renderer.ready()
+        assertEquals(listOf(segment), renderer.flow)
+        renderer.ready(1280, 720)
+        assertEquals(listOf(segment), renderer.flow)
+        map.setTraffic(emptyList(), emptyList())
+        assertEquals(emptyList<Any>(), renderer.flow)
+    }
+
+    @Test
     fun `an area that leaves nearly no map is not used as padding`() {
         renderer.ready(800, 480, Rect(0, 0, 800, 480))
         renderer.listener!!.onAreaChanged(800, 480, Rect(700, 0, 800, 480))

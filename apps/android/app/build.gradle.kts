@@ -1,3 +1,5 @@
+import java.net.URI
+
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.compose)
@@ -11,6 +13,13 @@ plugins {
  * `-Powm.serverUrl=https://maps.example.org`: the project has no public server yet.
  */
 val releaseServerUrl = providers.gradleProperty("owm.serverUrl").orElse("")
+
+/**
+ * The host whose links (`?place=`, `?live=`, `#import=`) the app opens (docs/android.md#links):
+ * verified App Links when that server serves the app's /.well-known/assetlinks.json. A release
+ * without a server names a host that can't exist.
+ */
+val releaseLinkHost = releaseServerUrl.map { url -> url.takeIf { it.isNotEmpty() }?.let { URI(it).host } ?: "openwebmap.invalid" }
 
 android {
     namespace = "org.openwebmap.app"
@@ -38,12 +47,18 @@ android {
             applicationIdSuffix = ".debug"
             versionNameSuffix = "-debug"
             buildConfigField("String", "DEFAULT_SERVER_URL", "\"http://localhost:8080\"")
+            // (the local stack's links, e.g. `adb shell am start -d "http://localhost:8080/?place=…"`)
+            manifestPlaceholders["linkHost"] = "localhost"
+            // (no web domain to vouch for the app)
+            manifestPlaceholders["linkVerify"] = "false"
         }
         release {
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
             buildConfigField("String", "DEFAULT_SERVER_URL", "\"${releaseServerUrl.get()}\"")
+            manifestPlaceholders["linkHost"] = releaseLinkHost.get()
+            manifestPlaceholders["linkVerify"] = "true"
         }
     }
 

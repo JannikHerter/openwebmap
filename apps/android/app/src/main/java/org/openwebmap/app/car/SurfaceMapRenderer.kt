@@ -17,7 +17,9 @@ import org.maplibre.android.maps.MapLibreMapOptions
 import org.maplibre.android.maps.MapView
 import org.openwebmap.app.core.geo.BBox
 import org.openwebmap.app.core.geo.LngLat
+import org.openwebmap.app.core.api.FlowSegment
 import org.openwebmap.app.core.model.CongestionSpan
+import org.openwebmap.app.core.model.TrafficEvent
 import org.openwebmap.app.core.model.Place
 import org.openwebmap.app.core.model.Route
 import org.openwebmap.app.map.MapController
@@ -99,9 +101,15 @@ class SurfaceMapRenderer(
             view.getMapAsync { map ->
                 // the surface was replaced before the map was there
                 if (mapView !== view) return@getMapAsync
-                controller = MapController(window.context, map)
+                val created = MapController(window.context, map)
+                controller = created
+                (carContext.applicationContext as OwmApp).container.mapPois.add(created)
                 // no touches arrive here: the host sends scrolls and pinches, see below
                 map.uiSettings.setAllGesturesEnabled(false)
+                map.addOnCameraIdleListener {
+                    if (controller === created) listener?.onViewChanged(created.visibleBounds, created.zoom)
+                }
+                view.addOnDidBecomeIdleListener { if (controller === created) created.onMapIdle() }
                 listener?.onMapReady()
                 reportArea()
             }
@@ -176,6 +184,11 @@ class SurfaceMapRenderer(
         controller?.setMarkers(markers)
     }
 
+    override fun setTraffic(flow: List<FlowSegment>, events: List<TrafficEvent>) {
+        controller?.setFlow(flow)
+        controller?.setEvents(events)
+    }
+
     override fun setMe(puck: MePuck?) {
         controller?.setMe(puck)
     }
@@ -202,6 +215,11 @@ class SurfaceMapRenderer(
     }
 
     private fun release() {
+        controller?.let {
+            (carContext.applicationContext as OwmApp).container.mapPois.remove(it)
+            // its scans stop and their thread ends (before the view goes)
+            it.destroy()
+        }
         controller = null
         val view = mapView
         mapView = null

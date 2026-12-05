@@ -36,7 +36,14 @@ enum class PlaceLabel { HOME, WORK }
 
 /** A saved place with what the user added to it (stored on this device only). */
 @Serializable
-data class SavedPlace(val place: Place, val label: PlaceLabel? = null)
+data class SavedPlace(
+    val place: Place,
+    val label: PlaceLabel? = null,
+    /** A private note. */
+    val note: String? = null,
+    /** Name of the user's list ("Holiday 2027"); null = the general list. */
+    val list: String? = null,
+)
 
 /** Modes Valhalla routes (street network); `costing` is Valhalla's name. */
 enum class TravelMode(val costing: String) {
@@ -49,12 +56,44 @@ enum class TravelMode(val costing: String) {
     val motorised: Boolean get() = this == CAR
 }
 
+/** What drives on the car tab (web: valhalla.ts `Vehicle`); `costing` is Valhalla's name. */
+enum class Vehicle(val costing: String) {
+    CAR("auto"),
+    MOTORCYCLE("motorcycle"),
+    SCOOTER("motor_scooter"),
+    TRUCK("truck"),
+}
+
+/** The bike's kind, for Valhalla's `bicycle_type` and speed (web: valhalla.ts `BikeType`). */
+enum class BikeType { CITY, ROAD, MOUNTAIN, EBIKE }
+
 @Serializable
 data class RouteOptions(
     val avoidTolls: Boolean = false,
     val avoidHighways: Boolean = false,
     val avoidFerries: Boolean = false,
-)
+    val vehicle: Vehicle = Vehicle.CAR,
+    /** Truck dimensions (only for `Vehicle.TRUCK`). */
+    val truckHeightM: Double = 4.0,
+    val truckWeightT: Double = 18.0,
+    val bikeType: BikeType = BikeType.CITY,
+    /** Car: at most 100 km/h, which saves fuel (or battery) on motorways. */
+    val eco: Boolean = false,
+    /** Car: an electric car's range on a full battery in km (0 = not electric). */
+    val evRangeKm: Int = 0,
+    /** On a car trip planned ahead: route around closures scheduled for that time. */
+    val avoidPlanned: Boolean = false,
+    /** Public transport: shared bikes, scooters and cars (GBFS) before, after or instead of the connections. */
+    val sharing: Boolean = false,
+    /**
+     * Walking routes for a wheelchair (and step-free walks in public transport plans). Kept in
+     * the settings as `Prefs.wheelchair`, which predates the route options: filled in from it.
+     */
+    @kotlinx.serialization.Transient val wheelchair: Boolean = false,
+) {
+    /** An electric car (its energy in kWh, charging stops when the range doesn't do). */
+    val electric: Boolean get() = vehicle == Vehicle.CAR && evRangeKm > 0
+}
 
 /** Exit sign of a maneuver ("Exit 16 · A 3 · Oberhausen / Frankfurt"). */
 data class ManeuverSign(
@@ -89,6 +128,8 @@ data class Maneuver(
 data class Route(
     val id: String,
     val mode: TravelMode,
+    /** Valhalla's costing it was computed with (a truck's, a scooter's), for the requests after. */
+    val costing: String = mode.costing,
     val shape: List<LngLat>,
     val maneuvers: List<Maneuver>,
     val lengthM: Double,
@@ -112,6 +153,14 @@ data class Route(
     val onPhone: Boolean = false,
     /** The heights along the route (bike and walking previews), where the router has them. */
     val elevation: ElevationProfile? = null,
+    /** Departure (epoch ms) of a car trip planned ahead; null = leaving now. */
+    val departAt: Long? = null,
+    /** Planned ahead with "route around planned closures": how many it avoids. */
+    val plannedAvoided: Int? = null,
+    /** Those closures can't be avoided (the only way in): this is the normal route. */
+    val plannedImpossible: Boolean = false,
+    /** Part of the route's schedule couldn't be looked up: closures there may be missing. */
+    val plannedIncomplete: Boolean = false,
 ) {
     /** Seconds the live traffic costs on this route, if known and worth saying (≥ 1 min). */
     val trafficDelayS: Double?
@@ -169,6 +218,16 @@ data class TrafficEvent(
     val rampOnly: Boolean = false,
     val updatedAt: String? = null,
     val geometry: EventGeometry,
+    /** The router applies it (a closure in force then), not a report only shown. */
+    val routable: Boolean = false,
+    /** A long-term closure the router avoids where it can, not a closure it applies. */
+    val penalized: Boolean = false,
+    /** Not matched onto the road network yet: routes may still use the road. */
+    val notPlaced: Boolean = false,
+    val averageSpeedKph: Int? = null,
+    val maxSpeedKph: Int? = null,
+    /** A recommendation, not mandatory. */
+    val advisory: Boolean = false,
 )
 
 /** How busy a stretch of a car route is now (for colouring the route line). */
@@ -178,3 +237,18 @@ data class CongestionSpan(val level: CongestionLevel, val coordinates: List<LngL
 
 /** Speed limit on a stretch of the route, in metres along it; `kph` null = no limit. */
 data class SpeedLimitSpan(val fromM: Double, val toM: Double, val kph: Int?)
+
+/**
+ * A lane before a maneuver (Valhalla's OSRM-format `intersections[].lanes`; web:
+ * directions/routeDetails.ts `Lane`). `indications`: "left", "straight", "slight right" …
+ */
+data class Lane(val indications: List<String>, val valid: Boolean, val validIndication: String? = null) {
+    /** The arrow to draw: the indication that applies to a lane to take, else its first (web: `laneIcon`). */
+    val arrow: String
+        get() = (validIndication?.takeIf { valid } ?: indications.firstOrNull() ?: "straight").let {
+            if (it in LANE_ARROWS) it else "straight"
+        }
+}
+
+/** The arrows lanes are drawn with; anything else ("none", "merge to left") is drawn straight. */
+val LANE_ARROWS = setOf("left", "right", "slight left", "slight right", "sharp left", "sharp right", "uturn", "straight")

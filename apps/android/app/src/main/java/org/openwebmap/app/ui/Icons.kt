@@ -4,6 +4,7 @@ import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
 import org.openwebmap.app.R
 import org.openwebmap.app.core.model.Category
+import org.openwebmap.app.core.model.Lane
 import org.openwebmap.app.core.model.TravelMode
 
 /**
@@ -34,6 +35,19 @@ fun maneuverIcon(type: Int): Int = when (type) {
     else -> R.drawable.ic_arrow_straight // continue, becomes, stay straight, ramp straight, ...
 }
 
+/** The arrow of a lane (web: routeDetails.ts `laneIcon`). */
+@DrawableRes
+fun laneIcon(lane: Lane): Int = when (lane.arrow) {
+    "left" -> R.drawable.ic_arrow_left
+    "right" -> R.drawable.ic_arrow_right
+    "slight left" -> R.drawable.ic_arrow_slight_left
+    "slight right" -> R.drawable.ic_arrow_slight_right
+    "sharp left" -> R.drawable.ic_arrow_sharp_left
+    "sharp right" -> R.drawable.ic_arrow_sharp_right
+    "uturn" -> R.drawable.ic_uturn_left
+    else -> R.drawable.ic_arrow_straight
+}
+
 @get:DrawableRes
 val Category.icon: Int
     get() = when (this) {
@@ -47,6 +61,7 @@ val Category.icon: Int
         Category.HOTEL -> R.drawable.ic_bed
         Category.ATM -> R.drawable.ic_atm
         Category.TOILETS -> R.drawable.ic_toilets
+        Category.POST -> R.drawable.ic_post
         Category.BUTCHER -> R.drawable.ic_cart
         Category.BAKERY -> R.drawable.ic_cafe
         Category.HAIRDRESSER -> R.drawable.ic_pin
@@ -67,6 +82,7 @@ val Category.label: Int
         Category.HOTEL -> R.string.hotel
         Category.ATM -> R.string.atm
         Category.TOILETS -> R.string.toilets
+        Category.POST -> R.string.post
         Category.BUTCHER -> R.string.butcher
         Category.BAKERY -> R.string.bakery
         Category.HAIRDRESSER -> R.string.hairdresser

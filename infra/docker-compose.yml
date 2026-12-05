@@ -226,6 +226,9 @@ services:
       # (TRANSIT_STREET_GRAPH=1 import) set TRANSIT_PLAN_UPSTREAM=motis:8080.
       TRANSIT_UPSTREAM: "${TRANSIT_UPSTREAM:-motis:8080}"
       TRANSIT_PLAN_UPSTREAM: "${TRANSIT_PLAN_UPSTREAM:-transit:8096}"
+      # Android App Links (docs/android.md#links): the fingerprint of the key the app is
+      # signed with, served in /.well-known/assetlinks.json. Empty: links open in the browser.
+      OWM_ANDROID_CERT_SHA256: "${OWM_ANDROID_CERT_SHA256:-}"
     extra_hosts:
       - "host.docker.internal:host-gateway"
     volumes:

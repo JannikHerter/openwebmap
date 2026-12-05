@@ -26,6 +26,13 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.ui.text.font.FontWeight
+import org.openwebmap.app.core.api.ImageryNote
+import org.openwebmap.app.core.model.RouteNetwork
+import org.openwebmap.app.core.model.WaymarkedRoute
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
@@ -51,7 +58,10 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import org.openwebmap.app.core.geo.BBox
+import org.openwebmap.app.map.RadarImage
 import org.openwebmap.app.R
+import org.openwebmap.app.core.api.STREET_TILES_MIN_ZOOM
 import org.openwebmap.app.core.geo.LngLat
 import org.openwebmap.app.core.model.Fix
 import org.openwebmap.app.core.nav.NavState
@@ -59,13 +69,18 @@ import org.openwebmap.app.data.BaseLayer
 import org.openwebmap.app.data.Prefs
 import org.openwebmap.app.core.geo.COUNTRIES_BOUNDS
 import org.openwebmap.app.map.MapController
+import org.openwebmap.app.map.INDOOR_MIN_ZOOM
+import org.openwebmap.app.core.model.shownLevel
+import kotlinx.coroutines.delay
+import androidx.compose.runtime.saveable.rememberSaveable
 import org.openwebmap.app.map.MapStyleKind
 import org.openwebmap.app.map.MapTap
+import org.openwebmap.app.map.WaypointHit
 import org.openwebmap.app.map.MePuck
 import kotlin.math.roundToInt
 
 /** Panels that take the whole window on a phone (a list or a form needs the room). */
-private val FULL_SCREEN = setOf(Panel.SEARCH, Panel.SAVED, Panel.SETTINGS, Panel.STEPS)
+private val FULL_SCREEN = setOf(Panel.SEARCH, Panel.SAVED, Panel.SETTINGS, Panel.STEPS, Panel.TRAFFIC)
 
 /**
  * The whole app: the map behind everything, and the panel placed for the window (a sheet on
@@ -77,14 +92,26 @@ fun OwmScreen(vm: AppViewModel, fold: Fold?, requestLocation: () -> Unit) {
     val prefs by vm.prefs.collectAsStateWithLifecycle()
     val nav by vm.nav.collectAsStateWithLifecycle()
     val saved by vm.places.collectAsStateWithLifecycle()
+    val radar by vm.radar.collectAsStateWithLifecycle()
     // lifecycle-aware: the device is not asked for its position while the app is hidden
     val fix by vm.fixes.collectAsStateWithLifecycle(initialValue = null)
     val flow by vm.flow.collectAsStateWithLifecycle()
     val events by vm.events.collectAsStateWithLifecycle()
     val voiceUnavailable by vm.voiceUnavailable.collectAsStateWithLifecycle()
+    val imagery by vm.imageryNote.collectAsStateWithLifecycle()
 
     var controller by remember { mutableStateOf<MapController?>(null) }
     var bearing by remember { mutableStateOf(0.0) }
+    var tilted by remember { mutableStateOf(false) }
+    var zoom by remember { mutableStateOf(0.0) }
+    // how to use the street photos' layer, until a photo was opened from it (web: its hint)
+    var streetHintDone by rememberSaveable { mutableStateOf(false) }
+    // the hiking and cycling routes under a tap (web: RoutePopups.tsx)
+    var tappedRoutes by remember { mutableStateOf<List<WaymarkedRoute>?>(null) }
+    tappedRoutes?.let { RoutesDialog(it) { tappedRoutes = null } }
+    // the indoor maps' levels in view, and the one picked (web: IndoorLevels)
+    var indoorLevels by remember { mutableStateOf(emptyList<String>()) }
+    var chosenLevel by rememberSaveable { mutableStateOf("0") }
     val dark = isDark(prefs.theme)
     val density = LocalDensity.current
     val snackbar = remember { SnackbarHostState() }
@@ -121,6 +148,7 @@ fun OwmScreen(vm: AppViewModel, fold: Fold?, requestLocation: () -> Unit) {
                         Notice.SERVER_INVALID -> R.string.serverInvalid
                         Notice.TRIP_RUNNING -> R.string.tripRunning
                         Notice.LOCAL_NETWORK_REFUSED -> R.string.localNetworkRefused
+                        Notice.TRANSFER_NONE -> R.string.transferNone
                     },
                 ),
             )
@@ -138,21 +166,33 @@ fun OwmScreen(vm: AppViewModel, fold: Fold?, requestLocation: () -> Unit) {
             }
 
             override fun onTap(tap: MapTap, at: LngLat) {
+                // measuring: every tap is a point, also on a label or a marker (web: MapInteractions)
+                if (vm.ui.value.measure != null) return vm.measureAdd(at)
                 when (tap) {
                     is MapTap.Event -> vm.openEvent(tap.id)
                     // not while the routes are being replaced (their cards can't be chosen either)
                     is MapTap.AlternativeRoute -> if (!keepsRoutesShown(ui.routeLoad, ui.routes.size, prefs.transit)) vm.selectRoute(tap.index)
                     is MapTap.Poi -> vm.onPoiTapped(tap.name, tap.at, tap.kind)
-                    is MapTap.Marker -> vm.ui.value.categoryPlaces.firstOrNull { it.id == tap.placeId }?.let { vm.showPlace(it, moveMap = false) }
+                    is MapTap.Marker -> vm.ui.value.let { u -> u.categoryPlaces + u.along?.places.orEmpty().map { it.place } }
+                        .firstOrNull { it.id == tap.placeId }?.let { vm.showPlace(it, moveMap = false) }
                     is MapTap.Label -> vm.onLabelTapped(tap.name, tap.at)
+                    is MapTap.Routes -> tappedRoutes = tap.routes
+                    MapTap.StreetPhoto -> {
+                        streetHintDone = true
+                        vm.openStreetPhotos(at)
+                    }
                     MapTap.Nothing -> vm.onMapTapped(at)
                 }
             }
 
             override fun onLongPress(at: LngLat) = vm.onMapLongPress(at)
+            override fun canDragWaypoints() = vm.canDragWaypoints()
+            override fun onWaypointDropped(hit: WaypointHit, at: LngLat) = vm.moveWaypoint(hit.id, hit.role, at)
             override fun onMovedByUser() = vm.onMapMovedByUser()
             override fun onIdle(controller: MapController) {
                 bearing = controller.map.cameraPosition.bearing
+                tilted = controller.tilted
+                zoom = controller.zoom
                 vm.onViewChanged(controller.center, controller.zoom, controller.visibleBounds)
             }
         }
@@ -174,7 +214,22 @@ fun OwmScreen(vm: AppViewModel, fold: Fold?, requestLocation: () -> Unit) {
 
         MapSurface(mapEvents, Modifier.fillMaxSize())
 
-        MapEffects(controller, ui, prefs, nav, fix, flow, events, dark, vm.strings.language)
+        val sketch by vm.sketch.collectAsStateWithLifecycle()
+        MapEffects(controller, ui, prefs, nav, fix, flow, events, dark, vm.strings.language, radar, sketch, vm::contourTiles)
+        // the levels come with the tiles, which go on loading after the map stopped moving
+        LaunchedEffect(controller, prefs.layers.indoor, zoom >= INDOOR_MIN_ZOOM) {
+            val c = controller ?: return@LaunchedEffect
+            if (!prefs.layers.indoor || zoom < INDOOR_MIN_ZOOM) {
+                indoorLevels = emptyList()
+                return@LaunchedEffect
+            }
+            while (true) {
+                indoorLevels = c.indoorLevels()
+                delay(1_500)
+            }
+        }
+        val shownLevel = shownLevel(indoorLevels, chosenLevel)
+        LaunchedEffect(controller, shownLevel) { controller?.setIndoorLevel(shownLevel) }
         CameraCommands(vm, controller)
 
         // the part of the map the panels leave free: the camera keeps its target in it
@@ -255,8 +310,27 @@ fun OwmScreen(vm: AppViewModel, fold: Fold?, requestLocation: () -> Unit) {
                     onNorth = vm::resetNorth,
                     onZoom = vm::zoomBy,
                     onTraffic = vm::setShowTraffic,
+                    onTrafficSources = vm::openTrafficSources,
                     onBaseLayer = vm::setBaseLayer,
+                    onRadar = vm::setRadar,
+                    onLayers = vm::setMapLayers,
+                    tilted = tilted,
+                    on3d = { controller?.toggle3d() },
+                    indoorLevels = indoorLevels,
+                    indoorLevel = shownLevel,
+                    onIndoorLevel = { chosenLevel = it },
+                    radarBar = { RadarBar(radar, vm::pickRadarFrame, vm::toggleRadarPlay, vm::retryRadar) },
+                    imageryNote = when (val note = imagery) {
+                        null -> null
+                        ImageryNote.ZoomIn -> stringResource(R.string.imageryZoomIn)
+                        ImageryNote.NoneHere -> stringResource(R.string.imageryNoneHere)
+                        // (the publishers' own lines: plain text)
+                        is ImageryNote.Credit -> "${stringResource(R.string.imageryCredit)}: ${note.attributions.joinToString(" · ")}"
+                    },
                     offlineNote = when {
+                        // the street photos' lines start at zoom 10 (web: StreetPhotosLayer's hint)
+                        !ui.offline && prefs.layers.streetPhotos && zoom < STREET_TILES_MIN_ZOOM -> stringResource(R.string.streetPhotosZoomIn)
+                        !ui.offline && prefs.layers.streetPhotos && !streetHintDone -> stringResource(R.string.streetPhotosHint)
                         !ui.offline -> null
                         !ui.offlineCovered -> stringResource(R.string.offlineNoMapHere)
                         else -> stringResource(R.string.offlineBadge)
@@ -332,6 +406,8 @@ fun OwmScreen(vm: AppViewModel, fold: Fold?, requestLocation: () -> Unit) {
         }
 
         SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).windowInsetsPadding(WindowInsets.safeDrawing))
+        ImportOfferDialog(vm)
+        ui.street?.let { StreetViewer(vm, it) }
 
         if (prefs.serverUrl.isEmpty() && nav == null && ui.panel != Panel.SETTINGS) {
             // over the map's part of the window (the map has nothing to show yet), which also
@@ -358,17 +434,31 @@ private fun MapEffects(
     events: List<org.openwebmap.app.core.model.TrafficEvent>,
     dark: Boolean,
     language: String,
+    radar: RadarUi,
+    sketch: Map<String, List<org.openwebmap.app.map.Sketch>>,
+    contourTiles: (server: String) -> org.openwebmap.app.core.contours.ContourTiles,
 ) {
     val c = controller ?: return
     val navigating = nav != null
-    LaunchedEffect(c, dark, prefs.baseLayer, prefs.serverUrl, language, ui.offline, ui.offlineMap) {
+    LaunchedEffect(c, dark, prefs.baseLayer, prefs.serverUrl, language, ui.offline, ui.offlineMap, prefs.layers) {
         val kind = when {
             // aerial photos come from the server: offline it is the map
             prefs.baseLayer == BaseLayer.SATELLITE && !ui.offline -> if (dark) MapStyleKind.SATELLITE_DARK else MapStyleKind.SATELLITE
             dark -> MapStyleKind.DARK
             else -> MapStyleKind.LIGHT
         }
-        c.setStyle(kind, prefs.serverUrl, language, ui.offlineMap)
+        // (offline: only what the region's file has; relief and routes come from the server)
+        c.setStyle(kind, prefs.serverUrl, language, ui.offlineMap, if (ui.offline) prefs.layers.copy(terrain = false, hiking = false, cycling = false, indoor = false) else prefs.layers)
+    }
+    // where street photos are (from the server: not offline)
+    LaunchedEffect(c, prefs.layers.streetPhotos, prefs.serverUrl, ui.offline) {
+        val on = prefs.layers.streetPhotos && !ui.offline && prefs.serverUrl.isNotEmpty()
+        c.setStreetPhotos(if (on) "${prefs.serverUrl}/api/places/v1/street/tiles/{z}/{x}/{y}" else null)
+    }
+    // contour lines from the server's terrain tiles (not offline: the regions carry no terrain)
+    LaunchedEffect(c, prefs.layers.contours, prefs.serverUrl, ui.offline) {
+        val on = prefs.layers.contours && !ui.offline && prefs.serverUrl.isNotEmpty()
+        c.setContours(if (on) contourTiles(prefs.serverUrl) else null)
     }
     // offline the traffic of before is not of now: not shown as if it were
     LaunchedEffect(c, flow, ui.offline) { c.setFlow(if (ui.offline) emptyList() else flow) }
@@ -381,20 +471,45 @@ private fun MapEffects(
     val transitLegs = if (nav != null) emptyList() else (ui.itinerary ?: ui.transit?.itineraries?.firstOrNull() ?: ui.transit?.walk)?.legs.orEmpty()
     LaunchedEffect(c, transitLegs) { c.setTransit(transitLegs) }
     LaunchedEffect(c, nav?.congestion) { c.setCongestion(nav?.congestion ?: emptyList()) }
-    LaunchedEffect(c, ui.place, ui.to, ui.from, ui.via, ui.categoryPlaces, ui.panel, nav?.destination, prefs.transit) {
+    LaunchedEffect(c, sketch) { c.setSketch(sketch.values.flatten()) }
+    // the rain radar's frame (web: RadarLayer.tsx: one image over the radar's area)
+    val radarFrame = radar.frame
+    LaunchedEffect(c, radarFrame, radar.frames, prefs.serverUrl, prefs.radar) {
+        val frames = radar.frames
+        c.setRadar(
+            if (!prefs.radar || radarFrame == null || frames == null) null
+            else RadarImage(
+                "${prefs.serverUrl}/api/places/v1/radar/${radarFrame.id}/image",
+                BBox(frames.bounds[0], frames.bounds[1], frames.bounds[2], frames.bounds[3]),
+                frames.minZoom.toFloat(),
+            ),
+        )
+    }
+    val liveName = stringResource(R.string.liveLocation)
+    // the list's places that pass its filters, as the list shows them (web: CategoryPanel.tsx `visible`)
+    val categoryShown = remember(ui.categoryPlaces, ui.openOnly, ui.chargerFilters, ui.categories) { ui.categoryShown }
+    LaunchedEffect(c, ui.place, ui.to, ui.from, ui.via, categoryShown, ui.along, ui.meeting, ui.meetingFor, prefs.mode, ui.ev, ui.panel, nav?.destination, prefs.transit, ui.liveView?.position) {
         val markers = buildList {
+            // the watched live location, with or without a trip (web: LiveView's blue dot)
+            ui.liveView?.position?.let { add(org.openwebmap.app.core.model.Place(id = "live", name = liveName, lngLat = LngLat(it.lon, it.lat)) to "live") }
             if (nav != null) {
                 nav.destination?.let { add(it to "destination") }
             } else {
                 if (ui.panel == Panel.CATEGORY || (ui.panel == Panel.PLACE && ui.category != null)) {
-                    ui.categoryPlaces.forEach { add(it to "result") }
+                    categoryShown.forEach { add(it to "result") }
                 }
                 if (ui.panel == Panel.DIRECTIONS || ui.panel == Panel.STEPS || ui.panel == Panel.TRANSIT_TRIP) {
                     ui.from?.let { add(it to "start") }
                     // a train plan goes from start to destination: the stops on the way are the car's
                     if (!prefs.transit) ui.via.forEach { add(it to "stop") }
                     ui.to?.let { add(it to "destination") }
-                } else {
+                    // what was found along the route (web: AlongRoute.tsx's purple dots)
+                    if (!prefs.transit) ui.along?.places?.forEach { add(it.place to "along") }
+                    // the fair places to meet (web: TripTools' numbered markers)
+                    if (!prefs.transit) ui.meetingShown(prefs.mode).forEach { add(it.place to "meet") }
+                    // the suggested charging stops, before they are added (web: EvStops.tsx's green dots)
+                    if (!prefs.transit) ui.ev?.stops?.forEach { add(org.openwebmap.app.core.model.Place(id = it.location.id, name = it.location.name.orEmpty(), lngLat = it.location.at) to "charge") }
+                } else if (ui.panel != Panel.MEASURE) {
                     ui.place?.let { add(it to "selected") }
                 }
             }
@@ -468,4 +583,35 @@ private fun NoServerCard(modifier: Modifier, onOpenSettings: () -> Unit) {
             }
         }
     }
+}
+
+/** Which waymarked routes run where the map was tapped: name, hiking or cycling, network. */
+@Composable
+private fun RoutesDialog(routes: List<WaymarkedRoute>, onDismiss: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.routesHere)) },
+        text = {
+            Column(Modifier.testTag("routesHere")) {
+                for (r in routes) {
+                    // (OSM text: plain text)
+                    Text(r.name, fontWeight = FontWeight.SemiBold)
+                    val network = when (r.network) {
+                        RouteNetwork.INTERNATIONAL -> R.string.networkInternational
+                        RouteNetwork.NATIONAL -> R.string.networkNational
+                        RouteNetwork.REGIONAL -> R.string.networkRegional
+                        RouteNetwork.LOCAL -> R.string.networkLocal
+                        null -> null
+                    }
+                    Text(
+                        listOfNotNull(stringResource(if (r.cycling) R.string.layerCycling else R.string.layerHiking), network?.let { stringResource(it) }).joinToString(" · "),
+                        Modifier.padding(bottom = 8.dp),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+        },
+        confirmButton = { TextButton(onDismiss) { Text(stringResource(R.string.close)) } },
+    )
 }

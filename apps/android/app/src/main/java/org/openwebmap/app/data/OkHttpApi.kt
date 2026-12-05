@@ -41,6 +41,9 @@ internal fun contentRange(header: String?): ContentRange? {
 /** How long a public transport plan may take (the server's own budget, and some). */
 private const val TRANSIT_PLAN_TIMEOUT_S = 45L
 
+/** The tile archives a range of bytes may be asked of (the terrain, for contour lines). */
+private val RANGE_PATH = Regex("^/tiles/[a-z0-9-]+\\.pmtiles$")
+
 /** The path of the configured server's address ("" for https://example.org, "/maps" for …/maps). */
 internal fun basePath(serverUrl: String): String = serverUrl.toHttpUrlOrNull()?.encodedPath?.trimEnd('/').orEmpty()
 
@@ -80,8 +83,7 @@ class OkHttpApi(private val baseUrl: () -> String) : Http, FileDownloads {
         .followSslRedirects(false)
         .build()
 
-    private fun url(path: String, query: List<Pair<String, String>>): okhttp3.HttpUrl {
-        val base = baseUrl()
+    private fun url(path: String, query: List<Pair<String, String>>, base: String = baseUrl()): okhttp3.HttpUrl {
         if (base.isEmpty()) throw ApiException("no server set")
         val builder = "$base$path".toHttpUrlOrNull()?.newBuilder() ?: throw ApiException("bad server address")
         for ((k, v) in query) builder.addQueryParameter(k, v)
@@ -97,6 +99,14 @@ class OkHttpApi(private val baseUrl: () -> String) : Http, FileDownloads {
                 .post(body.toRequestBody("application/json".toMediaType()))
                 .build(),
         )
+
+    override suspend fun send(method: String, path: String, body: String?, bearer: String?, server: String?): HttpResponse {
+        val builder = Request.Builder().url(url(path, emptyList(), server ?: baseUrl())).header("Accept", "application/json")
+            .method(method, body?.toRequestBody("application/json".toMediaType()))
+        // (never in a log or an error: it is what lets one write and end a share)
+        if (bearer != null) builder.header("Authorization", "Bearer $bearer")
+        return execute(builder.build())
+    }
 
     override suspend fun getBytes(pathAndQuery: String, maxBytes: Int): ByteArray? {
         val base = baseUrl()
@@ -124,6 +134,40 @@ class OkHttpApi(private val baseUrl: () -> String) : Http, FileDownloads {
                                 val source = it.body?.source()
                                 if (!it.isSuccessful || source == null || source.request(maxBytes.toLong() + 1)) null
                                 else source.readByteArray()
+                            }
+                        } catch (_: IOException) {
+                            null
+                        }
+                        if (cont.isActive) cont.resume(bytes)
+                    }
+                },
+            )
+        }
+    }
+
+    override suspend fun getRange(path: String, offset: Long, length: Int): ByteArray? {
+        val base = baseUrl()
+        if (base.isEmpty() || length <= 0 || length > 16 * 1024 * 1024 || !RANGE_PATH.matches(path)) return null
+        val url = "$base$path".toHttpUrlOrNull()?.takeIf { onServer(it, base) } ?: return null
+        val last = offset + length - 1
+        val request = Request.Builder().url(url).header("Range", "bytes=$offset-$last").build()
+        return suspendCancellableCoroutine { cont ->
+            val call = client.newCall(request)
+            cont.invokeOnCancellation { call.cancel() }
+            call.enqueue(
+                object : Callback {
+                    override fun onFailure(call: Call, e: IOException) {
+                        if (cont.isActive) cont.resume(null)
+                    }
+
+                    override fun onResponse(call: Call, response: Response) {
+                        val bytes = try {
+                            response.use {
+                                // only the part asked for: a server that ignores the range would send the whole archive
+                                val range = contentRange(it.header("Content-Range"))
+                                val source = it.body?.source()
+                                if (it.code != 206 || range == null || range.start != offset || source == null) null
+                                else source.readByteArray(minOf(length.toLong(), range.end - range.start + 1))
                             }
                         } catch (_: IOException) {
                             null

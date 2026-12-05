@@ -278,6 +278,61 @@ class TransitTest {
         assertEquals("900", server.requests.last().query.toMap()["maxPreTransitTime"])
     }
 
+    // port of motis.test.ts "shared bikes and scooters"
+    @Test
+    fun `the transit tab's time asks for one connection in the next half hour`() {
+        val quick = planQuery(TransitQuery(LngLat(6.9, 50.9), LngLat(6.8, 51.2), quick = true), "en").toMap()
+        assertEquals("1", quick["numItineraries"])
+        assertEquals("1800", quick["searchWindow"])
+        assertEquals("5", planQuery(TransitQuery(LngLat(6.9, 50.9), LngLat(6.8, 51.2)), "en").toMap()["numItineraries"])
+    }
+
+    @Test
+    fun `asks MOTIS for rental legs only when wanted, never in a wheelchair`() {
+        val from = LngLat(13.41, 52.52)
+        val to = LngLat(13.39, 52.5)
+        val shared = planQuery(TransitQuery(from, to, sharing = true), "en").toMap()
+        assertEquals("WALK,RENTAL", shared["preTransitModes"])
+        assertEquals("WALK,RENTAL", shared["postTransitModes"])
+        assertEquals("WALK,RENTAL", shared["directModes"])
+        assertEquals("1200", shared["maxDirectTime"])
+        val plain = planQuery(TransitQuery(from, to), "en").toMap()
+        assertNull(plain["preTransitModes"])
+        assertEquals("WALK", plain["directModes"])
+        val wheelchair = planQuery(TransitQuery(from, to, sharing = true, wheelchair = true), "en").toMap()
+        assertNull(wheelchair["preTransitModes"])
+        assertEquals("WHEELCHAIR", wheelchair["pedestrianProfile"])
+    }
+
+    @Test
+    fun `reads the system, station and the operator's page of a rental leg`() {
+        val leg = parseLeg(
+            lenientJson.decodeFromString<MotisLeg>(
+                """{"mode":"RENTAL","from":{"name":"Alexanderplatz","lat":52.52,"lon":13.41},"to":{"name":"Ziel","lat":52.5,"lon":13.39},
+                "duration":720,"startTime":"2026-11-25T13:00:00Z","endTime":"2026-11-25T13:12:00Z","distance":2400,
+                "legGeometry":{"points":"","precision":6},
+                "rental":{"systemName":"nextbike Berlin","formFactor":"BICYCLE","fromStationName":"Alexanderplatz","rentalUriWeb":"https://nxtb.it/p/1"}}""",
+            ),
+        )
+        assertEquals(LegKind.RENTAL, leg.kind)
+        assertEquals("nextbike Berlin", leg.rentalSystem)
+        assertEquals("Alexanderplatz", leg.rentalStation)
+        assertEquals("https://nxtb.it/p/1", leg.rentalUrl)
+        assertEquals(RentalKind.BIKE, rentalKind(leg.rentalFormFactor))
+        assertEquals(RentalKind.SCOOTER, rentalKind("SCOOTER_STANDING"))
+        assertEquals(RentalKind.SCOOTER, rentalKind("MOPED"))
+        assertEquals(RentalKind.CAR, rentalKind("CAR"))
+        // an operator's page only over https
+        val plain = parseLeg(
+            lenientJson.decodeFromString<MotisLeg>(
+                """{"mode":"RENTAL","from":{"name":"A","lat":52.52,"lon":13.41},"to":{"name":"B","lat":52.5,"lon":13.39},
+                "duration":60,"startTime":"2026-11-25T13:00:00Z","endTime":"2026-11-25T13:01:00Z","legGeometry":{"points":"","precision":6},
+                "rental":{"systemName":"X","rentalUriWeb":"http://x","url":"intent://y"}}""",
+            ),
+        )
+        assertNull(plain.rentalUrl)
+    }
+
     @Test
     fun `a walk of a step-free plan says when it has steps, or when nobody could tell`() {
         fun walk(more: String) = parseLeg(

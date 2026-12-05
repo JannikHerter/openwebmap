@@ -1,6 +1,8 @@
 package org.openwebmap.app.nav
 
 import android.content.Context
+import org.openwebmap.app.core.nav.parkedOnArrival
+import org.openwebmap.app.core.nav.parkedOnEnd
 import android.content.Intent
 import android.util.Log
 import androidx.core.content.ContextCompat
@@ -52,13 +54,23 @@ class NavigationController(
     /** Bumped when location access changes, so the need for the service is looked at again. */
     private val permission = MutableStateFlow(0)
 
+    /** A live location share runs: it needs the positions with the app in the background too. */
+    private val liveSharing = MutableStateFlow(false)
+
+    /** Whether the service shows the share (no trip under way). */
+    val sharingLive: StateFlow<Boolean> get() = liveSharing
+
+    fun setLiveSharing(on: Boolean) {
+        liveSharing.value = on
+    }
+
     /**
      * Whether the foreground service should run: during a trip by GPS (until arrival) and
      * while a car screen is connected. Android counts an app that is only on the car's screen
      * as in the background, where it gets no positions without such a service.
      */
-    val serviceWanted: StateFlow<Boolean> = combine(session.state, carSessions, permission) { nav, cars, _ ->
-        location.hasPermission && (cars > 0 || (nav != null && !nav.simulated && !nav.arrived))
+    val serviceWanted: StateFlow<Boolean> = combine(session.state, carSessions, permission, liveSharing) { nav, cars, _, live ->
+        location.hasPermission && (cars > 0 || live || (nav != null && !nav.simulated && !nav.arrived))
     }.stateIn(scope, SharingStarted.Eagerly, false)
 
     private val _serviceRefused = MutableStateFlow(false)
@@ -127,6 +139,8 @@ class NavigationController(
                 if (arrived) {
                     locationJob?.cancel()
                     locationJob = null
+                    // arrived by car or motorbike: remember where it is parked
+                    session.state.value?.let { parkedOnArrival(it, System.currentTimeMillis()) }?.let { spot -> settings.update { it.copy(parked = spot) } }
                 }
             }
         }
@@ -173,11 +187,17 @@ class NavigationController(
     }
 
     fun stop() {
+        // ended near the destination by car: that's where it's parked
+        session.state.value?.let { parkedOnEnd(it, System.currentTimeMillis()) }?.let { spot -> settings.update { it.copy(parked = spot) } }
         locationJob?.cancel()
         locationJob = null
         session.stop()
         voice.release()
     }
+
+    /** Adds a stop to the trip being driven (see `NavigationSession.addStop`). */
+    suspend fun addStop(stop: Place, alongM: Double? = null, measuredOn: Route? = null): Boolean =
+        session.addStop(stop, alongM, measuredOn)
 
     fun setMuted(muted: Boolean) {
         settings.update { it.copy(voiceMuted = muted) }

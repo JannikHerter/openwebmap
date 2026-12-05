@@ -1,0 +1,270 @@
+package org.openwebmap.app.core.text
+
+import kotlinx.serialization.ExperimentalSerializationApi
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonArray
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.doubleOrNull
+import kotlinx.serialization.json.put
+import org.openwebmap.app.core.geo.LngLat
+import org.openwebmap.app.core.model.MAX_LIST_NAME
+import org.openwebmap.app.core.model.MAX_NOTE
+import org.openwebmap.app.core.model.Place
+import org.openwebmap.app.core.model.PlaceLabel
+import org.openwebmap.app.core.model.SavedPlace
+import java.util.Locale
+import kotlin.math.abs
+
+/*
+ * Export/import of saved places, a port of the web app's lib/exchange.ts. There are no
+ * accounts, so files are how people back up their places or move them to another device or app
+ * (the web app, Organic Maps, OsmAnd, … read GPX/KML). Imported files are untrusted: only names,
+ * coordinates and the few fields below are taken, never markup.
+ */
+
+private val OSM_LETTERS = mapOf("node" to "n", "way" to "w", "relation" to "r")
+private val OSM_TYPES = mapOf("n" to "node", "w" to "way", "r" to "relation")
+
+/** At most this many places from one file. */
+const val MAX_IMPORT = 1000
+
+@OptIn(ExperimentalSerializationApi::class)
+private val pretty = Json {
+    prettyPrint = true
+    prettyPrintIndent = "  "
+}
+
+private fun labelText(label: PlaceLabel) = label.name.lowercase(Locale.ROOT)
+
+fun toGeoJSON(places: List<SavedPlace>): String = pretty.encodeToString(
+    JsonObject.serializer(),
+    buildJsonObject {
+        put("type", "FeatureCollection")
+        put(
+            "features",
+            buildJsonArray {
+                for (s in places) {
+                    val p = s.place
+                    add(
+                        buildJsonObject {
+                            put("type", "Feature")
+                            put(
+                                "geometry",
+                                buildJsonObject {
+                                    put("type", "Point")
+                                    put("coordinates", buildJsonArray { add(JsonPrimitive(p.lngLat.lon)); add(JsonPrimitive(p.lngLat.lat)) })
+                                },
+                            )
+                            put(
+                                "properties",
+                                buildJsonObject {
+                                    put("name", p.name)
+                                    p.address?.let { put("address", it) }
+                                    p.category?.let { put("category", it) }
+                                    val letter = OSM_LETTERS[p.osmType]
+                                    if (letter != null && p.osmId != null) put("osm", "$letter${p.osmId}")
+                                    s.note?.let { put("note", it) }
+                                    s.list?.let { put("list", it) }
+                                    s.label?.let { put("label", labelText(it)) }
+                                },
+                            )
+                        },
+                    )
+                }
+            },
+        )
+    },
+)
+
+private fun xmlEscape(text: String) = text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("\"", "&quot;")
+
+private fun fixed(d: Double, digits: Int) = "%.${digits}f".format(Locale.ROOT, d)
+
+private const val GPX_HEAD = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<gpx version=\"1.1\" creator=\"OpenWebMap\" xmlns=\"http://www.topografix.com/GPX/1/1\">\n"
+
+fun toGPX(places: List<SavedPlace>): String {
+    val wpts = places.joinToString("\n") { s ->
+        val p = s.place
+        val cmt = s.note?.let { "\n    <cmt>${xmlEscape(it)}</cmt>" }.orEmpty()
+        val desc = p.address?.let { "\n    <desc>${xmlEscape(it)}</desc>" }.orEmpty()
+        "  <wpt lat=\"${fixed(p.lngLat.lat, 7)}\" lon=\"${fixed(p.lngLat.lon, 7)}\">\n    <name>${xmlEscape(p.name)}</name>$cmt$desc\n  </wpt>"
+    }
+    return "$GPX_HEAD$wpts\n</gpx>\n"
+}
+
+/** A plain decimal ("50.94", "-1e-3"); not Kotlin's "1d", "0x1p3", "NaN" or "Infinity". */
+private val DECIMAL_NUMBER = Regex("^[+-]?(?:\\d+\\.?\\d*|\\.\\d+)(?:[eE][+-]?\\d+)?$")
+
+private fun number(text: String?): Double? = text?.trim()?.takeIf(DECIMAL_NUMBER::matches)?.toDoubleOrNull()
+
+private val CDATA = Regex("<!\\[CDATA\\[([\\s\\S]*?)]]>")
+private val NUMERIC_ENTITY = Regex("&#(\\d+);")
+
+private fun xmlUnescape(text: String): String = text
+    .replace(CDATA, "$1")
+    .replace("&lt;", "<")
+    .replace("&gt;", ">")
+    .replace("&quot;", "\"")
+    .replace("&apos;", "'")
+    .replace(NUMERIC_ENTITY) { m -> m.groupValues[1].toIntOrNull()?.takeIf { it in 1..0x10FFFF }?.let { String(Character.toChars(it)) } ?: "" }
+    .replace("&amp;", "&")
+    .trim()
+
+private fun valid(lon: Double, lat: Double) = lon.isFinite() && lat.isFinite() && abs(lon) <= 180 && abs(lat) <= 90
+
+private fun makePlace(
+    lon: Double,
+    lat: Double,
+    name: String?,
+    address: String? = null,
+    category: String? = null,
+    osm: Pair<String, Long>? = null,
+    note: String? = null,
+    list: String? = null,
+    label: PlaceLabel? = null,
+): SavedPlace {
+    val clean = name.orEmpty().replace(Regex("\\s+"), " ").trim().take(200)
+    val place = Place(
+        id = osm?.let { "${OSM_LETTERS[it.first]}${it.second}" } ?: "pin:${fixed(lon, 6)},${fixed(lat, 6)}",
+        name = clean.ifEmpty { "${fixed(lat, 5)}, ${fixed(lon, 5)}" },
+        lngLat = LngLat(lon, lat),
+        address = address,
+        category = category,
+        osmType = osm?.first,
+        osmId = osm?.second,
+    )
+    return SavedPlace(place, label, note, list)
+}
+
+private fun JsonElement?.string(): String? = (this as? JsonPrimitive)?.takeIf { it.isString }?.content
+
+private fun fromGeoJSON(data: JsonElement): List<SavedPlace> {
+    val obj = data as? JsonObject ?: return emptyList()
+    val features = if (obj["type"].string() == "FeatureCollection") (obj["features"] as? JsonArray).orEmpty() else listOf(obj)
+    val out = ArrayList<SavedPlace>()
+    for (f in features) {
+        val feature = f as? JsonObject ?: continue
+        val geometry = feature["geometry"] as? JsonObject ?: continue
+        if (geometry["type"].string() != "Point") continue
+        val coordinates = geometry["coordinates"] as? JsonArray ?: continue
+        val lon = (coordinates.getOrNull(0) as? JsonPrimitive)?.doubleOrNull ?: continue
+        val lat = (coordinates.getOrNull(1) as? JsonPrimitive)?.doubleOrNull ?: continue
+        if (!valid(lon, lat)) continue
+        val props = feature["properties"] as? JsonObject ?: JsonObject(emptyMap())
+        val osm = props["osm"].string()?.let { Regex("^([nwr])(\\d+)$").find(it) }
+            ?.let { m -> m.groupValues[2].toLongOrNull()?.let { OSM_TYPES.getValue(m.groupValues[1]) to it } }
+        out += makePlace(
+            lon,
+            lat,
+            props["name"].string() ?: props["title"].string(),
+            address = props["address"].string()?.take(300),
+            category = props["category"].string()?.take(100),
+            osm = osm,
+            note = props["note"].string()?.trim()?.ifEmpty { null }?.take(MAX_NOTE),
+            list = props["list"].string()?.replace(Regex("\\s+"), " ")?.trim()?.ifEmpty { null }?.take(MAX_LIST_NAME),
+            label = when (props["label"].string()) {
+                "home" -> PlaceLabel.HOME
+                "work" -> PlaceLabel.WORK
+                else -> null
+            },
+        )
+    }
+    return out
+}
+
+private fun tagText(xml: String, tag: String): String? =
+    Regex("<$tag(?:\\s[^>]*)?>([\\s\\S]*?)</$tag>", RegexOption.IGNORE_CASE).find(xml)?.let { xmlUnescape(it.groupValues[1]) }
+
+private fun attr(tag: String, name: String): Double =
+    number(Regex("\\s$name\\s*=\\s*[\"']([^\"']+)[\"']", RegexOption.IGNORE_CASE).find(tag)?.groupValues?.get(1)) ?: Double.NaN
+
+private val WPT = Regex("<wpt\\b([^>]*)>([\\s\\S]*?)</wpt>|<wpt\\b([^>]*)/>", RegexOption.IGNORE_CASE)
+
+private fun fromGPX(xml: String): List<SavedPlace> = WPT.findAll(xml).mapNotNull { m ->
+    val head = m.groups[1]?.value ?: m.groups[3]?.value.orEmpty()
+    val lat = attr(head, "lat")
+    val lon = attr(head, "lon")
+    if (!valid(lon, lat)) return@mapNotNull null
+    val body = m.groups[2]?.value.orEmpty()
+    makePlace(
+        lon,
+        lat,
+        tagText(body, "name"),
+        address = tagText(body, "desc")?.ifEmpty { null }?.take(300),
+        note = tagText(body, "cmt")?.ifEmpty { null }?.take(MAX_NOTE),
+    )
+}.toList()
+
+private val PLACEMARK = Regex("<Placemark\\b[^>]*>([\\s\\S]*?)</Placemark>", RegexOption.IGNORE_CASE)
+private val POINT = Regex("<Point\\b[^>]*>([\\s\\S]*?)</Point>", RegexOption.IGNORE_CASE)
+
+private fun fromKML(xml: String): List<SavedPlace> = PLACEMARK.findAll(xml).mapNotNull { m ->
+    val body = m.groupValues[1]
+    val point = POINT.find(body)?.groupValues?.get(1) ?: return@mapNotNull null
+    val coords = tagText(point, "coordinates") ?: return@mapNotNull null
+    val parts = coords.split(",").map { number(it) }
+    val lon = parts.getOrNull(0) ?: return@mapNotNull null
+    val lat = parts.getOrNull(1) ?: return@mapNotNull null
+    if (!valid(lon, lat)) return@mapNotNull null
+    makePlace(lon, lat, tagText(POINT.replaceFirst(body, ""), "name"))
+}.toList()
+
+/** Places from a GeoJSON, GPX or KML file (at most 1000). */
+fun parsePlaces(text: String): List<SavedPlace> {
+    val trimmed = text.trimStart()
+    val places = when {
+        trimmed.startsWith("{") -> runCatching { fromGeoJSON(Json.parseToJsonElement(trimmed)) }.getOrDefault(emptyList())
+        Regex("<gpx\\b", RegexOption.IGNORE_CASE).containsMatchIn(trimmed) -> fromGPX(trimmed)
+        Regex("<kml\\b", RegexOption.IGNORE_CASE).containsMatchIn(trimmed) -> fromKML(trimmed)
+        else -> emptyList()
+    }
+    return places.take(MAX_IMPORT)
+}
+
+/**
+ * Points of the track in a GPX file, in order; a route (`rtept`) only if there is no track,
+ * since files often carry both for the same way.
+ */
+fun parseTrack(text: String): List<LngLat> {
+    val track = pointsOf(text, "trkpt")
+    return if (track.size >= 2) track else pointsOf(text, "rtept")
+}
+
+private val LAT_ATTR = Regex("\\blat\\s*=\\s*[\"']([^\"']+)[\"']", RegexOption.IGNORE_CASE)
+private val LON_ATTR = Regex("\\blon\\s*=\\s*[\"']([^\"']+)[\"']", RegexOption.IGNORE_CASE)
+
+private fun pointsOf(text: String, tag: String): List<LngLat> =
+    Regex("<$tag\\b([^>]*)>?", RegexOption.IGNORE_CASE).findAll(text).mapNotNull { m ->
+        val attrs = m.groupValues[1]
+        val lat = number(LAT_ATTR.find(attrs)?.groupValues?.get(1)) ?: return@mapNotNull null
+        val lon = number(LON_ATTR.find(attrs)?.groupValues?.get(1)) ?: return@mapNotNull null
+        LngLat(lon, lat).takeIf { valid(lon, lat) }
+    }.toList()
+
+/**
+ * Adds imported places to the saved ones, skipping duplicates (same id). Home and work stay
+ * where they are: an imported label only counts if no saved place has it yet.
+ */
+fun mergePlaces(saved: List<SavedPlace>, imported: List<SavedPlace>): List<SavedPlace> {
+    val ids = saved.map { it.place.id }.toMutableSet()
+    val labels = saved.mapNotNull { it.label }.toMutableSet()
+    val added = imported.mapNotNull { p ->
+        if (!ids.add(p.place.id)) return@mapNotNull null
+        val label = p.label ?: return@mapNotNull p
+        if (!labels.add(label)) p.copy(label = null) else p
+    }
+    return saved + added
+}
+
+/** A route as a GPX track (+ its waypoints), for bike computers, navigation apps, archive. */
+fun toGPXRoute(name: String, shape: List<LngLat>, waypoints: List<Pair<String, LngLat>>): String {
+    val wpts = waypoints.joinToString("\n") { (n, at) ->
+        "  <wpt lat=\"${fixed(at.lat, 7)}\" lon=\"${fixed(at.lon, 7)}\">\n    <name>${xmlEscape(n)}</name>\n  </wpt>"
+    }
+    val pts = shape.joinToString("\n") { "      <trkpt lat=\"${fixed(it.lat, 6)}\" lon=\"${fixed(it.lon, 6)}\"/>" }
+    return "$GPX_HEAD  <metadata><name>${xmlEscape(name)}</name></metadata>\n$wpts\n  <trk>\n    <name>${xmlEscape(name)}</name>\n    <trkseg>\n$pts\n    </trkseg>\n  </trk>\n</gpx>\n"
+}

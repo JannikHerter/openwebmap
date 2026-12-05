@@ -13,10 +13,13 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.coroutines.flow.first
 import okhttp3.OkHttpClient
 import org.openwebmap.app.core.api.FileDownloads
 import org.openwebmap.app.core.offline.regionNear
 import org.openwebmap.app.location.anyFix
+import org.openwebmap.app.location.ageMs
 import org.openwebmap.app.data.Connectivity
 import org.openwebmap.app.data.Images
 import org.openwebmap.app.data.OfflineEngine
@@ -33,6 +36,11 @@ import org.openwebmap.app.core.api.Geocoder
 import org.openwebmap.app.core.api.Http
 import org.openwebmap.app.core.api.Router
 import org.openwebmap.app.core.api.PlacesApi
+import org.openwebmap.app.core.api.ChargingApi
+import org.openwebmap.app.core.api.ParkingApi
+import org.openwebmap.app.core.live.LiveSharing
+import org.openwebmap.app.data.LivePrefs
+import org.openwebmap.app.data.ReviewKeys
 import org.openwebmap.app.core.api.TrafficApi
 import org.openwebmap.app.core.api.TransitApi
 import org.openwebmap.app.core.nav.NavigationSession
@@ -114,6 +122,11 @@ class AppContainer(
         ) { _, _, _, _ -> offlineMapHere() }.distinctUntilChanged()
     }
 
+    /** `offlineActive` as it changes (offline mode switched, the connection gone or back). */
+    val offlineActiveChanges: Flow<Boolean> by lazy {
+        combine(settings.prefs.map { it.offline }.distinctUntilChanged(), connectivity.online) { _, _ -> offlineActive }.distinctUntilChanged()
+    }
+
     /** Search: the server, or the phone's regions when it doesn't answer or offline mode is on. */
     val searchHttp = SearchHttp(
         http,
@@ -123,6 +136,7 @@ class AppContainer(
         serverOf = { settings.serverUrl },
     )
     val geocoder = Geocoder(searchHttp, searchHttp::answersOnPhone, searchHttp.serverOnly) { strings.language }
+    val traffic = TrafficApi(http)
     val router = Router(
         RoutingHttp(
             http,
@@ -133,11 +147,16 @@ class AppContainer(
             serverOf = { settings.serverUrl },
         ),
         { strings.locale },
+        traffic,
         strings::arriveAtStop,
     )
-    val traffic = TrafficApi(http)
+    val charging = ChargingApi(http)
+    val parking = ParkingApi(http)
+    val lez = org.openwebmap.app.core.api.LezZones(http)
+    val junctions = org.openwebmap.app.core.trip.JunctionNetworks(http)
     val transit = TransitApi(http) { strings.language }
     val placeInfo = PlacesApi(http) { strings.language }
+    val reviewKeys = ReviewKeys(context)
     val images = Images(http)
     val places = PlaceStore(context, scope)
     val location: LocationProvider = locationOverride ?: LocationSource(context, scope)
@@ -151,10 +170,29 @@ class AppContainer(
     /** Ask to show notifications when navigation starts (UI tests can't answer system dialogs). */
     var askForNotifications = true
     private val voice = TtsVoice(context) { strings.locale }
-    private val navigationSession = NavigationSession(scope, router, traffic, strings, voice) { !offlineActive }
+    /** The maps on the screens, for landmarks at turns. */
+    val mapPois = org.openwebmap.app.map.MapPois()
+    private val navigationSession = NavigationSession(scope, router, traffic, strings, voice) { !offlineActive }.also { it.landmarks = mapPois }
     val navigation = NavigationController(context, scope, navigationSession, location, voice, settings)
 
+    /** The live location share this phone runs (ADR 0009). */
+    val live = LiveSharing(
+        scope, http, LivePrefs(context), location.fixes,
+        firstFix = {
+            if (!location.hasPermission || !location.isEnabled) null
+            else location.fixes.replayCache.lastOrNull()?.takeIf { it.ageMs() <= 30_000 }
+                ?: withTimeoutOrNull(15_000) { location.fixes.first() }
+        },
+        locationOk = { location.hasPermission && location.isEnabled },
+        serverUrl = { settings.serverUrl },
+        fixTimeMs = { System.currentTimeMillis() - it.ageMs() },
+    )
+
     init {
+        // a share that ran before the app was closed goes on (or is stopped, if that was asked)
+        live.resume()
+        // while it runs, the service keeps the positions coming with the app in the background
+        scope.launch { live.state.map { it?.running == true }.distinctUntilChanged().collect(navigation::setLiveSharing) }
         // another server set: whose begun downloads are whose changes
         scope.launch { settings.prefs.map { it.serverUrl }.distinctUntilChanged().drop(1).collect { offline.refreshBegun() } }
         // offline mode switched, the connection gone: navigation's traffic goes with it at once

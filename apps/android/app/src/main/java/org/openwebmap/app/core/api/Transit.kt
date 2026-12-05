@@ -46,6 +46,8 @@ internal data class MotisRental(
     val systemName: String? = null,
     val formFactor: String? = null,
     val fromStationName: String? = null,
+    val rentalUriWeb: String? = null,
+    val url: String? = null,
 )
 
 @Serializable
@@ -156,6 +158,10 @@ data class TransitLeg(
     /** A shared bike or scooter: whose it is and where it stands. */
     val rentalSystem: String? = null,
     val rentalStation: String? = null,
+    /** GBFS form factor: BICYCLE, SCOOTER_STANDING, MOPED, CAR … */
+    val rentalFormFactor: String? = null,
+    /** The operator's page for renting it (https only). */
+    val rentalUrl: String? = null,
     val vehicle: VehicleKind? = null,
     val departureDelayMin: Int? = null,
     val arrivalDelayMin: Int? = null,
@@ -385,7 +391,13 @@ internal fun parseLeg(leg: MotisLeg): TransitLeg {
         stepsUnchecked = leg.steps != true && leg.stepsUnchecked == true,
     )
     if (leg.mode == "RENTAL") {
-        out = out.copy(rentalSystem = leg.rental?.systemName.orEmpty(), rentalStation = leg.rental?.fromStationName?.takeIf { it.isNotEmpty() })
+        val r = leg.rental
+        out = out.copy(
+            rentalSystem = r?.systemName.orEmpty(),
+            rentalStation = r?.fromStationName?.takeIf { it.isNotEmpty() },
+            rentalFormFactor = r?.formFactor,
+            rentalUrl = listOfNotNull(r?.rentalUriWeb, r?.url).firstOrNull { it.startsWith("https://") },
+        )
     }
     if (street == null) {
         val vehicle = vehicleKind(leg.mode)
@@ -493,6 +505,26 @@ val TRANSIT_SOURCES: List<Pair<String, String>> = listOf(
 /** "DELFI e.V. (CC BY 4.0) · OpenOV (CC0) · …" */
 fun transitCredits(): String = TRANSIT_SOURCES.joinToString(" · ") { (name, licence) -> "$name ($licence)" }
 
+/** The shared vehicles' feeds (GBFS) of the transit service (web: transit/sources.ts `SHARING_SOURCES`). */
+val SHARING_SOURCES: List<Pair<String, String>> = listOf(
+    "MobiData BW" to "DL-DE-BY-2.0",
+    "nextbike" to "CC0",
+    "JCDecaux" to "Licence Ouverte",
+    "Donkey Republic" to "CC0",
+    "esel.ac" to "CC BY 4.0",
+)
+
+fun sharingCredits(): String = SHARING_SOURCES.joinToString(" · ") { (name, licence) -> "$name ($licence)" }
+
+/** What kind of shared vehicle a rental leg rides (web: TransitPanel's RentalLegView). */
+enum class RentalKind { BIKE, SCOOTER, CAR }
+
+fun rentalKind(formFactor: String?): RentalKind = when {
+    formFactor == "CAR" -> RentalKind.CAR
+    formFactor?.startsWith("SCOOTER") == true || formFactor == "MOPED" -> RentalKind.SCOOTER
+    else -> RentalKind.BIKE
+}
+
 // ---- Requests ----------------------------------------------------------------------------
 
 /** No connection could be planned (`noRoute`: none exists, as far as the data goes). */
@@ -512,6 +544,10 @@ data class TransitQuery(
     val wheelchair: Boolean = false,
     /** Local and regional transport only ([REGIONAL_MODES]). */
     val regionalOnly: Boolean = false,
+    /** Shared bikes and scooters (GBFS) before, after or instead of transit. */
+    val sharing: Boolean = false,
+    /** One connection in the next half hour: the time on the transit tab (web: motis.ts `quick`). */
+    val quick: Boolean = false,
 )
 
 /**
@@ -528,6 +564,9 @@ internal val REGIONAL_MODES = listOf(
     "FUNICULAR", "AERIAL_LIFT", "CABLE_CAR", "OTHER",
 )
 
+/** The quickest of the plan's connections, in seconds (web: DirectionsPanel.tsx `shortest`). */
+fun quickestS(plan: TransitPlan): Double? = plan.itineraries.minOfOrNull { it.durationS }
+
 /** Marks our cursors of a plan with long walks: its pages need the same limits. */
 private const val LONG_WALK = "long:"
 
@@ -535,7 +574,9 @@ private fun long(cursor: String?) = cursor?.let { LONG_WALK + it }
 
 private fun latLon(p: LngLat) = String.format(Locale.ROOT, "%.6f,%.6f", p.lat, p.lon)
 
-internal fun planQuery(q: TransitQuery, language: String): List<Pair<String, String>> {
+internal fun planQuery(query: TransitQuery, language: String): List<Pair<String, String>> {
+    // shared bikes and scooters are no option in a wheelchair
+    val q = if (query.wheelchair) query.copy(sharing = false) else query
     val long = q.longWalk || q.cursor?.startsWith(LONG_WALK) == true
     val walk = if (long) "2700" else "900"
     return buildList {
@@ -545,16 +586,22 @@ internal fun planQuery(q: TransitQuery, language: String): List<Pair<String, Str
         // walk up to 15 min to the first and from the last stop (45 min when that finds nothing)
         add("maxPreTransitTime" to walk)
         add("maxPostTransitTime" to walk)
-        add("directModes" to "WALK")
-        add("maxDirectTime" to "3600")
+        add("directModes" to if (q.sharing) "WALK,RENTAL" else "WALK")
+        // with rental vehicles MOTIS searches every bike/scooter route up to this long, which is
+        // slow (7 s for 60 min, 3 s for 30 min in Berlin, 2–3× that under load)
+        add("maxDirectTime" to if (q.sharing) "1200" else "3600")
         // stop names, track numbers … in the UI language where feeds have translations
         add("language" to language)
-        add("numItineraries" to "5")
-        add("searchWindow" to "3600")
+        add("numItineraries" to if (q.quick) "1" else "5")
+        add("searchWindow" to if (q.quick) "1800" else "3600")
         add("detailedTransfers" to "false")
         add("joinInterlinedLegs" to "false")
         q.time?.let { add("time" to Instant.ofEpochMilli(it).toString()) }
         q.cursor?.let { add("pageCursor" to it.removePrefix(LONG_WALK)) }
+        if (q.sharing) {
+            add("preTransitModes" to "WALK,RENTAL")
+            add("postTransitModes" to "WALK,RENTAL")
+        }
         if (q.wheelchair) add("pedestrianProfile" to "WHEELCHAIR")
         if (q.regionalOnly) add("transitModes" to REGIONAL_MODES.joinToString(","))
     }

@@ -1,0 +1,208 @@
+package org.openwebmap.app.core.api
+
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Deferred
+import kotlinx.serialization.Serializable
+import org.openwebmap.app.core.geo.BBox
+import org.openwebmap.app.core.geo.LngLat
+import org.openwebmap.app.core.geo.distanceM
+import org.openwebmap.app.core.geo.encodePolyline
+import org.openwebmap.app.core.model.Place
+import java.time.Instant
+import java.util.Locale
+import kotlin.math.cos
+import kotlin.math.max
+
+/*
+ * Live charging locations from our places service (`/v1/charging`): the NL and LU feeds with
+ * live availability, and the German register. A port of the web app's charging/charging.ts
+ * and the types of packages/shared ("ChargeLocation").
+ */
+
+@Serializable
+data class ChargeConnectors(
+    /** type2, ccs, chademo, type1, other. */
+    val plug: String = "other",
+    val powerKw: Double = 0.0,
+    val dc: Boolean = false,
+    val total: Int = 0,
+    /** Live: connectors free right now (null = no live data). */
+    val available: Int? = null,
+)
+
+@Serializable
+data class ChargeLocation(
+    val id: String,
+    val lngLat: List<Double>,
+    val name: String? = null,
+    val operator: String? = null,
+    val address: String? = null,
+    val connectors: List<ChargeConnectors> = emptyList(),
+    /** When the operator last reported (ISO). */
+    val updated: String? = null,
+    /** ndw, chargy: live availability; bnetza: the German register (no live state). */
+    val source: String = "bnetza",
+) {
+    val at: LngLat get() = LngLat(lngLat.getOrElse(0) { 0.0 }, lngLat.getOrElse(1) { 0.0 })
+}
+
+@Serializable
+data class ChargingResponse(
+    val locations: List<ChargeLocation> = emptyList(),
+    /** Per source: when we last fetched it successfully (ISO). */
+    val fetched: Map<String, String> = emptyMap(),
+)
+
+/** Answers of the last minute are reused (live counts change every few minutes). */
+private const val REUSE_MS = 60_000L
+
+class ChargingApi(private val http: Http, private val nowMs: () -> Long = System::currentTimeMillis) {
+    private class Recent(val box: BBox, val minKw: Double, val at: Long, val res: Deferred<ChargingResponse>)
+
+    private val recent = ArrayList<Recent>()
+
+    private suspend fun fetch(path: String, query: List<Pair<String, String>>): ChargingResponse {
+        val res = http.get(path, query)
+        // an error isn't "no chargers here": callers decide what to say
+        if (!res.ok) throw ApiException("charging: HTTP ${res.status}")
+        return runCatching { lenientJson.decodeFromString<ChargingResponse>(res.body) }.getOrNull()
+            ?: throw ApiException("charging: no answer")
+    }
+
+    /** Live charging locations in a box, only those with a connector at least `minKw` fast. */
+    suspend fun inBox(box: BBox, minKw: Double = 0.0): ChargingResponse {
+        // the list's area answers its stations' availability and a card opened from it
+        val now = nowMs()
+        val hit = synchronized(recent) {
+            recent.firstOrNull {
+                it.minKw <= minKw && now - it.at < REUSE_MS && it.box.west <= box.west && it.box.south <= box.south &&
+                    it.box.east >= box.east && it.box.north >= box.north
+            }
+        }
+        if (hit != null) {
+            val res = runCatching { hit.res.await() }.getOrNull()
+            if (res != null) {
+                return res.copy(
+                    locations = res.locations.filter { l ->
+                        val (lon, lat) = l.at
+                        lon >= box.west && lon <= box.east && lat >= box.south && lat <= box.north &&
+                            (minKw <= 0 || l.connectors.any { it.powerKw >= minKw })
+                    },
+                )
+            }
+        }
+        val bbox = listOf(box.west, box.south, box.east, box.north).joinToString(",") { String.format(Locale.ROOT, "%.5f", it) }
+        val pending = CompletableDeferred<ChargingResponse>()
+        val entry = Recent(box, minKw, now, pending)
+        try {
+            val res = fetch("/api/places/v1/charging", buildList {
+                add("bbox" to bbox)
+                if (minKw > 0) add("minKw" to number(minKw))
+            })
+            pending.complete(res)
+            // a full answer (the service sends at most 500) may have left some out: not reusable
+            if (res.locations.size < 500) {
+                synchronized(recent) {
+                    recent.add(0, entry)
+                    while (recent.size > 4) recent.removeAt(recent.lastIndex)
+                }
+            }
+            return res
+        } catch (e: Exception) {
+            pending.completeExceptionally(e)
+            throw e
+        }
+    }
+
+    /** Chargers within `withinM` of a stretch of route (at most ~300 km), nearest to it first. */
+    suspend fun along(line: List<LngLat>, minKw: Double = 0.0, withinM: Double = 2000.0): ChargingResponse =
+        fetch("/api/places/v1/charging/along", buildList {
+            add("line" to encodePolyline(line, 5))
+            add("within" to number(withinM))
+            if (minKw > 0) add("minKw" to number(minKw))
+        })
+}
+
+private fun number(v: Double) = if (v == Math.floor(v)) v.toLong().toString() else v.toString()
+
+private val SOCKET_TAG = mapOf("type2" to "socket:type2", "ccs" to "socket:type2_combo", "chademo" to "socket:chademo", "type1" to "socket:type1")
+
+/**
+ * A feed location as a place for the charging list: many stations in the NL/LU feeds have no
+ * name in OSM and so aren't in the search index. Plugs and power become OSM-style tags, so the
+ * plug filters work for them too.
+ */
+fun placeFromLocation(loc: ChargeLocation, fallbackName: String): Place {
+    val tags = LinkedHashMap<String, String>()
+    for (c in loc.connectors) {
+        val key = SOCKET_TAG[c.plug] ?: continue
+        tags[key] = ((tags[key]?.toIntOrNull() ?: 0) + c.total).toString()
+        val output = "$key:output"
+        val kw = max(c.powerKw, tags[output]?.substringBefore(' ')?.toDoubleOrNull() ?: 0.0)
+        tags[output] = "${number(kw)} kW"
+    }
+    loc.operator?.let { tags["operator"] = it }
+    return Place(
+        id = "charging:${loc.source}:${loc.id}",
+        name = loc.name?.takeIf { it.isNotEmpty() } ?: loc.operator?.takeIf { it.isNotEmpty() } ?: fallbackName,
+        lngLat = loc.at,
+        category = "amenity=charging_station",
+        tags = tags,
+        address = loc.address,
+    )
+}
+
+private fun simple(s: String) = s.lowercase().replace(Regex("[^a-z0-9]+"), "")
+
+/** Whether an OSM name ("TotalEnergies Laadpunt") names this feed location's operator. */
+fun namesOperator(name: String?, loc: ChargeLocation): Boolean {
+    val n = simple(name.orEmpty())
+    if (n.length < 3) return false
+    return listOf(loc.operator, loc.name).any { o ->
+        val k = simple(o.orEmpty())
+        k.length >= 3 && (n.contains(k) || k.contains(n))
+    }
+}
+
+/**
+ * The feed location for an OSM charging station: the nearest one within `maxM`, or up to
+ * `sameNameM` when the OSM name names its operator (feeds and OSM often place a site at
+ * different ends of a car park).
+ */
+fun nearestLocation(locations: List<ChargeLocation>, at: LngLat, maxM: Double = 60.0, name: String? = null, sameNameM: Double = 200.0): ChargeLocation? {
+    var best: ChargeLocation? = null
+    var bestD = Double.POSITIVE_INFINITY
+    for (l in locations) {
+        val d = distanceM(at, l.at)
+        val limit = if (namesOperator(name, l)) sameNameM else maxM
+        if (d <= limit && d < bestD) {
+            best = l
+            bestD = d
+        }
+    }
+    return best
+}
+
+/** Free / total connectors over all plugs, if the location has live data. */
+data class Availability(val free: Int, val total: Int)
+
+fun availability(loc: ChargeLocation): Availability? {
+    if (loc.connectors.any { it.available == null }) return null
+    return Availability(loc.connectors.sumOf { it.available ?: 0 }, loc.connectors.sumOf { it.total })
+}
+
+/** A status this old (a station that stopped reporting) is no "free" in a list. */
+private const val STALE_MS = 24 * 3_600_000L
+
+/** Whether the operator reported the status recently (or the feed has no times at all). */
+fun freshStatus(loc: ChargeLocation, nowMs: Long = System.currentTimeMillis()): Boolean {
+    val t = loc.updated?.let { runCatching { Instant.parse(it).toEpochMilli() }.getOrNull() } ?: return true
+    return nowMs - t <= STALE_MS
+}
+
+/** Box of ±`m` metres around a point. */
+fun boxAround(at: LngLat, m: Double): BBox {
+    val dLat = m / 111_320
+    val dLon = m / (111_320 * cos(Math.toRadians(at.lat)))
+    return BBox(at.lon - dLon, at.lat - dLat, at.lon + dLon, at.lat + dLat)
+}

@@ -1,6 +1,9 @@
 package org.openwebmap.app.core.text
 
 import org.openwebmap.app.core.geo.LngLat
+import org.openwebmap.app.core.live.LiveLink
+import org.openwebmap.app.core.live.parseLiveLink
+import org.openwebmap.app.core.model.Place
 import java.net.URLDecoder
 
 /*
@@ -13,6 +16,36 @@ sealed interface Incoming {
     /** `navigate`: the sender asked for directions there, not just to see it. */
     data class Spot(val lngLat: LngLat, val name: String? = null, val navigate: Boolean = false) : Incoming
     data class Query(val query: String, val navigate: Boolean = false) : Incoming
+
+    /** Someone's live location (`<server>/?live=…#k=…`); `link` null: a link of another server. */
+    data class Live(val link: LiveLink?) : Incoming
+
+    /** A place link of the web app (`?place=lon,lat&name=…&osm=n123&cat=…`). */
+    data class Open(val place: Place) : Incoming
+
+    /** Saved places sent from another device (`#import=…`, see Transfer.kt): added when the user says so. */
+    data class Import(val value: String) : Incoming
+
+    /**
+     * A trip of the web app (`?dir=…&mode=…`, see Share.kt `directionsLink`): start (null: the
+     * device's position), stops, destination; the web app's `mode`; the link's other parameters
+     * for `routeOptionsFrom`; when to leave or arrive.
+     */
+    data class Directions(
+        val stops: List<Place?>,
+        val mode: String,
+        val params: Map<String, String>,
+        val timeMs: Long? = null,
+        val arriveBy: Boolean = false,
+    ) : Incoming
+}
+
+private val LIVE_LINK = Regex("\\bhttps?://\\S*[?&]live=[A-Za-z0-9_-]{16}\\S*", RegexOption.IGNORE_CASE)
+
+/** A live location link in a shared text or an opened address: of our server, or of another one. */
+fun liveIn(text: String, serverUrl: String): Incoming.Live? {
+    val link = LIVE_LINK.find(text)?.value ?: return null
+    return Incoming.Live(parseLiveLink(link, serverUrl))
 }
 
 /** A plain decimal number: not what else Kotlin's toDouble() reads ("52.37d", "1f", hex floats, "NaN"). */
@@ -37,6 +70,83 @@ private fun queryParams(query: String): Map<String, String> {
         if (key !in out) out[key] = decode(pair.substringAfter('=', ""))
     }
     return out
+}
+
+private val OSM_PARAM = Regex("^([nwr])(\\d+)$")
+private val CATEGORY_PARAM = Regex("^[a-z_:]+=[a-z0-9_;:-]+$", RegexOption.IGNORE_CASE)
+
+/**
+ * The place in a link of the web app (`https://…/?place=6.958,50.941&name=Kölner%20Dom&osm=w1`),
+ * as its lib/url.ts reads it; null for any other link. Of any server: the link holds the place,
+ * nothing is asked of that server.
+ */
+fun placeLinkIn(text: String): Incoming.Open? {
+    val link = Regex("\\bhttps?://\\S*[?&]place=\\S*", RegexOption.IGNORE_CASE).find(text)?.value ?: return null
+    val params = queryParams(link.substringBefore('#').substringAfter('?', ""))
+    val value = params["place"] ?: return null
+    val parts = value.split(',')
+    if (parts.size != 2 || parts.any { it.isBlank() }) return null
+    val lon = number(parts[0]) ?: return null
+    val lat = number(parts[1]) ?: return null
+    if (lon !in -180.0..180.0 || lat !in -90.0..90.0) return null
+    val name = params["name"]?.take(MAX_NAME)?.ifBlank { null }
+    val osm = params["osm"]?.let(OSM_PARAM::find)
+    val osmType = osm?.let { mapOf("n" to "node", "w" to "way", "r" to "relation").getValue(it.groupValues[1]) }
+    val osmId = osm?.groupValues?.get(2)?.toLongOrNull()
+    return Incoming.Open(
+        Place(
+            id = if (osmType != null && osmId != null) "${osm.groupValues[1]}$osmId" else "pin:$value",
+            name = name ?: "%.5f, %.5f".format(java.util.Locale.ROOT, lat, lon),
+            lngLat = LngLat(lon, lat),
+            // the category decides the icon and e.g. whether a station shows departures
+            category = params["cat"]?.takeIf(CATEGORY_PARAM::matches),
+            osmType = osmType.takeIf { osmId != null },
+            osmId = osmId.takeIf { osmType != null },
+            isPin = osmId == null && name == null,
+        ),
+    )
+}
+
+private val WEB_MODES = setOf("auto", "bicycle", "pedestrian", "transit")
+
+/** At most a start, 25 stops and a destination, as the app plans them. */
+private const val MAX_STOPS = 27
+
+/**
+ * The trip in a link of the web app (`https://…/?dir=6.95,50.94;6.97,50.93&names=A|B&mode=auto`),
+ * as its lib/url.ts reads it; null for any other link, or one without a destination. Of any
+ * server, like a place link.
+ */
+fun directionsLinkIn(text: String): Incoming.Directions? {
+    val link = Regex("\\bhttps?://\\S*[?&]dir=\\S*", RegexOption.IGNORE_CASE).find(text)?.value ?: return null
+    val params = queryParams(link.substringBefore('#').substringAfter('?', ""))
+    val parts = params["dir"]?.split(';')?.takeIf { it.size in 2..MAX_STOPS } ?: return null
+    val names = params["names"].orEmpty().split('|')
+    val charging = params["chg"].orEmpty().split(',').mapNotNull { it.toIntOrNull() }.toSet()
+    val stops = parts.mapIndexed { i, part ->
+        val xy = part.split(',')
+        if (xy.size != 2 || xy.any { it.isBlank() }) return@mapIndexed null
+        val lon = number(xy[0])
+        val lat = number(xy[1])
+        if (lon == null || lat == null || lon !in -180.0..180.0 || lat !in -90.0..90.0) return@mapIndexed null
+        Place(
+            id = "pin:$part",
+            name = names.getOrNull(i)?.take(MAX_NAME)?.ifBlank { null } ?: "%.5f, %.5f".format(java.util.Locale.ROOT, lat, lon),
+            lngLat = LngLat(lon, lat),
+            isPin = true,
+            category = "amenity=charging_station".takeIf { i in charging && i > 0 && i < parts.size - 1 },
+        )
+    }
+    // the app plans to a destination; stops on the way that aren't places are left out
+    if (stops.last() == null) return null
+    val time = params["at"]?.let { runCatching { java.time.Instant.parse(it).toEpochMilli() }.getOrNull() }
+    return Incoming.Directions(
+        stops = listOf(stops.first()) + stops.drop(1).dropLast(1).filterNotNull() + stops.last(),
+        mode = params["mode"]?.takeIf { it in WEB_MODES } ?: "auto",
+        params = params,
+        timeMs = time,
+        arriveBy = params["arrive"] == "1" && time != null,
+    )
 }
 
 /** Names from other apps are shown as titles: bounded. */

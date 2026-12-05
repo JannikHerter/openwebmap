@@ -17,20 +17,25 @@ import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonArray
 import kotlinx.serialization.json.putJsonObject
 import org.openwebmap.app.core.geo.LngLat
+import org.openwebmap.app.core.geo.bearingDeg
 import org.openwebmap.app.core.geo.chunkShape
 import org.openwebmap.app.core.geo.decodePolyline
 import org.openwebmap.app.core.geo.distanceM
 import org.openwebmap.app.core.geo.encodePolyline
 import org.openwebmap.app.core.geo.lineLength
+import org.openwebmap.app.core.model.BikeType
 import org.openwebmap.app.core.model.CongestionLevel
 import org.openwebmap.app.core.model.CongestionSpan
 import org.openwebmap.app.core.model.Maneuver
 import org.openwebmap.app.core.model.ManeuverSign
 import org.openwebmap.app.core.model.ElevationProfile
+import org.openwebmap.app.core.model.EventGeometry
+import org.openwebmap.app.core.model.Lane
 import org.openwebmap.app.core.model.Route
 import org.openwebmap.app.core.model.RouteOptions
 import org.openwebmap.app.core.model.SpeedLimitSpan
 import org.openwebmap.app.core.model.TravelMode
+import org.openwebmap.app.core.model.Vehicle
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -39,7 +44,7 @@ import kotlin.math.roundToInt
 
 /*
  * Routing (/api/route: Valhalla). A port of the web app's directions/valhalla.ts,
- * routeTraffic.ts and the speed limits of routeDetails.ts: the same requests, so the same
+ * routeTraffic.ts and the speed limits and lanes of routeDetails.ts: the same requests, so the same
  * routes, times and live-traffic handling.
  */
 
@@ -150,7 +155,7 @@ internal fun readsAsRoute(body: String): Boolean = runCatching {
         turns.all { m -> (m as? kotlinx.serialization.json.JsonObject)?.let { number(it["type"]) && number(it["begin_shape_index"]) } == true }
 }.getOrDefault(false)
 
-internal fun toRoute(trip: VTrip, id: String, mode: TravelMode, arriveAtStop: (Int) -> String): Route {
+internal fun toRoute(trip: VTrip, id: String, mode: TravelMode, costing: String = mode.costing, arriveAtStop: (Int) -> String): Route {
     val shape = ArrayList<LngLat>()
     val maneuvers = ArrayList<Maneuver>()
     trip.legs.forEachIndexed { legIndex, leg ->
@@ -189,6 +194,7 @@ internal fun toRoute(trip: VTrip, id: String, mode: TravelMode, arriveAtStop: (I
     return Route(
         id = id,
         mode = mode,
+        costing = costing,
         shape = shape,
         maneuvers = maneuvers,
         lengthM = trip.summary.length * 1000,
@@ -255,11 +261,36 @@ internal fun toElevation(trip: VTrip): ElevationProfile? {
 
 private val LIVE_SPEEDS = listOf("freeflow", "constrained", "predicted", "current")
 
-/** Valhalla `costing_options` for a request. */
+/** Valhalla's costing for a mode and the vehicle or bike chosen (web: valhalla.ts `costingFor`). */
+fun costingFor(mode: TravelMode, options: RouteOptions): String =
+    if (mode == TravelMode.CAR) options.vehicle.costing else mode.costing
+
+// Valhalla bicycle types: Road 25 km/h, Hybrid ("city") 18, Cross 20, Mountain 16 by default
+private fun JsonObjectBuilder.bike(type: BikeType) {
+    when (type) {
+        BikeType.CITY -> put("bicycle_type", "Hybrid")
+        BikeType.ROAD -> {
+            put("bicycle_type", "Road")
+            put("use_roads", 0.6)
+        }
+        BikeType.MOUNTAIN -> {
+            put("bicycle_type", "Mountain")
+            put("avoid_bad_surfaces", 0.0)
+        }
+        // pedelecs assist up to 25 km/h; hills matter much less
+        BikeType.EBIKE -> {
+            put("bicycle_type", "Hybrid")
+            put("cycling_speed", 22)
+            put("use_hills", 0.8)
+        }
+    }
+}
+
+/** Valhalla `costing_options` for a request (web: valhalla.ts `costingOptions`). */
 internal fun costingOptions(mode: TravelMode, options: RouteOptions, live: Boolean): JsonObject {
     val ferry = if (options.avoidFerries) 0.0 else 0.5
     return buildJsonObject {
-        putJsonObject(mode.costing) {
+        putJsonObject(costingFor(mode, options)) {
             put("use_ferry", ferry)
             when (mode) {
                 TravelMode.CAR -> {
@@ -268,9 +299,15 @@ internal fun costingOptions(mode: TravelMode, options: RouteOptions, live: Boole
                     put("use_highways", if (options.avoidHighways) 0.0 else 0.5)
                     // "current" = live traffic written by the traffic service into Valhalla
                     putJsonArray("speed_types") { (if (live) LIVE_SPEEDS else LIVE_SPEEDS.dropLast(1)).forEach { add(it) } }
+                    // fuel-saving: Valhalla plans (and times) the trip at no more than 100 km/h
+                    if (options.eco && options.vehicle != Vehicle.TRUCK) put("top_speed", 100)
+                    if (options.vehicle == Vehicle.TRUCK) {
+                        put("height", options.truckHeightM.coerceIn(1.5, 5.0))
+                        put("weight", options.truckWeightT.coerceIn(2.0, 60.0))
+                    }
                 }
-                TravelMode.BIKE -> put("bicycle_type", "Hybrid")
-                TravelMode.WALK -> Unit
+                TravelMode.BIKE -> bike(options.bikeType)
+                TravelMode.WALK -> if (options.wheelchair) put("type", "wheelchair")
             }
         }
     }
@@ -317,7 +354,66 @@ internal data class VEdge(
 )
 
 @Serializable
+internal data class VCell(val time: Double? = null)
+
+@Serializable
+internal data class VMatrix(val sources_to_targets: List<List<VCell>> = emptyList())
+
+/** At most this many points of an imported track in one request (web: valhalla.ts). */
+private const val MAX_TRACK_POINTS = 1500
+
+@Serializable
 internal data class VTrace(val shape: String? = null, val edges: List<VEdge>? = null)
+
+@Serializable
+internal data class OsrmLane(val indications: List<String> = emptyList(), val valid: Boolean = false, val valid_indication: String? = null)
+
+@Serializable
+internal data class OsrmIntersection(val location: List<Double> = emptyList(), val lanes: List<OsrmLane>? = null)
+
+@Serializable
+internal data class OsrmStep(val intersections: List<OsrmIntersection> = emptyList())
+
+@Serializable
+internal data class OsrmLeg(val steps: List<OsrmStep> = emptyList())
+
+@Serializable
+internal data class OsrmMatching(val legs: List<OsrmLeg> = emptyList())
+
+@Serializable
+internal data class OsrmTrace(val matchings: List<OsrmMatching>? = null)
+
+/** A maneuver's lanes are those of an OSRM step that begins this close to it. */
+private const val LANE_MATCH_M = 15.0
+
+/**
+ * Lanes before the route's maneuvers, by maneuver index, from trace_route answers in OSRM format
+ * (web: routeDetails.ts `lanesOf`). OSRM step i's first intersection holds the lanes for its
+ * turn; only where some lanes are wrong (all valid says nothing). Matched by position: chunked
+ * and multi-leg traces don't line up one to one with the maneuvers.
+ */
+internal fun lanesAtManeuvers(traces: List<OsrmTrace?>, route: Route): Map<Int, List<Lane>> {
+    val atManeuvers = ArrayList<Pair<LngLat, List<Lane>>>()
+    for (trace in traces) {
+        for (matching in trace?.matchings.orEmpty()) {
+            for (leg in matching.legs) {
+                for (step in leg.steps) {
+                    val first = step.intersections.firstOrNull() ?: continue
+                    val lanes = first.lanes
+                    if (lanes.isNullOrEmpty() || lanes.all { it.valid } || first.location.size < 2) continue
+                    atManeuvers += LngLat(first.location[0], first.location[1]) to
+                        lanes.map { Lane(it.indications, it.valid, it.valid_indication?.takeIf { v -> v.isNotEmpty() }) }
+                }
+            }
+        }
+    }
+    val out = LinkedHashMap<Int, List<Lane>>()
+    route.maneuvers.forEachIndexed { i, m ->
+        val point = route.shape.getOrNull(m.beginShapeIndex) ?: return@forEachIndexed
+        atManeuvers.firstOrNull { distanceM(it.first, point) < LANE_MATCH_M }?.let { out[i] = it.second }
+    }
+    return out
+}
 
 /** Busy stretches from trace_attributes edges and the shape they index into. */
 internal fun congestionSpans(edges: List<VEdge>, shape: List<LngLat>): List<CongestionSpan> {
@@ -400,12 +496,46 @@ private fun tripTime(body: String): Double? = runCatching {
 private const val EDGE_WALK_FAILED = 443
 
 /** Valhalla's `max_distance` per costing (scripts/data/valhalla-limits.sh), straight line. */
-private val MODE_LIMIT_M = mapOf(TravelMode.BIKE to 300_000.0, TravelMode.WALK to 100_000.0)
+private val COSTING_LIMIT_M = mapOf("bicycle" to 300_000.0, "pedestrian" to 100_000.0, "motor_scooter" to 300_000.0)
+
+/** Valhalla maneuver types a wheelchair can't take (elevators, type 39, are fine): steps, escalator. */
+private val STEPS = setOf(40, 41)
+
+/** Valhalla's limit on `exclude_locations` as the web app keeps it. */
+private const val MAX_EXCLUDED = 20
+
+/** A car trip planned ahead: leaving at `atMs`, or arriving by it. */
+data class PlannedTime(val atMs: Long, val arriveBy: Boolean = false)
+
+/** Valhalla reads `date_time` as local time at the start of the route: all of our countries share one zone. */
+internal fun valhallaDateTime(ms: Long): String = VALHALLA_TIME.format(Instant.ofEpochMilli(ms).atZone(GERMANY))
+
+/**
+ * Spots along a scheduled closure for `exclude_locations`, in its driving direction: a
+ * quarter, half and three quarters in, since one spot only excludes the road it snaps to and a
+ * closure can run over several (web: valhalla.ts `closureSpots`).
+ */
+fun closureSpots(geometry: EventGeometry): List<ExcludedSpot> {
+    if (geometry is EventGeometry.Point) return listOf(ExcludedSpot(geometry.at.lon, geometry.at.lat))
+    val line = geometry.points
+    if (line.size < 2) return emptyList()
+    val picks = listOf(0.25, 0.5, 0.75).map { f -> minOf(line.size - 2, Math.floor((line.size - 1) * f).toInt()) }.distinct()
+    return picks.map { i ->
+        ExcludedSpot(line[i].lon, line[i].lat, Math.round(bearingDeg(line[i], line[i + 1])).toInt().mod(360), headingTolerance = 45)
+    }
+}
+
+/** Whether a route still has steps or escalators (no step-free way was found). */
+fun hasSteps(route: Route): Boolean = route.maneuvers.any { it.type in STEPS }
+
+private fun tripHasSteps(trip: VTrip) = trip.legs.any { leg -> leg.maneuvers.any { it.type in STEPS } }
 
 class Router(
     private val http: Http,
     /** BCP-47 tag for Valhalla's instructions ("de-DE"). */
     private val locale: () -> String,
+    /** The closures scheduled along a trip planned ahead (none without). */
+    private val traffic: TrafficApi? = null,
     /** "Arrive at stop 2" in the UI language. */
     private val arriveAtStop: (Int) -> String,
 ) {
@@ -420,6 +550,7 @@ class Router(
         exclude: List<ExcludedSpot> = emptyList(),
         /** An extra question (our alternatives): the server only, no second try without the time. */
         probe: Boolean = false,
+        planned: PlannedTime? = null,
     ): VResponse {
         val body = buildJsonObject {
             putJsonArray("locations") {
@@ -442,7 +573,7 @@ class Router(
                     )
                 }
             }
-            put("costing", mode.costing)
+            put("costing", costingFor(mode, options))
             put("costing_options", costingOptions(mode, options, live))
             putJsonObject("directions_options") {
                 put("units", "kilometers")
@@ -466,8 +597,17 @@ class Router(
             if (waypoints.size == 2 && alternates > 0) put("alternates", alternates)
             // the heights along the way, for the previews of bike and walking routes
             if (mode != TravelMode.CAR && alternates > 0) put("elevation_interval", ELEVATION_INTERVAL_M.toInt())
-            // type 0 = leave now (live and time-dependent speeds)
-            if (mode == TravelMode.CAR && timed) putJsonObject("date_time") { put("type", 0) }
+            // type 0 = leave now (live and time-dependent speeds), 1 = depart at, 2 = arrive by
+            if (mode == TravelMode.CAR && timed) {
+                putJsonObject("date_time") {
+                    if (planned == null) {
+                        put("type", 0)
+                    } else {
+                        put("type", if (planned.arriveBy) 2 else 1)
+                        put("value", valhallaDateTime(planned.atMs))
+                    }
+                }
+            }
         }
         val res = try {
             if (probe) http.postJsonToServer("/api/route/route", body.toString()) else http.postJson("/api/route/route", body.toString())
@@ -480,7 +620,7 @@ class Router(
         // path now. The route outside those hours beats "no route found".
         if (data.error_code == 442 && mode == TravelMode.CAR && timed && !probe) {
             val untimed = try {
-                request(waypoints, mode, options, live, alternates, timed = false, headingDeg = headingDeg, exclude = exclude)
+                request(waypoints, mode, options, live, alternates, timed = false, headingDeg = headingDeg, exclude = exclude, planned = planned)
             } catch (_: RoutingException) {
                 null
             }
@@ -498,6 +638,32 @@ class Router(
     }
 
     /**
+     * Valhalla's wheelchair profile still takes escalators (and sometimes steps): route again
+     * around them, a few times. If there's no way round, the route keeps them and says so
+     * (web: valhalla.ts `withoutSteps`).
+     */
+    private suspend fun withoutSteps(first: VResponse, waypoints: List<LngLat>, mode: TravelMode, options: RouteOptions): VResponse {
+        var best = first
+        val avoided = ArrayList<ExcludedSpot>()
+        repeat(3) {
+            val spots = best.trip?.legs.orEmpty().flatMap { leg ->
+                val shape = decodePolyline(leg.shape, 6)
+                leg.maneuvers.filter { it.type in STEPS }.mapNotNull { shape.getOrNull(it.begin_shape_index) }
+            }
+            if (spots.isEmpty() || avoided.size + spots.size > MAX_EXCLUDED) return best
+            avoided += spots.map { ExcludedSpot(it.lon, it.lat) }
+            val next = try {
+                request(waypoints, mode, options, live = true, alternates = 0, exclude = avoided)
+            } catch (_: RoutingException) {
+                null
+            }
+            if (next?.trip == null) return best
+            best = next
+        }
+        return best
+    }
+
+    /**
      * The best route and up to two alternatives. For cars with live traffic; the first route
      * also gets its time without traffic ("12 min slower than usual") and all get "via" labels
      * from the roads actually driven (both best effort: a route comes back without them).
@@ -506,30 +672,51 @@ class Router(
         waypoints: List<LngLat>,
         mode: TravelMode,
         options: RouteOptions,
+        /** A car trip planned ahead: no live traffic, the closures scheduled then (avoided if asked). */
+        planned: PlannedTime? = null,
     ): List<Route> = coroutineScope {
+        // today's jams and closures say nothing about a later trip
+        val plannedCar = planned?.takeIf { mode == TravelMode.CAR }
         val straight = waypoints.zipWithNext { a, b -> distanceM(a, b) }.sum()
         // beyond the router's limit for this mode it answers 400 anyway: don't ask
-        if (straight > (MODE_LIMIT_M[mode] ?: Double.POSITIVE_INFINITY)) {
-            throw RoutingException("too far for ${mode.costing}", tooFar = true)
+        val costing = costingFor(mode, options)
+        if (straight > (COSTING_LIMIT_M[costing] ?: Double.POSITIVE_INFINITY)) {
+            throw RoutingException("too far for $costing", tooFar = true)
         }
+        val avoid = if (plannedCar != null && options.avoidPlanned) closuresToAvoid(waypoints, mode, options, plannedCar) else Avoid()
         // the comparison without live traffic is extra: it must not fail the route itself
         val baseline = async {
-            if (mode != TravelMode.CAR) null
+            if (mode != TravelMode.CAR || plannedCar != null) null
             else try {
                 request(waypoints, mode, options, live = false, alternates = 0)
             } catch (_: RoutingException) {
                 null
             }
         }
-        val live = request(waypoints, mode, options, live = true, alternates = 2)
-        val trips = listOfNotNull(live.trip) + live.alternates.orEmpty().mapNotNull { it.trip }
+        // closures that can't be avoided (the only way in): the normal route, and say so
+        var avoidFailed = false
+        var live = if (avoid.spots.isEmpty()) {
+            request(waypoints, mode, options, live = plannedCar == null, alternates = 2, planned = plannedCar)
+        } else {
+            try {
+                request(waypoints, mode, options, live = false, alternates = 0, exclude = avoid.spots, planned = plannedCar)
+            } catch (e: RoutingException) {
+                if (!e.noRoute) throw e
+                avoidFailed = true
+                request(waypoints, mode, options, live = false, alternates = 2, planned = plannedCar)
+            }
+        }
+        if (mode == TravelMode.WALK && options.wheelchair) live = withoutSteps(live, waypoints, mode, options)
+        val all = listOfNotNull(live.trip) + live.alternates.orEmpty().mapNotNull { it.trip }
+        // wheelchair: an alternative over steps or an escalator is no alternative
+        val trips = if (mode == TravelMode.WALK && options.wheelchair) all.filterIndexed { i, t -> i == 0 || !tripHasSteps(t) } else all
         val vias = trips.map { trip ->
             async {
                 val leg = trip.legs.singleOrNull()
                 // trace_attributes is limited to 200 km: longer routes keep the maneuver labels
                 if (leg == null || trip.summary.length > 195) null
                 else try {
-                    roadsAlong(leg.shape, mode)
+                    roadsAlong(leg.shape, costing)
                 } catch (e: CancellationException) {
                     throw e
                 } catch (_: Exception) {
@@ -541,15 +728,92 @@ class Router(
         // the phone's (another graph, no traffic), whichever of the two fell back to it
         val baselineTime = baseline.await()?.takeIf { !it.local && !live.local }?.trip?.summary?.time
         trips.mapIndexed { i, trip ->
-            val route = toRoute(trip, "r$i", mode, arriveAtStop)
+            val route = toRoute(trip, "r$i", mode, costing, arriveAtStop)
             route.copy(
                 via = vias[i]?.takeIf { it.isNotEmpty() } ?: route.via,
                 // the baseline may take another road; only the best route's total is compared
                 baselineTimeS = if (i == 0) baselineTime else null,
                 timeRestricted = live.ignoredTime,
                 onPhone = live.local,
+                departAt = plannedCar?.let { if (it.arriveBy) it.atMs - (route.timeS * 1000).toLong() else it.atMs },
+                plannedAvoided = if (plannedCar != null && options.avoidPlanned && !avoidFailed) avoid.closures else null,
+                plannedImpossible = plannedCar != null && options.avoidPlanned && avoidFailed,
+                plannedIncomplete = avoid.incomplete,
             )
         }
+    }
+
+    private data class Avoid(val spots: List<ExcludedSpot> = emptyList(), val closures: Int = 0, val incomplete: Boolean = false)
+
+    /**
+     * Closures scheduled at the trip's time that the normal route would run into. The new route
+     * can meet others, so this looks a few times (web: valhalla.ts `closuresToAvoid`).
+     */
+    private suspend fun closuresToAvoid(waypoints: List<LngLat>, mode: TravelMode, options: RouteOptions, planned: PlannedTime): Avoid {
+        val traffic = traffic ?: return Avoid()
+        val spots = LinkedHashMap<String, ExcludedSpot>()
+        val closures = HashSet<String>()
+        var incomplete = false
+        for (round in 0 until 3) {
+            if (spots.size >= MAX_EXCLUDED) break
+            val data = try {
+                request(waypoints, mode, options, live = false, alternates = 0, exclude = spots.values.toList(), planned = planned)
+            } catch (_: RoutingException) {
+                null
+            }
+            val trip = data?.trip ?: break
+            val shape = toRoute(trip, "probe", mode, costingFor(mode, options)) { "" }.shape
+            // what is scheduled when the car is on the road: for "arrive by", the departure
+            val at = if (planned.arriveBy) planned.atMs - (trip.summary.time * 1000).toLong() else planned.atMs
+            val events = try {
+                traffic.eventsAlong(shape, at = at)
+            } catch (_: ApiException) {
+                incomplete = true
+                null
+            }
+            var added = 0
+            for (e in events.orEmpty()) {
+                // only what the router would enforce then, not display-only reports
+                if (!e.routable || e.id in closures || !eventOnRoute(e.geometry, shape)) continue
+                val found = closureSpots(e.geometry)
+                found.forEachIndexed { i, spot -> spots["${e.id}#$i"] = spot }
+                if (found.isNotEmpty()) {
+                    closures += e.id
+                    added++
+                }
+            }
+            if (added == 0) break
+        }
+        return Avoid(spots.values.take(MAX_EXCLUDED), closures.size, incomplete)
+    }
+
+    /**
+     * How long the trip takes by car, bike and on foot, for the mode tabs (web: valhalla.ts
+     * `fetchModeDurations`): null where a mode has no route (or the router no answer), `skip`
+     * (the mode whose routes are asked for anyway) left out.
+     */
+    suspend fun modeDurations(
+        waypoints: List<LngLat>,
+        options: RouteOptions,
+        skip: TravelMode?,
+        planned: PlannedTime? = null,
+    ): Map<TravelMode, Double?> = coroutineScope {
+        val straight = waypoints.zipWithNext { a, b -> distanceM(a, b) }.sum()
+        TravelMode.entries.filter { it != skip }.map { m ->
+            m to async {
+                // beyond the router's limit for this mode it answers 400 anyway: don't ask
+                if (straight > (COSTING_LIMIT_M[costingFor(m, options)] ?: Double.POSITIVE_INFINITY)) null
+                else try {
+                    // a trip planned ahead: as its car route is asked (no live traffic then)
+                    val carPlanned = planned?.takeIf { m == TravelMode.CAR }
+                    request(waypoints, m, options, live = carPlanned == null, alternates = 0, planned = carPlanned).trip?.summary?.time
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    null
+                }
+            }
+        }.associate { (m, time) -> m to time.await() }
     }
 
     /**
@@ -557,10 +821,12 @@ class Router(
      * `listed`, the answer of `routes`), found by asking again with one spot of the best route
      * excluded, a few requests in parallel (Alternatives.kt). With their "via" labels; ids go on
      * from the listed ones. Best effort: nothing when a request fails, and nothing for routes
-     * the phone's own router computed (no traffic, and its battery).
+     * the phone's own router computed (no traffic, and its battery). A car trip planned ahead
+     * ([planned], as given to `routes`) asks at that time, without live traffic; none when its
+     * planned closures are avoided (only those along the best route were looked up).
      */
-    suspend fun moreAlternatives(listed: List<Route>, waypoints: List<LngLat>, options: RouteOptions): List<Route> = try {
-        findAlternatives(listed, waypoints, options)
+    suspend fun moreAlternatives(listed: List<Route>, waypoints: List<LngLat>, options: RouteOptions, planned: PlannedTime? = null): List<Route> = try {
+        findAlternatives(listed, waypoints, options, planned)
     } catch (e: CancellationException) {
         throw e
     } catch (_: Exception) {
@@ -569,18 +835,19 @@ class Router(
         emptyList()
     }
 
-    private suspend fun findAlternatives(listed: List<Route>, waypoints: List<LngLat>, options: RouteOptions): List<Route> = coroutineScope {
+    private suspend fun findAlternatives(listed: List<Route>, waypoints: List<LngLat>, options: RouteOptions, planned: PlannedTime?): List<Route> = coroutineScope {
         val best = listed.firstOrNull()
         // only when the router gave one route (over 500 km it gives a choice itself)
         if (best == null || best.mode != TravelMode.CAR || waypoints.size != 2 || listed.size != 1 ||
-            best.timeRestricted || best.onPhone
+            best.timeRestricted || best.onPhone || (planned != null && options.avoidPlanned)
         ) {
             return@coroutineScope emptyList()
         }
+        val costing = costingFor(TravelMode.CAR, options)
         val answers = exclusionSpots(best).map { spot ->
             async {
                 try {
-                    request(waypoints, TravelMode.CAR, options, live = true, alternates = 0, exclude = listOf(spot), probe = true)
+                    request(waypoints, TravelMode.CAR, options, live = planned == null, alternates = 0, exclude = listOf(spot), probe = true, planned = planned)
                 } catch (e: CancellationException) {
                     throw e
                 } catch (_: Exception) {
@@ -595,7 +862,7 @@ class Router(
             // one answer that can't be read leaves the others; a line, a length and a time to
             // compare (missing ones read as 0)
             val route = try {
-                toRoute(trip, "candidate", TravelMode.CAR, arriveAtStop)
+                toRoute(trip, "candidate", TravelMode.CAR, costing, arriveAtStop)
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
@@ -610,13 +877,17 @@ class Router(
                 val leg = trip.legs.singleOrNull()
                 val via = if (leg == null || trip.summary.length > 195) null
                 else try {
-                    roadsAlong(leg.shape, TravelMode.CAR)
+                    roadsAlong(leg.shape, costing)
                 } catch (e: CancellationException) {
                     throw e
                 } catch (_: Exception) {
                     null
                 }
-                route.copy(id = "r${listed.size + i}", via = via?.takeIf { it.isNotEmpty() } ?: route.via)
+                route.copy(
+                    id = "r${listed.size + i}",
+                    via = via?.takeIf { it.isNotEmpty() } ?: route.via,
+                    departAt = planned?.let { if (it.arriveBy) it.atMs - (route.timeS * 1000).toLong() else it.atMs },
+                )
             }
         }.awaitAll()
     }
@@ -633,12 +904,46 @@ class Router(
         /** The car's direction of travel at the first waypoint, if it is moving. */
         headingDeg: Double? = null,
     ): Route {
-        val data = request(waypoints, mode, options, live = true, alternates = 0, headingDeg = headingDeg)
-        return toRoute(data.trip ?: throw RoutingException("no route", noRoute = true), id, mode, arriveAtStop)
+        var data = request(waypoints, mode, options, live = true, alternates = 0, headingDeg = headingDeg)
+        // a reroute in a wheelchair goes round steps as the first route did
+        if (mode == TravelMode.WALK && options.wheelchair) data = withoutSteps(data, waypoints, mode, options)
+        return toRoute(data.trip ?: throw RoutingException("no route", noRoute = true), id, mode, costingFor(mode, options), arriveAtStop)
             .copy(timeRestricted = data.ignoredTime, onPhone = data.local)
     }
 
-    private suspend fun trace(path: String, body: JsonObject): VTrace? {
+    /**
+     * The best order of the stops in between (start and destination stay), from Valhalla's
+     * optimized_route: the waypoints' indexes in the new order (web: valhalla.ts
+     * `optimizeStopOrder`).
+     */
+    suspend fun optimizeStopOrder(waypoints: List<LngLat>, mode: TravelMode, options: RouteOptions): List<Int> {
+        val body = buildJsonObject {
+            putJsonArray("locations") { waypoints.forEach { add(buildJsonObject { put("lon", it.lon); put("lat", it.lat) }) } }
+            put("costing", costingFor(mode, options))
+            put("costing_options", costingOptions(mode, options, live = true))
+        }
+        val res = try {
+            http.postJson("/api/route/optimized_route", body.toString())
+        } catch (e: ApiException) {
+            throw RoutingException(e.message ?: "optimisation failed", cause = e)
+        }
+        val order = runCatching {
+            val trip = (lenientJson.parseToJsonElement(res.body) as JsonObject)["trip"] as JsonObject
+            (trip["locations"] as kotlinx.serialization.json.JsonArray).map {
+                ((it as JsonObject)["original_index"] as JsonPrimitive).content.toInt()
+            }
+        }.getOrNull()
+        if (!res.ok || order == null || order.size != waypoints.size || order.toSet() != waypoints.indices.toSet()) {
+            throw RoutingException("optimisation failed: HTTP ${res.status}")
+        }
+        return order
+    }
+
+    private suspend fun trace(path: String, body: JsonObject): VTrace? =
+        traceBody(path, body)?.let { runCatching { lenientJson.decodeFromString<VTrace>(it) }.getOrNull() }
+
+    /** The answer of a trace_* request over a route's shape (null: not matched). */
+    private suspend fun traceBody(path: String, body: JsonObject): String? {
         var res = http.postJson("/api/route/$path", body.toString())
         // `walk_or_snap` falls back to map matching inside Valhalla; if even that fails, try
         // plain map matching once more (the shape is a route, so it always lies on roads)
@@ -648,8 +953,7 @@ class Router(
                 res = http.postJson("/api/route/$path", JsonObject(body + ("shape_match" to JsonPrimitive("map_snap"))).toString())
             }
         }
-        if (!res.ok) return null
-        return runCatching { lenientJson.decodeFromString<VTrace>(res.body) }.getOrNull()
+        return if (res.ok) res.body else null
     }
 
     private fun JsonObjectBuilder.filters(vararg attributes: String) {
@@ -663,13 +967,13 @@ class Router(
      * The main roads along a route shape. Maneuver street names are not enough: Valhalla folds
      * long "stay on" stretches into one maneuver named after the street where it begins.
      */
-    private suspend fun roadsAlong(encodedShape: String, mode: TravelMode): List<String> {
+    private suspend fun roadsAlong(encodedShape: String, costing: String): List<String> {
         val data = trace(
             "trace_attributes",
             buildJsonObject {
                 put("encoded_polyline", encodedShape)
                 put("shape_match", "walk_or_snap")
-                put("costing", mode.costing)
+                put("costing", costing)
                 filters("edge.names", "edge.length")
             },
         ) ?: return emptyList()
@@ -686,12 +990,12 @@ class Router(
         return pickVia(byName, total)
     }
 
-    private fun liveTrace(points: List<LngLat>, mode: TravelMode, vararg attributes: String) = buildJsonObject {
+    private fun liveTrace(points: List<LngLat>, costing: String, vararg attributes: String) = buildJsonObject {
         put("encoded_polyline", encodePolyline(points, 6))
         put("shape_match", "walk_or_snap")
-        put("costing", mode.costing)
+        put("costing", costing)
         putJsonObject("costing_options") {
-            putJsonObject(mode.costing) { putJsonArray("speed_types") { LIVE_SPEEDS.forEach { add(it) } } }
+            putJsonObject(costing) { putJsonArray("speed_types") { LIVE_SPEEDS.forEach { add(it) } } }
         }
         putJsonObject("date_time") { put("type", 0) }
         filters(*attributes)
@@ -704,7 +1008,7 @@ class Router(
                 val data = try {
                     trace(
                         "trace_attributes",
-                        liveTrace(points, route.mode, "shape", "edge.speeds_non_faded", "edge.begin_shape_index", "edge.end_shape_index"),
+                        liveTrace(points, route.costing, "shape", "edge.speeds_non_faded", "edge.begin_shape_index", "edge.end_shape_index"),
                     )
                 } catch (_: ApiException) {
                     null
@@ -714,6 +1018,111 @@ class Router(
                 data?.edges?.let { congestionSpans(it, shape) } ?: emptyList()
             }
         }.awaitAll().flatten()
+    }
+
+    /**
+     * The roads along an imported track (map matching; web: valhalla.ts `fetchTrackRoute`). Long
+     * tracks are thinned for the request.
+     */
+    suspend fun trackRoute(track: List<LngLat>, mode: TravelMode, options: RouteOptions): Route {
+        val step = maxOf(1, (track.size + MAX_TRACK_POINTS - 1) / MAX_TRACK_POINTS)
+        val shape = track.filterIndexed { i, _ -> i % step == 0 || i == track.size - 1 }
+        val costing = costingFor(mode, options)
+        val res = try {
+            http.postJson(
+                "/api/route/trace_route",
+                buildJsonObject {
+                    putJsonArray("shape") {
+                        shape.forEach { p ->
+                            add(
+                                buildJsonObject {
+                                    put("lon", p.lon)
+                                    put("lat", p.lat)
+                                },
+                            )
+                        }
+                    }
+                    put("costing", costing)
+                    put("costing_options", costingOptions(mode, options, false))
+                    put("shape_match", "map_snap")
+                    putJsonObject("directions_options") {
+                        put("units", "kilometers")
+                        put("language", locale())
+                    }
+                }.toString(),
+            )
+        } catch (e: ApiException) {
+            throw RoutingException(e.message ?: "track", noRoute = false)
+        }
+        val data = runCatching { lenientJson.decodeFromString<VResponse>(res.body) }.getOrNull()
+        val trip = data?.trip
+        if (!res.ok || trip == null) throw RoutingException(data?.error ?: "track: HTTP ${res.status}", noRoute = res.status == 400)
+        return toRoute(trip, "track", mode, costing, arriveAtStop)
+    }
+
+    /** The area reachable from `at` within `minutes` (web: isochrone.ts `fetchIsochrone`). */
+    suspend fun isochrone(at: LngLat, minutes: Int, mode: TravelMode, options: RouteOptions): List<Rings> {
+        val res = try {
+            http.postJson("/api/route/isochrone", isochroneBody(at, minutes, mode, options).toString())
+        } catch (e: ApiException) {
+            throw RoutingException(e.message ?: "isochrone", noRoute = false)
+        }
+        val error = runCatching { lenientJson.decodeFromString<VResponse>(res.body).error }.getOrNull()
+        return parseIsochrone(res.body)?.takeIf { res.ok } ?: throw RoutingException(error ?: "isochrone failed: HTTP ${res.status}")
+    }
+
+    /**
+     * How long each source takes to each target (`sources_to_targets`), in seconds; null where
+     * there is no way. Throws ApiException when the router doesn't answer.
+     */
+    suspend fun travelTimes(sources: List<LngLat>, targets: List<LngLat>, mode: TravelMode, options: RouteOptions): List<List<Double?>> {
+        fun at(p: LngLat) = buildJsonObject {
+            put("lon", p.lon)
+            put("lat", p.lat)
+        }
+        val res = http.postJson(
+            "/api/route/sources_to_targets",
+            buildJsonObject {
+                putJsonArray("sources") { sources.forEach { add(at(it)) } }
+                putJsonArray("targets") { targets.forEach { add(at(it)) } }
+                put("costing", costingFor(mode, options))
+                put("costing_options", costingOptions(mode, options, true))
+            }.toString(),
+        )
+        if (!res.ok) throw ApiException("meeting point: HTTP ${res.status}")
+        val data = runCatching { lenientJson.decodeFromString<VMatrix>(res.body) }.getOrNull() ?: throw ApiException("meeting point: no matrix")
+        return data.sources_to_targets.map { row -> row.map { it.time } }
+    }
+
+    /**
+     * Surface and road types along a route and its traffic lights (web: routeDetails.ts
+     * `fetchRoadBreakdown`); null when a piece can't be matched.
+     */
+    suspend fun roadBreakdown(route: Route): RoadBreakdown? = coroutineScope {
+        val chunks = chunkShape(route.shape)
+        val offsets = chunks.runningFold(0.0) { at, points -> at + lineLength(points) }
+        val pieces = chunks.map { points ->
+            async {
+                try {
+                    traceBody(
+                        "trace_attributes",
+                        buildJsonObject {
+                            put("encoded_polyline", encodePolyline(points, 6))
+                            put("shape_match", "walk_or_snap")
+                            put("costing", route.costing)
+                            filters(
+                                "edge.surface", "edge.road_class", "edge.use", "edge.cycle_lane", "edge.length",
+                                "edge.traffic_signal", "node.traffic_signal",
+                            )
+                        },
+                    )?.let { runCatching { lenientJson.decodeFromString<KindsTrace>(it) }.getOrNull()?.edges }
+                } catch (_: ApiException) {
+                    null
+                }
+            }
+        }.awaitAll()
+        if (pieces.any { it == null }) return@coroutineScope null
+        roadBreakdownOf(pieces.mapIndexed { i, edges -> offsets[i] to edges!! }, route.costing)
     }
 
     /** Speed limits along a route (motorised modes), in metres along it. */
@@ -727,7 +1136,7 @@ class Router(
                     buildJsonObject {
                         put("encoded_polyline", encodePolyline(points, 6))
                         put("shape_match", "walk_or_snap")
-                        put("costing", route.mode.costing)
+                        put("costing", route.costing)
                         filters("edge.speed_limit", "edge.length")
                     },
                 )
@@ -740,6 +1149,33 @@ class Router(
             offset += lineLength(points)
         }
         return out
+    }
+
+    /**
+     * The lanes before the route's maneuvers (motorised modes): trace_route in OSRM format over
+     * the exact shape, per 150 km (web: routeDetails.ts `lanesOf`). A piece that fails has none.
+     */
+    suspend fun lanes(route: Route): Map<Int, List<Lane>> = coroutineScope {
+        val traces = chunkShape(route.shape).map { points ->
+            async {
+                try {
+                    val res = http.postJson(
+                        "/api/route/trace_route",
+                        buildJsonObject {
+                            put("encoded_polyline", encodePolyline(points, 6))
+                            put("shape_match", "walk_or_snap")
+                            put("costing", route.costing)
+                            put("format", "osrm")
+                            putJsonObject("directions_options") { put("language", locale()) }
+                        }.toString(),
+                    )
+                    if (!res.ok) null else runCatching { lenientJson.decodeFromString<OsrmTrace>(res.body) }.getOrNull()
+                } catch (_: ApiException) {
+                    null
+                }
+            }
+        }.awaitAll()
+        lanesAtManeuvers(traces, route)
     }
 
     /**
@@ -767,7 +1203,7 @@ class Router(
             val body = buildJsonObject {
                 put("encoded_polyline", encodePolyline(points, 6))
                 put("shape_match", "walk_or_snap")
-                put("costing", mode.costing)
+                put("costing", costingFor(mode, options))
                 put("costing_options", costingOptions(mode, options, live = true))
                 put("date_time", departure(nowMs, total))
                 put("directions_type", "none")

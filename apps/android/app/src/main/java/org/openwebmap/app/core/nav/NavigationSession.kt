@@ -16,6 +16,7 @@ import org.openwebmap.app.core.api.Router
 import org.openwebmap.app.core.api.RoutingException
 import org.openwebmap.app.core.api.SpeedLimit
 import org.openwebmap.app.core.api.TrafficApi
+import org.openwebmap.app.core.api.snapAhead
 import org.openwebmap.app.core.api.speedLimitAt
 import org.openwebmap.app.core.geo.LngLat
 import org.openwebmap.app.core.geo.Snap
@@ -26,6 +27,7 @@ import org.openwebmap.app.core.geo.distanceM
 import org.openwebmap.app.core.geo.pointAlong
 import org.openwebmap.app.core.model.CongestionSpan
 import org.openwebmap.app.core.model.Fix
+import org.openwebmap.app.core.model.Lane
 import org.openwebmap.app.core.model.Maneuver
 import org.openwebmap.app.core.model.Place
 import org.openwebmap.app.core.model.Route
@@ -123,6 +125,9 @@ private const val FASTER_MIN_REMAINING_M = 5_000.0
 /** How long "Faster route found" stays on the screen. */
 private const val FASTER_NOTICE_MS = 15_000L
 
+/** The lanes of the next maneuver are shown from this far before it (web: Navigation.tsx). */
+private const val LANES_SHOWN_M = 2_000.0
+
 /** No fix for this long (tunnel, indoors, no satellites yet) is told to the driver. */
 private const val GPS_WAITING_MS = 15_000L
 
@@ -203,12 +208,19 @@ data class NavState(
     val muted: Boolean = false,
     /** Null until the limits of this route are known (motorised modes only). */
     val speedLimit: SpeedLimit? = null,
+    /**
+     * The lanes before the next maneuver, where some are wrong for it (motorised modes, within
+     * `LANES_SHOWN_M` of it, while following the route; web: Navigation.tsx `lanes`).
+     */
+    val lanes: List<Lane>? = null,
     /** The nearest traffic report ahead on the route. */
     val ahead: EventAhead? = null,
     val notice: NavNotice? = null,
     /** Busy stretches of the route now, for colouring its line. */
     val congestion: List<CongestionSpan> = emptyList(),
     val simulated: Boolean = false,
+    /** A named landmark at the next turn ("at Aral"), from the map's POIs (web: Navigation.tsx `useLandmark`). */
+    val landmark: String? = null,
 ) {
     val turnShown: TurnShown
         get() = when {
@@ -256,6 +268,33 @@ class NavigationSession(
     private val trafficKnown: () -> Boolean = { true },
 ) {
     private val _state = MutableStateFlow<NavState?>(null)
+
+    /** The map's POIs, for a landmark at the next turn: the phone's or the car's map, while one is there. */
+    var landmarks: LandmarkLookup? = null
+
+    // the landmark of which turn, what it is, and how often it was looked for (from afar, 400 m, 150 m)
+    private var landmarkKey: String? = null
+    private var landmarkName: String? = null
+    private var landmarkAsked = 0
+
+    /** The landmark at the next turn; looked for again as the car comes closer (the tiles around it may still have been loading). */
+    private fun landmarkAt(route: Route, progress: Progress): String? {
+        // (a route's id is not unique across trips: "live-1" of the next trip is another route)
+        val key = "${route.id}:${System.identityHashCode(route.shape)}:${progress.nextIndex}"
+        if (key != landmarkKey) {
+            landmarkKey = key
+            landmarkName = null
+            landmarkAsked = 0
+        }
+        val d = progress.distanceToNextM
+        val stage = if (d < 150) 2 else if (d < 400) 1 else 0
+        if (landmarkName == null && stage >= landmarkAsked) {
+            landmarkAsked = stage + 1
+            val at = landmarkSpot(route, progress.next.takeIf { progress.nextIndex >= 0 }) ?: return null
+            landmarkName = nearestLandmark(landmarks?.poisNear(at, LANDMARK_M).orEmpty(), at)
+        }
+        return landmarkName
+    }
 
     /** Null while not navigating. */
     val state: StateFlow<NavState?> = _state.asStateFlow()
@@ -313,6 +352,7 @@ class NavigationSession(
     private var movedDeg: Double? = null
     private var cum = DoubleArray(0)
     private var speedLimits: List<SpeedLimitSpan>? = null
+    private var laneMap: Map<Int, List<Lane>>? = null
     private var onRoute: List<TrafficEvent> = emptyList()
     private var allAhead: List<EventAhead> = emptyList()
 
@@ -395,6 +435,7 @@ class NavigationSession(
 
     private fun beginRoute(route: Route) {
         spoken.clear()
+        landmarkKey = null
         offRouteCount = 0
         reachedStops = 0
         wrongWayCount = 0
@@ -405,6 +446,7 @@ class NavigationSession(
         movedDeg = null
         cum = cumulative(route.shape)
         speedLimits = null
+        laneMap = null
         onRoute = emptyList()
         allAhead = emptyList()
         routeJob?.cancel()
@@ -412,6 +454,15 @@ class NavigationSession(
             launch {
                 speedLimits = try {
                     router.speedLimits(route)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    null
+                }
+            }
+            launch {
+                laneMap = try {
+                    router.lanes(route)
                 } catch (e: CancellationException) {
                     throw e
                 } catch (_: Exception) {
@@ -485,6 +536,8 @@ class NavigationSession(
             progress = progress,
             ahead = shown.firstOrNull().takeIf { guided },
             speedLimit = progress?.takeIf { guided }?.let { p -> speedLimits?.let { speedLimitAt(it, p.snap.alongM) } },
+            lanes = progress?.takeIf { guided && it.distanceToNextM < LANES_SHOWN_M }?.let { p -> laneMap?.get(p.nextIndex) },
+            landmark = progress?.takeIf { guided }?.let { landmarkAt(route, it) },
         )
         if (progress == null) {
             _state.value = s
@@ -533,7 +586,7 @@ class NavigationSession(
         // (not from a fix as vague as the route is wide: it may lie on the way back, or 100 m
         // ahead, and a turn said early is not said again when the car gets there)
         if (guided && accuracy < OFF_ROUTE_M) {
-            announceManeuver(route, progress, fix)
+            announceManeuver(route, progress, fix, s.landmark)
             announceTraffic(shown, progress)
         }
         // said also from a car park beside the route; queued behind a turn prompt of this
@@ -696,17 +749,18 @@ class NavigationSession(
         )
     }
 
-    private fun announceManeuver(route: Route, progress: Progress, fix: Fix) {
+    private fun announceManeuver(route: Route, progress: Progress, fix: Fix, landmark: String?) {
         val next = progress.next ?: return
         val d = progress.distanceToNextM
         val speed = fix.speedMps ?: 13.0
-        val key = "${route.id}:${progress.nextIndex}"
+        // (a route's id is not unique across trips: "live-1" of the next trip is another route)
+        val key = "${route.id}:${System.identityHashCode(route.shape)}:${progress.nextIndex}"
         // right after "taking a faster route" the turn is said after it, not instead of it
         val interrupt = !queueTurns
         if (d < max(60.0, speed * 7) && spoken.add("$key:pre")) {
             spoken.add("$key:alert")
             val text = withOneLanguage(next.verbalPre ?: next.instruction, next.streetNames, strings.language)
-            say(tidyInstruction(text, strings.language), interrupt)
+            say(withLandmark(tidyInstruction(text, strings.language), landmark, strings::landmarkSpoken), interrupt)
         } else if (d < earlyPromptM(speed) && d > 150 && spoken.add("$key:alert")) {
             // the early prompt says how far: the same words as at the turn could make drivers
             // turn into an earlier street
@@ -795,6 +849,48 @@ class NavigationSession(
                 reroute(tripFrom(here(at), plannedWaypoints ?: now.waypoints, reachedStops), now.fix?.let(::heading))
             }
         }
+    }
+
+    /**
+     * Adds a stop to the trip being driven (a place found along the route), where it comes along
+     * the route: before the first stop still ahead that comes later (web: alongRoute.ts
+     * `insertIndex`). The new route is asked from where the car is while guidance goes on with
+     * the current one, and taken when it is there, as a faster way is: driving on along the old
+     * route meanwhile is no "back on the route" that would leave the stop out. False (and the
+     * trip as it was) when there is no route to it, or the trip changed meanwhile. `alongM`:
+     * where the search found it along the route `measuredOn` (web: the found place's `alongM`),
+     * so a place on the way back of a route that doubles back is not placed on the way out; on
+     * another route (a faster one taken since, a reroute) the place is placed on the current one,
+     * ahead of the car. The stops still ahead count where the route reaches them (the router's leg
+     * ends, as "stop reached" counts them), not where the line passes them: a stop whose entrance
+     * the route comes to after a loop is not taken for one passed earlier.
+     */
+    suspend fun addStop(stop: Place, alongM: Double? = null, measuredOn: Route? = null): Boolean {
+        val s = _state.value ?: return false
+        if (s.arrived || s.status != RouteStatus.READY) return false
+        val at = s.progress?.takeIf { it.onRoute }?.snap?.point ?: s.fix?.lngLat ?: return false
+        val reachedAsked = reachedStops
+        val trip = tripFrom(here(at), s.waypoints, reachedAsked)
+        val carAlongM = s.progress?.takeIf { it.onRoute }?.snap?.alongM ?: 0.0
+        val stopAlongM = alongM?.takeIf { measuredOn === s.route } ?: snapAhead(s.route.shape, carAlongM, stop.lngLat) ?: return false
+        // before the first stop still ahead that the route reaches later (trip: here, those stops, the destination)
+        val later = stopPositions(s.route, s.waypoints).drop(reachedAsked).indexOfFirst { it != null && it > stopAlongM }
+        val index = if (later >= 0) later + 1 else trip.size - 1
+        val waypoints = trip.toMutableList().apply { add(index, stop) }
+        val route = try {
+            router.liveRoute(waypoints.map { it.lngLat }, s.route.mode, s.options, "live-${++routeCounter}", s.fix?.let(::heading))
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            return false
+        }
+        val now = _state.value ?: return false
+        // ended, rerouted or switched to a faster way meanwhile: that trip is not this one
+        if (now.route !== s.route || now.status != RouteStatus.READY || now.arrived) return false
+        // a stop reached while the router worked would be driven back to: asked again without it
+        if (reachedStops != reachedAsked) return addStop(stop, alongM, measuredOn)
+        takeRoute(route, waypoints)
+        return true
     }
 
     /** Goes on with another route (a reroute, or a faster way found while driving). */

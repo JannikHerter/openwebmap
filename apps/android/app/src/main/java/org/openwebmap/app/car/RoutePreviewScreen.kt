@@ -1,6 +1,18 @@
 package org.openwebmap.app.car
 
 import androidx.car.app.Screen
+import org.openwebmap.app.core.text.formatDuration
+import org.openwebmap.app.core.nav.stopsAlong
+import org.openwebmap.app.core.geo.cumulative
+import org.openwebmap.app.core.api.rangeCovers
+import org.openwebmap.app.core.api.chargingMinutes
+import org.openwebmap.app.core.api.alongOf
+import org.openwebmap.app.core.api.ChargingStop
+import org.openwebmap.app.ui.MAX_STOPS
+import org.openwebmap.app.core.api.planChargingStops
+import org.openwebmap.app.core.api.EV_USABLE
+import org.openwebmap.app.core.api.ChargersUnavailableException
+import androidx.car.app.model.ActionStrip
 import androidx.car.app.constraints.ConstraintManager
 import androidx.car.app.model.Action
 import androidx.car.app.model.ItemList
@@ -46,8 +58,21 @@ class RoutePreviewScreen(private val env: CarEnv, private val target: Target) : 
 
     private sealed interface State {
         data object Loading : State
-        /** `from`: where the routes were asked from (the car's position, maybe beside the road). */
-        data class Ready(val routes: List<Route>, val options: RouteOptions, val from: LngLat) : State
+        /**
+         * `from`: where the routes were asked from (the car's position, maybe beside the road);
+         * `chargers`: the charging stops on the way, once added; `note`: why no (more) could be
+         * added to the route `noteFor`; `final`: whether trying again would not help (no
+         * charger, no route through them), else the action stays (the server couldn't be reached).
+         */
+        data class Ready(
+            val routes: List<Route>,
+            val options: RouteOptions,
+            val from: LngLat,
+            val chargers: List<ChargingStop> = emptyList(),
+            val note: Int? = null,
+            val noteFor: Route? = null,
+            val final: Boolean = true,
+        ) : State
         data class Failed(val problem: Problem) : State
     }
 
@@ -93,17 +118,21 @@ class RoutePreviewScreen(private val env: CarEnv, private val target: Target) : 
         destination = to
         // the router has no roads beyond the region: say so rather than "too far" (as the phone does)
         if (!REGION_BOUNDS.contains(here) || !REGION_BOUNDS.contains(to.lngLat)) return State.Failed(Problem.OUTSIDE_REGION)
-        val options = container.settings.prefs.value.routeOptions
+        return routesTo(here, emptyList(), to, container.settings.prefs.value.routing)
+    }
+
+    private suspend fun routesTo(here: LngLat, chargers: List<ChargingStop>, to: Place, options: RouteOptions): State {
         return try {
             val limit = min(3, carContext.contentLimit(ConstraintManager.CONTENT_LIMIT_TYPE_ROUTE_LIST))
-            val found = container.router.routes(listOf(here, to.lngLat), TravelMode.CAR, options)
+            val waypoints = listOf(here) + chargers.map { it.location.at } + to.lngLat
+            val found = container.router.routes(waypoints, TravelMode.CAR, options)
             // waited for (one more round trip): rows added later would count as another step of
-            // the task, of which hosts allow only a few
-            val more = if (found.size < limit) container.router.moreAlternatives(found, listOf(here, to.lngLat), options) else emptyList()
+            // the task, of which hosts allow only a few (none with charging stops: two points only)
+            val more = if (found.size < limit) container.router.moreAlternatives(found, waypoints, options) else emptyList()
             val routes = (found + more).take(limit)
             if (routes.isEmpty()) return State.Failed(Problem.NO_ROUTE)
-            env.map.showPreview(routes, 0, to)
-            State.Ready(routes, options, here)
+            env.map.showPreview(routes, 0, to, chargers.map { it.place })
+            State.Ready(routes, options, here, chargers)
         } catch (e: RoutingException) {
             State.Failed(
                 when {
@@ -115,12 +144,90 @@ class RoutePreviewScreen(private val env: CarEnv, private val target: Target) : 
         }
     }
 
+    private val ChargingStop.place: Place
+        get() = Place(
+            id = location.id,
+            name = location.name ?: location.operator ?: carContext.getString(R.string.charging),
+            lngLat = location.at,
+            category = "amenity=charging_station",
+            address = location.address,
+        )
+
+    /**
+     * The chargers where `route` reaches them: where its leg to each ends (they are its stops,
+     * in order), else the nearest point of its line.
+     */
+    private fun alongRoute(route: Route, chargers: List<ChargingStop>): List<ChargingStop> {
+        val reached = stopsAlong(route, chargers.size)
+        return chargers.mapIndexed { i, c -> c.copy(alongM = reached?.getOrNull(i) ?: alongOf(route.shape, c.location.at)) }.sortedBy { it.alongM }
+    }
+
+    /**
+     * Whether an electric car's range falls short of `route` with the chargers on it (web:
+     * EvStops.tsx); the route through chargers is checked again, leg by leg.
+     */
+    private fun needsCharging(route: Route, s: State.Ready): Boolean {
+        if (!s.options.electric) return false
+        val total = cumulative(route.shape).lastOrNull() ?: route.lengthM
+        return !rangeCovers(total, s.options.evRangeKm, alongRoute(route, s.chargers).map { it.alongM })
+    }
+
+    /** A route that falls short and has not been tried in vain: the "Charging stops" action is for it. */
+    private fun chargingWanted(route: Route, s: State.Ready) = needsCharging(route, s) && !(s.noteFor === route && s.final)
+
+    /**
+     * The fast chargers to stop at on the selected route (or the first one that falls short)
+     * become stops of the trip, as the phone's "Add them to the route"; on a route through
+     * chargers already, more are planned from the ones there (web: EvStops.tsx, directions/ev.ts).
+     */
+    private fun addCharging() {
+        val s = state as? State.Ready ?: return
+        val to = destination ?: return
+        val index = selected.takeIf { s.routes.getOrNull(it)?.let { r -> chargingWanted(r, s) } == true }
+            ?: s.routes.indexOfFirst { chargingWanted(it, s) }.takeIf { it >= 0 } ?: return
+        val route = s.routes[index]
+        val kept = selected
+        job?.cancel()
+        state = State.Loading
+        job = lifecycleScope.launch {
+            val on = alongRoute(route, s.chargers)
+            // nothing changes but the note: the route chosen stays the one Start drives
+            // a server that can't be reached now says so, and the action stays to try again
+            fun failed(note: Int, final: Boolean = true) {
+                selected = kept
+                state = s.copy(note = note, noteFor = route, final = final)
+                invalidate()
+            }
+            val added = try {
+                planChargingStops(container.charging, route.shape, s.options.evRangeKm, on.map { it.alongM })
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: ChargersUnavailableException) {
+                return@launch failed(R.string.evUnavailable, final = false)
+            } catch (_: Exception) {
+                null
+            }
+            if (added.isNullOrEmpty() || on.size + added.size > MAX_STOPS) return@launch failed(R.string.evNoCharger)
+            when (val next = routesTo(s.from, (on + added).sortedBy { it.alongM }, to, s.options)) {
+                // no way through those chargers: the routes without them stay (as on the phone)
+                // a server that can't be reached is not a missing charger
+                is State.Failed -> if (next.problem == Problem.ERROR) failed(R.string.routeError, final = false) else failed(R.string.evNoCharger)
+                else -> {
+                    selected = 0
+                    state = next
+                    invalidate()
+                }
+            }
+        }
+        invalidate()
+    }
+
     private fun select(index: Int) {
         val s = state as? State.Ready ?: return
         val to = destination ?: return
         if (index !in s.routes.indices) return
         selected = index
-        env.map.showPreview(s.routes, index, to)
+        env.map.showPreview(s.routes, index, to, s.chargers.map { it.place })
     }
 
     /** Starts the trip as the phone's "Start" does, so it is the same trip on both screens. */
@@ -131,7 +238,7 @@ class RoutePreviewScreen(private val env: CarEnv, private val target: Target) : 
         container.places.update { it.copy(recent = withRecent(it.recent, to)) }
         container.navigation.start(
             route = route,
-            waypoints = listOf(env.myLocation(s.from), to),
+            waypoints = listOf(env.myLocation(s.from)) + s.chargers.map { it.place } + to,
             options = s.options,
             // an alternative chosen on purpose is only left for a route that beats the fastest
             fastestTimeS = s.routes.first().timeS.takeIf { selected > 0 },
@@ -151,11 +258,19 @@ class RoutePreviewScreen(private val env: CarEnv, private val target: Target) : 
             State.Loading -> template.setLoading(true)
             is State.Ready -> {
                 val list = ItemList.Builder().setOnSelectedListener(::select).setSelectedIndex(selected)
-                s.routes.forEachIndexed { i, route -> list.addItem(row(route, i)) }
+                s.routes.forEachIndexed { i, route -> list.addItem(row(route, i, s)) }
                 template.setItemList(list.build())
                 template.setNavigateAction(
                     Action.Builder().setTitle(carContext.getString(R.string.start)).setOnClickListener(::start).build(),
                 )
+                // too far for the battery and no chargers on the way yet: offer them
+                if (s.routes.any { chargingWanted(it, s) }) {
+                    template.setActionStrip(
+                        ActionStrip.Builder().addAction(
+                            Action.Builder().setTitle(carContext.getString(R.string.evStops)).setOnClickListener(::addCharging).build(),
+                        ).build(),
+                    )
+                }
             }
             is State.Failed -> {
                 val message = when (s.problem) {
@@ -176,24 +291,43 @@ class RoutePreviewScreen(private val env: CarEnv, private val target: Target) : 
         return template.build()
     }
 
-    private fun row(route: Route, index: Int): Row {
+    private fun row(route: Route, index: Int, s: State.Ready): Row {
         val row = Row.Builder().setTitle(durationAndDistance(route.timeS, route.lengthM))
+        val delayS = route.trafficDelayS
+        // the chargers it stops at, in order (web: EvStops.tsx's list): the second line, unless
+        // a closure at this hour or a route computed on the phone needs it (then last on the first)
+        val chargerNames = s.chargers.takeIf { it.isNotEmpty() }?.joinToString(" · ") { it.place.name }
+        val namesBelow = chargerNames != null && !route.timeRestricted && !route.onPhone
         val notes = buildList {
+            // the delay makes way for the chargers' names on the second line
+            if (namesBelow && delayS != null) add(carContext.getString(R.string.trafficDelay, Math.round(delayS / 60).toString()))
             // computed on the phone, and closed at this hour (which takes the second line):
             // both said, this one first (a line is cut at its end: long road names go)
             if (route.timeRestricted && route.onPhone) add(carContext.getString(R.string.routeOnPhone))
+            // the battery before the roads (the line is cut at its end): how many stops and about
+            // how long they take to charge, that the range falls short, or why no chargers came
+            if (s.chargers.isNotEmpty()) {
+                val total = cumulative(route.shape).lastOrNull() ?: route.lengthM
+                val minutes = chargingMinutes(alongRoute(route, s.chargers), total, s.options.evRangeKm * 1000 * EV_USABLE).sum()
+                add(carContext.getString(R.string.evStopsN, s.chargers.size.toString()))
+                // how long the charging takes, and the trip with it (web: EvStops.tsx's total)
+                add(carContext.getString(R.string.evTotal, formatDuration(minutes * 60.0, container.strings), formatDuration(route.timeS + minutes * 60.0, container.strings)))
+            }
+            if (needsCharging(route, s)) add(carContext.getString(s.note.takeIf { s.noteFor === route } ?: R.string.evNeedsCharging))
             if (route.via.isNotEmpty()) add("${carContext.getString(R.string.viaRoads)} ${route.via.joinToString(", ")}")
             if (route.hasToll) add(carContext.getString(R.string.routeHasToll))
             if (route.hasFerry) add(carContext.getString(R.string.routeHasFerry))
             if (isEmpty() && index == 0) add(carContext.getString(R.string.fastest))
+            if (chargerNames != null && !namesBelow) add(chargerNames)
         }
         if (notes.isNotEmpty()) row.addText(notes.joinToString(" · ").forCar())
         // a row takes two lines of text: that the road is closed at this hour matters more
         // than the delay
-        if (route.timeRestricted) row.addText(carContext.getString(R.string.routeTimeRestricted).forCar(140))
+        if (namesBelow && chargerNames != null) row.addText(chargerNames.forCar(140))
+        else if (route.timeRestricted) row.addText(carContext.getString(R.string.routeTimeRestricted).forCar(140))
         // computed on the phone: no jams and no closures in it
         else if (route.onPhone) row.addText(carContext.getString(R.string.routeOnPhone).forCar(140))
-        else route.trafficDelayS?.let { row.addText(carContext.getString(R.string.trafficDelay, Math.round(it / 60).toString())) }
+        else if (delayS != null) row.addText(carContext.getString(R.string.trafficDelay, Math.round(delayS / 60).toString()))
         return row.build()
     }
 }

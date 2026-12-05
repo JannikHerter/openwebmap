@@ -17,6 +17,7 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performImeAction
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
@@ -214,6 +215,27 @@ class AppFlowTest {
     }
 
     @Test
+    fun carParksShowTheirFreeSpacesInTheListAndOnTheCard() {
+        launch()
+        compose.waitUntil(15_000) { app.container.settings.prefs.value.camera != null }
+        compose.onAllNodesWithText(app.getString(R.string.parking)).onFirst().performScrollTo().performClick()
+        waitForTag("categoryResults")
+        compose.waitUntil(20_000) { compose.onAllNodesWithTag("liveCount", useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() }
+        compose.onAllNodesWithText(app.getString(R.string.parkingFree, "12"), useUnmergedTree = true).onFirst().assertExists()
+        compose.onAllNodesWithText("Total").onFirst().performClick()
+        waitForTag("parkingInfo")
+        compose.onNodeWithText(app.getString(R.string.parkingFreeOf, "12", "300")).assertExists()
+        // "Open now" keeps the ones open around the clock and leaves out the Shell without hours
+        pressBack()
+        waitForTag("openOnly")
+        val shells = { compose.onAllNodesWithText("Shell").fetchSemanticsNodes().size }
+        compose.waitUntil(5_000) { shells() == 2 }
+        compose.onNodeWithTag("openOnly").performClick()
+        compose.waitUntil(5_000) { shells() == 1 }
+        compose.onAllNodesWithTag("liveCount", useUnmergedTree = true).onFirst().assertExists()
+    }
+
+    @Test
     fun aWordForACategoryInTheSearchOffersThosePlacesNearby() {
         launch()
         compose.waitUntil(15_000) { app.container.settings.prefs.value.camera != null }
@@ -264,7 +286,8 @@ class AppFlowTest {
         assertEquals(before, app.container.settings.serverUrl)
 
         compose.onNodeWithTag("serverField").performTextReplacement("https://maps.example.org/")
-        compose.onNodeWithTag("serverSave").performScrollTo().performClick()
+        // (the keyboard's "done": the first answer's snackbar may lie over the button)
+        compose.onNodeWithTag("serverField").performImeAction()
         compose.waitUntil(5_000) { app.container.settings.serverUrl == "https://maps.example.org" }
     }
 
@@ -296,6 +319,41 @@ class AppFlowTest {
         launch(intent.setClass(app, MainActivity::class.java))
         waitForTag("directionsPanel")
         waitForTag("route-0")
+    }
+
+    @Test
+    fun aPlaceLinkOfTheServerOpensThePlace() {
+        val intent = Intent(Intent.ACTION_VIEW, Uri.parse("http://localhost:8080/?place=6.958300,50.941300&name=K%C3%B6lner%20Dom&osm=w4532022"))
+        // the debug build's links are the local stack's (a release names its server)
+        val handlers = app.packageManager.queryIntentActivities(Intent(intent).setPackage(app.packageName), 0)
+        assertEquals(listOf(MainActivity::class.java.name), handlers.map { it.activityInfo.name })
+        launch(intent.setClass(app, MainActivity::class.java))
+        waitForTag("placePanel")
+        waitForText("Kölner Dom")
+    }
+
+    @Test
+    fun aTransferLinkAsksAndAddsThePlacesWithTheirListAndNote() {
+        // made by the web app's transferLink: "Kölner Dom" (home, list "Trip", note "Tower") and a pin
+        val value = "vVC7CgIxEOzvK5YUViKKD_SwU0SwsbATi6jrGUiyx96KiPhb_oA_Jhf1iFoKpghhZnZnMucEQMkpR5WCmqCWA-OIrMWNGPKqXtK7B1yoFJYJAMA53N-DQR6IDMmh8EmllTiSz8l4qcQAakPEW-O1RCaP02sMuv16BHSbjUGnVQGr5-tSWedMObKYsCoy99oF89ntaj0yjMnFEahwJetbMehJwsyCjsgxYU0hgWCTv-F6jbYk9uRQvbIlUcL_dvfZ3A-9Tckh1CDTvEUPw_bH75Jy5-UO"
+        launch(Intent(Intent.ACTION_VIEW, Uri.parse("http://localhost:8080/#import=$value")).setClass(app, MainActivity::class.java))
+        waitForTag("importOffer")
+        waitForText("Kölner Dom")
+        compose.onNodeWithTag("transferAdd").performClick()
+        compose.waitUntil(5_000) { app.container.places.places.value.saved.size == 2 }
+        val dom = app.container.places.places.value.saved.first { it.place.name == "Kölner Dom" }
+        assertEquals("Trip", dom.list)
+        assertEquals("Tower", dom.note)
+        assertEquals(PlaceLabel.HOME, dom.label)
+        // the saved places by list: the list's name above its places
+        scenario!!.onActivity { ViewModelProvider(it)[AppViewModel::class.java].openSaved() }
+        waitForTag("savedList")
+        waitForText("Trip")
+        // its card: the list and the note, and a changed note is kept
+        compose.onNodeWithText("Kölner Dom").performClick()
+        waitForTag("placeNote")
+        compose.onNodeWithTag("placeNote").performScrollTo().performTextReplacement("Tower closes at 5")
+        compose.waitUntil(5_000) { app.container.places.places.value.saved.first { it.place.name == "Kölner Dom" }.note == "Tower closes at 5" }
     }
 
     @Test
@@ -342,11 +400,56 @@ class AppFlowTest {
         compose.onNodeWithTag("addStop").performScrollTo().performClick()
         searchAndChoose("Rudolfplatz", fromHome = false)
         waitForTag("stopField-0")
-        compose.waitUntil(10_000) { fakeHttp().routeRequests.last().split("\"lon\"").size - 1 == 3 }
+        compose.waitUntil(10_000) { lastTripAsked()?.split("\"lon\"")?.size?.minus(1) == 3 }
         waitForTag("route-0")
         compose.onNodeWithTag("removeStop-0").performScrollTo().performClick()
         compose.waitUntil(10_000) { shown("stopField-0") == 0 }
-        compose.waitUntil(10_000) { fakeHttp().routeRequests.last().split("\"lon\"").size - 1 == 2 }
+        compose.waitUntil(10_000) { lastTripAsked()?.split("\"lon\"")?.size?.minus(1) == 2 }
+    }
+
+    /** The last route asked for, not one of the alternatives asked after it (a spot excluded, with its own "lon"). */
+    private fun lastTripAsked(): String? = fakeHttp().routeRequests.lastOrNull { "exclude_locations" !in it }
+
+    private fun tripsAsked(): Int = fakeHttp().routeRequests.count { "exclude_locations" !in it }
+
+    @Test
+    fun aDestinationPinMovedOnTheMapIsWhereTheRouteGoes() {
+        org.junit.Assume.assumeFalse("reads the fake router's requests", live)
+        launch()
+        lateinit var vm: AppViewModel
+        scenario!!.onActivity { vm = ViewModelProvider(it)[AppViewModel::class.java] }
+        searchAndChoose("Rudolfplatz")
+        waitForTag("directionsButton")
+        compose.onNodeWithTag("directionsButton").performClick()
+        waitForTag("route-0")
+        val to = vm.ui.value.to!!
+        assertTrue(vm.canDragWaypoints())
+        // what a long press and a drag on the destination's pin hand over
+        InstrumentationRegistry.getInstrumentation().runOnMainSync { vm.moveWaypoint(to.id, "destination", LngLat(6.9612, 50.9411)) }
+        compose.waitUntil(10_000) { fakeHttp().routeRequests.lastOrNull()?.contains("6.9612") == true }
+        assertEquals(LngLat(6.9612, 50.9411), vm.ui.value.to?.lngLat)
+        // a pin that is not the trip's moves nothing
+        val asked = tripsAsked()
+        InstrumentationRegistry.getInstrumentation().runOnMainSync { vm.moveWaypoint("elsewhere", "start", LngLat(6.9, 50.9)) }
+        assertEquals(asked, tripsAsked())
+    }
+
+    @Test
+    fun theOtherModesTimesComeBackForTheSameTripAfterHome() {
+        org.junit.Assume.assumeFalse("the recorded answers", live)
+        launch()
+        lateinit var vm: AppViewModel
+        scenario!!.onActivity { vm = ViewModelProvider(it)[AppViewModel::class.java] }
+        val all = setOf("CAR", "BIKE", "WALK", "TRANSIT")
+        repeat(2) {
+            searchAndChoose("Rudolfplatz")
+            waitForTag("directionsButton")
+            compose.onNodeWithTag("directionsButton").performClick()
+            waitForTag("route-0")
+            compose.waitUntil(10_000) { vm.ui.value.modeTimes.keys.containsAll(all) }
+            InstrumentationRegistry.getInstrumentation().runOnMainSync { vm.home() }
+            compose.waitUntil(5_000) { vm.ui.value.modeTimes.isEmpty() }
+        }
     }
 
     @Test
@@ -425,6 +528,83 @@ class AppFlowTest {
         waitForText("S 12")
         waitForTag("placePhotos")
         waitForTag("placeForecast")
+    }
+
+    @Test
+    fun aPlacesReachableAreaAndADistanceMeasuredFromAPin() {
+        org.junit.Assume.assumeFalse("the recorded answers", live)
+        launch()
+        lateinit var vm: AppViewModel
+        scenario!!.onActivity { vm = ViewModelProvider(it)[AppViewModel::class.java] }
+        searchAndChoose("Rudolfplatz")
+        waitForTag("placePanel")
+        // a place's card: the reachable area, 15 minutes, in the app's mode
+        compose.onNodeWithTag("reachChip").performScrollTo().performClick()
+        waitForTag("reachPanel")
+        waitForText(app.getString(R.string.reachTitle, 15))
+        compose.onNodeWithTag("reach-30").performClick()
+        waitForText(app.getString(R.string.reachTitle, 30))
+        compose.waitUntil(10_000) { vm.ui.value.reach?.load == org.openwebmap.app.ui.Load.DONE }
+        assertEquals(1, vm.ui.value.reach?.area?.size)
+        assertEquals(0, shown("reachError"))
+        pressBack()
+        waitForTag("placePanel")
+        // a pin: measuring starts at it, every tap adds a point, undo takes the last off
+        InstrumentationRegistry.getInstrumentation().runOnMainSync { vm.onMapLongPress(LngLat(6.94, 50.94)) }
+        waitForText(app.getString(R.string.droppedPin))
+        compose.onNodeWithTag("measureChip").performScrollTo().performClick()
+        waitForTag("measurePanel")
+        waitForText(app.getString(R.string.measureHint))
+        InstrumentationRegistry.getInstrumentation().runOnMainSync {
+            vm.onMapTapped(LngLat(6.95, 50.94))
+            vm.onMapTapped(LngLat(6.96, 50.94))
+        }
+        compose.waitUntil(5_000) { vm.ui.value.measure?.size == 3 }
+        waitForText(app.getString(R.string.measureMore))
+        compose.onNodeWithTag("measureUndo").performClick()
+        compose.waitUntil(5_000) { vm.ui.value.measure?.size == 2 }
+        // about 700 m between the two points left
+        compose.onNodeWithTag("measureTotal").assertTextEquals("700 m")
+        compose.onNodeWithTag("measureDone").performClick()
+        waitForTag("placePanel")
+        assertNull(vm.ui.value.measure)
+    }
+
+    @Test
+    fun theTrafficPanelSaysWhereTheDataComesFrom() {
+        org.junit.Assume.assumeFalse("the recorded answer", live)
+        launch()
+        compose.onNodeWithContentDescription(app.getString(R.string.layers)).performClick()
+        compose.onNodeWithTag("trafficSources").performClick()
+        waitForTag("trafficPanel")
+        waitForTag("liveRouting")
+        waitForText(app.getString(R.string.srcAutobahn))
+        assertEquals(0, shown("sourcesError"))
+        pressBack()
+        waitForTag("root")
+        assertEquals(0, shown("trafficPanel"))
+    }
+
+    @Test
+    fun theMapsOwnPoisNameALandmarkAtATurn() {
+        // the tiles come from the gateway (as every test's): a fuel station of the basemap in Köln
+        launch()
+        lateinit var vm: AppViewModel
+        scenario!!.onActivity { vm = ViewModelProvider(it)[AppViewModel::class.java] }
+        val aral = LngLat(6.9223048, 50.9364255)
+        InstrumentationRegistry.getInstrumentation().runOnMainSync {
+            vm.showPlace(org.openwebmap.app.core.model.Place(id = "aral", name = "Aral", lngLat = aral))
+        }
+        // a turn 14 m from it: the station is one of the landmarks there (a supermarket next door may be nearer)
+        val turn = LngLat(aral.lon + 0.0002, aral.lat)
+        var pois = emptyList<org.openwebmap.app.core.nav.MapPoi>()
+        compose.waitUntil(30_000) {
+            InstrumentationRegistry.getInstrumentation().runOnMainSync {
+                pois = app.container.mapPois.poisNear(turn, org.openwebmap.app.core.nav.LANDMARK_M)
+            }
+            pois.any { it.name == "Aral" && it.kind == "fuel" }
+        }
+        assertNotNull(org.openwebmap.app.core.nav.nearestLandmark(pois, turn))
     }
 
     @Test

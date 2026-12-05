@@ -1,0 +1,89 @@
+package org.openwebmap.app.map
+
+import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.advanceTimeBy
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.runTest
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.openwebmap.app.core.api.ApiException
+import org.openwebmap.app.core.api.TrafficApi
+import org.openwebmap.app.core.geo.BBox
+import org.openwebmap.app.testing.FakeHttp
+import org.openwebmap.app.testing.fixture
+import org.openwebmap.app.testing.ok
+
+/** The traffic of a map's view, shared by the phone's map and the car's (web: traffic/TrafficLayer.tsx). */
+class TrafficFeedTest {
+    private val http = FakeHttp()
+    private val utrecht = BBox(4.9219, 52.0313, 5.2734, 52.2070)
+
+    private fun TestScope.feed() = TrafficFeed(this, TrafficApi(http)) { testScheduler.currentTime }
+
+    private fun serve() {
+        http.on("/api/traffic/v1/flow/shapes") { ok(fixture("traffic/flow-shapes-utrecht.json")) }
+        http.on("/api/traffic/v1/flow/speeds") { ok(fixture("traffic/flow-speeds-utrecht.json")) }
+        http.on("/api/traffic/v1/events") { ok(fixture("traffic/events-brief-utrecht.json")) }
+    }
+
+    @Test
+    fun `asks for the speeds and reports of a view once it rests, the shapes once`() = runTest {
+        serve()
+        val feed = feed()
+        feed.onView(utrecht, 11.0)
+        runCurrent()
+        // a moving map asks once it rests
+        assertEquals(0, http.requests.size)
+        advanceTimeBy(301)
+        assertEquals(7, feed.flow.value.size)
+        assertTrue(feed.events.value.isNotEmpty())
+        // the same view a moment later: nothing asked
+        feed.onView(utrecht, 11.4)
+        advanceTimeBy(1_000)
+        assertEquals(3, http.requests.size)
+        // a minute on, the speeds again but not the shapes
+        feed.refresh(force = true)
+        runCurrent()
+        assertEquals(listOf("/api/traffic/v1/events", "/api/traffic/v1/flow/speeds"), http.requests.drop(3).map { it.path })
+    }
+
+    @Test
+    fun `reports from zoom 9, speeds from 7, nothing further out`() = runTest {
+        serve()
+        val feed = feed()
+        feed.onView(utrecht, 8.0)
+        advanceTimeBy(301)
+        assertEquals(0, http.to("/api/traffic/v1/events").size)
+        assertEquals(7, feed.flow.value.size)
+        feed.onView(utrecht, 6.5)
+        runCurrent()
+        assertEquals(emptyList<Any>(), feed.flow.value)
+    }
+
+    @Test
+    fun `a failed refresh keeps what is shown, switched off nothing is kept or asked`() = runTest {
+        serve()
+        val feed = feed()
+        feed.onView(utrecht, 11.0)
+        advanceTimeBy(301)
+        http.on("/api/traffic/v1/flow/speeds") { throw ApiException("no connection") }
+        http.on("/api/traffic/v1/events") { throw ApiException("no connection") }
+        feed.refresh(force = true)
+        runCurrent()
+        assertEquals(7, feed.flow.value.size)
+        assertTrue(feed.events.value.isNotEmpty())
+
+        feed.setEnabled(false)
+        assertEquals(emptyList<Any>(), feed.flow.value)
+        assertEquals(emptyList<Any>(), feed.events.value)
+        val asked = http.requests.size
+        feed.onView(utrecht, 12.0)
+        advanceTimeBy(1_000)
+        assertEquals(asked, http.requests.size)
+        serve()
+        feed.setEnabled(true)
+        runCurrent()
+        assertEquals(7, feed.flow.value.size)
+    }
+}

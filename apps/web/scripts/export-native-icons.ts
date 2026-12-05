@@ -37,6 +37,8 @@ const ICONS: Record<string, string> = {
   arrow_up: "arrow-up",
   arrow_down: "arrow-down",
   mountain: "mountain",
+  indoor: "door-open",
+  cube: "box",
   image: "image",
   cloud: "cloud-sun",
   rain: "cloud-rain",
@@ -58,8 +60,28 @@ const ICONS: Record<string, string> = {
   bed: "bed-double",
   atm: "banknote",
   toilets: "toilet",
+  post: "mailbox",
   warning: "triangle-alert",
   info: "info",
+  // a place's features (place/osmLabels.ts) and its card's footer
+  leaf: "leaf",
+  sun: "sun",
+  bag: "shopping-bag",
+  calendar: "calendar-check",
+  wifi: "wifi",
+  card: "credit-card",
+  edit: "pencil",
+  // the route's traffic lights (RoadBreakdown.tsx)
+  traffic_light: "traffic-cone",
+  download: "download",
+  // the reachable area and distance measuring (reach/ReachPanel.tsx, measure/MeasureTool.tsx)
+  timer: "timer",
+  ruler: "ruler",
+  // contour lines (map/contours.ts)
+  contours: "custom:contours",
+  // street photos (street/StreetViewer.tsx)
+  camera: "camera",
+  chevron_left: "chevron-left",
   navigation: "navigation",
   north: "navigation-2",
   settings: "settings",
@@ -88,6 +110,12 @@ const ICONS: Record<string, string> = {
   roundabout_enter: "custom:roundabout-enter",
   roundabout_exit: "custom:roundabout-exit",
   ferry: "ship",
+  // route options (directions/DirectionsPanel.tsx)
+  eco: "gauge",
+  chevron_down: "chevron-down",
+  // the rain radar's time bar (weather/RadarLayer.tsx)
+  play: "play",
+  pause: "pause",
 };
 
 type Node = [tag: string, attrs: Record<string, string | number>];

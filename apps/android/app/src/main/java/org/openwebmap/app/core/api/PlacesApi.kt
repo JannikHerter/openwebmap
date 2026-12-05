@@ -1,6 +1,8 @@
 package org.openwebmap.app.core.api
 
 import kotlinx.serialization.Serializable
+import org.openwebmap.app.core.geo.cumulative
+import org.openwebmap.app.core.geo.pointAlong
 import org.openwebmap.app.core.geo.LngLat
 import org.openwebmap.app.core.model.Place
 import java.util.Locale
@@ -33,7 +35,12 @@ data class PlacePhoto(
 data class PlaceDescription(val text: String = "", val source: String = "", val url: String = "", val license: String = "")
 
 @Serializable
-data class PlaceMedia(val photos: List<PlacePhoto> = emptyList(), val description: PlaceDescription? = null)
+data class PlaceMedia(
+    val photos: List<PlacePhoto> = emptyList(),
+    val description: PlaceDescription? = null,
+    /** Travel guide snippet (Wikivoyage) for towns and sights that have an article. */
+    val travel: PlaceDescription? = null,
+)
 
 @Serializable
 data class ForecastStation(val name: String = "", val distanceKm: Double = 0.0)
@@ -91,6 +98,128 @@ fun isTransitStop(place: Place): Boolean {
     return key in STOP_KEYS && value in STOP_VALUES
 }
 
+/** A publisher's texts of a warning in another language. */
+@Serializable
+data class WarningText(val headline: String = "", val description: String? = null)
+
+/**
+ * An official weather warning (Deutscher Wetterdienst, KNMI): packages/shared `WeatherWarning`.
+ * `group`: DWD's EC_GROUP (WIND, RAIN, FROST, …); `severity`: moderate, severe, extreme.
+ */
+@Serializable
+data class WeatherWarning(
+    val id: String,
+    val group: String = "",
+    val severity: String = "moderate",
+    /** Official headline (German for DWD). */
+    val headline: String = "",
+    val description: String? = null,
+    val instruction: String? = null,
+    val onset: String? = null,
+    val expires: String? = null,
+    /** dwd or knmi. */
+    val source: String = "dwd",
+    /** The language of the texts ("de" for DWD; "nl" and "en" for KNMI). */
+    val lang: String? = null,
+    val translations: Map<String, WarningText> = emptyMap(),
+) {
+    /** The publisher's texts in `language`, if there are any (else only the type is shown). */
+    fun textIn(language: String): WarningText? {
+        val own = (lang ?: "de") == language
+        val text = if (own) WarningText(headline, description) else translations[language]
+        return text?.takeIf { it.headline.isNotEmpty() }
+    }
+}
+
+@Serializable
+private data class WarningsResponse(val warnings: List<WeatherWarning> = emptyList())
+
+@Serializable
+data class AirComponent(val code: String = "", val value: Double = 0.0, val unit: String = "")
+
+/** Air quality at the nearest measuring station: `index` 0 very good … 4 very poor (UBA's index). */
+@Serializable
+data class AirQuality(
+    val index: Int = 2,
+    val measuredAt: String = "",
+    val station: String = "",
+    val distanceM: Double = 0.0,
+    val components: List<AirComponent> = emptyList(),
+    val source: String = "",
+    val license: String = "",
+)
+
+@Serializable
+private data class AirQualityResponse(val air: AirQuality? = null)
+
+/** A frame of the rain radar: `id` ("202611241500") names its image; `forecast`: a nowcast, not measured. */
+@Serializable
+data class RadarFrame(val id: String, val time: String = "", val forecast: Boolean = false)
+
+/** The rain radar's frames: the last hour and two hours of forecast (apps/places radar.ts). */
+@Serializable
+data class RadarFrames(
+    val frames: List<RadarFrame> = emptyList(),
+    /** The latest measured frame. */
+    val now: String = "",
+    val minZoom: Double = 0.0,
+    val maxZoom: Double = 22.0,
+    /** west, south, east, north of the images. */
+    val bounds: List<Double> = emptyList(),
+)
+
+/** Up to `n` evenly spaced points of a route, for "warnings along the route" (web: WeatherWarnings.tsx `samplesAlong`). */
+fun samplesAlong(shape: List<LngLat>, n: Int = 60): List<LngLat> {
+    val cum = cumulative(shape)
+    val total = cum.lastOrNull() ?: 0.0
+    if (shape.size <= n || total == 0.0) return shape.take(n)
+    return List(n) { i -> pointAlong(shape, cum, total * i / (n - 1)).point }
+}
+
+/** A picture of a Panoramax sequence (packages/shared `StreetPictureRef`). */
+@Serializable
+data class StreetPictureRef(val collection: String = "", val id: String = "")
+
+/**
+ * A street-level photo (Panoramax, through the places service: packages/shared
+ * `StreetPicture`); the web app's street/StreetViewer.tsx.
+ */
+@Serializable
+data class StreetPicture(
+    val id: String = "",
+    val collection: String = "",
+    val lngLat: List<Double> = emptyList(),
+    /** Through our image proxy. */
+    val url: String = "",
+    /** 360° (equirectangular): shown flat, swiped sideways. */
+    val panorama: Boolean = false,
+    val takenAt: String? = null,
+    /** Camera heading, degrees. */
+    val azimuth: Double? = null,
+    val author: String? = null,
+    val license: String? = null,
+    val sourceUrl: String = "",
+    /** Neighbours in the same sequence. */
+    val prev: StreetPictureRef? = null,
+    val next: StreetPictureRef? = null,
+)
+
+@Serializable
+private data class StreetPictureResponse(val picture: StreetPicture? = null)
+
+/** What a street picture request says: one, none near, or no answer. */
+sealed interface StreetResult {
+    data class Found(val picture: StreetPicture) : StreetResult
+    data object None : StreetResult
+    data object Failed : StreetResult
+}
+
+/** Ids of a sequence and a picture go into a path: nothing but letters, digits and dashes. */
+private val STREET_ID = Regex("^[A-Za-z0-9-]{1,64}$")
+
+/** The street photos' coverage tiles (lines of the sequences, points of the pictures), below which none are drawn. */
+const val STREET_TILES_MIN_ZOOM = 10
+
 /** How often a stop's card asks for its departures while it is on the screen. */
 const val DEPARTURES_REFRESH_MS = 60_000L
 
@@ -123,10 +252,110 @@ class PlacesApi(private val http: Http, private val language: () -> String) {
         return media.copy(
             photos = media.photos.filter { isProxiedImage(it.url) && (it.smallUrl == null || isProxiedImage(it.smallUrl)) && it.sourceUrl.startsWith("https://") },
             description = media.description?.takeIf { it.text.isNotBlank() && it.url.startsWith("https://") },
+            travel = media.travel?.takeIf { it.text.isNotBlank() && it.url.startsWith("https://") },
         )
     }
+
+    /**
+     * Official weather warnings at these points (a place, or samples along a route): Germany's
+     * and the Netherlands'. None when the service has no answer.
+     */
+    suspend fun warnings(points: List<LngLat>): List<WeatherWarning> {
+        if (points.isEmpty()) return emptyList()
+        val q = points.joinToString(";") { "${coord(it.lon, 4)},${coord(it.lat, 4)}" }
+        return get<WarningsResponse>("/api/places/v1/warnings", listOf("points" to q))?.warnings.orEmpty()
+    }
+
+    /** The air quality at the nearest measuring station (Germany, Belgium); null without one. */
+    suspend fun air(at: LngLat): AirQuality? =
+        get<AirQualityResponse>("/api/places/v1/air", listOf("lat" to coord(at.lat, 5), "lon" to coord(at.lon, 5)))?.air
+
+    /** The rain radar's frames; null when the service has no answer (DWD's list can take seconds). */
+    suspend fun radarFrames(): RadarFrames? =
+        get<RadarFrames>("/api/places/v1/radar/frames", emptyList())?.takeIf { it.frames.isNotEmpty() && it.bounds.size == 4 }
 
     /** The weather of the next days at a spot; null when there is none to be had. */
     suspend fun forecast(at: LngLat): Forecast? =
         get<Forecast>("/api/places/v1/forecast", listOf("lat" to coord(at.lat, 4), "lon" to coord(at.lon, 4)))?.takeIf { it.hours.isNotEmpty() }
+
+    /** The street photo nearest to `at` (web: StreetViewer's first request). */
+    suspend fun streetPicture(at: LngLat): StreetResult =
+        street("/api/places/v1/street", listOf("lat" to coord(at.lat, 6), "lon" to coord(at.lon, 6)))
+
+    /** The one before or after in its sequence. */
+    suspend fun streetPicture(ref: StreetPictureRef): StreetResult {
+        if (!STREET_ID.matches(ref.collection) || !STREET_ID.matches(ref.id)) return StreetResult.Failed
+        return street("/api/places/v1/street/${ref.collection}/${ref.id}", emptyList())
+    }
+
+    private suspend fun street(path: String, query: List<Pair<String, String>>): StreetResult {
+        val res = try {
+            http.get(path, query)
+        } catch (_: ApiException) {
+            return StreetResult.Failed
+        }
+        if (!res.ok) return StreetResult.Failed
+        val answer = runCatching { lenientJson.decodeFromString<StreetPictureResponse>(res.body) }.getOrNull() ?: return StreetResult.Failed
+        val picture = answer.picture ?: return StreetResult.None
+        // only images of our own proxy, and pages to open only over https
+        if (!isProxiedImage(picture.url) || !picture.sourceUrl.startsWith("https://")) return StreetResult.Failed
+        return StreetResult.Found(picture)
+    }
+
+    /** Open reviews of a place (Mangrove, through the service); null without an answer. */
+    suspend fun reviews(place: Place): ReviewsResponse? {
+        val name = reviewName(place)
+        val query = buildList {
+            add("name" to name)
+            add("lat" to coord(place.lngLat.lat, 6))
+            add("lon" to coord(place.lngLat.lon, 6))
+            osmRef(place)?.let { add("osm" to it) }
+            // the shown name too, when it is a translation
+            if (name != place.name) add("alt" to place.name)
+        }
+        return get<ReviewsResponse>("/api/places/v1/reviews", query)
+    }
+
+    /** Publishes a signed review; false when the service says no (or isn't reached). */
+    suspend fun publishReview(jwt: String): Boolean = try {
+        http.postJson("/api/places/v1/reviews", reviewBody(jwt)).ok
+    } catch (_: ApiException) {
+        false
+    }
+
+    /**
+     * "Report a problem": an anonymous OpenStreetMap note at `at`, sent by the places service
+     * (ADR 0006). The note's address on openstreetmap.org, or why not.
+     */
+    suspend fun reportProblem(at: LngLat, text: String): NoteResult {
+        val body = kotlinx.serialization.json.buildJsonObject {
+            put("lat", kotlinx.serialization.json.JsonPrimitive(at.lat))
+            put("lon", kotlinx.serialization.json.JsonPrimitive(at.lon))
+            put("text", kotlinx.serialization.json.JsonPrimitive(text))
+        }.toString()
+        val res = try {
+            http.postJson("/api/places/v1/notes", body)
+        } catch (_: ApiException) {
+            return NoteResult.Failed
+        }
+        if (res.status == 429) return NoteResult.TooMany
+        val url = runCatching { lenientJson.decodeFromString<NoteAnswer>(res.body).url }.getOrNull()
+        return if (res.ok && url != null && url.startsWith("https://")) NoteResult.Sent(url) else NoteResult.Failed
+    }
 }
+
+@Serializable
+private data class NoteAnswer(val url: String? = null)
+
+sealed interface NoteResult {
+    data class Sent(val url: String) : NoteResult
+    data object TooMany : NoteResult
+    data object Failed : NoteResult
+}
+
+/** The text of a note: the place's name in front, when there is one (web: ReportDialog). */
+fun noteText(name: String?, text: String): String = if (name != null) "$name: ${text.trim()}" else text.trim()
+
+/** At least this much to say (the service's own limit), at most this much. */
+const val NOTE_MIN = 10
+const val NOTE_MAX = 900

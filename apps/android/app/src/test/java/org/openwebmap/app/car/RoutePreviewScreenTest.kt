@@ -18,6 +18,7 @@ import org.junit.Test
 import org.openwebmap.app.core.api.HttpResponse
 import org.openwebmap.app.core.geo.LngLat
 import org.openwebmap.app.core.model.Place
+import org.openwebmap.app.core.model.RouteOptions
 import org.openwebmap.app.car.RecordingRenderer.Camera
 import org.openwebmap.app.car.RoutePreviewScreen.Target
 
@@ -114,6 +115,106 @@ class RoutePreviewScreenTest : CarTest() {
         idle()
         assertTrue(renderer.routes.isEmpty())
         assertTrue(renderer.markers.isEmpty())
+    }
+
+    @Test
+    fun `an electric car whose range falls short is offered charging stops, which become stops of the trip`() {
+        container.settings.update { it.copy(routeOptions = RouteOptions(evRangeKm = 1)) }
+        http.chargersAlong = true
+        val screen = preview()
+        // 2 km with 1 km of range (0.8 usable)
+        assertTrue(screen.template().itemList!!.rows.all { row -> row.texts.any { "Longer than the range" in it.toString() } })
+        val offer = screen.template().actionStrip!!.actions.single()
+        assertEquals("Charging stops", offer.title.toString())
+        offer.click()
+        idle()
+        assertTrue(screen.template().isLoading)
+        idle(1000)
+        val template = screen.template()
+        assertNull(template.actionStrip)
+        val stops = http.requests.count { it.startsWith("GET /api/places/v1/charging/along") }
+        assertTrue(stops >= 1)
+        assertTrue(template.itemList!!.rows.all { row -> row.texts.any { "Charging stops: $stops" in it.toString() && "of charging:" in it.toString() } })
+        // the chargers by name, on the second line
+        assertTrue(template.itemList!!.rows.all { row -> row.texts.any { it.toString().startsWith("Charger ") } })
+        // and on the map, before the destination (numbered there as on the phone)
+        assertEquals(List(stops) { "charge" } + "destination", renderer.markers.map { it.second })
+        template.navigateAction!!.click()
+        idle()
+        val trip = container.navigation.state.value!!
+        assertEquals(2 + stops, trip.waypoints.size)
+        assertTrue(trip.waypoints.drop(1).dropLast(1).all { it.category == "amenity=charging_station" })
+        assertEquals(RUDOLFPLATZ, trip.waypoints.last())
+    }
+
+    @Test
+    fun `chargers that cannot be looked up are said for that route, which stays the one chosen`() {
+        container.settings.update { it.copy(routeOptions = RouteOptions(evRangeKm = 1)) }
+        val screen = preview()
+        screen.template().itemList!!.onSelectedDelegate!!.sendSelected(1, object : OnDoneCallback {})
+        idle()
+        val chosen = renderer.routes[1]
+        screen.template().actionStrip!!.actions.single().click()
+        idle(1000)
+        val template = screen.template()
+        assertEquals(1, template.itemList!!.selectedIndex)
+        assertEquals(1, renderer.selected)
+        val rows = template.itemList!!.rows
+        assertTrue(rows[1].texts.any { "Chargers can" in it.toString() })
+        // the other route was not tried: it still falls short, and the offer stays for it
+        assertTrue(rows[0].texts.any { "Longer than the range" in it.toString() })
+        assertNotNull(template.actionStrip)
+        // the trip without them can still be started, on the route chosen
+        template.navigateAction!!.click()
+        idle()
+        val trip = container.navigation.state.value!!
+        assertSame(chosen, trip.route)
+        assertEquals(2, trip.waypoints.size)
+    }
+
+    @Test
+    fun `no route through the chargers keeps the routes without them`() {
+        container.settings.update { it.copy(routeOptions = RouteOptions(evRangeKm = 1)) }
+        http.chargersAlong = true
+        val screen = preview()
+        http.routeAnswer = HttpResponse(400, """{"error_code":442,"error":"No path could be found for input"}""")
+        screen.template().actionStrip!!.actions.single().click()
+        idle(1000)
+        val template = screen.template()
+        assertEquals("Start", template.navigateAction!!.title.toString())
+        assertEquals(2, template.itemList!!.rows.size)
+        assertTrue(template.itemList!!.rows[0].texts.any { "No fast charger" in it.toString() })
+        assertEquals(2, renderer.routes.size)
+    }
+
+    @Test
+    fun `the chargers are named also on a route with a traffic delay, which moves to the first line`() {
+        container.settings.update { it.copy(routeOptions = RouteOptions(evRangeKm = 1)) }
+        http.chargersAlong = true
+        http.usualTimeS = 60.0
+        val screen = preview()
+        screen.template().actionStrip!!.actions.single().click()
+        idle(1000)
+        val row = screen.template().itemList!!.rows[0]
+        assertEquals(2, row.texts.size)
+        assertTrue(row.texts[0].toString().contains("min slower"))
+        assertTrue(row.texts[1].toString().startsWith("Charger "))
+    }
+
+    @Test
+    fun `a router that fails on the way through the chargers is not said to be a missing charger`() {
+        container.settings.update { it.copy(routeOptions = RouteOptions(evRangeKm = 1)) }
+        http.chargersAlong = true
+        val screen = preview()
+        http.routeAnswer = HttpResponse(500, "")
+        screen.template().actionStrip!!.actions.single().click()
+        idle(1000)
+        val template = screen.template()
+        assertEquals(2, template.itemList!!.rows.size)
+        assertTrue(template.itemList!!.rows[0].texts.any { "Routing is not available right now." in it.toString() })
+        assertTrue(template.itemList!!.rows[0].texts.none { "No fast charger" in it.toString() })
+        // worth trying again: the action stays
+        assertEquals("Charging stops", template.actionStrip!!.actions.single().title.toString())
     }
 
     @Test

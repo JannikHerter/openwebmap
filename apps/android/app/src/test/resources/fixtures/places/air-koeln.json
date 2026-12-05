@@ -1,0 +1,15 @@
+{
+  "air": {
+    "index": 2,
+    "measuredAt": "2026-12-03T18:00:00.000Z",
+    "station": "Köln Turiner Straße",
+    "distanceM": 665,
+    "components": [
+      { "code": "PM2.5", "unit": "µg/m³", "value": 24 },
+      { "code": "PM10", "unit": "µg/m³", "value": 26 },
+      { "code": "NO2", "unit": "µg/m³", "value": 31 }
+    ],
+    "source": "Umweltbundesamt",
+    "license": "dl-de/by-2-0"
+  }
+}

@@ -1,7 +1,12 @@
 package org.openwebmap.app.core.text
 
+import org.openwebmap.app.core.model.BikeType
 import org.openwebmap.app.core.model.Place
+import org.openwebmap.app.core.model.RouteOptions
+import org.openwebmap.app.core.model.TravelMode
+import org.openwebmap.app.core.model.Vehicle
 import java.net.URLEncoder
+import java.time.Instant
 import java.util.Locale
 
 private fun enc(s: String) = URLEncoder.encode(s, "UTF-8").replace("+", "%20")
@@ -22,4 +27,101 @@ fun placeShareText(serverUrl: String, place: Place): String {
     val where = if (serverUrl.isNotEmpty()) placeLink(serverUrl, place)
     else "geo:%.6f,%.6f".format(Locale.ROOT, place.lngLat.lat, place.lngLat.lon)
     return listOfNotNull(place.name.takeUnless { place.isPin }, place.address, where).joinToString("\n")
+}
+
+/** The web app's travel modes in its links (`mode=`). */
+fun webMode(mode: TravelMode, transit: Boolean): String = if (transit) "transit" else when (mode) {
+    TravelMode.CAR -> "auto"
+    TravelMode.BIKE -> "bicycle"
+    TravelMode.WALK -> "pedestrian"
+}
+
+private fun number(v: Double): String = if (v == Math.floor(v)) v.toLong().toString() else v.toString()
+
+/**
+ * The route options that change the route, so a shared wheelchair, truck or road-bike route
+ * opens as one (web: url.ts `routeOptionParams`): `veh=truck&th=4&tw=18`, `bike=road`, `wc=1`,
+ * `rent=1`, `avoid=tolls,highways,ferries,planned`, `ev=400`, `eco=1`.
+ */
+fun routeOptionParams(o: RouteOptions, mode: String): List<Pair<String, String>> {
+    val p = ArrayList<Pair<String, String>>()
+    val car = mode == "auto"
+    val avoid = listOfNotNull(
+        "tolls".takeIf { car && o.avoidTolls },
+        "highways".takeIf { car && o.avoidHighways },
+        "ferries".takeIf { mode != "transit" && o.avoidFerries },
+        "planned".takeIf { car && o.avoidPlanned },
+    )
+    if (car && o.vehicle != Vehicle.CAR) p += "veh" to o.vehicle.name.lowercase(Locale.ROOT)
+    if (car && o.vehicle == Vehicle.TRUCK) {
+        p += "th" to number(o.truckHeightM)
+        p += "tw" to number(o.truckWeightT)
+    }
+    if (mode == "bicycle" && o.bikeType != BikeType.CITY) p += "bike" to o.bikeType.name.lowercase(Locale.ROOT)
+    if ((mode == "pedestrian" || mode == "transit") && o.wheelchair) p += "wc" to "1"
+    if (mode == "transit" && o.sharing) p += "rent" to "1"
+    if (car && o.vehicle == Vehicle.CAR && o.evRangeKm > 0) p += "ev" to o.evRangeKm.toString()
+    if (car && o.eco) p += "eco" to "1"
+    if (avoid.isNotEmpty()) p += "avoid" to avoid.joinToString(",")
+    return p
+}
+
+/**
+ * The route options of a shared trip over `base` (the device's own). Missing keys of the trip's
+ * mode mean the defaults (the link was made with them), not this device's preferences: a plain
+ * car link must not route a moped (web: url.ts `routeOptionsFrom`).
+ */
+fun routeOptionsFrom(params: Map<String, String>, mode: String, base: RouteOptions): RouteOptions {
+    val avoid = params["avoid"].orEmpty().split(',').toSet()
+    var o = base.copy(avoidFerries = "ferries" in avoid)
+    if (mode == "auto") {
+        val h = params["th"]?.toDoubleOrNull()
+        val w = params["tw"]?.toDoubleOrNull()
+        val ev = params["ev"]?.toIntOrNull()
+        o = o.copy(
+            vehicle = Vehicle.entries.firstOrNull { it.name.lowercase(Locale.ROOT) == params["veh"] } ?: Vehicle.CAR,
+            avoidTolls = "tolls" in avoid,
+            avoidHighways = "highways" in avoid,
+            avoidPlanned = "planned" in avoid,
+            truckHeightM = h?.takeIf { it in 1.5..5.0 } ?: o.truckHeightM,
+            truckWeightT = w?.takeIf { it in 2.0..60.0 } ?: o.truckWeightT,
+            evRangeKm = ev?.takeIf { it in 50..1000 } ?: 0,
+            eco = params["eco"] == "1",
+        )
+    }
+    if (mode == "bicycle") o = o.copy(bikeType = BikeType.entries.firstOrNull { it.name.lowercase(Locale.ROOT) == params["bike"] } ?: BikeType.CITY)
+    if (mode == "pedestrian" || mode == "transit") o = o.copy(wheelchair = params["wc"] == "1")
+    if (mode == "transit") o = o.copy(sharing = params["rent"] == "1")
+    return o
+}
+
+/**
+ * A link to a trip that the web app opens (its `?dir=lon,lat;lon,lat&names=A|B&mode=auto…`, see
+ * apps/web/src/lib/url.ts `urlFromState`). `stops`: start, stops on the way, destination; null
+ * (or "my location") for the device's position, which the link leaves empty for whoever opens it.
+ */
+fun directionsLink(
+    serverUrl: String,
+    stops: List<Place?>,
+    mode: TravelMode,
+    transit: Boolean,
+    options: RouteOptions,
+    timeMs: Long? = null,
+    arriveBy: Boolean = false,
+): String {
+    val m = webMode(mode, transit)
+    val q = ArrayList<Pair<String, String>>()
+    q += "dir" to stops.joinToString(";") { w ->
+        if (w == null || w.isMyLocation) "" else "%.6f,%.6f".format(Locale.ROOT, w.lngLat.lon, w.lngLat.lat)
+    }
+    q += "names" to stops.joinToString("|") { w -> if (w == null || w.isMyLocation) "" else w.name }
+    val charging = stops.indices.filter { i -> i > 0 && i < stops.size - 1 && stops[i]?.category == "amenity=charging_station" }
+    if (charging.isNotEmpty()) q += "chg" to charging.joinToString(",")
+    q += "mode" to m
+    q += routeOptionParams(options, m)
+    if (m == "transit" || m == "auto") {
+        timeMs?.let { q += "at" to Instant.ofEpochMilli(it).toString() }
+        if (arriveBy && timeMs != null) q += "arrive" to "1"
+    }
+    return serverUrl.trimEnd('/') + "/?" + q.joinToString("&") { (k, v) -> "$k=${enc(v)}" }
 }

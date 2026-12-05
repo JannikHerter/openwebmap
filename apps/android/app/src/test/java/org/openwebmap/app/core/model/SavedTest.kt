@@ -129,9 +129,27 @@ class SavedTest {
         assertEquals(listOf(SavedPlace(dom, PlaceLabel.WORK)), merged)
         // saved already without a label, the provisional one as home: home it is
         assertEquals(listOf(SavedPlace(dom, PlaceLabel.HOME)), withResolved(listOf(SavedPlace(tapped, PlaceLabel.HOME), SavedPlace(dom)), tapped.id, dom))
+        // the note and list go with it, also into an entry saved already
+        assertEquals(
+            listOf(SavedPlace(dom, PlaceLabel.HOME, note = "Meet here", list = "Trip")),
+            withResolved(listOf(SavedPlace(tapped, PlaceLabel.WORK, note = "Meet here", list = "Trip"), SavedPlace(dom, PlaceLabel.HOME)), tapped.id, dom),
+        )
         // nothing saved under the provisional id: nothing changes
         val plain = listOf(SavedPlace(dom))
         assertSame(plain, withResolved(plain, tapped.id, dom))
+    }
+
+    @Test
+    fun `stores trimmed notes and lists and groups by list`() {
+        var saved = listOf(SavedPlace(dom), SavedPlace(office))
+        saved = withDetails(saved, "w1", note = "  Tower closes at 5  ", list = " Trip  2027 ")
+        assertEquals(SavedPlace(dom, note = "Tower closes at 5", list = "Trip 2027"), saved[0])
+        assertEquals(listOf(SavedGroup(null, listOf(SavedPlace(office))), SavedGroup("Trip 2027", listOf(saved[0]))), groupByList(saved))
+        assertEquals(listOf("Trip 2027"), listNames(saved))
+        // only the note: the list stays
+        assertEquals("Trip 2027", withDetails(saved, "w1", note = "x")[0].list)
+        saved = withDetails(saved, "w1", note = "", list = "")
+        assertEquals(SavedPlace(dom), saved[0])
     }
 
     @Test

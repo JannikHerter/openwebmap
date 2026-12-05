@@ -52,6 +52,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
@@ -69,6 +70,14 @@ import org.openwebmap.app.core.model.PlaceLabel
 import org.openwebmap.app.data.BaseLayer
 import org.openwebmap.app.data.Places
 import org.openwebmap.app.data.Prefs
+import androidx.annotation.StringRes
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.foundation.background
+import androidx.compose.ui.semantics.selected
+import org.openwebmap.app.core.model.MapLayers
+import org.openwebmap.app.core.model.IMAGERY_YEARS
 
 /* What sits on the map: the phone's search bar and chips, the sheet, the map buttons. */
 
@@ -119,6 +128,7 @@ fun HomeTopBar(vm: AppViewModel, saved: Places, offer: OfflineRegion?, near: Pla
         }
         ShortcutChips(vm, saved, Modifier.padding(top = 8.dp), near = near)
         OfflineOffer(offer.takeIf { near == null }, onDownload = vm::downloadOffer, onClose = vm::closeOffer)
+        LiveBanners(vm, vm.ui.collectAsStateWithLifecycle().value)
     }
 }
 
@@ -178,6 +188,14 @@ fun ShortcutChips(
 ) {
     val content: @Composable () -> Unit = {
         if (withSearch) MapChip(R.drawable.ic_search, stringResource(R.string.search)) { vm.openSearch(near = near) }
+        // where the car was parked, first (web: HomePanel.tsx `ParkedCar`, shown on phones too)
+        val parked = vm.prefs.collectAsStateWithLifecycle().value.parked
+        if (near == null && parked != null) {
+            val context = LocalContext.current
+            val name = stringResource(R.string.parkedCar)
+            val since = stringResource(R.string.parkedSince, clockTime(context, parked.atMs))
+            MapChip(R.drawable.ic_parking, name, Modifier.testTag("parkedCar")) { vm.showPlace(parkedPlace(parked, name, since)) }
+        }
         if (near == null) for (label in PlaceLabel.entries) {
             val place = saved.saved.firstOrNull { it.label == label }?.place ?: continue
             MapChip(
@@ -204,9 +222,10 @@ fun ShortcutChips(
 }
 
 @Composable
-private fun MapChip(@DrawableRes icon: Int, label: String, onClick: () -> Unit) {
+private fun MapChip(@DrawableRes icon: Int, label: String, modifier: Modifier = Modifier, onClick: () -> Unit) {
     AssistChip(
         onClick = onClick,
+        modifier = modifier,
         label = { Text(label) },
         leadingIcon = { OwmIcon(icon, null, size = 18.dp) },
         colors = androidx.compose.material3.AssistChipDefaults.assistChipColors(containerColor = MaterialTheme.colorScheme.surface),
@@ -229,9 +248,27 @@ fun MapButtons(
     onBaseLayer: (BaseLayer) -> Unit,
     /** Said on the map while it is drawn from the phone (or can't be: no region here). */
     offlineNote: String? = null,
+    onRadar: (Boolean) -> Unit = {},
+    /** The rain radar's time bar, while the radar is on. */
+    radarBar: @Composable () -> Unit = {},
+    onLayers: (MapLayers) -> Unit = {},
+    /** The map is tilted: buildings in 3D. */
+    tilted: Boolean = false,
+    on3d: () -> Unit = {},
+    /** The indoor maps' levels in view (a picker from two on), and the one shown. */
+    indoorLevels: List<String> = emptyList(),
+    indoorLevel: String? = null,
+    onIndoorLevel: (String) -> Unit = {},
+    /** Where the traffic data comes from (web: the traffic panel). */
+    onTrafficSources: () -> Unit = {},
+    /** Whose aerial photos are in view, on the satellite map (web: `ImageryCredit`). */
+    imageryNote: String? = null,
 ) {
     var layersOpen by remember { mutableStateOf(false) }
+    val layers = prefs.layers
     Column(modifier, verticalArrangement = Arrangement.spacedBy(8.dp), horizontalAlignment = Alignment.End) {
+        if (prefs.radar) radarBar()
+        if (indoorLevels.size >= 2 && indoorLevel != null) IndoorLevelPicker(indoorLevels, indoorLevel, onIndoorLevel)
         // (comes and goes with offline mode, faded)
         var note by remember { mutableStateOf(offlineNote) }
         if (offlineNote != null) note = offlineNote
@@ -244,7 +281,20 @@ fun MapButtons(
                 shadowElevation = 2.dp,
             ) { Text(note.orEmpty(), Modifier.padding(horizontal = 10.dp, vertical = 6.dp), style = MaterialTheme.typography.labelMedium) }
         }
-        MapCreditsButton(satellite = prefs.baseLayer == BaseLayer.SATELLITE)
+        // (beside the credits, not above them: the buttons stay where they are)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            if (imageryNote != null && prefs.baseLayer == BaseLayer.SATELLITE) {
+                Surface(
+                    Modifier.widthIn(max = 260.dp).testTag("imageryCredit"),
+                    shape = MaterialTheme.shapes.small,
+                    color = MaterialTheme.colorScheme.surface.copy(alpha = 0.85f),
+                    contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                ) {
+                    Text(imageryNote, Modifier.padding(horizontal = 8.dp, vertical = 2.dp), style = MaterialTheme.typography.labelSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                }
+            }
+            MapCreditsButton(satellite = prefs.baseLayer == BaseLayer.SATELLITE, radar = prefs.radar)
+        }
         if (kotlin.math.abs(bearing) > 1 && kotlin.math.abs(bearing - 360) > 1) {
             MapButton(R.drawable.ic_north, stringResource(R.string.resetNorth), onNorth, rotation = -bearing.toFloat())
         }
@@ -262,11 +312,57 @@ fun MapButtons(
                     trailingIcon = { Switch(checked = prefs.showTraffic, onCheckedChange = null) },
                 )
                 DropdownMenuItem(
+                    text = { Text(stringResource(R.string.trafficSources)) },
+                    onClick = {
+                        layersOpen = false
+                        onTrafficSources()
+                    },
+                    leadingIcon = { OwmIcon(R.drawable.ic_info, null) },
+                    modifier = Modifier.testTag("trafficSources"),
+                )
+                DropdownMenuItem(
                     text = { Text(stringResource(R.string.layerSatellite)) },
                     onClick = { onBaseLayer(if (prefs.baseLayer == BaseLayer.SATELLITE) BaseLayer.MAP else BaseLayer.SATELLITE) },
                     leadingIcon = { OwmIcon(R.drawable.ic_satellite, null) },
                     trailingIcon = { Switch(checked = prefs.baseLayer == BaseLayer.SATELLITE, onCheckedChange = null) },
                 )
+                DropdownMenuItem(
+                    text = { Text(stringResource(R.string.layerRadar)) },
+                    onClick = { onRadar(!prefs.radar) },
+                    leadingIcon = { OwmIcon(R.drawable.ic_rain, null) },
+                    trailingIcon = { Switch(checked = prefs.radar, onCheckedChange = null) },
+                    modifier = Modifier.testTag("layerRadar"),
+                )
+                if (prefs.baseLayer == BaseLayer.SATELLITE) {
+                    // aerial photos of an earlier year, in the Netherlands (web: the layer panel's year)
+                    Text(
+                        stringResource(R.string.imageryYear),
+                        Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        for (year in listOf(0) + IMAGERY_YEARS) {
+                            FilterChip(
+                                selected = layers.imageryYear == year,
+                                onClick = { onLayers(layers.copy(imageryYear = year)) },
+                                label = { Text(if (year == 0) stringResource(R.string.imageryCurrent) else year.toString()) },
+                                modifier = Modifier.testTag("imageryYear$year"),
+                            )
+                        }
+                    }
+                }
+                HorizontalDivider()
+                LayerSwitch(R.string.layerTerrain, R.drawable.ic_mountain, layers.terrain, "layerTerrain") { onLayers(layers.copy(terrain = !layers.terrain)) }
+                LayerSwitch(R.string.layerContours, R.drawable.ic_contours, layers.contours, "layerContours") { onLayers(layers.copy(contours = !layers.contours)) }
+                LayerSwitch(R.string.layerHiking, R.drawable.ic_walk, layers.hiking, "layerHiking") { onLayers(layers.copy(hiking = !layers.hiking)) }
+                LayerSwitch(R.string.layerCycling, R.drawable.ic_bike, layers.cycling, "layerCycling") { onLayers(layers.copy(cycling = !layers.cycling)) }
+                LayerSwitch(R.string.layerIndoor, R.drawable.ic_indoor, layers.indoor, "layerIndoor") { onLayers(layers.copy(indoor = !layers.indoor)) }
+                LayerSwitch(R.string.layerStreetPhotos, R.drawable.ic_camera, layers.streetPhotos, "layerStreetPhotos") { onLayers(layers.copy(streetPhotos = !layers.streetPhotos)) }
+                LayerSwitch(R.string.layer3d, R.drawable.ic_cube, tilted, "layer3d") {
+                    layersOpen = false
+                    on3d()
+                }
             }
         }
         val locateLabel = stringResource(R.string.locate)
@@ -280,14 +376,50 @@ fun MapButtons(
     }
 }
 
+@Composable
+private fun LayerSwitch(@StringRes label: Int, @DrawableRes icon: Int, on: Boolean, tag: String, onClick: () -> Unit) {
+    DropdownMenuItem(
+        text = { Text(stringResource(label)) },
+        onClick = onClick,
+        leadingIcon = { OwmIcon(icon, null) },
+        trailingIcon = { Switch(checked = on, onCheckedChange = null) },
+        modifier = Modifier.testTag(tag),
+    )
+}
+
+/** The floors of the indoor maps in view, the top one first (web: IndoorLevels). */
+@Composable
+private fun IndoorLevelPicker(levels: List<String>, shown: String, onPick: (String) -> Unit) {
+    val title = stringResource(R.string.indoorLevel)
+    Surface(
+        Modifier.width(48.dp).testTag("indoorLevels").semantics { contentDescription = title },
+        shape = MaterialTheme.shapes.medium,
+        color = MaterialTheme.colorScheme.surface,
+        shadowElevation = 2.dp,
+    ) {
+        Column {
+            for (level in levels.reversed()) {
+                val label = stringResource(R.string.indoorLevelN, level)
+                Box(
+                    Modifier.fillMaxWidth().heightIn(min = 44.dp)
+                        .background(if (level == shown) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent)
+                        .clickable(role = Role.RadioButton) { onPick(level) }
+                        .semantics { contentDescription = label; selected = level == shown },
+                    contentAlignment = Alignment.Center,
+                ) { Text(level, style = MaterialTheme.typography.labelLarge) }
+            }
+        }
+    }
+}
+
 /**
  * Who made what the map shows (MapLibre's own credits button is off: it knows nothing of the
  * imagery and can't be placed clear of the panels). Small to look at, 48 dp to touch.
  */
 @Composable
-fun MapCreditsButton(satellite: Boolean, modifier: Modifier = Modifier) {
+fun MapCreditsButton(satellite: Boolean, modifier: Modifier = Modifier, radar: Boolean = false) {
     var open by remember { mutableStateOf(false) }
-    if (open) MapCreditsDialog(satellite) { open = false }
+    if (open) MapCreditsDialog(satellite, radar) { open = false }
     val label = stringResource(R.string.mapCredits)
     Box(
         modifier.size(48.dp).testTag("mapCredits").clickable(role = Role.Button, onClickLabel = label) { open = true },
@@ -306,7 +438,7 @@ fun MapCreditsButton(satellite: Boolean, modifier: Modifier = Modifier) {
 
 /** The sources of what the map shows now; with aerial photos, their publishers too. */
 @Composable
-private fun MapCreditsDialog(satellite: Boolean, onClose: () -> Unit) {
+private fun MapCreditsDialog(satellite: Boolean, radar: Boolean, onClose: () -> Unit) {
     androidx.compose.material3.AlertDialog(
         onDismissRequest = onClose,
         confirmButton = { androidx.compose.material3.TextButton(onClick = onClose) { Text(stringResource(R.string.close)) } },
@@ -319,6 +451,7 @@ private fun MapCreditsDialog(satellite: Boolean, onClose: () -> Unit) {
                     Text(stringResource(R.string.attrImagerySources))
                 }
                 Text(stringResource(R.string.aboutTraffic))
+                if (radar) Text("${stringResource(R.string.attrRadar)} Deutscher Wetterdienst")
             }
         },
     )
