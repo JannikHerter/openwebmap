@@ -159,6 +159,9 @@ services:
   # docs/data-sources/transit.md#memory
   motis:
     image: "${MOTIS_IMAGE:-ghcr.io/motis-project/motis:2.11.4}"
+    # `docker compose pull` (docs/hosting.md#deploying) must skip the localhost/ image, which
+    # no registry has; the upstream tag is fixed, so "missing" pulls it once
+    pull_policy: missing
     user: "${UID:-1000}:${GID:-1000}"
     command: ["/motis", "server", "-d", "/transit/live"]
     volumes:
