@@ -451,14 +451,30 @@ key: `zipalign -f 4 app-release-unsigned.apk owm.apk && apksigner sign --ks
 | Offline regions: the list, the downloads, which region answers a trip, server or phone | `app/src/test/…/core/offline`, `…/data/OfflineStoreTest` | JVM (Robolectric) |
 | Offline search: names, addresses, typos, reverse, categories, Wikipedia texts over a real region file (`fixtures/offline/tuebingen-mitte.search.sqlite`); when search asks the server or the phone | `app/src/test/…/core/offline/search/OfflineSearchTest`, `…/core/offline/SearchHttpTest` | JVM (Robolectric) |
 | The compass: the phone's direction in each posture and screen rotation, smoothing | `app/src/test/…/location/HeadingTest` | JVM (Robolectric) |
-| Main journeys: search, save, directions (stops, public transport, a changed option), place cards, the offline screen, simulated drive to arrival, links from other apps, back, rotation, panel placement, the first start's card | `app/src/androidTest/…/AppFlowTest` | a device or emulator |
-| The navigation banner in each state (turn, no position, new route on its way) | `app/src/androidTest/…/NavigationBannerTest` | a device or emulator |
-| The car screen's map drawn into a surface, as Android Auto hands one over | `app/src/androidTest/…/CarMapSurfaceTest` | a device or emulator |
+| Main journeys: search, save, directions (stops, public transport, a changed option), place cards, the offline screen, simulated drive to arrival, links from other apps, back, rotation, panel placement, the first start's card | `app/src/androidTest/…/AppFlowTest` | a device or emulator (CI: managed emulators) |
+| The navigation banner in each state (turn, no position, new route on its way) | `app/src/androidTest/…/NavigationBannerTest` | a device or emulator (CI: managed emulators) |
+| The car screen's map drawn into a surface, as Android Auto hands one over | `app/src/androidTest/…/CarMapSurfaceTest` | a device or emulator (CI: managed emulators) |
 
 Fixtures are real answers of a local stack, trimmed (`app/src/test/resources/fixtures` with
 a README, `app/src/androidTest/assets/fixtures`).
 
-The device tests answer the server from recorded files, so they need no stack:
+The device tests answer the server from recorded files, so they need no stack. One test,
+the basemap's landmark at a turn, needs the gateway's map tiles and runs only with `live`.
+
+CI runs them on two emulators that Gradle creates, starts and shuts down itself (managed
+devices in `app/build.gradle.kts`): a small phone on Android 11 and a tablet on the target
+Android, with Google APIs images and software rendering. The same works locally, and can't
+reach a connected phone:
+
+```bash
+cd apps/android && ./gradlew :app:phoneDebugAndroidTest    # or tabletDebugAndroidTest; ciGroupDebugAndroidTest runs both emulators at once
+```
+
+The first run downloads the system image into the SDK (3 GB for the phone, 5 GB for the tablet, unpacked). The report is in
+`app/build/reports/androidTests/managedDevice/`; in CI it is the run's `android-ui-<device>`
+artifact, with the pictures `CarMapSurfaceTest` takes of the car map.
+
+On a device or emulator of your own:
 
 ```bash
 apps/android/scripts/connected-test.sh <serial>        # one device, always named

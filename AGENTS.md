@@ -72,6 +72,7 @@ pnpm --filter @openwebmap/web build-sprites         # POI icons + shields sprite
 pnpm --filter @openwebmap/web reference-views <label> [--only=a,b]   # map style screenshots (docs/map-style.md)
 (cd apps/android && ./gradlew :app:lintDebug :app:testDebugUnitTest :app:assembleDebug)   # Android app
 apps/android/scripts/connected-test.sh <serial>     # its UI tests on one device or emulator
+(cd apps/android && ./gradlew :app:ciGroupDebugAndroidTest)   # the UI tests on CI's two emulators
 node apps/geocoder/eval/run.ts --queries data/geocoder-eval/queries.jsonl \
   --engine new=http://localhost:2322 [--engine photon=http://localhost:2323]   # search quality
 ```
@@ -121,8 +122,9 @@ First-time data setup is described in `docs/development.md`.
 - Live traffic in routing: compare `/route` with and without `speed_types: [... "current"]`
   on a road with an active closure (see `docs/data-sources/traffic.md#verifying`).
 - Android app: the three Gradle tasks above, then the UI tests on a phone-sized and a wide
-  device (`connected-test.sh`, always with a serial: without one Gradle runs on every
-  connected device, a personal phone included). Try navigation with Settings → "Simulated
+  device. CI runs them on two managed emulators (`ciGroupDebugAndroidTest`); on a device of
+  your own use `connected-test.sh`, always with a serial: without one Gradle runs on every
+  connected device, a personal phone included. Try navigation with Settings → "Simulated
   drive". Android Auto: `docs/android.md#android-auto`.
 - Web app: `pnpm dev:web` and open http://localhost:5173. Add `?simulate=1` to the URL to
   simulate driving along a route in navigation mode.
