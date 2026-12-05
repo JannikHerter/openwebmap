@@ -55,6 +55,19 @@ class HeadingTest {
     }
 
     @Test
+    fun `held upright and leaning to one side, it is still where the camera looks`() {
+        val a = 120.0
+        for (roll in listOf(-30.0, 30.0, 60.0)) {
+            val t = Math.toRadians(roll)
+            val right = dir(a + 90)
+            // turned in the screen's plane: the top leans towards the right
+            val x = DoubleArray(3) { right[it] * cos(t) - up[it] * sin(t) }
+            val y = DoubleArray(3) { up[it] * cos(t) + right[it] * sin(t) }
+            assertAngle(a, headingFromRotationMatrix(matrix(x, y, neg(dir(a))), Surface.ROTATION_0))
+        }
+    }
+
+    @Test
     fun `turned sideways, the top of the screen is a side of the phone`() {
         val a = 30.0
         // ROTATION_90: the phone turned anticlockwise, its left side (-x) is now the top of the screen
@@ -66,22 +79,21 @@ class HeadingTest {
     }
 
     @Test
-    fun `no direction when neither the top nor the back points anywhere`() {
-        // held overhead: the top of the screen north and 45° up, the screen facing north and 45° down
-        val h = Math.sqrt(0.5)
-        val y = doubleArrayOf(0.0, h, h)
-        val z = doubleArrayOf(0.0, h, -h)
-        assertNull(headingFromRotationMatrix(matrix(doubleArrayOf(-1.0, 0.0, 0.0), y, z), Surface.ROTATION_0))
+    fun `no direction when the top and the back cancel out`() {
+        // tipped back past upright, the screen facing the sky behind: the top points backwards
+        // (north here) as much as the back of the phone points forwards
+        val p = Math.toRadians(125.6)
+        val y = doubleArrayOf(0.0, cos(p), sin(p))
+        val z = doubleArrayOf(0.0, -sin(p), cos(p))
+        assertNull(headingFromRotationMatrix(matrix(doubleArrayOf(1.0, 0.0, 0.0), y, z), Surface.ROTATION_0))
     }
 
     @Test
-    fun `true north differs from the compass's by the declination`() {
+    fun `the compass points a few degrees east of true north in Cologne`() {
         // about 4° east in Cologne in the 2020s; the map wants true north
         val cologne = LngLat(6.96, 50.94)
         val t = 1_798_761_600_000L // 2027-01-01
-        val trueNorth = trueHeading(0.0, cologne, t)
-        assertEquals(3.5, trueNorth, 1.5)
-        assertAngle(trueNorth - 10, trueHeading(350.0, cologne, t))
+        assertEquals(3.5, declinationAt(cologne, t), 1.5)
     }
 
     @Test

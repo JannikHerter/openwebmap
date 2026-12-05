@@ -21,21 +21,19 @@ import kotlin.math.hypot
 import kotlin.math.sin
 
 /**
- * The way the phone points (the position dot's cone; only in the Android app: the web app has no
- * position dot outside navigation).
+ * The way the phone points, from the rotation vector sensor (the platform's fusion of compass,
+ * gyroscope and accelerometer), for the position dot's cone. Only in the Android app: the web app
+ * has no position dot outside navigation.
  */
-interface HeadingProvider {
-    /** Degrees clockwise from magnetic north, smoothed; nothing on a phone without a compass. */
-    val headings: Flow<Double>
-}
-
-/** The rotation vector sensor (the platform's fusion of compass, gyroscope and accelerometer). */
-class HeadingSource(context: Context) : HeadingProvider {
+class HeadingSource(context: Context) {
     private val sensors = context.getSystemService(Context.SENSOR_SERVICE) as SensorManager
     private val displays = context.getSystemService(Context.DISPLAY_SERVICE) as DisplayManager
 
-    /** The sensor runs only while someone collects. */
-    override val headings: Flow<Double> = callbackFlow {
+    /**
+     * Degrees clockwise from magnetic north, smoothed; nothing on a phone without the sensor.
+     * The sensor runs only while someone collects.
+     */
+    val headings: Flow<Double> = callbackFlow {
         val sensor = sensors.getDefaultSensor(Sensor.TYPE_ROTATION_VECTOR)
         if (sensor == null) {
             awaitClose { }
@@ -62,9 +60,10 @@ class HeadingSource(context: Context) : HeadingProvider {
  * Where the phone points, in degrees clockwise from north; null when that can't be told.
  * `r` is the rotation matrix from the device's axes to east/north/up; `displayRotation` a
  * `Surface.ROTATION_*`. Flat, that is where the top of the screen points; held upright, where the
- * back camera looks. Both are the same way for someone looking at the screen, so the sum of the
- * two (projected onto the ground) turns smoothly from one to the other as the phone is tilted
- * and never has the gimbal lock of the compass angle alone (the phone held upright).
+ * back camera looks. In between the two are weighed by how far the screen faces up, so the
+ * direction turns smoothly from one to the other as the phone is tilted, an upright phone
+ * leaning to one side still points where its camera looks, and there is no gimbal lock (the
+ * compass angle alone has one with the phone upright).
  */
 fun headingFromRotationMatrix(r: FloatArray, displayRotation: Int): Double? {
     // the top of the screen in the device's axes: x right, y up, z out of the screen
@@ -74,18 +73,18 @@ fun headingFromRotationMatrix(r: FloatArray, displayRotation: Int): Double? {
         Surface.ROTATION_270 -> r[0] to r[3]
         else -> r[1] to r[4]
     }
+    // 1 flat (face up or down), 0 upright
+    val flat = abs(r[8])
     // minus z: out of the back of the phone
-    val east = upX - r[2]
-    val north = upY - r[5]
+    val east = upX * flat - r[2] * (1 - flat)
+    val north = upY * flat - r[5] * (1 - flat)
     if (hypot(east, north) < 0.1) return null
     return Math.toDegrees(atan2(east, north).toDouble()).mod(360.0)
 }
 
-/** From magnetic north (the compass) to true north (the map) at this place. */
-fun trueHeading(magnetic: Double, at: LngLat, timeMs: Long = System.currentTimeMillis()): Double {
-    val declination = GeomagneticField(at.lat.toFloat(), at.lon.toFloat(), 0f, timeMs).declination
-    return (magnetic + declination).mod(360.0)
-}
+/** How far east of true north the compass points here (add it to a compass heading for the map). */
+fun declinationAt(at: LngLat, timeMs: Long = System.currentTimeMillis()): Double =
+    GeomagneticField(at.lat.toFloat(), at.lon.toFloat(), 0f, timeMs).declination.toDouble()
 
 /**
  * Calms the sensor's jitter, and passes a heading on only when it has turned noticeably (each one

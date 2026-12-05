@@ -78,7 +78,7 @@ import org.openwebmap.app.map.MapStyleKind
 import org.openwebmap.app.map.MapTap
 import org.openwebmap.app.map.WaypointHit
 import org.openwebmap.app.map.MePuck
-import org.openwebmap.app.location.trueHeading
+import org.openwebmap.app.location.declinationAt
 import kotlin.math.roundToInt
 
 /** Panels that take the whole window on a phone (a list or a form needs the room). */
@@ -97,10 +97,6 @@ fun OwmScreen(vm: AppViewModel, fold: Fold?, requestLocation: () -> Unit) {
     val radar by vm.radar.collectAsStateWithLifecycle()
     // lifecycle-aware: the device is not asked for its position while the app is hidden
     val fix by vm.fixes.collectAsStateWithLifecycle(initialValue = null)
-    // the way the phone points, only while the plain dot is shown: the sensor is off otherwise
-    val wantHeading = nav == null && fix != null
-    val headings = remember(wantHeading) { if (wantHeading) vm.headings else emptyFlow<Double>() }
-    val heading by headings.collectAsStateWithLifecycle<Double?>(initialValue = null)
     val flow by vm.flow.collectAsStateWithLifecycle()
     val events by vm.events.collectAsStateWithLifecycle()
     val voiceUnavailable by vm.voiceUnavailable.collectAsStateWithLifecycle()
@@ -218,6 +214,12 @@ fun OwmScreen(vm: AppViewModel, fold: Fold?, requestLocation: () -> Unit) {
         val insetBottomPx = with(density) { insets.calculateBottomPadding().roundToPx() }
 
         MapSurface(mapEvents, Modifier.fillMaxSize())
+        // the way the phone points, only while the plain dot is on the screen: the sensor is off
+        // while navigating, and while a panel or the street photos cover the map
+        val mapCovered = ui.street != null || (layout == PaneLayout.Sheet && ui.panel in FULL_SCREEN)
+        val wantHeading = nav == null && fix != null && !mapCovered
+        val headings = remember(wantHeading) { if (wantHeading) vm.headings else emptyFlow<Double>() }
+        val heading by headings.collectAsStateWithLifecycle<Double?>(initialValue = null)
 
         val sketch by vm.sketch.collectAsStateWithLifecycle()
         MapEffects(controller, ui, prefs, nav, fix, heading, flow, events, dark, vm.strings.language, radar, sketch, vm::contourTiles)
@@ -526,11 +528,13 @@ private fun MapEffects(
     // the position: on the route with its direction while navigating, the device's otherwise (with the
     // way the phone points)
     val navPosition = nav?.position
+    // the compass's north to the map's, once per position
+    val declination = remember(fix?.lngLat) { fix?.let { declinationAt(it.lngLat) } ?: 0.0 }
     LaunchedEffect(c, navPosition, nav?.progress?.bearingDeg, fix, navigating, heading) {
         c.setMe(
             when {
                 nav != null -> navPosition?.let { MePuck(it, null, nav.progress?.bearingDeg ?: nav.fix?.bearingDeg ?: 0.0) }
-                else -> fix?.let { MePuck(it.lngLat, it.accuracyM, null, heading?.let { h -> trueHeading(h, it.lngLat) }) }
+                else -> fix?.let { MePuck(it.lngLat, it.accuracyM, null, heading?.let { h -> (h + declination).mod(360.0) }) }
             },
         )
     }
