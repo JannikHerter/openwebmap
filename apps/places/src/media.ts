@@ -146,21 +146,28 @@ async function loadMedia(q: MediaQuery, deps: MediaDeps): Promise<PlaceMediaResp
   }
 
   const article = wikipedia;
+  const sameArticle =
+    article &&
+    tagArticle &&
+    article.lang === tagArticle.lang &&
+    article.title.replaceAll("_", " ") === tagArticle.title.replaceAll("_", " ");
   const summaryPromise = article
-    ? article === tagArticle && tagSummary
+    ? sameArticle && tagSummary
       ? tagSummary
       : summaryOf(article)
     : undefined;
+  const ownPicture = files.length > 0;
   // No picture of its own (many villages' items have no P18): the article's lead image
-  if (files.length === 0 && summaryPromise) {
+  if (!ownPicture && summaryPromise) {
     const image = wikipediaSummaryImage((await summaryPromise) ?? {});
     if (image) files.push(image);
   }
 
   // A Commons category (e.g. "Category:Früh (brewery)") only without any picture of its own:
-  // a category's first files are arbitrary (the Rijksmuseum's: its logo, collection prints)
+  // a category's first files are arbitrary (the Rijksmuseum's: its logo, collection prints).
+  // After the lead image, in case Commons drops that one (a panorama, a missing file)
   const category = tagged.category;
-  if (files.length === 0 && category) {
+  if (!ownPicture && category) {
     const cat = await attempt(() =>
       fetchJson(
         `https://commons.wikimedia.org/w/api.php?action=query&list=categorymembers&cmtype=file&cmlimit=6&format=json&formatversion=2&cmtitle=${encodeURIComponent(category)}`,

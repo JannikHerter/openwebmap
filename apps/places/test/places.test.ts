@@ -200,19 +200,29 @@ describe("getMedia", () => {
 
   it("shows the article's lead image when the Wikidata item has none", async () => {
     // Geisingen (Pfronstetten), OSM node with wikidata=Q130324180 (no P18)
+    const fetched: string[] = [];
     const media = await getMedia(
-      { wikidata: "Q130324180", wikipedia: "de:Geisingen (Pfronstetten)", lang: "en" },
+      { wikidata: "Q130324180", wikipedia: "de:Geisingen (Pfronstetten)", lang: "de" },
       {
         userAgent: "t",
         secret: "s",
         publicPrefix: "/p",
-        fetchJson: answer({
-          "wikidata.org": "wikidata-entity-geisingen.json",
-          "prop=imageinfo": "commons-imageinfo-geisingen.json",
-          "wikipedia.org": "wikipedia-summary-geisingen.json",
-        }),
+        fetchJson: answer(
+          {
+            "wikidata.org": "wikidata-entity-geisingen.json",
+            "prop=imageinfo": "commons-imageinfo-geisingen.json",
+            "wikipedia.org": "wikipedia-summary-geisingen.json",
+          },
+          fetched,
+        ),
       },
     );
+    const asked = fetched.find((u) => u.includes("prop=imageinfo")) ?? "";
+    expect(new URL(asked).searchParams.get("titles")).toBe(
+      "File:Geisingen (Pfronstetten) Nachtaufnahme.jpg",
+    );
+    // the summary of the tagged article is fetched once, not again for Wikidata's sitelink
+    expect(fetched.filter((u) => u.includes("wikipedia.org"))).toHaveLength(1);
     expect(media.photos).toHaveLength(1);
     expect(media.photos[0]?.source).toBe("Wikimedia Commons");
     expect(media.photos[0]?.author).toBe("Johannes 306");
@@ -239,9 +249,45 @@ describe("getMedia", () => {
       },
     );
     expect(fetched.some((u) => u.includes("/Special:EntityData/Q153852.json"))).toBe(true);
+    const asked = fetched.find((u) => u.includes("prop=imageinfo")) ?? "";
+    expect(new URL(asked).searchParams.get("titles")).toMatch(/^File:Früh Brauhaus/);
     // the item's P18, not the article's wordmark
     expect(media.photos[0]?.sourceUrl).toMatch(/Fr%C3%BCh_Brauhaus|Früh_Brauhaus/);
     expect(media.description?.source).toBe("Wikipedia");
+  });
+
+  it("keeps the Commons category in case Commons drops the lead image", async () => {
+    const fetched: string[] = [];
+    const media = await getMedia(
+      {
+        wikidata: "Q130324180",
+        wikipedia: "de:Geisingen (Pfronstetten)",
+        commons: "Category:Geisingen (Pfronstetten)",
+        lang: "de",
+      },
+      {
+        userAgent: "t",
+        secret: "s",
+        publicPrefix: "/p",
+        fetchJson: answer(
+          {
+            "wikidata.org": "wikidata-entity-geisingen.json",
+            categorymembers: "commons-category.json",
+            "prop=imageinfo": "commons-imageinfo.json",
+            "wikipedia.org": "wikipedia-summary-geisingen.json",
+          },
+          fetched,
+        ),
+      },
+    );
+    const titles =
+      new URL(fetched.find((u) => u.includes("prop=imageinfo")) ?? "").searchParams.get("titles") ??
+      "";
+    // the lead image first, then the category's files
+    expect(titles.split("|")[0]).toBe("File:Geisingen (Pfronstetten) Nachtaufnahme.jpg");
+    expect(titles.split("|").length).toBeGreaterThan(1);
+    // Commons answers without the lead image: the category's photos are still shown
+    expect(media.photos.length).toBeGreaterThan(0);
   });
 
   it("survives failing sources", async () => {
