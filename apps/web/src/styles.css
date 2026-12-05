@@ -1695,6 +1695,11 @@ details[open] > summary:not(.plain)::after {
   padding: 0;
 }
 
+.settings-android .action {
+  margin-top: 10px;
+  text-decoration: none;
+}
+
 .settings-about {
   display: flex;
   flex-wrap: wrap;

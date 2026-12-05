@@ -427,6 +427,10 @@ const en = {
   reachError: "Couldn't calculate the area.",
   minutesShort: "{n} min",
   view3d: "3D view",
+  androidApp: "Android app",
+  androidAppHint:
+    "Maps, directions and navigation, also offline and with Android Auto. For Android 8.0 or newer; the download comes from GitHub.",
+  androidDownload: "Download the app (APK)",
   yourData: "Your data",
   dataHint:
     "Saved places only live in this browser. Export them as a backup or to move them to another device or app.",
@@ -1067,6 +1071,10 @@ const de: Dictionary = {
   reachError: "Die Fläche konnte nicht berechnet werden.",
   minutesShort: "{n} min",
   view3d: "3D-Ansicht",
+  androidApp: "Android-App",
+  androidAppHint:
+    "Karten, Routen und Navigation, auch offline und mit Android Auto. Für Android 8.0 oder neuer; der Download kommt von GitHub.",
+  androidDownload: "App herunterladen (APK)",
   yourData: "Ihre Daten",
   dataHint:
     "Gespeicherte Orte liegen nur in diesem Browser. Exportieren Sie sie als Sicherung oder um sie auf ein anderes Gerät oder in eine andere App zu übertragen.",
@@ -1705,6 +1713,10 @@ const nl: Dictionary = {
   reachError: "Het gebied kon niet worden berekend.",
   minutesShort: "{n} min",
   view3d: "3D-weergave",
+  androidApp: "Android-app",
+  androidAppHint:
+    "Kaarten, routes en navigatie, ook offline en met Android Auto. Voor Android 8.0 of nieuwer; de download komt van GitHub.",
+  androidDownload: "App downloaden (APK)",
   yourData: "Je gegevens",
   dataHint:
     "Bewaarde plaatsen staan alleen in deze browser. Exporteer ze als back-up of om ze naar een ander apparaat of andere app over te zetten.",
@@ -2348,6 +2360,10 @@ const fr: Dictionary = {
   reachError: "La zone n'a pas pu être calculée.",
   minutesShort: "{n} min",
   view3d: "Vue 3D",
+  androidApp: "Application Android",
+  androidAppHint:
+    "Cartes, itinéraires et navigation, aussi hors ligne et avec Android Auto. Pour Android 8.0 ou plus récent ; le téléchargement vient de GitHub.",
+  androidDownload: "Télécharger l'application (APK)",
   yourData: "Vos données",
   dataHint:
     "Les lieux enregistrés ne sont stockés que dans ce navigateur. Exportez-les comme sauvegarde ou pour les déplacer vers un autre appareil ou une autre application.",

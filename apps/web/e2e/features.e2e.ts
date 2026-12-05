@@ -190,6 +190,20 @@ test("the settings link to the imprint and privacy pages", async ({ page }) => {
   await expect(about.getByRole("link", { name: "Source code" })).toBeVisible();
 });
 
+test("the settings offer the newest Android app release", async ({ page }) => {
+  await page.goto("/");
+  await page.getByRole("button", { name: "Settings" }).click();
+  const link = page.getByRole("link", { name: "Download the app (APK)" });
+  await link.scrollIntoViewIfNeeded();
+  await expect(link).toBeVisible();
+  const href = await link.getAttribute("href");
+  expect(href).toBe("/api/places/v1/android/latest");
+  // the places service sends the browser on to the APK (or GitHub's releases page)
+  const res = await page.request.get(href as string, { maxRedirects: 0 });
+  expect(res.status()).toBe(302);
+  expect(res.headers().location).toMatch(/^https:\/\/github\.com\/[^/]+\/[^/]+\/releases/);
+});
+
 test("the parked car shows on the home screen and can be forgotten", async ({ page }) => {
   await page.goto("/");
   await page.evaluate(() =>

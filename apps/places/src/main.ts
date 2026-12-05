@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { serve } from "@hono/node-server";
 import { IrcelStore } from "./air/irceline.ts";
 import { AirQualityStore } from "./air/uba.ts";
+import { AndroidReleases } from "./android-release.ts";
 import { ChargingStore } from "./charging/store.ts";
 import { config } from "./config.ts";
 import {
@@ -64,6 +65,7 @@ const app = createApp({
   // a review is public for good: few per person, and a daily cap across everyone
   reviewWrites: { limiter: new NoteLimiter(10, 500) },
   radar: new RadarService(config.userAgent),
+  android: new AndroidReleases(config.androidRepo, config.userAgent),
   forecast: new ForecastService(config.userAgent),
   userAgent: config.userAgent,
   secret: config.secret,

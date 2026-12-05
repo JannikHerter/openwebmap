@@ -179,6 +179,14 @@ export function SettingsPanel() {
       </fieldset>
       <OfflineMaps />
       <DataSettings />
+      <fieldset className="settings-group settings-android">
+        <legend>{t("androidApp")}</legend>
+        <p className="hint">{t("androidAppHint")}</p>
+        {/* the places service redirects to the newest release's APK on GitHub */}
+        <a className="action primary" href="/api/places/v1/android/latest">
+          {t("androidDownload")}
+        </a>
+      </fieldset>
       <nav className="settings-about" aria-label={t("about")}>
         {/* static pages of the gateway (apps/web/public), German or English */}
         <a href={language === "de" ? "/impressum" : "/legal-notice"}>{t("legalNotice")}</a>
