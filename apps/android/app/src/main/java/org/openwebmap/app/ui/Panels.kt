@@ -883,9 +883,10 @@ private fun SavedPanel(vm: AppViewModel, saved: Places) {
             }
             if (saved.recent.isNotEmpty()) {
                 item {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Box(Modifier.weight(1f)) { SectionTitle(stringResource(R.string.recent)) }
-                        TextButton(onClick = vm::clearRecent, Modifier.padding(end = 8.dp)) { Text(stringResource(R.string.clearRecent)) }
+                    // "Clear" on the title's line (the title has room above it, the button doesn't)
+                    Row {
+                        Box(Modifier.weight(1f).alignByBaseline()) { SectionTitle(stringResource(R.string.recent)) }
+                        TextButton(onClick = vm::clearRecent, Modifier.alignByBaseline().padding(end = 8.dp)) { Text(stringResource(R.string.clearRecent)) }
                     }
                 }
                 items(saved.recent, key = { "recent-${it.id}" }) { place ->

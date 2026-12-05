@@ -1,11 +1,15 @@
 package org.openwebmap.app.ui
 
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Shapes
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.dp
 import org.openwebmap.app.data.ThemeChoice
 
 /*
@@ -40,6 +44,8 @@ private val Light = lightColorScheme(
     onError = Color.White,
     errorContainer = Color(0xFFFEE2E2),
     onErrorContainer = Color(0xFF7F1D1D),
+    // a snackbar's action ("Undo") on its dark surface
+    inversePrimary = Color(0xFF86EFAC),
 )
 
 private val Dark = darkColorScheme(
@@ -68,6 +74,7 @@ private val Dark = darkColorScheme(
     onError = Color(0xFF450A0A),
     errorContainer = Color(0xFF7F1D1D),
     onErrorContainer = Color(0xFFFEE2E2),
+    inversePrimary = Color(0xFF15803D),
 )
 
 @Composable
@@ -77,7 +84,13 @@ fun isDark(choice: ThemeChoice): Boolean = when (choice) {
     ThemeChoice.DARK -> true
 }
 
+/** Chips (Material's small shape) are pills, as the search bar and the web app's chips. */
+private val OwmShapes = Shapes(small = CircleShape)
+
+/** The corners of small labels and badges (a transit line, a note on the map): not pills. */
+internal val LabelShape = RoundedCornerShape(8.dp)
+
 @Composable
 fun OwmTheme(choice: ThemeChoice, content: @Composable () -> Unit) {
-    MaterialTheme(colorScheme = if (isDark(choice)) Dark else Light, content = content)
+    MaterialTheme(colorScheme = if (isDark(choice)) Dark else Light, shapes = OwmShapes, content = content)
 }

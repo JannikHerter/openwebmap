@@ -12,43 +12,40 @@ class WaypointsTest {
     private val b = p("b")
     private val c = p("c")
     private val d = p("d")
-    private val here = Place(id = "my-location", name = "Your location", lngLat = LngLat(13.1, 52.1), isMyLocation = true)
 
     @Test
     fun `a stop moved later`() {
-        assertEquals(Waypoints(a, listOf(c, b), d), reorderWaypoints(a, listOf(b, c), d, 1, 2, here))
+        assertEquals(Waypoints(a, listOf(c, b), d), reorderWaypoints(a, listOf(b, c), d, 1, 2))
     }
 
     @Test
     fun `the destination dragged up becomes a stop, the stop the destination`() {
-        assertEquals(Waypoints(a, listOf(d), b), reorderWaypoints(a, listOf(b), d, 2, 1, here))
+        assertEquals(Waypoints(a, listOf(d), b), reorderWaypoints(a, listOf(b), d, 2, 1))
     }
 
     @Test
-    fun `my location leaving the start is where the device is`() {
-        assertEquals(Waypoints(b, listOf(here), d), reorderWaypoints(null, listOf(b), d, 0, 1, here))
+    fun `a chosen start moves like the others`() {
+        assertEquals(Waypoints(b, listOf(a), d), reorderWaypoints(a, listOf(b), d, 0, 1))
+        assertEquals(Waypoints(d, listOf(a), b), reorderWaypoints(a, listOf(b), d, 2, 0))
     }
 
     @Test
-    fun `a point dragged to the start in front of my location`() {
-        assertEquals(Waypoints(b, listOf(here), d), reorderWaypoints(null, listOf(b), d, 1, 0, here))
+    fun `my location stays the start`() {
+        assertNull(reorderWaypoints(null, listOf(b), d, 0, 1))
+        assertNull(reorderWaypoints(null, listOf(b), d, 1, 0))
+        assertNull(reorderWaypoints(null, listOf(b), d, 2, 0))
     }
 
     @Test
-    fun `my location can't move without a position`() {
-        assertNull(reorderWaypoints(null, listOf(b), d, 0, 2, null))
-        assertNull(reorderWaypoints(null, listOf(b), d, 1, 0, null))
-    }
-
-    @Test
-    fun `stops behind my location still move without a position`() {
-        assertEquals(Waypoints(null, listOf(c, b), d), reorderWaypoints(null, listOf(b, c), d, 1, 2, null))
+    fun `the points behind my location still move`() {
+        assertEquals(Waypoints(null, listOf(c, b), d), reorderWaypoints(null, listOf(b, c), d, 1, 2))
+        assertEquals(Waypoints(null, listOf(d), b), reorderWaypoints(null, listOf(b), d, 2, 1))
     }
 
     @Test
     fun `nothing to do`() {
-        assertNull(reorderWaypoints(a, listOf(b), d, 1, 1, here))
-        assertNull(reorderWaypoints(a, listOf(b), d, 1, 5, here))
-        assertNull(reorderWaypoints(a, emptyList(), null, 0, 1, here))
+        assertNull(reorderWaypoints(a, listOf(b), d, 1, 1))
+        assertNull(reorderWaypoints(a, listOf(b), d, 1, 5))
+        assertNull(reorderWaypoints(a, emptyList(), null, 0, 1))
     }
 }

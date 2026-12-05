@@ -60,6 +60,14 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInWindow
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.ui.unit.Dp
 import org.openwebmap.app.R
 import org.openwebmap.app.core.api.ImageryNote
 import org.openwebmap.app.core.api.STREET_TILES_MIN_ZOOM
@@ -345,6 +353,13 @@ fun OwmScreen(vm: AppViewModel, fold: Fold?, requestLocation: () -> Unit) {
                     bearing = bearing,
                     following = ui.following,
                     showZoom = layout != PaneLayout.Sheet,
+                    // the layers: a menu at the button beside a side panel, a sheet kept in the
+                    // lower half in tabletop, a sheet from below on the phone
+                    layersMaxHeight = when (layout) {
+                        is PaneLayout.Side -> null
+                        is PaneLayout.Tabletop -> windowHeight - layout.panelTopDp.dp
+                        else -> Dp.Infinity
+                    },
                     onLocate = { if (vm.hasLocationPermission) vm.locate() else requestLocation() },
                     onNorth = vm::resetNorth,
                     onZoom = vm::zoomBy,
@@ -393,7 +408,19 @@ fun OwmScreen(vm: AppViewModel, fold: Fold?, requestLocation: () -> Unit) {
                         HomeTopBar(vm, saved, ui.offlineOffer, near, Modifier.onSizeChanged { topBarHeightPx = it.height })
                     }
                     Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth()) {
-                        if (!fullScreen) buttons(Modifier.align(Alignment.End).padding(12.dp))
+                        if (!fullScreen) {
+                            // a high sheet pushes them up under the status bar: then they go
+                            // (faded), as the sheet covers most of the map anyway
+                            val limit = with(LocalDensity.current) { WindowInsets.statusBars.getTop(this) + 8.dp.toPx() }
+                            var hidden by remember { mutableStateOf(false) }
+                            val shown by animateFloatAsState(if (hidden) 0f else 1f, label = "mapButtons")
+                            Box(
+                                Modifier.align(Alignment.End)
+                                    .onGloballyPositioned { hidden = it.positionInWindow().y < limit }
+                                    .graphicsLayer { alpha = shown }
+                                    .then(if (hidden) Modifier.clearAndSetSemantics {}.consumeTouches() else Modifier),
+                            ) { buttons(Modifier.padding(12.dp)) }
+                        }
                         if (ui.panel != Panel.HOME) {
                             if (fullScreen) {
                                 Surface(Modifier.fillMaxSize().testTag("panel"), color = MaterialTheme.colorScheme.surface) {
@@ -673,4 +700,11 @@ private fun RoutesDialog(routes: List<WaymarkedRoute>, onDismiss: () -> Unit) {
         },
         confirmButton = { TextButton(onDismiss) { Text(stringResource(R.string.close)) } },
     )
+}
+
+/** Takes every touch on it, so what is under it (faded out) doesn't react. */
+private fun Modifier.consumeTouches(): Modifier = pointerInput(Unit) {
+    awaitPointerEventScope {
+        while (true) awaitPointerEvent(PointerEventPass.Initial).changes.forEach { it.consume() }
+    }
 }

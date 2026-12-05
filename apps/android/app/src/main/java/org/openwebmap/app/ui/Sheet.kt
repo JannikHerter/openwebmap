@@ -48,8 +48,10 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.Velocity
@@ -71,11 +73,21 @@ internal enum class SheetStop { PEEK, MID, FULL }
  */
 internal val LocalRaiseSheet = staticCompositionLocalOf<() -> Unit> { {} }
 
+/**
+ * Tells the phone's sheet how much of its content (px from the content's top) should show at its
+ * middle stop: directions with stops reach further down than half the screen before their mode
+ * tabs, options and first route. 0: half the screen, as any other panel.
+ */
+internal val LocalSheetEssential = staticCompositionLocalOf<(Int) -> Unit> { {} }
+
+/** The middle stop grows for the essentials up to this part of the sheet's greatest height. */
+private const val MID_GROWS_TO = 0.75f
+
 /** The content shown of a folded sheet: its title and first row. */
 private val PEEK_HEIGHT = 92.dp
 
 /** With a footer (directions: the route and "Start"), a folded sheet shows the title row (48 dp, its back button) and the footer. */
-private val PEEK_HEIGHT_WITH_FOOTER = 56.dp
+private val PEEK_HEIGHT_WITH_FOOTER = 48.dp
 
 /** The grip at its top. */
 private val HANDLE_HEIGHT = 28.dp
@@ -116,19 +128,24 @@ fun BottomSheet(
     val highest = maxHeight
     val half = midHeight
     var footerPx by remember { mutableIntStateOf(0) }
+    var essentialPx by remember { mutableIntStateOf(0) }
+    val setEssential: (Int) -> Unit = remember { { essentialPx = it } }
     BoxWithConstraints(modifier.fillMaxWidth()) {
         val density = LocalDensity.current
         val inset = with(density) { WindowInsets.safeDrawing.getBottom(this).toDp() }
         val footerDp = with(density) { footerPx.toDp() }
         val peek = if (footer != null) PEEK_HEIGHT_WITH_FOOTER else PEEK_HEIGHT
         val room = (this.maxHeight - HANDLE_HEIGHT - inset - footerDp).coerceAtLeast(peek)
-        // the footer counts towards the sheet's heights: at "half" the whole sheet is half the screen
+        // the footer counts towards the sheet's heights: at "half" the whole sheet is half the screen,
+        // or more for what the panel says must show (never more than 3/4 of its greatest height)
+        val essential = minOf(with(density) { essentialPx.toDp() }, highest * MID_GROWS_TO - footerDp)
+        val middle = maxOf(half - footerDp, essential)
         SheetBody(
-            collapsed, onCollapsed, minOf(highest - footerDp, room), minOf(half - footerDp, room).coerceAtLeast(peek), peek,
+            collapsed, onCollapsed, minOf(highest - footerDp, room), minOf(middle, room).coerceAtLeast(peek), peek,
             panelKey, opensFull, onRestingHeight,
             footer = footer?.let { f -> { Box(Modifier.onSizeChanged { footerPx = it.height }) { f() } } },
             footerPx = if (footer != null) footerPx else 0,
-            content = content,
+            content = { CompositionLocalProvider(LocalSheetEssential provides setEssential) { content() } },
         )
     }
 }
@@ -255,7 +272,19 @@ private fun SheetBody(
         }
     }
 
+    // (one lambda for the sheet's life: a new one each time would recompose all of the content)
+    val raise: () -> Unit = remember {
+        {
+            if (stop != SheetStop.FULL) {
+                if (stop == SheetStop.PEEK) folded(false)
+                stop = SheetStop.FULL
+                moveTo(anchor(stop))
+            }
+        }
+    }
     val handleLabel = stringResource(if (collapsed) R.string.expandPanel else R.string.collapsePanel)
+    val expandLabel = stringResource(R.string.expandPanel)
+    val collapseLabel = stringResource(R.string.collapsePanel)
     Surface(
         Modifier.fillMaxWidth().testTag("panel")
             .nestedScroll(nested)
@@ -272,7 +301,14 @@ private fun SheetBody(
             Box(
                 Modifier.fillMaxWidth()
                     .clickable(role = Role.Button, onClickLabel = handleLabel) { folded(!collapsed) }
-                    .semantics { contentDescription = handleLabel }
+                    .semantics {
+                        contentDescription = handleLabel
+                        // tapping folds and unfolds; from the middle, all of it is one action away too
+                        customActions = buildList {
+                            if (stop != SheetStop.FULL) add(CustomAccessibilityAction(expandLabel) { raise(); true })
+                            if (stop != SheetStop.PEEK) add(CustomAccessibilityAction(collapseLabel) { folded(true); true })
+                        }
+                    }
                     .height(HANDLE_HEIGHT),
                 contentAlignment = Alignment.Center,
             ) {
@@ -295,13 +331,6 @@ private fun SheetBody(
                         .heightIn(max = maxHeight)
                         .onSizeChanged { contentPx = it.height.toFloat() },
                 ) {
-                    val raise = {
-                        if (stop != SheetStop.FULL) {
-                            if (stop == SheetStop.PEEK) folded(false)
-                            stop = SheetStop.FULL
-                            moveTo(anchor(stop))
-                        }
-                    }
                     CompositionLocalProvider(LocalRaiseSheet provides raise) { content() }
                 }
             }

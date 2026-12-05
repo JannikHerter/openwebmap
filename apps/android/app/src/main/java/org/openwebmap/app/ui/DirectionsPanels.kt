@@ -23,6 +23,9 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.layout.positionInParent
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.layout.Arrangement
@@ -42,6 +45,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
+import androidx.compose.material3.AssistChipDefaults
 import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -162,7 +166,8 @@ internal fun DirectionsPanel(vm: AppViewModel, ui: UiState, settings: Prefs, req
     Column(Modifier.verticalScroll(rememberScrollState()).testTag("directionsPanel")) {
         PanelHeader(stringResource(R.string.directions), onBack = { vm.back() })
         WaypointList(vm, ui, prefs)
-        Row(Modifier.horizontalScroll(rememberScrollState())) {
+        // (wraps: "Reihenfolge der Stopps optimieren" doesn't fit beside "Add stop")
+        FlowRow {
             if (!prefs.transit && ui.to != null && ui.via.size < MAX_STOPS) {
                 TextButton(onClick = { vm.pickStop() }, Modifier.padding(start = 8.dp).testTag("addStop")) {
                     OwmIcon(R.drawable.ic_plus, null, size = 18.dp)
@@ -188,8 +193,15 @@ internal fun DirectionsPanel(vm: AppViewModel, ui: UiState, settings: Prefs, req
         ModeTabs(prefs, ui.modeTimes, vm.strings, onMode = vm::setMode, onTransit = vm::setTransit)
         // when to go, the options and the trip tools: pill chips, each opening its card below; they
         // wrap instead of running off the edge of a narrow side panel or with long (German) labels
+        // at the phone sheet's middle stop, all down to these chips shows, and the top of the
+        // first route (there are others to choose): with stops that is more than half the screen
+        val essential = LocalSheetEssential.current
+        val routeTopPx = with(LocalDensity.current) { 48.dp.roundToPx() }
+        DisposableEffect(essential) { onDispose { essential(0) } }
         FlowRow(
-            Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+            Modifier.fillMaxWidth().padding(horizontal = 16.dp).onGloballyPositioned {
+                essential(it.positionInParent().y.roundToInt() + it.size.height + routeTopPx)
+            },
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             // a car trip can be planned ahead too (the roadworks then, the usual traffic)
@@ -308,8 +320,10 @@ private fun DisclosureChip(
     chevron: Boolean = false,
 ) {
     val turn by animateFloatAsState(if (open) 180f else 0f, label = "chevron")
-    FilterChip(
-        selected = open,
+    // a button that opens something (not a filter that is on or off: a screen reader says
+    // "expanded", not "selected"); open in the green of every selection
+    val scheme = MaterialTheme.colorScheme
+    AssistChip(
         onClick = onClick,
         label = {
             Text(label, maxLines = 1)
@@ -317,8 +331,8 @@ private fun DisclosureChip(
                 Surface(
                     Modifier.padding(start = 6.dp).clearAndSetSemantics {},
                     shape = CircleShape,
-                    color = MaterialTheme.colorScheme.primary,
-                    contentColor = MaterialTheme.colorScheme.onPrimary,
+                    color = scheme.primary,
+                    contentColor = scheme.onPrimary,
                 ) {
                     Text(
                         count.toString(),
@@ -335,7 +349,17 @@ private fun DisclosureChip(
         } else {
             null
         },
-        shape = CircleShape,
+        colors = if (open) {
+            AssistChipDefaults.assistChipColors(
+                containerColor = scheme.secondaryContainer,
+                labelColor = scheme.onSecondaryContainer,
+                leadingIconContentColor = scheme.onSecondaryContainer,
+                trailingIconContentColor = scheme.onSecondaryContainer,
+            )
+        } else {
+            AssistChipDefaults.assistChipColors(leadingIconContentColor = scheme.primary)
+        },
+        border = if (open) null else AssistChipDefaults.assistChipBorder(enabled = true),
         modifier = modifier.semantics {
             if (countLabel != null) stateDescription = countLabel
             if (open) collapse { onClick(); true } else expand { onClick(); true }

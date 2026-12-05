@@ -230,7 +230,8 @@ OwmApp.kt      AppContainer: everything that lives as long as the process
 - **Rain radar** (layers menu): DWD's frames of the last hour and two hours of forecast, one
   image over the radar's area (an `ImageSource` under the labels), with a time bar to pick or
   play the frames; asked again every five minutes (web: `weather/RadarLayer.tsx`).
-- **Map layers** (layers menu; `core/model/MapLayers.kt`, `map/StyleLayers.kt`; the web app's
+- **Map layers** (layers menu: a sheet from below on the phone and in tabletop, a menu at the
+  button beside a side panel; `core/model/MapLayers.kt`, `map/StyleLayers.kt`; the web app's
   `map/layers.ts`): relief (hillshade), hiking and cycle routes, indoor maps with a floor picker
   from zoom 17 (`levelsOf`, web: `IndoorLevels.tsx`), aerial photos of an earlier year (the Dutch
   archive), and "3D", which tilts the map so the buildings stand up (a building with
@@ -258,8 +259,11 @@ OwmApp.kt      AppContainer: everything that lives as long as the process
 - **The phone's sheet** (`ui/Sheet.kt`): dragged anywhere on it, following the finger, it rests
   at its first rows, at half the screen or at all of its content (up to 88 %, then it
   scrolls); drawn up, its list moves the sheet before it scrolls, drawn down at its top, the
-  sheet folds. A flick goes on to the next stop; the grip folds and unfolds it. Panels open at
-  half. Directions have a footer pinned to the sheet's bottom (to the side panel's on wide
+  sheet folds. A flick goes on to the next stop; the grip folds and unfolds it (TalkBack: expand
+  and collapse actions). Panels open at half; directions further when their stops need it (all
+  down to the chips and the top of the first route, up to 2/3 of the screen), and a card opened
+  there raises the sheet. The map buttons fade out when a high sheet pushes them under the
+  status bar. Directions have a footer pinned to the sheet's bottom (to the side panel's on wide
   screens): the chosen route's duration, distance and arrival with Start and Steps, so folded
   the sheet shows only that and the route is free on the map. The map keeps clear what the
   sheet takes once it rests. Panels fade in, the search bar slides away and back, list rows
@@ -267,8 +271,9 @@ OwmApp.kt      AppContainer: everything that lives as long as the process
 - **Directions** (`ui/DirectionsPanels.kt`, `ui/WaypointList.kt`): one row per point, its dot
   like the point's marker on the map. With three or more points each has a handle: dragged,
   the point moves (the others make room); tapped, a menu moves it up or down (TalkBack: the
-  same as actions). "My location" can move too: when it leaves the start, the trip starts at
-  the device's position (`ui/Waypoints.kt`, unit-tested). Under the mode tabs one row of pill
+  same as actions). "My location" stays the start: it has no handle and nothing goes above it
+  (a stop has to be a place; a shared link leaves the user's position out) (`ui/Waypoints.kt`,
+  unit-tested). Under the mode tabs one row of pill
   chips, each opening its card below (one at a time): "When" by car and public transport (a
   menu: leave now, depart at, arrive by; then a date chip), "Options" (its count when some are
   on; the chips wrap inside the card, none is out of sight) and "Trip tools".

@@ -68,6 +68,11 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.state.ToggleableState
+import androidx.compose.ui.semantics.toggleableState
+import androidx.compose.material3.DropdownMenu
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import org.openwebmap.app.R
@@ -279,6 +284,8 @@ fun MapButtons(
     onTrafficSources: () -> Unit = {},
     /** Whose aerial photos are in view, on the satellite map (web: `ImageryCredit`). */
     imageryNote: String? = null,
+    /** The layers open in a sheet from below, at most this high; null: a menu at the button (beside a side panel). */
+    layersMaxHeight: Dp? = Dp.Infinity,
 ) {
     var layersOpen by remember { mutableStateOf(false) }
     val layers = prefs.layers
@@ -291,7 +298,7 @@ fun MapButtons(
         AnimatedVisibility(visible = offlineNote != null, enter = fadeIn(), exit = fadeOut()) {
             Surface(
                 Modifier.widthIn(max = 220.dp).testTag("offlineBadge"),
-                shape = MaterialTheme.shapes.small,
+                shape = LabelShape,
                 color = MaterialTheme.colorScheme.inverseSurface,
                 contentColor = MaterialTheme.colorScheme.inverseOnSurface,
                 shadowElevation = 2.dp,
@@ -302,7 +309,7 @@ fun MapButtons(
             if (imageryNote != null && prefs.baseLayer == BaseLayer.SATELLITE) {
                 Surface(
                     Modifier.widthIn(max = 260.dp).testTag("imageryCredit"),
-                    shape = MaterialTheme.shapes.small,
+                    shape = LabelShape,
                     color = MaterialTheme.colorScheme.surface.copy(alpha = 0.85f),
                     contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
                 ) {
@@ -315,79 +322,28 @@ fun MapButtons(
             MapButton(R.drawable.ic_north, stringResource(R.string.resetNorth), onNorth, rotation = -bearing.toFloat())
         }
         if (showZoom) ZoomButtons(onZoom)
-        MapButton(R.drawable.ic_layers, stringResource(R.string.layers), { layersOpen = true })
-        // a sheet from below, as Material's maps: eleven switches were too many for a menu
-        // (it covered the map it changes and scrolled on small phones)
-        if (layersOpen) {
-            ModalBottomSheet(
-                onDismissRequest = { layersOpen = false },
-                sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-                modifier = Modifier.testTag("layersSheet"),
-            ) {
-                Column(Modifier.verticalScroll(rememberScrollState()).padding(bottom = 16.dp)) {
-                    Text(
-                        stringResource(R.string.layers),
-                        Modifier.padding(start = 24.dp, end = 24.dp, bottom = 8.dp).semantics { heading() },
-                        style = MaterialTheme.typography.titleLarge,
-                    )
-                    DropdownMenuItem(
-                        text = { Text(stringResource(R.string.layerTraffic)) },
-                        onClick = { onTraffic(!prefs.showTraffic) },
-                        leadingIcon = { OwmIcon(R.drawable.ic_traffic, null) },
-                        trailingIcon = { Switch(checked = prefs.showTraffic, onCheckedChange = null) },
-                    )
-                    DropdownMenuItem(
-                        text = { Text(stringResource(R.string.trafficSources)) },
-                        onClick = {
-                            layersOpen = false
-                            onTrafficSources()
-                        },
-                        leadingIcon = { OwmIcon(R.drawable.ic_info, null) },
-                        modifier = Modifier.testTag("trafficSources"),
-                    )
-                    DropdownMenuItem(
-                        text = { Text(stringResource(R.string.layerSatellite)) },
-                        onClick = { onBaseLayer(if (prefs.baseLayer == BaseLayer.SATELLITE) BaseLayer.MAP else BaseLayer.SATELLITE) },
-                        leadingIcon = { OwmIcon(R.drawable.ic_satellite, null) },
-                        trailingIcon = { Switch(checked = prefs.baseLayer == BaseLayer.SATELLITE, onCheckedChange = null) },
-                    )
-                    DropdownMenuItem(
-                        text = { Text(stringResource(R.string.layerRadar)) },
-                        onClick = { onRadar(!prefs.radar) },
-                        leadingIcon = { OwmIcon(R.drawable.ic_rain, null) },
-                        trailingIcon = { Switch(checked = prefs.radar, onCheckedChange = null) },
-                        modifier = Modifier.testTag("layerRadar"),
-                    )
-                    if (prefs.baseLayer == BaseLayer.SATELLITE) {
-                        // aerial photos of an earlier year, in the Netherlands (web: the layer panel's year)
-                        Text(
-                            stringResource(R.string.imageryYear),
-                            Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                        Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            for (year in listOf(0) + IMAGERY_YEARS) {
-                                FilterChip(
-                                    selected = layers.imageryYear == year,
-                                    onClick = { onLayers(layers.copy(imageryYear = year)) },
-                                    label = { Text(if (year == 0) stringResource(R.string.imageryCurrent) else year.toString()) },
-                                    modifier = Modifier.testTag("imageryYear$year"),
-                                )
-                            }
-                        }
-                }
-                HorizontalDivider()
-                LayerSwitch(R.string.layerTerrain, R.drawable.ic_mountain, layers.terrain, "layerTerrain") { onLayers(layers.copy(terrain = !layers.terrain)) }
-                LayerSwitch(R.string.layerContours, R.drawable.ic_contours, layers.contours, "layerContours") { onLayers(layers.copy(contours = !layers.contours)) }
-                LayerSwitch(R.string.layerHiking, R.drawable.ic_walk, layers.hiking, "layerHiking") { onLayers(layers.copy(hiking = !layers.hiking)) }
-                LayerSwitch(R.string.layerCycling, R.drawable.ic_bike, layers.cycling, "layerCycling") { onLayers(layers.copy(cycling = !layers.cycling)) }
-                LayerSwitch(R.string.layerIndoor, R.drawable.ic_indoor, layers.indoor, "layerIndoor") { onLayers(layers.copy(indoor = !layers.indoor)) }
-                LayerSwitch(R.string.layerStreetPhotos, R.drawable.ic_camera, layers.streetPhotos, "layerStreetPhotos") { onLayers(layers.copy(streetPhotos = !layers.streetPhotos)) }
-                LayerSwitch(R.string.layer3d, R.drawable.ic_cube, tilted, "layer3d") {
-                    layersOpen = false
-                    on3d()
-                }
+        Box {
+            MapButton(R.drawable.ic_layers, stringResource(R.string.layers), { layersOpen = true })
+            val list: @Composable () -> Unit = {
+                LayerList(prefs, tilted, onTraffic, onBaseLayer, onRadar, onLayers, close = { layersOpen = false }, onTrafficSources, on3d)
+            }
+            if (layersOpen && layersMaxHeight == null) {
+                // beside the side panel: a menu at its button, over the map pane (a sheet from
+                // below would span the panel and the map, or a hinge between them)
+                DropdownMenu(
+                    expanded = true,
+                    onDismissRequest = { layersOpen = false },
+                    modifier = Modifier.widthIn(min = 280.dp).testTag("layersSheet"),
+                ) { list() }
+            } else if (layersOpen) {
+                // a sheet from below, as Material's maps: eleven switches were too many for a menu
+                // over the phone's map; in tabletop it stays in the lower half
+                ModalBottomSheet(
+                    onDismissRequest = { layersOpen = false },
+                    sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+                    modifier = Modifier.heightIn(max = layersMaxHeight!!).testTag("layersSheet"),
+                ) {
+                    Column(Modifier.verticalScroll(rememberScrollState()).padding(bottom = 16.dp)) { list() }
                 }
             }
         }
@@ -403,14 +359,84 @@ fun MapButtons(
     }
 }
 
+/** The map's layers: a title, then a switch row each (and the traffic sources, the aerial photos' year). */
+@Composable
+private fun LayerList(
+    prefs: Prefs,
+    tilted: Boolean,
+    onTraffic: (Boolean) -> Unit,
+    onBaseLayer: (BaseLayer) -> Unit,
+    onRadar: (Boolean) -> Unit,
+    onLayers: (MapLayers) -> Unit,
+    close: () -> Unit,
+    onTrafficSources: () -> Unit,
+    on3d: () -> Unit,
+) {
+    val layers = prefs.layers
+    Text(
+        stringResource(R.string.layers),
+        Modifier.padding(start = 24.dp, end = 24.dp, top = 4.dp, bottom = 8.dp).semantics { heading() },
+        style = MaterialTheme.typography.titleLarge,
+    )
+    LayerSwitch(R.string.layerTraffic, R.drawable.ic_traffic, prefs.showTraffic, "layerTraffic") { onTraffic(!prefs.showTraffic) }
+    DropdownMenuItem(
+        text = { Text(stringResource(R.string.trafficSources)) },
+        onClick = {
+            close()
+            onTrafficSources()
+        },
+        leadingIcon = { OwmIcon(R.drawable.ic_info, null) },
+        modifier = Modifier.testTag("trafficSources"),
+    )
+    val satellite = prefs.baseLayer == BaseLayer.SATELLITE
+    LayerSwitch(R.string.layerSatellite, R.drawable.ic_satellite, satellite, "layerSatellite") {
+        onBaseLayer(if (satellite) BaseLayer.MAP else BaseLayer.SATELLITE)
+    }
+    LayerSwitch(R.string.layerRadar, R.drawable.ic_rain, prefs.radar, "layerRadar") { onRadar(!prefs.radar) }
+    if (satellite) {
+        // aerial photos of an earlier year, in the Netherlands (web: the layer panel's year)
+        Text(
+            stringResource(R.string.imageryYear),
+            Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            for (year in listOf(0) + IMAGERY_YEARS) {
+                FilterChip(
+                    selected = layers.imageryYear == year,
+                    onClick = { onLayers(layers.copy(imageryYear = year)) },
+                    label = { Text(if (year == 0) stringResource(R.string.imageryCurrent) else year.toString()) },
+                    modifier = Modifier.testTag("imageryYear$year"),
+                )
+            }
+        }
+    }
+    HorizontalDivider()
+    LayerSwitch(R.string.layerTerrain, R.drawable.ic_mountain, layers.terrain, "layerTerrain") { onLayers(layers.copy(terrain = !layers.terrain)) }
+    LayerSwitch(R.string.layerContours, R.drawable.ic_contours, layers.contours, "layerContours") { onLayers(layers.copy(contours = !layers.contours)) }
+    LayerSwitch(R.string.layerHiking, R.drawable.ic_walk, layers.hiking, "layerHiking") { onLayers(layers.copy(hiking = !layers.hiking)) }
+    LayerSwitch(R.string.layerCycling, R.drawable.ic_bike, layers.cycling, "layerCycling") { onLayers(layers.copy(cycling = !layers.cycling)) }
+    LayerSwitch(R.string.layerIndoor, R.drawable.ic_indoor, layers.indoor, "layerIndoor") { onLayers(layers.copy(indoor = !layers.indoor)) }
+    LayerSwitch(R.string.layerStreetPhotos, R.drawable.ic_camera, layers.streetPhotos, "layerStreetPhotos") { onLayers(layers.copy(streetPhotos = !layers.streetPhotos)) }
+    LayerSwitch(R.string.layer3d, R.drawable.ic_cube, tilted, "layer3d") {
+        close()
+        on3d()
+    }
+}
+
+/** A layer's row: one switch for a screen reader (on or off), the whole row its target. */
 @Composable
 private fun LayerSwitch(@StringRes label: Int, @DrawableRes icon: Int, on: Boolean, tag: String, onClick: () -> Unit) {
     DropdownMenuItem(
         text = { Text(stringResource(label)) },
         onClick = onClick,
         leadingIcon = { OwmIcon(icon, null) },
-        trailingIcon = { Switch(checked = on, onCheckedChange = null) },
-        modifier = Modifier.testTag(tag),
+        trailingIcon = { Switch(checked = on, onCheckedChange = null, modifier = Modifier.clearAndSetSemantics {}) },
+        modifier = Modifier.testTag(tag).semantics {
+            role = Role.Switch
+            toggleableState = ToggleableState(on)
+        },
     )
 }
 

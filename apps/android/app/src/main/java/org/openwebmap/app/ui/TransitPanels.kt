@@ -77,7 +77,7 @@ private fun colorOf(hex: String?): Color = runCatching { Color(hex!!.toColorInt(
 @Composable
 internal fun LineBadge(vehicle: VehicleKind?, line: String?, color: String?, textColor: String?) {
     val text = colorOf(textColor ?: "#ffffff")
-    Surface(color = colorOf(color), shape = MaterialTheme.shapes.small) {
+    Surface(color = colorOf(color), shape = LabelShape) {
         Row(Modifier.padding(horizontal = 6.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
             OwmIcon((vehicle ?: VehicleKind.TRAIN).icon, null, size = 14.dp, tint = text)
             if (!line.isNullOrEmpty()) {
