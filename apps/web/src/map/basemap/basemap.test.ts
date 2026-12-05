@@ -824,7 +824,7 @@ describe("road shields", () => {
     expect(looks("LU", { kind_detail: "secondary", ref: "CR102" })).toEqual([["CR102", "yellow"]]);
   });
 
-  it("cost milliseconds at most per road to evaluate (MapLibre doesn't cache a `var`)", () => {
+  it("read a road's properties only so often (MapLibre doesn't cache a `var`)", () => {
     // every number and both kinds of E numbers: the most expensive roads there are
     const road = {
       kind: "highway",
@@ -843,7 +843,10 @@ describe("road shields", () => {
       network_1: "e-road",
       shield_text_1: "E42",
     };
-    const cost = (country: ShieldCountry, properties: Props) => {
+    // Counts the work rather than timing it: a `var` read again evaluates its expression again,
+    // and that reads the road's properties again. A wall-clock limit failed whenever the machine
+    // was busy (a road took 26-90 ms under load, 3-5 ms on a quiet one).
+    const reads = (country: ShieldCountry, properties: Props) => {
       const parsed = shieldSlots(country).flatMap((slot) => {
         const l = layer(country, slot);
         return ["text-field", "icon-image", "text-offset"]
@@ -855,21 +858,27 @@ describe("road shields", () => {
             return p.value;
           });
       });
-      const feature = { type: "LineString", properties, geometry: [] } as never;
-      const run = (runs: number) => {
-        const start = performance.now();
-        for (let i = 0; i < runs; i++) for (const p of parsed) p.evaluate({ zoom: 12 }, feature);
-        return (performance.now() - start) / runs;
-      };
-      run(20); // warm up
-      return run(50);
+      let count = 0;
+      const counted = new Proxy(properties, {
+        get: (target, key) => {
+          count++;
+          return Reflect.get(target, key);
+        },
+      });
+      const feature = { type: "LineString", properties: counted, geometry: [] } as never;
+      for (const p of parsed) p.evaluate({ zoom: 12 }, feature);
+      return count;
     };
-    // a few ms for these roads (most have one number and take ~0.4 ms); the layered `let`s
-    // before took 120 ms, and Köln's tiles never finished loading. The limit leaves room for a
-    // slow machine running the other tests at the same time.
+    // DE 8,300 and 6,000 reads, BE 14,700 and 10,300; a road with one number ~1,100. The layered
+    // `let`s before read 1.3 million (DE) and 4.1 million (BE) times, took 120 ms and more, and
+    // Köln's tiles never finished loading. Each read stands for 0.2–0.4 µs of evaluating
+    // (12th-gen Intel), so the limit is about the 20 ms a road may take.
     for (const country of ["DE", "BE"] as const) {
-      expect(cost(country, road), country).toBeLessThan(20);
-      expect(cost(country, onlyE), country).toBeLessThan(20);
+      for (const properties of [road, onlyE]) {
+        const n = reads(country, properties);
+        expect(n, country).toBeGreaterThan(0); // MapLibre still reads through the proxy
+        expect(n, country).toBeLessThan(50_000);
+      }
     }
   });
 
