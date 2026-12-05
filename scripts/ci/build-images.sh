@@ -22,7 +22,14 @@ build() { # service, Dockerfile, build context
   local image="$PREFIX/$1:$TAG"
   echo "==> $image"
   docker build -q "${labels[@]}" -f "$ROOT/$2" -t "$image" "$ROOT/$3" >/dev/null
-  if [[ $PUSH == --push ]]; then docker push -q "$image" >/dev/null; fi
+  [[ $PUSH == --push ]] || return 0
+  # ghcr.io sometimes answers the first push of a new package with "denied" while it creates
+  # the package (seen 2026-12-05 for three of the five services); a second try then works
+  docker push -q "$image" >/dev/null || {
+    echo "push failed, retrying in 15 s" >&2
+    sleep 15
+    docker push -q "$image" >/dev/null
+  }
 }
 
 build geocoder infra/geocoder/Dockerfile apps/geocoder
