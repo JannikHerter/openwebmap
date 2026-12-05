@@ -152,8 +152,7 @@ internal fun clockSpan(context: Context, start: Long, end: Long, now: Long = Sys
 
 @Composable
 internal fun DirectionsPanel(vm: AppViewModel, ui: UiState, settings: Prefs, requestLocation: () -> Unit) {
-    // a trip opened from a link shows (and is planned with) the link's options
-    val prefs = ui.linkOptions?.let { settings.copy(routeOptions = it.copy(wheelchair = false), wheelchair = it.wheelchair) } ?: settings
+    val prefs = tripPrefs(ui, settings)
     val strings = vm.strings
     val locale = Locale.forLanguageTag(strings.locale)
     // new routes are on their way while the ones of before still show (an option was changed)
@@ -1155,6 +1154,10 @@ private fun ElevationChart(vm: AppViewModel, route: Route, profile: ElevationPro
     }
 }
 
+/** The settings a trip is shown with: a trip opened from a link shows (and is planned with) the link's options. */
+internal fun tripPrefs(ui: UiState, settings: Prefs): Prefs =
+    ui.linkOptions?.let { settings.copy(routeOptions = it.copy(wheelchair = false), wheelchair = it.wheelchair) } ?: settings
+
 /** Whether the panel has the route summary pinned at its bottom (directions by car, bike, on foot). */
 internal fun hasDirectionsFooter(ui: UiState, prefs: Prefs): Boolean = ui.panel == Panel.DIRECTIONS && !prefs.transit
 
@@ -1204,7 +1207,7 @@ internal fun DirectionsFooter(vm: AppViewModel, ui: UiState, prefs: Prefs) {
                             overflow = TextOverflow.Ellipsis,
                         )
                     }
-                    FooterWarning(vm, ui, prefs, route)
+                    FooterWarning(vm, ui, tripPrefs(ui, prefs), route)
                     Row(Modifier.fillMaxWidth().padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Button(onClick = { vm.startNavigation() }, Modifier.weight(1f).heightIn(min = 48.dp).testTag("startButton"), enabled = enabled) {
                             OwmIcon(R.drawable.ic_navigation, null, size = 18.dp)
@@ -1225,35 +1228,54 @@ internal fun DirectionsFooter(vm: AppViewModel, ui: UiState, prefs: Prefs) {
     }
 }
 
+/** One line of the footer: shown short, said in full. */
+private data class FooterNote(val icon: Int, val text: String, val said: String, val serious: Boolean)
+
 /**
  * What may decide whether the chosen route can be taken at all, beside Start (the details are in
- * the panel above, at a phone sheet's lower stops out of sight): steps on a step-free route, a
- * low-emission zone, traffic reports. The first of them, one line.
+ * the panel above, at a phone sheet's lower stops out of sight). The most pressing one, one line:
+ * a part closed at this time, steps on a step-free walk, traffic reports (planned works for a trip
+ * planned ahead), and only without those a low-emission zone (in Germany most city trips cross
+ * one: it would otherwise always stand there).
  */
 @Composable
 private fun FooterWarning(vm: AppViewModel, ui: UiState, prefs: Prefs, route: Route) {
     val zones by produceState(emptyList<LezZone>(), route) { value = vm.routeZones(route) }
-    val steps = route.mode == TravelMode.WALK && prefs.routing.wheelchair && hasSteps(route)
     val zone = zones.firstOrNull()
-    // (shown short, one line: a zone by its name and rule; said in full)
-    val (icon, text, said) = when {
-        steps -> stringResource(R.string.wheelchairSteps).let { Triple(R.drawable.ic_warning, it, it) }
-        zone != null -> Triple(
+    val reports = if (route.departAt != null) ui.planned.size else ui.incidents.size
+    val note = when {
+        route.timeRestricted -> FooterNote(
+            R.drawable.ic_warning, stringResource(R.string.routeTimeRestrictedShort), stringResource(R.string.routeTimeRestricted), serious = true,
+        )
+        route.mode == TravelMode.WALK && prefs.routing.wheelchair && hasSteps(route) -> FooterNote(
+            R.drawable.ic_warning, stringResource(R.string.wheelchairStepsShort), stringResource(R.string.wheelchairSteps), serious = true,
+        )
+        reports > 0 -> when {
+            route.departAt != null -> stringResource(R.string.plannedOnRoute, reports.toString())
+            reports == 1 -> stringResource(R.string.trafficIncidentOnRoute)
+            else -> stringResource(R.string.trafficIncidentsOnRoute, reports.toString())
+        }.let { FooterNote(R.drawable.ic_warning, it, it, serious = false) }
+        zone != null -> FooterNote(
             R.drawable.ic_leaf,
             "${zone.name} · ${stringResource(lezRuleOf(zone))}",
             "${stringResource(R.string.lezOnRoute, zone.name)} · ${stringResource(lezRuleOf(zone))}",
+            serious = false,
         )
-        ui.incidents.size == 1 -> stringResource(R.string.trafficIncidentOnRoute).let { Triple(R.drawable.ic_warning, it, it) }
-        ui.incidents.isNotEmpty() -> stringResource(R.string.trafficIncidentsOnRoute, ui.incidents.size).let { Triple(R.drawable.ic_warning, it, it) }
-        else -> return
+        else -> null
     }
-    val color = if (steps) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant
-    Row(
-        Modifier.fillMaxWidth().padding(top = 4.dp).testTag("footerWarning").clearAndSetSemantics { contentDescription = said },
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        OwmIcon(icon, null, size = 16.dp, tint = color)
-        Text(text, Modifier.padding(start = 6.dp), style = MaterialTheme.typography.bodyMedium, color = color, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    // (the zones and reports come a moment after the route: faded in, not jumping in)
+    var shown by remember { mutableStateOf(note) }
+    if (note != null) shown = note
+    AnimatedVisibility(visible = note != null, enter = fadeIn(tween(180)) + expandVertically(tween(220)), exit = fadeOut(tween(120)) + shrinkVertically(tween(200))) {
+        val n = shown ?: return@AnimatedVisibility
+        val color = if (n.serious) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant
+        Row(
+            Modifier.fillMaxWidth().padding(top = 4.dp).testTag("footerWarning").clearAndSetSemantics { contentDescription = n.said },
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            OwmIcon(n.icon, null, size = 16.dp, tint = color)
+            Text(n.text, Modifier.padding(start = 6.dp), style = MaterialTheme.typography.bodyMedium, color = color, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
     }
 }
 

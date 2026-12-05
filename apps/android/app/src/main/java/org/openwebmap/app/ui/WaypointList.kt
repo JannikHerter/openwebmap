@@ -122,8 +122,9 @@ internal fun WaypointList(vm: AppViewModel, ui: UiState, prefs: org.openwebmap.a
     Row(Modifier.fillMaxWidth().padding(start = 4.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
         Column(
             Modifier.weight(1f).drawBehind {
-                // the dotted line from the first dot to the last, behind the dots (they move over it)
-                val x = if (rtl) size.width - 24.dp.toPx() else 24.dp.toPx()
+                // the dotted line from the first dot to the last, behind the dots (they move over it):
+                // through their middle, 20 dp in (the middle of each row's 40 dp dot slot)
+                val x = if (rtl) size.width - 20.dp.toPx() else 20.dp.toPx()
                 val top = FIELD_HEIGHT.toPx() / 2
                 val bottom = top + (points.size - 1) * slotPx
                 drawLine(
@@ -193,7 +194,8 @@ internal fun WaypointList(vm: AppViewModel, ui: UiState, prefs: org.openwebmap.a
                             if (after != before) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                         },
                         onDragEnd = {
-                            val to = target
+                            // (from the offset of now: a last move in the same frame counts)
+                            val to = slot(i, offset)
                             dragging = null
                             offset = 0f
                             if (to != null) move(i, to)
