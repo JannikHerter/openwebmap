@@ -235,6 +235,31 @@ the cache, so the benchmark's long-walk query computes it every time. Still belo
   ~7.6–7.8 GiB), so routing will be a little slower still. Not "at least as good"; an
   option if the money matters more. Not tried on a real 8 GB box.
 
+## Setting up the server
+
+A fresh Debian 13 server (netcup's "Debian 13 minimal" image) becomes the serve host with
+`scripts/setup-server.sh`, run as root once your ssh key logs you in:
+
+```bash
+ssh root@<server> 'bash -s' < scripts/setup-server.sh
+```
+
+It updates the system, creates the user `owm` (uid 1000, in the `docker` group, with root's
+ssh keys), turns off password logins, sets up a firewall (nftables: only 22, 80 and 443 TCP
+and 443 UDP; its own table, so Docker's rules survive a firewall restart), automatic security
+updates without automatic reboots, and Docker from Docker's repository with
+`"userland-proxy": false`. Safe to run again. Everything after that runs as `owm`.
+
+If netcup's image install didn't take the ssh key (keys saved under "SSH Keys" in the panel
+only apply to installs that offer them): Access → Set Root Password sets a password through
+the guest agent; log in with it once, add the key to `/root/.ssh/authorized_keys`, then run
+the script, which locks the password again. With the key lost, the same panel page and the
+Screen tab are the way back in.
+
+The box (2026-12-05): netcup VPS Lite 3 in Nuremberg, `62.83.174.116` and
+`2a03:4000:24:197e:a491:eaff:feda:1d64` (from the network card's MAC, so stable), DNS at
+Porkbun.
+
 ## Deploying
 
 Our own services and the web app reach the box as **images that CI built**, not as builds
