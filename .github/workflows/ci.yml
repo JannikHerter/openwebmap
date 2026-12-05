@@ -45,7 +45,7 @@ jobs:
         working-directory: apps/geocoder
 
   # The Android app: lint (warnings are errors), JVM tests (core logic, Android Auto screens),
-  # and a debug build. The UI tests run in the android-ui job.
+  # and a debug build. The UI tests run in android-ui.yml, for changes to the app only.
   android:
     runs-on: ubuntu-latest
     steps:
@@ -58,43 +58,6 @@ jobs:
       - uses: gradle/actions/setup-gradle@v5
       - run: ./gradlew :app:lintDebug :app:testDebugUnitTest :app:assembleDebug
         working-directory: apps/android
-
-  # The Android app's UI tests on emulators that Gradle starts itself (managed devices in
-  # app/build.gradle.kts): a small phone on Android 11 and a small tablet on the target Android.
-  # They answer the server from recorded files, so no stack is needed (docs/android.md#tests).
-  android-ui:
-    runs-on: ubuntu-latest
-    strategy:
-      fail-fast: false
-      matrix:
-        device: [phone, tablet]
-    steps:
-      - uses: actions/checkout@v7
-      # the emulator needs hardware virtualisation, which the runner has but doesn't hand out
-      - run: |
-          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
-          sudo udevadm control --reload-rules
-          sudo udevadm trigger --name-match=kvm
-      - uses: actions/setup-java@v6
-        with:
-          distribution: temurin
-          java-version: 21
-      - uses: gradle/actions/setup-gradle@v5
-      # Gradle downloads the system image each run (not cached: with the emulator's files that
-      # is 6–8 GB per device, most of the repository's 10 GB of caches). No GPU on the runner:
-      # the emulator draws in software.
-      - run: ./gradlew :app:${{ matrix.device }}DebugAndroidTest -Pandroid.testoptions.manageddevices.emulator.gpu=swiftshader_indirect
-        working-directory: apps/android
-      # the test report, and the pictures the car map test takes of what it drew
-      - if: always()
-        uses: actions/upload-artifact@v7
-        with:
-          name: android-ui-${{ matrix.device }}
-          path: |
-            apps/android/app/build/reports/androidTests/
-            apps/android/app/build/outputs/androidTest-results/
-            apps/android/app/build/outputs/managed_device_android_test_additional_output/
-          if-no-files-found: ignore
 
   # The images of our services and of the gateway with the web app in it. Every run builds
   # them (a workspace package missing from a Dockerfile shows up here, not on the serve host)

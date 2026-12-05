@@ -122,10 +122,10 @@ First-time data setup is described in `docs/development.md`.
 - Live traffic in routing: compare `/route` with and without `speed_types: [... "current"]`
   on a road with an active closure (see `docs/data-sources/traffic.md#verifying`).
 - Android app: the three Gradle tasks above, then the UI tests on a phone-sized and a wide
-  device. CI runs them on two managed emulators (`ciGroupDebugAndroidTest`); on a device of
-  your own use `connected-test.sh`, always with a serial: without one Gradle runs on every
-  connected device, a personal phone included. Try navigation with Settings → "Simulated
-  drive". Android Auto: `docs/android.md#android-auto`.
+  device. CI runs them on two managed emulators (`ciGroupDebugAndroidTest`) when
+  `apps/android` changes; on a device of your own use `connected-test.sh`, always with a
+  serial: without one Gradle runs on every connected device, a personal phone included. Try
+  navigation with Settings → "Simulated drive". Android Auto: `docs/android.md#android-auto`.
 - Web app: `pnpm dev:web` and open http://localhost:5173. Add `?simulate=1` to the URL to
   simulate driving along a route in navigation mode.
 

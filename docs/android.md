@@ -463,8 +463,10 @@ the basemap's landmark at a turn, needs the gateway's map tiles and runs only wi
 
 CI runs them on two emulators that Gradle creates, starts and shuts down itself (managed
 devices in `app/build.gradle.kts`): a small phone on Android 11 and a small tablet
-(960 × 600 dp) on the target Android, with Google APIs images and software rendering. The same
-works locally, and can't reach a connected phone:
+(960 × 600 dp) on the target Android, with Google APIs images and software rendering. The
+workflow (`.github/workflows/android-ui.yml`) runs only for changes under `apps/android`; to
+run it for another change, start it under Actions → Android UI tests. The same works locally,
+and can't reach a connected phone:
 
 ```bash
 cd apps/android && ./gradlew :app:phoneDebugAndroidTest    # or tabletDebugAndroidTest; ciGroupDebugAndroidTest runs both emulators at once

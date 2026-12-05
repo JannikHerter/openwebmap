@@ -1,0 +1,60 @@
+# The Android app's UI tests on emulators that Gradle starts itself (managed devices in
+# apps/android/app/build.gradle.kts): a small phone on Android 11 and a small tablet on the
+# target Android. They answer the server from recorded files, so no stack is needed
+# (docs/android.md#tests).
+#
+# A workflow of its own so it runs only when the app changes: the jobs take 8 and 11 minutes,
+# and nothing outside apps/android goes into the UI tests (the map styles are copied in with
+# `export-native-style`). The app's lint, JVM tests and build run in ci.yml on every change.
+# To run it anyway: Actions → Android UI tests → Run workflow.
+name: Android UI tests
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - apps/android/**
+      - .github/workflows/android-ui.yml
+  pull_request:
+    paths:
+      - apps/android/**
+      - .github/workflows/android-ui.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  android-ui:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        device: [phone, tablet]
+    steps:
+      - uses: actions/checkout@v7
+      # the emulator needs hardware virtualisation, which the runner has but doesn't hand out
+      - run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 21
+      - uses: gradle/actions/setup-gradle@v5
+      # Gradle downloads the system image each run (not cached: with the emulator's files that
+      # is 6–8 GB per device, most of the repository's 10 GB of caches). No GPU on the runner:
+      # the emulator draws in software.
+      - run: ./gradlew :app:${{ matrix.device }}DebugAndroidTest -Pandroid.testoptions.manageddevices.emulator.gpu=swiftshader_indirect
+        working-directory: apps/android
+      # the test report, and the pictures the car map test takes of what it drew
+      - if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: android-ui-${{ matrix.device }}
+          path: |
+            apps/android/app/build/reports/androidTests/
+            apps/android/app/build/outputs/androidTest-results/
+            apps/android/app/build/outputs/managed_device_android_test_additional_output/
+          if-no-files-found: ignore
