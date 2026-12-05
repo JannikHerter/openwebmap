@@ -140,9 +140,12 @@ android {
                     require64Bit = true
                     testedAbi = "x86_64"
                 }
-                // a wide screen on the Android the app targets: the panel at the side
+                // a wide screen on the Android the app targets: the panel at the side. Android
+                // Studio's small tablet (960 x 600 dp), not the Pixel Tablet: drawn in software,
+                // the time the tests take grows with the pixels, and the Pixel Tablet has 1.8 times
+                // as many (its run took twice as long as the phone's)
                 create("tablet") {
-                    device = "Pixel Tablet"
+                    device = "Small Tablet"
                     apiLevel = 37
                     systemImageSource = "google"
                     require64Bit = true

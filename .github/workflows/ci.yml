@@ -60,7 +60,7 @@ jobs:
         working-directory: apps/android
 
   # The Android app's UI tests on emulators that Gradle starts itself (managed devices in
-  # app/build.gradle.kts): a small phone on Android 11 and a tablet on the target Android.
+  # app/build.gradle.kts): a small phone on Android 11 and a small tablet on the target Android.
   # They answer the server from recorded files, so no stack is needed (docs/android.md#tests).
   android-ui:
     runs-on: ubuntu-latest

@@ -462,9 +462,9 @@ The device tests answer the server from recorded files, so they need no stack. O
 the basemap's landmark at a turn, needs the gateway's map tiles and runs only with `live`.
 
 CI runs them on two emulators that Gradle creates, starts and shuts down itself (managed
-devices in `app/build.gradle.kts`): a small phone on Android 11 and a tablet on the target
-Android, with Google APIs images and software rendering. The same works locally, and can't
-reach a connected phone:
+devices in `app/build.gradle.kts`): a small phone on Android 11 and a small tablet
+(960 × 600 dp) on the target Android, with Google APIs images and software rendering. The same
+works locally, and can't reach a connected phone:
 
 ```bash
 cd apps/android && ./gradlew :app:phoneDebugAndroidTest    # or tabletDebugAndroidTest; ciGroupDebugAndroidTest runs both emulators at once
