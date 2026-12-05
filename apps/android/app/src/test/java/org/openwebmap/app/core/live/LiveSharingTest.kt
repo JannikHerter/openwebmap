@@ -13,6 +13,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Test
+import org.openwebmap.app.core.api.ApiException
 import org.openwebmap.app.core.api.HttpResponse
 import org.openwebmap.app.core.geo.LngLat
 import org.openwebmap.app.core.model.Fix
@@ -171,6 +172,32 @@ class LiveSharingTest {
         runCurrent()
         assertNull(s.sharing.state.value)
         assertTrue(s.http.requests.none { it.method == "DELETE" })
+    }
+
+    @Test
+    fun `sharing again keeps the ended note until the new share runs`() = runTest {
+        val s = setup(minutes = 15)
+        s.sharing.start(15)
+        advanceTimeBy(15 * 60_000L + 1)
+        assertEquals(LiveStatus.ENDED, s.sharing.state.value?.status)
+        // the relay can't be reached: the note stays (the banner shows the failure there)
+        s.http.on("/api/places/v1/live") { HttpResponse(503, "") }
+        try {
+            s.sharing.start(240)
+            fail("started")
+        } catch (_: ApiException) {
+        }
+        assertEquals(LiveStatus.ENDED, s.sharing.state.value?.status)
+        // (a share that didn't run doesn't count as the last one)
+        assertEquals(15, s.sharing.lastMinutes)
+        // and then it can: a new share with a new link
+        s.http.on("/api/places/v1/live") {
+            HttpResponse(201, """{"id":"NewShareIdAbCdEf","token":"t2","expiresAt":"${Instant.ofEpochMilli(start + 60 * 60_000L)}"}""")
+        }
+        s.sharing.start(15)
+        val state = s.sharing.state.value!!
+        assertEquals(LiveStatus.STARTING, state.status)
+        assertEquals("NewShareIdAbCdEf", state.id)
     }
 
     @Test

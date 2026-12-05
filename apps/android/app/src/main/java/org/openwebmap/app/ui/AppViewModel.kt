@@ -829,6 +829,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     fun dismissLiveEnded() = c.live.dismissEnded()
 
+    /** A new share (a new link) as long as the one that ended. */
+    fun shareLiveAgain() = startLive(c.live.lastMinutes)
+
     private var liveJob: Job? = null
 
     /** Where the map was before it went to the shared position: back there on closing. */

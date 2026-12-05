@@ -396,6 +396,7 @@
     <string name="liveShare">Live-Standort teilen</string>
     <string name="liveShareHint">Alle mit dem Link sehen, wo Sie sind, bis er abläuft. Ende-zu-Ende verschlüsselt: Unser Server kann ihn nicht lesen.</string>
     <string name="liveEnded">Ihr letztes Teilen ist beendet.</string>
+    <string name="liveShareAgain">Erneut teilen</string>
     <string name="liveDuration">Wie lange</string>
     <string name="liveStart">Teilen starten</string>
     <string name="liveNoLocation">Ihr Standort ist nicht verfügbar. Erlauben Sie den Standortzugriff.</string>

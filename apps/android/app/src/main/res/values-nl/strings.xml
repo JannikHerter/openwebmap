@@ -396,6 +396,7 @@
     <string name="liveShare">Live locatie delen</string>
     <string name="liveShareHint">Iedereen met de link ziet waar je bent tot hij afloopt. End-to-end versleuteld: onze server kan hem niet lezen.</string>
     <string name="liveEnded">Je laatste deelsessie is beëindigd.</string>
+    <string name="liveShareAgain">Opnieuw delen</string>
     <string name="liveDuration">Hoe lang</string>
     <string name="liveStart">Delen starten</string>
     <string name="liveNoLocation">Je locatie is niet beschikbaar. Sta locatietoegang toe.</string>

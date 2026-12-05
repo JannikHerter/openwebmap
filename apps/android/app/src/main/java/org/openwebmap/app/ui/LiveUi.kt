@@ -93,6 +93,7 @@ fun LiveBanners(vm: AppViewModel, ui: UiState) {
 private fun LiveShareCard(vm: AppViewModel, share: LiveShareState) {
     val context = LocalContext.current
     val now = tickingNow(vm)
+    val start by vm.liveStart.collectAsStateWithLifecycle()
     LiveCard("liveShareCard") {
         Column(Modifier.padding(start = 16.dp, end = 8.dp, top = 10.dp, bottom = 4.dp)) {
             when (share.status) {
@@ -101,9 +102,22 @@ private fun LiveShareCard(vm: AppViewModel, share: LiveShareState) {
                     Text(stringResource(R.string.liveStoppingHint), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     androidx.compose.foundation.layout.Spacer(Modifier.size(8.dp))
                 }
-                LiveStatus.ENDED -> Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(stringResource(R.string.liveEnded), Modifier.weight(1f))
-                    IconButton(onClick = vm::dismissLiveEnded) { OwmIcon(R.drawable.ic_close, stringResource(R.string.close)) }
+                LiveStatus.ENDED -> {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(stringResource(R.string.liveEnded), Modifier.weight(1f))
+                        IconButton(onClick = vm::dismissLiveEnded) { OwmIcon(R.drawable.ic_close, stringResource(R.string.close)) }
+                    }
+                    when (start) {
+                        LiveStart.FAILED -> Text(stringResource(R.string.liveFailed), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+                        LiveStart.NO_LOCATION -> Text(stringResource(R.string.liveNoLocation), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+                        else -> Unit
+                    }
+                    Row(horizontalArrangement = Arrangement.End, modifier = Modifier.fillMaxWidth()) {
+                        TextButton(onClick = vm::shareLiveAgain, enabled = start != LiveStart.STARTING, modifier = Modifier.testTag("liveShareAgain")) {
+                            OwmIcon(R.drawable.ic_share, null, size = 18.dp)
+                            Text(stringResource(R.string.liveShareAgain), Modifier.padding(start = 8.dp))
+                        }
+                    }
                 }
                 else -> {
                     Row(verticalAlignment = Alignment.CenterVertically) {

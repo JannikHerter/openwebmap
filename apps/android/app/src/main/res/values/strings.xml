@@ -397,6 +397,7 @@
     <string name="liveShare">Share your live location</string>
     <string name="liveShareHint">Anyone with the link sees where you are until it ends. Encrypted end to end: our server can\'t read it.</string>
     <string name="liveEnded">Your last share has ended.</string>
+    <string name="liveShareAgain">Share again</string>
     <string name="liveDuration">How long</string>
     <string name="liveStart">Start sharing</string>
     <string name="liveNoLocation">Your location is not available. Allow location access.</string>

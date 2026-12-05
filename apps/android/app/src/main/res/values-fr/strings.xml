@@ -396,6 +396,7 @@
     <string name="liveShare">Partager votre position en direct</string>
     <string name="liveShareHint">Toute personne ayant le lien voit où vous êtes jusqu\'à la fin. Chiffré de bout en bout : notre serveur ne peut pas le lire.</string>
     <string name="liveEnded">Votre dernier partage est terminé.</string>
+    <string name="liveShareAgain">Partager à nouveau</string>
     <string name="liveDuration">Durée</string>
     <string name="liveStart">Commencer le partage</string>
     <string name="liveNoLocation">Votre position n\'est pas disponible. Autorisez l\'accès à la position.</string>
