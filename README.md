@@ -2,54 +2,54 @@
 
 # OpenWebMap
 
-An open-source, web-first alternative to Google Maps — built on OpenStreetMap, with
+An open-source, web-first alternative to Google Maps, built on OpenStreetMap, with
 **live traffic from public open data**.
 
-- **Map** — fast vector map (light/dark), self-hosted tiles, no tracking.
-- **Search** — addresses and places with autocomplete, categories ("cafés nearby"),
+- **Map**: fast vector map (light/dark), self-hosted tiles, no tracking.
+- **Search**: addresses and places with autocomplete, categories ("cafés nearby"),
   place details with opening hours ("open now · closes 18:00"), phone, website.
-- **Directions** — car, motorcycle, moped, truck (height/weight), bike (city, road, mountain,
+- **Directions**: car, motorcycle, moped, truck (height/weight), bike (city, road, mountain,
   e-bike) and walking (incl. wheelchair-accessible routes); alternative routes; stops with
   "optimise stop order"; avoid tolls, motorways or ferries; drag waypoints on the map;
   shareable links.
-- **Public transport** — connections and departures for Germany, the Netherlands and
+- **Public transport**: connections and departures for Germany, the Netherlands and
   Luxembourg (live delays for Dutch trains; for buses, trams and metros
   only partly, the operators' feed often fails to parse); Belgium is not covered yet (its timetables need
   a registration).
-- **Trip tools** — round trips of a chosen length, a fair meeting point for several people,
+- **Trip tools**: round trips of a chosen length, a fair meeting point for several people,
   routes along a GPX track.
-- **Reachable within** — the area you can reach from a place in 10–60 min, per mode.
-- **Live traffic** — closures, roadworks, jams and measured speeds from road authorities,
+- **Reachable within**: the area you can reach from a place in 10–60 min, per mode.
+- **Live traffic**: closures, roadworks, jams and measured speeds from road authorities,
   shown on the map *and used by the router*. Every report shows where it came from and how
   old it is.
-- **Navigation** — turn-by-turn in the browser with voice prompts, automatic rerouting,
+- **Navigation**: turn-by-turn in the browser with voice prompts, automatic rerouting,
   speed limit and speedometer, lane guidance and exit signs.
-- **3D** — tilt the map for 3D buildings (OSM heights and building parts) and 3D relief.
-- **Map layers** — aerial photos from the official mapping agencies (8–40 cm, open data,
+- **3D**: tilt the map for 3D buildings (OSM heights and building parts) and 3D relief.
+- **Map layers**: aerial photos from the official mapping agencies (8–40 cm, open data,
   served through our own cache), terrain shading and contour lines.
-- **Place cards** — photos (Wikimedia Commons), Wikipedia and Wikivoyage, open reviews
-  (Mangrove — read and write, signed on your device, no account), air quality, street-level
+- **Place cards**: photos (Wikimedia Commons), Wikipedia and Wikivoyage, open reviews
+  (Mangrove: read and write, signed on your device, no account), air quality, street-level
   pictures from Panoramax and free spaces in car parks.
-- **Weather** — rain radar (DWD) and official weather warnings (DWD, KNMI), also along your
+- **Weather**: rain radar (DWD) and official weather warnings (DWD, KNMI), also along your
   route. (KNMI needs a free API key in production: the anonymous one's quota is shared.)
-- **EV charging** — live availability (NL, LU), the German charger register, filters for
+- **EV charging**: live availability (NL, LU), the German charger register, filters for
   plug type and fast charging, and charging stops planned on long drives.
-- **Outdoors and indoors** — hiking and cycling route networks, indoor floor plans with a
+- **Outdoors and indoors**: hiking and cycling route networks, indoor floor plans with a
   floor picker, historic aerial photos (NL), where street photos exist, and a globe view.
-- **Sharing** — bikes and scooters from 62 sharing systems as part of public transport trips.
-- **Offline maps** — save an area; the map opens and draws without a connection.
-- **Live location sharing** — end-to-end encrypted link that expires; the relay can't read
-  the positions it passes on (map tiles still show the area being looked at, like any map —
+- **Sharing**: bikes and scooters from 62 sharing systems as part of public transport trips.
+- **Offline maps**: save an area; the map opens and draws without a connection.
+- **Live location sharing**: end-to-end encrypted link that expires; the relay can't read
+  the positions it passes on (map tiles still show the area being looked at, like any map;
   see [ADR 0009](docs/decisions/0009-live-location-relay.md)).
-- **Plan ahead** — depart at / arrive by for car and public transport, with the roadworks
+- **Plan ahead**: depart at / arrive by for car and public transport, with the roadworks
   and closures scheduled for that time.
-- **Private by design** — no account; saved places and history stay in your browser (move
+- **Private by design**: no account; saved places and history stay in your browser (move
   them to another device with a QR code). All map data, photos and feeds come through our
   own servers, so your browser talks to no one else.
 
 Current coverage: 🇩🇪 Germany, 🇳🇱 the Netherlands, 🇧🇪 Belgium and 🇱🇺 Luxembourg (map, search,
 and routing by car, bike and on foot everywhere; public transport except Belgium; live
-traffic see below — **much better in the Netherlands than in Germany for now**).
+traffic **much better in the Netherlands than in Germany for now**, see below).
 
 ## How the traffic works
 
@@ -66,7 +66,7 @@ the routing engine's live traffic memory.
 | NDW travel times | NL | Travel times vs. free flow (~68k segments, incl. urban roads) |
 | NDW temporary closures | NL | Road and carriageway closures (Rijkswaterstaat, provinces, municipalities) |
 | CITA | LU | Works, obstructions and closures on the motorways (CC0) |
-| Verkeerscentrum Vlaanderen | BE (Flanders) | Queues, accidents, roadworks on motorways — **off by default** until the licence is confirmed |
+| Verkeerscentrum Vlaanderen | BE (Flanders) | Queues, accidents, roadworks on motorways (**off by default** until the licence is confirmed) |
 | GIPOD | BE (Flanders) | Planned closures of municipal and regional roads (roadworks, markets, events) |
 | MobiData BW | DE (Baden-Württemberg) | Roadworks and closures on federal, state, district and municipal roads; the police's traffic reports (closures, jams, accidents) (dl-de/by-2-0) |
 | Polizei Hamburg | DE (Hamburg) | The police's traffic reports: closures, roadworks, jams, accidents in Hamburg and on the motorways around it (dl-de/by-2-0) |
@@ -80,7 +80,7 @@ the routing engine's live traffic memory.
 | City streets | ✅ travel times + municipal closures | ❌ none yet |
 
 Germany's measured traffic flow is published as DATEX II on
-[Mobilithek](https://mobilithek.info), which needs a registration — that is the main
+[Mobilithek](https://mobilithek.info), which needs a registration. That is the main
 missing piece for German coverage (see [docs/roadmap.md](docs/roadmap.md)).
 
 See [docs/data-sources/traffic.md](docs/data-sources/traffic.md) for details and the list
@@ -124,13 +124,13 @@ Full guide: [docs/development.md](docs/development.md). Hosting it publicly:
 
 ## Documentation
 
-- [AGENTS.md](AGENTS.md) — conventions and commands (for humans and coding agents)
-- [docs/architecture.md](docs/architecture.md) — components and data flow
-- [docs/data-sources/traffic.md](docs/data-sources/traffic.md) — traffic feeds and how they are mapped to OSM
-- [docs/hosting.md](docs/hosting.md) — cheap and scalable deployment
-- [docs/android.md](docs/android.md) — the Android app with Android Auto
-- [docs/decisions/](docs/decisions/) — architecture decision records
-- [docs/roadmap.md](docs/roadmap.md) — what's next
+- [AGENTS.md](AGENTS.md): conventions and commands (for humans and coding agents)
+- [docs/architecture.md](docs/architecture.md): components and data flow
+- [docs/data-sources/traffic.md](docs/data-sources/traffic.md): traffic feeds and how they are mapped to OSM
+- [docs/hosting.md](docs/hosting.md): cheap and scalable deployment
+- [docs/android.md](docs/android.md): the Android app with Android Auto
+- [docs/decisions/](docs/decisions/): architecture decision records
+- [docs/roadmap.md](docs/roadmap.md): what's next
 
 ## License
 
