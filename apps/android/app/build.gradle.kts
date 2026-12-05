@@ -124,6 +124,41 @@ android {
             // Robolectric (the Android Auto screens) reads the merged resources
             isIncludeAndroidResources = true
         }
+        // Emulators that Gradle creates, starts and shuts down itself for the UI tests, in CI
+        // and locally: `./gradlew :app:phoneDebugAndroidTest`, `:app:tabletDebugAndroidTest`,
+        // or both with `:app:ciGroupDebugAndroidTest`. They never touch a connected phone.
+        // Google APIs images, as the emulators of docs/android.md: on the slimmer ATD images (for
+        // automated tests) the car map never reaches its surface. x86_64, as the APK has no
+        // 32-bit x86 code and the images can't run ARM code.
+        managedDevices {
+            localDevices {
+                // a small phone on an older Android, like OWM_Phone_API_30 (docs/android.md)
+                create("phone") {
+                    device = "Pixel 5"
+                    apiLevel = 30
+                    systemImageSource = "google"
+                    require64Bit = true
+                    testedAbi = "x86_64"
+                }
+                // a wide screen on the Android the app targets: the panel at the side. Android
+                // Studio's small tablet (960 x 600 dp), not the Pixel Tablet: drawn in software,
+                // the time the tests take grows with the pixels, and the Pixel Tablet has 1.8 times
+                // as many (its run took twice as long as the phone's)
+                create("tablet") {
+                    device = "Small Tablet"
+                    apiLevel = 37
+                    systemImageSource = "google"
+                    require64Bit = true
+                    testedAbi = "x86_64"
+                }
+            }
+            groups {
+                create("ci") {
+                    targetDevices.add(localDevices["phone"])
+                    targetDevices.add(localDevices["tablet"])
+                }
+            }
+        }
     }
 }
 

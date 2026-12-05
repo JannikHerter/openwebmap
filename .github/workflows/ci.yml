@@ -45,7 +45,7 @@ jobs:
         working-directory: apps/geocoder
 
   # The Android app: lint (warnings are errors), JVM tests (core logic, Android Auto screens),
-  # and a debug build. The UI tests need a device and run locally (docs/android.md).
+  # and a debug build. The UI tests run in android-ui.yml, for changes to the app only.
   android:
     runs-on: ubuntu-latest
     steps:

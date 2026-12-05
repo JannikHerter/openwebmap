@@ -11,6 +11,7 @@ import org.openwebmap.app.ui.AppViewModel
 import androidx.lifecycle.ViewModelProvider
 import org.openwebmap.app.core.geo.LngLat
 import android.net.Uri
+import android.os.ParcelFileDescriptor
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
@@ -75,6 +76,11 @@ class AppFlowTest {
 
     @Before
     fun setUp() {
+        // A freshly booted emulator (CI's) may show "System UI isn't responding". That dialog
+        // keeps the window focus Espresso's closeSoftKeyboard waits for: closed, as a user would.
+        val shell = InstrumentationRegistry.getInstrumentation().uiAutomation
+            .executeShellCommand("am broadcast -a android.intent.action.CLOSE_SYSTEM_DIALOGS")
+        ParcelFileDescriptor.AutoCloseInputStream(shell).use { it.readBytes() }
         // every test starts as a fresh install
         app.getSharedPreferences("settings", 0).edit().clear().commit()
         File(app.filesDir, "places.json").delete()
@@ -601,7 +607,9 @@ class AppFlowTest {
 
     @Test
     fun theMapsOwnPoisNameALandmarkAtATurn() {
-        // the tiles come from the gateway (as every test's): a fuel station of the basemap in Köln
+        // a fuel station of the basemap in Köln: the map tiles come from the gateway, which the
+        // recorded answers don't stand in for (CI has no gateway)
+        org.junit.Assume.assumeTrue("needs the gateway's map tiles (live)", live)
         launch()
         lateinit var vm: AppViewModel
         scenario!!.onActivity { vm = ViewModelProvider(it)[AppViewModel::class.java] }
