@@ -25,7 +25,10 @@ export type SourceId =
   | "ndw-bridges"
   | "cita"
   | "verkeerscentrum"
-  | "gipod";
+  | "gipod"
+  | "bw-roadworks"
+  | "bw-incidents"
+  | "hamburg";
 
 export type TrafficEventKind =
   | "closure"

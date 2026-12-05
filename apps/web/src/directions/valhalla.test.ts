@@ -4,11 +4,57 @@ import {
   climb,
   closureSpots,
   DEFAULT_ROUTE_OPTIONS,
+  distinctVia,
   fetchRoutes,
   pickVia,
   smoothHeights,
   valhallaDateTime,
 } from "./valhalla.ts";
+
+describe("distinctVia", () => {
+  // Freiburg → Konstanz: both routes were "via B31, B33"; the second turns off at Hüfingen
+  const best = {
+    via: ["B31", "B33"],
+    lengthM: 125_000,
+    roads: { B31: 70_000, B33: 29_000, A81: 20_000 },
+  };
+  const alt = {
+    via: ["B31", "B33"],
+    lengthM: 138_000,
+    roads: { B31: 61_000, B33: 29_000, A81: 33_000, B27: 9_000, "E 41": 33_000 },
+  };
+
+  it("names the road an alternative has to itself when the labels would be the same", () => {
+    const [a, b] = distinctVia([best, alt]);
+    expect(a?.via).toEqual(["B31", "B33"]);
+    // 13 km more A81 than the best route (the E 41 is the same road)
+    expect(b?.via).toEqual(["A81", "B31"]);
+  });
+
+  it("leaves labels that already differ, and routes without road lengths", () => {
+    const other = { ...alt, via: ["B27", "B31"] };
+    expect(distinctVia([best, other])[1]).toBe(other);
+    const bare = { via: ["B31", "B33"], lengthM: 138_000 };
+    expect(distinctVia([best, bare])[1]).toBe(bare);
+  });
+
+  it("keeps the label when no road is the alternative's own (under 1 km and 5 %)", () => {
+    const close = { ...alt, roads: { B31: 70_000, B33: 29_000, A81: 20_500 } };
+    expect(distinctVia([best, close])[1]?.via).toEqual(["B31", "B33"]);
+  });
+
+  it("compares with every earlier route, in either order of the names", () => {
+    // the B27 is the second route's too: only the L185 is the third's own
+    const third = {
+      ...alt,
+      via: ["B33", "B31"],
+      roads: { B31: 60_000, B33: 29_000, B27: 9_000, L185: 8_000 },
+    };
+    const [, b, c] = distinctVia([best, alt, third]);
+    expect(b?.via).toEqual(["A81", "B31"]);
+    expect(c?.via).toEqual(["L185", "B33"]);
+  });
+});
 
 describe("pickVia", () => {
   it("names the roads that carry most of the route, as refs", () => {

@@ -109,6 +109,8 @@ export interface Route {
   hasFerry: boolean;
   /** The most important street names along the route, for "via ..." labels. */
   via: string[];
+  /** Metres along each named road ("B31" → 21000), to tell similar routes apart. */
+  roads?: Record<string, number>;
   /** Elevation profile (bike/walk), if the routing graph has elevation data. */
   elevation?: ElevationProfile;
   /** Departure (epoch ms) of a car trip planned ahead; unset = leaving now. */
@@ -306,7 +308,9 @@ function toRoute(trip: ValhallaTrip, id: string, costing: string): Route {
     const name = m.streetNames[0];
     if (name) byName.set(name, (byName.get(name) ?? 0) + m.lengthM);
   }
-  const via = [...byName.entries()]
+  const roads: Record<string, number> = {};
+  for (const [name, m] of byName) roads[labelName(name)] = (roads[labelName(name)] ?? 0) + m;
+  const via = Object.entries(roads)
     .sort((a, b) => b[1] - a[1])
     .slice(0, 2)
     .map(([name]) => name);
@@ -324,6 +328,7 @@ function toRoute(trip: ValhallaTrip, id: string, costing: string): Route {
     hasHighway: !!trip.summary.has_highway,
     hasFerry: !!trip.summary.has_ferry,
     via,
+    roads,
   };
 }
 
@@ -722,8 +727,8 @@ export async function fetchRoutes(
     const leg = trip?.legs.length === 1 ? trip.legs[0] : undefined;
     // trace_attributes is limited to 200 km (service_limits.trace): maneuver labels
     if (!leg || route.lengthM > 195_000) return route;
-    const via = await roadsAlong(leg.shape, costing, signal).catch(() => undefined);
-    return via?.length ? { ...route, via } : route;
+    const along = await roadsAlong(leg.shape, costing, signal).catch(() => undefined);
+    return along?.via.length ? { ...route, via: along.via, roads: along.roads } : route;
   };
   /** The time without traffic and the labels. */
   const enrich = async (): Promise<Route[]> => {
@@ -767,17 +772,17 @@ export async function fetchRoutes(
       : Promise.resolve([]);
   if (!onEnriched) {
     const [enriched, extra] = await Promise.all([enrich().catch(() => routes), more]);
-    return [...enriched, ...extra];
+    return distinctVia([...enriched, ...extra]);
   }
   void enrich()
     .catch(() => routes)
     .then(async (enriched) => {
-      if (!signal?.aborted) onEnriched(enriched);
+      if (!signal?.aborted) onEnriched(distinctVia(enriched));
       const extra = await more;
-      if (extra.length && !signal?.aborted) onEnriched([...enriched, ...extra]);
+      if (extra.length && !signal?.aborted) onEnriched(distinctVia([...enriched, ...extra]));
     })
     .catch(() => {});
-  return routes;
+  return distinctVia(routes);
 }
 
 /** A route with a line, a length and a time to compare (a summary without them is none). */
@@ -831,6 +836,43 @@ async function moreAlternatives(
 
 const REF = /^(A|B|E|N|L|K|S|St|R|M) ?\d+[a-z]?$/;
 
+/** A road's name as the labels write it: "B 31" → "B31". */
+function labelName(name: string): string {
+  return REF.test(name) ? name.replace(" ", "") : name;
+}
+
+const sameLabel = (a: string[], b: string[]) =>
+  a.length === b.length && [...a].sort().join("\n") === [...b].sort().join("\n");
+
+/**
+ * Labels that tell the routes apart: an alternative labelled like an earlier route ("via
+ * B31, B33" twice) leads with the road it has most of to itself ("via B27, B31"), when that
+ * is at least 1 km and 5 % of it. Earlier routes keep their labels. Pure, unit-tested.
+ */
+export function distinctVia<R extends Pick<Route, "via" | "roads" | "lengthM">>(routes: R[]): R[] {
+  const out: R[] = [];
+  for (const route of routes) {
+    if (!route.roads || !out.some((o) => sameLabel(o.via, route.via))) {
+      out.push(route);
+      continue;
+    }
+    let own: string | undefined;
+    let most = Math.max(1000, 0.05 * route.lengthM);
+    for (const [name, m] of Object.entries(route.roads)) {
+      // European route numbers double the national ones (see pickVia)
+      if (/^E ?\d/.test(name)) continue;
+      const elsewhere = Math.max(0, ...out.map((o) => o.roads?.[name] ?? 0));
+      if (m - elsewhere >= most) {
+        own = name;
+        most = m - elsewhere;
+      }
+    }
+    const via = own ? [own, ...route.via.filter((n) => n !== own)].slice(0, 2) : route.via;
+    out.push(out.some((o) => sameLabel(o.via, via)) ? route : { ...route, via });
+  }
+  return out;
+}
+
 /** Picks the most important roads for a "via …" label from per-road lengths. */
 export function pickVia(lengthByName: Map<string, number>, total: number): string[] {
   const entries = [...lengthByName.entries()].sort((a, b) => b[1] - a[1]);
@@ -840,7 +882,7 @@ export function pickVia(lengthByName: Map<string, number>, total: number): strin
   return pool
     .filter(([, len], i) => i === 0 || len >= total * 0.1)
     .slice(0, 2)
-    .map(([name]) => (REF.test(name) ? name.replace(" ", "") : name));
+    .map(([name]) => labelName(name));
 }
 
 /**
@@ -860,7 +902,7 @@ async function roadsAlong(encodedShape: string, costing: string, signal?: AbortS
     }),
     signal: withTimeout(signal),
   });
-  if (!res.ok) return [];
+  if (!res.ok) return undefined;
   const data = (await res.json()) as { edges?: Array<{ names?: string[]; length?: number }> };
   const byName = new Map<string, number>();
   let total = 0;
@@ -872,7 +914,11 @@ async function roadsAlong(encodedShape: string, costing: string, signal?: AbortS
     const name = names.find((n) => REF.test(n)) ?? names[0];
     if (name) byName.set(name, (byName.get(name) ?? 0) + len);
   }
-  return pickVia(byName, total);
+  // edge lengths are kilometres
+  const roads: Record<string, number> = {};
+  for (const [name, km] of byName)
+    roads[labelName(name)] = (roads[labelName(name)] ?? 0) + km * 1000;
+  return { via: pickVia(byName, total), roads };
 }
 
 /**

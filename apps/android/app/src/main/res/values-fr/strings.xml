@@ -4,7 +4,7 @@
     <string name="aboutData">Données cartographiques © les contributeurs d\'OpenStreetMap (ODbL). Tuiles et style : Protomaps. Itinéraires : Valhalla.</string>
     <string name="aboutLicence">Logiciel libre sous licence AGPL-3.0. Code source : github.com/JannikHerter/openwebmap</string>
     <string name="aboutPrivacy">Pas de compte, pas de pistage. Les lieux enregistrés et les destinations récentes restent sur cet appareil. L\'application ne communique qu\'avec le serveur indiqué ci-dessus.</string>
-    <string name="aboutTraffic">Le trafic en direct provient des données ouvertes des gestionnaires routiers : Autobahn GmbH (Allemagne), NDW (Pays-Bas), CITA (Luxembourg), Verkeerscentrum et GIPOD (Flandre).</string>
+    <string name="aboutTraffic">Le trafic en direct provient des données ouvertes des gestionnaires routiers : Autobahn GmbH, MobiData BW et Polizei Hamburg (Allemagne), NDW (Pays-Bas), CITA (Luxembourg), Verkeerscentrum et GIPOD (Flandre).</string>
     <string name="addStop">Ajouter une étape</string>
     <string name="arriveAtStop">Arrivée à l\'étape %1$s</string>
     <string name="arriveBy">Arrivée avant %1$s</string>

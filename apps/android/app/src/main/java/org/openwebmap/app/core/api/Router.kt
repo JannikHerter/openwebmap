@@ -4,6 +4,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
@@ -188,9 +189,9 @@ internal fun toRoute(trip: VTrip, id: String, mode: TravelMode, costing: String 
     // an answer without a line (no legs, an empty shape) is no route: nothing to draw or drive
     if (shape.size < 2) throw RoutingException("route without a shape", noRoute = true)
     // "via" = names of the longest stretches
-    val byName = LinkedHashMap<String, Double>()
-    for (m in maneuvers) m.streetNames.firstOrNull()?.let { byName[it] = (byName[it] ?: 0.0) + m.lengthM }
-    val via = byName.entries.sortedByDescending { it.value }.take(2).map { it.key }
+    val roads = LinkedHashMap<String, Double>()
+    for (m in maneuvers) m.streetNames.firstOrNull()?.let { labelName(it) }?.let { roads[it] = (roads[it] ?: 0.0) + m.lengthM }
+    val via = roads.entries.sortedByDescending { it.value }.take(2).map { it.key }
     return Route(
         id = id,
         mode = mode,
@@ -203,6 +204,7 @@ internal fun toRoute(trip: VTrip, id: String, mode: TravelMode, costing: String 
         hasHighway = trip.summary.has_highway,
         hasFerry = trip.summary.has_ferry,
         via = via,
+        roads = roads,
         elevation = toElevation(trip),
     )
 }
@@ -315,6 +317,43 @@ internal fun costingOptions(mode: TravelMode, options: RouteOptions, live: Boole
 
 private val REF = Regex("^(A|B|E|N|L|K|S|St|R|M) ?\\d+[a-z]?$")
 
+/** A road's name as the labels write it: "B 31" → "B31". */
+internal fun labelName(name: String): String = if (REF.matches(name)) name.replaceFirst(" ", "") else name
+
+/** The roads along a route: its label and the metres on each road. */
+internal data class RoadsAlong(val via: List<String>, val roads: Map<String, Double>)
+
+private fun sameLabel(a: List<String>, b: List<String>) = a.size == b.size && a.sorted() == b.sorted()
+
+/**
+ * Labels that tell the routes apart (valhalla.ts distinctVia): an alternative labelled like an
+ * earlier route ("via B31, B33" twice) leads with the road it has most of to itself ("via
+ * B27, B31"), when that is at least 1 km and 5 % of it. Earlier routes keep their labels.
+ */
+internal fun distinctVia(routes: List<Route>): List<Route> {
+    val out = ArrayList<Route>()
+    for (route in routes) {
+        if (route.roads.isEmpty() || out.none { sameLabel(it.via, route.via) }) {
+            out.add(route)
+            continue
+        }
+        var own: String? = null
+        var most = maxOf(1000.0, 0.05 * route.lengthM)
+        for ((name, m) in route.roads) {
+            // European route numbers double the national ones (see pickVia)
+            if (Regex("^E ?\\d").containsMatchIn(name)) continue
+            val elsewhere = out.maxOfOrNull { it.roads[name] ?: 0.0 } ?: 0.0
+            if (m - elsewhere >= most) {
+                own = name
+                most = m - elsewhere
+            }
+        }
+        val via = own?.let { o -> (listOf(o) + route.via.filter { it != o }).take(2) } ?: route.via
+        out.add(if (out.any { sameLabel(it.via, via) }) route else route.copy(via = via))
+    }
+    return out
+}
+
 /** Picks the most important roads for a "via …" label from per-road lengths. */
 internal fun pickVia(lengthByName: Map<String, Double>, total: Double): List<String> {
     val entries = lengthByName.entries.sortedByDescending { it.value }
@@ -324,7 +363,7 @@ internal fun pickVia(lengthByName: Map<String, Double>, total: Double): List<Str
     return pool
         .filterIndexed { i, e -> i == 0 || e.value >= total * 0.1 }
         .take(2)
-        .map { if (REF.matches(it.key)) it.key.replace(" ", "") else it.key }
+        .map { labelName(it.key) }
 }
 
 /** Live speed as a share of the usual one → how busy (null: flowing normally). */
@@ -729,8 +768,10 @@ class Router(
         val baselineTime = baseline.await()?.takeIf { !it.local && !live.local }?.trip?.summary?.time
         trips.mapIndexed { i, trip ->
             val route = toRoute(trip, "r$i", mode, costing, arriveAtStop)
+            val along = vias[i]?.takeIf { it.via.isNotEmpty() }
             route.copy(
-                via = vias[i]?.takeIf { it.isNotEmpty() } ?: route.via,
+                via = along?.via ?: route.via,
+                roads = along?.roads ?: route.roads,
                 // the baseline may take another road; only the best route's total is compared
                 baselineTimeS = if (i == 0) baselineTime else null,
                 timeRestricted = live.ignoredTime,
@@ -740,7 +781,7 @@ class Router(
                 plannedImpossible = plannedCar != null && options.avoidPlanned && avoidFailed,
                 plannedIncomplete = avoid.incomplete,
             )
-        }
+        }.let(::distinctVia)
     }
 
     private data class Avoid(val spots: List<ExcludedSpot> = emptyList(), val closures: Int = 0, val incomplete: Boolean = false)
@@ -824,9 +865,20 @@ class Router(
      * the phone's own router computed (no traffic, and its battery). A car trip planned ahead
      * ([planned], as given to `routes`) asks at that time, without live traffic; none when its
      * planned closures are avoided (only those along the best route were looked up).
+     *
+     * `withinMs`: for a caller that waits with the route already found (Android Auto's preview),
+     * nothing once that time is up, instead of a stalled request holding the route back until the
+     * HTTP timeout.
      */
-    suspend fun moreAlternatives(listed: List<Route>, waypoints: List<LngLat>, options: RouteOptions, planned: PlannedTime? = null): List<Route> = try {
-        findAlternatives(listed, waypoints, options, planned)
+    suspend fun moreAlternatives(
+        listed: List<Route>,
+        waypoints: List<LngLat>,
+        options: RouteOptions,
+        planned: PlannedTime? = null,
+        withinMs: Long? = null,
+    ): List<Route> = try {
+        if (withinMs == null) findAlternatives(listed, waypoints, options, planned)
+        else withTimeoutOrNull(withinMs) { findAlternatives(listed, waypoints, options, planned) } ?: emptyList()
     } catch (e: CancellationException) {
         throw e
     } catch (_: Exception) {
@@ -883,13 +935,15 @@ class Router(
                 } catch (_: Exception) {
                     null
                 }
+                val along = via?.takeIf { it.via.isNotEmpty() }
                 route.copy(
                     id = "r${listed.size + i}",
-                    via = via?.takeIf { it.isNotEmpty() } ?: route.via,
+                    via = along?.via ?: route.via,
+                    roads = along?.roads ?: route.roads,
                     departAt = planned?.let { if (it.arriveBy) it.atMs - (route.timeS * 1000).toLong() else it.atMs },
                 )
             }
-        }.awaitAll()
+        }.awaitAll().let { found -> distinctVia(listed + found).drop(listed.size) }
     }
 
     /**
@@ -967,7 +1021,7 @@ class Router(
      * The main roads along a route shape. Maneuver street names are not enough: Valhalla folds
      * long "stay on" stretches into one maneuver named after the street where it begins.
      */
-    private suspend fun roadsAlong(encodedShape: String, costing: String): List<String> {
+    private suspend fun roadsAlong(encodedShape: String, costing: String): RoadsAlong? {
         val data = trace(
             "trace_attributes",
             buildJsonObject {
@@ -976,7 +1030,7 @@ class Router(
                 put("costing", costing)
                 filters("edge.names", "edge.length")
             },
-        ) ?: return emptyList()
+        ) ?: return null
         val byName = LinkedHashMap<String, Double>()
         var total = 0.0
         for (e in data.edges.orEmpty()) {
@@ -987,7 +1041,10 @@ class Router(
             val name = names.firstOrNull { REF.matches(it) } ?: names.firstOrNull() ?: continue
             byName[name] = (byName[name] ?: 0.0) + len
         }
-        return pickVia(byName, total)
+        // edge lengths are kilometres
+        val roads = LinkedHashMap<String, Double>()
+        for ((name, km) in byName) roads[labelName(name)] = (roads[labelName(name)] ?: 0.0) + km * 1000
+        return RoadsAlong(pickVia(byName, total), roads)
     }
 
     private fun liveTrace(points: List<LngLat>, costing: String, vararg attributes: String) = buildJsonObject {

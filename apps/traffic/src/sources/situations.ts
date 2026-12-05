@@ -9,6 +9,7 @@ import {
   type EdgeSpeed,
   emptySnapshot,
   mapConcurrent,
+  type SourceContext,
   type SourceInfo,
   type SourceSnapshot,
   type TrafficSource,
@@ -27,6 +28,11 @@ export interface Classified {
   /** Assumed speed for a reported queue (capped at the road's own speed). */
   jamKph?: number;
   rampOnly: boolean;
+  /**
+   * Each line is in driving direction and closes only that direction (feeds that give every
+   * closed direction its own line); otherwise the way back on the same road is closed too.
+   */
+  oneWay?: boolean;
 }
 
 export type Classifier = (record: Datex3Record, now: number) => Classified | undefined;
@@ -82,44 +88,56 @@ export function createSituationSource(opts: SituationSourceOptions): TrafficSour
         if (item) items.push(item);
       });
 
-      const snapshot = emptySnapshot();
-      snapshot.events = items.map((i) => i.event);
-      snapshot.itemCount = items.length;
-      let errors = 0;
-
-      await mapConcurrent(
-        items.filter((i) => i.closure || i.jamKph !== undefined),
-        4,
-        async (item) => {
-          try {
-            if (item.closure) {
-              const result = await closureEdges(item, ctx.matcher);
-              errors += result.errors;
-              for (const [id, speed] of result.edges) {
-                if (snapshot.edgeSpeeds.get(id)?.closed) continue;
-                snapshot.edgeSpeeds.set(id, speed);
-              }
-              if (result.applied) snapshot.matchedCount++;
-              else snapshot.unmatched.push(item.event.id);
-              return;
-            }
-            const edges = await jamEdges(item, ctx.matcher);
-            for (const [id, speed] of edges) {
-              const prev = snapshot.edgeSpeeds.get(id);
-              if (prev && (prev.closed || prev.speedKph <= speed.speedKph)) continue;
-              snapshot.edgeSpeeds.set(id, speed);
-            }
-            if (edges.size) snapshot.matchedCount++;
-            else snapshot.unmatched.push(item.event.id);
-          } catch {
-            errors++;
-          }
-        },
-      );
-      if (errors) ctx.log(`${opts.info.id}: ${errors} map-matching requests failed`);
-      return snapshot;
+      return applyItems(items, ctx, opts.info.id);
     },
   };
+}
+
+/**
+ * The snapshot of classified items: their events, and the edges of what affects routing
+ * (closures map-matched and closed or penalized, queues slowed down).
+ */
+export async function applyItems(
+  items: Classified[],
+  ctx: SourceContext,
+  sourceId: string,
+): Promise<SourceSnapshot> {
+  const snapshot = emptySnapshot();
+  snapshot.events = items.map((i) => i.event);
+  snapshot.itemCount = items.length;
+  let errors = 0;
+
+  await mapConcurrent(
+    items.filter((i) => i.closure || i.jamKph !== undefined),
+    4,
+    async (item) => {
+      try {
+        if (item.closure) {
+          const result = await closureEdges(item, ctx.matcher, { oneWay: !!item.oneWay });
+          errors += result.errors;
+          for (const [id, speed] of result.edges) {
+            if (snapshot.edgeSpeeds.get(id)?.closed) continue;
+            snapshot.edgeSpeeds.set(id, speed);
+          }
+          if (result.applied) snapshot.matchedCount++;
+          else snapshot.unmatched.push(item.event.id);
+          return;
+        }
+        const edges = await jamEdges(item, ctx.matcher);
+        for (const [id, speed] of edges) {
+          const prev = snapshot.edgeSpeeds.get(id);
+          if (prev && (prev.closed || prev.speedKph <= speed.speedKph)) continue;
+          snapshot.edgeSpeeds.set(id, speed);
+        }
+        if (edges.size) snapshot.matchedCount++;
+        else snapshot.unmatched.push(item.event.id);
+      } catch {
+        errors++;
+      }
+    },
+  );
+  if (errors) ctx.log(`${sourceId}: ${errors} map-matching requests failed`);
+  return snapshot;
 }
 
 const DAY_MS = 86_400_000;
@@ -135,7 +153,7 @@ export function durationMs(record: Datex3Record, now: number): number {
 export const days = (n: number) => n * DAY_MS;
 
 /** Event kind of a DATEX II v3 record. */
-export function kindOf(record: Datex3Record): TrafficEvent["kind"] {
+export function kindOf(record: Pick<Datex3Record, "type" | "subtype">): TrafficEvent["kind"] {
   switch (record.type) {
     case "MaintenanceWorks":
     case "ConstructionWorks":
@@ -166,7 +184,7 @@ export function kindOf(record: Datex3Record): TrafficEvent["kind"] {
  * Assumed speed in a reported queue. The feeds give the queue length but no speed; these
  * values only need to be slow enough for the router to prefer a clear alternative.
  */
-export function jamSpeedKph(record: Datex3Record): number | undefined {
+export function jamSpeedKph(record: Pick<Datex3Record, "type" | "subtype">): number | undefined {
   if (record.type !== "AbnormalTraffic") return undefined;
   switch (record.subtype) {
     case "stationaryTraffic":

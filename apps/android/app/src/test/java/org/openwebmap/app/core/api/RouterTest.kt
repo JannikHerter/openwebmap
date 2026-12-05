@@ -1,5 +1,6 @@
 package org.openwebmap.app.core.api
 
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -149,6 +150,22 @@ class RouterTest {
     }
 
     @Test
+    fun `gives up on the alternatives after the time a caller waits`() = runTest {
+        answerGeisingen()
+        val routes = router.routes(listOf(geisingen, reutlingen), TravelMode.CAR, RouteOptions())
+        // the extra requests stall (a connection gone just after the route came)
+        http.on("/api/route/route") { request ->
+            if (request.json["exclude_locations"] != null) {
+                delay(60_000)
+                null
+            } else null
+        }
+        val start = testScheduler.currentTime
+        assertEquals(emptyList<Route>(), router.moreAlternatives(routes, listOf(geisingen, reutlingen), RouteOptions(), withinMs = 4_000))
+        assertEquals(4_000, testScheduler.currentTime - start)
+    }
+
+    @Test
     fun `offers no alternatives when the extra requests fail`() = runTest {
         answerGeisingen()
         val routes = router.routes(listOf(geisingen, reutlingen), TravelMode.CAR, RouteOptions())
@@ -242,7 +259,8 @@ class RouterTest {
         http.on("/api/route/route") { ok(fixture("route/koeln-car.json")) }
         http.on("/api/route/trace_attributes") { throw ApiException("timeout") }
         val route = router.routes(listOf(ehrenfeld, messe), TravelMode.CAR, RouteOptions()).single()
-        assertEquals(listOf("Innere Kanalstraße", "K 4"), route.via)
+        // written like the labels from the roads: "K 4" → "K4"
+        assertEquals(listOf("Innere Kanalstraße", "K4"), route.via)
     }
 
     @Test
@@ -259,8 +277,8 @@ class RouterTest {
         assertEquals(listOf(2_299.786, 2_698.216, 2_889.727), routes.map { it.timeS })
         assertTrue(routes.all { it.hasHighway && !it.hasToll && !it.hasFerry })
         assertEquals(listOf(647, 899, 896), routes.map { it.shape.size })
-        assertEquals(listOf("A 57", "B 1"), routes[0].via)
-        assertEquals(listOf("A 3", "A 46"), routes[2].via)
+        assertEquals(listOf("A57", "B1"), routes[0].via)
+        assertEquals(listOf("A3", "A46"), routes[2].via)
 
         assertEquals(listOf(2_000.0, null, null), routes.map { it.baselineTimeS })
         // 5 min slower than usual
@@ -1143,6 +1161,50 @@ class RouterTest {
     }
 
     // ---- "via" labels ----
+
+    // Freiburg → Konstanz: both routes were "via B31, B33"; the second turns off at Hüfingen
+    private fun labelled(via: List<String>, lengthM: Double, roads: Map<String, Double>) =
+        Route(id = "r", mode = TravelMode.CAR, shape = emptyList(), maneuvers = emptyList(), lengthM = lengthM, timeS = 1.0, via = via, roads = roads)
+    private val bestLabelled = labelled(listOf("B31", "B33"), 125_000.0, mapOf("B31" to 70_000.0, "B33" to 29_000.0, "A81" to 20_000.0))
+    private val altLabelled = labelled(
+        listOf("B31", "B33"),
+        138_000.0,
+        mapOf("B31" to 61_000.0, "B33" to 29_000.0, "A81" to 33_000.0, "B27" to 9_000.0, "E 41" to 33_000.0),
+    )
+
+    @Test
+    fun `names the road an alternative has to itself when the labels would be the same`() {
+        val (a, b) = distinctVia(listOf(bestLabelled, altLabelled))
+        assertEquals(listOf("B31", "B33"), a.via)
+        // 13 km more A81 than the best route (the E 41 is the same road)
+        assertEquals(listOf("A81", "B31"), b.via)
+    }
+
+    @Test
+    fun `leaves labels that already differ, and routes without road lengths`() {
+        val other = altLabelled.copy(via = listOf("B27", "B31"))
+        assertTrue(distinctVia(listOf(bestLabelled, other))[1] === other)
+        val bare = altLabelled.copy(roads = emptyMap())
+        assertTrue(distinctVia(listOf(bestLabelled, bare))[1] === bare)
+    }
+
+    @Test
+    fun `keeps the label when no road is the alternative's own`() {
+        val close = altLabelled.copy(roads = mapOf("B31" to 70_000.0, "B33" to 29_000.0, "A81" to 20_500.0))
+        assertEquals(listOf("B31", "B33"), distinctVia(listOf(bestLabelled, close))[1].via)
+    }
+
+    @Test
+    fun `compares with every earlier route, in either order of the names`() {
+        // the B27 is the second route's too: only the L185 is the third's own
+        val third = altLabelled.copy(
+            via = listOf("B33", "B31"),
+            roads = mapOf("B31" to 60_000.0, "B33" to 29_000.0, "B27" to 9_000.0, "L185" to 8_000.0),
+        )
+        val (_, b, c) = distinctVia(listOf(bestLabelled, altLabelled, third))
+        assertEquals(listOf("A81", "B31"), b.via)
+        assertEquals(listOf("L185", "B33"), c.via)
+    }
 
     @Test
     fun `names the roads that carry most of the route, as refs`() {

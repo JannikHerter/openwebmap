@@ -141,6 +141,8 @@ data class Route(
     val hasFerry: Boolean = false,
     /** The most important street names along the route, for "via ..." labels. */
     val via: List<String> = emptyList(),
+    /** Metres along each named road ("B31" → 21000), to tell similar routes apart. */
+    val roads: Map<String, Double> = emptyMap(),
     /**
      * Part of the route is closed to cars right now (a pedestrian zone with delivery hours):
      * this is the route outside those hours. Shown with a warning, never taken by itself.

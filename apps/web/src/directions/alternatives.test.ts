@@ -276,6 +276,36 @@ describe("rejection", () => {
     expect(rejection(prepare(loop), [prepare(straight)])).toBe("detour");
   });
 
+  it("sees a short loop right after a good stretch apart (back on the road for 20 m between)", () => {
+    // around the road between km 4 and 8 (6 km for 4: fine), back on it for 20 m, then 40 m
+    // out, 40 m along and 40 m back at 6 km/h (~72 s for ~2 s). Joined, the loop's time
+    // hides in the good stretch's; each part is checked as well
+    const x = 8 + 20 / 998.88; // 20 m after km 8
+    const both = slowed(
+      [
+        km(0, 0),
+        km(4, 0),
+        km(4, 1),
+        km(8, 1),
+        km(8, 0),
+        km(x, 0),
+        km(x, 0.04),
+        km(x + 0.04, 0.04),
+        km(x + 0.04, 0),
+        km(20, 0),
+      ],
+      [5, 6, 7],
+      6,
+    );
+    const { detours } = compare(prepare(both), prepare(straight));
+    expect(detours).toHaveLength(1);
+    expect(detours[0]?.parts).toHaveLength(2);
+    expect(rejection(prepare(both), [prepare(straight)])).toBe("detour");
+    // without the loop it is offered
+    const good = route([km(0, 0), km(4, 0), km(4, 1), km(8, 1), km(8, 0), km(20, 0)]);
+    expect(rejection(prepare(good), [prepare(straight)])).toBeUndefined();
+  });
+
   it("measures a turn into a side road and back from where it leaves", () => {
     // 18 m into a side road at km 10 and back (within 20 m of the route all the time), slowly
     const stub = slowed([km(0, 0), km(10, 0), km(10, 0.018), km(10, 0), km(20, 0)], [1, 2], 2);

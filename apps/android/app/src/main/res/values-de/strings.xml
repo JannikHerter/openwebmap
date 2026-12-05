@@ -4,7 +4,7 @@
     <string name="aboutData">Kartendaten © OpenStreetMap-Mitwirkende (ODbL). Kartenkacheln und Stil: Protomaps. Routing: Valhalla.</string>
     <string name="aboutLicence">Freie Software unter der AGPL-3.0. Quellcode: github.com/JannikHerter/openwebmap</string>
     <string name="aboutPrivacy">Kein Konto, kein Tracking. Gespeicherte Orte und letzte Ziele bleiben auf diesem Gerät. Die App spricht nur mit dem oben eingestellten Server.</string>
-    <string name="aboutTraffic">Die Verkehrslage stammt aus öffentlichen Open-Data-Diensten der Straßenbehörden: Autobahn GmbH (Deutschland), NDW (Niederlande), CITA (Luxemburg), Verkeerscentrum und GIPOD (Flandern).</string>
+    <string name="aboutTraffic">Die Verkehrslage stammt aus öffentlichen Open-Data-Diensten der Straßenbehörden: Autobahn GmbH, MobiData BW und Polizei Hamburg (Deutschland), NDW (Niederlande), CITA (Luxemburg), Verkeerscentrum und GIPOD (Flandern).</string>
     <string name="addStop">Zwischenstopp hinzufügen</string>
     <string name="arriveAtStop">Ankunft am Zwischenziel %1$s</string>
     <string name="arriveBy">Ankunft bis %1$s</string>
