@@ -9,7 +9,9 @@ import androidx.core.graphics.toColorInt
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.PointF
+import android.graphics.RadialGradient
 import android.graphics.RectF
+import android.graphics.Shader
 import com.google.gson.JsonObject
 import org.maplibre.android.MapLibre
 import org.maplibre.android.camera.CameraPosition
@@ -64,6 +66,7 @@ import org.maplibre.android.style.layers.PropertyFactory.circleStrokeWidth
 import org.maplibre.android.style.layers.PropertyFactory.iconAllowOverlap
 import org.maplibre.android.style.layers.PropertyFactory.iconIgnorePlacement
 import org.maplibre.android.style.layers.PropertyFactory.iconImage
+import org.maplibre.android.style.layers.PropertyFactory.iconPitchAlignment
 import org.maplibre.android.style.layers.PropertyFactory.iconRotate
 import org.maplibre.android.style.layers.PropertyFactory.iconRotationAlignment
 import org.maplibre.android.style.layers.PropertyFactory.lineCap
@@ -163,6 +166,7 @@ private const val LAYER_RADAR = "owm-radar"
 /** One frame of the rain radar: an image over the radar's area (web: weather/RadarLayer.tsx). */
 data class RadarImage(val url: String, val bounds: BBox, val minZoom: Float)
 private const val IMG_ARROW = "owm-nav-arrow"
+private const val IMG_CONE = "owm-me-cone"
 
 /** Layers a tap is checked against, most specific first. */
 const val LAYER_EVENT_POINTS = "owm-event-points"
@@ -208,8 +212,11 @@ sealed interface MapTap {
     data object Nothing : MapTap
 }
 
-/** Where the position is drawn; `bearing` set: as a direction arrow (navigation). */
-data class MePuck(val at: LngLat, val accuracyM: Double?, val bearing: Double?)
+/**
+ * Where the position is drawn; `bearing` set: as a direction arrow (car and bike navigation, or
+ * walking without a compass). `heading`: the way the phone points (true north), a cone beside the dot.
+ */
+data class MePuck(val at: LngLat, val accuracyM: Double?, val bearing: Double?, val heading: Double? = null)
 
 /**
  * Our layers on a MapLibre map: live traffic, routes, markers and the position. Used by the
@@ -809,6 +816,7 @@ class MapController(private val context: Context, val map: MapLibreMap) {
         )
 
         style.addImage(IMG_ARROW, arrowBitmap())
+        style.addImage(IMG_CONE, coneBitmap())
         style.addSource(GeoJsonSource(SRC_ME, meFeatures()))
         style.addLayer(
             CircleLayer("owm-me-accuracy", SRC_ME).withProperties(
@@ -818,6 +826,17 @@ class MapController(private val context: Context, val map: MapLibreMap) {
                 // metres as pixels: doubles with every zoom level
                 circleRadius(interpolate(exponential(2f), zoom(), stop(0, get("r0")), stop(22, get("r22")))),
             ).withFilter(Expression.has("r0")),
+        )
+        // the way the phone points: under the dot, flat on the map
+        style.addLayer(
+            SymbolLayer("owm-me-cone", SRC_ME).withProperties(
+                iconImage(IMG_CONE),
+                iconRotate(get("heading")),
+                iconRotationAlignment(Property.ICON_ROTATION_ALIGNMENT_MAP),
+                iconPitchAlignment(Property.ICON_PITCH_ALIGNMENT_MAP),
+                iconAllowOverlap(true),
+                iconIgnorePlacement(true),
+            ).withFilter(Expression.has("heading")),
         )
         style.addLayer(
             CircleLayer("owm-me-dot", SRC_ME).withProperties(
@@ -861,6 +880,23 @@ class MapController(private val context: Context, val map: MapLibreMap) {
         paint.strokeJoin = Paint.Join.ROUND
         paint.color = Color.WHITE
         canvas.drawPath(path, paint)
+        return bitmap
+    }
+
+    /** A beam fading outwards from the middle, pointing up: the middle is the position. */
+    private fun coneBitmap(): Bitmap {
+        val size = (96 * context.resources.displayMetrics.density).toInt()
+        val bitmap = createBitmap(size, size)
+        val c = size / 2f
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+        paint.shader = RadialGradient(
+            c, c, c,
+            intArrayOf("#992563eb".toColorInt(), "#002563eb".toColorInt()),
+            null,
+            Shader.TileMode.CLAMP,
+        )
+        // 70° wide, centred on "up" (Canvas angles: clockwise from 3 o'clock)
+        Canvas(bitmap).drawArc(0f, 0f, size.toFloat(), size.toFloat(), -90f - 35f, 70f, true, paint)
         return bitmap
     }
 
@@ -991,6 +1027,7 @@ class MapController(private val context: Context, val map: MapLibreMap) {
         val puck = me ?: return FeatureCollection.fromFeatures(emptyList())
         val props = JsonObject()
         puck.bearing?.let { props.addProperty("bearing", it) }
+        puck.heading?.takeIf { puck.bearing == null }?.let { props.addProperty("heading", it) }
         puck.accuracyM?.takeIf { it > 15 && puck.bearing == null }?.let { accuracy ->
             // pixels per metre at zoom 0 at this latitude (512 px tiles)
             val perMetre = 512 / (2 * PI * 6_378_137 * cos(puck.at.lat * PI / 180))

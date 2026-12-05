@@ -48,6 +48,7 @@ import org.openwebmap.app.data.AndroidStrings
 import org.openwebmap.app.data.OkHttpApi
 import org.openwebmap.app.data.PlaceStore
 import org.openwebmap.app.data.Settings
+import org.openwebmap.app.location.HeadingSource
 import org.openwebmap.app.location.LocationProvider
 import org.openwebmap.app.location.LocationSource
 import org.openwebmap.app.nav.NavigationController
@@ -160,6 +161,7 @@ class AppContainer(
     val images = Images(http)
     val places = PlaceStore(context, scope)
     val location: LocationProvider = locationOverride ?: LocationSource(context, scope)
+    val heading = HeadingSource(context)
 
     /** The time of day, for what is shown as "still to come" (a test names the time of its recordings). */
     var clock: () -> Long = System::currentTimeMillis

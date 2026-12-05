@@ -41,6 +41,7 @@ import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -64,6 +65,7 @@ import org.openwebmap.app.R
 import org.openwebmap.app.core.api.STREET_TILES_MIN_ZOOM
 import org.openwebmap.app.core.geo.LngLat
 import org.openwebmap.app.core.model.Fix
+import org.openwebmap.app.core.model.TravelMode
 import org.openwebmap.app.core.nav.NavState
 import org.openwebmap.app.data.BaseLayer
 import org.openwebmap.app.data.Prefs
@@ -72,11 +74,13 @@ import org.openwebmap.app.map.MapController
 import org.openwebmap.app.map.INDOOR_MIN_ZOOM
 import org.openwebmap.app.core.model.shownLevel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.emptyFlow
 import androidx.compose.runtime.saveable.rememberSaveable
 import org.openwebmap.app.map.MapStyleKind
 import org.openwebmap.app.map.MapTap
 import org.openwebmap.app.map.WaypointHit
 import org.openwebmap.app.map.MePuck
+import org.openwebmap.app.location.declinationAt
 import kotlin.math.roundToInt
 
 /** Panels that take the whole window on a phone (a list or a form needs the room). */
@@ -212,9 +216,19 @@ fun OwmScreen(vm: AppViewModel, fold: Fold?, requestLocation: () -> Unit) {
         val insetBottomPx = with(density) { insets.calculateBottomPadding().roundToPx() }
 
         MapSurface(mapEvents, Modifier.fillMaxSize())
+        // the way the phone points, only while the dot is on the screen: the sensor is off while
+        // driving or cycling (the route's direction instead), and while a panel or the street
+        // photos cover the map
+        val mapCovered = ui.street != null || (layout == PaneLayout.Sheet && ui.panel in FULL_SCREEN)
+        // (a simulated walk has a position without the device's)
+        val dotShown = if (nav == null) fix != null else nav?.route?.mode == TravelMode.WALK && nav?.position != null
+        val wantHeading = dotShown && !mapCovered
+        val headings = remember(wantHeading) { if (wantHeading) vm.headings else emptyFlow<Double?>() }
+        // as a State: a turn of the phone recomposes the map's effects only, not the whole screen
+        val heading = headings.collectAsStateWithLifecycle(initialValue = null)
 
         val sketch by vm.sketch.collectAsStateWithLifecycle()
-        MapEffects(controller, ui, prefs, nav, fix, flow, events, dark, vm.strings.language, radar, sketch, vm::contourTiles)
+        MapEffects(controller, ui, prefs, nav, fix, heading, flow, events, dark, vm.strings.language, radar, sketch, vm::contourTiles)
         // the levels come with the tiles, which go on loading after the map stopped moving
         LaunchedEffect(controller, prefs.layers.indoor, zoom >= INDOOR_MIN_ZOOM) {
             val c = controller ?: return@LaunchedEffect
@@ -429,6 +443,8 @@ private fun MapEffects(
     prefs: Prefs,
     nav: NavState?,
     fix: Fix?,
+    // where the phone points (magnetic north)
+    headingState: State<Double?>,
     flow: List<org.openwebmap.app.core.api.FlowSegment>,
     events: List<org.openwebmap.app.core.model.TrafficEvent>,
     dark: Boolean,
@@ -515,13 +531,23 @@ private fun MapEffects(
         }
         c.setMarkers(markers)
     }
-    // the position: on the route with its direction while navigating, the device's otherwise
+    // the position: on the route with its direction while navigating, the device's otherwise (with the
+    // way the phone points). Walking, the way the phone points shows on the route too: someone on
+    // foot stands still and turns round, and the route's direction says nothing about that.
     val navPosition = nav?.position
-    LaunchedEffect(c, navPosition, nav?.progress?.bearingDeg, fix, navigating) {
+    val heading = headingState.value
+    // the compass's north to the map's, once per position
+    val here = fix?.lngLat ?: navPosition
+    val declination = remember(here) { here?.let { declinationAt(it) } ?: 0.0 }
+    LaunchedEffect(c, navPosition, nav?.progress?.bearingDeg, fix, navigating, heading) {
         c.setMe(
             when {
-                nav != null -> navPosition?.let { MePuck(it, null, nav.progress?.bearingDeg ?: nav.fix?.bearingDeg ?: 0.0) }
-                else -> fix?.let { MePuck(it.lngLat, it.accuracyM, null) }
+                nav != null -> navPosition?.let { at ->
+                    val compass = heading?.takeIf { nav.route.mode == TravelMode.WALK }
+                    if (compass != null) MePuck(at, null, null, (compass + declination).mod(360.0))
+                    else MePuck(at, null, nav.progress?.bearingDeg ?: nav.fix?.bearingDeg ?: 0.0)
+                }
+                else -> fix?.let { MePuck(it.lngLat, it.accuracyM, null, heading?.let { h -> (h + declination).mod(360.0) }) }
             },
         )
     }

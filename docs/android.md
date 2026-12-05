@@ -18,7 +18,7 @@ app/src/main/java/org/openwebmap/app
     text/        formatting, incoming links (geo:, google.navigation:, shared text)
     model/       Place, Route, TrafficEvent, saved places
   data/        Settings (SharedPreferences), PlaceStore (JSON file), OkHttp client, strings
-  location/    LocationProvider: the platform's LocationManager
+  location/    LocationProvider: the platform's LocationManager; HeadingSource: the compass
   nav/         NavigationController, the foreground service, text-to-speech
   map/         MapController: our layers on a MapLibre map (phone and car)
   ui/          Compose screens, AppViewModel, the layout rules for phones/tablets/foldables
@@ -57,6 +57,14 @@ OwmApp.kt      AppContainer: everything that lives as long as the process
   the route (the start of a trip in a car park) shows "Make your way to the route on the
   map" instead of a turn. While a new route is asked for, no turn of the old
   one is shown or spoken.
+- **The way the phone points** (only here: the web app has no position dot outside
+  navigation). Outside navigation and while walking a cone beside the dot shows it, from the
+  rotation vector sensor (`location/Heading.kt`): flat, where the top of the screen points; held
+  upright, where the back camera looks; turned to true north for the map. Someone on foot stands
+  still and turns round, so walking navigation keeps the dot (the arrow only without a compass).
+  Driving or cycling, the arrow points along the route instead (a phone in a holder says nothing
+  about the vehicle's direction). The sensor runs only while the dot is on the screen (not under
+  a full-screen panel, nor with the app in the background).
 - **Leaving the route and coming back.** Three positions off the route ask for a new one,
   in the direction the car drives (Valhalla's `heading`: no route that starts with a U-turn
   or on the opposite carriageway). Until it is there, nothing of the old route is spoken,
@@ -417,6 +425,7 @@ key: `zipalign -f 4 app-release-unsigned.apk owm.apk && apksigner sign --ks
 | Android Auto screens (every template in every state), trip reporting, intents | `app/src/test/…/car` | JVM (Robolectric) |
 | Offline regions: the list, the downloads, which region answers a trip, server or phone | `app/src/test/…/core/offline`, `…/data/OfflineStoreTest` | JVM (Robolectric) |
 | Offline search: names, addresses, typos, reverse, categories, Wikipedia texts over a real region file (`fixtures/offline/tuebingen-mitte.search.sqlite`); when search asks the server or the phone | `app/src/test/…/core/offline/search/OfflineSearchTest`, `…/core/offline/SearchHttpTest` | JVM (Robolectric) |
+| The compass: the phone's direction in each posture and screen rotation, smoothing | `app/src/test/…/location/HeadingTest` | JVM (Robolectric) |
 | Main journeys: search, save, directions (stops, public transport, a changed option), place cards, the offline screen, simulated drive to arrival, links from other apps, back, rotation, panel placement, the first start's card | `app/src/androidTest/…/AppFlowTest` | a device or emulator |
 | The navigation banner in each state (turn, no position, new route on its way) | `app/src/androidTest/…/NavigationBannerTest` | a device or emulator |
 | The car screen's map drawn into a surface, as Android Auto hands one over | `app/src/androidTest/…/CarMapSurfaceTest` | a device or emulator |
