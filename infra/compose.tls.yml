@@ -18,3 +18,12 @@ services:
       - "443:443"
       # HTTP/3 (QUIC)
       - "443:443/udp"
+
+# IPv6 visitors: with Docker's userland proxy off ("userland-proxy": false in
+# /etc/docker/daemon.json, scripts/setup-server.sh), Docker forwards a published port only
+# within the same address family, so the gateway needs an IPv6 address of its own (Docker
+# picks a private ULA subnet). The proxy would have made every IPv6 client look like one
+# address to the rate limits (docs/hosting.md#client-addresses-behind-a-cdn).
+networks:
+  default:
+    enable_ipv6: true
