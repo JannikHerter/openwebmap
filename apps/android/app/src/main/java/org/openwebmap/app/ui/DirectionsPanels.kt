@@ -169,8 +169,9 @@ internal fun DirectionsPanel(vm: AppViewModel, ui: UiState, settings: Prefs, req
         PanelHeader(stringResource(R.string.directions), onBack = { vm.back() }) {
             // with stops the list has handles where the swap button was: reversing the whole trip
             // (endpoints and the order of the stops) stays one tap, up here
-            if (ui.via.isNotEmpty() && ui.to != null) {
-                IconButton(onClick = vm::swap, modifier = Modifier.testTag("reverseTrip")) {
+            // (public transport hides the stops: the list's own swap button is back there)
+            if (ui.via.isNotEmpty() && ui.to != null && !prefs.transit) {
+                IconButton(onClick = vm::swap, enabled = vm.canSwap(), modifier = Modifier.testTag("reverseTrip")) {
                     OwmIcon(R.drawable.ic_swap, stringResource(R.string.reverseTrip))
                 }
             }
@@ -1246,8 +1247,9 @@ private data class FooterNote(val icon: Int, val text: String, val said: String,
 /**
  * What may decide whether the chosen route can be taken at all, beside Start (the details are in
  * the panel above, at a phone sheet's lower stops out of sight). The most pressing one, one line:
- * a part closed at this time, steps on a step-free walk, a reported closure, traffic reports
- * (planned works for a trip planned ahead), and only without those a low-emission zone (in Germany most city trips cross
+ * a part closed at this time, steps on a step-free walk, planned closures that can't be avoided,
+ * a reported closure, an electric car's charging (no charger, or the stops it needs), traffic
+ * reports (planned works for a trip planned ahead), and only without those a low-emission zone (in Germany most city trips cross
  * one: it would otherwise always stand there).
  */
 @Composable
@@ -1256,6 +1258,9 @@ private fun FooterWarning(vm: AppViewModel, ui: UiState, prefs: Prefs, route: Ro
     val zone = zones.firstOrNull()
     val planned = route.departAt != null
     val events = if (planned) distinctPlanned(ui.planned, vm.strings) else ui.incidents
+    // (the plan of this route, and only when its range doesn't cover it)
+    val ev = ui.ev?.takeIf { it.route === route && it.needed }
+    val evStops = ev?.stops
     val reports = events.size
     val note = when {
         route.timeRestricted -> FooterNote(
@@ -1264,9 +1269,21 @@ private fun FooterWarning(vm: AppViewModel, ui: UiState, prefs: Prefs, route: Ro
         route.mode == TravelMode.WALK && prefs.routing.wheelchair && hasSteps(route) -> FooterNote(
             R.drawable.ic_warning, stringResource(R.string.wheelchairStepsShort), stringResource(R.string.wheelchairSteps), serious = true,
         )
-        // a closure among them is said as one, not counted as traffic
+        // planned closures the router couldn't go around (said even before the reports are there)
+        route.plannedImpossible -> FooterNote(
+            R.drawable.ic_warning, stringResource(R.string.avoidPlannedImpossibleShort), stringResource(R.string.avoidPlannedImpossible), serious = true,
+        )
+        // a closure among them is said as one, not counted as traffic (near: the reports are
+        // those within reach of the line, the other carriageway included)
         events.any { it.kind == TrafficEventKind.CLOSURE } -> stringResource(R.string.closureOnRoute).let {
             FooterNote(R.drawable.ic_warning, it, it, serious = true)
+        }
+        // an electric car's range: no charger for part of it, or the charging stops it needs
+        ev != null && ev.load != Load.LOADING && ev.load != Load.ERROR && evStops == null -> FooterNote(
+            R.drawable.ic_charging, stringResource(R.string.evNoCharger), stringResource(R.string.evNoCharger), serious = true,
+        )
+        !evStops.isNullOrEmpty() -> stringResource(R.string.evStopsN, evStops.size.toString()).let {
+            FooterNote(R.drawable.ic_charging, it, it, serious = false)
         }
         reports > 0 -> when {
             planned && reports == 1 -> stringResource(R.string.plannedOneOnRoute)

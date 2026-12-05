@@ -253,7 +253,7 @@
     <string name="trafficEventGone">Ce signalement est terminé ou n\'a pas pu être chargé.</string>
     <string name="trafficIncidentOnRoute">1 signalement de trafic sur cet itinéraire</string>
     <string name="trafficIncidentsOnRoute">%1$s signalements de trafic sur cet itinéraire</string>
-    <string name="closureOnRoute">Fermeture signalée sur cet itinéraire</string>
+    <string name="closureOnRoute">Fermeture signalée près de l\'itinéraire</string>
     <string name="transfersMany">%1$s correspondances</string>
     <string name="transfersNone">Direct</string>
     <string name="transfersOne">1 correspondance</string>
@@ -336,6 +336,7 @@
     <string name="plannedIncomplete">Les travaux et fermetures prévus n\'ont pas pu être vérifiés sur tout cet itinéraire.</string>
     <string name="avoidPlanned">Contourner les fermetures prévues</string>
     <string name="avoidPlannedImpossible">Les fermetures prévues ne peuvent pas être évitées sur ce trajet : voici l\'itinéraire normal.</string>
+    <string name="avoidPlannedImpossibleShort">Fermetures prévues impossibles à éviter</string>
     <string name="avoidPlannedOne">Évite 1 fermeture prévue</string>
     <string name="avoidPlannedN">Évite %1$s fermetures prévues</string>
     <string name="plannedOneOnRoute">1 chantier ou fermeture prévu à cette heure</string>

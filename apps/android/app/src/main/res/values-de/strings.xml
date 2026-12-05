@@ -253,7 +253,7 @@
     <string name="trafficEventGone">Diese Meldung ist beendet oder konnte nicht geladen werden.</string>
     <string name="trafficIncidentOnRoute">1 Verkehrsmeldung auf dieser Route</string>
     <string name="trafficIncidentsOnRoute">%1$s Verkehrsmeldungen auf dieser Route</string>
-    <string name="closureOnRoute">Sperrung auf dieser Route gemeldet</string>
+    <string name="closureOnRoute">Sperrung nahe der Route gemeldet</string>
     <string name="transfersMany">%1$s Umstiege</string>
     <string name="transfersNone">Direkt</string>
     <string name="transfersOne">1 Umstieg</string>
@@ -336,6 +336,7 @@
     <string name="plannedIncomplete">Geplante Baustellen und Sperrungen konnten nicht für die ganze Strecke geprüft werden.</string>
     <string name="avoidPlanned">Geplante Sperrungen umfahren</string>
     <string name="avoidPlannedImpossible">Die geplanten Sperrungen lassen sich auf dieser Fahrt nicht umfahren: Das ist die normale Route.</string>
+    <string name="avoidPlannedImpossibleShort">Geplante Sperrungen nicht umfahrbar</string>
     <string name="avoidPlannedOne">Umfährt 1 geplante Sperrung</string>
     <string name="avoidPlannedN">Umfährt %1$s geplante Sperrungen</string>
     <string name="plannedOneOnRoute">1 Baustelle oder Sperrung zu dieser Zeit geplant</string>

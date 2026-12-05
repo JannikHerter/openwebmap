@@ -1618,6 +1618,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         return true
     }
 
+    /** Whether `swap` keeps a destination: "my location" as the start needs a position to become one. */
+    fun canSwap(): Boolean = _ui.value.to != null && (_ui.value.from != null || c.location.recentFix() != null)
+
     fun swap() {
         val s = _ui.value
         val to = s.to ?: return

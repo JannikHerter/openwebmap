@@ -268,8 +268,9 @@ OwmApp.kt      AppContainer: everything that lives as long as the process
   Directions have a footer pinned to the sheet's bottom (to the side panel's on wide
   screens): the chosen route's duration, distance and arrival with Start and Steps (and one
   line for what may stop the route, the most pressing of: a part closed at this time, steps
-  on a step-free walk, a reported closure, traffic reports or planned works, else a
-  low-emission zone), so folded the sheet shows only that and the route is free on the map. The map
+  on a step-free walk, planned closures that can't be avoided, a closure reported near the
+  route, an electric car's charging (no charger, or the stops it needs), traffic reports or
+  planned works, else a low-emission zone), so folded the sheet shows only that and the route is free on the map. The map
   keeps clear what the sheet takes once it rests. Panels fade in, the search bar slides away
   and back, list rows and route results animate.
 - **Directions** (`ui/DirectionsPanels.kt`, `ui/WaypointList.kt`): one row per point, its dot
@@ -278,7 +279,8 @@ OwmApp.kt      AppContainer: everything that lives as long as the process
   same as actions). "My location" stays the start: it has no handle and nothing goes above it
   (a stop has to be a place; a shared link leaves the user's position out) (`ui/Waypoints.kt`,
   unit-tested). The swap button beside two points becomes "Reverse the trip" in the panel's
-  header with stops (endpoints and the stops' order). Under the mode tabs one row of pill
+  header with stops (endpoints and the stops' order); both are off when "my location" is the
+  start and there is no position to make it the destination. Under the mode tabs one row of pill
   chips, each opening its card below (one at a time): "When" by car and public transport (a
   menu: leave now, depart at, arrive by; then a date chip), "Options" (its count when some are
   on; the chips wrap inside the card, none is out of sight) and "Trip tools".

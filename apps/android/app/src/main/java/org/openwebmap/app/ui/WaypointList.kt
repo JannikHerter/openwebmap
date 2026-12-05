@@ -209,7 +209,7 @@ internal fun WaypointList(vm: AppViewModel, ui: UiState, prefs: org.openwebmap.a
             }
         }
         if (!reorderable) {
-            IconButton(onClick = vm::swap, enabled = ui.to != null, modifier = Modifier.testTag("swap")) {
+            IconButton(onClick = vm::swap, enabled = vm.canSwap(), modifier = Modifier.testTag("swap")) {
                 OwmIcon(R.drawable.ic_swap, stringResource(R.string.swap))
             }
         }
