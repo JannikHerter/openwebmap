@@ -184,7 +184,11 @@ property repeats the reading of the numbers.
 bound expression again each time a `var` is read, so a `let` only saves writing it out.
 Layered `let`s that each read the one before several times cost multiplicatively; the
 shields once took 120 ms per road and Köln's tiles never finished. `shields.ts` reads the
-road's properties (cheap) as often as it likes and an expensive value only a few times, and
-a test keeps the most expensive roads (in Germany and Belgium) far below that: they take
-3–5 ms, a road with one number 0.4 ms. A value used in several places is still bound in a
-`let`, for the size: the style holds each shield expression ~40 times.
+road's properties (cheap) where it needs them and an expensive value only a few times. The
+most expensive roads (in Germany and Belgium) take 3–5 ms, a road with one number 0.4 ms. A
+test counts how often their shields read the road's properties, which grows with every
+re-evaluated `var`: 8,000–15,000 times now, 1.3–4.1 million with the layered `let`s, at most
+50,000 (both took 0.2–0.4 µs per read, so roughly 20 ms). It counts rather than times, so a
+busy machine doesn't fail it. A value
+used in several places is still bound in a `let`, for the size: the style holds each shield
+expression ~40 times.
