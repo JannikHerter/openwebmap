@@ -97,7 +97,8 @@ First-time data setup is described in `docs/development.md`.
 - Keep dependencies few. Every new dependency needs a reason (bundle size matters for the web
   app; the traffic service should stay small).
 - Feed parsers are **pure functions** with unit tests against fixtures in
-  `apps/traffic/test/fixtures` (real, trimmed samples of the feeds).
+  `apps/traffic/test/fixtures` (real, trimmed samples of the feeds; hand-written in the feed's
+  structure when its licence doesn't allow republishing, see the fixtures README).
 - Texts from external feeds are untrusted: never render them as HTML (use `textContent`).
 - The web app stores user data (saved places, history) only in `localStorage`. No accounts,
   no tracking, no third-party requests at runtime — external media goes through
@@ -128,7 +129,8 @@ First-time data setup is described in `docs/development.md`.
 
 ## Adding a traffic source
 
-1. Add a fixture of the real feed to `apps/traffic/test/fixtures/`.
+1. Add a fixture of the real feed to `apps/traffic/test/fixtures/` (hand-written if the licence
+   doesn't allow republishing) and list it in that folder's README.
 2. Write a pure parser + tests, then a `TrafficSource` in `apps/traffic/src/sources/`.
 3. Register it in `apps/traffic/src/main.ts`, add its id to `SourceId` in `packages/shared`.
 4. Document it in `docs/data-sources/traffic.md` (publisher, licence, refresh rate,

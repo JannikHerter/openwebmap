@@ -138,3 +138,7 @@ your changes.
 Map data © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright) (ODbL).
 Basemap tiles by [Protomaps](https://protomaps.com). Traffic data © the respective
 publishers (see the in-app source list).
+
+The test fixtures contain small samples of OpenStreetMap data (ODbL) and of open feeds, under
+those feeds' licences ([docs/data-sources/](docs/data-sources/)). Samples of feeds without a
+stated licence are hand-written.

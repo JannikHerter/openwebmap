@@ -78,9 +78,9 @@ describe("DATEX II v3 situation records", () => {
     expect(lat).toBeLessThan(51.6);
     const accident = records.find((r) => r?.type === "Accident");
     expect(accident?.lines).toEqual([]);
-    expect(accident?.point?.[1]).toBeCloseTo(51.3108, 3);
+    expect(accident?.point?.[1]).toBeCloseTo(51.2401, 3);
     // "active" but the overall end time has passed → not in force
-    const stale = records.find((r) => r?.id === "22290731-A-RNL");
+    const stale = records.find((r) => r?.id === "90000008-A-RNL");
     expect(stale?.validityStatus).toBe("active");
     expect(stale?.active).toBe(false);
   });
