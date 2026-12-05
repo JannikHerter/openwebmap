@@ -343,7 +343,7 @@ The box checks itself every 5 minutes and reports to a Healthchecks-style ping U
 
 Setup, as `owm` on the box: put the two ping URLs into `~/.config/openwebmap/monitor.env`
 (`MONITOR_PING_URL=…`, `TRANSIT_PING_URL=…`), then `scripts/monitor/install.sh` (systemd user
-timer `owm-monitor`; log: `journalctl --user -u owm-monitor`; `remove` takes it out). The
+timer `owm-monitor`; log: `journalctl --user -t owm-monitor`; `remove` takes it out). The
 checks on healthchecks.io: the site with period 5 min and grace 5 min, the refresh with the
 cron schedule `0 5 * * *` UTC and grace 2 h (a run starts up to 20 min late, DELFI's
 download can take ~25 min).

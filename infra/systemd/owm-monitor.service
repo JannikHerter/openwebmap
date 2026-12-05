@@ -11,3 +11,5 @@ WorkingDirectory=@ROOT@
 ExecStart=@ROOT@/scripts/monitor/check.sh
 # a hanging check must not keep the next one from starting: no report then, which alerts too
 TimeoutStartSec=4min
+# the check ends within ~2 s, too fast for journald to tie its lines to the unit (-u): -t works
+SyslogIdentifier=owm-monitor

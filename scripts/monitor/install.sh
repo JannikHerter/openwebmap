@@ -13,7 +13,7 @@
 #   MONITOR_PING_URL=https://hc-ping.com/<uuid>
 #   TRANSIT_PING_URL=https://hc-ping.com/<uuid>
 # Needs lingering (sudo loginctl enable-linger <user>; scripts/setup-server.sh does it).
-# Log: journalctl --user -u owm-monitor
+# Log: journalctl --user -t owm-monitor
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
