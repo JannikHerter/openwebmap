@@ -334,6 +334,7 @@
     <string name="evNoCharger">No fast charger found near part of the route.</string>
     <string name="evNoChargerShort">No fast charger on part of the route</string>
     <string name="evStopsSuggested">%1$s charging stops suggested</string>
+    <string name="evStopSuggestedOne">1 charging stop suggested</string>
     <string name="evCheckingShort">Looking for charging stops…</string>
     <string name="evUnavailableShort">Charging stops couldn\'t be checked</string>
     <string name="evCovered">The charging stops on this route cover the trip.</string>

@@ -333,6 +333,7 @@
     <string name="evNoCharger">Auf einem Teil der Route wurde keine Schnellladestation gefunden.</string>
     <string name="evNoChargerShort">Teilweise keine Schnellladestation</string>
     <string name="evStopsSuggested">%1$s Ladestopps vorgeschlagen</string>
+    <string name="evStopSuggestedOne">1 Ladestopp vorgeschlagen</string>
     <string name="evCheckingShort">Ladestopps werden gesucht …</string>
     <string name="evUnavailableShort">Ladestopps konnten nicht geprüft werden</string>
     <string name="evCovered">Die Ladestopps auf dieser Route reichen für die Fahrt.</string>

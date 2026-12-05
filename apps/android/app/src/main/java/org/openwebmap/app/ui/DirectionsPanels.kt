@@ -93,6 +93,8 @@ import androidx.compose.ui.semantics.collapse
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.expand
 import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
@@ -1287,7 +1289,9 @@ private fun FooterWarning(vm: AppViewModel, ui: UiState, prefs: Prefs, route: Ro
             R.drawable.ic_charging, stringResource(R.string.evNoChargerShort), stringResource(R.string.evNoCharger), serious = true,
         )
         // suggested: they are on the trip only once added (the panel's "Add them to the route")
-        FooterKind.EV_SUGGESTED -> stringResource(R.string.evStopsSuggested, ev?.stops?.size.toString()).let {
+        FooterKind.EV_SUGGESTED -> (ev?.stops?.size ?: 0).let { n ->
+            if (n == 1) stringResource(R.string.evStopSuggestedOne) else stringResource(R.string.evStopsSuggested, n.toString())
+        }.let {
             FooterNote(R.drawable.ic_charging, it, it, serious = false)
         }
         FooterKind.REPORTS -> when {
@@ -1317,7 +1321,11 @@ private fun FooterWarning(vm: AppViewModel, ui: UiState, prefs: Prefs, route: Ro
         val n = shown ?: return@AnimatedVisibility
         val color = if (n.serious) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant
         Row(
-            Modifier.fillMaxWidth().padding(top = 4.dp).testTag("footerWarning").clearAndSetSemantics { contentDescription = n.said },
+            // (said when it appears or changes: it comes a moment after the route)
+            Modifier.fillMaxWidth().padding(top = 4.dp).testTag("footerWarning").clearAndSetSemantics {
+                contentDescription = n.said
+                liveRegion = LiveRegionMode.Polite
+            },
             verticalAlignment = Alignment.CenterVertically,
         ) {
             OwmIcon(n.icon, null, size = 16.dp, tint = color)

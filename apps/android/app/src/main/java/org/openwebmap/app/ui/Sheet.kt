@@ -141,7 +141,8 @@ fun BottomSheet(
     BoxWithConstraints(modifier.fillMaxWidth()) {
         val density = LocalDensity.current
         val inset = with(density) { WindowInsets.safeDrawing.getBottom(this).toDp() }
-        val footerDp = with(density) { footerPx.toDp() }
+        // (no footer: none of its last height kept, as when directions switch to public transport)
+        val footerDp = if (footer != null) with(density) { footerPx.toDp() } else 0.dp
         val peek = if (footer != null) PEEK_HEIGHT_WITH_FOOTER else PEEK_HEIGHT
         val room = (this.maxHeight - HANDLE_HEIGHT - inset - footerDp).coerceAtLeast(peek)
         // the footer counts towards the sheet's heights: at "half" the whole sheet is half the screen,

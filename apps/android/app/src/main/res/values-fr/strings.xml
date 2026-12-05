@@ -333,6 +333,7 @@
     <string name="evNoCharger">Aucune borne rapide trouvée près d\'une partie de l\'itinéraire.</string>
     <string name="evNoChargerShort">Pas de borne rapide sur une partie du trajet</string>
     <string name="evStopsSuggested">%1$s arrêts de recharge suggérés</string>
+    <string name="evStopSuggestedOne">1 arrêt de recharge suggéré</string>
     <string name="evCheckingShort">Recherche d\'arrêts de recharge…</string>
     <string name="evUnavailableShort">Arrêts de recharge non vérifiés</string>
     <string name="evCovered">Les arrêts de recharge de cet itinéraire couvrent le trajet.</string>

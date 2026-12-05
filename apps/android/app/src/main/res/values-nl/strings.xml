@@ -333,6 +333,7 @@
     <string name="evNoCharger">Op een deel van de route is geen snellader gevonden.</string>
     <string name="evNoChargerShort">Deels geen snellader op de route</string>
     <string name="evStopsSuggested">%1$s laadstops voorgesteld</string>
+    <string name="evStopSuggestedOne">1 laadstop voorgesteld</string>
     <string name="evCheckingShort">Laadstops worden gezocht…</string>
     <string name="evUnavailableShort">Laadstops konden niet worden gecontroleerd</string>
     <string name="evCovered">De laadstops op deze route zijn genoeg voor de rit.</string>
