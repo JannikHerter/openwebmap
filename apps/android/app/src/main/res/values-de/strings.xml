@@ -331,6 +331,10 @@
     <string name="evPlanning">Ladestationen auf dem Weg werden gesucht …</string>
     <string name="evUnavailable">Ladestationen können gerade nicht abgefragt werden. Bitte später erneut versuchen.</string>
     <string name="evNoCharger">Auf einem Teil der Route wurde keine Schnellladestation gefunden.</string>
+    <string name="evNoChargerShort">Teilweise keine Schnellladestation</string>
+    <string name="evStopsSuggested">%1$s Ladestopps vorgeschlagen</string>
+    <string name="evCheckingShort">Ladestopps werden gesucht …</string>
+    <string name="evUnavailableShort">Ladestopps konnten nicht geprüft werden</string>
     <string name="evCovered">Die Ladestopps auf dieser Route reichen für die Fahrt.</string>
     <string name="plannedTimeHint">Übliche Fahrzeit. Live-Verkehr zählt nur bei sofortiger Abfahrt.</string>
     <string name="plannedIncomplete">Geplante Baustellen und Sperrungen konnten nicht für die ganze Strecke geprüft werden.</string>
