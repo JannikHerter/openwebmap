@@ -2,9 +2,13 @@ import { createHash, randomBytes } from "node:crypto";
 
 // Node-only helpers shared by the places and traffic services (not for the web app).
 
+/** How often the limiters drop clients they no longer need (the privacy page promises it). */
+export const SWEEP_MS = 60_000;
+
 /**
  * Per-client token bucket: `burst` requests at once, then `perSecond`. Clients are kept as
- * short salted hashes, never as addresses, and forgotten once their bucket is full again.
+ * short salted hashes, never as addresses, and forgotten once their bucket is full again
+ * (within `SWEEP_MS` of that, also when no more requests come; public/datenschutz.html).
  */
 export class RateLimiter {
   private readonly buckets = new Map<string, { tokens: number; at: number }>();
@@ -15,6 +19,13 @@ export class RateLimiter {
   constructor(burst: number, perSecond: number) {
     this.burst = burst;
     this.perSecond = perSecond;
+    // (unref: the timer doesn't keep the process, or a test, alive)
+    setInterval(() => this.sweep(Date.now()), SWEEP_MS).unref();
+  }
+
+  /** How many clients it remembers (tests). */
+  get size(): number {
+    return this.buckets.size;
   }
 
   take(client: string, now = Date.now()): boolean {
@@ -30,7 +41,7 @@ export class RateLimiter {
     return true;
   }
 
-  private sweep(now: number) {
+  sweep(now: number) {
     const full = this.burst / this.perSecond;
     for (const [key, b] of this.buckets) if ((now - b.at) / 1000 >= full) this.buckets.delete(key);
   }

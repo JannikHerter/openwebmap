@@ -200,7 +200,8 @@ Cloudflare leave `OWM_SITE` unset: Cloudflare terminates TLS and reaches the gat
 For the Android app to open this server's links (places, live locations) without asking, set
 `OWM_ANDROID_CERT_SHA256` to the SHA-256 fingerprint of the key the app is signed with: the
 gateway then names the app in `/.well-known/assetlinks.json`. The app must be built for this
-host (`-Powm.serverUrl=https://maps.example.org`). See `docs/android.md#links`.
+host (release builds are for `https://openwebmap.org`; for another,
+`-Powm.serverUrl=https://maps.example.org`). See `docs/android.md#links`.
 
 ### Smaller boxes
 
@@ -460,15 +461,21 @@ would still have to be pushed to the box with rsync; the hourly server is simple
 
 ## Legal checklist before going public
 
-- Imprint (Impressum) and privacy policy — required in Germany for a public website; the web
-  app has neither yet. The app itself stores nothing server-side; the gateway keeps no access
-  log, but the places service holds client IPs in memory for its limits and the live-location
-  relay, the services send requests to Wikimedia, Panoramax, Mangrove and the imagery
-  publishers, and Cloudflare (if used) sees and logs everything. The Impressum needs a postal
-  address. The Android app needs a privacy policy URL for Google Play.
+- Imprint (Impressum) and privacy policy: static pages of the web app
+  (`apps/web/public/impressum.html`, `datenschutz.html`, and in English `legal-notice.html`,
+  `privacy.html`), served by the gateway as `/impressum` etc. and linked from the settings of
+  the web app and the Android app (the build's server). The privacy policy for Google Play:
+  `https://openwebmap.org/privacy`. **Keep the privacy pages in step with the code**: they
+  promise no access log, the limiters' salted hashes in memory only (gone minutes after a
+  bucket is full again, an hour after the last note, review or live share:
+  `packages/shared/src/limits.ts`, `apps/places/src/notes.ts`), container logs capped at 30 MB
+  per service, the services fetching media for the browser, notes to OSM and reviews to
+  Mangrove, and netcup as the processor. A new request to a third party, a log line with an
+  IP, a CDN in front (Cloudflare sees everything) or another host means updating both
+  languages. The address `hello@openwebmap.org` must forward somewhere (Porkbun's email
+  forwarding).
 - Attribution: OpenStreetMap (ODbL), Protomaps, each traffic publisher (the app shows them).
-  The terrain and imagery attributions link into this repository: make it public first, or
-  they lead to a 404.
+  The terrain and imagery attributions link into this repository (public since 2026-12-05).
 - Check traffic source terms (see the open questions in `data-sources/traffic.md`).
 - Name/trademark: "OpenWebMap" had no conflicting project as of 2026-11-19. On 2026-12-04
   DPMAregister (DE, EU and international marks) and the BOIP register (Benelux) had no mark

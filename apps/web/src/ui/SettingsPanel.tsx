@@ -3,6 +3,7 @@ import { download, mergePlaces, parsePlaces, toGeoJSON, toGPX } from "../lib/exc
 import {
   LANGUAGES,
   type LanguageId,
+  language,
   languagePreference,
   type MessageKey,
   setLanguagePreference,
@@ -178,6 +179,14 @@ export function SettingsPanel() {
       </fieldset>
       <OfflineMaps />
       <DataSettings />
+      <nav className="settings-about" aria-label={t("about")}>
+        {/* static pages of the gateway (apps/web/public), German or English */}
+        <a href={language === "de" ? "/impressum" : "/legal-notice"}>{t("legalNotice")}</a>
+        <a href={language === "de" ? "/datenschutz" : "/privacy"}>{t("privacyPolicy")}</a>
+        <a href="https://github.com/JannikHerter/openwebmap" target="_blank" rel="noopener">
+          {t("sourceCode")}
+        </a>
+      </nav>
     </section>
   );
 }

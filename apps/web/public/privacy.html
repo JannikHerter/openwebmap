@@ -1,0 +1,162 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="referrer" content="no-referrer" />
+    <meta name="description" content="What OpenWebMap does with your data: no account, no tracking, no logs about you." />
+    <link rel="icon" href="/icon.svg" type="image/svg+xml" />
+    <link rel="stylesheet" href="/legal.css" />
+    <link rel="alternate" hreflang="de" href="/datenschutz" />
+    <title>Privacy · OpenWebMap</title>
+  </head>
+  <body>
+    <header>
+      <a class="home" href="/"><img src="/icon.svg" alt="" width="28" height="28" />OpenWebMap</a>
+      <a href="/datenschutz" hreflang="de" lang="de">Deutsch</a>
+    </header>
+    <main>
+      <h1>Privacy</h1>
+      <p class="lead">
+        In short: there is no account, no cookies, no tracking and no advertising. What you save
+        stays on your device. Our server gets only what it needs for your request and keeps no
+        log of who asked for what.
+      </p>
+
+      <h2 id="who">Responsible</h2>
+      <p>
+        Jannik Herter<br />Kettenacker Str. 34<br />72539 Pfronstetten<br />Germany<br />
+        Email: <a href="mailto:hello@openwebmap.org">hello@openwebmap.org</a>
+      </p>
+      <p>
+        This policy covers the website openwebmap.org and the OpenWebMap app for Android while it
+        is connected to this server. The German version
+        (<a href="/datenschutz" hreflang="de">Datenschutz</a>) is the binding one.
+      </p>
+
+      <h2 id="device">On your device</h2>
+      <p>
+        Saved places, recent searches and destinations, your settings and the maps you save for
+        offline use stay on your device only (in the browser's local storage and the service
+        worker's cache). They are not sent to us. They are needed for the features you use
+        (section 25(2) no. 2 of the German TDDDG). You delete them in the app's settings or with
+        your browser's site data.
+      </p>
+      <p>
+        The app asks for your location only once you allow it. It stays on the device and goes to
+        the server only as part of a request you make: a route from where you are, a search
+        nearby, or navigation (see below).
+      </p>
+
+      <h2 id="server">What our server processes</h2>
+      <p>For the map to work, your device sends requests to our server:</p>
+      <ul>
+        <li>the part of the map you are looking at (map tiles, aerial imagery, weather),</li>
+        <li>what you search for,</li>
+        <li>start, destination and stops of your routes and public transport queries,</li>
+        <li>
+          during navigation, your position, to plan again when you leave the route and to check
+          traffic reports along it,
+        </li>
+        <li>the place whose photos, description and reviews you open.</li>
+      </ul>
+      <p>
+        Like every web server, it also receives your IP address. It uses this data only to send
+        you the answer and does not store it. There are no access logs. The legal basis is
+        Art. 6(1)(f) GDPR: our legitimate interest is to provide the service you ask for.
+      </p>
+      <p>Two exceptions:</p>
+      <ul>
+        <li>
+          <strong>Protection against abuse.</strong> So that no one can bring the service down
+          for everyone, some parts of the server count requests per sender. For that they keep
+          your IP address (for IPv6 only its first 64 bits) as a salted hash in memory, never on
+          disk. For most requests they forget it after a few minutes; for reports,
+          reviews and live location sharing an hour after your last such request.
+        </li>
+        <li>
+          <strong>Error messages.</strong> The programs on the server write errors and unusually
+          slow requests to a log. It can contain part of a request (for example a search term),
+          in rare cases also an IP address. These logs are limited to a few megabytes and
+          overwritten continuously. We use them only to fix problems.
+        </li>
+      </ul>
+
+      <h2 id="hosting">Hosting</h2>
+      <p>
+        The server is in a data centre of netcup GmbH (Daimlerstraße 25, 76185 Karlsruhe) in
+        Nuremberg, Germany. netcup processes the data only on our behalf, under a data processing
+        agreement (Art. 28 GDPR).
+      </p>
+
+      <h2 id="sources">Photos, descriptions, reviews, aerial imagery and weather</h2>
+      <p>
+        Our server fetches these from their providers, for example Wikimedia Commons, Wikipedia
+        and Wikivoyage, Panoramax, Mangrove, the German weather service (DWD) and the mapping
+        agencies. Your device does not connect to them. The providers only see our server's
+        address and the place in question, nothing about you.
+      </p>
+
+      <h2 id="notes">"Report a problem"</h2>
+      <p>
+        When you report a mistake in the map, our server sends your text and the spot on the map
+        as an anonymous note to OpenStreetMap (OpenStreetMap Foundation, United Kingdom). There
+        the note is public and under the Open Database License, so don't write anything personal
+        in it. Your IP address is not passed on.
+      </p>
+
+      <h2 id="reviews">Writing reviews</h2>
+      <p>
+        Our server publishes reviews on Mangrove (mangrove.reviews), an open directory of
+        reviews. They are public there under CC BY 4.0: the stars, your text, the place and, if
+        you give one, your nickname. Each review is signed with a key the app creates on your
+        device, which shows that several reviews come from the same device. We cannot delete a
+        published review.
+      </p>
+
+      <h2 id="live">Sharing your live location</h2>
+      <p>
+        When you share your location, your device encrypts every position before sending it. Only
+        the link you hand out contains the key; our server never gets it. The server keeps only
+        the latest encrypted position in memory and deletes it as soon as you stop sharing or the
+        chosen time runs out. It cannot read it.
+      </p>
+
+      <h2 id="android">The Android app</h2>
+      <p>
+        The app talks only to the server set in its settings. For openwebmap.org this policy
+        applies. If you enter another server, its operator is responsible for your data. The app
+        has no advertising, no usage statistics and no crash reports to third parties.
+      </p>
+
+      <h2 id="links">Links to other sites</h2>
+      <p>
+        The source code and the downloads are on GitHub (GitHub, Inc., USA). Only when you open
+        such a link does GitHub receive your IP address
+        (<a href="https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement">GitHub's privacy statement</a>).
+        The same goes for other links, for example to Wikipedia or to photos at their source.
+      </p>
+
+      <h2 id="email">Email</h2>
+      <p>
+        If you write to us, we use your email address and your message only to answer you
+        (Art. 6(1)(f) GDPR) and delete them once the matter is settled.
+      </p>
+
+      <h2 id="rights">Your rights</h2>
+      <p>
+        You can ask what data about you is stored, and have it corrected, deleted or restricted.
+        You can object to the processing (Art. 21 GDPR). As we cannot identify you, we usually
+        hold no data we could link to you. You can also complain to a data protection authority,
+        for example the State Commissioner for Data Protection and Freedom of Information of
+        Baden-Württemberg.
+      </p>
+      <p>There are no automated decisions and no profiling.</p>
+
+      <p class="lead">Last updated: December 2026</p>
+    </main>
+    <footer>
+      <a href="/">Back to the map</a><a href="/legal-notice">Legal notice</a>
+    </footer>
+  </body>
+</html>

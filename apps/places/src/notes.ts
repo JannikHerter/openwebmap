@@ -1,4 +1,5 @@
 import { createHash, randomBytes } from "node:crypto";
+import { SWEEP_MS } from "@openwebmap/shared/limits";
 
 /**
  * "Report a problem" → an anonymous OpenStreetMap note, sent by this service so the user's
@@ -45,6 +46,18 @@ export class NoteLimiter {
   constructor(perHour = 5, perDay = 300) {
     this.perHour = perHour;
     this.perDay = perDay;
+    // a client's hash goes an hour after its last note, also when no one else sends one
+    setInterval(() => this.sweep(Date.now()), SWEEP_MS).unref();
+  }
+
+  /** How many clients it remembers (tests). */
+  get size(): number {
+    return this.perClient.size;
+  }
+
+  sweep(now: number) {
+    for (const [key, times] of this.perClient)
+      if (times.every((t) => now - t >= 3_600_000)) this.perClient.delete(key);
   }
 
   /** True if a note from this client may be sent now (and counts it). */

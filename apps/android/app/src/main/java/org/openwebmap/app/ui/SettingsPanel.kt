@@ -30,6 +30,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import androidx.core.net.toUri
 import org.openwebmap.app.BuildConfig
 import org.openwebmap.app.R
 import org.openwebmap.app.data.BaseLayer
@@ -118,6 +119,22 @@ fun SettingsPanel(vm: AppViewModel, prefs: Prefs) {
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
+            }
+        }
+        // the imprint and privacy policy of the server the app was built for (the publisher's,
+        // also when the user has entered another server), in German or English
+        val legalBase = BuildConfig.DEFAULT_SERVER_URL.trimEnd('/')
+        if (legalBase.isNotEmpty()) {
+            Row(Modifier.padding(horizontal = 4.dp, vertical = 4.dp)) {
+                for ((label, path) in listOf(
+                    R.string.legalNotice to R.string.legalNoticePath,
+                    R.string.privacyPolicy to R.string.privacyPolicyPath,
+                )) {
+                    val url = legalBase + stringResource(path)
+                    TextButton(onClick = { runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, url.toUri())) } }) {
+                        Text(stringResource(label))
+                    }
+                }
             }
         }
         Gap(24.dp)

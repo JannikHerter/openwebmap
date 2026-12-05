@@ -39,6 +39,11 @@ check() {
 }
 check /
 check /manifest.webmanifest
+# the imprint and privacy pages under their short names, never the app in their place
+for f in impressum datenschutz legal-notice privacy; do
+  if curl -s "http://127.0.0.1:18080/$f" | cmp -s - "$DIST/$f.html"; then echo "ok   /$f"; else echo "FAIL /$f is not $f.html"; fail=1; fi
+done
+check /legal.css
 for f in icon.svg icon-192.png icon-512.png icon-maskable-512.png apple-touch-icon.png; do check "/$f"; done
 for f in "$DIST"/assets/*; do check "/assets/$(basename "$f")"; done
 # the map style's sprite, served from the app; a missing sheet is a 404, not the page

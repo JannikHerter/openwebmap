@@ -176,6 +176,19 @@ test("saved places can be exported and imported as files", async ({ page }) => {
   expect(saved.map((p: { name: string }) => p.name)).toContain("Amsterdam Centraal");
 });
 
+test("the settings link to the imprint and privacy pages", async ({ page }) => {
+  await page.goto("/");
+  await page.getByRole("button", { name: "Settings" }).click();
+  const about = page.getByRole("navigation", { name: "About" });
+  await about.scrollIntoViewIfNeeded();
+  await expect(about.getByRole("link", { name: "Legal notice" })).toHaveAttribute(
+    "href",
+    "/legal-notice",
+  );
+  await expect(about.getByRole("link", { name: "Privacy" })).toHaveAttribute("href", "/privacy");
+  await expect(about.getByRole("link", { name: "Source code" })).toBeVisible();
+});
+
 test("the parked car shows on the home screen and can be forgotten", async ({ page }) => {
   await page.goto("/");
   await page.evaluate(() =>

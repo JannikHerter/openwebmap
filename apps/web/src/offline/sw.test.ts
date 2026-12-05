@@ -44,7 +44,8 @@ let files: Record<string, string> = {};
 async function network(request: RequestInfo | URL): Promise<Response> {
   const body = files[path(request)];
   if (body === undefined) return new Response("not found", { status: 404 });
-  const type = path(request) === "/" ? "text/html" : "application/octet-stream";
+  // the app's page, and pages like /impressum
+  const type = /^\/[\w-]*$/.test(path(request)) ? "text/html" : "application/octet-stream";
   return new Response(body, { headers: { "content-type": type } });
 }
 
@@ -86,10 +87,13 @@ function worker(caches: Map<string, MemoryCache>) {
     await done;
   };
   /** Fetches `url` through the worker; what it keeps running afterwards goes into `waits`. */
-  install.fetch = async (url: string, waits: Promise<unknown>[] = []) => {
+  install.fetch = async (url: string, waits: Promise<unknown>[] = [], navigate = false) => {
     let response: Promise<Response> | undefined;
+    const request = new Request(ORIGIN + url);
+    // (a Request can't be made with mode "navigate" outside a browser)
+    if (navigate) Object.defineProperty(request, "mode", { value: "navigate" });
     handlers.fetch?.({
-      request: new Request(ORIGIN + url),
+      request,
       respondWith: (p: Promise<Response>) => (response = p),
       waitUntil: (p: Promise<unknown>) => waits.push(p),
     });
@@ -242,6 +246,20 @@ describe("the service worker's install", () => {
     expect(await cachedPage(caches)).toBe(page("new"));
     expect(await caches.get(SHELL)?.match("/map-sprites/new/dark@2x.png")).toBeDefined();
     expect([...caches.keys()]).toEqual(["owm-area-1", SHELL]);
+  });
+
+  it("caches a newer app page opened in a tab, but not the imprint or privacy page", async () => {
+    const caches = installed();
+    files = { ...complete, "/impressum": "<h1>Impressum</h1>" };
+    const sw = worker(caches);
+    const waits: Promise<unknown>[] = [];
+    const legal = await sw.fetch("/impressum", waits, true);
+    expect(await legal?.text()).toBe("<h1>Impressum</h1>");
+    await Promise.all(waits);
+    expect(await cachedPage(caches)).toBe(page("old"));
+    await sw.fetch("/", waits, true);
+    await Promise.all(waits);
+    expect(await cachedPage(caches)).toBe(page("new"));
   });
 
   it("keeps the previous release's files for tabs still running it", async () => {

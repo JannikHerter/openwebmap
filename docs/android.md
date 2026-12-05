@@ -352,8 +352,11 @@ restarted), and says why nothing loads when it was refused. Allowed later in the
 settings, the app notices on return. `localhost`
 (the `adb reverse` above) needs none.
 
-A release build has no server until the user enters one, or
-is built with one: `./gradlew :app:assembleRelease -Powm.serverUrl=https://maps.example.org`.
+A release build talks to `https://openwebmap.org` until the user enters another server. A
+self-hoster builds it for theirs with `./gradlew :app:assembleRelease
+-Powm.serverUrl=https://maps.example.org` (`-Powm.serverUrl=` for none: the app then asks for
+one). Settings → About links to that server's imprint and privacy pages (`/impressum` and
+`/datenschutz` in German, `/legal-notice` and `/privacy` otherwise; `docs/hosting.md#legal-checklist-before-going-public`).
 Signing for releases is not set up yet.
 
 ### Links

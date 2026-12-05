@@ -1,0 +1,169 @@
+<!doctype html>
+<html lang="de">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="referrer" content="no-referrer" />
+    <meta name="description" content="Was OpenWebMap mit deinen Daten macht: kein Konto, kein Tracking, keine Protokolle über dich." />
+    <link rel="icon" href="/icon.svg" type="image/svg+xml" />
+    <link rel="stylesheet" href="/legal.css" />
+    <link rel="alternate" hreflang="en" href="/privacy" />
+    <title>Datenschutz · OpenWebMap</title>
+  </head>
+  <body>
+    <header>
+      <a class="home" href="/"><img src="/icon.svg" alt="" width="28" height="28" />OpenWebMap</a>
+      <a href="/privacy" hreflang="en" lang="en">English</a>
+    </header>
+    <main>
+      <h1>Datenschutz</h1>
+      <p class="lead">
+        Kurz gesagt: Es gibt kein Konto, keine Cookies, kein Tracking und keine Werbung. Was du
+        speicherst, bleibt auf deinem Gerät. Unser Server bekommt nur, was er für deine Anfrage
+        braucht, und führt kein Protokoll darüber, wer was angefragt hat.
+      </p>
+
+      <h2 id="who">Verantwortlich</h2>
+      <p>
+        Jannik Herter<br />Kettenacker Str. 34<br />72539 Pfronstetten<br />Deutschland<br />
+        E-Mail: <a href="mailto:hello@openwebmap.org">hello@openwebmap.org</a>
+      </p>
+      <p>
+        Diese Erklärung gilt für die Website openwebmap.org und für die OpenWebMap-App für
+        Android, solange sie mit diesem Server verbunden ist.
+      </p>
+
+      <h2 id="device">Auf deinem Gerät</h2>
+      <p>
+        Gespeicherte Orte, letzte Suchen und Ziele, deine Einstellungen und die Karten, die du
+        für unterwegs speicherst, liegen nur auf deinem Gerät (im Browser im lokalen Speicher und
+        im Cache des Service Workers). Sie werden nicht an uns gesendet. Das ist für die
+        Funktionen nötig, die du aufrufst (§ 25 Abs. 2 Nr. 2 TDDDG). Du löschst sie in den
+        Einstellungen der App oder mit den Website-Daten deines Browsers.
+      </p>
+      <p>
+        Deinen Standort fragt die App erst ab, wenn du es erlaubst. Er bleibt auf dem Gerät und
+        geht nur als Teil einer Anfrage an den Server, die du auslöst: etwa eine Route ab deinem
+        Standort, eine Suche in der Nähe oder die Navigation (siehe unten).
+      </p>
+
+      <h2 id="server">Was unser Server verarbeitet</h2>
+      <p>Damit die Karte funktioniert, schickt dein Gerät Anfragen an unseren Server:</p>
+      <ul>
+        <li>den Kartenausschnitt, den du ansiehst (Kartenkacheln, Luftbilder, Wetter),</li>
+        <li>deine Suchbegriffe,</li>
+        <li>Start, Ziel und Zwischenziele deiner Routen und Fahrplanauskünfte,</li>
+        <li>
+          während der Navigation deine Position, um bei einer Abweichung neu zu planen und
+          Verkehrsmeldungen entlang der Route zu prüfen,
+        </li>
+        <li>den Ort, dessen Fotos, Beschreibung und Bewertungen du öffnest.</li>
+      </ul>
+      <p>
+        Dabei erhält der Server, wie jeder Webserver, deine IP-Adresse. Er verwendet diese Daten
+        nur, um dir die Antwort zu schicken, und speichert sie nicht. Es gibt keine
+        Zugriffsprotokolle. Rechtsgrundlage ist Art. 6 Abs. 1 lit. f DSGVO: Unser berechtigtes
+        Interesse ist, dir den Dienst bereitzustellen, den du aufrufst.
+      </p>
+      <p>Zwei Ausnahmen:</p>
+      <ul>
+        <li>
+          <strong>Schutz vor Missbrauch.</strong> Damit niemand den Dienst für alle lahmlegt,
+          zählen einige Teile des Servers Anfragen pro Absender. Dafür halten sie deine
+          IP-Adresse (bei IPv6 nur ihre ersten 64 Bit) als gesalzenen Hashwert im Arbeitsspeicher,
+          nie auf der Festplatte. Bei den meisten Anfragen vergessen sie ihn nach wenigen
+          Minuten, für Meldungen, Bewertungen und das Teilen des Standorts eine Stunde nach
+          deiner letzten solchen Anfrage.
+        </li>
+        <li>
+          <strong>Fehlermeldungen.</strong> Die Programme auf dem Server schreiben Fehler und
+          ungewöhnlich langsame Anfragen in ein Protokoll. Darin kann ein Teil einer Anfrage
+          stehen (zum Beispiel ein Suchbegriff), in seltenen Fällen auch eine IP-Adresse. Diese
+          Protokolle sind auf wenige Megabyte begrenzt und werden laufend überschrieben. Wir
+          verwenden sie nur, um Fehler zu beheben.
+        </li>
+      </ul>
+
+      <h2 id="hosting">Hosting</h2>
+      <p>
+        Der Server steht in einem Rechenzentrum der netcup GmbH (Daimlerstraße 25, 76185
+        Karlsruhe) in Nürnberg, Deutschland. netcup verarbeitet die Daten nur in unserem Auftrag;
+        mit netcup besteht ein Vertrag zur Auftragsverarbeitung nach Art. 28 DSGVO.
+      </p>
+
+      <h2 id="sources">Fotos, Beschreibungen, Bewertungen, Luftbilder und Wetter</h2>
+      <p>
+        Diese Inhalte holt unser Server bei den jeweiligen Anbietern, zum Beispiel Wikimedia
+        Commons, Wikipedia und Wikivoyage, Panoramax, Mangrove, dem Deutschen Wetterdienst und
+        den Vermessungsverwaltungen. Dein Gerät verbindet sich nicht mit ihnen. Die Anbieter
+        sehen nur die Adresse unseres Servers und den Ort, um den es geht, nichts über dich.
+      </p>
+
+      <h2 id="notes">„Problem melden“</h2>
+      <p>
+        Wenn du einen Fehler in der Karte meldest, schickt unser Server deinen Text und die Stelle
+        auf der Karte als anonymen Hinweis an OpenStreetMap (OpenStreetMap Foundation,
+        Vereinigtes Königreich). Dort ist der Hinweis öffentlich zu sehen und steht unter der
+        Open Database License. Schreib deshalb nichts Persönliches hinein. Deine IP-Adresse wird
+        nicht weitergegeben.
+      </p>
+
+      <h2 id="reviews">Bewertungen schreiben</h2>
+      <p>
+        Bewertungen veröffentlicht unser Server bei Mangrove (mangrove.reviews), einem offenen
+        Verzeichnis für Bewertungen. Sie sind dort öffentlich und stehen unter CC BY 4.0: die
+        Sterne, dein Text, der Ort und, wenn du einen angibst, dein Spitzname. Jede Bewertung ist
+        mit einem Schlüssel signiert, den die App auf deinem Gerät erzeugt. Daran lässt sich
+        erkennen, dass mehrere Bewertungen vom selben Gerät stammen. Eine veröffentlichte
+        Bewertung können wir nicht löschen.
+      </p>
+
+      <h2 id="live">Standort live teilen</h2>
+      <p>
+        Wenn du deinen Standort teilst, verschlüsselt dein Gerät jede Position, bevor sie
+        gesendet wird. Den Schlüssel enthält nur der Link, den du weitergibst; unser Server
+        bekommt ihn nie. Der Server hält nur die letzte verschlüsselte Position im
+        Arbeitsspeicher und löscht sie, sobald du das Teilen beendest oder die gewählte Zeit
+        abläuft. Lesen kann er sie nicht.
+      </p>
+
+      <h2 id="android">Die Android-App</h2>
+      <p>
+        Die App spricht nur mit dem Server, der in ihren Einstellungen steht. Für openwebmap.org
+        gilt diese Erklärung. Trägst du einen anderen Server ein, ist dessen Betreiber für deine
+        Daten verantwortlich. Die App enthält keine Werbung, keine Nutzungsstatistik und keine
+        Absturzberichte an Dritte.
+      </p>
+
+      <h2 id="links">Links zu anderen Seiten</h2>
+      <p>
+        Der Quellcode und die Downloads liegen bei GitHub (GitHub, Inc., USA). Erst wenn du einen
+        solchen Link öffnest, erhält GitHub deine IP-Adresse
+        (<a href="https://docs.github.com/de/site-policy/privacy-policies/github-general-privacy-statement">Datenschutzerklärung von GitHub</a>).
+        Dasselbe gilt für andere Links, etwa zu Wikipedia oder zu Fotos bei ihrer Quelle.
+      </p>
+
+      <h2 id="email">E-Mail</h2>
+      <p>
+        Wenn du uns schreibst, verwenden wir deine E-Mail-Adresse und deine Nachricht nur, um dir
+        zu antworten (Art. 6 Abs. 1 lit. f DSGVO), und löschen sie, wenn die Sache erledigt ist.
+      </p>
+
+      <h2 id="rights">Deine Rechte</h2>
+      <p>
+        Du kannst Auskunft darüber verlangen, welche Daten über dich gespeichert sind, und sie
+        berichtigen, löschen oder einschränken lassen. Du kannst der Verarbeitung widersprechen
+        (Art. 21 DSGVO). Da wir dich nicht identifizieren können, haben wir meist keine Daten, die
+        wir dir zuordnen könnten. Außerdem kannst du dich bei einer Datenschutzaufsichtsbehörde
+        beschweren, zum Beispiel beim Landesbeauftragten für den Datenschutz und die
+        Informationsfreiheit Baden-Württemberg.
+      </p>
+      <p>Es gibt keine automatisierten Entscheidungen und kein Profiling.</p>
+
+      <p class="lead">Stand: Dezember 2026</p>
+    </main>
+    <footer>
+      <a href="/">Zur Karte</a><a href="/impressum">Impressum</a>
+    </footer>
+  </body>
+</html>

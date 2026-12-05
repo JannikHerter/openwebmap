@@ -157,9 +157,11 @@ async function networkFirstPage(event) {
   const cache = await caches.open(SHELL_CACHE);
   try {
     const response = await fetch(request);
-    // only the app's page is the app: not a JSON or GeoJSON file opened in a tab
+    // only the app's page is the app: not a JSON or GeoJSON file opened in a tab, nor the
+    // imprint or privacy page (offline, those would open instead of the map)
     const html = (response.headers.get("content-type") ?? "").startsWith("text/html");
-    if (response.ok && html) event.waitUntil(promotePage(response.clone()).catch(() => {}));
+    const app = new URL(request.url).pathname === "/";
+    if (response.ok && html && app) event.waitUntil(promotePage(response.clone()).catch(() => {}));
     return response;
   } catch {
     return (await cache.match("/")) ?? Response.error();

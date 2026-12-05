@@ -41,6 +41,10 @@
     <string name="closedAhead">Road closed ahead: new route</string>
     <string name="closedAheadSpoken">The road ahead is closed. Taking another route.</string>
     <string name="closedNow">Closed</string>
+    <string name="legalNotice">Legal notice</string>
+    <string name="legalNoticePath">/legal-notice</string>
+    <string name="privacyPolicy">Privacy policy</string>
+    <string name="privacyPolicyPath">/privacy</string>
     <string name="publicHolidays">Public holidays</string>
     <string name="closesAt">closes %1$s</string>
     <string name="collapsePanel">Show more map</string>

@@ -40,6 +40,10 @@
     <string name="closedAhead">Route fermée devant : nouvel itinéraire</string>
     <string name="closedAheadSpoken">La route devant est fermée. Nouvel itinéraire.</string>
     <string name="closedNow">Fermé</string>
+    <string name="legalNotice">Mentions légales</string>
+    <string name="legalNoticePath">/legal-notice</string>
+    <string name="privacyPolicy">Politique de confidentialité</string>
+    <string name="privacyPolicyPath">/privacy</string>
     <string name="publicHolidays">Jours fériés</string>
     <string name="closesAt">ferme à %1$s</string>
     <string name="collapsePanel">Afficher plus de carte</string>

@@ -9,10 +9,11 @@ plugins {
 /**
  * The OpenWebMap server (gateway) a build talks to until the user enters another one in the
  * settings. Debug builds use the local stack through `adb reverse tcp:8080 tcp:8080`
- * (emulators and phones alike). A release has none unless it is built with
- * `-Powm.serverUrl=https://maps.example.org`: the project has no public server yet.
+ * (emulators and phones alike). A release uses the project's public server, or the one it is
+ * built with (`-Powm.serverUrl=https://maps.example.org`; `-Powm.serverUrl=` for none). The
+ * settings' imprint and privacy links point to this server too.
  */
-val releaseServerUrl = providers.gradleProperty("owm.serverUrl").orElse("")
+val releaseServerUrl = providers.gradleProperty("owm.serverUrl").orElse("https://openwebmap.org")
 
 /**
  * The host whose links (`?place=`, `?live=`, `#import=`) the app opens (docs/android.md#links):

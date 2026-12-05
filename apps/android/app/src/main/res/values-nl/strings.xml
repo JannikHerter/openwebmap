@@ -40,6 +40,10 @@
     <string name="closedAhead">Weg verderop afgesloten: nieuwe route</string>
     <string name="closedAheadSpoken">De weg verderop is afgesloten. Nieuwe route.</string>
     <string name="closedNow">Gesloten</string>
+    <string name="legalNotice">Colofon</string>
+    <string name="legalNoticePath">/legal-notice</string>
+    <string name="privacyPolicy">Privacyverklaring</string>
+    <string name="privacyPolicyPath">/privacy</string>
     <string name="publicHolidays">Feestdagen</string>
     <string name="closesAt">sluit om %1$s</string>
     <string name="collapsePanel">Meer kaart tonen</string>

@@ -1,0 +1,80 @@
+/* The imprint and privacy pages (impressum, datenschutz, legal-notice, privacy): plain pages
+   without the app, readable without JavaScript. Colours from src/styles.css. */
+:root {
+  color-scheme: light dark;
+  --bg: #ffffff;
+  --fg: #111827;
+  --fg-muted: #6b7280;
+  --border: #e5e7eb;
+  --link: #1d4ed8;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #111418;
+    --fg: #e5e7eb;
+    --fg-muted: #9ca3af;
+    --border: #2b323a;
+    --link: #93c5fd;
+  }
+}
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--fg);
+  font:
+    1rem / 1.6 system-ui,
+    sans-serif;
+}
+header,
+main,
+footer {
+  max-width: 44rem;
+  margin: 0 auto;
+  padding: 0 16px;
+}
+header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 16px;
+  padding-top: 16px;
+  padding-bottom: 16px;
+  border-bottom: 1px solid var(--border);
+}
+header .home {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-weight: 600;
+  color: var(--fg);
+  text-decoration: none;
+}
+a {
+  color: var(--link);
+}
+h1 {
+  font-size: 1.75rem;
+  line-height: 1.25;
+  margin: 32px 0 8px;
+}
+h2 {
+  font-size: 1.2rem;
+  margin: 32px 0 8px;
+}
+.lead {
+  color: var(--fg-muted);
+}
+li + li {
+  margin-top: 6px;
+}
+footer {
+  margin-top: 48px;
+  padding-top: 16px;
+  padding-bottom: 32px;
+  border-top: 1px solid var(--border);
+  color: var(--fg-muted);
+  font-size: 0.9rem;
+}
+footer a {
+  margin-right: 16px;
+}

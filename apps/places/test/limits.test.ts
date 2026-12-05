@@ -11,6 +11,30 @@ describe("RateLimiter", () => {
     expect(limiter.take("a", t0 + 999)).toBe(false);
     expect(limiter.take("a", t0 + 2000)).toBe(true);
   });
+
+  it("forgets a client once its bucket is full again (the privacy page says so)", () => {
+    const limiter = new RateLimiter(3, 1);
+    const t0 = 1_000_000;
+    limiter.take("a", t0);
+    limiter.sweep(t0 + 2999);
+    expect(limiter.size).toBe(1);
+    limiter.sweep(t0 + 3000);
+    expect(limiter.size).toBe(0);
+  });
+});
+
+describe("NoteLimiter", () => {
+  it("forgets a client an hour after its last note", async () => {
+    const { NoteLimiter } = await import("../src/notes.ts");
+    const limiter = new NoteLimiter();
+    const t0 = Date.parse("2026-12-05T10:00:00Z");
+    limiter.take("a", t0);
+    limiter.take("a", t0 + 600_000);
+    limiter.sweep(t0 + 3_600_000);
+    expect(limiter.size).toBe(1);
+    limiter.sweep(t0 + 4_200_000);
+    expect(limiter.size).toBe(0);
+  });
 });
 
 describe("limits on lookups", () => {
