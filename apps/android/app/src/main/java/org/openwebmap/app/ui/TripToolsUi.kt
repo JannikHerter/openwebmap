@@ -2,7 +2,6 @@ package org.openwebmap.app.ui
 
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -27,7 +26,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalResources
@@ -54,28 +52,17 @@ private const val MAX_TRACK_FILE_BYTES = 10_000_000
 
 /**
  * Round trips, a trip by junction numbers, a fair place to meet and following a GPX file, for
- * the street modes, folded until opened (web: trip/TripTools.tsx).
+ * the street modes (web: trip/TripTools.tsx). The "Trip tools" chip under the mode tabs opens
+ * this card.
  */
 @Composable
 fun TripTools(vm: AppViewModel, ui: UiState, prefs: Prefs) {
-    var open by rememberSaveable { mutableStateOf(false) }
-    Column(Modifier.fillMaxWidth().testTag("tripTools")) {
-        Row(
-            Modifier.fillMaxWidth().clickable(role = Role.Button) { open = !open }.padding(horizontal = 16.dp, vertical = 10.dp).testTag("tripToolsToggle"),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(stringResource(R.string.tripTools), Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
-            OwmIcon(R.drawable.ic_chevron_down, null, Modifier.rotate(if (open) 180f else 0f), size = 18.dp)
-        }
-        AnimatedVisibility(open) {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.padding(bottom = 8.dp)) {
-                RoundTrip(vm, ui, prefs.mode)
-                // a junction trip is routed without the check for steps a wheelchair route gets
-                if (prefs.mode == TravelMode.BIKE || (prefs.mode == TravelMode.WALK && !prefs.wheelchair)) JunctionRoute(vm, prefs.mode)
-                MeetingPoint(vm, ui, prefs.mode)
-                FollowTrack(vm, ui)
-            }
-        }
+    Column(Modifier.fillMaxWidth().padding(vertical = 8.dp).testTag("tripTools"), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        RoundTrip(vm, ui, prefs.mode)
+        // a junction trip is routed without the check for steps a wheelchair route gets
+        if (prefs.mode == TravelMode.BIKE || (prefs.mode == TravelMode.WALK && !prefs.wheelchair)) JunctionRoute(vm, prefs.mode)
+        MeetingPoint(vm, ui, prefs.mode)
+        FollowTrack(vm, ui)
     }
 }
 

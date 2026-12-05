@@ -1,40 +1,30 @@
 package org.openwebmap.app.ui
 
-import org.openwebmap.app.core.api.outsideTransitCoverage
-import org.openwebmap.app.core.model.TrafficSummary
-import org.openwebmap.app.core.model.trafficSummary
-import android.content.Intent
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.ui.platform.LocalResources
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.animation.animateContentSize
-import androidx.compose.animation.core.animateFloatAsState
 import android.app.DatePickerDialog
 import android.app.TimePickerDialog
 import android.content.Context
+import android.content.Intent
 import android.text.format.DateFormat
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.annotation.DrawableRes
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
-import androidx.compose.ui.semantics.clearAndSetSemantics
-import kotlin.math.roundToInt
-import org.openwebmap.app.map.Sketch
-import org.openwebmap.app.core.geo.pointAlong
-import org.openwebmap.app.core.geo.cumulative
-import androidx.compose.runtime.DisposableEffect
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.gestures.detectHorizontalDragGestures
-import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.drawscope.Stroke
-import org.openwebmap.app.core.model.ElevationProfile
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -42,31 +32,26 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
-import androidx.compose.ui.text.input.KeyboardType
-import org.openwebmap.app.core.api.EV_USABLE
-import org.openwebmap.app.core.api.chargingMinutes
-import org.openwebmap.app.core.api.hasSteps
-import org.openwebmap.app.core.model.BikeType
-import org.openwebmap.app.core.model.Vehicle
-import org.openwebmap.app.core.model.energyEstimate
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
@@ -74,31 +59,71 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLocale
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.collapse
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.expand
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import java.util.Calendar
+import java.util.Date
+import java.util.Locale
+import kotlin.math.roundToInt
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import org.openwebmap.app.R
+import org.openwebmap.app.core.api.EV_USABLE
+import org.openwebmap.app.core.api.chargingMinutes
+import org.openwebmap.app.core.api.hasSteps
+import org.openwebmap.app.core.api.outsideTransitCoverage
+import org.openwebmap.app.core.geo.cumulative
+import org.openwebmap.app.core.geo.pointAlong
+import org.openwebmap.app.core.model.BikeType
+import org.openwebmap.app.core.model.ElevationProfile
 import org.openwebmap.app.core.model.Route
 import org.openwebmap.app.core.model.TrafficEventKind
+import org.openwebmap.app.core.model.TrafficSummary
 import org.openwebmap.app.core.model.TravelMode
+import org.openwebmap.app.core.model.Vehicle
+import org.openwebmap.app.core.model.energyEstimate
+import org.openwebmap.app.core.model.trafficSummary
 import org.openwebmap.app.core.text.AppStrings
 import org.openwebmap.app.core.text.eventTitle
 import org.openwebmap.app.core.text.formatDistance
 import org.openwebmap.app.core.text.formatDuration
 import org.openwebmap.app.data.Prefs
-import java.util.Calendar
-import java.util.Date
-import java.util.Locale
+import org.openwebmap.app.map.Sketch
 
 /** The time of day as the device shows times (12 or 24 hours). */
 internal fun clockTime(context: Context, at: Long): String = DateFormat.getTimeFormat(context).format(Date(at))
@@ -127,29 +152,16 @@ internal fun DirectionsPanel(vm: AppViewModel, ui: UiState, settings: Prefs, req
     val locale = Locale.forLanguageTag(strings.locale)
     // new routes are on their way while the ones of before still show (an option was changed)
     val reloading = keepsRoutesShown(ui.routeLoad, ui.routes.size, prefs.transit)
+    var card by rememberSaveable { mutableStateOf<DirectionsCard?>(null) }
+    // an opened card shows: the phone's sheet rises to it (at half height it would open below the edge)
+    val raiseSheet = LocalRaiseSheet.current
+    fun toggle(which: DirectionsCard) {
+        card = if (card == which) null else which
+        if (card != null) raiseSheet()
+    }
     Column(Modifier.verticalScroll(rememberScrollState()).testTag("directionsPanel")) {
         PanelHeader(stringResource(R.string.directions), onBack = { vm.back() })
-        Row(Modifier.padding(start = 16.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                EndpointField(stringResource(R.string.fromPoint), ui.from?.name ?: stringResource(R.string.myLocation), "fromField") { vm.openSearch(SearchTarget.FROM) }
-                // a connection by train has no stops on the way: they wait for the other tabs
-                if (!prefs.transit) {
-                    ui.via.forEachIndexed { i, stop ->
-                        StopField(
-                            label = stringResource(R.string.stopNumber, (i + 1).toString()),
-                            name = stop.name,
-                            index = i,
-                            last = i == ui.via.lastIndex,
-                            onPick = { vm.pickStop(i) },
-                            onMove = { by -> vm.moveStop(i, by) },
-                            onRemove = { vm.removeStop(i) },
-                        )
-                    }
-                }
-                EndpointField(stringResource(R.string.to), ui.to?.name ?: "", "toField") { vm.openSearch(SearchTarget.TO) }
-            }
-            IconButton(onClick = vm::swap) { OwmIcon(R.drawable.ic_swap, stringResource(R.string.swap)) }
-        }
+        WaypointList(vm, ui, prefs)
         Row(Modifier.horizontalScroll(rememberScrollState())) {
             if (!prefs.transit && ui.to != null && ui.via.size < MAX_STOPS) {
                 TextButton(onClick = { vm.pickStop() }, Modifier.padding(start = 8.dp).testTag("addStop")) {
@@ -174,42 +186,27 @@ internal fun DirectionsPanel(vm: AppViewModel, ui: UiState, settings: Prefs, req
             )
         }
         ModeTabs(prefs, ui.modeTimes, vm.strings, onMode = vm::setMode, onTransit = vm::setTransit)
-        if (prefs.transit) {
-            TripTimeChips(
-                ui.tripTime, ui.arriveBy, prefs.wheelchair, prefs.regionalOnly,
-                onTime = vm::setTripTime, onWheelchair = vm::setWheelchair, onRegionalOnly = vm::setRegionalOnly,
-            )
-            if (prefs.regionalOnly) {
-                Text(
-                    stringResource(R.string.regionalOnlyNote),
-                    Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-            // shared bikes and scooters in the connections; none in a wheelchair (web: TransitOptions)
-            if (prefs.wheelchair) {
-                Text(
-                    stringResource(R.string.transitWheelchairNote),
-                    Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            } else {
-                FilterChip(
-                    selected = prefs.routeOptions.sharing,
-                    onClick = { vm.setOptions(prefs.routeOptions.copy(sharing = !prefs.routeOptions.sharing)) },
-                    label = { Text(stringResource(R.string.useSharing)) },
-                    leadingIcon = { OwmIcon(R.drawable.ic_bike, null, size = 18.dp) },
-                    modifier = Modifier.padding(horizontal = 16.dp).testTag("sharing"),
-                )
-            }
-        } else {
+        // when to go, the options and the trip tools: pill chips, each opening its card below; they
+        // wrap instead of running off the edge of a narrow side panel or with long (German) labels
+        FlowRow(
+            Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
             // a car trip can be planned ahead too (the roadworks then, the usual traffic)
-            if (prefs.mode == TravelMode.CAR) TripTimeChips(ui.tripTime, ui.arriveBy, wheelchair = null, regionalOnly = null, onTime = vm::setTripTime, onWheelchair = {}, onRegionalOnly = {})
-            RouteOptionChips(vm, prefs)
-            TripTools(vm, ui, prefs)
+            if (prefs.transit || prefs.mode == TravelMode.CAR) WhenChip(ui.tripTime, ui.arriveBy, onTime = vm::setTripTime)
+            OptionsChip(count = activeOptions(prefs), open = card == DirectionsCard.OPTIONS) { toggle(DirectionsCard.OPTIONS) }
+            if (!prefs.transit) {
+                DisclosureChip(
+                    label = stringResource(R.string.tripTools),
+                    open = card == DirectionsCard.TOOLS,
+                    onClick = { toggle(DirectionsCard.TOOLS) },
+                    modifier = Modifier.testTag("tripToolsToggle"),
+                    icon = R.drawable.ic_route,
+                )
+            }
         }
+        DirectionsCardBox(card == DirectionsCard.OPTIONS) { OptionsCard(vm, prefs) }
+        DirectionsCardBox(card == DirectionsCard.TOOLS && !prefs.transit) { TripTools(vm, ui, prefs) }
         // its place is always there, so the panel keeps its height when the line comes and goes
         Box(Modifier.fillMaxWidth().padding(top = 4.dp).height(4.dp)) {
             if (reloading) LinearProgressIndicator(Modifier.fillMaxWidth().testTag("routesReloading"))
@@ -252,7 +249,212 @@ internal fun DirectionsPanel(vm: AppViewModel, ui: UiState, settings: Prefs, req
                 onRetry = { if (vm.hasLocationPermission) vm.loadRoutes() else requestLocation() },
             )
         }
+        Gap(12.dp)
     }
+}
+
+/** The cards the chips under the mode tabs open (one at a time). */
+private enum class DirectionsCard { OPTIONS, TOOLS }
+
+/** A card under the chips: it unfolds and folds. */
+@Composable
+private fun DirectionsCardBox(visible: Boolean, content: @Composable () -> Unit) {
+    // once open, scrolled into view (below the fold of a side panel, or of a long sheet)
+    val bring = remember { BringIntoViewRequester() }
+    LaunchedEffect(visible) {
+        if (visible) {
+            delay(260)
+            bring.bringIntoView()
+        }
+    }
+    AnimatedVisibility(
+        visible = visible,
+        enter = fadeIn(tween(150)) + expandVertically(tween(220)),
+        exit = fadeOut(tween(120)) + shrinkVertically(tween(200)),
+    ) {
+        Surface(
+            Modifier.fillMaxWidth().bringIntoViewRequester(bring).padding(start = 16.dp, end = 16.dp, top = 8.dp),
+            shape = MaterialTheme.shapes.large,
+            color = MaterialTheme.colorScheme.surfaceContainer,
+        ) { Box(Modifier.padding(vertical = 4.dp)) { content() } }
+    }
+}
+
+/** How many of the options of this tab are not as they come (the count on the Options chip). */
+private fun activeOptions(prefs: Prefs): Int {
+    val o = prefs.routeOptions
+    if (prefs.transit) return listOf(prefs.wheelchair, prefs.regionalOnly, o.sharing && !prefs.wheelchair).count { it }
+    return when (prefs.mode) {
+        TravelMode.CAR -> listOf(o.vehicle != Vehicle.CAR, o.avoidTolls, o.avoidHighways, o.vehicle == Vehicle.CAR && o.electric, o.vehicle != Vehicle.TRUCK && o.eco)
+        TravelMode.BIKE -> listOf(o.bikeType != BikeType.CITY)
+        TravelMode.WALK -> listOf(prefs.wheelchair)
+    }.count { it } + (if (o.avoidFerries) 1 else 0)
+}
+
+/**
+ * A chip that opens a card or a menu below it: its label, how many of its settings are on (a
+ * badge), and a chevron that turns when it is open. The same look as the web app's pill chips.
+ */
+@Composable
+private fun DisclosureChip(
+    label: String,
+    open: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    count: Int = 0,
+    countLabel: String? = null,
+    @DrawableRes icon: Int? = null,
+    /** A chevron at its end: for a chip that opens a menu (one that opens a card shows it by its colour). */
+    chevron: Boolean = false,
+) {
+    val turn by animateFloatAsState(if (open) 180f else 0f, label = "chevron")
+    FilterChip(
+        selected = open,
+        onClick = onClick,
+        label = {
+            Text(label, maxLines = 1)
+            if (count > 0) {
+                Surface(
+                    Modifier.padding(start = 6.dp).clearAndSetSemantics {},
+                    shape = CircleShape,
+                    color = MaterialTheme.colorScheme.primary,
+                    contentColor = MaterialTheme.colorScheme.onPrimary,
+                ) {
+                    Text(
+                        count.toString(),
+                        Modifier.padding(horizontal = 6.dp),
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                }
+            }
+        },
+        leadingIcon = icon?.let { { OwmIcon(it, null, size = 18.dp) } },
+        trailingIcon = if (chevron) {
+            { OwmIcon(R.drawable.ic_chevron_down, null, Modifier.rotate(turn), size = 18.dp) }
+        } else {
+            null
+        },
+        shape = CircleShape,
+        modifier = modifier.semantics {
+            if (countLabel != null) stateDescription = countLabel
+            if (open) collapse { onClick(); true } else expand { onClick(); true }
+        },
+    )
+}
+
+@Composable
+private fun OptionsChip(count: Int, open: Boolean, onClick: () -> Unit) {
+    DisclosureChip(
+        label = stringResource(R.string.options),
+        open = open,
+        onClick = onClick,
+        modifier = Modifier.testTag("optionsChip"),
+        count = count,
+        countLabel = if (count > 0) stringResource(R.string.optionsOn, count.toString()) else null,
+        icon = R.drawable.ic_tune,
+    )
+}
+
+/** Public transport: step-free, local and regional trains only, shared bikes and scooters (web: TransitOptions). */
+@Composable
+private fun TransitOptions(vm: AppViewModel, prefs: Prefs) {
+    Column {
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            FilterChip(
+                selected = prefs.wheelchair,
+                onClick = { vm.setWheelchair(!prefs.wheelchair) },
+                label = { Text(stringResource(R.string.stepFree)) },
+                leadingIcon = { OwmIcon(R.drawable.ic_accessibility, null, size = 18.dp) },
+                modifier = Modifier.testTag("stepFree"),
+            )
+            FilterChip(
+                selected = prefs.regionalOnly,
+                onClick = { vm.setRegionalOnly(!prefs.regionalOnly) },
+                label = { Text(stringResource(R.string.regionalOnly)) },
+                leadingIcon = { OwmIcon(R.drawable.ic_train, null, size = 18.dp) },
+                modifier = Modifier.testTag("regionalOnly"),
+            )
+        }
+        // shared bikes and scooters in the connections; none in a wheelchair
+        if (!prefs.wheelchair) {
+            FilterChip(
+                selected = prefs.routeOptions.sharing,
+                onClick = { vm.setOptions(prefs.routeOptions.copy(sharing = !prefs.routeOptions.sharing)) },
+                label = { Text(stringResource(R.string.useSharing)) },
+                leadingIcon = { OwmIcon(R.drawable.ic_bike, null, size = 18.dp) },
+                modifier = Modifier.testTag("sharing"),
+            )
+        }
+        val notes = listOfNotNull(
+            stringResource(R.string.regionalOnlyNote).takeIf { prefs.regionalOnly },
+            stringResource(R.string.transitWheelchairNote).takeIf { prefs.wheelchair },
+        )
+        for (note in notes) {
+            Text(note, Modifier.padding(horizontal = 4.dp, vertical = 4.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
+}
+
+/**
+ * When to go (public transport, or a car trip planned ahead): one chip ("Leave now", "Depart 17:30", "Arrive by 9:00")
+ * with a menu, and the day beside it once a time is chosen.
+ */
+@Composable
+private fun WhenChip(time: Long?, arriveBy: Boolean, onTime: (Long?, Boolean) -> Unit) {
+    val context = LocalContext.current
+    var menu by remember { mutableStateOf(false) }
+    Box {
+        DisclosureChip(
+            label = when {
+                time == null -> stringResource(R.string.leaveNow)
+                arriveBy -> stringResource(R.string.arriveBy, clockTime(context, time))
+                else -> stringResource(R.string.departAt, clockTime(context, time))
+            },
+            open = menu,
+            onClick = { menu = !menu },
+            modifier = Modifier.testTag("whenChip"),
+            icon = R.drawable.ic_clock,
+            chevron = true,
+        )
+        DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+            WhenItem(stringResource(R.string.leaveNow), time == null, "timeNow") {
+                menu = false
+                onTime(null, false)
+            }
+            WhenItem(stringResource(R.string.departLabel), time != null && !arriveBy, "timeDepart") {
+                menu = false
+                pickTime(context, time) { onTime(it, false) }
+            }
+            WhenItem(stringResource(R.string.arriveLabel), time != null && arriveBy, "timeArrive") {
+                menu = false
+                pickTime(context, time) { onTime(it, true) }
+            }
+        }
+    }
+    if (time != null) {
+        val locale = LocalLocale.current.platformLocale
+        val dateLabel = stringResource(R.string.tripDate, DateFormat.getMediumDateFormat(context).format(Date(time)))
+        AssistChip(
+            onClick = { pickDate(context, time) { onTime(it, arriveBy) } },
+            label = { Text(DateFormat.format(DateFormat.getBestDateTimePattern(locale, "EEEMMMd"), time).toString()) },
+            leadingIcon = { OwmIcon(R.drawable.ic_calendar, null, size = 18.dp) },
+            shape = CircleShape,
+            modifier = Modifier.testTag("tripDate").semantics {
+                contentDescription = dateLabel
+            },
+        )
+    }
+}
+
+@Composable
+private fun WhenItem(text: String, chosen: Boolean, tag: String, onClick: () -> Unit) {
+    DropdownMenuItem(
+        text = { Text(text) },
+        onClick = onClick,
+        modifier = Modifier.testTag(tag).semantics { selected = chosen },
+        trailingIcon = if (chosen) ({ OwmIcon(R.drawable.ic_check, null, size = 18.dp, tint = MaterialTheme.colorScheme.primary) }) else null,
+    )
 }
 
 /** What a vehicle and a kind of bike are called. */
@@ -281,11 +483,15 @@ private enum class OptionField { HEIGHT, WEIGHT, EV_RANGE }
  * of bike, a route for a wheelchair on foot; ferries for all.
  */
 @Composable
-private fun RouteOptionChips(vm: AppViewModel, prefs: Prefs) {
+private fun OptionsCard(vm: AppViewModel, prefs: Prefs) {
     val o = prefs.routeOptions
     var editing by remember { mutableStateOf<OptionField?>(null) }
-    Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        when (prefs.mode) {
+    // all of them in view, wrapped over lines (in one scrolling row the last ones were never seen)
+    FlowRow(
+        Modifier.padding(horizontal = 12.dp, vertical = 8.dp).testTag("optionsCard"),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        if (prefs.transit) TransitOptions(vm, prefs) else when (prefs.mode) {
             TravelMode.CAR -> {
                 ChoiceChip(stringResource(o.vehicle.label), o.vehicle != Vehicle.CAR, Vehicle.entries.map { it to stringResource(it.label) }, "vehicle") {
                     vm.setOptions(o.copy(vehicle = it))
@@ -326,7 +532,7 @@ private fun RouteOptionChips(vm: AppViewModel, prefs: Prefs) {
                 leadingIcon = { OwmIcon(R.drawable.ic_accessibility, null, size = 16.dp) },
             )
         }
-        FilterChip(o.avoidFerries, { vm.setOptions(o.copy(avoidFerries = !o.avoidFerries)) }, { Text(stringResource(R.string.avoidFerries)) })
+        if (!prefs.transit) FilterChip(o.avoidFerries, { vm.setOptions(o.copy(avoidFerries = !o.avoidFerries)) }, { Text(stringResource(R.string.avoidFerries)) })
     }
     when (editing) {
         null -> Unit
@@ -524,6 +730,13 @@ private fun PlannedWorks(vm: AppViewModel, route: Route, ui: UiState, prefs: Pre
 private fun ModeTabs(prefs: Prefs, times: Map<String, Double?>, strings: AppStrings, onMode: (TravelMode) -> Unit, onTransit: () -> Unit) {
     val count = TravelMode.entries.size + 1
     fun timeOf(key: String): String? = if (key !in times) null else times[key]?.let { formatDuration(it, strings) } ?: "–"
+    // the brand's green, as everything chosen in the app (routes, chips, switches)
+    val colors = SegmentedButtonDefaults.colors(
+        activeContainerColor = MaterialTheme.colorScheme.primaryContainer,
+        activeContentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+        activeBorderColor = MaterialTheme.colorScheme.outline,
+        inactiveBorderColor = MaterialTheme.colorScheme.outline,
+    )
     SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp)) {
         TravelMode.entries.forEachIndexed { i, mode ->
             val chosen = !prefs.transit && prefs.mode == mode
@@ -535,6 +748,7 @@ private fun ModeTabs(prefs: Prefs, times: Map<String, Double?>, strings: AppStri
                 selected = chosen,
                 onClick = { onMode(mode) },
                 shape = SegmentedButtonDefaults.itemShape(i, count),
+                colors = colors,
                 icon = {},
                 // the chosen one is wider: its name is written out
                 modifier = Modifier.weight(if (chosen) 1.8f else 1f).testTag("mode-${mode.name}").semantics { contentDescription = listOfNotNull(name, time).joinToString(", ") },
@@ -546,6 +760,7 @@ private fun ModeTabs(prefs: Prefs, times: Map<String, Double?>, strings: AppStri
             selected = prefs.transit,
             onClick = onTransit,
             shape = SegmentedButtonDefaults.itemShape(count - 1, count),
+            colors = colors,
             icon = {},
             modifier = Modifier.weight(if (prefs.transit) 1.8f else 1f).testTag("mode-TRANSIT").semantics { contentDescription = listOfNotNull(name, time).joinToString(", ") },
         ) { ModeLabel(R.drawable.ic_train, stringResource(R.string.transitShort), prefs.transit, time) }
@@ -562,59 +777,6 @@ private fun ModeLabel(icon: Int, name: String, chosen: Boolean, time: String?) {
             if (chosen) Text(name, Modifier.padding(start = 6.dp), maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         if (time != null) Text(time, style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-    }
-}
-
-/** Leave now, at a time, or arrive by one; step-free walks; local and regional transport only. */
-@Composable
-private fun TripTimeChips(
-    time: Long?,
-    arriveBy: Boolean,
-    wheelchair: Boolean?,
-    regionalOnly: Boolean?,
-    onTime: (Long?, Boolean) -> Unit,
-    onWheelchair: (Boolean) -> Unit,
-    onRegionalOnly: (Boolean) -> Unit,
-) {
-    val context = LocalContext.current
-    Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        FilterChip(time == null, { onTime(null, false) }, { Text(stringResource(R.string.leaveNow)) }, Modifier.testTag("timeNow"))
-        FilterChip(
-            selected = time != null && !arriveBy,
-            onClick = { pickTime(context, time) { onTime(it, false) } },
-            label = { Text(if (time != null && !arriveBy) stringResource(R.string.departAt, clockTime(context, time)) else stringResource(R.string.departLabel)) },
-            modifier = Modifier.testTag("timeDepart"),
-        )
-        FilterChip(
-            selected = time != null && arriveBy,
-            onClick = { pickTime(context, time) { onTime(it, true) } },
-            label = { Text(if (time != null && arriveBy) stringResource(R.string.arriveBy, clockTime(context, time)) else stringResource(R.string.arriveLabel)) },
-            modifier = Modifier.testTag("timeArrive"),
-        )
-        if (time != null) {
-            FilterChip(
-                selected = false,
-                onClick = { pickDate(context, time) { onTime(it, arriveBy) } },
-                label = { Text(stringResource(R.string.tripDate, DateFormat.getMediumDateFormat(context).format(Date(time)))) },
-            )
-        }
-        if (wheelchair != null) {
-            FilterChip(
-                selected = wheelchair,
-                onClick = { onWheelchair(!wheelchair) },
-                label = { Text(stringResource(R.string.stepFree)) },
-                leadingIcon = { OwmIcon(R.drawable.ic_accessibility, null, size = 18.dp) },
-            )
-        }
-        if (regionalOnly != null) {
-            FilterChip(
-                selected = regionalOnly,
-                onClick = { onRegionalOnly(!regionalOnly) },
-                label = { Text(stringResource(R.string.regionalOnly)) },
-                leadingIcon = { OwmIcon(R.drawable.ic_train, null, size = 18.dp) },
-                modifier = Modifier.testTag("regionalOnly"),
-            )
-        }
     }
 }
 
@@ -662,7 +824,10 @@ private fun RouteResults(vm: AppViewModel, ui: UiState, prefs: Prefs, strings: A
     if (ui.routes.any { it.baselineTimeS != null }) LaunchedEffect(ui.trafficCountries == null) { vm.loadTrafficCountries() }
     Column(Modifier.alpha(dim).animateContentSize()) {
         ui.routes.forEachIndexed { i, route ->
-            RouteCard(route, i, selected = i == ui.selectedRoute, strings = strings, locale = locale, enabled = enabled, traffic = trafficSummary(route, ui.trafficCountries)) { vm.selectRoute(i) }
+            RouteCard(
+                route, i, selected = i == ui.selectedRoute, choice = ui.routes.size > 1, strings = strings, locale = locale,
+                enabled = enabled, traffic = trafficSummary(route, ui.trafficCountries),
+            ) { vm.selectRoute(i) }
         }
         ui.route?.let { RouteZones(vm, it) }
         ui.route?.let { route -> route.elevation?.let { ElevationChart(vm, route, it, locale) } }
@@ -704,17 +869,7 @@ private fun RouteResults(vm: AppViewModel, ui: UiState, prefs: Prefs, strings: A
                 }
             }
         }
-        Row(Modifier.fillMaxWidth().padding(16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Button(onClick = { vm.startNavigation() }, Modifier.weight(1f).testTag("startButton"), enabled = enabled) {
-                OwmIcon(R.drawable.ic_navigation, null, size = 18.dp)
-                Text(
-                    stringResource(if (prefs.simulate) R.string.startSimulated else R.string.start),
-                    Modifier.padding(start = 8.dp),
-                    maxLines = 1,
-                )
-            }
-            OutlinedButton(onClick = vm::showSteps, enabled = enabled) { Text(stringResource(R.string.steps)) }
-        }
+        // (Start and Steps are in the footer pinned below the panel)
         if (ui.route != null) RouteActions(vm, enabled)
         if (enabled && ui.route != null) AlongRoute(vm, ui, prefs.mode, locale)
     }
@@ -773,47 +928,32 @@ private fun AlongRoute(vm: AppViewModel, ui: UiState, mode: TravelMode, locale: 
 }
 
 @Composable
-private fun EndpointField(label: String, value: String, tag: String, onClick: () -> Unit) {
-    Surface(
-        Modifier.fillMaxWidth().clickable(role = Role.Button, onClickLabel = label, onClick = onClick).testTag(tag),
-        shape = MaterialTheme.shapes.medium,
-        color = MaterialTheme.colorScheme.surfaceContainerHigh,
-    ) {
-        Column(Modifier.padding(horizontal = 12.dp, vertical = 6.dp)) {
-            Text(label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Text(value.ifEmpty { "–" }, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        }
+private fun RouteCard(
+    route: Route,
+    index: Int,
+    selected: Boolean,
+    choice: Boolean,
+    strings: AppStrings,
+    locale: Locale,
+    enabled: Boolean,
+    traffic: TrafficSummary?,
+    onClick: () -> Unit,
+) {
+    // several: one to choose, the chosen one green and outlined; a single one only to read
+    val chosen = selected && choice
+    val border by animateColorAsState(if (chosen) MaterialTheme.colorScheme.primary else Color.Transparent, label = "routeBorder")
+    val pick = if (choice) {
+        Modifier.semantics { this.selected = selected }
+            .clip(MaterialTheme.shapes.large)
+            .selectable(selected = selected, enabled = enabled, role = Role.RadioButton, onClick = onClick)
+    } else {
+        Modifier
     }
-}
-
-/** A stop on the way: tap to choose another place; move it earlier or later, or take it out. */
-@Composable
-private fun StopField(label: String, name: String, index: Int, last: Boolean, onPick: () -> Unit, onMove: (Int) -> Unit, onRemove: () -> Unit) {
     Surface(
-        Modifier.fillMaxWidth().testTag("stopField-$index"),
-        shape = MaterialTheme.shapes.medium,
-        color = MaterialTheme.colorScheme.surfaceContainerHigh,
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f).clickable(role = Role.Button, onClickLabel = label, onClick = onPick).padding(horizontal = 12.dp, vertical = 6.dp)) {
-                Text(label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Text(name, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            }
-            if (index > 0) IconButton(onClick = { onMove(-1) }, Modifier.size(40.dp)) { OwmIcon(R.drawable.ic_arrow_up, stringResource(R.string.moveStopUp), size = 18.dp) }
-            if (!last) IconButton(onClick = { onMove(1) }, Modifier.size(40.dp)) { OwmIcon(R.drawable.ic_arrow_down, stringResource(R.string.moveStopDown), size = 18.dp) }
-            IconButton(onClick = onRemove, Modifier.size(40.dp).testTag("removeStop-$index")) { OwmIcon(R.drawable.ic_close, stringResource(R.string.removeStop), size = 18.dp) }
-        }
-    }
-}
-
-@Composable
-private fun RouteCard(route: Route, index: Int, selected: Boolean, strings: AppStrings, locale: Locale, enabled: Boolean, traffic: TrafficSummary?, onClick: () -> Unit) {
-    Surface(
-        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp).testTag("route-$index")
-            .semantics { this.selected = selected }
-            .clickable(enabled = enabled, role = Role.RadioButton, onClick = onClick),
-        shape = MaterialTheme.shapes.medium,
-        color = if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainer,
+        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp).testTag("route-$index").then(pick),
+        shape = MaterialTheme.shapes.large,
+        color = if (chosen) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainer,
+        border = BorderStroke(1.5.dp, border),
     ) {
         Column(Modifier.padding(12.dp)) {
             // whole pieces go onto a next line on a narrow phone (one row squeezed the distance
@@ -833,7 +973,7 @@ private fun RouteCard(route: Route, index: Int, selected: Boolean, strings: AppS
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 Text(formatDistance(route.lengthM, locale), color = MaterialTheme.colorScheme.onSurfaceVariant)
-                if (index == 0) Text(stringResource(R.string.fastest), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
+                if (index == 0 && choice) Text(stringResource(R.string.fastest), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
             }
             val notes = buildList {
                 if (route.via.isNotEmpty()) add("${stringResource(R.string.viaRoads)} ${route.via.joinToString(", ")}")
@@ -986,6 +1126,75 @@ private fun ElevationChart(vm: AppViewModel, route: Route, profile: ElevationPro
             style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
+    }
+}
+
+/** Whether the panel has the route summary pinned at its bottom (directions by car, bike, on foot). */
+internal fun hasDirectionsFooter(ui: UiState, prefs: Prefs): Boolean = ui.panel == Panel.DIRECTIONS && !prefs.transit
+
+/**
+ * The chosen route and "Start", pinned to the bottom of the panel (a phone's sheet at any
+ * height, a side panel, the flat half of a foldable): time, distance and arrival, Start, Steps.
+ */
+@Composable
+internal fun DirectionsFooter(vm: AppViewModel, ui: UiState, prefs: Prefs) {
+    val reloading = keepsRoutesShown(ui.routeLoad, ui.routes.size, prefs.transit)
+    val current = ui.route.takeIf { ui.routeLoad == RouteLoad.READY || reloading }
+    // the last one while it goes away
+    var shown by remember { mutableStateOf(current) }
+    if (current != null) shown = current
+    AnimatedVisibility(
+        visible = current != null,
+        enter = fadeIn(tween(180)) + expandVertically(tween(220)),
+        exit = fadeOut(tween(120)) + shrinkVertically(tween(200)),
+    ) {
+        val route = shown ?: return@AnimatedVisibility
+        val context = LocalContext.current
+        val strings = vm.strings
+        val locale = Locale.forLanguageTag(strings.locale)
+        val enabled = !reloading
+        val dim by animateFloatAsState(if (enabled) 1f else 0.5f, label = "footerDim")
+        Surface(color = MaterialTheme.colorScheme.surface) {
+            Column {
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                Column(Modifier.padding(start = 16.dp, end = 16.dp, top = 10.dp, bottom = 12.dp).alpha(dim)) {
+                    // a trip planned ahead arrives after its own departure, not after now
+                    val arrival = clockTime(context, (route.departAt ?: System.currentTimeMillis()) + (route.timeS * 1000).toLong())
+                    // one line, as the web app's: the time first, then how far and when it arrives
+                    Row(Modifier.fillMaxWidth().testTag("routeSummary").semantics(mergeDescendants = true) {}, verticalAlignment = Alignment.Bottom) {
+                        Text(
+                            formatDuration(route.timeS, strings),
+                            style = MaterialTheme.typography.titleLarge,
+                            fontWeight = FontWeight.SemiBold,
+                            color = if (route.trafficDelayS != null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                        )
+                        Text(
+                            "${formatDistance(route.lengthM, locale)} · ${stringResource(R.string.arriveAround, arrival)}",
+                            Modifier.padding(start = 10.dp, bottom = 2.dp).weight(1f),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    Row(Modifier.fillMaxWidth().padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Button(onClick = { vm.startNavigation() }, Modifier.weight(1f).heightIn(min = 48.dp).testTag("startButton"), enabled = enabled) {
+                            OwmIcon(R.drawable.ic_navigation, null, size = 18.dp)
+                            Text(
+                                stringResource(if (prefs.simulate) R.string.startSimulated else R.string.start),
+                                Modifier.padding(start = 8.dp),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                        OutlinedButton(onClick = vm::showSteps, Modifier.heightIn(min = 48.dp).testTag("stepsButton"), enabled = enabled) {
+                            Text(stringResource(R.string.steps), maxLines = 1)
+                        }
+                    }
+                }
+            }
+        }
     }
 }
 

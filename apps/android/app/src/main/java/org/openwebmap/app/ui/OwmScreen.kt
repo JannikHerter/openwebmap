@@ -1,18 +1,17 @@
 package org.openwebmap.app.ui
 
-import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.slideOutVertically
-import androidx.compose.animation.slideInVertically
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.AnimatedVisibility
 import android.content.Intent
 import android.net.Uri
 import android.provider.Settings
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -27,18 +26,14 @@ import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
-import androidx.compose.ui.text.font.FontWeight
-import org.openwebmap.app.core.api.ImageryNote
-import org.openwebmap.app.core.model.RouteNetwork
-import org.openwebmap.app.core.model.WaymarkedRoute
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
@@ -46,42 +41,49 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.onSizeChanged
-import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import org.openwebmap.app.core.geo.BBox
-import org.openwebmap.app.map.RadarImage
+import kotlin.math.roundToInt
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import org.openwebmap.app.R
+import org.openwebmap.app.core.api.ImageryNote
 import org.openwebmap.app.core.api.STREET_TILES_MIN_ZOOM
+import org.openwebmap.app.core.geo.BBox
+import org.openwebmap.app.core.geo.COUNTRIES_BOUNDS
 import org.openwebmap.app.core.geo.LngLat
 import org.openwebmap.app.core.model.Fix
 import org.openwebmap.app.core.model.TravelMode
+import org.openwebmap.app.core.model.RouteNetwork
+import org.openwebmap.app.core.model.WaymarkedRoute
+import org.openwebmap.app.core.model.shownLevel
 import org.openwebmap.app.core.nav.NavState
 import org.openwebmap.app.data.BaseLayer
 import org.openwebmap.app.data.Prefs
-import org.openwebmap.app.core.geo.COUNTRIES_BOUNDS
-import org.openwebmap.app.map.MapController
 import org.openwebmap.app.map.INDOOR_MIN_ZOOM
 import org.openwebmap.app.core.model.shownLevel
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.emptyFlow
-import androidx.compose.runtime.saveable.rememberSaveable
+import org.openwebmap.app.map.MapController
 import org.openwebmap.app.map.MapStyleKind
 import org.openwebmap.app.map.MapTap
-import org.openwebmap.app.map.WaypointHit
 import org.openwebmap.app.map.MePuck
 import org.openwebmap.app.location.declinationAt
-import kotlin.math.roundToInt
+import org.openwebmap.app.map.RadarImage
+import org.openwebmap.app.map.WaypointHit
 
 /** Panels that take the whole window on a phone (a list or a form needs the room). */
 private val FULL_SCREEN = setOf(Panel.SEARCH, Panel.SAVED, Panel.SETTINGS, Panel.STEPS, Panel.TRAFFIC)
@@ -125,6 +127,21 @@ fun OwmScreen(vm: AppViewModel, fold: Fold?, requestLocation: () -> Unit) {
     BackHandler(enabled = nav == null && ui.stack.size > 1) { vm.back() }
 
     LaunchedEffect(Unit) { vm.locationRequests.collect { requestLocation() } }
+    LaunchedEffect(Unit) {
+        vm.removals.collect { removal ->
+            // a newer removal replaces the snackbar of the one before
+            snackbar.currentSnackbarData?.dismiss()
+            launch {
+                val answer = snackbar.showSnackbar(
+                    removal.name?.let { resources.getString(R.string.placeRemoved, it) }
+                        ?: resources.getString(R.string.recentCleared),
+                    actionLabel = resources.getString(R.string.undo),
+                    duration = SnackbarDuration.Long,
+                )
+                if (answer == SnackbarResult.ActionPerformed) vm.undo(removal)
+            }
+        }
+    }
     LaunchedEffect(Unit) {
         vm.notices.collect { notice ->
             if (notice == Notice.LOCATION_REFUSED) {
@@ -280,6 +297,12 @@ fun OwmScreen(vm: AppViewModel, fold: Fold?, requestLocation: () -> Unit) {
                     if (navigating) top = navTopPx
                 }
             }
+            // the column of map buttons at the side (12 dp from the edge, 48 dp wide): what is
+            // fitted (a route, a list's places) stays clear of it, as of the panels
+            if (!navigating) {
+                val buttons = (64 * dp).roundToInt()
+                if (rtl) left += buttons else right += buttons
+            }
             // never so much that nothing of the map is left to aim at
             if (left + right > windowWidthPx * 0.8 || top + bottom > windowHeightPx * 0.8) return@LaunchedEffect
             c.setPadding(left, top, right, bottom)
@@ -312,6 +335,9 @@ fun OwmScreen(vm: AppViewModel, fold: Fold?, requestLocation: () -> Unit) {
                     },
                 ) { PanelContent(vm, ui, prefs, saved, fix, layout, requestLocation) }
             }
+            // pinned under the panel's content (directions: the chosen route and "Start")
+            val footer: (@Composable () -> Unit)? =
+                if (hasDirectionsFooter(ui, prefs)) ({ DirectionsFooter(vm, ui, prefs) }) else null
             val buttons: @Composable (Modifier) -> Unit = { modifier ->
                 MapButtons(
                     modifier = modifier,
@@ -379,12 +405,13 @@ fun OwmScreen(vm: AppViewModel, fold: Fold?, requestLocation: () -> Unit) {
                                     onCollapsed = vm::setCollapsed,
                                     maxHeight = windowHeight * 0.88f,
                                     midHeight = windowHeight * 0.5f,
-                                    panelKey = ui.panel,
-                                    // its main button (start) is at the bottom: all of it shows
-                                    opensFull = ui.panel == Panel.DIRECTIONS,
+                                    // car, bike, walk ↔ public transport: opened anew, at its height
+                                    panelKey = ui.panel to (ui.panel == Panel.DIRECTIONS && prefs.transit),
+                                    opensFull = ui.panel == Panel.DIRECTIONS && prefs.transit,
                                     // the map keeps clear what the sheet takes once it rests
                                     // (not each frame of a drag: the map would jump along)
                                     onRestingHeight = { sheetHeightPx = it },
+                                    footer = footer,
                                     content = panel,
                                 )
                             }
@@ -400,7 +427,10 @@ fun OwmScreen(vm: AppViewModel, fold: Fold?, requestLocation: () -> Unit) {
                         color = MaterialTheme.colorScheme.surface,
                         shadowElevation = 6.dp,
                     ) {
-                        Box(Modifier.windowInsetsPadding(WindowInsets.safeDrawing)) { panel() }
+                        Column(Modifier.windowInsetsPadding(WindowInsets.safeDrawing)) {
+                            Box(Modifier.weight(1f)) { panel() }
+                            footer?.invoke()
+                        }
                     }
                     buttons(Modifier.align(Alignment.BottomEnd).windowInsetsPadding(WindowInsets.safeDrawing).padding(16.dp))
                 }
@@ -412,7 +442,10 @@ fun OwmScreen(vm: AppViewModel, fold: Fold?, requestLocation: () -> Unit) {
                         Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(windowHeight - layout.panelTopDp.dp).testTag("panel"),
                         color = MaterialTheme.colorScheme.surface,
                     ) {
-                        Box(Modifier.windowInsetsPadding(WindowInsets.safeDrawing)) { panel() }
+                        Column(Modifier.windowInsetsPadding(WindowInsets.safeDrawing)) {
+                            Box(Modifier.weight(1f)) { panel() }
+                            footer?.invoke()
+                        }
                     }
                 }
             }
@@ -574,6 +607,7 @@ private fun MapEffects(
 @Composable
 private fun CameraCommands(vm: AppViewModel, controller: MapController?) {
     val c = controller ?: return
+    // (the map buttons' column is in the camera's padding already)
     val margin = with(LocalDensity.current) { 56.dp.roundToPx() }
     LaunchedEffect(c) {
         vm.camera.collect { command ->

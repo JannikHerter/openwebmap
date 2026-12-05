@@ -89,7 +89,6 @@ import org.openwebmap.app.core.model.matchesCharger
 import org.openwebmap.app.core.text.openAt
 import org.openwebmap.app.core.text.placeNow
 import org.openwebmap.app.core.text.simpleSchedule
-import java.util.Calendar
 import org.openwebmap.app.core.api.PlannedTime
 import org.openwebmap.app.core.api.AirQuality
 import org.openwebmap.app.core.api.RadarFrame
@@ -470,6 +469,9 @@ const val MAX_STOPS = 8
 /** From this zoom on the map is at a place, not a country: a region there is offered. */
 private const val OFFER_MIN_ZOOM = 9.0
 
+/** A saved place removed, or the recent places cleared: what "Undo" puts back. */
+data class Removal(val name: String?, val saved: SavedPlace? = null, val index: Int = 0, val recent: List<Place>? = null)
+
 enum class Notice { NO_LOCATION, LOCATION_OFF, LOCATION_REFUSED, SERVER_SAVED, TRIP_RUNNING, LOCAL_NETWORK_REFUSED, TRANSFER_NONE }
 
 class AppViewModel(app: Application) : AndroidViewModel(app) {
@@ -520,6 +522,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     // before anything is composed.
     private val _notices = Channel<Notice>(capacity = 4, onBufferOverflow = BufferOverflow.DROP_OLDEST)
     val notices: Flow<Notice> = _notices.receiveAsFlow()
+
+    private val _removals = Channel<Removal>(capacity = Channel.CONFLATED)
+    val removals: Flow<Removal> = _removals.receiveAsFlow()
 
     /** Asked when a route needs the device's position and the app may not read it yet. */
     private val _locationRequests = Channel<Unit>(capacity = Channel.CONFLATED)
@@ -1419,7 +1424,31 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     fun toggleLabel(place: Place, label: PlaceLabel) = c.places.update { it.copy(saved = withLabel(it.saved, place, label)) }
 
-    fun clearRecent() = c.places.update { it.copy(recent = emptyList()) }
+    fun clearRecent() {
+        val recent = places.value.recent
+        if (recent.isEmpty()) return
+        c.places.update { it.copy(recent = emptyList()) }
+        _removals.trySend(Removal(name = null, recent = recent))
+    }
+
+    /** From the list of saved places: gone at once, with "Undo" in a snackbar. */
+    fun removeSaved(place: Place) {
+        val saved = places.value.saved
+        val index = saved.indexOfFirst { it.place.id == place.id }
+        if (index < 0) return
+        c.places.update { it.copy(saved = withoutSaved(it.saved, place.id)) }
+        _removals.trySend(Removal(name = place.name, saved = saved[index], index = index))
+    }
+
+    fun undo(removal: Removal) = c.places.update { p ->
+        val back = removal.saved
+        when {
+            back != null && p.saved.none { it.place.id == back.place.id } ->
+                p.copy(saved = p.saved.toMutableList().apply { add(removal.index.coerceAtMost(size), back) })
+            removal.recent != null && p.recent.isEmpty() -> p.copy(recent = removal.recent)
+            else -> p
+        }
+    }
 
     /** The note or list of a saved place (null: unchanged; empty: removed). */
     fun setSavedDetails(id: String, note: String? = null, list: String? = null) =
@@ -2057,12 +2086,16 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         loadRoutes()
     }
 
-    /** Moves a stop one place earlier (-1) or later (+1). */
-    fun moveStop(index: Int, by: Int) {
-        val via = _ui.value.via
-        val to = index + by
-        if (index !in via.indices || to !in via.indices) return
-        _ui.update { it.copy(via = via.toMutableList().apply { add(to, removeAt(index)) }) }
+    /**
+     * Moves a point of the trip (0: the start, then the stops, last: the destination) to
+     * another place in it: dragged, or "Move up / Move down". As with [swap], "my location"
+     * that leaves the start is where the device is now (without a position it stays first).
+     */
+    fun reorderWaypoint(index: Int, to: Int) {
+        val s = _ui.value
+        val here = c.location.recentFix()?.let { Place(id = "my-location", name = c.strings.myLocation, lngLat = it.lngLat, isMyLocation = true) }
+        val moved = reorderWaypoints(s.from, s.via, s.to, index, to, here) ?: return
+        _ui.update { it.copy(from = moved.from, via = moved.via, to = moved.to) }
         loadRoutes()
     }
 

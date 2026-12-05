@@ -10,7 +10,8 @@ import org.openwebmap.app.data.ThemeChoice
 
 /*
  * The web app's colours (apps/web/src/styles.css) as a Material 3 scheme, so both look like
- * one product. No dynamic (wallpaper) colours: the green is the brand.
+ * one product. No dynamic (wallpaper) colours: the green is the brand. What is chosen (filter
+ * chips, toggle buttons: Material's secondary container) is in the soft green too, as on the web.
  */
 
 private val Light = lightColorScheme(
@@ -20,8 +21,8 @@ private val Light = lightColorScheme(
     onPrimaryContainer = Color(0xFF14532D),
     secondary = Color(0xFF1E40AF),
     onSecondary = Color.White,
-    secondaryContainer = Color(0xFFDBEAFE),
-    onSecondaryContainer = Color(0xFF1E3A8A),
+    secondaryContainer = Color(0xFFDCFCE7),
+    onSecondaryContainer = Color(0xFF14532D),
     background = Color.White,
     onBackground = Color(0xFF111827),
     surface = Color.White,
@@ -48,8 +49,8 @@ private val Dark = darkColorScheme(
     onPrimaryContainer = Color(0xFFBBF7D0),
     secondary = Color(0xFF93C5FD),
     onSecondary = Color(0xFF0B1E4A),
-    secondaryContainer = Color(0xFF1E3A8A),
-    onSecondaryContainer = Color(0xFFDBEAFE),
+    secondaryContainer = Color(0xFF14361F),
+    onSecondaryContainer = Color(0xFFBBF7D0),
     background = Color(0xFF111418),
     onBackground = Color(0xFFE5E7EB),
     surface = Color(0xFF1B1F24),

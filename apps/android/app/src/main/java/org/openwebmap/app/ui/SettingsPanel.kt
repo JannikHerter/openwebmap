@@ -3,6 +3,7 @@ package org.openwebmap.app.ui
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
+import androidx.annotation.DrawableRes
 import android.provider.Settings
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
@@ -64,7 +65,7 @@ fun SettingsPanel(vm: AppViewModel, prefs: Prefs) {
 
         Title(stringResource(R.string.navigation))
         SwitchRow(stringResource(R.string.voiceGuidance), !prefs.voiceMuted) { vm.setMuted(!it) }
-        SwitchRow(stringResource(R.string.simulation), prefs.simulate, stringResource(R.string.simulationHint)) { vm.setSimulate(it) }
+        SwitchRow(stringResource(R.string.simulation), prefs.simulate, hint = stringResource(R.string.simulationHint)) { vm.setSimulate(it) }
 
         Title(stringResource(R.string.liveShare))
         LiveShareSettings(vm)
@@ -152,12 +153,20 @@ internal fun Title(text: String) {
 }
 
 @Composable
-internal fun SwitchRow(label: String, checked: Boolean, hint: String? = null, onChange: (Boolean) -> Unit) {
+internal fun SwitchRow(
+    label: String,
+    checked: Boolean,
+    modifier: Modifier = Modifier,
+    hint: String? = null,
+    @DrawableRes icon: Int? = null,
+    onChange: (Boolean) -> Unit,
+) {
     Row(
-        Modifier.fillMaxWidth().toggleable(checked, role = Role.Switch, onValueChange = onChange).heightIn(min = 52.dp)
-            .padding(horizontal = 16.dp, vertical = 4.dp),
+        modifier.fillMaxWidth().toggleable(checked, role = Role.Switch, onValueChange = onChange).heightIn(min = 52.dp)
+            .padding(horizontal = 16.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        icon?.let { OwmIcon(it, null, Modifier.padding(end = 16.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant) }
         Column(Modifier.weight(1f).padding(end = 12.dp)) {
             Text(label)
             hint?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
