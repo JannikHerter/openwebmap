@@ -213,8 +213,8 @@ sealed interface MapTap {
 }
 
 /**
- * Where the position is drawn; `bearing` set: as a direction arrow (navigation). `heading`: the way
- * the phone points (true north), a cone beside the dot.
+ * Where the position is drawn; `bearing` set: as a direction arrow (car and bike navigation, or
+ * walking without a compass). `heading`: the way the phone points (true north), a cone beside the dot.
  */
 data class MePuck(val at: LngLat, val accuracyM: Double?, val bearing: Double?, val heading: Double? = null)
 

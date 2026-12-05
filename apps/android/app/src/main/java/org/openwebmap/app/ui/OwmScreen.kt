@@ -41,6 +41,7 @@ import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -219,9 +220,12 @@ fun OwmScreen(vm: AppViewModel, fold: Fold?, requestLocation: () -> Unit) {
         // driving or cycling (the route's direction instead), and while a panel or the street
         // photos cover the map
         val mapCovered = ui.street != null || (layout == PaneLayout.Sheet && ui.panel in FULL_SCREEN)
-        val wantHeading = (nav == null || nav?.route?.mode == TravelMode.WALK) && fix != null && !mapCovered
+        // (a simulated walk has a position without the device's)
+        val dotShown = if (nav == null) fix != null else nav?.route?.mode == TravelMode.WALK && nav?.position != null
+        val wantHeading = dotShown && !mapCovered
         val headings = remember(wantHeading) { if (wantHeading) vm.headings else emptyFlow<Double?>() }
-        val heading by headings.collectAsStateWithLifecycle(initialValue = null)
+        // as a State: a turn of the phone recomposes the map's effects only, not the whole screen
+        val heading = headings.collectAsStateWithLifecycle(initialValue = null)
 
         val sketch by vm.sketch.collectAsStateWithLifecycle()
         MapEffects(controller, ui, prefs, nav, fix, heading, flow, events, dark, vm.strings.language, radar, sketch, vm::contourTiles)
@@ -440,7 +444,7 @@ private fun MapEffects(
     nav: NavState?,
     fix: Fix?,
     // where the phone points (magnetic north)
-    heading: Double?,
+    headingState: State<Double?>,
     flow: List<org.openwebmap.app.core.api.FlowSegment>,
     events: List<org.openwebmap.app.core.model.TrafficEvent>,
     dark: Boolean,
@@ -531,8 +535,10 @@ private fun MapEffects(
     // way the phone points). Walking, the way the phone points shows on the route too: someone on
     // foot stands still and turns round, and the route's direction says nothing about that.
     val navPosition = nav?.position
+    val heading = headingState.value
     // the compass's north to the map's, once per position
-    val declination = remember(fix?.lngLat) { fix?.let { declinationAt(it.lngLat) } ?: 0.0 }
+    val here = fix?.lngLat ?: navPosition
+    val declination = remember(here) { here?.let { declinationAt(it) } ?: 0.0 }
     LaunchedEffect(c, navPosition, nav?.progress?.bearingDeg, fix, navigating, heading) {
         c.setMe(
             when {

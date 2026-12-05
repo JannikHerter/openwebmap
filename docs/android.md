@@ -58,13 +58,13 @@ OwmApp.kt      AppContainer: everything that lives as long as the process
   map" instead of a turn. While a new route is asked for, no turn of the old
   one is shown or spoken.
 - **The way the phone points** (only here: the web app has no position dot outside
-  navigation). Outside navigation a cone beside the dot shows it, from the rotation vector
-  sensor (`location/Heading.kt`): flat, where the top of the screen points; held upright, where
-  the back camera looks; turned to true north for the map. The sensor runs only while the dot
-  is on the screen (not under a full-screen panel, nor with the app in the background). Walking
-  navigation keeps the dot with its cone (someone on foot stands still and turns round; the
-  arrow only without a compass). Driving or cycling, the arrow points along the route instead (a
-  phone in a holder says nothing about the vehicle's direction).
+  navigation). Outside navigation and while walking a cone beside the dot shows it, from the
+  rotation vector sensor (`location/Heading.kt`): flat, where the top of the screen points; held
+  upright, where the back camera looks; turned to true north for the map. Someone on foot stands
+  still and turns round, so walking navigation keeps the dot (the arrow only without a compass).
+  Driving or cycling, the arrow points along the route instead (a phone in a holder says nothing
+  about the vehicle's direction). The sensor runs only while the dot is on the screen (not under
+  a full-screen panel, nor with the app in the background).
 - **Leaving the route and coming back.** Three positions off the route ask for a new one,
   in the direction the car drives (Valhalla's `heading`: no route that starts with a U-turn
   or on the opposite carriageway). Until it is there, nothing of the old route is spoken,
