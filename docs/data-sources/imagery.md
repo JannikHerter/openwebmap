@@ -35,8 +35,22 @@ EPSG:3857 up to z19 (~0.2 m/px here) and the app overzooms beyond.
 | `de-th` | Thüringen | GDI-Th / TLBG | WMS `www.geoproxy.geoportal-th.de/geoproxy/services/DOP`, `th_dop` | CC BY 4.0 | © GDI-Th | 20 cm |
 | `de-he` | Hessen | HVBG | WMS `www.gds-srv.hessen.de/cgi-bin/lika-services/ogc-free-images.ows`, `he_dop_rgb` | free use without conditions (§ 24 HVGG); a source note must mention changes (§ 18) | HVBG Hessen (Daten bearbeitet) | 20 cm |
 | `de-rp` | Rheinland-Pfalz | LVermGeo RP | WMS `geo4.service24.rlp.de/wms/rp_dop20.fcgi`, `rp_dop20` | dl-de/by-2-0 | ©GeoBasis-DE / LVermGeoRP ({year}), dl-de/by-2-0, www.lvermgeo.rlp.de | 20 cm |
-| `de-bw` | Baden-Württemberg | LGL-BW | WMS `owsproxy.lgl-bw.de/owsproxy/ows/WMS_LGL-BW_ATKIS_DOP_20_C`, `IMAGES_DOP_20_RGB` | dl-de/by-2-0 | LGL-BW ({year}) dl-de/by-2-0, www.lgl-bw.de | 20 cm |
+| `de-bw` | Baden-Württemberg | LGL-BW | WMS `owsproxy.lgl-bw.de/owsproxy/ows/WMS_LGL-BW_HIST_DOP_2020-2029`, `2023,2024,2025` (see below) | dl-de/by-2-0 | LGL-BW ({year}) dl-de/by-2-0, www.lgl-bw.de | 20 cm |
 | `de-by` | Bayern | Bayerische Vermessungsverwaltung | WMS `geoservices.bayern.de/od/wms/dop/v1/dop40`, `by_dop40c` | CC BY 4.0 ([terms](https://www.geodaten.bayern.de/odd/m/3/html/nutzungsbedingungen.html)) | Bayerische Vermessungsverwaltung – www.geodaten.bayern.de | 40 cm (open DOP40; DOP20 is not open) |
+
+### Baden-Württemberg: the yearly layers
+
+Since 2026-12 LGL's services for the current orthophotos (`WMS_LGL-BW_ATKIS_DOP_20_C`,
+`WMTS_LGL-BW_ATKIS_DOP_20_C`, `WMS_INSP_BW_Orthofoto_DOP20`, the greyscale one) advertise
+their layers but answer every GetMap with "Dataset … not found in the datastore" (WMTS:
+400/500), so the proxy returned 503 for every tile in the state. We use the per-year service
+`WMS_LGL-BW_HIST_DOP_2020-2029` instead (same licence and source note): each year's layer
+covers the part of the state flown that year — every area is flown every two years — and is
+transparent elsewhere. WMS draws the last listed layer on top, so `2023,2024,2025` gives the
+newest photo everywhere; 2024+2025 alone leave a gap around Bruchsal/Sinsheim. When LGL
+publishes a new year (check the capabilities), add it to `layers` in `imagery.ts` and drop
+the oldest one only if the remaining years still cover the state. If the current-DOP
+services work again, switching back is optional: they show the same photos.
 
 ### Historic aerial photos (NL)
 
