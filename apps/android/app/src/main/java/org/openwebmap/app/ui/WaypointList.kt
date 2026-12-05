@@ -99,7 +99,12 @@ internal fun WaypointList(vm: AppViewModel, ui: UiState, prefs: org.openwebmap.a
     var dragging by remember { mutableStateOf<Int?>(null) }
     var offset by remember { mutableFloatStateOf(0f) }
     var announcement by remember { mutableStateOf("") }
-    val target = dragging?.let { (it + (offset / slotPx).roundToInt()).coerceIn(first, points.lastIndex) }
+    // where the dragged row would land; a slot it can't take (my location as a stop) keeps its own
+    fun slot(d: Int, off: Float): Int {
+        val t = (d + (off / slotPx).roundToInt()).coerceIn(first, points.lastIndex)
+        return if (t == d || reorderWaypoints(ui.from, ui.via, ui.to, d, t) != null) t else d
+    }
+    val target = dragging?.let { slot(it, offset) }
 
     val names = points.map { pointName(it) }
     val resources = LocalResources.current
@@ -184,7 +189,7 @@ internal fun WaypointList(vm: AppViewModel, ui: UiState, prefs: org.openwebmap.a
                         onDrag = { dy ->
                             val before = target
                             offset = (offset + dy).coerceIn(-(i - first) * slotPx, (points.lastIndex - i) * slotPx)
-                            val after = (i + (offset / slotPx).roundToInt()).coerceIn(first, points.lastIndex)
+                            val after = slot(i, offset)
                             if (after != before) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                         },
                         onDragEnd = {

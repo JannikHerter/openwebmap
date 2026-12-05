@@ -1444,8 +1444,11 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun undo(removal: Removal) = c.places.update { p ->
         val back = removal.saved
         when {
-            back != null && p.saved.none { it.place.id == back.place.id } ->
-                p.copy(saved = p.saved.toMutableList().apply { add(removal.index.coerceAtMost(size), back) })
+            back != null && p.saved.none { it.place.id == back.place.id } -> {
+                // Home or Work given to another place meanwhile stays there: one place per label
+                val place = if (back.label != null && p.saved.any { it.label == back.label }) back.copy(label = null) else back
+                p.copy(saved = p.saved.toMutableList().apply { add(removal.index.coerceAtMost(size), place) })
+            }
             // (places opened since the clearing stay in front)
             removal.recent != null ->
                 p.copy(recent = (p.recent + removal.recent.filterNot { r -> p.recent.any { it.id == r.id } }).take(MAX_RECENT))
@@ -1932,6 +1935,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun tripLink(): String? {
         val s = _ui.value
         val to = s.to ?: return null
+        // a link leaves "my location" empty for whoever opens it: as the destination (a swapped
+        // trip) that is no trip, and the user's position isn't put in a link
+        if (to.isMyLocation) return null
         val p = prefs.value
         if (p.serverUrl.isEmpty()) return null
         return directionsLink(p.serverUrl, listOf(s.from) + s.via + to, p.mode, p.transit, routing, s.tripTime, s.arriveBy)

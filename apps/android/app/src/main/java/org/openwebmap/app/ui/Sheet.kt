@@ -87,7 +87,7 @@ internal val LocalRaiseSheet = staticCompositionLocalOf<() -> Unit> { {} }
 internal val LocalSheetEssential = staticCompositionLocalOf<(Int) -> Unit> { {} }
 
 /** The middle stop grows for the essentials up to this part of the sheet's greatest height. */
-private const val MID_GROWS_TO = 0.75f
+private const val MID_GROWS_TO = 0.78f
 
 /** The content shown of a folded sheet: its title and first row. */
 private val PEEK_HEIGHT = 92.dp

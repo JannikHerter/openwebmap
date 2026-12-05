@@ -142,7 +142,7 @@ fun RoadBreakdownChart(vm: AppViewModel, route: Route, locale: Locale) {
     if (!isMotorised(route.costing)) SegmentedBar(stringResource(R.string.surface), d.surface, locale, footway = false, tag = "roadSurface")
 }
 
-private fun ruleOf(z: LezZone): Int = when {
+internal fun lezRuleOf(z: LezZone): Int = when {
     z.sticker == "green" -> R.string.lezGreenSticker
     z.kind == "zero_emission" -> R.string.lezZeroEmission
     else -> R.string.lezCheckVehicle
@@ -162,7 +162,7 @@ fun RouteZones(vm: AppViewModel, route: Route) {
                 OwmIcon(R.drawable.ic_leaf, null, size = 16.dp)
                 Column(Modifier.padding(start = 8.dp).weight(1f)) {
                     Text(stringResource(R.string.lezOnRoute, z.name), style = MaterialTheme.typography.bodyMedium)
-                    Text(stringResource(ruleOf(z)), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(stringResource(lezRuleOf(z)), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 z.url?.let { url ->
                     Text(

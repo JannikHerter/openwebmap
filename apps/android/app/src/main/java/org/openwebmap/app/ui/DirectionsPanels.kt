@@ -67,6 +67,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -109,6 +110,7 @@ import kotlinx.coroutines.withContext
 import org.openwebmap.app.R
 import org.openwebmap.app.core.api.EV_USABLE
 import org.openwebmap.app.core.api.chargingMinutes
+import org.openwebmap.app.core.api.LezZone
 import org.openwebmap.app.core.api.hasSteps
 import org.openwebmap.app.core.api.outsideTransitCoverage
 import org.openwebmap.app.core.geo.cumulative
@@ -1202,6 +1204,7 @@ internal fun DirectionsFooter(vm: AppViewModel, ui: UiState, prefs: Prefs) {
                             overflow = TextOverflow.Ellipsis,
                         )
                     }
+                    FooterWarning(vm, ui, prefs, route)
                     Row(Modifier.fillMaxWidth().padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Button(onClick = { vm.startNavigation() }, Modifier.weight(1f).heightIn(min = 48.dp).testTag("startButton"), enabled = enabled) {
                             OwmIcon(R.drawable.ic_navigation, null, size = 18.dp)
@@ -1219,6 +1222,38 @@ internal fun DirectionsFooter(vm: AppViewModel, ui: UiState, prefs: Prefs) {
                 }
             }
         }
+    }
+}
+
+/**
+ * What may decide whether the chosen route can be taken at all, beside Start (the details are in
+ * the panel above, at a phone sheet's lower stops out of sight): steps on a step-free route, a
+ * low-emission zone, traffic reports. The first of them, one line.
+ */
+@Composable
+private fun FooterWarning(vm: AppViewModel, ui: UiState, prefs: Prefs, route: Route) {
+    val zones by produceState(emptyList<LezZone>(), route) { value = vm.routeZones(route) }
+    val steps = route.mode == TravelMode.WALK && prefs.routing.wheelchair && hasSteps(route)
+    val zone = zones.firstOrNull()
+    // (shown short, one line: a zone by its name and rule; said in full)
+    val (icon, text, said) = when {
+        steps -> stringResource(R.string.wheelchairSteps).let { Triple(R.drawable.ic_warning, it, it) }
+        zone != null -> Triple(
+            R.drawable.ic_leaf,
+            "${zone.name} · ${stringResource(lezRuleOf(zone))}",
+            "${stringResource(R.string.lezOnRoute, zone.name)} · ${stringResource(lezRuleOf(zone))}",
+        )
+        ui.incidents.size == 1 -> stringResource(R.string.trafficIncidentOnRoute).let { Triple(R.drawable.ic_warning, it, it) }
+        ui.incidents.isNotEmpty() -> stringResource(R.string.trafficIncidentsOnRoute, ui.incidents.size).let { Triple(R.drawable.ic_warning, it, it) }
+        else -> return
+    }
+    val color = if (steps) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant
+    Row(
+        Modifier.fillMaxWidth().padding(top = 4.dp).testTag("footerWarning").clearAndSetSemantics { contentDescription = said },
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        OwmIcon(icon, null, size = 16.dp, tint = color)
+        Text(text, Modifier.padding(start = 6.dp), style = MaterialTheme.typography.bodyMedium, color = color, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 
