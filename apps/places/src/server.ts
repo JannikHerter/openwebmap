@@ -6,6 +6,7 @@ import { Hono, type MiddlewareHandler } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { compress } from "hono/compress";
 import type { AirQualityStore } from "./air/uba.ts";
+import type { AndroidReleases } from "./android-release.ts";
 import type { ChargingStore } from "./charging/store.ts";
 import {
   IMAGERY_MAX_ZOOM,
@@ -80,6 +81,8 @@ export function createApp(
     /** Writing reviews (Mangrove); without it POST /v1/reviews answers 503. */
     reviewWrites?: { limiter: NoteLimiter; fetch?: typeof fetch };
     radar?: RadarService;
+    /** The newest Android app release; without it /v1/android/latest answers 404. */
+    android?: Pick<AndroidReleases, "latest" | "releasesPage">;
     /** Air quality providers (one per country); the nearest station wins. */
     air?: Array<Pick<AirQualityStore, "at">>;
     live?: { shares: LiveShares; limiter: NoteLimiter };
@@ -151,6 +154,18 @@ export function createApp(
   app.use("/v1/reviews", compress());
 
   app.get("/health", (c) => c.json({ ok: true }));
+
+  /**
+   * The web app's "download the Android app" link: a redirect to the newest release's APK
+   * on GitHub, or to the releases page while none is known.
+   */
+  app.get("/v1/android/latest", async (c) => {
+    if (!deps.android) return c.json({ error: "not configured" }, 404);
+    const release = await deps.android.latest();
+    // short, so a new release is offered soon after the hourly lookup sees it
+    c.header("cache-control", "public, max-age=300");
+    return c.redirect(release?.url ?? deps.android.releasesPage, 302);
+  });
 
   /** Photos + description for a place. Inputs are the place's OSM tags and position. */
   app.get("/v1/media", async (c) => {

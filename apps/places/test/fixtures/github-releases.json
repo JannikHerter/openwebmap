@@ -1,0 +1,14 @@
+[
+  {
+    "assets": [
+      {
+        "browser_download_url": "https://github.com/JannikHerter/openwebmap/releases/download/android-v0.1.0/OpenWebMap-0.1.0.apk",
+        "name": "OpenWebMap-0.1.0.apk"
+      }
+    ],
+    "draft": false,
+    "prerelease": true,
+    "published_at": "2026-12-05T11:27:06Z",
+    "tag_name": "android-v0.1.0"
+  }
+]
