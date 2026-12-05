@@ -12,6 +12,7 @@
 # The ping URLs go into ~/.config/openwebmap/monitor.env (mode 600):
 #   MONITOR_PING_URL=https://hc-ping.com/<uuid>
 #   TRANSIT_PING_URL=https://hc-ping.com/<uuid>
+#   DATA_PING_URL=https://hc-ping.com/<uuid>     (pinged while the monthly data is fresh)
 # Needs lingering (sudo loginctl enable-linger <user>; scripts/setup-server.sh does it).
 # Log: journalctl --user -t owm-monitor
 set -euo pipefail

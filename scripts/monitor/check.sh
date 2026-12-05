@@ -86,6 +86,24 @@ check_containers() {
   return 1
 }
 
+
+# Age of the monthly data (map, routing graph, search index: the build's file times, which
+# the transfer keeps). Not a check: while the oldest is under MONITOR_DATA_MAX_DAYS (35), it
+# pings DATA_PING_URL, so that service's "no ping for a day" becomes the reminder to update.
+data_age() {
+  local now oldest=0 out=() name path t d
+  now=$(date +%s)
+  for name in map:tiles/basemap.pmtiles routing:valhalla/valhalla_tiles.tar search:geocoder/index; do
+    path="$ROOT/data/${name#*:}"
+    t="$(stat -c %Y "$path" 2>/dev/null)" || { out+=("${name%%:*} missing"); oldest=99999; continue; }
+    d=$(( (now - t) / 86400 ))
+    out+=("${name%%:*} ${d} d")
+    (( d > oldest )) && oldest=$d
+  done
+  DATA_DETAIL="${out[*]}"
+  DATA_OLDEST=$oldest
+}
+
 CHECKS=(page search route transit places tiles traffic cert disk containers)
 declare -A detail
 failed=()
@@ -111,6 +129,9 @@ fi
     [[ " ${failed[*]} " == *" $c "* ]] && s=FAIL
     printf '%-4s %-10s %s\n' "$s" "$c" "${detail[$c]:-}"
   done
+  data_age
+  echo "data: $DATA_DETAIL old (update due from ${MONITOR_DATA_MAX_DAYS:-35} d)"
+  echo "$DATA_OLDEST" >"$TMP/data-oldest"
   [[ -f /var/run/reboot-required ]] && echo "note: a reboot is pending (/var/run/reboot-required)"
 } | tee "$TMP/report"
 
@@ -122,6 +143,10 @@ if [[ ${1:-} != dry ]]; then
     [[ ${#failed[@]} -gt 0 ]] && suffix=/fail
     curl -fsS --max-time 10 --retry 3 -o /dev/null --data-binary @"$TMP/report" \
       "${MONITOR_PING_URL%/}$suffix" || echo "could not report to the ping URL" >&2
+  fi
+  if [[ -n ${DATA_PING_URL:-} ]] && (( $(cat "$TMP/data-oldest") < ${MONITOR_DATA_MAX_DAYS:-35} )); then
+    curl -fsS --max-time 10 --retry 3 -o /dev/null --data-binary @"$TMP/report" \
+      "${DATA_PING_URL%/}" || echo "could not report to the data ping URL" >&2
   fi
 fi
 [[ ${#failed[@]} -eq 0 ]]

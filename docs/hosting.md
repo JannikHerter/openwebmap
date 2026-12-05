@@ -264,6 +264,11 @@ The box (2026-12-05): netcup VPS Lite 3 in Nuremberg, `62.83.174.116` and
 `2a03:4000:24:197e:a491:eaff:feda:1d64` (from the network card's MAC, so stable), DNS at
 Porkbun.
 
+Reboot test (2026-12-05): ssh back after 32 s, the site with search, routing and transit
+plans after 48 s, all traffic feeds polled again within 1.5 min, the monitor's first check
+after 2 min; no manual step (Docker and the containers start by themselves:
+`restart: unless-stopped`; the hostname stayed).
+
 ## Deploying
 
 Our own services and the web app reach the box as **images that CI built**, not as builds
@@ -340,13 +345,17 @@ The box checks itself every 5 minutes and reports to a Healthchecks-style ping U
 - The daily timetable refresh reports its start and exit status
   (`scripts/monitor/ping-transit.sh`, hooked into `owm-transit-refresh`), so a failed run, a
   run that hangs, and a day without one alert as well.
+- The report lists how old the monthly data is (map, routing graph, search index: the
+  build's file times). While the oldest is under 35 days (`MONITOR_DATA_MAX_DAYS`), each
+  run also pings `DATA_PING_URL`; once the pings stop, that check's email is the reminder
+  that the [monthly update](#the-monthly-update) is due.
 
-Setup, as `owm` on the box: put the two ping URLs into `~/.config/openwebmap/monitor.env`
-(`MONITOR_PING_URL=…`, `TRANSIT_PING_URL=…`), then `scripts/monitor/install.sh` (systemd user
+Setup, as `owm` on the box: put the ping URLs into `~/.config/openwebmap/monitor.env`
+(`MONITOR_PING_URL=…`, `TRANSIT_PING_URL=…`, `DATA_PING_URL=…`), then `scripts/monitor/install.sh` (systemd user
 timer `owm-monitor`; log: `journalctl --user -t owm-monitor`; `remove` takes it out). The
 checks on healthchecks.io: the site with period 5 min and grace 5 min, the refresh with the
 cron schedule `0 5 * * *` UTC and grace 2 h (a run starts up to 20 min late, DELFI's
-download can take ~25 min).
+download can take ~25 min), the data with period 1 day and grace 1 day.
 
 What it doesn't see: problems only outside the box (its checks reach the site through
 the public name, but over the box's own network stack, so a firewall rule or a routing
@@ -383,6 +392,34 @@ On openwebmap.org since 2026-12-05 (healthchecks.io, the account's email).
   helps.
 
 ## Updating data
+
+### The monthly update
+
+On openwebmap.org (since 2026-12-05) the map, search index and routing graph are built on
+your own machine and pushed to the box, then the box cuts the offline regions itself. One
+command, from your checkout:
+
+```bash
+scripts/data/monthly-update.sh owm@62.83.174.116
+```
+
+1. `remote-build.sh local` ([below](#building-on-your-own-machine)) with `STEPS="download
+   tiles terrain search routing overlays"`: builds here (~18 GB RAM at the peak: the script
+   refuses with less free, `MIN_FREE_GB`; stop the local stack if needed), pushes ~19 GB
+   (~1 h at 40 Mbit/s), swaps each part in with a real query as the check and restarts
+   only the containers concerned (`restart`/`start`: the box's compose override files, memory
+   limits and images stay). Timetables are not part of it: the box refreshes them daily.
+2. `build-offline.sh` on the box, detached (`data/logs/build-offline.log` there): all 17
+   regions from the new map and graph. Measured with one region on the box (2026-12-05,
+   Köln: 4 min, ≥ 13 GB RAM free throughout); all of them took ~1 h on a 12-core machine,
+   expect 1–3 h on the box. Its search-cutting container runs with a low CPU weight, the
+   rest with `nice`, so the live services come first. It uses the geocoder image the box
+   serves with (from `infra/.env`). Phones offer "Update" for each region once its new
+   build is listed. Only this step again: `... monthly-update.sh owm@62.83.174.116 offline`.
+
+When: the data is from Geofabrik's daily extracts, so any day works; the monitor's
+reminder comes at 35 days. The box's data before the first run: map and routing graph
+2026-11-20, search index 2026-11-26, offline regions 2026-12-01.
 
 | Data | How often | How |
 |---|---|---|

@@ -41,8 +41,9 @@
 # ~43,000 tagged places, ~2 h), later builds ask only for what is new or older than 90 days.
 # Wikimedia asks for a User-Agent that says how to reach the operator: set WIKI_USER_AGENT.
 #
-# Env: GEOCODER_IMAGE (an image with the `geocoder offline` command; default: built from
-#      apps/geocoder as openwebmap/geocoder:local), OFFLINE_WIKI=0 (search files without texts),
+# Env: GEOCODER_IMAGE (an image with the `geocoder offline` command; default: the one in
+#      infra/.env (OWM_IMAGES/geocoder:OWM_VERSION) on a box running CI's images, else built
+#      from apps/geocoder as openwebmap/geocoder:local), OFFLINE_WIKI=0 (search files without texts),
 #      OFFLINE_OUT (another folder than data/tiles/offline, e.g. to try it).
 set -euo pipefail
 cd "$(dirname "$0")/../.."
@@ -71,7 +72,14 @@ if [[ $SEARCH_ONLY == 0 ]]; then
   [[ -d $TILES/2 || -s $TILES_TAR ]] || { echo "no $TILES and no $TILES_TAR: build the routing graph first (scripts/data/build-routing.sh)" >&2; exit 1; }
 fi
 [[ -s data/geocoder/index/meta.json ]] || { echo "no data/geocoder/index: build the search index first (scripts/data/import-geocoder.sh)" >&2; exit 1; }
-# the tool that cuts the search index: the geocoder of this checkout (cached by Docker), unless one is given
+# the tool that cuts the search index, unless one is given: on a box running CI's images
+# (infra/.env: OWM_IMAGES, OWM_VERSION) the geocoder image it serves with, as compose picks it;
+# otherwise the geocoder of this checkout (cached by Docker)
+if [[ -z ${GEOCODER_IMAGE:-} && -f infra/.env ]]; then
+  images="$(sed -n 's/^OWM_IMAGES=//p' infra/.env | tail -n 1 | tr -d "\"'")"
+  version="$(sed -n 's/^OWM_VERSION=//p' infra/.env | tail -n 1 | tr -d "\"'")"
+  [[ -n $images && -n $version ]] && GEOCODER_IMAGE="$images/geocoder:$version"
+fi
 if [[ -z ${GEOCODER_IMAGE:-} ]]; then
   GEOCODER_IMAGE=openwebmap/geocoder:local
   docker build -q -t "$GEOCODER_IMAGE" -f infra/geocoder/Dockerfile apps/geocoder >/dev/null
@@ -90,7 +98,8 @@ fi
 
 # the search index of a region's build: cut from the geocoder's, then the texts of its places added
 cut_search() { # id build bbox
-  docker run --rm --user "$(id -u):$(id -g)" -v "$PWD/data/geocoder/index:/index:ro" -v "$(realpath "$OUT"):/out" \
+  # a low CPU weight: on a serving box the live services come first (only when CPU is short)
+  docker run --rm --cpu-shares 256 --user "$(id -u):$(id -g)" -v "$PWD/data/geocoder/index:/index:ro" -v "$(realpath "$OUT"):/out" \
     "$GEOCODER_IMAGE" offline --index /index --bbox "$3" --region "$1" --out "/out/$1.$2.search.sqlite.part"
   if [[ ${OFFLINE_WIKI:-1} != 0 ]]; then
     python3 scripts/data/offline-wiki-texts.py "$OUT/$1.$2.search.sqlite.part"

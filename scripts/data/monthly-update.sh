@@ -1,0 +1,59 @@
+#!/usr/bin/env bash
+# The monthly data update of a serving box, run from your own machine
+# (docs/hosting.md#the-monthly-update):
+#   1. remote-build.sh local <serve-host>: map tiles, terrain, overlays, the search index and
+#      the routing graph are built here, pushed to the box (~19 GB) and swapped in there
+#      (each checked with a real query, the previous version put back if that fails). The
+#      timetables are left to the box's daily refresh (install-transit-timer.sh).
+#   2. build-offline.sh on the box, detached: the Android app's offline regions from the new
+#      map and graph (1–3 h; log in data/logs/build-offline.log there)
+#
+#   scripts/data/monthly-update.sh owm@maps.example.org
+#   scripts/data/monthly-update.sh owm@maps.example.org offline   # only step 2
+#
+# Interrupted (a reboot here)? Run it again: remote-build.sh picks up its detached jobs and
+# rsync resumes. After a finished build, `scripts/data/remote-build.sh local <serve-host>
+# fetch swap` continues at the upload, then `... offline` here.
+#
+# Env: MIN_FREE_GB (18: the build's peak; stop the local stack if short, docker compose -f
+#      infra/docker-compose.yml stop), STEPS (default: download tiles terrain search routing
+#      overlays), SERVE_DIR (the box's checkout, default openwebmap), WIKI_USER_AGENT (how
+#      Wikimedia reaches the operator; default names https://<OWM_SITE> from the box's
+#      infra/.env), and remote-build.sh's options (RSYNC_OPTS="--bwlimit=3m", …).
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
+[[ $# -ge 1 ]] || { sed -n '2,/^set -euo/p' "$0" | sed '$d; s/^# \{0,1\}//' >&2; exit 1; }
+SERVE=$1
+ONLY="${2:-}"
+SERVE_DIR="${SERVE_DIR:-openwebmap}"
+SSH=(ssh -o BatchMode=yes)
+log() { echo "==> $(date +%H:%M:%S) $*"; }
+
+if [[ $ONLY != offline ]]; then
+  [[ -z $ONLY ]] || { echo "unknown step: $ONLY (only \"offline\")" >&2; exit 1; }
+  free_gb=$(( $(awk '/MemAvailable/ {print $2}' /proc/meminfo) / 1024 / 1024 ))
+  if (( free_gb < ${MIN_FREE_GB:-18} )); then
+    echo "only $free_gb GB of RAM free here; the build needs ~18 GB. Close something, or stop" \
+      "the local stack (docker compose -f infra/docker-compose.yml stop); MIN_FREE_GB=0 to try anyway" >&2
+    exit 1
+  fi
+  log "step 1: build here, upload to $SERVE and swap in"
+  STEPS="${STEPS:-download tiles terrain search routing overlays}" \
+    "$ROOT/scripts/data/remote-build.sh" local "$SERVE"
+fi
+
+log "step 2: the offline regions, on $SERVE"
+ua=""
+[[ -n ${WIKI_USER_AGENT:-} ]] && ua="WIKI_USER_AGENT=$(printf '%q' "$WIKI_USER_AGENT")"
+# shellcheck disable=SC2016 # expanded on the box
+"${SSH[@]}" "$SERVE" "cd $(printf '%q' "$SERVE_DIR") && mkdir -p data/logs &&
+  if [ -e data/tiles/offline/.build.lock ] && ! flock -n data/tiles/offline/.build.lock true; then
+    echo 'build-offline.sh is already running there:'; tail -n 3 data/logs/build-offline.log; exit 0
+  fi
+  site=\$(sed -n 's/^OWM_SITE=//p' infra/.env | tail -n 1)
+  export WIKI_USER_AGENT=\"OpenWebMap offline-region-builder (https://\${site:-openwebmap})\"
+  $ua setsid nohup nice -n 10 scripts/data/build-offline.sh >data/logs/build-offline.log 2>&1 </dev/null &
+  echo started"
+echo "    follow: ${SSH[*]} $SERVE tail -f $SERVE_DIR/data/logs/build-offline.log"
+echo "    the app lists the new builds once each region is done (regions.json is written last)"
