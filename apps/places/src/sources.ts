@@ -213,6 +213,34 @@ export function parseWikipediaSummary(json: {
   return result;
 }
 
+/**
+ * The article's lead image as a Commons file ("File:…"), from a page summary: for places
+ * whose Wikidata item has no image (P18) yet. Only JPEGs: an article's lead image is often a
+ * locator map ("Neubörger in EL.svg"), a coat of arms ("DEU Ermstedt COA.svg") or a logo,
+ * nearly always an SVG or PNG. Files uploaded to one Wikipedia only (not Commons) are left out.
+ */
+export function wikipediaSummaryImage(json: {
+  originalimage?: { source?: string };
+  thumbnail?: { source?: string };
+}): string | undefined {
+  const src = json.originalimage?.source ?? json.thumbnail?.source;
+  // …/wikipedia/commons/thumb/c/c6/<file>/3840px-<file> or …/wikipedia/commons/c/c6/<file>
+  const m = /\/wikipedia\/commons\/(?:thumb\/)?[0-9a-f]\/[0-9a-f]{2}\/([^/?#]+)/.exec(src ?? "");
+  if (!m?.[1]) return undefined;
+  let name: string;
+  try {
+    name = decodeURIComponent(m[1]).replaceAll("_", " ");
+  } catch {
+    return undefined;
+  }
+  return /\.jpe?g$/i.test(name) ? `File:${name}` : undefined;
+}
+
+/** The Wikidata item a page summary names ("Q153852"). */
+export function wikipediaSummaryItem(json: { wikibase_item?: string }): string | undefined {
+  return /^Q\d+$/.test(json.wikibase_item ?? "") ? json.wikibase_item : undefined;
+}
+
 // --- Panoramax -----------------------------------------------------------------------------
 
 interface PanoramaxSearchResponse {

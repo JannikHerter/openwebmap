@@ -1,0 +1,107 @@
+{
+  "entities": {
+    "Q130324180": {
+      "id": "Q130324180",
+      "labels": {
+        "de": {
+          "language": "de",
+          "value": "Geisingen (Pfronstetten)"
+        },
+        "en": {
+          "language": "en",
+          "value": "Geisingen (Pfronstetten)"
+        }
+      },
+      "descriptions": {
+        "de": {
+          "language": "de",
+          "value": "Ortsteil der Gemeinde Pfronstetten"
+        },
+        "en": {
+          "language": "en",
+          "value": "village in Pfronstetten, Germany"
+        }
+      },
+      "claims": {
+        "P31": [
+          {
+            "mainsnak": {
+              "snaktype": "value",
+              "property": "P31",
+              "hash": "0822324dd76b90eef8eee5e0cf38d893013ccdf3",
+              "datavalue": {
+                "value": {
+                  "entity-type": "item",
+                  "numeric-id": 253019,
+                  "id": "Q253019"
+                },
+                "type": "wikibase-entityid"
+              },
+              "datatype": "wikibase-item"
+            },
+            "type": "statement",
+            "id": "Q130324180$26148419-F7C5-4CD5-8626-DE30435EB814",
+            "rank": "normal"
+          }
+        ],
+        "P625": [
+          {
+            "mainsnak": {
+              "snaktype": "value",
+              "property": "P625",
+              "hash": "2072ff00614b75e27c17d8a8d593d6718de4c3c8",
+              "datavalue": {
+                "value": {
+                  "latitude": 48.233299,
+                  "longitude": 9.402655,
+                  "altitude": null,
+                  "precision": 1e-6,
+                  "globe": "http://www.wikidata.org/entity/Q2"
+                },
+                "type": "globecoordinate"
+              },
+              "datatype": "globe-coordinate"
+            },
+            "type": "statement",
+            "id": "Q130324180$2A74F414-27CC-439B-8055-BA929EFA6EE9",
+            "rank": "normal",
+            "references": [
+              {
+                "hash": "9a24f7c0208b05d6be97077d855671d1dfdbc0dd",
+                "snaks": {
+                  "P143": [
+                    {
+                      "snaktype": "value",
+                      "property": "P143",
+                      "hash": "d38375ffe6fe142663ff55cd783aa4df4301d83d",
+                      "datavalue": {
+                        "value": {
+                          "entity-type": "item",
+                          "numeric-id": 48183,
+                          "id": "Q48183"
+                        },
+                        "type": "wikibase-entityid"
+                      },
+                      "datatype": "wikibase-item"
+                    }
+                  ]
+                },
+                "snaks-order": ["P143"]
+              }
+            ]
+          }
+        ]
+      },
+      "sitelinks": {
+        "dewiki": {
+          "site": "dewiki",
+          "title": "Geisingen (Pfronstetten)"
+        },
+        "commonswiki": {
+          "site": "commonswiki",
+          "title": "Category:Geisingen (Pfronstetten)"
+        }
+      }
+    }
+  }
+}

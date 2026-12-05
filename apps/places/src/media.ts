@@ -9,7 +9,13 @@ import {
   parseWikipediaTag,
   type RawPhoto,
   selectPanoramax,
+  wikipediaSummaryImage,
+  wikipediaSummaryItem,
 } from "./sources.ts";
+
+type Summary = Parameters<typeof parseWikipediaSummary>[0] &
+  Parameters<typeof wikipediaSummaryImage>[0] &
+  Parameters<typeof wikipediaSummaryItem>[0];
 
 export interface MediaQuery {
   lat?: number;
@@ -94,24 +100,30 @@ async function loadMedia(q: MediaQuery, deps: MediaDeps): Promise<PlaceMediaResp
   let wikidataDescription: string | undefined;
   let wikivoyage: { lang: string; title: string } | undefined;
 
-  const wikidataId = /^Q\d+$/.test(q.wikidata ?? "") ? q.wikidata : undefined;
+  const wikidataTag = /^Q\d+$/.test(q.wikidata ?? "") ? q.wikidata : undefined;
   const { lat, lon } = q;
   const summaryOf = (a: { lang: string; title: string }) =>
-    attempt(() =>
-      fetchJson(
-        `https://${a.lang}.wikipedia.org/api/rest_v1/page/summary/${encodeURIComponent(a.title.replaceAll(" ", "_"))}`,
-      ),
+    attempt(
+      () =>
+        fetchJson(
+          `https://${a.lang}.wikipedia.org/api/rest_v1/page/summary/${encodeURIComponent(a.title.replaceAll(" ", "_"))}`,
+        ) as Promise<Summary>,
     );
   // the article the OSM tags name: asked for right away, not after Wikidata (one round trip
   // less on a cold cache); used if Wikidata doesn't name one in the user's language
   const tagArticle = wikipedia;
   const tagSummary = tagArticle ? summaryOf(tagArticle) : undefined;
-  const [entity, panoramax] = await Promise.all([
-    wikidataId
-      ? attempt(() =>
-          fetchJson(`https://www.wikidata.org/wiki/Special:EntityData/${wikidataId}.json`),
-        )
-      : undefined,
+  const [item, panoramax] = await Promise.all([
+    (async () => {
+      // without a wikidata tag: the item of the article the wikipedia tag names
+      const id =
+        wikidataTag ?? (tagSummary ? wikipediaSummaryItem((await tagSummary) ?? {}) : undefined);
+      if (!id) return undefined;
+      const json = await attempt(() =>
+        fetchJson(`https://www.wikidata.org/wiki/Special:EntityData/${id}.json`),
+      );
+      return { id, json };
+    })(),
     lat !== undefined && lon !== undefined
       ? attempt(() => {
           const d = 0.0007;
@@ -123,13 +135,26 @@ async function loadMedia(q: MediaQuery, deps: MediaDeps): Promise<PlaceMediaResp
       : undefined,
   ]);
 
-  if (entity) {
-    const wd = parseWikidata(entity as Parameters<typeof parseWikidata>[0], q.lang);
+  const wikidataId = item?.id;
+  if (item?.json) {
+    const wd = parseWikidata(item.json as Parameters<typeof parseWikidata>[0], q.lang);
     files.push(...wd.images);
     wikidataDescription = wd.description;
     // the article in the user's language beats the OSM tag's (often the local language)
     if (wd.wikipedia && (wd.wikipedia.lang === q.lang || !wikipedia)) wikipedia = wd.wikipedia;
     wikivoyage = wd.wikivoyage;
+  }
+
+  const article = wikipedia;
+  const summaryPromise = article
+    ? article === tagArticle && tagSummary
+      ? tagSummary
+      : summaryOf(article)
+    : undefined;
+  // No picture of its own (many villages' items have no P18): the article's lead image
+  if (files.length === 0 && summaryPromise) {
+    const image = wikipediaSummaryImage((await summaryPromise) ?? {});
+    if (image) files.push(image);
   }
 
   // A Commons category (e.g. "Category:Früh (brewery)") only without any picture of its own:
@@ -148,7 +173,6 @@ async function loadMedia(q: MediaQuery, deps: MediaDeps): Promise<PlaceMediaResp
   }
 
   const uniqueFiles = [...new Set(files)].slice(0, 5);
-  const article = wikipedia;
   const guideArticle = wikivoyage;
   const [imageinfo, summary, guide] = await Promise.all([
     uniqueFiles.length
@@ -158,7 +182,7 @@ async function loadMedia(q: MediaQuery, deps: MediaDeps): Promise<PlaceMediaResp
           ),
         )
       : undefined,
-    article ? (article === tagArticle && tagSummary ? tagSummary : summaryOf(article)) : undefined,
+    summaryPromise,
     guideArticle
       ? attempt(() =>
           fetchJson(
@@ -194,9 +218,7 @@ async function loadMedia(q: MediaQuery, deps: MediaDeps): Promise<PlaceMediaResp
     });
 
   const result: PlaceMediaResponse = { photos };
-  const parsed = summary
-    ? parseWikipediaSummary(summary as Parameters<typeof parseWikipediaSummary>[0])
-    : undefined;
+  const parsed = summary ? parseWikipediaSummary(summary) : undefined;
   if (parsed && wikipedia) {
     const description: PlaceDescription = {
       text: parsed.text,

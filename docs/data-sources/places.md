@@ -5,7 +5,7 @@ Everything here is fetched by `apps/places` and handed to the browser through ou
 
 | What | Source | Licence | Notes |
 |---|---|---|---|
-| Photos | Wikimedia Commons (OSM `image`, `wikimedia_commons`, Wikidata P18) | per file, shown with author and licence | Images through the signed proxy |
+| Photos | Wikimedia Commons (OSM `image`, `wikimedia_commons`, Wikidata P18; without any of these, the Wikipedia article's lead image) | per file, shown with author and licence | Images through the signed proxy. The lead image only if it is a JPEG on Commons (otherwise usually a locator map or a coat of arms). A place with only a `wikipedia` tag gets its Wikidata item from the article |
 | Description | Wikipedia summary, else Wikidata description | CC BY-SA 4.0 / CC0 | Two sentences at most |
 | Travel guide | Wikivoyage summary, via the Wikidata sitelink (`<lang>wikivoyage`) | CC BY-SA 4.0 | Only towns and sights with an article |
 | Reviews | [Mangrove Reviews](https://mangrove.reviews) REST API | CC BY 4.0 | `geo:` subjects are matched by name and a 150 m radius, or by `metadata.osm_id`. Writing: see below |

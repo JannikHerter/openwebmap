@@ -1,0 +1,23 @@
+{
+  "type": "standard",
+  "title": "Geisingen (Pfronstetten)",
+  "wikibase_item": "Q130324180",
+  "pageid": 375379,
+  "thumbnail": {
+    "source": "https://thumb.wikimedia.org/wikipedia/commons/thumb/c/c6/Geisingen_%28Pfronstetten%29_Nachtaufnahme.jpg/330px-Geisingen_%28Pfronstetten%29_Nachtaufnahme.jpg?utm_source=de.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+    "width": 330,
+    "height": 248
+  },
+  "originalimage": {
+    "source": "https://thumb.wikimedia.org/wikipedia/commons/thumb/c/c6/Geisingen_%28Pfronstetten%29_Nachtaufnahme.jpg/3840px-Geisingen_%28Pfronstetten%29_Nachtaufnahme.jpg?utm_source=de.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+    "width": 5120,
+    "height": 3840
+  },
+  "lang": "de",
+  "content_urls": {
+    "desktop": {
+      "page": "https://de.wikipedia.org/wiki/Geisingen_(Pfronstetten)"
+    }
+  },
+  "extract": "Geisingen ist ein Ortsteil der Gemeinde Pfronstetten im Landkreis Reutlingen in Baden-Württemberg."
+}
