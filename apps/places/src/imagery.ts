@@ -296,10 +296,15 @@ export const IMAGERY_SOURCES: ImagerySource[] = [
     license: "dl-de/by-2-0",
     licenseUrl: DL_BY,
     url: "https://www.lgl-bw.de/Produkte/Open-Data/",
+    // LGL's "current DOP" services (WMS_LGL-BW_ATKIS_DOP_20_C, its WMTS, the INSPIRE one)
+    // all fail since 2026-12 ("dataset not found in the datastore"). The per-year service
+    // still works: each year covers the part of the state flown that year (every area every
+    // two years), transparent elsewhere, and WMS draws the last layer on top — so the newest
+    // three years together are the current mosaic. Add a year when LGL publishes it.
     upstream: {
       kind: "wms",
-      url: "https://owsproxy.lgl-bw.de/owsproxy/ows/WMS_LGL-BW_ATKIS_DOP_20_C",
-      layers: "IMAGES_DOP_20_RGB",
+      url: "https://owsproxy.lgl-bw.de/owsproxy/ows/WMS_LGL-BW_HIST_DOP_2020-2029",
+      layers: "2023,2024,2025",
     },
   },
   {
