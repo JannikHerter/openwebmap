@@ -13,7 +13,14 @@ export DEBIAN_FRONTEND=noninteractive
 log() { echo "==> $*"; }
 
 log "packages"
-hostnamectl set-hostname "${OWM_HOSTNAME:-openwebmap}"
+host="${OWM_HOSTNAME:-openwebmap}"
+hostnamectl set-hostname "$host"
+# resolvable (sudo warns otherwise), and kept: cloud-init in the hoster's image resets it at boot
+grep -qw "$host" /etc/hosts || echo "127.0.1.1 $host" >>/etc/hosts
+if [[ -d /etc/cloud/cloud.cfg.d ]]; then
+  printf '%s\n' "# keep the hostname set by scripts/setup-server.sh" "preserve_hostname: true" \
+    >/etc/cloud/cloud.cfg.d/99-openwebmap.cfg
+fi
 apt-get update -q
 apt-get full-upgrade -yq
 apt-get install -yq --no-install-recommends ca-certificates curl gnupg git rsync nftables \
@@ -24,6 +31,8 @@ log "user owm"
 id owm >/dev/null 2>&1 || useradd -m -u 1000 -s /bin/bash owm
 install -d -m 700 -o owm -g owm /home/owm/.ssh
 install -m 600 -o owm -g owm /root/.ssh/authorized_keys /home/owm/.ssh/authorized_keys
+# owm's systemd user timers (the daily timetable refresh) run without anyone logged in
+loginctl enable-linger owm
 
 log "ssh: keys only"
 cat >/etc/ssh/sshd_config.d/10-openwebmap.conf <<'CONF'

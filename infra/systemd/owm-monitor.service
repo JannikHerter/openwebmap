@@ -1,0 +1,13 @@
+# Checks the public site and the box, reports to MONITOR_PING_URL (scripts/monitor/check.sh).
+# Installed by scripts/monitor/install.sh, which fills in @ROOT@.
+[Unit]
+Description=OpenWebMap: check the site and report to the monitoring service
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+WorkingDirectory=@ROOT@
+ExecStart=@ROOT@/scripts/monitor/check.sh
+# a hanging check must not keep the next one from starting: no report then, which alerts too
+TimeoutStartSec=4min

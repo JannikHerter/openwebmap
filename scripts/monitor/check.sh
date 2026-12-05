@@ -1,0 +1,127 @@
+#!/usr/bin/env bash
+# Checks the public site the way a visitor uses it, plus the box itself, and reports the
+# result to a Healthchecks-style ping URL (healthchecks.io or a self-hosted Healthchecks):
+# the URL on success, <URL>/fail with the reasons otherwise. That service alerts on a failure
+# and also when no report comes at all (box down, hung, offline). Run every 5 min by the
+# systemd user timer from scripts/monitor/install.sh (docs/hosting.md#monitoring).
+#
+#   scripts/monitor/check.sh          check, print, report (MONITOR_PING_URL)
+#   scripts/monitor/check.sh dry      check and print only
+#
+# Settings: ~/.config/openwebmap/monitor.env (MONITOR_PING_URL=…); the site from OWM_SITE in
+# infra/.env. A check that fails is tried once more after 30 s before it counts: the daily
+# timetable swap restarts MOTIS for ~20 s.
+set -uo pipefail
+
+ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
+CONF="${MONITOR_CONF:-$HOME/.config/openwebmap/monitor.env}"
+# shellcheck disable=SC1090
+[[ -f $CONF ]] && source "$CONF"
+SITE="${OWM_SITE:-$(sed -n 's/^OWM_SITE=//p' "$ROOT/infra/.env" 2>/dev/null | tail -n 1 | tr -d "\"'")}"
+[[ -n $SITE ]] || { echo "no site: OWM_SITE in infra/.env" >&2; exit 1; }
+BASE="https://$SITE"
+DISK_MAX="${MONITOR_DISK_MAX:-85}"     # % of / in use
+CERT_MIN_DAYS="${MONITOR_CERT_DAYS:-14}" # Caddy renews 30 days before expiry
+# Berlin Hbf → Potsdam Hbf, as swap-staged.sh checks
+FROM="${HEALTH_FROM:-52.5251,13.3694}" TO="${HEALTH_TO:-52.3916,13.0670}"
+TMP="$(mktemp -d)"
+trap 'rm -rf "$TMP"' EXIT
+
+get() { curl -fsS --max-time 20 "$@"; }
+
+# each check prints one line of detail and returns 0/1
+check_page() { get "$BASE/" | grep -q '<title>' && echo "ok"; }
+check_search() { get "$BASE/api/search/api?q=Berlin&limit=1" | grep -q '"features":\[{' && echo "ok"; }
+check_route() {
+  local lat1=${FROM%,*} lon1=${FROM#*,} lat2=${TO%,*} lon2=${TO#*,}
+  get -H 'content-type: application/json' \
+    -d "{\"locations\":[{\"lat\":$lat1,\"lon\":$lon1},{\"lat\":$lat2,\"lon\":$lon2}],\"costing\":\"auto\"}" \
+    "$BASE/api/route/route" | grep -q '"trip"' && echo "ok"
+}
+check_transit() { get --max-time 30 "$BASE/api/transit/v6/plan?fromPlace=$FROM&toPlace=$TO" | grep -q '"itineraries":\[{' && echo "ok"; }
+check_places() { get "$BASE/api/places/health" | grep -q '"ok":true' && echo "ok"; }
+check_tiles() { [[ "$(get -r 0-6 "$BASE/tiles/basemap.pmtiles")" == PMTiles ]] && echo "ok"; }
+check_traffic() {
+  # fails only when no feed got through for 15 min (the service is stuck); single feeds
+  # that are down are listed, but they're the publishers' business
+  get "$BASE/api/traffic/v1/sources" >"$TMP/sources.json" || return 1
+  python3 -I - "$TMP/sources.json" <<'PY'
+import json, sys, time
+from datetime import datetime
+now = time.time()
+def age(s):
+    return now - datetime.fromisoformat(s.replace("Z", "+00:00")).timestamp() if s else None
+src = json.load(open(sys.argv[1]))["sources"]
+ages = {s["id"]: age(s.get("lastSuccessAt")) for s in src}
+fresh = [i for i, a in ages.items() if a is not None and a < 900]
+stale = sorted(i for i, s in zip(ages, src)
+               if ages[i] is None or ages[i] > max(3 * s.get("pollIntervalS", 300), 1800))
+print(f"{len(fresh)}/{len(src)} feeds fresh" + (f", stale: {' '.join(stale)}" if stale else ""))
+sys.exit(0 if fresh else 1)
+PY
+}
+check_cert() {
+  local end days
+  end="$(openssl s_client -connect "$SITE:443" -servername "$SITE" </dev/null 2>/dev/null |
+    openssl x509 -noout -enddate 2>/dev/null | cut -d= -f2)" || return 1
+  [[ -n $end ]] || { echo "no certificate"; return 1; }
+  days=$(( ($(date -d "$end" +%s) - $(date +%s)) / 86400 ))
+  echo "$days days left"
+  (( days >= CERT_MIN_DAYS ))
+}
+check_disk() {
+  local used
+  used="$(df --output=pcent / | tail -n 1 | tr -dc 0-9)"
+  echo "$used % used ($(df -h --output=avail / | tail -n 1 | tr -d ' ') free)"
+  (( used < DISK_MAX ))
+}
+check_containers() {
+  # every container of the compose project runs and none is unhealthy
+  local bad
+  bad="$(docker ps -a --filter label=com.docker.compose.project=openwebmap \
+    --format '{{.Label "com.docker.compose.service"}} {{.State}} {{.Status}}' |
+    awk '$2 != "running" || /\(unhealthy\)/ { print $1 " " $2 }' | sort | paste -sd, -)" || return 1
+  [[ -z $bad ]] && { echo "all running"; return 0; }
+  echo "$bad"
+  return 1
+}
+
+CHECKS=(page search route transit places tiles traffic cert disk containers)
+declare -A detail
+failed=()
+run_check() { # name → detail[name], 0/1
+  local out rc
+  out="$("check_$1" 2>&1)"
+  rc=$?
+  detail[$1]="${out//$'\n'/ }"
+  return $rc
+}
+for c in "${CHECKS[@]}"; do run_check "$c" || failed+=("$c"); done
+if [[ ${#failed[@]} -gt 0 ]]; then
+  sleep "${MONITOR_RETRY_S:-30}"
+  again=()
+  for c in "${failed[@]}"; do run_check "$c" || again+=("$c"); done
+  failed=("${again[@]}")
+fi
+
+{
+  if [[ ${#failed[@]} -eq 0 ]]; then echo "OK $SITE"; else echo "FAILED $SITE: ${failed[*]}"; fi
+  for c in "${CHECKS[@]}"; do
+    s=ok
+    [[ " ${failed[*]} " == *" $c "* ]] && s=FAIL
+    printf '%-4s %-10s %s\n' "$s" "$c" "${detail[$c]:-}"
+  done
+  [[ -f /var/run/reboot-required ]] && echo "note: a reboot is pending (/var/run/reboot-required)"
+} | tee "$TMP/report"
+
+if [[ ${1:-} != dry ]]; then
+  if [[ -z ${MONITOR_PING_URL:-} ]]; then
+    echo "MONITOR_PING_URL not set in $CONF: not reported" >&2
+  else
+    suffix=""
+    [[ ${#failed[@]} -gt 0 ]] && suffix=/fail
+    curl -fsS --max-time 10 --retry 3 -o /dev/null --data-binary @"$TMP/report" \
+      "${MONITOR_PING_URL%/}$suffix" || echo "could not report to the ping URL" >&2
+  fi
+fi
+[[ ${#failed[@]} -eq 0 ]]

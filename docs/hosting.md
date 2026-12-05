@@ -248,7 +248,11 @@ It updates the system, creates the user `owm` (uid 1000, in the `docker` group, 
 ssh keys), turns off password logins, sets up a firewall (nftables: only 22, 80 and 443 TCP
 and 443 UDP; its own table, so Docker's rules survive a firewall restart), automatic security
 updates without automatic reboots, and Docker from Docker's repository with
-`"userland-proxy": false`. Safe to run again. Everything after that runs as `owm`.
+`"userland-proxy": false`. It also keeps the hostname across reboots (netcup's image has
+cloud-init, which would reset it) and turns on lingering for `owm`, so its systemd user
+timers run with nobody logged in. Safe to run again. Everything after that runs as `owm`;
+the daily timetable refresh is then `scripts/data/install-transit-timer.sh` plus the
+memory drop-in ([Updating data](#updating-data)).
 
 If netcup's image install didn't take the ssh key (keys saved under "SSH Keys" in the panel
 only apply to installs that offer them): Access → Set Root Password sets a password through
@@ -320,6 +324,37 @@ on the box (which would compile Rust and bundle the app next to the running serv
 Without a registry the old way still works: leave `compose.images.yml` out and compose
 builds the images on the box (`up -d --build`).
 
+## Monitoring
+
+The box checks itself every 5 minutes and reports to a Healthchecks-style ping URL
+(healthchecks.io's free plan, or a self-hosted Healthchecks), which emails when a report says
+"failed" **or when none comes** (box down, hung, offline, timer broken):
+
+- `scripts/monitor/check.sh` asks the public site what a visitor would: the page, a search,
+  a car route and a transit plan (Berlin Hbf → Potsdam Hbf), places, a tile range request
+  and the traffic feeds (fails only when no feed got through for 15 min; feeds that are down
+  are listed in the report). On the box: the certificate (fails under 14 days left: Caddy
+  renews at 30), disk use (fails from 85 %) and the compose containers (all running, none
+  unhealthy). A failed check is tried again after 30 s before it counts (the daily timetable
+  swap restarts MOTIS for ~20 s). `check.sh dry` only prints.
+- The daily timetable refresh reports its start and exit status
+  (`scripts/monitor/ping-transit.sh`, hooked into `owm-transit-refresh`), so a failed run, a
+  run that hangs, and a day without one alert as well.
+
+Setup, as `owm` on the box: put the two ping URLs into `~/.config/openwebmap/monitor.env`
+(`MONITOR_PING_URL=…`, `TRANSIT_PING_URL=…`), then `scripts/monitor/install.sh` (systemd user
+timer `owm-monitor`; log: `journalctl --user -u owm-monitor`; `remove` takes it out). The
+checks on healthchecks.io: the site with period 5 min and grace 5 min, the refresh with the
+cron schedule `0 5 * * *` UTC and grace 2 h (a run starts up to 20 min late, DELFI's
+download can take ~25 min).
+
+What it doesn't see: problems only outside the box (its checks reach the site through
+the public name, but over the box's own network stack, so a firewall rule or a routing
+problem that only hits visitors stays hidden), and slow answers. An external HTTP
+monitor (UptimeRobot or similar) would close that gap.
+
+On openwebmap.org since 2026-12-05 (healthchecks.io, the account's email).
+
 ## Protecting the free service
 
 - Behind Cloudflare: a rate-limiting rule on `/api/route`, `/api/search` and `/api/transit` (free plan
@@ -364,9 +399,11 @@ nightly upload; `remove` takes it out again). A user timer needs lingering on a 
 logs in to: `sudo loginctl enable-linger <user>`. Log: `journalctl --user -u
 owm-transit-refresh`. The import itself peaked at 7.8–8.5 GB (four runs on 2026-12-04; container limit
 `TRANSIT_IMPORT_MEM=11g` plus up to 12 GB swap) next to the running stack on a 32 GB machine;
-on a 16 GB box with every service running that leaves too little, so **measure it there
-before scheduling it** (`TRANSIT_IMPORT_MEM` lower, with swap, or the transit import on
-another machine and only the swap on the server). Each import restarts `motis` and `transit`
+on the 16 GB box (openwebmap.org, no swap; measured 2026-12-05 with every service running)
+it peaked at 8.4 GB in 3 min, with 2.1 GB still available at the lowest point, and was
+killed at a 6 GB limit. The timer there runs with `TRANSIT_IMPORT_MEM=9g` (drop-in
+`~/.config/systemd/user/owm-transit-refresh.service.d/memory.conf`): an import that needs
+more is killed in its own container, and the live data stays as it was. Each import restarts `motis` and `transit`
 (a few seconds, then a minute or two without Dutch delays while the transit service fetches
 the realtime feeds again). It swaps like `remote-build.sh` does (`swap-staged.sh`: a plan
 through the gateway, else the previous data back), from its own staging directory
