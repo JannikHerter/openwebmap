@@ -846,7 +846,7 @@ describe("road shields", () => {
     // Counts the work rather than timing it: a `var` read again evaluates its expression again,
     // and that reads the road's properties again. A wall-clock limit failed whenever the machine
     // was busy (a road took 26-90 ms under load, 3-5 ms on a quiet one).
-    const reads = (country: ShieldCountry, properties: Props) => {
+    const reads = (country: ShieldCountry, properties: Props, zoom: number) => {
       const parsed = shieldSlots(country).flatMap((slot) => {
         const l = layer(country, slot);
         return ["text-field", "icon-image", "text-offset"]
@@ -866,18 +866,21 @@ describe("road shields", () => {
         },
       });
       const feature = { type: "LineString", properties: counted, geometry: [] } as never;
-      for (const p of parsed) p.evaluate({ zoom: 12 }, feature);
+      for (const p of parsed) p.evaluate({ zoom }, feature);
       return count;
     };
-    // DE 8,300 and 6,000 reads, BE 14,700 and 10,300; a road with one number ~1,100. The layered
-    // `let`s before read 1.3 million (DE) and 4.1 million (BE) times, took 120 ms and more, and
-    // Köln's tiles never finished loading. Each read stands for 0.2–0.4 µs of evaluating
-    // (12th-gen Intel), so the limit is about the 20 ms a road may take.
+    // At zoom 12: DE 8,300 and 6,000 reads, BE 14,700 and 10,300 (zoom 10, where Germany adds
+    // the E shields: up to 12,000); a road with one number ~1,100. The layered `let`s before read
+    // 1.3 million (DE) and 4.1 million (BE) times, took 120 ms and more, and Köln's tiles never
+    // finished loading. The limit sits between the two. (Measured on both: 0.2–0.4 µs of
+    // evaluating per read, so roughly 20 ms; a new kind of expression may cost more per read.)
     for (const country of ["DE", "BE"] as const) {
       for (const properties of [road, onlyE]) {
-        const n = reads(country, properties);
-        expect(n, country).toBeGreaterThan(0); // MapLibre still reads through the proxy
-        expect(n, country).toBeLessThan(50_000);
+        for (const zoom of [10, 12]) {
+          const n = reads(country, properties, zoom);
+          expect(n, `${country} z${zoom}`).toBeGreaterThan(0); // MapLibre reads through the proxy
+          expect(n, `${country} z${zoom}`).toBeLessThan(50_000);
+        }
       }
     }
   });
