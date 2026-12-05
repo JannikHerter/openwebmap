@@ -1,15 +1,15 @@
 package org.openwebmap.app.ui
 
-import org.openwebmap.app.core.offline.OfflineRegion
-import androidx.compose.ui.platform.LocalContext
-import androidx.compose.material3.TextButton
-import androidx.compose.animation.shrinkVertically
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.expandVertically
-import androidx.compose.animation.AnimatedVisibility
 import android.text.format.Formatter
 import androidx.annotation.DrawableRes
+import androidx.annotation.StringRes
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -25,26 +25,28 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AssistChip
-import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.ui.graphics.Color
-import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.SmallFloatingActionButton
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -52,32 +54,32 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import org.openwebmap.app.R
 import org.openwebmap.app.core.model.Category
+import org.openwebmap.app.core.model.IMAGERY_YEARS
+import org.openwebmap.app.core.model.MapLayers
 import org.openwebmap.app.core.model.Place
 import org.openwebmap.app.core.model.PlaceLabel
+import org.openwebmap.app.core.offline.OfflineRegion
 import org.openwebmap.app.data.BaseLayer
 import org.openwebmap.app.data.Places
 import org.openwebmap.app.data.Prefs
-import androidx.annotation.StringRes
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.HorizontalDivider
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.foundation.background
-import androidx.compose.ui.semantics.selected
-import org.openwebmap.app.core.model.MapLayers
-import org.openwebmap.app.core.model.IMAGERY_YEARS
 
 /* What sits on the map: the phone's search bar and chips, the sheet, the map buttons. */
 
@@ -98,7 +100,7 @@ fun HomeTopBar(vm: AppViewModel, saved: Places, offer: OfflineRegion?, near: Pla
         Surface(
             Modifier.padding(start = 12.dp, end = 12.dp, top = 8.dp).fillMaxWidth().testTag("searchBar"),
             shape = RoundedCornerShape(28.dp),
-            shadowElevation = 4.dp,
+            shadowElevation = MAP_ELEVATION,
             color = MaterialTheme.colorScheme.surface,
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -147,7 +149,7 @@ private fun OfflineOffer(offer: OfflineRegion?, onDownload: () -> Unit, onClose:
         Surface(
             Modifier.padding(start = 12.dp, end = 12.dp, top = 8.dp).fillMaxWidth().testTag("offlineOffer"),
             shape = RoundedCornerShape(16.dp),
-            shadowElevation = 4.dp,
+            shadowElevation = MAP_ELEVATION,
             color = MaterialTheme.colorScheme.surface,
         ) {
             Row(Modifier.padding(start = 16.dp, top = 2.dp, bottom = 2.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -185,26 +187,29 @@ fun ShortcutChips(
     near: Place? = null,
     /** A first chip that searches around `near` (where no search bar is above it). */
     withSearch: Boolean = false,
+    /** Over the map (raised, white) or in a panel (flat, outlined). */
+    onMap: Boolean = true,
 ) {
     val content: @Composable () -> Unit = {
-        if (withSearch) MapChip(R.drawable.ic_search, stringResource(R.string.search)) { vm.openSearch(near = near) }
+        if (withSearch) MapChip(R.drawable.ic_search, stringResource(R.string.search), onMap) { vm.openSearch(near = near) }
         // where the car was parked, first (web: HomePanel.tsx `ParkedCar`, shown on phones too)
         val parked = vm.prefs.collectAsStateWithLifecycle().value.parked
         if (near == null && parked != null) {
             val context = LocalContext.current
             val name = stringResource(R.string.parkedCar)
             val since = stringResource(R.string.parkedSince, clockTime(context, parked.atMs))
-            MapChip(R.drawable.ic_parking, name, Modifier.testTag("parkedCar")) { vm.showPlace(parkedPlace(parked, name, since)) }
+            MapChip(R.drawable.ic_parking, name, onMap, Modifier.testTag("parkedCar")) { vm.showPlace(parkedPlace(parked, name, since)) }
         }
         if (near == null) for (label in PlaceLabel.entries) {
             val place = saved.saved.firstOrNull { it.label == label }?.place ?: continue
             MapChip(
                 if (label == PlaceLabel.HOME) R.drawable.ic_home else R.drawable.ic_work,
                 stringResource(if (label == PlaceLabel.HOME) R.string.home else R.string.work),
+                onMap,
             ) { vm.directionsTo(place) }
         }
         for (category in Category.entries.filterNot { it.searchOnly }) {
-            MapChip(category.icon, stringResource(category.label)) { vm.openCategory(category, near) }
+            MapChip(category.icon, stringResource(category.label), onMap) { vm.openCategory(category, near) }
         }
     }
     if (scroll) {
@@ -221,18 +226,29 @@ fun ShortcutChips(
     }
 }
 
+/**
+ * A shortcut: a pill like the search bar above it. Over the map it is raised and white, as the
+ * search bar and the map buttons; in a panel it is flat with an outline, as the panel's chips.
+ */
 @Composable
-private fun MapChip(@DrawableRes icon: Int, label: String, modifier: Modifier = Modifier, onClick: () -> Unit) {
+private fun MapChip(@DrawableRes icon: Int, label: String, onMap: Boolean, modifier: Modifier = Modifier, onClick: () -> Unit) {
     AssistChip(
         onClick = onClick,
         modifier = modifier,
-        label = { Text(label) },
-        leadingIcon = { OwmIcon(icon, null, size = 18.dp) },
-        colors = androidx.compose.material3.AssistChipDefaults.assistChipColors(containerColor = MaterialTheme.colorScheme.surface),
-        elevation = androidx.compose.material3.AssistChipDefaults.assistChipElevation(elevation = 2.dp),
-        border = null,
+        label = { Text(label, maxLines = 1) },
+        leadingIcon = { OwmIcon(icon, null, size = 18.dp, tint = MaterialTheme.colorScheme.primary) },
+        shape = CircleShape,
+        colors = androidx.compose.material3.AssistChipDefaults.assistChipColors(
+            containerColor = MaterialTheme.colorScheme.surface,
+            labelColor = MaterialTheme.colorScheme.onSurface,
+        ),
+        elevation = androidx.compose.material3.AssistChipDefaults.assistChipElevation(elevation = if (onMap) MAP_ELEVATION else 0.dp),
+        border = if (onMap) null else BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
     )
 }
+
+/** The shadow of everything that floats over the map: search bar, chips, buttons. */
+internal val MAP_ELEVATION = 3.dp
 
 @Composable
 fun MapButtons(
@@ -298,59 +314,68 @@ fun MapButtons(
         if (kotlin.math.abs(bearing) > 1 && kotlin.math.abs(bearing - 360) > 1) {
             MapButton(R.drawable.ic_north, stringResource(R.string.resetNorth), onNorth, rotation = -bearing.toFloat())
         }
-        if (showZoom) {
-            MapButton(R.drawable.ic_plus, stringResource(R.string.zoomIn), { onZoom(1.0) })
-            MapButton(R.drawable.ic_minus, stringResource(R.string.zoomOut), { onZoom(-1.0) })
-        }
-        Box {
-            MapButton(R.drawable.ic_layers, stringResource(R.string.layers), { layersOpen = true })
-            DropdownMenu(expanded = layersOpen, onDismissRequest = { layersOpen = false }) {
-                DropdownMenuItem(
-                    text = { Text(stringResource(R.string.layerTraffic)) },
-                    onClick = { onTraffic(!prefs.showTraffic) },
-                    leadingIcon = { OwmIcon(R.drawable.ic_traffic, null) },
-                    trailingIcon = { Switch(checked = prefs.showTraffic, onCheckedChange = null) },
-                )
-                DropdownMenuItem(
-                    text = { Text(stringResource(R.string.trafficSources)) },
-                    onClick = {
-                        layersOpen = false
-                        onTrafficSources()
-                    },
-                    leadingIcon = { OwmIcon(R.drawable.ic_info, null) },
-                    modifier = Modifier.testTag("trafficSources"),
-                )
-                DropdownMenuItem(
-                    text = { Text(stringResource(R.string.layerSatellite)) },
-                    onClick = { onBaseLayer(if (prefs.baseLayer == BaseLayer.SATELLITE) BaseLayer.MAP else BaseLayer.SATELLITE) },
-                    leadingIcon = { OwmIcon(R.drawable.ic_satellite, null) },
-                    trailingIcon = { Switch(checked = prefs.baseLayer == BaseLayer.SATELLITE, onCheckedChange = null) },
-                )
-                DropdownMenuItem(
-                    text = { Text(stringResource(R.string.layerRadar)) },
-                    onClick = { onRadar(!prefs.radar) },
-                    leadingIcon = { OwmIcon(R.drawable.ic_rain, null) },
-                    trailingIcon = { Switch(checked = prefs.radar, onCheckedChange = null) },
-                    modifier = Modifier.testTag("layerRadar"),
-                )
-                if (prefs.baseLayer == BaseLayer.SATELLITE) {
-                    // aerial photos of an earlier year, in the Netherlands (web: the layer panel's year)
+        if (showZoom) ZoomButtons(onZoom)
+        MapButton(R.drawable.ic_layers, stringResource(R.string.layers), { layersOpen = true })
+        // a sheet from below, as Material's maps: eleven switches were too many for a menu
+        // (it covered the map it changes and scrolled on small phones)
+        if (layersOpen) {
+            ModalBottomSheet(
+                onDismissRequest = { layersOpen = false },
+                sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+                modifier = Modifier.testTag("layersSheet"),
+            ) {
+                Column(Modifier.verticalScroll(rememberScrollState()).padding(bottom = 16.dp)) {
                     Text(
-                        stringResource(R.string.imageryYear),
-                        Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        stringResource(R.string.layers),
+                        Modifier.padding(start = 24.dp, end = 24.dp, bottom = 8.dp).semantics { heading() },
+                        style = MaterialTheme.typography.titleLarge,
                     )
-                    Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        for (year in listOf(0) + IMAGERY_YEARS) {
-                            FilterChip(
-                                selected = layers.imageryYear == year,
-                                onClick = { onLayers(layers.copy(imageryYear = year)) },
-                                label = { Text(if (year == 0) stringResource(R.string.imageryCurrent) else year.toString()) },
-                                modifier = Modifier.testTag("imageryYear$year"),
-                            )
+                    DropdownMenuItem(
+                        text = { Text(stringResource(R.string.layerTraffic)) },
+                        onClick = { onTraffic(!prefs.showTraffic) },
+                        leadingIcon = { OwmIcon(R.drawable.ic_traffic, null) },
+                        trailingIcon = { Switch(checked = prefs.showTraffic, onCheckedChange = null) },
+                    )
+                    DropdownMenuItem(
+                        text = { Text(stringResource(R.string.trafficSources)) },
+                        onClick = {
+                            layersOpen = false
+                            onTrafficSources()
+                        },
+                        leadingIcon = { OwmIcon(R.drawable.ic_info, null) },
+                        modifier = Modifier.testTag("trafficSources"),
+                    )
+                    DropdownMenuItem(
+                        text = { Text(stringResource(R.string.layerSatellite)) },
+                        onClick = { onBaseLayer(if (prefs.baseLayer == BaseLayer.SATELLITE) BaseLayer.MAP else BaseLayer.SATELLITE) },
+                        leadingIcon = { OwmIcon(R.drawable.ic_satellite, null) },
+                        trailingIcon = { Switch(checked = prefs.baseLayer == BaseLayer.SATELLITE, onCheckedChange = null) },
+                    )
+                    DropdownMenuItem(
+                        text = { Text(stringResource(R.string.layerRadar)) },
+                        onClick = { onRadar(!prefs.radar) },
+                        leadingIcon = { OwmIcon(R.drawable.ic_rain, null) },
+                        trailingIcon = { Switch(checked = prefs.radar, onCheckedChange = null) },
+                        modifier = Modifier.testTag("layerRadar"),
+                    )
+                    if (prefs.baseLayer == BaseLayer.SATELLITE) {
+                        // aerial photos of an earlier year, in the Netherlands (web: the layer panel's year)
+                        Text(
+                            stringResource(R.string.imageryYear),
+                            Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            for (year in listOf(0) + IMAGERY_YEARS) {
+                                FilterChip(
+                                    selected = layers.imageryYear == year,
+                                    onClick = { onLayers(layers.copy(imageryYear = year)) },
+                                    label = { Text(if (year == 0) stringResource(R.string.imageryCurrent) else year.toString()) },
+                                    modifier = Modifier.testTag("imageryYear$year"),
+                                )
+                            }
                         }
-                    }
                 }
                 HorizontalDivider()
                 LayerSwitch(R.string.layerTerrain, R.drawable.ic_mountain, layers.terrain, "layerTerrain") { onLayers(layers.copy(terrain = !layers.terrain)) }
@@ -363,16 +388,18 @@ fun MapButtons(
                     layersOpen = false
                     on3d()
                 }
+                }
             }
         }
         val locateLabel = stringResource(R.string.locate)
         val followingLabel = stringResource(R.string.followingLocation)
-        SmallFloatingActionButton(
-            onClick = onLocate,
-            modifier = Modifier.size(48.dp).testTag("locate").semantics { if (following) stateDescription = followingLabel },
-            containerColor = MaterialTheme.colorScheme.surface,
-            contentColor = if (following) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
-        ) { OwmIcon(R.drawable.ic_locate, locateLabel) }
+        MapButton(
+            R.drawable.ic_locate,
+            locateLabel,
+            onLocate,
+            modifier = Modifier.testTag("locate").semantics { if (following) stateDescription = followingLabel },
+            tint = if (following) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+        )
     }
 }
 
@@ -457,14 +484,44 @@ private fun MapCreditsDialog(satellite: Boolean, radar: Boolean, onClose: () -> 
     )
 }
 
+/** A round white button over the map, with the shadow of the search bar and the chips. */
 @Composable
-private fun MapButton(@DrawableRes icon: Int, label: String, onClick: () -> Unit, rotation: Float = 0f) {
-    SmallFloatingActionButton(
+private fun MapButton(
+    @DrawableRes icon: Int,
+    label: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    rotation: Float = 0f,
+    tint: Color = MaterialTheme.colorScheme.onSurface,
+) {
+    Surface(
         onClick = onClick,
-        modifier = Modifier.size(48.dp),
-        containerColor = MaterialTheme.colorScheme.surface,
-        contentColor = MaterialTheme.colorScheme.onSurface,
-    ) { OwmIcon(icon, label, Modifier.rotate(rotation)) }
+        modifier = modifier.size(48.dp),
+        shape = CircleShape,
+        color = MaterialTheme.colorScheme.surface,
+        contentColor = tint,
+        shadowElevation = MAP_ELEVATION,
+    ) {
+        Box(contentAlignment = Alignment.Center) { OwmIcon(icon, label, Modifier.rotate(rotation)) }
+    }
+}
+
+/** Zooming in and out: one pill, as on other maps (wide windows only: phones pinch). */
+@Composable
+private fun ZoomButtons(onZoom: (Double) -> Unit) {
+    Surface(shape = CircleShape, color = MaterialTheme.colorScheme.surface, shadowElevation = MAP_ELEVATION) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Box(
+                Modifier.size(48.dp).clickable(role = Role.Button) { onZoom(1.0) },
+                contentAlignment = Alignment.Center,
+            ) { OwmIcon(R.drawable.ic_plus, stringResource(R.string.zoomIn)) }
+            HorizontalDivider(Modifier.width(28.dp), color = MaterialTheme.colorScheme.outlineVariant)
+            Box(
+                Modifier.size(48.dp).clickable(role = Role.Button) { onZoom(-1.0) },
+                contentAlignment = Alignment.Center,
+            ) { OwmIcon(R.drawable.ic_minus, stringResource(R.string.zoomOut)) }
+        }
+    }
 }
 
 @Composable

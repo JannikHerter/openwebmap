@@ -17,6 +17,10 @@ import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
+import androidx.compose.ui.test.onAllNodesWithContentDescription
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -37,6 +41,7 @@ import kotlinx.coroutines.withTimeout
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -44,7 +49,9 @@ import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.openwebmap.app.core.model.Place
 import org.openwebmap.app.core.model.PlaceLabel
+import org.openwebmap.app.core.model.SavedPlace
 import org.openwebmap.app.ui.Fold
 import org.openwebmap.app.ui.PaneLayout
 import org.openwebmap.app.ui.chooseLayout
@@ -150,11 +157,39 @@ class AppFlowTest {
         compose.waitUntil(5_000) { app.container.places.places.value.saved.size == 1 }
         compose.waitUntil(5_000) { shown("starFilled") == 1 }
         assertEquals(0, shown("starEmpty"))
+        // its list and note are folded into one row until asked for
+        assertEquals(0, shown("placeNote"))
+        compose.onNodeWithTag("addDetails").performScrollTo().performClick()
+        waitForTag("placeNote")
         // looked at: first among the recent places too
         assertEquals("Rudolfplatz", app.container.places.places.value.recent.first().name)
 
         compose.onNodeWithText(app.getString(R.string.home)).performScrollTo().performClick()
         compose.waitUntil(5_000) { app.container.places.places.value.saved.first().label == PlaceLabel.HOME }
+    }
+
+    @Test
+    fun aRemovedSavedPlaceComesBackWithUndo() {
+        val cafe = Place("node/1", "Café Reichard", LngLat(6.9566, 50.9413), address = "Unter Fettenhennen 11, Köln")
+        val dom = Place("node/2", "Kölner Dom", LngLat(6.9583, 50.9413))
+        app.container.places.update {
+            it.copy(saved = listOf(SavedPlace(cafe, PlaceLabel.WORK), SavedPlace(dom)), recent = listOf(dom))
+        }
+        launch()
+        compose.onNodeWithContentDescription(app.getString(R.string.savedPlaces)).performClick()
+        waitForTag("savedList")
+        compose.onNodeWithContentDescription(app.getString(R.string.removePlace, cafe.name)).performClick()
+        compose.waitUntil(5_000) { app.container.places.places.value.saved.map { it.place.id } == listOf(dom.id) }
+        waitForText(app.getString(R.string.placeRemoved, cafe.name))
+        compose.onNodeWithText(app.getString(R.string.undo)).performClick()
+        // back where it was, with its label
+        compose.waitUntil(5_000) { app.container.places.places.value.saved == listOf(SavedPlace(cafe, PlaceLabel.WORK), SavedPlace(dom)) }
+
+        compose.onNodeWithText(app.getString(R.string.clearRecent)).performScrollTo().performClick()
+        compose.waitUntil(5_000) { app.container.places.places.value.recent.isEmpty() }
+        waitForText(app.getString(R.string.recentCleared))
+        compose.onNodeWithText(app.getString(R.string.undo)).performClick()
+        compose.waitUntil(5_000) { app.container.places.places.value.recent == listOf(dom) }
     }
 
     @Test
@@ -165,7 +200,8 @@ class AppFlowTest {
         waitForTag("directionsButton")
         compose.onNodeWithTag("directionsButton").performClick()
         waitForTag("route-0")
-        compose.onNodeWithTag("startButton").performScrollTo().performClick()
+        // in the footer pinned below the panel: always shown, no scrolling
+        compose.onNodeWithTag("startButton").performClick()
 
         waitForTag("navBanner")
         waitForTag("navInstruction")
@@ -423,6 +459,9 @@ class AppFlowTest {
         // the router's answer waits until the screen has been looked at
         val held = kotlinx.coroutines.CompletableDeferred<Unit>()
         fakeHttp().routesHeld = held
+        // the options are in a card under the Options chip
+        compose.onNodeWithTag("optionsChip").performScrollTo().performClick()
+        waitForTag("optionsCard")
         compose.onNodeWithText(app.getString(R.string.avoidTolls)).performScrollTo().performClick()
         // while the router works the panel is not emptied: the route stays, with a line above it
         compose.waitUntil(5_000) { shown("routesReloading") == 1 }
@@ -498,6 +537,43 @@ class AppFlowTest {
     }
 
     @Test
+    fun theDestinationMovesUpByItsHandlesMenuAndByDragging() {
+        org.junit.Assume.assumeFalse("the recorded places", live)
+        launch()
+        searchAndChoose("Rudolfplatz")
+        waitForTag("directionsButton")
+        compose.onNodeWithTag("directionsButton").performClick()
+        waitForTag("routeSummary")
+        compose.onNodeWithTag("addStop").performScrollTo().performClick()
+        // another of the recorded results, by another name (the stops called Rudolfplatz are one station)
+        waitForTag("searchField")
+        compose.onNodeWithTag("searchField").performTextInput("Rudolfplatz")
+        waitForText("Marie-Luise-Nikuta-Platz")
+        compose.onAllNodesWithText("Marie-Luise-Nikuta-Platz").onFirst().performClick()
+        waitForTag("stopField-0")
+        val destination = vm().ui.value.to!!.id
+        val stop = vm().ui.value.via.single().id
+        assertNotEquals(destination, stop)
+        // the destination's handle, its menu: "Move up" swaps it with the stop
+        compose.onNodeWithContentDescription(app.getString(R.string.movePoint, vm().ui.value.to!!.name)).performScrollTo().performClick()
+        compose.onNodeWithText(app.getString(R.string.moveUp)).performClick()
+        compose.waitUntil(5_000) { vm().ui.value.to?.id == stop && vm().ui.value.via.singleOrNull()?.id == destination }
+        // the new destination's handle dragged a row up puts them back
+        compose.onNodeWithContentDescription(app.getString(R.string.movePoint, vm().ui.value.to!!.name)).performScrollTo().performTouchInput {
+            down(center)
+            repeat(12) { moveBy(Offset(0f, -6.dp.toPx())) }
+            up()
+        }
+        compose.waitUntil(5_000) { vm().ui.value.to?.id == destination && vm().ui.value.via.singleOrNull()?.id == stop }
+    }
+
+    private fun vm(): AppViewModel {
+        lateinit var vm: AppViewModel
+        scenario!!.onActivity { vm = ViewModelProvider(it)[AppViewModel::class.java] }
+        return vm
+    }
+
+    @Test
     fun publicTransportListsConnectionsAndOpensOne() {
         org.junit.Assume.assumeFalse("the recorded connections", live)
         launch()
@@ -523,6 +599,8 @@ class AppFlowTest {
         // local and regional transport only: asked of MOTIS, and what it means said below
         assertNull(fakeHttp().planQueries.last()["transitModes"])
         val asked = fakeHttp().planQueries.size
+        compose.onNodeWithTag("optionsChip").performScrollTo().performClick()
+        waitForTag("regionalOnly")
         compose.onNodeWithTag("regionalOnly").performScrollTo().performClick()
         compose.waitUntil(10_000) { fakeHttp().planQueries.size > asked }
         assertTrue(fakeHttp().planQueries.last()["transitModes"].orEmpty().contains("REGIONAL_RAIL"))

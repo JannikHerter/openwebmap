@@ -167,7 +167,7 @@ OwmApp.kt      AppContainer: everything that lives as long as the process
   closures scheduled then on the route, and "route around planned closures" (the closures the
   router applies then left out of the route, `exclude_locations` in their direction; said when
   there is no way round). The web app's `closuresToAvoid` and `PlannedWorks`.
-- **Trip tools** (folded under the route options; the web app's `trip/`, ported to
+- **Trip tools** (a card opened by the "Trip tools" chip beside "Options"; the web app's `trip/`, ported to
   `core/trip/`): a round trip of a chosen length from the start (three stops on a circle, a
   new direction each time), a bike or walking trip by junction numbers (fietsknooppunten,
   Knotenpunkte: the server's `/tiles/junctions-<network>.json`, routed junction to junction and
@@ -258,10 +258,22 @@ OwmApp.kt      AppContainer: everything that lives as long as the process
 - **The phone's sheet** (`ui/Sheet.kt`): dragged anywhere on it, following the finger, it rests
   at its first rows, at half the screen or at all of its content (up to 88 %, then it
   scrolls); drawn up, its list moves the sheet before it scrolls, drawn down at its top, the
-  sheet folds. A flick goes on to the next stop; the grip folds and unfolds it. Directions open
-  with all of their content (the start button at the bottom), the other panels at half. The
-  map keeps clear what it takes once it rests. Panels fade in, the search bar slides away and
-  back, list rows and route results animate.
+  sheet folds. A flick goes on to the next stop; the grip folds and unfolds it. Panels open at
+  half. Directions have a footer pinned to the sheet's bottom (to the side panel's on wide
+  screens): the chosen route's duration, distance and arrival with Start and Steps, so folded
+  the sheet shows only that and the route is free on the map. The map keeps clear what the
+  sheet takes once it rests. Panels fade in, the search bar slides away and back, list rows
+  and route results animate.
+- **Directions** (`ui/DirectionsPanels.kt`, `ui/WaypointList.kt`): one row per point, its dot
+  like the point's marker on the map. With three or more points each has a handle: dragged,
+  the point moves (the others make room); tapped, a menu moves it up or down (TalkBack: the
+  same as actions). "My location" can move too: when it leaves the start, the trip starts at
+  the device's position (`ui/Waypoints.kt`, unit-tested). Under the mode tabs one row of pill
+  chips, each opening its card below (one at a time): "When" by car and public transport (a
+  menu: leave now, depart at, arrive by; then a date chip), "Options" (its count when some are
+  on; the chips wrap inside the card, none is out of sight) and "Trip tools".
+- **Undo**: removing a saved place from the list, or clearing the recent places, can be taken
+  back from the snackbar.
 - **Tapping the map** (as the web app's `map/MapInteractions.tsx`): a labelled place opens its
   card, a town's name the town, an empty spot (zoomed in from 9) a pin with its address; a
   long press drops a pin anywhere. While a route is planned an empty spot does nothing. A

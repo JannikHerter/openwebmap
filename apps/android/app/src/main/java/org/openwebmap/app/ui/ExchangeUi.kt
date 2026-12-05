@@ -199,6 +199,15 @@ fun SavedDetails(vm: AppViewModel, place: Place, entry: SavedPlace, saved: List<
         delay(600)
         vm.setSavedDetails(place.id, note = note)
     }
+    // folded into one row until used: two empty fields made the card look like a form to fill in
+    var open by rememberSaveable(place.id) { mutableStateOf(list.isNotEmpty() || note.isNotEmpty()) }
+    if (!open) {
+        TextButton(onClick = { open = true }, Modifier.padding(horizontal = 8.dp).testTag("addDetails")) {
+            OwmIcon(R.drawable.ic_edit, null, size = 18.dp)
+            Text(stringResource(R.string.addListOrNote), Modifier.padding(start = 8.dp))
+        }
+        return
+    }
     Column(Modifier.padding(horizontal = 16.dp).fillMaxWidth()) {
         OutlinedTextField(
             value = list,

@@ -6,6 +6,7 @@ import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
@@ -35,6 +36,7 @@ import org.openwebmap.app.ui.AppViewModel
 import org.openwebmap.app.ui.Fold
 import org.openwebmap.app.ui.OwmScreen
 import org.openwebmap.app.ui.OwmTheme
+import org.openwebmap.app.ui.isDark
 
 class MainActivity : ComponentActivity() {
     private val vm: AppViewModel by viewModels()
@@ -163,6 +165,15 @@ class MainActivity : ComponentActivity() {
         true
     }
 
+    private fun applySystemBars(dark: Boolean) {
+        val transparent = android.graphics.Color.TRANSPARENT
+        enableEdgeToEdge(
+            statusBarStyle = SystemBarStyle.auto(transparent, transparent) { dark },
+            // the scrims of enableEdgeToEdge's default, for three-button navigation
+            navigationBarStyle = SystemBarStyle.auto(LIGHT_SCRIM, DARK_SCRIM) { dark },
+        )
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
@@ -193,6 +204,10 @@ class MainActivity : ComponentActivity() {
             androidx.compose.runtime.LaunchedEffect(nav != null) {
                 if (nav != null) askForNotifications() else askedForNotifications = false
             }
+            // the app's own theme can differ from the system's: the status bar icons follow
+            // the app (dark icons over the light map, light ones over the dark map)
+            val dark = isDark(prefs.theme)
+            androidx.compose.runtime.LaunchedEffect(dark) { applySystemBars(dark) }
             OwmTheme(prefs.theme) {
                 OwmScreen(
                     vm = vm,
@@ -264,3 +279,6 @@ fun incomingFrom(intent: Intent?, serverUrl: String): Incoming? {
         else -> null
     }
 }
+
+private val LIGHT_SCRIM = android.graphics.Color.argb(0xe6, 0xFF, 0xFF, 0xFF)
+private val DARK_SCRIM = android.graphics.Color.argb(0x80, 0x1b, 0x1b, 0x1b)
