@@ -216,6 +216,10 @@ class LiveSharing(
         running = job
     }
 
+    /** How long the last share that ran was for: "Share again" starts one as long. */
+    var lastMinutes = 60
+        private set
+
     /** Starts a share of `minutes`; throws `NoLocationException` or `ApiException`. */
     suspend fun start(minutes: Int) {
         // an ended share's note stays until the new one runs: "Share again" on it shows a failure there
@@ -235,6 +239,7 @@ class LiveSharing(
             stopOnServer(created.id, created.token, expiresAt, server)
             return
         }
+        lastMinutes = minutes
         run(StoredShare(created.id, created.token, text, expiresAt, server), key)
     }
 

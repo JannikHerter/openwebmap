@@ -183,11 +183,13 @@ class LiveSharingTest {
         // the relay can't be reached: the note stays (the banner shows the failure there)
         s.http.on("/api/places/v1/live") { HttpResponse(503, "") }
         try {
-            s.sharing.start(15)
+            s.sharing.start(240)
             fail("started")
         } catch (_: ApiException) {
         }
         assertEquals(LiveStatus.ENDED, s.sharing.state.value?.status)
+        // (a share that didn't run doesn't count as the last one)
+        assertEquals(15, s.sharing.lastMinutes)
         // and then it can: a new share with a new link
         s.http.on("/api/places/v1/live") {
             HttpResponse(201, """{"id":"NewShareIdAbCdEf","token":"t2","expiresAt":"${Instant.ofEpochMilli(start + 60 * 60_000L)}"}""")
