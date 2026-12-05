@@ -1,4 +1,5 @@
 import java.net.URI
+import java.util.Properties
 
 plugins {
     alias(libs.plugins.android.application)
@@ -22,6 +23,21 @@ val releaseServerUrl = providers.gradleProperty("owm.serverUrl").orElse("https:/
  */
 val releaseLinkHost = releaseServerUrl.map { url -> url.takeIf { it.isNotEmpty() }?.let { URI(it).host } ?: "openwebmap.invalid" }
 
+/**
+ * Release signing (docs/android.md#release-signing): a properties file outside the repository
+ * with `storeFile`, `storePassword`, `keyAlias` and `keyPassword`. `-Powm.signing=<file>`,
+ * by default `~/.config/openwebmap/android-signing.properties`. Without it (CI, other
+ * machines) the release APK stays unsigned.
+ */
+val signingFile = file(
+    providers.gradleProperty("owm.signing")
+        .orElse(System.getProperty("user.home") + "/.config/openwebmap/android-signing.properties")
+        .get(),
+)
+val signingProps = signingFile.takeIf { it.isFile }?.let { f ->
+    Properties().apply { f.inputStream().use { load(it) } }
+}
+
 android {
     namespace = "org.openwebmap.app"
     compileSdk {
@@ -43,6 +59,17 @@ android {
     // needed to strip the debug symbols off that native code (127 MB per processor otherwise)
     ndkVersion = "29.0.14206865"
 
+    signingConfigs {
+        if (signingProps != null) {
+            create("release") {
+                storeFile = file(signingProps.getProperty("storeFile"))
+                storePassword = signingProps.getProperty("storePassword")
+                keyAlias = signingProps.getProperty("keyAlias")
+                keyPassword = signingProps.getProperty("keyPassword")
+            }
+        }
+    }
+
     buildTypes {
         debug {
             applicationIdSuffix = ".debug"
@@ -57,6 +84,7 @@ android {
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+            if (signingProps != null) signingConfig = signingConfigs.getByName("release")
             buildConfigField("String", "DEFAULT_SERVER_URL", "\"${releaseServerUrl.get()}\"")
             manifestPlaceholders["linkHost"] = releaseLinkHost.get()
             manifestPlaceholders["linkVerify"] = "true"

@@ -365,7 +365,32 @@ self-hoster builds it for theirs with `./gradlew :app:assembleRelease
 -Powm.serverUrl=https://maps.example.org` (`-Powm.serverUrl=` for none: the app then asks for
 one). Settings → About links to that server's imprint and privacy pages (`/impressum` and
 `/datenschutz` in German, `/legal-notice` and `/privacy` otherwise; `docs/hosting.md#legal-checklist-before-going-public`).
-Signing for releases is not set up yet.
+
+### Release signing
+
+Release builds are signed with the project's release key when
+`~/.config/openwebmap/android-signing.properties` exists (another file with
+`-Powm.signing=<file>`):
+
+```properties
+storeFile=/home/<you>/.config/openwebmap/android-release.p12
+storePassword=…
+keyAlias=openwebmap
+keyPassword=…
+```
+
+Without it (CI, other machines) `assembleRelease` makes `app-release-unsigned.apk` as before.
+The key (made 2026-12-05: RSA 4096, PKCS12, `CN=OpenWebMap, O=OpenWebMap`, valid until 2056)
+lives only on the maintainer's PC, outside the repository. **Back up both files**, together
+with the password: an app can only be updated with the key it was first published with.
+Its SHA-256 fingerprint
+`F6:57:F4:C4:3B:0B:B6:13:42:32:F7:82:7E:56:89:6A:4C:15:9E:A8:ED:47:3A:F1:F8:BA:A1:1F:86:8D:45:48`
+is `OWM_ANDROID_CERT_SHA256` on openwebmap.org (`infra/.env`), so the server vouches for the
+app's links: a signed release installed on an emulator showed `openwebmap.org: verified`
+(`adb shell pm get-app-links org.openwebmap.app`). Check an APK with `apksigner verify
+--print-certs`. With Google Play App Signing, Google signs what users get with a key of its
+own: its fingerprint (Play Console → App integrity) has to go into `assetlinks.json` as well,
+which then needs a second entry (the gateway serves one fingerprint today).
 
 ### Links
 

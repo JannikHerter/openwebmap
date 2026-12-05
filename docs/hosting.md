@@ -280,7 +280,7 @@ on the box (which would compile Rust and bundle the app next to the running serv
   OWM_IMAGES=ghcr.io/jannikherter/openwebmap      # the owner in lower case, as ghcr.io has it
   OWM_VERSION=<commit id, all 40 characters>      # the tag CI pushed
   MOTIS_IMAGE=localhost/openwebmap-motis:2.11.4-mmap
-  OWM_ANDROID_CERT_SHA256=                        # the release key's fingerprint, once there is one
+  OWM_ANDROID_CERT_SHA256=F6:57:…:45:48             # the Android release key (docs/android.md#release-signing)
   TRAFFIC_UPSTREAM=traffic:8090                   # without these two the gateway looks for
   PLACES_UPSTREAM=places:8091                     # dev servers on the host: 502 for traffic/places
   ```
