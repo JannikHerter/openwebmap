@@ -166,7 +166,7 @@ internal fun DirectionsPanel(vm: AppViewModel, ui: UiState, settings: Prefs, req
     Column(Modifier.verticalScroll(rememberScrollState()).testTag("directionsPanel")) {
         PanelHeader(stringResource(R.string.directions), onBack = { vm.back() })
         WaypointList(vm, ui, prefs)
-        // (wraps: "Reihenfolge der Stopps optimieren" doesn't fit beside "Add stop")
+        // (wraps when the two don't fit side by side: large text)
         FlowRow {
             if (!prefs.transit && ui.to != null && ui.via.size < MAX_STOPS) {
                 TextButton(onClick = { vm.pickStop() }, Modifier.padding(start = 8.dp).testTag("addStop")) {
@@ -194,7 +194,7 @@ internal fun DirectionsPanel(vm: AppViewModel, ui: UiState, settings: Prefs, req
         // when to go, the options and the trip tools: pill chips, each opening its card below; they
         // wrap instead of running off the edge of a narrow side panel or with long (German) labels
         // at the phone sheet's middle stop, all down to these chips shows, and the top of the
-        // first route (there are others to choose): with stops that is more than half the screen
+        // first route (there are others to choose): often more than half the screen, with stops more
         val essential = LocalSheetEssential.current
         val routeTopPx = with(LocalDensity.current) { 48.dp.roundToPx() }
         DisposableEffect(essential) { onDispose { essential(0) } }

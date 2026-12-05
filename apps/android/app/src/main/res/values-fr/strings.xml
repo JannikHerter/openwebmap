@@ -310,7 +310,7 @@
     <string name="truckWeight">Poids (t)</string>
     <string name="energyKwh">≈ %1$s kWh</string>
     <string name="energyPetrol">≈ %1$s l d\'essence · %2$s kg de CO₂</string>
-    <string name="optimizeStops">Optimiser l\'ordre des étapes</string>
+    <string name="optimizeStops">Optimiser les étapes</string>
     <string name="optimizing">Optimisation…</string>
     <string name="optimizeFailed">Les étapes n\'ont pas pu être optimisées.</string>
     <string name="evRange">Voiture électrique : autonomie (km)</string>

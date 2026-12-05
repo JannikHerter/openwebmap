@@ -37,6 +37,17 @@ class WaypointsTest {
     }
 
     @Test
+    fun `the position of a swapped trip never becomes a stop`() {
+        val here = p("here").copy(isMyLocation = true)
+        // a swapped trip with a stop: the stop to my position's place, or my position up, is refused
+        assertNull(reorderWaypoints(a, listOf(b), here, 2, 1))
+        assertNull(reorderWaypoints(a, listOf(b), here, 1, 2))
+        // to the start and back is fine
+        assertEquals(Waypoints(here, listOf(a), b), reorderWaypoints(a, listOf(b), here, 2, 0))
+        assertEquals(Waypoints(a, listOf(b), here), reorderWaypoints(here, listOf(a), b, 0, 2))
+    }
+
+    @Test
     fun `the points behind my location still move`() {
         assertEquals(Waypoints(null, listOf(c, b), d), reorderWaypoints(null, listOf(b, c), d, 1, 2))
         assertEquals(Waypoints(null, listOf(d), b), reorderWaypoints(null, listOf(b), d, 2, 1))

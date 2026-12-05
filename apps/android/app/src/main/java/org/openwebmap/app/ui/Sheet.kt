@@ -40,13 +40,18 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.node.ModifierNodeElement
+import androidx.compose.ui.node.requireLayoutCoordinates
+import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.relocation.BringIntoViewModifierNode
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.Role
@@ -56,6 +61,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.toSize
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import org.openwebmap.app.R
@@ -100,7 +106,9 @@ private const val FLING_PX_S = 1200f
  * it (also on its list: drawn up, the sheet grows before the list scrolls; drawn down at the
  * top of the list, it shrinks) and rests at its first rows, at `midHeight` or at all of its
  * content (up to `maxHeight`, then the content scrolls). A flick goes on to the next stop;
- * tapping the grip folds and unfolds it. Changes of its content's height are animated.
+ * tapping the grip unfolds it, opens it all the way when content is cut off at the middle stop,
+ * and folds it otherwise. What asks to be seen below its edge (keyboard focus, a card opened)
+ * raises it. Changes of its content's height are animated.
  *
  * A `footer` stays at the bottom edge of the sheet at every height, the content scrolling
  * above it: what the panel is for (directions: the chosen route and "Start") is always at hand,
@@ -282,8 +290,11 @@ private fun SheetBody(
             }
         }
     }
-    val handleLabel = stringResource(if (collapsed) R.string.expandPanel else R.string.collapsePanel)
-    val expandLabel = stringResource(R.string.expandPanel)
+    val shownPx: () -> Float = remember { { heightPx } }
+    // at the middle stop with more below its edge, the grip opens all of it (as Material's drag
+    // handle goes through the stops): a visible way to the rest, not only the drag
+    val cutOff = !collapsed && stop == SheetStop.MID && contentPx > midPx + 1
+    val handleLabel = stringResource(if (collapsed || cutOff) R.string.expandPanel else R.string.collapsePanel)
     val collapseLabel = stringResource(R.string.collapsePanel)
     Surface(
         Modifier.fillMaxWidth().testTag("panel")
@@ -300,14 +311,17 @@ private fun SheetBody(
         Column(Modifier.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal))) {
             Box(
                 Modifier.fillMaxWidth()
-                    .clickable(role = Role.Button, onClickLabel = handleLabel) { folded(!collapsed) }
+                    .clickable(role = Role.Button, onClickLabel = handleLabel) {
+                        when {
+                            collapsed -> folded(false)
+                            cutOff -> raise()
+                            else -> folded(true)
+                        }
+                    }
                     .semantics {
                         contentDescription = handleLabel
-                        // tapping folds and unfolds; from the middle, all of it is one action away too
-                        customActions = buildList {
-                            if (stop != SheetStop.FULL) add(CustomAccessibilityAction(expandLabel) { raise(); true })
-                            if (stop != SheetStop.PEEK) add(CustomAccessibilityAction(collapseLabel) { folded(true); true })
-                        }
+                        // the tap opens all of it there: folding is one action away
+                        if (cutOff) customActions = listOf(CustomAccessibilityAction(collapseLabel) { folded(true); true })
                     }
                     .height(HANDLE_HEIGHT),
                 contentAlignment = Alignment.Center,
@@ -329,12 +343,39 @@ private fun SheetBody(
                     Modifier.fillMaxWidth()
                         .wrapContentHeight(Alignment.Top, unbounded = true)
                         .heightIn(max = maxHeight)
-                        .onSizeChanged { contentPx = it.height.toFloat() },
+                        .onSizeChanged { contentPx = it.height.toFloat() }
+                        .then(RaiseToShowElement(shownPx, raise)),
                 ) {
                     CompositionLocalProvider(LocalRaiseSheet provides raise) { content() }
                 }
             }
             footer?.invoke()
         }
+    }
+}
+
+/**
+ * Raises the sheet when something in its content asks to be seen (keyboard focus moved to it,
+ * a `BringIntoViewRequester`) but lies below the sheet's visible edge: the content is laid out
+ * at its own height and cut off, so a scrolling list inside sees it as already on screen.
+ */
+private class RaiseToShowElement(val shown: () -> Float, val raise: () -> Unit) : ModifierNodeElement<RaiseToShowNode>() {
+    override fun create() = RaiseToShowNode(shown, raise)
+
+    override fun update(node: RaiseToShowNode) {
+        node.shown = shown
+        node.raise = raise
+    }
+
+    override fun equals(other: Any?) = other is RaiseToShowElement && other.shown === shown && other.raise === raise
+
+    override fun hashCode() = 31 * shown.hashCode() + raise.hashCode()
+}
+
+private class RaiseToShowNode(var shown: () -> Float, var raise: () -> Unit) : Modifier.Node(), BringIntoViewModifierNode {
+    override suspend fun bringIntoView(childCoordinates: LayoutCoordinates, boundsProvider: () -> Rect?) {
+        val rect = boundsProvider() ?: Rect(Offset.Zero, childCoordinates.size.toSize())
+        val bottom = requireLayoutCoordinates().localPositionOf(childCoordinates, rect.bottomLeft).y
+        if (bottom > shown() + 1) raise()
     }
 }

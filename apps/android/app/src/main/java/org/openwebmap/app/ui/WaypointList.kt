@@ -164,8 +164,9 @@ internal fun WaypointList(vm: AppViewModel, ui: UiState, prefs: org.openwebmap.a
                         lifted = lifted,
                         reorderable = reorderable,
                         movable = i >= first,
-                        canMoveUp = i > first,
-                        canMoveDown = i < points.lastIndex,
+                        // (not where "my location" would become a stop)
+                        canMoveUp = i > first && reorderWaypoints(ui.from, ui.via, ui.to, i, i - 1) != null,
+                        canMoveDown = i < points.lastIndex && reorderWaypoints(ui.from, ui.via, ui.to, i, i + 1) != null,
                         onPick = {
                             when (point.kind) {
                                 PointKind.START -> vm.openSearch(SearchTarget.FROM)
