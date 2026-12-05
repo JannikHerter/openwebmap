@@ -470,7 +470,7 @@ const val MAX_STOPS = 8
 /** From this zoom on the map is at a place, not a country: a region there is offered. */
 private const val OFFER_MIN_ZOOM = 9.0
 
-enum class Notice { NO_LOCATION, LOCATION_OFF, LOCATION_REFUSED, SERVER_SAVED, SERVER_INVALID, TRIP_RUNNING, LOCAL_NETWORK_REFUSED, TRANSFER_NONE }
+enum class Notice { NO_LOCATION, LOCATION_OFF, LOCATION_REFUSED, SERVER_SAVED, TRIP_RUNNING, LOCAL_NETWORK_REFUSED, TRANSFER_NONE }
 
 class AppViewModel(app: Application) : AndroidViewModel(app) {
     private val c = (app as OwmApp).container
@@ -2493,13 +2493,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun setMapLayers(layers: MapLayers) = c.settings.update { it.copy(layers = layers.checked()) }
     fun setSimulate(simulate: Boolean) = c.settings.update { it.copy(simulate = simulate) }
 
-    /** Saves the server address if it is one; tells the user either way. */
+    /** Saves the server address if it is one (and says so); false for one that is not. */
     fun setServerUrl(text: String): Boolean {
-        val url = normalizeServerUrl(text)
-        if (url == null) {
-            _notices.trySend(Notice.SERVER_INVALID)
-            return false
-        }
+        // a refused address is shown at the field (ServerField)
+        val url = normalizeServerUrl(text) ?: return false
         c.settings.update { it.copy(serverUrl = url) }
         trafficFeed.reset()
         syncRadar()

@@ -67,8 +67,11 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.error
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -867,26 +870,47 @@ private fun SavedPanel(vm: AppViewModel, saved: Places) {
     }
 }
 
+/**
+ * The server address with its Save button. A refused address is said under the field, not in a
+ * snackbar: the snackbar sits at the bottom edge, where the Save button is after scrolling to it,
+ * and would cover it while the address is corrected.
+ */
 @Composable
-fun ServerField(initial: String, onSave: (String) -> Unit) {
+fun ServerField(initial: String, onSave: (String) -> Boolean) {
     val text = remember(initial) { androidx.compose.runtime.mutableStateOf(initial) }
+    val invalid = remember(initial) { androidx.compose.runtime.mutableStateOf(false) }
     val keyboard = LocalSoftwareKeyboardController.current
+    val invalidText = stringResource(R.string.serverInvalid)
+    val save = {
+        keyboard?.hide()
+        invalid.value = !onSave(text.value)
+    }
     Column(Modifier.padding(horizontal = 16.dp)) {
         OutlinedTextField(
             value = text.value,
-            onValueChange = { text.value = it.take(200) },
-            modifier = Modifier.fillMaxWidth().testTag("serverField"),
+            onValueChange = {
+                text.value = it.take(200)
+                invalid.value = false
+            },
+            modifier = Modifier.fillMaxWidth().testTag("serverField")
+                .semantics { if (invalid.value) error(invalidText) },
             label = { Text(stringResource(R.string.serverAddress)) },
             placeholder = { Text("https://maps.example.org") },
             singleLine = true,
+            isError = invalid.value,
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done, autoCorrectEnabled = false, keyboardType = androidx.compose.ui.text.input.KeyboardType.Uri),
-            keyboardActions = KeyboardActions(onDone = {
-                keyboard?.hide()
-                onSave(text.value)
-            }),
+            keyboardActions = KeyboardActions(onDone = { save() }),
         )
+        if (invalid.value) {
+            Text(
+                invalidText,
+                Modifier.padding(top = 4.dp).testTag("serverError").semantics { liveRegion = LiveRegionMode.Polite },
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.error,
+            )
+        }
         Text(stringResource(R.string.serverHint), Modifier.padding(top = 4.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Button(onClick = { keyboard?.hide(); onSave(text.value) }, Modifier.padding(top = 8.dp).testTag("serverSave")) {
+        Button(onClick = save, Modifier.padding(top = 8.dp).testTag("serverSave")) {
             Text(stringResource(R.string.save))
         }
     }

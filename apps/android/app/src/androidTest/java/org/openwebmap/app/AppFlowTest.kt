@@ -1,6 +1,9 @@
 package org.openwebmap.app
 
 import android.content.Intent
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.onChildren
@@ -17,11 +20,11 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performImeAction
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
 import androidx.test.core.app.ActivityScenario
+import androidx.test.espresso.Espresso
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -281,14 +284,25 @@ class AppFlowTest {
         // (near the end of the settings: scrolled to, as a user would)
         compose.onNodeWithTag("serverSave").performScrollTo()
         compose.onNodeWithTag("serverField").performTextReplacement("ftp://maps.example.org")
+        // the keyboard that came up moves the button while it slides in, past the test's idle
+        // wait: closed, Save is at the bottom edge again and stays put for the click
+        Espresso.closeSoftKeyboard()
         compose.onNodeWithTag("serverSave").performScrollTo().performClick()
-        waitForText(app.getString(R.string.serverInvalid))
+        // said at the field: a snackbar would cover the Save button, which is at the bottom edge
+        // after scrolling to it on a small phone, and the corrected address could not be saved
+        waitForTag("serverError")
+        compose.onNodeWithTag("serverError").assertTextEquals(app.getString(R.string.serverInvalid))
+        compose.onNodeWithTag("serverField")
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.Error, app.getString(R.string.serverInvalid)))
         assertEquals(before, app.container.settings.serverUrl)
 
+        // correcting it takes the notice away; saving right after (as a user would) works
         compose.onNodeWithTag("serverField").performTextReplacement("https://maps.example.org/")
-        // (the keyboard's "done": the first answer's snackbar may lie over the button)
-        compose.onNodeWithTag("serverField").performImeAction()
+        compose.onNodeWithTag("serverError").assertDoesNotExist()
+        Espresso.closeSoftKeyboard()
+        compose.onNodeWithTag("serverSave").performScrollTo().performClick()
         compose.waitUntil(5_000) { app.container.settings.serverUrl == "https://maps.example.org" }
+        compose.onNodeWithTag("serverError").assertDoesNotExist()
     }
 
     @Test
