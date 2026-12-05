@@ -235,6 +235,7 @@
     <string name="stopsBetweenOne">1 halte</string>
     <string name="supermarket">Supermarkten</string>
     <string name="swap">Start en bestemming omwisselen</string>
+    <string name="reverseTrip">Rit omkeren</string>
     <string name="theme">Weergave</string>
     <string name="themeDark">Donker</string>
     <string name="themeLight">Licht</string>
@@ -252,6 +253,7 @@
     <string name="trafficEventGone">Deze melding is afgelopen of kon niet worden geladen.</string>
     <string name="trafficIncidentOnRoute">1 verkeersmelding op deze route</string>
     <string name="trafficIncidentsOnRoute">%1$s verkeersmeldingen op deze route</string>
+    <string name="closureOnRoute">Afsluiting gemeld op deze route</string>
     <string name="transfersMany">%1$s overstappen</string>
     <string name="transfersNone">Rechtstreeks</string>
     <string name="transfersOne">1 overstap</string>

@@ -118,6 +118,7 @@ import org.openwebmap.app.core.geo.pointAlong
 import org.openwebmap.app.core.model.BikeType
 import org.openwebmap.app.core.model.ElevationProfile
 import org.openwebmap.app.core.model.Route
+import org.openwebmap.app.core.model.TrafficEvent
 import org.openwebmap.app.core.model.TrafficEventKind
 import org.openwebmap.app.core.model.TrafficSummary
 import org.openwebmap.app.core.model.TravelMode
@@ -165,7 +166,15 @@ internal fun DirectionsPanel(vm: AppViewModel, ui: UiState, settings: Prefs, req
         if (card != null) raiseSheet()
     }
     Column(Modifier.verticalScroll(rememberScrollState()).testTag("directionsPanel")) {
-        PanelHeader(stringResource(R.string.directions), onBack = { vm.back() })
+        PanelHeader(stringResource(R.string.directions), onBack = { vm.back() }) {
+            // with stops the list has handles where the swap button was: reversing the whole trip
+            // (endpoints and the order of the stops) stays one tap, up here
+            if (ui.via.isNotEmpty() && ui.to != null) {
+                IconButton(onClick = vm::swap, modifier = Modifier.testTag("reverseTrip")) {
+                    OwmIcon(R.drawable.ic_swap, stringResource(R.string.reverseTrip))
+                }
+            }
+        }
         WaypointList(vm, ui, prefs)
         // (wraps when the two don't fit side by side: large text)
         FlowRow {
@@ -726,8 +735,7 @@ private fun PlannedWorks(vm: AppViewModel, route: Route, ui: UiState, prefs: Pre
             MaterialTheme.colorScheme.primary,
         )
     }
-    // feeds list one site per direction or stretch: the same title and dates once in the list
-    val shown = ui.planned.distinctBy { "${eventTitle(it, strings)}|${it.direction.orEmpty()}|${it.endsAt.orEmpty()}" }
+    val shown = distinctPlanned(ui.planned, strings)
     if (shown.isNotEmpty()) {
         Text(
             if (shown.size == 1) stringResource(R.string.plannedOneOnRoute) else stringResource(R.string.plannedOnRoute, shown.size.toString()),
@@ -1228,21 +1236,27 @@ internal fun DirectionsFooter(vm: AppViewModel, ui: UiState, prefs: Prefs) {
     }
 }
 
+/** Feeds list one site per direction or stretch: the same title and dates once (the panel's list, the footer's count). */
+internal fun distinctPlanned(planned: List<TrafficEvent>, strings: AppStrings): List<TrafficEvent> =
+    planned.distinctBy { "${eventTitle(it, strings)}|${it.direction.orEmpty()}|${it.endsAt.orEmpty()}" }
+
 /** One line of the footer: shown short, said in full. */
 private data class FooterNote(val icon: Int, val text: String, val said: String, val serious: Boolean)
 
 /**
  * What may decide whether the chosen route can be taken at all, beside Start (the details are in
  * the panel above, at a phone sheet's lower stops out of sight). The most pressing one, one line:
- * a part closed at this time, steps on a step-free walk, traffic reports (planned works for a trip
- * planned ahead), and only without those a low-emission zone (in Germany most city trips cross
+ * a part closed at this time, steps on a step-free walk, a reported closure, traffic reports
+ * (planned works for a trip planned ahead), and only without those a low-emission zone (in Germany most city trips cross
  * one: it would otherwise always stand there).
  */
 @Composable
 private fun FooterWarning(vm: AppViewModel, ui: UiState, prefs: Prefs, route: Route) {
     val zones by produceState(emptyList<LezZone>(), route) { value = vm.routeZones(route) }
     val zone = zones.firstOrNull()
-    val reports = if (route.departAt != null) ui.planned.size else ui.incidents.size
+    val planned = route.departAt != null
+    val events = if (planned) distinctPlanned(ui.planned, vm.strings) else ui.incidents
+    val reports = events.size
     val note = when {
         route.timeRestricted -> FooterNote(
             R.drawable.ic_warning, stringResource(R.string.routeTimeRestrictedShort), stringResource(R.string.routeTimeRestricted), serious = true,
@@ -1250,8 +1264,13 @@ private fun FooterWarning(vm: AppViewModel, ui: UiState, prefs: Prefs, route: Ro
         route.mode == TravelMode.WALK && prefs.routing.wheelchair && hasSteps(route) -> FooterNote(
             R.drawable.ic_warning, stringResource(R.string.wheelchairStepsShort), stringResource(R.string.wheelchairSteps), serious = true,
         )
+        // a closure among them is said as one, not counted as traffic
+        events.any { it.kind == TrafficEventKind.CLOSURE } -> stringResource(R.string.closureOnRoute).let {
+            FooterNote(R.drawable.ic_warning, it, it, serious = true)
+        }
         reports > 0 -> when {
-            route.departAt != null -> stringResource(R.string.plannedOnRoute, reports.toString())
+            planned && reports == 1 -> stringResource(R.string.plannedOneOnRoute)
+            planned -> stringResource(R.string.plannedOnRoute, reports.toString())
             reports == 1 -> stringResource(R.string.trafficIncidentOnRoute)
             else -> stringResource(R.string.trafficIncidentsOnRoute, reports.toString())
         }.let { FooterNote(R.drawable.ic_warning, it, it, serious = false) }

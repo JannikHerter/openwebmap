@@ -235,6 +235,7 @@
     <string name="stopsBetweenOne">1 Halt</string>
     <string name="supermarket">Supermärkte</string>
     <string name="swap">Start und Ziel tauschen</string>
+    <string name="reverseTrip">Fahrt umkehren</string>
     <string name="theme">Darstellung</string>
     <string name="themeDark">Dunkel</string>
     <string name="themeLight">Hell</string>
@@ -252,6 +253,7 @@
     <string name="trafficEventGone">Diese Meldung ist beendet oder konnte nicht geladen werden.</string>
     <string name="trafficIncidentOnRoute">1 Verkehrsmeldung auf dieser Route</string>
     <string name="trafficIncidentsOnRoute">%1$s Verkehrsmeldungen auf dieser Route</string>
+    <string name="closureOnRoute">Sperrung auf dieser Route gemeldet</string>
     <string name="transfersMany">%1$s Umstiege</string>
     <string name="transfersNone">Direkt</string>
     <string name="transfersOne">1 Umstieg</string>

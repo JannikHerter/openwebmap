@@ -565,6 +565,9 @@ class AppFlowTest {
             up()
         }
         compose.waitUntil(5_000) { vm().ui.value.to?.id == destination && vm().ui.value.via.singleOrNull()?.id == stop }
+        // with stops, reversing the whole trip is still one tap (in the panel's header)
+        compose.onNodeWithTag("reverseTrip").performScrollTo().performClick()
+        compose.waitUntil(5_000) { vm().ui.value.from?.id == destination && vm().ui.value.via.singleOrNull()?.id == stop }
     }
 
     private fun vm(): AppViewModel {
