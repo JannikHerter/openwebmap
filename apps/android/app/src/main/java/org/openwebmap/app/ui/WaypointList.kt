@@ -32,6 +32,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathEffect
@@ -88,6 +90,8 @@ internal fun WaypointList(vm: AppViewModel, ui: UiState, prefs: org.openwebmap.a
         add(Point(PointKind.DESTINATION, ui.to))
     }
     val reorderable = points.size >= 3 && ui.to != null
+    // "my location" stays the start (a stop has to be a place): no handle, nothing goes above it
+    val first = if (ui.from == null) 1 else 0
     val density = LocalDensity.current
     val slotPx = with(density) { (FIELD_HEIGHT + ROW_GAP).toPx() }
     val haptics = LocalHapticFeedback.current
@@ -95,23 +99,26 @@ internal fun WaypointList(vm: AppViewModel, ui: UiState, prefs: org.openwebmap.a
     var dragging by remember { mutableStateOf<Int?>(null) }
     var offset by remember { mutableFloatStateOf(0f) }
     var announcement by remember { mutableStateOf("") }
-    val target = dragging?.let { (it + (offset / slotPx).roundToInt()).coerceIn(0, points.lastIndex) }
+    val target = dragging?.let { (it + (offset / slotPx).roundToInt()).coerceIn(first, points.lastIndex) }
 
     val names = points.map { pointName(it) }
     val resources = LocalResources.current
 
     fun move(from: Int, to: Int) {
         if (from == to || to !in points.indices) return
-        vm.reorderWaypoint(from, to)
-        announcement = resources.getString(R.string.pointMoved, names[from], (to + 1).toString(), points.size.toString())
+        if (!vm.reorderWaypoint(from, to)) return
+        // (a zero-width space every other time: the same words twice are said again)
+        val said = resources.getString(R.string.pointMoved, names[from], (to + 1).toString(), points.size.toString())
+        announcement = if (announcement == said) "$said\u200B" else said
     }
 
     val lineColor = MaterialTheme.colorScheme.outline
+    val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
     Row(Modifier.fillMaxWidth().padding(start = 4.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
         Column(
             Modifier.weight(1f).drawBehind {
                 // the dotted line from the first dot to the last, behind the dots (they move over it)
-                val x = 24.dp.toPx()
+                val x = if (rtl) size.width - 24.dp.toPx() else 24.dp.toPx()
                 val top = FIELD_HEIGHT.toPx() / 2
                 val bottom = top + (points.size - 1) * slotPx
                 drawLine(
@@ -156,7 +163,8 @@ internal fun WaypointList(vm: AppViewModel, ui: UiState, prefs: org.openwebmap.a
                         name = names[i],
                         lifted = lifted,
                         reorderable = reorderable,
-                        canMoveUp = i > 0,
+                        movable = i >= first,
+                        canMoveUp = i > first,
                         canMoveDown = i < points.lastIndex,
                         onPick = {
                             when (point.kind) {
@@ -174,8 +182,8 @@ internal fun WaypointList(vm: AppViewModel, ui: UiState, prefs: org.openwebmap.a
                         },
                         onDrag = { dy ->
                             val before = target
-                            offset = (offset + dy).coerceIn(-i * slotPx, (points.lastIndex - i) * slotPx)
-                            val after = (i + (offset / slotPx).roundToInt()).coerceIn(0, points.lastIndex)
+                            offset = (offset + dy).coerceIn(-(i - first) * slotPx, (points.lastIndex - i) * slotPx)
+                            val after = (i + (offset / slotPx).roundToInt()).coerceIn(first, points.lastIndex)
                             if (after != before) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                         },
                         onDragEnd = {
@@ -216,6 +224,8 @@ private fun WaypointRow(
     name: String,
     lifted: Boolean,
     reorderable: Boolean,
+    /** Has a handle ("my location" at the start has none). */
+    movable: Boolean,
     canMoveUp: Boolean,
     canMoveDown: Boolean,
     onPick: () -> Unit,
@@ -256,8 +266,10 @@ private fun WaypointRow(
                 )
             }
         }
-        if (reorderable) {
-            DragHandle(name.ifEmpty { label }, canMoveUp, canMoveDown, onMove, onDragStart, onDrag, onDragEnd, onDragCancel)
+        if (reorderable && movable) {
+            DragHandle(name.ifEmpty { label }, canMoveUp, canMoveDown, onMove, onDragStart, onDragEnd = onDragEnd, onDrag = onDrag, onDragCancel = onDragCancel)
+        } else if (reorderable) {
+            Box(Modifier.width(40.dp))
         }
         if (point.kind == PointKind.STOP) {
             IconButton(onClick = onRemove, Modifier.size(40.dp, 48.dp).testTag("removeStop-${point.stopIndex}")) {

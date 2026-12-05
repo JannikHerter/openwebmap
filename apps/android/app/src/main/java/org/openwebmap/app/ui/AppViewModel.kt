@@ -59,6 +59,7 @@ import org.openwebmap.app.core.model.savedTapped
 import org.openwebmap.app.core.model.withResolved
 import org.openwebmap.app.core.model.Category
 import org.openwebmap.app.core.model.Fix
+import org.openwebmap.app.core.model.MAX_RECENT
 import org.openwebmap.app.core.model.Place
 import org.openwebmap.app.core.model.PlaceLabel
 import org.openwebmap.app.core.model.Route
@@ -1445,7 +1446,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         when {
             back != null && p.saved.none { it.place.id == back.place.id } ->
                 p.copy(saved = p.saved.toMutableList().apply { add(removal.index.coerceAtMost(size), back) })
-            removal.recent != null && p.recent.isEmpty() -> p.copy(recent = removal.recent)
+            // (places opened since the clearing stay in front)
+            removal.recent != null ->
+                p.copy(recent = (p.recent + removal.recent.filterNot { r -> p.recent.any { it.id == r.id } }).take(MAX_RECENT))
             else -> p
         }
     }
@@ -2088,15 +2091,15 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     /**
      * Moves a point of the trip (0: the start, then the stops, last: the destination) to
-     * another place in it: dragged, or "Move up / Move down". As with [swap], "my location"
-     * that leaves the start is where the device is now (without a position it stays first).
+     * another place in it: dragged, or "Move up / Move down". "My location" stays the start
+     * ([reorderWaypoints]). False when nothing moved.
      */
-    fun reorderWaypoint(index: Int, to: Int) {
+    fun reorderWaypoint(index: Int, to: Int): Boolean {
         val s = _ui.value
-        val here = c.location.recentFix()?.let { Place(id = "my-location", name = c.strings.myLocation, lngLat = it.lngLat, isMyLocation = true) }
-        val moved = reorderWaypoints(s.from, s.via, s.to, index, to, here) ?: return
+        val moved = reorderWaypoints(s.from, s.via, s.to, index, to) ?: return false
         _ui.update { it.copy(from = moved.from, via = moved.via, to = moved.to) }
         loadRoutes()
+        return true
     }
 
     /**
