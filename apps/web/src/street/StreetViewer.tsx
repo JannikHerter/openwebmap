@@ -1,11 +1,28 @@
-import type { StreetPicture, StreetPictureRef, StreetPictureResponse } from "@openwebmap/shared";
-import { useCallback, useEffect, useRef, useState } from "react";
+import type {
+  StreetLink,
+  StreetPicture,
+  StreetPictureRef,
+  StreetPictureResponse,
+} from "@openwebmap/shared";
+import type * as maplibregl from "maplibre-gl";
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { LngLat } from "../lib/geo.ts";
 import { withTimeout } from "../lib/http.ts";
-import { locale, t } from "../lib/i18n.ts";
+import { locale, type MessageKey, t } from "../lib/i18n.ts";
+import { gl } from "../map/gl.ts";
+import { useMap } from "../map/MapView.tsx";
 import { Icon } from "../ui/Icon.tsx";
+import { mapPadding } from "../ui/layout.ts";
+import type { View } from "./SphereView.tsx";
+import { compassPoint, initialYaw, otherDates, type Way, walkTargets, wayToward } from "./walk.ts";
+
+/** WebGL viewer, loaded with the first 360° picture. */
+const SphereView = lazy(() => import("./SphereView.tsx"));
 
 type Status = "loading" | "ready" | "none" | "error";
+
+const COMPASS: MessageKey[] = ["dirN", "dirNE", "dirE", "dirSE", "dirS", "dirSW", "dirW", "dirNW"];
+const START_FOV = 75;
 
 async function loadPicture(url: string, signal: AbortSignal): Promise<StreetPicture | null> {
   const res = await fetch(url, { signal: withTimeout(signal) });
@@ -13,8 +30,8 @@ async function loadPicture(url: string, signal: AbortSignal): Promise<StreetPict
   return ((await res.json()) as StreetPictureResponse).picture;
 }
 
-/** A 360° picture is shown flat: drag sideways to look around, starting at the camera heading. */
-function Panorama({ picture, alt }: { picture: StreetPicture; alt: string }) {
+/** A 360° picture without WebGL: shown flat, drag sideways to look around. */
+function FlatPanorama({ picture, alt }: { picture: StreetPicture; alt: string }) {
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const el = ref.current;
@@ -59,7 +76,110 @@ function Panorama({ picture, alt }: { picture: StreetPicture; alt: string }) {
   );
 }
 
-/** Street-level photos near a place (Panoramax, through our places service). */
+/**
+ * Where the picture was taken, on the map, with a cone the way one looks; the map follows
+ * when a step leaves the part of it the viewer doesn't cover.
+ */
+function useStreetMarker(
+  picture: StreetPicture | undefined,
+  heading: number | undefined,
+  panel: HTMLElement | null,
+) {
+  const map = useMap();
+  const marker = useRef<maplibregl.Marker | null>(null);
+  useEffect(() => {
+    if (!map || !picture) return;
+    if (!marker.current) {
+      const el = document.createElement("div");
+      el.className = "street-marker";
+      for (const part of ["street-cone", "street-dot"]) {
+        const span = document.createElement("span");
+        span.className = part;
+        el.append(span);
+      }
+      marker.current = new gl.Marker({ element: el, rotationAlignment: "map" })
+        .setLngLat(picture.lngLat)
+        .addTo(map);
+    }
+    marker.current.setLngLat(picture.lngLat);
+    // the part of the map neither the viewer nor the side panel covers
+    const rect = panel?.getBoundingClientRect();
+    const box = map.getContainer().getBoundingClientRect();
+    const base = mapPadding(40);
+    const padding = {
+      top: base.top ?? 40,
+      bottom: base.bottom ?? 40,
+      left: base.left ?? 40,
+      right: base.right ?? 40,
+    };
+    if (rect && rect.width > 0) {
+      // the viewer leaves most of the map below it (docked at the top) or above it
+      if (box.bottom - rect.bottom >= rect.top - box.top)
+        padding.top = Math.max(padding.top, rect.bottom - box.top + 24);
+      else padding.bottom = Math.max(padding.bottom, box.bottom - rect.top + 24);
+    }
+    const p = map.project(picture.lngLat);
+    const inside =
+      p.x > padding.left &&
+      p.y > padding.top &&
+      p.x < box.width - padding.right &&
+      p.y < box.height - padding.bottom;
+    if (!inside) map.easeTo({ center: picture.lngLat, padding, duration: 400 });
+  }, [map, picture, panel]);
+  useEffect(() => {
+    const el = marker.current?.getElement();
+    if (el) el.classList.toggle("no-heading", heading === undefined);
+    marker.current?.setRotation(heading ?? 0);
+  }, [heading]);
+  useEffect(
+    () => () => {
+      marker.current?.remove();
+      marker.current = null;
+    },
+    [],
+  );
+}
+
+/** Arrows on the ground to walk to the pictures around, turned with the view. */
+function WalkRing({
+  ways,
+  yaw,
+  disabled,
+  onWalk,
+}: {
+  ways: Way[];
+  yaw: number;
+  disabled: boolean;
+  onWalk: (link: StreetLink) => void;
+}) {
+  if (!ways.length) return null;
+  return (
+    <div className="street-ring">
+      {ways.map((w) => (
+        <button
+          key={w.link.id}
+          type="button"
+          className="street-arrow"
+          style={{ transform: `rotate(${w.bearing - yaw}deg) translateY(-54px)` }}
+          aria-label={t("streetWalk", {
+            dir: t(COMPASS[compassPoint(w.bearing)] as MessageKey),
+            m: Math.max(1, Math.round(w.distance)),
+          })}
+          disabled={disabled}
+          onClick={() => onWalk(w.link)}
+        >
+          <Icon name="arrow-up" size={22} />
+        </button>
+      ))}
+    </div>
+  );
+}
+
+/**
+ * Street-level photos near a place (Panoramax, through our places service): 360° pictures
+ * on a sphere to look around in and walk through, others flat with their sequence's
+ * neighbours. Docked over part of the map, which shows where one stands and looks.
+ */
 export function StreetViewer({
   lngLat,
   name,
@@ -73,15 +193,22 @@ export function StreetViewer({
   const request = useRef<AbortController | undefined>(undefined);
   const [picture, setPicture] = useState<StreetPicture>();
   const [status, setStatus] = useState<Status>("loading");
+  const [view, setView] = useState<View>({ yaw: 0, pitch: 0, fov: START_FOV });
+  const [noWebGl, setNoWebGl] = useState(false);
+  const [panel, setPanel] = useState<HTMLElement | null>(null);
 
-  const load = useCallback((url: string) => {
+  /** `aim`: where to look in the new picture (a new place), else keep looking the same way. */
+  const load = useCallback((url: string, aim?: LngLat) => {
     request.current?.abort();
     const controller = new AbortController();
     request.current = controller;
     setStatus("loading");
     loadPicture(url, controller.signal)
       .then((found) => {
-        if (found) setPicture(found);
+        if (found) {
+          setPicture(found);
+          if (aim) setView({ yaw: initialYaw(found, aim), pitch: 0, fov: START_FOV });
+        }
         setStatus(found ? "ready" : "none");
       })
       .catch((err: Error) => {
@@ -91,17 +218,53 @@ export function StreetViewer({
 
   useEffect(() => {
     const el = dialog.current;
-    if (el && !el.open) el.showModal();
-    load(`/api/places/v1/street?lat=${lngLat[1].toFixed(6)}&lon=${lngLat[0].toFixed(6)}`);
+    // not modal: the map stays usable, and shows where the picture is
+    if (el && !el.open) el.show();
+    setPanel(el);
+    load(`/api/places/v1/street?lat=${lngLat[1].toFixed(6)}&lon=${lngLat[0].toFixed(6)}`, lngLat);
     return () => request.current?.abort();
   }, [lngLat, load]);
+
+  // a dialog that isn't modal gets no Escape from the browser
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape" && !e.defaultPrevented) dialog.current?.close();
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, []);
 
   const step = (ref: StreetPictureRef | undefined) => {
     if (ref) load(`/api/places/v1/street/${ref.collection}/${ref.id}`);
   };
 
+  const sphere = Boolean(picture?.panorama && !noWebGl);
+  const ways = useMemo(() => (picture && sphere ? walkTargets(picture) : []), [picture, sphere]);
+  const dates = useMemo(() => (picture ? otherDates(picture) : []), [picture]);
+  useStreetMarker(
+    status === "none" ? undefined : picture,
+    sphere ? view.yaw : picture?.azimuth,
+    panel,
+  );
+
+  /** In the sphere: ← → turn, ↑ ↓ walk ahead and back, + − zoom. */
+  const sphereKey = (e: React.KeyboardEvent) => {
+    const turn = { ArrowLeft: -15, ArrowRight: 15 }[e.key];
+    const zoom = { "+": 0.8, "=": 0.8, "-": 1.25 }[e.key];
+    if (turn) setView((v) => ({ ...v, yaw: (v.yaw + turn + 360) % 360 }));
+    else if (zoom) setView((v) => ({ ...v, fov: Math.max(25, Math.min(100, v.fov * zoom)) }));
+    else if (e.key === "ArrowUp" || e.key === "ArrowDown") {
+      const way = wayToward(ways, view.yaw + (e.key === "ArrowUp" ? 0 : 180));
+      if (way && status !== "loading") step(way.link);
+    } else return;
+    e.preventDefault();
+    e.stopPropagation();
+  };
+
   const alt = `${t("streetView")}: ${name}`;
   const credit = picture ? [picture.author, picture.license].filter(Boolean).join(" · ") : "";
+  const monthYear = (iso: string) =>
+    new Date(iso).toLocaleDateString(locale, { month: "short", year: "numeric" });
 
   return (
     <dialog
@@ -109,10 +272,8 @@ export function StreetViewer({
       className="street-dialog"
       aria-label={t("streetPhotos")}
       onClose={onClose}
-      onClick={(e) => {
-        if (e.target === dialog.current) dialog.current?.close();
-      }}
       onKeyDown={(e) => {
+        if (sphere) return;
         if (e.key === "ArrowLeft") step(picture?.prev);
         if (e.key === "ArrowRight") step(picture?.next);
       }}
@@ -131,8 +292,19 @@ export function StreetViewer({
 
       <div className="street-stage" aria-busy={status === "loading"}>
         {picture && status !== "none" ? (
-          picture.panorama ? (
-            <Panorama key={picture.id} picture={picture} alt={alt} />
+          sphere ? (
+            <Suspense fallback={null}>
+              <SphereView
+                picture={picture}
+                view={view}
+                onView={setView}
+                label={alt}
+                onUnsupported={() => setNoWebGl(true)}
+                onKey={sphereKey}
+              />
+            </Suspense>
+          ) : picture.panorama ? (
+            <FlatPanorama key={picture.id} picture={picture} alt={alt} />
           ) : (
             <img key={picture.id} src={picture.url} alt={alt} />
           )
@@ -140,9 +312,28 @@ export function StreetViewer({
         {status === "loading" && !picture ? (
           <p className="street-note">{t("streetLoading")}</p>
         ) : null}
-        {status === "none" ? <p className="street-note">{t("streetNone")}</p> : null}
+        {status === "none" ? (
+          <p className="street-note">
+            {t("streetNone")}{" "}
+            <a
+              href="https://docs.panoramax.fr/how-to-contribute/share-pictures/"
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              {t("streetAdd")}
+            </a>
+          </p>
+        ) : null}
         {status === "error" ? <p className="street-note">{t("streetError")}</p> : null}
-        {picture && status !== "none" ? (
+        {picture && status !== "none" && sphere ? (
+          <WalkRing
+            ways={ways}
+            yaw={view.yaw}
+            disabled={status === "loading"}
+            onWalk={(link) => step(link)}
+          />
+        ) : null}
+        {picture && status !== "none" && !sphere ? (
           <>
             <button
               type="button"
@@ -168,14 +359,24 @@ export function StreetViewer({
 
       {picture && status !== "none" ? (
         <footer className="street-footer">
-          <span>
-            {picture.takenAt
-              ? new Date(picture.takenAt).toLocaleDateString(locale, {
-                  month: "short",
-                  year: "numeric",
-                })
-              : null}
-            {picture.panorama ? ` · ${t("streetPanoHint")}` : ""}
+          <span className="street-when">
+            {dates.length > 1 ? (
+              <select
+                aria-label={t("streetDate")}
+                value={picture.id}
+                disabled={status === "loading"}
+                onChange={(e) => step(dates.find((d) => d.id === e.target.value))}
+              >
+                {dates.map((d) => (
+                  <option key={d.id} value={d.id}>
+                    {d.takenAt ? monthYear(d.takenAt) : "?"}
+                  </option>
+                ))}
+              </select>
+            ) : picture.takenAt ? (
+              monthYear(picture.takenAt)
+            ) : null}
+            {picture.panorama ? ` · ${t(sphere ? "streetSphereHint" : "streetPanoHint")}` : ""}
           </span>
           <a href={picture.sourceUrl} target="_blank" rel="noopener noreferrer">
             {credit ? `© ${credit} · ` : ""}Panoramax

@@ -3646,12 +3646,19 @@ details[open] > summary:not(.plain)::after {
   text-align: start;
 }
 
+/* docked over the upper part of the map, next to the panel (not modal): the map below shows
+   where one stands and which way one looks */
 .street-dialog {
+  position: fixed;
+  z-index: 20;
+  inset: 12px 12px auto calc(var(--panel-width) + 24px);
+  margin: 0;
   border: none;
   border-radius: var(--radius);
   padding: 0;
-  width: min(960px, calc(100vw - 32px));
-  max-height: calc(100dvh - 32px);
+  width: auto;
+  max-width: none;
+  max-height: calc(100dvh - 24px);
   overflow: hidden;
   background: var(--bg-elevated);
   color: var(--fg);
@@ -3663,8 +3670,97 @@ details[open] > summary:not(.plain)::after {
   flex-direction: column;
 }
 
-.street-dialog::backdrop {
-  background: rgb(0 0 0 / 0.6);
+.street-sphere {
+  display: block;
+  width: 100%;
+  height: 100%;
+  cursor: grab;
+  touch-action: none;
+  outline-offset: -3px;
+}
+
+.street-sphere:active {
+  cursor: grabbing;
+}
+
+/* arrows to walk, on a ring lying on the ground */
+.street-ring {
+  position: absolute;
+  left: 50%;
+  bottom: 8px;
+  width: 150px;
+  height: 150px;
+  margin-left: -75px;
+  transform: perspective(420px) rotateX(58deg);
+  pointer-events: none;
+}
+
+.street-arrow {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 44px;
+  height: 44px;
+  margin: -22px 0 0 -22px;
+  display: grid;
+  place-items: center;
+  border: 2px solid rgb(255 255 255 / 0.9);
+  border-radius: 50%;
+  background: rgb(0 0 0 / 0.45);
+  color: #fff;
+  cursor: pointer;
+  pointer-events: auto;
+}
+
+.street-arrow:hover,
+.street-arrow:focus-visible {
+  background: var(--accent);
+}
+
+.street-arrow:disabled {
+  opacity: 0.5;
+  cursor: progress;
+}
+
+.street-when select {
+  font: inherit;
+  color: inherit;
+  background: var(--bg-muted);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 1px 4px;
+}
+
+/* the map marker while the viewer is open: where the picture is, which way one looks */
+.street-marker {
+  width: 64px;
+  height: 64px;
+  pointer-events: none;
+}
+
+.street-cone {
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  background: conic-gradient(from -35deg, rgb(2 132 199 / 0.45) 0deg 70deg, transparent 70deg);
+  mask: radial-gradient(circle, #000 0 31px, transparent 32px);
+}
+
+.street-marker.no-heading .street-cone {
+  display: none;
+}
+
+.street-dot {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 14px;
+  height: 14px;
+  margin: -7px 0 0 -7px;
+  border: 2px solid #fff;
+  border-radius: 50%;
+  background: #0284c7;
+  box-shadow: 0 1px 3px rgb(0 0 0 / 0.4);
 }
 
 .street-header {
@@ -3685,7 +3781,7 @@ details[open] > summary:not(.plain)::after {
   display: flex;
   align-items: center;
   justify-content: center;
-  height: min(62dvh, 560px);
+  height: min(56dvh, 640px);
   background: #111;
 }
 
@@ -3726,6 +3822,10 @@ details[open] > summary:not(.plain)::after {
   text-align: center;
 }
 
+.street-note a {
+  color: #7dd3fc;
+}
+
 .street-stage .photo-nav:disabled {
   opacity: 0.35;
   cursor: default;
@@ -3746,12 +3846,14 @@ details[open] > summary:not(.plain)::after {
 }
 
 @media (max-width: 767px) {
+  /* the upper part of the screen: the map below shows where one stands */
   .street-dialog {
+    inset: 0 0 auto 0;
     width: 100vw;
     max-width: 100vw;
-    height: 100dvh;
-    max-height: 100dvh;
-    border-radius: 0;
+    height: 62dvh;
+    max-height: 62dvh;
+    border-radius: 0 0 var(--radius) var(--radius);
   }
 
   .street-stage {

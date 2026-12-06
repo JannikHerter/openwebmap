@@ -703,6 +703,80 @@ test("street photos: opens the nearest picture and steps through the sequence", 
   await expect(dialog).toBeHidden();
 });
 
+test("street photos: a 360° picture on a sphere, walking, dates and the heading on the map", async ({
+  page,
+}) => {
+  const C = "c0000000-0000-4000-8000-000000000000";
+  const pos = (northM: number): [number, number] => [6.9583, 50.9413 + northM / 111_320];
+  const ref = (id: string, northM: number, takenAt?: string) => ({
+    collection: C,
+    id: `a0000000-0000-4000-8000-00000000000${id}`,
+    lngLat: pos(northM),
+    ...(takenAt ? { takenAt } : {}),
+  });
+  const here = ref("1", 0);
+  const north = ref("2", 6);
+  const older = ref("3", 1, "2023-04-01T10:00:00Z");
+  const pano = (r: typeof here, extra: object) => ({
+    ...r,
+    url: "/test-pano.png",
+    panorama: true,
+    azimuth: 0,
+    takenAt: "2025-06-01T10:00:00Z",
+    license: "CC BY-SA 4.0",
+    sourceUrl: "https://example.org/pic",
+    ...extra,
+  });
+  // a 2:1 picture (any image does for the sphere)
+  await page.route("**/test-pano.png", (route) =>
+    route.fulfill({
+      contentType: "image/png",
+      body: Buffer.from(
+        "iVBORw0KGgoAAAANSUhEUgAAAAIAAAABCAIAAAB7QOjdAAAADUlEQVR4nGM4IQcEJwAHIwIJ5FiIOQAAAABJRU5ErkJggg==",
+        "base64",
+      ),
+    }),
+  );
+  const first = { picture: pano(here, { next: north, related: [older] }) };
+  await page.route("**/api/places/v1/street?*", (route) => route.fulfill({ json: first }));
+  await page.route(`**/api/places/v1/street/${C}/${here.id}`, (route) =>
+    route.fulfill({ json: first }),
+  );
+  let walked = false;
+  await page.route(`**/api/places/v1/street/${C}/${north.id}`, (route) => {
+    walked = true;
+    return route.fulfill({ json: { picture: pano(north, { prev: here }) } });
+  });
+  await page.route(`**/api/places/v1/street/${C}/${older.id}`, (route) =>
+    route.fulfill({ json: { picture: pano(older, { takenAt: older.takenAt }) } }),
+  );
+  await page.goto("/?place=6.958300,50.941300&name=K%C3%B6lner%20Dom");
+  await page.getByRole("button", { name: "Street photos" }).click();
+  const dialog = page.getByRole("dialog", { name: "Street photos" });
+  // WebGL sphere (not the flat fallback), turned with the keys
+  const sphere = dialog.locator("canvas.street-sphere");
+  await expect(sphere).toBeVisible();
+  await expect(sphere).toHaveAttribute("aria-label", "Street view: Kölner Dom");
+  await expect(dialog).toContainText("arrows on the ground to walk");
+  // the map isn't covered: the viewer isn't modal, and marks where one stands
+  if (await devMapLoaded(page)) await expect(page.locator(".street-marker")).toHaveCount(1);
+  // the same spot on another date
+  const date = dialog.getByRole("combobox", { name: "Date of the photo" });
+  await expect(date.locator("option")).toHaveText(["Jun 2025", "Apr 2023"]);
+  // one arrow per way: north along the sequence (the older picture is the same spot)
+  const arrow = dialog.getByRole("button", { name: "Walk north, 6 m" });
+  await expect(dialog.locator(".street-arrow")).toHaveCount(1);
+  await arrow.click();
+  await expect.poll(() => walked).toBe(true);
+  await expect(dialog.getByRole("button", { name: "Walk south, 6 m" })).toBeVisible();
+  // ↓ walks back, the way one came
+  await sphere.focus();
+  await page.keyboard.press("ArrowDown");
+  await expect(dialog.getByRole("button", { name: "Walk north, 6 m" })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(dialog).toBeHidden();
+});
+
 test("street photos: says so when there are none", async ({ page }) => {
   await page.route("**/api/places/v1/street?*", (route) =>
     route.fulfill({ json: { picture: null } }),
