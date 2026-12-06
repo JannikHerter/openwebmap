@@ -160,7 +160,7 @@ openly · **N** = native app only.
 | Import/export saved places (backup) | OM, OsmAnd | A | GPX/KML/GeoJSON file; our substitute for sync |
 | Sync between devices without accounts | G, A, OsmAnd Cloud | C | ✅ one-off transfer of saved places by link or QR code (data in the URL fragment, no server). Continuous sync open |
 | Live location / ETA sharing | G, A, W, H | C | ✅ location sharing through an end-to-end encrypted relay in `apps/places` (ADR 0009). ETA sharing open |
-| Collaborative lists | G | C | Same relay pattern |
+| Shared and collaborative lists | G | C | ✅ a list shared read-only by link, the list in the link's fragment (2026-12-06). Lists that stay up to date and collaborative lists: encrypted store + client-side merge, designed in [2026-12-shared-lists.md](2026-12-shared-lists.md), ADR 0017 proposed |
 | Offline maps | G, A, H, ME, Mapy, OM, OsmAnd | B | ✅ save the current view (basemap tiles, labels, icons) via a service worker; installable app shell. Offline routing and search open |
 | Track recording | OM, OsmAnd, K | N | The browser stops GPS when the screen is off |
 | Timeline / visited places | G, A (on-device) | N | Background location is native only. Android app: prototype, recorded and kept on the phone (research/2026-12-timeline.md) |
