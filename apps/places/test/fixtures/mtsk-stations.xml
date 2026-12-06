@@ -1,0 +1,72 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Hand-written example in the structure of the MTS-K data model 01-01-00
+     (PetrolStationPublication). The MTS-K data isn't open: ids, positions and prices are
+     made up for development and tests, near real OSM stations in Berlin-Kreuzberg. -->
+<d2LogicalModel xmlns="http://mtskInformation/schema/01-01-00"
+ xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+ modelBaseVersion="2" extensionName="PetrolStationPublication" extensionVersion="01-01-00">
+    <payloadPublication xsi:type="PetrolStationPublication" lang="de" id="G-2026-1">
+        <publicationCreator>
+            <country>de</country>
+            <nationalIdentifier>DE-MDM-EXAMPLE</nationalIdentifier>
+        </publicationCreator>
+        <genericPublicationName>PetrolStationPublication</genericPublicationName>
+        <petrolStation id="0E2A1C3B-0000-4000-8000-000000000001" version="3">
+            <petrolStationVersionTime>2026-11-02T09:00:00+01:00</petrolStationVersionTime>
+            <petrolStationName>Esso Gneisenaustraße</petrolStationName>
+            <petrolStationBrand>ESSO</petrolStationBrand>
+            <petrolStationStreet>Gneisenaustraße</petrolStationStreet>
+            <petrolStationHouseNumber>106</petrolStationHouseNumber>
+            <petrolStationPostcode>10961</petrolStationPostcode>
+            <petrolStationPlace>Berlin</petrolStationPlace>
+            <petrolStationLocation>
+                <latitude>52.49287</latitude>
+                <longitude>13.39012</longitude>
+            </petrolStationLocation>
+        </petrolStation>
+        <petrolStation id="0E2A1C3B-0000-4000-8000-000000000002" version="1">
+            <petrolStationVersionTime>2026-10-14T10:00:00+02:00</petrolStationVersionTime>
+            <petrolStationName>JET BERLIN KREUZBERGSTR. 41</petrolStationName>
+            <petrolStationBrand>JET</petrolStationBrand>
+            <petrolStationStreet>Kreuzbergstr.</petrolStationStreet>
+            <petrolStationHouseNumber>41</petrolStationHouseNumber>
+            <petrolStationPostcode>10965</petrolStationPostcode>
+            <petrolStationPlace>Berlin</petrolStationPlace>
+            <petrolStationLocation>
+                <latitude>52.48941</latitude>
+                <longitude>13.37462</longitude>
+            </petrolStationLocation>
+        </petrolStation>
+        <petrolStation id="0E2A1C3B-0000-4000-8000-000000000003" version="2">
+            <petrolStationVersionTime>2026-09-30T08:00:00+02:00</petrolStationVersionTime>
+            <petrolStationName>Aral Tankstelle</petrolStationName>
+            <petrolStationBrand>ARAL</petrolStationBrand>
+            <petrolStationStreet>Dudenstraße</petrolStationStreet>
+            <petrolStationHouseNumber>19-21</petrolStationHouseNumber>
+            <petrolStationPostcode>10965</petrolStationPostcode>
+            <petrolStationPlace>Berlin</petrolStationPlace>
+            <petrolStationLocation>
+                <latitude>52.48452</latitude>
+                <longitude>13.38168</longitude>
+            </petrolStationLocation>
+        </petrolStation>
+        <petrolStation id="0E2A1C3B-0000-4000-8000-000000000004" version="1">
+            <petrolStationVersionTime>2026-08-01T08:00:00+02:00</petrolStationVersionTime>
+            <petrolStationName>Freie Tankstelle Hornstraße</petrolStationName>
+            <petrolStationStreet>Hornstraße</petrolStationStreet>
+            <petrolStationHouseNumber>3</petrolStationHouseNumber>
+            <petrolStationPostcode>10963</petrolStationPostcode>
+            <petrolStationPlace>Berlin</petrolStationPlace>
+            <petrolStationLocation>
+                <latitude>52.49668</latitude>
+                <longitude>13.38072</longitude>
+            </petrolStationLocation>
+        </petrolStation>
+        <petrolStation id="0E2A1C3B-0000-4000-8000-000000000005" version="1">
+            <petrolStationVersionTime>2026-08-01T08:00:00+02:00</petrolStationVersionTime>
+            <petrolStationName>Station ohne Position</petrolStationName>
+            <petrolStationPostcode>10965</petrolStationPostcode>
+            <petrolStationPlace>Berlin</petrolStationPlace>
+        </petrolStation>
+    </payloadPublication>
+</d2LogicalModel>

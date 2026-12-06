@@ -404,6 +404,49 @@ export interface ParkingTypical {
   since: string;
 }
 
+// --- Fuel prices (apps/places /v1/fuel) ---------------------------------------------------
+
+/**
+ * e5: Super 95 E5, e10: Super 95 E10, super98: Super Plus 98, diesel: road diesel (B7),
+ * lpg: autogas. Germany's market transparency unit (MTS-K) reports e5, e10 and diesel.
+ */
+export type FuelKind = "e5" | "e10" | "super98" | "diesel" | "lpg";
+
+/** Prices in €/l including VAT, as published (3 decimals). */
+export type FuelPrices = Partial<Record<FuelKind, number>>;
+
+/** One station's own prices (DE: MTS-K, once we are an approved consumer information service). */
+export interface FuelStation {
+  /** "mtsk:<the station's MTS-K UUID>". */
+  id: string;
+  name: string;
+  brand?: string;
+  /** "Mehringdamm 12, 10961 Berlin": the station's master data, shown with its prices. */
+  address?: string;
+  lngLat: Position;
+  prices: FuelPrices;
+  /** When the station last changed a price (ISO). */
+  updated?: string;
+  /** mtsk: live data; example: the development fixture, never real prices. */
+  source: "mtsk" | "example";
+}
+
+/** A country's official maximum pump prices (BE, LU): stations may sell for less, not more. */
+export interface FuelMaxPrices {
+  country: "be" | "lu";
+  prices: FuelPrices;
+  /** The day the newest of these prices applies from (YYYY-MM-DD, local time). */
+  validFrom: string;
+  /** statbel: FPS Economy's official rates via Statbel (CC BY 4.0); statec: STATEC (CC0). */
+  source: "statbel" | "statec";
+}
+
+export interface FuelResponse {
+  stations: FuelStation[];
+  /** Every country's maximum prices we know (two small entries): the client picks by place. */
+  max: FuelMaxPrices[];
+}
+
 // --- Weather warnings (apps/places /v1/warnings) ------------------------------------------
 
 export type WarningSeverity = "moderate" | "severe" | "extreme";

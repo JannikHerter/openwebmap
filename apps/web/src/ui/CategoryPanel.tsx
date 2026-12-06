@@ -1,4 +1,4 @@
-import type { PlaceMediaResponse } from "@openwebmap/shared";
+import type { FuelKind, FuelMaxPrices, FuelStation, PlaceMediaResponse } from "@openwebmap/shared";
 import type { GeoJSONSource, MapLayerMouseEvent, Map as MapLibreMap } from "maplibre-gl";
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
@@ -10,10 +10,21 @@ import {
   placeFromLocation,
 } from "../charging/charging.ts";
 import { type ChargerFilter, hasChargerData, matchesCharger } from "../charging/filters.ts";
+import {
+  assignStations,
+  FUEL_KINDS,
+  FUEL_LABELS,
+  fetchFuel,
+  formatFuelPrice,
+  maxPricesAt,
+  placeFromStation,
+  sortByPrice,
+} from "../fuel/fuel.ts";
 import { formatDistance, formatTime } from "../lib/format.ts";
 import { bboxOf, distanceM, type LngLat } from "../lib/geo.ts";
 import { withTimeout } from "../lib/http.ts";
 import { language, type MessageKey, t } from "../lib/i18n.ts";
+import { useStored } from "../lib/storage.ts";
 import { trafficReportAt } from "../map/MapInteractions.tsx";
 import { useMap } from "../map/MapView.tsx";
 import { assignSites, fetchParking, freeLabel, sameCarPark } from "../parking/parking.ts";
@@ -283,6 +294,42 @@ function filterLabel(group: FilterGroup, value: string): string | undefined {
   return cuisineLabel(value);
 }
 
+/** Fuel prices for the stations in the list (DE: MTS-K) and the caps of BE and LU. */
+function useFuelPrices(places: Array<Place & { def: CategoryDef }>) {
+  const [state, setState] = useState<{ byId: Map<string, FuelStation>; max: FuelMaxPrices[] }>({
+    byId: new Map(),
+    max: [],
+  });
+  const stations = places.filter((p) => p.def.id === "fuel");
+  const key = stations.map((p) => p.id).join("|");
+  // biome-ignore lint/correctness/useExhaustiveDependencies: `key` captures the stations
+  useEffect(() => {
+    setState({ byId: new Map(), max: [] });
+    if (!stations.length) return;
+    const xs = stations.map((p) => p.lngLat[0]);
+    const ys = stations.map((p) => p.lngLat[1]);
+    const pad = 0.002;
+    const controller = new AbortController();
+    fetchFuel(
+      [Math.min(...xs) - pad, Math.min(...ys) - pad, Math.max(...xs) + pad, Math.max(...ys) + pad],
+      controller.signal,
+    )
+      .then((res) => {
+        // feed stations added to the list carry their own id: theirs, and not an OSM one's
+        const listed = new Set(stations.map((p) => p.id));
+        const byId = assignStations(
+          stations.filter((p) => !p.id.startsWith("mtsk:")),
+          res.stations.filter((s) => !listed.has(s.id)),
+        );
+        for (const s of res.stations) if (listed.has(s.id)) byId.set(s.id, s);
+        setState({ byId, max: res.max });
+      })
+      .catch(() => {});
+    return () => controller.abort();
+  }, [key]);
+  return state;
+}
+
 function OpenLine({ state }: { state: OpenState | undefined }) {
   if (!state || state.state === "unknown") return null;
   const open = state.state === "open";
@@ -370,6 +417,8 @@ export function CategoryPanel() {
   const [moved, setMoved] = useState(false);
   const [hovered, setHovered] = useState<string | undefined>();
   const [chargerFilters, setChargerFilters] = useState<ReadonlySet<ChargerFilter>>(new Set());
+  const [fuelKind, setFuelKind] = useStored<FuelKind>("fuelKind", "e10");
+  const [cheapestFirst, setCheapestFirst] = useState(false);
   const [filters, setFilters] = useState<ReadonlySet<FilterKey>>(new Set());
   const [nearestFirst, setNearestFirst] = useState(false);
   // notable first only where people choose (restaurants, sights), not for a cash machine
@@ -558,6 +607,25 @@ export function CategoryPanel() {
         }
         // (a lookup replaced while it waited for a live feed: not the old area's rows again)
         if (controller.signal.aborted) return;
+        const fuelDef = defs.find((d) => d.id === "fuel");
+        if (fuelDef) {
+          // stations with prices (MTS-K) that the search index doesn't have
+          const dLat = radiusKm / 111 + 0.003;
+          const dLon = dLat / Math.cos((center[1] * Math.PI) / 180);
+          const feed = await fetchFuel(
+            [center[0] - dLon, center[1] - dLat, center[0] + dLon, center[1] + dLat],
+            controller.signal,
+          ).catch(() => undefined);
+          const known = list.filter((p) => p.def.id === "fuel");
+          const matched = new Set(
+            [...assignStations(known, feed?.stations ?? []).values()].map((s) => s.id),
+          );
+          for (const station of feed?.stations ?? []) {
+            const distance = distanceM(center, station.lngLat);
+            if (matched.has(station.id) || distance > radiusKm * 1000) continue;
+            list.push({ ...placeFromStation(station), def: fuelDef, distance });
+          }
+        }
         list.sort((a, b) => a.distance - b.distance);
         setResults(list);
         setStatus("ready");
@@ -612,6 +680,17 @@ export function CategoryPanel() {
   const parking = useParkingAvailability(visible);
   // open reviews, where there are any (few places have them: shown, not sorted by)
   const ratings = useReviewSummaries(visible);
+  const fuel = useFuelPrices(visible);
+  // the fuels the list has a price for (a station's own, or the country's cap)
+  const fuelKinds = FUEL_KINDS.filter(
+    (k) =>
+      [...fuel.byId.values()].some((s) => s.prices[k] !== undefined) ||
+      visible.some(
+        (p) => p.def.id === "fuel" && maxPricesAt(p.lngLat, fuel.max)?.prices[k] !== undefined,
+      ),
+  );
+  const kind = fuelKinds.includes(fuelKind) ? fuelKind : fuelKinds[0];
+  const shown = cheapestFirst && kind ? sortByPrice(visible, fuel.byId, kind) : visible;
 
   // result pins with names on the map; click opens the place
   useEffect(() => {
@@ -760,6 +839,32 @@ export function CategoryPanel() {
           ))}
         </fieldset>
       ) : null}
+      {categories.includes("fuel") && kind ? (
+        <fieldset className="charger-filters fuel-kinds">
+          <legend>{t("fuelKind")}</legend>
+          {fuelKinds.map((k) => (
+            <button
+              key={k}
+              type="button"
+              className={`chip-button${k === kind ? " active" : ""}`}
+              aria-pressed={k === kind}
+              onClick={() => setFuelKind(k)}
+            >
+              {FUEL_LABELS[k]}
+            </button>
+          ))}
+          {fuel.byId.size ? (
+            <button
+              type="button"
+              className={`chip-button${cheapestFirst ? " active" : ""}`}
+              aria-pressed={cheapestFirst}
+              onClick={() => setCheapestFirst((v) => !v)}
+            >
+              {t("fuelCheapestFirst")}
+            </button>
+          ) : null}
+        </fieldset>
+      ) : null}
       {moved ? (
         <button
           type="button"
@@ -786,7 +891,12 @@ export function CategoryPanel() {
         <p className="muted">{t("noneInView")}</p>
       ) : null}
       <ul className="place-list">
-        {visible.map((p) => {
+        {shown.map((p) => {
+          const own = kind ? fuel.byId.get(p.id)?.prices[kind] : undefined;
+          const cap =
+            kind && own === undefined && p.def.id === "fuel"
+              ? maxPricesAt(p.lngLat, fuel.max)?.prices[kind]
+              : undefined;
           const detail = [
             kindLabel(p.category),
             cuisineLabel(p.tags?.cuisine),
@@ -836,6 +946,16 @@ export function CategoryPanel() {
                           ? t("parkingFreeOne")
                           : t("parkingFree", { n: parking.get(p.id)?.free ?? 0 })
                         : t("parkingFull")}
+                    </span>
+                  ) : null}
+                  {own !== undefined && kind ? (
+                    <span className="charging-badge fuel-price">
+                      {FUEL_LABELS[kind]} {formatFuelPrice(own)}
+                    </span>
+                  ) : null}
+                  {cap !== undefined && kind ? (
+                    <span className="charging-badge fuel-price fuel-max">
+                      {FUEL_LABELS[kind]} {t("fuelMaxBadge", { price: formatFuelPrice(cap) })}
                     </span>
                   ) : null}
                   {charging.get(p.id) ? (

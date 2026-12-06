@@ -1,6 +1,8 @@
 import type { PlaceDescription } from "@openwebmap/shared";
 import { useEffect, useRef, useState } from "react";
 import { ChargingInfo, isChargingStation } from "../charging/ChargingInfo.tsx";
+import { FuelInfo } from "../fuel/FuelInfo.tsx";
+import { isFuelStation } from "../fuel/fuel.ts";
 import { formatTime } from "../lib/format.ts";
 import { language, t } from "../lib/i18n.ts";
 import { isCarPark, ParkingInfo } from "../parking/ParkingInfo.tsx";
@@ -307,6 +309,7 @@ export function PlaceCard({ place }: { place: Place }) {
       <AirQualityInfo lngLat={place.lngLat} />
       {isChargingStation(place) ? <ChargingInfo place={place} /> : null}
       {isCarPark(place) ? <ParkingInfo place={place} /> : null}
+      {isFuelStation(place) ? <FuelInfo place={place} /> : null}
 
       {attributes.length ? (
         <ul className="place-attributes" aria-label={t("features")}>

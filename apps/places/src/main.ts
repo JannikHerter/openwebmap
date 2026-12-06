@@ -6,6 +6,7 @@ import { AirQualityStore } from "./air/uba.ts";
 import { AndroidReleases } from "./android-release.ts";
 import { ChargingStore } from "./charging/store.ts";
 import { config } from "./config.ts";
+import { FuelStore } from "./fuel/store.ts";
 import {
   type Coverage,
   HISTORIC_SOURCES,
@@ -48,6 +49,14 @@ for (const signal of ["SIGTERM", "SIGINT"] as const)
     parkingHistory.save();
     process.exit(0);
   });
+// fuel prices: official caps (BE: Statbel, LU: STATEC); PLACES_FUEL=0 disables polling.
+// German station prices need the MTS-K approval: until then PLACES_FUEL_EXAMPLE=<dir> loads
+// the hand-written example (apps/places/test/fixtures), marked as such in the UI
+const fuel = new FuelStore(config.userAgent);
+if (process.env.PLACES_FUEL !== "0")
+  fuel.start((msg) => console.log(`${new Date().toISOString()} ${msg}`));
+if (process.env.PLACES_FUEL_EXAMPLE)
+  console.log(`fuel example: ${fuel.loadExample(process.env.PLACES_FUEL_EXAMPLE)} stations`);
 // official weather warnings (DE: DWD); PLACES_WARNINGS=0 disables polling
 const warnings = new WarningStore(config.userAgent);
 if (process.env.PLACES_WARNINGS !== "0") warnings.start();
@@ -78,6 +87,7 @@ void tiles.prune();
 const app = createApp({
   charging,
   parking,
+  fuel,
   warnings,
   air: [air, airBe],
   // at most 10 new shares per client and hour

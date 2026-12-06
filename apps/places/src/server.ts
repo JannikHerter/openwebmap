@@ -8,6 +8,7 @@ import { compress } from "hono/compress";
 import type { AirQualityStore } from "./air/uba.ts";
 import type { AndroidReleases } from "./android-release.ts";
 import type { ChargingStore } from "./charging/store.ts";
+import type { FuelStore } from "./fuel/store.ts";
 import {
   IMAGERY_MAX_ZOOM,
   IMAGERY_MIN_ZOOM,
@@ -80,6 +81,8 @@ export function createApp(
     imagery?: ImageryDeps;
     charging?: ChargingStore;
     parking?: ParkingStore;
+    /** Fuel prices: official caps (BE, LU) and station prices (DE: MTS-K). */
+    fuel?: Pick<FuelStore, "inBbox">;
     warnings?: WarningStore;
     /** Point forecasts (DWD MOSMIX); without it /v1/forecast answers 404. */
     forecast?: Pick<ForecastService, "at">;
@@ -159,6 +162,7 @@ export function createApp(
   app.use("/v1/charging", compress());
   app.use("/v1/charging/along", compress());
   app.use("/v1/parking", compress());
+  app.use("/v1/fuel", compress());
   app.use("/v1/warnings", compress());
   app.use("/v1/forecast", compress());
   app.use("/v1/imagery/sources", compress());
@@ -286,6 +290,22 @@ export function createApp(
     if (!typical) return c.json({ error: "not enough counts yet" }, 404);
     c.header("cache-control", "public, max-age=3600");
     return c.json(typical);
+  });
+
+  /**
+   * Fuel prices in a bbox of at most a city: the stations' own prices (DE: MTS-K) and every
+   * country's official maximum prices (BE, LU). Answered from memory: no outside request.
+   */
+  app.get("/v1/fuel", (c) => {
+    const [w, s, e, n] = (c.req.query("bbox") ?? "").split(",").map(Number);
+    if ([w, s, e, n].some((v) => v === undefined || !Number.isFinite(v)))
+      return c.json({ error: "bbox=w,s,e,n required" }, 400);
+    const [W, S, E, N] = [w, s, e, n] as [number, number, number, number];
+    if (E <= W || N <= S || (E - W) * (N - S) > 0.25)
+      return c.json({ error: "bbox too large" }, 400);
+    if (!deps.fuel) return c.json({ stations: [], max: [] });
+    c.header("cache-control", "public, max-age=120");
+    return c.json(deps.fuel.inBbox(W, S, E, N));
   });
 
   /**

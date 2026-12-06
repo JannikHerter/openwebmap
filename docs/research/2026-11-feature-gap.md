@@ -150,7 +150,7 @@ openly · **N** = native app only.
 | Charger plug/power filters | G, A, H | A | ✅ plug and fast-charging filters in the charging list. OSM `socket:*`, `charging_station:output` (already in Photon `extra`) |
 | Live charger availability + ad-hoc price | G (predicted) | B | AFIR obliges operators to publish this on national access points. NL: NDW DOT-NL (OCPI, incl. tariffs). LU: Chargy (CC0, live). BE: transportdata.be DATEX II (selected operators). DE: BNetzA register (static, CC BY 4.0); live data is per operator on Mobilithek |
 | EV route planning with charging stops | G, A (built-in cars) | B | ✅ charging stops from DOT-NL, Chargy and the BNetzA register. Valhalla + AFIR data + consumption model |
-| Fuel prices | G (DE app), W, ME | B / D | DE: register as an MTS-K consumer information service (Tankerkönig's terms don't allow a public proxy). BE/LU: official maximum prices. NL: no open per-station prices |
+| Fuel prices | G (DE app), W, ME | B / D | ✅ BE/LU official maximum prices (Statbel, STATEC) on station cards and in the list (2026-12-06). DE: parser and UI ready, needs the MTS-K approval as a consumer information service (Tankerkönig's terms don't allow a public proxy). NL: no open per-station prices ([fuel.md](../data-sources/fuel.md)) |
 | Parking occupancy | G, A | B | ✅ MobiData BW and RDW. MobiData BW ParkAPI, Mobilithek DATEX II, RDW SPDP (NL, CC0; ~500 live), Toll Collect truck parking |
 
 ### Personal & platform

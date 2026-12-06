@@ -4892,3 +4892,17 @@ fieldset.indoor-levels {
     600 0.85em / 1.4 system-ui,
     sans-serif;
 }
+
+/* --- fuel prices ------------------------------------------------------------------------- */
+
+.fuel-info .fuel-example {
+  margin: 0 0 6px;
+  font-size: 0.85em;
+  font-weight: 600;
+  color: var(--warn);
+}
+
+.charging-badge.fuel-max {
+  font-weight: 500;
+  color: var(--fg-muted);
+}

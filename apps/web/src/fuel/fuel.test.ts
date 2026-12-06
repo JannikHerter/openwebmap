@@ -1,0 +1,72 @@
+import type { FuelMaxPrices, FuelStation } from "@openwebmap/shared";
+import { describe, expect, it } from "vitest";
+import { assignStations, maxPricesAt, placeFromStation, sortByPrice } from "./fuel.ts";
+
+const station = (id: string, lngLat: [number, number], extra: Partial<FuelStation> = {}) =>
+  ({ id, name: id, lngLat, prices: { e10: 1.7 }, source: "mtsk", ...extra }) as FuelStation;
+
+describe("fuel", () => {
+  // OSM's Esso in Gneisenaustraße and the MTS-K station ~35 m away (by its address)
+  const esso = { id: "osm:1", name: "Esso", lngLat: [13.39037, 52.49275] as [number, number] };
+  const jet = { id: "osm:2", name: "JET", lngLat: [13.37447, 52.48929] as [number, number] };
+
+  it("pairs each OSM station with the feed station at it", () => {
+    const a = station("mtsk:a", [13.39012, 52.49287], { brand: "ESSO" });
+    const b = station("mtsk:b", [13.37462, 52.48941], { brand: "JET" });
+    const pairs = assignStations([esso, jet], [b, a]);
+    expect(pairs.get("osm:1")?.id).toBe("mtsk:a");
+    expect(pairs.get("osm:2")?.id).toBe("mtsk:b");
+  });
+
+  it("reaches further for the same brand, not for another one", () => {
+    // ~110 m away
+    const far: [number, number] = [13.39037, 52.49374];
+    expect(assignStations([esso], [station("mtsk:a", far, { brand: "ESSO" })]).size).toBe(1);
+    expect(assignStations([esso], [station("mtsk:a", far, { brand: "Shell" })]).size).toBe(0);
+  });
+
+  it("gives a feed station to one OSM station only (two forecourts of one station)", () => {
+    const twin = { ...esso, id: "osm:3", lngLat: [13.39047, 52.49278] as [number, number] };
+    const pairs = assignStations([esso, twin], [station("mtsk:a", [13.39037, 52.49276])]);
+    expect(pairs.size).toBe(1);
+    expect(pairs.get("osm:1")?.id).toBe("mtsk:a");
+  });
+
+  it("sorts by the chosen fuel, stations without it last", () => {
+    const list = [{ id: "x" }, { id: "y" }, { id: "z" }, { id: "w" }];
+    const prices = new Map([
+      ["x", station("x", [0, 0], { prices: { e10: 1.759, diesel: 1.6 } })],
+      ["y", station("y", [0, 0], { prices: { diesel: 1.599 } })],
+      ["z", station("z", [0, 0], { prices: { e10: 1.689 } })],
+    ]);
+    expect(sortByPrice(list, prices, "e10").map((p) => p.id)).toEqual(["z", "x", "y", "w"]);
+    expect(sortByPrice(list, prices, "diesel").map((p) => p.id)).toEqual(["y", "x", "z", "w"]);
+  });
+
+  it("picks the country's caps", () => {
+    const max: FuelMaxPrices[] = [
+      { country: "be", prices: { e10: 1.825 }, validFrom: "2026-12-05", source: "statbel" },
+      { country: "lu", prices: { e10: 1.604 }, validFrom: "2026-12-04", source: "statec" },
+    ];
+    expect(maxPricesAt([4.3517, 50.8503], max)?.country).toBe("be"); // Brussels
+    expect(maxPricesAt([6.1296, 49.6116], max)?.country).toBe("lu"); // Luxembourg City
+    expect(maxPricesAt([13.4, 52.5], max)).toBeUndefined(); // Berlin
+    expect(maxPricesAt([4.9, 52.37], max)).toBeUndefined(); // Amsterdam
+  });
+
+  it("lists a feed station the index doesn't know", () => {
+    const p = placeFromStation(
+      station("mtsk:d", [13.38072, 52.49668], {
+        name: "Freie Tankstelle Hornstraße",
+        address: "Hornstraße 3, 10963 Berlin",
+      }),
+    );
+    expect(p).toEqual({
+      id: "mtsk:d",
+      name: "Freie Tankstelle Hornstraße",
+      lngLat: [13.38072, 52.49668],
+      category: "amenity=fuel",
+      address: "Hornstraße 3, 10963 Berlin",
+    });
+  });
+});
