@@ -10,7 +10,7 @@ use std::time::{Duration, Instant};
 use crate::brand;
 use crate::engine::Engine;
 use crate::format;
-use crate::search::{self, ReverseParams, SearchParams, TagFilter};
+use crate::search::{self, ExtraFilter, ReverseParams, SearchParams, TagFilter};
 
 fn decode(s: &str) -> String {
     let b = s.as_bytes();
@@ -182,6 +182,11 @@ pub fn handle_reverse(e: &Engine, query: &str) -> Result<String, String> {
         limit: p.num::<usize>("limit")?.unwrap_or(1).clamp(1, 50),
         tags: tags(&p)?,
         layers: layers(&p)?,
+        extra: p
+            .all("osm_extra")
+            .iter()
+            .map(|t| ExtraFilter::parse(t).ok_or_else(|| "Invalid format for osm_extra parameter.".to_string()))
+            .collect::<Result<_, _>>()?,
     };
     let hits = search::reverse(e, &rp);
     Ok(format::collection(e, &hits, &lang))

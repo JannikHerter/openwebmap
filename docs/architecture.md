@@ -355,9 +355,14 @@ include `osm_tag` filter (other than `place:…`), or a `layer` without houses, 
 or type terms in the 3×3 or 5×5 cells of the finest map level that covers the radius are used
 instead (at most 50,000 matches, the nearest `limit` kept). Rings are capped (64 rings,
 300,000 points), so a point near a pole or in an empty sea costs no more than one in a city.
+Our one addition to Photon's parameters: `osm_extra=cuisine:pizza,italian` keeps only places
+whose extra tag has one of the values (`|` between alternatives, e.g.
+`diet:vegan:yes,only|cuisine:vegan`; repeated parameters all apply). It reads the stored
+details, so it needs no other index, and it makes "pizza near me" the nearest pizza places
+rather than the 50 nearest restaurants filtered down (`apps/web/src/search/intent.ts`).
 
 **Limits**: radius ≤ 50 km (the app asks for at most 25), queries are cut at 200 characters
-and 20 words, list parameters (`layer`, `osm_tag`) at 16 values, unknown layers and bad
+and 20 words, list parameters (`layer`, `osm_tag`, `osm_extra`) at 16 values, unknown layers and bad
 `bbox`/coordinates are a 400. The HTTP server (own, HTTP/1.1 keep-alive) accepts only plain
 GETs: request lines up to 8 KB (414), 100 headers of up to 8 KB (431), all headers within
 10 s (408), and no request body, `Transfer-Encoding`, folded or duplicate framing headers
