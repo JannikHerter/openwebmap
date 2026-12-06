@@ -1049,6 +1049,7 @@ private fun sourceName(id: String): String = when (id) {
     "gipod" -> "GIPOD"
     "bw-roadworks", "bw-incidents" -> "MobiData BW"
     "hamburg" -> "Polizei Hamburg"
+    "hamburg-flow" -> "Stadt Hamburg"
     else -> id
 }
 

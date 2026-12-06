@@ -48,6 +48,7 @@ const SOURCE_NAMES: Record<string, string> = {
   "bw-roadworks": "Verkehrsministerium Baden-Württemberg (MobiData BW)",
   "bw-incidents": "Landesmeldestelle Baden-Württemberg (MobiData BW)",
   hamburg: "Polizei Hamburg",
+  "hamburg-flow": "Freie und Hansestadt Hamburg (BVM)",
 } satisfies Record<SourceId, string>;
 
 const below = { "owm:below-labels": true };

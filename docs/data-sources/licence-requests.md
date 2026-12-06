@@ -68,6 +68,15 @@ Offers to subscribe to once the organisation is approved (checked 2026-12-05):
 | Arbeitsstellen längerer Dauer (AlD) auf BAB, aktuelle und in den nächsten 14 Tagen beginnende (`641228542228467712`), every 15 min | Same | Yes | Motorway roadworks |
 | AFIR-recharging-dyn-* and -stat-* (52 live offers) | Mostly CC0, some CC BY 4.0; Eulektro's state no licence or restricted use (skip them) | Mostly no | Live charging in Germany beyond MobiData BW's OCPDB: see [AFIR charging offers](#afir-charging-offers) |
 
+Traffic flow offers (checked on GovData 2026-12-06, see
+[research/2026-12-traffic-flow-gap.md](../research/2026-12-traffic-flow-gap.md)):
+
+| Offer (Mobilithek id) | Licence | Adds |
+|---|---|---|
+| Stadt Köln: Verkehrslage Strecke dynamisch (`110000000002900001`), Streckenabschnitte dynamisch (`110000000002900003`), the two static network offers, Detektordaten dynamisch (`110000000002899003`) | dl-zero-de/2.0 | Traffic levels on Cologne's main roads every 5 min, detector speeds |
+| Verkehrslage Potsdam (`1059538226858844160`) + Stammdaten (`1059534705187004416`) | CC0 / CC BY 4.0 | Traffic state in Potsdam (DATEX II v3.6) |
+| Autobahn GmbH: Fahrstreifendaten (q und v) von Messstellen auf BAB im Bereich der NL Nord (`781571665935880192`) + its "Verortung" offer | GeoNutzV | Raw detector speeds on the motorways of the Nord branch |
+
 Also there, not needed yet: DELFI GTFS-RT service alerts (`747118037921857536`, so far only
 Bremen/Lower Saxony), BW Landesmeldestelle traffic reports (`857132682132226048`, open data,
 every 10 min), BASt motorway roadworks (`608447464874934272`, CC BY 4.0, twice a day, approval).

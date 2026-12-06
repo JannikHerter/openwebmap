@@ -1,0 +1,212 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import type { Position } from "@openwebmap/shared";
+import { describe, expect, it } from "vitest";
+import type { MatchRequest } from "../src/matcher.ts";
+import {
+  currentSegments,
+  type HamburgSegment,
+  hamburgClass,
+  hamburgEdgeSpeed,
+  hamburgSnapshot,
+  parseVerkehrslage,
+  segmentKey,
+  verkehrslageUrl,
+} from "../src/sources/hamburg-flow.ts";
+import type { MatchedEdge, MatchResult } from "../src/valhalla.ts";
+
+const fixture = JSON.parse(
+  readFileSync(join(import.meta.dirname, "fixtures", "hamburg-verkehrslage.json"), "utf8"),
+);
+
+const edge = (id: number, speedKph: number, speedLimitKph?: number): MatchedEdge => ({
+  id,
+  wayId: id,
+  lengthM: 100,
+  speedKph,
+  ...(speedLimitKph ? { speedLimitKph } : {}),
+  roadClass: "primary",
+  beginShapeIndex: 0,
+  endShapeIndex: 1,
+});
+
+const segment = (
+  line: Position[],
+  state: HamburgSegment["state"],
+  at = "2026-12-06T08:55:00.000Z",
+) => {
+  const key = segmentKey(line);
+  return { key, id: `hamburg-flow:${key}`, line, state, measuredAt: at };
+};
+
+describe("Verkehrslage Hamburg", () => {
+  it("parses the WFS GeoJSON: classes, UTC times, lines in driving direction", () => {
+    const { segments, skipped } = parseVerkehrslage(fixture);
+    // 9 features, two of them sharing an id (the feed's ids aren't unique): all kept
+    expect(skipped).toBe(0);
+    expect(segments).toHaveLength(9);
+    expect(new Set(segments.map((s) => s.id)).size).toBe(9);
+    expect(segments.map((s) => s.state)).toEqual([
+      "fliessend",
+      "fliessend",
+      "dicht",
+      "dicht",
+      "zäh",
+      "zäh",
+      "fliessend",
+      "fliessend",
+      "fliessend",
+    ]);
+    const [a7] = segments;
+    expect(a7?.measuredAt).toBe("2026-12-06T08:55:00.000Z");
+    // the line as the feed has it (WFS order = driving direction), not turned round
+    expect(a7?.line[0]).toEqual([9.925471, 54.081555]);
+  });
+
+  it("skips features without class, time or a line in the region, and duplicate lines", () => {
+    const line = [
+      [10.0, 53.5],
+      [10.001, 53.5],
+    ];
+    const f = (props: Record<string, unknown>, coordinates: unknown = line) => ({
+      type: "Feature",
+      geometry: { type: "LineString", coordinates },
+      properties: { zustandsklasse: "dicht", zeitstempel_utc: "2026-12-06T08:55:00", ...props },
+    });
+    const { segments, skipped } = parseVerkehrslage({
+      features: [
+        f({}),
+        f({}), // same line again
+        f({ zustandsklasse: "unbekannt" }),
+        f({ zeitstempel_utc: "" }),
+        f({}, [[10.0, 53.5]]),
+        // axes swapped (lat, lon): outside the region
+        f({}, [
+          [53.5, 10.0],
+          [53.5, 10.001],
+        ]),
+      ],
+    });
+    expect(segments).toHaveLength(1);
+    expect(skipped).toBe(4);
+    expect(parseVerkehrslage(null)).toEqual({ segments: [], skipped: 0 });
+  });
+
+  it("knows the four documented classes", () => {
+    expect(hamburgClass("fliessend")).toBe("fliessend");
+    expect(hamburgClass("Dicht")).toBe("dicht");
+    expect(hamburgClass("zäh")).toBe("zäh");
+    expect(hamburgClass("gestaut")).toBe("gestaut");
+    expect(hamburgClass("unbekannt")).toBeUndefined();
+    expect(hamburgClass(3)).toBeUndefined();
+  });
+
+  it("asks only for the segments that aren't free-flowing between full downloads", () => {
+    const jams = new URL(verkehrslageUrl(true));
+    expect(jams.searchParams.get("FILTER")).toContain("PropertyIsNotEqualTo");
+    expect(jams.searchParams.get("FILTER")).toContain("<fes:Literal>fliessend</fes:Literal>");
+    expect(jams.searchParams.get("srsName")).toBe("EPSG:4326");
+    expect(new URL(verkehrslageUrl(false)).searchParams.has("FILTER")).toBe(false);
+  });
+
+  it("merges the last full set with a newer jam list", () => {
+    const a = segment(
+      [
+        [10, 53.5],
+        [10.01, 53.5],
+      ],
+      "fliessend",
+    );
+    const b = segment(
+      [
+        [10, 53.6],
+        [10.01, 53.6],
+      ],
+      "zäh",
+    );
+    const c = segment(
+      [
+        [10, 53.7],
+        [10.01, 53.7],
+      ],
+      "fliessend",
+    );
+    const later = "2026-12-06T09:05:00.000Z";
+    const aJam = { ...a, state: "dicht" as const, measuredAt: later };
+    const newJam = segment(
+      [
+        [10, 53.8],
+        [10.01, 53.8],
+      ],
+      "gestaut",
+      later,
+    );
+    const merged = currentSegments([a, b, c], [aJam, newJam]);
+    // a: jammed now; b: no longer on the jam list → free again; c: unchanged; new one added
+    expect(merged.map((s) => [s.key, s.state])).toEqual([
+      [a.key, "dicht"],
+      [b.key, "fliessend"],
+      [c.key, "fliessend"],
+      [newJam.key, "gestaut"],
+    ]);
+    expect(merged[0]?.measuredAt).toBe(later);
+    expect(currentSegments([a, b])).toEqual([a, b]);
+  });
+
+  it("slows motorways for 'dicht' but not town streets Valhalla already expects slow", () => {
+    // motorway, limit 120, Valhalla 110: 55% of 120 = 66 km/h
+    expect(hamburgEdgeSpeed("dicht", edge(1, 110, 120), "o")).toEqual({
+      speedKph: 66,
+      freeFlowKph: 110,
+      origin: "o",
+    });
+    // 50 km/h street Valhalla drives at 30: town traffic, leave it
+    expect(hamburgEdgeSpeed("dicht", edge(2, 30, 50), "o")).toBeUndefined();
+    // also without a limit in OSM (the reference would be Valhalla's own 25 km/h)
+    expect(hamburgEdgeSpeed("dicht", edge(5, 25), "o")).toBeUndefined();
+    // a rural road with limit 100 that Valhalla drives at 80: 55 km/h
+    expect(hamburgEdgeSpeed("dicht", edge(6, 80, 100), "o")?.speedKph).toBeCloseTo(55);
+    // the same street "zäh": 30% of 50 = 15 km/h
+    expect(hamburgEdgeSpeed("zäh", edge(2, 30, 50), "o")?.speedKph).toBe(15);
+    // no limit (unlimited motorway): Valhalla's speed is the reference
+    expect(hamburgEdgeSpeed("gestaut", edge(3, 120), "o")?.speedKph).toBe(12);
+    // never below 3 km/h, never for free-flowing roads
+    expect(hamburgEdgeSpeed("gestaut", edge(4, 20, 20), "o")?.speedKph).toBe(3);
+    expect(hamburgEdgeSpeed("fliessend", edge(1, 110, 120), "o")).toBeUndefined();
+  });
+
+  it("matches segments into flow and edge speeds, within the match budget", async () => {
+    const { segments } = parseVerkehrslage(fixture);
+    const asked: MatchRequest[] = [];
+    const shapeOf = (req: MatchRequest) => req.coords;
+    const matcher = {
+      cached: (req: MatchRequest): MatchResult | undefined | null =>
+        // the first segment is cached as "no match", the others not cached yet
+        req.coords === segments[0]?.line ? undefined : null,
+      match: async (req: MatchRequest): Promise<MatchResult | undefined> => {
+        asked.push(req);
+        const shape = shapeOf(req);
+        return {
+          edges: [{ ...edge(asked.length, 30, 50), endShapeIndex: shape.length - 1 }],
+          shape,
+          lengthM: req.expectedLengthM ?? 0,
+        };
+      },
+    };
+    const snapshot = await hamburgSnapshot(segments, matcher, { remaining: 6 });
+    expect(snapshot.itemCount).toBe(9);
+    // 1 cached as no match (free-flowing: not "unmatched"), 6 matched, 2 left for next poll
+    expect(asked).toHaveLength(6);
+    expect(snapshot.matchedCount).toBe(6);
+    expect(snapshot.pending).toBe(2);
+    expect(snapshot.unmatched).toEqual([]);
+    const levels = snapshot.flow.map((f) => f.level).sort();
+    expect(levels).toEqual(["free", "moderate", "moderate", "slow", "slow"].concat("free").sort());
+    // "zäh" on a 50 km/h street Valhalla drives at 30 → 15 km/h; "dicht" there → untouched
+    expect([...snapshot.edgeSpeeds.values()].map((s) => s.speedKph)).toEqual([15, 15]);
+    const slow = snapshot.flow.find((f) => f.level === "slow");
+    expect(slow?.speedKph).toBe(15);
+    expect(slow?.freeFlowKph).toBe(50);
+    expect(slow?.source).toBe("hamburg-flow");
+  });
+});
