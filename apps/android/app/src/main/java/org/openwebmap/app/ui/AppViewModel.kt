@@ -59,6 +59,7 @@ import org.openwebmap.app.core.model.savedTapped
 import org.openwebmap.app.core.model.withResolved
 import org.openwebmap.app.core.model.Category
 import org.openwebmap.app.core.model.Fix
+import org.openwebmap.app.core.model.MAX_RECENT
 import org.openwebmap.app.core.model.Place
 import org.openwebmap.app.core.model.PlaceLabel
 import org.openwebmap.app.core.model.Route
@@ -89,7 +90,6 @@ import org.openwebmap.app.core.model.matchesCharger
 import org.openwebmap.app.core.text.openAt
 import org.openwebmap.app.core.text.placeNow
 import org.openwebmap.app.core.text.simpleSchedule
-import java.util.Calendar
 import org.openwebmap.app.core.api.PlannedTime
 import org.openwebmap.app.core.api.AirQuality
 import org.openwebmap.app.core.api.RadarFrame
@@ -470,6 +470,9 @@ const val MAX_STOPS = 8
 /** From this zoom on the map is at a place, not a country: a region there is offered. */
 private const val OFFER_MIN_ZOOM = 9.0
 
+/** A saved place removed, or the recent places cleared: what "Undo" puts back. */
+data class Removal(val name: String?, val saved: SavedPlace? = null, val index: Int = 0, val recent: List<Place>? = null)
+
 enum class Notice { NO_LOCATION, LOCATION_OFF, LOCATION_REFUSED, SERVER_SAVED, TRIP_RUNNING, LOCAL_NETWORK_REFUSED, TRANSFER_NONE }
 
 class AppViewModel(app: Application) : AndroidViewModel(app) {
@@ -520,6 +523,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     // before anything is composed.
     private val _notices = Channel<Notice>(capacity = 4, onBufferOverflow = BufferOverflow.DROP_OLDEST)
     val notices: Flow<Notice> = _notices.receiveAsFlow()
+
+    private val _removals = Channel<Removal>(capacity = Channel.CONFLATED)
+    val removals: Flow<Removal> = _removals.receiveAsFlow()
 
     /** Asked when a route needs the device's position and the app may not read it yet. */
     private val _locationRequests = Channel<Unit>(capacity = Channel.CONFLATED)
@@ -1419,7 +1425,36 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     fun toggleLabel(place: Place, label: PlaceLabel) = c.places.update { it.copy(saved = withLabel(it.saved, place, label)) }
 
-    fun clearRecent() = c.places.update { it.copy(recent = emptyList()) }
+    fun clearRecent() {
+        val recent = places.value.recent
+        if (recent.isEmpty()) return
+        c.places.update { it.copy(recent = emptyList()) }
+        _removals.trySend(Removal(name = null, recent = recent))
+    }
+
+    /** From the list of saved places: gone at once, with "Undo" in a snackbar. */
+    fun removeSaved(place: Place) {
+        val saved = places.value.saved
+        val index = saved.indexOfFirst { it.place.id == place.id }
+        if (index < 0) return
+        c.places.update { it.copy(saved = withoutSaved(it.saved, place.id)) }
+        _removals.trySend(Removal(name = place.name, saved = saved[index], index = index))
+    }
+
+    fun undo(removal: Removal) = c.places.update { p ->
+        val back = removal.saved
+        when {
+            back != null && p.saved.none { it.place.id == back.place.id } -> {
+                // Home or Work given to another place meanwhile stays there: one place per label
+                val place = if (back.label != null && p.saved.any { it.label == back.label }) back.copy(label = null) else back
+                p.copy(saved = p.saved.toMutableList().apply { add(removal.index.coerceAtMost(size), place) })
+            }
+            // (places opened since the clearing stay in front)
+            removal.recent != null ->
+                p.copy(recent = (p.recent + removal.recent.filterNot { r -> p.recent.any { it.id == r.id } }).take(MAX_RECENT))
+            else -> p
+        }
+    }
 
     /** The note or list of a saved place (null: unchanged; empty: removed). */
     fun setSavedDetails(id: String, note: String? = null, list: String? = null) =
@@ -1583,12 +1618,17 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         return true
     }
 
+    /** Whether `swap` keeps a destination: "my location" as the start needs a position to become one. */
+    fun canSwap(): Boolean = _ui.value.to != null && (_ui.value.from != null || c.location.recentFix() != null)
+
     fun swap() {
         val s = _ui.value
         val to = s.to ?: return
         // "my location" as the destination needs a place: where the device is now
         val here = c.location.recentFix()?.let { Place(id = "my-location", name = c.strings.myLocation, lngLat = it.lngLat, isMyLocation = true) }
-        _ui.update { it.copy(from = to, to = s.from ?: here, via = it.via.reversed()) }
+        // (no position for "my location" to become the destination: the trip stays as it is)
+        val back = s.from ?: here ?: return
+        _ui.update { it.copy(from = to, to = back, via = it.via.reversed()) }
         loadRoutes()
     }
 
@@ -1900,6 +1940,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun tripLink(): String? {
         val s = _ui.value
         val to = s.to ?: return null
+        // a link leaves "my location" empty for whoever opens it: as the destination (a swapped
+        // trip) that is no trip, and the user's position isn't put in a link
+        if (to.isMyLocation) return null
         val p = prefs.value
         if (p.serverUrl.isEmpty()) return null
         return directionsLink(p.serverUrl, listOf(s.from) + s.via + to, p.mode, p.transit, routing, s.tripTime, s.arriveBy)
@@ -2057,13 +2100,19 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         loadRoutes()
     }
 
-    /** Moves a stop one place earlier (-1) or later (+1). */
-    fun moveStop(index: Int, by: Int) {
-        val via = _ui.value.via
-        val to = index + by
-        if (index !in via.indices || to !in via.indices) return
-        _ui.update { it.copy(via = via.toMutableList().apply { add(to, removeAt(index)) }) }
-        loadRoutes()
+    /**
+     * Moves a point of the trip (0: the start, then the stops, last: the destination) to
+     * another place in it: dragged, or "Move up / Move down". "My location" stays the start
+     * ([reorderWaypoints]). False when nothing moved.
+     */
+    fun reorderWaypoint(index: Int, to: Int): Boolean {
+        val s = _ui.value
+        val moved = reorderWaypoints(s.from, s.via, s.to, index, to) ?: return false
+        _ui.update { it.copy(from = moved.from, via = moved.via, to = moved.to) }
+        // the same places in another order: the routes stay, dimmed, until the new ones are there
+        // (the panel and its Start don't fold away and come back right after the drop)
+        loadRoutes(keepShown = true)
+        return true
     }
 
     /**
@@ -2091,7 +2140,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             }
             val via = order.drop(1).dropLast(1).map { s.via[it - 1] }
             _ui.update { it.copy(optimizeLoad = Load.IDLE, via = via) }
-            if (via != s.via) loadRoutes()
+            if (via != s.via) loadRoutes(keepShown = true)
         }
     }
 

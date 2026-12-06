@@ -1,11 +1,9 @@
 package org.openwebmap.app.ui
 
-import androidx.compose.ui.platform.LocalConfiguration
-import androidx.compose.material3.OutlinedIconButton
 import android.content.Intent
 import android.net.Uri
-import androidx.core.net.toUri
 import androidx.annotation.DrawableRes
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -22,22 +20,22 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.AssistChip
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedIconButton
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.SegmentedButton
-import androidx.compose.material3.SegmentedButtonDefaults
-import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -45,24 +43,18 @@ import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.compose.LocalLifecycleOwner
-import androidx.lifecycle.repeatOnLifecycle
-import kotlinx.coroutines.delay
-import org.openwebmap.app.core.api.DEPARTURES_REFRESH_MS
-import org.openwebmap.app.core.api.isTransitStop
-import org.openwebmap.app.core.api.upcoming
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.mutableLongStateOf
-import androidx.compose.runtime.setValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
@@ -78,36 +70,42 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.core.net.toUri
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.repeatOnLifecycle
+import java.util.Locale
+import kotlinx.coroutines.delay
 import org.openwebmap.app.R
-import org.openwebmap.app.core.geo.distanceM
+import org.openwebmap.app.core.api.DEPARTURES_REFRESH_MS
+import org.openwebmap.app.core.api.freeLabel
+import org.openwebmap.app.core.api.isTransitStop
+import org.openwebmap.app.core.api.upcoming
 import org.openwebmap.app.core.geo.LngLat
-import org.openwebmap.app.core.model.categoryOf
-import org.openwebmap.app.core.model.Fix
-import org.openwebmap.app.core.model.matchCategory
+import org.openwebmap.app.core.geo.distanceM
 import org.openwebmap.app.core.model.Category
 import org.openwebmap.app.core.model.ChargerFilter
-import org.openwebmap.app.core.model.hasChargerData
-import org.openwebmap.app.core.api.freeLabel
+import org.openwebmap.app.core.model.Fix
 import org.openwebmap.app.core.model.Place
 import org.openwebmap.app.core.model.PlaceLabel
-import org.openwebmap.app.core.model.groupByList
 import org.openwebmap.app.core.model.Route
 import org.openwebmap.app.core.model.TrafficEvent
-import org.openwebmap.app.core.model.TravelMode
-import org.openwebmap.app.core.text.simpleSchedule
+import org.openwebmap.app.core.model.categoryOf
+import org.openwebmap.app.core.model.groupByList
+import org.openwebmap.app.core.model.hasChargerData
+import org.openwebmap.app.core.model.matchCategory
 import org.openwebmap.app.core.text.EventCause
 import org.openwebmap.app.core.text.eventCause
-import org.openwebmap.app.core.text.humanizeCode
-import org.openwebmap.app.core.text.AppStrings
 import org.openwebmap.app.core.text.eventTitle
 import org.openwebmap.app.core.text.formatDistance
-import org.openwebmap.app.core.text.formatDuration
+import org.openwebmap.app.core.text.humanizeCode
 import org.openwebmap.app.core.text.placeShareText
+import org.openwebmap.app.core.text.simpleSchedule
 import org.openwebmap.app.core.text.tidyInstruction
 import org.openwebmap.app.core.text.withOneLanguage
 import org.openwebmap.app.data.Places
 import org.openwebmap.app.data.Prefs
-import java.util.Locale
 
 /** The panel's content for the current view; the same on a phone's sheet and a tablet's side panel. */
 @Composable
@@ -247,7 +245,7 @@ private fun HomePanel(vm: AppViewModel, saved: Places) {
             }
         }
         item { LiveBanners(vm, vm.ui.collectAsStateWithLifecycle().value) }
-        item { ShortcutChips(vm, saved, scroll = false) }
+        item { ShortcutChips(vm, saved, scroll = false, onMap = false) }
         if (saved.recent.isNotEmpty()) {
             item { SectionTitle(stringResource(R.string.recent)) }
             items(saved.recent.take(8), key = { "recent-${it.id}" }) { place ->
@@ -414,17 +412,32 @@ private fun PlacePanel(vm: AppViewModel, ui: UiState, place: Place, saved: Place
                 Text(stringResource(R.string.directions), Modifier.padding(start = 8.dp))
             }
             if (place.id == PARKED_ID) {
-                FilledTonalButton(onClick = { vm.forgetParking() }, Modifier.testTag("forgetParking")) {
+                OutlinedButton(
+                    onClick = { vm.forgetParking() },
+                    Modifier.testTag("forgetParking"),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                ) {
                     OwmIcon(R.drawable.ic_close, null, size = 18.dp)
                     Text(stringResource(R.string.forgetParking), Modifier.padding(start = 8.dp))
                 }
             }
-            FilledTonalButton(onClick = { vm.toggleSaved(place) }, Modifier.testTag("saveButton")) {
+            // the secondary actions share one look: outlined, the saved state in the brand's green
+            OutlinedButton(
+                onClick = { vm.toggleSaved(place) },
+                Modifier.testTag("saveButton"),
+                colors = if (entry != null) {
+                    ButtonDefaults.outlinedButtonColors(containerColor = MaterialTheme.colorScheme.primaryContainer, contentColor = MaterialTheme.colorScheme.onPrimaryContainer)
+                } else {
+                    ButtonDefaults.outlinedButtonColors()
+                },
+                border = BorderStroke(1.dp, if (entry != null) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.outlineVariant),
+            ) {
                 OwmIcon(
                     if (entry != null) R.drawable.ic_star_filled else R.drawable.ic_star,
                     null,
                     Modifier.testTag(if (entry != null) "starFilled" else "starEmpty"),
                     size = 18.dp,
+                    tint = if (entry != null) MaterialTheme.colorScheme.primary else LocalContentColor.current,
                 )
                 Text(stringResource(if (entry != null) R.string.saved else R.string.save), Modifier.padding(start = 8.dp))
             }
@@ -434,24 +447,36 @@ private fun PlacePanel(vm: AppViewModel, ui: UiState, place: Place, saved: Place
                     val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, placeShareText(prefs.serverUrl, place))
                     context.startActivity(Intent.createChooser(send, null))
                 },
+                Modifier.size(40.dp),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
             ) {
                 OwmIcon(R.drawable.ic_share, stringResource(R.string.share), size = 18.dp)
             }
         }
-        FlowRow(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        // what these chips do, in words: they make the place "home" or "work"
+        Row(
+            Modifier.padding(horizontal = 16.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(stringResource(R.string.markAs), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
             FilterChip(
                 selected = entry?.label == PlaceLabel.HOME,
                 onClick = { vm.toggleLabel(place, PlaceLabel.HOME) },
                 label = { Text(stringResource(R.string.home)) },
                 leadingIcon = { OwmIcon(R.drawable.ic_home, null, size = 18.dp) },
+                shape = CircleShape,
             )
             FilterChip(
                 selected = entry?.label == PlaceLabel.WORK,
                 onClick = { vm.toggleLabel(place, PlaceLabel.WORK) },
                 label = { Text(stringResource(R.string.work)) },
                 leadingIcon = { OwmIcon(R.drawable.ic_work, null, size = 18.dp) },
+                shape = CircleShape,
             )
-            // what the web app offers on its cards and its map menu at a spot
+        }
+        // what the web app offers on its cards and its map menu at a spot
+        FlowRow(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             AssistChip(
                 onClick = { vm.openStreetPhotos(place.lngLat, place.name.takeUnless { place.isPin }) },
                 label = { Text(stringResource(R.string.streetPhotos)) },
@@ -483,7 +508,7 @@ private fun PlacePanel(vm: AppViewModel, ui: UiState, place: Place, saved: Place
         if (entry != null) SavedDetails(vm, place, entry, saved.saved)
         if (nearbyChips) {
             SectionTitle(nearbyTitle(place))
-            ShortcutChips(vm, saved, near = place, withSearch = true)
+            ShortcutChips(vm, saved, near = place, withSearch = true, onMap = false)
         }
         // what OpenStreetMap knows about it; texts from the map are shown as plain text
         val hours = place.tags["opening_hours"]
@@ -847,19 +872,21 @@ private fun SavedPanel(vm: AppViewModel, saved: Places) {
                 items(group.places.sortedBy { it.label?.ordinal ?: 9 }, key = { "saved-${it.place.id}" }) { s ->
                     // (a removed one fades out, the others close up)
                     Box(Modifier.animateItem()) {
-                        PlaceRow(s.place, savedIcon(s.label), onClick = { vm.showPlace(s.place) }) {
-                            IconButton(onClick = { vm.toggleSaved(s.place) }) {
+                        // (named: a trailing lambda would be `extra`, the line under the address)
+                        PlaceRow(s.place, savedIcon(s.label), onClick = { vm.showPlace(s.place) }, action = {
+                            IconButton(onClick = { vm.removeSaved(s.place) }) {
                                 OwmIcon(R.drawable.ic_trash, stringResource(R.string.removePlace, s.place.name))
                             }
-                        }
+                        })
                     }
                 }
             }
             if (saved.recent.isNotEmpty()) {
                 item {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Box(Modifier.weight(1f)) { SectionTitle(stringResource(R.string.recent)) }
-                        TextButton(onClick = vm::clearRecent, Modifier.padding(end = 8.dp)) { Text(stringResource(R.string.clearRecent)) }
+                    // "Clear" on the title's line (the title has room above it, the button doesn't)
+                    Row {
+                        Box(Modifier.weight(1f).alignByBaseline()) { SectionTitle(stringResource(R.string.recent)) }
+                        TextButton(onClick = vm::clearRecent, Modifier.alignByBaseline().padding(end = 8.dp)) { Text(stringResource(R.string.clearRecent)) }
                     }
                 }
                 items(saved.recent, key = { "recent-${it.id}" }) { place ->

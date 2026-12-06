@@ -1,16 +1,21 @@
 package org.openwebmap.app.ui
 
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Shapes
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.dp
 import org.openwebmap.app.data.ThemeChoice
 
 /*
  * The web app's colours (apps/web/src/styles.css) as a Material 3 scheme, so both look like
- * one product. No dynamic (wallpaper) colours: the green is the brand.
+ * one product. No dynamic (wallpaper) colours: the green is the brand. What is chosen (filter
+ * chips, toggle buttons: Material's secondary container) is in the soft green too, as on the web.
  */
 
 private val Light = lightColorScheme(
@@ -20,8 +25,8 @@ private val Light = lightColorScheme(
     onPrimaryContainer = Color(0xFF14532D),
     secondary = Color(0xFF1E40AF),
     onSecondary = Color.White,
-    secondaryContainer = Color(0xFFDBEAFE),
-    onSecondaryContainer = Color(0xFF1E3A8A),
+    secondaryContainer = Color(0xFFDCFCE7),
+    onSecondaryContainer = Color(0xFF14532D),
     background = Color.White,
     onBackground = Color(0xFF111827),
     surface = Color.White,
@@ -39,6 +44,8 @@ private val Light = lightColorScheme(
     onError = Color.White,
     errorContainer = Color(0xFFFEE2E2),
     onErrorContainer = Color(0xFF7F1D1D),
+    // a snackbar's action ("Undo") on its dark surface
+    inversePrimary = Color(0xFF86EFAC),
 )
 
 private val Dark = darkColorScheme(
@@ -48,8 +55,8 @@ private val Dark = darkColorScheme(
     onPrimaryContainer = Color(0xFFBBF7D0),
     secondary = Color(0xFF93C5FD),
     onSecondary = Color(0xFF0B1E4A),
-    secondaryContainer = Color(0xFF1E3A8A),
-    onSecondaryContainer = Color(0xFFDBEAFE),
+    secondaryContainer = Color(0xFF14361F),
+    onSecondaryContainer = Color(0xFFBBF7D0),
     background = Color(0xFF111418),
     onBackground = Color(0xFFE5E7EB),
     surface = Color(0xFF1B1F24),
@@ -67,6 +74,7 @@ private val Dark = darkColorScheme(
     onError = Color(0xFF450A0A),
     errorContainer = Color(0xFF7F1D1D),
     onErrorContainer = Color(0xFFFEE2E2),
+    inversePrimary = Color(0xFF15803D),
 )
 
 @Composable
@@ -76,7 +84,13 @@ fun isDark(choice: ThemeChoice): Boolean = when (choice) {
     ThemeChoice.DARK -> true
 }
 
+/** Chips (Material's small shape) are pills, as the search bar and the web app's chips. */
+private val OwmShapes = Shapes(small = CircleShape)
+
+/** The corners of small labels and badges (a transit line, a note on the map): not pills. */
+internal val LabelShape = RoundedCornerShape(8.dp)
+
 @Composable
 fun OwmTheme(choice: ThemeChoice, content: @Composable () -> Unit) {
-    MaterialTheme(colorScheme = if (isDark(choice)) Dark else Light, content = content)
+    MaterialTheme(colorScheme = if (isDark(choice)) Dark else Light, shapes = OwmShapes, content = content)
 }

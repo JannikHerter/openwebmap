@@ -112,7 +112,7 @@ fun TrafficPanel(vm: AppViewModel, ui: UiState, prefs: Prefs) {
                 Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp).testTag("source-${s.id}")) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(sourceTitle(s), Modifier.weight(1f), fontWeight = FontWeight.SemiBold)
-                        Surface(shape = MaterialTheme.shapes.small, color = MaterialTheme.colorScheme.secondaryContainer) {
+                        Surface(shape = LabelShape, color = MaterialTheme.colorScheme.secondaryContainer) {
                             Text(s.country, Modifier.padding(horizontal = 6.dp, vertical = 2.dp), style = MaterialTheme.typography.labelSmall)
                         }
                     }

@@ -145,8 +145,9 @@ OwmApp.kt      AppContainer: everything that lives as long as the process
   a step-free plan that has steps, or that the service couldn't check, says so. Plans,
   connections and departure boards name the timetables' publishers and licences
   (`TRANSIT_SOURCES`, a copy of the web app's `transit/sources.ts`). A
-  connection is read, not navigated. Changing an option keeps the routes on the screen,
-  dimmed, until the new ones arrive (also while a position is waited for first).
+  connection is read, not navigated. Changing an option or the mode, or the order of the
+  stops (dragged, moved or optimised), keeps the routes on the screen, dimmed, until the new
+  ones arrive (also while a position is waited for first).
 - **Moving a pin on the map** (web: `map/Markers.tsx`, draggable in the directions view): a
   long press on the start, a stop or the destination picks it up, and the trip goes to where
   it is let go (named after the address there if one is within 60 m, as the web app's
@@ -167,7 +168,7 @@ OwmApp.kt      AppContainer: everything that lives as long as the process
   closures scheduled then on the route, and "route around planned closures" (the closures the
   router applies then left out of the route, `exclude_locations` in their direction; said when
   there is no way round). The web app's `closuresToAvoid` and `PlannedWorks`.
-- **Trip tools** (folded under the route options; the web app's `trip/`, ported to
+- **Trip tools** (a card opened by the "Trip tools" chip beside "Options"; the web app's `trip/`, ported to
   `core/trip/`): a round trip of a chosen length from the start (three stops on a circle, a
   new direction each time), a bike or walking trip by junction numbers (fietsknooppunten,
   Knotenpunkte: the server's `/tiles/junctions-<network>.json`, routed junction to junction and
@@ -230,7 +231,8 @@ OwmApp.kt      AppContainer: everything that lives as long as the process
 - **Rain radar** (layers menu): DWD's frames of the last hour and two hours of forecast, one
   image over the radar's area (an `ImageSource` under the labels), with a time bar to pick or
   play the frames; asked again every five minutes (web: `weather/RadarLayer.tsx`).
-- **Map layers** (layers menu; `core/model/MapLayers.kt`, `map/StyleLayers.kt`; the web app's
+- **Map layers** (layers menu: a sheet from below on the phone and in tabletop, a menu at the
+  button beside a side panel; `core/model/MapLayers.kt`, `map/StyleLayers.kt`; the web app's
   `map/layers.ts`): relief (hillshade), hiking and cycle routes, indoor maps with a floor picker
   from zoom 17 (`levelsOf`, web: `IndoorLevels.tsx`), aerial photos of an earlier year (the Dutch
   archive), and "3D", which tilts the map so the buildings stand up (a building with
@@ -258,10 +260,34 @@ OwmApp.kt      AppContainer: everything that lives as long as the process
 - **The phone's sheet** (`ui/Sheet.kt`): dragged anywhere on it, following the finger, it rests
   at its first rows, at half the screen or at all of its content (up to 88 %, then it
   scrolls); drawn up, its list moves the sheet before it scrolls, drawn down at its top, the
-  sheet folds. A flick goes on to the next stop; the grip folds and unfolds it. Directions open
-  with all of their content (the start button at the bottom), the other panels at half. The
-  map keeps clear what it takes once it rests. Panels fade in, the search bar slides away and
-  back, list rows and route results animate.
+  sheet folds. A flick goes on to the next stop; a tap on the grip unfolds it, opens it
+  all the way from the middle stop when content is cut off there, and folds it otherwise
+  (TalkBack: a collapse action where the tap expands). Keyboard focus or a card that
+  opens below the edge raises the sheet. Panels open at half; directions further when their
+  stops need it (all down to the chips and the top of the first route, up to 2/3 of the
+  screen). The map buttons fade out when a high sheet pushes them under the status bar.
+  Directions have a footer pinned to the sheet's bottom (to the side panel's on wide
+  screens): the chosen route's duration, distance and arrival with Start and Steps (and one
+  line for what may stop the route, the most pressing of: a part closed at this time, steps
+  on a step-free walk, planned closures that can't be avoided, a closure reported near the
+  route, an electric car's charging (no charger, or the stops suggested), traffic reports or
+  planned works, the charger lookup on its way or failed, else a low-emission zone;
+  `ui/FooterWarning.kt`, unit-tested), so folded the sheet shows only that and the route is free on the map. The map
+  keeps clear what the sheet takes once it rests. Panels fade in, the search bar slides away
+  and back, list rows and route results animate.
+- **Directions** (`ui/DirectionsPanels.kt`, `ui/WaypointList.kt`): one row per point, its dot
+  like the point's marker on the map. With three or more points each has a handle: dragged,
+  the point moves (the others make room); tapped, a menu moves it up or down (TalkBack: the
+  same as actions). "My location" stays the start: it has no handle and nothing goes above it
+  (a stop has to be a place; a shared link leaves the user's position out) (`ui/Waypoints.kt`,
+  unit-tested). The swap button beside two points becomes "Reverse the trip" in the panel's
+  header with stops (endpoints and the stops' order); both are off when "my location" is the
+  start and there is no position to make it the destination. Under the mode tabs one row of pill
+  chips, each opening its card below (one at a time): "When" by car and public transport (a
+  menu: leave now, depart at, arrive by; then a date chip), "Options" (its count when some are
+  on; the chips wrap inside the card, none is out of sight) and "Trip tools".
+- **Undo**: removing a saved place from the list, or clearing the recent places, can be taken
+  back from the snackbar.
 - **Tapping the map** (as the web app's `map/MapInteractions.tsx`): a labelled place opens its
   card, a town's name the town, an empty spot (zoomed in from 9) a pin with its address; a
   long press drops a pin anywhere. While a route is planned an empty spot does nothing. A
