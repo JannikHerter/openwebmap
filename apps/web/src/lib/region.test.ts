@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { countryAt, germanStateCode } from "./region.ts";
+import { countryAt, germanStateCode, inCountries } from "./region.ts";
 
 describe("countryAt", () => {
   it("knows the cities of the region", () => {
@@ -28,5 +28,15 @@ describe("germanStateCode", () => {
     expect(germanStateCode("North Rhine-Westphalia")).toBe("DE-NW");
     expect(germanStateCode("Beieren")).toBe("DE-BY");
     expect(germanStateCode("Noord-Holland")).toBeUndefined();
+  });
+});
+
+describe("inCountries", () => {
+  it("includes the south of Germany, excludes Paris and Prague", () => {
+    expect(inCountries([11.576, 48.137])).toBe(true); // München
+    expect(inCountries([9.474, 48.155])).toBe(true); // Riedlingen
+    expect(inCountries([7.59, 47.56])).toBe(true); // Lörrach border
+    expect(inCountries([2.35, 48.86])).toBe(false);
+    expect(inCountries([16.37, 48.21])).toBe(false);
   });
 });

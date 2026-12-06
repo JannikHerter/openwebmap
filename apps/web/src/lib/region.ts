@@ -1,4 +1,4 @@
-import { COUNTRIES_BOUNDS } from "../config.ts";
+import { REGION_BOUNDS } from "../config.ts";
 import type { LngLat } from "./geo.ts";
 
 export type Country = "de" | "nl" | "be" | "lu";
@@ -92,9 +92,12 @@ export function insideRing([x, y]: LngLat, ring: LngLat[]): boolean {
   return inside;
 }
 
-/** Roughly within Germany, the Netherlands, Belgium or Luxembourg (their bounding box). */
+/**
+ * Roughly within Germany, the Netherlands, Belgium or Luxembourg: the region we have data for
+ * (not COUNTRIES_BOUNDS, the first view, which ends at Luxembourg's southern border).
+ */
 export function inCountries([lon, lat]: LngLat): boolean {
-  const [[w, s], [e, n]] = COUNTRIES_BOUNDS;
+  const [[w, s], [e, n]] = REGION_BOUNDS;
   return lon >= w && lon <= e && lat >= s && lat <= n;
 }
 
