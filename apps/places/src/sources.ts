@@ -126,8 +126,10 @@ export function parseCommonsImageInfo(
     if (via) photo.via = via;
     if (info.thumbwidth) photo.width = info.thumbwidth;
     if (info.thumbheight) photo.height = info.thumbheight;
-    const artist = stripHtml(meta.Artist?.value);
-    const author = artist ?? stripHtml(meta.Credit?.value);
+    // the first line: some uploaders add reuse notes and signatures below their name
+    const firstLine = (html: string | undefined) => html?.split(/<br\s*\/?>/i)[0];
+    const artist = stripHtml(firstLine(meta.Artist?.value));
+    const author = artist ?? stripHtml(firstLine(meta.Credit?.value));
     if (author) photo.author = author.slice(0, 120);
     if (author && !artist) photo.authorFromCredit = true;
     const license = stripHtml(meta.LicenseShortName?.value);

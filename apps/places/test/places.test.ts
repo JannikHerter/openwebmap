@@ -202,6 +202,30 @@ describe("photos found by name, structured data and OSM's panoramax tag", () => 
     expect(titleNamesPlace("Dom Apotheke", "File:Domplatte Köln Apotheke.jpg")).toBe(false);
   });
 
+  it("takes the first line of a Commons author field", () => {
+    const [photo] = parseCommonsImageInfo({
+      query: {
+        pages: [
+          {
+            title: "File:Chipsy King, Amsterdam (2021) 01.jpg",
+            imageinfo: [
+              {
+                thumburl: "https://upload.wikimedia.org/a/960px-x.jpg",
+                extmetadata: {
+                  Artist: {
+                    value:
+                      '<a href="//commons.wikimedia.org/wiki/User:A">A. Author</a>.<br>(<a href="x">Want to use this image?</a>)<br>Original publication',
+                  },
+                },
+              },
+            ],
+          },
+        ],
+      },
+    });
+    expect(photo?.author).toBe("A. Author.");
+  });
+
   it("reads Commons search and geosearch answers", () => {
     expect(parseCommonsSearch(fixture("commons-search-depicts.json"))).toEqual([
       "File:Früh Brauhaus Köln - Am Hof 12 (4608-10).jpg",
