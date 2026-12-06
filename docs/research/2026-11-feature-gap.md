@@ -64,7 +64,7 @@ openly · **N** = native app only.
 |---|---|---|---|
 | Search along route ("fuel on the way") | G, A, W, K | A | Route shape buffer + Photon `osm_tag` / tile POIs |
 | Better category search in 3 languages ("Apotheke", "pinautomaat") | all | A | iD tagging-schema preset `terms` (ISC) → `osm_tag` filters; no LLM needed |
-| Natural-language search ("quiet café with terrace open now") | G Ask Maps, A, W | B | Presets first; optional self-hosted open-weights LLM that only emits OSM tag filters |
+| Natural-language search ("quiet café with terrace open now") | G Ask Maps, A, W | B | ✅ rule-based query understanding in both apps: "pizza near me", "Apotheke mit Notdienst", "café met terras in Utrecht" → category + filters + place ([2026-12-natural-language-search.md](2026-12-natural-language-search.md)). Open: an optional self-hosted open-weights LLM for free phrasing, more categories (bars) |
 | Isochrones, "reachable in 15 min" | none of the big ones | A | Valhalla `/isochrone`, 0.1–0.3 s; gateway route needed |
 | Explore / trending / guides | G, A | B / D | Trending needs telemetry (D). Wikivoyage + Wikidata "notable" (B) |
 | Meeting point for several people | – | A | ✅ fair meeting place (lowest longest journey) for everyone on the trip. Matrix over candidate POIs or isochrone intersection (not `/centroid`) |
