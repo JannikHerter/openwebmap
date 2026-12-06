@@ -244,11 +244,25 @@ private fun mergeExcursions(segments: List<Segment>, rules: StayRules): List<Seg
  */
 fun guessMode(points: List<TimelinePoint>): TripMode {
     val speeds = ArrayList<Double>()
+    var judged = 0.0
+    var unjudged = 0.0
+    var unjudgedS = 0.0
     for (k in 1 until points.size) {
         val dt = (points[k].timeMs - points[k - 1].timeMs) / 1000.0
+        val step = distanceM(points[k - 1].at, points[k].at)
         // far apart in time, the straight line says little of the speed
-        if (dt <= 0 || dt > 120) continue
-        speeds += points[k].speedMps ?: (distanceM(points[k - 1].at, points[k].at) / dt)
+        if (dt <= 0 || dt > 120) {
+            unjudged += step
+            unjudgedS += maxOf(dt, 0.0)
+            continue
+        }
+        judged += step
+        speeds += points[k].speedMps ?: (step / dt)
+    }
+    // most of the way between positions minutes apart (the recording woke late): the speeds of
+    // the rest (often the wobble at the place reached) say nothing of it
+    if (unjudged > judged) {
+        return if (unjudgedS > 0 && unjudged / unjudgedS > PLANE_MPS) TripMode.PLANE else TripMode.UNKNOWN
     }
     if (speeds.size < 3) {
         // too few positions: the average over the whole way, if there is one

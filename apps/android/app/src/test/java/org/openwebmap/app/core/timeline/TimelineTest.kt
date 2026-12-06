@@ -158,6 +158,11 @@ class TimelineTest {
         assertEquals(TripMode.VEHICLE, mode(25.0))
         assertEquals(TripMode.PLANE, mode(200.0))
         assertEquals(TripMode.UNKNOWN, guessMode(listOf(TimelinePoint(0, HOME))))
+        // the recording woke 6 min after leaving (no motion sensor): one long jump, then the
+        // wobble at the place reached, whose speeds are a walker's; the way itself is unknown
+        val late = Day(HOME).fix(HOME, afterS = 0).fix(offset(HOME, 0.0, 2_400.0), accuracyM = 5.0, afterS = 366)
+        late.stay(3, everyS = 10, wobbleM = 8.0)
+        assertEquals(TripMode.UNKNOWN, guessMode(late.points))
     }
 
     @Test

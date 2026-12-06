@@ -76,6 +76,28 @@ batched). While still, the cost is close to that of the passive listener and the
 **We have not measured it on a phone yet** (open question 1). Compare with
 `adb shell dumpsys batterystats` over a normal day.
 
+**What the emulator showed (Pixel_9_API_37, Android 17, 2026-12-06).** The emulator has no
+significant-motion sensor. A scripted day ran: 6 min at a place, 3 min driving with the app
+sent to the background, then a stay.
+
+- The service started from Settings, in the foreground with type `location`, and kept recording
+  with the app off the screen.
+- The policy went to "still" after about 4 min.
+- **The drive was missed:** with no sensor, departure was noticed by the next rare GPS position
+  6 min later. From then on, positions came every 10 s.
+- The day view then showed a visit and an unknown way to the new place (after a fix to the mode
+  guess: it had said "walk", from the wobble at the place reached).
+
+On phones without the sensor (rare, but some cheap ones), and when the sensor doesn't fire, a
+trip shorter than the still interval can be lost, and the first minutes of any trip are a
+straight line. Options:
+
+- a shorter still interval when there is no sensor (costs battery)
+- keep GPS on a little longer before going still
+- accept it and show the way as unknown, as now
+
+A real phone with the sensor is the test that matters (open question 1).
+
 ## Background rules (Android 14–17, Play, F-Droid)
 
 From the Android developer pages (read 2026-12-06):
