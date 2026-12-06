@@ -229,6 +229,77 @@ fn is_postcode_word(w: &str) -> bool {
             || (digits == 4 && rest.len() == 2 && rest.chars().all(|c| c.is_ascii_alphabetic())))
 }
 
+/// Street words that German writes apart after a place's adjective ("Rastatter Straße",
+/// "Berliner Platz", "Frankfurter Allee"), folded.
+const STREET_WORDS: [&str; 11] = [
+    "strasse",
+    "weg",
+    "platz",
+    "allee",
+    "ring",
+    "damm",
+    "gasse",
+    "ufer",
+    "chaussee",
+    "landstrasse",
+    "heerstrasse",
+];
+
+/// The query with each street name typed as one word ("rastatterstrasse") written apart
+/// ("rastatter strasse"), and for each such word the phrases of which one must be in a name
+/// padded with spaces, or None if it has no such word. A complete word is whole words
+/// (" rastatter strasse "; abbreviated " rastatter str " or " rastatter strasse "), the word
+/// being typed a prefix (" rastatter str"). Such a word is a stem of at least four letters
+/// ending in "-er" followed by a street word. The word still being typed (the last one, with
+/// `last_partial`) may end in the start of one: its abbreviation ("str", "landstr") or at least four
+/// letters ("berlinerplat"). A
+/// complete word must end in the whole street word, or in its abbreviation when `abbreviated`
+/// (nothing matched well near the map as typed): "daimlerstr 6" is "Daimlerstraße 6", not
+/// "Gottlieb-Daimler-Straße 6", and "amsterdam" no "amster dam". At most MAX_QUERY_WORDS words.
+#[allow(clippy::type_complexity)]
+fn split_street_words(
+    words: &[String],
+    last_partial: bool,
+    abbreviated: bool,
+) -> Option<(Vec<String>, Vec<Vec<String>>)> {
+    // "strasse" written "str"
+    let abbr = |rest: &str| STREET_WORDS.iter().any(|s| s.strip_suffix("asse") == Some(rest));
+    let split_one = |w: &str, typing: bool| -> Option<(String, String)> {
+        let chars: Vec<char> = w.chars().collect();
+        // the longest street word first: "bremerheerstrasse" is "bremer" + "heerstrasse"
+        (4..=chars.len().saturating_sub(3)).find_map(|i| {
+            let (stem, rest): (String, String) = (chars[..i].iter().collect(), chars[i..].iter().collect());
+            let street = STREET_WORDS.contains(&rest.as_str())
+                || (typing
+                    && (abbr(&rest)
+                        || (rest.len() >= 4 && STREET_WORDS.iter().any(|s| s.starts_with(rest.as_str())))))
+                || (abbreviated && abbr(&rest));
+            (stem.ends_with("er") && stem.chars().all(char::is_alphabetic) && street).then_some((stem, rest))
+        })
+    };
+    let mut out = Vec::with_capacity(words.len() + 1);
+    let mut phrases = Vec::new();
+    for (i, w) in words.iter().enumerate() {
+        let room = out.len() + (words.len() - i) < MAX_QUERY_WORDS;
+        let typing = last_partial && i + 1 == words.len();
+        match split_one(w, typing).filter(|_| room) {
+            Some((stem, rest)) => {
+                phrases.push(if typing {
+                    vec![format!(" {stem} {rest}")]
+                } else if abbr(&rest) {
+                    vec![format!(" {stem} {rest} "), format!(" {stem} {rest}asse ")]
+                } else {
+                    vec![format!(" {stem} {rest} ")]
+                });
+                out.push(stem);
+                out.push(rest);
+            }
+            None => out.push(w.clone()),
+        }
+    }
+    (!phrases.is_empty()).then_some((out, phrases))
+}
+
 /// Ways to read a query with house numbers: (index of the house number word, its
 /// normalized form, the other words).
 fn hn_readings(words: &[String]) -> Vec<(usize, String, Vec<String>)> {
@@ -297,8 +368,15 @@ struct Ctx<'a> {
     e: &'a Engine,
     words: Vec<String>,
     last_partial: bool,
+    /// words at the end still being typed: the last one, or both halves of a last word
+    /// written apart; they count as prefixes in the final text score
+    typing: usize,
+    /// the words written apart must be next to each other in the name, in this order
+    /// ("rastatter strasse"; "Hermann-Müller-Würtz-Straße" is no "müller strasse")
+    phrases: Vec<Vec<String>>,
     filters: Vec<(Occur, Box<dyn Query>)>,
     cells: Vec<Vec<String>>,
+    has_bias: bool,
 }
 
 impl Ctx<'_> {
@@ -424,6 +502,111 @@ fn local_levels(lat: f64, zoom: i32) -> Vec<u32> {
 const WIDER_CELLS: [(u32, i64); 5] = [(12, 2), (10, 1), (10, 2), (10, 4), (7, 1)];
 const NEAR_WANTED: usize = 3;
 
+/// The candidates of a query (its words in `ctx`): which of the cheap queries found each, and
+/// the query's "street number" readings.
+#[allow(clippy::type_complexity)]
+fn gather(
+    ctx: &Ctx,
+    p: &SearchParams,
+    searcher: &tantivy::Searcher,
+    short: bool,
+) -> (HashMap<u32, Found>, Vec<(usize, String, Vec<String>)>) {
+    let (e, f, words, has_bias) = (ctx.e, &ctx.e.fields, &ctx.words, ctx.has_bias);
+    let mut found: HashMap<u32, Found> = HashMap::new();
+    #[allow(non_snake_case)]
+    let (K_GLOBAL, K_LOCAL) = (weights().k_global, weights().k_local);
+
+    let run = |found: &mut HashMap<u32, Found>,
+               must: Vec<Box<dyn Query>>,
+               extra: Option<Box<dyn Query>>,
+               rank: u8,
+               hn: bool,
+               kg: usize,
+               kl: usize| {
+        if past_deadline() {
+            return true;
+        }
+        let clone = |v: &Vec<Box<dyn Query>>| v.iter().map(|q| q.box_clone()).collect::<Vec<_>>();
+        let x = || extra.as_ref().map(|x| x.box_clone());
+        let q = ctx.with_filters(clone(&must), None, x(), hn);
+        let global = e.first_k(searcher, q.as_ref(), kg);
+        // fewer matches than asked for: that was all of them, the cells can't add any
+        let complete = global.len() < kg;
+        add(found, global, rank, hn);
+        if complete {
+            return true;
+        }
+        let mut near = 0;
+        for cells in &ctx.cells {
+            let q = ctx.with_filters(clone(&must), Some(cells), x(), hn);
+            let ids = e.first_k(searcher, q.as_ref(), kl);
+            near += ids.len();
+            add(found, ids, rank, hn);
+        }
+        // a name too common for the global cut ("Bahnhofstraße": thousands) with none of it
+        // right around the map: widen the cells until the nearest few are in (else only the
+        // most important ones far away compete)
+        if let (true, Some((lon, lat))) = (has_bias, p.bias) {
+            for (z, r) in WIDER_CELLS {
+                if near >= NEAR_WANTED || past_deadline() {
+                    break;
+                }
+                let wide = cells_around_n(lon, lat, z, r);
+                let q = ctx.with_filters(clone(&must), Some(&wide), x(), hn);
+                let ids = e.first_k(searcher, q.as_ref(), kl);
+                near += ids.len();
+                add(found, ids, rank, hn);
+            }
+        }
+        false
+    };
+
+    // all words as name prefixes
+    run(&mut found, words.iter().map(|w| ctx.name_prefix(w)).collect(), None, 2, false, K_GLOBAL, K_LOCAL);
+    // all words as whole name words (rare exact names among many prefix matches)
+    let nf = |w: &String| term(f.nf, w);
+    run(&mut found, words.iter().map(nf).collect(), None, 3, false, K_GLOBAL / 2, K_LOCAL / 2);
+    if !short && words.len() > 1 {
+        // each word in the name or the address, at least one in the name
+        let must: Vec<Box<dyn Query>> = words.iter().map(|w| ctx.name_or_ctx(w)).collect();
+        let one_name = any(words.iter().map(|w| ctx.name_prefix(w)).collect());
+        run(&mut found, must, Some(one_name), 1, false, K_GLOBAL, K_LOCAL);
+    }
+    // postcodes typed with a city or a street ("97080 Würzburg"): the postcode itself
+    for (i, w) in words.iter().enumerate() {
+        if is_postcode_word(w) {
+            let mut pc = w.clone();
+            // NL "1012 AB" was split into two words
+            if let Some(next) = words
+                .get(i + 1)
+                .filter(|n| w.len() == 4 && n.len() == 2 && n.chars().all(|c| c.is_ascii_alphabetic()))
+            {
+                pc.push_str(next);
+            }
+            let q = all(vec![term(f.t, "postcode"), term(f.nf, &pc)]);
+            add(&mut found, e.first_k(searcher, q.as_ref(), 5), 3, false);
+        }
+    }
+    // streets for "street number" readings
+    let readings = hn_readings(words);
+    for (_, _, rest) in &readings {
+        // hidden streets too (hn = true)
+        let must: Vec<Box<dyn Query>> = rest.iter().map(|w| ctx.name_or_ctx(w)).collect();
+        let x = all(vec![term(f.t, "hn"), any(rest.iter().map(|w| ctx.name_prefix(w)).collect())]);
+        let complete =
+            run(&mut found, clone_all(&must), Some(x.box_clone()), 0, true, K_GLOBAL / 2, K_LOCAL * 2);
+        // common street names ("Gartenstraße"): the streets within ~15 km, not just the most
+        // important of a wide area
+        if let (Some((lon, lat)), true, false) = (p.bias, has_bias, complete) {
+            let wide = cells_around_n(lon, lat, 12, 2);
+            let q = ctx.with_filters(must, Some(&wide), Some(x), true);
+            add(&mut found, e.first_k(searcher, q.as_ref(), K_LOCAL * 2), 0, true);
+        }
+    }
+
+    (found, readings)
+}
+
 pub fn search(e: &Engine, p: &SearchParams) -> Vec<Hit> {
     let t0 = std::time::Instant::now();
     let trace = std::env::var_os("GEOCODER_TRACE").is_some();
@@ -465,110 +648,73 @@ pub fn search(e: &Engine, p: &SearchParams) -> Vec<Hit> {
         }
         _ => Vec::new(),
     };
-    let ctx = Ctx { e, words: words.clone(), last_partial: !raw.ends_with(' '), filters, cells };
+    let last_partial = !raw.ends_with(' ');
+    let ctx = Ctx {
+        e,
+        words: words.clone(),
+        last_partial,
+        typing: usize::from(last_partial),
+        phrases: Vec::new(),
+        filters,
+        cells,
+        has_bias,
+    };
     let searcher = e.searcher();
-    let mut found: HashMap<u32, Found> = HashMap::new();
-    #[allow(non_snake_case)]
-    let (K_GLOBAL, K_LOCAL) = (weights().k_global, weights().k_local);
     // Photon's "short query" (< 4 characters or one alphabetic word): names only
     let short = raw.chars().count() < 4 || raw.chars().all(char::is_alphabetic);
-
-    let run = |found: &mut HashMap<u32, Found>,
-               must: Vec<Box<dyn Query>>,
-               extra: Option<Box<dyn Query>>,
-               rank: u8,
-               hn: bool,
-               kg: usize,
-               kl: usize| {
-        if past_deadline() {
-            return true;
-        }
-        let clone = |v: &Vec<Box<dyn Query>>| v.iter().map(|q| q.box_clone()).collect::<Vec<_>>();
-        let x = || extra.as_ref().map(|x| x.box_clone());
-        let q = ctx.with_filters(clone(&must), None, x(), hn);
-        let global = e.first_k(&searcher, q.as_ref(), kg);
-        // fewer matches than asked for: that was all of them, the cells can't add any
-        let complete = global.len() < kg;
-        add(found, global, rank, hn);
-        if complete {
-            return true;
-        }
-        let mut near = 0;
-        for cells in &ctx.cells {
-            let q = ctx.with_filters(clone(&must), Some(cells), x(), hn);
-            let ids = e.first_k(&searcher, q.as_ref(), kl);
-            near += ids.len();
-            add(found, ids, rank, hn);
-        }
-        // a name too common for the global cut ("Bahnhofstraße": thousands) with none of it
-        // right around the map: widen the cells until the nearest few are in (else only the
-        // most important ones far away compete)
-        if let (true, Some((lon, lat))) = (has_bias, p.bias) {
-            for (z, r) in WIDER_CELLS {
-                if near >= NEAR_WANTED || past_deadline() {
-                    break;
-                }
-                let wide = cells_around_n(lon, lat, z, r);
-                let q = ctx.with_filters(clone(&must), Some(&wide), x(), hn);
-                let ids = e.first_k(&searcher, q.as_ref(), kl);
-                near += ids.len();
-                add(found, ids, rank, hn);
-            }
-        }
-        false
-    };
-
-    // all words as name prefixes
-    run(&mut found, words.iter().map(|w| ctx.name_prefix(w)).collect(), None, 2, false, K_GLOBAL, K_LOCAL);
-    // all words as whole name words (rare exact names among many prefix matches)
-    let nf = |w: &String| term(f.nf, w);
-    run(&mut found, words.iter().map(nf).collect(), None, 3, false, K_GLOBAL / 2, K_LOCAL / 2);
-    if !short && words.len() > 1 {
-        // each word in the name or the address, at least one in the name
-        let must: Vec<Box<dyn Query>> = words.iter().map(|w| ctx.name_or_ctx(w)).collect();
-        let one_name = any(words.iter().map(|w| ctx.name_prefix(w)).collect());
-        run(&mut found, must, Some(one_name), 1, false, K_GLOBAL, K_LOCAL);
-    }
-    // postcodes typed with a city or a street ("97080 Würzburg"): the postcode itself
-    for (i, w) in words.iter().enumerate() {
-        if is_postcode_word(w) {
-            let mut pc = w.clone();
-            // NL "1012 AB" was split into two words
-            if let Some(next) = words
-                .get(i + 1)
-                .filter(|n| w.len() == 4 && n.len() == 2 && n.chars().all(|c| c.is_ascii_alphabetic()))
-            {
-                pc.push_str(next);
-            }
-            let q = all(vec![term(f.t, "postcode"), term(f.nf, &pc)]);
-            add(&mut found, e.first_k(&searcher, q.as_ref(), 5), 3, false);
-        }
-    }
-    // streets for "street number" readings
-    let readings = hn_readings(&words);
-    for (_, _, rest) in &readings {
-        // hidden streets too (hn = true)
-        let must: Vec<Box<dyn Query>> = rest.iter().map(|w| ctx.name_or_ctx(w)).collect();
-        let x = all(vec![term(f.t, "hn"), any(rest.iter().map(|w| ctx.name_prefix(w)).collect())]);
-        let complete =
-            run(&mut found, clone_all(&must), Some(x.box_clone()), 0, true, K_GLOBAL / 2, K_LOCAL * 2);
-        // common street names ("Gartenstraße"): the streets within ~15 km, not just the most
-        // important of a wide area
-        if let (Some((lon, lat)), true, false) = (p.bias, has_bias, complete) {
-            let wide = cells_around_n(lon, lat, 12, 2);
-            let q = ctx.with_filters(must, Some(&wide), Some(x), true);
-            add(&mut found, e.first_k(&searcher, q.as_ref(), K_LOCAL * 2), 0, true);
-        }
-    }
-
+    let (found, readings) = gather(&ctx, p, &searcher, short);
     let bias = match (has_bias, p.bias) {
         (true, Some((lon, lat))) => Some(Bias::new(lon, lat, p.zoom, p.scale)),
         _ => None,
     };
     let q = rerank::Query::new(raw);
     let t_pools = t0.elapsed();
-    let (mut hits, strong) = score(e, p, &ctx, &q, &found, &readings, bias.as_ref(), short, false);
+    let first = score(e, p, &ctx, &q, &found, &readings, bias.as_ref(), short, false);
+    let (mut hits, mut strong, near) = (first.hits, first.strong, first.near);
     let t_score = t0.elapsed();
+    // the candidates scored so far (no typo candidates among them)
+    let mut seen: HashSet<u32> = found.keys().copied().collect();
+
+    // a street name typed as one word ("Rastatterstraße") is found written apart too
+    // ("Rastatter Straße", as German writes streets named after a place), after the same name
+    // as typed
+    if let Some((split, phrases)) =
+        split_street_words(&words, ctx.last_partial, !near).filter(|_| !past_deadline())
+    {
+        let sraw = split.join(" ") + if ctx.last_partial { "" } else { " " };
+        let typing = if ctx.last_partial && split.last() != words.last() { 2 } else { ctx.typing };
+        let sctx = Ctx {
+            e,
+            words: split,
+            last_partial: ctx.last_partial,
+            // the stem of a word being typed isn't complete either ("rastatter" of
+            // "rastatterstraße"): as typed, the same name would score the same
+            typing,
+            phrases,
+            filters: ctx.filters.iter().map(|(o, q)| (*o, q.box_clone())).collect(),
+            cells: ctx.cells.clone(),
+            has_bias,
+        };
+        let (mut sfound, sreadings) = gather(&sctx, p, &searcher, short);
+        sfound.retain(|id, _| !seen.contains(id));
+        if !sfound.is_empty() {
+            // with the original's comma (the reranker's "multi term" query)
+            let sq = rerank::Query::new(&format!("{}{sraw}", if q.multi_term { "," } else { "" }));
+            let scored = score(e, p, &sctx, &sq, &sfound, &sreadings, bias.as_ref(), short, false);
+            let mut more = scored.hits;
+            for h in &mut more {
+                h.score -= weights().split;
+                if let Some(d) = &mut h.debug {
+                    d.push_str(&format!("; written apart: {sraw:?} - {}", weights().split));
+                }
+            }
+            strong |= scored.strong;
+            // those without the words next to each other may still be typo matches
+            seen.extend(sfound.keys().filter(|id| !scored.off_phrase.contains(id)));
+            hits.extend(more);
+            hits.sort_by(|a, b| b.score.total_cmp(&a.score).then(a.target.cmp(&b.target)));
+        }
+    }
 
     // Photon's lenient retry (typos): fuzzy words, and with more than two words one may be
     // missing ("2<-1 6<-2"). Photon only retries without any hit; we also retry when nothing
@@ -607,6 +753,8 @@ pub fn search(e: &Engine, p: &SearchParams) -> Vec<Hit> {
         };
         must.push(Box::new(BooleanQuery::with_minimum_required_clauses(optional, required)));
         let mut fz: HashMap<u32, Found> = HashMap::new();
+        #[allow(non_snake_case)]
+        let (K_GLOBAL, K_LOCAL) = (weights().k_global, weights().k_local);
         // fuzzy queries are the expensive ones: globally and in the bias cells only
         let clone = |v: &Vec<Box<dyn Query>>| v.iter().map(|q| q.box_clone()).collect::<Vec<_>>();
         let fq = ctx.with_filters(clone(&must), None, None, false);
@@ -621,9 +769,9 @@ pub fn search(e: &Engine, p: &SearchParams) -> Vec<Hit> {
             let fq = ctx.with_filters(clone(&must), Some(cells), None, false);
             add(&mut fz, e.first_k(&searcher, fq.as_ref(), K_LOCAL), 1, false);
         }
-        fz.retain(|id, _| !found.contains_key(id));
+        fz.retain(|id, _| !seen.contains(id));
         if !fz.is_empty() {
-            let (mut more, _) = score(e, p, &ctx, &q, &fz, &[], bias.as_ref(), short, true);
+            let mut more = score(e, p, &ctx, &q, &fz, &[], bias.as_ref(), short, true).hits;
             for h in &mut more {
                 h.score -= weights().fuzzy;
             }
@@ -636,7 +784,7 @@ pub fn search(e: &Engine, p: &SearchParams) -> Vec<Hit> {
         eprintln!(
             "trace {:?}: candidates {} pools {:.1} ms, score {:.1} ms, total {:.1} ms",
             p.q,
-            found.len(),
+            seen.len(),
             t_pools.as_secs_f64() * 1e3,
             (t_score - t_pools).as_secs_f64() * 1e3,
             t0.elapsed().as_secs_f64() * 1e3
@@ -869,6 +1017,9 @@ pub struct Weights {
     pub hn_imp: f64,
     /// final score: penalty of a typo match
     pub fuzzy: f64,
+    /// final score: penalty of a street typed as one word and found written apart (the same
+    /// name as typed comes first)
+    pub split: f64,
     /// a postcode document whose postcode is in the query
     pub postcode: f64,
     /// pre-selection by the query that found a candidate (see Found.rank)
@@ -930,6 +1081,7 @@ impl Default for Weights {
             addr: 0.25,
             hn_imp: 0.0,
             fuzzy: 0.5,
+            split: 0.2,
             postcode: 0.3,
             pre: [0.0, 3.0, 6.0, 10.0],
             pre_n: 8,
@@ -977,6 +1129,7 @@ pub fn weights() -> &'static Weights {
                         "addr" => w.addr = v,
                         "hn_imp" => w.hn_imp = v,
                         "fuzzy" => w.fuzzy = v,
+                        "split" => w.split = v,
                         "postcode" => w.postcode = v,
                         "pre_n" => w.pre_n = v as usize,
                         "k_global" => w.k_global = v as usize,
@@ -1035,7 +1188,7 @@ fn score(
     bias: Option<&Bias>,
     short: bool,
     fuzzy: bool,
-) -> (Vec<Hit>, bool) {
+) -> Scored {
     let w = weights();
     struct Cand {
         target: Target,
@@ -1102,6 +1255,7 @@ fn score(
     }
     let pre = streets.into_iter().chain(rest);
     let mut cands: Vec<Cand> = Vec::with_capacity(pre_n * 2);
+    let mut off_phrase: HashSet<u32> = HashSet::new();
     let mut part_cache: HashMap<u32, Vec<String>> = HashMap::new();
     for (_, id, fl, d) in pre {
         let fl = &fl;
@@ -1116,6 +1270,18 @@ fn score(
         if !tags_pass(&p.tags, k, v) {
             continue;
         }
+        // (a house's street is this document)
+        if !ctx.phrases.is_empty() {
+            let names: Vec<String> = info.n.values().map(|n| format!(" {} ", text::norm_phrase(n))).collect();
+            if !ctx
+                .phrases
+                .iter()
+                .all(|alt| alt.iter().any(|ph| names.iter().any(|n| n.contains(ph.as_str()))))
+            {
+                off_phrase.insert(id);
+                continue;
+            }
+        }
         let name_words = word_set(info.n.values());
         let mut ctx_words = word_set(info.s.iter().flat_map(|s| s.values()));
         for t in &info.r {
@@ -1125,7 +1291,7 @@ fn score(
         let cov = coverage(&m, ctx.last_partial);
         let text_sel = idf.score(&m, ctx.last_partial);
         // the same over the complete words only (not the one being typed), for the final score
-        let done = if ctx.last_partial { m.len().saturating_sub(1) } else { m.len() };
+        let done = m.len().saturating_sub(ctx.typing);
         let text_done = idf.score(&m[..done], false);
         let imp = d.importance as f64;
         let hidden = d.flags & store::F_HIDDEN != 0;
@@ -1163,15 +1329,7 @@ fn score(
                             lat: hlat,
                             imp: himp,
                             cov: 1.0,
-                            tx: idf
-                                .name_word
-                                .iter()
-                                .take(if ctx.last_partial {
-                                    ctx.words.len().saturating_sub(1)
-                                } else {
-                                    ctx.words.len()
-                                })
-                                .sum(),
+                            tx: idf.name_word.iter().take(ctx.words.len().saturating_sub(ctx.typing)).sum(),
                             rr,
                             sel: sel(all_words, rr, himp, hlon, hlat, false) + w.addr * w.sel_factor,
                             all: true,
@@ -1259,6 +1417,14 @@ fn score(
                 && (c.rr >= w.strong_far
                     || (c.rr >= w.strong_near && bias.is_none_or(|b| decay(b, c.lon, c.lat) >= 0.5))))
     });
+    // … and near the map (anywhere without location bias): an address, or a good name match
+    let near = match bias {
+        None => strong,
+        Some(b) => cands.iter().any(|c| {
+            (matches!(c.target, Target::Hn(_)) || (c.all && c.rr >= w.strong_near))
+                && decay(b, c.lon, c.lat) >= 0.5
+        }),
+    };
     cands.sort_by(|a, b| b.sel.total_cmp(&a.sel).then(a.target.cmp(&b.target)));
     // Photon reranks the best `limit * 1.5`; the next ones follow in selection order, as a
     // reserve for when duplicates are removed
@@ -1372,7 +1538,17 @@ fn score(
         })
         .collect();
     hits.sort_by(|a, b| b.score.total_cmp(&a.score).then(a.target.cmp(&b.target)));
-    (hits, strong)
+    Scored { hits, strong, near, off_phrase }
+}
+
+/// What `score` found: the hits, whether one matched well (no typo search), whether one near the
+/// map did, and the candidates left out for not having the words written apart next to each
+/// other (`Ctx.phrases`).
+struct Scored {
+    hits: Vec<Hit>,
+    strong: bool,
+    near: bool,
+    off_phrase: HashSet<u32>,
 }
 
 /// Index of the house number `want` (normalized) in a street's block (sorted by normalized number).
@@ -1883,6 +2059,53 @@ mod tests {
         assert!(tags_pass(&[f("amenity:!bar")], "amenity", "pub"));
         assert!(!tags_pass(&[f("amenity:!bar")], "amenity", "bar"));
         assert!(tags_pass(&[], "x", "y"));
+    }
+
+    #[test]
+    fn street_words_written_apart() {
+        let w = |s: &str| text::words_folded(&text::fold(s), false);
+        // (the server trims the query: its last word is always being typed; the helper
+        // takes both)
+        let split = |s: &str| split_street_words(&w(s), !s.ends_with(' '), false).map(|v| v.0.join(" "));
+        assert_eq!(split("Rastatterstraße").as_deref(), Some("rastatter strasse"));
+        assert_eq!(split("Rastatterstraße ").as_deref(), Some("rastatter strasse"));
+        assert_eq!(split("Rastatterstraße 5").as_deref(), Some("rastatter strasse 5"));
+        assert_eq!(split("Frankfurterallee Berlin").as_deref(), Some("frankfurter allee berlin"));
+        assert_eq!(split("Kölnerweg").as_deref(), Some("kolner weg"));
+        assert_eq!(split("Frankfurterlandstraße").as_deref(), Some("frankfurter landstrasse"));
+        assert_eq!(split("Bremerheerstraße").as_deref(), Some("bremer heerstrasse"));
+        // the abbreviation of a complete word when nothing matched well as typed
+        let abbr = |s: &str| split_street_words(&w(s), true, true).map(|v| v.0.join(" "));
+        assert_eq!(abbr("Rastatterstr 7").as_deref(), Some("rastatter str 7"));
+        assert_eq!(abbr("Frankfurterlandstr 12").as_deref(), Some("frankfurter landstr 12"));
+        assert_eq!(split("Frankfurterlandstr").as_deref(), Some("frankfurter landstr"));
+        // a complete street word as a whole word, the one being typed as a prefix
+        let both = split_street_words(&w("Rastatterstraße Kölnerweg"), true, false).unwrap().1;
+        assert_eq!(both, vec![vec![" rastatter strasse "], vec![" kolner weg"]]);
+        // a complete abbreviation: as written or the street word, as whole words
+        let abbreviated = split_street_words(&w("Bremerstr Bremen"), true, true).unwrap().1;
+        assert_eq!(abbreviated, vec![vec![" bremer str ", " bremer strasse "]]);
+        assert_eq!(abbr("Berlinerpl 7"), None);
+        // no more than MAX_QUERY_WORDS words
+        let many: Vec<String> =
+            std::iter::repeat_n("rastatterstrasse".to_string(), MAX_QUERY_WORDS - 1).collect();
+        assert_eq!(split_street_words(&many, true, false).map(|v| v.0.len()), Some(MAX_QUERY_WORDS));
+        let full: Vec<String> =
+            std::iter::repeat_n("rastatterstrasse".to_string(), MAX_QUERY_WORDS).collect();
+        assert_eq!(split_street_words(&full, true, false), None);
+        // while it is being typed: the start of a street word
+        assert_eq!(split("rastatterstr").as_deref(), Some("rastatter str"));
+        assert_eq!(split("Berlinerplat").as_deref(), Some("berliner plat"));
+        assert_eq!(split("Berlinerpla"), None);
+        assert_eq!(split("rastatterstr "), None);
+        assert_eq!(split("Daimlerstr 6"), None);
+        assert_eq!(split("Amsterdam"), None);
+        // not after a stem ending in -er, too short a stem or street word, or already apart
+        assert_eq!(split("Hauptstraße"), None);
+        assert_eq!(split("Rastatterst"), None);
+        assert_eq!(split("Merweg"), None);
+        assert_eq!(split("Rastatter Straße"), None);
+        assert_eq!(split("Wasserburg"), None);
     }
 
     #[test]
