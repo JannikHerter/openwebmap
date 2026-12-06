@@ -23,12 +23,13 @@ describe("devPortFor", () => {
     expect(devPortFor(join(dir, "no-git"), undefined)).toBe(5173);
   });
 
-  it("gives a worktree a port of its own, the same every time", () => {
-    const a = devPortFor(worktreeA, undefined);
-    expect(a).toBeGreaterThanOrEqual(15200);
-    expect(a).toBeLessThan(16000);
-    expect(devPortFor(worktreeA, undefined)).toBe(a);
-    expect(devPortFor(worktreeB, undefined)).not.toBe(a);
+  it("gives a worktree a port from its path, the same every time", () => {
+    for (const w of [worktreeA, worktreeB]) {
+      const port = devPortFor(w, undefined);
+      expect(port).toBeGreaterThanOrEqual(15200);
+      expect(port).toBeLessThan(16000);
+      expect(devPortFor(w, undefined)).toBe(port);
+    }
   });
 
   it("takes OWM_WEB_PORT over both", () => {
@@ -58,7 +59,7 @@ describe("assertOwnDevServer", () => {
 
   it("accepts this checkout's dev server", async () => {
     serve("application/json", { root: checkoutRoot });
-    await expect(assertOwnDevServer(await url, true)).resolves.toBeUndefined();
+    await expect(assertOwnDevServer(await url)).resolves.toBeUndefined();
   });
 
   it("refuses another checkout's dev server", async () => {
@@ -66,9 +67,9 @@ describe("assertOwnDevServer", () => {
     await expect(assertOwnDevServer(await url)).rejects.toThrow(/\/somewhere\/else/);
   });
 
-  it("lets a server that doesn't say pass, unless required", async () => {
-    serve("text/html", "<!doctype html>"); // e.g. the gateway's app fallback
-    await expect(assertOwnDevServer(await url)).resolves.toBeUndefined();
-    await expect(assertOwnDevServer(await url, true)).rejects.toThrow(/doesn't say/);
+  it("refuses a server that doesn't say, and no server at all", async () => {
+    serve("text/html", "<!doctype html>"); // e.g. an old dev server's app fallback
+    await expect(assertOwnDevServer(await url)).rejects.toThrow(/doesn't say/);
+    await expect(assertOwnDevServer("http://127.0.0.1:1/")).rejects.toThrow(/Nothing answers/);
   });
 });

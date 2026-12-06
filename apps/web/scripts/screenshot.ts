@@ -19,7 +19,8 @@ const actions = args.filter(
   (a) => a.startsWith("--click=") || a.startsWith("--type=") || a.startsWith("--wait="),
 );
 
-await assertOwnDevServer(url);
+// a URL given explicitly is taken as is (another checkout, the gateway)
+if (!positional[0]) await assertOwnDevServer(url);
 const browser = await chromium.launch();
 const context = await browser.newContext({
   viewport: mobile ? { width: 390, height: 844 } : { width: 1400, height: 900 },

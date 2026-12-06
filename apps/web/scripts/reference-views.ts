@@ -87,7 +87,8 @@ if (import.meta.main) {
     process.exit(1);
   }
   const base = (positional[1] ?? devUrl).replace(/#.*$/, "");
-  await assertOwnDevServer(base);
+  // a URL given explicitly is taken as is: e.g. another checkout's server for "before"
+  if (!positional[1]) await assertOwnDevServer(base);
   const only = args
     .find((a) => a.startsWith("--only="))
     ?.slice(7)

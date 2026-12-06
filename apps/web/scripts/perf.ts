@@ -181,7 +181,7 @@ function launch(browser: string, profile: string, port: number): ChildProcess {
 
 const browser = process.argv[2] ?? "firefox";
 const url = process.argv[3] ?? `${devUrl}#map=14/50.9413/6.9583`;
-await assertOwnDevServer(url);
+if (!process.argv[3]) await assertOwnDevServer(url);
 const port = browser === "zen" ? 19233 : 19234;
 const [width = 1920, height = 1080] = (process.env.SIZE ?? "1920x1080").split("x").map(Number);
 // a Flatpak browser can only see its own data directory

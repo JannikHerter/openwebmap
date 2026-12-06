@@ -6,7 +6,8 @@
  *   - a linked worktree (`.git` is a file): 15200–15999, from a hash of its path
  *   - OWM_WEB_PORT overrides both
  * Two worktrees can still land on the same port: Vite then refuses to start (`strictPort`),
- * and the e2e tests refuse a server that serves another checkout (`assertOwnDevServer`).
+ * and the e2e tests and scripts refuse a server that serves another checkout
+ * (`assertOwnDevServer`; a URL given to a script explicitly isn't checked).
  *
  *   node dev-server.ts          prints this checkout's dev server URL
  */
@@ -61,30 +62,25 @@ export function checkoutEndpoint(): Plugin {
   };
 }
 
-/**
- * Throws when the server at `url` is the dev server of another checkout. A server that doesn't
- * say (the gateway, a production build, nothing running) passes, unless `required`.
- */
-export async function assertOwnDevServer(url: string, required = false): Promise<void> {
-  let root: unknown;
+/** Throws unless the server at `url` is this checkout's dev server. */
+export async function assertOwnDevServer(url: string): Promise<void> {
+  let res: Response;
   try {
-    const res = await fetch(new URL(CHECKOUT_PATH, url), { signal: AbortSignal.timeout(5000) });
-    if (res.ok && res.headers.get("content-type")?.startsWith("application/json"))
-      root = ((await res.json()) as { root?: unknown }).root;
+    res = await fetch(new URL(CHECKOUT_PATH, url), { signal: AbortSignal.timeout(5000) });
   } catch {
-    // not running or not a dev server
+    throw new Error(`Nothing answers at ${url}: start the dev server (pnpm dev:web).`);
   }
+  let root: unknown;
+  if (res.ok && res.headers.get("content-type")?.startsWith("application/json"))
+    root = ((await res.json()) as { root?: unknown }).root;
   if (root === checkoutRoot) return;
-  if (typeof root === "string")
-    throw new Error(
-      `${url} is the dev server of ${root}, not of this checkout (${checkoutRoot}). ` +
-        "Stop that server, or give this checkout another port with OWM_WEB_PORT.",
-    );
-  if (required)
-    throw new Error(
-      `${url} doesn't say which checkout it serves (no ${CHECKOUT_PATH}): an old dev server ` +
-        "or not this app. Stop it, or give this checkout another port with OWM_WEB_PORT.",
-    );
+  throw new Error(
+    typeof root === "string"
+      ? `${url} is the dev server of ${root}, not of this checkout (${checkoutRoot}). ` +
+          "Stop that server, or give this checkout another port with OWM_WEB_PORT."
+      : `${url} doesn't say which checkout it serves (no ${CHECKOUT_PATH}): an old dev server ` +
+          "or not this app. Stop it, or give this checkout another port with OWM_WEB_PORT.",
+  );
 }
 
 if (import.meta.main) console.log(devUrl);
