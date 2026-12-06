@@ -10,10 +10,15 @@ const RELOADED = "owm:reloaded-for-chunk";
 // biome-ignore lint/suspicious/noExplicitAny: React's own `lazy` takes any props
 type AnyComponent = ComponentType<any>;
 
+/** Every view's loader, in the dev build (main.tsx: the e2e tests load them all up front). */
+const loaders: Array<() => Promise<unknown>> = [];
+export const loadAllViews = () => Promise.all(loaders.map((load) => load()));
+
 export function lazyNamed<M extends Record<K, AnyComponent>, K extends keyof M & string>(
   load: () => Promise<M>,
   name: K,
 ) {
+  if (import.meta.env.DEV) loaders.push(load);
   return lazy<M[K]>(async () => {
     try {
       const module = await load();

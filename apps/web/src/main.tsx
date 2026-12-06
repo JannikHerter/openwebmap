@@ -2,8 +2,10 @@ import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { App } from "./App.tsx";
 import { language } from "./lib/i18n.ts";
+import { loadAllViews } from "./lib/lazy.ts";
 import { isDark } from "./lib/theme.ts";
 import { stateFromUrl } from "./lib/url.ts";
+import { loadGl } from "./map/gl.ts";
 import { type AppState, AppStateProvider, restoredTrack } from "./state.tsx";
 
 /** A GPX track this tab followed before a reload (used only if the trip still matches it). */
@@ -23,6 +25,14 @@ if (!root) throw new Error("#root missing");
 // the app shell and saved map areas (public/sw.js); not in dev, where it would cache Vite's files
 if (import.meta.env.PROD && "serviceWorker" in navigator) {
   void navigator.serviceWorker.register("/sw.js").catch(() => {});
+}
+
+// The dev build loads the views and MapLibre later as hundreds of single modules: seconds on
+// a fresh page. The e2e tests wait for all of it after a page load (e2e/fixtures.ts), so that
+// no assertion depends on how fast the machine serves them.
+if (import.meta.env.DEV) {
+  (window as unknown as { __owmLoadAll?: () => Promise<unknown> }).__owmLoadAll = () =>
+    Promise.all([loadAllViews(), loadGl()]);
 }
 
 createRoot(root).render(

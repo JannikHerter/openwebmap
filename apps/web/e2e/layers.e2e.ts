@@ -1,4 +1,4 @@
-import { expect, type Page, test } from "@playwright/test";
+import { expect, mapIdle, type Page, test } from "./fixtures.ts";
 
 /** Map layers: aerial imagery (places service proxy), terrain, contours, persistence. */
 
@@ -16,11 +16,7 @@ type DevMap = {
 };
 
 async function mapReady(page: Page) {
-  await page.waitForFunction(
-    () => (window as unknown as { __owmMap?: DevMap }).__owmMap?.loaded(),
-    undefined,
-    { timeout: 30_000 },
-  );
+  await page.waitForFunction(() => (window as unknown as { __owmMap?: DevMap }).__owmMap?.loaded());
 }
 
 function hasLayer(page: Page, id: string) {
@@ -202,20 +198,16 @@ test("terrain hillshade and contour lines appear", async ({ page }) => {
   await expect.poll(() => hasLayer(page, "owm-hillshade")).toBe(true);
   await page.getByRole("button", { name: "Contour lines", exact: true }).click();
   await expect.poll(() => hasLayer(page, "owm-contour-lines"), { timeout: 15_000 }).toBe(true);
-  // contours are generated in the browser from the terrain tiles
-  await expect
-    .poll(
+  // contours are generated in the browser from the terrain tiles: there once they are loaded
+  await mapIdle(page);
+  expect(
+    await page.evaluate(
       () =>
-        page.evaluate(
-          () =>
-            (window as unknown as { __owmMap: DevMap }).__owmMap.querySourceFeatures(
-              "owm-contours",
-              { sourceLayer: "contours" },
-            ).length,
-        ),
-      { timeout: 20_000 },
-    )
-    .toBeGreaterThan(0);
+        (window as unknown as { __owmMap: DevMap }).__owmMap.querySourceFeatures("owm-contours", {
+          sourceLayer: "contours",
+        }).length,
+    ),
+  ).toBeGreaterThan(0);
 });
 
 test("layer choice is remembered after a reload", async ({ page }) => {
@@ -245,6 +237,9 @@ test("3D view with terrain tilts the map onto the relief", async ({ page }) => {
   await mapReady(page);
   await openLayers(page);
   await page.getByRole("button", { name: "Terrain", exact: true }).click();
+  // the terrain in the style first: a style change in the middle of the 3D button's animation
+  // stops it half-way (src/map/MapView.tsx)
+  await expect.poll(() => hasLayer(page, "owm-hillshade")).toBe(true);
   await page.getByRole("button", { name: "Close" }).click();
   await page.getByRole("button", { name: "3D view" }).click();
   await expect(page.getByRole("button", { name: "3D view" })).toHaveAttribute(
@@ -276,47 +271,109 @@ test("traffic flow lines are drawn from the compact road shapes (NDW, Amsterdam)
   await page.goto("/#map=12/52.3730/4.8900");
   await mapReady(page);
   expect((await shapes).url()).toContain("format=polyline");
-  await expect
-    .poll(
-      () =>
-        page.evaluate(() => {
-          const map = (window as unknown as { __owmMap: DevMap }).__owmMap;
-          return (map.querySourceFeatures as (id: string) => unknown[])("owm-flow").length;
-        }),
-      { timeout: 20_000 },
-    )
-    .toBeGreaterThan(50);
+  // the lines are set once shapes and speeds are in, and drawn from the map's next idle on
+  await page.waitForFunction(async () => {
+    const map = (window as unknown as { __owmMap: import("maplibre-gl").Map }).__owmMap;
+    const source = map.getSource("owm-flow") as import("maplibre-gl").GeoJSONSource | undefined;
+    const data = (await source?.getData()) as { features?: unknown[] } | undefined;
+    return (data?.features?.length ?? 0) > 0;
+  });
+  await mapIdle(page);
+  expect(
+    await page.evaluate(() => {
+      const map = (window as unknown as { __owmMap: DevMap }).__owmMap;
+      return (map.querySourceFeatures as (id: string) => unknown[])("owm-flow").length;
+    }),
+  ).toBeGreaterThan(50);
 });
 
 test("a traffic event's popup loads its details (the map has brief events)", async ({ page }) => {
+  // one closure in central Amsterdam (an NDW one, shortened): the test is about the popup, not
+  // about whether the live feed has an event there right now
+  const id = "ndw-closures:NDW18_9b08e727-6275-41ee-8106-8a23faae3ee6";
+  const geometry = {
+    type: "LineString",
+    coordinates: [
+      [4.8895, 52.3765],
+      [4.8905, 52.3755],
+    ],
+  };
+  const brief = {
+    id,
+    source: "ndw-closures",
+    kind: "closure",
+    active: true,
+    blocking: false,
+    measure: "carriagewayClosures",
+  };
+  // the map sets the events together with the flow lines: no live flow needed for them either
+  await page.route(
+    (url) => url.pathname === "/api/traffic/v1/flow/shapes",
+    (route) => route.fulfill({ json: { epoch: "e2e", precision: 5, sources: [], features: [] } }),
+  );
+  await page.route(
+    (url) => url.pathname === "/api/traffic/v1/flow/speeds",
+    (route) => route.fulfill({ json: { epoch: "e2e", speeds: [], measuredAt: {} } }),
+  );
+  const asked: URL[] = [];
+  await page.route(
+    (url) => url.pathname === "/api/traffic/v1/events",
+    (route) => {
+      asked.push(new URL(route.request().url()));
+      return route.fulfill({
+        json: {
+          type: "FeatureCollection",
+          features: [{ type: "Feature", geometry, properties: brief }],
+        },
+      });
+    },
+  );
+  await page.route(
+    (url) => url.pathname === `/api/traffic/v1/events/${encodeURIComponent(id)}`,
+    (route) =>
+      route.fulfill({
+        json: {
+          type: "Feature",
+          id,
+          geometry,
+          properties: {
+            ...brief,
+            title: "Carriageway closed – Gemeente Amsterdam",
+            description: ["Gemeente Amsterdam"],
+            cause: "roadMaintenance",
+            startsAt: "2026-11-13T12:43:16Z",
+            endsAt: "2099-12-18T06:00:00Z",
+          },
+        },
+      }),
+  );
   await page.goto("/#map=13/52.3730/4.8900");
-  await mapReady(page);
-  const found = await page
-    .waitForFunction(
-      () => {
-        const map = (window as unknown as { __owmMap: DevMap }).__owmMap as unknown as {
-          queryRenderedFeatures: (o: { layers: string[] }) => Array<{
-            geometry: { coordinates: [number, number] };
-            properties: Record<string, unknown>;
-          }>;
-          project: (c: [number, number]) => { x: number; y: number };
-        };
-        const f = map.queryRenderedFeatures({ layers: ["owm-events-icon"] })[0];
-        if (!f) return null;
-        const p = map.project(f.geometry.coordinates);
-        return { x: p.x, y: p.y, hasText: "description" in f.properties };
-      },
-      undefined,
-      { timeout: 20_000 },
-    )
-    .then((h) => h.jsonValue())
-    .catch(() => null);
-  test.skip(!found, "no traffic events in central Amsterdam right now");
-  if (!found) return;
-  expect(found.hasText).toBe(false);
+  // the event is on the map (its data set, then drawn), and still where it is for the click
+  await page.waitForFunction(async () => {
+    const map = (window as unknown as { __owmMap?: import("maplibre-gl").Map }).__owmMap;
+    const source = map?.getSource("owm-event-points") as
+      | import("maplibre-gl").GeoJSONSource
+      | undefined;
+    const data = (await source?.getData()) as { features?: unknown[] } | undefined;
+    return (data?.features?.length ?? 0) > 0;
+  });
+  await mapIdle(page);
+  // the map asked for the brief events (no texts): the popup loads the one clicked
+  expect(asked.some((u) => u.searchParams.get("brief") === "1")).toBe(true);
+  const icon = await page.evaluate(() => {
+    const map = (window as unknown as { __owmMap: import("maplibre-gl").Map }).__owmMap;
+    const f = map.queryRenderedFeatures({ layers: ["owm-events-icon"] })[0];
+    if (f?.geometry.type !== "Point") return null;
+    const p = map.project(f.geometry.coordinates as [number, number]);
+    return { x: p.x, y: p.y, hasText: "description" in f.properties };
+  });
+  expect(icon).not.toBeNull();
+  expect(icon?.hasText).toBe(false);
   const box = await page.locator(".maplibregl-canvas").boundingBox();
-  await page.mouse.click((box?.x ?? 0) + found.x, (box?.y ?? 0) + found.y);
-  await expect(page.locator(".traffic-popup strong")).toBeVisible({ timeout: 10_000 });
+  await page.mouse.click((box?.x ?? 0) + (icon?.x ?? 0), (box?.y ?? 0) + (icon?.y ?? 0));
+  await expect(page.locator(".traffic-popup strong")).toHaveText(
+    "Carriageway closed – Gemeente Amsterdam",
+  );
   await expect(page.locator(".traffic-popup .source")).toContainText("NDW");
 });
 

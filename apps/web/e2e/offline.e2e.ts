@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test } from "./fixtures.ts";
 
 /** The service worker only exists in the production build (test:e2e:prod). */
 test.skip(!process.env.OWM_BASE_URL, "needs the production build's service worker");

@@ -226,6 +226,17 @@ pnpm --filter @openwebmap/web build && pnpm --filter @openwebmap/web test:e2e:pr
 Parser tests use trimmed real feed samples in `apps/traffic/test/fixtures/`. When a feed
 changes format, refresh the fixture and fix the parser.
 
+The e2e tests import `test` and `expect` from `apps/web/e2e/fixtures.ts`, not from
+`@playwright/test`. After each `page.goto()`/`reload()` it waits until the dev build has
+loaded all of its lazily loaded code, so an assertion's 5 s only wait for the app, however
+busy the machine is. Wait for a condition, never for time: `mapIdle(page)` before reading or
+clicking the map, `waitForResponse`, a count of events. A failure the environment caused is
+tagged `environment` in the report: Chrome aborted requests with `ERR_NETWORK_CHANGED` (seen
+in bursts while other worktrees ran Docker containers), or a service's rate limit answered
+429 (all tests are one client; raise `TRANSIT_PLAN_BURST` in `.env` for `--repeat-each` runs
+of the transit tests, and `LIVE_SHARES_PER_HOUR`, 10 by default, when you run the whole suite
+more than five times an hour: the live-location test starts two shares per run).
+
 ## Troubleshooting
 
 - **No routes / 502 on `/api/route`**: Valhalla is still building. `pnpm infra:logs`.

@@ -1,5 +1,5 @@
 import { decodePolyline, encodePolyline } from "@openwebmap/shared/polyline";
-import { expect, type Page, test } from "@playwright/test";
+import { expect, type Page, test } from "./fixtures.ts";
 
 /**
  * The features from the feature-gap round of 2026-11-27: French, theme, links from other apps,
