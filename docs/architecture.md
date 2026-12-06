@@ -218,7 +218,8 @@ the GBFS feeds, `src/gbfs/`), and gives MOTIS the times to the stops as offsets 
 
 ### Geocoding (`apps/geocoder`)
 
-Our own geocoder (ADR 0011) with Photon's HTTP API (`/api`, `/reverse`, `/status`: the
+Our own geocoder (ADR 0011) with Photon's HTTP API (`/api`, `/reverse`, `/status`, plus our
+`/inside`: the
 parameters and GeoJSON properties the web app uses, incl. `osm_tag` filters, `lang`,
 `zoom`/`location_bias_scale`, `bbox`, `layer`). Photon stays available as the compose profile
 `photon`; the gateway uses it only when the geocoder is down.
@@ -337,6 +338,16 @@ after 1.5 s (`--deadline-ms`) a request stops optional work (more candidate quer
 typo search, wider rings) and answers with what it has. Slow requests are logged with the
 path and parameter names only, never the query. `geocoder health` is the container's health
 check; a missing or damaged index is a clear startup error.
+
+**At this place** (`/inside`, `venues.rs`): the shops, cafés and services inside a venue for
+the place card. The venues' outlines (malls, stations, airports and terminals, museums, zoos,
+hospitals, universities, exhibition centres, stadiums) come from the OSM extract
+(`scripts/data/build-venues.sh` → `data/geocoder/venues.geojsonl`, read on start), not from
+the dumps, which leave out unnamed objects such as the main buildings of Frankfurt, München
+and Köln Hbf. A station mapped as a node finds the station building around it, joined with
+the station buildings touching it; an airport lists its terminals. The places inside are the
+index's own documents whose point lies in the outline, most important first
+([data-sources/venues.md](data-sources/venues.md)).
 
 **Offline regions** (ADR 0014): `geocoder offline` cuts the index to a box into one SQLite file
 (`offline.rs`) for the Android app, which searches it with a port of `search.rs`

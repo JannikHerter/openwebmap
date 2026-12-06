@@ -186,11 +186,61 @@ pub fn handle_reverse(e: &Engine, query: &str) -> Result<String, String> {
     Ok(format::collection(e, &hits, &lang))
 }
 
+/// The places inside a venue ("At this place" on the place card, venues.rs): `lat`, `lon`,
+/// `osm` (the place's own id, "W29989787"), `osm_key` + `osm_value` (for a station node: the
+/// station building around it), `limit` (default 50, at most 200), `lang`. A Photon feature
+/// collection plus `venue`: the venue found (its id, name and the box of all its parts);
+/// none found: no features and no `venue`.
+pub fn handle_inside(e: &Engine, query: &str) -> Result<String, String> {
+    let p = Params(parse_query(query));
+    let Some((lon, lat)) = lat_lon(&p)? else {
+        return Err("lat and lon are required".into());
+    };
+    let osm = match p.get("osm") {
+        Some(o) if o.len() > 1 && matches!(&o[..1], "N" | "W" | "R") && o[1..].parse::<u64>().is_ok() => {
+            Some(o.to_string())
+        }
+        Some(_) => return Err("Invalid value for 'osm' parameter.".into()),
+        None => None,
+    };
+    let group = match (p.get("osm_key"), p.get("osm_value")) {
+        (Some(k), Some(v)) => crate::venues::group_of(k, v),
+        _ => None,
+    };
+    let ip = crate::venues::InsideParams {
+        lon,
+        lat,
+        osm,
+        group,
+        limit: p.num::<usize>("limit")?.unwrap_or(50).clamp(1, crate::venues::MAX_LIMIT),
+    };
+    let lang = lang(e, &p);
+    let Some(found) = crate::venues::inside(e, &ip) else {
+        return Ok(format::collection(e, &[], &lang));
+    };
+    let bbox = found.parts.iter().fold(found.venue.bbox, |b, v| {
+        [b[0].min(v.bbox[0]), b[1].min(v.bbox[1]), b[2].max(v.bbox[2]), b[3].max(v.bbox[3])]
+    });
+    let features: Vec<serde_json::Value> = found
+        .hits
+        .iter()
+        .map(|h| format::feature(e, h, &lang))
+        .filter(|f| !f.is_null())
+        .collect();
+    Ok(serde_json::json!({
+        "type": "FeatureCollection",
+        "features": features,
+        "venue": { "osm": found.venue.osm, "name": found.venue.name, "bbox": bbox, "parts": found.parts.len() },
+    })
+    .to_string())
+}
+
 /// Status, content type and body of a request (path and query string).
 pub fn route(engine: &Engine, path: &str, query: &str) -> (u16, String) {
     let result = match path {
         "/api" | "/api/" => Some(handle_search(engine, query)),
         "/reverse" | "/reverse/" => Some(handle_reverse(engine, query)),
+        "/inside" => Some(handle_inside(engine, query)),
         "/status" => {
             Some(Ok(format!("{{\"status\":\"Ok\",\"import_date\":\"{}\"}}", engine.meta.data_timestamp)))
         }

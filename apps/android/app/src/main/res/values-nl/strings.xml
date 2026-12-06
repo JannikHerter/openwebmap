@@ -522,6 +522,11 @@
     <string name="imageryCurrent">Actueel</string>
     <string name="indoorLevel">Verdieping</string>
     <string name="indoorLevelN">Verdieping %1$s</string>
+    <string name="atThisPlace">Op deze locatie</string>
+    <string name="viewAllN">Alles bekijken (%1$s)</string>
+    <string name="showFewer">Minder tonen</string>
+    <string name="floorUnknown">Verdieping onbekend</string>
+    <string name="floorPlan">Plattegrond</string>
     <string name="travelGuide">Reisgids</string>
     <string name="sourceInLanguage">%1$s (in het %2$s)</string>
     <string name="reviews">Beoordelingen</string>

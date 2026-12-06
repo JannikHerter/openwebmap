@@ -982,6 +982,38 @@ details[open] > summary:not(.plain)::after {
   text-align: start;
 }
 
+/* "At this place": shops and services inside a venue */
+.at-this-place {
+  padding: 12px 0 4px;
+  border-bottom: 1px solid var(--border);
+}
+
+.at-this-place h3 {
+  font-size: 1em;
+  margin: 0 0 4px;
+}
+
+.at-this-place .floor-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.at-this-place h4 {
+  font-size: 0.85em;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--fg-muted);
+  margin: 0;
+  padding: 2px 8px;
+}
+
+.at-this-place .view-all {
+  margin: 4px 8px 8px;
+}
+
 .oh-state.open {
   color: var(--ok);
   font-weight: 600;

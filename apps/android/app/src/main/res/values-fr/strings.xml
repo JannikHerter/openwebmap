@@ -522,6 +522,11 @@
     <string name="imageryCurrent">Actuelle</string>
     <string name="indoorLevel">Étage</string>
     <string name="indoorLevelN">Étage %1$s</string>
+    <string name="atThisPlace">Dans ce lieu</string>
+    <string name="viewAllN">Tout afficher (%1$s)</string>
+    <string name="showFewer">Afficher moins</string>
+    <string name="floorUnknown">Étage non renseigné</string>
+    <string name="floorPlan">Plan de l’étage</string>
     <string name="travelGuide">Guide de voyage</string>
     <string name="sourceInLanguage">%1$s (en %2$s)</string>
     <string name="reviews">Avis</string>

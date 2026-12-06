@@ -522,6 +522,11 @@
     <string name="imageryCurrent">Aktuell</string>
     <string name="indoorLevel">Stockwerk</string>
     <string name="indoorLevelN">Stockwerk %1$s</string>
+    <string name="atThisPlace">An diesem Ort</string>
+    <string name="viewAllN">Alle anzeigen (%1$s)</string>
+    <string name="showFewer">Weniger anzeigen</string>
+    <string name="floorUnknown">Stockwerk nicht erfasst</string>
+    <string name="floorPlan">Etagenplan</string>
     <string name="travelGuide">Reiseführer</string>
     <string name="sourceInLanguage">%1$s (auf %2$s)</string>
     <string name="reviews">Bewertungen</string>

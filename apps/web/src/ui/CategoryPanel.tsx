@@ -21,7 +21,7 @@ import {
   placeFromStation,
   sortByPrice,
 } from "../fuel/fuel.ts";
-import { formatDistance, formatTime } from "../lib/format.ts";
+import { formatDistance } from "../lib/format.ts";
 import { bboxOf, distanceM, type LngLat } from "../lib/geo.ts";
 import { withTimeout } from "../lib/http.ts";
 import { language, type MessageKey, t, tn } from "../lib/i18n.ts";
@@ -29,6 +29,7 @@ import { useStored } from "../lib/storage.ts";
 import { trafficReportAt } from "../map/MapInteractions.tsx";
 import { useMap } from "../map/MapView.tsx";
 import { assignSites, fetchParking, freeLabel, sameCarPark } from "../parking/parking.ts";
+import { OpenLine } from "../place/OpenLine.tsx";
 import { evaluateOpenStates, type OpenState } from "../place/openingHours.ts";
 import { cuisineLabel, kindLabel } from "../place/osmLabels.ts";
 import { hotelStarsLabel, ratingBadge, useReviewSummaries } from "../place/ratings.ts";
@@ -329,19 +330,6 @@ function useFuelPrices(places: Array<Place & { def: CategoryDef }>) {
     return () => controller.abort();
   }, [key]);
   return state;
-}
-
-function OpenLine({ state }: { state: OpenState | undefined }) {
-  if (!state || state.state === "unknown") return null;
-  const open = state.state === "open";
-  return (
-    <span className={`result-open ${state.state}`}>
-      {open ? t("openNow") : t("closedNow")}
-      {state.nextChange
-        ? ` · ${t(open ? "closesAt" : "opensAt", { time: formatTime(state.nextChange) })}`
-        : ""}
-    </span>
-  );
 }
 
 const CHARGER_FILTERS: Array<{ id: ChargerFilter; label: string }> = [

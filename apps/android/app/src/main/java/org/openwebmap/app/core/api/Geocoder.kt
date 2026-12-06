@@ -7,6 +7,7 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
+import org.openwebmap.app.core.geo.BBox
 import org.openwebmap.app.core.geo.LngLat
 import org.openwebmap.app.core.geo.distanceM
 import org.openwebmap.app.core.model.Place
@@ -454,6 +455,36 @@ class Geocoder(
         val unique = byId.values.toList()
         val places = if (answers.size == 1) unique else unique.sortedBy { distanceM(center, it.lngLat) }.take(limit)
         return Found(places.filter { it.name.isNotEmpty() && !Regex("^-?\\d").containsMatchIn(it.name) }, answers.any { it.fromPhone })
+    }
+
+    /**
+     * The shops, cafés and services inside a venue (a mall, a station, a museum …): "At this
+     * place" on the card (web: place/inside.ts `placesInside`). Null: no venue found, or a
+     * geocoder without /inside (the Photon fallback, an older server).
+     */
+    suspend fun inside(place: Place): Inside? {
+        if (!isVenue(place)) return null
+        val category = place.category ?: return null
+        val type = place.osmType?.firstOrNull()?.uppercaseChar() ?: return null
+        val res = http.get(
+            "/api/search/inside",
+            listOf(
+                "lon" to "%.6f".format(Locale.ROOT, place.lngLat.lon),
+                "lat" to "%.6f".format(Locale.ROOT, place.lngLat.lat),
+                "osm" to "$type${place.osmId}",
+                "osm_key" to category.substringBefore('='),
+                "osm_value" to category.substringAfter('=', ""),
+                "limit" to MAX_INSIDE.toString(),
+                "lang" to lang,
+            ),
+        )
+        if (!res.ok) return null
+        val data = runCatching { lenientJson.decodeFromString<InsideResponse>(res.body) }.getOrNull() ?: return null
+        val venue = data.venue ?: return null
+        val b = venue.bbox.takeIf { it.size == 4 } ?: return null
+        val language = language()
+        val places = data.features.mapNotNull { placeFromPhoton(it, language) }.filter { it.name.isNotEmpty() }
+        return if (places.isEmpty()) null else Inside(BBox(b[0], b[1], b[2], b[3]), places)
     }
 
     /**
