@@ -1,5 +1,5 @@
 /**
- * Dev-only page listing every icon (http://localhost:5173/dev/icons.html). Not part of the
+ * Dev-only page listing every icon (`/dev/icons.html` on the dev server). Not part of the
  * production build. Used to review the icon set at a glance, in light and dark.
  */
 import { useEffect, useRef } from "react";

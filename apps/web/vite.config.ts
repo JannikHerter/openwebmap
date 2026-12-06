@@ -4,6 +4,7 @@ import { promisify } from "node:util";
 import { brotliCompress, constants } from "node:zlib";
 import react from "@vitejs/plugin-react";
 import { defineConfig, type Plugin } from "vite";
+import { checkoutEndpoint, devPort } from "./dev-server.ts";
 import { SPRITE_VERSION } from "./src/map/basemap/sprite-version.ts";
 
 /**
@@ -96,9 +97,11 @@ const transitPlan = process.env.OWM_TRANSIT_PLAN;
 const places = process.env.OWM_PLACES;
 
 export default defineConfig({
-  plugins: [react(), listAppFiles(), precompress()],
+  plugins: [react(), listAppFiles(), precompress(), checkoutEndpoint()],
   server: {
-    port: 5173,
+    // one port per checkout (dev-server.ts); taken by another server: fail instead of moving on
+    port: devPort,
+    strictPort: true,
     proxy: {
       // before "/api" (the first matching prefix wins)
       ...(transitPlan || transit

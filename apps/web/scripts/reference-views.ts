@@ -5,11 +5,12 @@
  *   node scripts/reference-views.ts <label> [base-url] [--only=name,name]
  *
  * Writes data/style-reference/<label>/<view>-<light|dark>-<desktop|mobile>.png (git-ignored,
- * outside the temp folders, so a reboot keeps them). Needs the running app (default: the dev
- * server on :5173, which needs the gateway).
+ * outside the temp folders, so a reboot keeps them). Needs the running app (default: this
+ * checkout's dev server, see dev-server.ts; it needs the gateway).
  */
 import { mkdirSync } from "node:fs";
 import { chromium, type Page } from "@playwright/test";
+import { assertOwnDevServer, devUrl } from "../dev-server.ts";
 
 export interface ReferenceView {
   name: string;
@@ -85,7 +86,8 @@ if (import.meta.main) {
     console.error("usage: node scripts/reference-views.ts <label> [base-url] [--only=a,b]");
     process.exit(1);
   }
-  const base = (positional[1] ?? "http://localhost:5173/").replace(/#.*$/, "");
+  const base = (positional[1] ?? devUrl).replace(/#.*$/, "");
+  await assertOwnDevServer(base);
   const only = args
     .find((a) => a.startsWith("--only="))
     ?.slice(7)
