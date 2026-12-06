@@ -1,0 +1,103 @@
+import type { TrafficSummaryResponse } from "@openwebmap/shared";
+import type { LngLat } from "../lib/geo.ts";
+import { type MessageKey, t } from "../lib/i18n.ts";
+import { snapToGrid } from "../traffic/grid.ts";
+
+/**
+ * The start screen's area card (AreaCard.tsx): the place, weather and traffic of what the map
+ * shows. Pure helpers here: which requests a view needs, so that nearby views share them.
+ */
+
+/** Zoomed out further, "this area" is a country: the card isn't shown. */
+export const AREA_MIN_ZOOM = 9;
+
+/** What the card names: a state at zoom 9, the town from 10, its district from 13. */
+export type NameLevel = "state" | "city" | "district";
+
+export const nameLevel = (zoom: number): NameLevel =>
+  zoom >= 13 ? "district" : zoom >= 10 ? "city" : "state";
+
+const snap = (v: number, cell: number) => Math.round(v / cell) * cell;
+const fixed = (v: number) => v.toFixed(4);
+
+/** A point on a grid of `cell` degrees, as the request's coordinates: same cell, same URL. */
+export function snapPoint([lon, lat]: LngLat, cell: number): LngLat {
+  return [Number(fixed(snap(lon, cell))), Number(fixed(snap(lat, cell)))];
+}
+
+/**
+ * Where to look up the name, and the key it is kept under: about 500 m apart in a town
+ * (districts), 2 km for the town, 10 km for the state. Panning within a cell asks nothing.
+ */
+export function namePoint(center: LngLat, zoom: number): { point: LngLat; key: string } {
+  const level = nameLevel(zoom);
+  const cell = level === "district" ? 0.005 : level === "city" ? 0.02 : 0.1;
+  const point = snapPoint(center, cell);
+  return { point, key: `${level}:${point.join(",")}` };
+}
+
+/**
+ * MOSMIX stations are 20–40 km apart: a 0.1° grid (~7 × 11 km) keeps the forecast of a view
+ * for the length of a town. Warnings are per municipality or district: 0.02° (~1.5 km).
+ */
+export const forecastPoint = (center: LngLat) => snapPoint(center, 0.1);
+export const warningsPoint = (center: LngLat) => snapPoint(center, 0.02);
+
+/**
+ * The bbox to count traffic in: the view on a grid of half a map tile at this zoom (the
+ * traffic layer's grid is four times coarser and padded: it loads ahead, this counts what
+ * is in view).
+ */
+export function summaryBBox(
+  view: [number, number, number, number],
+  zoom: number,
+): [number, number, number, number] {
+  return snapToGrid(view, zoom + 2);
+}
+
+/** Address parts of a reverse geocoding result (Photon's properties). */
+export interface AreaAddress {
+  name?: string;
+  type?: string;
+  city?: string;
+  district?: string;
+  locality?: string;
+  county?: string;
+  state?: string;
+}
+
+/** The name the card shows for a view at this level. */
+export function areaName(a: AreaAddress, level: NameLevel): string | undefined {
+  // a place node itself (a village far from any street) carries its own name
+  const own = a.type === "city" || a.type === "locality" ? a.name : undefined;
+  const city = a.city ?? own ?? a.locality ?? a.county;
+  if (level === "state") return a.state ?? a.county ?? city;
+  if (level === "district" && a.district && city && a.district !== city)
+    return `${a.district}, ${city}`;
+  return city ?? a.state;
+}
+
+export type TrafficLevel = "light" | "moderate" | "heavy";
+
+/**
+ * How the traffic is, going by the measured road segments in view: the share of them slow or
+ * jammed (below 55 % of free flow). Undefined without enough measurements to say.
+ */
+export function trafficLevel(flow: TrafficSummaryResponse["flow"]): TrafficLevel | undefined {
+  if (flow.segments < 5) return undefined;
+  const share = (flow.slow + flow.jam) / flow.segments;
+  return share < 0.04 ? "light" : share < 0.12 ? "moderate" : "heavy";
+}
+
+const count = (n: number, one: MessageKey, many: MessageKey) => (n === 1 ? t(one) : t(many, { n }));
+
+/** "2 jams · 1 closure", or "" when nothing is reported. */
+export function reportCounts(s: Pick<TrafficSummaryResponse, "jams" | "accidents" | "closures">) {
+  return [
+    s.jams ? count(s.jams, "areaJam", "areaJams") : "",
+    s.accidents ? count(s.accidents, "areaAccident", "areaAccidents") : "",
+    s.closures ? count(s.closures, "areaClosure", "areaClosures") : "",
+  ]
+    .filter(Boolean)
+    .join(" · ");
+}

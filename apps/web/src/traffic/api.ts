@@ -3,6 +3,7 @@ import type {
   FlowShapesResponse,
   FlowSpeedsResponse,
   SourcesResponse,
+  TrafficSummaryResponse,
 } from "@openwebmap/shared";
 import {
   encodePolyline,
@@ -139,4 +140,16 @@ export async function fetchSources(): Promise<SourcesResponse> {
   const res = await fetch(`${BASE}/sources`, { signal: withTimeout() });
   if (!res.ok) throw new Error(`traffic sources: HTTP ${res.status}`);
   return (await res.json()) as SourcesResponse;
+}
+
+/** Counts of what is going on in a view and its main reports (the start screen's area card). */
+export async function fetchSummary(
+  bbox: [number, number, number, number],
+  signal?: AbortSignal,
+): Promise<TrafficSummaryResponse> {
+  const res = await fetch(`${BASE}/summary?bbox=${bbox.map((n) => n.toFixed(4)).join(",")}`, {
+    signal: withTimeout(signal),
+  });
+  if (!res.ok) throw new Error(`traffic summary: HTTP ${res.status}`);
+  return (await res.json()) as TrafficSummaryResponse;
 }

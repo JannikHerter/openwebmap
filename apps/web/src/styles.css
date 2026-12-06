@@ -2513,6 +2513,55 @@ details[open] > summary:not(.plain)::after {
     display: none;
   }
 
+  /* phones: one line of name, weather and traffic over the map; the details on a tap */
+  .area-card {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    padding: 2px 4px 2px 6px;
+  }
+
+  .area-head {
+    flex: 1 1 auto;
+    min-width: 0;
+    padding: 4px;
+  }
+
+  .area-name {
+    font-size: 1em;
+  }
+
+  .area-card .area-traffic {
+    width: auto;
+    flex: 0 1 auto;
+    min-width: 0;
+    padding: 6px 4px;
+    gap: 6px;
+  }
+
+  .area-card .area-traffic .result-address,
+  .area-card .area-traffic > .icon:last-child {
+    display: none;
+  }
+
+  .area-card .area-traffic .result-name {
+    font-size: 0.9em;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .area-traffic-icon {
+    width: 24px;
+    height: 24px;
+  }
+
+  .area-card .area-warning {
+    order: 3;
+    flex: 1 0 100%;
+    margin: 0 0 4px;
+  }
+
   .panel.home-panel .place-list.parked-car,
   .panel.home-panel .place-list.shortcuts,
   .panel.home-panel .place-list.live-share.active {
@@ -4325,6 +4374,130 @@ details[open] > summary:not(.plain)::after {
 
 .weather-warning .small {
   font-size: 0.8em;
+}
+
+/* --- area card (start screen: the place, weather and traffic in view) -------------- */
+
+.area-card {
+  background: var(--bg-elevated);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow);
+  padding: 8px;
+  margin-top: 8px;
+}
+
+.area-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 8px;
+}
+
+.area-name {
+  flex: 1;
+  min-width: 0;
+  font-size: 1.05em;
+  font-weight: 600;
+  margin: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.area-weather {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--fg-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.area-warning {
+  margin: 4px 8px;
+  border-radius: 10px;
+  padding: 6px 10px;
+  font-size: 0.9em;
+  background: color-mix(in srgb, var(--warn) 12%, transparent);
+  border-left: 4px solid var(--warn);
+}
+
+.area-warning.severe,
+.area-warning.extreme {
+  background: color-mix(in srgb, var(--danger) 12%, transparent);
+  border-left-color: var(--danger);
+}
+
+.area-warning summary {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  cursor: pointer;
+  list-style: none;
+}
+
+.area-warning summary::-webkit-details-marker {
+  display: none;
+}
+
+.area-warning p {
+  margin: 6px 0 0;
+}
+
+.area-warning .small {
+  font-size: 0.8em;
+}
+
+.area-traffic {
+  width: 100%;
+  align-items: center;
+}
+
+.area-traffic > span:nth-child(2) {
+  flex: 1;
+  min-width: 0;
+}
+
+.list-item.area-traffic .icon:last-child {
+  flex: none;
+}
+
+/* the traffic layer's colours: green, yellow, red; grey where nothing is measured */
+.area-traffic-icon {
+  flex: none;
+  display: inline-grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  color: #fff;
+  background: #16a34a;
+}
+
+.list-item .area-traffic-icon .icon {
+  color: inherit;
+}
+
+.area-traffic-icon.moderate {
+  background: #ca8a04;
+}
+
+.area-traffic-icon.heavy {
+  background: #dc2626;
+}
+
+.area-traffic-icon.unmeasured {
+  background: var(--bg-hover);
+  color: var(--fg-muted);
+}
+
+.area-reports ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.area-reports .list-item {
+  width: 100%;
 }
 
 /* --- public transport -------------------------------------------------------- */

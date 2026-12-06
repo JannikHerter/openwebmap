@@ -1,0 +1,261 @@
+import type {
+  ForecastHour,
+  ForecastResponse,
+  TrafficSummaryResponse,
+  WeatherWarning,
+} from "@openwebmap/shared";
+import type { Map as MapLibreMap } from "maplibre-gl";
+import { useEffect, useState } from "react";
+import type { LngLat } from "../lib/geo.ts";
+import { withTimeout } from "../lib/http.ts";
+import { t } from "../lib/i18n.ts";
+import { inCountries } from "../lib/region.ts";
+import { useMap } from "../map/MapView.tsx";
+import { reverseArea } from "../search/photon.ts";
+import { useDispatch } from "../state.tsx";
+import { fetchSummary } from "../traffic/api.ts";
+import { SKY, temp } from "../weather/Forecast.tsx";
+import { fetchWarnings, WarningText, warningLabel } from "../weather/WeatherWarnings.tsx";
+import {
+  AREA_MIN_ZOOM,
+  type AreaAddress,
+  areaName,
+  forecastPoint,
+  nameLevel,
+  namePoint,
+  reportCounts,
+  summaryBBox,
+  trafficLevel,
+  warningsPoint,
+} from "./area.ts";
+import { Icon } from "./Icon.tsx";
+
+export interface View {
+  center: LngLat;
+  zoom: number;
+  bounds: [number, number, number, number];
+}
+
+/** Wait this long after the map stops before asking: a pan with pauses asks once. */
+const SETTLE_MS = 700;
+/** Traffic counts change by the minute (the service polls every 1–5 min). */
+const TRAFFIC_REFRESH_MS = 120_000;
+
+const readView = (map: MapLibreMap): View => {
+  const c = map.getCenter();
+  const b = map.getBounds();
+  return {
+    center: [c.lng, c.lat],
+    zoom: map.getZoom(),
+    bounds: [b.getWest(), b.getSouth(), b.getEast(), b.getNorth()],
+  };
+};
+
+/** The map's view once it has settled; undefined while there is no map. */
+export function useSettledView(map: MapLibreMap | null): View | undefined {
+  const [view, setView] = useState<View>();
+  useEffect(() => {
+    if (!map) return;
+    setView(readView(map));
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const onMove = () => {
+      clearTimeout(timer);
+      timer = setTimeout(() => setView(readView(map)), SETTLE_MS);
+    };
+    // a move that has just started: don't ask for the view being left
+    const onStart = () => clearTimeout(timer);
+    map.on("moveend", onMove);
+    map.on("movestart", onStart);
+    return () => {
+      clearTimeout(timer);
+      map.off("moveend", onMove);
+      map.off("movestart", onStart);
+    };
+  }, [map]);
+  return view;
+}
+
+/** Names by grid cell (see `namePoint`): coming back to a town asks nothing. */
+const names = new Map<string, AreaAddress | null>();
+const MAX_NAMES = 300;
+
+function useAreaName(view: View | undefined): string | undefined {
+  const at = view ? namePoint(view.center, view.zoom) : undefined;
+  const level = view ? nameLevel(view.zoom) : "city";
+  const [address, setAddress] = useState<AreaAddress | null>();
+  // biome-ignore lint/correctness/useExhaustiveDependencies: `at.key` captures the point
+  useEffect(() => {
+    if (!at) return;
+    const known = names.get(at.key);
+    if (known !== undefined) return setAddress(known);
+    const controller = new AbortController();
+    reverseArea(at.point, controller.signal)
+      .then((a) => {
+        names.set(at.key, a ?? null);
+        if (names.size > MAX_NAMES) names.delete(names.keys().next().value as string);
+        setAddress(a ?? null);
+      })
+      .catch(() => {}); // the card keeps the last name; the next move tries again
+    return () => controller.abort();
+  }, [at?.key]);
+  return address ? areaName(address, level) : undefined;
+}
+
+/** The forecast's current hour; the request is the same for the whole grid cell. */
+function useWeatherNow(view: View | undefined): ForecastHour | undefined {
+  const point = view ? forecastPoint(view.center) : undefined;
+  const key = point?.join(",");
+  const [now, setNow] = useState<ForecastHour>();
+  // biome-ignore lint/correctness/useExhaustiveDependencies: `key` captures the point
+  useEffect(() => {
+    if (!point) return;
+    const controller = new AbortController();
+    fetch(`/api/places/v1/forecast?lat=${point[1]}&lon=${point[0]}`, {
+      signal: withTimeout(controller.signal),
+    })
+      .then((r) => (r.ok ? (r.json() as Promise<ForecastResponse>) : undefined))
+      .then((d) => setNow(d?.hours[0]))
+      .catch((err: Error) => err.name !== "AbortError" && setNow(undefined));
+    return () => controller.abort();
+  }, [key]);
+  return now;
+}
+
+const SEVERITY_RANK: Record<WeatherWarning["severity"], number> = {
+  extreme: 0,
+  severe: 1,
+  moderate: 2,
+};
+
+function useWarnings(view: View | undefined): WeatherWarning[] {
+  const point = view ? warningsPoint(view.center) : undefined;
+  const key = point?.join(",");
+  const [warnings, setWarnings] = useState<WeatherWarning[]>([]);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: `key` captures the point
+  useEffect(() => {
+    if (!point) return;
+    const controller = new AbortController();
+    fetchWarnings([point], controller.signal)
+      .then((w) =>
+        setWarnings([...w].sort((a, b) => SEVERITY_RANK[a.severity] - SEVERITY_RANK[b.severity])),
+      )
+      .catch((err: Error) => err.name !== "AbortError" && setWarnings([]));
+    return () => controller.abort();
+  }, [key]);
+  return warnings;
+}
+
+/** The traffic counts in view, refreshed every two minutes while the page is visible. */
+export function useTrafficSummary(view: View | undefined): TrafficSummaryResponse | undefined {
+  const bbox = view ? summaryBBox(view.bounds, view.zoom) : undefined;
+  const key = bbox?.join(",");
+  const [summary, setSummary] = useState<TrafficSummaryResponse>();
+  // biome-ignore lint/correctness/useExhaustiveDependencies: `key` captures the bbox
+  useEffect(() => {
+    if (!bbox) return;
+    let controller: AbortController | undefined;
+    const load = () => {
+      if (document.hidden) return;
+      controller?.abort();
+      controller = new AbortController();
+      fetchSummary(bbox, controller.signal)
+        .then(setSummary)
+        // a service without /v1/summary (older version) or down: no traffic row
+        .catch((err: Error) => err.name !== "AbortError" && setSummary(undefined));
+    };
+    load();
+    const timer = setInterval(load, TRAFFIC_REFRESH_MS);
+    return () => {
+      clearInterval(timer);
+      controller?.abort();
+    };
+  }, [key]);
+  return summary;
+}
+
+const LEVEL_TEXT = {
+  light: "areaTrafficLight",
+  moderate: "areaTrafficModerate",
+  heavy: "areaTrafficHeavy",
+} as const;
+
+function TrafficRow({ summary }: { summary: TrafficSummaryResponse }) {
+  const dispatch = useDispatch();
+  const level = trafficLevel(summary.flow);
+  const reports = reportCounts(summary);
+  // measured speeds say how busy it is; without them only what was reported, and that it is
+  // only reports (Germany, Belgium, Luxembourg have no open speed data)
+  const headline = level ? t(LEVEL_TEXT[level]) : reports || t("areaNoReports");
+  const detail = level ? reports || t("areaMeasured") : t("areaNoFlow");
+  return (
+    <button
+      type="button"
+      className="list-item area-traffic"
+      onClick={() => {
+        dispatch({ type: "setTrafficVisible", visible: true });
+        dispatch({ type: "showTraffic" });
+      }}
+    >
+      <span className={`area-traffic-icon ${level ?? "unmeasured"}`}>
+        <Icon name="traffic" size={18} />
+      </span>
+      <span>
+        <span className="result-name">{headline}</span>
+        <span className="result-address">{detail}</span>
+      </span>
+      <Icon name="chevron-right" size={18} />
+    </button>
+  );
+}
+
+function WarningRow({ warnings }: { warnings: WeatherWarning[] }) {
+  const [first] = warnings;
+  if (!first) return null;
+  return (
+    <details className={`area-warning ${first.severity}`}>
+      <summary>
+        <Icon name="warning" size={16} />
+        <strong>{warningLabel(first)}</strong>
+        {warnings.length > 1 ? (
+          <span className="muted"> {t("areaMoreWarnings", { n: warnings.length - 1 })}</span>
+        ) : null}
+      </summary>
+      <WarningText warning={first} />
+      <p className="muted small">{t(first.source === "knmi" ? "wxSourceKnmi" : "wxSource")}</p>
+    </details>
+  );
+}
+
+/**
+ * The start screen's card for the area in view: its name, the weather now with official
+ * warnings, and how the traffic is. It asks only once the map has settled, and on grids
+ * (area.ts), so panning around a town reuses the answers. Hidden when zoomed out to a
+ * country and outside the region (no data there).
+ */
+export function AreaCard() {
+  const map = useMap();
+  const settled = useSettledView(map);
+  const view =
+    settled && settled.zoom >= AREA_MIN_ZOOM && inCountries(settled.center) ? settled : undefined;
+  const name = useAreaName(view);
+  const now = useWeatherNow(view);
+  const warnings = useWarnings(view);
+  const summary = useTrafficSummary(view);
+  if (!view || !name) return null;
+  return (
+    <section className="area-card" aria-label={t("areaCard")}>
+      <div className="area-head">
+        <h2 className="area-name">{name}</h2>
+        {now ? (
+          <span className="area-weather" title={t(SKY[now.sky])}>
+            {temp(now.tempC)}
+            <Icon name={`sky-${now.sky}`} size={20} />
+            <span className="visually-hidden">{t(SKY[now.sky])}</span>
+          </span>
+        ) : null}
+      </div>
+      <WarningRow warnings={warnings} />
+      {summary ? <TrafficRow summary={summary} /> : null}
+    </section>
+  );
+}

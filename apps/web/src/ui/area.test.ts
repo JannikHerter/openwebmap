@@ -1,0 +1,99 @@
+import { describe, expect, it } from "vitest";
+import {
+  areaName,
+  forecastPoint,
+  nameLevel,
+  namePoint,
+  reportCounts,
+  summaryBBox,
+  trafficLevel,
+  warningsPoint,
+} from "./area.ts";
+
+describe("area card requests", () => {
+  it("names the state zoomed out, the town from zoom 10, its district from 13", () => {
+    expect(nameLevel(9.5)).toBe("state");
+    expect(nameLevel(10)).toBe("city");
+    expect(nameLevel(12.9)).toBe("city");
+    expect(nameLevel(15)).toBe("district");
+  });
+
+  it("asks for a town's name once while panning within a 2 km cell", () => {
+    const a = namePoint([9.4737, 48.1547], 12);
+    const b = namePoint([9.478, 48.151], 12.5);
+    expect(a).toEqual(b);
+    expect(a.point).toEqual([9.48, 48.16]);
+    // a district cell is finer, and keyed apart from the town's
+    expect(namePoint([9.4737, 48.1547], 14).key).not.toBe(a.key);
+  });
+
+  it("shares one forecast request over ~10 km and warnings over ~1.5 km", () => {
+    expect(forecastPoint([9.4737, 48.1547])).toEqual(forecastPoint([9.52, 48.18]));
+    expect(forecastPoint([9.4737, 48.1547])).toEqual([9.5, 48.2]);
+    expect(warningsPoint([9.4737, 48.1547])).toEqual([9.48, 48.16]);
+    expect(warningsPoint([9.4737, 48.1547])).not.toEqual(warningsPoint([9.51, 48.12]));
+  });
+
+  it("counts traffic in the view on a grid finer than the traffic layer's", () => {
+    const view: [number, number, number, number] = [9.4, 48.1, 9.55, 48.2];
+    const bbox = summaryBBox(view, 12);
+    expect(bbox[0]).toBeLessThanOrEqual(view[0]);
+    expect(bbox[2]).toBeGreaterThanOrEqual(view[2]);
+    // at most a grid cell (720 / 2^14 ≈ 0.044°) more on each side
+    expect(view[0] - bbox[0]).toBeLessThan(0.045);
+    expect(bbox[3] - view[3]).toBeLessThan(0.045);
+    // a small pan stays on the same request
+    expect(summaryBBox([9.401, 48.101, 9.551, 48.201], 12)).toEqual(bbox);
+  });
+});
+
+describe("areaName", () => {
+  const riedlingen = {
+    name: "Am Friedhof",
+    type: "street",
+    city: "Riedlingen",
+    district: "Riedlingen",
+    county: "Landkreis Biberach",
+    state: "Baden-Württemberg",
+  };
+  it("shows the town, the district only when it differs, and the state zoomed out", () => {
+    expect(areaName(riedlingen, "city")).toBe("Riedlingen");
+    expect(areaName(riedlingen, "district")).toBe("Riedlingen");
+    expect(areaName(riedlingen, "state")).toBe("Baden-Württemberg");
+    const berlin = { type: "house", city: "Berlin", district: "Kreuzberg" };
+    expect(areaName(berlin, "district")).toBe("Kreuzberg, Berlin");
+    expect(areaName(berlin, "city")).toBe("Berlin");
+  });
+  it("names a village by its own place node, never by a street or shop", () => {
+    expect(areaName({ name: "Hausen", type: "city", county: "Kreis X" }, "city")).toBe("Hausen");
+    expect(areaName({ name: "Bakery", type: "house", county: "Kreis X" }, "city")).toBe("Kreis X");
+    expect(areaName({ name: "Bakery", type: "house" }, "city")).toBeUndefined();
+  });
+});
+
+describe("trafficLevel", () => {
+  const flow = (segments: number, slow: number, jam = 0) => ({
+    segments,
+    moderate: 0,
+    slow,
+    jam,
+    closed: 0,
+  });
+  it("goes by the share of slow and jammed measured roads", () => {
+    expect(trafficLevel(flow(8490, 80, 2))).toBe("light");
+    expect(trafficLevel(flow(100, 6, 2))).toBe("moderate");
+    expect(trafficLevel(flow(100, 10, 5))).toBe("heavy");
+  });
+  it("says nothing without measurements (Germany, Belgium, Luxembourg)", () => {
+    expect(trafficLevel(flow(0, 0))).toBeUndefined();
+    expect(trafficLevel(flow(3, 3))).toBeUndefined();
+  });
+});
+
+describe("reportCounts", () => {
+  it("lists what is reported, singular and plural", () => {
+    expect(reportCounts({ jams: 2, accidents: 0, closures: 1 })).toBe("2 jams · 1 closure");
+    expect(reportCounts({ jams: 0, accidents: 1, closures: 0 })).toBe("1 accident");
+    expect(reportCounts({ jams: 0, accidents: 0, closures: 0 })).toBe("");
+  });
+});

@@ -39,6 +39,9 @@ const simplifyFor = (zoom: number) =>
 /** A trip planned ahead asks for its own area; Köln → München is about 20 square degrees. */
 const MAX_PLANNED_AREA = 30;
 
+/** A wide screen at zoom 9 shows about 5 square degrees; the grid adds a bit. */
+const MAX_SUMMARY_AREA = 12;
+
 export function createApp(deps: {
   state: TrafficState;
   live: LiveTrafficWriter;
@@ -131,6 +134,19 @@ export function createApp(deps: {
         ...(brief ? { brief, simplifyM: simplifyFor(zoom) } : {}),
       }),
     );
+  });
+
+  /**
+   * What is going on in a view, counted (the start screen's area card): `?bbox=`, at most
+   * a few hundred kilometres across (a counted country says nothing about "this area").
+   */
+  app.get("/v1/summary", (c) => {
+    const bbox = parseBBox(c.req.query("bbox"));
+    if (!bbox) return c.json({ error: "bbox required" }, 400);
+    if ((bbox[2] - bbox[0]) * (bbox[3] - bbox[1]) > MAX_SUMMARY_AREA)
+      return c.json({ error: "bbox too large" }, 400);
+    c.header("cache-control", "public, max-age=60");
+    return c.json(state.summary(bbox));
   });
 
   /**

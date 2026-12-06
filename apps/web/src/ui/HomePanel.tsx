@@ -7,6 +7,7 @@ import { groupByList, type SavedPlace, useSaved } from "../place/saved.ts";
 import { myLocationPlace } from "../search/PlaceInput.tsx";
 import type { Place } from "../search/photon.ts";
 import { useDispatch } from "../state.tsx";
+import { AreaCard } from "./AreaCard.tsx";
 import { categoryIcon } from "./categories.ts";
 import { Icon } from "./Icon.tsx";
 
@@ -149,6 +150,7 @@ export function HomePanel() {
 
   return (
     <div className="home">
+      <AreaCard />
       <Shortcuts saved={saved} />
       <ParkedCar />
       {groupByList(saved).map((g) => (

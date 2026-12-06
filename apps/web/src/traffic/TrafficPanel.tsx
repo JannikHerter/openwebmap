@@ -2,8 +2,13 @@ import type { SourceId, SourceStatus, SourcesResponse } from "@openwebmap/shared
 import { useEffect, useState } from "react";
 import { formatAgo, formatCount } from "../lib/format.ts";
 import { type MessageKey, t } from "../lib/i18n.ts";
+import { useMap } from "../map/MapView.tsx";
 import { useAppState, useDispatch } from "../state.tsx";
+import { useSettledView, useTrafficSummary } from "../ui/AreaCard.tsx";
+import { AREA_MIN_ZOOM } from "../ui/area.ts";
+import { Icon } from "../ui/Icon.tsx";
 import { fetchSources } from "./api.ts";
+import { eventTitle } from "./labels.ts";
 import { FLOW_COLORS } from "./TrafficLayer.tsx";
 
 /** Source names in the UI language (the service names them in the publisher's). */
@@ -71,6 +76,8 @@ export function TrafficPanel() {
         <span>{t("legendClosed")}</span>
       </div>
 
+      <AreaReports />
+
       <h3>{t("trafficSources")}</h3>
       <p className="muted">{t("trafficSourcesIntro")}</p>
       {error ? <p className="status error">{t("trafficUnavailable")}</p> : null}
@@ -109,6 +116,65 @@ export function TrafficPanel() {
           </li>
         ))}
       </ul>
+    </section>
+  );
+}
+
+/**
+ * The jams, accidents and closures in view (what the start screen's area card counts), most
+ * delay first; a tap shows the report on the map.
+ */
+function AreaReports() {
+  const map = useMap();
+  const settled = useSettledView(map);
+  const view = settled && settled.zoom >= AREA_MIN_ZOOM ? settled : undefined;
+  const summary = useTrafficSummary(view);
+  if (!settled) return null;
+  return (
+    <section className="area-reports">
+      <h3>{t("areaReports")}</h3>
+      {!view ? (
+        <p className="muted">{t("areaReportsZoom")}</p>
+      ) : !summary ? null : (
+        <>
+          {summary.top.length ? (
+            <ul>
+              {summary.top.map((e) => (
+                <li key={e.id}>
+                  <button
+                    type="button"
+                    className="list-item"
+                    onClick={() =>
+                      map?.flyTo({ center: e.point, zoom: Math.max(14, map.getZoom()) })
+                    }
+                  >
+                    <Icon
+                      name={e.kind === "accident" ? "warning" : e.blocking ? "close" : "traffic"}
+                    />
+                    <span>
+                      <span className="result-name">{eventTitle(e)}</span>
+                      {e.direction || e.delayMinutes ? (
+                        <span className="result-address">
+                          {[e.direction, e.delayMinutes ? t("delay", { min: e.delayMinutes }) : ""]
+                            .filter(Boolean)
+                            .join(" · ")}
+                        </span>
+                      ) : null}
+                    </span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p className="muted">{t("areaReportsNone")}</p>
+          )}
+          {summary.roadworks ? (
+            <p className="muted small">
+              {t("areaRoadworks", { n: formatCount(summary.roadworks) })}
+            </p>
+          ) : null}
+        </>
+      )}
     </section>
   );
 }

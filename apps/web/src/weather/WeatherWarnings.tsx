@@ -27,12 +27,19 @@ const SEVERITY: Record<WeatherWarning["severity"], MessageKey> = {
   extreme: "wxExtreme",
 };
 
-async function fetchWarnings(points: LngLat[], signal: AbortSignal): Promise<WeatherWarning[]> {
+export async function fetchWarnings(
+  points: LngLat[],
+  signal: AbortSignal,
+): Promise<WeatherWarning[]> {
   const q = points.map(([x, y]) => `${x.toFixed(4)},${y.toFixed(4)}`).join(";");
   const res = await fetch(`/api/places/v1/warnings?points=${q}`, { signal: withTimeout(signal) });
   if (!res.ok) return [];
   return ((await res.json()) as WarningsResponse).warnings;
 }
+
+/** "Severe weather warning: icy roads", in the UI language. */
+export const warningLabel = (w: WeatherWarning) =>
+  `${t(SEVERITY[w.severity])}: ${t(GROUPS[w.group] ?? "wxOther")}`;
 
 /** Up to `n` evenly spaced points of a route (for "warnings along the route"). */
 export function samplesAlong(shape: LngLat[], n = 60): LngLat[] {
@@ -68,9 +75,7 @@ export function WeatherWarnings({ points }: { points: LngLat[] }) {
           <summary>
             <Icon name="warning" size={16} />
             <span>
-              <strong>
-                {t(SEVERITY[w.severity])}: {t(GROUPS[w.group] ?? "wxOther")}
-              </strong>
+              <strong>{warningLabel(w)}</strong>
               {w.expires ? (
                 <span className="muted">
                   {" "}
@@ -87,7 +92,7 @@ export function WeatherWarnings({ points }: { points: LngLat[] }) {
   );
 }
 
-function WarningText({ warning: w }: { warning: WeatherWarning }) {
+export function WarningText({ warning: w }: { warning: WeatherWarning }) {
   const own = (w.lang ?? "de") === language;
   const text = own ? w : w.translations?.[language];
   if (!text?.headline) return null;
