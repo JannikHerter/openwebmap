@@ -76,6 +76,50 @@ class OfflineSearchTest {
     }
 
     @Test
+    fun `finds a street typed as one word written apart, after the same name as typed`() {
+        val hit = ask("/api", "q" to "Hechingerstraße", marktplatz, marktplatzLat).first()
+        assertEquals("Hechinger Straße", hit.s("name"))
+        // … while it is being typed, and with the abbreviation
+        assertEquals("Hechinger Straße", ask("/api", "q" to "hechingerstra", marktplatz, marktplatzLat).first().s("name"))
+        assertEquals("Hechinger Straße", ask("/api", "q" to "hechingerstr", marktplatz, marktplatzLat).first().s("name"))
+        // … and abbreviated with a comma and the city, when nothing matches as typed
+        assertEquals("Hechinger Straße", ask("/api", "q" to "Hechingerstr., Tübingen", marktplatz, marktplatzLat).first().s("name"))
+        assertEquals("Reutlinger Straße", ask("/api", "q" to "Reutlingerstraße").first().s("name"))
+        // a name as typed stays first
+        assertEquals("Mauerstraße", ask("/api", "q" to "Mauerstraße", marktplatz, marktplatzLat).first().s("name"))
+    }
+
+    @Test
+    fun `street words written apart, as search rs splits them`() {
+        // (the search trims the query: its last word is always being typed; the helper takes both)
+        fun split(s: String) = splitStreetWords(wordsFolded(fold(s), false), !s.endsWith(' '), false)?.first?.joinToString(" ")
+        assertEquals("rastatter strasse", split("Rastatterstraße"))
+        assertEquals("rastatter strasse", split("Rastatterstraße "))
+        assertEquals("rastatter strasse 5", split("Rastatterstraße 5"))
+        assertEquals("frankfurter allee berlin", split("Frankfurterallee Berlin"))
+        assertEquals("kolner weg", split("Kölnerweg"))
+        assertEquals("frankfurter landstrasse", split("Frankfurterlandstraße"))
+        assertEquals("bremer heerstrasse", split("Bremerheerstraße"))
+        // the abbreviation of a complete word when nothing matched well as typed
+        assertEquals("rastatter str 7", splitStreetWords(wordsFolded(fold("Rastatterstr 7"), false), true, true)?.first?.joinToString(" "))
+        assertEquals("frankfurter landstr 12", splitStreetWords(wordsFolded(fold("Frankfurterlandstr 12"), false), true, true)?.first?.joinToString(" "))
+        assertEquals("frankfurter landstr", split("Frankfurterlandstr"))
+        // a complete street word as a whole word, the one being typed as a prefix
+        assertEquals(listOf(listOf(" rastatter strasse "), listOf(" kolner weg")), splitStreetWords(wordsFolded(fold("Rastatterstraße Kölnerweg"), false), true, false)?.second)
+        // a complete abbreviation: as written or the street word, as whole words
+        assertEquals(listOf(listOf(" bremer str ", " bremer strasse ")), splitStreetWords(wordsFolded(fold("Bremerstr Bremen"), false), true, true)?.second)
+        assertEquals(null, splitStreetWords(wordsFolded(fold("Berlinerpl 7"), false), true, true))
+        // no more than MAX_QUERY_WORDS words
+        assertEquals(MAX_QUERY_WORDS, splitStreetWords(List(MAX_QUERY_WORDS - 1) { "rastatterstrasse" }, true, false)?.first?.size)
+        assertEquals(null, splitStreetWords(List(MAX_QUERY_WORDS) { "rastatterstrasse" }, true, false))
+        assertEquals("rastatter str", split("rastatterstr"))
+        assertEquals("berliner plat", split("Berlinerplat"))
+        for (none in listOf("Berlinerpla", "rastatterstr ", "Daimlerstr 6", "Amsterdam", "Hauptstraße", "Rastatterst", "Merweg", "Rastatter Straße", "Wasserburg")) {
+            assertEquals(none, null, split(none))
+        }
+    }
+
+    @Test
     fun `finds a name typed wrong, also in its first letter`() {
         for (typo in listOf("Stiftskriche", "Ztiftskirche", "Stifskirche")) {
             val found = ask("/api", "q" to typo, marktplatz, marktplatzLat)

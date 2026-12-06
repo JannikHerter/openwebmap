@@ -215,6 +215,64 @@ internal fun hnReadings(words: List<String>): List<Triple<Int, String, List<Stri
     return out
 }
 
+/**
+ * Street words that German writes apart after a place's adjective ("Rastatter Straße",
+ * "Berliner Platz", "Frankfurter Allee"), folded.
+ */
+private val STREET_WORDS = listOf("strasse", "weg", "platz", "allee", "ring", "damm", "gasse", "ufer", "chaussee", "landstrasse", "heerstrasse")
+
+/**
+ * The query with each street name typed as one word ("rastatterstrasse") written apart
+ * ("rastatter strasse"), and for each such word the phrases of which one must be in a name
+ * padded with spaces, or null if it has no such word. A complete word is whole words
+ * (" rastatter strasse "; abbreviated " rastatter str " or " rastatter strasse "), the word
+ * being typed a prefix (" rastatter str"). Such a word is a stem of at least four letters
+ * ending in "-er" followed by a street word. The word still being typed (the last one, with
+ * `lastPartial`) may end in the start of one: its abbreviation ("str", "landstr") or at least four
+ * letters ("berlinerplat"). A
+ * complete word must end in the whole street word, or in its abbreviation when `abbreviated`
+ * (nothing matched well near the map as typed): "daimlerstr 6" is "Daimlerstraße 6", not
+ * "Gottlieb-Daimler-Straße 6", and "amsterdam" no "amster dam". At most MAX_QUERY_WORDS words.
+ * (search.rs `split_street_words`)
+ */
+internal fun splitStreetWords(words: List<String>, lastPartial: Boolean, abbreviated: Boolean): Pair<List<String>, List<List<String>>>? {
+    // "strasse" written "str"
+    fun abbr(rest: String) = STREET_WORDS.any { it.removeSuffix("asse") != it && it.removeSuffix("asse") == rest }
+    fun splitOne(w: String, typing: Boolean): Pair<String, String>? {
+        val cps = w.codePoints().toArray()
+        // the longest street word first: "bremerheerstrasse" is "bremer" + "heerstrasse"
+        for (i in 4..cps.size - 3) {
+            val stem = String(cps, 0, i)
+            val rest = String(cps, i, cps.size - i)
+            val street = rest in STREET_WORDS ||
+                (typing && (abbr(rest) || (rest.length >= 4 && STREET_WORDS.any { it.startsWith(rest) }))) ||
+                (abbreviated && abbr(rest))
+            if (stem.endsWith("er") && stem.codePoints().allMatch { Character.isAlphabetic(it) } && street) return stem to rest
+        }
+        return null
+    }
+    val out = ArrayList<String>(words.size + 1)
+    val phrases = ArrayList<List<String>>()
+    for ((i, w) in words.withIndex()) {
+        val room = out.size + (words.size - i) < MAX_QUERY_WORDS
+        val typing = lastPartial && i + 1 == words.size
+        val split = if (room) splitOne(w, typing) else null
+        if (split != null) {
+            val (stem, rest) = split
+            phrases += when {
+                typing -> listOf(" $stem $rest")
+                abbr(rest) -> listOf(" $stem $rest ", " $stem ${rest}asse ")
+                else -> listOf(" $stem $rest ")
+            }
+            out += split.first
+            out += split.second
+        } else {
+            out += w
+        }
+    }
+    return if (phrases.isNotEmpty()) out to phrases else null
+}
+
 /** Photon's (OpenSearch's) fuzziness "AUTO": 0 edits up to 2 characters, 1 up to 6, else 2. */
 internal fun autoDistance(w: String): Int = when (w.codePointCount(0, w.length)) {
     in 0..2 -> 0
@@ -234,6 +292,7 @@ internal object W {
     const val ADDR = 0.25
     const val HN_IMP = 0.0
     const val FUZZY = 0.5
+    const val SPLIT = 0.2
     const val POSTCODE = 0.3
     val PRE = doubleArrayOf(0.0, 3.0, 6.0, 10.0)
     const val PRE_N = 8
@@ -421,9 +480,61 @@ class OfflineSearch(val index: RegionIndex) {
         val levels = if (hasBias) localLevels(p.bias!!.second, p.zoom) else emptyList()
         val cells: List<Block> = levels.map { cellsAroundN(p.bias!!.first, p.bias.second, it, 1) }
         val lastPartial = !raw.endsWith(' ')
-        val sets = Sets(words)
-        val found = HashMap<Int, Found>()
         val short = raw.codePointCount(0, raw.length) < 4 || raw.codePoints().allMatch { Character.isAlphabetic(it) }
+        val ctx = Ctx(words, lastPartial, if (lastPartial) 1 else 0, emptyList(), Sets(words))
+        val (found, readings) = gather(p, ctx, short, includes, hasBias, cells)
+        val bias = if (hasBias) Bias(p.bias!!.first, p.bias.second, p.zoom, p.scale) else null
+        val q = RerankQuery(raw)
+        val tPools = System.nanoTime()
+        val first = score(p, ctx, q, found, readings, bias, short, false)
+        var hits0 = first.hits
+        var strong = first.strong
+        // the candidates scored so far (no typo candidates among them)
+        val seen = HashSet(found.keys)
+
+        // a street name typed as one word ("Rastatterstraße") is found written apart too
+        // ("Rastatter Straße", as German writes streets named after a place), after the same name
+        // as typed
+        splitStreetWords(words, lastPartial, !first.near)?.let { (split, phrases) ->
+            val sraw = split.joinToString(" ") + if (lastPartial) "" else " "
+            // the stem of a word being typed isn't complete either ("rastatter" of
+            // "rastatterstraße"): as typed, the same name would score the same
+            val typing = if (lastPartial && split.last() != words.last()) 2 else ctx.typing
+            val sctx = Ctx(split, lastPartial, typing, phrases, Sets(split))
+            val (sfound, sreadings) = gather(p, sctx, short, includes, hasBias, cells)
+            sfound.keys.removeAll(seen)
+            if (sfound.isNotEmpty()) {
+                // with the original's comma (the reranker's "multi term" query)
+                val sq = RerankQuery((if (q.multiTerm) "," else "") + sraw)
+                val scored = score(p, sctx, sq, sfound, sreadings, bias, short, false)
+                val (more, sstrong) = scored
+                for (h in more) h.score -= W.SPLIT
+                strong = strong || sstrong
+                // those without the words next to each other may still be typo matches
+                seen += sfound.keys.filter { it !in scored.offPhrase }
+                hits0 = (hits0 + more).sortedWith(compareByDescending<Hit> { it.score }.thenBy { it.target })
+            }
+        }
+        val tScore = System.nanoTime()
+        val hits = hits0
+        return Pending(strong) { typo -> typoAndFinish(p, typo, words, ctx, q, seen, bias, short, includes, cells, levels, hits, t0, tPools, tScore) }
+    }
+
+    /**
+     * search.rs `gather`: the candidates of a query (its words in `ctx`), which of the cheap
+     * queries found each, and the query's "street number" readings.
+     */
+    private fun gather(
+        p: SearchParams,
+        ctx: Ctx,
+        short: Boolean,
+        includes: List<TagFilter>,
+        hasBias: Boolean,
+        cells: List<Block>,
+    ): Pair<HashMap<Int, Found>, List<Triple<Int, String, List<String>>>> {
+        val words = ctx.words
+        val sets = ctx.sets
+        val found = HashMap<Int, Found>()
 
         /** search.rs `run`: the first k matches globally, in the bias cells, then in wider ones. */
         fun run(matches: IntArray, rank: Int, hn: Boolean, kg: Int, kl: Int): Boolean {
@@ -480,13 +591,7 @@ class OfflineSearch(val index: RegionIndex) {
                 addFound(found, firstIn(ok, cellsAroundN(lon, lat, 12, 2), W.K_LOCAL * 2), W.K_LOCAL * 2, 0, true)
             }
         }
-        val bias = if (hasBias) Bias(p.bias!!.first, p.bias.second, p.zoom, p.scale) else null
-        val q = RerankQuery(raw)
-        val ctx = Ctx(words, lastPartial, sets)
-        val tPools = System.nanoTime()
-        val (hits0, strong) = score(p, ctx, q, found, readings, bias, short, false)
-        val tScore = System.nanoTime()
-        return Pending(strong) { typo -> typoAndFinish(p, typo, words, ctx, q, found, bias, short, includes, cells, levels, hits0, t0, tPools, tScore) }
+        return found to readings
     }
 
     private fun typoAndFinish(
@@ -495,7 +600,7 @@ class OfflineSearch(val index: RegionIndex) {
         words: List<String>,
         ctx: Ctx,
         q: RerankQuery,
-        found: HashMap<Int, Found>,
+        seen: Set<Int>,
         bias: Bias?,
         short: Boolean,
         includes: List<TagFilter>,
@@ -519,7 +624,7 @@ class OfflineSearch(val index: RegionIndex) {
             val fz = typoCandidates(p, ctx, includes, typoCells)
             tTypo = System.nanoTime()
             typoTried = true
-            for (id in found.keys) fz.remove(id)
+            for (id in seen) fz.remove(id)
             if (fz.isNotEmpty()) {
                 val (more, _) = score(p, ctx, q, fz, emptyList(), bias, short, true)
                 for (h in more) h.score -= W.FUZZY
@@ -531,12 +636,27 @@ class OfflineSearch(val index: RegionIndex) {
             fun ms(a: Long, b: Long) = "%.1f".format((b - a) / 1e6)
             val end = System.nanoTime()
             val typo = if (typoTried) "typo candidates ${ms(tScore, tTypo)}, typo score ${ms(tTypo, end)}" else "typo none"
-            t("${p.q}: ${found.size} candidates, pools ${ms(t0, tPools)} ms, score ${ms(tPools, tScore)}, $typo, total ${ms(t0, end)}")
+            t("${p.q}: ${seen.size} candidates, pools ${ms(t0, tPools)} ms, score ${ms(tPools, tScore)}, $typo, total ${ms(t0, end)}")
         }
         return out
     }
 
-    private inner class Ctx(val words: List<String>, val lastPartial: Boolean, val sets: Sets)
+    /**
+     * search.rs `Scored`: the hits, whether one matched well (no typo search), whether one near
+     * the map did, and the candidates left out for not having the words written apart next to
+     * each other (`Ctx.phrases`).
+     */
+    private class Scored(val hits: List<Hit>, val strong: Boolean, val near: Boolean, val offPhrase: Set<Int>) {
+        operator fun component1() = hits
+        operator fun component2() = strong
+    }
+
+    /**
+     * `typing`: words at the end still being typed (the last one, or both halves of a last word
+     * written apart); `phrases`: the words written apart, which must be next to each other in the
+     * name in this order ("rastatter strasse"; "Hermann-Müller-Würtz-Straße" is no "müller strasse").
+     */
+    private inner class Ctx(val words: List<String>, val lastPartial: Boolean, val typing: Int, val phrases: List<List<String>>, val sets: Sets)
 
     /**
      * The typo search's candidates: each long enough word as typed or within Photon's edit
@@ -854,7 +974,7 @@ class OfflineSearch(val index: RegionIndex) {
         bias: Bias?,
         short: Boolean,
         fuzzy: Boolean,
-    ): Pair<List<Hit>, Boolean> {
+    ): Scored {
         val hnWanted = readings.map { it.second }
         val wimp = if (bias != null) p.scale else 1.0
         val idf = idf(ctx)
@@ -879,6 +999,7 @@ class OfflineSearch(val index: RegionIndex) {
         val order = compareByDescending<Pre> { it.s }.thenBy { it.id }
         val kept = streets.sortedWith(order).take(preN) + rest.sortedWith(order).take(preN)
         val cands = ArrayList<Cand>(preN * 2)
+        val offPhrase = HashSet<Int>()
         for (pr in kept) {
             val id = pr.id
             val fl = pr.f
@@ -889,6 +1010,14 @@ class OfflineSearch(val index: RegionIndex) {
             val info = index.info(id) ?: continue
             val (k, v) = kvOf(id)
             if (!tagsPass(p.tags, k, v)) continue
+            // (a house's street is this document)
+            if (ctx.phrases.isNotEmpty()) {
+                val names = info.names.values.map { " " + normPhrase(it) + " " }
+                if (!ctx.phrases.all { alt -> alt.any { ph -> names.any { it.contains(ph) } } }) {
+                    offPhrase += id
+                    continue
+                }
+            }
             val nameWords = wordSet(info.names.values)
             val ctxWords = wordSet(info.street?.values.orEmpty())
             val terms = terms(info)
@@ -896,7 +1025,7 @@ class OfflineSearch(val index: RegionIndex) {
             val (m, corrected) = matches(ctx.words, ctx.lastPartial, nameWords, ctxWords, fuzzy)
             val cov = coverage(m, ctx.lastPartial)
             val textSel = idf.score(m, ctx.lastPartial)
-            val done = if (ctx.lastPartial) max(m.size - 1, 0) else m.size
+            val done = max(m.size - ctx.typing, 0)
             val textDone = idf.score(m.subList(0, done), false)
             val imp = index.importance(id)
             val flags = index.flags(id)
@@ -922,7 +1051,7 @@ class OfflineSearch(val index: RegionIndex) {
                     val own = listOfNotNull(index.part(h.locality), index.part(h.district))
                     val hcity = cityNamed(info, q, streetName) || own.any { namesInQuery(it.values, q, streetName) }
                     val himp = W.HN_IMP * imp
-                    val tx = idf.nameWord.take(if (ctx.lastPartial) max(ctx.words.size - 1, 0) else ctx.words.size).sum()
+                    val tx = idf.nameWord.take(max(ctx.words.size - ctx.typing, 0)).sum()
                     cands += Cand(
                         Target(id, i), h.lon, h.lat, himp, 1.0, tx, rr,
                         sel(allWords, rr, himp, h.lon, h.lat, false) + W.ADDR * W.SEL_FACTOR,
@@ -969,6 +1098,10 @@ class OfflineSearch(val index: RegionIndex) {
         for (c in cands) if (c.city) c.sel += W.SEL_CITY
         val strong = cands.any { c ->
             c.target.isHn || (c.all && (c.rr >= W.STRONG_FAR || (c.rr >= W.STRONG_NEAR && (bias == null || bias.decay(c.lon, c.lat) >= 0.5))))
+        }
+        // … and near the map (anywhere without location bias): an address, or a good name match
+        val near = if (bias == null) strong else cands.any { c ->
+            (c.target.isHn || (c.all && c.rr >= W.STRONG_NEAR)) && bias.decay(c.lon, c.lat) >= 0.5
         }
         cands.sortWith(compareByDescending<Cand> { it.sel }.thenBy { it.target })
         val qlen = q.norm.codePointCount(0, q.norm.length)
@@ -1018,7 +1151,7 @@ class OfflineSearch(val index: RegionIndex) {
             val s = text + c.rr + imp + loc + addr + kind + city - if (rank >= head) 100.0 + rank else 0.0
             Hit(c.target, s, c.lon, c.lat)
         }.sortedWith(compareByDescending<Hit> { it.score }.thenBy { it.target })
-        return hits to strong
+        return Scored(hits, strong, near, offPhrase)
     }
 
     /** The point lies in the extent ([min lon, max lat, max lon, min lat]) grown by ~200 m. */
