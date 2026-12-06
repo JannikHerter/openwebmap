@@ -2571,6 +2571,7 @@ details[open] > summary:not(.plain)::after {
 
   .panel.home-panel .place-list.parked-car,
   .panel.home-panel .place-list.shortcuts,
+  .panel.home-panel .place-list.shared-list,
   .panel.home-panel .place-list.live-share.active {
     display: block;
     margin-top: 8px;
@@ -2578,6 +2579,13 @@ details[open] > summary:not(.plain)::after {
     border-radius: var(--radius);
     box-shadow: var(--shadow);
     padding: 2px 6px;
+  }
+
+  /* a shared list: the map below stays in sight */
+  .panel.home-panel .place-list.shared-list {
+    max-height: 45vh;
+    overflow-y: auto;
+    padding: 8px 6px;
   }
 
   /* the running share: heading, text and buttons on one left edge, room above the heading */
@@ -3690,6 +3698,68 @@ details[open] > summary:not(.plain)::after {
   .live-banner {
     top: calc(env(safe-area-inset-top) + 136px);
   }
+}
+
+/* a list shared by link (place/SharedList.tsx) */
+.place-list-header,
+.shared-list-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.place-list-header h3,
+.shared-list-header h3 {
+  padding-bottom: 2px;
+}
+
+.shared-list-intro {
+  display: grid;
+  gap: 2px;
+  padding: 0 8px 6px;
+  font-size: 0.9em;
+}
+
+.shared-list .hint {
+  padding: 0 8px;
+}
+
+.shared-note {
+  display: block;
+  margin-top: 2px;
+  font-size: 0.85em;
+  color: var(--fg-muted);
+  white-space: pre-line;
+}
+
+.shared-list-actions {
+  padding: 6px 8px 2px;
+}
+
+.shared-list .status {
+  padding: 0 8px;
+}
+
+.marker.shared-place {
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  border-radius: 999px;
+  background: #7c3aed;
+  border: 3px solid #fff;
+  box-shadow: 0 1px 4px rgb(0 0 0 / 0.45);
+}
+
+.share-list-dialog .settings-actions {
+  align-items: stretch;
+}
+
+.share-list-dialog .check-row {
+  justify-content: center;
+}
+
+.dialog-note.warning {
+  color: var(--warn);
 }
 
 .transfer-list {

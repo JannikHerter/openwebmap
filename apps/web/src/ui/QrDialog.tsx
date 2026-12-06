@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { t } from "../lib/i18n.ts";
 
 /** QR code as SVG rects (no innerHTML): one path of all dark modules. The encoder loads on use. */
-function QrCode({ text }: { text: string }) {
+export function QrCode({ text }: { text: string }) {
   const [qr, setQr] = useState<{ size: number; path: string }>();
   useEffect(() => {
     let cancelled = false;

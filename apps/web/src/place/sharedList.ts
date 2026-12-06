@@ -1,0 +1,143 @@
+import { packText, unpackText } from "../lib/transfer.ts";
+import { MAX_LIST_NAME, MAX_NOTE, MAX_SAVED, type SavedPlace } from "./saved.ts";
+
+/**
+ * Sharing one list of saved places by link, read-only, without a server: the list travels
+ * compressed in the link's #fragment (`#list=…`), which browsers never send anywhere. Whoever
+ * has the link sees the list on the map and can save a copy. See
+ * docs/research/2026-12-shared-lists.md for the comparison with a stored, encrypted list.
+ *
+ * The format is compact (a link of 50 places stays short enough for a QR code) and versioned:
+ * `{"v":1,"n":"<list name>","p":[[name, lon, lat, osm, category, address, note], …]}` with
+ * coordinates to 5 decimals (about 1 m) and empty strings for what a place doesn't have
+ * (trailing ones left out).
+ */
+export const LIST_PARAM = "list";
+
+/** A list of places someone shared. */
+export interface SharedList {
+  name: string;
+  places: SavedPlace[];
+}
+
+/** More than one person's saved places can hold (MAX_SAVED), for lists made elsewhere. */
+export const MAX_SHARED_PLACES = 200;
+
+/** Above this a link gets cut by some apps: Telegram splits messages at 4096 characters. */
+export const LONG_LINK = 4000;
+
+const OSM_TYPES = { node: "n", way: "w", relation: "r" } as const;
+const OSM_LETTERS = { n: "node", w: "way", r: "relation" } as const;
+
+const round = (v: number) => Math.round(v * 1e5) / 1e5;
+
+/**
+ * The places of a list as they are shared: never home or work (that's where someone lives),
+ * notes only when the user says so (they are written as private), nothing else of what the
+ * user added.
+ */
+export function shareablePlaces(places: SavedPlace[], withNotes: boolean): SavedPlace[] {
+  return places.flatMap((p) => {
+    if (p.label) return [];
+    const { label: _label, list: _list, note, ...place } = p;
+    return [{ ...place, ...(withNotes && note ? { note } : {}) }];
+  });
+}
+
+export function encodeList(list: SharedList): string {
+  const rows = list.places.map((p) => {
+    const row: Array<string | number> = [
+      p.name,
+      round(p.lngLat[0]),
+      round(p.lngLat[1]),
+      p.osm ? `${OSM_TYPES[p.osm.type]}${p.osm.id}` : "",
+      p.category ?? "",
+      p.address ?? "",
+      p.note ?? "",
+    ];
+    while (row.length > 3 && row[row.length - 1] === "") row.pop();
+    return row;
+  });
+  return JSON.stringify({ v: 1, n: list.name, p: rows });
+}
+
+const text = (v: unknown, max: number) =>
+  typeof v === "string" ? v.replace(/\s+/g, " ").trim().slice(0, max) : "";
+
+/** A shared list from its JSON; undefined for anything else (it's user input). */
+export function decodeList(json: string): SharedList | undefined {
+  let data: unknown;
+  try {
+    data = JSON.parse(json);
+  } catch {
+    return undefined;
+  }
+  const { v, n, p } = (data ?? {}) as { v?: unknown; n?: unknown; p?: unknown };
+  if (v !== 1 || !Array.isArray(p)) return undefined;
+  const name = text(n, MAX_LIST_NAME);
+  const places: SavedPlace[] = [];
+  const ids = new Set<string>();
+  for (const row of p.slice(0, MAX_SHARED_PLACES)) {
+    if (!Array.isArray(row)) continue;
+    const [rawName, lon, lat, osm, category, address, note] = row as unknown[];
+    if (typeof lon !== "number" || typeof lat !== "number") continue;
+    if (!Number.isFinite(lon) || !Number.isFinite(lat) || Math.abs(lon) > 180 || Math.abs(lat) > 90)
+      continue;
+    const osmMatch = typeof osm === "string" ? /^([nwr])([1-9]\d{0,14})$/.exec(osm) : null;
+    const id = osmMatch
+      ? `${osmMatch[1]}${osmMatch[2]}`
+      : `pin:${lon.toFixed(6)},${lat.toFixed(6)}`;
+    if (ids.has(id)) continue;
+    ids.add(id);
+    const placeName = text(rawName, 200) || `${lat.toFixed(5)}, ${lon.toFixed(5)}`;
+    const place: SavedPlace = { id, name: placeName, lngLat: [lon, lat] };
+    if (osmMatch?.[1] && osmMatch[2])
+      place.osm = {
+        type: OSM_LETTERS[osmMatch[1] as keyof typeof OSM_LETTERS],
+        id: Number(osmMatch[2]),
+      };
+    const cat = text(category, 100);
+    if (cat.includes("=")) place.category = cat;
+    const addr = text(address, 300);
+    if (addr) place.address = addr;
+    // a note keeps its line breaks
+    const noteText = typeof note === "string" ? note.trim().slice(0, MAX_NOTE) : "";
+    if (noteText) place.note = noteText;
+    places.push(place);
+  }
+  return places.length ? { name, places } : undefined;
+}
+
+export async function sharedListLink(
+  list: SharedList,
+  origin = window.location.origin,
+): Promise<string> {
+  return `${origin}/#${LIST_PARAM}=${await packText(encodeList(list))}`;
+}
+
+/** The list in a `#list=` value; undefined for a broken or cut-off link. */
+export async function readSharedList(value: string): Promise<SharedList | undefined> {
+  const json = await unpackText(value);
+  return json === undefined ? undefined : decodeList(json);
+}
+
+/**
+ * A shared list saved as a copy: its places go into the user's list of its name (`fallbackName`
+ * for a list without one), with the sharer's notes. Places already saved stay as they are.
+ * Only as many as fit into the saved places (MAX_SAVED): the user's own are never dropped.
+ */
+export function withSavedCopy(
+  saved: SavedPlace[],
+  list: SharedList,
+  fallbackName: string,
+): { saved: SavedPlace[]; added: number; skipped: number } {
+  const ids = new Set(saved.map((p) => p.id));
+  const fresh = list.places.filter((p) => !ids.has(p.id));
+  const room = Math.max(0, MAX_SAVED - saved.length);
+  const name = list.name || fallbackName;
+  const added = fresh.slice(0, room).map((p) => {
+    const { label: _label, ...place } = p;
+    return { ...place, list: name };
+  });
+  return { saved: [...saved, ...added], added: added.length, skipped: fresh.length - added.length };
+}

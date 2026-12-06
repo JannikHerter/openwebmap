@@ -2,6 +2,7 @@ import { useEffect, useId, useState } from "react";
 import { t } from "../lib/i18n.ts";
 import type { Place } from "../search/photon.ts";
 import { Icon } from "../ui/Icon.tsx";
+import { ShareListDialog } from "./SharedList.tsx";
 import {
   listNames,
   MAX_LIST_NAME,
@@ -27,6 +28,7 @@ export function SavedDetails({ place }: { place: Place }) {
   const [note, setNote] = useState(entry?.note ?? "");
   const [list, setList] = useState(entry?.list ?? "");
   const listsId = useId();
+  const [sharing, setSharing] = useState(false);
   // another tab, or the place card of another place
   useEffect(() => setNote(entry?.note ?? ""), [entry?.note]);
   useEffect(() => setList(entry?.list ?? ""), [entry?.list]);
@@ -69,6 +71,19 @@ export function SavedDetails({ place }: { place: Place }) {
               ))}
             </datalist>
           </label>
+          {/* (on phones the home screen doesn't show the lists: shared from here) */}
+          {!saved.some((p) => p.list === entry.list && !p.label) ? null : (
+            <button type="button" className="link-button" onClick={() => setSharing(true)}>
+              <Icon name="share" size={14} /> {t("shareList")}
+            </button>
+          )}
+          {sharing ? (
+            <ShareListDialog
+              {...(entry.list ? { name: entry.list } : {})}
+              places={saved.filter((p) => p.list === entry.list)}
+              onClose={() => setSharing(false)}
+            />
+          ) : null}
           <label className="saved-field">
             <span>{t("placeNote")}</span>
             <textarea
