@@ -87,6 +87,12 @@ import org.openwebmap.app.core.geo.distanceM
 import org.openwebmap.app.core.model.Category
 import org.openwebmap.app.core.model.ChargerFilter
 import org.openwebmap.app.core.model.Fix
+import org.openwebmap.app.core.model.FilterGroup
+import org.openwebmap.app.core.model.NearbyAttr
+import org.openwebmap.app.core.model.NearbyFilter
+import org.openwebmap.app.core.model.filterOptions
+import org.openwebmap.app.core.text.cuisineLabel
+import org.openwebmap.app.core.text.kindLabel
 import org.openwebmap.app.core.model.Place
 import org.openwebmap.app.core.model.PlaceLabel
 import org.openwebmap.app.core.model.Route
@@ -700,7 +706,7 @@ private fun CategoryPanel(vm: AppViewModel, ui: UiState, fix: Fix?) {
 @Composable
 private fun CategoryFilters(vm: AppViewModel, ui: UiState) {
     Column {
-        if (ui.categoryMoved && ui.near == null) {
+        if (ui.categoryMoved) {
             TextButton(onClick = { vm.searchThisArea() }, modifier = Modifier.padding(horizontal = 8.dp).testTag("searchThisArea")) {
                 OwmIcon(R.drawable.ic_search, null, size = 18.dp)
                 Text(stringResource(R.string.searchThisArea), Modifier.padding(start = 8.dp))
@@ -752,6 +758,60 @@ private fun CategoryFilters(vm: AppViewModel, ui: UiState) {
                     modifier = Modifier.testTag("charger_${filter.name.lowercase()}"),
                 )
             }
+        }
+        NearbyFilterChips(vm, ui)
+    }
+}
+
+/** A tag chip's name ("Vegan", "Museum", "Pizza"); null: none in the user's language. */
+@Composable
+private fun nearbyFilterLabel(filter: NearbyFilter, language: String): String? = when (filter.group) {
+    FilterGroup.KIND -> kindLabel("x=${filter.value}", language)
+    FilterGroup.CUISINE -> cuisineLabel(filter.value, language)
+    FilterGroup.ATTR -> when (NearbyAttr.entries.firstOrNull { it.name == filter.value }) {
+        NearbyAttr.VEGETARIAN -> stringResource(R.string.filterVegetarian)
+        NearbyAttr.VEGAN -> stringResource(R.string.filterVegan)
+        NearbyAttr.GLUTEN_FREE -> stringResource(R.string.filterGlutenFree)
+        NearbyAttr.OUTDOOR -> stringResource(R.string.filterOutdoor)
+        NearbyAttr.WHEELCHAIR -> stringResource(R.string.filterWheelchair)
+        NearbyAttr.TAKEAWAY -> stringResource(R.string.filterTakeaway)
+        NearbyAttr.FREE -> stringResource(R.string.filterFree)
+        null -> null
+    }
+}
+
+/**
+ * "Nearest first" where the list puts notable places first, and chips made from the tags of the
+ * places it found (web: CategoryPanel.tsx `nearby-filters`; core/model/NearbyRank.kt).
+ */
+@Composable
+private fun NearbyFilterChips(vm: AppViewModel, ui: UiState) {
+    val language = vm.strings.language
+    val base = ui.categoryFilterBase
+    val options = remember(base, ui.nearbyFilters, language) {
+        filterOptions(base, ui.nearbyFilters) { f ->
+            f.group != FilterGroup.KIND || kindLabel("x=${f.value}", language) != null
+        }
+    }
+    if (!ui.categoryRanked && options.isEmpty()) return
+    Row(
+        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp).testTag("nearbyFilters"),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        if (ui.categoryRanked) FilterChip(
+            selected = ui.nearestFirst,
+            onClick = { vm.setNearestFirst(!ui.nearestFirst) },
+            label = { Text(stringResource(R.string.sortNearest)) },
+            modifier = Modifier.testTag("nearestFirst"),
+        )
+        for (o in options) {
+            val label = nearbyFilterLabel(o.filter, language) ?: continue
+            FilterChip(
+                selected = o.filter in ui.nearbyFilters,
+                onClick = { vm.toggleNearbyFilter(o.filter) },
+                label = { Text(label) },
+                modifier = Modifier.testTag("nearbyFilter_${o.filter.group.name.lowercase()}_${o.filter.value}"),
+            )
         }
     }
 }

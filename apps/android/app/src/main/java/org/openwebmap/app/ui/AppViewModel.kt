@@ -87,6 +87,9 @@ import org.openwebmap.app.core.live.LiveViewResult
 import org.openwebmap.app.core.live.NoLocationException
 import org.openwebmap.app.core.live.fetchLive
 import org.openwebmap.app.core.model.matchesCharger
+import org.openwebmap.app.core.model.NearbyFilter
+import org.openwebmap.app.core.model.byRelevance
+import org.openwebmap.app.core.model.matchesFilters
 import org.openwebmap.app.core.text.openAt
 import org.openwebmap.app.core.text.placeNow
 import org.openwebmap.app.core.text.simpleSchedule
@@ -226,6 +229,12 @@ data class UiState(
     val openOnly: Boolean = false,
     /** The map was moved by hand since the list was searched around the view: "Search this area". */
     val categoryMoved: Boolean = false,
+    /** Where the list looked (for the relevance order's distances). */
+    val categoryAt: LngLat? = null,
+    /** The chips made from the results' tags (cuisine, vegan, outdoor seating …; web: `filters`). */
+    val nearbyFilters: Set<NearbyFilter> = emptySet(),
+    /** Nearest first, though the categories put notable places first (web: `nearestFirst`). */
+    val nearestFirst: Boolean = false,
     /** Someone's live location being watched (opened from their link). */
     val liveView: LiveViewUi? = null,
     /** Start of the trip; null = the device's position. */
@@ -342,8 +351,11 @@ data class UiState(
     /** The first of the list's categories (its panel is open with at least one). */
     val category: Category? get() = categories.firstOrNull()
 
-    /** The list's places that pass its filters (web: CategoryPanel.tsx `visible`). */
-    val categoryShown: List<Place>
+    /** Notable places first: only where people choose (restaurants, sights), not for a cash machine. */
+    val categoryRanked: Boolean get() = categories.isNotEmpty() && categories.all { it.ranked }
+
+    /** The places that pass "open now" and the plug filters: what the tag chips are made from. */
+    val categoryFilterBase: List<Place>
         get() = if (!openOnly && chargerFilters.isEmpty()) categoryPlaces
         else {
             val now = placeNow()
@@ -352,6 +364,14 @@ data class UiState(
                     // the plug filters are the charging stations': the other kinds stay
                     (chargerFilters.isEmpty() || Category.CHARGING !in categories || !chargingRow(p, categories) || matchesCharger(p.tags, chargerFilters))
             }
+        }
+
+    /** The list's places that pass its filters, in its order (web: CategoryPanel.tsx `visible`). */
+    val categoryShown: List<Place>
+        get() {
+            val shown = categoryFilterBase.let { base -> if (nearbyFilters.isEmpty()) base else base.filter { matchesFilters(it, nearbyFilters) } }
+            val at = categoryAt
+            return if (categoryRanked && !nearestFirst && at != null) byRelevance(shown, { it.tags }, { distanceM(at, it.lngLat) }) else shown
         }
 }
 
@@ -650,7 +670,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                     via = emptyList(), transit = null, itinerary = null, tripTime = null, arriveBy = false,
                 )
                 Panel.TRANSIT_TRIP -> next.copy(itinerary = null)
-                Panel.CATEGORY -> next.copy(categories = emptyList(), categoryPlaces = emptyList(), categoryLive = emptyMap(), chargerFilters = emptySet(), openOnly = false, categoryMoved = false)
+                Panel.CATEGORY -> next.copy(categories = emptyList(), categoryPlaces = emptyList(), categoryLive = emptyMap(), chargerFilters = emptySet(), openOnly = false, categoryMoved = false, nearbyFilters = emptySet(), nearestFirst = false)
                 Panel.EVENT -> next.copy(event = null)
                 Panel.SEARCH -> next.copy(query = "", results = emptyList(), searchLoad = Load.IDLE)
                 Panel.REACH -> next.copy(reach = null)
@@ -745,7 +765,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     /** The user moved the map by hand: stop keeping the position in the middle. */
     fun onMapMovedByUser() = _ui.update {
         if (nav.value != null) it.copy(navFollowing = false, liveView = it.liveView?.copy(following = false))
-        else it.copy(following = false, liveView = it.liveView?.copy(following = false), categoryMoved = it.categoryMoved || (it.panel == Panel.CATEGORY && it.near == null && it.categoryLoad == Load.DONE))
+        else it.copy(following = false, liveView = it.liveView?.copy(following = false), categoryMoved = it.categoryMoved || (it.panel == Panel.CATEGORY && it.categoryLoad == Load.DONE))
     }
 
     fun recenter() = _ui.update { it.copy(navFollowing = true) }
@@ -1237,7 +1257,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val (at, zoom) = searchCenter(near)
         val center = at ?: return
         categoryCenter = center to zoom
-        _ui.update { it.copy(categories = listOf(category), categoryPlaces = emptyList(), categoryLoad = Load.LOADING, near = near, categoryLive = emptyMap(), categoryMoved = false) }
+        _ui.update { it.copy(categories = listOf(category), categoryPlaces = emptyList(), categoryLoad = Load.LOADING, near = near, categoryLive = emptyMap(), categoryMoved = false, nearbyFilters = emptySet()) }
         push(Panel.CATEGORY)
         loadCategory(listOf(category), near, center, zoom, fit = true)
     }
@@ -1255,6 +1275,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 categories = categories, categoryPlaces = emptyList(), categoryLive = emptyMap(),
                 categoryLoad = if (categories.isEmpty()) Load.DONE else Load.LOADING,
                 chargerFilters = if (Category.CHARGING in categories) it.chargerFilters else emptySet(),
+                // the chips are made from the categories' places: other categories, other chips
+                nearbyFilters = emptySet(),
             )
         }
         categoryJob?.cancel()
@@ -1276,7 +1298,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         if (s.categories.isEmpty()) return
         val center = viewCenter ?: return
         categoryCenter = center to viewZoom
-        _ui.update { it.copy(categoryPlaces = emptyList(), categoryLoad = Load.LOADING, categoryLive = emptyMap(), categoryMoved = false) }
+        // around the map's middle now, not the place the list was opened from (Google does the same)
+        _ui.update { it.copy(categoryPlaces = emptyList(), categoryLoad = Load.LOADING, categoryLive = emptyMap(), categoryMoved = false, near = null) }
         // (the view stays as the user put it)
         loadCategory(s.categories, null, center, viewZoom, fit = false)
     }
@@ -1301,7 +1324,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 // stations and car parks of the live feeds the search index doesn't know (not
                 // from the phone's own index: offline there are no feeds)
                 val found = if (answer.fromPhone) answer.places else withFeedPlaces(categories, answer.places, center, usedKm)
-                _ui.update { it.copy(categoryPlaces = found, categoryFromPhone = answer.fromPhone, categoryLoad = Load.DONE) }
+                _ui.update { it.copy(categoryPlaces = found, categoryFromPhone = answer.fromPhone, categoryLoad = Load.DONE, categoryAt = center) }
                 if (fit && found.isNotEmpty()) _camera.trySend(CameraCommand.Fit(bboxOf(found.take(12).map { it.lngLat } + center)))
                 if (!answer.fromPhone) loadCategoryLive(categories, found)
             } catch (e: CancellationException) {
@@ -1318,6 +1341,13 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun setOpenOnly(on: Boolean) = _ui.update { it.copy(openOnly = on) }
+
+    /** A chip of the nearby list's tags (cuisine, vegan …) on or off. */
+    fun toggleNearbyFilter(filter: NearbyFilter) = _ui.update {
+        it.copy(nearbyFilters = if (filter in it.nearbyFilters) it.nearbyFilters - filter else it.nearbyFilters + filter)
+    }
+
+    fun setNearestFirst(on: Boolean) = _ui.update { it.copy(nearestFirst = on) }
 
     /** Forgets where the car was parked, and closes its card. */
     fun forgetParking() {

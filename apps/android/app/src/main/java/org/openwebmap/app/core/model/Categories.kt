@@ -9,15 +9,26 @@ enum class Category(
     val osmTags: List<String>,
     /** Only asked for by a word in the search ("Metzger"): no chip of its own. */
     val searchOnly: Boolean = false,
+    /** Places people choose between: notable ones first (NearbyRank.kt); else nearest first. */
+    val ranked: Boolean = false,
 ) {
-    RESTAURANT(listOf("amenity:restaurant", "amenity:fast_food", "amenity:food_court")),
-    CAFE(listOf("amenity:cafe", "shop:bakery", "amenity:ice_cream")),
+    RESTAURANT(listOf("amenity:restaurant", "amenity:fast_food", "amenity:food_court"), ranked = true),
+    CAFE(listOf("amenity:cafe", "shop:bakery", "amenity:ice_cream"), ranked = true),
+
+    // "Things to do": memorials and artworks are left out (thousands of Stolpersteine)
+    SIGHTS(
+        listOf(
+            "tourism:attraction", "tourism:museum", "tourism:viewpoint", "tourism:zoo", "tourism:theme_park",
+            "tourism:aquarium", "tourism:gallery", "historic:castle", "historic:monument", "leisure:park",
+        ),
+        ranked = true,
+    ),
     SUPERMARKET(listOf("shop:supermarket", "shop:convenience", "shop:greengrocer")),
     FUEL(listOf("amenity:fuel")),
     CHARGING(listOf("amenity:charging_station")),
     PARKING(listOf("amenity:parking")),
     PHARMACY(listOf("amenity:pharmacy", "shop:chemist")),
-    HOTEL(listOf("tourism:hotel", "tourism:hostel", "tourism:guest_house", "tourism:motel")),
+    HOTEL(listOf("tourism:hotel", "tourism:hostel", "tourism:guest_house", "tourism:motel"), ranked = true),
     ATM(listOf("amenity:atm")),
     TOILETS(listOf("amenity:toilets")),
     POST(listOf("amenity:post_office")),
@@ -28,6 +39,7 @@ enum class Category(
     HAIRDRESSER(listOf("shop:hairdresser"), searchOnly = true),
     DOCTORS(listOf("amenity:doctors", "amenity:clinic"), searchOnly = true),
     BANK(listOf("amenity:bank"), searchOnly = true),
+    MUSEUM(listOf("tourism:museum", "tourism:gallery"), searchOnly = true, ranked = true),
 }
 
 /**
@@ -111,6 +123,14 @@ private val TERMS: Map<Category, List<String>> = mapOf(
     ),
     Category.BANK to listOf(
         "bank", "banken", "banks", "banque", "banques",
+    ),
+    Category.SIGHTS to listOf(
+        "things to do", "sights", "sightseeing", "attractions", "tourist attractions", "sehenswurdigkeiten",
+        "sehenswurdigkeit", "ausflugsziele", "bezienswaardigheden", "bezienswaardigheid", "wat te doen", "a voir",
+        "a faire", "que faire", "attractions touristiques", "lieux a visiter",
+    ),
+    Category.MUSEUM to listOf(
+        "museum", "museums", "museen", "musea", "musee", "musees", "galerie", "gallery",
     ),
 )
 

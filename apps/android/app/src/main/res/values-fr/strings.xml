@@ -284,6 +284,16 @@
     <string name="hairdresser">Coiffeurs</string>
     <string name="doctors">Médecins</string>
     <string name="bank">Banques</string>
+    <string name="sights">À voir</string>
+    <string name="museum">Musées</string>
+    <string name="sortNearest">Les plus proches</string>
+    <string name="filterVegetarian">Végétarien</string>
+    <string name="filterVegan">Végane</string>
+    <string name="filterGlutenFree">Sans gluten</string>
+    <string name="filterOutdoor">Terrasse</string>
+    <string name="filterWheelchair">Accessible en fauteuil</string>
+    <string name="filterTakeaway">À emporter</string>
+    <string name="filterFree">Entrée gratuite</string>
     <string name="nearby">À proximité</string>
     <string name="nearbyPlace">Près de %1$s</string>
     <string name="nearbyPin">Près du repère</string>

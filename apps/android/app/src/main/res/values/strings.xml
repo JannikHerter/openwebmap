@@ -285,6 +285,16 @@
     <string name="hairdresser">Hairdressers</string>
     <string name="doctors">Doctors</string>
     <string name="bank">Banks</string>
+    <string name="sights">Things to do</string>
+    <string name="museum">Museums</string>
+    <string name="sortNearest">Nearest first</string>
+    <string name="filterVegetarian">Vegetarian</string>
+    <string name="filterVegan">Vegan</string>
+    <string name="filterGlutenFree">Gluten-free</string>
+    <string name="filterOutdoor">Outdoor seating</string>
+    <string name="filterWheelchair">Wheelchair access</string>
+    <string name="filterTakeaway">Takeaway</string>
+    <string name="filterFree">Free entry</string>
     <string name="nearby">Nearby</string>
     <string name="nearbyPlace">Near %1$s</string>
     <string name="nearbyPin">Near the dropped pin</string>

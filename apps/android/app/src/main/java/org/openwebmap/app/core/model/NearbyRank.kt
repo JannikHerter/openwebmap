@@ -1,0 +1,132 @@
+package org.openwebmap.app.core.model
+
+import kotlin.math.log2
+import kotlin.math.max
+import kotlin.math.min
+
+/*
+ * Order and filters of the "nearby" list from what OSM says about the places: a port of the web
+ * app's ui/nearbyRank.ts (change both).
+ *
+ * - Relevance: a notable place (a Wikidata item, a Wikipedia article, a photo, hotel stars) a bit
+ *   further away comes before a plain one next door. Only for the kinds of place people choose
+ *   between (restaurants, sights: `Category.ranked`); a pharmacy is wanted nearest first.
+ * - Filters: chips made from the tags the results have (cuisine, vegan, outdoor seating …).
+ */
+
+/** Tags that show a place is looked after by mappers (and likely still there as mapped). */
+private val DETAIL_TAGS = listOf(
+    "opening_hours", "website", "contact:website", "phone", "contact:phone", "cuisine", "wheelchair",
+    "outdoor_seating", "diet:vegetarian", "diet:vegan",
+)
+
+/**
+ * How notable a place is, from 0 (a name and a kind) to about 2.3. A Wikidata item counts most; a
+ * chain's branch often carries the brand's item, so there it counts only with an article.
+ */
+fun notability(tags: Map<String, String>): Double {
+    var score = 0.0
+    val article = !tags["wikipedia"].isNullOrEmpty()
+    if (!tags["wikidata"].isNullOrEmpty() && (article || tags["brand"].isNullOrEmpty())) score += 1.0
+    if (article) score += 0.5
+    if (!tags["image"].isNullOrEmpty() || !tags["wikimedia_commons"].isNullOrEmpty()) score += 0.25
+    val stars = Regex("""^\d+(\.\d+)?""").find(tags["stars"].orEmpty())?.value?.toDoubleOrNull()
+    if (stars != null && stars > 0) score += min(stars, 5.0) * 0.1
+    val details = DETAIL_TAGS.filter { !tags[it].isNullOrEmpty() }.map { it.removePrefix("contact:") }.toSet()
+    score += min(details.size, 6) * 0.05
+    return score
+}
+
+/** Notability against distance: each doubling of (150 m + distance) costs a Wikidata item's worth. */
+fun relevance(tags: Map<String, String>, distanceM: Double): Double =
+    notability(tags) - log2(1 + max(0.0, distanceM) / 150)
+
+/** Most relevant first; equal ones nearest first. */
+fun <T> byRelevance(list: List<T>, tags: (T) -> Map<String, String>, distanceM: (T) -> Double): List<T> =
+    list.map { Triple(it, relevance(tags(it), distanceM(it)), distanceM(it)) }
+        .sortedWith(compareByDescending<Triple<T, Double, Double>> { it.second }.thenBy { it.third })
+        .map { it.first }
+
+enum class FilterGroup { KIND, ATTR, CUISINE }
+
+/** The attribute filters, in the order of their chips (web: `ATTRS`). */
+enum class NearbyAttr(val test: (Map<String, String>) -> Boolean) {
+    VEGETARIAN({ yes(it["diet:vegetarian"]) || yes(it["diet:vegan"]) }),
+    VEGAN({ yes(it["diet:vegan"]) }),
+    GLUTEN_FREE({ yes(it["diet:gluten_free"]) }),
+
+    // "sidewalk", "garden", "terrace" … say where, all mean yes
+    OUTDOOR({ !it["outdoor_seating"].isNullOrEmpty() && it["outdoor_seating"] != "no" }),
+    WHEELCHAIR({ it["wheelchair"] == "yes" || it["wheelchair"] == "designated" }),
+    TAKEAWAY({ yes(it["takeaway"]) }),
+    FREE({ it["fee"] == "no" }),
+}
+
+private fun yes(v: String?) = v == "yes" || v == "only" || v == "designated"
+
+/** One chip: `value` is the OSM kind ("museum"), cuisine ("pizza") or a [NearbyAttr] name. */
+data class NearbyFilter(val group: FilterGroup, val value: String)
+
+data class FilterOption(val filter: NearbyFilter, val count: Int)
+
+private fun cuisines(tags: Map<String, String>): List<String> =
+    tags["cuisine"].orEmpty().split(";").map { it.trim().lowercase() }.filter { it.isNotEmpty() }
+
+private fun kindOf(category: String?): String = category?.split("=")?.getOrNull(1).orEmpty()
+
+private fun has(p: Place, f: NearbyFilter): Boolean = when (f.group) {
+    FilterGroup.KIND -> kindOf(p.category) == f.value
+    FilterGroup.CUISINE -> f.value in cuisines(p.tags)
+    FilterGroup.ATTR -> NearbyAttr.entries.firstOrNull { it.name == f.value }?.test?.invoke(p.tags) == true
+}
+
+/** Any of a group's chips (pizza or burger), and every group (vegan and outdoor seating). */
+fun matchesFilters(p: Place, active: Set<NearbyFilter>): Boolean {
+    if (active.isEmpty()) return true
+    for ((group, filters) in active.groupBy { it.group }) {
+        val pass = if (group == FilterGroup.ATTR) filters.all { has(p, it) } else filters.any { has(p, it) }
+        if (!pass) return false
+    }
+    return true
+}
+
+private const val MAX_CUISINES = 6
+private const val MAX_KINDS = 5
+
+/**
+ * Chips for the list: kinds (when there are several), attributes, then the most common cuisines.
+ * Offered when some places have it but not all, and always while it is on. `labelled` drops values
+ * with no name in the user's language.
+ */
+fun filterOptions(
+    places: List<Place>,
+    active: Set<NearbyFilter>,
+    labelled: (NearbyFilter) -> Boolean = { true },
+): List<FilterOption> {
+    val total = places.size
+    fun offer(f: NearbyFilter, n: Int, min: Int) = f in active || (n >= min && n < total && labelled(f))
+    val out = ArrayList<FilterOption>()
+    val kinds = places.map { kindOf(it.category) }.filter { it.isNotEmpty() }.groupingBy { it }.eachCount()
+    if (kinds.size > 1) {
+        kinds.entries.sortedWith(compareByDescending<Map.Entry<String, Int>> { it.value }.thenBy { it.key })
+            .map { FilterOption(NearbyFilter(FilterGroup.KIND, it.key), it.value) }
+            .filter { offer(it.filter, it.count, 2) }
+            .take(MAX_KINDS)
+            .forEach { out += it }
+    }
+    for (a in NearbyAttr.entries) {
+        val f = NearbyFilter(FilterGroup.ATTR, a.name)
+        val n = places.count { a.test(it.tags) }
+        if (offer(f, n, 1)) out += FilterOption(f, n)
+    }
+    val byCuisine = places.flatMap { cuisines(it.tags).toSet() }.groupingBy { it }.eachCount()
+    val shown = byCuisine.entries.sortedWith(compareByDescending<Map.Entry<String, Int>> { it.value }.thenBy { it.key })
+        .map { FilterOption(NearbyFilter(FilterGroup.CUISINE, it.key), it.value) }
+        .filter { offer(it.filter, it.count, 2) }
+        .take(MAX_CUISINES)
+        .toMutableList()
+    // an active cuisine stays even when it isn't among the most common any more
+    for (f in active) if (f.group == FilterGroup.CUISINE && shown.none { it.filter == f }) shown += FilterOption(f, byCuisine[f.value] ?: 0)
+    out += shown
+    return out
+}

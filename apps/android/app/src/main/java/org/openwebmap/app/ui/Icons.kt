@@ -67,6 +67,8 @@ val Category.icon: Int
         Category.HAIRDRESSER -> R.drawable.ic_pin
         Category.DOCTORS -> R.drawable.ic_pharmacy
         Category.BANK -> R.drawable.ic_atm
+        Category.SIGHTS -> R.drawable.ic_camera
+        Category.MUSEUM -> R.drawable.ic_camera
     }
 
 @get:StringRes
@@ -88,6 +90,8 @@ val Category.label: Int
         Category.HAIRDRESSER -> R.string.hairdresser
         Category.DOCTORS -> R.string.doctors
         Category.BANK -> R.string.bank
+        Category.SIGHTS -> R.string.sights
+        Category.MUSEUM -> R.string.museum
     }
 
 @get:DrawableRes

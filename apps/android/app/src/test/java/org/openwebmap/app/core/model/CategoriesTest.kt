@@ -22,6 +22,18 @@ class CategoriesTest {
     }
 
     @Test
+    fun `understands things to do and museums`() {
+        assertEquals(Category.SIGHTS, matchCategory("Sehenswürdigkeiten"))
+        assertEquals(Category.SIGHTS, matchCategory("things to do"))
+        assertEquals(Category.SIGHTS, matchCategory("bezienswaardigheden"))
+        assertEquals(Category.SIGHTS, matchCategory("que faire"))
+        assertEquals(Category.MUSEUM, matchCategory("Museum"))
+        assertEquals(Category.MUSEUM, matchCategory("musées"))
+        // a museum's name is a name
+        assertNull(matchCategory("Museum Ludwig"))
+    }
+
+    @Test
     fun `understands French category words`() {
         assertEquals(Category.PHARMACY, matchCategory("pharmacie"))
         assertEquals(Category.CHARGING, matchCategory("Borne de recharge"))
