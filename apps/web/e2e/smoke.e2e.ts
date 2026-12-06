@@ -1,4 +1,6 @@
-import { expect, test } from "@playwright/test";
+import { expect, type Locator, mapIdle, test } from "./fixtures.ts";
+
+const devBuild = !process.env.OWM_BASE_URL;
 
 test("map loads and shows the search box", async ({ page }) => {
   const errors: string[] = [];
@@ -106,18 +108,26 @@ test("mobile: route and traffic toggle stay above the bottom sheet", async ({ pa
   test.skip(!isMobile, "mobile layout only");
   await page.goto("/?dir=9.9858,53.4600;10.0517,53.4012&names=Harburg|Seevetal&mode=auto");
   await expect(page.locator(".route-summary")).toBeVisible({ timeout: 20_000 });
-  await page.waitForTimeout(1500); // fitBounds animation + refit after the sheet grew
-  const sheetTop = (await page.locator(".panel").boundingBox())?.y ?? 0;
-  for (const selector of [".marker.start", ".marker.end"]) {
-    const box = await page.locator(selector).boundingBox();
-    expect(box, selector).not.toBeNull();
-    expect((box?.y ?? 0) + (box?.height ?? 0), `${selector} above sheet`).toBeLessThanOrEqual(
-      sheetTop,
-    );
-  }
+  const sheetTop = async () => (await page.locator(".panel").boundingBox())?.y ?? 0;
+  const bottom = async (selector: string | Locator) => {
+    const box = await (typeof selector === "string"
+      ? page.locator(selector)
+      : selector
+    ).boundingBox();
+    return box ? box.y + box.height : Number.POSITIVE_INFINITY;
+  };
+  // once the map has fitted the route (an animation, again after the sheet grew)
+  await expect
+    .poll(async () => {
+      const top = await sheetTop();
+      return {
+        start: (await bottom(".marker.start")) <= top,
+        end: (await bottom(".marker.end")) <= top,
+      };
+    })
+    .toEqual({ start: true, end: true });
   const toggle = page.getByRole("button", { name: "Show live traffic" });
-  const t = await toggle.boundingBox();
-  expect((t?.y ?? 0) + (t?.height ?? 0)).toBeLessThanOrEqual(sheetTop);
+  expect(await bottom(toggle)).toBeLessThanOrEqual(await sheetTop());
   await toggle.click({ timeout: 5_000 });
 });
 
@@ -134,21 +144,27 @@ test("search is biased to the visible map area", async ({ page }) => {
 });
 
 test("navigation does not poll traffic on every camera move", async ({ page }) => {
-  test.setTimeout(60_000);
+  test.skip(Boolean(process.env.OWM_BASE_URL), "needs window.__owmMap of the dev build");
   await page.goto(
     "/?simulate=1&dir=6.9603,50.9375;6.7735,51.2277&names=Cologne|Düsseldorf&mode=auto",
   );
   await page.getByRole("button", { name: "Start", exact: true }).click({ timeout: 20_000 });
-  await page.waitForTimeout(2000);
   let requests = 0;
   page.on("request", (r) => {
     if (r.url().includes("/api/traffic/v1/flow/speeds")) requests++;
   });
-  await page.waitForTimeout(15_000); // camera moves every second while "driving"
-  // was ~1 request per second (≈15) before; now only when leaving the loaded area. One extra
-  // fetch can come from the camera zooming in at the start of navigation (zoom band change),
-  // one more on a busy machine where the simulated car gets ahead of the debounce.
-  expect(requests).toBeLessThanOrEqual(5);
+  // the camera follows the simulated car: a move every second (counted in moves, not seconds:
+  // a busy machine makes fewer of them in the same time)
+  await page.evaluate(() => {
+    const w = window as unknown as { __owmMap: import("maplibre-gl").Map; __moves: number };
+    w.__moves = 0;
+    w.__owmMap.on("moveend", () => w.__moves++);
+  });
+  await page.waitForFunction(() => (window as unknown as { __moves: number }).__moves >= 15);
+  // was a request per move before; now only on leaving the loaded area (≥ 4 km, the car
+  // drives ~60 m per move) or crossing a zoom band: the zoom-in at the start of navigation
+  console.log(`speeds requests: ${requests}`);
+  expect(requests).toBeLessThanOrEqual(2);
 });
 
 test("back/forward move between views inside the app", async ({ page }) => {
@@ -200,20 +216,13 @@ test("navigation reroutes after leaving the route (?simulate=offroute)", async (
 });
 
 test("clicking a POI on the map opens its details (opening hours, website)", async ({ page }) => {
+  test.skip(!devBuild, "needs window.__owmMap of the dev build");
   await page.goto("/#map=18/50.9411/6.9575"); // Köln, next to the cathedral
-  // the dev build's map, drawn (the production build has none: skipped below)
-  await page
-    .waitForFunction(
-      () => (window as unknown as { __owmMap?: { loaded: () => boolean } }).__owmMap?.loaded(),
-      undefined,
-      { timeout: 20_000 },
-    )
-    .catch(() => {});
-  await page.waitForTimeout(500);
-  // find a named POI that is rendered on screen (dev build exposes the map instance)
+  // drawn and still: what is rendered now stays where it is for the click
+  await mapIdle(page);
+  // find a named POI that is rendered on screen
   const target = await page.evaluate(() => {
-    const map = (window as unknown as { __owmMap?: import("maplibre-gl").Map }).__owmMap;
-    if (!map) return null;
+    const map = (window as unknown as { __owmMap: import("maplibre-gl").Map }).__owmMap;
     const f = map
       .queryRenderedFeatures({ layers: ["pois"] })
       .find((x) => ["cafe", "restaurant"].includes(String(x.properties.kind)) && x.properties.name);
@@ -221,7 +230,7 @@ test("clicking a POI on the map opens its details (opening hours, website)", asy
     const p = map.project(f.geometry.coordinates as [number, number]);
     return { x: p.x, y: p.y, name: String(f.properties.name) };
   });
-  test.skip(target === null, "needs the dev build (window.__owmMap) and a POI in view");
+  test.skip(target === null, "no café or restaurant label in view");
   if (!target) return;
   await page.mouse.click(target.x, target.y);
   const card = page.getByRole("article", { name: target.name });
@@ -234,28 +243,22 @@ test("clicking a POI on the map opens its details (opening hours, website)", asy
 test("a POI saved while search can't answer keeps its star, and becomes the place once it can", async ({
   page,
 }) => {
+  test.skip(!devBuild, "needs window.__owmMap of the dev build");
   await page.goto("/#map=18/50.9411/6.9575");
-  await page
-    .waitForFunction(
-      () => (window as unknown as { __owmMap?: { loaded: () => boolean } }).__owmMap?.loaded(),
-      undefined,
-      { timeout: 20_000 },
-    )
-    .catch(() => {});
-  await page.waitForTimeout(500);
+  await mapIdle(page);
   const target = await page.evaluate(() => {
-    const map = (window as unknown as { __owmMap?: import("maplibre-gl").Map }).__owmMap;
-    if (!map) return null;
+    const map = (window as unknown as { __owmMap: import("maplibre-gl").Map }).__owmMap;
     const f = map
       .queryRenderedFeatures({ layers: ["pois"] })
       .find((x) => ["cafe", "restaurant"].includes(String(x.properties.kind)) && x.properties.name);
     if (f?.geometry.type !== "Point") return null;
     return { at: f.geometry.coordinates as [number, number], name: String(f.properties.name) };
   });
-  test.skip(target === null, "needs the dev build (window.__owmMap) and a POI in view");
+  test.skip(target === null, "no café or restaurant label in view");
   if (!target) return;
-  // where it is on the screen now (the map moves when a card opens)
+  // where it is on the screen once the map stands still (it moves when a card opens or closes)
   const tap = async () => {
+    await mapIdle(page);
     const p = await page.evaluate((at) => {
       const map = (window as unknown as { __owmMap: import("maplibre-gl").Map }).__owmMap;
       const q = map.project(at);
@@ -300,7 +303,10 @@ test("nearby around a selected point: several categories, sorted from that point
   page,
 }) => {
   await page.goto("/#map=16/50.9375/6.9603"); // Köln Altstadt
-  await page.waitForTimeout(2500);
+  // the map takes clicks once it is there (a click before its load goes nowhere); the
+  // production build has no window.__owmMap to ask
+  if (devBuild) await mapIdle(page);
+  else await page.waitForTimeout(2500);
   // drop a pin on an empty spot of the map (click the map centre)
   const map = page.locator(".maplibregl-canvas");
   const box = await map.boundingBox();
@@ -340,7 +346,8 @@ test("mobile: the traffic button is tappable without a sheet (not under the attr
 }) => {
   test.skip(!isMobile, "mobile layout only");
   await page.goto("/#map=11/51.2/7.1");
-  await page.waitForTimeout(2000);
+  // what could cover the button: the map's attribution, there once the map is
+  await expect(page.locator(".maplibregl-ctrl-attrib")).toBeVisible();
   const toggle = page.getByRole("button", { name: "Show live traffic" });
   const before = await toggle.getAttribute("aria-pressed");
   // a real tap at the button centre must reach the button (no trial/force)

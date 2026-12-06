@@ -1,5 +1,5 @@
 import { decodePolyline } from "@openwebmap/shared/polyline";
-import { expect, type Page, test } from "@playwright/test";
+import { expect, type Page, test } from "./fixtures.ts";
 
 const COLOGNE_DUESSELDORF =
   "/?dir=6.9603,50.9375;6.7735,51.2277&names=Cologne|Düsseldorf&mode=auto";

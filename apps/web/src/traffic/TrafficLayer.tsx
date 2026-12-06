@@ -379,6 +379,8 @@ export function TrafficLayer({ visible }: { visible: boolean }) {
           shapesAt: number;
         }
       | undefined;
+    /** The request on its way: what it asks for. */
+    let pending: { bbox: [number, number, number, number]; band: number } | undefined;
 
     const refresh = async (force: boolean) => {
       if (!visibleRef.current) return; // hidden layer: no traffic requests at all
@@ -396,6 +398,10 @@ export function TrafficLayer({ visible }: { visible: boolean }) {
       // every second) and the data is fresh; refetch on leaving it or crossing a zoom band.
       const inLoaded = loaded && loaded.band === band && contains(loaded.bbox, view);
       if (!force && inLoaded && loaded && Date.now() - loaded.at < REFRESH_MS) return;
+      // The request on its way covers this view too: let it finish. Restarting it on every
+      // camera move (navigation moves it every second) never finished one on a slow
+      // connection, and asked again each second.
+      if (!force && pending && pending.band === band && contains(pending.bbox, view)) return;
       controller?.abort();
       controller = new AbortController();
       const { signal } = controller;
@@ -414,6 +420,8 @@ export function TrafficLayer({ visible }: { visible: boolean }) {
         keep?.bbox ??
         snapToGrid([view[0] - padX, view[1] - padY, view[2] + padX, view[3] + padY], zoom);
       const atZoom = keep?.zoom ?? zoom;
+      const asked = { bbox, band };
+      pending = asked;
       try {
         const empty = { type: "FeatureCollection" as const, features: [] };
         // below zoom 8 flow lines are hardly visible; don't download them
@@ -449,6 +457,8 @@ export function TrafficLayer({ visible }: { visible: boolean }) {
       } catch (err) {
         // traffic is optional; keep the last data, but tell the user it isn't live
         if ((err as Error).name !== "AbortError") setFailed(true);
+      } finally {
+        if (pending === asked) pending = undefined;
       }
     };
     const schedule = () => {

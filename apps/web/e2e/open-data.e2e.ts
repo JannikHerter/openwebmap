@@ -1,4 +1,4 @@
-import { expect, type Page, test } from "@playwright/test";
+import { expect, mapIdle, type Page, test } from "./fixtures.ts";
 
 /**
  * Features built on further open data: our own route/indoor tiles, globe, historic imagery,
@@ -71,19 +71,16 @@ test("hiking and cycling routes come from our own tiles and are remembered", asy
     "true",
   );
   await expect.poll(() => hasLayer(page, "owm-routes-hiking")).toBe(true);
-  await expect
-    .poll(
+  // the routes are in the overlay tiles: there once they are loaded
+  await mapIdle(page);
+  expect(
+    await page.evaluate(
       () =>
-        page.evaluate(
-          () =>
-            (window as unknown as { __owmMap: DevMap }).__owmMap.querySourceFeatures(
-              "owm-overlays",
-              { sourceLayer: "routes" },
-            ).length,
-        ),
-      { timeout: 20_000 },
-    )
-    .toBeGreaterThan(0);
+        (window as unknown as { __owmMap: DevMap }).__owmMap.querySourceFeatures("owm-overlays", {
+          sourceLayer: "routes",
+        }).length,
+    ),
+  ).toBeGreaterThan(0);
   await page.getByRole("button", { name: "Cycle routes" }).click();
   await expect.poll(() => hasLayer(page, "owm-routes-cycling")).toBe(true);
   await page.reload();

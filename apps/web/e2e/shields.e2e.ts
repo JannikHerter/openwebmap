@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test } from "./fixtures.ts";
 
 /**
  * Road shields as MapLibre places them: the shields of one road sit side by side and must not
