@@ -13,6 +13,8 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_LOCATION" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- the timeline (off by default): after a restart of the phone, a notification that it is paused -->
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <!-- Android Auto: the templates of navigation apps, and the surface the map is drawn on -->
     <uses-permission android:name="androidx.car.app.NAVIGATION_TEMPLATES" />
     <uses-permission android:name="androidx.car.app.ACCESS_SURFACE" />
@@ -113,6 +115,19 @@
             android:name=".nav.NavigationService"
             android:exported="false"
             android:foregroundServiceType="location" />
+
+        <!-- the timeline's recording, while it is switched on (docs/research/2026-12-timeline.md) -->
+        <service
+            android:name=".timeline.TimelineService"
+            android:exported="false"
+            android:foregroundServiceType="location" />
+        <receiver
+            android:name=".timeline.TimelineBootReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+            </intent-filter>
+        </receiver>
 
         <!-- Android Auto finds the app by this; the screens are templates the car draws -->
         <meta-data

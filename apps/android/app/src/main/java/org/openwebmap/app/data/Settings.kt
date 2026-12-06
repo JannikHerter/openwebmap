@@ -46,6 +46,8 @@ data class Prefs(
     val camera: Triple<Double, Double, Double>? = null,
     /** Where the car was parked (the last car trip that arrived), until forgotten. */
     val parked: ParkedCar? = null,
+    /** Record a timeline of where the phone was, on this phone only (off until switched on). */
+    val timeline: Boolean = false,
 ) {
     /** The options a route is asked for with (the step-free setting included). */
     val routing: RouteOptions get() = routeOptions.copy(wheelchair = wheelchair)
@@ -144,6 +146,7 @@ class Settings(context: Context) {
             offline = store.getBoolean("offline", false),
             camera = camera,
             parked = store.getString("parked", null)?.let { runCatching { Json.decodeFromString<ParkedCar>(it) }.getOrNull() },
+            timeline = store.getBoolean("timeline", false),
         )
     }
 
@@ -170,6 +173,7 @@ class Settings(context: Context) {
             putBoolean("offline", p.offline)
             putString("camera", p.camera?.let { "${it.first},${it.second},${it.third}" })
             putString("parked", p.parked?.let { Json.encodeToString(it) })
+            putBoolean("timeline", p.timeline)
         }
     }
 }

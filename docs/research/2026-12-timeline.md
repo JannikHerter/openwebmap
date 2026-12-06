@@ -1,0 +1,246 @@
+# On-device timeline for the Android app (research and design, 2026-12)
+
+Google Maps' Timeline lists, for each day, the places you visited and your trips between them
+(walk, car, train …), with distances and a map of the day. You can edit wrong visits, and there
+are yearly summaries. Since 2024 Google stores it on the phone, with an optional encrypted backup.
+It isn't on the web.
+
+OpenWebMap had nothing comparable. A browser can't record in the background
+([feature gap](2026-11-feature-gap.md): "background location is native only"), so this is an
+Android-only feature. This note covers the options, the design we chose and the privacy rules.
+The prototype is on branch `t3/android-on-device-timeline`.
+
+## Principles
+
+- **Off by default.** Nothing is recorded until the user turns it on (Settings → Timeline). Before
+  anything is recorded, a dialog says what will happen: "all day, also while the app is closed,
+  only on this phone".
+- **Nothing leaves the phone.** The data isn't sent to the server or to anyone else. That includes
+  naming places and snapping trips: both use only what is already on the phone (saved places, the
+  downloaded regions' search index and routing tiles). The timeline's lookups go through a
+  connection that refuses every server request (`PhoneOnly`). A bug there fails instead of leaking.
+- **The user owns it.** Export a day (GPX, GeoJSON) or everything (GPX). Delete a day or
+  everything. Deleted rows are overwritten in the file (SQLite `secure_delete`).
+- **No new dependency, no Google Play Services** (ADR 0013).
+
+## Getting positions without Google Play Services
+
+| Source | What it gives | Use |
+|---|---|---|
+| `LocationManager.FUSED_PROVIDER` (Android 12+) | The platform's own fused provider: GPS, Wi-Fi and cell, chosen by the requested quality. On phones with Google services Google backs it; on others it's AOSP's. | Main source from Android 12 |
+| `GPS_PROVIDER` | Precise outdoors, costly, nothing indoors | Before Android 12, while moving |
+| `NETWORK_PROVIDER` | Cheap, 20–2000 m. Missing on phones without Google's or microG's network location | Before Android 12, while still (if present) |
+| `PASSIVE_PROVIDER` | Positions other apps asked for, at no cost | Always on, while recording |
+| `Sensor.TYPE_SIGNIFICANT_MOTION` | A one-shot, low-power, wake-up trigger when the phone starts being carried or driven | Wakes the recording while still |
+| Batching (`setMaxUpdateDelayMillis`) | The GNSS chip buffers fixes and delivers them together, so the main processor sleeps | While moving (60 s) |
+| Activity recognition | **Play Services only.** There is no platform API. `TYPE_STEP_DETECTOR` needs the `ACTIVITY_RECOGNITION` permission and only tells walking apart. | Not used: speeds give the mode |
+
+Open-source trackers do much the same:
+
+- [GPSLogger](https://github.com/mendhak/gpslogger) (GPL-2.0+) uses `LocationManager` (GPS,
+  network, passive, fused on 12+) with an optional significant-motion gate.
+- [μlogger](https://github.com/bfabiszewski/ulogger-android) (GPL-3.0+) uses `LocationManager`
+  with time and distance filters.
+- [OpenTracks](https://github.com/OpenTracksApp/OpenTracks) (Apache-2.0) uses platform
+  location and needs "all the time" to record while on standby.
+- [OwnTracks](https://github.com/owntracks/android) (EPL) has an `oss` flavour without Play
+  Services.
+
+None of them detects visits on the phone. That happens on servers they upload to:
+
+- [Dawarich](https://github.com/Freika/dawarich) (AGPL-3.0)
+- [Reitti](https://github.com/dedicatedcode/reitti) (AGPL-3.0; it was MIT before v5)
+- GeoPulse (BSL 1.1, not open source)
+
+We copied no code (licences, and none of it is Kotlin for this purpose). The stay detection
+below is the textbook algorithm those servers build on.
+
+### Battery: the recording policy (`core/timeline/Recording.kt`)
+
+Without activity recognition, the phone's own positions tell whether it moves:
+
+- **Moving:** high accuracy every 10 s, delivered in batches of up to 60 s.
+- **Still:** after 4 min within 50 m (plus the fixes' error), switch to one low-power position
+  every 3 min and arm the significant-motion sensor. If the phone has no such sensor, those rare
+  positions are GPS ones.
+- **Moving again:** when the motion sensor fires, or a position is more than 120 m away (and
+  more than twice its error) from where the phone stayed.
+- **Kept:** positions better than 500 m, at most one a minute while standing, nothing out of
+  order.
+
+A day of 2 h moving and 22 h still is about 720 + 440 positions. At about 40 bytes a row that's
+roughly 50 KB a day, under 20 MB a year.
+
+What it costs: GPS only while moving (navigation runs it at 1 Hz all trip; this is 0.1 Hz and
+batched). While still, the cost is close to that of the passive listener and the motion sensor.
+**We have not measured it on a phone yet** (open question 1). Compare with
+`adb shell dumpsys batterystats` over a normal day.
+
+## Background rules (Android 14–17, Play, F-Droid)
+
+From the Android developer pages (read 2026-12-06):
+
+- **A location foreground service needs** `FOREGROUND_SERVICE_LOCATION`, location switched on,
+  and the coarse or fine permission. It "cannot be created while the app is in the background
+  unless … `ACCESS_BACKGROUND_LOCATION`".
+- **Started while the app is visible**, a `location` foreground service keeps location access
+  while it runs. That is how navigation already works here (`NavigationService`).
+- **Boot:** Android 15 forbids starting `dataSync`, `camera`, `mediaPlayback`, `phoneCall`,
+  `mediaProjection` and `microphone` services from `BOOT_COMPLETED`, but not `location`. The
+  while-in-use rule still applies, though: without "all the time" a service started at boot gets
+  no positions. The same goes for a `START_STICKY` restart after Android ended the process.
+- **Android 17** changes nothing for location (its foreground-service change is background audio).
+
+Two ways follow from that:
+
+| | A: foreground service, "while in use" only (**built**) | B: also ask for "all the time" |
+|---|---|---|
+| Permission | Precise location, which the app already asks for | Plus `ACCESS_BACKGROUND_LOCATION`, granted only in the system settings on Android 11+ |
+| After a reboot or process kill | Paused. A notification says "open the app to go on", and opening the app resumes. The day view shows the gap. | Resumes by itself |
+| Play Store | All-day recording is likely to count as background location anyway. Play's policy lists "passive tracking of routes" as not exempt, and wants a foreground service ended right after the user's task. So it needs the location permissions declaration, a video and the in-app disclosure (the disclosure is built). | The same declaration |
+| F-Droid | Fine: no anti-feature, nothing is sent | Fine |
+
+Recommendation: start with A. It adds no permission and is honest about pauses. Add B as an
+optional "resume after restart" toggle once the battery numbers are known. The app is
+distributed through GitHub releases today (docs/android.md#publishing-a-release). The Play
+declaration only matters if it goes to Play (open question 3).
+
+## Visits and trips from positions (`core/timeline/Timeline.kt`)
+
+Stay-point detection (Li et al. 2008, "Mining user similarity based on location history"):
+
+1. Grow a cluster from each point while the next one lies within 100 m of the cluster's middle
+   so far. (The middle, not the first point, so one early outlier doesn't decide.)
+2. A cluster that spans 5 min or more is a **visit**. What lies between visits is a **trip**,
+   with the last point of one visit and the first of the next at its ends.
+   A cluster grown this way also swallows the last 100–190 m of the way there and the first of
+   the way on. Its edges are trimmed back to the positions within 30 m (or their error) of the
+   visit's middle, recomputing the middle until it holds. Otherwise trips come out 20–30 %
+   short.
+
+   The middle is **time-weighted**: each position counts for as long as the phone stayed until
+   the next one, up to 5 min. Positions come every 10 s while moving and minutes apart while
+   still, so a plain mean leans about 50 m toward the way there, and trimming then eats the real
+   stay.
+3. Fixes worse than 150 m are left out.
+4. A time without positions:
+   - Up to 12 h at the same place, it counts as part of the visit (the phone was off overnight).
+   - More than 15 min while moving, it's a **gap**, not a straight line.
+5. Two visits at the same place with a trip of 3 min or less between are merged. Indoors a fix
+   jumps a few hundred metres and back.
+6. **Mode** comes from the median and the 90th percentile of the speeds:
+
+   | Mode | Median | 90th percentile |
+   |---|---|---|
+   | Walk | ≤ 7 km/h | ≤ 11 km/h |
+   | Bike | ≤ 23 km/h | ≤ 32 km/h |
+   | Plane | | > 250 km/h |
+   | Vehicle | everything else | |
+
+   Car, bus and train overlap in speed, so the UI calls the vehicle mode "car, bus or train"
+   instead of guessing wrong.
+
+Only raw positions are stored. Visits and trips are computed when a day is shown (a few
+thousand points, milliseconds), so better rules apply to the whole history at once and there is
+nothing derived to keep in sync. A day is computed from 12 h before midnight, so a night at
+home is one visit that the view starts at 00:00. It is then cut at the day's edges.
+
+All of this is plain Kotlin with JVM tests on synthetic days: a commute, an indoor jump, the
+phone off overnight, recording off on the way, a traffic light, midnight, and the policy feeding
+the segmentation.
+
+## Naming visits (`core/timeline/VisitNames.kt`)
+
+1. **A saved place** within 120 m (or within the visit's spread) of the visit's middle. Home and
+   work win ties.
+2. **The phone's search index** (ADR 0014): a reverse search over the downloaded regions, through
+   a `Geocoder` whose connection is `PhoneOnly`.
+3. Otherwise **coordinates**. The server's reverse geocoder is never asked: a list of the
+   coordinates where someone stayed *is* the history.
+
+Possible later: a per-visit "name this place" button that asks the server once, with explicit
+consent, for one point. Or let the user type a name.
+
+## Snapping trips (not built)
+
+`Router.trackRoute` (Valhalla `trace_route`) already runs on the phone over a downloaded
+region's routing tiles (`RoutingHttp` with the phone's engine). For the timeline it would need
+a `RoutingHttp` over `PhoneOnly` with `offlineFirst = true`, so it never falls back to the
+server:
+
+- costing by mode: `pedestrian`, `bicycle` or `auto`
+- the snapped shape cached per trip, since the raw points stay the truth
+- no snapping without a region
+
+A vehicle trip that `auto` can't match but that runs along rails is a train. That distinction is
+the main thing snapping would add to the mode guess. Left out of the prototype: raw tracks are
+honest, and the cache adds a second table to keep in sync.
+
+## Storage
+
+The prototype uses a platform SQLite `timeline.db` in the app's private storage, with one table
+`point(t PRIMARY KEY, lon, lat, acc, speed)`. It isn't Room: one table doesn't justify Room
+plus KSP (annotation processing the app doesn't have). The app already uses
+`android.database.sqlite` for the offline search index.
+
+Protection:
+
+- **File-based encryption.** Private storage is encrypted with a key tied to the screen lock.
+  It's mandatory since Android 10, so a switched-off phone or one that hasn't been unlocked since
+  boot reveals nothing.
+- **Not in any backup.** The cloud backup excludes the `database` domain, and the
+  device-to-device transfer includes only `places.json` and the settings
+  (`data_extraction_rules.xml`, `backup_rules.xml`).
+- **Deletion overwrites** (`PRAGMA secure_delete`). "Delete everything" also runs `VACUUM`.
+
+What file-based encryption doesn't cover: an unlocked phone that is compromised (root, a
+forensic tool after first unlock). Options for an extra layer, not built:
+
+| Option | Cost | Protects |
+|---|---|---|
+| SQLCipher (`net.zetetic:sqlcipher-android`, BSD-style) with a Keystore-wrapped key | Several MB of native code per ABI | Only a copy of the file; the key is usable whenever the app runs |
+| **Hybrid encryption.** The recorder encrypts each batch to a public key, and the private key sits in the Keystore with `setUserAuthenticationRequired`. Opening the timeline asks for the screen lock or biometrics. | No dependency, about 150 lines. Day views need an unlock. | Reading the history while the app isn't unlocked, even on a rooted or extracted phone |
+
+If the user wants more than file-based encryption, the hybrid scheme is the one worth building
+(open question 2). It is what "encrypted" can honestly mean while recording runs without the
+user present.
+
+## Export and deletion
+
+- **Day:** GPX (visits as `wpt` with name and times, trips as `trk` with timed `trkpt`) or
+  GeoJSON (points and lines, ISO times, the mode, `coordTimes`). Dawarich, Reitti, OsmAnd and
+  Organic Maps read these.
+- **Everything:** GPX, one track per day, raw positions.
+- **Delete:** a day, or everything (each with a confirmation).
+
+Not built:
+
+- import (from Google Takeout's Timeline JSON, GPX)
+- automatic retention ("keep 3 months / 1 year / forever")
+- yearly summaries
+- editing visits
+
+## Comparison with Google's Timeline
+
+| | Google Maps | OpenWebMap prototype |
+|---|---|---|
+| Per-day visits, trips, distances, map | yes | yes |
+| Mode | walk, bike, car, bus, train, plane … (activity recognition, transit data) | walk, bike, vehicle, plane (speeds) |
+| Place names | Google's place database | saved places, offline index, else coordinates |
+| Edit a visit or trip | yes | no |
+| Yearly summaries | yes | no |
+| Storage | on the phone, optional encrypted cloud backup | on the phone only, export to a file |
+| Resumes after a reboot | yes (Play Services) | no (option B would) |
+
+Matching it fully needs activity recognition (Play Services) and a commercial places database.
+The open alternatives are speed heuristics plus snapping, and OSM names from downloaded regions.
+
+## Open questions
+
+1. **Battery on a real phone:** a day with the timeline on, compared with
+   `dumpsys batterystats`. The emulator can't tell.
+2. **Encryption beyond file-based encryption:** build the hybrid scheme (unlock to view)?
+3. **Play Store:** if the app goes there, the background location declaration and video. Option B
+   ("resume after restart" with "all the time")?
+4. **Naming without a region:** stay with coordinates, or offer an explicit per-visit server
+   lookup?

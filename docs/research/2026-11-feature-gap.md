@@ -163,7 +163,7 @@ openly · **N** = native app only.
 | Collaborative lists | G | C | Same relay pattern |
 | Offline maps | G, A, H, ME, Mapy, OM, OsmAnd | B | ✅ save the current view (basemap tiles, labels, icons) via a service worker; installable app shell. Offline routing and search open |
 | Track recording | OM, OsmAnd, K | N | The browser stops GPS when the screen is off |
-| Timeline / visited places | G, A (on-device) | N | Background location is native only |
+| Timeline / visited places | G, A (on-device) | N | Background location is native only. Android app: prototype, recorded and kept on the phone (research/2026-12-timeline.md) |
 | Commute learning, proactive delay alerts | A, G | N | On-device, native; web push goes through Google/Apple servers |
 | AI assistant / trip itineraries | G Ask Maps, W | B | Only self-hosted and grounded in OSM/Photon; GPU cost; low priority |
 

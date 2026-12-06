@@ -655,4 +655,43 @@
     <string name="causeWeather">Weather</string>
     <string name="arriveAround">arrive %1$s</string>
     <string name="chooseCategory">Choose one or more categories.</string>
+    <!-- the timeline (docs/research/2026-12-timeline.md) -->
+    <string name="timeline">Timeline</string>
+    <string name="timelineRecord">Record a timeline</string>
+    <string name="timelineRecordHint">Where you were and how you got there, day by day. Only on this phone; off until you switch it on.</string>
+    <string name="timelineDisclosure">OpenWebMap will record your location all day, also while the app is closed, and show a notification while it does. The positions stay on this phone: they are not sent to any server, not even to name the places (that uses your saved places and downloaded regions). You can export or delete them at any time.</string>
+    <string name="timelineTurnOn">Turn on</string>
+    <string name="timelineTurnOff">Turn off</string>
+    <string name="timelineNotRunning">Recording is paused: Android stopped it. It goes on now that the app is open; if it doesn\'t, check the location permission.</string>
+    <string name="timelineOpen">Your timeline</string>
+    <string name="timelineDeleteAll">Delete the whole timeline</string>
+    <string name="timelineDeleteAllAsk">Delete every recorded position from this phone? This can\'t be undone.</string>
+    <string name="timelineDeleteDay">Delete this day</string>
+    <string name="timelineDeleteDayAsk">Delete this day\'s positions from this phone? This can\'t be undone.</string>
+    <string name="timelineDelete">Delete</string>
+    <string name="timelinePrevDay">Previous day</string>
+    <string name="timelineNextDay">Next day</string>
+    <string name="timelineToday">Today</string>
+    <string name="timelineOnPhone">Recording. Stored only on this phone.</string>
+    <string name="timelineOff">Recording is off.</string>
+    <string name="timelineSwitchOn">Switch on in the settings</string>
+    <string name="timelineUnreadable">The timeline can\'t be read.</string>
+    <string name="timelineEmpty">Nothing recorded on this day.</string>
+    <string name="timelineExportAll">Export everything (GPX)</string>
+    <string name="timelineExported">Saved.</string>
+    <string name="timelineGap">No positions recorded</string>
+    <string name="timelineWalk">Walk</string>
+    <string name="timelineBike">Bike ride</string>
+    <string name="timelineVehicle">By car, bus or train</string>
+    <string name="timelinePlane">Flight</string>
+    <string name="timelineMoving">On the move</string>
+    <string name="channelTimeline">Timeline</string>
+    <string name="timelineRecording">Recording your timeline</string>
+    <string name="timelineRecordingNotice">Only on this phone</string>
+    <string name="timelinePaused">Timeline paused</string>
+    <string name="timelinePausedNotice">Open the app to go on recording.</string>
+    <plurals name="timelinePlaces">
+        <item quantity="one">%d place</item>
+        <item quantity="other">%d places</item>
+    </plurals>
 </resources>

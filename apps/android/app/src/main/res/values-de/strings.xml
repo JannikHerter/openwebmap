@@ -653,4 +653,43 @@
     <string name="causeWeather">Wetter</string>
     <string name="arriveAround">Ankunft %1$s</string>
     <string name="chooseCategory">Eine oder mehrere Kategorien wählen.</string>
+    <!-- the timeline (docs/research/2026-12-timeline.md) -->
+    <string name="timeline">Zeitachse</string>
+    <string name="timelineRecord">Zeitachse aufzeichnen</string>
+    <string name="timelineRecordHint">Wo Sie waren und wie Sie hingekommen sind, Tag für Tag. Nur auf diesem Telefon; aus, bis Sie sie einschalten.</string>
+    <string name="timelineDisclosure">OpenWebMap zeichnet Ihren Standort den ganzen Tag auf, auch wenn die App geschlossen ist, und zeigt dabei eine Benachrichtigung. Die Positionen bleiben auf diesem Telefon: Sie gehen an keinen Server, auch nicht, um die Orte zu benennen (dafür dienen Ihre gespeicherten Orte und heruntergeladenen Regionen). Sie können sie jederzeit exportieren oder löschen.</string>
+    <string name="timelineTurnOn">Einschalten</string>
+    <string name="timelineTurnOff">Ausschalten</string>
+    <string name="timelineNotRunning">Die Aufzeichnung ist pausiert: Android hat sie beendet. Sie läuft weiter, jetzt da die App offen ist; sonst prüfen Sie die Standortberechtigung.</string>
+    <string name="timelineOpen">Ihre Zeitachse</string>
+    <string name="timelineDeleteAll">Ganze Zeitachse löschen</string>
+    <string name="timelineDeleteAllAsk">Alle aufgezeichneten Positionen von diesem Telefon löschen? Das lässt sich nicht rückgängig machen.</string>
+    <string name="timelineDeleteDay">Diesen Tag löschen</string>
+    <string name="timelineDeleteDayAsk">Die Positionen dieses Tages von diesem Telefon löschen? Das lässt sich nicht rückgängig machen.</string>
+    <string name="timelineDelete">Löschen</string>
+    <string name="timelinePrevDay">Vorheriger Tag</string>
+    <string name="timelineNextDay">Nächster Tag</string>
+    <string name="timelineToday">Heute</string>
+    <string name="timelineOnPhone">Zeichnet auf. Nur auf diesem Telefon gespeichert.</string>
+    <string name="timelineOff">Die Aufzeichnung ist aus.</string>
+    <string name="timelineSwitchOn">In den Einstellungen einschalten</string>
+    <string name="timelineUnreadable">Die Zeitachse kann nicht gelesen werden.</string>
+    <string name="timelineEmpty">An diesem Tag wurde nichts aufgezeichnet.</string>
+    <string name="timelineExportAll">Alles exportieren (GPX)</string>
+    <string name="timelineExported">Gespeichert.</string>
+    <string name="timelineGap">Keine Positionen aufgezeichnet</string>
+    <string name="timelineWalk">Zu Fuß</string>
+    <string name="timelineBike">Mit dem Rad</string>
+    <string name="timelineVehicle">Mit Auto, Bus oder Bahn</string>
+    <string name="timelinePlane">Flug</string>
+    <string name="timelineMoving">Unterwegs</string>
+    <string name="channelTimeline">Zeitachse</string>
+    <string name="timelineRecording">Zeitachse wird aufgezeichnet</string>
+    <string name="timelineRecordingNotice">Nur auf diesem Telefon</string>
+    <string name="timelinePaused">Zeitachse pausiert</string>
+    <string name="timelinePausedNotice">Öffnen Sie die App, um weiter aufzuzeichnen.</string>
+    <plurals name="timelinePlaces">
+        <item quantity="one">%d Ort</item>
+        <item quantity="other">%d Orte</item>
+    </plurals>
 </resources>

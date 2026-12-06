@@ -1,5 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Saved places and settings: to a new phone directly, never into a cloud backup. -->
+<!--
+  Saved places and settings: to a new phone directly, never into a cloud backup. The timeline
+  (databases/timeline.db) goes nowhere: it leaves the phone only as a file the user exports.
+-->
 <data-extraction-rules>
     <cloud-backup>
         <exclude domain="root" />

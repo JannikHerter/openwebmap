@@ -190,6 +190,24 @@ class AppContainer(
         fixTimeMs = { System.currentTimeMillis() - it.ageMs() },
     )
 
+    /** The timeline (off until switched on): recording, its store (docs/research/2026-12-timeline.md). */
+    val timeline = org.openwebmap.app.timeline.TimelineController(context, settings)
+
+    /**
+     * Names for the timeline's visits, found on the phone alone: saved places, then the
+     * downloaded regions' search index. Its geocoder never reaches the server (`PhoneOnly`).
+     */
+    val visitNames: org.openwebmap.app.core.timeline.VisitNames by lazy {
+        val phoneSearch = SearchHttp(
+            org.openwebmap.app.core.timeline.PhoneOnly,
+            engine = OfflineGeocoder(offlineSearch).let { g -> SearchEngine(g::answer) },
+            hasIndex = { offlineSearch.available().isNotEmpty() },
+            offlineFirst = { true },
+        )
+        val phoneGeocoder = Geocoder(phoneSearch, { true }, org.openwebmap.app.core.timeline.PhoneOnly) { strings.language }
+        org.openwebmap.app.core.timeline.VisitNames({ places.places.value.saved }, phoneGeocoder::reverse)
+    }
+
     init {
         // a share that ran before the app was closed goes on (or is stopped, if that was asked)
         live.resume()

@@ -653,4 +653,43 @@
     <string name="causeWeather">Weer</string>
     <string name="arriveAround">aankomst %1$s</string>
     <string name="chooseCategory">Kies een of meer categorieën.</string>
+    <!-- the timeline (docs/research/2026-12-timeline.md) -->
+    <string name="timeline">Tijdlijn</string>
+    <string name="timelineRecord">Tijdlijn opnemen</string>
+    <string name="timelineRecordHint">Waar je was en hoe je er kwam, dag voor dag. Alleen op deze telefoon; uit tot je hem aanzet.</string>
+    <string name="timelineDisclosure">OpenWebMap legt je locatie de hele dag vast, ook als de app gesloten is, en toont dan een melding. De posities blijven op deze telefoon: ze gaan naar geen enkele server, ook niet om de plaatsen een naam te geven (daarvoor dienen je opgeslagen plaatsen en gedownloade regio\'s). Je kunt ze altijd exporteren of verwijderen.</string>
+    <string name="timelineTurnOn">Aanzetten</string>
+    <string name="timelineTurnOff">Uitzetten</string>
+    <string name="timelineNotRunning">Het opnemen is gepauzeerd: Android heeft het gestopt. Het gaat verder nu de app open is; zo niet, controleer dan de locatietoestemming.</string>
+    <string name="timelineOpen">Je tijdlijn</string>
+    <string name="timelineDeleteAll">Hele tijdlijn verwijderen</string>
+    <string name="timelineDeleteAllAsk">Alle opgenomen posities van deze telefoon verwijderen? Dit kan niet ongedaan worden gemaakt.</string>
+    <string name="timelineDeleteDay">Deze dag verwijderen</string>
+    <string name="timelineDeleteDayAsk">De posities van deze dag van deze telefoon verwijderen? Dit kan niet ongedaan worden gemaakt.</string>
+    <string name="timelineDelete">Verwijderen</string>
+    <string name="timelinePrevDay">Vorige dag</string>
+    <string name="timelineNextDay">Volgende dag</string>
+    <string name="timelineToday">Vandaag</string>
+    <string name="timelineOnPhone">Neemt op. Alleen op deze telefoon opgeslagen.</string>
+    <string name="timelineOff">Opnemen staat uit.</string>
+    <string name="timelineSwitchOn">Aanzetten in de instellingen</string>
+    <string name="timelineUnreadable">De tijdlijn kan niet worden gelezen.</string>
+    <string name="timelineEmpty">Niets opgenomen op deze dag.</string>
+    <string name="timelineExportAll">Alles exporteren (GPX)</string>
+    <string name="timelineExported">Opgeslagen.</string>
+    <string name="timelineGap">Geen posities opgenomen</string>
+    <string name="timelineWalk">Lopen</string>
+    <string name="timelineBike">Fietsen</string>
+    <string name="timelineVehicle">Met auto, bus of trein</string>
+    <string name="timelinePlane">Vlucht</string>
+    <string name="timelineMoving">Onderweg</string>
+    <string name="channelTimeline">Tijdlijn</string>
+    <string name="timelineRecording">Je tijdlijn wordt opgenomen</string>
+    <string name="timelineRecordingNotice">Alleen op deze telefoon</string>
+    <string name="timelinePaused">Tijdlijn gepauzeerd</string>
+    <string name="timelinePausedNotice">Open de app om verder op te nemen.</string>
+    <plurals name="timelinePlaces">
+        <item quantity="one">%d plaats</item>
+        <item quantity="other">%d plaatsen</item>
+    </plurals>
 </resources>

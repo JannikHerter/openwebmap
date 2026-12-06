@@ -168,7 +168,7 @@ import kotlin.math.max
 import kotlin.math.pow
 
 /** What the panel (bottom sheet on phones, side panel on wide screens) shows. */
-enum class Panel { HOME, SEARCH, PLACE, CATEGORY, DIRECTIONS, STEPS, TRANSIT_TRIP, EVENT, SAVED, SETTINGS, OFFLINE, REACH, MEASURE, TRAFFIC, LICENCES }
+enum class Panel { HOME, SEARCH, PLACE, CATEGORY, DIRECTIONS, STEPS, TRANSIT_TRIP, EVENT, SAVED, SETTINGS, OFFLINE, REACH, MEASURE, TRAFFIC, LICENCES, TIMELINE }
 
 /**
  * The street photo viewer (web: street/StreetViewer.tsx): near `at` (a place's name, or null
@@ -329,6 +329,8 @@ data class UiState(
     val trafficCountries: Set<String>? = null,
     /** The street photo viewer, while open. */
     val street: StreetUi? = null,
+    /** The day of the timeline on the screen (its panel). */
+    val timeline: TimelineDay? = null,
 ) {
     val panel: Panel get() = stack.last()
     val route: Route? get() = routes.getOrNull(selectedRoute)
@@ -697,6 +699,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 Panel.SEARCH -> next.copy(query = "", results = emptyList(), searchLoad = Load.IDLE)
                 Panel.REACH -> next.copy(reach = null)
                 Panel.MEASURE -> next.copy(measure = null)
+                Panel.TIMELINE -> next.copy(timeline = null)
                 else -> next
             }
             next
@@ -712,6 +715,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             setSketch("reach", emptyList())
         }
         if (left == Panel.MEASURE) setSketch("measure", emptyList())
+        if (left == Panel.TIMELINE) {
+            timelineJob?.cancel()
+            setSketch("timeline", emptyList())
+        }
         // back from what was looked for around a place (whose card a result of it replaced):
         // that place again, not the bare map (as the web app)
         val near = s.near
@@ -736,8 +743,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         incidentsJob?.cancel()
         extrasJob?.cancel()
         reachJob?.cancel()
+        timelineJob?.cancel()
         setSketch("reach", emptyList())
         setSketch("measure", emptyList())
+        setSketch("timeline", emptyList())
         // everything of the panels goes; what the map is drawn from does not change with them
         _ui.update {
             UiState(
@@ -840,6 +849,30 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     fun onPermissionChanged() {
         c.navigation.onPermissionChanged()
+        if (timelineWaitsForAccess && c.location.hasPrecisePermission) {
+            timelineWaitsForAccess = false
+            setTimeline(true)
+        }
+    }
+
+    /** The timeline was switched on without location access: it starts once that is given. */
+    private var timelineWaitsForAccess = false
+
+    /** Switch the timeline on after the location dialog (the screen opens it). */
+    fun timelineAfterAccess() {
+        timelineWaitsForAccess = true
+    }
+
+    init {
+        // new positions (or deleted ones) while a day is on the screen: computed again, the map stays
+        viewModelScope.launch {
+            var seen = c.timeline.changes.value
+            c.timeline.changes.collect { n ->
+                if (n == seen) return@collect
+                seen = n
+                if (_ui.value.panel == Panel.TIMELINE && _ui.value.timeline?.day == java.time.LocalDate.now()) loadTimeline(fit = false)
+            }
+        }
     }
 
     fun resetNorth() {
@@ -2130,6 +2163,125 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun openOffline() {
         push(Panel.OFFLINE)
         loadOfflineRegions()
+    }
+
+    // ---- the timeline (docs/research/2026-12-timeline.md) -------------------------------------
+
+    /** The timeline records (its service runs). */
+    val timelineRecording: StateFlow<Boolean> = c.timeline.recording
+
+    private var timelineJob: Job? = null
+
+    /** Switches the recording on or off; on needs the precise location (the screen asks for it first). */
+    fun setTimeline(on: Boolean) = c.timeline.setEnabled(on)
+
+    val hasPreciseLocation: Boolean get() = c.location.hasPrecisePermission
+
+    fun openTimeline(day: java.time.LocalDate = java.time.LocalDate.now()) {
+        _ui.update { it.copy(timeline = TimelineDay(day)) }
+        push(Panel.TIMELINE)
+        loadTimeline(fit = true)
+    }
+
+    /** The day before (-1) or after (+1); not past today. */
+    fun timelineStep(days: Long) {
+        val now = _ui.value.timeline ?: return
+        val day = now.day.plusDays(days)
+        if (day.isAfter(java.time.LocalDate.now())) return
+        _ui.update { it.copy(timeline = TimelineDay(day)) }
+        loadTimeline(fit = true)
+    }
+
+    /**
+     * Computes the day on the screen from the stored positions (on a background thread), draws
+     * it, then names its visits one after another (on the phone: `VisitNames`).
+     */
+    private fun loadTimeline(fit: Boolean) {
+        val shown = _ui.value.timeline ?: return
+        timelineJob?.cancel()
+        timelineJob = viewModelScope.launch {
+            val (from, to) = dayBounds(shown.day)
+            val segments = try {
+                withContext(Dispatchers.Default) {
+                    val points = c.timeline.positions.between(from - TIMELINE_LOOKBACK_MS, to)
+                    org.openwebmap.app.core.timeline.clip(org.openwebmap.app.core.timeline.segment(points), from, to)
+                }
+            } catch (e: android.database.SQLException) {
+                android.util.Log.w("OpenWebMap", "timeline: not readable", e)
+                _ui.update { s -> s.copy(timeline = s.timeline?.takeIf { it.day == shown.day }?.copy(load = Load.ERROR)) }
+                return@launch
+            }
+            _ui.update { s ->
+                s.copy(timeline = s.timeline?.takeIf { it.day == shown.day }?.copy(load = Load.DONE, segments = segments))
+            }
+            drawTimeline()
+            if (fit) {
+                val all = segments.flatMap { it.extent() }
+                if (all.isNotEmpty()) _camera.trySend(CameraCommand.Fit(bboxOf(all)))
+            }
+            for (visit in segments.filterIsInstance<org.openwebmap.app.core.timeline.Visit>()) {
+                if (_ui.value.timeline?.names?.containsKey(visit.startMs) == true) continue
+                val name = withContext(Dispatchers.IO) { c.visitNames.of(visit) } ?: continue
+                _ui.update { s ->
+                    s.copy(timeline = s.timeline?.takeIf { it.day == shown.day }?.let { it.copy(names = it.names + (visit.startMs to name)) })
+                }
+            }
+        }
+    }
+
+    private fun drawTimeline() {
+        setSketch("timeline", _ui.value.timeline?.let(::timelineSketch).orEmpty())
+    }
+
+    /** A visit or trip picked in the list: the map shows it. */
+    fun timelineSelect(segment: org.openwebmap.app.core.timeline.Segment) {
+        _ui.update { s -> s.copy(timeline = s.timeline?.copy(selected = segment.startMs)) }
+        drawTimeline()
+        val extent = segment.extent()
+        if (extent.size == 1) _camera.trySend(CameraCommand.FlyTo(extent[0], max(viewZoom, 16.0)))
+        else if (extent.size > 1) _camera.trySend(CameraCommand.Fit(bboxOf(extent)))
+    }
+
+    /** Deletes the day on the screen, every position of it. */
+    fun deleteTimelineDay() {
+        val day = _ui.value.timeline?.day ?: return
+        val (from, to) = dayBounds(day)
+        viewModelScope.launch {
+            withContext(Dispatchers.IO) { c.timeline.deleteBetween(from, to) }
+            _ui.update { s -> s.copy(timeline = s.timeline?.takeIf { it.day == day }?.let { TimelineDay(day, Load.DONE) }) }
+            drawTimeline()
+        }
+    }
+
+    /** Deletes the whole timeline. */
+    fun deleteTimelineAll() {
+        viewModelScope.launch {
+            withContext(Dispatchers.IO) { c.timeline.deleteAll() }
+            _ui.update { s -> s.copy(timeline = s.timeline?.let { TimelineDay(it.day, Load.DONE) }) }
+            drawTimeline()
+        }
+    }
+
+    private fun visitName(v: org.openwebmap.app.core.timeline.Visit): String? = _ui.value.timeline?.names?.get(v.startMs)?.name
+
+    /** The day on the screen as a file (written where the user picks). */
+    fun timelineGpx(): String = org.openwebmap.app.core.timeline.timelineToGPX(_ui.value.timeline?.segments.orEmpty(), ::visitName)
+
+    fun timelineGeoJson(): String = org.openwebmap.app.core.timeline.timelineToGeoJSON(_ui.value.timeline?.segments.orEmpty(), ::visitName)
+
+    /** Every recorded position as GPX, one track per day (the whole history, to keep or move elsewhere). */
+    suspend fun timelineAllGpx(): String = withContext(Dispatchers.IO) {
+        val span = c.timeline.positions.span() ?: return@withContext org.openwebmap.app.core.timeline.pointsToGPX(emptyList())
+        val zone = java.time.ZoneId.systemDefault()
+        var day = java.time.Instant.ofEpochMilli(span.first).atZone(zone).toLocalDate()
+        val last = java.time.Instant.ofEpochMilli(span.second).atZone(zone).toLocalDate()
+        val days = ArrayList<List<org.openwebmap.app.core.timeline.TimelinePoint>>()
+        while (!day.isAfter(last)) {
+            val (from, to) = dayBounds(day, zone)
+            days += c.timeline.positions.between(from, to)
+            day = day.plusDays(1)
+        }
+        org.openwebmap.app.core.timeline.pointsToGPX(days)
     }
 
     /**
