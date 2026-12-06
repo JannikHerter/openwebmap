@@ -43,10 +43,12 @@ import androidx.compose.ui.unit.dp
 import androidx.core.net.toUri
 import org.openwebmap.app.R
 import org.openwebmap.app.core.api.ChargeLocation
+import org.openwebmap.app.core.api.ChargePrice
 import org.openwebmap.app.core.api.PARKING_SOURCES
 import org.openwebmap.app.core.api.ParkingSite
 import org.openwebmap.app.core.api.ParkingTypical
 import org.openwebmap.app.core.api.Usual
+import org.openwebmap.app.core.api.formatChargePrice
 import org.openwebmap.app.core.api.freeLabel
 import org.openwebmap.app.core.api.hourRange
 import org.openwebmap.app.core.api.nowVsUsual
@@ -69,7 +71,12 @@ import org.openwebmap.app.core.text.agoOf
 const val CHARGING_REFRESH_MS = 60_000L
 const val PARKING_REFRESH_MS = 120_000L
 
-private val CHARGING_SOURCES = mapOf("ndw" to "NDW (DOT-NL)", "chargy" to "Chargy", "bnetza" to "Bundesnetzagentur (CC BY 4.0)")
+private val CHARGING_SOURCES = mapOf(
+    "ndw" to "NDW (DOT-NL)",
+    "chargy" to "Chargy",
+    "ocpdb" to "MobiData BW (OCPDB)",
+    "bnetza" to "Bundesnetzagentur (CC BY 4.0)",
+)
 
 @Composable
 private fun plugName(plug: String) = stringResource(
@@ -134,17 +141,24 @@ private fun SmallNote(text: String) {
     )
 }
 
-/** The charging points with their plugs, power and (NL, LU) how many are free right now. */
+/** The charging points with their plugs, power, ad-hoc prices and (NL, LU, DE) how many are free right now. */
 @Composable
 fun ChargingInfo(loc: ChargeLocation, fetched: String?, nowMs: Long) {
     // the German register has plugs and power, no live state
     val live = loc.connectors.any { it.available != null }
+    // ad-hoc prices (AFIR): one line when all plugs cost the same, else per plug
+    val locale = LocalConfiguration.current.locales[0]
+    val perSessionText = stringResource(R.string.chargingPerSession, "%s")
+    val price = { p: ChargePrice -> formatChargePrice(p, locale) { perSessionText.replace("%s", it) } }
+    val prices = loc.connectors.mapNotNull { it.price?.let(price) }.distinct()
+    val perPlug = prices.size > 1
     Column(Modifier.fillMaxWidth().testTag("chargingInfo")) {
         LiveHeader(stringResource(if (live) R.string.chargingLive else R.string.chargingPoints))
         for (c in loc.connectors) {
             Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                 val power = c.powerKw.let { if (it % 1.0 == 0.0) it.toLong().toString() else it.toString() }
-                Text("${plugName(c.plug)} · $power kW${if (c.dc) " DC" else ""}", Modifier.weight(1f))
+                val plugPrice = if (perPlug) c.price?.let { " · ${price(it)}" } ?: "" else ""
+                Text("${plugName(c.plug)} · $power kW${if (c.dc) " DC" else ""}$plugPrice", Modifier.weight(1f))
                 val available = c.available
                 if (available == null) {
                     Text("${c.total} ×", color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -158,9 +172,17 @@ fun ChargingInfo(loc: ChargeLocation, fetched: String?, nowMs: Long) {
                 }
             }
         }
+        if (prices.isNotEmpty()) {
+            val adHoc = stringResource(R.string.chargingAdHoc)
+            Text(
+                if (perPlug) adHoc else "$adHoc: ${prices[0]}",
+                Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+                style = MaterialTheme.typography.bodyMedium,
+            )
+        }
         val reported = loc.updated?.let { formatAgo(it, nowMs) }?.let { stringResource(R.string.chargingReported, it) }
         val checked = fetched?.let { formatAgo(it, nowMs) }?.let { stringResource(R.string.chargingChecked, it) }
-        val source = "${stringResource(R.string.chargingSource)}: ${CHARGING_SOURCES[loc.source] ?: loc.source}"
+        val source = "${stringResource(R.string.chargingSource)}: ${loc.publisher?.let { "$it, " } ?: ""}${CHARGING_SOURCES[loc.source] ?: loc.source}"
         SmallNote(listOfNotNull(loc.operator, reported, source, checked).joinToString(" · "))
     }
 }

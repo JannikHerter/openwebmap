@@ -1,6 +1,6 @@
 import type { ChargeLocation } from "@openwebmap/shared";
 import { describe, expect, it } from "vitest";
-import { availability, boxAround, nearestLocation } from "./charging.ts";
+import { availability, boxAround, formatChargePrice, nearestLocation } from "./charging.ts";
 
 const loc = (id: string, lngLat: [number, number], available?: number): ChargeLocation => ({
   id,
@@ -85,5 +85,16 @@ describe("fetchCharging", () => {
     } finally {
       globalThis.fetch = original;
     }
+  });
+});
+
+describe("formatChargePrice", () => {
+  it("writes an ad-hoc price in the language's currency format", () => {
+    expect(formatChargePrice({ currency: "EUR", kWh: 0.79 }, "en")).toBe("€0.79/kWh");
+    expect(formatChargePrice({ currency: "EUR", kWh: 0.79 }, "de")).toBe("0,79\u00a0€/kWh");
+    expect(formatChargePrice({ currency: "EUR", kWh: 0.47, kWhMax: 0.57, minute: 0.1 }, "en")).toBe(
+      "€0.47–€0.57/kWh + €0.10/min",
+    );
+    expect(formatChargePrice({ currency: "EUR", session: 1 }, "en")).toMatch(/^€1\.00 /);
   });
 });

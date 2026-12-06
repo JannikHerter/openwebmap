@@ -4139,6 +4139,11 @@ details[open] > summary:not(.plain)::after {
   background: var(--usual);
 }
 
+.charging-info .charging-price {
+  margin: 6px 0 0;
+  font-size: 0.9em;
+}
+
 .charging-badge {
   display: block;
   font-size: 0.85em;

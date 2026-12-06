@@ -702,6 +702,8 @@
   "chargingReported": "أُبلغ عنه {ago}",
   "chargingChecked": "فُحص {ago}",
   "chargingSource": "المصدر",
+  "chargingAdHoc": "بدون عقد",
+  "chargingPerSession": "{price} لكل جلسة شحن",
   "fuelPrices": "أسعار الوقود",
   "fuelMaxPrices": "الأسعار القصوى",
   "fuelMaxNoteBe": "الأسعار القصوى الرسمية في بلجيكا اعتبارًا من {date}. قد تتقاضى المحطات سعرًا أقل.",

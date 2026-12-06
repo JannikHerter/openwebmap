@@ -4,7 +4,7 @@ import { formatAgo } from "../lib/format.ts";
 import { type MessageKey, t } from "../lib/i18n.ts";
 import type { Place } from "../search/photon.ts";
 import { Icon } from "../ui/Icon.tsx";
-import { boxAround, fetchCharging, nearestLocation } from "./charging.ts";
+import { boxAround, fetchCharging, formatChargePrice, nearestLocation } from "./charging.ts";
 
 const PLUGS: Record<PlugType, MessageKey> = {
   type2: "plugType2",
@@ -17,6 +17,7 @@ const PLUGS: Record<PlugType, MessageKey> = {
 const SOURCES: Record<ChargeLocation["source"], string> = {
   ndw: "NDW (DOT-NL)",
   chargy: "Chargy",
+  ocpdb: "MobiData BW (OCPDB)",
   bnetza: "Bundesnetzagentur (CC BY 4.0)",
 };
 
@@ -24,7 +25,7 @@ export function isChargingStation(place: Place): boolean {
   return place.category === "amenity=charging_station";
 }
 
-/** Live availability for a charging station (NL/LU feeds), refreshed every minute. */
+/** Live availability for a charging station (NL, LU, DE feeds), refreshed every minute. */
 export function ChargingInfo({ place }: { place: Place }) {
   const [loc, setLoc] = useState<ChargeLocation | undefined>();
   const [fetched, setFetched] = useState<string | undefined>();
@@ -50,6 +51,11 @@ export function ChargingInfo({ place }: { place: Place }) {
   if (!loc) return null;
   // the German register has plugs and power, no live state
   const live = loc.connectors.some((c) => c.available !== undefined);
+  // ad-hoc prices (AFIR): one line when all plugs cost the same, else per plug
+  const prices = [
+    ...new Set(loc.connectors.flatMap((c) => (c.price ? [formatChargePrice(c.price)] : []))),
+  ];
+  const perPlug = prices.length > 1;
   return (
     <section className="charging-info" aria-label={live ? t("chargingLive") : t("chargingPoints")}>
       <h3>
@@ -60,6 +66,7 @@ export function ChargingInfo({ place }: { place: Place }) {
           <li key={`${c.plug}-${c.powerKw}-${c.dc}`}>
             <span className="plug">
               {t(PLUGS[c.plug])} · {c.powerKw} kW{c.dc ? " DC" : ""}
+              {perPlug && c.price ? ` · ${formatChargePrice(c.price)}` : ""}
             </span>
             {c.available === undefined ? (
               <span className="muted">{c.total} ×</span>
@@ -73,11 +80,17 @@ export function ChargingInfo({ place }: { place: Place }) {
           </li>
         ))}
       </ul>
+      {prices.length ? (
+        <p className="charging-price">
+          {t("chargingAdHoc")}
+          {perPlug ? "" : `: ${prices[0]}`}
+        </p>
+      ) : null}
       <p className="muted small">
         {[
           loc.operator,
           loc.updated ? t("chargingReported", { ago: formatAgo(loc.updated) }) : undefined,
-          `${t("chargingSource")}: ${SOURCES[loc.source]}`,
+          `${t("chargingSource")}: ${loc.publisher ? `${loc.publisher}, ` : ""}${SOURCES[loc.source]}`,
           fetched ? t("chargingChecked", { ago: formatAgo(fetched) }) : undefined,
         ]
           .filter(Boolean)

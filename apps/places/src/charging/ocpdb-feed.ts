@@ -16,21 +16,31 @@ import type { ChargingStore } from "./store.ts";
 
 /**
  * Polls MobiData BW's OCPDB (see ocpdb.ts) politely:
- * - a snapshot once a day: the open sources' German locations and their ad-hoc tariffs, page
- *   by page, one request at a time (the API allows only a few bulk pages a minute and answers
- *   429 beyond that; we wait and retry)
+ * - a snapshot every 6 hours: the open sources' German locations and their ad-hoc tariffs,
+ *   page by page, one request at a time (the API allows about one bulk page a minute and
+ *   answers 429 beyond that; we wait and retry)
  * - every minute the charge points whose state changed since shortly before the last poll
- *   (small gzip requests, ~30 kB), applied to the snapshot in place.
+ *   (a few small gzip requests, ~30 kB each), applied to the snapshot in place.
  * The data is kept on disk (after a snapshot and every 15 minutes), so a restart doesn't
  * start empty.
  *
  * Report times are the operators'. Most sources reach the OCPDB within a minute or two of
- * them, EnBW in batches 3–7 minutes late (measured 2026-12-06): a poll looks back further
- * for those. One window for all would need several pages a minute, which the API limits.
+ * them, EnBW in batches 3–7 minutes late (measured 2026-12-06), so a poll looks back. An answer
+ * holds at most 499 sites without counting as bulk, and on a busy afternoon ~400 sites change
+ * a minute (Eco-Movement ~190, chargecloud ~120, e-clearing.net ~70): the big sources are
+ * asked for on their own, each with a window that stays below that. Reports later than their
+ * window come with the next snapshot.
  */
 
-/** Seconds a status poll looks back before the last one, per source (default: `lookbackS`). */
-export const LOOKBACK_S: Record<string, number> = { datex2_enbw: 600 };
+/**
+ * Sources asked for on their own, with their look-back in seconds; all others together with
+ * `lookbackS`.
+ */
+export const LOOKBACK_S: Record<string, number> = {
+  datex2_enbw: 600,
+  datex2_ecomovement: 60,
+  datex2_chargecloud: 120,
+};
 
 interface Options {
   /** Seconds between snapshots. */
@@ -93,12 +103,12 @@ export class OcpdbFeed {
     this.fetchImpl = fetchImpl;
     this.cacheDir = cacheDir;
     this.opts = {
-      snapshotEveryS: 86_400,
+      snapshotEveryS: 6 * 3600,
       statusEveryS: 60,
-      lookbackS: 180,
-      maxWindowS: 1800,
+      lookbackS: 120,
+      maxWindowS: 900,
       retryMs: 65_000,
-      maxStatusPages: 4,
+      maxStatusPages: 2,
       ...opts,
     };
   }
@@ -108,12 +118,22 @@ export class OcpdbFeed {
     return { sites: this.sites.length, evses: this.byEvse.size };
   }
 
+  /** A request that waits out the bulk limit (429) and retries. */
   private async get<T>(path: string): Promise<T> {
+    return (await this.request<T>(path, true)) as T;
+  }
+
+  /** `wait: false`: a 429 gives `undefined` instead of waiting (status polls can't wait). */
+  private async request<T>(path: string, wait: boolean): Promise<T | undefined> {
     for (let attempt = 0; ; attempt++) {
       const res = await this.fetchImpl(`${OCPDB_BASE}${path}`, {
         headers: { "user-agent": this.userAgent, accept: "application/json" },
         signal: AbortSignal.timeout(180_000),
       });
+      if (res.status === 429 && !wait) {
+        await res.body?.cancel();
+        return undefined;
+      }
       if (res.status === 429 && attempt < 10) {
         // "Requests with offset or limit >= 500 are limited per client … retry later"
         await res.body?.cancel();
@@ -218,12 +238,12 @@ export class OcpdbFeed {
       const startedAt = new Date().toISOString();
       const touched = new Set<OcpdbSite>();
       let changed = 0;
-      // one request per look-back: most sources together, the late ones on their own
-      const groups = new Map<number, string[]>();
-      for (const s of this.sources) {
-        const lookback = LOOKBACK_S[s.uid] ?? this.opts.lookbackS;
-        groups.set(lookback, [...(groups.get(lookback) ?? []), s.uid]);
-      }
+      // the big and the late sources on their own, the others together
+      const rest = this.sources.filter((s) => LOOKBACK_S[s.uid] === undefined).map((s) => s.uid);
+      const groups: Array<[number, string[]]> = this.sources
+        .filter((s) => LOOKBACK_S[s.uid] !== undefined)
+        .map((s) => [LOOKBACK_S[s.uid] as number, [s.uid]]);
+      if (rest.length) groups.push([this.opts.lookbackS, rest]);
       for (const [lookback, uids] of groups) {
         const from = Math.max(
           Date.parse(this.polledAt) - lookback * 1000,
@@ -246,11 +266,14 @@ export class OcpdbFeed {
   private async pollGroup(uids: string, since: string, touched: Set<OcpdbSite>): Promise<number> {
     let changed = 0;
     for (let page = 0; page < this.opts.maxStatusPages; page++) {
-      // the first page is below the bulk threshold; further ones count as bulk (and may wait)
+      // the first page is below the bulk threshold; a further one counts as bulk: if the API
+      // refuses it now, the rest comes with the next snapshot
       const offset = page * STATUS_PAGE;
-      const body = await this.get<Parameters<typeof parseOcpdbRealtime>[0]>(
+      const body = await this.request<Parameters<typeof parseOcpdbRealtime>[0]>(
         `/datex/v3.5/json/realtime?source_uids=${uids}&evse_status_last_updated_since=${since}&limit=${STATUS_PAGE}${offset ? `&offset=${offset}` : ""}`,
+        page === 0,
       );
+      if (!body) break;
       const { sites, states } = parseOcpdbRealtime(body);
       for (const s of states) {
         const hit = this.byEvse.get(s.id);

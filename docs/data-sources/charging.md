@@ -1,8 +1,9 @@
 # EV charging
 
 Place cards of charging stations and the "Charging" nearby list show **live availability**
-per plug ("CCS · 150 kW DC · 2 of 4 free"). The places service (`apps/places/src/charging`)
-polls the feeds every 5 minutes, keeps them in memory (a 0.05° grid) and answers
+per plug ("CCS · 150 kW DC · 2 of 4 free") and, where the operator publishes it, the
+**ad-hoc price** ("Without a contract: €0.79/kWh"). The places service
+(`apps/places/src/charging`) polls the feeds, keeps them in memory (a 0.05° grid) and answers
 `GET /api/places/v1/charging?bbox=w,s,e,n`. The bbox is at most 0.25 square degrees, so the
 endpoint is no bulk download. The app matches an OSM charging station to the nearest feed
 location within 60 m. Browsers never contact the operators.
@@ -11,11 +12,91 @@ location within 60 m. Browsers never contact the operators.
 |---|---|---|---|---|
 | NL | NDW DOT-NL (national access point under AFIR): `https://opendata.ndw.nu/charging_point_locations.geojson.gz` | CC0 | ✅ per connector type: `total` / `available`, `power_max`, `connector_type` | ~85,000 locations, ~5 MB gz, refreshed every few minutes. A bbox API exists too (`dotnl.ndw.nu/…/charge-point-data/v1/features`, ≤ 1 deg², 10 req/s), still "under development". OCPI 2.2.1 locations/tariffs snapshots on the same host. |
 | LU | Chargy KML (data.public.lu "Bornes de chargement publiques pour voitures électriques") | CC0 | ✅ per connector: `AVAILABLE` / `CHARGING` / `FAULT` … | ~520 stations, 0.7 MB. The URL contains an API key, published on the open data portal. Chargy calls its fast chargers "Type 2" too; ≥ 50 kW is treated as DC (CCS). |
-| DE | Bundesnetzagentur **Ladesäulenregister** (CSV, Latin-1, `;`) | CC BY 4.0, attribution "Bundesnetzagentur" | ❌ static | ~119,000 locations in operation with operator, plugs and power. The file's URL changes with each release, so the service reads it from the BNetzA "Ladesäulenkarte" page; fetched daily, cached on disk for 30 days. Live availability is published per operator on Mobilithek (AFIR, DATEX II, registration with client certificate) — not included. |
-| BE | transportdata.be AFIR DATEX II (Eco-Movement, selected operators) | open (verify) | partly | Not integrated yet. |
+| DE | MobiData BW **OCPDB** (Open ChargePoint DataBase, `api.mobidata-bw.de/ocpdb`): the operators' AFIR feeds from Mobilithek, republished without registration | per source: CC0 or CC BY 4.0 (the CC BY ones are named on the card: EnBW, Eco-Movement) | ✅ per charge point, and ad-hoc prices | See [Germany](#germany-live). ~46,500 locations, ~130,000 charge points. |
+| DE | Bundesnetzagentur **Ladesäulenregister** (CSV, Latin-1, `;`) | CC BY 4.0, attribution "Bundesnetzagentur" | ❌ static | ~119,000 rows in operation (67,000 sites after merging) with operator, plugs and power. The file's URL changes with each release, so the service reads it from the BNetzA "Ladesäulenkarte" page; fetched daily, cached on disk for 30 days. Entries that the OCPDB has live are left out (see below). |
+| BE | — | — | ❌ | No openly licensed live feed yet: see [Belgium](#belgium). |
 
-Only "free" connectors count as available (Chargy: `AVAILABLE`; DOT-NL: `available`).
-Feed texts (names, addresses) are rendered as text, never as HTML.
+Only "free" connectors count as available (Chargy: `AVAILABLE`; DOT-NL: `available`;
+OCPDB: `AVAILABLE`). Feed texts (names, addresses) are rendered as text, never as HTML.
+
+## Germany: live
+
+AFIR (EU 2023/1804, Art. 20) obliges operators to publish static and dynamic data (state of
+each charge point, ad-hoc price) on the national access point, in Germany **Mobilithek**.
+Mobilithek needs an organisation account and a client certificate per subscription
+([licence-requests.md](licence-requests.md#mobilithek)). **MobiData BW** (the state of
+Baden-Württemberg's open-data platform, run by NVBW) already subscribes to many of these
+feeds and republishes them for all of Germany through its OCPDB, openly, without
+registration, each source with its licence (`/v1/sources`, `attribution_license`).
+
+What `apps/places/src/charging/ocpdb.ts` + `ocpdb-feed.ts` do:
+
+- **Sources**: the live sources with `cc-zero` or `cc-by/4.0`, read from `/v1/sources` at
+  each snapshot (2026-12-06: chargecloud, e-clearing.net, Eco-Movement, EnBW, EWE, inergia,
+  SMATRICS, Taubert, Tesla, Wirelane). Left out: sources without a licence (Eulektro,
+  Midorion, PBW, Heilbronn Neckarbogen, Albwerk) and `bnetza_api` (we read the register
+  directly).
+- **Snapshot**, daily: `/v1/locations?source_uid=…&country=DEU` and `/ocpi/3.0/tariffs` (2.2
+  has other tariff ids than the connectors' `tariff_ids`), pages of 1000, one at a time.
+  The API limits bulk requests (`limit` ≥ 500 or any `offset`) to about one a minute per client
+  and answers 429 beyond that ("fetch pages sequentially and retry later"): the feed waits 65 s
+  and retries. A snapshot is ~50 pages (~110 MB JSON, gzip on the wire) and takes about an
+  hour. It is kept on disk (`charging-ocpdb.json`, ~30 MB) and saved again every 15 minutes.
+- **States**, every minute: `/datex/v3.5/json/realtime?source_uids=…&evse_status_last_updated_since=…&limit=499`
+  (DATEX II status publication; below the bulk threshold; ~30 kB gzip). It returns every
+  site with a charge point reported since then. The report times are the operators': most
+  sources arrive within 1–2 minutes, **EnBW in batches 3–7 minutes late** (measured with a
+  fixed window queried again and again), so EnBW is asked for on its own with a 10-minute
+  look-back, the rest with 3 minutes. `v1` `last_updated_since` doesn't work for this:
+  chargecloud's and Tesla's state changes don't move `last_updated`.
+- **Counting**: each connector counts once with its charge point's state (as in DOT-NL);
+  `AVAILABLE` is free, `CHARGING`/`BLOCKED`/`RESERVED`/`OUTOFORDER`/`INOPERATIVE` are not,
+  `STATIC`/`UNKNOWN` mean no live data. A household socket next to a Type 2 one isn't counted.
+- **Prices**: OCPI tariff elements without restrictions, VAT added where `tax_included` is
+  false, as €/kWh, €/min and per session. Blocking fees (EnBW: €0.24/min after 30 min) and
+  time-of-day prices are left out. Tesla sends several energy prices without restrictions
+  (one per time of day): shown as a range ("€0.47–€0.57/kWh"). 85 % of the sites have one.
+- **Register duplicates**: a register entry is left out when the OCPDB has one of its EVSE ids
+  (only a third of the register's points carry one, often in another format), a live
+  location of the same operator lies within 50 m, or any live location within 15 m (feeds
+  often name a roaming network or brand: "Ladenetz", "Aral pulse" for BP). Measured on
+  2026-12-06: 48 % of the register's rows have a live location within 50 m, 31 % of the same
+  operator, 12 % of another operator within 15 m.
+
+**Coverage** (2026-12-06, `data/ev-research` scripts): 129,000 charge points with a live
+state, against 214,000 in the register (60 %, an upper bound: the register is incomplete and
+not every live point is in it). ≥ 50 kW: 45,000 of 55,000 (82 %); AC: 84,000 of 160,000
+(53 %). The big hubs: Eco-Movement (65,000 points: ChargePoint, Ubitricity, Lidl, Shell
+Recharge, Aral pulse, TotalEnergies, Ionity, Allego, …), chargecloud (28,000: Stadtwerke),
+e-clearing.net (17,000: Ladenetz), EnBW (11,800). The register's biggest operators **without**
+a live state: EWE Go (EVSE ids differ, but EWE is in the feed: counted by position), BP
+(Aral pulse is in Eco-Movement's feed under its brand), E.ON Drive, Shell, Hamburger
+Energiewerke, Pfalzwerke, Mercedes-Benz, eze.network, Qwello, TankE, ALDI, Kaufland. Their
+AFIR feeds are on Mobilithek but not (yet) in the OCPDB, or not under an open licence.
+
+Quirks: Tesla's feed stopped on 2026-12-05 (`realtime_data_updated_at`); a state older than a
+day isn't shown as "free" in lists (`freshStatus`). `last_updated`/`status_last_updated` are
+the time of the last *change*, so a quiet AC charger's state can be days old and still right.
+
+## Belgium
+
+There is no openly licensed live feed for Belgium yet (checked 2026-12-06 on transportdata.be,
+the Belgian access point; none of its charging datasets states a licence, `isopen: false`):
+
+| Dataset | Who | Access | Live | Coverage |
+|---|---|---|---|---|
+| "Public charging infrastructure static and dynamic dataset selected CPOs (DATEX II)" | Eco-Movement | Bearer token by e-mail (`support@eco-movement.com`); no terms published | per EVSE only: `GET /datex2/v1/status/{evse_id}`, 2 requests/min per EVSE, 1 request/10 s per IP | "selected CPOs" (Allego among them) |
+| Road Public Charging Network (OCPI locations file) | Road (E-Flux) | open URL (`roaming.road.io/files/…/locations.json`, 5.5 MB), no licence | ✅ EVSE `status` in the file | 3,580 locations, 8,500 EVSEs (E-Flux, Pluq, Smart-E-Grid, …) |
+| Public charging infrastructure Monta | Monta | OAuth app in the Monta portal; no terms published | ✅ `/api/v1/afir/charge-points/status` with a change cursor | BE and DK |
+| Tesla-API | Tesla | OCPI credentials (401 without) | ✅ | Tesla |
+| EnergyVision (AFIR / DATEX II) | EnergyVision | "communicated via email" | ✅ | EnergyVision |
+| Indigo, Gireve EVCI | Indigo, Gireve | static / commercial | ❌ | — |
+
+The per-EVSE limit of the Eco-Movement endpoint rules it out for a live map even with a token
+(Belgium has well over 50,000 public charge points; 1 request per 10 s is 8,640 a day). Road's
+file would work technically (a 5-minute poll) but states no licence: ask first
+([licence-requests.md](licence-requests.md)). Open Charge Map (CC BY 4.0 for its own data) has
+no live states.
 
 ## Charging stops on long drives
 

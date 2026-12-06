@@ -630,6 +630,8 @@
   "chargingReported": "reported {ago}",
   "chargingChecked": "checked {ago}",
   "chargingSource": "Source",
+  "chargingAdHoc": "Without a contract",
+  "chargingPerSession": "{price} per session",
   "fuelPrices": "Fuel prices",
   "fuelMaxPrices": "Maximum prices",
   "fuelMaxNoteBe": "Official maximum prices in Belgium from {date}. Stations may charge less.",

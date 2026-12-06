@@ -630,6 +630,8 @@
   "chargingReported": "gemeld {ago}",
   "chargingChecked": "opgehaald {ago}",
   "chargingSource": "Bron",
+  "chargingAdHoc": "Zonder abonnement",
+  "chargingPerSession": "{price} per laadsessie",
   "fuelPrices": "Brandstofprijzen",
   "fuelMaxPrices": "Maximumprijzen",
   "fuelMaxNoteBe": "Officiële maximumprijzen in België vanaf {date}. Tankstations mogen minder vragen.",

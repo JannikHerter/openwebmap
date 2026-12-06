@@ -272,14 +272,18 @@ describe("OcpdbFeed", () => {
     const after = store.inBbox(9.6, 48.7, 9.62, 48.73).locations.find((l) => l.id === loc.id);
     expect(after?.connectors.reduce((n, c) => n + (c.available ?? 0), 0)).toBe(4);
 
-    // EnBW reports reach the OCPDB late: asked for on their own, with a longer look-back
+    // big and late sources on their own (EnBW with a longer look-back), the others together
     const polls = calls.filter((c) => c.startsWith("/datex/"));
-    expect(polls).toHaveLength(2);
+    const uidsOf = (c: string) => new URL(`http://x${c}`).searchParams.get("source_uids");
+    expect(polls.map(uidsOf).sort()).toEqual([
+      "datex2_chargecloud",
+      "datex2_e_clearing_net,datex2_tesla",
+      "datex2_enbw",
+    ]);
     const sinceOf = (c: string) =>
       Date.parse(new URL(`http://x${c}`).searchParams.get("evse_status_last_updated_since") ?? "");
-    const late = polls.find((c) => /source_uids=datex2_enbw(&|$)/.test(c)) ?? "";
-    const others = polls.find((c) => c !== late) ?? "";
-    expect(others).not.toContain("datex2_enbw");
+    const late = polls.find((c) => uidsOf(c) === "datex2_enbw") ?? "";
+    const others = polls.find((c) => uidsOf(c) === "datex2_chargecloud") ?? "";
     expect(sinceOf(others) - sinceOf(late)).toBeGreaterThanOrEqual(400_000);
 
     // a restart starts from the saved snapshot
@@ -330,5 +334,29 @@ describe("OcpdbFeed", () => {
     // nor does the next snapshot, whose page is older than the state the poll brought
     await feed.snapshot();
     expect(free()).toBe(before - 1);
+  });
+
+  it("doesn't wait for a refused second page of state changes", async () => {
+    const full = fixture("ocpdb-realtime.json");
+    const pub = full.payload.aegiEnergyInfrastructureStatusPublication;
+    const site = pub.energyInfrastructureSiteStatus[0];
+    pub.energyInfrastructureSiteStatus = Array.from({ length: 499 }, () => site);
+    const { impl } = api({ "/datex/v3.5/json/realtime": full });
+    const refused: string[] = [];
+    const refusing = (async (input: string | URL, init?: RequestInit) => {
+      if (String(input).includes("/datex/") && String(input).includes("offset=")) {
+        refused.push(String(input));
+        return new Response("Too many bulk requests.", { status: 429 });
+      }
+      return impl(input, init);
+    }) as typeof fetch;
+    const feed = new OcpdbFeed(new ChargingStore("test"), "test", refusing, undefined, {
+      retryMs: 1,
+    });
+    await feed.snapshot();
+    await feed.poll();
+    // one refused second page per request group (3), none tried again
+    expect(refused).toHaveLength(3);
+    expect(new Set(refused).size).toBe(3);
   });
 });

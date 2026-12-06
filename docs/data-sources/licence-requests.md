@@ -15,6 +15,10 @@ are not kept here.
 | Licence of the Luchtmeetnet API | Luchtmeetnet partners (RIVM, DCMR, GGD, …), `info@luchtmeetnet.nl` | Asked 2026-12-05 | Dutch air quality (weather.md) |
 | Licence of the Blue-bike GBFS feed | Blue-mobility NV, `info@blue-bike.be` | Asked 2026-12-05 | Blue-bike in transit trips |
 | Polling interval and pass-through licences of the free GTFS-RT stream | gtfs.de (Patrick Brosi), `info@gtfs.de` | Not asked: only needed if the Mobilithek feed doesn't work out | Fallback for German delays |
+| Licence of the open OCPI locations file (live EVSE states, Belgium) | Road (E-Flux), `roaming-dev@road.io` | Not asked | Live charging for 3,580 Belgian locations (charging.md#belgium) |
+| Token and terms for the Belgian AFIR DATEX II API | Eco-Movement, `support@eco-movement.com` | Not asked. Its per-EVSE status limit (2/min per EVSE, 1 request/10 s per IP) makes it unusable for a map unless they offer a bulk status feed: ask for that too | Live charging and prices for "selected CPOs" in Belgium |
+| Terms of the AFIR endpoint (redistribution in a public app) | Monta, `datacompliance@monta.com` (needs an app in the Monta portal) | Not asked | Live Monta chargers in Belgium |
+| Recommended polling for the OCPDB, and adding the AFIR sources it lacks (E.ON, Shell, Pfalzwerke, Mercedes-Benz, …) | MobiData BW, `mobidata-bw@nvbw.de` | Not asked: we stay within the API's published bulk limit | More German live coverage without our own Mobilithek subscriptions |
 | Dott, Zeus GBFS outside Baden-Württemberg | — | **Not asked.** Dott's partner API terms forbid passing data on; Zeus publishes no feed or terms. Wait for their feeds on Mobilithek (EU 2024/490 obliges operators to publish on the national access point) | — |
 | Licence of the live pool and sauna occupancy (swm.de/baeder/auslastung) | Stadtwerke München (M-Bäder contact form, cc `data.opengov@muenchen.de`) | Drafted 2026-12-09, not sent | Live and usual occupancy of Munich's pools ([popular times](../research/2026-12-popular-times.md)) |
 | Licence of the Seatfinder numbers | KIT-Bibliothek, `infodesk@bibliothek.kit.edu` (same text for Uni Kassel, ULB Darmstadt) | Drafted 2026-12-09, not sent | Free study places in university libraries |
@@ -62,7 +66,7 @@ Offers to subscribe to once the organisation is approved (checked 2026-12-05):
 | DELFI-Realtime GTFS-RT Trip Updates (`858688352316981248`), every minute | CC BY-SA, open data | No | Delays for German transit; trip ids match the DELFI GTFS we import. Coverage "Germany-wide, limited, growing" |
 | Verkehrsmeldungen mit Verlustzeiten und Sperrungen auf BAB (`110000000003091005`), DATEX II, every minute | Restricted use, free of charge (terms visible after login) | Yes, Autobahn GmbH | The unofficial Autobahn JSON (ADR 0010) |
 | Arbeitsstellen längerer Dauer (AlD) auf BAB, aktuelle und in den nächsten 14 Tagen beginnende (`641228542228467712`), every 15 min | Same | Yes | Motorway roadworks |
-| AFIR-recharging-dyn-* (≥ 43 operators: Tesla, EnBW, VW Group Charging, Wirelane, GP Joule, Qwello, …) | Mostly CC0, some CC BY 4.0; 7 state no licence (skip them) | Mostly no | Live charger availability in Germany (charging.md) |
+| AFIR-recharging-dyn-* (≥ 43 operators: Tesla, EnBW, VW Group Charging, Wirelane, GP Joule, Qwello, …) | Mostly CC0, some CC BY 4.0; 7 state no licence (skip them) | Mostly no | Live charging in Germany beyond what MobiData BW's OCPDB already republishes (charging.md#germany-live): E.ON Drive, Shell, Pfalzwerke, Mercedes-Benz, Qwello, GP Joule, … |
 
 Also there, not needed yet: DELFI GTFS-RT service alerts (`747118037921857536`, so far only
 Bremen/Lower Saxony), BW Landesmeldestelle traffic reports (`857132682132226048`, open data,
