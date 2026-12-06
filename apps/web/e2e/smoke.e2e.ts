@@ -130,6 +130,10 @@ test("mobile: route and traffic toggle stay above the bottom sheet", async ({ pa
     };
   };
   const all = { start: true, end: true, toggle: true };
+  // the markers are the map's (MapLibre markers): they exist once the map does, which under
+  // load comes long after the route summary
+  await expect(page.locator(".marker.end")).toBeAttached({ timeout: 20_000 });
+  if (devBuild) await mapIdle(page);
   // once the map has fitted the route (an animation, again after the sheet grew)
   await expect.poll(positions).toEqual(all);
   // and still once it stands still (the production build has no window.__owmMap to ask)

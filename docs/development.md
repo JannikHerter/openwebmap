@@ -234,7 +234,8 @@ clicking the map, `waitForResponse`, a count of events. A failure the environmen
 tagged `environment` in the report: Chrome aborted requests with `ERR_NETWORK_CHANGED` (seen
 in bursts while other worktrees ran Docker containers), or a service's rate limit answered
 429 (all tests are one client; raise `TRANSIT_PLAN_BURST` in `.env` for `--repeat-each` runs
-of the transit tests).
+of the transit tests, and `LIVE_SHARES_PER_HOUR`, 10 by default, when you run the whole suite
+more than five times an hour: the live-location test starts two shares per run).
 
 ## Troubleshooting
 
