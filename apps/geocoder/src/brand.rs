@@ -81,22 +81,28 @@ impl BrandStats {
     }
 
     /// The classes of each brand with enough documents.
+    ///
+    /// The kept strings are copies made by the calling thread, and all of the counts are
+    /// dropped: they were allocated by the parser's consumer thread, between its sort buffers,
+    /// and a few of them kept alive would keep that thread's freed memory from going back to
+    /// the system (measured: +300 MB peak RSS on NL+BE+LU when the counted strings were kept).
     pub fn classes(self) -> BrandClasses {
         let mut out = HashMap::new();
-        for (brand, kvs) in self.counts {
+        for (brand, kvs) in &self.counts {
             let total: u32 = kvs.values().sum();
             if total < MIN_BRANDED {
                 continue;
             }
             let own: Vec<String> = kvs
-                .into_iter()
-                .filter(|(kv, n)| *n as f64 >= MIN_CLASS_SHARE * total as f64 && !is_beside(kv))
-                .map(|(kv, _)| kv)
+                .iter()
+                .filter(|(kv, n)| **n as f64 >= MIN_CLASS_SHARE * total as f64 && !is_beside(kv))
+                .map(|(kv, _)| kv.as_str().to_owned())
                 .collect();
             if !own.is_empty() {
-                out.insert(brand, own);
+                out.insert(brand.as_str().to_owned(), own);
             }
         }
+        drop(self);
         BrandClasses(out)
     }
 }
