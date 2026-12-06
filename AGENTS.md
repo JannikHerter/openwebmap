@@ -50,6 +50,7 @@ Read `docs/architecture.md` before larger changes.
 
 ```bash
 pnpm install            # Node >= 24, pnpm 12
+scripts/dev/setup-worktree.sh   # a fresh git worktree: pnpm install + links to the main checkout's data/
 pnpm check              # lint + typecheck + unit tests — run before every commit
 pnpm lint / pnpm fix    # Biome (lint + format)
 pnpm typecheck
@@ -78,6 +79,12 @@ node apps/geocoder/eval/run.ts --queries data/geocoder-eval/queries.jsonl \
 ```
 
 First-time data setup is described in `docs/development.md`.
+
+In a fresh git worktree run `scripts/dev/setup-worktree.sh` first: it installs the
+dependencies and links the big `data/` folders to the main checkout's, so the data stays
+shared. Don't copy data from the main checkout, and run the data scripts (download, import,
+build, update-region) only there: through the links they change what the Docker stack serves
+(docs/development.md#worktrees).
 
 ## Conventions
 
