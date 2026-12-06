@@ -310,6 +310,15 @@ test("a traffic event's popup loads its details (the map has brief events)", asy
     blocking: false,
     measure: "carriagewayClosures",
   };
+  // the map sets the events together with the flow lines: no live flow needed for them either
+  await page.route(
+    (url) => url.pathname === "/api/traffic/v1/flow/shapes",
+    (route) => route.fulfill({ json: { epoch: "e2e", precision: 5, sources: [], features: [] } }),
+  );
+  await page.route(
+    (url) => url.pathname === "/api/traffic/v1/flow/speeds",
+    (route) => route.fulfill({ json: { epoch: "e2e", speeds: [], measuredAt: {} } }),
+  );
   const asked: URL[] = [];
   await page.route(
     (url) => url.pathname === "/api/traffic/v1/events",

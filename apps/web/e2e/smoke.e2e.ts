@@ -1,4 +1,4 @@
-import { expect, type Locator, mapIdle, test } from "./fixtures.ts";
+import { expect, type Locator, mapIdle, type Request, test } from "./fixtures.ts";
 
 const devBuild = !process.env.OWM_BASE_URL;
 
@@ -144,27 +144,53 @@ test("search is biased to the visible map area", async ({ page }) => {
 });
 
 test("navigation does not poll traffic on every camera move", async ({ page }) => {
-  test.skip(Boolean(process.env.OWM_BASE_URL), "needs window.__owmMap of the dev build");
+  // camera moves, in both builds: MapLibre writes each one to the URL (#map=…)
+  await page.addInitScript(() => {
+    const w = window as unknown as { __moves: number };
+    w.__moves = 0;
+    let last = location.hash;
+    const replace = history.replaceState.bind(history);
+    history.replaceState = (...args: Parameters<History["replaceState"]>) => {
+      replace(...args);
+      if (location.hash !== last) {
+        last = location.hash;
+        w.__moves++;
+      }
+    };
+  });
   await page.goto(
     "/?simulate=1&dir=6.9603,50.9375;6.7735,51.2277&names=Cologne|Düsseldorf&mode=auto",
   );
+  // once navigating, the traffic speeds come slowly: held back until the camera has moved on
+  let navigating = false;
+  const asked: Request[] = [];
+  let release = () => {};
+  const held = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await page.route(
+    (url) => url.pathname === "/api/traffic/v1/flow/speeds",
+    async (route) => {
+      if (!navigating) return route.continue();
+      asked.push(route.request());
+      await held;
+      await route.continue().catch(() => {}); // given up by the app meanwhile
+    },
+  );
   await page.getByRole("button", { name: "Start", exact: true }).click({ timeout: 20_000 });
-  let requests = 0;
-  page.on("request", (r) => {
-    if (r.url().includes("/api/traffic/v1/flow/speeds")) requests++;
-  });
-  // the camera follows the simulated car: a move every second (counted in moves, not seconds:
-  // a busy machine makes fewer of them in the same time)
-  await page.evaluate(() => {
-    const w = window as unknown as { __owmMap: import("maplibre-gl").Map; __moves: number };
-    w.__moves = 0;
-    w.__owmMap.on("moveend", () => w.__moves++);
-  });
-  await page.waitForFunction(() => (window as unknown as { __moves: number }).__moves >= 15);
-  // was a request per move before; now only on leaving the loaded area (≥ 4 km, the car
-  // drives ~60 m per move) or crossing a zoom band: the zoom-in at the start of navigation
-  console.log(`speeds requests: ${requests}`);
-  expect(requests).toBeLessThanOrEqual(2);
+  navigating = true;
+  // the camera follows the simulated car: a move every second
+  const moves = await page.evaluate(() => (window as unknown as { __moves: number }).__moves);
+  await page.waitForFunction(
+    (n) => (window as unknown as { __moves: number }).__moves >= n,
+    moves + 10,
+  );
+  // the request for the navigation view (one more if the zoom-in at the start crossed a zoom
+  // band) waits for its answer: it used to be given up and asked again on every move
+  expect(asked.length).toBeGreaterThan(0);
+  expect(asked.length).toBeLessThanOrEqual(2);
+  release();
+  expect(await asked[asked.length - 1]?.response()).not.toBeNull();
 });
 
 test("back/forward move between views inside the app", async ({ page }) => {

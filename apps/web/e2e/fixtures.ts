@@ -1,6 +1,6 @@
 import { test as base, type Page } from "@playwright/test";
 
-export { expect, type Locator, type Page } from "@playwright/test";
+export { expect, type Locator, type Page, type Request } from "@playwright/test";
 
 /**
  * The test runner the e2e suites use: Playwright's, with four additions.
@@ -91,10 +91,11 @@ async function codeLoaded(page: Page): Promise<void> {
 }
 
 /**
- * Waits until the dev build's map has nothing left to do: style and tiles loaded, no camera
- * movement, no fading (MapLibre's `idle`). Then what `queryRenderedFeatures`,
- * `querySourceFeatures` and `project` say holds until the next change, instead of depending on
- * how far the map got by some time.
+ * Waits until the dev build's map has nothing left to do: style and tiles loaded, labels
+ * placed, no camera movement, no fading (MapLibre's `idle`, after a repaint so that a map
+ * that is idle already says so too). Then what `queryRenderedFeatures`, `querySourceFeatures`
+ * and `project` say holds until the next change, instead of depending on how far the map got
+ * by some time.
  */
 export async function mapIdle(page: Page): Promise<void> {
   await page.waitForFunction(() => Boolean((window as unknown as { __owmMap?: unknown }).__owmMap));
@@ -102,11 +103,8 @@ export async function mapIdle(page: Page): Promise<void> {
     () =>
       new Promise<void>((resolve) => {
         const map = (window as unknown as { __owmMap: import("maplibre-gl").Map }).__owmMap;
-        const check = () => {
-          if (map.loaded() && !map.isMoving() && map.areTilesLoaded()) resolve();
-          else map.once("idle", check);
-        };
-        check();
+        map.once("idle", () => resolve());
+        map.triggerRepaint();
       }),
   );
 }
