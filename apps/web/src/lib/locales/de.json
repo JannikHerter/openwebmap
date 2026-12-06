@@ -370,6 +370,8 @@
   "detailsUnavailable": "Adresse und Öffnungszeiten können gerade nicht geladen werden.",
   "nearby": "In der Nähe",
   "nearbyPlace": "In der Nähe von {place}",
+  "allLocations": "Alle Standorte",
+  "brandNearest": "Die nächsten zuerst",
   "nearbyPin": "In der Nähe des markierten Orts",
   "searchThisArea": "In diesem Bereich suchen",
   "nearbyZoomIn": "Zoomen Sie dorthin, wo Sie suchen möchten, und suchen Sie dann in diesem Bereich.",

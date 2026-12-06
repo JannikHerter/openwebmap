@@ -1,5 +1,13 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { firstSettlement, MAX_OSM_TAGS, mergeResults, nearbyPlaces, type Place } from "./photon.ts";
+import {
+  brandMatch,
+  brandWords,
+  firstSettlement,
+  MAX_OSM_TAGS,
+  mergeResults,
+  nearbyPlaces,
+  type Place,
+} from "./photon.ts";
 
 const place = (id: string, name: string, kind: string): Place => ({
   id,
@@ -407,5 +415,127 @@ describe("firstSettlement", () => {
     expect(firstSettlement([cafe, city])).toBe(city);
     expect(firstSettlement([cafe])).toBe(cafe);
     expect(firstSettlement([])).toBeUndefined();
+  });
+});
+
+describe("chains (brand search)", () => {
+  // the map near Riedlingen; Photon's text search found IKEA objects all over the country
+  const riedlingen = { center: [9.475, 48.155] as [number, number], radiusKm: 40 };
+  const store = (id: string, city: string, lngLat: [number, number]): Place => ({
+    id,
+    name: "IKEA",
+    lngLat,
+    address: city,
+    category: "shop=furniture",
+    tags: { brand: "IKEA" },
+  });
+  const ulm = store("W1", "Ulm", [10.02, 48.39]);
+  const sindelfingen = store("W2", "Sindelfingen", [9.0, 48.69]);
+  const ludwigsburg = store("W3", "Ludwigsburg", [9.17, 48.92]);
+  // well known (Wikidata): still no landmark before the nearest stores
+  const taufkirchen = {
+    ...store("W4", "Taufkirchen", [11.6, 48.04]),
+    tags: { brand: "IKEA", wikidata: "Q1" },
+  };
+  const tower: Place = {
+    id: "N5",
+    name: "IKEA",
+    lngLat: [6.79, 51.23],
+    address: "Düsseldorf",
+    category: "man_made=tower",
+  };
+  const carSharing: Place = {
+    ...tower,
+    id: "N6",
+    address: "Köln",
+    category: "amenity=car_sharing",
+  };
+  const landuse: Place = { ...tower, id: "W7", address: "Bielefeld", category: "landuse=retail" };
+  const restaurant: Place = {
+    ...store("N8", "Ulm", [10.021, 48.391]),
+    name: "IKEA Restaurant",
+    category: "amenity=fast_food",
+  };
+  const textSearch = [taufkirchen, tower, ulm, landuse, carSharing, restaurant];
+
+  it("shows the nearest stores first, then the rest; not the tower or car sharing", () => {
+    const ids = mergeResults(
+      textSearch,
+      [taufkirchen],
+      "ikea",
+      8,
+      riedlingen,
+      [],
+      [],
+      [ulm, sindelfingen, ludwigsburg],
+    ).map((p) => p.id);
+    expect(ids.slice(0, 3)).toEqual(["W1", "W2", "W3"]);
+    // a store the text search found farther away than the nearest ones: left out
+    expect(ids).not.toContain("W4");
+    // things that only carry the name: at the end
+    expect(ids.slice(-3).sort()).toEqual(["N5", "N6", "W7"]);
+    // something else of the brand (its restaurant) stays, before them
+    expect(ids.indexOf("N8")).toBeLessThan(ids.indexOf("N5"));
+  });
+
+  it("without a chain, the text search's order is kept", () => {
+    const ids = mergeResults(textSearch, [], "ikea", 8, riedlingen).map((p) => p.id);
+    expect(ids).toContain("W4");
+    expect(ids.indexOf("N5")).toBeLessThan(ids.indexOf("N8"));
+  });
+
+  it("a bank mapped by name only is one of the chain's stores, its bus stop isn't", () => {
+    const bank = (id: string, brand?: string): Place => ({
+      id,
+      name: "Sparkasse",
+      lngLat: [9.47, 48.15],
+      address: id,
+      category: "amenity=bank",
+      ...(brand ? { tags: { brand } } : {}),
+    });
+    const stop: Place = { ...bank("N3"), category: "highway=bus_stop" };
+    const ids = mergeResults(
+      [stop, bank("N2")],
+      [],
+      "sparkasse",
+      8,
+      riedlingen,
+      [],
+      [],
+      [bank("N1", "Sparkasse")],
+    ).map((p) => p.id);
+    expect(ids).toEqual(["N1", "N2", "N3"]);
+  });
+
+  it("names the chain as most of its stores spell it", () => {
+    const aldi = (id: string, brand: string): Place => ({
+      id,
+      name: "Aldi",
+      lngLat: [9.4, 48.1],
+      category: "shop=supermarket",
+      tags: { brand },
+    });
+    expect(
+      brandMatch("aldi ", [aldi("1", "ALDI SÜD"), aldi("2", "Aldi Süd"), aldi("3", "Aldi Süd")]),
+    ).toEqual({ name: "Aldi Süd", query: "aldi", category: "shop=supermarket" });
+    expect(brandMatch("aldi", [])).toBeUndefined();
+    // Aldi Nord's stores near Essen are the chain "aldi" too
+    const ids = mergeResults(
+      [aldi("4", "Aldi Nord")],
+      [],
+      "aldi",
+      8,
+      riedlingen,
+      [],
+      [],
+      [aldi("1", "ALDI SÜD")],
+    ).map((p) => p.id);
+    expect(ids).toEqual(["1"]);
+  });
+
+  it("keys brands like the geocoder", () => {
+    expect(brandWords("McDonald's")).toEqual(["mcdonalds"]);
+    expect(brandWords("ALDI SÜD")).toEqual(["aldi", "sud"]);
+    expect(brandWords("dm-drogerie markt")).toEqual(["dm", "drogerie", "markt"]);
   });
 });

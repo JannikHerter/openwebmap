@@ -198,6 +198,81 @@ export function expandAbbreviations(query: string): string {
     .replace(/\bCS\b/g, "Centraal");
 }
 
+/** Nearest stores of a chain among the suggestions (Google shows about as many). */
+const BRAND_STORES = 4;
+
+/** Words of a brand or query as the geocoder keys them: "McDonald's" = "mcdonalds". */
+export function brandWords(s: string): string[] {
+  return normalize(s)
+    .replace(/['’`´.]/g, "")
+    .split(/[^\p{L}\p{N}]+/u)
+    .filter(Boolean);
+}
+
+/** Places whose `brand` begins with the query's words: "aldi" → Aldi Süd and Aldi Nord. */
+function brandMatcher(q: string): (p: Place) => boolean {
+  const words = brandWords(q);
+  return (p) => {
+    const brand = p.tags?.brand;
+    if (!brand || !words.length) return false;
+    return brand.split(";").some((b) => {
+      const bw = brandWords(b);
+      return words.every((w, i) => bw[i] === w);
+    });
+  };
+}
+
+/** A chain the query names ("IKEA", "Aldi"): its name as its stores spell it, and the query. */
+export interface BrandMatch {
+  name: string;
+  query: string;
+  /** OSM main tag of its stores (the icon). */
+  category?: string;
+}
+
+/**
+ * The chain's name as most of the given stores spell it ("ALDI SÜD" and "Aldi Süd": the more
+ * common, the nearest on a tie), or undefined without stores.
+ */
+export function brandMatch(query: string, stores: Place[]): BrandMatch | undefined {
+  const first = stores[0];
+  if (!first) return undefined;
+  const counts = new Map<string, number>();
+  for (const p of stores) {
+    const name = p.tags?.brand?.split(";")[0]?.trim() || p.name;
+    counts.set(name, (counts.get(name) ?? 0) + 1);
+  }
+  let name = first.tags?.brand?.split(";")[0]?.trim() || first.name;
+  for (const [n, c] of counts) if (c > (counts.get(name) ?? 0)) name = n;
+  return { name, query: query.trim(), ...(first.category ? { category: first.category } : {}) };
+}
+
+/**
+ * The nearest stores of the chain `query` names, nearest first (the geocoder's `/brand`,
+ * one per site, only things with that brand: no bus stops or towers called "IKEA"). Empty
+ * when the query names no chain, or when the search server doesn't know `/brand` (Photon).
+ */
+export async function brandStores(
+  query: string,
+  near: LngLat | undefined,
+  opts: { limit?: number; signal?: AbortSignal } = {},
+): Promise<Place[]> {
+  const params = new URLSearchParams({
+    q: query,
+    limit: String(opts.limit ?? 10),
+    lang: photonLang,
+  });
+  if (near) {
+    params.set("lon", near[0].toFixed(5));
+    params.set("lat", near[1].toFixed(5));
+  }
+  const res = await fetch(`/api/search/brand?${params}`, { signal: withTimeout(opts.signal) });
+  if (res.status === 404) return [];
+  if (!res.ok) throw new Error(`brand search failed: ${res.status}`);
+  const data = (await res.json()) as PhotonResponse;
+  return data.features.map(placeFromPhoton);
+}
+
 export function mergeResults(
   biased: Place[],
   global: Place[],
@@ -215,6 +290,11 @@ export function mergeResults(
    * Airport Schiphol, which Photon ranks below the hamlet, station and tunnels of that name.
    */
   airports: Place[] = [],
+  /**
+   * The nearest stores of the chain the query names (geocoder `/brand`, nearest first): "IKEA"
+   * means the IKEA stores near the map, not the tower or bus stop called "IKEA".
+   */
+  brand: Place[] = [],
 ): Place[] {
   const q = normalize(query.trim());
   const lead = global[0] && MAJOR_KINDS.has(global[0].kind ?? "") ? [global[0]] : [];
@@ -241,8 +321,15 @@ export function mergeResults(
   // parts of a station (platforms, entrances, stop positions, the railway "site") come after
   // the station itself and everything else with that name
   const aboutParking = /park|halte|stop|bus/i.test(q);
+  // a chain's name on what isn't one of its stores (the IKEA tower, the bus stop, its land
+  // use): after everything else
+  const storeClasses = new Set(brand.map((p) => p.category));
+  const notAStore = (p: Place) =>
+    brand.length > 0 && hasWord(p) && !p.tags?.brand && !storeClasses.has(p.category);
   const part = (p: Place) =>
-    PART_OF_STATION.has(p.category ?? "") || (!aboutParking && BESIDE_PLACES.has(p.category ?? ""))
+    PART_OF_STATION.has(p.category ?? "") ||
+    (!aboutParking && BESIDE_PLACES.has(p.category ?? "")) ||
+    notAStore(p)
       ? 1
       : 0;
   // within a group, places near the view before far ones (Photon's bias can still put Halle's
@@ -272,7 +359,16 @@ export function mergeResults(
         ? exactFar
         : undefined;
   const fallback = landmark ? undefined : (nativeLandmark ?? exactFar);
-  const local = landmark ? [landmark, ...ranked] : fallback ? [...ranked, fallback] : ranked;
+  // a chain: its nearest stores (after a city of that name), instead of the stores the text
+  // search found, which are any of them (the best known, not the nearest; a store with a
+  // Wikidata entry is no landmark here)
+  const ofBrand = (p: Place | undefined) => !!p && brand.length > 0 && brandMatcher(q)(p);
+  const chain = brand.length
+    ? [...brand.slice(0, BRAND_STORES), ...ranked.filter((p) => !ofBrand(p))]
+    : ranked;
+  const first = ofBrand(landmark) ? undefined : landmark;
+  const after = ofBrand(fallback) ? undefined : fallback;
+  const local = first ? [first, ...chain] : after ? [...chain, after] : chain;
   // The station itself instead of its building, heritage listing or a single stop of the same
   // name (Hamburg Hauptbahnhof, Utrecht Centraal, Rotterdam Centraal): its card has the
   // departures, and it is what people searching a station name mean. A landmark beside the
@@ -387,10 +483,27 @@ export async function searchPlaces(
   query: string,
   opts: { near?: LngLat; zoom?: number; limit?: number; signal?: AbortSignal } = {},
 ): Promise<Place[]> {
+  return (await search(query, opts)).places;
+}
+
+/**
+ * Search suggestions, and with `brands` the chain the query names ("IKEA": its nearest
+ * stores among the suggestions, and the chain for an "all locations" entry).
+ */
+export async function search(
+  query: string,
+  opts: {
+    near?: LngLat;
+    zoom?: number;
+    limit?: number;
+    signal?: AbortSignal;
+    brands?: boolean;
+  } = {},
+): Promise<{ places: Place[]; brand?: BrandMatch }> {
   const limit = opts.limit ?? 8;
   const q = expandAbbreviations(query);
   const base = { q, limit: String(limit), lang: photonLang };
-  if (!opts.near) return photonSearch(new URLSearchParams(base), opts.signal);
+  if (!opts.near) return { places: await photonSearch(new URLSearchParams(base), opts.signal) };
 
   const biased = new URLSearchParams(base);
   biased.set("lon", opts.near[0].toFixed(5));
@@ -414,7 +527,8 @@ export async function searchPlaces(
   // until then (typing on a phone makes a round per key)
   const wide = query.trim().length >= 3;
   const none = Promise.resolve([] as Place[]);
-  const [near, global, native, airports] = await Promise.all([
+  const near = opts.near;
+  const [local, global, native, airports, stores] = await Promise.all([
     photonSearch(biased, opts.signal),
     wide ? bestEffort(new URLSearchParams({ ...base, limit: "5" })) : none,
     // biased like the local query: far landmarks still come first by their exact name
@@ -426,10 +540,38 @@ export async function searchPlaces(
     query.trim().length >= 5
       ? bestEffort(new URLSearchParams({ ...base, limit: "1", osm_tag: "aeroway:aerodrome" }))
       : none,
+    // a chain's nearest stores: an empty answer for anything that isn't one (cheap)
+    opts.brands && wide
+      ? Promise.race([
+          brandStores(q, near, {
+            limit: BRAND_STORES,
+            ...(opts.signal ? { signal: opts.signal } : {}),
+          }).catch((err) => {
+            if ((err as Error).name === "AbortError") throw err;
+            return [] as Place[];
+          }),
+          new Promise<Place[]>((resolve) => setTimeout(() => resolve([]), OPTIONAL_DEADLINE_MS)),
+        ])
+      : none,
   ]);
   // about half the width of the view: what the user is looking at
   const radiusKm = Math.max(10, 40_000 / 2 ** (opts.zoom ?? 12));
-  return mergeResults(near, global, q, limit, { center: opts.near, radiusKm }, native, airports);
+  const places = mergeResults(
+    local,
+    global,
+    q,
+    limit,
+    { center: near, radiusKm },
+    native,
+    airports,
+    stores,
+  );
+  // not when a city of that name leads ("Essen" the city, whatever a chain is called)
+  const lead = places[0];
+  const city =
+    lead && MAJOR_KINDS.has(lead.kind ?? "") && normalize(lead.name) === normalize(q.trim());
+  const brand = city ? undefined : brandMatch(q, stores);
+  return brand ? { places, brand } : { places };
 }
 
 export async function reverseGeocode(

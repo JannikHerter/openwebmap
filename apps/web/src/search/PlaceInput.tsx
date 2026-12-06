@@ -9,7 +9,7 @@ import type { CategoryId } from "../state.tsx";
 import { CATEGORIES, categoryIcon, matchCategory } from "../ui/categories.ts";
 import { Icon } from "../ui/Icon.tsx";
 import { parseCoordinates } from "./coords.ts";
-import { firstSettlement, type Place, searchPlaces } from "./photon.ts";
+import { type BrandMatch, firstSettlement, type Place, search } from "./photon.ts";
 import { lastPosition, searchPivot } from "./pivot.ts";
 import { findPlusCode, plusCodeSpot } from "./plusCode.ts";
 
@@ -27,11 +27,14 @@ interface Props {
   ariaLabel?: string;
   /** If set, a query naming a category ("Apotheke") offers "Pharmacies · Nearby" first. */
   onCategory?: (category: CategoryId) => void;
+  /** If set, a query naming a chain ("IKEA") offers "IKEA · All locations" first. */
+  onBrand?: (brand: BrandMatch) => void;
   /** Text to search for when the field appears (shared from another app). */
   initialQuery?: string | undefined;
 }
 
 const CATEGORY_PREFIX = "category:";
+const BRAND_PREFIX = "brand:";
 
 /** The user's list a saved place is on (saved places come in as suggestions). */
 const listOf = (p: Place): string | undefined => (p as SavedPlace).list;
@@ -85,10 +88,12 @@ export function PlaceInput({
   onFocusChange,
   ariaLabel,
   onCategory,
+  onBrand,
   initialQuery,
 }: Props) {
   const [text, setText] = useState(value?.name ?? "");
   const [results, setResults] = useState<Place[]>([]);
+  const [brand, setBrand] = useState<BrandMatch | undefined>();
   const [status, setStatus] = useState<"idle" | "loading" | "error">("idle");
   const [focused, setFocused] = useState(false);
   const [active, setActive] = useState(-1);
@@ -112,6 +117,7 @@ export function PlaceInput({
   }, []);
 
   // Debounced autocomplete, biased to the visible map area (or the user on it)
+  // biome-ignore lint/correctness/useExhaustiveDependencies: onBrand only says whether to ask for chains
   useEffect(() => {
     const query = text.trim();
     const plus = findPlusCode(query);
@@ -120,6 +126,7 @@ export function PlaceInput({
     const town = plus && !plus.full && plus.near ? plus.near : undefined;
     if (!focused || query.length < 2 || query === value?.name || (plus && !town)) {
       setResults([]);
+      setBrand(undefined);
       setStatus("idle");
       return;
     }
@@ -132,9 +139,11 @@ export function PlaceInput({
         // the view follows a watched live share: don't tell the search server where that is
         // around the user while they are on the map, else around the map's middle
         const near = searchPivot(view.center, view.bounds, lastPosition(), Date.now());
-        const found = await searchPlaces(town ?? query, {
+        // a short plus code's town is a place, not a chain
+        const { places: found, brand } = await search(town ?? query, {
           ...(isViewingLive() ? {} : { near, zoom: view.zoom }),
           signal: controller.signal,
+          brands: !!onBrand && !town,
         });
         const first = town ? firstSettlement(found) : undefined;
         const spot = plus && first ? plusCodeSpot(plus.code, first.lngLat) : undefined;
@@ -144,6 +153,7 @@ export function PlaceInput({
             : []
           : found;
         setResults(places);
+        setBrand(brand);
         resultsFor.current = query;
         setActive(places.length ? 0 : -1);
         setStatus("idle");
@@ -176,6 +186,17 @@ export function PlaceInput({
         lngLat: [0, 0],
       }
     : undefined;
+  // a chain: all its stores, nearest first (a category of that word wins: "Apotheke")
+  const brandOption: Place | undefined =
+    onBrand && !categoryOption && brand && resultsFor.current === text.trim()
+      ? {
+          id: `${BRAND_PREFIX}${brand.query}`,
+          name: brand.name,
+          address: t("allLocations"),
+          lngLat: [0, 0],
+          ...(brand.category ? { category: brand.category } : {}),
+        }
+      : undefined;
   // typed coordinates: a pin there, first
   const coords = empty ? undefined : parseCoordinates(text);
   const coordsOption: Place | undefined = coords
@@ -219,6 +240,7 @@ export function PlaceInput({
           ...(coordsOption ? [coordsOption] : []),
           ...(plusOption ? [plusOption] : []),
           ...(categoryOption ? [categoryOption] : []),
+          ...(brandOption ? [brandOption] : []),
           ...ownMatches,
           // only the results of what is typed now: a click on the previous query's would
           // open a place the user is no longer asking for
@@ -239,6 +261,11 @@ export function PlaceInput({
     if (place.id.startsWith(CATEGORY_PREFIX) && onCategory) {
       setText("");
       onCategory(place.id.slice(CATEGORY_PREFIX.length) as CategoryId);
+      return;
+    }
+    if (place.id.startsWith(BRAND_PREFIX) && onBrand && brand) {
+      setText("");
+      onBrand(brand);
       return;
     }
     if (place.isMyLocation && place.lngLat[0] === 0) {
@@ -351,7 +378,11 @@ export function PlaceInput({
                 <div className="result-name">{place.name}</div>
                 {listOf(place) || place.address || kindLabel(place.category) ? (
                   <div className="result-address">
-                    {[listOf(place), kindLabel(place.category), place.address]
+                    {[
+                      listOf(place),
+                      place.id.startsWith(BRAND_PREFIX) ? undefined : kindLabel(place.category),
+                      place.address,
+                    ]
                       .filter(Boolean)
                       .join(" · ")}
                   </div>

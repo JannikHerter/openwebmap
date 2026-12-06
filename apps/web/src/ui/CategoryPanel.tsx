@@ -33,11 +33,11 @@ import { OpenLine } from "../place/OpenLine.tsx";
 import { evaluateOpenStates, type OpenState } from "../place/openingHours.ts";
 import { cuisineLabel, kindLabel } from "../place/osmLabels.ts";
 import { hotelStarsLabel, ratingBadge, useReviewSummaries } from "../place/ratings.ts";
-import { nearbyPlaces, type Place, tidyName } from "../search/photon.ts";
+import { brandStores, nearbyPlaces, type Place, tidyName } from "../search/photon.ts";
 import { lastPosition, searchPivot } from "../search/pivot.ts";
 import { useAppState, useDispatch } from "../state.tsx";
 import { CategoryChips } from "./CategoryChips.tsx";
-import { CATEGORIES, type CategoryDef } from "./categories.ts";
+import { CATEGORIES, type CategoryDef, categoryIcon } from "./categories.ts";
 import { Icon } from "./Icon.tsx";
 import { mapPadding } from "./layout.ts";
 import {
@@ -60,7 +60,15 @@ const RADIUS_KM = 1;
 const RADIUS_STEPS_KM = [RADIUS_KM, 3, 8, 20];
 const ENOUGH = 20;
 
-type Nearby = Place & { distance: number; def: CategoryDef };
+/** `def`: the category it was found by (a chain's store: the category of its kind, if any). */
+type Nearby = Place & { distance: number; def: CategoryDef | undefined };
+
+/** A chain's stores listed at most ("IKEA · All locations"), nearest first. */
+const BRAND_LIMIT = 30;
+
+/** The category a place of this OSM tag belongs to ("amenity=charging_station" → charging). */
+const defOf = (category: string | undefined) =>
+  CATEGORIES.find((c) => c.osmTags.includes((category ?? "").replace("=", ":")));
 
 /** "Near Eisenmarkt 4" — a pin that could not be resolved to an address is named generically. */
 export function nearbyTitle(anchor: Place): string {
@@ -114,9 +122,9 @@ function removeLayers(map: MapLibreMap) {
 }
 
 /** Live free spaces for the car parks in the list (DE: MobiData BW, NL: RDW, BE: Ghent). */
-function useParkingAvailability(places: Array<Place & { def: CategoryDef }>) {
+function useParkingAvailability(places: Array<Place & { def: CategoryDef | undefined }>) {
   const [byId, setById] = useState<Map<string, { free: number; total?: number }>>(new Map());
-  const parks = places.filter((p) => p.def.id === "parking");
+  const parks = places.filter((p) => p.def?.id === "parking");
   const key = parks.map((p) => p.id).join("|");
   // biome-ignore lint/correctness/useExhaustiveDependencies: `key` captures the car parks
   useEffect(() => {
@@ -145,9 +153,9 @@ function useParkingAvailability(places: Array<Place & { def: CategoryDef }>) {
 }
 
 /** Live "2 of 4 free" for the charging stations in the list (NL/LU feeds). */
-function useChargingAvailability(places: Array<Place & { def: CategoryDef }>) {
+function useChargingAvailability(places: Array<Place & { def: CategoryDef | undefined }>) {
   const [byId, setById] = useState<Map<string, { free: number; total: number }>>(new Map());
-  const chargers = places.filter((p) => p.def.id === "charging");
+  const chargers = places.filter((p) => p.def?.id === "charging");
   const key = chargers.map((p) => p.id).join("|");
   // biome-ignore lint/correctness/useExhaustiveDependencies: `key` captures the stations
   useEffect(() => {
@@ -391,12 +399,13 @@ function showNearest(map: MapLibreMap, center: LngLat, list: Array<{ lngLat: Lng
 /**
  * "Restaurants and cafés nearby": places of the selected categories around the selected
  * place (or the map centre), with opening status and cuisine, nearest first. Several
- * categories can be active at once; "open now" filters the list.
+ * categories can be active at once; "open now" filters the list. Or a chain's stores
+ * ("IKEA · All locations" in the search), nearest first, however far.
  */
 export function CategoryPanel() {
   const map = useMap();
   const dispatch = useDispatch();
-  const { categories, anchor, areaCenter, categoryOpens } = useAppState();
+  const { categories, anchor, areaCenter, categoryOpens, brand } = useAppState();
   const defs = useMemo(() => CATEGORIES.filter((c) => categories.includes(c.id)), [categories]);
   const [center, setCenter] = useState<LngLat | undefined>(anchor?.lngLat);
   const [results, setResults] = useState<Nearby[]>([]);
@@ -439,21 +448,27 @@ export function CategoryPanel() {
           Date.now(),
         ),
       );
-      if (map.getZoom() < 14) map.easeTo({ zoom: 15, duration: 500 });
+      // a chain's stores are fitted into view once they're in
+      if (map.getZoom() < 14 && !brand) map.easeTo({ zoom: 15, duration: 500 });
     } else if (map) {
       // the whole country in view: its centre is nowhere in particular (a Sauerland forest)
       let cancelled = false;
       knownPosition().then((pos) => {
         if (cancelled) return;
-        if (!pos) return setStatus("zoom-in");
+        if (!pos) {
+          // a chain's nearest stores still mean something around the middle of the map
+          if (!brand) return setStatus("zoom-in");
+          const c = map.getCenter();
+          return setCenter([c.lng, c.lat]);
+        }
         setCenter(pos);
-        map.easeTo({ center: pos, zoom: 15, padding: mapPadding(40), duration: 600 });
+        if (!brand) map.easeTo({ center: pos, zoom: 15, padding: mapPadding(40), duration: 600 });
       });
       return () => {
         cancelled = true;
       };
     }
-  }, [map, anchor, areaCenter]);
+  }, [map, anchor, areaCenter, brand]);
 
   /** Moves of the user's so far: one during a lookup keeps the map where they put it. */
   const gestures = useRef(0);
@@ -488,9 +503,48 @@ export function CategoryPanel() {
   // biome-ignore lint/correctness/useExhaustiveDependencies: reset when a list is opened afresh
   useEffect(() => setNearestFirst(false), [categoryOpens]);
 
+  // a chain's stores, nearest first (one lookup: the geocoder reads all of them)
+  useEffect(() => {
+    if (!center || !brand) return;
+    const controller = new AbortController();
+    const gesturesBefore = gestures.current;
+    const fit = !areaSearch.current;
+    areaSearch.current = false;
+    setStatus("loading");
+    brandStores(brand.query, center, { limit: BRAND_LIMIT, signal: controller.signal })
+      .then(async (stores) => {
+        const list: Nearby[] = stores.map((p) => ({
+          ...p,
+          def: defOf(p.category),
+          distance: distanceM(center, p.lngLat),
+        }));
+        setResults(list);
+        setStatus("ready");
+        if (map && fit && gestures.current === gesturesBefore) showNearest(map, center, list);
+        const states = await evaluateOpenStates(
+          list
+            .filter((p) => p.tags?.opening_hours)
+            .map((p) => ({
+              id: p.id,
+              value: p.tags?.opening_hours ?? "",
+              lngLat: p.lngLat,
+              region: {
+                ...(p.country ? { country: p.country } : {}),
+                ...(p.state ? { state: p.state } : {}),
+              },
+            })),
+        ).catch(() => new Map<string, OpenState>());
+        if (!controller.signal.aborted) setOpenStates(states);
+      })
+      .catch((err: unknown) => {
+        if ((err as Error).name !== "AbortError") setStatus("error");
+      });
+    return () => controller.abort();
+  }, [center, brand, map]);
+
   // load places for the selected categories
   useEffect(() => {
-    if (!center) return;
+    if (!center || brand) return;
     if (!defs.length) {
       setResults([]);
       setStatus("ready");
@@ -543,7 +597,7 @@ export function CategoryPanel() {
             [center[0] - dLon, center[1] - dLat, center[0] + dLon, center[1] + dLat],
             controller.signal,
           ).catch(() => undefined);
-          const known = list.filter((p) => p.def.id === "charging");
+          const known = list.filter((p) => p.def?.id === "charging");
           for (const loc of feed?.locations ?? []) {
             const at: LngLat = [loc.lngLat[0], loc.lngLat[1]];
             const distance = distanceM(center, at);
@@ -570,7 +624,7 @@ export function CategoryPanel() {
             [center[0] - dLon, center[1] - dLat, center[0] + dLon, center[1] + dLat],
             controller.signal,
           ).catch(() => undefined);
-          const known = list.filter((p) => p.def.id === "parking");
+          const known = list.filter((p) => p.def?.id === "parking");
           for (const site of feed?.sites ?? []) {
             const at: LngLat = [site.lngLat[0], site.lngLat[1]];
             const distance = distanceM(center, at);
@@ -639,7 +693,7 @@ export function CategoryPanel() {
         if ((err as Error).name !== "AbortError" && !controller.signal.aborted) setStatus("error");
       });
     return () => controller.abort();
-  }, [center, defs, map]);
+  }, [center, defs, map, brand]);
 
   const visible = useMemo(() => {
     const shown = results.filter(
@@ -657,7 +711,7 @@ export function CategoryPanel() {
         results.filter(
           (p) =>
             (!openOnly || openStates.get(p.id)?.state === "open") &&
-            (p.def.id !== "charging" || matchesCharger(p.tags, chargerFilters)),
+            (p.def?.id !== "charging" || matchesCharger(p.tags, chargerFilters)),
         ),
         filters,
         (group, value) => !!filterLabel(group, value),
@@ -760,11 +814,13 @@ export function CategoryPanel() {
     };
   }, [map, defs]);
 
-  const title = anchor ? nearbyTitle(anchor) : t("nearby");
+  const title = brand ? brand.name : anchor ? nearbyTitle(anchor) : t("nearby");
+  const looking = defs.length > 0 || !!brand;
 
   return (
     <section className="category">
       <h2>{title}</h2>
+      {brand ? <p className="muted">{anchor ? nearbyTitle(anchor) : t("brandNearest")}</p> : null}
       <CategoryChips
         selected={categories}
         onSelect={(category) => dispatch({ type: "toggleCategory", category })}
@@ -785,7 +841,7 @@ export function CategoryPanel() {
           {CHARGER_FILTERS.filter(
             ({ id }) =>
               chargerFilters.has(id) ||
-              results.some((p) => p.def.id === "charging" && hasChargerData(p.tags, id)),
+              results.some((p) => p.def?.id === "charging" && hasChargerData(p.tags, id)),
           ).map(({ id, label }) => (
             <button
               key={id}
@@ -882,11 +938,11 @@ export function CategoryPanel() {
           <Icon name="search" size={16} /> {t("searchThisArea")}
         </button>
       ) : null}
-      {defs.length === 0 ? <p className="muted">{t("chooseCategory")}</p> : null}
+      {!looking ? <p className="muted">{t("chooseCategory")}</p> : null}
       {status === "zoom-in" && !moved ? <p className="muted">{t("nearbyZoomIn")}</p> : null}
-      {status === "loading" && defs.length ? <p className="muted">{t("searching")}</p> : null}
+      {status === "loading" && looking ? <p className="muted">{t("searching")}</p> : null}
       {status === "error" ? <p className="status error">{t("searchError")}</p> : null}
-      {status === "ready" && defs.length > 0 && visible.length === 0 ? (
+      {status === "ready" && looking && visible.length === 0 ? (
         <p className="muted">{t("noneInView")}</p>
       ) : null}
       <ul className="place-list">
@@ -922,7 +978,7 @@ export function CategoryPanel() {
                 className="list-item"
                 onClick={() => dispatch({ type: "showPlace", place: p })}
               >
-                <Icon name={p.def.icon} />
+                <Icon name={p.def?.icon ?? categoryIcon(p.category)} />
                 <span className="list-item-text">
                   <span className="result-name">{p.name}</span>
                   {summary ? <span className="result-summary">{summary}</span> : null}

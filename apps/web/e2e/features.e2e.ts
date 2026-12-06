@@ -330,6 +330,52 @@ test("typing a category word (in German) offers the nearby category", async ({ p
   );
 });
 
+test("typing a chain's name offers all its stores, nearest first (IKEA)", async ({ page }) => {
+  // the geocoder's /brand (stubbed: the dev gateway may not pass it on yet)
+  const store = (id: number, city: string, lon: number, lat: number) => ({
+    type: "Feature",
+    geometry: { type: "Point", coordinates: [lon, lat] },
+    properties: {
+      osm_type: "W",
+      osm_id: id,
+      osm_key: "shop",
+      osm_value: "furniture",
+      type: "house",
+      name: "IKEA",
+      city,
+      countrycode: "DE",
+      extra: { brand: "IKEA", opening_hours: "Mo-Sa 10:00-20:00" },
+    },
+  });
+  const brandRequests: string[] = [];
+  await page.route("**/api/search/brand?*", (route) => {
+    brandRequests.push(route.request().url());
+    const q = new URL(route.request().url()).searchParams.get("q")?.toLowerCase();
+    return route.fulfill({
+      json: {
+        type: "FeatureCollection",
+        features:
+          q === "ikea"
+            ? [store(1, "Ulm", 10.0249, 48.3903), store(2, "Sindelfingen", 9.0036, 48.6935)]
+            : [],
+      },
+    });
+  });
+  await page.goto("/#map=12/48.1554/9.4746");
+  await page.getByRole("combobox", { name: "Search places and addresses" }).fill("ikea");
+  const first = page.getByRole("option").first();
+  await expect(first).toContainText("IKEA", { timeout: 15_000 });
+  await expect(first).toContainText("All locations");
+  // the nearest store comes right after it
+  await expect(page.getByRole("option").nth(1)).toContainText("Ulm");
+  // asked near the map
+  expect(new URL(brandRequests.at(-1) ?? "http://x").searchParams.get("lat")).toBeTruthy();
+  await first.click();
+  await expect(page.locator(".category h2")).toHaveText("IKEA");
+  await expect(page.locator(".place-list li")).toHaveCount(2);
+  await expect(page.locator(".place-list li").first()).toContainText("km");
+});
+
 test("route: send to phone (QR), GPX export and print", async ({ page, devBuild }) => {
   test.skip(!devBuild, "needs window.__owmMap of the dev build");
   await page.addInitScript(() => {
