@@ -8,9 +8,30 @@ Everything here is fetched by `apps/places` and handed to the browser through ou
 | Photos | Wikimedia Commons (OSM `image`, `wikimedia_commons`, Wikidata P18; without any of these, the Wikipedia article's lead image) | per file, shown with author and licence | Images through the signed proxy. The lead image only if it is a JPEG on Commons (otherwise usually a locator map or a coat of arms). A place with only a `wikipedia` tag gets its Wikidata item from the article |
 | Description | Wikipedia summary, else Wikidata description | CC BY-SA 4.0 / CC0 | Two sentences at most. The article in the UI language, else English, else the OSM `wikipedia` tag's language (usually the local one), else de/nl/fr; the answer has the text's `lang` and the card names a language that isn't the UI's ("Wikipedia (in German)"). A Wikidata description only in the UI language or English: they are short ("museum in Germany") |
 | Travel guide | Wikivoyage summary, via the Wikidata sitelink (`<lang>wikivoyage`) | CC BY-SA 4.0 | Only towns and sights with an article. Languages in the same order as the description, also named |
-| Reviews | [Mangrove Reviews](https://mangrove.reviews) REST API | CC BY 4.0 | `geo:` subjects are matched by name and a 150 m radius, or by `metadata.osm_id`. Writing: see below |
+| Reviews | [Mangrove Reviews](https://mangrove.reviews) REST API | CC BY 4.0 | A copy of the region's reviews in memory; matched by name (also with the town: "Rijksmuseum Amsterdam") and a 150 m radius, or by `metadata.osm_id`. See [Reviews](#reviews) |
 | Street photos | Panoramax (`api.panoramax.xyz`) | mostly CC BY-SA 4.0, shown per picture | Nearest picture within 150 m, neighbours in the sequence |
 | Street photo coverage | Panoramax vector tiles (`panoramax.openstreetmap.fr/api/map/{z}/{x}/{y}.mvt`) | as above | The "Street photos" map layer: sequences and pictures, z8–15, only tiles in our region; cached (LRU), 4 requests at a time. `api.panoramax.xyz` timed out for tiles |
+
+## Reviews
+
+Which places have open reviews, and how few: [research/2026-12-ratings-reviews.md](../research/2026-12-ratings-reviews.md).
+
+- **A copy of the region** (`ReviewMirror`, `apps/places/src/reviews.ts`): every Mangrove
+  review of a place in the region's box (`/reviews?bbox=2.3,47.1,15.3,55.2`, pages of 1000,
+  about 7,000 reviews in December 2026) at start and once a day, the new ones every 10 minutes
+  (`gt_iat`), and a review written through us at once. The daily reload brings deletions,
+  edits and imports of old reviews. `PLACES_REVIEWS_MIRROR=0` goes back to a search by name per
+  place card (`/reviews?q=`), which is also the fallback while the copy isn't loaded.
+- `GET /v1/reviews?name=&lat=&lon=[&osm=][&alt=][&city=]`: a place card's reviews.
+- `POST /v1/reviews/summary {places: [{name, lat, lon, osm?, alt?, city?}]}` (at most 50):
+  count and average per place for result lists, from the copy only, so a list never makes us
+  ask Mangrove; null for a place without reviews.
+- Left out: reviews written by a program (`metadata.is_generated`, e.g. the "Review
+  Summarizer" bot's summaries in Brussels), and records that aren't reviews (claims, reports,
+  deletions). An edit replaces the review it names. Reviews by the owner or staff
+  (`is_affiliated`) are shown but don't count towards the average.
+- Hotel classification (OSM `stars` on places to stay, "4 stars superior") is shown next to
+  the kind of place; it is the official classification, not a rating by visitors.
 
 ## Writing reviews
 
@@ -33,5 +54,14 @@ The place card's "Write a review" form publishes to Mangrove **without an accoun
    are dropped.
 
 The form says that the review is public (CC BY 4.0) and can't be taken back completely.
+
+Asking at the right moment: when navigation in the web app arrives at a place of OSM, the
+banner asks "How was …?" with five stars (`place/ArrivalRating.tsx`). A tap only picks the
+stars; the review is published with a second tap under the same public notice, with the
+standard's `is_personal_experience: true`. Places this device rated (by OSM id) aren't asked
+about again, and "Don't ask after trips" turns the question off; both are kept in
+`localStorage` (`owm:rated-places`, `owm:review-prompt-off`) and never sent. On a place card
+without reviews, five stars stand in for the "write a review" link; a tap opens the form with
+that rating chosen.
 
 Caching: media 24 h, reviews 30 min, street pictures 6 h, coverage tiles in an LRU (in memory); images on disk.

@@ -96,4 +96,5 @@ three rounds each, Opus 5.5 up to six). Same rules: no reviewer saw earlier revi
 - The opening-hours parser is a 109 kB (gzip) chunk on first use.
 - Charging markers aren't coloured by availability; some prod-build e2e tests only run
   against the dev build (they need `window.__owmMap`).
-- Mangrove reviews written by summariser bots aren't labelled.
+- ~~Mangrove reviews written by summariser bots aren't labelled.~~ Left out since 2026-12
+  (`is_generated`, docs/data-sources/places.md#reviews).
