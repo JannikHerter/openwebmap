@@ -826,6 +826,30 @@ test("a category in a small town looks further than 1 km (Riedlingen)", async ({
   await expect.poll(() => page.locator(".result-name").count()).toBeGreaterThan(10);
 });
 
+test("nearby list: chips from the results' tags, notable sights first", async ({ page }) => {
+  await page.goto("/#map=17/52.4934/13.3886");
+  await page.getByRole("button", { name: "Restaurants" }).first().click();
+  await expect(page.locator(".category .result-name").first()).toBeVisible({ timeout: 20_000 });
+  const filters = page.locator(".nearby-filters");
+  await expect(filters.getByRole("button", { name: "Nearest first" })).toBeVisible();
+  const all = await page.locator(".category .result-name").count();
+  await filters.getByRole("button", { name: "Vegan", exact: true }).click();
+  await expect.poll(() => page.locator(".category .result-name").count()).toBeLessThan(all);
+  await expect(filters.getByRole("button", { name: "Vegan", exact: true })).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+
+  await page.goto("/#map=16/52.5163/13.3777");
+  await page.getByRole("button", { name: "Things to do" }).first().click();
+  await expect(page.locator(".category .result-name").first()).toHaveText("Brandenburg Gate", {
+    timeout: 20_000,
+  });
+  await expect(
+    page.locator(".nearby-filters").getByRole("button", { name: "Museum" }),
+  ).toBeVisible();
+});
+
 test("a rotated map gets a compass that turns it north up again", async ({ page, isMobile }) => {
   test.skip(isMobile, "the map is rotated with two fingers there; same button");
   await page.goto("/#map=12/50.94/6.96");

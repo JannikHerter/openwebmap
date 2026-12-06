@@ -3006,6 +3006,44 @@ details[open] > summary:not(.plain)::after {
   border: 0;
 }
 
+/* the nearby list's filters, made from the results' tags: one row that scrolls sideways */
+.nearby-filters {
+  display: flex;
+  gap: 6px;
+  margin: 8px -16px 0;
+  padding: 0 16px 2px;
+  border: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.nearby-filters .chip-button {
+  flex: none;
+}
+
+.list-item-text {
+  flex: 1;
+  min-width: 0;
+}
+
+.result-summary {
+  display: block;
+  font-size: 0.86em;
+  color: var(--fg-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.result-thumb {
+  flex: none;
+  width: 56px;
+  height: 56px;
+  border-radius: 8px;
+  object-fit: cover;
+  background: var(--bg-hover);
+}
+
 .charger-filters legend {
   padding: 0 0 4px;
   font-size: 0.82em;

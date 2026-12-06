@@ -167,7 +167,10 @@ export function createApp(
     return c.redirect(release?.url ?? deps.android.releasesPage, 302);
   });
 
-  /** Photos + description for a place. Inputs are the place's OSM tags and position. */
+  /**
+   * Photos + description for a place. Inputs are the place's OSM tags and position. `brief=1`:
+   * for a list row (a thumbnail and one line; no street photos, no travel guide).
+   */
   app.get("/v1/media", async (c) => {
     const q = c.req.query();
     const lat = num(q.lat);
@@ -183,6 +186,7 @@ export function createApp(
           ...(q.image ? { image: q.image } : {}),
           ...(q.commons ? { commons: q.commons } : {}),
           lang: /^[a-z]{2}$/.test(q.lang ?? "") ? (q.lang as string) : "en",
+          ...(q.brief === "1" ? { brief: true } : {}),
         },
         deps,
       );

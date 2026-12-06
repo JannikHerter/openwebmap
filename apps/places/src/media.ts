@@ -25,6 +25,11 @@ export interface MediaQuery {
   image?: string;
   commons?: string;
   lang: string;
+  /**
+   * For a row of the nearby list: a thumbnail and one line, nothing else (no street photos, no
+   * travel guide), so a list costs Wikimedia a few requests per place, not five.
+   */
+  brief?: boolean;
 }
 
 export interface MediaDeps {
@@ -124,7 +129,7 @@ async function loadMedia(q: MediaQuery, deps: MediaDeps): Promise<PlaceMediaResp
       );
       return { id, json };
     })(),
-    lat !== undefined && lon !== undefined
+    lat !== undefined && lon !== undefined && !q.brief
       ? attempt(() => {
           const d = 0.0007;
           const bbox = [lon - d, lat - d * 0.65, lon + d, lat + d * 0.65]
@@ -180,7 +185,7 @@ async function loadMedia(q: MediaQuery, deps: MediaDeps): Promise<PlaceMediaResp
   }
 
   const uniqueFiles = [...new Set(files)].slice(0, 5);
-  const guideArticle = wikivoyage;
+  const guideArticle = q.brief ? undefined : wikivoyage;
   const [imageinfo, summary, guide] = await Promise.all([
     uniqueFiles.length
       ? attempt(() =>
@@ -221,10 +226,16 @@ async function loadMedia(q: MediaQuery, deps: MediaDeps): Promise<PlaceMediaResp
         smallSrc ?? (src.includes("/960px-") ? src.replace("/960px-", "/500px-") : undefined);
       if (small && allowedSource(small))
         photo.smallUrl = proxyUrl(deps.publicPrefix, deps.secret, small);
+      // and a list row's (120 px is a standard width too; a 48 px square at twice the pixels)
+      const thumb = src.includes("/960px-") ? src.replace("/960px-", "/120px-") : undefined;
+      if (thumb && allowedSource(thumb))
+        photo.thumbUrl = proxyUrl(deps.publicPrefix, deps.secret, thumb);
       return photo;
     });
 
   const result: PlaceMediaResponse = { photos };
+  if (wikidataDescription)
+    result.summary = wikidataDescription.charAt(0).toUpperCase() + wikidataDescription.slice(1);
   const parsed = summary ? parseWikipediaSummary(summary) : undefined;
   if (parsed && wikipedia) {
     const description: PlaceDescription = {

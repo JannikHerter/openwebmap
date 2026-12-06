@@ -189,6 +189,32 @@ describe("getMedia", () => {
     expect(fetched.every((u) => /wikidata|wikimedia|wikipedia|panoramax/.test(u))).toBe(true);
   });
 
+  it("answers a list row briefly: a thumbnail and one line, no street photos", async () => {
+    const fetched: string[] = [];
+    const media = await getMedia(
+      // a position too (it must not lead to a Panoramax search)
+      { lat: FRUEH[1] + 0.001, lon: FRUEH[0], wikidata: "Q153852", lang: "de", brief: true },
+      {
+        userAgent: "test",
+        secret: "s",
+        publicPrefix: "/api/places",
+        fetchJson: async (url) => {
+          fetched.push(url);
+          if (url.includes("wikidata.org")) return fixture("wikidata-entity.json");
+          if (url.includes("prop=imageinfo")) return fixture("commons-imageinfo.json");
+          if (url.includes("wikipedia.org")) return fixture("wikipedia-summary.json");
+          throw new Error(`unexpected ${url}`);
+        },
+      },
+    );
+    expect(fetched.some((u) => /panoramax|wikivoyage/.test(u))).toBe(false);
+    const photo = media.photos[0];
+    expect(photo?.source).toBe("Wikimedia Commons");
+    const thumb = new URL(photo?.thumbUrl ?? "", "http://x").searchParams.get("src") ?? "";
+    expect(thumb).toMatch(/\/120px-/);
+    expect(media.summary).toMatch(/^[A-ZÄÖÜ]/);
+  });
+
   const answer =
     (responses: Record<string, string>, fetched: string[] = []) =>
     async (url: string) => {

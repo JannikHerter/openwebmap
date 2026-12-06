@@ -13,6 +13,7 @@ import type { TransitItinerary } from "./transit/motis.ts";
 export type CategoryId =
   | "restaurant"
   | "cafe"
+  | "sights"
   | "supermarket"
   | "fuel"
   | "charging"
@@ -27,7 +28,8 @@ export type CategoryId =
   | "bakery"
   | "hairdresser"
   | "doctors"
-  | "bank";
+  | "bank"
+  | "museum";
 
 export type View =
   | "home"

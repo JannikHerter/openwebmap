@@ -11,7 +11,26 @@ export interface CategoryDef {
   osmTags: string[];
   /** Only asked for by a word in the search ("Metzger"): no chip of its own. */
   searchOnly?: boolean;
+  /**
+   * Places people choose between (where to eat, what to see): the list puts notable ones first
+   * (nearbyRank.ts). Without it, nearest first (a pharmacy, a cash machine).
+   */
+  ranked?: boolean;
 }
+
+/** The kinds of sights of "Things to do" (Protomaps `pois.kind`, OSM values). */
+const SIGHT_KINDS = [
+  "attraction",
+  "museum",
+  "viewpoint",
+  "zoo",
+  "theme_park",
+  "aquarium",
+  "gallery",
+  "castle",
+  "monument",
+  "park",
+];
 
 export const CATEGORIES: CategoryDef[] = [
   {
@@ -20,6 +39,7 @@ export const CATEGORIES: CategoryDef[] = [
     icon: "food",
     kinds: ["restaurant", "fast_food", "food_court"],
     osmTags: ["amenity:restaurant", "amenity:fast_food", "amenity:food_court"],
+    ranked: true,
   },
   {
     id: "cafe",
@@ -27,6 +47,27 @@ export const CATEGORIES: CategoryDef[] = [
     icon: "cafe",
     kinds: ["cafe", "bakery", "ice_cream"],
     osmTags: ["amenity:cafe", "shop:bakery", "amenity:ice_cream"],
+    ranked: true,
+  },
+  {
+    id: "sights",
+    label: "sights",
+    icon: "camera",
+    kinds: SIGHT_KINDS,
+    // memorials and artworks are left out: thousands of Stolpersteine and small sculptures
+    osmTags: [
+      "tourism:attraction",
+      "tourism:museum",
+      "tourism:viewpoint",
+      "tourism:zoo",
+      "tourism:theme_park",
+      "tourism:aquarium",
+      "tourism:gallery",
+      "historic:castle",
+      "historic:monument",
+      "leisure:park",
+    ],
+    ranked: true,
   },
   {
     id: "supermarket",
@@ -63,6 +104,7 @@ export const CATEGORIES: CategoryDef[] = [
     icon: "bed",
     kinds: ["hotel", "hostel", "guest_house", "motel"],
     osmTags: ["tourism:hotel", "tourism:hostel", "tourism:guest_house", "tourism:motel"],
+    ranked: true,
   },
   { id: "atm", label: "atm", icon: "atm", kinds: ["atm"], osmTags: ["amenity:atm"] },
   {
@@ -120,6 +162,15 @@ export const CATEGORIES: CategoryDef[] = [
     osmTags: ["amenity:bank"],
     searchOnly: true,
   },
+  {
+    id: "museum",
+    label: "museum",
+    icon: "landmark",
+    kinds: ["museum", "gallery"],
+    osmTags: ["tourism:museum", "tourism:gallery"],
+    searchOnly: true,
+    ranked: true,
+  },
 ];
 
 const ICON_BY_VALUE: Record<string, string> = {
@@ -160,6 +211,15 @@ const ICON_BY_VALUE: Record<string, string> = {
   tram_stop: "tram",
   bus_stop: "bus",
   bus_station: "bus",
+  museum: "landmark",
+  gallery: "landmark",
+  attraction: "camera",
+  viewpoint: "camera",
+  zoo: "camera",
+  theme_park: "camera",
+  aquarium: "camera",
+  castle: "camera",
+  monument: "camera",
 };
 
 /** Icon for an OSM "key=value" category. */
@@ -397,6 +457,25 @@ const TERMS: Record<CategoryId, string[]> = {
     "medecins",
   ],
   bank: ["bank", "banken", "banks", "banque", "banques"],
+  sights: [
+    "things to do",
+    "sights",
+    "sightseeing",
+    "attractions",
+    "tourist attractions",
+    "sehenswurdigkeiten",
+    "sehenswurdigkeit",
+    "ausflugsziele",
+    "bezienswaardigheden",
+    "bezienswaardigheid",
+    "wat te doen",
+    "a voir",
+    "a faire",
+    "que faire",
+    "attractions touristiques",
+    "lieux a visiter",
+  ],
+  museum: ["museum", "museums", "museen", "musea", "musee", "musees", "galerie", "gallery"],
 };
 
 const NEARBY_SUFFIX =

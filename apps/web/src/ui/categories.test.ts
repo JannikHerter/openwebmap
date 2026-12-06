@@ -36,6 +36,17 @@ describe("matchCategory", () => {
     expect(matchCategory("Bank")).toBe("bank");
   });
 
+  it("understands things to do and museums", () => {
+    expect(matchCategory("Sehenswürdigkeiten")).toBe("sights");
+    expect(matchCategory("things to do")).toBe("sights");
+    expect(matchCategory("bezienswaardigheden")).toBe("sights");
+    expect(matchCategory("que faire")).toBe("sights");
+    expect(matchCategory("Museum")).toBe("museum");
+    expect(matchCategory("musées")).toBe("museum");
+    // a museum's name is a name
+    expect(matchCategory("Museum Ludwig")).toBeUndefined();
+  });
+
   it("matches while typing, but not names or short input", () => {
     expect(matchCategory("tanks")).toBe("fuel");
     expect(matchCategory("Hotel Adlon")).toBeUndefined();
