@@ -4,6 +4,8 @@ import kotlinx.serialization.Serializable
 import org.openwebmap.app.core.geo.BBox
 import org.openwebmap.app.core.geo.LngLat
 import org.openwebmap.app.core.geo.distanceM
+import java.time.Instant
+import java.time.ZoneId
 import java.util.Locale
 
 /*
@@ -44,10 +46,37 @@ val PARKING_SOURCES = mapOf("mobidata-bw" to "via MobiData BW (DL-DE-BY-2.0, CC 
 /** Answers of the last minute are reused (counts change every few minutes). */
 private const val REUSE_MS = 60_000L
 
+/**
+ * How full a car park usually is per hour of the week, learnt by the places service from the
+ * operator's live counts, not from visitors (`/v1/parking/typical`; packages/shared
+ * "ParkingTypical"). [week]: weekday (0 = Monday) × hour, percent taken, null where unknown.
+ */
+@Serializable
+data class ParkingTypical(val id: String, val week: List<List<Int?>> = emptyList(), val since: String = "")
+
+/** The typical values are learnt over weeks: asked again after an hour (as the service's cache header). */
+private const val TYPICAL_MS = 3_600_000L
+
 class ParkingApi(private val http: Http, private val nowMs: () -> Long = System::currentTimeMillis) {
     private class Recent(val box: BBox, val at: Long, val sites: List<ParkingSite>)
 
     private val recent = ArrayList<Recent>()
+    private val typicals = HashMap<String, Pair<Long, ParkingTypical?>>()
+
+    /** How full a car park usually is (web: parking.ts `fetchTypical`); null while it isn't known. */
+    suspend fun typical(id: String): ParkingTypical? {
+        val now = nowMs()
+        synchronized(typicals) { typicals[id]?.takeIf { now - it.first < TYPICAL_MS } }?.let { return it.second }
+        val res = try {
+            http.get("/api/places/v1/parking/typical", listOf("id" to id))
+        } catch (_: ApiException) {
+            return null
+        }
+        // 404: not counted on enough days yet; remembered as well, for the hour
+        val typical = if (res.ok) runCatching { lenientJson.decodeFromString<ParkingTypical>(res.body) }.getOrNull()?.takeIf { it.week.size == 7 } else null
+        synchronized(typicals) { typicals[id] = now to typical }
+        return typical
+    }
 
     /** The car parks with live counts in a box; none when the service has no answer. */
     suspend fun inBox(box: BBox): List<ParkingSite> {
@@ -131,3 +160,59 @@ fun freeLabel(site: ParkingSite): FreeSpaces? {
     return FreeSpaces(if (site.full == true) 0 else free, site.capacity?.takeIf { it > 0 })
 }
 
+
+/** The region's time zone: DE, NL, BE and LU share it (packages/shared week.ts). */
+private val REGION_ZONE: ZoneId = ZoneId.of("Europe/Berlin")
+
+/** Weekday (0 = Monday) and hour (0–23) in the region's local time (web: shared `weekHour`). */
+data class WeekHour(val day: Int, val hour: Int)
+
+fun weekHour(ms: Long): WeekHour {
+    val t = Instant.ofEpochMilli(ms).atZone(REGION_ZONE)
+    return WeekHour(t.dayOfWeek.value - 1, t.hour)
+}
+
+/** The live count's share of spaces taken, in percent (web: `percentTaken`). */
+fun percentTaken(site: ParkingSite): Int? {
+    val capacity = site.capacity?.takeIf { it > 0 } ?: return null
+    if (site.open == false) return null
+    if (site.full == true) return 100
+    val free = site.free ?: return null
+    return Math.round((1 - free.toDouble() / capacity).coerceIn(0.0, 1.0) * 100).toInt()
+}
+
+enum class Usual { FULLER, EMPTIER, USUAL }
+
+data class NowVsUsual(val now: Int, val usual: Int, val verdict: Usual)
+
+/** Percentage points a live count must differ by to be "fuller/emptier than usual". */
+private const val UNUSUAL_POINTS = 15
+
+/** Right now against the usual for this hour (web: `nowVsUsual`); null without both. */
+fun nowVsUsual(site: ParkingSite, typical: ParkingTypical, nowMs: Long): NowVsUsual? {
+    val live = percentTaken(site) ?: return null
+    val (day, hour) = weekHour(nowMs)
+    val usual = typical.week.getOrNull(day)?.getOrNull(hour) ?: return null
+    val diff = live - usual
+    val verdict = when {
+        diff >= UNUSUAL_POINTS -> Usual.FULLER
+        diff <= -UNUSUAL_POINTS -> Usual.EMPTIER
+        else -> Usual.USUAL
+    }
+    return NowVsUsual(live, usual, verdict)
+}
+
+/** The hours with a typical value on any day: one axis for every day (web: `hourRange`). */
+fun hourRange(typical: ParkingTypical): IntRange? {
+    var first = 24
+    var last = -1
+    for (day in typical.week) {
+        day.forEachIndexed { h, v ->
+            if (v != null) {
+                first = minOf(first, h)
+                last = maxOf(last, h)
+            }
+        }
+    }
+    return if (last < 0) null else first..last
+}

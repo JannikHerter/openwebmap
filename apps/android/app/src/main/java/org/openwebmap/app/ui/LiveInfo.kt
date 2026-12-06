@@ -1,17 +1,39 @@
 package org.openwebmap.app.ui
 
+import android.text.format.DateFormat
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -21,7 +43,18 @@ import org.openwebmap.app.R
 import org.openwebmap.app.core.api.ChargeLocation
 import org.openwebmap.app.core.api.PARKING_SOURCES
 import org.openwebmap.app.core.api.ParkingSite
+import org.openwebmap.app.core.api.ParkingTypical
+import org.openwebmap.app.core.api.Usual
 import org.openwebmap.app.core.api.freeLabel
+import org.openwebmap.app.core.api.hourRange
+import org.openwebmap.app.core.api.nowVsUsual
+import org.openwebmap.app.core.api.weekHour
+import java.text.NumberFormat
+import java.time.DayOfWeek
+import java.time.LocalDate
+import java.time.LocalTime
+import java.time.format.DateTimeFormatter
+import java.time.format.TextStyle
 import org.openwebmap.app.core.text.Ago
 import org.openwebmap.app.core.text.agoOf
 
@@ -130,9 +163,9 @@ fun ChargingInfo(loc: ChargeLocation, fetched: String?, nowMs: Long) {
     }
 }
 
-/** Free spaces right now at a car park with live counts. */
+/** Free spaces right now at a car park with live counts, and how full it usually is. */
 @Composable
-fun ParkingInfo(site: ParkingSite, nowMs: Long) {
+fun ParkingInfo(site: ParkingSite, nowMs: Long, typical: ParkingTypical? = null) {
     val label = freeLabel(site) ?: return
     val context = LocalContext.current
     Column(Modifier.fillMaxWidth().testTag("parkingInfo")) {
@@ -161,5 +194,102 @@ fun ParkingInfo(site: ParkingSite, nowMs: Long) {
                 modifier = Modifier.padding(horizontal = 4.dp),
             ) { Text(stringResource(R.string.operatorPage)) }
         }
+        typical?.let { UsualOccupancy(site, it, nowMs) }
+    }
+}
+
+/**
+ * "Usually X % full" per hour, like popular times, but learnt from the operator's own live
+ * counts (no visitor data), with the live count against the usual for this hour (web:
+ * parking/UsualOccupancy.tsx).
+ */
+@Composable
+private fun UsualOccupancy(site: ParkingSite, typical: ParkingTypical, nowMs: Long) {
+    val range = hourRange(typical) ?: return
+    val locale = LocalConfiguration.current.locales[0]
+    val today = weekHour(nowMs)
+    var day by rememberSaveable(typical.id) { mutableIntStateOf(today.day) }
+    var picking by remember { mutableStateOf(false) }
+    val dayNames = remember(locale) { DayOfWeek.entries.map { it.getDisplayName(TextStyle.FULL_STANDALONE, locale).replaceFirstChar { c -> c.titlecase(locale) } } }
+    val hourName = remember(locale) { DateTimeFormatter.ofPattern(DateFormat.getBestDateTimePattern(locale, "j"), locale) }
+    fun hour(h: Int) = hourName.format(LocalTime.of(h, 0))
+    val pct = remember(locale) { NumberFormat.getPercentInstance(locale) }
+    fun percent(v: Int) = pct.format(v / 100.0)
+    val dark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
+    val series = if (dark) SERIES_DARK else SERIES_LIGHT
+    val main = series[0]
+    val usualColor = main.copy(alpha = 0.5f)
+    val liveColor = series[1]
+    val compare = nowVsUsual(site, typical, nowMs)?.takeIf { day == today.day }
+    val values = typical.week.getOrNull(day).orEmpty()
+    val known = range.filter { values.getOrNull(it) != null }
+
+    Column(Modifier.fillMaxWidth().padding(top = 8.dp).testTag("usualOccupancy")) {
+        Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(stringResource(R.string.parkingUsual), Modifier.weight(1f).semantics { heading() }, style = MaterialTheme.typography.titleSmall)
+            val dayLabel = "${stringResource(R.string.parkingUsualDay)}: ${dayNames[day]}"
+            Box {
+                TextButton(onClick = { picking = true }, modifier = Modifier.semantics { contentDescription = dayLabel }) { Text(dayNames[day]) }
+                DropdownMenu(picking, { picking = false }) {
+                    dayNames.forEachIndexed { d, name -> DropdownMenuItem(text = { Text(name) }, onClick = { day = d; picking = false }) }
+                }
+            }
+        }
+        compare?.let { c ->
+            val verdict = stringResource(
+                when (c.verdict) {
+                    Usual.FULLER -> R.string.parkingFullerThanUsual
+                    Usual.EMPTIER -> R.string.parkingEmptierThanUsual
+                    Usual.USUAL -> R.string.parkingAsUsual
+                },
+            )
+            Text(
+                "$verdict · ${stringResource(R.string.parkingNowUsual, percent(c.now), percent(c.usual))}",
+                Modifier.padding(horizontal = 16.dp, vertical = 2.dp),
+                style = MaterialTheme.typography.bodyMedium,
+                fontWeight = FontWeight.SemiBold,
+            )
+        }
+        if (known.isEmpty()) {
+            SmallNote(stringResource(R.string.parkingUsualNoData))
+        } else {
+            val peak = known.maxBy { values[it] ?: 0 }
+            val summary = stringResource(R.string.parkingUsualPeak, dayNames[day], hour(peak), percent(values[peak] ?: 0))
+            Row(
+                Modifier.fillMaxWidth().height(64.dp).padding(horizontal = 16.dp).clearAndSetSemantics { contentDescription = summary },
+                horizontalArrangement = Arrangement.spacedBy(2.dp),
+                verticalAlignment = Alignment.Bottom,
+            ) {
+                for (h in range) {
+                    val v = values.getOrNull(h)
+                    val current = day == today.day && h == today.hour
+                    Box(Modifier.weight(1f).fillMaxHeight(), contentAlignment = Alignment.BottomCenter) {
+                        if (v != null) {
+                            Box(Modifier.fillMaxWidth().fillMaxHeight(maxOf(v, 2) / 100f).clip(RoundedCornerShape(topStart = 4.dp, topEnd = 4.dp)).background(if (current) main else usualColor))
+                        }
+                        if (current && compare != null) {
+                            Box(Modifier.fillMaxWidth(0.5f).fillMaxHeight(maxOf(compare.now, 2) / 100f).clip(RoundedCornerShape(topStart = 4.dp, topEnd = 4.dp)).background(liveColor))
+                        }
+                    }
+                }
+            }
+            Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp).clearAndSetSemantics {}, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                for (h in range) {
+                    Box(Modifier.weight(1f)) {
+                        if (h % 6 == 0) Text(hour(h), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, softWrap = false)
+                    }
+                }
+            }
+            if (compare != null) {
+                Row(Modifier.padding(horizontal = 16.dp, vertical = 2.dp).clearAndSetSemantics {}, verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.size(10.dp).clip(RoundedCornerShape(3.dp)).background(usualColor))
+                    Text(" ${stringResource(R.string.parkingUsualLegend)}   ", style = MaterialTheme.typography.labelSmall)
+                    Box(Modifier.size(10.dp).clip(RoundedCornerShape(3.dp)).background(liveColor))
+                    Text(" ${stringResource(R.string.parkingNowLegend)}", style = MaterialTheme.typography.labelSmall)
+                }
+            }
+        }
+        val since = runCatching { LocalDate.parse(typical.since).format(DateTimeFormatter.ofPattern(DateFormat.getBestDateTimePattern(locale, "dMMM"), locale)) }.getOrDefault(typical.since)
+        SmallNote(stringResource(R.string.parkingUsualSource, since))
     }
 }

@@ -424,6 +424,17 @@
     <string name="parkingFreeOne">1 place libre</string>
     <string name="parkingFree">%1$s places libres</string>
     <string name="parkingFull">Complet</string>
+    <string name="parkingUsual">Taux d\'occupation habituel</string>
+    <string name="parkingUsualDay">Jour</string>
+    <string name="parkingFullerThanUsual">Plus plein que d\'habitude</string>
+    <string name="parkingEmptierThanUsual">Moins plein que d\'habitude</string>
+    <string name="parkingAsUsual">Aussi plein que d\'habitude</string>
+    <string name="parkingNowUsual">maintenant %1$s, d\'habitude %2$s</string>
+    <string name="parkingUsualPeak">Généralement le plus plein le %1$s vers %2$s (%3$s)</string>
+    <string name="parkingUsualLegend">d\'habitude</string>
+    <string name="parkingNowLegend">maintenant</string>
+    <string name="parkingUsualNoData">Pas encore compté ce jour-là</string>
+    <string name="parkingUsualSource">Appris des comptages en direct de l\'exploitant depuis le %1$s, pas des visiteurs</string>
     <string name="operatorPage">Page de l\'exploitant</string>
     <string name="chargerFast">Rapide (50 kW+)</string>
     <string name="searchThisArea">Rechercher dans cette zone</string>

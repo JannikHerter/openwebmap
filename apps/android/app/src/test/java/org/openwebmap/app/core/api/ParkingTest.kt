@@ -73,4 +73,61 @@ class ParkingTest {
         http.on("/api/places/v1/parking") { throw ApiException("no connection") }
         assertEquals(emptyList<ParkingSite>(), api.inBox(BBox(6.9, 50.9, 7.0, 51.0)))
     }
+
+    // ---- how full it usually is (web: parking.test.ts "usual occupancy") ----
+
+    /** Saturday 2026-12-05 14:10 in Berlin. */
+    private val sat14 = java.time.Instant.parse("2026-12-05T13:10:00Z").toEpochMilli()
+    private val typical = ParkingTypical(
+        "a",
+        List(7) { d -> List(24) { h -> if (d == 5 && h == 14) 60 else if (d == 0 && h == 7) 20 else if (d == 3 && h == 22) 10 else null } },
+        "2026-11-20",
+    )
+
+    @Test
+    fun `uses the region's local time, Monday first`() {
+        assertEquals(WeekHour(5, 14), weekHour(sat14))
+        // summer time: 12:00 UTC is 14:00 in Berlin
+        assertEquals(WeekHour(0, 14), weekHour(java.time.Instant.parse("2026-07-06T12:00:00Z").toEpochMilli()))
+        assertEquals(0, weekHour(java.time.Instant.parse("2026-12-06T23:30:00Z").toEpochMilli()).day)
+    }
+
+    @Test
+    fun `compares the live count with the usual for this hour`() {
+        // 300 spaces, 30 free: 90 % taken against a usual 60 %
+        assertEquals(NowVsUsual(90, 60, Usual.FULLER), nowVsUsual(site("a", LngLat(0.0, 0.0), 30), typical, sat14))
+        assertEquals(Usual.USUAL, nowVsUsual(site("a", LngLat(0.0, 0.0), 120), typical, sat14)?.verdict)
+        assertEquals(Usual.EMPTIER, nowVsUsual(site("a", LngLat(0.0, 0.0), 270), typical, sat14)?.verdict)
+        // an hour without a usual value, or no live count: no verdict
+        assertNull(nowVsUsual(site("a", LngLat(0.0, 0.0), 30), typical, sat14 + 3_600_000))
+        assertNull(nowVsUsual(site("a", LngLat(0.0, 0.0)), typical, sat14))
+    }
+
+    @Test
+    fun `reads closed and full car parks`() {
+        assertNull(percentTaken(site("a", LngLat(0.0, 0.0), 30).copy(open = false)))
+        assertEquals(100, percentTaken(site("a", LngLat(0.0, 0.0), 30).copy(full = true)))
+    }
+
+    @Test
+    fun `uses one hour axis for the whole week`() {
+        assertEquals(7..22, hourRange(typical))
+        assertNull(hourRange(typical.copy(week = List(7) { List(24) { null } })))
+    }
+
+    @Test
+    fun `asks for the usual once an hour, also when it isn't known yet`() = runTest {
+        var known = false
+        http.on("/api/places/v1/parking/typical") { if (known) ok("""{"id":"rdw:1","week":${List(7) { List(24) { 40 } }},"since":"2026-11-20"}""") else HttpResponse(404, "{}") }
+        assertNull(api.typical("rdw:1"))
+        assertEquals("rdw:1", http.to("/api/places/v1/parking/typical").single().param("id"))
+        known = true
+        // the 404 is remembered for the hour
+        assertNull(api.typical("rdw:1"))
+        now += 3_601_000
+        assertEquals(40, api.typical("rdw:1")?.week?.get(3)?.get(12))
+        assertEquals(2, http.to("/api/places/v1/parking/typical").size)
+        api.typical("rdw:1")
+        assertEquals(2, http.to("/api/places/v1/parking/typical").size)
+    }
 }
