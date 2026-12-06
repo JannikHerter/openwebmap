@@ -5,6 +5,7 @@ import { formatTime } from "../lib/format.ts";
 import { language, t } from "../lib/i18n.ts";
 import { isCarPark, ParkingInfo } from "../parking/ParkingInfo.tsx";
 import { lookupPlace, type Place } from "../search/photon.ts";
+import { plusCodeOf } from "../search/plusCode.ts";
 import { useDispatch } from "../state.tsx";
 import { StreetViewer } from "../street/StreetViewer.tsx";
 import { Departures } from "../transit/Departures.tsx";
@@ -80,6 +81,7 @@ export function PlaceCard({ place }: { place: Place }) {
   const [saved, setSaved] = useSaved();
   const [opening, setOpening] = useState<OpeningInfo | undefined>();
   const [copied, setCopied] = useState(false);
+  const [codeCopied, setCodeCopied] = useState(false);
   const [lookupFailed, setLookupFailed] = useState(false);
   const heading = useRef<HTMLHeadingElement>(null);
   // a chosen search result leaves focus nowhere (the field closes): continue on the card
@@ -151,6 +153,18 @@ export function PlaceCard({ place }: { place: Place }) {
     } catch {
       // copying not allowed here (permissions, insecure context): show it to copy by hand
       window.prompt(t("copyThisLink"), url);
+    }
+  }
+
+  const plusCode = plusCodeOf(place.lngLat);
+  async function copyPlusCode() {
+    try {
+      if (!navigator.clipboard) throw new Error("no clipboard");
+      await navigator.clipboard.writeText(plusCode);
+      setCodeCopied(true);
+      setTimeout(() => setCodeCopied(false), 2000);
+    } catch {
+      window.prompt(t("plusCode"), plusCode);
     }
   }
 
@@ -286,6 +300,25 @@ export function PlaceCard({ place }: { place: Place }) {
             <span>{place.address}</span>
           </li>
         ) : null}
+        <li className="place-plus-code">
+          <Icon name="plusCode" />
+          <span>
+            <span className="visually-hidden">{t("plusCode")}: </span>
+            {plusCode}
+          </span>
+          <button
+            type="button"
+            className="icon-button small"
+            aria-label={t("copyPlusCode")}
+            title={t("copyPlusCode")}
+            onClick={() => void copyPlusCode()}
+          >
+            <Icon name="copy" size={16} />
+          </button>
+          <span className="muted" role="status">
+            {codeCopied ? t("copied") : ""}
+          </span>
+        </li>
         {tags.opening_hours ? (
           <li>
             <Icon name="clock" />

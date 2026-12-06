@@ -118,6 +118,9 @@
     <string name="moveUp">Monter</string>
     <string name="mute">Couper le guidage vocal</string>
     <string name="myLocation">Votre position</string>
+    <string name="plusCode">Plus Code</string>
+    <string name="copyPlusCode">Copier le Plus Code</string>
+    <string name="plusCodeCopied">Plus Code copié</string>
     <string name="navServiceRefused">Ouvrez OpenWebMap sur votre téléphone dès que vous pouvez le faire en toute sécurité : sinon la position risque de ne plus être mise à jour.</string>
     <string name="navigation">Navigation</string>
     <string name="navigationRunning">Navigation en cours</string>

@@ -119,6 +119,9 @@
     <string name="moveUp">Move up</string>
     <string name="mute">Mute voice guidance</string>
     <string name="myLocation">Your location</string>
+    <string name="plusCode">Plus code</string>
+    <string name="copyPlusCode">Copy plus code</string>
+    <string name="plusCodeCopied">Plus code copied</string>
     <string name="navServiceRefused">When it is safe, open OpenWebMap on your phone: the position may stop updating otherwise.</string>
     <string name="navigation">Navigation</string>
     <string name="navigationRunning">Navigation is running</string>

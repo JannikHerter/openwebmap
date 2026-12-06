@@ -54,6 +54,7 @@ const ICONS: Record<string, string> = {
   globe: "globe",
   clock: "clock",
   pin: "map-pin",
+  plus_code: "grid-3x3",
   food: "utensils",
   cafe: "coffee",
   cart: "shopping-basket",

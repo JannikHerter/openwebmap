@@ -950,6 +950,13 @@ details[open] > summary:not(.plain)::after {
   margin-top: 1px;
 }
 
+/* the code and its copy button on one line, the button no taller than the other rows */
+.place-details li.place-plus-code {
+  align-items: center;
+  gap: 8px 14px;
+  padding-block: 7px;
+}
+
 .oh-state.open {
   color: var(--ok);
   font-weight: 600;

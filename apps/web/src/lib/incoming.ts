@@ -1,4 +1,5 @@
 import { parseCoordinates } from "../search/coords.ts";
+import { findPlusCode, plusCodeSpot } from "../search/plusCode.ts";
 import type { LngLat } from "./geo.ts";
 
 /**
@@ -97,6 +98,17 @@ export function parseShared(title: string, text: string, link: string): Incoming
   }
   const typed = parseCoordinates(words.trim());
   if (typed) return title.trim() ? { lngLat: typed, name: title.trim() } : { lngLat: typed };
+  // a plus code: a full one is the spot, a short one ("9V5P+X3 Amsterdam") is searched for
+  // with its line, which names the town it is near
+  for (const line of words.split("\n")) {
+    const plus = findPlusCode(line);
+    if (!plus) continue;
+    const at = plus.full ? plusCodeSpot(plus.code) : undefined;
+    // named by the title, or the line above ("Rijksmuseum\n9F469V5P+X3")
+    const label = line.trim() === firstLine ? title.trim() : name;
+    if (at) return label ? { lngLat: at, name: label } : { lngLat: at };
+    return { query: line.trim().slice(0, 200) };
+  }
   if (/^geo:/i.test(text.trim())) return parseGeoUri(text.trim());
   // only a link we can't read (a short link): shown in the search box, which says "no
   // results", rather than an app that opens as if nothing was shared

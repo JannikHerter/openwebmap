@@ -15,6 +15,7 @@
 - [data-sources/weather.md](data-sources/weather.md) — weather warnings, rain radar, air quality
 - [data-sources/places.md](data-sources/places.md) — photos, descriptions, reviews (reading and writing), street photos
 - [data-sources/map-layers.md](data-sources/map-layers.md) — our own hiking, cycling and indoor tiles
+- [data-sources/plus-codes.md](data-sources/plus-codes.md) — plus codes (Open Location Code) in search, place cards and shared text
 - [data-sources/licence-requests.md](data-sources/licence-requests.md) — open licence questions and who was asked, registrations (Mobilithek)
 - [roadmap.md](roadmap.md)
 - [decisions/](decisions/) — architecture decision records (ADRs)

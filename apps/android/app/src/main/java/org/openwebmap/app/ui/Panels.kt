@@ -1,6 +1,10 @@
 package org.openwebmap.app.ui
 
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Intent
+import android.os.Build
+import android.widget.Toast
 import android.net.Uri
 import androidx.annotation.DrawableRes
 import androidx.compose.foundation.BorderStroke
@@ -66,6 +70,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
+import org.openwebmap.app.core.text.plusCodeOf
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
@@ -533,7 +538,7 @@ private fun PlacePanel(vm: AppViewModel, ui: UiState, place: Place, saved: Place
         val hours = place.tags["opening_hours"]
         val phone = place.tags["phone"] ?: place.tags["contact:phone"]
         val website = (place.tags["website"] ?: place.tags["contact:website"])?.takeIf { it.startsWith("https://") || it.startsWith("http://") }
-        if (hours != null || phone != null || website != null) HorizontalDivider(Modifier.padding(top = 12.dp))
+        HorizontalDivider(Modifier.padding(top = 12.dp))
         hours?.let { value ->
             // "open now" where the hours are simple enough to work out; the value itself always
             openState(value)?.let { (open, text) ->
@@ -551,7 +556,7 @@ private fun PlacePanel(vm: AppViewModel, ui: UiState, place: Place, saved: Place
                 R.drawable.ic_clock,
                 stringResource(R.string.openingHours),
                 displayHours(value, locale, stringResource(R.string.publicHolidays), stringResource(R.string.closedNow)),
-                if (simple) ({ showWeek = !showWeek }) else null,
+                onClick = if (simple) ({ showWeek = !showWeek }) else null,
             )
             if (simple && showWeek) WeekHours(value)
         }
@@ -566,6 +571,15 @@ private fun PlacePanel(vm: AppViewModel, ui: UiState, place: Place, saved: Place
             DetailRow(R.drawable.ic_globe, stringResource(R.string.website), url.removePrefix("https://").removePrefix("http://").trimEnd('/')) {
                 runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, url.toUri())) }
             }
+        }
+        // its plus code, copied by a tap (web: PlaceCard's `place-plus-code`)
+        val plusCode = remember(place.lngLat) { plusCodeOf(place.lngLat) }
+        val copyPlusCode = stringResource(R.string.copyPlusCode)
+        val plusCodeCopied = stringResource(R.string.plusCodeCopied)
+        DetailRow(R.drawable.ic_plus_code, stringResource(R.string.plusCode), plusCode, Modifier.testTag("plusCode"), actionLabel = copyPlusCode) {
+            context.getSystemService(ClipboardManager::class.java)?.setPrimaryClip(ClipData.newPlainText(plusCode, plusCode))
+            // Android 13 on shows what was copied itself
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) Toast.makeText(context, plusCodeCopied, Toast.LENGTH_SHORT).show()
         }
         // what our servers know about it, each as it arrives
         val extras = ui.placeExtras.takeIf { it.id == place.id }
@@ -646,9 +660,16 @@ private fun PlacePanel(vm: AppViewModel, ui: UiState, place: Place, saved: Place
 }
 
 @Composable
-private fun DetailRow(@DrawableRes icon: Int, label: String, value: String, onClick: (() -> Unit)?) {
+private fun DetailRow(
+    @DrawableRes icon: Int,
+    label: String,
+    value: String,
+    modifier: Modifier = Modifier,
+    actionLabel: String = label,
+    onClick: (() -> Unit)?,
+) {
     Row(
-        Modifier.fillMaxWidth().then(if (onClick != null) Modifier.clickable(role = Role.Button, onClickLabel = label, onClick = onClick) else Modifier)
+        modifier.fillMaxWidth().then(if (onClick != null) Modifier.clickable(role = Role.Button, onClickLabel = actionLabel, onClick = onClick) else Modifier)
             .heightIn(min = 48.dp).padding(horizontal = 16.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {

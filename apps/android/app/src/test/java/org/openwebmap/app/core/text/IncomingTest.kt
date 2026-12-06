@@ -155,6 +155,16 @@ class IncomingTest {
     // ---- shared texts ----
 
     @Test
+    fun `takes a full plus code from shared text, and searches for a short one`() {
+        val museum = parseShared("", "Rijksmuseum\n9F469V5P+X3") as Incoming.Spot
+        assertEquals("Rijksmuseum", museum.name)
+        assertEquals(52.36, museum.lngLat.lat, 0.0005)
+        assertEquals(4.8852, museum.lngLat.lon, 0.0005)
+        assertEquals(null, (parseShared("", "9F4MG9WG+") as Incoming.Spot).name)
+        assertEquals(Incoming.Query("F9VQ+93 Berlin, Germany"), parseShared("", "Curry 36\nF9VQ+93 Berlin, Germany"))
+    }
+
+    @Test
     fun `uses the link's coordinates and the shared name`() {
         assertEquals(
             spot(6.9583, 50.9413, "Kölner Dom"),

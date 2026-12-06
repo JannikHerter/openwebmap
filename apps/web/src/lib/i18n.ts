@@ -323,6 +323,9 @@ const en = {
   searchOffline: "You're offline: search needs a connection.",
   routeOffline: "You're offline: directions need a connection.",
   coordinates: "Coordinates",
+  plusCode: "Plus code",
+  copyPlusCode: "Copy plus code",
+  copied: "Copied",
   locationUnavailable:
     "Your location isn't available (not allowed or no fix). Type a place instead.",
   tilesUnavailable: "The map can't be loaded right now.",
@@ -1030,6 +1033,9 @@ const de: Dictionary = {
   searchOffline: "Sie sind offline: die Suche braucht eine Verbindung.",
   routeOffline: "Sie sind offline: die Routenplanung braucht eine Verbindung.",
   coordinates: "Koordinaten",
+  plusCode: "Plus Code",
+  copyPlusCode: "Plus Code kopieren",
+  copied: "Kopiert",
   locationUnavailable:
     "Ihr Standort ist nicht verfügbar (nicht erlaubt oder kein Signal). Geben Sie stattdessen einen Ort ein.",
   tilesUnavailable: "Die Karte kann gerade nicht geladen werden.",
@@ -1734,6 +1740,9 @@ const nl: Dictionary = {
   searchOffline: "Je bent offline: zoeken heeft een verbinding nodig.",
   routeOffline: "Je bent offline: routeplanning heeft een verbinding nodig.",
   coordinates: "Coördinaten",
+  plusCode: "Pluscode",
+  copyPlusCode: "Pluscode kopiëren",
+  copied: "Gekopieerd",
   locationUnavailable:
     "Je locatie is niet beschikbaar (niet toegestaan of geen signaal). Typ in plaats daarvan een plaats.",
   tilesUnavailable: "De kaart kan nu niet worden geladen.",
@@ -2445,6 +2454,9 @@ const fr: Dictionary = {
   searchOffline: "Vous êtes hors ligne : la recherche nécessite une connexion.",
   routeOffline: "Vous êtes hors ligne : les itinéraires nécessitent une connexion.",
   coordinates: "Coordonnées",
+  plusCode: "Plus Code",
+  copyPlusCode: "Copier le Plus Code",
+  copied: "Copié",
   locationUnavailable:
     "Votre position n'est pas disponible (non autorisée ou pas de signal). Saisissez plutôt un lieu.",
   tilesUnavailable: "La carte ne peut pas être chargée pour le moment.",

@@ -56,6 +56,22 @@ describe("coordinatesInLink", () => {
 });
 
 describe("parseShared", () => {
+  it("takes a full plus code as the spot, and the line above as its name", () => {
+    const shared = parseShared("", "Rijksmuseum\n9F469V5P+X3", "");
+    expect(shared && "name" in shared ? shared.name : undefined).toBe("Rijksmuseum");
+    const at = shared && "lngLat" in shared ? shared.lngLat : [0, 0];
+    expect(at[1]).toBeCloseTo(52.36, 3);
+    expect(at[0]).toBeCloseTo(4.8852, 3);
+    const bare = parseShared("", "9F4MG9WG+", "");
+    expect(bare && "lngLat" in bare && !("name" in bare)).toBe(true);
+  });
+
+  it("searches for a short plus code with the town it names", () => {
+    expect(parseShared("", "Curry 36\nF9VQ+93 Berlin, Germany", "")).toEqual({
+      query: "F9VQ+93 Berlin, Germany",
+    });
+  });
+
   it("uses the link's coordinates and the shared name", () => {
     expect(
       parseShared(
