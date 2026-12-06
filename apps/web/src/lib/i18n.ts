@@ -234,7 +234,15 @@ const en = {
   radarFramesLoading: "Loading the rain radar…",
   trafficUnavailable: "Live traffic can't be loaded right now.",
   liveQrNote: "Anyone who scans this sees your live location until sharing ends.",
-  writeFirstReview: "Write the first open review",
+  rateIt: "Rate it:",
+  arrivalRate: "How was {name}?",
+  arrivalRatePublic:
+    "Published openly (Mangrove, CC BY 4.0), signed on this device. Can't be taken back completely.",
+  reviewPromptOff: "Don't ask after trips",
+  ratingInList: "{n} of 5 stars, {count} open reviews",
+  ratingInList1: "{n} of 5 stars, 1 open review",
+  hotelStars: "{n} stars",
+  hotelStarsSuperior: "{n} stars superior",
   avoidPlannedImpossible:
     "The planned closures can't be avoided on this trip: this is the normal route.",
   avoidPlannedOne: "Avoids 1 planned closure",
@@ -986,7 +994,15 @@ const de: Dictionary = {
   radarFramesLoading: "Regenradar wird geladen…",
   trafficUnavailable: "Die Verkehrslage kann gerade nicht geladen werden.",
   liveQrNote: "Wer diesen Code scannt, sieht Ihren Live-Standort, bis das Teilen endet.",
-  writeFirstReview: "Erste offene Bewertung schreiben",
+  rateIt: "Bewerten:",
+  arrivalRate: "Wie war es bei {name}?",
+  arrivalRatePublic:
+    "Wird offen veröffentlicht (Mangrove, CC BY 4.0), signiert auf diesem Gerät. Lässt sich nicht vollständig zurücknehmen.",
+  reviewPromptOff: "Nach Fahrten nicht mehr fragen",
+  ratingInList: "{n} von 5 Sternen, {count} offene Bewertungen",
+  ratingInList1: "{n} von 5 Sternen, 1 offene Bewertung",
+  hotelStars: "{n} Sterne",
+  hotelStarsSuperior: "{n} Sterne Superior",
   avoidPlannedImpossible:
     "Die geplanten Sperrungen lassen sich auf dieser Fahrt nicht umfahren: Das ist die normale Route.",
   avoidPlannedOne: "Umfährt 1 geplante Sperrung",
@@ -1738,7 +1754,15 @@ const nl: Dictionary = {
   radarFramesLoading: "Buienradar wordt geladen…",
   trafficUnavailable: "De actuele verkeersinformatie kan nu niet worden geladen.",
   liveQrNote: "Wie deze code scant, ziet je live locatie tot het delen stopt.",
-  writeFirstReview: "Eerste open beoordeling schrijven",
+  rateIt: "Beoordeel:",
+  arrivalRate: "Hoe was {name}?",
+  arrivalRatePublic:
+    "Wordt openbaar gepubliceerd (Mangrove, CC BY 4.0), ondertekend op dit apparaat. Niet volledig terug te nemen.",
+  reviewPromptOff: "Niet meer vragen na ritten",
+  ratingInList: "{n} van 5 sterren, {count} open beoordelingen",
+  ratingInList1: "{n} van 5 sterren, 1 open beoordeling",
+  hotelStars: "{n} sterren",
+  hotelStarsSuperior: "{n} sterren superior",
   avoidPlannedImpossible:
     "De geplande afsluitingen zijn op deze rit niet te vermijden: dit is de normale route.",
   avoidPlannedOne: "Vermijdt 1 geplande afsluiting",
@@ -2494,7 +2518,15 @@ const fr: Dictionary = {
   trafficUnavailable: "Le trafic en direct ne peut pas être chargé pour le moment.",
   liveQrNote:
     "Toute personne qui scanne ce code voit votre position en direct jusqu'à la fin du partage.",
-  writeFirstReview: "Écrire le premier avis ouvert",
+  rateIt: "Noter :",
+  arrivalRate: "Comment était {name} ?",
+  arrivalRatePublic:
+    "Publié ouvertement (Mangrove, CC BY 4.0), signé sur cet appareil. Ne peut pas être entièrement retiré.",
+  reviewPromptOff: "Ne plus demander après les trajets",
+  ratingInList: "{n} sur 5 étoiles, {count} avis ouverts",
+  ratingInList1: "{n} sur 5 étoiles, 1 avis ouvert",
+  hotelStars: "{n} étoiles",
+  hotelStarsSuperior: "{n} étoiles supérieur",
   avoidPlannedImpossible:
     "Les fermetures prévues ne peuvent pas être évitées sur ce trajet : voici l'itinéraire normal.",
   avoidPlannedOne: "Évite 1 fermeture prévue",

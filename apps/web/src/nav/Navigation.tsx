@@ -21,6 +21,7 @@ import { writeStored } from "../lib/storage.ts";
 import { gl } from "../map/gl.ts";
 import { useMap } from "../map/MapView.tsx";
 import { BASEMAP_SOURCE } from "../map/style.ts";
+import { ArrivalRating } from "../place/ArrivalRating.tsx";
 import type { Place } from "../search/photon.ts";
 import { useAppState, useDispatch } from "../state.tsx";
 import { eventTitle } from "../traffic/labels.ts";
@@ -863,6 +864,7 @@ export function Navigation() {
                     .join(" · ")}
                 </div>
               ) : null}
+              {destination ? <ArrivalRating key={destination.id} place={destination} /> : null}
             </div>
           </div>
         ) : next &&

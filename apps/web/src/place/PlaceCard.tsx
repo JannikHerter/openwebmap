@@ -22,6 +22,7 @@ import { evaluateOpeningHours, type OpeningInfo } from "./openingHours.ts";
 import { cuisineLabel, kindLabel, placeAttributes } from "./osmLabels.ts";
 import { PhotoGallery, usePlaceMedia } from "./PlaceMedia.tsx";
 import { PlaceReviews } from "./PlaceReviews.tsx";
+import { hotelStarsLabel } from "./ratings.ts";
 import { SavedDetails } from "./SavedDetails.tsx";
 import { useSaved, withSaved } from "./saved.ts";
 import { foreignLanguageName } from "./textLanguage.ts";
@@ -175,7 +176,11 @@ export function PlaceCard({ place }: { place: Place }) {
   const email = tags.email ?? tags["contact:email"];
   const menu = tags["website:menu"];
   const wikipedia = media?.description?.source === "Wikipedia" ? media.description.url : undefined;
-  const subtitle = [kindLabel(place.category), cuisineLabel(tags.cuisine)]
+  const subtitle = [
+    kindLabel(place.category),
+    cuisineLabel(tags.cuisine),
+    hotelStarsLabel(place.category, tags.stars),
+  ]
     .filter(Boolean)
     .join(" · ");
 

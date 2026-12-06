@@ -25,6 +25,8 @@ export interface Place {
   /** ISO country code, lower case ("de"), and the state as the search named it. */
   country?: string;
   state?: string;
+  /** The town it is in, as the search named it (open reviews often name it: "Rijksmuseum Amsterdam"). */
+  city?: string;
 }
 
 interface PhotonProperties {
@@ -93,6 +95,7 @@ export function placeFromPhoton(f: PhotonResponse["features"][number]): Place {
   if (p.type) place.kind = p.type;
   if (p.countrycode) place.country = p.countrycode.toLowerCase();
   if (p.state) place.state = p.state;
+  if (p.city && p.city !== name) place.city = p.city;
   if (p.osm_type && p.osm_id) place.osm = { type: OSM_TYPES[p.osm_type], id: p.osm_id };
   if (p.extra && Object.keys(p.extra).length) place.tags = p.extra;
   if (p.extent) {

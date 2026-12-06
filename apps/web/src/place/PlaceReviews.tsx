@@ -6,13 +6,14 @@ import { locale, t } from "../lib/i18n.ts";
 import { useStored } from "../lib/storage.ts";
 import { nativeName, type Place } from "../search/photon.ts";
 import { publishReview, ratingToStars } from "./mangrove.ts";
+import { osmRef, rememberRated, reviewable } from "./ratings.ts";
 
 /** "1 star", "4 stars", "3.5 stars" */
-const starsLabel = (n: number) =>
+export const starsLabel = (n: number) =>
   n === 1 ? t("reviewStar1") : t("reviewStarsN", { n: formatDecimal(n) });
 
 /** Mangrove ratings: 0 is one star, 100 is five. */
-const stars = (rating: number) => {
+export const stars = (rating: number) => {
   const full = Math.max(1, Math.min(5, Math.round(ratingToStars(rating))));
   return "★".repeat(full) + "☆".repeat(5 - full);
 };
@@ -31,14 +32,15 @@ export function PlaceReviews({ place }: { place: Place }) {
   const [data, setData] = useState<ReviewsResponse>();
   /** The name reviews are filed under (the local one). */
   const [subject, setSubject] = useState<string>();
-  const [writing, setWriting] = useState(false);
+  /** Writing a review; a number when it was started by tapping that many stars. */
+  const [writing, setWriting] = useState<false | true | number>(false);
   const [published, setPublished] = useState(false);
   const [reload, setReload] = useState(0);
   // biome-ignore lint/correctness/useExhaustiveDependencies: `reload` refetches after publishing
   useEffect(() => {
     setData(undefined);
     // towns and areas get no reviews section: reviews are about places you visit
-    if (place.isPin || !place.name || /^(place|boundary)[:=]/.test(place.category ?? "")) return;
+    if (!reviewable(place)) return;
     const controller = new AbortController();
     // Reviews are filed under the local name ("Kölner Dom"), whatever language the UI is in
     nativeName(place, controller.signal)
@@ -51,6 +53,7 @@ export function PlaceReviews({ place }: { place: Place }) {
         });
         if (place.osm) params.set("osm", `${place.osm.type}/${place.osm.id}`);
         if (native) params.set("alt", place.name);
+        if (place.city) params.set("city", place.city);
         return fetch(`/api/places/v1/reviews?${params}`, {
           signal: withTimeout(controller.signal),
         });
@@ -72,6 +75,7 @@ export function PlaceReviews({ place }: { place: Place }) {
       <ReviewForm
         name={subject}
         place={place}
+        {...(typeof writing === "number" ? { initialStars: writing } : {})}
         onCancel={() => setWriting(false)}
         onPublished={() => {
           setWriting(false);
@@ -83,13 +87,25 @@ export function PlaceReviews({ place }: { place: Place }) {
       <p className="muted review-source" role="status">
         {t("reviewThanks")}
       </p>
-    ) : (
+    ) : data.count ? (
       <p className="muted review-source">
         <button type="button" className="link-button" onClick={() => setWriting(true)}>
-          {t(data.count ? "writeReview" : "writeFirstReview")}
+          {t("writeReview")}
         </button>{" "}
         · {data.source} ({data.license})
       </p>
+    ) : (
+      // nothing yet: a rating is one tap away (then the form, which says it's public)
+      <div className="review-empty">
+        <span className="muted">{t("noReviews")}</span>{" "}
+        <span className="review-quick">
+          <span className="muted">{t("rateIt")}</span>
+          <StarButtons onPick={(n) => setWriting(n)} />
+        </span>
+        <p className="muted review-source">
+          {data.source} ({data.license})
+        </p>
+      </div>
     );
   if (!data.count) return write;
   return (
@@ -141,19 +157,47 @@ export function PlaceReviews({ place }: { place: Place }) {
   );
 }
 
+/** Five stars to tap, each a button ("4 stars"). */
+export function StarButtons({
+  onPick,
+  label,
+}: {
+  onPick: (stars: number) => void;
+  label?: string;
+}) {
+  return (
+    <fieldset className="star-buttons" aria-label={label ?? t("reviewRating")}>
+      {[1, 2, 3, 4, 5].map((n) => (
+        <button
+          key={n}
+          type="button"
+          className="star-button"
+          aria-label={starsLabel(n)}
+          title={starsLabel(n)}
+          onClick={() => onPick(n)}
+        >
+          <span aria-hidden>★</span>
+        </button>
+      ))}
+    </fieldset>
+  );
+}
+
 /** Stars and a few words, signed on this device and published openly (see mangrove.ts). */
 function ReviewForm({
   name,
   place,
+  initialStars,
   onCancel,
   onPublished,
 }: {
   name: string;
   place: Place;
+  initialStars?: number;
   onCancel: () => void;
   onPublished: () => void;
 }) {
-  const [rating, setRating] = useState<number>();
+  const [rating, setRating] = useState<number | undefined>(initialStars);
   const [opinion, setOpinion] = useState("");
   const [nickname, setNickname] = useStored("review-nickname", "");
   const [state, setState] = useState<"idle" | "sending" | "failed" | "empty">("idle");
@@ -173,7 +217,10 @@ function ReviewForm({
       nickname,
       ...(place.osm ? { osm: `${place.osm.type}/${place.osm.id}` } : {}),
     })
-      .then(onPublished)
+      .then(() => {
+        rememberRated(osmRef(place));
+        onPublished();
+      })
       .catch(() => setState("failed"));
   };
 
