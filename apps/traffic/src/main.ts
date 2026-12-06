@@ -10,6 +10,7 @@ import { createBwRoadworksSource } from "./sources/bw-roadworks.ts";
 import { createCitaSource } from "./sources/cita.ts";
 import { createGipodSource } from "./sources/gipod.ts";
 import { createHamburgSource } from "./sources/hamburg.ts";
+import { createHamburgFlowSource } from "./sources/hamburg-flow.ts";
 import { createNdwSpeedSource, createNdwTravelTimeSource } from "./sources/ndw.ts";
 import { createNdwBridgesSource } from "./sources/ndw-bridges.ts";
 import { createNdwClosuresSource } from "./sources/ndw-closures.ts";
@@ -32,6 +33,7 @@ const allSources: TrafficSource[] = [
   createBwRoadworksSource(),
   createBwIncidentsSource(),
   createHamburgSource(),
+  createHamburgFlowSource(),
 ];
 // "all" = every source, or a list of ids
 const wanted = config.sources.split(",").map((s) => s.trim());

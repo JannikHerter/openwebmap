@@ -28,7 +28,8 @@ export type SourceId =
   | "gipod"
   | "bw-roadworks"
   | "bw-incidents"
-  | "hamburg";
+  | "hamburg"
+  | "hamburg-flow";
 
 export type TrafficEventKind =
   | "closure"

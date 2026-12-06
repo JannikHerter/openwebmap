@@ -73,6 +73,7 @@ the routing engine's live traffic memory.
 | GIPOD | BE (Flanders) | Planned closures of municipal and regional roads (roadworks, markets, events) |
 | MobiData BW | DE (Baden-Württemberg) | Roadworks and closures on federal, state, district and municipal roads; the police's traffic reports (closures, jams, accidents) (dl-de/by-2-0) |
 | Polizei Hamburg | DE (Hamburg) | The police's traffic reports: closures, roadworks, jams, accidents in Hamburg and on the motorways around it (dl-de/by-2-0) |
+| Freie und Hansestadt Hamburg (BVM) | DE (Hamburg and the north) | Verkehrslage: the traffic state (four levels) of ~20,000 road segments every 5 minutes, Hamburg's streets and the motorways to Bremen, Hannover, Lübeck and Flensburg (dl-de/by-2-0) |
 
 **What this means in practice (measured 2026-11-20):**
 

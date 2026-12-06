@@ -45,8 +45,11 @@ Feature gap analysis and the next batches: [research/2026-11-feature-gap.md](res
   data-sources/licence-requests.md). Germany currently gets closures and a handful of motorway
   jam warnings, but no measured flow, and no transit delays.
 - **Traffic**: decode ALERT-C via the open Dutch VILD table (+18k NDW detector sites);
-  migrate Autobahn to official DATEX II via Mobilithek; add city feeds (Cologne, Düsseldorf,
-  Hamburg)
+  loop detector speeds of Flanders (Meten-in-Vlaanderen) and Luxembourg (CITA), both open
+  without registration; migrate Autobahn to official DATEX II via Mobilithek; Cologne and
+  Potsdam traffic levels via Mobilithek. Options and order:
+  [research/2026-12-traffic-flow-gap.md](research/2026-12-traffic-flow-gap.md). (Verkehrslage
+  Hamburg, city-wide flow for Hamburg and the motorways of the north: on this branch.)
 - Predicted speeds for trips planned ahead (depart at / arrive by and scheduled roadworks are
   in, durations are still typical speeds); planned bridge openings (NDW
   `planningsfeed_brugopeningen`) for trips planned ahead

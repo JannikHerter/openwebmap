@@ -6,7 +6,7 @@
     <string name="aboutAddresses" tools:ignore="TypographyDashes">Hausnummern in der Suche stammen auch aus den amtlichen Adressverzeichnissen, umgewandelt und ergänzt, wo OpenStreetMap keine hat: ACT Luxemburg (CC0); Flämische, Wallonische Region und Region Brüssel-Hauptstadt über FÖD BOSA, BeST (CC BY 4.0); Datenquelle: LGL, www.lgl-bw.de; ©GeoBasis-DE / LVermGeoRP2026, www.lvermgeo.rlp.de [Daten bearbeitet]; GeoSN (alle dl-de/by-2-0, govdata.de/dl-de/by-2-0); Geobasis NRW; Geoportal Berlin (dl-de/zero-2-0). Datensätze und Lizenzen: Impressum.</string>
     <string name="aboutLicence">Freie Software unter der AGPL-3.0. Quellcode: github.com/JannikHerter/openwebmap</string>
     <string name="aboutPrivacy">Kein Konto, kein Tracking. Gespeicherte Orte und letzte Ziele bleiben auf diesem Gerät. Die App spricht nur mit dem oben eingestellten Server.</string>
-    <string name="aboutTraffic">Die Verkehrslage stammt aus öffentlichen Open-Data-Diensten der Straßenbehörden: Autobahn GmbH, MobiData BW und Polizei Hamburg (Deutschland), NDW (Niederlande), CITA (Luxemburg), Verkeerscentrum und GIPOD (Flandern).</string>
+    <string name="aboutTraffic">Die Verkehrslage stammt aus öffentlichen Open-Data-Diensten der Straßenbehörden: Autobahn GmbH, MobiData BW, Polizei Hamburg und Freie und Hansestadt Hamburg (Deutschland), NDW (Niederlande), CITA (Luxemburg), Verkeerscentrum und GIPOD (Flandern).</string>
     <string name="addStop">Stopp hinzufügen</string>
     <string name="arriveAtStop">Ankunft am Zwischenziel %1$s</string>
     <string name="arriveBy">Ankunft bis %1$s</string>
