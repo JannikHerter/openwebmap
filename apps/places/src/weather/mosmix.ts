@@ -6,7 +6,7 @@ import { distanceM } from "@openwebmap/shared/geo";
 
 /**
  * Weather forecasts for place cards: DWD MOSMIX_L, the statistical point forecast for about
- * 5,800 stations worldwide (here: the ~2,300 in and around the region, the list from
+ * 5,800 stations worldwide (here: the ~3,000 in and around the region, the list from
  * scripts/data/mosmix-stations.ts). Hourly values for 10 days, issued four times a day.
  * Licence: DWD Open Data, GeoNutzV / CC BY 4.0 — attribution "Deutscher Wetterdienst".
  * Fetched per station when someone asks (one 17 kB file), kept for an hour, so browsers never
