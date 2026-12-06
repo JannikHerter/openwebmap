@@ -82,6 +82,19 @@ fn builds_and_answers_queries() {
     assert_eq!(cities.iter().filter(|c| **c == "Köln").count(), 1, "{cities:?}");
     assert_eq!(cities.iter().filter(|c| **c == "Berlin").count(), 1, "{cities:?}");
 
+    // a street typed as one word is found written apart too: after the same name as typed,
+    // before a name that only contains it
+    let ids = |q: &str| -> Vec<u64> {
+        features(&e, q, false).iter().filter_map(|f| f["properties"]["osm_id"].as_u64()).collect()
+    };
+    assert_eq!(ids("q=rastatterstra%C3%9Fe"), vec![301, 300, 3002]);
+    assert_eq!(ids("q=rastatterstra%C3%9Fe+"), vec![301, 300, 3002]);
+    assert!(ids("q=Rastatterstr").contains(&300));
+    let p = first(&e, "q=Rastatterstra%C3%9Fe+7", false);
+    assert_eq!((p["osm_id"].as_u64(), p["housenumber"].as_str()), (Some(3001), Some("7")));
+    // written apart, the one-word name isn't found (that would be the reverse split)
+    assert_eq!(ids("q=Rastatter+Stra%C3%9Fe")[0], 300);
+
     // reverse
     assert_eq!(first(&e, "lat=50.94011&lon=6.94902", true)["osm_id"], 1001);
     let p = first(&e, "lat=50.9401&lon=6.9561&layer=street", true);
