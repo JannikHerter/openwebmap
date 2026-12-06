@@ -1,0 +1,136 @@
+import { expect, type Page, test } from "@playwright/test";
+
+/** Pariser Platz, Berlin: named places around the centre at zoom 17. */
+const BERLIN = "/#map=17/52.5163/13.3777";
+
+/** Tab (like a keyboard user, so the canvas gets :focus-visible) until the map has focus. */
+async function tabToMap(page: Page) {
+  const canvas = page.locator("canvas.maplibregl-canvas");
+  await expect(canvas).toBeVisible({ timeout: 20_000 });
+  await page.waitForFunction(
+    () => (window as unknown as { __owmMap?: { loaded(): boolean } }).__owmMap?.loaded(),
+    null,
+    { timeout: 30_000 },
+  );
+  for (let i = 0; i < 30; i++) {
+    await page.keyboard.press("Tab");
+    if (await canvas.evaluate((c) => c === document.activeElement)) break;
+  }
+  await expect(canvas).toBeFocused();
+  // the numbered badges show once the view is described
+  await expect(page.locator(".map-badge").first()).toBeVisible({ timeout: 15_000 });
+  return canvas;
+}
+
+test("the map tells screen readers how to use it and hands them the keys", async ({ page }) => {
+  await page.goto(BERLIN);
+  const canvas = page.locator("canvas.maplibregl-canvas");
+  await expect(canvas).toHaveAttribute("role", "application", { timeout: 20_000 });
+  await expect(canvas).toHaveAccessibleName("Map");
+  await expect(canvas).toHaveAccessibleDescription(/arrow keys.*Number keys 1 to 9/);
+});
+
+test("number keys open the places numbered on the map, Escape goes back to the map", async ({
+  page,
+}) => {
+  await page.goto(BERLIN);
+  const canvas = await tabToMap(page);
+  const announcement = page.getByTestId("map-announcement");
+  await expect(announcement).toContainText(/Zoom 17\. \d shown: 1: /);
+  const first = /1: ([^;,.]+)/.exec((await announcement.textContent()) ?? "")?.[1];
+  expect(first).toBeTruthy();
+
+  await page.keyboard.press("1");
+  const heading = page.locator(".place-header h2");
+  await expect(heading).toBeFocused({ timeout: 10_000 });
+  await expect(heading).toContainText(first as string);
+
+  await page.keyboard.press("Escape");
+  await expect(page.locator(".place-header")).toHaveCount(0);
+  await expect(canvas).toBeFocused();
+});
+
+test("moving the map by keyboard says what is in view afterwards", async ({ page }) => {
+  await page.goto(BERLIN);
+  await tabToMap(page);
+  const announcement = page.getByTestId("map-announcement");
+  await expect(announcement).toContainText("shown");
+  await page.keyboard.press("Minus");
+  await expect(announcement).toContainText("Zoom 16.", { timeout: 10_000 });
+  await page.keyboard.press("Equal");
+  await expect(announcement).toContainText("Zoom 17.", { timeout: 10_000 });
+});
+
+test("Enter shows what's at the centre, the menu key opens the map menu there", async ({
+  page,
+}) => {
+  await page.goto(BERLIN);
+  const canvas = await tabToMap(page);
+  await page.keyboard.press("Shift+F10");
+  const menu = page.locator(".context-menu");
+  await expect(menu.getByRole("button", { name: "Directions from here" })).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(menu).toHaveCount(0);
+  await expect(canvas).toBeFocused();
+
+  await page.keyboard.press("Enter");
+  await expect(page.locator(".app")).toHaveClass(/view-place/, { timeout: 10_000 });
+  await expect(page.locator(".place-header h2")).toBeFocused({ timeout: 10_000 });
+});
+
+test("a traffic report gets a number and opens its popup by keyboard", async ({ page }) => {
+  const jam = {
+    type: "Feature",
+    id: "kbd-jam",
+    geometry: { type: "Point", coordinates: [13.3786, 52.5161] },
+    properties: {
+      id: "kbd-jam",
+      source: "autobahn",
+      kind: "jam",
+      title: "Keyboard test jam",
+      description: [],
+      active: true,
+      blocking: false,
+      updatedAt: new Date().toISOString(),
+    },
+  };
+  await page.route("**/api/traffic/v1/events?*", (route) =>
+    route.fulfill({ json: { type: "FeatureCollection", features: [jam] } }),
+  );
+  await page.route("**/api/traffic/v1/events/kbd-jam", (route) => route.fulfill({ json: jam }));
+  await page.goto(BERLIN);
+  const canvas = await tabToMap(page);
+  const announcement = page.getByTestId("map-announcement");
+  await expect(announcement).toContainText(/\d: Keyboard test jam, traffic report/, {
+    timeout: 15_000,
+  });
+  const n = /(\d): Keyboard test jam/.exec((await announcement.textContent()) ?? "")?.[1] ?? "";
+  // the badge on the map says the same number, in the report colour
+  await expect(page.locator(".map-badge.event")).toHaveText(n);
+  await page.keyboard.press(n);
+  const popup = page.locator(".maplibregl-popup");
+  await expect(popup).toContainText("Keyboard test jam");
+  // the × of the loaded report, named (MapLibre drops the name with new content)
+  await expect(popup.getByRole("button", { name: "Close", exact: true })).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(popup).toHaveCount(0);
+  await expect(canvas).toBeFocused();
+});
+
+test("? lists the shortcuts, / goes to the search, both not while typing", async ({ page }) => {
+  await page.goto(BERLIN);
+  const search = page.getByRole("combobox", { name: "Search places and addresses" });
+  await expect(search).toBeVisible({ timeout: 20_000 });
+  await page.keyboard.press("?");
+  const dialog = page.getByRole("dialog", { name: "Keyboard shortcuts" });
+  await expect(dialog).toBeVisible();
+  await expect(dialog.getByRole("row", { name: /1 – 9.*numbered place/ })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(dialog).toBeHidden();
+
+  await page.keyboard.press("/");
+  await expect(search).toBeFocused();
+  await page.keyboard.type("a?/");
+  await expect(search).toHaveValue("a?/");
+  await expect(dialog).toBeHidden();
+});

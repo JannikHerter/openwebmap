@@ -156,6 +156,10 @@ export function MapInteractions() {
           dispatch({ type: "openReport", lngLat });
         }),
       );
+      // Escape closes it, as other menus (it has no × to tab to)
+      root.addEventListener("keydown", (e) => {
+        if (e.key === "Escape") menu.remove();
+      });
       menu.setLngLat(lngLat).setDOMContent(root).addTo(map);
     };
 

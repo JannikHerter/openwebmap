@@ -317,6 +317,17 @@ function eventPopup(p: Omit<TrafficEvent, "geometry" | "description"> & { descri
   return root;
 }
 
+/**
+ * MapLibre names a popup's × only when the popup first opens: new content (the loaded report)
+ * brings a new × without a name, read as "times" by screen readers.
+ */
+function labelClose(popup: maplibregl.Popup) {
+  popup
+    .getElement()
+    ?.querySelector(".maplibregl-popup-close-button")
+    ?.setAttribute("aria-label", t("close"));
+}
+
 function flowPopup(p: Record<string, unknown>) {
   const root = el("div", "traffic-popup");
   root.append(el("strong", undefined, `${p.speedKph} km/h`));
@@ -490,6 +501,7 @@ export function TrafficLayer({ visible }: { visible: boolean }) {
         .setLngLat((f.geometry as GeoJSON.Point).coordinates as [number, number])
         .setDOMContent(el("div", "traffic-popup muted", t("loading")))
         .addTo(map);
+      labelClose(popup);
       fetchEvent(id, request.signal)
         .then((full) => {
           if (request.signal.aborted) return;
@@ -497,16 +509,19 @@ export function TrafficLayer({ visible }: { visible: boolean }) {
           popup.setDOMContent(
             eventPopup({ ...p, description: JSON.stringify(p.description ?? []) }),
           );
+          labelClose(popup);
         })
         .catch((err: unknown) => {
           if ((err as Error).name === "AbortError" || request.signal.aborted) return;
           popup.setDOMContent(el("div", "traffic-popup muted", t("trafficEventGone")));
+          labelClose(popup);
         });
     };
     const onFlowClick = (e: MapLayerMouseEvent) => {
       const f = e.features?.[0];
       if (!f || map.queryRenderedFeatures(e.point, { layers: ["owm-events-icon"] }).length) return;
       popup.setLngLat(e.lngLat).setDOMContent(flowPopup(f.properties)).addTo(map);
+      labelClose(popup);
     };
     const pointer = () => {
       map.getCanvas().style.cursor = "pointer";
