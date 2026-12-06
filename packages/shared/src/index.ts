@@ -252,6 +252,11 @@ export interface PlaceDescription {
   source: "Wikipedia" | "Wikidata" | "Wikivoyage";
   url: string;
   license: string;
+  /**
+   * BCP 47 tag of the text's language. Not always the UI language: a place without an
+   * article in it gets one in English or the local language, which the card names.
+   */
+  lang?: string;
 }
 
 export interface PlaceMediaResponse {

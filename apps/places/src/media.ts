@@ -9,6 +9,8 @@ import {
   parseWikipediaTag,
   type RawPhoto,
   selectPanoramax,
+  textLanguages,
+  wikiLanguageTag,
   wikipediaSummaryImage,
   wikipediaSummaryItem,
 } from "./sources.ts";
@@ -136,8 +138,7 @@ async function loadMedia(q: MediaQuery, deps: MediaDeps): Promise<PlaceMediaResp
   });
   const files = [...tagged.files];
   let wikipedia = parseWikipediaTag(q.wikipedia);
-  let wikidataDescription: string | undefined;
-  let descriptionLang: string | undefined;
+  let wikidataDescription: { text: string; lang: string } | undefined;
   let wikivoyage: { lang: string; title: string } | undefined;
 
   const wikidataTag = /^Q\d+$/.test(q.wikidata ?? "") ? q.wikidata : undefined;
@@ -178,12 +179,20 @@ async function loadMedia(q: MediaQuery, deps: MediaDeps): Promise<PlaceMediaResp
 
   const wikidataId = item?.id;
   if (item?.json) {
-    const wd = parseWikidata(item.json as Parameters<typeof parseWikidata>[0], q.lang);
+    const wd = parseWikidata(
+      item.json as Parameters<typeof parseWikidata>[0],
+      q.lang,
+      tagArticle?.lang,
+    );
     files.push(...wd.images);
     wikidataDescription = wd.description;
-    descriptionLang = wd.descriptionLang;
-    // the article in the user's language beats the OSM tag's (often the local language)
-    if (wd.wikipedia && (wd.wikipedia.lang === q.lang || !wikipedia)) wikipedia = wd.wikipedia;
+    // the item's article in the first language of textLanguages(): the user's, English, the
+    // OSM tag's (often the local language). The tag's own article only if it comes earlier
+    // (a wikidata tag of another item) or the item has none; at a tie Wikidata's title (a
+    // tag can name a renamed article)
+    const order = textLanguages(q.lang, tagArticle?.lang);
+    const rank = (l: string | undefined) => (l && order.includes(l) ? order.indexOf(l) : 99);
+    if (wd.wikipedia && rank(wd.wikipedia.lang) <= rank(tagArticle?.lang)) wikipedia = wd.wikipedia;
     wikivoyage = wd.wikivoyage;
   }
 
@@ -277,8 +286,9 @@ async function loadMedia(q: MediaQuery, deps: MediaDeps): Promise<PlaceMediaResp
 
   const result: PlaceMediaResponse = { photos };
   // a row's line in the user's language only (an English line under a French list looks broken)
-  if (wikidataDescription && descriptionLang === q.lang)
-    result.summary = wikidataDescription.charAt(0).toUpperCase() + wikidataDescription.slice(1);
+  if (wikidataDescription?.lang === q.lang)
+    result.summary =
+      wikidataDescription.text.charAt(0).toUpperCase() + wikidataDescription.text.slice(1);
   const parsed = summary ? parseWikipediaSummary(summary) : undefined;
   if (parsed && wikipedia) {
     const description: PlaceDescription = {
@@ -288,14 +298,17 @@ async function loadMedia(q: MediaQuery, deps: MediaDeps): Promise<PlaceMediaResp
         parsed.url ??
         `https://${wikipedia.lang}.wikipedia.org/wiki/${encodeURIComponent(wikipedia.title)}`,
       license: "CC BY-SA 4.0",
+      lang: wikiLanguageTag(wikipedia.lang),
     };
     result.description = description;
   } else if (wikidataDescription && wikidataId) {
+    const { text, lang } = wikidataDescription;
     result.description = {
-      text: wikidataDescription.charAt(0).toUpperCase() + wikidataDescription.slice(1),
+      text: text.charAt(0).toUpperCase() + text.slice(1),
       source: "Wikidata",
       url: `https://www.wikidata.org/wiki/${wikidataId}`,
       license: "CC0",
+      lang,
     };
   }
 
@@ -310,6 +323,7 @@ async function loadMedia(q: MediaQuery, deps: MediaDeps): Promise<PlaceMediaResp
         travel.url ??
         `https://${wikivoyage.lang}.wikivoyage.org/wiki/${encodeURIComponent(wikivoyage.title)}`,
       license: "CC BY-SA 4.0",
+      lang: wikiLanguageTag(wikivoyage.lang),
     };
   }
 

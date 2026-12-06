@@ -36,17 +36,21 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.TextStyle as ComposeTextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.intl.LocaleList
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.net.toUri
 import org.openwebmap.app.R
 import org.openwebmap.app.core.api.Forecast
+import org.openwebmap.app.core.api.PlaceDescription
 import org.openwebmap.app.core.api.PlaceMedia
 import org.openwebmap.app.core.api.PlacePhoto
 import org.openwebmap.app.core.text.nextChange
 import org.openwebmap.app.core.text.openAt
 import org.openwebmap.app.core.text.PLACE_ZONE
+import org.openwebmap.app.core.text.foreignLanguageName
 import org.openwebmap.app.core.text.placeNow
 import org.openwebmap.app.core.text.weekAhead
 import org.openwebmap.app.core.text.hoursClock
@@ -135,12 +139,12 @@ internal fun PlaceMediaSection(vm: AppViewModel, media: PlaceMedia, name: String
             Text(
                 about.text.take(1200),
                 Modifier.clickable(role = Role.Button) { open = !open },
-                style = MaterialTheme.typography.bodyMedium,
+                style = MaterialTheme.typography.bodyMedium.inLanguage(about.lang),
                 maxLines = if (open) 30 else 4,
                 overflow = TextOverflow.Ellipsis,
             )
             Text(
-                listOf(stringResource(R.string.readMoreAt, about.source.take(30)), about.license.take(30)).filter { it.isNotBlank() }.joinToString(" · "),
+                listOf(stringResource(R.string.readMoreAt, sourceName(vm, about)), about.license.take(30)).filter { it.isNotBlank() }.joinToString(" · "),
                 Modifier.padding(top = 4.dp).clickable(role = Role.Button) { openPage(context, about.url) },
                 style = MaterialTheme.typography.labelMedium,
                 color = MaterialTheme.colorScheme.primary,
@@ -151,9 +155,9 @@ internal fun PlaceMediaSection(vm: AppViewModel, media: PlaceMedia, name: String
     media.travel?.let { guide ->
         Column(Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp).testTag("placeTravel")) {
             Text(stringResource(R.string.travelGuide), style = MaterialTheme.typography.titleSmall)
-            Text(guide.text.take(800), style = MaterialTheme.typography.bodyMedium, maxLines = 6, overflow = TextOverflow.Ellipsis)
+            Text(guide.text.take(800), style = MaterialTheme.typography.bodyMedium.inLanguage(guide.lang), maxLines = 6, overflow = TextOverflow.Ellipsis)
             Text(
-                guide.source.take(30),
+                sourceName(vm, guide),
                 Modifier.padding(top = 4.dp).clickable(role = Role.Button) { openPage(context, guide.url) },
                 style = MaterialTheme.typography.labelMedium,
                 color = MaterialTheme.colorScheme.primary,
@@ -161,6 +165,18 @@ internal fun PlaceMediaSection(vm: AppViewModel, media: PlaceMedia, name: String
         }
     }
 }
+
+/** "Wikipedia", or "Wikipedia (in German)" for a text in another language than the UI's (web: PlaceCard's SourceLink). */
+@Composable
+private fun sourceName(vm: AppViewModel, text: PlaceDescription): String {
+    val source = text.source.take(30)
+    val foreign = foreignLanguageName(text.lang, vm.strings.language) ?: return source
+    return stringResource(R.string.sourceInLanguage, source, foreign.take(30))
+}
+
+/** The text's language for its line breaking and hyphenation (a German text in the English UI). */
+private fun ComposeTextStyle.inLanguage(lang: String?): ComposeTextStyle =
+    lang?.takeIf { it.isNotBlank() }?.let { runCatching { copy(localeList = LocaleList(it)) }.getOrNull() } ?: this
 
 @Composable
 private fun PhotoTile(vm: AppViewModel, photo: PlacePhoto, name: String, onClick: () -> Unit) {

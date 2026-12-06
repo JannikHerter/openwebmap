@@ -543,8 +543,10 @@ class OfflineSearchTest {
         assertNotNull(de)
         assertEquals("https://de.wikipedia.org/wiki/Stiftskirche_%28T%C3%BCbingen%29", de!!.url)
         assertEquals("CC BY-SA 4.0", de.license)
-        // a language without a text: English, else the country's
-        assertTrue(regions.description(church, "nl")!!.url.startsWith("https://"))
+        assertEquals("de", de.lang)
+        // a language without a text: English, else the country's, which the card names
+        val nl = regions.description(church, "nl")!!
+        assertTrue(nl.url.startsWith("https://${nl.lang}.wikipedia.org/"))
         assertEquals(null, regions.description(church.copy(osmId = 1), "de"))
     }
 

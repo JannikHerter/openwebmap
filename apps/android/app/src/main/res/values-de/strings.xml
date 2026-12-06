@@ -474,6 +474,7 @@
     <string name="indoorLevel">Stockwerk</string>
     <string name="indoorLevelN">Stockwerk %1$s</string>
     <string name="travelGuide">Reiseführer</string>
+    <string name="sourceInLanguage">%1$s (auf %2$s)</string>
     <string name="reviews">Bewertungen</string>
     <string name="writeReview">Bewertung schreiben</string>
     <string name="writeFirstReview">Erste offene Bewertung schreiben</string>

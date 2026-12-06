@@ -474,6 +474,7 @@
     <string name="indoorLevel">Étage</string>
     <string name="indoorLevelN">Étage %1$s</string>
     <string name="travelGuide">Guide de voyage</string>
+    <string name="sourceInLanguage">%1$s (en %2$s)</string>
     <string name="reviews">Avis</string>
     <string name="writeReview">Écrire un avis</string>
     <string name="writeFirstReview">Écrire le premier avis ouvert</string>

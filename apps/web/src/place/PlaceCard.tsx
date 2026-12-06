@@ -1,7 +1,8 @@
+import type { PlaceDescription } from "@openwebmap/shared";
 import { useEffect, useRef, useState } from "react";
 import { ChargingInfo, isChargingStation } from "../charging/ChargingInfo.tsx";
 import { formatTime } from "../lib/format.ts";
-import { t } from "../lib/i18n.ts";
+import { language, t } from "../lib/i18n.ts";
 import { isCarPark, ParkingInfo } from "../parking/ParkingInfo.tsx";
 import { lookupPlace, type Place } from "../search/photon.ts";
 import { useDispatch } from "../state.tsx";
@@ -21,6 +22,17 @@ import { PhotoGallery, usePlaceMedia } from "./PlaceMedia.tsx";
 import { PlaceReviews } from "./PlaceReviews.tsx";
 import { SavedDetails } from "./SavedDetails.tsx";
 import { useSaved, withSaved } from "./saved.ts";
+import { foreignLanguageName } from "./textLanguage.ts";
+
+/** "Wikipedia", or "Wikipedia (in German)" for a text in another language than the UI's. */
+function SourceLink({ text }: { text: PlaceDescription }) {
+  const foreign = foreignLanguageName(text.lang, language);
+  return (
+    <a href={text.url} target="_blank" rel="noopener noreferrer" className="muted">
+      {foreign ? t("sourceInLanguage", { source: text.source, language: foreign }) : text.source}
+    </a>
+  );
+}
 
 function osmUrl(place: Place): string {
   if (place.osm) return `https://www.openstreetmap.org/${place.osm.type}/${place.osm.id}`;
@@ -233,24 +245,16 @@ export function PlaceCard({ place }: { place: Place }) {
 
       {media?.description ? (
         <p className="place-description">
-          {media.description.text}{" "}
-          <a
-            href={media.description.url}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="muted"
-          >
-            {media.description.source}
-          </a>
+          <span lang={media.description.lang}>{media.description.text}</span>{" "}
+          <SourceLink text={media.description} />
         </p>
       ) : null}
 
       {media?.travel ? (
         <p className="place-description place-travel">
-          <strong>{t("travelGuide")}:</strong> {media.travel.text}{" "}
-          <a href={media.travel.url} target="_blank" rel="noopener noreferrer" className="muted">
-            {media.travel.source}
-          </a>
+          <strong>{t("travelGuide")}:</strong>{" "}
+          <span lang={media.travel.lang}>{media.travel.text}</span>{" "}
+          <SourceLink text={media.travel} />
         </p>
       ) : null}
 

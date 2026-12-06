@@ -12,6 +12,8 @@ import {
   parseWikipediaSummary,
   parseWikipediaTag,
   selectPanoramax,
+  textLanguages,
+  wikiLanguageTag,
   wikipediaSummaryImage,
   wikipediaSummaryItem,
 } from "../src/sources.ts";
@@ -80,7 +82,7 @@ describe("source parsers (real API responses)", () => {
     ).toBe(true);
     const wd = parseWikidata(fixture("wikidata-entity.json"), "de");
     expect(wd.images[0]).toMatch(/^File:Früh Brauhaus/);
-    expect(wd.description).toBe("deutsche Bierbrauerei");
+    expect(wd.description).toEqual({ text: "deutsche Bierbrauerei", lang: "de" });
     expect(wd.wikipedia?.lang).toBe("de");
     const summary = parseWikipediaSummary(fixture("wikipedia-summary.json"));
     expect(summary?.text).toMatch(/Kölner Bierbrauerei/);
@@ -89,6 +91,32 @@ describe("source parsers (real API responses)", () => {
       lang: "de",
       title: "Cölner Hofbräu Früh",
     });
+  });
+
+  it("picks the article in the UI language, then English, then the OSM tag's", () => {
+    expect(textLanguages("fr", "de")).toEqual(["fr", "en", "de", "nl"]);
+    expect(textLanguages("en")).toEqual(["en", "de", "nl", "fr"]);
+    // Früh (Köln): articles in en, de, nl
+    const frueh = fixture("wikidata-entity.json");
+    expect(parseWikidata(frueh, "nl", "de").wikipedia?.lang).toBe("nl");
+    expect(parseWikidata(frueh, "fr", "de").wikipedia?.lang).toBe("en");
+    expect(parseWikidata(frueh, "fr").wikipedia?.lang).toBe("en");
+    // Curry 36 (Berlin): only a German (and a Chinese) article, descriptions in de and en
+    const curry = fixture("wikidata-entity-curry36.json");
+    for (const lang of ["en", "de", "nl", "fr"]) {
+      expect(parseWikidata(curry, lang, "de").wikipedia).toEqual({ lang: "de", title: "Curry 36" });
+    }
+    expect(parseWikidata(curry, "en").description).toEqual({
+      text: "takeaway in Berlin",
+      lang: "en",
+    });
+    expect(parseWikidata(curry, "de").description?.lang).toBe("de");
+    // no French description: the English one, never the German one for a French reader
+    expect(parseWikidata(curry, "fr").description?.lang).toBe("en");
+    // a tag in another wiki: its own language comes before the region's
+    expect(parseWikidata(curry, "fr", "zh").wikipedia?.lang).toBe("zh");
+    expect(wikiLanguageTag("de")).toBe("de");
+    expect(wikiLanguageTag("als")).toBe("gsw");
   });
 
   it("takes an article's lead image only if it is a photo on Commons", () => {
@@ -444,6 +472,91 @@ describe("getMedia", () => {
     expect(titles.split("|").length).toBeGreaterThan(1);
     // Commons answers without the lead image: the category's photos are still shown
     expect(media.photos.length).toBeGreaterThan(0);
+  });
+
+  const deps = (fetchJson: (url: string) => Promise<unknown>) => ({
+    userAgent: "t",
+    secret: "s",
+    publicPrefix: "/p",
+    fetchJson,
+  });
+
+  it("names the language of a description that isn't in the UI language", async () => {
+    // Curry 36, Berlin (OSM node 1092212364): no article in English, Dutch or French
+    for (const lang of ["en", "de", "nl", "fr"]) {
+      const fetched: string[] = [];
+      const media = await getMedia(
+        { wikidata: "Q1144909", wikipedia: "de:Curry 36", lang },
+        deps(
+          answer(
+            {
+              "wikidata.org": "wikidata-entity-curry36.json",
+              "prop=imageinfo": "commons-imageinfo.json",
+              "de.wikipedia.org": "wikipedia-summary-curry36.json",
+            },
+            fetched,
+          ),
+        ),
+      );
+      expect(media.description).toMatchObject({ source: "Wikipedia", lang: "de" });
+      expect(media.description?.text).toMatch(/^Curry 36 ist ein/);
+      expect(media.description?.url).toBe("https://de.wikipedia.org/wiki/Curry_36");
+      // the tagged article is asked for once, not again for its sitelink
+      expect(fetched.filter((u) => u.includes("wikipedia.org"))).toHaveLength(1);
+    }
+  });
+
+  it("prefers the English article to the OSM tag's in a fourth language", async () => {
+    const fetched: string[] = [];
+    const media = await getMedia(
+      { wikidata: "Q153852", wikipedia: "de:Cölner Hofbräu Früh", lang: "fr" },
+      deps(
+        answer(
+          {
+            "wikidata.org": "wikidata-entity.json",
+            "prop=imageinfo": "commons-imageinfo.json",
+            "wikipedia.org": "wikipedia-summary.json",
+          },
+          fetched,
+        ),
+      ),
+    );
+    expect(fetched.some((u) => u.startsWith("https://en.wikipedia.org/"))).toBe(true);
+    expect(media.description?.lang).toBe("en");
+  });
+
+  it("keeps a tagged article in the UI language that the item doesn't link", async () => {
+    // a wikidata tag of another item (the operator, the building): the tag's article stays
+    const media = await getMedia(
+      { wikidata: "Q1144909", wikipedia: "en:Curry 36", lang: "en", lat: 52.4934, lon: 13.3879 },
+      deps(
+        answer({
+          "wikidata.org": "wikidata-entity-curry36.json",
+          "prop=imageinfo": "commons-imageinfo.json",
+          "en.wikipedia.org": "wikipedia-summary.json",
+          "panoramax.xyz": "panoramax-search.json",
+        }),
+      ),
+    );
+    expect(media.description?.url).toMatch(/^https:\/\/[a-z]+\.wikipedia\.org\//);
+    expect(media.description?.lang).toBe("en");
+  });
+
+  it("falls back to the Wikidata description, with its language", async () => {
+    const media = await getMedia(
+      { wikidata: "Q1144909", lang: "fr", lat: 52.4934, lon: 13.3879 },
+      deps(async (url) => {
+        if (url.includes("wikidata.org")) return fixture("wikidata-entity-curry36.json");
+        throw new Error("down");
+      }),
+    );
+    expect(media.description).toEqual({
+      text: "Takeaway in Berlin",
+      source: "Wikidata",
+      url: "https://www.wikidata.org/wiki/Q1144909",
+      license: "CC0",
+      lang: "en",
+    });
   });
 
   it("survives failing sources", async () => {
