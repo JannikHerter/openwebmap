@@ -76,7 +76,7 @@ openly · **N** = native app only.
 | Ratings & reviews | G, A, H, Mapy, CoMaps | C | ✅ reading and writing Mangrove reviews on place cards (signed on the device, no account; [places.md](../data-sources/places.md#writing-reviews)). Mangrove Reviews (CC BY 4.0, keypair on device, no account). Use the REST API: the TS SDK is GPL-2.0-only, incompatible with AGPL-3.0. Very sparse data: about 1.5 % of central places have one review (measured 2026-12, [2026-12-ratings-reviews.md](2026-12-ratings-reviews.md)) |
 | Popular times / live busyness | G | D | Needs location telemetry. ✅ for car parks: "usually" chart + "fuller than usual" learnt from the operators' open live counts ([2026-12-popular-times.md](2026-12-popular-times.md)); no open live feeds for pools, libraries or footfall in the region |
 | Reservations, hotel prices, booking | G | D | Commercial partners; link OSM `reservation` / website instead. ✅ menu link (`website:menu`), "Reservation recommended/required", delivery and takeaway chips on food cards, and "Add the menu" (a note to OSM) where the link is missing ([2026-12-menus.md](2026-12-menus.md)) |
-| Street-level imagery | G, A, Mapy | B | ✅ Panoramax viewer on the place card, through `apps/places`. 360° photos are shown flat (no extra dependency). ✅ coverage layer on the map. Open: true sphere view (Photo Sphere Viewer, MIT) |
+| Street-level imagery | G, A, Mapy | B | ✅ Panoramax viewer on the place card, through `apps/places`. 360° photos are shown flat (no extra dependency). ✅ coverage layer on the map. ✅ 360° sphere viewer with walking, dates and heading on the map; search and allow list fixed ([2026-12-street-imagery.md](2026-12-street-imagery.md)). Coverage is the gap now |
 | Suggest an edit / report a problem | G, A, H, ME | A | OSM Notes API. Anonymous notes are rate-limited per browser since Dec 2025; proxying shares one IP. Needs an ADR |
 | Structured attributes, translated | OsmAPP | A | iD tagging schema fields |
 | Wikivoyage travel snippets | OsmAnd | A | ✅ on place cards with a Wikivoyage article. Through `apps/places` (CC BY-SA) |
@@ -189,9 +189,9 @@ z15 tiles held only indoor data); fixed by building every overlay layer up to z1
 
 Still open from the list above: offline routing and search, ETA sharing, collaborative
 lists and continuous sync, predicted speeds, DB elevator status, fuel prices, Belgian
-transit, German traffic flow (the last four need registrations, see below), a 360° street
-photo viewer, speed cameras in NL/BE/LU, translated attributes from the iD schema, more
-search categories, historic aerial photos for DE and Flanders.
+transit, German traffic flow (the last four need registrations, see below), speed cameras
+in NL/BE/LU, translated attributes from the iD schema, more search categories, historic
+aerial photos for DE and Flanders.
 
 ## Not feasible with open data
 
