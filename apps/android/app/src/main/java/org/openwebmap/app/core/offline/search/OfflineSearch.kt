@@ -223,40 +223,47 @@ private val STREET_WORDS = listOf("strasse", "weg", "platz", "allee", "ring", "d
 
 /**
  * The query with each street name typed as one word ("rastatterstrasse") written apart
- * ("rastatter strasse"), and those two words as phrases to find in a name padded with spaces
- * (" rastatter strasse ", a complete street word as a whole word; " rastatter str" when
- * abbreviated or being typed), or null if it has no such word: a stem of at least four letters ending in "-er" followed by a street
- * word. The word still being typed (the last one, with `lastPartial`) may end in the start of
- * one: its abbreviation ("str", "landstr") or at least four letters ("berlinerplat"). A
+ * ("rastatter strasse"), and for each such word the phrases of which one must be in a name
+ * padded with spaces, or null if it has no such word. A complete word is whole words
+ * (" rastatter strasse "; abbreviated " rastatter str " or " rastatter strasse "), the word
+ * being typed a prefix (" rastatter str"). Such a word is a stem of at least four letters
+ * ending in "-er" followed by a street word. The word still being typed (the last one, with
+ * `lastPartial`) may end in the start of one: its abbreviation ("str", "landstr") or at least four
+ * letters ("berlinerplat"). A
  * complete word must end in the whole street word, or in its abbreviation when `abbreviated`
  * (nothing matched well near the map as typed): "daimlerstr 6" is "Daimlerstraße 6", not
  * "Gottlieb-Daimler-Straße 6", and "amsterdam" no "amster dam". At most MAX_QUERY_WORDS words.
  * (search.rs `split_street_words`)
  */
-internal fun splitStreetWords(words: List<String>, lastPartial: Boolean, abbreviated: Boolean): Pair<List<String>, List<String>>? {
+internal fun splitStreetWords(words: List<String>, lastPartial: Boolean, abbreviated: Boolean): Pair<List<String>, List<List<String>>>? {
     // "strasse" written "str"
     fun abbr(rest: String) = STREET_WORDS.any { it.removeSuffix("asse") != it && it.removeSuffix("asse") == rest }
-    fun splitOne(w: String, typing: Boolean): Triple<String, String, Boolean>? {
+    fun splitOne(w: String, typing: Boolean): Pair<String, String>? {
         val cps = w.codePoints().toArray()
         // the longest street word first: "bremerheerstrasse" is "bremer" + "heerstrasse"
         for (i in 4..cps.size - 3) {
             val stem = String(cps, 0, i)
             val rest = String(cps, i, cps.size - i)
-            val whole = rest in STREET_WORDS
-            val street = whole ||
+            val street = rest in STREET_WORDS ||
                 (typing && (abbr(rest) || (rest.length >= 4 && STREET_WORDS.any { it.startsWith(rest) }))) ||
                 (abbreviated && abbr(rest))
-            if (stem.endsWith("er") && stem.codePoints().allMatch { Character.isAlphabetic(it) } && street) return Triple(stem, rest, whole && !typing)
+            if (stem.endsWith("er") && stem.codePoints().allMatch { Character.isAlphabetic(it) } && street) return stem to rest
         }
         return null
     }
     val out = ArrayList<String>(words.size + 1)
-    val phrases = ArrayList<String>()
+    val phrases = ArrayList<List<String>>()
     for ((i, w) in words.withIndex()) {
         val room = out.size + (words.size - i) < MAX_QUERY_WORDS
-        val split = if (room) splitOne(w, lastPartial && i + 1 == words.size) else null
+        val typing = lastPartial && i + 1 == words.size
+        val split = if (room) splitOne(w, typing) else null
         if (split != null) {
-            phrases += " ${split.first} ${split.second}" + if (split.third) " " else ""
+            val (stem, rest) = split
+            phrases += when {
+                typing -> listOf(" $stem $rest")
+                abbr(rest) -> listOf(" $stem $rest ", " $stem ${rest}asse ")
+                else -> listOf(" $stem $rest ")
+            }
             out += split.first
             out += split.second
         } else {
@@ -649,7 +656,7 @@ class OfflineSearch(val index: RegionIndex) {
      * written apart); `phrases`: the words written apart, which must be next to each other in the
      * name in this order ("rastatter strasse"; "Hermann-Müller-Würtz-Straße" is no "müller strasse").
      */
-    private inner class Ctx(val words: List<String>, val lastPartial: Boolean, val typing: Int, val phrases: List<String>, val sets: Sets)
+    private inner class Ctx(val words: List<String>, val lastPartial: Boolean, val typing: Int, val phrases: List<List<String>>, val sets: Sets)
 
     /**
      * The typo search's candidates: each long enough word as typed or within Photon's edit
@@ -1006,7 +1013,7 @@ class OfflineSearch(val index: RegionIndex) {
             // (a house's street is this document)
             if (ctx.phrases.isNotEmpty()) {
                 val names = info.names.values.map { " " + normPhrase(it) + " " }
-                if (!ctx.phrases.all { ph -> names.any { it.contains(ph) } }) {
+                if (!ctx.phrases.all { alt -> alt.any { ph -> names.any { it.contains(ph) } } }) {
                     offPhrase += id
                     continue
                 }

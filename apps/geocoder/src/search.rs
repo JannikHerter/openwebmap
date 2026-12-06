@@ -246,43 +246,51 @@ const STREET_WORDS: [&str; 11] = [
 ];
 
 /// The query with each street name typed as one word ("rastatterstrasse") written apart
-/// ("rastatter strasse"), and those two words as phrases to find in a name padded with spaces
-/// (" rastatter strasse ", a complete street word as a whole word; " rastatter str" when
-/// abbreviated or being typed), or None if it has no such word: a stem of at least four letters ending in "-er" followed by a street
-/// word. The word still being typed (the last one, with `last_partial`) may end in the start of
-/// one: its abbreviation ("str", "landstr") or at least four letters ("berlinerplat"). A
+/// ("rastatter strasse"), and for each such word the phrases of which one must be in a name
+/// padded with spaces, or None if it has no such word. A complete word is whole words
+/// (" rastatter strasse "; abbreviated " rastatter str " or " rastatter strasse "), the word
+/// being typed a prefix (" rastatter str"). Such a word is a stem of at least four letters
+/// ending in "-er" followed by a street word. The word still being typed (the last one, with
+/// `last_partial`) may end in the start of one: its abbreviation ("str", "landstr") or at least four
+/// letters ("berlinerplat"). A
 /// complete word must end in the whole street word, or in its abbreviation when `abbreviated`
 /// (nothing matched well near the map as typed): "daimlerstr 6" is "Daimlerstraße 6", not
 /// "Gottlieb-Daimler-Straße 6", and "amsterdam" no "amster dam". At most MAX_QUERY_WORDS words.
+#[allow(clippy::type_complexity)]
 fn split_street_words(
     words: &[String],
     last_partial: bool,
     abbreviated: bool,
-) -> Option<(Vec<String>, Vec<String>)> {
+) -> Option<(Vec<String>, Vec<Vec<String>>)> {
     // "strasse" written "str"
     let abbr = |rest: &str| STREET_WORDS.iter().any(|s| s.strip_suffix("asse") == Some(rest));
-    let split_one = |w: &str, typing: bool| -> Option<(String, String, bool)> {
+    let split_one = |w: &str, typing: bool| -> Option<(String, String)> {
         let chars: Vec<char> = w.chars().collect();
         // the longest street word first: "bremerheerstrasse" is "bremer" + "heerstrasse"
         (4..=chars.len().saturating_sub(3)).find_map(|i| {
             let (stem, rest): (String, String) = (chars[..i].iter().collect(), chars[i..].iter().collect());
-            let whole = STREET_WORDS.contains(&rest.as_str());
-            let street = whole
+            let street = STREET_WORDS.contains(&rest.as_str())
                 || (typing
                     && (abbr(&rest)
                         || (rest.len() >= 4 && STREET_WORDS.iter().any(|s| s.starts_with(rest.as_str())))))
                 || (abbreviated && abbr(&rest));
-            (stem.ends_with("er") && stem.chars().all(char::is_alphabetic) && street)
-                .then(|| (stem, rest, whole && !typing))
+            (stem.ends_with("er") && stem.chars().all(char::is_alphabetic) && street).then_some((stem, rest))
         })
     };
     let mut out = Vec::with_capacity(words.len() + 1);
     let mut phrases = Vec::new();
     for (i, w) in words.iter().enumerate() {
         let room = out.len() + (words.len() - i) < MAX_QUERY_WORDS;
-        match split_one(w, last_partial && i + 1 == words.len()).filter(|_| room) {
-            Some((stem, rest, whole)) => {
-                phrases.push(format!(" {stem} {rest}{}", if whole { " " } else { "" }));
+        let typing = last_partial && i + 1 == words.len();
+        match split_one(w, typing).filter(|_| room) {
+            Some((stem, rest)) => {
+                phrases.push(if typing {
+                    vec![format!(" {stem} {rest}")]
+                } else if abbr(&rest) {
+                    vec![format!(" {stem} {rest} "), format!(" {stem} {rest}asse ")]
+                } else {
+                    vec![format!(" {stem} {rest} ")]
+                });
                 out.push(stem);
                 out.push(rest);
             }
@@ -365,7 +373,7 @@ struct Ctx<'a> {
     typing: usize,
     /// the words written apart must be next to each other in the name, in this order
     /// ("rastatter strasse"; "Hermann-Müller-Würtz-Straße" is no "müller strasse")
-    phrases: Vec<String>,
+    phrases: Vec<Vec<String>>,
     filters: Vec<(Occur, Box<dyn Query>)>,
     cells: Vec<Vec<String>>,
     has_bias: bool,
@@ -1265,7 +1273,11 @@ fn score(
         // (a house's street is this document)
         if !ctx.phrases.is_empty() {
             let names: Vec<String> = info.n.values().map(|n| format!(" {} ", text::norm_phrase(n))).collect();
-            if !ctx.phrases.iter().all(|ph| names.iter().any(|n| n.contains(ph.as_str()))) {
+            if !ctx
+                .phrases
+                .iter()
+                .all(|alt| alt.iter().any(|ph| names.iter().any(|n| n.contains(ph.as_str()))))
+            {
                 off_phrase.insert(id);
                 continue;
             }
@@ -2069,7 +2081,10 @@ mod tests {
         assert_eq!(split("Frankfurterlandstr").as_deref(), Some("frankfurter landstr"));
         // a complete street word as a whole word, the one being typed as a prefix
         let both = split_street_words(&w("Rastatterstraße Kölnerweg"), true, false).unwrap().1;
-        assert_eq!(both, vec![" rastatter strasse ", " kolner weg"]);
+        assert_eq!(both, vec![vec![" rastatter strasse "], vec![" kolner weg"]]);
+        // a complete abbreviation: as written or the street word, as whole words
+        let abbreviated = split_street_words(&w("Bremerstr Bremen"), true, true).unwrap().1;
+        assert_eq!(abbreviated, vec![vec![" bremer str ", " bremer strasse "]]);
         assert_eq!(abbr("Berlinerpl 7"), None);
         // no more than MAX_QUERY_WORDS words
         let many: Vec<String> =

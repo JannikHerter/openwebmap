@@ -102,6 +102,7 @@ fn builds_and_answers_queries() {
     // … and a complete street word a whole word (the last word, being typed, is a prefix): no
     // "Müller Straßenbahn" for "Müllerstraße Karlsruhe"
     assert_eq!(ids("q=M%C3%BCllerstra%C3%9Fe+Karlsruhe"), vec![302]);
+    assert_eq!(ids("q=M%C3%BCllerstr.+Karlsruhe"), vec![302]);
     // a comma in the query doesn't put the name written apart before the same name as typed
     assert_eq!(ids("q=rastatterstra%C3%9Fe,")[..2], [301, 300]);
     // written apart, the one-word name isn't found (that would be the reverse split)
