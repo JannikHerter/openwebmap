@@ -193,3 +193,187 @@ describe("review matching by name", () => {
     expect(r.count).toBe(1);
   });
 });
+
+describe("reviews that don't count", () => {
+  it("leaves out reviews a program wrote", () => {
+    const r = selectReviews(
+      {
+        reviews: [
+          review("geo:50.9413,6.9583?q=Fr%C3%BCh%20am%20Dom", {
+            rating: 88,
+            metadata: { is_generated: true, nickname: "Review Summarizer" },
+          }),
+          review("geo:50.9413,6.9583?q=Fr%C3%BCh%20am%20Dom", { rating: 50 }),
+        ],
+      },
+      place,
+    );
+    expect(r.count).toBe(1);
+    expect(r.average).toBe(50);
+  });
+
+  it("shows a review by someone who works there but leaves it out of the average", () => {
+    const r = selectReviews(
+      {
+        reviews: [
+          review("geo:50.9413,6.9583?q=Fr%C3%BCh%20am%20Dom", {
+            rating: 100,
+            iat: 2,
+            metadata: { is_affiliated: true },
+          }),
+          review("geo:50.9413,6.9583?q=Fr%C3%BCh%20am%20Dom", { rating: 50, iat: 1 }),
+        ],
+      },
+      place,
+    );
+    expect(r.count).toBe(2);
+    expect(r.average).toBe(50);
+  });
+
+  it("leaves out claims, reports and deletions, and places an edit by the reviewed subject", () => {
+    const r = selectReviews(
+      {
+        reviews: [
+          review("urn:maresi:abc", { action: "report_abuse" }),
+          review("https://example.org", { action: "equivalence" }),
+          {
+            original_sub: "geo:50.9413,6.9583?q=Fr%C3%BCh%20am%20Dom",
+            ...review("urn:maresi:abc", { action: "edit", rating: 25 }),
+          },
+        ],
+      },
+      place,
+    );
+    expect(r.count).toBe(1);
+    expect(r.average).toBe(25);
+  });
+});
+
+describe("a place named with its town", () => {
+  // Mangrove's Rijksmuseum review is filed as "Rijksmuseum Amsterdam"
+  const rijks = { name: "Rijksmuseum", lat: 52.36, lon: 4.8852, city: "Amsterdam" };
+  const at = (q: string) => review(`geo:52.3599976,4.8852188?q=${encodeURIComponent(q)}&u=30`);
+
+  it("matches the name with the town after or before it", () => {
+    expect(selectReviews({ reviews: [at("Rijksmuseum Amsterdam")] }, rijks).count).toBe(1);
+    expect(selectReviews({ reviews: [at("Amsterdam Rijksmuseum")] }, rijks).count).toBe(1);
+  });
+
+  it("not another word, and not without knowing the town", () => {
+    expect(selectReviews({ reviews: [at("Rijksmuseum Shop")] }, rijks).count).toBe(0);
+    const { city: _c, ...noCity } = rijks;
+    expect(selectReviews({ reviews: [at("Rijksmuseum Amsterdam")] }, noCity).count).toBe(0);
+  });
+});
+
+describe("ReviewMirror", () => {
+  const signed = (signature: string, sub: string, extra: Record<string, unknown> = {}) => ({
+    signature,
+    payload: { sub, rating: 75, iat: 100, ...extra },
+  });
+
+  it("loads the region page by page, then only what is new", async () => {
+    const { ReviewMirror } = await import("../src/reviews.ts");
+    const urls: string[] = [];
+    const page = Array.from({ length: 1000 }, (_, i) =>
+      signed(`s${i}`, `geo:50.94${String(i).padStart(3, "0")},6.95?q=P${i}`),
+    );
+    let next: unknown[] = [];
+    const mirror = new ReviewMirror("test", async (url) => {
+      urls.push(url);
+      if (url.includes("gt_iat=")) return { reviews: next };
+      return {
+        reviews: url.includes("offset=0")
+          ? page
+          : [signed("last", "geo:50.9413,6.9583?q=Fr%C3%BCh%20am%20Dom")],
+      };
+    });
+    expect(mirror.covers(50.94, 6.95)).toBe(false);
+    await mirror.refresh();
+    expect(urls.map((u) => new URL(u).searchParams.get("offset"))).toEqual(["0", "1000"]);
+    expect(new URL(urls[0] ?? "").searchParams.get("bbox")).toBe("2.3,47.1,15.3,55.2");
+    expect(mirror.size).toBe(1001);
+    expect(mirror.covers(50.94, 6.95)).toBe(true);
+    // outside the region: not ours to answer
+    expect(mirror.covers(48.2, 16.4)).toBe(false);
+
+    next = [
+      signed("new", "geo:50.9413,6.9583?q=Fr%C3%BCh%20am%20Dom", { iat: 200 }),
+      // an edit replaces the review it names
+      {
+        ...signed("edit", "urn:maresi:last", { iat: 300, rating: 0, action: "edit" }),
+        original_sub: "geo:50.9413,6.9583?q=Fr%C3%BCh%20am%20Dom",
+      },
+      // somewhere else: not kept
+      signed("vienna", "geo:48.2,16.4?q=Caf%C3%A9"),
+    ];
+    expect(await mirror.update()).toBe(2);
+    expect(urls.at(-1)).toContain("gt_iat=100");
+    const r = selectReviews({ reviews: mirror.near(place.lat, place.lon) }, place);
+    expect(r.count).toBe(2);
+    expect(r.average).toBe(37.5);
+    await mirror.update();
+    expect(urls.at(-1)).toContain("gt_iat=300");
+  });
+
+  it("loads everything again when the new ones fill a page", async () => {
+    const { ReviewMirror } = await import("../src/reviews.ts");
+    const urls: string[] = [];
+    const many = Array.from({ length: 1000 }, (_, i) =>
+      signed(`n${i}`, `geo:50.9413,6.9583?q=P${i}`, { iat: 500 }),
+    );
+    let loaded = false;
+    const mirror = new ReviewMirror("test", async (url) => {
+      urls.push(url);
+      if (url.includes("gt_iat=")) return { reviews: many };
+      if (!loaded) return { reviews: [] };
+      return { reviews: url.includes("offset=0") ? many : [signed("old", "geo:50.9,6.9?q=Old")] };
+    });
+    await mirror.refresh();
+    loaded = true;
+    expect(await mirror.update()).toBe(1001);
+    expect(urls.at(-1)).toContain("offset=1000");
+  });
+
+  it("answers place cards and lists without asking Mangrove", async () => {
+    const { ReviewMirror } = await import("../src/reviews.ts");
+    const mirror = new ReviewMirror("test", async () => ({
+      reviews: [signed("a", "geo:50.9413,6.9583?q=Fr%C3%BCh%20am%20Dom", { rating: 100 })],
+    }));
+    await mirror.refresh();
+    let searches = 0;
+    const app = createApp({
+      userAgent: "test",
+      secret: "s",
+      publicPrefix: "/api/places",
+      images: {} as never,
+      fetchJson: async () => {
+        searches++;
+        return { reviews: [] };
+      },
+      reviewMirror: mirror,
+    });
+    const card = await app.request("/v1/reviews?name=Fr%C3%BCh%20am%20Dom&lat=50.9413&lon=6.9583");
+    expect(((await card.json()) as { count: number }).count).toBe(1);
+    const list = await app.request("/v1/reviews/summary", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        places: [
+          { name: "Früh am Dom", lat: 50.9413, lon: 6.9583, osm: "node/1" },
+          { name: "Café Reichard", lat: 50.9414, lon: 6.9584 },
+          { name: "", lat: 1, lon: 2 },
+        ],
+      }),
+    });
+    expect(list.status).toBe(200);
+    expect(await list.json()).toEqual({ summaries: [{ count: 1, average: 100 }, null, null] });
+    expect(searches).toBe(0);
+    const tooMany = await app.request("/v1/reviews/summary", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ places: Array.from({ length: 51 }, () => ({})) }),
+    });
+    expect(tooMany.status).toBe(400);
+  });
+});

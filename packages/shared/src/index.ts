@@ -289,6 +289,18 @@ export interface ReviewsResponse {
   license: string;
 }
 
+/** POST /v1/reviews/summary: how many reviews a place in a list has, and their average. */
+export interface ReviewSummary {
+  count: number;
+  /** 0–100 */
+  average?: number;
+}
+
+export interface ReviewSummariesResponse {
+  /** In the order of the request; null for a place without reviews. */
+  summaries: Array<ReviewSummary | null>;
+}
+
 // --- Street-level pictures (apps/places /v1/street) ------------------------------------
 
 export interface StreetPictureRef {

@@ -27,7 +27,13 @@ import { createOsmNote, type NoteLimiter, validateNote } from "./notes.ts";
 import type { ParkingStore } from "./parking.ts";
 import { allowedSource, type ImageCache, verify } from "./proxy.ts";
 import type { RadarService } from "./radar.ts";
-import { Reviews, submitToMangrove, validateReviewJwt } from "./reviews.ts";
+import {
+  type ReviewMirror,
+  type ReviewQuery,
+  Reviews,
+  submitToMangrove,
+  validateReviewJwt,
+} from "./reviews.ts";
 import { StreetPictures, validRef } from "./street.ts";
 import { StreetTiles } from "./street-tiles.ts";
 import type { WarningStore } from "./weather/dwd.ts";
@@ -80,6 +86,8 @@ export function createApp(
     notes?: { limiter: NoteLimiter; osmApi: string; fetch?: typeof fetch };
     /** Writing reviews (Mangrove); without it POST /v1/reviews answers 503. */
     reviewWrites?: { limiter: NoteLimiter; fetch?: typeof fetch };
+    /** A copy of the region's reviews; without it each place card searches Mangrove. */
+    reviewMirror?: ReviewMirror;
     radar?: RadarService;
     /** The newest Android app release; without it /v1/android/latest answers 404. */
     android?: Pick<AndroidReleases, "latest" | "releasesPage">;
@@ -103,7 +111,7 @@ export function createApp(
   // post notes or start shares (a text/plain POST needs no CORS preflight). Browsers say
   // where a request comes from (Sec-Fetch-Site); JSON is required, which a plain form or
   // no-cors fetch can't send.
-  for (const path of ["/v1/notes", "/v1/reviews", "/v1/live", "/v1/live/*"])
+  for (const path of ["/v1/notes", "/v1/reviews", "/v1/reviews/summary", "/v1/live", "/v1/live/*"])
     app.use(path, async (c, next) => {
       if (c.req.method === "GET" || c.req.method === "HEAD") return next();
       const site = c.req.header("sec-fetch-site");
@@ -115,7 +123,7 @@ export function createApp(
       await next();
     });
   // bodies are read before they're checked: cap them first (the gateway does too)
-  for (const path of ["/v1/notes", "/v1/reviews", "/v1/live", "/v1/live/*"])
+  for (const path of ["/v1/notes", "/v1/reviews", "/v1/reviews/summary", "/v1/live", "/v1/live/*"])
     app.use(
       path,
       bodyLimit({
@@ -126,6 +134,7 @@ export function createApp(
   for (const path of [
     "/v1/media",
     "/v1/reviews",
+    "/v1/reviews/summary",
     "/v1/street",
     "/v1/street/:collection/:id",
     "/v1/parking",
@@ -150,7 +159,7 @@ export function createApp(
   app.use("/v1/street/*", compress());
   const street = new StreetPictures(deps);
   const streetTiles = new StreetTiles(deps.userAgent);
-  const reviews = new Reviews(deps.userAgent, deps.fetchJson);
+  const reviews = new Reviews(deps.userAgent, deps.fetchJson, deps.reviewMirror);
   app.use("/v1/reviews", compress());
 
   app.get("/health", (c) => c.json({ ok: true }));
@@ -329,35 +338,40 @@ export function createApp(
   });
 
   /** Signed image proxy (see proxy.ts). */
-  /** Open reviews of a place (Mangrove): `?name=&lat=&lon=[&osm=node/123]`. */
+  /** Open reviews of a place (Mangrove): `?name=&lat=&lon=[&osm=node/123][&alt=][&city=]`. */
   app.get("/v1/reviews", async (c) => {
-    const name = (c.req.query("name") ?? "").trim().slice(0, 120);
-    const lat = num(c.req.query("lat"));
-    const lon = num(c.req.query("lon"));
-    const osm = c.req.query("osm");
-    const alt = (c.req.query("alt") ?? "").trim().slice(0, 120);
-    if (
-      !name ||
-      lat === undefined ||
-      lon === undefined ||
-      Math.abs(lat) > 90 ||
-      Math.abs(lon) > 180
-    )
-      return c.json({ error: "name, lat and lon required" }, 400);
+    const q = reviewQuery({
+      name: c.req.query("name"),
+      lat: c.req.query("lat"),
+      lon: c.req.query("lon"),
+      osm: c.req.query("osm"),
+      alt: c.req.query("alt"),
+      city: c.req.query("city"),
+    });
+    if (!q) return c.json({ error: "name, lat and lon required" }, 400);
     try {
-      const result = await reviews.forPlace({
-        name,
-        lat,
-        lon,
-        ...(alt && alt !== name ? { altName: alt } : {}),
-        ...(osm && /^(node|way|relation)\/\d+$/.test(osm) ? { osm } : {}),
-      });
+      const result = await reviews.forPlace(q);
       c.header("cache-control", "public, max-age=1800");
       return c.json(result);
     } catch (err) {
       logUpstream("reviews", err);
       return c.json({ error: "reviews unavailable" }, 502);
     }
+  });
+
+  /**
+   * Ratings for a list of places (search results, nearby lists): `{ places: [{ name, lat, lon,
+   * osm?, alt?, city? }] }`, at most 50. Answered from the copy of the region's reviews only.
+   */
+  app.post("/v1/reviews/summary", async (c) => {
+    const body = (await c.req.json().catch(() => undefined)) as { places?: unknown } | undefined;
+    if (!Array.isArray(body?.places) || body.places.length > 50)
+      return c.json({ error: "places: a list of at most 50" }, 400);
+    const qs = body.places.map((p) => reviewQuery((p ?? {}) as Record<string, unknown>));
+    const found = reviews.summaries(qs.filter((q): q is ReviewQuery => !!q));
+    let i = 0;
+    c.header("cache-control", "no-store");
+    return c.json({ summaries: qs.map((q) => (q ? (found[i++] ?? null) : null)) });
   });
 
   /**
@@ -373,7 +387,7 @@ export function createApp(
       return c.json({ error: "too many reviews, try later" }, 429);
     try {
       await submitToMangrove(review, deps.userAgent, deps.reviewWrites.fetch);
-      reviews.forget(review.lat, review.lon);
+      reviews.written(review);
       return c.json({ ok: true });
     } catch (err) {
       logUpstream("review submit", err);
@@ -600,4 +614,25 @@ export function createApp(
   }
 
   return app;
+}
+
+/** A place to look up reviews for, from query parameters or JSON; undefined when unusable. */
+function reviewQuery(p: Record<string, unknown>): ReviewQuery | undefined {
+  const text = (v: unknown) => (typeof v === "string" ? v.trim().slice(0, 120) : "");
+  const name = text(p.name);
+  const lat = num(p.lat === undefined ? undefined : String(p.lat));
+  const lon = num(p.lon === undefined ? undefined : String(p.lon));
+  if (!name || lat === undefined || lon === undefined || Math.abs(lat) > 90 || Math.abs(lon) > 180)
+    return undefined;
+  const osm = text(p.osm);
+  const alt = text(p.alt);
+  const city = text(p.city);
+  return {
+    name,
+    lat,
+    lon,
+    ...(alt && alt !== name ? { altName: alt } : {}),
+    ...(/^(node|way|relation)\/\d+$/.test(osm) ? { osm } : {}),
+    ...(city ? { city } : {}),
+  };
 }
