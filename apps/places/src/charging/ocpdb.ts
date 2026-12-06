@@ -1,0 +1,348 @@
+import type { ChargeConnectors, ChargeLocation, ChargePrice, PlugType } from "@openwebmap/shared";
+import { evseKey } from "./parse.ts";
+
+/**
+ * Germany's live charging data via MobiData BW's Open ChargePoint DataBase (OCPDB,
+ * api.mobidata-bw.de/ocpdb). It collects the AFIR feeds that operators publish on Mobilithek
+ * (DATEX II: EnBW, Tesla, Wirelane, EWE, and the roaming hubs e-clearing.net, Eco-Movement and
+ * chargecloud for hundreds of smaller operators, Ionity and Allego among them) and republishes
+ * them without registration, each source under its own licence.
+ *
+ * Pure parsers here (fixtures in test/fixtures/ocpdb-*); polling in `ocpdb-feed.ts`.
+ * Feed texts are untrusted: kept as plain strings, rendered as text.
+ */
+
+export const OCPDB_BASE = "https://api.mobidata-bw.de/ocpdb/api/public";
+
+/** Sources we take from the OCPDB; `publisher` is named where the licence asks for it. */
+export interface OcpdbSource {
+  uid: string;
+  publisher: string;
+  licence: "CC0" | "CC BY 4.0";
+}
+
+interface RawSource {
+  uid?: string;
+  name?: string;
+  attribution_license?: string | null;
+  realtime_status?: string;
+}
+
+/**
+ * The live sources with an open licence. Sources without a stated licence are left out, and
+ * so is the Bundesnetzagentur's register (we read it directly, `source: "bnetza"`).
+ */
+export function openSources(body: { items?: RawSource[] }): OcpdbSource[] {
+  const out: OcpdbSource[] = [];
+  for (const s of body.items ?? []) {
+    if (!s.uid || s.uid === "bnetza_api" || s.realtime_status !== "ACTIVE") continue;
+    const licence =
+      s.attribution_license === "cc-zero"
+        ? "CC0"
+        : s.attribution_license === "cc-by/4.0"
+          ? "CC BY 4.0"
+          : undefined;
+    if (!licence) continue;
+    const publisher = clean(s.name?.replace(/\s*Datex II$/i, "")) ?? s.uid;
+    out.push({ uid: s.uid, publisher, licence });
+  }
+  return out;
+}
+
+/** Words in operator names that don't tell operators apart. */
+const GENERIC = new Set(
+  "gmbh mbh ag co kg ohg se ug eg ev inc ltd und the de germany deutschland mobility energie charging go".split(
+    " ",
+  ),
+);
+
+const nameWords = (name: string | undefined) =>
+  (name ?? "")
+    .toLowerCase()
+    .split(/[^\p{L}\p{N}]+/u)
+    .filter((w) => w.length >= 3 && !GENERIC.has(w));
+
+/**
+ * Whether two operator names are one company as feeds and the register write them: "EnBW
+ * mobility+ AG und Co.KG" and "ENBW", "EWE Go GmbH" and "DE*EWE", "Tesla Germany GmbH" and
+ * "Tesla, Inc.". Pure, unit-tested.
+ */
+export function sameOperator(a: string | undefined, b: string | undefined): boolean {
+  const wa = nameWords(a);
+  const wb = nameWords(b);
+  if (!wa.length || !wb.length) return false;
+  const ja = wa.join(" ");
+  const jb = wb.join(" ");
+  return wa.some((w) => jb.includes(w)) || wb.some((w) => ja.includes(w));
+}
+
+const clean = (v: unknown, max = 200) =>
+  typeof v === "string" && v.trim() ? v.replace(/\s+/g, " ").trim().slice(0, max) : undefined;
+
+const PLUGS: Record<string, PlugType> = {
+  IEC_62196_T2: "type2",
+  IEC_62196_T2_COMBO: "ccs",
+  CHADEMO: "chademo",
+  IEC_62196_T1: "type1",
+  IEC_62196_T1_COMBO: "ccs",
+};
+
+/** EVSE states that are a live report (STATIC: the register's entry, no live data). */
+const LIVE = new Set(["AVAILABLE", "CHARGING", "BLOCKED", "RESERVED", "OUTOFORDER", "INOPERATIVE"]);
+
+/** One charge point (EVSE): its state and which connector groups of the site it has. */
+export interface OcpdbEvse {
+  /** EVSE id without `*` and spaces, upper case (DE*EBW*E914081*1 → DEEBWE9140811). */
+  id: string;
+  /** AVAILABLE, CHARGING, … (OCPI), or undefined: no live state. */
+  status?: string;
+  /** When the state was reported (ISO). */
+  at?: string;
+  /** Indexes into the site's connector groups. */
+  groups: number[];
+}
+
+/** A location with its charge points, so status updates can recount it. */
+export interface OcpdbSite {
+  loc: ChargeLocation;
+  evses: OcpdbEvse[];
+}
+
+interface RawConnector {
+  standard?: string;
+  power_type?: string;
+  max_electric_power?: number;
+  tariff_ids?: string[];
+}
+
+interface RawEvse {
+  evse_id?: string;
+  uid?: string;
+  status?: string;
+  presence?: string;
+  status_last_updated?: string;
+  last_updated?: string;
+  connectors?: RawConnector[];
+}
+
+export interface RawLocation {
+  id?: string | number;
+  name?: string;
+  address?: string;
+  postal_code?: string;
+  city?: string;
+  country?: string;
+  source?: string;
+  coordinates?: { lat?: number | string; lon?: number | string };
+  operator?: { name?: string };
+  evses?: RawEvse[];
+}
+
+/**
+ * One OCPDB location (`/v1/locations`, OCPI-like) as a site. Each connector counts once
+ * with its charge point's state, as in the Dutch feed (when an operator models a triple
+ * charger as one charge point, its CCS, CHAdeMO and Type 2 plugs share one state).
+ * `tariffs`: ad-hoc prices by tariff id.
+ */
+export function parseOcpdbLocation(
+  raw: RawLocation,
+  source: OcpdbSource,
+  tariffs: Map<string, ChargePrice> = new Map(),
+): OcpdbSite | undefined {
+  const lat = Number(raw.coordinates?.lat);
+  const lon = Number(raw.coordinates?.lon);
+  if (!Number.isFinite(lat) || !Number.isFinite(lon) || (!lat && !lon) || raw.id === undefined)
+    return undefined;
+  const groups: Array<ChargeConnectors & { key: string }> = [];
+  const evses: OcpdbEvse[] = [];
+  for (const e of raw.evses ?? []) {
+    const status = e.status?.toUpperCase();
+    if (status === "REMOVED" || status === "PLANNED" || e.presence === "ABSENT") continue;
+    const evse: OcpdbEvse = { id: evseKey(e.evse_id ?? e.uid ?? ""), groups: [] };
+    if (status && LIVE.has(status)) {
+      evse.status = status;
+      const at = e.status_last_updated ?? e.last_updated;
+      if (at) evse.at = at;
+    }
+    const connectors = e.connectors ?? [];
+    // a household socket next to a Type 2 one is no extra place to charge
+    const hasPlug = connectors.some((c) => PLUGS[c.standard ?? ""]);
+    for (const c of connectors) {
+      const plug = PLUGS[c.standard ?? ""] ?? "other";
+      if (plug === "other" && hasPlug) continue;
+      const dc = c.power_type === "DC";
+      const powerKw = Math.round((c.max_electric_power ?? 0) / 100) / 10;
+      const price = c.tariff_ids?.map((id) => tariffs.get(id)).find(Boolean);
+      const key = `${plug}:${powerKw}:${dc}:${price ? JSON.stringify(price) : ""}`;
+      let i = groups.findIndex((g) => g.key === key);
+      if (i < 0) {
+        const group: ChargeConnectors & { key: string } = { key, plug, powerKw, dc, total: 0 };
+        if (price) group.price = price;
+        i = groups.push(group) - 1;
+      }
+      (groups[i] as ChargeConnectors).total += 1;
+      if (!evse.groups.includes(i)) evse.groups.push(i);
+    }
+    if (evse.groups.length) evses.push(evse);
+  }
+  if (!evses.length) return undefined;
+  const loc: ChargeLocation = {
+    id: `ocpdb:${String(raw.id)}`,
+    lngLat: [lon, lat],
+    connectors: groups.map(({ key: _key, ...g }) => g),
+    source: "ocpdb",
+    publisher: `${source.publisher} (${source.licence})`,
+  };
+  const name = clean(raw.name);
+  const operator = clean(raw.operator?.name);
+  if (operator) loc.operator = operator;
+  // Tesla names its sites "Jettingen, Germany"; an operator's name alone says nothing new
+  if (name && name !== operator) loc.name = name.replace(/, Germany$/, "");
+  const street = clean(raw.address);
+  const place = [clean(raw.postal_code), clean(raw.city)].filter(Boolean).join(" ");
+  const address = [street, place].filter(Boolean).join(", ");
+  if (address) loc.address = address;
+  const site = { loc, evses };
+  recount(site);
+  return site;
+}
+
+/**
+ * Sets the free counts and the report time of a site from its charge points' states. A group
+ * counts as live once one of its charge points reports; one without a state isn't free.
+ */
+export function recount(site: OcpdbSite): void {
+  const free = site.loc.connectors.map(() => 0);
+  const live = site.loc.connectors.map(() => false);
+  let updated: string | undefined;
+  for (const e of site.evses) {
+    if (!e.status) continue;
+    if (e.at && (!updated || e.at > updated)) updated = e.at;
+    for (const g of e.groups) {
+      live[g] = true;
+      if (e.status === "AVAILABLE") free[g] = (free[g] ?? 0) + 1;
+    }
+  }
+  site.loc.connectors.forEach((c, i) => {
+    if (live[i]) c.available = Math.min(c.total, free[i] ?? 0);
+    else delete c.available;
+  });
+  if (updated) site.loc.updated = updated;
+  else delete site.loc.updated;
+}
+
+interface RawPriceComponent {
+  type?: string;
+  price?: number;
+  taxes?: Array<{ name?: string; percentage?: string | number }>;
+  tax_included?: boolean;
+  vat?: number;
+}
+
+interface RawTariff {
+  original_id?: string;
+  currency?: string;
+  type?: string;
+  elements?: Array<{ price_components?: RawPriceComponent[]; restrictions?: object }>;
+}
+
+/**
+ * OCPI tariffs (`/ocpi/3.0/tariffs`: 2.2 has other ids) as ad-hoc prices by the id the
+ * connectors use (`tariff_ids`). Only unrestricted elements count (a blocking fee after 30
+ * minutes or a night price is left out); net prices get their VAT added. Tariffs for contract
+ * customers (`type` other than ad hoc) are skipped.
+ */
+export function parseOcpdbTariffs(body: { items?: RawTariff[] }): Map<string, ChargePrice> {
+  const out = new Map<string, ChargePrice>();
+  for (const t of body.items ?? []) {
+    if (!t.original_id || (t.type && t.type !== "AD_HOC_PAYMENT")) continue;
+    const currency = /^[A-Z]{3}$/.test(t.currency ?? "") ? (t.currency as string) : undefined;
+    if (!currency) continue;
+    const price: ChargePrice = { currency };
+    const energy: number[] = [];
+    for (const el of t.elements ?? []) {
+      if (el.restrictions && Object.keys(el.restrictions).length) continue;
+      for (const pc of el.price_components ?? []) {
+        if (typeof pc.price !== "number" || !Number.isFinite(pc.price) || pc.price < 0) continue;
+        const vat = pc.tax_included === false ? vatPercent(pc) : 0;
+        const gross = Math.round(pc.price * (1 + vat / 100) * 100) / 100;
+        if (pc.type === "ENERGY") energy.push(gross);
+        else if (pc.type === "TIME") price.minute = Math.round((gross / 60) * 100) / 100;
+        else if (pc.type === "FLAT") price.session = gross;
+      }
+    }
+    if (energy.length) {
+      price.kWh = Math.min(...energy);
+      const max = Math.max(...energy);
+      if (max > price.kWh) price.kWhMax = max;
+    }
+    if (price.kWh === undefined && price.minute === undefined && price.session === undefined)
+      continue;
+    out.set(t.original_id, price);
+  }
+  return out;
+}
+
+function vatPercent(pc: RawPriceComponent): number {
+  const vat = pc.taxes?.find((x) => /vat|mwst|ust/i.test(x.name ?? ""))?.percentage ?? pc.vat;
+  const n = Number(vat);
+  return Number.isFinite(n) && n > 0 && n < 50 ? n : 0;
+}
+
+/** One charge point's new state from the DATEX II status publication. */
+export interface OcpdbStatus {
+  id: string;
+  status: string | undefined;
+  at?: string;
+}
+
+const DATEX_STATUS: Record<string, string> = {
+  available: "AVAILABLE",
+  charging: "CHARGING",
+  occupied: "CHARGING",
+  blocked: "BLOCKED",
+  reserved: "RESERVED",
+  outOfOrder: "OUTOFORDER",
+  faulted: "OUTOFORDER",
+  inoperative: "INOPERATIVE",
+  outOfService: "INOPERATIVE",
+};
+
+interface RawDatexStatus {
+  payload?: {
+    aegiEnergyInfrastructureStatusPublication?: {
+      energyInfrastructureSiteStatus?: Array<{
+        energyInfrastructureStationStatus?: Array<{
+          refillPointStatus?: Array<{
+            aegiRefillPointStatus?: {
+              reference?: { idG?: string };
+              lastUpdated?: string;
+              status?: { value?: string };
+            };
+          }>;
+        }>;
+      }>;
+    };
+  };
+}
+
+/**
+ * The charge point states of OCPDB's DATEX II status publication
+ * (`/datex/v3.5/json/realtime`), and how many sites it had (the API sends at most `limit`).
+ */
+export function parseOcpdbRealtime(body: RawDatexStatus): { sites: number; states: OcpdbStatus[] } {
+  const sites =
+    body.payload?.aegiEnergyInfrastructureStatusPublication?.energyInfrastructureSiteStatus ?? [];
+  const states: OcpdbStatus[] = [];
+  for (const site of sites)
+    for (const station of site.energyInfrastructureStationStatus ?? [])
+      for (const p of station.refillPointStatus ?? []) {
+        const s = p.aegiRefillPointStatus;
+        const id = s?.reference?.idG;
+        if (!id) continue;
+        const state: OcpdbStatus = { id: evseKey(id), status: DATEX_STATUS[s.status?.value ?? ""] };
+        if (s.lastUpdated) state.at = s.lastUpdated;
+        states.push(state);
+      }
+  return { sites: sites.length, states };
+}

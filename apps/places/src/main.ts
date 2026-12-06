@@ -4,6 +4,7 @@ import { serve } from "@hono/node-server";
 import { IrcelStore } from "./air/irceline.ts";
 import { AirQualityStore } from "./air/uba.ts";
 import { AndroidReleases } from "./android-release.ts";
+import { OcpdbFeed } from "./charging/ocpdb-feed.ts";
 import { ChargingStore } from "./charging/store.ts";
 import { config } from "./config.ts";
 import { ComplaintLog } from "./fuel/complaints.ts";
@@ -31,7 +32,12 @@ const images = new ImageCache(config.cacheDir, config.cacheMaxBytes, config.user
 void images.prune().catch(() => {});
 // live EV charging availability; PLACES_CHARGING=0 disables polling the feeds
 const charging = new ChargingStore(config.userAgent, fetch, config.cacheDir);
-if (process.env.PLACES_CHARGING !== "0") charging.start();
+if (process.env.PLACES_CHARGING !== "0") {
+  charging.start();
+  // Germany's live states via MobiData BW (ocpdb.ts); PLACES_CHARGING_OCPDB=0 leaves it out
+  if (process.env.PLACES_CHARGING_OCPDB !== "0")
+    new OcpdbFeed(charging, config.userAgent, fetch, config.cacheDir).start();
+}
 // live parking occupancy (DE: MobiData BW, NL: RDW, BE: Ghent); PLACES_PARKING=0 disables it.
 // The counts also teach the "usually busy" charts (parking-history.json): all RDW facilities
 // are counted every 15 minutes for them; PLACES_PARKING_COUNT_NL=0 turns that off (Dutch car

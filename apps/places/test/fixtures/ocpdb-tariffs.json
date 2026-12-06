@@ -1,0 +1,142 @@
+{
+  "items": [
+    {
+      "source": "datex2_enbw",
+      "currency": "EUR",
+      "last_updated": "2026-12-05T03:10:19Z",
+      "id": "132614",
+      "elements": [
+        {
+          "price_components": [
+            {
+              "type": "ENERGY",
+              "price": 0.66386555,
+              "taxes": [
+                {
+                  "name": "VAT",
+                  "percentage": "19"
+                }
+              ],
+              "tax_included": false
+            }
+          ]
+        },
+        {
+          "price_components": [
+            {
+              "type": "TIME",
+              "price": 0.20168067,
+              "taxes": [
+                {
+                  "name": "VAT",
+                  "percentage": "19"
+                }
+              ],
+              "tax_included": false
+            }
+          ],
+          "restrictions": {
+            "min_duration": 1800,
+            "max_duration": 0
+          }
+        }
+      ],
+      "original_id": "66bc92a2d399e040daffb65c6f594315",
+      "tax_included": "NO"
+    },
+    {
+      "source": "datex2_enbw",
+      "currency": "EUR",
+      "last_updated": "2026-12-05T03:10:12Z",
+      "id": "132615",
+      "elements": [
+        {
+          "price_components": [
+            {
+              "type": "ENERGY",
+              "price": 0.58823529,
+              "taxes": [
+                {
+                  "name": "VAT",
+                  "percentage": "19"
+                }
+              ],
+              "tax_included": false
+            }
+          ]
+        },
+        {
+          "price_components": [
+            {
+              "type": "TIME",
+              "price": 0.10084034,
+              "taxes": [
+                {
+                  "name": "VAT",
+                  "percentage": "19"
+                }
+              ],
+              "tax_included": false
+            }
+          ],
+          "restrictions": {
+            "min_duration": 7200,
+            "max_duration": 0
+          }
+        }
+      ],
+      "original_id": "be8415cfcbefa86758d6a6cba3a261fe",
+      "tax_included": "NO"
+    },
+    {
+      "source": "datex2_tesla",
+      "currency": "EUR",
+      "last_updated": "2026-11-06T02:40:32Z",
+      "id": "133997",
+      "elements": [
+        {
+          "price_components": [
+            {
+              "type": "ENERGY",
+              "price": 0.55
+            }
+          ]
+        },
+        {
+          "price_components": [
+            {
+              "type": "ENERGY",
+              "price": 0.47
+            }
+          ]
+        },
+        {
+          "price_components": [
+            {
+              "type": "ENERGY",
+              "price": 0.47
+            }
+          ]
+        },
+        {
+          "price_components": [
+            {
+              "type": "ENERGY",
+              "price": 0.57
+            }
+          ]
+        },
+        {
+          "price_components": [
+            {
+              "type": "ENERGY",
+              "price": 0.47
+            }
+          ]
+        }
+      ],
+      "original_id": "db9da0ce7120475d93d2c64d70c77316"
+    }
+  ],
+  "total_count": 3
+}

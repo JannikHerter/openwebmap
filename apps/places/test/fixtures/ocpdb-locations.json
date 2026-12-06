@@ -1,0 +1,674 @@
+{
+  "items": [
+    {
+      "address": "Siemensstraße 10",
+      "postal_code": "73117",
+      "city": "Wangen",
+      "country": "DEU",
+      "time_zone": "Europe/Berlin",
+      "last_updated": "2026-12-06T08:08:49Z",
+      "help_phone": "+49 721 72 586 460",
+      "has_in_person_support": false,
+      "facilities": [],
+      "facility_description": "",
+      "id": "308744",
+      "publish": true,
+      "original_id": "800030182",
+      "source": "datex2_enbw",
+      "official_region_code": "081175005055",
+      "energy_mix": {
+        "is_green_energy": true,
+        "energy_sources": null,
+        "environ_impact": null,
+        "supplier_name": null,
+        "energy_product_name": null
+      },
+      "opening_times": {
+        "twentyfourseven": true
+      },
+      "coordinates": {
+        "latitude": 48.718544,
+        "longitude": 9.611829,
+        "lat": 48.718544,
+        "lon": 9.611829
+      },
+      "operator": {
+        "name": "ENBW",
+        "emobility_uid": "EBW"
+      },
+      "evses": [
+        {
+          "uid": "262347500",
+          "evse_id": "DE*EBW*E914081*1",
+          "status": "AVAILABLE",
+          "presence": "PRESENT",
+          "last_updated": "2026-12-06T08:08:49Z",
+          "status_last_updated": "2026-12-06T08:08:49Z",
+          "original_uid": "DE*EBW*E914081*1",
+          "capabilities": [
+            "CREDIT_CARD_PAYABLE",
+            "DEBIT_CARD_PAYABLE",
+            "REMOTE_START_STOP_CAPABLE",
+            "RFID_READER"
+          ],
+          "connectors": [
+            {
+              "standard": "IEC_62196_T2_COMBO",
+              "format": "CABLE",
+              "power_type": "DC",
+              "max_voltage": 1000,
+              "max_amperage": 150,
+              "max_electric_power": 150000,
+              "last_updated": "2026-12-06T02:51:42Z",
+              "id": "263132792",
+              "tariff_ids": ["66bc92a2d399e040daffb65c6f594315"],
+              "original_id": "0"
+            }
+          ]
+        },
+        {
+          "uid": "262347501",
+          "evse_id": "DE*EBW*E914081*2",
+          "status": "AVAILABLE",
+          "presence": "PRESENT",
+          "last_updated": "2026-12-05T18:24:02Z",
+          "status_last_updated": "2026-12-05T18:24:02Z",
+          "original_uid": "DE*EBW*E914081*2",
+          "capabilities": [
+            "CREDIT_CARD_PAYABLE",
+            "DEBIT_CARD_PAYABLE",
+            "REMOTE_START_STOP_CAPABLE",
+            "RFID_READER"
+          ],
+          "connectors": [
+            {
+              "standard": "IEC_62196_T2_COMBO",
+              "format": "CABLE",
+              "power_type": "DC",
+              "max_voltage": 1000,
+              "max_amperage": 150,
+              "max_electric_power": 150000,
+              "last_updated": "2026-12-06T02:51:42Z",
+              "id": "263132793",
+              "tariff_ids": ["66bc92a2d399e040daffb65c6f594315"],
+              "original_id": "0"
+            }
+          ]
+        },
+        {
+          "uid": "262347503",
+          "evse_id": "DE*EBW*E914082*1",
+          "status": "AVAILABLE",
+          "presence": "PRESENT",
+          "last_updated": "2026-12-05T20:38:47Z",
+          "status_last_updated": "2026-12-05T20:38:47Z",
+          "original_uid": "DE*EBW*E914082*1",
+          "capabilities": [
+            "CREDIT_CARD_PAYABLE",
+            "DEBIT_CARD_PAYABLE",
+            "REMOTE_START_STOP_CAPABLE",
+            "RFID_READER"
+          ],
+          "connectors": [
+            {
+              "standard": "IEC_62196_T2_COMBO",
+              "format": "CABLE",
+              "power_type": "DC",
+              "max_voltage": 1000,
+              "max_amperage": 150,
+              "max_electric_power": 150000,
+              "last_updated": "2026-12-06T02:51:42Z",
+              "id": "263132795",
+              "tariff_ids": ["66bc92a2d399e040daffb65c6f594315"],
+              "original_id": "0"
+            }
+          ]
+        },
+        {
+          "uid": "262347502",
+          "evse_id": "DE*EBW*E914082*2",
+          "status": "AVAILABLE",
+          "presence": "PRESENT",
+          "last_updated": "2026-12-05T21:52:23Z",
+          "status_last_updated": "2026-12-05T21:52:23Z",
+          "original_uid": "DE*EBW*E914082*2",
+          "capabilities": [
+            "CREDIT_CARD_PAYABLE",
+            "DEBIT_CARD_PAYABLE",
+            "REMOTE_START_STOP_CAPABLE",
+            "RFID_READER"
+          ],
+          "connectors": [
+            {
+              "standard": "IEC_62196_T2_COMBO",
+              "format": "CABLE",
+              "power_type": "DC",
+              "max_voltage": 1000,
+              "max_amperage": 150,
+              "max_electric_power": 150000,
+              "last_updated": "2026-12-06T02:51:42Z",
+              "id": "263132794",
+              "tariff_ids": ["66bc92a2d399e040daffb65c6f594315"],
+              "original_id": "0"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Jettingen, Germany",
+      "address": "Robert-Bosch Straße 10",
+      "postal_code": "89343",
+      "city": "Jettingen-Scheppach",
+      "country": "DEU",
+      "time_zone": "Europe/Berlin",
+      "last_updated": "2026-12-02T01:38:08Z",
+      "has_in_person_support": false,
+      "facilities": [],
+      "facility_description": "",
+      "id": "315318",
+      "publish": true,
+      "original_id": "7b237cca-061e-4aeb-98fb-7197f805df35",
+      "source": "datex2_tesla",
+      "official_region_code": "097740144144",
+      "opening_times": {
+        "twentyfourseven": true
+      },
+      "coordinates": {
+        "latitude": 48.411111,
+        "longitude": 10.440637,
+        "lat": 48.411111,
+        "lon": 10.440637
+      },
+      "operator": {
+        "name": "Tesla, Inc."
+      },
+      "owner": {
+        "name": "Tesla, Inc."
+      },
+      "evses": [
+        {
+          "uid": "262456523",
+          "evse_id": "DE*TSL*E0P16X9",
+          "status": "CHARGING",
+          "presence": "PRESENT",
+          "last_updated": "2026-12-02T01:38:07Z",
+          "status_last_updated": "2026-12-05T11:57:34Z",
+          "original_uid": "DE*TSL*E0P16X9",
+          "capabilities": [
+            "CREDIT_CARD_PAYABLE",
+            "DEBIT_CARD_PAYABLE",
+            "REMOTE_START_STOP_CAPABLE",
+            "RFID_READER"
+          ],
+          "connectors": [
+            {
+              "standard": "IEC_62196_T2_COMBO",
+              "format": "CABLE",
+              "power_type": "DC",
+              "max_voltage": 470,
+              "max_amperage": 1000,
+              "max_electric_power": 250000,
+              "last_updated": "2026-12-02T01:38:07Z",
+              "id": "263243926",
+              "tariff_ids": ["db9da0ce7120475d93d2c64d70c77316"],
+              "original_id": "0"
+            }
+          ]
+        },
+        {
+          "uid": "262456524",
+          "evse_id": "DE*TSL*E0P169N",
+          "status": "AVAILABLE",
+          "presence": "PRESENT",
+          "last_updated": "2026-12-02T01:38:07Z",
+          "status_last_updated": "2026-12-05T11:21:33Z",
+          "original_uid": "DE*TSL*E0P169N",
+          "capabilities": [
+            "CREDIT_CARD_PAYABLE",
+            "DEBIT_CARD_PAYABLE",
+            "REMOTE_START_STOP_CAPABLE",
+            "RFID_READER"
+          ],
+          "connectors": [
+            {
+              "standard": "IEC_62196_T2_COMBO",
+              "format": "CABLE",
+              "power_type": "DC",
+              "max_voltage": 470,
+              "max_amperage": 1000,
+              "max_electric_power": 250000,
+              "last_updated": "2026-12-02T01:38:07Z",
+              "id": "263243927",
+              "tariff_ids": ["db9da0ce7120475d93d2c64d70c77316"],
+              "original_id": "0"
+            }
+          ]
+        },
+        {
+          "uid": "262456530",
+          "evse_id": "DE*TSL*E0P15WV",
+          "status": "AVAILABLE",
+          "presence": "PRESENT",
+          "last_updated": "2026-12-02T01:38:07Z",
+          "status_last_updated": "2026-12-05T09:59:09Z",
+          "original_uid": "DE*TSL*E0P15WV",
+          "capabilities": [
+            "CREDIT_CARD_PAYABLE",
+            "DEBIT_CARD_PAYABLE",
+            "REMOTE_START_STOP_CAPABLE",
+            "RFID_READER"
+          ],
+          "connectors": [
+            {
+              "standard": "IEC_62196_T2_COMBO",
+              "format": "CABLE",
+              "power_type": "DC",
+              "max_voltage": 470,
+              "max_amperage": 1000,
+              "max_electric_power": 250000,
+              "last_updated": "2026-12-02T01:38:07Z",
+              "id": "263243933",
+              "tariff_ids": ["db9da0ce7120475d93d2c64d70c77316"],
+              "original_id": "0"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "F/G/M Automobil GmbH",
+      "address": "Auto-Focus 3",
+      "postal_code": "15517",
+      "city": "Fürstenwalde/Spree",
+      "country": "DEU",
+      "time_zone": "Europe/Berlin",
+      "last_updated": "2026-10-29T09:42:19Z",
+      "has_in_person_support": false,
+      "facilities": [],
+      "facility_description": "",
+      "id": "331360",
+      "publish": true,
+      "original_id": "05176286-dd59-4f5e-a02c-2b313fe7bdf0",
+      "source": "datex2_chargecloud",
+      "official_region_code": "120670144144",
+      "energy_mix": {
+        "is_green_energy": false,
+        "energy_sources": null,
+        "environ_impact": null,
+        "supplier_name": null,
+        "energy_product_name": null
+      },
+      "opening_times": {
+        "twentyfourseven": true
+      },
+      "coordinates": {
+        "latitude": 52.337307,
+        "longitude": 14.068006,
+        "lat": 52.337307,
+        "lon": 14.068006
+      },
+      "operator": {
+        "name": "MVV Energie AG",
+        "emobility_uid": "MV2"
+      },
+      "owner": {
+        "name": "MVV Enamic"
+      },
+      "evses": [
+        {
+          "uid": "262966882",
+          "evse_id": "DE*MV2*E00330*02",
+          "status": "AVAILABLE",
+          "presence": "PRESENT",
+          "last_updated": "2020-09-30T08:24:32Z",
+          "status_last_updated": "2026-12-05T10:51:27Z",
+          "original_uid": "DE*MV2*E00330*02",
+          "capabilities": ["CREDIT_CARD_PAYABLE", "REMOTE_START_STOP_CAPABLE", "RFID_READER"],
+          "connectors": [
+            {
+              "standard": "IEC_62196_T2_COMBO",
+              "format": "CABLE",
+              "power_type": "DC",
+              "max_voltage": 400,
+              "max_amperage": 375,
+              "max_electric_power": 150000,
+              "last_updated": "2020-09-30T08:24:32Z",
+              "id": "263754989",
+              "tariff_ids": ["bc4397bf6e78c5fefb833d38b5da58d9"],
+              "original_id": "0"
+            }
+          ]
+        },
+        {
+          "uid": "262966881",
+          "evse_id": "DE*MV2*E00330*01",
+          "status": "AVAILABLE",
+          "presence": "PRESENT",
+          "last_updated": "2020-09-30T08:24:32Z",
+          "status_last_updated": "2026-12-05T10:51:27Z",
+          "original_uid": "DE*MV2*E00330*01",
+          "capabilities": ["CREDIT_CARD_PAYABLE", "REMOTE_START_STOP_CAPABLE", "RFID_READER"],
+          "connectors": [
+            {
+              "standard": "IEC_62196_T2",
+              "format": "SOCKET",
+              "power_type": "AC_3_PHASE",
+              "max_voltage": 400,
+              "max_amperage": 107,
+              "max_electric_power": 43000,
+              "last_updated": "2020-09-30T08:24:32Z",
+              "id": "263754988",
+              "tariff_ids": ["aaabd9310cba7ec73cf3c7a142270ee0"],
+              "original_id": "0"
+            }
+          ]
+        },
+        {
+          "uid": "262966883",
+          "evse_id": "DE*MV2*E00330*03",
+          "status": "AVAILABLE",
+          "presence": "PRESENT",
+          "last_updated": "2020-09-30T08:24:32Z",
+          "status_last_updated": "2026-12-05T10:51:27Z",
+          "original_uid": "DE*MV2*E00330*03",
+          "capabilities": ["CREDIT_CARD_PAYABLE", "REMOTE_START_STOP_CAPABLE", "RFID_READER"],
+          "connectors": [
+            {
+              "standard": "CHADEMO",
+              "format": "CABLE",
+              "power_type": "DC",
+              "max_voltage": 400,
+              "max_amperage": 125,
+              "max_electric_power": 50000,
+              "last_updated": "2020-09-30T08:24:32Z",
+              "id": "263754990",
+              "tariff_ids": ["bc4397bf6e78c5fefb833d38b5da58d9"],
+              "original_id": "0"
+            }
+          ]
+        },
+        {
+          "uid": "262966879",
+          "evse_id": "DE*MV2*E00233*01",
+          "status": "AVAILABLE",
+          "presence": "PRESENT",
+          "last_updated": "2020-09-30T08:23:56Z",
+          "status_last_updated": "2026-12-04T19:40:06Z",
+          "original_uid": "DE*MV2*E00233*01",
+          "capabilities": ["CREDIT_CARD_PAYABLE", "REMOTE_START_STOP_CAPABLE", "RFID_READER"],
+          "connectors": [
+            {
+              "standard": "IEC_62196_T2_COMBO",
+              "format": "CABLE",
+              "power_type": "DC",
+              "max_voltage": 400,
+              "max_amperage": 437,
+              "max_electric_power": 175000,
+              "last_updated": "2020-09-30T08:23:56Z",
+              "id": "263754986",
+              "tariff_ids": ["bc4397bf6e78c5fefb833d38b5da58d9"],
+              "original_id": "0"
+            }
+          ]
+        },
+        {
+          "uid": "262966877",
+          "evse_id": "DE*MV2*E00061*R1",
+          "status": "AVAILABLE",
+          "presence": "PRESENT",
+          "last_updated": "2020-11-06T08:45:19Z",
+          "status_last_updated": "2026-11-30T12:35:23Z",
+          "original_uid": "DE*MV2*E00061*R1",
+          "capabilities": ["CREDIT_CARD_PAYABLE", "REMOTE_START_STOP_CAPABLE", "RFID_READER"],
+          "connectors": [
+            {
+              "standard": "IEC_62196_T2",
+              "format": "SOCKET",
+              "power_type": "AC_3_PHASE",
+              "max_voltage": 400,
+              "max_amperage": 55,
+              "max_electric_power": 22000,
+              "last_updated": "2020-11-06T08:45:19Z",
+              "id": "263754984",
+              "tariff_ids": ["aaabd9310cba7ec73cf3c7a142270ee0"],
+              "original_id": "0"
+            }
+          ]
+        },
+        {
+          "uid": "262966878",
+          "evse_id": "DE*MV2*E00061*L1",
+          "status": "AVAILABLE",
+          "presence": "PRESENT",
+          "last_updated": "2020-11-06T08:45:19Z",
+          "status_last_updated": "2026-11-22T19:33:48Z",
+          "original_uid": "DE*MV2*E00061*L1",
+          "capabilities": ["CREDIT_CARD_PAYABLE", "REMOTE_START_STOP_CAPABLE", "RFID_READER"],
+          "connectors": [
+            {
+              "standard": "IEC_62196_T2",
+              "format": "SOCKET",
+              "power_type": "AC_3_PHASE",
+              "max_voltage": 400,
+              "max_amperage": 55,
+              "max_electric_power": 22000,
+              "last_updated": "2020-11-06T08:45:19Z",
+              "id": "263754985",
+              "tariff_ids": ["aaabd9310cba7ec73cf3c7a142270ee0"],
+              "original_id": "0"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Ernst-Blickle-Strasse 31, Sulzer",
+      "address": "Ernst-Blickle-Strasse 31",
+      "postal_code": "76646",
+      "city": "Bruchsal",
+      "country": "DEU",
+      "time_zone": "Europe/Berlin",
+      "last_updated": "2025-11-05T12:03:48Z",
+      "has_in_person_support": false,
+      "facilities": [],
+      "facility_description": "",
+      "id": "332989",
+      "publish": true,
+      "original_id": "701e668b-b05f-4a08-893f-3e3f261a03c7",
+      "source": "datex2_chargecloud",
+      "official_region_code": "082155003009",
+      "energy_mix": {
+        "is_green_energy": false,
+        "energy_sources": null,
+        "environ_impact": null,
+        "supplier_name": null,
+        "energy_product_name": null
+      },
+      "coordinates": {
+        "latitude": 49.1215,
+        "longitude": 8.577721,
+        "lat": 49.1215,
+        "lon": 8.577721
+      },
+      "operator": {
+        "name": "Energie- und Wasserversorgung Bruchsal GmbH",
+        "emobility_uid": "EWB"
+      },
+      "owner": {
+        "name": "Stadtwerke Bruchsal"
+      },
+      "evses": [
+        {
+          "uid": "262398733",
+          "evse_id": "DE*EWB*E00061*001",
+          "status": "UNKNOWN",
+          "presence": "PRESENT",
+          "last_updated": "2024-02-01T13:25:00Z",
+          "status_last_updated": "2026-12-05T05:13:27Z",
+          "original_uid": "DE*EWB*E00061*001",
+          "capabilities": ["CREDIT_CARD_PAYABLE", "REMOTE_START_STOP_CAPABLE", "RFID_READER"],
+          "connectors": [
+            {
+              "standard": "IEC_62196_T2",
+              "format": "SOCKET",
+              "power_type": "AC_3_PHASE",
+              "max_voltage": 400,
+              "max_amperage": 27,
+              "max_electric_power": 11000,
+              "last_updated": "2024-02-01T13:25:00Z",
+              "id": "263185702",
+              "tariff_ids": ["a3a38d6ff4b682d003f38697d297dc56"],
+              "original_id": "0"
+            }
+          ]
+        },
+        {
+          "uid": "262398734",
+          "evse_id": "DE*EWB*E00061*002",
+          "status": "UNKNOWN",
+          "presence": "PRESENT",
+          "last_updated": "2024-02-01T13:25:00Z",
+          "status_last_updated": "2026-12-05T05:13:27Z",
+          "original_uid": "DE*EWB*E00061*002",
+          "capabilities": ["CREDIT_CARD_PAYABLE", "REMOTE_START_STOP_CAPABLE", "RFID_READER"],
+          "connectors": [
+            {
+              "standard": "IEC_62196_T2",
+              "format": "SOCKET",
+              "power_type": "AC_3_PHASE",
+              "max_voltage": 400,
+              "max_amperage": 27,
+              "max_electric_power": 11000,
+              "last_updated": "2024-02-01T13:25:00Z",
+              "id": "263185703",
+              "tariff_ids": ["a3a38d6ff4b682d003f38697d297dc56"],
+              "original_id": "0"
+            }
+          ]
+        },
+        {
+          "uid": "262398736",
+          "evse_id": "DE*EWB*E00097*002",
+          "status": "UNKNOWN",
+          "presence": "PRESENT",
+          "last_updated": "2024-02-01T13:20:19Z",
+          "status_last_updated": "2026-12-05T05:13:27Z",
+          "original_uid": "DE*EWB*E00097*002",
+          "capabilities": ["CREDIT_CARD_PAYABLE", "REMOTE_START_STOP_CAPABLE", "RFID_READER"],
+          "connectors": [
+            {
+              "standard": "IEC_62196_T2",
+              "format": "SOCKET",
+              "power_type": "AC_3_PHASE",
+              "max_voltage": 400,
+              "max_amperage": 27,
+              "max_electric_power": 11000,
+              "last_updated": "2024-02-01T13:20:19Z",
+              "id": "263185705",
+              "tariff_ids": ["a3a38d6ff4b682d003f38697d297dc56"],
+              "original_id": "0"
+            }
+          ]
+        },
+        {
+          "uid": "262398735",
+          "evse_id": "DE*EWB*E00097*001",
+          "status": "UNKNOWN",
+          "presence": "PRESENT",
+          "last_updated": "2024-02-01T13:20:19Z",
+          "status_last_updated": "2026-12-05T05:13:27Z",
+          "original_uid": "DE*EWB*E00097*001",
+          "capabilities": ["CREDIT_CARD_PAYABLE", "REMOTE_START_STOP_CAPABLE", "RFID_READER"],
+          "connectors": [
+            {
+              "standard": "IEC_62196_T2",
+              "format": "SOCKET",
+              "power_type": "AC_3_PHASE",
+              "max_voltage": 400,
+              "max_amperage": 27,
+              "max_electric_power": 11000,
+              "last_updated": "2024-02-01T13:20:19Z",
+              "id": "263185704",
+              "tariff_ids": ["a3a38d6ff4b682d003f38697d297dc56"],
+              "original_id": "0"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Hilden003",
+      "address": "Düsseldorfer Straße 121",
+      "postal_code": "40721",
+      "city": "Hilden",
+      "country": "DEU",
+      "time_zone": "+01:00",
+      "last_updated": "2026-12-05T19:55:29Z",
+      "has_in_person_support": false,
+      "facilities": [],
+      "facility_description": "",
+      "id": "360410",
+      "publish": true,
+      "original_id": "DESHIDESHIE000301",
+      "source": "datex2_e_clearing_net",
+      "official_region_code": "051580016016",
+      "opening_times": {
+        "twentyfourseven": true
+      },
+      "coordinates": {
+        "latitude": 51.159535,
+        "longitude": 6.907856,
+        "lat": 51.159535,
+        "lon": 6.907856
+      },
+      "operator": {
+        "name": "Ladenetz",
+        "emobility_uid": "DE1ES"
+      },
+      "owner": {
+        "name": "Neue Energien Hilden GmbH"
+      },
+      "evses": [
+        {
+          "uid": "262878953",
+          "evse_id": "DESHIE000301",
+          "status": "REMOVED",
+          "presence": "PRESENT",
+          "last_updated": "2026-12-05T19:55:29Z",
+          "status_last_updated": "2026-09-14T18:56:21Z",
+          "original_uid": "DESHIE000301",
+          "capabilities": ["REMOTE_START_STOP_CAPABLE", "RFID_READER"],
+          "connectors": [
+            {
+              "standard": "DOMESTIC_F",
+              "format": "SOCKET",
+              "power_type": "AC_1_PHASE",
+              "max_voltage": 230,
+              "max_amperage": 16,
+              "max_electric_power": 11040,
+              "last_updated": "2026-12-05T19:55:29Z",
+              "id": "263666647",
+              "tariff_ids": ["f2681b05d140a795ba3ee75647d24ecf"],
+              "original_id": "0"
+            },
+            {
+              "standard": "IEC_62196_T2",
+              "format": "SOCKET",
+              "power_type": "AC_3_PHASE",
+              "max_voltage": 230,
+              "max_amperage": 16,
+              "max_electric_power": 11040,
+              "last_updated": "2026-12-05T19:55:29Z",
+              "id": "263666648",
+              "tariff_ids": ["f2681b05d140a795ba3ee75647d24ecf"],
+              "original_id": "1"
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "total_count": 5,
+  "next_offset": null
+}
