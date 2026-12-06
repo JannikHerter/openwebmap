@@ -503,13 +503,14 @@ fn brand_stores_nearest_first() {
     assert!(spk.contains(&5015) && spk.contains(&5017), "{spk:?}");
     assert!(!spk.contains(&5016), "the bus stop: {spk:?}");
     assert_eq!(spk.len(), 8, "{spk:?}");
-    // Aldi: Aldi Süd and Aldi Nord, nearest first
+    // Aldi: plain Aldi, Aldi Süd and Aldi Nord, nearest first
     let aldi = ids(&format!("q=aldi&{near}&limit=50"));
-    assert_eq!(aldi.len(), 6, "{aldi:?}");
+    assert_eq!(aldi.len(), 9, "{aldi:?}");
     assert_eq!(aldi[0], 5018);
     assert_eq!(ids(&format!("q=Aldi+S%C3%BCd&{near}&limit=50")), [5018, 5019, 5020]);
-    // no chain: a word many brands begin with, an unfinished word, one holiday park's chalets
+    // no chain: a word brands only begin with, an unfinished word, one holiday park's chalets
     assert!(ids(&format!("q=deutsche&{near}")).is_empty());
+    assert!(ids(&format!("q=nord&{near}")).is_empty());
     assert!(ids(&format!("q=ike&{near}")).is_empty());
     assert!(ids("q=center+parcs+de+haan").is_empty());
     assert!(ids("q=hauptstrasse").is_empty());

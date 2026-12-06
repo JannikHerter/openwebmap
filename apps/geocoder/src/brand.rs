@@ -183,21 +183,14 @@ fn matching_terms(e: &Engine, q: &str) -> Vec<(String, u32)> {
     out
 }
 
-/// The brands a query means. Its exact key with at least `MIN_DOCS` documents, together with
-/// the longer keys it begins ("sparkasse" → "sparkasse_koblenz", "rewe" → "rewe_to_go").
-/// Without an exact one, the longer keys only when two of them hold nearly all documents
-/// ("aldi" in Germany: Aldi Nord and Aldi Süd), not a word many brands begin with
-/// ("deutsche": Post, Bank, Telekom, Bahn …).
+/// The brands a query means: its exact key with at least `MIN_DOCS` documents, together with
+/// the longer keys it begins ("sparkasse" → "sparkasse_koblenz", "rewe" → "rewe_to_go",
+/// "aldi" → "aldi_nord", "aldi_sud"). Without an exact one nothing: a word that only begins
+/// brands is no chain ("deutsche": Post, Bank, Telekom, Bahn …; "post": POST Luxembourg's
+/// lockers; "bank": Bank 1 Saar).
 pub fn select(q: &str, terms: Vec<(String, u32)>) -> Vec<(String, u32)> {
     let exact = format!("{TERM_PREFIX}{q}");
-    if terms.iter().any(|(t, n)| *t == exact && *n >= MIN_DOCS) {
-        return terms;
-    }
-    let mut longer: Vec<(String, u32)> = terms.into_iter().filter(|(t, _)| *t != exact).collect();
-    let total: u32 = longer.iter().map(|(_, n)| n).sum();
-    longer.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
-    let top2: u32 = longer.iter().take(2).map(|(_, n)| n).sum();
-    if total >= MIN_DOCS && top2 as f64 >= 0.8 * total as f64 { longer } else { Vec::new() }
+    if terms.iter().any(|(t, n)| *t == exact && *n >= MIN_DOCS) { terms } else { Vec::new() }
 }
 
 /// The nearest documents of the brand the query names (by importance without a location),
@@ -298,14 +291,12 @@ mod tests {
         // an exact brand takes its longer keys along
         let sel = select("sparkasse", vec![t("sparkasse", 1193), t("sparkasse_koblenz", 18)]);
         assert_eq!(sel.len(), 2);
-        // Aldi in Germany: no "aldi" of its own worth counting, two brands hold everything
-        let sel =
-            select("aldi", vec![t("aldi", 2), t("aldi_nord", 2225), t("aldi_sud", 2007), t("aldi_x", 1)]);
-        assert_eq!(
-            sel.iter().map(|(t, _)| t.as_str()).collect::<Vec<_>>(),
-            ["brand:aldi_nord", "brand:aldi_sud", "brand:aldi_x"]
-        );
-        // a word many brands begin with is no brand
+        // Aldi: plain "Aldi" (NL, BE, a few in DE) takes Aldi Nord and Aldi Süd along
+        let sel = select("aldi", vec![t("aldi", 974), t("aldi_nord", 2225), t("aldi_sud", 2007)]);
+        assert_eq!(sel.len(), 3);
+        // a word that only begins brands is none, however they are spread
+        assert!(select("post", vec![t("post_luxembourg", 120)]).is_empty());
+        assert!(select("bank", vec![t("bank_1_saar", 18), t("bank_fur_kirche_und_diakonie", 1)]).is_empty());
         let deutsche = vec![
             t("deutsche_post", 942),
             t("deutsche_bank", 550),
