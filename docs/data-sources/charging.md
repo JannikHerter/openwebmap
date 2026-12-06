@@ -36,19 +36,31 @@ What `apps/places/src/charging/ocpdb.ts` + `ocpdb-feed.ts` do:
   SMATRICS, Taubert, Tesla, Wirelane). Left out: sources without a licence (Eulektro,
   Midorion, PBW, Heilbronn Neckarbogen, Albwerk) and `bnetza_api` (we read the register
   directly).
-- **Snapshot**, daily: `/v1/locations?source_uid=…&country=DEU` and `/ocpi/3.0/tariffs` (2.2
+- **Snapshot**, every 6 hours: `/v1/locations?source_uid=…&country=DEU` and `/ocpi/3.0/tariffs` (2.2
   has other tariff ids than the connectors' `tariff_ids`), pages of 1000, one at a time.
   The API limits bulk requests (`limit` ≥ 500 or any `offset`) to about one a minute per client
   and answers 429 beyond that ("fetch pages sequentially and retry later"): the feed waits 65 s
-  and retries. A snapshot is ~50 pages (~110 MB JSON, gzip on the wire) and takes about an
-  hour. It is kept on disk (`charging-ocpdb.json`, ~30 MB) and saved again every 15 minutes.
+  and retries. A snapshot is ~55 pages (~110 MB JSON, gzip on the wire) and took 7 minutes to
+  an hour on 2026-12-06, depending on how strict the limit was. It is kept on disk
+  (`charging-ocpdb.json`, ~30 MB) and saved again every 15 minutes; where a status poll
+  brought a newer state during the download, that one is kept.
 - **States**, every minute: `/datex/v3.5/json/realtime?source_uids=…&evse_status_last_updated_since=…&limit=499`
   (DATEX II status publication; below the bulk threshold; ~30 kB gzip). It returns every
-  site with a charge point reported since then. The report times are the operators': most
-  sources arrive within 1–2 minutes, **EnBW in batches 3–7 minutes late** (measured with a
-  fixed window queried again and again), so EnBW is asked for on its own with a 10-minute
-  look-back, the rest with 3 minutes. `v1` `last_updated_since` doesn't work for this:
-  chargecloud's and Tesla's state changes don't move `last_updated`.
+  site with a charge point reported since then, at most 499 (more needs `offset`, a bulk
+  request). The report times are the operators': most sources arrive within 1–2 minutes,
+  **EnBW in batches 3–7 minutes late** (measured with a fixed window queried again and
+  again). On a Sunday afternoon ~400 sites changed a minute (Eco-Movement ~190, chargecloud
+  ~120, e-clearing.net ~70; ~140 in the morning), so one window for all overflows. The big and
+  late sources are asked for on their own: EnBW with a 10-minute look-back, Eco-Movement 1,
+  chargecloud 2, all others together 2 (`LOOKBACK_S`). A second page is tried once, without
+  waiting for the bulk limit; what doesn't fit comes with the next snapshot. `v1`
+  `last_updated_since` doesn't work for this: chargecloud's and Tesla's state changes don't
+  move `last_updated`.
+- **Checked** against the live API on 2026-12-06 (Berlin, 244 sites, `compare.py`): 232 the
+  same, 5 changed after our last poll, 7 (3 %) missed: reports that reached the OCPDB later
+  than their window (mostly Eco-Movement). The next snapshot corrects those. A filter on the
+  time the OCPDB *received* a state would fix this; ask MobiData BW
+  ([licence-requests.md](licence-requests.md)).
 - **Counting**: each connector counts once with its charge point's state (as in DOT-NL);
   `AVAILABLE` is free, `CHARGING`/`BLOCKED`/`RESERVED`/`OUTOFORDER`/`INOPERATIVE` are not,
   `STATIC`/`UNKNOWN` mean no live data. A household socket next to a Type 2 one isn't counted.
