@@ -158,9 +158,9 @@ First-time data setup is described in `docs/development.md`.
 - **Git worktrees.** Each checkout has its own Vite port (`apps/web/dev-server.ts`: 5173 for
   the main checkout, 15200–15999 from the path for a worktree, `OWM_WEB_PORT` overrides).
   `test:e2e`, `screenshot`, `reference-views` and `perf` use it and refuse another checkout's
-  server (a URL given to a script isn't checked). The gateway on :8080 is shared: it serves the `apps/web/dist` of the checkout that
-  started it (normally the main one), so **`test:e2e:prod` from a worktree tests main's
-  build, not yours**.
+  server (a URL given to a script isn't checked). The gateway on :8080 is shared: it serves
+  the `apps/web/dist` of the checkout that started it (normally the main one), so
+  **`test:e2e:prod` from a worktree tests main's build, not yours**.
 - Don't hammer public feeds. Respect each source's update interval (see `pollIntervalS`).
   The same goes for the imagery publishers: keep the per-publisher limits in
   `apps/places/src/imagery-cache.ts`, and check a new source's licence first
