@@ -24,24 +24,27 @@ else
 fi
 [[ -f "$DIST/index.html" ]] || { echo "build the web app first" >&2; exit 1; }
 
-docker run -d --name "$NAME" -p 127.0.0.1:18080:8080 \
+# host ports from Docker (free ones): runs from other worktrees at the same time don't collide
+docker run -d --name "$NAME" -p 127.0.0.1::8080 \
   -e TRAFFIC_UPSTREAM=127.0.0.1:1 "${site[@]}" \
   -v "$EMPTY/none:/srv/tiles:ro" -v "$EMPTY/none:/srv/map-assets:ro" \
   "$IMAGE" >/dev/null
+host_port() { docker port "$1" "$2/tcp" | head -1 | sed 's/.*://'; } # container, its port
+HTTP="127.0.0.1:$(host_port "$NAME" 8080)"
 
-for _ in $(seq 1 30); do curl -sf -o /dev/null http://127.0.0.1:18080/ && break; sleep 0.5; done
+for _ in $(seq 1 30); do curl -sf -o /dev/null http://$HTTP/ && break; sleep 0.5; done
 
 fail=0
 check() {
   local code
-  code="$(curl -s -o /dev/null -w '%{http_code}' "http://127.0.0.1:18080$1")"
+  code="$(curl -s -o /dev/null -w '%{http_code}' "http://$HTTP$1")"
   if [[ "$code" != "200" ]]; then echo "FAIL $1 -> $code"; fail=1; else echo "ok   $1"; fi
 }
 check /
 check /manifest.webmanifest
 # the imprint and privacy pages under their short names, never the app in their place
 for f in impressum datenschutz legal-notice privacy; do
-  if curl -s "http://127.0.0.1:18080/$f" | cmp -s - "$DIST/$f.html"; then echo "ok   /$f"; else echo "FAIL /$f is not $f.html"; fail=1; fi
+  if curl -s "http://$HTTP/$f" | cmp -s - "$DIST/$f.html"; then echo "ok   /$f"; else echo "FAIL /$f is not $f.html"; fail=1; fi
 done
 check /legal.css
 for f in icon.svg icon-192.png icon-512.png icon-maskable-512.png apple-touch-icon.png; do check "/$f"; done
@@ -49,24 +52,24 @@ for f in "$DIST"/assets/*; do check "/assets/$(basename "$f")"; done
 # the map style's sprite, served from the app; a missing sheet is a 404, not the page
 sprite="$(cd "$DIST" && echo map-sprites/*)"
 for f in light dark light@2x dark@2x; do check "/$sprite/$f.json"; check "/$sprite/$f.png"; done
-if curl -sI "http://127.0.0.1:18080/$sprite/light.json" | grep -qi "cache-control:.*immutable"; then
+if curl -sI "http://$HTTP/$sprite/light.json" | grep -qi "cache-control:.*immutable"; then
   echo "ok   /$sprite/light.json is immutable"
 else
   echo "FAIL /$sprite/light.json is not cached as immutable"; fail=1
 fi
-code="$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:18080/map-sprites/nope.json)"
+code="$(curl -s -o /dev/null -w '%{http_code}' http://$HTTP/map-sprites/nope.json)"
 [[ "$code" == "404" ]] && echo "ok   /map-sprites/nope.json -> 404" || { echo "FAIL /map-sprites/nope.json -> $code"; fail=1; }
 # the build's Brotli copies go to browsers that take them, byte for byte the same file;
 # others still get the file (compressed by the gateway or not)
 brotli_check() { # url path, file
   local enc
   # "200 br": Caddy 2.10 answered 206 for these, which the service worker's cache refuses
-  enc="$(curl -s -o /dev/null -D - -H 'Accept-Encoding: br' "http://127.0.0.1:18080$1" |
+  enc="$(curl -s -o /dev/null -D - -H 'Accept-Encoding: br' "http://$HTTP$1" |
     tr -d '\r' | awk 'NR == 1 { printf "%s ", $2 } tolower($1) == "content-encoding:" { print $2 }')"
   if [[ "$enc" == "200 br" ]] &&
-    curl -s --compressed -H 'Accept-Encoding: br' "http://127.0.0.1:18080$1" | cmp -s - "$2" &&
-    curl -s --compressed -H 'Accept-Encoding: gzip' "http://127.0.0.1:18080$1" | cmp -s - "$2" &&
-    curl -s "http://127.0.0.1:18080$1" | cmp -s - "$2"; then
+    curl -s --compressed -H 'Accept-Encoding: br' "http://$HTTP$1" | cmp -s - "$2" &&
+    curl -s --compressed -H 'Accept-Encoding: gzip' "http://$HTTP$1" | cmp -s - "$2" &&
+    curl -s "http://$HTTP$1" | cmp -s - "$2"; then
     echo "ok   $1 (Brotli copy)"
   else
     echo "FAIL $1: Brotli copy not served, or not the same bytes (status and content-encoding: ${enc:-none})"
@@ -80,18 +83,21 @@ brotli_check / "$DIST/index.html"
 # TLS mode (infra/compose.tls.yml): with a host name the same site answers on 443 over
 # HTTP/2, port 80 redirects there and plain :8080 stays. "localhost" gets a certificate from
 # Caddy's own CA (no ACME), hence -k.
-docker run -d --name "$NAME-tls" -p 127.0.0.1:18443:443 -p 127.0.0.1:18081:8080 \
-  -p 127.0.0.1:18082:80 -e OWM_SITE=localhost -e TRAFFIC_UPSTREAM=127.0.0.1:1 "${site[@]}" \
+docker run -d --name "$NAME-tls" -p 127.0.0.1::443 -p 127.0.0.1::8080 \
+  -p 127.0.0.1::80 -e OWM_SITE=localhost -e TRAFFIC_UPSTREAM=127.0.0.1:1 "${site[@]}" \
   -v "$EMPTY/none:/srv/tiles:ro" -v "$EMPTY/none:/srv/map-assets:ro" \
   "$IMAGE" >/dev/null
-for _ in $(seq 1 30); do curl -skf -o /dev/null https://localhost:18443/ && break; sleep 0.5; done
-tls="$(curl -sk -o /dev/null -w '%{http_code} HTTP/%{http_version}' https://localhost:18443/)"
+HTTPS="localhost:$(host_port "$NAME-tls" 443)" # by name: Caddy picks the certificate by it
+TLS_PLAIN="127.0.0.1:$(host_port "$NAME-tls" 8080)"
+TLS_REDIRECT="127.0.0.1:$(host_port "$NAME-tls" 80)"
+for _ in $(seq 1 30); do curl -skf -o /dev/null https://$HTTPS/ && break; sleep 0.5; done
+tls="$(curl -sk -o /dev/null -w '%{http_code} HTTP/%{http_version}' https://$HTTPS/)"
 [[ "$tls" == "200 HTTP/2" ]] && echo "ok   https://localhost/ -> $tls" || { echo "FAIL https://localhost/ -> $tls"; fail=1; }
-plain="$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:18081/)"
+plain="$(curl -s -o /dev/null -w '%{http_code}' http://$TLS_PLAIN/)"
 [[ "$plain" == "200" ]] && echo "ok   :8080 next to TLS -> 200" || { echo "FAIL :8080 next to TLS -> $plain"; fail=1; }
-redirect="$(curl -s -o /dev/null -w '%{http_code} %{redirect_url}' -H 'Host: localhost' http://127.0.0.1:18082/x)"
+redirect="$(curl -s -o /dev/null -w '%{http_code} %{redirect_url}' -H 'Host: localhost' http://$TLS_REDIRECT/x)"
 [[ "$redirect" == "308 https://localhost/x" ]] && echo "ok   :80 -> $redirect" || { echo "FAIL :80 -> $redirect"; fail=1; }
 # the SPA fallback must not swallow API misses
-code="$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:18080/api/nope)"
+code="$(curl -s -o /dev/null -w '%{http_code}' http://$HTTP/api/nope)"
 [[ "$code" == "404" ]] && echo "ok   /api/nope -> 404" || { echo "FAIL /api/nope -> $code"; fail=1; }
 exit $fail

@@ -159,8 +159,8 @@ their look. The Android app ships `satellite.json` and `satellite-dark.json`.
    pnpm dev:web   # needs the gateway (pnpm infra:up)
    pnpm --filter @openwebmap/web reference-views after   # --only=geisingen-z17,stuttgart-z11 for some
    # the same views of the old code: its dev server in a second checkout (git worktree) on
-   # another port, photographed by this checkout's script
-   pnpm --filter @openwebmap/web reference-views before http://localhost:5174/
+   # its own port, photographed by this checkout's script (the URL that Vite prints there)
+   pnpm --filter @openwebmap/web reference-views before "$before_url"
    ```
 
    They go to `data/style-reference/<label>/` (13 views + live traffic, light/dark,
