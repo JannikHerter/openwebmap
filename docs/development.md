@@ -49,6 +49,37 @@ docker compose -p openwebmap -f infra/docker-compose.yml up -d motis transit
 pnpm dev:web           # http://localhost:5173
 ```
 
+## Worktrees
+
+A new git worktree (T3 Code makes one per thread) has no `node_modules` and no `data/`.
+Set it up with
+
+```bash
+scripts/dev/setup-worktree.sh
+```
+
+It copies `.env` and `infra/.env` from the main checkout, links the large folders of
+`data/` to the main checkout's `data/` (the main checkout is the first entry of
+`git worktree list`), then runs `pnpm install --frozen-lockfile` (with the Node of `.nvmrc`
+when nvm is installed) and installs Playwright's Chromium if missing. It takes a few seconds
+and can be run again any time: it never replaces a file or a non-empty folder in the
+worktree and never changes the main checkout.
+
+| `data/` folder | In a worktree |
+| --- | --- |
+| `osm`, `photon`, `tiles`, `geocoder`, `valhalla`, `valhalla-elevation`, `transit`, `transit.street-graph`, `bin` | link to the main checkout's |
+| `assets` | T3 Code makes its own git worktree of it; linked when missing |
+| `traffic` (match cache), `places-cache` | the worktree's own, empty: a branch may change what its service writes there |
+| everything else (`geocoder-eval`, `offline-search`, logs, screenshots, …) | not set up: their tools write reports, indexes and control files there. Read an input of the main checkout's by its absolute path (e.g. `--queries`, `index=` of the offline eval server) |
+
+The links share the data, so a lock taken in one checkout (`traffic.tar.lock`,
+`data/transit/.lock`) holds for all of them. They also mean a data script run in a worktree
+(`download.sh`, `import-*.sh`, `build-*.sh`, `update-region.sh`) changes the data of the
+Docker stack, which runs from the main checkout: run those there. (`pnpm infra:up` in a
+worktree recreates that same stack, compose project `openwebmap`, from the worktree's code.)
+Your shell keeps its own Node: `nvm use` in the worktree when `node -v` isn't the version in
+`.nvmrc`.
+
 ## Updating the data (new region, fresh OSM)
 
 ```bash
