@@ -14,6 +14,8 @@ export interface MapLayers {
   cycling: boolean;
   /** Indoor maps (rooms and corridors by level) at high zoom. */
   indoor: boolean;
+  /** Public transport lines and stations (OSM route relations). */
+  transit: boolean;
   /** Where open street-level photos exist (Panoramax). */
   streetPhotos: boolean;
   /** The whole earth as a globe when zoomed out. */
@@ -34,6 +36,7 @@ export const DEFAULT_LAYERS: MapLayers = {
   hiking: false,
   cycling: false,
   indoor: false,
+  transit: false,
   streetPhotos: false,
   globe: false,
   imageryYear: 0,
@@ -48,6 +51,7 @@ function fromStored(stored: Partial<MapLayers>): MapLayers {
     hiking: stored.hiking === true,
     cycling: stored.cycling === true,
     indoor: stored.indoor === true,
+    transit: stored.transit === true,
     streetPhotos: stored.streetPhotos === true,
     globe: stored.globe === true,
     imageryYear: IMAGERY_YEARS.includes(stored.imageryYear as never)

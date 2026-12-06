@@ -11,6 +11,7 @@ import { language, t } from "../lib/i18n.ts";
 import { basemapLayers } from "./basemap/layers.ts";
 import { DARK, WARM_LIGHT } from "./basemap/palette.ts";
 import { SPRITE_VERSION } from "./basemap/sprite-version.ts";
+import { TRANSIT_SOURCE, transitLayers, transitPois } from "./transitLayer.ts";
 
 /** Layer that our overlays (traffic, routes) are inserted below, so labels stay readable. */
 export const LABELS_START_LAYER = "water_waterway_label";
@@ -52,6 +53,7 @@ const STYLE_SOURCES = new Set([
   TERRAIN_SOURCE,
   CONTOUR_SOURCE,
   OVERLAY_SOURCE,
+  TRANSIT_SOURCE,
 ]);
 
 export type BaseLayer = "map" | "satellite";
@@ -72,6 +74,8 @@ export interface StyleOptions {
   cycling?: boolean;
   /** Rooms and corridors at high zoom (one level at a time, see IndoorLevels). */
   indoor?: boolean;
+  /** Public transport lines and stations, over a dimmed map (transitLayer.ts). */
+  transit?: boolean;
   /** Aerial photos of an earlier year (NL), 0/undefined = current. */
   imageryYear?: number;
   /** Globe projection: zoomed out, the world beyond the region is drawn too. */
@@ -486,7 +490,8 @@ function lighten(layer: LayerSpecification): LayerSpecification {
 }
 
 export function buildStyle(options: StyleOptions): StyleSpecification {
-  const { dark, base, terrain, terrain3d, contoursUrl, lite, hiking, cycling, indoor } = options;
+  const { dark, base, terrain, terrain3d, contoursUrl, lite, hiking, cycling, indoor, transit } =
+    options;
   const satellite = base === "satellite";
   const origin = options.origin ?? window.location.origin;
   // over imagery the dark flavour's labels (light text, dark halo) read best; satellite
@@ -571,6 +576,20 @@ export function buildStyle(options: StyleOptions): StyleSpecification {
   }
   // over the roads, under the labels
   const overlays: LayerSpecification[] = [];
+  const aboveLabels: LayerSpecification[] = [];
+  if (transit) {
+    sources[TRANSIT_SOURCE] = {
+      type: "vector",
+      url: `pmtiles://${origin}/tiles/transit.pmtiles`,
+      attribution:
+        '© <a href="https://openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a>',
+    };
+    const { below, above } = transitLayers(flavorDark);
+    // first: its dimming lies under the other overlays too
+    overlays.push(...below);
+    aboveLabels.push(...above);
+    baseLayers = baseLayers.map(transitPois);
+  }
   if (hiking || cycling || indoor)
     sources[OVERLAY_SOURCE] = {
       type: "vector",
@@ -599,7 +618,7 @@ export function buildStyle(options: StyleOptions): StyleSpecification {
             satellite,
           ),
       overlays,
-    ),
+    ).concat(aboveLabels),
   };
   if (terrain3d) style.terrain = { source: TERRAIN_SOURCE, exaggeration: 1.3 };
   return style;

@@ -78,6 +78,41 @@ test("hiking and cycling routes come from our own tiles and are remembered", asy
   await expect.poll(() => hasLayer(page, "owm-routes-hiking")).toBe(true);
 });
 
+test("public transport lines come from our own tiles, a click names them", async ({ page }) => {
+  await page.goto("/#map=15/50.9365/6.9455"); // Köln Neumarkt: trams, Stadtbahn, buses
+  if (!(await devMap(page))) test.skip(true, "needs window.__owmMap of the dev build");
+  await mapReady(page);
+  await openLayers(page);
+  const tiles = page.waitForResponse((r) => r.url().includes("/tiles/transit.pmtiles"));
+  await page.getByRole("button", { name: "Public transport" }).click();
+  // built by scripts/data/build-transit-lines.sh, which a stack may not have run yet
+  test.skip((await tiles).status() === 404, "no transit.pmtiles on this server");
+  await expect.poll(() => hasLayer(page, "owm-pt-urban")).toBe(true);
+  await expect.poll(() => hasLayer(page, "owm-pt-dim")).toBe(true);
+  await page.keyboard.press("Escape");
+  // a point on a drawn line, in pixels, away from the controls
+  const pointOnLine = () =>
+    page.evaluate(() => {
+      const map = (window as unknown as { __owmMap: import("maplibre-gl").Map }).__owmMap;
+      const { width, height } = map.getCanvas().getBoundingClientRect();
+      for (const f of map.queryRenderedFeatures({ layers: ["owm-pt-urban"] })) {
+        if (f.geometry.type !== "LineString") continue;
+        const at = f.geometry.coordinates[Math.floor(f.geometry.coordinates.length / 2)];
+        const { x, y } = map.project(at as [number, number]);
+        if (x > 50 && y > 120 && x < width - 80 && y < height - 50) return { x, y };
+      }
+      return null;
+    });
+  await expect.poll(pointOnLine, { timeout: 20_000 }).not.toBeNull();
+  const xy = await pointOnLine();
+  if (!xy) throw new Error("no line in view");
+  const box = await page.locator(".map canvas").boundingBox();
+  await page.mouse.click((box?.x ?? 0) + xy.x, (box?.y ?? 0) + xy.y);
+  await expect(page.locator(".route-popup")).toContainText(
+    /Tram|Light rail|Suburban rail|Metro|Train|Bus/,
+  );
+});
+
 test("indoor maps show a floor picker where buildings have levels", async ({ page }) => {
   await page.goto("/#map=17/52.5250/13.3694"); // Berlin Hauptbahnhof
   if (!(await devMap(page))) test.skip(true, "needs window.__owmMap of the dev build");

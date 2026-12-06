@@ -1,4 +1,4 @@
-# Our own map layers (hiking, cycling, junctions, indoor, place outlines)
+# Our own map layers (hiking, cycling, junctions, indoor, place outlines, public transport)
 
 `scripts/data/build-overlays.sh` builds `data/tiles/overlays.pmtiles` from the region's OSM
 extract (`data/valhalla/region.osm.pbf`) in the `infra/datatools` image (osmium, GDAL,
@@ -56,6 +56,53 @@ with complete copies of the country relations; `download.sh osm` fetches it for 
   beyond, with no dropped features (`--no-feature-limit --no-tile-size-limit`).
 - The web app loads the archive only while a place card is open. The Android app doesn't
   draw outlines yet.
+
+## Public transport
+
+`scripts/data/build-transit-lines.sh` builds `data/tiles/transit.pmtiles` (its own archive,
+served at `/tiles/transit.pmtiles`) from the same extract: route relations
+`route=train/light_rail/subway/tram/monorail/bus/trolleybus/ferry`, their `route_master`s
+(colour, ref and name are often only there), and stations (`railway=station/halt`) and tram
+stops. The web app shows it as the "Public transport" layer (`apps/web/src/map/transitLayer.ts`).
+Licence: © OpenStreetMap contributors, ODbL.
+
+**Why OSM and not the GTFS feeds MOTIS has:** in the German DELFI feed 802 of 30,329 routes
+have a `route_color` (2026-12), and its shapes are partly straight lines between stops; OVapi
+(NL) colours half its routes, Luxembourg none. In OSM, 169 of 170 U-Bahn, 204 of 208
+Stadtbahn, 973 of 1,170 tram and 1,214 of 2,707 train relations have a colour (on the
+relation or its route_master), buses 41 %, and the lines follow the tracks.
+
+**Bundling.** PTv2 maps each direction and variant of a line as its own relation over the same
+ways, and a trunk carries many lines, so drawing relations would stack a dozen lines on one
+track. The build (`scripts/data/transit-lines.ts`) instead collects per OSM way the lines that
+run over it, joins neighbouring ways with the same lines into chains, turns neighbouring
+chains the same way, and gives each line of a chain an offset from the middle (`o`, in line
+widths), which `line-offset` draws side by side. Lines are ordered by mode, then ref, so a
+line keeps its place while the lines around it stay the same; where a line joins or leaves,
+the others shift by half a width. Orders that minimise crossings over the whole network are
+what [LOOM](https://github.com/ad-freiburg/loom) (Uni Freiburg, GPL-3.0, also reads OSM)
+computes; it would be the next step if the simple order looks too tangled somewhere.
+
+| Layer | Content | Zooms |
+|---|---|---|
+| `lines` | `g=rail`: regional and long-distance trains, one feature per chain with `refs` ("RE1 · RE5 · ICE"), `ld=1` if long-distance. `g=urban`: S-Bahn, U-Bahn, Stadtbahn, tram, monorail, one feature per line and chain with `m` (mode), `ref`, `c` (colour), `cd` (colour on the dark map: very dark lines lightened), `tc`/`tcd` (badge text black or white), `o`, `n` (lines in the bundle), `name`. `g=bus`: one feature per chain with `refs` and `n`. `g=ferry`. | long-distance 5, regional 7, S-Bahn 8, U-Bahn/Stadtbahn 9, tram 10, ferry 8, bus 12 |
+| `stops` | `kind` (`station`, `halt`, `metro`, `tram`), `name` | station 9, halt and metro 11, tram 13 |
+
+- Look: the map below is dimmed (a translucent `background` layer under the overlays, the
+  labels stay), trains a grey line with a white casing, urban lines in their colours with one
+  white outline per bundle and a badge with the ref from zoom 12, buses thin and translucent,
+  wider with more lines, refs from 15. Stations are white circles with a dark ring; their
+  names come from this layer up to zoom 13, from there the basemap's station POIs take over.
+- Service `tourism`, `event`, `industrial` and `museum` relations are left out.
+- Line colours missing in OSM get a default per mode (S-Bahn green, U-Bahn blue …).
+- On the transit map the basemap shows only public transport POIs (stations, stops, ferry
+  terminals, airports) until zoom 17, and the badges and station names lie over its labels.
+- A click on a line lists the lines there (`RoutePopups`, like the hiking and cycling routes).
+- Size (2026-12): 78 MB, the largest tile 41 kB (zoom 5); 13,400 lines over 2 million ways,
+  11k rail, 7k urban and 350k bus chains, 23k stops. The bundling takes 30 s, the whole build
+  about 20 minutes (osmium filtering the 7 GB extract is most of it).
+- Try tiles built elsewhere without replacing data/tiles: `OWM_TILES=<folder> pnpm dev:web`
+  serves `/tiles/<file>` from that folder when it has the file.
 
 ## World overview beyond the region
 

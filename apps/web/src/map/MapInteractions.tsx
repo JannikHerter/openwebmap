@@ -17,6 +17,7 @@ import { type Action, useAppState, useDispatch } from "../state.tsx";
 import { openStreetPhotos } from "../street/open.ts";
 import { gl } from "./gl.ts";
 import { useMap } from "./MapView.tsx";
+import { TRANSIT_CLICK_LAYERS } from "./transitLayer.ts";
 
 /** A place for a raw coordinate, named after the nearest address if one is found. */
 /** Town, region and country names of the basemap (Protomaps layers). */
@@ -43,6 +44,7 @@ export const OVERLAY_LAYERS = [
   "owm-street-hit",
   "owm-routes-hiking",
   "owm-routes-cycling",
+  ...TRANSIT_CLICK_LAYERS,
 ];
 
 /** A pin at a spot of the map, named by its coordinates until its address is known. */

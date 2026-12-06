@@ -1,5 +1,6 @@
+import { createReadStream, statSync } from "node:fs";
 import { readdir, readFile, writeFile } from "node:fs/promises";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { promisify } from "node:util";
 import { brotliCompress, constants } from "node:zlib";
 import react from "@vitejs/plugin-react";
@@ -41,6 +42,41 @@ function listAppFiles(): Plugin {
           },
         ];
       },
+    },
+  };
+}
+
+/**
+ * Development only: `OWM_TILES=<folder>` serves `/tiles/<file>` from that folder when the file
+ * is there (and from the gateway otherwise), with range requests as PMTiles needs them. For
+ * trying tiles built in a worktree of your own without replacing the shared data/tiles.
+ */
+function localTiles(dir: string | undefined): Plugin {
+  return {
+    name: "owm-local-tiles",
+    apply: "serve",
+    configureServer(server) {
+      if (!dir) return;
+      // added before Vite's own middlewares, so before the proxy to the gateway
+      server.middlewares.use((req, res, next) => {
+        const match = /^\/tiles\/([^/?]+)/.exec(req.url ?? "");
+        if (!match?.[1]) return next();
+        const file = join(dir, basename(decodeURIComponent(match[1])));
+        let size: number;
+        try {
+          size = statSync(file).size;
+        } catch {
+          return next();
+        }
+        const range = /^bytes=(\d+)-(\d*)$/.exec(req.headers.range ?? "");
+        const start = range ? Number(range[1]) : 0;
+        const end = range?.[2] ? Math.min(Number(range[2]), size - 1) : size - 1;
+        res.statusCode = range ? 206 : 200;
+        res.setHeader("Accept-Ranges", "bytes");
+        res.setHeader("Content-Length", String(end - start + 1));
+        if (range) res.setHeader("Content-Range", `bytes ${start}-${end}/${size}`);
+        createReadStream(file, { start, end }).pipe(res);
+      });
     },
   };
 }
@@ -98,7 +134,14 @@ const transitPlan = process.env.OWM_TRANSIT_PLAN;
 const places = process.env.OWM_PLACES;
 
 export default defineConfig({
-  plugins: [react(), listAppFiles(), thirdPartyLicenses(), precompress(), checkoutEndpoint()],
+  plugins: [
+    react(),
+    listAppFiles(),
+    thirdPartyLicenses(),
+    precompress(),
+    checkoutEndpoint(),
+    localTiles(process.env.OWM_TILES),
+  ],
   server: {
     // one port per checkout (dev-server.ts); taken by another server: fail instead of moving on
     port: devPort,

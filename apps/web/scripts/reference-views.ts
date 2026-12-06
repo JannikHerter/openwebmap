@@ -11,6 +11,7 @@
 import { mkdirSync } from "node:fs";
 import { chromium, type Page } from "@playwright/test";
 import { assertOwnDevServer, devUrl } from "../dev-server.ts";
+import type { MapLayers } from "../src/map/layers.ts";
 
 export interface ReferenceView {
   name: string;
@@ -19,7 +20,11 @@ export interface ReferenceView {
   lon: number;
   /** What to look at. */
   note: string;
+  /** Map layers switched on for the view (the layer picker's stored choice). */
+  layers?: Partial<MapLayers>;
 }
+
+const TRANSIT = { transit: true } satisfies Partial<MapLayers>;
 
 export const VIEWS: ReferenceView[] = [
   { name: "geisingen-z14", zoom: 14, lat: 48.2345, lon: 9.4015, note: "village, L 253 / B 312" },
@@ -49,6 +54,46 @@ export const VIEWS: ReferenceView[] = [
   { name: "luxembourg-z12", zoom: 12, lat: 49.61, lon: 6.13, note: "LU A / B / N / CR" },
   { name: "region-z7", zoom: 7, lat: 51.2, lon: 7.5, note: "overview, motorway shields" },
   { name: "region-z9", zoom: 9, lat: 48.6, lon: 9.2, note: "towns, national roads" },
+  {
+    name: "transit-region-z7",
+    zoom: 7,
+    lat: 51.2,
+    lon: 7.5,
+    note: "public transport: long-distance and regional trains",
+    layers: TRANSIT,
+  },
+  {
+    name: "transit-koeln-z12",
+    zoom: 12,
+    lat: 50.94,
+    lon: 6.95,
+    note: "public transport: S-Bahn, Stadtbahn bundles, stations",
+    layers: TRANSIT,
+  },
+  {
+    name: "transit-koeln-z15",
+    zoom: 15,
+    lat: 50.9365,
+    lon: 6.9455,
+    note: "public transport: Neumarkt, tram bundle, badges, buses",
+    layers: TRANSIT,
+  },
+  {
+    name: "transit-berlin-z13",
+    zoom: 13,
+    lat: 52.515,
+    lon: 13.4,
+    note: "public transport: U-Bahn colours, S-Bahn trunk, trams",
+    layers: TRANSIT,
+  },
+  {
+    name: "transit-amsterdam-z14",
+    zoom: 14,
+    lat: 52.37,
+    lon: 4.895,
+    note: "public transport: trams, metro, ferries",
+    layers: TRANSIT,
+  },
 ];
 
 const VARIANTS = [
@@ -58,8 +103,19 @@ const VARIANTS = [
   { scheme: "dark", device: "mobile" },
 ] as const;
 
-async function shoot(page: Page, url: string, path: string): Promise<void> {
+async function shoot(
+  page: Page,
+  url: string,
+  path: string,
+  layers: Partial<MapLayers> = {},
+): Promise<void> {
   await page.goto(url, { waitUntil: "load" });
+  const want = JSON.stringify(layers);
+  const have = await page.evaluate(() => localStorage.getItem("owm:map-layers") ?? "{}");
+  if (have !== want) {
+    await page.evaluate((value) => localStorage.setItem("owm:map-layers", value), want);
+    await page.reload({ waitUntil: "load" });
+  }
   // the map is idle once every tile, glyph and icon is in
   await page
     .waitForFunction(
@@ -116,6 +172,7 @@ if (import.meta.main) {
         page,
         `${base}#map=${view.zoom}/${view.lat}/${view.lon}`,
         new URL(file, outDir).pathname,
+        view.layers,
       );
       console.log(`saved ${label}/${file}`);
     }

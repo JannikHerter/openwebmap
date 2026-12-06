@@ -68,6 +68,18 @@ describe("the map style", () => {
     { dark: false, base: "map", terrain: false, terrain3d: false, origin: "https://owm.test" },
     { dark: true, base: "map", terrain: false, terrain3d: false, origin: "https://owm.test" },
     { dark: false, base: "satellite", terrain: true, terrain3d: true, origin: "https://owm.test" },
+    // every map layer the user can switch on
+    {
+      dark: true,
+      base: "map",
+      terrain: false,
+      terrain3d: false,
+      hiking: true,
+      cycling: true,
+      indoor: true,
+      transit: true,
+      origin: "https://owm.test",
+    },
   ];
   for (const options of variants) {
     it(`is valid (${options.base}${options.dark ? ", dark" : ""})`, () => {
