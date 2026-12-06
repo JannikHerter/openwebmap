@@ -159,7 +159,7 @@ First-time data setup is described in `docs/development.md`.
   the main checkout, 15200–15999 from the path for a worktree, `OWM_WEB_PORT` overrides).
   `test:e2e`, `screenshot`, `reference-views` and `perf` use it and refuse another checkout's
   server (a URL given to a script isn't checked). `vite preview` likewise: 4173, in a worktree
-  the dev port + 1000. The gateway on :8080 is shared: it serves
+  the path's dev port + 1000 (`--port` overrides). The gateway on :8080 is shared: it serves
   the `apps/web/dist` of the checkout that started it (normally the main one), so
   **`test:e2e:prod` from a worktree tests main's build, not yours**.
 - Don't hammer public feeds. Respect each source's update interval (see `pollIntervalS`).
