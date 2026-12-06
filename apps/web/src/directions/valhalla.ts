@@ -6,7 +6,7 @@ import { locale, t } from "../lib/i18n.ts";
 import type { TransitTime } from "../state.tsx";
 import { fetchPlannedAlong } from "../traffic/api.ts";
 import { eventOnRoute } from "../traffic/useRouteIncidents.ts";
-import { type ExcludedSpot, exclusionSpots, pickAlternatives } from "./alternatives.ts";
+import { type ExcludedSpot, exclusionSpots, pickAlternatives, reweighed } from "./alternatives.ts";
 import { isArrival } from "./maneuvers.ts";
 
 /** Modes Valhalla routes (street network). */
@@ -434,7 +434,16 @@ async function request(
   timed = true,
   /** On "no path now" (time restrictions), ask again without the time. */
   untimedRetry = true,
+  /**
+   * `weights`: costing options over the chosen ones (`reweighed`). `elevation`: the heights
+   * along a bike or walking route (always with alternates: those are routes to show).
+   */
+  extra: { weights?: Record<string, unknown>; elevation?: boolean } = {},
 ): Promise<ValhallaResponse> {
+  const costing = costingFor(mode, options);
+  const costingOpts: Record<string, unknown> = costingOptions(mode, options, live);
+  if (extra.weights)
+    costingOpts[costing] = { ...(costingOpts[costing] as object), ...extra.weights };
   const body = {
     locations: waypoints.map(([lon, lat]) => ({
       lon,
@@ -444,15 +453,17 @@ async function request(
       // "break_through" makes the leg but forbids the U-turn
       type: "break",
     })),
-    costing: costingFor(mode, options),
-    costing_options: costingOptions(mode, options, live),
+    costing,
+    costing_options: costingOpts,
     directions_options: { units: "kilometers", language: locale },
     ...(exclude.length ? { exclude_locations: exclude } : {}),
     // Only supported for routes without intermediate stops
     ...(waypoints.length === 2 && alternates > 0 ? { alternates } : {}),
     ...(mode === "auto" && timed ? { date_time: dateTime(when) } : {}),
     // hills matter for bikes and on foot: elevation profile in the route details
-    ...(mode !== "auto" && alternates > 0 ? { elevation_interval: ELEVATION_INTERVAL_M } : {}),
+    ...(mode !== "auto" && (alternates > 0 || extra.elevation)
+      ? { elevation_interval: ELEVATION_INTERVAL_M }
+      : {}),
   };
   const res = await fetch("/api/route/route", {
     method: "POST",
@@ -479,6 +490,8 @@ async function request(
       when,
       exclude,
       false,
+      true,
+      extra,
     ).catch(() => undefined);
     if (untimed?.trip) return { ...untimed, ignoredTime: true };
   }
@@ -575,9 +588,22 @@ async function withoutSteps(
     }
     if (!spots.length || avoided.length + spots.length > MAX_EXCLUDED) return best;
     avoided.push(...spots);
-    const next = await request(waypoints, mode, options, true, 0, signal, when, avoided).catch(
-      () => undefined,
-    );
+    // the route shown instead: with its heights
+    const next = await request(
+      waypoints,
+      mode,
+      options,
+      true,
+      0,
+      signal,
+      when,
+      avoided,
+      true,
+      true,
+      {
+        elevation: true,
+      },
+    ).catch(() => undefined);
     if (!next?.trip) return best;
     best = next;
   }
@@ -672,7 +698,7 @@ export async function fetchRoutes(
    */
   onEnriched?: (routes: Route[]) => void,
   /**
-   * Car routes without stops: when the router gives only one route, look for more ourselves
+   * Routes without stops: when the router gives only one route, look for more ourselves
    * (directions/alternatives.ts). They come with the extras, after the routes.
    */
   findMore = false,
@@ -756,12 +782,11 @@ export async function fetchRoutes(
   // a choice itself (over 500 km: more long searches for little)
   const more =
     findMore &&
-    mode === "auto" &&
     waypoints.length === 2 &&
     !(plannedTime !== undefined && options.avoidPlanned) &&
     !live.ignoredTime &&
     routes.length === 1
-      ? moreAlternatives(routes, waypoints, options, !planned, when, signal)
+      ? moreAlternatives(routes, waypoints, mode, options, !planned, when, signal)
           .then((found) =>
             Promise.all(
               found.map(({ trip }, i) =>
@@ -799,12 +824,14 @@ function readable(route: Route): boolean {
 
 /**
  * Alternatives Valhalla didn't give: the best route asked again with one of its spots
- * excluded (a few requests in parallel), and the answers that are a real choice
- * (`pickAlternatives`). Returns the trips to add.
+ * excluded, and bike and walking trips also weighed another way (`reweighed`), a few
+ * requests in parallel; the answers that are a real choice (`pickAlternatives`). Returns the
+ * trips to add.
  */
 async function moreAlternatives(
   listed: Route[],
   waypoints: LngLat[],
+  mode: StreetMode,
   options: RouteOptions,
   live: boolean,
   when: TransitTime | undefined,
@@ -812,18 +839,23 @@ async function moreAlternatives(
 ): Promise<Array<{ trip: ValhallaTrip }>> {
   const best = listed[0];
   if (!best) return [];
-  const answers = await Promise.all(
-    exclusionSpots(best).map((spot) =>
-      // (no second try without the time: such an answer is no alternative now)
-      request(waypoints, "auto", options, live, 0, signal, when, [spot], true, false).catch(
-        () => undefined,
-      ),
-    ),
-  );
-  const costing = costingFor("auto", options);
+  // (no second try without the time: such an answer is no alternative now)
+  const ask = (exclude: ExcludedSpot[], weights?: Record<string, unknown>) =>
+    request(waypoints, mode, options, live, 0, signal, when, exclude, true, false, {
+      elevation: true,
+      ...(weights ? { weights } : {}),
+    }).catch(() => undefined);
+  const answers = await Promise.all([
+    ...exclusionSpots(best, undefined, mode).map((spot) => ask([spot])),
+    ...reweighed(mode).map((weights) => ask([], weights)),
+  ]);
+  const costing = costingFor(mode, options);
+  const wheelchair = mode === "pedestrian" && options.wheelchair;
   const candidates = answers.flatMap((data) => {
     // only possible outside the time restrictions in force: no alternative now
     if (!data?.trip || data.ignoredTime) return [];
+    // wheelchair: an alternative over steps or an escalator is no alternative
+    if (wheelchair && tripHasSteps(data.trip)) return [];
     // an answer that can't be read leaves the others
     try {
       const route = toRoute(data.trip, "candidate", costing);
@@ -832,7 +864,7 @@ async function moreAlternatives(
       return [];
     }
   });
-  return pickAlternatives(listed, candidates).map(({ trip }) => ({ trip }));
+  return pickAlternatives(listed, candidates, mode).map(({ trip }) => ({ trip }));
 }
 
 const REF = /^(A|B|E|N|L|K|S|St|R|M) ?\d+[a-z]?$/;

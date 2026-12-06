@@ -12,8 +12,10 @@ import {
   progress,
   type RouteGeometry,
   rejection,
+  reweighed,
 } from "./alternatives.ts";
 import fixture from "./fixtures/alternatives-geisingen-reutlingen.json" with { type: "json" };
+import muenster from "./fixtures/alternatives-muenster-bicycle.json" with { type: "json" };
 
 /** Metres per degree of longitude at 48° N (the synthetic routes lie there). */
 const LON_M = 111_320 * Math.cos((48 * Math.PI) / 180);
@@ -110,6 +112,30 @@ describe("limits", () => {
     expect(minOwnM(40_000)).toBe(6_000);
     expect(minOwnM(3_000)).toBe(1_000);
     expect(minOwnM(800_000)).toBe(10_000);
+  });
+
+  it("asks less of a bike route and a fifth of a walk, 300 m to 2 km", () => {
+    expect(minOwnM(40_000, "bicycle")).toBe(6_000);
+    expect(minOwnM(3_000, "bicycle")).toBe(500);
+    expect(minOwnM(3_000, "pedestrian")).toBe(600);
+    expect(minOwnM(1_000, "pedestrian")).toBe(300);
+    expect(minOwnM(30_000, "pedestrian")).toBe(2_000);
+  });
+});
+
+describe("rejection on foot", () => {
+  /** A 3 km walk east, and one a block north (100 m) between 1 km and 1.6 km: 800 m its own. */
+  const walk = route([km(0, 0), km(1, 0), km(1.6, 0), km(3, 0)], 5);
+  const block = route([km(0, 0), km(1, 0), km(1, 0.1), km(1.6, 0.1), km(1.6, 0), km(3, 0)], 5);
+
+  it("offers another street for a fifth of the walk, which by car would be too little", () => {
+    expect(rejection(prepare(block), [prepare(walk)])).toBe("similar");
+    expect(rejection(prepare(block), [prepare(walk)], "pedestrian")).toBeUndefined();
+  });
+
+  it("still drops a loop round the spot", () => {
+    const loop = route([km(0, 0), km(1, 0), km(1, 0.3), km(1.05, 0.3), km(1.05, 0), km(3, 0)], 5);
+    expect(rejection(prepare(loop), [prepare(walk)], "pedestrian")).toBe("detour");
   });
 });
 
@@ -453,6 +479,19 @@ describe("exclusionSpots", () => {
     expect(exclusionSpots(route([km(0, 0), km(1.5, 0)]))).toEqual([]);
   });
 
+  it("gives a walk of 1.5 km spots, nearer the ends and junctions", () => {
+    const pts = Array.from({ length: 16 }, (_, i) => km(i * 0.1, 0));
+    const spots = exclusionSpots(route(pts, 5), undefined, "pedestrian");
+    expect(spots.length).toBeGreaterThan(0);
+    for (const s of spots) {
+      const x = (s.lon - 9) * LON_M;
+      const toJunction = Math.min(x % 100, 100 - (x % 100));
+      expect(toJunction).toBeGreaterThanOrEqual(19);
+      expect(x).toBeGreaterThanOrEqual(199);
+      expect(x).toBeLessThanOrEqual(1_301);
+    }
+  });
+
   it("puts no spot in a roundabout", () => {
     const r = route([km(0, 0), km(9.9, 0), km(10.1, 0), km(20, 0)]);
     const m = r.maneuvers[1];
@@ -496,5 +535,38 @@ describe("Geisingen → Reutlingen (recorded)", () => {
       holzelfingen,
       trochtelfingen,
     ]);
+  });
+});
+
+describe("Münster Hbf → Schloss by bike (recorded)", () => {
+  // Valhalla: one route, along the Promenade. Main roads: over the Ludgeristraße (1.2 km of
+  // its own); quiet ways: along the Hafenstraße (0.8 km).
+  const best = fromTrip(muenster.trip as Trip);
+  const [mainRoads, quiet] = muenster.weighed.map((w) => fromTrip(w.trip as Trip));
+  const spotted = muenster.spots.map((s) => fromTrip(s.trip as Trip));
+
+  it("weighs a bike trip twice more, along main roads and quiet ways (walks: paths, streets)", () => {
+    expect(muenster.weighed.map((w) => w.weights)).toEqual(reweighed("bicycle"));
+    expect(reweighed("pedestrian")).toHaveLength(2);
+    expect(reweighed("auto")).toEqual([]);
+  });
+
+  it("asks with the spots that were recorded", () => {
+    expect(exclusionSpots(best, undefined, "bicycle")).toEqual(
+      muenster.spots.flatMap((s) => s.exclude_locations),
+    );
+  });
+
+  it("offers the way along main roads and the quiet one", () => {
+    const picked = pickAlternatives(
+      [best],
+      [...spotted, quiet, mainRoads] as RouteGeometry[],
+      "bicycle",
+    );
+    expect(picked).toEqual([mainRoads, quiet]);
+  });
+
+  it("by the car's limits the quiet way would have too little road of its own", () => {
+    expect(rejection(prepare(quiet as RouteGeometry), [prepare(best)])).toBe("similar");
   });
 });

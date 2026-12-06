@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import recorded from "./fixtures/alternatives-geisingen-reutlingen.json" with { type: "json" };
+import muenster from "./fixtures/alternatives-muenster-bicycle.json" with { type: "json" };
 import {
   climb,
   closureSpots,
@@ -273,5 +274,78 @@ describe("fetchRoutes: our own alternatives", () => {
     });
     expect(calls.at(-1)).toBe(3);
     expect(await routes()).toHaveLength(3);
+  });
+});
+
+describe("fetchRoutes: bike alternatives", () => {
+  afterEach(() => vi.unstubAllGlobals());
+  const [from, to] = muenster.locations as [[number, number], [number, number]];
+
+  /** Answers Münster Hbf → Schloss by bike as recorded; collects the requests. */
+  function answer(opts: { failExtra?: boolean } = {}) {
+    const bodies: Array<Record<string, unknown>> = [];
+    vi.stubGlobal("fetch", async (input: string, init: RequestInit) => {
+      if (!input.endsWith("/route")) return new Response("{}", { status: 500 }); // road labels
+      const body = JSON.parse(init.body as string) as {
+        exclude_locations?: Array<{ lon: number }>;
+        costing_options: { bicycle: { use_roads?: number } };
+      };
+      bodies.push(body);
+      const spot = body.exclude_locations?.[0];
+      const useRoads = body.costing_options.bicycle.use_roads;
+      if ((spot || useRoads !== undefined) && opts.failExtra)
+        return new Response("{}", { status: 500 });
+      if (spot) {
+        const entry = muenster.spots.find((s) => s.exclude_locations[0]?.lon === spot.lon);
+        return new Response(JSON.stringify(entry ? { trip: entry.trip } : {}));
+      }
+      if (useRoads !== undefined) {
+        const entry = muenster.weighed.find((w) => w.weights.use_roads === useRoads);
+        return new Response(JSON.stringify(entry ? { trip: entry.trip } : {}));
+      }
+      return new Response(JSON.stringify({ trip: muenster.trip }));
+    });
+    return bodies;
+  }
+  const routes = () =>
+    fetchRoutes(
+      [from, to],
+      "bicycle",
+      DEFAULT_ROUTE_OPTIONS,
+      undefined,
+      undefined,
+      undefined,
+      true,
+    );
+
+  it("adds the way along main roads and the quiet one", async () => {
+    const bodies = answer();
+    const found = await routes();
+    expect(found.map((r) => r.id)).toEqual(["r0", "r1", "r2"]);
+    expect(found[1]?.lengthM).toBeCloseTo(
+      (muenster.weighed[0]?.trip.summary.length ?? 0) * 1000,
+      0,
+    );
+    // the main request, 3 spots and 2 weighings; all with the heights, none with a time
+    expect(bodies).toHaveLength(6);
+    expect(bodies.every((b) => b.elevation_interval && !b.date_time)).toBe(true);
+    // the bike chosen stays: a city bike along main roads
+    expect(
+      bodies.find((b) => JSON.stringify(b).includes('"use_roads":1'))?.costing_options,
+    ).toEqual({
+      bicycle: { use_ferry: 0.5, bicycle_type: "Hybrid", use_roads: 1 },
+    });
+  });
+
+  it("keeps the route when the extra requests fail", async () => {
+    answer({ failExtra: true });
+    expect(await routes()).toHaveLength(1);
+  });
+
+  it("looks for none while navigating", async () => {
+    const bodies = answer();
+    const found = await fetchRoutes([from, to], "bicycle", DEFAULT_ROUTE_OPTIONS);
+    expect(found).toHaveLength(1);
+    expect(bodies).toHaveLength(1);
   });
 });

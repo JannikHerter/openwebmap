@@ -5,7 +5,10 @@ import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.double
+import kotlinx.serialization.json.doubleOrNull
 import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -144,9 +147,53 @@ class RouterTest {
         val via = LngLat(9.3, 48.4)
         assertEquals(emptyList<Route>(), router.moreAlternatives(routes, listOf(geisingen, via, reutlingen), RouteOptions()))
         assertEquals(emptyList<Route>(), router.moreAlternatives(routes + routes + routes, listOf(geisingen, reutlingen), RouteOptions()))
-        val bike = routes.map { it.copy(mode = TravelMode.BIKE) }
-        assertEquals(emptyList<Route>(), router.moreAlternatives(bike, listOf(geisingen, reutlingen), RouteOptions()))
         assertEquals(before, routeRequests().size)
+    }
+
+    private val muensterHbf = LngLat(7.6352, 51.9566)
+    private val schloss = LngLat(7.613, 51.9636)
+    private val muenster = fixtureJson("route/muenster-bicycle-alternatives.json")
+
+    /** Münster Hbf → Schloss by bike as recorded: one route, the spots and the weighed answers. */
+    private fun answerMuenster() {
+        http.on("/api/route/route") { request ->
+            val spot = request.json["exclude_locations"]?.jsonArray?.single()
+            val useRoads = request.json.at("costing_options", "bicycle", "use_roads")?.jsonPrimitive?.doubleOrNull
+            val entry = when {
+                spot != null -> muenster["spots"]!!.jsonArray.map { it.jsonObject }
+                    .single { it["exclude_locations"]!!.jsonArray.single() == spot }
+                useRoads != null -> muenster["weighed"]!!.jsonArray.map { it.jsonObject }
+                    .single { it.at("weights", "use_roads")?.jsonPrimitive?.doubleOrNull == useRoads }
+                else -> muenster
+            }
+            ok("""{"trip":${entry["trip"]}}""")
+        }
+    }
+
+    @Test
+    fun `finds bike alternatives with the spots and along main roads and quiet ways`() = runTest {
+        answerMuenster()
+        val routes = router.routes(listOf(muensterHbf, schloss), TravelMode.BIKE, RouteOptions())
+        assertEquals(1, routes.size)
+        val more = router.moreAlternatives(routes, listOf(muensterHbf, schloss), RouteOptions())
+
+        // along main roads (Ludgeristraße), then the quiet way (Hafenstraße): as the web app finds
+        assertEquals(listOf("r1", "r2"), more.map { it.id })
+        val weighed = muenster["weighed"]!!.jsonArray.map { it.jsonObject.at("trip", "summary", "length")!!.jsonPrimitive.double * 1000 }
+        weighed.zip(more).forEach { (m, route) -> assertEquals(m, route.lengthM, 1.0) }
+        val asked = routeRequests().drop(1)
+        // three spots and two weighings: no time, no alternates, with the heights
+        assertEquals(5, asked.size)
+        assertEquals(3, asked.count { it.json["exclude_locations"] != null })
+        for (request in asked) {
+            assertNull(request.json["date_time"])
+            assertNull(request.json["alternates"])
+            assertEquals("30", request.json["elevation_interval"].text)
+        }
+        // the bike chosen stays: a city bike along main roads
+        val mainRoads = asked.single { it.json.at("costing_options", "bicycle", "use_roads")?.jsonPrimitive?.doubleOrNull == 1.0 }
+        assertEquals("Hybrid", mainRoads.json.at("costing_options", "bicycle", "bicycle_type").text)
+        assertEquals("0.5", mainRoads.json.at("costing_options", "bicycle", "use_ferry").text)
     }
 
     @Test

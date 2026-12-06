@@ -4,6 +4,7 @@ import org.openwebmap.app.core.geo.LngLat
 import org.openwebmap.app.core.geo.bearingDeg
 import org.openwebmap.app.core.geo.cumulative
 import org.openwebmap.app.core.model.Route
+import org.openwebmap.app.core.model.TravelMode
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.cos
@@ -20,7 +21,32 @@ import kotlin.math.roundToInt
  * them, it only finds ways through the spots where its two searches meet (never Geisingen →
  * Reutlingen over the Holzelfinger Steige). We ask again with a spot of the best route excluded and keep the answers that are a
  * real choice. Pure functions; the requests are in Router.moreAlternatives.
+ *
+ * Bikes and walking (no `date_time`, so Valhalla's own alternates where it finds them) use the
+ * same rules on a finer scale: a walk of 3 km has no kilometre of its own to give. Their
+ * candidates also come from the same trip weighed another way (main roads or quiet ones,
+ * footpaths or streets: [reweighed]).
  */
+
+/** The limits that scale with how far one travels in a mode (web: alternatives.ts `SCALE`). */
+private class Scale(
+    /** Road of its own an alternative needs: this share of its length, within these bounds. */
+    val ownShare: Double,
+    val ownMinM: Double,
+    val ownMaxM: Double,
+    /** No spot closer than this to the start or destination (nor than a tenth of the route). */
+    val endM: Double,
+    /** A spot keeps this far from where a maneuver begins (a junction: it would close the side roads). */
+    val junctionM: Double,
+)
+
+private fun scale(mode: TravelMode): Scale = when (mode) {
+    TravelMode.CAR -> Scale(0.15, 1_000.0, 10_000.0, 1_000.0, 60.0)
+    // 15 % again, but half a kilometre is another way through town on a bike
+    TravelMode.BIKE -> Scale(0.15, 500.0, 10_000.0, 500.0, 30.0)
+    // a fifth of the walk (one parallel street for a block is no choice), at least 300 m
+    TravelMode.WALK -> Scale(0.2, 300.0, 2_000.0, 200.0, 20.0)
+}
 
 /** A spot for Valhalla's `exclude_locations`, in the route's direction. */
 data class ExcludedSpot(val lon: Double, val lat: Double, val heading: Int? = null, val headingTolerance: Int? = null)
@@ -41,10 +67,14 @@ private const val MIN_RUN_M = 150.0
 fun maxAlternativeTimeS(fastestS: Double): Double = max(fastestS * 1.25, fastestS + 120)
 
 /**
- * How much road of its own an alternative needs next to each route already listed: 15 % of
- * its length, at least 1 km, and never more than 10 km.
+ * How much road of its own an alternative needs next to each route already listed. By car
+ * 15 % of its length, at least 1 km, and never more than 10 km; by bike at least 500 m; on foot
+ * a fifth, 300 m to 2 km.
  */
-fun minOwnM(lengthM: Double): Double = max(1_000.0, min(lengthM * 0.15, 10_000.0))
+fun minOwnM(lengthM: Double, mode: TravelMode = TravelMode.CAR): Double {
+    val s = scale(mode)
+    return max(s.ownMinM, min(lengthM * s.ownShare, s.ownMaxM))
+}
 
 /** A detour may take at most this many times the time of the stretch it replaces (Valhalla: 2). */
 private const val MAX_LOCAL_STRETCH = 2.0
@@ -352,7 +382,7 @@ enum class Rejection { SLOW, DETOUR, SIMILAR }
  * no leaving the motorway at one exit to rejoin it at the same one), and enough road of its
  * own next to every listed route.
  */
-fun rejection(candidate: Prepared, listed: List<Prepared>): Rejection? {
+fun rejection(candidate: Prepared, listed: List<Prepared>, mode: TravelMode = TravelMode.CAR): Rejection? {
     val best = listed.firstOrNull() ?: return null
     // the router ranks by cost: another listed route can be quicker than its first
     val quickestS = listed.minOf { it.route.timeS }
@@ -364,7 +394,7 @@ fun rejection(candidate: Prepared, listed: List<Prepared>): Rejection? {
         it.timeS > MAX_LOCAL_STRETCH * max(it.replacedS, 0.0) + slack
     }
     if (loop) return Rejection.DETOUR
-    val need = minOwnM(candidate.route.lengthM)
+    val need = minOwnM(candidate.route.lengthM, mode)
     listed.forEachIndexed { i, other ->
         val own = if (i == 0) vsBest.ownM else compare(candidate, other).ownM
         if (own < need) return Rejection.SIMILAR
@@ -376,17 +406,33 @@ fun rejection(candidate: Prepared, listed: List<Prepared>): Rejection? {
  * The candidates to add, in the order of their time, until the list holds MAX_ROUTES.
  * `listed`: the routes Valhalla gave, its best first.
  */
-fun pickAlternatives(listed: List<Route>, candidates: List<Route>): List<Route> {
+fun pickAlternatives(listed: List<Route>, candidates: List<Route>, mode: TravelMode = TravelMode.CAR): List<Route> {
     val kept = listed.map(::Prepared).toMutableList()
     val out = ArrayList<Route>()
     for (candidate in candidates.sortedBy { it.timeS }) {
         if (kept.size >= MAX_ROUTES) break
         val prepared = Prepared(candidate)
-        if (rejection(prepared, kept) != null) continue
+        if (rejection(prepared, kept, mode) != null) continue
         kept += prepared
         out += candidate
     }
     return out
+}
+
+/**
+ * The same trip weighed another way, for bike and walking alternatives Valhalla didn't give
+ * (Router.moreAlternatives; web: alternatives.ts `reweighed`): by bike along main roads (often
+ * the quickest, "via B1" from Berlin to Potsdam) and on quiet ways only; on foot along
+ * footpaths and parks, and along streets. Merged over the costing options of the bike or walk
+ * chosen. Their times are comparable: these weigh the cost of a way, not the speed on it.
+ */
+fun reweighed(mode: TravelMode): List<Map<String, Double>> = when (mode) {
+    TravelMode.BIKE -> listOf(mapOf("use_roads" to 1.0), mapOf("use_roads" to 0.0))
+    TravelMode.WALK -> listOf(
+        mapOf("walkway_factor" to 0.6, "sidewalk_factor" to 0.6, "alley_factor" to 3.0),
+        mapOf("walkway_factor" to 1.5, "use_living_streets" to 0.2),
+    )
+    TravelMode.CAR -> emptyList()
 }
 
 /** Valhalla maneuver types on motorway-like roads where a spot would make a silly detour. */
@@ -397,9 +443,6 @@ private val RAMP = setOf(17, 18, 19, 20, 21, 22, 23, 24, 25, 37, 38)
  * ferry). The maneuver out of one goes on along the road after it: a spot may lie there.
  */
 private val NO_SPOT = setOf(26, 28)
-
-/** A spot keeps this far from where a maneuver begins (a junction: it would close the side roads). */
-private const val JUNCTION_M = 60.0
 
 /** The spots we try, as fractions of the route's length. */
 private val TARGETS = listOf(0.5, 0.3, 0.7)
@@ -412,20 +455,22 @@ private class Stretch(val from: Double, val to: Double, val motorway: Boolean)
  * makes the router leave it at one exit and rejoin it at the next: no alternative) and isn't
  * at a junction (a spot there closes the crossing roads too); a route that is motorway all the
  * way gets spots on it anyway. Spots closer to each other than 15 % of the route are one.
+ * Bikes and walks keep closer to the ends and to junctions.
  */
-fun exclusionSpots(route: Route, max: Int = TARGETS.size): List<ExcludedSpot> {
+fun exclusionSpots(route: Route, max: Int = TARGETS.size, mode: TravelMode = TravelMode.CAR): List<ExcludedSpot> {
+    val scale = scale(mode)
     val shape = route.shape
     if (shape.size < 2) return emptyList()
     val metres = cumulative(shape)
     val total = metres.last()
     // not near the start or destination: there the router has few other ways
-    val lo = max(total * 0.1, 1_000.0)
-    val hi = min(total * 0.9, total - 1_000)
+    val lo = max(total * 0.1, scale.endM)
+    val hi = min(total * 0.9, total - scale.endM)
     if (hi <= lo) return emptyList()
     val stretches = route.maneuvers.mapNotNull { m ->
         if (m.type in NO_SPOT) return@mapNotNull null
-        val from = max(lo, metres.getOrElse(m.beginShapeIndex) { 0.0 } + JUNCTION_M)
-        val to = min(hi, metres.getOrElse(m.endShapeIndex) { 0.0 } - JUNCTION_M)
+        val from = max(lo, metres.getOrElse(m.beginShapeIndex) { 0.0 } + scale.junctionM)
+        val to = min(hi, metres.getOrElse(m.endShapeIndex) { 0.0 } - scale.junctionM)
         if (to <= from) null else Stretch(from, to, m.highway || m.type in RAMP)
     }
     val picked = ArrayList<Double>()

@@ -56,6 +56,19 @@ test("a car trip lists the alternative Valhalla drops", async ({ page }) => {
   await expect(page.locator(".route-option").nth(1)).toBeVisible();
 });
 
+test("a bike trip lists the way along main roads", async ({ page }) => {
+  // Valhalla gives one route (Argentinische Allee); weighed along main roads, it goes over the
+  // B 1, the way Google offers too (directions/alternatives.ts `reweighed`)
+  await page.goto(
+    "/?dir=13.369402,52.525084;13.066882,52.392109&names=Berlin%20Hbf|Potsdam%20Hbf&mode=bicycle",
+  );
+  await expect(page.locator(".route-option").first()).toBeVisible({ timeout: 20_000 });
+  await expect(page.locator(".route-via").filter({ hasText: "B1" })).toBeVisible({
+    timeout: 20_000,
+  });
+  await expect(page.locator(".route-option")).toHaveCount(3);
+});
+
 test("traffic sources panel lists the feeds", async ({ page }) => {
   // one entry per feed the traffic service has enabled (depends on TRAFFIC_SOURCES)
   const res = await page.request.get("/api/traffic/v1/sources");
