@@ -114,25 +114,29 @@ test("mobile: route and traffic toggle stay above the bottom sheet", async ({ pa
   const sheetTop = async () => (await page.locator(".panel").boundingBox())?.y ?? 0;
   const width = page.viewportSize()?.width ?? 0;
   /** On the screen and above the sheet. */
-  const shown = async (locator: Locator) => {
+  const shown = async (locator: Locator, sheet: number) => {
     const box = await locator.boundingBox();
     return (
-      !!box &&
-      box.y >= 0 &&
-      box.x >= 0 &&
-      box.x + box.width <= width &&
-      box.y + box.height <= (await sheetTop())
+      !!box && box.y >= 0 && box.x >= 0 && box.x + box.width <= width && box.y + box.height <= sheet
     );
   };
-  // once the map has fitted the route (an animation, again after the sheet grew)
-  await expect
-    .poll(async () => ({
-      start: await shown(page.locator(".marker.start")),
-      end: await shown(page.locator(".marker.end")),
-    }))
-    .toEqual({ start: true, end: true });
   const toggle = page.getByRole("button", { name: "Show live traffic" });
-  expect(await shown(toggle)).toBe(true);
+  const positions = async () => {
+    const top = await sheetTop();
+    return {
+      start: await shown(page.locator(".marker.start"), top),
+      end: await shown(page.locator(".marker.end"), top),
+      toggle: await shown(toggle, top),
+    };
+  };
+  const all = { start: true, end: true, toggle: true };
+  // once the map has fitted the route (an animation, again after the sheet grew)
+  await expect.poll(positions).toEqual(all);
+  // and still once it stands still (the production build has no window.__owmMap to ask)
+  if (devBuild) {
+    await mapIdle(page);
+    expect(await positions()).toEqual(all);
+  }
   await toggle.click({ timeout: 5_000 });
 });
 

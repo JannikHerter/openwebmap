@@ -90,19 +90,22 @@ const PATCHED = Symbol("owm:settles-navigations");
  * done nothing on the page yet.
  */
 async function codeLoaded(page: Page, reload: () => Promise<unknown>): Promise<void> {
+  let again: (() => Promise<unknown>) | undefined;
   for (let attempt = 1; ; attempt++) {
     try {
+      await again?.();
       await page.evaluate(() =>
         (window as unknown as { __owmLoadAll?: () => Promise<unknown> }).__owmLoadAll?.(),
       );
       return;
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
-      const dropped = message.includes("Failed to fetch dynamically imported module");
+      const dropped = /Failed to fetch dynamically imported module|ERR_NETWORK_CHANGED/.test(
+        message,
+      );
       const reloaded = message.includes("Execution context was destroyed");
       if (attempt === 3 || !(dropped || reloaded)) throw err;
-      if (dropped) await reload();
-      else await page.waitForLoadState();
+      again = dropped ? reload : () => page.waitForLoadState();
     }
   }
 }
