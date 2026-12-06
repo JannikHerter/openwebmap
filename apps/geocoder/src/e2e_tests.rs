@@ -95,6 +95,9 @@ fn builds_and_answers_queries() {
     // … also abbreviated, when nothing matches as typed
     let p = first(&e, "q=Rastatterstr.+7", false);
     assert_eq!((p["osm_id"].as_u64(), p["housenumber"].as_str()), (Some(3001), Some("7")));
+    // the words written apart next to each other: "Hermann-Müller-Würtz-Straße" is no
+    // "Müller Straße"
+    assert_eq!(ids("q=M%C3%BCllerstra%C3%9Fe"), vec![302]);
     // a comma in the query doesn't put the name written apart before the same name as typed
     assert_eq!(ids("q=rastatterstra%C3%9Fe,")[..2], [301, 300]);
     // written apart, the one-word name isn't found (that would be the reverse split)

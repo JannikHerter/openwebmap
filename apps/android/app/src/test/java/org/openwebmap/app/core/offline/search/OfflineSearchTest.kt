@@ -91,7 +91,8 @@ class OfflineSearchTest {
 
     @Test
     fun `street words written apart, as search rs splits them`() {
-        fun split(s: String) = splitStreetWords(wordsFolded(fold(s), false), !s.endsWith(' '), false)?.joinToString(" ")
+        // (the search trims the query: its last word is always being typed; the helper takes both)
+        fun split(s: String) = splitStreetWords(wordsFolded(fold(s), false), !s.endsWith(' '), false)?.first?.joinToString(" ")
         assertEquals("rastatter strasse", split("Rastatterstraße"))
         assertEquals("rastatter strasse", split("Rastatterstraße "))
         assertEquals("rastatter strasse 5", split("Rastatterstraße 5"))
@@ -100,10 +101,13 @@ class OfflineSearchTest {
         assertEquals("frankfurter landstrasse", split("Frankfurterlandstraße"))
         assertEquals("bremer heerstrasse", split("Bremerheerstraße"))
         // the abbreviation of a complete word when nothing matched well as typed
-        assertEquals("rastatter str 7", splitStreetWords(wordsFolded(fold("Rastatterstr 7"), false), true, true)?.joinToString(" "))
+        assertEquals("rastatter str 7", splitStreetWords(wordsFolded(fold("Rastatterstr 7"), false), true, true)?.first?.joinToString(" "))
+        assertEquals("frankfurter landstr 12", splitStreetWords(wordsFolded(fold("Frankfurterlandstr 12"), false), true, true)?.first?.joinToString(" "))
+        assertEquals("frankfurter landstr", split("Frankfurterlandstr"))
+        assertEquals(listOf("rastatter strasse", "kolner weg"), splitStreetWords(wordsFolded(fold("Rastatterstraße Kölnerweg"), false), true, false)?.second)
         assertEquals(null, splitStreetWords(wordsFolded(fold("Berlinerpl 7"), false), true, true))
         // no more than MAX_QUERY_WORDS words
-        assertEquals(MAX_QUERY_WORDS, splitStreetWords(List(MAX_QUERY_WORDS - 1) { "rastatterstrasse" }, true, false)?.size)
+        assertEquals(MAX_QUERY_WORDS, splitStreetWords(List(MAX_QUERY_WORDS - 1) { "rastatterstrasse" }, true, false)?.first?.size)
         assertEquals(null, splitStreetWords(List(MAX_QUERY_WORDS) { "rastatterstrasse" }, true, false))
         assertEquals("rastatter str", split("rastatterstr"))
         assertEquals("berliner plat", split("Berlinerplat"))

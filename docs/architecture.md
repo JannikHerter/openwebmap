@@ -237,9 +237,10 @@ like Photon's function score) keeps `limit × 1.5` candidates, which are ranked 
 Photon's reranker (ported), importance and its location-bias formula. Typos: like Photon's
 lenient retry (fuzzy words, one word may be missing), when nothing matched well near the map.
 A street typed as one word after a stem ending in "-er" ("rastatterstraße", "bremerheerstraße";
-the abbreviation "rastatterstr" too, in the last word or when nothing matched as typed) is
-searched written apart as well ("Rastatter Straße", as German writes streets named after a
-place); those results rank 0.2 below the same name as typed.
+the abbreviation "rastatterstr" too, in the last word or when nothing near the map matched as
+typed) is searched written apart as well ("Rastatter Straße", as German writes streets named
+after a place; the two words next to each other in the name); those results rank 0.2 below the
+same name as typed.
 While a word is being typed (no trailing space) it counts as a prefix even where it is a
 whole word ("Haupt" in "Landpension Haupt" is no better than in "Hauptstraße"); names that
 start with the query get a selection bonus like Photon's `name.prefix` field, a name that is
