@@ -22,7 +22,8 @@ export type Category =
   | "multilingual"
   | "typo"
   | "reverse"
-  | "common_near";
+  | "common_near"
+  | "landmark";
 
 export type OsmType = "N" | "W" | "R";
 
@@ -54,6 +55,8 @@ export interface ItemExpect {
   place: ExpectedPlace;
   /** Match by street + house number (the address category). */
   address?: boolean;
+  /** Other objects that are right too (hand-picked sets: a station's node and its building). */
+  also?: { osm_type: OsmType; osm_id: number }[];
 }
 
 export interface PostcodeExpect {

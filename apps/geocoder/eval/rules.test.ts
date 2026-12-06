@@ -44,6 +44,18 @@ describe("known place", () => {
     lon: 13.4,
     lat: 52.5,
   };
+  it("matches an object listed as also right", () => {
+    const q: Query = {
+      id: "landmark-1",
+      category: "landmark",
+      country: "nl",
+      path: "/api",
+      params: { q: "Amsterdam Centraal" },
+      expect: { kind: "item", place, also: [{ osm_type: "N", osm_id: 7 }] },
+    };
+    expect(score(q, [feature(4.9, 52.38, { osm_type: "N", osm_id: 7 })]).at1).toBe(1);
+    expect(score(q, [feature(4.9, 52.38, { osm_type: "N", osm_id: 8 })]).rank).toBe(-1);
+  });
   it("matches the same OSM object anywhere", () => {
     expect(isExpectedPlace(feature(10, 50, { osm_type: "W", osm_id: 42 }), place)).toBe(true);
     expect(isExpectedPlace(feature(13.4, 52.5, { osm_type: "N", osm_id: 42 }), place)).toBe(false);
