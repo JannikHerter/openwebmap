@@ -2,14 +2,16 @@ package org.openwebmap.app.ui
 
 import android.content.ClipData
 import android.content.ClipboardManager
+import android.content.Context
 import android.content.Intent
+import android.net.Uri
 import android.os.Build
 import android.widget.Toast
-import android.net.Uri
 import androidx.annotation.DrawableRes
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -28,6 +30,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
@@ -119,6 +122,9 @@ import org.openwebmap.app.core.model.SavedGroup
 import org.openwebmap.app.core.model.groupByList
 import org.openwebmap.app.core.model.hasChargerData
 import org.openwebmap.app.core.model.rowMediaWanted
+import org.openwebmap.app.core.place.cardAddress
+import org.openwebmap.app.core.place.cardPhones
+import org.openwebmap.app.core.place.dialDigits
 import org.openwebmap.app.core.text.menuUrl
 import org.openwebmap.app.core.text.servesFood
 import org.openwebmap.app.core.text.EventCause
@@ -436,11 +442,23 @@ private fun PlacePanel(vm: AppViewModel, ui: UiState, place: Place, saved: Place
     Column(Modifier.verticalScroll(rememberScrollState()).testTag("placePanel")) {
         PanelHeader(if (place.isPin) stringResource(R.string.droppedPin) else place.name, onBack = { vm.back() })
         Column(Modifier.padding(horizontal = 16.dp)) {
-            place.address?.let { Text(shortAddress(it, locale), style = MaterialTheme.typography.bodyLarge) }
+            // the place's own address, else its Wikidata item's, else "near" the nearest street
+            // (web: place/address.ts); long-pressed, it can be selected and copied
+            val contact = ui.placeExtras.takeIf { it.id == place.id }?.media?.contact
+            val address = if (place.isPin) null else cardAddress(place, contact, vm.strings.language)
+            address?.let {
+                SelectionContainer {
+                    Text(
+                        shortAddress(it.text, locale) + (it.source?.let { s -> " · ${s.name}" } ?: ""),
+                        Modifier.testTag("placeAddress"),
+                        style = MaterialTheme.typography.bodyLarge,
+                    )
+                }
+            }
             val coordinates = "%.5f, %.5f".format(Locale.ROOT, place.lngLat.lat, place.lngLat.lon)
             val distance = fix?.let { formatDistance(distanceM(it.lngLat, place.lngLat), locale) }
             Text(
-                listOfNotNull(distance, coordinates.takeIf { place.isPin || place.address == null }).joinToString(" · "),
+                listOfNotNull(distance, coordinates.takeIf { place.isPin || address == null }).joinToString(" · "),
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 style = MaterialTheme.typography.bodyMedium,
             )
@@ -556,7 +574,8 @@ private fun PlacePanel(vm: AppViewModel, ui: UiState, place: Place, saved: Place
         }
         // what OpenStreetMap knows about it; texts from the map are shown as plain text
         val hours = place.tags["opening_hours"]
-        val phone = place.tags["phone"] ?: place.tags["contact:phone"]
+        // OSM's numbers, else the Wikidata item's (web: cardPhones)
+        val phones = cardPhones(place.tags, ui.placeExtras.takeIf { it.id == place.id }?.media?.contact)
         val website = (place.tags["website"] ?: place.tags["contact:website"])?.takeIf { it.startsWith("https://") || it.startsWith("http://") }
         val menu = menuUrl(place.tags)
         // a menu the map doesn't know yet: easy to pass on to OpenStreetMap's mappers (web: the
@@ -587,17 +606,20 @@ private fun PlacePanel(vm: AppViewModel, ui: UiState, place: Place, saved: Place
             )
             if (simple && showWeek) WeekHours(value)
         }
-        phone?.let { number ->
-            DetailRow(R.drawable.ic_phone, stringResource(R.string.phone), displayPhone(number, locale.country.ifEmpty { "DE" })) {
-                // (the first of several numbers)
-                val first = number.substringBefore(';').trim()
-                runCatching { context.startActivity(Intent(Intent.ACTION_DIAL, Uri.fromParts("tel", first, null))) }
-            }
+        for (number in phones.numbers) {
+            val shown = displayPhone(number, locale.country.ifEmpty { "DE" }) + (phones.source?.let { " · ${it.name}" } ?: "")
+            DetailRow(
+                R.drawable.ic_phone,
+                stringResource(R.string.phone),
+                shown,
+                onClick = { runCatching { context.startActivity(Intent(Intent.ACTION_DIAL, Uri.fromParts("tel", dialDigits(number), null))) } },
+                onLongClick = { copyText(context, number) },
+            )
         }
         website?.let { url ->
-            DetailRow(R.drawable.ic_globe, stringResource(R.string.website), url.removePrefix("https://").removePrefix("http://").trimEnd('/')) {
+            DetailRow(R.drawable.ic_globe, stringResource(R.string.website), url.removePrefix("https://").removePrefix("http://").trimEnd('/'), onClick = {
                 runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, url.toUri())) }
-            }
+            })
         }
         if (menu != null) {
             DetailRow(R.drawable.ic_food, stringResource(R.string.menuLink), stringResource(R.string.menuLink), Modifier.testTag("placeMenu")) {
@@ -711,16 +733,37 @@ private fun DetailRow(
     value: String,
     modifier: Modifier = Modifier,
     actionLabel: String = label,
+    onLongClick: (() -> Unit)? = null,
     onClick: (() -> Unit)?,
 ) {
     Row(
-        modifier.fillMaxWidth().then(if (onClick != null) Modifier.clickable(role = Role.Button, onClickLabel = actionLabel, onClick = onClick) else Modifier)
+        modifier.fillMaxWidth()
+            .then(
+                when {
+                    onClick != null && onLongClick != null -> Modifier.combinedClickable(
+                        role = Role.Button,
+                        onClickLabel = actionLabel,
+                        onLongClickLabel = stringResource(R.string.copied),
+                        onLongClick = onLongClick,
+                        onClick = onClick,
+                    )
+                    onClick != null -> Modifier.clickable(role = Role.Button, onClickLabel = actionLabel, onClick = onClick)
+                    else -> Modifier
+                },
+            )
             .heightIn(min = 48.dp).padding(horizontal = 16.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         OwmIcon(icon, label)
         Text(value, Modifier.padding(start = 16.dp), color = if (onClick != null) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface)
     }
+}
+
+/** Puts a detail (a phone number) on the clipboard; Android 13 on says so itself. */
+private fun copyText(context: Context, text: String) {
+    val clipboard = context.getSystemService(ClipboardManager::class.java) ?: return
+    clipboard.setPrimaryClip(ClipData.newPlainText(text, text))
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) Toast.makeText(context, R.string.copied, Toast.LENGTH_SHORT).show()
 }
 
 @Composable

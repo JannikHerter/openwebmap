@@ -1,0 +1,127 @@
+import type { PlaceContact } from "@openwebmap/shared";
+import { describe, expect, it } from "vitest";
+import { placeFromPhoton } from "../search/photon.ts";
+import { cardAddress, cardPhones, telUrl } from "./address.ts";
+
+// the geocoder's answers (Photon API) for two places, trimmed
+const rijksmuseum = placeFromPhoton({
+  geometry: { coordinates: [4.8850395, 52.3598431] },
+  properties: {
+    osm_type: "W",
+    osm_id: 29989787,
+    osm_key: "tourism",
+    osm_value: "museum",
+    type: "house",
+    name: "Rijksmuseum",
+    street: "Paulus Potterstraat",
+    postcode: "1071 CZ",
+    city: "Amsterdam",
+    countrycode: "NL",
+    extra: { wikidata: "Q190804" },
+  },
+});
+const curry36 = placeFromPhoton({
+  geometry: { coordinates: [13.3878, 52.4934] },
+  properties: {
+    osm_type: "N",
+    osm_id: 1,
+    osm_key: "amenity",
+    osm_value: "fast_food",
+    type: "house",
+    name: "Curry 36",
+    street: "Mehringdamm",
+    housenumber: "36",
+    postcode: "10961",
+    city: "Berlin",
+    countrycode: "DE",
+    extra: { phone: "+49 30 2580088336" },
+  },
+});
+const contact = (c: Partial<PlaceContact>): PlaceContact => ({
+  source: "Wikidata",
+  url: "https://www.wikidata.org/wiki/Q1",
+  ...c,
+});
+
+describe("the geocoder's address", () => {
+  it("says 'near' the street when the place has no house number: the street is a guess", () => {
+    expect(rijksmuseum.address).toBe("near Paulus Potterstraat, 1071 CZ Amsterdam, Netherlands");
+    expect(curry36.address).toBe("Mehringdamm 36, 10961 Berlin, Germany");
+    expect(rijksmuseum.addr).toEqual({
+      street: "Paulus Potterstraat",
+      postcode: "1071 CZ",
+      city: "Amsterdam",
+    });
+  });
+
+  it("leaves streets and addresses as they are", () => {
+    const street = placeFromPhoton({
+      geometry: { coordinates: [4.88, 52.36] },
+      properties: { type: "street", name: "Museumstraat", city: "Amsterdam", countrycode: "NL" },
+    });
+    expect(street.address).toBe("Amsterdam, Netherlands");
+  });
+});
+
+describe("cardAddress", () => {
+  it("prefers the place's own address (with a house number) to Wikidata's", () => {
+    expect(cardAddress(curry36, contact({ address: "Mehringdamm 37" }))).toEqual({
+      text: "Mehringdamm 36, 10961 Berlin, Germany",
+    });
+  });
+
+  it("takes Wikidata's address over the nearest street, with its postcode, not the street's", () => {
+    expect(
+      cardAddress(
+        rijksmuseum,
+        contact({ address: "Museumstraat 1", postcode: "1071XX", phone: "+31-20-674-7352" }),
+      ),
+    ).toEqual({
+      text: "Museumstraat 1, 1071XX Amsterdam, Netherlands",
+      source: { name: "Wikidata", url: "https://www.wikidata.org/wiki/Q1" },
+    });
+    // without a postcode in Wikidata: the city only
+    expect(cardAddress(rijksmuseum, contact({ address: "Museumstraat 1" }))?.text).toBe(
+      "Museumstraat 1, Amsterdam, Netherlands",
+    );
+  });
+
+  it("keeps a full Wikidata address as it is", () => {
+    expect(
+      cardAddress(rijksmuseum, contact({ address: "Hachmannplatz 16, 20099 Hamburg" }))?.text,
+    ).toBe("Hachmannplatz 16, 20099 Hamburg, Netherlands");
+    expect(
+      cardAddress(rijksmuseum, contact({ address: "Jaarbeursplein, Centrum, Amsterdam" }))?.text,
+    ).toBe("Jaarbeursplein, Centrum, Amsterdam, Netherlands");
+  });
+
+  it("falls back to the geocoder's 'near' address, or nothing", () => {
+    expect(cardAddress(rijksmuseum, contact({ phone: "+31 20 1" }))?.text).toBe(
+      rijksmuseum.address,
+    );
+    expect(cardAddress({ id: "x", name: "x", lngLat: [0, 0] })).toBeUndefined();
+  });
+});
+
+describe("cardPhones", () => {
+  it("splits OSM's lists and drops repeats", () => {
+    expect(
+      cardPhones({ phone: "+49 30 1234; +49 30 5678", "contact:phone": "+49 30 1234" }),
+    ).toEqual({ numbers: ["+49 30 1234", "+49 30 5678"] });
+  });
+
+  it("uses Wikidata's number only when OSM has none", () => {
+    const wd = contact({ phone: "+31-20-674-7352" });
+    expect(cardPhones({ phone: "+31 20 674 7000" }, wd).numbers).toEqual(["+31 20 674 7000"]);
+    expect(cardPhones({}, wd)).toEqual({
+      numbers: ["+31-20-674-7352"],
+      source: { name: "Wikidata", url: "https://www.wikidata.org/wiki/Q1" },
+    });
+    expect(cardPhones({})).toEqual({ numbers: [] });
+  });
+
+  it("dials the digits", () => {
+    expect(telUrl("+31-20-674 7352")).toBe("tel:+31206747352");
+    expect(telUrl("+49 (0)30 2580088336")).toBe("tel:+49302580088336");
+  });
+});

@@ -664,6 +664,8 @@
     <string name="minutesShort">%1$s min</string>
     <string name="landmarkAt">au niveau de %1$s</string>
     <string name="landmarkSpoken">Près de %1$s.</string>
+    <string name="nearStreet">près de %1$s</string>
+    <string name="copied">Copié</string>
     <string name="trafficSources">Sources des données de trafic</string>
     <string name="trafficSourcesIntro">Les informations de trafic proviennent de flux publics en open data. La couverture dépend de ce que publient les gestionnaires routiers.</string>
     <string name="trafficUnavailable">Le trafic en direct ne peut pas être chargé pour le moment.</string>

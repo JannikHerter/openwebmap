@@ -5435,3 +5435,14 @@ fieldset.indoor-levels {
   margin: 0;
   padding: 0;
 }
+
+/* address and phone lines: the text, then its copy button at the end */
+.place-details .detail-text {
+  flex: 1;
+  min-width: 0;
+}
+
+.place-details .copy-button {
+  margin: -6px 0;
+  color: var(--fg-muted);
+}

@@ -24,6 +24,7 @@ import { WeatherWarnings } from "../weather/WeatherWarnings.tsx";
 import { AirportTerminals, airportCode, isAirport } from "./AirportTerminals.tsx";
 import { AtThisPlace } from "./AtThisPlace.tsx";
 import { addPhotoUrl } from "./addPhoto.ts";
+import { type CardAddress, cardAddress, cardPhones, telUrl } from "./address.ts";
 import { evaluateOpeningHours, type OpeningInfo } from "./openingHours.ts";
 import { cuisineLabel, kindLabel, menuUrl, placeAttributes, servesFood } from "./osmLabels.ts";
 import { PhotoGallery, usePlaceMedia } from "./PlaceMedia.tsx";
@@ -89,6 +90,44 @@ function wheelchairLabel(value: string): string {
   }
 }
 
+/** A small button that copies `text`, saying so for a moment (and to screen readers). */
+function CopyButton({ text, label }: { text: string; label: string }) {
+  const [done, setDone] = useState(false);
+  if (!navigator.clipboard) return null;
+  return (
+    <button
+      type="button"
+      className="icon-button small copy-button"
+      title={done ? t("copied") : label}
+      aria-label={done ? t("copied") : label}
+      onClick={() =>
+        navigator.clipboard.writeText(text).then(
+          () => {
+            setDone(true);
+            setTimeout(() => setDone(false), 1500);
+          },
+          () => window.prompt(label, text),
+        )
+      }
+    >
+      <Icon name={done ? "check" : "copy"} size={16} />
+    </button>
+  );
+}
+
+/** "· Wikidata" after a value the card took from there (OSM had none). */
+function SourceLink({ source }: { source: CardAddress["source"] }) {
+  if (!source) return null;
+  return (
+    <>
+      {" · "}
+      <a className="muted" href={source.url} target="_blank" rel="noopener noreferrer">
+        {source.name}
+      </a>
+    </>
+  );
+}
+
 export function shareUrl(place: Place): string {
   const url = new URL(window.location.href);
   url.search = "";
@@ -115,7 +154,6 @@ export function PlaceCard({ place }: { place: Place }) {
   const isSaved = saved.some((p) => p.id === place.id);
   const tags = place.tags ?? {};
   const website = tags.website ?? tags["contact:website"];
-  const phone = tags.phone ?? tags["contact:phone"];
 
   // from a link or a reload only the name, position and OSM id are known: look up the rest
   useEffect(() => {
@@ -194,6 +232,8 @@ export function PlaceCard({ place }: { place: Place }) {
 
   const media = usePlaceMedia(place);
   const addPhoto = addPhotoUrl(place);
+  const address = place.isPin ? undefined : cardAddress(place, media?.contact);
+  const phones = cardPhones(tags, media?.contact);
   const attributes = placeAttributes(tags);
   const email = tags.email ?? tags["contact:email"];
   const menu = menuUrl(tags);
@@ -353,10 +393,14 @@ export function PlaceCard({ place }: { place: Place }) {
       ) : null}
 
       <ul className="place-details">
-        {place.address ? (
+        {address ? (
           <li>
             <Icon name="pin" />
-            <span>{place.address}</span>
+            <span className="detail-text">
+              {address.text}
+              <SourceLink source={address.source} />
+            </span>
+            <CopyButton text={address.text} label={t("copyAddress")} />
           </li>
         ) : null}
         <li className="place-plus-code">
@@ -454,12 +498,16 @@ export function PlaceCard({ place }: { place: Place }) {
             </button>
           </li>
         ) : null}
-        {phone ? (
-          <li>
+        {phones.numbers.map((phone) => (
+          <li key={phone}>
             <Icon name="phone" />
-            <a href={`tel:${phone.replaceAll(" ", "")}`}>{phone}</a>
+            <span className="detail-text">
+              <a href={telUrl(phone)}>{phone}</a>
+              <SourceLink source={phones.source} />
+            </span>
+            <CopyButton text={phone} label={t("copyPhone")} />
           </li>
-        ) : null}
+        ))}
         {email ? (
           <li>
             <Icon name="mail" />

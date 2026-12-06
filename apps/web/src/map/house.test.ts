@@ -23,13 +23,13 @@ const house: Place = {
   address: "72539 Pfronstetten",
   category: "place=house",
   kind: "house",
-  housenumber: "34",
+  addr: { housenumber: "34" },
 };
 const neighbour: Place = {
   ...house,
   id: "W366506685",
   name: "Kettenacker Straße 30",
-  housenumber: "30",
+  addr: { housenumber: "30" },
   lngLat: [9.4016234, 48.2333807],
 };
 
@@ -60,7 +60,7 @@ describe("houseIn", () => {
       lngLat: [9.40115, 48.23292],
       category: "shop=bakery",
       kind: "house",
-      housenumber: "34",
+      addr: { housenumber: "34" },
     };
     expect(houseIn([shop, house], outline)).toBe(house);
     // only the shop has the address: it names the house

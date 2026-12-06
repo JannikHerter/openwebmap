@@ -21,6 +21,7 @@ import {
   parseCommonsSearch,
   parsePanoramaxTagged,
   parseWikidata,
+  parseWikidataContact,
   parseWikipediaSummary,
   parseWikipediaTag,
   selectPanoramax,
@@ -42,6 +43,42 @@ beforeEach(() => clearSearchCache());
 afterEach(() => vi.restoreAllMocks());
 
 describe("source parsers (real API responses)", () => {
+  it("reads address, postcode and phone of a Wikidata item", () => {
+    // the Rijksmuseum (Q190804): OSM's museum area has no addr:* (the geocoder answers the
+    // nearest street, Paulus Potterstraat)
+    expect(parseWikidataContact(fixture("wikidata-rijksmuseum.json"), "en")).toEqual({
+      address: "Museumstraat 1",
+      postcode: "1071XX",
+      phone: "+31-20-674-7352",
+    });
+  });
+
+  it("picks the address in the user's language, best rank first, as plain text", () => {
+    const claim = (text: string, language: string, rank = "normal") => ({
+      rank,
+      mainsnak: { datavalue: { value: { text, language } } },
+    });
+    const item = (claims: object) => ({ entities: { Q1: { claims } } }) as never;
+    const schaerbeek = item({
+      P6375: [claim("Place Princesse Élisabeth", "fr"), claim("Prinses Elisabethplein", "nl")],
+    });
+    expect(parseWikidataContact(schaerbeek, "nl").address).toBe("Prinses Elisabethplein");
+    expect(parseWikidataContact(schaerbeek, "de").address).toBe("Place Princesse Élisabeth");
+    expect(
+      parseWikidataContact(
+        item({
+          P6375: [
+            claim("Old Street 1", "en", "deprecated"),
+            claim("Stationsplein", "nl"),
+            claim("Stationsplein 41<br />2515BV Den Haag", "nl", "preferred"),
+          ],
+          P1329: [{ mainsnak: { datavalue: { value: "call us!" } } }],
+        }),
+        "en",
+      ),
+    ).toEqual({ address: "Stationsplein 41, 2515BV Den Haag" });
+  });
+
   it("reads Commons titles from OSM image / wikimedia_commons tags", () => {
     expect(
       commonsTitlesFromTags({
@@ -101,6 +138,8 @@ describe("source parsers (real API responses)", () => {
     expect(wd.images[0]).toMatch(/^File:Früh Brauhaus/);
     expect(wd.description).toEqual({ text: "deutsche Bierbrauerei", lang: "de" });
     expect(wd.wikipedia?.lang).toBe("de");
+    // Früh's item has no address or phone
+    expect(parseWikidataContact(fixture("wikidata-entity.json"), "de")).toEqual({});
     const summary = parseWikipediaSummary(fixture("wikipedia-summary.json"));
     expect(summary?.text).toMatch(/Kölner Bierbrauerei/);
     expect(summary?.text.length).toBeLessThanOrEqual(330);

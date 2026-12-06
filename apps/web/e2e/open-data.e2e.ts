@@ -584,3 +584,47 @@ test("Belgian gas stations show the official maximum prices", async ({ page }) =
   );
   await expect(card.locator('a[href^="https://economie.fgov.be/"]').first()).toBeVisible();
 });
+
+test("place card: Wikidata's address instead of the nearest street, phone, copy buttons", async ({
+  page,
+  context,
+}) => {
+  // the media answer of the places service, as it is for the Rijksmuseum (its OSM area has no
+  // addr:* and no phone; the geocoder answers the nearest street, Paulus Potterstraat)
+  await page.route("**/api/places/v1/media?*", (route) =>
+    route.fulfill({
+      json: {
+        photos: [],
+        contact: {
+          address: "Museumstraat 1",
+          postcode: "1071XX",
+          phone: "+31-20-674-7352",
+          source: "Wikidata",
+          url: "https://www.wikidata.org/wiki/Q190804",
+        },
+      },
+    }),
+  );
+  await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+  await page.goto("/?place=4.885040,52.359843&name=Rijksmuseum&osm=w29989787&cat=tourism%3Dmuseum");
+  const details = page.locator(".place-details");
+  const address = details.locator("li").filter({ hasText: "Museumstraat 1" });
+  // (after the geocoder's lookup of the linked place: its city)
+  await expect(address).toContainText("Museumstraat 1, 1071XX Amsterdam, Netherlands", {
+    timeout: 15_000,
+  });
+  await expect(address.getByRole("link", { name: "Wikidata" })).toHaveAttribute(
+    "href",
+    "https://www.wikidata.org/wiki/Q190804",
+  );
+  await expect(details).not.toContainText("Paulus Potterstraat");
+  await expect(details.getByRole("link", { name: "+31-20-674-7352" })).toHaveAttribute(
+    "href",
+    "tel:+31206747352",
+  );
+  await address.getByRole("button", { name: "Copy address" }).click();
+  await expect(address.getByRole("button", { name: "Copied" })).toBeVisible();
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(
+    "Museumstraat 1, 1071XX Amsterdam, Netherlands",
+  );
+});

@@ -151,6 +151,7 @@ open class EnglishStrings : AppStrings {
     override fun trafficAhead(what: String, distance: String) = "Traffic report ahead in $distance: $what."
     override fun fasterRouteSpoken(minutes: Int) = "Traffic ahead. Taking a route that is $minutes minutes faster."
     override fun landmarkSpoken(name: String) = "Near $name."
+    override fun nearStreet(street: String) = "near $street"
     override fun measure(code: String): String? = MEASURES[code]
 }
 
