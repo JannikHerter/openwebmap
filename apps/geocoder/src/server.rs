@@ -1,4 +1,4 @@
-//! HTTP server with Photon's API: GET /api, GET /reverse, GET /status.
+//! HTTP server with Photon's API: GET /api, GET /reverse, GET /status; and our GET /brand.
 
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};
@@ -7,6 +7,7 @@ use std::sync::{Arc, Condvar, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 
+use crate::brand;
 use crate::engine::Engine;
 use crate::format;
 use crate::search::{self, ReverseParams, SearchParams, TagFilter};
@@ -232,12 +233,31 @@ pub fn handle_inside(e: &Engine, query: &str) -> Result<String, String> {
     .to_string())
 }
 
+/// `/brand` (ours, not Photon's): the nearest stores of the chain the query names, nearest
+/// first, one per site; an empty collection when it names no chain (see brand.rs).
+pub fn handle_brand(e: &Engine, query: &str) -> Result<String, String> {
+    let p = Params(parse_query(query));
+    let q = p.get("q").unwrap_or("").to_string();
+    if q.trim().is_empty() {
+        return Err("q parameter is required".into());
+    }
+    let lang = lang(e, &p);
+    let bp = brand::BrandParams {
+        q,
+        bias: lat_lon(&p)?,
+        limit: p.num::<usize>("limit")?.unwrap_or(10).clamp(1, 50),
+    };
+    let hits = brand::stores(e, &bp);
+    Ok(format::collection(e, &hits, &lang))
+}
+
 /// Status, content type and body of a request (path and query string).
 pub fn route(engine: &Engine, path: &str, query: &str) -> (u16, String) {
     let result = match path {
         "/api" | "/api/" => Some(handle_search(engine, query)),
         "/reverse" | "/reverse/" => Some(handle_reverse(engine, query)),
         "/inside" => Some(handle_inside(engine, query)),
+        "/brand" => Some(handle_brand(engine, query)),
         "/status" => {
             Some(Ok(format!("{{\"status\":\"Ok\",\"import_date\":\"{}\"}}", engine.meta.data_timestamp)))
         }

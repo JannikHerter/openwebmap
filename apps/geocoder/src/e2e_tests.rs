@@ -463,3 +463,59 @@ fn lists_the_places_inside_a_venue() {
     assert!(server::handle_inside(&e, "lat=50&lon=6&osm=X1").is_err());
     assert!(server::handle_inside(&e, "lat=50&lon=6&osm=%C3%A91").is_err());
 }
+
+/// Chains (brand.rs): `/brand` answers the stores of the brand the query names, nearest first,
+/// one per site, and nothing that only carries the name.
+#[test]
+fn brand_stores_nearest_first() {
+    const BRANDS: &str = include_str!("../testdata/brands.jsonl");
+    let dir = TempDir::new("brands");
+    let opts = build::Options { extra_tags: vec!["brand".into()], ..options(&dir) };
+    build::build(BRANDS.as_bytes(), &opts).unwrap();
+    let e = Engine::open(&opts.out).unwrap();
+    let brand = |q: &str| -> Vec<(u64, String)> {
+        let out = server::handle_brand(&e, q).unwrap_or_else(|err| panic!("{q}: {err}"));
+        let v: Value = serde_json::from_str(&out).unwrap();
+        v["features"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|f| {
+                let p = &f["properties"];
+                (
+                    p["osm_id"].as_u64().unwrap(),
+                    format!("{}={}", p["osm_key"].as_str().unwrap(), p["osm_value"].as_str().unwrap()),
+                )
+            })
+            .collect()
+    };
+    let ids = |q: &str| brand(q).into_iter().map(|(id, _)| id).collect::<Vec<_>>();
+    // near Riedlingen: Ulm, Sindelfingen, Ludwigsburg, Köln; Ulm's restaurant is the same site as
+    // its store; the bus stop, tower and car-sharing spot called "IKEA" are no stores
+    let near = "lat=48.155&lon=9.475";
+    assert_eq!(ids(&format!("q=ikea&{near}")), [5001, 5003, 5004, 5005]);
+    assert_eq!(ids(&format!("q=IKEA+&{near}&limit=2")), [5001, 5003]);
+    // the stores' class wins a site even when its restaurant is nearer
+    assert_eq!(brand("q=ikea&lat=48.3906&lon=10.0254&limit=1"), [(5001, "shop=furniture".to_string())]);
+    // Sparkasse: the bank mapped by name only is one, the bus stop named after it isn't; the
+    // regional "Sparkasse Ulm" belongs to it
+    let spk = ids(&format!("q=Sparkasse&{near}&limit=50"));
+    assert!(spk.contains(&5015) && spk.contains(&5017), "{spk:?}");
+    assert!(!spk.contains(&5016), "the bus stop: {spk:?}");
+    assert_eq!(spk.len(), 8, "{spk:?}");
+    // Aldi: Aldi Süd and Aldi Nord, nearest first
+    let aldi = ids(&format!("q=aldi&{near}&limit=50"));
+    assert_eq!(aldi.len(), 6, "{aldi:?}");
+    assert_eq!(aldi[0], 5018);
+    assert_eq!(ids(&format!("q=Aldi+S%C3%BCd&{near}&limit=50")), [5018, 5019, 5020]);
+    // no chain: a word many brands begin with, an unfinished word, one holiday park's chalets
+    assert!(ids(&format!("q=deutsche&{near}")).is_empty());
+    assert!(ids(&format!("q=ike&{near}")).is_empty());
+    assert!(ids("q=center+parcs+de+haan").is_empty());
+    assert!(ids("q=hauptstrasse").is_empty());
+    // without a location: by importance, still only stores
+    let any = ids("q=ikea");
+    assert_eq!(any.len(), 4, "{any:?}");
+    assert!(server::handle_brand(&e, "q=").is_err());
+    assert!(server::handle_brand(&e, "q=ikea&lat=91&lon=0").is_err());
+}
