@@ -1,0 +1,132 @@
+{
+  "features": [
+    {
+      "id": "67ab28c4-7150-4f7b-8a3e-c4020f33aaef",
+      "bbox": [4.877321817, 52.372655202, 4.877321817, 52.372655202],
+      "type": "Feature",
+      "links": [
+        {
+          "rel": "license",
+          "href": "https://spdx.org/licenses/CC-BY-SA-4.0.html",
+          "title": "License for this object (CC-BY-SA-4.0)"
+        },
+        {
+          "rel": "self",
+          "href": "https://api.panoramax.xyz/api/collections/14ea2dff-2d5f-4134-9a9c-0b7ff34d87aa/items/67ab28c4-7150-4f7b-8a3e-c4020f33aaef",
+          "type": "application/geo+json"
+        }
+      ],
+      "assets": {
+        "hd": {
+          "href": "https://panoramax.mapcomplete.org/permanent/67/ab/28/c4/7150-4f7b-8a3e-c4020f33aaef.jpg",
+          "type": "image/jpeg",
+          "roles": ["data"],
+          "title": "HD picture",
+          "description": "Highest resolution available of this picture"
+        },
+        "sd": {
+          "href": "https://panoramax.mapcomplete.org/derivatives/67/ab/28/c4/7150-4f7b-8a3e-c4020f33aaef/sd.jpg",
+          "type": "image/jpeg",
+          "roles": ["visual"],
+          "title": "SD picture",
+          "description": "Picture in standard definition (fixed width of 2048px)"
+        },
+        "thumb": {
+          "href": "https://panoramax.mapcomplete.org/derivatives/67/ab/28/c4/7150-4f7b-8a3e-c4020f33aaef/thumb.jpg",
+          "type": "image/jpeg",
+          "roles": ["thumbnail"],
+          "title": "Thumbnail",
+          "description": "Picture in low definition (fixed width of 500px)"
+        }
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [4.877321817, 52.372655202]
+      },
+      "providers": [
+        {
+          "id": "f887e536-ca60-4c70-8f0c-fd480787296c",
+          "name": "mapcomplete",
+          "roles": ["producer"]
+        },
+        {
+          "name": "Robot8A",
+          "roles": ["producer"]
+        }
+      ],
+      "collection": "14ea2dff-2d5f-4134-9a9c-0b7ff34d87aa",
+      "properties": {
+        "exif": {
+          "Exif.Image.Artist": "Robot8A",
+          "Exif.Image.GPSTag": "236",
+          "Exif.Image.ExifTag": "122",
+          "Exif.Photo.ColorSpace": "65535",
+          "Exif.Image.Orientation": "1",
+          "Exif.Image.XResolution": "72/1",
+          "Exif.Image.YResolution": "72/1",
+          "Exif.GPSInfo.GPSLatitude": "52/1 22/1 3413695/158344",
+          "Exif.GPSInfo.GPSDateStamp": "2025-06-18",
+          "Exif.GPSInfo.GPSLongitude": "4/1 52/1 22683247/591348",
+          "Exif.GPSInfo.GPSTimeStamp": "14/1 44/1 34/1",
+          "Exif.Image.ResolutionUnit": "2",
+          "Exif.Photo.PixelXDimension": "4032",
+          "Exif.Photo.PixelYDimension": "3024",
+          "Exif.GPSInfo.GPSLatitudeRef": "N",
+          "Exif.Photo.DateTimeOriginal": "2025-06-18 14:44:34",
+          "Exif.GPSInfo.GPSLongitudeRef": "E",
+          "Exif.Photo.OffsetTimeOriginal": "+00:00",
+          "Exif.Photo.SubSecTimeOriginal": "293000"
+        },
+        "created": "2025-06-18T14:44:36.102087+00:00",
+        "license": "CC-BY-SA-4.0",
+        "updated": "2026-08-29T18:53:15.806103+00:00",
+        "datetime": "2025-06-18T14:44:34.293000+00:00",
+        "semantics": [
+          {
+            "key": "description:en:generated",
+            "value": "A brick-paved sidewalk sits in front of a storefront with three large glass windows and a central glass door. The word \"MARVELOUS\" is prominently displayed in a stylized font on each window. To the left is a gray door marked \"200-202,\" and on the right, a white scooter is parked at the edge of the sidewalk."
+          },
+          {
+            "key": "description:en:generated:model",
+            "value": "gemma4:12b"
+          },
+          {
+            "key": "description:en:generated:prompt",
+            "value": "You are a tool that describes pictures, so that people with lower vision can get a feel of the picture. Describe the picture in a few sentences. Focus on the foreground objects. Give a succinct, factual description. Do not describe lighting conditions"
+          },
+          {
+            "key": "description:en:generated:thinking",
+            "value": "The user wants a succinct, factual description of the image, focusing on foreground objects for a visually impaired person.\n\n1.  **Identify the main subject:** A building facade with a storefront.\n2.  **Identify foreground elements:**\n    *   The sidewalk/pavement in front of the building.\n    *   The storefront with glass windows and a glass door.\n    *   Signage on the windows: \"MARVELOUS\", \"MARVELOUS\", and \"MARVELOUS\" on the doors.\n    *   The white scooter/moped parked on the right side of the frame.\n    *   A small \"200-202\" sign on a gray door to the left.\n    *   A sign for \"MARVELOUS\" on the facade above the windows.\n3.  **Synthesize into a concise description:**\n    *   The foreground shows a brick-paved sidewalk in front of a storefront with large glass windows and a glass door.\n    *   The word \"MARVELOUS\" is displayed on the glass panels.\n    *   A white scooter is parked on the right side of the sidewalk.\n    *   To the left, there is a gray door with the numbers \"200-202\" and some smaller informational signs.\n4.  **Refine for succinctness and factuality:**\n    *   A brick-paved sidewalk leads to a storefront with three large glass windows and a glass door.\n    *   The word \"MARVELOUS\" is printed in a large, stylized font on each of the front window panels.\n    *   A white scooter is parked on the right edge of the sidewalk.\n    *   A gray door labeled \"200-202\" is located to the left of the storefront."
+          },
+          {
+            "key": "description:en:generated:time",
+            "value": "2026-08-29T18:53:14.630861Z"
+          }
+        ],
+        "collection": {
+          "semantics": []
+        },
+        "datetimetz": "2025-06-18T14:44:34.293000+00:00",
+        "annotations": [],
+        "view:azimuth": 223,
+        "geovisio:image": "/permanent/67/ab/28/c4/7150-4f7b-8a3e-c4020f33aaef.jpg",
+        "geovisio:status": "ready",
+        "geovisio:producer": "mapcomplete",
+        "geovisio:thumbnail": "/derivatives/67/ab/28/c4/7150-4f7b-8a3e-c4020f33aaef/thumb.jpg",
+        "original_file:name": "image.jpg",
+        "original_file:size": 3781726,
+        "geovisio:visibility": "anyone",
+        "pers:interior_orientation": {
+          "sensor_array_dimensions": [4032, 3024]
+        },
+        "geovisio:rank_in_collection": 7178
+      },
+      "stac_version": "1.0.0",
+      "stac_extensions": [
+        "https://stac-extensions.github.io/view/v1.0.0/schema.json",
+        "https://stac-extensions.github.io/perspective-imagery/v1.0.0/schema.json"
+      ]
+    }
+  ],
+  "links": []
+}

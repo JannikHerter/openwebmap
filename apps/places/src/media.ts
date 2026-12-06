@@ -1,15 +1,26 @@
-import type { PlaceDescription, PlaceMediaResponse, PlacePhoto } from "@openwebmap/shared";
+import type {
+  PhotoVia,
+  PlaceDescription,
+  PlaceMediaResponse,
+  PlacePhoto,
+} from "@openwebmap/shared";
 import { allowedSource, proxyUrl } from "./proxy.ts";
 import {
   commonsTitlesFromTags,
+  fileKey,
+  panoramaxIdsFromTag,
   parseCommonsCategory,
+  parseCommonsGeosearch,
   parseCommonsImageInfo,
+  parseCommonsSearch,
+  parsePanoramaxTagged,
   parseWikidata,
   parseWikipediaSummary,
   parseWikipediaTag,
   type RawPhoto,
   selectPanoramax,
   textLanguages,
+  titleNamesPlace,
   wikiLanguageTag,
   wikipediaSummaryImage,
   wikipediaSummaryItem,
@@ -26,6 +37,10 @@ export interface MediaQuery {
   wikipedia?: string;
   image?: string;
   commons?: string;
+  /** OSM `panoramax`: ids of pictures of the object. */
+  panoramax?: string;
+  /** The place's name: a Commons file taken nearby is only used if its title names it. */
+  name?: string;
   lang: string;
   /**
    * For a row of the nearby list: a thumbnail and one line, nothing else (no street photos, no
@@ -42,6 +57,12 @@ export interface MediaDeps {
 }
 
 const TTL_MS = 24 * 3600_000;
+/** Commons files asked for (own pictures, then files that depict the item). */
+const MAX_FILES = 10;
+/** A Commons file whose title names the place counts as a photo of it this close (m). */
+const NEARBY_M = 100;
+/** Files that depict the item (P180) only if taken this close: not a painting the museum lent. */
+const DEPICTS_KM = 1;
 /** An answer that lacks a source that didn't answer: asked again after a few minutes. */
 const INCOMPLETE_TTL_MS = 5 * 60_000;
 const cache = new Map<string, { at: number; ttl: number; value: PlaceMediaResponse }>();
@@ -96,6 +117,48 @@ async function limited<T>(run: () => Promise<T>, row: boolean): Promise<T> {
   }
 }
 
+/**
+ * Commons searches (structured data, geosearch) one at a time: CirrusSearch answers
+ * "cirrussearch-too-busy-error" to a client with several searches running. Such an answer
+ * is retried once after a pause; a second one fails the search (the answer then counts as
+ * incomplete and is asked again in a few minutes). A search takes about
+ * 2 s, so at most a few wait: with more in line a card goes without (photos found by
+ * search are extras), rather than waiting half a minute.
+ */
+let searchChain: Promise<unknown> = Promise.resolve();
+let searchesWaiting = 0;
+const MAX_SEARCHES_WAITING = 4;
+
+export function commonsSearch(
+  url: string,
+  fetchJson: (url: string) => Promise<unknown>,
+  pauseMs = 1000,
+): Promise<unknown> {
+  if (searchesWaiting >= MAX_SEARCHES_WAITING)
+    return Promise.reject(new Error("commons search: queue full"));
+  const busy = (json: unknown) =>
+    (json as { error?: { code?: string } } | undefined)?.error?.code ===
+    "cirrussearch-too-busy-error";
+  const run = async () => {
+    let json = await fetchJson(url);
+    if (busy(json)) {
+      await new Promise((r) => setTimeout(r, pauseMs));
+      json = await fetchJson(url);
+    }
+    if (busy(json)) {
+      console.log(`${new Date().toISOString()} commons search: too busy`);
+      throw new Error("commons search: too busy");
+    }
+    return json;
+  };
+  searchesWaiting += 1;
+  const result = searchChain.then(run, run).finally(() => {
+    searchesWaiting -= 1;
+  });
+  searchChain = result.catch(() => {});
+  return result;
+}
+
 export function getMedia(q: MediaQuery, deps: MediaDeps): Promise<PlaceMediaResponse> {
   // ~10 m: slightly different coordinates of the same place share one cache entry
   const rounded = {
@@ -132,17 +195,29 @@ async function loadMedia(q: MediaQuery, deps: MediaDeps): Promise<PlaceMediaResp
       return undefined;
     }
   };
+  const commonsApi = (params: Record<string, string>) =>
+    `https://commons.wikimedia.org/w/api.php?${new URLSearchParams({ ...params, format: "json", formatversion: "2" })}`;
   const tagged = commonsTitlesFromTags({
     ...(q.image ? { image: q.image } : {}),
     ...(q.commons ? { commons: q.commons } : {}),
   });
   const files = [...tagged.files];
+  const viaOf = new Map<string, PhotoVia>(files.map((f) => [fileKey(f), "osm"]));
+  const addFiles = (titles: string[], via: PhotoVia) => {
+    for (const t of titles) {
+      if (!viaOf.has(fileKey(t))) viaOf.set(fileKey(t), via);
+      files.push(t);
+    }
+  };
   let wikipedia = parseWikipediaTag(q.wikipedia);
   let wikidataDescription: { text: string; lang: string } | undefined;
   let wikivoyage: { lang: string; title: string } | undefined;
 
   const wikidataTag = /^Q\d+$/.test(q.wikidata ?? "") ? q.wikidata : undefined;
   const { lat, lon } = q;
+  const hasPosition = lat !== undefined && lon !== undefined;
+  // (not for a list row: Commons searches run one at a time, and 8 rows would take the line)
+  const searches = hasPosition && !q.brief;
   const summaryOf = (a: { lang: string; title: string }) =>
     attempt(
       () =>
@@ -150,24 +225,68 @@ async function loadMedia(q: MediaQuery, deps: MediaDeps): Promise<PlaceMediaResp
           `https://${a.lang}.wikipedia.org/api/rest_v1/page/summary/${encodeURIComponent(a.title.replaceAll(" ", "_"))}`,
         ) as Promise<Summary>,
     );
+  // Commons files that depict the item (structured data, P180), taken near the place: more
+  // than the one picture of P18, and still of this place (the Rijksmuseum: its hall, its
+  // staircase). Without the distance, paintings that only name the museum come up too
+  const depictsOf = (id: string) =>
+    searches
+      ? attempt(() =>
+          commonsSearch(
+            commonsApi({
+              action: "query",
+              list: "search",
+              srnamespace: "6",
+              srlimit: String(MAX_FILES),
+              srprop: "",
+              srsearch: `haswbstatement:P180=${id} filemime:image/jpeg nearcoord:${DEPICTS_KM}km,${lat?.toFixed(5)},${lon?.toFixed(5)}`,
+            }),
+            fetchJson,
+          ),
+        )
+      : Promise.resolve(undefined);
+  // Commons files taken around the place, to keep those whose title names it (most shops and
+  // restaurants have no Wikidata item; some have a photo on Commons all the same)
+  const name = q.name?.trim();
+  const nearbyFiles = () =>
+    searches && name
+      ? attempt(() =>
+          commonsSearch(
+            commonsApi({
+              action: "query",
+              list: "geosearch",
+              gsnamespace: "6",
+              gsradius: String(NEARBY_M),
+              // the most there is: a city centre has hundreds of files within 100 m
+              gslimit: "500",
+              gscoord: `${lat}|${lon}`,
+            }),
+            fetchJson,
+          ),
+        )
+      : Promise.resolve(undefined);
   // the article the OSM tags name: asked for right away, not after Wikidata (one round trip
   // less on a cold cache). Used when Wikidata names none in a better language, and in place of
   // the one it names when that has no extract or lead image (or didn't answer); its item tells
   // whether the wikidata tag is the same place (a list row only needs it to find the item)
   const tagArticle = wikipedia;
   const tagSummary = tagArticle && (!q.brief || !wikidataTag) ? summaryOf(tagArticle) : undefined;
-  const [item, panoramax] = await Promise.all([
+  const linked = !!(wikidataTag || tagArticle || tagged.files.length || tagged.category);
+  // a place that links to nothing: the nearby search right away, alongside Panoramax
+  const earlyNearby = linked ? undefined : nearbyFiles();
+  const panoramaxIds = panoramaxIdsFromTag(q.panoramax);
+  const [item, panoramax, taggedPictures] = await Promise.all([
     (async () => {
       // without a wikidata tag: the item of the article the wikipedia tag names
       const id =
         wikidataTag ?? (tagSummary ? wikipediaSummaryItem((await tagSummary) ?? {}) : undefined);
       if (!id) return undefined;
-      const json = await attempt(() =>
-        fetchJson(`https://www.wikidata.org/wiki/Special:EntityData/${id}.json`),
-      );
-      return { id, json };
+      const [json, depicts] = await Promise.all([
+        attempt(() => fetchJson(`https://www.wikidata.org/wiki/Special:EntityData/${id}.json`)),
+        depictsOf(id),
+      ]);
+      return { id, json, depicts };
     })(),
-    lat !== undefined && lon !== undefined && !q.brief
+    hasPosition && !q.brief
       ? attempt(() => {
           const d = 0.0007;
           const bbox = [lon - d, lat - d * 0.65, lon + d, lat + d * 0.65]
@@ -175,6 +294,11 @@ async function loadMedia(q: MediaQuery, deps: MediaDeps): Promise<PlaceMediaResp
             .join(",");
           return fetchJson(`https://api.panoramax.xyz/api/search?bbox=${bbox}&limit=40`);
         })
+      : undefined,
+    panoramaxIds.length
+      ? attempt(() =>
+          fetchJson(`https://api.panoramax.xyz/api/search?ids=${panoramaxIds.join(",")}`),
+        )
       : undefined,
   ]);
 
@@ -185,7 +309,7 @@ async function loadMedia(q: MediaQuery, deps: MediaDeps): Promise<PlaceMediaResp
       q.lang,
       tagArticle?.lang,
     );
-    files.push(...wd.images);
+    addFiles(wd.images, "wikidata");
     wikidataDescription = wd.description;
     // the item's article in the first language of textLanguages(): the user's, English, the
     // OSM tag's (often the local language). The tag's own article if it comes earlier or the
@@ -234,7 +358,7 @@ async function loadMedia(q: MediaQuery, deps: MediaDeps): Promise<PlaceMediaResp
   if (!ownPicture)
     for (const lead of [summaryPromise, tagFallback]) {
       const image = lead ? wikipediaSummaryImage((await lead) ?? {}) : undefined;
-      if (image) files.push(image);
+      if (image) addFiles([image], "article");
     }
 
   // A Commons category (e.g. "Category:Früh (brewery)") only without any picture of its own:
@@ -244,22 +368,62 @@ async function loadMedia(q: MediaQuery, deps: MediaDeps): Promise<PlaceMediaResp
   if (!ownPicture && category) {
     const cat = await attempt(() =>
       fetchJson(
-        `https://commons.wikimedia.org/w/api.php?action=query&list=categorymembers&cmtype=file&cmlimit=6&format=json&formatversion=2&cmtitle=${encodeURIComponent(category)}`,
+        commonsApi({
+          action: "query",
+          list: "categorymembers",
+          cmtype: "file",
+          cmlimit: "6",
+          cmtitle: category,
+        }),
       ),
     );
     if (cat)
-      files.push(
-        ...parseCommonsCategory(cat as Parameters<typeof parseCommonsCategory>[0]).slice(0, 3),
+      addFiles(
+        parseCommonsCategory(cat as Parameters<typeof parseCommonsCategory>[0]).slice(0, 3),
+        "category",
       );
   }
 
-  const uniqueFiles = [...new Set(files)].slice(0, 5);
+  // more of the item's own photos: after its P18, which its editors chose
+  if (item?.depicts)
+    addFiles(
+      parseCommonsSearch(item.depicts as Parameters<typeof parseCommonsSearch>[0]),
+      "depicts",
+    );
+
+  // Still nothing: a file taken nearby that names the place in its title
+  const tagPictures = taggedPictures
+    ? parsePanoramaxTagged(
+        taggedPictures as Parameters<typeof parsePanoramaxTagged>[0],
+        panoramaxIds,
+      )
+    : [];
+  if (!files.length && !tagPictures.length && name) {
+    const near = await (earlyNearby ?? nearbyFiles());
+    if (near)
+      addFiles(
+        parseCommonsGeosearch(near as Parameters<typeof parseCommonsGeosearch>[0])
+          .filter((f) => titleNamesPlace(name, f.title))
+          .slice(0, 3)
+          .map((f) => f.title),
+        "nearby",
+      );
+  }
+
+  const uniqueFiles = [...new Map(files.map((f) => [fileKey(f), f])).values()].slice(0, MAX_FILES);
   const guideArticle = q.brief ? undefined : wikivoyage;
   const [imageinfo, summary, guide] = await Promise.all([
     uniqueFiles.length
       ? attempt(() =>
           fetchJson(
-            `https://commons.wikimedia.org/w/api.php?action=query&prop=imageinfo&iiprop=url|extmetadata|size&iiurlwidth=960&iiextmetadatafilter=Artist|LicenseShortName|LicenseUrl|Credit&format=json&formatversion=2&titles=${encodeURIComponent(uniqueFiles.join("|"))}`,
+            commonsApi({
+              action: "query",
+              prop: "imageinfo",
+              iiprop: "url|extmetadata|size",
+              iiurlwidth: "960",
+              iiextmetadatafilter: "Artist|LicenseShortName|LicenseUrl|Credit",
+              titles: uniqueFiles.join("|"),
+            }),
           ),
         )
       : undefined,
@@ -273,12 +437,21 @@ async function loadMedia(q: MediaQuery, deps: MediaDeps): Promise<PlaceMediaResp
       : undefined,
   ]);
 
+  const commons = imageinfo
+    ? parseCommonsImageInfo(
+        imageinfo as Parameters<typeof parseCommonsImageInfo>[0],
+        uniqueFiles,
+        viaOf,
+      )
+    : [];
+  // the object's own tagged files first, then its tagged Panoramax pictures, then the rest
+  const ownTagged = commons.filter((p) => p.via === "osm");
   const raw: RawPhoto[] = [
-    ...(imageinfo
-      ? parseCommonsImageInfo(imageinfo as Parameters<typeof parseCommonsImageInfo>[0], uniqueFiles)
-      : []),
-    ...(panoramax && q.lat !== undefined && q.lon !== undefined
-      ? selectPanoramax(panoramax as Parameters<typeof selectPanoramax>[0], [q.lon, q.lat], 60, 2)
+    ...ownTagged,
+    ...tagPictures,
+    ...commons.filter((p) => p.via !== "osm"),
+    ...(panoramax && hasPosition
+      ? selectPanoramax(panoramax as Parameters<typeof selectPanoramax>[0], [lon, lat], 25, 2)
       : []),
   ];
 

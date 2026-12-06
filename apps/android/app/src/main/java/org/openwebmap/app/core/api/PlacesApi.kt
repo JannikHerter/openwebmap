@@ -306,6 +306,11 @@ class PlacesApi(private val http: Http, private val language: () -> String) {
             place.tags["wikipedia"]?.let { add("wikipedia" to it) }
             place.tags["image"]?.let { add("image" to it) }
             place.tags["wikimedia_commons"]?.let { add("commons" to it) }
+            place.tags["panoramax"]?.let { add("panoramax" to it) }
+            // a Commons photo taken nearby is shown if its title names the place (in the
+            // user's language or the local one)
+            listOfNotNull(place.name, place.tags["name"]).filter { it.isNotBlank() }.distinct()
+                .joinToString(" / ").takeIf { it.isNotEmpty() }?.let { add("name" to it) }
         }
         val media = get<PlaceMedia>("/api/places/v1/media", query) ?: return null
         // only images of our own proxy, and pages to open only over https

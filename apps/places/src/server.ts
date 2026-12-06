@@ -200,6 +200,8 @@ export function createApp(
           ...(q.wikipedia ? { wikipedia: q.wikipedia } : {}),
           ...(q.image ? { image: q.image } : {}),
           ...(q.commons ? { commons: q.commons } : {}),
+          ...(q.panoramax ? { panoramax: q.panoramax.slice(0, 200) } : {}),
+          ...(q.name?.trim() ? { name: q.name.trim().slice(0, 100) } : {}),
           lang: /^[a-z]{2}$/.test(q.lang ?? "") ? (q.lang as string) : "en",
           ...(q.brief === "1" ? { brief: true } : {}),
         },

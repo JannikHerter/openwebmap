@@ -825,6 +825,38 @@ test("place card shows open reviews, the description and travel guide as plain t
   await expect(about.locator('[lang="de"]')).toHaveText(/^Der Kölner Dom/);
 });
 
+test("place card asks for photos by the place's name and shows where they come from", async ({
+  page,
+}) => {
+  let asked: URL | undefined;
+  await page.route("**/api/places/v1/media?*", (route) => {
+    asked = new URL(route.request().url());
+    return route.fulfill({
+      json: {
+        photos: [
+          {
+            kind: "photo",
+            via: "nearby",
+            source: "Wikimedia Commons",
+            sourceUrl: "https://commons.wikimedia.org/wiki/File:Dom.jpg",
+            author: "A. Author",
+            license: "CC BY-SA 4.0",
+            // a 1×1 PNG, so the test needs no image service
+            url: "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=",
+            width: 1,
+            height: 1,
+          },
+        ],
+      },
+    });
+  });
+  await page.goto("/?place=6.958300,50.941300&name=K%C3%B6lner%20Dom");
+  const credit = page.locator(".photo-attribution");
+  await expect(credit).toContainText("A. Author · CC BY-SA 4.0 · Wikimedia Commons");
+  await expect(credit).toHaveAttribute("href", "https://commons.wikimedia.org/wiki/File:Dom.jpg");
+  expect(asked?.searchParams.get("name")).toBe("Kölner Dom");
+});
+
 test("place card shows air quality from the nearest station", async ({ page }) => {
   await page.route("**/api/places/v1/air?*", (route) =>
     route.fulfill({

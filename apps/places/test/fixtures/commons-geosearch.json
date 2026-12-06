@@ -1,0 +1,61 @@
+{
+  "batchcomplete": true,
+  "query": {
+    "geosearch": [
+      {
+        "pageid": 62222141,
+        "ns": 6,
+        "title": "File:Wallrafplatz Köln, Blickrichtung Norden-1270.jpg",
+        "lat": 50.940572222222,
+        "lon": 6.956625,
+        "dist": 3,
+        "primary": true
+      },
+      {
+        "pageid": 170332338,
+        "ns": 6,
+        "title": "File:(20250715) Queue for Anna Lapwood concert 01.jpg",
+        "lat": 50.940552,
+        "lon": 6.956594,
+        "dist": 3.9,
+        "primary": true
+      },
+      {
+        "pageid": 37859301,
+        "ns": 6,
+        "title": "File:Köln stellt sich quer – nokögida 14. Januar 2015-4100.jpg",
+        "lat": 50.940519444445,
+        "lon": 6.9565916666667,
+        "dist": 5.3,
+        "primary": true
+      },
+      {
+        "pageid": 37859299,
+        "ns": 6,
+        "title": "File:Köln stellt sich quer – nokögida 14. Januar 2015-4097.jpg",
+        "lat": 50.940516666667,
+        "lon": 6.956580555555,
+        "dist": 6.1,
+        "primary": true
+      },
+      {
+        "pageid": 201535921,
+        "ns": 6,
+        "title": "File:Stolpersteine Famille Goldschmidt Domkloster - Cologne (DEA2) - 2026-09-29 - 2.jpg",
+        "lat": 50.940608333333,
+        "lon": 6.9567166666667,
+        "dist": 8,
+        "primary": true
+      },
+      {
+        "pageid": 52860588,
+        "ns": 6,
+        "title": "File:Contraste - panoramio - Wiper México.jpg",
+        "lat": 50.940555,
+        "lon": 6.956534,
+        "dist": 8.1,
+        "primary": true
+      }
+    ]
+  }
+}

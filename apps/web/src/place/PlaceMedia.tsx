@@ -13,9 +13,16 @@ import { Icon } from "../ui/Icon.tsx";
 export function usePlaceMedia(place: Place): PlaceMediaResponse | undefined {
   const [media, setMedia] = useState<PlaceMediaResponse | undefined>();
   const tags = place.tags ?? {};
-  const key = [place.id, tags.wikidata, tags.wikipedia, tags.image, tags.wikimedia_commons].join(
-    "|",
-  );
+  const key = [
+    place.id,
+    place.name,
+    tags.name,
+    tags.wikidata,
+    tags.wikipedia,
+    tags.image,
+    tags.wikimedia_commons,
+    tags.panoramax,
+  ].join("|");
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: `key` captures the inputs
   useEffect(() => {
@@ -30,6 +37,11 @@ export function usePlaceMedia(place: Place): PlaceMediaResponse | undefined {
     if (tags.wikipedia) params.set("wikipedia", tags.wikipedia);
     if (tags.image) params.set("image", tags.image);
     if (tags.wikimedia_commons) params.set("commons", tags.wikimedia_commons);
+    if (tags.panoramax) params.set("panoramax", tags.panoramax);
+    // a Commons photo taken nearby is shown if its title names the place (in the user's
+    // language or the local one: "Sint-Romboutskathedraal / Cathédrale Saint-Rombaut")
+    const names = [...new Set([place.name, tags.name].filter(Boolean))].join(" / ");
+    if (names) params.set("name", names);
     fetch(`/api/places/v1/media?${params}`, { signal: withTimeout(controller.signal) })
       .then((r) => (r.ok ? (r.json() as Promise<PlaceMediaResponse>) : undefined))
       .then((m) => m && setMedia(m))

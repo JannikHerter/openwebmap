@@ -17,7 +17,10 @@ images (disk, size-limited), and serves them on our origin under `/api/places`.
   Wikimedia and Panoramax.
 - Every photo carries author, licence and a link to its source page; the UI always shows the
   attribution (CC BY-SA requires it).
-- Panoramax photos are only used when they are within 60 m and the camera points at the place.
+- Panoramax photos are only used when they are within 25 m and the camera points at the place
+  (±25°; until 2026-12: 60 m and ±45°, when three in four showed something else), or when
+  the OSM object links to them (`panoramax` tag). A Commons file found by location alone is
+  only used when its title names the place (research/2026-12-place-photos.md).
 
 ## Consequences
 - One more service to run (tiny, stateless apart from the cache).

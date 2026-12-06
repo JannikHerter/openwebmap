@@ -3,6 +3,7 @@
  * against real responses in test/fixtures.
  */
 
+import type { PhotoVia } from "@openwebmap/shared";
 import { distanceM } from "@openwebmap/shared/geo";
 
 /** A photo before its URL is turned into one of our proxy URLs. */
@@ -21,6 +22,8 @@ export interface RawPhoto {
   sourceUrl: string;
   source: "Wikimedia Commons" | "Panoramax";
   takenAt?: string;
+  /** How it was found (see PlacePhoto.via). */
+  via?: PhotoVia;
 }
 
 // --- Wikimedia Commons -----------------------------------------------------------------
@@ -83,7 +86,7 @@ interface CommonsImageInfoResponse {
 const NOT_A_PHOTO =
   /(^|[\s_(:-])(logo|wappen|coat[\s_]of[\s_]arms|blason|wapen|map|karte|kaart|plan|grundriss|plattegrond|signature|icon|flag|flagge|vlag|diagram|schema)([\s_).,-]|$)/i;
 
-const fileKey = (title: string) =>
+export const fileKey = (title: string) =>
   title
     .replace(/^File:/i, "")
     .replaceAll("_", " ")
@@ -97,6 +100,7 @@ const fileKey = (title: string) =>
 export function parseCommonsImageInfo(
   json: CommonsImageInfoResponse,
   order: string[] = [],
+  viaOf: ReadonlyMap<string, PhotoVia> = new Map(),
 ): RawPhoto[] {
   const out: RawPhoto[] = [];
   const rank = new Map(order.map((t, i) => [fileKey(t), i]));
@@ -118,6 +122,8 @@ export function parseCommonsImageInfo(
         info.descriptionurl ??
         `https://commons.wikimedia.org/wiki/${encodeURIComponent(page.title.replaceAll(" ", "_"))}`,
     };
+    const via = viaOf.get(fileKey(page.title));
+    if (via) photo.via = via;
     if (info.thumbwidth) photo.width = info.thumbwidth;
     if (info.thumbheight) photo.height = info.thumbheight;
     const artist = stripHtml(meta.Artist?.value);
@@ -139,6 +145,80 @@ export function parseCommonsCategory(json: {
   return (json.query?.categorymembers ?? [])
     .map((m) => m.title)
     .filter((t) => /\.(jpe?g|png|webp)$/i.test(t));
+}
+
+/** File titles of a Commons full-text search (`list=search`), in the order of the answer. */
+export function parseCommonsSearch(json: {
+  query?: { search?: Array<{ title: string }> };
+}): string[] {
+  return (json.query?.search ?? []).map((r) => r.title).filter((t) => /^File:.+\.jpe?g$/i.test(t));
+}
+
+/** Files of a Commons geosearch (`list=geosearch`, namespace 6), nearest first. */
+export function parseCommonsGeosearch(json: {
+  query?: { geosearch?: Array<{ title: string; dist?: number }> };
+}): Array<{ title: string; dist: number }> {
+  return (json.query?.geosearch ?? [])
+    .filter((r) => /^File:.+\.jpe?g$/i.test(r.title))
+    .map((r) => ({ title: r.title, dist: r.dist ?? 0 }))
+    .sort((a, b) => a.dist - b.dist);
+}
+
+/**
+ * Words that say what a place is, not which one it is. A name's type word has to be in the
+ * title too: without it, "Apotheke am Neumarkt" finds photos of the Neumarkt and
+ * "Paul-Lincke-Apotheke" the Paul-Lincke-Ufer (shops are often named after their street).
+ */
+const TYPE_WORDS = new Set(
+  (
+    "restaurant ristorante trattoria cafe koffie coffee eetcafe bar pub kneipe bistro " +
+    "brasserie imbiss snackbar kebab doner pizzeria grill hotel hostel pension apotheke " +
+    "apotheek pharmacy pharmacie baeckerei backerei bakery bakkerij bakker boulangerie " +
+    "patisserie konditorei shop store winkel boutique supermarkt supermarket kiosk kirche kerk " +
+    "church eglise kapelle chapel museum musee station bahnhof"
+  ).split(" "),
+);
+
+/** Words that tell nothing at all: articles, prepositions, company forms. */
+const FILLER_WORDS = new Set(
+  (
+    "the de het een la le les l der die das den dem zum zur zu am im an in und and en et of " +
+    "van von du des au aux da di del st sint saint gmbh co kg bv nv"
+  ).split(" "),
+);
+
+function normalizeWords(text: string): string {
+  return text
+    .normalize("NFKD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/ß/g, "ss")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, " ")
+    .trim();
+}
+
+/**
+ * Does a Commons file's title name the place? The words of its name (or of one of its
+ * names: "Le Paon - De Pauw") have to be words of the title, apart from articles and the
+ * like; at least 4 letters that are not a type word ("Bakery Cafe" has no name of its own).
+ * A name without a type word stays the weak case ("St-Jean" finds "Jean-Yves").
+ * A photo found near a place is only used when it does: a geosearch around a snack bar
+ * otherwise answers with the underground station next door. Measured on 65 matches in
+ * 8 cities (2026-12): about half were right without the type-word rule, most with it.
+ */
+export function titleNamesPlace(name: string, title: string): boolean {
+  const words = new Set(
+    normalizeWords(title.replace(/^File:/i, "").replace(/\.[a-z]+$/i, "")).split(" "),
+  );
+  return name.split(/\s+[-–/|]\s+|;/).some((part) => {
+    const tokens = [...new Set(normalizeWords(part).split(" ").filter(Boolean))];
+    const distinct = tokens.filter((w) => !TYPE_WORDS.has(w) && !FILLER_WORDS.has(w));
+    return (
+      distinct.join("").length >= 4 &&
+      !distinct.every((w) => /^\d+$/.test(w)) &&
+      tokens.every((w) => FILLER_WORDS.has(w) || words.has(w))
+    );
+  });
 }
 
 // --- Wikidata / Wikipedia ----------------------------------------------------------------
@@ -300,6 +380,50 @@ interface PanoramaxSearchResponse {
   }>;
 }
 
+/** Picture ids of an OSM `panoramax` tag ("<uuid>" or "<uuid>;<uuid>"), at most 3. */
+export function panoramaxIdsFromTag(tag: string | undefined): string[] {
+  const ids = (tag ?? "")
+    .split(";")
+    .map((v) => v.trim().toLowerCase())
+    .filter((v) => /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(v));
+  return [...new Set(ids)].slice(0, 3);
+}
+
+/** The person who took a picture: the last producer (the first is often the instance). */
+function panoramaxAuthor(providers: Array<{ name?: string }> | undefined): string | undefined {
+  return [...(providers ?? [])].reverse().find((p) => p.name)?.name;
+}
+
+/**
+ * The pictures an OSM object links to with its `panoramax` tag: a mapper chose them as
+ * pictures of this object (often the shop front, from MapComplete), so they are photos of
+ * the place, in the tag's order.
+ */
+export function parsePanoramaxTagged(json: PanoramaxSearchResponse, ids: string[]): RawPhoto[] {
+  const out: RawPhoto[] = [];
+  for (const id of ids) {
+    const f = json.features?.find((x) => x.id === id);
+    const src = f?.assets?.sd?.href ?? f?.assets?.thumb?.href;
+    if (!f || !src) continue;
+    const thumb = f.assets?.thumb?.href;
+    const photo: RawPhoto = {
+      src,
+      ...(thumb && thumb !== src ? { smallSrc: thumb } : {}),
+      kind: "photo",
+      source: "Panoramax",
+      sourceUrl: `https://api.panoramax.xyz/#focus=pic&pic=${id}`,
+      via: "osm",
+    };
+    const license = f.properties?.license;
+    if (license) photo.license = formatLicense(license);
+    const author = panoramaxAuthor(f.providers);
+    if (author) photo.author = author;
+    if (f.properties?.datetime) photo.takenAt = f.properties.datetime;
+    out.push(photo);
+  }
+  return out;
+}
+
 /** "CC-BY-SA-4.0" → "CC BY-SA 4.0" */
 export function formatLicense(id: string): string {
   return id
@@ -320,13 +444,17 @@ function bearing(from: [number, number], to: [number, number]): number {
 
 /**
  * Street-level photos that look at the place: taken within `maxDistanceM` and with the camera
- * pointing at it (±45°). Closest and newest first.
+ * pointing at it (within `maxAngle`; pictures without a direction are left out). Closest
+ * and newest first. The defaults are strict: of the pictures within 60 m and ±45°, only a
+ * quarter showed the place itself (a sample of 15 shops and bars, 2026-12); the others a
+ * road, a tunnel or the shop next door.
  */
 export function selectPanoramax(
   json: PanoramaxSearchResponse,
   target: [number, number],
-  maxDistanceM = 60,
+  maxDistanceM = 25,
   limit = 3,
+  maxAngle = 25,
 ): RawPhoto[] {
   const candidates: Array<{ photo: RawPhoto; score: number }> = [];
   for (const f of json.features ?? []) {
@@ -339,10 +467,9 @@ export function selectPanoramax(
     const d = distanceM(pos, target);
     if (d > maxDistanceM || d < 3) continue;
     const azimuth = f.properties?.["view:azimuth"];
-    if (typeof azimuth === "number") {
-      const diff = Math.abs(((bearing(pos, target) - azimuth + 540) % 360) - 180);
-      if (diff > 45) continue;
-    }
+    if (typeof azimuth !== "number") continue;
+    const diff = Math.abs(((bearing(pos, target) - azimuth + 540) % 360) - 180);
+    if (diff > maxAngle) continue;
     const thumb = f.assets?.thumb?.href;
     const photo: RawPhoto = {
       src,
@@ -350,10 +477,11 @@ export function selectPanoramax(
       kind: "street",
       source: "Panoramax",
       sourceUrl: f.id ? `https://api.panoramax.xyz/#focus=pic&pic=${f.id}` : "https://panoramax.fr",
+      via: "street",
     };
     const license = f.properties?.license;
     if (license) photo.license = formatLicense(license);
-    const author = f.providers?.[0]?.name;
+    const author = panoramaxAuthor(f.providers);
     if (author) photo.author = author;
     if (f.properties?.datetime) photo.takenAt = f.properties.datetime;
     const ageYears = f.properties?.datetime

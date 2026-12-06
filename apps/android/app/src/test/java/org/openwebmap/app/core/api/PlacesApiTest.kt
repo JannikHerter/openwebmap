@@ -39,7 +39,22 @@ class PlacesApiTest {
         assertEquals("de", asked["lang"])
         assertEquals("Q4176", asked["wikidata"])
         assertEquals("de:Kölner Dom", asked["wikipedia"])
+        assertEquals("Kölner Dom", asked["name"])
         assertNull(asked["image"])
+    }
+
+    @Test
+    fun `sends the picture ids of the panoramax tag and both names`() = runTest {
+        http.on("/api/places/v1/media") { ok("""{"photos":[]}""") }
+        api.media(
+            dom.copy(
+                name = "Cologne Cathedral",
+                tags = mapOf("name" to "Kölner Dom", "panoramax" to "67ab28c4-7150-4f7b-8a3e-c4020f33aaef"),
+            ),
+        )
+        val asked = http.to("/api/places/v1/media").single().query.toMap()
+        assertEquals("Cologne Cathedral / Kölner Dom", asked["name"])
+        assertEquals("67ab28c4-7150-4f7b-8a3e-c4020f33aaef", asked["panoramax"])
     }
 
     @Test
