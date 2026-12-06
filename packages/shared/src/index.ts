@@ -376,6 +376,22 @@ export interface ParkingResponse {
   sites: ParkingSite[];
 }
 
+/**
+ * How full a car park usually is (`/v1/parking/typical?id=`), learnt by the places service
+ * from the operator's own live counts: no visitor data. Hours in the region's local time
+ * (`@openwebmap/shared/week`).
+ */
+export interface ParkingTypical {
+  id: string;
+  /**
+   * Usual share of spaces taken in percent, per weekday (0 = Monday) and hour; null where
+   * too few days were counted (or the car park was closed).
+   */
+  week: Array<Array<number | null>>;
+  /** The first day counted ("2026-11-22"): how much there is behind the chart. */
+  since: string;
+}
+
 // --- Weather warnings (apps/places /v1/warnings) ------------------------------------------
 
 export type WarningSeverity = "moderate" | "severe" | "extreme";

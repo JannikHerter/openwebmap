@@ -193,6 +193,50 @@ test("car parks show free spaces from the operators' feeds", async ({ page }) =>
   );
 });
 
+test("a car park's card shows how full it usually is, from the operator's counts", async ({
+  page,
+}) => {
+  const site = {
+    id: "mobidata-bw:900",
+    name: "P4 Am Bahnhof",
+    lngLat: [7.8429173, 47.9989705],
+    capacity: 300,
+    free: 30,
+    updated: new Date().toISOString(),
+    source: "mobidata-bw",
+  };
+  await page.route("**/api/places/v1/parking?*", (route) =>
+    route.fulfill({ json: { sites: [site] } }),
+  );
+  // usually 40 % taken at every hour from 6 to 22: 90 % now is fuller than usual
+  const week = Array.from({ length: 7 }, () =>
+    Array.from({ length: 24 }, (_, h) => (h >= 6 && h <= 22 ? 40 : null)),
+  );
+  await page.route("**/api/places/v1/parking/typical?*", (route) =>
+    route.fulfill({ json: { id: site.id, week, since: "2026-11-15" } }),
+  );
+  await page.goto(
+    "/?place=7.8429173,47.9989705&name=P4%20Am%20Bahnhof&cat=amenity=parking#map=17/47.999/7.843",
+  );
+  const usual = page.locator(".usual-occupancy");
+  await expect(usual).toContainText("How full it usually is");
+  // 17 hours (6–22), one bar each, with the hour and value on hover
+  await expect(usual.locator(".usual-col")).toHaveCount(17);
+  await expect(usual.locator(".usual-col").first()).toHaveAttribute("title", /usually 40% full/);
+  await expect(usual).toContainText("Learnt from the operator's live counts since");
+  const hour = Number(
+    new Intl.DateTimeFormat("en-GB", {
+      timeZone: "Europe/Berlin",
+      hour: "2-digit",
+      hourCycle: "h23",
+    }).format(new Date()),
+  );
+  if (hour >= 6 && hour <= 22) await expect(usual).toContainText("Fuller than usual");
+  // another day keeps the same axis
+  await usual.getByRole("combobox", { name: "Day" }).selectOption({ index: 2 });
+  await expect(usual.locator(".usual-col")).toHaveCount(17);
+});
+
 test("public transport can use shared bikes (GBFS through the transit service)", async ({
   page,
 }) => {

@@ -260,6 +260,19 @@ export function createApp(
   });
 
   /**
+   * How full a car park usually is per hour of the week, learnt from the operator's live
+   * counts (`?id=rdw:…` or `mobidata-bw:…`); 404 while too few days were counted.
+   */
+  app.get("/v1/parking/typical", (c) => {
+    const id = c.req.query("id") ?? "";
+    if (!/^(rdw|mobidata-bw):[\w.-]{1,80}$/.test(id)) return c.json({ error: "id required" }, 400);
+    const typical = deps.parking?.typical(id);
+    if (!typical) return c.json({ error: "not enough counts yet" }, 404);
+    c.header("cache-control", "public, max-age=3600");
+    return c.json(typical);
+  });
+
+  /**
    * Official weather warnings (DE: DWD) at points: `?points=lon,lat;lon,lat…` (≤ 200 points,
    * e.g. a place or samples along a route).
    */

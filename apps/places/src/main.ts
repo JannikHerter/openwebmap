@@ -16,6 +16,7 @@ import {
 import { TileCache } from "./imagery-cache.ts";
 import { LiveShares } from "./live.ts";
 import { NoteLimiter } from "./notes.ts";
+import { OccupancyHistory } from "./occupancy-history.ts";
 import { ParkingStore } from "./parking.ts";
 import { ImageCache } from "./proxy.ts";
 import { RadarService } from "./radar.ts";
@@ -28,10 +29,21 @@ void images.prune().catch(() => {});
 // live EV charging availability; PLACES_CHARGING=0 disables polling the feeds
 const charging = new ChargingStore(config.userAgent, fetch, config.cacheDir);
 if (process.env.PLACES_CHARGING !== "0") charging.start();
-// live parking occupancy (DE: MobiData BW, NL: RDW); PLACES_PARKING=0 disables it
-const parking = new ParkingStore(config.userAgent, fetch, config.cacheDir);
-if (process.env.PLACES_PARKING !== "0")
-  parking.start((msg) => console.log(`${new Date().toISOString()} ${msg}`));
+// live parking occupancy (DE: MobiData BW, NL: RDW); PLACES_PARKING=0 disables it. The
+// counts also teach the "usually busy" charts (parking-history.json); RDW's facilities are
+// only counted all at once with PLACES_PARKING_COUNT_NL=1 (else when someone looks)
+const parkingHistory = new OccupancyHistory(join(config.cacheDir, "parking-history.json"));
+const parking = new ParkingStore(config.userAgent, fetch, config.cacheDir, parkingHistory);
+if (process.env.PLACES_PARKING !== "0") {
+  const log = (msg: string) => console.log(`${new Date().toISOString()} ${msg}`);
+  parkingHistory.start(log);
+  parking.start(log, { countNl: process.env.PLACES_PARKING_COUNT_NL === "1" });
+  for (const signal of ["SIGTERM", "SIGINT"] as const)
+    process.once(signal, () => {
+      parkingHistory.save();
+      process.exit(0);
+    });
+}
 // official weather warnings (DE: DWD); PLACES_WARNINGS=0 disables polling
 const warnings = new WarningStore(config.userAgent);
 if (process.env.PLACES_WARNINGS !== "0") warnings.start();

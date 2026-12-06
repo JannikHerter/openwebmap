@@ -1,5 +1,13 @@
+import type { ParkingTypical } from "@openwebmap/shared";
 import { describe, expect, it } from "vitest";
-import { assignSites, freeLabel, sameCarPark } from "./parking.ts";
+import {
+  assignSites,
+  freeLabel,
+  hourRange,
+  nowVsUsual,
+  percentTaken,
+  sameCarPark,
+} from "./parking.ts";
 
 const site = (id: string, lngLat: [number, number], free?: number) => ({
   id,
@@ -53,5 +61,41 @@ describe("sameCarPark", () => {
     expect(sameCarPark("Parkhaus P5", "Konzerthaus P 5")).toBe(true);
     expect(sameCarPark("Parkhaus P5", "Parkhaus P6")).toBe(false);
     expect(sameCarPark("Rotteckring", "Schwabentor")).toBe(false);
+  });
+});
+
+describe("usual occupancy", () => {
+  // Saturday 2026-12-05 14:10 in Berlin
+  const SAT_14 = Date.UTC(2026, 11, 5, 13, 10);
+  const week = Array.from({ length: 7 }, () => Array.from({ length: 24 }, () => null)) as Array<
+    Array<number | null>
+  >;
+  (week[5] as Array<number | null>)[14] = 60;
+  (week[0] as Array<number | null>)[7] = 20;
+  (week[3] as Array<number | null>)[22] = 10;
+  const typical: ParkingTypical = { id: "a", week, since: "2026-11-20" };
+
+  it("compares the live count with the usual for this hour", () => {
+    // 300 spaces, 30 free: 90 % taken against a usual 60 %
+    expect(nowVsUsual(site("a", [0, 0], 30), typical, SAT_14)).toEqual({
+      now: 90,
+      usual: 60,
+      verdict: "fuller",
+    });
+    expect(nowVsUsual(site("a", [0, 0], 120), typical, SAT_14)?.verdict).toBe("usual");
+    expect(nowVsUsual(site("a", [0, 0], 270), typical, SAT_14)?.verdict).toBe("emptier");
+    // an hour without a usual value, or no live count: no verdict
+    expect(nowVsUsual(site("a", [0, 0], 30), typical, SAT_14 + 3600_000)).toBeUndefined();
+    expect(nowVsUsual(site("a", [0, 0]), typical, SAT_14)).toBeUndefined();
+  });
+
+  it("reads closed and full car parks", () => {
+    expect(percentTaken({ ...site("a", [0, 0], 30), open: false })).toBeUndefined();
+    expect(percentTaken({ ...site("a", [0, 0], 30), full: true })).toBe(100);
+  });
+
+  it("uses one hour axis for the whole week", () => {
+    expect(hourRange(typical)).toEqual([7, 22]);
+    expect(hourRange({ ...typical, week: week.map((d) => d.map(() => null)) })).toBeUndefined();
   });
 });

@@ -6,6 +6,7 @@ import { t } from "../lib/i18n.ts";
 import type { Place } from "../search/photon.ts";
 import { Icon } from "../ui/Icon.tsx";
 import { assignSites, fetchParking, freeLabel, PARKING_SOURCES } from "./parking.ts";
+import { UsualOccupancy } from "./UsualOccupancy.tsx";
 
 export function isCarPark(place: Place): boolean {
   return (
@@ -71,6 +72,7 @@ export function ParkingInfo({ place }: { place: Place }) {
           </>
         ) : null}
       </p>
+      <UsualOccupancy site={site} />
     </section>
   );
 }

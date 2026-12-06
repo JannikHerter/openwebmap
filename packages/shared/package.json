@@ -8,7 +8,8 @@
     ".": "./src/index.ts",
     "./geo": "./src/geo.ts",
     "./limits": "./src/limits.ts",
-    "./polyline": "./src/polyline.ts"
+    "./polyline": "./src/polyline.ts",
+    "./week": "./src/week.ts"
   },
   "scripts": {
     "typecheck": "tsc -p tsconfig.json"

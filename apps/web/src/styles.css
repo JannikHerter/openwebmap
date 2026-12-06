@@ -3876,6 +3876,101 @@ details[open] > summary:not(.plain)::after {
   margin: 6px 0 0;
 }
 
+/* "usually X % full" per hour (car parks), learnt from the operator's counts */
+.usual-occupancy {
+  margin-top: 10px;
+  padding-top: 8px;
+  border-top: 1px solid var(--border);
+  --usual: color-mix(in srgb, var(--series-1) 50%, var(--bg-elevated));
+}
+
+.usual-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.usual-head h4 {
+  margin: 0;
+  font-size: 0.9em;
+}
+
+.usual-head select {
+  font: inherit;
+  font-size: 0.85em;
+  padding: 2px 4px;
+  color: var(--fg);
+  background: var(--bg-elevated);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+}
+
+.usual-now {
+  margin: 6px 0 0;
+  font-size: 0.9em;
+  font-weight: 600;
+}
+
+.usual-now .muted {
+  font-weight: 400;
+}
+
+.usual-bars {
+  display: flex;
+  align-items: flex-end;
+  gap: 2px;
+  height: 64px;
+  margin-top: 8px;
+  border-bottom: 1px solid var(--border);
+}
+
+.usual-col {
+  position: relative;
+  flex: 1 1 0;
+  height: 100%;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+}
+
+.usual-bar {
+  width: 100%;
+  border-radius: 4px 4px 0 0;
+  background: var(--usual);
+}
+
+.usual-col.current .usual-bar {
+  background: var(--series-1);
+}
+
+/* the live count, drawn over the usual for this hour */
+.usual-live {
+  position: absolute;
+  bottom: 0;
+  width: 50%;
+  border-radius: 4px 4px 0 0;
+  background: var(--series-2);
+  box-shadow: 0 0 0 2px var(--bg-elevated);
+}
+
+.usual-axis {
+  display: flex;
+  gap: 2px;
+  font-size: 0.72em;
+  color: var(--fg-muted);
+}
+
+.usual-axis span {
+  flex: 1 1 0;
+  white-space: nowrap;
+  overflow: visible;
+}
+
+.usual-swatch {
+  background: var(--usual);
+}
+
 .charging-badge {
   display: block;
   font-size: 0.85em;
