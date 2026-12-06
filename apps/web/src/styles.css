@@ -4150,6 +4150,14 @@ details[open] > summary:not(.plain)::after {
   margin-top: 8px;
 }
 
+/* what the selected connection costs (fares.ts) */
+.fare-note {
+  margin: 4px 0 8px;
+}
+.fare-note strong {
+  color: var(--fg);
+}
+
 .transit-attribution {
   font-size: 0.75em;
   margin: 12px 0 0;

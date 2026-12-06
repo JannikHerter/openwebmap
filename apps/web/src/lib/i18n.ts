@@ -608,6 +608,15 @@ const en = {
   departAt: "Depart at",
   arriveBy: "Arrive by",
   transitDateTime: "Date and time",
+  fareFree: "Free",
+  fareFreeNote: "Public transport in Luxembourg is free in 2nd class.",
+  fareDeutschlandticket: "Deutschlandticket",
+  fareDeutschlandticketNote:
+    "Local and regional transport only: covered by the Deutschlandticket. Without one, you need a ticket of the local transport association; its prices aren't open data yet. Check the ticket's conditions.",
+  fareEstimate: "≈ {price}",
+  fareEstimateNote:
+    "Estimated full fare for one adult: NS' price table for trains, base fare and kilometre rate for buses, trams and metros. The actual price can differ: check with the operator.",
+  everyMin: "every {min} min",
   transitFromStop: "{time} from {stop}",
   platform: "Pl. {track}",
   stopPosition: "Stop {track}",
@@ -1306,6 +1315,15 @@ const de: Dictionary = {
   departAt: "Abfahrt um",
   arriveBy: "Ankunft bis",
   transitDateTime: "Datum und Uhrzeit",
+  fareFree: "Kostenlos",
+  fareFreeNote: "Bus und Bahn sind in Luxemburg in der 2. Klasse kostenlos.",
+  fareDeutschlandticket: "Deutschlandticket",
+  fareDeutschlandticketNote:
+    "Nur Nah- und Regionalverkehr: mit dem Deutschlandticket inklusive. Ohne braucht es ein Ticket des Verkehrsverbunds; dessen Preise sind noch keine offenen Daten. Bitte die Bedingungen des Tickets prüfen.",
+  fareEstimate: "≈ {price}",
+  fareEstimateNote:
+    "Geschätzter Normalpreis für einen Erwachsenen: Preistabelle der NS für Züge, Grund- und Kilometerpreis für Bus, Tram und Metro. Der tatsächliche Preis kann abweichen: bitte beim Verkehrsunternehmen nachfragen.",
+  everyMin: "alle {min} Min.",
   transitFromStop: "{time} ab {stop}",
   platform: "Gl. {track}",
   stopPosition: "Steig {track}",
@@ -1997,6 +2015,15 @@ const nl: Dictionary = {
   departAt: "Vertrek om",
   arriveBy: "Aankomst om",
   transitDateTime: "Datum en tijd",
+  fareFree: "Gratis",
+  fareFreeNote: "Het openbaar vervoer in Luxemburg is gratis in de 2e klas.",
+  fareDeutschlandticket: "Deutschlandticket",
+  fareDeutschlandticketNote:
+    "Alleen stads- en streekvervoer: inbegrepen in het Deutschlandticket. Zonder heb je een kaartje van het regionale vervoersverbond nodig; die prijzen zijn nog geen open data. Controleer de voorwaarden van het kaartje.",
+  fareEstimate: "≈ {price}",
+  fareEstimateNote:
+    "Geschat vol tarief voor één volwassene: de prijstabel van NS voor treinen, basistarief en kilometertarief voor bus, tram en metro. De werkelijke prijs kan afwijken: vraag het na bij de vervoerder.",
+  everyMin: "elke {min} min",
   transitFromStop: "{time} vanaf {stop}",
   platform: "Spoor {track}",
   stopPosition: "Perron {track}",
@@ -2698,6 +2725,15 @@ const fr: Dictionary = {
   departAt: "Partir à",
   arriveBy: "Arriver avant",
   transitDateTime: "Date et heure",
+  fareFree: "Gratuit",
+  fareFreeNote: "Les transports publics sont gratuits au Luxembourg en 2e classe.",
+  fareDeutschlandticket: "Deutschlandticket",
+  fareDeutschlandticketNote:
+    "Transports locaux et régionaux uniquement : inclus dans le Deutschlandticket. Sans lui, il faut un billet de la communauté tarifaire locale ; ses prix ne sont pas encore des données ouvertes. Vérifiez les conditions du billet.",
+  fareEstimate: "≈ {price}",
+  fareEstimateNote:
+    "Plein tarif estimé pour un adulte : grille tarifaire de NS pour les trains, prix de base et prix au kilomètre pour les bus, trams et métros. Le prix réel peut différer : renseignez-vous auprès de l'opérateur.",
+  everyMin: "toutes les {min} min",
   transitFromStop: "{time} depuis {stop}",
   platform: "Voie {track}",
   stopPosition: "Quai {track}",

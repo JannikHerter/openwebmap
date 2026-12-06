@@ -47,6 +47,9 @@ import androidx.compose.ui.unit.dp
 import androidx.core.graphics.toColorInt
 import org.openwebmap.app.R
 import org.openwebmap.app.core.api.Departure
+import org.openwebmap.app.core.api.Fare
+import org.openwebmap.app.core.api.frequencies
+import org.openwebmap.app.core.api.itineraryFare
 import org.openwebmap.app.core.api.LegKind
 import org.openwebmap.app.core.api.TransitItinerary
 import org.openwebmap.app.core.api.TransitLeg
@@ -55,6 +58,8 @@ import org.openwebmap.app.core.api.VehicleKind
 import org.openwebmap.app.core.model.namesOnePlace
 import org.openwebmap.app.core.text.formatDistance
 import org.openwebmap.app.core.text.formatDuration
+import java.text.NumberFormat
+import java.util.Currency
 import java.util.Locale
 
 /** Texts from timetables (stop names, headsigns, alerts) are other people's: plain text, cut. */
@@ -97,6 +102,24 @@ private fun transfersText(n: Int): String = when (n) {
     else -> stringResource(R.string.transfersMany, n.toString())
 }
 
+/** "≈ €11.60", "Free", "Deutschlandticket" (TransitFares.kt says how far each goes). */
+@Composable
+private fun fareText(fare: Fare, locale: Locale): String = when (fare) {
+    Fare.Free -> stringResource(R.string.fareFree)
+    Fare.Deutschlandticket -> stringResource(R.string.fareDeutschlandticket)
+    is Fare.Estimate -> stringResource(
+        R.string.fareEstimate,
+        NumberFormat.getCurrencyInstance(locale).apply { currency = Currency.getInstance("EUR") }.format(fare.cents / 100.0),
+    )
+}
+
+@Composable
+private fun fareNote(fare: Fare): String = when (fare) {
+    Fare.Free -> stringResource(R.string.fareFreeNote)
+    Fare.Deutschlandticket -> stringResource(R.string.fareDeutschlandticketNote)
+    is Fare.Estimate -> stringResource(R.string.fareEstimateNote)
+}
+
 /** The connections found, with earlier and later ones a tap away. */
 @Composable
 internal fun TransitResults(vm: AppViewModel, ui: UiState) {
@@ -108,8 +131,10 @@ internal fun TransitResults(vm: AppViewModel, ui: UiState) {
                 Text(stringResource(R.string.transitEarlier))
             }
         }
+        val every = remember(plan.itineraries) { frequencies(plan.itineraries) }
+        val locale = Locale.forLanguageTag(strings.locale)
         plan.itineraries.forEachIndexed { i, itinerary ->
-            ItineraryCard(itinerary, i, strings.let { { s: Double -> formatDuration(s, it) } }) { vm.showItinerary(itinerary) }
+            ItineraryCard(itinerary, i, every[itinerary.id], locale, strings.let { { s: Double -> formatDuration(s, it) } }) { vm.showItinerary(itinerary) }
         }
         Row(Modifier.padding(start = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             if (plan.laterCursor != null && plan.itineraries.isNotEmpty()) {
@@ -146,9 +171,17 @@ internal fun TransitAttribution(sharing: Boolean = false) {
 }
 
 @Composable
-private fun ItineraryCard(itinerary: TransitItinerary, index: Int, duration: (Double) -> String, onClick: () -> Unit) {
+private fun ItineraryCard(
+    itinerary: TransitItinerary,
+    index: Int,
+    everyMin: Int?,
+    locale: Locale,
+    duration: (Double) -> String,
+    onClick: () -> Unit,
+) {
     val context = LocalContext.current
     val first = itinerary.legs.firstOrNull { it.kind == LegKind.TRANSIT }
+    val fare = remember(itinerary) { itineraryFare(itinerary) }
     Surface(
         Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp).testTag("itinerary-$index").clickable(role = Role.Button, onClick = onClick),
         shape = MaterialTheme.shapes.medium,
@@ -190,6 +223,8 @@ private fun ItineraryCard(itinerary: TransitItinerary, index: Int, duration: (Do
             val notes = buildList {
                 if (itinerary.cancelled) add(stringResource(R.string.cancelled))
                 add(transfersText(itinerary.transfers))
+                fare?.let { add(fareText(it, locale)) }
+                everyMin?.let { add(stringResource(R.string.everyMin, it.toString())) }
                 first?.let { leg ->
                     add(leg.from.name.forDisplay(40))
                     leg.from.track?.let { add(platformText(leg.vehicle, it, leg.from.trackChanged)) }
@@ -232,6 +267,14 @@ internal fun TransitTripPanel(vm: AppViewModel, itinerary: TransitItinerary) {
             Modifier.padding(horizontal = 16.dp),
             color = if (itinerary.cancelled) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
         )
+        remember(itinerary) { itineraryFare(itinerary) }?.let { fare ->
+            Text(
+                "${fareText(fare, locale)} · ${fareNote(fare)}",
+                Modifier.padding(start = 16.dp, end = 16.dp, top = 4.dp).testTag("transitFare"),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
         itinerary.legs.forEachIndexed { i, leg ->
             HorizontalDivider(Modifier.padding(top = 12.dp))
             if (leg.kind == LegKind.TRANSIT) RideLeg(leg, i) else StreetLeg(leg, strings.let { { s: Double -> formatDuration(s, it) } }, locale)

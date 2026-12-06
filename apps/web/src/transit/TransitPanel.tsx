@@ -1,9 +1,11 @@
 import { Fragment, type ReactNode, useEffect, useRef, useState } from "react";
-import { formatDistance, formatDuration, formatTime } from "../lib/format.ts";
+import { formatDistance, formatDuration, formatPrice, formatTime } from "../lib/format.ts";
 import { t } from "../lib/i18n.ts";
 import { routeRequestKey, type TransitTime, useAppState, useDispatch } from "../state.tsx";
 import { Icon } from "../ui/Icon.tsx";
 import { reveal } from "../ui/layout.ts";
+import { type Fare, itineraryFare } from "./fares.ts";
+import { frequencies } from "./frequency.ts";
 import {
   planTransit,
   type TransitItinerary,
@@ -213,20 +215,37 @@ function LegChips({ itinerary }: { itinerary: TransitItinerary }) {
   );
 }
 
+/** "≈ €11.60", "Free", "Deutschlandticket" (fares.ts says how far each goes). */
+function fareLabel(fare: Fare): string {
+  if (fare.kind === "free") return t("fareFree");
+  if (fare.kind === "deutschlandticket") return t("fareDeutschlandticket");
+  return t("fareEstimate", { price: formatPrice(fare.cents) });
+}
+
+function fareNote(fare: Fare): string {
+  if (fare.kind === "free") return t("fareFreeNote");
+  if (fare.kind === "deutschlandticket") return t("fareDeutschlandticketNote");
+  return t("fareEstimateNote");
+}
+
 function firstTransit(it: TransitItinerary): TransitLeg | undefined {
   return it.legs.find((l) => l.kind === "transit");
 }
 
 function ItineraryOption({
   itinerary,
+  everyMin,
   selected,
   onSelect,
 }: {
   itinerary: TransitItinerary;
+  /** How often this connection runs (frequency.ts). */
+  everyMin: number | undefined;
   selected: boolean;
   onSelect: () => void;
 }) {
   const first = firstTransit(itinerary);
+  const fare = itineraryFare(itinerary);
   return (
     <button
       type="button"
@@ -253,6 +272,17 @@ function ItineraryOption({
             <span className="delay"> · {t("delayMin", { min: first.departureDelayMin })}</span>
           ) : null}
           {itinerary.cancelled ? <span className="delay"> · {t("cancelled")}</span> : null}
+          {fare || everyMin ? (
+            <span className="itinerary-fare">
+              {fare ? (
+                <>
+                  {" · "}
+                  <span title={fareNote(fare)}>{fareLabel(fare)}</span>
+                </>
+              ) : null}
+              {everyMin ? ` · ${t("everyMin", { min: everyMin })}` : null}
+            </span>
+          ) : null}
         </span>
       ) : null}
     </button>
@@ -572,6 +602,8 @@ export function TransitResults({ actions }: { actions?: ReactNode }) {
   const dispatch = useDispatch();
   const { busy, load, cursors } = usePaging();
   const selected = itineraries[selectedRoute];
+  const every = frequencies(itineraries);
+  const fare = selected ? itineraryFare(selected) : undefined;
   return (
     <div className="transit-results">
       {itineraries.length ? (
@@ -591,6 +623,7 @@ export function TransitResults({ actions }: { actions?: ReactNode }) {
               <li key={it.id}>
                 <ItineraryOption
                   itinerary={it}
+                  everyMin={every.get(it.id)}
                   selected={i === selectedRoute}
                   onSelect={() => dispatch({ type: "selectRoute", index: i })}
                 />
@@ -620,6 +653,11 @@ export function TransitResults({ actions }: { actions?: ReactNode }) {
               </span>
             </div>
           </div>
+          {fare ? (
+            <p className="fare-note muted small">
+              <strong>{fareLabel(fare)}</strong> · {fareNote(fare)}
+            </p>
+          ) : null}
           <ItineraryDetails itinerary={selected} />
         </div>
       ) : null}

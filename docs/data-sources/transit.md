@@ -459,6 +459,49 @@ Deutschlandticket. A line's class is its GTFS `route_type`:
 
 The app says this next to the option and asks to check the ticket's conditions.
 
+## Fares and "every N min"
+
+**None of the timetables has fare data** (checked 2026-12-06): DELFI, OpenOV and ATP ship no
+`fare_attributes.txt`/`fare_rules.txt` (Fares v1) and no `fare_products.txt`/`fare_leg_rules.txt`
+(Fares v2). OpenOV's `ticketing_identifiers.txt` and `ticketing_deep_links.txt` are empty
+(and CC BY-NC-ND). MOTIS 2.11 can return GTFS Fares v2 (`withFares=true`, experimental:
+`Itinerary.fareTransfers`, `Leg.fareTransferIndex`), but only from fare files in the feeds.
+Writing our own Fares v2 files at import time would work for Luxembourg (free) but not for
+the Dutch per-km fares or the Deutschlandticket's "covered, no price", and needs a re-import
+for every change: the client-side rules below do the same without one.
+
+So the apps work out what a connection costs from published rules, as an honest label and
+never a quote (`apps/web/src/transit/fares.ts`, Android `core/api/TransitFares.kt`):
+
+| Where | What the app shows | Rule |
+|---|---|---|
+| Luxembourg | "Free" | Public transport is free in 2nd class since 2020-03-01 (1st class and cross-border tickets aren't). Every ride's ends in LU. |
+| Germany | "Deutschlandticket" | Every ride a bus, tram, U-Bahn, S-Bahn or regional train (MOTIS mode), both ends in Germany. Ferries, cable cars, on-demand buses: no label (it differs per line). No price: single fares of the transport associations aren't open data. |
+| Netherlands | "≈ €11.60" (estimate) | Full adult fare: one NS journey per run of trains, from NS' 2026 price table per fare unit (`tariefeenheid`), fare units = km of MOTIS' shape + 1.5; buses, trams, metros: base fare €1.16 (once while changing within 35 min) + €0.20/km. |
+| Anything else | nothing | Long-distance trains and coaches (ICE, IC/EC, FlixBus, NS International, GoVolta …), trips across a border, ferries, shared bikes in the trip. |
+
+- **Country of a stop:** DELFI's stop ids are IFOPT ids with the country first (`de:05315:…`,
+  `pl:…`); other stops by the outlines in `lib/region.ts`. Those call everything outside NL,
+  BE and LU Germany, so a Dutch or Luxembourg feed stop there (Emmerich, Trier, Thionville)
+  stays unknown: no label rather than a wrong one.
+- **NS fare units vs km:** on MOTIS' shapes units = km + 1.5 matched all four published 2026
+  pairs from Schiphol (Amsterdam C 19, Leiden C 29, Den Haag C 44, Utrecht C 46). The table
+  is NS' "Tarieven Consumenten 2026" (valid until 2027-06-01): update `NS_DIMES` and the base
+  fare/km rate every January. NS' table is "only valid on NS routes": regional trains by
+  Arriva, Keolis or Qbuzz are priced with it too (a guess). The km rate is 17.8 (RET) to
+  21.5 ct (EBS/Meerplus) per concession in 2026.
+- **"Every N min"** (`frequency.ts`, `TransitFrequency.kt`): from the connections of one plan.
+  The same lines between the same stops, at least three departures with gaps that agree (each
+  within a quarter of the middle gap, ±1 min), timetabled times. Nothing from two
+  departures or an irregular pattern.
+
+**Getting real prices later:** EU Delegated Regulation 2024/490 (MMTIS) makes fare data
+(NeTEx fare structures, zones, standard fares) part of what transport operators must publish on
+national access points, with deadlines staggered up to 2028: watch Mobilithek (DE) and the
+NDOV/NAP (NL). VBB, HVV & co. publish no machine-readable fares openly today; a hand-made table
+of zones and single fares for a few big networks would be possible (prices are facts) but needs
+yearly upkeep and zone geometries.
+
 ## Limitations
 
 - **Leg geometry** comes from the feeds' `shapes.txt`; trips without a shape are drawn as
@@ -468,7 +511,7 @@ The app says this next to the option and asks to check the ticket's conditions.
 - **Via points** are ignored for public transport (start → destination only).
 - **Step-free:** only the walks to and from the stops (see Streets); transfers, stations and
   vehicles are not checked.
-- **Fares** are not shown (no fare data in these feeds).
+- **Fares:** a label or an estimate only (see "Fares and every N min"); no German single fares.
 - Timetables are valid until the next import (60 days from it), and Dutch delays need a
   timetable of the same day: refresh daily (`install-transit-timer.sh`, see the note at the
   top).

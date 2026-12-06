@@ -33,6 +33,10 @@ test("Köln Hbf → Düsseldorf Hbf by public transport lists itineraries with l
   await expect(page.locator(".legs .transit-leg").first()).toContainText("Köln");
   await expect(page.locator(".legs .transit-leg").last()).toContainText("Düsseldorf");
   await expect(page.locator(".transit-attribution")).toContainText("DELFI");
+  // the RE/RB/S connections are covered by the Deutschlandticket (fares.ts), ICEs aren't
+  await expect(
+    page.locator(".itinerary-option", { hasText: "Deutschlandticket" }).first(),
+  ).toBeVisible();
   // the selected itinerary is drawn on the map (data of the transit line source)
   await expect
     .poll(() =>
@@ -54,6 +58,11 @@ test("Amsterdam Centraal → Utrecht Centraal by public transport", async ({ pag
   await expect(first.locator(".line-chip").first()).toBeVisible();
   await expect(page.locator(".legs .transit-leg").first()).toContainText("Amsterdam");
   await expect(page.locator(".legs .transit-leg").last()).toContainText("Utrecht");
+  // NS trains: an estimated fare, explained with the selected connection
+  const priced = page.locator(".itinerary-option", { hasText: "≈ €" }).first();
+  await expect(priced).toBeVisible();
+  await priced.click();
+  await expect(page.locator(".fare-note")).toContainText("Estimated full fare");
 });
 
 test("a shared transit link restores mode and 'arrive by' time", async ({ page }) => {

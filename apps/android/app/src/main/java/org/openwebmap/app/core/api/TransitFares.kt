@@ -1,0 +1,118 @@
+package org.openwebmap.app.core.api
+
+import org.openwebmap.app.core.geo.COUNTRIES_BOUNDS
+import org.openwebmap.app.core.geo.countryAt
+import org.openwebmap.app.core.geo.lineLength
+import kotlin.math.roundToInt
+
+/*
+ * What a connection costs, as far as open data lets us say: a port of the web app's
+ * transit/fares.ts (docs/data-sources/transit.md, "Fares"). None of the timetables has fare
+ * files, so this is worked out from published rules, never a quote:
+ * - Luxembourg: public transport is free in 2nd class; cross-border trips aren't.
+ * - Germany: local and regional transport is covered by the Deutschlandticket (no price: the
+ *   transport associations' fares aren't open data).
+ * - Netherlands: an estimate of the full adult fare (NS' table for trains, base fare + per-km
+ *   rate for buses, trams and metros).
+ * Anything else (long-distance trains, ferries, trips across a border, shared bikes): null.
+ */
+
+sealed interface Fare {
+    data object Free : Fare
+    data object Deutschlandticket : Fare
+
+    /** Euro cents, rounded to 10 cents. */
+    data class Estimate(val cents: Int) : Fare
+}
+
+/** Lines the Deutschlandticket covers, by their class (not ferries, cable cars, on-demand buses). */
+private val DEUTSCHLANDTICKET_MODES = setOf("BUS", "TRAM", "SUBWAY", "METRO", "SUBURBAN", "REGIONAL_RAIL", "REGIONAL_FAST_RAIL")
+
+/** Long-distance trains, coaches and planes: their own fares everywhere. */
+private val LONG_DISTANCE_MODES = setOf("HIGHSPEED_RAIL", "LONG_DISTANCE", "NIGHT_RAIL", "COACH", "AIRPLANE")
+
+private val IFOPT = Regex("^[a-z0-9-]+_([a-z]{2}):", RegexOption.IGNORE_CASE)
+
+/**
+ * The country a stop is in: from DELFI's IFOPT ids ("de_de:05315:11201", "de_pl:…"), else the
+ * rough outlines, which call everything outside NL, BE and LU Germany: a stop of the Dutch or
+ * Luxembourg feed there (Emmerich, Trier, Thionville) is left unknown.
+ */
+fun stopCountry(stop: TransitStop): String? {
+    IFOPT.find(stop.stopId.orEmpty())?.groupValues?.get(1)?.lowercase()?.let { return it.takeIf { c -> c in setOf("de", "nl", "be", "lu") } }
+    if (!COUNTRIES_BOUNDS.contains(stop.lngLat)) return null
+    val country = countryAt(stop.lngLat)
+    return if (country == "de" && stop.stopId != null) null else country
+}
+
+/** OV-chipkaart base fare 2026, once per journey on buses, trams and metros changing within 35 min. */
+const val NL_BASE_CENTS = 116
+
+/** Per kilometre: 17.8 (RET) to 21.5 ct (EBS/Meerplus) in 2026; about 20 in most. */
+const val NL_KM_CENTS = 20
+private const val NL_TRANSFER_MS = 35 * 60_000L
+
+/** NS, 2nd class, full fare in 10-cent steps for 8 (and fewer) to 200 (and more) fare units, 2026. */
+private val NS_DIMES = intArrayOf(
+    30, 33, 35, 37, 40, 42, 44, 46, 49, 51, 53, 55, 58, 60, 62, 64, 66, 69, 71, 73,
+    75, 78, 80, 82, 84, 87, 89, 91, 93, 96, 98, 100, 102, 105, 107, 109, 111, 113, 116, 118,
+    120, 122, 124, 127, 129, 131, 133, 136, 138, 140, 142, 144, 147, 149, 151, 153, 157, 159, 162, 164,
+    166, 168, 169, 171, 173, 175, 178, 180, 182, 184, 187, 189, 191, 193, 195, 197, 198, 200, 202, 204,
+    206, 208, 210, 211, 213, 215, 216, 218, 220, 221, 223, 225, 227, 228, 230, 231, 233, 234, 236, 238,
+    239, 241, 242, 244, 245, 247, 248, 250, 252, 253, 255, 256, 258, 259, 260, 261, 262, 263, 264, 265,
+    266, 267, 268, 269, 270, 271, 272, 273, 274, 275, 276, 277, 278, 279, 280, 281, 282, 283, 284, 285,
+    286, 287, 288, 289, 290, 291, 292, 293, 293, 294, 295, 296, 297, 298, 299, 300, 301, 302, 302, 303,
+    304, 305, 306, 307, 308, 309, 310, 310, 311, 312, 313, 314, 315, 316, 317, 318, 319, 319, 320, 321,
+    322, 323, 324, 325, 326, 327, 328, 328, 329, 330, 331, 332, 333,
+)
+
+/** NS' fare for a train journey of `km` along the tracks: fare units = km + 1.5 (see fares.ts). */
+fun nsFareCents(km: Double): Int {
+    // halves up, as JavaScript's Math.round
+    val units = Math.round(km + 1.5).toInt().coerceIn(8, 200)
+    return NS_DIMES[units - 8] * 10
+}
+
+/** Trains with their own fares (international, open access). */
+private val NL_OWN_FARES = Regex("^(ns international|govolta|eurobahn|vias|bentheimer|flix)", RegexOption.IGNORE_CASE)
+
+private fun lengthKm(leg: TransitLeg) = lineLength(leg.shape) / 1000
+
+private fun dutchFareCents(rides: List<TransitLeg>): Int? {
+    var cents = 0.0
+    var railKm = 0.0
+    var localEnd: Long? = null
+    for (leg in rides) {
+        when (leg.vehicle) {
+            VehicleKind.TRAIN -> {
+                if (NL_OWN_FARES.containsMatchIn(leg.agency.orEmpty())) return null
+                railKm += lengthKm(leg)
+                localEnd = null
+            }
+            VehicleKind.BUS, VehicleKind.TRAM, VehicleKind.SUBWAY -> {
+                if (railKm > 0) cents += nsFareCents(railKm)
+                railKm = 0.0
+                if (localEnd == null || leg.start - localEnd > NL_TRANSFER_MS) cents += NL_BASE_CENTS
+                cents += lengthKm(leg) * NL_KM_CENTS
+                localEnd = leg.end
+            }
+            else -> return null
+        }
+    }
+    if (railKm > 0) cents += nsFareCents(railKm)
+    return (cents / 10).roundToInt() * 10
+}
+
+fun itineraryFare(it: TransitItinerary): Fare? {
+    // a shared bike or scooter costs money of its own: no "free"
+    if (it.legs.any { l -> l.kind == LegKind.RENTAL }) return null
+    val rides = it.legs.filter { l -> l.kind == LegKind.TRANSIT }
+    if (rides.isEmpty() || rides.any { l -> l.mode == null || l.mode in LONG_DISTANCE_MODES }) return null
+    val countries = rides.flatMap { l -> listOf(stopCountry(l.from), stopCountry(l.to)) }.toSet()
+    return when (countries.singleOrNull()) {
+        "lu" -> Fare.Free
+        "de" -> if (rides.all { l -> l.mode in DEUTSCHLANDTICKET_MODES }) Fare.Deutschlandticket else null
+        "nl" -> dutchFareCents(rides)?.let { cents -> Fare.Estimate(cents) }
+        else -> null
+    }
+}

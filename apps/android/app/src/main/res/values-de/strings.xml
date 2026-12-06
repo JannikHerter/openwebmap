@@ -259,6 +259,13 @@
     <string name="trafficIncidentsOnRoute">%1$s Verkehrsmeldungen auf dieser Route</string>
     <string name="closureOnRoute">Sperrung nahe der Route gemeldet</string>
     <string name="transfersMany">%1$s Umstiege</string>
+    <string name="fareFree">Kostenlos</string>
+    <string name="fareFreeNote">Bus und Bahn sind in Luxemburg in der 2. Klasse kostenlos.</string>
+    <string name="fareDeutschlandticket">Deutschlandticket</string>
+    <string name="fareDeutschlandticketNote">Nur Nah- und Regionalverkehr: mit dem Deutschlandticket inklusive. Ohne braucht es ein Ticket des Verkehrsverbunds; dessen Preise sind noch keine offenen Daten. Bitte die Bedingungen des Tickets prüfen.</string>
+    <string name="fareEstimate">≈ %1$s</string>
+    <string name="fareEstimateNote">Geschätzter Normalpreis für einen Erwachsenen: Preistabelle der NS für Züge, Grund- und Kilometerpreis für Bus, Tram und Metro. Der tatsächliche Preis kann abweichen: bitte beim Verkehrsunternehmen nachfragen.</string>
+    <string name="everyMin">alle %1$s Min.</string>
     <string name="transfersNone">Direkt</string>
     <string name="transfersOne">1 Umstieg</string>
     <string name="transit">ÖPNV</string>
