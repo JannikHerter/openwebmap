@@ -216,6 +216,15 @@ parameters and GeoJSON properties the web app uses, incl. `osm_tag` filters, `la
 GraphHopper/Nominatim dumps Photon imports, so names, the address hierarchy and importance
 are Nominatim's:
 
+- Importance is Nominatim's Wikipedia importance (how many articles link to the place's
+  article). Its table only holds Wikidata items of some kinds of place, so landmarks of other
+  kinds have none (the Atomium, Berlin's Museumsinsel, the Völkerschlachtdenkmal: 0.0001, below
+  a Stolperstein's). A place with a Wikidata or Wikipedia link, no importance and names in at
+  least 4 languages (`name:xx`) gets 0.3, with 6 or more 0.4: about the lower quartile of
+  linked places that have an importance and that many translations (medians 0.37 and 0.47).
+  A link alone isn't enough: most linked places without importance are memorials whose
+  Wikidata item has no article (and no translations). About 230 places in DE/NL/BE/LU.
+
 - Named places, streets and postcodes are documents of a tantivy index: edge n-grams and whole
   words of all names (default, de/nl/en/fr, alt/old/…) and of the address (street for POIs,
   district, city, county, state, postcode, country), tags (`kv:amenity=cafe`, type, flags)
@@ -260,8 +269,13 @@ wider blocks around the point (±15, ±40, ±60, ±110, ±300 km) until the near
 Scoring is
 Photon's in two steps: a selection score (BM25-like text + importance + location, weighted
 like Photon's function score) keeps `limit × 1.5` candidates, which are ranked by text match,
-Photon's reranker (ported), importance and its location-bias formula. Typos: like Photon's
-lenient retry (fuzzy words, one word may be missing), when nothing matched well near the map.
+Photon's reranker (ported), importance and its location-bias formula. A query that is the
+place's own name (the one on the map, "Museumsinsel") is as exact for the reranker as its name
+in the request language ("Museum Island"). Typos: like Photon's lenient retry (fuzzy words, one
+word may be missing), when nothing matched well near the map; a typo result is reranked as if
+the query had been typed right, corrected by one of its names at a time ("brandenburgr tor" by
+"Brandenburger Tor", not by the closest words of all names: "brandenburg" from "Brandenburg
+Gate").
 A street typed as one word after a stem ending in "-er" ("rastatterstraße", "bremerheerstraße";
 the abbreviation "rastatterstr" too, in the last word or when nothing near the map matched as
 typed) is searched written apart as well ("Rastatter Straße", as German writes streets named

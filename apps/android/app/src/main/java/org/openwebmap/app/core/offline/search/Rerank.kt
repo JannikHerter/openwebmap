@@ -19,6 +19,8 @@ class View(
     val countryCode: String = "",
     val countryNames: List<String> = emptyList(),
     val importance: Double = 0.0,
+    /** the default name, the one on the map (normalized) */
+    val local: String? = null,
 )
 
 class RerankQuery(raw: String) {
@@ -91,6 +93,11 @@ fun rerank(q: RerankQuery, r: View): Double {
     r.name?.let { name ->
         if (!q.multiTerm) {
             if (query == name) return 1.0
+            // the query is the place's own name, the one on the map ("Museumsinsel" for
+            // "Museum Island" in English, "Hofbräuhaus" for "Hofbräuhaus am Platzl"): as exact
+            // as the name in the request language, or a station named only "Museumsinsel"
+            // would be a better match
+            if (r.local != null && r.local == query) return W.LOCAL_EXACT
             if (name.startsWith(query)) {
                 val rest = name.substring(query.length)
                 if (rest.startsWith(' ')) return 0.9
@@ -98,7 +105,7 @@ fun rerank(q: RerankQuery, r: View): Double {
             }
         }
     }
-    // the query is the name in another language or the local name
+    // the query is the name in another language or an alternative name
     if (!q.multiTerm) {
         for (n in r.secondary.asSequence() + r.others.asSequence()) {
             if (query == n) return 0.95

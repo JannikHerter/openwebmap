@@ -303,6 +303,8 @@ internal object W {
     const val ADDR = 0.25
     const val HN_IMP = 0.0
     const val FUZZY = 0.5
+    /** reranker score of a query that is the default name where the request language names the place otherwise */
+    const val LOCAL_EXACT = 1.0
     const val SPLIT = 0.2
     const val POSTCODE = 0.3
     val PRE = doubleArrayOf(0.0, 3.0, 6.0, 10.0)
@@ -863,6 +865,29 @@ class OfflineSearch(val index: RegionIndex) {
         return m to corrected
     }
 
+    /**
+     * A typo reranked as if the query had been typed right, corrected by each of the result's
+     * names in turn, the best counts. The closest word of all its names can come from another
+     * name than the one the query means: "brandenburgr" is as close to "brandenburg" (English
+     * "Brandenburg Gate") as to "brandenburger" ("Brandenburger Tor"), and "brandenburg tor" is
+     * no name of it. [corrected]: the words corrected by all names and the address together.
+     */
+    internal fun typoRerank(
+        words: List<String>,
+        corrected: List<String>,
+        lastPartial: Boolean,
+        names: Collection<String>,
+        ctxWords: Set<String>,
+        vw: View,
+    ): Double {
+        var best = rerank(RerankQuery(corrected.joinToString(" ")), vw)
+        for (n in names) {
+            val (_, byName) = matches(words, lastPartial, wordSet(listOf(n)), ctxWords, true)
+            best = max(best, rerank(RerankQuery(byName.joinToString(" ")), vw))
+        }
+        return best
+    }
+
     /** Text match quality 0..1: name words best, then name prefixes, address words, prefixes. */
     private fun coverage(m: List<Match>, lastPartial: Boolean): Double {
         val n = m.size
@@ -924,6 +949,7 @@ class OfflineSearch(val index: RegionIndex) {
             countryCode = info.countryCode.lowercase(),
             countryNames = countryNames(info.countryCode, lang),
             importance = index.importance(id),
+            local = info.names["default"]?.let(::normPhrase)?.takeIf { it.isNotEmpty() },
         )
     }
 
@@ -1092,7 +1118,7 @@ class OfflineSearch(val index: RegionIndex) {
                 val pc = normPostcode(n)
                 ctx.words.any { it == pc } || normPostcode(ctx.words.joinToString("")).startsWith(pc)
             } == true
-            val rr0 = if (fuzzy && corrected != ctx.words) rerank(RerankQuery(corrected.joinToString(" ")), vw) else rerank(q, vw)
+            val rr0 = if (fuzzy && corrected != ctx.words) typoRerank(ctx.words, corrected, ctx.lastPartial, info.names.values, ctxWords, vw) else rerank(q, vw)
             val nameN = info.names["default"]?.let(::normPhrase).orEmpty()
             val all = m.all { it == Match.NAME_WORD || it == Match.NAME_PREFIX || it == Match.CTX_WORD || it == Match.CTX_PREFIX }
             val rr = if (pcHit) rr0 + W.POSTCODE else rr0

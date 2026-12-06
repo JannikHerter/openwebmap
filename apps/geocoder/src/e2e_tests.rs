@@ -108,6 +108,16 @@ fn builds_and_answers_queries() {
     // written apart, the one-word name isn't found (that would be the reverse split)
     assert_eq!(ids("q=Rastatter+Stra%C3%9Fe")[0], 300);
 
+    // well-known places: a landmark without an importance of its own in the dump, known in
+    // several languages (the Atomium), before a work of art of that name nearer to the map; a
+    // typo of the landmark's local name corrected by that name, not by its English one
+    // ("brandenburgr" → "brandenburger", not "brandenburg"), before the station of that name
+    let wide = "&lat=51.3&lon=8.8&zoom=8";
+    assert_eq!(ids(&format!("q=atomium{wide}"))[..2], [4003, 4004]);
+    assert_eq!(ids(&format!("q=brandenburger+tor&lang=en{wide}"))[..2], [4001, 4002]);
+    assert_eq!(ids(&format!("q=brandenburgr+tor&lang=en{wide}"))[..2], [4001, 4002]);
+    assert_eq!(ids(&format!("q=brandenburgr+tor&lang=de{wide}"))[..2], [4001, 4002]);
+
     // reverse
     assert_eq!(first(&e, "lat=50.94011&lon=6.94902", true)["osm_id"], 1001);
     let p = first(&e, "lat=50.9401&lon=6.9561&layer=street", true);

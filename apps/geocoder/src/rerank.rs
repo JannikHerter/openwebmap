@@ -10,6 +10,8 @@ pub struct View {
     pub name: Option<String>,
     /// default and alt names (normalized, split at ';')
     pub secondary: Vec<String>,
+    /// the default name, the one on the map (normalized)
+    pub local: Option<String>,
     /// the names in the other indexed languages (normalized)
     pub others: Vec<String>,
     pub housenumber: Option<String>,
@@ -119,6 +121,13 @@ pub fn rerank(q: &Query, r: &View) -> f64 {
             if query == name {
                 return 1.0;
             }
+            // the query is the place's own name, the one on the map ("Museumsinsel" for
+            // "Museum Island" in English, "Hofbräuhaus" for "Hofbräuhaus am Platzl"): as exact
+            // as the name in the request language, or a station named only "Museumsinsel"
+            // would be a better match
+            if r.local.as_deref() == Some(query) {
+                return crate::search::weights().local_exact;
+            }
             if let Some(rest) = name.strip_prefix(query) {
                 if rest.starts_with(' ') {
                     return 0.9;
@@ -129,7 +138,7 @@ pub fn rerank(q: &Query, r: &View) -> f64 {
             }
         }
     }
-    // the query is the name in another language or the local name (not in Photon's
+    // the query is the name in another language or an alternative name (not in Photon's
     // reranker, which gets this from OpenSearch's text score)
     if !q.multi_term {
         for n in r.secondary.iter().chain(&r.others) {
@@ -230,6 +239,17 @@ mod tests {
             View { name: Some("dam square".into()), others: vec!["damplatz".into()], ..Default::default() };
         assert_eq!(rerank(&Query::new("Damplatz"), &v), 0.95);
         assert_eq!(rerank(&Query::new("Dampl"), &v), 0.75);
+        // the local name (on the map) as exact as the name in the request language
+        let v = View {
+            name: Some("museum island".into()),
+            secondary: vec!["museumsinsel".into()],
+            local: Some("museumsinsel".into()),
+            ..Default::default()
+        };
+        assert_eq!(rerank(&Query::new("Museumsinsel"), &v), 1.0);
+        let v2 = View { name: Some("hofbrauhaus am platzl".into()), local: Some("hofbrauhaus".into()), ..Default::default() };
+        assert_eq!(rerank(&Query::new("Hofbräuhaus"), &v2), 1.0);
+        assert_eq!(rerank(&Query::new("Museumsinsel,"), &v), rerank(&Query::new("Museumsinsel,"), &View { local: None, ..v }));
     }
 
     #[test]
