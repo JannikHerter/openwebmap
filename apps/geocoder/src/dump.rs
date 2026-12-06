@@ -222,7 +222,49 @@ pub fn parse_line(line: &str, cfg: &Config) -> Result<Vec<Item>, serde_json::Err
     }
 }
 
+/// Nominatim gives no importance (below this) to a place without a Wikipedia article in its
+/// importance table.
+const NO_IMPORTANCE: f64 = 0.001;
+
+/// Name translations (`name:xx`) of a place.
+fn name_languages(names: &HashMap<String, String>) -> usize {
+    names
+        .keys()
+        .filter(|k| {
+            k.strip_prefix("name:").is_some_and(|l| {
+                let base = l.split('-').next().unwrap_or(l);
+                (2..=3).contains(&base.len()) && base.bytes().all(|b| b.is_ascii_lowercase())
+            })
+        })
+        .count()
+}
+
+/// Importance for a well-known place that Nominatim left without one. Its importance table only
+/// holds Wikidata items of certain place types, so landmarks of other types get none: the
+/// Atomium, the Museumsinsel in Berlin, the Völkerschlachtdenkmal (0.0001, below every
+/// Stolperstein that has a Wikipedia list). A Wikidata or Wikipedia link alone says little
+/// (most such places without importance are memorials whose Wikidata item has no article), but
+/// one with names in several languages is known abroad: of the linked places that have an
+/// importance, those with 4–5 translations have a median of 0.37, with 6 or more 0.47 (DE, NL,
+/// BE, LU dumps of 2026-11). They get about the lower quartile of those.
+fn repaired_importance(importance: f64, linked: bool, languages: usize) -> f64 {
+    if importance >= NO_IMPORTANCE || !linked {
+        return importance;
+    }
+    match languages {
+        6.. => 0.4,
+        4..=5 => 0.3,
+        _ => importance,
+    }
+}
+
 fn convert(d: PlaceJson, cfg: &Config) -> Place {
+    let linked = d
+        .extra
+        .as_ref()
+        .is_some_and(|x| ["wikidata", "wikipedia"].iter().any(|k| x.get(*k).is_some_and(|v| v.is_string())));
+    let languages = d.name.as_ref().map(name_languages).unwrap_or(0);
+    let importance = d.importance.filter(|i| i.is_finite()).unwrap_or(0.0).max(0.0);
     let mut p = Place {
         osm: match (&d.object_type, d.object_id) {
             (Some(t), Some(id)) => format!("{t}{id}"),
@@ -231,7 +273,7 @@ fn convert(d: PlaceJson, cfg: &Config) -> Place {
         key: d.osm_key.unwrap_or_else(|| "place".into()),
         value: d.osm_value.unwrap_or_else(|| "yes".into()),
         kind: object_kind(d.address_type.as_deref(), d.rank_address).to_string(),
-        importance: d.importance.filter(|i| i.is_finite()).unwrap_or(0.0).max(0.0),
+        importance: repaired_importance(importance, linked, languages),
         names: d.name.as_ref().map(|n| make_names(n, &cfg.languages)).unwrap_or_default(),
         housenumber: d.housenumber.map(|h| h.trim().to_string()).filter(|h| !h.is_empty()),
         postcode: d.postcode.map(|p| p.trim().to_string()).filter(|p| !p.is_empty()),
@@ -360,6 +402,28 @@ mod tests {
         assert_eq!(p.extra.len(), 2);
         assert!(p.extent.is_none());
         assert_eq!(p.country, "de");
+    }
+
+    #[test]
+    fn importance_of_a_landmark_nominatim_left_without() {
+        let place = |importance: &str, names: &str, extra: &str| {
+            let line = format!(
+                r#"{{"type":"Place","content":[{{"object_type":"R","object_id":19189218,"osm_key":"tourism","osm_value":"attraction","importance":{importance},"name":{{"name":"Atomium"{names}}},"country_code":"be","centroid":[4.34,50.89],"extra":{{{extra}}}}}]}}"#
+            );
+            let Item::Place(p) = &parse_line(&line, &cfg()).unwrap()[0] else { panic!() };
+            p.importance
+        };
+        let names = r#","name:ar":"أتوميوم","name:bg":"Атомиум","name:el":"Ατόμιουμ","name:en":"Atomium","name:fr":"Atomium","name:es":"Atomiun","name:nl":"Atomium""#;
+        let wd = r#""wikidata":"Q180901""#;
+        // linked, known in 7 languages, no importance: about the lower quartile of such places
+        assert_eq!(place("7.7e-5", names, wd), 0.4);
+        assert_eq!(place("7.7e-5", names, r#""wikipedia":"nl:Atomium""#), 0.4);
+        assert_eq!(place("7.7e-5", r#","name:en":"A","name:fr":"A","name:nl":"A","name:de-CH":"A""#, wd), 0.3);
+        // an importance of its own is kept
+        assert_eq!(place("0.2", names, wd), 0.2);
+        // no link (a café called Atomium in many scripts), or few names (a Stolperstein)
+        assert_eq!(place("7.7e-5", names, r#""website":"x""#), 7.7e-5);
+        assert_eq!(place("7.7e-5", r#","name:en":"A","name:fr":"A","name:prefix":"A","name:etymology":"A""#, wd), 7.7e-5);
     }
 
     #[test]
