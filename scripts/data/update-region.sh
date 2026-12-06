@@ -9,7 +9,8 @@
 #                                        import-photon.sh: ~55 min, ~8 GB heap + OpenSearch)
 #        - Valhalla routing graph build (~25 min, ~10–12 GB; +9 min the first time for
 #          the elevation tiles)
-#        - our hiking/cycling/indoor tiles (~5 min, build-overlays.sh)
+#        - our hiking/cycling/indoor tiles (~5 min, build-overlays.sh), then the public
+#          transport lines (~20 min, build-transit-lines.sh)
 #   3. transit (only if listed in STEPS): GTFS downloads + MOTIS import (~1 min plus the
 #      downloads, ~8 GB peak), after the parallel steps so that the peaks don't add up
 #      Each step swaps its result in when done; the old data keeps serving until then.
@@ -91,8 +92,11 @@ fi
 has search && run_bg search "$SEARCH_IMPORT"
 # low-emission zones from the fresh extract (~1 min)
 has download && run_bg lez "$ROOT/scripts/data/download.sh" lez
-# hiking/cycling routes and indoor maps from the same extract (~5 min)
-has overlays && run_bg overlays "$ROOT/scripts/data/build-overlays.sh"
+# hiking/cycling routes and indoor maps from the same extract (~5 min), then the public
+# transport lines (~20 min)
+# shellcheck disable=SC2329 # called by step
+overlays() { "$ROOT/scripts/data/build-overlays.sh" && "$ROOT/scripts/data/build-transit-lines.sh"; }
+has overlays && run_bg overlays overlays
 if has routing; then
   if has search; then threads=$THREADS_PARALLEL; else threads=$(nproc); fi
   run_bg routing env VALHALLA_BUILD_THREADS="${VALHALLA_BUILD_THREADS:-$threads}" "$ROOT/scripts/data/build-routing.sh"
