@@ -2,11 +2,13 @@ import { validTile } from "./imagery.ts";
 
 /**
  * Where street-level pictures exist: Panoramax's own vector tiles (sequences and pictures),
- * fetched here and cached so browsers only talk to us. From the OpenStreetMap France
- * instance, which answers fast and holds most pictures of our region; the federated
- * catalogue's tiles time out.
+ * fetched here and cached so browsers only talk to us. From the federation's catalogue,
+ * which has every instance's pictures (OSM-FR alone missed Amsterdam's and Riedlingen's and
+ * half of Brussels'); OSM-FR's own tiles when the catalogue fails (it timed out in 2026-11,
+ * answered as fast as OSM-FR on 2026-12-06).
  */
-export const STREET_TILES = "https://panoramax.openstreetmap.fr/api/map";
+export const STREET_TILES = "https://api.panoramax.xyz/api/map";
+export const STREET_TILES_FALLBACK = "https://panoramax.openstreetmap.fr/api/map";
 /** The web app draws coverage from zoom 10 on (StreetPhotosLayer). */
 export const STREET_TILES_MIN_ZOOM = 10;
 /** Panoramax builds tiles up to 15; the map overzooms them. */
@@ -85,11 +87,20 @@ export class StreetTiles {
     while (this.active >= PARALLEL) await new Promise<void>((r) => this.waiting.push(r));
     this.active += 1;
     try {
-      const res = await this.fetchImpl(`${STREET_TILES}/${key}.mvt`, {
-        headers: { "user-agent": this.userAgent },
-        signal: AbortSignal.timeout(10_000),
-      });
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      let res: Response;
+      try {
+        res = await this.fetchImpl(`${STREET_TILES}/${key}.mvt`, {
+          headers: { "user-agent": this.userAgent },
+          signal: AbortSignal.timeout(8_000),
+        });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      } catch {
+        res = await this.fetchImpl(`${STREET_TILES_FALLBACK}/${key}.mvt`, {
+          headers: { "user-agent": this.userAgent },
+          signal: AbortSignal.timeout(8_000),
+        });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      }
       this.failures = 0;
       return { status: "ok", body: new Uint8Array(await res.arrayBuffer()) };
     } catch (err) {

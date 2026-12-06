@@ -1,12 +1,22 @@
 import type { StreetPicture } from "@openwebmap/shared";
 import { describe, expect, it } from "vitest";
+import { allowedSource, allowFederatedHosts } from "../src/proxy.ts";
 import { createApp } from "../src/server.ts";
-import { nearestPicture, type PanoramaxItem, parseStreetItem } from "../src/street.ts";
+import {
+  bboxAround,
+  instanceHosts,
+  nearestPicture,
+  type PanoramaxItem,
+  parseStreetItem,
+  tileSource,
+} from "../src/street.ts";
 
 const ID = "e14083d7-8149-49d9-858c-285b5514ace1";
 const COLLECTION = "1cfc5bf7-f500-4b6b-8e33-ef41c71485c0";
 const PREV = "2e2c2776-90ea-4bf1-ab13-c3204b6a28e7";
 const NEXT = "72204998-d19e-4e89-97bd-367d64454cde";
+const RELATED = "02378aa0-fd58-4389-a439-fcb55c4f792d";
+const OTHER = "c4faae73-3394-4ea2-a671-234a97ea2bc5";
 
 const item: PanoramaxItem = {
   id: ID,
@@ -20,7 +30,18 @@ const item: PanoramaxItem = {
   },
   assets: { sd: { href: "https://nl.panoramax.xyz/derivates/18/4f/sd.jpg" } },
   providers: [{ name: "Panoramax Test-NL" }, { name: "City of Amsterdam" }],
-  links: [{ rel: "prev", id: PREV }, { rel: "next", id: NEXT }, { rel: "collection" }],
+  links: [
+    { rel: "prev", id: PREV, geometry: { coordinates: [6.9572, 50.94188] } },
+    { rel: "next", id: NEXT, geometry: { coordinates: [6.95722, 50.94196] } },
+    { rel: "collection" },
+    {
+      rel: "related",
+      id: RELATED,
+      href: `/api/collections/${OTHER}/items/${RELATED}`,
+      datetime: "2024-06-03T07:15:12Z",
+      geometry: { coordinates: [6.95731, 50.94191] },
+    },
+  ],
 };
 
 const proxied = (src: string) => `/proxy?src=${encodeURIComponent(src)}`;
@@ -35,8 +56,16 @@ describe("parseStreetItem", () => {
       azimuth: 192,
       license: "CC BY-SA 4.0",
       author: "Panoramax Test-NL / City of Amsterdam",
-      prev: { collection: COLLECTION, id: PREV },
-      next: { collection: COLLECTION, id: NEXT },
+      prev: { collection: COLLECTION, id: PREV, lngLat: [6.9572, 50.94188] },
+      next: { collection: COLLECTION, id: NEXT, lngLat: [6.95722, 50.94196] },
+      related: [
+        {
+          collection: OTHER,
+          id: RELATED,
+          lngLat: [6.95731, 50.94191],
+          takenAt: "2024-06-03T07:15:12Z",
+        },
+      ],
     });
     expect(p?.url.startsWith("/proxy?src=")).toBe(true);
   });
@@ -46,16 +75,68 @@ describe("parseStreetItem", () => {
     expect(parseStreetItem(evil, proxied)).toBeUndefined();
   });
 
+  it("drops pictures under a non-commercial or no-derivatives licence", () => {
+    for (const license of ["CC-BY-NC-SA-4.0", "CC-BY-ND-4.0"]) {
+      const p = { ...item, properties: { ...item.properties, license } };
+      expect(parseStreetItem(p, proxied)).toBeUndefined();
+    }
+    const etalab = { ...item, properties: { ...item.properties, license: "etalab-2.0" } };
+    expect(parseStreetItem(etalab, proxied)).toBeDefined();
+  });
+
+  it("offers the full-resolution tiles of a 360° picture", () => {
+    const tiled: PanoramaxItem = {
+      ...item,
+      properties: {
+        ...item.properties,
+        "tiles:tile_matrix_sets": {
+          geovisio: { tileMatrix: [{ matrixWidth: 8, matrixHeight: 4 }] },
+        },
+      } as PanoramaxItem["properties"],
+      asset_templates: {
+        tiles: { href: "https://nl.panoramax.xyz/derivates/18/4f/tiles/{TileCol}_{TileRow}.jpg" },
+      },
+    };
+    expect(parseStreetItem(tiled, proxied)?.tiles).toEqual({ cols: 8, rows: 4 });
+    expect(tileSource(tiled, 7, 3)).toBe("https://nl.panoramax.xyz/derivates/18/4f/tiles/7_3.jpg");
+    expect(tileSource(tiled, 8, 0)).toBeUndefined();
+    expect(parseStreetItem(item, proxied)?.tiles).toBeUndefined();
+  });
+
   it("ignores malformed neighbour ids", () => {
     const p = parseStreetItem({ ...item, links: [{ rel: "next", id: "../../admin" }] }, proxied);
     expect(p?.next).toBeUndefined();
   });
 });
 
+describe("Panoramax federation", () => {
+  it("allows the open instances' hosts and their subdomains", () => {
+    const hosts = instanceHosts({
+      instances: [
+        { url: "https://panoramax.osm.be", configuration: { license: { id: "CC-BY-SA-4.0" } } },
+        {
+          url: "https://panoramax.foxel.org",
+          configuration: { license: { id: "CC-BY-NC-SA-4.0" } },
+        },
+        { url: "http://insecure.example.org" },
+        { url: "https://192.168.1.10" },
+        { url: "not a url" },
+      ],
+    });
+    expect(hosts).toEqual(["panoramax.osm.be"]);
+    expect(allowedSource("https://images.panoramax.osm.be/x.jpg")).toBe(false);
+    allowFederatedHosts(hosts);
+    expect(allowedSource("https://images.panoramax.osm.be/x.jpg")).toBe(true);
+    expect(allowedSource("https://panoramax.osm.be.evil.example/x.jpg")).toBe(false);
+    expect(allowedSource("https://panoramax.foxel.org/x.jpg")).toBe(false);
+    allowFederatedHosts([]);
+  });
+});
+
 describe("nearestPicture", () => {
   const now = Date.parse("2026-11-21T00:00:00Z");
-  const at = (lon: number, takenAt: string) =>
-    ({ lngLat: [lon, 50.94], takenAt }) as unknown as StreetPicture;
+  const at = (lon: number, takenAt: string, extra: Partial<StreetPicture> = {}) =>
+    ({ lngLat: [lon, 50.94], takenAt, url: "/x", panorama: false, ...extra }) as StreetPicture;
 
   it("prefers a recent picture when the distance is similar", () => {
     const old = at(6.9581, "2012-01-01T00:00:00Z");
@@ -65,6 +146,25 @@ describe("nearestPicture", () => {
 
   it("ignores pictures beyond the search radius", () => {
     expect(nearestPicture([at(6.97, "2026-01-01T00:00:00Z")], [6.958, 50.94], now)).toBeUndefined();
+  });
+
+  it("prefers a 360° picture to a MapComplete close-up at the same distance", () => {
+    const closeUp = at(6.9581, "2026-01-01T00:00:00Z", {
+      url: `/img?src=${encodeURIComponent("https://panoramax.mapcomplete.org/derivates/x.jpg")}`,
+    });
+    const pano = at(6.9583, "2025-01-01T00:00:00Z", { panorama: true });
+    expect(nearestPicture([closeUp, pano], [6.958, 50.94], now)).toBe(pano);
+  });
+
+  it("boxes the search around the point", () => {
+    const [w, s, e, n] = bboxAround(13.39, 52.516, 150).split(",").map(Number) as [
+      number,
+      number,
+      number,
+      number,
+    ];
+    expect(n - s).toBeCloseTo(300 / 111_320, 5);
+    expect(e - w).toBeGreaterThan(n - s);
   });
 });
 
@@ -85,6 +185,9 @@ describe("GET /v1/street", () => {
   it("returns the nearest picture with a signed image url", async () => {
     const res = await app.request("/v1/street?lat=50.9419&lon=6.9572");
     expect(res.status).toBe(200);
+    // any picture in a box, not only those looking at the point (place_position)
+    expect(urls.some((u) => u.includes("/search?bbox="))).toBe(true);
+    expect(urls.some((u) => u.includes("place_position"))).toBe(false);
     const body = (await res.json()) as { picture: StreetPicture };
     expect(body.picture.id).toBe(ID);
     expect(body.picture.url).toMatch(/^\/api\/places\/v1\/image\/[\w-]+\?src=/);
