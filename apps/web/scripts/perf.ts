@@ -10,6 +10,7 @@
  */
 import { type ChildProcess, spawn } from "node:child_process";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { type AddressInfo, createServer } from "node:net";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { assertOwnDevServer, devUrl } from "../dev-server.ts";
@@ -169,6 +170,19 @@ async function connect(port: number): Promise<Bidi> {
   throw new Error("the browser did not open its WebDriver BiDi port");
 }
 
+/** A port nothing listens on now, for the browser's BiDi server: runs in other worktrees
+ * don't share one. */
+function freePort(): Promise<number> {
+  return new Promise((resolve, reject) => {
+    const server = createServer();
+    server.once("error", reject);
+    server.listen(0, "127.0.0.1", () => {
+      const { port } = server.address() as AddressInfo;
+      server.close(() => resolve(port));
+    });
+  });
+}
+
 function launch(browser: string, profile: string, port: number): ChildProcess {
   const args = ["--headless", "--no-remote", "--profile", profile];
   args.push(`--remote-debugging-port=${port}`);
@@ -182,7 +196,7 @@ function launch(browser: string, profile: string, port: number): ChildProcess {
 const browser = process.argv[2] ?? "firefox";
 const url = process.argv[3] ?? `${devUrl}#map=14/50.9413/6.9583`;
 if (!process.argv[3]) await assertOwnDevServer(url);
-const port = browser === "zen" ? 19233 : 19234;
+const port = await freePort();
 const [width = 1920, height = 1080] = (process.env.SIZE ?? "1920x1080").split("x").map(Number);
 // a Flatpak browser can only see its own data directory
 const parent = browser === "zen" ? join(homedir(), ".var/app/app.zen_browser.zen/cache") : tmpdir();

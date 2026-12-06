@@ -4,7 +4,13 @@ import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
-import { assertOwnDevServer, CHECKOUT_PATH, checkoutRoot, devPortFor } from "./dev-server.ts";
+import {
+  assertOwnDevServer,
+  CHECKOUT_PATH,
+  checkoutRoot,
+  devPortFor,
+  previewPortFor,
+} from "./dev-server.ts";
 
 describe("devPortFor", () => {
   const dir = mkdtempSync(join(tmpdir(), "owm-dev-port-"));
@@ -30,6 +36,11 @@ describe("devPortFor", () => {
       expect(port).toBeLessThan(16000);
       expect(devPortFor(w, undefined)).toBe(port);
     }
+  });
+
+  it("gives vite preview 4173 in the main checkout, the dev port + 1000 in a worktree", () => {
+    expect(previewPortFor(main)).toBe(4173);
+    expect(previewPortFor(worktreeA)).toBe(devPortFor(worktreeA, undefined) + 1000);
   });
 
   it("takes OWM_WEB_PORT over both", () => {

@@ -4,7 +4,7 @@ import { promisify } from "node:util";
 import { brotliCompress, constants } from "node:zlib";
 import react from "@vitejs/plugin-react";
 import { defineConfig, type Plugin } from "vite";
-import { checkoutEndpoint, devPort } from "./dev-server.ts";
+import { checkoutEndpoint, devPort, previewPort } from "./dev-server.ts";
 import { SPRITE_VERSION } from "./src/map/basemap/sprite-version.ts";
 
 /**
@@ -135,6 +135,8 @@ export default defineConfig({
       "/map-assets": gateway,
     },
   },
+  // per checkout too; strictPort comes from `server`
+  preview: { port: previewPort },
   build: {
     target: "es2022",
     // No public source maps (they'd double the download size of a deployment). Use

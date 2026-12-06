@@ -194,7 +194,8 @@ pnpm --filter @openwebmap/web build && pnpm --filter @openwebmap/web test:e2e:pr
 
 In a git worktree the dev server runs on a port of its own (15200–15999, from the checkout's
 path; `pnpm --filter @openwebmap/web dev-url` prints it, `OWM_WEB_PORT` sets it), so dev
-servers and e2e runs of several worktrees don't mix. `test:e2e` refuses a dev server that
+servers and e2e runs of several worktrees don't mix (`vite preview`: 4173, in a worktree the
+dev port + 1000). `test:e2e` refuses a dev server that
 serves another checkout. `test:e2e:prod` goes through the gateway, which serves the
 `apps/web/dist` of the checkout that ran `pnpm infra:up`: from a worktree it tests that
 build, not the worktree's.
