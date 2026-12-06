@@ -31,6 +31,7 @@ import {
   CloudSnow,
   CloudSun,
   CloudSunRain,
+  CodeXml,
   Coffee,
   Copy,
   CornerUpLeft,
@@ -214,6 +215,7 @@ const icons: Record<string, LucideIcon> = {
   grip: GripVertical,
   live: Radio,
   refresh: RotateCw,
+  embed: CodeXml,
 };
 
 function CustomIcon({

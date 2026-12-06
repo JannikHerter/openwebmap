@@ -7,6 +7,7 @@ import type {
 } from "../directions/valhalla.ts";
 import type { Place } from "../search/photon.ts";
 import { type AppState, initialState, REACH_MINUTES, type TransitTime } from "../state.tsx";
+import { parseLngLat } from "./geo.ts";
 import { incomingFromSearch } from "./incoming.ts";
 
 /**
@@ -30,17 +31,6 @@ function transitTimeFrom(params: URLSearchParams): TransitTime {
   const time: TransitTime = { arriveBy: params.get("arrive") === "1" };
   if (Number.isFinite(at)) time.time = at;
   return time;
-}
-
-function parseLngLat(text: string): [number, number] | undefined {
-  // Number("") is 0: an empty part (",", "6.9,") is no coordinate
-  const parts = text.split(",");
-  if (parts.length !== 2 || parts.some((p) => !p.trim())) return undefined;
-  const [lon, lat] = parts.map(Number);
-  if (lon === undefined || lat === undefined || !Number.isFinite(lon) || !Number.isFinite(lat))
-    return undefined;
-  if (Math.abs(lon) > 180 || Math.abs(lat) > 90) return undefined;
-  return [lon, lat];
 }
 
 /** Start URLs from the app's manifest and other apps, removed once the app has read them. */

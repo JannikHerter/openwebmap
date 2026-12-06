@@ -158,3 +158,15 @@ export function inPolygon(
   }
   return inside;
 }
+
+/** "lon,lat" (as in `?place=`) → a position, or undefined for anything else. */
+export function parseLngLat(text: string): [number, number] | undefined {
+  // Number("") is 0: an empty part (",", "6.9,") is no coordinate
+  const parts = text.split(",");
+  if (parts.length !== 2 || parts.some((p) => !p.trim())) return undefined;
+  const [lon, lat] = parts.map(Number);
+  if (lon === undefined || lat === undefined || !Number.isFinite(lon) || !Number.isFinite(lat))
+    return undefined;
+  if (Math.abs(lon) > 180 || Math.abs(lat) > 90) return undefined;
+  return [lon, lat];
+}

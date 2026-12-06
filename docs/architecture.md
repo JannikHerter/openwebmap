@@ -126,6 +126,11 @@ option was too heavy: the web app, the traffic pipeline, the places proxy, searc
 - **Other apps** (`src/lib/incoming.ts`, `public/manifest.webmanifest`): the installed app is
   a share target (a shared Google/Apple/OSM link or coordinates open the place, other text is
   searched), handles `geo:` links (`/?geo=`), and has shortcuts to directions and traffic.
+- **Embeddable map** (`/embed`: `embed.html`, `src/embed/`, [ADR 0016](decisions/0016-embeddable-map.md)):
+  a page of its own for other websites' `<iframe>`s, with the app's link parameters (a place,
+  or a trip with its line in `shape`) and a "View larger map" link. MapLibre and the style
+  only, no React, no storage, no service worker; the only page the gateway lets be framed.
+  The place card and the route actions have an "Embed" button with the snippet.
 - **Rendering on the CPU** (`src/map/renderer.ts`): when WebGL runs in software, or with
   "Map detail: light", the style skips polygon antialiasing, small land use below zoom 11,
   extruded buildings and high-DPI. `pnpm --filter @openwebmap/web perf` measures frame

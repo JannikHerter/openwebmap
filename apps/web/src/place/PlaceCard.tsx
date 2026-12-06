@@ -12,6 +12,7 @@ import { Departures } from "../transit/Departures.tsx";
 import { isTransitStop } from "../transit/stops.ts";
 import { ScrollRow } from "../ui/CategoryChips.tsx";
 import { categoryIcon } from "../ui/categories.ts";
+import { EmbedDialog } from "../ui/EmbedDialog.tsx";
 import { Icon } from "../ui/Icon.tsx";
 import { QrDialog } from "../ui/QrDialog.tsx";
 import { AirQualityInfo } from "../weather/AirQualityInfo.tsx";
@@ -133,6 +134,7 @@ export function PlaceCard({ place }: { place: Place }) {
   }, [tags.opening_hours, place.lngLat, place.country, place.state]);
 
   const [qr, setQr] = useState(false);
+  const [embed, setEmbed] = useState(false);
   const [streetPhotos, setStreetPhotos] = useState(false);
 
   async function share() {
@@ -230,6 +232,10 @@ export function PlaceCard({ place }: { place: Place }) {
           <Icon name="phone" />
           <span>{t("sendToPhone")}</span>
         </button>
+        <button type="button" className="action" onClick={() => setEmbed(true)}>
+          <Icon name="embed" />
+          <span>{t("embed")}</span>
+        </button>
         <button
           type="button"
           className="action"
@@ -247,6 +253,13 @@ export function PlaceCard({ place }: { place: Place }) {
       {place.isMyLocation ? null : <SavedDetails key={place.id} place={place} />}
 
       {qr ? <QrDialog url={shareUrl(place)} onClose={() => setQr(false)} /> : null}
+      {embed ? (
+        <EmbedDialog
+          appUrl={shareUrl(place)}
+          title={place.isPin ? t("droppedPin") : place.name}
+          onClose={() => setEmbed(false)}
+        />
+      ) : null}
       {streetPhotos ? (
         <StreetViewer
           lngLat={place.lngLat}

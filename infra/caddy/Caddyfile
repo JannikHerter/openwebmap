@@ -45,13 +45,21 @@ http://:8080 {$OWM_SITE} {
 		# No referrer at all, not even to ourselves: the page address can carry a live-share id
 		# (?live=) that API requests must not tie to the area they ask about.
 		Referrer-Policy no-referrer
-		# The browser enforces what the app promises: no third-party requests at all, and no
-		# embedding (e.g. to trick someone into "Start sharing"). Blob workers: maplibre-contour.
-		Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self'; worker-src 'self' blob:; frame-ancestors 'none'; base-uri 'self'; form-action 'self'; object-src 'none'"
-		X-Frame-Options DENY
 		Permissions-Policy "geolocation=(self), camera=(), microphone=(), payment=(), usb=()"
 		-Server
 	}
+	# The browser enforces what the app promises: no third-party requests at all, and no
+	# embedding (e.g. to trick someone into "Start sharing"). Blob workers: maplibre-contour.
+	@framingDenied not path /embed /embed.html
+	header @framingDenied {
+		Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self'; worker-src 'self' blob:; frame-ancestors 'none'; base-uri 'self'; form-action 'self'; object-src 'none'"
+		X-Frame-Options DENY
+	}
+	# The map other websites embed (apps/web/embed.html, src/embed/params.ts): any site may
+	# frame it. It can only pan, zoom and open the app in a new tab (where the app is again
+	# unframeable), so there is nothing to trick a visitor into. Same rules otherwise.
+	@framingAllowed path /embed /embed.html
+	header @framingAllowed Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self'; worker-src 'self' blob:; frame-ancestors *; base-uri 'self'; form-action 'self'; object-src 'none'"
 
 	# Routing (Valhalla). Only the endpoints the app needs are exposed — not e.g. /centroid
 	# (a 3-city car centroid takes minutes and GBs of RAM) or /expansion. Costs are bounded by
@@ -209,9 +217,9 @@ http://:8080 {$OWM_SITE} {
 	}
 
 	# Web app (single-page app, built with `pnpm build`). Files in /assets are content-hashed.
-	# the page and the service worker name the current bundle: always ask before using a copy
+	# the pages and the service worker name the current bundle: always ask before using a copy
 	# (and the imprint and privacy pages and the bundle's licences: a change must show at once)
-	@page path / /index.html /sw.js /impressum /datenschutz /legal-notice /privacy /third-party-licenses.txt
+	@page path / /index.html /embed /embed.html /sw.js /impressum /datenschutz /legal-notice /privacy /third-party-licenses.txt
 	header @page Cache-Control "no-cache"
 	# a bundle file that isn't there (an old page after a deploy) is a 404, never the page:
 	# served as JavaScript with "immutable", the HTML would stick in caches for a year

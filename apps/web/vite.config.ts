@@ -1,6 +1,7 @@
 import { createReadStream, statSync } from "node:fs";
 import { readdir, readFile, writeFile } from "node:fs/promises";
 import { basename, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import { brotliCompress, constants } from "node:zlib";
 import react from "@vitejs/plugin-react";
@@ -23,13 +24,18 @@ function listAppFiles(): Plugin {
     transformIndexHtml: {
       order: "post",
       handler(_html, ctx) {
+        // only the app's page: the embed (embed.html) has no service worker
+        if (!ctx.path.endsWith("/index.html")) return;
         const sprite = ["light", "dark"].flatMap((look) =>
           ["", "@2x"].flatMap((scale) =>
             ["json", "png"].map((ext) => `/map-sprites/${SPRITE_VERSION}/${look}${scale}.${ext}`),
           ),
         );
         const files = Object.values(ctx.bundle ?? {})
-          .filter((f) => f.fileName.startsWith("assets/"))
+          // not the embed's own files (embed.html's entry and its stylesheet)
+          .filter(
+            (f) => f.fileName.startsWith("assets/") && !f.fileName.startsWith("assets/embed-"),
+          )
           .map((f) => `/${f.fileName}`)
           .concat(sprite)
           .sort();
@@ -187,6 +193,12 @@ export default defineConfig({
     // `vite build --sourcemap` locally when debugging a production build.
     sourcemap: false,
     rolldownOptions: {
+      // the app, and the map other websites embed (src/embed/params.ts): a page of its own
+      // that shares MapLibre and the style's code with the app but loads none of its UI
+      input: {
+        main: fileURLToPath(new URL("index.html", import.meta.url)),
+        embed: fileURLToPath(new URL("embed.html", import.meta.url)),
+      },
       output: {
         // The libraries change less often than the app: their own files stay cached across
         // releases, and they download in parallel with the app's code.

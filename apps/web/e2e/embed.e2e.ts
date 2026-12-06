@@ -1,0 +1,151 @@
+import { encodePolyline } from "@openwebmap/shared/polyline";
+import { expect, type Page, test } from "@playwright/test";
+
+/** The embeddable map (/embed, src/embed/) and the app's "Embed" dialog. */
+
+const DOM = "/embed?place=6.958300,50.941300&name=K%C3%B6lner%20Dom&osm=w4532022";
+
+/** Every request the page makes that leaves our own origin (there must be none). */
+function foreignRequests(page: Page, origin: string): string[] {
+  const foreign: string[] = [];
+  page.on("request", (r) => {
+    const url = r.url();
+    if (!url.startsWith(origin) && !/^(data|blob):/.test(url)) foreign.push(url);
+  });
+  return foreign;
+}
+
+test("embed: a place shows the map, a pin and a link to the larger map, nothing else", async ({
+  page,
+  baseURL,
+  context,
+}) => {
+  const origin = new URL(baseURL ?? "").origin;
+  const errors: string[] = [];
+  page.on("pageerror", (err) => errors.push(err.message));
+  const foreign = foreignRequests(page, origin);
+  await page.goto(DOM);
+  await expect(page.locator(".embed-map[data-ready]")).toBeAttached({ timeout: 30_000 });
+  await expect(page.locator(".maplibregl-canvas")).toBeVisible();
+  await expect(page.locator(".marker.pin")).toBeVisible();
+  await expect(page.locator(".embed-title")).toHaveText("Kölner Dom");
+  // none of the app: no search, no panels
+  await expect(page.getByRole("combobox")).toHaveCount(0);
+  await expect(page.locator(".panel, .sheet")).toHaveCount(0);
+  // the map's attribution stays
+  await expect(page.locator(".maplibregl-ctrl-attrib")).toContainText("OpenStreetMap");
+
+  const larger = page.getByRole("link", { name: "View larger map" });
+  await expect(larger).toHaveAttribute("target", "_blank");
+  const href = new URL((await larger.getAttribute("href")) ?? "");
+  expect(href.pathname).toBe("/");
+  expect(href.searchParams.get("place")).toBe("6.958300,50.941300");
+  expect(href.searchParams.get("osm")).toBe("w4532022");
+  // opens where the visitor looks
+  expect(href.hash).toMatch(/^#map=\d+\.\d\d\/50\.94\d+\/6\.95\d+$/);
+  const directions = new URL(
+    (await page.getByRole("link", { name: "Directions" }).getAttribute("href")) ?? "",
+  );
+  expect(directions.searchParams.get("dir")).toBe(";6.958300,50.941300");
+
+  // no cookies, nothing stored, no requests to anyone else
+  expect(await context.cookies()).toEqual([]);
+  // (only what playwright.config.ts put there for the app)
+  expect(await page.evaluate(() => Object.keys(localStorage))).toEqual(["owm:map-detail"]);
+  expect(foreign).toEqual([]);
+  expect(errors).toEqual([]);
+});
+
+test("embed: a route draws the line from its link without asking the router", async ({ page }) => {
+  const routing: string[] = [];
+  page.on("request", (r) => {
+    if (r.url().includes("/api/")) routing.push(r.url());
+  });
+  const shape = encodePolyline(
+    [
+      [6.9603, 50.9375],
+      [6.9, 51.05],
+      [6.8, 51.15],
+      [6.7735, 51.2277],
+    ],
+    5,
+  );
+  await page.goto(
+    `/embed?dir=6.9603,50.9375;6.7735,51.2277&names=K%C3%B6ln|D%C3%BCsseldorf&mode=auto&shape=${shape}`,
+  );
+  await expect(page.locator(".embed-map[data-route=drawn]")).toBeAttached({ timeout: 30_000 });
+  await expect(page.locator(".embed-title")).toHaveText("Köln → Düsseldorf");
+  await expect(page.locator(".marker.start")).toBeVisible();
+  await expect(page.locator(".marker.pin.end")).toBeVisible();
+  const href = new URL(
+    (await page.getByRole("link", { name: "View larger map" }).getAttribute("href")) ?? "",
+  );
+  expect(href.searchParams.get("dir")).toBe("6.9603,50.9375;6.7735,51.2277");
+  expect(href.searchParams.has("shape")).toBe(false);
+  await expect(page.locator(".embed-map[data-ready]")).toBeAttached({ timeout: 30_000 });
+  expect(routing).toEqual([]);
+});
+
+test("embed: the colours can be set by the snippet", async ({ page }) => {
+  await page.emulateMedia({ colorScheme: "light" });
+  await page.goto(`${DOM}&theme=dark`);
+  await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
+  await page.goto(DOM);
+  await expect(page.locator("html")).toHaveAttribute("data-theme", "light");
+  // without the parameter it follows the visitor's setting, also when it changes
+  await page.emulateMedia({ colorScheme: "dark" });
+  await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
+});
+
+test("place card: Embed gives the HTML for the place, in the chosen size", async ({
+  page,
+  context,
+  baseURL,
+}) => {
+  await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+  await page.goto("/?place=6.958300,50.941300&name=K%C3%B6lner%20Dom");
+  await page.getByRole("button", { name: "Embed", exact: true }).click();
+  const dialog = page.getByRole("dialog", { name: "Embed a map" });
+  const code = dialog.getByRole("textbox", { name: "HTML for your website" });
+  const origin = new URL(baseURL ?? "").origin;
+  await expect(code).toHaveValue(
+    new RegExp(
+      `^<iframe src="${origin}/embed\\?place=6\\.958300%2C50\\.941300&amp;name=K%C3%B6lner\\+Dom" width="600" height="450" `,
+    ),
+  );
+  await expect(code).toHaveValue(/title="Map: Kölner Dom"/);
+
+  await dialog.getByRole("button", { name: /^Large/ }).click();
+  await expect(code).toHaveValue(/width="800" height="600"/);
+  await dialog.getByRole("button", { name: "Custom" }).click();
+  await dialog.getByRole("spinbutton", { name: "Width" }).fill("500");
+  await expect(code).toHaveValue(/width="500" height="600"/);
+  await dialog.getByRole("combobox", { name: "Colours" }).selectOption("dark");
+  await expect(code).toHaveValue(/theme=dark/);
+
+  // the preview is the real embed
+  const preview = dialog.frameLocator("iframe");
+  await expect(preview.locator(".embed-title")).toHaveText("Kölner Dom", { timeout: 30_000 });
+
+  await dialog.getByRole("button", { name: "Copy HTML" }).click();
+  await expect(dialog.getByRole("button", { name: "Copied" })).toBeVisible();
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(await code.inputValue());
+});
+
+test("directions: Embed puts the route's line in the snippet", async ({ page }) => {
+  await page.goto("/?dir=6.9603,50.9375;6.7735,51.2277&names=Cologne|Düsseldorf&mode=auto");
+  await expect(page.locator(".route-summary")).toBeVisible({ timeout: 20_000 });
+  await page.getByRole("button", { name: "Embed", exact: true }).click();
+  const code = page
+    .getByRole("dialog", { name: "Embed a map" })
+    .getByRole("textbox", { name: "HTML for your website" });
+  const src = /src="([^"]+)"/.exec(await code.inputValue())?.[1]?.replaceAll("&amp;", "&") ?? "";
+  const url = new URL(src);
+  expect(url.pathname).toBe("/embed");
+  expect(url.searchParams.get("dir")).toBe("6.960300,50.937500;6.773500,51.227700");
+  expect(url.searchParams.get("mode")).toBe("auto");
+  const shape = url.searchParams.get("shape") ?? "";
+  expect(shape.length).toBeGreaterThan(20);
+  expect(shape.length).toBeLessThanOrEqual(2000);
+  await expect(code).toHaveValue(/title="Map: Cologne → Düsseldorf"/);
+});
