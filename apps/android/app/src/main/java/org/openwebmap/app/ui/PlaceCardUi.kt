@@ -37,12 +37,15 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
 import org.openwebmap.app.R
+import org.openwebmap.app.core.api.MENU_LINK_MAX
 import org.openwebmap.app.core.api.NOTE_MAX
 import org.openwebmap.app.core.api.NOTE_MIN
 import org.openwebmap.app.core.api.NoteResult
+import org.openwebmap.app.core.api.parseMenuLink
 import org.openwebmap.app.core.api.PlaceReview
 import org.openwebmap.app.core.api.ReviewsResponse
 import org.openwebmap.app.core.api.ratingToStars
@@ -312,19 +315,22 @@ fun PlaceFooter(vm: AppViewModel, place: Place) {
 /**
  * "Report a problem": the text becomes a public, anonymous OpenStreetMap note at this spot,
  * which local mappers read and fix; sent through the places service (web: ReportDialog, ADR 0006).
+ * With `menuFor` it asks only for the link to that place's menu, which a mapper then adds as
+ * `website:menu`.
  */
 @Composable
-fun ReportDialog(vm: AppViewModel, at: LngLat, name: String?, onClose: () -> Unit) {
+fun ReportDialog(vm: AppViewModel, at: LngLat, name: String?, menuFor: Place? = null, onClose: () -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var text by rememberSaveable { mutableStateOf("") }
     var sending by remember { mutableStateOf(false) }
     var result by remember { mutableStateOf<NoteResult?>(null) }
     val length = text.trim().length
+    val valid = if (menuFor != null) parseMenuLink(text) != null else length >= NOTE_MIN
     LaunchedEffect(text) { if (result !is NoteResult.Sent) result = null }
     AlertDialog(
         onDismissRequest = onClose,
-        title = { Text(stringResource(R.string.reportProblem)) },
+        title = { Text(stringResource(if (menuFor != null) R.string.menuAddTitle else R.string.reportProblem)) },
         text = {
             Column {
                 name?.let { Text(it, color = MaterialTheme.colorScheme.onSurfaceVariant) }
@@ -338,18 +344,38 @@ fun ReportDialog(vm: AppViewModel, at: LngLat, name: String?, onClose: () -> Uni
                         )
                     }
                     else -> {
-                        OutlinedTextField(
-                            value = text,
-                            onValueChange = { text = it.take(NOTE_MAX) },
-                            label = { Text(stringResource(R.string.reportWhat)) },
-                            placeholder = { Text(stringResource(R.string.reportPlaceholder)) },
-                            minLines = 4,
-                            keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
-                            modifier = Modifier.fillMaxWidth().padding(top = 8.dp).testTag("reportText"),
+                        if (menuFor != null) {
+                            OutlinedTextField(
+                                value = text,
+                                onValueChange = { text = it.take(MENU_LINK_MAX) },
+                                label = { Text(stringResource(R.string.menuAddLabel)) },
+                                placeholder = { Text("https://") },
+                                singleLine = true,
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
+                                modifier = Modifier.fillMaxWidth().padding(top = 8.dp).testTag("reportText"),
+                            )
+                        } else {
+                            OutlinedTextField(
+                                value = text,
+                                onValueChange = { text = it.take(NOTE_MAX) },
+                                label = { Text(stringResource(R.string.reportWhat)) },
+                                placeholder = { Text(stringResource(R.string.reportPlaceholder)) },
+                                minLines = 4,
+                                keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
+                                modifier = Modifier.fillMaxWidth().padding(top = 8.dp).testTag("reportText"),
+                            )
+                        }
+                        Text(
+                            stringResource(if (menuFor != null) R.string.menuAddHint else R.string.reportHint),
+                            Modifier.padding(top = 6.dp),
+                            style = MaterialTheme.typography.bodySmall,
                         )
-                        Text(stringResource(R.string.reportHint), Modifier.padding(top = 6.dp), style = MaterialTheme.typography.bodySmall)
-                        if (length in 1 until NOTE_MIN) {
-                            Text(stringResource(R.string.reportTooShort), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        if (length > 0 && !valid) {
+                            Text(
+                                stringResource(if (menuFor != null) R.string.menuAddInvalid else R.string.reportTooShort),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
                         }
                         if (r != null) {
                             Text(
@@ -370,11 +396,11 @@ fun ReportDialog(vm: AppViewModel, at: LngLat, name: String?, onClose: () -> Uni
                     onClick = {
                         sending = true
                         scope.launch {
-                            result = vm.reportProblem(at, name, text)
+                            result = if (menuFor != null) vm.reportMenu(menuFor, text) else vm.reportProblem(at, name, text)
                             sending = false
                         }
                     },
-                    enabled = !sending && length >= NOTE_MIN,
+                    enabled = !sending && valid,
                     modifier = Modifier.testTag("reportSend"),
                 ) { Text(stringResource(if (sending) R.string.reportSending else R.string.reportSend)) }
             }

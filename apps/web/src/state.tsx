@@ -43,6 +43,17 @@ export type View =
 
 export type RouteStatus = "idle" | "loading" | "ready" | "no-route" | "too-far" | "error";
 
+/**
+ * What a note to OpenStreetMap is about: a problem at a spot, or (kind "menu") the link to a
+ * place's menu that the map doesn't have yet.
+ */
+export interface Report {
+  lngLat: [number, number];
+  name?: string;
+  osm?: { type: "node" | "way" | "relation"; id: number };
+  kind?: "menu";
+}
+
 export interface AppState {
   view: View;
   place?: Place;
@@ -95,7 +106,7 @@ export interface AppState {
   /** Points of the distance measurement while measuring (map clicks add points). */
   measure?: Array<[number, number]>;
   /** "Report a problem" dialog open for this spot. */
-  report?: { lngLat: [number, number]; name?: string };
+  report?: Report;
 }
 
 export interface TransitTime {
@@ -140,7 +151,7 @@ export type Action =
   | { type: "measureAdd"; at: [number, number] }
   | { type: "measureUndo" }
   | { type: "stopMeasure" }
-  | { type: "openReport"; lngLat: [number, number]; name?: string }
+  | ({ type: "openReport" } & Report)
   | { type: "closeReport" }
   | { type: "setReachMinutes"; minutes: number }
   | { type: "setMode"; mode: TravelMode }
@@ -422,7 +433,12 @@ export function reducer(state: AppState, action: Action): AppState {
     case "openReport":
       return {
         ...state,
-        report: { lngLat: action.lngLat, ...(action.name ? { name: action.name } : {}) },
+        report: {
+          lngLat: action.lngLat,
+          ...(action.name ? { name: action.name } : {}),
+          ...(action.osm ? { osm: action.osm } : {}),
+          ...(action.kind ? { kind: action.kind } : {}),
+        },
       };
     case "closeReport": {
       const { report: _report, ...rest } = state;

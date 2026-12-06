@@ -9,7 +9,7 @@ import org.openwebmap.app.ui.editUrl
 import org.openwebmap.app.ui.osmUrl
 import org.openwebmap.app.ui.starText
 
-/** The web app's place/osmLabels.ts has no test of its own; these pin the port to its tables. */
+/** Pins the port to the web app's place/osmLabels.ts (and its osmLabels.test.ts). */
 class OsmLabelsTest {
     @Test
     fun `names the kind of place in the app's language`() {
@@ -37,6 +37,54 @@ class OsmLabelsTest {
         )
         // cash only: cash yes and cards no
         assertEquals(listOf("cashOnly"), placeAttributes(mapOf("payment:cash" to "yes", "payment:credit_cards" to "no"), "en").map { it.key })
+    }
+
+    private fun keys(vararg tags: Pair<String, String>) = placeAttributes(mapOf(*tags), "en").map { it.key }
+
+    @Test
+    fun `tells recommended reservations from possible and required ones`() {
+        assertEquals(listOf("reservationRecommended"), keys("reservation" to "recommended"))
+        assertEquals(listOf("reservation"), keys("reservation" to "yes"))
+        assertEquals(listOf("reservationRequired"), keys("reservation" to "required"))
+        assertEquals(listOf("noReservation"), keys("reservation" to "no"))
+        assertEquals(emptyList<String>(), keys("reservation" to "members_only"))
+    }
+
+    @Test
+    fun `shows delivery for yes, only and delivery hours, takeaway only apart`() {
+        assertEquals(listOf("delivery"), keys("delivery" to "yes"))
+        assertEquals(listOf("delivery"), keys("delivery" to "Mo-Su 17:00-22:00"))
+        assertEquals(listOf("deliveryOnly"), keys("delivery" to "only"))
+        assertEquals(emptyList<String>(), keys("delivery" to "no"))
+        assertEquals(listOf("takeaway"), keys("takeaway" to "yes"))
+        assertEquals(listOf("takeawayOnly"), keys("takeaway" to "only"))
+    }
+
+    @Test
+    fun `counts every kind of outdoor seating`() {
+        for (where in listOf("yes", "sidewalk", "terrace", "garden", "pedestrian_zone")) {
+            assertEquals(listOf("outdoor"), keys("outdoor_seating" to where))
+        }
+        assertEquals(emptyList<String>(), keys("outdoor_seating" to "no"))
+    }
+
+    @Test
+    fun `finds the menu link, only web pages`() {
+        assertEquals("https://a.de/karte", menuUrl(mapOf("website:menu" to "https://a.de/karte")))
+        assertEquals("https://c.nl/menukaart.pdf", menuUrl(mapOf("website:menu" to "c.nl/menukaart.pdf")))
+        assertNull(menuUrl(mapOf("website" to "https://a.de")))
+        assertNull(webUrl("javascript:alert(1)"))
+        assertNull(webUrl("ask at the bar"))
+        assertNull(menuUrl(mapOf("website:menu" to "javascript:alert(1)")))
+        assertEquals("https://a.de/de", webUrl("https://a.de/de; https://a.de/en"))
+    }
+
+    @Test
+    fun `knows the places a menu belongs to`() {
+        assertEquals(true, servesFood("amenity=restaurant"))
+        assertEquals(true, servesFood("amenity=fast_food"))
+        assertEquals(false, servesFood("amenity=pharmacy"))
+        assertEquals(false, servesFood(null))
     }
 
     @Test

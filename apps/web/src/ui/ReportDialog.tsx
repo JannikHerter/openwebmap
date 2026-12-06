@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { withTimeout } from "../lib/http.ts";
 import { t } from "../lib/i18n.ts";
 import { useAppState, useDispatch } from "../state.tsx";
+import { parseMenuLink, reportNoteText } from "./reportNote.ts";
 
 type Status =
   | { kind: "idle" }
@@ -11,7 +12,8 @@ type Status =
 
 /**
  * "Report a problem": the text becomes a public, anonymous OpenStreetMap note at this spot,
- * which local mappers read and fix. Sent through our places service (ADR 0006).
+ * which local mappers read and fix. Sent through our places service (ADR 0006). Kind "menu"
+ * asks only for the link to a place's menu, which a mapper then adds as `website:menu`.
  */
 export function ReportDialog() {
   const { report } = useAppState();
@@ -27,6 +29,8 @@ export function ReportDialog() {
 
   if (!report) return null;
   const close = () => ref.current?.close();
+  const menu = report.kind === "menu";
+  const valid = menu ? parseMenuLink(text) !== undefined : text.trim().length >= 10;
 
   const send = async () => {
     setStatus({ kind: "sending" });
@@ -38,7 +42,7 @@ export function ReportDialog() {
         body: JSON.stringify({
           lat: report.lngLat[1],
           lon: report.lngLat[0],
-          text: report.name ? `${report.name}: ${text.trim()}` : text.trim(),
+          text: reportNoteText(report, text),
         }),
       });
       const data = (await res.json().catch(() => ({}))) as { url?: string };
@@ -57,10 +61,10 @@ export function ReportDialog() {
     <dialog
       ref={ref}
       className="report-dialog"
-      aria-label={t("reportProblem")}
+      aria-label={menu ? t("menuAddTitle") : t("reportProblem")}
       onClose={() => dispatch({ type: "closeReport" })}
     >
-      <h2>{t("reportProblem")}</h2>
+      <h2>{menu ? t("menuAddTitle") : t("reportProblem")}</h2>
       {report.name ? <p className="muted">{report.name}</p> : null}
       {status.kind === "sent" ? (
         <>
@@ -82,22 +86,41 @@ export function ReportDialog() {
             void send();
           }}
         >
-          <label className="report-text">
-            {t("reportWhat")}
-            <textarea
-              value={text}
-              minLength={10}
-              maxLength={900}
-              rows={4}
-              required
-              placeholder={t("reportPlaceholder")}
-              onChange={(e) => setText(e.target.value)}
-            />
-          </label>
-          <p className="dialog-note">{t("reportHint")}</p>
-          {text.trim().length > 0 && text.trim().length < 10 ? (
+          {menu ? (
+            <label className="report-text">
+              {t("menuAddLabel")}
+              {/* text, not type="url": the browser's check would refuse "example.com/menu" */}
+              <input
+                type="text"
+                inputMode="url"
+                autoCapitalize="none"
+                autoCorrect="off"
+                spellCheck={false}
+                value={text}
+                maxLength={600}
+                required
+                placeholder="https://"
+                onChange={(e) => setText(e.target.value)}
+              />
+            </label>
+          ) : (
+            <label className="report-text">
+              {t("reportWhat")}
+              <textarea
+                value={text}
+                minLength={10}
+                maxLength={900}
+                rows={4}
+                required
+                placeholder={t("reportPlaceholder")}
+                onChange={(e) => setText(e.target.value)}
+              />
+            </label>
+          )}
+          <p className="dialog-note">{menu ? t("menuAddHint") : t("reportHint")}</p>
+          {text.trim().length > 0 && !valid ? (
             <p className="muted small" aria-live="polite">
-              {t("reportTooShort")}
+              {menu ? t("menuAddInvalid") : t("reportTooShort")}
             </p>
           ) : null}
           {status.kind === "error" ? <p className="status error">{status.message}</p> : null}
@@ -108,7 +131,7 @@ export function ReportDialog() {
             <button
               type="submit"
               className="action primary"
-              disabled={status.kind === "sending" || text.trim().length < 10}
+              disabled={status.kind === "sending" || !valid}
             >
               {status.kind === "sending" ? t("reportSending") : t("reportSend")}
             </button>

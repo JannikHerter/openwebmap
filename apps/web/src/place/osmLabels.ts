@@ -213,7 +213,19 @@ const ATTRIBUTES = {
   },
   outdoor: { en: "Outdoor seating", de: "Außenplätze", nl: "Terras", fr: "Terrasse" },
   takeaway: { en: "Takeaway", de: "Zum Mitnehmen", nl: "Afhalen", fr: "À emporter" },
+  takeawayOnly: {
+    en: "Takeaway only",
+    de: "Nur zum Mitnehmen",
+    nl: "Alleen afhalen",
+    fr: "Uniquement à emporter",
+  },
   delivery: { en: "Delivery", de: "Lieferung", nl: "Bezorging", fr: "Livraison" },
+  deliveryOnly: {
+    en: "Delivery only",
+    de: "Nur Lieferung",
+    nl: "Alleen bezorging",
+    fr: "Livraison uniquement",
+  },
   wifi: { en: "Wi-Fi", de: "WLAN", nl: "Wifi", fr: "Wi-Fi" },
   wifiFree: { en: "Free Wi-Fi", de: "Kostenloses WLAN", nl: "Gratis wifi", fr: "Wi-Fi gratuit" },
   cards: {
@@ -242,6 +254,12 @@ const ATTRIBUTES = {
     de: "Reservierung möglich",
     nl: "Reserveren mogelijk",
     fr: "Réservation possible",
+  },
+  reservationRecommended: {
+    en: "Reservation recommended",
+    de: "Reservierung empfohlen",
+    nl: "Reserveren aanbevolen",
+    fr: "Réservation conseillée",
   },
   reservationRequired: {
     en: "Reservation required",
@@ -303,12 +321,16 @@ export function placeAttributes(tags: Record<string, string>): Attribute[] {
   if (tags["diet:vegetarian"] === "only") add("vegetarianOnly", "leaf");
   else if (yes(tags["diet:vegetarian"])) add("vegetarian", "leaf");
   if (yes(tags["diet:gluten_free"])) add("glutenFree", "leaf");
-  if (yes(tags.outdoor_seating)) add("outdoor", "sun");
-  if (yes(tags.takeaway) || tags.takeaway === "only") add("takeaway", "bag");
-  if (yes(tags.delivery)) add("delivery", "bike");
+  // yes, or where: terrace, garden, sidewalk, pedestrian_zone, …
+  if (tags.outdoor_seating && tags.outdoor_seating !== "no") add("outdoor", "sun");
+  if (tags.takeaway === "only") add("takeawayOnly", "bag");
+  else if (yes(tags.takeaway)) add("takeaway", "bag");
+  // yes, or the hours it delivers ("Mo-Su 17:00-22:00")
+  if (tags.delivery === "only") add("deliveryOnly", "bike");
+  else if (yes(tags.delivery) || /\d/.test(tags.delivery ?? "")) add("delivery", "bike");
   if (tags.reservation === "required") add("reservationRequired", "calendar");
-  else if (tags.reservation === "yes" || tags.reservation === "recommended")
-    add("reservation", "calendar");
+  else if (tags.reservation === "recommended") add("reservationRecommended", "calendar");
+  else if (tags.reservation === "yes") add("reservation", "calendar");
   else if (tags.reservation === "no") add("noReservation", "calendar");
   if (["wlan", "yes", "wifi"].includes(tags.internet_access ?? "")) {
     add(tags["internet_access:fee"] === "no" ? "wifiFree" : "wifi", "wifi");
@@ -329,4 +351,28 @@ export function placeAttributes(tags: Record<string, string>): Attribute[] {
   if (tags.smoking === "no") add("nonSmoking", "info");
   if (yes(tags["toilets:wheelchair"])) add("accessibleToilet", "wheelchair");
   return out;
+}
+
+const SERVES_FOOD = /^amenity=(restaurant|cafe|fast_food|bar|pub|biergarten|ice_cream|food_court)$/;
+
+/** Restaurants, cafés, bars and the like: the places a menu link belongs to. */
+export function servesFood(category: string | undefined): boolean {
+  return !!category && SERVES_FOOD.test(category);
+}
+
+/** A web address from a tag: http(s), or a bare domain ("example.com/karte"); else undefined. */
+export function webUrl(value: string | undefined): string | undefined {
+  const v = value?.split(";")[0]?.trim();
+  if (!v) return undefined;
+  if (/^https?:\/\/[^\s/]+/i.test(v)) return v;
+  if (/^[\w-]+(\.[\w-]+)+(\/\S*)?$/.test(v)) return `https://${v}`;
+  return undefined;
+}
+
+/**
+ * The link to a place's menu, if it is mapped: `website:menu` (wiki: Key:website:menu). Other
+ * spellings (menu:url, url:menu) are on a handful of places in our region and not in the index.
+ */
+export function menuUrl(tags: Record<string, string>): string | undefined {
+  return webUrl(tags["website:menu"]);
 }

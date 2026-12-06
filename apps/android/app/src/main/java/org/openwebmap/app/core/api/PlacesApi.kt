@@ -423,6 +423,33 @@ sealed interface NoteResult {
 /** The text of a note: the place's name in front, when there is one (web: ReportDialog). */
 fun noteText(name: String?, text: String): String = if (name != null) "$name: ${text.trim()}" else text.trim()
 
+/** A menu link as typed or pasted: an http(s) address, else null (web: reportNote.ts). */
+fun parseMenuLink(input: String): String? {
+    val value = input.trim()
+    if (value.isEmpty() || value.length > MENU_LINK_MAX || value.any { it.isWhitespace() }) return null
+    val withScheme = if (Regex("^[a-zA-Z][a-zA-Z\\d+.-]*:").containsMatchIn(value)) value else "https://$value"
+    val uri = runCatching { java.net.URI(withScheme) }.getOrNull() ?: return null
+    val scheme = uri.scheme?.lowercase()
+    if (scheme != "https" && scheme != "http") return null
+    // a host with a dot: "speisekarte" alone is a word, not an address
+    if (uri.host?.contains('.') != true) return null
+    return withScheme
+}
+
+/**
+ * The note for a missing menu link: it names the tag and the object, so a mapper can add it
+ * without searching (web: reportNote.ts, `website:menu`, the wiki's documented key).
+ */
+fun menuNoteText(name: String?, osmType: String?, osmId: Long?, input: String): String {
+    val link = parseMenuLink(input) ?: input.trim()
+    val obj = if (osmType != null && osmId != null) " https://www.openstreetmap.org/$osmType/$osmId" else ""
+    val prefix = if (name != null) "$name: " else ""
+    return "${prefix}link to the menu: $link\n(website:menu=*$obj)"
+}
+
 /** At least this much to say (the service's own limit), at most this much. */
 const val NOTE_MIN = 10
 const val NOTE_MAX = 900
+
+/** The longest menu link the dialog takes. */
+const val MENU_LINK_MAX = 600

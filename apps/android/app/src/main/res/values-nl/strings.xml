@@ -292,6 +292,12 @@
     <string name="walkOnly">Helemaal lopen: %1$s</string>
     <string name="walkStepsUnchecked">Of deze looproute drempelvrij is, kon niet worden gecontroleerd.</string>
     <string name="website">Website</string>
+    <string name="menuLink">Menukaart</string>
+    <string name="menuAdd">Menukaart toevoegen</string>
+    <string name="menuAddTitle">Link naar de menukaart toevoegen</string>
+    <string name="menuAddLabel">Link naar de menukaart (op de eigen website van de zaak)</string>
+    <string name="menuAddHint">Dit wordt een openbare, anonieme opmerking op OpenStreetMap. Een lokale mapper controleert de link en voegt hem toe, voor elke app die OpenStreetMap gebruikt.</string>
+    <string name="menuAddInvalid">Vul een webadres in, bijv. https://example.com/menu</string>
     <string name="work">Werk</string>
     <string name="zoomIn">Inzoomen</string>
     <string name="zoomOut">Uitzoomen</string>

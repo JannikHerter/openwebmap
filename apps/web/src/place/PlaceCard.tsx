@@ -19,7 +19,7 @@ import { AirQualityInfo } from "../weather/AirQualityInfo.tsx";
 import { Forecast } from "../weather/Forecast.tsx";
 import { WeatherWarnings } from "../weather/WeatherWarnings.tsx";
 import { evaluateOpeningHours, type OpeningInfo } from "./openingHours.ts";
-import { cuisineLabel, kindLabel, placeAttributes } from "./osmLabels.ts";
+import { cuisineLabel, kindLabel, menuUrl, placeAttributes, servesFood } from "./osmLabels.ts";
 import { PhotoGallery, usePlaceMedia } from "./PlaceMedia.tsx";
 import { PlaceReviews } from "./PlaceReviews.tsx";
 import { SavedDetails } from "./SavedDetails.tsx";
@@ -173,7 +173,10 @@ export function PlaceCard({ place }: { place: Place }) {
   const media = usePlaceMedia(place);
   const attributes = placeAttributes(tags);
   const email = tags.email ?? tags["contact:email"];
-  const menu = tags["website:menu"];
+  const menu = menuUrl(tags);
+  // a menu the map doesn't know yet: easy to pass on to OpenStreetMap's mappers (only for a
+  // mapped place with details, so not while those are still being looked up)
+  const canAddMenu = !menu && !!place.osm && !!place.tags && servesFood(place.category);
   const wikipedia = media?.description?.source === "Wikipedia" ? media.description.url : undefined;
   const subtitle = [kindLabel(place.category), cuisineLabel(tags.cuisine)]
     .filter(Boolean)
@@ -387,9 +390,28 @@ export function PlaceCard({ place }: { place: Place }) {
         {menu ? (
           <li>
             <Icon name="menu" />
-            <a href={normalizeUrl(menu)} target="_blank" rel="noopener noreferrer">
+            <a href={menu} target="_blank" rel="noopener noreferrer">
               {t("menuLink")}
             </a>
+          </li>
+        ) : canAddMenu ? (
+          <li>
+            <Icon name="menu" />
+            <button
+              type="button"
+              className="link-button"
+              onClick={() =>
+                dispatch({
+                  type: "openReport",
+                  kind: "menu",
+                  lngLat: place.lngLat,
+                  name: place.name,
+                  ...(place.osm ? { osm: place.osm } : {}),
+                })
+              }
+            >
+              {t("menuAdd")}
+            </button>
           </li>
         ) : null}
         {phone ? (

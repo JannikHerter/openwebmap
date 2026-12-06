@@ -1,0 +1,50 @@
+import { describe, expect, it } from "vitest";
+import { parseMenuLink, reportNoteText } from "./reportNote.ts";
+
+describe("parseMenuLink", () => {
+  it("takes http(s) addresses and bare domains", () => {
+    expect(parseMenuLink(" https://curry36.de/speisekarte ")).toBe(
+      "https://curry36.de/speisekarte",
+    );
+    expect(parseMenuLink("example.com/karte.pdf")).toBe("https://example.com/karte.pdf");
+  });
+
+  it("refuses what isn't a web address", () => {
+    expect(parseMenuLink("")).toBeUndefined();
+    expect(parseMenuLink("speisekarte")).toBeUndefined();
+    expect(parseMenuLink("javascript:alert(1)")).toBeUndefined();
+    expect(parseMenuLink("ftp://example.com/menu")).toBeUndefined();
+    expect(parseMenuLink("see the board outside")).toBeUndefined();
+  });
+});
+
+describe("reportNoteText", () => {
+  it("prefixes a problem with the place's name", () => {
+    expect(reportNoteText({ lngLat: [13.4, 52.5], name: "Curry 36" }, " Closed in 2026 ")).toBe(
+      "Curry 36: Closed in 2026",
+    );
+    expect(reportNoteText({ lngLat: [13.4, 52.5] }, "The path continues")).toBe(
+      "The path continues",
+    );
+  });
+
+  it("names the tag and the object for a menu link", () => {
+    expect(
+      reportNoteText(
+        {
+          lngLat: [13.39, 52.49],
+          name: "Curry 36",
+          osm: { type: "node", id: 30022140 },
+          kind: "menu",
+        },
+        "curry36.de/speisekarte",
+      ),
+    ).toBe(
+      "Curry 36: link to the menu: https://curry36.de/speisekarte\n" +
+        "(website:menu=* https://www.openstreetmap.org/node/30022140)",
+    );
+    expect(reportNoteText({ lngLat: [13.39, 52.49], kind: "menu" }, "https://a.de/m")).toBe(
+      "link to the menu: https://a.de/m\n(website:menu=*)",
+    );
+  });
+});
