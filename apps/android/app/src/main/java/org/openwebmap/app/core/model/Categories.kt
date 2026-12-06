@@ -1,8 +1,5 @@
 package org.openwebmap.app.core.model
 
-import java.text.Normalizer
-import java.util.Locale
-
 /** "Nearby" categories: the same ids and search filters as the web app's ui/categories.ts. */
 enum class Category(
     /** OSM key:value filters for the search index (`osm_tag`). */
@@ -57,7 +54,7 @@ fun categoryOf(place: Place, chosen: List<Category>): Category? {
  * "Metzger" offers "Pharmacies nearby" instead of only places with that word in the name. The
  * web app's TERMS (ui/categories.ts), word for word.
  */
-private val TERMS: Map<Category, List<String>> = mapOf(
+internal val CATEGORY_TERMS: Map<Category, List<String>> = mapOf(
     Category.RESTAURANT to listOf(
         "restaurant", "restaurants", "essen", "food", "eten", "gaststatte", "imbiss", "dinner", "lunch",
         "mittagessen", "abendessen", "manger", "resto", "friterie", "diner", "dejeuner",
@@ -133,26 +130,3 @@ private val TERMS: Map<Category, List<String>> = mapOf(
         "museum", "museums", "museen", "musea", "musee", "musees", "galerie", "gallery",
     ),
 )
-
-private val NEARBY_SUFFIX =
-    Regex("""\s+(in der nahe|in meiner nahe|nearby|near me|in de buurt|hier|a proximite|pres de moi|autour de moi|ici)$""")
-
-private val MARKS = Regex("\\p{Mn}+")
-private val SPACES = Regex("\\s+")
-
-private fun normalizeTerm(text: String): String =
-    Normalizer.normalize(text.lowercase(Locale.ROOT), Normalizer.Form.NFD)
-        .replace(MARKS, "")
-        .replace("ß", "ss")
-        .replace(SPACES, " ")
-        .trim()
-        .replace(NEARBY_SUFFIX, "")
-
-/** The category a search query asks for ("Apotheke", "cafés in der Nähe", "tanks…"), if any. */
-fun matchCategory(query: String): Category? {
-    val q = normalizeTerm(query)
-    if (q.length < 3) return null
-    // exact word, or the beginning of one while typing (from 5 letters: "tanks" → fuel; with
-    // 4, the town of Metz was asked as a butcher)
-    return TERMS.entries.firstOrNull { (_, terms) -> terms.any { it == q || (q.length >= 5 && it.startsWith(q)) } }?.key
-}

@@ -4,6 +4,8 @@ import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
 import org.openwebmap.app.R
 import org.openwebmap.app.core.model.Category
+import org.openwebmap.app.core.model.Filter
+import org.openwebmap.app.core.model.Note
 import org.openwebmap.app.core.model.Lane
 import org.openwebmap.app.core.model.TravelMode
 
@@ -92,6 +94,31 @@ val Category.label: Int
         Category.BANK -> R.string.bank
         Category.SIGHTS -> R.string.sights
         Category.MUSEUM -> R.string.museum
+    }
+
+@get:StringRes
+val Filter.label: Int
+    get() = when (this) {
+        Filter.OPEN -> R.string.openNow
+        Filter.ALL_DAY -> R.string.open24h
+        Filter.VEGAN -> R.string.filterVegan
+        Filter.VEGETARIAN -> R.string.filterVegetarian
+        Filter.GLUTEN_FREE -> R.string.filterGlutenFree
+        Filter.OUTDOOR -> R.string.filterOutdoor
+        Filter.WHEELCHAIR -> R.string.filterWheelchair
+        Filter.TAKEAWAY -> R.string.filterTakeaway
+        Filter.DELIVERY -> R.string.filterDelivery
+        Filter.WIFI -> R.string.filterWifi
+        Filter.CARDS -> R.string.filterCards
+    }
+
+/** Why a word of the search changed nothing (web: intentLabels.ts `NOTE_TEXT`). */
+@get:StringRes
+val Note.text: Int
+    get() = when (this) {
+        Note.PRICE -> R.string.notePrice
+        Note.RATING -> R.string.noteRating
+        Note.DUTY -> R.string.noteDuty
     }
 
 @get:DrawableRes

@@ -5,7 +5,7 @@ import org.junit.Assert.assertNull
 import org.junit.Test
 import org.openwebmap.app.core.geo.LngLat
 
-/** The web app's ui/categories.test.ts. */
+/** The category words of the web app's search/intent.test.ts (they were ui/categories.test.ts). */
 class CategoriesTest {
     @Test
     fun `understands category words in English, German and Dutch`() {

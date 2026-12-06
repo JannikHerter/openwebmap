@@ -100,6 +100,8 @@ import org.openwebmap.app.core.api.isTransitStop
 import org.openwebmap.app.core.api.upcoming
 import org.openwebmap.app.core.geo.LngLat
 import org.openwebmap.app.core.geo.distanceM
+import org.openwebmap.app.core.model.Filter
+import org.openwebmap.app.core.model.parseQuery
 import org.openwebmap.app.core.model.Category
 import org.openwebmap.app.core.model.ChargerFilter
 import org.openwebmap.app.core.model.FilterGroup
@@ -365,23 +367,36 @@ private fun SearchPanel(vm: AppViewModel, ui: UiState, saved: Places, fix: Fix?)
                     PlaceRow(place, R.drawable.ic_history, onClick = { vm.choose(place) })
                 }
             } else {
-                // a word for a kind of place ("Metzger", "Apotheke"): those around, first (as the
-                // web app); the places with the word in their name follow
-                val category = matchCategory(ui.query).takeIf { ui.searchTarget == SearchTarget.EXPLORE }
-                if (category != null) {
+                // a word for a kind of place ("Metzger", "Apotheke"), or a question for one ("pizza
+                // near me", "Café mit Terrasse geöffnet"): those around, first (as the web app);
+                // the places with the word in their name follow
+                val parsed = parseQuery(ui.query)
+                val intent = parsed.intent.takeIf { ui.searchTarget == SearchTarget.EXPLORE }
+                val category = intent?.categories?.firstOrNull()
+                if (intent != null && category != null) {
                     item(key = "category") {
                         val near = ui.near
+                        // a cuisine as typed ("Pizza", "Döner"), else the categories' names
+                        val title = if (intent.cuisine != null) parsed.searchText.replaceFirstChar { it.titlecase() }
+                        else intent.categories.map { stringResource(it.label) }.joinToString(" · ")
+                        val where = when {
+                            intent.location != null -> stringResource(R.string.nearbyPlace, intent.location)
+                            near != null && !intent.nearMe -> nearbyTitle(near)
+                            else -> stringResource(R.string.nearby)
+                        }
+                        val details = listOfNotNull(intent.cuisine?.let { stringResource(category.label) }) +
+                            intent.filters.map { stringResource(it.label) } + where
                         PlaceRow(
                             Place(
                                 id = "category",
-                                name = stringResource(category.label),
+                                name = title,
                                 lngLat = LngLat(0.0, 0.0),
-                                address = if (near != null) nearbyTitle(near) else stringResource(R.string.nearby),
+                                address = details.joinToString(" · "),
                             ),
                             category.icon,
                             onClick = {
                                 keyboard?.hide()
-                                vm.openCategory(category, near)
+                                vm.openIntent(intent, title)
                             },
                             testTag = "searchCategory",
                         )
@@ -739,6 +754,13 @@ private fun CategoryPanel(vm: AppViewModel, ui: UiState, fix: Fix?, server: Stri
             Load.IDLE -> Unit
         }
         CategoryFilters(vm, ui)
+        // words of the search OpenStreetMap can't answer ("cheap"): said, not ignored
+        for (note in ui.nearbyAsk?.notes.orEmpty()) Text(
+            stringResource(note.text),
+            Modifier.padding(horizontal = 16.dp, vertical = 4.dp).testTag("askNote"),
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
         val shown = ui.categoryShown
         val language = vm.strings.language
         val media = rowMedia(vm, shown, server)
@@ -861,6 +883,22 @@ private fun CategoryFilters(vm: AppViewModel, ui: UiState) {
                 leadingIcon = { OwmIcon(R.drawable.ic_clock, null, size = 18.dp) },
                 modifier = Modifier.testTag("openOnly"),
             )
+            // what the search asked for ("Pizza", "Outdoor seating"), each on or off
+            val ask = ui.nearbyAsk
+            if (ask != null) {
+                if (ask.cuisine != null) FilterChip(
+                    selected = ask.cuisineOn,
+                    onClick = { vm.toggleAsk(null) },
+                    label = { Text(ask.cuisineLabel) },
+                    modifier = Modifier.testTag("askCuisine"),
+                )
+                for (f in ask.filters.filter { it != Filter.OPEN }) FilterChip(
+                    selected = f !in ask.off,
+                    onClick = { vm.toggleAsk(f) },
+                    label = { Text(stringResource(f.label)) },
+                    modifier = Modifier.testTag("askFilter_${f.name}"),
+                )
+            }
             // the categories, each on or off (web: `toggleCategory`); one asked for by a word
             // in the search ("Metzger") has no chip of its own: it comes first while chosen
             for (c in ui.categories.filter { it.searchOnly } + Category.entries.filter { !it.searchOnly }) {
@@ -926,10 +964,14 @@ private fun nearbyFilterLabel(filter: NearbyFilter, language: String): String? =
 private fun NearbyFilterChips(vm: AppViewModel, ui: UiState) {
     val language = vm.strings.language
     val base = ui.categoryFilterBase
-    val options = remember(base, ui.nearbyFilters, language) {
+    val ask = ui.nearbyAsk
+    val options = remember(base, ui.nearbyFilters, language, ask) {
+        // not a second chip for what the search asked ("Vegan" twice)
+        val asked = ask?.activeFilters.orEmpty().map { NearbyFilter(FilterGroup.ATTR, it.name) } +
+            listOfNotNull(ask?.activeCuisine?.let { NearbyFilter(FilterGroup.CUISINE, it.id) })
         filterOptions(base, ui.nearbyFilters) { f ->
             f.group != FilterGroup.KIND || kindLabel("x=${f.value}", language) != null
-        }
+        }.filter { it.filter !in asked || it.filter in ui.nearbyFilters }
     }
     if (!ui.categoryRanked && options.isEmpty()) return
     Row(
