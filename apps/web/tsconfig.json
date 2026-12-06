@@ -5,5 +5,13 @@
     "jsx": "react-jsx",
     "types": ["vite/client", "geojson"]
   },
-  "include": ["src", "e2e", "scripts", "vite.config.ts", "playwright.config.ts"]
+  "include": [
+    "src",
+    "e2e",
+    "scripts",
+    "vite.config.ts",
+    "playwright.config.ts",
+    "dev-server.ts",
+    "dev-server.test.ts"
+  ]
 }

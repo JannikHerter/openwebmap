@@ -192,6 +192,14 @@ pnpm --filter @openwebmap/web test:e2e        # e2e against the dev server (desk
 pnpm --filter @openwebmap/web build && pnpm --filter @openwebmap/web test:e2e:prod   # built app via :8080
 ```
 
+In a git worktree the dev server runs on a port of its own (15200–15999, from the checkout's
+path; `pnpm --filter @openwebmap/web dev-url` prints it, `OWM_WEB_PORT` sets it), so dev
+servers and e2e runs of several worktrees don't mix (`vite preview`: 4173, in a worktree the
+path's dev port + 1000, even with `OWM_WEB_PORT`; `vite preview --port` sets it). `test:e2e` refuses a dev server that
+serves another checkout. `test:e2e:prod` goes through the gateway, which serves the
+`apps/web/dist` of the checkout that ran `pnpm infra:up`: from a worktree it tests that
+build, not the worktree's.
+
 Parser tests use trimmed real feed samples in `apps/traffic/test/fixtures/`. When a feed
 changes format, refresh the fixture and fix the parser.
 

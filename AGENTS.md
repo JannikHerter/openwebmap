@@ -54,7 +54,9 @@ pnpm check              # lint + typecheck + unit tests — run before every com
 pnpm lint / pnpm fix    # Biome (lint + format)
 pnpm typecheck
 pnpm test               # Vitest (all workspaces)
-pnpm dev:web            # web app on http://localhost:5173 (needs the gateway on :8080)
+pnpm dev:web            # web app on http://localhost:5173, in a git worktree on its own port
+                        # (needs the gateway on :8080)
+pnpm --filter @openwebmap/web dev-url   # this checkout's dev server URL
 pnpm dev:traffic        # traffic service on :8090 with file watching
 pnpm dev:places         # places service on :8091 with file watching
 pnpm dev:transit        # transit service on :8096 (needs Valhalla :8002 and MOTIS :8095)
@@ -126,8 +128,8 @@ First-time data setup is described in `docs/development.md`.
   `apps/android` changes; on a device of your own use `connected-test.sh`, always with a
   serial: without one Gradle runs on every connected device, a personal phone included. Try
   navigation with Settings → "Simulated drive". Android Auto: `docs/android.md#android-auto`.
-- Web app: `pnpm dev:web` and open http://localhost:5173. Add `?simulate=1` to the URL to
-  simulate driving along a route in navigation mode.
+- Web app: `pnpm dev:web` and open http://localhost:5173 (in a worktree: the URL `dev-url`
+  prints). Add `?simulate=1` to the URL to simulate driving along a route in navigation mode.
 
 ## Adding a traffic source
 
@@ -153,6 +155,13 @@ First-time data setup is described in `docs/development.md`.
   sprite is `/map-sprites/<version>/*` (part of the web app). Check
   production changes with `pnpm --filter @openwebmap/web build && scripts/ci/smoke-gateway.sh`
   and `test:e2e:prod`.
+- **Git worktrees.** Each checkout has its own Vite port (`apps/web/dev-server.ts`: 5173 for
+  the main checkout, 15200–15999 from the path for a worktree, `OWM_WEB_PORT` overrides).
+  `test:e2e`, `screenshot`, `reference-views` and `perf` use it and refuse another checkout's
+  server (a URL given to a script isn't checked). `vite preview` likewise: 4173, in a worktree
+  the path's dev port + 1000 (`--port` overrides). The gateway on :8080 is shared: it serves
+  the `apps/web/dist` of the checkout that started it (normally the main one), so
+  **`test:e2e:prod` from a worktree tests main's build, not yours**.
 - Don't hammer public feeds. Respect each source's update interval (see `pollIntervalS`).
   The same goes for the imagery publishers: keep the per-publisher limits in
   `apps/places/src/imagery-cache.ts`, and check a new source's licence first
