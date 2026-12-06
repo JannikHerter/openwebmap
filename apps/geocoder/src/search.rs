@@ -231,23 +231,37 @@ fn is_postcode_word(w: &str) -> bool {
 
 /// Street words that German writes apart after a place's adjective ("Rastatter Straße",
 /// "Berliner Platz", "Frankfurter Allee"), folded.
-const STREET_WORDS: [&str; 9] =
-    ["strasse", "weg", "platz", "allee", "ring", "damm", "gasse", "ufer", "chaussee"];
+const STREET_WORDS: [&str; 11] = [
+    "strasse",
+    "weg",
+    "platz",
+    "allee",
+    "ring",
+    "damm",
+    "gasse",
+    "ufer",
+    "chaussee",
+    "landstrasse",
+    "heerstrasse",
+];
 
 /// The query with each street name typed as one word ("rastatterstrasse") written apart
 /// ("rastatter strasse"), or None if it has no such word: a stem of at least four letters
 /// ending in "-er" followed by a street word. The word still being typed (the last one, with
 /// `last_partial`) may end in the start of one: "str" or at least four letters ("berlinerplat").
-/// A complete word must end in the whole street word: "daimlerstr 6" is "Daimlerstraße 6", not
-/// "Gottlieb-Daimler-Straße 6", and "amsterdam" no "amster dam".
-fn split_street_words(words: &[String], last_partial: bool) -> Option<Vec<String>> {
+/// A complete word must end in the whole street word, or in the abbreviation "str" when
+/// `abbreviated` (nothing matched well as typed): "daimlerstr 6" is "Daimlerstraße 6", not
+/// "Gottlieb-Daimler-Straße 6", and "amsterdam" no "amster dam". At most MAX_QUERY_WORDS words.
+fn split_street_words(words: &[String], last_partial: bool, abbreviated: bool) -> Option<Vec<String>> {
     let split_one = |w: &str, typing: bool| -> Option<(String, String)> {
         let chars: Vec<char> = w.chars().collect();
-        // the shortest street word first: "...erstrasse" is "...er" + "strasse"
-        (4..=chars.len().saturating_sub(3)).rev().find_map(|i| {
+        // the longest street word first: "bremerheerstrasse" is "bremer" + "heerstrasse"
+        (4..=chars.len().saturating_sub(3)).find_map(|i| {
             let (stem, rest): (String, String) = (chars[..i].iter().collect(), chars[i..].iter().collect());
             let street = STREET_WORDS.iter().any(|s| {
-                *s == rest || (typing && s.starts_with(rest.as_str()) && (rest == "str" || rest.len() >= 4))
+                *s == rest
+                    || (s.starts_with(rest.as_str())
+                        && ((typing && (rest == "str" || rest.len() >= 4)) || (abbreviated && rest == "str")))
             });
             (stem.ends_with("er") && stem.chars().all(char::is_alphabetic) && street).then_some((stem, rest))
         })
@@ -255,7 +269,8 @@ fn split_street_words(words: &[String], last_partial: bool) -> Option<Vec<String
     let mut out = Vec::with_capacity(words.len() + 1);
     let mut any = false;
     for (i, w) in words.iter().enumerate() {
-        match split_one(w, last_partial && i + 1 == words.len()) {
+        let room = out.len() + (words.len() - i) < MAX_QUERY_WORDS;
+        match split_one(w, last_partial && i + 1 == words.len()).filter(|_| room) {
             Some((stem, rest)) => {
                 out.push(stem);
                 out.push(rest);
@@ -640,7 +655,7 @@ pub fn search(e: &Engine, p: &SearchParams) -> Vec<Hit> {
     // a street name typed as one word ("Rastatterstraße") is found written apart too
     // ("Rastatter Straße", as German writes streets named after a place), after the same name
     // as typed
-    if let Some(split) = split_street_words(&words, ctx.last_partial).filter(|_| !past_deadline()) {
+    if let Some(split) = split_street_words(&words, ctx.last_partial, !strong).filter(|_| !past_deadline()) {
         let sraw = split.join(" ") + if ctx.last_partial { "" } else { " " };
         let typing = if ctx.last_partial && split.last() != words.last() { 2 } else { ctx.typing };
         let sctx = Ctx {
@@ -657,7 +672,8 @@ pub fn search(e: &Engine, p: &SearchParams) -> Vec<Hit> {
         let (mut sfound, sreadings) = gather(&sctx, p, &searcher, short);
         sfound.retain(|id, _| !seen.contains(id));
         if !sfound.is_empty() {
-            let sq = rerank::Query::new(&sraw);
+            // with the original's comma (the reranker's "multi term" query)
+            let sq = rerank::Query::new(&format!("{}{sraw}", if q.multi_term { "," } else { "" }));
             let (mut more, sstrong) =
                 score(e, p, &sctx, &sq, &sfound, &sreadings, bias.as_ref(), short, false);
             for h in &mut more {
@@ -1990,12 +2006,25 @@ mod tests {
     #[test]
     fn street_words_written_apart() {
         let w = |s: &str| text::words_folded(&text::fold(s), false);
-        let split = |s: &str| split_street_words(&w(s), !s.ends_with(' ')).map(|v| v.join(" "));
+        let split = |s: &str| split_street_words(&w(s), !s.ends_with(' '), false).map(|v| v.join(" "));
         assert_eq!(split("Rastatterstraße").as_deref(), Some("rastatter strasse"));
         assert_eq!(split("Rastatterstraße ").as_deref(), Some("rastatter strasse"));
         assert_eq!(split("Rastatterstraße 5").as_deref(), Some("rastatter strasse 5"));
         assert_eq!(split("Frankfurterallee Berlin").as_deref(), Some("frankfurter allee berlin"));
         assert_eq!(split("Kölnerweg").as_deref(), Some("kolner weg"));
+        assert_eq!(split("Frankfurterlandstraße").as_deref(), Some("frankfurter landstrasse"));
+        assert_eq!(split("Bremerheerstraße").as_deref(), Some("bremer heerstrasse"));
+        // the abbreviation of a complete word when nothing matched well as typed
+        let abbr = |s: &str| split_street_words(&w(s), true, true).map(|v| v.join(" "));
+        assert_eq!(abbr("Rastatterstr 7").as_deref(), Some("rastatter str 7"));
+        assert_eq!(abbr("Berlinerpl 7"), None);
+        // no more than MAX_QUERY_WORDS words
+        let many: Vec<String> =
+            std::iter::repeat_n("rastatterstrasse".to_string(), MAX_QUERY_WORDS - 1).collect();
+        assert_eq!(split_street_words(&many, true, false).map(|v| v.len()), Some(MAX_QUERY_WORDS));
+        let full: Vec<String> =
+            std::iter::repeat_n("rastatterstrasse".to_string(), MAX_QUERY_WORDS).collect();
+        assert_eq!(split_street_words(&full, true, false), None);
         // while it is being typed: the start of a street word
         assert_eq!(split("rastatterstr").as_deref(), Some("rastatter str"));
         assert_eq!(split("Berlinerplat").as_deref(), Some("berliner plat"));

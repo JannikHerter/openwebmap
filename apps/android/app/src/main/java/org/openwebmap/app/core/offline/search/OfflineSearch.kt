@@ -219,24 +219,28 @@ internal fun hnReadings(words: List<String>): List<Triple<Int, String, List<Stri
  * Street words that German writes apart after a place's adjective ("Rastatter Straße",
  * "Berliner Platz", "Frankfurter Allee"), folded.
  */
-private val STREET_WORDS = listOf("strasse", "weg", "platz", "allee", "ring", "damm", "gasse", "ufer", "chaussee")
+private val STREET_WORDS = listOf("strasse", "weg", "platz", "allee", "ring", "damm", "gasse", "ufer", "chaussee", "landstrasse", "heerstrasse")
 
 /**
  * The query with each street name typed as one word ("rastatterstrasse") written apart
  * ("rastatter strasse"), or null if it has no such word: a stem of at least four letters
  * ending in "-er" followed by a street word. The word still being typed (the last one, with
  * `lastPartial`) may end in the start of one: "str" or at least four letters ("berlinerplat").
- * A complete word must end in the whole street word: "daimlerstr 6" is "Daimlerstraße 6", not
- * "Gottlieb-Daimler-Straße 6", and "amsterdam" no "amster dam". (search.rs `split_street_words`)
+ * A complete word must end in the whole street word, or in the abbreviation "str" when
+ * `abbreviated` (nothing matched well as typed): "daimlerstr 6" is "Daimlerstraße 6", not
+ * "Gottlieb-Daimler-Straße 6", and "amsterdam" no "amster dam". At most MAX_QUERY_WORDS words.
+ * (search.rs `split_street_words`)
  */
-internal fun splitStreetWords(words: List<String>, lastPartial: Boolean): List<String>? {
+internal fun splitStreetWords(words: List<String>, lastPartial: Boolean, abbreviated: Boolean): List<String>? {
     fun splitOne(w: String, typing: Boolean): Pair<String, String>? {
         val cps = w.codePoints().toArray()
-        // the shortest street word first: "...erstrasse" is "...er" + "strasse"
-        for (i in cps.size - 3 downTo 4) {
+        // the longest street word first: "bremerheerstrasse" is "bremer" + "heerstrasse"
+        for (i in 4..cps.size - 3) {
             val stem = String(cps, 0, i)
             val rest = String(cps, i, cps.size - i)
-            val street = STREET_WORDS.any { it == rest || (typing && it.startsWith(rest) && (rest == "str" || rest.length >= 4)) }
+            val street = STREET_WORDS.any {
+                it == rest || (it.startsWith(rest) && ((typing && (rest == "str" || rest.length >= 4)) || (abbreviated && rest == "str")))
+            }
             if (stem.endsWith("er") && stem.codePoints().allMatch { Character.isAlphabetic(it) } && street) return stem to rest
         }
         return null
@@ -244,7 +248,8 @@ internal fun splitStreetWords(words: List<String>, lastPartial: Boolean): List<S
     val out = ArrayList<String>(words.size + 1)
     var any = false
     for ((i, w) in words.withIndex()) {
-        val split = splitOne(w, lastPartial && i + 1 == words.size)
+        val room = out.size + (words.size - i) < MAX_QUERY_WORDS
+        val split = if (room) splitOne(w, lastPartial && i + 1 == words.size) else null
         if (split != null) {
             out += split.first
             out += split.second
@@ -476,7 +481,7 @@ class OfflineSearch(val index: RegionIndex) {
         // a street name typed as one word ("Rastatterstraße") is found written apart too
         // ("Rastatter Straße", as German writes streets named after a place), after the same name
         // as typed
-        splitStreetWords(words, lastPartial)?.let { split ->
+        splitStreetWords(words, lastPartial, !strong)?.let { split ->
             val sraw = split.joinToString(" ") + if (lastPartial) "" else " "
             // the stem of a word being typed isn't complete either ("rastatter" of
             // "rastatterstraße"): as typed, the same name would score the same
@@ -485,7 +490,9 @@ class OfflineSearch(val index: RegionIndex) {
             val (sfound, sreadings) = gather(p, sctx, short, includes, hasBias, cells)
             sfound.keys.removeAll(seen)
             if (sfound.isNotEmpty()) {
-                val (more, sstrong) = score(p, sctx, RerankQuery(sraw), sfound, sreadings, bias, short, false)
+                // with the original's comma (the reranker's "multi term" query)
+                val sq = RerankQuery((if (q.multiTerm) "," else "") + sraw)
+                val (more, sstrong) = score(p, sctx, sq, sfound, sreadings, bias, short, false)
                 for (h in more) h.score -= W.SPLIT
                 strong = strong || sstrong
                 seen += sfound.keys
