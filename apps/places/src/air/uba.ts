@@ -1,4 +1,4 @@
-import type { AirComponent, AirQuality } from "@openwebmap/shared";
+import type { AirComponent, AirQuality, AirStation } from "@openwebmap/shared";
 import { distanceM } from "@openwebmap/shared/geo";
 
 /**
@@ -178,6 +178,28 @@ export class AirQualityStore {
 
   stop(): void {
     clearInterval(this.timer);
+  }
+
+  /** Every station with a recent reading (the map layer). */
+  recent(): AirStation[] {
+    const now = this.now();
+    const out: AirStation[] = [];
+    for (const station of this.stations) {
+      const reading = this.readings.get(station.id);
+      if (!reading || now - Date.parse(reading.measuredAt) > MAX_AGE_MS) continue;
+      out.push({
+        id: `uba:${station.id}`,
+        name: station.name,
+        lon: station.lon,
+        lat: station.lat,
+        index: reading.index,
+        measuredAt: reading.measuredAt,
+        components: reading.components,
+        source: "Umweltbundesamt",
+        license: "dl-de/by-2-0",
+      });
+    }
+    return out;
   }
 
   /** The nearest station with a recent reading, within 15 km. */

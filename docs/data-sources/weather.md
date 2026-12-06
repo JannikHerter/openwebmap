@@ -112,4 +112,29 @@ translated warning type and time only.
 - **Not included:** Netherlands — Luchtmeetnet's API works (`api.luchtmeetnet.nl/open_api`,
   fair use 100 requests / 5 min), but neither the API docs nor luchtmeetnet.nl state a
   licence (checked 2026-11-25; RIVM's StatLine tables of the same network are CC BY 4.0).
-  Ask RIVM before adding it. Luxembourg: no open real-time feed found.
+  Ask RIVM before adding it (asked 2026-12-05, licence-requests.md). Luxembourg: see below.
+
+### Map layer ("Air quality" in the layer picker)
+
+A dot per measuring station in the index colour, the five levels as a legend, and on click
+what was measured there (time, components, publisher, licence). `GET
+/api/places/v1/air/stations` lists every station with a reading of at most 4 h (DE + BE,
+~540 stations, 180 kB or 20 kB gzipped, `max-age=600`). It comes from the hourly polls above, so
+the layer adds **no requests to the publishers**; the browser refreshes it every 15 minutes
+while the layer is on and the tab is visible.
+
+**Measured, not modelled.** Nothing is drawn between stations, and the legend says so
+("Nothing is estimated between them"). Google's layer is a coloured surface everywhere; a
+surface is a model's estimate (interpolation or a chemistry-transport model), and drawn in
+the same colours as the measurements it reads as if it were measured. A surface would need
+to be a separate, labelled mode. Options checked on 2026-12-06:
+
+| Source | What | Licence / access | Fit |
+|---|---|---|---|
+| **CAMS European air quality** (Copernicus, ECMWF) | Ensemble median, 0.1° (~10 km), hourly, analysis (assimilates the station data) + 4-day forecast; NO2, O3, PM10, PM2.5, … | The ADS dataset page says CC BY; numerical data from the **Atmosphere Data Store needs a free account** and API key. ECMWF's WMS (`eccharts.ecmwf.int/wms/?token=public`) has `composition_europe_{no2,o3,pm10,pm2p5}_{analysis,forecast}_surface`, but its capabilities say "Registered users only": don't build on the public token | The only surface covering all four countries. Needs a daily ADS download (region subset, a few MB) rendered to images by the places service like the radar. Phase 2, after registration |
+| **IRCEL-CELINE RIO** | Interpolated 4 × 4 km, hourly (`https://geo.irceline.be/rio/wms`, layers `no2_hmean`, `o3_hmean`, `pm10_hmean`, `pm25_hmean`, `*_belaqi_rio_value`) | CC BY 4.0 (WMS AccessConstraints) | Belgium only: a surface that stops at the border |
+| **Luxembourg** (Administration de l'environnement, data.public.lu) | "Air Quality – Telemetric network": 8 stations, hourly values, its own index; "Geostatistical interpolation": 1 km grid | CC0 | Uploaded **once a day** (~22:00 UTC; monthly JSON whose URL changes with each upload, coordinates in LUREF/EPSG:2169), so up to a day old: not "now". Could be shown as older readings |
+| **UBA maps** | Assessment maps (optimal interpolation of RCG model + stations) on umweltbundesamt.de | No live open service found | — |
+| **Luchtmeetnet** (NL) | Stations, hourly; also Luchtmeetnet's own model maps | No stated licence; asked 2026-12-05 | Add as stations once the licence is clear |
+| **EEA up-to-date data / European AQ Index** | All EU stations incl. NL and LU, hourly (E2a, unvalidated) | Parquet download API; no licence statement found for E2a; EEA's map services were down on 2026-12-06 | A possible route to NL/LU stations: check the terms |
+

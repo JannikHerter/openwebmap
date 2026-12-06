@@ -644,6 +644,26 @@ export interface AirQualityResponse {
   air?: AirQuality;
 }
 
+/** One measuring station with a recent reading (the map layer, /v1/air/stations). */
+export interface AirStation {
+  /** Unique across sources, e.g. "uba:2201", "ircel:1234". */
+  id: string;
+  name: string;
+  lon: number;
+  lat: number;
+  /** Same scale as {@link AirQuality.index}. */
+  index: number;
+  measuredAt: string;
+  components: AirComponent[];
+  source: string;
+  license: string;
+}
+
+export interface AirStationsResponse {
+  /** Stations whose latest reading is at most four hours old (measured values, not a model). */
+  stations: AirStation[];
+}
+
 // --- Rain radar (apps/places /v1/radar) ---------------------------------------------------
 
 export interface RadarFrame {

@@ -98,6 +98,7 @@ import {
   Volume2,
   VolumeX,
   Wifi,
+  Wind,
   X,
 } from "lucide-react";
 import { custom } from "./customIcons.ts";
@@ -202,6 +203,7 @@ const icons: Record<string, LucideIcon> = {
   "volume-off": VolumeX,
   pause: Pause,
   rain: CloudRain,
+  air: Wind,
   card: CreditCard,
   mail: Mail,
   wikipedia: BookOpenText,

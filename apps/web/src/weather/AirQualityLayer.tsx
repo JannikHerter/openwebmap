@@ -1,0 +1,211 @@
+import type { AirStation, AirStationsResponse } from "@openwebmap/shared";
+import type * as maplibregl from "maplibre-gl";
+import type { GeoJSONSource, MapLayerMouseEvent } from "maplibre-gl";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { formatTime } from "../lib/format.ts";
+import { withTimeout } from "../lib/http.ts";
+import { type MessageKey, t } from "../lib/i18n.ts";
+import { isDark } from "../lib/theme.ts";
+import { gl } from "../map/gl.ts";
+import { useMapLayers } from "../map/layers.ts";
+import { useMap } from "../map/MapView.tsx";
+import { LABELS_START_LAYER } from "../map/style.ts";
+import { AIR_COLORS, AIR_LEVELS, newestReading, stationsToGeoJson } from "./air.ts";
+
+const SOURCE = "owm-air";
+const AIR_LAYER = "owm-air-stations";
+/** The stations are polled hourly by the places service; a quarter hour is fresh enough. */
+const REFRESH_MS = 15 * 60_000;
+
+const SOURCE_NAMES: Record<string, MessageKey> = {
+  Umweltbundesamt: "airAttribution",
+  "IRCEL-CELINE": "airAttributionBe",
+};
+
+function el(tag: string, className?: string, text?: string): HTMLElement {
+  const node = document.createElement(tag);
+  if (className) node.className = className;
+  if (text) node.textContent = text;
+  return node;
+}
+
+/** Popup DOM, built with textContent only (station names come from the publishers). */
+function stationPopup(s: AirStation): HTMLElement {
+  const root = el("div", "air-popup");
+  const head = el("div", "air-popup-head");
+  const dot = el("span", `air-dot air-${s.index}`);
+  dot.setAttribute("aria-hidden", "true");
+  head.append(dot, el("span", undefined, `${t("airQuality")}: `));
+  head.append(el("strong", undefined, t(AIR_LEVELS[s.index] ?? "airModerate")));
+  root.append(head);
+  root.append(el("div", undefined, s.name));
+  root.append(el("div", "muted", t("airMeasuredAt", { time: formatTime(new Date(s.measuredAt)) })));
+  if (s.components.length)
+    root.append(
+      el("div", "muted", s.components.map((c) => `${c.code} ${c.value} ${c.unit}`).join(" · ")),
+    );
+  const source = SOURCE_NAMES[s.source];
+  root.append(el("div", "source", `${source ? t(source) : s.source} (${s.license})`));
+  return root;
+}
+
+function addLayer(map: maplibregl.Map) {
+  if (map.getSource(SOURCE)) return;
+  map.addSource(SOURCE, {
+    type: "geojson",
+    data: { type: "FeatureCollection", features: [] },
+    attribution: `${t("attrAir")} Umweltbundesamt (dl-de/by-2-0), IRCEL-CELINE (CC BY 4.0)`,
+  });
+  const dark = isDark();
+  const before = map.getLayer(LABELS_START_LAYER) ? LABELS_START_LAYER : undefined;
+  map.addLayer(
+    {
+      id: AIR_LAYER,
+      type: "circle",
+      source: SOURCE,
+      metadata: { "owm:below-labels": true },
+      paint: {
+        "circle-color": [
+          "match",
+          ["get", "index"],
+          ...AIR_COLORS.flatMap((c, i) => [i, c]),
+          "#888888",
+        ] as never,
+        "circle-radius": ["interpolate", ["linear"], ["zoom"], 5, 3.5, 9, 6, 14, 9],
+        // the light colours (very good, good) need an edge on a light map, very poor on a dark one
+        "circle-stroke-color": dark ? "rgba(255, 255, 255, 0.75)" : "rgba(17, 24, 39, 0.55)",
+        "circle-stroke-width": ["interpolate", ["linear"], ["zoom"], 5, 0.75, 12, 1.5],
+      },
+    },
+    before,
+  );
+}
+
+/**
+ * Air quality layer: the index measured at each station (Umweltbundesamt, IRCEL-CELINE), a dot
+ * per station in the index colour. Only measurements: nothing is drawn between stations, so
+ * the map doesn't show a model as if it were measured (docs/data-sources/weather.md).
+ */
+export function AirQualityLayer() {
+  const map = useMap();
+  const [layers] = useMapLayers();
+  const on = layers.air;
+  const [stations, setStations] = useState<AirStation[]>();
+  const [failed, setFailed] = useState(false);
+  const controller = useRef<AbortController | undefined>(undefined);
+
+  const load = useCallback(() => {
+    controller.current?.abort();
+    const c = new AbortController();
+    controller.current = c;
+    fetch("/api/places/v1/air/stations", { signal: withTimeout(c.signal) })
+      .then((r) => {
+        if (!r.ok) throw new Error(`air: HTTP ${r.status}`);
+        return r.json() as Promise<AirStationsResponse>;
+      })
+      .then((body) => {
+        setStations(Array.isArray(body.stations) ? body.stations : []);
+        setFailed(false);
+      })
+      .catch((err: unknown) => {
+        if (!c.signal.aborted && (err as Error).name !== "AbortError") setFailed(true);
+      });
+  }, []);
+
+  // load while on, and again every quarter hour while the tab is visible
+  useEffect(() => {
+    if (!on) return;
+    load();
+    const timer = setInterval(() => !document.hidden && load(), REFRESH_MS);
+    return () => {
+      clearInterval(timer);
+      controller.current?.abort();
+    };
+  }, [on, load]);
+
+  // the map layer (again after a style swap, e.g. light ↔ dark)
+  useEffect(() => {
+    if (!map || !on) return;
+    const data = stationsToGeoJson(stations ?? []);
+    const add = () => {
+      addLayer(map);
+      (map.getSource(SOURCE) as GeoJSONSource | undefined)?.setData(data);
+    };
+    add();
+    map.on("style.load", add);
+    return () => {
+      map.off("style.load", add);
+    };
+  }, [map, on, stations]);
+
+  // a click on a dot: what was measured there
+  useEffect(() => {
+    if (!map || !on) return;
+    const popup = new gl.Popup({ closeButton: true, maxWidth: "280px" });
+    const onClick = (e: MapLayerMouseEvent) => {
+      const f = e.features?.[0];
+      if (f?.geometry.type !== "Point") return;
+      let station: AirStation;
+      try {
+        station = JSON.parse(String(f.properties.station)) as AirStation;
+      } catch {
+        return;
+      }
+      popup
+        .setLngLat(f.geometry.coordinates as [number, number])
+        .setDOMContent(stationPopup(station))
+        .addTo(map);
+    };
+    const pointer = () => {
+      map.getCanvas().style.cursor = "pointer";
+    };
+    const unpointer = () => {
+      map.getCanvas().style.cursor = "";
+    };
+    map.on("click", AIR_LAYER, onClick);
+    map.on("mouseenter", AIR_LAYER, pointer);
+    map.on("mouseleave", AIR_LAYER, unpointer);
+    return () => {
+      popup.remove();
+      map.off("click", AIR_LAYER, onClick);
+      map.off("mouseenter", AIR_LAYER, pointer);
+      map.off("mouseleave", AIR_LAYER, unpointer);
+    };
+  }, [map, on]);
+
+  // off: remove it
+  useEffect(() => {
+    if (!map || on) return;
+    if (map.getLayer(AIR_LAYER)) map.removeLayer(AIR_LAYER);
+    if (map.getSource(SOURCE)) map.removeSource(SOURCE);
+  }, [map, on]);
+
+  if (!on) return null;
+  const className = `radar-bar air-legend${layers.radar ? " above-radar" : ""}`;
+  if (failed && !stations)
+    return (
+      <div className={className} role="alert">
+        <span>{t("airUnavailable")}</span>{" "}
+        <button type="button" className="link-button" onClick={load}>
+          {t("tryAgain")}
+        </button>
+      </div>
+    );
+  const newest = newestReading(stations ?? []);
+  return (
+    <section className={className} aria-label={t("airQuality")}>
+      <ol className="air-scale" aria-label={t("airLegend")}>
+        {AIR_LEVELS.map((key, i) => (
+          <li key={key}>
+            <span className={`air-swatch air-${i}`} aria-hidden />
+            {t(key)}
+          </li>
+        ))}
+      </ol>
+      <p className="air-note">
+        {t("airLayerNote")}
+        {newest ? ` · ${t("airLatest", { time: formatTime(new Date(newest)) })}` : ""}
+      </p>
+    </section>
+  );
+}

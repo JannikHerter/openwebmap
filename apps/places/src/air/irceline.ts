@@ -1,4 +1,4 @@
-import type { AirComponent, AirQuality } from "@openwebmap/shared";
+import type { AirComponent, AirQuality, AirStation } from "@openwebmap/shared";
 import { distanceM } from "@openwebmap/shared/geo";
 
 /**
@@ -144,6 +144,24 @@ export class IrcelStore {
 
   stop(): void {
     clearInterval(this.timer);
+  }
+
+  /** Every station with a recent reading (the map layer). */
+  recent(): AirStation[] {
+    const now = this.now();
+    return this.stations
+      .filter((s) => now - Date.parse(s.measuredAt) <= MAX_AGE_MS && s.components.length)
+      .map((s) => ({
+        id: `ircel:${s.id}`,
+        name: s.name,
+        lon: s.lon,
+        lat: s.lat,
+        index: s.index,
+        measuredAt: s.measuredAt,
+        components: s.components,
+        source: "IRCEL-CELINE",
+        license: "CC BY 4.0",
+      }));
   }
 
   /** The nearest station with a recent reading, within 15 km. */

@@ -1,6 +1,11 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { RESPONSE_ALREADY_SENT } from "@hono/node-server/utils/response";
-import type { AirQuality, ImagerySourcesResponse, StreetPictureResponse } from "@openwebmap/shared";
+import type {
+  AirQuality,
+  AirStationsResponse,
+  ImagerySourcesResponse,
+  StreetPictureResponse,
+} from "@openwebmap/shared";
 import { distanceM } from "@openwebmap/shared/geo";
 import { clientKey, isPrivateAddress } from "@openwebmap/shared/limits";
 import { decodePolyline } from "@openwebmap/shared/polyline";
@@ -109,7 +114,7 @@ export function createApp(
     /** The newest Android app release; without it /v1/android/latest answers 404. */
     android?: Pick<AndroidReleases, "latest" | "releasesPage">;
     /** Air quality providers (one per country); the nearest station wins. */
-    air?: Array<Pick<AirQualityStore, "at">>;
+    air?: Array<Pick<AirQualityStore, "at" | "recent">>;
     live?: { shares: LiveShares; limiter: NoteLimiter };
     /** Per-client limits on the endpoints that can make us call other services. */
     limits?: { lookups: RateLimiter; tiles: RateLimiter };
@@ -569,6 +574,17 @@ export function createApp(
       );
     c.header("cache-control", "public, max-age=600");
     return c.json(air ? { air } : {});
+  });
+
+  /**
+   * Every station with a reading from the last four hours (DE, BE), for the map layer. From
+   * the hourly polls above: no request to the publishers. Small (~540 stations, ~20 kB
+   * compressed), so the whole region in one answer the HTTP caches can share.
+   */
+  app.get("/v1/air/stations", (c) => {
+    const body: AirStationsResponse = { stations: (deps.air ?? []).flatMap((s) => s.recent()) };
+    c.header("cache-control", "public, max-age=600");
+    return c.json(body);
   });
 
   /** Rain radar frames (DWD): the last hour and the two-hour forecast. */

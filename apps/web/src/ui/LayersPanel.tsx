@@ -81,6 +81,13 @@ export function LayersPanel({
       toggle: () => setLayers({ radar: !layers.radar }),
     },
     {
+      id: "air",
+      icon: "air",
+      label: t("airQuality"),
+      on: layers.air,
+      toggle: () => setLayers({ air: !layers.air }),
+    },
+    {
       id: "contours",
       icon: "contours",
       label: t("layerContours"),
