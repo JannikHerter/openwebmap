@@ -1073,7 +1073,9 @@ pub struct Weights {
     pub k_global: usize,
     pub k_local: usize,
     /// no typo search when a candidate matched every word and the name this well (anywhere /
-    /// near the location bias)
+    /// near the location bias). Near was 0.3, but "near" is relative to the zoom: on a wide
+    /// view (zoom 8: 265 km) it covers the region, and a weak match there ("Berliner Hütte" in
+    /// Dommershausen for "berliner domm") kept the typo search from finding the Berliner Dom
     pub strong_far: f64,
     pub strong_near: f64,
     /// selection bonus when a name starts with the query (Photon's name.prefix match)
@@ -1151,7 +1153,7 @@ impl Default for Weights {
             dupes: 1.0,
             dupes_nearest: 0.0,
             strong_far: 0.5,
-            strong_near: 0.3,
+            strong_near: 0.5,
             local_exact: 1.0,
         }
     }

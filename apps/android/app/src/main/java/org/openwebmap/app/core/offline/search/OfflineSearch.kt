@@ -326,7 +326,8 @@ internal object W {
     const val PREFIX_LEN = 8
     const val DUPES = 1.0
     const val STRONG_FAR = 0.5
-    const val STRONG_NEAR = 0.3
+    /** was 0.3; "near" is relative to the zoom and covers the region on a wide view (search.rs) */
+    const val STRONG_NEAR = 0.5
 }
 
 /** Cell levels (store.rs CELL_LEVELS). */
