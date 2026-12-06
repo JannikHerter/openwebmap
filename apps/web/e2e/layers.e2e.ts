@@ -16,11 +16,7 @@ type DevMap = {
 };
 
 async function mapReady(page: Page) {
-  await page.waitForFunction(
-    () => (window as unknown as { __owmMap?: DevMap }).__owmMap?.loaded(),
-    undefined,
-    { timeout: 30_000 },
-  );
+  await page.waitForFunction(() => (window as unknown as { __owmMap?: DevMap }).__owmMap?.loaded());
 }
 
 function hasLayer(page: Page, id: string) {

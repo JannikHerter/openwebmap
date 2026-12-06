@@ -106,28 +106,33 @@ test("mobile: a long route fits above the bottom sheet (Flensburg → Konstanz)"
 
 test("mobile: route and traffic toggle stay above the bottom sheet", async ({ page, isMobile }) => {
   test.skip(!isMobile, "mobile layout only");
-  await page.goto("/?dir=9.9858,53.4600;10.0517,53.4012&names=Harburg|Seevetal&mode=auto");
+  // the map starts in Berlin: the markers are only on the screen once it has fitted the route
+  await page.goto(
+    "/?dir=9.9858,53.4600;10.0517,53.4012&names=Harburg|Seevetal&mode=auto#map=12/52.52/13.405",
+  );
   await expect(page.locator(".route-summary")).toBeVisible({ timeout: 20_000 });
   const sheetTop = async () => (await page.locator(".panel").boundingBox())?.y ?? 0;
-  const bottom = async (selector: string | Locator) => {
-    const box = await (typeof selector === "string"
-      ? page.locator(selector)
-      : selector
-    ).boundingBox();
-    return box ? box.y + box.height : Number.POSITIVE_INFINITY;
+  const width = page.viewportSize()?.width ?? 0;
+  /** On the screen and above the sheet. */
+  const shown = async (locator: Locator) => {
+    const box = await locator.boundingBox();
+    return (
+      !!box &&
+      box.y >= 0 &&
+      box.x >= 0 &&
+      box.x + box.width <= width &&
+      box.y + box.height <= (await sheetTop())
+    );
   };
   // once the map has fitted the route (an animation, again after the sheet grew)
   await expect
-    .poll(async () => {
-      const top = await sheetTop();
-      return {
-        start: (await bottom(".marker.start")) <= top,
-        end: (await bottom(".marker.end")) <= top,
-      };
-    })
+    .poll(async () => ({
+      start: await shown(page.locator(".marker.start")),
+      end: await shown(page.locator(".marker.end")),
+    }))
     .toEqual({ start: true, end: true });
   const toggle = page.getByRole("button", { name: "Show live traffic" });
-  expect(await bottom(toggle)).toBeLessThanOrEqual(await sheetTop());
+  expect(await shown(toggle)).toBe(true);
   await toggle.click({ timeout: 5_000 });
 });
 
@@ -158,10 +163,21 @@ test("navigation does not poll traffic on every camera move", async ({ page }) =
       }
     };
   });
-  await page.goto(
-    "/?simulate=1&dir=6.9603,50.9375;6.7735,51.2277&names=Cologne|Düsseldorf&mode=auto",
+  // the requests' deadline is this test's timeout: the held one below must not run out after
+  // 15 s (src/lib/http.ts) on a busy machine and be asked again for that reason
+  await page.addInitScript(() => {
+    AbortSignal.timeout = () => new AbortController().signal;
+  });
+  // traffic of our own, so the requests don't depend on the live service either
+  await page.route(
+    (url) => url.pathname === "/api/traffic/v1/flow/shapes",
+    (route) => route.fulfill({ json: { epoch: "e2e", precision: 5, sources: [], features: [] } }),
   );
-  // once navigating, the traffic speeds come slowly: held back until the camera has moved on
+  await page.route(
+    (url) => url.pathname === "/api/traffic/v1/events",
+    (route) => route.fulfill({ json: { type: "FeatureCollection", features: [] } }),
+  );
+  // once navigating, the speeds come slowly: held back until the camera has moved on
   let navigating = false;
   const asked: Request[] = [];
   let release = () => {};
@@ -171,11 +187,15 @@ test("navigation does not poll traffic on every camera move", async ({ page }) =
   await page.route(
     (url) => url.pathname === "/api/traffic/v1/flow/speeds",
     async (route) => {
-      if (!navigating) return route.continue();
-      asked.push(route.request());
-      await held;
-      await route.continue().catch(() => {}); // given up by the app meanwhile
+      if (navigating) {
+        asked.push(route.request());
+        await held;
+      }
+      await route.fulfill({ json: { epoch: "e2e", speeds: [], measuredAt: {} } }).catch(() => {}); // given up by the app meanwhile
     },
+  );
+  await page.goto(
+    "/?simulate=1&dir=6.9603,50.9375;6.7735,51.2277&names=Cologne|Düsseldorf&mode=auto",
   );
   await page.getByRole("button", { name: "Start", exact: true }).click({ timeout: 20_000 });
   navigating = true;
@@ -190,7 +210,7 @@ test("navigation does not poll traffic on every camera move", async ({ page }) =
   expect(asked.length).toBeGreaterThan(0);
   expect(asked.length).toBeLessThanOrEqual(2);
   release();
-  expect(await asked[asked.length - 1]?.response()).not.toBeNull();
+  expect((await asked[asked.length - 1]?.response())?.ok()).toBe(true);
 });
 
 test("back/forward move between views inside the app", async ({ page }) => {
@@ -387,15 +407,21 @@ test("language setting switches the UI and is remembered", async ({ page }) => {
   await page.goto("/");
   await page.getByRole("button", { name: "Settings" }).click();
   await expect(page.getByRole("radio", { name: "Automatic (browser language)" })).toBeChecked();
-  await page.getByRole("radio", { name: "Deutsch" }).click();
   // the page reloads in the chosen language
+  await Promise.all([
+    page.waitForEvent("load"),
+    page.getByRole("radio", { name: "Deutsch" }).click(),
+  ]);
   await expect(page.getByRole("combobox", { name: "Orte und Adressen suchen" })).toBeVisible();
   await expect(page.locator("html")).toHaveAttribute("lang", "de");
   await page.reload();
   await page.getByRole("button", { name: "Einstellungen" }).click();
   await expect(page.getByRole("radio", { name: "Deutsch" })).toBeChecked();
   // back to the browser language
-  await page.getByRole("radio", { name: "Automatisch (Browsersprache)" }).click();
+  await Promise.all([
+    page.waitForEvent("load"),
+    page.getByRole("radio", { name: "Automatisch (Browsersprache)" }).click(),
+  ]);
   await expect(page.getByRole("combobox", { name: "Search places and addresses" })).toBeVisible();
 });
 

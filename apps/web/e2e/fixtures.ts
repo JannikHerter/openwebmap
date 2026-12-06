@@ -35,12 +35,12 @@ export const test = base.extend<{ settled: undefined }>({
         const { goto, reload } = proto;
         proto.goto = async function (this: Page, ...args: Parameters<Page["goto"]>) {
           const response = await goto.apply(this, args);
-          await codeLoaded(this);
+          await codeLoaded(this, () => reload.call(this));
           return response;
         };
         proto.reload = async function (this: Page, ...args: Parameters<Page["reload"]>) {
           const response = await reload.apply(this, args);
-          await codeLoaded(this);
+          await codeLoaded(this, () => reload.call(this));
           return response;
         };
       }
@@ -83,11 +83,28 @@ export const test = base.extend<{ settled: undefined }>({
 
 const PATCHED = Symbol("owm:settles-navigations");
 
-/** Waits until the dev build has loaded all of its lazily loaded code (src/main.tsx). */
-async function codeLoaded(page: Page): Promise<void> {
-  await page.evaluate(() =>
-    (window as unknown as { __owmLoadAll?: () => Promise<unknown> }).__owmLoadAll?.(),
-  );
+/**
+ * Waits until the dev build has loaded all of its lazily loaded code (src/main.tsx). When the
+ * network drops a module request (ERR_NETWORK_CHANGED), the page is loaded again, as the app
+ * does itself for its users (src/lib/lazy.ts; that reload ends this page too). The test has
+ * done nothing on the page yet.
+ */
+async function codeLoaded(page: Page, reload: () => Promise<unknown>): Promise<void> {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      await page.evaluate(() =>
+        (window as unknown as { __owmLoadAll?: () => Promise<unknown> }).__owmLoadAll?.(),
+      );
+      return;
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err);
+      const dropped = message.includes("Failed to fetch dynamically imported module");
+      const reloaded = message.includes("Execution context was destroyed");
+      if (attempt === 3 || !(dropped || reloaded)) throw err;
+      if (dropped) await reload();
+      else await page.waitForLoadState();
+    }
+  }
 }
 
 /**

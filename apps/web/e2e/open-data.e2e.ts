@@ -20,22 +20,12 @@ type DevMap = {
 const devMap = async (page: Page) => {
   const dev = await page.evaluate(() => !!document.querySelector('script[src="/@vite/client"]'));
   if (!dev) return false;
-  await page.waitForFunction(
-    () => !!(window as never as { __owmMap?: DevMap }).__owmMap,
-    undefined,
-    {
-      timeout: 30_000,
-    },
-  );
+  await page.waitForFunction(() => !!(window as never as { __owmMap?: DevMap }).__owmMap);
   return true;
 };
 
 async function mapReady(page: Page) {
-  await page.waitForFunction(
-    () => (window as unknown as { __owmMap?: DevMap }).__owmMap?.loaded(),
-    undefined,
-    { timeout: 30_000 },
-  );
+  await page.waitForFunction(() => (window as unknown as { __owmMap?: DevMap }).__owmMap?.loaded());
 }
 
 async function openLayers(page: Page) {
