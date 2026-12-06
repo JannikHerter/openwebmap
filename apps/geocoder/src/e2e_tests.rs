@@ -97,7 +97,11 @@ fn builds_and_answers_queries() {
     assert_eq!((p["osm_id"].as_u64(), p["housenumber"].as_str()), (Some(3001), Some("7")));
     // the words written apart next to each other: "Hermann-Müller-Würtz-Straße" is no
     // "Müller Straße"
-    assert_eq!(ids("q=M%C3%BCllerstra%C3%9Fe"), vec![302]);
+    let muller = ids("q=M%C3%BCllerstra%C3%9Fe");
+    assert!(muller[0] == 302 && !muller.contains(&303), "{muller:?}");
+    // … and a complete street word a whole word (the last word, being typed, is a prefix): no
+    // "Müller Straßenbahn" for "Müllerstraße Karlsruhe"
+    assert_eq!(ids("q=M%C3%BCllerstra%C3%9Fe+Karlsruhe"), vec![302]);
     // a comma in the query doesn't put the name written apart before the same name as typed
     assert_eq!(ids("q=rastatterstra%C3%9Fe,")[..2], [301, 300]);
     // written apart, the one-word name isn't found (that would be the reverse split)

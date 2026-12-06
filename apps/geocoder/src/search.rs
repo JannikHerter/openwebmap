@@ -246,8 +246,9 @@ const STREET_WORDS: [&str; 11] = [
 ];
 
 /// The query with each street name typed as one word ("rastatterstrasse") written apart
-/// ("rastatter strasse"), and those two words as phrases ("rastatter strasse"), or None if it
-/// has no such word: a stem of at least four letters ending in "-er" followed by a street
+/// ("rastatter strasse"), and those two words as phrases to find in a name padded with spaces
+/// (" rastatter strasse ", a complete street word as a whole word; " rastatter str" when
+/// abbreviated or being typed), or None if it has no such word: a stem of at least four letters ending in "-er" followed by a street
 /// word. The word still being typed (the last one, with `last_partial`) may end in the start of
 /// one: its abbreviation ("str", "landstr") or at least four letters ("berlinerplat"). A
 /// complete word must end in the whole street word, or in its abbreviation when `abbreviated`
@@ -260,17 +261,19 @@ fn split_street_words(
 ) -> Option<(Vec<String>, Vec<String>)> {
     // "strasse" written "str"
     let abbr = |rest: &str| STREET_WORDS.iter().any(|s| s.strip_suffix("asse") == Some(rest));
-    let split_one = |w: &str, typing: bool| -> Option<(String, String)> {
+    let split_one = |w: &str, typing: bool| -> Option<(String, String, bool)> {
         let chars: Vec<char> = w.chars().collect();
         // the longest street word first: "bremerheerstrasse" is "bremer" + "heerstrasse"
         (4..=chars.len().saturating_sub(3)).find_map(|i| {
             let (stem, rest): (String, String) = (chars[..i].iter().collect(), chars[i..].iter().collect());
-            let street = STREET_WORDS.contains(&rest.as_str())
+            let whole = STREET_WORDS.contains(&rest.as_str());
+            let street = whole
                 || (typing
                     && (abbr(&rest)
                         || (rest.len() >= 4 && STREET_WORDS.iter().any(|s| s.starts_with(rest.as_str())))))
                 || (abbreviated && abbr(&rest));
-            (stem.ends_with("er") && stem.chars().all(char::is_alphabetic) && street).then_some((stem, rest))
+            (stem.ends_with("er") && stem.chars().all(char::is_alphabetic) && street)
+                .then(|| (stem, rest, whole && !typing))
         })
     };
     let mut out = Vec::with_capacity(words.len() + 1);
@@ -278,8 +281,8 @@ fn split_street_words(
     for (i, w) in words.iter().enumerate() {
         let room = out.len() + (words.len() - i) < MAX_QUERY_WORDS;
         match split_one(w, last_partial && i + 1 == words.len()).filter(|_| room) {
-            Some((stem, rest)) => {
-                phrases.push(format!("{stem} {rest}"));
+            Some((stem, rest, whole)) => {
+                phrases.push(format!(" {stem} {rest}{}", if whole { " " } else { "" }));
                 out.push(stem);
                 out.push(rest);
             }
@@ -658,7 +661,8 @@ pub fn search(e: &Engine, p: &SearchParams) -> Vec<Hit> {
     };
     let q = rerank::Query::new(raw);
     let t_pools = t0.elapsed();
-    let (mut hits, mut strong, near) = score(e, p, &ctx, &q, &found, &readings, bias.as_ref(), short, false);
+    let first = score(e, p, &ctx, &q, &found, &readings, bias.as_ref(), short, false);
+    let (mut hits, mut strong, near) = (first.hits, first.strong, first.near);
     let t_score = t0.elapsed();
     // the candidates scored so far (no typo candidates among them)
     let mut seen: HashSet<u32> = found.keys().copied().collect();
@@ -688,16 +692,17 @@ pub fn search(e: &Engine, p: &SearchParams) -> Vec<Hit> {
         if !sfound.is_empty() {
             // with the original's comma (the reranker's "multi term" query)
             let sq = rerank::Query::new(&format!("{}{sraw}", if q.multi_term { "," } else { "" }));
-            let (mut more, sstrong, _) =
-                score(e, p, &sctx, &sq, &sfound, &sreadings, bias.as_ref(), short, false);
+            let scored = score(e, p, &sctx, &sq, &sfound, &sreadings, bias.as_ref(), short, false);
+            let mut more = scored.hits;
             for h in &mut more {
                 h.score -= weights().split;
                 if let Some(d) = &mut h.debug {
                     d.push_str(&format!("; written apart: {sraw:?} - {}", weights().split));
                 }
             }
-            strong |= sstrong;
-            seen.extend(sfound.keys());
+            strong |= scored.strong;
+            // those without the words next to each other may still be typo matches
+            seen.extend(sfound.keys().filter(|id| !scored.off_phrase.contains(id)));
             hits.extend(more);
             hits.sort_by(|a, b| b.score.total_cmp(&a.score).then(a.target.cmp(&b.target)));
         }
@@ -758,7 +763,7 @@ pub fn search(e: &Engine, p: &SearchParams) -> Vec<Hit> {
         }
         fz.retain(|id, _| !seen.contains(id));
         if !fz.is_empty() {
-            let (mut more, _, _) = score(e, p, &ctx, &q, &fz, &[], bias.as_ref(), short, true);
+            let mut more = score(e, p, &ctx, &q, &fz, &[], bias.as_ref(), short, true).hits;
             for h in &mut more {
                 h.score -= weights().fuzzy;
             }
@@ -1175,7 +1180,7 @@ fn score(
     bias: Option<&Bias>,
     short: bool,
     fuzzy: bool,
-) -> (Vec<Hit>, bool, bool) {
+) -> Scored {
     let w = weights();
     struct Cand {
         target: Target,
@@ -1242,6 +1247,7 @@ fn score(
     }
     let pre = streets.into_iter().chain(rest);
     let mut cands: Vec<Cand> = Vec::with_capacity(pre_n * 2);
+    let mut off_phrase: HashSet<u32> = HashSet::new();
     let mut part_cache: HashMap<u32, Vec<String>> = HashMap::new();
     for (_, id, fl, d) in pre {
         let fl = &fl;
@@ -1258,8 +1264,9 @@ fn score(
         }
         // (a house's street is this document)
         if !ctx.phrases.is_empty() {
-            let names: Vec<String> = info.n.values().map(|n| format!(" {}", text::norm_phrase(n))).collect();
-            if !ctx.phrases.iter().all(|ph| names.iter().any(|n| n.contains(&format!(" {ph}")))) {
+            let names: Vec<String> = info.n.values().map(|n| format!(" {} ", text::norm_phrase(n))).collect();
+            if !ctx.phrases.iter().all(|ph| names.iter().any(|n| n.contains(ph.as_str()))) {
+                off_phrase.insert(id);
                 continue;
             }
         }
@@ -1519,7 +1526,17 @@ fn score(
         })
         .collect();
     hits.sort_by(|a, b| b.score.total_cmp(&a.score).then(a.target.cmp(&b.target)));
-    (hits, strong, near)
+    Scored { hits, strong, near, off_phrase }
+}
+
+/// What `score` found: the hits, whether one matched well (no typo search), whether one near the
+/// map did, and the candidates left out for not having the words written apart next to each
+/// other (`Ctx.phrases`).
+struct Scored {
+    hits: Vec<Hit>,
+    strong: bool,
+    near: bool,
+    off_phrase: HashSet<u32>,
 }
 
 /// Index of the house number `want` (normalized) in a street's block (sorted by normalized number).
@@ -2050,8 +2067,9 @@ mod tests {
         assert_eq!(abbr("Rastatterstr 7").as_deref(), Some("rastatter str 7"));
         assert_eq!(abbr("Frankfurterlandstr 12").as_deref(), Some("frankfurter landstr 12"));
         assert_eq!(split("Frankfurterlandstr").as_deref(), Some("frankfurter landstr"));
+        // a complete street word as a whole word, the one being typed as a prefix
         let both = split_street_words(&w("Rastatterstraße Kölnerweg"), true, false).unwrap().1;
-        assert_eq!(both, vec!["rastatter strasse", "kolner weg"]);
+        assert_eq!(both, vec![" rastatter strasse ", " kolner weg"]);
         assert_eq!(abbr("Berlinerpl 7"), None);
         // no more than MAX_QUERY_WORDS words
         let many: Vec<String> =

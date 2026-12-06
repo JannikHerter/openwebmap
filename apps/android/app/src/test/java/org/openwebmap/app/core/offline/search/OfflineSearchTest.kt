@@ -104,7 +104,8 @@ class OfflineSearchTest {
         assertEquals("rastatter str 7", splitStreetWords(wordsFolded(fold("Rastatterstr 7"), false), true, true)?.first?.joinToString(" "))
         assertEquals("frankfurter landstr 12", splitStreetWords(wordsFolded(fold("Frankfurterlandstr 12"), false), true, true)?.first?.joinToString(" "))
         assertEquals("frankfurter landstr", split("Frankfurterlandstr"))
-        assertEquals(listOf("rastatter strasse", "kolner weg"), splitStreetWords(wordsFolded(fold("Rastatterstraße Kölnerweg"), false), true, false)?.second)
+        // a complete street word as a whole word, the one being typed as a prefix
+        assertEquals(listOf(" rastatter strasse ", " kolner weg"), splitStreetWords(wordsFolded(fold("Rastatterstraße Kölnerweg"), false), true, false)?.second)
         assertEquals(null, splitStreetWords(wordsFolded(fold("Berlinerpl 7"), false), true, true))
         // no more than MAX_QUERY_WORDS words
         assertEquals(MAX_QUERY_WORDS, splitStreetWords(List(MAX_QUERY_WORDS - 1) { "rastatterstrasse" }, true, false)?.first?.size)

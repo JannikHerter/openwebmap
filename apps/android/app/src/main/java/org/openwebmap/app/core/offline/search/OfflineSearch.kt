@@ -223,8 +223,9 @@ private val STREET_WORDS = listOf("strasse", "weg", "platz", "allee", "ring", "d
 
 /**
  * The query with each street name typed as one word ("rastatterstrasse") written apart
- * ("rastatter strasse"), and those two words as phrases ("rastatter strasse"), or null if it
- * has no such word: a stem of at least four letters ending in "-er" followed by a street
+ * ("rastatter strasse"), and those two words as phrases to find in a name padded with spaces
+ * (" rastatter strasse ", a complete street word as a whole word; " rastatter str" when
+ * abbreviated or being typed), or null if it has no such word: a stem of at least four letters ending in "-er" followed by a street
  * word. The word still being typed (the last one, with `lastPartial`) may end in the start of
  * one: its abbreviation ("str", "landstr") or at least four letters ("berlinerplat"). A
  * complete word must end in the whole street word, or in its abbreviation when `abbreviated`
@@ -235,16 +236,17 @@ private val STREET_WORDS = listOf("strasse", "weg", "platz", "allee", "ring", "d
 internal fun splitStreetWords(words: List<String>, lastPartial: Boolean, abbreviated: Boolean): Pair<List<String>, List<String>>? {
     // "strasse" written "str"
     fun abbr(rest: String) = STREET_WORDS.any { it.removeSuffix("asse") != it && it.removeSuffix("asse") == rest }
-    fun splitOne(w: String, typing: Boolean): Pair<String, String>? {
+    fun splitOne(w: String, typing: Boolean): Triple<String, String, Boolean>? {
         val cps = w.codePoints().toArray()
         // the longest street word first: "bremerheerstrasse" is "bremer" + "heerstrasse"
         for (i in 4..cps.size - 3) {
             val stem = String(cps, 0, i)
             val rest = String(cps, i, cps.size - i)
-            val street = rest in STREET_WORDS ||
+            val whole = rest in STREET_WORDS
+            val street = whole ||
                 (typing && (abbr(rest) || (rest.length >= 4 && STREET_WORDS.any { it.startsWith(rest) }))) ||
                 (abbreviated && abbr(rest))
-            if (stem.endsWith("er") && stem.codePoints().allMatch { Character.isAlphabetic(it) } && street) return stem to rest
+            if (stem.endsWith("er") && stem.codePoints().allMatch { Character.isAlphabetic(it) } && street) return Triple(stem, rest, whole && !typing)
         }
         return null
     }
@@ -254,7 +256,7 @@ internal fun splitStreetWords(words: List<String>, lastPartial: Boolean, abbrevi
         val room = out.size + (words.size - i) < MAX_QUERY_WORDS
         val split = if (room) splitOne(w, lastPartial && i + 1 == words.size) else null
         if (split != null) {
-            phrases += "${split.first} ${split.second}"
+            phrases += " ${split.first} ${split.second}" + if (split.third) " " else ""
             out += split.first
             out += split.second
         } else {
@@ -497,10 +499,12 @@ class OfflineSearch(val index: RegionIndex) {
             if (sfound.isNotEmpty()) {
                 // with the original's comma (the reranker's "multi term" query)
                 val sq = RerankQuery((if (q.multiTerm) "," else "") + sraw)
-                val (more, sstrong) = score(p, sctx, sq, sfound, sreadings, bias, short, false)
+                val scored = score(p, sctx, sq, sfound, sreadings, bias, short, false)
+                val (more, sstrong) = scored
                 for (h in more) h.score -= W.SPLIT
                 strong = strong || sstrong
-                seen += sfound.keys
+                // those without the words next to each other may still be typo matches
+                seen += sfound.keys.filter { it !in scored.offPhrase }
                 hits0 = (hits0 + more).sortedWith(compareByDescending<Hit> { it.score }.thenBy { it.target })
             }
         }
@@ -631,16 +635,20 @@ class OfflineSearch(val index: RegionIndex) {
     }
 
     /**
-     * `typing`: words at the end still being typed (the last one, or both halves of a last word
-     * written apart); `phrases`: the words written apart, which must be next to each other in the
-     * name in this order ("rastatter strasse"; "Hermann-Müller-Würtz-Straße" is no "müller strasse").
+     * search.rs `Scored`: the hits, whether one matched well (no typo search), whether one near
+     * the map did, and the candidates left out for not having the words written apart next to
+     * each other (`Ctx.phrases`).
      */
-    /** search.rs `score`'s result: the hits, whether one matched well, and whether near the map. */
-    private class Scored(val hits: List<Hit>, val strong: Boolean, val near: Boolean) {
+    private class Scored(val hits: List<Hit>, val strong: Boolean, val near: Boolean, val offPhrase: Set<Int>) {
         operator fun component1() = hits
         operator fun component2() = strong
     }
 
+    /**
+     * `typing`: words at the end still being typed (the last one, or both halves of a last word
+     * written apart); `phrases`: the words written apart, which must be next to each other in the
+     * name in this order ("rastatter strasse"; "Hermann-Müller-Würtz-Straße" is no "müller strasse").
+     */
     private inner class Ctx(val words: List<String>, val lastPartial: Boolean, val typing: Int, val phrases: List<String>, val sets: Sets)
 
     /**
@@ -984,6 +992,7 @@ class OfflineSearch(val index: RegionIndex) {
         val order = compareByDescending<Pre> { it.s }.thenBy { it.id }
         val kept = streets.sortedWith(order).take(preN) + rest.sortedWith(order).take(preN)
         val cands = ArrayList<Cand>(preN * 2)
+        val offPhrase = HashSet<Int>()
         for (pr in kept) {
             val id = pr.id
             val fl = pr.f
@@ -996,8 +1005,11 @@ class OfflineSearch(val index: RegionIndex) {
             if (!tagsPass(p.tags, k, v)) continue
             // (a house's street is this document)
             if (ctx.phrases.isNotEmpty()) {
-                val names = info.names.values.map { " " + normPhrase(it) }
-                if (!ctx.phrases.all { ph -> names.any { it.contains(" $ph") } }) continue
+                val names = info.names.values.map { " " + normPhrase(it) + " " }
+                if (!ctx.phrases.all { ph -> names.any { it.contains(ph) } }) {
+                    offPhrase += id
+                    continue
+                }
             }
             val nameWords = wordSet(info.names.values)
             val ctxWords = wordSet(info.street?.values.orEmpty())
@@ -1132,7 +1144,7 @@ class OfflineSearch(val index: RegionIndex) {
             val s = text + c.rr + imp + loc + addr + kind + city - if (rank >= head) 100.0 + rank else 0.0
             Hit(c.target, s, c.lon, c.lat)
         }.sortedWith(compareByDescending<Hit> { it.score }.thenBy { it.target })
-        return Scored(hits, strong, near)
+        return Scored(hits, strong, near, offPhrase)
     }
 
     /** The point lies in the extent ([min lon, max lat, max lon, min lat]) grown by ~200 m. */
