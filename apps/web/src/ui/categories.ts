@@ -234,7 +234,7 @@ export function categoryIcon(category: string | undefined): string {
  * "laadpaal" offers "Pharmacies nearby" instead of only places with that word in the name.
  * A short curated list instead of the full iD presets: a few KB matter in the bundle.
  */
-const TERMS: Record<CategoryId, string[]> = {
+export const CATEGORY_TERMS: Record<CategoryId, string[]> = {
   restaurant: [
     "restaurant",
     "restaurants",
@@ -477,29 +477,3 @@ const TERMS: Record<CategoryId, string[]> = {
   ],
   museum: ["museum", "museums", "museen", "musea", "musee", "musees", "galerie", "gallery"],
 };
-
-const NEARBY_SUFFIX =
-  /\s+(in der nahe|in meiner nahe|nearby|near me|in de buurt|hier|a proximite|pres de moi|autour de moi|ici)$/;
-
-function normalizeTerm(text: string): string {
-  return text
-    .toLowerCase()
-    .normalize("NFD")
-    .replace(/[\u0300-\u036f]/g, "")
-    .replace(/ß/g, "ss")
-    .replace(/\s+/g, " ")
-    .trim()
-    .replace(NEARBY_SUFFIX, "");
-}
-
-/** The category a search query asks for ("Apotheke", "cafés in der Nähe", "tanks…"), if any. */
-export function matchCategory(query: string): CategoryId | undefined {
-  const q = normalizeTerm(query);
-  if (q.length < 3) return undefined;
-  for (const [id, terms] of Object.entries(TERMS) as Array<[CategoryId, string[]]>) {
-    // exact word, or the beginning of one while typing (from 5 letters: "tanks" → fuel; with
-    // 4, the town of Metz was asked as a butcher)
-    if (terms.some((term) => term === q || (q.length >= 5 && term.startsWith(q)))) return id;
-  }
-  return undefined;
-}

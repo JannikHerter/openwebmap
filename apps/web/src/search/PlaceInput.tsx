@@ -1,16 +1,17 @@
-import { type ReactNode, useEffect, useId, useRef, useState } from "react";
+import { type ReactNode, useEffect, useId, useMemo, useRef, useState } from "react";
 import type { LngLat } from "../lib/geo.ts";
 import { t } from "../lib/i18n.ts";
 import { isViewingLive } from "../live/LiveShare.tsx";
 import { currentView } from "../map/MapView.tsx";
 import { kindLabel } from "../place/osmLabels.ts";
 import type { SavedPlace } from "../place/saved.ts";
-import type { CategoryId } from "../state.tsx";
-import { CATEGORIES, categoryIcon, matchCategory } from "../ui/categories.ts";
+import { CATEGORIES, categoryIcon } from "../ui/categories.ts";
 import { Icon } from "../ui/Icon.tsx";
 import { parseCoordinates } from "./coords.ts";
+import { parseQuery, type QueryIntent } from "./intent.ts";
+import { intentDetails, intentTitle } from "./intentLabels.ts";
 import { withOwnMatches } from "./order.ts";
-import { type BrandMatch, firstSettlement, type Place, search } from "./photon.ts";
+import { type BrandMatch, firstSettlement, type Place, search, searchPlaces } from "./photon.ts";
 import { lastPosition, searchPivot } from "./pivot.ts";
 import { findPlusCode, plusCodeSpot } from "./plusCode.ts";
 
@@ -26,16 +27,20 @@ interface Props {
   trailing?: ReactNode;
   onFocusChange?: (focused: boolean) => void;
   ariaLabel?: string;
-  /** If set, a query naming a category ("Apotheke") offers "Pharmacies · Nearby" first. */
-  onCategory?: (category: CategoryId) => void;
+  /**
+   * If set, a query naming a category offers the nearby list first: "Apotheke" → "Pharmacies ·
+   * Nearby", "pizza in Köln open now" → "Pizza · Restaurants · Open now · Near Köln". `anchor`:
+   * the place it named, or the user's position for "near me" (if they allow it).
+   */
+  onCategory?: (intent: QueryIntent, anchor?: Place) => void;
   /** If set, a query naming a chain ("IKEA") offers "IKEA · All locations" first. */
   onBrand?: (brand: BrandMatch) => void;
   /** Text to search for when the field appears (shared from another app). */
   initialQuery?: string | undefined;
 }
 
-const CATEGORY_PREFIX = "category:";
 const BRAND_PREFIX = "brand:";
+const INTENT_ID = "intent:nearby";
 
 /** The user's list a saved place is on (saved places come in as suggestions). */
 const listOf = (p: Place): string | undefined => (p as SavedPlace).list;
@@ -103,6 +108,8 @@ export function PlaceInput({
   const [focused, setFocused] = useState(false);
   const [active, setActive] = useState(-1);
   const [locationError, setLocationError] = useState(false);
+  /** The place an intent's "in Köln" names, and the query it was looked up for. */
+  const [located, setLocated] = useState<{ query: string; place: Place } | undefined>();
   const listId = useId();
   const inputRef = useRef<HTMLInputElement>(null);
   /** The query the shown results are for; Enter on older ones would pick the wrong place. */
@@ -120,6 +127,8 @@ export function PlaceInput({
     setText(initialQuery);
     inputRef.current?.focus();
   }, []);
+
+  const wantsIntent = !!onCategory;
 
   // Debounced autocomplete, biased to the visible map area (or the user on it)
   // biome-ignore lint/correctness/useExhaustiveDependencies: onBrand only says whether to ask for chains
@@ -146,17 +155,26 @@ export function PlaceInput({
         // the view follows a watched live share: don't tell the search server where that is
         // around the user while they are on the map, else around the map's middle
         const near = searchPivot(view.center, view.bounds, lastPosition(), Date.now());
+        const bias = isViewingLive() ? {} : { near, zoom: view.zoom };
+        // "pizza near me" → places named pizza, "Ikea in der Nähe" → Ikea; a query naming a
+        // place ("Café am Markt", "pizza in Köln") as typed: it may be a name
+        const parsed = parseQuery(query);
+        const where = !town && wantsIntent ? parsed.intent?.location : undefined;
         // a short plus code's town is a place, not a chain; a chain's nearest stores in every
         // field (a route to "IKEA"), its "All locations" row only where it can open (`onBrand`)
-        const {
-          places: found,
-          brand,
-          stores: chainStores,
-        } = await search(town ?? query, {
-          ...(isViewingLive() ? {} : { near, zoom: view.zoom }),
-          signal: controller.signal,
-          brands: !town,
-        });
+        const [{ places: found, brand, stores: chainStores }, place] = await Promise.all([
+          search(town ?? (where ? query : parsed.searchText), {
+            ...bias,
+            signal: controller.signal,
+            brands: !town,
+          }),
+          where
+            ? searchPlaces(where, { ...bias, limit: 1, signal: controller.signal })
+                .then((found) => found[0])
+                .catch(() => undefined)
+            : undefined,
+        ]);
+        setLocated(place ? { query, place } : undefined);
         const first = town ? firstSettlement(found) : undefined;
         const spot = plus && first ? plusCodeSpot(plus.code, first.lngLat) : undefined;
         const places = town
@@ -187,28 +205,36 @@ export function PlaceInput({
       clearTimeout(timer);
       controller.abort();
     };
-  }, [text, focused, value]);
+  }, [text, focused, value, wantsIntent]);
 
   const empty = text.trim().length === 0;
   const myLocationOption: Place | undefined = allowMyLocation
     ? { id: "my-location", name: t("myLocation"), lngLat: [0, 0], isMyLocation: true }
     : undefined;
-  const categoryMatch = onCategory && !empty ? matchCategory(text) : undefined;
-  const categoryDef = categoryMatch ? CATEGORIES.find((c) => c.id === categoryMatch) : undefined;
-  const categoryOption: Place | undefined = categoryDef
-    ? {
-        id: `${CATEGORY_PREFIX}${categoryDef.id}`,
-        name: t(categoryDef.label),
-        address: t("nearby"),
-        lngLat: [0, 0],
-      }
-    : undefined;
+  const parsed = useMemo(() => parseQuery(text), [text]);
+  const intent = onCategory && !empty ? parsed.intent : undefined;
+  const intentIcon = CATEGORIES.find((c) => c.id === intent?.categories[0])?.icon ?? "search";
+  // "in Köln": offered once Köln is found
+  const anchorPlace =
+    intent?.location && located?.query === text.trim() ? located.place : undefined;
+  const intentOption: Place | undefined =
+    intent && (!intent.location || anchorPlace)
+      ? {
+          id: INTENT_ID,
+          name: intentTitle(intent),
+          address: intentDetails(
+            intent,
+            anchorPlace ? t("nearbyPlace", { place: anchorPlace.name }) : t("nearby"),
+          ),
+          lngLat: [0, 0],
+        }
+      : undefined;
   /**
    * A chain's "All locations" row: all its stores, nearest first. Only where the list can open
-   * (`onBrand`), and not when a category has that name ("Apotheke").
+   * (`onBrand`), and not when the query asks for a nearby list ("Apotheke", "pizza near me").
    */
   function brandRow(b: BrandMatch, typed: string): Place | undefined {
-    if (!onBrand || (onCategory && matchCategory(typed))) return undefined;
+    if (!onBrand || (onCategory && parseQuery(typed).intent)) return undefined;
     return {
       id: `${BRAND_PREFIX}${b.query}`,
       name: b.name,
@@ -261,7 +287,7 @@ export function PlaceInput({
       : [
           ...(coordsOption ? [coordsOption] : []),
           ...(plusOption ? [plusOption] : []),
-          ...(categoryOption ? [categoryOption] : []),
+          ...(intentOption ? [intentOption] : []),
           ...(brandOption ? [brandOption] : []),
           // only the results of what is typed now (a click on the previous query's would open
           // a place the user is no longer asking for); a chain's nearest stores before a store
@@ -280,9 +306,12 @@ export function PlaceInput({
     inputRef.current?.blur();
     setFocused(false);
     onFocusChange?.(false);
-    if (place.id.startsWith(CATEGORY_PREFIX) && onCategory) {
+    if (place.id === INTENT_ID && onCategory && intent) {
       setText("");
-      onCategory(place.id.slice(CATEGORY_PREFIX.length) as CategoryId);
+      // "near me": around the user if they let us know where they are, else as usual
+      const anchor =
+        anchorPlace ?? (intent.nearMe ? await myLocationPlace().catch(() => undefined) : undefined);
+      onCategory(intent, anchor);
       return;
     }
     if (place.id.startsWith(BRAND_PREFIX)) {
@@ -394,8 +423,8 @@ export function PlaceInput({
                 name={
                   place.isMyLocation
                     ? "locate"
-                    : place.id.startsWith(CATEGORY_PREFIX)
-                      ? (categoryDef?.icon ?? "search")
+                    : place.id === INTENT_ID
+                      ? intentIcon
                       : categoryIcon(place.category)
                 }
               />

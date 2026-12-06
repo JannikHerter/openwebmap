@@ -34,7 +34,15 @@ import { OpenLine } from "../place/OpenLine.tsx";
 import { evaluateOpenStates, type OpenState } from "../place/openingHours.ts";
 import { cuisineLabel, kindLabel } from "../place/osmLabels.ts";
 import { hotelStarsLabel, ratingBadge, useReviewSummaries } from "../place/ratings.ts";
-import { brandStores, nearbyPlaces, type Place, tidyName } from "../search/photon.ts";
+import {
+  CUISINES,
+  type CuisineId,
+  extraParams,
+  type FilterId,
+  matchesIntent,
+} from "../search/intent.ts";
+import { FILTER_LABEL, NOTE_TEXT } from "../search/intentLabels.ts";
+import { brandStores, namedNearby, nearbyPlaces, type Place, tidyName } from "../search/photon.ts";
 import { lastPosition, searchPivot } from "../search/pivot.ts";
 import { useAppState, useDispatch } from "../state.tsx";
 import { CategoryChips } from "./CategoryChips.tsx";
@@ -80,6 +88,8 @@ export function shortAddress(address: string | undefined): string | undefined {
 
 /** "Near Eisenmarkt 4" — a pin that could not be resolved to an address is named generically. */
 export function nearbyTitle(anchor: Place): string {
+  // "pizza near me": around the user
+  if (anchor.isMyLocation) return t("nearby");
   const unresolvedPin = anchor.isPin && /^-?\d+\.\d+, -?\d+\.\d+$/.test(anchor.name);
   return unresolvedPin ? t("nearbyPin") : t("nearbyPlace", { place: anchor.name });
 }
@@ -407,7 +417,7 @@ function showNearest(map: MapLibreMap, center: LngLat, list: Array<{ lngLat: Lng
 export function CategoryPanel() {
   const map = useMap();
   const dispatch = useDispatch();
-  const { categories, anchor, areaCenter, categoryOpens, brand } = useAppState();
+  const { categories, anchor, areaCenter, categoryOpens, brand, nearbyIntent } = useAppState();
   const defs = useMemo(() => CATEGORIES.filter((c) => categories.includes(c.id)), [categories]);
   const [center, setCenter] = useState<LngLat | undefined>(anchor?.lngLat);
   const [results, setResults] = useState<Nearby[]>([]);
@@ -415,7 +425,22 @@ export function CategoryPanel() {
     "loading",
   );
   const [openStates, setOpenStates] = useState<Map<string, OpenState>>(new Map());
-  const [openOnly, setOpenOnly] = useState(false);
+  const [openOnly, setOpenOnly] = useState(!!nearbyIntent?.filters.includes("open"));
+  // what a search asked for ("vegan pizza with a terrace"): chips that can be switched off
+  // (asked of the geocoder, unlike the chips made from the results' tags below)
+  const [askCuisine, setAskCuisine] = useState<CuisineId | undefined>(nearbyIntent?.cuisine);
+  const [askFilters, setAskFilters] = useState<FilterId[]>(
+    nearbyIntent?.filters.filter((f) => f !== "open") ?? [],
+  );
+  useEffect(() => {
+    setOpenOnly(!!nearbyIntent?.filters.includes("open"));
+    setAskCuisine(nearbyIntent?.cuisine);
+    setAskFilters(nearbyIntent?.filters.filter((f) => f !== "open") ?? []);
+  }, [nearbyIntent]);
+  const wanted = useMemo(
+    () => ({ filters: askFilters, ...(askCuisine ? { cuisine: askCuisine } : {}) }),
+    [askFilters, askCuisine],
+  );
   const [moved, setMoved] = useState(false);
   const [hovered, setHovered] = useState<string | undefined>();
   const [chargerFilters, setChargerFilters] = useState<ReadonlySet<ChargerFilter>>(new Set());
@@ -585,20 +610,45 @@ export function CategoryPanel() {
     // In a city 1 km has plenty; in a small town it has two supermarkets: go wider until
     // the list has enough to choose from (each step is one fast lookup)
     let radiusKm = RADIUS_KM;
+    // the geocoder filters by cuisine and tags (osm_extra); checked here too, for a server or
+    // offline index that doesn't know the parameter
+    const extra = extraParams(wanted);
+    const passes = (p: Place) => !extra.length || matchesIntent(p, wanted);
     const find = async (): Promise<Place[]> => {
       for (const km of RADIUS_STEPS_KM) {
         radiusKm = km;
-        const found = await nearbyPlaces(center, [...tagToDef.keys()], {
-          radiusKm: km,
-          limit: 50,
-          signal: controller.signal,
-        });
+        const found = (
+          await nearbyPlaces(center, [...tagToDef.keys()], {
+            radiusKm: km,
+            limit: 50,
+            signal: controller.signal,
+            extra,
+          })
+        ).filter(passes);
         if (found.length >= ENOUGH || km === RADIUS_STEPS_KM[RADIUS_STEPS_KM.length - 1])
           return found;
       }
       return [];
     };
+    // a cuisine's places named for it ("Pizzeria Roma") but without a cuisine tag, which the
+    // geocoder's tag filter leaves out
+    const named = async (places: Place[]): Promise<Place[]> => {
+      const word = wanted.cuisine ? CUISINES[wanted.cuisine].names[0] : undefined;
+      if (!word) return places;
+      const more = await namedNearby(center, word, [...tagToDef.keys()], controller.signal).catch(
+        (err: unknown) => {
+          if ((err as Error).name === "AbortError") throw err;
+          return [] as Place[];
+        },
+      );
+      const ids = new Set(places.map((p) => p.id));
+      const near = more.filter(
+        (p) => !ids.has(p.id) && passes(p) && distanceM(center, p.lngLat) <= radiusKm * 1000,
+      );
+      return [...places, ...near];
+    };
     find()
+      .then(named)
       .then(async (places) => {
         const list: Nearby[] = [];
         for (const p of places) {
@@ -688,13 +738,15 @@ export function CategoryPanel() {
         }
         // (a lookup replaced while it waited for a live feed: not the old area's rows again)
         if (controller.signal.aborted) return;
-        list.sort((a, b) => a.distance - b.distance);
-        setResults(list);
+        // live-feed places carry no OSM tags: they can't show they pass a filter
+        const shown = extra.length ? list.filter(passes) : list;
+        shown.sort((a, b) => a.distance - b.distance);
+        setResults(shown);
         setStatus("ready");
         // (not after the user moved the map meanwhile, or chose it to search: their view stays)
-        if (map && fit && gestures.current === gesturesBefore) showNearest(map, center, list);
+        if (map && fit && gestures.current === gesturesBefore) showNearest(map, center, shown);
         const states = await evaluateOpenStates(
-          list
+          shown
             .filter((p) => p.tags?.opening_hours)
             .map((p) => ({
               id: p.id,
@@ -712,7 +764,7 @@ export function CategoryPanel() {
         if ((err as Error).name !== "AbortError" && !controller.signal.aborted) setStatus("error");
       });
     return () => controller.abort();
-  }, [center, defs, map, brand]);
+  }, [center, defs, map, brand, wanted]);
 
   const visible = useMemo(() => {
     const shown = results.filter(
@@ -724,19 +776,22 @@ export function CategoryPanel() {
     return ranked && !nearestFirst ? byRelevance(shown) : shown;
   }, [results, openOnly, openStates, chargerFilters, filters, ranked, nearestFirst]);
   // offered for what the open-now and plug filters leave, so a chip never empties the list
-  const options: FilterOption[] = useMemo(
-    () =>
-      filterOptions(
-        results.filter(
-          (p) =>
-            (!openOnly || openStates.get(p.id)?.state === "open") &&
-            (p.def?.id !== "charging" || matchesCharger(p.tags, chargerFilters)),
-        ),
-        filters,
-        (group, value) => !!filterLabel(group, value),
+  const options: FilterOption[] = useMemo(() => {
+    // not a second chip for what the search asked ("Vegan" twice)
+    const asked = new Set([
+      ...askFilters.map((f) => `attr:${f}`),
+      ...(askCuisine ? [`cuisine:${askCuisine}`] : []),
+    ]);
+    return filterOptions(
+      results.filter(
+        (p) =>
+          (!openOnly || openStates.get(p.id)?.state === "open") &&
+          (p.def?.id !== "charging" || matchesCharger(p.tags, chargerFilters)),
       ),
-    [results, openOnly, openStates, chargerFilters, filters],
-  );
+      filters,
+      (group, value) => !!filterLabel(group, value),
+    ).filter((o) => !asked.has(o.key) || filters.has(o.key));
+  }, [results, openOnly, openStates, chargerFilters, filters, askFilters, askCuisine]);
   const media = useRowMedia(visible);
   const charging = useChargingAvailability(visible);
   const parking = useParkingAvailability(visible);
@@ -846,14 +901,43 @@ export function CategoryPanel() {
         selected={categories}
         onSelect={(category) => dispatch({ type: "toggleCategory", category })}
         leading={
-          <button
-            type="button"
-            className={`chip-button${openOnly ? " active" : ""}`}
-            aria-pressed={openOnly}
-            onClick={() => setOpenOnly((v) => !v)}
-          >
-            <Icon name="clock" size={16} /> {t("openNow")}
-          </button>
+          <>
+            <button
+              type="button"
+              className={`chip-button${openOnly ? " active" : ""}`}
+              aria-pressed={openOnly}
+              onClick={() => setOpenOnly((v) => !v)}
+            >
+              <Icon name="clock" size={16} /> {t("openNow")}
+            </button>
+            {nearbyIntent?.cuisine ? (
+              <button
+                type="button"
+                className={`chip-button${askCuisine ? " active" : ""}`}
+                aria-pressed={!!askCuisine}
+                onClick={() => setAskCuisine((c) => (c ? undefined : nearbyIntent.cuisine))}
+              >
+                {cuisineLabel(nearbyIntent.cuisine)}
+              </button>
+            ) : null}
+            {nearbyIntent?.filters
+              .filter((f) => f !== "open")
+              .map((f) => (
+                <button
+                  key={f}
+                  type="button"
+                  className={`chip-button${askFilters.includes(f) ? " active" : ""}`}
+                  aria-pressed={askFilters.includes(f)}
+                  onClick={() =>
+                    setAskFilters((prev) =>
+                      prev.includes(f) ? prev.filter((x) => x !== f) : [...prev, f],
+                    )
+                  }
+                >
+                  {t(FILTER_LABEL[f])}
+                </button>
+              ))}
+          </>
         }
       />
       {categories.includes("charging") ? (
@@ -959,6 +1043,11 @@ export function CategoryPanel() {
           <Icon name="search" size={16} /> {t("searchThisArea")}
         </button>
       ) : null}
+      {nearbyIntent?.notes.map((n) => (
+        <p key={n} className="muted intent-note">
+          {t(NOTE_TEXT[n])}
+        </p>
+      ))}
       {!looking ? <p className="muted">{t("chooseCategory")}</p> : null}
       {status === "zoom-in" && !moved ? <p className="muted">{t("nearbyZoomIn")}</p> : null}
       {status === "no-location" && !moved ? (

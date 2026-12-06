@@ -268,6 +268,7 @@ export interface HistorySnapshot {
   anchor?: AppState["anchor"];
   areaCenter?: AppState["areaCenter"];
   areaFrom?: AppState["areaFrom"];
+  nearbyIntent?: AppState["nearbyIntent"];
   waypoints: AppState["waypoints"];
   mode: AppState["mode"];
   options: AppState["options"];
@@ -291,6 +292,7 @@ export function snapshotOf(state: AppState): HistorySnapshot {
   if (state.anchor) snap.anchor = state.anchor;
   if (state.areaCenter) snap.areaCenter = state.areaCenter;
   if (state.areaFrom) snap.areaFrom = state.areaFrom;
+  if (state.nearbyIntent) snap.nearbyIntent = state.nearbyIntent;
   return snap;
 }
 

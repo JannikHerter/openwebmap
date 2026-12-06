@@ -689,6 +689,29 @@ export async function search(
   return brand ? { places, brand, stores: places.filter((p) => shown.has(p.id)) } : { places };
 }
 
+/**
+ * Places of given OSM tags with a word in their name ("Pizzeria Roma" for pizza), near a point:
+ * a search's cuisine finds places without a cuisine tag too.
+ */
+export async function namedNearby(
+  center: LngLat,
+  word: string,
+  osmTags: string[],
+  signal?: AbortSignal,
+): Promise<Place[]> {
+  const params = new URLSearchParams({
+    q: word,
+    limit: "50",
+    lang: photonLang,
+    lon: center[0].toFixed(5),
+    lat: center[1].toFixed(5),
+    zoom: "16",
+    location_bias_scale: "1",
+  });
+  for (const tag of osmTags) params.append("osm_tag", tag);
+  return photonSearch(params, signal);
+}
+
 export async function reverseGeocode(
   lngLat: LngLat,
   signal?: AbortSignal,
@@ -746,7 +769,13 @@ export async function reverseArea(
 export async function nearbyPlaces(
   center: LngLat,
   osmTags: string[],
-  opts: { radiusKm?: number; limit?: number; signal?: AbortSignal } = {},
+  opts: {
+    radiusKm?: number;
+    limit?: number;
+    signal?: AbortSignal;
+    /** Filters on extra tags (`osm_extra`, our geocoder's addition): "cuisine:pizza". */
+    extra?: string[];
+  } = {},
 ): Promise<Place[]> {
   const limit = opts.limit ?? 50;
   // more tags than one question takes (things to do, restaurants, cafés and hotels together):
@@ -764,6 +793,7 @@ export async function nearbyPlaces(
         lang: photonLang,
       });
       for (const tag of chunk) params.append("osm_tag", tag);
+      for (const extra of opts.extra ?? []) params.append("osm_extra", extra);
       const res = await fetch(`/api/search/reverse?${params}`, {
         signal: withTimeout(opts.signal),
       });
