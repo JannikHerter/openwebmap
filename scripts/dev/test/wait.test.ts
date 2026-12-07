@@ -46,11 +46,16 @@ function stub(name: string, body: string) {
 
 let server: Server;
 let base = "";
-/** What the server answers, by path. */
-let answers: Record<string, { status: number; body: string }> = {};
+/** What the server answers, by path; `brokenOff`: the connection drops in the middle of the body. */
+let answers: Record<string, { status: number; body: string; brokenOff?: boolean }> = {};
 beforeAll(async () => {
   server = createServer((req, res) => {
     const a = answers[req.url?.split("?")[0] ?? ""] ?? { status: 404, body: "not found" };
+    if (a.brokenOff) {
+      res.writeHead(a.status, { "content-length": String(a.body.length * 2) });
+      res.write(a.body, () => res.socket?.destroy());
+      return;
+    }
     res.writeHead(a.status).end(a.body);
   });
   await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
@@ -82,6 +87,21 @@ describe("wait-http.sh", () => {
     const r = await run("wait-http.sh", [`${base}/up`, "--match", "ready", "--timeout", "2"]);
     expect(r.code).toBe(1);
     expect(r.out).toContain("doesn't match /ready/");
+  });
+
+  it("isn't ready when the answer breaks off", async () => {
+    answers["/partial"] = { status: 200, body: '{"ok":tr', brokenOff: true };
+    const r = await run("wait-http.sh", [`${base}/partial`, "--timeout", "2", "--interval", "1"]);
+    expect(r.code).toBe(1);
+    expect(r.out).toContain("HTTP 200, but the answer broke off");
+  });
+
+  it("doesn't sleep past the timeout", async () => {
+    answers["/down"] = { status: 503, body: "starting" };
+    const started = Date.now();
+    const r = await run("wait-http.sh", [`${base}/down`, "--timeout", "2", "--interval", "30"]);
+    expect(r.code).toBe(1);
+    expect(Date.now() - started).toBeLessThan(5000);
   });
 
   it("refuses wrong usage", async () => {
@@ -271,10 +291,36 @@ esac`,
     expect(traffic.code).toBe(0);
   });
 
+  it("by default waits for restarting containers too, but not for long-stopped ones", async () => {
+    ps(
+      row("valhalla", "restarting", "Restarting (1) 2 seconds ago"),
+      row("photon", "exited", "Exited (143) 10 days ago"),
+      row("gateway", "running", "Up"),
+    );
+    answers["/"] = { status: 200, body: "" };
+    const r = await run("wait-stack.sh", ["--timeout", "2", "--interval", "1"], env());
+    expect(r.code).toBe(1);
+    expect(r.out).toContain("valhalla: restarting; ready: gateway");
+    expect(r.out).not.toContain("photon");
+  });
+
+  it("checks MOTIS by its health, the transit service by a plan", async () => {
+    ps(row("motis", "running", "Up"), row("transit", "running", "Up (healthy)"));
+    answers["/api/transit/v1/health"] = { status: 200, body: '{"rt":true}' };
+    answers["/api/transit/v6/plan"] = { status: 503, body: "no plan" };
+    const r = await run(
+      "wait-stack.sh",
+      ["motis", "transit", "--timeout", "2", "--interval", "1"],
+      env(),
+    );
+    expect(r.code).toBe(1);
+    expect(r.out).toContain("transit: no transit plan through the gateway yet; ready: motis");
+  });
+
   it("fails when no container of the project runs", async () => {
     ps(row("photon", "exited", "Exited (143) 10 days ago"));
     const r = await run("wait-stack.sh", [], env());
     expect(r.code).toBe(2);
-    expect(r.out).toContain("no running container of the compose project");
+    expect(r.out).toContain("no container of the compose project 'openwebmap' runs");
   });
 });

@@ -6,6 +6,7 @@
 # STATE to one line about what it saw, DETAIL optionally to more lines for a failure.
 # wait_until exits
 #   0 ready · 1 timed out · 2 failed for sure · 64 wrong usage
+# A check must not hang: put a timeout on each command it runs (curl --max-time, timeout).
 # Every line goes to stdout, so Monitor and run_in_background show it: while waiting at most
 # one progress line a minute, then one result line (plus DETAIL, indented).
 
@@ -37,7 +38,7 @@ print_detail() {
 
 # wait_until <what>: e.g. "emulator-5554 booted"
 wait_until() {
-  local what=$1 start=$SECONDS next_progress=$((SECONDS + 60)) rc
+  local what=$1 start=$SECONDS next_progress=$((SECONDS + 60)) rc left
   while :; do
     rc=0
     check || rc=$?
@@ -61,6 +62,8 @@ wait_until() {
       echo "still waiting ($((SECONDS - start))/${WAIT_TIMEOUT}s) for $what: $STATE"
       next_progress=$((SECONDS + 60))
     fi
-    sleep "$WAIT_INTERVAL"
+    # not past the deadline: the last check comes at the timeout, not up to an interval later
+    left=$((WAIT_TIMEOUT - (SECONDS - start)))
+    ((left > 0)) && sleep $((left < WAIT_INTERVAL ? left : WAIT_INTERVAL))
   done
 }

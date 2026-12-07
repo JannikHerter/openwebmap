@@ -29,7 +29,7 @@ on_device() { timeout 10 adb -s "$serial" shell "$@" 2>/dev/null | tr -d '\r'; }
 
 check() {
   local state boot
-  state="$(adb devices 2>/dev/null | awk -F'\t' -v s="$serial" '$1 == s { print $2 }')"
+  state="$(timeout 10 adb devices 2>/dev/null | awk -F'\t' -v s="$serial" '$1 == s { print $2 }')"
   case $state in
     device) ;;
     "")
@@ -38,7 +38,7 @@ check() {
         return 1
       fi
       STATE="not connected"
-      DETAIL="$(adb devices -l 2>/dev/null)"
+      DETAIL="$(timeout 10 adb devices -l 2>/dev/null)"
       return 2
       ;;
     unauthorized)

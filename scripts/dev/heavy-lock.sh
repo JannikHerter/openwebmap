@@ -11,7 +11,9 @@
 # While waiting it prints which jobs hold the slots, once a minute. A job started inside a
 # job (OWM_HEAVY_LOCKED=1) runs at once.
 # The command doesn't inherit the lock's file descriptor: a daemon it starts (Gradle, adb,
-# Vite) doesn't keep the slot after the job. SIGINT/SIGTERM are passed on to the command.
+# Vite) doesn't keep the slot after the job. The command runs in its own process group with
+# stdin from /dev/null; SIGINT (Ctrl-C) and SIGTERM are passed on to that whole group, and the
+# slot is held until the command has ended.
 # Exit status: the command's; 75 no slot was free within --timeout (default 1800 s,
 # OWM_HEAVY_TIMEOUT); 64 wrong usage.
 set -uo pipefail
@@ -76,18 +78,24 @@ until take_slot; do
     holders >&2
     next_report=$((SECONDS + 60))
   fi
-  sleep 2
+  left=$((timeout - (SECONDS - start)))
+  ((left > 0)) && sleep $((left < 2 ? left : 2))
 done
 
 echo "pid $$ since $(date +%H:%M:%S) in ${PWD/#"$HOME"/\~}: $*" >"$dir/slot-$slot.info"
 ((SECONDS > start)) && echo "heavy-lock: got slot $slot after $((SECONDS - start))s" >&2
 
 export OWM_HEAVY_LOCKED=1
-# in the background so a signal to this script reaches the job; the job without the lock's fd
-"$@" {fd}>&- &
+# The job runs in the background, so that this script can pass signals on, and in a process
+# group of its own (set -m), so that they reach everything it started: a background job of a
+# script would ignore SIGINT, and a signal to its pid alone would miss Gradle's or
+# Playwright's children. Without the lock's fd, and without stdin: a background group that
+# reads the terminal would be stopped.
+set -m
+"$@" {fd}>&- </dev/null &
 job=$!
-trap 'kill -TERM "$job" 2>/dev/null' TERM
-trap 'kill -INT "$job" 2>/dev/null' INT
+trap 'kill -TERM -- "-$job" 2>/dev/null' TERM
+trap 'kill -INT -- "-$job" 2>/dev/null' INT
 while :; do
   wait "$job"
   rc=$?

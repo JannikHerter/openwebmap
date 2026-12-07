@@ -1,6 +1,6 @@
 // scripts/dev/heavy-lock.sh: slots in a temporary OWM_HEAVY_DIR.
-import { execFile, spawn } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { type ChildProcess, execFile, spawn } from "node:child_process";
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { beforeEach, describe, expect, it } from "vitest";
@@ -30,16 +30,52 @@ function run(args: string[], extra: Record<string, string> = {}) {
   });
 }
 
-/** Starts a job that holds a slot until `release` exists; resolves once it holds it. */
-async function holdSlot(release: string, extra: Record<string, string> = {}) {
+async function waitForFile(path: string, ms = 10_000) {
+  const deadline = Date.now() + ms;
+  while (!existsSync(path)) {
+    if (Date.now() > deadline) throw new Error(`${path} didn't appear within ${ms} ms`);
+    await new Promise((r) => setTimeout(r, 50));
+  }
+}
+
+function exitOf(child: ChildProcess) {
+  return new Promise<number | null>((r) => {
+    if (child.exitCode !== null || child.signalCode !== null) r(child.exitCode);
+    else child.on("exit", (code) => r(code));
+  });
+}
+
+/** Starts a job that holds a slot until `release()`; resolves once it holds it. */
+async function holdSlot(extra: Record<string, string> = {}) {
   const started = join(dir, `started-${Math.random()}`);
+  const releaseFile = join(dir, `release-${Math.random()}`);
   const child = spawn(
     SCRIPT,
-    ["--", "bash", "-c", `touch ${started}; until [ -e ${release} ]; do sleep 0.1; done`],
+    ["--", "bash", "-c", `touch ${started}; until [ -e ${releaseFile} ]; do sleep 0.1; done`],
     { env: env(extra), stdio: "ignore" },
   );
-  while (!existsSync(started)) await new Promise((r) => setTimeout(r, 50));
-  return child;
+  const exited = exitOf(child);
+  const release = async () => {
+    writeFileSync(releaseFile, "");
+    await exited;
+  };
+  try {
+    await waitForFile(started);
+  } catch (error) {
+    child.kill("SIGKILL");
+    await release();
+    throw error;
+  }
+  return { child, release };
+}
+
+function alive(pid: number) {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 describe("heavy-lock.sh", () => {
@@ -50,24 +86,28 @@ describe("heavy-lock.sh", () => {
   });
 
   it("gives up after --timeout when all slots are busy, naming the job that holds them", async () => {
-    const release = join(dir, "release");
-    const holder = await holdSlot(release);
-    const r = await run(["--slots", "1", "--timeout", "2", "--", "true"]);
-    expect(r.code).toBe(75);
-    expect(r.out).toContain("no free slot after 2s");
-    expect(r.out).toMatch(/slot 1: pid \d+ since .*: bash -c touch/);
-    await Promise.all([new Promise((r) => holder.on("exit", r)), run(["--", "touch", release])]);
+    const holder = await holdSlot();
+    try {
+      const r = await run(["--slots", "1", "--timeout", "2", "--", "true"]);
+      expect(r.code).toBe(75);
+      expect(r.out).toContain("no free slot after 2s");
+      expect(r.out).toMatch(/slot 1: pid \d+ since .*: bash -c touch/);
+    } finally {
+      await holder.release();
+    }
   });
 
   it("starts the next job as soon as a slot is free", { timeout: 15_000 }, async () => {
-    const release = join(dir, "release");
-    const holder = await holdSlot(release, { OWM_HEAVY_SLOTS: "1" });
-    const holderExit = new Promise((r) => holder.on("exit", r));
-    const waiting = run(["--slots", "1", "--timeout", "20", "--", "echo", "second"]);
-    await new Promise((r) => setTimeout(r, 1000));
-    await run(["--slots", "2", "--", "touch", release]); // the second slot is free
-    const r = await waiting;
-    await holderExit;
+    const holder = await holdSlot({ OWM_HEAVY_SLOTS: "1" });
+    let r: Awaited<ReturnType<typeof run>>;
+    try {
+      const waiting = run(["--slots", "1", "--timeout", "20", "--", "echo", "second"]);
+      await new Promise((r) => setTimeout(r, 1000));
+      await holder.release();
+      r = await waiting;
+    } finally {
+      await holder.release();
+    }
     expect(r.code).toBe(0);
     expect(r.out).toContain("all 1 slots are busy");
     expect(r.out).toMatch(/got slot 1 after \d+s/);
@@ -115,18 +155,61 @@ describe("heavy-lock.sh", () => {
     expect(r.out).toContain("nested");
   });
 
-  it("passes SIGTERM on to the job", async () => {
-    const marker = join(dir, "terminated");
+  // the job's own child (Gradle's workers, Playwright's browsers) must stop too
+  it.each([
+    ["SIGINT", 130],
+    ["SIGTERM", 143],
+  ] as const)("passes %s on to everything the job started", async (signal, status) => {
+    const pidFile = join(dir, "grandchild.pid");
     const child = spawn(
       SCRIPT,
-      ["--", "bash", "-c", `trap 'touch ${marker}; exit 143' TERM; while :; do sleep 0.1; done`],
+      ["--", "bash", "-c", `sh -c 'echo $$ > ${pidFile}; exec sleep 300'; echo not reached`],
       { env: env(), stdio: "ignore" },
     );
-    await new Promise((r) => setTimeout(r, 500));
-    child.kill("SIGTERM");
-    const code = await new Promise((r) => child.on("exit", (c) => r(c)));
-    expect(code).toBe(143);
-    expect(existsSync(marker)).toBe(true);
+    const exited = exitOf(child);
+    let grandchild = 0;
+    try {
+      await waitForFile(pidFile);
+      while (!grandchild) grandchild = Number(readFileSync(pidFile, "utf8"));
+      child.kill(signal);
+      expect(await exited).toBe(status);
+      const deadline = Date.now() + 5000;
+      while (alive(grandchild) && Date.now() < deadline)
+        await new Promise((r) => setTimeout(r, 50));
+      expect(alive(grandchild)).toBe(false);
+    } finally {
+      if (grandchild && alive(grandchild)) process.kill(grandchild, "SIGKILL");
+      child.kill("SIGKILL");
+    }
+  });
+
+  it("keeps the slot until the job has ended after a signal", async () => {
+    const marker = join(dir, "cleaned-up");
+    const ready = join(dir, "ready");
+    const child = spawn(
+      SCRIPT,
+      [
+        "--slots",
+        "1",
+        "--",
+        "bash",
+        "-c",
+        `trap 'sleep 1; touch ${marker}; exit 143' TERM; touch ${ready}; while :; do sleep 0.1; done`,
+      ],
+      { env: env(), stdio: "ignore" },
+    );
+    const exited = exitOf(child);
+    try {
+      await waitForFile(ready);
+      child.kill("SIGTERM");
+      // while the job cleans up, the slot is still taken
+      const during = await run(["--slots", "1", "--timeout", "0", "--", "true"]);
+      expect(during.code).toBe(75);
+      expect(await exited).toBe(143);
+      expect(existsSync(marker)).toBe(true);
+    } finally {
+      child.kill("SIGKILL");
+    }
   });
 
   it("refuses wrong usage", async () => {

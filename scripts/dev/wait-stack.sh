@@ -5,8 +5,9 @@
 #
 #   scripts/dev/wait-stack.sh [service …] [--timeout S] [--interval S]
 #
-# Without names: every service of the stack whose container runs at the start, plus the
-# gateway. Works from any worktree: the containers are found by their compose project
+# Without names: every service of the stack that has a container, except ones stopped for a
+# while (exited longer than a minute ago: a profile not started, like photon), plus the
+# gateway. A container that is restarting or starting counts. Works from any worktree: the containers are found by their compose project
 # (OWM_COMPOSE_PROJECT, default openwebmap), not by this checkout's infra/. Starts nothing.
 # traffic and places may be dev processes on the host (TRAFFIC_UPSTREAM/PLACES_UPSTREAM in
 # infra/.env): named without a container, only the gateway request is checked.
@@ -38,15 +39,16 @@ command -v docker >/dev/null || usage_error "docker isn't on PATH"
 
 # service <tab> container name <tab> state <tab> status, one line per container
 containers() {
-  docker ps -a --filter "label=com.docker.compose.project=$PROJECT" \
+  timeout 20 docker ps -a --filter "label=com.docker.compose.project=$PROJECT" \
     --format '{{.Label "com.docker.compose.service"}}	{{.Names}}	{{.State}}	{{.Status}}'
 }
 
 list="$(containers)" || { echo "failed: docker ps doesn't answer"; exit 2; }
 if ((${#services[@]} == 0)); then
-  mapfile -t services < <(awk -F'\t' '$3 == "running" { print $1 }' <<<"$list" | sort -u)
+  # docker's status of a container that stopped less than a minute ago: "Exited (1) 5 seconds ago"
+  mapfile -t services < <(awk -F'\t' '($3 != "exited" && $3 != "dead") || $4 ~ / seconds? ago$/ { print $1 }' <<<"$list" | sort -u)
   ((${#services[@]})) || {
-    echo "failed: no running container of the compose project '$PROJECT' (pnpm infra:up in the main checkout)"
+    echo "failed: no container of the compose project '$PROJECT' runs (pnpm infra:up in the main checkout)"
     exit 2
   }
   [[ " ${services[*]} " == *" gateway "* ]] || services+=(gateway)
@@ -63,7 +65,9 @@ answers() {
         "$GATEWAY/api/route/route" | grep -q '"trip"'
       ;;
     geocoder | photon) get "$GATEWAY/api/search/api?q=${HEALTH_QUERY:-Berlin}&limit=1" | grep -q '"features":\[{' ;;
-    motis | transit)
+    # MOTIS itself: its health (the gateway sends the plan to the transit service)
+    motis) get "$GATEWAY/api/transit/v1/health" >/dev/null ;;
+    transit)
       get --max-time 30 "$GATEWAY/api/transit/v6/plan?fromPlace=$FROM&toPlace=$TO" | grep -q '"itineraries":\[{'
       ;;
     places) get "$GATEWAY/api/places/health" | grep -q '"ok":true' ;;
@@ -78,7 +82,8 @@ request_of() {
   case $1 in
     valhalla) echo "no route through the gateway yet" ;;
     geocoder | photon) echo "no search result through the gateway yet" ;;
-    motis | transit) echo "no transit plan through the gateway yet" ;;
+    motis) echo "MOTIS doesn't answer through the gateway yet" ;;
+    transit) echo "no transit plan through the gateway yet" ;;
     places | traffic) echo "$GATEWAY/api/$1/ doesn't answer yet" ;;
     gateway) echo "$GATEWAY doesn't answer yet" ;;
   esac
@@ -107,7 +112,7 @@ check() {
           : "${exited_since[$svc]:=$SECONDS}"
           if ((SECONDS - exited_since[$svc] >= EXITED_GRACE)); then
             STATE="$svc has stopped ($status)"
-            DETAIL="$(docker logs --tail 20 "$name" 2>&1)"
+            DETAIL="$(timeout 10 docker logs --tail 20 "$name" 2>&1)"
             return 2
           fi
           waiting+=("$svc: $state")
@@ -121,7 +126,7 @@ check() {
       esac
       if [[ $status == *"(unhealthy)"* ]]; then
         STATE="$svc is unhealthy ($status)"
-        DETAIL="$(docker logs --tail 20 "$name" 2>&1)"
+        DETAIL="$(timeout 10 docker logs --tail 20 "$name" 2>&1)"
         return 2
       fi
       if [[ $status == *"(health: starting)"* ]]; then

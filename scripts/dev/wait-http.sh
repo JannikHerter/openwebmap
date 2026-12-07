@@ -28,10 +28,15 @@ body="$(mktemp)" err="$(mktemp)"
 trap 'rm -f "$body" "$err"' EXIT
 
 check() {
-  local code
-  code="$(curl -sS --max-time 5 -o "$body" -w '%{http_code}' "$url" 2>"$err")"
+  local code rc=0
+  code="$(curl -sS --max-time 5 -o "$body" -w '%{http_code}' "$url" 2>"$err")" || rc=$?
   if [[ $code == 000 ]]; then
     STATE="not reachable ($(tail -n 1 "$err"))"
+    return 1
+  fi
+  # an answer that broke off (a timeout during the body, a reset): not ready
+  if ((rc != 0)); then
+    STATE="HTTP $code, but the answer broke off ($(tail -n 1 "$err"))"
     return 1
   fi
   if [[ $code != 2?? ]]; then
