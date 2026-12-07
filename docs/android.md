@@ -435,8 +435,9 @@ apps can claim it). A self-hoster who builds the app for their server sets
 
 Needs the Android SDK (platform 37.2, as the SDK manager lists it: `platforms;android-37.2`;
 build tools; the NDK `ndk;29.0.14206865`, only to strip the debug symbols off Valhalla's
-native code, which is 127 MB per processor type otherwise) and a JDK; `apps/android/local.properties`
-with `sdk.dir=…` (Android Studio writes it).
+native code, which is 127 MB per processor type otherwise) and a JDK. Gradle finds the SDK
+through `apps/android/local.properties` (`sdk.dir=…`, Android Studio writes it) or, when
+that file is missing (a fresh worktree), through `ANDROID_HOME`.
 
 ```bash
 cd apps/android
@@ -502,6 +503,45 @@ posture (`adb emu posture 1|2|3`: closed, half-opened, opened).
 Emulators without GPS (the Pixel Tablet profile has `hw.gps=no`) never get a position: the app
 then asks for a start. That is the behaviour of a Wi-Fi tablet, not a bug.
 
+### When a device test fails
+
+Things that cost runs before:
+
+- **"No compose hierarchies found"** on a phone: its screen is locked. Unlock it, or run the
+  suite on an emulator. (Agents: don't unlock the developer's phone; use an emulator and say so.)
+- **`connectedDebugAndroidTest` exits 0 without running anything** when the APK can't be
+  installed, e.g. "device is still booting". Check `tests="N"` in
+  `app/build/outputs/androidTest-results/connected/**/*.xml`, not only the exit code, and wait
+  for `adb shell getprop sys.boot_completed` to say `1` on a freshly started emulator.
+- **"UiAutomationService … already registered"**: Compose tests and agent-device's `snapshot`
+  helper both use UiAutomation. After a `snapshot` on that device, run
+  `adb shell am force-stop com.callstack.agentdevice.snapshothelper` first. For the same reason,
+  tests don't use UiAutomator or `GrantPermissionRule`.
+- **A test fails only on the small phone**: suspect a snackbar first. They sit at the bottom
+  edge, where `performScrollTo()` leaves the target, and swallow the click.
+- **The web e2e suite's public-transport tests time out** while an emulator and Gradle run at
+  the same time: rerun them on an otherwise idle machine before believing the failure.
+
+Driving the app by hand with agent-device (the device tool):
+
+- `swipe` is a very fast fling; a finger-like drag is `gesture pan <x> <y> <dx> <dy> <ms>`.
+- `keyboard dismiss` hangs for ~90 s on emulators without a soft keyboard: don't script it.
+- `settings clear-app-state` also resets the app's language: run
+  `adb shell cmd locale set-app-locales …` after clearing, not before.
+- Position: `settings location set <lat> <lon>`; send it again once the app listens. An
+  emulator's GPS never goes quiet, so "no position for a while" can't be produced by hand;
+  `NavigationBannerTest` and the session tests cover it.
+- Foldables: `fold open|half-open|closed` (after installing and opening the app once).
+- Screen recordings: some phones' encoders fail at full resolution
+  (`Encoder failed (err=-38)`), and the device tool's `record` has no size option; use
+  `adb shell screenrecord --size 720x1600 …` there. Check animations with recordings, not
+  screenshots.
+- The compass: `adb shell dumpsys sensorservice` lists the last rotation-vector values and when
+  the app registered (+) and unregistered (-) the sensor. Landscape without touching the phone:
+  `settings put system accelerometer_rotation 0` and `user_rotation 1` (put back `0` / `1`
+  after). Work out the expected angle on its own: `ROTATION_90` means the phone is turned
+  anticlockwise, with the device's +X edge on top.
+
 ## Android Auto
 
 Run on the Desktop Head Unit with a real phone on 2026-11-28 (one with a current
@@ -533,22 +573,34 @@ images only carry a stub of Android Auto):
 
 1. Phone: Settings → Android Auto → tap "Version" until it offers developer settings.
    In the ⋮ menu: Developer settings → "Unknown sources" on; then "Start head unit server".
-2. `sdkmanager --channel=3 "extras;google;auto"`, `adb forward tcp:5277 tcp:5277`, then
-   `$ANDROID_HOME/extras/google/auto/desktop-head-unit`.
+   (With the device tool, Android Auto's settings open with `open
+   com.google.android.projection.gearhead --activity
+   com.google.android.projection.gearhead/.companion.settings.DefaultSettingsActivity`.)
+   Switch the phone's location on for the run.
+2. `sdkmanager --channel=3 "extras;google;auto"`, then
+   `apps/android/scripts/dhu/dhu.sh start <serial>`. It forwards port 5277 and starts the DHU
+   with the workarounds below. Commands for the DHU's console go in with
+   `dhu.sh cmd tap 400 300` (also `screenshot <file.png>`, `day`, `night`); `dhu.sh log` shows
+   its output, `dhu.sh stop` ends it.
 
-Three obstacles met on this machine (Linux):
+Three obstacles met on Linux (`dhu.sh` handles the first two):
 
 - The DHU builds the SDK manager offers (2.0 and 2.1, both from 2022) carry a certificate
-  that has expired: the phone refuses with "car cert expired". Running the DHU with an
-  earlier clock (a date in 2025, e.g. with libfaketime) gets past it.
+  that has expired: the phone refuses with "car cert expired". The DHU needs an earlier clock:
+  `dhu.sh` builds a small `LD_PRELOAD` shim (`scripts/dhu/timeshift.c`, needs a C compiler)
+  that starts its clock at 2025-07-01.
 - The DHU binary needs `libc++.so.1` and `libc++abi.so.1`, which many distributions don't
-  install: put a matching pair on `LD_LIBRARY_PATH`.
+  install. `dhu.sh` uses the system's, or else looks for a matching pair under `/opt` and
+  `/usr/lib` (set `OWM_DHU_LIBCXX_DIR` to choose one).
 - Android Auto on the phone must be up to date; an outdated one stops at "Update required"
-  or connects without a picture.
+  or connects without a picture. Check it before a run:
+  `adb shell dumpsys package com.google.android.projection.gearhead | grep versionName`.
 
 The host hides the buttons of a map screen until the screen is touched: the first tap only
 shows them. The car's simulated drive is switched on with
-`adb shell dumpsys activity service org.openwebmap.app/.car.OwmCarAppService AUTO_DRIVE`.
+`adb shell dumpsys activity service org.openwebmap.app/.car.OwmCarAppService AUTO_DRIVE`
+(the debug build:
+`org.openwebmap.app.debug/org.openwebmap.app.car.OwmCarAppService`).
 
 What to try on a run: start a trip in the car and end it on the phone (and the other
 way round); resize the DHU window during a trip (a new surface); "navigate to …" while a trip
@@ -620,7 +672,12 @@ cached in `data/offline-wiki/`; the first run for a large region takes hours,
 build host or, where there is none, out of the archive Valhalla serves from
 (`valhalla_tiles.tar`): it runs on the serving box too. Run it again after the map or the
 routing graph was rebuilt:
-the app offers "Update" for a region whose build changed. `update-region.sh` does not run
+the app offers "Update" for a region whose build changed. On a development machine, set
+`GEOCODER_IMAGE` (e.g. build `docker build -t owm-geocoder-offline:dev -f
+infra/geocoder/Dockerfile apps/geocoder` first): without it, the script builds and tags
+`openwebmap/geocoder:local`, the image the local Docker stack runs, and the next restart of the
+stack would run that checkout's geocoder. The script is read by bash while it runs: don't edit
+it in place during a run. `update-region.sh` does not run
 it ([hosting.md](hosting.md#updating-data)). The gateway serves `regions.json` uncached
 (`no-cache`), the files with the tiles' one-day lifetime (a build's files never change). A
 region built with `REGION=…` (the test region below) stays in the list on later runs until

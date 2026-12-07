@@ -2,7 +2,9 @@
 
 ## Prerequisites
 
-- Node ≥ 24 and pnpm 12 (`npm i -g pnpm`)
+- Node 24 (the version in `.nvmrc`; `nvm install && nvm use`) and pnpm 12 (`npm i -g pnpm`).
+  Node 25.0.0 crashes the Vite dev server under load ("Lazy deopt after a fast API call…" in
+  `Buffer.byteLength`), which e2e runs then see as `ERR_CONNECTION_REFUSED`.
 - Docker with the Compose plugin (`docker compose version`)
 - ~45 GB free disk, 16 GB RAM (32 GB recommended while building the routing graph)
 
@@ -253,3 +255,6 @@ more than five times an hour: the live-location test starts two shares per run).
 - **Matches look wrong after a data update**: the cache is cleared automatically when the
   graph build changes; if in doubt, delete `data/traffic/match-cache.sqlite`.
 - **Docker Compose missing**: install the `docker-compose` package or the Compose plugin.
+- **The Bash tool of a coding agent dies with exit 144 after `pkill -f <pattern>`**: the
+  pattern also matches the agent's own shell command. Kill by PID from `pgrep` in a separate
+  call, or write the pattern so it can't match itself (`shoot-af[t]er`).
