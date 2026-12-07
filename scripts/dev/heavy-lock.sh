@@ -12,8 +12,11 @@
 # job (OWM_HEAVY_LOCKED=1) runs at once.
 # The command doesn't inherit the lock's file descriptor: a daemon it starts (Gradle, adb,
 # Vite) doesn't keep the slot after the job. The command runs in its own process group with
-# stdin from /dev/null; SIGINT (Ctrl-C) and SIGTERM are passed on to that whole group, and the
-# slot is held until the command has ended.
+# stdin from /dev/null. SIGINT (Ctrl-C) and SIGTERM are passed on to that whole group; after
+# one, the slot is held until the group has ended (at most 30 s more, OWM_HEAVY_GRACE). If this
+# script is killed outright (SIGKILL), the command gets SIGTERM (setpriv --pdeathsig). Ctrl-Z
+# is ignored: stop a job with Ctrl-C. Started with `&` from a script, a command ignores
+# SIGINT, with or without this wrapper: stop it with SIGTERM.
 # Exit status: the command's; 75 no slot was free within --timeout (default 1800 s,
 # OWM_HEAVY_TIMEOUT); 64 wrong usage.
 set -uo pipefail
@@ -92,13 +95,26 @@ export OWM_HEAVY_LOCKED=1
 # Playwright's children. Without the lock's fd, and without stdin: a background group that
 # reads the terminal would be stopped.
 set -m
-"$@" {fd}>&- </dev/null &
+pdeath=()
+command -v setpriv >/dev/null && pdeath=(setpriv --pdeathsig TERM --)
+"${pdeath[@]}" "$@" {fd}>&- </dev/null &
 job=$!
-trap 'kill -TERM -- "-$job" 2>/dev/null' TERM
-trap 'kill -INT -- "-$job" 2>/dev/null' INT
+signalled=""
+trap 'signalled=1; kill -TERM -- "-$job" 2>/dev/null' TERM
+trap 'signalled=1; kill -INT -- "-$job" 2>/dev/null' INT
+# Ctrl-Z would stop this script but not the job in its own group (and passing it on doesn't
+# survive the resume): ignore it rather than seem stopped while the job runs on
+trap '' TSTP
 while :; do
   wait "$job"
   rc=$?
   # wait returns early (>128) when a trapped signal arrives: wait again for the job's own end
-  kill -0 "$job" 2>/dev/null || exit "$rc"
+  kill -0 "$job" 2>/dev/null || break
 done
+# After a signal, what the job started (Playwright's browsers, Gradle's workers) may still be
+# shutting down. Without one, a process left in the group is a daemon: it doesn't keep the slot.
+if [[ -n $signalled ]]; then
+  end=$((SECONDS + ${OWM_HEAVY_GRACE:-30}))
+  while kill -0 -- "-$job" 2>/dev/null && ((SECONDS < end)); do sleep 0.2; done
+fi
+exit "$rc"

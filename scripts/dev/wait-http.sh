@@ -29,7 +29,7 @@ trap 'rm -f "$body" "$err"' EXIT
 
 check() {
   local code rc=0
-  code="$(curl -sS --max-time 5 -o "$body" -w '%{http_code}' "$url" 2>"$err")" || rc=$?
+  code="$(curl -sS --max-time "$(probe_time 5)" -o "$body" -w '%{http_code}' "$url" 2>"$err")" || rc=$?
   if [[ $code == 000 ]]; then
     STATE="not reachable ($(tail -n 1 "$err"))"
     return 1

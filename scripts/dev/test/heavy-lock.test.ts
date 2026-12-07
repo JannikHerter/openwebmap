@@ -183,26 +183,21 @@ describe("heavy-lock.sh", () => {
     }
   });
 
-  it("keeps the slot until the job has ended after a signal", async () => {
+  // the job itself ends at once; its child (a browser, a Gradle worker) takes a second
+  it("keeps the slot after a signal until everything the job started has ended", async () => {
     const marker = join(dir, "cleaned-up");
     const ready = join(dir, "ready");
+    const cleanup = `trap 'sleep 1; touch ${marker}; exit 0' TERM; touch ${ready}; while :; do sleep 0.1; done`;
     const child = spawn(
       SCRIPT,
-      [
-        "--slots",
-        "1",
-        "--",
-        "bash",
-        "-c",
-        `trap 'sleep 1; touch ${marker}; exit 143' TERM; touch ${ready}; while :; do sleep 0.1; done`,
-      ],
+      ["--slots", "1", "--", "bash", "-c", `sh -c "${cleanup}"; echo not reached`],
       { env: env(), stdio: "ignore" },
     );
     const exited = exitOf(child);
     try {
       await waitForFile(ready);
       child.kill("SIGTERM");
-      // while the job cleans up, the slot is still taken
+      await new Promise((r) => setTimeout(r, 300));
       const during = await run(["--slots", "1", "--timeout", "0", "--", "true"]);
       expect(during.code).toBe(75);
       expect(await exited).toBe(143);
@@ -210,6 +205,24 @@ describe("heavy-lock.sh", () => {
     } finally {
       child.kill("SIGKILL");
     }
+  });
+
+  it("stops the job when the wrapper itself is killed", async () => {
+    const marker = join(dir, "terminated");
+    const ready = join(dir, "ready");
+    const child = spawn(
+      SCRIPT,
+      [
+        "--",
+        "bash",
+        "-c",
+        `trap 'touch ${marker}; exit' TERM; touch ${ready}; while :; do sleep 0.1; done`,
+      ],
+      { env: env(), stdio: "ignore" },
+    );
+    await waitForFile(ready);
+    child.kill("SIGKILL");
+    await waitForFile(marker, 5000);
   });
 
   it("refuses wrong usage", async () => {

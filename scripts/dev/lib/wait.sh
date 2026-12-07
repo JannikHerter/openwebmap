@@ -6,13 +6,15 @@
 # STATE to one line about what it saw, DETAIL optionally to more lines for a failure.
 # wait_until exits
 #   0 ready · 1 timed out · 2 failed for sure · 64 wrong usage
-# A check must not hang: put a timeout on each command it runs (curl --max-time, timeout).
+# A check must not hang or outlast the deadline: limit each command it runs with
+# probe_time (curl --max-time "$(probe_time 5)", timeout "$(probe_time 10)" …).
 # Every line goes to stdout, so Monitor and run_in_background show it: while waiting at most
 # one progress line a minute, then one result line (plus DETAIL, indented).
 
 WAIT_INTERVAL=2
 STATE=""
 DETAIL=""
+WAIT_DEADLINE=""
 
 usage_error() {
   echo "$*" >&2
@@ -31,6 +33,14 @@ common_option() {
   esac
 }
 
+# probe_time <seconds>: a command's time limit, cut to what is left until the deadline (≥ 1 s)
+probe_time() {
+  [[ -z $WAIT_DEADLINE ]] && echo "$1" && return
+  local left=$((WAIT_DEADLINE - SECONDS))
+  ((left < 1)) && left=1
+  echo $((left < $1 ? left : $1))
+}
+
 print_detail() {
   [[ -n $DETAIL ]] && echo "    ${DETAIL//$'\n'/$'\n'    }"
   return 0
@@ -39,6 +49,7 @@ print_detail() {
 # wait_until <what>: e.g. "emulator-5554 booted"
 wait_until() {
   local what=$1 start=$SECONDS next_progress=$((SECONDS + 60)) rc left
+  WAIT_DEADLINE=$((start + WAIT_TIMEOUT))
   while :; do
     rc=0
     check || rc=$?

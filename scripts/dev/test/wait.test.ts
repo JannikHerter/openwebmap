@@ -46,8 +46,12 @@ function stub(name: string, body: string) {
 
 let server: Server;
 let base = "";
-/** What the server answers, by path; `brokenOff`: the connection drops in the middle of the body. */
-let answers: Record<string, { status: number; body: string; brokenOff?: boolean }> = {};
+/** What the server answers, by path; `brokenOff`: the connection drops in the middle of the
+ * body; `delayMs`: the answer comes that late. */
+let answers: Record<
+  string,
+  { status: number; body: string; brokenOff?: boolean; delayMs?: number }
+> = {};
 beforeAll(async () => {
   server = createServer((req, res) => {
     const a = answers[req.url?.split("?")[0] ?? ""] ?? { status: 404, body: "not found" };
@@ -56,7 +60,7 @@ beforeAll(async () => {
       res.write(a.body, () => res.socket?.destroy());
       return;
     }
-    res.writeHead(a.status).end(a.body);
+    setTimeout(() => res.writeHead(a.status).end(a.body), a.delayMs ?? 0);
   });
   await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
   base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
@@ -102,6 +106,14 @@ describe("wait-http.sh", () => {
     const r = await run("wait-http.sh", [`${base}/down`, "--timeout", "2", "--interval", "30"]);
     expect(r.code).toBe(1);
     expect(Date.now() - started).toBeLessThan(5000);
+  });
+
+  it("cuts a slow request off at the deadline", async () => {
+    answers["/slow"] = { status: 200, body: "ok", delayMs: 4000 };
+    const started = Date.now();
+    const r = await run("wait-http.sh", [`${base}/slow`, "--timeout", "1"]);
+    expect(r.code).toBe(1);
+    expect(Date.now() - started).toBeLessThan(3500);
   });
 
   it("refuses wrong usage", async () => {
@@ -166,7 +178,8 @@ describe("wait-device.sh", () => {
     stub(
       "adb",
       `case "$*" in
-  devices) printf 'List of devices attached\\n%b' "$ADB_DEVICES" ;;
+  devices) [[ -n $ADB_FAIL ]] && { echo "error: protocol fault" >&2; exit 1; }
+    printf 'List of devices attached\\n%b' "$ADB_DEVICES" ;;
   "devices -l") printf 'List of devices attached\\n%b' "$ADB_DEVICES" ;;
   *getprop\\ sys.boot_completed) printf '%s\\r\\n' "$ADB_BOOT" ;;
   *pm\\ path\\ android) echo "package:/system/framework/framework-res.apk" ;;
@@ -212,6 +225,14 @@ esac`,
     });
     expect(locked.code).toBe(2);
     expect(locked.out).toContain("accept the USB debugging prompt");
+  });
+
+  it("keeps waiting while adb itself fails, instead of calling the phone missing", async () => {
+    const r = await run("wait-device.sh", ["R5PHONE0001", "--timeout", "2", "--interval", "1"], {
+      ADB_FAIL: "1",
+    });
+    expect(r.code).toBe(1);
+    expect(r.out).toContain("adb devices failed (error: protocol fault)");
   });
 });
 
@@ -315,6 +336,13 @@ esac`,
     );
     expect(r.code).toBe(1);
     expect(r.out).toContain("transit: no transit plan through the gateway yet; ready: motis");
+  });
+
+  it("fails when the project has no container at all", async () => {
+    writeFileSync(join(tmp, "ps"), "");
+    const r = await run("wait-stack.sh", [], env());
+    expect(r.code).toBe(2);
+    expect(r.out).toContain("failed: no container of the compose project 'openwebmap' runs");
   });
 
   it("fails when no container of the project runs", async () => {

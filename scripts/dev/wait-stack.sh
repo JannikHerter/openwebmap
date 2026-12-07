@@ -39,14 +39,14 @@ command -v docker >/dev/null || usage_error "docker isn't on PATH"
 
 # service <tab> container name <tab> state <tab> status, one line per container
 containers() {
-  timeout 20 docker ps -a --filter "label=com.docker.compose.project=$PROJECT" \
+  timeout "$(probe_time 20)" docker ps -a --filter "label=com.docker.compose.project=$PROJECT" \
     --format '{{.Label "com.docker.compose.service"}}	{{.Names}}	{{.State}}	{{.Status}}'
 }
 
 list="$(containers)" || { echo "failed: docker ps doesn't answer"; exit 2; }
 if ((${#services[@]} == 0)); then
   # docker's status of a container that stopped less than a minute ago: "Exited (1) 5 seconds ago"
-  mapfile -t services < <(awk -F'\t' '($3 != "exited" && $3 != "dead") || $4 ~ / seconds? ago$/ { print $1 }' <<<"$list" | sort -u)
+  mapfile -t services < <(awk -F'\t' '$1 != "" && (($3 != "exited" && $3 != "dead") || $4 ~ / seconds? ago$/) { print $1 }' <<<"$list" | sort -u)
   ((${#services[@]})) || {
     echo "failed: no container of the compose project '$PROJECT' runs (pnpm infra:up in the main checkout)"
     exit 2
@@ -54,26 +54,32 @@ if ((${#services[@]} == 0)); then
   [[ " ${services[*]} " == *" gateway "* ]] || services+=(gateway)
 fi
 
-get() { curl -fsS --max-time 20 "$@" 2>/dev/null; }
+get() { curl -fsS --max-time "$(probe_time 20)" "$@" 2>/dev/null; }
+# has <regex> <curl args …>: the whole answer arrived and contains regex (no grep -q in a
+# pipe: it could close the pipe before curl is done, and pipefail would count that)
+has() {
+  local body
+  body="$(get "${@:2}")" && grep -qE -- "$1" <<<"$body"
+}
 
 # answers <service>: one real request through the gateway; services without one: true
 answers() {
   case $1 in
     valhalla)
-      get -H 'content-type: application/json' \
+      has '"trip"' -H 'content-type: application/json' \
         -d "{\"locations\":[{\"lat\":${FROM%,*},\"lon\":${FROM#*,}},{\"lat\":${TO%,*},\"lon\":${TO#*,}}],\"costing\":\"auto\"}" \
-        "$GATEWAY/api/route/route" | grep -q '"trip"'
+        "$GATEWAY/api/route/route"
       ;;
-    geocoder | photon) get "$GATEWAY/api/search/api?q=${HEALTH_QUERY:-Berlin}&limit=1" | grep -q '"features":\[{' ;;
+    geocoder | photon) has '"features":\[\{' "$GATEWAY/api/search/api?q=${HEALTH_QUERY:-Berlin}&limit=1" ;;
     # MOTIS itself: its health (the gateway sends the plan to the transit service)
     motis) get "$GATEWAY/api/transit/v1/health" >/dev/null ;;
     transit)
-      get --max-time 30 "$GATEWAY/api/transit/v6/plan?fromPlace=$FROM&toPlace=$TO" | grep -q '"itineraries":\[{'
+      has '"itineraries":\[\{' --max-time "$(probe_time 30)" "$GATEWAY/api/transit/v6/plan?fromPlace=$FROM&toPlace=$TO"
       ;;
-    places) get "$GATEWAY/api/places/health" | grep -q '"ok":true' ;;
-    traffic) get "$GATEWAY/api/traffic/v1/sources" | grep -q '"sources"' ;;
+    places) has '"ok":true' "$GATEWAY/api/places/health" ;;
+    traffic) has '"sources"' "$GATEWAY/api/traffic/v1/sources" ;;
     # any answer, even an error page: Caddy is up
-    gateway) [[ "$(curl -s --max-time 10 -o /dev/null -w '%{http_code}' "$GATEWAY/")" != 000 ]] ;;
+    gateway) [[ "$(curl -s --max-time "$(probe_time 10)" -o /dev/null -w '%{http_code}' "$GATEWAY/")" != 000 ]] ;;
     *) true ;;
   esac
 }
@@ -112,7 +118,7 @@ check() {
           : "${exited_since[$svc]:=$SECONDS}"
           if ((SECONDS - exited_since[$svc] >= EXITED_GRACE)); then
             STATE="$svc has stopped ($status)"
-            DETAIL="$(timeout 10 docker logs --tail 20 "$name" 2>&1)"
+            DETAIL="$(timeout "$(probe_time 10)" docker logs --tail 20 "$name" 2>&1)"
             return 2
           fi
           waiting+=("$svc: $state")
@@ -126,7 +132,7 @@ check() {
       esac
       if [[ $status == *"(unhealthy)"* ]]; then
         STATE="$svc is unhealthy ($status)"
-        DETAIL="$(timeout 10 docker logs --tail 20 "$name" 2>&1)"
+        DETAIL="$(timeout "$(probe_time 10)" docker logs --tail 20 "$name" 2>&1)"
         return 2
       fi
       if [[ $status == *"(health: starting)"* ]]; then

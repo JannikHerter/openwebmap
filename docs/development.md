@@ -116,7 +116,8 @@ I/O wasn't a limit. So:
 
   A slot is a `flock` in `$XDG_RUNTIME_DIR/openwebmap-heavy`: free again when the job ends or
   is killed, gone after a reboot. While waiting it says which jobs hold the slots. Exit status
-  is the job's, 75 when no slot was free within `--timeout` (1800 s).
+  is the job's, 75 when no slot was free within `--timeout` (1800 s). Stop a job with Ctrl-C
+  or SIGTERM: it goes to everything the job started (Ctrl-Z is ignored).
 - **Gradle daemons belong to every worktree**: `./gradlew --stop` stops the builds of all of
   them ("Gradle build daemon disappeared unexpectedly" elsewhere), so does `pkill java`. Stop
   only a daemon you started, by its PID, or leave it: an idle one exits after 30 min

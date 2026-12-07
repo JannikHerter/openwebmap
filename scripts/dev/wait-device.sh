@@ -25,11 +25,16 @@ done
 [[ -n $serial ]] || usage_error "no serial (see adb devices)"
 command -v adb >/dev/null || usage_error "adb isn't on PATH (\$ANDROID_HOME/platform-tools)"
 
-on_device() { timeout 10 adb -s "$serial" shell "$@" 2>/dev/null | tr -d '\r'; }
+on_device() { timeout "$(probe_time 10)" adb -s "$serial" shell "$@" 2>/dev/null | tr -d '\r'; }
 
 check() {
-  local state boot
-  state="$(timeout 10 adb devices 2>/dev/null | awk -F'\t' -v s="$serial" '$1 == s { print $2 }')"
+  local list state boot
+  # a failing adb (its server restarting, hung) says nothing about the device: ask again
+  if ! list="$(timeout "$(probe_time 10)" adb devices 2>&1)"; then
+    STATE="adb devices failed (${list##*$'\n'})"
+    return 1
+  fi
+  state="$(awk -F'\t' -v s="$serial" '$1 == s { print $2 }' <<<"$list")"
   case $state in
     device) ;;
     "")
@@ -38,7 +43,7 @@ check() {
         return 1
       fi
       STATE="not connected"
-      DETAIL="$(timeout 10 adb devices -l 2>/dev/null)"
+      DETAIL="$(timeout "$(probe_time 10)" adb devices -l 2>/dev/null)"
       return 2
       ;;
     unauthorized)
