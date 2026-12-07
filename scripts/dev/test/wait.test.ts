@@ -156,6 +156,13 @@ describe("wait-log.sh", () => {
     expect(r.out).toContain("process 999999999 ended without a line matching /ready/");
   });
 
+  it("fails when the process ends while the log can't be read", async () => {
+    writeFileSync(log(), "ready\n", { mode: 0o000 });
+    const r = await run("wait-log.sh", [log(), "ready", "--pid", "999999999", "--timeout", "5"]);
+    expect(r.code).toBe(2);
+    expect(r.out).toContain("process 999999999 ended, and");
+  });
+
   it("waits for a file that doesn't exist yet", async () => {
     const r = await run("wait-log.sh", [log(), "ready", "--timeout", "2", "--interval", "1"]);
     expect(r.code).toBe(1);

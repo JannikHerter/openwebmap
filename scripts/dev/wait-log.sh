@@ -54,7 +54,11 @@ check() {
   fi
   # opened once: its size, identity and text all come from the same file, even if the path is
   # renamed over meanwhile
-  exec {lfd}<"$file" || { STATE="$file can't be read"; return 1; }
+  if ! exec {lfd}<"$file" 2>/dev/null; then
+    alive || { STATE="process $pid ended, and $file can't be read"; return 2; }
+    STATE="$file can't be read"
+    return 1
+  fi
   meta="$(stat -L -c '%s %d:%i' "/dev/fd/$lfd")"
   read -r size now <<<"$meta"
   # a log written anew since the start (truncated, or replaced by another file): all of it counts
