@@ -14,6 +14,7 @@
 WAIT_INTERVAL=2
 STATE=""
 DETAIL=""
+WAIT_START=""
 WAIT_DEADLINE=""
 
 usage_error() {
@@ -33,6 +34,18 @@ common_option() {
   esac
 }
 
+# wait_start: the deadline starts now (wait_until calls it; a script whose checks need
+# preparation, like finding containers, calls it before that)
+wait_start() {
+  [[ -n $WAIT_START ]] && return
+  WAIT_START=$SECONDS
+  WAIT_DEADLINE=$((WAIT_START + WAIT_TIMEOUT))
+}
+
+# out_of_time: the deadline has passed (a check with several probes skips the rest; the last
+# check, which comes at the deadline, still probes)
+out_of_time() { [[ -n $WAIT_DEADLINE ]] && ((SECONDS > WAIT_DEADLINE)); }
+
 # probe_time <seconds>: a command's time limit, cut to what is left until the deadline (≥ 1 s)
 probe_time() {
   [[ -z $WAIT_DEADLINE ]] && echo "$1" && return
@@ -48,8 +61,9 @@ print_detail() {
 
 # wait_until <what>: e.g. "emulator-5554 booted"
 wait_until() {
-  local what=$1 start=$SECONDS next_progress=$((SECONDS + 60)) rc left
-  WAIT_DEADLINE=$((start + WAIT_TIMEOUT))
+  local what=$1 start next_progress rc left
+  wait_start
+  start=$WAIT_START next_progress=$((SECONDS + 60))
   while :; do
     rc=0
     check || rc=$?

@@ -14,7 +14,8 @@
 # Vite) doesn't keep the slot after the job. The command runs in its own process group with
 # stdin from /dev/null. SIGINT (Ctrl-C) and SIGTERM are passed on to that whole group; after
 # one, the slot is held until the group has ended (at most 30 s more, OWM_HEAVY_GRACE). If this
-# script is killed outright (SIGKILL), the command gets SIGTERM (setpriv --pdeathsig). Ctrl-Z
+# script is killed outright (SIGKILL), the command gets SIGTERM (setpriv --pdeathsig), but
+# not what it started, and the slot is free at once: kill the job, not this script. Ctrl-Z
 # is ignored: stop a job with Ctrl-C. Started with `&` from a script, a command ignores
 # SIGINT, with or without this wrapper: stop it with SIGTERM.
 # Exit status: the command's; 75 no slot was free within --timeout (default 1800 s,
@@ -99,6 +100,9 @@ pdeath=()
 command -v setpriv >/dev/null && pdeath=(setpriv --pdeathsig TERM --)
 "${pdeath[@]}" "$@" {fd}>&- </dev/null &
 job=$!
+# job control only for that fork: with it on, `wait` would return at once for a job that is
+# stopped (SIGSTOP), and the loop below would spin
+set +m
 signalled=""
 trap 'signalled=1; kill -TERM -- "-$job" 2>/dev/null' TERM
 trap 'signalled=1; kill -INT -- "-$job" 2>/dev/null' INT

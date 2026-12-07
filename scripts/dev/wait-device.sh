@@ -55,11 +55,13 @@ check() {
       return 1
       ;;
   esac
+  out_of_time && { STATE="adb lists it as device; out of time for more"; return 1; }
   boot="$(on_device getprop sys.boot_completed)"
   if [[ $boot != 1 ]]; then
     STATE="booting (sys.boot_completed: ${boot:-not set})"
     return 1
   fi
+  out_of_time && { STATE="booted; out of time for the package manager"; return 1; }
   if ! on_device pm path android | grep -q '^package:'; then
     STATE="booted, but the package manager doesn't answer yet"
     return 1

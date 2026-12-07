@@ -1,7 +1,15 @@
 // scripts/dev/wait-*.sh: run against a local HTTP server, a stub `adb` and a stub `docker`
 // (first on PATH), with short timeouts. Exit codes: 0 ready, 1 timed out, 2 failed, 64 usage.
 import { execFile } from "node:child_process";
-import { appendFileSync, chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import {
+  appendFileSync,
+  chmodSync,
+  mkdirSync,
+  mkdtempSync,
+  renameSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
@@ -153,6 +161,26 @@ describe("wait-log.sh", () => {
     expect(r.out).toContain("doesn't exist yet");
   });
 
+  it("with --new, reads a log replaced by a new file from its start", async () => {
+    writeFileSync(log(), "old\n");
+    const waiting = run("wait-log.sh", [
+      log(),
+      "ready",
+      "--new",
+      "--timeout",
+      "10",
+      "--interval",
+      "1",
+    ]);
+    await new Promise((r) => setTimeout(r, 1500));
+    // a new, longer file renamed over the old one (as a job that writes its log atomically)
+    writeFileSync(`${log()}.new`, "ready at once\nand more lines after it\n");
+    renameSync(`${log()}.new`, log());
+    const r = await waiting;
+    expect(r.code).toBe(0);
+    expect(r.out).toContain("(ready at once)");
+  });
+
   it("with --new, only counts lines written after the start", async () => {
     writeFileSync(log(), "ready (an earlier run)\n");
     const waiting = run("wait-log.sh", [
@@ -242,7 +270,7 @@ describe("wait-stack.sh", () => {
     stub(
       "docker",
       `case "$1" in
-  ps) cat "${tmp}/ps" ;;
+  ps) sleep "\${DOCKER_DELAY:-0}"; cat "${tmp}/ps" ;;
   logs) echo "fatal: tiles missing" ;;
 esac`,
     ),
@@ -336,6 +364,27 @@ esac`,
     );
     expect(r.code).toBe(1);
     expect(r.out).toContain("transit: no transit plan through the gateway yet; ready: motis");
+  });
+
+  it("keeps its deadline with a slow docker and slow services", async () => {
+    let started = Date.now();
+    const docker = await run("wait-stack.sh", ["--timeout", "1"], { ...env(), DOCKER_DELAY: "4" });
+    expect(docker.code).toBe(1);
+    expect(docker.out).toContain("docker ps doesn't answer");
+    expect(Date.now() - started).toBeLessThan(3000);
+    ps(...["valhalla", "geocoder", "places", "traffic"].map((s) => row(s, "running", "Up")));
+    for (const path of ["/api/route/route", "/api/search/api", "/api/places/health"])
+      answers[path] = { status: 200, body: "{}", delayMs: 4000 };
+    answers["/api/traffic/v1/sources"] = { status: 200, body: "{}", delayMs: 4000 };
+    started = Date.now();
+    const slow = await run(
+      "wait-stack.sh",
+      ["valhalla", "geocoder", "places", "traffic", "--timeout", "1"],
+      env(),
+    );
+    expect(slow.code).toBe(1);
+    expect(slow.out).toContain("not checked, out of time");
+    expect(Date.now() - started).toBeLessThan(3000);
   });
 
   it("fails when the project has no container at all", async () => {

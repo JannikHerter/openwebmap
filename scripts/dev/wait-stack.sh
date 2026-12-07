@@ -43,7 +43,13 @@ containers() {
     --format '{{.Label "com.docker.compose.service"}}	{{.Names}}	{{.State}}	{{.Status}}'
 }
 
-list="$(containers)" || { echo "failed: docker ps doesn't answer"; exit 2; }
+wait_start
+# docker ps cut off by its time limit (exit 124): ask again until the deadline
+until list="$(containers)"; do
+  rc=$?
+  ((rc == 124)) || { echo "failed: docker ps fails (exit $rc)"; exit 2; }
+  ((SECONDS >= WAIT_DEADLINE)) && { echo "timed out after ${WAIT_TIMEOUT}s: docker ps doesn't answer"; exit 1; }
+done
 if ((${#services[@]} == 0)); then
   # docker's status of a container that stopped less than a minute ago: "Exited (1) 5 seconds ago"
   mapfile -t services < <(awk -F'\t' '$1 != "" && (($3 != "exited" && $3 != "dead") || $4 ~ / seconds? ago$/) { print $1 }' <<<"$list" | sort -u)
@@ -99,52 +105,73 @@ request_of() {
 declare -A exited_since=()
 EXITED_GRACE="${OWM_WAIT_EXITED_GRACE:-15}"
 
+# check_one <service>: RESULT="" ready, or what it waits for; returns 2 (STATE, DETAIL set)
+# when it failed for sure
+check_one() {
+  local svc=$1 row name state status
+  RESULT=""
+  row="$(awk -F'\t' -v s="$svc" '$1 == s' <<<"$list" | head -n 1)"
+  if [[ -z $row ]]; then
+    if [[ $svc != traffic && $svc != places ]]; then
+      STATE="$svc: no container in the compose project '$PROJECT'"
+      DETAIL="$(cut -f 1,3,4 <<<"$list")"
+      return 2
+    fi
+  else
+    IFS=$'\t' read -r _ name state status <<<"$row"
+    [[ $state == exited || $state == dead ]] || unset "exited_since[$svc]"
+    case $state in
+      exited | dead)
+        : "${exited_since[$svc]:=$SECONDS}"
+        if ((SECONDS - exited_since[$svc] >= EXITED_GRACE)); then
+          STATE="$svc has stopped ($status)"
+          DETAIL="$(timeout "$(probe_time 10)" docker logs --tail 20 "$name" 2>&1)"
+          return 2
+        fi
+        RESULT="$svc: $state"
+        return 0
+        ;;
+      running) ;;
+      *)
+        RESULT="$svc: $state"
+        return 0
+        ;;
+    esac
+    if [[ $status == *"(unhealthy)"* ]]; then
+      STATE="$svc is unhealthy ($status)"
+      DETAIL="$(timeout "$(probe_time 10)" docker logs --tail 20 "$name" 2>&1)"
+      return 2
+    fi
+    if [[ $status == *"(health: starting)"* ]]; then
+      RESULT="$svc: health check starting"
+      return 0
+    fi
+  fi
+  answers "$svc" || RESULT="$svc: $(request_of "$svc")"
+}
+
+# each service's RESULT in the last check that got to it
+declare -A last=()
+
 check() {
-  local svc row name state status joined waiting=() ready=()
+  local svc result joined skipped="" waiting=() ready=()
   list="$(containers)" || { STATE="docker ps doesn't answer"; return 1; }
   for svc in "${services[@]}"; do
-    row="$(awk -F'\t' -v s="$svc" '$1 == s' <<<"$list" | head -n 1)"
-    if [[ -z $row ]]; then
-      if [[ $svc != traffic && $svc != places ]]; then
-        STATE="$svc: no container in the compose project '$PROJECT'"
-        DETAIL="$(cut -f 1,3,4 <<<"$list")"
-        return 2
-      fi
+    # past the deadline: no more requests; the service's state from the check before
+    if out_of_time; then
+      skipped=1
+      result="${last[$svc]-$svc: not checked, out of time}"
     else
-      IFS=$'\t' read -r _ name state status <<<"$row"
-      [[ $state == exited || $state == dead ]] || unset "exited_since[$svc]"
-      case $state in
-        exited | dead)
-          : "${exited_since[$svc]:=$SECONDS}"
-          if ((SECONDS - exited_since[$svc] >= EXITED_GRACE)); then
-            STATE="$svc has stopped ($status)"
-            DETAIL="$(timeout "$(probe_time 10)" docker logs --tail 20 "$name" 2>&1)"
-            return 2
-          fi
-          waiting+=("$svc: $state")
-          continue
-          ;;
-        running) ;;
-        *)
-          waiting+=("$svc: $state")
-          continue
-          ;;
-      esac
-      if [[ $status == *"(unhealthy)"* ]]; then
-        STATE="$svc is unhealthy ($status)"
-        DETAIL="$(timeout "$(probe_time 10)" docker logs --tail 20 "$name" 2>&1)"
-        return 2
-      fi
-      if [[ $status == *"(health: starting)"* ]]; then
-        waiting+=("$svc: health check starting")
-        continue
-      fi
+      check_one "$svc" || return 2
+      result=$RESULT
+      last[$svc]=$result
     fi
-    if answers "$svc"; then ready+=("$svc"); else waiting+=("$svc: $(request_of "$svc")"); fi
+    if [[ -z $result ]]; then ready+=("$svc"); else waiting+=("$result"); fi
   done
-  if ((${#waiting[@]})); then
+  if ((${#waiting[@]})) || [[ -n $skipped ]]; then
     printf -v joined '%s; ' "${waiting[@]}"
     STATE="${joined%; }${ready[*]:+; ready: ${ready[*]}}"
+    STATE="${STATE#; }"
     return 1
   fi
   STATE="${ready[*]}"

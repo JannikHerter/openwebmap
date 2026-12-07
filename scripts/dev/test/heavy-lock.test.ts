@@ -207,6 +207,27 @@ describe("heavy-lock.sh", () => {
     }
   });
 
+  it("doesn't spin while the job is stopped", async () => {
+    const pidFile = join(dir, "job.pid");
+    const child = spawn(
+      SCRIPT,
+      ["--", "bash", "-c", `echo $$ > ${pidFile}; kill -STOP $$; echo resumed`],
+      { env: env(), stdio: "ignore" },
+    );
+    const exited = exitOf(child);
+    try {
+      await waitForFile(pidFile);
+      await new Promise((r) => setTimeout(r, 1000));
+      // utime + stime of the wrapper, in clock ticks (100 a second)
+      const stat = readFileSync(`/proc/${child.pid}/stat`, "utf8").split(") ")[1]?.split(" ") ?? [];
+      expect(Number(stat[11]) + Number(stat[12])).toBeLessThan(20);
+      process.kill(Number(readFileSync(pidFile, "utf8")), "SIGCONT");
+      expect(await exited).toBe(0);
+    } finally {
+      child.kill("SIGKILL");
+    }
+  });
+
   it("stops the job when the wrapper itself is killed", async () => {
     const marker = join(dir, "terminated");
     const ready = join(dir, "ready");

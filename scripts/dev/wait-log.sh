@@ -36,20 +36,27 @@ done
 ((${#positional[@]} == 2)) || usage_error "needs a file and a regex"
 file=${positional[0]} regex=${positional[1]}
 
-offset=0
-((new)) && offset="$(stat -c %s "$file" 2>/dev/null || echo 0)"
+# which file (device:inode) the offset belongs to: a log replaced by a new file starts at 0
+offset=0 inode=""
+if ((new)); then
+  offset="$(stat -c %s "$file" 2>/dev/null || echo 0)"
+  inode="$(stat -c %d:%i "$file" 2>/dev/null)"
+fi
 
 alive() { [[ -z $pid ]] || kill -0 "$pid" 2>/dev/null; }
 
 check() {
-  local text line
+  local text line now
   if [[ ! -f $file ]]; then
     alive || { STATE="process $pid ended before $file was written"; return 2; }
     STATE="$file doesn't exist yet"
     return 1
   fi
-  # a log written anew (truncated) since the start: all of it counts
-  (($(stat -c %s "$file") < offset)) && offset=0
+  # a log written anew since the start (truncated, or replaced by another file): all of it counts
+  now="$(stat -c %d:%i "$file")"
+  if [[ $now != "$inode" ]] || (($(stat -c %s "$file") < offset)); then
+    offset=0 inode=$now
+  fi
   text="$(tail -c +$((offset + 1)) "$file")"
   if [[ -n $fail ]] && line="$(grep -m 1 -E -- "$fail" <<<"$text")"; then
     STATE="a line matches --fail /$fail/: $line"
