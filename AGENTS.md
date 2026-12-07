@@ -75,6 +75,7 @@ pnpm --filter @openwebmap/web build-sprites         # POI icons + shields sprite
 pnpm --filter @openwebmap/web reference-views <label> [--only=a,b]   # map style screenshots (docs/map-style.md)
 (cd apps/android && ./gradlew :app:lintDebug :app:testDebugUnitTest :app:assembleDebug)   # Android app
 apps/android/scripts/connected-test.sh <serial>     # its UI tests on one device or emulator
+apps/android/scripts/dhu/dhu.sh start <serial>     # Android Auto's desktop head unit for a real phone
 (cd apps/android && ./gradlew :app:ciGroupDebugAndroidTest)   # the UI tests on CI's two emulators
 node apps/geocoder/eval/run.ts --queries data/geocoder-eval/queries.jsonl \
   --engine new=http://localhost:2322 [--engine photon=http://localhost:2323]   # search quality
