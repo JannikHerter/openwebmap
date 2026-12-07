@@ -1,0 +1,142 @@
+#!/usr/bin/env bash
+# Waits until the Docker stack (or the named services of it) is ready: each container runs,
+# is healthy where it has a healthcheck, and answers a real request through the gateway (a
+# route, a search, a transit plan …), as the web app and the e2e tests ask.
+#
+#   scripts/dev/wait-stack.sh [service …] [--timeout S] [--interval S]
+#
+# Without names: every service of the stack whose container runs at the start, plus the
+# gateway. Works from any worktree: the containers are found by their compose project
+# (OWM_COMPOSE_PROJECT, default openwebmap), not by this checkout's infra/. Starts nothing.
+# traffic and places may be dev processes on the host (TRAFFIC_UPSTREAM/PLACES_UPSTREAM in
+# infra/.env): named without a container, only the gateway request is checked.
+# Fails at once (exit 2, with the container's last log lines) when a named container doesn't
+# exist or is unhealthy, or has stayed exited for 15 s (not just a restart's moment).
+# --timeout: default 600 s.
+# Environment: OWM_GATEWAY_URL (http://127.0.0.1:8080), HEALTH_QUERY (Berlin), HEALTH_FROM /
+# HEALTH_TO (lat,lon; Berlin Hbf / Potsdam Hbf), as scripts/monitor/check.sh.
+# Exit status: 0 ready, 1 timed out, 2 failed for sure, 64 wrong usage (scripts/dev/lib/wait.sh).
+set -uo pipefail
+# shellcheck source-path=SCRIPTDIR source=lib/wait.sh
+source "$(dirname "$0")/lib/wait.sh"
+USAGE="wait-stack.sh [service …] [--timeout S] [--interval S]"
+WAIT_TIMEOUT=600
+
+GATEWAY="${OWM_GATEWAY_URL:-http://127.0.0.1:8080}"
+PROJECT="${OWM_COMPOSE_PROJECT:-openwebmap}"
+FROM="${HEALTH_FROM:-52.5251,13.3694}" TO="${HEALTH_TO:-52.3916,13.0670}"
+
+services=()
+while (($#)); do
+  case $1 in
+    -*) common_option "$1" "${2:-}" || usage_error "unknown option $1" && shift ;;
+    *) services+=("$1") ;;
+  esac
+  shift
+done
+command -v docker >/dev/null || usage_error "docker isn't on PATH"
+
+# service <tab> container name <tab> state <tab> status, one line per container
+containers() {
+  docker ps -a --filter "label=com.docker.compose.project=$PROJECT" \
+    --format '{{.Label "com.docker.compose.service"}}	{{.Names}}	{{.State}}	{{.Status}}'
+}
+
+list="$(containers)" || { echo "failed: docker ps doesn't answer"; exit 2; }
+if ((${#services[@]} == 0)); then
+  mapfile -t services < <(awk -F'\t' '$3 == "running" { print $1 }' <<<"$list" | sort -u)
+  ((${#services[@]})) || {
+    echo "failed: no running container of the compose project '$PROJECT' (pnpm infra:up in the main checkout)"
+    exit 2
+  }
+  [[ " ${services[*]} " == *" gateway "* ]] || services+=(gateway)
+fi
+
+get() { curl -fsS --max-time 20 "$@" 2>/dev/null; }
+
+# answers <service>: one real request through the gateway; services without one: true
+answers() {
+  case $1 in
+    valhalla)
+      get -H 'content-type: application/json' \
+        -d "{\"locations\":[{\"lat\":${FROM%,*},\"lon\":${FROM#*,}},{\"lat\":${TO%,*},\"lon\":${TO#*,}}],\"costing\":\"auto\"}" \
+        "$GATEWAY/api/route/route" | grep -q '"trip"'
+      ;;
+    geocoder | photon) get "$GATEWAY/api/search/api?q=${HEALTH_QUERY:-Berlin}&limit=1" | grep -q '"features":\[{' ;;
+    motis | transit)
+      get --max-time 30 "$GATEWAY/api/transit/v6/plan?fromPlace=$FROM&toPlace=$TO" | grep -q '"itineraries":\[{'
+      ;;
+    places) get "$GATEWAY/api/places/health" | grep -q '"ok":true' ;;
+    traffic) get "$GATEWAY/api/traffic/v1/sources" | grep -q '"sources"' ;;
+    # any answer, even an error page: Caddy is up
+    gateway) [[ "$(curl -s --max-time 10 -o /dev/null -w '%{http_code}' "$GATEWAY/")" != 000 ]] ;;
+    *) true ;;
+  esac
+}
+
+request_of() {
+  case $1 in
+    valhalla) echo "no route through the gateway yet" ;;
+    geocoder | photon) echo "no search result through the gateway yet" ;;
+    motis | transit) echo "no transit plan through the gateway yet" ;;
+    places | traffic) echo "$GATEWAY/api/$1/ doesn't answer yet" ;;
+    gateway) echo "$GATEWAY doesn't answer yet" ;;
+  esac
+}
+
+# when a service was first seen exited (a `docker restart` passes through that state)
+declare -A exited_since=()
+EXITED_GRACE="${OWM_WAIT_EXITED_GRACE:-15}"
+
+check() {
+  local svc row name state status joined waiting=() ready=()
+  list="$(containers)" || { STATE="docker ps doesn't answer"; return 1; }
+  for svc in "${services[@]}"; do
+    row="$(awk -F'\t' -v s="$svc" '$1 == s' <<<"$list" | head -n 1)"
+    if [[ -z $row ]]; then
+      if [[ $svc != traffic && $svc != places ]]; then
+        STATE="$svc: no container in the compose project '$PROJECT'"
+        DETAIL="$(cut -f 1,3,4 <<<"$list")"
+        return 2
+      fi
+    else
+      IFS=$'\t' read -r _ name state status <<<"$row"
+      [[ $state == exited || $state == dead ]] || unset "exited_since[$svc]"
+      case $state in
+        exited | dead)
+          : "${exited_since[$svc]:=$SECONDS}"
+          if ((SECONDS - exited_since[$svc] >= EXITED_GRACE)); then
+            STATE="$svc has stopped ($status)"
+            DETAIL="$(docker logs --tail 20 "$name" 2>&1)"
+            return 2
+          fi
+          waiting+=("$svc: $state")
+          continue
+          ;;
+        running) ;;
+        *)
+          waiting+=("$svc: $state")
+          continue
+          ;;
+      esac
+      if [[ $status == *"(unhealthy)"* ]]; then
+        STATE="$svc is unhealthy ($status)"
+        DETAIL="$(docker logs --tail 20 "$name" 2>&1)"
+        return 2
+      fi
+      if [[ $status == *"(health: starting)"* ]]; then
+        waiting+=("$svc: health check starting")
+        continue
+      fi
+    fi
+    if answers "$svc"; then ready+=("$svc"); else waiting+=("$svc: $(request_of "$svc")"); fi
+  done
+  if ((${#waiting[@]})); then
+    printf -v joined '%s; ' "${waiting[@]}"
+    STATE="${joined%; }${ready[*]:+; ready: ${ready[*]}}"
+    return 1
+  fi
+  STATE="${ready[*]}"
+}
+
+wait_until "the stack"

@@ -82,6 +82,69 @@ worktree recreates that same stack, compose project `openwebmap`, from the workt
 Your shell keeps its own Node: `nvm use` in the worktree when `node -v` isn't the version in
 `.nvmrc`.
 
+## Shared machine
+
+Several agent threads often work on one machine at once, each in its own worktree, next to
+the Docker stack. What overloads it is CPU, mostly software rendering: measured on a 12-core
+desktop with an RTX 3060, panning the map
+
+| | software rendering | GPU |
+| --- | --- | --- |
+| an emulator (Pixel 9, the app's map) | 9.2 cores (lavapipe) | 1.9 cores (`-gpu host`) |
+| a headless Chromium (the web app) | 7.7 cores (SwiftShader) | 0.5 cores (ANGLE on the GPU) |
+
+Memory comes second (an emulator ~5 GB, a Gradle build 3.5–4 GB, two at once 7 GB), disk
+I/O wasn't a limit. So:
+
+- **Emulators on the GPU.** Start them with `-gpu host` where the machine has a GPU. Headless
+  (`-no-window`) works with the NVIDIA driver. `-gpu auto` picks software rendering when
+  headless. T3 Code's device hub takes extra emulator arguments from
+  `EXPO_DEVICE_HUB_EMULATOR_EXTRA_ARGS="-gpu host"` in T3 Code's environment; a later `-gpu`
+  wins over its `-gpu auto`. Close the emulators you started when you're done.
+- **The web e2e tests** use the GPU by themselves where there is one (`/dev/dri/renderD128`,
+  not on CI; `OWM_E2E_GPU=1|0` forces it), and run 3 browsers at a time locally
+  (`OWM_E2E_WORKERS`; CI: Playwright's default). A whole run (desktop + mobile) took 11 of
+  12 cores for 6.3 min with SwiftShader and 6 browsers, 9.5 cores for 4 min with the GPU and
+  6, 7 cores for 4.8 min with the GPU and 3.
+- **Heavy jobs take a slot**: the e2e suite, Gradle builds and tests, on-device UI tests,
+  Rust builds in Docker. At most 2 run at once across all worktrees, the others wait:
+
+  ```bash
+  scripts/dev/heavy-lock.sh -- pnpm --filter @openwebmap/web test:e2e
+  scripts/dev/heavy-lock.sh -- apps/android/scripts/connected-test.sh emulator-5554
+  ```
+
+  A slot is a `flock` in `$XDG_RUNTIME_DIR/openwebmap-heavy`: free again when the job ends or
+  is killed, gone after a reboot. While waiting it says which jobs hold the slots. Exit status
+  is the job's, 75 when no slot was free within `--timeout` (1800 s).
+- **Gradle daemons belong to every worktree**: `./gradlew --stop` stops the builds of all of
+  them ("Gradle build daemon disappeared unexpectedly" elsewhere), so does `pkill java`. Stop
+  only a daemon you started, by its PID, or leave it: an idle one exits after 30 min
+  (`org.gradle.daemon.idletimeout`).
+- **`/tmp` is in RAM** on many Linux desktops (tmpfs, up to half the memory). Big copies and
+  build outputs belong on disk, e.g. in the worktree.
+
+### Waiting
+
+Don't poll with hand-written `until …; do sleep …; done` loops (a coding agent's harness may
+block a foreground `sleep`). A command that should just finish (a build, a test suite, an
+import): run it in the background and continue when it ends. A condition: one of these, in
+the background (Claude Code: `run_in_background`, or Monitor):
+
+```bash
+scripts/dev/wait-stack.sh [service …]          # containers run (healthy) and answer through the gateway
+scripts/dev/wait-device.sh <serial>            # booted: sys.boot_completed, package manager ready
+scripts/dev/wait-log.sh <file> <regex> [--fail <regex>] [--pid N] [--new]   # a line in a running job's log
+scripts/dev/wait-http.sh <url> [--match <regex>]                          # a dev server answers
+```
+
+Each takes `--timeout S` (defaults 600, 300, 600, 120) and exits 0 ready, 1 timed out, 2
+failed for sure (a container stays exited or is unhealthy, the device is unauthorized or not
+connected, a `--fail` line, the `--pid` ended): waiting longer can't help, so they don't. The
+output is one line at the end (plus the container's or log's last lines on a failure) and at
+most one progress line a minute. `wait-stack.sh` starts nothing and works from any worktree:
+it finds the stack's containers by their compose project.
+
 ## Updating the data (new region, fresh OSM)
 
 ```bash

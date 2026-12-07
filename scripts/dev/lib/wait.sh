@@ -1,0 +1,66 @@
+# shellcheck shell=bash
+# Sourced by scripts/dev/wait-*.sh. A script sets USAGE and WAIT_TIMEOUT (its default),
+# parses its arguments with common_option, defines `check` and calls `wait_until`.
+#
+# check returns 0 ready, 1 not yet, 2 failed for sure (waiting longer can't help), and sets
+# STATE to one line about what it saw, DETAIL optionally to more lines for a failure.
+# wait_until exits
+#   0 ready · 1 timed out · 2 failed for sure · 64 wrong usage
+# Every line goes to stdout, so Monitor and run_in_background show it: while waiting at most
+# one progress line a minute, then one result line (plus DETAIL, indented).
+
+WAIT_INTERVAL=2
+STATE=""
+DETAIL=""
+
+usage_error() {
+  echo "$*" >&2
+  echo "usage: $USAGE" >&2
+  exit 64
+}
+
+# common_option <option> <value>: --timeout / --interval; returns 1 for any other option
+common_option() {
+  case $1 in
+    --timeout | --interval)
+      [[ ${2:-} =~ ^[0-9]+$ && $2 -gt 0 ]] || usage_error "$1 needs a whole number of seconds > 0, got '${2:-}'"
+      if [[ $1 == --timeout ]]; then WAIT_TIMEOUT=$2; else WAIT_INTERVAL=$2; fi
+      ;;
+    *) return 1 ;;
+  esac
+}
+
+print_detail() {
+  [[ -n $DETAIL ]] && echo "    ${DETAIL//$'\n'/$'\n'    }"
+  return 0
+}
+
+# wait_until <what>: e.g. "emulator-5554 booted"
+wait_until() {
+  local what=$1 start=$SECONDS next_progress=$((SECONDS + 60)) rc
+  while :; do
+    rc=0
+    check || rc=$?
+    case $rc in
+      0)
+        echo "ready after $((SECONDS - start))s: $what${STATE:+ ($STATE)}"
+        exit 0
+        ;;
+      2)
+        echo "failed: $what: $STATE"
+        print_detail
+        exit 2
+        ;;
+    esac
+    if ((SECONDS - start >= WAIT_TIMEOUT)); then
+      echo "timed out after ${WAIT_TIMEOUT}s waiting for $what: $STATE"
+      print_detail
+      exit 1
+    fi
+    if ((SECONDS >= next_progress)); then
+      echo "still waiting ($((SECONDS - start))/${WAIT_TIMEOUT}s) for $what: $STATE"
+      next_progress=$((SECONDS + 60))
+    fi
+    sleep "$WAIT_INTERVAL"
+  done
+}

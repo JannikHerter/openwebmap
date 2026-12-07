@@ -79,6 +79,11 @@ apps/android/scripts/dhu/dhu.sh start <serial>     # Android Auto's desktop head
 (cd apps/android && ./gradlew :app:ciGroupDebugAndroidTest)   # the UI tests on CI's two emulators
 node apps/geocoder/eval/run.ts --queries data/geocoder-eval/queries.jsonl \
   --engine new=http://localhost:2322 [--engine photon=http://localhost:2323]   # search quality
+scripts/dev/heavy-lock.sh -- <command>   # a heavy job waits for one of the machine's 2 slots
+scripts/dev/wait-stack.sh [service …]    # wait until the Docker stack answers (exit 0/1 timeout/2 failed)
+scripts/dev/wait-device.sh <serial>      # wait until an emulator/device has booted
+scripts/dev/wait-log.sh <file> <regex>   # wait for a line in a running job's log (--fail, --pid)
+scripts/dev/wait-http.sh <url>           # wait until a dev server answers
 ```
 
 First-time data setup is described in `docs/development.md`.
@@ -170,6 +175,16 @@ build, update-region) only there: through the links they change what the Docker 
   the path's dev port + 1000 (`--port` overrides). The gateway on :8080 is shared: it serves
   the `apps/web/dist` of the checkout that started it (normally the main one), so
   **`test:e2e:prod` from a worktree tests main's build, not yours**.
+- **The machine is shared** with other agent threads (docs/development.md#shared-machine).
+  Run heavy jobs (Gradle builds and tests, Rust builds in Docker) through
+  `scripts/dev/heavy-lock.sh --`; `test:e2e` and `connected-test.sh` take a slot by
+  themselves. Start emulators with `-gpu host` and close the ones you started. Never
+  `./gradlew --stop` or `pkill java`/`gradle`: that kills other worktrees' builds; stop only
+  your own daemon, by PID. Don't put big copies or build outputs in `/tmp` (it is RAM).
+- **Waiting**: no hand-written `until …; do sleep …; done` loops. Run a command that should
+  finish in the background; wait for a condition with `scripts/dev/wait-stack.sh`,
+  `wait-device.sh`, `wait-log.sh` or `wait-http.sh`, started in the background or with
+  Monitor (exit 0 ready, 1 timed out, 2 failed for sure).
 - Don't hammer public feeds. Respect each source's update interval (see `pollIntervalS`).
   The same goes for the imagery publishers: keep the per-publisher limits in
   `apps/places/src/imagery-cache.ts`, and check a new source's licence first
