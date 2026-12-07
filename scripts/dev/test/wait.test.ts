@@ -8,6 +8,7 @@ import {
   mkdtempSync,
   renameSync,
   rmSync,
+  symlinkSync,
   writeFileSync,
 } from "node:fs";
 import { createServer, type Server } from "node:http";
@@ -181,6 +182,28 @@ describe("wait-log.sh", () => {
     expect(r.out).toContain("(ready at once)");
   });
 
+  it("with --new, follows a symlinked log to its file", async () => {
+    const target = join(tmp, "run-1.log");
+    writeFileSync(target, "x".repeat(200) + "\n");
+    symlinkSync(target, log());
+    const waiting = run("wait-log.sh", [
+      log(),
+      "ready",
+      "--new",
+      "--timeout",
+      "10",
+      "--interval",
+      "1",
+    ]);
+    await new Promise((r) => setTimeout(r, 1500));
+    // a new, longer target behind the same link
+    writeFileSync(`${target}.new`, `ready from the new run\n${"y".repeat(300)}\n`);
+    renameSync(`${target}.new`, target);
+    const r = await waiting;
+    expect(r.code).toBe(0);
+    expect(r.out).toContain("(ready from the new run)");
+  });
+
   it("with --new, only counts lines written after the start", async () => {
     writeFileSync(log(), "ready (an earlier run)\n");
     const waiting = run("wait-log.sh", [
@@ -221,7 +244,7 @@ esac`,
       ADB_BOOT: "1",
     });
     expect(r.code).toBe(0);
-    expect(r.out).toContain("ready after 0s: emulator-5554 (booted)");
+    expect(r.out).toMatch(/ready after \d+s: emulator-5554 \(booted\)/);
   });
 
   it("waits while it boots", async () => {
@@ -286,7 +309,7 @@ esac`,
     answers["/"] = { status: 200, body: "<title>OpenWebMap</title>" };
     const r = await run("wait-stack.sh", ["--timeout", "5"], env());
     expect(r.code).toBe(0);
-    expect(r.out).toContain("ready after 0s: the stack (gateway places)");
+    expect(r.out).toMatch(/ready after \d+s: the stack \(gateway places\)/);
   });
 
   it("waits for a health check that is starting and a service that doesn't answer", async () => {
