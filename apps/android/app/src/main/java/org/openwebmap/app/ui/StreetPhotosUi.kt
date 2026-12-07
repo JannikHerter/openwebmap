@@ -68,7 +68,7 @@ fun StreetViewer(vm: AppViewModel, street: StreetUi) {
                     when {
                         street.load == Load.LOADING && picture == null -> Text(stringResource(R.string.streetLoading))
                         street.load == Load.DONE && picture == null -> Text(stringResource(R.string.streetNone), Modifier.padding(24.dp).testTag("streetNone"))
-                        street.load == Load.ERROR -> Surface(color = Color(0xCC000000), shape = MaterialTheme.shapes.small) {
+                        street.load == Load.ERROR -> Surface(color = Color(0xCC000000), shape = LabelShape) {
                             Text(stringResource(R.string.streetError), Modifier.padding(12.dp).testTag("streetError"))
                         }
                         street.load == Load.LOADING -> CircularProgressIndicator(color = Color.White)

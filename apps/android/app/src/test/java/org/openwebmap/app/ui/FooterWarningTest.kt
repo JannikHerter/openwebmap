@@ -1,0 +1,63 @@
+package org.openwebmap.app.ui
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Test
+
+class FooterWarningTest {
+    private fun pick(
+        timeRestricted: Boolean = false,
+        steps: Boolean = false,
+        plannedImpossible: Boolean = false,
+        closure: Boolean = false,
+        evLoad: Load? = null,
+        evStops: Int? = null,
+        reports: Int = 0,
+        zone: Boolean = false,
+    ) = pickFooterWarning(timeRestricted, steps, plannedImpossible, closure, evLoad, evStops, reports, zone)
+
+    @Test
+    fun `nothing to say`() {
+        assertNull(pick())
+    }
+
+    @Test
+    fun `what keeps the route from being taken comes first`() {
+        val all = pick(true, true, true, true, Load.DONE, null, 3, true)
+        assertEquals(FooterKind.TIME_RESTRICTED, all)
+        assertEquals(FooterKind.STEPS, pick(steps = true, plannedImpossible = true, closure = true))
+        assertEquals(FooterKind.PLANNED_IMPOSSIBLE, pick(plannedImpossible = true, closure = true, reports = 2))
+        assertEquals(FooterKind.CLOSURE, pick(closure = true, evLoad = Load.DONE, reports = 2))
+    }
+
+    @Test
+    fun `a closure among the reports is said as one, not counted`() {
+        assertEquals(FooterKind.CLOSURE, pick(closure = true, reports = 1))
+        assertEquals(FooterKind.REPORTS, pick(reports = 1))
+    }
+
+    @Test
+    fun `an electric car's range before traffic reports`() {
+        assertEquals(FooterKind.EV_NO_CHARGER, pick(evLoad = Load.DONE, evStops = null, reports = 4))
+        assertEquals(FooterKind.EV_SUGGESTED, pick(evLoad = Load.DONE, evStops = 2, reports = 4))
+    }
+
+    @Test
+    fun `stops of the user's that cover the range leave nothing to suggest`() {
+        assertNull(pick(evLoad = Load.DONE, evStops = 0))
+        assertEquals(FooterKind.ZONE, pick(evLoad = Load.DONE, evStops = 0, zone = true))
+    }
+
+    @Test
+    fun `a lookup on its way or failed claims nothing, and gives way to the reports`() {
+        assertEquals(FooterKind.EV_CHECKING, pick(evLoad = Load.LOADING))
+        assertEquals(FooterKind.EV_UNAVAILABLE, pick(evLoad = Load.ERROR, zone = true))
+        assertEquals(FooterKind.REPORTS, pick(evLoad = Load.LOADING, reports = 1))
+    }
+
+    @Test
+    fun `the low-emission zone only when nothing else is to say`() {
+        assertEquals(FooterKind.ZONE, pick(zone = true))
+        assertEquals(FooterKind.REPORTS, pick(reports = 2, zone = true))
+    }
+}

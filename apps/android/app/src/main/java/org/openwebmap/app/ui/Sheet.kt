@@ -25,32 +25,43 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.node.ModifierNodeElement
+import androidx.compose.ui.node.requireLayoutCoordinates
+import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.relocation.BringIntoViewModifierNode
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.toSize
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import org.openwebmap.app.R
@@ -61,8 +72,28 @@ import kotlin.math.roundToInt
 /** Where the phone's sheet rests: its first rows, part of the screen, or all of its content. */
 internal enum class SheetStop { PEEK, MID, FULL }
 
+/**
+ * Raises the phone's sheet to all of its content: for what the content just opened further down
+ * (a card of the directions panel), which would otherwise appear below the sheet's edge. Does
+ * nothing outside the sheet (the side panel shows its whole height).
+ */
+internal val LocalRaiseSheet = staticCompositionLocalOf<() -> Unit> { {} }
+
+/**
+ * Tells the phone's sheet how much of its content (px from the content's top) should show at its
+ * middle stop: directions with stops reach further down than half the screen before their mode
+ * tabs, options and first route. 0: half the screen, as any other panel.
+ */
+internal val LocalSheetEssential = staticCompositionLocalOf<(Int) -> Unit> { {} }
+
+/** The middle stop grows for the essentials up to this part of the sheet's greatest height. */
+private const val MID_GROWS_TO = 0.78f
+
 /** The content shown of a folded sheet: its title and first row. */
 private val PEEK_HEIGHT = 92.dp
+
+/** With a footer (directions: the route and "Start"), a folded sheet shows the title row (48 dp, its back button) and the footer. */
+private val PEEK_HEIGHT_WITH_FOOTER = 48.dp
 
 /** The grip at its top. */
 private val HANDLE_HEIGHT = 28.dp
@@ -75,7 +106,13 @@ private const val FLING_PX_S = 1200f
  * it (also on its list: drawn up, the sheet grows before the list scrolls; drawn down at the
  * top of the list, it shrinks) and rests at its first rows, at `midHeight` or at all of its
  * content (up to `maxHeight`, then the content scrolls). A flick goes on to the next stop;
- * tapping the grip folds and unfolds it. Changes of its content's height are animated.
+ * tapping the grip unfolds it, opens it all the way when content is cut off at the middle stop,
+ * and folds it otherwise. What asks to be seen below its edge (keyboard focus, a card opened)
+ * raises it. Changes of its content's height are animated.
+ *
+ * A `footer` stays at the bottom edge of the sheet at every height, the content scrolling
+ * above it: what the panel is for (directions: the chosen route and "Start") is always at hand,
+ * so that panel can rest at half the screen with its route on the map above.
  */
 @Composable
 fun BottomSheet(
@@ -86,20 +123,39 @@ fun BottomSheet(
     modifier: Modifier = Modifier,
     /** Which panel it shows: another one opens it anew, at `opensFull` or at `midHeight`. */
     panelKey: Any? = null,
-    /** This panel opens with all of its content (its main button at the bottom: directions). */
+    /** This panel opens with all of its content (public transport: the connections are it). */
     opensFull: Boolean = false,
     /** The height it rests at (not each frame while it moves): the room the map keeps clear. */
     onRestingHeight: (Int) -> Unit = {},
+    /** Pinned below the content, at every stop (directions: the route summary and Start). */
+    footer: (@Composable () -> Unit)? = null,
     content: @Composable () -> Unit,
 ) {
     // the room it gets (the map buttons above it take theirs): never more than that, or its
     // content would be pushed up into the grip and cut off at the bottom, out of reach
     val highest = maxHeight
     val half = midHeight
+    var footerPx by remember { mutableIntStateOf(0) }
+    var essentialPx by remember { mutableIntStateOf(0) }
+    val setEssential: (Int) -> Unit = remember { { essentialPx = it } }
     BoxWithConstraints(modifier.fillMaxWidth()) {
-        val inset = with(LocalDensity.current) { WindowInsets.safeDrawing.getBottom(this).toDp() }
-        val room = (this.maxHeight - HANDLE_HEIGHT - inset).coerceAtLeast(PEEK_HEIGHT)
-        SheetBody(collapsed, onCollapsed, minOf(highest, room), minOf(half, room), panelKey, opensFull, onRestingHeight, content)
+        val density = LocalDensity.current
+        val inset = with(density) { WindowInsets.safeDrawing.getBottom(this).toDp() }
+        // (no footer: none of its last height kept, as when directions switch to public transport)
+        val footerDp = if (footer != null) with(density) { footerPx.toDp() } else 0.dp
+        val peek = if (footer != null) PEEK_HEIGHT_WITH_FOOTER else PEEK_HEIGHT
+        val room = (this.maxHeight - HANDLE_HEIGHT - inset - footerDp).coerceAtLeast(peek)
+        // the footer counts towards the sheet's heights: at "half" the whole sheet is half the screen,
+        // or more for what the panel says must show (never more than 3/4 of its greatest height)
+        val essential = minOf(with(density) { essentialPx.toDp() }, highest * MID_GROWS_TO - footerDp)
+        val middle = maxOf(half - footerDp, essential)
+        SheetBody(
+            collapsed, onCollapsed, minOf(highest - footerDp, room), minOf(middle, room).coerceAtLeast(peek), peek,
+            panelKey, opensFull, onRestingHeight,
+            footer = footer?.let { f -> { Box(Modifier.onSizeChanged { footerPx = it.height }) { f() } } },
+            footerPx = if (footer != null) footerPx else 0,
+            content = { CompositionLocalProvider(LocalSheetEssential provides setEssential) { content() } },
+        )
     }
 }
 
@@ -109,19 +165,22 @@ private fun SheetBody(
     onCollapsed: (Boolean) -> Unit,
     maxHeight: Dp,
     midHeight: Dp,
+    peekHeight: Dp,
     panelKey: Any?,
     opensFull: Boolean,
     onRestingHeight: (Int) -> Unit,
+    footer: (@Composable () -> Unit)?,
+    footerPx: Int,
     content: @Composable () -> Unit,
 ) {
     val density = LocalDensity.current
     val scope = rememberCoroutineScope()
     // read through states: the drag handling below is made once and must see the room of now
     // (with values of its first frame it held the sheet to an old, smaller height)
-    val peekPx by rememberUpdatedState(with(density) { PEEK_HEIGHT.toPx() })
+    val peekPx by rememberUpdatedState(with(density) { peekHeight.toPx() })
     val midPx by rememberUpdatedState(with(density) { midHeight.toPx() })
     val fullPx by rememberUpdatedState(with(density) { maxHeight.toPx() })
-    val chromePx by rememberUpdatedState(with(density) { HANDLE_HEIGHT.toPx() } + WindowInsets.safeDrawing.getBottom(density))
+    val chromePx by rememberUpdatedState(with(density) { HANDLE_HEIGHT.toPx() } + WindowInsets.safeDrawing.getBottom(density) + footerPx)
     val resting by rememberUpdatedState(onRestingHeight)
     val folded by rememberUpdatedState(onCollapsed)
 
@@ -178,7 +237,7 @@ private fun SheetBody(
         return used
     }
 
-    // another panel: opened anew (all of a directions panel, part of the others)
+    // another panel: opened anew (all of a transit panel, half of the others)
     LaunchedEffect(panelKey) {
         if (!collapsed) {
             val want = if (opensFull) SheetStop.FULL else SheetStop.MID
@@ -196,8 +255,8 @@ private fun SheetBody(
             moveTo(anchor(stop))
         }
     }
-    // the content grew or shrank (results arrived, another panel): to the same stop of it
-    LaunchedEffect(contentPx, midPx, fullPx) {
+    // the content grew or shrank (results arrived, another panel), or the footer: to the same stop of it
+    LaunchedEffect(contentPx, midPx, fullPx, footerPx) {
         if (!dragging) moveTo(anchor(stop))
     }
 
@@ -222,7 +281,22 @@ private fun SheetBody(
         }
     }
 
-    val handleLabel = stringResource(if (collapsed) R.string.expandPanel else R.string.collapsePanel)
+    // (one lambda for the sheet's life: a new one each time would recompose all of the content)
+    val raise: () -> Unit = remember {
+        {
+            if (stop != SheetStop.FULL) {
+                if (stop == SheetStop.PEEK) folded(false)
+                stop = SheetStop.FULL
+                moveTo(anchor(stop))
+            }
+        }
+    }
+    val shownPx: () -> Float = remember { { heightPx } }
+    // at the middle stop with more below its edge, the grip opens all of it (as Material's drag
+    // handle goes through the stops): a visible way to the rest, not only the drag
+    val cutOff = !collapsed && stop == SheetStop.MID && contentPx > midPx + 1
+    val handleLabel = stringResource(if (collapsed || cutOff) R.string.expandPanel else R.string.collapsePanel)
+    val collapseLabel = stringResource(R.string.collapsePanel)
     Surface(
         Modifier.fillMaxWidth().testTag("panel")
             .nestedScroll(nested)
@@ -238,8 +312,18 @@ private fun SheetBody(
         Column(Modifier.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal))) {
             Box(
                 Modifier.fillMaxWidth()
-                    .clickable(role = Role.Button, onClickLabel = handleLabel) { folded(!collapsed) }
-                    .semantics { contentDescription = handleLabel }
+                    .clickable(role = Role.Button, onClickLabel = handleLabel) {
+                        when {
+                            collapsed -> folded(false)
+                            cutOff -> raise()
+                            else -> folded(true)
+                        }
+                    }
+                    .semantics {
+                        contentDescription = handleLabel
+                        // the tap opens all of it there: folding is one action away
+                        if (cutOff) customActions = listOf(CustomAccessibilityAction(collapseLabel) { folded(true); true })
+                    }
                     .height(HANDLE_HEIGHT),
                 contentAlignment = Alignment.Center,
             ) {
@@ -260,9 +344,39 @@ private fun SheetBody(
                     Modifier.fillMaxWidth()
                         .wrapContentHeight(Alignment.Top, unbounded = true)
                         .heightIn(max = maxHeight)
-                        .onSizeChanged { contentPx = it.height.toFloat() },
-                ) { content() }
+                        .onSizeChanged { contentPx = it.height.toFloat() }
+                        .then(RaiseToShowElement(shownPx, raise)),
+                ) {
+                    CompositionLocalProvider(LocalRaiseSheet provides raise) { content() }
+                }
             }
+            footer?.invoke()
         }
+    }
+}
+
+/**
+ * Raises the sheet when something in its content asks to be seen (keyboard focus moved to it,
+ * a `BringIntoViewRequester`) but lies below the sheet's visible edge: the content is laid out
+ * at its own height and cut off, so a scrolling list inside sees it as already on screen.
+ */
+private class RaiseToShowElement(val shown: () -> Float, val raise: () -> Unit) : ModifierNodeElement<RaiseToShowNode>() {
+    override fun create() = RaiseToShowNode(shown, raise)
+
+    override fun update(node: RaiseToShowNode) {
+        node.shown = shown
+        node.raise = raise
+    }
+
+    override fun equals(other: Any?) = other is RaiseToShowElement && other.shown === shown && other.raise === raise
+
+    override fun hashCode() = 31 * shown.hashCode() + raise.hashCode()
+}
+
+private class RaiseToShowNode(var shown: () -> Float, var raise: () -> Unit) : Modifier.Node(), BringIntoViewModifierNode {
+    override suspend fun bringIntoView(childCoordinates: LayoutCoordinates, boundsProvider: () -> Rect?) {
+        val rect = boundsProvider() ?: Rect(Offset.Zero, childCoordinates.size.toSize())
+        val bottom = requireLayoutCoordinates().localPositionOf(childCoordinates, rect.bottomLeft).y
+        if (bottom > shown() + 1) raise()
     }
 }

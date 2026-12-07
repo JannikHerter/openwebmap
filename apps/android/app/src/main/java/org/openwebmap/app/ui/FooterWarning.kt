@@ -1,0 +1,62 @@
+package org.openwebmap.app.ui
+
+/** What the directions footer's one line says, beside Start (most pressing first). */
+internal enum class FooterKind {
+    /** Part of the route is closed to cars at this time (the route is the one outside it). */
+    TIME_RESTRICTED,
+
+    /** Steps or an escalator on a step-free walk. */
+    STEPS,
+
+    /** Planned closures the router couldn't go around. */
+    PLANNED_IMPOSSIBLE,
+
+    /** A closure among the reports near the route. */
+    CLOSURE,
+
+    /** An electric car's range: no fast charger near part of the route. */
+    EV_NO_CHARGER,
+
+    /** An electric car's range: charging stops are suggested (not yet part of the trip). */
+    EV_SUGGESTED,
+
+    /** Traffic reports near the route (planned works for a trip planned ahead). */
+    REPORTS,
+
+    /** An electric car's range: the chargers are being looked up. */
+    EV_CHECKING,
+
+    /** An electric car's range: the chargers couldn't be looked up. */
+    EV_UNAVAILABLE,
+
+    /** A low-emission zone on the way (only without the others: most city trips cross one). */
+    ZONE,
+}
+
+/**
+ * The footer line's choice. `evStops`: for a route the range doesn't cover, the suggested stops
+ * (null: no charger found), with `evLoad` the lookup's state; `evLoad` null when the range
+ * covers the route (or it isn't an electric car's).
+ */
+internal fun pickFooterWarning(
+    timeRestricted: Boolean,
+    stepsOnStepFree: Boolean,
+    plannedImpossible: Boolean,
+    closure: Boolean,
+    evLoad: Load?,
+    evStops: Int?,
+    reports: Int,
+    zone: Boolean,
+): FooterKind? = when {
+    timeRestricted -> FooterKind.TIME_RESTRICTED
+    stepsOnStepFree -> FooterKind.STEPS
+    plannedImpossible -> FooterKind.PLANNED_IMPOSSIBLE
+    closure -> FooterKind.CLOSURE
+    evLoad == Load.DONE && evStops == null -> FooterKind.EV_NO_CHARGER
+    evLoad == Load.DONE && evStops != null && evStops > 0 -> FooterKind.EV_SUGGESTED
+    reports > 0 -> FooterKind.REPORTS
+    evLoad == Load.LOADING -> FooterKind.EV_CHECKING
+    evLoad == Load.ERROR -> FooterKind.EV_UNAVAILABLE
+    zone -> FooterKind.ZONE
+    else -> null
+}

@@ -45,7 +45,7 @@ internal fun OfflinePanel(vm: AppViewModel, ui: UiState, prefs: Prefs) {
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
-        SwitchRow(stringResource(R.string.offlineMode), prefs.offline, stringResource(R.string.offlineModeHint)) { vm.setOfflineMode(it) }
+        SwitchRow(stringResource(R.string.offlineMode), prefs.offline, hint = stringResource(R.string.offlineModeHint)) { vm.setOfflineMode(it) }
 
         download?.let { DownloadRow(it, ::size, onCancel = vm::cancelDownload, onRetry = { vm.downloadRegion(it.region) }) }
 
