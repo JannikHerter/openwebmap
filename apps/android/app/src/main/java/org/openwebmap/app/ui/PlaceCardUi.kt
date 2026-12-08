@@ -84,6 +84,31 @@ fun editUrl(place: Place): String =
         "https://www.openstreetmap.org/note/new#map=19/${place.lngLat.lat}/${place.lngLat.lon}"
     }
 
+/** Web: addPhoto.ts. MapComplete themes by the place's main tag (a theme opens only what its layers match). */
+private val MAPCOMPLETE_THEMES = listOf(
+    Regex("^shop=(?!mall$)") to "shops",
+    Regex("^amenity=(restaurant|fast_food|ice_cream)$") to "food",
+    Regex("^amenity=(cafe|bar|pub|biergarten|nightclub)$") to "cafes_and_pubs",
+    Regex("^amenity=(pharmacy|doctors|dentist|hospital|clinic)$") to "healthcare",
+    Regex("^tourism=(hotel|hostel|guest_house|motel|apartment)$") to "hotels",
+    Regex("^railway=(station|halt)$") to "stations",
+)
+
+/**
+ * Web: addPhoto.ts's `addPhotoUrl`. "Add a photo": the OSM object in MapComplete, whose card
+ * uploads a picture to Panoramax and sets the object's `panoramax` tag (OSM login there). Null
+ * where no theme would open the object.
+ */
+fun addPhotoUrl(place: Place): String? {
+    val category = place.category ?: return null
+    if (place.osmType == null || place.osmId == null) return null
+    val theme = MAPCOMPLETE_THEMES.firstOrNull { (pattern, _) -> pattern.containsMatchIn(category) }?.second
+        ?: return null
+    val lat = "%.6f".format(Locale.ROOT, place.lngLat.lat)
+    val lon = "%.6f".format(Locale.ROOT, place.lngLat.lon)
+    return "https://mapcomplete.org/$theme?z=19&lat=$lat&lon=$lon#${place.osmType}/${place.osmId}"
+}
+
 /** Web: PlaceCard's `osmUrl`. */
 fun osmUrl(place: Place): String =
     if (place.osmType != null && place.osmId != null) {
@@ -441,6 +466,12 @@ fun PlaceFooter(vm: AppViewModel, place: Place) {
             TextButton(onClick = { openPage(context, editUrl(place)) }, Modifier.testTag("editOsm")) {
                 Icon(painterResource(R.drawable.ic_edit), null, Modifier.size(16.dp))
                 Text(stringResource(R.string.editOsm), Modifier.padding(start = 4.dp))
+            }
+        }
+        addPhotoUrl(place)?.let { url ->
+            TextButton(onClick = { openPage(context, url) }, Modifier.testTag("addPhoto")) {
+                Icon(painterResource(R.drawable.ic_camera), null, Modifier.size(16.dp))
+                Text(stringResource(R.string.addPhoto), Modifier.padding(start = 4.dp))
             }
         }
         Text(

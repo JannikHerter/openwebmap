@@ -121,8 +121,12 @@ licence near the picture, which a 48 px thumbnail can't carry; the card would ha
    street views). The cards of sights and stations get 3–5 photos instead of one; about one
    in ten restaurants, pharmacies and hotels gets a photo it didn't have; street views that
    showed the wrong building mostly go away.
-2. "Add a photo" on the card → MapComplete for that object (decision for the user: it sends
-   people to another site).
+2. "Add a photo" on the card → MapComplete for that object (**built**, web and Android). A
+   MapComplete theme opens only objects one of its layers matches (tested: a pharmacy opens
+   in `healthcare` with "Please log in to add a picture"; a museum opens in no theme, not
+   even the broad `onwheels`), so the link picks the theme by the main tag (shops, food,
+   cafes_and_pubs, healthcare, hotels, stations) and is missing for other places. No
+   `language=` parameter: it would override the user's own choice in MapComplete.
 3. Reindex with `brand:wikidata` and `panoramax:1`…`panoramax:3` in the geocoder's extra
    tags, at the next import.
 4. Not now: Mapillary (registration, terms), thumbnails in lists (cost, coverage).
