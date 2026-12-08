@@ -4431,6 +4431,7 @@ fieldset.indoor-levels {
   pointer-events: none;
 }
 
+/* 22 px and 4 px off the icon: badgePlace in mapA11y.ts places them by the same numbers */
 .map-badge {
   position: absolute;
   min-width: 22px;

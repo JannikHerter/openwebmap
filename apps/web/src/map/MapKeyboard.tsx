@@ -11,6 +11,8 @@ import { gl } from "./gl.ts";
 import { OVERLAY_LAYERS, poiAt } from "./MapInteractions.tsx";
 import { useMap } from "./MapView.tsx";
 import {
+  badgePlace,
+  badgesApart,
   describeView,
   focusReturn,
   type MapItem,
@@ -116,11 +118,12 @@ function opens(map: MapLibreMap, item: MapItem, point: { x: number; y: number })
   if (map.queryRenderedFeatures(at, { layers: present(OVERLAY_LAYERS) }).length) return false;
   const poi = poiAt(map, point);
   // the same one, not another of the same name (bicycle parking) the zoom moved there
+  // (by where it is drawn, within 2 px: each tile zoom rounds the coordinates a little)
   if (item.kind === "poi") {
-    return (
-      poi?.name === item.name &&
-      (!item.lngLat || (poi.lngLat[0] === item.lngLat[0] && poi.lngLat[1] === item.lngLat[1]))
-    );
+    if (poi?.name !== item.name) return false;
+    if (!item.lngLat) return true;
+    const [here, there] = [map.project(poi.lngLat), map.project(item.lngLat)];
+    return Math.hypot(here.x - there.x, here.y - there.y) < 2;
   }
   const label = map
     .queryRenderedFeatures(at, { layers: present(PLACE_LAYERS) })
@@ -140,8 +143,12 @@ function collect(map: MapLibreMap): { items: MapItem[]; street?: string; area?: 
   const centre = visibleCentre(map) ?? { x: rect.width / 2, y: rect.height / 2 };
   // towns only when there are no places or reports to show (zoomed out)
   const near = candidates.filter((c) => c.kind !== "place");
-  const items = pickItems(near.length ? near : candidates, centre, undefined, (item) =>
-    opens(map, item, item.point),
+  const apart = badgesApart(rect.width);
+  const items = pickItems(
+    near.length ? near : candidates,
+    centre,
+    undefined,
+    (item) => opens(map, item, item.point) && apart(item),
   );
   const area = pickItems(
     candidates.filter((c) => c.kind === "place"),
@@ -387,6 +394,11 @@ export function MapKeyboard() {
     // search entry a moment later (a new id: this effect starts again), maybe before the
     // lazily loaded card has rendered a heading at all.
     const timer = setInterval(() => {
+      // cancelled (a pointer, see onPointer) or too late: nothing more to do
+      if (Date.now() - focusCard.current > FOCUS_CARD_MS) {
+        clearInterval(timer);
+        return;
+      }
       // the user went on meanwhile ("/" to the search): the card doesn't take focus from there
       const here = document.activeElement;
       if (here && here !== document.body && here !== map?.getCanvas()) {
@@ -401,7 +413,7 @@ export function MapKeyboard() {
         // the card did open from the map: closing it goes back there
         focusReturn.toMap = true;
       }
-      if (heading || Date.now() - focusCard.current > FOCUS_CARD_MS) clearInterval(timer);
+      if (heading) clearInterval(timer);
     }, 50);
     return () => clearInterval(timer);
   }, [view, place?.id, map]);
@@ -444,6 +456,10 @@ export function MapKeyboard() {
         focusReturn.toMap &&
         e.composedPath().some((n) => n instanceof Element && n.classList.contains("context-menu"))
       ) {
+        // the menu is done; "What's here" opens a card a moment later, which takes focus
+        // (and then closes back to the map), as Enter's does
+        focusReturn.toMap = false;
+        focusCard.current = Date.now();
         setTimeout(() => {
           if (document.activeElement === document.body) map.getCanvas().focus();
         }, 0);
@@ -486,23 +502,26 @@ export function MapKeyboard() {
               style={{ left: rect.left + centre.x, top: rect.top + centre.y }}
             />
           ) : null}
-          {items.map((item, i) => (
-            <span
-              key={`${item.kind}:${item.name}:${Math.round(item.point.x)}:${Math.round(item.point.y)}`}
-              className={[
-                "map-badge",
-                item.kind === "event" ? "event" : "",
-                // at the right or top edge: on the other side of the icon, still in view
-                item.point.x > rect.width - 32 ? "flip-x" : "",
-                item.point.y < 32 ? "flip-y" : "",
-              ]
-                .filter(Boolean)
-                .join(" ")}
-              style={{ left: rect.left + item.point.x, top: rect.top + item.point.y }}
-            >
-              {i + 1}
-            </span>
-          ))}
+          {items.map((item, i) => {
+            // at the right or top edge: on the other side of the icon, still in view
+            const { flipX, flipY } = badgePlace(item.point, rect.width);
+            return (
+              <span
+                key={`${item.kind}:${item.name}:${Math.round(item.point.x)}:${Math.round(item.point.y)}`}
+                className={[
+                  "map-badge",
+                  item.kind === "event" ? "event" : "",
+                  flipX ? "flip-x" : "",
+                  flipY ? "flip-y" : "",
+                ]
+                  .filter(Boolean)
+                  .join(" ")}
+                style={{ left: rect.left + item.point.x, top: rect.top + item.point.y }}
+              >
+                {i + 1}
+              </span>
+            );
+          })}
         </div>
       ) : null}
       {help ? <ShortcutsDialog onClose={() => setHelp(false)} /> : null}

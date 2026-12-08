@@ -60,6 +60,42 @@ export function pickItems(
   return picked;
 }
 
+/** A number's badge: 22 px, up and right of the icon, flipped at the right or top edge. */
+const BADGE_PX = 22;
+const BADGE_GAP = 4;
+const EDGE_PX = 32;
+
+export interface BadgePlace {
+  flipX: boolean;
+  flipY: boolean;
+  /** Where it is drawn, in the map's CSS pixels. */
+  box: { left: number; top: number; right: number; bottom: number };
+}
+
+export function badgePlace(point: { x: number; y: number }, mapWidth: number): BadgePlace {
+  const flipX = point.x > mapWidth - EDGE_PX;
+  const flipY = point.y < EDGE_PX;
+  const left = flipX ? point.x - BADGE_GAP - BADGE_PX : point.x + BADGE_GAP;
+  const top = flipY ? point.y + BADGE_GAP : point.y - BADGE_GAP - BADGE_PX;
+  return { flipX, flipY, box: { left, top, right: left + BADGE_PX, bottom: top + BADGE_PX } };
+}
+
+/**
+ * For pickItems: true while the item's badge doesn't cover one already placed (it is then
+ * placed). Two badges on top of each other would hide a number.
+ */
+export function badgesApart(mapWidth: number): (item: MapItem) => boolean {
+  const placed: BadgePlace["box"][] = [];
+  return (item) => {
+    const box = badgePlace(item.point, mapWidth).box;
+    const covers = placed.some(
+      (b) => box.left < b.right && b.left < box.right && box.top < b.bottom && b.top < box.bottom,
+    );
+    if (!covers) placed.push(box);
+    return !covers;
+  };
+}
+
 /** What the numbers stand for: when it changes without a move, the new numbers are announced. */
 export function numbering(items: readonly MapItem[]): string {
   return items.map((i) => `${i.kind}:${i.id ?? ""}:${i.name}`).join("|");

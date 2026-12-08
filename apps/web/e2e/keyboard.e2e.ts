@@ -2,6 +2,8 @@ import { expect, type Page, test } from "@playwright/test";
 
 /** Pariser Platz, Berlin: named places around the centre at zoom 17. */
 const BERLIN = "/#map=17/52.5163/13.3777";
+/** The middle of the Müggelsee: little to number, so the mocked report always gets one. */
+const LAKE = "/#map=16/52.4395/13.6460";
 
 /**
  * Tab (like a keyboard user, so the canvas gets :focus-visible) until the map has focus. Only
@@ -76,6 +78,15 @@ test("Enter shows what's at the centre, the menu key opens the map menu there", 
   await expect(page.locator(".place-header h2")).toBeFocused({ timeout: 10_000 });
 });
 
+test("What's here from the keyboard menu opens a card that takes focus", async ({ page }) => {
+  await page.goto(BERLIN);
+  await tabToMap(page);
+  await page.keyboard.press("Shift+F10");
+  await page.locator(".context-menu").getByRole("button", { name: "What's here?" }).focus();
+  await page.keyboard.press("Enter");
+  await expect(page.locator(".place-header h2")).toBeFocused({ timeout: 10_000 });
+});
+
 test("measuring from the keyboard menu keeps the map focused, ? and Escape leave it on", async ({
   page,
 }) => {
@@ -99,11 +110,11 @@ test("measuring from the keyboard menu keeps the map focused, ? and Escape leave
   await expect(bar).toBeVisible();
 });
 
-/** A mocked traffic report next to the Brandenburg Gate. */
+/** A mocked traffic report in the middle of the lake. */
 const jam = {
   type: "Feature",
   id: "kbd-jam",
-  geometry: { type: "Point", coordinates: [13.3786, 52.5161] },
+  geometry: { type: "Point", coordinates: [13.646, 52.4395] },
   properties: {
     id: "kbd-jam",
     source: "autobahn",
@@ -149,7 +160,7 @@ async function jamNumber(page: Page) {
 
 test("a traffic report gets a number and opens its popup by keyboard", async ({ page }) => {
   await mockJam(page);
-  await page.goto(BERLIN);
+  await page.goto(LAKE);
   const canvas = await tabToMap(page);
   // the badge on the map says the same number as the announcement, in the report colour
   const n = await jamNumber(page);
@@ -165,7 +176,7 @@ test("a traffic report gets a number and opens its popup by keyboard", async ({ 
 
 test("a report that loads late leaves focus where the user went meanwhile", async ({ page }) => {
   await mockJam(page, 1500);
-  await page.goto(BERLIN);
+  await page.goto(LAKE);
   await tabToMap(page);
   await page.keyboard.press(await jamNumber(page));
   const popup = page.locator(".maplibregl-popup");
@@ -180,8 +191,7 @@ test("a report that loads late leaves focus where the user went meanwhile", asyn
 });
 
 test("I says it again, a number with nothing behind it says so", async ({ page }) => {
-  // the middle of the Müggelsee: little to number
-  await page.goto("/#map=16/52.4395/13.6460");
+  await page.goto(LAKE);
   await tabToMap(page, { badges: false });
   const announcement = page.getByTestId("map-announcement");
   await expect(announcement).toContainText("Zoom 16.", { timeout: 30_000 });

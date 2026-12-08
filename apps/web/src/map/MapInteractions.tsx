@@ -22,6 +22,15 @@ import { useMap } from "./MapView.tsx";
 /** Town, region and country names of the basemap (Protomaps layers). */
 const PLACE_LABELS = ["places_locality", "places_subplace", "places_region", "places_country"];
 
+/**
+ * A traffic report drawn at the point: its popup wins over the other overlays' handlers (a
+ * route's list, the street photo viewer), else two would open on one click.
+ */
+export function trafficReportAt(map: maplibregl.Map, point: { x: number; y: number }): boolean {
+  if (!map.getLayer("owm-events-icon")) return false;
+  return map.queryRenderedFeatures([point.x, point.y], { layers: ["owm-events-icon"] }).length > 0;
+}
+
 /** Layers that handle a click on them themselves: the map's own click does nothing there. */
 export const OVERLAY_LAYERS = [
   "owm-events-icon",

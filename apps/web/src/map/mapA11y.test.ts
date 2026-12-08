@@ -1,5 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { describeView, itemLabel, type MapItem, numbering, pickItems } from "./mapA11y.ts";
+import {
+  badgesApart,
+  describeView,
+  itemLabel,
+  type MapItem,
+  numbering,
+  pickItems,
+} from "./mapA11y.ts";
 
 const at = (x: number, y: number) => ({ x, y });
 const poi = (name: string, x: number, y: number, detail?: string): MapItem => ({
@@ -60,6 +67,19 @@ describe("pickItems with a click check", () => {
   it("numbers only what a click opens, without using up a number", () => {
     const [a, b, c] = [poi("A", 100, 100), poi("B", 130, 100), poi("C", 160, 100)];
     expect(pickItems([a, b, c], at(100, 100), 2, (i) => i !== a)).toEqual([b, c]);
+  });
+});
+
+describe("badgesApart", () => {
+  it("leaves out one whose badge would cover a placed one, flipped at the edge too", () => {
+    const apart = badgesApart(400);
+    expect(apart(poi("A", 200, 200))).toBe(true);
+    expect(apart(poi("B", 210, 200))).toBe(false); // its badge on A's
+    expect(apart(poi("C", 260, 200))).toBe(true);
+    // 34 and 12 px from the right edge: the second badge flips left, onto the first
+    const edge = badgesApart(400);
+    expect(edge(poi("D", 366, 200))).toBe(true);
+    expect(edge(poi("E", 388, 200))).toBe(false);
   });
 });
 
