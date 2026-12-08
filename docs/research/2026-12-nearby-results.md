@@ -92,11 +92,12 @@ Wikidata/Wikipedia as the notability signal. That's what we do too.
   thumbnails, gives rows only half its waiting line, and answers the same place asked twice at
   once with one lookup. An answer that lacks a source that didn't answer (timeout, 5xx, 429) is
   marked `incomplete`: kept 5 minutes on the server instead of a day, not at all by the clients.
-  Other 4xx (no such article, an invalid title) are answers and are kept. A row's photo needs
+  So is a 403 (Wikimedia's answer to a block) and a body that stalls. Only 400, 404 and 410 (no
+  such article, an invalid title) and a body that isn't JSON are answers that are kept. A row's photo needs
   Commons' Artist field for its author ("Own work" of the Credit field names nobody).
 - **More categories than one question takes**: the geocoder takes at most 16 `osm_tag` values;
   things to do (10 tags) with restaurants, cafés and hotels is 20. Both clients then ask in
-  several questions and merge them, nearest first.
+  several questions and merge them, nearest first. A place the index has twice is in a list once.
 - **Search this area** after moving the map away from the place the list was opened from (it
   was offered only for lists opened from the home screen). The title becomes "Nearby". Back
   returns to the list around the place, with its categories, then to the place. On the web each

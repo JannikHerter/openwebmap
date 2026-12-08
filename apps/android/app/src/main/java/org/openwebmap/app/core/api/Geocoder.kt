@@ -2,6 +2,7 @@ package org.openwebmap.app.core.api
 
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.Serializable
@@ -413,18 +414,25 @@ class Geocoder(
      */
     suspend fun findNearby(center: LngLat, osmTags: List<String>, radiusKm: Double = 5.0, limit: Int = 30): Found {
         val chunks = osmTags.distinct().chunked(MAX_OSM_TAGS).ifEmpty { listOf(emptyList()) }
-        val answers = chunks.map { tags ->
-            val params = listOf(
-                "lon" to "%.6f".format(Locale.ROOT, center.lon),
-                "lat" to "%.6f".format(Locale.ROOT, center.lat),
-                "radius" to radiusKm.toString(),
-                "limit" to limit.toString(),
-                "lang" to lang,
-            ) + tags.map { "osm_tag" to it }
-            search(params, "/api/search/reverse")
+        // (at the same time, as the web app)
+        val answers = coroutineScope {
+            chunks.map { tags ->
+                async {
+                    val params = listOf(
+                        "lon" to "%.6f".format(Locale.ROOT, center.lon),
+                        "lat" to "%.6f".format(Locale.ROOT, center.lat),
+                        "radius" to radiusKm.toString(),
+                        "limit" to limit.toString(),
+                        "lang" to lang,
+                    ) + tags.map { "osm_tag" to it }
+                    search(params, "/api/search/reverse")
+                }
+            }.awaitAll()
         }
-        val places = if (answers.size == 1) answers.single().places
-        else answers.flatMap { it.places }.distinctBy { it.id }.sortedBy { distanceM(center, it.lngLat) }.take(limit)
+        // one place once (an index can have an object twice; also two questions may both find
+        // it; a list's rows are keyed by it): the first kept, as the web app
+        val unique = answers.flatMap { it.places }.distinctBy { it.id }
+        val places = if (answers.size == 1) unique else unique.sortedBy { distanceM(center, it.lngLat) }.take(limit)
         return Found(places.filter { it.name.isNotEmpty() && !Regex("^-?\\d").containsMatchIn(it.name) }, answers.any { it.fromPhone })
     }
 

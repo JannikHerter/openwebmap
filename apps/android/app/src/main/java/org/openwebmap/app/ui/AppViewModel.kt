@@ -60,6 +60,7 @@ import org.openwebmap.app.core.model.savedTapped
 import org.openwebmap.app.core.model.withResolved
 import org.openwebmap.app.core.model.Category
 import org.openwebmap.app.core.model.mediaQuery
+import org.openwebmap.app.core.model.movedAway
 import org.openwebmap.app.core.model.Fix
 import org.openwebmap.app.core.model.MAX_RECENT
 import org.openwebmap.app.core.model.Place
@@ -775,6 +776,13 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun onViewChanged(center: LngLat, zoom: Double, bounds: BBox) {
         viewCenter = center
         viewZoom = zoom
+        // where a move of the user's ended: "Search this area" a few streets from where the list
+        // searched (also while it loads; our own moves, fitting the results, don't count)
+        if (movedByUser) {
+            movedByUser = false
+            val moved = movedAway(categoryCenter?.first, center, zoom)
+            _ui.update { if (it.panel == Panel.CATEGORY && it.categoryMoved != moved) it.copy(categoryMoved = moved) else it }
+        }
         refreshOffline()
         refreshOffer()
         viewBounds = bounds
@@ -783,10 +791,16 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         trafficFeed.onView(bounds, zoom)
     }
 
+    /** A move of the user's began; where it ends (`onViewChanged`) decides "Search this area". */
+    private var movedByUser = false
+
     /** The user moved the map by hand: stop keeping the position in the middle. */
-    fun onMapMovedByUser() = _ui.update {
-        if (nav.value != null) it.copy(navFollowing = false, liveView = it.liveView?.copy(following = false))
-        else it.copy(following = false, liveView = it.liveView?.copy(following = false), categoryMoved = it.categoryMoved || (it.panel == Panel.CATEGORY && it.categoryLoad == Load.DONE))
+    fun onMapMovedByUser() {
+        movedByUser = nav.value == null
+        _ui.update {
+            if (nav.value != null) it.copy(navFollowing = false, liveView = it.liveView?.copy(following = false))
+            else it.copy(following = false, liveView = it.liveView?.copy(following = false))
+        }
     }
 
     fun recenter() = _ui.update { it.copy(navFollowing = true) }

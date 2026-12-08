@@ -426,14 +426,14 @@ export async function reverseGeocode(
   return f ? placeFromPhoton(f) : undefined;
 }
 
+/** Most `osm_tag` values one nearby question takes (the geocoder's `MAX_LIST`). */
+export const MAX_OSM_TAGS = 16;
+
 /**
  * Places of given OSM tags (e.g. "amenity:restaurant") around a point, nearest first,
  * including their OSM details (opening hours, cuisine, …). Uses Photon's reverse search with
  * tag filters.
  */
-/** Most `osm_tag` values one nearby question takes (the geocoder's `MAX_LIST`). */
-export const MAX_OSM_TAGS = 16;
-
 export async function nearbyPlaces(
   center: LngLat,
   osmTags: string[],
@@ -463,12 +463,13 @@ export async function nearbyPlaces(
       return data.features.map(placeFromPhoton);
     }),
   );
-  let places = answers[0] ?? [];
-  if (answers.length > 1) {
-    const byId = new Map(answers.flat().map((p) => [p.id, p]));
-    places = [...byId.values()]
+  // one place once (an index can have an object twice; also two questions may both find it):
+  // the first kept, as on Android (Geocoder.kt `findNearby`)
+  const seen = new Set<string>();
+  let places = answers.flat().filter((p) => !seen.has(p.id) && !!seen.add(p.id));
+  if (answers.length > 1)
+    places = places
       .sort((a, b) => distanceM(center, a.lngLat) - distanceM(center, b.lngLat))
       .slice(0, limit);
-  }
   return places.filter((p) => p.name && !/^-?\d/.test(p.name));
 }

@@ -281,6 +281,31 @@ describe("getMedia", () => {
     expect(card.photos[0]?.author).toBe("Own work");
   });
 
+  it("asks again after a body that stalls or a block, keeps a missing article", async () => {
+    const answers: Record<string, () => unknown> = {
+      Q901: () => ({
+        ok: true,
+        status: 200,
+        text: () => Promise.reject(new DOMException("deadline", "TimeoutError")),
+      }),
+      Q902: () => ({ ok: false, status: 403, text: async () => "" }),
+      Q903: () => ({ ok: false, status: 404, text: async () => "" }),
+    };
+    vi.stubGlobal("fetch", async (url: string) => {
+      const id = Object.keys(answers).find((k) => url.includes(k));
+      return id ? answers[id]?.() : { ok: false, status: 500, text: async () => "" };
+    });
+    try {
+      const deps = { userAgent: "test", secret: "s", publicPrefix: "/p" };
+      const media = (id: string) => getMedia({ wikidata: id, lang: "da", brief: true }, deps);
+      expect((await media("Q901")).incomplete).toBe(true);
+      expect((await media("Q902")).incomplete).toBe(true);
+      expect((await media("Q903")).incomplete).toBeUndefined();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it("asks Wikimedia once for the same place asked twice at once", async () => {
     let asked = 0;
     const deps = {

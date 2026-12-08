@@ -53,12 +53,17 @@ async function defaultFetchJson(url: string, userAgent: string): Promise<unknown
     headers: { "user-agent": userAgent, accept: "application/json" },
     signal: AbortSignal.timeout(8000),
   });
-  // a busy or failing source (5xx, 408, 429): asked again; any other 4xx (no such article,
-  // an invalid title) is an answer that stays the same, and is kept
-  const retry = res.status >= 500 || res.status === 408 || res.status === 429;
-  if (!res.ok && retry) throw new Error(`${url} -> HTTP ${res.status}`);
-  if (!res.ok) return undefined;
-  return res.json().catch(() => undefined);
+  // no such article or item, an invalid title: an answer that stays the same (kept); anything
+  // else (5xx, 403 of a block, 429) is asked again
+  if (res.status === 400 || res.status === 404 || res.status === 410) return undefined;
+  if (!res.ok) throw new Error(`${url} -> HTTP ${res.status}`);
+  // a body that stalls or breaks off is a failure (asked again); one that isn't JSON, an answer
+  const text = await res.text();
+  try {
+    return JSON.parse(text);
+  } catch {
+    return undefined;
+  }
 }
 
 /**

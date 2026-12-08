@@ -103,4 +103,13 @@ class NearbyRankTest {
         val museum = NearbyFilter(FilterGroup.KIND, "museum")
         assertEquals(listOf(museum), filterOptions(parks, setOf(museum)).map { it.filter })
     }
+
+    @Test
+    fun `offers to search the area a few streets away, not after a pinch in place`() {
+        val searched = LngLat(13.39, 52.49)
+        assertFalse(movedAway(searched, LngLat(13.391, 52.4905), 16.0))
+        assertTrue(movedAway(searched, LngLat(13.40, 52.49), 16.0))
+        assertTrue(movedAway(null, searched, 12.0))
+        assertFalse(movedAway(null, searched, 8.0))
+    }
 }

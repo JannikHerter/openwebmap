@@ -584,8 +584,17 @@ class GeocoderTest {
         }
         val tags = (1..20).map { "tourism:t$it" }
         val found = geocoder.findNearby(LngLat(13.4, 52.5), tags + tags.first(), 1.0, 50)
-        assertEquals(listOf(MAX_OSM_TAGS, 4), http.to("/api/search/reverse").map { it.params("osm_tag").size })
+        assertEquals(listOf(MAX_OSM_TAGS, 4), http.to("/api/search/reverse").map { it.params("osm_tag").size }.sorted().reversed())
         assertEquals(listOf("Near", "Far"), found.places.map { it.name })
+    }
+
+    @Test
+    fun `a place the index has twice is in the list once (its rows are keyed by it)`() = runTest {
+        fun feature(lon: Double) =
+            """{"type":"Feature","geometry":{"type":"Point","coordinates":[$lon,51.05]},"properties":{"name":"Belfort","osm_type":"W","osm_id":107474536,"osm_key":"tourism","osm_value":"x"}}"""
+        http.on("/api/search/reverse") { ok("""{"type":"FeatureCollection","features":[${feature(3.7248)},${feature(3.7249)}]}""") }
+        val found = geocoder.findNearby(LngLat(3.72, 51.05), listOf("tourism:attraction"), 1.0, 50)
+        assertEquals(listOf(3.7248), found.places.map { it.lngLat.lon })
     }
 
     @Test

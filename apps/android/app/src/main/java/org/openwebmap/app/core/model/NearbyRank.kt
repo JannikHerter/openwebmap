@@ -1,5 +1,7 @@
 package org.openwebmap.app.core.model
 
+import org.openwebmap.app.core.geo.LngLat
+import org.openwebmap.app.core.geo.distanceM
 import kotlin.math.log2
 import kotlin.math.max
 import kotlin.math.min
@@ -159,3 +161,17 @@ const val MAX_ROW_MEDIA = 8
 /** The places of a list that get a picture and a line: the first ones that link to something. */
 fun <T> rowMediaWanted(places: List<T>, tags: (T) -> Map<String, String>): List<T> =
     places.asSequence().filter { hasMediaTags(tags(it)) }.take(MAX_ROW_MEDIA).toList()
+
+/** How far the map's middle moves from where a list searched before "Search this area" is offered (web: `RADIUS_KM * 400`). */
+const val AREA_MOVED_M = 400.0
+
+/** Below this zoom a list opened from the map has no area to search (web: `AREA_MIN_ZOOM`). */
+const val AREA_MIN_ZOOM = 11.0
+
+/**
+ * Whether a list offers "Search this area" after the user moved the map (web: CategoryPanel.tsx,
+ * on the move's end): the map's middle a few streets from where it searched; with no search yet,
+ * once the map is close enough to have an area.
+ */
+fun movedAway(searched: LngLat?, now: LngLat, zoom: Double): Boolean =
+    if (searched == null) zoom >= AREA_MIN_ZOOM else distanceM(searched, now) > AREA_MOVED_M
