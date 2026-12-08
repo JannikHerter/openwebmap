@@ -8,6 +8,7 @@ import { eventTitle } from "../traffic/labels.ts";
 import { isMobile, mapPadding } from "../ui/layout.ts";
 import { ShortcutsDialog } from "../ui/ShortcutsDialog.tsx";
 import { gl } from "./gl.ts";
+import { OVERLAY_LAYERS, poiAt } from "./MapInteractions.tsx";
 import { useMap } from "./MapView.tsx";
 import {
   describeView,
@@ -100,6 +101,27 @@ function inSight(map: MapLibreMap, point: { x: number; y: number }): boolean {
   return hit === map.getCanvas();
 }
 
+/**
+ * A click at the point opens this item, by the click handlers' own rules (the topmost report;
+ * no overlay, then the nearest POI; a town's label without a POI): otherwise its number would
+ * open something else than what was heard (a neighbour, an overlay's popup, a pin).
+ */
+function opens(map: MapLibreMap, item: MapItem, point: { x: number; y: number }): boolean {
+  const at: [number, number] = [point.x, point.y];
+  const present = (layers: string[]) => layers.filter((l) => map.getLayer(l));
+  if (item.kind === "event") {
+    const top = map.queryRenderedFeatures(at, { layers: present([EVENT_LAYER]) })[0];
+    return top !== undefined && toItem(map, top)?.id === item.id;
+  }
+  if (map.queryRenderedFeatures(at, { layers: present(OVERLAY_LAYERS) }).length) return false;
+  const poi = poiAt(map, point);
+  if (item.kind === "poi") return poi?.name === item.name;
+  const label = map
+    .queryRenderedFeatures(at, { layers: present(PLACE_LAYERS) })
+    .find((f) => f.properties?.name);
+  return !poi && label?.properties?.name === item.name;
+}
+
 /** The things drawn in view (traffic reports, places, towns), numbered. */
 function collect(map: MapLibreMap): { items: MapItem[]; street?: string; area?: string } {
   const layers = [EVENT_LAYER, POI_LAYER, ...PLACE_LAYERS].filter((l) => map.getLayer(l));
@@ -112,7 +134,9 @@ function collect(map: MapLibreMap): { items: MapItem[]; street?: string; area?: 
   const centre = visibleCentre(map) ?? { x: rect.width / 2, y: rect.height / 2 };
   // towns only when there are no places or reports to show (zoomed out)
   const near = candidates.filter((c) => c.kind !== "place");
-  const items = pickItems(near.length ? near : candidates, centre);
+  const items = pickItems(near.length ? near : candidates, centre, undefined, (item) =>
+    opens(map, item, item.point),
+  );
   const area = pickItems(
     candidates.filter((c) => c.kind === "place"),
     centre,
@@ -151,10 +175,12 @@ function fireAt(map: MapLibreMap, type: "click" | "contextmenu", point: { x: num
  * report, the context menu). Closing it goes back to the map. A key that opened nothing leaves
  * nothing behind that would send some later card's focus to the map.
  */
-function returnIfPopup(map: MapLibreMap) {
+function returnIfPopup(map: MapLibreMap): boolean {
   const focused = document.activeElement;
   const popup = focused?.closest(".maplibregl-popup");
-  if (popup && map.getContainer().contains(popup)) focusReturn.toMap = true;
+  if (!popup || !map.getContainer().contains(popup)) return false;
+  focusReturn.toMap = true;
+  return true;
 }
 
 /**
@@ -250,8 +276,9 @@ export function MapKeyboard() {
       refresh(speak, true);
     };
     const onPointer = () => {
-      // a mouse user: none of this
+      // a mouse user: none of this (and a card the mouse opens doesn't take focus)
       focusReturn.toMap = false;
+      focusCard.current = 0;
       setActive(false);
     };
     canvas.addEventListener("focus", onFocus);
@@ -259,6 +286,8 @@ export function MapKeyboard() {
     canvas.addEventListener("pointerdown", onPointer);
     map.on("movestart", onMoveStart);
     map.on("idle", onIdle);
+    // tabbed to while the map was still loading, before this listened
+    if (document.activeElement === canvas) onFocus();
     return () => {
       canvas.removeEventListener("focus", onFocus);
       canvas.removeEventListener("blur", onBlur);
@@ -293,13 +322,13 @@ export function MapKeyboard() {
         // or have moved without the badges being updated yet: they wait for idle)
         const item = shown.current[digit - 1];
         const point = item?.lngLat ? map.project(item.lngLat) : item?.point;
-        if (!item || !point || !inSight(map, point)) {
+        if (!item || !point || !inSight(map, point) || !opens(map, item, point)) {
           announce(t("a11yNoNumber", { n: digit }));
           return;
         }
         focusCard.current = item.kind !== "event" ? Date.now() : 0;
         fireAt(map, "click", point);
-        returnIfPopup(map);
+        if (returnIfPopup(map)) focusCard.current = 0;
         return;
       }
       if (centreKey) {
@@ -314,7 +343,8 @@ export function MapKeyboard() {
         } else {
           fireAt(map, "contextmenu", at);
         }
-        returnIfPopup(map);
+        // a popup opened (a report at the centre, the menu): no card to wait for
+        if (returnIfPopup(map)) focusCard.current = 0;
         return;
       }
       if (describeKey) {
@@ -440,7 +470,15 @@ export function MapKeyboard() {
           {items.map((item, i) => (
             <span
               key={`${item.kind}:${item.name}:${Math.round(item.point.x)}:${Math.round(item.point.y)}`}
-              className={`map-badge${item.kind === "event" ? " event" : ""}`}
+              className={[
+                "map-badge",
+                item.kind === "event" ? "event" : "",
+                // at the right or top edge: on the other side of the icon, still in view
+                item.point.x > rect.width - 32 ? "flip-x" : "",
+                item.point.y < 32 ? "flip-y" : "",
+              ]
+                .filter(Boolean)
+                .join(" ")}
               style={{ left: rect.left + item.point.x, top: rect.top + item.point.y }}
             >
               {i + 1}

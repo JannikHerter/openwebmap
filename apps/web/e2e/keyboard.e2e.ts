@@ -3,22 +3,20 @@ import { expect, type Page, test } from "@playwright/test";
 /** Pariser Platz, Berlin: named places around the centre at zoom 17. */
 const BERLIN = "/#map=17/52.5163/13.3777";
 
-/** Tab (like a keyboard user, so the canvas gets :focus-visible) until the map has focus. */
-async function tabToMap(page: Page) {
+/**
+ * Tab (like a keyboard user, so the canvas gets :focus-visible) until the map has focus. Only
+ * what users see: the production build has no window.__owmMap.
+ */
+async function tabToMap(page: Page, { badges = true } = {}) {
   const canvas = page.locator("canvas.maplibregl-canvas");
-  await expect(canvas).toBeVisible({ timeout: 20_000 });
-  await page.waitForFunction(
-    () => (window as unknown as { __owmMap?: { loaded(): boolean } }).__owmMap?.loaded(),
-    null,
-    { timeout: 30_000 },
-  );
+  await expect(canvas).toHaveAttribute("role", "application", { timeout: 20_000 });
   for (let i = 0; i < 30; i++) {
     await page.keyboard.press("Tab");
     if (await canvas.evaluate((c) => c === document.activeElement)) break;
   }
   await expect(canvas).toBeFocused();
-  // the numbered badges show once the view is described
-  await expect(page.locator(".map-badge").first()).toBeVisible({ timeout: 15_000 });
+  // the numbered badges show once the map has loaded and the view is described
+  if (badges) await expect(page.locator(".map-badge").first()).toBeVisible({ timeout: 30_000 });
   return canvas;
 }
 
@@ -105,22 +103,33 @@ async function mockJam(page: Page, delayMs = 0) {
   });
 }
 
-/** The number the announcement gives the mocked report. */
+/**
+ * The number the announcement gives the mocked report, once the badge on the map says the same
+ * (while tiles load the list grows and is announced again).
+ */
 async function jamNumber(page: Page) {
   const announcement = page.getByTestId("map-announcement");
-  await expect(announcement).toContainText(/\d: Keyboard test jam, traffic report/, {
-    timeout: 15_000,
-  });
-  return /(\d): Keyboard test jam/.exec((await announcement.textContent()) ?? "")?.[1] ?? "";
+  const badge = page.locator(".map-badge.event");
+  let n = "";
+  await expect
+    .poll(
+      async () => {
+        const said = (await announcement.textContent()) ?? "";
+        n = /(\d): Keyboard test jam, traffic report/.exec(said)?.[1] ?? "";
+        return n !== "" && (await badge.count()) === 1 && (await badge.textContent()) === n;
+      },
+      { timeout: 20_000 },
+    )
+    .toBe(true);
+  return n;
 }
 
 test("a traffic report gets a number and opens its popup by keyboard", async ({ page }) => {
   await mockJam(page);
   await page.goto(BERLIN);
   const canvas = await tabToMap(page);
+  // the badge on the map says the same number as the announcement, in the report colour
   const n = await jamNumber(page);
-  // the badge on the map says the same number, in the report colour
-  await expect(page.locator(".map-badge.event")).toHaveText(n);
   await page.keyboard.press(n);
   const popup = page.locator(".maplibregl-popup");
   await expect(popup).toContainText("Keyboard test jam");
@@ -150,18 +159,9 @@ test("a report that loads late leaves focus where the user went meanwhile", asyn
 test("I says it again, a number with nothing behind it says so", async ({ page }) => {
   // the middle of the Müggelsee: little to number
   await page.goto("/#map=16/52.4395/13.6460");
-  const canvas = page.locator("canvas.maplibregl-canvas");
-  await expect(canvas).toBeVisible({ timeout: 20_000 });
-  await page.waitForFunction(
-    () => (window as unknown as { __owmMap?: { loaded(): boolean } }).__owmMap?.loaded(),
-    null,
-    { timeout: 30_000 },
-  );
-  for (let i = 0; i < 30 && !(await canvas.evaluate((c) => c === document.activeElement)); i++) {
-    await page.keyboard.press("Tab");
-  }
+  await tabToMap(page, { badges: false });
   const announcement = page.getByTestId("map-announcement");
-  await expect(announcement).toContainText("Zoom 16.", { timeout: 15_000 });
+  await expect(announcement).toContainText("Zoom 16.", { timeout: 30_000 });
   const n = await page.locator(".map-badge").count();
   expect(n).toBeLessThan(9);
   await page.keyboard.press(String(n + 1));
@@ -174,8 +174,8 @@ test("a mouse click on a place opens its card without badges or announcements", 
   page,
 }) => {
   await page.goto(BERLIN);
-  const canvas = page.locator("canvas.maplibregl-canvas");
-  await expect(canvas).toBeVisible({ timeout: 20_000 });
+  const dev = await page.evaluate(() => !!document.querySelector('script[src="/@vite/client"]'));
+  test.skip(!dev, "needs window.__owmMap of the dev build");
   const point = await page.waitForFunction(
     () => {
       const map = (

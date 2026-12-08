@@ -40,6 +40,8 @@ export function pickItems(
   candidates: readonly MapItem[],
   centre: { x: number; y: number },
   max = MAX_ITEMS,
+  /** Whether a click at its point really opens it (asked only for those about to be numbered). */
+  opens: (item: MapItem) => boolean = () => true,
 ): MapItem[] {
   const clickable = candidates.filter(
     (item, i) => !candidates.slice(0, i).some((above) => apart(above, item) < OVERLAP_PX),
@@ -53,7 +55,7 @@ export function pickItems(
     const twin = picked.find(
       (p) => p.name === item.name && p.kind === item.kind && apart(p, item) < 120,
     );
-    if (!twin) picked.push(item);
+    if (!twin && opens(item)) picked.push(item);
   }
   return picked;
 }

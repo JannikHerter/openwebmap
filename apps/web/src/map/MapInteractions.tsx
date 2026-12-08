@@ -22,6 +22,19 @@ import { useMap } from "./MapView.tsx";
 /** Town, region and country names of the basemap (Protomaps layers). */
 const PLACE_LABELS = ["places_locality", "places_subplace", "places_region", "places_country"];
 
+/** Layers that handle a click on them themselves: the map's own click does nothing there. */
+export const OVERLAY_LAYERS = [
+  "owm-events-icon",
+  "owm-flow-line",
+  "owm-route-alt",
+  // they open the street photo viewer / the route's popup themselves
+  "owm-street-sequences",
+  "owm-street-pictures",
+  "owm-street-hit",
+  "owm-routes-hiking",
+  "owm-routes-cycling",
+];
+
 export async function placeAt(lngLat: LngLat): Promise<Place> {
   const pin: Place = {
     id: `pin:${lngLat[0].toFixed(6)},${lngLat[1].toFixed(6)}`,
@@ -62,7 +75,7 @@ async function enrichPoi(tapped: Place): Promise<Place> {
  * the nearest wins. One without a name (a bench, bicycle parking) is named by its kind; the
  * pointer cursor shows over those too, so they have to open something.
  */
-function poiAt(
+export function poiAt(
   map: maplibregl.Map,
   point: { x: number; y: number },
 ): { name: string; lngLat: LngLat; kind?: string; named: boolean } | undefined {
@@ -180,17 +193,7 @@ export function MapInteractions() {
       }
       // ignore clicks handled by overlay layers
       const overlays = map.queryRenderedFeatures(e.point, {
-        layers: [
-          "owm-events-icon",
-          "owm-flow-line",
-          "owm-route-alt",
-          // they open the street photo viewer / the route's popup themselves
-          "owm-street-sequences",
-          "owm-street-pictures",
-          "owm-street-hit",
-          "owm-routes-hiking",
-          "owm-routes-cycling",
-        ].filter((l) => map.getLayer(l)),
+        layers: OVERLAY_LAYERS.filter((l) => map.getLayer(l)),
       });
       if (overlays.length) return;
       const { view: currentView, waypoints: wps } = stateRef.current;

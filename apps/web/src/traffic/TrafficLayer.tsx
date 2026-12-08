@@ -514,10 +514,14 @@ export function TrafficLayer({ visible }: { visible: boolean }) {
           body.replaceChildren(
             eventPopup({ ...p, description: JSON.stringify(p.description ?? []) }),
           );
+          // taller now: MapLibre picks the side again (above or below the icon), or the report
+          // would grow past the map's top edge
+          popup.setLngLat(popup.getLngLat());
         })
         .catch((err: unknown) => {
           if ((err as Error).name === "AbortError" || request.signal.aborted) return;
           body.replaceChildren(el("div", "traffic-popup muted", t("trafficEventGone")));
+          popup.setLngLat(popup.getLngLat());
         });
     };
     const onFlowClick = (e: MapLayerMouseEvent) => {

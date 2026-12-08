@@ -4455,6 +4455,18 @@ fieldset.indoor-levels {
   color: #fff;
 }
 
+.map-badge.flip-x {
+  transform: translate(calc(-100% - 4px), calc(-100% - 4px));
+}
+
+.map-badge.flip-y {
+  transform: translate(4px, 4px);
+}
+
+.map-badge.flip-x.flip-y {
+  transform: translate(calc(-100% - 4px), 4px);
+}
+
 .map-crosshair {
   position: absolute;
   width: 28px;
