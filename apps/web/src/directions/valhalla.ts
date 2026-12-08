@@ -839,6 +839,10 @@ async function moreAlternatives(
 ): Promise<Array<{ trip: ValhallaTrip }>> {
   const best = listed[0];
   if (!best) return [];
+  const wheelchair = mode === "pedestrian" && options.wheelchair;
+  // wheelchair: steps the best route couldn't go round (withoutSteps tried); a probe that
+  // doesn't avoid them won't either
+  if (wheelchair && hasSteps(best)) return [];
   // (no second try without the time: such an answer is no alternative now)
   const ask = (exclude: ExcludedSpot[], weights?: Record<string, unknown>) =>
     request(waypoints, mode, options, live, 0, signal, when, exclude, true, false, {
@@ -850,14 +854,13 @@ async function moreAlternatives(
     ...reweighed(mode).map((weights) => ask([], weights)),
   ]);
   const costing = costingFor(mode, options);
-  const wheelchair = mode === "pedestrian" && options.wheelchair;
   const candidates = answers.flatMap((data) => {
     // only possible outside the time restrictions in force: no alternative now
     if (!data?.trip || data.ignoredTime) return [];
-    // wheelchair: an alternative over steps or an escalator is no alternative
-    if (wheelchair && tripHasSteps(data.trip)) return [];
     // an answer that can't be read leaves the others
     try {
+      // wheelchair: an alternative over steps or an escalator is no alternative
+      if (wheelchair && tripHasSteps(data.trip)) return [];
       const route = toRoute(data.trip, "candidate", costing);
       return readable(route) ? [{ ...route, trip: data.trip }] : [];
     } catch {

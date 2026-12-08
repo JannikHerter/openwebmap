@@ -349,3 +349,75 @@ describe("fetchRoutes: bike alternatives", () => {
     expect(bodies).toHaveLength(1);
   });
 });
+
+describe("fetchRoutes: wheelchair alternatives", () => {
+  afterEach(() => vi.unstubAllGlobals());
+  const [from, to] = muenster.locations as [[number, number], [number, number]];
+  type Trip = typeof muenster.trip;
+  /** The trip with steps on its second maneuver. */
+  const stepped = (trip: Trip): Trip => {
+    const copy = structuredClone(trip);
+    const m = copy.legs[0]?.maneuvers[1];
+    if (m) m.type = 40;
+    return copy;
+  };
+  type Body = {
+    exclude_locations?: unknown[];
+    elevation_interval?: number;
+    costing_options: { pedestrian: Record<string, unknown> };
+  };
+  /** The recorded Münster trips as walks; `main` answers the request without extras. */
+  function answer(main: Trip) {
+    const bodies: Body[] = [];
+    vi.stubGlobal("fetch", async (input: string, init: RequestInit) => {
+      if (!input.endsWith("/route")) return new Response("{}", { status: 500 }); // road labels
+      const body = JSON.parse(init.body as string) as Body;
+      bodies.push(body);
+      const factor = body.costing_options.pedestrian.walkway_factor;
+      // along footpaths: step-free; along streets: over steps
+      if (factor === 0.6) return new Response(JSON.stringify({ trip: muenster.weighed[0]?.trip }));
+      if (factor === 1.5)
+        return new Response(JSON.stringify({ trip: stepped(muenster.weighed[1]?.trip as Trip) }));
+      // a spot left out (the route has no steps to go round): an answer that can't be read
+      if (body.exclude_locations?.length && main === muenster.trip)
+        return new Response(JSON.stringify({ trip: {} }));
+      return new Response(JSON.stringify({ trip: main }));
+    });
+    return bodies;
+  }
+  const routes = () =>
+    fetchRoutes(
+      [from, to],
+      "pedestrian",
+      { ...DEFAULT_ROUTE_OPTIONS, wheelchair: true },
+      undefined,
+      undefined,
+      undefined,
+      true,
+    );
+
+  it("drops alternatives over steps, and answers that can't be read leave the others", async () => {
+    const bodies = answer(muenster.trip);
+    const found = await routes();
+    expect(found.map((r) => r.id)).toEqual(["r0", "r1"]);
+    expect(found[1]?.lengthM).toBeCloseTo(
+      (muenster.weighed[0]?.trip.summary.length ?? 0) * 1000,
+      0,
+    );
+    // weighed another way, still in a wheelchair, with the heights
+    const footpaths = bodies.find((b) => b.costing_options.pedestrian.walkway_factor === 0.6);
+    expect(footpaths?.costing_options.pedestrian).toMatchObject({ type: "wheelchair" });
+    expect(bodies.slice(1).every((b) => b.elevation_interval)).toBe(true);
+  });
+
+  it("asks for none when the route can't go round its steps", async () => {
+    const bodies = answer(stepped(muenster.trip));
+    const found = await routes();
+    expect(found).toHaveLength(1);
+    // only the tries round the steps, with the heights of the route shown instead
+    const rest = bodies.slice(1);
+    expect(rest.length).toBeGreaterThan(0);
+    expect(rest.every((b) => b.exclude_locations?.length && b.elevation_interval)).toBe(true);
+    expect(rest.some((b) => b.costing_options.pedestrian.walkway_factor !== undefined)).toBe(false);
+  });
+});

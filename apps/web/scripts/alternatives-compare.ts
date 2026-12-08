@@ -187,6 +187,8 @@ async function route(
       costing_options: costingOptions(weights),
       directions_options: { units: "kilometers", language: "de-DE" },
       ...(mode === "auto" ? { date_time: { type: 0 } } : {}),
+      // as the app: bike and walking routes come with their heights
+      ...(mode !== "auto" ? { elevation_interval: 30 } : {}),
       ...(alternates ? { alternates } : {}),
       ...(exclude.length ? { exclude_locations: exclude } : {}),
     }),

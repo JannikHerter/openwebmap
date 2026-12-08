@@ -914,6 +914,10 @@ class Router(
             return@coroutineScope emptyList()
         }
         val mode = best.mode
+        val wheelchair = mode == TravelMode.WALK && options.wheelchair
+        // wheelchair: steps the best route couldn't go round (withoutSteps tried); a probe that
+        // doesn't avoid them won't either
+        if (wheelchair && hasSteps(best)) return@coroutineScope emptyList()
         val costing = costingFor(mode, options)
         // the spots, and bike and walking trips weighed another way too
         val asks = exclusionSpots(best, mode = mode).map { listOf(it) to emptyMap<String, Double>() } +
@@ -932,7 +936,6 @@ class Router(
                 }
             }
         }.awaitAll()
-        val wheelchair = mode == TravelMode.WALK && options.wheelchair
         val candidates = answers.mapNotNull { data ->
             // only possible outside the time restrictions in force, or the phone answered: no
             // alternative to offer next to the server's routes; wheelchair: none over steps

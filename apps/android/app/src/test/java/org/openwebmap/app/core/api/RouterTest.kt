@@ -2,6 +2,7 @@ package org.openwebmap.app.core.api
 
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonArray
@@ -194,6 +195,68 @@ class RouterTest {
         val mainRoads = asked.single { it.json.at("costing_options", "bicycle", "use_roads")?.jsonPrimitive?.doubleOrNull == 1.0 }
         assertEquals("Hybrid", mainRoads.json.at("costing_options", "bicycle", "bicycle_type").text)
         assertEquals("0.5", mainRoads.json.at("costing_options", "bicycle", "use_ferry").text)
+    }
+
+    /** A trip with steps on its second maneuver. */
+    private fun stepped(trip: JsonObject): JsonObject {
+        val legs = trip["legs"]!!.jsonArray
+        val leg = legs[0].jsonObject
+        val maneuvers = leg["maneuvers"]!!.jsonArray.toMutableList()
+        maneuvers[1] = JsonObject(maneuvers[1].jsonObject + ("type" to JsonPrimitive(40)))
+        val first = JsonObject(leg + ("maneuvers" to JsonArray(maneuvers)))
+        return JsonObject(trip + ("legs" to JsonArray(listOf(first) + legs.drop(1))))
+    }
+
+    /** The recorded Münster trips as walks; [main] answers the requests without weights. */
+    private fun answerMuensterWalk(main: JsonObject) {
+        val canRead = main == muenster["trip"]
+        http.on("/api/route/route") { request ->
+            val factor = request.json.at("costing_options", "pedestrian", "walkway_factor")?.jsonPrimitive?.doubleOrNull
+            val weighed = muenster["weighed"]!!.jsonArray.map { it.jsonObject["trip"]!!.jsonObject }
+            when {
+                // along footpaths: step-free; along streets: over steps
+                factor == 0.6 -> ok("""{"trip":${weighed[0]}}""")
+                factor == 1.5 -> ok("""{"trip":${stepped(weighed[1])}}""")
+                // a spot left out (the route has no steps to go round): an answer that can't be read
+                request.json["exclude_locations"] != null && canRead -> ok("""{"trip":{}}""")
+                else -> ok("""{"trip":$main}""")
+            }
+        }
+    }
+
+    @Test
+    fun `a wheelchair walk drops alternatives over steps, and answers that can't be read leave the others`() = runTest {
+        answerMuensterWalk(muenster["trip"]!!.jsonObject)
+        val options = RouteOptions(wheelchair = true)
+        val routes = router.routes(listOf(muensterHbf, schloss), TravelMode.WALK, options)
+        assertEquals(1, routes.size)
+        val more = router.moreAlternatives(routes, listOf(muensterHbf, schloss), options)
+
+        assertEquals(listOf("r1"), more.map { it.id })
+        val footpaths = muenster["weighed"]!!.jsonArray[0].jsonObject.at("trip", "summary", "length")!!.jsonPrimitive.double * 1000
+        assertEquals(footpaths, more.single().lengthM, 1.0)
+        // weighed another way, still in a wheelchair, with the heights
+        val asked = routeRequests().drop(1)
+        val weighed = asked.single { it.json.at("costing_options", "pedestrian", "walkway_factor")?.jsonPrimitive?.doubleOrNull == 0.6 }
+        assertEquals("wheelchair", weighed.json.at("costing_options", "pedestrian", "type").text)
+        for (request in asked) assertNotNull(request.json["elevation_interval"])
+    }
+
+    @Test
+    fun `a wheelchair walk asks for no alternatives when the route can't go round its steps`() = runTest {
+        answerMuensterWalk(stepped(muenster["trip"]!!.jsonObject))
+        val options = RouteOptions(wheelchair = true)
+        val routes = router.routes(listOf(muensterHbf, schloss), TravelMode.WALK, options)
+        assertEquals(1, routes.size)
+        // the tries round the steps, with the heights of the route shown instead
+        val tries = routeRequests().drop(1)
+        assertTrue(tries.isNotEmpty())
+        for (request in tries) {
+            assertNotNull(request.json["exclude_locations"])
+            assertNotNull(request.json["elevation_interval"])
+        }
+        assertEquals(emptyList<Route>(), router.moreAlternatives(routes, listOf(muensterHbf, schloss), options))
+        assertEquals(1 + tries.size, routeRequests().size)
     }
 
     @Test
