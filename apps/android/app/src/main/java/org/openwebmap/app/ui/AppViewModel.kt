@@ -1316,7 +1316,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val center = at ?: return
         categoryCenter = center to zoom
         areaFrom = null
-        _ui.update { it.copy(categories = listOf(category), categoryPlaces = emptyList(), categoryLoad = Load.LOADING, near = near, categoryLive = emptyMap(), categoryMoved = false, nearbyFilters = emptySet()) }
+        _ui.update { it.copy(categories = listOf(category), categoryPlaces = emptyList(), categoryLoad = Load.LOADING, near = near, categoryLive = emptyMap(), categoryMoved = false, nearbyFilters = emptySet(), nearestFirst = false) }
         push(Panel.CATEGORY)
         loadCategory(listOf(category), near, center, zoom, fit = true)
     }
