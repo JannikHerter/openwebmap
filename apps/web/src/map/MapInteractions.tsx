@@ -155,8 +155,9 @@ export function MapInteractions() {
 
     const openMenu = (lngLat: LngLat) => {
       const root = document.createElement("div");
-      // opened by keyboard (an entry has focus): the map gets focus back before the entry acts,
-      // so a dialog it opens returns there, and the next Enter goes to the map
+      // focus in the menu (opened by keyboard, or focused by MapLibre after a right click): the
+      // map gets it back before the entry acts, so a dialog it opens returns there and the next
+      // key goes to the map (no ring or badges after a mouse: not :focus-visible)
       const close = () => {
         const keyboard = root.contains(document.activeElement);
         menu.remove();

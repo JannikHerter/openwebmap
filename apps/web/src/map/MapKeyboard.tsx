@@ -282,6 +282,8 @@ export function MapKeyboard() {
       // after the instructions, which the screen reader reads first
       refresh(false);
       clearTimeout(describeTimer.current);
+      // a card about to take focus ("What's here" from the menu): its heading speaks next
+      if (Date.now() - focusCard.current < FOCUS_CARD_MS) return;
       describeTimer.current = setTimeout(() => activeRef.current && refresh(true), 400);
     };
     const onBlur = () => {
