@@ -137,14 +137,21 @@ fun filterOptions(
     return out
 }
 
-/** Whether the places service may have a picture or a line for this place (nearbyRank.ts `hasMediaTags`). */
-fun hasMediaTags(tags: Map<String, String>): Boolean {
-    val article = !tags["wikipedia"].isNullOrEmpty()
-    // a branch's wikidata without an article is often the brand's item (as in `notability`):
-    // the chain's photo and "fast food restaurant chain" would describe another place
-    val ownItem = !tags["wikidata"].isNullOrEmpty() && (article || tags["brand"].isNullOrEmpty())
-    return ownItem || article || !tags["image"].isNullOrEmpty() || !tags["wikimedia_commons"].isNullOrEmpty()
+/**
+ * The tags a row's media request names (nearbyRank.ts `mediaQuery`): wikidata, wikipedia, image,
+ * commons. A branch's wikidata without an article is often the brand's item (as in `notability`):
+ * left out, else the chain's photo and "fast food restaurant chain" would describe another place.
+ */
+fun mediaQuery(tags: Map<String, String>): List<Pair<String, String>> = buildList {
+    val article = tags["wikipedia"]?.takeIf { it.isNotEmpty() }
+    tags["wikidata"]?.takeIf { it.isNotEmpty() && (article != null || tags["brand"].isNullOrEmpty()) }?.let { add("wikidata" to it) }
+    article?.let { add("wikipedia" to it) }
+    tags["image"]?.takeIf { it.isNotEmpty() }?.let { add("image" to it) }
+    tags["wikimedia_commons"]?.takeIf { it.isNotEmpty() }?.let { add("commons" to it) }
 }
+
+/** Whether the places service may have a picture or a line for this place (nearbyRank.ts `hasMediaTags`). */
+fun hasMediaTags(tags: Map<String, String>): Boolean = mediaQuery(tags).isNotEmpty()
 
 /** Rows that get a picture: the first few of the list (a list of 50 is no 50 requests; web: `MAX_ROW_MEDIA`). */
 const val MAX_ROW_MEDIA = 8

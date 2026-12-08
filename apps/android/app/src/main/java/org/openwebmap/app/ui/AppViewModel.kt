@@ -658,8 +658,20 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     /** Leaves the current panel; false if there is nothing to go back to (the system takes it). */
     fun back(): Boolean {
         val s = _ui.value
+        // back from "Search this area" in a place's list: that list again (web: its own history page)
+        val from = areaFrom
+        if (s.panel == Panel.CATEGORY && s.near == null && from != null && s.categories.isNotEmpty()) {
+            areaFrom = null
+            val (center, zoom) = searchCenter(from)
+            val at = center ?: from.lngLat
+            categoryCenter = at to zoom
+            _ui.update { it.copy(near = from, categoryPlaces = emptyList(), categoryLoad = Load.LOADING, categoryLive = emptyMap(), categoryMoved = false) }
+            loadCategory(s.categories, from, at, zoom, fit = true)
+            return true
+        }
         if (s.stack.size <= 1) return false
         val left = s.panel
+        if (left == Panel.CATEGORY) areaFrom = null
         _ui.update {
             var next = it.copy(stack = it.stack.dropLast(1), collapsed = false)
             next = when (left) {
@@ -1182,7 +1194,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     suspend fun rowMedia(place: Place): RowMedia? {
         if (c.offlineActive || c.searchHttp.answersOnPhone()) return null
         val key = listOf("wikidata", "wikipedia", "image", "wikimedia_commons").joinToString("|") { place.tags[it].orEmpty() } + "|" + strings.language
-        val media = rowMediaCache[key] ?: c.placeInfo.rowMedia(place.tags)?.also { rowMediaCache[key] = it } ?: return null
+        val media = rowMediaCache[key] ?: c.placeInfo.rowMedia(place.tags)?.also { if (!it.incomplete) rowMediaCache[key] = it } ?: return null
         return media.takeUnless { it.isEmpty }
     }
 
@@ -1275,6 +1287,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val (at, zoom) = searchCenter(near)
         val center = at ?: return
         categoryCenter = center to zoom
+        areaFrom = null
         _ui.update { it.copy(categories = listOf(category), categoryPlaces = emptyList(), categoryLoad = Load.LOADING, near = near, categoryLive = emptyMap(), categoryMoved = false, nearbyFilters = emptySet()) }
         push(Panel.CATEGORY)
         loadCategory(listOf(category), near, center, zoom, fit = true)
@@ -1282,6 +1295,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Where the list looks (kept for adding or removing a category: the same spot). */
     private var categoryCenter: Pair<LngLat, Double>? = null
+
+    /** The place a list was about before "Search this area": Back returns to its list. */
+    private var areaFrom: Place? = null
 
     /** Adds a category to the list or takes it out (web: `toggleCategory`); none: "choose one". */
     fun toggleCategory(category: Category) {
@@ -1316,6 +1332,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         if (s.categories.isEmpty()) return
         val center = viewCenter ?: return
         categoryCenter = center to viewZoom
+        // (the first search of the area remembers the place; a second one keeps it)
+        s.near?.let { areaFrom = it }
         // around the map's middle now, not the place the list was opened from (Google does the same)
         _ui.update { it.copy(categoryPlaces = emptyList(), categoryLoad = Load.LOADING, categoryLive = emptyMap(), categoryMoved = false, near = null) }
         // (the view stays as the user put it)

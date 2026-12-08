@@ -194,7 +194,8 @@ export function createApp(
       logUpstream("media", err);
       return c.json({ photos: [] }, 503);
     }
-    c.header("cache-control", "public, max-age=3600");
+    // (one that lacks a source that didn't answer: not kept anywhere, asked again)
+    c.header("cache-control", media.incomplete ? "no-store" : "public, max-age=3600");
     return c.json(media);
   });
 

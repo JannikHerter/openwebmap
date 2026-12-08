@@ -217,17 +217,39 @@ export function filterOptions(
   return out;
 }
 
+/**
+ * The tags a row's media request names: wikidata, wikipedia, image, commons. A branch's
+ * wikidata without an article is often the brand's item (as in `notability`): left out, else
+ * the chain's photo and "fast food restaurant chain" would describe another place.
+ */
+export function mediaQuery(tags: Tags): Record<string, string> {
+  const q: Record<string, string> = {};
+  if (!tags) return q;
+  if (tags.wikidata && (tags.wikipedia || !tags.brand)) q.wikidata = tags.wikidata;
+  if (tags.wikipedia) q.wikipedia = tags.wikipedia;
+  if (tags.image) q.image = tags.image;
+  if (tags.wikimedia_commons) q.commons = tags.wikimedia_commons;
+  return q;
+}
+
 /** Tags that name a picture or an article the places service can make a thumbnail of. */
 export function hasMediaTags(tags: Tags): boolean {
-  if (!tags) return false;
-  // a branch's wikidata without an article is often the brand's item (as in `notability`):
-  // the chain's photo and "fast food restaurant chain" would describe another place
-  const ownItem = !!tags.wikidata && (!!tags.wikipedia || !tags.brand);
-  return !!(ownItem || tags.wikipedia || tags.image || tags.wikimedia_commons);
+  return Object.keys(mediaQuery(tags)).length > 0;
+}
+
+const FREE_LICENSE = /^(cc0|pd\b|public domain)/i;
+
+/**
+ * A photo a list may show: one whose credit can be given (a licence, and an author unless it is
+ * in the public domain or under CC0), else "© Wikimedia Commons" would name the host instead.
+ */
+export function creditable(photo: { author?: string; license?: string }): boolean {
+  if (!photo.license?.trim()) return false;
+  return FREE_LICENSE.test(photo.license) || !!photo.author?.trim();
 }
 
 /** "© author · licence · source"; no "©" for a picture in the public domain or under CC0. */
 export function photoCredit(photo: { author?: string; license?: string; source?: string }): string {
   const parts = [photo.author, photo.license, photo.source].filter(Boolean).join(" · ");
-  return /^(cc0|pd\b|public domain)/i.test(photo.license ?? "") ? parts : `© ${parts}`;
+  return FREE_LICENSE.test(photo.license ?? "") ? parts : `© ${parts}`;
 }

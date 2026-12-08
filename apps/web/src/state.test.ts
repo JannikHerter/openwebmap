@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { pageKey } from "./lib/url.ts";
+import { pageKey, snapshotOf } from "./lib/url.ts";
 import type { Place } from "./search/photon.ts";
 import { activeTrack, initialState, isLoop, reducer, routeRequestKey, tripKey } from "./state.tsx";
 
@@ -12,11 +12,16 @@ describe("reducer", () => {
       category: "restaurant",
       anchor: place(7),
     });
-    const area = reducer(around, { type: "dropCategoryAnchor" });
+    const area = reducer(around, { type: "dropCategoryAnchor", center: [7.1, 51] });
     expect(area.view).toBe("category");
     expect(area.categories).toEqual(["restaurant"]);
     expect(area.anchor).toBeUndefined();
+    expect(area.areaCenter).toEqual([7.1, 51]);
     expect(pageKey(area)).not.toBe(pageKey(around));
+    // forward to it again: the same middle, not wherever the map is
+    const restored = reducer(initialState, { type: "restore", snapshot: snapshotOf(area) });
+    expect(restored.areaCenter).toEqual([7.1, 51]);
+    expect(restored.anchor).toBeUndefined();
   });
 
   it("setting a waypoint opens directions and clears old routes", () => {

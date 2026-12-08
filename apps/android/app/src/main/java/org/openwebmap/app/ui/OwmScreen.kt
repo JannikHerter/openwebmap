@@ -566,6 +566,7 @@ private fun MapEffects(
     }
     val liveName = stringResource(R.string.liveLocation)
     // the list's places that pass its filters, as the list shows them (web: CategoryPanel.tsx `visible`)
+    // (the markers: which places, not their order, so `nearestFirst` and `categoryAt` aren't keys)
     val categoryShown = remember(ui.categoryPlaces, ui.openOnly, ui.chargerFilters, ui.categories, ui.nearbyFilters) { ui.categoryShown }
     LaunchedEffect(c, ui.place, ui.to, ui.from, ui.via, categoryShown, ui.along, ui.meeting, ui.meetingFor, prefs.mode, ui.ev, ui.panel, nav?.destination, prefs.transit, ui.liveView?.position) {
         val markers = buildList {

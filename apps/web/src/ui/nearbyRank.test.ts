@@ -1,10 +1,12 @@
 import { describe, expect, it } from "vitest";
 import {
   byRelevance,
+  creditable,
   type FilterKey,
   filterOptions,
   hasMediaTags,
   matchesFilters,
+  mediaQuery,
   notability,
   photoCredit,
   relevance,
@@ -162,4 +164,18 @@ it("credits a photo's author and licence, without a © in the public domain", ()
   expect(photoCredit({ license: "CC0", source: "Wikimedia Commons" })).toBe(
     "CC0 · Wikimedia Commons",
   );
+});
+
+it("asks for a branch's media without its brand's item, and shows only creditable photos", () => {
+  expect(mediaQuery({ brand: "McDonald's", wikidata: "Q38076", image: "File:x.jpg" })).toEqual({
+    image: "File:x.jpg",
+  });
+  expect(mediaQuery({ wikidata: "Q1", wikimedia_commons: "Category:X" })).toEqual({
+    wikidata: "Q1",
+    commons: "Category:X",
+  });
+  expect(creditable({ author: "A", license: "CC BY-SA 3.0" })).toBe(true);
+  expect(creditable({ license: "CC BY-SA 3.0" })).toBe(false);
+  expect(creditable({ license: "Public domain" })).toBe(true);
+  expect(creditable({ author: "A" })).toBe(false);
 });

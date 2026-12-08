@@ -47,34 +47,37 @@ async function defaultFetchJson(url: string, userAgent: string): Promise<unknown
     headers: { "user-agent": userAgent, accept: "application/json" },
     signal: AbortSignal.timeout(8000),
   });
+  // no such article or item: an answer (kept), not a failure (asked again)
+  if (res.status === 404 || res.status === 410) return undefined;
   if (!res.ok) throw new Error(`${url} -> HTTP ${res.status}`);
   return res.json();
 }
 
-/** Runs a lookup; a failing source never breaks the whole response. */
-async function attempt<T>(fn: () => Promise<T>): Promise<T | undefined> {
-  try {
-    return await fn();
-  } catch {
-    return undefined;
-  }
-}
-
-/** At most this many lookups run against Wikimedia/Panoramax at once; more wait in line. */
+/**
+ * At most this many lookups run against Wikimedia/Panoramax at once; more wait in line. A place
+ * card goes before list rows' thumbnails (a tap shouldn't wait behind 8 of them), and rows get
+ * only half the line ("busy" for them first).
+ */
 const PARALLEL = 4;
 const MAX_WAITING = 40;
 let active = 0;
-const waiting: Array<() => void> = [];
+const waitingCards: Array<() => void> = [];
+const waitingRows: Array<() => void> = [];
 
-async function limited<T>(run: () => Promise<T>): Promise<T> {
-  if (active >= PARALLEL && waiting.length >= MAX_WAITING) throw new Error("media: busy");
-  while (active >= PARALLEL) await new Promise<void>((resolve) => waiting.push(resolve));
+async function limited<T>(run: () => Promise<T>, row: boolean): Promise<T> {
+  if (active >= PARALLEL) {
+    const queued = waitingCards.length + waitingRows.length;
+    if (queued >= MAX_WAITING || (row && waitingRows.length >= MAX_WAITING / 2))
+      throw new Error("media: busy");
+  }
+  while (active >= PARALLEL)
+    await new Promise<void>((resolve) => (row ? waitingRows : waitingCards).push(resolve));
   active += 1;
   try {
     return await run();
   } finally {
     active -= 1;
-    waiting.shift()?.();
+    (waitingCards.shift() ?? waitingRows.shift())?.();
   }
 }
 
@@ -87,7 +90,7 @@ export function getMedia(q: MediaQuery, deps: MediaDeps): Promise<PlaceMediaResp
   };
   const hit = cache.get(JSON.stringify(rounded));
   if (hit && Date.now() - hit.at < TTL_MS) return Promise.resolve(hit.value);
-  return limited(() => loadMedia(rounded, deps));
+  return limited(() => loadMedia(rounded, deps), !!q.brief);
 }
 
 async function loadMedia(q: MediaQuery, deps: MediaDeps): Promise<PlaceMediaResponse> {
@@ -96,6 +99,17 @@ async function loadMedia(q: MediaQuery, deps: MediaDeps): Promise<PlaceMediaResp
   if (hit && Date.now() - hit.at < TTL_MS) return hit.value;
 
   const fetchJson = deps.fetchJson ?? ((url: string) => defaultFetchJson(url, deps.userAgent));
+  /** A source that failed (timeout, 5xx): the answer lacks it, so it isn't kept. */
+  let incomplete = false;
+  /** Runs a lookup; a failing source never breaks the whole response. */
+  const attempt = async <T>(fn: () => Promise<T>): Promise<T | undefined> => {
+    try {
+      return await fn();
+    } catch {
+      incomplete = true;
+      return undefined;
+    }
+  };
   const tagged = commonsTitlesFromTags({
     ...(q.image ? { image: q.image } : {}),
     ...(q.commons ? { commons: q.commons } : {}),
@@ -276,6 +290,12 @@ async function loadMedia(q: MediaQuery, deps: MediaDeps): Promise<PlaceMediaResp
     };
   }
 
+  // a source that didn't answer: asked again next time (an empty answer of 24 h would hide the
+  // photos of a Wikidata hiccup for a day)
+  if (incomplete) {
+    result.incomplete = true;
+    return result;
+  }
   cache.set(key, { at: Date.now(), value: result });
   if (cache.size > 5000) cache.delete(cache.keys().next().value as string);
   return result;

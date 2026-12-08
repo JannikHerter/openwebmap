@@ -215,6 +215,26 @@ class PlacesApiTest {
     }
 
     @Test
+    fun `a row asks without a brand's item, shows only creditable photos and keeps nothing incomplete`() = runTest {
+        http.on("/api/places/v1/media") {
+            ok(
+                """{"photos":[
+                {"kind":"photo","url":"/api/places/v1/image/a","thumbUrl":"/api/places/v1/image/a1","license":"CC BY-SA 3.0","sourceUrl":"https://commons.wikimedia.org/a","source":"Wikimedia Commons"},
+                {"kind":"photo","url":"/api/places/v1/image/b","thumbUrl":"/api/places/v1/image/b1","license":"Public domain","sourceUrl":"https://commons.wikimedia.org/b","source":"Wikimedia Commons"}],
+                "incomplete":true}""",
+            )
+        }
+        val row = api.rowMedia(mapOf("brand" to "McDonald's", "wikidata" to "Q38076", "image" to "File:x.jpg"))!!
+        // the first has no author: the second, in the public domain, needs none
+        assertEquals("/api/places/v1/image/b1", row.thumb)
+        assertEquals("Public domain · Wikimedia Commons", row.credit)
+        assertTrue(row.incomplete)
+        val asked = http.to("/api/places/v1/media").single().query.toMap()
+        assertNull(asked["wikidata"])
+        assertEquals("File:x.jpg", asked["image"])
+    }
+
+    @Test
     fun `credits a photo without a copyright sign in the public domain`() {
         assertEquals("© A · CC BY 4.0 · Wikimedia Commons", photoCredit("A", "CC BY 4.0", "Wikimedia Commons"))
         assertEquals("Public domain · Wikimedia Commons", photoCredit(null, "Public domain", "Wikimedia Commons"))

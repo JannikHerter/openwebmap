@@ -216,6 +216,34 @@ describe("getMedia", () => {
     expect(media.summary).toMatch(/^[A-ZÄÖÜ]/);
   });
 
+  it("keeps no answer that lacks a source that didn't answer", async () => {
+    let wikidataUp = false;
+    let asked = 0;
+    const deps = {
+      userAgent: "test",
+      secret: "s",
+      publicPrefix: "/api/places",
+      fetchJson: async (url: string) => {
+        if (url.includes("wikidata.org")) {
+          asked += 1;
+          if (!wikidataUp) throw new Error("HTTP 503");
+          return fixture("wikidata-entity.json");
+        }
+        if (url.includes("prop=imageinfo")) return fixture("commons-imageinfo.json");
+        throw new Error(`unexpected ${url}`);
+      },
+    };
+    const q = { wikidata: "Q153852", lang: "nl", brief: true };
+    const first = await getMedia(q, deps);
+    expect(first.incomplete).toBe(true);
+    expect(first.photos).toEqual([]);
+    wikidataUp = true;
+    const second = await getMedia(q, deps);
+    expect(asked).toBe(2);
+    expect(second.incomplete).toBeUndefined();
+    expect(second.photos.length).toBeGreaterThan(0);
+  });
+
   it("gives a list row no line in another language", async () => {
     const media = await getMedia(
       { wikidata: "Q153852", lang: "fr", brief: true },
@@ -347,7 +375,8 @@ describe("getMedia", () => {
         },
       },
     );
-    expect(media).toEqual({ photos: [] });
+    // (and says so: not kept, asked again)
+    expect(media).toEqual({ photos: [], incomplete: true });
   });
 });
 

@@ -1,6 +1,6 @@
 import type { PlaceMediaResponse } from "@openwebmap/shared";
 import type { GeoJSONSource, MapLayerMouseEvent, Map as MapLibreMap } from "maplibre-gl";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
   availability,
   fetchCharging,
@@ -28,12 +28,14 @@ import { mapPadding } from "./layout.ts";
 import {
   type Attr,
   byRelevance,
+  creditable,
   type FilterGroup,
   type FilterKey,
   type FilterOption,
   filterOptions,
   hasMediaTags,
   matchesFilters,
+  mediaQuery,
   photoCredit,
 } from "./nearbyRank.ts";
 
@@ -176,11 +178,7 @@ const rowMediaCache = new Map<string, Promise<RowMedia | undefined>>();
 const MAX_ROW_MEDIA = 8;
 
 function rowMedia(tags: Record<string, string>): Promise<RowMedia | undefined> {
-  const params = new URLSearchParams({ lang: language, brief: "1" });
-  if (tags.wikidata) params.set("wikidata", tags.wikidata);
-  if (tags.wikipedia) params.set("wikipedia", tags.wikipedia);
-  if (tags.image) params.set("image", tags.image);
-  if (tags.wikimedia_commons) params.set("commons", tags.wikimedia_commons);
+  const params = new URLSearchParams({ lang: language, brief: "1", ...mediaQuery(tags) });
   const key = params.toString();
   const cached = rowMediaCache.get(key);
   if (cached) return cached;
@@ -191,7 +189,9 @@ function rowMedia(tags: Record<string, string>): Promise<RowMedia | undefined> {
       return r.json() as Promise<PlaceMediaResponse>;
     })
     .then((m): RowMedia => {
-      const photo = m.photos.find((p) => p.kind === "photo" && p.thumbUrl);
+      // a source that didn't answer: shown, but asked again next time
+      if (m.incomplete) rowMediaCache.delete(key);
+      const photo = m.photos.find((p) => p.kind === "photo" && p.thumbUrl && creditable(p));
       return {
         ...(photo?.thumbUrl ? { thumb: photo.thumbUrl, credit: photoCredit(photo) } : {}),
         ...(photo?.sourceUrl?.startsWith("https://") ? { sourceUrl: photo.sourceUrl } : {}),
@@ -258,7 +258,11 @@ function useRowMedia(places: Place[]): Map<string, RowMedia> {
       cancelled = true;
     };
   }, [key]);
-  return byId;
+  // only the rows asked for now (after a filter came and went, not the 8 of before as well)
+  return useMemo(() => {
+    const ids = new Set(key.split("|"));
+    return new Map([...byId].filter(([id]) => ids.has(id)));
+  }, [byId, key]);
 }
 
 const ATTR_LABEL: Record<Attr, MessageKey> = {
@@ -360,7 +364,7 @@ function showNearest(map: MapLibreMap, center: LngLat, list: Array<{ lngLat: Lng
 export function CategoryPanel() {
   const map = useMap();
   const dispatch = useDispatch();
-  const { categories, anchor } = useAppState();
+  const { categories, anchor, areaCenter } = useAppState();
   const defs = useMemo(() => CATEGORIES.filter((c) => categories.includes(c.id)), [categories]);
   const [center, setCenter] = useState<LngLat | undefined>(anchor?.lngLat);
   const [results, setResults] = useState<Nearby[]>([]);
@@ -372,18 +376,15 @@ export function CategoryPanel() {
   const [chargerFilters, setChargerFilters] = useState<ReadonlySet<ChargerFilter>>(new Set());
   const [filters, setFilters] = useState<ReadonlySet<FilterKey>>(new Set());
   const [nearestFirst, setNearestFirst] = useState(false);
-  /** Where "Search this area" asked for, while the list drops the place it was opened from. */
-  const areaCenter = useRef<LngLat | undefined>(undefined);
   // notable first only where people choose (restaurants, sights), not for a cash machine
   const ranked = defs.length > 0 && defs.every((d) => d.ranked);
 
   // search centre: the anchor, or the map centre when opened from the home screen
   useEffect(() => {
     setMoved(false);
-    if (!anchor && areaCenter.current) {
-      // "Search this area" from a place's list: its middle, as the user left the map
-      setCenter(areaCenter.current);
-      areaCenter.current = undefined;
+    if (!anchor && areaCenter) {
+      // "Search this area" from a place's list (also back or forward to it): that middle
+      setCenter(areaCenter);
     } else if (anchor) {
       setCenter(anchor.lngLat);
       map?.easeTo({
@@ -418,7 +419,7 @@ export function CategoryPanel() {
         cancelled = true;
       };
     }
-  }, [map, anchor]);
+  }, [map, anchor, areaCenter]);
 
   // offer "search this area" after panning away (from a place's card too: Google does)
   useEffect(() => {
@@ -742,10 +743,9 @@ export function CategoryPanel() {
             if (!map) return;
             const c = map.getCenter();
             setMoved(false);
-            if (anchor) {
+            if (anchor || areaCenter) {
               // the list is about the area now, not the place (a page of its own: Back returns)
-              areaCenter.current = [c.lng, c.lat];
-              dispatch({ type: "dropCategoryAnchor" });
+              dispatch({ type: "dropCategoryAnchor", center: [c.lng, c.lat] });
             } else setCenter([c.lng, c.lat]);
           }}
         >

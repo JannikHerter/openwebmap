@@ -5,6 +5,7 @@ import org.openwebmap.app.core.geo.cumulative
 import org.openwebmap.app.core.geo.pointAlong
 import org.openwebmap.app.core.geo.LngLat
 import org.openwebmap.app.core.model.Place
+import org.openwebmap.app.core.model.mediaQuery
 import java.util.Locale
 
 /*
@@ -44,6 +45,8 @@ data class PlaceMedia(
     val travel: PlaceDescription? = null,
     /** Wikidata's one-line description ("Art museum in Amsterdam"), for a list row. */
     val summary: String? = null,
+    /** A source didn't answer: what's missing may come next time (not to be cached). */
+    val incomplete: Boolean = false,
 )
 
 /**
@@ -51,20 +54,40 @@ data class PlaceMedia(
  * thumbnail with its credit (author · licence · source) and page, and Wikidata's description.
  * All null: the service had nothing to show (kept, so it isn't asked again).
  */
-data class RowMedia(val thumb: String? = null, val credit: String? = null, val sourceUrl: String? = null, val summary: String? = null) {
+data class RowMedia(
+    val thumb: String? = null,
+    val credit: String? = null,
+    val sourceUrl: String? = null,
+    val summary: String? = null,
+    /** A source didn't answer: shown, but not kept (asked again next time). */
+    val incomplete: Boolean = false,
+) {
     val isEmpty get() = thumb == null && summary == null
 }
+
+private val FREE_LICENSE = Regex("""^(cc0|pd\b|public domain)""", RegexOption.IGNORE_CASE)
 
 /** "© author · licence · source"; no "©" in the public domain or under CC0 (web: nearbyRank.ts `photoCredit`). */
 fun photoCredit(author: String?, license: String?, source: String?): String {
     val parts = listOfNotNull(author, license, source?.takeIf { it.isNotEmpty() }).joinToString(" · ")
-    return if (Regex("""^(cc0|pd\b|public domain)""", RegexOption.IGNORE_CASE).containsMatchIn(license.orEmpty())) parts else "© $parts"
+    return if (FREE_LICENSE.containsMatchIn(license.orEmpty())) parts else "© $parts"
+}
+
+/**
+ * A photo a list may show: one whose credit can be given (a licence, and an author unless it is in
+ * the public domain or under CC0), else "© Wikimedia Commons" would name the host (web: `creditable`).
+ */
+fun creditable(photo: PlacePhoto): Boolean {
+    val license = photo.license?.trim().orEmpty()
+    if (license.isEmpty()) return false
+    return FREE_LICENSE.containsMatchIn(license) || !photo.author.isNullOrBlank()
 }
 
 /** What a row shows of a brief media answer. */
 fun rowMediaOf(media: PlaceMedia): RowMedia {
-    val photo = media.photos.firstOrNull { it.kind == "photo" && it.thumbUrl != null && isProxiedImage(it.thumbUrl) }
+    val photo = media.photos.firstOrNull { it.kind == "photo" && it.thumbUrl != null && isProxiedImage(it.thumbUrl) && creditable(it) }
     return RowMedia(
+        incomplete = media.incomplete,
         thumb = photo?.thumbUrl,
         credit = photo?.let { photoCredit(it.author, it.license, it.source) },
         sourceUrl = photo?.sourceUrl?.takeIf { it.startsWith("https://") },
@@ -291,14 +314,7 @@ class PlacesApi(private val http: Http, private val language: () -> String) {
      * web: CategoryPanel.tsx `rowMedia`). Null when the service has no answer (asked again next time).
      */
     suspend fun rowMedia(tags: Map<String, String>): RowMedia? {
-        val query = buildList {
-            add("lang" to language())
-            add("brief" to "1")
-            tags["wikidata"]?.let { add("wikidata" to it) }
-            tags["wikipedia"]?.let { add("wikipedia" to it) }
-            tags["image"]?.let { add("image" to it) }
-            tags["wikimedia_commons"]?.let { add("commons" to it) }
-        }
+        val query = listOf("lang" to language(), "brief" to "1") + mediaQuery(tags)
         return get<PlaceMedia>("/api/places/v1/media", query)?.let(::rowMediaOf)
     }
 

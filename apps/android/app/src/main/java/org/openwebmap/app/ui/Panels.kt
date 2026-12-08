@@ -739,11 +739,13 @@ internal fun starsLabel(stars: String?): String? {
 @Composable
 private fun rowMedia(vm: AppViewModel, shown: List<Place>): Map<String, RowMedia> {
     val wanted = rowMediaWanted(shown) { it.tags }
+    val ids = wanted.map { it.id }
     val media = remember { mutableStateMapOf<String, RowMedia>() }
-    LaunchedEffect(wanted.map { it.id }) {
+    LaunchedEffect(ids) {
         for (p in wanted) if (p.id !in media) launch { vm.rowMedia(p)?.let { media[p.id] = it } }
     }
-    return media
+    // only the rows asked for now (after a filter came and went, not the 8 of before as well)
+    return ids.mapNotNull { id -> media[id]?.let { id to it } }.toMap()
 }
 
 /**

@@ -85,7 +85,12 @@ Wikidata/Wikipedia as the notability signal. That's what we do too.
   Wikimedia Commons", linked to the file's page. The credit comes with the row's own answer, so
   it doesn't depend on the place card's lookup. The place card credits the same first Commons
   file too, and on the web the thumbnail's tooltip has the credit. No "©" for public domain and
-  CC0 files.
+  CC0 files. A photo without a licence, or without an author when it isn't public domain or CC0,
+  is not shown in a row (its credit would name only the host).
+- **Request cost and failures**: a branch's `wikidata` without an article (often the brand's
+  item) is left out of the row's request. The places service lets place cards go before rows'
+  thumbnails and gives rows only half its waiting line. An answer that lacks a source that
+  didn't answer is marked `incomplete` and kept nowhere (a 404 is an answer and is kept).
 - **Search this area** after moving the map away from the place the list was opened from (it
   was offered only for lists opened from the home screen). The title becomes "Nearby".
 
