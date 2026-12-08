@@ -414,9 +414,10 @@ describe("fetchRoutes: wheelchair alternatives", () => {
     const bodies = answer(stepped(muenster.trip));
     const found = await routes();
     expect(found).toHaveLength(1);
-    // only the tries round the steps, with the heights of the route shown instead
+    // only the three tries round the steps (withoutSteps), with the heights of the route shown
+    // instead: no spot left out, no weighing
     const rest = bodies.slice(1);
-    expect(rest.length).toBeGreaterThan(0);
+    expect(rest).toHaveLength(3);
     expect(rest.every((b) => b.exclude_locations?.length && b.elevation_interval)).toBe(true);
     expect(rest.some((b) => b.costing_options.pedestrian.walkway_factor !== undefined)).toBe(false);
   });

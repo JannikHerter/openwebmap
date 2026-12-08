@@ -71,8 +71,11 @@ option was too heavy: the web app, the traffic pipeline, the places proxy, searc
   along footpaths and along streets (`reweighed`). The same rules pick, on a finer scale: by
   bike at least 500 m of road of its own, on foot a fifth of the walk (300 m to 2 km).
   `use_hills` 0 changed no test trip. The answers are unnamed alternatives with "via"
-  labels, as Google shows them, not "quietest" or "flattest": nothing checks that one is. The
-  Android app does the same (`core/api/Alternatives.kt`).
+  labels, as Google shows them, not "quietest" or "flattest": nothing checks that one is. In a
+  wheelchair an answer over steps or an escalator is dropped, and none are asked when the
+  best route keeps steps it couldn't go round. The "fastest" badge goes to the quickest
+  route shown, not to the router's first. The Android app does the same
+  (`core/api/Alternatives.kt`).
   `node apps/web/scripts/alternatives-compare.ts [--mode=bicycle|pedestrian]` compares both on
   a few trips.
 - **Public transport** (`src/transit`) is a fourth travel mode: `motis.ts` calls MOTIS'

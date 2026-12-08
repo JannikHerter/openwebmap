@@ -67,7 +67,7 @@ test("a bike trip lists the way along main roads", async ({ page }) => {
     timeout: 20_000,
   });
   // at least the router's route and that one (how many more depends on the map data)
-  expect(await page.locator(".route-option").count()).toBeGreaterThanOrEqual(2);
+  await expect(page.locator(".route-option").nth(1)).toBeVisible();
 });
 
 test("traffic sources panel lists the feeds", async ({ page }) => {
