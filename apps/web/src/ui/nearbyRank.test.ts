@@ -116,6 +116,26 @@ describe("filters", () => {
     ]);
   });
 
+  it("offers no chip that would empty the list, and counts it among the other chips' places", () => {
+    const list: Array<{ tags: Record<string, string> }> = [
+      { tags: { "diet:vegan": "yes" } },
+      { tags: { outdoor_seating: "yes" } },
+      { tags: { outdoor_seating: "yes", cuisine: "pizza" } },
+      { tags: { cuisine: "pizza" } },
+    ];
+    const vegan = filterOptions(list, new Set<FilterKey>(["attr:vegan"])).map((o) => o.key);
+    expect(vegan).not.toContain("attr:outdoor");
+    expect(vegan).not.toContain("cuisine:pizza");
+    const outdoor = filterOptions(list, new Set<FilterKey>(["attr:outdoor"]));
+    expect(outdoor.find((o) => o.key === "attr:vegan")).toBeUndefined();
+  });
+
+  it("finds a place under each of its kinds", () => {
+    const belfort = { category: "tourism=attraction", otherCategories: ["tourism=museum"] };
+    expect(matchesFilters(belfort, new Set(["kind:museum"]))).toBe(true);
+    expect(matchesFilters(belfort, new Set(["kind:attraction"]))).toBe(true);
+  });
+
   it("leaves out values without a name in the user's language", () => {
     const options = filterOptions(places, new Set(), (group) => group !== "kind");
     expect(options.some((o) => o.group === "kind")).toBe(false);

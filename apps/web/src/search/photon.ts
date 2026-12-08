@@ -11,6 +11,8 @@ export interface Place {
   address?: string;
   /** OSM main tag, e.g. "amenity=restaurant". */
   category?: string;
+  /** Other tags the same object was found under (nearby search: a museum that is an attraction). */
+  otherCategories?: string[];
   osm?: { type: "node" | "way" | "relation"; id: number };
   tags?: Record<string, string>;
   /** [west, south, east, north] for areas like cities. */
@@ -463,10 +465,21 @@ export async function nearbyPlaces(
       return data.features.map(placeFromPhoton);
     }),
   );
-  // one place once (an index can have an object twice; also two questions may both find it):
-  // the first kept, as on Android (Geocoder.kt `findNearby`)
-  const seen = new Set<string>();
-  let places = answers.flat().filter((p) => !seen.has(p.id) && !!seen.add(p.id));
+  // one place once (the index has an object under each of its tags; two questions may both find
+  // it): the first kept, knowing its other tags (a museum's chip finds the attraction), as on
+  // Android (Geocoder.kt `findNearby`)
+  const byId = new Map<string, Place>();
+  for (const p of answers.flat()) {
+    const kept = byId.get(p.id);
+    if (!kept) byId.set(p.id, p);
+    else if (
+      p.category &&
+      p.category !== kept.category &&
+      !kept.otherCategories?.includes(p.category)
+    )
+      byId.set(p.id, { ...kept, otherCategories: [...(kept.otherCategories ?? []), p.category] });
+  }
+  let places = [...byId.values()];
   if (answers.length > 1)
     places = places
       .sort((a, b) => distanceM(center, a.lngLat) - distanceM(center, b.lngLat))

@@ -590,11 +590,13 @@ class GeocoderTest {
 
     @Test
     fun `a place the index has twice is in the list once (its rows are keyed by it)`() = runTest {
-        fun feature(lon: Double) =
-            """{"type":"Feature","geometry":{"type":"Point","coordinates":[$lon,51.05]},"properties":{"name":"Belfort","osm_type":"W","osm_id":107474536,"osm_key":"tourism","osm_value":"x"}}"""
-        http.on("/api/search/reverse") { ok("""{"type":"FeatureCollection","features":[${feature(3.7248)},${feature(3.7249)}]}""") }
+        fun feature(lon: Double, value: String) =
+            """{"type":"Feature","geometry":{"type":"Point","coordinates":[$lon,51.05]},"properties":{"name":"Belfort","osm_type":"W","osm_id":107474536,"osm_key":"tourism","osm_value":"$value"}}"""
+        http.on("/api/search/reverse") { ok("""{"type":"FeatureCollection","features":[${feature(3.7248, "attraction")},${feature(3.7249, "museum")}]}""") }
         val found = geocoder.findNearby(LngLat(3.72, 51.05), listOf("tourism:attraction"), 1.0, 50)
         assertEquals(listOf(3.7248), found.places.map { it.lngLat.lon })
+        // and knows it is a museum too
+        assertEquals(listOf("tourism=museum"), found.places.single().otherCategories)
     }
 
     @Test

@@ -69,17 +69,19 @@ Wikidata/Wikipedia as the notability signal. That's what we do too.
     Restaurant / Fast food) when there are several, then vegetarian, vegan, gluten-free,
     outdoor seating, wheelchair access, takeaway, free entry, then the six most common
     cuisines. A chip shows when some results have the tag but not all, and always while it is
-    on. Chips of one group are combined with "or", groups with "and".
+    on. Chips of one group are combined with "or", groups with "and". Each chip is counted
+    among the places the other chips that are on leave, so none empties the list. A place the
+    index has under two tags (a museum that is an attraction) is found under both kinds.
 - **Things to do** (chip) and **Museums** (by words: "Museum", "musées"): tourism attraction,
   museum, viewpoint, zoo, theme park, aquarium, gallery; historic castle, monument; parks.
   Memorials and artworks are left out (thousands of Stolpersteine and small sculptures).
-- **Thumbnail and one line** (web and Android): for the first 8 rows that have a `wikidata`, `wikipedia`,
-  `image` or `wikimedia_commons` tag, `/api/places/v1/media?brief=1` returns a 120 px Commons
-  thumbnail (`thumbUrl`) and the Wikidata description (`summary`: "Art museum in Amsterdam").
-  `brief` skips the Panoramax search and the Wikivoyage summary, and the Wikipedia summary
-  unless it is needed for a lead image, so it's 2–3 Wikimedia requests
-  per place (cached for a day on the server, an hour in the browser). Restaurants rarely have
-  any of the four tags, so a restaurant list costs 0–2 such requests.
+- **Thumbnail and one line** (web and Android): for the first 8 rows that have a `wikidata`,
+  `wikipedia`, `image` or `wikimedia_commons` tag, `/api/places/v1/media?brief=1` returns a 120
+  px Commons thumbnail (`thumbUrl`) and the Wikidata description (`summary`: "Art museum in
+  Amsterdam"). `brief` skips the Panoramax search and the Wikivoyage summary, and the Wikipedia
+  summary unless it is needed for a lead image, so it's 2–3 Wikimedia requests per place (cached
+  for a day on the server, an hour in the browser). Restaurants rarely have any of the four
+  tags, so a restaurant list costs 0–2 such requests.
 - **Attribution of the thumbnails** (see below): under a list with thumbnails, "Photos:
   Wikimedia Commons · authors and licences"; a tap opens each row's "© author · licence ·
   Wikimedia Commons", linked to the file's page. The credit comes with the row's own answer, so
@@ -93,8 +95,9 @@ Wikidata/Wikipedia as the notability signal. That's what we do too.
   once with one lookup. An answer that lacks a source that didn't answer (timeout, 5xx, 429) is
   marked `incomplete`: kept 5 minutes on the server instead of a day, not at all by the clients.
   So is a 403 (Wikimedia's answer to a block) and a body that stalls. Only 400, 404 and 410 (no
-  such article, an invalid title) and a body that isn't JSON are answers that are kept. A row's photo needs
-  Commons' Artist field for its author ("Own work" of the Credit field names nobody).
+  such article, an invalid title) and a body that isn't JSON are answers that are kept. A row's
+  photo needs Commons' Artist field for its author ("Own work" of the Credit field names
+  nobody).
 - **More categories than one question takes**: the geocoder takes at most 16 `osm_tag` values;
   things to do (10 tags) with restaurants, cafés and hotels is 20. Both clients then ask in
   several questions and merge them, nearest first. A place the index has twice is in a list once.
@@ -102,7 +105,10 @@ Wikidata/Wikipedia as the notability signal. That's what we do too.
   was offered only for lists opened from the home screen). The title becomes "Nearby". Back
   returns to the list around the place, with its categories, then to the place. On the web each
   searched area is a history entry of its own; on Android Back goes from any of them straight
-  to the place's list.
+  to the place's list. A list that loaded while the user moved the map leaves the map where
+  they put it (no fit to the results). Not aligned: back from a place card, the web rebuilds the
+  list (its chips and "Search this area" start over, like "Open now" always did); Android keeps
+  them.
 
 ## Limits (vs. Google)
 
@@ -135,8 +141,8 @@ phone. Pointing to the place card alone wasn't either: its lookup is a second re
 fail while the row's thumbnail is cached. This is a reading of the licence texts, not legal
 advice.
 
-Not changed here: GFDL-only files (rare; Commons no longer takes new photos under the GFDL alone) would ask
-for the licence text; the place card has the same question.
+Not changed here: GFDL-only files (rare; Commons no longer takes new photos under the GFDL
+alone) would ask for the licence text; the place card has the same question.
 
 ## Open questions
 

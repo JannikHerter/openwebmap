@@ -1,6 +1,6 @@
 import type { PlaceMediaResponse } from "@openwebmap/shared";
 import type { GeoJSONSource, MapLayerMouseEvent, Map as MapLibreMap } from "maplibre-gl";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   availability,
   fetchCharging,
@@ -421,17 +421,24 @@ export function CategoryPanel() {
     }
   }, [map, anchor, areaCenter]);
 
+  /** Moves of the user's so far: one during a lookup keeps the map where they put it. */
+  const gestures = useRef(0);
   // offer "search this area" after panning away (from a place's card too: Google does)
   useEffect(() => {
     if (!map) return;
+    const onStart = (e: { originalEvent?: unknown }) => {
+      if (e.originalEvent) gestures.current += 1;
+    };
     const onMove = (e: { originalEvent?: unknown }) => {
       if (!e.originalEvent) return; // our own moves (fitting the results) don't count
       const c = map.getCenter();
       if (!center) return setMoved(map.getZoom() >= AREA_MIN_ZOOM);
       setMoved(distanceM(center, [c.lng, c.lat]) > RADIUS_KM * 400);
     };
+    map.on("movestart", onStart);
     map.on("moveend", onMove);
     return () => {
+      map.off("movestart", onStart);
       map.off("moveend", onMove);
     };
   }, [map, center]);
@@ -449,6 +456,7 @@ export function CategoryPanel() {
       return;
     }
     const controller = new AbortController();
+    const gesturesBefore = gestures.current;
     setStatus("loading");
     const tagToDef = new Map<string, CategoryDef>();
     for (const d of defs) for (const tag of d.osmTags) tagToDef.set(tag, d);
@@ -540,7 +548,8 @@ export function CategoryPanel() {
         list.sort((a, b) => a.distance - b.distance);
         setResults(list);
         setStatus("ready");
-        if (map) showNearest(map, center, list);
+        // (not after the user moved the map meanwhile: their view stays)
+        if (map && gestures.current === gesturesBefore) showNearest(map, center, list);
         const states = await evaluateOpenStates(
           list
             .filter((p) => p.tags?.opening_hours)

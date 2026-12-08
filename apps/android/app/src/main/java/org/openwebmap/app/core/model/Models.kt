@@ -14,6 +14,8 @@ data class Place(
     val address: String? = null,
     /** OSM main tag, e.g. "amenity=restaurant". */
     val category: String? = null,
+    /** Other tags the same object was found under (nearby search: a museum that is an attraction). */
+    val otherCategories: List<String> = emptyList(),
     /** "node", "way" or "relation" with `osmId`. */
     val osmType: String? = null,
     val osmId: Long? = null,

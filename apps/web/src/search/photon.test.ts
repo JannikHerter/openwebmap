@@ -354,10 +354,10 @@ describe("nearbyPlaces", () => {
   });
 
   it("gives a place the index has twice once (a list's rows are keyed by it)", async () => {
-    const feature = (name: string, lon: number) => ({
+    const feature = (name: string, lon: number, value = "attraction") => ({
       type: "Feature",
       geometry: { type: "Point", coordinates: [lon, 51.05] },
-      properties: { name, osm_type: "W", osm_id: 107474536, osm_key: "tourism", osm_value: "x" },
+      properties: { name, osm_type: "W", osm_id: 107474536, osm_key: "tourism", osm_value: value },
     });
     vi.stubGlobal(
       "fetch",
@@ -365,11 +365,13 @@ describe("nearbyPlaces", () => {
         new Response(
           JSON.stringify({
             type: "FeatureCollection",
-            features: [feature("Belfort", 3.7248), feature("Belfort", 3.7249)],
+            features: [feature("Belfort", 3.7248), feature("Belfort", 3.7249, "museum")],
           }),
         ),
     );
     const found = await nearbyPlaces([3.72, 51.05], ["tourism:attraction"]);
     expect(found.map((p) => p.lngLat[0])).toEqual([3.7248]);
+    // and knows it is a museum too
+    expect(found[0]?.otherCategories).toEqual(["tourism=museum"]);
   });
 });

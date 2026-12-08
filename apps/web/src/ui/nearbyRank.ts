@@ -119,11 +119,18 @@ function kindOf(category: string | undefined): string {
 
 interface Filterable {
   category?: string;
+  /** The same object found under other tags too (a museum that is an attraction). */
+  otherCategories?: string[];
   tags?: Record<string, string>;
 }
 
+/** All kinds of a place, once each. */
+function kindsOf(p: Filterable): string[] {
+  return [...new Set([p.category, ...(p.otherCategories ?? [])].map(kindOf).filter(Boolean))];
+}
+
 function has(p: Filterable, group: FilterGroup, value: string): boolean {
-  if (group === "kind") return kindOf(p.category) === value;
+  if (group === "kind") return kindsOf(p).includes(value);
   if (group === "cuisine") return cuisines(p.tags).includes(value);
   const test = ATTRS[value as Attr];
   return !!test && !!p.tags && test(p.tags);
@@ -167,25 +174,27 @@ export function filterOptions(
   active: ReadonlySet<FilterKey>,
   labelled: (group: FilterGroup, value: string) => boolean = () => true,
 ): FilterOption[] {
-  const total = places.length;
-  const count = (group: FilterGroup, value: string) =>
-    places.reduce((n, p) => n + (has(p, group, value) ? 1 : 0), 0);
-  const offer = (group: FilterGroup, value: string, n: number, min: number) =>
+  // each chip counted among the places it would choose from: those of the other chips that are
+  // on (and of the other attributes: they add up), so no chip leads to an empty list
+  const baseOf = (group: FilterGroup) => {
+    const others =
+      group === "attr" ? active : new Set([...active].filter((k) => parse(k)[0] !== group));
+    return places.filter((p) => matchesFilters(p, others));
+  };
+  const offer = (group: FilterGroup, value: string, n: number, total: number, min: number) =>
     active.has(`${group}:${value}`) || (n >= min && n < total && labelled(group, value));
   const out: FilterOption[] = [];
   const push = (group: FilterGroup, value: string, n: number) =>
     out.push({ key: `${group}:${value}`, group, value, count: n });
 
+  const kindBase = baseOf("kind");
   const kinds = new Map<string, number>();
-  for (const p of places) {
-    const k = kindOf(p.category);
-    if (k) kinds.set(k, (kinds.get(k) ?? 0) + 1);
-  }
+  for (const p of kindBase) for (const k of kindsOf(p)) kinds.set(k, (kinds.get(k) ?? 0) + 1);
   const shownKinds =
     kinds.size > 1
       ? [...kinds]
           .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
-          .filter(([k, n]) => offer("kind", k, n, 2))
+          .filter(([k, n]) => offer("kind", k, n, kindBase.length, 2))
           .slice(0, MAX_KINDS)
       : [];
   // an active kind stays too (else "Search this area" in a park-only area keeps filtering for
@@ -196,16 +205,20 @@ export function filterOptions(
       shownKinds.push([value, kinds.get(value) ?? 0]);
   }
   for (const [k, n] of shownKinds) push("kind", k, n);
+
+  const attrBase = baseOf("attr");
   for (const a of ATTR_ORDER) {
-    const n = count("attr", a);
-    if (offer("attr", a, n, 1)) push("attr", a, n);
+    const n = attrBase.reduce((sum, p) => sum + (has(p, "attr", a) ? 1 : 0), 0);
+    if (offer("attr", a, n, attrBase.length, 1)) push("attr", a, n);
   }
+
+  const cuisineBase = baseOf("cuisine");
   const byCuisine = new Map<string, number>();
-  for (const p of places)
+  for (const p of cuisineBase)
     for (const c of new Set(cuisines(p.tags))) byCuisine.set(c, (byCuisine.get(c) ?? 0) + 1);
   const shown = [...byCuisine]
     .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
-    .filter(([c, n]) => offer("cuisine", c, n, 2))
+    .filter(([c, n]) => offer("cuisine", c, n, cuisineBase.length, 2))
     .slice(0, MAX_CUISINES);
   // an active cuisine stays even when it isn't among the most common any more
   for (const key of active) {

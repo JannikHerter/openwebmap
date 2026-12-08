@@ -794,9 +794,13 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     /** A move of the user's began; where it ends (`onViewChanged`) decides "Search this area". */
     private var movedByUser = false
 
+    /** Moves of the user's so far: one during a list's lookup keeps the map where they put it. */
+    private var userGestures = 0
+
     /** The user moved the map by hand: stop keeping the position in the middle. */
     fun onMapMovedByUser() {
         movedByUser = nav.value == null
+        userGestures += 1
         _ui.update {
             if (nav.value != null) it.copy(navFollowing = false, liveView = it.liveView?.copy(following = false))
             else it.copy(following = false, liveView = it.liveView?.copy(following = false))
@@ -1369,6 +1373,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     private fun loadCategory(categories: List<Category>, near: Place?, center: LngLat, zoom: Double, fit: Boolean) {
         categoryJob?.cancel()
+        val gesturesBefore = userGestures
         categoryJob = viewModelScope.launch {
             try {
                 // about the view, at least a walk and at most the geocoder's 25 km (around a
@@ -1389,7 +1394,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 // from the phone's own index: offline there are no feeds)
                 val found = if (answer.fromPhone) answer.places else withFeedPlaces(categories, answer.places, center, usedKm)
                 _ui.update { it.copy(categoryPlaces = found, categoryFromPhone = answer.fromPhone, categoryLoad = Load.DONE, categoryAt = center) }
-                if (fit && found.isNotEmpty()) _camera.trySend(CameraCommand.Fit(bboxOf(found.take(12).map { it.lngLat } + center)))
+                // (not after the user moved the map meanwhile: their view stays, as the web app)
+                if (fit && found.isNotEmpty() && userGestures == gesturesBefore) _camera.trySend(CameraCommand.Fit(bboxOf(found.take(12).map { it.lngLat } + center)))
                 if (!answer.fromPhone) loadCategoryLive(categories, found)
             } catch (e: CancellationException) {
                 throw e
@@ -2647,6 +2653,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         // a refused address is shown at the field (ServerField)
         val url = normalizeServerUrl(text) ?: return false
         c.settings.update { it.copy(serverUrl = url) }
+        // (thumbnail paths are signed by the server that gave them)
+        rowMediaCache.clear()
         trafficFeed.reset()
         syncRadar()
         _notices.trySend(Notice.SERVER_SAVED)

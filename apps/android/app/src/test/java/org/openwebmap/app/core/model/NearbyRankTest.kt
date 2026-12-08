@@ -112,4 +112,24 @@ class NearbyRankTest {
         assertTrue(movedAway(null, searched, 12.0))
         assertFalse(movedAway(null, searched, 8.0))
     }
+
+    @Test
+    fun `offers no chip that would empty the list`() {
+        val list = listOf(
+            place("v", tags = mapOf("diet:vegan" to "yes")),
+            place("o", tags = mapOf("outdoor_seating" to "yes")),
+            place("op", tags = mapOf("outdoor_seating" to "yes", "cuisine" to "pizza")),
+            place("p", tags = mapOf("cuisine" to "pizza")),
+        )
+        val vegan = filterOptions(list, setOf(NearbyFilter(FilterGroup.ATTR, "VEGAN"))).map { it.filter }
+        assertFalse(NearbyFilter(FilterGroup.ATTR, "OUTDOOR") in vegan)
+        assertFalse(NearbyFilter(FilterGroup.CUISINE, "pizza") in vegan)
+    }
+
+    @Test
+    fun `finds a place under each of its kinds`() {
+        val belfort = place("b", "tourism=attraction").copy(otherCategories = listOf("tourism=museum"))
+        assertTrue(matchesFilters(belfort, setOf(NearbyFilter(FilterGroup.KIND, "museum"))))
+        assertTrue(matchesFilters(belfort, setOf(NearbyFilter(FilterGroup.KIND, "attraction"))))
+    }
 }

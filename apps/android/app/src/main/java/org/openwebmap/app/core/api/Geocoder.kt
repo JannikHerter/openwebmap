@@ -429,9 +429,16 @@ class Geocoder(
                 }
             }.awaitAll()
         }
-        // one place once (an index can have an object twice; also two questions may both find
-        // it; a list's rows are keyed by it): the first kept, as the web app
-        val unique = answers.flatMap { it.places }.distinctBy { it.id }
+        // one place once (the index has an object under each of its tags; two questions may both
+        // find it; a list's rows are keyed by it): the first kept, knowing its other tags (a
+        // museum's chip finds the attraction), as the web app
+        val byId = LinkedHashMap<String, Place>()
+        for (p in answers.flatMap { it.places }) {
+            val kept = byId[p.id]
+            if (kept == null) byId[p.id] = p
+            else if (p.category != null && p.category != kept.category && p.category !in kept.otherCategories) byId[p.id] = kept.copy(otherCategories = kept.otherCategories + p.category)
+        }
+        val unique = byId.values.toList()
         val places = if (answers.size == 1) unique else unique.sortedBy { distanceM(center, it.lngLat) }.take(limit)
         return Found(places.filter { it.name.isNotEmpty() && !Regex("^-?\\d").containsMatchIn(it.name) }, answers.any { it.fromPhone })
     }

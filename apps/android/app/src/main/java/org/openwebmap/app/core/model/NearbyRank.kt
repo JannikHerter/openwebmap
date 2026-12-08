@@ -76,8 +76,11 @@ private fun cuisines(tags: Map<String, String>): List<String> =
 
 private fun kindOf(category: String?): String = category?.split("=")?.getOrNull(1).orEmpty()
 
+/** All kinds of a place, once each (nearbyRank.ts `kindsOf`). */
+private fun kindsOf(p: Place): List<String> = (listOf(p.category) + p.otherCategories).map { kindOf(it) }.filter { it.isNotEmpty() }.distinct()
+
 private fun has(p: Place, f: NearbyFilter): Boolean = when (f.group) {
-    FilterGroup.KIND -> kindOf(p.category) == f.value
+    FilterGroup.KIND -> f.value in kindsOf(p)
     FilterGroup.CUISINE -> f.value in cuisines(p.tags)
     FilterGroup.ATTR -> NearbyAttr.entries.firstOrNull { it.name == f.value }?.test?.invoke(p.tags) == true
 }
@@ -105,14 +108,20 @@ fun filterOptions(
     active: Set<NearbyFilter>,
     labelled: (NearbyFilter) -> Boolean = { true },
 ): List<FilterOption> {
-    val total = places.size
-    fun offer(f: NearbyFilter, n: Int, min: Int) = f in active || (n >= min && n < total && labelled(f))
+    // each chip counted among the places it would choose from: those of the other chips that are
+    // on (and of the other attributes: they add up), so no chip leads to an empty list
+    fun baseOf(group: FilterGroup): List<Place> {
+        val others = if (group == FilterGroup.ATTR) active else active.filterTo(HashSet()) { it.group != group }
+        return places.filter { matchesFilters(it, others) }
+    }
+    fun offer(f: NearbyFilter, n: Int, total: Int, min: Int) = f in active || (n >= min && n < total && labelled(f))
     val out = ArrayList<FilterOption>()
-    val kinds = places.map { kindOf(it.category) }.filter { it.isNotEmpty() }.groupingBy { it }.eachCount()
+    val kindBase = baseOf(FilterGroup.KIND)
+    val kinds = kindBase.flatMap { kindsOf(it) }.groupingBy { it }.eachCount()
     val shownKinds = if (kinds.size > 1) {
         kinds.entries.sortedWith(compareByDescending<Map.Entry<String, Int>> { it.value }.thenBy { it.key })
             .map { FilterOption(NearbyFilter(FilterGroup.KIND, it.key), it.value) }
-            .filter { offer(it.filter, it.count, 2) }
+            .filter { offer(it.filter, it.count, kindBase.size, 2) }
             .take(MAX_KINDS)
             .toMutableList()
     } else {
@@ -122,15 +131,17 @@ fun filterOptions(
     // museums, with no chip left to switch that off)
     for (f in active) if (f.group == FilterGroup.KIND && shownKinds.none { it.filter == f }) shownKinds += FilterOption(f, kinds[f.value] ?: 0)
     out += shownKinds
+    val attrBase = baseOf(FilterGroup.ATTR)
     for (a in NearbyAttr.entries) {
         val f = NearbyFilter(FilterGroup.ATTR, a.name)
-        val n = places.count { a.test(it.tags) }
-        if (offer(f, n, 1)) out += FilterOption(f, n)
+        val n = attrBase.count { a.test(it.tags) }
+        if (offer(f, n, attrBase.size, 1)) out += FilterOption(f, n)
     }
-    val byCuisine = places.flatMap { cuisines(it.tags).toSet() }.groupingBy { it }.eachCount()
+    val cuisineBase = baseOf(FilterGroup.CUISINE)
+    val byCuisine = cuisineBase.flatMap { cuisines(it.tags).toSet() }.groupingBy { it }.eachCount()
     val shown = byCuisine.entries.sortedWith(compareByDescending<Map.Entry<String, Int>> { it.value }.thenBy { it.key })
         .map { FilterOption(NearbyFilter(FilterGroup.CUISINE, it.key), it.value) }
-        .filter { offer(it.filter, it.count, 2) }
+        .filter { offer(it.filter, it.count, cuisineBase.size, 2) }
         .take(MAX_CUISINES)
         .toMutableList()
     // an active cuisine stays even when it isn't among the most common any more
