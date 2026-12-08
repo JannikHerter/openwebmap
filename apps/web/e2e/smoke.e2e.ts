@@ -63,7 +63,12 @@ test("a bike trip lists the way along main roads", async ({ page }) => {
     "/?dir=13.369402,52.525084;13.066882,52.392109&names=Berlin%20Hbf|Potsdam%20Hbf&mode=bicycle",
   );
   await expect(page.locator(".route-option").first()).toBeVisible({ timeout: 20_000 });
-  await expect(page.locator(".route-via").filter({ hasText: "B1" })).toBeVisible({
+  await expect(
+    page
+      .locator(".route-via")
+      .filter({ hasText: /\bB1\b/ })
+      .first(),
+  ).toBeVisible({
     timeout: 20_000,
   });
   // at least the router's route and that one (how many more depends on the map data)

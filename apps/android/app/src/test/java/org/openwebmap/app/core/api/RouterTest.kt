@@ -249,8 +249,9 @@ class RouterTest {
         val routes = router.routes(listOf(muensterHbf, schloss), TravelMode.WALK, options)
         assertEquals(1, routes.size)
         // the tries round the steps, with the heights of the route shown instead
+        // the three tries round the steps (withoutSteps): no spot left out, no weighing
         val tries = routeRequests().drop(1)
-        assertTrue(tries.isNotEmpty())
+        assertEquals(3, tries.size)
         for (request in tries) {
             assertNotNull(request.json["exclude_locations"])
             assertNotNull(request.json["elevation_interval"])
