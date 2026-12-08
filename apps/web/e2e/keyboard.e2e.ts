@@ -79,12 +79,21 @@ test("Enter shows what's at the centre, the menu key opens the map menu there", 
 });
 
 test("What's here from the keyboard menu opens a card that takes focus", async ({ page }) => {
+  // a slow address lookup: the card is there at once all the same
+  await page.route("**/api/search/reverse?*", async (route) => {
+    await new Promise((resolve) => setTimeout(resolve, 6000));
+    await route.continue().catch(() => {});
+  });
   await page.goto(BERLIN);
-  await tabToMap(page);
+  const canvas = await tabToMap(page);
   await page.keyboard.press("Shift+F10");
   await page.locator(".context-menu").getByRole("button", { name: "What's here?" }).focus();
   await page.keyboard.press("Enter");
   await expect(page.locator(".place-header h2")).toBeFocused({ timeout: 10_000 });
+  // and closes back to the map
+  await page.keyboard.press("Escape");
+  await expect(page.locator(".place-header")).toHaveCount(0);
+  await expect(canvas).toBeFocused();
 });
 
 test("measuring from the keyboard menu keeps the map focused, ? and Escape leave it on", async ({

@@ -144,11 +144,16 @@ function collect(map: MapLibreMap): { items: MapItem[]; street?: string; area?: 
   // towns only when there are no places or reports to show (zoomed out)
   const near = candidates.filter((c) => c.kind !== "place");
   const apart = badgesApart(rect.width);
+  // its number visible too, not behind a panel or a control the icon peeks out from under
+  const badgeInSight = (item: MapItem) => {
+    const { box } = badgePlace(item.point, rect.width);
+    return inSight(map, { x: (box.left + box.right) / 2, y: (box.top + box.bottom) / 2 });
+  };
   const items = pickItems(
     near.length ? near : candidates,
     centre,
     undefined,
-    (item) => opens(map, item, item.point) && apart(item),
+    (item) => opens(map, item, item.point) && badgeInSight(item) && apart(item),
   );
   const area = pickItems(
     candidates.filter((c) => c.kind === "place"),
@@ -222,7 +227,11 @@ export function MapKeyboard() {
   const focusCard = useRef(0);
   const lastView = useRef(view);
 
+  /** The summary after Tab focus, pending: a key's own answer cancels it (it'd talk over it). */
+  const describeTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
+
   const announce = useCallback((text: string) => {
+    clearTimeout(describeTimer.current);
     // the same words again (pressing "i" twice) are only read if the region changes first
     setAnnouncement("");
     requestAnimationFrame(() => setAnnouncement(text));
@@ -272,9 +281,13 @@ export function MapKeyboard() {
       // badges for the map as it is now (it may have moved by mouse meanwhile), the words
       // after the instructions, which the screen reader reads first
       refresh(false);
-      setTimeout(() => activeRef.current && refresh(true), 400);
+      clearTimeout(describeTimer.current);
+      describeTimer.current = setTimeout(() => activeRef.current && refresh(true), 400);
     };
-    const onBlur = () => setActive(false);
+    const onBlur = () => {
+      clearTimeout(describeTimer.current);
+      setActive(false);
+    };
     const onMoveStart = () => {
       moved = true;
       setMoving(true);
@@ -308,6 +321,7 @@ export function MapKeyboard() {
       document.removeEventListener("pointerdown", onPointer, true);
       map.off("movestart", onMoveStart);
       map.off("idle", onIdle);
+      clearTimeout(describeTimer.current);
     };
   }, [map, refresh]);
 
@@ -449,27 +463,25 @@ export function MapKeyboard() {
     const onClick = (e: MouseEvent) => {
       const target = e.target as Element | null;
       if (target?.closest(".maplibregl-popup-close-button")) backToMap();
-      // an entry of the menu opened by keyboard ("Measure distance"): the menu goes, and with
-      // it the focused button; the map gets focus back, so the next Enter adds a point
-      // (the path as dispatched: the entry's handler has already detached the menu)
-      else if (
-        focusReturn.toMap &&
-        e.composedPath().some((n) => n instanceof Element && n.classList.contains("context-menu"))
-      ) {
-        // the menu is done; "What's here" opens a card a moment later, which takes focus
-        // (and then closes back to the map), as Enter's does
-        focusReturn.toMap = false;
+    };
+    // an entry of the menu opened by keyboard, before it acts (capture: "What's here" shows
+    // its card at once): the menu is done, and the map has focus again (MapInteractions);
+    // "What's here" asks for its card to take focus, as Enter's does, and to close back here
+    const onMenuEntry = (e: MouseEvent) => {
+      const entry = (e.target as Element | null)?.closest(".context-menu button");
+      if (!entry || !focusReturn.toMap) return;
+      focusReturn.toMap = false;
+      if (entry instanceof HTMLElement && "opensCard" in entry.dataset) {
         focusCard.current = Date.now();
-        setTimeout(() => {
-          if (document.activeElement === document.body) map.getCanvas().focus();
-        }, 0);
       }
     };
     container.addEventListener("keydown", onKey);
     container.addEventListener("click", onClick);
+    container.addEventListener("click", onMenuEntry, true);
     return () => {
       container.removeEventListener("keydown", onKey);
       container.removeEventListener("click", onClick);
+      container.removeEventListener("click", onMenuEntry, true);
     };
   }, [map]);
 
@@ -491,7 +503,13 @@ export function MapKeyboard() {
       <p id={INSTRUCTIONS_ID} hidden>
         {t("a11yMapInstructions")}
       </p>
-      <div role="status" className="visually-hidden" data-testid="map-announcement">
+      {/* a polite live region, not role="status": the app's own status messages keep that */}
+      <div
+        aria-live="polite"
+        aria-atomic="true"
+        className="visually-hidden"
+        data-testid="map-announcement"
+      >
         {announcement}
       </div>
       {show ? (

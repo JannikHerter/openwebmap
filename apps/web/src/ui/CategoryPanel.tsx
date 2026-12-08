@@ -14,6 +14,7 @@ import { formatDistance, formatTime } from "../lib/format.ts";
 import { bboxOf, distanceM, type LngLat } from "../lib/geo.ts";
 import { withTimeout } from "../lib/http.ts";
 import { language, type MessageKey, t } from "../lib/i18n.ts";
+import { trafficReportAt } from "../map/MapInteractions.tsx";
 import { useMap } from "../map/MapView.tsx";
 import { assignSites, fetchParking, freeLabel, sameCarPark } from "../parking/parking.ts";
 import { evaluateOpenStates, type OpenState } from "../place/openingHours.ts";
@@ -621,6 +622,7 @@ export function CategoryPanel() {
     ensureLayers(map);
     const onStyle = () => ensureLayers(map);
     const onClick = (e: MapLayerMouseEvent) => {
+      if (trafficReportAt(map, e.point)) return; // the report on it opens instead
       const id = e.features?.[0]?.properties?.id;
       const place = visible.find((p) => p.id === id);
       if (place) dispatch({ type: "showPlace", place });

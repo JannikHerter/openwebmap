@@ -24,7 +24,8 @@ const PLACE_LABELS = ["places_locality", "places_subplace", "places_region", "pl
 
 /**
  * A traffic report drawn at the point: its popup wins over the other overlays' handlers (a
- * route's list, the street photo viewer), else two would open on one click.
+ * route's list, the street photo viewer, an alternative route, a result dot), else two
+ * would act on one click.
  */
 export function trafficReportAt(map: maplibregl.Map, point: { x: number; y: number }): boolean {
   if (!map.getLayer("owm-events-icon")) return false;
@@ -44,13 +45,18 @@ export const OVERLAY_LAYERS = [
   "owm-routes-cycling",
 ];
 
-export async function placeAt(lngLat: LngLat): Promise<Place> {
-  const pin: Place = {
+/** A pin at a spot of the map, named by its coordinates until its address is known. */
+function pinAt(lngLat: LngLat): Place {
+  return {
     id: `pin:${lngLat[0].toFixed(6)},${lngLat[1].toFixed(6)}`,
     name: `${lngLat[1].toFixed(5)}, ${lngLat[0].toFixed(5)}`,
     lngLat,
     isPin: true,
   };
+}
+
+export async function placeAt(lngLat: LngLat): Promise<Place> {
+  const pin = pinAt(lngLat);
   try {
     const nearest = await reverseGeocode(lngLat);
     if (nearest && distanceM(nearest.lngLat, lngLat) < 60) {
@@ -136,14 +142,39 @@ export function MapInteractions() {
     if (!map) return;
     const menu = new gl.Popup({ closeButton: false, className: "context-menu", offset: 4 });
 
+    /** A pin's card at once; its address fills in when the lookup answers. */
+    const showPin = async (lngLat: LngLat) => {
+      const pin = pinAt(lngLat);
+      dispatch({ type: "showPlace", place: pin });
+      const resolved = await placeAt(lngLat);
+      const now = stateRef.current;
+      if (now.view === "place" && now.place?.id === pin.id) {
+        dispatch({ type: "showPlace", place: { ...resolved, id: pin.id } });
+      }
+    };
+
     const openMenu = (lngLat: LngLat) => {
       const root = document.createElement("div");
-      const run = (fn: (place: Place) => Action) => async () => {
+      // opened by keyboard (an entry has focus): the map gets focus back before the entry acts,
+      // so a dialog it opens returns there, and the next Enter goes to the map
+      const close = () => {
+        const keyboard = root.contains(document.activeElement);
         menu.remove();
+        if (keyboard) map.getCanvas().focus({ preventScroll: true });
+      };
+      const run = (fn: (place: Place) => Action) => async () => {
+        close();
         dispatch(fn(await placeAt(lngLat)));
       };
       const { waypoints: wps, view: v } = stateRef.current;
       const inDirections = v === "directions";
+      // as a click on an empty spot: the card at once (it takes keyboard focus: MapKeyboard
+      // looks for data-opens-card)
+      const whatsHere = menuButton(t("whatsHere"), () => {
+        close();
+        void showPin(lngLat);
+      });
+      whatsHere.dataset.opensCard = "";
       root.append(
         menuButton(
           t("directionsFromHere"),
@@ -161,20 +192,17 @@ export function MapInteractions() {
               : { type: "openDirections", to: place },
           ),
         ),
-        menuButton(
-          t("whatsHere"),
-          run((place) => ({ type: "showPlace", place })),
-        ),
+        whatsHere,
         menuButton(t("streetPhotosHere"), () => {
-          menu.remove();
+          close();
           openStreetPhotos(lngLat);
         }),
         menuButton(t("measureDistance"), () => {
-          menu.remove();
+          close();
           dispatch({ type: "startMeasure", at: lngLat });
         }),
         menuButton(t("reportMapProblem"), () => {
-          menu.remove();
+          close();
           dispatch({ type: "openReport", lngLat });
         }),
       );
@@ -248,18 +276,7 @@ export function MapInteractions() {
 
       if (!poi) {
         // Empty spot: drop a pin and show what's here (address resolves a moment later)
-        const pin: Place = {
-          id: `pin:${lngLat[0].toFixed(6)},${lngLat[1].toFixed(6)}`,
-          name: `${lngLat[1].toFixed(5)}, ${lngLat[0].toFixed(5)}`,
-          lngLat,
-          isPin: true,
-        };
-        dispatch({ type: "showPlace", place: pin });
-        const resolved = await placeAt(lngLat);
-        const now = stateRef.current;
-        if (now.view === "place" && now.place?.id === pin.id) {
-          dispatch({ type: "showPlace", place: { ...resolved, id: pin.id } });
-        }
+        await showPin(lngLat);
         return;
       }
       if (poi) {
