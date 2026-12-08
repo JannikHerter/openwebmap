@@ -104,12 +104,13 @@ Wikidata/Wikipedia as the notability signal. That's what we do too.
   several questions and merge them, nearest first. A place the index has twice is in a list once.
 - **Search this area** after moving the map away from the place the list was opened from (it
   was offered only for lists opened from the home screen). The title becomes "Nearby". Back
-  returns to the list around the place, with its categories, then to the place. On the web each
-  searched area is a history entry of its own; on Android Back goes from any of them straight
-  to the place's list. The old area's rows go at once. The map stays where the user put it
-  (no fit to the results) after "Search this area", and when a list loads while the user moves
-  the map. Not aligned: back from a place card, the web rebuilds the list (its chips and
-  "Search this area" start over, like "Open now" always did); Android keeps them.
+  returns to the list around the place, with its categories, then to the place. The app's Back
+  button goes from any searched area straight to the place's list (on the web as on Android);
+  the browser's Back goes through each searched area, a history entry of its own. The old
+  area's rows go at once. The map stays where the user put it (no fit to the results) after
+  "Search this area", and when a list loads while the user moves the map. Not aligned: back
+  from a place card, the web rebuilds the list (its chips and "Search this area" start over,
+  like "Open now" always did); Android keeps them.
 
 ## Limits (vs. Google)
 

@@ -275,6 +275,7 @@ export interface HistorySnapshot {
   categories?: AppState["categories"];
   anchor?: AppState["anchor"];
   areaCenter?: AppState["areaCenter"];
+  areaFrom?: AppState["areaFrom"];
   waypoints: AppState["waypoints"];
   mode: AppState["mode"];
   options: AppState["options"];
@@ -296,6 +297,7 @@ export function snapshotOf(state: AppState): HistorySnapshot {
   if (state.categories.length) snap.categories = state.categories;
   if (state.anchor) snap.anchor = state.anchor;
   if (state.areaCenter) snap.areaCenter = state.areaCenter;
+  if (state.areaFrom) snap.areaFrom = state.areaFrom;
   return snap;
 }
 

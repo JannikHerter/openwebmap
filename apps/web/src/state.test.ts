@@ -22,6 +22,26 @@ describe("reducer", () => {
     const restored = reducer(initialState, { type: "restore", snapshot: snapshotOf(area) });
     expect(restored.areaCenter).toEqual([7.1, 51]);
     expect(restored.anchor).toBeUndefined();
+    // the app's Back (not the browser's): to the place's list, also from a second area
+    const further = reducer(area, { type: "dropCategoryAnchor", center: [7.2, 51] });
+    const back = reducer(
+      reducer(initialState, { type: "restore", snapshot: snapshotOf(further) }),
+      {
+        type: "backFromArea",
+      },
+    );
+    expect(back.anchor?.name).toBe("p7");
+    expect(back.areaCenter).toBeUndefined();
+    expect(back.categories).toEqual(["restaurant"]);
+    expect(pageKey(back)).toBe(pageKey(around));
+  });
+
+  it("a list opened afresh is counted (its sort starts over), a chip toggled is not", () => {
+    const one = reducer(initialState, { type: "showCategory", category: "restaurant" });
+    const toggled = reducer(one, { type: "toggleCategory", category: "cafe" });
+    const again = reducer(toggled, { type: "showCategory", category: "museum" });
+    expect(toggled.categoryOpens).toBe(one.categoryOpens);
+    expect(again.categoryOpens).not.toBe(toggled.categoryOpens);
   });
 
   it("setting a waypoint opens directions and clears old routes", () => {

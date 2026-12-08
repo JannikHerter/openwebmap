@@ -364,7 +364,7 @@ function showNearest(map: MapLibreMap, center: LngLat, list: Array<{ lngLat: Lng
 export function CategoryPanel() {
   const map = useMap();
   const dispatch = useDispatch();
-  const { categories, anchor, areaCenter } = useAppState();
+  const { categories, anchor, areaCenter, categoryOpens } = useAppState();
   const defs = useMemo(() => CATEGORIES.filter((c) => categories.includes(c.id)), [categories]);
   const [center, setCenter] = useState<LngLat | undefined>(anchor?.lngLat);
   const [results, setResults] = useState<Nearby[]>([]);
@@ -450,6 +450,9 @@ export function CategoryPanel() {
   // the chips are made from the categories' places: other categories, other chips
   // biome-ignore lint/correctness/useExhaustiveDependencies: reset when the categories change
   useEffect(() => setFilters(new Set()), [defs]);
+  // another list from the search bar (the panel stays): notable first again, as on Android
+  // biome-ignore lint/correctness/useExhaustiveDependencies: reset when a list is opened afresh
+  useEffect(() => setNearestFirst(false), [categoryOpens]);
 
   // load places for the selected categories
   useEffect(() => {
@@ -557,6 +560,8 @@ export function CategoryPanel() {
             });
           }
         }
+        // (a lookup replaced while it waited for a live feed: not the old area's rows again)
+        if (controller.signal.aborted) return;
         list.sort((a, b) => a.distance - b.distance);
         setResults(list);
         setStatus("ready");
@@ -578,7 +583,7 @@ export function CategoryPanel() {
         if (!controller.signal.aborted) setOpenStates(states);
       })
       .catch((err: unknown) => {
-        if ((err as Error).name !== "AbortError") setStatus("error");
+        if ((err as Error).name !== "AbortError" && !controller.signal.aborted) setStatus("error");
       });
     return () => controller.abort();
   }, [center, defs, map]);

@@ -905,6 +905,10 @@ test("'Search this area' in a place's list: a list of the area, Back and Forward
   await page.goForward();
   await expect(area).toBeVisible();
   await expect(first).toHaveText(areaFirst ?? "", { timeout: 20_000 });
+  // the app's own Back button: to the place's list too (not home)
+  await page.getByRole("button", { name: "Back", exact: true }).click();
+  await expect(near).toBeVisible();
+  await expect(first).toHaveText(nearFirst ?? "", { timeout: 20_000 });
 });
 
 test("a rotated map gets a compass that turns it north up again", async ({ page, isMobile }) => {

@@ -55,6 +55,10 @@ export interface AppState {
   anchor?: Place;
   /** "Search this area" in a place's list: the middle it searched (kept in history). */
   areaCenter?: LngLat;
+  /** …and the place's list it came from: the app's Back returns there (as on Android). */
+  areaFrom?: { place: Place; categories: CategoryId[] };
+  /** Counts lists opened afresh (not a chip toggled, an area searched or Back): their own sort. */
+  categoryOpens?: number;
   waypoints: Array<Place | null>;
   mode: TravelMode;
   options: RouteOptions;
@@ -109,6 +113,8 @@ export type Action =
   | { type: "showCategory"; category: CategoryId; anchor?: Place }
   /** "Search this area" in a list opened from a place: the list is about the map's area now. */
   | { type: "dropCategoryAnchor"; center: LngLat }
+  /** Back from a searched area to the place's list it came from. */
+  | { type: "backFromArea" }
   /** Add/remove a category in the nearby view. */
   | { type: "toggleCategory"; category: CategoryId }
   | { type: "showTraffic" }
@@ -294,6 +300,7 @@ export function reducer(state: AppState, action: Action): AppState {
         place: _place,
         anchor: _anchor,
         areaCenter: _area,
+        areaFrom: _from,
         picking: _picking,
         ...rest
       } = state;
@@ -307,18 +314,26 @@ export function reducer(state: AppState, action: Action): AppState {
         ? { ...state, place: { ...action.place, ...state.place, tags: action.place.tags ?? {} } }
         : state;
     case "showCategory": {
-      const { anchor: _anchor, areaCenter: _area, ...rest } = state;
+      const { anchor: _anchor, areaCenter: _area, areaFrom: _from, ...rest } = state;
       return {
         ...rest,
         view: "category",
         categories: [action.category],
+        categoryOpens: (state.categoryOpens ?? 0) + 1,
         ...(action.anchor ? { anchor: action.anchor } : {}),
       };
     }
     case "dropCategoryAnchor": {
-      // a new page for history (`pageKey`): Back returns to the list around the place
-      const { anchor: _anchor, ...rest } = state;
-      return { ...rest, areaCenter: action.center };
+      // a new page for history (`pageKey`): Back returns to the list around the place (the
+      // first area searched remembers it, a second one keeps it)
+      const { anchor, ...rest } = state;
+      const areaFrom = anchor ? { place: anchor, categories: state.categories } : state.areaFrom;
+      return { ...rest, areaCenter: action.center, ...(areaFrom ? { areaFrom } : {}) };
+    }
+    case "backFromArea": {
+      const { areaCenter: _area, areaFrom, ...rest } = state;
+      if (!areaFrom) return state;
+      return { ...rest, view: "category", anchor: areaFrom.place, categories: areaFrom.categories };
     }
     case "toggleCategory": {
       const has = state.categories.includes(action.category);
@@ -528,6 +543,7 @@ export function reducer(state: AppState, action: Action): AppState {
         place: _place,
         anchor: _anchor,
         areaCenter: _area,
+        areaFrom: _from,
         picking: _picking,
         ...rest
       } = state;
@@ -555,6 +571,7 @@ export function reducer(state: AppState, action: Action): AppState {
       next.categories = action.snapshot.categories ?? [];
       if (action.snapshot.anchor) next.anchor = action.snapshot.anchor;
       if (action.snapshot.areaCenter) next.areaCenter = action.snapshot.areaCenter;
+      if (action.snapshot.areaFrom) next.areaFrom = action.snapshot.areaFrom;
       return next;
     }
   }
