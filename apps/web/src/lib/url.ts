@@ -274,6 +274,8 @@ export interface HistorySnapshot {
   place?: AppState["place"];
   categories?: AppState["categories"];
   anchor?: AppState["anchor"];
+  areaCenter?: AppState["areaCenter"];
+  areaFrom?: AppState["areaFrom"];
   waypoints: AppState["waypoints"];
   mode: AppState["mode"];
   options: AppState["options"];
@@ -294,6 +296,8 @@ export function snapshotOf(state: AppState): HistorySnapshot {
   if (state.place) snap.place = state.place;
   if (state.categories.length) snap.categories = state.categories;
   if (state.anchor) snap.anchor = state.anchor;
+  if (state.areaCenter) snap.areaCenter = state.areaCenter;
+  if (state.areaFrom) snap.areaFrom = state.areaFrom;
   return snap;
 }
 
@@ -305,7 +309,8 @@ export function pageKey(state: AppState): string {
   if (state.view === "place") return `place:${state.place?.id ?? ""}`;
   if (state.view === "reach") return `reach:${state.place?.id ?? ""}`;
   // toggling categories replaces the entry; a different anchor is a new page
-  if (state.view === "category") return `category:${state.anchor?.id ?? "map"}`;
+  if (state.view === "category")
+    return `category:${state.anchor?.id ?? (state.areaCenter ? `area:${state.areaCenter.join(",")}` : "map")}`;
   if (state.view === "navigating") return "navigating";
   return state.view;
 }

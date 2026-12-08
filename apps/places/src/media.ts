@@ -25,6 +25,11 @@ export interface MediaQuery {
   image?: string;
   commons?: string;
   lang: string;
+  /**
+   * For a row of the nearby list: a thumbnail and one line, nothing else (no street photos, no
+   * travel guide), so a list costs Wikimedia a few requests per place, not five.
+   */
+  brief?: boolean;
 }
 
 export interface MediaDeps {
@@ -35,41 +40,57 @@ export interface MediaDeps {
 }
 
 const TTL_MS = 24 * 3600_000;
-const cache = new Map<string, { at: number; value: PlaceMediaResponse }>();
+/** An answer that lacks a source that didn't answer: asked again after a few minutes. */
+const INCOMPLETE_TTL_MS = 5 * 60_000;
+const cache = new Map<string, { at: number; ttl: number; value: PlaceMediaResponse }>();
+const fresh = (hit: { at: number; ttl: number } | undefined) =>
+  hit !== undefined && Date.now() - hit.at < hit.ttl;
+/** Lookups under way: the same place asked again meanwhile waits for it (no second slot). */
+const inFlight = new Map<string, Promise<PlaceMediaResponse>>();
 
 async function defaultFetchJson(url: string, userAgent: string): Promise<unknown> {
   const res = await fetch(url, {
     headers: { "user-agent": userAgent, accept: "application/json" },
     signal: AbortSignal.timeout(8000),
   });
+  // no such article or item, an invalid title: an answer that stays the same (kept); anything
+  // else (5xx, 403 of a block, 429) is asked again
+  if (res.status === 400 || res.status === 404 || res.status === 410) return undefined;
   if (!res.ok) throw new Error(`${url} -> HTTP ${res.status}`);
-  return res.json();
-}
-
-/** Runs a lookup; a failing source never breaks the whole response. */
-async function attempt<T>(fn: () => Promise<T>): Promise<T | undefined> {
+  // a body that stalls or breaks off is a failure (asked again); one that isn't JSON, an answer
+  const text = await res.text();
   try {
-    return await fn();
+    return JSON.parse(text);
   } catch {
     return undefined;
   }
 }
 
-/** At most this many lookups run against Wikimedia/Panoramax at once; more wait in line. */
+/**
+ * At most this many lookups run against Wikimedia/Panoramax at once; more wait in line. A place
+ * card goes before list rows' thumbnails (a tap shouldn't wait behind 8 of them), and rows get
+ * only half the line ("busy" for them first).
+ */
 const PARALLEL = 4;
 const MAX_WAITING = 40;
 let active = 0;
-const waiting: Array<() => void> = [];
+const waitingCards: Array<() => void> = [];
+const waitingRows: Array<() => void> = [];
 
-async function limited<T>(run: () => Promise<T>): Promise<T> {
-  if (active >= PARALLEL && waiting.length >= MAX_WAITING) throw new Error("media: busy");
-  while (active >= PARALLEL) await new Promise<void>((resolve) => waiting.push(resolve));
+async function limited<T>(run: () => Promise<T>, row: boolean): Promise<T> {
+  if (active >= PARALLEL) {
+    const queued = waitingCards.length + waitingRows.length;
+    if (queued >= MAX_WAITING || (row && waitingRows.length >= MAX_WAITING / 2))
+      throw new Error("media: busy");
+  }
+  while (active >= PARALLEL)
+    await new Promise<void>((resolve) => (row ? waitingRows : waitingCards).push(resolve));
   active += 1;
   try {
     return await run();
   } finally {
     active -= 1;
-    waiting.shift()?.();
+    (waitingCards.shift() ?? waitingRows.shift())?.();
   }
 }
 
@@ -80,17 +101,35 @@ export function getMedia(q: MediaQuery, deps: MediaDeps): Promise<PlaceMediaResp
     ...(q.lat !== undefined ? { lat: Math.round(q.lat * 1e4) / 1e4 } : {}),
     ...(q.lon !== undefined ? { lon: Math.round(q.lon * 1e4) / 1e4 } : {}),
   };
-  const hit = cache.get(JSON.stringify(rounded));
-  if (hit && Date.now() - hit.at < TTL_MS) return Promise.resolve(hit.value);
-  return limited(() => loadMedia(rounded, deps));
+  const key = JSON.stringify(rounded);
+  const hit = cache.get(key);
+  if (fresh(hit) && hit) return Promise.resolve(hit.value);
+  const running = inFlight.get(key);
+  if (running) return running;
+  const loading = limited(() => loadMedia(rounded, deps), !!q.brief).finally(() =>
+    inFlight.delete(key),
+  );
+  inFlight.set(key, loading);
+  return loading;
 }
 
 async function loadMedia(q: MediaQuery, deps: MediaDeps): Promise<PlaceMediaResponse> {
   const key = JSON.stringify(q);
   const hit = cache.get(key);
-  if (hit && Date.now() - hit.at < TTL_MS) return hit.value;
+  if (fresh(hit) && hit) return hit.value;
 
   const fetchJson = deps.fetchJson ?? ((url: string) => defaultFetchJson(url, deps.userAgent));
+  /** A source that failed (timeout, 5xx): the answer lacks it, so it isn't kept. */
+  let incomplete = false;
+  /** Runs a lookup; a failing source never breaks the whole response. */
+  const attempt = async <T>(fn: () => Promise<T>): Promise<T | undefined> => {
+    try {
+      return await fn();
+    } catch {
+      incomplete = true;
+      return undefined;
+    }
+  };
   const tagged = commonsTitlesFromTags({
     ...(q.image ? { image: q.image } : {}),
     ...(q.commons ? { commons: q.commons } : {}),
@@ -98,6 +137,7 @@ async function loadMedia(q: MediaQuery, deps: MediaDeps): Promise<PlaceMediaResp
   const files = [...tagged.files];
   let wikipedia = parseWikipediaTag(q.wikipedia);
   let wikidataDescription: string | undefined;
+  let descriptionLang: string | undefined;
   let wikivoyage: { lang: string; title: string } | undefined;
 
   const wikidataTag = /^Q\d+$/.test(q.wikidata ?? "") ? q.wikidata : undefined;
@@ -111,8 +151,9 @@ async function loadMedia(q: MediaQuery, deps: MediaDeps): Promise<PlaceMediaResp
     );
   // the article the OSM tags name: asked for right away, not after Wikidata (one round trip
   // less on a cold cache); used if Wikidata doesn't name one in the user's language
+  // (a list row only needs it to find the Wikidata item: it shows no description)
   const tagArticle = wikipedia;
-  const tagSummary = tagArticle ? summaryOf(tagArticle) : undefined;
+  const tagSummary = tagArticle && (!q.brief || !wikidataTag) ? summaryOf(tagArticle) : undefined;
   const [item, panoramax] = await Promise.all([
     (async () => {
       // without a wikidata tag: the item of the article the wikipedia tag names
@@ -124,7 +165,7 @@ async function loadMedia(q: MediaQuery, deps: MediaDeps): Promise<PlaceMediaResp
       );
       return { id, json };
     })(),
-    lat !== undefined && lon !== undefined
+    lat !== undefined && lon !== undefined && !q.brief
       ? attempt(() => {
           const d = 0.0007;
           const bbox = [lon - d, lat - d * 0.65, lon + d, lat + d * 0.65]
@@ -140,6 +181,7 @@ async function loadMedia(q: MediaQuery, deps: MediaDeps): Promise<PlaceMediaResp
     const wd = parseWikidata(item.json as Parameters<typeof parseWikidata>[0], q.lang);
     files.push(...wd.images);
     wikidataDescription = wd.description;
+    descriptionLang = wd.descriptionLang;
     // the article in the user's language beats the OSM tag's (often the local language)
     if (wd.wikipedia && (wd.wikipedia.lang === q.lang || !wikipedia)) wikipedia = wd.wikipedia;
     wikivoyage = wd.wikivoyage;
@@ -151,12 +193,14 @@ async function loadMedia(q: MediaQuery, deps: MediaDeps): Promise<PlaceMediaResp
     tagArticle &&
     article.lang === tagArticle.lang &&
     article.title.replaceAll("_", " ") === tagArticle.title.replaceAll("_", " ");
-  const summaryPromise = article
-    ? sameArticle && tagSummary
-      ? tagSummary
-      : summaryOf(article)
-    : undefined;
   const ownPicture = files.length > 0;
+  // a list row wants the article only for its lead image, when there is no picture of its own
+  const summaryPromise =
+    article && (!q.brief || !ownPicture)
+      ? sameArticle && tagSummary
+        ? tagSummary
+        : summaryOf(article)
+      : undefined;
   // No picture of its own (many villages' items have no P18): the article's lead image
   if (!ownPicture && summaryPromise) {
     const image = wikipediaSummaryImage((await summaryPromise) ?? {});
@@ -180,7 +224,7 @@ async function loadMedia(q: MediaQuery, deps: MediaDeps): Promise<PlaceMediaResp
   }
 
   const uniqueFiles = [...new Set(files)].slice(0, 5);
-  const guideArticle = wikivoyage;
+  const guideArticle = q.brief ? undefined : wikivoyage;
   const [imageinfo, summary, guide] = await Promise.all([
     uniqueFiles.length
       ? attempt(() =>
@@ -212,8 +256,11 @@ async function loadMedia(q: MediaQuery, deps: MediaDeps): Promise<PlaceMediaResp
   const photos: PlacePhoto[] = raw
     .filter((p) => allowedSource(p.src))
     .map((p) => {
-      const { src, smallSrc, ...rest } = p;
+      const { src, smallSrc, authorFromCredit, ...rest } = p;
       const photo: PlacePhoto = { ...rest, url: proxyUrl(deps.publicPrefix, deps.secret, src) };
+      // a list row shows a photo only with its author's name ("© Own work" names nobody); the
+      // card's credit links to the file page and keeps it
+      if (q.brief && authorFromCredit) delete photo.author;
       // Commons thumbnails name their width: a phone-sized one for the card (about a third of
       // the bytes). Only Wikimedia's standard widths exist (480 px answers 400; 500 px is one).
       // Panoramax has a thumbnail of its own (the full picture is 2048 px, ~0.5 MB).
@@ -221,10 +268,17 @@ async function loadMedia(q: MediaQuery, deps: MediaDeps): Promise<PlaceMediaResp
         smallSrc ?? (src.includes("/960px-") ? src.replace("/960px-", "/500px-") : undefined);
       if (small && allowedSource(small))
         photo.smallUrl = proxyUrl(deps.publicPrefix, deps.secret, small);
+      // and a list row's (120 px is a standard width too; a 48 px square at twice the pixels)
+      const thumb = src.includes("/960px-") ? src.replace("/960px-", "/120px-") : undefined;
+      if (thumb && allowedSource(thumb))
+        photo.thumbUrl = proxyUrl(deps.publicPrefix, deps.secret, thumb);
       return photo;
     });
 
   const result: PlaceMediaResponse = { photos };
+  // a row's line in the user's language only (an English line under a French list looks broken)
+  if (wikidataDescription && descriptionLang === q.lang)
+    result.summary = wikidataDescription.charAt(0).toUpperCase() + wikidataDescription.slice(1);
   const parsed = summary ? parseWikipediaSummary(summary) : undefined;
   if (parsed && wikipedia) {
     const description: PlaceDescription = {
@@ -259,7 +313,10 @@ async function loadMedia(q: MediaQuery, deps: MediaDeps): Promise<PlaceMediaResp
     };
   }
 
-  cache.set(key, { at: Date.now(), value: result });
+  // a source that didn't answer: asked again next time (an empty answer of 24 h would hide the
+  // photos of a Wikidata hiccup for a day)
+  if (incomplete) result.incomplete = true;
+  cache.set(key, { at: Date.now(), ttl: incomplete ? INCOMPLETE_TTL_MS : TTL_MS, value: result });
   if (cache.size > 5000) cache.delete(cache.keys().next().value as string);
   return result;
 }

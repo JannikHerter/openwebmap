@@ -183,4 +183,75 @@ class PlacesApiTest {
         http.on("/api/places/v1/radar/frames") { HttpResponse(502, "") }
         assertNull(api.radarFrames())
     }
+
+    @Test
+    fun `a list row asks briefly and takes the first photo's thumbnail, its credit and Wikidata's line`() = runTest {
+        http.on("/api/places/v1/media") {
+            ok(
+                """{"photos":[
+                {"kind":"photo","url":"/api/places/v1/image/a","sourceUrl":"https://commons.wikimedia.org/a","source":"Wikimedia Commons"},
+                {"kind":"photo","url":"/api/places/v1/image/b","thumbUrl":"https://evil.example/t.jpg","sourceUrl":"https://commons.wikimedia.org/b","source":"Wikimedia Commons"},
+                {"kind":"photo","url":"/api/places/v1/image/c","thumbUrl":"/api/places/v1/image/c120","author":"A. Author","license":"CC BY-SA 4.0","sourceUrl":"https://commons.wikimedia.org/c","source":"Wikimedia Commons"}],
+                "summary":"Cathedral in Cologne"}""",
+            )
+        }
+        val row = api.rowMedia(dom.tags)!!
+        assertEquals("/api/places/v1/image/c120", row.thumb)
+        assertEquals("© A. Author · CC BY-SA 4.0 · Wikimedia Commons", row.credit)
+        assertEquals("Cathedral in Cologne", row.summary)
+        assertEquals("https://commons.wikimedia.org/c", row.sourceUrl)
+        val asked = http.to("/api/places/v1/media").single().query.toMap()
+        assertEquals("1", asked["brief"])
+        assertEquals("Q4176", asked["wikidata"])
+        assertNull(asked["lat"])
+    }
+
+    @Test
+    fun `a row with neither a thumbnail nor a line gets an empty answer, a failure none`() = runTest {
+        http.on("/api/places/v1/media") { ok("""{"photos":[{"kind":"street","url":"/api/places/v1/image/s","thumbUrl":"/api/places/v1/image/s1"}]}""") }
+        assertTrue(api.rowMedia(dom.tags)!!.isEmpty)
+        http.on("/api/places/v1/media") { HttpResponse(502, "") }
+        assertNull(api.rowMedia(dom.tags))
+    }
+
+    @Test
+    fun `a row asks without a brand's item, shows only creditable photos and keeps nothing incomplete`() = runTest {
+        http.on("/api/places/v1/media") {
+            ok(
+                """{"photos":[
+                {"kind":"photo","url":"/api/places/v1/image/a","thumbUrl":"/api/places/v1/image/a1","license":"CC BY-SA 3.0","sourceUrl":"https://commons.wikimedia.org/a","source":"Wikimedia Commons"},
+                {"kind":"photo","url":"/api/places/v1/image/b","thumbUrl":"/api/places/v1/image/b1","license":"Public domain","sourceUrl":"https://commons.wikimedia.org/b","source":"Wikimedia Commons"}],
+                "incomplete":true}""",
+            )
+        }
+        val row = api.rowMedia(mapOf("brand" to "McDonald's", "wikidata" to "Q38076", "image" to "File:x.jpg"))!!
+        // the first has no author: the second, in the public domain, needs none
+        assertEquals("/api/places/v1/image/b1", row.thumb)
+        assertEquals("Public domain · Wikimedia Commons", row.credit)
+        assertTrue(row.incomplete)
+        val asked = http.to("/api/places/v1/media").single().query.toMap()
+        assertNull(asked["wikidata"])
+        assertEquals("File:x.jpg", asked["image"])
+    }
+
+    @Test
+    fun `a row shows Creative Commons and public domain photos, not GFDL-only ones`() {
+        fun photo(license: String?, author: String? = "A") = PlacePhoto(kind = "photo", url = "/x", license = license, author = author)
+        assertTrue(creditable(photo("CC BY-SA 3.0")))
+        assertTrue(creditable(photo("CC-BY-SA-4.0")))
+        assertTrue(creditable(photo(" CC0", author = null)))
+        assertTrue(creditable(photo("Public domain", author = null)))
+        assertFalse(creditable(photo("CC BY-SA 3.0", author = null)))
+        assertFalse(creditable(photo(null)))
+        // GFDL-only asks for the licence text, more than a row's credit gives
+        assertFalse(creditable(photo("GFDL")))
+        assertFalse(creditable(photo("GFDL 1.2")))
+    }
+
+    @Test
+    fun `credits a photo without a copyright sign in the public domain`() {
+        assertEquals("© A · CC BY 4.0 · Wikimedia Commons", photoCredit("A", "CC BY 4.0", "Wikimedia Commons"))
+        assertEquals("Public domain · Wikimedia Commons", photoCredit(null, "Public domain", "Wikimedia Commons"))
+        assertEquals("CC0 · Wikimedia Commons", photoCredit(null, "CC0", "Wikimedia Commons"))
+    }
 }

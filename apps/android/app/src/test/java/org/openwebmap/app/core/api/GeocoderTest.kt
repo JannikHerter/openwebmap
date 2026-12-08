@@ -575,6 +575,31 @@ class GeocoderTest {
     }
 
     @Test
+    fun `more tags than one question takes go in several questions, nearest of all first`() = runTest {
+        fun feature(name: String, id: Int, lon: Double) =
+            """{"type":"Feature","geometry":{"type":"Point","coordinates":[$lon,52.5]},"properties":{"name":"$name","osm_type":"N","osm_id":$id,"osm_key":"amenity","osm_value":"x"}}"""
+        http.on("/api/search/reverse") { req ->
+            val far = req.params("osm_tag").size == MAX_OSM_TAGS
+            ok("""{"type":"FeatureCollection","features":[${if (far) feature("Far", 1, 13.42) else feature("Near", 2, 13.401)}]}""")
+        }
+        val tags = (1..20).map { "tourism:t$it" }
+        val found = geocoder.findNearby(LngLat(13.4, 52.5), tags + tags.first(), 1.0, 50)
+        assertEquals(listOf(MAX_OSM_TAGS, 4), http.to("/api/search/reverse").map { it.params("osm_tag").size }.sorted().reversed())
+        assertEquals(listOf("Near", "Far"), found.places.map { it.name })
+    }
+
+    @Test
+    fun `a place the index has twice is in the list once (its rows are keyed by it)`() = runTest {
+        fun feature(lon: Double, value: String) =
+            """{"type":"Feature","geometry":{"type":"Point","coordinates":[$lon,51.05]},"properties":{"name":"Belfort","osm_type":"W","osm_id":107474536,"osm_key":"tourism","osm_value":"$value"}}"""
+        http.on("/api/search/reverse") { ok("""{"type":"FeatureCollection","features":[${feature(3.7248, "attraction")},${feature(3.7249, "museum")}]}""") }
+        val found = geocoder.findNearby(LngLat(3.72, 51.05), listOf("tourism:attraction"), 1.0, 50)
+        assertEquals(listOf(3.7248), found.places.map { it.lngLat.lon })
+        // and knows it is a museum too
+        assertEquals(listOf("tourism=museum"), found.places.single().otherCategories)
+    }
+
+    @Test
     fun `nothing near a point is no place`() = runTest {
         http.on("/api/search/reverse") { ok("""{"features":[],"type":"FeatureCollection"}""") }
         assertNull(geocoder.reverse(amsterdam))

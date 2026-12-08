@@ -13,6 +13,7 @@ import type { TransitItinerary } from "./transit/motis.ts";
 export type CategoryId =
   | "restaurant"
   | "cafe"
+  | "sights"
   | "supermarket"
   | "fuel"
   | "charging"
@@ -27,7 +28,8 @@ export type CategoryId =
   | "bakery"
   | "hairdresser"
   | "doctors"
-  | "bank";
+  | "bank"
+  | "museum";
 
 export type View =
   | "home"
@@ -51,6 +53,12 @@ export interface AppState {
    * map centre (opened from the home screen).
    */
   anchor?: Place;
+  /** "Search this area" in a place's list: the middle it searched (kept in history). */
+  areaCenter?: LngLat;
+  /** …and the place's list it came from: the app's Back returns there (as on Android). */
+  areaFrom?: { place: Place; categories: CategoryId[] };
+  /** Counts lists opened afresh (not a chip toggled, an area searched or Back): their own sort. */
+  categoryOpens?: number;
   waypoints: Array<Place | null>;
   mode: TravelMode;
   options: RouteOptions;
@@ -103,6 +111,10 @@ export type Action =
   | { type: "showPlace"; place: Place }
   /** Open the nearby view with one category, optionally around a place. */
   | { type: "showCategory"; category: CategoryId; anchor?: Place }
+  /** "Search this area" in a list opened from a place: the list is about the map's area now. */
+  | { type: "dropCategoryAnchor"; center: LngLat }
+  /** Back from a searched area to the place's list it came from. */
+  | { type: "backFromArea" }
   /** Add/remove a category in the nearby view. */
   | { type: "toggleCategory"; category: CategoryId }
   | { type: "showTraffic" }
@@ -284,7 +296,14 @@ export function routeRequestKey(state: AppState): string {
 export function reducer(state: AppState, action: Action): AppState {
   switch (action.type) {
     case "home": {
-      const { place: _place, anchor: _anchor, picking: _picking, ...rest } = state;
+      const {
+        place: _place,
+        anchor: _anchor,
+        areaCenter: _area,
+        areaFrom: _from,
+        picking: _picking,
+        ...rest
+      } = state;
       return { ...clearRoutes(rest), view: "home", waypoints: [null, null], categories: [] };
     }
     case "showPlace":
@@ -295,12 +314,31 @@ export function reducer(state: AppState, action: Action): AppState {
         ? { ...state, place: { ...action.place, ...state.place, tags: action.place.tags ?? {} } }
         : state;
     case "showCategory": {
-      const { anchor: _anchor, ...rest } = state;
+      const { anchor: _anchor, areaCenter: _area, areaFrom: _from, ...rest } = state;
       return {
         ...rest,
         view: "category",
         categories: [action.category],
+        categoryOpens: (state.categoryOpens ?? 0) + 1,
         ...(action.anchor ? { anchor: action.anchor } : {}),
+      };
+    }
+    case "dropCategoryAnchor": {
+      // a new page for history (`pageKey`): Back returns to the list around the place (the
+      // first area searched remembers it, a second one keeps it)
+      const { anchor, ...rest } = state;
+      const areaFrom = anchor ? { place: anchor, categories: state.categories } : state.areaFrom;
+      return { ...rest, areaCenter: action.center, ...(areaFrom ? { areaFrom } : {}) };
+    }
+    case "backFromArea": {
+      const { areaCenter: _area, areaFrom, ...rest } = state;
+      if (!areaFrom) return state;
+      // (a new array: the list's chips start over, as on Android)
+      return {
+        ...rest,
+        view: "category",
+        anchor: areaFrom.place,
+        categories: [...areaFrom.categories],
       };
     }
     case "toggleCategory": {
@@ -507,7 +545,14 @@ export function reducer(state: AppState, action: Action): AppState {
     case "setTrafficVisible":
       return { ...state, trafficVisible: action.visible };
     case "restore": {
-      const { place: _place, anchor: _anchor, picking: _picking, ...rest } = state;
+      const {
+        place: _place,
+        anchor: _anchor,
+        areaCenter: _area,
+        areaFrom: _from,
+        picking: _picking,
+        ...rest
+      } = state;
       // Same route inputs (e.g. back from navigation to directions): keep the routes, the
       // route fetcher only runs when waypoints/mode/options change.
       const transitTime = action.snapshot.transitTime ?? initialState.transitTime;
@@ -531,6 +576,8 @@ export function reducer(state: AppState, action: Action): AppState {
       if (action.snapshot.place) next.place = action.snapshot.place;
       next.categories = action.snapshot.categories ?? [];
       if (action.snapshot.anchor) next.anchor = action.snapshot.anchor;
+      if (action.snapshot.areaCenter) next.areaCenter = action.snapshot.areaCenter;
+      if (action.snapshot.areaFrom) next.areaFrom = action.snapshot.areaFrom;
       return next;
     }
   }

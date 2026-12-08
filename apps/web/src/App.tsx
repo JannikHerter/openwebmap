@@ -115,7 +115,7 @@ function UrlSync() {
 }
 
 function SearchBar() {
-  const { view, place, anchor } = useAppState();
+  const { view, place, anchor, areaFrom } = useAppState();
   const dispatch = useDispatch();
   const [recent, setRecent] = useStored<Place[]>("recent", []);
   const [saved] = useSaved();
@@ -171,12 +171,15 @@ function SearchBar() {
               aria-label={t("back")}
               title={t("back")}
               onClick={() =>
-                // nearby/reach view opened from a place: back goes to that place
+                // nearby/reach view opened from a place: back goes to that place; an area
+                // searched from its list: back to that list (as on Android)
                 view === "category" && anchor
                   ? dispatch({ type: "showPlace", place: anchor })
-                  : view === "reach" && place
-                    ? dispatch({ type: "showPlace", place })
-                    : dispatch({ type: "home" })
+                  : view === "category" && areaFrom
+                    ? dispatch({ type: "backFromArea" })
+                    : view === "reach" && place
+                      ? dispatch({ type: "showPlace", place })
+                      : dispatch({ type: "home" })
               }
             >
               <Icon name="back" />

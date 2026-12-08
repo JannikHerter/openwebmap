@@ -2,6 +2,7 @@ package org.openwebmap.app.core.api
 
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.Serializable
@@ -272,6 +273,9 @@ private const val OPTIONAL_DEADLINE_MS = 1200L
 /** Places found, and whether the phone found them (its downloaded regions: no server asked). */
 class Found(val places: List<Place>, val fromPhone: Boolean = false)
 
+/** Most `osm_tag` values one nearby question takes (geocoder server.rs / OfflineGeocoder `MAX_LIST`). */
+const val MAX_OSM_TAGS = 16
+
 class Geocoder(
     private val http: Http,
     /**
@@ -403,17 +407,40 @@ class Geocoder(
     suspend fun nearby(center: LngLat, osmTags: List<String>, radiusKm: Double = 5.0, limit: Int = 30): List<Place> =
         findNearby(center, osmTags, radiusKm, limit).places
 
-    /** `nearby`, saying whether the phone answered. */
+    /**
+     * `nearby`, saying whether the phone answered. More tags than one question takes (things to
+     * do, restaurants, cafés and hotels together): several questions, nearest of all first
+     * (web: photon.ts `nearbyPlaces`).
+     */
     suspend fun findNearby(center: LngLat, osmTags: List<String>, radiusKm: Double = 5.0, limit: Int = 30): Found {
-        val params = listOf(
-            "lon" to "%.6f".format(Locale.ROOT, center.lon),
-            "lat" to "%.6f".format(Locale.ROOT, center.lat),
-            "radius" to radiusKm.toString(),
-            "limit" to limit.toString(),
-            "lang" to lang,
-        ) + osmTags.map { "osm_tag" to it }
-        val found = search(params, "/api/search/reverse")
-        return Found(found.places.filter { it.name.isNotEmpty() && !Regex("^-?\\d").containsMatchIn(it.name) }, found.fromPhone)
+        val chunks = osmTags.distinct().chunked(MAX_OSM_TAGS).ifEmpty { listOf(emptyList()) }
+        // (at the same time, as the web app)
+        val answers = coroutineScope {
+            chunks.map { tags ->
+                async {
+                    val params = listOf(
+                        "lon" to "%.6f".format(Locale.ROOT, center.lon),
+                        "lat" to "%.6f".format(Locale.ROOT, center.lat),
+                        "radius" to radiusKm.toString(),
+                        "limit" to limit.toString(),
+                        "lang" to lang,
+                    ) + tags.map { "osm_tag" to it }
+                    search(params, "/api/search/reverse")
+                }
+            }.awaitAll()
+        }
+        // one place once (the index has an object under each of its tags; two questions may both
+        // find it; a list's rows are keyed by it): the first kept, knowing its other tags (a
+        // museum's chip finds the attraction), as the web app
+        val byId = LinkedHashMap<String, Place>()
+        for (p in answers.flatMap { it.places }) {
+            val kept = byId[p.id]
+            if (kept == null) byId[p.id] = p
+            else if (p.category != null && p.category != kept.category && p.category !in kept.otherCategories) byId[p.id] = kept.copy(otherCategories = kept.otherCategories + p.category)
+        }
+        val unique = byId.values.toList()
+        val places = if (answers.size == 1) unique else unique.sortedBy { distanceM(center, it.lngLat) }.take(limit)
+        return Found(places.filter { it.name.isNotEmpty() && !Regex("^-?\\d").containsMatchIn(it.name) }, answers.any { it.fromPhone })
     }
 
     /**

@@ -230,6 +230,8 @@ export interface PlacePhoto {
   url: string;
   /** A smaller version (500 px wide) of the same image, where the source offers one. */
   smallUrl?: string;
+  /** A thumbnail (120 px wide) for a row of a list, where the source offers one. */
+  thumbUrl?: string;
   width?: number;
   height?: number;
   /** "photo" = picture of the place (Commons), "street" = street-level view (Panoramax). */
@@ -255,8 +257,12 @@ export interface PlaceDescription {
 export interface PlaceMediaResponse {
   photos: PlacePhoto[];
   description?: PlaceDescription;
+  /** One line about the place ("Art museum in Amsterdam"): its Wikidata description (CC0). */
+  summary?: string;
   /** Travel guide snippet (Wikivoyage) for towns and sights that have an article. */
   travel?: PlaceDescription;
+  /** A source didn't answer (timeout, 5xx): what's missing may come later; kept minutes, not a day. */
+  incomplete?: boolean;
 }
 
 // --- Reviews (apps/places /v1/reviews) -----------------------------------------------------

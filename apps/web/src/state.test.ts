@@ -1,10 +1,49 @@
 import { describe, expect, it } from "vitest";
+import { pageKey, snapshotOf } from "./lib/url.ts";
 import type { Place } from "./search/photon.ts";
 import { activeTrack, initialState, isLoop, reducer, routeRequestKey, tripKey } from "./state.tsx";
 
 const place = (lon: number, name = `p${lon}`): Place => ({ id: name, name, lngLat: [lon, 51] });
 
 describe("reducer", () => {
+  it("'Search this area' in a place's list is a list of the area, a page of its own", () => {
+    const around = reducer(initialState, {
+      type: "showCategory",
+      category: "restaurant",
+      anchor: place(7),
+    });
+    const area = reducer(around, { type: "dropCategoryAnchor", center: [7.1, 51] });
+    expect(area.view).toBe("category");
+    expect(area.categories).toEqual(["restaurant"]);
+    expect(area.anchor).toBeUndefined();
+    expect(area.areaCenter).toEqual([7.1, 51]);
+    expect(pageKey(area)).not.toBe(pageKey(around));
+    // forward to it again: the same middle, not wherever the map is
+    const restored = reducer(initialState, { type: "restore", snapshot: snapshotOf(area) });
+    expect(restored.areaCenter).toEqual([7.1, 51]);
+    expect(restored.anchor).toBeUndefined();
+    // the app's Back (not the browser's): to the place's list, also from a second area
+    const further = reducer(area, { type: "dropCategoryAnchor", center: [7.2, 51] });
+    const back = reducer(
+      reducer(initialState, { type: "restore", snapshot: snapshotOf(further) }),
+      {
+        type: "backFromArea",
+      },
+    );
+    expect(back.anchor?.name).toBe("p7");
+    expect(back.areaCenter).toBeUndefined();
+    expect(back.categories).toEqual(["restaurant"]);
+    expect(pageKey(back)).toBe(pageKey(around));
+  });
+
+  it("a list opened afresh is counted (its sort starts over), a chip toggled is not", () => {
+    const one = reducer(initialState, { type: "showCategory", category: "restaurant" });
+    const toggled = reducer(one, { type: "toggleCategory", category: "cafe" });
+    const again = reducer(toggled, { type: "showCategory", category: "museum" });
+    expect(toggled.categoryOpens).toBe(one.categoryOpens);
+    expect(again.categoryOpens).not.toBe(toggled.categoryOpens);
+  });
+
   it("setting a waypoint opens directions and clears old routes", () => {
     const s = reducer(
       { ...initialState, routes: [{} as never], routeStatus: "ready" },

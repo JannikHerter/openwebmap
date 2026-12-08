@@ -1,5 +1,6 @@
+import type { PlaceMediaResponse } from "@openwebmap/shared";
 import type { GeoJSONSource, MapLayerMouseEvent, Map as MapLibreMap } from "maplibre-gl";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   availability,
   fetchCharging,
@@ -11,7 +12,8 @@ import {
 import { type ChargerFilter, hasChargerData, matchesCharger } from "../charging/filters.ts";
 import { formatDistance, formatTime } from "../lib/format.ts";
 import { bboxOf, distanceM, type LngLat } from "../lib/geo.ts";
-import { t } from "../lib/i18n.ts";
+import { withTimeout } from "../lib/http.ts";
+import { language, type MessageKey, t } from "../lib/i18n.ts";
 import { useMap } from "../map/MapView.tsx";
 import { assignSites, fetchParking, freeLabel, sameCarPark } from "../parking/parking.ts";
 import { evaluateOpenStates, type OpenState } from "../place/openingHours.ts";
@@ -23,6 +25,19 @@ import { CategoryChips } from "./CategoryChips.tsx";
 import { CATEGORIES, type CategoryDef } from "./categories.ts";
 import { Icon } from "./Icon.tsx";
 import { mapPadding } from "./layout.ts";
+import {
+  type Attr,
+  byRelevance,
+  creditable,
+  type FilterGroup,
+  type FilterKey,
+  type FilterOption,
+  filterOptions,
+  hasMediaTags,
+  matchesFilters,
+  mediaQuery,
+  photoCredit,
+} from "./nearbyRank.ts";
 
 const SOURCE = "owm-nearby";
 const RADIUS_KM = 1;
@@ -147,6 +162,131 @@ function useChargingAvailability(places: Array<Place & { def: CategoryDef }>) {
   return byId;
 }
 
+/** A row's picture and line from the places service (Wikidata, Commons). */
+interface RowMedia {
+  thumb?: string;
+  /** Attribution of the picture ("© author · licence · Wikimedia Commons"). */
+  credit?: string;
+  /** The picture's page at its source (author, licence, the full file). */
+  sourceUrl?: string;
+  summary?: string;
+}
+
+/** Shared by all lists of the session: a filter or another category doesn't ask again. */
+const rowMediaCache = new Map<string, Promise<RowMedia | undefined>>();
+/** Rows that get a picture: the first few of the list (a list of 50 is no 50 requests). */
+const MAX_ROW_MEDIA = 8;
+
+function rowMedia(tags: Record<string, string>): Promise<RowMedia | undefined> {
+  const params = new URLSearchParams({ lang: language, brief: "1", ...mediaQuery(tags) });
+  const key = params.toString();
+  const cached = rowMediaCache.get(key);
+  if (cached) return cached;
+  const loading = fetch(`/api/places/v1/media?${key}`, { signal: withTimeout() })
+    .then((r) => {
+      // a busy or failing server: asked again next time (an empty answer is kept)
+      if (!r.ok) throw new Error(`media ${r.status}`);
+      return r.json() as Promise<PlaceMediaResponse>;
+    })
+    .then((m): RowMedia => {
+      // a source that didn't answer: shown, but asked again next time
+      if (m.incomplete) rowMediaCache.delete(key);
+      const photo = m.photos.find((p) => p.kind === "photo" && p.thumbUrl && creditable(p));
+      return {
+        ...(photo?.thumbUrl ? { thumb: photo.thumbUrl, credit: photoCredit(photo) } : {}),
+        ...(photo?.sourceUrl?.startsWith("https://") ? { sourceUrl: photo.sourceUrl } : {}),
+        ...(m.summary ? { summary: m.summary } : {}),
+      };
+    })
+    .catch(() => {
+      rowMediaCache.delete(key); // asked again next time
+      return undefined;
+    });
+  rowMediaCache.set(key, loading);
+  if (rowMediaCache.size > 300) rowMediaCache.delete(rowMediaCache.keys().next().value as string);
+  return loading;
+}
+
+/**
+ * Under a list with thumbnails: where they are from, and each one's author and licence a tap
+ * away (with a link to its page), independent of the place card's own lookup.
+ */
+function PhotoCredits({ places, media }: { places: Place[]; media: Map<string, RowMedia> }) {
+  const credited = places.flatMap((p) => {
+    const m = media.get(p.id);
+    return m?.thumb && m.credit
+      ? [{ id: p.id, name: p.name, credit: m.credit, url: m.sourceUrl }]
+      : [];
+  });
+  if (!credited.length) return null;
+  return (
+    <details className="muted small nearby-photo-credit">
+      <summary>{t("nearbyPhotoCredit")}</summary>
+      <ul>
+        {credited.map((c) => (
+          <li key={c.id}>
+            {c.name}:{" "}
+            {c.url ? (
+              <a href={c.url} target="_blank" rel="noopener noreferrer">
+                {c.credit}
+              </a>
+            ) : (
+              c.credit
+            )}
+          </li>
+        ))}
+      </ul>
+    </details>
+  );
+}
+
+/** Pictures and one-liners for the first rows that have a Wikidata item, article or photo. */
+function useRowMedia(places: Place[]): Map<string, RowMedia> {
+  const [byId, setById] = useState<Map<string, RowMedia>>(new Map());
+  const wanted = places.filter((p) => hasMediaTags(p.tags)).slice(0, MAX_ROW_MEDIA);
+  const key = wanted.map((p) => p.id).join("|");
+  // biome-ignore lint/correctness/useExhaustiveDependencies: `key` captures the rows
+  useEffect(() => {
+    let cancelled = false;
+    for (const p of wanted) {
+      rowMedia(p.tags ?? {}).then((m) => {
+        if (cancelled || !m || (!m.thumb && !m.summary)) return;
+        setById((prev) => (prev.get(p.id) === m ? prev : new Map(prev).set(p.id, m)));
+      });
+    }
+    return () => {
+      cancelled = true;
+    };
+  }, [key]);
+  // only the rows asked for now (after a filter came and went, not the 8 of before as well)
+  return useMemo(() => {
+    const ids = new Set(key.split("|"));
+    return new Map([...byId].filter(([id]) => ids.has(id)));
+  }, [byId, key]);
+}
+
+const ATTR_LABEL: Record<Attr, MessageKey> = {
+  vegetarian: "filterVegetarian",
+  vegan: "filterVegan",
+  glutenFree: "filterGlutenFree",
+  outdoor: "filterOutdoor",
+  wheelchair: "filterWheelchair",
+  takeaway: "filterTakeaway",
+  free: "filterFree",
+};
+
+function filterLabel(group: FilterGroup, value: string): string | undefined {
+  if (group === "attr") return t(ATTR_LABEL[value as Attr]);
+  if (group === "kind") return kindLabel(`x=${value}`);
+  return cuisineLabel(value);
+}
+
+/** "4★" for a hotel with stars (OSM `stars`, "4S" for superior). */
+function starsLabel(stars: string | undefined): string | undefined {
+  const n = Number.parseFloat(stars ?? "");
+  return n > 0 && n <= 7 ? `${n}★` : undefined;
+}
+
 function OpenLine({ state }: { state: OpenState | undefined }) {
   if (!state || state.state === "unknown") return null;
   const open = state.state === "open";
@@ -224,7 +364,7 @@ function showNearest(map: MapLibreMap, center: LngLat, list: Array<{ lngLat: Lng
 export function CategoryPanel() {
   const map = useMap();
   const dispatch = useDispatch();
-  const { categories, anchor } = useAppState();
+  const { categories, anchor, areaCenter, categoryOpens } = useAppState();
   const defs = useMemo(() => CATEGORIES.filter((c) => categories.includes(c.id)), [categories]);
   const [center, setCenter] = useState<LngLat | undefined>(anchor?.lngLat);
   const [results, setResults] = useState<Nearby[]>([]);
@@ -234,10 +374,18 @@ export function CategoryPanel() {
   const [moved, setMoved] = useState(false);
   const [hovered, setHovered] = useState<string | undefined>();
   const [chargerFilters, setChargerFilters] = useState<ReadonlySet<ChargerFilter>>(new Set());
+  const [filters, setFilters] = useState<ReadonlySet<FilterKey>>(new Set());
+  const [nearestFirst, setNearestFirst] = useState(false);
+  // notable first only where people choose (restaurants, sights), not for a cash machine
+  const ranked = defs.length > 0 && defs.every((d) => d.ranked);
 
   // search centre: the anchor, or the map centre when opened from the home screen
   useEffect(() => {
-    if (anchor) {
+    setMoved(false);
+    if (!anchor && areaCenter) {
+      // "Search this area" from a place's list (also back or forward to it): that middle
+      setCenter(areaCenter);
+    } else if (anchor) {
       setCenter(anchor.lngLat);
       map?.easeTo({
         center: anchor.lngLat,
@@ -271,22 +419,40 @@ export function CategoryPanel() {
         cancelled = true;
       };
     }
-  }, [map, anchor]);
+  }, [map, anchor, areaCenter]);
 
-  // offer "search this area" after panning away (home-screen mode only)
+  /** Moves of the user's so far: one during a lookup keeps the map where they put it. */
+  const gestures = useRef(0);
+  /** "Search this area" was pressed: the user chose the view, its results don't move it. */
+  const areaSearch = useRef(false);
+  /** The middle the rows are of: another one clears them while it loads (Android does too). */
+  const rowsCenter = useRef<LngLat | undefined>(undefined);
+  // offer "search this area" after panning away (from a place's card too: Google does)
   useEffect(() => {
-    if (!map || anchor) return;
+    if (!map) return;
+    const onStart = (e: { originalEvent?: unknown }) => {
+      if (e.originalEvent) gestures.current += 1;
+    };
     const onMove = (e: { originalEvent?: unknown }) => {
       if (!e.originalEvent) return; // our own moves (fitting the results) don't count
       const c = map.getCenter();
       if (!center) return setMoved(map.getZoom() >= AREA_MIN_ZOOM);
       setMoved(distanceM(center, [c.lng, c.lat]) > RADIUS_KM * 400);
     };
+    map.on("movestart", onStart);
     map.on("moveend", onMove);
     return () => {
+      map.off("movestart", onStart);
       map.off("moveend", onMove);
     };
-  }, [map, anchor, center]);
+  }, [map, center]);
+
+  // the chips are made from the categories' places: other categories, other chips
+  // biome-ignore lint/correctness/useExhaustiveDependencies: reset when the categories change
+  useEffect(() => setFilters(new Set()), [defs]);
+  // another list from the search bar (the panel stays): notable first again, as on Android
+  // biome-ignore lint/correctness/useExhaustiveDependencies: reset when a list is opened afresh
+  useEffect(() => setNearestFirst(false), [categoryOpens]);
 
   // load places for the selected categories
   useEffect(() => {
@@ -297,6 +463,15 @@ export function CategoryPanel() {
       return;
     }
     const controller = new AbortController();
+    const gesturesBefore = gestures.current;
+    const fit = !areaSearch.current;
+    areaSearch.current = false;
+    // not the old area's rows and pins to tap while this one loads (or under its error); for
+    // another category at the same middle they stay until the new list is there
+    if (rowsCenter.current !== center) {
+      rowsCenter.current = center;
+      setResults([]);
+    }
     setStatus("loading");
     const tagToDef = new Map<string, CategoryDef>();
     for (const d of defs) for (const tag of d.osmTags) tagToDef.set(tag, d);
@@ -385,10 +560,13 @@ export function CategoryPanel() {
             });
           }
         }
+        // (a lookup replaced while it waited for a live feed: not the old area's rows again)
+        if (controller.signal.aborted) return;
         list.sort((a, b) => a.distance - b.distance);
         setResults(list);
         setStatus("ready");
-        if (map) showNearest(map, center, list);
+        // (not after the user moved the map meanwhile, or chose it to search: their view stays)
+        if (map && fit && gestures.current === gesturesBefore) showNearest(map, center, list);
         const states = await evaluateOpenStates(
           list
             .filter((p) => p.tags?.opening_hours)
@@ -405,20 +583,35 @@ export function CategoryPanel() {
         if (!controller.signal.aborted) setOpenStates(states);
       })
       .catch((err: unknown) => {
-        if ((err as Error).name !== "AbortError") setStatus("error");
+        if ((err as Error).name !== "AbortError" && !controller.signal.aborted) setStatus("error");
       });
     return () => controller.abort();
   }, [center, defs, map]);
 
-  const visible = useMemo(
+  const visible = useMemo(() => {
+    const shown = results.filter(
+      (p) =>
+        (!openOnly || openStates.get(p.id)?.state === "open") &&
+        (p.def.id !== "charging" || matchesCharger(p.tags, chargerFilters)) &&
+        matchesFilters(p, filters),
+    );
+    return ranked && !nearestFirst ? byRelevance(shown) : shown;
+  }, [results, openOnly, openStates, chargerFilters, filters, ranked, nearestFirst]);
+  // offered for what the open-now and plug filters leave, so a chip never empties the list
+  const options: FilterOption[] = useMemo(
     () =>
-      results.filter(
-        (p) =>
-          (!openOnly || openStates.get(p.id)?.state === "open") &&
-          (p.def.id !== "charging" || matchesCharger(p.tags, chargerFilters)),
+      filterOptions(
+        results.filter(
+          (p) =>
+            (!openOnly || openStates.get(p.id)?.state === "open") &&
+            (p.def.id !== "charging" || matchesCharger(p.tags, chargerFilters)),
+        ),
+        filters,
+        (group, value) => !!filterLabel(group, value),
       ),
-    [results, openOnly, openStates, chargerFilters],
+    [results, openOnly, openStates, chargerFilters, filters],
   );
+  const media = useRowMedia(visible);
   const charging = useChargingAvailability(visible);
   const parking = useParkingAvailability(visible);
 
@@ -535,15 +728,52 @@ export function CategoryPanel() {
           ))}
         </fieldset>
       ) : null}
-      {moved && !anchor ? (
+      {ranked || options.length ? (
+        <fieldset className="nearby-filters">
+          <legend className="visually-hidden">{t("nearbyFilters")}</legend>
+          {ranked ? (
+            <button
+              type="button"
+              className={`chip-button${nearestFirst ? " active" : ""}`}
+              aria-pressed={nearestFirst}
+              title={nearestFirst ? undefined : t("nearbyRankedHint")}
+              onClick={() => setNearestFirst((v) => !v)}
+            >
+              {t("sortNearest")}
+            </button>
+          ) : null}
+          {options.map((o) => (
+            <button
+              key={o.key}
+              type="button"
+              className={`chip-button${filters.has(o.key) ? " active" : ""}`}
+              aria-pressed={filters.has(o.key)}
+              onClick={() =>
+                setFilters((prev) => {
+                  const next = new Set(prev);
+                  if (!next.delete(o.key)) next.add(o.key);
+                  return next;
+                })
+              }
+            >
+              {filterLabel(o.group, o.value)}
+            </button>
+          ))}
+        </fieldset>
+      ) : null}
+      {moved ? (
         <button
           type="button"
           className="action search-area"
           onClick={() => {
             if (!map) return;
             const c = map.getCenter();
-            setCenter([c.lng, c.lat]);
             setMoved(false);
+            areaSearch.current = true;
+            if (anchor || areaCenter) {
+              // the list is about the area now, not the place (a page of its own: Back returns)
+              dispatch({ type: "dropCategoryAnchor", center: [c.lng, c.lat] });
+            } else setCenter([c.lng, c.lat]);
           }}
         >
           <Icon name="search" size={16} /> {t("searchThisArea")}
@@ -558,9 +788,19 @@ export function CategoryPanel() {
       ) : null}
       <ul className="place-list">
         {visible.map((p) => {
-          const detail = [kindLabel(p.category), cuisineLabel(p.tags?.cuisine)]
+          const detail = [
+            kindLabel(p.category),
+            starsLabel(p.tags?.stars),
+            cuisineLabel(p.tags?.cuisine),
+          ]
             .filter(Boolean)
             .join(" · ");
+          const extra = media.get(p.id);
+          // "Castle" over "Castle · 7 km" says nothing
+          const summary =
+            extra?.summary && extra.summary.toLowerCase() !== kindLabel(p.category)?.toLowerCase()
+              ? extra.summary
+              : undefined;
           return (
             <li
               key={p.id}
@@ -573,8 +813,9 @@ export function CategoryPanel() {
                 onClick={() => dispatch({ type: "showPlace", place: p })}
               >
                 <Icon name={p.def.icon} />
-                <span>
+                <span className="list-item-text">
                   <span className="result-name">{p.name}</span>
+                  {summary ? <span className="result-summary">{summary}</span> : null}
                   <span className="result-address">
                     {detail ? `${detail} · ` : ""}
                     {formatDistance(p.distance)}
@@ -604,11 +845,26 @@ export function CategoryPanel() {
                     </span>
                   ) : null}
                 </span>
+                {extra?.thumb ? (
+                  <img
+                    className="result-thumb"
+                    src={extra.thumb}
+                    alt=""
+                    title={extra.credit}
+                    loading="lazy"
+                    onError={(e) => {
+                      e.currentTarget.hidden = true;
+                    }}
+                    width={56}
+                    height={56}
+                  />
+                ) : null}
               </button>
             </li>
           );
         })}
       </ul>
+      <PhotoCredits places={visible} media={media} />
     </section>
   );
 }

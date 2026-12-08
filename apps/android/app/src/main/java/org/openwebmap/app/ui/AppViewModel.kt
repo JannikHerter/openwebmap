@@ -34,6 +34,7 @@ import org.openwebmap.app.core.api.Found
 import org.openwebmap.app.core.api.DepartureBoard
 import org.openwebmap.app.core.api.Forecast
 import org.openwebmap.app.core.api.PlaceMedia
+import org.openwebmap.app.core.api.RowMedia
 import org.openwebmap.app.core.api.RoutingException
 import org.openwebmap.app.core.api.REACH_DEFAULT_MINUTES
 import org.openwebmap.app.core.api.Rings
@@ -58,6 +59,8 @@ import org.openwebmap.app.core.model.resolveTapped
 import org.openwebmap.app.core.model.savedTapped
 import org.openwebmap.app.core.model.withResolved
 import org.openwebmap.app.core.model.Category
+import org.openwebmap.app.core.model.mediaQuery
+import org.openwebmap.app.core.model.movedAway
 import org.openwebmap.app.core.model.Fix
 import org.openwebmap.app.core.model.MAX_RECENT
 import org.openwebmap.app.core.model.Place
@@ -87,6 +90,9 @@ import org.openwebmap.app.core.live.LiveViewResult
 import org.openwebmap.app.core.live.NoLocationException
 import org.openwebmap.app.core.live.fetchLive
 import org.openwebmap.app.core.model.matchesCharger
+import org.openwebmap.app.core.model.NearbyFilter
+import org.openwebmap.app.core.model.byRelevance
+import org.openwebmap.app.core.model.matchesFilters
 import org.openwebmap.app.core.text.openAt
 import org.openwebmap.app.core.text.placeNow
 import org.openwebmap.app.core.text.simpleSchedule
@@ -226,6 +232,12 @@ data class UiState(
     val openOnly: Boolean = false,
     /** The map was moved by hand since the list was searched around the view: "Search this area". */
     val categoryMoved: Boolean = false,
+    /** Where the list looked (for the relevance order's distances). */
+    val categoryAt: LngLat? = null,
+    /** The chips made from the results' tags (cuisine, vegan, outdoor seating …; web: `filters`). */
+    val nearbyFilters: Set<NearbyFilter> = emptySet(),
+    /** Nearest first, though the categories put notable places first (web: `nearestFirst`). */
+    val nearestFirst: Boolean = false,
     /** Someone's live location being watched (opened from their link). */
     val liveView: LiveViewUi? = null,
     /** Start of the trip; null = the device's position. */
@@ -342,8 +354,11 @@ data class UiState(
     /** The first of the list's categories (its panel is open with at least one). */
     val category: Category? get() = categories.firstOrNull()
 
-    /** The list's places that pass its filters (web: CategoryPanel.tsx `visible`). */
-    val categoryShown: List<Place>
+    /** Notable places first: only where people choose (restaurants, sights), not for a cash machine. */
+    val categoryRanked: Boolean get() = categories.isNotEmpty() && categories.all { it.ranked }
+
+    /** The places that pass "open now" and the plug filters: what the tag chips are made from. */
+    val categoryFilterBase: List<Place>
         get() = if (!openOnly && chargerFilters.isEmpty()) categoryPlaces
         else {
             val now = placeNow()
@@ -352,6 +367,14 @@ data class UiState(
                     // the plug filters are the charging stations': the other kinds stay
                     (chargerFilters.isEmpty() || Category.CHARGING !in categories || !chargingRow(p, categories) || matchesCharger(p.tags, chargerFilters))
             }
+        }
+
+    /** The list's places that pass its filters, in its order (web: CategoryPanel.tsx `visible`). */
+    val categoryShown: List<Place>
+        get() {
+            val shown = categoryFilterBase.let { base -> if (nearbyFilters.isEmpty()) base else base.filter { matchesFilters(it, nearbyFilters) } }
+            val at = categoryAt
+            return if (categoryRanked && !nearestFirst && at != null) byRelevance(shown, { it.tags }, { distanceM(at, it.lngLat) }) else shown
         }
 }
 
@@ -637,8 +660,27 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     /** Leaves the current panel; false if there is nothing to go back to (the system takes it). */
     fun back(): Boolean {
         val s = _ui.value
+        // back from "Search this area" in a place's list: that list again (web: its own history page)
+        val from = areaFrom
+        if (s.panel == Panel.CATEGORY && s.near == null && from != null) {
+            areaFrom = null
+            val (place, categories) = from
+            val (center, zoom) = searchCenter(place)
+            val at = center ?: place.lngLat
+            categoryCenter = at to zoom
+            // its categories as they were then (one added in the area belongs to the area)
+            _ui.update {
+                it.copy(
+                    near = place, categories = categories, categoryPlaces = emptyList(), categoryLoad = Load.LOADING, categoryLive = emptyMap(), categoryMoved = false,
+                    chargerFilters = if (Category.CHARGING in categories) it.chargerFilters else emptySet(), nearbyFilters = emptySet(),
+                )
+            }
+            loadCategory(categories, place, at, zoom, fit = true)
+            return true
+        }
         if (s.stack.size <= 1) return false
         val left = s.panel
+        if (left == Panel.CATEGORY) areaFrom = null
         _ui.update {
             var next = it.copy(stack = it.stack.dropLast(1), collapsed = false)
             next = when (left) {
@@ -650,7 +692,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                     via = emptyList(), transit = null, itinerary = null, tripTime = null, arriveBy = false,
                 )
                 Panel.TRANSIT_TRIP -> next.copy(itinerary = null)
-                Panel.CATEGORY -> next.copy(categories = emptyList(), categoryPlaces = emptyList(), categoryLive = emptyMap(), chargerFilters = emptySet(), openOnly = false, categoryMoved = false)
+                Panel.CATEGORY -> next.copy(categories = emptyList(), categoryPlaces = emptyList(), categoryLive = emptyMap(), chargerFilters = emptySet(), openOnly = false, categoryMoved = false, nearbyFilters = emptySet(), nearestFirst = false)
                 Panel.EVENT -> next.copy(event = null)
                 Panel.SEARCH -> next.copy(query = "", results = emptyList(), searchLoad = Load.IDLE)
                 Panel.REACH -> next.copy(reach = null)
@@ -734,6 +776,13 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun onViewChanged(center: LngLat, zoom: Double, bounds: BBox) {
         viewCenter = center
         viewZoom = zoom
+        // where a move of the user's ended: "Search this area" a few streets from where the list
+        // searched (also while it loads; our own moves, fitting the results, don't count)
+        if (movedByUser) {
+            movedByUser = false
+            val moved = movedAway(categoryCenter?.first, center, zoom)
+            _ui.update { if (it.panel == Panel.CATEGORY && it.categoryMoved != moved) it.copy(categoryMoved = moved) else it }
+        }
         refreshOffline()
         refreshOffer()
         viewBounds = bounds
@@ -742,10 +791,20 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         trafficFeed.onView(bounds, zoom)
     }
 
+    /** A move of the user's began; where it ends (`onViewChanged`) decides "Search this area". */
+    private var movedByUser = false
+
+    /** Moves of the user's so far: one during a list's lookup keeps the map where they put it. */
+    private var userGestures = 0
+
     /** The user moved the map by hand: stop keeping the position in the middle. */
-    fun onMapMovedByUser() = _ui.update {
-        if (nav.value != null) it.copy(navFollowing = false, liveView = it.liveView?.copy(following = false))
-        else it.copy(following = false, liveView = it.liveView?.copy(following = false), categoryMoved = it.categoryMoved || (it.panel == Panel.CATEGORY && it.near == null && it.categoryLoad == Load.DONE))
+    fun onMapMovedByUser() {
+        movedByUser = nav.value == null
+        userGestures += 1
+        _ui.update {
+            if (nav.value != null) it.copy(navFollowing = false, liveView = it.liveView?.copy(following = false))
+            else it.copy(following = false, liveView = it.liveView?.copy(following = false))
+        }
     }
 
     fun recenter() = _ui.update { it.copy(navFollowing = true) }
@@ -1148,6 +1207,25 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     /** A photo of a place card; null if it can't be had. */
     suspend fun photo(path: String, maxPx: Int) = c.images.load(path, maxPx)
 
+    /** Rows' pictures and lines of the session, by what was asked (a filter or another list doesn't ask again). */
+    private val rowMediaCache = object : LinkedHashMap<String, RowMedia>() {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, RowMedia>?) = size > 300
+    }
+
+    /**
+     * A nearby list row's thumbnail and one line (web: CategoryPanel.tsx `useRowMedia`); null
+     * offline, without an answer or with nothing to show. An answer is kept, an empty one too
+     * (a chip toggled doesn't ask again); a failed request is asked again next time. Main thread.
+     */
+    suspend fun rowMedia(place: Place): RowMedia? {
+        if (c.offlineActive || c.searchHttp.answersOnPhone()) return null
+        // what is asked (`mediaQuery`: without a brand's item), as the request has it, and of which
+        // server (an answer still on its way when the address changed is kept under the old one)
+        val key = mediaQuery(place.tags).joinToString("|") { "${it.first}=${it.second}" } + "|" + strings.language + "|" + prefs.value.serverUrl
+        val media = rowMediaCache[key] ?: c.placeInfo.rowMedia(place.tags)?.also { if (!it.incomplete) rowMediaCache[key] = it } ?: return null
+        return media.takeUnless { it.isEmpty }
+    }
+
     fun onMapLongPress(at: LngLat) {
         if (nav.value != null) return
         if (_ui.value.measure != null) return measureAdd(at)
@@ -1237,13 +1315,21 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val (at, zoom) = searchCenter(near)
         val center = at ?: return
         categoryCenter = center to zoom
-        _ui.update { it.copy(categories = listOf(category), categoryPlaces = emptyList(), categoryLoad = Load.LOADING, near = near, categoryLive = emptyMap(), categoryMoved = false) }
+        areaFrom = null
+        _ui.update { it.copy(categories = listOf(category), categoryPlaces = emptyList(), categoryLoad = Load.LOADING, near = near, categoryLive = emptyMap(), categoryMoved = false, nearbyFilters = emptySet(), nearestFirst = false) }
         push(Panel.CATEGORY)
         loadCategory(listOf(category), near, center, zoom, fit = true)
     }
 
     /** Where the list looks (kept for adding or removing a category: the same spot). */
     private var categoryCenter: Pair<LngLat, Double>? = null
+
+    /**
+     * The place a list was about before "Search this area", and its categories: Back returns to
+     * that list. (A second search of the area keeps it: Back skips the areas in between, where
+     * the web app has a history entry for each.)
+     */
+    private var areaFrom: Pair<Place, List<Category>>? = null
 
     /** Adds a category to the list or takes it out (web: `toggleCategory`); none: "choose one". */
     fun toggleCategory(category: Category) {
@@ -1255,6 +1341,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 categories = categories, categoryPlaces = emptyList(), categoryLive = emptyMap(),
                 categoryLoad = if (categories.isEmpty()) Load.DONE else Load.LOADING,
                 chargerFilters = if (Category.CHARGING in categories) it.chargerFilters else emptySet(),
+                // the chips are made from the categories' places: other categories, other chips
+                nearbyFilters = emptySet(),
             )
         }
         categoryJob?.cancel()
@@ -1276,13 +1364,17 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         if (s.categories.isEmpty()) return
         val center = viewCenter ?: return
         categoryCenter = center to viewZoom
-        _ui.update { it.copy(categoryPlaces = emptyList(), categoryLoad = Load.LOADING, categoryLive = emptyMap(), categoryMoved = false) }
+        // (the first search of the area remembers the place; a second one keeps it)
+        s.near?.let { areaFrom = it to s.categories }
+        // around the map's middle now, not the place the list was opened from (Google does the same)
+        _ui.update { it.copy(categoryPlaces = emptyList(), categoryLoad = Load.LOADING, categoryLive = emptyMap(), categoryMoved = false, near = null) }
         // (the view stays as the user put it)
         loadCategory(s.categories, null, center, viewZoom, fit = false)
     }
 
     private fun loadCategory(categories: List<Category>, near: Place?, center: LngLat, zoom: Double, fit: Boolean) {
         categoryJob?.cancel()
+        val gesturesBefore = userGestures
         categoryJob = viewModelScope.launch {
             try {
                 // about the view, at least a walk and at most the geocoder's 25 km (around a
@@ -1294,15 +1386,17 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 var usedKm = radiusKm
                 for (r in listOf(radiusKm, radiusKm * 5, 25.0).map { it.coerceAtMost(25.0) }.distinct()) {
                     usedKm = r
-                    // several categories in one question (the web app's 50 then)
-                    answer = c.geocoder.findNearby(center, categories.flatMap { it.osmTags }.distinct(), r, limit = if (categories.size > 1) 50 else 30)
+                    // as many as the web app asks for: the order (notable first) and the tag
+                    // chips are made from them
+                    answer = c.geocoder.findNearby(center, categories.flatMap { it.osmTags }.distinct(), r, limit = 50)
                     if (answer.places.size >= 3) break
                 }
                 // stations and car parks of the live feeds the search index doesn't know (not
                 // from the phone's own index: offline there are no feeds)
                 val found = if (answer.fromPhone) answer.places else withFeedPlaces(categories, answer.places, center, usedKm)
-                _ui.update { it.copy(categoryPlaces = found, categoryFromPhone = answer.fromPhone, categoryLoad = Load.DONE) }
-                if (fit && found.isNotEmpty()) _camera.trySend(CameraCommand.Fit(bboxOf(found.take(12).map { it.lngLat } + center)))
+                _ui.update { it.copy(categoryPlaces = found, categoryFromPhone = answer.fromPhone, categoryLoad = Load.DONE, categoryAt = center) }
+                // (not after the user moved the map meanwhile: their view stays, as the web app)
+                if (fit && found.isNotEmpty() && userGestures == gesturesBefore) _camera.trySend(CameraCommand.Fit(bboxOf(found.take(12).map { it.lngLat } + center)))
                 if (!answer.fromPhone) loadCategoryLive(categories, found)
             } catch (e: CancellationException) {
                 throw e
@@ -1318,6 +1412,13 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun setOpenOnly(on: Boolean) = _ui.update { it.copy(openOnly = on) }
+
+    /** A chip of the nearby list's tags (cuisine, vegan …) on or off. */
+    fun toggleNearbyFilter(filter: NearbyFilter) = _ui.update {
+        it.copy(nearbyFilters = if (filter in it.nearbyFilters) it.nearbyFilters - filter else it.nearbyFilters + filter)
+    }
+
+    fun setNearestFirst(on: Boolean) = _ui.update { it.copy(nearestFirst = on) }
 
     /** Forgets where the car was parked, and closes its card. */
     fun forgetParking() {
@@ -2553,6 +2654,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         // a refused address is shown at the field (ServerField)
         val url = normalizeServerUrl(text) ?: return false
         c.settings.update { it.copy(serverUrl = url) }
+        // (thumbnail paths are signed by the server that gave them)
+        rowMediaCache.clear()
         trafficFeed.reset()
         syncRadar()
         _notices.trySend(Notice.SERVER_SAVED)

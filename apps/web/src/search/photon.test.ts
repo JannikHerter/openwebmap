@@ -1,5 +1,5 @@
-import { describe, expect, it } from "vitest";
-import { mergeResults, type Place } from "./photon.ts";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { MAX_OSM_TAGS, mergeResults, nearbyPlaces, type Place } from "./photon.ts";
 
 const place = (id: string, name: string, kind: string): Place => ({
   id,
@@ -327,5 +327,51 @@ describe("station names", () => {
     const fra = at("W5", "Frankfurt Airport", [8.57, 50.04], { category: "aeroway=aerodrome" });
     const frankfurt = mergeResults([], [city], "Frankfurt", 8, amsterdam, [], [fra]);
     expect(frankfurt.map((p) => p.id).slice(0, 2)).toEqual(["R4", "W5"]);
+  });
+});
+
+describe("nearbyPlaces", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("asks several times for more tags than one question takes, nearest of all first", async () => {
+    const feature = (name: string, id: number, lon: number) => ({
+      type: "Feature",
+      geometry: { type: "Point", coordinates: [lon, 52.5] },
+      properties: { name, osm_type: "N", osm_id: id, osm_key: "amenity", osm_value: "x" },
+    });
+    const asked: number[] = [];
+    vi.stubGlobal("fetch", async (url: string) => {
+      const n = new URL(url, "http://x").searchParams.getAll("osm_tag").length;
+      asked.push(n);
+      const features =
+        n === MAX_OSM_TAGS ? [feature("Far", 1, 13.42)] : [feature("Near", 2, 13.401)];
+      return new Response(JSON.stringify({ type: "FeatureCollection", features }));
+    });
+    const tags = Array.from({ length: 20 }, (_, i) => `tourism:t${i}`);
+    const found = await nearbyPlaces([13.4, 52.5], [...tags, "tourism:t0"], { radiusKm: 1 });
+    expect(asked).toEqual([MAX_OSM_TAGS, 4]);
+    expect(found.map((p) => p.name)).toEqual(["Near", "Far"]);
+  });
+
+  it("gives a place the index has twice once (a list's rows are keyed by it)", async () => {
+    const feature = (name: string, lon: number, value = "attraction") => ({
+      type: "Feature",
+      geometry: { type: "Point", coordinates: [lon, 51.05] },
+      properties: { name, osm_type: "W", osm_id: 107474536, osm_key: "tourism", osm_value: value },
+    });
+    vi.stubGlobal(
+      "fetch",
+      async () =>
+        new Response(
+          JSON.stringify({
+            type: "FeatureCollection",
+            features: [feature("Belfort", 3.7248), feature("Belfort", 3.7249, "museum")],
+          }),
+        ),
+    );
+    const found = await nearbyPlaces([3.72, 51.05], ["tourism:attraction"]);
+    expect(found.map((p) => p.lngLat[0])).toEqual([3.7248]);
+    // and knows it is a museum too
+    expect(found[0]?.otherCategories).toEqual(["tourism=museum"]);
   });
 });

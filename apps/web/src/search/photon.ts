@@ -11,6 +11,8 @@ export interface Place {
   address?: string;
   /** OSM main tag, e.g. "amenity=restaurant". */
   category?: string;
+  /** Other tags the same object was found under (nearby search: a museum that is an attraction). */
+  otherCategories?: string[];
   osm?: { type: "node" | "way" | "relation"; id: number };
   tags?: Record<string, string>;
   /** [west, south, east, north] for areas like cities. */
@@ -426,6 +428,9 @@ export async function reverseGeocode(
   return f ? placeFromPhoton(f) : undefined;
 }
 
+/** Most `osm_tag` values one nearby question takes (the geocoder's `MAX_LIST`). */
+export const MAX_OSM_TAGS = 16;
+
 /**
  * Places of given OSM tags (e.g. "amenity:restaurant") around a point, nearest first,
  * including their OSM details (opening hours, cuisine, …). Uses Photon's reverse search with
@@ -436,16 +441,48 @@ export async function nearbyPlaces(
   osmTags: string[],
   opts: { radiusKm?: number; limit?: number; signal?: AbortSignal } = {},
 ): Promise<Place[]> {
-  const params = new URLSearchParams({
-    lon: center[0].toFixed(6),
-    lat: center[1].toFixed(6),
-    radius: String(opts.radiusKm ?? 1),
-    limit: String(opts.limit ?? 50),
-    lang: photonLang,
-  });
-  for (const tag of osmTags) params.append("osm_tag", tag);
-  const res = await fetch(`/api/search/reverse?${params}`, { signal: withTimeout(opts.signal) });
-  if (!res.ok) throw new Error(`nearby search failed: ${res.status}`);
-  const data = (await res.json()) as PhotonResponse;
-  return data.features.map(placeFromPhoton).filter((p) => p.name && !/^-?\d/.test(p.name));
+  const limit = opts.limit ?? 50;
+  // more tags than one question takes (things to do, restaurants, cafés and hotels together):
+  // several questions, nearest of all first
+  const tags = [...new Set(osmTags)];
+  const chunks: string[][] = [];
+  for (let i = 0; i < tags.length; i += MAX_OSM_TAGS) chunks.push(tags.slice(i, i + MAX_OSM_TAGS));
+  const answers = await Promise.all(
+    (chunks.length ? chunks : [[]]).map(async (chunk) => {
+      const params = new URLSearchParams({
+        lon: center[0].toFixed(6),
+        lat: center[1].toFixed(6),
+        radius: String(opts.radiusKm ?? 1),
+        limit: String(limit),
+        lang: photonLang,
+      });
+      for (const tag of chunk) params.append("osm_tag", tag);
+      const res = await fetch(`/api/search/reverse?${params}`, {
+        signal: withTimeout(opts.signal),
+      });
+      if (!res.ok) throw new Error(`nearby search failed: ${res.status}`);
+      const data = (await res.json()) as PhotonResponse;
+      return data.features.map(placeFromPhoton);
+    }),
+  );
+  // one place once (the index has an object under each of its tags; two questions may both find
+  // it): the first kept, knowing its other tags (a museum's chip finds the attraction), as on
+  // Android (Geocoder.kt `findNearby`)
+  const byId = new Map<string, Place>();
+  for (const p of answers.flat()) {
+    const kept = byId.get(p.id);
+    if (!kept) byId.set(p.id, p);
+    else if (
+      p.category &&
+      p.category !== kept.category &&
+      !kept.otherCategories?.includes(p.category)
+    )
+      byId.set(p.id, { ...kept, otherCategories: [...(kept.otherCategories ?? []), p.category] });
+  }
+  let places = [...byId.values()];
+  if (answers.length > 1)
+    places = places
+      .sort((a, b) => distanceM(center, a.lngLat) - distanceM(center, b.lngLat))
+      .slice(0, limit);
+  return places.filter((p) => p.name && !/^-?\d/.test(p.name));
 }
