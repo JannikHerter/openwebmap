@@ -14,6 +14,8 @@ export interface RawPhoto {
   height?: number;
   kind: "photo" | "street";
   author?: string;
+  /** `author` is Commons' Credit field ("Own work"), not its Artist: no name of the author. */
+  authorFromCredit?: boolean;
   license?: string;
   licenseUrl?: string;
   sourceUrl: string;
@@ -118,8 +120,10 @@ export function parseCommonsImageInfo(
     };
     if (info.thumbwidth) photo.width = info.thumbwidth;
     if (info.thumbheight) photo.height = info.thumbheight;
-    const author = stripHtml(meta.Artist?.value) ?? stripHtml(meta.Credit?.value);
+    const artist = stripHtml(meta.Artist?.value);
+    const author = artist ?? stripHtml(meta.Credit?.value);
     if (author) photo.author = author.slice(0, 120);
+    if (author && !artist) photo.authorFromCredit = true;
     const license = stripHtml(meta.LicenseShortName?.value);
     if (license) photo.license = license;
     const licenseUrl = meta.LicenseUrl?.value;

@@ -89,10 +89,19 @@ Wikidata/Wikipedia as the notability signal. That's what we do too.
   is not shown in a row (its credit would name only the host).
 - **Request cost and failures**: a branch's `wikidata` without an article (often the brand's
   item) is left out of the row's request. The places service lets place cards go before rows'
-  thumbnails and gives rows only half its waiting line. An answer that lacks a source that
-  didn't answer is marked `incomplete` and kept nowhere (a 404 is an answer and is kept).
+  thumbnails, gives rows only half its waiting line, and answers the same place asked twice at
+  once with one lookup. An answer that lacks a source that didn't answer (timeout, 5xx, 429) is
+  marked `incomplete`: kept 5 minutes on the server instead of a day, not at all by the clients.
+  Other 4xx (no such article, an invalid title) are answers and are kept. A row's photo needs
+  Commons' Artist field for its author ("Own work" of the Credit field names nobody).
+- **More categories than one question takes**: the geocoder takes at most 16 `osm_tag` values;
+  things to do (10 tags) with restaurants, cafés and hotels is 20. Both clients then ask in
+  several questions and merge them, nearest first.
 - **Search this area** after moving the map away from the place the list was opened from (it
-  was offered only for lists opened from the home screen). The title becomes "Nearby".
+  was offered only for lists opened from the home screen). The title becomes "Nearby". Back
+  returns to the list around the place, with its categories, then to the place. On the web each
+  searched area is a history entry of its own; on Android Back goes from any of them straight
+  to the place's list.
 
 ## Limits (vs. Google)
 

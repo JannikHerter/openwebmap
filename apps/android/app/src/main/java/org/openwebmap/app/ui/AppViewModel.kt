@@ -59,6 +59,7 @@ import org.openwebmap.app.core.model.resolveTapped
 import org.openwebmap.app.core.model.savedTapped
 import org.openwebmap.app.core.model.withResolved
 import org.openwebmap.app.core.model.Category
+import org.openwebmap.app.core.model.mediaQuery
 import org.openwebmap.app.core.model.Fix
 import org.openwebmap.app.core.model.MAX_RECENT
 import org.openwebmap.app.core.model.Place
@@ -660,13 +661,20 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val s = _ui.value
         // back from "Search this area" in a place's list: that list again (web: its own history page)
         val from = areaFrom
-        if (s.panel == Panel.CATEGORY && s.near == null && from != null && s.categories.isNotEmpty()) {
+        if (s.panel == Panel.CATEGORY && s.near == null && from != null) {
             areaFrom = null
-            val (center, zoom) = searchCenter(from)
-            val at = center ?: from.lngLat
+            val (place, categories) = from
+            val (center, zoom) = searchCenter(place)
+            val at = center ?: place.lngLat
             categoryCenter = at to zoom
-            _ui.update { it.copy(near = from, categoryPlaces = emptyList(), categoryLoad = Load.LOADING, categoryLive = emptyMap(), categoryMoved = false) }
-            loadCategory(s.categories, from, at, zoom, fit = true)
+            // its categories as they were then (one added in the area belongs to the area)
+            _ui.update {
+                it.copy(
+                    near = place, categories = categories, categoryPlaces = emptyList(), categoryLoad = Load.LOADING, categoryLive = emptyMap(), categoryMoved = false,
+                    chargerFilters = if (Category.CHARGING in categories) it.chargerFilters else emptySet(), nearbyFilters = emptySet(),
+                )
+            }
+            loadCategory(categories, place, at, zoom, fit = true)
             return true
         }
         if (s.stack.size <= 1) return false
@@ -1193,7 +1201,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
      */
     suspend fun rowMedia(place: Place): RowMedia? {
         if (c.offlineActive || c.searchHttp.answersOnPhone()) return null
-        val key = listOf("wikidata", "wikipedia", "image", "wikimedia_commons").joinToString("|") { place.tags[it].orEmpty() } + "|" + strings.language
+        // what is asked (`mediaQuery`: without a brand's item), as the request has it
+        val key = mediaQuery(place.tags).joinToString("|") { "${it.first}=${it.second}" } + "|" + strings.language
         val media = rowMediaCache[key] ?: c.placeInfo.rowMedia(place.tags)?.also { if (!it.incomplete) rowMediaCache[key] = it } ?: return null
         return media.takeUnless { it.isEmpty }
     }
@@ -1296,8 +1305,12 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     /** Where the list looks (kept for adding or removing a category: the same spot). */
     private var categoryCenter: Pair<LngLat, Double>? = null
 
-    /** The place a list was about before "Search this area": Back returns to its list. */
-    private var areaFrom: Place? = null
+    /**
+     * The place a list was about before "Search this area", and its categories: Back returns to
+     * that list. (A second search of the area keeps it: Back skips the areas in between, where
+     * the web app has a history entry for each.)
+     */
+    private var areaFrom: Pair<Place, List<Category>>? = null
 
     /** Adds a category to the list or takes it out (web: `toggleCategory`); none: "choose one". */
     fun toggleCategory(category: Category) {
@@ -1333,7 +1346,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val center = viewCenter ?: return
         categoryCenter = center to viewZoom
         // (the first search of the area remembers the place; a second one keeps it)
-        s.near?.let { areaFrom = it }
+        s.near?.let { areaFrom = it to s.categories }
         // around the map's middle now, not the place the list was opened from (Google does the same)
         _ui.update { it.copy(categoryPlaces = emptyList(), categoryLoad = Load.LOADING, categoryLive = emptyMap(), categoryMoved = false, near = null) }
         // (the view stays as the user put it)

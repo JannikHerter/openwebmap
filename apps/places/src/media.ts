@@ -40,17 +40,25 @@ export interface MediaDeps {
 }
 
 const TTL_MS = 24 * 3600_000;
-const cache = new Map<string, { at: number; value: PlaceMediaResponse }>();
+/** An answer that lacks a source that didn't answer: asked again after a few minutes. */
+const INCOMPLETE_TTL_MS = 5 * 60_000;
+const cache = new Map<string, { at: number; ttl: number; value: PlaceMediaResponse }>();
+const fresh = (hit: { at: number; ttl: number } | undefined) =>
+  hit !== undefined && Date.now() - hit.at < hit.ttl;
+/** Lookups under way: the same place asked again meanwhile waits for it (no second slot). */
+const inFlight = new Map<string, Promise<PlaceMediaResponse>>();
 
 async function defaultFetchJson(url: string, userAgent: string): Promise<unknown> {
   const res = await fetch(url, {
     headers: { "user-agent": userAgent, accept: "application/json" },
     signal: AbortSignal.timeout(8000),
   });
-  // no such article or item: an answer (kept), not a failure (asked again)
-  if (res.status === 404 || res.status === 410) return undefined;
-  if (!res.ok) throw new Error(`${url} -> HTTP ${res.status}`);
-  return res.json();
+  // a busy or failing source (5xx, 408, 429): asked again; any other 4xx (no such article,
+  // an invalid title) is an answer that stays the same, and is kept
+  const retry = res.status >= 500 || res.status === 408 || res.status === 429;
+  if (!res.ok && retry) throw new Error(`${url} -> HTTP ${res.status}`);
+  if (!res.ok) return undefined;
+  return res.json().catch(() => undefined);
 }
 
 /**
@@ -88,15 +96,22 @@ export function getMedia(q: MediaQuery, deps: MediaDeps): Promise<PlaceMediaResp
     ...(q.lat !== undefined ? { lat: Math.round(q.lat * 1e4) / 1e4 } : {}),
     ...(q.lon !== undefined ? { lon: Math.round(q.lon * 1e4) / 1e4 } : {}),
   };
-  const hit = cache.get(JSON.stringify(rounded));
-  if (hit && Date.now() - hit.at < TTL_MS) return Promise.resolve(hit.value);
-  return limited(() => loadMedia(rounded, deps), !!q.brief);
+  const key = JSON.stringify(rounded);
+  const hit = cache.get(key);
+  if (fresh(hit) && hit) return Promise.resolve(hit.value);
+  const running = inFlight.get(key);
+  if (running) return running;
+  const loading = limited(() => loadMedia(rounded, deps), !!q.brief).finally(() =>
+    inFlight.delete(key),
+  );
+  inFlight.set(key, loading);
+  return loading;
 }
 
 async function loadMedia(q: MediaQuery, deps: MediaDeps): Promise<PlaceMediaResponse> {
   const key = JSON.stringify(q);
   const hit = cache.get(key);
-  if (hit && Date.now() - hit.at < TTL_MS) return hit.value;
+  if (fresh(hit) && hit) return hit.value;
 
   const fetchJson = deps.fetchJson ?? ((url: string) => defaultFetchJson(url, deps.userAgent));
   /** A source that failed (timeout, 5xx): the answer lacks it, so it isn't kept. */
@@ -236,8 +251,11 @@ async function loadMedia(q: MediaQuery, deps: MediaDeps): Promise<PlaceMediaResp
   const photos: PlacePhoto[] = raw
     .filter((p) => allowedSource(p.src))
     .map((p) => {
-      const { src, smallSrc, ...rest } = p;
+      const { src, smallSrc, authorFromCredit, ...rest } = p;
       const photo: PlacePhoto = { ...rest, url: proxyUrl(deps.publicPrefix, deps.secret, src) };
+      // a list row shows a photo only with its author's name ("© Own work" names nobody); the
+      // card's credit links to the file page and keeps it
+      if (q.brief && authorFromCredit) delete photo.author;
       // Commons thumbnails name their width: a phone-sized one for the card (about a third of
       // the bytes). Only Wikimedia's standard widths exist (480 px answers 400; 500 px is one).
       // Panoramax has a thumbnail of its own (the full picture is 2048 px, ~0.5 MB).
@@ -292,11 +310,8 @@ async function loadMedia(q: MediaQuery, deps: MediaDeps): Promise<PlaceMediaResp
 
   // a source that didn't answer: asked again next time (an empty answer of 24 h would hide the
   // photos of a Wikidata hiccup for a day)
-  if (incomplete) {
-    result.incomplete = true;
-    return result;
-  }
-  cache.set(key, { at: Date.now(), value: result });
+  if (incomplete) result.incomplete = true;
+  cache.set(key, { at: Date.now(), ttl: incomplete ? INCOMPLETE_TTL_MS : TTL_MS, value: result });
   if (cache.size > 5000) cache.delete(cache.keys().next().value as string);
   return result;
 }

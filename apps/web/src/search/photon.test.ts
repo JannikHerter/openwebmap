@@ -1,5 +1,5 @@
-import { describe, expect, it } from "vitest";
-import { mergeResults, type Place } from "./photon.ts";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { MAX_OSM_TAGS, mergeResults, nearbyPlaces, type Place } from "./photon.ts";
 
 const place = (id: string, name: string, kind: string): Place => ({
   id,
@@ -327,5 +327,29 @@ describe("station names", () => {
     const fra = at("W5", "Frankfurt Airport", [8.57, 50.04], { category: "aeroway=aerodrome" });
     const frankfurt = mergeResults([], [city], "Frankfurt", 8, amsterdam, [], [fra]);
     expect(frankfurt.map((p) => p.id).slice(0, 2)).toEqual(["R4", "W5"]);
+  });
+});
+
+describe("nearbyPlaces", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("asks several times for more tags than one question takes, nearest of all first", async () => {
+    const feature = (name: string, id: number, lon: number) => ({
+      type: "Feature",
+      geometry: { type: "Point", coordinates: [lon, 52.5] },
+      properties: { name, osm_type: "N", osm_id: id, osm_key: "amenity", osm_value: "x" },
+    });
+    const asked: number[] = [];
+    vi.stubGlobal("fetch", async (url: string) => {
+      const n = new URL(url, "http://x").searchParams.getAll("osm_tag").length;
+      asked.push(n);
+      const features =
+        n === MAX_OSM_TAGS ? [feature("Far", 1, 13.42)] : [feature("Near", 2, 13.401)];
+      return new Response(JSON.stringify({ type: "FeatureCollection", features }));
+    });
+    const tags = Array.from({ length: 20 }, (_, i) => `tourism:t${i}`);
+    const found = await nearbyPlaces([13.4, 52.5], [...tags, "tourism:t0"], { radiusKm: 1 });
+    expect(asked).toEqual([MAX_OSM_TAGS, 4]);
+    expect(found.map((p) => p.name)).toEqual(["Near", "Far"]);
   });
 });

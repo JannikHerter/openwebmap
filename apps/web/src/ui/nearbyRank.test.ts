@@ -178,4 +178,5 @@ it("asks for a branch's media without its brand's item, and shows only creditabl
   expect(creditable({ license: "CC BY-SA 3.0" })).toBe(false);
   expect(creditable({ license: "Public domain" })).toBe(true);
   expect(creditable({ author: "A" })).toBe(false);
+  expect(creditable({ license: " CC0" })).toBe(true);
 });

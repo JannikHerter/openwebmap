@@ -244,8 +244,9 @@ const FREE_LICENSE = /^(cc0|pd\b|public domain)/i;
  * in the public domain or under CC0), else "© Wikimedia Commons" would name the host instead.
  */
 export function creditable(photo: { author?: string; license?: string }): boolean {
-  if (!photo.license?.trim()) return false;
-  return FREE_LICENSE.test(photo.license) || !!photo.author?.trim();
+  const license = photo.license?.trim();
+  if (!license) return false;
+  return FREE_LICENSE.test(license) || !!photo.author?.trim();
 }
 
 /** "© author · licence · source"; no "©" for a picture in the public domain or under CC0. */

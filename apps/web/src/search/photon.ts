@@ -431,21 +431,44 @@ export async function reverseGeocode(
  * including their OSM details (opening hours, cuisine, …). Uses Photon's reverse search with
  * tag filters.
  */
+/** Most `osm_tag` values one nearby question takes (the geocoder's `MAX_LIST`). */
+export const MAX_OSM_TAGS = 16;
+
 export async function nearbyPlaces(
   center: LngLat,
   osmTags: string[],
   opts: { radiusKm?: number; limit?: number; signal?: AbortSignal } = {},
 ): Promise<Place[]> {
-  const params = new URLSearchParams({
-    lon: center[0].toFixed(6),
-    lat: center[1].toFixed(6),
-    radius: String(opts.radiusKm ?? 1),
-    limit: String(opts.limit ?? 50),
-    lang: photonLang,
-  });
-  for (const tag of osmTags) params.append("osm_tag", tag);
-  const res = await fetch(`/api/search/reverse?${params}`, { signal: withTimeout(opts.signal) });
-  if (!res.ok) throw new Error(`nearby search failed: ${res.status}`);
-  const data = (await res.json()) as PhotonResponse;
-  return data.features.map(placeFromPhoton).filter((p) => p.name && !/^-?\d/.test(p.name));
+  const limit = opts.limit ?? 50;
+  // more tags than one question takes (things to do, restaurants, cafés and hotels together):
+  // several questions, nearest of all first
+  const tags = [...new Set(osmTags)];
+  const chunks: string[][] = [];
+  for (let i = 0; i < tags.length; i += MAX_OSM_TAGS) chunks.push(tags.slice(i, i + MAX_OSM_TAGS));
+  const answers = await Promise.all(
+    (chunks.length ? chunks : [[]]).map(async (chunk) => {
+      const params = new URLSearchParams({
+        lon: center[0].toFixed(6),
+        lat: center[1].toFixed(6),
+        radius: String(opts.radiusKm ?? 1),
+        limit: String(limit),
+        lang: photonLang,
+      });
+      for (const tag of chunk) params.append("osm_tag", tag);
+      const res = await fetch(`/api/search/reverse?${params}`, {
+        signal: withTimeout(opts.signal),
+      });
+      if (!res.ok) throw new Error(`nearby search failed: ${res.status}`);
+      const data = (await res.json()) as PhotonResponse;
+      return data.features.map(placeFromPhoton);
+    }),
+  );
+  let places = answers[0] ?? [];
+  if (answers.length > 1) {
+    const byId = new Map(answers.flat().map((p) => [p.id, p]));
+    places = [...byId.values()]
+      .sort((a, b) => distanceM(center, a.lngLat) - distanceM(center, b.lngLat))
+      .slice(0, limit);
+  }
+  return places.filter((p) => p.name && !/^-?\d/.test(p.name));
 }

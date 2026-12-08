@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { getMedia } from "../src/media.ts";
 import { allowedSource, proxyUrl, sign, verify } from "../src/proxy.ts";
 import {
@@ -238,10 +238,68 @@ describe("getMedia", () => {
     expect(first.incomplete).toBe(true);
     expect(first.photos).toEqual([]);
     wikidataUp = true;
+    // kept a few minutes only (not the day of a complete answer)
+    expect((await getMedia(q, deps)).incomplete).toBe(true);
+    expect(asked).toBe(1);
+    const now = Date.now();
+    vi.spyOn(Date, "now").mockReturnValue(now + 6 * 60_000);
     const second = await getMedia(q, deps);
+    vi.restoreAllMocks();
     expect(asked).toBe(2);
     expect(second.incomplete).toBeUndefined();
     expect(second.photos.length).toBeGreaterThan(0);
+  });
+
+  it("names no author in a list row when Commons has only a credit line ('Own work')", async () => {
+    const info = fixture("commons-imageinfo.json") as {
+      query: { pages: Array<{ imageinfo?: Array<{ extmetadata?: Record<string, unknown> }> }> };
+    };
+    const noArtist = structuredClone(info);
+    for (const page of noArtist.query.pages)
+      for (const ii of page.imageinfo ?? []) {
+        if (ii.extmetadata) {
+          delete ii.extmetadata.Artist;
+          ii.extmetadata.Credit = { value: "Own work" };
+        }
+      }
+    const deps = (brief: boolean) => ({
+      userAgent: "test",
+      secret: "s",
+      publicPrefix: "/api/places",
+      fetchJson: async (url: string) => {
+        if (url.includes("wikidata.org")) return fixture("wikidata-entity.json");
+        if (url.includes("prop=imageinfo")) return noArtist;
+        if (url.includes("wikipedia.org") && !brief) return fixture("wikipedia-summary.json");
+        throw new Error(`unexpected ${url}`);
+      },
+    });
+    const row = await getMedia({ wikidata: "Q153852", lang: "it", brief: true }, deps(true));
+    expect(row.photos.length).toBeGreaterThan(0);
+    expect(row.photos.every((p) => p.author === undefined)).toBe(true);
+    expect(JSON.stringify(row)).not.toContain("authorFromCredit");
+    const card = await getMedia({ wikidata: "Q153852", lang: "it" }, deps(false));
+    expect(card.photos[0]?.author).toBe("Own work");
+  });
+
+  it("asks Wikimedia once for the same place asked twice at once", async () => {
+    let asked = 0;
+    const deps = {
+      userAgent: "test",
+      secret: "s",
+      publicPrefix: "/api/places",
+      fetchJson: async (url: string) => {
+        if (url.includes("wikidata.org")) {
+          asked += 1;
+          return fixture("wikidata-entity.json");
+        }
+        if (url.includes("prop=imageinfo")) return fixture("commons-imageinfo.json");
+        throw new Error(`unexpected ${url}`);
+      },
+    };
+    const q = { wikidata: "Q153852", lang: "sv", brief: true };
+    const answers = await Promise.all([1, 2, 3, 4].map(() => getMedia(q, deps)));
+    expect(asked).toBe(1);
+    expect(answers[3]).toBe(answers[0]);
   });
 
   it("gives a list row no line in another language", async () => {

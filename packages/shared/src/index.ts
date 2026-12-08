@@ -261,7 +261,7 @@ export interface PlaceMediaResponse {
   summary?: string;
   /** Travel guide snippet (Wikivoyage) for towns and sights that have an article. */
   travel?: PlaceDescription;
-  /** A source didn't answer (timeout, error): what's missing may come next time; not cached. */
+  /** A source didn't answer (timeout, 5xx): what's missing may come later; kept minutes, not a day. */
   incomplete?: boolean;
 }
 
