@@ -38,9 +38,10 @@ Code: `apps/web/src/map/MapKeyboard.tsx` (DOM, events), `mapA11y.ts` (pure, unit
 - **Shortcuts.** On the map, **?** opens a dialog that lists all shortcuts and **/** jumps to
   the search box. MapLibre's own keys still work: arrows pan, +/− zoom, Shift+arrows
   rotate/tilt. Held keys don't repeat (no 30 clicks a second).
-- **Stable numbers.** A number opens what was shown and announced. If the numbering changes
-  without a move (a traffic report comes or goes), the new list is announced. Things drawn on
-  top of each other get one number: a click there only reaches the topmost.
+- **Stable numbers.** A number opens what was shown and announced, where it is now (also while
+  the map moves; out of sight it says so). If the numbering changes without a move (a traffic
+  report comes or goes), the new list is announced. Things drawn on top of each other get one
+  number, the topmost: a click there only reaches that one.
 
 All strings are in `i18n.ts` in four languages.
 
@@ -89,6 +90,8 @@ don't cover focus), 4.1.3 Status messages (summary in a live region), 3.3.2/3.3.
   new compared with before.
 - **Nothing at the centre.** Enter on an empty spot zoomed far out (below 9, where the map
   doesn't drop a pin) does nothing and says nothing yet.
+- **POIs on an overlay.** A POI drawn on a traffic flow line, a hiking route or a street
+  photo line opens the overlay's popup, as a mouse click there does.
 - **Navigation.** While navigating the numbers are still shown and read, but clicks (and so
   they) do nothing.
 

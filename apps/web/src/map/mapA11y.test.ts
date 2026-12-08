@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { describeView, itemLabel, type MapItem, pickItems } from "./mapA11y.ts";
+import { describeView, itemLabel, type MapItem, numbering, pickItems } from "./mapA11y.ts";
 
 const at = (x: number, y: number) => ({ x, y });
 const poi = (name: string, x: number, y: number, detail?: string): MapItem => ({
@@ -50,6 +50,17 @@ describe("pickItems", () => {
     const top: MapItem = { kind: "event", name: "A3 – Closed", point: at(200, 100) };
     const under: MapItem = { kind: "event", name: "A3 – Roadworks", point: at(202, 101) };
     expect(pickItems([top, under], at(100, 100))).toEqual([top]);
+    // also when the one underneath is nearer the centre: a click there opens the top one
+    const nearer: MapItem = { kind: "event", name: "A3 – Roadworks", point: at(197, 100) };
+    expect(pickItems([top, nearer], at(100, 100))).toEqual([top]);
+  });
+});
+
+describe("numbering", () => {
+  it("changes when a report is replaced by another with the same title", () => {
+    const a: MapItem = { kind: "event", name: "A3 – Closed", point: at(1, 1), id: "a" };
+    expect(numbering([a])).toBe(numbering([{ ...a, point: at(5, 5) }]));
+    expect(numbering([a])).not.toBe(numbering([{ ...a, id: "b" }]));
   });
 });
 

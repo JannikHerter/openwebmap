@@ -78,58 +78,96 @@ test("Enter shows what's at the centre, the menu key opens the map menu there", 
   await expect(page.locator(".place-header h2")).toBeFocused({ timeout: 10_000 });
 });
 
-test("a traffic report gets a number and opens its popup by keyboard", async ({ page }) => {
-  const jam = {
-    type: "Feature",
+/** A mocked traffic report next to the Brandenburg Gate. */
+const jam = {
+  type: "Feature",
+  id: "kbd-jam",
+  geometry: { type: "Point", coordinates: [13.3786, 52.5161] },
+  properties: {
     id: "kbd-jam",
-    geometry: { type: "Point", coordinates: [13.3786, 52.5161] },
-    properties: {
-      id: "kbd-jam",
-      source: "autobahn",
-      kind: "jam",
-      title: "Keyboard test jam",
-      description: [],
-      active: true,
-      blocking: false,
-      updatedAt: new Date().toISOString(),
-    },
-  };
+    source: "autobahn",
+    kind: "jam",
+    title: "Keyboard test jam",
+    description: [],
+    active: true,
+    blocking: false,
+    updatedAt: new Date().toISOString(),
+  },
+};
+
+async function mockJam(page: Page, delayMs = 0) {
   await page.route("**/api/traffic/v1/events?*", (route) =>
     route.fulfill({ json: { type: "FeatureCollection", features: [jam] } }),
   );
-  await page.route("**/api/traffic/v1/events/kbd-jam", (route) => route.fulfill({ json: jam }));
-  await page.goto(BERLIN);
-  const canvas = await tabToMap(page);
+  await page.route("**/api/traffic/v1/events/kbd-jam", async (route) => {
+    await new Promise((resolve) => setTimeout(resolve, delayMs));
+    await route.fulfill({ json: jam });
+  });
+}
+
+/** The number the announcement gives the mocked report. */
+async function jamNumber(page: Page) {
   const announcement = page.getByTestId("map-announcement");
   await expect(announcement).toContainText(/\d: Keyboard test jam, traffic report/, {
     timeout: 15_000,
   });
-  const n = /(\d): Keyboard test jam/.exec((await announcement.textContent()) ?? "")?.[1] ?? "";
+  return /(\d): Keyboard test jam/.exec((await announcement.textContent()) ?? "")?.[1] ?? "";
+}
+
+test("a traffic report gets a number and opens its popup by keyboard", async ({ page }) => {
+  await mockJam(page);
+  await page.goto(BERLIN);
+  const canvas = await tabToMap(page);
+  const n = await jamNumber(page);
   // the badge on the map says the same number, in the report colour
   await expect(page.locator(".map-badge.event")).toHaveText(n);
   await page.keyboard.press(n);
   const popup = page.locator(".maplibregl-popup");
   await expect(popup).toContainText("Keyboard test jam");
-  // the × of the loaded report, named (MapLibre drops the name with new content)
+  // its ×, named and focused since the popup opened (the loaded report replaced only the text)
   await expect(popup.getByRole("button", { name: "Close", exact: true })).toBeFocused();
   await page.keyboard.press("Escape");
   await expect(popup).toHaveCount(0);
   await expect(canvas).toBeFocused();
 });
 
-test("I says it again, a number with nothing behind it says so", async ({ page }) => {
+test("a report that loads late leaves focus where the user went meanwhile", async ({ page }) => {
+  await mockJam(page, 1500);
   await page.goto(BERLIN);
   await tabToMap(page);
-  const announcement = page.getByTestId("map-announcement");
-  await expect(announcement).toContainText("shown");
-  const count = page.locator(".map-badge");
-  const n = await count.count();
-  if (n < 9) {
-    await page.keyboard.press(String(n + 1));
-    await expect(announcement).toHaveText(`Nothing with number ${n + 1} in view.`);
+  await page.keyboard.press(await jamNumber(page));
+  const popup = page.locator(".maplibregl-popup");
+  await expect(popup).toContainText("Loading");
+  const search = page.getByRole("combobox", { name: "Search places and addresses" });
+  await search.focus();
+  await page.keyboard.type("Ber");
+  await expect(popup).toContainText("Keyboard test jam", { timeout: 10_000 });
+  await page.waitForTimeout(300); // past the field's 150 ms blur reset
+  await expect(search).toBeFocused();
+  await expect(search).toHaveValue("Ber");
+});
+
+test("I says it again, a number with nothing behind it says so", async ({ page }) => {
+  // the middle of the Müggelsee: little to number
+  await page.goto("/#map=16/52.4395/13.6460");
+  const canvas = page.locator("canvas.maplibregl-canvas");
+  await expect(canvas).toBeVisible({ timeout: 20_000 });
+  await page.waitForFunction(
+    () => (window as unknown as { __owmMap?: { loaded(): boolean } }).__owmMap?.loaded(),
+    null,
+    { timeout: 30_000 },
+  );
+  for (let i = 0; i < 30 && !(await canvas.evaluate((c) => c === document.activeElement)); i++) {
+    await page.keyboard.press("Tab");
   }
+  const announcement = page.getByTestId("map-announcement");
+  await expect(announcement).toContainText("Zoom 16.", { timeout: 15_000 });
+  const n = await page.locator(".map-badge").count();
+  expect(n).toBeLessThan(9);
+  await page.keyboard.press(String(n + 1));
+  await expect(announcement).toHaveText(`Nothing with number ${n + 1} in view.`);
   await page.keyboard.press("i");
-  await expect(announcement).toContainText(/Zoom 17\. .*shown/);
+  await expect(announcement).toContainText("Zoom 16.");
 });
 
 test("a mouse click on a place opens its card without badges or announcements", async ({

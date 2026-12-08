@@ -12,9 +12,9 @@ import { useMap } from "./MapView.tsx";
 import {
   describeView,
   focusReturn,
-  isTyping,
   type MapItem,
   type MapItemKind,
+  numbering,
   pickItems,
 } from "./mapA11y.ts";
 
@@ -41,7 +41,8 @@ function visibleCentre(map: MapLibreMap): { x: number; y: number } | undefined {
   // mapPadding keeps the sheet's usual height while a Trip tools card makes it taller for a
   // while (so the route doesn't jump): here the sheet as it is now
   const sheet = document.querySelector(".panel")?.getBoundingClientRect();
-  if (isMobile() && sheet && sheet.height > 0 && sheet.top > rect.top + rect.height / 3) {
+  // a sheet reaching the bottom edge, however tall (not the search bar at the top)
+  if (isMobile() && sheet && sheet.height > 0 && sheet.bottom >= window.innerHeight - 1) {
     bottom = Math.max(bottom, rect.bottom - sheet.top);
   }
   const width = rect.width - left - right;
@@ -50,9 +51,6 @@ function visibleCentre(map: MapLibreMap): { x: number; y: number } | undefined {
   const point = { x: left + width / 2, y: top + height / 2 };
   return inSight(map, point) ? point : undefined;
 }
-
-/** What keys the numbers to: when it changes without a move, the new numbers are announced. */
-const numbering = (items: readonly MapItem[]) => items.map((i) => `${i.kind}:${i.name}`).join("|");
 
 function kindOf(layer: string): MapItemKind {
   return layer === EVENT_LAYER ? "event" : layer === POI_LAYER ? "poi" : "place";
@@ -81,8 +79,17 @@ function toItem(map: MapLibreMap, f: MapGeoJSONFeature): MapItem | undefined {
     name = p.name ? String(p.name) : undefined;
   }
   if (!name) return undefined;
-  const point = map.project(f.geometry.coordinates as [number, number]);
-  return { kind, name, ...(detail ? { detail } : {}), point: { x: point.x, y: point.y } };
+  const lngLat = f.geometry.coordinates as [number, number];
+  const point = map.project(lngLat);
+  const id = p.id ?? f.id;
+  return {
+    kind,
+    name,
+    ...(detail ? { detail } : {}),
+    point: { x: point.x, y: point.y },
+    lngLat,
+    ...(id !== undefined ? { id: String(id) } : {}),
+  };
 }
 
 /** Not hidden behind a panel, a control or the edge: a sighted user sees it too. */
@@ -137,6 +144,17 @@ function fireAt(map: MapLibreMap, type: "click" | "contextmenu", point: { x: num
     button: type === "contextmenu" ? 2 : 0,
   });
   map.fire(new gl.MapMouseEvent(type, map, original));
+}
+
+/**
+ * After a key "clicked": a popup that opened took focus (MapLibre's focusAfterOpen; the traffic
+ * report, the context menu). Closing it goes back to the map. A key that opened nothing leaves
+ * nothing behind that would send some later card's focus to the map.
+ */
+function returnIfPopup(map: MapLibreMap) {
+  const focused = document.activeElement;
+  const popup = focused?.closest(".maplibregl-popup");
+  if (popup && map.getContainer().contains(popup)) focusReturn.toMap = true;
 }
 
 /**
@@ -212,7 +230,9 @@ export function MapKeyboard() {
     const onFocus = () => {
       if (!canvas.matches(":focus-visible")) return;
       setActive(true);
+      // badges for the map as it is now (it may have moved by mouse meanwhile), the words
       // after the instructions, which the screen reader reads first
+      refresh(false);
       setTimeout(() => activeRef.current && refresh(true), 400);
     };
     const onBlur = () => setActive(false);
@@ -262,22 +282,24 @@ export function MapKeyboard() {
       const digit = /^[1-9]$/.test(e.key) ? Number(e.key) : undefined;
       const centreKey =
         e.key === "Enter" || e.key === "ContextMenu" || (e.key === "F10" && e.shiftKey);
-      if (digit !== undefined || centreKey) {
+      const describeKey = e.key === "i" || e.key === "I";
+      if (digit !== undefined || centreKey || describeKey) {
         e.preventDefault();
         // a held key: once, not a click (and a reverse geocode) 30 times a second
         if (e.repeat) return;
       }
       if (digit !== undefined) {
-        // the numbers as shown and heard; mid-move (badges hidden) where things are now
-        const list = map.isMoving() ? collect(map).items : shown.current;
-        const item = list[digit - 1];
-        if (!item) {
+        // the numbers as shown and heard, where those things are now (the map may be moving,
+        // or have moved without the badges being updated yet: they wait for idle)
+        const item = shown.current[digit - 1];
+        const point = item?.lngLat ? map.project(item.lngLat) : item?.point;
+        if (!item || !point || !inSight(map, point)) {
           announce(t("a11yNoNumber", { n: digit }));
           return;
         }
-        focusReturn.toMap = true;
         focusCard.current = item.kind !== "event" ? Date.now() : 0;
-        fireAt(map, "click", item.point);
+        fireAt(map, "click", point);
+        returnIfPopup(map);
         return;
       }
       if (centreKey) {
@@ -286,17 +308,16 @@ export function MapKeyboard() {
           announce(t("a11yCentreCovered"));
           return;
         }
-        focusReturn.toMap = true;
         if (e.key === "Enter") {
           focusCard.current = Date.now();
           fireAt(map, "click", at);
         } else {
           fireAt(map, "contextmenu", at);
         }
+        returnIfPopup(map);
         return;
       }
-      if (e.key === "i" || e.key === "I") {
-        e.preventDefault();
+      if (describeKey) {
         refresh(true);
         return;
       }
@@ -340,6 +361,8 @@ export function MapKeyboard() {
       if (heading) {
         heading.focus({ preventScroll: true });
         focusCard.current = 0;
+        // the card did open from the map: closing it goes back there
+        focusReturn.toMap = true;
       }
       if (heading || Date.now() - focusCard.current > FOCUS_CARD_MS) clearInterval(timer);
     }, 50);
@@ -385,18 +408,15 @@ export function MapKeyboard() {
     };
   }, [map]);
 
-  // focus in a field outside the map (Tab or "/" to the search): a card opened from there
-  // later closes back to the search box, not to the map an earlier key left from
+  // on to the search box (Tab or "/"): a card opened from there closes back to the search
+  // box, not to the map the first card came from (fields in the card itself don't count)
   useEffect(() => {
-    if (!map) return;
     const onFocus = (e: FocusEvent) => {
-      if (isTyping(e.target) && !map.getContainer().contains(e.target as Node)) {
-        focusReturn.toMap = false;
-      }
+      if (e.target instanceof Element && e.target.closest(".search-bar")) focusReturn.toMap = false;
     };
     window.addEventListener("focusin", onFocus);
     return () => window.removeEventListener("focusin", onFocus);
-  }, [map]);
+  }, []);
 
   const rect = map?.getCanvas().getBoundingClientRect();
   const show = active && !moving && rect;

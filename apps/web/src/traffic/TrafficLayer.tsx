@@ -318,29 +318,14 @@ function eventPopup(p: Omit<TrafficEvent, "geometry" | "description"> & { descri
 }
 
 /**
- * MapLibre names a popup's × only when the popup first opens: new content (the loaded report)
- * brings a new × without a name, read as "times" by screen readers.
+ * MapLibre names a popup's × only when the popup first opens: new content (another report
+ * clicked while one is open) brings a new × without a name, read as "times" by screen readers.
  */
 function labelClose(popup: maplibregl.Popup) {
   popup
     .getElement()
     ?.querySelector(".maplibregl-popup-close-button")
     ?.setAttribute("aria-label", t("close"));
-}
-
-/**
- * Content that arrives later (the loaded report): MapLibre moves focus into the popup on every
- * new content. If the user has gone on meanwhile ("/" to the search, typing), it stays there.
- */
-function replaceContent(popup: maplibregl.Popup, node: Node) {
-  const before = document.activeElement;
-  const elsewhere =
-    before instanceof HTMLElement &&
-    before !== document.body &&
-    !popup.getElement()?.contains(before);
-  popup.setDOMContent(node);
-  labelClose(popup);
-  if (elsewhere && before.isConnected) before.focus({ preventScroll: true });
 }
 
 function flowPopup(p: Record<string, unknown>) {
@@ -512,23 +497,27 @@ export function TrafficLayer({ visible }: { visible: boolean }) {
       popupRequest?.abort();
       const request = new AbortController();
       popupRequest = request;
+      // the loaded report replaces what's inside `body`, not the popup's content: new content
+      // would bring a new × and move focus into the popup, from wherever the user has gone
+      // meanwhile ("/" to the search, typing: the blur would reset the field)
+      const body = document.createElement("div");
+      body.append(el("div", "traffic-popup muted", t("loading")));
       popup
         .setLngLat((f.geometry as GeoJSON.Point).coordinates as [number, number])
-        .setDOMContent(el("div", "traffic-popup muted", t("loading")))
+        .setDOMContent(body)
         .addTo(map);
       labelClose(popup);
       fetchEvent(id, request.signal)
         .then((full) => {
           if (request.signal.aborted) return;
           const p = full.properties;
-          replaceContent(
-            popup,
+          body.replaceChildren(
             eventPopup({ ...p, description: JSON.stringify(p.description ?? []) }),
           );
         })
         .catch((err: unknown) => {
           if ((err as Error).name === "AbortError" || request.signal.aborted) return;
-          replaceContent(popup, el("div", "traffic-popup muted", t("trafficEventGone")));
+          body.replaceChildren(el("div", "traffic-popup muted", t("trafficEventGone")));
         });
     };
     const onFlowClick = (e: MapLayerMouseEvent) => {

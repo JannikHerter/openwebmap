@@ -270,7 +270,7 @@ const en = {
   a11yOneShown: "1 shown:",
   a11yShown: "{n} shown:",
   a11yNoNumber: "Nothing with number {n} in view.",
-  a11yCentreCovered: "The centre of the map is covered by a panel.",
+  a11yCentreCovered: "The centre of the map is covered.",
   a11yTrafficReport: "traffic report",
   keyboardShortcuts: "Keyboard shortcuts",
   shortcutsMapNote: "These keys work while the map has focus: press Tab until you reach it.",
@@ -961,7 +961,7 @@ const de: Dictionary = {
   a11yOneShown: "1 angezeigt:",
   a11yShown: "{n} angezeigt:",
   a11yNoNumber: "Nichts mit der Nummer {n} in Sicht.",
-  a11yCentreCovered: "Die Mitte der Karte ist von einem Bereich verdeckt.",
+  a11yCentreCovered: "Die Mitte der Karte ist verdeckt.",
   a11yTrafficReport: "Verkehrsmeldung",
   keyboardShortcuts: "Tastenkürzel",
   shortcutsMapNote:
@@ -1651,7 +1651,7 @@ const nl: Dictionary = {
   a11yOneShown: "1 getoond:",
   a11yShown: "{n} getoond:",
   a11yNoNumber: "Niets met nummer {n} in beeld.",
-  a11yCentreCovered: "Het midden van de kaart wordt door een paneel bedekt.",
+  a11yCentreCovered: "Het midden van de kaart is bedekt.",
   a11yTrafficReport: "verkeersmelding",
   keyboardShortcuts: "Sneltoetsen",
   shortcutsMapNote:
@@ -2348,7 +2348,7 @@ const fr: Dictionary = {
   a11yOneShown: "1 affiché :",
   a11yShown: "{n} affichés :",
   a11yNoNumber: "Rien avec le numéro {n} dans la vue.",
-  a11yCentreCovered: "Le centre de la carte est masqué par un panneau.",
+  a11yCentreCovered: "Le centre de la carte est masqué.",
   a11yTrafficReport: "info trafic",
   keyboardShortcuts: "Raccourcis clavier",
   shortcutsMapNote:

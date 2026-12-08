@@ -21,33 +21,46 @@ export interface MapItem {
   detail?: string;
   /** Where it is drawn, in CSS pixels of the map container: a click there opens it. */
   point: { x: number; y: number };
+  /** Where it is on the map: a number key finds it there, also after the map has moved. */
+  lngLat?: [number, number];
+  /** The feature's id: a different report with the same title is a different item. */
+  id?: string;
 }
 
+const apart = (a: MapItem, b: MapItem) => Math.hypot(a.point.x - b.point.x, a.point.y - b.point.y);
+
 /**
- * The ones to number: nearest to the centre first (where the user is looking, MapML's order
- * too), traffic reports before places at about the same distance (they are what changes), each
- * name once (a long street name or a chain drawn twice at the edge of a tile), and one of things
- * drawn on top of each other: a click there opens only the topmost (the candidates come
- * topmost first, the sort keeps that order).
+ * The ones to number: of things drawn on top of each other only the topmost (a click there
+ * opens only that one; the candidates come topmost first, as `queryRenderedFeatures` returns
+ * them), then nearest to the centre first (where the user is looking, MapML's order too),
+ * traffic reports before places at about the same distance (they are what changes), each name
+ * once (a long street name or a chain drawn twice at the edge of a tile).
  */
 export function pickItems(
   candidates: readonly MapItem[],
   centre: { x: number; y: number },
   max = MAX_ITEMS,
 ): MapItem[] {
+  const clickable = candidates.filter(
+    (item, i) => !candidates.slice(0, i).some((above) => apart(above, item) < OVERLAP_PX),
+  );
   const rank = (item: MapItem) =>
     Math.hypot(item.point.x - centre.x, item.point.y - centre.y) + (item.kind === "event" ? 0 : 24);
-  const sorted = [...candidates].sort((a, b) => rank(a) - rank(b));
+  const sorted = clickable.sort((a, b) => rank(a) - rank(b));
   const picked: MapItem[] = [];
   for (const item of sorted) {
     if (picked.length >= max) break;
-    const twin = picked.find((p) => {
-      const apart = Math.hypot(p.point.x - item.point.x, p.point.y - item.point.y);
-      return apart < OVERLAP_PX || (p.name === item.name && p.kind === item.kind && apart < 120);
-    });
+    const twin = picked.find(
+      (p) => p.name === item.name && p.kind === item.kind && apart(p, item) < 120,
+    );
     if (!twin) picked.push(item);
   }
   return picked;
+}
+
+/** What the numbers stand for: when it changes without a move, the new numbers are announced. */
+export function numbering(items: readonly MapItem[]): string {
+  return items.map((i) => `${i.kind}:${i.id ?? ""}:${i.name}`).join("|");
 }
 
 /** "Café Einstein, café" — the kind only when the name doesn't say it. */
@@ -79,12 +92,6 @@ export function describeView(view: {
           .join("; ")}.`,
   ];
   return parts.filter(Boolean).join(" ");
-}
-
-/** Typing into a field, a select or an editable element: single-key shortcuts don't apply. */
-export function isTyping(target: EventTarget | null): boolean {
-  if (!(target instanceof Element)) return false;
-  return !!target.closest("input, textarea, select, [contenteditable=''], [contenteditable=true]");
 }
 
 /**
