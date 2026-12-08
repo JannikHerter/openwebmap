@@ -129,6 +129,19 @@ services:
     restart: unless-stopped
     logging: *logging
     profiles: ["traffic"]
+    healthcheck:
+      # bash's /dev/tcp like transit's: a second node process would cost ~75 MB of the limit
+      test:
+        - CMD
+        - bash
+        - -c
+        - "exec 3<>/dev/tcp/127.0.0.1/8090 && printf 'GET /health HTTP/1.0\\r\\n\\r\\n' >&3 && grep -q ' 200 ' <&3"
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      # listens once the shortcut index is built (~20 s on openwebmap.org); /health doesn't
+      # wait for the feeds or Valhalla
+      start_period: 2m
 
   places:
     build:
@@ -149,6 +162,18 @@ services:
     restart: unless-stopped
     logging: *logging
     profiles: ["apps"]
+    healthcheck:
+      # bash's /dev/tcp like transit's: a second node process would cost ~75 MB of the limit
+      test:
+        - CMD
+        - bash
+        - -c
+        - "exec 3<>/dev/tcp/127.0.0.1/8091 && printf 'GET /health HTTP/1.0\\r\\n\\r\\n' >&3 && grep -q ' 200 ' <&3"
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      # listens after reading the charging feeds' cache (~7 s)
+      start_period: 1m
 
   # Public transport routing. Data: scripts/data/download-transit.sh + import-transit.sh
   # (docs/data-sources/transit.md). Reads data/transit/live, which import-transit.sh swaps.
@@ -170,6 +195,15 @@ services:
       - "127.0.0.1:8095:8080"
     restart: unless-stopped
     logging: *logging
+    healthcheck:
+      # busybox wget (both images are Alpine). 200 once the timetable is loaded and the first
+      # realtime update has run (feeds that fail don't count), 400 before
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/api/v1/health"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      # starts in ~5 s (in-heap timetable) or ~2 s (MOTIS_IMAGE …-mmap)
+      start_period: 2m
 
   # Walks and shared bikes/scooters/cars to, from and instead of public transport
   # (apps/transit): computes them with Valhalla and hands MOTIS the times to/from the stops,
@@ -247,6 +281,20 @@ services:
       - "127.0.0.1:8080:8080"
     restart: unless-stopped
     logging: *logging
+    healthcheck:
+      # busybox wget; a route Caddy answers itself (no upstream, no files), on the plain-HTTP
+      # port that is there with and without TLS
+      test:
+        - CMD
+        - wget
+        - -q
+        - -O
+        - /dev/null
+        - http://127.0.0.1:8080/.well-known/assetlinks.json
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
 
 volumes:
   caddy-data:
