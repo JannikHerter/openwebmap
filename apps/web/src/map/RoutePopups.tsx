@@ -23,6 +23,10 @@ export function RoutePopups() {
     if (!map) return;
     const popup = new gl.Popup({ closeButton: true, maxWidth: "300px" });
     const onClick = (e: MapLayerMouseEvent) => {
+      // a traffic report drawn on the route opens its own popup (two would open, the route's
+      // last, on top)
+      const events = ["owm-events-icon"].filter((l) => map.getLayer(l));
+      if (events.length && map.queryRenderedFeatures(e.point, { layers: events }).length) return;
       const seen = new Set<string>();
       const list = document.createElement("ul");
       list.className = "route-popup";

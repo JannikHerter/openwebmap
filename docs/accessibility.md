@@ -92,6 +92,8 @@ don't cover focus), 4.1.3 Status messages (summary in a live region), 3.3.2/3.3.
   new compared with before.
 - **Nothing at the centre.** Enter on an empty spot zoomed far out (below 9, where the map
   doesn't drop a pin) does nothing and says nothing yet.
+- **Click modes.** In directions or while measuring, a number does what a click on that place
+  does there: it fills the next waypoint with the place, or adds a measuring point.
 - **Navigation.** While navigating the numbers are still shown and read, but clicks (and so
   they) do nothing.
 

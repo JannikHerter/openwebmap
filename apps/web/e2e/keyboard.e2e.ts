@@ -76,6 +76,29 @@ test("Enter shows what's at the centre, the menu key opens the map menu there", 
   await expect(page.locator(".place-header h2")).toBeFocused({ timeout: 10_000 });
 });
 
+test("measuring from the keyboard menu keeps the map focused, ? and Escape leave it on", async ({
+  page,
+}) => {
+  await page.goto(BERLIN);
+  const canvas = await tabToMap(page);
+  await page.keyboard.press("Shift+F10");
+  const measureButton = page.locator(".context-menu").getByRole("button", {
+    name: "Measure distance",
+  });
+  await measureButton.focus();
+  await page.keyboard.press("Enter");
+  const bar = page.getByRole("status", { name: "Measure distance" });
+  await expect(bar).toBeVisible();
+  await expect(canvas).toBeFocused();
+  // the shortcut list closes with Escape; the measuring goes on
+  await page.keyboard.press("?");
+  const dialog = page.getByRole("dialog", { name: "Keyboard shortcuts" });
+  await expect(dialog).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(dialog).toBeHidden();
+  await expect(bar).toBeVisible();
+});
+
 /** A mocked traffic report next to the Brandenburg Gate. */
 const jam = {
   type: "Feature",

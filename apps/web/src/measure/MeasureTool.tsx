@@ -79,6 +79,8 @@ export function MeasureTool() {
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      // Escape that closed something else first (a popup, an open dialog such as "?")
+      if (e.defaultPrevented || document.querySelector("dialog[open]")) return;
       if (e.key === "Escape") {
         e.preventDefault();
         dispatch({ type: "stopMeasure" });

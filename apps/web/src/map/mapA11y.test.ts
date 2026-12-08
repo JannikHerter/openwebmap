@@ -56,6 +56,13 @@ describe("pickItems", () => {
   });
 });
 
+describe("pickItems with a click check", () => {
+  it("numbers only what a click opens, without using up a number", () => {
+    const [a, b, c] = [poi("A", 100, 100), poi("B", 130, 100), poi("C", 160, 100)];
+    expect(pickItems([a, b, c], at(100, 100), 2, (i) => i !== a)).toEqual([b, c]);
+  });
+});
+
 describe("numbering", () => {
   it("changes when a report is replaced by another with the same title", () => {
     const a: MapItem = { kind: "event", name: "A3 – Closed", point: at(1, 1), id: "a" };

@@ -115,7 +115,13 @@ function opens(map: MapLibreMap, item: MapItem, point: { x: number; y: number })
   }
   if (map.queryRenderedFeatures(at, { layers: present(OVERLAY_LAYERS) }).length) return false;
   const poi = poiAt(map, point);
-  if (item.kind === "poi") return poi?.name === item.name;
+  // the same one, not another of the same name (bicycle parking) the zoom moved there
+  if (item.kind === "poi") {
+    return (
+      poi?.name === item.name &&
+      (!item.lngLat || (poi.lngLat[0] === item.lngLat[0] && poi.lngLat[1] === item.lngLat[1]))
+    );
+  }
   const label = map
     .queryRenderedFeatures(at, { layers: present(PLACE_LAYERS) })
     .find((f) => f.properties?.name);
@@ -275,15 +281,16 @@ export function MapKeyboard() {
       if (!activeRef.current) return;
       refresh(speak, true);
     };
+    // a mouse or finger anywhere (the map, a search result): none of this, and a card it
+    // opens neither takes focus nor closes back to the map
     const onPointer = () => {
-      // a mouse user: none of this (and a card the mouse opens doesn't take focus)
       focusReturn.toMap = false;
       focusCard.current = 0;
       setActive(false);
     };
     canvas.addEventListener("focus", onFocus);
     canvas.addEventListener("blur", onBlur);
-    canvas.addEventListener("pointerdown", onPointer);
+    document.addEventListener("pointerdown", onPointer, true);
     map.on("movestart", onMoveStart);
     map.on("idle", onIdle);
     // tabbed to while the map was still loading, before this listened
@@ -291,7 +298,7 @@ export function MapKeyboard() {
     return () => {
       canvas.removeEventListener("focus", onFocus);
       canvas.removeEventListener("blur", onBlur);
-      canvas.removeEventListener("pointerdown", onPointer);
+      document.removeEventListener("pointerdown", onPointer, true);
       map.off("movestart", onMoveStart);
       map.off("idle", onIdle);
     };
@@ -428,7 +435,19 @@ export function MapKeyboard() {
     };
     // its × (a removed element fires no focusout in Chrome: listen for the click itself)
     const onClick = (e: MouseEvent) => {
-      if ((e.target as Element | null)?.closest(".maplibregl-popup-close-button")) backToMap();
+      const target = e.target as Element | null;
+      if (target?.closest(".maplibregl-popup-close-button")) backToMap();
+      // an entry of the menu opened by keyboard ("Measure distance"): the menu goes, and with
+      // it the focused button; the map gets focus back, so the next Enter adds a point
+      // (the path as dispatched: the entry's handler has already detached the menu)
+      else if (
+        focusReturn.toMap &&
+        e.composedPath().some((n) => n instanceof Element && n.classList.contains("context-menu"))
+      ) {
+        setTimeout(() => {
+          if (document.activeElement === document.body) map.getCanvas().focus();
+        }, 0);
+      }
     };
     container.addEventListener("keydown", onKey);
     container.addEventListener("click", onClick);
