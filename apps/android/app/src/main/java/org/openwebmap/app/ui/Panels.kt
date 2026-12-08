@@ -141,7 +141,7 @@ fun PanelContent(
         Panel.SEARCH -> SearchPanel(vm, ui, saved, fix)
         // (a phone has the search bar and the chips over the map, a wide screen in the card)
         Panel.PLACE -> ui.place?.let { PlacePanel(vm, ui, it, saved, prefs, fix, nearbyChips = layout != PaneLayout.Sheet) }
-        Panel.CATEGORY -> CategoryPanel(vm, ui, fix)
+        Panel.CATEGORY -> CategoryPanel(vm, ui, fix, prefs.serverUrl)
         Panel.DIRECTIONS -> DirectionsPanel(vm, ui, prefs, requestLocation)
         Panel.STEPS -> ui.route?.let { StepsPanel(vm, it) }
         Panel.TRANSIT_TRIP -> ui.itinerary?.let { TransitTripPanel(vm, it) }
@@ -657,7 +657,7 @@ private fun DetailRow(@DrawableRes icon: Int, label: String, value: String, onCl
 }
 
 @Composable
-private fun CategoryPanel(vm: AppViewModel, ui: UiState, fix: Fix?) {
+private fun CategoryPanel(vm: AppViewModel, ui: UiState, fix: Fix?, server: String) {
     val locale = Locale.forLanguageTag(vm.strings.locale)
     Column {
         // the chosen categories (one or more: their chips below; web: CategoryPanel.tsx)
@@ -690,7 +690,7 @@ private fun CategoryPanel(vm: AppViewModel, ui: UiState, fix: Fix?) {
         CategoryFilters(vm, ui)
         val shown = ui.categoryShown
         val language = vm.strings.language
-        val media = rowMedia(vm, shown)
+        val media = rowMedia(vm, shown, server)
         LazyColumn(Modifier.testTag("categoryResults")) {
             items(shown, key = { it.id }) { place ->
                 val extra = media[place.id]
@@ -737,11 +737,12 @@ internal fun starsLabel(stars: String?): String? {
  * CategoryPanel.tsx `useRowMedia`): at most [MAX_ROW_MEDIA] requests, none for a row asked before.
  */
 @Composable
-private fun rowMedia(vm: AppViewModel, shown: List<Place>): Map<String, RowMedia> {
+private fun rowMedia(vm: AppViewModel, shown: List<Place>, server: String): Map<String, RowMedia> {
     val wanted = rowMediaWanted(shown) { it.tags }
     val ids = wanted.map { it.id }
-    val media = remember { mutableStateMapOf<String, RowMedia>() }
-    LaunchedEffect(ids) {
+    // (another server signs its own thumbnail paths: start over with it)
+    val media = remember(server) { mutableStateMapOf<String, RowMedia>() }
+    LaunchedEffect(ids, server) {
         // (an incomplete answer is asked again when its row comes back: the view model didn't keep it)
         for (p in wanted) if (media[p.id]?.incomplete != false) launch { vm.rowMedia(p)?.let { media[p.id] = it } }
     }

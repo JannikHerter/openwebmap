@@ -70,8 +70,9 @@ Wikidata/Wikipedia as the notability signal. That's what we do too.
     outdoor seating, wheelchair access, takeaway, free entry, then the six most common
     cuisines. A chip shows when some results have the tag but not all, and always while it is
     on. Chips of one group are combined with "or", groups with "and". Each chip is counted
-    among the places the other chips that are on leave, so none empties the list. A place the
-    index has under two tags (a museum that is an attraction) is found under both kinds.
+    among the places the other chips that are on leave: picking a chip never empties the
+    list. A place the index has under two tags (a museum that is an attraction) is found
+    under both kinds.
 - **Things to do** (chip) and **Museums** (by words: "Museum", "musées"): tourism attraction,
   museum, viewpoint, zoo, theme park, aquarium, gallery; historic castle, monument; parks.
   Memorials and artworks are left out (thousands of Stolpersteine and small sculptures).

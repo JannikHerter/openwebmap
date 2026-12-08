@@ -1219,8 +1219,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
      */
     suspend fun rowMedia(place: Place): RowMedia? {
         if (c.offlineActive || c.searchHttp.answersOnPhone()) return null
-        // what is asked (`mediaQuery`: without a brand's item), as the request has it
-        val key = mediaQuery(place.tags).joinToString("|") { "${it.first}=${it.second}" } + "|" + strings.language
+        // what is asked (`mediaQuery`: without a brand's item), as the request has it, and of which
+        // server (an answer still on its way when the address changed is kept under the old one)
+        val key = mediaQuery(place.tags).joinToString("|") { "${it.first}=${it.second}" } + "|" + strings.language + "|" + prefs.value.serverUrl
         val media = rowMediaCache[key] ?: c.placeInfo.rowMedia(place.tags)?.also { if (!it.incomplete) rowMediaCache[key] = it } ?: return null
         return media.takeUnless { it.isEmpty }
     }
