@@ -5,7 +5,7 @@ import { kindLabel } from "../place/osmLabels.ts";
 import { tidyName } from "../search/photon.ts";
 import { useAppState } from "../state.tsx";
 import { eventTitle } from "../traffic/labels.ts";
-import { mapPadding } from "../ui/layout.ts";
+import { isMobile, mapPadding } from "../ui/layout.ts";
 import { ShortcutsDialog } from "../ui/ShortcutsDialog.tsx";
 import { gl } from "./gl.ts";
 import { useMap } from "./MapView.tsx";
@@ -24,22 +24,35 @@ const FOCUS_CARD_MS = 5000;
 const EVENT_LAYER = "owm-events-icon";
 const POI_LAYER = "pois";
 const PLACE_LAYERS = ["places_subplace", "places_locality", "places_region", "places_country"];
+const NOT_STREETS = /label|casing|shield|oneway|rail|ferry|runway|taxiway|platform|pier/;
 
-/** The middle of the part of the map no panel covers: where Enter "clicks". */
-function visibleCentre(map: MapLibreMap): { x: number; y: number } {
+/**
+ * The middle of the part of the map no panel covers: where Enter "clicks". None when panels
+ * cover (almost) all of it: a click there would land on a spot nobody can see.
+ */
+function visibleCentre(map: MapLibreMap): { x: number; y: number } | undefined {
   const canvas = map.getCanvas();
   const rect = canvas.getBoundingClientRect();
   const pad = mapPadding(0);
   const left = Math.max(0, (pad.left ?? 0) - rect.left);
   const top = Math.max(0, (pad.top ?? 0) - rect.top);
   const right = Math.max(0, pad.right ?? 0);
-  const bottom = Math.max(0, pad.bottom ?? 0);
+  let bottom = Math.max(0, pad.bottom ?? 0);
+  // mapPadding keeps the sheet's usual height while a Trip tools card makes it taller for a
+  // while (so the route doesn't jump): here the sheet as it is now
+  const sheet = document.querySelector(".panel")?.getBoundingClientRect();
+  if (isMobile() && sheet && sheet.height > 0 && sheet.top > rect.top + rect.height / 3) {
+    bottom = Math.max(bottom, rect.bottom - sheet.top);
+  }
   const width = rect.width - left - right;
   const height = rect.height - top - bottom;
-  // a panel covering almost everything (a phone's tall sheet): the canvas centre then
-  if (width < 80 || height < 80) return { x: rect.width / 2, y: rect.height / 2 };
-  return { x: left + width / 2, y: top + height / 2 };
+  if (width < 80 || height < 80) return undefined;
+  const point = { x: left + width / 2, y: top + height / 2 };
+  return inSight(map, point) ? point : undefined;
 }
+
+/** What keys the numbers to: when it changes without a move, the new numbers are announced. */
+const numbering = (items: readonly MapItem[]) => items.map((i) => `${i.kind}:${i.name}`).join("|");
 
 function kindOf(layer: string): MapItemKind {
   return layer === EVENT_LAYER ? "event" : layer === POI_LAYER ? "poi" : "place";
@@ -87,7 +100,9 @@ function collect(map: MapLibreMap): { items: MapItem[]; street?: string; area?: 
     .queryRenderedFeatures({ layers })
     .flatMap((f) => toItem(map, f) ?? [])
     .filter((item) => inSight(map, item.point));
-  const centre = visibleCentre(map);
+  // with the centre covered: nearest the canvas centre (Enter is off, the numbers still work)
+  const rect = map.getCanvas().getBoundingClientRect();
+  const centre = visibleCentre(map) ?? { x: rect.width / 2, y: rect.height / 2 };
   // towns only when there are no places or reports to show (zoomed out)
   const near = candidates.filter((c) => c.kind !== "place");
   const items = pickItems(near.length ? near : candidates, centre);
@@ -96,9 +111,10 @@ function collect(map: MapLibreMap): { items: MapItem[]; street?: string; area?: 
     centre,
     1,
   )[0]?.name;
+  // streets and paths, not railways, ferries, runways, platforms or the one-way arrows
   const roads = (map.getStyle()?.layers ?? [])
     .map((l) => l.id)
-    .filter((id) => id.startsWith("roads_") && !id.includes("label") && !id.includes("casing"));
+    .filter((id) => id.startsWith("roads_") && !NOT_STREETS.test(id));
   const r = 10;
   const street = map
     .queryRenderedFeatures(
@@ -155,13 +171,23 @@ export function MapKeyboard() {
     requestAnimationFrame(() => setAnnouncement(text));
   }, []);
 
+  /** The numbered items as shown and announced: what a number key opens. */
+  const shown = useRef<MapItem[]>([]);
+
+  /**
+   * Numbers the items in view again. `speak`: announce them (after a move). `changes`: announce
+   * them if the numbers changed without a move (a traffic report came or went), so a number
+   * never opens something else than what was heard.
+   */
   const refresh = useCallback(
-    (speak: boolean) => {
+    (speak: boolean, changes = false) => {
       if (!map) return;
       const found = collect(map);
+      const renumbered = changes && numbering(found.items) !== numbering(shown.current);
+      shown.current = found.items;
       setItems(found.items);
       setCentre(visibleCentre(map));
-      if (speak) announce(describeView({ ...found, zoom: map.getZoom() }));
+      if (speak || renumbered) announce(describeView({ ...found, zoom: map.getZoom() }));
     },
     [map, announce],
   );
@@ -196,9 +222,12 @@ export function MapKeyboard() {
     };
     const onIdle = () => {
       setMoving(false);
-      if (!activeRef.current) return;
-      refresh(moved);
+      // reset here too: a move while the map had no keyboard focus (a card's ease, a drag)
+      // must not make some later idle read the whole list again
+      const speak = moved;
       moved = false;
+      if (!activeRef.current) return;
+      refresh(speak, true);
     };
     const onPointer = () => {
       // a mouse user: none of this
@@ -231,11 +260,17 @@ export function MapKeyboard() {
         refresh(false);
       }
       const digit = /^[1-9]$/.test(e.key) ? Number(e.key) : undefined;
-      if (digit !== undefined) {
+      const centreKey =
+        e.key === "Enter" || e.key === "ContextMenu" || (e.key === "F10" && e.shiftKey);
+      if (digit !== undefined || centreKey) {
         e.preventDefault();
-        const found = collect(map).items;
-        setItems(found);
-        const item = found[digit - 1];
+        // a held key: once, not a click (and a reverse geocode) 30 times a second
+        if (e.repeat) return;
+      }
+      if (digit !== undefined) {
+        // the numbers as shown and heard; mid-move (badges hidden) where things are now
+        const list = map.isMoving() ? collect(map).items : shown.current;
+        const item = list[digit - 1];
         if (!item) {
           announce(t("a11yNoNumber", { n: digit }));
           return;
@@ -245,22 +280,38 @@ export function MapKeyboard() {
         fireAt(map, "click", item.point);
         return;
       }
-      if (e.key === "Enter") {
-        e.preventDefault();
+      if (centreKey) {
+        const at = visibleCentre(map);
+        if (!at) {
+          announce(t("a11yCentreCovered"));
+          return;
+        }
         focusReturn.toMap = true;
-        focusCard.current = Date.now();
-        fireAt(map, "click", visibleCentre(map));
-        return;
-      }
-      if (e.key === "ContextMenu" || (e.key === "F10" && e.shiftKey)) {
-        e.preventDefault();
-        focusReturn.toMap = true;
-        fireAt(map, "contextmenu", visibleCentre(map));
+        if (e.key === "Enter") {
+          focusCard.current = Date.now();
+          fireAt(map, "click", at);
+        } else {
+          fireAt(map, "contextmenu", at);
+        }
         return;
       }
       if (e.key === "i" || e.key === "I") {
         e.preventDefault();
         refresh(true);
+        return;
+      }
+      // only while the map has focus (WCAG 2.1.4: single character shortcuts would otherwise
+      // fire on every button a speech input user talks to)
+      if (e.key === "?") {
+        e.preventDefault();
+        setHelp(true);
+      } else if (e.key === "/") {
+        const field = document.querySelector<HTMLInputElement>(
+          ".search-bar input, .panel input, .panel select",
+        );
+        if (!field) return;
+        e.preventDefault();
+        field.focus();
       }
     };
     canvas.addEventListener("keydown", onKey);
@@ -278,6 +329,13 @@ export function MapKeyboard() {
     // search entry a moment later (a new id: this effect starts again), maybe before the
     // lazily loaded card has rendered a heading at all.
     const timer = setInterval(() => {
+      // the user went on meanwhile ("/" to the search): the card doesn't take focus from there
+      const here = document.activeElement;
+      if (here && here !== document.body && here !== map?.getCanvas()) {
+        focusCard.current = 0;
+        clearInterval(timer);
+        return;
+      }
       const heading = document.querySelector<HTMLElement>(".place-header h2");
       if (heading) {
         heading.focus({ preventScroll: true });
@@ -327,26 +385,18 @@ export function MapKeyboard() {
     };
   }, [map]);
 
-  // anywhere: "?" lists the shortcuts, "/" goes to the search box
+  // focus in a field outside the map (Tab or "/" to the search): a card opened from there
+  // later closes back to the search box, not to the map an earlier key left from
   useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.ctrlKey || e.metaKey || e.altKey || e.defaultPrevented || isTyping(e.target)) return;
-      if (document.querySelector("dialog[open]")) return;
-      if (e.key === "?") {
-        e.preventDefault();
-        setHelp(true);
-      } else if (e.key === "/") {
-        const field = document.querySelector<HTMLInputElement>(
-          ".search-bar input, .panel input, .panel select",
-        );
-        if (!field) return;
-        e.preventDefault();
-        field.focus();
+    if (!map) return;
+    const onFocus = (e: FocusEvent) => {
+      if (isTyping(e.target) && !map.getContainer().contains(e.target as Node)) {
+        focusReturn.toMap = false;
       }
     };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, []);
+    window.addEventListener("focusin", onFocus);
+    return () => window.removeEventListener("focusin", onFocus);
+  }, [map]);
 
   const rect = map?.getCanvas().getBoundingClientRect();
   const show = active && !moving && rect;
@@ -369,7 +419,7 @@ export function MapKeyboard() {
           ) : null}
           {items.map((item, i) => (
             <span
-              key={`${item.kind}:${item.name}:${Math.round(item.point.x)}`}
+              key={`${item.kind}:${item.name}:${Math.round(item.point.x)}:${Math.round(item.point.y)}`}
               className={`map-badge${item.kind === "event" ? " event" : ""}`}
               style={{ left: rect.left + item.point.x, top: rect.top + item.point.y }}
             >

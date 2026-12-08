@@ -117,16 +117,79 @@ test("a traffic report gets a number and opens its popup by keyboard", async ({ 
   await expect(canvas).toBeFocused();
 });
 
-test("? lists the shortcuts, / goes to the search, both not while typing", async ({ page }) => {
+test("I says it again, a number with nothing behind it says so", async ({ page }) => {
+  await page.goto(BERLIN);
+  await tabToMap(page);
+  const announcement = page.getByTestId("map-announcement");
+  await expect(announcement).toContainText("shown");
+  const count = page.locator(".map-badge");
+  const n = await count.count();
+  if (n < 9) {
+    await page.keyboard.press(String(n + 1));
+    await expect(announcement).toHaveText(`Nothing with number ${n + 1} in view.`);
+  }
+  await page.keyboard.press("i");
+  await expect(announcement).toContainText(/Zoom 17\. .*shown/);
+});
+
+test("a mouse click on a place opens its card without badges or announcements", async ({
+  page,
+}) => {
+  await page.goto(BERLIN);
+  const canvas = page.locator("canvas.maplibregl-canvas");
+  await expect(canvas).toBeVisible({ timeout: 20_000 });
+  const point = await page.waitForFunction(
+    () => {
+      const map = (
+        window as unknown as {
+          __owmMap?: {
+            loaded(): boolean;
+            queryRenderedFeatures(o: { layers: string[] }): {
+              geometry: { type: string; coordinates: [number, number] };
+            }[];
+            project(c: [number, number]): { x: number; y: number };
+            getCanvas(): HTMLCanvasElement;
+          };
+        }
+      ).__owmMap;
+      if (!map?.loaded()) return undefined;
+      const rect = map.getCanvas().getBoundingClientRect();
+      for (const f of map.queryRenderedFeatures({ layers: ["pois"] })) {
+        if (f.geometry.type !== "Point") continue;
+        const p = map.project(f.geometry.coordinates);
+        const x = rect.left + p.x;
+        const y = rect.top + p.y;
+        if (document.elementFromPoint(x, y) === map.getCanvas()) return { x, y };
+      }
+      return undefined;
+    },
+    null,
+    { timeout: 30_000 },
+  );
+  const { x, y } = (await point.jsonValue()) as { x: number; y: number };
+  await page.mouse.click(x, y);
+  await expect(page.locator(".place-header h2")).toBeVisible({ timeout: 10_000 });
+  await expect(page.locator(".map-badge")).toHaveCount(0);
+  await expect(page.getByTestId("map-announcement")).toHaveText("");
+});
+
+test("? lists the shortcuts and / goes to the search, from the map only", async ({ page }) => {
   await page.goto(BERLIN);
   const search = page.getByRole("combobox", { name: "Search places and addresses" });
   await expect(search).toBeVisible({ timeout: 20_000 });
-  await page.keyboard.press("?");
   const dialog = page.getByRole("dialog", { name: "Keyboard shortcuts" });
+  // not on the page at large (WCAG 2.1.4): the skip link has focus here
+  await page.keyboard.press("Tab");
+  await page.keyboard.press("?");
+  await expect(dialog).toBeHidden();
+
+  const canvas = await tabToMap(page);
+  await page.keyboard.press("?");
   await expect(dialog).toBeVisible();
   await expect(dialog.getByRole("row", { name: /1 – 9.*numbered place/ })).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(dialog).toBeHidden();
+  await expect(canvas).toBeFocused();
 
   await page.keyboard.press("/");
   await expect(search).toBeFocused();

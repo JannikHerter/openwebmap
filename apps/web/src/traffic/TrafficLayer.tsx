@@ -328,6 +328,21 @@ function labelClose(popup: maplibregl.Popup) {
     ?.setAttribute("aria-label", t("close"));
 }
 
+/**
+ * Content that arrives later (the loaded report): MapLibre moves focus into the popup on every
+ * new content. If the user has gone on meanwhile ("/" to the search, typing), it stays there.
+ */
+function replaceContent(popup: maplibregl.Popup, node: Node) {
+  const before = document.activeElement;
+  const elsewhere =
+    before instanceof HTMLElement &&
+    before !== document.body &&
+    !popup.getElement()?.contains(before);
+  popup.setDOMContent(node);
+  labelClose(popup);
+  if (elsewhere && before.isConnected) before.focus({ preventScroll: true });
+}
+
 function flowPopup(p: Record<string, unknown>) {
   const root = el("div", "traffic-popup");
   root.append(el("strong", undefined, `${p.speedKph} km/h`));
@@ -506,15 +521,14 @@ export function TrafficLayer({ visible }: { visible: boolean }) {
         .then((full) => {
           if (request.signal.aborted) return;
           const p = full.properties;
-          popup.setDOMContent(
+          replaceContent(
+            popup,
             eventPopup({ ...p, description: JSON.stringify(p.description ?? []) }),
           );
-          labelClose(popup);
         })
         .catch((err: unknown) => {
           if ((err as Error).name === "AbortError" || request.signal.aborted) return;
-          popup.setDOMContent(el("div", "traffic-popup muted", t("trafficEventGone")));
-          labelClose(popup);
+          replaceContent(popup, el("div", "traffic-popup muted", t("trafficEventGone")));
         });
     };
     const onFlowClick = (e: MapLayerMouseEvent) => {

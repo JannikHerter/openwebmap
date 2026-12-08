@@ -45,6 +45,12 @@ describe("pickItems", () => {
     );
     expect(picked.map((p) => p.point.x)).toEqual([100, 600]);
   });
+
+  it("numbers only the topmost of things drawn on top of each other", () => {
+    const top: MapItem = { kind: "event", name: "A3 – Closed", point: at(200, 100) };
+    const under: MapItem = { kind: "event", name: "A3 – Roadworks", point: at(202, 101) };
+    expect(pickItems([top, under], at(100, 100))).toEqual([top]);
+  });
 });
 
 describe("itemLabel", () => {

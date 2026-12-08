@@ -16,7 +16,7 @@ const SHORTCUTS: ReadonlyArray<{ keys: MessageKey[]; does: MessageKey }> = [
   { keys: ["keyQuestion"], does: "shortcutHelp" },
 ];
 
-/** "?": the keyboard shortcuts. The map ones work while the map has focus (Tab to it). */
+/** "?" on the map: the keyboard shortcuts, which work while the map has focus (Tab to it). */
 export function ShortcutsDialog({ onClose }: { onClose: () => void }) {
   const ref = useRef<HTMLDialogElement>(null);
   useEffect(() => {
@@ -24,6 +24,7 @@ export function ShortcutsDialog({ onClose }: { onClose: () => void }) {
     if (dialog && !dialog.open) dialog.showModal();
   }, []);
   return (
+    // biome-ignore lint/a11y/useKeyWithClickEvents: the backdrop click is a mouse convenience; Escape closes a modal dialog natively
     <dialog
       ref={ref}
       className="shortcuts-dialog"
@@ -33,7 +34,6 @@ export function ShortcutsDialog({ onClose }: { onClose: () => void }) {
         // click on the backdrop closes
         if (e.target === ref.current) ref.current?.close();
       }}
-      onKeyDown={() => {}}
     >
       <h2 id="shortcuts-title">{t("keyboardShortcuts")}</h2>
       <p className="dialog-note">{t("shortcutsMapNote")}</p>

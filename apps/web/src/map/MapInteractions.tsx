@@ -160,6 +160,9 @@ export function MapInteractions() {
       root.addEventListener("keydown", (e) => {
         if (e.key === "Escape") menu.remove();
       });
+      // Windows sends the menu key's own contextmenu on keyup, to the focused menu button: not
+      // the browser's menu on top of ours
+      root.addEventListener("contextmenu", (e) => e.preventDefault());
       menu.setLngLat(lngLat).setDOMContent(root).addTo(map);
     };
 

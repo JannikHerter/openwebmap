@@ -23,7 +23,8 @@ Code: `apps/web/src/map/MapKeyboard.tsx` (DOM, events), `mapA11y.ts` (pure, unit
   needs no second code path, and it can't drift from what a click does.
 - **Centre.** A ring marks the middle of the part of the map no panel covers. **Enter** clicks
   there (place or "what's here" pin); the **Menu key / Shift+F10** opens the right-click menu
-  there (directions from/to here, measure, report a problem).
+  there (directions from/to here, measure, report a problem). With the centre covered (a tall
+  sheet on a phone) both say so instead of acting on a spot nobody sees.
 - **Spoken summary.** After the map stops moving (`idle`, not during the move, as Azure Maps
   advises), a polite live region says the street under the centre, the town, the zoom and
   the numbered list: "Centre: Pariser Platz. Zoom 17. 9 shown: 1: Commerzbank; 2: Berlin
@@ -31,10 +32,15 @@ Code: `apps/web/src/map/MapKeyboard.tsx` (DOM, events), `mapA11y.ts` (pure, unit
 - **Focus.** A card opened by keyboard takes focus on its heading; Escape closes it and focus
   returns to the map (not to the search box, as after a mouse click). A traffic popup gets
   focus on its × (MapLibre's `focusAfterOpen`). Escape closes popups and the context menu,
-  and focus goes back to the map. The canvas has a 3 px focus ring inside its edge.
-- **Shortcuts.** **?** opens a dialog that lists all shortcuts; **/** jumps to the search box.
-  Neither fires while typing in a field. MapLibre's own keys still work: arrows pan, +/−
-  zoom, Shift+arrows rotate/tilt.
+  and focus goes back to the map. Late content (a report that loads, a lazy card) doesn't
+  pull focus back from where the user has gone meanwhile. The canvas has a 3 px focus ring
+  inside its edge.
+- **Shortcuts.** On the map, **?** opens a dialog that lists all shortcuts and **/** jumps to
+  the search box. MapLibre's own keys still work: arrows pan, +/− zoom, Shift+arrows
+  rotate/tilt. Held keys don't repeat (no 30 clicks a second).
+- **Stable numbers.** A number opens what was shown and announced. If the numbering changes
+  without a move (a traffic report comes or goes), the new list is announced. Things drawn on
+  top of each other get one number: a click there only reaches the topmost.
 
 All strings are in `i18n.ts` in four languages.
 
@@ -51,14 +57,15 @@ All strings are in `i18n.ts` in four languages.
 WCAG 2.2 criteria this covers: 2.1.1 Keyboard (POIs and reports were mouse-only), 1.3.1/4.1.2
 (map role and name), 2.4.7/2.4.11 Focus visible / not obscured (canvas ring; the badges
 don't cover focus), 4.1.3 Status messages (summary in a live region), 3.3.2/3.3.5 Help
-(instructions, shortcut list). Single-key shortcuts (2.1.4) are fine: they only work while the
-map has focus (digits, Enter, I), or they are inactive in fields (? and /).
+(instructions, shortcut list). Single-key shortcuts (2.1.4) are fine: all of them (digits, Enter, I, ? and
+/) only work while the map has focus, the exception the criterion allows.
 
 ## Verifying
 
 - `pnpm --filter @openwebmap/web test:e2e -- e2e/keyboard.e2e.ts` (desktop + mobile): Tab to
   the map, numbers open a card and a (mocked) traffic report, Escape returns to the map, Enter
-  and Shift+F10 at the centre, the summary after zooming, ? and /.
+  and Shift+F10 at the centre, the summary after zooming, I, a number with nothing behind it,
+  ? and /, and that a mouse click still closes back to the search box without badges.
 - axe-core (WCAG 2.2 AA + best practice) on the home view: production has 1 moderate finding
   ("region": the `h1`, scale bar and attribution outside landmarks). The branch has the same
   one, nothing new. Tab walk: every focused element shows a focus indicator.
@@ -80,6 +87,10 @@ map has focus (digits, Enter, I), or they are inactive in fields (? and /).
   be nicer; it would replace MapLibre's popup for reports.
 - **"What changed."** The summary lists what's in view after each move. It doesn't say what's
   new compared with before.
+- **Nothing at the centre.** Enter on an empty spot zoomed far out (below 9, where the map
+  doesn't drop a pin) does nothing and says nothing yet.
+- **Navigation.** While navigating the numbers are still shown and read, but clicks (and so
+  they) do nothing.
 
 ## Android (TalkBack)
 

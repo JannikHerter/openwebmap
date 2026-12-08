@@ -7,6 +7,8 @@ import { t } from "../lib/i18n.ts";
 
 /** Number keys 1–9 open them: no more than that at a time (Google Maps and MapML do the same). */
 export const MAX_ITEMS = 9;
+/** Closer than this they're drawn on top of each other: one click target. */
+const OVERLAP_PX = 8;
 
 export type MapItemKind = "event" | "poi" | "place";
 
@@ -24,7 +26,9 @@ export interface MapItem {
 /**
  * The ones to number: nearest to the centre first (where the user is looking, MapML's order
  * too), traffic reports before places at about the same distance (they are what changes), each
- * name once (a long street name or a chain drawn twice at the edge of a tile).
+ * name once (a long street name or a chain drawn twice at the edge of a tile), and one of things
+ * drawn on top of each other: a click there opens only the topmost (the candidates come
+ * topmost first, the sort keeps that order).
  */
 export function pickItems(
   candidates: readonly MapItem[],
@@ -37,12 +41,10 @@ export function pickItems(
   const picked: MapItem[] = [];
   for (const item of sorted) {
     if (picked.length >= max) break;
-    const twin = picked.find(
-      (p) =>
-        p.name === item.name &&
-        p.kind === item.kind &&
-        Math.hypot(p.point.x - item.point.x, p.point.y - item.point.y) < 120,
-    );
+    const twin = picked.find((p) => {
+      const apart = Math.hypot(p.point.x - item.point.x, p.point.y - item.point.y);
+      return apart < OVERLAP_PX || (p.name === item.name && p.kind === item.kind && apart < 120);
+    });
     if (!twin) picked.push(item);
   }
   return picked;
