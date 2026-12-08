@@ -42,6 +42,20 @@ const BIKE_ROUTES: Trip0[] = [
   { name: "Leipzig Hbf → Markkleeberg", from: [12.3833, 51.3455], to: [12.37, 51.278] },
   { name: "Antwerpen C → Mechelen", from: [4.4211, 51.2172], to: [4.4826, 51.0177] },
   { name: "Münster Hbf → Uni (Schloss)", from: [7.6352, 51.9566], to: [7.613, 51.9636] },
+  { name: "Stuttgart Hbf → Esslingen", from: [9.1816, 48.7841], to: [9.3055, 48.7397] },
+  { name: "Dresden Hbf → Pillnitz", from: [13.732, 51.0404], to: [13.8696, 51.0089] },
+  { name: "Nürnberg Hbf → Fürth", from: [11.0826, 49.4458], to: [10.9898, 49.4697] },
+  { name: "Rotterdam C → Delft", from: [4.4686, 51.9244], to: [4.3571, 52.0116] },
+  { name: "Den Haag C → Leiden", from: [4.3245, 52.0809], to: [4.4817, 52.1663] },
+  { name: "Bruxelles Central → Leuven", from: [4.357, 50.8456], to: [4.7157, 50.8812] },
+  { name: "Aachen → Maastricht", from: [6.0912, 50.7678], to: [5.7058, 50.8496] },
+  { name: "Hannover Hbf → Herrenhausen", from: [9.7412, 52.3767], to: [9.6993, 52.3936] },
+  { name: "Heidelberg → Mannheim", from: [8.6758, 49.4037], to: [8.4693, 49.4796] },
+  { name: "Kassel Wilhelmshöhe → Königsplatz", from: [9.4471, 51.3127], to: [9.4977, 51.3155] },
+  { name: "Bonn Hbf → Königswinter", from: [7.0982, 50.7323], to: [7.1924, 50.6837] },
+  { name: "Groningen → Haren", from: [6.5641, 53.2107], to: [6.6043, 53.1735] },
+  { name: "Namur → Dinant", from: [4.8622, 50.4687], to: [4.9122, 50.2612] },
+  { name: "Bremen Hbf → Vegesack", from: [8.8137, 53.0833], to: [8.628, 53.1707] },
 ];
 const WALK_ROUTES: Trip0[] = [
   { name: "Berlin Alex → Brandenburger Tor", from: [13.4132, 52.5219], to: [13.3777, 52.5163] },
@@ -54,6 +68,17 @@ const WALK_ROUTES: Trip0[] = [
   { name: "Frankfurt Hbf → Römer", from: [8.6625, 50.1071], to: [8.6821, 50.1106] },
   { name: "Dresden Hbf → Frauenkirche", from: [13.732, 51.0404], to: [13.7416, 51.0519] },
   { name: "Luxembourg Gare → Place d'Armes", from: [6.1335, 49.6], to: [6.13, 49.611] },
+  { name: "Stuttgart Hbf → Schlossplatz", from: [9.1816, 48.7841], to: [9.1797, 48.7784] },
+  { name: "Rotterdam C → Markthal", from: [4.4686, 51.9244], to: [4.4864, 51.92] },
+  { name: "Leipzig Hbf → Völkerschlachtdenkmal", from: [12.3833, 51.3455], to: [12.4132, 51.3123] },
+  { name: "Gent Sint-Pieters → Gravensteen", from: [3.7106, 51.0359], to: [3.7208, 51.0573] },
+  { name: "Heidelberg Bismarckplatz → Schloss", from: [8.6925, 49.4093], to: [8.7153, 49.4106] },
+  { name: "Nürnberg Hbf → Burg", from: [11.0826, 49.4458], to: [11.0757, 49.4577] },
+  { name: "Aachen Hbf → Dom", from: [6.0912, 50.7678], to: [6.0839, 50.7747] },
+  { name: "Bonn Hbf → Rheinaue", from: [7.0982, 50.7323], to: [7.1495, 50.7151] },
+  { name: "Maastricht station → Vrijthof", from: [5.7058, 50.8496], to: [5.6895, 50.8488] },
+  { name: "Monschau (small town)", from: [6.2442, 50.5545], to: [6.2387, 50.5498] },
+  { name: "Bremen Hbf → Schnoor", from: [8.8137, 53.0833], to: [8.8094, 53.073] },
 ];
 
 const ROUTES: Trip0[] =
@@ -191,8 +216,9 @@ for (const { name, from, to } of ROUTES) {
     const shared = i ? 1 - compare(prepare(r), bestP).ownM / r.lengthM : 1;
     console.log(`  valhalla ${i}: ${fmt(r)}, shared ${(shared * 100).toFixed(0)} % · ${r.names}`);
   }
-  if (valhalla.length >= MAX_ROUTES) {
-    console.log("  (Valhalla gave enough: no extra requests)");
+  // as the app (valhalla.ts fetchRoutes): only when the router gave no choice itself
+  if (valhalla.length > 1) {
+    console.log("  (Valhalla gave a choice: no extra requests)");
     continue;
   }
   const asks = [
