@@ -235,6 +235,20 @@ class PlacesApiTest {
     }
 
     @Test
+    fun `a row shows Creative Commons and public domain photos, not GFDL-only ones`() {
+        fun photo(license: String?, author: String? = "A") = PlacePhoto(kind = "photo", url = "/x", license = license, author = author)
+        assertTrue(creditable(photo("CC BY-SA 3.0")))
+        assertTrue(creditable(photo("CC-BY-SA-4.0")))
+        assertTrue(creditable(photo(" CC0", author = null)))
+        assertTrue(creditable(photo("Public domain", author = null)))
+        assertFalse(creditable(photo("CC BY-SA 3.0", author = null)))
+        assertFalse(creditable(photo(null)))
+        // GFDL-only asks for the licence text, more than a row's credit gives
+        assertFalse(creditable(photo("GFDL")))
+        assertFalse(creditable(photo("GFDL 1.2")))
+    }
+
+    @Test
     fun `credits a photo without a copyright sign in the public domain`() {
         assertEquals("© A · CC BY 4.0 · Wikimedia Commons", photoCredit("A", "CC BY 4.0", "Wikimedia Commons"))
         assertEquals("Public domain · Wikimedia Commons", photoCredit(null, "Public domain", "Wikimedia Commons"))

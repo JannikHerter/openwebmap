@@ -333,7 +333,13 @@ export function reducer(state: AppState, action: Action): AppState {
     case "backFromArea": {
       const { areaCenter: _area, areaFrom, ...rest } = state;
       if (!areaFrom) return state;
-      return { ...rest, view: "category", anchor: areaFrom.place, categories: areaFrom.categories };
+      // (a new array: the list's chips start over, as on Android)
+      return {
+        ...rest,
+        view: "category",
+        anchor: areaFrom.place,
+        categories: [...areaFrom.categories],
+      };
     }
     case "toggleCategory": {
       const has = state.categories.includes(action.category);

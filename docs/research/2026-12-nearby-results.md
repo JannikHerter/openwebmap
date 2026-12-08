@@ -143,8 +143,9 @@ phone. Pointing to the place card alone wasn't either: its lookup is a second re
 fail while the row's thumbnail is cached. This is a reading of the licence texts, not legal
 advice.
 
-Not changed here: GFDL-only files (rare; Commons no longer takes new photos under the GFDL
-alone) would ask for the licence text; the place card has the same question.
+Rows show only Creative Commons and public-domain photos: GFDL-only files (rare; Commons no
+longer takes new photos under the GFDL alone) ask for the licence text, more than a row's credit
+gives. The place card still shows them; it has the same question (not changed here).
 
 ## Open questions
 

@@ -848,6 +848,14 @@ test("nearby list: chips from the results' tags, notable sights first", async ({
   await expect(
     page.locator(".nearby-filters").getByRole("button", { name: "Museum" }),
   ).toBeVisible();
+  // the chips' row scrolls sideways, not the panel the list is in
+  const sideways = await page.locator(".category").evaluate((el) => {
+    let box: HTMLElement | null = el as HTMLElement;
+    while (box && !/auto|scroll/.test(getComputedStyle(box).overflowY)) box = box.parentElement;
+    const panel = box ?? document.documentElement;
+    return panel.scrollWidth - panel.clientWidth;
+  });
+  expect(sideways).toBeLessThanOrEqual(1);
   // thumbnails need a places service with `brief=1`; where there are some, the list credits them
   if (await page.locator(".category .result-thumb").count()) {
     const credits = page.locator(".nearby-photo-credit");
@@ -905,10 +913,17 @@ test("'Search this area' in a place's list: a list of the area, Back and Forward
   await page.goForward();
   await expect(area).toBeVisible();
   await expect(first).toHaveText(areaFirst ?? "", { timeout: 20_000 });
-  // the app's own Back button: to the place's list too (not home)
+  // a chip of the area's (the first is "Nearest first"), then the app's own Back button: to the
+  // place's list too (not home), its chips started over
+  const chips = page.locator(".nearby-filters .chip-button");
+  if ((await chips.count()) > 1) {
+    await chips.nth(1).click();
+    await expect(chips.nth(1)).toHaveAttribute("aria-pressed", "true");
+  }
   await page.getByRole("button", { name: "Back", exact: true }).click();
   await expect(near).toBeVisible();
   await expect(first).toHaveText(nearFirst ?? "", { timeout: 20_000 });
+  await expect(page.locator('.nearby-filters .chip-button[aria-pressed="true"]')).toHaveCount(0);
 });
 
 test("a rotated map gets a compass that turns it north up again", async ({ page, isMobile }) => {

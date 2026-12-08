@@ -199,4 +199,8 @@ it("asks for a branch's media without its brand's item, and shows only creditabl
   expect(creditable({ license: "Public domain" })).toBe(true);
   expect(creditable({ author: "A" })).toBe(false);
   expect(creditable({ license: " CC0" })).toBe(true);
+  expect(creditable({ author: "A", license: "CC-BY-SA-4.0" })).toBe(true);
+  // GFDL-only asks for the licence text, more than a row's credit gives
+  expect(creditable({ author: "A", license: "GFDL" })).toBe(false);
+  expect(creditable({ author: "A", license: "GFDL 1.2" })).toBe(false);
 });

@@ -67,6 +67,9 @@ data class RowMedia(
 
 private val FREE_LICENSE = Regex("""^(cc0|pd\b|public domain)""", RegexOption.IGNORE_CASE)
 
+/** Licences a row credits in full: Creative Commons and the public domain, not GFDL-only (web: `ROW_LICENSE`). */
+private val ROW_LICENSE = Regex("""^(cc[\s-]|cc0|pd\b|public domain)""", RegexOption.IGNORE_CASE)
+
 /** "© author · licence · source"; no "©" in the public domain or under CC0 (web: nearbyRank.ts `photoCredit`). */
 fun photoCredit(author: String?, license: String?, source: String?): String {
     val parts = listOfNotNull(author, license, source?.takeIf { it.isNotEmpty() }).joinToString(" · ")
@@ -74,12 +77,13 @@ fun photoCredit(author: String?, license: String?, source: String?): String {
 }
 
 /**
- * A photo a list may show: one whose credit can be given (a licence, and an author unless it is in
- * the public domain or under CC0), else "© Wikimedia Commons" would name the host (web: `creditable`).
+ * A photo a list may show: one whose credit can be given (a Creative Commons licence, and an author
+ * unless it is in the public domain or under CC0), else "© Wikimedia Commons" would name the host
+ * (web: `creditable`).
  */
 fun creditable(photo: PlacePhoto): Boolean {
     val license = photo.license?.trim().orEmpty()
-    if (license.isEmpty()) return false
+    if (license.isEmpty() || !ROW_LICENSE.containsMatchIn(license)) return false
     return FREE_LICENSE.containsMatchIn(license) || !photo.author.isNullOrBlank()
 }
 

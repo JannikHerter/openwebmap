@@ -251,14 +251,20 @@ export function hasMediaTags(tags: Tags): boolean {
 }
 
 const FREE_LICENSE = /^(cc0|pd\b|public domain)/i;
+/**
+ * Licences whose credit a row gives in full (author, licence, a link): Creative Commons and the
+ * public domain. Not GFDL-only files (they ask for the licence text), nor rarer ones.
+ */
+const ROW_LICENSE = /^(cc[\s-]|cc0|pd\b|public domain)/i;
 
 /**
- * A photo a list may show: one whose credit can be given (a licence, and an author unless it is
- * in the public domain or under CC0), else "© Wikimedia Commons" would name the host instead.
+ * A photo a list may show: one whose credit can be given (a Creative Commons licence, and an
+ * author unless it is in the public domain or under CC0), else "© Wikimedia Commons" would name
+ * the host instead.
  */
 export function creditable(photo: { author?: string; license?: string }): boolean {
   const license = photo.license?.trim();
-  if (!license) return false;
+  if (!license || !ROW_LICENSE.test(license)) return false;
   return FREE_LICENSE.test(license) || !!photo.author?.trim();
 }
 

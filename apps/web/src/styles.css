@@ -3009,6 +3009,8 @@ details[open] > summary:not(.plain)::after {
 /* the nearby list's filters, made from the results' tags: one row that scrolls sideways */
 .nearby-filters {
   display: flex;
+  /* a fieldset is as wide as its content by default: the row, not the panel, scrolls */
+  min-inline-size: 0;
   gap: 6px;
   margin: 8px -16px 0;
   padding: 0 16px 2px;
