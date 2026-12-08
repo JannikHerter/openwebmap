@@ -76,14 +76,16 @@ Wikidata/Wikipedia as the notability signal. That's what we do too.
 - **Thumbnail and one line** (web and Android): for the first 8 rows that have a `wikidata`, `wikipedia`,
   `image` or `wikimedia_commons` tag, `/api/places/v1/media?brief=1` returns a 120 px Commons
   thumbnail (`thumbUrl`) and the Wikidata description (`summary`: "Art museum in Amsterdam").
-  `brief` skips the Panoramax search and the Wikivoyage summary, so it's 2–3 Wikimedia requests
+  `brief` skips the Panoramax search and the Wikivoyage summary, and the Wikipedia summary
+  unless it is needed for a lead image, so it's 2–3 Wikimedia requests
   per place (cached for a day on the server, an hour in the browser). Restaurants rarely have
   any of the four tags, so a restaurant list costs 0–2 such requests.
 - **Attribution of the thumbnails** (see below): under a list with thumbnails, "Photos:
-  Wikimedia Commons (author and licence in each place's details)". Tapping a row opens the
-  place card, whose first photo is the same Commons file (the same request without `brief`;
-  Commons photos come before Panoramax) with "© author · licence · Wikimedia Commons" linked to
-  the file page. On the web the thumbnail's tooltip has the credit too.
+  Wikimedia Commons · authors and licences"; a tap opens each row's "© author · licence ·
+  Wikimedia Commons", linked to the file's page. The credit comes with the row's own answer, so
+  it doesn't depend on the place card's lookup. The place card credits the same first Commons
+  file too, and on the web the thumbnail's tooltip has the credit. No "©" for public domain and
+  CC0 files.
 - **Search this area** after moving the map away from the place the list was opened from (it
   was offered only for lists opened from the home screen). The title becomes "Nearby".
 
@@ -111,10 +113,12 @@ What the licences ask:
 - Wikipedia does the same thing: its search suggestions and link previews show thumbnails with
   no credit, and the credit is one click away on the file page.
 
-So the credit one tap away (the place card, which credits the same file in full and links to
-it), plus a line under the list saying where the photos come from, is a reasonable manner for a
-56 px row. A tooltip alone was not enough: there is no hover on a phone. This is a reading of
-the licence texts, not legal advice.
+So the credit one tap away, in a list under the rows that names each photo's author and
+licence and links to its page, is a reasonable manner for a 56 px row (the 4.0 text names a
+link to the information as an example). A tooltip alone was not enough: there is no hover on a
+phone. Pointing to the place card alone wasn't either: its lookup is a second request that can
+fail while the row's thumbnail is cached. This is a reading of the licence texts, not legal
+advice.
 
 Not changed here: GFDL-only files (rare; Commons no longer takes new photos under the GFDL alone) would ask
 for the licence text; the place card has the same question.

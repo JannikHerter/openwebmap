@@ -3048,6 +3048,19 @@ details[open] > summary:not(.plain)::after {
   margin: 8px 16px;
 }
 
+.nearby-photo-credit summary {
+  cursor: pointer;
+}
+
+.nearby-photo-credit ul {
+  margin: 4px 0 0;
+  padding-left: 16px;
+}
+
+.nearby-photo-credit a {
+  color: inherit;
+}
+
 .charger-filters legend {
   padding: 0 0 4px;
   font-size: 0.82em;

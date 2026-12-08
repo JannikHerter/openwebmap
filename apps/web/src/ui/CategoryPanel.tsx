@@ -1,6 +1,6 @@
 import type { PlaceMediaResponse } from "@openwebmap/shared";
 import type { GeoJSONSource, MapLayerMouseEvent, Map as MapLibreMap } from "maplibre-gl";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   availability,
   fetchCharging,
@@ -34,6 +34,7 @@ import {
   filterOptions,
   hasMediaTags,
   matchesFilters,
+  photoCredit,
 } from "./nearbyRank.ts";
 
 const SOURCE = "owm-nearby";
@@ -164,6 +165,8 @@ interface RowMedia {
   thumb?: string;
   /** Attribution of the picture ("© author · licence · Wikimedia Commons"). */
   credit?: string;
+  /** The picture's page at its source (author, licence, the full file). */
+  sourceUrl?: string;
   summary?: string;
 }
 
@@ -182,15 +185,16 @@ function rowMedia(tags: Record<string, string>): Promise<RowMedia | undefined> {
   const cached = rowMediaCache.get(key);
   if (cached) return cached;
   const loading = fetch(`/api/places/v1/media?${key}`, { signal: withTimeout() })
-    .then((r) => (r.ok ? (r.json() as Promise<PlaceMediaResponse>) : undefined))
-    .then((m): RowMedia | undefined => {
-      if (!m) return undefined;
+    .then((r) => {
+      // a busy or failing server: asked again next time (an empty answer is kept)
+      if (!r.ok) throw new Error(`media ${r.status}`);
+      return r.json() as Promise<PlaceMediaResponse>;
+    })
+    .then((m): RowMedia => {
       const photo = m.photos.find((p) => p.kind === "photo" && p.thumbUrl);
-      const credit = photo
-        ? ["©", [photo.author, photo.license, photo.source].filter(Boolean).join(" · ")].join(" ")
-        : undefined;
       return {
-        ...(photo?.thumbUrl ? { thumb: photo.thumbUrl, credit } : {}),
+        ...(photo?.thumbUrl ? { thumb: photo.thumbUrl, credit: photoCredit(photo) } : {}),
+        ...(photo?.sourceUrl?.startsWith("https://") ? { sourceUrl: photo.sourceUrl } : {}),
         ...(m.summary ? { summary: m.summary } : {}),
       };
     })
@@ -201,6 +205,39 @@ function rowMedia(tags: Record<string, string>): Promise<RowMedia | undefined> {
   rowMediaCache.set(key, loading);
   if (rowMediaCache.size > 300) rowMediaCache.delete(rowMediaCache.keys().next().value as string);
   return loading;
+}
+
+/**
+ * Under a list with thumbnails: where they are from, and each one's author and licence a tap
+ * away (with a link to its page), independent of the place card's own lookup.
+ */
+function PhotoCredits({ places, media }: { places: Place[]; media: Map<string, RowMedia> }) {
+  const credited = places.flatMap((p) => {
+    const m = media.get(p.id);
+    return m?.thumb && m.credit
+      ? [{ id: p.id, name: p.name, credit: m.credit, url: m.sourceUrl }]
+      : [];
+  });
+  if (!credited.length) return null;
+  return (
+    <details className="muted small nearby-photo-credit">
+      <summary>{t("nearbyPhotoCredit")}</summary>
+      <ul>
+        {credited.map((c) => (
+          <li key={c.id}>
+            {c.name}:{" "}
+            {c.url ? (
+              <a href={c.url} target="_blank" rel="noopener noreferrer">
+                {c.credit}
+              </a>
+            ) : (
+              c.credit
+            )}
+          </li>
+        ))}
+      </ul>
+    </details>
+  );
 }
 
 /** Pictures and one-liners for the first rows that have a Wikidata item, article or photo. */
@@ -335,16 +372,19 @@ export function CategoryPanel() {
   const [chargerFilters, setChargerFilters] = useState<ReadonlySet<ChargerFilter>>(new Set());
   const [filters, setFilters] = useState<ReadonlySet<FilterKey>>(new Set());
   const [nearestFirst, setNearestFirst] = useState(false);
-  /** Searched around the map's middle after moving away from the anchor ("Search this area"). */
-  const [areaSearch, setAreaSearch] = useState(false);
+  /** Where "Search this area" asked for, while the list drops the place it was opened from. */
+  const areaCenter = useRef<LngLat | undefined>(undefined);
   // notable first only where people choose (restaurants, sights), not for a cash machine
   const ranked = defs.length > 0 && defs.every((d) => d.ranked);
 
   // search centre: the anchor, or the map centre when opened from the home screen
   useEffect(() => {
-    setAreaSearch(false);
     setMoved(false);
-    if (anchor) {
+    if (!anchor && areaCenter.current) {
+      // "Search this area" from a place's list: its middle, as the user left the map
+      setCenter(areaCenter.current);
+      areaCenter.current = undefined;
+    } else if (anchor) {
       setCenter(anchor.lngLat);
       map?.easeTo({
         center: anchor.lngLat,
@@ -616,7 +656,7 @@ export function CategoryPanel() {
     };
   }, [map, defs]);
 
-  const title = anchor && !areaSearch ? nearbyTitle(anchor) : t("nearby");
+  const title = anchor ? nearbyTitle(anchor) : t("nearby");
 
   return (
     <section className="category">
@@ -701,9 +741,12 @@ export function CategoryPanel() {
           onClick={() => {
             if (!map) return;
             const c = map.getCenter();
-            setCenter([c.lng, c.lat]);
             setMoved(false);
-            if (anchor) setAreaSearch(true);
+            if (anchor) {
+              // the list is about the area now, not the place (a page of its own: Back returns)
+              areaCenter.current = [c.lng, c.lat];
+              dispatch({ type: "dropCategoryAnchor" });
+            } else setCenter([c.lng, c.lat]);
           }}
         >
           <Icon name="search" size={16} /> {t("searchThisArea")}
@@ -794,10 +837,7 @@ export function CategoryPanel() {
           );
         })}
       </ul>
-      {/* the thumbnails' source; each one's author and licence is on the place's card, one tap away */}
-      {visible.some((p) => media.get(p.id)?.thumb) ? (
-        <p className="muted small nearby-photo-credit">{t("nearbyPhotoCredit")}</p>
-      ) : null}
+      <PhotoCredits places={visible} media={media} />
     </section>
   );
 }

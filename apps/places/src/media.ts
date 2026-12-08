@@ -103,6 +103,7 @@ async function loadMedia(q: MediaQuery, deps: MediaDeps): Promise<PlaceMediaResp
   const files = [...tagged.files];
   let wikipedia = parseWikipediaTag(q.wikipedia);
   let wikidataDescription: string | undefined;
+  let descriptionLang: string | undefined;
   let wikivoyage: { lang: string; title: string } | undefined;
 
   const wikidataTag = /^Q\d+$/.test(q.wikidata ?? "") ? q.wikidata : undefined;
@@ -116,8 +117,9 @@ async function loadMedia(q: MediaQuery, deps: MediaDeps): Promise<PlaceMediaResp
     );
   // the article the OSM tags name: asked for right away, not after Wikidata (one round trip
   // less on a cold cache); used if Wikidata doesn't name one in the user's language
+  // (a list row only needs it to find the Wikidata item: it shows no description)
   const tagArticle = wikipedia;
-  const tagSummary = tagArticle ? summaryOf(tagArticle) : undefined;
+  const tagSummary = tagArticle && (!q.brief || !wikidataTag) ? summaryOf(tagArticle) : undefined;
   const [item, panoramax] = await Promise.all([
     (async () => {
       // without a wikidata tag: the item of the article the wikipedia tag names
@@ -145,6 +147,7 @@ async function loadMedia(q: MediaQuery, deps: MediaDeps): Promise<PlaceMediaResp
     const wd = parseWikidata(item.json as Parameters<typeof parseWikidata>[0], q.lang);
     files.push(...wd.images);
     wikidataDescription = wd.description;
+    descriptionLang = wd.descriptionLang;
     // the article in the user's language beats the OSM tag's (often the local language)
     if (wd.wikipedia && (wd.wikipedia.lang === q.lang || !wikipedia)) wikipedia = wd.wikipedia;
     wikivoyage = wd.wikivoyage;
@@ -156,12 +159,14 @@ async function loadMedia(q: MediaQuery, deps: MediaDeps): Promise<PlaceMediaResp
     tagArticle &&
     article.lang === tagArticle.lang &&
     article.title.replaceAll("_", " ") === tagArticle.title.replaceAll("_", " ");
-  const summaryPromise = article
-    ? sameArticle && tagSummary
-      ? tagSummary
-      : summaryOf(article)
-    : undefined;
   const ownPicture = files.length > 0;
+  // a list row wants the article only for its lead image, when there is no picture of its own
+  const summaryPromise =
+    article && (!q.brief || !ownPicture)
+      ? sameArticle && tagSummary
+        ? tagSummary
+        : summaryOf(article)
+      : undefined;
   // No picture of its own (many villages' items have no P18): the article's lead image
   if (!ownPicture && summaryPromise) {
     const image = wikipediaSummaryImage((await summaryPromise) ?? {});
@@ -234,7 +239,8 @@ async function loadMedia(q: MediaQuery, deps: MediaDeps): Promise<PlaceMediaResp
     });
 
   const result: PlaceMediaResponse = { photos };
-  if (wikidataDescription)
+  // a row's line in the user's language only (an English line under a French list looks broken)
+  if (wikidataDescription && descriptionLang === q.lang)
     result.summary = wikidataDescription.charAt(0).toUpperCase() + wikidataDescription.slice(1);
   const parsed = summary ? parseWikipediaSummary(summary) : undefined;
   if (parsed && wikipedia) {

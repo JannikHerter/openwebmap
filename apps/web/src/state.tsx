@@ -105,6 +105,8 @@ export type Action =
   | { type: "showPlace"; place: Place }
   /** Open the nearby view with one category, optionally around a place. */
   | { type: "showCategory"; category: CategoryId; anchor?: Place }
+  /** "Search this area" in a list opened from a place: the list is about the map's area now. */
+  | { type: "dropCategoryAnchor" }
   /** Add/remove a category in the nearby view. */
   | { type: "toggleCategory"; category: CategoryId }
   | { type: "showTraffic" }
@@ -304,6 +306,11 @@ export function reducer(state: AppState, action: Action): AppState {
         categories: [action.category],
         ...(action.anchor ? { anchor: action.anchor } : {}),
       };
+    }
+    case "dropCategoryAnchor": {
+      // a new page for history (`pageKey`): Back returns to the list around the place
+      const { anchor: _anchor, ...rest } = state;
+      return rest;
     }
     case "toggleCategory": {
       const has = state.categories.includes(action.category);

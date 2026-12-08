@@ -199,6 +199,7 @@ class PlacesApiTest {
         assertEquals("/api/places/v1/image/c120", row.thumb)
         assertEquals("© A. Author · CC BY-SA 4.0 · Wikimedia Commons", row.credit)
         assertEquals("Cathedral in Cologne", row.summary)
+        assertEquals("https://commons.wikimedia.org/c", row.sourceUrl)
         val asked = http.to("/api/places/v1/media").single().query.toMap()
         assertEquals("1", asked["brief"])
         assertEquals("Q4176", asked["wikidata"])
@@ -206,10 +207,17 @@ class PlacesApiTest {
     }
 
     @Test
-    fun `a row with neither a thumbnail nor a line gets nothing`() = runTest {
+    fun `a row with neither a thumbnail nor a line gets an empty answer, a failure none`() = runTest {
         http.on("/api/places/v1/media") { ok("""{"photos":[{"kind":"street","url":"/api/places/v1/image/s","thumbUrl":"/api/places/v1/image/s1"}]}""") }
-        assertNull(api.rowMedia(dom.tags))
+        assertTrue(api.rowMedia(dom.tags)!!.isEmpty)
         http.on("/api/places/v1/media") { HttpResponse(502, "") }
         assertNull(api.rowMedia(dom.tags))
+    }
+
+    @Test
+    fun `credits a photo without a copyright sign in the public domain`() {
+        assertEquals("© A · CC BY 4.0 · Wikimedia Commons", photoCredit("A", "CC BY 4.0", "Wikimedia Commons"))
+        assertEquals("Public domain · Wikimedia Commons", photoCredit(null, "Public domain", "Wikimedia Commons"))
+        assertEquals("CC0 · Wikimedia Commons", photoCredit(null, "CC0", "Wikimedia Commons"))
     }
 }

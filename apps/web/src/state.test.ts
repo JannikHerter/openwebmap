@@ -1,10 +1,24 @@
 import { describe, expect, it } from "vitest";
+import { pageKey } from "./lib/url.ts";
 import type { Place } from "./search/photon.ts";
 import { activeTrack, initialState, isLoop, reducer, routeRequestKey, tripKey } from "./state.tsx";
 
 const place = (lon: number, name = `p${lon}`): Place => ({ id: name, name, lngLat: [lon, 51] });
 
 describe("reducer", () => {
+  it("'Search this area' in a place's list is a list of the area, a page of its own", () => {
+    const around = reducer(initialState, {
+      type: "showCategory",
+      category: "restaurant",
+      anchor: place(7),
+    });
+    const area = reducer(around, { type: "dropCategoryAnchor" });
+    expect(area.view).toBe("category");
+    expect(area.categories).toEqual(["restaurant"]);
+    expect(area.anchor).toBeUndefined();
+    expect(pageKey(area)).not.toBe(pageKey(around));
+  });
+
   it("setting a waypoint opens directions and clears old routes", () => {
     const s = reducer(
       { ...initialState, routes: [{} as never], routeStatus: "ready" },

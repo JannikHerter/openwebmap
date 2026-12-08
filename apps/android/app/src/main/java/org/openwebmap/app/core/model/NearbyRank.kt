@@ -107,13 +107,19 @@ fun filterOptions(
     fun offer(f: NearbyFilter, n: Int, min: Int) = f in active || (n >= min && n < total && labelled(f))
     val out = ArrayList<FilterOption>()
     val kinds = places.map { kindOf(it.category) }.filter { it.isNotEmpty() }.groupingBy { it }.eachCount()
-    if (kinds.size > 1) {
+    val shownKinds = if (kinds.size > 1) {
         kinds.entries.sortedWith(compareByDescending<Map.Entry<String, Int>> { it.value }.thenBy { it.key })
             .map { FilterOption(NearbyFilter(FilterGroup.KIND, it.key), it.value) }
             .filter { offer(it.filter, it.count, 2) }
             .take(MAX_KINDS)
-            .forEach { out += it }
+            .toMutableList()
+    } else {
+        mutableListOf()
     }
+    // an active kind stays too (else "Search this area" in a park-only area keeps filtering for
+    // museums, with no chip left to switch that off)
+    for (f in active) if (f.group == FilterGroup.KIND && shownKinds.none { it.filter == f }) shownKinds += FilterOption(f, kinds[f.value] ?: 0)
+    out += shownKinds
     for (a in NearbyAttr.entries) {
         val f = NearbyFilter(FilterGroup.ATTR, a.name)
         val n = places.count { a.test(it.tags) }
@@ -132,8 +138,13 @@ fun filterOptions(
 }
 
 /** Whether the places service may have a picture or a line for this place (nearbyRank.ts `hasMediaTags`). */
-fun hasMediaTags(tags: Map<String, String>): Boolean =
-    !tags["wikidata"].isNullOrEmpty() || !tags["wikipedia"].isNullOrEmpty() || !tags["image"].isNullOrEmpty() || !tags["wikimedia_commons"].isNullOrEmpty()
+fun hasMediaTags(tags: Map<String, String>): Boolean {
+    val article = !tags["wikipedia"].isNullOrEmpty()
+    // a branch's wikidata without an article is often the brand's item (as in `notability`):
+    // the chain's photo and "fast food restaurant chain" would describe another place
+    val ownItem = !tags["wikidata"].isNullOrEmpty() && (article || tags["brand"].isNullOrEmpty())
+    return ownItem || article || !tags["image"].isNullOrEmpty() || !tags["wikimedia_commons"].isNullOrEmpty()
+}
 
 /** Rows that get a picture: the first few of the list (a list of 50 is no 50 requests; web: `MAX_ROW_MEDIA`). */
 const val MAX_ROW_MEDIA = 8

@@ -90,7 +90,17 @@ class NearbyRankTest {
     fun `asks for pictures of the first eight places that link to something`() {
         assertTrue(hasMediaTags(mapOf("image" to "https://x")))
         assertFalse(hasMediaTags(mapOf("brand:wikidata" to "Q1", "wikidata" to "")))
+        // a branch tagged with its brand's item: the chain's photo would be of another branch
+        assertFalse(hasMediaTags(mapOf("brand" to "McDonald's", "wikidata" to "Q38076")))
+        assertTrue(hasMediaTags(curry36))
         val list = (1..20).map { place("p$it", tags = if (it % 2 == 0) mapOf("wikidata" to "Q$it") else emptyMap()) }
         assertEquals((1..8).map { "p${it * 2}" }, rowMediaWanted(list) { it.tags }.map { it.id })
+    }
+
+    @Test
+    fun `keeps a kind chip that is on, also where the list has only one kind left`() {
+        val parks = listOf(place("a", "leisure=park"), place("b", "leisure=park"))
+        val museum = NearbyFilter(FilterGroup.KIND, "museum")
+        assertEquals(listOf(museum), filterOptions(parks, setOf(museum)).map { it.filter })
     }
 }

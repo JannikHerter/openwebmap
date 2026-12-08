@@ -156,6 +156,8 @@ export function parseWikidata(
 ): {
   images: string[];
   description?: string;
+  /** The language of `description` (it falls back to English, then German). */
+  descriptionLang?: string;
   wikipedia?: { lang: string; title: string };
   wikivoyage?: { lang: string; title: string };
 } {
@@ -165,12 +167,15 @@ export function parseWikidata(
     .map((c) => c.mainsnak?.datavalue?.value)
     .filter((v): v is string => typeof v === "string")
     .map((v) => `File:${v}`);
-  const description =
-    entity.descriptions?.[lang]?.value ??
-    entity.descriptions?.en?.value ??
-    entity.descriptions?.de?.value;
   const result: ReturnType<typeof parseWikidata> = { images };
-  if (description) result.description = description;
+  for (const l of [lang, "en", "de"]) {
+    const description = entity.descriptions?.[l]?.value;
+    if (description) {
+      result.description = description;
+      result.descriptionLang = l;
+      break;
+    }
+  }
   for (const l of [lang, "en", "de", "nl", "fr"]) {
     const link = entity.sitelinks?.[`${l}wiki`];
     if (link) {

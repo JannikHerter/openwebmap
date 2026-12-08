@@ -181,13 +181,21 @@ export function filterOptions(
     const k = kindOf(p.category);
     if (k) kinds.set(k, (kinds.get(k) ?? 0) + 1);
   }
-  if (kinds.size > 1) {
-    const shownKinds = [...kinds]
-      .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
-      .filter(([k, n]) => offer("kind", k, n, 2))
-      .slice(0, MAX_KINDS);
-    for (const [k, n] of shownKinds) push("kind", k, n);
+  const shownKinds =
+    kinds.size > 1
+      ? [...kinds]
+          .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
+          .filter(([k, n]) => offer("kind", k, n, 2))
+          .slice(0, MAX_KINDS)
+      : [];
+  // an active kind stays too (else "Search this area" in a park-only area keeps filtering for
+  // museums, with no chip left to switch that off)
+  for (const key of active) {
+    const [group, value] = parse(key);
+    if (group === "kind" && !shownKinds.some(([k]) => k === value))
+      shownKinds.push([value, kinds.get(value) ?? 0]);
   }
+  for (const [k, n] of shownKinds) push("kind", k, n);
   for (const a of ATTR_ORDER) {
     const n = count("attr", a);
     if (offer("attr", a, n, 1)) push("attr", a, n);
@@ -211,5 +219,15 @@ export function filterOptions(
 
 /** Tags that name a picture or an article the places service can make a thumbnail of. */
 export function hasMediaTags(tags: Tags): boolean {
-  return !!(tags?.wikidata || tags?.wikipedia || tags?.image || tags?.wikimedia_commons);
+  if (!tags) return false;
+  // a branch's wikidata without an article is often the brand's item (as in `notability`):
+  // the chain's photo and "fast food restaurant chain" would describe another place
+  const ownItem = !!tags.wikidata && (!!tags.wikipedia || !tags.brand);
+  return !!(ownItem || tags.wikipedia || tags.image || tags.wikimedia_commons);
+}
+
+/** "© author · licence · source"; no "©" for a picture in the public domain or under CC0. */
+export function photoCredit(photo: { author?: string; license?: string; source?: string }): string {
+  const parts = [photo.author, photo.license, photo.source].filter(Boolean).join(" · ");
+  return /^(cc0|pd\b|public domain)/i.test(photo.license ?? "") ? parts : `© ${parts}`;
 }

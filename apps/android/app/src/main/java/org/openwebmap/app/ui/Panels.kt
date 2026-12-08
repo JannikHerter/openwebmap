@@ -704,7 +704,8 @@ private fun CategoryPanel(vm: AppViewModel, ui: UiState, fix: Fix?) {
                         place,
                         (categoryOf(place, ui.categories) ?: ui.categories.firstOrNull())?.icon ?: R.drawable.ic_pin,
                         onClick = { vm.showPlace(place) },
-                        trailing = (near?.lngLat ?: fix?.lngLat)?.let { formatDistance(distanceM(it, place.lngLat), locale) },
+                        // from where the list was searched, as it is ordered (web: the search centre)
+                        trailing = (near?.lngLat ?: ui.categoryAt ?: fix?.lngLat)?.let { formatDistance(distanceM(it, place.lngLat), locale) },
                         action = extra?.thumb?.let { path -> { RowThumb(vm, path) } },
                         extra = {
                             summary?.let { Text(it, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.testTag("rowSummary")) }
@@ -717,15 +718,9 @@ private fun CategoryPanel(vm: AppViewModel, ui: UiState, fix: Fix?) {
                     )
                 }
             }
-            // the thumbnails' source; each one's author and licence is on the place's card, one tap away
-            if (shown.any { media[it.id]?.thumb != null }) item(key = "photoCredit") {
-                Text(
-                    stringResource(R.string.nearbyPhotoCredit),
-                    Modifier.padding(horizontal = 16.dp, vertical = 8.dp).testTag("nearbyPhotoCredit"),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
+            // the thumbnails' source, and each one's author and licence a tap away
+            val credited = shown.mapNotNull { p -> media[p.id]?.takeIf { it.thumb != null && it.credit != null }?.let { p to it } }
+            if (credited.isNotEmpty()) item(key = "photoCredit") { PhotoCredits(credited) }
         }
     }
 }
@@ -751,7 +746,35 @@ private fun rowMedia(vm: AppViewModel, shown: List<Place>): Map<String, RowMedia
     return media
 }
 
-/** A row's photo (56 dp, cropped square); its credit is on the place's card. Nothing while it loads or when it fails. */
+/**
+ * Under a list with thumbnails: where they are from, and on a tap each one's author and licence,
+ * opening its page (web: CategoryPanel.tsx `PhotoCredits`).
+ */
+@Composable
+private fun PhotoCredits(credited: List<Pair<Place, RowMedia>>) {
+    val context = LocalContext.current
+    var open by rememberSaveable { mutableStateOf(false) }
+    Column(Modifier.fillMaxWidth().testTag("nearbyPhotoCredit")) {
+        Text(
+            stringResource(R.string.nearbyPhotoCredit),
+            Modifier.fillMaxWidth().clickable(role = Role.Button) { open = !open }.heightIn(min = 48.dp).padding(horizontal = 16.dp, vertical = 12.dp),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        if (open) for ((place, m) in credited) {
+            val url = m.sourceUrl
+            Text(
+                "${place.name.take(60)}: ${m.credit}",
+                Modifier.fillMaxWidth().then(if (url != null) Modifier.clickable(role = Role.Button) { openPage(context, url) } else Modifier)
+                    .heightIn(min = 40.dp).padding(horizontal = 16.dp, vertical = 8.dp),
+                style = MaterialTheme.typography.bodySmall,
+                color = if (url != null) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
+}
+
+/** A row's photo (56 dp, cropped square); its credit is under the list. Nothing while it loads or when it fails. */
 @Composable
 private fun RowThumb(vm: AppViewModel, path: String) {
     val px = with(LocalDensity.current) { 56.dp.roundToPx() }

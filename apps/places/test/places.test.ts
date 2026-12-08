@@ -207,12 +207,31 @@ describe("getMedia", () => {
         },
       },
     );
-    expect(fetched.some((u) => /panoramax|wikivoyage/.test(u))).toBe(false);
+    // the item has a picture of its own: no article needed for a lead image
+    expect(fetched.some((u) => /panoramax|wikivoyage|wikipedia/.test(u))).toBe(false);
     const photo = media.photos[0];
     expect(photo?.source).toBe("Wikimedia Commons");
     const thumb = new URL(photo?.thumbUrl ?? "", "http://x").searchParams.get("src") ?? "";
     expect(thumb).toMatch(/\/120px-/);
     expect(media.summary).toMatch(/^[A-ZÄÖÜ]/);
+  });
+
+  it("gives a list row no line in another language", async () => {
+    const media = await getMedia(
+      { wikidata: "Q153852", lang: "fr", brief: true },
+      {
+        userAgent: "test",
+        secret: "s",
+        publicPrefix: "/api/places",
+        fetchJson: async (url) => {
+          if (url.includes("wikidata.org")) return fixture("wikidata-entity.json");
+          if (url.includes("prop=imageinfo")) return fixture("commons-imageinfo.json");
+          throw new Error(`unexpected ${url}`);
+        },
+      },
+    );
+    expect(media.photos.length).toBeGreaterThan(0);
+    expect(media.summary).toBeUndefined();
   });
 
   const answer =

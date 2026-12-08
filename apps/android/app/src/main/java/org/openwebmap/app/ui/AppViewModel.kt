@@ -1176,15 +1176,14 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     /**
      * A nearby list row's thumbnail and one line (web: CategoryPanel.tsx `useRowMedia`); null
-     * offline, without an answer or with nothing to show. Called on the main thread.
+     * offline, without an answer or with nothing to show. An answer is kept, an empty one too
+     * (a chip toggled doesn't ask again); a failed request is asked again next time. Main thread.
      */
     suspend fun rowMedia(place: Place): RowMedia? {
         if (c.offlineActive || c.searchHttp.answersOnPhone()) return null
         val key = listOf("wikidata", "wikipedia", "image", "wikimedia_commons").joinToString("|") { place.tags[it].orEmpty() } + "|" + strings.language
-        rowMediaCache[key]?.let { return it }
-        val media = c.placeInfo.rowMedia(place.tags) ?: return null
-        rowMediaCache[key] = media
-        return media
+        val media = rowMediaCache[key] ?: c.placeInfo.rowMedia(place.tags)?.also { rowMediaCache[key] = it } ?: return null
+        return media.takeUnless { it.isEmpty }
     }
 
     fun onMapLongPress(at: LngLat) {
@@ -1336,8 +1335,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 var usedKm = radiusKm
                 for (r in listOf(radiusKm, radiusKm * 5, 25.0).map { it.coerceAtMost(25.0) }.distinct()) {
                     usedKm = r
-                    // several categories in one question (the web app's 50 then)
-                    answer = c.geocoder.findNearby(center, categories.flatMap { it.osmTags }.distinct(), r, limit = if (categories.size > 1) 50 else 30)
+                    // as many as the web app asks for: the order (notable first) and the tag
+                    // chips are made from them
+                    answer = c.geocoder.findNearby(center, categories.flatMap { it.osmTags }.distinct(), r, limit = 50)
                     if (answer.places.size >= 3) break
                 }
                 // stations and car parks of the live feeds the search index doesn't know (not

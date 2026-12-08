@@ -6,6 +6,7 @@ import {
   hasMediaTags,
   matchesFilters,
   notability,
+  photoCredit,
   relevance,
 } from "./nearbyRank.ts";
 
@@ -106,6 +107,13 @@ describe("filters", () => {
     );
   });
 
+  it("keeps a kind chip that is on, also where the list has only one kind left", () => {
+    const parks = [{ category: "leisure=park" }, { category: "leisure=park" }];
+    expect(filterOptions(parks, new Set<FilterKey>(["kind:museum"])).map((o) => o.key)).toEqual([
+      "kind:museum",
+    ]);
+  });
+
   it("leaves out values without a name in the user's language", () => {
     const options = filterOptions(places, new Set(), (group) => group !== "kind");
     expect(options.some((o) => o.group === "kind")).toBe(false);
@@ -139,4 +147,19 @@ it("knows which tags can give a thumbnail", () => {
   expect(hasMediaTags({ image: "File:x.jpg" })).toBe(true);
   expect(hasMediaTags(PRIMO)).toBe(false);
   expect(hasMediaTags(undefined)).toBe(false);
+  // a branch tagged with its brand's item: the chain's photo would be of another branch
+  expect(hasMediaTags({ brand: "McDonald's", wikidata: "Q38076" })).toBe(false);
+  expect(hasMediaTags({ brand: "Curry 36", wikidata: "Q1", wikipedia: "de:Curry 36" })).toBe(true);
+});
+
+it("credits a photo's author and licence, without a © in the public domain", () => {
+  expect(
+    photoCredit({ author: "A. Author", license: "CC BY-SA 4.0", source: "Wikimedia Commons" }),
+  ).toBe("© A. Author · CC BY-SA 4.0 · Wikimedia Commons");
+  expect(photoCredit({ license: "Public domain", source: "Wikimedia Commons" })).toBe(
+    "Public domain · Wikimedia Commons",
+  );
+  expect(photoCredit({ license: "CC0", source: "Wikimedia Commons" })).toBe(
+    "CC0 · Wikimedia Commons",
+  );
 });

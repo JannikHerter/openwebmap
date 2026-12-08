@@ -288,7 +288,7 @@
     <string name="sights">Things to do</string>
     <string name="museum">Museums</string>
     <string name="sortNearest">Nearest first</string>
-    <string name="nearbyPhotoCredit">Photos: Wikimedia Commons (author and licence in each place\'s details)</string>
+    <string name="nearbyPhotoCredit">Photos: Wikimedia Commons · authors and licences</string>
     <string name="filterVegetarian">Vegetarian</string>
     <string name="filterVegan">Vegan</string>
     <string name="filterGlutenFree">Gluten-free</string>
