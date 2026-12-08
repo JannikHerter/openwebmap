@@ -130,3 +130,14 @@ fun filterOptions(
     out += shown
     return out
 }
+
+/** Whether the places service may have a picture or a line for this place (nearbyRank.ts `hasMediaTags`). */
+fun hasMediaTags(tags: Map<String, String>): Boolean =
+    !tags["wikidata"].isNullOrEmpty() || !tags["wikipedia"].isNullOrEmpty() || !tags["image"].isNullOrEmpty() || !tags["wikimedia_commons"].isNullOrEmpty()
+
+/** Rows that get a picture: the first few of the list (a list of 50 is no 50 requests; web: `MAX_ROW_MEDIA`). */
+const val MAX_ROW_MEDIA = 8
+
+/** The places of a list that get a picture and a line: the first ones that link to something. */
+fun <T> rowMediaWanted(places: List<T>, tags: (T) -> Map<String, String>): List<T> =
+    places.asSequence().filter { hasMediaTags(tags(it)) }.take(MAX_ROW_MEDIA).toList()

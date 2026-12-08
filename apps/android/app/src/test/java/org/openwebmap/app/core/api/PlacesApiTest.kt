@@ -183,4 +183,33 @@ class PlacesApiTest {
         http.on("/api/places/v1/radar/frames") { HttpResponse(502, "") }
         assertNull(api.radarFrames())
     }
+
+    @Test
+    fun `a list row asks briefly and takes the first photo's thumbnail, its credit and Wikidata's line`() = runTest {
+        http.on("/api/places/v1/media") {
+            ok(
+                """{"photos":[
+                {"kind":"photo","url":"/api/places/v1/image/a","sourceUrl":"https://commons.wikimedia.org/a","source":"Wikimedia Commons"},
+                {"kind":"photo","url":"/api/places/v1/image/b","thumbUrl":"https://evil.example/t.jpg","sourceUrl":"https://commons.wikimedia.org/b","source":"Wikimedia Commons"},
+                {"kind":"photo","url":"/api/places/v1/image/c","thumbUrl":"/api/places/v1/image/c120","author":"A. Author","license":"CC BY-SA 4.0","sourceUrl":"https://commons.wikimedia.org/c","source":"Wikimedia Commons"}],
+                "summary":"Cathedral in Cologne"}""",
+            )
+        }
+        val row = api.rowMedia(dom.tags)!!
+        assertEquals("/api/places/v1/image/c120", row.thumb)
+        assertEquals("© A. Author · CC BY-SA 4.0 · Wikimedia Commons", row.credit)
+        assertEquals("Cathedral in Cologne", row.summary)
+        val asked = http.to("/api/places/v1/media").single().query.toMap()
+        assertEquals("1", asked["brief"])
+        assertEquals("Q4176", asked["wikidata"])
+        assertNull(asked["lat"])
+    }
+
+    @Test
+    fun `a row with neither a thumbnail nor a line gets nothing`() = runTest {
+        http.on("/api/places/v1/media") { ok("""{"photos":[{"kind":"street","url":"/api/places/v1/image/s","thumbUrl":"/api/places/v1/image/s1"}]}""") }
+        assertNull(api.rowMedia(dom.tags))
+        http.on("/api/places/v1/media") { HttpResponse(502, "") }
+        assertNull(api.rowMedia(dom.tags))
+    }
 }

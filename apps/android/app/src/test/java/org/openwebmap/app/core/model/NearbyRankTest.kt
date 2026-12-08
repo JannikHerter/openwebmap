@@ -85,4 +85,12 @@ class NearbyRankTest {
         assertEquals(listOf("burger"), places.filter { matchesFilters(it, pizzaOrBurger + outdoor) }.map { it.id })
         assertTrue(matchesFilters(place("m", "tourism=museum"), setOf(NearbyFilter(FilterGroup.KIND, "museum"))))
     }
+
+    @Test
+    fun `asks for pictures of the first eight places that link to something`() {
+        assertTrue(hasMediaTags(mapOf("image" to "https://x")))
+        assertFalse(hasMediaTags(mapOf("brand:wikidata" to "Q1", "wikidata" to "")))
+        val list = (1..20).map { place("p$it", tags = if (it % 2 == 0) mapOf("wikidata" to "Q$it") else emptyMap()) }
+        assertEquals((1..8).map { "p${it * 2}" }, rowMediaWanted(list) { it.tags }.map { it.id })
+    }
 }

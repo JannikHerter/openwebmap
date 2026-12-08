@@ -4,6 +4,7 @@ import android.content.Intent
 import android.net.Uri
 import androidx.annotation.DrawableRes
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -45,17 +46,24 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -77,8 +85,10 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.repeatOnLifecycle
 import java.util.Locale
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import org.openwebmap.app.R
 import org.openwebmap.app.core.api.DEPARTURES_REFRESH_MS
+import org.openwebmap.app.core.api.RowMedia
 import org.openwebmap.app.core.api.freeLabel
 import org.openwebmap.app.core.api.isTransitStop
 import org.openwebmap.app.core.api.upcoming
@@ -86,26 +96,28 @@ import org.openwebmap.app.core.geo.LngLat
 import org.openwebmap.app.core.geo.distanceM
 import org.openwebmap.app.core.model.Category
 import org.openwebmap.app.core.model.ChargerFilter
-import org.openwebmap.app.core.model.Fix
 import org.openwebmap.app.core.model.FilterGroup
+import org.openwebmap.app.core.model.Fix
+import org.openwebmap.app.core.model.MAX_ROW_MEDIA
 import org.openwebmap.app.core.model.NearbyAttr
 import org.openwebmap.app.core.model.NearbyFilter
-import org.openwebmap.app.core.model.filterOptions
-import org.openwebmap.app.core.text.cuisineLabel
-import org.openwebmap.app.core.text.kindLabel
 import org.openwebmap.app.core.model.Place
 import org.openwebmap.app.core.model.PlaceLabel
 import org.openwebmap.app.core.model.Route
 import org.openwebmap.app.core.model.TrafficEvent
 import org.openwebmap.app.core.model.categoryOf
+import org.openwebmap.app.core.model.filterOptions
 import org.openwebmap.app.core.model.groupByList
 import org.openwebmap.app.core.model.hasChargerData
 import org.openwebmap.app.core.model.matchCategory
+import org.openwebmap.app.core.model.rowMediaWanted
 import org.openwebmap.app.core.text.EventCause
+import org.openwebmap.app.core.text.cuisineLabel
 import org.openwebmap.app.core.text.eventCause
 import org.openwebmap.app.core.text.eventTitle
 import org.openwebmap.app.core.text.formatDistance
 import org.openwebmap.app.core.text.humanizeCode
+import org.openwebmap.app.core.text.kindLabel
 import org.openwebmap.app.core.text.placeShareText
 import org.openwebmap.app.core.text.simpleSchedule
 import org.openwebmap.app.core.text.tidyInstruction
@@ -677,8 +689,15 @@ private fun CategoryPanel(vm: AppViewModel, ui: UiState, fix: Fix?) {
         }
         CategoryFilters(vm, ui)
         val shown = ui.categoryShown
+        val language = vm.strings.language
+        val media = rowMedia(vm, shown)
         LazyColumn(Modifier.testTag("categoryResults")) {
             items(shown, key = { it.id }) { place ->
+                val extra = media[place.id]
+                val kind = kindLabel(place.category, language)
+                // what it is (web: CategoryPanel.tsx `detail`), and Wikidata's line unless it says the same
+                val detail = listOfNotNull(kind, starsLabel(place.tags["stars"]), cuisineLabel(place.tags["cuisine"], language)).joinToString(" · ")
+                val summary = extra?.summary?.takeIf { !it.equals(kind, ignoreCase = true) }
                 // (rows fade in as results arrive, and slide when the list changes)
                 Box(Modifier.animateItem()) {
                     PlaceRow(
@@ -686,7 +705,10 @@ private fun CategoryPanel(vm: AppViewModel, ui: UiState, fix: Fix?) {
                         (categoryOf(place, ui.categories) ?: ui.categories.firstOrNull())?.icon ?: R.drawable.ic_pin,
                         onClick = { vm.showPlace(place) },
                         trailing = (near?.lngLat ?: fix?.lngLat)?.let { formatDistance(distanceM(it, place.lngLat), locale) },
+                        action = extra?.thumb?.let { path -> { RowThumb(vm, path) } },
                         extra = {
+                            summary?.let { Text(it, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.testTag("rowSummary")) }
+                            if (detail.isNotEmpty()) Text(detail, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             place.tags["opening_hours"]?.let { openState(it) }?.let { (open, text) ->
                                 Text(text, style = MaterialTheme.typography.bodyMedium, color = if (open) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error)
                             }
@@ -695,7 +717,47 @@ private fun CategoryPanel(vm: AppViewModel, ui: UiState, fix: Fix?) {
                     )
                 }
             }
+            // the thumbnails' source; each one's author and licence is on the place's card, one tap away
+            if (shown.any { media[it.id]?.thumb != null }) item(key = "photoCredit") {
+                Text(
+                    stringResource(R.string.nearbyPhotoCredit),
+                    Modifier.padding(horizontal = 16.dp, vertical = 8.dp).testTag("nearbyPhotoCredit"),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
         }
+    }
+}
+
+/** "4★" for a hotel with stars (OSM `stars`, "4S" for superior; web: CategoryPanel.tsx `starsLabel`). */
+internal fun starsLabel(stars: String?): String? {
+    val n = Regex("""^\d+(\.\d+)?""").find(stars.orEmpty())?.value?.toDoubleOrNull() ?: return null
+    if (n <= 0 || n > 7) return null
+    return (if (n % 1.0 == 0.0) n.toInt().toString() else n.toString()) + "★"
+}
+
+/**
+ * Pictures and one-liners for the first rows that have a Wikidata item, article or photo (web:
+ * CategoryPanel.tsx `useRowMedia`): at most [MAX_ROW_MEDIA] requests, none for a row asked before.
+ */
+@Composable
+private fun rowMedia(vm: AppViewModel, shown: List<Place>): Map<String, RowMedia> {
+    val wanted = rowMediaWanted(shown) { it.tags }
+    val media = remember { mutableStateMapOf<String, RowMedia>() }
+    LaunchedEffect(wanted.map { it.id }) {
+        for (p in wanted) if (p.id !in media) launch { vm.rowMedia(p)?.let { media[p.id] = it } }
+    }
+    return media
+}
+
+/** A row's photo (56 dp, cropped square); its credit is on the place's card. Nothing while it loads or when it fails. */
+@Composable
+private fun RowThumb(vm: AppViewModel, path: String) {
+    val px = with(LocalDensity.current) { 56.dp.roundToPx() }
+    val image by produceState<ImageBitmap?>(null, path) { value = vm.photo(path, px)?.asImageBitmap() }
+    image?.let {
+        Image(it, null, Modifier.padding(start = 12.dp).size(56.dp).clip(MaterialTheme.shapes.small).testTag("rowThumb"), contentScale = ContentScale.Crop)
     }
 }
 

@@ -20,6 +20,8 @@ data class PlacePhoto(
     val url: String = "",
     /** A smaller version of the same image, where the source offers one. */
     val smallUrl: String? = null,
+    /** A list row's thumbnail (120 px, Commons only). */
+    val thumbUrl: String? = null,
     val width: Int? = null,
     val height: Int? = null,
     /** "photo" = picture of the place (Commons), "street" = street-level view (Panoramax). */
@@ -40,7 +42,24 @@ data class PlaceMedia(
     val description: PlaceDescription? = null,
     /** Travel guide snippet (Wikivoyage) for towns and sights that have an article. */
     val travel: PlaceDescription? = null,
+    /** Wikidata's one-line description ("Art museum in Amsterdam"), for a list row. */
+    val summary: String? = null,
 )
+
+/**
+ * A nearby list row's picture and line (web: CategoryPanel.tsx `RowMedia`): the first photo's
+ * thumbnail with its credit (author · licence · source), and Wikidata's description.
+ */
+data class RowMedia(val thumb: String? = null, val credit: String? = null, val summary: String? = null)
+
+/** What a row shows of a brief media answer; null when there is nothing to show. */
+fun rowMediaOf(media: PlaceMedia): RowMedia? {
+    val photo = media.photos.firstOrNull { it.kind == "photo" && it.thumbUrl != null && isProxiedImage(it.thumbUrl) }
+    val credit = photo?.let { p -> "© " + listOfNotNull(p.author, p.license, p.source.takeIf { it.isNotEmpty() }).joinToString(" · ") }
+    val summary = media.summary?.trim()?.takeIf { it.isNotEmpty() }?.take(120)
+    if (photo == null && summary == null) return null
+    return RowMedia(thumb = photo?.thumbUrl, credit = credit, summary = summary)
+}
 
 @Serializable
 data class ForecastStation(val name: String = "", val distanceKm: Double = 0.0)
@@ -254,6 +273,22 @@ class PlacesApi(private val http: Http, private val language: () -> String) {
             description = media.description?.takeIf { it.text.isNotBlank() && it.url.startsWith("https://") },
             travel = media.travel?.takeIf { it.text.isNotBlank() && it.url.startsWith("https://") },
         )
+    }
+
+    /**
+     * A nearby list row's thumbnail and one line (`brief=1`: no street photos, no travel guide;
+     * web: CategoryPanel.tsx `rowMedia`). Null when the service has no answer or nothing to show.
+     */
+    suspend fun rowMedia(tags: Map<String, String>): RowMedia? {
+        val query = buildList {
+            add("lang" to language())
+            add("brief" to "1")
+            tags["wikidata"]?.let { add("wikidata" to it) }
+            tags["wikipedia"]?.let { add("wikipedia" to it) }
+            tags["image"]?.let { add("image" to it) }
+            tags["wikimedia_commons"]?.let { add("commons" to it) }
+        }
+        return get<PlaceMedia>("/api/places/v1/media", query)?.let(::rowMediaOf)
     }
 
     /**

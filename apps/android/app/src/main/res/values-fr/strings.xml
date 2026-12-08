@@ -287,6 +287,7 @@
     <string name="sights">À voir</string>
     <string name="museum">Musées</string>
     <string name="sortNearest">Les plus proches</string>
+    <string name="nearbyPhotoCredit">Photos : Wikimedia Commons (auteur et licence dans le détail du lieu)</string>
     <string name="filterVegetarian">Végétarien</string>
     <string name="filterVegan">Végane</string>
     <string name="filterGlutenFree">Sans gluten</string>

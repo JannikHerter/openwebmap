@@ -3044,6 +3044,10 @@ details[open] > summary:not(.plain)::after {
   background: var(--bg-hover);
 }
 
+.nearby-photo-credit {
+  margin: 8px 16px;
+}
+
 .charger-filters legend {
   padding: 0 0 4px;
   font-size: 0.82em;

@@ -34,6 +34,7 @@ import org.openwebmap.app.core.api.Found
 import org.openwebmap.app.core.api.DepartureBoard
 import org.openwebmap.app.core.api.Forecast
 import org.openwebmap.app.core.api.PlaceMedia
+import org.openwebmap.app.core.api.RowMedia
 import org.openwebmap.app.core.api.RoutingException
 import org.openwebmap.app.core.api.REACH_DEFAULT_MINUTES
 import org.openwebmap.app.core.api.Rings
@@ -1167,6 +1168,24 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     /** A photo of a place card; null if it can't be had. */
     suspend fun photo(path: String, maxPx: Int) = c.images.load(path, maxPx)
+
+    /** Rows' pictures and lines of the session, by what was asked (a filter or another list doesn't ask again). */
+    private val rowMediaCache = object : LinkedHashMap<String, RowMedia>() {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, RowMedia>?) = size > 300
+    }
+
+    /**
+     * A nearby list row's thumbnail and one line (web: CategoryPanel.tsx `useRowMedia`); null
+     * offline, without an answer or with nothing to show. Called on the main thread.
+     */
+    suspend fun rowMedia(place: Place): RowMedia? {
+        if (c.offlineActive || c.searchHttp.answersOnPhone()) return null
+        val key = listOf("wikidata", "wikipedia", "image", "wikimedia_commons").joinToString("|") { place.tags[it].orEmpty() } + "|" + strings.language
+        rowMediaCache[key]?.let { return it }
+        val media = c.placeInfo.rowMedia(place.tags) ?: return null
+        rowMediaCache[key] = media
+        return media
+    }
 
     fun onMapLongPress(at: LngLat) {
         if (nav.value != null) return

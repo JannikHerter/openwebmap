@@ -73,12 +73,17 @@ Wikidata/Wikipedia as the notability signal. That's what we do too.
 - **Things to do** (chip) and **Museums** (by words: "Museum", "musées"): tourism attraction,
   museum, viewpoint, zoo, theme park, aquarium, gallery; historic castle, monument; parks.
   Memorials and artworks are left out (thousands of Stolpersteine and small sculptures).
-- **Thumbnail and one line** (web): for the first 8 rows that have a `wikidata`, `wikipedia`,
+- **Thumbnail and one line** (web and Android): for the first 8 rows that have a `wikidata`, `wikipedia`,
   `image` or `wikimedia_commons` tag, `/api/places/v1/media?brief=1` returns a 120 px Commons
   thumbnail (`thumbUrl`) and the Wikidata description (`summary`: "Art museum in Amsterdam").
   `brief` skips the Panoramax search and the Wikivoyage summary, so it's 2–3 Wikimedia requests
   per place (cached for a day on the server, an hour in the browser). Restaurants rarely have
   any of the four tags, so a restaurant list costs 0–2 such requests.
+- **Attribution of the thumbnails** (see below): under a list with thumbnails, "Photos:
+  Wikimedia Commons (author and licence in each place's details)". Tapping a row opens the
+  place card, whose first photo is the same Commons file (the same request without `brief`;
+  Commons photos come before Panoramax) with "© author · licence · Wikimedia Commons" linked to
+  the file page. On the web the thumbnail's tooltip has the credit too.
 - **Search this area** after moving the map away from the place the list was opened from (it
   was offered only for lists opened from the home screen). The title becomes "Nearby".
 
@@ -90,6 +95,30 @@ Wikidata/Wikipedia as the notability signal. That's what we do too.
 - No AI one-liner ("Cozy choice for classic burgers & fries"). The Wikidata description only
   exists for notable places.
 
+## Attribution of the row thumbnails
+
+The photos are Commons files under CC BY / CC BY-SA 2.0–4.0 (and some CC0 or public domain).
+What the licences ask:
+
+- **CC 4.0** (§3(a)(2)): the conditions "may be satisfied in any reasonable manner based on the
+  medium, means, and context", and "it may be reasonable to satisfy the conditions by
+  providing a URI or hyperlink to a resource that includes the required information".
+- **CC 2.0/3.0** (§4(c)): credit "reasonable to the medium or means You are utilizing"; there is
+  no explicit link example, but no rule that the credit sits on the picture either.
+- **Commons** (Commons:Reusing content outside Wikimedia): credit the author (not the uploader),
+  name the licence and link to it where the licence asks for that.
+- Nothing in the licences or Commons' guidance is about thumbnails or small images.
+- Wikipedia does the same thing: its search suggestions and link previews show thumbnails with
+  no credit, and the credit is one click away on the file page.
+
+So the credit one tap away (the place card, which credits the same file in full and links to
+it), plus a line under the list saying where the photos come from, is a reasonable manner for a
+56 px row. A tooltip alone was not enough: there is no hover on a phone. This is a reading of
+the licence texts, not legal advice.
+
+Not changed here: GFDL-only files (rare; Commons no longer takes new photos under the GFDL alone) would ask
+for the licence text; the place card has the same question.
+
 ## Open questions
 
 - Wikidata sitelink counts as a finer notability signal: needs an import step (Wikidata dump
@@ -97,8 +126,3 @@ Wikidata/Wikipedia as the notability signal. That's what we do too.
 - Mangrove ratings for the list: only with a bulk export of all Mangrove `geo:` reviews kept
   in the places service, and with Mangrove's agreement. Today there are too few reviews to
   matter.
-- Attribution of the row thumbnails: the author and licence are in the picture's tooltip, the
-  place card shows them in full. Is that enough for CC BY-SA at 56 px, or should the list say
-  "Photos: Wikimedia Commons" under it?
-- Thumbnails on Android: the core logic is ported, the row thumbnails aren't yet (needs the
-  image cache in a list row).

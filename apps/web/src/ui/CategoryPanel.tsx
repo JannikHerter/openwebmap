@@ -794,6 +794,10 @@ export function CategoryPanel() {
           );
         })}
       </ul>
+      {/* the thumbnails' source; each one's author and licence is on the place's card, one tap away */}
+      {visible.some((p) => media.get(p.id)?.thumb) ? (
+        <p className="muted small nearby-photo-credit">{t("nearbyPhotoCredit")}</p>
+      ) : null}
     </section>
   );
 }

@@ -848,6 +848,9 @@ test("nearby list: chips from the results' tags, notable sights first", async ({
   await expect(
     page.locator(".nearby-filters").getByRole("button", { name: "Museum" }),
   ).toBeVisible();
+  // thumbnails need a places service with `brief=1`; where there are some, their source is named
+  if (await page.locator(".category .result-thumb").count())
+    await expect(page.locator(".nearby-photo-credit")).toBeVisible();
 });
 
 test("a rotated map gets a compass that turns it north up again", async ({ page, isMobile }) => {
