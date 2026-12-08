@@ -161,6 +161,15 @@ class OfflineSearchTest {
         assertTrue(pharmacies.size >= 3)
         assertTrue(pharmacies.all { it.s("osm_key") == "amenity" && it.s("osm_value") == "pharmacy" })
         assertEquals("Dr. Linz'sche Apotheke am Marktbrunnen", pharmacies.first().s("name"))
+        // a place the index has under two of the kinds asked for (a café that is a pastry shop):
+        // once for each, as the server answers (the nearby list then counts it for both chips)
+        val cafes = ask("/reverse", "lon" to "9.0576", "lat" to "48.5196", "osm_tag" to "amenity:cafe", "osm_tag" to "shop:pastry", "radius" to "1", "limit" to "50")
+        val roecker = cafes.filter { it.s("osm_id") == "4347447721" }.map { "${it.s("osm_key")}=${it.s("osm_value")}" }
+        assertEquals(setOf("amenity=cafe", "shop=pastry"), roecker.toSet())
+        assertEquals(2, roecker.size)
+        // … and once where only one of them is asked for
+        val onlyCafes = ask("/reverse", "lon" to "9.0576", "lat" to "48.5196", "osm_tag" to "amenity:cafe", "radius" to "1", "limit" to "50")
+        assertEquals(1, onlyCafes.count { it.s("osm_id") == "4347447721" })
     }
 
     @Test

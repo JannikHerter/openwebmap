@@ -876,7 +876,9 @@ test("'Search this area' in a place's list: a list of the area, Back and Forward
     .click();
   const near = page.getByRole("heading", { name: /^Near / });
   await expect(near).toBeVisible();
-  await expect(page.locator(".category .result-name").first()).toBeVisible({ timeout: 20_000 });
+  const first = page.locator(".category .result-name").first();
+  await expect(first).toBeVisible({ timeout: 20_000 });
+  const nearFirst = await first.textContent();
   // a pan of the user's, a few streets away (the list's own fitting of the results doesn't offer it)
   for (let i = 0; i < 3; i++) await page.getByRole("button", { name: "Zoom out" }).click();
   const y = box.y + box.height * 0.5;
@@ -884,15 +886,25 @@ test("'Search this area' in a place's list: a list of the area, Back and Forward
   await page.mouse.down();
   await page.mouse.move(box.x + box.width * 0.45, y, { steps: 12 });
   await page.mouse.up();
+  const zoom = () =>
+    page.evaluate(() =>
+      (window as unknown as { __owmMap: { getZoom(): number } }).__owmMap.getZoom(),
+    );
+  const chosen = await zoom();
   await page.getByRole("button", { name: "Search this area" }).click();
   const area = page.getByRole("heading", { name: "Nearby", exact: true });
   await expect(area).toBeVisible();
+  // the area's own list (the place's rows went at once), and the view stays as the user put it
   await expect(page.locator(".category .result-name").first()).toBeVisible({ timeout: 20_000 });
+  await expect(first).not.toHaveText(nearFirst ?? "");
+  const areaFirst = await first.textContent();
+  expect(await zoom()).toBeCloseTo(chosen, 5);
   await page.goBack();
   await expect(near).toBeVisible();
+  await expect(first).toHaveText(nearFirst ?? "", { timeout: 20_000 });
   await page.goForward();
   await expect(area).toBeVisible();
-  await expect(page.locator(".category .result-name").first()).toBeVisible({ timeout: 20_000 });
+  await expect(first).toHaveText(areaFirst ?? "", { timeout: 20_000 });
 });
 
 test("a rotated map gets a compass that turns it north up again", async ({ page, isMobile }) => {

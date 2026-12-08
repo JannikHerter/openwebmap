@@ -161,8 +161,10 @@ class OfflineGeocoder(private val regions: SearchEngines) {
             tags = tags(p),
             layers = layers(p),
         )
-        // nearest first: a hit's score is minus its distance
-        return answer(engines, rp.limit, lang) { it.reverse(rp) }
+        // nearest first: a hit's score is minus its distance. Places of some kinds: a place the
+        // index has under two of them (a café that is a bakery) once for each, as on the server
+        // (the nearby list's chips then know both)
+        return answer(engines, rp.limit, lang, byKind = rp.tags.isNotEmpty()) { it.reverse(rp) }
     }
 
     /**
@@ -170,8 +172,8 @@ class OfflineGeocoder(private val regions: SearchEngines) {
      * that fails while being read (a damaged file) is left out and reported, the others answer;
      * all of them failing is no answer.
      */
-    private fun candidates(engines: List<OfflineSearch>, hits: (OfflineSearch) -> List<Hit>): Pair<List<Cand>, Set<OfflineSearch>> {
-        val read = inParallel(engines) { e -> hits(e).map { h -> Cand(e, h, identity(e, h), named(e, h)) } }
+    private fun candidates(engines: List<OfflineSearch>, byKind: Boolean, hits: (OfflineSearch) -> List<Hit>): Pair<List<Cand>, Set<OfflineSearch>> {
+        val read = inParallel(engines) { e -> hits(e).map { h -> Cand(e, h, identity(e, h) + (if (byKind) kindOf(e, h) else ""), named(e, h)) } }
         val answered = HashSet<OfflineSearch>()
         val out = engines.zip(read).flatMap { (e, r) ->
             r.fold({
@@ -237,6 +239,13 @@ class OfflineGeocoder(private val regions: SearchEngines) {
         return results
     }
 
+    /** A place's kind as text (`|amenity=cafe`: the same in every region, unlike its number there). */
+    private fun kindOf(e: OfflineSearch, h: Hit): String {
+        if (h.target.isHn) return ""
+        val kv = e.index.kv(h.target.doc)
+        return "|" + e.index.kvKey.getOrElse(kv) { "" } + "=" + e.index.kvValue.getOrElse(kv) { "" }
+    }
+
     private fun named(e: OfflineSearch, h: Hit): Boolean =
         h.target.isHn && e.index.housenumbers(h.target.doc).getOrNull(h.target.hn)?.named == true
 
@@ -264,8 +273,8 @@ class OfflineGeocoder(private val regions: SearchEngines) {
      * its guard. A region that fails there is left out and the merge done again without it;
      * all regions that answered failing is no answer.
      */
-    private fun answer(engines: List<OfflineSearch>, limit: Int, lang: String, hits: (OfflineSearch) -> List<Hit>): String {
-        val (found, answered) = candidates(engines, hits)
+    private fun answer(engines: List<OfflineSearch>, limit: Int, lang: String, byKind: Boolean = false, hits: (OfflineSearch) -> List<Hit>): String {
+        val (found, answered) = candidates(engines, byKind, hits)
         var left = found
         val healthy = HashSet(answered)
         while (true) {

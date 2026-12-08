@@ -423,6 +423,10 @@ export function CategoryPanel() {
 
   /** Moves of the user's so far: one during a lookup keeps the map where they put it. */
   const gestures = useRef(0);
+  /** "Search this area" was pressed: the user chose the view, its results don't move it. */
+  const areaSearch = useRef(false);
+  /** The middle the rows are of: another one clears them while it loads (Android does too). */
+  const rowsCenter = useRef<LngLat | undefined>(undefined);
   // offer "search this area" after panning away (from a place's card too: Google does)
   useEffect(() => {
     if (!map) return;
@@ -457,6 +461,14 @@ export function CategoryPanel() {
     }
     const controller = new AbortController();
     const gesturesBefore = gestures.current;
+    const fit = !areaSearch.current;
+    areaSearch.current = false;
+    // not the old area's rows and pins to tap while this one loads (or under its error); for
+    // another category at the same middle they stay until the new list is there
+    if (rowsCenter.current !== center) {
+      rowsCenter.current = center;
+      setResults([]);
+    }
     setStatus("loading");
     const tagToDef = new Map<string, CategoryDef>();
     for (const d of defs) for (const tag of d.osmTags) tagToDef.set(tag, d);
@@ -548,8 +560,8 @@ export function CategoryPanel() {
         list.sort((a, b) => a.distance - b.distance);
         setResults(list);
         setStatus("ready");
-        // (not after the user moved the map meanwhile: their view stays)
-        if (map && gestures.current === gesturesBefore) showNearest(map, center, list);
+        // (not after the user moved the map meanwhile, or chose it to search: their view stays)
+        if (map && fit && gestures.current === gesturesBefore) showNearest(map, center, list);
         const states = await evaluateOpenStates(
           list
             .filter((p) => p.tags?.opening_hours)
@@ -752,6 +764,7 @@ export function CategoryPanel() {
             if (!map) return;
             const c = map.getCenter();
             setMoved(false);
+            areaSearch.current = true;
             if (anchor || areaCenter) {
               // the list is about the area now, not the place (a page of its own: Back returns)
               dispatch({ type: "dropCategoryAnchor", center: [c.lng, c.lat] });

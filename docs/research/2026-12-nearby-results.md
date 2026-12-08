@@ -72,7 +72,7 @@ Wikidata/Wikipedia as the notability signal. That's what we do too.
     on. Chips of one group are combined with "or", groups with "and". Each chip is counted
     among the places the other chips that are on leave: picking a chip never empties the
     list. A place the index has under two tags (a museum that is an attraction) is found
-    under both kinds.
+    under both kinds, by the server and by the phone's offline search alike.
 - **Things to do** (chip) and **Museums** (by words: "Museum", "musées"): tourism attraction,
   museum, viewpoint, zoo, theme park, aquarium, gallery; historic castle, monument; parks.
   Memorials and artworks are left out (thousands of Stolpersteine and small sculptures).
@@ -106,10 +106,10 @@ Wikidata/Wikipedia as the notability signal. That's what we do too.
   was offered only for lists opened from the home screen). The title becomes "Nearby". Back
   returns to the list around the place, with its categories, then to the place. On the web each
   searched area is a history entry of its own; on Android Back goes from any of them straight
-  to the place's list. A list that loaded while the user moved the map leaves the map where
-  they put it (no fit to the results). Not aligned: back from a place card, the web rebuilds the
-  list (its chips and "Search this area" start over, like "Open now" always did); Android keeps
-  them.
+  to the place's list. The old area's rows go at once. The map stays where the user put it
+  (no fit to the results) after "Search this area", and when a list loads while the user moves
+  the map. Not aligned: back from a place card, the web rebuilds the list (its chips and
+  "Search this area" start over, like "Open now" always did); Android keeps them.
 
 ## Limits (vs. Google)
 
