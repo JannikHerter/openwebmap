@@ -1,0 +1,8 @@
+{
+  "uniqueId": "com.google.openlocationcode:ported",
+  "name": "Open Location Code (ported to core/text/PlusCode.kt)",
+  "artifactVersion": "83986da",
+  "developers": [{ "name": "Google" }],
+  "website": "https://github.com/google/open-location-code",
+  "licenses": ["Apache-2.0"]
+}

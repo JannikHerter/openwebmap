@@ -40,8 +40,10 @@ key or Google service.
   file.
 - Tests: both read the reference test data (encoding, decoding, short codes, validity),
   copied unchanged into `apps/web/src/search/fixtures/plus-codes` (README there: commit,
-  licence; `LICENSE`: the Apache License text). Both ports keep the original's copyright
-  notice in their header.
+  licence; `LICENSE`: the Apache License text, `NOTICE`: the original's copyright). Both ports
+  keep that notice in their header, and the shipped apps list the port with its licence
+  (the web app's `third-party-licenses.txt`, the Android app's Settings → Open-source
+  licences).
 - **Search** (web `PlaceInput`, Android `AppViewModel.onQueryChange` and the Android Auto
   `SearchScreen`):
   - A full code gives a pin right away, with no request.

@@ -36,6 +36,14 @@ describe("third-party licences", () => {
     expect(maplibre?.texts.join()).toContain("Copyright (c) 2023, MapLibre contributors");
   });
 
+  it("lists code ported into the app's own source", () => {
+    const [olc] = collectLicenses([join(import.meta.dirname, "src/search/plusCode.ts")]);
+    expect(olc?.license).toBe("Apache-2.0");
+    expect(olc?.texts.join()).toContain("Copyright 2014 Google Inc.");
+    expect(olc?.texts.join()).toContain("Apache License");
+    expect(collectLicenses([join(import.meta.dirname, "src/main.tsx")])).toEqual([]);
+  });
+
   it("lists each package once, in its own section with its notices", () => {
     const react = fileOf("react", "index.js");
     const text = formatLicenses(collectLicenses([react, react]));
