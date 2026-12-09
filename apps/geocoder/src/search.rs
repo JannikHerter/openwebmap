@@ -1114,7 +1114,8 @@ pub struct Weights {
     /// reranker score of a query that is the default name (the one on the map) where the
     /// request language names the place otherwise (other languages' names: 0.95): as exact,
     /// only a tie goes to the name in the request language (Tournai the city before its
-    /// district, which is "Dornick" in German and would hide the city as its duplicate)
+    /// district, which is "Dornick" in German and would hide the city as its duplicate; from
+    /// nearby the district's nearer centre outweighs it, 600 m ≈ 0.003)
     pub local_exact: f64,
 }
 

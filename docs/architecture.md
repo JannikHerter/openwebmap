@@ -271,12 +271,14 @@ Photon's in two steps: a selection score (BM25-like text + importance + location
 like Photon's function score) keeps `limit × 1.5` candidates, which are ranked by text match,
 Photon's reranker (ported), importance and its location-bias formula. A query that is the
 place's own name (the one on the map, "Museumsinsel") is as exact for the reranker as its name
-in the request language ("Museum Island"). Typos: like Photon's lenient retry (fuzzy words, one
-word may be missing), when nothing matched every word with a good name match, wherever it is
-(near the map is no criterion: on a wide view it is the whole region); a typo result is reranked as if
-the query had been typed right, corrected by one of its names at a time ("brandenburgr tor" by
-"Brandenburger Tor", not by the closest words of all names: "brandenburg" from "Brandenburg
-Gate").
+in the request language ("Museum Island"), only a tie goes to the name in the request language
+(the city of Tournai before its district, "Dornick" in German, which would otherwise stand for
+both; from nearby, the district's nearer centre still wins). Typos: like Photon's lenient retry
+(fuzzy words, one word may be missing), when nothing matched every word with a good name match,
+wherever it is (near the map is no criterion: on a wide view it is the whole region); a typo
+result is reranked as if the query had been typed right, corrected by one of its names at a
+time ("brandenburgr tor" by "Brandenburger Tor", not by the closest words of all names:
+"brandenburg" from "Brandenburg Gate").
 A street typed as one word after a stem ending in "-er" ("rastatterstraße", "bremerheerstraße";
 the abbreviation "rastatterstr" too, in the last word or when nothing near the map matched as
 typed) is searched written apart as well ("Rastatter Straße", as German writes streets named

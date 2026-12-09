@@ -120,8 +120,8 @@ fn builds_and_answers_queries() {
     // a weak match on a wide view ("domm" only in the town of the "Berliner Hütte" in
     // Dommershausen, 170 km from the centre) doesn't stop the typo search for the Berliner Dom
     assert_eq!(ids(&format!("q=berliner+domm{wide}"))[0], 4005);
-    // the local name is exact but for a tie: the city "Tournai" (so in German too) before its
-    // district, "Dornick" in German, which would otherwise stand for both as duplicates
+    // the local name is exact but for a tie: from far away the city "Tournai" (so in German
+    // too) before its district, "Dornick" in German, which would otherwise stand for both
     assert_eq!(ids("q=Tournai&lang=de&lat=48.137&lon=11.576&zoom=12")[0], 5001);
 
     // reverse
