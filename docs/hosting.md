@@ -334,7 +334,12 @@ on the box (which would compile Rust and bundle the app next to the running serv
   netcup box, Let's Encrypt certificate, IPv4 and IPv6). The first data came straight from a
   dev machine's `data/` with rsync (~33 GB at ~5 MB/s: 1 h 50 min): `valhalla` without
   `region.osm.pbf`, `valhalla-elevation`, `geocoder/index`, `transit`, `tiles` without
-  `offline`, `assets`.
+  `offline`, `assets`. Leave out `valhalla/valhalla_tiles/` too: that rsync brought the
+  loose tiles along, a second copy of the tar (6.5 GB, deleted on 2026-12-09). A serving box
+  needs only `valhalla_tiles.tar`: Valhalla reads the tiles from it
+  (`mjolnir.tile_extract`) and never looks at `tile_dir`, which the image writes back into
+  `valhalla.json` on every start; the traffic service and `build-offline.sh` read the tar
+  too. `remote-build.sh` leaves the loose tiles on the build host.
 
 Without a registry the old way still works: leave `compose.images.yml` out and compose
 builds the images on the box (`up -d --build`).

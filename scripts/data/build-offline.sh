@@ -230,7 +230,8 @@ with tarfile.open(out + ".part", "w") as tar:
                 tar.add(path, arcname=rel)
                 count += 1
     else:
-        # out of Valhalla's archive, in the order asked for (the same file as from loose tiles)
+        # out of Valhalla's archive, in the order asked for: the same tiles as from loose tiles
+        # (the entries' metadata, such as mode and owner, comes from the archive instead)
         with tarfile.open(archive) as src:
             members = {m.name: m for m in src if m.isfile()}
             for rel in wanted:
