@@ -341,7 +341,17 @@ The box checks itself every 5 minutes and reports to a Healthchecks-style ping U
   are listed in the report). On the box: the certificate (fails under 14 days left: Caddy
   renews at 30), disk use (fails from 85 %) and the compose containers (all running, none
   unhealthy). A failed check is tried again after 30 s before it counts (the daily timetable
-  swap restarts MOTIS for ~20 s). `check.sh dry` only prints.
+  swap restarts MOTIS for ~20 s). `check.sh dry` only prints. Every service in
+  `infra/docker-compose.yml` has a Docker health check (Photon, the fallback, has none), so
+  `docker ps` shows `(healthy)`/`(unhealthy)` for each of them. Each check asks the
+  container's own port, never through the gateway: Valhalla `/status`, the geocoder `geocoder
+  health`, traffic, places and transit `/health` (bash's `/dev/tcp`, because a second node
+  process would cost ~75 MB of the container's limit), MOTIS `/api/v1/health` (200 once the
+  timetable is loaded and the first realtime update has run, whether or not its feeds
+  answered), and the gateway a route Caddy answers itself (`/.well-known/assetlinks.json`).
+  Every 30 s; `unhealthy` after 3 failures in a row. Failures right after a start don't count
+  while the container starts up (`start_period`: a few times the start times measured on
+  openwebmap.org, e.g. traffic ~20 s to build its shortcut index, so 2 min).
 - The daily timetable refresh reports its start and exit status
   (`scripts/monitor/ping-transit.sh`, hooked into `owm-transit-refresh`), so a failed run, a
   run that hangs, and a day without one alert as well.
