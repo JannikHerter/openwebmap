@@ -70,15 +70,18 @@ const cet = (date: string) => Date.parse(`${date}T00:00:00+01:00`);
 
 // ---- Netherlands ---------------------------------------------------------------------------
 
-/** The Dutch figures are 2026's. They stay an estimate ("≈") in 2027, about 5 % low until
- * updated (NS' table for 2027 wasn't out yet), and are dropped after that. */
-const NL_FARES_UNTIL = cet("2028-01-01");
+/** NS' 2026 table holds until 2027-06-01 (the 2027 rise was put off to June): no estimate after. */
+const NL_FARES_UNTIL = Date.parse("2027-06-01T00:00:00+02:00");
 
-/** OV-chipkaart base fare 2026 (landelijk basistarief), charged once per journey on buses,
- * trams and metros when changing within 35 minutes. */
-export const NL_BASE_CENTS = 116;
-/** Per kilometre: 17.8 (RET, Rotterdam) to 21.5 ct (EBS/Meerplus) in 2026; about 20 in most. */
-export const NL_KM_CENTS = 20;
+/**
+ * Buses, trams and metros (OV-chipkaart / OVpay), each from its date: the national base fare,
+ * charged once per journey when changing within 35 minutes, and a per-kilometre rate (17.8 ct
+ * at RET to 21.5 ct at EBS/Meerplus in 2026, about 20 in most; +4.43 % in 2027).
+ */
+export const NL_RATES: readonly (readonly [from: string, baseCents: number, kmCents: number])[] = [
+  ["2026-01-01", 116, 20],
+  ["2027-01-01", 121, 21],
+];
 const NL_TRANSFER_MS = 35 * 60_000;
 
 /**
@@ -109,11 +112,6 @@ export function nsFareCents(km: number): number {
   return (NS_DIMES[units - 8] ?? 0) * 10;
 }
 
-/** Trains with their own fares (international, open access): no NS or OV-chipkaart price. */
-const NL_OWN_FARES = /^(ns international|govolta|eurobahn|vias|bentheimer|flix)/i;
-/** Trains with a supplement (Intercity direct between Schiphol and Rotterdam): no estimate. */
-const NL_SUPPLEMENT = /^(intercity direct|icd)\b/i;
-
 const lengthKm = (leg: TransitLeg) => lineLength(leg.shape) / 1000;
 
 /**
@@ -121,21 +119,22 @@ const lengthKm = (leg: TransitLeg) => lineLength(leg.shape) / 1000;
  * the whole run: the table gets cheaper per unit), base fare + kilometres for each bus, tram or
  * metro (the base fare once while changing within 35 minutes). Ferries and the rest: unknown.
  */
-function dutchFareCents(rides: TransitLeg[]): number | undefined {
+function dutchFareCents(rides: TransitLeg[], at: number): number | undefined {
+  const rates = NL_RATES.findLast(([from]) => cet(from) <= at);
+  if (!rates) return undefined;
+  const [, baseCents, kmCents] = rates;
   let cents = 0;
   let railKm = 0;
   let localEnd: number | undefined;
   for (const leg of rides) {
     if (leg.vehicle === "train") {
-      if (NL_OWN_FARES.test(leg.agency ?? "") || NL_SUPPLEMENT.test(leg.line ?? ""))
-        return undefined;
       railKm += lengthKm(leg);
       localEnd = undefined;
     } else if (leg.vehicle === "bus" || leg.vehicle === "tram" || leg.vehicle === "subway") {
       if (railKm) cents += nsFareCents(railKm);
       railKm = 0;
-      if (localEnd === undefined || leg.start - localEnd > NL_TRANSFER_MS) cents += NL_BASE_CENTS;
-      cents += lengthKm(leg) * NL_KM_CENTS;
+      if (localEnd === undefined || leg.start - localEnd > NL_TRANSFER_MS) cents += baseCents;
+      cents += lengthKm(leg) * kmCents;
       localEnd = leg.end;
     } else return undefined;
   }
@@ -187,6 +186,32 @@ function germanSingle(rides: TransitLeg[], at: number): Fare | undefined {
   return price && { kind: "single", cents: price[1], ticket: single.ticket };
 }
 
+// ---- Exceptions ----------------------------------------------------------------------------
+
+/**
+ * Lines with fares of their own, where the rules above are wrong: no fare at all for a trip
+ * with one. The place to add a line that turns out wrong (MOTIS' mode can't tell these apart).
+ */
+const OWN_FARES: readonly { country: Country; agency?: RegExp; line?: RegExp }[] = [
+  // international and open-access trains in the Netherlands
+  { country: "nl", agency: /^(ns international|govolta|eurobahn|vias|bentheimer|flix)/i },
+  // a supplement between Schiphol and Rotterdam
+  { country: "nl", line: /^(intercity direct|icd)\b/i },
+  // night buses: flat fares (GVB: €5.70 in 2026)
+  { country: "nl", line: /^N ?\d/ },
+  // mountain, island and heritage railways the Deutschlandticket doesn't cover
+  {
+    country: "de",
+    agency: /^(bayerische zugspitzbahn|harzer schmalspurbahn|chiemseebahn|autozug sylt)/i,
+  },
+];
+
+const ownFare = (leg: TransitLeg, country: Country) =>
+  OWN_FARES.some(
+    (o) =>
+      o.country === country && (o.agency?.test(leg.agency ?? "") || o.line?.test(leg.line ?? "")),
+  );
+
 // ---- Connections ---------------------------------------------------------------------------
 
 export function itineraryFare(it: TransitItinerary): Fare | undefined {
@@ -198,6 +223,7 @@ export function itineraryFare(it: TransitItinerary): Fare | undefined {
   const countries = new Set(rides.flatMap((l) => [stopCountry(l.from), stopCountry(l.to)]));
   if (countries.size !== 1) return undefined;
   const [country] = countries;
+  if (!country || rides.some((l) => ownFare(l, country))) return undefined;
   // the price of the day the first ride leaves (not of a walk before midnight)
   const at = rides[0]?.start ?? it.start;
   if (country === "lu") return { kind: "free" };
@@ -206,7 +232,7 @@ export function itineraryFare(it: TransitItinerary): Fare | undefined {
       ? (germanSingle(rides, at) ?? { kind: "deutschlandticket" })
       : undefined;
   if (country === "nl" && at < NL_FARES_UNTIL) {
-    const cents = dutchFareCents(rides);
+    const cents = dutchFareCents(rides, at);
     return cents === undefined ? undefined : { kind: "estimate", cents };
   }
   return undefined;

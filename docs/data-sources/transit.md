@@ -478,21 +478,34 @@ never a quote (`apps/web/src/transit/fares.ts`, Android `core/api/TransitFares.k
 | Luxembourg | "Free" | Public transport is free in 2nd class since 2020-03-01 (1st class and cross-border tickets aren't). Every ride's ends in LU. |
 | Berlin, Potsdam, Hamburg, Munich | "€4.00 (Berlin AB)" | As for the Deutschlandticket, and every stop in one of these cities (the district in DELFI's stop id): the single ticket that covers the trip, at its published full adult fare (table below). The note says that a short-trip ticket can be cheaper and that the Deutschlandticket covers it. |
 | Germany | "Deutschlandticket" | Every ride a bus, tram, U-Bahn, S-Bahn or regional train (MOTIS mode), both ends in Germany. Ferries, cable cars, on-demand buses: no label (it differs per line). No price elsewhere: the transport associations' fares aren't open data. |
-| Netherlands | "≈ €11.60" (estimate) | Full adult fare: one NS journey per run of trains, from NS' 2026 price table per fare unit (`tariefeenheid`), fare units = km of MOTIS' shape + 1.5; buses, trams, metros: base fare €1.16 (once while changing within 35 min) + €0.20/km. |
-| Anything else | nothing | Long-distance trains and coaches (ICE, IC/EC, FlixBus, NS International, GoVolta …), the Intercity direct (a supplement between Schiphol and Rotterdam), trips across a border, ferries, shared bikes in the trip. |
+| Netherlands | "≈ €11.60" (estimate) | Full adult fare: one NS journey per run of trains, from NS' 2026 price table per fare unit (`tariefeenheid`), fare units = km of MOTIS' shape + 1.5; buses, trams, metros: base fare (€1.16, €1.21 from 2027; once while changing within 35 min) + €0.20/km (€0.21 from 2027). |
+| Anything else | nothing | Long-distance trains and coaches (ICE, IC/EC, FlixBus …), the lines in `OWN_FARES` (below), trips across a border, ferries, shared bikes in the trip. |
+
+- **Lines with fares of their own** (`OWN_FARES`): MOTIS' mode can't tell them apart, so they
+  are listed by agency or line name, per country, and a trip with one gets no label at all. In
+  the Netherlands: international and open-access trains (NS International, GoVolta, Eurobahn,
+  Vias, Bentheimer, Flix), the Intercity direct (a supplement between Schiphol and Rotterdam),
+  night buses (`N…`: flat fares, GVB €5.70). In Germany: railways the Deutschlandticket doesn't
+  cover although MOTIS calls them regional trains (Bayerische Zugspitzbahn, Harzer
+  Schmalspurbahnen, Chiemseebahn, Autozug Sylt). Add a line there when a rule turns out wrong
+  for it.
 
 - **Country of a stop:** DELFI's stop ids are IFOPT ids with the country first (`de:05315:…`,
   `pl:…`). ATP's ids start with a country number (`0001`, `0002`, `0009` Luxembourg, `0003`
   Belgium, `0004` France, `0005` Germany): only Luxembourg's count, the outline is too rough
   along the Moselle (Oberbillig, across from Grevenmacher, lies inside it). Other stops by the
   outlines in `lib/region.ts`. Those call everything outside NL, BE and LU Germany, so a Dutch
-  feed stop there (Emmerich) stays unknown: no label rather than a wrong one.
+  feed stop there (Emmerich) stays unknown: no label rather than a wrong one. The outlines are
+  1–3 km off: 40 of OpenOV's 313 stops abroad lie inside the Dutch one (Wyler near Nijmegen,
+  Tüddern and Gangelt in the Selfkant, Kanne and Meersel-Dreef in Belgium), so a bus there gets
+  a Dutch estimate. OpenOV's `stop_ifopt` would tell, but MOTIS doesn't pass it on.
 - **NS fare units vs km:** on MOTIS' shapes units = km + 1.5 matched all four published 2026
   pairs from Schiphol (Amsterdam C 19, Leiden C 29, Den Haag C 44, Utrecht C 46). The table
-  is NS' "Tarieven Consumenten 2026" (valid until 2027-06-01): update `NS_DIMES` and the base
-  fare/km rate every January. NS' table is "only valid on NS routes": regional trains by
+  is NS' "Tarieven Consumenten 2026", valid until 2027-06-01 (the 2027 rise was put off to
+  June). NS' table is "only valid on NS routes": regional trains by
   Arriva, Keolis or Qbuzz are priced with it too (a guess). The km rate is 17.8 (RET) to
-  21.5 ct (EBS/Meerplus) per concession in 2026.
+  21.5 ct (EBS/Meerplus) per concession in 2026, +4.43 % in 2027 (EBS Haaglanden: base fare
+  €1.16 → €1.21, 20.1 → 21.0 ct/km).
 - **German single tickets:** the transport associations publish no zone data we could use
   (MVV's stop/zone list on opendata.muenchen.de was last updated in 2022, VBB and hvv have none), but
   four cities lie whole in one fare zone. DELFI's stop ids carry the district key
@@ -509,11 +522,11 @@ never a quote (`apps/web/src/transit/fares.ts`, Android `core/api/TransitFares.k
   A trip only within Potsdam has Potsdam's own tickets: no price. Stops in the surrounding
   districts are only partly in these zones: no price. Kurzstrecke tickets (2–3 stops) are
   cheaper; the note says so instead of guessing what counts as one.
-- **Dates:** every price applies from its date (`DE_SINGLES` in `fares.ts`), for trips whose
-  first ride leaves on or after it. German prices stop on 2028-01-01, the Dutch estimate too (`DE_FARES_UNTIL`,
-  `NL_FARES_UNTIL`): after that the app shows "Deutschlandticket" or nothing rather than a stale
-  price. The Dutch figures are 2026's; NS' 2027 table wasn't out yet (2026-12-09), so 2027
-  estimates are about 5 % low until it is added.
+- **Dates:** every price applies from its date (`DE_SINGLES`, `NL_RATES` in `fares.ts`), for
+  trips whose first ride leaves on or after it. German prices stop on 2028-01-01
+  (`DE_FARES_UNTIL`), the Dutch estimate on 2027-06-01 when NS' 2026 table runs out
+  (`NL_FARES_UNTIL`): after that the app shows "Deutschlandticket" or nothing rather than a
+  stale price.
 - **"Every N min"** (`frequency.ts`, `TransitFrequency.kt`): from the connections of one plan.
   The same lines between the same stops, at least three departures with gaps that agree (each
   within a quarter of the middle gap, ±1 min), timetabled times. Nothing from two
@@ -528,14 +541,14 @@ need zone geometries we don't have.
 ### Yearly upkeep (December/January)
 
 The fares are hand-made tables with dates. Transport associations publish next year's prices in
-September/October, NS in November/December. Each year, in `fares.ts` **and**
-`TransitFares.kt`:
+September/October, NS in November/December (for 2027: a new table from 1 June). Each year, in
+`fares.ts` **and** `TransitFares.kt`:
 
 1. `DE_SINGLES`: add next year's price of each ticket (a row `["2028-01-01", cents]`) from the
    VBB, hvv and MVV price lists, then move `DE_FARES_UNTIL` to the end of that year.
-2. NS: replace `NS_DIMES` with the new "Tarieven Consumenten" table; update `NL_BASE_CENTS`
-   (the national base fare) and check `NL_KM_CENTS` against the concessions' km rates; move
-   `NL_FARES_UNTIL`. Recheck the fare units against the four Schiphol pairs.
+2. NS: replace `NS_DIMES` with the new "Tarieven Consumenten" table and move `NL_FARES_UNTIL`
+   to its end; recheck the fare units against the four Schiphol pairs. `NL_RATES`: add next
+   year's national base fare and km rate (the "landelijke tarievenindex").
 3. The Deutschlandticket note has no price, Luxembourg is free: nothing to do.
 4. Update the tables and dates in this section and the tests in `fares.test.ts` /
    `TransitFaresTest.kt`.

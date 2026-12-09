@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { LngLat } from "../lib/geo.ts";
-import { itineraryFare, NL_BASE_CENTS, nsFareCents, stopCountry } from "./fares.ts";
+import { itineraryFare, nsFareCents, stopCountry } from "./fares.ts";
 import { frequencies } from "./frequency.ts";
 import type { MotisMode, TransitItinerary, TransitLeg, TransitStop, VehicleKind } from "./motis.ts";
 
@@ -20,6 +20,9 @@ const VEHICLE: Partial<Record<MotisMode, VehicleKind>> = {
   COACH: "bus",
 };
 
+/** A day the 2026 fares apply. */
+const T0 = Date.parse("2026-12-09T08:00:00+01:00");
+
 function ride(
   mode: MotisMode,
   from: TransitStop,
@@ -32,8 +35,8 @@ function ride(
     vehicle: VEHICLE[mode] ?? "train",
     from,
     to,
-    start: 0,
-    end: 10 * 60_000,
+    start: T0,
+    end: T0 + 10 * 60_000,
     realTime: false,
     durationS: 600,
     stayOn: false,
@@ -125,12 +128,13 @@ describe("itineraryFare", () => {
   });
 
   it("Germany, local and regional only: Deutschlandticket", () => {
-    expect(itineraryFare(trip([ride("SUBURBAN", berlinHbf, potsdamHbf)]))).toEqual({
+    const duesseldorf = stop("Düsseldorf Hbf", [6.794, 51.22], "de_de:05111:18235");
+    expect(itineraryFare(trip([ride("REGIONAL_RAIL", koeln, duesseldorf)]))).toEqual({
       kind: "deutschlandticket",
     });
     expect(
       itineraryFare(
-        trip([ride("SUBURBAN", berlinHbf, potsdamHbf), ride("BUS", potsdamHbf, potsdamHbf)]),
+        trip([ride("REGIONAL_RAIL", koeln, duesseldorf), ride("BUS", duesseldorf, duesseldorf)]),
       ),
     ).toEqual({ kind: "deutschlandticket" });
   });
@@ -223,22 +227,27 @@ describe("itineraryFare", () => {
     const b = stop("B", [4.9, 52.38], "nl_2"); // 1.11 km north
     const c = stop("C", [4.9, 52.39], "nl_3");
     const changing = trip([
-      ride("TRAM", a, b, { start: 0, end: 5 * 60_000 }),
-      ride("BUS", b, c, { start: 20 * 60_000, end: 25 * 60_000 }),
+      ride("TRAM", a, b, { start: T0, end: T0 + 5 * 60_000 }),
+      ride("BUS", b, c, { start: T0 + 20 * 60_000, end: T0 + 25 * 60_000 }),
     ]);
     expect(itineraryFare(changing)).toEqual({ kind: "estimate", cents: 160 }); // 1.16 + 2.22 km × 0.20
     const later = trip([
-      ride("TRAM", a, b, { start: 0, end: 5 * 60_000 }),
-      ride("BUS", b, c, { start: 50 * 60_000, end: 55 * 60_000 }),
+      ride("TRAM", a, b, { start: T0, end: T0 + 5 * 60_000 }),
+      ride("BUS", b, c, { start: T0 + 50 * 60_000, end: T0 + 55 * 60_000 }),
     ]);
     expect(itineraryFare(later)).toEqual({
       kind: "estimate",
-      cents: Math.round((2 * NL_BASE_CENTS + 44.5) / 10) * 10,
+      cents: Math.round((2 * 116 + 44.5) / 10) * 10,
     });
+    // 2027: base fare €1.21, 21 ct/km
+    const in2027 = Date.parse("2027-01-05T08:00:00+01:00");
+    expect(
+      itineraryFare(trip([ride("TRAM", a, c, { start: in2027, end: in2027 + 5 * 60_000 })])),
+    ).toEqual({ kind: "estimate", cents: 170 }); // 1.21 + 2.22 km × 0.21
   });
 
-  it("Netherlands after 2027: no estimate from 2026's figures", () => {
-    const start = Date.parse("2028-01-01T00:00:00+01:00");
+  it("Netherlands from June 2027 (NS' next table): no estimate", () => {
+    const start = Date.parse("2027-06-01T00:00:00+02:00");
     expect(
       itineraryFare(trip([ride("REGIONAL_RAIL", schiphol, amsterdam, { agency: "NS", start })])),
     ).toBeUndefined();
@@ -252,6 +261,21 @@ describe("itineraryFare", () => {
     // the Intercity direct costs a supplement between Schiphol and Rotterdam
     const icd = { agency: "NS", line: "Intercity direct" };
     expect(itineraryFare(trip([ride("REGIONAL_RAIL", schiphol, amsterdam, icd)]))).toBeUndefined();
+    // night buses have flat fares
+    const n85 = { agency: "GVB", line: "N 85" }; // as OpenOV names it
+    expect(itineraryFare(trip([ride("BUS", amsterdam, amsterdam, n85)]))).toBeUndefined();
+  });
+
+  it("Germany: no label on railways the Deutschlandticket doesn't cover", () => {
+    const garmisch = stop("Garmisch-Partenkirchen", [11.096, 47.491], "de_de:09180:1");
+    const eibsee = stop("Eibsee", [10.99, 47.457], "de_de:09180:2");
+    const rb64 = { agency: "Bayerische Zugspitzbahn", line: "RB64" };
+    expect(itineraryFare(trip([ride("REGIONAL_RAIL", garmisch, eibsee, rb64)]))).toBeUndefined();
+    // Eurobahn and Vias are excluded in the Netherlands only
+    const eurobahn = { agency: "eurobahn", line: "RE 13" };
+    expect(itineraryFare(trip([ride("REGIONAL_RAIL", koeln, berlinHbf, eurobahn)]))).toEqual({
+      kind: "deutschlandticket",
+    });
   });
 
   it("a shared bike in it, or no ride at all: nothing", () => {

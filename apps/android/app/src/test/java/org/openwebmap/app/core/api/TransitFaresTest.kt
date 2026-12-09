@@ -7,6 +7,9 @@ import org.openwebmap.app.core.geo.LngLat
 
 /** Port of apps/web/src/transit/fares.test.ts (fares and frequencies). */
 class TransitFaresTest {
+    /** A day the 2026 fares apply. */
+    private val T0 = java.time.OffsetDateTime.parse("2026-12-09T08:00:00+01:00").toInstant().toEpochMilli()
+
     private fun stop(name: String, lon: Double, lat: Double, stopId: String? = null) = TransitStop(name, LngLat(lon, lat), stopId)
 
     private val vehicles = mapOf("BUS" to VehicleKind.BUS, "TRAM" to VehicleKind.TRAM, "SUBWAY" to VehicleKind.SUBWAY, "FERRY" to VehicleKind.FERRY, "COACH" to VehicleKind.BUS)
@@ -15,8 +18,8 @@ class TransitFaresTest {
         mode: String,
         from: TransitStop,
         to: TransitStop,
-        start: Long = 0,
-        end: Long = 10 * MIN,
+        start: Long = T0,
+        end: Long = T0 + 10 * MIN,
         agency: String? = null,
         line: String? = null,
         delay: Int? = null,
@@ -91,8 +94,14 @@ class TransitFaresTest {
 
     @Test
     fun `Germany local and regional only is the Deutschlandticket`() {
-        assertEquals(Fare.Deutschlandticket, itineraryFare(trip(listOf(ride("SUBURBAN", berlinHbf, potsdamHbf)))))
-        assertEquals(Fare.Deutschlandticket, itineraryFare(trip(listOf(ride("SUBURBAN", berlinHbf, potsdamHbf), ride("BUS", potsdamHbf, potsdamHbf)))))
+        val duesseldorf = stop("Düsseldorf Hbf", 6.794, 51.22, "de_de:05111:18235")
+        assertEquals(Fare.Deutschlandticket, itineraryFare(trip(listOf(ride("REGIONAL_RAIL", koeln, duesseldorf)))))
+        assertEquals(Fare.Deutschlandticket, itineraryFare(trip(listOf(ride("REGIONAL_RAIL", koeln, duesseldorf), ride("BUS", duesseldorf, duesseldorf)))))
+        // railways the Deutschlandticket doesn't cover; Eurobahn is excluded in the Netherlands only
+        val garmisch = stop("Garmisch-Partenkirchen", 11.096, 47.491, "de_de:09180:1")
+        val eibsee = stop("Eibsee", 10.99, 47.457, "de_de:09180:2")
+        assertNull(itineraryFare(trip(listOf(ride("REGIONAL_RAIL", garmisch, eibsee, agency = "Bayerische Zugspitzbahn", line = "RB64")))))
+        assertEquals(Fare.Deutschlandticket, itineraryFare(trip(listOf(ride("REGIONAL_RAIL", koeln, berlinHbf, agency = "eurobahn", line = "RE 13")))))
         assertNull(itineraryFare(trip(listOf(ride("HIGHSPEED_RAIL", koeln, berlinHbf)))))
         assertNull(itineraryFare(trip(listOf(ride("FERRY", koeln, koeln)))))
         assertNull(itineraryFare(trip(listOf(ride("COACH", koeln, berlinHbf)))))
@@ -131,8 +140,8 @@ class TransitFaresTest {
     }
 
     @Test
-    fun `Netherlands after 2027 - no estimate from 2026's figures`() {
-        val start = at("2028-01-01")
+    fun `Netherlands from June 2027 (NS' next table) - no estimate`() {
+        val start = java.time.OffsetDateTime.parse("2027-06-01T00:00:00+02:00").toInstant().toEpochMilli()
         assertNull(itineraryFare(trip(listOf(ride("REGIONAL_RAIL", schiphol, amsterdam, start = start, end = start + 10 * MIN, agency = "NS")))))
     }
 
@@ -154,10 +163,13 @@ class TransitFaresTest {
         val a = stop("A", 4.9, 52.37, "nl_1")
         val b = stop("B", 4.9, 52.38, "nl_2")
         val c = stop("C", 4.9, 52.39, "nl_3")
-        val changing = trip(listOf(ride("TRAM", a, b, 0, 5 * MIN), ride("BUS", b, c, 20 * MIN, 25 * MIN)))
+        val changing = trip(listOf(ride("TRAM", a, b, T0, T0 + 5 * MIN), ride("BUS", b, c, T0 + 20 * MIN, T0 + 25 * MIN)))
         assertEquals(Fare.Estimate(160), itineraryFare(changing))
-        val later = trip(listOf(ride("TRAM", a, b, 0, 5 * MIN), ride("BUS", b, c, 50 * MIN, 55 * MIN)))
+        val later = trip(listOf(ride("TRAM", a, b, T0, T0 + 5 * MIN), ride("BUS", b, c, T0 + 50 * MIN, T0 + 55 * MIN)))
         assertEquals(Fare.Estimate(280), itineraryFare(later))
+        // 2027: base fare €1.21, 21 ct/km
+        val in2027 = at("2027-01-05")
+        assertEquals(Fare.Estimate(170), itineraryFare(trip(listOf(ride("TRAM", a, c, in2027, in2027 + 5 * MIN)))))
     }
 
     @Test
@@ -166,6 +178,8 @@ class TransitFaresTest {
         assertNull(itineraryFare(trip(listOf(ride("FERRY", schiphol, amsterdam)))))
         // the Intercity direct costs a supplement between Schiphol and Rotterdam
         assertNull(itineraryFare(trip(listOf(ride("REGIONAL_RAIL", schiphol, amsterdam, agency = "NS", line = "Intercity direct")))))
+        // night buses have flat fares
+        assertNull(itineraryFare(trip(listOf(ride("BUS", amsterdam, amsterdam, agency = "GVB", line = "N 85")))))
         val rental = walk(luxGare, kirchberg).copy(kind = LegKind.RENTAL)
         assertNull(itineraryFare(trip(listOf(rental, ride("TRAM", luxGare, kirchberg)))))
         assertNull(itineraryFare(trip(listOf(walk(luxGare, kirchberg)))))

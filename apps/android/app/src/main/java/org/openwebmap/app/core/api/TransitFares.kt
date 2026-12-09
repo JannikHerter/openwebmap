@@ -57,14 +57,16 @@ fun stopCountry(stop: TransitStop): String? {
     return if (country == "de" && stop.stopId != null) null else country
 }
 
-/** The Dutch figures are 2026's: an estimate ("≈") in 2027 too, dropped after that. */
-private val NL_FARES_UNTIL = cet("2028-01-01")
+/** NS' 2026 table holds until 2027-06-01 (the 2027 rise was put off to June): no estimate after. */
+private val NL_FARES_UNTIL = java.time.OffsetDateTime.parse("2027-06-01T00:00:00+02:00").toInstant().toEpochMilli()
 
-/** OV-chipkaart base fare 2026, once per journey on buses, trams and metros changing within 35 min. */
-const val NL_BASE_CENTS = 116
+/**
+ * Buses, trams and metros, each from its date: the national base fare (once per journey when
+ * changing within 35 min) and a per-km rate (17.8 to 21.5 ct in 2026, about 20; +4.43 % in 2027).
+ */
+private class NlRates(val from: String, val baseCents: Int, val kmCents: Int)
 
-/** Per kilometre: 17.8 (RET) to 21.5 ct (EBS/Meerplus) in 2026; about 20 in most. */
-const val NL_KM_CENTS = 20
+private val NL_RATES = listOf(NlRates("2026-01-01", 116, 20), NlRates("2027-01-01", 121, 21))
 private const val NL_TRANSFER_MS = 35 * 60_000L
 
 /** NS, 2nd class, full fare in 10-cent steps for 8 (and fewer) to 200 (and more) fare units, 2026. */
@@ -88,29 +90,25 @@ fun nsFareCents(km: Double): Int {
     return NS_DIMES[units - 8] * 10
 }
 
-/** Trains with their own fares (international, open access). */
-private val NL_OWN_FARES = Regex("^(ns international|govolta|eurobahn|vias|bentheimer|flix)", RegexOption.IGNORE_CASE)
-/** Trains with a supplement (Intercity direct between Schiphol and Rotterdam): no estimate. */
-private val NL_SUPPLEMENT = Regex("^(intercity direct|icd)\\b", RegexOption.IGNORE_CASE)
 
 private fun lengthKm(leg: TransitLeg) = lineLength(leg.shape) / 1000
 
-private fun dutchFareCents(rides: List<TransitLeg>): Int? {
+private fun dutchFareCents(rides: List<TransitLeg>, at: Long): Int? {
+    val rates = NL_RATES.lastOrNull { r -> cet(r.from) <= at } ?: return null
     var cents = 0.0
     var railKm = 0.0
     var localEnd: Long? = null
     for (leg in rides) {
         when (leg.vehicle) {
             VehicleKind.TRAIN -> {
-                if (NL_OWN_FARES.containsMatchIn(leg.agency.orEmpty()) || NL_SUPPLEMENT.containsMatchIn(leg.line.orEmpty())) return null
                 railKm += lengthKm(leg)
                 localEnd = null
             }
             VehicleKind.BUS, VehicleKind.TRAM, VehicleKind.SUBWAY -> {
                 if (railKm > 0) cents += nsFareCents(railKm)
                 railKm = 0.0
-                if (localEnd == null || leg.start - localEnd > NL_TRANSFER_MS) cents += NL_BASE_CENTS
-                cents += lengthKm(leg) * NL_KM_CENTS
+                if (localEnd == null || leg.start - localEnd > NL_TRANSFER_MS) cents += rates.baseCents
+                cents += lengthKm(leg) * rates.kmCents
                 localEnd = leg.end
             }
             else -> return null
@@ -149,18 +147,41 @@ private fun germanSingle(rides: List<TransitLeg>, at: Long): Fare? {
     return Fare.Single(price.second, single.ticket)
 }
 
+private class OwnFare(val country: String, val agency: Regex? = null, val line: Regex? = null)
+
+/**
+ * Lines with fares of their own, where the rules above are wrong: no fare at all for a trip with
+ * one. The place to add a line that turns out wrong (MOTIS' mode can't tell these apart).
+ */
+private val OWN_FARES = listOf(
+    // international and open-access trains in the Netherlands
+    OwnFare("nl", agency = Regex("^(ns international|govolta|eurobahn|vias|bentheimer|flix)", RegexOption.IGNORE_CASE)),
+    // a supplement between Schiphol and Rotterdam
+    OwnFare("nl", line = Regex("^(intercity direct|icd)\\b", RegexOption.IGNORE_CASE)),
+    // night buses: flat fares (GVB: €5.70 in 2026)
+    OwnFare("nl", line = Regex("^N ?\\d")),
+    // mountain, island and heritage railways the Deutschlandticket doesn't cover
+    OwnFare("de", agency = Regex("^(bayerische zugspitzbahn|harzer schmalspurbahn|chiemseebahn|autozug sylt)", RegexOption.IGNORE_CASE)),
+)
+
+private fun ownFare(leg: TransitLeg, country: String) = OWN_FARES.any { o ->
+    o.country == country &&
+        (o.agency?.containsMatchIn(leg.agency.orEmpty()) == true || o.line?.containsMatchIn(leg.line.orEmpty()) == true)
+}
+
 fun itineraryFare(it: TransitItinerary): Fare? {
     // a shared bike or scooter costs money of its own: no "free"
     if (it.legs.any { l -> l.kind == LegKind.RENTAL }) return null
     val rides = it.legs.filter { l -> l.kind == LegKind.TRANSIT }
     if (rides.isEmpty() || rides.any { l -> l.mode == null || l.mode in LONG_DISTANCE_MODES }) return null
-    val countries = rides.flatMap { l -> listOf(stopCountry(l.from), stopCountry(l.to)) }.toSet()
+    val country = rides.flatMap { l -> listOf(stopCountry(l.from), stopCountry(l.to)) }.toSet().singleOrNull() ?: return null
+    if (rides.any { l -> ownFare(l, country) }) return null
     // the price of the day the first ride leaves (not of a walk before midnight)
     val at = rides.first().start
-    return when (countries.singleOrNull()) {
+    return when (country) {
         "lu" -> Fare.Free
         "de" -> if (rides.all { l -> l.mode in DEUTSCHLANDTICKET_MODES }) germanSingle(rides, at) ?: Fare.Deutschlandticket else null
-        "nl" -> if (at < NL_FARES_UNTIL) dutchFareCents(rides)?.let { cents -> Fare.Estimate(cents) } else null
+        "nl" -> if (at < NL_FARES_UNTIL) dutchFareCents(rides, at)?.let { cents -> Fare.Estimate(cents) } else null
         else -> null
     }
 }
