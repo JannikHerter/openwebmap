@@ -5450,3 +5450,12 @@ fieldset.indoor-levels {
 .place-details .place-plus-code .copy-button {
   margin: 0;
 }
+
+.place-details .copy-control {
+  display: inline-flex;
+  align-items: center;
+}
+
+.place-details .copy-control [role="status"]:not(:empty) {
+  margin-inline-start: 8px;
+}

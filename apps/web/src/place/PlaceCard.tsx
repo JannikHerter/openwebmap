@@ -103,8 +103,9 @@ function CopyButton({ text, label }: { text: string; label: string }) {
       window.prompt(label, text);
     }
   }
+  // one flex item with its status: an empty status adds no gap to the row
   return (
-    <>
+    <span className="copy-control">
       <button
         type="button"
         className="icon-button small copy-button"
@@ -117,7 +118,7 @@ function CopyButton({ text, label }: { text: string; label: string }) {
       <span className="muted" role="status">
         {done ? t("copied") : ""}
       </span>
-    </>
+    </span>
   );
 }
 
