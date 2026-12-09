@@ -13,7 +13,8 @@ const HOURS = 7 * 24;
 export const MIN_DAYS = 2;
 /**
  * Each new day an hour is counted on, the earlier days weigh this much less: an hour's last
- * 4 weeks carry half the weight. A single holiday then can't stand for a usual Friday.
+ * 4 weeks carry half the weight. After a few weeks a single holiday can't stand for a usual
+ * Friday (with only 2 days counted it still carries almost half).
  */
 const DECAY = 0.85;
 

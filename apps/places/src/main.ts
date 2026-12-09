@@ -31,8 +31,8 @@ const charging = new ChargingStore(config.userAgent, fetch, config.cacheDir);
 if (process.env.PLACES_CHARGING !== "0") charging.start();
 // live parking occupancy (DE: MobiData BW, NL: RDW, BE: Ghent); PLACES_PARKING=0 disables it.
 // The counts also teach the "usually busy" charts (parking-history.json): all RDW facilities
-// are counted every 15 minutes for them; PLACES_PARKING_COUNT_NL=0 counts them only when
-// someone looks
+// are counted every 15 minutes for them; PLACES_PARKING_COUNT_NL=0 turns that off (Dutch car
+// parks then get no chart)
 const parkingHistory = new OccupancyHistory(join(config.cacheDir, "parking-history.json"));
 const parking = new ParkingStore(config.userAgent, fetch, config.cacheDir, parkingHistory);
 if (process.env.PLACES_PARKING !== "0") {

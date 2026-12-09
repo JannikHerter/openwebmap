@@ -161,19 +161,39 @@ describe("parking", () => {
     await store.inBbox(6.5, 53.2, 6.6, 53.25);
     expect(calls).toBe(1);
   });
-  it("counts all Dutch facilities one run at a time", async () => {
+  it("counts all Dutch facilities one run at a time, and learns only from those counts", async () => {
     let calls = 0;
-    const store = new ParkingStore("test", (async () => {
-      calls++;
-      await new Promise((r) => setTimeout(r, 20));
-      return new Response(JSON.stringify(rdwDynamic), { status: 200 });
-    }) as unknown as typeof fetch);
+    const history = new OccupancyHistory();
+    const store = new ParkingStore(
+      "test",
+      (async () => {
+        calls++;
+        await new Promise((r) => setTimeout(r, 20));
+        // a count from just now (and not reported full: else it's 100 % taken)
+        const status = {
+          ...rdwDynamic.parkingFacilityDynamicInformation.facilityActualStatus,
+          full: false,
+          vacantSpaces: 100,
+          lastUpdated: Date.now() / 1000,
+        };
+        const json = { parkingFacilityDynamicInformation: { facilityActualStatus: status } };
+        return new Response(JSON.stringify(json), { status: 200 });
+      }) as unknown as typeof fetch,
+      undefined,
+      history,
+    );
     (store as unknown as { nl: unknown[] }).nl = ["a", "b", "c"].map((id) =>
       parseRdwStatic(id, rdwStatic),
     );
-    // a run still going when the next one is due: the second does nothing
-    await Promise.all([store.countNetherlands(), store.countNetherlands()]);
+    // someone looking at the map isn't learnt from: the chart mustn't show when people look
+    await store.inBbox(6.5, 53.2, 6.6, 53.25);
     expect(calls).toBe(3);
+    expect(history.size).toBe(0);
+    // a run still going when the next one is due: the second does nothing
+    (store as unknown as { live: Map<string, unknown> }).live.clear();
+    await Promise.all([store.countNetherlands(), store.countNetherlands()]);
+    expect(calls).toBe(6);
+    expect(history.size).toBe(3);
   });
 });
 

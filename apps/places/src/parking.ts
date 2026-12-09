@@ -346,7 +346,6 @@ export class ParkingStore {
     const okAt = fresh ? now : (hit?.okAt ?? 0);
     const updated = fresh ?? (hit && now - okAt < KEEP_FAILED_MS ? hit.site : site);
     this.live.set(f.id, { at: now, okAt, site: updated });
-    if (fresh) this.history?.record([withoutStale(fresh, now)], now);
     return updated;
   }
 
@@ -378,8 +377,9 @@ export class ParkingStore {
   }
 
   /**
-   * Counts every Dutch facility once (for the history; normally only the ones someone looks
-   * at are fetched). ~550 small files, 2 at a time.
+   * Counts every Dutch facility once for the history. Only these counts are learnt from, not
+   * the ones fetched because someone looks: the usual chart mustn't show when people looked.
+   * ~550 small files, 2 at a time.
    */
   async countNetherlands(): Promise<void> {
     // a slow RDW (10 s timeouts) can take longer than the 15 minutes between runs
@@ -389,7 +389,11 @@ export class ParkingStore {
     const worker = async () => {
       while (next < this.nl.length) {
         const f = this.nl[next++];
-        if (f) await this.liveSite(f);
+        if (!f) continue;
+        const site = await this.liveSite(f);
+        // a count from the last 5 minutes, not one kept after a failed refresh
+        const okAt = this.live.get(f.id)?.okAt ?? 0;
+        if (Date.now() - okAt < LIVE_TTL_MS) this.history?.record([withoutStale(site)]);
       }
     };
     await Promise.all(Array.from({ length: 2 }, worker)).finally(() => {

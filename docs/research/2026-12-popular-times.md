@@ -143,7 +143,8 @@ exclude Art. 9 categories.
   2026-12-09).
 - MobiData BW and Ghent sites are counted at every 5-minute poll (no extra requests). RDW
   facilities are counted every 15 minutes (~520 small requests, 2 at a time);
-  `PLACES_PARKING_COUNT_NL=0` counts them only when someone looks at them.
+  `PLACES_PARKING_COUNT_NL=0` turns that off. Counts fetched because someone looks at a map
+  aren't learnt from: the chart must not show when people looked.
 - `GET /api/places/v1/parking/typical?id=<site id>` → `{ id, week: [7][24] percent | null,
   since }`, 404 while nothing is known.
 - The web card (`parking/UsualOccupancy.tsx`) and the Android card (`LiveInfo.kt`) show a bar
