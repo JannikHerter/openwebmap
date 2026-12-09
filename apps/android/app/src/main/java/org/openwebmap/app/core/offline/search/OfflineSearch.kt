@@ -607,6 +607,13 @@ class OfflineSearch(val index: RegionIndex) {
                 val (lon, lat) = p.bias!!
                 addFound(found, firstIn(ok, cellsAroundN(lon, lat, 12, 2), W.K_LOCAL * 2), W.K_LOCAL * 2, 0, true)
             }
+            // streets with all the words in their name: "Rue de Strassen 14" is no "Rue de la
+            // Chapelle 14" in the town of Strassen, whose streets would fill the pool above (and,
+            // nearer to the map, the pre-selection: they come first, as the name prefixes they are)
+            if (!complete && rest.size > 1) {
+                val named = intersectAll(rest.map(sets::namePrefix)).filter { index.flags(it) and F_HAS_HN != 0 }.toIntArray()
+                run(filtered(named, p, includes, true), 2, true, W.K_GLOBAL / 2, W.K_LOCAL * 2)
+            }
         }
         return found to readings
     }
@@ -1071,10 +1078,17 @@ class OfflineSearch(val index: RegionIndex) {
             val imp = index.importance(id)
             val flags = index.flags(id)
             val hidden = flags and F_HIDDEN != 0
-            // an exact house number on this street: the address as its own candidate
+            // an exact house number on this street: the address as its own candidate, for each
+            // number typed that the street has ("Rue du 9 mai 1944 50B": 50B, not only 9)
             if (fl.hn && flags and F_HAS_HN != 0 && info.housenumbers > 0) {
-                val i = hnWanted.firstNotNullOfOrNull { findHn(id, it) }
-                if (i != null) {
+                // the street's whole name is in the query: in the selection as much as a city
+                // named in it, so that "Rue de Strassen 14" isn't crowded out by the numbers 14
+                // of the town of Strassen ("Rue de la Chapelle 14, Strassen")
+                val qq = " ${q.norm} "
+                val wholeStreet = info.names.values.flatMap { it.split(';') }.flatMap { it.split(" - ") }
+                    .map(::normPhrase).any { it.isNotEmpty() && qq.contains(" $it ") }
+                val streetSel = if (wholeStreet) W.SEL_CITY else 0.0
+                for (i in hnWanted.mapNotNull { findHn(id, it) }.distinct().sorted()) {
                     val h = index.housenumbers(id)[i]
                     val vw = view(id, info, p.lang)
                     vw.street = vw.name
@@ -1095,7 +1109,7 @@ class OfflineSearch(val index: RegionIndex) {
                     val tx = idf.nameWord.take(max(ctx.words.size - ctx.typing, 0)).sum()
                     cands += Cand(
                         Target(id, i), h.lon, h.lat, himp, 1.0, tx, rr,
-                        sel(allWords, rr, himp, h.lon, h.lat, false) + W.ADDR * W.SEL_FACTOR,
+                        sel(allWords, rr, himp, h.lon, h.lat, false) + W.ADDR * W.SEL_FACTOR + streetSel,
                         all = true, other = false, group = null, city = hcity, key = hkey,
                     )
                 }
