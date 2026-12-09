@@ -90,28 +90,34 @@ function wheelchairLabel(value: string): string {
   }
 }
 
-/** A small button that copies `text`, saying so for a moment (and to screen readers). */
+/** A small button that copies `text`; "Copied" next to it for a moment (and to screen readers). */
 function CopyButton({ text, label }: { text: string; label: string }) {
   const [done, setDone] = useState(false);
-  if (!navigator.clipboard) return null;
+  async function copy() {
+    try {
+      if (!navigator.clipboard) throw new Error("no clipboard");
+      await navigator.clipboard.writeText(text);
+      setDone(true);
+      setTimeout(() => setDone(false), 2000);
+    } catch {
+      window.prompt(label, text);
+    }
+  }
   return (
-    <button
-      type="button"
-      className="icon-button small copy-button"
-      title={done ? t("copied") : label}
-      aria-label={done ? t("copied") : label}
-      onClick={() =>
-        navigator.clipboard.writeText(text).then(
-          () => {
-            setDone(true);
-            setTimeout(() => setDone(false), 1500);
-          },
-          () => window.prompt(label, text),
-        )
-      }
-    >
-      <Icon name={done ? "check" : "copy"} size={16} />
-    </button>
+    <>
+      <button
+        type="button"
+        className="icon-button small copy-button"
+        aria-label={label}
+        title={label}
+        onClick={() => void copy()}
+      >
+        <Icon name="copy" size={16} />
+      </button>
+      <span className="muted" role="status">
+        {done ? t("copied") : ""}
+      </span>
+    </>
   );
 }
 
@@ -143,7 +149,6 @@ export function PlaceCard({ place }: { place: Place }) {
   const [saved, setSaved] = useSaved();
   const [opening, setOpening] = useState<OpeningInfo | undefined>();
   const [copied, setCopied] = useState(false);
-  const [codeCopied, setCodeCopied] = useState(false);
   const [lookupFailed, setLookupFailed] = useState(false);
   const heading = useRef<HTMLHeadingElement>(null);
   // a chosen search result leaves focus nowhere (the field closes): continue on the card
@@ -219,16 +224,6 @@ export function PlaceCard({ place }: { place: Place }) {
   }
 
   const plusCode = plusCodeOf(place.lngLat);
-  async function copyPlusCode() {
-    try {
-      if (!navigator.clipboard) throw new Error("no clipboard");
-      await navigator.clipboard.writeText(plusCode);
-      setCodeCopied(true);
-      setTimeout(() => setCodeCopied(false), 2000);
-    } catch {
-      window.prompt(t("plusCode"), plusCode);
-    }
-  }
 
   const media = usePlaceMedia(place);
   const addPhoto = addPhotoUrl(place);
@@ -409,18 +404,7 @@ export function PlaceCard({ place }: { place: Place }) {
             <span className="visually-hidden">{t("plusCode")}: </span>
             {plusCode}
           </span>
-          <button
-            type="button"
-            className="icon-button small"
-            aria-label={t("copyPlusCode")}
-            title={t("copyPlusCode")}
-            onClick={() => void copyPlusCode()}
-          >
-            <Icon name="copy" size={16} />
-          </button>
-          <span className="muted" role="status">
-            {codeCopied ? t("copied") : ""}
-          </span>
+          <CopyButton text={plusCode} label={t("copyPlusCode")} />
         </li>
         {tags.opening_hours ? (
           <li>

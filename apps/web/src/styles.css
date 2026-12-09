@@ -5446,3 +5446,7 @@ fieldset.indoor-levels {
   margin: -6px 0;
   color: var(--fg-muted);
 }
+
+.place-details .place-plus-code .copy-button {
+  margin: 0;
+}

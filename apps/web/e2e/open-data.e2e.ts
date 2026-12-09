@@ -623,7 +623,7 @@ test("place card: Wikidata's address instead of the nearest street, phone, copy 
     "tel:+31206747352",
   );
   await address.getByRole("button", { name: "Copy address" }).click();
-  await expect(address.getByRole("button", { name: "Copied" })).toBeVisible();
+  await expect(address.getByRole("status")).toHaveText("Copied");
   expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(
     "Museumstraat 1, 1071XX Amsterdam, Netherlands",
   );

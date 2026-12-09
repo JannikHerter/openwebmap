@@ -8,6 +8,7 @@ import android.net.Uri
 import android.os.Build
 import android.widget.Toast
 import androidx.annotation.DrawableRes
+import androidx.annotation.StringRes
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
@@ -633,11 +634,8 @@ private fun PlacePanel(vm: AppViewModel, ui: UiState, place: Place, saved: Place
         // its plus code, copied by a tap (web: PlaceCard's `place-plus-code`)
         val plusCode = remember(place.lngLat) { plusCodeOf(place.lngLat) }
         val copyPlusCode = stringResource(R.string.copyPlusCode)
-        val plusCodeCopied = stringResource(R.string.plusCodeCopied)
         DetailRow(R.drawable.ic_plus_code, stringResource(R.string.plusCode), plusCode, Modifier.testTag("plusCode"), actionLabel = copyPlusCode) {
-            context.getSystemService(ClipboardManager::class.java)?.setPrimaryClip(ClipData.newPlainText(plusCode, plusCode))
-            // Android 13 on shows what was copied itself
-            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) Toast.makeText(context, plusCodeCopied, Toast.LENGTH_SHORT).show()
+            copyText(context, plusCode, R.string.plusCodeCopied)
         }
         // what our servers know about it, each as it arrives
         val extras = ui.placeExtras.takeIf { it.id == place.id }
@@ -759,11 +757,11 @@ private fun DetailRow(
     }
 }
 
-/** Puts a detail (a phone number) on the clipboard; Android 13 on says so itself. */
-private fun copyText(context: Context, text: String) {
+/** Puts a detail (a phone number, the plus code) on the clipboard; Android 13 on says so itself. */
+private fun copyText(context: Context, text: String, @StringRes copied: Int = R.string.copied) {
     val clipboard = context.getSystemService(ClipboardManager::class.java) ?: return
     clipboard.setPrimaryClip(ClipData.newPlainText(text, text))
-    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) Toast.makeText(context, R.string.copied, Toast.LENGTH_SHORT).show()
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) Toast.makeText(context, copied, Toast.LENGTH_SHORT).show()
 }
 
 @Composable
