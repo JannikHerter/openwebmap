@@ -238,6 +238,15 @@ http://:8080 {$OWM_SITE} {
 			precompressed br
 		}
 	}
+	# the embed's paths serve embed.html or nothing: never the app (which try_files falls back
+	# to, e.g. with a build from before the embed), as that would make the app frameable
+	handle @framingAllowed {
+		root * /srv/web
+		rewrite * /embed.html
+		file_server {
+			precompressed br
+		}
+	}
 	handle {
 		root * /srv/web
 		# /impressum → impressum.html (the imprint and privacy pages, apps/web/public)

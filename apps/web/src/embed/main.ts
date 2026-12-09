@@ -218,6 +218,8 @@ async function start() {
   });
   const onMove = (_e?: MapLibreEvent) => {
     syncBackdrop(map);
+    // a route opens fitted to the whole trip in the app (RouteLayer): a view would only flash
+    if (content.kind === "route") return;
     const c = map.getCenter();
     larger.href = appLink(
       embed.appQuery,

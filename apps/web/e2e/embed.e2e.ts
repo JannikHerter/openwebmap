@@ -82,6 +82,8 @@ test("embed: a route draws the line from its link without asking the router", as
   );
   expect(href.searchParams.get("dir")).toBe("6.9603,50.9375;6.7735,51.2277");
   expect(href.searchParams.has("shape")).toBe(false);
+  // the app fits the whole trip itself
+  expect(href.hash).toBe("");
   await expect(page.locator(".embed-map[data-ready]")).toBeAttached({ timeout: 30_000 });
   expect(routing).toEqual([]);
 });
@@ -160,4 +162,23 @@ test("directions: no Embed for a route from My location (the line would show whe
   await expect(page.locator(".route-summary")).toBeVisible({ timeout: 20_000 });
   await expect(page.getByRole("button", { name: "Send to phone" })).toBeVisible();
   await expect(page.getByRole("button", { name: "Embed", exact: true })).toHaveCount(0);
+});
+
+test("embed: loads when the browser blocks its storage (third-party cookies off)", async ({
+  page,
+}) => {
+  const errors: string[] = [];
+  page.on("pageerror", (err) => errors.push(err.message));
+  await page.addInitScript(() => {
+    Object.defineProperty(window, "localStorage", {
+      get() {
+        throw new DOMException("The operation is insecure.", "SecurityError");
+      },
+    });
+  });
+  await page.goto(DOM);
+  await expect(page.locator(".embed-map[data-ready]")).toBeAttached({ timeout: 30_000 });
+  await expect(page.locator(".embed-title")).toHaveText("Kölner Dom");
+  await expect(page.getByRole("link", { name: "View larger map" })).toBeVisible();
+  expect(errors).toEqual([]);
 });

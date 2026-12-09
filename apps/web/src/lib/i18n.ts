@@ -3008,7 +3008,9 @@ export function setLanguagePreference(choice: LanguageId | "auto"): void {
 }
 
 function detectLanguage(): string {
-  const chosen = typeof localStorage === "undefined" ? "auto" : languagePreference();
+  // no `typeof localStorage` check: with storage blocked (third-party cookies off, e.g. the
+  // embed in a private window) the getter itself throws; languagePreference catches that
+  const chosen = languagePreference();
   if (chosen !== "auto") return chosen;
   const preferred =
     typeof navigator === "undefined" ? ["en"] : (navigator.languages ?? [navigator.language]);
