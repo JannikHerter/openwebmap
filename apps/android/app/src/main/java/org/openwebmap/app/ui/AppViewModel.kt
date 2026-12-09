@@ -1523,7 +1523,14 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /** `near`: around that place (from its card or a search around it), not around the view. */
-    fun openCategory(category: Category, near: Place? = null, ask: NearbyAsk? = null, also: List<Category> = emptyList()) {
+    fun openCategory(
+        category: Category,
+        near: Place? = null,
+        ask: NearbyAsk? = null,
+        also: List<Category> = emptyList(),
+        /** The search said "nearest" ("nächste Apotheke"): nearest first, not notable first. */
+        nearest: Boolean = false,
+    ) {
         // watching someone's live location: the view is where they are, which the search isn't
         // told (web: CategoryPanel's `isViewingLive`); around the own position, however old, or
         // no list
@@ -1539,7 +1546,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         _ui.update {
             it.copy(
                 categories = categories, categoryPlaces = emptyList(), categoryLoad = Load.LOADING, near = near,
-                categoryLive = emptyMap(), categoryRatings = emptyMap(), categoryFuel = emptyMap(), categoryMoved = false, nearbyFilters = emptySet(), nearestFirst = false,
+                categoryLive = emptyMap(), categoryRatings = emptyMap(), categoryFuel = emptyMap(), categoryMoved = false, nearbyFilters = emptySet(), nearestFirst = nearest,
                 nearbyAsk = ask, openOnly = if (ask != null) Filter.OPEN in ask.filters else it.openOnly,
             )
         }
@@ -1560,7 +1567,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val location = intent.location
         if (location == null) {
             val here = if (intent.nearMe) c.location.recentFix()?.let { Place(id = "my-location", name = c.strings.myLocation, lngLat = it.lngLat, isMyLocation = true) } else null
-            openCategory(category, here ?: near, ask, intent.categories.drop(1))
+            openCategory(category, here ?: near, ask, intent.categories.drop(1), intent.nearest)
             return
         }
         searchJob?.cancel()
@@ -1569,7 +1576,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             val place = runCatching { c.geocoder.find(location, center, zoom, limit = 1).places.firstOrNull() }
                 .getOrElse { if (it is CancellationException) throw it else null }
             // ("pizza in Kölm": said, not a tap that does nothing)
-            if (place != null) openCategory(category, place, ask, intent.categories.drop(1))
+            if (place != null) openCategory(category, place, ask, intent.categories.drop(1), intent.nearest)
             else _notices.trySend(Notice.PLACE_NOT_FOUND)
         }
     }

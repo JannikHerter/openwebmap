@@ -451,7 +451,7 @@ export function CategoryPanel() {
   const [fuelKind, setFuelKind] = useStored<FuelKind>("fuelKind", "e10");
   const [cheapestFirst, setCheapestFirst] = useState(false);
   const [filters, setFilters] = useState<ReadonlySet<FilterKey>>(new Set());
-  const [nearestFirst, setNearestFirst] = useState(false);
+  const [nearestFirst, setNearestFirst] = useState(!!nearbyIntent?.nearest);
   // notable first only where people choose (restaurants, sights), not for a cash machine
   const ranked = defs.length > 0 && defs.every((d) => d.ranked);
 
@@ -545,9 +545,10 @@ export function CategoryPanel() {
   // the chips are made from the categories' places: other categories, other chips
   // biome-ignore lint/correctness/useExhaustiveDependencies: reset when the categories change
   useEffect(() => setFilters(new Set()), [defs]);
-  // another list from the search bar (the panel stays): notable first again, as on Android
+  // another list from the search bar (the panel stays): notable first again, as on Android;
+  // nearest first when the search said so ("nächste Apotheke")
   // biome-ignore lint/correctness/useExhaustiveDependencies: reset when a list is opened afresh
-  useEffect(() => setNearestFirst(false), [categoryOpens]);
+  useEffect(() => setNearestFirst(!!nearbyIntent?.nearest), [categoryOpens]);
 
   // a chain's stores, nearest first (one lookup: the geocoder reads all of them)
   useEffect(() => {

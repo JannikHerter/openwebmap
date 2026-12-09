@@ -45,6 +45,9 @@ const INTENT_ID = "intent:nearby";
 /** The user's list a saved place is on (saved places come in as suggestions). */
 const listOf = (p: Place): string | undefined => (p as SavedPlace).list;
 
+/** A position this recent is where the user is for "near me". */
+const RECENT_FIX_MS = 5 * 60_000;
+
 /** `maximumAgeMs`: how old a position the browser may answer with (one it already has). */
 export function myLocationPlace(maximumAgeMs = 30_000): Promise<Place> {
   return new Promise((resolve, reject) => {
@@ -309,9 +312,16 @@ export function PlaceInput({
     onFocusChange?.(false);
     if (place.id === INTENT_ID && onCategory && intent) {
       setText("");
-      // "near me": around the user if they let us know where they are, else as usual
+      // "near me": around the user if they let us know where they are, else as usual; a recent
+      // position at once (asking for one can take seconds, with nothing to see meanwhile)
+      const fix = lastPosition();
+      const recent: Place | undefined =
+        fix && Date.now() - fix.at < RECENT_FIX_MS
+          ? { id: "my-location", name: t("myLocation"), lngLat: fix.lngLat, isMyLocation: true }
+          : undefined;
       const anchor =
-        anchorPlace ?? (intent.nearMe ? await myLocationPlace().catch(() => undefined) : undefined);
+        anchorPlace ??
+        (intent.nearMe ? (recent ?? (await myLocationPlace().catch(() => undefined))) : undefined);
       onCategory(intent, anchor);
       return;
     }

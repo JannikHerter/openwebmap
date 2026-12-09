@@ -181,7 +181,8 @@ function SearchBar() {
               onClick={() =>
                 // nearby/reach view opened from a place: back goes to that place; an area
                 // searched from its list: back to that list (as on Android)
-                view === "category" && anchor
+                // ("pizza near me": around the user, no place to go back to)
+                view === "category" && anchor && !anchor.isMyLocation
                   ? dispatch({ type: "showPlace", place: anchor })
                   : view === "category" && areaFrom
                     ? dispatch({ type: "backFromArea" })
@@ -221,14 +222,21 @@ function SearchBar() {
           const [category, ...also] = intent.categories;
           if (!category) return;
           const around = anchor ?? (view === "place" ? place : undefined);
-          const { filters, notes, cuisine } = intent;
+          const { filters, notes, cuisine, nearest } = intent;
           dispatch({
             type: "showCategory",
             category,
             also,
             ...(around ? { anchor: around } : {}),
-            ...(filters.length || notes.length || cuisine
-              ? { intent: { filters, notes, ...(cuisine ? { cuisine } : {}) } }
+            ...(filters.length || notes.length || cuisine || nearest
+              ? {
+                  intent: {
+                    filters,
+                    notes,
+                    ...(cuisine ? { cuisine } : {}),
+                    ...(nearest ? { nearest } : {}),
+                  },
+                }
               : {}),
           });
         }}

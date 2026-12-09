@@ -57,7 +57,10 @@
     "q": "cafe in Utrecht open now",
     "intent": { "categories": ["cafe"], "filters": ["open"], "location": "Utrecht" }
   },
-  { "q": "nearest pharmacy", "intent": { "categories": ["pharmacy"], "nearMe": true } },
+  {
+    "q": "nearest pharmacy",
+    "intent": { "categories": ["pharmacy"], "nearMe": true, "nearest": true }
+  },
   { "q": "bakery or cafe", "intent": { "categories": ["bakery", "cafe"] } },
   {
     "q": "chinese restaurant delivery",
@@ -94,7 +97,14 @@
     "q": "Döner in der Nähe",
     "intent": { "categories": ["restaurant"], "cuisine": "kebab", "nearMe": true }
   },
-  { "q": "nächste Tankstelle", "intent": { "categories": ["fuel"], "nearMe": true } },
+  {
+    "q": "nächste Tankstelle",
+    "intent": { "categories": ["fuel"], "nearMe": true, "nearest": true }
+  },
+  {
+    "q": "la pizzeria la plus proche",
+    "intent": { "categories": ["restaurant"], "cuisine": "pizza", "nearMe": true, "nearest": true }
+  },
   {
     "q": "Tankstelle rund um die Uhr",
     "intent": { "categories": ["fuel"], "filters": ["allDay"] }
@@ -157,7 +167,10 @@
     "q": "laadpaal bij het station",
     "intent": { "categories": ["charging"], "location": "station" }
   },
-  { "q": "dichtstbijzijnde tankstation", "intent": { "categories": ["fuel"], "nearMe": true } },
+  {
+    "q": "dichtstbijzijnde tankstation",
+    "intent": { "categories": ["fuel"], "nearMe": true, "nearest": true }
+  },
   {
     "q": "rolstoeltoegankelijk café",
     "intent": { "categories": ["cafe"], "filters": ["wheelchair"] }
@@ -220,6 +233,7 @@
   { "q": "Open Air Kino", "intent": null, "search": "Open Air Kino" },
   { "q": "Bank of Scotland", "intent": null, "search": "Bank of Scotland" },
   { "q": "Bar Centrale", "intent": null, "search": "Bar Centrale" },
+  { "q": "emergency", "intent": null, "search": "emergency" },
   {
     "q": "pizza bij mij in de buurt",
     "intent": { "categories": ["restaurant"], "cuisine": "pizza", "nearMe": true },

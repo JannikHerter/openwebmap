@@ -36,6 +36,7 @@ export type CategoryId =
 /** What a search like "vegan pizza open now" asked of the nearby list (search/intent.ts). */
 export type NearbyIntent = Pick<QueryIntent, "filters" | "notes"> & {
   cuisine?: QueryIntent["cuisine"];
+  nearest?: true;
 };
 
 export type View =

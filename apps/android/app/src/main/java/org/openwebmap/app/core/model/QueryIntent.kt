@@ -65,6 +65,8 @@ data class QueryIntent(
     val filters: List<Filter> = emptyList(),
     /** "near me", "in der Nähe": around the user rather than the map. */
     val nearMe: Boolean = false,
+    /** "nearest", "nächste": the list nearest first, not notable places first. */
+    val nearest: Boolean = false,
     /** "in Köln", "bij het Vondelpark": a place to look around, as typed. */
     val location: String? = null,
     val notes: List<Note> = emptyList(),
@@ -81,7 +83,7 @@ private sealed interface Meaning {
     data class Cat(val id: Category) : Meaning
     data class Cuis(val id: Cuisine) : Meaning
     data class Filt(val id: Filter, val note: Note? = null) : Meaning
-    data object Near : Meaning
+    data class Near(val nearest: Boolean = false) : Meaning
     /** A preposition before a place ("in", "bei", "près de"); `near`: alone it means near me. */
     data class Loc(val near: Boolean) : Meaning
     data class Remark(val id: Note) : Meaning
@@ -105,7 +107,8 @@ private val PHRASES: Map<String, Meaning> = LinkedHashMap<String, Meaning>().app
         for (w in words) putIfAbsent(normalizeQuery(w), m)
     }
     add(DUTY_WORDS, Meaning.Filt(Filter.OPEN, Note.DUTY))
-    add(NEAR_WORDS, Meaning.Near)
+    add(NEAREST_WORDS, Meaning.Near(nearest = true))
+    add(NEAR_WORDS, Meaning.Near())
     for ((id, words) in FILTER_WORDS) add(words, Meaning.Filt(id))
     for ((id, words) in CUISINE_WORDS) add(words, Meaning.Cuis(id))
     for ((id, words) in CATEGORY_TERMS) add(words, Meaning.Cat(id))
@@ -197,6 +200,7 @@ fun parseQuery(query: String): ParsedQuery {
     val notes = mutableListOf<Note>()
     var cuisine: Cuisine? = null
     var nearMe = false
+    var nearest = false
     var location: String? = null
     var unknown = false
     val naming = mutableListOf<String>()
@@ -216,7 +220,10 @@ fun parseQuery(query: String): ParsedQuery {
                 if (m.note != null && m.note !in notes) notes += m.note
             }
             is Meaning.Remark -> if (m.id !in notes) notes += m.id
-            Meaning.Near -> nearMe = true
+            is Meaning.Near -> {
+                nearMe = true
+                if (m.nearest) nearest = true
+            }
             else -> {}
         }
     }
@@ -256,7 +263,7 @@ fun parseQuery(query: String): ParsedQuery {
     if (cuisine != null && categories == listOf(Category.BAR)) categories[0] = Category.RESTAURANT
 
     if (!unknown && categories.isNotEmpty()) {
-        val intent = QueryIntent(categories, cuisine, filters, nearMe, location, notes)
+        val intent = QueryIntent(categories, cuisine, filters, nearMe, nearest, location, notes)
         return ParsedQuery(intent, naming.joinToString(" ").ifEmpty { query.trim() })
     }
     return ParsedQuery(null, withoutTrailingModifiers(query, tokens, items))

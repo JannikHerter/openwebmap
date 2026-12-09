@@ -34,6 +34,7 @@ class QueryIntentTest {
                     cuisine = want["cuisine"]?.jsonPrimitive?.content?.let { id -> Cuisine.entries.first { it.id == id } },
                     filters = list("filters").map { id -> Filter.entries.first { it.id == id } },
                     nearMe = want["nearMe"]?.jsonPrimitive?.boolean ?: false,
+                    nearest = want["nearest"]?.jsonPrimitive?.boolean ?: false,
                     location = want["location"]?.jsonPrimitive?.content,
                     notes = list("notes").map { id -> Note.entries.first { it.id == id } },
                 )

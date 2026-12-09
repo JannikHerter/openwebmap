@@ -147,13 +147,17 @@ internal val CUISINE_STEMS: List<Pair<String, Cuisine>> = listOf(
     "libanesisch" to Cuisine.LEBANESE,
 )
 
-internal val NEAR_WORDS: List<String> = listOf(
-    "near me", "nearby", "near here", "around me", "around here", "close by", "close to me", "nearest",
-    "closest", "in the area", "here", "in der nahe", "in meiner nahe", "ganz in der nahe", "hier in der nahe",
-    "in der umgebung", "um mich herum", "hier", "nachste", "nachster", "nachstes", "nachsten",
-    "nachstgelegene", "in de buurt", "bij mij in de buurt", "hier in de buurt", "in mijn buurt",
-    "dichtstbijzijnde", "a proximite", "pres de moi", "pres d'ici", "autour de moi", "ici", "dans le coin",
+/** Near me, and nearest first. */
+internal val NEAREST_WORDS: List<String> = listOf(
+    "nearest", "closest", "nachste", "nachster", "nachstes", "nachsten", "nachstgelegene", "dichtstbijzijnde",
     "le plus proche", "la plus proche", "les plus proches",
+)
+
+internal val NEAR_WORDS: List<String> = listOf(
+    "near me", "nearby", "near here", "around me", "around here", "close by", "close to me", "in the area",
+    "here", "in der nahe", "in meiner nahe", "ganz in der nahe", "hier in der nahe", "in der umgebung",
+    "um mich herum", "hier", "in de buurt", "bij mij in de buurt", "hier in de buurt", "in mijn buurt",
+    "a proximite", "pres de moi", "pres d'ici", "autour de moi", "ici", "dans le coin",
 )
 
 internal val LOC_WORDS: List<String> = listOf(
@@ -180,7 +184,8 @@ internal val NOTE_WORDS: Map<Note, List<String>> = mapOf(
 
 internal val DUTY_WORDS: List<String> = listOf(
     "notdienst", "mit notdienst", "im notdienst", "notdienstapotheke", "notapotheke", "dienstbereit",
-    "on duty", "on call", "emergency", "van dienst", "dienstdoende", "wachtdienst", "de garde",
+    // not "emergency", "on call": a hospital, a doctor, rather than a pharmacy
+    "on duty", "van dienst", "dienstdoende", "wachtdienst", "de garde",
 )
 
 internal val STOP_WORDS: List<String> = listOf(

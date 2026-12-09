@@ -29,6 +29,7 @@ const full = (i: Partial<QueryIntent>): QueryIntent => ({
   notes: i.notes ?? ([] as NoteId[]),
   ...(i.cuisine ? { cuisine: i.cuisine } : {}),
   ...(i.location ? { location: i.location } : {}),
+  ...(i.nearest ? { nearest: true as const } : {}),
 });
 
 describe("parseQuery: the eval set", () => {

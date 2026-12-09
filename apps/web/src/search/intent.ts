@@ -57,6 +57,8 @@ export interface QueryIntent {
   filters: FilterId[];
   /** "near me", "in der Nähe": around the user rather than the map. */
   nearMe: boolean;
+  /** "nearest", "nächste": the list nearest first, not notable places first. */
+  nearest?: true;
   /** "in Köln", "bij het Vondelpark": a place to look around, as typed. */
   location?: string;
   notes: NoteId[];
@@ -108,7 +110,7 @@ type Meaning =
   | { kind: "category"; id: CategoryId }
   | { kind: "cuisine"; id: CuisineId }
   | { kind: "filter"; id: FilterId; note?: NoteId }
-  | { kind: "near" }
+  | { kind: "near"; nearest?: true }
   /** A preposition before a place ("in", "bei", "près de"); `near`: alone it means near me. */
   | { kind: "loc"; near?: boolean }
   | { kind: "note"; id: NoteId }
@@ -329,6 +331,21 @@ const CUISINE_STEMS: Array<[string, CuisineId]> = [
   ["libanesisch", "lebanese"],
 ];
 
+/** Near me, and nearest first. */
+const NEAREST_WORDS = [
+  "nearest",
+  "closest",
+  "nachste",
+  "nachster",
+  "nachstes",
+  "nachsten",
+  "nachstgelegene",
+  "dichtstbijzijnde",
+  "le plus proche",
+  "la plus proche",
+  "les plus proches",
+];
+
 const NEAR_WORDS = [
   "near me",
   "nearby",
@@ -337,8 +354,6 @@ const NEAR_WORDS = [
   "around here",
   "close by",
   "close to me",
-  "nearest",
-  "closest",
   "in the area",
   "here",
   "in der nahe",
@@ -348,25 +363,16 @@ const NEAR_WORDS = [
   "in der umgebung",
   "um mich herum",
   "hier",
-  "nachste",
-  "nachster",
-  "nachstes",
-  "nachsten",
-  "nachstgelegene",
   "in de buurt",
   "bij mij in de buurt",
   "hier in de buurt",
   "in mijn buurt",
-  "dichtstbijzijnde",
   "a proximite",
   "pres de moi",
   "pres d'ici",
   "autour de moi",
   "ici",
   "dans le coin",
-  "le plus proche",
-  "la plus proche",
-  "les plus proches",
 ];
 
 /** Before a place: "pizza in Köln", "Apotheke bei Kölner Dom", "café près de la gare". */
@@ -459,9 +465,8 @@ const DUTY_WORDS = [
   "notdienstapotheke",
   "notapotheke",
   "dienstbereit",
+  // not "emergency", "on call": a hospital, a doctor, rather than a pharmacy
   "on duty",
-  "on call",
-  "emergency",
   "van dienst",
   "dienstdoende",
   "wachtdienst",
@@ -590,6 +595,7 @@ export function normalize(text: string): string {
 }
 
 add(DUTY_WORDS, { kind: "filter", id: "open", note: "duty" });
+add(NEAREST_WORDS, { kind: "near", nearest: true });
 add(NEAR_WORDS, { kind: "near" });
 for (const [id, words] of Object.entries(FILTER_WORDS) as Array<[FilterId, string[]]>)
   add(words, { kind: "filter", id });
@@ -703,6 +709,7 @@ export function parseQuery(query: string): ParsedQuery {
   const notes: NoteId[] = [];
   let cuisine: CuisineId | undefined;
   let nearMe = false;
+  let nearest = false;
   let location: string | undefined;
   let unknown = false;
   const naming: string[] = [];
@@ -721,7 +728,10 @@ export function parseQuery(query: string): ParsedQuery {
       if (m.note && !notes.includes(m.note)) notes.push(m.note);
     } else if (m.kind === "note") {
       if (!notes.includes(m.id)) notes.push(m.id);
-    } else if (m.kind === "near") nearMe = true;
+    } else if (m.kind === "near") {
+      nearMe = true;
+      if (m.nearest) nearest = true;
+    }
   };
 
   for (let k = 0; k < items.length; k++) {
@@ -767,6 +777,7 @@ export function parseQuery(query: string): ParsedQuery {
     const intent: QueryIntent = { categories, filters, nearMe, notes };
     if (cuisine) intent.cuisine = cuisine;
     if (location) intent.location = location;
+    if (nearest) intent.nearest = true;
     return { intent, searchText: naming.join(" ") || query.trim() };
   }
   return { searchText: withoutTrailingModifiers(query, tokens, items) };
