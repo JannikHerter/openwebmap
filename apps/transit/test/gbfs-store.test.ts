@@ -2,11 +2,23 @@ import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { distanceLonLatM, EARTH_RADIUS_M } from "@openwebmap/shared/geo";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+import { bboxContains } from "../src/gbfs/geofence.ts";
 import { parseMultiPolygon } from "../src/gbfs/parse.ts";
 import { buildSystem, circleBox, GbfsStore } from "../src/gbfs/store.ts";
 import type { ParsedFeed, StationInformation, VehicleStatus } from "../src/gbfs/types.ts";
 import { FIXTURE_FEEDS, fixtureSystem, fixtureText, parsedFixture } from "./gbfs-fixtures.ts";
+
+// The speed tests count the candidates a query looks at instead of timing it: a wall-clock limit
+// failed whenever the machine was busy. Both spies call the real function.
+vi.mock("@openwebmap/shared/geo", async (importOriginal) => {
+  const geo = await importOriginal<typeof import("@openwebmap/shared/geo")>();
+  return { ...geo, distanceLonLatM: vi.fn(geo.distanceLonLatM) };
+});
+vi.mock("../src/gbfs/geofence.ts", async (importOriginal) => {
+  const geofence = await importOriginal<typeof import("../src/gbfs/geofence.ts")>();
+  return { ...geofence, bboxContains: vi.fn(geofence.bboxContains) };
+});
 
 const NOW = Date.UTC(2026, 10, 27, 8, 0, 0);
 const CAB_TYPE = "CAB:VehicleType:885345af-ce68-30c4-b66d-10861790c4d6";
@@ -179,14 +191,14 @@ describe("GbfsStore.pickupsNear", () => {
       }));
       s.setSystem(buildSystem(`f${f}`, { ...base, vehicleStatus: vehicles }));
     }
-    s.pickupsNear(48.78, 9.18, 4000);
-    const t0 = performance.now();
+    // every candidate in the cells the circle overlaps costs one distance
+    const distances = vi.mocked(distanceLonLatM);
+    distances.mockClear();
     let n = 0;
     for (let i = 0; i < 20; i++) n += s.pickupsNear(48.78 + i * 0.001, 9.18, 4000).length;
-    const ms = (performance.now() - t0) / 20;
+    // ~3,100 distances for ~2,000 pickups per query; a linear scan computes all 50,000
     expect(n).toBeGreaterThan(0);
-    // generous bound for CI; typically ~1-3 ms with ~2000 results per query
-    expect(ms).toBeLessThan(30);
+    expect(distances.mock.calls.length / 20).toBeLessThan(10_000);
   });
 });
 
@@ -321,9 +333,12 @@ describe("station areas", () => {
     expect(s.canEndRide("x", "bike", 50.065, 8.52)).toBe(false);
     expect(s.canEndRide("x", "bike", 48.2, 9.2)).toBe(true);
     expect(s.canEndRide("x", "bike", 48.205, 9.2)).toBe(false);
-    const t0 = performance.now();
+    // every station area in the point's grid cell costs one bbox check
+    const bboxChecks = vi.mocked(bboxContains);
+    bboxChecks.mockClear();
     for (let i = 0; i < 2000; i++) s.canEndRide("x", "bike", 48 + i * 0.0002, 9.1);
-    expect((performance.now() - t0) / 2000).toBeLessThan(0.1);
+    // ~3.5 per point; checking every station's area would be ~1,700
+    expect(bboxChecks.mock.calls.length / 2000).toBeLessThan(20);
   });
 });
 
