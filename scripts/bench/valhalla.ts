@@ -18,10 +18,11 @@
 //       hours of load in 10-minute cycles (2 min with 8 clients, 3 min with 2, 5 min idle),
 //       memory and the last minute's latencies once a minute: long enough for khugepaged.
 //   node scripts/bench/valhalla.ts memory --container <name>   (or --pid <n>)
+//   node scripts/bench/valhalla.ts report --dir <valhalla-compare.sh out-dir>   (Markdown tables)
 //
 // scripts/bench/valhalla-variant.sh starts a second Valhalla for a variant (allocator settings).
 // Run a comparison on a quiet machine: on a busy one the latencies measure the other jobs.
-import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { appendFileSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { parseArgs } from "node:util";
@@ -62,6 +63,7 @@ const { positionals, values: opts } = parseArgs({
     pid: { type: "string" },
     label: { type: "string", default: "" },
     "traffic-cache": { type: "string" },
+    dir: { type: "string" },
   },
 });
 
@@ -339,12 +341,58 @@ async function soak() {
   clearInterval(sampler);
 }
 
+/** Markdown tables of a valhalla-compare.sh result directory (`report --dir <out-dir>`). */
+function report(dir: string) {
+  const lines = (file: string) =>
+    readFileSync(`${dir}/${file}`, "utf8")
+      .split("\n")
+      .filter(Boolean)
+      .map((l) => JSON.parse(l) as Record<string, unknown>);
+  const range = (xs: number[]) => {
+    const lo = Math.min(...xs);
+    const hi = Math.max(...xs);
+    return lo === hi ? `${lo}` : `${lo}–${hi}`;
+  };
+  const runs = lines("throughput.jsonl");
+  const variants = [...new Set(runs.map((r) => String(r.label).replace(/ round \d+$/, "")))];
+  const clients = [...new Set(runs.map((r) => Number(r.clients)))].sort((a, b) => a - b);
+  console.log(
+    `| Variant | ${clients.map((c) => `${c} client${c > 1 ? "s" : ""}: req/s, p50 / p95 ms`).join(" | ")} |`,
+  );
+  console.log(`|---|${clients.map(() => "---").join("|")}|`);
+  for (const v of variants) {
+    const cells = clients.map((c) => {
+      const rs = runs.filter((r) => String(r.label).startsWith(`${v} round`) && r.clients === c);
+      const n = (k: string) => rs.map((r) => Number(r[k]));
+      return `${range(n("perSecond"))}, ${range(n("p50"))} / ${range(n("p95"))}`;
+    });
+    console.log(`| ${v} | ${cells.join(" | ")} |`);
+  }
+  const soaks = readdirSync(dir).filter((f) => /^soak-.+\.jsonl$/.test(f));
+  if (!soaks.length) return;
+  console.log(
+    "\n| Variant | anonymous MB after 30 min / 1 h / end | max | of it huge pages at the end | heaps at the end |",
+  );
+  console.log("|---|---|---|---|---|");
+  for (const f of soaks) {
+    const ss = lines(f) as Array<{ minutes: number; memory?: Memory }>;
+    const at = (min: number) => ss.find((s) => s.minutes >= min)?.memory?.anonMB ?? "–";
+    const end = ss[ss.length - 1]?.memory;
+    const max = Math.max(...ss.map((s) => s.memory?.anonMB ?? 0));
+    const v = f.slice(5, -6);
+    console.log(
+      `| ${v} | ${at(30)} / ${at(60)} / ${end?.anonMB ?? "–"} | ${max} | ${end?.anonHugeMB ?? "–"} | ${end?.heaps ?? "–"} |`,
+    );
+  }
+}
+
 const cmd = positionals[0];
 if (cmd === "requests") await buildRequests();
 else if (cmd === "run") await run();
 else if (cmd === "soak") await soak();
 else if (cmd === "memory") console.log(memory());
+else if (cmd === "report") report(opts.dir ?? ".");
 else {
-  console.error("usage: valhalla.ts requests|run|soak|memory [options] (see the header)");
+  console.error("usage: valhalla.ts requests|run|soak|memory|report [options] (see the header)");
   process.exit(64);
 }
