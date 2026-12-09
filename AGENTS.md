@@ -74,6 +74,7 @@ pnpm --filter @openwebmap/web export-native-style   # the Android app's map styl
 pnpm --filter @openwebmap/web build-sprites         # POI icons + shields sprite, after a POI/shield/colour change
 pnpm --filter @openwebmap/web reference-views <label> [--only=a,b]   # map style screenshots (docs/map-style.md)
 (cd apps/android && ./gradlew :app:lintDebug :app:testDebugUnitTest :app:assembleDebug)   # Android app
+apps/android/scripts/core-test.sh [<test class or folder> …]   # core/ unit tests in ~30 s without Gradle (inner loop only)
 apps/android/scripts/connected-test.sh <serial>     # its UI tests on one device or emulator
 apps/android/scripts/dhu/dhu.sh start <serial>     # Android Auto's desktop head unit for a real phone
 (cd apps/android && ./gradlew :app:ciGroupDebugAndroidTest)   # the UI tests on CI's two emulators

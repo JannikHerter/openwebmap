@@ -1,0 +1,207 @@
+#!/usr/bin/env bash
+# Runs unit tests of the app's pure Kotlin code (core/) without Gradle: compiles core/ and the
+# chosen tests with the Kotlin compiler from Gradle's cache, then runs them with JUnit. Takes
+# about half a minute and no heavy-job slot, for the inner loop of "change a line, run its
+# test". Gradle stays the check before a commit (docs/android.md#core-tests-without-gradle).
+#
+#   apps/android/scripts/core-test.sh [<test> …]
+#
+# <test>: a test class (NavigationSessionTest or org.openwebmap.app.core.nav.NavigationSessionTest),
+# a test file, or a folder of tests (app/src/test/java/org/openwebmap/app/core/nav). Without
+# one: every core test that can run here.
+#
+# - Compiles all of core/ in app/src/main, the test packages the chosen tests are in and the
+#   ones they import, and testing/ (FakeHttp, fixtures …), with the serialization plugin.
+# - Leaves out files that import Android (android.*, androidx.*, Robolectric) or the app's
+#   other packages (ui, data, …): those tests run only with Gradle, the script lists them.
+# - Versions: Kotlin, kotlinx and JUnit from gradle/libs.versions.toml, the compiler's own
+#   libraries from its POM files, all from ~/.gradle/caches. A version Gradle hasn't
+#   downloaded yet (after a dependency update): run a Gradle build once.
+# - Runs in app/ with app/src/test/resources on the classpath, as Gradle does. Skips the
+#   compile when no source changed since the last run. Output: build/core-test (apps/android).
+set -euo pipefail
+
+usage() {
+  sed -n '2,/^set -e/p' "$0" | sed '$d; s/^# \{0,1\}//' >&2
+  exit 64
+}
+die() {
+  echo "core-test: $*" >&2
+  exit 1
+}
+[[ ${1:-} == -h || ${1:-} == --help ]] && usage
+
+android="$(cd "$(dirname "$0")/.." && pwd)"
+here="$PWD"
+cd "$android"
+cache="${GRADLE_USER_HOME:-$HOME/.gradle}/caches/modules-2/files-2.1"
+main_src=app/src/main/java/org/openwebmap/app
+test_src=app/src/test/java/org/openwebmap/app
+out=build/core-test
+mkdir -p "$out"
+# one run at a time per checkout (they share build/core-test)
+exec 9>"$out/.lock"
+flock 9
+
+# --- jars --------------------------------------------------------------------------------
+version() { # <key> from [versions] in the catalog
+  sed -n "s/^$1 *= *\"\([^\"]*\)\".*/\1/p" gradle/libs.versions.toml | head -1
+}
+kotlin="$(version kotlin)" coroutines="$(version kotlinxCoroutines)"
+serialization="$(version kotlinxSerialization)" junit="$(version junit)"
+[[ -n $kotlin && -n $coroutines && -n $serialization && -n $junit ]] ||
+  die "can't read the versions from gradle/libs.versions.toml"
+
+# (called in $(…): what's missing goes to a file)
+: >"$out/missing"
+file_of() { # <group> <artifact> <version> <ext>: the file in Gradle's cache
+  local f
+  f="$(find "$cache/$1/$2/$3" -name "$2-$3.$4" -print -quit 2>/dev/null)"
+  [[ -n $f ]] || echo "$1:$2:$3" >>"$out/missing"
+  printf '%s' "$f"
+}
+pom_deps() { # <pom>: "group artifact version" of its compile/runtime dependencies
+  awk '
+    # not the dependencies of plugins, profiles, managed versions, nor exclusions
+    /<(dependencyManagement|build|profiles|reporting|exclusions)>/ { skip++ }
+    /<\/(dependencyManagement|build|profiles|reporting|exclusions)>/ { skip--; next }
+    skip { next }
+    /<dependency>/ { g = a = v = s = o = ""; dep = 1; next }
+    dep && /<groupId>/ { g = $0; gsub(/.*<groupId>|<\/groupId>.*/, "", g) }
+    dep && /<artifactId>/ { a = $0; gsub(/.*<artifactId>|<\/artifactId>.*/, "", a) }
+    dep && /<version>/ { v = $0; gsub(/.*<version>|<\/version>.*/, "", v) }
+    dep && /<scope>/ { s = $0; gsub(/.*<scope>|<\/scope>.*/, "", s) }
+    dep && /<optional>true/ { o = 1 }
+    /<\/dependency>/ {
+      dep = 0
+      if (s != "test" && s != "provided" && s != "import" && s != "system" && !o) print g, a, v
+    }' "$1"
+}
+classpath() { # <group:artifact:version> …: the jars with their dependencies; the first version of an artifact wins
+  local -A seen=()
+  local queue=("$@") jars=() g a v pom
+  while ((${#queue[@]})); do
+    IFS=: read -r g a v <<<"${queue[0]}"
+    queue=("${queue[@]:1}")
+    [[ -n ${seen[$g:$a]:-} ]] && continue
+    seen[$g:$a]=1
+    if [[ $v == *'$'* || -z $v ]]; then # a version from a property: any version in the cache
+      v="$(ls "$cache/$g/$a" 2>/dev/null | sort -V | tail -1)"
+    fi
+    jars+=("$(file_of "$g" "$a" "$v" jar)")
+    pom="$(find "$cache/$g/$a/$v" -name "$a-$v.pom" -print -quit 2>/dev/null)"
+    [[ -n $pom ]] || continue
+    while read -r dg da dv; do queue+=("$dg:$da:$dv"); done < <(pom_deps "$pom")
+  done
+  local IFS=:
+  printf '%s' "${jars[*]}"
+}
+K=org.jetbrains.kotlin X=org.jetbrains.kotlinx
+compiler_cp="$(classpath "$K:kotlin-compiler-embeddable:$kotlin" "$K:kotlin-stdlib:$kotlin")"
+plugin="$(file_of "$K" kotlin-serialization-compiler-plugin-embeddable "$kotlin" jar)"
+libs_cp="$(classpath "$K:kotlin-stdlib:$kotlin" \
+  "$X:kotlinx-coroutines-core-jvm:$coroutines" "$X:kotlinx-coroutines-test-jvm:$coroutines" \
+  "$X:kotlinx-serialization-core-jvm:$serialization" "$X:kotlinx-serialization-json-jvm:$serialization" \
+  "junit:junit:$junit")"
+if [[ -s $out/missing ]]; then
+  die "not in Gradle's cache: $(sort -u "$out/missing" | tr '\n' ' ')(run a Gradle build once, e.g. :app:testDebugUnitTest)"
+fi
+
+# --- sources -----------------------------------------------------------------------------
+# what needs Android or the app's other packages (ui, data, car …) compiles only with Gradle
+android_import='^import (android|androidx|org\.robolectric)\.|^import org\.openwebmap\.app\.([a-z]+\.|(BuildConfig|R)\b)'
+own_import='^import org\.openwebmap\.app\.(core|testing)\.'
+needs_android() { grep -qE "$android_import" "$1" && grep -E "$android_import" "$1" | grep -qvE "$own_import"; }
+plain_files() { # <dir> [maxdepth]: its .kt files that compile without Android
+  local f
+  while IFS= read -r f; do
+    if needs_android "$f"; then
+      echo "core-test: left out ${f#app/src/} (needs Android or the app's other packages: Gradle only)" >&2
+    else
+      printf '%s\n' "$f"
+    fi
+  done < <(find "$1" ${2:+-maxdepth "$2"} -name '*.kt' | sort)
+}
+mapfile -t main_files < <(plain_files "$main_src/core")
+
+# the chosen test files, then the test packages they are in or import
+chosen=() classes=()
+class_of() { # <test file>: its class name
+  local pkg
+  pkg="$(sed -n 's/^package \([a-zA-Z0-9_.]*\).*/\1/p' "$1" | head -1)"
+  printf '%s.%s' "$pkg" "$(basename "$1" .kt)"
+}
+if (($# == 0)); then
+  set -- "$test_src/core"
+fi
+for arg in "$@"; do
+  p=""
+  if [[ $arg == /* ]]; then p="$arg"; elif [[ -e $here/$arg ]]; then p="$here/$arg"; elif [[ -e $arg ]]; then p="$android/$arg"; fi
+  if [[ -n $p && -e $p ]]; then
+    p="$(realpath "$p")"
+    [[ $p == "$android/$test_src/"* ]] || die "$arg isn't in $test_src"
+    mapfile -t -O "${#chosen[@]}" chosen < <(find "${p#"$android"/}" -name '*.kt' | sort)
+  else
+    name="${arg//.//}"
+    mapfile -t found < <(find "$test_src" -path "*/${name}.kt" | sort)
+    ((${#found[@]} == 1)) || die "${#found[@]} test files match $arg: ${found[*]}"
+    chosen+=("${found[0]}")
+  fi
+done
+declare -A pkgs=()
+add_pkg() { # <test dir>: true when it is new
+  [[ -d $1 && -z ${pkgs[$1]:-} ]] || return 1
+  pkgs[$1]=1
+}
+queue=("$test_src/testing")
+for f in "${chosen[@]}"; do queue+=("$(dirname "$f")"); done
+test_files=()
+while ((${#queue[@]})); do
+  dir="${queue[0]}"
+  queue=("${queue[@]:1}")
+  add_pkg "$dir" || continue
+  mapfile -t files < <(plain_files "$dir" 1)
+  test_files+=("${files[@]}")
+  # test packages whose helpers these files import (an import of core/ names a package of
+  # app/src/main too: only one whose name a test file of that folder declares counts)
+  while read -r imp; do
+    sym="${imp##*.}" d="app/src/test/java/${imp%.*}" d="${d//.//}"
+    [[ -d $d ]] || continue
+    grep -qE "^[a-z ]*(fun|class|object|val|var|interface|typealias) +(<[^>]*> *)?([A-Za-z0-9_.]+\.)?$sym\b" \
+      "$d"/*.kt 2>/dev/null && queue+=("$d")
+  done < <(grep -hoE '^import org\.openwebmap\.app\.(core|testing)\.[A-Za-z0-9_.]+' "${files[@]}" /dev/null |
+    sed 's/^import //' | sort -u)
+done
+declare -A compiled=()
+for f in "${test_files[@]}"; do compiled[$f]=1; done
+for f in "${chosen[@]}"; do
+  [[ -n ${compiled[$f]:-} ]] && grep -q '@Test' "$f" && classes+=("$(class_of "$f")")
+done
+((${#classes[@]})) || die "no test class to run here among: $*"
+
+# --- compile -----------------------------------------------------------------------------
+args=(-nowarn -no-stdlib -no-reflect -jvm-target 17 -module-name app -Xplugin="$plugin" -cp "$libs_cp")
+key="$( {
+  printf '%s\n' "${args[@]}" "${main_files[@]}" "${test_files[@]}"
+  cat "${main_files[@]}" "${test_files[@]}"
+} | sha256sum | cut -d' ' -f1)"
+if [[ -f $out/key && "$(cat "$out/key")" == "$key" && -d $out/classes ]]; then
+  echo "core-test: sources unchanged, not compiled again"
+else
+  echo "core-test: compiling ${#main_files[@]} files of core/ and ${#test_files[@]} test files (Kotlin $kotlin)"
+  rm -rf "$out/classes" "$out/key"
+  # C1 only: for one short compile it is faster than C2 and takes a quarter of the CPU
+  jvm=(-XX:TieredStopAtLevel=1 -XX:+UseParallelGC)
+  # (newer JDKs warn about the compiler's Unsafe and native calls; older ones don't know the flags)
+  if java --sun-misc-unsafe-memory-access=allow -version >/dev/null 2>&1; then
+    jvm+=(--sun-misc-unsafe-memory-access=allow --enable-native-access=ALL-UNNAMED)
+  fi
+  java "${jvm[@]}" -cp "$compiler_cp" org.jetbrains.kotlin.cli.jvm.K2JVMCompiler \
+    "${args[@]}" -d "$out/classes" "${main_files[@]}" "${test_files[@]}" ||
+    die "compile failed"
+  printf '%s\n' "$key" >"$out/key"
+fi
+
+# --- run ---------------------------------------------------------------------------------
+cd app
+exec java -cp "../$out/classes:src/test/resources:$libs_cp" org.junit.runner.JUnitCore "${classes[@]}"
