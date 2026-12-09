@@ -347,8 +347,15 @@ describe("getMedia", () => {
   it("answers a list row briefly: a thumbnail and one line, no street photos", async () => {
     const fetched: string[] = [];
     const media = await getMedia(
-      // a position too (it must not lead to a Panoramax search)
-      { lat: FRUEH[1] + 0.001, lon: FRUEH[0], wikidata: "Q153852", lang: "de", brief: true },
+      // a position and a name too (they must not lead to a Panoramax or a Commons search)
+      {
+        lat: FRUEH[1] + 0.001,
+        lon: FRUEH[0],
+        wikidata: "Q153852",
+        name: "Früh am Dom",
+        lang: "de",
+        brief: true,
+      },
       {
         userAgent: "test",
         secret: "s",
@@ -364,6 +371,9 @@ describe("getMedia", () => {
     );
     // the item has a picture of its own: no article needed for a lead image
     expect(fetched.some((u) => /panoramax|wikivoyage|wikipedia/.test(u))).toBe(false);
+    // Commons searches go one at a time: 8 rows would hold up a place card
+    expect(fetched.some((u) => /list=(search|geosearch)/.test(u))).toBe(false);
+    expect(media.incomplete).toBeUndefined();
     const photo = media.photos[0];
     expect(photo?.source).toBe("Wikimedia Commons");
     const thumb = new URL(photo?.thumbUrl ?? "", "http://x").searchParams.get("src") ?? "";

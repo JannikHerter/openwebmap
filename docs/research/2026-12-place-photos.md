@@ -73,17 +73,18 @@ place's street and dropping matches whose words are all in it would catch most o
 | Wikidata for chains (`brand:wikidata` → logo P154) | every chain store (Lidl, dm, Albert Heijn …) | a logo is right but not a photo | logos on Commons are mostly "PD-textlogo", trademarks still apply | not built: `brand:wikidata` isn't in the geocoder's extra tags (needs a reindex), and a logo in the photo gallery looks like a mistake. Better as a small badge next to the name |
 | Name Suggestion Index (brand name → Wikidata) | as above, without the tag | medium (same name, other brand) | BSD-3 | not needed if `brand:wikidata` is indexed |
 | Flickr CC, Openverse | some | low (no link to the place) | mixed, licence per photo; Openverse aggregates | not built: no reliable link to the place |
-| Thumbnails in result lists | 24% of places have a photo at all, ~5% of restaurants/shops | – | attribution per photo is hard to show in a list | not built (see below) |
+| Thumbnails in result lists | 24% of places have a photo at all, ~5% of restaurants/shops | – | attribution per photo is hard to show in a list | built on main meanwhile (PR #27), from the tags only (see below) |
 
 ### Thumbnails in lists
 
-Not cheap. A list of 50 nearby places would cost 50 media lookups (Panoramax search + a
-2-second Commons geosearch each, one at a time), against the service's limit of 60 lookups
-per minute and client. And for the lists where Google's thumbnails matter (restaurants,
-shops), 89–97% of the entries would show none. A cheap version: thumbnails only for places
-whose tags name a file (`image`, `wikimedia_commons`, `panoramax`; the URL can be signed
-without asking anyone), but that is 0–3% of shops. Also: CC BY-SA asks for author and
-licence near the picture, which a 48 px thumbnail can't carry; the card would have to.
+Built on main meanwhile (PR #27, the nearby list): the first 8 rows ask the places service with
+`brief=1` and only the tags that name a picture or an item (`wikidata`, `wikipedia`, `image`,
+`wikimedia_commons`; no position, no name), and the credits sit in a line under the list.
+This branch keeps that cheap: `brief` runs none of the new Commons searches (depicts,
+name-matched nearby files), which go one at a time and would let 8 rows block a card. So
+rows get the item's own photos, not the extra ones. Giving rows the name match would cost a
+2-second geosearch per row; for the lists where Google's thumbnails matter (restaurants,
+shops) 89–97% of the entries would still show none.
 
 ## Photos from users (no account on our side)
 
@@ -129,4 +130,4 @@ licence near the picture, which a 48 px thumbnail can't carry; the card would ha
    `language=` parameter: it would override the user's own choice in MapComplete.
 3. Reindex with `brand:wikidata` and `panoramax:1`…`panoramax:3` in the geocoder's extra
    tags, at the next import.
-4. Not now: Mapillary (registration, terms), thumbnails in lists (cost, coverage).
+4. Not now: Mapillary (registration, terms), the new searches for list thumbnails (cost, coverage).
